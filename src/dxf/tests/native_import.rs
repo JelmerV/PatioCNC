@@ -487,3 +487,23 @@ fn a_circle_entity_becomes_an_exact_circle() {
     let old = import_with(&dxf(4, circle), false).expect("imports");
     assert!(old.loops[0].cr.is_some() && !old.loops[0].is_native());
 }
+
+#[test]
+fn micrometre_dxf_drops_sub_nanometre_mm_steps_without_losing_the_curve() {
+    // $INSUNITS = 13 (micrometres, 1e-3 mm/unit): a 5e-4 um duplicate vertex is 5e-7 mm < MIN_LEN_MM.
+    // Builder must filter it at mm scale so the polyline's arc stays native instead of failing Degenerate.
+    let poly = concat!(
+        "0\nLWPOLYLINE\n90\n4\n70\n1\n",
+        "10\n0\n20\n0\n42\n0\n",
+        "10\n0.0005\n20\n0\n42\n0\n",
+        "10\n20000\n20\n0\n42\n1\n",
+        "10\n20000\n20\n10000\n42\n0\n",
+    );
+    let r = import_with(&dxf(13, poly), true).expect("imports");
+    assert_eq!(r.loops.len(), 1);
+    assert!(
+        r.loops[0].is_native(),
+        "expected native curve in um DXF, warnings: {:?}",
+        r.warnings
+    );
+}

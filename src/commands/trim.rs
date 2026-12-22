@@ -22,6 +22,11 @@ pub fn trim(
     else {
         return run(doc, None, |_| ());
     };
+    let consumed = if pieces.is_empty() {
+        vec![]
+    } else {
+        doc.consumed_curves(&[id])
+    };
     let o = run_selecting(
         doc,
         None,
@@ -44,6 +49,7 @@ pub fn trim(
         },
         |sel| Some(sel.clone()),
     )?;
+    doc.note_consumed_curves(consumed);
     Ok(Outcome {
         value: (),
         changed: o.changed,

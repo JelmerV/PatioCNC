@@ -111,7 +111,7 @@ pub fn reshape(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
 pub fn curves(d: &ProjectData, sel: &Selection) -> Reason {
     editable(d, sel).or_else(|| {
         (!picked(d, sel).any(|l| l.is_native())).then_some(n_(
-            "Select a curve: this works on curved shapes (drawn with the Path tool), not on polylines",
+            "Select a curve: this works on curved shapes, not on polylines",
         ))
     })
 }
@@ -159,14 +159,16 @@ pub fn curve_make_smooth(
     released: &std::collections::BTreeSet<usize>,
 ) -> Reason {
     curve_nodes(d, editing, nodes.len()).or_else(|| {
-        let c = c?;
+        let Some(c) = c else {
+            return Some(n_("Edit the points of a curve (N) and select a node first"));
+        };
         let mut first = None;
         for &n in nodes {
             if released.contains(&n) {
                 return None;
             }
             match c.with_node_smooth(n) {
-                Ok(_) if !c.is_smooth(n) => return None,
+                Ok(_) if !c.is_tangent_smooth(n) => return None,
                 Ok(_) => {}
                 Err(e) => first = first.or(Some(e)),
             }
@@ -189,7 +191,9 @@ pub fn curve_make_corner(
     released: &std::collections::BTreeSet<usize>,
 ) -> Reason {
     curve_nodes(d, editing, nodes.len()).or_else(|| {
-        let c = c?;
+        let Some(c) = c else {
+            return Some(n_("Edit the points of a curve (N) and select a node first"));
+        };
         let smooth = |n: &&usize| c.is_smooth(**n);
         match nodes.iter().filter(smooth).all(|n| released.contains(n)) {
             true if nodes.iter().any(|n| c.is_smooth(*n)) => Some(n_(

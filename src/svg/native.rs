@@ -69,23 +69,28 @@ pub(super) struct Sources {
 }
 
 impl Sources {
+    #[cfg(test)]
     pub(super) fn scan(data: &[u8]) -> Sources {
-        let unknown = Sources {
-            all: UNKNOWN,
-            by_id: Default::default(),
-        };
-        let Ok(text) = std::str::from_utf8(data) else {
-            // unreadable as text here (usvg may still read it): assume the worst
-            return unknown;
-        };
-        let Ok(doc) = usvg::roxmltree::Document::parse_with_options(
-            text,
-            usvg::roxmltree::ParsingOptions {
-                allow_dtd: true,
-                ..Default::default()
-            },
-        ) else {
-            return unknown;
+        let doc = std::str::from_utf8(data).ok().and_then(|text| {
+            usvg::roxmltree::Document::parse_with_options(
+                text,
+                usvg::roxmltree::ParsingOptions {
+                    allow_dtd: true,
+                    ..Default::default()
+                },
+            )
+            .ok()
+        });
+        Self::scan_doc(doc.as_ref())
+    }
+
+    pub(super) fn scan_doc(doc: Option<&usvg::roxmltree::Document<'_>>) -> Sources {
+        let Some(doc) = doc else {
+            // unreadable as XML here (usvg may still read it): assume the worst
+            return Sources {
+                all: UNKNOWN,
+                by_id: Default::default(),
+            };
         };
         // a style sheet can round a rectangle's corners (the `rx` property): then every rectangle may have arcs
         let sheet = doc.descendants().any(|n| n.has_tag_name("style"));

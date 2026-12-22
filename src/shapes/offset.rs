@@ -86,8 +86,10 @@ fn concentric(c: &crate::curve::Contour, delta_mm: f64) -> Option<Option<crate::
         (g.center[0] - first.center[0]).abs() <= 1e-9
             && (g.center[1] - first.center[1]).abs() <= 1e-9
             && (g.radius - first.radius).abs() <= 1e-9
+            && g.sweep * first.sweep > 0.0
     };
-    if !c.closed || !arcs.iter().all(same) {
+    let turn: f64 = arcs.iter().map(|g| g.sweep).sum();
+    if !c.closed || !arcs.iter().all(same) || (turn.abs() - std::f64::consts::TAU).abs() >= 1e-3 {
         return None;
     }
     // outward grows the disc whichever way the circle runs
@@ -242,8 +244,14 @@ fn corners_of(c: &Contour, region: &[Path]) -> Vec<Corner> {
             if left_turn.abs() <= 1e-6 {
                 return None;
             }
-            let v = c.seg_from(k);
-            let v = [v[0] * S, v[1] * S];
+            let v_mm = c.seg_from(k);
+            let p_in = c.seg_from(prev);
+            let p_out = c.segs[k].to();
+            let v = [v_mm[0] * S, v_mm[1] * S];
+            let adj_len = (v_mm[0] - p_in[0])
+                .hypot(v_mm[1] - p_in[1])
+                .min((p_out[0] - v_mm[0]).hypot(p_out[1] - v_mm[1]))
+                * S;
             // a direction into the left side of the node: the bisector of the two left normals, or for a turn near a
             // reversal (where they cancel) the direction from the incoming tangent to the outgoing one, turned left
             let lefts = [-u_in[1] - u_out[1], u_in[0] + u_out[0]];
@@ -255,11 +263,15 @@ fn corners_of(c: &Contour, region: &[Path]) -> Vec<Corner> {
             };
             let len = w[0].hypot(w[1]);
             // on the narrow side of a sharp turn the probe goes far enough that the wedge is a few units wide there,
-            // clear of the node's rounding and of the derived chords' departure from the exact tangents
+            // clear of the node's rounding and of the derived chords' departure from the exact tangents, while staying
+            // within half of the shorter adjacent segment so thin features do not overshoot their far wall
+            let max_reach = (adj_len * 0.5).max(1.0);
             let reach = if left_turn > 0.0 {
-                (3.0 / ((std::f64::consts::PI - left_turn) / 2.0).tan()).clamp(PROBE, 50.0 * PROBE)
+                (3.0 / ((std::f64::consts::PI - left_turn) / 2.0).tan())
+                    .clamp(PROBE, 50.0 * PROBE)
+                    .min(max_reach)
             } else {
-                PROBE
+                PROBE.min(max_reach)
             };
             let probe = [v[0] + w[0] / len * reach, v[1] + w[1] / len * reach];
             // +1 where the shape lies left of the curve here (counter-clockwise locally)
@@ -337,10 +349,11 @@ fn bevel_cap(k: &Corner, delta: f64, phi: f64) -> Vec<[f64; 2]> {
     let steps = (phi / (std::f64::consts::PI / 8.0)).ceil().max(1.0);
     let h = phi / steps;
     let a0 = (s * k.n_in[1]).atan2(s * k.n_in[0]);
-    let side = if (s * k.n_in[0]) * (s * k.n_out[1]) - (s * k.n_in[1]) * (s * k.n_out[0]) < 0.0 {
-        -1.0
+    let cross = (s * k.n_in[0]) * (s * k.n_out[1]) - (s * k.n_in[1]) * (s * k.n_out[0]);
+    let side = if cross.abs() > 1e-12 {
+        cross.signum()
     } else {
-        1.0
+        k.turn.signum()
     };
     let mut z = vec![a, at(k.v, [s * k.n_in[0], s * k.n_in[1]], r)];
     let far = r / (h / 2.0).cos();

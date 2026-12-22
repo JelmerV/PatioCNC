@@ -242,7 +242,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     id: ID,
     name: n_("Fillet and chamfer…"),
     title: n_("Fillet and chamfer"),
-    help: n_("Smooth curves, circles and ellipses are left alone; a curved shape drawn with the Path tool becomes a polyline when its corners change. While you are editing the points of a shape, it rounds or bevels only the corners you selected. A dogbone is a small round notch in each inside corner, as wide as the cutter, so a square corner can fit. Dogbones here change the drawing itself (useful for a DXF sent elsewhere). For a non-destructive relief that follows the cutter, use the Corners option on a Profile or Pocket operation instead."),
+    help: n_("Smooth curves, circles and ellipses are left alone; a curved shape becomes a polyline when its corners change. While you are editing the points of a shape, it rounds or bevels only the corners you selected. A dogbone is a small round notch in each inside corner, as wide as the cutter, so a square corner can fit. Dogbones here change the drawing itself (useful for a DXF sent elsewhere). For a non-destructive relief that follows the cutter, use the Corners option on a Profile or Pocket operation instead."),
     needs: n_("Select an outline with sharp corners (a circle or an ellipse has none)"),
     palette: "round bevel corners dogbone",
     order: 30,

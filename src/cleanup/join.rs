@@ -150,10 +150,10 @@ pub(super) fn join(
         }
         made.push((i, Some(polyline(out, l, &c, close))));
         report.to_polyline.extend(
-            c.links[1..]
+            c.links
                 .iter()
                 .map(|&(j, _)| j)
-                .filter(|&j| loops[j].is_native()),
+                .filter(|&j| j != i && loops[j].is_native()),
         );
     }
     for (i, l) in made {

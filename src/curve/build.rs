@@ -9,13 +9,28 @@ pub const NOISE_MM: f64 = 1e-9;
 /// (its effect is added to the bound `ce`), a longer one by a straight line, as the polyline imports join points. A gap
 /// of at most [`NOISE_MM`] is the rounding of the file's own numbers (an arc's end from its angle meeting a line's end)
 /// and spends nothing.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Builder {
     start: Option<Pt>,
     segs: Vec<Seg>,
     /// How far the contour can be from what was pushed (mm, or drawing units before a map): the sum of every move.
     pub ce: f64,
+    min_len: f64,
+    noise: f64,
     not_finite: bool,
+}
+
+impl Default for Builder {
+    fn default() -> Self {
+        Builder {
+            start: None,
+            segs: Vec::new(),
+            ce: 0.0,
+            min_len: MIN_LEN_MM,
+            noise: NOISE_MM,
+            not_finite: false,
+        }
+    }
 }
 
 fn finite_pt(p: Pt) -> bool {
@@ -53,6 +68,20 @@ impl Builder {
         }
     }
 
+    /// An empty builder whose coordinates will be scaled into millimetres by `mm_per_unit`: applies
+    /// [`MIN_LEN_MM`] and [`NOISE_MM`] in raw drawing units corresponding to those millimetre thresholds.
+    pub fn with_unit_scale(mm_per_unit: f64) -> Self {
+        if mm_per_unit.is_finite() && mm_per_unit > 0.0 {
+            Builder {
+                min_len: MIN_LEN_MM / mm_per_unit,
+                noise: NOISE_MM / mm_per_unit,
+                ..Builder::default()
+            }
+        } else {
+            Builder::default()
+        }
+    }
+
     /// Nothing drawable pushed yet.
     pub fn is_empty(&self) -> bool {
         self.start.is_none()
@@ -79,16 +108,16 @@ impl Builder {
             Seg::Cubic { c1, c2, to } => dist(from, c1).max(dist(from, c2)).max(dist(from, to)),
             s => dist(from, s.to()),
         };
-        if extent < MIN_LEN_MM {
+        if extent < self.min_len {
             return;
         }
         match self.end() {
             None => self.start = Some(from),
             Some(end) => {
                 let gap = dist(end, from);
-                if gap >= MIN_LEN_MM {
+                if gap >= self.min_len {
                     self.segs.push(Seg::Line { to: from });
-                } else if gap > NOISE_MM {
+                } else if gap > self.noise {
                     self.ce += moved(&seg, gap);
                 }
             }
@@ -126,10 +155,10 @@ impl Builder {
                     seg: self.segs.len().checked_sub(1),
                 });
             }
-            if gap >= MIN_LEN_MM {
+            if gap >= self.min_len {
                 self.segs.push(Seg::Line { to: start });
             } else if let Some(last) = self.segs.last_mut() {
-                if gap > NOISE_MM {
+                if gap > self.noise {
                     self.ce += moved(last, gap);
                 }
                 last.set_to(start);

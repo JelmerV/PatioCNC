@@ -32,6 +32,10 @@ pub(super) fn join(paths: Vec<Path>) -> (Vec<Path>, usize) {
         let Some(mut chain) = open[s].take() else {
             continue;
         };
+        let mut pieces: Option<std::collections::VecDeque<native::Native>> = chain
+            .native
+            .take()
+            .map(|n| std::collections::VecDeque::from([n]));
         loop {
             let mut grew = false;
             for k in 0..open.len() {
@@ -56,11 +60,11 @@ pub(super) fn join(paths: Vec<Path>) -> (Vec<Path>, usize) {
                     // the native forms join as the points do: the piece turned round where its points are
                     let piece = open[k].take().and_then(|p| p.native);
                     let piece = if turn { piece.map(native::rev) } else { piece };
-                    chain.native = match (chain.native.take(), piece) {
-                        (Some(c), Some(q)) if front => Some(native::cat(q, c)),
-                        (Some(c), Some(q)) => Some(native::cat(c, q)),
-                        _ => None,
-                    };
+                    match (&mut pieces, piece) {
+                        (Some(list), Some(q)) if front => list.push_front(q),
+                        (Some(list), Some(q)) => list.push_back(q),
+                        _ => pieces = None,
+                    }
                     if front {
                         let mut n = a;
                         n.append(&mut chain.pts);
@@ -79,8 +83,8 @@ pub(super) fn join(paths: Vec<Path>) -> (Vec<Path>, usize) {
         if chain.pts.len() > 2 && near(chain.pts[0], chain.pts[chain.pts.len() - 1]) {
             chain.pts.pop();
             chain.closed = true;
-            chain.native = chain.native.take().map(native::close);
         }
+        chain.native = pieces.map(|list| native::join_all(list, chain.closed));
         done.push(chain);
     }
     (done, twice)

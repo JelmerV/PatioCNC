@@ -75,7 +75,7 @@ pub fn offset(
         revision: doc.edit_ver(),
         points: None,
     };
-    let (edits, skips) = crate::tools::offset::edits(&ctx, dist, keep);
+    let (edits, skips, kept_native) = crate::tools::offset::plan_dist(&ctx, dist, keep);
     let plan = crate::tools::ToolPlan {
         key: ctx.key(
             crate::tools::offset::ID,
@@ -86,6 +86,7 @@ pub fn offset(
         notes: vec![],
         select: crate::tools::AfterSelect::Results,
         to_polyline: vec![],
+        kept_native,
     };
     let consumed = doc.consumed_curves(&plan.consumed());
     let o = run_selecting(

@@ -66,16 +66,26 @@ fn import_limited(data: &[u8], keep_curves: bool, max_points: usize) -> Result<I
     }
     let tree = usvg::Tree::from_data(data, &opt)
         .map_err(|e| tr_f("Could not read SVG: {e}", &[("e", &e)]))?;
+    let xml = std::str::from_utf8(data).ok().and_then(|text| {
+        usvg::roxmltree::Document::parse_with_options(
+            text,
+            usvg::roxmltree::ParsingOptions {
+                allow_dtd: true,
+                ..Default::default()
+            },
+        )
+        .ok()
+    });
     let h_px = tree.size().height() as f64;
     let mut ctx = Ctx {
         h_px,
         loops: vec![],
         images: 0,
-        named: inkscape_layers(data),
+        named: xml.as_ref().map(inkscape_layers).unwrap_or_default(),
         layers: vec![],
         cur: None,
         keep: keep_curves.then(|| Keep {
-            src: native::Sources::scan(data),
+            src: native::Sources::scan_doc(xml.as_ref()),
             max_points,
             ..Keep::default()
         }),
@@ -155,20 +165,8 @@ struct Keep {
 }
 
 /// The layers an Inkscape file names: groups with `inkscape:groupmode="layer"`, by id and label (the id when there is no label).
-fn inkscape_layers(data: &[u8]) -> Vec<(String, String)> {
+fn inkscape_layers(doc: &usvg::roxmltree::Document<'_>) -> Vec<(String, String)> {
     const NS: &str = "http://www.inkscape.org/namespaces/inkscape";
-    let Ok(text) = std::str::from_utf8(data) else {
-        return vec![];
-    };
-    let Ok(doc) = usvg::roxmltree::Document::parse_with_options(
-        text,
-        usvg::roxmltree::ParsingOptions {
-            allow_dtd: true,
-            ..Default::default()
-        },
-    ) else {
-        return vec![];
-    };
     doc.descendants()
         .filter(|n| n.is_element() && n.attribute((NS, "groupmode")) == Some("layer"))
         .filter_map(|n| {

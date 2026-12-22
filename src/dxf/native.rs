@@ -209,11 +209,15 @@ pub(super) fn poly_vertices(after: &[Ent]) -> Vec<(P, f64)> {
 
 /// The native form of the path the legacy import just made from `ents[0]` (with the vertices after it, for a
 /// POLYLINE), in the drawing's millimetres through `m`. `None` for an entity this module does not read. The contour is
-/// built in the entity's own drawing units: `MIN_LEN_MM` and the rounding allowance apply there, before `m`.
+/// built in the entity's own drawing units with thresholds scaled from mm through `m`.
 pub(super) fn piece(ents: &[Ent], m: &M) -> Option<Native> {
     let e = ents.first()?;
     let pt = |x: i32, y: i32| Some([e.f(x)?, e.f(y)?]);
-    let mut b = Build::default();
+    let mut b = if e.kind == "ELLIPSE" {
+        Build::default()
+    } else {
+        Build::with_unit_scale(t_scale(m))
+    };
     // the local frame in which the entity is drawn, before `m`
     let mut local = M([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
     let built = match e.kind.as_str() {
@@ -336,21 +340,36 @@ fn t_scale(m: &M) -> f64 {
     affine(a, b, c, d, e, f).max_scale()
 }
 
-/// Two native forms joined end to start: lost if either is. The pieces cover different parts of the contour, so the
-/// larger of their bounds holds for both, plus what joining moves.
-pub(super) fn cat(a: Native, b: Native) -> Native {
-    match (a, b) {
-        (Native::Kept { c: x, ce: ex }, Native::Kept { c: y, ce: ey }) => {
-            let mut bld = Build::with_bound(ex.max(ey));
-            bld.extend(&x);
-            bld.extend(&y);
-            match bld.finish(false).map_err(|_| Lost::Geometry) {
-                Ok((c, ce)) => Native::Kept { c, ce },
-                Err(l) => Native::Lost(l),
+/// Join an ordered sequence of native pieces end to start in one pass, closing if `closed`. Lost if any piece is lost.
+pub(super) fn join_all(pieces: impl IntoIterator<Item = Native>, closed: bool) -> Native {
+    let mut ce = 0.0_f64;
+    let mut kept: Vec<Contour> = Vec::new();
+    for piece in pieces {
+        match piece {
+            Native::Kept { c, ce: e } => {
+                ce = ce.max(e);
+                kept.push(c);
             }
+            Native::Lost(l) => return Native::Lost(l),
+            Native::Empty => {}
         }
-        (Native::Lost(l), _) | (_, Native::Lost(l)) => Native::Lost(l),
-        (Native::Empty, n) | (n, Native::Empty) => n,
+    }
+    if kept.is_empty() {
+        return Native::Empty;
+    }
+    if !closed && kept.len() == 1 {
+        let Some(c) = kept.into_iter().next() else {
+            return Native::Empty;
+        };
+        return Native::Kept { c, ce };
+    }
+    let mut bld = Build::with_bound(ce);
+    for c in &kept {
+        bld.extend(c);
+    }
+    match bld.finish(closed).map_err(|_| Lost::Geometry) {
+        Ok((c, ce)) => Native::Kept { c, ce },
+        Err(l) => Native::Lost(l),
     }
 }
 
@@ -361,21 +380,6 @@ pub(super) fn rev(n: Native) -> Native {
             c: c.reversed().0,
             ce,
         },
-        l => l,
-    }
-}
-
-/// The native form closed, as a joined chain whose ends meet.
-pub(super) fn close(n: Native) -> Native {
-    match n {
-        Native::Kept { c, ce } => {
-            let mut bld = Build::with_bound(ce);
-            bld.extend(&c);
-            match bld.finish(true).map_err(|_| Lost::Geometry) {
-                Ok((c, ce)) => Native::Kept { c, ce },
-                Err(l) => Native::Lost(l),
-            }
-        }
         l => l,
     }
 }

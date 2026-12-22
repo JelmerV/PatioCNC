@@ -89,7 +89,7 @@ struct Path {
 #[derive(Default)]
 struct Doc {
     units_mm: f64,
-    /// Keep curves as native contours (the opt-in curve-keeping import, CV2b).
+    /// Keep curves as native contours (curve-keeping import, CV2b / CV4b).
     keep_curves: bool,
     blocks: BTreeMap<String, (P, Vec<Ent>)>,
     ents: Vec<Ent>,

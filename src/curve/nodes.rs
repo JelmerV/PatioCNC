@@ -272,6 +272,34 @@ impl Contour {
         (cross(a, b) / (la * lb)).abs() <= SMOOTH_TOL && dot(a, b) < 0.0
     }
 
+    /// Whether node `n` is already smooth as `with_node_smooth` defines it: either [`Contour::is_smooth`] (two cubics),
+    /// or one cubic whose handle off the node already aligns with the adjacent line or arc's tangent within [`SMOOTH_TOL`].
+    pub fn is_tangent_smooth(&self, n: usize) -> bool {
+        if self.is_smooth(n) {
+            return true;
+        }
+        let (Some(p), (Some(a), Some(b))) = (self.node(n), self.segs_of_node(n)) else {
+            return false;
+        };
+        let (inc, out) = self.handles_at(n);
+        let (h, dir) = match (inc, out) {
+            (None, Some((_, ho))) => match self.tangent(a, 1.0) {
+                Some(t) => (sub(ho, p), t),
+                None => return false,
+            },
+            (Some((_, hi)), None) => match self.tangent(b, 0.0) {
+                Some(t) => (sub(hi, p), scale(t, -1.0)),
+                None => return false,
+            },
+            _ => return false,
+        };
+        let lh = len(h);
+        if lh < super::MIN_LEN_MM {
+            return false;
+        }
+        (cross(h, dir) / lh).abs() <= SMOOTH_TOL && dot(h, dir) > 0.0
+    }
+
     /// Cubic segment `i`'s handle `h` moved to `to`; when its node is smooth ([`Contour::is_smooth`]) the other handle there
     /// turns to point the opposite way, keeping its length. A handle moved onto its node leaves the other where it is.
     pub fn with_handle_smooth(

@@ -874,3 +874,38 @@ fn offset_corner_styles_on_a_curve_make_named_polylines() {
         assert_eq!(contour(&d, ids[0]), hairpin(), "{style}");
     }
 }
+
+#[test]
+fn mixed_circle_and_curve_offset_does_not_report_preserved_circle_as_polyline() {
+    use patiocnc_core::tools::offset::{OUTWARD, ROUND};
+    let circle = Contour::circle_of([100.0, 100.0], 20.0).expect("circle");
+    let (mut d, ids) = doc_with(vec![circle, hairpin()]);
+    // Name the circle so we can confirm the note does not falsely claim it became a polyline.
+    patiocnc_core::commands::scripted::run(&mut d, None, |p| {
+        p.loops[0].name = "ExactHole".into();
+        p.loops[1].name = "Hairpin".into();
+    })
+    .expect("names");
+    offset_modes(&mut d, &ids, OUTWARD, 1.0, 2, ROUND, false);
+    let said = note(&mut d);
+    assert!(said.contains("Hairpin"), "non-circle curve named: {said}");
+    assert!(
+        !said.contains("ExactHole"),
+        "preserved native circle must not be reported as a polyline: {said}"
+    );
+}
+
+#[test]
+fn make_smooth_disables_on_already_aligned_line_cubic_node() {
+    // Line (0,0)->(10,0) followed by cubic with outgoing handle aligned on +X at (15,0).
+    let aligned =
+        Contour::new([0.0, 0.0])
+            .line([10.0, 0.0])
+            .cubic([15.0, 0.0], [20.0, 5.0], [20.0, 10.0]);
+    let (d, ids) = doc_with(vec![aligned.clone()]);
+    let one: std::collections::BTreeSet<usize> = [1].into_iter().collect();
+    let empty = std::collections::BTreeSet::new();
+    let why =
+        patiocnc_core::why::curve_make_smooth(d.data(), Some(ids[0]), Some(&aligned), &one, &empty);
+    assert_eq!(why, Some("The selected nodes are smooth already"));
+}

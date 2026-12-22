@@ -204,3 +204,16 @@ fn a_sub_nanometre_joint_move_stays_in_the_bound() {
     let ce = r[0].native().and_then(|n| n.error_bound());
     assert!(matches!(ce, Some(e) if e > 0.0 && e < 1e-5), "{ce:?}");
 }
+
+#[test]
+fn an_open_mixed_chain_reports_the_removed_curve_in_to_polyline() {
+    let l = vec![
+        new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, None).expect("a line"),
+        curve(Contour::new([10.0, 0.0]).arc([20.0, 0.0], 0.5), None),
+    ];
+    let (r, removed, rep): (Vec<LoopData>, Vec<usize>, Report) = clean(&l, None, join(0.05));
+    assert_eq!(r.len(), 1);
+    assert!(!r[0].is_native() && !r[0].closed());
+    assert_eq!(removed, vec![1]);
+    assert_eq!(rep.to_polyline, vec![1]);
+}

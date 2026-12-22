@@ -126,8 +126,11 @@ pub fn set_contour(
         .error_bound();
     let start = old.start.and_then(|f| shapes::point_at_fraction(old, f));
     let mut new = old.clone();
+    let is_closed = c.closed;
     new.set_native(c, ce)?;
-    if let Some(p) = start {
+    if !is_closed {
+        new.start = None;
+    } else if let Some(p) = start {
         new.start = shapes::fraction_at(&new, p).map(|(f, _)| f).or(new.start);
     }
     let label = i18n::tr("Edit curve");
@@ -169,6 +172,8 @@ pub fn set_seg_kinds(
     nodes: &BTreeSet<usize>,
     kind: SegType,
 ) -> Result<Outcome<KindsSet>, CurveCommandError> {
+    let sel: Selection = [id].into_iter().collect();
+    editable(doc, &sel)?;
     let tol = arc_to_cubic_tolerance(doc.data());
     let c = contour_of(doc, id).ok_or(CurveCommandError::NotCurved)?;
     let (n, remap, arc_err) = c

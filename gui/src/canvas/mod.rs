@@ -137,22 +137,17 @@ pub(super) fn arrow_step(app: &App, x: i8, y: i8, shift: bool) -> [f64; 2] {
     [x as f64 * step, y as f64 * step]
 }
 
-/// The clamp under `w`, unless a drawing shape is there (shapes win: their edge, or the inside of a selected one).
+/// The clamp under `w`, unless a press there takes a shape or Part (their edge, or the inside of a selected one).
 pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<usize> {
-    let d = app.doc.data();
-    let on_shape = d.loops.iter().any(|l| shapes::dist_to_loop(l, w) <= tol)
-        || d.loops
-            .iter()
-            .any(|l| app.doc.selection().contains(&l.id) && shapes::point_in_loop(l, w));
-    if on_shape {
-        return None;
-    }
     if !app.canvas.overlays.clamps {
         return None;
     }
-    d.clamps
+    app.doc
+        .data()
+        .clamps
         .iter()
         .rposition(|c| w[0] >= c.x && w[0] <= c.x + c.w && w[1] >= c.y && w[1] <= c.y + c.h)
+        .filter(|_| app.pick_target(w, tol).is_none())
 }
 
 /// The name of the canvas tool of `m` (its `TOOLS` id), for the usage recorder's sampler.
@@ -332,7 +327,8 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     let tol = 6.0 / app.canvas.scale as f64;
     let hover_ids = if app.canvas.mode == Mode::Select && matches!(app.canvas.drag, Drag::None) {
         hover_w
-            .and_then(|p| app.pick_shape(p, tol))
+            .and_then(|p| app.pick_target(p, tol))
+            .map(|h| h.id(app.ui.canvas_policy().features))
             .and_then(|h| {
                 let d = app.doc.data();
                 d.loops

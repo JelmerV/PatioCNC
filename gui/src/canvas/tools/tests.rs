@@ -987,3 +987,4 @@ mod corners;
 mod nodes;
 mod path;
 mod path_arcs;
+mod picking;

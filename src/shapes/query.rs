@@ -354,8 +354,26 @@ fn point_to_bbox_dist_sq(p: [f64; 2], b: [f64; 4]) -> f64 {
     dx * dx + dy * dy
 }
 
-/// Index of the loop under `p`: nearest outline within `tol` mm, otherwise the smallest closed
-/// shape that contains the point.
+/// Could a shape inside the box `b` lie within `limit` mm of `p`? (Always yes for a reach that cannot be compared safely.)
+#[inline]
+pub(crate) fn within_reach(p: [f64; 2], b: [f64; 4], limit: f64) -> bool {
+    !limit.is_finite()
+        || p[0].abs().max(p[1].abs()) >= 1e100
+        || point_to_bbox_dist_sq(p, b) <= limit * limit + 1e-9
+}
+
+/// How far `p` is from what a click on the shape has to touch: its outline. A drill point is drawn as a mark over its centre,
+/// so inside its small circle is on it.
+pub fn pick_distance(l: &LoopData, p: [f64; 2]) -> f64 {
+    if super::is_point(l) && point_in_loop(l, p) {
+        0.0
+    } else {
+        dist_to_loop(l, p)
+    }
+}
+
+/// Index of the loop whose outline is nearest to `p`, within `tol` mm; the first one when they are equally near. The inside of a
+/// closed shape is not part of it: a click there touches nothing.
 pub fn pick(loops: &[LoopData], p: [f64; 2], tol: f64) -> Option<usize> {
     pick_where(loops, p, tol, |_| true)
 }
@@ -367,47 +385,21 @@ pub fn pick_where(
     tol: f64,
     ok: impl Fn(&LoopData) -> bool,
 ) -> Option<usize> {
-    if !p[0].is_finite() || !p[1].is_finite() {
+    if !p[0].is_finite() || !p[1].is_finite() || tol < 0.0 {
         return None;
     }
-    let prune_tol = tol.is_finite() && p[0].abs().max(p[1].abs()) < 1e100;
     let mut best: Option<(usize, f64)> = None;
-    if !(prune_tol && tol < 0.0) {
-        for (i, l) in loops.iter().enumerate().filter(|(_, l)| ok(l)) {
-            if prune_tol {
-                let Some(b) = bbox(l) else { continue };
-                let limit = best.map_or(tol, |(_, bd)| bd);
-                if point_to_bbox_dist_sq(p, b) > limit * limit + 1e-12 {
-                    continue;
-                }
-            }
-            let d = dist_to_loop(l, p);
-            if d <= tol && best.is_none_or(|(_, bd)| d < bd) {
-                best = Some((i, d));
-            }
-        }
-    }
-    if let Some((i, _)) = best {
-        return Some(i);
-    }
-    let mut inner: Option<(usize, f64)> = None;
     for (i, l) in loops.iter().enumerate().filter(|(_, l)| ok(l)) {
-        if !l.closed() {
+        let limit = best.map_or(tol, |(_, bd)| bd);
+        if !bbox(l).is_some_and(|b| within_reach(p, b, limit)) {
             continue;
         }
-        let Some(b) = bbox(l) else { continue };
-        if p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3] {
-            continue;
-        }
-        let area = (b[2] - b[0]) * (b[3] - b[1]);
-        if inner.is_some_and(|(_, a)| area >= a) {
-            continue;
-        }
-        if point_in_loop(l, p) {
-            inner = Some((i, area));
+        let d = pick_distance(l, p);
+        if d <= tol && best.is_none_or(|(_, bd)| d < bd) {
+            best = Some((i, d));
         }
     }
-    inner.map(|(i, _)| i)
+    best.map(|(i, _)| i)
 }
 
 /// Does the loop's bounding box lie fully inside the rectangle `[x0, y0, x1, y1]`?
@@ -415,7 +407,8 @@ pub fn inside_box(l: &LoopData, r: [f64; 4]) -> bool {
     bbox(l).is_some_and(|b| b[0] >= r[0] && b[1] >= r[1] && b[2] <= r[2] && b[3] <= r[3])
 }
 
-/// Whether any part of a shape touches the box, including a box wholly inside a closed shape.
+/// Whether the outline of a shape touches the box. A box wholly inside a closed shape touches nothing of it, so a selection box
+/// drawn inside an outline takes what is in there and not the outline.
 /// Segment clipping avoids false positives from overlapping bounding boxes alone.
 pub fn touches_box(l: &LoopData, r: [f64; 4]) -> bool {
     let Some(b) = bbox(l) else { return false };
@@ -460,7 +453,7 @@ pub fn touches_box(l: &LoopData, r: [f64; 4]) -> bool {
             return true;
         }
     }
-    l.closed() && point_in_loop(l, [r[0], r[1]])
+    false
 }
 
 /// Closest point on a loop's outline: (point, distance, unit tangent), all in mm.
@@ -514,7 +507,8 @@ mod crossing_tests {
         let r = new_rect([10.0, 10.0], [30.0, 30.0], 0.0, None);
         assert!(!inside_box(&r, [20.0, 20.0, 40.0, 40.0]));
         assert!(touches_box(&r, [20.0, 20.0, 40.0, 40.0]));
-        assert!(touches_box(&r, [15.0, 15.0, 20.0, 20.0]));
+        // wholly inside: no part of the outline is in the box
+        assert!(!touches_box(&r, [15.0, 15.0, 20.0, 20.0]));
         assert!(touches_box(&r, [30.0, 10.0, 40.0, 20.0]));
         assert!(!touches_box(&r, [31.0, 10.0, 40.0, 20.0]));
         let line = new_poly(&[[0.0, 0.0], [100.0, 100.0]], false, None).unwrap();
@@ -543,23 +537,23 @@ mod crossing_tests {
             assert_eq!(iter_points(l).rev().collect::<Vec<_>>(), rev);
         }
 
-        // pick: edge within tol wins over interior; smallest enclosing closed shape wins interior
+        // pick: the nearest edge within tol; the inside of a closed shape is nothing
         assert_eq!(pick(&loops, [20.0, 30.0], 0.5), Some(1));
-        assert_eq!(pick(&loops, [30.0, 30.0], 0.5), Some(1));
-        assert_eq!(pick(&loops, [10.0, 10.0], 0.5), Some(0));
-        assert_eq!(pick(&loops, [75.0, 75.0], 0.5), Some(2));
+        assert_eq!(pick(&loops, [30.0, 30.0], 0.5), None);
+        assert_eq!(pick(&loops, [10.0, 0.3], 0.5), Some(0));
+        assert_eq!(pick(&loops, [87.0, 75.0], 0.5), Some(2));
         assert_eq!(pick(&loops, [30.0, 90.2], 0.5), Some(3));
         assert_eq!(pick(&loops, [150.0, 150.0], 0.5), None);
 
-        // tie-breaking: first shape wins equal edge distance and equal interior area
+        // tie-breaking: first shape wins equal edge distance
         let dup = vec![inner.clone(), inner.clone()];
         assert_eq!(pick(&dup, [20.0, 30.0], 1.0), Some(0));
-        assert_eq!(pick(&dup, [30.0, 30.0], 1.0), Some(0));
+        assert_eq!(pick(&dup, [30.0, 30.0], 10.0), Some(0));
 
         // hostile / non-finite / negative tol
         assert_eq!(pick(&loops, [f64::NAN, 10.0], 1.0), None);
         assert_eq!(pick(&loops, [f64::INFINITY, 10.0], 1.0), None);
-        assert_eq!(pick(&loops, [30.0, 30.0], -1.0), Some(1)); // negative tol skips edges, still picks interior
+        assert_eq!(pick(&loops, [20.0, 30.0], -1.0), None);
         assert_eq!(pick(&loops, [200.0, 200.0], f64::INFINITY), Some(0)); // outer corner (100,100) is closest when tol = inf
         assert!(dist_to_loop(&outer, [1e150, 1e150]).is_finite());
 

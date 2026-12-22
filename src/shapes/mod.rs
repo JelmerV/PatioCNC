@@ -34,9 +34,11 @@ pub use ops::{
     repair_refs, retain_operation_geometry, tab_anchor, tab_positions, tab_resolve, tabs_copy,
     tabs_drop, tool_missing, with_fresh_ids, GroupCopies, Membership,
 };
+pub(crate) use query::within_reach;
 pub use query::{
     bbox, bbox_many, corner_count, dist_to_loop, fraction_at, has_corners, inside_box, iter_points,
-    nearest_on_loop, pick, pick_where, point_at_fraction, point_in_loop, points, touches_box,
+    nearest_on_loop, pick, pick_distance, pick_where, point_at_fraction, point_in_loop, points,
+    touches_box,
 };
 
 pub const S: f64 = 1000.0;

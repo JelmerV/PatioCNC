@@ -131,7 +131,7 @@ Replace the current loose-first interior-fallback picking (`pick_where(loops).or
    - In `Operations` (without Arrange): an edge hit inside an instance resolves to the **leaf `LoopData.id`** (`SelItem::PartShape`), remembering the clicked top-level instance for start-point/tab display.
 4. **Cycle picking (`pick::stack`):** Returns every overlapping selectable unit (both loose shapes and top-level group instances) whose visible edge lies within `tol`, ordered closest-first (with enclosing interiors only if no edges overlap or appended behind edge hits so cycling reaches overlapping strokes first).
 
-GL1 built this in `src/pick.rs` (`edge`, `selected_inside`, `target`, `stack`), the only owner of these rules; the box follows them too: `shapes::touches_box` no longer counts a box wholly inside a closed shape as touching it.
+GL1 built this in `src/pick.rs` (`edge`, `selected_inside`, `target`, `stack`, `next_in_stack`), the only owner of these rules; the box follows them too: `shapes::touches_box` no longer counts a box wholly inside a closed shape as touching it.
 
 ### 5. Non-jumping warning banners (`gui/src/app/generate.rs`, `gui/src/main.rs`)
 

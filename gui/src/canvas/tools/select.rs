@@ -478,29 +478,17 @@ fn click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
     let (policy, tol, shift) = (f.policy, f.tol, f.keys.shift);
     if let Some(w) = f.hover {
         let hit = if cycle_pick {
-            let hits = patiocnc_core::pick::stack(app.doc.data(), w, tol, policy.features);
-            let ids: Vec<ObjectId> = hits.iter().map(|h| h.id(policy.features)).collect();
-            // a click at the same place goes on through the same things, in the order it started with: which outline is nearest
-            // changes with the slightest move of the pointer
-            let same = |prev: &[ObjectId]| {
-                prev.len() == ids.len() && ids.iter().all(|id| prev.contains(id))
-            };
-            let (ids, next) = match app.canvas.pick_cycle.take() {
-                Some((at, prev, n)) if (at[0] - w[0]).hypot(at[1] - w[1]) <= tol && same(&prev) => {
-                    let next = (n + 1) % prev.len().max(1);
-                    (prev, next)
-                }
-                _ => (ids, 0),
-            };
-            let hit = (ids.get(next))
-                .and_then(|id| hits.iter().find(|h| h.id(policy.features) == *id).copied());
-            if ids.len() > 1 {
+            let last = app.canvas.pick_cycle.take();
+            let (hit, cycle) =
+                patiocnc_core::pick::next_in_stack(app.doc.data(), w, tol, policy.features, last)
+                    .unzip();
+            if let Some((n, total)) = cycle.as_ref().map(|c| c.count()).filter(|c| c.1 > 1) {
                 app.ui.note = Some(patiocnc_core::i18n::tr_f(
                     "Selected overlapping object {n} of {total}",
-                    &[("n", &(next + 1)), ("total", &ids.len())],
+                    &[("n", &n), ("total", &total)],
                 ));
             }
-            app.canvas.pick_cycle = Some((w, ids, next));
+            app.canvas.pick_cycle = cycle;
             hit
         } else {
             app.canvas.pick_cycle = None;

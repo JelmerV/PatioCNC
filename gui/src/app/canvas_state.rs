@@ -284,7 +284,8 @@ pub struct CanvasState {
     pub node_corners: BTreeSet<usize>,
     pub node_drag: NodeDrag,
     pub node_tol: f64,
-    pub pick_cycle: Option<([f64; 2], Vec<ObjectId>, usize)>,
+    /// Where Alt-click has got to in what lies under the pointer.
+    pub pick_cycle: Option<patiocnc_core::pick::Cycle>,
     pub solo_op: Option<OperationId>,
     /// The preview of the tool whose dialog is open, and whether previews are wanted.
     pub ghost: crate::preview::Ghost,

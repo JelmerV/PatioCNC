@@ -498,3 +498,40 @@ fn area(ui: &mut egui::Ui, mm2: &mut f64) {
     }
     ui.weak(if factor == 1.0 { "mm²" } else { "in²" });
 }
+
+#[cfg(test)]
+mod tests {
+    use patiocnc_core::selection::Selection;
+    use patiocnc_core::shapes;
+
+    /// The repeats of the master tile are picked as shapes are: on their outline, inside only while the master is selected.
+    #[test]
+    fn a_repeat_picks_its_master_on_the_outline() {
+        let mut a = crate::app::App::new(None);
+        a.edit(None, |d| {
+            d.loops = vec![shapes::new_rect([40.0, 40.0], [60.0, 60.0], 0.0, None)];
+            patiocnc_core::ids::normalize(d);
+        });
+        let id = a.doc.data().loops[0].id;
+        a.doc.set_selection(Selection::new());
+        let t = &mut a.tools.tile_fill;
+        (t.open, t.edit_tile, t.use_custom) = (true, true, true);
+        t.master = vec![id];
+        t.master_origin_mm = [50.0, 50.0];
+        t.master_size_mm = [40.0, 40.0];
+        // the repeat to the right of the master
+        let (edge, inside) = ([80.3, 50.0], [90.0, 50.0]);
+        let target = |a: &crate::app::App, p| a.pick_target(p, 1.0).map(|h| h.shape);
+        assert_eq!(a.pick_shape(edge, 1.0), Some(id));
+        assert_eq!(target(&a, edge), Some(id));
+        assert_eq!(a.pick_shape(inside, 1.0), None);
+        assert_eq!(target(&a, inside), None);
+        a.doc.set_selection(Selection::from([id]));
+        assert_eq!(target(&a, inside), Some(id));
+        assert_eq!(a.pick_shape(inside, 1.0), None);
+        // without the tile view there are no repeats
+        a.tools.tile_fill.edit_tile = false;
+        assert_eq!(target(&a, edge), None);
+        assert_eq!(target(&a, inside), None);
+    }
+}

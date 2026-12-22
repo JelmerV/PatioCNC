@@ -246,3 +246,104 @@ fn a_path_to_follow_is_picked_on_its_outline() {
     r.click(at(20.0, 100.0));
     assert_eq!(r.app.tools.array.path, Some(outer));
 }
+
+/// Four Alt-clicks half a pixel to either side of `mid`, where the outline nearest to the pointer is another one each time.
+fn jittered_alt_clicks(r: &mut Rig, mid: [f64; 2]) -> Vec<Selection> {
+    r.app.doc.set_selection(Selection::new());
+    r.app.canvas.mode = Mode::Select;
+    let xs = [mid[0] - 0.25, mid[0] + 0.25];
+    let nearest = xs.map(|x| {
+        let d = r.app.doc.data();
+        patiocnc_core::pick::edge(d, [x, mid[1]], 3.0, true, &Selection::new()).map(|h| h.shape)
+    });
+    assert_ne!(nearest[0], nearest[1], "the test needs a change of nearest");
+    let mut got = Vec::new();
+    for x in [xs[0], xs[1], xs[0], xs[1]] {
+        r.click_with(at(x, mid[1]), Modifiers::ALT);
+        got.push(r.app.doc.selection().clone());
+    }
+    got
+}
+
+#[test]
+fn alt_clicks_step_through_a_text_as_one_thing_under_a_shaking_pointer() {
+    let mut r = Rig::new();
+    let outline = r.rect([20.0, 20.0], [120.0, 100.0]);
+    r.app.tools.text.content = "O".into();
+    r.app.tools.text.pos = Some([40.0, 40.0]);
+    crate::text::place(&mut r.app);
+    let d = r.app.doc.data();
+    let text: Selection = d.loops[1..].iter().map(|l| l.id).collect();
+    assert_eq!(text.len(), 2, "an O has two outlines");
+    let boxes: Vec<_> = (d.loops[1..].iter()).filter_map(shapes::bbox).collect();
+    // the middle of the left stroke
+    let mid = [
+        (boxes[0][0] + boxes[1][0]) / 2.0,
+        (boxes[0][1] + boxes[0][3]) / 2.0,
+    ];
+    let outline = Selection::from([outline]);
+    assert_eq!(
+        jittered_alt_clicks(&mut r, mid),
+        [text.clone(), outline.clone(), text, outline]
+    );
+}
+
+#[test]
+fn alt_clicks_step_through_a_group_as_one_thing_under_a_shaking_pointer() {
+    let mut r = Rig::new();
+    let a = r.rect([60.0, 60.0], [100.0, 90.0]);
+    let b = r.rect([61.0, 60.0], [100.0, 90.0]);
+    let loose = Selection::from([r.rect([62.0, 60.0], [100.0, 90.0])]);
+    let group = Selection::from([a, b]);
+    (r.app)
+        .edit(None, |d| patiocnc_core::selection::group(d, &group))
+        .expect("a group");
+    assert_eq!(
+        jittered_alt_clicks(&mut r, [60.5, 75.0]),
+        [group.clone(), loose.clone(), group, loose]
+    );
+}
+
+#[test]
+fn alt_clicks_step_through_a_linked_feature_as_one_thing_under_a_shaking_pointer() {
+    use shapes::linked::{put, Feature};
+    let mut r = Rig::new();
+    let source = r.rect([60.0, 60.0], [100.0, 90.0]);
+    let offset = shapes::LinkedOffset {
+        source,
+        distance_mm: 0.2,
+        side: shapes::OffsetSide::Both,
+    };
+    let feature = (r.app)
+        .edit(None, |d| put(d, None, Feature::Offset { offset }, None))
+        .expect("an offset");
+    assert_eq!(feature.len(), 2, "one outside, one inside");
+    let source = Selection::from([source]);
+    assert_eq!(
+        jittered_alt_clicks(&mut r, [60.0, 75.0]),
+        [feature.clone(), source.clone(), feature, source]
+    );
+}
+
+#[test]
+fn alt_clicks_step_through_a_part_and_its_features_under_a_shaking_pointer() {
+    let mut r = Rig::new();
+    let a = r.rect([60.0, 60.0], [100.0, 90.0]);
+    let b = r.rect([61.0, 60.0], [100.0, 90.0]);
+    let loose = Selection::from([r.rect([62.0, 60.0], [100.0, 90.0])]);
+    let inst = (r.app)
+        .edit(None, |d| parts::make_part(d, &Selection::from([a, b]), "P"))
+        .expect("a Part");
+    let part = Selection::from([inst]);
+    assert_eq!(
+        jittered_alt_clicks(&mut r, [60.5, 75.0]),
+        [part.clone(), loose.clone(), part, loose.clone()]
+    );
+    // in Operations its two shapes are things of their own
+    r.app.ui.step = Step::Operations;
+    let [a, b] = [a, b].map(|id| Selection::from([id]));
+    assert_eq!(
+        jittered_alt_clicks(&mut r, [60.5, 75.0]),
+        [a.clone(), b, loose, a]
+    );
+}

@@ -210,6 +210,56 @@ pub fn stack(d: &ProjectData, p: [f64; 2], tol: f64, features: bool) -> Vec<Hit>
     out
 }
 
+/// Where stepping through what lies at one place has got to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cycle {
+    at: [f64; 2],
+    /// The units there, in the order they are stepped through, each by its lowest id: which member of a text or group is nearest
+    /// changes with the slightest move of the pointer.
+    units: Vec<ObjectId>,
+    now: usize,
+}
+
+impl Cycle {
+    /// The place of the current one, from 1, and how many there are.
+    pub fn count(&self) -> (usize, usize) {
+        (self.now + 1, self.units.len())
+    }
+}
+
+/// The next thing at `p`: the nearest first, and within `tol` of the last step the one after it. The order stays the one it started
+/// with; what has gone from there is dropped and what is new comes last.
+pub fn next_in_stack(
+    d: &ProjectData,
+    p: [f64; 2],
+    tol: f64,
+    features: bool,
+    last: Option<Cycle>,
+) -> Option<(Hit, Cycle)> {
+    let hits: Vec<(ObjectId, Hit)> = stack(d, p, tol, features)
+        .into_iter()
+        .map(|h| {
+            let id = h.id(features);
+            (unit_of(d, &[id]).into_iter().min().unwrap_or(id), h)
+        })
+        .collect();
+    let last = last.filter(|c| (c.at[0] - p[0]).hypot(c.at[1] - p[1]) <= tol);
+    let (mut units, from) = last.map_or((vec![], 0), |c| (c.units, c.now + 1));
+    for (unit, _) in &hits {
+        if !units.contains(unit) {
+            units.push(*unit);
+        }
+    }
+    let find = |unit: &ObjectId| hits.iter().find(|(u, _)| u == unit);
+    let (unit, hit) = (0..units.len())
+        .filter_map(|k| units.get((from + k) % units.len()))
+        .find_map(find)
+        .copied()?;
+    units.retain(|u| find(u).is_some());
+    let now = units.iter().position(|u| *u == unit)?;
+    Some((hit, Cycle { at: p, units, now }))
+}
+
 /// The visible closed shapes around `p` that `ok` accepts (by the id a click selects), with the areas of their bounding boxes.
 fn insides(
     d: &ProjectData,

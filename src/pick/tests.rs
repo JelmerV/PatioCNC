@@ -77,9 +77,11 @@ fn the_selected_one_of_outlines_on_each_other_wins() {
     let shape = || rect([20.0, 40.0], [60.0, 60.0]);
     let (mut d, ids) = project(vec![shape(), shape(), shape()]);
     let inst = make_part(&mut d, &Selection::from([ids[2]]), "P").unwrap();
-    // a turn that is not exact in the points, so the placed outline lies a rounding away
+    // the placed outline lies one unit of the points (0.001 mm) farther away, as rounding can leave it
     let i = d.instances.iter_mut().find(|i| i.id == inst).unwrap();
-    i.rot_deg = 360.0 + 1e-7;
+    i.x += 0.001;
+    let placed = shape_world(&d.instances[0], &d.parts[0].loops[0]);
+    assert!((shapes::dist_to_loop(&placed, [20.0, 47.0]) - 0.001).abs() < 1e-9);
     let at = |sel: &Selection, features| {
         edge(&d, [20.0, 47.0], 1.0, features, sel).map(|h| h.id(features))
     };
@@ -245,4 +247,27 @@ fn the_stack_skips_hidden_shapes_and_has_a_group_once() {
     d.loops[3].lay = Some(layer);
     assert_eq!(at(&d, [20.0, 20.0]), [two, one]);
     assert!(at(&d, [200.0, 200.0]).is_empty());
+}
+
+#[test]
+fn stepping_goes_on_when_something_comes_into_or_out_of_reach() {
+    let line = |x: f64| new_poly(&[[x, 0.0], [x, 50.0]], false, None).unwrap();
+    let (d, ids) = project(vec![line(10.0), line(10.4), line(11.2)]);
+    let step = |x: f64, last: Option<Cycle>| {
+        let (hit, cycle) = next_in_stack(&d, [x, 25.0], 1.0, false, last).unwrap();
+        (hit.shape, cycle)
+    };
+    let (first, c) = step(10.0, None);
+    assert_eq!((first, c.count()), (ids[0], (1, 2)));
+    // the third line comes into reach, and is last although it is not the farthest
+    let (second, c) = step(10.5, Some(c));
+    assert_eq!((second, c.count()), (ids[1], (2, 3)));
+    let (third, c) = step(10.5, Some(c));
+    assert_eq!((third, c.count()), (ids[2], (3, 3)));
+    // and out of it again: round to the first
+    let (again, c) = step(10.0, Some(c));
+    assert_eq!((again, c.count()), (ids[0], (1, 2)));
+    // another place starts anew, and nothing there is nothing
+    assert_eq!(step(12.0, Some(c.clone())).0, ids[2]);
+    assert!(next_in_stack(&d, [50.0, 25.0], 1.0, false, Some(c)).is_none());
 }

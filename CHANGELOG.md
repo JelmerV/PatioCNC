@@ -114,6 +114,9 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   the relief is out of date and offers *Rebuild* (worked out in the background, back at the shapes' place and at full size) or
   *Keep as is*. Export waits while a 3D relief operation would carve an out-of-date relief, in the app and in `patio-gcode`.
 
+- **Typed positions, lengths and radii on the canvas are in the unit you work in.** In inches the fields beside the pointer read
+  millimetres; they now read inches, also as a fraction or with a unit typed after the number.
+
 ### Operations
 
 - **Bore (helical)**: a new operation that mills circles to size with a cutter smaller than the hole. The cutter spirals down

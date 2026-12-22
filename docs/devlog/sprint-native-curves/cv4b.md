@@ -247,6 +247,8 @@ is kept off the sprint branch, on the local branch `sprint-native-curves/cv4b-fl
 
 ## Floor slivers
 
+Changed since in the [follow-ups of the #226 review](followups.md#v-carve-floors), with new figures.
+
 The package the maintainer asked for after #260 (decision of 20 December above): passes along the parts of a V-carve floor
 that its passes leave above the cusp, so that what `covered_by_floor` assumes is true. Parent: the sprint head `27483bc8`
 (#260 merged).
@@ -371,12 +373,12 @@ Every other fixture keeps the approved thresholds ([recorded decisions](../../pl
   `vcarve_circle` detours); thinning them finer would remove those detours and cost ring points instead.
 - **Sliver passes at every pass-depth level.** The floor passes are cut at each depth level, and the detours with them
   (`vcarve_circle` cuts them at 1.5 and 3 mm). Only the last level holds the floor; the levels above may not need them.
-- **Raster candidates computed against baseline rings.** The passes are made once against the baseline rings and spliced into
+- **Raster candidates computed against baseline rings.** *(Settled: the raster has [its own passes](followups.md#v-carve-floors).)* The passes are made once against the baseline rings and spliced into
   the connected and raster candidates too, which those candidates may not need where they cut the part already.
 - **The cost.** The cheaper variants measured before the decision either missed the 0.12 mm cusp (0.16–0.18 mm) or bundled
   a change to every floor ring (the ring-chaining patch, declined for this package); a cheaper sound construction would bring
   complex-vcarve back within the thresholds.
-- **The phase 6 command bounds** (`tests/vcarve_optimization.rs`) were widened by the sliver passes' 15 %; a cheaper
+- **The phase 6 command bounds** (`tests/vcarve_optimization.rs`; the first was tightened in the [follow-ups](followups.md#goldens)) were widened by the sliver passes' 15 %; a cheaper
   construction should tighten them again.
 
 ## Review of #261

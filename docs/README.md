@@ -8,7 +8,8 @@ See [contributor workflows and skills](../AGENTS.md). Start with the [product](p
 | [`windows.md`](windows.md) | The Windows installer: what it installs, how to remove it, that it is unsigned, how it is built | Windows users, maintainers |
 | [`controllers.md`](controllers.md) | What Smoothieware and Duet / RepRapFirmware expect, the gaps against the post manifest, and future golden cases; a research page, nothing run on hardware | post authors |
 | [`posts/authoring.md`](posts/authoring.md) | Writing a post package: the manifest keys, templates, `--check-post` | post authors |
-| [`testing.md`](testing.md) | The tests, the golden files, screenshots with `scripts/shot.sh` | contributors |
+| [`testing.md`](testing.md) | The tests and the golden files | contributors |
+| [`screenshots.md`](screenshots.md) | Screenshots without a screen: `scripts/shot.sh`, the sweep and every screenshot switch | contributors |
 | [`engineering/rust-standards.md`](engineering/rust-standards.md) | Rust engineering standards: formatting, visibility, error handling, safety, dependencies | contributors |
 | [`engineering/testing-and-performance.md`](engineering/testing-and-performance.md) | Verification gates, golden immutability, reproducible benchmarks, PR evidence checklist | contributors |
 | [`engineering/interface.md`](engineering/interface.md) | Interface standards: the permanent visual, layout, interaction and CAM rules for the desktop app, and where their values live | contributors |

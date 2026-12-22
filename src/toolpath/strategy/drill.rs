@@ -53,11 +53,13 @@ impl Strategy for Drill {
         {
             cancel.check_every(i, 1024)?;
             let Some(b) = l.bbox() else { continue };
-            holes.push([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
+            // a native circle is drilled at its centre as drawn, any other shape at the centre of its box
+            let circle = l.circle();
+            holes.push(circle.map_or([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], |(c, _)| c));
             if (b[2] - b[0]).max(b[3] - b[1]) > setup.tool.dia * 1.1 + 1e-6 {
                 wide += 1;
             }
-            if !l.is_circle() && !l.is_point() {
+            if circle.is_none() && !l.is_circle() && !l.is_point() {
                 odd += 1;
             }
         }

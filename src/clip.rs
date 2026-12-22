@@ -13,7 +13,8 @@ use i_overlay::i_float::int::angle::Angle;
 use i_overlay::i_float::int::point::IntPoint;
 use i_overlay::mesh::int::arc::ArcOptions;
 use i_overlay::mesh::int::outline::offset::IntOutlineOffset;
-use i_overlay::mesh::int::style::{IntLineJoin, IntOutlineStyle};
+use i_overlay::mesh::int::stroke::offset::IntStrokeOffset;
+use i_overlay::mesh::int::style::{IntLineCap, IntLineJoin, IntOutlineStyle, IntStrokeStyle};
 
 pub type Pt = [i64; 2];
 pub type Path = Vec<Pt>;
@@ -210,7 +211,33 @@ pub enum OffsetJoin {
 /// turned over first: the path that reaches lowest (then leftmost) is always an outer outline, so when it runs clockwise every
 /// path is reversed.
 pub fn offset(paths: &[Path], delta: f64, arc_tolerance: f64) -> Vec<Path> {
-    offset_with(paths, delta, arc_tolerance, OffsetJoin::Round, true)
+    offset_with(
+        paths,
+        delta,
+        arc_tolerance,
+        OffsetJoin::Round,
+        true,
+        finish_shapes,
+    )
+}
+
+/// [`offset`] keeping the rings smaller than its sliver limit (a part a few micrometres across is still a part): what is left
+/// of a region shrunk by `-delta` says whether the region was wider than that anywhere.
+pub fn offset_keeping_specks(paths: &[Path], delta: f64, arc_tolerance: f64) -> Vec<Path> {
+    offset_with(
+        paths,
+        delta,
+        arc_tolerance,
+        OffsetJoin::Round,
+        true,
+        |shapes| {
+            shapes
+                .into_iter()
+                .flatten()
+                .filter(|c| c.len() > 2)
+                .collect()
+        },
+    )
 }
 
 /// Offset of closed polygons with the chosen outer-corner `join` (`Round`, `Miter`, or `Bevel`).
@@ -220,20 +247,22 @@ pub fn offset_with_join(
     arc_tolerance: f64,
     join: OffsetJoin,
 ) -> Vec<Path> {
-    offset_with(paths, delta, arc_tolerance, join, true)
+    offset_with(paths, delta, arc_tolerance, join, true, finish_shapes)
 }
 
 pub(crate) fn valid_offset_delta(delta: f64) -> bool {
     delta.is_finite() && delta.abs() <= MAX_DELTA
 }
 
-/// [`offset_with_join`], with `split` false outlining every path in one call of the engine (what the split must equal).
+/// [`offset_with_join`], with `split` false outlining every path in one call of the engine (what the split must equal), the
+/// shapes put into rings by `finish`.
 fn offset_with(
     paths: &[Path],
     delta: f64,
     arc_tolerance: f64,
     join_kind: OffsetJoin,
     split: bool,
+    finish: fn(Vec<Vec<Path>>) -> Vec<Path>,
 ) -> Vec<Path> {
     if paths.is_empty()
         || !valid_offset_delta(delta)
@@ -266,24 +295,7 @@ fn offset_with(
     };
     let d = delta.round() as i64;
     let join = match join_kind {
-        OffsetJoin::Round => {
-            // the angle each chord of a join may cover so that its middle stays within the tolerance of the arc of radius |delta|
-            let r = delta.abs();
-            let step = if arc_tolerance >= r {
-                std::f64::consts::FRAC_PI_4
-            } else {
-                2.0 * (1.0 - arc_tolerance / r).acos()
-            };
-            let step = Angle::from_radians(step.clamp(
-                ArcOptions::MIN_STEP.to_radians::<f64>(),
-                ArcOptions::MAX_STEP.to_radians::<f64>(),
-            ))
-            .unwrap_or(ArcOptions::MAX_STEP);
-            IntLineJoin::Round(ArcOptions {
-                max_step: step,
-                ..Default::default()
-            })
-        }
+        OffsetJoin::Round => IntLineJoin::Round(round(delta.abs(), arc_tolerance)),
         OffsetJoin::Miter => {
             // Standard 4x miter limit (~28.96° minimum interior angle): keeps 90°/60°/45°/30° corners sharp while
             // clipping extreme spikes.
@@ -341,8 +353,79 @@ fn offset_with(
     let small = far.saturating_add(reach) <= I32_LIMIT;
     (if small { all(true) } else { None })
         .or_else(|| all(false))
-        .map(finish_shapes)
+        .map(finish)
         .unwrap_or_default()
+}
+
+/// Round joins and caps of radius `r` whose chords cover angles small enough that their middles stay within `arc_tolerance` of
+/// the arc.
+fn round(r: f64, arc_tolerance: f64) -> ArcOptions {
+    let step = if arc_tolerance >= r {
+        std::f64::consts::FRAC_PI_4
+    } else {
+        2.0 * (1.0 - arc_tolerance / r).acos()
+    };
+    let step = Angle::from_radians(step.clamp(
+        ArcOptions::MIN_STEP.to_radians::<f64>(),
+        ArcOptions::MAX_STEP.to_radians::<f64>(),
+    ))
+    .unwrap_or(ArcOptions::MAX_STEP);
+    ArcOptions {
+        max_step: step,
+        ..Default::default()
+    }
+}
+
+/// The region within `radius` (integer units) of any of the open polylines `lines`: their strokes, with round joins and
+/// caps whose chords stay within `arc_tolerance` of the arc (inside it, so the region never claims more than the distance, but
+/// for the rounding of its vertices to the unit), united. Empty for a radius under two units, or past the engine's range.
+pub fn stroke(lines: &[Path], radius: f64, arc_tolerance: f64) -> Vec<Path> {
+    if lines.is_empty()
+        || !(2.0..=MAX_DELTA).contains(&radius)
+        || !(arc_tolerance.is_finite() && arc_tolerance > 0.0)
+    {
+        return vec![];
+    }
+    let far = max_abs(lines);
+    if far >= LIMIT {
+        return vec![];
+    }
+    // the engine strokes with radius ceil(width / 2): an even width rounded down keeps it within `radius`
+    let width = 2 * radius.floor() as i64;
+    let arc = round(radius.floor(), arc_tolerance);
+    fn run<I: Engine>(lines: &[Path], width: i64, arc: ArcOptions) -> Option<Vec<Path>> {
+        let style = IntStrokeStyle::new(I::try_from(width).ok()?)
+            .line_join(IntLineJoin::Round(arc))
+            .start_cap(IntLineCap::Round(arc))
+            .end_cap(IntLineCap::Round(arc));
+        let p = to_int::<I>(lines);
+        p.validate_stroke(&style).ok()?;
+        Some(from_shapes(p.stroke(&style, false).ok()?))
+    }
+    let one = |part: &[Path]| -> Vec<Path> {
+        (if far.saturating_add(width) <= I32_LIMIT {
+            run::<i32>(part, width, arc)
+        } else {
+            None
+        })
+        .or_else(|| run::<i64>(part, width, arc))
+        .unwrap_or_default()
+    };
+    // lines whose strokes cannot meet are stroked apart, in parallel; the rings are put in one canonical order
+    let groups = clusters(lines, width.saturating_add(4));
+    if groups.len() < 2 {
+        return one(lines);
+    }
+    use rayon::prelude::*;
+    let mut out: Vec<Path> = groups
+        .par_iter()
+        .map(|g| one(&g.iter().map(|&i| lines[i].clone()).collect::<Vec<_>>()))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .flatten()
+        .collect();
+    out.sort_by_key(|p| p.first().copied());
+    out
 }
 
 /// The paths in groups that cannot touch each other once each is grown by `grow`: paths whose bounding boxes, grown by `grow`,
@@ -544,8 +627,10 @@ mod tests {
                 }
             }
             for delta in [-200.0, -1_500.0, -6_000.0, 150.0, 2_500.0, 9_000.0] {
-                let together = offset_with(&paths, delta, 10.0, OffsetJoin::Round, false);
-                let apart = offset_with(&paths, delta, 10.0, OffsetJoin::Round, true);
+                let together =
+                    offset_with(&paths, delta, 10.0, OffsetJoin::Round, false, finish_shapes);
+                let apart =
+                    offset_with(&paths, delta, 10.0, OffsetJoin::Round, true, finish_shapes);
                 assert_eq!(apart, together, "scene {scene}, delta {delta}");
                 split_used += usize::from(clusters(&paths, (delta as i64).max(0) + 4).len() >= 4);
             }
@@ -712,6 +797,59 @@ mod tests {
         );
         assert!((net(boolean(BoolKind::Intersect, &fa, &fb)) - 25.0).abs() < 1e-6);
         assert!((area(&offset(&fa, -1000.0, 10.0)[0]) / 1e6 - 64.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_stroke_stays_within_its_radius_of_the_lines() {
+        // a 10 mm line stroked 1 mm each side: round caps within the tolerance inside the circle (a vertex rounded to the unit
+        // may stand up to half a diagonal of a unit outside), the area a stadium's
+        let line = vec![vec![[0, 0], [10_000, 0]]];
+        let r = stroke(&line, 1000.0, 1.0);
+        assert_eq!(r.len(), 1);
+        let want = 2.0 * 1000.0 * 10_000.0 + std::f64::consts::PI * 1e6;
+        assert!((area(&r[0]) - want).abs() < want * 0.001, "{}", area(&r[0]));
+        for q in &r[0] {
+            let d = ((q[0] - q[0].clamp(0, 10_000)) as f64).hypot(q[1] as f64);
+            assert!(
+                (1000.0 - 1.0 - 1.0..=1000.0 + 0.71).contains(&d),
+                "{q:?} is {d} from the line"
+            );
+        }
+        // an odd radius is rounded down, so the region never claims more than the distance
+        let odd = stroke(&line, 1000.7, 1.0);
+        assert!(odd[0].iter().all(|q| q[1].abs() <= 1000));
+        assert_eq!(odd, r);
+        // lines far apart are stroked apart, in parallel, and give what one stroke of all of them gives
+        let lines: Vec<Path> = (0..6)
+            .map(|i| vec![[0, i * 50_000], [10_000, i * 50_000 + 3000]])
+            .collect();
+        let apart = stroke(&lines, 1000.0, 1.0);
+        assert_eq!(apart.len(), 6);
+        for (i, l) in lines.iter().enumerate() {
+            let one = stroke(std::slice::from_ref(l), 1000.0, 1.0);
+            assert!(apart.contains(&one[0]), "line {i}");
+        }
+        // nothing for a radius under two units, an empty list or a bad tolerance
+        assert!(stroke(&line, 1.5, 1.0).is_empty());
+        assert!(stroke(&[], 1000.0, 1.0).is_empty());
+        assert!(stroke(&line, 1000.0, f64::NAN).is_empty());
+    }
+    #[test]
+    fn offsetting_keeping_specks_keeps_the_parts_offset_drops() {
+        // a 0.028 mm square shrunk by 0.01 mm leaves a 0.008 mm square, under the sliver limit of `offset`
+        let tiny = vec![sq(0, 0, 28, 28)];
+        assert!(offset(&tiny, -10.0, 1.0).is_empty());
+        let kept = offset_keeping_specks(&tiny, -10.0, 1.0);
+        assert_eq!(kept.len(), 1);
+        assert!((area(&kept[0]) - 64.0).abs() < 1.0, "{}", area(&kept[0]));
+        // a part narrower than twice the shrink leaves nothing either way
+        assert!(offset_keeping_specks(&[sq(0, 0, 10_000, 18)], -10.0, 1.0).is_empty());
+        // otherwise the same rings as `offset`
+        let big = vec![sq(0, 0, 10_000, 10_000), sq(3000, 3000, 6000, 6000)];
+        assert_eq!(
+            offset_keeping_specks(&big, -500.0, 10.0).len(),
+            offset(&big, -500.0, 10.0).len()
+        );
     }
 
     /// `to_int` used to assert that every coordinate fit the engine, which made a caller that failed to reject an

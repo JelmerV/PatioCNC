@@ -185,6 +185,7 @@ struct ChamferReady {
     jobs: Vec<Job>,
     region: Vec<Path>,
     zs: Vec<f64>,
+    offset: f64,
 }
 
 enum ChamferPrep {
@@ -331,6 +332,7 @@ impl Strategy for Chamfer {
                 jobs,
                 region: setup.region,
                 zs,
+                offset: c.offset,
             })),
             bytes,
         ))
@@ -380,6 +382,14 @@ impl Strategy for Chamfer {
         b.pause(op.common.pause.as_deref(), k, ready.ctx.sz);
         let (mut path, marks, lead_skipped, helix_skipped) = b.finish();
         corner_slow::apply(&mut path, ready.ctx.dia * 0.75, ready.ctx.slow);
+        crate::toolpath::native_arcs::apply_walls(
+            &mut path.items,
+            from,
+            &input.shapes,
+            &[ready.offset],
+            ready.ctx.kern,
+            cancel,
+        )?;
         Ok(Planned {
             path,
             tools: ResolvedTools::main(ready.tool.clone()),

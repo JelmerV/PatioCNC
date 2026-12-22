@@ -12,7 +12,7 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
         && app.tools.tile_fill.edit_tile
         && matches!(
             m,
-            Mode::Node | Mode::Line | Mode::Rect | Mode::Ellipse | Mode::Polygon
+            Mode::Node | Mode::Line | Mode::Path | Mode::Rect | Mode::Ellipse | Mode::Polygon
         );
     if m != Mode::Select
         && !tile_edit
@@ -25,8 +25,10 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
     }
     app.canvas.mode = m;
     app.canvas.poly.clear();
+    app.canvas.pen.clear();
     app.canvas.tab_edit = None;
     app.canvas.node_edit = None;
+    app.canvas.node_corners.clear();
     app.canvas.node_drag = NodeDrag::None;
     // the drawing tools start from a clean slate: nothing stays selected behind the new shape
     if super::tools::of(m).clears_selection {
@@ -50,19 +52,20 @@ pub(super) fn enter_node_edit(app: &mut App, id: ObjectId) {
     if shapes::is_point(l) {
         return;
     }
-    let linked = patiocnc_core::why::reshape(app.doc.data(), l);
-    if app.loop_locked(id) || linked.is_some() {
+    // locked drawings and linked results can't be reshaped: the message bar says why
+    let why = patiocnc_core::why::reshape(app.doc.data(), l)
+        .or_else(|| app.loop_locked(id).then_some(patiocnc_core::why::LOCKED));
+    if let Some(why) = why {
         app.canvas.mode = Mode::Select;
         app.canvas.node_edit = None;
-        if let Some(why) = linked {
-            app.say(crate::app::Level::Info, patiocnc_core::i18n::tr(why).into());
-        }
+        app.say(crate::app::Level::Info, patiocnc_core::i18n::tr(why).into());
         return;
-    } // locked drawings and linked results can't be reshaped
+    }
     app.canvas.mode = Mode::Node;
     app.canvas.poly.clear();
     app.canvas.node_edit = Some(id);
     app.canvas.node_sel.clear();
+    app.canvas.node_corners.clear();
     app.canvas.node_drag = NodeDrag::None;
     app.canvas.tab_edit = None;
     app.doc.sel_mut().clear();

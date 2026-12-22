@@ -83,6 +83,7 @@ pub fn op_key(data: &ProjectData, machine: &Machine, k: usize, units: Units) -> 
         &PlanEnv::of(data, machine),
         k,
         units,
+        &read_at(data),
     ) {
         Some(input) => fingerprint(&input),
         None => missing(k),
@@ -98,10 +99,17 @@ pub fn op_keys(data: &ProjectData, machine: &Machine, units: Units) -> Vec<OpKey
         OpEnv::of(data, machine),
         &PlanEnv::of(data, machine),
         units,
+        &read_at(data),
     )
     .iter()
     .map(fingerprint)
     .collect()
+}
+
+/// How a fingerprint reads the shapes: at the project's job accuracy (the default when it is out of range, which the generator
+/// refuses before it reads any shape).
+fn read_at(data: &ProjectData) -> super::input::Reading<'static> {
+    super::input::Reading::at(super::accuracy::Budget::of(data).unwrap_or_default())
 }
 
 fn missing(k: usize) -> OpKey {

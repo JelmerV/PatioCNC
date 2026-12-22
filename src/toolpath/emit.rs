@@ -1,5 +1,5 @@
 //! The emitter (`Em`), tool selection (`select_tool`, `select_pen`), operator pauses and work-zero formatting.
-use super::oppath::{arc_point, arc_points, arc_sweep, ArcSeg};
+use super::oppath::{arc_point, arc_points_within, arc_sweep, ArcSeg};
 use super::{num, to_fixed, tool_label, Move};
 use crate::model::*;
 use crate::modes::ZZero;
@@ -276,7 +276,7 @@ impl Em {
     }
     /// A planned arc (`oppath::ArcSeg`) from where the tool is. Written as `Event::Arc`s of at most the post's largest sweep when
     /// the post may write them ([`ArcOut`]: arcs on, a helix only on a post with helical arcs, X and Y known, and each arc's numbers
-    /// passing [`ArcOut::writes`]); otherwise, arc by arc, as straight cuts along its chords (`oppath::arc_points`), which a post
+    /// passing [`ArcOut::writes`]); otherwise, arc by arc, as straight cuts along its chords within `a.tol` (`oppath::arc_points_within`), which a post
     /// writes like any other cut. Either way the move list and the time come from those same chords.
     pub(super) fn arc(&mut self, a: &ArcSeg) {
         let from = self.cur;
@@ -302,7 +302,7 @@ impl Em {
                 arc_point(from, c, sweep, to[2], k as f64 / n as f64)
             };
             let part = sweep / n as f64;
-            let chords = arc_points(p0, c, part, p1);
+            let chords = arc_points_within(p0, c, part, p1, a.tol);
             let work = |p: [f64; 3]| [p[0] - o[0], p[1] - o[1]];
             if native
                 && self
@@ -484,7 +484,7 @@ impl Em {
                 }
                 Item::Arc(a) => {
                     self.pn = a.pass as usize;
-                    self.lap = false;
+                    self.lap = a.lap;
                     self.arc(a);
                 }
                 Item::Comment { kind, text } => self.comment(*kind, text.clone()),

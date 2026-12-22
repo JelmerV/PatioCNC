@@ -1,5 +1,5 @@
 //! Inlay pocket and inlay plug operations: V-bit sloped walls paired with a flat end mill clearing / cutout pass.
-use super::super::geom::{clean_paths, component_of, group_by_component, off, off_raw, path_f, S};
+use super::super::geom::{component_of, group_by_component, path_f, Kernel, S};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::order::{visit_order, Place};
 use super::super::plan::{mk_jobs_cancel, Job, OpCtx};
@@ -92,7 +92,12 @@ impl Strategy for Inlay {
         })?;
         let tool = &setup.tool;
         let geo = &setup.geo;
-        let region = &setup.region;
+        // native shapes are read again finer, as a V-carve reads them (CV3d): the pocket and the plug follow the drawn curves
+        let native = super::vcarve::native_region(&input.shapes, cancel)?;
+        let region = native.as_ref().map_or(&setup.region, |(r, _)| r);
+        // and offset at the kernel share of the job accuracy, as a native Profile or Pocket is (CV3c); legacy shapes as always
+        let kern = native.as_ref().and(setup.ctx.kern);
+        let kk = Kernel::of(kern);
         let (depth, z0, sz) = (setup.depth, setup.z0, setup.sz);
         let (dia, so) = (tool.dia, tool.so);
 
@@ -212,6 +217,7 @@ impl Strategy for Inlay {
             slow: 0.0,
             troch: None,
             corners: None,
+            kern,
         };
         let ring_rev = !conv;
 
@@ -229,9 +235,9 @@ impl Strategy for Inlay {
                 if next - d < 1e-9 {
                     break;
                 }
-                cur = off_raw(&cur, -(next - d) * S);
+                cur = kk.off_raw(&cur, -(next - d) * S);
                 d = next;
-                let q = clean_paths(&cur);
+                let q = kk.clean(&cur);
                 if q.is_empty() {
                     break;
                 }
@@ -246,7 +252,7 @@ impl Strategy for Inlay {
         } else {
             // plug: the V-bit runs along the wall of the boss, deepest at the base of the boss
             let base = if fit > 0.0 {
-                off(region, -fit * S)
+                kk.off(region, -fit * S)
             } else {
                 region.to_vec()
             };
@@ -260,7 +266,7 @@ impl Strategy for Inlay {
                 if z < 0.02 || cur.is_empty() {
                     break;
                 }
-                let q = clean_paths(&cur);
+                let q = kk.clean(&cur);
                 if q.is_empty() {
                     break;
                 }
@@ -271,7 +277,7 @@ impl Strategy for Inlay {
                 if step < 1e-6 {
                     break;
                 }
-                cur = off_raw(&cur, -step * S);
+                cur = kk.off_raw(&cur, -step * S);
                 d += step;
             }
             // shallow rings first
@@ -293,7 +299,7 @@ impl Strategy for Inlay {
         }
 
         let (flat_ctx, flat_zs, flat_jobs) = if female {
-            let floor = off(region, -total * S);
+            let floor = kk.off(region, -total * S);
             let zsf = mkzs(pdepth);
             let c = fctx(OpKind::Pocket, zsf.clone(), !conv);
             let jobs = mk_jobs_cancel(&c, &floor, &[], &[], rf, cancel)?;
@@ -309,7 +315,7 @@ impl Strategy for Inlay {
             (c, zsf, jobs)
         } else {
             let base = if fit > 0.0 {
-                off(region, -fit * S)
+                kk.off(region, -fit * S)
             } else {
                 region.to_vec()
             };
@@ -340,7 +346,7 @@ impl Strategy for Inlay {
             .map(|(p, _)| path_f(p, false, true)[0])
             .collect();
         let ring_groups =
-            group_by_component(&component_of(&off_raw(region, 0.01 * S), &ring_starts));
+            group_by_component(&component_of(&kk.off_raw(region, 0.01 * S), &ring_starts));
         let ring_bytes: usize = rings
             .iter()
             .map(|(p, _)| 32 + p.len() * std::mem::size_of::<[i64; 2]>())

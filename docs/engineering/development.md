@@ -136,7 +136,7 @@ Test efficiently, but to the level a user would hit it. In this order:
    G-code it writes, and for TX-35 work diff it against `tests/data/tx35/vcarve/*.nc`. Check the exit code and the
    `note:` lines, not just that a file appeared.
 3. **UI**: build the app (`cargo build -p patiocnc-gui`) and look at the affected window with `scripts/shot.sh`
-   (Xvfb + ImageMagick, no screen needed; see `docs/testing.md` for options and `PATIOCNC_*` variables). Open the
+   (Xvfb + ImageMagick, no screen needed; see [screenshots](../screenshots.md) for options and `PATIOCNC_*` variables). Open the
    screenshot and check it. `shot.sh` exits non-zero and writes no picture when the app dies or the window never
    draws, so a missing picture is a failure, never a pass. Use `scripts/shot-sweep.py` when a change touches many windows.
 

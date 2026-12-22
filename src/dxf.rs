@@ -4,12 +4,17 @@
 //! closed or open shapes. Text, dimensions, hatches and images are skipped and reported.
 //!
 //! Like the SVG import the result keeps the drawing's own frame (Y up); the caller places it.
-use crate::i18n::{tr, tr_f, tr_n};
+use crate::i18n::{tr, tr_f, tr_n, tr_nf};
 use crate::ids::LayerId;
+use crate::model::native::{NativeError, MAX_LOAD_POINTS};
 use crate::shapes;
 use crate::svg::{ImpLayer, Imported};
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
+
+mod join;
+mod native;
+use join::join;
 
 /// Curves are flattened to within this distance, in mm.
 const TOL: f64 = 0.02;
@@ -77,11 +82,15 @@ impl Ent {
 struct Path {
     pts: Vec<P>,
     closed: bool,
+    /// The path as a native contour, in the curve-keeping import only (CV2b).
+    native: Option<native::Native>,
 }
 
 #[derive(Default)]
 struct Doc {
     units_mm: f64,
+    /// Keep curves as native contours (curve-keeping import, CV2b / CV4b).
+    keep_curves: bool,
     blocks: BTreeMap<String, (P, Vec<Ent>)>,
     ents: Vec<Ent>,
     /// What the file says about its layers (TABLES section): colour, switched off or frozen, locked.
@@ -323,16 +332,18 @@ fn spline_pts(degree: usize, knots: &[f64], ctrl: &[P]) -> Vec<P> {
         .windows(2)
         .map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt())
         .sum();
-    let steps = ((len / (TOL * 20.0)) as usize).clamp(n * 4, 3000);
+    // at least four steps per control point, even past 3000 (a fixed upper bound below that would panic)
+    let steps = ((len / (TOL * 20.0)) as usize).clamp(n * 4, 3000.max(n * 4));
     let mut out = Vec::with_capacity(steps + 1);
+    let mut k = p;
     for s in 0..=steps {
         let t = if s == steps {
             t1
         } else {
             t0 + (t1 - t0) * s as f64 / steps as f64
         };
-        // find the knot span
-        let mut k = p;
+        // find the knot span: t only grows, so the search goes on from the last span (a restart from the first made
+        // a spline of many control points take quadratic time)
         while k + 1 < n && t >= knots[k + 1] {
             k += 1;
         }
@@ -376,7 +387,7 @@ fn entities(
 ) {
     let mut i = 0;
     while i < ents.len() {
-        let e = &ents[i];
+        let (e, first, before) = (&ents[i], i, out.len());
         i += 1;
         let lay = match e.s(8) {
             Some(n) if n != "0" && !n.is_empty() => n.to_string(),
@@ -398,16 +409,21 @@ fn entities(
                     out.push(Item::Path(Path {
                         pts: vec![m.ap(a), m.ap(b)],
                         closed: false,
+
+                        native: None,
                     }));
                 }
             }
             "CIRCLE" => {
                 if let (Some(c), Some(r)) = (pt("10", "20"), e.f(40)) {
                     let c2 = mm.ap(c);
-                    // a uniform similarity keeps it a circle; anything else becomes a polygon
+                    // a similarity (equal, perpendicular columns) keeps it a circle; anything else, a nested
+                    // insert's shear included, becomes a polygon
                     let sx = (mm.0[0].powi(2) + mm.0[1].powi(2)).sqrt();
                     let sy = (mm.0[2].powi(2) + mm.0[3].powi(2)).sqrt();
-                    if (sx - sy).abs() < 1e-9 * sx.max(1e-12) {
+                    let skew = (mm.0[0] * mm.0[2] + mm.0[1] * mm.0[3]).abs();
+                    if (sx - sy).abs() < 1e-9 * sx.max(1e-12) && skew < 1e-9 * (sx * sy).max(1e-12)
+                    {
                         out.push(Item::Circle(c2, r * sx));
                     } else {
                         let mut v = Vec::new();
@@ -416,6 +432,8 @@ fn entities(
                         out.push(Item::Path(Path {
                             pts: v.into_iter().map(|p| mm.ap(p)).collect(),
                             closed: true,
+
+                            native: None,
                         }));
                     }
                 }
@@ -437,6 +455,8 @@ fn entities(
                     out.push(Item::Path(Path {
                         pts: v.into_iter().map(|p| mm.ap(p)).collect(),
                         closed: false,
+
+                        native: None,
                     }));
                 }
             }
@@ -470,37 +490,20 @@ fn entities(
                     out.push(Item::Path(Path {
                         pts: v,
                         closed: full,
+
+                        native: None,
                     }));
                 }
             }
             "LWPOLYLINE" => {
-                // each vertex starts at a code 10; 42 (bulge) follows its vertex
-                let mut v: Vec<(P, f64)> = Vec::new();
-                let mut x = None;
-                for (c, val) in &e.g {
-                    let Some(f) = val.parse::<f64>().ok().filter(|v| v.abs() < 1e9) else {
-                        continue;
-                    };
-                    match c {
-                        10 => x = Some(f),
-                        20 => {
-                            if let Some(px) = x.take() {
-                                v.push(([px, f], 0.0));
-                            }
-                        }
-                        42 => {
-                            if let Some(l) = v.last_mut() {
-                                l.1 = f;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
+                let v = native::lw_vertices(e);
                 let closed = e.flag() & 1 != 0;
                 if v.len() >= 2 {
                     out.push(Item::Path(Path {
                         pts: bulged(&v, closed).into_iter().map(|p| mm.ap(p)).collect(),
                         closed,
+
+                        native: None,
                     }));
                 }
             }
@@ -524,6 +527,8 @@ fn entities(
                     out.push(Item::Path(Path {
                         pts: bulged(&v, closed).into_iter().map(|p| mm.ap(p)).collect(),
                         closed,
+
+                        native: None,
                     }));
                 }
             }
@@ -545,6 +550,8 @@ fn entities(
                     out.push(Item::Path(Path {
                         pts: pts.into_iter().map(|p| m.ap(p)).collect(),
                         closed,
+
+                        native: None,
                     }));
                 }
             }
@@ -581,96 +588,49 @@ fn entities(
                 *skipped.entry(other.to_string()).or_default() += 1;
             }
         }
+        // the curve-keeping import gives the path just made its native form, from the same entity and transform
+        if doc.keep_curves && e.kind != "INSERT" && out.len() == before + 1 {
+            if let Some(Item::Path(p)) = out.last_mut() {
+                p.native = native::piece(&ents[first..i.min(ents.len())], &mm);
+            }
+        }
         while lays.len() < out.len() {
             lays.push(lay.clone());
         }
     }
 }
 
-fn near(a: P, b: P) -> bool {
-    (a[0] - b[0]).abs() <= JOIN
-        && (a[1] - b[1]).abs() <= JOIN
-        && ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt() <= JOIN
-}
-
-/// Join open paths whose ends touch into longer paths; a chain that returns to its start is closed. Also the number of
-/// pieces left out because they were drawn twice.
-fn join(paths: Vec<Path>) -> (Vec<Path>, usize) {
-    let (mut done, open): (Vec<Path>, Vec<Path>) = paths.into_iter().partition(|p| p.closed);
-    // a piece drawn twice (either way round) is kept once: chaining both would run out and back along it, and the
-    // outline it belongs to would never close
-    let same = |a: &[P], b: &[P]| {
-        a.len() == b.len()
-            && (a.iter().zip(b).all(|(p, q)| near(*p, *q))
-                || a.iter().zip(b.iter().rev()).all(|(p, q)| near(*p, *q)))
-    };
-    let mut kept: Vec<Path> = Vec::with_capacity(open.len());
-    let mut twice = 0;
-    for p in open.into_iter().filter(|p| p.pts.len() >= 2) {
-        if kept.iter().any(|k| same(&k.pts, &p.pts)) {
-            twice += 1;
-        } else {
-            kept.push(p);
-        }
-    }
-    let mut open: Vec<Option<Path>> = kept.into_iter().map(Some).collect();
-    for s in 0..open.len() {
-        let Some(mut chain) = open[s].take() else {
-            continue;
-        };
-        loop {
-            let mut grew = false;
-            for k in 0..open.len() {
-                let Some(p) = open[k].as_ref() else { continue };
-                let (cs, ce) = (chain.pts[0], chain.pts[chain.pts.len() - 1]);
-                let (ps, pe) = (p.pts[0], p.pts[p.pts.len() - 1]);
-                let mut add: Option<Vec<P>> = None;
-                let mut front = false;
-                if near(ce, ps) {
-                    add = Some(p.pts[1..].to_vec());
-                } else if near(ce, pe) {
-                    add = Some(p.pts.iter().rev().skip(1).cloned().collect());
-                } else if near(cs, pe) {
-                    add = Some(p.pts[..p.pts.len() - 1].to_vec());
-                    front = true;
-                } else if near(cs, ps) {
-                    add = Some(p.pts.iter().skip(1).rev().cloned().collect());
-                    front = true;
-                }
-                if let Some(a) = add {
-                    open[k] = None;
-                    if front {
-                        let mut n = a;
-                        n.append(&mut chain.pts);
-                        chain.pts = n;
-                    } else {
-                        chain.pts.extend(a);
-                    }
-                    grew = true;
-                    break;
-                }
-            }
-            if !grew {
-                break;
-            }
-        }
-        if chain.pts.len() > 2 && near(chain.pts[0], chain.pts[chain.pts.len() - 1]) {
-            chain.pts.pop();
-            chain.closed = true;
-        }
-        done.push(chain);
-    }
-    (done, twice)
-}
-
+/// The DXF import as before the curve-keeping import: every curve becomes a polyline. The app's import goes through
+/// [`crate::imports`], whose options keep curves by default.
 pub fn import(data: &[u8]) -> Result<Imported, String> {
+    import_with(data, false)
+}
+
+/// The DXF import; with `keep_curves`, lines, arcs, bulges, ellipses and supported splines are kept as native contours
+/// (CV2b; the app's default since CV4b). What cannot be kept exactly stays a polyline and is named in the warnings.
+pub fn import_with(data: &[u8], keep_curves: bool) -> Result<Imported, String> {
+    import_limited(data, keep_curves, MAX_LOAD_POINTS)
+}
+
+/// The refusal of a drawing whose kept curves need more points than a project can hold (the maintainer's point budget
+/// rule of 19 December): refused whole, so which curves are kept never depends on their order in the file.
+pub(crate) fn too_many() -> String {
+    tr("The drawing's curves need more points than a project can hold. Import it without keeping curves.").into()
+}
+
+/// The smallest approximation bound (mm) the import reports: the warning shows four decimals.
+const REPORT_MM: f64 = 0.0001;
+
+/// [`import_with`] refusing a drawing whose kept curves need more than `max_points` derived points.
+fn import_limited(data: &[u8], keep_curves: bool, max_points: usize) -> Result<Imported, String> {
     if data.starts_with(b"AutoCAD Binary DXF") {
         return Err(
             tr("Binary DXF files are not supported; save the drawing as ASCII DXF.").into(),
         );
     }
     let text = String::from_utf8_lossy(data);
-    let doc = parse(&text).map_err(|e| tr_f("Could not read DXF: {e}", &[("e", &e)]))?;
+    let mut doc = parse(&text).map_err(|e| tr_f("Could not read DXF: {e}", &[("e", &e)]))?;
+    doc.keep_curves = keep_curves;
     let k = doc.units_mm;
     let mut items = Vec::new();
     let mut lays: Vec<String> = Vec::new();
@@ -704,12 +664,34 @@ pub fn import(data: &[u8]) -> Result<Imported, String> {
     let mut by_layer: BTreeMap<String, Vec<Path>> = BTreeMap::new();
     let mut order: Vec<String> = Vec::new();
     let mut loops = Vec::new();
+    // the curve-keeping import: what stayed a polyline and why, and the largest approximation bound kept
+    let mut lost: BTreeMap<native::Lost, usize> = BTreeMap::new();
+    let (mut approx, mut worst, mut total) = (0usize, 0.0f64, 0usize);
     for (it, lay) in items.into_iter().zip(lays) {
         match it {
             Item::Circle(c, r) => {
                 if r > 1e-6 {
                     let mut l = shapes::new_circle(c, r, None);
                     l.lay = lay_of(&lay);
+                    // with curves kept, the exact circle, two half arcs as the Circle tool draws it (native curves CV4b):
+                    // Bore and Drill know it as they know the legacy circle, which it stays otherwise
+                    if doc.keep_curves {
+                        let kept = crate::curve::Contour::circle_of(c, r)
+                            .map_err(|_| NativeError::Geometry(String::new()))
+                            .and_then(|k| l.set_native(k, None));
+                        match kept {
+                            Ok(()) => {
+                                total += l.native().map_or(0, |n| n.cost());
+                                if total > max_points {
+                                    return Err(too_many());
+                                }
+                            }
+                            Err(NativeError::TooManyPoints) => {
+                                *lost.entry(native::Lost::TooManyPoints).or_default() += 1
+                            }
+                            Err(_) => *lost.entry(native::Lost::Geometry).or_default() += 1,
+                        }
+                    }
                     loops.push(l);
                 }
             }
@@ -723,13 +705,44 @@ pub fn import(data: &[u8]) -> Result<Imported, String> {
     }
     // lines and arcs are joined into outlines within their layer only
     let mut twice = 0;
-    for lay in order {
-        let id = lay_of(&lay);
-        let (paths, n) = join(by_layer.remove(&lay).unwrap_or_default());
-        twice += n;
-        for p in paths {
-            if let Some(mut l) = shapes::new_poly(&p.pts, p.closed, None) {
+    {
+        for lay in order {
+            let id = lay_of(&lay);
+            let (paths, n) = join(by_layer.remove(&lay).unwrap_or_default());
+            twice += n;
+            for p in paths {
+                let Some(mut l) = shapes::new_poly(&p.pts, p.closed, None) else {
+                    continue;
+                };
                 l.lay = id;
+                let why = match p.native {
+                    Some(native::Native::Kept { c, ce }) => {
+                        match l.set_native(c, (ce > 0.0).then_some(ce)) {
+                            Ok(()) => {
+                                total += l.native().map_or(0, |n| n.cost());
+                                // refused as soon as it is known, so a small file cannot make the import derive and
+                                // hold far more points than the refusal allows (each shape is capped on its own)
+                                if total > max_points {
+                                    return Err(too_many());
+                                }
+                                // a bound below what the warning can show is rounding of the file's numbers
+                                if ce >= REPORT_MM {
+                                    approx += 1;
+                                    worst = worst.max(ce);
+                                }
+                                None
+                            }
+                            Err(NativeError::TooManyPoints) => Some(native::Lost::TooManyPoints),
+                            Err(_) => Some(native::Lost::Geometry),
+                        }
+                    }
+                    Some(native::Native::Lost(why)) => Some(why),
+                    Some(native::Native::Empty) => Some(native::Lost::Geometry),
+                    None => None,
+                };
+                if let Some(why) = why {
+                    *lost.entry(why).or_default() += 1;
+                }
                 loops.push(l);
             }
         }
@@ -761,6 +774,25 @@ pub fn import(data: &[u8]) -> Result<Imported, String> {
             "{n} lines or curves were drawn twice in the file: each was imported once.",
         ));
     }
+    if !lost.is_empty() {
+        let list: Vec<String> = lost
+            .iter()
+            .map(|(why, n)| format!("{} ({n})", why.label()))
+            .collect();
+        warnings.push(tr_f(
+            "Imported as polylines, since their curves cannot be kept exactly: {list}.",
+            &[("list", &list.join(", "))],
+        ));
+    }
+    if approx > 0 {
+        let tol = format!("{worst:.4}");
+        warnings.push(tr_nf(
+            approx as u64,
+            "{n} shape keeps its curves within {tol} mm of the drawing: ellipses and arcs under an uneven scale became cubic curves, and ends that nearly met were joined.",
+            "{n} shapes keep their curves within {tol} mm of the drawing: ellipses and arcs under an uneven scale became cubic curves, and ends that nearly met were joined.",
+            &[("tol", &tol)],
+        ));
+    }
     if loops.is_empty() {
         warnings.push("The DXF contains no 2D outlines.".into());
     }
@@ -778,272 +810,4 @@ pub fn import(data: &[u8]) -> Result<Imported, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn dxf(units: i32, body: &str) -> Vec<u8> {
-        format!("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n{units}\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{body}0\nENDSEC\n0\nEOF\n").into_bytes()
-    }
-    fn line(a: P, b: P) -> String {
-        format!(
-            "0\nLINE\n8\n0\n10\n{}\n20\n{}\n11\n{}\n21\n{}\n",
-            a[0], a[1], b[0], b[1]
-        )
-    }
-
-    #[test]
-    fn loose_lines_become_a_closed_rectangle() {
-        let body = [
-            line([0.0, 0.0], [40.0, 0.0]),
-            line([40.0, 20.0], [40.0, 0.0]),
-            line([40.0, 20.0], [0.0, 20.0]),
-            line([0.0, 20.0], [0.0, 0.0]),
-        ]
-        .concat();
-        let r = import(&dxf(4, &body)).unwrap();
-        assert_eq!(r.loops.len(), 1);
-        assert!(r.loops[0].closed());
-        assert_eq!(r.loops[0].pts.len(), 8);
-        assert!((r.width_mm - 40.0).abs() < 1e-6 && (r.height_mm - 20.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn inches_are_converted() {
-        let r = import(&dxf(1, &line([0.0, 0.0], [2.0, 0.0]))).unwrap();
-        assert!((r.width_mm - 50.8).abs() < 1e-6);
-    }
-
-    #[test]
-    fn circles_stay_circles() {
-        let r = import(&dxf(4, "0\nCIRCLE\n10\n10\n20\n10\n40\n5\n")).unwrap();
-        assert_eq!(r.loops.len(), 1);
-        assert!(shapes::is_circle(&r.loops[0]));
-        assert!((r.width_mm - 10.0).abs() < 0.01);
-    }
-
-    #[test]
-    fn a_line_drawn_twice_still_closes_its_outline() {
-        // a 10 x 5 rectangle of four lines, the bottom one written a second time the other way round (slotfit's samples
-        // are made messy this way): chaining both ran out and back along it and left the rectangle open
-        let body = [
-            line([0.0, 0.0], [10.0, 0.0]),
-            line([10.0, 0.0], [0.0, 0.0]),
-            line([10.0, 0.0], [10.0, 5.0]),
-            line([10.0, 5.0], [0.0, 5.0]),
-            line([0.0, 5.0], [0.0, 0.0]),
-        ]
-        .concat();
-        let r = import(&dxf(4, &body)).unwrap();
-        assert_eq!(r.loops.len(), 1);
-        assert!(r.loops[0].closed());
-        assert_eq!(r.loops[0].pts.len(), 8, "{:?}", r.loops[0].pts);
-        // and the import says so
-        assert_eq!(
-            r.warnings,
-            vec!["1 line or curve was drawn twice in the file: it was imported once."]
-        );
-        // each layer counts its own; a file without such pieces says nothing
-        let again = body.replace("LINE\n8\n0\n", "LINE\n8\nB\n");
-        let r = import(&dxf(4, &[body.clone(), again].concat())).unwrap();
-        assert_eq!(r.loops.len(), 2);
-        assert_eq!(
-            r.warnings,
-            vec!["2 lines or curves were drawn twice in the file: each was imported once."]
-        );
-        let clean = [
-            line([0.0, 0.0], [10.0, 0.0]),
-            line([10.0, 0.0], [10.0, 5.0]),
-            line([10.0, 5.0], [0.0, 0.0]),
-        ]
-        .concat();
-        assert!(import(&dxf(4, &clean)).unwrap().warnings.is_empty());
-    }
-
-    #[test]
-    fn arc_ends_join_lines_into_a_slot() {
-        // a 20 x 10 slot: two lines and two half circles (arcs)
-        let body = [
-            line([0.0, 0.0], [20.0, 0.0]),
-            "0\nARC\n10\n20\n20\n5\n40\n5\n50\n-90\n51\n90\n".to_string(),
-            line([20.0, 10.0], [0.0, 10.0]),
-            "0\nARC\n10\n0\n20\n5\n40\n5\n50\n90\n51\n270\n".to_string(),
-        ]
-        .concat();
-        let r = import(&dxf(4, &body)).unwrap();
-        assert_eq!(r.loops.len(), 1);
-        assert!(r.loops[0].closed());
-        assert!(
-            (r.width_mm - 30.0).abs() < 0.05 && (r.height_mm - 10.0).abs() < 0.05,
-            "{} x {}",
-            r.width_mm,
-            r.height_mm
-        );
-    }
-
-    #[test]
-    fn damaged_numbers_do_not_hang_the_import() {
-        // an arc angle of 1e309 (infinite) or 1e300 used to loop for ever while adding turns; an ellipse the same
-        for bad in ["1e309", "1e300", "nan", "-1e309"] {
-            let body = format!("{}0\nARC\n10\n0\n20\n0\n40\n5\n50\n{bad}\n51\n90\n0\nELLIPSE\n10\n0\n20\n0\n11\n5\n21\n0\n40\n0.5\n41\n{bad}\n42\n1\n", line([0.0, 0.0], [20.0, 0.0]));
-            let t0 = std::time::Instant::now();
-            let _ = import(&dxf(4, &body));
-            assert!(t0.elapsed().as_secs_f64() < 1.0, "{bad}");
-        }
-        // a huge sweep start keeps the arc: 450 degrees is a quarter turn round from 90
-        let r = import(&dxf(4, "0\nARC\n10\n0\n20\n0\n40\n5\n50\n450\n51\n180\n")).unwrap();
-        assert!(
-            (r.width_mm - 5.0).abs() < 0.05 && (r.height_mm - 5.0).abs() < 0.05,
-            "{} x {}",
-            r.width_mm,
-            r.height_mm
-        );
-    }
-
-    #[test]
-    fn lwpolyline_with_bulge_makes_a_rounded_shape() {
-        // a unit square whose right side is a half circle bulging outwards (bulge 1 = semicircle)
-        let body = "0\nLWPOLYLINE\n70\n1\n10\n0\n20\n0\n10\n10\n20\n0\n42\n1\n10\n10\n20\n10\n10\n0\n20\n10\n";
-        let r = import(&dxf(4, body)).unwrap();
-        assert_eq!(r.loops.len(), 1);
-        assert!(r.loops[0].closed());
-        assert!((r.width_mm - 15.0).abs() < 0.05, "width {}", r.width_mm);
-        assert!((r.height_mm - 10.0).abs() < 0.05);
-    }
-
-    #[test]
-    fn block_inserts_are_placed_scaled_and_rotated() {
-        let text = "0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\nSQ\n10\n0\n20\n0\n0\nLWPOLYLINE\n70\n1\n10\n0\n20\n0\n10\n10\n20\n0\n10\n10\n20\n10\n10\n0\n20\n10\n0\nENDBLK\n0\nENDSEC\n\
-                    0\nSECTION\n2\nENTITIES\n0\nINSERT\n2\nSQ\n10\n100\n20\n50\n41\n2\n42\n1\n50\n90\n0\nENDSEC\n0\nEOF\n";
-        let r = import(text.as_bytes()).unwrap();
-        assert_eq!(r.loops.len(), 1);
-        // 20 x 10 before the 90 degree turn, so 10 wide and 20 tall
-        assert!(
-            (r.width_mm - 10.0).abs() < 0.01 && (r.height_mm - 20.0).abs() < 0.01,
-            "{} x {}",
-            r.width_mm,
-            r.height_mm
-        );
-        let b = shapes::bbox(&r.loops[0]).unwrap();
-        assert!(
-            (b[0] - 90.0).abs() < 0.01 && (b[1] - 50.0).abs() < 0.01,
-            "{b:?}"
-        );
-    }
-
-    #[test]
-    fn spline_is_flattened_and_unknown_things_are_reported() {
-        let body = "0\nSPLINE\n70\n8\n71\n3\n10\n0\n20\n0\n10\n5\n20\n10\n10\n10\n20\n10\n10\n15\n20\n0\n0\nTEXT\n10\n0\n20\n0\n1\nhello\n";
-        let r = import(&dxf(4, body)).unwrap();
-        assert_eq!(r.loops.len(), 1);
-        assert!(!r.loops[0].closed());
-        assert!((r.width_mm - 15.0).abs() < 0.01, "width {}", r.width_mm);
-        assert!(r.warnings.iter().any(|w| w.contains("1 TEXT")));
-    }
-
-    #[test]
-    fn bad_input_is_an_error() {
-        assert!(import(b"hello world").is_err());
-        assert!(import(b"AutoCAD Binary DXF\r\n\x1a\x00").is_err());
-    }
-
-    fn on(layer: &str, a: P, b: P) -> String {
-        format!(
-            "0\nLINE\n8\n{layer}\n10\n{}\n20\n{}\n11\n{}\n21\n{}\n",
-            a[0], a[1], b[0], b[1]
-        )
-    }
-
-    fn square(layer: &str, x: f64) -> String {
-        [
-            on(layer, [x, 0.0], [x + 10.0, 0.0]),
-            on(layer, [x + 10.0, 0.0], [x + 10.0, 10.0]),
-            on(layer, [x + 10.0, 10.0], [x, 10.0]),
-            on(layer, [x, 10.0], [x, 0.0]),
-        ]
-        .concat()
-    }
-
-    #[test]
-    fn entities_come_in_on_the_layers_of_the_file() {
-        let body = [
-            square("Frame", 0.0),
-            square("0", 30.0),
-            "0\nCIRCLE\n8\nHoles\n10\n5\n20\n5\n40\n2\n".to_string(),
-        ]
-        .concat();
-        let r = import(&dxf(4, &body)).unwrap();
-        assert_eq!(r.loops.len(), 3);
-        let names: Vec<&str> = r.layers.iter().map(|l| l.name.as_str()).collect();
-        assert_eq!(
-            names,
-            ["Frame", "Holes"],
-            "layer 0 is the project's first layer and has no entry"
-        );
-        let lay = |i: usize| r.loops[i].lay;
-        let frame = r
-            .loops
-            .iter()
-            .find(|l| l.lay == Some(LayerId::from_wire(1)))
-            .unwrap();
-        assert!(frame.closed());
-        assert_eq!(
-            r.loops.iter().filter(|l| l.lay.is_none()).count(),
-            1,
-            "the layer 0 square"
-        );
-        assert_eq!(
-            r.loops
-                .iter()
-                .filter(|l| l.lay == Some(LayerId::from_wire(2)))
-                .count(),
-            1
-        );
-        let _ = lay;
-    }
-
-    #[test]
-    fn lines_on_different_layers_are_not_joined() {
-        // two halves of a square on two layers touch end to end: they stay apart
-        let body = [
-            on("A", [0.0, 0.0], [10.0, 0.0]),
-            on("B", [10.0, 0.0], [10.0, 10.0]),
-        ]
-        .concat();
-        let r = import(&dxf(4, &body)).unwrap();
-        assert_eq!(r.loops.len(), 2);
-    }
-
-    #[test]
-    fn the_layer_table_gives_colour_hidden_and_locked() {
-        let text = "0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n\
-            0\nLAYER\n2\nCut\n70\n0\n62\n1\n0\nLAYER\n2\nGuide\n70\n5\n62\n-5\n0\nENDTAB\n0\nENDSEC\n\
-            0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\nCut\n10\n5\n20\n5\n40\n2\n0\nCIRCLE\n8\nGuide\n10\n15\n20\n5\n40\n2\n0\nENDSEC\n0\nEOF\n";
-        let r = import(text.as_bytes()).unwrap();
-        assert_eq!(r.layers.len(), 2);
-        assert_eq!(
-            r.layers[0],
-            ImpLayer {
-                name: "Cut".into(),
-                color: Some([255, 0, 0]),
-                hidden: false,
-                locked: false
-            }
-        );
-        assert!(
-            r.layers[1].hidden && r.layers[1].locked,
-            "switched off and locked in the file"
-        );
-    }
-
-    #[test]
-    fn a_block_takes_its_layer_from_the_insert_unless_it_names_its_own() {
-        let text = "0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\nSQ\n10\n0\n20\n0\n0\nCIRCLE\n8\n0\n10\n0\n20\n0\n40\n1\n0\nCIRCLE\n8\nInner\n10\n5\n20\n0\n40\n1\n0\nENDBLK\n0\nENDSEC\n\
-                    0\nSECTION\n2\nENTITIES\n0\nINSERT\n8\nParts\n2\nSQ\n10\n50\n20\n50\n0\nENDSEC\n0\nEOF\n";
-        let r = import(text.as_bytes()).unwrap();
-        assert_eq!(
-            r.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
-            ["Parts", "Inner"]
-        );
-        assert_eq!(r.loops.len(), 2);
-    }
-}
+mod tests;

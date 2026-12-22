@@ -372,6 +372,11 @@ pub(super) fn prepare_cut_to<'a>(
             Corners::Dogbone => super::dressup::CornerRelief::Dogbone,
             Corners::TBone => super::dressup::CornerRelief::TBone,
         }),
+        // the shares of the job accuracy are equal (CV0), so the tolerance native shapes were read at is the kernel share too
+        kern: mine
+            .iter()
+            .filter_map(|c| c.curve().map(|v| v.tol))
+            .reduce(f64::min),
     };
     Ok(Some(CutSetup {
         mine,

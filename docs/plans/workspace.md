@@ -163,7 +163,7 @@ The [accepted audit](workspace-flows.md#u0-audit-results), [foundations](../devl
 and [editor packages](../devlog/sprint-workspace-editor/editor.md) are on main. The
 [finalization record](../devlog/sprint-workspace-editor/finalization.md) covers follow-up #265 and the nine-row regression gate.
 The [Ext 6 checks registry](../devlog/sprint-ext6/import.md) and [R4.1 diagnostics](../devlog/sprint-diagnostics/diagnostics.md)
-have merged. U4a is next in dependency order. U4b, U4c and U5 still follow in sequence and require separate authorization.
+have merged. U4a is next in dependency order, after the [groups and layers sprint](groups-and-layers.md) (maintainer, 22 December 2026). U4b, U4c and U5 still follow in sequence and require separate authorization.
 
 Decided then: W1 to W13 approved as recommended, with W5 brought into this work as U4c now that the tool host exists; U3a and
 Ext 7d are one package; U4a waits for Ext 6 and R4.1; the audit is measured by an agent and timed by the maintainer on F1 and

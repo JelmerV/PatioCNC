@@ -13,4 +13,4 @@ The GUI draws, reads input and calls core functions. An `if` that changes the pr
 
 **Plans.** Layout and interaction changes: the [workspace plan](../docs/plans/workspace.md) (see package status and remaining gates). Writer migration and tool registries: the matching phase of the [editing plan](../docs/plans/editing.md).
 
-**Focused checks.** `cargo test -p patiocnc-gui <module>::`, then look at the window: `scripts/shot.sh` ([screenshots](../docs/testing.md#looking-at-the-window-without-a-screen)); a missing picture is a failure. `scripts/shot-sweep.py` when many windows change.
+**Focused checks.** `cargo test -p patiocnc-gui <module>::`, then look at the window: `scripts/shot.sh` ([screenshots](../docs/screenshots.md)); a missing picture is a failure. `scripts/shot-sweep.py` when many windows change.

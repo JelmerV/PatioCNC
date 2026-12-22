@@ -369,3 +369,75 @@ fn select_layer_and_delete_layer_preserve_units_and_skip_hidden() {
     assert_eq!(d.active_layer, LayerId::FIRST);
     assert!(d.loops.iter().all(|l| l.lay.is_none()));
 }
+
+/// A native curve is called a curve, with its makeup where its kind is shown; converted to a polyline it reads as one.
+#[test]
+fn a_curve_says_it_is_one_and_what_it_is_made_of() {
+    let mut d = project();
+    let slot = crate::curve::Contour::new([0.0, 0.0])
+        .line([40.0, 0.0])
+        .arc([40.0, 20.0], 1.0)
+        .line([0.0, 20.0])
+        .arc([0.0, 0.0], 1.0)
+        .close()
+        .expect("closes");
+    let open = crate::curve::Contour::new([0.0, 50.0])
+        .line([10.0, 50.0])
+        .cubic([15.0, 60.0], [25.0, 60.0], [30.0, 50.0])
+        .cubic([35.0, 40.0], [45.0, 40.0], [50.0, 50.0])
+        .arc([60.0, 50.0], 0.4);
+    for c in [slot, open] {
+        let mut l = LoopData::default();
+        l.set_native(c, None).expect("native");
+        d.loops.push(l);
+    }
+    crate::ids::normalize(&mut d);
+    let r = rows(&d);
+    assert_eq!(
+        r[4..]
+            .iter()
+            .map(|r| (r.label.as_str(), r.kind.as_str(), r.row_kind))
+            .collect::<Vec<_>>(),
+        [
+            ("Curve 1", "Curve (2 lines, 2 arcs)", RowKind::Curve),
+            ("Curve 2", "Curve (1 line, 1 arc, 2 curves)", RowKind::Curve),
+        ]
+    );
+    // the legacy shapes keep their names
+    assert_eq!(r[0].kind, "Rectangle");
+    // "To polyline": a shape again
+    d.loops[4].drop_native();
+    let r = rows(&d);
+    assert_eq!(
+        (r[4].label.as_str(), r[4].kind.as_str()),
+        ("Shape 1", "Shape")
+    );
+    assert_eq!(r[4].row_kind, RowKind::Shape);
+    assert_eq!(r[5].label, "Curve 1");
+}
+
+/// Three kinds in one makeup, plural and singular mixed, in the order lines, arcs, curves (review of #257).
+#[test]
+fn a_makeup_of_three_kinds_lists_each_with_its_count() {
+    let c = crate::curve::Contour::new([0.0, 0.0])
+        .cubic([5.0, 5.0], [10.0, 5.0], [15.0, 0.0])
+        .line([15.0, -10.0])
+        .arc([0.0, -10.0], -1.0)
+        .line([0.0, 0.0]);
+    assert_eq!(curve_makeup(&c), "2 lines, 1 arc, 1 curve");
+}
+
+/// The Circle tool's exact circle (CV2d increment 4) is a "Circle" with the circle's icon, its makeup said as a curve's is.
+#[test]
+fn a_native_circle_is_a_circle() {
+    let mut d = project();
+    d.loops
+        .push(crate::shapes::circle_shape([50.0, 50.0], 5.0).expect("a circle"));
+    crate::ids::normalize(&mut d);
+    let r = rows(&d);
+    let last = r.last().expect("a row");
+    assert_eq!(
+        (last.label.as_str(), last.kind.as_str(), last.row_kind),
+        ("Circle 3", "Circle (2 arcs)", RowKind::Circle)
+    );
+}

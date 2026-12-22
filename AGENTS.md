@@ -32,7 +32,7 @@ cargo test --locked --workspace --no-fail-fast  # shared-process run: CI never d
 ```
 
 - A new `tests/foo.rs` needs `mod foo;` in `tests/main.rs` (sorted), or `test_registration::` fails.
-- Golden files change only on purpose: regenerate with `UPDATE_SNAPSHOTS=1`, read `git diff tests/data tests/golden` line by line and give the reason for every changed snapshot in the commit message.
+- Golden files change only on purpose: regenerate with `UPDATE_SNAPSHOTS=1` (`tests/data`) or `UPDATE_GOLDEN=1` (`tests/golden`), read `git diff tests/data tests/golden` line by line and give the reason for every changed snapshot in the commit message.
 - Never edit `tests/data/tx35/`: those are reference inputs.
 - Report what you ran, on which commit, and what you skipped.
 - Search skips generated and bulk data files (golden G-code, locales, libraries; see `.ignore`); add `--no-ignore-dot` to `rg` when you need them.

@@ -39,6 +39,10 @@ pub(super) const HOOKS: Hooks = Hooks {
     preview,
     paint: |_, _, _, _| {},
     hint: |app| {
+        // the button is down and bends the curve: only the keys of a drag do anything
+        if app.canvas.pen.drag.is_some() {
+            return tr("Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping");
+        }
         match (app.canvas.pen.arc, app.canvas.pen.via) {
         (true, None) => tr("Arc: click a point it passes through \u{b7} O: back to a line \u{b7} Shift: horizontal, vertical or 45° \u{b7} Esc cancels"),
         (true, Some(_)) => tr("Arc: click its end, or drag to give the end a handle \u{b7} O: back to a line \u{b7} C closes with the arc \u{b7} Esc cancels"),
@@ -121,16 +125,16 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
                 app.canvas.pen.place(r.p);
                 return;
             }
-            let node = if close {
-                // the closing arc's through-point goes on the first node, which the drag gives a handle
-                app.canvas.pen.nodes = app.canvas.pen.closing_nodes();
-                app.canvas.pen.via = None;
-                0
-            } else {
-                app.canvas.pen.place(r.p);
-                app.canvas.pen.nodes.len() - 1
-            };
-            app.canvas.pen.drag = Some(PenDrag { node, close });
+            if close {
+                app.canvas.pen.start_closing();
+                return;
+            }
+            app.canvas.pen.place(r.p);
+            app.canvas.pen.drag = Some(PenDrag {
+                node: app.canvas.pen.nodes.len() - 1,
+                close: false,
+                was: None,
+            });
         }
         CanvasEvent::Drag | CanvasEvent::DragEnd => {
             if let Some((i, n)) = dragged(app, f) {

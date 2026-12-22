@@ -1,6 +1,8 @@
 //! The Edit points context row: the points of one shape are dragged, added and removed on the canvas. Its menu
-//! simplifies the shape. Rounding or bevelling the selected points is the Fillet and chamfer tool (it works on the selected points while
+//! simplifies the shape. On a curve the row says what is edited and the Edit curve window holds the node's fields and
+//! the curve actions (native curves CV2d). Rounding or bevelling the selected points is the Fillet and chamfer tool (it works on the selected points while
 //! points are being edited).
+use crate::app::actions::ActionId;
 use crate::app::{App, Level, Mode};
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
@@ -26,6 +28,10 @@ impl App {
 }
 
 pub fn context(ui: &mut egui::Ui, app: &mut App) {
+    if app.edited_curve().is_some() {
+        app.clear_simplify();
+        return app.curve_context(ui);
+    }
     let Some(li) = app
         .canvas
         .node_edit
@@ -122,6 +128,102 @@ pub fn context(ui: &mut egui::Ui, app: &mut App) {
     }
 }
 
+/// The Edit curve window (native curves CV2d), open while the nodes of a curve are edited: the selected node's position and
+/// the radius of its arc, typed (each change a frame of one step, as a drag), and the curve actions. The context row says what
+/// is being edited ([`App::curve_context`]).
+pub fn curve_dialog(ctx: &egui::Context, app: &mut App) {
+    let Some((id, c)) = app.edited_curve().map(|(id, c)| (id, c.clone())) else {
+        return;
+    };
+    let (n, k) = (c.node_count(), app.canvas.node_sel.len());
+    let one = (k == 1)
+        .then(|| app.canvas.node_sel.iter().next().copied())
+        .flatten();
+    // the arc at the selected node: the one starting there, else the one ending there
+    let arc = one.and_then(|n| {
+        let (ending, starting) = c.segs_of_node(n);
+        starting
+            .into_iter()
+            .chain(ending)
+            .find(|&i| c.arc_radius(i).is_some())
+    });
+    let (zx, zy) = app.doc.data().stock.work_zero_xy();
+    let mut close = false;
+    egui::Window::new("Edit points").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
+        .current_pos(crate::csd::spot(ctx, "Edit points", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
+        ui.set_width(crate::csd::dialog_w(376.0));
+        if crate::csd::dialog_header_help(ui, tr("Edit curve"), true, |ui| {
+            ui.label(tr("Drag a node to move it, with its handles. Click a node to select it (Shift-click, or drag a box, for several) and use the arrow keys to nudge them, Delete to remove them."));
+            ui.add_space(4.0);
+            ui.label(tr("The handles of the selected nodes show: drag one to bend the curve. At a smooth node the other handle turns with it; Make corner lets the next drag move one handle alone, Make smooth lines both up again."));
+            ui.add_space(4.0);
+            ui.label(tr("Click on a segment to add a node there."));
+        }) { close = true; }
+        crate::csd::scroll(ui, 96.0, |ui| {
+            ui.label(patiocnc_core::i18n::tr_nf(n as u64, "{n} node, {k} selected.", "{n} nodes, {k} selected.", &[("k", &k)]));
+            ui.add_space(6.0);
+            let lw = [tr("X"), tr("Y"), tr("Arc radius")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
+            if let Some(node) = one.and_then(|i| c.node(i).map(|p| (i, p))) {
+                egui::Grid::new("editcurve_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
+                    let (i, p) = node;
+                    let mut v = [p[0] - zx, p[1] - zy];
+                    for (axis, label) in [(0, tr("X")), (1, tr("Y"))] {
+                        crate::toolmgr::rlabel(ui, lw, label);
+                        ui.horizontal(|ui| {
+                            crate::widgets::len(ui, [90.0, 24.0], &mut v[axis], -1e5, 1e5, 0.1, 3, "");
+                            ui.weak(crate::widgets::len_unit(ui));
+                        });
+                        ui.end_row();
+                    }
+                    // only a typed axis moves the node: the shown value is not written back
+                    let was = [p[0] - zx, p[1] - zy];
+                    let to = [0, 1].map(|a| if v[a] != was[a] { v[a] + [zx, zy][a] } else { p[a] });
+                    if to != p {
+                        if let Ok(m) = c.with_node(i, to) {
+                            app.set_curve(id, m, true);
+                        }
+                    }
+                    if let Some((s, mut r)) = arc.and_then(|s| c.arc_radius(s).map(|r| (s, r))) {
+                        crate::toolmgr::rlabel(ui, lw, tr("Arc radius"));
+                        ui.horizontal(|ui| {
+                            crate::widgets::len(ui, [90.0, 24.0], &mut r, 0.001, 1e5, 0.1, 3, "");
+                            ui.weak(crate::widgets::len_unit(ui));
+                        });
+                        ui.end_row();
+                        if c.arc_radius(s).is_some_and(|was| (was - r).abs() > 1e-9) {
+                            app.type_arc_radius(s, r);
+                        }
+                    }
+                });
+            } else {
+                ui.weak(tr("Select one node to type its position."));
+            }
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                for (a, label) in [(ActionId::CurveLines, tr("Lines")), (ActionId::CurveArcs, tr("Arcs")), (ActionId::CurveCubics, tr("Curves"))] {
+                    app.action_button(ui, a, egui::Button::new(label));
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (a, label) in [(ActionId::CurveCorner, tr("Make corner")), (ActionId::CurveSmooth, tr("Make smooth"))] {
+                    app.action_button(ui, a, egui::Button::new(label));
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (a, label) in [(ActionId::CurveReverse, tr("Reverse")), (ActionId::CurveOpenClose, if c.closed { tr("Open curve") } else { tr("Close curve") }), (ActionId::CurveToPolyline, tr("To polyline"))] {
+                    app.action_button(ui, a, egui::Button::new(label));
+                }
+            });
+            ui.add_space(8.0);
+            if ui.button(tr("Close")).on_hover_text(tr("Stop editing points (Esc)")).clicked() { close = true; }
+        });
+    }));
+    if close {
+        app.canvas.node_edit = None;
+        app.canvas.mode = Mode::Select;
+    }
+}
+
 impl App {
     fn simplify_menu(&mut self, ui: &mut egui::Ui) {
         ui.set_width(310. * crate::theme::text_scale(ui.ctx()));
@@ -165,6 +267,35 @@ impl App {
             if self.run_tool("simplify", move |a| a.simplify_points(tol)) {
                 self.canvas.node_sel.clear();
             }
+        }
+    }
+
+    /// The context row while the nodes of a curve are edited: what is being edited and Done. The node's fields and the curve
+    /// actions are in the Edit curve window ([`curve_dialog`]).
+    fn curve_context(&mut self, ui: &mut egui::Ui) {
+        let Some((n, k)) = self
+            .edited_curve()
+            .map(|(_, c)| (c.node_count(), self.canvas.node_sel.len()))
+        else {
+            return;
+        };
+        let close = ui
+            .button(tr("Done"))
+            .on_hover_text(tr("Stop editing points (Esc)"))
+            .clicked();
+        let summary = patiocnc_core::i18n::tr_nf(
+            n as u64,
+            "{n} node, {k} selected.",
+            "{n} nodes, {k} selected.",
+            &[("k", &k)],
+        );
+        let title = format!("{} · {summary}", tr("Edit curve"));
+        ui.add_sized(
+            [ui.available_width().max(0.), ui.spacing().interact_size.y],
+            egui::Label::new(title).truncate(),
+        );
+        if close {
+            self.choose_tool(Mode::Select);
         }
     }
 
@@ -226,6 +357,83 @@ mod tests {
             .try_tool(corners::ID, &dog)
             .unwrap_or_default()
             .contains("stop editing points"));
+    }
+
+    /// The window on a curve shows the selected node's position and arc radius without writing them back: drawing it
+    /// leaves the curve as it is and no undo step.
+    #[test]
+    fn the_curve_window_changes_nothing_by_being_shown() {
+        let mut a = App::new(None);
+        // the XY zero in the middle of an odd-sized stock: shown values do not round-trip exactly
+        a.edit(None, |d| {
+            d.loops.clear();
+            d.stock.zr = "c".into();
+            d.stock.w = 123.456789;
+            d.stock.h = 78.9012345;
+        });
+        let c = patiocnc_core::curve::Contour::new([10.123456789, 10.0])
+            .line([40.0, 10.987654321])
+            .arc([40.0, 30.0], 0.7)
+            .line([10.123456789, 10.0])
+            .close()
+            .expect("closes");
+        a.add_contour(c.clone());
+        let id = a.doc.data().loops[0].id;
+        a.canvas.node_edit = Some(id);
+        // node 0: its X does not survive taking the zero off and putting it back
+        a.canvas.node_sel = [0].into_iter().collect();
+        let steps = a.doc.history().undo_len();
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            let _ = crate::headless::run_pass(&ctx, Default::default(), |ctx| {
+                curve_dialog(ctx, &mut a)
+            });
+            a.doc.end_continuous();
+        }
+        assert_eq!(a.doc.history().undo_len(), steps);
+        assert_eq!(
+            patiocnc_core::commands::curves::contour_of(&a.doc, id),
+            Some(&c)
+        );
+    }
+
+    /// A typed radius under half the arc's chord is refused with its reason in the message bar and the curve is left
+    /// as it is; a radius that fits is set.
+    #[test]
+    fn a_radius_too_small_is_refused_and_said() {
+        let mut a = App::new(None);
+        a.edit(None, |d| d.loops.clear());
+        let c = patiocnc_core::curve::Contour::new([0.0, 0.0])
+            .line([20.0, 0.0])
+            .arc([20.0, 20.0], 0.5)
+            .line([0.0, 0.0])
+            .close()
+            .expect("closes");
+        a.add_contour(c.clone());
+        let id = a.doc.data().loops[0].id;
+        a.canvas.node_edit = Some(id);
+        let steps = a.doc.history().undo_len();
+        a.type_arc_radius(1, 5.0);
+        let why = tr(patiocnc_core::why::curve_edit(
+            &patiocnc_core::curve::CurveError::RadiusTooSmall,
+        ));
+        assert_eq!(a.ui.error.as_deref(), Some(why));
+        // dragged further: still refused, the reason still shown
+        a.type_arc_radius(1, 4.0);
+        assert_eq!(a.ui.error.as_deref(), Some(why));
+        a.doc.end_continuous();
+        assert_eq!(a.doc.history().undo_len(), steps);
+        assert_eq!(
+            patiocnc_core::commands::curves::contour_of(&a.doc, id),
+            Some(&c)
+        );
+        a.type_arc_radius(1, 15.0);
+        a.doc.end_continuous();
+        assert_eq!(a.doc.history().undo_len(), steps + 1);
+        let r = patiocnc_core::commands::curves::contour_of(&a.doc, id)
+            .and_then(|c| c.arc_radius(1))
+            .expect("an arc");
+        assert!((r - 15.0).abs() < 1e-9, "{r}");
     }
 
     #[test]

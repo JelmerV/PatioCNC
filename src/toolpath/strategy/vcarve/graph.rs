@@ -25,7 +25,7 @@ const CANCEL_STRIDE: usize = 1024;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct AxisSample {
     pub(super) xy_mm: [f64; 2],
-    /// Conservative inscribed disk radius after `MARGIN` (finite, `>= 0.0`).
+    /// Conservative inscribed disk radius after the margin (finite, `>= 0.0`).
     pub(super) clearance_mm: f64,
 }
 

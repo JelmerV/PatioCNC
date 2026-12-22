@@ -4,6 +4,7 @@
 //!
 //! The placement rules (one encoding per placement, winding, start points, shape metadata) live here, and so do the edits that
 //! make, copy, mirror, detach and break Parts. Every edit is a pure function of the project, run through `Document::edit`.
+use crate::curve::Affine;
 use crate::i18n::tr_f;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, TabPt};
@@ -73,7 +74,7 @@ fn reverse_pairs_in_place(pts: &mut Vec<i64>) {
     pts.as_chunks_mut::<2>().0.reverse();
 }
 
-/// A shape of a Part as the instance places it on the stock. A mirrored instance reverses the point order of every closed shape
+/// A shape of a Part as the instance places it on the stock; a native shape keeps its contour (CV2a). A mirrored instance reverses the point order of every closed shape
 /// (as `shapes::mirror_x` does), so climb and conventional milling stay physically right; open paths keep their order. The start
 /// point is measured again on the placed shape. Circles and drill points stay what they are; rectangles and ellipses only under a
 /// whole number of quarter turns. The id, groups and live array are the caller's to set.
@@ -88,13 +89,16 @@ pub fn shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
         .and_then(|f| shapes::point_at_fraction(l, f))
         .map(to_w);
     let mut o = l.clone();
-    for pt in o.pts.chunks_exact_mut(2) {
-        let w = to_w([pt[0] as f64 / S, pt[1] as f64 / S]);
-        pt[0] = to_i(w[0]);
-        pt[1] = to_i(w[1]);
-    }
-    if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
-        reverse_pairs_in_place(&mut o.pts);
+    // a native shape (CV2a) places its contour and derives its points again
+    if !o.transform_native(&placement(inst), true) {
+        for pt in o.pts.chunks_exact_mut(2) {
+            let w = to_w([pt[0] as f64 / S, pt[1] as f64 / S]);
+            pt[0] = to_i(w[0]);
+            pt[1] = to_i(w[1]);
+        }
+        if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
+            reverse_pairs_in_place(&mut o.pts);
+        }
     }
     if let Some(p) = start {
         o.start = shapes::fraction_at(&o, p).map(|(f, _)| f).or(o.start);
@@ -104,6 +108,20 @@ pub fn shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
         o.el = None;
     }
     o
+}
+
+/// The map that places a Part's shapes for an instance: mirror in x first, then the turn, then the move.
+fn placement(inst: &PartInstance) -> Affine {
+    let (s, c) = inst.rot_deg.to_radians().sin_cos();
+    let mx = if inst.mirror { -1.0 } else { 1.0 };
+    Affine {
+        a: mx * c,
+        b: mx * s,
+        c: -s,
+        d: c,
+        e: inst.x,
+        f: inst.y,
+    }
 }
 
 /// The Part an instance places.
@@ -143,7 +161,21 @@ pub fn part_bbox(d: &ProjectData, inst: &PartInstance) -> Option<[f64; 4]> {
             any = true;
         }
     }
-    any.then_some([x0 as f64 / S, y0 as f64 / S, x1 as f64 / S, y1 as f64 / S])
+    let mut b = [x0 as f64 / S, y0 as f64 / S, x1 as f64 / S, y1 as f64 / S];
+    // a native shape's box is its placed curve's, as `shapes::bbox` reads a shape's (#258 review): the points can miss an
+    // extreme between two of them, and an array's pitch mixes both boxes. A turn keeps arcs arcs, so nothing is lowered.
+    for n in p.loops.iter().filter_map(|l| l.native()) {
+        if let Ok((t, _)) = n.contour().transformed(&placement(inst), 1.0) {
+            let e = t.contour.bounds();
+            b = [
+                b[0].min(e[0]),
+                b[1].min(e[1]),
+                b[2].max(e[2]),
+                b[3].max(e[3]),
+            ];
+        }
+    }
+    any.then_some(b)
 }
 
 fn bbox_of_instances(d: &ProjectData, ids: &Selection) -> Option<[f64; 4]> {
@@ -209,10 +241,8 @@ pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<Obj
     loops.reverse();
     for l in loops.iter_mut() {
         l.arr = None;
-        for q in l.pts.chunks_exact_mut(2) {
-            q[0] -= ci[0];
-            q[1] -= ci[1];
-        }
+        // a native shape (CV2a) moves by its contour, or it would lose it (`ci` is on the µm grid, so this is exact)
+        shapes::translate(l, -(ci[0] as f64) / S, -(ci[1] as f64) / S);
     }
     // a text or import group goes with its shapes; one that other shapes still use is copied
     let mut groups = Vec::new();
@@ -681,13 +711,24 @@ pub fn shape_local(inst: &PartInstance, l: &LoopData) -> LoopData {
         .and_then(|f| shapes::point_at_fraction(l, f))
         .map(to_l);
     let mut o = l.clone();
-    for pt in o.pts.chunks_exact_mut(2) {
-        let w = to_l([pt[0] as f64 / S, pt[1] as f64 / S]);
-        pt[0] = to_i(w[0]);
-        pt[1] = to_i(w[1]);
-    }
-    if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
-        reverse_pairs_in_place(&mut o.pts);
+    let mx = if inst.mirror { -1.0 } else { 1.0 };
+    let m = Affine {
+        a: mx * c,
+        b: -s,
+        c: mx * s,
+        d: c,
+        e: mx * (-c * inst.x - s * inst.y),
+        f: s * inst.x - c * inst.y,
+    };
+    if !o.transform_native(&m, true) {
+        for pt in o.pts.chunks_exact_mut(2) {
+            let w = to_l([pt[0] as f64 / S, pt[1] as f64 / S]);
+            pt[0] = to_i(w[0]);
+            pt[1] = to_i(w[1]);
+        }
+        if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
+            reverse_pairs_in_place(&mut o.pts);
+        }
     }
     if let Some(p) = start {
         o.start = shapes::fraction_at(&o, p).map(|(f, _)| f).or(o.start);
@@ -841,7 +882,8 @@ pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> 
 // ---------- Part features in the Operations step ----------
 
 /// Conservative world-space AABB for a Part's local bounding box under `inst`, padded by 0.002 mm
-/// to strictly enclose 1/1000 mm integer rounding in `shape_world`.
+/// to strictly enclose 1/1000 mm integer rounding in `shape_world`. (A native shape's placed points are derived again and
+/// can differ by a few µm more; only pick pruning reads this box.)
 fn inst_world_aabb(inst: &PartInstance, local_bb: [f64; 4]) -> [f64; 4] {
     let (s, c) = inst.rot_deg.to_radians().sin_cos();
     let corners = [

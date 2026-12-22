@@ -6,8 +6,10 @@ mod depth;
 mod floor;
 mod graph;
 mod medial;
+mod native;
 mod route;
 mod simplify;
+mod sliver;
 mod stock;
 
 pub(in crate::toolpath) use arc_guard::{VCarveArcGuard, VCarveOpArcCtx};
@@ -15,9 +17,10 @@ use audit::stickout_check;
 #[cfg(test)]
 use audit::validate_emitted_move_segments;
 pub(in crate::toolpath) use audit::validate_emitted_moves;
+pub(super) use native::region as native_region;
 use std::sync::Arc;
 
-use super::super::geom::{clean_paths, off_raw, path_f, S};
+use super::super::geom::{clean_paths, off_raw, path_f, Kernel, S};
 use super::super::input::PlanEnv;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::plan::{run_jobs_checked, OpCtx, RunChecks};
@@ -34,6 +37,7 @@ use crate::moves::Move;
 use crate::opkind::{OpKind, Setting};
 use crate::opsettings::FlatClearing;
 use crate::role::ToolRole;
+use crate::toolpath::accuracy::Budget;
 use crate::toolpath::note::{Note, NoteCode, Unit};
 use clearing::{
     clear_layer, components, deepest_layer, floor_area, floor_mill_fit, remaining_floor,
@@ -67,6 +71,8 @@ struct VCarveReady {
     z0: f64,
     sz: f64,
     pass_depth: f64,
+    /// A native region's motion share (mm), which caps the path's simplification (CV4b); `None` for legacy shapes.
+    motion: Option<f64>,
 }
 
 /// The post arc guard's context for a prepared V-carve operation: its geometry and tools (from `prep`, cached or not) and the
@@ -144,12 +150,13 @@ fn lost_parts(
     geo: &ToolGeo,
     zmax: f64,
     dmax: f64,
+    kk: Kernel,
     cancel: &Cancel,
 ) -> Vec<(Path, f64)> {
     let grown = if next.is_empty() {
         Vec::new()
     } else {
-        off_raw(next, step * S)
+        kk.off_raw(next, step * S)
     };
     let mut c = clip::boolean(
         clip::BoolKind::Difference,
@@ -165,8 +172,8 @@ fn lost_parts(
         if st < 0.04 || d + s + st > dmax {
             break;
         }
-        let n = off_raw(&c, -st * S);
-        let q = clean_paths(&n);
+        let n = kk.off_raw(&c, -st * S);
+        let q = kk.clean(&n);
         if q.is_empty() {
             st /= 2.0;
             continue;
@@ -219,12 +226,14 @@ fn floor_rings_cancel(
     }
 }
 
+/// Rings of the region `kk` offsets and thins: a ring's cone meets the wall at the stock top, so their error is the wall's.
 fn offset_paths(
     region: &[Path],
     geo: &ToolGeo,
     sv: f64,
     zmax: f64,
     dmax: f64,
+    kk: Kernel,
     cancel: &Cancel,
 ) -> Result<Vec<(Path, f64)>, GenError> {
     let mut vr = Vec::new();
@@ -243,8 +252,8 @@ fn offset_paths(
         if step < 1e-6 {
             break;
         }
-        let next = off_raw(&cur, -step * S);
-        let q = clean_paths(&next);
+        let next = kk.off_raw(&cur, -step * S);
+        let q = kk.clean(&next);
         if q.is_empty() {
             break;
         }
@@ -269,7 +278,7 @@ fn offset_paths(
                 if cancel.is_cancelled() {
                     Vec::new()
                 } else {
-                    lost_parts(c, n, *st, *dd, geo, zmax, dmax, cancel)
+                    lost_parts(c, n, *st, *dd, geo, zmax, dmax, kk, cancel)
                 }
             })
             .collect();
@@ -295,8 +304,8 @@ fn offset_paths(
         if step < 0.01 {
             break;
         }
-        let next = off_raw(&cur, -step * S);
-        let q = clean_paths(&next);
+        let next = kk.off_raw(&cur, -step * S);
+        let q = kk.clean(&next);
         if q.is_empty() {
             continue;
         }
@@ -352,7 +361,28 @@ impl Strategy for VCarve {
             GenError::internal(format!("internal: Op {}: no V-carve settings", k + 1))
         })?;
         let geo = &setup.geo;
-        let region = &setup.region;
+        // native shapes are read again finer, with the cone kept that reading's bound and the rounding from their walls (CV3d)
+        let native = native::region(&input.shapes, cancel)?;
+        // the motion/post share native shapes were read at (their tolerance). Wall paths (offset rings, a floor's perimeter)
+        // are offset and thinned at the kernel share: the job's for native shapes, the default job accuracy's for legacy ones
+        // (CV4b; the legacy 0.02 mm thinning left walls up to 0.022 mm away)
+        let motion = native.as_ref().and(
+            input
+                .shapes
+                .iter()
+                .filter_map(|c| c.curve().map(|v| v.tol))
+                .reduce(f64::min),
+        );
+        let post_share = motion.unwrap_or(Budget::default().post());
+        let (region, margin) = match &native {
+            Some((r, m)) => (
+                r,
+                native::margin(*m, imp, geo.cone.then_some(geo.tn), post_share),
+            ),
+            None => (&setup.region, medial::MARGIN),
+        };
+        let kern = native.as_ref().and(setup.ctx.kern);
+        let kk = Kernel::of(Some(kern.unwrap_or(Budget::default().kernel())));
         let ctx = &setup.ctx;
         let (dia, so, depth) = (setup.tool.dia, setup.tool.so, setup.depth);
 
@@ -381,7 +411,7 @@ impl Strategy for VCarve {
         }
         let sv = (dia * so / 100.0 * 0.25).min(0.3).max(0.05);
         // Rough from the top down, then finish the slopes and any floor the end mill could not reach.
-        let boundary = Boundary::new(region);
+        let boundary = Boundary::new(region).with_margin(margin);
         if let Some(fd) = vc.flat {
             if fd < zmax - 1e-9 {
                 zmax = fd;
@@ -423,7 +453,7 @@ impl Strategy for VCarve {
                         }
                         let zs: Vec<f64> = (1..=nz).map(|i| -zmax * (i as f64 / nz as f64)).collect();
                         let mut rctx = OpCtx { kind: OpKind::Pocket, dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: cut.dir != CutDir::Conventional, helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: Vec::new(),
-                            tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None, corners: None };
+                            tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None, corners: None, kern: None };
                         let radius = rt.dia / 2.0;
                         let wall_stock = mill.wall_stock;
                         let mut layers = Vec::new();
@@ -537,7 +567,7 @@ impl Strategy for VCarve {
             Some((layer, radius)) => remaining_floor(&floor, &layer.jobs, radius, cancel)?,
             None => Vec::new(),
         };
-        let perimeter = clean_paths(&floor);
+        let perimeter = kk.clean(&floor);
         // the flat end mill is put to work (even when it is missing or unfit, as `ToolRoles::flat_mill` says)
         let keep_floor_connections = vc.flat.is_some() && vc.clear.is_some();
         let medial_graphs_opt = if sharp {
@@ -547,6 +577,7 @@ impl Strategy for VCarve {
                 geo,
                 zmax,
                 keep_floor_connections,
+                margin,
                 cancel,
             )?
         } else {
@@ -590,6 +621,7 @@ impl Strategy for VCarve {
                 floor::prepare_floor_strategies(
                     floor,
                     left,
+                    &paths,
                     has_flat_clear,
                     vc.floor_cusp,
                     &boundary,
@@ -637,7 +669,7 @@ impl Strategy for VCarve {
             } else {
                 f64::INFINITY
             };
-            let mut rings = offset_paths(region, geo, sv, zmax, dmax, cancel)?;
+            let mut rings = offset_paths(region, geo, sv, zmax, dmax, kk, cancel)?;
             // The absolute floor remains valid if the iterative offsets stop early.
             if floor_clear.is_some() {
                 rings.extend(perimeter.into_iter().map(|p| (p, -zmax)));
@@ -729,6 +761,7 @@ impl Strategy for VCarve {
                 z0: setup.z0,
                 sz: setup.sz,
                 pass_depth,
+                motion,
             })),
             v_bytes + fc_bytes,
         ))
@@ -809,6 +842,7 @@ impl Strategy for VCarve {
             ready.sz,
             ready.pass_depth,
             ready.link_step,
+            ready.motion,
             &mut stock,
             cancel,
         )

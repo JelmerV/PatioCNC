@@ -43,6 +43,8 @@ pub enum EditError {
     /// A writer that follows every step (the refresh of linked features) was refused this reason, so the step was
     /// refused with it (`Journal::record_followed`).
     FollowUp(Box<EditError>),
+    /// The curved shapes would need more points than a project can be opened with (`model::native::MAX_LOAD_POINTS`).
+    TooManyCurvePoints,
 }
 
 impl std::fmt::Display for EditError {
@@ -59,6 +61,9 @@ impl std::fmt::Display for EditError {
             }
             Self::InvalidReference(what) => write!(f, "a broken reference ({what})"),
             Self::InvalidShapeCounter => write!(f, "a shape id above the id counter"),
+            Self::TooManyCurvePoints => {
+                write!(f, "curves needing more points than a saved file can hold")
+            }
             Self::FollowUp(e) => write!(
                 f,
                 "a linked shape behind its sources (its update was refused: {e})"

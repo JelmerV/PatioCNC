@@ -32,7 +32,7 @@ fn new_format_and_probe_ties_use_registration_order() {
         extensions: &["new"],
         filter: None,
         probe,
-        decode: |_| {
+        decode: |_, _| {
             Ok(Artifact::Drawing(Imported {
                 loops: vec![crate::shapes::new_rect([0., 0.], [2., 3.], 0., None)],
                 layers: vec![],
@@ -45,7 +45,7 @@ fn new_format_and_probe_ties_use_registration_order() {
     let formats = [
         fake("one", Some((|b: &[u8]| b == b"a") as fn(&[u8]) -> bool)),
         Importer {
-            decode: |_| Err("second".into()),
+            decode: |_, _| Err("second".into()),
             ..fake("two", None)
         },
     ];
@@ -132,7 +132,7 @@ fn fake(id: &'static str, kind: Kind) -> Importer {
         extensions: &["new"],
         filter: None,
         probe: None,
-        decode: |_| Err("decoded".into()),
+        decode: |_, _| Err("decoded".into()),
     }
 }
 
@@ -193,7 +193,7 @@ fn unknown_suffixes_fall_back_to_the_expected_kind() {
 fn decode_as_only_tries_entries_of_the_expected_kind() {
     let formats = [
         Importer {
-            decode: |_| Err("model".into()),
+            decode: |_, _| Err("model".into()),
             ..fake("m", Kind::Model)
         },
         fake("d", Kind::Drawing),

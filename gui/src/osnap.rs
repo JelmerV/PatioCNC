@@ -1,5 +1,9 @@
 //! Object snap: the pointer jumps to the corners, midpoints, centres and crossings of the drawing
 //! (and the corners, edge midpoints and centre of the stock) when it comes within a few pixels of one.
+//!
+//! A native curve shape (CV2d) offers the points of its contour (`Contour::snap_points_near`): its nodes, the centres,
+//! midpoints and quadrant points of its arcs and the midpoints of its other segments, never a vertex or chord middle of
+//! its flattened points. Its crossings with other shapes are still found on those points (within its lowering tolerance).
 use patiocnc_core::i18n::tr;
 use patiocnc_core::model::LoopData;
 use patiocnc_core::shapes::{self, S};
@@ -11,6 +15,10 @@ pub enum Kind {
     Centre,
     Crossing,
     Stock,
+    /// A node of a curve: drawn and ranked as a corner.
+    Node,
+    /// Where an arc of a curve is furthest left, right, up or down: drawn and ranked as a midpoint.
+    Quadrant,
 }
 
 impl Kind {
@@ -21,6 +29,8 @@ impl Kind {
             Kind::Centre => tr("Centre"),
             Kind::Crossing => tr("Crossing"),
             Kind::Stock => tr("Stock"),
+            Kind::Node => tr("Node"),
+            Kind::Quadrant => tr("Quadrant"),
         }
     }
 }
@@ -38,9 +48,28 @@ fn pts(l: &LoopData) -> Vec<[f64; 2]> {
         .collect()
 }
 
-/// The snap points of one shape. Round shapes (circles, ellipses, rounded rectangles) are sampled as
-/// many short segments, so only their centre and the middle of each side count, not every sample.
-fn points_of(l: &LoopData, tol: f64, out: &mut Vec<Hit>) {
+/// The snap points of one shape near `p` (within `tol`; legacy shapes give all theirs and the caller keeps the near
+/// ones). Round shapes (circles, ellipses, rounded rectangles) are sampled as many short segments, so only their centre
+/// and the middle of each side count, not every sample. A curve gives the points of its contour.
+fn points_of(l: &LoopData, p: [f64; 2], tol: f64, out: &mut Vec<Hit>) {
+    use patiocnc_core::curve::SnapKind;
+    if let Some(n) = l.native() {
+        out.extend(
+            n.contour()
+                .snap_points_near(p, tol)
+                .into_iter()
+                .map(|s| Hit {
+                    p: s.p,
+                    kind: match s.kind {
+                        SnapKind::Node => Kind::Node,
+                        SnapKind::Centre => Kind::Centre,
+                        SnapKind::Midpoint => Kind::Midpoint,
+                        SnapKind::Quadrant => Kind::Quadrant,
+                    },
+                }),
+        );
+        return;
+    }
     let Some(b) = shapes::bbox(l) else { return };
     let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
     if l.pt.is_some() {
@@ -197,11 +226,11 @@ pub fn find_in<'a>(
         if p[0] < b[0] - tol || p[0] > b[2] + tol || p[1] < b[1] - tol || p[1] > b[3] + tol {
             // the pointer is outside this shape's box: its corners and centre can still be near, a crossing cannot
             let mut c = Vec::new();
-            points_of(l, tol, &mut c);
+            points_of(l, p, tol, &mut c);
             cand.extend(c.into_iter().filter(|h| near(h.p) <= tol));
             continue;
         }
-        points_of(l, tol, &mut cand);
+        points_of(l, p, tol, &mut cand);
         if l.pt.is_some() {
             continue;
         }
@@ -238,11 +267,11 @@ pub fn find_in<'a>(
     }
     // nearest wins; on a tie (within a hair) corners beat crossings beat centres beat midpoints
     let rank = |k: Kind| match k {
-        Kind::Corner => 0,
+        Kind::Corner | Kind::Node => 0,
         Kind::Stock => 1,
         Kind::Crossing => 2,
         Kind::Centre => 3,
-        Kind::Midpoint => 4,
+        Kind::Midpoint | Kind::Quadrant => 4,
     };
     cand.into_iter()
         .filter(|h| near(h.p) <= tol)

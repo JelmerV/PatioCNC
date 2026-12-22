@@ -28,6 +28,7 @@ pub fn row_kind_icon(k: patiocnc_core::objects::RowKind) -> Icon {
         K::Line => Icon::Line,
         K::OpenPath => Icon::OpenPath,
         K::Shape => Icon::Polygon,
+        K::Curve => Icon::Path,
         K::Text => Icon::Text,
         K::Group => Icon::Group,
         K::Part => Icon::Fit,
@@ -54,6 +55,7 @@ pub enum Icon {
     Select,
     Node,
     Line,
+    Path,
     OpenPath,
     Rect,
     Circle,
@@ -306,6 +308,25 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
         }
         Icon::Circle => {
             painter.circle_stroke(c, 9.0 * s, st);
+        }
+        Icon::Path => {
+            // a curve through two nodes, the handle of the second drawn out (dimmer)
+            let (a, b) = (p(-9.0, 7.0), p(5.0, -3.0));
+            let q = |t: f32| {
+                let u = 1.0 - t;
+                let (c1, c2) = (p(-9.0, -6.0), p(-1.0, 3.0));
+                (a.to_vec2() * u * u * u
+                    + c1.to_vec2() * 3.0 * u * u * t
+                    + c2.to_vec2() * 3.0 * u * t * t
+                    + b.to_vec2() * t * t * t)
+                    .to_pos2()
+            };
+            line((0..=16).map(|i| q(i as f32 / 16.0)).collect());
+            let h = Stroke::new((1.2 * s).max(1.0), fg.gamma_multiply(0.55));
+            painter.line_segment([p(-1.0, 3.0), p(11.0, -9.0)], h);
+            painter.circle_stroke(p(11.0, -9.0), 1.8 * s, h);
+            painter.circle_filled(a, 2.2 * s, fg);
+            painter.rect_filled(Rect::from_center_size(b, Vec2::splat(4.6 * s)), 0.5, fg);
         }
         Icon::OpenPath => {
             line(vec![p(-9.0, 6.0), p(-3.0, -6.0), p(3.0, 4.0), p(9.0, -5.0)]);

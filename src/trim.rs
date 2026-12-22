@@ -244,6 +244,7 @@ pub fn trimmed_shapes(l: &LoopData, plan: &TrimPlan) -> Vec<LoopData> {
         .iter()
         .map(|v| {
             let mut r = l.clone();
+            r.drop_native();
             r.c = 0;
             r.rc = None;
             r.cr = None;
@@ -291,7 +292,12 @@ pub fn plan_extend(loops: &[LoopData], target: usize, at: P) -> Option<ExtendPla
     }
     let (dx, dy) = (tip[0] - p[back][0], tip[1] - p[back][1]);
     let dl = dx.hypot(dy);
-    let d = [dx / dl, dy / dl];
+    // a curve goes on along its own tangent from its exact end (native curves CV4a), not along its last chord, which
+    // can turn by a few hundredths of a radian at an arc's end
+    let (tip, d) = match native_end(l, at_end) {
+        Some(e) => e,
+        None => (tip, [dx / dl, dy / dl]),
+    };
     let far = [tip[0] + d[0] * 100000.0, tip[1] + d[1] * 100000.0];
     let mut best: Option<f64> = None;
     for (j, m) in loops.iter().enumerate() {
@@ -321,8 +327,52 @@ pub fn plan_extend(loops: &[LoopData], target: usize, at: P) -> Option<ExtendPla
     })
 }
 
-pub fn extended_shape(l: &LoopData, plan: &ExtendPlan) -> LoopData {
+/// The exact end of an open curve and the unit direction it goes on in from there (outward), when `l` is one.
+fn native_end(l: &LoopData, at_end: bool) -> Option<(P, P)> {
+    let c = l.native()?.contour();
+    if c.closed || c.segs.is_empty() {
+        return None;
+    }
+    if at_end {
+        Some((c.end(), c.tangent(c.segs.len() - 1, 1.0)?))
+    } else {
+        let t = c.tangent(0, 0.0)?;
+        Some((c.start, [-t[0], -t[1]]))
+    }
+}
+
+/// An open curve extended as `plan` says, kept a curve (native curves CV4a): an end segment that is a line gets longer,
+/// any other gets a line that goes on along its tangent. `None` when `l` is not one or the result is not valid.
+fn extended_curve(l: &LoopData, plan: &ExtendPlan) -> Option<LoopData> {
+    use crate::curve::Seg;
+    let n = l.native()?;
+    let mut c = n.contour().clone();
+    if c.closed || c.segs.is_empty() {
+        return None;
+    }
+    if plan.at_end {
+        match c.segs.last_mut() {
+            Some(Seg::Line { to }) => *to = plan.to,
+            _ => c.segs.push(Seg::Line { to: plan.to }),
+        }
+    } else {
+        let old = c.start;
+        c.start = plan.to;
+        if !matches!(c.segs.first(), Some(Seg::Line { .. })) {
+            c.segs.insert(0, Seg::Line { to: old });
+        }
+    }
     let mut r = l.clone();
+    r.set_native(c, n.error_bound()).ok()?;
+    Some(r)
+}
+
+pub fn extended_shape(l: &LoopData, plan: &ExtendPlan) -> LoopData {
+    if let Some(r) = extended_curve(l, plan) {
+        return r;
+    }
+    let mut r = l.clone();
+    r.drop_native();
     r.rc = None;
     r.cr = None;
     r.el = None;

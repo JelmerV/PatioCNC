@@ -160,6 +160,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             ui.separator();
             for id in [
                 A::ToolLine,
+                A::ToolPath,
                 A::ToolRect,
                 A::ToolEllipse,
                 A::ToolPolygon,
@@ -211,6 +212,21 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             for id in [A::Fingers, A::FitJoints, A::Clean] {
                 app.menu_item(ui, id);
             }
+            ui.separator();
+            // native curves: the segments at the selected nodes, and whole curves
+            sub(ui, None, tr("Curve"), |ui| {
+                for id in [A::CurveLines, A::CurveArcs, A::CurveCubics] {
+                    app.menu_item(ui, id);
+                }
+                ui.separator();
+                for id in [A::CurveCorner, A::CurveSmooth] {
+                    app.menu_item(ui, id);
+                }
+                ui.separator();
+                for id in [A::CurveReverse, A::CurveOpenClose, A::CurveToPolyline] {
+                    app.menu_item(ui, id);
+                }
+            });
         });
         crate::widgets::menu_button(ui, tr("Generate"), |ui| {
             open(ui, 200.0);

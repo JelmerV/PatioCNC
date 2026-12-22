@@ -5,6 +5,9 @@
 //! `Cargo.toml` sets `autotests = false`, so a new file in `tests/` runs only once it is listed below (sorted).
 //! `test_registration::every_integration_test_file_is_registered` fails, naming the file, when one is missing.
 
+// Shapes keep their points flat (x, y, x, y ...), so `chunks_exact(2)` is the natural way to read them; newer clippy suggests `as_chunks`.
+#![allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
+
 mod common;
 
 mod accuracy;
@@ -30,6 +33,11 @@ mod cli;
 mod coincident;
 mod corner_relief;
 mod corner_slow;
+mod curve_baseline;
+mod curve_cleanup;
+mod curve_end_to_end;
+mod curve_tools;
+mod curve_vcarve;
 mod custom_feeds;
 mod dependency_boundary;
 mod diagnostics;
@@ -59,6 +67,8 @@ mod lift;
 mod limits;
 mod mirror_copy;
 mod motion;
+mod native_walls;
+mod offset_curves;
 mod open_lines;
 mod operation_names;
 mod opkind_cards;
@@ -95,6 +105,7 @@ mod tx35;
 mod usage;
 mod usage_report;
 mod vcarve_flat;
+mod vcarve_floor_cusp;
 mod vcarve_limits;
 mod vcarve_optimization;
 mod verify_programs;

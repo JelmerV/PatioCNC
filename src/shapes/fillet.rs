@@ -1,7 +1,8 @@
 //! Round and bevel polygon corners, including corners on finely sampled curves.
 use super::{
+    construct::is_circle,
     query::{corner_at, pts_mm},
-    to_i, CornerKind,
+    to_i, CornerKind, CURVE_EDIT_TOL_MM,
 };
 use crate::model::{Fillet, LoopData};
 use std::collections::{BTreeSet, HashMap};
@@ -17,7 +18,13 @@ fn original(l: &LoopData) -> Option<(LoopData, Option<BTreeSet<usize>>)> {
     let mut source = l.clone();
     source.fillet = None;
     source.pts.clone_from(&saved.source);
-    let (was, _, _) = round_raw(&source, CornerKind::Fillet, saved.radius, corners.as_ref())?;
+    let (was, _, _) = round_raw(
+        &source,
+        CornerKind::Fillet,
+        saved.radius,
+        corners.as_ref(),
+        saved.curve,
+    )?;
     if was.pts.len() != l.pts.len() || was.pts.len() < 2 {
         return None;
     }
@@ -68,21 +75,30 @@ pub fn round_corners_at(
 ) -> Option<(LoopData, usize, usize)> {
     if kind == CornerKind::Fillet && only.is_none() {
         if let Some((source, corners)) = original(l) {
-            return round_raw(&source, kind, size, corners.as_ref());
+            let curve = l.fillet.as_ref().is_some_and(|f| f.curve);
+            return round_raw(&source, kind, size, corners.as_ref(), curve);
         }
     }
-    round_raw(l, kind, size, only)
+    round_raw(l, kind, size, only, l.is_native())
 }
 
-pub(super) fn round_raw(
+/// `curve`: the points of `l` are those of a curve shape, whose fillet is as fine as its other edits (CV4a); a polyline's keeps
+/// the 0.02 mm it always had.
+fn round_raw(
     l: &LoopData,
     kind: CornerKind,
     size: f64,
     only: Option<&std::collections::BTreeSet<usize>>,
+    curve: bool,
 ) -> Option<(LoopData, usize, usize)> {
-    if l.cr.is_some() || l.el.is_some() || !size.is_finite() || size <= 1e-6 {
+    if is_circle(l) || l.el.is_some() || !size.is_finite() || size <= 1e-6 {
         return None;
     }
+    let (tol, most) = if curve {
+        (CURVE_EDIT_TOL_MM, 1024)
+    } else {
+        (0.02, 64)
+    };
     let closed = l.closed();
     let p = pts_mm(l);
     let n = p.len();
@@ -90,7 +106,7 @@ pub(super) fn round_raw(
     let sharp: Vec<bool> = (0..n)
         .map(|i| chosen(i) && corner_at(&p, i, closed).is_some())
         .collect();
-    let bends = bends(&p, closed, &sharp, kind, size);
+    let bends = bends(&p, closed, &sharp, kind, size, tol, most);
     let (mut done, mut limited) = (0, 0);
     let mut out: Vec<[f64; 2]> = Vec::new();
     for i in 0..n {
@@ -147,12 +163,12 @@ pub(super) fn round_raw(
         } else {
             -1.0
         };
-        let step = if r > 0.02 {
-            2.0 * (1.0 - 0.02 / r).acos()
+        let step = if r > tol {
+            2.0 * (1.0 - tol / r).acos()
         } else {
             sweep
         };
-        let steps = ((sweep / step.max(1e-3)).ceil() as usize).clamp(2, 64);
+        let steps = ((sweep / step.max(1e-3)).ceil() as usize).clamp(2, most);
         for j in 0..=steps {
             let a = dir * sweep * j as f64 / steps as f64;
             let (sn, cs) = a.sin_cos();
@@ -166,11 +182,13 @@ pub(super) fn round_raw(
         return None;
     }
     let mut res = l.clone();
+    res.drop_native();
     res.fillet = (kind == CornerKind::Fillet).then(|| {
         Box::new(Fillet {
             source: l.pts.clone(),
             radius: size,
             corners: only.map(|indices| indices.iter().copied().collect()),
+            curve,
         })
     });
     res.pts = out.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect();
@@ -269,6 +287,8 @@ fn bends(
     sharp: &[bool],
     kind: CornerKind,
     radius: f64,
+    tol: f64,
+    most: usize,
 ) -> HashMap<usize, Vec<Point>> {
     let mut out = HashMap::new();
     if kind != CornerKind::Fillet {
@@ -295,8 +315,8 @@ fn bends(
         let start = sub(along(a[ia].start, a[ia].unit, s), c);
         let end = sub(along(b[ib].start, b[ib].unit, t), c);
         let sweep = cross(start, end).atan2(start[0] * end[0] + start[1] * end[1]);
-        let angle = 2. * (1. - 0.02 / radius).clamp(-1., 1.).acos();
-        let count = ((sweep.abs() / angle.max(1e-3)).ceil() as usize).clamp(2, 64);
+        let angle = 2. * (1. - tol / radius).clamp(-1., 1.).acos();
+        let count = ((sweep.abs() / angle.max(1e-3)).ceil() as usize).clamp(2, most);
         for edge in a[..=ia].iter().chain(&b[..=ib]) {
             out.insert(edge.index, Vec::new());
         }
@@ -379,5 +399,34 @@ mod tests {
         );
         saved.pts[0] += 100;
         assert_eq!(fillet_radius(&saved), None);
+    }
+
+    /// A curve shape's fillet makes a polyline, as fine as its other edits, whose radius can still be changed after a save.
+    #[test]
+    fn a_curve_shapes_fillet_stays_editable_at_the_curve_tolerance() {
+        use crate::curve::{Contour, Seg};
+        let mut c = Contour::new([0., 0.]);
+        c.segs = vec![
+            Seg::Line { to: [40., 0.] },
+            Seg::Cubic {
+                c1: [40., 20.],
+                c2: [20., 40.],
+                to: [0., 40.],
+            },
+            Seg::Line { to: [0., 0.] },
+        ];
+        c.closed = true;
+        let mut l = LoopData::default();
+        l.set_native(c, None).unwrap();
+        let make = |r| round_corners(&l, CornerKind::Fillet, r).unwrap().0;
+        let first = make(3.);
+        assert!(!first.is_native() && !first.fillet.as_ref().unwrap().source.is_empty());
+        let mut f = blank_project();
+        f.data.loops.push(first);
+        let back = crate::load_project(&crate::save_project(&f).unwrap()).unwrap();
+        let saved = &back.data.loops[0];
+        assert_eq!(fillet_radius(saved), Some(3.));
+        let again = round_corners(saved, CornerKind::Fillet, 5.).unwrap().0;
+        assert_eq!(again.pts, make(5.).pts);
     }
 }

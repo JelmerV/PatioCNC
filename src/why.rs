@@ -107,6 +107,130 @@ pub fn reshape(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
     ))
 }
 
+/// Reverse and Convert to polyline (native curves CV2d): a curved shape in the selection, which can be edited.
+pub fn curves(d: &ProjectData, sel: &Selection) -> Reason {
+    editable(d, sel).or_else(|| {
+        (!picked(d, sel).any(|l| l.is_native())).then_some(n_(
+            "Select a curve: this works on curved shapes, not on polylines",
+        ))
+    })
+}
+
+/// Open or close a curve: one curved shape selected.
+pub fn curve_close(d: &ProjectData, sel: &Selection) -> Reason {
+    curves(d, sel).or_else(|| {
+        (picked(d, sel).count() != 1).then_some(n_("Select one curve to open or close it"))
+    })
+}
+
+/// Segment kinds (line, arc, curve): the points of a curve being edited (`editing`), with `nodes` of its nodes picked.
+pub fn curve_segments(
+    d: &ProjectData,
+    editing: Option<crate::ids::ObjectId>,
+    nodes: usize,
+) -> Reason {
+    let Some(id) = editing else {
+        return Some(n_("Edit the points of a curve (N) and select a node first"));
+    };
+    let sel: Selection = [id].into_iter().collect();
+    curves(d, &sel).or_else(|| {
+        (nodes == 0).then_some(n_(
+            "Select a node: the segments on either side of it change",
+        ))
+    })
+}
+
+/// Make corner and Make smooth: the points of a curve being edited, with a node selected.
+fn curve_nodes(d: &ProjectData, editing: Option<crate::ids::ObjectId>, nodes: usize) -> Reason {
+    let Some(id) = editing else {
+        return Some(n_("Edit the points of a curve (N) and select a node first"));
+    };
+    let sel: Selection = [id].into_iter().collect();
+    curves(d, &sel).or_else(|| (nodes == 0).then_some(n_("Select a node of the curve")))
+}
+
+/// Make smooth (native curves CV2d increment 4): a selected node of the edited curve `c` that can be made smooth, or one
+/// released by Make corner (`released`), whose handles then turn together again.
+pub fn curve_make_smooth(
+    d: &ProjectData,
+    editing: Option<crate::ids::ObjectId>,
+    c: Option<&crate::curve::Contour>,
+    nodes: &std::collections::BTreeSet<usize>,
+    released: &std::collections::BTreeSet<usize>,
+) -> Reason {
+    curve_nodes(d, editing, nodes.len()).or_else(|| {
+        let Some(c) = c else {
+            return Some(n_("Edit the points of a curve (N) and select a node first"));
+        };
+        let mut first = None;
+        for &n in nodes {
+            if released.contains(&n) {
+                return None;
+            }
+            match c.with_node_smooth(n) {
+                Ok(_) if !c.is_tangent_smooth(n) => return None,
+                Ok(_) => {}
+                Err(e) => first = first.or(Some(e)),
+            }
+        }
+        Some(
+            first.map_or(n_("The selected nodes are smooth already"), |e| {
+                curve_edit(&e)
+            }),
+        )
+    })
+}
+
+/// Make corner (native curves CV2d increment 4): a selected smooth node of the edited curve `c` that is not released yet;
+/// its next handle drag moves that handle alone.
+pub fn curve_make_corner(
+    d: &ProjectData,
+    editing: Option<crate::ids::ObjectId>,
+    c: Option<&crate::curve::Contour>,
+    nodes: &std::collections::BTreeSet<usize>,
+    released: &std::collections::BTreeSet<usize>,
+) -> Reason {
+    curve_nodes(d, editing, nodes.len()).or_else(|| {
+        let Some(c) = c else {
+            return Some(n_("Edit the points of a curve (N) and select a node first"));
+        };
+        let smooth = |n: &&usize| c.is_smooth(**n);
+        match nodes.iter().filter(smooth).all(|n| released.contains(n)) {
+            true if nodes.iter().any(|n| c.is_smooth(*n)) => Some(n_(
+                "The selected nodes are corners already: drag a handle to move it alone",
+            )),
+            true => Some(n_(
+                "Select a smooth node: a corner's handles already move alone",
+            )),
+            false => None,
+        }
+    })
+}
+
+/// What a refused node or segment edit on a curve says.
+pub fn curve_edit(e: &crate::curve::CurveError) -> &'static str {
+    use crate::curve::CurveError as E;
+    match e {
+        E::TooFewNodes => n_("A curve keeps at least two nodes"),
+        E::NoArea => n_("A closed curve keeps an area: it needs more nodes than that"),
+        E::RadiusTooSmall => {
+            n_("The radius must be at least half the distance between the arc's ends")
+        }
+        E::NeedsSplit { .. } | E::TooMuchWork => {
+            n_("The arc is too long to become a curve here: add a node on it first")
+        }
+        E::BadParam => n_("Too near a node: add the node further along the segment"),
+        E::EndNode => n_("An end of an open curve has one side: there is nothing to make smooth"),
+        E::NoHandle => n_(
+            "Lines and arcs meet at this node: make a segment beside it a curve to give it handles",
+        ),
+        E::NoDirection => {
+            n_("The direction through this node is not defined: drag a handle out first")
+        }
+        _ => n_("The curve would not be valid: the edit was not made"),
+    }
+}
+
 /// Offset: a closed outline or an open path to grow or shrink.
 pub fn offset(d: &ProjectData, sel: &Selection) -> Reason {
     selection(d, sel).or_else(|| {
@@ -329,6 +453,75 @@ mod tests {
             .push(shapes::new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, None).unwrap());
         crate::ids::normalize(&mut d);
         d
+    }
+
+    #[test]
+    fn the_curve_actions_say_what_to_select() {
+        let mut d = d();
+        let c = crate::curve::Contour::new([0.0, 0.0])
+            .line([10.0, 0.0])
+            .line([10.0, 10.0]);
+        let mut l = crate::model::LoopData::default();
+        l.set_native(c, None).unwrap();
+        d.loops.push(l);
+        crate::ids::normalize(&mut d);
+        let at = |v: &[usize]| -> Selection { v.iter().map(|&i| d.loops[i].id).collect() };
+        let (poly, curve) = (d.loops.len() - 2, d.loops.len() - 1);
+        assert!(curves(&d, &at(&[poly])).is_some_and(|w| w.starts_with("Select a curve")));
+        assert_eq!(curves(&d, &at(&[poly, curve])), None);
+        assert_eq!(curve_close(&d, &at(&[curve])), None);
+        assert_eq!(
+            curve_close(&d, &at(&[poly, curve])),
+            Some("Select one curve to open or close it")
+        );
+        assert!(curve_segments(&d, None, 1).is_some());
+        assert!(curve_segments(&d, Some(d.loops[poly].id), 1).is_some());
+        assert!(curve_segments(&d, Some(d.loops[curve].id), 0)
+            .is_some_and(|w| w.starts_with("Select a node")));
+        assert_eq!(curve_segments(&d, Some(d.loops[curve].id), 1), None);
+        let one = at(&[curve]);
+        d.loops[curve].lock = true;
+        assert_eq!(curves(&d, &one), Some(LOCKED));
+    }
+
+    /// Make smooth and Make corner (CV2d increment 4) say what to select, and why a node cannot be made smooth.
+    #[test]
+    fn make_smooth_and_make_corner_say_why_not() {
+        let mut d = d();
+        // node 1 a corner between two cubics, node 2 smooth, node 3 between a cubic and a line, node 4 the open end
+        let c = crate::curve::Contour::new([0.0, 0.0])
+            .cubic([0.0, 10.0], [7.0, 7.0], [10.0, 0.0])
+            .cubic([13.0, 4.0], [17.0, -4.0], [20.0, 0.0])
+            .cubic([23.0, 4.0], [27.0, 4.0], [30.0, 0.0])
+            .line([40.0, 0.0]);
+        let mut l = crate::model::LoopData::default();
+        l.set_native(c.clone(), None).unwrap();
+        d.loops.push(l);
+        crate::ids::normalize(&mut d);
+        let id = d.loops.last().map(|l| l.id);
+        let s = |v: &[usize]| -> std::collections::BTreeSet<usize> { v.iter().copied().collect() };
+        let none = s(&[]);
+        let smooth = |v: &[usize], r: &[usize]| curve_make_smooth(&d, id, Some(&c), &s(v), &s(r));
+        let corner = |v: &[usize], r: &[usize]| curve_make_corner(&d, id, Some(&c), &s(v), &s(r));
+        assert!(curve_make_smooth(&d, None, None, &s(&[1]), &none)
+            .is_some_and(|w| w.starts_with("Edit the points")));
+        assert_eq!(smooth(&[], &[]), Some("Select a node of the curve"));
+        assert_eq!(smooth(&[1], &[]), None);
+        assert_eq!(
+            smooth(&[2], &[]),
+            Some("The selected nodes are smooth already")
+        );
+        assert_eq!(
+            smooth(&[2], &[2]),
+            None,
+            "a released node turns its handles together again"
+        );
+        assert_eq!(smooth(&[3], &[]), None);
+        assert!(smooth(&[4], &[]).is_some_and(|w| w.starts_with("An end of an open curve")));
+        assert_eq!(corner(&[2], &[]), None);
+        assert!(corner(&[2], &[2])
+            .is_some_and(|w| w.starts_with("The selected nodes are corners already")));
+        assert!(corner(&[1, 3], &[]).is_some_and(|w| w.starts_with("Select a smooth node")));
     }
 
     #[test]

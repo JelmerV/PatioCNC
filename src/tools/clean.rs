@@ -1,5 +1,5 @@
-//! Clean up drawing: joins the pieces of broken outlines, removes duplicate and empty shapes and, when asked, simplifies
-//! outlines (`crate::cleanup`). It works on the selection, or on the whole drawing when nothing is selected, and leaves alone
+//! Clean up drawing: joins the pieces of broken outlines (curve shapes as curves, native curves CV4b), removes duplicate and
+//! empty shapes and, when asked, simplifies outlines (`crate::cleanup`). It works on the selection, or on the whole drawing when nothing is selected, and leaves alone
 //! the shapes it may not change: locked, on a hidden layer, or the result of a linked feature. Placed text is never simplified.
 use std::collections::BTreeSet;
 
@@ -100,7 +100,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     id: ID,
     name: n_("Clean up drawing…"),
     title: n_("Clean up drawing"),
-    help: n_("Rectangles, circles and ellipses are left as they are. Undo restores everything."),
+    help: n_("Rectangles, circles and ellipses are left as they are, and Simplify leaves curved shapes alone. Curves joined to curves stay curves; a curve joined to a polyline becomes part of it. Undo restores everything."),
     needs: n_("The drawing is empty"),
     palette: "duplicates join tidy simplify",
     order: 50,
@@ -234,20 +234,22 @@ pub fn edits(ctx: &ToolContext, o: Options, simplify: Option<f64>) -> Planned {
             tr("Nothing to clean up."),
         ));
     }
-    Planned::keep(
-        edits,
-        vec![ToolNote::info(
-            CLEANED,
-            cleaned_message(
-                rep.joined,
-                rep.closed,
-                rep.duplicates,
-                rep.tiny,
-                simplified,
-                rep.open_left,
-            ),
-        )],
-    )
+    let note = ToolNote::info(
+        CLEANED,
+        cleaned_message(
+            rep.joined,
+            rep.closed,
+            rep.duplicates,
+            rep.tiny,
+            simplified,
+            rep.open_left,
+        ),
+    );
+    Planned {
+        // curves joined to a polyline: named afterwards, with Undo (CVD4); a curve in the joined path's place is named as replaced
+        to_polyline: rep.to_polyline.iter().map(|&i| d.loops[i].id).collect(),
+        ..Planned::keep(edits, vec![note])
+    }
 }
 
 /// What Clean up reports: "Joined 2 pieces, removed 1 duplicate." and the open contours left.

@@ -9,13 +9,14 @@ pub fn tool_bar(
     canvas: &mut crate::app::CanvasState,
     chrome: &mut crate::app::Chrome,
 ) {
+    let guides = dropup_text(ui, tr("Guides"));
+    let guides_w = dropup_width(&guides);
     if chrome.only_3d() {
         // the bar beside the drawing (2D + 3D) without the drawing's own options: every control in the same spot in both views (the place of
         // Guides is kept empty), on one row or on two in the same windows, so switching views moves nothing
-        let slot = guides_size(ui).x;
         let h = ui.spacing().interact_size.y;
         let toggles = |ui: &mut Ui, canvas: &mut crate::app::CanvasState| {
-            ui.allocate_exact_size(egui::vec2(slot, h), egui::Sense::hover());
+            ui.allocate_exact_size(egui::vec2(guides_w, h), egui::Sense::hover());
             crate::widgets::check(ui, &mut canvas.overlays.rapids, tr("Rapids"));
             crate::widgets::check(ui, &mut canvas.overlays.toolpath, tr("Toolpaths"));
         };
@@ -28,7 +29,7 @@ pub fn tool_bar(
                 |ui| crate::view3d::play_bar(ui, v3),
             );
         };
-        if !bar_two_rows(ui) {
+        if !bar_two_rows(ui, guides_w) {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     toggles(ui, canvas);
@@ -53,13 +54,13 @@ pub fn tool_bar(
     let split = chrome.split_3d();
     // beside the 3D view one bar does both jobs: the drawing's options on the left, playback in the middle, the view toggles on the right
     // (when the window is too narrow for that, playback gets a row of its own under them)
-    let two_rows = split && bar_two_rows(ui);
+    let two_rows = split && bar_two_rows(ui, guides_w);
     ui.horizontal(|ui| {
         // Operations draws nothing: its bar has Arrange and the 2D + 3D split where Design has the grid and snapping (the spec's table)
         if chrome.step == crate::app::Step::Operations { split_toggle(ui, chrome, !two_rows); } else {
             crate::widgets::check(ui, &mut canvas.snap.grid_on, tr("Grid"));
             { let r = crate::widgets::len(ui, [if crate::widgets::inches(ui) { 56.0 } else { 54.0 }, ui.spacing().interact_size.y], &mut canvas.snap.snap_mm, 0.01, 500.0, 0.1, 2, ""); ui.weak(crate::widgets::len_unit(ui)); r }.on_hover_text(tr("Grid size (also the snap step)"));
-            dropup(ui, "snap_menu", tr("Snap"), |ui| {
+            dropup(ui, "snap_menu", dropup_text(ui, tr("Snap")), |ui| {
                 ui.set_width(checks_width(ui, &[tr("To the grid"), tr("To shapes")]));
                 crate::widgets::check(ui, &mut canvas.snap.snap_on, tr("To the grid")).on_hover_text(tr("The pointer jumps to the grid; the grid size is the snap step"));
                 crate::widgets::check(ui, &mut canvas.snap.osnap_on, tr("To shapes")).on_hover_text(tr("The pointer jumps to the corners, midpoints, centres and crossings of shapes, and to the stock"));
@@ -69,10 +70,11 @@ pub fn tool_bar(
         let h = ui.spacing().interact_size.y;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let sp = ui.spacing();
-            let needed = guides_size(ui).x + tw(ui, tr("Rapids")) + tw(ui, tr("Toolpaths"))
+            let needed = guides_w + tw(ui, tr("Rapids")) + tw(ui, tr("Toolpaths"))
                 + 2. * (sp.icon_width + sp.icon_spacing + sp.item_spacing.x);
             let compact = ui.available_width() < needed;
-            guides_menu(ui, canvas, compact);
+            let label = if ui.available_width() < guides_w { dropup_text(ui, "…") } else { guides };
+            guides_menu(ui, canvas, compact, label);
             if !compact {
                 path_toggles(ui, canvas);
             }
@@ -103,26 +105,20 @@ pub fn tool_bar(
     }
 }
 
-/// The "Guides" drop-up in the bottom bar: a button with a painted arrow (a text arrow is a box in some fonts) whose panel opens upwards
-/// and stays open while the toggles are clicked.
-pub(super) fn dropup_size(ui: &Ui, label: &str) -> egui::Vec2 {
+fn dropup_text(ui: &Ui, label: &str) -> std::sync::Arc<egui::Galley> {
     let font = egui::TextStyle::Button.resolve(ui.style());
-    let w = ui
-        .painter()
+    ui.painter()
         .layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER)
-        .size()
-        .x;
-    egui::vec2(w + 36.0, ui.spacing().interact_size.y)
 }
 
-pub(super) fn guides_size(ui: &Ui) -> egui::Vec2 {
-    dropup_size(ui, tr("Guides"))
+fn dropup_width(text: &egui::Galley) -> f32 {
+    text.size().x + 36.0
 }
 
 /// Whether the bar under a 3D view (2D + 3D, or 3D preview) needs two rows: when one row would leave the timeline less than 300 pt.
 /// Both views ask what the 2D + 3D bar needs, the fuller of the two, so the bar has the same rows in both and switching views does not
 /// move it; on two rows the timeline is the bottom one in both.
-fn bar_two_rows(ui: &Ui) -> bool {
+fn bar_two_rows(ui: &Ui, guides_w: f32) -> bool {
     let sp = ui.spacing();
     let (gap, extra) = (
         sp.item_spacing.x,
@@ -137,14 +133,10 @@ fn bar_two_rows(ui: &Ui) -> bool {
         + tw(ui, tr("Grid"))
         + field
         + tw(ui, crate::widgets::len_unit(ui))
-        + dropup_size(ui, tr("Snap")).x
+        + dropup_width(&dropup_text(ui, tr("Snap")))
         + 3.0 * gap;
-    let right = guides_size(ui).x
-        + 2.0 * extra
-        + tw(ui, tr("Rapids"))
-        + tw(ui, tr("Toolpaths"))
-        + 64.0
-        + 4.0 * gap;
+    let right =
+        guides_w + 2.0 * extra + tw(ui, tr("Rapids")) + tw(ui, tr("Toolpaths")) + 64.0 + 4.0 * gap;
     ui.available_width() - left - right - 2.0 * gap < 300.0
 }
 
@@ -154,12 +146,12 @@ fn path_toggles(ui: &mut Ui, canvas: &mut crate::app::CanvasState) {
 }
 
 // Keep the canvas height stable when translations or a resized inspector leave little room.
-fn guides_menu(ui: &mut Ui, canvas: &mut crate::app::CanvasState, compact: bool) {
-    let label = if ui.available_width() < guides_size(ui).x {
-        "…"
-    } else {
-        tr("Guides")
-    };
+fn guides_menu(
+    ui: &mut Ui,
+    canvas: &mut crate::app::CanvasState,
+    compact: bool,
+    label: std::sync::Arc<egui::Galley>,
+) {
     dropup(ui, "guides_menu", label, |ui| {
         ui.set_width(checks_width(
             ui,
@@ -193,17 +185,18 @@ fn checks_width(ui: &Ui, labels: &[&str]) -> f32 {
 }
 
 /// A button with a painted arrow whose panel opens upwards and stays open while its toggles are clicked.
-pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce(&mut Ui)) {
+fn dropup(
+    ui: &mut Ui,
+    name: &str,
+    galley: std::sync::Arc<egui::Galley>,
+    contents: impl FnOnce(&mut Ui),
+) {
     let id = ui.scope_id().with(name);
     if std::env::var("PATIOCNC_DROPUP").is_ok_and(|v| v == name) {
         egui::Popup::open_id(ui.ctx(), id);
     }
     let open = egui::Popup::is_id_open(ui.ctx(), id);
-    let font = egui::TextStyle::Button.resolve(ui.style());
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER);
-    let size = dropup_size(ui, label);
+    let size = egui::vec2(dropup_width(&galley), ui.spacing().interact_size.y);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let v = ui.style().interact_selectable(&resp, open);
     ui.painter().rect(

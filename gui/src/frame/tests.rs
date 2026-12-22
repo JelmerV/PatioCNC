@@ -713,6 +713,158 @@ fn dragging_floating_overlay_panel_edge_resizes_without_dismissing() {
     );
 }
 
+#[test]
+fn tab_from_the_canvas_reveals_the_navigator_and_escape_restores_the_drawing() {
+    for step in [Step::Design, Step::Operations] {
+        let mut rig = Rig::new(680., 1.5);
+        rig.app.ui.step = step;
+        rig.settle();
+        assert_eq!(rig.visible(), (false, false));
+        rig.frame(vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        rig.settle();
+        assert_eq!(rig.visible(), (true, false));
+        let id = rig.ctx.memory(|m| m.focused()).expect("keyboard entry");
+        let focused = rig.ctx.read_response(id).unwrap();
+        assert_eq!(focused.layer_id.id, overlay_id());
+        assert!(focused.interact_rect.is_positive());
+        rig.escape();
+        rig.settle();
+        assert_eq!(rig.visible(), (false, false));
+    }
+}
+
+#[test]
+fn hiding_the_layer_picker_owner_releases_escape_and_tab() {
+    let mut rig = Rig::new(1354., 1.);
+    rig.app.ui.step = Step::Design;
+    let first = rig.app.doc.data().loops[0].id;
+    rig.app.doc.set_selection([first].into_iter().collect());
+    rig.settle();
+    let swatch = egui::pos2(40., rig.label("Layer 1").unwrap().y);
+    rig.click(swatch);
+    assert!(crate::widgets::any_popup_open(&rig.ctx));
+    rig.escape();
+    assert!(rig.app.doc.selection().contains(&first));
+    rig.click(swatch);
+    assert!(crate::widgets::any_popup_open(&rig.ctx));
+    rig.click(rig.header().left.unwrap().center());
+    assert!(!crate::widgets::any_popup_open(&rig.ctx));
+    rig.escape();
+    assert!(rig.app.doc.selection().is_empty());
+    rig.frame(vec![egui::Event::Key {
+        key: egui::Key::Tab,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    rig.settle();
+    assert!(rig.visible().0);
+}
+
+#[test]
+fn compact_guides_keeps_both_path_toggles_clickable() {
+    // The German labels fill the bar at the minimum width. Isolate the global language.
+    if std::env::var_os("PATIOCNC_TEST_COMPACT_GUIDES").is_none() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "frame::tests::compact_guides_keeps_both_path_toggles_clickable",
+                "--nocapture",
+            ])
+            .env("PATIOCNC_TEST_COMPACT_GUIDES", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    }
+    let mut rig = Rig::new(680., 1.5);
+    patiocnc_core::i18n::set_language("de");
+    rig.app.ui.theme.size = 22.;
+    crate::theme::apply_style(&rig.ctx, &rig.app.ui.theme);
+    crate::theme::apply_fonts(&rig.ctx, false);
+    rig.app.ui.step = Step::Design;
+    rig.settle();
+    assert!(
+        rig.label("Rapids").is_none(),
+        "{:?}",
+        rig.labels
+            .iter()
+            .filter(|(_, p)| p.y > 485.)
+            .collect::<Vec<_>>()
+    );
+    rig.click(rig.label("Guides").or_else(|| rig.label("…")).unwrap());
+    let before = rig.app.canvas.overlays;
+    rig.click(rig.label("Rapids").unwrap());
+    rig.click(rig.label("Toolpaths").unwrap());
+    assert_ne!(rig.app.canvas.overlays.rapids, before.rapids);
+    assert_ne!(rig.app.canvas.overlays.toolpath, before.toolpath);
+    rig.escape();
+    assert!(!crate::widgets::any_popup_open(&rig.ctx));
+}
+
+#[test]
+fn guides_and_snap_dismiss_before_the_selection_or_operation() {
+    for (step, menu) in [(Step::Operations, "Guides"), (Step::Design, "Snap")] {
+        let mut rig = Rig::new(1354., 1.);
+        rig.app.ui.step = step;
+        let id = rig.app.doc.data().ops[0].id;
+        let first = rig.app.doc.data().loops[0].id;
+        rig.app.doc.set_selection([first].into_iter().collect());
+        rig.app.doc.set_active_op(Some(id));
+        rig.settle();
+        rig.click(rig.label(menu).unwrap());
+        assert!(crate::widgets::any_popup_open(&rig.ctx));
+        rig.escape();
+        assert!(!crate::widgets::any_popup_open(&rig.ctx));
+        assert_eq!(rig.app.doc.data().act, Some(id));
+        assert!(rig.app.doc.selection().contains(&first));
+        rig.escape();
+        if step == Step::Operations {
+            assert!(rig.app.doc.data().act.is_none());
+        } else {
+            assert!(rig.app.doc.selection().is_empty());
+        }
+    }
+}
+
+#[test]
+fn dismissing_help_and_checks_preserves_multi_edit_and_geometry() {
+    let mut rig = Rig::new(1354., 1.);
+    let app = &mut rig.app;
+    let selected: std::collections::BTreeSet<_> =
+        app.doc.data().ops.iter().map(|op| op.id).collect();
+    app.ui.op_sel = selected.clone();
+    let shapes: patiocnc_core::selection::Selection =
+        app.doc.data().loops.iter().map(|l| l.id).collect();
+    app.doc.set_selection(shapes.clone());
+    app.ui.win.checks = true;
+    rig.settle();
+    rig.app.ui.win.shortcuts = true;
+    rig.settle();
+    rig.escape();
+    assert!(!rig.app.ui.win.shortcuts);
+    assert!(rig.app.ui.win.checks);
+    rig.escape();
+    assert!(!rig.app.ui.win.checks);
+    assert_eq!(rig.app.ui.op_sel, selected);
+    assert_eq!(rig.app.doc.selection(), &shapes);
+    rig.escape();
+    assert!(rig.app.ui.op_sel.is_empty());
+    assert_eq!(rig.app.doc.selection(), &shapes);
+}
+
 fn drag_with(rig: &mut Rig, button: egui::PointerButton, from: egui::Pos2, to: egui::Pos2) {
     rig.frame(vec![egui::Event::PointerMoved(from)]);
     rig.frame(vec![egui::Event::PointerButton {

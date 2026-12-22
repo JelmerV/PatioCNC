@@ -154,8 +154,8 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     };
     let mut clicked = None;
     let mut sheet = false;
-    let mut export_ops = app.export_ops();
-    let mut export_checks = ExportChecks::of(&app.tp, app.gen_stale());
+    let mut export_ops = ExportOps::default();
+    let mut show_check = None;
     match (&app.tp.state.output, tab) {
         (Some(main), ExportTab::Gcode | ExportTab::Export) => {
             let o = std::sync::Arc::clone(
@@ -167,18 +167,9 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                     .map_or(main, |pp| &pp.output),
             );
             let several = !app.tp.state.pieces.is_empty();
-            // what the program will do, in plain words; read again (beside the window: it reads every line) only when the G-code changed
-            let key = (app.tp.state.out_ver, app.tp.state.gcode_part);
-            let fresh = app.summary_for(key, &o);
-            // the `Export` tab has what the program will do; the `G-code` tab its lines
-            if let (ExportTab::Export, Some((_, rows))) = (
-                tab,
-                app.tp
-                    .state
-                    .summary
-                    .as_ref()
-                    .or(Some(&((0, 0), Vec::new()))),
-            ) {
+            if tab == ExportTab::Export {
+                let key = (app.tp.state.out_ver, app.tp.state.gcode_part);
+                let fresh = app.summary_for(key, &o);
                 let warn_col = crate::theme::status(ui.visuals().dark_mode).attention;
                 // on a short window the summary scrolls, so the G-code list and the buttons below it always keep their room
                 let cap = (ui.available_height() - 60.0).max(90.0);
@@ -191,7 +182,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                             .id_salt("export_ops")
                             .default_open(true)
                             .show(ui, |ui| {
-                                export_ops.show(ui);
+                                export_ops.show(ui, &app.doc, &mut app.tp, app.canvas.solo_op);
                             });
                         egui::CollapsingHeader::new(
                             egui::RichText::new(tr("Checks and warnings")).strong(),
@@ -199,7 +190,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                         .id_salt("export_checks")
                         .default_open(true)
                         .show(ui, |ui| {
-                            export_checks.show(ui, warn_col);
+                            show_check = export_checks(ui, &app.tp, app.gen_stale());
                         });
                         egui::CollapsingHeader::new(
                             egui::RichText::new(tr("What this will do")).strong(),
@@ -214,6 +205,9 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                                 });
                                 return;
                             }
+                            let Some((_, rows)) = &app.tp.state.summary else {
+                                return;
+                            };
                             let lw = rows.iter().map(|r| tw(ui, r.label)).fold(0.0_f32, f32::max);
                             ui.spacing_mut().item_spacing.y = 4.0;
                             for r in rows {
@@ -346,8 +340,8 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     if let Some(t) = copy {
         ui.ctx().copy_text(t);
     }
-    app.apply_export_ops(&export_ops);
-    if let Some(i) = export_checks.show {
+    app.apply_export_ops(ui.ctx(), &export_ops);
+    if let Some(i) = show_check {
         crate::checkui::show_in_3d(&app.tp, &mut app.ui, i);
     }
     if export {
@@ -638,56 +632,17 @@ pub(super) fn fnum(v: f64) -> String {
     t.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// The `Export` tab's list of operations: read-only names, cutters and times, each with its eye and Solo for the 3D view, and an edit
-/// button that goes to the operation's card in `Operations`.
+/// Actions requested by the Export list, applied after drawing the panel.
+#[derive(Default)]
 struct ExportOps {
-    rows: Vec<(OperationId, String, String, f64, bool, bool)>,
     eye: Option<OperationId>,
     solo: Option<OperationId>,
     edit: Option<OperationId>,
 }
 
 impl App {
-    /// The rows of the `Export` tab's operations list.
-    fn export_ops(&mut self) -> ExportOps {
-        let app = self;
-        let n = app.doc.data().ops.len();
-        let times: Vec<f64> = crate::timeui::total_timing(&mut app.tp, &app.doc).map_or_else(
-            || vec![0.0; n],
-            |t| t.ops.iter().map(|o| o.total()).collect(),
-        );
-        let d = app.doc.data();
-        let rows = d
-            .ops
-            .iter()
-            .enumerate()
-            .map(|(k, o)| {
-                let tool = d
-                    .tools
-                    .iter()
-                    .find(|t| t.id == o.p.tool)
-                    .map(|t| t.name.clone())
-                    .unwrap_or_default();
-                (
-                    o.id,
-                    format!("{}. {}", k + 1, patiocnc_core::objects::operation_name(o)),
-                    tool,
-                    times.get(k).copied().unwrap_or(0.0),
-                    d.hidden_ops.contains(&o.id),
-                    app.canvas.solo_op == Some(o.id),
-                )
-            })
-            .collect();
-        ExportOps {
-            rows,
-            eye: None,
-            solo: None,
-            edit: None,
-        }
-    }
-
     /// What was clicked in the `Export` tab's operations list.
-    fn apply_export_ops(&mut self, e: &ExportOps) {
+    fn apply_export_ops(&mut self, ctx: &egui::Context, e: &ExportOps) {
         if let Some(id) = e.eye {
             self.doc.toggle_hidden_op(id);
         }
@@ -699,32 +654,46 @@ impl App {
             };
         }
         if let Some(id) = e.edit {
-            self.ui.op_sel.clear();
-            self.doc.set_active_op(Some(id));
-            self.ui.show_operations();
+            self.inspect_operation(ctx, id);
         }
     }
 }
 
 impl ExportOps {
-    fn show(&mut self, ui: &mut Ui) {
-        if self.rows.is_empty() {
+    fn show(
+        &mut self,
+        ui: &mut Ui,
+        doc: &crate::app::Document,
+        tp: &mut crate::app::Toolpaths,
+        solo_op: Option<OperationId>,
+    ) {
+        let d = doc.data();
+        if d.ops.is_empty() {
             crate::theme::components::empty_state(
                 ui,
                 tr("No operations yet: add them in Operations."),
             );
             return;
         }
-        for (id, name, tool, min, off, solo) in &self.rows {
+        let timing = crate::timeui::total_timing(tp, doc);
+        for (i, op) in d.ops.iter().enumerate() {
+            let id = op.id;
+            let name = format!("{}. {}", i + 1, patiocnc_core::objects::operation_name(op));
+            let off = d.hidden_ops.contains(&id);
+            let solo = solo_op == Some(id);
+            let min = timing
+                .as_ref()
+                .and_then(|t| t.ops.get(i))
+                .map_or(0., |t| t.total());
             ui.horizontal(|ui| {
-                let tip = if *off {
+                let tip = if off {
                     tr("Hidden in the 3D preview only: it is still exported. Click to show it")
                 } else {
                     tr("Shown in the 3D preview. Click to hide it")
                 };
                 if crate::icons::small_icon_button(
                     ui,
-                    if *off {
+                    if off {
                         crate::icons::Icon::EyeOff
                     } else {
                         crate::icons::Icon::Eye
@@ -734,35 +703,53 @@ impl ExportOps {
                 )
                 .clicked()
                 {
-                    self.eye = Some(*id);
+                    self.eye = Some(id);
                 }
                 if crate::icons::small_toggle_button(
                     ui,
                     crate::icons::Icon::Solo,
-                    *solo,
+                    solo,
                     tr("Solo this operation in 2D and 3D; click again to show all"),
                 )
                 .clicked()
                 {
-                    self.solo = Some(*id);
+                    self.solo = Some(id);
                 }
-                let t = egui::RichText::new(name);
-                ui.add(egui::Label::new(if *off { t.weak() } else { t }).truncate())
-                    .on_hover_text(tool.as_str());
+                // Reserve the fixed controls before eliding the operation name.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::icons::small_icon_button(
+                    let edit = crate::icons::small_icon_button(
                         ui,
                         crate::icons::Icon::ChevR,
                         true,
                         tr("Edit it in Operations"),
-                    )
-                    .clicked()
-                    {
-                        self.edit = Some(*id);
+                    );
+                    if edit.clicked() {
+                        self.edit = Some(id);
                     }
-                    if *min > 0.0 {
-                        ui.weak(crate::app::fmt_time(*min));
-                    }
+                    let _time = (min > 0.0).then(|| {
+                        let time = egui::RichText::new(crate::app::fmt_time(min)).weak();
+                        ui.add(egui::Label::new(time).truncate())
+                    });
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let t = egui::RichText::new(&name);
+                        let label =
+                            ui.add(egui::Label::new(if off { t.weak() } else { t }).truncate());
+                        #[cfg(test)]
+                        if let Some(time) = &_time {
+                            ui.data_mut(|d| {
+                                d.insert_temp(
+                                    egui::Id::unique(("test_export_edit", id)),
+                                    (label.rect, time.rect, edit.rect),
+                                )
+                            });
+                        }
+                        label.on_hover_ui(|ui| {
+                            ui.label(name);
+                            if let Some(tool) = d.tools.iter().find(|t| t.id == op.p.tool) {
+                                ui.label(&tool.name);
+                            }
+                        });
+                    });
                 });
             });
         }
@@ -770,62 +757,37 @@ impl ExportOps {
 }
 
 /// The `Export` tab's checks: the warnings inline with *Show in 3D*, or a green line when there are none.
-struct ExportChecks {
-    rows: Vec<(usize, Level, String, bool)>,
-    done: bool,
-    show: Option<usize>,
-}
-
-impl ExportChecks {
-    fn of(tp: &crate::app::Toolpaths, stale: bool) -> Self {
-        let st = &tp.state;
-        let rows = st
-            .checks
-            .rows()
-            .enumerate()
-            .map(|(i, (_, f))| {
-                (
-                    i,
-                    if f.kind.about_clamps() {
-                        Level::Error
-                    } else {
-                        Level::Warning
-                    },
-                    f.msg.clone(),
-                    f.mv.is_some(),
-                )
-            })
-            .collect();
-        ExportChecks {
-            rows,
-            done: !stale && st.output.is_some() && st.checks_ver == st.out_ver,
-            show: None,
+fn export_checks(ui: &mut Ui, tp: &crate::app::Toolpaths, stale: bool) -> Option<usize> {
+    let st = &tp.state;
+    if stale || st.output.is_none() || st.checks_ver != st.out_ver {
+        ui.weak(tr("Checking the toolpath…"));
+        return None;
+    }
+    if st.checks.is_empty() {
+        let green = crate::theme::status(ui.visuals().dark_mode).success;
+        ui.label(
+            egui::RichText::new(tr(
+                "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.",
+            ))
+            .color(green),
+        );
+        return None;
+    }
+    let mut show = None;
+    for (i, (_, finding)) in st.checks.rows().enumerate() {
+        let level = if finding.kind.about_clamps() {
+            Level::Error
+        } else {
+            Level::Warning
+        };
+        let r = crate::msg::line(ui, level, &crate::widgets::localize(ui, &finding.msg));
+        if finding.mv.is_some()
+            && r.interact(egui::Sense::click())
+                .on_hover_text(tr("Show in 3D"))
+                .clicked()
+        {
+            show = Some(i);
         }
     }
-    fn show(&mut self, ui: &mut Ui, _warn: Color32) {
-        if !self.done {
-            ui.weak(tr("Checking the toolpath…"));
-            return;
-        }
-        if self.rows.is_empty() {
-            let green = crate::theme::status(ui.visuals().dark_mode).success;
-            ui.label(
-                egui::RichText::new(tr(
-                    "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.",
-                ))
-                .color(green),
-            );
-            return;
-        }
-        for (i, level, msg, at) in &self.rows {
-            let r = crate::msg::line(ui, *level, &crate::widgets::localize(ui, msg));
-            if *at
-                && r.interact(egui::Sense::click())
-                    .on_hover_text(tr("Show in 3D"))
-                    .clicked()
-            {
-                self.show = Some(*i);
-            }
-        }
-    }
+    show
 }

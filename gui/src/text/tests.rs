@@ -601,7 +601,7 @@ fn tab_stays_inside_the_text_window() {
     }
 }
 
-/// Tab in the main window: nothing happens when nothing is focused, and from a panel field it stays in the side panels
+/// Tab in the main window: enter through Job setup, then stay in the side panels
 /// (never the menu, the toolbars, the status bar or the drawing).
 #[test]
 fn tab_in_the_main_window_stays_in_the_side_panels() {
@@ -643,15 +643,18 @@ fn tab_in_the_main_window_stays_in_the_side_panels() {
     for _ in 0..4 {
         run(&mut a, false, false, vec![]);
     }
-    // nothing focused: Tab does nothing
-    for _ in 0..6 {
-        run(&mut a, true, false, vec![]);
-        run(&mut a, false, false, vec![]);
-    }
-    assert!(
-        ctx.memory(|m| m.focused()).is_none(),
-        "Tab with nothing focused must not take the focus anywhere"
-    );
+    assert_eq!(ctx.memory(|m| m.focused()), None);
+    run(&mut a, true, false, vec![]);
+    let shapes = run(&mut a, false, false, vec![]);
+    let job = ctx
+        .memory(|m| m.focused())
+        .and_then(|id| ctx.read_response(id))
+        .expect("Tab enters the navigator");
+    assert!(job.interact_rect.center().x < crate::LEFT_W);
+    assert!(shapes
+        .iter()
+        .any(|s| matches!(&s.shape, egui::Shape::Text(t)
+        if t.galley.text().starts_with("Job setup") && job.interact_rect.contains(t.pos))));
     // Start in the Stock width field, then check every Tab stop is in a side panel.
     let at = run(&mut a, false, false, vec![])
         .iter()

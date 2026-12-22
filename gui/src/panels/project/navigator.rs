@@ -1,7 +1,6 @@
 //! The job card and the two project views. Each step remembers which section
 //! gave way through its existing per-project collapsed sections.
 use crate::app::{actions::ActionId, App, Step};
-use crate::csd::ShowFollowing;
 use crate::widgets::{fmt_len, set_sidebar_collapsed, sidebar_collapsed};
 use eframe::egui::{self, Ui};
 use patiocnc_core::i18n::tr;
@@ -101,7 +100,7 @@ impl App {
         self.ui.reveal_panel(crate::frame::Side::Left);
     }
 
-    fn job_card(&mut self, ui: &mut Ui) {
+    fn job_card(&mut self, ui: &mut Ui, compact: bool) {
         let d = self.doc.data();
         let st = &d.stock;
         let name = match &d.machine {
@@ -126,21 +125,50 @@ impl App {
         let w = ui.available_width();
         let name = super::elide(ui, name, w - ui.spacing().button_padding.x * 2.);
         let label = format!("{}\n{name}\n{size}\n{zero}", tr("Job setup"));
-        let card = egui::Button::new(label).wrap().min_size(egui::vec2(w, 0.));
-        if ui.add(card).on_hover_text(tr("Change stock")).clicked() {
+        let (card, tip) = if compact {
+            (egui::Button::new(tr("Job setup")).truncate(), label)
+        } else {
+            (
+                egui::Button::new(label).wrap(),
+                tr("Change stock").to_owned(),
+            )
+        };
+        let job = ui.add(card.min_size(egui::vec2(w, 0.))).on_hover_text(tip);
+        if ui
+            .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("focus_job_card")))
+            .is_some()
+        {
+            job.request_focus();
+            ui.ctx().request_repaint();
+        }
+        if job.clicked() {
             self.run_action(ui.ctx(), ActionId::Stock);
         }
     }
 
-    /// Returns true for the object tree. Export retains its existing navigation links.
+    /// Returns true for the object tree. Only Design and Operations have a navigator.
     pub(super) fn navigator(&mut self, ui: &mut Ui) -> bool {
         self.reconcile_operation_focus();
-        self.job_card(ui);
+        // Leave a complete operation row below the switches and gallery, even
+        // when larger fonts make the four-line job summary wrap.
+        let compact = ui.available_height() < 10. * ui.spacing().interact_size.y;
+        self.job_card(ui, compact);
         let step = self.ui.step;
         let mut objects = showing_objects(ui.ctx(), step);
         ui.horizontal_wrapped(|ui| {
+            let reserve = ui.spacing().interact_size.y + 2. * ui.spacing().item_spacing.x;
+            let width = ((ui.available_width() - reserve) / 2.).max(0.);
             for (show, label) in [(true, tr("Objects")), (false, tr("Operations"))] {
-                if ui.selectable_label(objects == show, label).clicked() {
+                let choice = if compact {
+                    ui.add_sized(
+                        [width, ui.spacing().interact_size.y],
+                        egui::Button::selectable(objects == show, label).truncate(),
+                    )
+                    .on_hover_text(label)
+                } else {
+                    ui.selectable_label(objects == show, label)
+                };
+                if choice.clicked() {
                     objects = show;
                     choose(ui.ctx(), step, show);
                 }
@@ -152,33 +180,8 @@ impl App {
         if objects {
             return true;
         }
-        if step != Step::Export {
-            self.operation_gallery(ui);
-            self.operation_rows(ui);
-            return false;
-        }
-        ui.separator();
-        let mut target = None;
-        egui::ScrollArea::vertical()
-            .id_salt("navigator_operations")
-            .show_following(ui, |ui| {
-                if self.doc.data().ops.is_empty() && ui.button(tr("+ Add operation")).clicked() {
-                    self.ui.show_operations();
-                }
-                for (i, op) in self.doc.data().ops.iter().enumerate() {
-                    let name = format!("{}. {}", i + 1, super::operation_name(op));
-                    let button =
-                        egui::Button::selectable(self.doc.data().act == Some(op.id), &name)
-                            .truncate()
-                            .min_size(egui::vec2(ui.available_width(), 0.));
-                    if ui.add(button).on_hover_text(name).clicked() {
-                        target = Some(op.id);
-                    }
-                }
-            });
-        if let Some(id) = target {
-            self.inspect_operation(ui.ctx(), id);
-        }
+        self.operation_gallery(ui);
+        self.operation_rows(ui);
         false
     }
 }
@@ -275,6 +278,13 @@ impl App {
             self.ui.inspector = None;
             ctx.request_repaint();
         } else if let Some(id) = active {
+            if let Some((widget, row)) = ctx.data(|d| {
+                d.get_temp::<(egui::Id, OperationId)>(egui::Id::unique("focused_operation"))
+            }) {
+                if row != id && ctx.memory(|m| m.has_focus(widget)) {
+                    return;
+                }
+            }
             let d = self.doc.data();
             let Some(i) = d.ops.iter().position(|o| o.id == id) else {
                 return;

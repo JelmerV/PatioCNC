@@ -1,8 +1,7 @@
 # Workspace target layout
 
 The specification of where things go, for the [workspace plan](workspace.md), which holds the scope, the work packages and
-how the result is validated. The [decisions](#decisions-for-the-maintainer) are approved; the audit (U0) still measures
-before anything is built, and Q3 of the [open questions](#open-questions) is answered (360 points).
+how the result is validated. The [decisions](#decisions-for-the-maintainer) are approved; the [U0 baseline](workspace-flows.md#u0-audit-results) is recorded, and Q3 of the [open questions](#open-questions) is answered (360 points).
 
 It rests on three pages and does not repeat them: the [interface standards](../engineering/interface.md) (how anything must
 look and behave, in any plan), the [user flows](workspace-flows.md) (F1 to F8, and S1 to S9 for what the smallest window shows

@@ -366,6 +366,20 @@ impl App {
         widgets::set_number_step(ctx, 1.0);
         widgets::set_speed_unit(ctx, self.tool_speed());
         self.sync_grid_units();
+        // A popup or editor above a dialog gets first refusal. Consume the
+        // dismissal before the panel, canvas or another window can see it.
+        if self.ui.pending.is_none()
+            && !self.ui.recovery.prompt()
+            && !self.ui.commands.open
+            && !self.ui.tour.open
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            && !widgets::any_popup_open(ctx)
+            && !widgets::numeric_escape(ctx)
+        {
+            if let Some(id) = csd::top_dialog(ctx) {
+                self.ui.win.dismiss_info(ctx, id);
+            }
+        }
         csd::tab_regions_reset(ctx);
         let dropped: Option<String> = ctx.input(|i| {
             i.raw
@@ -411,7 +425,7 @@ impl App {
 
         let width = root.available_width();
         let scale = theme::text_scale(ctx);
-        self.ui.place_panels(scale, width);
+        self.ui.place_panels(ctx, scale, width);
         let before = self.ui.overlay();
         let r = egui::Panel::top("menu")
             .frame(bar_frame(ctx, self.ui.theme.header()).corner_radius(csd::corners(ctx, true)))
@@ -428,7 +442,7 @@ impl App {
         let workspace = root.available_rect_before_wrap();
         self.ui.dismiss_from_bars(ctx, workspace, before);
         let layout_step = self.ui.step;
-        let (fit_left, fit_right) = self.ui.place_panels(scale, width);
+        let (fit_left, fit_right) = self.ui.place_panels(ctx, scale, width);
         // An action in a panel or canvas may request a different panel for next frame.
         let overlay = self.ui.overlay();
         // a floating panel covers only what the docked panels leave: a docked inspector stays live beside it
@@ -578,7 +592,6 @@ impl App {
             self.answer_post_question(a);
         }
         self.ui.updater.poll();
-        self.sync_prefs(ctx);
         update::window(ctx, &mut self.ui);
         self.one_tool_window();
         // the registered shape tools' window, then the tools with a window of their own (`app::tool_windows::WINDOWS`)
@@ -612,6 +625,9 @@ impl App {
         }
         self.layer_edit_window(ctx);
         compareui::window(ctx, self);
+        // Checks and Compare can select the Operations view after the panels
+        // draw. Capture that choice before the next frame restores preferences.
+        self.sync_prefs(ctx);
         exportui::window(ctx, self);
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =

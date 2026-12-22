@@ -114,7 +114,7 @@ no picture and prints the app's last output. It needs `xvfb` and `imagemagick`, 
 ```
 scripts/shot.sh -o 2d.png tests/data/outside_holes.project.json
 scripts/shot.sh -t dark -e PATIOCNC_STEP=export -e PATIOCNC_PLAY=0.6 -c 396,44,1084,300 -o 3d.png my.project.json
-scripts/shot.sh -w 1354x800 -e PATIOCNC_SHOW_OFFSET=1 -o smallest.png my.project.json
+scripts/shot.sh -w 680x360 -e PATIOCNC_SHOW_OFFSET=1 -o smallest.png my.project.json
 scripts/shot.sh -h          # all the options
 ```
 
@@ -125,7 +125,7 @@ variables below, and can be repeated. The same variables work when you start the
 | Variable | Effect |
 |---|---|
 | `PATIOCNC_CONFIG_DIR` | Where preferences and libraries are read and written. `shot.sh` uses a throwaway folder; set it in the environment (not with `-e`) to start from a prepared one, e.g. with `machines/tx35` copied from `examples/machines/tx35` (a folder of its own per picture: the app saves its preferences there, the right panel's tab included). |
-| `PATIOCNC_WIN=WxH` | Window size (the smallest allowed is about 1354 wide). |
+| `PATIOCNC_WIN=WxH` | Window size in points. The minimum is 680 × 360. |
 | `PATIOCNC_THEME=light\|dark` | Overrides the desktop theme. |
 | `PATIOCNC_COLOURS=patiocnc\|desktop`, `PATIOCNC_FONTS=bundled\|desktop` | Overrides Preferences → Colours and *Use desktop fonts* (the PatioCNC palette or the desktop's accent on grey; Inter and IBM Plex Mono or the desktop's fonts). |
 | `PATIOCNC_COMPONENT_GALLERY=1` | Covers the window with the component gallery (`gui/src/gallery.rs`, development only): every shared control in each state, the type and colour roles and the semantic variants, in the current theme. |
@@ -249,7 +249,7 @@ Run the [drawing walkthrough](features/interface.md#drawing-walkthrough), then o
 7. Click the lock beside selection X/Y/W/H. Increase W and then H; the other dimension must follow proportionally. Unlock and verify independent editing.
 8. In an operation's Edit shapes menu, select its shapes, Shift-click to adjust the selection, and try Add selected shapes, Remove selected shapes and Replace with selection. Adding keeps all existing links; Remove/Replace affect only the chosen operation. Undo each change.
 9. Leave Display DPI on Auto and check that Preferences shows a detected monitor DPI, or explicitly reports a system estimate if physical dimensions are unavailable. Move the window between monitors and check that the automatic value follows the active monitor. Choose 100% from the 2D zoom menu and compare a known length with a physical ruler; manually adjust DPI only to calibrate inaccurate display metadata. Toggling the machine work area or changing the bed size must not change the meaning of 100%. Fit still frames the bed.
-10. With enough operations to scroll, move a lower operation up/down. Its header must scroll into view at its new position.
+10. At 1354 × 640 open row two of ten. Nine rows and Depth must fit. Alt+Down must scroll the moved row into view.
 11. Inspect the faded toolpaths against the solid design outlines. Change Toolpath opacity in Preferences and toggle Toolpaths off/on.
 12. Save As to a `.patio` file, close and reopen it. Check shapes, operations and dimensions. Open `.project.json` files and the `.putia` and `.putiacnc` files of PutiaCNC as well.
 
@@ -265,7 +265,7 @@ Run the [drawing walkthrough](features/interface.md#drawing-walkthrough), then o
 
 ## Shared geometry across operations
 
-1. Draw one outline, select it and add Pocket, then Profile. The drawing still contains one outline. Both cards show a shared-shape note and the drawing badge lists both operation numbers.
+1. Draw one outline, select it and add Pocket, then Profile. The drawing still contains one outline. Each inspector shows a shared-shape note and the drawing badge lists both operation numbers.
 2. Change W/H or move a node once: both toolpaths update. Give the operations different depths/tools and check those settings remain independent. Solo each operation and check the shared outline stays visible.
 3. In Edit shapes…, Remove selected shapes from one operation; the other still cuts it. Add it back. Replace with selection affects only that operation. Undo/redo each change.
 4. Delete an operation: its geometry stays and other links remain. Delete the outline: it disappears from every operation; undo restores all links. Duplicate/array copies retain all links.

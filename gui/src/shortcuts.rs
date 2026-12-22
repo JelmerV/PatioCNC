@@ -13,6 +13,21 @@ const TOOLS_MOUSE: HandRows = &[(
     n_("Cancel, deselect, back to Select (right-click on a shape: its menu)"),
 )];
 const EDITING_KEYS: HandRows = &[(n_("Arrows"), n_("Nudge by the snap step (Shift: ×10)"))];
+const OPERATIONS: HandRows = &[
+    (
+        n_("Tab"),
+        n_("From the canvas, focus Job setup, then Tab to an operation"),
+    ),
+    (n_("Enter"), n_("Select the focused operation")),
+    (
+        n_("Shift+Tab"),
+        n_("Go back to the … menu and press Enter for operation commands"),
+    ),
+    (
+        n_("Alt+Up / Alt+Down"),
+        n_("Move the active operation. If another row has focus, select it first"),
+    ),
+];
 const PREVIEW: HandRows = &[
     (n_("Drag"), n_("Orbit")),
     (n_("Right-drag"), n_("Pan")),
@@ -96,6 +111,7 @@ fn left() -> Vec<Section> {
     vec![
         section(Group::Draw.title(), &[Group::Draw], TOOLS_MOUSE),
         section(Group::Steps.title(), &[Group::Steps], &[]),
+        section(n_("Operations"), &[], OPERATIONS),
         section(Group::File.title(), &[Group::File, Group::Help], &[]),
         section(n_("3D preview"), &[], PREVIEW),
     ]
@@ -113,39 +129,27 @@ fn right() -> Vec<Section> {
     ]
 }
 
-/// One key combination as a row of small keycaps.
+/// Keep each chord together. Long mouse instructions wrap inside the same keycap.
 fn keys(ui: &mut Ui, combo: &str) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        for (i, part) in combo.split('+').enumerate() {
-            if i > 0 {
-                ui.weak("+");
-            }
-            // "Ctrl" is Cmd on a Mac
-            let part = if part == "Ctrl" && cfg!(target_os = "macos") {
-                "Cmd"
-            } else {
-                part
-            };
-            let fill = ui.visuals().widgets.inactive.bg_fill;
-            let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
-            egui::Frame::NONE
-                .fill(fill)
-                .stroke(stroke)
-                .corner_radius(crate::theme::radius::S)
-                .inner_margin(egui::Margin::symmetric(6, 1))
-                .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new(part)
-                            .monospace()
-                            .size(crate::theme::font_size(
-                                ui.ctx(),
-                                crate::theme::type_scale::SMALL,
-                            )),
-                    );
-                });
-        }
-    });
+    let combo = if cfg!(target_os = "macos") {
+        combo.replace("Ctrl", "Cmd")
+    } else {
+        combo.to_owned()
+    };
+    egui::Frame::NONE
+        .fill(ui.visuals().widgets.inactive.bg_fill)
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .corner_radius(crate::theme::radius::S)
+        .inner_margin(egui::Margin::symmetric(6, 1))
+        .show(ui, |ui| {
+            let text = egui::RichText::new(combo)
+                .monospace()
+                .size(crate::theme::font_size(
+                    ui.ctx(),
+                    crate::theme::type_scale::SMALL,
+                ));
+            ui.add(egui::Label::new(text).wrap());
+        });
 }
 
 fn column(ui: &mut Ui, sections: &[Section], id: &str, kw: f32) {
@@ -155,34 +159,54 @@ fn column(ui: &mut Ui, sections: &[Section], id: &str, kw: f32) {
         }
         ui.strong(title);
         ui.add_space(2.0);
-        egui::Grid::new((id, si))
-            .num_columns(2)
-            .spacing([14.0, 5.0])
-            .show(ui, |ui| {
-                for (k, d) in rows.iter() {
-                    // the keycaps share a fixed-width cell so the descriptions line up across sections
+        ui.push_id((id, si), |ui| {
+            for (k, d) in rows {
+                ui.horizontal_top(|ui| {
                     ui.allocate_ui_with_layout(
                         egui::vec2(kw, 22.0),
-                        egui::Layout::left_to_right(egui::Align::Center),
+                        egui::Layout::top_down(egui::Align::LEFT),
                         |ui| {
-                            ui.set_min_size(egui::vec2(kw, 22.0));
-                            for (i, alt) in k.split(" / ").enumerate() {
-                                if i > 0 {
-                                    ui.weak("/");
-                                }
+                            ui.set_width(kw);
+                            for alt in k.split(" / ") {
                                 keys(ui, alt);
                             }
                         },
                     );
-                    ui.label(d);
-                    ui.end_row();
-                }
-            });
+                    ui.add(egui::Label::new(d).wrap());
+                });
+            }
+        });
     }
+}
+
+/// F1 also works while tabbing through a docked or floating panel.
+pub fn workspace_focus(ctx: &egui::Context) -> bool {
+    !ctx.text_edit_focused()
+        && !crate::widgets::any_popup_open(ctx)
+        && crate::csd::dialog_layer(ctx).is_none_or(|id| id == crate::frame::overlay_id())
+}
+
+pub fn toggle(ctx: &egui::Context, open: &mut bool) {
+    if !*open {
+        let focus = ctx.memory(|m| m.focused());
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("before_help"), focus));
+        if let Some(id) = focus {
+            ctx.memory_mut(|m| m.surrender_focus(id));
+        }
+    }
+    *open = !*open;
 }
 
 pub fn window(ctx: &egui::Context, open: &mut bool) {
     if !*open {
+        if let Some(id) = ctx
+            .data_mut(|d| d.remove_temp::<Option<egui::Id>>(egui::Id::unique("before_help")))
+            .flatten()
+        {
+            if let Some(control) = ctx.read_response(id) {
+                control.request_focus();
+            }
+        }
         return;
     }
     let mut close = false;
@@ -205,28 +229,35 @@ pub fn window(ctx: &egui::Context, open: &mut bool) {
                 if crate::csd::dialog_header(ui, tr("Keyboard shortcuts"), true) {
                     close = true;
                 }
+                // Shortcuts and labels are fixed until the language changes.
+                let key = egui::Id::unique(("shortcut_sections", patiocnc_core::i18n::language()));
+                let sections = ctx.data_mut(|d| {
+                    std::sync::Arc::clone(d.get_temp_mut_or_insert_with(key, || {
+                        std::sync::Arc::new((left(), right()))
+                    }))
+                });
+                let (left, right) = sections.as_ref();
+                let scale = crate::theme::text_scale(ctx);
+                let width = (ctx.content_rect().width() - 80.).min(940. * scale);
+                ui.set_width(width);
                 egui::ScrollArea::vertical()
                     .max_height((ctx.content_rect().height() - 140.0).max(200.0))
                     .auto_shrink([true, true])
                     .show_following(ui, |ui| {
-                        ui.horizontal_top(|ui| {
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(370.0, 0.0),
-                                egui::Layout::top_down(egui::Align::LEFT),
-                                |ui| column(ui, &left(), "sc_l", 160.0),
-                            );
-                            ui.add_space(24.0);
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(450.0, 0.0),
-                                egui::Layout::top_down(egui::Align::LEFT),
-                                |ui| column(ui, &right(), "sc_r", 185.0),
-                            );
-                        });
+                        if width < 900. * scale {
+                            column(ui, left, "sc_l", 185. * scale);
+                            column(ui, right, "sc_r", 185. * scale);
+                        } else {
+                            ui.columns(2, |cols| {
+                                column(&mut cols[0], left, "sc_l", 160. * scale);
+                                column(&mut cols[1], right, "sc_r", 185. * scale);
+                            });
+                        }
                     });
                 ui.add_space(6.0);
             }),
         );
-    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if close {
         *open = false;
     }
 }
@@ -234,6 +265,66 @@ pub fn window(ctx: &egui::Context, open: &mut bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcut_descriptions_stay_inside_the_window() {
+        for (width, height, scale) in [(680., 360., 1.5), (1354., 640., 1.)] {
+            let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE * scale);
+            crate::theme::apply_fonts(&ctx, false);
+            let mut open = true;
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+            let mut seen = [false; 3];
+            for frame in 0..100 {
+                let mut events = vec![egui::Event::PointerMoved(screen.center())];
+                if frame >= 5 {
+                    events.push(egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0., -120.),
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Wheel,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(frame as f64 * 0.1),
+                    events,
+                    ..Default::default()
+                };
+                let out = crate::headless::run_ui(&ctx, input, |_| window(&ctx, &mut open));
+                if frame < 4 {
+                    continue;
+                }
+                for shape in out.shapes {
+                    let egui::Shape::Text(t) = shape.shape else {
+                        continue;
+                    };
+                    let r = t.galley.rect.translate(t.pos.to_vec2());
+                    let clip = screen.intersect(shape.clip_rect).expand(1.);
+                    if !clip.intersects(r) {
+                        continue;
+                    }
+                    assert!(
+                        r.left() >= clip.left() && r.right() <= clip.right(),
+                        "{} {r:?} outside {clip:?}",
+                        t.galley.text()
+                    );
+                    for (i, label) in [tr("Select / move"), tr(OPERATIONS[3].1), tr("Finish")]
+                        .iter()
+                        .enumerate()
+                    {
+                        if t.galley.text() == *label && r.is_positive() && clip.contains_rect(r) {
+                            seen[i] = true;
+                        }
+                    }
+                }
+                if seen == [true; 3] {
+                    break;
+                }
+            }
+            assert_eq!(seen, [true; 3], "{width} × {height}");
+        }
+    }
 
     #[test]
     fn every_action_with_a_key_is_in_the_window() {

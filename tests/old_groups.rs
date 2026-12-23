@@ -328,7 +328,7 @@ fn grouped_svg_imports_convert_with_their_curves() {
             files.push((name, std::fs::read_to_string(e.path()).unwrap()));
         }
     }
-    let mut native = 0;
+    let (mut native, mut stayed) = (0, 0);
     for (name, svg) in files {
         for (kind, starts) in [
             (OpKind::Online, false),
@@ -351,6 +351,14 @@ fn grouped_svg_imports_convert_with_their_curves() {
             validate_and_normalize(&mut d);
             let (new, notes) = open(&d);
             let what = format!("{name} {kind:?}");
+            if starts && !notes.is_empty() {
+                // a start point somewhere on a curve cannot always be placed to the last bit: then the group stays as it was
+                assert_eq!(notes, [Note::OldGroups(vec!["Group 1".into()])], "{what}");
+                assert!(new.parts.is_empty(), "{what}");
+                same_program(&d, &new, &what);
+                stayed += 1;
+                continue;
+            }
             assert_eq!(notes, [], "{what}");
             assert!(new.loops.is_empty() && new.parts.len() == 1, "{what}");
             // the fraction of a start may differ in its last bit, the program not
@@ -358,6 +366,7 @@ fn grouped_svg_imports_convert_with_their_curves() {
             same_program(&d, &new, &what);
         }
     }
+    println!("{native} curves, {stayed} groups with starts stayed");
     assert!(native > 10, "{native} curves");
 }
 

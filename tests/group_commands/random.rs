@@ -18,6 +18,12 @@ fn flat(d: &ProjectData) -> (ProjectData, Vec<ObjectId>) {
     (e.data.into_owned(), of)
 }
 
+/// The shape each of [`flat`]'s is of, in the same order.
+fn sources(d: &ProjectData) -> Vec<ObjectId> {
+    let e = expand::for_cutting(d);
+    e.provenance.iter().map(|r| r.shape).collect()
+}
+
 fn sorted(d: &ProjectData) -> Vec<(Vec<patiocnc_core::ids::OperationId>, Vec<i64>)> {
     let mut v: Vec<_> = (sequence(d).into_iter()).map(|l| (l.ops, l.pts)).collect();
     v.sort();
@@ -197,6 +203,7 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
         };
         let at = format!("{seed}.{n} {what} {sel:?} {top:?}");
         let (mut wanted, of) = flat(&before);
+        let mut wanted_ids = sources(&before);
         let by = [rng.below(9000) as f64 / 1000.0 + 31.0, rng.below(50) as f64];
         // how far the shapes may be from the same edit on loose ones, and whether the program has to be the same
         let (mut off, mut exact, mut resized) = (0, true, false);
@@ -332,6 +339,8 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
                 wanted
                     .loops
                     .retain(|_| o.next().is_some_and(|o| !top.contains(o)));
+                let mut o = of.iter();
+                wanted_ids.retain(|_| o.next().is_some_and(|o| !top.contains(o)));
                 (off, exact) = (12, false);
                 None
             }
@@ -463,16 +472,13 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
             if resized || plugs {
                 // a feature keeps its distance when its source is resized, and a plug stays on its blank wherever its group goes:
                 // `linked` has made them again, which has its own tests
-                for ((d, _), from) in [(&mut wanted, &before), (&mut now, &after)] {
-                    let made = made(from);
-                    let mut shape = expand::for_cutting(from)
-                        .provenance
-                        .iter()
-                        .map(|r| r.shape)
-                        .collect::<Vec<_>>()
-                        .into_iter();
+                for ((d, _), ids, from) in [
+                    (&mut wanted, wanted_ids, &before),
+                    (&mut now, sources(&after), &after),
+                ] {
+                    let (made, mut ids) = (made(from), ids.into_iter());
                     d.loops
-                        .retain(|_| shape.next().is_none_or(|s| !made.contains(&s)));
+                        .retain(|_| ids.next().is_none_or(|s| !made.contains(&s)));
                 }
             }
             let least = [0, 1, 2, 3, 5, 12, 100, 3000]

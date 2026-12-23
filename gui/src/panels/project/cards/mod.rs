@@ -138,7 +138,6 @@ pub(super) fn show_card_body(
         .max(tw_of(ui, tr("Tool")))
         .max(tw_of(ui, tr("Depth")))
         .max(tw_of(ui, tr("Rough")))
-        .max(tw_of(ui, tr("Finish")))
         .max(tw_of(ui, tr("Spindle")))
         .max(tw_of(ui, tr("Stepover")))
         .max(tw_of(ui, tr("Pen down")))

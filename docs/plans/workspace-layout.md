@@ -278,7 +278,7 @@ Not decided here, because they change the project model or need a measurement.
   names and switch choices that do not fit are cut short with an ellipsis and read in full on hover and focus, as
   everywhere. The cost: at text scale 1, 20 to 24 of the 64 form sections put their labels above their controls in English
   and 21 to 25 in Italian; at 400 none do in English and one does in Italian. The numbers are in the
-  [session log](../devlog/sprint-workspace-foundations/forms.md#inspector-width-proof).
+  [session log](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-workspace-foundations/forms.md#inspector-width-proof).
 - **Q4. Who runs the audit's flows.** Answered: an agent measures every flow and the maintainer times F1 and F2
   ([how](workspace-flows.md#running-the-flows-as-the-audit)). Nobody new to the program takes part, so the first-click and
   discovery measures are not evidence.

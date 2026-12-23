@@ -33,7 +33,7 @@ The [project page](https://jelmerv.github.io/PatioCNC/) shows what it does; this
   tool libraries and translations are plain files; `patio-gcode` writes G-code from the command line. The CAM core is a separate
   crate with no GUI dependency.
 - **The workspace.** Light and dark themes in the PatioCNC colours with Inter and IBM Plex Mono built in, or the desktop's accent
-  and fonts (Preferences → Appearance); millimetres or inches (decimals or fractions); English and Italian plus partial Dutch and German; a setup assistant, a
+  and fonts (Preferences → Appearance); millimetres or inches (decimals or fractions); English, Dutch, German, French, Spanish and Italian; a setup assistant, a
   quick tour and six sample projects.
 
 Every option is described in [docs/features.md](docs/features.md); what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
@@ -52,7 +52,7 @@ See the [roadmap](ROADMAP.md) for priorities and the [documentation guide](docs/
 
 ## The desktop app
 
-**Download:** this repository's [Releases page](https://github.com/JelmerV/PatioCNC/releases) has an AppImage for Linux, a disk image for macOS and a portable zip for Windows. To build it yourself, see [Build from source](#build-from-source).
+**Download:** this repository's [Releases page](https://github.com/JelmerV/PatioCNC/releases) has an AppImage for Linux, a disk image for macOS, and an installer (`.msi`) and a portable zip for Windows. PatioCNC is provided as it is: check the G-code and run it without cutting before you trust it on your machine. To build it yourself, see [Build from source](#build-from-source).
 
 Help → About shows the version, licence, this repository and the upstream project, and buttons to open the config folder and copy version info for a bug report (version, system and kernel, desktop session, CPU and memory, window scale, graphics driver, config folder; no user or computer name).
 
@@ -94,7 +94,7 @@ The program is called `patiocnc`. Your tool and machine libraries are stored per
 - **Linux AppImage:** built by the release workflow (on Ubuntu 22.04, so it runs on any distribution with that glibc or newer); to build it by hand, run `packaging/build-appimage.sh`. It bundles `LICENSE` and `THIRD-PARTY-LICENSES.txt` (regenerate the latter with `cargo about generate --workspace about.hbs`) and needs a glibc as new as the machine that built it.
 - **macOS disk image** (universal, Apple silicon and Intel): `packaging/build-dmg.sh` on a Mac.
 - **Windows installer** (`.msi`, WiX Toolset v3 `candle`/`light`): `packaging/build-msi.sh` on Windows, with `packaging/windows/patiocnc.wxs` as the definition; the release workflow's `windows-msi` job builds it after the zip, with the Chocolatey package `wixtoolset` pinned at 3.14.1.
-- **Windows zip** and the other release files are built by the GitHub Actions workflow in `.github/workflows/release.yml`. To release: bump the version (`Cargo.toml`, `gui/Cargo.toml`, `Cargo.lock`) on `main`, then run **Release builds** from the Actions tab (Run workflow, on `main`). It builds the four files (AppImage, macOS dmg, Windows zip, Windows MSI) and puts them on a **draft** release `v<version>` on that commit. The draft's notes are the version's section of `CHANGELOG.md`. Check the files and the notes, and click **Publish release** on the
+- **Windows zip** and the other release files are built by the GitHub Actions workflow in `.github/workflows/release.yml`. To release: bump the version (`Cargo.toml`, `gui/Cargo.toml`, `crates/patio-verify/Cargo.toml`, `Cargo.lock`), give `CHANGELOG.md` a `## <version>` section and the metainfo in `packaging/` a `<release>` entry for it on `main`, then run **Release builds** from the Actions tab (Run workflow, on `main`). It builds the four files (AppImage, macOS dmg, Windows zip, Windows MSI) and puts them on a **draft** release `v<version>` on that commit. The draft's notes are the version's section of `CHANGELOG.md`. Check the files and the notes, and click **Publish release** on the
 releases page: publishing creates the tag. A failed build leaves only a draft to delete.
 - **Flatpak:** the [Flatpak workflow](.github/workflows/flatpak.yml) builds and smoke-tests the bundle. For a local
   build and Flathub preparation, see [docs/flatpak.md](docs/flatpak.md).
@@ -106,7 +106,7 @@ releases page: publishing creates the tag. A failed build leaves only a draft to
 
 ## Languages
 
-Choose English, Italian, Dutch or German under File → Preferences → Language. The default follows the system language. Dutch and German are partial translations, with English for untranslated text. The G-code and its comments are always English. To add a language or fix a translation, see [docs/translating.md](docs/translating.md): you edit one file and need no Rust.
+Choose English, Italian, Dutch, German, French or Spanish under File → Preferences → Language. The default follows the system language. Dutch, German, French and Spanish are complete; Italian shows some newer texts in English. The G-code and its comments are always English. To add a language or fix a translation, see [docs/translating.md](docs/translating.md): you edit one file and need no Rust.
 
 ## Command line
 

@@ -159,6 +159,13 @@ you trust it on your machine.
 
 ### Operations
 
+- **A pocket is finished before the next one starts.** With several pockets in one operation the tool changed pocket after every
+  depth pass; it now cuts each to its full depth, finishing pass included, before it moves on. Inlays, cone tools and V-carve
+  floors work the same way, and a deeper pass goes down fast through the air above the floor it left.
+- **Parts are cut in rows, inside first.** A grid of parts, or of holes to drill, is cut row by row from the top of the sheet, each
+  part's holes (to size) before its outline. *Profile on the line* now follows this too, and so do operations with more than 600
+  contours, which were cut in order of size all over the sheet. Scattered shapes get a shorter route than nearest-first gave.
+- **New check, *Cut in a loose part*:** an operation that cuts in a part after an earlier one has cut it free.
 - **Bore (helical)**: a new operation that mills circles to size with a cutter smaller than the hole. The cutter spirals down
   inside the circle (3° by default, set under *Helix angle*, and never more than the pass depth in one turn), goes once round at
   the bottom and leaves by the centre. A hole wider than 1.9 cutter diameters is cleared at every depth pass with rings from

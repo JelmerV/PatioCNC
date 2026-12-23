@@ -214,6 +214,7 @@ pub enum Kind {
     Setting,
     // the order of the operations and what a Chamfer's tip runs in (`sequence`)
     CutLoose,
+    LooseOrder,
     ChamferOrder,
     ChamferReach,
     // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
@@ -256,6 +257,7 @@ impl Kind {
             Kind::Overcut => tr("Tool cuts past the design"),
             Kind::Setting => tr("Check the settings"),
             Kind::CutLoose => tr("Part cut loose"),
+            Kind::LooseOrder => tr("Cut in a loose part"),
             Kind::ChamferOrder => tr("Chamfer out of order"),
             Kind::ChamferReach => tr("Chamfer cuts past the cleared side"),
             Kind::OutsideStock => tr("Shapes outside the stock"),

@@ -1,6 +1,27 @@
 //! Starting a new project, loading one, and the preferences.
 use super::*;
 use eframe::egui::{self, ViewportCommand};
+use patiocnc_core::model::ProjectFile;
+use std::borrow::Cow;
+
+/// The whole project while a Part is open in the Part editor, for a recovery copy: with the edits made so far written back as Done
+/// writes them, worked out on a copy, so the editor and the waiting project stay as they are. Edits that cannot be written back
+/// leave the project from before the editor.
+fn whole_project<'a>(edit: &'a part_edit::PartEditCtx, session: &Document) -> Cow<'a, ProjectFile> {
+    if session.history().undo_len() != 0 || session.in_continuous() {
+        let mut whole = edit.main.session(edit.main.data().clone());
+        let r = patiocnc_core::commands::parts::commit_session(
+            &mut whole,
+            edit.instance,
+            &edit.name,
+            session.data(),
+        );
+        if r.is_ok_and(|o| o.value) {
+            return Cow::Owned(whole.file().clone());
+        }
+    }
+    Cow::Borrowed(edit.main.file())
+}
 
 /// Where the window is put back at start: the saved place, when it is clearly on a screen
 /// (a monitor may have been unplugged).
@@ -310,18 +331,16 @@ impl App {
         if let Some(error) = self.ui.recovery.pending_error.take() {
             self.say(Level::Warning, error);
         }
-        // while the Part editor is open the document is the Part alone: the recovery copy waits for the whole project
-        if !self.part_editing() {
-            self.ui.recovery.tick(
-                ctx,
-                self.doc.file(),
-                self.doc.path(),
-                self.doc.dirty(),
-                self.ui.prefs.autosave_enabled.unwrap_or(true),
-                self.ui.prefs.autosave_seconds.unwrap_or(30),
-                busy,
-            );
-        }
+        let (doc, edit) = (&self.doc, self.canvas.part_edit.as_deref());
+        self.ui.recovery.tick(
+            ctx,
+            || edit.map_or(Cow::Borrowed(doc.file()), |e| whole_project(e, doc)),
+            doc.path(),
+            doc.dirty() || edit.is_some_and(|e| e.main.dirty()),
+            self.ui.prefs.autosave_enabled.unwrap_or(true),
+            self.ui.prefs.autosave_seconds.unwrap_or(30),
+            busy,
+        );
         // Idle tick: wakes desktop theme poll, recovery autosave/age, and workspace persistence.
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         ctx.request_repaint_after(std::time::Duration::from_secs(if focused { 3 } else { 30 }));

@@ -1,0 +1,282 @@
+//! The live array copies and the shapes of placed Parts on the canvas (`expand::for_display`), drawn dashed and muted, following every
+//! change to their originals; an instance that is not cut is fainter still. In Operations a placed Part's shapes are features to pick:
+//! drawn like shapes, lit by the operation under the pointer.
+//!
+//! Placing, dashing and tessellating them takes far longer than a frame has when a group is large, so the triangles are kept, as those
+//! of the loose shapes are (`render::draw_shapes_mesh`), until something they are made from changes: see [`Key`]. Only what is on
+//! screen or near it is made: at a close zoom a large outline has hundreds of thousands of dashes. Panning past that makes them again.
+use super::render::{hash_set, hash_slice};
+use crate::app::{App, View};
+use crate::theme::{op_color, Theme};
+use eframe::egui::{self, epaint, Color32, Pos2, Rect, Stroke, Vec2};
+use patiocnc_core::expand::{DisplayExpanded, ExpandedShape};
+use patiocnc_core::ids::OperationId;
+use patiocnc_core::model::ProjectData;
+use patiocnc_core::shapes;
+use std::sync::Arc;
+
+const DASH: f64 = 5.0;
+const GAP: f64 = 3.5;
+
+/// Everything the triangles are made from, except where the drawing is on screen.
+#[derive(Clone, PartialEq)]
+struct Key {
+    /// The document: its shapes, Parts, arrays, layers and operations.
+    edit_ver: u64,
+    sel_hash: u64,
+    solo_op: Option<OperationId>,
+    act_op: Option<OperationId>,
+    hover_op: Option<OperationId>,
+    hover_ops_hash: u64,
+    /// The live array whose dialog shows its own preview.
+    previewed: Option<i64>,
+    features: bool,
+    scale_bits: u32,
+    ppp_bits: u32,
+    theme: Theme,
+}
+
+#[derive(Clone)]
+struct Cached {
+    key: Key,
+    /// Where the drawing's origin was on screen.
+    base: Pos2,
+    /// What was made, seen from there.
+    region: Rect,
+    mesh: Arc<egui::Mesh>,
+    /// How many times it was made, for the tests.
+    #[cfg_attr(not(test), allow(dead_code))]
+    builds: usize,
+}
+
+fn cache_id() -> egui::Id {
+    egui::Id::unique("placed_mesh_cache")
+}
+
+/// How many times the triangles were made in this window.
+#[cfg(test)]
+pub(super) fn builds(ctx: &egui::Context) -> usize {
+    ctx.data(|x| x.get_temp::<Arc<Cached>>(cache_id()))
+        .map_or(0, |c| c.builds)
+}
+
+/// The operations the pointer is over: in the list, and those of the shape under it.
+#[derive(Clone, Copy)]
+pub(super) struct Hover<'a> {
+    pub op: Option<OperationId>,
+    pub ops: &'a [OperationId],
+}
+
+pub(super) fn paint(
+    painter: &egui::Painter,
+    view: &View,
+    app: &App,
+    shown: &DisplayExpanded,
+    features: bool,
+    hover: Hover,
+) {
+    if shown.shapes.is_empty() {
+        return;
+    }
+    let ctx = painter.ctx();
+    let d = app.doc.data();
+    let key = Key {
+        edit_ver: app.doc.edit_ver(),
+        sel_hash: hash_set(app.doc.selection()),
+        solo_op: app.canvas.solo_op,
+        act_op: d.act,
+        hover_op: hover.op,
+        hover_ops_hash: hash_slice(hover.ops),
+        previewed: (app.tools.array.open && app.canvas.ghost.owner == "array")
+            .then_some(app.tools.array.editing)
+            .flatten(),
+        features,
+        scale_bits: view.scale.to_bits(),
+        ppp_bits: ctx.pixels_per_point().to_bits(),
+        theme: app.ui.theme,
+    };
+    let base = view.w2s([0.0, 0.0]);
+    let screen = painter.clip_rect();
+    let old = ctx.data(|x| x.get_temp::<Arc<Cached>>(cache_id()));
+    let seen = screen.translate(-base.to_vec2());
+    let cached = match old {
+        Some(c) if c.key == key && c.region.contains_rect(seen) => c,
+        old => {
+            let region = screen.expand2(screen.size() / 2.0);
+            let c = Arc::new(Cached {
+                mesh: Arc::new(build(ctx, view, app, shown, &key, hover, region)),
+                key,
+                base,
+                region: region.translate(-base.to_vec2()),
+                builds: old.map_or(0, |c| c.builds) + 1,
+            });
+            ctx.data_mut(|x| x.insert_temp(cache_id(), Arc::clone(&c)));
+            c
+        }
+    };
+    if cached.mesh.is_empty() {
+        return;
+    }
+    let mut mesh = Arc::clone(&cached.mesh);
+    let moved = base - cached.base;
+    if moved != Vec2::ZERO {
+        Arc::make_mut(&mut mesh).translate(moved);
+    }
+    painter.add(egui::Shape::Mesh(mesh));
+}
+
+fn build(
+    ctx: &egui::Context,
+    view: &View,
+    app: &App,
+    shown: &DisplayExpanded,
+    key: &Key,
+    hover: Hover,
+    region: Rect,
+) -> egui::Mesh {
+    let d = app.doc.data();
+    let mut tess = epaint::Tessellator::new(
+        ctx.pixels_per_point(),
+        epaint::TessellationOptions {
+            // as the loose shapes: soft edges take twice the triangles
+            feathering: shown.shapes.len() <= 1000,
+            ..Default::default()
+        },
+        [1, 1],
+        vec![],
+    );
+    let mut mesh = egui::Mesh::default();
+    for s in &shown.shapes {
+        let (shape, from) = (&s.geometry, &s.source);
+        if from.cell.is_some_and(|c| key.previewed == Some(c.0)) {
+            continue;
+        }
+        let Some(b) = shapes::bbox(shape) else {
+            continue;
+        };
+        let on_screen = Rect::from_two_pos(view.w2s([b[0], b[1]]), view.w2s([b[2], b[3]]));
+        // as far as a mark or a line reaches round its place
+        if !region.intersects(on_screen.expand(10.0)) {
+            continue;
+        }
+        let feature = key.features && from.instance.is_some() && from.cell.is_none();
+        let (col, hot) = colour(app, d, s, feature, hover);
+        if shapes::is_point(shape) {
+            let c = view.w2s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
+            let st = Stroke::new(1.4_f32, col);
+            tess.tessellate_circle(epaint::CircleShape::stroke(c, 4.0, st), &mut mesh);
+            for arm in [Vec2::new(7.0, 0.0), Vec2::new(0.0, 7.0)] {
+                tess.tessellate_line_segment([c - arm, c + arm], st, &mut mesh);
+            }
+            continue;
+        }
+        let mut pts: Vec<Pos2> = shapes::iter_points(shape).map(|p| view.w2s(p)).collect();
+        if shape.closed() {
+            pts.extend(pts.first().copied());
+        }
+        if pts.len() < 2 {
+            continue;
+        }
+        if feature && !from.skipped {
+            let st = Stroke::new(if hot { 2.4_f32 } else { 1.6_f32 }, col);
+            tess.tessellate_path(&epaint::PathShape::line(pts, st), &mut mesh);
+        } else {
+            let st = Stroke::new(1.4_f32, col);
+            dashes(&pts, region, |dash| {
+                tess.tessellate_line_segment(dash, st, &mut mesh);
+            });
+        }
+    }
+    mesh
+}
+
+/// The colour of a shape, and whether an operation that cuts it is under the pointer.
+fn colour(
+    app: &App,
+    d: &ProjectData,
+    s: &ExpandedShape,
+    feature: bool,
+    hover: Hover,
+) -> (Color32, bool) {
+    let (shape, from) = (&s.geometry, &s.source);
+    let th = app.ui.theme;
+    let cutting = |ok: &dyn Fn(OperationId) -> bool| {
+        d.ops.iter().position(|o| ok(o.id) && d.op_cuts(o, shape))
+    };
+    let hot = (hover.op)
+        .and_then(|id| cutting(&|o| o == id))
+        .or_else(|| cutting(&|o| hover.ops.contains(&o)));
+    let selected = app.doc.selection().contains(&from.shape)
+        || (from.instance).is_some_and(|i| app.doc.selection().contains(&i));
+    let base = if let Some(k) = hot {
+        op_color(k, th.dark)
+    } else if selected {
+        th.shape_selected()
+    } else {
+        let preferred = app.canvas.solo_op.or(d.act);
+        let op = cutting(&|o| Some(o) == preferred).or_else(|| cutting(&|_| true));
+        let layer = || {
+            let layer = d.layers.iter().find(|x| x.id == d.layer_of(shape))?;
+            layer.rgb().map(|c| Color32::from_rgb(c[0], c[1], c[2]))
+        };
+        op.map(|k| op_color(k, th.dark))
+            .or_else(layer)
+            .unwrap_or(th.shape_idle())
+    };
+    let solo = app.canvas.solo_op;
+    let faded = solo.is_some_and(|id| cutting(&|o| o == id).is_none());
+    let strength = if hot.is_some() || feature { 1.0 } else { 0.55 };
+    let strength =
+        strength * if faded { 0.12 } else { 1.0 } * if from.skipped { 0.45 } else { 1.0 };
+    (base.gamma_multiply(strength), hot.is_some())
+}
+
+/// The dashes of a line that show in `region`, each where it is in the whole line, so that moving the region moves none of them.
+fn dashes(line: &[Pos2], region: Rect, mut dash: impl FnMut([Pos2; 2])) {
+    let region = region.expand(DASH as f32);
+    let mut before = 0.0;
+    for &[a, b] in line.array_windows() {
+        let v = b - a;
+        let length = v.length() as f64;
+        if length > 0.0 {
+            if let Some((from, to)) = inside(a, v, region) {
+                let (from, to) = (before + from * length, before + to * length);
+                let mut k = (from / (DASH + GAP)).floor();
+                while k * (DASH + GAP) < to {
+                    let start = (k * (DASH + GAP)).max(from);
+                    let end = (k * (DASH + GAP) + DASH).min(to);
+                    if start < end {
+                        let at = |s: f64| a + v * ((s - before) / length) as f32;
+                        dash([at(start), at(end)]);
+                    }
+                    k += 1.0;
+                }
+            }
+        }
+        before += length;
+    }
+}
+
+/// The part of the segment from `a` along `v` that lies in `r`, as fractions of it.
+fn inside(a: Pos2, v: Vec2, r: Rect) -> Option<(f64, f64)> {
+    let (mut from, mut to) = (0.0f64, 1.0f64);
+    for (a, v, lo, hi) in [
+        (a.x, v.x, r.left(), r.right()),
+        (a.y, v.y, r.top(), r.bottom()),
+    ] {
+        let (a, v, lo, hi) = (a as f64, v as f64, lo as f64, hi as f64);
+        if v == 0.0 {
+            if a < lo || a > hi {
+                return None;
+            }
+            continue;
+        }
+        let (p, q) = ((lo - a) / v, (hi - a) / v);
+        from = from.max(p.min(q));
+        to = to.min(p.max(q));
+    }
+    (from < to).then_some((from, to))
+}
+
+#[cfg(test)]
+mod tests;

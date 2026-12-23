@@ -1,0 +1,301 @@
+//! The kept triangles are what would be made now, whatever changed since, and are made once for all the frames in which nothing did.
+use super::*;
+use patiocnc_core::ids::{LayerId, ObjectId};
+use patiocnc_core::model::{GridArray, Layer};
+use patiocnc_core::selection::Selection;
+
+const SCREEN: Vec2 = Vec2::new(800.0, 600.0);
+
+struct Rig {
+    app: App,
+    ctx: egui::Context,
+    view: View,
+    features: bool,
+    hover_op: Option<OperationId>,
+    hover_ops: Vec<OperationId>,
+    /// The operations that cut the group's outline and its hole.
+    ops: [OperationId; 2],
+}
+
+impl Rig {
+    /// A group of an outline, a hole and a line on a layer, placed as cut and as skipped, and a loose rectangle in a live array.
+    fn new() -> Self {
+        let mut app = App::new(None);
+        let ops = app.edit(None, |d| {
+            d.loops.clear();
+            d.layers = vec![Layer {
+                id: LayerId::from_wire(4),
+                name: "Marks".into(),
+                color: "#ff0000".into(),
+                hidden: false,
+                locked: false,
+            }];
+            let rect = |x: f64, w: f64| shapes::new_rect([x, 20.0], [x + w, 20.0 + w], 0.0, None);
+            d.loops.extend([rect(20.0, 60.0), rect(30.0, 20.0)]);
+            d.loops
+                .extend(shapes::new_poly(&[[60.0, 40.0], [75.0, 65.0]], false, None));
+            d.loops[2].lay = Some(LayerId::from_wire(4));
+            patiocnc_core::ids::normalize(d);
+            let ids: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
+            let ops = [ids[0], ids[1]].map(|i| {
+                let kind = patiocnc_core::opkind::OpKind::Online;
+                shapes::add_operation(d, &Selection::from([i]), kind);
+                d.ops.last().expect("an operation").id
+            });
+            let all = ids.into_iter().collect();
+            let i = patiocnc_core::parts::make_part(d, &all, "Group").expect("a group");
+            let twin = patiocnc_core::parts::duplicate_instance(d, i, 90.0, 0.0).expect("a copy");
+            patiocnc_core::parts::set_skip(d, &Selection::from([twin]), true);
+            d.arrays = vec![GridArray {
+                id: 7,
+                cols: 2,
+                rows: 1,
+                sx: 10.0,
+                ..GridArray::default()
+            }];
+            let mut l = rect(20.0, 15.0);
+            shapes::translate(&mut l, 0.0, 80.0);
+            l.arr = Some(7);
+            d.loops.push(l);
+            patiocnc_core::ids::normalize(d);
+            d.act = None;
+            ops
+        });
+        Self {
+            app,
+            ctx: egui::Context::default(),
+            view: View {
+                scale: 3.0,
+                offset: Vec2::new(10.0, 500.0),
+                origin: Pos2::ZERO,
+            },
+            features: false,
+            hover_op: None,
+            hover_ops: vec![],
+            ops,
+        }
+    }
+
+    fn paint_in(&mut self, ctx: &egui::Context) -> egui::Mesh {
+        let shown = self.app.placed_shapes().expect("placed shapes");
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            ..Default::default()
+        };
+        let out = crate::headless::run_ui(ctx, input, |ui| {
+            let hover = Hover {
+                op: self.hover_op,
+                ops: &self.hover_ops,
+            };
+            let painter = ui.ctx().layer_painter(egui::LayerId::background());
+            let (view, app) = (&self.view, &self.app);
+            paint(&painter, view, app, &shown, self.features, hover);
+        });
+        let meshes = out.shapes.iter().filter_map(|s| match &s.shape {
+            egui::Shape::Mesh(m) => Some((**m).clone()),
+            _ => None,
+        });
+        meshes.last().unwrap_or_default()
+    }
+
+    fn paint(&mut self) -> egui::Mesh {
+        let ctx = self.ctx.clone();
+        self.paint_in(&ctx)
+    }
+
+    /// What is drawn when nothing was kept.
+    fn fresh(&mut self) -> egui::Mesh {
+        let ctx = egui::Context::default();
+        ctx.set_pixels_per_point(self.ctx.pixels_per_point());
+        self.paint_in(&ctx)
+    }
+}
+
+#[test]
+fn the_triangles_are_kept_until_something_they_are_made_from_changes() {
+    type Change = fn(&mut Rig);
+    let changes: [(&str, Change); 16] = [
+        ("a group moved", |r| {
+            r.app.edit(None, |d| d.instances[0].x += 5.0)
+        }),
+        ("a shape of the group changed", |r| {
+            r.app.edit(None, |d| {
+                shapes::translate(&mut d.parts[0].loops[1], 2.0, 0.0)
+            })
+        }),
+        ("undone", |r| {
+            r.app.edit(None, |d| d.instances[0].x += 5.0);
+            r.paint();
+            r.app.do_undo();
+        }),
+        ("the array changed", |r| {
+            r.app.edit(None, |d| d.arrays[0].cols = 3)
+        }),
+        ("a layer's colour", |r| {
+            r.app.edit(None, |d| d.layers[0].color = "#00ff00".into())
+        }),
+        ("a layer hidden", |r| {
+            r.app.edit(None, |d| d.layers[0].hidden = true)
+        }),
+        ("the copy is cut after all", |r| {
+            r.app.edit(None, |d| d.instances[1].skip = false)
+        }),
+        ("a group selected", |r| {
+            let i = r.app.doc.data().instances[0].id;
+            r.app.doc.set_selection(Selection::from([i]));
+        }),
+        ("a shape of it selected", |r| {
+            let l = r.app.doc.data().parts[0].loops[0].id;
+            r.app.doc.set_selection(Selection::from([l]));
+        }),
+        ("the theme", |r| r.app.ui.theme.dark = !r.app.ui.theme.dark),
+        ("zoomed", |r| r.view.scale = 3.5),
+        ("another screen", |r| {
+            // the new scale holds from the next frame, the size of the screen from the one after
+            r.ctx.set_pixels_per_point(2.0);
+            r.paint();
+        }),
+        ("one operation alone", |r| {
+            r.app.canvas.solo_op = Some(r.ops[1])
+        }),
+        ("an operation under the pointer", |r| {
+            r.hover_op = Some(r.ops[0])
+        }),
+        ("a shape under the pointer", |r| {
+            r.hover_ops = vec![r.ops[1]]
+        }),
+        ("Operations", |r| r.features = true),
+    ];
+    for (what, change) in changes {
+        let mut r = Rig::new();
+        let before = r.paint();
+        assert!(!before.is_empty());
+        for _ in 0..3 {
+            assert_eq!(r.paint(), before);
+        }
+        assert_eq!(builds(&r.ctx), 1, "{what}: kept while nothing changes");
+        change(&mut r);
+        let n = builds(&r.ctx);
+        r.paint();
+        let after = r.paint();
+        assert_eq!(builds(&r.ctx), n + 1, "{what}: made again, once");
+        assert_eq!(after, r.fresh(), "{what}");
+        assert!(after != before || what == "undone", "{what}: it shows");
+    }
+}
+
+#[test]
+fn an_array_being_edited_shows_its_own_preview() {
+    let mut r = Rig::new();
+    let before = r.paint();
+    r.app.tools.array.open = true;
+    r.app.tools.array.editing = Some(7);
+    assert_eq!(r.paint(), before, "no preview yet");
+    r.app.canvas.ghost.owner = "array";
+    let during = r.paint();
+    assert!(during.vertices.len() < before.vertices.len());
+    assert_eq!(during, r.fresh());
+    r.app.tools.array.open = false;
+    assert_eq!(r.paint(), before);
+}
+
+#[test]
+fn panning_moves_the_kept_triangles_and_makes_more_only_beyond_them() {
+    let mut r = Rig::new();
+    // so close that the group goes on beyond the screen
+    r.view.scale = 60.0;
+    r.view.offset = Vec2::new(-1500.0, 2000.0);
+    let before = r.paint();
+    r.view.offset += Vec2::new(150.0, -40.0);
+    let moved = r.paint();
+    assert_eq!(builds(&r.ctx), 1);
+    assert_eq!(moved.vertices.len(), before.vertices.len());
+    for (a, b) in before.vertices.iter().zip(&moved.vertices) {
+        assert_eq!(a.pos + Vec2::new(150.0, -40.0), b.pos);
+    }
+    r.view.offset += Vec2::new(SCREEN.x, 0.0);
+    let far = r.paint();
+    assert_eq!(builds(&r.ctx), 2);
+    assert_eq!(far, r.fresh());
+}
+
+/// The whole canvas: the pointer moving over a group makes nothing again, neither the triangles nor the shapes to snap to.
+#[test]
+fn a_moving_pointer_makes_nothing_again() {
+    let mut r = Rig::new();
+    let run = |r: &mut Rig, at: Pos2| {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            events: vec![egui::Event::PointerMoved(at)],
+            ..Default::default()
+        };
+        let app = &mut r.app;
+        crate::headless::run_ui(&r.ctx, input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| crate::canvas::canvas(ui, app));
+        });
+        (builds(&r.ctx), Arc::clone(&r.app.canvas.snap.extra))
+    };
+    // beside every shape, so no operation lights up
+    let place = |i: usize| Pos2::new(60.0 + i as f32, 560.0);
+    for i in 0..3 {
+        run(&mut r, place(i));
+    }
+    let (n, snap) = run(&mut r, place(3));
+    assert!(n > 0 && !snap.is_empty());
+    for i in 4..12 {
+        let (now, extra) = run(&mut r, place(i));
+        assert_eq!(now, n);
+        assert!(Arc::ptr_eq(&extra, &snap));
+    }
+    r.app.edit(None, |d| d.instances[0].x += 5.0);
+    let (now, extra) = run(&mut r, place(12));
+    assert_eq!(now, n + 1);
+    assert!(!Arc::ptr_eq(&extra, &snap) && extra != snap);
+}
+
+#[test]
+fn dashes_are_where_egui_puts_them_and_only_those_in_the_region() {
+    let line: Vec<Pos2> = [
+        (0.0, 0.0),
+        (103.0, 0.0),
+        (103.0, 0.0),
+        (110.0, 41.0),
+        (40.0, 77.5),
+        (0.0, 0.0),
+    ]
+    .map(|(x, y)| Pos2::new(x, y))
+    .to_vec();
+    let made = |region: Rect| {
+        let mut out = vec![];
+        dashes(&line, region, |d| out.push(d));
+        out
+    };
+    let st = Stroke::new(1.0_f32, Color32::RED);
+    let theirs: Vec<[Pos2; 2]> = egui::Shape::dashed_line(&line, st, DASH as f32, GAP as f32)
+        .into_iter()
+        .filter_map(|s| match s {
+            egui::Shape::LineSegment { points, .. } => Some(points),
+            _ => None,
+        })
+        .filter(|[a, b]| a.distance(*b) > 1e-3)
+        .collect();
+    let same = |a: &[Pos2; 2], b: &[Pos2; 2]| a[0].distance(b[0]) + a[1].distance(b[1]) < 0.01;
+    let all: Vec<_> = (made(Rect::EVERYTHING).into_iter())
+        .filter(|[a, b]| a.distance(*b) > 1e-3)
+        .collect();
+    assert_eq!(all.len(), theirs.len());
+    assert!(all.iter().zip(&theirs).all(|(a, b)| same(a, b)));
+    // a window on it: every dash that reaches into it, whole
+    let window = Rect::from_min_max(Pos2::new(50.0, -5.0), Pos2::new(108.0, 30.0));
+    let part = made(window);
+    assert!(part.len() < all.len() / 2);
+    let reaches = |d: &&[Pos2; 2]| window.intersects(Rect::from_two_pos(d[0], d[1]));
+    for d in all.iter().filter(reaches) {
+        assert!(part.iter().any(|p| same(p, d)), "{d:?}");
+    }
+    // a huge outline costs what is seen of it
+    let huge = [Pos2::new(-1e7, 10.0), Pos2::new(1e7, 10.0)];
+    let mut n = 0;
+    dashes(&huge, Rect::from_min_size(Pos2::ZERO, SCREEN), |_| n += 1);
+    assert!((90..100).contains(&n), "{n}");
+}

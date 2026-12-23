@@ -411,6 +411,7 @@ fn main() {
         ("oval-sign", Kind::Oval),
         ("relief-rosette", Kind::Relief),
         ("relief-from-shapes", Kind::ShapedRelief),
+        ("fluted-column", Kind::FlutedColumn),
     ] {
         if !all && only.as_deref() != Some(id) {
             continue;

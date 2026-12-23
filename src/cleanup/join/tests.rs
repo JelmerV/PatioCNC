@@ -143,11 +143,43 @@ fn an_open_chain_of_curves_stays_an_open_curve() {
     );
     let c = contour(&r[0]);
     assert!(!c.closed);
-    // the chain grew at its start too, which turned it round, as a chain of polylines is
+    // the chain grew at its start too, and still runs the way the first piece was drawn
     assert_eq!(
         (c.start, c.end(), c.segs.len()),
-        ([0.0, 20.0], [0.0, 0.0], 3)
+        ([0.0, 0.0], [0.0, 20.0], 3)
     );
+}
+
+/// The joined path runs the way the shape that is kept ran, whichever way the others were drawn and at whichever end they join.
+#[test]
+fn an_open_path_runs_the_way_its_first_shape_did() {
+    let kept = [[20.0, 0.0], [60.0, 0.0]];
+    let after = [[60.0, 0.0], [90.0, 10.0]];
+    let before = [[0.0, 10.0], [20.0, 0.0]];
+    let turned = |v: [[f64; 2]; 2]| [v[1], v[0]];
+    for (others, start, end) in [
+        (vec![after], kept[0], after[1]),
+        (vec![turned(after)], kept[0], after[1]),
+        (vec![before], before[0], kept[1]),
+        (vec![turned(before)], before[0], kept[1]),
+        (vec![after, before], before[0], after[1]),
+        (vec![turned(before), after], before[0], after[1]),
+    ] {
+        for curves in [false, true] {
+            let shape = |v: [[f64; 2]; 2]| {
+                if curves {
+                    curve(Contour::new(v[0]).line(v[1]), None)
+                } else {
+                    new_poly(&v, false, None).unwrap()
+                }
+            };
+            let l: Vec<LoopData> = [kept].iter().chain(&others).copied().map(shape).collect();
+            let (r, _, _) = clean(&l, None, join(0.05));
+            assert_eq!(r.len(), 1);
+            let p = super::pts(&r[0]);
+            assert_eq!((p[0], p[p.len() - 1]), (start, end), "{others:?} {curves}");
+        }
+    }
 }
 
 #[test]

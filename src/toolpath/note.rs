@@ -236,6 +236,8 @@ note_codes! {
     PocketRestTooNarrow => "geometry.pocket-rest-too-narrow", Geometry;
     /// The main tool is wider than the pocket: the cleanup tool cuts all of it.
     PocketRestWholePocket => "geometry.pocket-rest-whole-pocket", Geometry;
+    /// A pocket (or the area a second tool clears) would need too many rings.
+    PocketTooManyRings => "operation.pocket-too-many-rings", Operation;
     /// A pocket cut with a cone tool has a ridged floor.
     PocketConeFloor => "tool.pocket-cone-ridged-floor", Tool;
     /// Drill holes wider than the tool come out the tool's size.
@@ -370,7 +372,7 @@ note_codes! {
     VcarveGeometryDepth => "geometry.vcarve-geometry-depth", Geometry;
     /// The V-bit's passes stay within its stepdown limit.
     VcarvePassDepthLimited => "tool.vcarve-pass-depth-limited", Tool;
-    /// The V-carve floor would need too many clearing rings.
+    /// The V-carve would need too many rings, on its floor or to the middle of a shape.
     VcarveFloorTooManyRings => "geometry.vcarve-floor-too-many-rings", Geometry;
     /// The V-carve floor path could not be validated.
     VcarveFloorPathInvalid => "geometry.vcarve-floor-path-invalid", Geometry;

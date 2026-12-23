@@ -243,11 +243,24 @@ you trust it on your machine.
   slope, so on a steep one the ball went down several times faster than its plunge feed. Such a move is now slowed, as V-carve and
   Flute already do; level and rising moves keep the cutting feed. The path is the same. The two relief samples take about 1 % and
   7 % longer.
+- **Ramps and helical entries go down no faster than the plunge feed.** They ran at the cutting feed at every angle. A short,
+  steep ramp (a 3 mm deep pass round a very small shape) went down at almost twice the plunge feed. Only programs with such steep
+  entries change, and only in their feed.
+- **Photo V-carve lines go down no faster than the plunge feed**, like 3D relief finishing above. Only the feed of the moves into
+  darker parts changes, not the path. The photo portrait of the gallery takes 1.4 % longer; pictures with more sharp dark edges slow
+  down more.
+- **A pocket with very many rings is cleared to its middle, or refused.** Clearing stopped after 500 rings and left the rest uncut
+  without a word: 49 × 49 mm in the middle of a 100 mm pocket with a 0.5 mm cutter at 10 % stepover. The same went for the Corners
+  tool, an inlay's floor and the flat end mill of a V-carve. The limit is now 4000 rings, and what needs more is refused with the
+  advice to raise the stepover. A V-carve with a ball nose in a very wide shape follows the same rule.
+- **A pass depth of next to nothing is refused everywhere.** Pocket and Profile already refused more than 5000 passes. Now the
+  Corners tool does too (it cut deeper per pass than you set), and so do an inlay's flat end mill, relief roughing and the
+  finishing pass of the walls.
 - **3D relief finishing leaves the top of the stock alone.** It ran along the light parts of a picture, and the margin around it,
   without cutting anything. The ball now goes straight across them, or lifts when that is quicker: a light picture with one dark
-  spot takes a quarter of the time. What the ball would cut less than 0.03 mm deep stays, and
-  uneven stock is no longer skimmed flat there: use *Surface the stock* first. A relief in which the ball does not reach below the
-  top is not cut, and a note says so. (After PutiaCNC 0.7.7.)
+  spot takes a quarter of the time. What the ball would cut less than 0.03 mm deep stays, and uneven stock is no longer skimmed
+  flat there: use *Surface the stock* first. A relief in which the ball does not reach below the top is not cut, and a note says
+  so. (After PutiaCNC 0.7.7.)
 - **Measure snaps to edges.** Where there is no corner, midpoint, centre or crossing within reach, a point lands on the nearest
   edge of a shape or of the stock, marked *Edge*. With Shift it lands where the horizontal or vertical line crosses the edge. The
   drawing tools do not snap to edges. (After PutiaCNC.)

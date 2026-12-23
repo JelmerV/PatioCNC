@@ -410,6 +410,15 @@ fn finishing_and_detail_lines_go_down_no_faster_than_the_plunge_feed() {
     }
 }
 
+/// Thousands of roughing layers would be a program of millions of lines.
+#[test]
+fn a_roughing_of_too_many_layers_is_refused() {
+    let mut d = project(true);
+    d.ops[0].p.pass_depth = Some(0.0005);
+    let e = generate(&d, Units::Metric).unwrap_err();
+    assert!(e.contains("raise the pass depth"), "{e}");
+}
+
 /// All three roles in one operation (relief roughing, finishing and detail): the generator marks each cut with its role, the replay
 /// of the text reads the same roles back with its own mapping, and the role names the tool the operation set for it.
 #[test]

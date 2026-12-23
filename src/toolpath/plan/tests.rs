@@ -16,6 +16,12 @@ enum Mode {
 fn ctx(dia: f64, so: f64, mode: Mode) -> OpCtx {
     let adapt = mode == Mode::Adaptive;
     OpCtx {
+        tool: PlanTool {
+            op: 0,
+            role: ToolRole::Main,
+            id: "t".into(),
+            setting: Setting::Tool,
+        },
         kind: OpKind::Pocket,
         dia,
         so,

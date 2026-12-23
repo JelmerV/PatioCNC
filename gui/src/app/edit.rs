@@ -746,9 +746,6 @@ impl App {
             return vec![None; ps.len()];
         }
         let d = self.doc.data();
-        let own = (d.loops.iter().enumerate())
-            .filter(|(i, l)| !snap.skip.contains(i) && !d.shape_hidden(l))
-            .map(|(_, l)| l);
         let around = ps
             .iter()
             .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
@@ -759,13 +756,21 @@ impl App {
                     b[3].max(p[1]),
                 ]
             });
-        let near: Vec<&patiocnc_core::model::LoopData> = own
-            .chain(snap.extra.iter())
-            .filter(|l| crate::osnap::reaches(l, around, snap.tol_mm))
-            .collect();
+        let near = self.snap_shapes(around);
         let stock = (d.stock.w, d.stock.h);
         ps.iter()
             .map(|&p| crate::osnap::find_in(near.iter().copied(), stock, p, snap.tol_mm))
+            .collect()
+    }
+
+    /// The shapes that may be snapped to (see [`App::object_snap`]) and can have a snap point within reach of the box `around`.
+    pub fn snap_shapes(&self, around: [f64; 4]) -> Vec<&patiocnc_core::model::LoopData> {
+        let (d, snap) = (self.doc.data(), &self.canvas.snap);
+        (d.loops.iter().enumerate())
+            .filter(|(i, l)| !snap.skip.contains(i) && !d.shape_hidden(l))
+            .map(|(_, l)| l)
+            .chain(snap.extra.iter())
+            .filter(|l| crate::osnap::reaches(l, around, snap.tol_mm))
             .collect()
     }
 

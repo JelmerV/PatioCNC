@@ -707,6 +707,10 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
         g.as_ref().is_some_and(|g| g.violates(x, y))
     };
     let mut over_done = vec![false; n_ops];
+    // the corner reliefs each operation asks for: they leave the shape on purpose
+    let reliefs: Vec<_> = (0..n_ops)
+        .map(|op| corners::asked(data, op, &regions))
+        .collect();
 
     // ---- by replaying the moves ----
     let mut sim = Sim::new(data, 250_000);
@@ -788,7 +792,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
                         ShapeKind::Flat | ShapeKind::Bull => g.r,
                         _ => g.r_at(-p[2]),
                     };
-                    if !guard_violated(m.op, rad, p[0], p[1]) {
+                    if !guard_violated(m.op, rad, p[0], p[1]) || corners::holds(&reliefs[m.op], p) {
                         continue;
                     }
                     over_done[m.op] = true;
@@ -1026,6 +1030,7 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
     out
 }
 mod bounds;
+mod corners;
 pub use bounds::{shapes_outside_stock, stock_exceeds_machine};
 mod sequence;
 #[cfg(test)]

@@ -855,6 +855,13 @@ fn details_step(ui: &mut egui::Ui, w: &mut Wizard) {
             tr("Pick the closest size class, then type the real values.")
         },
     );
+    if w.inches && !w.in_inches() {
+        ui.add_space(4.0);
+        sub(
+            ui,
+            tr("This post writes millimetres only, so the program and the app use millimetres."),
+        );
+    }
     ui.add_space(12.0);
     spec_card(ui, w);
     adjust_form(ui, w);
@@ -987,11 +994,6 @@ fn adjust_form(ui: &mut egui::Ui, w: &mut Wizard) {
         }).response.on_hover_text(tr("How stiff the machine is: the feeds and speeds suggestion takes heavier chips and deeper cuts from a stiffer one. Start with light unless you know better"));
         ui.end_row();
     });
-    if w.inches && !w.in_inches() {
-        ui.weak(tr(
-            "This post writes millimetres only, so the program and the app use millimetres.",
-        ));
-    }
 }
 
 fn tools_step(ui: &mut egui::Ui, w: &mut Wizard) {

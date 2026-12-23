@@ -6,7 +6,7 @@ use patiocnc_core::opkind::OpKind;
 use patiocnc_core::post::Dialect;
 use patiocnc_core::role::ToolRole;
 use patiocnc_core::split::{generate_files, Split};
-use patiocnc_core::toolpath::NoteCode;
+use patiocnc_core::toolpath::{Move, NoteCode};
 use patiocnc_core::{generate, shapes, Output, ProjectData, Units};
 use std::collections::HashMap;
 
@@ -759,6 +759,68 @@ fn a_relief_is_finished_in_steps_where_the_roughing_did_not_go() {
     // a layer of the roughing and what it leaves is the most a line may meet
     let worst = deepest(&d);
     assert!(worst < 2.0 + 0.3 + 0.3, "{worst} mm at once");
+    // where the roughing has not been it is the pass depth of the ball, however thick the layers are
+    d.tools[0].pd = 8.0;
+    let o = generate(&d, Units::Metric).unwrap();
+    let bites = Wood::new(&d).cut(&d, &o);
+    let deep: f64 = (o.moves.iter().zip(bites))
+        .filter(|(m, b)| m.role == ToolRole::Main && *b > 1.0 + 0.3)
+        .map(|(m, _)| (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]))
+        .sum();
+    // here and there the edge of the middle lies on the edge of what the roughing cut
+    assert!(deep < 60.0, "{deep} mm of finishing takes too much at once");
+    // steps without end are refused, not left out
+    d.tools[1].pd = 0.001;
+    let e = generate(&d, Units::Metric).unwrap_err().to_string();
+    assert!(e.contains("8000 passes"), "{e}");
+}
+
+/// The side of a slope that the ball has already cut gives no steps to the lines beside it.
+#[test]
+fn a_relief_with_steep_sides_is_not_stepped_through_air() {
+    let mut d = shapes::blank_project().data;
+    (d.stock.w, d.stock.h, d.stock.t) = (70.0, 70.0, 18.0);
+    // a block with sides of 75 degrees, on 0.2 mm cells
+    let n = 200usize;
+    let top = |i: usize, j: usize| {
+        let edge = [i, j, n - 1 - i, n - 1 - j].into_iter().min().unwrap();
+        (edge as f64 * 0.2 * 75f64.to_radians().tan() / 12.0).min(1.0)
+    };
+    let hm: Vec<u8> = (0..n * n)
+        .flat_map(|k| ((top(k % n, k / n) * 65535.0) as u16).to_le_bytes())
+        .collect();
+    d.relief = Some(Relief {
+        name: "block".into(),
+        nx: n,
+        ny: n,
+        res: 0.2,
+        zmax: 12.0,
+        x: 15.0,
+        y: 15.0,
+        scale: 1.0,
+        edge: false,
+        hm: base64(&hm).into(),
+    });
+    d.ops.clear();
+    d.tools.clear();
+    d.tools.push(mill("flat", 6.0, 1.0, 0.0));
+    let mut ball = mill("ball", 3.0, 1.0, 0.0);
+    ball.so = 15.0;
+    add(&mut d, 1, OpKind::Relief, ball, 12.0);
+    let flat = d.tools[0].id.clone();
+    let p = &mut d.ops[0].p;
+    (p.tool2, p.d_man) = (Some(flat), false);
+    let worst = deepest(&d);
+    assert!(worst < 1.0 + 0.3 + 0.3, "{worst} mm at once");
+    let o = generate(&d, Units::Metric).unwrap();
+    let fine = |m: &&Move| m.role == ToolRole::Main;
+    let lifts = o
+        .moves
+        .iter()
+        .filter(fine)
+        .filter(|m| !m.cut && m.to[2] > m.from[2]);
+    let (lifts, lines) = (lifts.count(), (40.0 / (3.0 * 0.15)) as usize);
+    assert!(lifts < 3 * lines, "{lifts} lifts for some {lines} lines");
 }
 
 /// Tabs placed by hand hold only the part they are on, and what the cutter does not fit between.

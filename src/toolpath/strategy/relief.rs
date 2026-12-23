@@ -14,7 +14,7 @@ use crate::role::ToolRole;
 use crate::toolpath::note::{Note, NoteCode, Unit};
 
 mod steps;
-use steps::{Bit, Stock};
+use steps::{step_down, steps_allowed, Bit, Line, Stock};
 
 /// How deep a relief operation cuts: `manual` (the depth typed in, when it is set by hand), or else the model's height at its
 /// current size (never more than the stock is thick, `stock_t`). `toolpath::relief_depth` is the same for a whole project.
@@ -44,20 +44,6 @@ struct RoughPlan {
     shape_label: &'static str,
     leave: f64,
     layers: Vec<RoughLayer>,
-}
-
-/// A line of the finishing or detail tool, or the part of one that a run follows, in the direction it is cut.
-struct Line {
-    /// Cuts before it, where more stock stands in its way than the tool may take at once.
-    steps: Vec<Vec<[f64; 3]>>,
-    pts: Vec<[f64; 3]>,
-}
-
-impl Line {
-    fn bytes(&self) -> usize {
-        let pts = self.pts.len() + self.steps.iter().map(Vec::len).sum::<usize>();
-        56 + 24 * self.steps.len() + pts * std::mem::size_of::<[f64; 3]>()
-    }
 }
 
 /// The finishing lines of one direction: how many there are, and the runs that cut (`relief::cut_runs`), each part of a run with the
@@ -98,39 +84,6 @@ fn follow(b: &mut PathBuilder, z0: f64, p: [f64; 3], tool: &Tool, kind: MoveKind
     let len = (to[0] - b.cur[0]).hypot(to[1] - b.cur[1]).hypot(drop);
     let fd = descent_feed(tool.feed, tool.plunge, len, drop);
     b.feed(Some(to[0]), Some(to[1]), Some(to[2]), fd, kind);
-}
-
-/// The cuts before a line (`Line::steps`): there and back along it, each one down from where the last one ended.
-fn step_down(b: &mut PathBuilder, line: &Line, z0: f64, up: f64, tool: &Tool) {
-    let mut at: Option<[f64; 3]> = None;
-    for step in &line.steps {
-        let (Some(&first), Some(&last)) = (step.first(), step.last()) else {
-            continue;
-        };
-        let near = |p: [f64; 3]| at.is_some_and(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 1e-6);
-        let back = near(last) && !near(first);
-        let start = if back { last } else { first };
-        if near(start) {
-            follow(b, z0, start, tool, MoveKind::Plunge);
-        } else {
-            b.rapid(None, None, Some(up), MoveKind::Retract);
-            b.rapid(Some(start[0]), Some(start[1]), None, MoveKind::Approach);
-            b.feed(
-                None,
-                None,
-                Some(z0 + start[2]),
-                tool.plunge,
-                MoveKind::Plunge,
-            );
-        }
-        let mut cut = |p: &[f64; 3]| follow(b, z0, *p, tool, MoveKind::Relief);
-        if back {
-            step.iter().rev().skip(1).for_each(&mut cut);
-        } else {
-            step.iter().skip(1).for_each(&mut cut);
-        }
-        at = Some(if back { first } else { last });
-    }
 }
 
 impl Strategy for Relief {
@@ -430,16 +383,14 @@ impl Strategy for Relief {
                 if let Some(stock) = &mut stock {
                     let bit = Bit { r: rr, rise: &rise };
                     for l in &layers {
-                        if cancel.is_cancelled() {
-                            return Err(GenError::Cancelled);
-                        }
                         let mut prev = None;
                         for &(a, b, linked, _) in &l.moves {
+                            cancel.check()?;
                             let [a, b] = [a, b].map(|p| [p[0], p[1], l.z]);
                             if let Some(p) = prev.filter(|_| linked) {
-                                stock.cut(p, a, &bit);
+                                stock.cut(p, a, &bit, true);
                             }
-                            stock.cut(a, b, &bit);
+                            stock.cut(a, b, &bit, true);
                             prev = Some(b);
                         }
                     }
@@ -533,11 +484,15 @@ impl Strategy for Relief {
                 rise: &rise,
             };
             let most = tool.pd.max(ledge) + 0.05;
+            let deepest = |p: f64, q: &[f64; 3]| p.max(-q[2]);
+            let depth = sets.iter().flatten().flatten().fold(0.0, deepest);
+            steps_allowed(k, input.units, tool, ToolRole::Main, depth)?;
             let mut line = |p: Piece| -> Result<(usize, Line), GenError> {
-                cancel.check_every(p.line, 16)?;
-                let steps = stock
-                    .as_mut()
-                    .map_or(vec![], |s| s.steps(&p.pts, &bit, tool.pd, most));
+                cancel.check()?;
+                let steps = match stock.as_mut() {
+                    Some(s) => s.steps(&p.pts, &bit, tool.pd, most, cancel)?,
+                    None => vec![],
+                };
                 Ok((p.line, Line { steps, pts: p.pts }))
             };
             let sets = sets
@@ -653,23 +608,25 @@ impl Strategy for Relief {
                         r: dt.dia / 2.0,
                         rise: &rise,
                     };
+                    let deepest = |p: f64, q: &[f64; 3]| p.max(-q[2]);
+                    let depth = rows.iter().flatten().flatten().fold(0.0, deepest);
+                    steps_allowed(k, input.units, dt, ToolRole::Detail, depth)?;
                     let mut lines = Vec::with_capacity(rows.len());
                     for (ri, mut row) in rows.into_iter().enumerate() {
-                        cancel.check_every(ri, 16)?;
                         if ri % 2 == 1 {
                             row.reverse();
                             row.iter_mut().for_each(|seg| seg.reverse());
                         }
-                        lines.push(
-                            row.into_iter()
-                                .map(|pts| Line {
-                                    steps: stock.as_mut().map_or(vec![], |s| {
-                                        s.steps(&pts, &bit, dt.pd, dt.pd + 0.05)
-                                    }),
-                                    pts,
-                                })
-                                .collect(),
-                        );
+                        let mut cuts = Vec::with_capacity(row.len());
+                        for pts in row {
+                            cancel.check()?;
+                            let steps = match stock.as_mut() {
+                                Some(s) => s.steps(&pts, &bit, dt.pd, dt.pd + 0.05, cancel)?,
+                                None => vec![],
+                            };
+                            cuts.push(Line { steps, pts });
+                        }
+                        lines.push(cuts);
                     }
                     let rows = lines;
                     detail_plan = Some(DetailPlan {

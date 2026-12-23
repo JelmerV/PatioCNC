@@ -14,7 +14,7 @@
 ; resume', 'Start the spindle at 18000 rpm, then resume', 'Stop the
 ; spindle, then resume'. Resume it when you are ready; the spindle
 ; starts again by itself.
-; Cutting:                Down to Z -0.25 in. 450.8 in of cutting, about 10 min 49 s in all.
+; Cutting:                Down to Z -0.25 in. 451.2 in of cutting, about 10 min 48 s in all.
 ; End:                    Lifts to Z 0.1969 in, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)
 ; Stock 3.5 x 3.5 x 0.5 in; XY0 = lower-left corner of stock, Z0 = top surface
@@ -1587,11 +1587,9 @@ G0 X1.2016
 ; Pass 15
 G1 Z-0.1606 F23.62
 G1 X2.2773 Z-0.1596 F94.49
-G0 Z0.0394
-G0 X1.7289
-; Pass 15
+G1 X1.7711 Z-0.1601
 G1 Z-0.2373 F23.62
-G1 X1.7711 F94.49
+G1 X1.7289 F94.49
 G0 Z0.0394
 G0 X0.393
 ; Pass 15
@@ -2001,7 +1999,7 @@ G0 X1.1805
 ; Pass 22
 G1 Z-0.1606 F23.62
 G1 X1.068 F94.49
-G1 X1.0373 Z-0.2342 F25.6
+G1 X1.0373 Z-0.2375 F25.44
 G1 X0.9759 F94.49
 G0 Z0.0394
 G0 X3.107
@@ -2799,15 +2797,15 @@ G0 Z0.0394
 G0 X2.5548 Y2.1367
 ; Pass 36
 G1 Z-0.2401 F23.62
-G1 X2.5241 Z-0.2186 F94.49
-G1 X2.4934 Z-0.2126
+G1 X2.5241 Z-0.2194 F94.49
+G1 X2.4934 Z-0.2134
 G1 X2.3969
 G0 Z0.0394
 G0 X1.1031
 ; Pass 36
 G1 Z-0.2167 F23.62
 G1 X1.0066 F94.49
-G1 X0.9759 Z-0.2402 F38.85
+G1 X0.9759 Z-0.2414 F37.71
 G0 Z0.0394
 G0 X3.107
 ; Pass 36

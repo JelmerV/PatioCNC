@@ -32,6 +32,8 @@ struct ProfileReady {
     /// How many of `jobs`, the first ones, cut to size themselves.
     sized: usize,
     fin: Vec<Job>,
+    /// Every contour of the walls, where `fin` leaves some out: a lead has to know the hole it is in from the part beside it.
+    whole: Vec<Path>,
     region: Vec<Path>,
     closed: Vec<Path>,
     open: Vec<Path>,
@@ -181,6 +183,18 @@ pub(super) fn wall_dists(
     v
 }
 
+/// The contours and rings of a Profile or Pocket ([`prepare_jobs`]).
+#[derive(Default)]
+pub(super) struct WallJobs {
+    pub(super) jobs: Vec<Job>,
+    /// How many of `jobs`, the first ones, cut to size themselves.
+    sized: usize,
+    /// The finishing pass of the walls.
+    pub(super) fin: Vec<Job>,
+    /// Every contour of the walls, where `fin` leaves some out; else empty.
+    whole: Vec<Path>,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_jobs(
     wall: &WallSettings,
@@ -200,7 +214,7 @@ pub(super) fn prepare_jobs(
     pre: &str,
     notes: &mut Vec<Note>,
     cancel: &Cancel,
-) -> Result<(Vec<Job>, usize, Vec<Job>), GenError> {
+) -> Result<WallJobs, GenError> {
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
     let rm = wall_r(geo, rr, depth);
     if rm < rr - 1e-6 && kind != OpKind::Online {
@@ -218,6 +232,7 @@ pub(super) fn prepare_jobs(
     let mut jobs = mk_jobs_cancel(ctx, region, closed, open, rm, cancel)?;
     let mut fin: Vec<Job> = Vec::new();
     let mut sized = jobs.len();
+    let mut whole = Vec::new();
     // stock to leave: the depth passes keep `wl` away from the walls, and a finishing pass cuts them to size
     if let Some(wl) = wall.finish.as_ref().map(|f| f.leave) {
         let mut rough = mk_jobs_cancel(ctx, region, closed, open, rm + wl, cancel)?;
@@ -253,6 +268,7 @@ pub(super) fn prepare_jobs(
         if narrow.any() {
             let (s, r, w) = (narrow.hold(&jobs), narrow.hold(&rough), narrow.hold(&walls));
             rough = wide(rough, &r);
+            whole = walls.iter().map(|j| j.p.clone()).collect();
             walls = wide(walls, &w);
             if !rough.is_empty() {
                 let mut flags = s.into_iter();
@@ -289,7 +305,12 @@ pub(super) fn prepare_jobs(
     if ctx.corners.is_some() {
         relieve(if fin.is_empty() { &mut jobs } else { &mut fin }, rm);
     }
-    Ok((jobs, sized, fin))
+    Ok(WallJobs {
+        jobs,
+        sized,
+        fin,
+        whole,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -341,10 +362,15 @@ impl Strategy for Profile {
         }
 
         let mut by_pass = false;
-        let (mut jobs, sized, mut fin) = if setup.geo.cone && kind != OpKind::Online {
+        let WallJobs {
+            mut jobs,
+            sized,
+            mut fin,
+            whole,
+        } = if setup.geo.cone && kind != OpKind::Online {
             by_pass = true;
             notes.push(super::cone_walls_note(k, &pre, &setup.geo, &setup.tool));
-            (Vec::new(), 0, Vec::new())
+            WallJobs::default()
         } else {
             prepare_jobs(
                 &ps.wall,
@@ -411,6 +437,7 @@ impl Strategy for Profile {
 
         let bytes = jobs_bytes(&jobs)
             + jobs_bytes(&fin)
+            + paths_bytes(&whole)
             + paths_bytes(&setup.region)
             + paths_bytes(&setup.closed)
             + paths_bytes(&setup.open);
@@ -433,6 +460,7 @@ impl Strategy for Profile {
                 jobs,
                 sized,
                 fin,
+                whole,
                 region: setup.region,
                 closed: setup.closed,
                 open: setup.open,
@@ -520,6 +548,7 @@ impl Strategy for Profile {
                 &ready.region,
                 Finish {
                     jobs: fin,
+                    whole: &ready.whole,
                     leave: finish.map_or(0.0, |f| f.leave),
                     depths: &ready.fz,
                     own: finish.is_some_and(|f| f.step.is_some()),

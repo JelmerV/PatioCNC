@@ -5,7 +5,7 @@ use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{mk_jobs_cancel, no_toolpath_reason, Job, OpCtx, PlanTool};
 use super::super::runs::{run_jobs, run_with_finish, Finish};
 use super::super::{num, to_fixed, tool_label, ToolGeo};
-use super::profile::{emit_by_pass, prepare_jobs, wall_dists};
+use super::profile::{emit_by_pass, prepare_jobs, wall_dists, WallJobs};
 use super::{
     jobs_bytes, op_header_comment, paths_bytes, prepare_cut, second_tool_passes, OpInput, Planned,
     PrepInput, PreparedState, ResolvedTools, TypedStrategy,
@@ -271,7 +271,7 @@ impl TypedStrategy for Pocket {
         }
 
         let mut by_pass = false;
-        let (jobs, _, fin) = if setup.geo.cone {
+        let WallJobs { jobs, fin, .. } = if setup.geo.cone {
             by_pass = true;
             notes.push(super::cone_walls_note(k, &pre, &setup.geo, &setup.tool));
             notes.push(
@@ -280,7 +280,7 @@ impl TypedStrategy for Pocket {
                     .setting(Setting::Tool)
                     .tool(ToolRole::Main, Some(&setup.tool.id)),
             );
-            (Vec::new(), 0, Vec::new())
+            WallJobs::default()
         } else {
             prepare_jobs(
                 &ps.wall,
@@ -506,6 +506,7 @@ impl TypedStrategy for Pocket {
                         &ready.region,
                         Finish {
                             jobs: ready.fin.clone(),
+                            whole: &[],
                             leave,
                             depths: &ready.fz,
                             own: own_step,

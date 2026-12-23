@@ -18,6 +18,8 @@ pub(super) struct Stage<'a> {
     /// The region the jobs were made from, and how far (mm) they run from its edges.
     pub(super) region: &'a [Path],
     pub(super) offset: f64,
+    /// The contours that say on which side the tool may be, where `jobs` are only some of them; empty: those of `jobs`.
+    pub(super) whole: &'a [Path],
     /// Checks the links at depth (V-carve clearing); `None` for the plain rules.
     pub(super) link: Option<&'a d_entry::LinkCheck<'a>>,
     /// The comment where this stage starts, for an operation that has more than one kind.
@@ -31,6 +33,7 @@ impl<'a> Stage<'a> {
             zs,
             region,
             offset,
+            whole: &[],
             link: None,
             title: None,
         }
@@ -51,6 +54,8 @@ type At = (usize, usize);
 /// comment then counts them), the stock the depth passes leave for it (mm) and the operation's index (for the comments).
 pub(super) struct Finish<'a> {
     pub(super) jobs: Vec<Job>,
+    /// Every contour of the walls, where `jobs` leaves some out (`Stage::whole`).
+    pub(super) whole: &'a [Path],
     pub(super) leave: f64,
     pub(super) depths: &'a [f64],
     pub(super) own: bool,
@@ -79,6 +84,7 @@ pub(super) fn run_with_finish(
         };
         stages[0].title = Some(format!("Operation {n}: depth passes"));
         let mut s = Stage::new(fin.jobs, fin.depths, region, c.dia / 2.0);
+        s.whole = fin.whole;
         s.title = Some(format!("Operation {n}: finishing pass to size{steps}"));
         stages.push(s);
     }
@@ -120,13 +126,14 @@ pub(super) fn run_stages(
                 })
                 .collect()
         });
-        guards.push(
-            s.jobs
-                .iter()
+        guards.push(if s.whole.is_empty() {
+            (s.jobs.iter())
                 .filter(|j| j.is_guard())
                 .map(|j| j.p.clone())
-                .collect(),
-        );
+                .collect()
+        } else {
+            s.whole.to_vec()
+        });
     }
     let pieces = pieces(&stages, &units, pocket, cancel)?;
     let place = |&(s, u): &At| {

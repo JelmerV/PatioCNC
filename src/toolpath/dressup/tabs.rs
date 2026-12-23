@@ -1,5 +1,5 @@
 //! Holding tabs dressup: automatic tab interval computation, manual tab assignment and lifted tab passes.
-use super::super::geom::{nearest_on_ring, path_f, point_at, S};
+use super::super::geom::{inside_eo, nearest_on_ring, path_f, point_at, S};
 use super::super::oppath::{Item, MoveKind, PathBuilder};
 use super::super::TabMark;
 use super::{DressupSettings, Role};
@@ -33,8 +33,8 @@ pub(in crate::toolpath) fn resolve_intervals(
     for q in 0..(n as usize) {
         let mut c0 = (q as f64 + 0.5) * lp / n;
         if stands(pts, c0, len, s.tab_w) < 0.8 * s.tab_w {
-            let others = others.get_or_insert_with(|| other_walls(pts, region, s.dia));
-            c0 = off_corner(pts, c0, len, lp / n, s.tab_w, others);
+            let others = others.get_or_insert_with(|| other_walls(pts, region, 2.0 * s.dia));
+            c0 = off_corner(pts, c0, len, lp / n, s.tab_w, others, region);
         }
         iv.push([c0 - len / 2.0, c0 + len / 2.0]);
     }
@@ -56,8 +56,8 @@ fn stands(pts: &[[f64; 2]], at: f64, len: f64, w: f64) -> f64 {
     }
 }
 
-/// The edges (mm) of the outlines other than this path's own, as far as they are near it.
-fn other_walls(pts: &[[f64; 2]], region: &[Path], dia: f64) -> Vec<[[f64; 2]; 2]> {
+/// The edges (mm) of the outlines other than this path's own, as far as they are within `reach` of it.
+fn other_walls(pts: &[[f64; 2]], region: &[Path], reach: f64) -> Vec<[[f64; 2]; 2]> {
     let edges = |p: &Path| -> Vec<[[f64; 2]; 2]> {
         let mm = |i: usize| p[i % p.len()].map(|v| v as f64 / S);
         (0..p.len()).map(|i| [mm(i), mm(i + 1)]).collect()
@@ -69,8 +69,8 @@ fn other_walls(pts: &[[f64; 2]], region: &[Path], dia: f64) -> Vec<[[f64; 2]; 2]
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
     for p in pts {
         for k in 0..2 {
-            lo[k] = lo[k].min(p[k] - dia);
-            hi[k] = hi[k].max(p[k] + dia);
+            lo[k] = lo[k].min(p[k] - reach);
+            hi[k] = hi[k].max(p[k] + reach);
         }
     }
     let near = |e: &[[f64; 2]; 2]| {
@@ -85,8 +85,8 @@ fn other_walls(pts: &[[f64; 2]], region: &[Path], dia: f64) -> Vec<[[f64; 2]; 2]
 
 /// Where a tab of `len` (its width `w` and the cutter's) goes that belongs at `at` along the path but sits in a corner, where less than
 /// 4/5 of it is left standing: along the path to the nearest place, within its own `pitch`, that keeps the whole width. That is where the
-/// path is straight enough, does not come back beside it (in a narrow loop the end is the better place), and where the cut along another
-/// outline (`others`) does not take it away. Without such a place it stays.
+/// path is straight enough and where the tab still holds on to solid waste: neither this path coming back beside it (in a slot, say) nor
+/// the cut along another outline of `region` (`others`: [`other_walls`]) goes through it. Without such a place it stays.
 fn off_corner(
     pts: &[[f64; 2]],
     at: f64,
@@ -94,7 +94,12 @@ fn off_corner(
     pitch: f64,
     w: f64,
     others: &[[[f64; 2]; 2]],
+    region: &[Path],
 ) -> f64 {
+    let dia = len - w;
+    let gap = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let lp: f64 = pts.windows(2).map(|s| gap(s[0], s[1])).sum();
+    // half a cutter of waste between the tab's own cut and the one that comes back; nearer along the path a corner may be close
     let clear = |c: f64| {
         let Some((m, _)) = point_at(pts, c) else {
             return false;
@@ -102,7 +107,7 @@ fn off_corner(
         let mut l = 0.0;
         pts.windows(2).all(|s| {
             let from = l;
-            l += (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]);
+            l += gap(s[0], s[1]);
             // the part of this stretch beside the tab's own
             let beside = [(from, l.min(c - len / 2.0)), (from.max(c + len / 2.0), l)];
             beside.iter().filter(|(a, b)| b > a).all(|(a, b)| {
@@ -110,19 +115,38 @@ fn off_corner(
                     let t = (v - from) / (l - from);
                     [0, 1].map(|k| s[0][k] + t * (s[1][k] - s[0][k]))
                 };
-                nearest_on_ring(&[on(*a), on(*b)], m).2 >= 0.49 * len
+                let d = nearest_on_ring(&[on(*a), on(*b)], m).2;
+                let n = ((b - a) / (0.25 * dia)).ceil();
+                d >= 1.5 * dia.max(len / 3.0)
+                    || d >= 0.49 * len
+                        && (0..=n as usize).all(|i| {
+                            let v = a + (b - a) * i as f64 / n;
+                            let along = (v - c).abs().min(lp - (v - c).abs());
+                            gap(on(v), m) >= (0.6 * along).min(1.5 * dia)
+                        })
             })
         })
     };
-    // the cut along another outline reaches a cutter's width from it
+    // the cut along another outline reaches a cutter's width from it: a quarter of a cutter of waste has to be left beside the tab's own
+    // cut. An outline behind the wood of the part itself is cut from its other side.
     let alone = |c: f64| {
         [c - w / 2.0, c, c + w / 2.0].iter().all(|v| {
-            point_at(pts, *v)
-                .is_some_and(|(m, _)| others.iter().all(|e| nearest_on_ring(e, m).2 >= len - w))
+            point_at(pts, *v).is_some_and(|(m, _)| {
+                let here = inside_eo(region, m[0], m[1]);
+                (others.iter()).all(|e| {
+                    let (q, _, d) = nearest_on_ring(e, m);
+                    if d >= 1.75 * dia {
+                        return true;
+                    }
+                    let t = 1.0 - 0.01 / d.max(0.01);
+                    let before = [0, 1].map(|k| m[k] + t * (q[k] - m[k]));
+                    d >= dia && inside_eo(region, before[0], before[1]) != here
+                })
+            })
         })
     };
     // no closer than half a cutter to where the next tab may come
-    let room = ((pitch - len) / 2.0 - (len - w) / 4.0).max(0.0);
+    let room = ((pitch - len) / 2.0 - dia / 4.0).max(0.0);
     let steps = (room / 0.25).floor() as usize;
     (1..=steps)
         .flat_map(|k| [at + 0.25 * k as f64, at - 0.25 * k as f64])

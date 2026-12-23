@@ -370,6 +370,107 @@ fn a_narrow_hole_leaves_the_finishing_pass_of_the_outline() {
     assert!(worst < 3.01, "{worst} mm at once");
 }
 
+/// A hole that has a finishing pass where the outline round it has none: its way in stays in the hole.
+#[test]
+fn the_way_in_of_a_finishing_pass_stays_in_its_own_hole() {
+    for (lead, helix) in [(Some(4.0), false), (None, true)] {
+        // a plate with a slot in its edge that is too narrow for stock on its walls
+        let plate = [
+            [20.0, 15.0],
+            [40.0, 15.0],
+            [40.0, 45.0],
+            [46.4, 45.0],
+            [46.4, 15.0],
+            [130.0, 15.0],
+            [130.0, 100.0],
+            [20.0, 100.0],
+        ];
+        let round: Vec<[f64; 2]> = (0..90)
+            .map(|k| (k as f64 * 4.0).to_radians())
+            .map(|a| [95.0 + 12.0 * a.cos(), 50.0 + 12.0 * a.sin()])
+            .collect();
+        let mut d = job(
+            OpKind::Outside,
+            [150.0, 115.0, 12.0],
+            mill("flat", 6.0, 2.0, 0.0),
+            12.0,
+            &[],
+        );
+        for shape in [&plate[..], &round] {
+            d.loops
+                .push(shapes::new_poly(shape, true, OperationId::from_wire(1)).unwrap());
+        }
+        let p = &mut d.ops[0].p;
+        (p.ramp, p.w_leave, p.lead, p.helix) = (true, Some(0.5), lead, helix);
+        let o = generate(&d, Units::Metric).unwrap();
+        assert!(o.notes.iter().any(|n| n.code == NoteCode::WallFinishPass));
+        let mut wood = Wood::new(&d);
+        wood.cut(&d, &o);
+        for x in 80..=110 {
+            for y in 35..=65 {
+                let (x, y) = (x as f64, y as f64);
+                assert!(
+                    (x - 95.0).hypot(y - 50.0) < 12.3 || wood.at(x, y) == 0.0,
+                    "lead {lead:?}, helix {helix}: cut into the plate at {x}, {y}"
+                );
+            }
+        }
+    }
+}
+
+/// Where the cut that comes back beside it would take the tab away, it stays in the corner.
+#[test]
+fn a_tab_never_moves_into_a_slot_or_a_shared_gap() {
+    // one tab for a part with a slot too narrow for a tab in it; two for parts with less than two cutters between them
+    let slot = vec![
+        [20.0, 20.0],
+        [70.0, 20.0],
+        [70.0, 60.0],
+        [51.0, 60.0],
+        [51.0, 35.0],
+        [40.0, 35.0],
+        [40.0, 60.0],
+        [20.0, 60.0],
+    ];
+    let rect =
+        |x: f64, y: f64, w: f64, h: f64| vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+    let pair = vec![
+        rect(20.0, 20.0, 27.587, 26.43),
+        rect(53.287, 20.0, 35.461, 47.415),
+    ];
+    for (dia, tabs, wide, parts) in [(6.0, 1.0, 3.0, vec![slot]), (3.0, 2.0, 8.0, pair)] {
+        let mut d = job(
+            OpKind::Outside,
+            [110.0, 90.0, 6.0],
+            mill("flat", dia, 3.0, 0.0),
+            6.0,
+            &[],
+        );
+        for p in &parts {
+            d.loops
+                .push(shapes::new_poly(p, true, OperationId::from_wire(1)).unwrap());
+        }
+        let p = &mut d.ops[0].p;
+        (p.ramp, p.tabs) = (true, true);
+        (p.tab_n, p.tab_w, p.tab_h) = (Some(tabs), Some(wide), Some(2.0));
+        let o = generate(&d, Units::Metric).unwrap();
+        let mut wood = Wood::new(&d);
+        wood.cut(&d, &o);
+        assert_eq!(o.tab_marks.len(), parts.len() * tabs as usize);
+        for t in &o.tab_marks {
+            // a bridge from the part through the tab to solid wood behind the cut, in some direction
+            let bridge = (0..36).any(|k| {
+                let (y, x) = (k as f64 * 10.0).to_radians().sin_cos();
+                (-9..=12).all(|i| {
+                    let out = 0.05 * i as f64 * dia;
+                    wood.at(t.mid[0] + out * x, t.mid[1] + out * y) > -4.01
+                })
+            });
+            assert!(bridge, "{dia} mm: the tab at {:?} holds nothing", t.mid);
+        }
+    }
+}
+
 /// A pass that ramped down leaves its floor sloping; the pass under it, which lifts over the tabs, would cut both at once.
 #[test]
 fn the_first_pass_with_tabs_after_a_ramp_takes_no_more_than_the_pass_depth() {

@@ -1,0 +1,31 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:01.500
+From an empty board to G-code
+
+00:00:01.500 --> 00:00:09.433
+Draw the outline and round its corners
+
+00:00:09.433 --> 00:00:13.433
+Click where the screw holes go
+
+00:00:13.433 --> 00:00:21.533
+Type a name in any font on your computer
+
+00:00:21.533 --> 00:00:25.867
+Add an operation: V-carve the name
+
+00:00:25.867 --> 00:00:36.800
+Drill the holes with a tool from your library
+
+00:00:36.800 --> 00:00:47.033
+Cut the sign out, held in place by tabs
+
+00:00:47.033 --> 00:00:50.500
+The final G-code is checked before you export it
+
+00:00:50.500 --> 00:01:04.400
+Watch the program cut the board, tool changes included
+
+00:01:04.400 --> 00:01:10.900
+Read the program, then export it for your machine

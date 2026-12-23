@@ -13,13 +13,14 @@ The assistant is one fixed-size window over a dimmed program, with a blue panel 
 
 ### Machine catalogue
 
-The setup assistant's machine step starts with a searchable catalogue covering Carbide 3D Shapeoko 5 Pro, FoxAlien, Genmitsu, Lunyee, NymoLabs, Sienci and VEVOR. Selecting a machine fills in its travel, rapid rate and supplied spindle's top speed where published, and saves the source page in its notes. **Libraries → Machines → From catalogue** adds a machine at any time.
+The setup assistant's machine step starts with a searchable catalogue covering Carbide 3D Shapeoko 5 Pro, FoxAlien, Genmitsu, Lunyee, NymoLabs, Sienci, the TX-35 ATC and VEVOR. Selecting a machine fills in its travel, rapid rate and supplied spindle's top speed where published, and saves the source page in its notes. **Libraries → Machines → From catalogue** adds a machine at any time.
 
 - `libraries/machines.json` holds the figures. Fields stay empty where the maker publishes none. The maker's top speed is used for rapids. Cutting-feed limits require a separate published figure.
 - Six machines carry a starting acceleration of 300 mm/s², or 20 mm/s² for the 4040-PRO, from factory `$120` settings shared by owners. Each entry cites its source. For these machines the time estimate models acceleration with a correction of 1.
 - The stiffness ratings (light or medium) are estimates. Check the published figures against your own machine before using its preset.
 - **FoxAlien.** GRBL is assumed for the Masuter 3S and XE-Ultra because their product pages omit the firmware. The machine notes record that assumption.
 - **Genmitsu.** The 3020-PRO MAX points to the maker's V2 comparison table, which includes the original model. The old product URL redirects to SainSmart's home page.
+- **TX-35 ATC.** This entry is a whole machine folder, [`examples/machines/tx35`](../../examples/machines/tx35/README.md), built into the program: it brings its own post, the post's settings and the safe Z. Its work area (2100 × 3100 × 200 mm) and rapid rate (25000 mm/min) are one TX-35's: change them in the Details step if yours differs. Its tool rack starts empty: set each tool's slot in File → Machines → Tool rack before exporting. It always writes millimetres.
 - **VEVOR.** Each entry cites VEVOR's product page. The 4030 listing gives two Z figures and the catalogue uses the smaller one, 100 mm. VEVOR calls both the 60 mm and 75 mm Z versions of the 300 W machine S4040.
 
 - Fractions (File > Preferences > Units > Fractions, inches only): lengths from 1/16 in up are shown as the nearest fraction of an inch, 1/64 by default (`2 1/4`, `3/16`), in fields, readouts and messages (not the status bar's pointer position, which keeps fixed decimals); smaller values (tolerances, passes under 1/16 in) stay decimals. A field that is clicked starts with the exact decimal unless the value is an exact fraction, so leaving it as it is changes nothing. Fields accept fractions (`1/8`, `1 3/16`) and typed units whatever the setting.

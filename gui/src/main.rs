@@ -302,9 +302,14 @@ impl eframe::App for App {
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         wmstate::apply(raw_input);
+        scenes::showcase::input(ctx, self, raw_input);
         csd::tab_hook(ctx, raw_input);
         clipboard::forward_shortcut(ctx, raw_input);
         scenes::pointer::hook(ctx, self, raw_input);
+    }
+
+    fn output_hook(&mut self, _ctx: &egui::Context, output: &mut egui::FullOutput) {
+        scenes::showcase::output(output);
     }
 
     /// A clean exit writes the usage journal's last events now.
@@ -328,6 +333,7 @@ impl eframe::App for App {
         self.ui_frame(ui);
         self.ui.usage_info = Some(self.usage_info(ctx));
         csd::focus_ring(ctx);
+        scenes::showcase::paint(ctx);
         wmstate::find(frame);
     }
 }
@@ -501,7 +507,7 @@ impl App {
                 )
                 .show(root, |ui| panels::clamp_bar(ui, &self.tp, &mut self.ui));
         }
-        if !checkui::bar_findings(self).is_empty() {
+        if !checkui::bar_findings(self).is_empty() && !self.ui.v3.hide_checks {
             egui::Panel::top("checksbar")
                 .frame(
                     bar_frame(ctx, self.ui.theme.header())

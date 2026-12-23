@@ -1,6 +1,8 @@
 //! What is in which group: group, ungroup, put into a group and take out of one. Nothing that is cut changes.
-use super::{ask, lost_notice, only_regrouped, step, why, Answer, Done, Miss, Plan, Refused};
-use crate::cut_order::{ranks, Was};
+use super::{
+    ask, lost_notice, only_regrouped, sound, step, why, Answer, Done, Miss, Plan, Refused,
+};
+use crate::cut_order::{self, ranks, Was};
 use crate::document::Document;
 use crate::i18n::{n_, tr, tr_f};
 use crate::ids::ObjectId;
@@ -9,7 +11,7 @@ use crate::parts::regroup::{
     copy_definitions, instances, into, loops, old_features, out, path, placed, placed_mut, points,
     put, rebase, scope_of, settle, take, Load, Scope,
 };
-use crate::parts::same::Differs;
+use crate::parts::same::{same_cut, Differs};
 use crate::parts::{self, SEARCH_WORK};
 use crate::selection::Selection;
 use crate::shapes::{self, linked::Memo};
@@ -17,7 +19,7 @@ use crate::why::groups as reasons;
 
 /// Group: the selected shapes and groups, which lie in one place, become one group there. It keeps their layers, operations, names
 /// and tabs. One locked thing locks the group; it is hidden when all of them are. The group is an original of the live array they all
-/// are originals of. A group of an older version (`LoopData::ug`) that is all there is becomes a real one.
+/// are originals of.
 pub fn group(doc: &mut Document, sel: &Selection) -> Answer {
     step(doc, tr("Group"), |d, memo| grouped(d, sel, memo))
 }
@@ -73,57 +75,7 @@ fn grouped_at(
     memo: &Memo,
 ) -> Option<Result<Plan, Miss>> {
     let mut w = before.clone();
-    let locked = reasons::any_locked(before, scope, all);
-    let points = points(&w, scope, all);
-    let mut load = take(&mut w, scope, all);
-    let mut inst = PartInstance {
-        x: at[0],
-        y: at[1],
-        lock: locked,
-        arr: (load.loops.iter().map(|l| l.arr))
-            .chain(load.instances.iter().map(|i| i.arr))
-            .next()
-            .flatten(),
-        ..PartInstance::default()
-    };
-    if !into(&mut load, &inst) {
-        return None;
-    }
-    // what all of them have moves to the group, whose row shows and unlocks them; what some have stays with those
-    let hidden = load.loops.iter().map(|l| l.hide);
-    inst.hide = hidden
-        .chain(load.instances.iter().map(|i| i.hide))
-        .all(|h| h);
-    let own = load.loops.iter().map(|l| l.lock);
-    let own_lock = own.chain(load.instances.iter().map(|i| i.lock)).all(|l| l);
-    let mark = load.loops.first().and_then(|l| l.ug);
-    let old = load.instances.is_empty() && load.loops.iter().all(|l| l.ug == mark);
-    for l in &mut load.loops {
-        (l.hide, l.lock, l.arr) = (l.hide && !inst.hide, l.lock && !own_lock, None);
-        l.ug = l.ug.filter(|_| !old);
-    }
-    for i in &mut load.instances {
-        (i.hide, i.lock, i.arr) = (i.hide && !inst.hide, i.lock && !own_lock, None);
-    }
-    let name = next_name(before);
-    let part = crate::ids::fresh(&mut w);
-    w.parts.push(PartDef {
-        id: part,
-        name,
-        ..PartDef::default()
-    });
-    let id = crate::ids::fresh(&mut w);
-    (inst.id, inst.part) = (id, part);
-    put(
-        &mut w,
-        scope,
-        Load {
-            instances: vec![inst],
-            ..Load::default()
-        },
-    );
-    put(&mut w, Some(part), load);
-    settle(&mut w, Some(part), all, &points, &mut { SEARCH_WORK });
+    let (id, locked) = gather(&mut w, scope, all, at, &mut { SEARCH_WORK })?;
     crate::arrays::prune(&mut w);
     let lost = match only_regrouped(before, &mut w, &Was::new(), memo) {
         Ok(lost) => lost,
@@ -140,9 +92,92 @@ fn grouped_at(
     Some(Ok(Plan { data: w, done }))
 }
 
+/// Puts `all` in a new group in `scope` with its origin at `at`. Returns its id and whether it is locked; none, with nothing done, when
+/// that is no place for them. `work` is what may be spent on start points and tabs ([`SEARCH_WORK`]).
+fn gather(
+    w: &mut ProjectData,
+    scope: Scope,
+    all: &Selection,
+    at: [f64; 2],
+    work: &mut u64,
+) -> Option<(ObjectId, bool)> {
+    let name = next_name(w);
+    let locked = reasons::any_locked(w, scope, all);
+    let points = points(w, scope, all);
+    let mut inst = PartInstance {
+        x: at[0],
+        y: at[1],
+        lock: locked,
+        ..PartInstance::default()
+    };
+    let mut load = take(w, scope, all);
+    if !into(&mut load, &inst) {
+        put(w, scope, load);
+        return None;
+    }
+    inst.arr = (load.loops.iter().map(|l| l.arr))
+        .chain(load.instances.iter().map(|i| i.arr))
+        .next()
+        .flatten();
+    // what all of them have moves to the group, whose row shows and unlocks them; what some have stays with those
+    let hidden = load.loops.iter().map(|l| l.hide);
+    inst.hide = hidden
+        .chain(load.instances.iter().map(|i| i.hide))
+        .all(|h| h);
+    let own = load.loops.iter().map(|l| l.lock);
+    let own_lock = own.chain(load.instances.iter().map(|i| i.lock)).all(|l| l);
+    for l in &mut load.loops {
+        (l.hide, l.lock, l.arr) = (l.hide && !inst.hide, l.lock && !own_lock, None);
+    }
+    for i in &mut load.instances {
+        (i.hide, i.lock, i.arr) = (i.hide && !inst.hide, i.lock && !own_lock, None);
+    }
+    let part = crate::ids::fresh(w);
+    w.parts.push(PartDef {
+        id: part,
+        name,
+        ..PartDef::default()
+    });
+    let id = crate::ids::fresh(w);
+    (inst.id, inst.part) = (id, part);
+    put(
+        w,
+        scope,
+        Load {
+            instances: vec![inst],
+            ..Load::default()
+        },
+    );
+    put(w, Some(part), load);
+    settle(w, Some(part), all, &points, work);
+    Some((id, locked))
+}
+
+/// Makes a group of each of `all`, shapes of a file that belong together, as [`group`] does. One that [`group`] would refuse stays loose.
+/// So do all of them when the project would then cut another shape, or could not be cut: they are looked at once, together.
+/// Returns how many stayed loose.
+pub(crate) fn group_opened(d: &mut ProjectData, all: &[(Scope, Selection)]) -> usize {
+    let mut w = d.clone();
+    let mut loose = 0;
+    let mut work = SEARCH_WORK;
+    for (scope, sel) in all {
+        let made = reasons::group(&w, sel).is_none()
+            && gather(&mut w, *scope, sel, [0.0; 2], &mut work).is_some();
+        loose += usize::from(!made);
+    }
+    crate::arrays::prune(&mut w);
+    cut_order::keep(d, &mut w, &Was::new(), None);
+    let cut = sound(d, &w).is_ok() && !matches!(same_cut(d, &w), Err(Differs::Shape));
+    if !cut {
+        return all.len();
+    }
+    *d = w;
+    loose
+}
+
 /// Ungroup: each selected group comes apart by one level. Its shapes and the groups in it are then where the group was, hidden and
 /// locked as it was, and become the selection. One with linked copies leaves those as they are; the groups in it stay linked to
-/// theirs. A group of an older version only loses its mark.
+/// theirs.
 pub fn ungroup(doc: &mut Document, sel: &Selection) -> Answer {
     step(doc, tr("Ungroup"), |d, memo| {
         ask(reasons::ungroup(d, sel))?;
@@ -151,11 +186,8 @@ pub fn ungroup(doc: &mut Document, sel: &Selection) -> Answer {
             data: d.clone(),
             done: Done::default(),
         };
-        let marked = reasons::whole(d, scope, sel);
-        unmark(&mut plan.data, scope, &marked);
         let shapes = loops(d, scope).iter().map(|l| l.id);
-        let stay = shapes.filter(|id| marked.contains(id));
-        plan.done.selection = stay.collect();
+        plan.done.selection = shapes.filter(|id| sel.contains(id)).collect();
         for i in instances(d, scope).iter().filter(|i| sel.contains(&i.id)) {
             let one = apart(&plan.data, scope, i.id, memo)?;
             plan.data = one.data;
@@ -164,17 +196,6 @@ pub fn ungroup(doc: &mut Document, sel: &Selection) -> Answer {
         }
         Ok(plan)
     })
-}
-
-/// Takes the marks of older groups off the shapes `sel`.
-fn unmark(d: &mut ProjectData, scope: Scope, sel: &Selection) {
-    let loops = match scope {
-        None => Some(&mut d.loops),
-        Some(id) => (d.parts.iter_mut().find(|p| p.id == id)).map(|p| &mut p.loops),
-    };
-    for l in loops.into_iter().flatten().filter(|l| sel.contains(&l.id)) {
-        l.ug = None;
-    }
 }
 
 /// Group `id`, which is in `scope`, taken apart by one level.

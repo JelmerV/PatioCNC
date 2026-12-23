@@ -13,6 +13,7 @@ mod structure;
 
 pub use copies::{array, duplicate_independent, duplicate_linked, unlink};
 pub use resize::{fit_to_stock, resize_drag, resize_unlinked};
+pub(crate) use structure::group_opened;
 pub use structure::{add_to_group, group, remove_from_group, ungroup};
 
 use super::{follow, run_selecting, settle, Outcome};

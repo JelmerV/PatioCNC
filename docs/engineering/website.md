@@ -2,7 +2,13 @@
 
 Serve the repository root with `python3 -m http.server 8000 --bind 127.0.0.1` and inspect /website/, /website/gallery.html and /website/features.html. Check relative media, fonts, downloads and both banner themes. Verify canonical and social URLs and sitemap against https://jelmerv.github.io/PatioCNC/ including case. Keep the site self-contained and analytics-free. features.html summarizes [docs/features](../features.md) for visitors: update it when a claim there changes.
 
-Edit [brand sources](../../assets/brand/README.md) first. Run assets/brand/tools/export_rasters.py for icons and banners and export_webfonts.py for licensed fonts and CSS from the repository root. Gallery projects come from examples/gallery.rs and thumbnails from scripts/gallery-thumb.py. Check the [README](../../README.md), docs/images and packaging/io.github.jelmerv.patiocnc.metainfo.xml when replacing screenshots.
+Edit [brand sources](../../assets/brand/README.md) first. Run assets/brand/tools/export_rasters.py for icons and banners and export_webfonts.py for licensed fonts and CSS from the repository root. Gallery projects come from examples/gallery.rs and thumbnails from scripts/site-captures.py (below).
+
+## Pictures and videos of the app
+
+After interface changes land, make them all again with one command and look at what changed before you publish it: [scripts/site-captures.py](../screenshots.md#pictures-and-videos-of-the-project-page). It covers the screenshots, the showcase and replay videos, the gallery thumbnails, star-map-app.png and docs/images/appstream-2d.png. Then check that the captions and alt texts in index.html, features.html, the [README](../../README.md) and packaging/io.github.jelmerv.patiocnc.metainfo.xml still describe them.
+
+It does not make docs/images/relief-lines.png and website/gallery/photo-portrait.png (toolpaths drawn as they will be cut, put together by hand) or the renders of the star map and the iris box (their own scripts, below; they do not show the interface).
 
 ## Project pages
 
@@ -17,7 +23,7 @@ node --test ../../tests/star-map.test.mjs                 # the sky, the layout,
 cargo test --test integration star_map::                  # PatioCNC opens it, cuts it without findings, can edit its text
 ```
 
-The project brings no machine, so the program uses the person's own. star-map-app.png is a screenshot ([scripts/shot.sh](../../scripts/shot.sh) with `PATIOCNC_STEP=export` and `PATIOCNC_PLAY=1.0`) of a copy given a 400 × 400 mm machine; on the default 300 × 200 mm machine nothing is cut. The renders (star-map-finished.jpg, star-map-close.jpg) come from [scripts/gallery-render.py](../../scripts/gallery-render.py), which shades the simulated cut. The star and font data come from [scripts/star-map-data.py](../../scripts/star-map-data.py).
+The project brings no machine, so the program uses the person's own. star-map-app.png is a [capture](#pictures-and-videos-of-the-app) of a copy given a 400 × 400 mm machine; on the default 300 × 200 mm machine nothing is cut. The renders (star-map-finished.jpg, star-map-close.jpg) come from [scripts/gallery-render.py](../../scripts/gallery-render.py), which shades the simulated cut. The star and font data come from [scripts/star-map-data.py](../../scripts/star-map-data.py).
 
 The iris box works the same way from website/gallery/iris-box/. Its box.mjs holds the mechanism: the sheets, the drawings, the moving lid and the renders all come from it. After a change:
 

@@ -40,8 +40,12 @@ Every option is described in [docs/features.md](docs/features.md); what changed 
 Settings and machine lists of versions before 0.8.0 are not carried over; old projects open, and you choose their machine again.
 See the [roadmap](ROADMAP.md) for priorities and the [documentation guide](docs/README.md) for contributors.
 
-![2D design: a rounded plate with a pocketed name and four drilled holes](website/screenshot-2d.png)
-*2D design: draw or import shapes, assign them to profile, pocket, V-carve, drill or inlay operations, and set the tool, depth, passes and options such as tabs, ramping and lead-in.*
+[![A sign made in PatioCNC from an empty board to the G-code (click to play the video)](website/showcase-poster.jpg)](website/showcase.mp4)
+
+*From an empty board to G-code in about a minute ([video](website/showcase.mp4)): draw the outline and the screw holes, type a name, choose how each is cut, watch the job in 3D and export it.*
+
+![Operations: the toolpaths of a rounded plate with a pocketed name and four drilled holes](website/screenshot-2d.png)
+*Draw or import shapes, assign them to profile, pocket, V-carve, drill or inlay operations, and set the tool, depth, passes and options such as tabs, ramping and lead-in.*
 
 ![3D preview: the finished cut in light wood](website/screenshot-3d.png)
 *3D preview, here in inches shown as fractions (millimetres, decimal inches and fractions are a setting): the job is replayed on the stock, so you can check the finished cut before sending the G-code to the machine.*

@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Sign captures (Linux and macOS), or a quick/full sweep (Linux)
+        description: Sign captures (Linux and macOS), a quick/full sweep, or the project page's pictures and videos (Linux)
         type: choice
-        options: [sign, quick, full]
+        options: [sign, quick, full, site]
         default: sign
       only:
-        description: Comma-separated state name fragments for quick/full sweeps
+        description: Comma-separated name fragments for the quick, full and site modes
         type: string
         required: false
 
@@ -51,7 +51,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           bash .github/ci/install-linux-deps.sh \
-            xvfb xauth x11-utils imagemagick libgl1-mesa-dri libgl1 libxkbcommon-x11-0 fonts-dejavu-core xfonts-base python3-pil
+            xvfb xauth x11-utils imagemagick libgl1-mesa-dri libgl1 libxkbcommon-x11-0 fonts-dejavu-core xfonts-base python3-pil ffmpeg
       - name: Build
         id: build
         run: |
@@ -79,6 +79,22 @@ jobs:
             echo "::error::The sweep produced no pictures. Check the state name fragments in the only input."
             exit 1
           fi
+      - name: Make the project page's pictures and videos
+        if: inputs.mode == 'site'
+        env:
+          SITE_ONLY: ${{ inputs.only }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          IFS=', ' read -ra only <<< "$SITE_ONLY"
+          /usr/bin/python3 scripts/site-captures.py --binary target/release/patiocnc "${only[@]}"
+      - name: Upload the project page's pictures and videos
+        if: ${{ !cancelled() && inputs.mode == 'site' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: site-captures
+          path: captures/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload sign pictures and logs
         if: ${{ !cancelled() && (inputs.mode == 'sign' || inputs.mode == '') }}
         uses: actions/upload-artifact@v7

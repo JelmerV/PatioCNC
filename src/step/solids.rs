@@ -1,7 +1,7 @@
 //! The solids of a STEP file, typed: names, counts, faces with what they lie on, and their edges flattened, all in millimetres
 //! and with every direction flag of the file applied. A solid that cannot be read keeps its name and count and says why.
 use super::curves::{flatten, Edge, Ends};
-use super::geometry::{distance, point, Surface, P3};
+use super::geometry::{add, cross, distance, dot, point, sub, times, Surface, P3};
 use super::part21::{Depths, Entity, Table};
 use super::units::Units;
 use super::{assembly, Budget, Fault, TOL_MM};
@@ -152,7 +152,7 @@ impl Reader<'_> {
             outward = r.flag(3)?;
             shell = r.entity(2)?;
         }
-        let r = shell.expect("CLOSED_SHELL").map_err(|_| {
+        let r = shell.must_be("CLOSED_SHELL").map_err(|_| {
             format!(
                 "shell {} is not supported (#{})",
                 shell.type_name(),
@@ -203,6 +203,8 @@ impl Reader<'_> {
             return Err(r.error("has no bounds").into());
         }
         let mut bounds = vec![];
+        // of a flat face: twice its area as its bounds go round it, and their length
+        let (mut area, mut length) = ([0.0; 3], 0.0);
         for b in list {
             let Some(bound) = self.bound(b, outward)? else {
                 continue;
@@ -212,12 +214,26 @@ impl Reader<'_> {
                 self.budget.work(points.len())?;
                 if let Some(by) = points.iter().find_map(|p| surface.off(*p)) {
                     return Err(r
-                        .error(format!("an edge lies {by:.3} mm off its plane"))
+                        .error(format!("an edge lies {by:.3} mm off its surface"))
                         .into());
                 }
                 uses.count(edge, forwards);
+                if let Surface::Plane { origin, .. } = surface {
+                    for w in points.windows(2) {
+                        let c = cross(sub(w[0], origin), sub(w[1], origin));
+                        area = add(area, times(c, if forwards { 1.0 } else { -1.0 }));
+                        length += distance(w[0], w[1]);
+                    }
+                }
             }
             bounds.push(bound);
+        }
+        // A face lies to the left of its bounds. One flag wrong in the file would turn a floor upside down. (A sliver may come
+        // out on either side of nothing.)
+        if let Surface::Plane { normal, .. } = surface {
+            if dot(area, normal) / 2.0 < -TOL_MM * length {
+                return Err(r.error("its bounds go round it the wrong way").into());
+            }
         }
         self.body.faces.push(Face { surface, bounds });
         Ok(())
@@ -242,7 +258,7 @@ impl Reader<'_> {
         self.budget.work(l.list(1)?.len())?;
         let mut edges = vec![];
         for o in l.entities(1)? {
-            let o = o.expect("ORIENTED_EDGE")?;
+            let o = o.must_be("ORIENTED_EDGE")?;
             edges.push((self.edge(o.entity(3)?)?, o.flag(4)? == along));
         }
         if edges.is_empty() {
@@ -278,9 +294,9 @@ impl Reader<'_> {
         if let Some(&k) = self.known.get(&e.place()) {
             return Ok(k);
         }
-        let r = e.expect("EDGE_CURVE")?;
+        let r = e.must_be("EDGE_CURVE")?;
         let (a, b) = (r.entity(1)?, r.entity(2)?);
-        let at = |v: Entity| point(v.expect("VERTEX_POINT")?.entity(1)?, &self.units);
+        let at = |v: Entity| point(v.must_be("VERTEX_POINT")?.entity(1)?, &self.units);
         let ends = Ends {
             from: at(a)?,
             to: at(b)?,

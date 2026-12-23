@@ -147,6 +147,40 @@ fn the_bodies_of_one_part_get_names_of_their_own() {
 }
 
 #[test]
+fn a_solid_shown_again_in_a_detail_is_not_one_more() {
+    // a detail of part A (as a tolerance or a check value has it) whose own representation holds the solid again
+    let detail = "#50=SHAPE_ASPECT('','',#10004,.T.);#51=PRODUCT_DEFINITION_SHAPE('','',#50);\
+                  #52=SHAPE_DEFINITION_REPRESENTATION(#51,#53);#53=SHAPE_REPRESENTATION('Body 1',(#10100),#1);";
+    assert_eq!(structure(1, detail).unwrap(), named(&[("A", 1)]));
+    // before the part in the file
+    let first = parts(&[square()]).replace("DATA;\n", &format!("DATA;\n{detail}\n"));
+    let s = solids(&first).unwrap();
+    assert_eq!((s.solids[0].name.as_str(), s.solids[0].count), ("A", 1));
+    // B holds two of A
+    let used = "#57=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','','',#20001,#10001,$);#58=NEXT_ASSEMBLY_USAGE_OCCURRENCE('2','','',#20001,#10001,$);";
+    assert_eq!(
+        structure(2, &format!("{detail}{used}")).unwrap(),
+        named(&[("A", 2), ("B", 1)])
+    );
+}
+
+#[test]
+fn the_shape_of_a_product_may_be_a_complex_entity() {
+    let whole = parts(&[square()]);
+    let s = whole
+        .replace(
+            "#10005=SHAPE_DEFINITION_REPRESENTATION(#10004,#10000);",
+            "#10005=(PROPERTY_DEFINITION_REPRESENTATION(#10004,#10000)SHAPE_DEFINITION_REPRESENTATION());",
+        )
+        .replace(
+            "#10004=PRODUCT_DEFINITION_SHAPE('','',#10001);",
+            "#10004=(PRODUCT_DEFINITION_SHAPE()PROPERTY_DEFINITION('','',#10001));",
+        );
+    assert_eq!(s.matches("=(PRO").count(), 2);
+    assert_eq!(solids(&s).unwrap().solids[0].name, "A");
+}
+
+#[test]
 fn what_is_not_an_exact_solid_is_named() {
     let whole = parts(&[square(), square()]);
     // a part that has only a surface model is listed with its reason
@@ -313,4 +347,127 @@ fn a_file_of_very_many_solids_is_read_or_refused_quickly() {
         timed("solids", &file(&many)).unwrap_err(),
         "the file has more than 100000 solids"
     );
+}
+
+#[test]
+fn solids_that_are_refused_late_have_a_limit_together() {
+    // each one flattens the whole curve before its vertex turns out to lie off it, so nothing of it is ever kept
+    let mut points = String::new();
+    let mut refs = vec![];
+    for i in 0..20_000 {
+        write!(
+            points,
+            "#{}=CARTESIAN_POINT('',({:?},{}.,0.));",
+            1_000_000 + i,
+            i as f64 / 100.0,
+            i % 2
+        )
+        .unwrap();
+        refs.push(format!("#{}", 1_000_000 + i));
+    }
+    let p = Prism(vec![
+        side(
+            [50.0, 9.0],
+            &format!("$0=POLYLINE('',({}));", refs.join(",")),
+            true,
+            true,
+        ),
+        straight([199.99, 1.0], [50.0, 9.0]),
+    ]);
+    let e = timed("late", &copies(p, 50_000, &points)).unwrap_err();
+    assert_eq!(e, "the solids of this file are too large to read");
+}
+
+#[test]
+fn a_wide_unit_and_many_contexts_are_read_or_refused_quickly() {
+    let whole = parts(&[square()]);
+    let wide = format!("SI_UNIT({}.MILLI.,.METRE.)", "1,".repeat(1_000_000));
+    let e = timed(
+        "wide unit",
+        &whole.replace("SI_UNIT(.MILLI.,.METRE.)", &wide),
+    )
+    .unwrap_err();
+    assert_eq!(e, "#2 SI_UNIT: has 1000002 values, which no unit has");
+    // 20 000 contexts that each name 63 units, each unit 60 steps from the metre, all for one solid
+    let mut s = String::new();
+    for u in 0..63 {
+        for i in 0..60 {
+            let id = 100_000 + 1000 * u + 2 * i;
+            write!(
+                s,
+                "#{id}=(CONVERSION_BASED_UNIT('X',#{})LENGTH_UNIT());",
+                id + 1
+            )
+            .unwrap();
+            let next = if i == 59 { 2 } else { id + 2 };
+            write!(
+                s,
+                "#{}=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.),#{next});",
+                id + 1
+            )
+            .unwrap();
+        }
+    }
+    let units: Vec<String> = (0..63)
+        .map(|u| format!("#{}", 100_000 + 1000 * u))
+        .collect();
+    for i in 0..20_000 {
+        let id = 1_000_000 + 2 * i;
+        write!(
+            s,
+            "#{id}=SHAPE_REPRESENTATION('',(#10100),#{});#{}=GLOBAL_UNIT_ASSIGNED_CONTEXT('','',({}));",
+            id + 1,
+            id + 1,
+            units.join(",")
+        )
+        .unwrap();
+    }
+    let s = whole.replace("\nENDSEC;END-ISO", &format!("\n{s}\nENDSEC;END-ISO"));
+    let s = timed("many contexts", &s).unwrap();
+    assert_eq!((s.solids.len(), s.solids[0].count), (1, 1));
+    assert_eq!(s.solids[0].body.as_ref().err(), None);
+}
+
+#[test]
+fn an_entity_of_many_long_types_costs_little_however_often_it_is_named() {
+    let long = |i: usize| format!("{}{i:02}()", "X".repeat(126));
+    let types: String = (0..63).map(long).collect();
+    // two million times as an item of a part
+    let whole = parts(&[square()]);
+    let s = whole
+        .replace(
+            "(#10100),#1)",
+            &format!("(#10100{}),#1)", ",#90".repeat(2_000_000)),
+        )
+        .replace(
+            "\nENDSEC;END-ISO",
+            &format!("\n#90=({types});\nENDSEC;END-ISO"),
+        );
+    assert_eq!(timed("many types", &s).unwrap().solids.len(), 1);
+    // in the reason of a hundred thousand solids, as their shell
+    let s = copies(square(), 99_000, "").replace(
+        "#10101=CLOSED_SHELL(",
+        &format!("#10101=({types});#91=CLOSED_SHELL("),
+    );
+    let s = timed("long reasons", &s).unwrap();
+    assert_eq!(s.solids.len(), 99_001);
+    assert!(s
+        .solids
+        .iter()
+        .all(|s| s.body.as_ref().unwrap_err().len() < 300));
+    // and in the warnings of as many parts
+    let mut more = format!("#90=(TESSELLATED_SOLID(){types});");
+    for i in 0..20_000 {
+        write!(
+            more,
+            "#{}=SHAPE_REPRESENTATION('P{i}',(#10100,#90),#1);",
+            1_000_000 + i
+        )
+        .unwrap();
+    }
+    let s = whole.replace("\nENDSEC;END-ISO", &format!("\n{more}\nENDSEC;END-ISO"));
+    let s = timed("warnings", &s).unwrap();
+    assert_eq!(s.warnings.len(), 101);
+    assert_eq!(s.warnings[100], "19900 more shapes are not read");
+    assert!(s.warnings.iter().all(|w| w.len() < 300));
 }

@@ -156,9 +156,13 @@ fn a_rational_spline_is_exact_whole_in_part_and_across_its_own_start() {
     // and against its direction: the edge runs from the point back to where the curve comes from
     let p = Prism(vec![
         side(at(2.5), &round_spline(), false, false),
-        straight(at(0.5), at(2.5)),
+        // round the outside, so that the material is on the left
+        straight(at(0.5), [40.0, 9.0]),
+        straight([40.0, 9.0], [40.0, 40.0]),
+        straight([40.0, 40.0], [-40.0, 40.0]),
+        straight([-40.0, 40.0], [-40.0, 11.0]),
+        straight([-40.0, 11.0], at(2.5)),
     ]);
-    // that profile is clockwise, so only the curve is looked at
     let e = body(&parts(&[p]));
     let e = e.edges.iter().find(|e| e.points.len() > 2).unwrap();
     is_curve(e, |t| on(0.5 + 2.0 * t, 0.0));
@@ -236,6 +240,16 @@ fn a_solid_that_cannot_be_read_says_why_and_leaves_the_others() {
         (
             "#20110=FACE_OUTER_BOUND('',#20111,.T.)",
             "#20110=FACE_OUTER_BOUND('',#20111,.F.)",
+            "#20102 ADVANCED_FACE: its bounds go round it the wrong way",
+        ),
+        (
+            "#20103=ADVANCED_FACE('',(#20120),#20122,.T.)",
+            "#20103=ADVANCED_FACE('',(#20120),#20122,.F.)",
+            "#20103 ADVANCED_FACE: its bounds go round it the wrong way",
+        ),
+        (
+            "#20291=FACE_BOUND('',#20292,.T.)",
+            "#20291=FACE_BOUND('',#20292,.F.)",
             "#20101 CLOSED_SHELL: the faces on edge #20260 do not face the same way",
         ),
         (
@@ -256,7 +270,7 @@ fn a_solid_that_cannot_be_read_says_why_and_leaves_the_others() {
         (
             "#20112=PLANE('',#20113)",
             "#20112=PLANE('',#20123)",
-            "#20102 ADVANCED_FACE: an edge lies 5.000 mm off its plane",
+            "#20102 ADVANCED_FACE: an edge lies 5.000 mm off its surface",
         ),
         (
             "#20202=CARTESIAN_POINT('',(0.0,0.0,0.0))",
@@ -394,11 +408,11 @@ fn a_damaged_curve_is_refused_not_guessed() {
         // two vertices in one place: next to nothing or the whole circle?
         (
             one([20.0, 0.0], [20.0, 1e-6], &disc),
-            "its two ends lie on each other",
+            "its two ends are too near to each other",
         ),
         (
             one([20.0, 0.0], [20.0, 1e-6], &round_spline()),
-            "its two ends lie on each other",
+            "its two ends are too near to each other",
         ),
         (
             one([20.0, 0.0], [0.0, 20.0], &circle([0.0, 0.0], 0.0, true)),
@@ -412,4 +426,96 @@ fn a_damaged_curve_is_refused_not_guessed() {
                  $3=CARTESIAN_POINT('',(10.,10.,$z));$4=CARTESIAN_POINT('',(0.,10.,$z));$5=CARTESIAN_POINT('',(0.,-10.,$z));";
     assert!(one([0.0, 0.0], [10.0, 10.0], cross).contains("passes a vertex more than once"));
     assert!(one([10.0, 10.0], [-10.0, 0.0], cross).contains("against the direction of its curve"));
+}
+
+#[test]
+fn a_sliver_of_a_closed_curve_is_never_the_whole_curve() {
+    let at = |mm: f64| [20.0 * (mm / 20.0).cos(), 20.0 * (mm / 20.0).sin()];
+    let sliver = |from: P2, to: P2, curve: &str| {
+        Prism(vec![side(from, curve, true, true), straight(to, from)])
+    };
+    let disc = circle([0.0, 0.0], 20.0, true);
+    // nearer to each other than two vertices may be off: at the start of the curve, across it, away from it, and side by side
+    for (from, to) in [
+        (at(0.0), at(0.008)),
+        (at(-0.004), at(0.004)),
+        (at(0.003), at(0.009)),
+        (at(-0.009), at(0.009)),
+        (at(5.0), at(5.008)),
+        ([20.004, 0.0], [19.996, 0.0]),
+        (at(0.0002), at(0.0)),
+    ] {
+        for curve in [&disc, &round_spline()] {
+            let got = reason(&parts(&[sliver(from, to, curve)]));
+            assert!(
+                got.contains("too near to each other"),
+                "{from:?} {to:?}: {got}"
+            );
+        }
+    }
+    // a little further apart it is the short piece the one way round and the long one the other
+    for start in [-0.0125, 0.0, 5.0] {
+        for curve in [&disc, &round_spline()] {
+            let (a, b) = (at(start), at(start + 0.025));
+            let length = |from: P2, to: P2| {
+                let s = body_of_edges(&sliver(from, to, curve));
+                s.windows(2).map(|w| distance(w[0], w[1])).sum::<f64>()
+            };
+            assert!(near(length(a, b), 0.025, 0.01), "{start}");
+            assert!(near(length(b, a), 40.0 * PI, 0.1), "{start}");
+        }
+    }
+}
+
+/// The points of the first edge of a prism.
+fn body_of_edges(p: &Prism) -> Vec<P3> {
+    let b = body(&parts(std::slice::from_ref(p)));
+    // the bottom comes first and runs backwards, so its last edge is the first side
+    let last = b.faces[0].bounds[0].0.last().unwrap().0;
+    b.edges[last].points.clone()
+}
+
+#[test]
+fn a_bore_has_the_diameter_of_its_edges_or_is_refused() {
+    let whole = parts(&[Prism(vec![side(
+        [20.0, 0.0],
+        &circle([0.0, 0.0], 20.0, true),
+        true,
+        true,
+    )])]);
+    let on = |r: &str| {
+        let old = "#10297=SURFACE_OF_LINEAR_EXTRUSION('',#10210,#10264)";
+        assert!(whole.contains(old));
+        whole.replace(old, &format!("#10297=CYLINDRICAL_SURFACE('',#10211,{r})"))
+    };
+    let b = body(&on("20."));
+    let round = b.faces.iter().find_map(|f| match f.surface {
+        Surface::Cylinder {
+            radius_mm, convex, ..
+        } => Some((radius_mm, convex)),
+        _ => None,
+    });
+    assert_eq!(round, Some((20.0, true)));
+    assert_eq!(
+        reason(&on("20.5")),
+        "#10290 ADVANCED_FACE: an edge lies 0.500 mm off its surface"
+    );
+}
+
+#[test]
+fn a_curve_that_turns_back_along_itself_does_not_say_which_piece_an_edge_is() {
+    // out to (20, 0) and back to the start
+    let there = "$0=POLYLINE('',($1,$2,$1));$1=CARTESIAN_POINT('',(0.,0.,$z));$2=CARTESIAN_POINT('',(20.,0.,$z));";
+    for from in [[5.0, 0.0], [19.0, 0.0], [0.5, 0.0]] {
+        let p = Prism(vec![
+            side(from, there, true, true),
+            straight([10.0, 0.0], [10.0, 9.0]),
+            straight([10.0, 9.0], from),
+        ]);
+        let got = reason(&parts(&[p]));
+        assert!(
+            got.ends_with("the curve passes a vertex more than once"),
+            "{from:?}: {got}"
+        );
+    }
 }

@@ -1,6 +1,7 @@
 //! The units of a representation context: what one unit of length is in millimetres, and one of angle in radians.
-use super::part21::Entity;
+use super::part21::{Entity, Record};
 use super::MAX_DEPTH;
+use std::collections::HashMap;
 
 /// The most units of one context; real ones have three or four.
 const MAX_UNITS: usize = 64;
@@ -13,9 +14,37 @@ pub(super) struct Units {
     pub rad: Option<f64>,
 }
 
-impl Units {
+/// The most values of a unit or a context; real ones have at most four.
+const MAX_VALUES: usize = 16;
+
+/// The place of the last value. A file may list one unit a million times, so finding its values has to stay cheap.
+fn last(r: &Record) -> Result<usize, String> {
+    match r.len() {
+        n @ 1..=MAX_VALUES => Ok(n - 1),
+        n => Err(r.error(format!("has {n} values, which no unit has"))),
+    }
+}
+
+/// The units read so far. Many representations share a context and many contexts a unit, so each is read once.
+#[derive(Default)]
+pub(super) struct Known {
+    contexts: HashMap<usize, Units>,
+    /// How many of the SI unit one of each unit is.
+    units: HashMap<usize, f64>,
+}
+
+impl Known {
     /// The units of a context (`context_of_items` of a representation).
-    pub fn of(context: Entity) -> Result<Units, String> {
+    pub fn of(&mut self, context: Entity) -> Result<Units, String> {
+        if let Some(u) = self.contexts.get(&context.place()) {
+            return Ok(*u);
+        }
+        let u = self.read(context)?;
+        self.contexts.insert(context.place(), u);
+        Ok(u)
+    }
+
+    fn read(&mut self, context: Entity) -> Result<Units, String> {
         let r = context
             .record("GLOBAL_UNIT_ASSIGNED_CONTEXT")
             .ok_or_else(|| {
@@ -26,7 +55,7 @@ impl Units {
             })?;
         let (mut mm, mut rad) = (None, None);
         // the units are its last value, whether it stands alone or in a complex entity
-        let list = r.len().saturating_sub(1);
+        let list = last(&r)?;
         if r.list(list)?.len() > MAX_UNITS {
             return Err(r.error("has too many units"));
         }
@@ -38,7 +67,14 @@ impl Units {
             } else {
                 continue;
             };
-            let v = in_si(u, base)? * scale;
+            let v = match self.units.get(&u.place()) {
+                Some(v) => *v,
+                None => {
+                    let v = in_si(u, base)?;
+                    self.units.insert(u.place(), v);
+                    v
+                }
+            } * scale;
             if !(1e-9..=1e9).contains(&v) {
                 return Err(format!("{}: not a usable unit", u.label()));
             }
@@ -58,7 +94,7 @@ fn in_si(mut unit: Entity, base: &str) -> Result<f64, String> {
     let mut factor = 1.0;
     for _ in 0..MAX_DEPTH {
         if let Some(r) = unit.record("SI_UNIT") {
-            let name = r.len().saturating_sub(1);
+            let name = last(&r)?;
             if r.word(name)? != base {
                 return Err(r.error(format!("should be in {base}")));
             }
@@ -73,7 +109,7 @@ fn in_si(mut unit: Entity, base: &str) -> Result<f64, String> {
         let Some(r) = unit.record("CONVERSION_BASED_UNIT") else {
             return Err(format!("{}: this unit is not supported", unit.label()));
         };
-        let m = r.entity(r.len().saturating_sub(1))?;
+        let m = r.entity(last(&r)?)?;
         let m = m
             .records()
             .find(|m| m.name().ends_with("MEASURE_WITH_UNIT") && !m.is_empty())

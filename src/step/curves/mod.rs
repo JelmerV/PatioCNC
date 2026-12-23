@@ -16,9 +16,9 @@ use std::f64::consts::{FRAC_PI_4, TAU};
 const SAG_MM: f64 = TOL_MM / 2.0;
 /// The most a vertex may lie off its curve.
 const OFF_MM: f64 = TOL_MM / 2.0;
-/// Two vertices nearer to each other than this do not tell on a curve that closes whether the edge is next to nothing or all of
-/// it.
-const APART_MM: f64 = 1e-4;
+/// Two vertices this near to each other may each lie so far off that their order is lost. On a curve that closes that is the
+/// difference between next to nothing and all of it, so such an edge is refused.
+const APART_MM: f64 = 2.0 * OFF_MM;
 
 /// The circle an edge lies on. The edge runs counter-clockwise seen against `axis`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,13 +69,17 @@ impl Ends {
         points
     }
 
-    /// For a curve that closes: refuses two vertices on each other.
+    /// For a curve that closes: refuses two vertices too near to each other.
     fn apart(&self, what: &str) -> Result<(), String> {
-        if !self.closed && distance(self.from, self.to) < APART_MM {
-            return Err(format!("{what}: its two ends lie on each other"));
+        if !self.closed && distance(self.from, self.to) <= APART_MM {
+            return Err(ambiguous(what));
         }
         Ok(())
     }
+}
+
+fn ambiguous(what: &str) -> String {
+    format!("{what}: its two ends are too near to each other to tell the edge from the rest of the curve")
 }
 
 fn off_curve(what: &str, by: f64) -> String {
@@ -109,7 +113,7 @@ pub(super) fn flatten(curve: Entity, ends: Ends, u: &Units, b: &mut Budget) -> R
             arc: None,
         },
         "CIRCLE" => {
-            let r = curve.expect("CIRCLE")?;
+            let r = curve.must_be("CIRCLE")?;
             let f = Frame::read(r.entity(1)?, u)?;
             let radius_mm = length(&r, 2, u)?;
             Edge {
@@ -126,7 +130,7 @@ pub(super) fn flatten(curve: Entity, ends: Ends, u: &Units, b: &mut Budget) -> R
             }
         }
         "ELLIPSE" => {
-            let r = curve.expect("ELLIPSE")?;
+            let r = curve.must_be("ELLIPSE")?;
             let f = Frame::read(r.entity(1)?, u)?;
             let axes = [length(&r, 2, u)?, length(&r, 3, u)?];
             Edge {
@@ -147,7 +151,7 @@ pub(super) fn flatten(curve: Entity, ends: Ends, u: &Units, b: &mut Budget) -> R
 }
 
 fn line(curve: Entity, ends: Ends, u: &Units, what: &str) -> Result<Vec<P3>, String> {
-    let r = curve.expect("LINE")?;
+    let r = curve.must_be("LINE")?;
     let (o, d) = (point(r.entity(1)?, u)?, vector(r.entity(2)?)?);
     if ends.closed {
         return Err(format!("{what}: an edge from a vertex to itself"));

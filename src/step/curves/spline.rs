@@ -7,7 +7,7 @@ use super::super::geometry::{distance, point, to_segment, P3};
 use super::super::part21::{Entity, Record};
 use super::super::units::Units;
 use super::super::{Budget, Fault};
-use super::{off_curve, Ends, OFF_MM, SAG_MM};
+use super::{ambiguous, off_curve, Ends, OFF_MM, SAG_MM};
 
 /// The highest degree that is read; CAD programs write 3 to 5, rarely up to about 20.
 const MAX_DEGREE: usize = 25;
@@ -89,7 +89,7 @@ impl Bezier {
     fn straight(self, span: usize, out: &mut Vec<Piece>, b: &mut Budget) -> Result<(), Fault> {
         let mut todo = vec![(self, 0)];
         while let Some((s, halvings)) = todo.pop() {
-            b.work(4 * s.c.len())?;
+            b.work(s.c.len() * s.c.len())?;
             let (p, q) = (s.first(), s.last());
             let bent = s.c.iter().any(|&h| {
                 let d = to_segment(flat(h), p, q);
@@ -270,14 +270,12 @@ impl Spline {
                 On::At(t) => vec![(t, end), (start, t)],
             }
         } else {
-            let t = |on: On, seam: f64| match on {
-                On::Seam => seam,
-                On::At(t) => t,
+            let (t0, t1) = match (from, self.locate(&whole, to, closes, what, b)?) {
+                (On::Seam, On::Seam) => return Err(Fault::Solid(ambiguous(what))),
+                (On::Seam, On::At(t)) => (start, t),
+                (On::At(t), On::Seam) => (t, end),
+                (On::At(t), On::At(u)) => (t, u),
             };
-            let (t0, t1) = (
-                t(from, start),
-                t(self.locate(&whole, to, closes, what, b)?, end),
-            );
             if t0 < t1 {
                 vec![(t0, t1)]
             } else if closes {
@@ -335,12 +333,14 @@ impl Spline {
     ) -> Result<On, Fault> {
         b.work(whole.len())?;
         let away: Vec<f64> = whole.iter().map(|s| to_segment(v, s.p, s.q)).collect();
-        // runs of pieces the vertex may lie on
+        // Runs of pieces the vertex may lie on. Two pieces after each other are one place only when the vertex is at the point
+        // where they meet; elsewhere the curve turns back along itself. The point is a little further off than the pieces.
+        let at = |p: P3| distance(p, v) <= 1.5 * (OFF_MM + SAG_MM);
         let mut runs: Vec<(usize, usize)> = vec![];
         for (i, d) in away.iter().enumerate() {
             if *d <= OFF_MM + SAG_MM {
                 match runs.last_mut() {
-                    Some((_, end)) if *end == i => *end = i + 1,
+                    Some((_, end)) if *end == i && at(whole[i].p) => *end = i + 1,
                     _ => runs.push((i, i + 1)),
                 }
             }
@@ -349,9 +349,9 @@ impl Spline {
         for &(lo, hi) in &runs {
             let near = (lo..hi).fold(lo, |m, i| if away[i] < away[m] { i } else { m });
             let mut best = (f64::INFINITY, 0.0);
-            for s in &whole[near.saturating_sub(1)..(near + 2).min(whole.len())] {
+            for s in &whole[near.saturating_sub(1).max(lo)..(near + 2).min(hi)] {
                 let span = &self.spans[s.span];
-                b.work(64 * span.c.len())?;
+                b.work(16 * span.c.len() * span.c.len())?;
                 let (d, t) = nearest(span, s.a, s.b, v);
                 if d < best.0 {
                     best = (d, t);
@@ -361,7 +361,11 @@ impl Spline {
                 found.push((best.1, (lo, hi)));
             }
         }
-        let seam = |r: (usize, usize)| closes && (r.0 == 0 || r.1 == whole.len());
+        let seam = |r: (usize, usize)| {
+            closes
+                && (r.0 == 0 && at(whole[0].p)
+                    || r.1 == whole.len() && at(whole[whole.len() - 1].q))
+        };
         match found.as_slice() {
             [(t, _)] => Ok(On::At(*t)),
             [(_, x), (_, y)] if seam(*x) && seam(*y) => Ok(On::Seam),

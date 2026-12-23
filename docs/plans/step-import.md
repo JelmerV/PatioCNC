@@ -88,7 +88,7 @@ A solid is **not a sheet part**, with the reason shown, when:
 
 An edge treatment does not stop the import: the part comes in with its full outline and a note counting the faces that will not be machined (until S6 for chamfers and countersinks).
 
-**Self-check.** Floors facing up, together with the projections of edge treatments, must tile the footprint within tolerance, and so must the floors facing down. A failure refuses the part as misread; it is never imported on a guess.
+**Self-check.** Floors facing up, together with the projections of edge treatments, must tile the footprint within tolerance, and so must the floors facing down. The outermost floors must face outwards: S2 refuses a face that contradicts its own bounds or its neighbours, but not a solid that is inside out as a whole. S2 checks planes and cylinders against their edges, not cones. A failure refuses the part as misread; it is never imported on a guess.
 
 Tolerances: directions equal within 0.01°, heights within 0.01 mm, curves flattened to 0.02 mm, points snapped to the project's 1/1000 mm.
 
@@ -215,7 +215,7 @@ Scope:       FlatPart detection and step::import; no project or GUI code; sloped
 Owns:        src/step/, tests/step_flat.rs and its line in tests/main.rs, tests/data/step/, examples/step_parts.rs, the module map row; overlap with open PRs: check at claim
 Depends on:  S2; the D7 files supplied
 Plan:        docs/plans/step-import.md#what-counts-as-a-sheet-part
-Acceptance:  tests/step_flat.rs: a plate with a pocket with an island, a slot, a dado open at both edges, a rebate, a through slot, a bore in a pocket floor and bores to a depth and through gives exact thickness, depths, diameters, centres, widths, corner radii and open sides; the same part in an arbitrary orientation gives the same result; an L-shaped part is not mirrored, and flipped() mirrors it and swaps the sides; split coplanar faces unite; a 10 × 18 strip offers both lays, the stock's thickness first; a slat rounded on all four edges keeps its full outline with a note; a T-slot, a sphere, a wedge, a dowel and a sculpted seat are not sheet parts, each with its reason; a part altered to break the self-check is refused; every D7 file gives the part count, quantities and thicknesses the maintainer states; order is stable across runs; golden drift: none
+Acceptance:  tests/step_flat.rs: a plate with a pocket with an island, a slot, a dado open at both edges, a rebate, a through slot, a bore in a pocket floor and bores to a depth and through gives exact thickness, depths, diameters, centres, widths, corner radii and open sides; the same part in an arbitrary orientation gives the same result; an L-shaped part is not mirrored, and flipped() mirrors it and swaps the sides; split coplanar faces unite; a 10 × 18 strip offers both lays, the stock's thickness first; a slat rounded on all four edges keeps its full outline with a note; a T-slot, a sphere, a wedge, a dowel and a sculpted seat are not sheet parts, each with its reason; a part altered to break the self-check and a part that is inside out are refused; every D7 file gives the part count, quantities and thicknesses the maintainer states; order is stable across runs; golden drift: none
 Verify:      leaf
 Evidence:    <at the end>
 ```

@@ -68,7 +68,7 @@ fn three(r: &Record) -> Result<P3, String> {
 
 /// A `CARTESIAN_POINT`.
 pub(super) fn point(e: Entity, u: &Units) -> Result<P3, String> {
-    let r = e.expect("CARTESIAN_POINT")?;
+    let r = e.must_be("CARTESIAN_POINT")?;
     let p = times(three(&r)?, u.mm);
     if p.iter().any(|v| v.abs() > MAX_MM) {
         return Err(r.error("further than 1 km from the origin"));
@@ -78,13 +78,13 @@ pub(super) fn point(e: Entity, u: &Units) -> Result<P3, String> {
 
 /// A `DIRECTION`, made 1 long.
 fn direction(e: Entity) -> Result<P3, String> {
-    let r = e.expect("DIRECTION")?;
+    let r = e.must_be("DIRECTION")?;
     unit(three(&r)?).ok_or_else(|| r.error("has no direction"))
 }
 
 /// The direction of a `VECTOR`.
 pub(super) fn vector(e: Entity) -> Result<P3, String> {
-    direction(e.expect("VECTOR")?.entity(1)?)
+    direction(e.must_be("VECTOR")?.entity(1)?)
 }
 
 /// An `AXIS2_PLACEMENT_3D`: an origin and three axes at right angles, right-handed.
@@ -98,7 +98,7 @@ pub(super) struct Frame {
 
 impl Frame {
     pub fn read(e: Entity, u: &Units) -> Result<Frame, String> {
-        let r = e.expect("AXIS2_PLACEMENT_3D")?;
+        let r = e.must_be("AXIS2_PLACEMENT_3D")?;
         let o = point(r.entity(1)?, u)?;
         let z = if r.is_omitted(2)? {
             [0.0, 0.0, 1.0]
@@ -217,13 +217,85 @@ impl Surface {
         })
     }
 
-    /// How far `p` lies off the surface, for one whose edges are checked against it: a plane gives a floor its depth, so its
-    /// edges have to agree with it.
+    /// How far `p` lies off the surface, for one whose edges are checked against it: a plane gives a floor its depth and a
+    /// cylinder a bore its diameter, so their edges have to agree with them.
     pub(super) fn off(&self, p: P3) -> Option<f64> {
         match self {
             Surface::Plane { origin, normal } => Some(dot(sub(p, *origin), *normal).abs()),
+            Surface::Cylinder {
+                origin,
+                axis,
+                radius_mm,
+                ..
+            } => {
+                let c = cross(sub(p, *origin), *axis);
+                Some((dot(c, c).sqrt() - radius_mm).abs())
+            }
             _ => None,
         }
         .filter(|d| *d > TOL_MM)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::step::part21::Table;
+
+    /// The x and y axes of a placement with these two directions.
+    fn axes(z: &str, x: &str) -> Result<[P3; 2], String> {
+        let mut s =
+            String::from("ISO-10303-21;HEADER;ENDSEC;DATA;#1=CARTESIAN_POINT('',(1.,2.,3.));");
+        let mut value = |id: usize, v: &str| {
+            if v == "$" {
+                return "$".to_string();
+            }
+            s += &format!("#{id}=DIRECTION('',({v}));");
+            format!("#{id}")
+        };
+        let (z, x) = (value(2, z), value(3, x));
+        s += &format!("#4=AXIS2_PLACEMENT_3D('',#1,{z},{x});ENDSEC;END-ISO-10303-21;");
+        let t = Table::read(s.as_bytes())?;
+        let units = Units {
+            mm: 10.0,
+            rad: None,
+        };
+        let f = Frame::read(t.get(4).ok_or("no placement")?, &units)?;
+        assert_eq!(f.o, [10.0, 20.0, 30.0]);
+        for (a, b, want) in [
+            (f.x, f.x, 1.0),
+            (f.y, f.y, 1.0),
+            (f.z, f.z, 1.0),
+            (f.x, f.y, 0.0),
+            (f.x, f.z, 0.0),
+            (f.y, f.z, 0.0),
+        ] {
+            assert!((dot(a, b) - want).abs() < 1e-12, "{f:?}");
+        }
+        assert!(dot(cross(f.x, f.y), f.z) > 0.999, "not right-handed: {f:?}");
+        Ok([f.x, f.y])
+    }
+
+    fn is(got: Result<[P3; 2], String>, x: P3, y: P3) {
+        let [a, b] = got.unwrap();
+        assert!(
+            distance(a, x) < 1e-12 && distance(b, y) < 1e-12,
+            "{a:?} {b:?}"
+        );
+    }
+
+    #[test]
+    fn a_placement_fills_in_what_is_left_out_and_squares_its_axes() {
+        let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        is(axes("$", "$"), x, y);
+        is(axes("0.,0.,5.", "$"), x, y);
+        is(axes("0.,0.,-1.", "$"), x, times(y, -1.0));
+        // z along x: y takes the place of x
+        is(axes("1.,0.,0.", "$"), y, z);
+        is(axes("0.,1.,0.", "0.,0.,2."), z, x);
+        // a second direction that leans towards the first
+        is(axes("0.,0.,1.", "0.,3.,7."), y, times(x, -1.0));
+        assert!(axes("0.,0.,1.", "0.,0.,-2.").is_err());
+        assert!(axes("0.,0.,0.", "$").is_err());
     }
 }

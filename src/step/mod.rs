@@ -33,7 +33,7 @@ const MAX_MM: f64 = 1e6;
 const MAX_STORED: usize = 16_000_000;
 /// The most steps the reading of the solids may take. Many solids may share one large curve in the file, so the size of the file
 /// alone does not limit the work.
-const MAX_WORK: usize = 200_000_000;
+const MAX_WORK: usize = 100_000_000;
 
 /// Why a solid was not read.
 enum Fault {

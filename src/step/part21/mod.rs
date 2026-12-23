@@ -10,6 +10,9 @@ mod text;
 
 pub use depth::Depths;
 
+/// The most characters of the types of a complex entity in a message.
+const MAX_LABEL: usize = 100;
+
 /// One value of an entity, as it is kept: 16 bytes, texts and names as places in the file. A list is followed by its values and
 /// knows where they end; a typed value is followed by the list of its own values.
 #[derive(Clone, Copy, Debug)]
@@ -207,7 +210,7 @@ impl<'a> Entity<'a> {
     }
 
     /// The record of a simple entity that has to be a `name`.
-    pub fn expect(&self, name: &str) -> Result<Record<'a>, String> {
+    pub fn must_be(&self, name: &str) -> Result<Record<'a>, String> {
         self.simple()
             .filter(|r| r.name == name)
             .ok_or_else(|| format!("{}: should be a {name}", self.label()))
@@ -217,10 +220,21 @@ impl<'a> Entity<'a> {
         self.record(name).is_some()
     }
 
-    /// Its type, or the types of a complex entity joined by `+`.
+    /// Its type, or the types of a complex entity joined by `+`: as many as fit in a message, which a file may cause a hundred
+    /// thousand times.
     pub fn type_name(&self) -> String {
-        let names: Vec<&str> = self.records().map(|r| r.name).collect();
-        names.join("+")
+        let mut out = String::new();
+        for r in self.records() {
+            if !out.is_empty() {
+                out.push('+');
+            }
+            if out.len() + r.name.len() > MAX_LABEL && !out.is_empty() {
+                out.push('…');
+                break;
+            }
+            out += r.name;
+        }
+        out
     }
 
     /// `#12 LINE`, for messages.

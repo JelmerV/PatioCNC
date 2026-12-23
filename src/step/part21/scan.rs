@@ -69,9 +69,9 @@ impl<'t> Scan<'t> {
             self.space()?;
             if self.take(END) {
                 self.want(b';')?;
+                // what follows (a signature) is not read
                 break;
             }
-            // what follows the end (a signature) is not read
             match self.name()? {
                 "DATA" => {
                     self.data()?;

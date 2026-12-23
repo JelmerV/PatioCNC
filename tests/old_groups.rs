@@ -1,6 +1,8 @@
 //! compat(L-PROJ-05): the groups of older versions become Parts when a project opens (`persistence::compat`, plan step GL3b). The
 //! program stays the same byte for byte, nothing the file holds is lost, and a group for which that is not possible stays as it was
 //! and is named in the load report.
+mod speed;
+
 use super::cache::golden_machine;
 use super::group_order::{grid, program, sequence, shape_kinds, Rng};
 use patiocnc_core::commands::scripted;
@@ -351,12 +353,12 @@ fn a_group_keeps_its_name_eye_and_lock() {
     );
     assert_eq!(
         lock,
-        [false, false, false, true],
-        "one locked shape stays that; a layer the instance does not see locks it"
+        [true, false, false, true],
+        "locked when some of it is, by the layer too"
     );
     assert!(new.parts[0].loops[0].lock);
     assert!(new.parts[2].loops[0].hide);
-    // never on both
+    // an eye is never on both
     assert!(new.parts[1].loops.iter().all(|l| !l.hide));
     let shown = |d: &ProjectData| {
         d.loops.iter().filter(|l| !d.shape_hidden(l)).count() + expand::for_display(d).shapes.len()
@@ -772,30 +774,6 @@ fn hostile_coordinates_are_left_alone() {
     load_project_with_report(&text).unwrap();
 }
 
-/// Many groups are converted in one pass, not one by one.
-#[test]
-fn thousands_of_groups_open_quickly() {
-    let mut d = shapes::blank_project().data;
-    d.loops = (0..12_000u32)
-        .map(|k| {
-            let x = f64::from(k % 100) * 3.0;
-            let y = f64::from(k / 100) * 3.0;
-            let mut l = shapes::new_rect([x, y], [x + 2.0, y + 2.0], 0.0, None);
-            l.id = id(u64::from(k) + 1);
-            l.ug = Some(i64::from(k % 4000));
-            l
-        })
-        .collect();
-    d.sid = 12_000;
-    let text = save_project(&file(d.clone())).unwrap();
-    let start = std::time::Instant::now();
-    let (f, notes) = load_project_with_report(&text).unwrap();
-    let took = start.elapsed();
-    assert_eq!((notes, f.data.parts.len()), (vec![], 4000));
-    assert_eq!(sequence(&f.data), sequence(&d));
-    assert!(took.as_secs() < 10, "{took:?}");
-}
-
 /// How many shapes the canvas draws.
 fn drawn(d: &ProjectData) -> usize {
     let own = d.loops.iter().filter(|l| !d.shape_hidden(l)).count();
@@ -896,6 +874,33 @@ fn a_locked_group_can_be_unlocked_and_is_protected_until_then() {
 }
 
 #[test]
+fn one_locked_shape_keeps_its_group_in_place() {
+    use patiocnc_core::document::sel_locked_in;
+    let mut d = grid(OpKind::Online);
+    mark(&mut d, 1, &[1, 2, 3]);
+    d.loops[1].lock = true;
+    let group: Selection = [1, 2, 3].into_iter().map(id).collect();
+    assert!(sel_locked_in(&d, &group), "as an old group");
+    let mut new = open(&d).0;
+    let i = new.instances[0].id;
+    let group: Selection = [i].into_iter().collect();
+    assert!(sel_locked_in(&new, &group));
+    let moved = |d: &ProjectData| {
+        let mut to = d.clone();
+        parts::translate_selection(&mut to, &group, 5.0, 0.0);
+        to.instances[0].x - d.instances[0].x
+    };
+    assert_eq!(moved(&new), 0.0);
+    // the row unlocks the group, and the one shape keeps its lock
+    assert!(objects::set_locked(&mut new, &[i], false));
+    assert!(!sel_locked_in(&new, &group));
+    assert!((moved(&new) - 5.0).abs() < 1e-9);
+    assert_eq!(protected(&new), BTreeSet::from([id(2)]));
+    parts::break_into_shapes(&mut new, i);
+    assert_eq!(protected(&new).len(), 1);
+}
+
+#[test]
 fn a_hidden_and_locked_group_in_a_part_can_be_shown_and_unlocked() {
     let mut d = in_part(&[5, 6], 2);
     for l in d.parts[0].loops.iter_mut().filter(|l| l.ug.is_some()) {
@@ -939,87 +944,4 @@ fn a_tab_that_moves_in_a_live_array_keeps_its_group() {
         stayed += left(&d).len();
     }
     assert!((1..40).contains(&stayed), "{stayed}");
-}
-
-/// Measuring thousands of tabs on long outlines took minutes, with the window frozen.
-#[test]
-fn many_tabs_on_long_outlines_do_not_hold_up_opening() {
-    let outline = |n: u64, x: f64, points: usize| {
-        let at = |k: usize| {
-            let a = std::f64::consts::TAU * k as f64 / points as f64;
-            let r = 80.0 + (k % 2) as f64 * 0.05;
-            [x + r * a.cos(), 100.0 + r * a.sin()]
-        };
-        let pts: Vec<[f64; 2]> = (0..points).map(at).collect();
-        let op = grid(OpKind::Outside).ops[0].id;
-        let mut l = shapes::new_poly(&pts, true, Some(op)).unwrap();
-        (l.id, l.ug) = (id(n), Some(1));
-        l
-    };
-    let project = |points: usize, tabs: u64| {
-        let mut d = grid(OpKind::Outside);
-        d.loops = vec![outline(1, 100.0, points), outline(2, 300.0, points)];
-        let tab = |k: u64| TabPt {
-            s: id(1 + k % 2),
-            u: (k % 97) as f64 / 97.0,
-            v: (k % 89) as f64 / 89.0,
-        };
-        d.ops[0].p.tabs = true;
-        d.ops[0].p.tab_pts = Some((0..tabs).map(tab).collect());
-        serde_json::to_string(&file(d)).unwrap()
-    };
-    for (points, tabs, stays) in [(20_000, 4000, Some(true)), (9_000, 1000, None)] {
-        let text = project(points, tabs);
-        let start = std::time::Instant::now();
-        let (f, notes) = load_project_with_report(&text).unwrap();
-        let took = start.elapsed();
-        assert!(took.as_secs() < 20, "{took:?}");
-        assert_eq!(f.data.parts.is_empty(), !notes.is_empty());
-        assert!(stays.is_none_or(|s| s == f.data.parts.is_empty()));
-        assert_eq!(self::tabs(&f.data), tabs as usize);
-    }
-}
-
-/// Parts with an old group in between their shapes, and texts of one shape: each once searched the whole project.
-#[test]
-fn many_parts_and_texts_open_quickly() {
-    let square = |n: u64| {
-        let x = (n % 200) as f64 * 3.0;
-        let mut l = shapes::new_rect([x, 0.0], [x + 2.0, 2.0], 0.0, None);
-        l.id = id(n);
-        l
-    };
-    let mut d = shapes::blank_project().data;
-    for k in 0..8000 {
-        let base = 10 * (k + 1);
-        let mut loops: Vec<LoopData> = (1..=3).map(|i| square(base + i)).collect();
-        loops[1].ug = Some(1);
-        d.parts.push(PartDef {
-            id: id(base),
-            name: format!("Part {k}"),
-            loops,
-            ..PartDef::default()
-        });
-        d.instances.push(PartInstance {
-            id: id(base + 5),
-            part: id(base),
-            ..PartInstance::default()
-        });
-    }
-    let mut texts = shapes::blank_project().data;
-    for k in 1..=20_000 {
-        let mut l = square(k);
-        (l.ug, l.grp) = (Some(k as i64), Some(k as i64));
-        texts.loops.push(l);
-        texts.groups.push(text(k as i64, None));
-    }
-    for (d, made) in [(d, 16_000), (texts, 20_000)] {
-        let text = serde_json::to_string(&file(d.clone())).unwrap();
-        let start = std::time::Instant::now();
-        let (f, notes) = load_project_with_report(&text).unwrap();
-        let took = start.elapsed();
-        assert_eq!((notes, f.data.parts.len()), (vec![], made));
-        assert_eq!(sequence(&f.data), sequence(&d));
-        assert!(took.as_secs() < 10, "{took:?}");
-    }
 }

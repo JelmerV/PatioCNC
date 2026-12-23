@@ -93,18 +93,19 @@ struct Old {
 
 /// What becomes of the eyes and locks of a group's shapes. One that all of them have moves to the instance, whose row shows and
 /// unlocks the group; were it on both, the shapes would stay hidden or locked. One that some of them have stays on those shapes.
+/// One locked shape kept the whole group in place, so it locks the instance too; unlocking that leaves just the shape locked.
 struct Flags {
     hide: bool,
     /// All its shapes have a lock of their own.
     own_lock: bool,
-    /// A shape is locked by its layer or its text, so the group could not be moved. An instance does not see either: it is locked.
-    held: bool,
+    /// One of its shapes is locked, by itself, its layer or its text.
+    any_lock: bool,
 }
 
 impl Flags {
     fn move_to(&self, i: &mut PartInstance, part: &mut PartDef) {
         i.hide = self.hide;
-        i.lock = self.own_lock || self.held;
+        i.lock = self.any_lock;
         for l in &mut part.loops {
             l.hide &= !self.hide;
             l.lock &= !self.own_lock;
@@ -160,8 +161,8 @@ fn find(d: &ProjectData) -> Vec<Old> {
                 flags: Flags {
                     hide: v.iter().all(|l| l.hide),
                     own_lock: v.iter().all(|l| l.lock),
-                    held: v.iter().any(|l| {
-                        d.layer_locked(d.layer_of(l))
+                    any_lock: v.iter().any(|l| {
+                        d.shape_locked(l)
                             || l.grp.and_then(|g| by_id.get(&g)).is_some_and(|g| g.locked)
                     }),
                 },

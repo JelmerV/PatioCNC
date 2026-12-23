@@ -229,9 +229,9 @@ you trust it on your machine.
   moves the start of a pass, and a pass that starts inside a tab no longer plunges to full depth there. Programs with tabs and a
   finishing pass, or with a manual tab over the start of a pass or manual tabs and the spiral entry, change; others are the same.
 - **A lead-in over a holding tab no longer cuts down sideways into the stock.** With *Lead-in* and tabs on a profile, and a tab over
-  the start of the path (a tab placed by hand there), every pass from the second one below the tab's top moved back to the start of the
-  lead diagonally down, into stock that was not cut yet and deeper than one pass. It now moves back at the height of the tab's top.
-  Only programs with a lead-in and a tab over the start change.
+  the start of the path (one placed by hand there, or an automatic one with a finishing pass), every pass from the second one below
+  the tab's top moved back to the start of the lead diagonally down, into stock that was not cut yet: up to several passes deep. It
+  now moves back at the height of the tab's top. Only programs with a lead-in and a tab over the start change.
 - **3D relief finishing goes down no faster than the plunge feed.** The finishing and detail lines ran at the cutting feed on every
   slope, so on a steep one the ball went down several times faster than its plunge feed. Such a move is now slowed, as V-carve and
   Flute already do; level and rising moves keep the cutting feed. The path is the same. The two relief samples take about 1 % and

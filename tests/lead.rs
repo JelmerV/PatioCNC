@@ -162,3 +162,40 @@ fn a_lead_over_a_tab_never_goes_down_sideways_into_the_stock() {
         );
     }
 }
+
+/// Automatic tabs can lie over the start too: with a finishing pass they are spaced along the to-size path, and the depth passes' path
+/// may start at another corner than that one.
+#[test]
+fn a_lead_over_an_automatic_tab_never_goes_down_sideways_into_the_stock() {
+    let mut p = load_project(&sample()).unwrap();
+    // a star with ten corners
+    let star: Vec<[f64; 2]> = (0..10)
+        .map(|k| {
+            let r = if k % 2 == 0 { 35.0 } else { 18.0 };
+            let a = f64::from(k) * std::f64::consts::PI / 5.0;
+            [60.0 + r * a.sin(), 60.0 + r * a.cos()]
+        })
+        .collect();
+    p.data.loops = vec![shapes::new_poly(&star, true, None).unwrap()];
+    p.data.ops.clear();
+    patiocnc_core::ids::normalize(&mut p.data);
+    let sel = [p.data.loops[0].id].into_iter().collect();
+    let kind = patiocnc_core::opkind::OpKind::Outside;
+    shapes::add_operation(&mut p.data, &sel, kind);
+    let o = &mut p.data.ops[0].p;
+    (o.kind, o.depth, o.pass_depth) = (kind, 9.0, Some(1.5));
+    (o.ramp, o.helix, o.lead) = (false, false, Some(3.0));
+    (o.tabs, o.tab_n, o.tab_h, o.tab_w) = (true, Some(8.0), Some(6.0), Some(8.0));
+    (o.w_leave, o.f_pass) = (Some(1.0), Some(0.0));
+    let out = generate(&p.data, Units::Metric).unwrap();
+    assert!(!out.tab_marks.is_empty());
+    let r = patiocnc_core::replay::replay(&out.lines, &p.data);
+    for m in r.moves.iter().filter(|m| m.cut) {
+        assert!(
+            (m.from[0] - m.to[0]).hypot(m.from[1] - m.to[1]) < 1e-6 || m.to[2] > m.from[2] - 1e-6,
+            "from {:?} down to {:?}",
+            m.from,
+            m.to
+        );
+    }
+}

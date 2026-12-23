@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { box, turn } from '../website/gallery/iris-box/box.mjs';
+import { box, DEFAULTS, turn } from '../website/gallery/iris-box/box.mjs';
 import { files } from '../website/gallery/iris-box/files.mjs';
 import { STEPS } from '../website/gallery/iris-box/project.mjs';
 import { zip } from '../website/gallery/iris-box/zip.mjs';
@@ -105,6 +105,8 @@ test('nonsense is refused with a reason', () => {
   assert.throws(() => box({ opening: 20 }), /between 50 and 160/);
   assert.throws(() => box({ opening: 'x' }), /between/);
   assert.throws(() => box({ blades: 7 }), /6, 8 or 10/);
+  // what the page gets for an emptied field, or for "5,8" typed where the browser wants a point: never a box of the example's size
+  for (const k of Object.keys(DEFAULTS)) assert.throws(() => box({ [k]: '' }), /between|Choose/, k);
   assert.throws(() => box({ thick: 15, thin: 8 }), /under the grooves/);
   assert.equal(box({ thin: '5,8' }).options.thin, 5.8);
 });

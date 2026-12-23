@@ -29,7 +29,8 @@ const slot = (x1, x2, y, r, n = 24) => [
 export function options(given = {}) {
   const o = {};
   for (const [k, d] of Object.entries(DEFAULTS)) {
-    o[k] = given[k] === undefined || given[k] === '' ? d : Number(String(given[k]).replace(',', '.'));
+    // an empty field is refused below, not filled in: a browser hands over '' for a number it cannot read
+    o[k] = given[k] === undefined ? d : Number(String(given[k]).replace(',', '.'));
     const lim = LIMITS[k];
     if (lim && !(o[k] >= lim[0] && o[k] <= lim[1])) throw new Error(`${NAMES[k]} must be between ${lim[0]} and ${lim[1]} mm.`);
   }

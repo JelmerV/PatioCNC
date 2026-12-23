@@ -4,14 +4,18 @@
 //! where the instance puts them), and that document takes the place of the project while the editor is open, so every drawing,
 //! selection, node, offset, combine and delete tool works on the Part unchanged. The project waits in [`PartEditCtx`] and the rest
 //! of the drawing, the other instances of the Part included, is drawn dimmed around it from `parts::session_ghosts`, so the siblings
-//! follow every change. *Done* (or Esc, or leaving Design, saving, opening) writes the Part back as one undo step,
+//! follow every change. *Done* (or Esc, or leaving Design, saving, exporting, opening) writes the Part back as one undo step,
 //! "Edit part <name>".
-use super::{App, Document, Step};
+//!
+//! The toolpath is always the whole job's: while the editor is open it is made from [`App::whole_job`], the project as Done would
+//! leave it, never from the editor's own document, which holds one Part.
+use super::{App, Changed, Document, Step};
 use patiocnc_core::i18n::{tr_f, tr_n};
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::model::LoopData;
+use patiocnc_core::model::{LoopData, ProjectData};
 use patiocnc_core::parts;
 use patiocnc_core::selection::Selection;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -22,10 +26,84 @@ pub struct PartEditCtx {
     pub instance: ObjectId,
     pub name: String,
     pub main: Document,
+    /// The edit version the editor's document started with: at any other the Part has been edited (or edited and undone).
+    opened: u64,
+    /// The Part as the editor opened it, to see what Done has to write back.
+    start: Arc<ProjectData>,
     pub ghosts: Option<(u64, Arc<Vec<LoopData>>)>,
 }
 
+impl PartEditCtx {
+    /// The project as Done would leave it now, with the editor's document `session` written back by the same commands. When the
+    /// Part is refused it stays as it was, as it does on Done.
+    pub fn whole_job(&self, session: &Document) -> Cow<'_, ProjectData> {
+        let main = self.main.data();
+        let edited = part_edited(&self.start, session.data());
+        if !edited && !library_changed(main, session.data()) {
+            return Cow::Borrowed(main);
+        }
+        let mut done = self.main.session(main.clone());
+        take_library(&mut done, session);
+        if edited {
+            // refused: `done` is unchanged
+            let _ = patiocnc_core::commands::parts::commit_session(
+                &mut done,
+                self.instance,
+                &self.name,
+                session.data(),
+            );
+        }
+        Cow::Owned(done.data().clone())
+    }
+}
+
+/// Whether the editor holds anything Done writes back (`parts::commit_session`). The undo steps do not tell: a change in the tool
+/// library drops the steps that chose a cutter, while their edits stay. An untouched Part is not written: taken there and back, a
+/// turned shape could end up 1/1000 mm away. An operation whose cutter was deleted is no edit: the project moves it itself.
+fn part_edited(start: &ProjectData, now: &ProjectData) -> bool {
+    let ops_edited = || {
+        let mut ops = start.ops.clone();
+        patiocnc_core::toollib::reassign_missing(&mut ops, &now.tools);
+        ops != now.ops
+    };
+    start.loops != now.loops
+        || start.groups != now.groups
+        || start.layers != now.layers
+        || start.active_layer != now.active_layer
+        || (start.ops != now.ops && ops_edited())
+}
+
+fn library_changed(main: &ProjectData, session: &ProjectData) -> bool {
+    main.tools != session.tools || main.machine != session.machine
+}
+
+/// The tool library and the machine list write to the document on screen. With the Part editor open that is `session`, so the
+/// project takes its cutters and machine over: before the Part, whose operations may use a cutter the project does not have yet.
+fn take_library(project: &mut Document, session: &Document) {
+    let (to, from) = (project.data(), session.data());
+    let machine = from
+        .machine
+        .as_ref()
+        .filter(|m| to.machine.as_ref() != Some(m));
+    let (new_tools, dirty) = (to.tools != from.tools, session.dirty());
+    if new_tools {
+        project.sync_tools(from.tools.clone(), dirty);
+    }
+    if let Some(m) = machine {
+        project.sync_machine(m, None, dirty);
+    }
+}
+
 impl App {
+    /// The project every program, check and time is made from: the document, or with the Part editor open the whole project
+    /// with the Part as edited so far.
+    pub fn whole_job(&self) -> Cow<'_, ProjectData> {
+        match &self.canvas.part_edit {
+            Some(c) => c.whole_job(&self.doc),
+            None => Cow::Borrowed(self.doc.data()),
+        }
+    }
+
     /// The in-place Part editor is open.
     pub fn part_editing(&self) -> bool {
         self.canvas.part_edit.is_some()
@@ -77,6 +155,8 @@ impl App {
                 .unwrap_or_default(),
         );
         self.close_tool_windows();
+        // the export window lists the files of the project, not of a Part: opened again, it closes the editor
+        self.ui.win.export = false;
         self.canvas.drag = super::Drag::None;
         self.canvas.rotate_mode = false;
         self.canvas.leave_node_edit();
@@ -90,6 +170,8 @@ impl App {
             instance: inst,
             name,
             main,
+            opened: self.doc.edit_ver(),
+            start: self.doc.edit_snapshot(),
             ghosts: None,
         }));
     }
@@ -104,6 +186,8 @@ impl App {
             instance,
             name,
             main,
+            opened,
+            start,
             ..
         } = *ctx;
         self.canvas.leave_node_edit();
@@ -117,7 +201,8 @@ impl App {
         session.end_continuous();
         crate::usage::gestures_ended(session.take_gestures_ended());
         self.doc.follow(&session);
-        if session.history().undo_len() != 0 {
+        take_library(&mut self.doc, &session);
+        if part_edited(&start, session.data()) {
             let sub = session.data().clone();
             let r = patiocnc_core::commands::parts::commit_session(
                 &mut self.doc,
@@ -125,7 +210,22 @@ impl App {
                 &name,
                 &sub,
             );
+            let refused = r.as_ref().err().map(|e| e.to_string());
             self.command(r);
+            if let Some(e) = refused {
+                self.say(
+                    super::Level::Error,
+                    tr_f("The part was not changed: {e}", &[("e", &e)]),
+                );
+            }
+        }
+        // the program is asked for again even when nothing was written back: an edit undone, or one the Part does not keep (the
+        // stock, a live array), leaves no step here
+        if session.edit_ver() != opened {
+            self.after_edit(&Changed {
+                drawing: true,
+                rest: true,
+            });
         }
         let keep = self.doc.data().instances.iter().any(|i| i.id == instance);
         self.doc.set_selection(if keep {

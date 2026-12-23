@@ -1,20 +1,23 @@
 //! Nest on the stock: packs the selected objects onto the stock to use less material, starting from the lower left corner. A
 //! group, a placed text, a linked feature and a placed Part move as one part ([`super::align::units`]). By their outlines
-//! (largest first; a part may go beside or inside another, and into a hole cut right through a part), or in rows of boxes.
-//! Parts keep the gap's distance from each other and from the clamps; a part that does not fit stays where it is, and is
-//! said so. The window stays open after Apply, to go again.
+//! (a part may go beside or inside another, and into a hole cut right through a part), or in rows of boxes. Parts keep the
+//! gap's distance from each other, from the clamps and from the shapes that are not selected. A part that
+//! does not fit stays where it is, or goes beside the stock when a nested part takes that place; a note says so. The window
+//! stays open after Apply, to go again.
 use super::{
     Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId, ToolNote, Typed,
     TypedTool, Unavailable,
 };
 use crate::commands::modify::Placement;
 use crate::i18n::{n_, tr, tr_n};
-use crate::ids::ObjectId;
+use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData};
 use crate::opkind::OpKind;
+use crate::selection::Selection;
 use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Values, When};
 use crate::workflow::StepOf;
-use crate::{nest, parts, shapes};
+use crate::{expand, nest, parts, shapes};
+use std::collections::{BTreeMap, HashMap};
 
 pub const ID: ToolId = ToolId("nest");
 
@@ -24,6 +27,7 @@ pub const NO_ROOM: &str = "nest.no_room";
 pub const NO_TURNING: &str = "nest.no_turning";
 pub const NONE_FITS: &str = "nest.none_fits";
 pub const LEFT_OUT: &str = "nest.left_out";
+pub const PUT_ASIDE: &str = "nest.put_aside";
 
 /// Field keys of the form.
 pub const GAP: &str = "gap";
@@ -32,8 +36,14 @@ pub const OUTLINES: &str = "outlines";
 pub const HOLES: &str = "holes";
 pub const TURN: &str = "turn";
 pub const STEP: &str = "step";
-/// [`STEP`] choices: no turning, or turning in steps of 90, 45 or 15 degrees.
+pub const CLEAR: &str = "clear";
+pub const SEARCH: &str = "search";
+/// [`SEARCH`] choices.
+pub const QUICK: &str = "quick";
+pub const THOROUGH: &str = "thorough";
+/// [`STEP`] choices: no turning, or turning in steps of 180, 90, 45 or 15 degrees.
 pub const STEP_NONE: &str = "none";
+pub const STEP_180: &str = "180";
 pub const STEP_90: &str = "90";
 pub const STEP_45: &str = "45";
 pub const STEP_15: &str = "15";
@@ -43,6 +53,13 @@ const STEPS: &[Choice] = &[
         key: STEP_NONE,
         label: n_("None"),
         tip: Some(n_("The parts keep their orientation")),
+    },
+    Choice {
+        key: STEP_180,
+        label: n_("180°"),
+        tip: Some(n_(
+            "Half turns only: the grain of the wood keeps its direction in every part",
+        )),
     },
     Choice {
         key: STEP_90,
@@ -60,6 +77,24 @@ const STEPS: &[Choice] = &[
         tip: Some(n_("Finer steps fit better and take longer")),
     },
 ];
+
+const SEARCHES: &[Choice] = &[
+    Choice {
+        key: QUICK,
+        label: n_("Quick"),
+        tip: None,
+    },
+    Choice {
+        key: THOROUGH,
+        label: n_("Thorough"),
+        tip: Some(n_(
+            "Tries many more layouts: every change of a value takes longer",
+        )),
+    },
+];
+
+/// The least distance between the parts put beside the stock, mm.
+const ASIDE_GAP: f64 = 10.0;
 
 const SPACE: FieldKind = FieldKind::Length {
     min: 0.0,
@@ -101,7 +136,7 @@ const FIELDS: &[FieldSpec] = &[
         key: HOLES,
         label: n_("Use the holes in parts"),
         tip: Some(n_(
-            "Other parts may go into a hole that is cut right through a part (an Inside profile as deep as the stock is thick). Holes that are only pocketed or engraved are never used.",
+            "Other parts may go into a hole that is cut right through a part (a profile as deep as the stock is thick). Holes that are only pocketed or engraved are never used.",
         )),
         kind: FieldKind::Bool,
         default: DefaultValue::Bool(true),
@@ -124,6 +159,27 @@ const FIELDS: &[FieldSpec] = &[
         },
     },
     FieldSpec {
+        key: SEARCH,
+        label: n_("Search"),
+        tip: Some(n_("How long to look for a layout that uses less material")),
+        kind: FieldKind::Choice(SEARCHES),
+        default: DefaultValue::Choice(QUICK),
+        when: When::Flag {
+            key: OUTLINES,
+            is: true,
+        },
+    },
+    FieldSpec {
+        key: CLEAR,
+        label: n_("Keep clear of the other shapes"),
+        tip: Some(n_(
+            "Parts keep the gap from shapes that are not selected. Off: they may go on top of them.",
+        )),
+        kind: FieldKind::Bool,
+        default: DefaultValue::Bool(true),
+        when: When::Always,
+    },
+    FieldSpec {
         key: TURN,
         label: n_("Allow turning by 90°"),
         tip: None,
@@ -141,7 +197,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     name: n_("Nest on the stock…"),
     title: n_("Nest on the stock"),
     help: n_(
-        "Packs the selected shapes onto the stock to use less material, starting from the lower left corner: by their outlines (largest first, a part may go into the space beside or inside another), or in rows of boxes, tallest first. A group or a placed text moves as one part. Leave a gap at least as wide as the cutter. Parts keep the gap's distance from the clamps. Parts that do not fit stay where they are. Holes cut right through a part (an Inside profile as deep as the stock) can take other parts.",
+        "Packs the selected shapes onto the stock to use less material, starting from the lower left corner: by their outlines (a part may go into the space beside or inside another), or in rows of boxes, tallest first. A group or a placed text moves as one part: group a part with its holes first. Leave a gap at least as wide as the cutter. Parts keep the gap's distance from the clamps and from shapes that are not selected. Parts that do not fit stay where they are, or go beside the stock when their place is taken. Holes cut right through a part (a profile as deep as the stock) can take other parts.",
     ),
     needs: n_("Select the shapes to nest first"),
     palette: "pack layout",
@@ -169,6 +225,10 @@ pub struct Params {
     pub holes: bool,
     /// The angles a part may take, degrees: `[0.0]` when it keeps its orientation.
     pub angles: Vec<f64>,
+    /// Keep the gap from the shapes that are not nested.
+    pub clear: bool,
+    /// By outlines: how long to look for a tighter layout.
+    pub effort: nest::Effort,
 }
 
 pub struct Nest;
@@ -189,6 +249,7 @@ impl TypedTool for Nest {
         let outlines = flag(OUTLINES)?;
         let angles = if outlines {
             let step = match v.choice(STEP).ok_or_else(|| missing(STEP))? {
+                STEP_180 => 180.0,
                 STEP_45 => 45.0,
                 STEP_15 => 15.0,
                 STEP_90 => 90.0,
@@ -206,6 +267,11 @@ impl TypedTool for Nest {
             outlines,
             holes: outlines && flag(HOLES)?,
             angles,
+            clear: flag(CLEAR)?,
+            effort: match v.choice(SEARCH) {
+                Some(THOROUGH) => nest::Effort::Thorough,
+                _ => nest::Effort::Quick,
+            },
         })
     }
 
@@ -272,12 +338,23 @@ fn unit_shapes(d: &ProjectData, u: &[ObjectId]) -> Vec<LoopData> {
 }
 
 /// A unit as the outline nester sees it. Each closed shape is an outline, a hole or an island by how many other closed shapes
-/// of the unit hold it (none: an outline; odd: a hole; even: an island in a hole). Only a hole cut right through (an Inside
-/// profile as deep as the stock is thick) can take another part, and only with `holes`; an open shape stands in as its box.
+/// of the unit hold it (none: an outline; odd: a hole; even: an island in a hole). Only a hole cut right through can take
+/// another part, and only with `holes`: with an Inside profile as deep as the stock is thick, or an Outside one that cuts the
+/// outline around the hole as well (it cuts what lies inside a shape as its hole). An open shape stands in as its box.
 pub fn part_of_unit(d: &ProjectData, ls: &[LoopData], holes: bool) -> nest::Part {
     let closed: Vec<usize> = (0..ls.len())
         .filter(|&k| ls[k].closed() && ls[k].pts.len() >= 6)
         .collect();
+    let holders = |k: usize, p0: [f64; 2], op: Option<OperationId>| {
+        closed
+            .iter()
+            .filter(|&&j| {
+                j != k
+                    && op.is_none_or(|o| ls[j].uses_operation(o))
+                    && shapes::point_in_loop(&ls[j], p0)
+            })
+            .count()
+    };
     let mut part = nest::Part::default();
     for (k, l) in ls.iter().enumerate() {
         if !closed.contains(&k) {
@@ -290,17 +367,18 @@ pub fn part_of_unit(d: &ProjectData, ls: &[LoopData], holes: bool) -> nest::Part
         let Some(&p0) = poly.first() else {
             continue;
         };
-        let depth = closed
-            .iter()
-            .filter(|&&j| j != k && shapes::point_in_loop(&ls[j], p0))
-            .count();
+        let depth = holders(k, p0, None);
         if depth == 0 {
             part.outline.push(poly);
         } else if depth % 2 == 1 {
             let through = holes
                 && d.ops.iter().any(|o| {
                     l.uses_operation(o.id)
-                        && o.p.kind == OpKind::Inside
+                        && match o.p.kind {
+                            OpKind::Inside => true,
+                            OpKind::Outside => holders(k, p0, Some(o.id)) % 2 == 1,
+                            _ => false,
+                        }
                         && o.p.effective_depth(d.stock.t) >= d.stock.t - 1e-6
                 });
             if through {
@@ -329,6 +407,66 @@ fn centred(part: nest::Part, b: [f64; 4]) -> nest::Part {
     }
 }
 
+/// What is on the stock besides `units`, as it is cut: the other shapes, grouped as they move, and the copies of live arrays and
+/// the shapes of placed Parts among them. The copies of a nested shape are left out, as they go where it goes.
+fn others(d: &ProjectData, units: &[Vec<ObjectId>], holes: bool) -> Vec<nest::Part> {
+    let nested: Selection = units.iter().flatten().copied().collect();
+    let rest: Selection = d
+        .loops
+        .iter()
+        .map(|l| l.id)
+        .chain(d.instances.iter().map(|i| i.id))
+        .filter(|id| !nested.contains(id))
+        .collect();
+    let unit_of: HashMap<ObjectId, usize> = super::align::units(d, &rest)
+        .into_iter()
+        .enumerate()
+        .flat_map(|(k, u)| u.into_iter().map(move |id| (id, k)))
+        .collect();
+    let cut = expand::for_cutting(d);
+    let mut found: BTreeMap<(usize, Option<expand::CellId>), Vec<LoopData>> = BTreeMap::new();
+    for (l, from) in cut.data.loops.iter().zip(&cut.provenance) {
+        if let Some(&k) = unit_of.get(&from.instance.unwrap_or(from.shape)) {
+            found.entry((k, from.cell)).or_default().push(l.clone());
+        }
+    }
+    found
+        .into_values()
+        .map(|ls| part_of_unit(d, &ls, holes))
+        .collect()
+}
+
+/// Where the units `left_out` go that are in the way of the nested ones (`taken`, boxes): in a row to the right of the stock and
+/// of everything there. The others stay where they are.
+fn aside(
+    d: &ProjectData,
+    boxes: &[[f64; 4]],
+    left_out: &[usize],
+    taken: &[[f64; 4]],
+    gap: f64,
+) -> Vec<(usize, [f64; 2])> {
+    let hit = |a: &[f64; 4], b: &[f64; 4]| {
+        a[0] < b[2] + gap && b[0] < a[2] + gap && a[1] < b[3] + gap && b[1] < a[3] + gap
+    };
+    let gap = gap.max(ASIDE_GAP);
+    let all = expand::for_cutting(d);
+    let mut x =
+        shapes::bbox_many(all.data.loops.iter()).map_or(d.stock.w, |b| b[2].max(d.stock.w)) + gap;
+    left_out
+        .iter()
+        .copied()
+        .filter(|&i| taken.iter().any(|t| hit(&boxes[i], t)))
+        .map(|i| {
+            let at = [x, 0.0];
+            x += boxes[i][2] - boxes[i][0] + gap;
+            (i, at)
+        })
+        .collect()
+}
+
+/// A unit (its index), the turn it takes and where the lower left corner of its box goes.
+type Put = (usize, f64, [f64; 2]);
+
 /// The placements that nest `units` on the stock of `d`, and what to say about them.
 pub fn edits(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Planned {
     let boxes: Vec<[f64; 4]> = units
@@ -346,36 +484,49 @@ pub fn edits(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Planned {
             tr("The margin leaves no room on the stock."),
         ));
     }
-    let clamps: Vec<[f64; 4]> = d
-        .clamps
-        .iter()
-        .map(|c| [c.x, c.y, c.x + c.w, c.y + c.h])
-        .collect();
+    let clamps = d.clamps.iter().map(|c| [c.x, c.y, c.x + c.w, c.y + c.h]);
+    let others = if p.clear {
+        others(d, units, p.holes)
+    } else {
+        vec![]
+    };
     // each part is turned and put so the lower left corner of its box lands on (x, y)
-    let (placed, left_out): (Vec<(usize, f64, f64, f64)>, usize) = if p.outlines {
+    let (placed, left_out): (Vec<Put>, Vec<usize>) = if p.outlines {
         let fit: Vec<nest::Part> = units
             .iter()
             .zip(&boxes)
             .map(|(u, b)| centred(part_of_unit(d, &unit_shapes(d, u), p.holes), *b))
             .collect();
-        let r = nest::nest_shapes(&fit, sheet, p.gap, &p.angles, &clamps);
+        let blocked: Vec<nest::Part> = clamps.map(nest::Part::from_box).chain(others).collect();
+        let r = nest::pack(
+            &nest::Problem {
+                parts: &fit,
+                sheet,
+                gap: p.gap,
+                angles: &p.angles,
+                blocked: &blocked,
+            },
+            p.effort,
+        );
         (
             r.placed
                 .iter()
-                .map(|q| (q.item, q.angle, q.x, q.y))
+                .map(|q| (q.item, q.angle, [q.x, q.y]))
                 .collect(),
-            r.left_out.len(),
+            r.left_out,
         )
     } else {
         let dims: Vec<(f64, f64)> = boxes.iter().map(|b| (b[2] - b[0], b[3] - b[1])).collect();
-        let turn = p.angles.len() > 1;
-        let r = nest::nest(&dims, sheet, p.gap, turn, &clamps);
+        let blocked: Vec<[f64; 4]> = clamps
+            .chain(others.iter().filter_map(nest::Part::bbox))
+            .collect();
+        let r = nest::nest(&dims, sheet, p.gap, p.angles.len() > 1, &blocked);
         (
             r.placed
                 .iter()
-                .map(|q| (q.item, if q.turned { 90.0 } else { 0.0 }, q.x, q.y))
+                .map(|q| (q.item, if q.turned { 90.0 } else { 0.0 }, [q.x, q.y]))
                 .collect(),
-            r.left_out.len(),
+            r.left_out,
         )
     };
     if placed.is_empty() {
@@ -384,29 +535,49 @@ pub fn edits(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Planned {
             tr("None of the shapes fits on the stock. Try a smaller gap or margin, or allow turning."),
         ));
     }
-    let edits = placed
-        .into_iter()
-        .map(|(item, angle, x, y)| {
-            PlanEdit::Place(Placement {
-                unit: units[item].iter().copied().collect(),
-                bbox: boxes[item],
-                angle,
-                at: [x, y],
-            })
-        })
-        .collect();
-    let notes = if left_out > 0 {
-        vec![ToolNote::warning(
-            LEFT_OUT,
-            tr_n(
-                left_out as u64,
-                "{n} shape did not fit and was left where it was: allow turning, or use a smaller gap or margin.",
-                "{n} shapes did not fit and were left where they were: allow turning, or use a smaller gap or margin.",
-            ),
-        )]
-    } else {
-        vec![]
+    let place = |item: usize, angle: f64, at: [f64; 2]| Placement {
+        unit: units[item].iter().copied().collect(),
+        bbox: boxes[item],
+        angle,
+        at,
     };
+    let mut moves: Vec<Placement> = placed
+        .into_iter()
+        .map(|(item, angle, at)| place(item, angle, at))
+        .collect();
+    let mut notes = vec![];
+    if !left_out.is_empty() {
+        let mut nested = d.clone();
+        crate::commands::modify::place(&mut nested, &moves);
+        let taken: Vec<[f64; 4]> = moves
+            .iter()
+            .filter_map(|m| parts::selection_bbox(&nested, &m.unit))
+            .collect();
+        let aside = aside(&nested, &boxes, &left_out, &taken, p.gap.max(0.0));
+        let (put, stay) = (aside.len() as u64, (left_out.len() - aside.len()) as u64);
+        moves.extend(aside.into_iter().map(|(i, at)| place(i, 0.0, at)));
+        if stay > 0 {
+            notes.push(ToolNote::warning(
+                LEFT_OUT,
+                tr_n(
+                    stay,
+                    "{n} shape did not fit and was left where it was: allow turning, or use a smaller gap or margin.",
+                    "{n} shapes did not fit and were left where they were: allow turning, or use a smaller gap or margin.",
+                ),
+            ));
+        }
+        if put > 0 {
+            notes.push(ToolNote::warning(
+                PUT_ASIDE,
+                tr_n(
+                    put,
+                    "{n} shape did not fit and goes beside the stock, as a nested shape takes its place.",
+                    "{n} shapes did not fit and go beside the stock, as nested shapes take their places.",
+                ),
+            ));
+        }
+    }
+    let edits = moves.into_iter().map(PlanEdit::Place).collect();
     Planned {
         label: Some(n_("Nest shapes")),
         ..Planned::keep(edits, notes)

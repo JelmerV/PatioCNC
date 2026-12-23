@@ -10,6 +10,8 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 Found by a systematic search with an independent replay of the G-code. Nothing here has been cut on a machine: the first program
 with such an operation deserves an air cut.
 
+- **3D relief:** where the roughing did not go, the finishing and detail lines first go down in steps of the tool's own pass depth. A small
+  ball no longer plunges to full depth in solid wood beside the model.
 - **Tool changes and pauses:** after a tool change by hand or a pause the program lifts to the safe height before anything else, and
   the next move gives both X and Y.
 - **Finishing pass:** a slot or neck that only the finishing pass fits in is cut in the depth passes, no longer at full depth in one go.

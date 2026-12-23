@@ -1,7 +1,7 @@
 //! What the toolpath hunt found and was fixed: each test cuts the smallest job that went wrong, on a height map of its own.
 use patiocnc_core::checks::{self, Kind};
 use patiocnc_core::ids::OperationId;
-use patiocnc_core::model::{Hatch, Machine, Operation, TabPt, Tool};
+use patiocnc_core::model::{Hatch, Machine, Operation, Relief, TabPt, Tool};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::post::Dialect;
 use patiocnc_core::role::ToolRole;
@@ -708,6 +708,57 @@ fn a_change_to_a_pen_asks_to_stop_a_spindle_run_by_hand() {
 fn cut_loose(d: &ProjectData) -> bool {
     let o = generate(d, Units::Metric).unwrap();
     checks::run(d, &o).iter().any(|c| c.kind == Kind::CutLoose)
+}
+
+fn base64(b: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in b.chunks(3) {
+        let n = (0..3).fold(0u32, |n, k| n << 8 | u32::from(*c.get(k).unwrap_or(&0)));
+        for k in 0..4 {
+            out.push(if k > c.len() {
+                '='
+            } else {
+                char::from(A[(n >> (18 - 6 * k) & 63) as usize])
+            });
+        }
+    }
+    out
+}
+
+/// The finishing lines of a relief run past the roughing's outermost lines, and into channels its cutter does not fit.
+#[test]
+fn a_relief_is_finished_in_steps_where_the_roughing_did_not_go() {
+    let mut d = shapes::blank_project().data;
+    (d.stock.w, d.stock.h, d.stock.t) = (70.0, 70.0, 18.0);
+    // a block with a channel 5 mm wide across it, on 0.5 mm cells
+    let n = 80usize;
+    let low = |j: usize| !(6..74).contains(&j) || (35..45).contains(&j);
+    let hm: Vec<u8> = (0..n * n)
+        .flat_map(|k| if low(k / n) { [0, 0] } else { [255, 255] })
+        .collect();
+    d.relief = Some(Relief {
+        name: "channel".into(),
+        nx: n,
+        ny: n,
+        res: 0.5,
+        zmax: 8.0,
+        x: 15.0,
+        y: 15.0,
+        scale: 1.0,
+        edge: false,
+        hm: base64(&hm).into(),
+    });
+    d.ops.clear();
+    d.tools.clear();
+    d.tools.push(mill("flat", 6.0, 2.0, 0.0));
+    add(&mut d, 1, OpKind::Relief, mill("ball", 3.0, 1.0, 0.0), 8.0);
+    let flat = d.tools[0].id.clone();
+    let p = &mut d.ops[0].p;
+    (p.tool2, p.d_man) = (Some(flat), false);
+    // a layer of the roughing and what it leaves is the most a line may meet
+    let worst = deepest(&d);
+    assert!(worst < 2.0 + 0.3 + 0.3, "{worst} mm at once");
 }
 
 /// Tabs placed by hand hold only the part they are on, and what the cutter does not fit between.

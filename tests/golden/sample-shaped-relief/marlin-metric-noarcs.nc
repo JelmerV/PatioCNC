@@ -14,7 +14,7 @@
 ; resume', 'Start the spindle at 18000 rpm, then resume', 'Stop the
 ; spindle, then resume'. Resume it when you are ready; the spindle
 ; starts again by itself.
-; Cutting:                Down to Z -6 mm. 8450 mm of cutting, about 10 min 28 s in all.
+; Cutting:                Down to Z -6 mm. 8717 mm of cutting, about 10 min 52 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)
 ; Stock 90 x 90 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface
@@ -1686,6 +1686,26 @@ G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 1: relief, finishing, Ball nose 6.35 mm, lines 1.2 mm apart
 G0 X9.3 Y9.3
+; Pass 5
+G1 Z-1.987 F600
+G1 X12.473 F2400
+G1 X14.06 Z-2.186
+G1 X75.94 Z-2.185
+G1 X76.733 Z-2.177
+G1 X77.527 Z-2.064
+G1 X80.7
+G1 Z-4.024 F600
+G1 X74.353 Z-4.025 F2400
+G1 X73.56 Z-4.137
+G1 X72.767 Z-4.145
+G1 X18.027 Z-4.147
+G1 X17.233 Z-4.146
+G1 X15.647 Z-3.951
+G1 X9.3 Z-3.947
+G1 Z-5.907 F600
+G1 X14.853 Z-5.909 F2400
+G0 Z5
+G0 X9.3
 G0 Z1
 ; Pass 5
 G1 Z-6 F600
@@ -4454,9 +4474,16 @@ G1 X13.1 Z-5.227 F752
 G1 X12.7 Z-5.873 F705.7
 G1 X12.5 Z-6 F1118.4
 G1 X9.3 F2400
+G0 Z1
+G0 X35.729 Y52.5
 ; Pass 41
-G1 Y52.5
-G1 X12.5
+G1 Z-5.764 F600
+G1 X38.9 F2400
+G0 Z1
+G0 X9.3
+; Pass 41
+G1 Z-6 F600
+G1 X12.5 F2400
 G1 X12.7 Z-5.873
 G1 X13.1 Z-5.227
 G1 X13.5 Z-4.697
@@ -5855,9 +5882,24 @@ G1 X19.1 Z-5.734 F842.9
 G1 X18.9 Z-5.895 F957.5
 G1 X18.7 Z-6 F1290
 G1 X9.3 F2400
+G0 Z1
+G0 X17.953 Y76.5
 ; Pass 61
-G1 Y76.5
-G1 X21.1
+G1 Z-5.502 F600
+G1 X18.74 Z-5.25 F2400
+G1 X19.527 Z-5.087
+G1 X22.5
+G0 Z1
+G0 X67.5
+; Pass 61
+G1 Z-5.08 F600
+G1 X70.473 F2400
+G1 X72.047 Z-5.285
+G0 Z1
+G0 X9.3
+; Pass 61
+G1 Z-6 F600
+G1 X21.1 F2400
 G1 X22.3 Z-5.412
 G1 X22.5 Z-5.328
 G1 X22.9 Z-5.131
@@ -5882,9 +5924,21 @@ G1 X67.5 Z-5.328 F1353.3
 G1 X67.7 Z-5.412 F1559.2
 G1 X68.9 Z-6 F1363.3
 G1 X80.7 F2400
+G0 Z1
+G0 X71.18 Y77.7
 ; Pass 62
-G1 Y77.7
-G1 X9.3
+G1 Z-5.766 F600
+G1 X70.387 Z-5.433 F2400
+G1 X69.593 Z-5.389
+G1 X61.66 Z-5.379
+G1 X20.407 Z-5.388
+G1 X19.613 Z-5.443
+G1 X18.82 Z-5.759 F1622.5
+G0 Z1
+G0 X80.7
+; Pass 62
+G1 Z-6 F600
+G1 X9.3 F2400
 ; Pass 63
 G1 Y78.9
 G1 X80.7

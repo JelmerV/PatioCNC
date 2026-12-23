@@ -10,9 +10,11 @@ use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::{OpKind, Setting};
 use crate::opsettings::Lines;
-use crate::relief::Piece;
 use crate::role::ToolRole;
 use crate::toolpath::note::{Note, NoteCode, Unit};
+
+mod steps;
+use steps::{Bit, Stock};
 
 /// How deep a relief operation cuts: `manual` (the depth typed in, when it is set by hand), or else the model's height at its
 /// current size (never more than the stock is thick, `stock_t`). `toolpath::relief_depth` is the same for a whole project.
@@ -44,10 +46,25 @@ struct RoughPlan {
     layers: Vec<RoughLayer>,
 }
 
-/// The finishing lines of one direction: how many there are, and the runs that cut (`relief::cut_runs`).
+/// A line of the finishing or detail tool, or the part of one that a run follows, in the direction it is cut.
+struct Line {
+    /// Cuts before it, where more stock stands in its way than the tool may take at once.
+    steps: Vec<Vec<[f64; 3]>>,
+    pts: Vec<[f64; 3]>,
+}
+
+impl Line {
+    fn bytes(&self) -> usize {
+        let pts = self.pts.len() + self.steps.iter().map(Vec::len).sum::<usize>();
+        56 + 24 * self.steps.len() + pts * std::mem::size_of::<[f64; 3]>()
+    }
+}
+
+/// The finishing lines of one direction: how many there are, and the runs that cut (`relief::cut_runs`), each part of a run with the
+/// number of its line, counted from 0.
 struct FinishSet {
     lines: usize,
-    runs: Vec<Vec<Piece>>,
+    runs: Vec<Vec<(usize, Line)>>,
 }
 
 struct FinishPlan {
@@ -61,7 +78,7 @@ struct DetailPlan {
     tool: Tool,
     shape_label: &'static str,
     step_mm: f64,
-    rows: Vec<Vec<Vec<[f64; 3]>>>,
+    rows: Vec<Vec<Line>>,
 }
 
 struct ReliefPrep {
@@ -83,6 +100,39 @@ fn follow(b: &mut PathBuilder, z0: f64, p: [f64; 3], tool: &Tool, kind: MoveKind
     b.feed(Some(to[0]), Some(to[1]), Some(to[2]), fd, kind);
 }
 
+/// The cuts before a line (`Line::steps`): there and back along it, each one down from where the last one ended.
+fn step_down(b: &mut PathBuilder, line: &Line, z0: f64, up: f64, tool: &Tool) {
+    let mut at: Option<[f64; 3]> = None;
+    for step in &line.steps {
+        let (Some(&first), Some(&last)) = (step.first(), step.last()) else {
+            continue;
+        };
+        let near = |p: [f64; 3]| at.is_some_and(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 1e-6);
+        let back = near(last) && !near(first);
+        let start = if back { last } else { first };
+        if near(start) {
+            follow(b, z0, start, tool, MoveKind::Plunge);
+        } else {
+            b.rapid(None, None, Some(up), MoveKind::Retract);
+            b.rapid(Some(start[0]), Some(start[1]), None, MoveKind::Approach);
+            b.feed(
+                None,
+                None,
+                Some(z0 + start[2]),
+                tool.plunge,
+                MoveKind::Plunge,
+            );
+        }
+        let mut cut = |p: &[f64; 3]| follow(b, z0, *p, tool, MoveKind::Relief);
+        if back {
+            step.iter().rev().skip(1).for_each(&mut cut);
+        } else {
+            step.iter().skip(1).for_each(&mut cut);
+        }
+        at = Some(if back { first } else { last });
+    }
+}
+
 impl Strategy for Relief {
     fn kinds(&self) -> &'static [OpKind] {
         &[OpKind::Relief]
@@ -91,7 +141,7 @@ impl Strategy for Relief {
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         use crate::relief::{
             cut_runs, detail_lines_cancel, dilate, finish_lines_cancel, leftover_mask_cancel,
-            Cleared, Footprint, Rough,
+            Cleared, Footprint, Piece, Rough,
         };
         let k = input.k;
         let pre = format!("Op {}: ", k + 1);
@@ -233,6 +283,17 @@ impl Strategy for Relief {
         let mut rough_plan: Option<RoughPlan> = None;
         // how far out from the model the roughing cutter's edge reaches (mm): the finishing lines must reach as far, or a ledge is left around the pocket
         let mut rough_reach = 0.0f64;
+        // what stands of the stock, for the steps down of the finishing and detail lines
+        let fine = rs.detail.as_ref().map(|d| d.tool.dia).filter(|d| *d > 0.0);
+        let mut stock = (!f_off).then(|| {
+            Stock::new(
+                &f,
+                tool.dia / 2.0,
+                fine.unwrap_or(tool.dia).min(tool.dia) / 2.0,
+            )
+        });
+        // the most the roughing leaves in the way of a line above the model: a layer and what it keeps off the surface
+        let mut ledge = 0.0f64;
         if let Some(rm) = rough_mill {
             let rt = &rm.tool;
             if !(rt.dia > 0.0 && rt.so > 0.0 && rt.feed > 0.0 && rt.plunge > 0.0 && rt.pd > 0.0) {
@@ -365,6 +426,24 @@ impl Strategy for Relief {
                     }
                     layers.push(RoughLayer { z, moves });
                 }
+                ledge = dz + leave;
+                if let Some(stock) = &mut stock {
+                    let bit = Bit { r: rr, rise: &rise };
+                    for l in &layers {
+                        if cancel.is_cancelled() {
+                            return Err(GenError::Cancelled);
+                        }
+                        let mut prev = None;
+                        for &(a, b, linked, _) in &l.moves {
+                            let [a, b] = [a, b].map(|p| [p[0], p[1], l.z]);
+                            if let Some(p) = prev.filter(|_| linked) {
+                                stock.cut(p, a, &bit);
+                            }
+                            stock.cut(a, b, &bit);
+                            prev = Some(b);
+                        }
+                    }
+                }
                 rough_plan = Some(RoughPlan {
                     tool: rt.clone(),
                     shape_label: rg.shape.label(),
@@ -448,13 +527,32 @@ impl Strategy for Relief {
             }
             // a lift costs at least the plunge back down from `hop`: a shorter way along the top is quicker crossed at the cutting feed
             let gap = hop * tool.feed / tool.plunge;
-            let sets: Vec<FinishSet> = sets
+            let rise = |rho: f64| fgeo.rise(rho);
+            let bit = Bit {
+                r: tool.dia / 2.0,
+                rise: &rise,
+            };
+            let most = tool.pd.max(ledge) + 0.05;
+            let mut line = |p: Piece| -> Result<(usize, Line), GenError> {
+                cancel.check_every(p.line, 16)?;
+                let steps = stock
+                    .as_mut()
+                    .map_or(vec![], |s| s.steps(&p.pts, &bit, tool.pd, most));
+                Ok((p.line, Line { steps, pts: p.pts }))
+            };
+            let sets = sets
                 .iter()
-                .map(|lines| FinishSet {
-                    lines: lines.len(),
-                    runs: cut_runs(lines, gap),
+                .map(|lines| {
+                    let runs = cut_runs(lines, gap)
+                        .into_iter()
+                        .map(|run| run.into_iter().map(&mut line).collect())
+                        .collect::<Result<_, GenError>>()?;
+                    Ok(FinishSet {
+                        lines: lines.len(),
+                        runs,
+                    })
                 })
-                .collect();
+                .collect::<Result<Vec<FinishSet>, GenError>>()?;
             let cuts = sets.iter().any(|s| !s.runs.is_empty());
             if cuts {
                 finish_plan = Some(FinishPlan {
@@ -550,6 +648,30 @@ impl Strategy for Relief {
                     let rows =
                         detail_lines_cancel(&f, &small, &need, step, 2 * rc, 0.01, cancel.flag())
                             .ok_or(GenError::Cancelled)?;
+                    let rise = |rho: f64| dgeo.rise(rho);
+                    let bit = Bit {
+                        r: dt.dia / 2.0,
+                        rise: &rise,
+                    };
+                    let mut lines = Vec::with_capacity(rows.len());
+                    for (ri, mut row) in rows.into_iter().enumerate() {
+                        cancel.check_every(ri, 16)?;
+                        if ri % 2 == 1 {
+                            row.reverse();
+                            row.iter_mut().for_each(|seg| seg.reverse());
+                        }
+                        lines.push(
+                            row.into_iter()
+                                .map(|pts| Line {
+                                    steps: stock.as_mut().map_or(vec![], |s| {
+                                        s.steps(&pts, &bit, dt.pd, dt.pd + 0.05)
+                                    }),
+                                    pts,
+                                })
+                                .collect(),
+                        );
+                    }
+                    let rows = lines;
                     detail_plan = Some(DetailPlan {
                         tool: dt.clone(),
                         shape_label: dgeo.shape.label(),
@@ -579,15 +701,11 @@ impl Strategy for Relief {
                 .iter()
                 .flat_map(|s| s.runs.iter())
                 .flat_map(|run| run.iter())
-                .map(|p| 32 + p.pts.len() * std::mem::size_of::<[f64; 3]>())
+                .map(|(_, l)| l.bytes())
                 .sum()
         });
         let dbytes: usize = detail_plan.as_ref().map_or(0, |dp| {
-            dp.rows
-                .iter()
-                .flat_map(|r| r.iter())
-                .map(|l| 24 + l.len() * std::mem::size_of::<[f64; 3]>())
-                .sum()
+            dp.rows.iter().flat_map(|r| r.iter()).map(Line::bytes).sum()
         });
         Ok(Prepared::new(
             notes,
@@ -689,7 +807,7 @@ impl Strategy for Relief {
             tools.set(ToolRole::Main, tool.clone(), None);
             let est: usize = (fin.sets.iter().flat_map(|s| s.runs.iter()))
                 .flat_map(|run| run.iter())
-                .map(|p| p.pts.len())
+                .map(|(_, l)| l.pts.len())
                 .sum();
             b.items.reserve(est + 8);
             b.tool(ToolRole::Main, sz);
@@ -711,13 +829,14 @@ impl Strategy for Relief {
                     ));
                 }
                 for run in &set.runs {
-                    for (pi, piece) in run.iter().enumerate() {
-                        cancel.check_every(piece.line, 64)?;
-                        b.pn = layers + nlines + piece.line as u32 + 1;
+                    for (pi, (li, piece)) in run.iter().enumerate() {
+                        cancel.check_every(*li, 64)?;
+                        b.pn = layers + nlines + *li as u32 + 1;
                         let a = piece.pts[0];
-                        if pi == 0 {
-                            // the start of a run: up, across to it, down
-                            let up = if first { sz } else { z0 + hop };
+                        let up = if first { sz } else { z0 + hop };
+                        step_down(&mut b, piece, z0, up, tool);
+                        if pi == 0 || !piece.steps.is_empty() {
+                            // the start of a run, or back to the start of a line after the cuts before it: up, across to it, down
                             b.rapid(None, None, Some(up), MoveKind::Retract);
                             b.rapid(Some(a[0]), Some(a[1]), None, MoveKind::Approach);
                             b.rapid(None, None, Some(z0 + hop), MoveKind::Approach);
@@ -741,13 +860,15 @@ impl Strategy for Relief {
             #[allow(clippy::too_many_arguments)]
             fn emit_det(
                 b: &mut PathBuilder,
-                mut iter: impl Iterator<Item = [f64; 3]>,
+                line: &Line,
                 first: &mut bool,
                 z0: f64,
                 sz: f64,
                 hop: f64,
                 dt: &Tool,
             ) {
+                step_down(b, line, z0, if *first { sz } else { z0 + hop }, dt);
+                let mut iter = line.pts.iter().copied();
                 if let Some(a) = iter.next() {
                     b.rapid(
                         None,
@@ -779,26 +900,10 @@ impl Strategy for Relief {
             let mut first = true;
             for (ri, row) in det.rows.iter().enumerate() {
                 cancel.check_every(ri, 64)?;
-                if ri % 2 == 1 {
-                    for seg in row.iter().rev() {
-                        n += 1;
-                        b.pn = layers + nlines + n;
-                        emit_det(
-                            &mut b,
-                            seg.iter().rev().copied(),
-                            &mut first,
-                            z0,
-                            sz,
-                            hop,
-                            dt,
-                        );
-                    }
-                } else {
-                    for seg in row.iter() {
-                        n += 1;
-                        b.pn = layers + nlines + n;
-                        emit_det(&mut b, seg.iter().copied(), &mut first, z0, sz, hop, dt);
-                    }
+                for line in row {
+                    n += 1;
+                    b.pn = layers + nlines + n;
+                    emit_det(&mut b, line, &mut first, z0, sz, hop, dt);
                 }
             }
             b.rapid(None, None, Some(sz), MoveKind::Retract);

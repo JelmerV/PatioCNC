@@ -57,7 +57,7 @@ starts for the CLI: under it that test rebuilt the CLI with the other setting an
 - **Those tests spend their time in polygon clipping.** `perf` puts 64 % of the cache test, 30 % of `golden_examples` and
   69 % of a card audit in the `i_overlay` split solver. It is generic code, compiled into the core at the core's
   optimisation level, so optimising the dependencies harder does not reach it. The card audit generates the toolpaths of
-  every card to check a layout.
+  every card to check a layout (since then [once instead of twice](#the-card-audit-works-each-toolpath-out-once)).
 - **On GitHub, two jobs held the run**: Linux core (median 390 s: build 158 s, tests 200 s) and Linux gui (255 s: build
   120 s, tests 94 s), over the 16 green runs that came before this change, pushes to `main` and pull requests together
   (run median 408 s, range 347 to 628 s). The GUI job waited
@@ -142,6 +142,44 @@ The split costs about five more runner minutes a run, because five jobs compile 
 `scripts/agent-setup.sh` downloads the release binary (2 s) instead of compiling it (221 s on this host), and
 still compiles it where no binary exists for the platform.
 
+### The card audit works each toolpath out once
+
+Done after the changes above, on the same host, at `6ed550b` (`main` with those changes).
+`cargo test -p patiocnc-gui audit::operation_cards -- --test-threads=1` with nothing else running, two runs each:
+
+| The four card audits | Wall | Processor |
+|---|---:|---:|
+| Before | 153 s, 138 s | 162 s, 146 s |
+| After | 77 s, 81 s | 85 s, 89 s |
+
+At `6c8760d`, before the profile change: 138, 147, 167 and 161 s before, 87, 91, 87 and 86 s after.
+
+- **Where a card audit's 35 s went.** A test draws 31 card projects (every kind of operation plain and with every option
+  on, one more V-carve card and two more plug cards) at two window sizes, each of the 62 cases in an app of its own: 32 s
+  for four toolpaths, 0.8 s for the other 58, 1.5 s for the 496 frames, 0.3 s for the apps. The four are the two V-carve cards whose V-bit clears the flat floor itself (the plain
+  card, and the one with a flat depth and no end mill), 8 s each, worked out for each window size. That time is in
+  `ring_generations` (`src/toolpath/strategy/vcarve/floor.rs`): an inward offset for every clearing ring and, for the first
+  300 rings of a region with a hole, a second offset and a difference that find pinched-off arms.
+- **The layout needs the toolpath.** A card's status line shows the machining time ("Up to date · 17 min 24 s"), so the
+  cards cannot be laid out without generating.
+- **What changed.** The apps of one test process share one toolpath cache (`audit::cards_in_one_language`), so the second
+  window size is a cache hit. Each test still works the two slow toolpaths out once.
+- **The same cases.** 62 cases and 2,775 examined texts in each English test, before and after. With the toolpath's checks
+  awaited, the texts, their rectangles, their clips and their cards are the same byte for byte.
+- **Not done: one test for each language.** The four tests are four processes (always under nextest), so they cannot share
+  a toolpath. One process that draws both units of a language takes 21 s (21.5 and 21.1 s): 43 s for every case instead of
+  79 s, as two tests instead of four.
+- **Found on the way.** Both Italian tests drew the English cards: `App::new` sets the language from the preferences, after
+  the test had set it. They draw Italian now (2,610 and 2,623 examined texts: the cards are taller, so fewer rows are inside
+  the window) and fail when the frames are in another language than the one asked for. And a toolpath's checks run beside
+  the eight frames of a case, so in a few of a test's 62 cases, other ones in every run, the card says "Updating…" instead
+  of "Up to date · 44 s". That is unchanged.
+- **The two other slow GUI tests are another case.** `number_fields_show_their_value_whole` starts a process for each
+  language; one takes 17 s here, 2.3 s of it for its 546 toolpaths: its time is drawing.
+  `the_operation_card_fits_the_inspector` starts three; one takes 8.4 s, 6.2 s of it for 24 toolpaths that all differ (the
+  depth follows the unit), so nothing repeats inside a process. The three work out the same 24, before the language is set:
+  one process for the three languages would save about 12 processor seconds here. Not done.
+
 ## Tried and not kept
 
 Screened as CI builds (no incremental data), alone on the 4 cores; build of the core library, build of the `integration`
@@ -159,10 +197,9 @@ binary, then two heavy tests on their own:
 - **A faster linker**: nothing to gain at half a second a binary. Windows was measured earlier with the same result
   ([history](../../README.md#history), build-speed).
 - **Optimising the dependencies harder**: the hot code is instantiated in the core, not in the dependency.
-- **Speeding up the slowest tests** needs changes in files that open pull requests own (`tests/golden.rs`,
-  `gui/src/audit.rs`), and must not drop a case. Two findings for later: the card audit could lay out its cards without
-  generating toolpaths, or generate each project once for its four language and unit variants; and the two golden matrix
-  tests are one loop each over many projects, so they cannot use more than one core for most of their time.
+- **Speeding up the two golden matrix tests** was left for later: an open pull request owned `tests/golden.rs`, and no
+  case may be dropped. They are one loop each over many projects, so they cannot use more than one core for most of their
+  time. (The card audit, the other slow test found here, is [done](#the-card-audit-works-each-toolpath-out-once).)
 - **A shorter shared-process run**: `cargo test --workspace` runs the same tests on the same cores (1,179 processor seconds
   against nextest's 1,070) and is bound by the same few tests. No setting shortens it; only faster tests would.
 - **More CI caching**: the dependencies are cached already and restore in 3 to 8 s. The workspace's own crates change in

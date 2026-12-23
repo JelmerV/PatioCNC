@@ -1,13 +1,10 @@
-//! Cut planning: job construction (`mk_jobs`), ring/profile ordering (`run_jobs`, `ring_order`),
-//! start points, finishing passes, and cut execution via the fixed dressup slots (`dressup::*`).
+//! Cut planning: job construction (`mk_jobs`), start points, the depths of a finishing pass, and the execution of one cut via the
+//! fixed dressup slots (`dressup::*`). The order of the cuts is `runs`.
 use super::dressup::{
     self, corner_relief, entry as d_entry, lead as d_lead, tabs as d_tabs, CornerRelief,
     DepthEntry, DressupSettings, Role,
 };
-use super::geom::{
-    clean_paths, component_of, dist2, group_by_component, inside_eo, narrowest_width,
-    nearest_on_ring, nearest_order, off_lean, path_f, LEAN_TOL, S,
-};
+use super::geom::{clean_paths, narrowest_width, nearest_on_ring, off_lean, path_f, LEAN_TOL, S};
 use super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::{num, to_fixed, tool_label};
 use crate::clip::{self, Path};
@@ -273,17 +270,6 @@ pub(super) fn mk_jobs_cancel(
     Ok(jb)
 }
 
-/// Where a job's cutting starts (mm): the first point of its path, or the last when the path is cut the other way round.
-fn entry_pt(j: &Job, rev: bool) -> [f64; 2] {
-    let q = if rev && j.closed {
-        j.p.last()
-    } else {
-        j.p.first()
-    };
-    q.map(|q| [q[0] as f64 / S, q[1] as f64 / S])
-        .unwrap_or([0.0, 0.0])
-}
-
 /// The depths the finishing pass of the walls goes to, from the depths of the passes before it (`zs`, below the top, the last one the
 /// bottom), the tool's cut length (`flute`, 0 = unknown) and what the operation asks (`want`, `OpParams::f_pass`). The second value is
 /// true when a step was made shallower than asked because the flutes do not reach that deep.
@@ -326,263 +312,6 @@ pub fn finish_depths(zs: &[f64], flute: f64, want: Option<f64>) -> (Vec<f64>, bo
             .collect(),
         limited,
     )
-}
-
-/// The steps of a finishing pass: its depths (`finish_depths`), whether the operation chose them (the comment counts them) and the
-/// operation's index (for the comment).
-pub(super) struct FinishSteps<'a> {
-    pub(super) depths: &'a [f64],
-    pub(super) own: bool,
-    pub(super) op: usize,
-}
-
-/// The finishing pass of walls the depth passes left stock on, at the depths of `steps`: each step only takes the thin stock off,
-/// so it can go deeper than the passes before it.
-pub(super) fn finish_pass(
-    b: &mut PathBuilder,
-    c: &OpCtx,
-    fin: &mut [Job],
-    region: &[Path],
-    steps: FinishSteps<'_>,
-    cancel: &Cancel,
-) -> Result<(), GenError> {
-    let FinishSteps {
-        depths: fz,
-        own,
-        op: k,
-    } = steps;
-    if fin.is_empty() || fz.is_empty() {
-        return Ok(());
-    }
-    b.op_comment(format!(
-        "Operation {}: finishing pass to size{}",
-        k + 1,
-        if fz.len() == 1 {
-            ", full depth".to_string()
-        } else if own {
-            format!(", {} steps", fz.len())
-        } else {
-            String::new()
-        }
-    ));
-    let guard: Vec<Path> = fin
-        .iter()
-        .filter(|j| j.is_guard())
-        .map(|j| j.p.clone())
-        .collect();
-    run_jobs(b, c, fin, region, fz, &guard, cancel)
-}
-
-/// The order in which one piece of a pocket's rings are cut: each ring right after the one next to it on the outside (its parent, the ring it
-/// starts beside), so the tool can step on to it at depth. A ring always comes after its parent, which is all the plunging into the
-/// parent's slot needs.
-fn ring_order(
-    jobs: &[Job],
-    all: &[usize],
-    rev: bool,
-    cancel: &Cancel,
-) -> Result<Vec<usize>, GenError> {
-    let gen_of = |i: usize| match jobs[i].role {
-        Role::PocketRing { gen, .. } => gen,
-        _ => 0,
-    };
-    let is_skin = |i: usize| matches!(jobs[i].role, Role::PocketRing { skin: true, .. });
-    // the plain ring along the walls (trochoidal clearing) comes last
-    let skin: Vec<usize> = all.iter().copied().filter(|&i| is_skin(i)).collect();
-    let group: Vec<usize> = all.iter().copied().filter(|&i| !is_skin(i)).collect();
-    let group = &group[..];
-    let n = group.len();
-    let starts: Vec<[f64; 2]> = group.iter().map(|&i| entry_pt(&jobs[i], rev)).collect();
-    let paths: Vec<Vec<[f64; 2]>> = group
-        .iter()
-        .map(|&i| path_f(&jobs[i].p, false, true))
-        .collect();
-    let near = |k: usize, from: [f64; 2]| {
-        if paths[k].len() > 1 {
-            nearest_on_ring(&paths[k], from).2
-        } else {
-            f64::INFINITY
-        }
-    };
-    let mut parent: Vec<Option<usize>> = vec![None; n];
-    for j in 0..n {
-        // each ring measures its distance to every ring before it: a check per ring
-        cancel.check()?;
-        let g = gen_of(group[j]);
-        let best = |cands: &mut dyn Iterator<Item = usize>| {
-            cands
-                .map(|k| (k, near(k, starts[j])))
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(k, _)| k)
-        };
-        parent[j] = best(&mut (0..j).filter(|&k| gen_of(group[k]) + 1 == g))
-            .or_else(|| best(&mut (0..j).filter(|&k| gen_of(group[k]) < g)));
-    }
-    let mut kids: Vec<Vec<usize>> = vec![vec![]; n];
-    let mut order = Vec::with_capacity(n);
-    for j in 0..n {
-        if let Some(k) = parent[j] {
-            kids[k].push(j);
-        }
-    }
-    let mut stack: Vec<usize> = (0..n).rev().filter(|&j| parent[j].is_none()).collect();
-    while let Some(j) = stack.pop() {
-        order.push(group[j]);
-        for &k in kids[j].iter().rev() {
-            stack.push(k);
-        }
-    }
-    order.extend(skin);
-    Ok(order)
-}
-
-/// Cuts the jobs of one operation. The order keeps the tool's travel short: a pocket goes region by region (each depth pass
-/// starts at the region nearest to where the tool is), and profiles go nearest first, but never before something inside them (holes and
-/// parts inside another part are cut before the part around them).
-/// A pocket cuts each depth pass over all its rings; the other kinds cut all depths of one job, then the next.
-pub(super) fn run_jobs(
-    b: &mut PathBuilder,
-    c: &OpCtx,
-    jobs: &mut [Job],
-    region: &[Path],
-    zs: &[f64],
-    guard: &[Path],
-    cancel: &Cancel,
-) -> Result<(), GenError> {
-    run_jobs_checked(
-        b,
-        c,
-        jobs,
-        region,
-        zs,
-        guard,
-        RunChecks { link: None, cancel },
-    )
-}
-
-/// What a run of cuts checks as it goes: the links at depth (V-carve clearing, `None` for the plain rules) and the cancellation.
-pub(super) struct RunChecks<'a, 'l> {
-    pub(super) link: Option<&'a d_entry::LinkCheck<'l>>,
-    pub(super) cancel: &'a Cancel,
-}
-
-/// Like [`run_jobs`], with the links at depth checked by `checks.link` (V-carve clearing). Checks `checks.cancel` before every cut
-/// and in its ordering loops; a cancelled run returns `Err(Cancelled)` with the builder half filled, for the caller to drop.
-pub(super) fn run_jobs_checked(
-    b: &mut PathBuilder,
-    c: &OpCtx,
-    jobs: &mut [Job],
-    region: &[Path],
-    zs: &[f64],
-    guard: &[Path],
-    checks: RunChecks<'_, '_>,
-) -> Result<(), GenError> {
-    let RunChecks {
-        link: link_check,
-        cancel,
-    } = checks;
-    if c.kind == OpKind::Pocket {
-        let groups = if jobs.len() > 1 {
-            let starts: Vec<[f64; 2]> = jobs.iter().map(|j| entry_pt(j, c.rev)).collect();
-            group_by_component(&component_of(region, &starts))
-        } else {
-            vec![(0..jobs.len()).collect()]
-        };
-        // the first ring cut in a piece has no cleared ring beside it, whatever its generation
-        if !jobs
-            .iter()
-            .any(|j| matches!(j.role, Role::PocketRing { skin: true, .. }))
-        {
-            for g in &groups {
-                if let Some(&f) = g.first() {
-                    if let Role::PocketRing { gen, .. } = &mut jobs[f].role {
-                        *gen = 0;
-                    }
-                }
-            }
-        }
-        // the helical entry's room: inside the outermost rings, outside the rings around islands
-        let g0: Vec<Path> = jobs
-            .iter()
-            .filter(|j| j.is_guard())
-            .map(|j| j.p.clone())
-            .collect();
-        let guard = &g0[..];
-        let orders: Vec<Vec<usize>> = groups
-            .iter()
-            .map(|g| {
-                if g.len() > 1 && g.len() <= 2000 {
-                    ring_order(jobs, g, c.rev, cancel)
-                } else {
-                    Ok(g.clone())
-                }
-            })
-            .collect::<Result<_, _>>()?;
-        for &z in zs {
-            let order: Vec<usize> = if groups.len() > 1 {
-                let gs: Vec<[f64; 2]> = groups
-                    .iter()
-                    .map(|g| entry_pt(&jobs[g[0]], c.rev))
-                    .collect();
-                nearest_order(&gs, [b.cur[0], b.cur[1]])
-            } else {
-                (0..groups.len()).collect()
-            };
-            b.link_ok = true;
-            for gi in order {
-                for &ji in &orders[gi] {
-                    cancel.check()?;
-                    cut_checked(b, c, &mut jobs[ji], &[z], guard, region, link_check);
-                }
-            }
-            b.link_ok = false;
-            if b.last_ring.take().is_some() {
-                b.rapid(None, None, Some(c.sz), MoveKind::Retract);
-            }
-        }
-        return Ok(());
-    }
-    // inside-before-outside: job i must wait for every other job whose start lies within it (only for profiles; a line has no inside)
-    let n = jobs.len();
-    if !(2..=600).contains(&n) || matches!(jobs[0].role, Role::Line) {
-        for j in jobs.iter_mut() {
-            cancel.check()?;
-            cut(b, c, j, zs, guard, region);
-        }
-        return Ok(());
-    }
-    let starts: Vec<[f64; 2]> = jobs.iter().map(|j| entry_pt(j, c.rev)).collect();
-    let mut waits_for: Vec<Vec<usize>> = vec![vec![]; n];
-    for i in 0..n {
-        // each closed job tests every other job's start against its path
-        cancel.check()?;
-        if !jobs[i].closed {
-            continue;
-        }
-        for k in 0..n {
-            if k != i && inside_eo(std::slice::from_ref(&jobs[i].p), starts[k][0], starts[k][1]) {
-                waits_for[i].push(k);
-            }
-        }
-    }
-    let mut done = vec![false; n];
-    for _ in 0..n {
-        let at = [b.cur[0], b.cur[1]];
-        let pick = (0..n)
-            .filter(|&i| !done[i] && waits_for[i].iter().all(|&k| done[k]))
-            .min_by(|&a, &b| {
-                dist2(starts[a], at)
-                    .partial_cmp(&dist2(starts[b], at))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })
-            // two paths that contain each other's start (overlapping shapes): the plain order breaks the tie
-            .or_else(|| (0..n).find(|&i| !done[i]));
-        let Some(i) = pick else { break };
-        cancel.check()?;
-        done[i] = true;
-        cut(b, c, &mut jobs[i], zs, guard, region);
-    }
-    Ok(())
 }
 
 /// Manual tabs: put each tab on the closest closed toolpath and turn it into a length interval along that path.
@@ -713,7 +442,10 @@ fn path_from(p: &Path, seg: usize, q: [f64; 2], rev: bool) -> Path {
     v
 }
 
-/// Executes one cut by filling the fixed dressup slots (lead -> entry -> body) in `dressup::choose_*` order.
+/// Executes one cut by filling the fixed dressup slots (lead -> entry -> body) in `dressup::choose_*` order. `link_check` checks the
+/// links at depth (V-carve clearing). `cleared` is the depth this same path was cut at before (below the top),
+/// which leaves nothing but air above it.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn cut(
     b: &mut PathBuilder,
     c: &OpCtx,
@@ -721,18 +453,8 @@ pub(super) fn cut(
     zl: &[f64],
     guard: &[Path],
     region: &[Path],
-) {
-    cut_checked(b, c, job, zl, guard, region, None);
-}
-
-fn cut_checked(
-    b: &mut PathBuilder,
-    c: &OpCtx,
-    job: &mut Job,
-    zl: &[f64],
-    guard: &[Path],
-    region: &[Path],
     link_check: Option<&d_entry::LinkCheck<'_>>,
+    cleared: Option<f64>,
 ) {
     let s = c.dressups();
     let mut pts = path_f(&job.p, c.rev, job.closed);
@@ -790,10 +512,10 @@ fn cut_checked(
             Vec::new()
         };
 
-    let mut pz = d_entry::initial_prev_z(job.role, s.ramp, zl, &c.zs);
+    let mut pz = cleared.unwrap_or_else(|| d_entry::initial_prev_z(job.role, s.ramp, zl, &c.zs));
     if !linked {
         let start = lead.as_ref().map(|l| l.s).unwrap_or(pts[0]);
-        d_entry::emit_approach(b, &s, start, pz);
+        d_entry::emit_approach(b, &s, start, pz, cleared);
     } else {
         b.pn = 0;
     }

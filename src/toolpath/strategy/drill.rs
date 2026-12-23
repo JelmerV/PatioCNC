@@ -1,5 +1,6 @@
 //! Drill operation: nearest-first hole ordering and peck drilling.
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
+use super::super::order::{visit_order, Place};
 use super::super::ToolGeo;
 use super::{
     no_toolpath_note, op_header_comment, open_skipped_note, prepare_cut, OpInput, Planned,
@@ -127,25 +128,8 @@ impl Strategy for Drill {
         };
         let k = input.k;
         let (common, _) = settings(input.resolved()?)?;
-        // visit the holes in a short order: always the nearest one next, starting from where the tool is
-        let mut cur = [from[0], from[1]];
-        let mut left = ready.holes.clone();
-        let mut ordered = Vec::with_capacity(left.len());
-        while !left.is_empty() {
-            // each pick looks at every hole left
-            cancel.check_every(ordered.len(), 64)?;
-            let Some(best) = (0..left.len()).min_by(|&a, &b| {
-                let (da, db) = (
-                    (left[a][0] - cur[0]).hypot(left[a][1] - cur[1]),
-                    (left[b][0] - cur[0]).hypot(left[b][1] - cur[1]),
-                );
-                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-            }) else {
-                break;
-            };
-            cur = left.remove(best);
-            ordered.push(cur);
-        }
+        let places: Vec<Place> = ready.holes.iter().map(|&h| Place::point(h)).collect();
+        let route = visit_order(&places, [from[0], from[1]], cancel)?;
 
         let mut b = PathBuilder::new(k, from);
         b.tool(ToolRole::Main, ready.sz);
@@ -156,7 +140,7 @@ impl Strategy for Drill {
             &ready.geo,
             input.units,
         ));
-        for (idx, h) in ordered.iter().enumerate() {
+        for (idx, h) in route.into_iter().map(|i| ready.holes[i]).enumerate() {
             b.pn = 0;
             b.rapid(
                 None,

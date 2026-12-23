@@ -39,6 +39,7 @@ mod curve_end_to_end;
 mod curve_tools;
 mod curve_vcarve;
 mod custom_feeds;
+mod cut_order;
 mod dependency_boundary;
 mod diagnostics;
 mod docs_links;

@@ -186,3 +186,83 @@ fn machining_overlays_follow_step_changes_and_allow_manual_toggling() {
         TOOLPATH.flip(&mut a);
     }
 }
+
+/// An app whose first line is cut by a weaving flute that tapers.
+fn fluted() -> App {
+    use patiocnc_core::flute::{Curve, Flute, Profile, Shape, Wave};
+    let mut a = app();
+    a.edit(None, |d| {
+        let ball = d.tools.iter().find(|t| t.shape == "ball").unwrap();
+        let mut p = shapes::default_op_params(&ball.id);
+        p.kind = patiocnc_core::opkind::OpKind::Flute;
+        p.depth = 2.0;
+        p.flute = Some(Flute {
+            profile: Profile::Taper {
+                inl: 20.0,
+                out: 5.0,
+                curve: Curve::Linear,
+            },
+            side: Some(Wave {
+                shape: Shape::Sine,
+                amp: 3.0,
+                len: 15.0,
+                phase: 0.0,
+            }),
+            ..Flute::default()
+        });
+        d.ops.clear();
+        d.oid = 0;
+        let id = d.new_operation_id();
+        d.ops.push(patiocnc_core::model::Operation {
+            name: String::new(),
+            id,
+            p,
+        });
+        d.act = Some(id);
+        d.loops[0].ops = vec![id];
+    });
+    a
+}
+
+/// The paths of the flutes are found once per edit, and shown until a toolpath shows the same: hiding the toolpaths, changing the
+/// operation or having none brings them back.
+#[test]
+fn flute_patterns_show_until_their_toolpath_does() {
+    use std::sync::Arc;
+    let mut a = fluted();
+    let first = a.flute_paths();
+    assert_eq!((first.len(), first[0].woven.len()), (1, 1));
+    assert_eq!(first[0].ins.len(), 1);
+    painted(&mut a);
+    assert!(
+        Arc::ptr_eq(&first, &a.flute_paths()),
+        "idle frames reuse it"
+    );
+
+    let op = a.doc.data().ops[0].clone();
+    a.canvas.overlays.toolpath = true;
+    let shown = |a: &App, stale: Option<&std::collections::BTreeSet<usize>>| {
+        flute::has_toolpath(a, &op, stale)
+    };
+    assert!(!shown(&a, None), "nothing generated yet");
+    a.tp.state.output = Some(Arc::new(
+        patiocnc_core::generate(a.doc.data(), patiocnc_core::Units::Metric).unwrap(),
+    ));
+    a.tp.state.out_from = Some(Arc::new(a.doc.data().clone()));
+    assert!(shown(&a, None) && shown(&a, Some(&Default::default())));
+    assert!(!shown(&a, Some(&[0].into())), "out of date");
+    a.canvas.overlays.toolpath = false;
+    assert!(!shown(&a, None), "the toolpaths are hidden");
+
+    // a flip is an edit: the paths are found again and the profile is read from the other end
+    let line = a.doc.data().loops[0].id;
+    a.edit(None, |d| {
+        d.ops[0].p.flute.as_mut().unwrap().toggle_flip(&[line])
+    });
+    let turned = a.flute_paths();
+    assert_eq!(first[0].ins[0].0, [20.0, 20.0]);
+    assert_eq!(turned[0].ins[0].0, [80.0, 40.0]);
+
+    a.canvas.overlays.flute = false;
+    assert!(!painted(&mut a).contains(&"flute_paths"));
+}

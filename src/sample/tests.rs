@@ -464,6 +464,7 @@ fn sample_projects_json_round_trip_and_share_relief_hm() {
         Kind::Relief,
         Kind::ShapedRelief,
         Kind::Oval,
+        Kind::FlutedColumn,
     ] {
         let mut pf = crate::shapes::blank_project();
         pf.data = project(300.0, 200.0, 60.0, false);
@@ -576,4 +577,74 @@ fn diamond_sign_keeps_linked_offsets_tile_and_circular_plug_editable() {
         .filter(|l| l.grp == Some(plug_group))
         .all(|l| l.uses_operation(d.ops[3].id)));
     linked::check_cutting(d).unwrap();
+}
+
+/// The column fits every machine, its grooves all come in at the capital whichever way they are drawn, and its program is clean.
+#[test]
+fn the_fluted_column_fits_every_machine_and_comes_in_at_the_capital() {
+    use crate::flute::Profile;
+    for (x, y, z, inch) in [
+        (180.0, 100.0, 45.0, false),
+        (300.0, 200.0, 60.0, false),
+        (800.0, 1200.0, 150.0, false),
+        (300.0, 200.0, 60.0, true),
+        (400.0, 400.0, 80.0, true),
+    ] {
+        let mut d = project(x, y, z, inch);
+        d.tools.retain(|t| t.shape != "ball");
+        fill_kind(&mut d, inch, Kind::FlutedColumn).unwrap();
+        assert!(
+            d.notes.contains("were added to this project"),
+            "the starter ball nose"
+        );
+        assert!(d.stock.w <= x && d.stock.h <= y && d.stock.t <= z * 0.4 + 1e-9);
+        let b = shapes::bbox_many(d.loops.iter()).unwrap();
+        assert!(b[0] > 0.0 && b[1] > 0.0 && b[2] < d.stock.w && b[3] < d.stock.h);
+        let kinds: Vec<_> = d.ops.iter().map(|o| o.p.kind).collect();
+        assert_eq!(kinds, [OpKind::Flute, OpKind::Flute, OpKind::Outside]);
+        let f = d.ops[0].p.flute.clone().unwrap();
+        let Profile::Taper { inl, out, .. } = f.profile else {
+            panic!("a taper");
+        };
+        assert!(inl > out);
+        let grooves: Vec<_> = d
+            .loops
+            .iter()
+            .filter(|l| l.uses_operation(d.ops[0].id))
+            .collect();
+        assert!(grooves.len() >= 3 && grooves.len() % 2 == 1);
+        assert_eq!(f.flip.len(), grooves.len() / 2, "every second one");
+
+        let units = if inch { Units::Imperial } else { Units::Metric };
+        let o = generate(&d, units).unwrap_or_else(|e| panic!("{x}x{y}x{z}: {e}"));
+        assert!(
+            !o.notes.iter().any(|n| n.starts_with('⚠')),
+            "{x}x{y}x{z}: {:?}",
+            o.notes
+        );
+        // the text, read back: along every groove the full depth begins far from the capital and close to the base
+        let text = crate::replay::replay(&o.lines, &d);
+        for l in &grooves {
+            let row = l.pts[1] as f64 / shapes::S;
+            let (x0, x1) = {
+                let (a, b) = (l.pts[0] as f64 / shapes::S, l.pts[2] as f64 / shapes::S);
+                (a.min(b), a.max(b))
+            };
+            let deep: Vec<f64> = text
+                .moves
+                .iter()
+                .filter(|m| m.op == 0 && m.cut)
+                .flat_map(|m| [m.from, m.to])
+                .filter(|p| (p[1] - row).abs() < 0.01 && p[2] < -d.ops[0].p.depth + 0.01)
+                .map(|p| p[0])
+                .collect();
+            let from = deep.iter().copied().fold(f64::MAX, f64::min) - x0;
+            let to = x1 - deep.iter().copied().fold(f64::MIN, f64::max);
+            // a smooth slope is within 0.01 mm of its depth a little before it ends
+            assert!(
+                from < out + 0.01 && from > out * 0.8 && to < inl + 0.01 && to > inl * 0.8,
+                "{x}x{y} at {row}: {from} from the base and {to} from the capital, for {out} and {inl}"
+            );
+        }
+    }
 }

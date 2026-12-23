@@ -225,7 +225,7 @@ pub struct Scenes {
     pub no_paths: bool,
     /// `PATIOCNC_SHOW_TOUR=n`: open the Quick tour at step `n`.
     pub show_tour: Option<usize>,
-    /// `PATIOCNC_SHOW_SAMPLE[=box|relief|shaped|oval]`: load a built-in sample project at start.
+    /// `PATIOCNC_SHOW_SAMPLE[=box|relief|shaped|diamond|oval|column]`: load a built-in sample project at start.
     pub show_sample: Option<String>,
     /// `PATIOCNC_AIR`: mark every operation of the loaded sample as an air cut.
     pub air: bool,
@@ -983,6 +983,7 @@ impl App {
                 "shaped" => patiocnc_core::sample::Kind::ShapedRelief,
                 "diamond" => patiocnc_core::sample::Kind::DiamondSign,
                 "oval" => patiocnc_core::sample::Kind::Oval,
+                "column" => patiocnc_core::sample::Kind::FlutedColumn,
                 _ => patiocnc_core::sample::Kind::NamePlate,
             });
             s.apply_step(&mut a.ui);

@@ -18,14 +18,14 @@ fn around(n: i32) -> impl Iterator<Item = f64> + Clone {
 }
 
 /// Moves the start points and tabs of `part`, just made, by rounding errors until `inst` places them on `starts` (by shape) and
-/// `tabs` (each a point and the direction of the outline there).
-/// One for which there is no such value keeps the one it has, and the answer is false: with the Part's origin far away (64 mm and
-/// more from a shape's points) the numbers are too coarse to reach every place.
+/// `tabs` (each a point and the direction of the outline there; none for a tab that is on no outline).
+/// One for which there is no such value keeps the one it has, and the answer is false. That is common: with the Part's origin 64 mm or
+/// more from a shape's points the numbers are too coarse to reach every place (150 of 400 random groups with starts and tabs).
 pub(super) fn settle(
     inst: &PartInstance,
     part: &mut PartDef,
     starts: &[Option<[f64; 2]>],
-    tabs: &[([f64; 2], [f64; 2])],
+    tabs: &[Option<([f64; 2], [f64; 2])>],
 ) -> bool {
     let mut all = true;
     for (l, want) in part.loops.iter_mut().zip(starts) {
@@ -45,7 +45,7 @@ pub(super) fn settle(
     }
     let shape = |id| part.loops.iter().find(|l: &&LoopData| l.id == id);
     for (t, want) in part.tabs.iter_mut().zip(tabs) {
-        let Some(placed) = shape(t.s).map(|l| shape_world(inst, l)) else {
+        let (Some(want), Some(placed)) = (want, shape(t.s).map(|l| shape_world(inst, l))) else {
             continue;
         };
         // a step the size of the error at this place

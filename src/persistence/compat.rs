@@ -5,6 +5,9 @@
 //! The rules that read the file's text, not its data (a job dialect, tab anchors by shape index), read it through one [`Probe`]:
 //! the text is read once more, skipping everything but `data.job` and `data.ops`, and each rule parses only its own part.
 
+mod groups;
+pub(crate) use groups::old_groups;
+
 use crate::i18n::tr_f;
 use crate::model::{self, ProjectData};
 use serde::Deserialize;

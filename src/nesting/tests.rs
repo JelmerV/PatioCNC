@@ -79,6 +79,22 @@ fn array_copies_count() {
 }
 
 #[test]
+fn tabs_count() {
+    // 2^11 places of the innermost group
+    let mut d = chain(12, 2);
+    let tab = crate::model::PartTabPt {
+        op: crate::ids::OperationId::from_wire(1).unwrap(),
+        s: d.parts[11].loops[0].id,
+        x: 0.0,
+        y: 0.0,
+    };
+    d.parts[11].tabs = vec![tab; 200];
+    assert_eq!(check(&d), Ok(()));
+    d.parts[11].tabs = vec![tab; 300];
+    assert_eq!(check(&d), Err(NestError::TooMany));
+}
+
+#[test]
 fn placements_out_of_range_are_refused() {
     for bad in [f64::NAN, f64::INFINITY, 1e300, -2e9] {
         let mut d = chain(2, 1);
@@ -145,6 +161,37 @@ fn counting_follows_every_place() {
     assert_eq!((cut[&id(10)], cut[&id(20)], cut[&id(30)]), (1, 2, 5));
     assert!(holds(&d, id(10), id(30)) && holds(&d, id(10), id(10)));
     assert!(!holds(&d, id(30), id(10)));
+}
+
+/// Each instance once read every definition of the project: 8000 groups took over half a minute.
+#[test]
+fn many_nested_groups_in_a_live_array_are_measured_in_one_pass() {
+    let n = 4000;
+    let mut parts = Vec::new();
+    let mut instances = Vec::new();
+    for k in 0..n {
+        let base = 10 * (k + 1);
+        parts.push(def(base, &[(base + 2, base + 5)]));
+        parts.push(def(base + 5, &[]));
+        let mut i = inst(base + 3, base);
+        (i.x, i.arr) = (k as f64, Some(1));
+        instances.push(i);
+    }
+    let mut d = project(parts, instances);
+    d.arrays.push(GridArray {
+        id: 1,
+        cols: 2,
+        rows: 1,
+        ..GridArray::default()
+    });
+    let start = std::time::Instant::now();
+    let b = crate::expand::originals_bbox(&d, &d.arrays[0]).unwrap();
+    assert_eq!(b, [0.0, 0.0, (n - 1) as f64 + 10.0, 5.0]);
+    assert_eq!(crate::expand::cutting(&d).loops.len(), 4 * n as usize);
+    let rows = crate::objects::rows(&d);
+    assert_eq!(rows.len(), 2 * n as usize);
+    let took = start.elapsed();
+    assert!(took.as_secs() < 5, "{took:?}");
 }
 
 #[test]

@@ -75,7 +75,7 @@ Checked against `origin/main` (`01a5ea8`, which holds #226) on 2026-12-22: every
 Invariants enforced by `ids::normalize`, `shapes::repair_refs` and `Document::edit`:
 
 - **Single ID space:** `ids::all_ids` and `ids::normalize` include `PartDef.children` instance IDs alongside top-level `d.instances`. Every shape, group definition and instance (top-level or nested) has a unique `ObjectId` below `EXPANDED_ID`.
-- **Bounded expansion (`src/nesting.rs`):** definitions form a DAG, and `nesting::check` refuses one that names a missing definition, contains itself, is deeper than `MAX_GROUP_DEPTH = 64`, places a child beyond 10^9 mm, or places more than 200,000 groups, 500,000 shapes or 25,000,000 points (array cells counted). Depth alone does not bound the work: 64 levels with two references each are 2^64 shapes. The count is one pass over the definitions, without recursion. Projects without `children` have no new limit.
+- **Bounded expansion (`src/nesting.rs`):** definitions form a DAG, and `nesting::check` refuses one that names a missing definition, contains itself, is deeper than `MAX_GROUP_DEPTH = 64`, places a child beyond 10^9 mm, or places more than 200,000 groups, 500,000 shapes or 25,000,000 points or 500,000 tabs (array cells counted). Depth alone does not bound the work: 64 levels with two references each are 2^64 shapes. The count is one pass over the definitions, without recursion. Projects without `children` have no new limit.
   - A load takes out missing and circular references and says so (groups only they reached are put mid-stock, not cut); past a limit it refuses the file. `Document` refuses an edit whose result fails, and so does generation (`linked::check_cutting`), as the expansion then leaves the children out.
 - **Reference count defines linking:** `parts::ref_count(d, part_id)` counts every `PartInstance` referencing `part_id` across `d.instances` and all `p.children`, plus array multiplicity (`arr.is_some()`). A group with `ref_count == 1` is unlinked; `ref_count >= 2` is linked. Deleting or ungrouping the last instance of a `PartDef` removes the `PartDef`.
 - **Native curves preserved:** Grouping, ungrouping, moving, turning, mirroring, duplicating and reparenting keep a shape's native geometry (`cv`) and its bound (`ce`) under the rules of #226; they never turn a curve into a polyline. Resizing transforms the native geometry, not the derived points. Everything that walks shapes for native geometry (`has_native`, `points_cost`) keeps seeing the shapes of nested groups.
@@ -101,7 +101,10 @@ The order is not enough for an identical program: start points and tabs are meas
 
 Add one compatibility rule, **`compat(L-PROJ-05)`**, in `persistence::compat` (run once in `load_project_with_report`, documented in `docs/legacy.md` with regression tests):
 
-- **Legacy `LoopData.ug`:** Each distinct `ug` id on `d.loops` is migrated into a 1-instance `PartDef` + `PartInstance` at its joint bbox centre, preserving each shape's `id`, `lay`, `ops`, `name`, `hide`, `lock`, and converting its manual tabs to `PartTabPt`, then clearing `l.ug`. A group whose shapes include a feature without all its sources is not migrated; its shapes stay loose and the load report says so. `LoopData.ug` stays deserializable for `compat(L-PROJ-05)` and is never written by new saves (`skip_serializing_if = "Option::is_none"`).
+- **Legacy `LoopData.ug`:** Each distinct `ug` on `d.loops` becomes a `PartDef` with one `PartInstance`; one inside a Part becomes a child of it (format 4), or nothing when it is the whole Part. Shapes keep `id`, `lay`, `ops`, `name`, `hide` and `lock`; manual tabs become `PartTabPt`. The Part's origin is the joint bbox centre or, when a start or tab does not come out exactly from there, the drawing's origin: never rely on either.
+  - The shapes as `expand` gives them for cutting are compared before and after, to the last bit. A group that would change stays loose with its `ug` and is named in the load report. So does one with a linked feature or a source of one (a linked feature in a Part is refused until GL4a), part of a text or generated set, a relief's source, shapes of different live arrays, or an inlay on a live array (refused on shapes, not yet on instances).
+  - In a live array most groups with start points or tabs stay loose: a repeated cell rounds them differently.
+  - Until GL4a, `Ctrl+G` and the groups that stay loose still write `ug`. GL4a decides what happens to the latter before it retires `ug`.
 - **Legacy bare import `ShapeGroup`s** (`text.is_none() && linked.is_none() && generated.is_none()`): Dropped on load (`l.grp = None` on referencing loops) while keeping the shapes' exact positions, layers, ops and locked state (`l.lock |= g.locked`), so previously saved projects cut identically without re-appearing in an *Imported* bucket.
 - **Cutting order (G14):** `expand` appends instance shapes after the loose ones. That changes an Online program on every tested grouping, and Drill, Draw and Flute programs when distances tie, because those strategies read project order (measured before #281, see [open PRs](#active-branches-pr-overlap-and-existing-owners)). So migrating a `ug` group and a new `Ctrl+G` record the shapes' place in the order (contract 2).
   - The key survives deleting, adding and reordering other shapes, is repaired on load (unknown and duplicate ids dropped) and takes part in undo, change detection and memory accounting.
@@ -179,39 +182,19 @@ A selection containing a linked group is refused ("Open the group first: this ch
 
 Fix picking so touching an inner line or inner Part/Group edge inside a surrounding closed outline always selects it, empty interior clicks inside an unselected closed outline do not grab the enclosing outline (allowing clean box-selection inside a loop), dragging inside an already-selected shape still moves it, and Ctrl/Alt cycle-picking includes Parts/Groups.
 
-```text
-Target:      sprint/groups-and-layers
-Base:        <origin/sprint/groups-and-layers SHA>
-Scope:       Unified edge-only picking for unselected shapes and Parts/Groups across pick_shape, pick_feature, pick_stack, select::press and select::cursor (retaining interior drag on already-selected shapes only; filtering hidden layers/shapes consistently). No model, persistence or sidebar changes.
-Owns:        src/shapes/query.rs, src/document/mod.rs, src/parts.rs, src/selection.rs, gui/src/canvas/tools/select.rs; overlap with open PRs: #279 (src/document/mod.rs)
-Depends on:  none
-Plan:        docs/plans/groups-and-layers.md#gl1-selection-within-a-closed-loop
-Acceptance:  Core and GUI tests for: Part surrounded by loose closed outline picked on edge; loose inner line inside closed outline picked on edge; empty interior click inside unselected closed loop returns None; drag from empty interior starts selection box instead of moving outer loop; interior drag of already-selected shape still moves it; pick_stack includes Parts; hidden shapes/layers skipped; golden drift: none
-Verify:      shared contract
-Evidence:    <to be filled on completion>
-```
+Merged into the sprint branch; the PR holds the contract and evidence.
 
 ### GL2: Non-jumping warning banners
 
 Eliminate vertical canvas resize and flicker during moves/edits by retaining checks across regeneration until replaced and drawing warning/message banners as non-resizing overlays over the top edge of the canvas.
 
-```text
-Target:      sprint/groups-and-layers
-Base:        <origin/sprint/groups-and-layers SHA>
-Scope:       Keep tp.state.checks across apply_generated until poll_checks updates them (clear only when output is None); render crashbar, msgbar, clampbar and checksbar as top-anchored floating overlays inside central_rect instead of Panel::top. Does not move Checks into the header (owned by Workspace U4a).
-Owns:        gui/src/notices.rs, gui/src/app/generate.rs, gui/src/app/toolpaths.rs, gui/src/main.rs, gui/src/panels/mod.rs, gui/src/checkui.rs, gui/src/view3d.rs, gui/src/viewcube.rs; overlap with open PRs: #279 (gui/src/main.rs)
-Depends on:  none
-Plan:        docs/plans/groups-and-layers.md#gl2-non-jumping-warning-banners
-Acceptance:  GUI tests proving central_rect height is identical with and without checksbar/clampbar/msgbar active, and checksbar does not disappear between apply_generated and poll_checks; screenshot verification via scripts/shot.sh; golden drift: none
-Verify:      integration
-Evidence:    <to be filled on completion>
-```
+Merged into the sprint branch; the PR holds the contract and evidence.
 
 ### GL3: Nested group model, recursive expansion and import migration
 
 Extend `PartDef` with `children: Vec<PartInstance>`, enforce DAG/depth invariants, make expansion and ID/reference normalization recursive, add project format 4 for nested groups, and add `compat(L-PROJ-05)` for legacy `ug` groups and bare import `ShapeGroup`s.
 
-Split in two PRs: **GL3a** is everything but `compat(L-PROJ-05)`; **GL3b** adds that rule. GL3b leaves a group loose, with a note, when the shapes `expand::cutting` gives would change (a member that is an original of a live array, for example).
+Split in two PRs: **GL3a** is everything but `compat(L-PROJ-05)`; **GL3b** adds that rule ([contract 3](#3-legacy-compatibility-docslegacymd-srcpersistence)).
 
 ```text
 Target:      sprint/groups-and-layers

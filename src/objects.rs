@@ -431,21 +431,26 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
     for inst in &d.instances {
         by_part.entry(inst.part).or_default().push(inst);
     }
+    // the operations (by index) of each Part; those of the groups nested in it are its operations too
+    let cut_by = crate::nesting::gathered(
+        d,
+        |p| -> HashSet<usize> {
+            (d.ops.iter().enumerate())
+                .filter(|(_, o)| p.loops.iter().any(|l| d.op_cuts(o, l)))
+                .map(|(k, _)| k)
+                .collect()
+        },
+        |all, inner| all.extend(inner),
+    );
     for p in &d.parts {
         let Some(insts) = by_part.remove(&p.id) else {
             continue;
         };
         let instance_count = insts.len();
-        // the operations of the groups nested in it are its operations too
-        let holds = crate::nesting::reachable_from(d, [p.id]);
-        let shapes = (d.parts.iter())
-            .filter(|q| holds.contains(&q.id))
-            .flat_map(|q| &q.loops);
-        let ops: Vec<OperationId> = d
-            .ops
-            .iter()
-            .filter(|o| shapes.clone().any(|l| d.op_cuts(o, l)))
-            .map(|o| o.id)
+        let cut = cut_by.get(&p.id);
+        let ops: Vec<OperationId> = (d.ops.iter().enumerate())
+            .filter(|(k, _)| cut.is_some_and(|c| c.contains(k)))
+            .map(|(_, o)| o.id)
             .collect();
         out.push(Row {
             shapes: insts.iter().map(|i| i.id).collect(),

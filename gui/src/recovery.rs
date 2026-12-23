@@ -457,6 +457,32 @@ mod tests {
         assert_eq!(s.project.app, "patio-cnc");
         fs::remove_dir_all(directory).unwrap();
     }
+    /// compat(L-PROJ-05): a snapshot is read through the project loader, so its old groups open as a file's do.
+    #[test]
+    fn a_recovery_copy_with_old_groups_restores_as_parts() {
+        let ctx = egui::Context::default();
+        let directory = temp();
+        let mut s = State::start(Some(directory.clone()), &ctx);
+        let mut project = patiocnc_core::shapes::blank_project();
+        for x in [0.0, 20.0, 40.0] {
+            let mut l = patiocnc_core::shapes::new_circle([x, 0.0], 5.0, None);
+            l.ug = (x != 20.0).then_some(1);
+            project.data.loops.push(l);
+        }
+        s.queue(&ctx, &project, "");
+        finish(&mut s);
+        let d = read(&s.own).unwrap().project.data;
+        assert_eq!((d.loops.len(), d.parts.len()), (1, 1));
+        assert_eq!(d.parts[0].loops.len(), 2);
+        let cut = |d| -> Vec<_> {
+            let e = patiocnc_core::expand::cutting(d);
+            e.loops.iter().map(|l| l.pts.clone()).collect()
+        };
+        assert_eq!(cut(&d), cut(&project.data), "in the same order");
+        s.clear();
+        drop(s);
+        fs::remove_dir_all(directory).unwrap();
+    }
     #[test]
     fn a_recovery_copy_of_curves_is_stamped_format_3() {
         let ctx = egui::Context::default();

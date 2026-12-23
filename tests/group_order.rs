@@ -1,6 +1,6 @@
-//! Grouping keeps the program (G14): the shapes of old `ug` groups and of new groups are cut where they were, for every operation
-//! kind that reads project order, in both units. Without the key (`ProjectData::cut_order`) some of these programs differ, which
-//! `the_programs_here_do_depend_on_the_order` checks, so an ignored key cannot pass unnoticed.
+//! Grouping keeps the program (G14): the shapes of new groups are cut where they were, for every operation kind that reads project
+//! order, in both units (old groups that become Parts on opening: `old_groups`). Without the key (`ProjectData::cut_order`) some of
+//! these programs differ, which `the_programs_here_do_depend_on_the_order` checks, so an ignored key cannot pass unnoticed.
 use super::cache::golden_machine;
 use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::{LoopData, Operation, ProjectData, Units};
@@ -13,14 +13,14 @@ use patiocnc_core::{
 };
 use std::collections::BTreeSet;
 
-fn program(d: &ProjectData, units: Units) -> Result<(String, Vec<Note>), String> {
+pub(super) fn program(d: &ProjectData, units: Units) -> Result<(String, Vec<Note>), String> {
     generate(d, units)
         .map(|o| (o.lines.join("\n"), o.notes.clone()))
         .map_err(|e| e.to_string())
 }
 
 /// The shapes as they are cut, without what grouping is meant to change (ids and group marks).
-fn sequence(d: &ProjectData) -> Vec<LoopData> {
+pub(super) fn sequence(d: &ProjectData) -> Vec<LoopData> {
     let e = expand::cutting(d);
     (e.loops.iter().cloned())
         .map(|mut l| {
@@ -41,12 +41,12 @@ fn group(d: &mut ProjectData, sel: &Selection) -> Option<ObjectId> {
 }
 
 /// The kinds that cut shapes; Relief and Photo cut a model or a picture.
-fn shape_kinds() -> impl Iterator<Item = OpKind> {
+pub(super) fn shape_kinds() -> impl Iterator<Item = OpKind> {
     (OpKind::ALL.into_iter()).filter(|k| !matches!(k, OpKind::Relief | OpKind::Photo))
 }
 
 /// A 3 × 3 grid of equal shapes, all in one operation of `kind`: distances tie everywhere.
-fn grid(kind: OpKind) -> ProjectData {
+pub(super) fn grid(kind: OpKind) -> ProjectData {
     let mut d = shapes::blank_project().data;
     machines::apply_to_project(&mut d, &golden_machine());
     (d.stock.w, d.stock.h) = (200.0, 200.0);
@@ -156,49 +156,10 @@ fn the_programs_here_do_depend_on_the_order() {
     assert!(changed.contains(OpKind::Drill.as_str()), "{changed:?}");
 }
 
-#[test]
-fn old_groups_made_parts_keep_their_program() {
-    for path in [
-        "tests/data/slow_inlay.json",
-        "tests/fixtures/old-project/slow_inlay-v0.7.0.project.json",
-    ] {
-        let f = load_project(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let mut f = f;
-        if f.data
-            .machine
-            .as_ref()
-            .is_some_and(|m| m.post.as_deref().unwrap_or("").is_empty())
-        {
-            // a project from before 0.8 does not export until its machine is chosen again
-            machines::apply_to_project(&mut f.data, &golden_machine());
-        }
-        let ugs: BTreeSet<i64> = f.data.loops.iter().filter_map(|l| l.ug).collect();
-        assert!(!ugs.is_empty(), "{path} has groups");
-        let mut g = f.data.clone();
-        for ug in ugs {
-            let sel = (g.loops.iter().filter(|l| l.ug == Some(ug)))
-                .map(|l| l.id)
-                .collect();
-            if let Some(made) = group(&mut g, &sel) {
-                let part = parts::instance(&g, made).unwrap().part;
-                let p = g.parts.iter_mut().find(|p| p.id == part).unwrap();
-                p.loops.iter_mut().for_each(|l| l.ug = None);
-            }
-        }
-        assert!(!g.parts.is_empty(), "{path}");
-        assert_eq!(sequence(&g), sequence(&f.data), "{path}");
-        for units in [Units::Metric, Units::Imperial] {
-            let before = program(&f.data, units).unwrap_or_else(|e| panic!("{path}: {e}"));
-            assert!(before.0.contains("G1 "), "{path}");
-            assert!(program(&g, units).unwrap() == before, "{path}");
-        }
-    }
-}
-
-struct Rng(u64);
+pub(super) struct Rng(pub u64);
 
 impl Rng {
-    fn below(&mut self, n: usize) -> usize {
+    pub fn below(&mut self, n: usize) -> usize {
         self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
         let mut x = self.0;
         x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);

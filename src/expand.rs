@@ -122,12 +122,17 @@ fn by_layer(d: &ProjectData) -> bool {
 /// The joint bounding box of a live array's originals on the stock: its shapes and its instances. The pitch and the mirror centre
 /// of the cells come from it.
 pub fn originals_bbox(d: &ProjectData, g: &GridArray) -> Option<[f64; 4]> {
+    originals_bbox_in(d, &Defs::new(d), g)
+}
+
+/// [`originals_bbox`] with the definitions of `d` at hand, for a pass over many arrays.
+fn originals_bbox_in(d: &ProjectData, defs: &Defs, g: &GridArray) -> Option<[f64; 4]> {
     let shapes = shapes::bbox_many(d.loops.iter().filter(|l| l.arr == Some(g.id)));
     let insts = d
         .instances
         .iter()
         .filter(|i| i.arr == Some(g.id))
-        .filter_map(|i| parts::part_bbox(d, i));
+        .filter_map(|i| parts::part_bbox_in(defs, i));
     shapes.into_iter().chain(insts).reduce(|a, b| {
         [
             a[0].min(b[0]),
@@ -140,9 +145,13 @@ pub fn originals_bbox(d: &ProjectData, g: &GridArray) -> Option<[f64; 4]> {
 
 /// The copies of every live array's top-level originals, cell by cell, laid out about the joint box of all its originals.
 pub fn shape_copies(d: &ProjectData) -> Vec<arrays::Copy> {
+    if d.arrays.is_empty() {
+        return vec![];
+    }
+    let defs = Defs::new(d);
     d.arrays
         .iter()
-        .flat_map(|g| match originals_bbox(d, g) {
+        .flat_map(|g| match originals_bbox_in(d, &defs, g) {
             Some(b) => arrays::place_at(&d.loops, &arrays::originals(d, g.id), g, b),
             None => vec![],
         })
@@ -171,6 +180,10 @@ pub type CellId = (i64, u32, u32);
 /// Every placement of a top-level instance: the instances themselves, then the array copies of instances, array by array and cell
 /// by cell, each with the cell it came from. A copy of a skipped instance is skipped.
 pub fn placements(d: &ProjectData) -> Vec<(PartInstance, Option<CellId>)> {
+    placements_in(d, &Defs::new(d))
+}
+
+fn placements_in(d: &ProjectData, defs: &Defs) -> Vec<(PartInstance, Option<CellId>)> {
     let mut out: Vec<_> = d.instances.iter().map(|i| (i.clone(), None)).collect();
     for g in &d.arrays {
         let origs: Vec<&PartInstance> =
@@ -178,7 +191,7 @@ pub fn placements(d: &ProjectData) -> Vec<(PartInstance, Option<CellId>)> {
         if origs.is_empty() {
             continue;
         }
-        let Some(b) = originals_bbox(d, g) else {
+        let Some(b) = originals_bbox_in(d, defs, g) else {
             continue;
         };
         let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
@@ -319,7 +332,7 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
         }
     }
     let defs = Defs::new(d);
-    for (inst, cell) in placements(d) {
+    for (inst, cell) in placements_in(d, &defs) {
         let levels = defs.levels(&inst);
         let base = ordering.as_mut().map_or(0, |o| {
             let base = *o.places.entry(inst.id).or_insert(o.count);
@@ -443,7 +456,7 @@ pub fn for_display(d: &ProjectData) -> DisplayExpanded {
         });
     }
     let defs = Defs::new(d);
-    for (inst, cell) in placements(d) {
+    for (inst, cell) in placements_in(d, &defs) {
         for level in defs.levels(&inst) {
             let made = level_shapes(&level, inst.id, cell, &mut seen);
             if level.place.hide {

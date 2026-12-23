@@ -393,8 +393,8 @@ fn d_clamp_h() -> f64 {
     20.0
 }
 
-/// A reusable design in local coordinates (origin at the centre of its shapes' bounding box when it was made). Its shapes carry
-/// operation links (`LoopData.ops`), layers, names, ids and start points like top-level shapes; every placed copy (`PartInstance`)
+/// A reusable design in local coordinates. The origin is where it was made: often the centre of its shapes' bounding box, but not
+/// always (`parts::make_part`), so nothing may rely on that. Its shapes carry operation links (`LoopData.ops`), layers, names, ids and start points like top-level shapes; every placed copy (`PartInstance`)
 /// is cut with them.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct PartDef {

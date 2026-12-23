@@ -12,7 +12,7 @@
 //! children, never followed.
 use crate::i18n::{n_, tr_dyn};
 use crate::ids::ObjectId;
-use crate::model::{GridArray, PartDef, PartInstance, ProjectData};
+use crate::model::{GridArray, LoopData, PartDef, PartInstance, ProjectData};
 use crate::parts::{canonical_rot, to_world};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -26,6 +26,8 @@ pub const MAX_PLACED_GROUPS: u64 = 200_000;
 pub const MAX_PLACED_SHAPES: u64 = 500_000;
 /// Most points those shapes may have together.
 pub const MAX_PLACED_POINTS: u64 = 25_000_000;
+/// Most manual tabs those groups may place.
+pub const MAX_PLACED_TABS: u64 = 500_000;
 /// Farthest (mm) a nested group may be placed from its parent's origin. Beyond it the sums could leave the 1/1000 mm grid.
 pub const MAX_OFFSET_MM: f64 = 1e9;
 
@@ -38,7 +40,7 @@ pub enum NestError {
     Cycle,
     /// More than [`MAX_GROUP_DEPTH`] groups inside each other.
     TooDeep,
-    /// More groups, shapes or points than the limits allow.
+    /// More groups, shapes, points or tabs than the limits allow.
     TooMany,
     /// A nested group placed farther than [`MAX_OFFSET_MM`], or at no number.
     OutOfRange,
@@ -196,26 +198,57 @@ fn outer_first(parts: &[PartDef], index: &HashMap<ObjectId, usize>) -> Option<Ve
     (out.len() == parts.len()).then_some(out)
 }
 
-/// The rules of [`check`] that decide whether expanding ends and how much it makes. References to nothing count nothing.
+/// How much something places, counted as drawn (see [`MAX_PLACED_GROUPS`]).
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Size {
+    depth: usize,
+    groups: u64,
+    pub shapes: u64,
+    pub points: u64,
+    pub tabs: u64,
+}
+
+impl Size {
+    fn of(loops: &[LoopData], tabs: usize) -> Self {
+        Size {
+            shapes: loops.len() as u64,
+            points: loops.iter().map(|l| l.pts.len() as u64 / 2).sum(),
+            tabs: tabs as u64,
+            ..Size::default()
+        }
+    }
+
+    fn add(&mut self, o: Size, times: u64) {
+        self.groups = self.groups.saturating_add(o.groups.saturating_mul(times));
+        self.shapes = self.shapes.saturating_add(o.shapes.saturating_mul(times));
+        self.points = self.points.saturating_add(o.points.saturating_mul(times));
+        self.tabs = self.tabs.saturating_add(o.tabs.saturating_mul(times));
+    }
+}
+
+/// The rules of [`check`] that decide whether expanding ends and how much it makes.
 fn measure(
     parts: &[PartDef],
     instances: &[PartInstance],
     arrays: &[GridArray],
 ) -> Result<(), NestError> {
-    #[derive(Clone, Copy, Default)]
-    struct Size {
-        depth: usize,
-        groups: u64,
-        shapes: u64,
-        points: u64,
+    let total = size(parts, instances, arrays)?;
+    if total.groups > MAX_PLACED_GROUPS
+        || total.shapes > MAX_PLACED_SHAPES
+        || total.points > MAX_PLACED_POINTS
+        || total.tabs > MAX_PLACED_TABS
+    {
+        return Err(NestError::TooMany);
     }
-    impl Size {
-        fn add(&mut self, o: Size, times: u64) {
-            self.groups = self.groups.saturating_add(o.groups.saturating_mul(times));
-            self.shapes = self.shapes.saturating_add(o.shapes.saturating_mul(times));
-            self.points = self.points.saturating_add(o.points.saturating_mul(times));
-        }
-    }
+    Ok(())
+}
+
+/// What the instances place, live-array copies included. References to nothing count nothing.
+pub(crate) fn size(
+    parts: &[PartDef],
+    instances: &[PartInstance],
+    arrays: &[GridArray],
+) -> Result<Size, NestError> {
     let index = index(parts);
     let order = outer_first(parts, &index).ok_or(NestError::Cycle)?;
     let mut sizes = vec![Size::default(); parts.len()];
@@ -224,8 +257,7 @@ fn measure(
         let mut size = Size {
             depth: 1,
             groups: 1,
-            shapes: p.loops.len() as u64,
-            points: p.loops.iter().map(|l| l.pts.len() as u64 / 2).sum(),
+            ..Size::of(&p.loops, p.tabs.len())
         };
         for c in &p.children {
             let near = |v: f64| v.is_finite() && v.abs() <= MAX_OFFSET_MM;
@@ -253,13 +285,7 @@ fn measure(
             total.add(sizes[k], times.max(1));
         }
     }
-    if total.groups > MAX_PLACED_GROUPS
-        || total.shapes > MAX_PLACED_SHAPES
-        || total.points > MAX_PLACED_POINTS
-    {
-        return Err(NestError::TooMany);
-    }
-    Ok(())
+    Ok(total)
 }
 
 /// Whether the project's nested groups can be expanded (see the module notes). A project without nested groups always passes: it
@@ -322,6 +348,29 @@ pub(crate) fn reachable(
 /// The definitions the drawing uses: placed by an instance, or held by one that is.
 pub fn used(d: &ProjectData) -> HashSet<ObjectId> {
     reachable_from(d, d.instances.iter().map(|i| i.part))
+}
+
+/// For each definition, `own` of it joined with that of everything it holds.
+pub(crate) fn gathered<T: Clone>(
+    d: &ProjectData,
+    own: impl Fn(&PartDef) -> T,
+    join: impl Fn(&mut T, &T),
+) -> HashMap<ObjectId, T> {
+    let mut out: HashMap<ObjectId, T> = d.parts.iter().map(|p| (p.id, own(p))).collect();
+    if is_nested(d) {
+        let order = outer_first(&d.parts, &index(&d.parts)).unwrap_or_default();
+        for i in order.into_iter().rev() {
+            let p = &d.parts[i];
+            for c in &p.children {
+                if let Some(inner) = out.get(&c.part).cloned() {
+                    if let Some(all) = out.get_mut(&p.id) {
+                        join(all, &inner);
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// How many times each definition is placed in the drawing, nested places included and live-array copies not, following only the

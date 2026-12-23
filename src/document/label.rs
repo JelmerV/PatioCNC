@@ -33,10 +33,9 @@ pub(crate) fn of(after: &ProjectData, inverse: &[Change]) -> String {
             }
         }
     }
-    let (mut grp, mut ug) = (BTreeSet::new(), BTreeSet::new());
+    let mut grp = BTreeSet::new();
     let mut note = |l: &LoopData| {
         grp.extend(l.grp);
-        ug.extend(l.ug);
     };
     for l in after.loops.iter().filter(|l| touched.contains(&l.id)) {
         note(l);
@@ -44,11 +43,7 @@ pub(crate) fn of(after: &ProjectData, inverse: &[Change]) -> String {
     for l in before.values().flatten() {
         note(l);
     }
-    let keep = |l: &&LoopData| {
-        touched.contains(&l.id)
-            || l.grp.is_some_and(|g| grp.contains(&g))
-            || l.ug.is_some_and(|g| ug.contains(&g))
-    };
+    let keep = |l: &&LoopData| touched.contains(&l.id) || l.grp.is_some_and(|g| grp.contains(&g));
     let a = projection(after, after.loops.iter().filter(keep).cloned().collect());
     let mut b = a.clone();
     for (id, value) in before {
@@ -134,7 +129,7 @@ mod tests {
             .map(|i| {
                 let mut l = shapes::new_circle([i as f64 * 20.0, 0.0], 5.0, None);
                 l.id = ObjectId::from_wire(i);
-                l.ug = (i <= 2).then_some(7);
+                l.grp = (i <= 2).then_some(7);
                 l
             })
             .collect();

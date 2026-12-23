@@ -20,14 +20,13 @@ pub fn duplicate(doc: &mut Document, sel: &Selection) -> Result<Outcome<Selectio
         |d| {
             let pos = ids::positions(d, sel);
             let mut new = Vec::with_capacity(pos.len());
-            let mut gc = shapes::GroupCopies::new(&d.loops);
             let mut text_copies: HashMap<i64, Option<i64>> = HashMap::new();
             for i in pos {
                 let orig = d.loops[i].id;
                 let mut l = d.loops[i].clone();
-                gc.apply(&mut l); // a copy of a group is a group of its own (and gets id = 0)
-                                  // a copy of a placed text is a text of its own (listed in the panel, editable); a copy of an imported drawing's
-                                  // shape is loose
+                shapes::as_copy(&mut l);
+                // a copy of a placed text is a text of its own (listed in the panel, editable); a copy of an imported drawing's
+                // shape is loose
                 l.grp = l.grp.and_then(|g| {
                     *text_copies
                         .entry(g)

@@ -1,21 +1,12 @@
-//! Making Parts out of loose shapes: Make Part ([`make_part`]), and many groups at once for the import of old ones
-//! ([`make_parts`]). Where the shapes come in the cutting order is the caller's (`cut_order`).
+//! Making a Part out of loose shapes ([`make_part`]).
 use super::{exact, shape_world};
 use crate::i18n::tr_f;
-use crate::ids::{Fresh, ObjectId, OperationId};
+use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt};
 use crate::selection::Selection;
 use crate::shapes::linked::{self, Frame};
 use crate::shapes::{self, S};
 use std::collections::{BTreeSet, HashMap, HashSet};
-
-/// Loose shapes that become one Part with one instance.
-pub(crate) struct Gather {
-    pub shapes: Vec<ObjectId>,
-    pub name: String,
-    /// The live array the instance is an original of.
-    pub arr: Option<i64>,
-}
 
 /// Make Part: moves the shapes `sel` (and the text or import groups they use) into a new Part, places one instance there, and
 /// returns the instance's id. The shapes keep their ids and operations; their manual tabs become the Part's tabs, and a linked
@@ -23,8 +14,7 @@ pub(crate) struct Gather {
 /// to 1/1000 mm so the move is exact, or the drawing's origin when a curve, a start point, a tab or a feature's result cannot be kept exactly
 /// from there: nothing may take it for the centre. Start points and tabs then stay where they were, nearly always to the last bit
 /// (`exact`): one that is right from neither origin, or that the search has no work left for ([`exact::SEARCH_WORK`]), moves by a
-/// rounding error of some 1e-14 mm, which can change the last digit the program writes. Who needs the same program compares it
-/// (`persistence::compat`, `commands::groups`). Nothing happens when the selection may not be grouped (`why::make_part`).
+/// rounding error of some 1e-14 mm, which can change the last digit the program writes. Nothing happens when the selection may not be grouped (`why::make_part`).
 pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<ObjectId> {
     if crate::why::make_part(d, sel).is_some() {
         return None;
@@ -35,13 +25,52 @@ pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<Obj
     } else {
         name.trim().to_string()
     };
-    let gather = Gather {
-        shapes: sel.iter().copied().collect(),
-        name,
-        arr: None,
-    };
-    let mut ids = Fresh::new(d);
-    make_parts(d, &mut ids, vec![gather], &mut { exact::SEARCH_WORK }).pop()
+    let mut taken = Taken::default();
+    // the features that are out of date already, which no origin can put right
+    let broken = linked::invalid_in(d, &Frame::Drawing);
+    // the manual tabs on the shapes go into the Part
+    let (gone, stay): (Vec<LoopData>, Vec<LoopData>) =
+        (std::mem::take(&mut d.loops).into_iter()).partition(|l| sel.contains(&l.id));
+    (taken.loops, d.loops) = (gone, stay);
+    let own: HashMap<ObjectId, &LoopData> = taken.loops.iter().map(|l| (l.id, l)).collect();
+    for o in &mut d.ops {
+        let Some(v) = o.p.tab_pts.as_mut() else {
+            continue;
+        };
+        v.retain(|t| {
+            let Some(l) = own.get(&t.s) else {
+                return true;
+            };
+            if let Some((p, along)) = tab_place(l, o.id, t) {
+                taken.tabs.push(PartTabPt {
+                    op: o.id,
+                    s: t.s,
+                    x: p[0],
+                    y: p[1],
+                });
+                taken.along.push(along);
+            }
+            false
+        });
+    }
+    // a text or import group goes with its shapes; one that other shapes still use is copied
+    let used: BTreeSet<i64> = taken.loops.iter().filter_map(|l| l.grp).collect();
+    let still: BTreeSet<i64> = d.loops.iter().filter_map(|l| l.grp).collect();
+    let groups = (d.groups.iter().filter(|g| used.contains(&g.id)))
+        .cloned()
+        .collect();
+    let (mut part, mut inst) = settled(d, taken, groups, &broken, &mut { exact::SEARCH_WORK });
+    d.groups
+        .retain(|g| !used.contains(&g.id) || still.contains(&g.id));
+    part.name = name;
+    part.id = crate::ids::fresh(d);
+    inst.part = part.id;
+    d.parts.push(part);
+    inst.id = crate::ids::fresh(d);
+    let id = inst.id;
+    d.instances.push(inst);
+    crate::arrays::prune(d);
+    Some(id)
 }
 
 /// Where a manual tab on shape `l` sits, and the direction of the outline there. A tab that is on no outline (an open shape has
@@ -66,151 +95,6 @@ struct Taken {
     tabs: Vec<PartTabPt>,
     /// Each tab's direction of the outline, when it is on one.
     along: Vec<Option<[f64; 2]>>,
-}
-
-/// Makes a Part of each of `all`, as [`make_part`] does but without asking whether the shapes may be changed, and returns the
-/// instances' ids in the same order. `search` is what is left of [`exact::SEARCH_WORK`], for all of them. No shape may be in
-/// two of them; an id that is no loose shape's is ignored.
-pub(crate) fn make_parts(
-    d: &mut ProjectData,
-    ids: &mut Fresh,
-    all: Vec<Gather>,
-    search: &mut u64,
-) -> Vec<ObjectId> {
-    let goes: HashMap<ObjectId, usize> = (all.iter().enumerate())
-        .flat_map(|(k, g)| g.shapes.iter().map(move |&id| (id, k)))
-        .collect();
-    let mut taken: Vec<Taken> = all.iter().map(|_| Taken::default()).collect();
-    // the features that are out of date already, which no origin can put right
-    let broken = linked::invalid_in(d, &Frame::Drawing);
-    let at: HashMap<ObjectId, usize> = (d.loops.iter().enumerate())
-        .filter(|(_, l)| goes.contains_key(&l.id))
-        .map(|(i, l)| (l.id, i))
-        .collect();
-    // the manual tabs on the shapes go into the Part
-    for o in &mut d.ops {
-        let Some(v) = o.p.tab_pts.as_mut() else {
-            continue;
-        };
-        v.retain(|t| {
-            let (Some(&k), Some(&i)) = (goes.get(&t.s), at.get(&t.s)) else {
-                return true;
-            };
-            if let Some((p, along)) = tab_place(&d.loops[i], o.id, t) {
-                taken[k].tabs.push(PartTabPt {
-                    op: o.id,
-                    s: t.s,
-                    x: p[0],
-                    y: p[1],
-                });
-                taken[k].along.push(along);
-            }
-            false
-        });
-    }
-    let mut stay = Vec::with_capacity(d.loops.len().saturating_sub(goes.len()));
-    for l in std::mem::take(&mut d.loops) {
-        match goes.get(&l.id) {
-            Some(&k) => taken[k].loops.push(l),
-            None => stay.push(l),
-        }
-    }
-    d.loops = stay;
-    // a text or import group goes with its shapes; one that other shapes still use is copied
-    let still: BTreeSet<i64> = d.loops.iter().filter_map(|l| l.grp).collect();
-    let mut gone: BTreeSet<i64> = BTreeSet::new();
-    let mut by_id: HashMap<i64, ShapeGroup> = HashMap::new();
-    for g in &d.groups {
-        by_id.entry(g.id).or_insert_with(|| g.clone());
-    }
-    let mut out = Vec::with_capacity(all.len());
-    let needs: Vec<u64> = (taken.iter())
-        .map(|t| exact::need(&t.loops, &t.tabs))
-        .collect();
-    let shares = exact::shares(&needs, *search);
-    for ((gather, taken), share) in all.into_iter().zip(taken).zip(shares) {
-        let used: BTreeSet<i64> = taken.loops.iter().filter_map(|l| l.grp).collect();
-        let groups = (used.iter())
-            .filter_map(|g| by_id.get(g).cloned())
-            .collect();
-        gone.extend(used.difference(&still));
-        let mut left = share;
-        let (mut part, mut inst) = settled(d, taken, groups, &broken, &mut left);
-        *search -= share - left;
-        part.name = gather.name;
-        part.id = ids.next(d);
-        inst.part = part.id;
-        inst.arr = gather.arr;
-        inst.id = ids.next(d);
-        out.push(inst.id);
-        d.parts.push(part);
-        d.instances.push(inst);
-    }
-    d.groups.retain(|g| !gone.contains(&g.id));
-    crate::arrays::prune(d);
-    out
-}
-
-/// Makes a group inside the Part `d.parts[at]` of each of `all`, in this order, before the groups that are in it. They take their
-/// shapes, tabs and text groups along unchanged, placed at the Part's own origin, so nothing is measured or rounded again. Their
-/// `arr` means nothing. Returns the new children's ids.
-pub(crate) fn nest_parts(
-    d: &mut ProjectData,
-    ids: &mut Fresh,
-    at: usize,
-    all: Vec<Gather>,
-) -> Vec<ObjectId> {
-    let Some(part) = d.parts.get_mut(at) else {
-        return vec![];
-    };
-    let goes: HashMap<ObjectId, usize> = (all.iter().enumerate())
-        .flat_map(|(k, g)| g.shapes.iter().map(move |&id| (id, k)))
-        .collect();
-    let mut made: Vec<PartDef> = (all.into_iter())
-        .map(|g| PartDef {
-            name: g.name,
-            ..PartDef::default()
-        })
-        .collect();
-    for l in std::mem::take(&mut part.loops) {
-        match goes.get(&l.id) {
-            Some(&k) => made[k].loops.push(l),
-            None => part.loops.push(l),
-        }
-    }
-    for t in std::mem::take(&mut part.tabs) {
-        match goes.get(&t.s) {
-            Some(&k) => made[k].tabs.push(t),
-            None => part.tabs.push(t),
-        }
-    }
-    let still: BTreeSet<i64> = part.loops.iter().filter_map(|l| l.grp).collect();
-    let mut gone: BTreeSet<i64> = BTreeSet::new();
-    let mut by_id: HashMap<i64, &ShapeGroup> = HashMap::new();
-    for g in &part.groups {
-        by_id.entry(g.id).or_insert(g);
-    }
-    for p in &mut made {
-        let used: BTreeSet<i64> = p.loops.iter().filter_map(|l| l.grp).collect();
-        p.groups = (used.iter())
-            .filter_map(|g| by_id.get(g).copied().cloned())
-            .collect();
-        gone.extend(used.difference(&still));
-    }
-    part.groups.retain(|g| !gone.contains(&g.id));
-    let mut children = Vec::with_capacity(made.len());
-    for p in &mut made {
-        p.id = ids.next(d);
-        children.push(PartInstance {
-            id: ids.next(d),
-            part: p.id,
-            ..PartInstance::default()
-        });
-    }
-    let out = children.iter().map(|c| c.id).collect();
-    d.parts[at].children.splice(0..0, children);
-    d.parts.extend(made);
-    out
 }
 
 /// The Part of `taken` and the instance that places it where it was: about the centre, or about the drawing's own origin, which adds

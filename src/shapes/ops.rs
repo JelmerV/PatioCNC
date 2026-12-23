@@ -675,43 +675,10 @@ pub fn assign_to_op(loops: &mut [LoopData], sel: &Selection, op: Option<Operatio
     n
 }
 
-/// Hands out group numbers for copies of grouped shapes: all copies made from one group in one go share a new group,
-/// so a copy of a group is a group of its own and never joins the original.
-pub struct GroupCopies {
-    next: i64,
-    map: std::collections::HashMap<i64, i64>,
-}
-
-impl GroupCopies {
-    pub fn new(loops: &[LoopData]) -> Self {
-        GroupCopies {
-            next: loops.iter().filter_map(|l| l.ug).max().unwrap_or(0) + 1,
-            map: Default::default(),
-        }
-    }
-    /// A group number nobody uses yet.
-    pub fn fresh(&mut self) -> i64 {
-        let n = self.next;
-        self.next += 1;
-        n
-    }
-    /// Call before each batch of copies (each step of an array).
-    pub fn next_batch(&mut self) {
-        self.map.clear();
-    }
-    pub fn apply(&mut self, l: &mut LoopData) {
-        // a copy gets a fresh id of its own and is not an original of its original's live array
-        l.id = ObjectId::NONE;
-        l.arr = None;
-        if let Some(g) = l.ug {
-            let next = &mut self.next;
-            l.ug = Some(*self.map.entry(g).or_insert_with(|| {
-                let n = *next;
-                *next += 1;
-                n
-            }));
-        }
-    }
+/// Makes `l` a copy: it gets a fresh id of its own, and is not an original of its original's live array.
+pub fn as_copy(l: &mut LoopData) {
+    l.id = ObjectId::NONE;
+    l.arr = None;
 }
 
 /// A copy of a placed text's group, for the copy of its letters: same words and settings, a new number, not locked.

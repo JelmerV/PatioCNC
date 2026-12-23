@@ -225,7 +225,6 @@ fn level_shapes(
             l.id = ObjectId::NONE;
             l.hide |= place.hide;
             l.grp = None;
-            l.ug = None;
             l.arr = None;
             ExpandedShape {
                 id,
@@ -577,7 +576,7 @@ mod tests {
         assert_eq!(e.provenance.len(), x.loops.len());
         assert!(x.loops[1..]
             .iter()
-            .all(|l| l.id.get() >= EXPANDED_ID && l.grp.is_none() && l.ug.is_none()));
+            .all(|l| l.id.get() >= EXPANDED_ID && l.grp.is_none()));
         assert_eq!(x.loops.iter().filter(|l| l.uses_operation(prof)).count(), 4);
         assert_eq!(
             x.loops.iter().filter(|l| l.uses_operation(pocket)).count(),

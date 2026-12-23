@@ -278,26 +278,6 @@ pub fn closed_outline(d: &ProjectData, sel: &Selection) -> Reason {
     }
 }
 
-/// Group: two or more objects that are not one group already.
-pub fn group(d: &ProjectData, sel: &Selection) -> Reason {
-    if crate::selection::can_group(d, sel) {
-        None
-    } else if crate::selection::is_whole_group(d, sel) {
-        Some(n_("The selection is already one group"))
-    } else {
-        Some(n_("Select two or more objects to group"))
-    }
-}
-
-/// Ungroup: a group in the selection.
-pub fn ungroup(d: &ProjectData, sel: &Selection) -> Reason {
-    if crate::selection::in_group(d, sel) {
-        None
-    } else {
-        Some(n_("The selection holds no group"))
-    }
-}
-
 /// Undo and redo.
 pub fn undo(can: bool) -> Reason {
     (!can).then_some(n_("Nothing to undo yet"))

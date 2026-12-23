@@ -40,7 +40,7 @@ pub(crate) fn scope(d: &ProjectData, sel: &Selection) -> Result<Scope, &'static 
     }
 }
 
-/// `sel` with everything that is selected with it: texts, linked features and older groups.
+/// `sel` with everything that is selected with it: texts and linked features.
 pub(crate) fn whole(d: &ProjectData, scope: Scope, sel: &Selection) -> Selection {
     let shapes: Vec<ObjectId> = (loops(d, scope).iter().map(|l| l.id))
         .filter(|id| sel.contains(id))
@@ -156,19 +156,18 @@ fn holds_inlay(d: &ProjectData, scope: Scope, sel: &Selection) -> bool {
     (d.parts.iter()).any(|p| held.contains(&p.id) && linked::has_inlay(p))
 }
 
-/// Group: two or more objects in one place, or one group of an older version.
+/// Group: two or more objects in one place.
 pub fn group(d: &ProjectData, sel: &Selection) -> Reason {
     let scope = match scope(d, sel) {
         Ok(scope) => scope,
         Err(why) => return Some(why),
     };
     let all = whole(d, scope, sel);
-    let here = view(d, scope);
     let units = match scope {
         None => crate::selection::unit_count(d, &all),
-        Some(_) => crate::selection::unit_count(&here, &all),
+        Some(_) => crate::selection::unit_count(&view(d, scope), &all),
     };
-    if units < 2 && !crate::selection::is_whole_group(&here, &all) {
+    if units < 2 {
         return Some(n_("Select two or more objects to group"));
     }
     if let Some(why) = in_locked(d, scope) {
@@ -184,24 +183,19 @@ pub fn group(d: &ProjectData, sel: &Selection) -> Reason {
     split(d, scope, &all).or_else(|| parts::arrayed_inlay(d, &all))
 }
 
-/// Ungroup: a group, or a group of an older version, that is not locked.
+/// Ungroup: a group that is not locked.
 pub fn ungroup(d: &ProjectData, sel: &Selection) -> Reason {
     let scope = match scope(d, sel) {
         Ok(scope) => scope,
         Err(why) => return Some(why),
     };
-    let marked = whole(d, scope, sel);
-    let marks = chosen(d, scope, &marked).any(|l| l.ug.is_some());
     let mut tops = chosen_groups(d, scope, sel).peekable();
-    if tops.peek().is_none() && !marks {
+    if tops.peek().is_none() {
         return Some(n_("The selection holds no group"));
     }
     let locked = in_locked(d, scope).or_else(|| locked_group(d, scope, sel));
     if locked.is_some() {
         return locked;
-    }
-    if any_locked(d, scope, &marked) {
-        return Some(LOCKED);
     }
     tops.find_map(|i| {
         let own = part_of(d, i)?.loops.iter().map(|l| l.id).collect();

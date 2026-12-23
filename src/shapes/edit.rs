@@ -7,7 +7,7 @@ use crate::selection::Selection;
 use crate::model::*;
 
 use super::construct::{new_point, rounded_rect};
-use super::ops::{tab_anchor, GroupCopies};
+use super::ops::{as_copy, tab_anchor};
 use super::query::{bbox, bbox_many, fraction_at, point_at_fraction, points};
 use super::{to_i, S};
 
@@ -399,7 +399,6 @@ pub fn combine(shapes: &[&LoopData], op: BoolOp, swap: bool) -> Vec<LoopData> {
             el: None,
             pt: None,
             grp: None,
-            ug: None,
             lay: list[0].lay,
             fj: None,
             pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(),
@@ -480,7 +479,7 @@ pub fn mirror_selection(
 /// Mirror-copy: copies of the shapes whose ids are in `sel`, mirrored beside them, and their new ids (which become the selection).
 /// `left_right` mirrors about a vertical line `gap / 2` beyond the selection's right edge, otherwise about a horizontal line `gap / 2`
 /// above its top edge, so the copy sits `gap` mm from the original and never overlaps it. The copies keep their operations, layer and
-/// start points (which follow through `mirror_x` / `mirror_y`); grouped shapes make a group of their own (`GroupCopies`). Manual tabs
+/// start points (which follow through `mirror_x` / `mirror_y`). Manual tabs
 /// are copied with `u → 1 − u` (left to right) or `v → 1 − v` (top to bottom). A mirrored copy of a placed text is loose shapes: its
 /// letters read backwards, which the text settings cannot say. Nothing happens (and no ids come back) when the selection is empty or
 /// locked (`why::editable`).
@@ -502,13 +501,12 @@ pub fn mirror_copy_selection(
     } else {
         b[3] + gap / 2.0
     };
-    let mut gc = GroupCopies::new(&d.loops);
     let copies: Vec<(crate::ids::ObjectId, LoopData)> = crate::ids::positions(d, sel)
         .into_iter()
         .map(|i| {
             let orig = d.loops[i].id;
             let mut l = d.loops[i].clone();
-            gc.apply(&mut l);
+            as_copy(&mut l);
             l.grp = None;
             if left_right {
                 mirror_x(&mut l, axis)

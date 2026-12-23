@@ -51,7 +51,7 @@ fn sequence(d: &ProjectData) -> Vec<Cut> {
     (e.loops.iter())
         .map(|l| {
             let mut shape = l.clone();
-            (shape.id, shape.grp, shape.ug) = (ObjectId::NONE, None, None);
+            (shape.id, shape.grp) = (ObjectId::NONE, None);
             (shape.start, shape.lock) = (None, false);
             // a plug operation works on the area inside, wherever the outline starts
             if l.closed() && !l.ops.is_empty() && l.ops.iter().all(|o| plugs.contains(o)) {

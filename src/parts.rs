@@ -28,12 +28,10 @@ mod together;
 pub use breaking::break_into_shapes;
 use breaking::set_along;
 pub(crate) use breaking::{break_all_refused, break_apart, stale};
-#[cfg(test)]
-pub(crate) use exact::exact_work;
 pub(crate) use exact::SEARCH_WORK;
 pub use features::*;
 pub use make::make_part;
-pub(crate) use make::{make_parts, nest_parts, tab_place, Gather};
+pub(crate) use make::tab_place;
 pub(crate) use together::{arrayed_inlay, split};
 
 fn to_i(v: f64) -> i64 {

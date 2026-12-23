@@ -190,12 +190,11 @@ pub fn relay_group(
     }
     let label = font.label()?;
     let src = &d.loops[first];
-    let (ops, lay, ug, hide, lock) = (src.ops.clone(), src.lay, src.ug, src.hide, src.lock);
+    let (ops, lay, hide, lock) = (src.ops.clone(), src.lay, src.hide, src.lock);
     for l in &mut loops {
         l.grp = Some(gid);
         l.ops = ops.clone();
         l.lay = lay;
-        l.ug = ug;
         l.hide = hide;
         l.lock = lock;
     }

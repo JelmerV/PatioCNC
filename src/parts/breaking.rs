@@ -245,13 +245,12 @@ fn break_level(
     }
     let first = d.groups.len() - part.groups.len();
     set_along(&mut d.groups[first..], part, &placed);
-    let mut gc = shapes::GroupCopies::new(&d.loops);
     let mut map: HashMap<ObjectId, ObjectId> = HashMap::new();
     let mut out = Vec::with_capacity(part.loops.len());
     for mut l in placed {
         // a plug's shapes can be in another order than in the Part
         let own = l.id;
-        gc.apply(&mut l);
+        shapes::as_copy(&mut l);
         l.grp = l.grp.and_then(|g| gmap.get(&g).copied());
         l.hide |= inst.hide;
         l.lock |= inst.lock;

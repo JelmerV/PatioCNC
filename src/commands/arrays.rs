@@ -89,16 +89,14 @@ pub fn copy_grid(
     mut cps: Vec<arrays::Copy>,
 ) -> Result<Outcome<Vec<ObjectId>>, EditError> {
     run(doc, Some(tr("Array and copy")), |d| {
-        let mut gc = shapes::GroupCopies::new(&d.loops);
         let mut texts: HashMap<i64, Option<i64>> = HashMap::new();
         let mut at = None;
         for cp in cps.iter_mut() {
             if at != Some((cp.cell.col, cp.cell.row)) {
-                gc.next_batch();
                 texts.clear();
                 at = Some((cp.cell.col, cp.cell.row));
             }
-            gc.apply(&mut cp.shape);
+            shapes::as_copy(&mut cp.shape);
             cp.shape.grp = cp.shape.grp.and_then(|k| {
                 *texts
                     .entry(k)
@@ -131,7 +129,6 @@ pub fn copy_steps(
 ) -> Result<Outcome<Vec<ObjectId>>, EditError> {
     run(doc, Some(tr("Array and copy")), |d| {
         let first_new = d.loops.len();
-        let mut gc = shapes::GroupCopies::new(&d.loops);
         // a copy of a generated set's shape is a loose shape, as a duplicate of it is: in the set's group it would end the set
         let generated: Vec<i64> = d
             .groups
@@ -140,12 +137,11 @@ pub fn copy_steps(
             .map(|g| g.id)
             .collect();
         for st in steps {
-            gc.next_batch();
             for &i in src {
                 let Some(mut l) = d.loops.get(i).cloned() else {
                     continue;
                 };
-                gc.apply(&mut l);
+                shapes::as_copy(&mut l);
                 if l.grp.is_some_and(|g| generated.contains(&g)) {
                     l.grp = None;
                 }

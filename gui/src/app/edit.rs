@@ -225,7 +225,6 @@ impl App {
         let is_text =
             |d: &ProjectData, g: i64| d.groups.iter().any(|x| x.id == g && x.text.is_some());
         let mut texts: Vec<i64> = Vec::new();
-        let mut ugs: Vec<i64> = Vec::new();
         let mut group_selected: std::collections::HashSet<ObjectId> =
             std::collections::HashSet::new();
         for l in &before.loops {
@@ -238,17 +237,12 @@ impl App {
                     texts.push(g);
                 }
             }
-            if let Some(g) = l.ug {
-                ugs.push(g);
-            }
-            if in_text || l.ug.is_some() {
+            if in_text {
                 group_selected.insert(l.id);
             }
         }
         texts.sort_unstable();
         texts.dedup();
-        ugs.sort_unstable();
-        ugs.dedup();
         let stepped = if undo {
             self.doc.try_undo(s)
         } else {
@@ -292,9 +286,7 @@ impl App {
         let add: Vec<ObjectId> = d
             .loops
             .iter()
-            .filter(|l| {
-                l.grp.is_some_and(|g| texts.contains(&g)) || l.ug.is_some_and(|g| ugs.contains(&g))
-            })
+            .filter(|l| l.grp.is_some_and(|g| texts.contains(&g)))
             .map(|l| l.id)
             .collect();
         self.doc.sel_mut().extend(add);

@@ -1,10 +1,8 @@
 //! What a click or a command on a shape really applies to: a placed text, the outlines of a linked feature and a
 //! user group (Edit > Group) are selected, moved and copied as one unit. Pure functions of the project, so the rules are tested here and the
 //! window only calls them. Selections are sets of shape ids (`LoopData::id`), not list positions.
-use crate::ids::LayerId;
 use crate::ids::ObjectId;
 use crate::model::ProjectData;
-use crate::shapes::GroupCopies;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// The selected objects: shapes, Part shapes and Part instances, by id (`ids::all_ids`). Never an expanded (synthetic) id.
@@ -54,17 +52,9 @@ pub fn items(d: &ProjectData, sel: &Selection) -> Vec<SelItem> {
     sel.iter().filter_map(|&id| item(d, id)).collect()
 }
 
-fn loops_of<'a>(
-    d: &'a ProjectData,
-    sel: &'a Selection,
-) -> impl Iterator<Item = &'a crate::model::LoopData> + 'a {
-    d.loops.iter().filter(|l| sel.contains(&l.id))
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Membership {
     Text(i64),
-    Group(i64),
 }
 
 /// Index of the links that join shapes into selection units.
@@ -87,8 +77,7 @@ impl Units {
         };
         for l in &d.loops {
             let text = l.grp.filter(|g| texts.contains(g)).map(Membership::Text);
-            let group = l.ug.map(Membership::Group);
-            for membership in text.into_iter().chain(group) {
+            if let Some(membership) = text {
                 units.memberships.entry(l.id).or_default().push(membership);
                 units.members.entry(membership).or_default().push(l.id);
             }
@@ -121,16 +110,15 @@ impl Units {
     }
 }
 
-/// The shapes of `seed` plus everything that belongs with them (user groups, placed text and linked features).
+/// The shapes of `seed` plus everything that belongs with them (placed text and linked features).
 pub fn unit_of(d: &ProjectData, seed: &[ObjectId]) -> Vec<ObjectId> {
     if let [id] = seed {
         let grouped = d.loops.iter().find(|l| l.id == *id).is_some_and(|l| {
-            l.ug.is_some()
-                || l.grp.is_some_and(|id| {
-                    d.groups
-                        .iter()
-                        .any(|g| g.id == id && (g.text.is_some() || g.linked.is_some()))
-                })
+            l.grp.is_some_and(|id| {
+                d.groups
+                    .iter()
+                    .any(|g| g.id == id && (g.text.is_some() || g.linked.is_some()))
+            })
         });
         if !grouped {
             return vec![*id];
@@ -185,26 +173,7 @@ pub fn join_linked(d: &ProjectData, units: Vec<Vec<ObjectId>>) -> Vec<Vec<Object
     joined
 }
 
-/// The selection is exactly one group already, so grouping it again would change nothing.
-pub fn is_whole_group(d: &ProjectData, sel: &Selection) -> bool {
-    let mut group: Option<i64> = None;
-    for l in loops_of(d, sel) {
-        let Some(g) = l.ug else { return false };
-        match group {
-            None => group = Some(g),
-            Some(prev) if prev != g => return false,
-            Some(_) => {}
-        }
-    }
-    group.is_some()
-}
-
-/// Some selected shape is in a user group.
-pub fn in_group(d: &ProjectData, sel: &Selection) -> bool {
-    loops_of(d, sel).any(|l| l.ug.is_some())
-}
-
-/// How many separate things the selection holds: a placed text or a group counts once, however many shapes it has.
+/// How many separate things the selection holds: a placed text counts once, however many shapes it has.
 pub fn unit_count(d: &ProjectData, sel: &Selection) -> usize {
     let mut n = 0;
     let mut grouped = BTreeSet::new();
@@ -217,7 +186,7 @@ pub fn unit_count(d: &ProjectData, sel: &Selection) -> usize {
         let in_text = l
             .grp
             .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()));
-        if in_text || l.ug.is_some() {
+        if in_text {
             grouped.insert(l.id);
         } else {
             n += 1;
@@ -236,78 +205,6 @@ pub fn unit_count(d: &ProjectData, sel: &Selection) -> usize {
         n += 1;
     }
     n
-}
-
-/// Grouping the selection would do something: two or more units, not already exactly one group.
-pub fn can_group(d: &ProjectData, sel: &Selection) -> bool {
-    unit_count(d, sel) >= 2 && !is_whole_group(d, sel)
-}
-
-/// Distinct layers spanned by the selection (expanded to whole selection units), in sorted order.
-pub fn group_layers(d: &ProjectData, sel: &Selection) -> Vec<LayerId> {
-    let all: Selection = unit_of(d, &sel.iter().copied().collect::<Vec<_>>())
-        .into_iter()
-        .collect();
-    let mut lays: Vec<LayerId> = loops_of(d, &all).map(|l| d.layer_of(l)).collect();
-    lays.sort_unstable();
-    lays.dedup();
-    lays
-}
-
-/// Edit > Group. Returns the new selection (the whole unit), or `None` when there is nothing to group
-/// or when the selected shapes span multiple layers (use [`group_on_layer`] with an explicit destination layer).
-pub fn group(d: &mut ProjectData, sel: &Selection) -> Option<Selection> {
-    if !can_group(d, sel) {
-        return None;
-    }
-    if group_layers(d, sel).len() > 1 {
-        return None;
-    }
-    let all = unit_of(d, &sel.iter().copied().collect::<Vec<_>>());
-    let id = GroupCopies::new(&d.loops).fresh();
-    let all_ids: Selection = all.iter().copied().collect();
-    for l in &mut d.loops {
-        if all_ids.contains(&l.id) {
-            l.ug = Some(id);
-        }
-    }
-    Some(all.into_iter().collect())
-}
-
-/// Edit > Group onto an explicit destination `layer_id`. Places every shape of the expanded selection unit
-/// on `layer_id` and assigns them a fresh user group id.
-pub fn group_on_layer(
-    d: &mut ProjectData,
-    sel: &Selection,
-    layer_id: LayerId,
-) -> Option<Selection> {
-    if !can_group(d, sel) {
-        return None;
-    }
-    let all_ids =
-        crate::objects::layer_move(d, &sel.iter().copied().collect::<Vec<_>>(), layer_id)?;
-    let lay = (layer_id != LayerId::FIRST).then_some(layer_id);
-    let id = GroupCopies::new(&d.loops).fresh();
-    for l in &mut d.loops {
-        if all_ids.contains(&l.id) {
-            l.ug = Some(id);
-            l.lay = lay;
-        }
-    }
-    Some(all_ids.into_iter().collect())
-}
-
-/// Edit > Ungroup: the groups in the selection fall apart. False when nothing was grouped.
-pub fn ungroup(d: &mut ProjectData, sel: &Selection) -> bool {
-    if !in_group(d, sel) {
-        return false;
-    }
-    for l in &mut d.loops {
-        if sel.contains(&l.id) {
-            l.ug = None;
-        }
-    }
-    true
 }
 
 /// The 3×3 reference point (top row first); 6 is the lower-left corner used by older versions.

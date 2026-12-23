@@ -18,8 +18,8 @@ use patiocnc_core::model::ProjectData;
 use patiocnc_core::objects::{
     self, LayerRef, Row, RowKind, Tree, TreeItem, MIXED_LAYER_ID, PARTS_SECTION_ID,
 };
-use patiocnc_core::selection;
-use patiocnc_core::selection::Selection;
+use patiocnc_core::selection::{self, Selection};
+use patiocnc_core::why;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -1268,19 +1268,17 @@ impl TreeRows<'_> {
                                     self.out.push(Intent::Locked(row.shapes.clone(), !row.locked));
                                     ui.close();
                                 }
-                                if !is_part_row {
-                                    let can_grp = selection::can_group(d, sel);
-                                    let in_grp = selection::in_group(d, sel);
-                                    if can_grp || in_grp {
-                                        ui.separator();
-                                        if can_grp && ui.button(tr("Group")).clicked() {
-                                            self.action = Some(PanelAction::Group);
-                                            ui.close();
-                                        }
-                                        if in_grp && ui.button(tr("Ungroup")).clicked() {
-                                            self.action = Some(PanelAction::Ungroup);
-                                            ui.close();
-                                        }
+                                let can_grp = why::groups::group(d, sel).is_none();
+                                let can_ungrp = why::groups::ungroup(d, sel).is_none();
+                                if can_grp || can_ungrp {
+                                    ui.separator();
+                                    if can_grp && ui.button(tr("Group")).clicked() {
+                                        self.action = Some(PanelAction::Group);
+                                        ui.close();
+                                    }
+                                    if can_ungrp && ui.button(tr("Ungroup")).clicked() {
+                                        self.action = Some(PanelAction::Ungroup);
+                                        ui.close();
                                     }
                                 }
                             });

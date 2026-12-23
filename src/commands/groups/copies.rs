@@ -15,7 +15,7 @@ use crate::parts::same::still_cut;
 use crate::selection::Selection;
 use crate::shapes::linked::{self, Memo};
 use crate::why::groups as reasons;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 /// Duplicate: copies of the selected shapes and groups, `by` (mm on the stock) away, that nothing links to them. What a group holds
 /// more than once stays linked within the copy. A copy of a group of an older version is a real group.
@@ -78,12 +78,8 @@ fn copied(
     own_groups(&reasons::view(before, scope), &mut load);
     let mut w = before.clone();
     copy_load(&mut w, &mut load, linked);
-    let mut marked: BTreeMap<i64, Selection> = BTreeMap::new();
     for l in &mut load.loops {
         l.arr = None;
-        if let Some(mark) = l.ug.take() {
-            marked.entry(mark).or_default().insert(l.id);
-        }
     }
     for i in &mut load.instances {
         (i.arr, i.lock) = (None, false);
@@ -111,19 +107,6 @@ fn copied(
     put(&mut w, scope, load);
     lost.extend(checked(before, &mut w, memo)?);
     lost_notice(&lost, &mut done.notices);
-    for copies in marked.into_values() {
-        match super::structure::grouped(&w, &copies, memo) {
-            Ok(plan) => {
-                w = plan.data;
-                done.selection.retain(|id| !copies.contains(id));
-                done.selection.extend(plan.done.selection);
-                done.notices.extend(plan.done.notices);
-            }
-            Err(e) => done
-                .notices
-                .push(tr_f("The copies are not grouped. {why}", &[("why", &e)])),
-        }
-    }
     Ok(Plan { data: w, done })
 }
 

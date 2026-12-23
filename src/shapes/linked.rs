@@ -16,11 +16,8 @@ use super::tile_fill::{Pattern, TileFill};
 use super::{round_corners_at, CornerKind, LinkedOffset};
 
 mod kept;
-mod old;
 mod scope;
 pub(crate) use kept::{as_opened, settle as keep_outlines};
-pub(crate) use old::import_held;
-pub use old::placeless;
 pub use scope::check_cutting;
 pub(crate) use scope::{
     carry, drawn_otherwise, has_inlay, inlay_elsewhere, inlays, invalid_in, joins_inlay, refresh,
@@ -446,7 +443,6 @@ fn materialize(d: &mut ProjectData, group: i64, paths: Vec<Path>, layer: Option<
     let old: Vec<_> = members(d, group).cloned().collect();
     let ops = old.first().map_or_else(Vec::new, |l| l.ops.clone());
     let layer = old.first().map_or(layer, |l| l.lay);
-    let ug = old.first().and_then(|l| l.ug);
     let arr = old.first().and_then(|l| l.arr);
     let mut previous = old.into_iter();
     let mut shapes = paths
@@ -456,7 +452,6 @@ fn materialize(d: &mut ProjectData, group: i64, paths: Vec<Path>, layer: Option<
             LoopData {
                 id: prev.id,
                 grp: Some(group),
-                ug,
                 arr,
                 lay: layer,
                 c: 1,

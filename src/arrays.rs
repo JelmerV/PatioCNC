@@ -309,16 +309,14 @@ pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<ObjectId> {
     let ordered = (!d.cut_order.is_empty()).then(|| d.clone());
     let mut was = crate::cut_order::Was::new();
     let mut cps = copies_of(d, &g);
-    let mut gc = shapes::GroupCopies::new(&d.loops);
     let mut texts: HashMap<i64, Option<i64>> = HashMap::new();
     let mut at = None;
     for cp in cps.iter_mut() {
         if at != Some((cp.cell.col, cp.cell.row)) {
-            gc.next_batch();
             texts.clear();
             at = Some((cp.cell.col, cp.cell.row));
         }
-        gc.apply(&mut cp.shape);
+        shapes::as_copy(&mut cp.shape);
         cp.shape.grp = cp.shape.grp.and_then(|k| {
             *texts
                 .entry(k)

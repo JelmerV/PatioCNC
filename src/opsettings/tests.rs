@@ -772,8 +772,10 @@ fn settings_are_resolved_once() {
                 calls.push(rel.clone());
             }
             for name in ["OpInput", "PrepInput"] {
+                // taking one apart (`let PrepInput { … } = self`) builds nothing
                 if line.contains(&format!("{name} {{"))
-                    && !["struct ", "impl", "let "].iter().any(|w| line.contains(w))
+                    && !["struct ", "impl"].iter().any(|w| line.contains(w))
+                    && !line.starts_with(&format!("let {name} {{"))
                 {
                     builds.push((name, rel.clone()));
                 }

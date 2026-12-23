@@ -1,6 +1,6 @@
 # Curves everywhere: one geometry model, curve-keeping tools and node editing
 
-**Status:** proposal of 23 December 2026. Nothing here is implemented. The [decisions](#decisions-for-the-maintainer) need the maintainer's approval before an increment is claimed; one is already [recorded](#recorded-decisions). This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
+**Status:** approved by the maintainer on 23 December 2026: decisions AD1–AD8 as recommended ([recorded decisions](#recorded-decisions)). AC0 and AC1a have started; the other increments wait for the groups, layers and selection sprint (AD8). This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
 
 ## Outcomes and scope
 
@@ -45,9 +45,9 @@ What the model and the editor lack:
 
 ## Decisions for the maintainer
 
-Approve each as recommended, or choose otherwise. They are not reopened in a sprint once recorded.
+All eight were approved as recommended on 23 December 2026 and are not reopened. The last column is what was approved.
 
-| | Decision | Needed for | Recommendation |
+| | Decision | Needed for | Approved |
 |---|---|---|---|
 | AD1 | **What the drawing tools make** | AC2a | Rectangle, Ellipse, Polygon, Star and Line make curve shapes from AC2a on. The legacy constructors (`new_rect`, `new_ellipse`, `new_polygon`, `loop_from`) stay for the sample builder, the fixtures and the tests (148 files call them), so no golden changes. |
 | AD2 | **Existing polylines** | AC2a | Never converted on load. A new "Convert to curve" action turns a polyline into a contour of line segments, exactly (no point moves). Edit points and the curve-keeping tools convert a polyline they change the same way, in the same undo step. Recognising arcs and curves in a polyline is a separate option of that action with a typed tolerance, charged to the shape's bound `ce`. Converting changes what the shape is cut with (the job accuracy instead of the polyline tolerances); AC0 measures by how much. Whether a later version converts on load is decided on AC6's report. |
@@ -62,6 +62,7 @@ Approve each as recommended, or choose otherwise. They are not reopened in a spr
 
 | Date | Decision |
 |---|---|
+| 23 December 2026 | **AD1–AD8 approved as recommended** in the table above, with the instruction to start AC0 and AC1a. AD5 replaces the answer of 20 December 2026 on node types. AD7's text and trace change still waits for AC0's figures, which go back to the maintainer before AC5 is claimed; AD2's question of converting at load stays open until AC6's report. |
 | 23 December 2026 | **The project format may be raised.** No real projects exist yet, so a newer format that older versions refuse is no obstacle. Format 5 holds the keys of this plan ([contract 2](#2-file-format-5)). |
 
 ## Contracts

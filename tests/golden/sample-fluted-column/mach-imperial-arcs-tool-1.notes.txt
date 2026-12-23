@@ -1,0 +1,3 @@
+Op 1: the groove is 0.2421 in wide at its deepest.
+Op 2: the groove is 0.1952 in wide at its deepest.
+123 arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.

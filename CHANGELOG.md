@@ -189,9 +189,17 @@ you trust it on your machine.
   saved with the new type `"chamfer"` and the keys `side` and `overrun`: an older version refuses that file as an unknown
   operation type. Checked by replaying the written G-code into a simulated stock; not yet cut on a machine, so run an air cut
   and a piece of scrap first.
+- **Stroke carving: flip a path, and see it before it is cut.** *Flip selected paths* lets a taper come in at the other end of the
+  paths you select, so grooves drawn back and forth can all run out on the same side. The drawing marks the end each path comes in
+  at, and shows the line a side-to-side pattern weaves at once, also before the toolpath is ready or with the toolpaths hidden
+  (*View → Stroke carving paths*). An older version opens a project with flipped paths and cuts them unflipped.
+- **Paths joined by Trim or Clean up keep their direction.** An open path made of several runs the way the first of them ran. It
+  used to be turned round, which put the *In* taper of a stroke carving at the wrong end.
+- **New sample project, *Fluted column*:** seven grooves that run out at the capital, two woven bands and the column cut free.
 - **New warnings about the order of the cuts.** A profile that cuts a part completely free (through the stock, no holding tabs)
   is always a warning: leave tabs or a thin skin. A Chamfer warns when it runs after the profile that cuts its part loose, before
   the cut that clears the side it reaches into, or when no earlier cut clears that side as deep as its tip goes.
+  With *Cut through* on they go by the depth that is cut, not by the number typed before.
 
 ### Gallery
 
@@ -201,6 +209,9 @@ you trust it on your machine.
 - **An iris box**: a round box whose lid opens like an iris when you twist it, with wooden blades that slide side by side. Its page
   moves the lid, takes your own size and wood, and gives every sheet as a PatioCNC project and an SVG (`website/gallery/iris-box/`).
   A small fit test comes with it, to find the right play on a scrap first.
+- **A clamp rack** for the clamps you have: a free-standing plywood rack on casters, held together with wedges. List your clamps on
+  its page, and the rack takes its height, its base and every slot from them. It gives each 2400 × 1200 mm sheet (or your own size)
+  as a PatioCNC project and an SVG (`website/gallery/clamp-rack/`). It has not been built yet.
 - **A router bit holder and a collet holder** in the gallery: a rack from one 18 mm board for the bench or the tool wall. Each hole
   size is a live array, so the number and the diameter of the holes change in one place.
 
@@ -218,6 +229,13 @@ you trust it on your machine.
 - **Export and import app setup** from File or Preferences. A `.patiobackup` carries settings, tool libraries, machines with their
   racks and custom posts, and remembered layouts. Import validates the file, stages the replacement and keeps a recovery copy of
   the previous setup, including pending edits. The open project retains its tools and machine.
+
+### Machine catalogue
+
+- **The TX-35 ATC is in the machine catalogue.** Pick it in the setup assistant or with *New machine → From the catalogue*: it
+  comes with its own post, the post's settings and its safe Z, with no file to import. Its work area (2100 × 3100 × 200 mm) and
+  rapid rate (25000 mm/min) are one TX-35's: change them if yours differs. Give your tools their slots in the *Tool rack* tab;
+  the rack starts empty.
 
 ### Command line
 
@@ -256,11 +274,23 @@ you trust it on your machine.
 - **A pass depth of next to nothing is refused everywhere.** Pocket and Profile already refused more than 5000 passes. Now the
   Corners tool does too (it cut deeper per pass than you set), and so do an inlay's flat end mill, relief roughing and the
   finishing pass of the walls.
+- **3D relief finishing leaves the top of the stock alone.** It ran along the light parts of a picture, and the margin around it,
+  without cutting anything. The ball now goes straight across them, or lifts when that is quicker: a light picture with one dark
+  spot takes a quarter of the time. What the ball would cut less than 0.03 mm deep stays, and uneven stock is no longer skimmed
+  flat there: use *Surface the stock* first. A relief in which the ball does not reach below the top is not cut, and a note says
+  so. (After PutiaCNC 0.7.7.)
+- **Measure snaps to edges.** Where there is no corner, midpoint, centre or crossing within reach, a point lands on the nearest
+  edge of a shape or of the stock, marked *Edge*. With Shift it lands where the horizontal or vertical line crosses the edge. The
+  drawing tools do not snap to edges. (After PutiaCNC.)
+- **Shapeoko 3, 4 and Pro in the machine catalogue**, eight sizes, each with the source of its figures. (After PutiaCNC 0.7.7.)
 - **Inlay pocket, Inlay plug and 3D relief now stop when *Pause afterwards* is ticked.** These three operations showed the
   setting, and the setup sheet listed the pause, but the program never stopped after them. They now lift to their safe height,
   stop the spindle and wait with `M0` like every other operation. Only programs with a pause on one of these operations change.
 - **Drill points a hole wider than the tool to Bore.** The note for such a hole now reads "use Bore to cut them to size" (it
   named Pocket or Profile inside before).
+- **A corner relief is no longer reported as cutting past the design.** With *Corner relief* set to dogbone or T-bone on a Profile or a
+  Pocket, the checks warned at the first corner, although the relief leaves the shape on purpose. A relief that reaches another
+  part is still reported.
 - **A project with an inlay on a live array no longer exports until the array is flattened** (Array → Flatten). A plug is made for
   one placement of its pocket, so the copies cannot share it. The same holds for an inlay on a Part placed more than once. The
   message names the operation and the way out.

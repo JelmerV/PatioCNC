@@ -10,11 +10,11 @@ fi
 case "$1" in
   2d)
     project="$PWD/docs/screenshot-projects/sign-mm.project.json"
-    export PATIOCNC_THEME=dark PATIOCNC_STEP=operations PATIOCNC_OP=1
+    export PATIOCNC_THEME=dark PATIOCNC_STEP=operations PATIOCNC_OP=3
     ;;
   3d)
     project="$PWD/docs/screenshot-projects/sign-in.project.json"
-    export PATIOCNC_THEME=light PATIOCNC_OP=2 PATIOCNC_STEP=export PATIOCNC_PLAY=1.0 PATIOCNC_FRACTIONS=1
+    export PATIOCNC_THEME=light PATIOCNC_OP=1 PATIOCNC_STEP=export PATIOCNC_PLAY=1.0 PATIOCNC_FRACTIONS=1
     ;;
   *)
     printf 'Unknown sign capture: %s\n' "$1" >&2

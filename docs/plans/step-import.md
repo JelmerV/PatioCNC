@@ -1,6 +1,6 @@
 # STEP import of flat parts
 
-**Status: proposal.** Nothing is built. The [decisions](#decisions-for-the-maintainer) need recorded approval before S1 is claimed; the D7 files themselves are needed by S3.
+**Status: approved. S1 and S2 are built (`src/step/`, not reachable from the app); S3 is next and needs the D7 files to finish.** The maintainer approved [decisions](#decisions-for-the-maintainer) D1–D6 as recommended on 23 December 2026. The D7 files do not exist yet: they come before S3 is finished, and S1 and S2 use small synthetic fixtures.
 
 Cabinets and furniture are designed as 3D assemblies in SolidWorks or Fusion, and cut as flat panels. Today each panel is exported as a DXF and every pocket and bore depth is typed again. This plan reads the assembly's STEP file, finds the flat parts, and puts them on the stock with their operations at the right depths.
 
@@ -49,14 +49,16 @@ The common case is steps 1 and 5. Everything the import decided is visible befor
 A Part 21 file is a table of numbered entities. The reader resolves only what the detection needs:
 
 - **Units**: the length unit of each representation context, converted to millimetres. A file without a resolvable length unit is refused.
-- **Structure**: products and their names, the shape representation of each, and assembly occurrences (`NEXT_ASSEMBLY_USAGE_OCCURRENCE`, mapped items), used only to name parts and count them. Placement in the assembly is not needed: each solid is analysed in its own coordinates.
-- **Topology**: `MANIFOLD_SOLID_BREP` and `BREP_WITH_VOIDS`, their shells, faces, bounds, loops, oriented edges, edge curves and vertices, with every sense flag applied. A shell in which an edge is not used exactly twice is refused: it is not a closed solid.
+- **Structure**: products and their names, the shape representation of each, and assembly occurrences (`NEXT_ASSEMBLY_USAGE_OCCURRENCE`, mapped items), used only to name parts and count them. A representation the file gives to an occurrence or to a detail shows a part again and does not count. Where the file leaves a count open, a warning says so. Placement in the assembly is not needed: each solid is analysed in its own coordinates.
+- **Topology**: `MANIFOLD_SOLID_BREP` and `BREP_WITH_VOIDS`, their shells, faces, bounds, loops, oriented edges, edge curves and vertices, with every sense flag applied. A shell in which an edge is not used exactly twice is refused: it is not a closed solid. So is a flat or round face whose bounds go round it the wrong way, and faces that do not face the same way; only a face of the kind "other" is turned to match its neighbours, because it has no side of its own here and OpenCascade writes the bounds of some round fillets the wrong way round.
 - **Surfaces**, only to classify a face: `PLANE`, `CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SURFACE_OF_LINEAR_EXTRUSION`; every other type is "other". No surface is evaluated.
 - **Curves**, to flatten the bounds of every face that is not a wall: `LINE`, `CIRCLE`, `ELLIPSE`, `B_SPLINE_CURVE_WITH_KNOTS` (rational included), `POLYLINE`, and the `SURFACE_CURVE` / `SEAM_CURVE` wrappers through their 3D curve.
 
 Fail closed: an entity the detection needs but the reader does not support refuses that solid by name and type ("Side panel: edge curve OFFSET_CURVE_3D is not supported"); the other solids still import. Nothing is approximated silently.
 
-Limits, as proposals to measure in S1: 64 MB of input, 2 million entities, reference depth 64. Beyond a limit the import is refused; no input panics, loops or allocates without bound.
+Limits: 64 MB of input, 2 million entities, 16 million values, nesting and reference depth 64, 100,000 solids, and one budget for the points and the work of all solids together, because many solids in a file may share one large curve. Measured on a 63 MB file of 1.3 million entities (489 copies of the `shapes.step` fixture): 2 to 3 seconds in the test build and 270 MB of memory. Beyond a limit the import is refused; no input panics, loops or allocates without bound.
+
+Three limits of what is read: a file has to be UTF-8 (an old file with a bare Latin-1 character in a name is refused), and `HYPERBOLA` (a flat face cutting a countersink) is an unsupported curve. An edge no longer than 0.02 mm (the tolerance) between two vertices refuses its solid as well. The D7 files show whether any of these occurs in practice.
 
 ### What counts as a sheet part
 
@@ -86,7 +88,7 @@ A solid is **not a sheet part**, with the reason shown, when:
 
 An edge treatment does not stop the import: the part comes in with its full outline and a note counting the faces that will not be machined (until S6 for chamfers and countersinks).
 
-**Self-check.** Floors facing up, together with the projections of edge treatments, must tile the footprint within tolerance, and so must the floors facing down. A failure refuses the part as misread; it is never imported on a guess.
+**Self-check.** Floors facing up, together with the projections of edge treatments, must tile the footprint within tolerance, and so must the floors facing down. The outermost floors must face outwards: S2 refuses a plane or a cylinder that contradicts its own bounds, edges or neighbours, but not a cone, not a solid or a hollow that is inside out as a whole, and not an arc whose `EDGE_CURVE` runs the wrong way (it reads as the rest of its circle). A failure refuses the part as misread; it is never imported on a guess.
 
 Tolerances: directions equal within 0.01°, heights within 0.01 mm, curves flattened to 0.02 mm, points snapped to the project's 1/1000 mm.
 
@@ -153,12 +155,14 @@ The angle must match within 0.5°: a 90° countersink is not offered a 60° bit,
 
 ## Decisions for the maintainer
 
+**Approved by the maintainer on 23 December 2026: D1–D6, as recommended below.** D7: there are no real STEP files yet; the maintainer supplies them before S3 is finished. Until then the fixtures are small and synthetic, under `tests/data/step/`, with any script that generated them kept beside them.
+
 | | Decision | Recommendation |
 |---|---|---|
 | D1 | Own narrow reader, or a crate | **Own reader in `src/step/`.** `opencascade` (LGPL-2.1) needs a C++ build, against the pure-Rust core and the Flatpak's offline build. `truck-stepio` and `ruststep` (Apache-2.0, last released 2024-09) bring a kernel this plan does not use; their coverage of SolidWorks and Fusion exports was not evaluated. The detection needs face bounds only: a few thousand lines, no new dependency. |
 | D2 | Panel as a linked Part, or a plain group | **Always a Part**, also for a quantity of one, so quantity is one rule and a correction reaches every copy. |
 | D3 | How depths reach operations | **Operations linked to the shapes, suggested and ticked by default**; layers only by kind. A layer per depth was considered and dropped: a cabinet would add a dozen layers, and a layer's name would go stale when its operation's depth is edited. |
-| D4 | Several thicknesses in one file | **One thickness per import**, because a project has one stock. The group matching the stock is ticked; the others are imported into another project. |
+| D4 | Several thicknesses in one file | **One thickness per import**, because a project has one stock. The group matching the stock is ticked; the others are imported into another project. To be reopened once a project can have [several sheets](sheets.md#decisions) (MSD9, after MS6). |
 | D5 | Edge treatments | **Never refuse a part for them.** Chamfers and countersinks become features in S6; roundovers and full-thickness bevels stay a note. |
 | D6 | The other face | **Automatic face choice with Flip and Turn in the window**; back-side features on a hidden layer until double-sided work exists. |
 | D7 | Real fixtures | The maintainer supplies a few SolidWorks and Fusion exports of their own designs that may be published under the repository's licence: a cabinet carcass with hardware, a panel with pockets, dados and shelf-pin bores, deck-furniture slats with rounded edges, a multibody part, an inch-unit file. Synthetic fixtures are written by hand or generated once with an OpenCascade-based tool, with the script kept beside them. |
@@ -179,7 +183,7 @@ Tokenizer, entity table (simple and complex instances, typed and untyped paramet
 Base:        <origin/main SHA at claim>
 Scope:       A Part 21 entity reader in src/step/; no geometry, no project or GUI code.
 Owns:        src/step/, tests/step_read.rs and its line in tests/main.rs, the STEP case in tests/hostile.rs, tests/data/step/, the `pub mod step;` line in src/lib.rs; overlap with open PRs: check at claim
-Depends on:  decisions D1–D7 approved (D1 decides this increment)
+Depends on:  decisions D1–D6 approved (23 December 2026; D1 decides this increment)
 Plan:        docs/plans/step-import.md#s1--part-21-reader
 Acceptance:  tests/step_read.rs: every parameter form, comments and line breaks inside entities, forward references, complex entities; truncated, cyclic, oversize and non-UTF-8 input return an error within the limits; a hostile:: case; golden drift: none
 Verify:      shared contract (src/lib.rs is touched)
@@ -211,7 +215,7 @@ Scope:       FlatPart detection and step::import; no project or GUI code; sloped
 Owns:        src/step/, tests/step_flat.rs and its line in tests/main.rs, tests/data/step/, examples/step_parts.rs, the module map row; overlap with open PRs: check at claim
 Depends on:  S2; the D7 files supplied
 Plan:        docs/plans/step-import.md#what-counts-as-a-sheet-part
-Acceptance:  tests/step_flat.rs: a plate with a pocket with an island, a slot, a dado open at both edges, a rebate, a through slot, a bore in a pocket floor and bores to a depth and through gives exact thickness, depths, diameters, centres, widths, corner radii and open sides; the same part in an arbitrary orientation gives the same result; an L-shaped part is not mirrored, and flipped() mirrors it and swaps the sides; split coplanar faces unite; a 10 × 18 strip offers both lays, the stock's thickness first; a slat rounded on all four edges keeps its full outline with a note; a T-slot, a sphere, a wedge, a dowel and a sculpted seat are not sheet parts, each with its reason; a part altered to break the self-check is refused; every D7 file gives the part count, quantities and thicknesses the maintainer states; order is stable across runs; golden drift: none
+Acceptance:  tests/step_flat.rs: a plate with a pocket with an island, a slot, a dado open at both edges, a rebate, a through slot, a bore in a pocket floor and bores to a depth and through gives exact thickness, depths, diameters, centres, widths, corner radii and open sides; the same part in an arbitrary orientation gives the same result; an L-shaped part is not mirrored, and flipped() mirrors it and swaps the sides; split coplanar faces unite; a 10 × 18 strip offers both lays, the stock's thickness first; a slat rounded on all four edges keeps its full outline with a note; a T-slot, a sphere, a wedge, a dowel and a sculpted seat are not sheet parts, each with its reason; a part altered to break the self-check and a part that is inside out are refused; every D7 file gives the part count, quantities and thicknesses the maintainer states; order is stable across runs; golden drift: none
 Verify:      leaf
 Evidence:    <at the end>
 ```

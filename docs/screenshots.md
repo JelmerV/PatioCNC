@@ -29,11 +29,12 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_LANG=code` | Overrides the UI language (`en`, `it`, `pseudo`, …). |
 | `PATIOCNC_UNITS=in\|mm`, `PATIOCNC_FRACTIONS=1\|0` | Overrides display units and fractional inches. |
 | `PATIOCNC_STEP=design\|operations\|export` | The step of the workflow (`export` shows the 3D preview). `PATIOCNC_OPS_SPLIT` opens `Operations` with the 2D + 3D split. |
-| `PATIOCNC_PLAY=0..1` (or `-n`: at the n-th stop for the operator), `PATIOCNC_SPEED=n`, `PATIOCNC_T_FILE=path` | Playback position, speed index, or a file whose number sets the time. |
+| `PATIOCNC_PLAY=0..1` (or `-n`: at the n-th stop for the operator), `PATIOCNC_SPEED=n` | Playback position, speed index. |
+| `PATIOCNC_SHOWCASE=script.json`, `PATIOCNC_SHOWCASE_OUT=folder` | Plays a [script of clicks](#pictures-and-videos-of-the-project-page) and leaves its pictures, frames and captions in the folder; the app ends when the script does. |
 | `PATIOCNC_PART=n`, `PATIOCNC_GCODE_PART=n` | The 3D view or the G-code tab shows plug piece n (1 = the first; 0 = the main stock). |
 | `PATIOCNC_ZOOM=f` | Scales the 3D camera distance. |
 | `PATIOCNC_PANEL=left\|right` | Opens the requested panel in the chosen step, over the drawing when it cannot dock. |
-| `PATIOCNC_HIDE=left,right,machine,toolpaths,step,checks` | Hides the side panels, the machine area outline, the toolpath lines, or the 3D preview's highlight of the step it is at or markers of the toolpath checks (any mix). |
+| `PATIOCNC_HIDE=left,right,machine,toolpaths,step,checks` | Hides the side panels, the machine area outline, the toolpath lines, the highlight of the step the 3D preview is at, or the bar and markers of the toolpath checks (any mix). |
 | `PATIOCNC_OBJ_QUERY=text` | Sets the initial search query in the Objects panel. |
 | `PATIOCNC_SELECT=1,4,7` / `PATIOCNC_SELECT_ALL` / `PATIOCNC_SELECT_ONE` | Selects shapes by index (no expansion to their group), all shapes, or only shape 0. |
 | `PATIOCNC_EDIT_PART=1` | Opens the first placed Part instance in the Part editor (Design): the edit bar, the Part's shapes and the rest of the drawing dimmed. |
@@ -63,6 +64,41 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_PRINT_VERSION_INFO` | Prints the "Copy system info" text and carries on. |
 | `PATIOCNC_UPDATE_URL` | Where the update check looks (point it at a local file to test). |
 
+## Pictures and videos of the project page
+
+`scripts/site-captures.py` makes every picture and video of the app that the project page, the README and the AppStream entry
+show again, so a batch of interface changes needs one run and not a session of screenshots. It needs `xvfb`, `ffmpeg` and
+`python3-pil`.
+
+```
+cargo build --profile fast -p patiocnc-gui
+scripts/site-captures.py -b target/fast/patiocnc            # all of them, into captures/ (not in git)
+scripts/site-captures.py -b target/fast/patiocnc showcase   # only the names that contain one of these words (--list names them)
+scripts/site-captures.py --apply                            # after a look at captures/review.html: publish what changed
+```
+
+Without a local build: start the `Screenshots` workflow by hand with the mode `site`, unpack its `site-captures` artifact as
+`captures/` and run `--apply`.
+
+[`captures/captures.json`](captures/captures.json) lists the captures: the project, the switches above and the published
+file. Each project in `website/gallery/` that has a thumbnail gets a new one, without an entry of its own. A video also names a
+script of clicks, `captures/*.steps.json`, which the app plays on itself (`gui/src/scenes/showcase.rs`): every frame is 1/30 s
+of app time however long it takes to draw, so a slow machine makes the same video.
+
+| Step | What it does |
+|---|---|
+| `{ "click": "Fillet" }`, `{ "hover": … }` | Moves the pointer there and clicks. The name is a button's text or its hover tip, whole or its start; `{ "name": "Close", "nth": 2 }` picks one of several. |
+| `{ "click_mm": [120, 15] }`, `{ "drag_mm": [[20, 15], [220, 145]] }` | A click or drag on the drawing, in mm. |
+| `{ "drag": [[0.3, 0.6], [0.4, 0.7]] }` | A drag from one place in the window to another, as fractions of its size (orbits the 3D view). |
+| `{ "type": "24" }`, `{ "key": "Ctrl+A" }`, `{ "modifiers": "Shift" }` | Types, presses a key, or holds modifiers down until `{ "modifiers": "" }`. |
+| `{ "hold": 1.5 }`, `"until_stopped"` | Waits so many seconds, or until the 3D replay stops (at its end or at a tool change). |
+| `{ "say": "Draw the outline" }` | The caption from here on (written as WebVTT). |
+| `{ "shot": "poster" }` | A picture, `poster.png`. |
+
+When a redesign renames or moves a control, the script stops at that step, says which names are on screen and leaves
+`captures/<name>-failed.png`: correct the name in the script and run that capture again. A warning or an error in the app's message bar
+fails a picture too.
+
 ## Sweeping every state, size and theme
 
 `scripts/shot-sweep.py` takes a picture of each state (an empty project, Design with and without a selection, rotation, History, folded operations, tabs, the 3D
@@ -86,7 +122,8 @@ Things to know:
 - The toolpath checks need up to a minute on a big project before their markers appear.
 - Anything that needs a real GPU, a trackpad (pinch-zoom) or macOS cursors cannot be tested this way.
 
-The `Screenshots` workflow (started by hand from the Actions tab) does the same on Linux, macOS and Windows.
+The `Screenshots` workflow (started by hand from the Actions tab) runs the sweep on Linux (`quick`, `full`), takes a picture of the sample sign on
+Linux and macOS (`sign`), or makes the project page's pictures and videos (`site`).
 
 `tests/verify_programs.rs` reads the generated G-code back with `verify::trace` (see `crates/patio-verify/src/verify.rs`) for every sample project in many variants and fails on any warning or when the cutting length or depth read from the text differs from the generator's own figures. Add a variant there when a new option changes the text.
 

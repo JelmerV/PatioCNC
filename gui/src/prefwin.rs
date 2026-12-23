@@ -117,10 +117,10 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 crate::toolmgr::rlabel(ui, lw, tr("Decimals in millimetres"));
                 crate::widgets::why_ui(ui.add_enabled_ui(!app.ui.disp_in, |ui| {
                     let ex = |n: usize| format!("{n} ({:.*})", n, 12.3456789);
-                    let names: Vec<String> = (0..=2).map(ex).collect();
+                    let names: Vec<String> = (0..=crate::widgets::MAX_MM_DECIMALS).map(ex).collect();
                     let w = crate::widgets::combo_fit(ui, &names.iter().map(|s| s.as_str()).collect::<Vec<_>>()).max(90.0);
                     egui::ComboBox::from_id_salt("pref_mm_dec").width(w).selected_text(ex(app.ui.mm_dec)).show_ui(ui, |ui| {
-                        for n in 0..=2 { ui.selectable_value(&mut app.ui.mm_dec, n, ex(n)); }
+                        for n in 0..=crate::widgets::MAX_MM_DECIMALS { ui.selectable_value(&mut app.ui.mm_dec, n, ex(n)); }
                     }).response.tip(tr("How many decimals a millimetre field shows, for a typical length (a field that needs more or fewer keeps the difference). Typed values are never rounded."));
                 }), app.ui.disp_in.then(|| tr("Only for millimetres: choose millimetres above")));
                 ui.end_row();

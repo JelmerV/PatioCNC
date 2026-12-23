@@ -1,8 +1,7 @@
 //! Flute operation: the tool follows each path at the depth its profile gives, weaving the pattern over it (`crate::flute`), in passes.
-use super::super::geom::{nearest_on_ring, path_f, ring_from};
+use super::super::flute_lines::{paths, Path, STEP};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::order::{visit_order, Place};
-use super::super::plan::start_points;
 use super::super::{no_shapes_note, num, to_fixed, ToolGeo};
 use super::{
     custom_feeds_note, depth_exceeds_note, op_header_comment, points_skipped_note, too_many_passes,
@@ -16,9 +15,6 @@ use crate::role::ToolRole;
 use crate::toolpath::note::{Note, NoteCode, Unit};
 
 pub(in crate::toolpath) struct Flute;
-
-/// How far apart the points of a bending stretch are, mm.
-const STEP: f64 = 0.25;
 
 /// One path as the tool follows it: x, y and the depth below the top (negative = above it).
 struct Track {
@@ -59,13 +55,11 @@ impl Strategy for Flute {
         let fl = |v: f64| num(to_fixed(v / ku, if imp { 4 } else { 3 }));
         let pre = format!("Op {}: ", k + 1);
         let mut notes = Vec::new();
-        let mut mine = input.shapes.clone();
-        let n = mine.len();
-        mine.retain(|l| !l.is_point());
-        if mine.len() < n {
-            notes.push(points_skipped_note(k, &pre, n - mine.len()));
+        let points = input.shapes.iter().filter(|l| l.is_point()).count();
+        if points > 0 {
+            notes.push(points_skipped_note(k, &pre, points));
         }
-        if mine.is_empty() {
+        if points == input.shapes.len() {
             notes.push(
                 Note::of_op(k, no_shapes_note(k))
                     .code(NoteCode::NoShapes)
@@ -116,30 +110,12 @@ impl Strategy for Flute {
             );
         }
 
-        let starts = start_points(&input.shapes);
-        let mut seen = std::collections::HashSet::new();
         let mut tracks = Vec::new();
-        for l in &mine {
-            if l.pts().len() / 2 < 2 || !seen.insert(l.pts()) {
-                continue;
-            }
+        for Path { place, pts, closed } in paths(input) {
             if cancel.is_cancelled() {
                 return Err(GenError::Cancelled);
             }
-            let closed = l.closed() && l.pts().len() / 2 > 2;
-            let mut pts = path_f(&l.path(), false, closed);
-            // a closed path begins at the start point placed on it: the profile and the pattern are measured from there
-            if closed {
-                if let Some((q, seg, _)) = starts
-                    .iter()
-                    .map(|s| nearest_on_ring(&pts, *s))
-                    .filter(|(_, _, d)| *d < 0.05)
-                    .min_by(|a, b| a.2.total_cmp(&b.2))
-                {
-                    pts = ring_from(&pts, seg, q);
-                }
-            }
-            let s = flute::sample(&pts, closed, f, depth, STEP).map_err(|e| match e {
+            let s = flute::sample(&pts, closed, f, fs.flipped.contains(&place), depth, STEP).map_err(|e| match e {
                 SampleError::TooMany(n) => GenError::from(
                     Note::error(NoteCode::FlutePatternPoints, tr_f("Operation {n}: the pattern would need {pts} points on one path; make its waves longer", &[("n", &(k + 1)), ("pts", &n)]))
                         .setting(Setting::FlutePattern)

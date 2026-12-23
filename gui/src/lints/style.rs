@@ -56,7 +56,12 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     ("trace.rs", 3, "the marks drawn over a picture being traced"),
     ("panels/flutecard.rs", 2, "a picture of a cutter in wood"),
-    ("setup.rs", 2, "pictures of a wooden ruler"),
+    ("setup.rs", 1, "picture of a wooden ruler"),
+    (
+        "setup/spec_card.rs",
+        1,
+        "picture of the work area, drawn to scale",
+    ),
 ];
 
 /// The end (exclusive) of the parenthesized group starting at `open` (a '('), skipping strings.

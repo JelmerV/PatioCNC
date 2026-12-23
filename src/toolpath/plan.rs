@@ -314,6 +314,16 @@ pub fn finish_depths(zs: &[f64], flute: f64, want: Option<f64>) -> (Vec<f64>, bo
     )
 }
 
+/// The feed of a straight move of `len` mm that goes `drop` mm down on the way: `feed`, or less where its part straight down would be
+/// faster than `plunge` (all mm/min). A level or rising move (`drop` 0 or less) keeps `feed`. Never above `feed`.
+pub(super) fn descent_feed(feed: f64, plunge: f64, len: f64, drop: f64) -> f64 {
+    if drop > 0.0 {
+        feed.min(plunge * len / drop)
+    } else {
+        feed
+    }
+}
+
 /// Manual tabs: put each tab on the closest closed toolpath and turn it into a length interval along that path.
 pub(super) fn assign_manual_tabs(
     c: &OpCtx,

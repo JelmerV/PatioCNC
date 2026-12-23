@@ -102,6 +102,67 @@ fn two_lines_cross_at_their_point() {
     .is_empty());
 }
 
+/// Long lines in any direction that cross at a very small angle: how far along each the crossing lies is known less well than
+/// how near the lines are there, and it is still found.
+#[test]
+fn lines_that_cross_at_a_very_small_angle_are_not_missed() {
+    let mut rng = Rng(7);
+    for turn in [1e-4, 1e-5, 1e-6, 1e-7] {
+        for _ in 0..2000 {
+            let (c, ang) = (rng.pt(), 2.0 * PI * rng.next());
+            let mut through = |ang: f64| {
+                let (d, k) = ([ang.cos(), ang.sin()], 250.0 + 500.0 * rng.next());
+                (
+                    [c[0] - k * d[0], c[1] - k * d[1]],
+                    line([c[0] + (1000.0 - k) * d[0], c[1] + (1000.0 - k) * d[1]]),
+                )
+            };
+            let (a, b) = (through(ang), through(ang + turn));
+            let hits = meet(a.0, &a.1, b.0, &b.1);
+            assert_eq!(hits.len(), 1, "{turn} {a:?} {b:?}");
+            // (the lines are within the tolerance of each other this far from where they cross)
+            assert!(dist(hits[0].p, c) <= 1e-3 + 2.0 * HIT_TOL_MM / turn);
+        }
+    }
+}
+
+/// A line or an arc that stops just short of the point where it would touch a circle is within the tolerance of it.
+#[test]
+fn an_end_just_short_of_the_touching_point_meets() {
+    let r = 100.0;
+    let from = [r * 0.6, r - r * 0.8];
+    let circle = arc(from, [0.0, r], -2.0 * 0.6_f64.asin());
+    for short in [0.0, 1e-8, 1e-6, 1e-5, 1e-4] {
+        // the line along y = 0, and an arc of half the radius on the other side
+        let end = [-short, 0.0];
+        let below = [
+            -(short / 50.0_f64).sin() * 50.0,
+            -50.0 + (short / 50.0_f64).cos() * 50.0,
+        ];
+        let start = [-50.0, -50.0];
+        let turn = -(FRAC_PI_2 - short / 50.0);
+        for (a, seg) in [
+            ([-10.0, 0.0], line(end)),
+            (start, arc(start, [0.0, -50.0], turn)),
+        ] {
+            for swap in [false, true] {
+                let hits = if swap {
+                    meet(from, &circle, a, &seg)
+                } else {
+                    meet(a, &seg, from, &circle)
+                };
+                assert_eq!(hits.len(), 1, "{short} {swap}: {hits:?}");
+                assert!(dist(hits[0].p, below) <= 1e-8 + short);
+                let t = if swap { hits[0].tb } else { hits[0].ta };
+                assert_eq!(t, 1.0);
+            }
+        }
+        // farther away than the tolerance it does not
+        let away = meet([-10.0, -1e-6], &line([-short, -1e-6]), from, &circle);
+        assert!(away.is_empty(), "{away:?}");
+    }
+}
+
 #[test]
 fn an_end_on_the_other_line_is_that_end_exactly() {
     // a ends on the middle of b

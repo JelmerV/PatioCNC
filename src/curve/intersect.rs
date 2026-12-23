@@ -345,6 +345,7 @@ fn kind_at(ga: &Geo, gb: &Geo, ta: f64, tb: f64) -> Meet {
 fn pair_hits(ga: &Geo, gb: &Geo, ctx: &mut Ctx) -> Result<Vec<Raw>, CrossError> {
     use closed::Shape;
     let mut out = Vec::new();
+    let mut solved = true;
     match (closed::shape(ga, ctx.tol), closed::shape(gb, ctx.tol)) {
         (Shape::Lines(la), Shape::Lines(lb)) => {
             for pa in &la {
@@ -370,8 +371,17 @@ fn pair_hits(ga: &Geo, gb: &Geo, ctx: &mut Ctx) -> Result<Vec<Raw>, CrossError> 
             ctx.tick()?;
             closed::arc_arc(ga, gb, ctx.tol, &mut out);
         }
-        (Shape::Cubic, Shape::Cubic) => general::cubic_cubic(ga, gb, ctx, &mut out)?,
-        _ => general::hits(ga, gb, [0.0, 1.0], [0.0, 1.0], ctx, &mut out)?,
+        (Shape::Cubic, Shape::Cubic) => {
+            solved = false;
+            general::cubic_cubic(ga, gb, ctx, &mut out)?;
+        }
+        _ => {
+            solved = false;
+            general::hits(ga, gb, [0.0, 1.0], [0.0, 1.0], ctx, &mut out)?;
+        }
+    }
+    if solved {
+        closed::ends(ga, gb, ctx.tol, &mut out);
     }
     Ok(finish(ga, gb, out, ctx.tol))
 }

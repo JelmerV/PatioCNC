@@ -179,7 +179,11 @@ pub(super) fn line_line(
     if s < -tol / l1 || s > 1.0 + tol / l1 || u < -tol / l2 || u > 1.0 + tol / l2 {
         return;
     }
-    let (ta, tb) = (pa.param(s.clamp(0.0, 1.0)), pb.param(u.clamp(0.0, 1.0)));
+    // Along b by the foot of a's point, not by `u`: at a small angle both fractions carry a rounding error along the lines, each
+    // its own, and the two points would lie apart.
+    let s = s.clamp(0.0, 1.0);
+    let u = dot(sub(add(pa.a, mul(d1, s)), pb.a), d2) / (l2 * l2);
+    let (ta, tb) = (pa.param(s), pb.param(u.clamp(0.0, 1.0)));
     let h = Raw::at(ga, gb, ta, tb, kind_at(ga, gb, ta, tb));
     if h.resid <= tol {
         out.push(h);
@@ -207,6 +211,33 @@ pub(super) fn arc_param(g: &Geo, q: Pt, tol: f64) -> Option<f64> {
         Some(0.0)
     } else {
         None
+    }
+}
+
+/// The ends of each segment that lie on the other but belong to no meeting found so far: a line that stops just short of
+/// the point where it would touch an arc is within the tolerance of it all the same.
+pub(super) fn ends(ga: &Geo, gb: &Geo, tol: f64, out: &mut Vec<Raw>) {
+    for (from, to, swapped) in [(ga, gb, false), (gb, ga, true)] {
+        for t in [0.0, 1.0] {
+            let q = from.eval(t);
+            let foot = match *to {
+                Geo::Line { a, b } => {
+                    let d = sub(b, a);
+                    Some((dot(sub(q, a), d) / dot(d, d)).clamp(0.0, 1.0))
+                }
+                Geo::Arc { c, r, .. } if (dist(q, c) - r).abs() <= tol => arc_param(to, q, tol),
+                Geo::Arc { .. } => None,
+                Geo::Cubic { .. } => Some(general::nearest_in(to, q, 0.0, 1.0).0),
+            };
+            let Some(foot) = foot.filter(|&f| dist(to.eval(f), q) <= tol) else {
+                continue;
+            };
+            let (ta, tb) = if swapped { (foot, t) } else { (t, foot) };
+            let h = Raw::at(ga, gb, ta, tb, kind_at(ga, gb, ta, tb));
+            if !out.iter().any(|o| same_place(ga, gb, o, &h, tol)) {
+                out.push(h);
+            }
+        }
     }
 }
 

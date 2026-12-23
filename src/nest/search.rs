@@ -22,6 +22,8 @@ const KEEP: usize = 4;
 /// A walk goes on from a layout that is no worse than the one it was at this many steps ago, which leads it out of dead ends.
 const LATE: usize = 30;
 
+/// The least work of a layout for each of its parts: one in which nothing finds a place takes time too.
+const LAYOUT_WORK: u64 = 20;
 /// Filling the sheet from the left has to save this share of what filling it from below uses.
 const WORTH_IT: f64 = 0.005;
 /// A layout takes the place of the best one when it uses this much less of the sheet (a share of it).
@@ -227,17 +229,36 @@ fn exchanged(polys: &[Poly]) -> Vec<Poly> {
         .collect()
 }
 
-/// `part` with a line or a point (an outline without an inside) as a box, so that others keep the gap from it too.
+/// `part` with a line or a point (an outline without an inside) a hair wide, so that others keep the gap from it too. A line keeps its
+/// direction: a box around it would not turn with it.
 fn sound(part: &Part) -> Part {
     let mut out = part.clone();
     for p in out.outline.iter_mut().chain(&mut out.islands) {
         if area(p) >= FLAT {
             continue;
         }
-        if let Some(b) = bounds(std::slice::from_ref(p)) {
-            let b = [b[0] - HAIR, b[1] - HAIR, b[2] + HAIR, b[3] + HAIR];
-            *p = Part::from_box(b).outline.remove(0);
-        }
+        let Some(&a) = p.first() else { continue };
+        let from = |a: [f64; 2]| move |q: &[f64; 2]| (q[0] - a[0]).hypot(q[1] - a[1]);
+        let far = |a: [f64; 2]| {
+            p.iter()
+                .copied()
+                .max_by(|q, r| from(a)(q).total_cmp(&from(a)(r)))
+                .unwrap_or(a)
+        };
+        let a = far(a);
+        let b = far(a);
+        let l = from(a)(&b);
+        let (x, y) = if l > 0.0 {
+            (HAIR * (b[0] - a[0]) / l, HAIR * (b[1] - a[1]) / l)
+        } else {
+            (HAIR, 0.0)
+        };
+        *p = vec![
+            [a[0] - x + y, a[1] - y - x],
+            [b[0] + x + y, b[1] + y - x],
+            [b[0] + x - y, b[1] + y + x],
+            [a[0] - x - y, a[1] - y + x],
+        ];
     }
     out.outline.retain(|p| !p.is_empty());
     out
@@ -251,8 +272,8 @@ fn area(p: &Poly) -> f64 {
     twice.abs() / 2.0
 }
 
-/// The orders to start from: largest first, by what the size of a part is taken to be.
-fn orders(parts: &[Part]) -> Vec<Vec<usize>> {
+/// The orders to start from: largest first, by what the size of a part is taken to be. Only the parts `fits`.
+fn orders(parts: &[Part], fits: &[usize]) -> Vec<Vec<usize>> {
     let sizes: Vec<[f64; 4]> = parts
         .iter()
         .map(|q| {
@@ -263,7 +284,7 @@ fn orders(parts: &[Part]) -> Vec<Vec<usize>> {
         .collect();
     (0..4)
         .map(|k| {
-            let mut o: Vec<usize> = (0..parts.len()).collect();
+            let mut o = fits.to_vec();
             o.sort_by(|&a, &b| sizes[b][k].total_cmp(&sizes[a][k]).then(a.cmp(&b)));
             o
         })
@@ -304,13 +325,18 @@ struct Side {
 impl Side {
     fn new(p: &Problem, stop: Arc<AtomicBool>) -> Side {
         let corner = [p.sheet[0], p.sheet[1]];
-        let orders = orders(p.parts);
+        let shop = Shop::new(p, stop);
+        let fits: Vec<usize> = (0..p.parts.len())
+            .filter(|&i| !shop.turns_of(i).is_empty())
+            .collect();
+        let orders = orders(p.parts, &fits);
         let fine = p.angles.iter().any(|a| a % 90.0 != 0.0);
         let mut starts: Vec<_> = (0..).zip(starts(orders.len(), fine)).collect();
         starts.reverse();
         Side {
             bench: Bench {
-                shop: Shop::new(p, stop),
+                shop,
+                fits,
                 gap: p.gap,
                 blocked: p
                     .blocked
@@ -391,6 +417,9 @@ impl Side {
 /// Makes and scores layouts of one problem.
 struct Bench {
     shop: Shop,
+    /// The parts that fit on the empty sheet. One that is too large in every turn takes no part in the search: that would go on for
+    /// ever over layouts with nothing in them.
+    fits: Vec<usize>,
     gap: f64,
     /// The boxes of what is on the sheet already.
     blocked: Vec<[f64; 4]>,
@@ -404,14 +433,15 @@ impl Bench {
         };
         Plan {
             order: order.to_vec(),
-            turn: vec![None; order.len()],
+            turn: vec![None; self.shop.kind.len()],
             by,
             quarters,
         }
     }
 
     fn layout(&self, packer: Packer, plan: &Plan, work: &mut u64) -> Layout {
-        let mut spots = vec![None; plan.order.len()];
+        let mut spots = vec![None; self.shop.kind.len()];
+        *work += LAYOUT_WORK * plan.order.len() as u64;
         match packer {
             _ if self.shop.stopped() => {}
             Packer::Outline { .. } => self.shop.place(plan, &mut spots, work),
@@ -468,7 +498,7 @@ impl Bench {
 
     /// Whether another order or other turns can make another layout.
     fn can_change(&self) -> bool {
-        self.shop.kind.len() > 1 && (self.shop.kinds.len() > 1 || self.can_turn())
+        self.fits.len() > 1 && (self.shop.kinds.len() > 1 || self.can_turn())
     }
 
     fn can_turn(&self) -> bool {
@@ -562,7 +592,7 @@ impl Walk {
         let n = next.order.len();
         if turn {
             for _ in 0..rng.below(3) {
-                let i = rng.below(n);
+                let i = bench.fits[rng.below(n)];
                 let turns = bench.shop.turns_of(i).len();
                 next.turn[i] = (turns > 0 && rng.below(3) > 0).then(|| rng.below(turns));
             }

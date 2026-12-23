@@ -577,3 +577,18 @@ fn a_search_ends_at_once_when_nothing_can_change_or_it_is_told_to_stop() {
     assert!(none.round() && none.done());
     assert_eq!(none.best().left_out, [0]);
 }
+
+/// A drawing in the wrong units: hundreds of parts, each larger than the sheet, are turned down at once. Without that the search went on
+/// for minutes over layouts with nothing in them, in the window's own thread.
+#[test]
+fn hundreds_of_parts_that_are_all_too_large_are_turned_down_at_once() {
+    let mut parts: Vec<Part> = (0..500)
+        .map(|k| Part::solid(vec![rect(0.0, 0.0, 700.0 + (k % 7) as f64, 700.0)]))
+        .collect();
+    let r = fit(&parts, [0.0, 0.0, 600.0, 400.0], 6.0, &[0.0, 90.0], &[]);
+    assert!(r.placed.is_empty() && r.left_out.len() == 500);
+    // and one that fits among them is still placed
+    parts[250] = Part::solid(vec![rect(0.0, 0.0, 70.0, 50.0)]);
+    let r = fit(&parts, [0.0, 0.0, 600.0, 400.0], 6.0, &[0.0, 90.0], &[]);
+    assert!(r.placed.len() == 1 && r.placed[0].item == 250);
+}

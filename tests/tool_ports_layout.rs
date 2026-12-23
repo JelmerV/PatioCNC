@@ -152,13 +152,8 @@ fn old_nest(
                 let mut part = patiocnc_core::nest::Part::default();
                 for (k, l) in ls.iter().enumerate() {
                     if !closed.contains(&k) {
-                        let b = shapes::bbox(l).unwrap_or([0.0; 4]);
-                        part.outline.push(vec![
-                            [b[0], b[1]],
-                            [b[2], b[1]],
-                            [b[2], b[3]],
-                            [b[0], b[3]],
-                        ]);
+                        // changed since: a box around it, which did not turn with it
+                        part.outline.push(shapes::points(l));
                         continue;
                     }
                     let p0 = shapes::points(l)[0];

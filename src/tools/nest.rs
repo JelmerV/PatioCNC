@@ -16,8 +16,8 @@ use crate::opkind::OpKind;
 use crate::selection::Selection;
 use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Values, When};
 use crate::workflow::StepOf;
-use crate::{expand, nest, parts, shapes};
-use std::collections::{BTreeMap, HashMap};
+use crate::{clip, expand, nest, parts, shapes};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const ID: ToolId = ToolId("nest");
 
@@ -28,6 +28,8 @@ pub const NO_TURNING: &str = "nest.no_turning";
 pub const NONE_FITS: &str = "nest.none_fits";
 pub const LEFT_OUT: &str = "nest.left_out";
 pub const PUT_ASIDE: &str = "nest.put_aside";
+/// The copies of a live array move along with a nested shape, wherever that puts them.
+pub const COPIES: &str = "nest.copies";
 
 /// Field keys of the form.
 pub const GAP: &str = "gap";
@@ -317,58 +319,180 @@ fn unit_shapes(d: &ProjectData, u: &[ObjectId]) -> Vec<LoopData> {
         .collect()
 }
 
-/// A unit as the outline nester sees it. Each closed shape is an outline, a hole or an island by how many other closed shapes
-/// of the unit hold it (none: an outline; odd: a hole; even: an island in a hole). Only a hole cut right through can take
-/// another part, and only with `holes`: with an Inside profile as deep as the stock is thick, or an Outside one that cuts the
-/// outline around the hole as well (it cuts what lies inside a shape as its hole). An open shape stands in as its box.
-pub fn part_of_unit(d: &ProjectData, ls: &[LoopData], holes: bool) -> nest::Part {
-    let closed: Vec<usize> = (0..ls.len())
-        .filter(|&k| ls[k].closed() && ls[k].pts.len() >= 6)
-        .collect();
-    let holders = |k: usize, p0: [f64; 2], op: Option<OperationId>| {
-        closed
-            .iter()
-            .filter(|&&j| {
-                j != k
-                    && op.is_none_or(|o| ls[j].uses_operation(o))
-                    && shapes::point_in_loop(&ls[j], p0)
-            })
-            .count()
-    };
-    let mut part = nest::Part::default();
-    for (k, l) in ls.iter().enumerate() {
-        if !closed.contains(&k) {
-            let b = shapes::bbox(l).unwrap_or([0.0; 4]);
-            part.outline
-                .push(vec![[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]);
-            continue;
-        }
-        let poly = shapes::points(l);
-        let Some(&p0) = poly.first() else {
-            continue;
-        };
-        let depth = holders(k, p0, None);
-        if depth == 0 {
-            part.outline.push(poly);
-        } else if depth % 2 == 1 {
-            let through = holes
-                && d.ops.iter().any(|o| {
-                    l.uses_operation(o.id)
-                        && match o.p.kind {
-                            OpKind::Inside => true,
-                            OpKind::Outside => holders(k, p0, Some(o.id)) % 2 == 1,
-                            _ => false,
-                        }
-                        && o.p.effective_depth(d.stock.t) >= d.stock.t - 1e-6
-                });
-            if through {
-                part.holes.push(poly);
-            }
-        } else if holes {
-            part.islands.push(poly);
+/// Whether an operation of this kind cuts by the area its shapes enclose together, so that a shape inside another one is a hole.
+fn by_area(kind: OpKind) -> bool {
+    !matches!(kind, OpKind::Online | OpKind::Drill | OpKind::Draw)
+}
+
+/// A closed shape of a unit: its points in mm and in the drawing's units, the box around those, and the operations that cut it.
+struct Shape {
+    poly: nest::Poly,
+    path: clip::Path,
+    bbox: [i64; 4],
+    ops: BTreeSet<OperationId>,
+}
+
+impl Shape {
+    fn new(l: &LoopData) -> Shape {
+        let path = l.path();
+        let none = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
+        Shape {
+            poly: shapes::points(l),
+            bbox: path.iter().fold(none, |b, q| {
+                [
+                    b[0].min(q[0]),
+                    b[1].min(q[1]),
+                    b[2].max(q[0]),
+                    b[3].max(q[1]),
+                ]
+            }),
+            path,
+            ops: l.ops.iter().copied().collect(),
         }
     }
+
+    /// Whether all of `o` lies in (or on) this shape.
+    fn encloses(&self, o: &Shape) -> bool {
+        // whole micrometres: a hair of rounding does not make a shape stick out
+        const HAIR: i64 = 10;
+        let (a, b) = (self.bbox, o.bbox);
+        b[0] >= a[0] - HAIR
+            && b[1] >= a[1] - HAIR
+            && b[2] <= a[2] + HAIR
+            && b[3] <= a[3] + HAIR
+            && {
+                let grown = clip::offset(std::slice::from_ref(&self.path), HAIR as f64, 1.0);
+                let inner = std::slice::from_ref(&o.path);
+                clip::boolean(clip::BoolKind::Difference, inner, &grown).is_empty()
+            }
+    }
+
+    /// Whether the two have some area in common.
+    fn meets(&self, o: &Shape) -> bool {
+        let (a, b) = (self.bbox, o.bbox);
+        b[0] < a[2] && a[0] < b[2] && b[1] < a[3] && a[1] < b[3] && {
+            let [x, y] = [&self.path, &o.path].map(std::slice::from_ref);
+            !clip::boolean(clip::BoolKind::Intersect, x, y).is_empty()
+        }
+    }
+}
+
+/// The convex outline around points: it turns with them, where a box would not.
+fn hull(mut ps: nest::Poly) -> nest::Poly {
+    ps.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    ps.dedup();
+    if ps.len() < 3 {
+        return ps;
+    }
+    let half = |it: &mut dyn Iterator<Item = &[f64; 2]>| {
+        let mut out: nest::Poly = vec![];
+        for &q in it {
+            while let [.., a, b] = out[..] {
+                if (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) > 0.0 {
+                    break;
+                }
+                out.pop();
+            }
+            out.push(q);
+        }
+        out.pop();
+        out
+    };
+    let mut out = half(&mut ps.iter());
+    out.extend(half(&mut ps.iter().rev()));
+    out
+}
+
+/// A unit as the outline nester sees it. A closed shape that lies wholly inside others of the unit is a hole or an island by how
+/// many those are (odd: a hole; even: an island in a hole); every other shape is an outline, one that sticks out of another
+/// included. A shape drawn twice counts once. Only a hole cut right through can take another part, and only with `holes`: with an
+/// Inside profile as deep as the stock is thick, or an Outside one that cuts the outline around the hole as well (it cuts what
+/// lies inside a shape as its hole). `guests` are the operations of the parts that could go into it: an operation cuts all its
+/// shapes as one drawing, so a part in a hole would be cut on the wrong side of its line when that operation also cuts an odd
+/// number of the shapes around the hole. An open shape stands in as the convex outline around it.
+pub fn part_of_unit(
+    d: &ProjectData,
+    ls: &[LoopData],
+    holes: bool,
+    guests: &BTreeSet<OperationId>,
+) -> nest::Part {
+    let mut part = nest::Part::default();
+    let mut closed: Vec<Shape> = vec![];
+    let mut open: Vec<nest::Poly> = vec![];
+    for l in ls {
+        if !l.closed() || l.pts.len() < 6 {
+            open.push(hull(shapes::points(l)));
+            continue;
+        }
+        let s = Shape::new(l);
+        match closed.iter_mut().find(|t| t.encloses(&s) && s.encloses(t)) {
+            Some(twin) => twin.ops.extend(s.ops),
+            None => closed.push(s),
+        }
+    }
+    let around: Vec<Vec<usize>> = closed
+        .iter()
+        .enumerate()
+        .map(|(k, s)| {
+            (0..closed.len())
+                .filter(|&j| j != k && closed[j].encloses(s))
+                .collect()
+        })
+        .collect();
+    let goes_through =
+        |o: &crate::model::Operation| o.p.effective_depth(d.stock.t) >= d.stock.t - 1e-6;
+    for (k, s) in closed.iter().enumerate() {
+        if around[k].is_empty() {
+            part.outline.push(s.poly.clone());
+        }
+        if !holes || around[k].len() % 2 == 0 {
+            continue;
+        }
+        // how many of the shapes an operation cuts have the room in this hole inside them
+        let rings = |o: OperationId| {
+            around[k]
+                .iter()
+                .chain([&k])
+                .filter(|&&j| closed[j].ops.contains(&o))
+                .count()
+        };
+        let through = d.ops.iter().any(|o| {
+            s.ops.contains(&o.id)
+                && goes_through(o)
+                && match o.p.kind {
+                    OpKind::Inside => true,
+                    OpKind::Outside => rings(o.id) % 2 == 0,
+                    _ => false,
+                }
+        });
+        let wrong_side = d
+            .ops
+            .iter()
+            .any(|o| guests.contains(&o.id) && by_area(o.p.kind) && rings(o.id) % 2 == 1);
+        if !through || wrong_side {
+            continue;
+        }
+        part.holes.push(s.poly.clone());
+        // whatever else is drawn in the hole, or over its edge, stays clear of the parts that go into it
+        for (j, other) in closed.iter().enumerate() {
+            if j != k && !around[k].contains(&j) && other.meets(s) {
+                part.islands.push(other.poly.clone());
+            }
+        }
+        part.islands.extend(open.iter().cloned());
+    }
+    part.outline.extend(open);
     part
+}
+
+/// The operations that cut the shapes of these units.
+fn operations_of(units: &[Vec<LoopData>], but: Option<usize>) -> BTreeSet<OperationId> {
+    units
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| Some(*k) != but)
+        .flat_map(|(_, u)| u.iter().flat_map(|l| l.ops.iter().copied()))
+        .collect()
 }
 
 /// `part` moved so the centre of `b` is at the origin: a part turns about the middle of its box when it is placed, so it is
@@ -389,7 +513,12 @@ fn centred(part: nest::Part, b: [f64; 4]) -> nest::Part {
 
 /// What is on the stock besides `units`, as it is cut: the other shapes, grouped as they move, and the copies of live arrays and
 /// the shapes of placed Parts among them. The copies of a nested shape are left out, as they go where it goes.
-fn others(d: &ProjectData, units: &[Vec<ObjectId>], holes: bool) -> Vec<nest::Part> {
+fn others(
+    d: &ProjectData,
+    units: &[Vec<ObjectId>],
+    holes: bool,
+    guests: &BTreeSet<OperationId>,
+) -> Vec<nest::Part> {
     let nested: Selection = units.iter().flatten().copied().collect();
     let rest: Selection = d
         .loops
@@ -412,7 +541,7 @@ fn others(d: &ProjectData, units: &[Vec<ObjectId>], holes: bool) -> Vec<nest::Pa
     }
     found
         .into_values()
-        .map(|ls| part_of_unit(d, &ls, holes))
+        .map(|ls| part_of_unit(d, &ls, holes, guests))
         .collect()
 }
 
@@ -447,10 +576,14 @@ fn aside(
 /// A unit (its index), the turn it takes and where the lower left corner of its box goes.
 type Put = (usize, f64, [f64; 2]);
 
-/// The boxes of the units, and the room for them.
+/// The units as they are drawn with their boxes, and the room for them.
 struct Room {
+    drawn: Vec<Vec<LoopData>>,
     boxes: Vec<[f64; 4]>,
     sheet: [f64; 4],
+    /// The clamps, and with [`Params::clear`] the shapes that are not nested.
+    clamps: Vec<nest::Part>,
+    others: Vec<nest::Part>,
 }
 
 /// The room for `units` on the stock of `d`, or why there is none.
@@ -470,17 +603,36 @@ fn room(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Result<Room, To
             tr("The margin leaves no room on the stock."),
         ));
     }
-    Ok(Room { boxes, sheet })
+    let drawn: Vec<Vec<LoopData>> = units.iter().map(|u| unit_shapes(d, u)).collect();
+    let clamps = d.clamps.iter().map(|c| [c.x, c.y, c.x + c.w, c.y + c.h]);
+    let others = if p.clear {
+        others(d, units, p.holes, &operations_of(&drawn, None))
+    } else {
+        vec![]
+    };
+    Ok(Room {
+        clamps: clamps.map(nest::Part::from_box).collect(),
+        others,
+        drawn,
+        boxes,
+        sheet,
+    })
 }
 
-/// What is on the stock already: the clamps, and with [`Params::clear`] the shapes that are not nested.
-fn in_the_way(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Vec<nest::Part> {
-    let clamps = d.clamps.iter().map(|c| [c.x, c.y, c.x + c.w, c.y + c.h]);
-    let mut out: Vec<nest::Part> = clamps.map(nest::Part::from_box).collect();
-    if p.clear {
-        out.extend(others(d, units, p.holes));
+impl Room {
+    /// What is on the stock already.
+    fn taken(&self) -> impl Iterator<Item = &nest::Part> {
+        self.clamps.iter().chain(&self.others)
     }
-    out
+
+    /// Whether shapes that are not nested take some of the room.
+    fn is_shared(&self) -> bool {
+        let r = self.sheet;
+        self.others
+            .iter()
+            .filter_map(nest::Part::bbox)
+            .any(|b| b[0] < r[2] && b[2] > r[0] && b[1] < r[3] && b[3] > r[1])
+    }
 }
 
 /// The placements that nest `units` on the stock of `d`, and what to say about them. By outlines: the first of [`Layouts`].
@@ -490,7 +642,7 @@ pub fn edits(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Planned {
         Err(note) => return Planned::nothing(note),
     };
     if p.outlines {
-        let mut search = layouts(d, units, p, &room, &StopFlag::default());
+        let mut search = layouts(d, p, &room, &StopFlag::default());
         search.round();
         return fitted(d, units, p, &room, &search.best());
     }
@@ -499,10 +651,7 @@ pub fn edits(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Planned {
         .iter()
         .map(|b| (b[2] - b[0], b[3] - b[1]))
         .collect();
-    let blocked: Vec<[f64; 4]> = in_the_way(d, units, p)
-        .iter()
-        .filter_map(nest::Part::bbox)
-        .collect();
+    let blocked: Vec<[f64; 4]> = room.taken().filter_map(nest::Part::bbox).collect();
     let r = nest::nest(&dims, room.sheet, p.gap, p.angles.len() > 1, &blocked);
     let puts = r
         .placed
@@ -514,24 +663,24 @@ pub fn edits(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Planned {
 
 /// The search for a layout of `units` by their outlines. Each part is turned and put so the lower left corner of its box lands
 /// where the layout says.
-fn layouts(
-    d: &ProjectData,
-    units: &[Vec<ObjectId>],
-    p: &Params,
-    room: &Room,
-    stop: &StopFlag,
-) -> nest::Search {
-    let parts: Vec<nest::Part> = units
+fn layouts(d: &ProjectData, p: &Params, room: &Room, stop: &StopFlag) -> nest::Search {
+    let parts: Vec<nest::Part> = room
+        .drawn
         .iter()
         .zip(&room.boxes)
-        .map(|(u, b)| centred(part_of_unit(d, &unit_shapes(d, u), p.holes), *b))
+        .enumerate()
+        .map(|(k, (ls, b))| {
+            let guests = operations_of(&room.drawn, Some(k));
+            centred(part_of_unit(d, ls, p.holes, &guests), *b)
+        })
         .collect();
+    let blocked: Vec<nest::Part> = room.taken().cloned().collect();
     let problem = nest::Problem {
         parts: &parts,
         sheet: room.sheet,
         gap: p.gap,
         angles: &p.angles,
-        blocked: &in_the_way(d, units, p),
+        blocked: &blocked,
     };
     nest::Search::new(&problem, stop.clone())
 }
@@ -574,7 +723,7 @@ impl Improve for Layouts {
             let (d, units, p) = (&self.data, &self.units, &self.params);
             self.step = match room(d, units, p) {
                 Ok(room) => {
-                    let search = Box::new(layouts(d, units, p, &room, &self.stop));
+                    let search = Box::new(layouts(d, p, &room, &self.stop));
                     Step::Search(room, search)
                 }
                 Err(note) => Step::Refused(note),
@@ -634,10 +783,12 @@ fn placed(
 ) -> Planned {
     let boxes = &room.boxes;
     if puts.is_empty() {
-        return Planned::nothing(ToolNote::warning(
-            NONE_FITS,
-            tr("None of the shapes fits on the stock. Try a smaller gap or margin, or allow turning."),
-        ));
+        let why = if room.is_shared() {
+            tr("None of the shapes fits beside what is on the stock already. Turn off “Keep clear of the other shapes” to ignore the shapes that are not selected, or try a smaller gap or margin.")
+        } else {
+            tr("None of the shapes fits on the stock. Try a smaller gap or margin, or allow turning.")
+        };
+        return Planned::nothing(ToolNote::warning(NONE_FITS, why));
     }
     let place = |item: usize, angle: f64, at: [f64; 2]| Placement {
         unit: units[item].iter().copied().collect(),
@@ -650,6 +801,18 @@ fn placed(
         .map(|(item, angle, at)| place(item, angle, at))
         .collect();
     let mut notes = vec![];
+    let copied = d.arrays.iter().any(|a| {
+        a.cols.saturating_mul(a.rows) > 1
+            && (room.drawn.iter().flatten().any(|l| l.arr == Some(a.id))
+                || (d.instances.iter())
+                    .any(|i| i.arr == Some(a.id) && units.iter().any(|u| u.contains(&i.id))))
+    });
+    if copied {
+        notes.push(ToolNote::warning(
+            COPIES,
+            tr("The copies of a live array move along with their shape and are not kept clear of anything: flatten the array first to nest them too."),
+        ));
+    }
     if !left_out.is_empty() {
         let mut nested = d.clone();
         crate::commands::modify::place(&mut nested, &moves);

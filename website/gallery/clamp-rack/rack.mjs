@@ -151,6 +151,7 @@ export function rack(given) {
     b = shape({ o, t, rows, floor, bottom, deck, top, high, base });
     if (b && b.tilt >= SAFE_TILT) break;
   }
+  if (b.lean < SAFE_TILT) throw new Error(`This rack would tip over sideways with the clamps at one end: make it wider${o.casters ? ', or leave out the casters' : ''}.`);
   b.parts = parts(b);
   b.sheets = nest(b.parts, { w: o.sheetL, h: o.sheetW, margin: MARGIN, gap: 4 * o.cutter }).map((placed, i, all) => ({
     id: 'sheet', name: all.length > 1 ? `Sheet ${i + 1} of ${all.length}` : 'Sheet', w: o.sheetL, h: o.sheetW, t, placed,
@@ -190,6 +191,16 @@ function shape(b) {
       m += s.kg; my += s.kg * (r.front - FRONT - s.d / 2 + s.type.throat * 0.3); mz += s.kg * (r.z - 0.25 * s.drop);
     }
     return Math.atan2(foot - my / m, mz / m) * 180 / Math.PI;
+  }));
+  // the same along the rows: the clamps of both sides hang at one end, the other end is empty
+  const reach = o.casters ? o.width / 2 - b.casterAt[0] - 30 : o.width / 2 + t;
+  b.lean = Math.min(...[-1, 1].map(end => {
+    let m = wood.kg, mx = 0, mz = wood.kg * wood.z;
+    for (const r of rows) for (const s of r.slots) {
+      const x = end * -r.side * (s.x - o.width / 2); // towards that end
+      if (x >= 0) { m += s.kg; mx += s.kg * x; mz += s.kg * (r.z - 0.25 * s.drop); }
+    }
+    return Math.atan2(reach - mx / m, mz / m) * 180 / Math.PI;
   }));
   b.size = { x: r3(o.width + 2 * (t + OUT)), y: base, z: high };
   return b;

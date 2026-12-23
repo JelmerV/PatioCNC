@@ -150,6 +150,27 @@ test('one side full and the other empty, it still leans 10 degrees before it tip
   });
 });
 
+test('with the clamps at one end of the rows it leans 10 degrees too, or it is refused', () => {
+  each((b, what) => {
+    const foot = b.casterAt ? b.o.width / 2 - b.casterAt[0] - 30 : b.o.width / 2;
+    for (const end of [-1, 1]) {
+      let m = b.kg.wood * 0.95, mx = 0, mz = m * b.high * 0.4;
+      for (const r of b.rows) for (const s of r.slots) {
+        const x = end * ((r.side < 0 ? s.x : b.o.width - s.x) - b.o.width / 2);
+        if (x >= 0) { m += s.kg; mx += s.kg * x; mz += s.kg * (r.z - s.drop * 0.25); }
+      }
+      const lean = Math.atan2(foot - mx / m, mz / m) * 180 / Math.PI;
+      assert.ok(lean > 9, `${what}: ${lean} degrees at end ${end}`);
+    }
+    assert.ok(b.lean >= 10, what);
+  });
+  // narrow and high: the casters stand too close together, the feet of the ends do not
+  const high = { width: 500, clamps: [c(7, 'parallel', 1000, 'front 1'), c(7, 'parallel', 1000, 'back 1')] };
+  assert.throws(() => rack(high), /tip over sideways.*make it wider, or leave out the casters/);
+  assert.ok(rack({ ...high, casters: 0 }).lean >= 10);
+  assert.ok(rack({ ...high, width: 900 }).lean >= 10);
+});
+
 test('every part lies on a sheet once, clear of the edge and of its neighbours', () => {
   each((b, what) => {
     const placed = b.sheets.flatMap(s => s.placed.map(q => q.part.id));

@@ -47,7 +47,17 @@ Check GitHub redirects, latest-release API and AppImage zsync on a real release.
 
 ## Flute polish
 
-Add per-path flip (which end a taper's `in` is on), the canvas showing the side offset before generating, a "Fluted column" sample. Verify generation and independent readback for the sample.
+In progress: per-path flip (which end a taper's `in` is on), the canvas showing the side offset before generating, a "Fluted column" sample. Verify generation and independent readback for the sample.
+
+- **Stored:** `flip`, a list of shape ids beside the other Flute settings (`OpParams.flute`, `src/flute.rs`). It is optional and not
+  written when empty, so a project without it reads, cuts and saves as before. It is per operation: another operation on the same path is
+  not affected. An id in a Part's definition flips the path on every instance.
+- **Means:** the depth profile is read from the other end of the path (a taper's *In* and *Out*, a ramp's *Start at*). The pattern and
+  the direction of the cut stay as they were.
+- **Follows the shape:** a copy of a flipped path is flipped; deleting a shape drops its id; undo restores both. An id that names nothing
+  does nothing, and the loader drops it.
+- **Reaches the cut:** the cutting expansion (`expand::cutting`) turns the ids into places in the operation's list of shapes, array copies
+  and Part instances included. Only those places are in the operation's cache key, so a flip prepares the toolpath again and an id never does.
 
 ## Later (not scheduled)
 

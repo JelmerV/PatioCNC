@@ -2285,6 +2285,7 @@
   "The outline or offset distance is invalid.": "El contorno o la distancia de desfase no es válido.",
   "The outline would cross itself or another outline of the part.": "El contorno se cruzaría consigo mismo o con otro contorno de la pieza.",
   "The oval sign needs a work area of at least {v} x {v2} mm.": "El cartel ovalado necesita un área de trabajo de al menos {v} x {v2} mm.",
+  "The part was not changed: {e}": "La pieza no se ha cambiado: {e}",
   "The parts keep their orientation": "Las piezas conservan su orientación",
   "The picture could not be read: see the message above": "No se pudo leer la imagen: mira el mensaje de arriba",
   "The picture is kept in the project. Set its size and opacity in the inspector under Job setup.": "La imagen se guarda en el proyecto. Ajusta su tamaño y opacidad en el inspector, en Configuración del trabajo.",

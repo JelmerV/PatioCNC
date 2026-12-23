@@ -96,6 +96,7 @@ mod relief;
 mod relief_rapids;
 mod replay;
 mod ring_link;
+mod robin_feeder;
 mod safe_cuts;
 mod save_tools;
 mod shared_geometry;

@@ -2285,6 +2285,7 @@
   "The outline or offset distance is invalid.": "De contour of de verschuivingsafstand is ongeldig.",
   "The outline would cross itself or another outline of the part.": "De contour zou zichzelf of een andere contour van het onderdeel kruisen.",
   "The oval sign needs a work area of at least {v} x {v2} mm.": "Het ovale bord heeft een werkgebied van minstens {v} x {v2} mm nodig.",
+  "The part was not changed: {e}": "Het onderdeel is niet gewijzigd: {e}",
   "The parts keep their orientation": "De onderdelen houden hun oriëntatie",
   "The picture could not be read: see the message above": "De afbeelding kon niet worden gelezen: zie de melding hierboven",
   "The picture is kept in the project. Set its size and opacity in the inspector under Job setup.": "De afbeelding blijft in het project. Stel de grootte en dekking in de inspector in onder Taak instellen.",

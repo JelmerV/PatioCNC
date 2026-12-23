@@ -51,13 +51,21 @@ fn tabs_hold(d: &ProjectData, j: usize, region: &[Path]) -> bool {
         let held: Vec<&Path> = (region.iter().filter(outer))
             .filter(|part| at.iter().any(|q| on_outline(part, *q, 0.1)))
             .collect();
-        !at.is_empty()
-            && (clip::offset(region, r, S * 0.01).iter().filter(outer)).all(|piece| {
-                held.iter().any(|part| {
-                    let q = part[0].map(|v| v as f64 / S);
-                    crate::toolpath::inside_eo(std::slice::from_ref(piece), q[0], q[1])
-                })
+        let grown = clip::offset(region, r, S * 0.01);
+        let pieces: Vec<&Path> = grown.iter().filter(outer).collect();
+        // a tab holds the innermost piece it stands on: not also the frame round a part that lies in its hole
+        let holds: Vec<Option<usize>> = held
+            .iter()
+            .map(|part| {
+                let q = part[0].map(|v| v as f64 / S);
+                (0..pieces.len())
+                    .filter(|&i| {
+                        crate::toolpath::inside_eo(std::slice::from_ref(pieces[i]), q[0], q[1])
+                    })
+                    .min_by(|&a, &b| clip::area(pieces[a]).total_cmp(&clip::area(pieces[b])))
             })
+            .collect();
+        !at.is_empty() && (0..pieces.len()).all(|i| holds.contains(&Some(i)))
     });
     p.tabs && h > 0.0 && h < depth_of(d, j) - 1e-6 && p.tab_w.unwrap_or(5.0) > 0.0 && placed
 }

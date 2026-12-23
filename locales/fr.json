@@ -2285,6 +2285,7 @@
   "The outline or offset distance is invalid.": "Le contour ou la distance de décalage n'est pas valide.",
   "The outline would cross itself or another outline of the part.": "Le contour se croiserait lui-même ou croiserait un autre contour de la pièce.",
   "The oval sign needs a work area of at least {v} x {v2} mm.": "Le panneau ovale demande une zone de travail d'au moins {v} x {v2} mm.",
+  "The part was not changed: {e}": "La pièce n'a pas été modifiée : {e}",
   "The parts keep their orientation": "Les pièces gardent leur orientation",
   "The picture could not be read: see the message above": "L'image n'a pas pu être lue : voir le message ci-dessus",
   "The picture is kept in the project. Set its size and opacity in the inspector under Job setup.": "L'image est conservée dans le projet. Réglez sa taille et son opacité dans l'inspecteur, sous Configuration du travail.",

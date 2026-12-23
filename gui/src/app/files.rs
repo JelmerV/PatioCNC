@@ -313,12 +313,27 @@ impl App {
         }
     }
 
+    /// What an exported drawing is made from. The whole drawing closes an open Part editor (and keeps its changes) first, as Save
+    /// does; a selection is of the drawing on screen, so in the editor it is the selected shapes of the Part.
+    pub(super) fn drawing_to_export(
+        &mut self,
+        selection_only: bool,
+    ) -> (
+        std::sync::Arc<ProjectData>,
+        Option<patiocnc_core::selection::Selection>,
+    ) {
+        if !selection_only {
+            self.finish_part_edit();
+        }
+        let selection = selection_only.then(|| self.doc.selection().clone());
+        (self.doc.edit_snapshot(), selection)
+    }
+
     pub fn export_drawing_dialog(&mut self, format: Format, selection_only: bool) {
         if self.ui.dlg.is_some() {
             return;
         }
-        let selection = selection_only.then(|| self.doc.selection().clone());
-        let project = self.doc.edit_snapshot();
+        let (project, selection) = self.drawing_to_export(selection_only);
         let ext = format.extension();
         let filter = match format {
             Format::Svg => tr("SVG drawing"),
@@ -650,6 +665,8 @@ impl App {
     }
 
     pub fn export_gcode_dialog(&mut self) {
+        // the program is the whole project's: an open Part editor is closed (and its changes kept) first, as Save does
+        self.finish_part_edit();
         if let Some(why) = patiocnc_core::why::relief_out_of_date(self.doc.data()) {
             self.say(crate::app::Level::Warning, tr(why).into());
             return;
@@ -681,6 +698,8 @@ impl App {
         if self.ui.dlg.is_some() {
             return;
         }
+        // the sheet is of the whole project: an open Part editor is closed (and its changes kept) first
+        self.finish_part_edit();
         // If Design is waiting for idle time, start the toolpath now.
         if self.gen_deferred() {
             self.start_generation();

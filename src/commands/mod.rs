@@ -755,6 +755,7 @@ pub mod panel;
 pub mod parts;
 pub mod project;
 pub mod regen;
+pub mod sheets;
 pub mod tabs;
 pub mod tools;
 pub mod trim;

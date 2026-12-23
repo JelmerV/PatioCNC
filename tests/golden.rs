@@ -215,7 +215,11 @@ fn the_first_rapid_starts_from_the_xy_zero() {
 // built-in sample, in every built-in dialect, both unit systems, arcs off and on, as one file and split per tool.
 // Files live in tests/golden/<project>/; tests/golden/README.md explains them. `UPDATE_GOLDEN=1` rewrites them.
 // ================================================================================================================
+#[path = "sheets"]
 mod matrix {
+    /// `tests/sheets/fixtures.rs`: the same projects on one of several sheets.
+    mod fixtures;
+
     use patiocnc_core::ids::{LayerId, OperationId};
     use patiocnc_core::model::{
         CustomFeeds, GridArray, Machine, Operation, PlugPiece, ProjectData, Relief,

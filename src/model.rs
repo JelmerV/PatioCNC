@@ -8,11 +8,13 @@ use std::collections::BTreeMap;
 
 pub mod generated;
 pub mod native;
+mod sheet;
 pub use generated::{
     BoxRecord, DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth,
     FittedShape, Generated, PlateRef, ReliefProfile, ReliefRecord, ReliefSource, SavedSettings,
     SavedValue, FIT_VERSION,
 };
+pub use sheet::Sheet;
 
 fn d_true() -> bool {
     true
@@ -68,6 +70,10 @@ pub struct ProjectData {
     /// Clamps and other things on the table that the tool must keep away from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clamps: Vec<Clamp>,
+    /// Sheets 2 and up, each at its own place in the drawing. Sheet 1 is `stock` and `clamps`, at (0, 0). Read them all through
+    /// [`crate::sheets`], which also says what lies on which sheet: that is never stored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sheets: Vec<Sheet>,
     /// A picture shown behind the drawing as a reference (never cut, never in the G-code).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backdrop: Option<crate::backdrop::Backdrop>,
@@ -585,6 +591,9 @@ pub struct Stock {
     pub zm: String,
     #[serde(default)]
     pub zh: f64,
+    /// What the user calls this board ("Shelves"). Never part of a cache key: it changes no motion.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
 }
 
 impl Stock {
@@ -1370,6 +1379,7 @@ impl PlugPiece {
             zr: self.zr.clone(),
             zm: self.zm.clone(),
             zh: self.zh,
+            name: String::new(),
         }
     }
 }
@@ -1571,6 +1581,7 @@ mod stock_origin_tests {
             zr: zr.into(),
             zm: zm.into(),
             zh,
+            name: String::new(),
         }
     }
 
@@ -1611,6 +1622,7 @@ mod stock_origin_tests {
             zr: zr.into(),
             zm: "top".into(),
             zh: 0.0,
+            name: String::new(),
         };
         assert_eq!(small("ll", 0.4, 0.2).work_zero_xy(), (0.0, 0.0));
         assert_eq!(small("lr", 0.4, 0.2).work_zero_xy(), (0.4, 0.0));

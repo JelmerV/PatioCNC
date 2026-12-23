@@ -134,6 +134,14 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
             &[("v", &f.v)],
         ));
     }
+    // more than one sheet exists only in format 5
+    if f.v < native::SHEETS_VERSION && !f.data.sheets.is_empty() {
+        return Err(i18n::tr_f(
+            "This project has several sheets but says it is format {v}, which cannot hold them.",
+            &[("v", &f.v)],
+        ));
+    }
+    crate::sheets::check(&f.data.stock, &f.data.sheets).map_err(|e| e.to_string())?;
     if let Some(n) = opkind::first_missing_type(json) {
         return Err(i18n::tr_f("Operation {n} has no type.", &[("n", &n)]));
     }
@@ -199,11 +207,11 @@ pub fn validate_and_normalize(d: &mut ProjectData) {
 }
 
 /// The newest project format version this PatioCNC reads and writes (`ProjectFile::v`), decision M14: a file save stamps the
-/// lowest version that holds the project ([`project_for_save`]: 4 with groups inside groups, 3 with native curve geometry, CV2a,
+/// lowest version that holds the project ([`project_for_save`]: 5 with several sheets, 4 with groups inside groups, 3 with native curve geometry, CV2a,
 /// otherwise 2), a file of an
 /// older version (0, a file without `v`, or 1) is read as it always was, and a file of a newer version is refused, because this
 /// version cannot know what that one changed. Raise it with a change of format that older versions must not read.
-pub const CURRENT_VERSION: u32 = crate::model::native::NESTED_VERSION;
+pub const CURRENT_VERSION: u32 = crate::model::native::SHEETS_VERSION;
 
 /// The refusal of a file whose version `v` is newer than [`CURRENT_VERSION`].
 fn newer_version(v: u64) -> String {
@@ -255,7 +263,7 @@ fn check_operation_ids(d: &ProjectData) -> Result<(), String> {
 pub fn project_for_save(p: &ProjectFile, stem: &str) -> ProjectFile {
     let mut out = p.clone();
     out.name = stem.to_string();
-    // the lowest format that holds it: 2 unless it has native geometry (CV2a) or groups inside groups
+    // the lowest format that holds it: 2 unless it has native geometry (CV2a), groups inside groups or several sheets
     out.v = crate::model::native::format_version(&out.data);
     // a typed edit can leave a cutting order that no longer says anything: such a project is written without the key
     crate::cut_order::tidy(&mut out.data);

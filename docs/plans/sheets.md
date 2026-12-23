@@ -1,6 +1,6 @@
 # Several sheets in one project
 
-Nothing here is implemented. The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
+**MS1 is implemented** in the core: no control makes a second sheet, and the export refuses a project that has one. The rest is not. The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
 OrcaSlicer has several build plates, without getting in the way of a simple job, and as the base for nesting over sheets.
 The maintainer approved [MSD1 to MSD9](#decisions) the same day, each as recommended.
 
@@ -102,7 +102,7 @@ pub struct Sheet {
   readers of `data.stock` out.
 - A name is never part of a cache key.
 - A file with sheets is written in a **newer format**: an older build would drop the key and cut every shape from sheet 1. The number is the
-  next free one when MS1 lands: 7 as the plans stand (4 nested groups, 5 curves, 6 skip). `sheets` in a file of a lower format is refused.
+  next free one when MS1 lands: 5 today (4 is nested groups). The [curves](all-curves.md) and [skip](skip-operation.md) plans had meant to take 5 and 6; whichever of them lands later takes the next. `sheets` in a file of a lower format is refused.
 - On load: at most 200 sheets, finite sizes and positions, no two overlapping. Anything else is refused.
 - **Layout is automatic.** A new sheet goes right of the last in rows of five, clear of every sheet and every drawn shape, at least 50 mm
   away. It can therefore never adopt a shape by accident. When a resized sheet would reach its neighbour, the sheets beyond it move by whole millimetres

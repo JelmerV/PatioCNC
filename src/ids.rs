@@ -147,7 +147,7 @@ fn next_free(from: u64, used: &HashSet<ObjectId>) -> u64 {
 }
 
 /// Every id slot of the project that draws from the shape-id counter, in a fixed order: the top-level shapes, then each Part's id
-/// and its shapes, then the instances, then the instances nested in Parts. Shapes, Parts and instances share one id space,
+/// and its shapes, then the instances, then the instances nested in Parts, then the sheets. They all share one id space,
 /// so a selection can carry a plain id.
 fn id_slots(d: &mut ProjectData) -> Vec<&mut ObjectId> {
     let mut v: Vec<&mut ObjectId> = d.loops.iter_mut().map(|l| &mut l.id).collect();
@@ -159,10 +159,11 @@ fn id_slots(d: &mut ProjectData) -> Vec<&mut ObjectId> {
     }
     v.extend(d.instances.iter_mut().map(|i| &mut i.id));
     v.extend(nested);
+    v.extend(d.sheets.iter_mut().map(|s| &mut s.id));
     v
 }
 
-/// Every valid id in use: shapes, Parts, Part shapes and instances, nested ones included.
+/// Every valid id in use: shapes, Parts, Part shapes and instances, nested ones included, and sheets.
 pub fn all_ids(d: &ProjectData) -> HashSet<ObjectId> {
     let shapes = d.loops.iter().map(|l| l.id);
     let parts = d
@@ -177,6 +178,7 @@ pub fn all_ids(d: &ProjectData) -> HashSet<ObjectId> {
     shapes
         .chain(parts)
         .chain(insts)
+        .chain(d.sheets.iter().map(|s| s.id))
         .filter(|&id| id.is_real())
         .collect()
 }
@@ -198,7 +200,7 @@ fn ids_for_allocation(d: &ProjectData) -> HashSet<ObjectId> {
 
 /// Gives every shape in `d.loops` (and every Part, Part shape and instance, which share the id space) a valid, unique id: one
 /// that is 0, `>= EXPANDED_ID`, or a repeat of an id an earlier slot already has is given the next free id, in slot order (shapes,
-/// then Parts with their shapes, then instances, then nested ones); the first slot with a given valid id keeps it. Then `sid`
+/// then Parts with their shapes, then instances, then nested ones, then sheets); the first slot with a given valid id keeps it. Then `sid`
 /// is kept below
 /// `EXPANDED_ID` and at least as large as every id in use, so [`fresh`] never hands one out again. The instances of a renumbered
 /// Part and the manual tabs on a renumbered Part shape follow it ([`follow_renumbered_parts`]); a generated set's record and a
@@ -280,7 +282,7 @@ fn follow_renumbered_parts(d: &mut ProjectData, before: &[(ObjectId, Vec<ObjectI
     }
 }
 
-/// Hands out one id no shape, Part or instance uses, below `EXPANDED_ID`, and records it in `d.sid`.
+/// Hands out one id no shape, Part, instance or sheet uses, below `EXPANDED_ID`, and records it in `d.sid`.
 pub fn fresh(d: &mut ProjectData) -> ObjectId {
     Fresh::new(d).next(d)
 }

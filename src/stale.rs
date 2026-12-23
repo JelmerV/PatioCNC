@@ -5,13 +5,16 @@ use crate::model::{ProjectData, Units};
 use std::collections::BTreeSet;
 
 /// The operations (indices into `made_from.ops`) whose cutting may differ in `now`. Everything, when what all operations share changed
-/// (stock, job, machine); otherwise each operation whose fingerprint ([`crate::toolpath::op_keys`]: its prepare and plan inputs,
+/// (a sheet, job, machine); otherwise each operation whose fingerprint ([`crate::toolpath::op_keys`]: its prepare and plan inputs,
 /// clamps included for a V-carve) or place in the order changed, and every one that was removed. The fingerprints are made from the
 /// same resolved inputs the cache keys come from, so an operation is never shown current after an edit that invalidates its cached
 /// prepare or plan (or the safety proof made with it).
 pub fn stale_ops(made_from: &ProjectData, now: &ProjectData) -> BTreeSet<usize> {
     let all = || (0..made_from.ops.len()).collect();
-    if made_from.stock != now.stock || made_from.job != now.job || made_from.machine != now.machine
+    // a name is on the board, not in the program
+    if !crate::sheets::same_boards(made_from, now)
+        || made_from.job != now.job
+        || made_from.machine != now.machine
     {
         return all();
     }

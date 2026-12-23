@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use crate::document::edit::{Change, ListEdit};
-use crate::model::{Generated, LoopData, Machine, Operation, PartDef, SavedValue, ShapeGroup};
+use crate::model::{
+    Generated, LoopData, Machine, Operation, PartDef, SavedValue, ShapeGroup, Stock,
+};
 use crate::post::PropValue;
 use crate::shapes::linked::Feature;
 use crate::shapes::tile_fill::Pattern;
@@ -151,6 +153,10 @@ fn operation_bytes(op: &Operation) -> usize {
             .map_or(0, |piece| strings(&[&piece.mat, &piece.zm, &piece.zr]))
 }
 
+fn stock_bytes(s: &Stock) -> usize {
+    strings(&[&s.mat, &s.cut, &s.zr, &s.zm, &s.name])
+}
+
 fn map_bytes<K, V>(map: &BTreeMap<K, V>) -> usize {
     // Estimate node and edge overhead per occupied slot. BTreeMap does not
     // expose node occupancy or capacity.
@@ -198,7 +204,10 @@ fn change_bytes(change: &Change, blobs: &mut HashSet<*const u8>) -> usize {
         Change::SetRelief(relief) => relief.as_ref().map_or(0, |relief| {
             relief.name.capacity() + arc_bytes(blobs, &relief.hm)
         }),
-        Change::SetStock(stock) => strings(&[&stock.mat, &stock.cut, &stock.zr, &stock.zm]),
+        Change::SetStock(stock) => stock_bytes(stock),
+        Change::Sheet(edit) => list_bytes(edit, |sheet| {
+            stock_bytes(&sheet.stock) + sheet.clamps.as_ref().map_or(0, buffer_bytes)
+        }),
         Change::SetMachine(machine) => {
             size_of_val(machine.as_ref()) + machine.as_ref().as_ref().map_or(0, machine_bytes)
         }

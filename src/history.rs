@@ -5,7 +5,7 @@ use crate::backdrop::Backdrop;
 use crate::ids::{LayerId, ObjectId};
 use crate::model::{
     Clamp, GridArray, Job, Layer, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData,
-    Relief, ShapeGroup, Stock, Tool,
+    Relief, ShapeGroup, Sheet, Stock, Tool,
 };
 
 pub mod journal;
@@ -46,7 +46,7 @@ type Drawing<'a> = (
     &'a Option<Backdrop>,
     &'a Option<Relief>,
 );
-/// The rest of the project: stock, job, machine, operations, cutters, clamps and notes. The operation-id counter (`oid`) is not here,
+/// The rest of the project: stock, job, machine, operations, cutters, clamps, the other sheets and notes. The operation-id counter (`oid`) is not here,
 /// for the same reason as `sid`: undo never lowers it, so an undone operation's id is never handed out to another operation.
 type Rest<'a> = (
     &'a Stock,
@@ -55,6 +55,7 @@ type Rest<'a> = (
     &'a Vec<Operation>,
     &'a Vec<Tool>,
     &'a Vec<Clamp>,
+    &'a Vec<Sheet>,
     &'a String,
 );
 
@@ -78,6 +79,7 @@ fn parts(d: &ProjectData) -> (Drawing<'_>, Rest<'_>) {
         ops,
         tools,
         clamps,
+        sheets,
         backdrop,
         relief,
         notes,
@@ -99,7 +101,7 @@ fn parts(d: &ProjectData) -> (Drawing<'_>, Rest<'_>) {
             backdrop,
             relief,
         ),
-        (stock, job, machine, ops, tools, clamps, notes),
+        (stock, job, machine, ops, tools, clamps, sheets, notes),
     )
 }
 
@@ -107,7 +109,7 @@ fn parts(d: &ProjectData) -> (Drawing<'_>, Rest<'_>) {
 pub fn drawing_eq(a: &ProjectData, b: &ProjectData) -> bool {
     parts(a).0 == parts(b).0
 }
-/// Whether two projects have the same rest (stock, job, machine, operations, cutters, clamps, notes).
+/// Whether two projects have the same rest (stock, job, machine, operations, cutters, clamps, sheets, notes).
 pub fn rest_eq(a: &ProjectData, b: &ProjectData) -> bool {
     parts(a).1 == parts(b).1
 }
@@ -134,6 +136,7 @@ pub fn part_fingerprints(d: &ProjectData) -> (u64, u64) {
         ops,
         tools,
         clamps,
+        sheets,
         backdrop,
         relief,
         notes,
@@ -211,6 +214,9 @@ pub fn part_fingerprints(d: &ProjectData) -> (u64, u64) {
     r.value(ops);
     r.value(tools);
     r.value(clamps);
+    if !sheets.is_empty() {
+        r.value(sheets);
+    }
     r.value(notes);
     (a.finish(), r.finish())
 }

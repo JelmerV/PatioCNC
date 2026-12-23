@@ -37,6 +37,10 @@ pub const NATIVE_VERSION: u32 = 3;
 /// geometry: an older build would drop them on its next save, so it must refuse the file.
 pub const NESTED_VERSION: u32 = 4;
 
+/// The project format version a file with more than one sheet (`ProjectData::sheets`) is written in: an older build would drop the
+/// other sheets and cut everything from the first.
+pub const SHEETS_VERSION: u32 = 5;
+
 /// The format version without native geometry and nested groups.
 pub const PLAIN_VERSION: u32 = 2;
 
@@ -680,10 +684,12 @@ pub fn has_native(d: &super::ProjectData) -> bool {
         .any(LoopData::is_native)
 }
 
-/// The lowest format version that holds `d`: [`NESTED_VERSION`] with groups inside groups, else [`NATIVE_VERSION`] with native
+/// The lowest format version that holds `d`: [`SHEETS_VERSION`] with a second sheet, else [`NESTED_VERSION`] with groups inside groups, else [`NATIVE_VERSION`] with native
 /// geometry, else [`PLAIN_VERSION`].
 pub fn format_version(d: &super::ProjectData) -> u32 {
-    if crate::nesting::is_nested(d) {
+    if !d.sheets.is_empty() {
+        SHEETS_VERSION
+    } else if crate::nesting::is_nested(d) {
         NESTED_VERSION
     } else if has_native(d) {
         NATIVE_VERSION

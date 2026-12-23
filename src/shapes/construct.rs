@@ -320,6 +320,7 @@ pub fn blank_project() -> ProjectFile {
                 zr: "ll".into(),
                 zm: "top".into(),
                 zh: 0.0,
+                name: String::new(),
             },
             job: Job {
                 safe: 5.0,
@@ -331,6 +332,7 @@ pub fn blank_project() -> ProjectFile {
             loops: vec![],
             groups: vec![],
             clamps: vec![],
+            sheets: vec![],
             backdrop: None,
             relief: None,
             notes: String::new(),

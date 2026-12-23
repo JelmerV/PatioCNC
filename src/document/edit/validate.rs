@@ -75,10 +75,12 @@ pub(super) fn project(d: &Staged<'_>, view: bool) -> Result<(), EditError> {
                     .chain(part.loops.iter().map(|s| s.id))
                     .chain(part.children.iter().map(|c| c.id))
             }))
-            .chain(instances.iter().map(|i| i.id)),
+            .chain(instances.iter().map(|i| i.id))
+            .chain(d.sheets.get().iter().map(|s| s.id)),
         ObjectId::is_real,
         "objects",
     )?;
+    crate::sheets::check(d.stock.get(), d.sheets.get()).map_err(EditError::Sheets)?;
     let sid = *d.sid.get();
     if sid >= EXPANDED_ID || ids.iter().any(|id| id.get() > sid) {
         return Err(EditError::InvalidShapeCounter);
@@ -192,7 +194,7 @@ pub(super) fn shapes(d: &Staged<'_>, inverse: &[super::Change]) -> Result<(), Ed
     layers.insert(LayerId::FIRST);
     let groups: HashSet<i64> = d.groups.get().iter().map(|g| g.id).collect();
     let arrays: HashSet<i64> = d.arrays.get().iter().map(|a| a.id).collect();
-    // ids of Parts, their shapes, instances and nested instances: a new shape id must not collide with them
+    // ids of Parts, their shapes, instances, nested instances and sheets: a new shape id must not collide with them
     let others: HashSet<ObjectId> = d
         .parts
         .get()
@@ -203,6 +205,7 @@ pub(super) fn shapes(d: &Staged<'_>, inverse: &[super::Change]) -> Result<(), Ed
                 .chain(p.children.iter().map(|c| c.id))
         })
         .chain(d.instances.get().iter().map(|i| i.id))
+        .chain(d.sheets.get().iter().map(|s| s.id))
         .collect();
     for shape in now.values() {
         if !shape.id.is_real() {

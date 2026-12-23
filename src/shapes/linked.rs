@@ -754,7 +754,8 @@ fn inputs_hash(d: &ProjectData, feature: &Feature) -> Option<u64> {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(feature).ok()?.hash(&mut h);
     if let Feature::InlayPlug { plug, .. } = feature {
-        serde_json::to_string(&d.stock).ok()?.hash(&mut h);
+        let stock = crate::sheets::unnamed(&d.stock);
+        serde_json::to_string(&stock).ok()?.hash(&mut h);
         for o in d.ops.iter().filter(|o| o.id == *plug) {
             serde_json::to_string(&o.p.piece).ok()?.hash(&mut h);
         }

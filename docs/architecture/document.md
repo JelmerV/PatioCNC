@@ -12,11 +12,11 @@
   the machine list of those versions (`machines.json`) is not read. Another migration handles the project-wide air-cut switch, which
   goes onto each operation (dropping it would cut what was meant as an air cut).
 - Lengths are millimetres; feeds are mm/min. Loop points are integers in 1/1000 mm.
-- `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text, imports, linked features and generated sets), `layers`, `arrays` (live grid
+- `ProjectData` holds the stock, `sheets` (the second and further [sheets](#sheets)), `loops` (every drawn shape), `groups` (placed text, imports, linked features and generated sets), `layers`, `arrays` (live grid
   arrays: only their originals are shapes in `loops`), `parts` and `instances` (linked Parts: a `PartDef` holds shapes in its own
   coordinates, each `PartInstance` places it, moved, turned, mirrored, skipped or hidden; a `PartDef` can place others through `children`), `cut_order` (below), `ops` (operations), `tools`, `clamps`, the
   optional `backdrop` picture and 3D `relief`, and the machine.
-- Every shape, Part, Part shape and instance has an id from one id space (`ids`), so the selection is a set of ids and the kind of
+- Every shape, Part, Part shape, instance and further sheet has an id from one id space (`ids`), so the selection is a set of ids and the kind of
   each follows from the id (`selection::SelItem`). Ids at or above `expand::EXPANDED_ID` belong to shapes the expansion makes and are
   never saved.
 - A shape group may carry the **saved record of a generated set** (`ShapeGroup::generated`, `model::generated`): what it takes
@@ -76,6 +76,20 @@
   only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone.
   The refresh is journaled: see [editing and saved state](#editing-and-saved-state).
 
+
+## Sheets
+
+A project can have several sheets of material ([plan](../plans/sheets.md)), side by side in the one drawing. So far only the core knows them: no
+control of the app makes a second one, and the generator refuses such a project as a whole (`pipeline::resolve_job`) until step MS3 of the plan.
+
+- Sheet 1 is `ProjectData::stock` with `clamps`, its corner at (0, 0); its id is `ObjectId::NONE`. The others are `ProjectData::sheets`. Read them through `sheets::all`.
+- A shape is cut from the sheet that covers most of its bounding box (`sheets::Places`), decided on the expanded shapes and never stored. With one
+  sheet everything is on it. With several, what touches none is not cut.
+- `sheets::jobs` gives one ordinary one-sheet project per sheet, with every operation under its own number; `sheets::generate_cached` runs
+  the ordinary generator on each. A plug's own blank stays with sheet 1 until step MS2.
+- `sheets::check` (at most 200, whole-millimetre places, no two over each other) is applied by the loader and by every edit.
+- `commands::sheets` changes them, one step each. `sheets::layout` finds room for a new sheet and moves the others, with everything on them,
+  when one grows. The copies of a live array follow their originals. The returned `Effects` name what is no longer cut, or is cut from elsewhere.
 
 ## Identity and durable state
 

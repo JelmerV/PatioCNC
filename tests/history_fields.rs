@@ -57,6 +57,7 @@ fn one_field_edits() -> Vec<FieldEdit> {
         loops: _,
         groups: _,
         clamps: _,
+        sheets: _,
         backdrop: _,
         relief: _,
         notes: _,
@@ -163,6 +164,15 @@ fn one_field_edits() -> Vec<FieldEdit> {
                 height: 20.0,
             })
         }),
+        ("sheets", Kind::Project, |d| {
+            d.sheets.push(Sheet {
+                id: ObjectId::NONE,
+                x: 1000.0,
+                y: 0.0,
+                stock: d.stock.clone(),
+                clamps: None,
+            })
+        }),
         ("notes", Kind::Project, |d| {
             d.notes = "Use the 6 mm cutter".into()
         }),
@@ -202,7 +212,7 @@ fn doc() -> Document {
 #[test]
 fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_part() {
     let covered: Vec<&str> = one_field_edits().iter().map(|(n, _, _)| *n).collect();
-    assert_eq!(covered.len(), 17, "one edit per compared field: loops, groups, layers, active_layer, arrays, parts, instances, cut_order, backdrop, relief, stock, job, machine, ops, tools, clamps, notes");
+    assert_eq!(covered.len(), 18, "one edit per compared field: loops, groups, layers, active_layer, arrays, parts, instances, cut_order, backdrop, relief, stock, job, machine, ops, tools, clamps, sheets, notes");
     assert_eq!(
         view_edits().len(),
         4,

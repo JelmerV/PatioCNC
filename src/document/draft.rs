@@ -9,7 +9,7 @@ use crate::backdrop::Backdrop;
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::{
     Clamp, GridArray, Job, Layer, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData,
-    Relief, ShapeGroup, Stock, Tool,
+    Relief, ShapeGroup, Sheet, Stock, Tool,
 };
 
 macro_rules! draft {
@@ -80,6 +80,7 @@ draft! {
         arrays, arrays_mut: GridArray, |a: &GridArray| a.id, Change::Array;
         parts, parts_mut: PartDef, |p: &PartDef| p.id, Change::Part;
         instances, instances_mut: PartInstance, |i: &PartInstance| i.id, Change::Instance;
+        sheets, sheets_mut: Sheet, |s: &Sheet| s.id, Change::Sheet;
         ops, ops_mut: Operation, |o: &Operation| o.id, |e: ListEdit<OperationId, Operation>| Change::Operation(Box::new(e));
     }
     values {

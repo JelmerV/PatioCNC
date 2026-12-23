@@ -1,0 +1,247 @@
+//! Several sheets in one project ([plan](../../docs/plans/sheets.md)). The sheets lie side by side in the one drawing, and a shape
+//! is cut from the sheet it lies on. That is worked out here when it is needed and never stored, so it cannot disagree with the
+//! drawing.
+//!
+//! - [`all`] lists the sheets. Sheet 1 is `ProjectData::stock` and `clamps` at (0, 0); the others are `ProjectData::sheets`. Everything
+//!   that works per sheet reads them through this module.
+//! - [`Places`] says which sheet a box is on, by one rule for shapes, groups and the relief.
+//! - [`jobs`] makes one ordinary one-sheet project per sheet, which the ordinary generator cuts ([`generate_cached`]).
+//! - [`layout`] finds room for a new sheet and keeps the sheets apart when one grows or goes.
+//!
+//! With one sheet everything is on it, wherever it lies, and nothing here changes anything.
+use crate::i18n::{n_, tr_dyn};
+use crate::ids::ObjectId;
+use crate::model::{Clamp, ProjectData, Sheet, Stock};
+use crate::shapes::S;
+
+pub(crate) mod effects;
+mod jobs;
+pub(crate) mod layout;
+pub use effects::Effects;
+pub use jobs::{generate, generate_cached, generate_job, jobs, prepare, Job, SheetOutput};
+
+/// Most sheets a project may have, the first included.
+pub const MAX_SHEETS: usize = 200;
+/// Largest side of a sheet, and farthest it may lie from the drawing's origin, mm.
+pub const MAX_MM: f64 = 1e6;
+
+/// Why a project cannot have these sheets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SheetError {
+    /// More than [`MAX_SHEETS`].
+    TooMany,
+    /// A width, height or thickness that is not a positive number, or a side over [`MAX_MM`].
+    Size,
+    /// A position that is not in whole mm, or farther than [`MAX_MM`].
+    Place,
+    /// Two sheets over each other.
+    Overlap,
+    /// There is no such sheet.
+    Missing,
+    /// The only sheet cannot be removed.
+    Last,
+}
+
+impl std::fmt::Display for SheetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            Self::TooMany => n_("A project can have at most 200 sheets."),
+            Self::Size => n_(
+                "A sheet needs a width, a height and a thickness above 0, and no side over 1 km.",
+            ),
+            Self::Place => n_("A sheet lies outside the drawing or not on a whole millimetre."),
+            Self::Overlap => n_("Two sheets lie over each other."),
+            Self::Missing => n_("That sheet is no longer in the project."),
+            Self::Last => n_("The only sheet of a project cannot be removed."),
+        };
+        f.write_str(&tr_dyn(text))
+    }
+}
+
+impl std::error::Error for SheetError {}
+
+/// One sheet as everything reads it, the first included.
+#[derive(Clone, Copy, Debug)]
+pub struct SheetView<'a> {
+    /// `ObjectId::NONE` for sheet 1, which has no id of its own.
+    pub id: ObjectId,
+    /// The lower-left corner in the drawing, mm.
+    pub x: f64,
+    pub y: f64,
+    pub stock: &'a Stock,
+    /// From the sheet's corner.
+    pub clamps: &'a [Clamp],
+}
+
+impl SheetView<'_> {
+    /// `[x0, y0, x1, y1]` in the drawing, mm.
+    pub fn rect(&self) -> [f64; 4] {
+        [self.x, self.y, self.x + self.stock.w, self.y + self.stock.h]
+    }
+}
+
+/// Whether the project has more than one sheet.
+pub fn several(d: &ProjectData) -> bool {
+    !d.sheets.is_empty()
+}
+
+/// Every sheet, in order; the first is always there. A sheet's place in this list is its number less one.
+pub fn all(d: &ProjectData) -> Vec<SheetView<'_>> {
+    let first = SheetView {
+        id: ObjectId::NONE,
+        x: 0.0,
+        y: 0.0,
+        stock: &d.stock,
+        clamps: &d.clamps,
+    };
+    std::iter::once(first)
+        .chain(d.sheets.iter().map(|s| SheetView {
+            id: s.id,
+            x: s.x,
+            y: s.y,
+            stock: &s.stock,
+            clamps: s.clamps.as_deref().unwrap_or(&d.clamps),
+        }))
+        .collect()
+}
+
+/// The place in [`all`] of the sheet with this id (`ObjectId::NONE`: the first).
+pub fn index_of(d: &ProjectData, id: ObjectId) -> Option<usize> {
+    if id.is_none() {
+        return Some(0);
+    }
+    d.sheets.iter().position(|s| s.id == id).map(|i| i + 1)
+}
+
+/// `s` without its name, which is never part of what is compared or hashed.
+pub(crate) fn unnamed(s: &Stock) -> Stock {
+    Stock {
+        name: String::new(),
+        ..s.clone()
+    }
+}
+
+/// Whether both projects have the same sheets in the same places, apart from their names. The clamps of sheet 1 are left out: they
+/// are in the keys of the operations that read them.
+pub(crate) fn same_boards(a: &ProjectData, b: &ProjectData) -> bool {
+    unnamed(&a.stock) == unnamed(&b.stock)
+        && a.sheets.len() == b.sheets.len()
+        && a.sheets.iter().zip(&b.sheets).all(|(a, b)| {
+            (a.id, a.x, a.y, &a.clamps) == (b.id, b.x, b.y, &b.clamps)
+                && unnamed(&a.stock) == unnamed(&b.stock)
+        })
+}
+
+/// Whether a project can have `sheets` beside its first, `stock`. The loader refuses a file that fails and the document an edit, so
+/// a saved project always opens again. One sheet is never refused: its size is checked where it is used, as it always was.
+pub fn check(stock: &Stock, sheets: &[Sheet]) -> Result<(), SheetError> {
+    if sheets.is_empty() {
+        return Ok(());
+    }
+    if sheets.len() >= MAX_SHEETS {
+        return Err(SheetError::TooMany);
+    }
+    if !sized(stock) || !sheets.iter().all(|s| sized(&s.stock)) {
+        return Err(SheetError::Size);
+    }
+    // NaN fails the comparison with its own rounding
+    let place = |v: f64| v == v.round() && v.abs() <= MAX_MM;
+    if !sheets.iter().all(|s| place(s.x) && place(s.y)) {
+        return Err(SheetError::Place);
+    }
+    let mut rects = vec![rect_um(0.0, 0.0, stock)];
+    for s in sheets {
+        let r = rect_um(s.x, s.y, &s.stock);
+        if rects.iter().any(|o| shared(o, &r) > 0) {
+            return Err(SheetError::Overlap);
+        }
+        rects.push(r);
+    }
+    Ok(())
+}
+
+/// Whether one of several sheets can have this size.
+fn sized(s: &Stock) -> bool {
+    let side = |v: f64| v.is_finite() && um(v) > 0 && v <= MAX_MM;
+    side(s.w) && side(s.h) && s.t.is_finite() && s.t > 0.0
+}
+
+/// Whole µm, held to where adding and doubling cannot overflow (far beyond [`MAX_MM`]).
+fn um(mm: f64) -> i64 {
+    ((mm * S).round() as i64).clamp(-(1 << 60), 1 << 60)
+}
+
+fn rect_um(x: f64, y: f64, s: &Stock) -> [i64; 4] {
+    [um(x), um(y), um(x) + um(s.w), um(y) + um(s.h)]
+}
+
+/// The area two boxes share.
+fn shared(a: &[i64; 4], b: &[i64; 4]) -> i128 {
+    let side = |lo: usize, hi: usize| i128::from((a[hi].min(b[hi]) - a[lo].max(b[lo])).max(0));
+    side(0, 2) * side(1, 3)
+}
+
+/// Where the sheets are, for asking which one things lie on. Whole numbers throughout, so moving a sheet with everything on it by
+/// whole millimetres never changes an answer.
+pub struct Places(Vec<[i64; 4]>);
+
+impl Places {
+    pub fn new(d: &ProjectData) -> Self {
+        // in half µm, so that a line or point can count as 1 µm wide about its own place
+        let half = |s: &SheetView| rect_um(s.x, s.y, s.stock).map(|v| 2 * v);
+        Self(all(d).iter().map(half).collect())
+    }
+
+    /// The sheet a thing with this bounding box (mm) is on, as a place in [`all`]: with one sheet always that one, with several the one
+    /// that covers most of the box, the first of equals. `None`: it touches no sheet and is not cut.
+    pub fn of(&self, bbox: [f64; 4]) -> Option<usize> {
+        if self.0.len() == 1 {
+            return Some(0);
+        }
+        let b = Self::solid(bbox);
+        let mut best = (0, None);
+        for (i, r) in self.0.iter().enumerate() {
+            let area = shared(r, &b);
+            if area > best.0 {
+                best = (area, Some(i));
+            }
+        }
+        best.1
+    }
+
+    /// How many sheets a thing with this bounding box (mm) lies on.
+    pub fn touched(&self, bbox: [f64; 4]) -> usize {
+        let b = Self::solid(bbox);
+        self.0.iter().filter(|r| shared(r, &b) > 0).count()
+    }
+
+    fn solid(bbox: [f64; 4]) -> [i64; 4] {
+        let mut b = bbox.map(|v| 2 * um(v));
+        for (lo, hi) in [(0, 2), (1, 3)] {
+            if b[lo] == b[hi] {
+                b[lo] -= 1;
+                b[hi] += 1;
+            }
+        }
+        b
+    }
+}
+
+/// The sheet the drawn shape or placed group `id` is on as a whole, as a place in [`all`]. The shapes of a group, and the copies of a
+/// live array, are each cut from the sheet they lie on themselves ([`jobs`]).
+pub fn of_shape(d: &ProjectData, id: ObjectId) -> Option<usize> {
+    let bbox = match d.loops.iter().find(|l| l.id == id) {
+        Some(l) => crate::shapes::bbox(l),
+        None => crate::parts::part_bbox(d, crate::parts::instance(d, id)?),
+    };
+    Places::new(d).of(bbox?)
+}
+
+/// The thickness of the sheet that holds the box `bbox` (mm); the first sheet's when none does.
+pub fn thickness_at(d: &ProjectData, bbox: [f64; 4]) -> f64 {
+    let k = Places::new(d).of(bbox).unwrap_or(0);
+    all(d).get(k).map_or(d.stock.t, |s| s.stock.t)
+}
+
+#[cfg(test)]
+mod tests;

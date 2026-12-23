@@ -7,7 +7,7 @@ use crate::backdrop::Backdrop;
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::{
     Clamp, GridArray, Job, Layer, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData,
-    Relief, ShapeGroup, Stock, Tool,
+    Relief, ShapeGroup, Sheet, Stock, Tool,
 };
 
 use super::Changed;
@@ -47,6 +47,8 @@ pub enum EditError {
     TooManyCurvePoints,
     /// Groups inside groups that cannot be expanded (`nesting::check`).
     Nesting(crate::nesting::NestError),
+    /// Sheets a project cannot be opened with (`sheets::check`).
+    Sheets(crate::sheets::SheetError),
 }
 
 impl std::fmt::Display for EditError {
@@ -67,6 +69,7 @@ impl std::fmt::Display for EditError {
                 write!(f, "curves needing more points than a saved file can hold")
             }
             Self::Nesting(e) => e.fmt(f),
+            Self::Sheets(e) => e.fmt(f),
             Self::FollowUp(e) => write!(
                 f,
                 "a linked shape behind its sources (its update was refused: {e})"
@@ -304,6 +307,7 @@ macro_rules! project_changes {
                             || self.arrays.changed()
                             || self.parts.changed()
                             || self.instances.changed()
+                            || self.sheets.changed()
                             || self.ops.changed())
                             && (replay || !(self.act.changed() || self.hidden_ops.changed()));
                         let checked = if shapes_only {
@@ -358,7 +362,7 @@ project_changes! {
     }
     rest {
         stock: Stock, job: Job, machine: Option<Machine>, ops: Vec<Operation>, tools: Vec<Tool>,
-        clamps: Vec<Clamp>, notes: String,
+        clamps: Vec<Clamp>, sheets: Vec<Sheet>, notes: String,
     }
     other { act: Option<OperationId>, hidden_ops: Vec<OperationId>, sid: u64, oid: i64 }
     changes {
@@ -378,6 +382,7 @@ project_changes! {
         Operation(Box<ListEdit<OperationId, Operation>>) => ops, |op| op.id, |id| id.get() != 0 => boxed;
         SetTools(Vec<Tool>) => tools;
         SetClamps(Vec<Clamp>) => clamps;
+        Sheet(ListEdit<ObjectId, Sheet>) => sheets, |sheet| sheet.id, ObjectId::is_real;
         SetNotes(String) => notes;
         SetActiveOperation(Option<OperationId>) => act;
         SetHiddenOperations(Vec<OperationId>) => hidden_ops;

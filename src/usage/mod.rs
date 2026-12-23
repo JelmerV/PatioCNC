@@ -316,6 +316,7 @@ pub fn edit_error_code(e: &crate::document::edit::EditError) -> Code {
         E::InvalidShapeCounter => "InvalidShapeCounter",
         E::FollowUp(_) => "FollowUp",
         E::Nesting(_) => "Nesting",
+        E::Sheets(_) => "Sheets",
         E::TooManyCurvePoints => "TooManyCurvePoints",
     })
 }

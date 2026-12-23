@@ -383,6 +383,7 @@ mod tests {
             zr: "ll".into(),
             zm: "top".into(),
             zh: 0.0,
+            name: String::new(),
         };
         let k = 2.0 * (35.0_f32.to_radians() * 0.5).tan() * 0.72;
         let d = fit_dist(-FRAC_PI_2, 1.57, &stk, 1.5, true);

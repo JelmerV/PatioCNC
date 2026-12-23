@@ -11,6 +11,7 @@ enum Collection {
     Parts,
     Instances,
     Operations,
+    Sheets,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -32,6 +33,8 @@ enum Key {
     Backdrop,
     Relief,
     Stock,
+    // Sheets may not overlap, so where one lies and how large it is depends on every other.
+    SheetLayout,
     Job,
     Machine,
     Tools,
@@ -131,6 +134,11 @@ impl Footprint {
                     self.writes.push(Key::PartUsers(instance.part));
                     self.array_use(instance.arr);
                 }
+            }
+            Change::Sheet(edit) => {
+                self.list(edit, Sheets, Key::Object, |s| s.id);
+                self.writes.push(Key::SheetLayout);
+                self.reads.push(Key::Stock);
             }
             Change::Operation(edit) => {
                 self.existence(edit, Key::OperationExists, |o| o.id);

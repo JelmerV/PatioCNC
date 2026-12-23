@@ -104,6 +104,7 @@ mod replay;
 mod ring_link;
 mod save_tools;
 mod shared_geometry;
+mod sheets;
 mod spindle;
 mod split;
 mod star_map;

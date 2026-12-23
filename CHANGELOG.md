@@ -277,8 +277,8 @@ you trust it on your machine.
 - **Drill points a hole wider than the tool to Bore.** The note for such a hole now reads "use Bore to cut them to size" (it
   named Pocket or Profile inside before).
 - **A project with an inlay on a live array no longer exports until the array is flattened** (Array → Flatten). A plug is made for
-  one placement of its pocket, so the copies cannot share it. The same holds for an inlay on a Part placed more than once. The
-  message names the operation and the way out.
+  one placement of its pocket, so the copies cannot share it. The same holds for an inlay on a Part placed more than once
+  or repeated by a live array, also when the Part is inside another one. The message names the operation and the way out.
 
 ## 0.8.0
 

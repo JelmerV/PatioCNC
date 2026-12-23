@@ -206,6 +206,8 @@ you trust it on your machine.
 - **An iris box**: a round box whose lid opens like an iris when you twist it, with wooden blades that slide side by side. Its page
   moves the lid, takes your own size and wood, and gives every sheet as a PatioCNC project and an SVG (`website/gallery/iris-box/`).
   A small fit test comes with it, to find the right play on a scrap first.
+- **A router bit holder and a collet holder** in the gallery: a rack from one 18 mm board for the bench or the tool wall. Each hole
+  size is a live array, so the number and the diameter of the holes change in one place.
 
 ### 3D preview
 
@@ -238,6 +240,14 @@ you trust it on your machine.
   longer leaves the part without one while the preview shows a tab. Manual tabs stay where they were put when the spiral entry
   moves the start of a pass, and a pass that starts inside a tab no longer plunges to full depth there. Programs with tabs and a
   finishing pass, or with a manual tab over the start of a pass or manual tabs and the spiral entry, change; others are the same.
+- **A lead-in over a holding tab no longer cuts down sideways into the stock.** With *Lead-in* and tabs on a profile, and a tab over
+  the start of the path (one placed by hand there, or an automatic one with a finishing pass), every pass from the second one below
+  the tab's top moved back to the start of the lead diagonally down, into stock that was not cut yet: up to several passes deep. It
+  now moves back at the height of the tab's top. Only programs with a lead-in and a tab over the start change.
+- **3D relief finishing goes down no faster than the plunge feed.** The finishing and detail lines ran at the cutting feed on every
+  slope, so on a steep one the ball went down several times faster than its plunge feed. Such a move is now slowed, as V-carve and
+  Flute already do; level and rising moves keep the cutting feed. The path is the same. The two relief samples take about 1 % and
+  7 % longer.
 - **Inlay pocket, Inlay plug and 3D relief now stop when *Pause afterwards* is ticked.** These three operations showed the
   setting, and the setup sheet listed the pause, but the program never stopped after them. They now lift to their safe height,
   stop the spindle and wait with `M0` like every other operation. Only programs with a pause on one of these operations change.

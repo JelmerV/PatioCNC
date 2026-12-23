@@ -7,8 +7,8 @@ use super::super::runs::{run_jobs, run_with_finish, Finish};
 use super::super::{num, to_fixed, tool_label, ToolGeo};
 use super::profile::{emit_by_pass, prepare_jobs, wall_dists};
 use super::{
-    jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, Prepared,
-    ResolvedTools, Strategy,
+    jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, PrepInput,
+    PreparedState, ResolvedTools, TypedStrategy,
 };
 use crate::clip::Path;
 use crate::i18n::tr_f;
@@ -20,7 +20,7 @@ use crate::toolpath::note::{Note, NoteCode, Unit};
 
 pub(in crate::toolpath) struct Pocket;
 
-struct RestPlan {
+pub(super) struct RestPlan {
     tool: Tool,
     area: Vec<Path>,
     ctx: OpCtx,
@@ -28,7 +28,7 @@ struct RestPlan {
     zs: Vec<f64>,
 }
 
-struct PocketReady {
+pub(super) struct PocketReady {
     tool: Tool,
     geo: ToolGeo,
     ctx: OpCtx,
@@ -45,13 +45,13 @@ struct PocketReady {
     walls: Vec<f64>,
 }
 
-struct PocketNoToolpath {
+pub(super) struct PocketNoToolpath {
     tool: Tool,
     region: Vec<Path>,
     closed: Vec<Path>,
 }
 
-enum PocketPrep {
+pub(super) enum PocketPrep {
     Empty,
     NoToolpath(Box<PocketNoToolpath>),
     /// Main tool was too wide; the whole pocket is cut with the Corners (rest) tool alone.
@@ -61,7 +61,7 @@ enum PocketPrep {
 
 /// Prepares the rest-machining cleanup pass for a pocket, pushing any skip notes into `notes`.
 fn prepare_rest(
-    input: &OpInput,
+    input: &PrepInput,
     op: &ResolvedOp,
     rest: &RestTool,
     main: &OpCtx,
@@ -237,12 +237,18 @@ fn emit_rest(
     run_jobs(b, &rp.ctx, rp.jobs.clone(), &rp.area, &rp.zs, cancel)
 }
 
-impl Strategy for Pocket {
+impl TypedStrategy for Pocket {
+    type Prepared = PocketPrep;
+
     fn kinds(&self) -> &'static [OpKind] {
         &[OpKind::Pocket]
     }
 
-    fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
+    fn prepare(
+        &self,
+        input: &PrepInput,
+        cancel: &Cancel,
+    ) -> Result<PreparedState<PocketPrep>, GenError> {
         let k = input.k;
         let pre = format!("Op {}: ", k + 1);
         let ku = input.units.factor();
@@ -250,7 +256,7 @@ impl Strategy for Pocket {
         let imp = input.units == Units::Imperial;
         let mut notes = Vec::new();
         let Some(setup) = prepare_cut(input, OpKind::Pocket, "", &mut notes)? else {
-            return Ok(Prepared::new(notes, PocketPrep::Empty, 0));
+            return Ok(PreparedState::new(notes, PocketPrep::Empty, 0));
         };
         let op = input.resolved()?;
         let (_, ps) = settings(op)?;
@@ -314,7 +320,7 @@ impl Strategy for Pocket {
                             .value("width", w, Unit::Mm),
                     );
                     let bytes = jobs_bytes(&rp.jobs) + paths_bytes(&rp.area);
-                    return Ok(Prepared::new(
+                    return Ok(PreparedState::new(
                         notes,
                         PocketPrep::RestOnly(Box::new((rp, setup.sz))),
                         bytes,
@@ -322,7 +328,7 @@ impl Strategy for Pocket {
                 }
             }
             let bytes = paths_bytes(&setup.region) + paths_bytes(&setup.closed);
-            return Ok(Prepared::new(
+            return Ok(PreparedState::new(
                 notes,
                 PocketPrep::NoToolpath(Box::new(PocketNoToolpath {
                     tool: setup.tool,
@@ -360,7 +366,7 @@ impl Strategy for Pocket {
             + paths_bytes(&setup.region)
             + paths_bytes(&setup.closed)
             + paths_bytes(&setup.open);
-        Ok(Prepared::new(
+        Ok(PreparedState::new(
             notes,
             PocketPrep::Ready(Box::new(PocketReady {
                 walls: wall_dists(
@@ -390,16 +396,11 @@ impl Strategy for Pocket {
 
     fn plan(
         &self,
-        prep: &Prepared,
+        prepared: &PocketPrep,
         input: &OpInput,
         from: [f64; 3],
         cancel: &Cancel,
     ) -> Result<Planned, GenError> {
-        let Some(pp) = prep.inner.downcast_ref::<PocketPrep>() else {
-            return Err(GenError::internal(
-                "internal: wrong prepared state for Pocket",
-            ));
-        };
         let k = input.k;
         // the pause, the stock left for the finishing pass and whether that has its own step; read only where the operation
         // produced a toolpath
@@ -412,7 +413,7 @@ impl Strategy for Pocket {
                 ps.wall.finish.as_ref().is_some_and(|f| f.step.is_some()),
             ))
         };
-        match pp {
+        match prepared {
             PocketPrep::Empty => Ok(Planned::empty(from)),
             PocketPrep::NoToolpath(info) => {
                 let pre = format!("Op {}: ", k + 1);

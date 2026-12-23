@@ -101,6 +101,7 @@ export function box(given) {
     blade: outline, runnerAt, groove: grooveAt, pinSlot, grips, turnBy: angle(travel), each,
   };
   b.parts = parts(b);
+  b.fit = fitSheet(b);
   return b;
 }
 const inWedge = ([x, y], half) => Math.abs(x) <= y * Math.tan(half);
@@ -152,6 +153,35 @@ function parts(b) {
     cut('Inside of the cover', 'inside', o.thin, 'big', [round(b.collar + 0.5)], { tabs: 4 }), out(o.thin, outer),
   ]);
   return [base, wall, track, ring, cover, bladeSheet(b, cut)];
+}
+
+/** The plays of the fit test, from tight to loose: the one asked for, with one tighter and one looser. Near a limit of the play both
+ *  others lie on the same side, because the box must accept every play the test can recommend. */
+export const plays = play => {
+  const step = 0.15, [lo, hi] = LIMITS.play, first = play - step < lo ? 0 : play + step > hi ? -2 : -1;
+  return [0, 1, 2].map(i => r3(play + (first + i) * step));
+};
+
+/** A scrap to try before the good wood: a groove and a pin slot for each play, marked with one, two and three dots, a seat with its
+ *  pin hole, and two runners. The cutters and the depths are those of the real parts. */
+function fitSheet(b) {
+  const { options: o, z, runner, reach } = b, r = o.pin / 2, small = TOOL.small, slide = 30;
+  const row = runner.w + 1 + GAP, y = i => MARGIN + runner.w / 2 + row * i, tries = plays(o.play);
+  const gx = MARGIN + 3 * (small + 2) + runner.l / 2, px = gx + slide + runner.l / 2 + GAP + r;
+  const loose = [0, 1].map(i => [gx + runner.l + GAP + (runner.l + GAP) * i, y(3)]);
+  const cut = (name, type, depth, tool, loops, extra = {}) => ({ name, type, depth, tool, loops, ...extra });
+  return {
+    id: 'fit-test', name: 'Fit test', count: 1, t: o.thin, wood: 'light', h: Math.ceil(y(3) + runner.w / 2 + MARGIN),
+    w: Math.ceil(Math.max(px + 10 + r, loose[1][0] + runner.l / 2) + MARGIN),
+    cuts: [
+      cut('Dots that number the plays', 'drill', 1, 'small', tries.flatMap((_, i) => Array.from({ length: i + 1 }, (_, k) => [MARGIN + small / 2 + k * (small + 2), y(i)])), { points: true }),
+      cut('Pin slots', 'pocket', o.thin, 'small', tries.map((p, i) => slot(px, px + 10, y(i), r + p / 2))),
+      cut('Pin holes', 'bore', o.thin, 'small', [[gx, y(3)], ...loose].map(p => circle(r, ...p))),
+      cut('Cut out the runners', 'outside', o.thin, 'small', loose.map(([x, h]) => slot(x - reach, x + reach, h, runner.w / 2)), { tabs: 2 }),
+      cut('Grooves', 'pocket', z.groove, 'big', tries.map((p, i) => slot(gx - reach, gx + reach + slide, y(i), (runner.w + p) / 2))),
+      cut('Seat for a runner', 'pocket', z.sink, 'big', [slot(gx - reach, gx + reach, y(3), runner.w / 2 + 0.05)]),
+    ],
+  };
 }
 
 /** Blades and runners, face down: mirrored, with the grain along each blade. */

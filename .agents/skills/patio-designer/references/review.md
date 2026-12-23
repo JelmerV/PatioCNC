@@ -23,3 +23,7 @@ For each stock piece, use current project settings and regenerate after edits. T
 ## Report evidence
 
 Give the file path if created, or the measured proposal if one was requested or authoring was unavailable. State what changed and which inputs control the result. List only checks actually performed, with revision and piece where relevant. Include consequential warnings and what is needed to resolve each. Say explicitly when a file was never reopened, a preview was unavailable or machining settings remain provisional.
+
+## After a real cut
+
+A result from the workshop is worth more than any calculation here. Ask what was measured: the play that worked, the real thickness, the time, what broke or needed sanding, and a photograph if there is one. Put the numbers where the next maker finds them, as the default of the generator or in the project notes, together with the wood and cutter they belong to. One good result shows that this setup worked. It does not prove others.

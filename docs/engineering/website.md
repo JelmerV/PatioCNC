@@ -27,7 +27,7 @@ node --test ../../tests/iris-box.test.mjs                 # nothing collides fro
 cargo test --test integration iris_box::                  # PatioCNC opens every sheet and cuts it without findings
 ```
 
-[scripts/iris-render.py](../../scripts/iris-render.py) makes its pictures (views trio, close and exploded) from the sheets' outlines and depths. The assembly steps on the page are a copy of `STEPS` in project.mjs, which a test compares.
+[scripts/iris-render.py](../../scripts/iris-render.py) makes its pictures (views trio, close and exploded) from the sheets' outlines and depths. The assembly steps on the page are a copy of `STEPS` in project.mjs, which a test compares. Sheet 0 is a fit test on a scrap with three plays; it is not one of `box.parts`.
 
 ## Publishing
 

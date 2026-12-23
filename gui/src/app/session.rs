@@ -131,10 +131,7 @@ impl App {
         self.canvas.drag = Drag::None;
         self.canvas.poly.clear();
         self.canvas.pen.clear();
-        self.canvas.node_edit = None;
-        self.canvas.node_sel.clear();
-        self.canvas.node_corners.clear();
-        self.canvas.node_drag = crate::app::NodeDrag::None;
+        self.canvas.leave_node_edit();
         self.canvas.tab_edit = None;
         self.doc.clear_dirty();
         self.canvas.fit_pending = true;

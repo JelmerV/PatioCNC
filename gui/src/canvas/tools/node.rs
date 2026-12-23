@@ -63,9 +63,7 @@ pub(super) const SESSION: Session = Session {
 };
 
 fn end(app: &mut App) {
-    app.canvas.node_edit = None;
-    app.canvas.node_corners.clear();
-    app.canvas.node_drag = NodeDrag::None;
+    app.canvas.leave_node_edit();
 }
 
 /// The shape being edited and its points, while it exists.
@@ -256,7 +254,7 @@ fn cancel(app: &mut App) -> bool {
         return true;
     }
     if app.canvas.node_sel.is_empty() {
-        app.canvas.node_edit = None;
+        app.canvas.leave_node_edit();
     } else {
         app.canvas.node_sel.clear();
     }

@@ -79,7 +79,11 @@ fn a_machine_folder_with_an_old_post_value_is_left_out_naming_it() {
     let cfg = temp("old-folder");
     let dir = cfg.join("machines/old");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(MACHINE_JSON), r#"{"id":"old","name":"Old","rapid":3000,"tsc":1,"x":400,"y":300,"z":80,"post":"grblhal"}"#).unwrap();
+    std::fs::write(
+        dir.join(MACHINE_JSON),
+        r#"{"id":"old","name":"Old","rapid":3000,"tsc":1,"x":400,"y":300,"z":80,"post":"grblhal"}"#,
+    )
+    .unwrap();
     let l = Store::load(&cfg);
     assert!(l.machines.get("old").is_none());
     assert!(
@@ -401,8 +405,10 @@ fn a_broken_post_is_imported_and_reported_but_not_exported() {
     .unwrap();
     let r = l.store.import(&mut l.machines, &zip, "broken").unwrap();
     assert!(
-        r.notes.iter().any(|n| n.contains("its post does not load")
-            && n.contains("machines/broken/post.toml:5")),
+        r.notes
+            .iter()
+            .any(|n| n.contains("its post does not load")
+                && n.contains("machines/broken/post.toml:5")),
         "{:?}",
         r.notes
     );
@@ -492,7 +498,6 @@ fn a_project_copy_that_differs_from_the_installed_post_is_noted() {
     let mut b = own(&src("A"));
     b.post = Some("builtin:grbl".into());
     assert!(
-        project_copy(&b).post_package.is_none()
-            && project_copy(&own("x")).post_package.is_some()
+        project_copy(&b).post_package.is_none() && project_copy(&own("x")).post_package.is_some()
     );
 }

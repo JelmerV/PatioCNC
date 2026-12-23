@@ -19,8 +19,7 @@ Ext 6 (including the checks registry and import offers, #197–199) and structur
 | U2b tools and context bar | #241 |
 | U3c Operations | #252 |
 
-[Session 3A finalization](docs/devlog/sprint-workspace-editor/finalization.md) tracks the integration fixes separately in
-[PR #265](https://github.com/JelmerV/PatioCNC/pull/265). U4a–c and U5 remain outstanding.
+The Session 3A integration fixes merged with #265. U4a–c and U5 remain outstanding.
 
 Fit joints J1–J5 (detection, adjustment, the generator and its record, the tool and the `joints` overlay, ported from the maintainer's slotfit; [fit joints plan](docs/plans/fit-joints.md)) are done; J6 (captive nuts, position links, blind housings, corner allowance) comes later. Ext 5 (dependency-driven generators, 5a–5j, with the maintainer's decisions D1–D5 and the approved [saved records](docs/plans/generators.md#persisted-contract)) is done. See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d shipped with U3a.
 
@@ -30,7 +29,7 @@ Fit joints J1–J5 (detection, adjustment, the generator and its record, the too
 - [CAM and geometry](docs/plans/cam.md) builds on V-carve optimization and stabilization (#95), the V-carve clamp and collision refusals (#102) and explicit computational inputs with the staged pipeline (#98). Coordinate diagnostics and cancellation with settings. Bore (helical boring, with the generator's first native arcs) is implemented; its air and scrap check with the maintainer is still owed, and the native arc pilot can reuse its arc output. The [Chamfer operation](docs/plans/cam.md#chamfer-a-new-strategy-through-the-registry) is implemented, with the cut-loose and chamfer order and reach warnings; its air and scrap check with the maintainer is owed too.
 - [Native curve design and machining accuracy](docs/plans/native-curves.md) (CV0–CV4b) is done and on `main` (#226): editable line, arc and cubic Bézier contours, the Path tool and node editing, curve-keeping SVG and DXF import (on by default), file format 3, accuracy-budgeted toolpaths with exact arcs where the post supports them, and measured Profile, Pocket and V-carve accuracy within the job accuracy. Machine-cut coupons for the accuracy figures are still owed. See [accuracy gates](docs/plans/native-curves-accuracy.md) and [package contracts](docs/plans/native-curves-work.md).
 - [Reliability](docs/plans/reliability.md) builds on the R5 workload benchmarks and property and hostile-input tests (#96). Measure before optimizing. Independent fixtures can proceed without touching shared contracts.
-- [Automation](docs/plans/automation.md) waits for commands, revision checks and structured diagnostics. External adapters remain optional. The [Patio Project Designer](docs/plans/patio-designer.md) starts with a repository skill and uses those contracts for later project authoring, inspection and previews.
+- [Automation](docs/plans/automation.md) has its first step, R6.1a: `patio-gcode inspect` and `validate` report a project as [JSON](docs/reference/cli-json.md). R6.1b (batch edits, generate and export) comes next. External adapters remain optional. The [Patio Project Designer](docs/plans/patio-designer.md) starts with a repository skill and uses those contracts for later project authoring, inspection and previews.
 - [Generators that remember their settings](docs/plans/generators.md) (Ext 5e–5j) and [fit joints](docs/plans/fit-joints.md) (slotfit's joint detection and re-fitting ported to core, as a generator) follow the editing plan's phase 5.
 - [Code structure](docs/plans/structure.md): move tests out of large files any time; split and regroup modules one file or folder per PR, at the points the plan names. No behaviour change.
 

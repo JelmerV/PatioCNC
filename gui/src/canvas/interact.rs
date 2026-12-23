@@ -151,6 +151,14 @@ impl App {
         {
             app.canvas.drag = Drag::None;
         }
+        // nor does the Path tool's: the handle it was setting stays where it was last
+        if app.canvas.pen.drag.is_some()
+            && !resp.dragged()
+            && !resp.drag_stopped()
+            && app.canvas.press.is_none()
+        {
+            app.canvas.pen.drop_drag();
+        }
         // the drawing drag, read once for the preview, the size readout, the marker and the coordinates
         let draw_eval = match (&app.canvas.drag, pointer_w) {
             (Drag::Draw { start, kind }, Some(cur)) => {

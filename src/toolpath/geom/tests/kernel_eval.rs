@@ -4,8 +4,8 @@
 //!
 //! Two errors per case: the kernel's own (its result against the exact offset or boolean of the polygon it was given),
 //! held to the kernel share; and the whole (against the exact curve's offset or boolean), held to the lowering's bound plus
-//! that share. Deterministic, no timing; the candidate comparison and the timings are in `scripts/kernel-eval`
-//! (docs/devlog/sprint-native-curves/cv4a.md).
+//! that share. Deterministic, no timing; the candidate comparison and the timings are in the archived log
+//! (`git show 01a5ea8:docs/devlog/sprint-native-curves/cv4a.md`).
 use super::reference::{self as r, Errors, Prim, Region, P};
 use crate::clip::{self, BoolKind, Path};
 use crate::curve::{Contour, LowerLimits, Seg};

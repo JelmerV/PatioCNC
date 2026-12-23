@@ -1,6 +1,6 @@
 # Workspace user flows
 
-The descriptions below preserve the pre-editor baseline. See the [editor comparison](../devlog/sprint-workspace-editor/finalization.md) for what changed.
+The descriptions below preserve the pre-editor baseline. See the [editor comparison](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-workspace-editor/finalization.md) for what changed.
 
 Eight flows through a job, written to guide the [target layout](workspace-layout.md) and to be the task list of the
 [workspace audit](workspace.md#roadmap) (U0). Each flow says what the person is trying to do, how it goes today, where it
@@ -117,9 +117,9 @@ operation (cut whole layers). 4. Set tools and depths, add tabs. 5. Check and ex
 
 - **Today.** Warnings are a bar under the header, a centred *Toolpath warnings* window, markers in the 3D view, a section of the
   `Export` panel and a line of the export review.
-- **Rubs.** Five surfaces for one list (U0: six, [P2-9](../devlog/sprint-workspace-audit/audit.md#p2-repeated-confusion-extra-interaction-lost-workspace)); the window is centred over the drawing it is about and cannot be moved (seen in the
+- **Rubs.** Five surfaces for one list (U0: six, [P2-9](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-workspace-audit/audit.md#p2-repeated-confusion-extra-interaction-lost-workspace)); the window is centred over the drawing it is about and cannot be moved (seen in the
   code: `movable(false)`). Going from a finding to the field that fixes it is manual (U0: confirmed; *Go to operation* does not focus the field,
-  [P2-9](../devlog/sprint-workspace-audit/audit.md#p2-repeated-confusion-extra-interaction-lost-workspace)).
+  [P2-9](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-workspace-audit/audit.md#p2-repeated-confusion-extra-interaction-lost-workspace)).
 - **Needs.** One Checks entry point that is in the same place in every stage, counts by severity, and opens one list (P12).
   Each finding selects its operation, opens the section that holds the field, and shows the place in the drawing. The operation
   row carries the same badge (P4).
@@ -221,9 +221,9 @@ needs are measured for baseline/no regression, not treated as delivered features
 **Build and conditions.** `main` at `12234c4` (merge of #196), debug build, Xvfb, a fresh config made by the setup assistant
 (mm, Genmitsu 3018-PRO, starter tools), dark theme unless stated. **Participant:** an agent driving the app with xdotool, not a
 person and not a newcomer. The maintainer's recorded F1 and F2 sessions (17 December) add sub-task times and twelve
-observations ([H1–H12](../devlog/sprint-workspace-audit/audit.md#the-maintainers-recorded-session)) but no clean F1 or F2 time. Method, ranked findings and the review of W1 to W13 are in the
-[session report](../devlog/sprint-workspace-audit/audit.md); what still needs a person is in the
-[human-validation kit](../devlog/sprint-workspace-audit/human-kit.md).
+observations ([H1–H12](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-workspace-audit/audit.md#the-maintainers-recorded-session)) but no clean F1 or F2 time. Method, ranked findings and the review of W1 to W13 are in the
+[session report](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-workspace-audit/audit.md); what still needs a person is in the
+[human-validation kit](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-workspace-audit/human-kit.md).
 
 **Per flow** at 1354 × 640 (wrong turns excluded from the other columns; window drags: the harness could not drag a window,
 so F7 records whether one was needed):

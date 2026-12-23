@@ -131,10 +131,7 @@ impl App {
         self.canvas.drag = Drag::None;
         self.canvas.poly.clear();
         self.canvas.pen.clear();
-        self.canvas.node_edit = None;
-        self.canvas.node_sel.clear();
-        self.canvas.node_corners.clear();
-        self.canvas.node_drag = crate::app::NodeDrag::None;
+        self.canvas.leave_node_edit();
         self.canvas.tab_edit = None;
         self.doc.clear_dirty();
         self.canvas.fit_pending = true;
@@ -303,11 +300,8 @@ impl App {
         }
         if self.ui.theme_checked.elapsed().as_secs() >= 3 && self.ui.theme_job.is_none() {
             self.ui.theme_checked = std::time::Instant::now();
-            self.ui.theme_job = Some(crate::jobs::Job::spawn(
-                ctx,
-                "theme",
-                crate::theme::read_desktop,
-            ));
+            self.ui.theme_job =
+                Some(crate::jobs::Job::spawn(ctx, "theme", crate::theme::read_desktop).routine());
         }
         let busy = ctx.input(|i| i.pointer.any_down());
         if !busy {

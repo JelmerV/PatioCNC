@@ -24,6 +24,7 @@ mod files;
 mod generate;
 mod import;
 pub mod part_edit;
+mod picking;
 pub mod session;
 pub use patiocnc_core::history::Scope;
 

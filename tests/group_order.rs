@@ -152,8 +152,8 @@ fn the_programs_here_do_depend_on_the_order() {
         })
         .map(|k| k.as_str())
         .collect();
-    assert!(changed.contains(OpKind::Online.as_str()), "{changed:?}");
-    assert!(changed.contains(OpKind::Drill.as_str()), "{changed:?}");
+    // the others visit places by where they are (`toolpath::order`), so here their programs do not depend on it
+    assert!(changed.contains(OpKind::Draw.as_str()), "{changed:?}");
 }
 
 pub(super) struct Rng(pub u64);

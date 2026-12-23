@@ -38,6 +38,7 @@ pub mod i18n;
 pub mod i18n_tools;
 pub mod ids;
 pub mod imports;
+pub mod inspect;
 pub mod joints;
 pub mod legacy;
 pub mod linetext;

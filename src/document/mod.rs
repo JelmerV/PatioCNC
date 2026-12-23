@@ -22,12 +22,14 @@ mod curves;
 mod derive;
 mod draft;
 pub mod edit;
+mod gesture_end;
 pub mod journaled;
 pub(crate) mod label;
 
 pub(crate) use derive::changes as derive_changes;
 pub use draft::Draft;
 use edit::{Change, EditError};
+pub use gesture_end::{GestureFailure, GesturesEnded};
 use journaled::LibrarySync;
 
 /// Which part of the project an edit (or an undo/redo step) changed ("Drawing, rest and view" in the spec).
@@ -70,23 +72,6 @@ pub enum StepFailure {
     /// The step's replay failed validation: nothing changed and the step stays on its list. Not expected; a project
     /// changed outside its history can cause it.
     Invalid(EditError),
-}
-
-/// An open gesture that could not be closed the way it was asked to ([`Document::take_gesture_failure`]). Not expected:
-/// its net change, or the replay that takes it back, failed validation against the project, which only a project changed
-/// outside its history can cause. Never silent, and never a change left in the project that the history does not account
-/// for without saying so.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum GestureFailure {
-    /// Its net change could not be recorded as one undo step, so it was taken back: the project, the selection and the
-    /// unsaved-changes flag are as they were before the gesture.
-    RolledBack { error: EditError },
-    /// Cancelled, but it could not be taken back, so its change was kept as one undo step.
-    Kept { error: EditError },
-    /// Neither recorded nor taken back (the replay that takes it back checks the same state, so the two usually fail
-    /// together). The change stays in the project, which is unsaved, and the undo and redo lists are cleared: their steps
-    /// were recorded against the project without the change and could no longer be replayed faithfully over it.
-    Stranded { error: EditError },
 }
 
 /// The typed changes that bring the results of the linked features (`shapes::linked`) up to date with `data`: empty when
@@ -136,6 +121,8 @@ pub struct Document {
     lost: Vec<curves::Lost>,
     /// The last gesture that could not be closed as asked, since [`Document::take_gesture_failure`] last asked.
     gesture_failure: Option<GestureFailure>,
+    /// The gestures closed since [`Document::take_gestures_ended`] last asked.
+    gestures_ended: GesturesEnded,
     /// A copy equal to the project, kept between frames for the commands that run a project helper on a working copy
     /// (`commands::derived`): a gesture of such frames then clones the project only after it changed, not every frame.
     /// Every write of the data drops it ([`Document::bump`]; the view setters keep it in step).
@@ -175,6 +162,7 @@ impl Document {
             followed: None,
             lost: Vec::new(),
             gesture_failure: None,
+            gestures_ended: GesturesEnded::default(),
             working: None,
             path,
             modified: false,
@@ -184,11 +172,13 @@ impl Document {
     }
 
     /// Replaces this document with a new one (open, new, recovery, sample) without lowering the edit version, so memos keyed on
-    /// it never mistake the new project for the old one.
+    /// it never mistake the new project for the old one. A gesture still open (a value typed in a field that keeps the keyboard)
+    /// ends with the old project, and counts ([`Document::take_gestures_ended`]).
     pub fn replace(&mut self, file: ProjectFile, path: String) {
-        let ver = self.edit_ver;
+        self.end_continuous();
+        let (ver, ended) = (self.edit_ver, self.gestures_ended);
         *self = Document::new(file, path);
-        self.edit_ver = ver;
+        (self.edit_ver, self.gestures_ended) = (ver, ended);
         self.bump();
     }
 
@@ -393,6 +383,7 @@ impl Document {
                         self.bump();
                     }
                     self.modified = before_modified;
+                    self.gestures_ended.unchanged += 1;
                 }
                 // nothing came back: keep the change as one step if it can be recorded
                 Err(error) => {
@@ -402,7 +393,10 @@ impl Document {
                             self.gesture_failure = Some(GestureFailure::Kept { error });
                         }
                         // it ended where it began: nothing to take back
-                        Ok(false) => self.modified = before_modified,
+                        Ok(false) => {
+                            self.gestures_ended.unchanged += 1;
+                            self.modified = before_modified;
+                        }
                         Err(_) => self.strand_gesture(error),
                     }
                 }
@@ -429,9 +423,12 @@ impl Document {
         self.working = None;
         let sel = self.sel.clone();
         match gesture.commit(&mut self.hist, &mut self.file.data, &sel) {
-            Ok(true) => {}
+            Ok(true) => self.gestures_ended.steps += 1,
             // ended where it began: no step, and the unsaved-changes flag as it was
-            Ok(false) => self.modified = before_modified,
+            Ok(false) => {
+                self.gestures_ended.unchanged += 1;
+                self.modified = before_modified;
+            }
             // the net change could not be recorded: take the gesture back rather than keep a change no undo reaches
             Err(error) => {
                 let mut sel = self.sel.clone();
@@ -455,12 +452,6 @@ impl Document {
         self.bump();
         self.modified = true;
         self.gesture_failure = Some(GestureFailure::Stranded { error });
-    }
-
-    /// The last gesture that could not be closed as asked since the last call, if any ([`GestureFailure`]): the app tells
-    /// the person, and treats the project as changed. Empties it.
-    pub fn take_gesture_failure(&mut self) -> Option<GestureFailure> {
-        self.gesture_failure.take()
     }
 
     fn flush_syncs(&mut self) {
@@ -702,6 +693,7 @@ impl Document {
             followed: None,
             lost: Vec::new(),
             gesture_failure: None,
+            gestures_ended: GesturesEnded::default(),
             working: None,
             path: self.path.clone(),
             modified: self.modified,

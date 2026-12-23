@@ -20,6 +20,14 @@ pub struct ActionCount {
     pub refused: u32,
 }
 
+/// What became of edits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EditCount {
+    pub changed: u32,
+    pub no_op: u32,
+    pub refused: u32,
+}
+
 /// The durations of one kind of work, in milliseconds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Times {
@@ -71,12 +79,16 @@ pub struct Summary {
     pub undo_after: BTreeMap<Code, u32>,
     pub undos: u32,
     pub redos: u32,
-    pub edits_changed: u32,
-    pub edits_no_op: u32,
+    /// Edits by outcome, a gesture counting once; and for sessions of schema 1, which cannot say where a gesture ended, the
+    /// frames that edited.
+    pub edits: EditCount,
+    pub edit_frames: EditCount,
     pub edits_refused: BTreeMap<Code, u32>,
     pub generation: Times,
     pub generation_cache_hits: u32,
-    pub jobs: BTreeMap<Code, Times>,
+    /// Background jobs by name, and by whether the time ends when the worker did: `false` for a session of schema 1, whose
+    /// times include the wait to be collected and are never mixed with the others.
+    pub jobs: BTreeMap<(Code, bool), Times>,
     pub frames: Histogram,
     /// Slow frames by step.
     pub slow_frames: BTreeMap<Code, Times>,
@@ -157,13 +169,21 @@ impl Summary {
                 Event::View3d { .. } | Event::Tour { .. } | Event::Onboarding { .. } => {}
                 Event::Preference { .. } => {}
                 Event::Edit { outcome } => {
+                    let count = if r.session.schema >= 2 {
+                        &mut self.edits
+                    } else {
+                        &mut self.edit_frames
+                    };
                     match outcome {
-                        EditOutcome::Changed => self.edits_changed += 1,
-                        EditOutcome::NoOp => self.edits_no_op += 1,
-                        EditOutcome::Refused(c) => *self.edits_refused.entry(c).or_default() += 1,
+                        EditOutcome::Changed => count.changed += 1,
+                        EditOutcome::NoOp => count.no_op += 1,
+                        EditOutcome::Refused(c) => {
+                            count.refused += 1;
+                            *self.edits_refused.entry(c).or_default() += 1;
+                        }
                     }
-                    // a change of its own (a drag on the canvas) later than the action's own edits: the next undo takes
-                    // that back, not the action (a refused or empty edit leaves no undo step)
+                    // a change of its own (a drag on the canvas, recorded when it ends) later than the action's own edits:
+                    // the next undo takes that back, not the action (a refused or empty edit leaves no undo step)
                     if outcome == EditOutcome::Changed
                         && last_action.is_some_and(|(_, at)| t.saturating_sub(at) > ACTION_EDIT_MS)
                     {
@@ -197,7 +217,7 @@ impl Summary {
                     }
                 }
                 Event::Job { name, ms, lost } => {
-                    let j = self.jobs.entry(name).or_default();
+                    let j = self.jobs.entry((name, r.session.schema >= 2)).or_default();
                     if lost {
                         j.failed += 1;
                     } else {

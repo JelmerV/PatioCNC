@@ -159,6 +159,7 @@ you trust it on your machine.
 
 - **Typed positions, lengths and radii on the canvas are in the unit you work in.** In inches the fields beside the pointer read
   millimetres; they now read inches, also as a fraction or with a unit typed after the number.
+  A value that cannot be read is no longer taken for an empty field: Enter adds nothing and goes back to it.
 
 ### Operations
 

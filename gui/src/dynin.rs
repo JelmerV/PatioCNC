@@ -41,6 +41,18 @@ impl DynIn {
     fn is_angle(&self, k: usize) -> bool {
         matches!((self.kind, k), (Kind::Segment, 1) | (Kind::Radial, 3))
     }
+    /// The number in field `k`: mm, or degrees for an angle; `None` when it is empty or cannot be read.
+    fn value(&self, k: usize) -> Option<f64> {
+        let (s, unit) = (self.vals.get(k)?, if self.inch { 25.4 } else { 1.0 });
+        match self.is_angle(k) {
+            true => num(s),
+            false => crate::widgets::parse_length(s, unit).map(|x| x * unit),
+        }
+    }
+    /// The first field with something in it that is not a number: it must not count as empty.
+    fn unreadable(&self) -> Option<usize> {
+        (0..self.vals.len()).find(|&k| !self.vals[k].trim().is_empty() && self.value(k).is_none())
+    }
     fn labels(&self) -> &'static [&'static str] {
         match self.kind {
             Kind::Start => &["X", "Y"],
@@ -68,7 +80,8 @@ fn num(s: &str) -> Option<f64> {
 }
 
 /// What the typed values mean right now, in mm and radians: a length is in the unit shown, or in the one typed after it
-/// (`1/4"`, `6 mm`), as in every length field. Empty fields follow the pointer; at least one value must be typed.
+/// (`1/4"`, `6 mm`), as in every length field. Empty fields follow the pointer; at least one value must be typed,
+/// and every typed one must be a number.
 pub enum Out {
     Point([f64; 2]),
     Box([f64; 2], [f64; 2]),
@@ -84,14 +97,8 @@ pub fn evaluate(
     hover: [f64; 2],
     zero: (f64, f64),
 ) -> Option<Out> {
-    let unit = if d.inch { 25.4 } else { 1.0 };
-    let v: Vec<Option<f64>> = (d.vals.iter().enumerate())
-        .map(|(k, s)| match d.is_angle(k) {
-            true => num(s),
-            false => crate::widgets::parse_length(s, unit).map(|x| x * unit),
-        })
-        .collect();
-    if v.iter().all(|x| x.is_none()) {
+    let v: Vec<Option<f64>> = (0..d.vals.len()).map(|k| d.value(k)).collect();
+    if v.iter().all(|x| x.is_none()) || d.unreadable().is_some() {
         return None;
     }
     match d.kind {
@@ -541,7 +548,13 @@ pub fn drive(
                 app.add_loop(l);
                 app.canvas.dyn_in = None;
             }
-            None => app.canvas.dyn_in = Some(d),
+            None => {
+                // nothing is added: back to the field that cannot be read
+                if let Some(k) = d.unreadable() {
+                    (d.active, d.focus) = (k, true);
+                }
+                app.canvas.dyn_in = Some(d);
+            }
         }
         return;
     }
@@ -634,6 +647,33 @@ mod tests {
         // in mm a value typed with an inch mark is inches too
         let p = point(&d(Kind::Start, &["1/2\"", "3"]), None);
         assert!(near(p, [112.7, 53.0]), "{p:?}");
+    }
+
+    #[test]
+    fn a_value_that_cannot_be_read_does_not_count_as_empty() {
+        // it once followed the pointer, as an empty field does
+        let bad = [
+            (Kind::Start, vec!["12x", "3"], 0),
+            (Kind::Start, vec!["12", "3 mmm"], 1),
+            (Kind::Segment, vec!["20", "9o"], 1),
+            (Kind::Radial, vec!["1..2", "", "5", ""], 0),
+            (Kind::Box, vec!["", "4,,", "10", "10"], 1),
+        ];
+        for (kind, v, field) in bad {
+            let d = d(kind, &v);
+            assert!(
+                evaluate(&d, Some([0.0, 0.0]), [7.0, 8.0], (0.0, 0.0)).is_none(),
+                "{v:?}"
+            );
+            assert_eq!(d.unreadable(), Some(field), "{v:?}");
+        }
+        // a space is as good as nothing typed
+        let d = d(Kind::Start, &["12", " "]);
+        assert_eq!(d.unreadable(), None);
+        let Some(Out::Point(p)) = evaluate(&d, None, [7.0, 8.0], (0.0, 0.0)) else {
+            panic!()
+        };
+        assert_eq!(p, [12.0, 8.0]);
     }
 
     #[test]

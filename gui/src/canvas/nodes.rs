@@ -27,9 +27,7 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
     app.canvas.poly.clear();
     app.canvas.pen.clear();
     app.canvas.tab_edit = None;
-    app.canvas.node_edit = None;
-    app.canvas.node_corners.clear();
-    app.canvas.node_drag = NodeDrag::None;
+    app.canvas.leave_node_edit();
     // the drawing tools start from a clean slate: nothing stays selected behind the new shape
     if super::tools::of(m).clears_selection {
         app.doc.sel_mut().clear();
@@ -57,16 +55,14 @@ pub(super) fn enter_node_edit(app: &mut App, id: ObjectId) {
         .or_else(|| app.loop_locked(id).then_some(patiocnc_core::why::LOCKED));
     if let Some(why) = why {
         app.canvas.mode = Mode::Select;
-        app.canvas.node_edit = None;
+        app.canvas.leave_node_edit();
         app.say(crate::app::Level::Info, patiocnc_core::i18n::tr(why).into());
         return;
     }
     app.canvas.mode = Mode::Node;
     app.canvas.poly.clear();
+    app.canvas.leave_node_edit();
     app.canvas.node_edit = Some(id);
-    app.canvas.node_sel.clear();
-    app.canvas.node_corners.clear();
-    app.canvas.node_drag = NodeDrag::None;
     app.canvas.tab_edit = None;
     app.doc.sel_mut().clear();
     app.doc.sel_mut().insert(id);

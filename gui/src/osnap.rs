@@ -191,6 +191,15 @@ pub fn find(
     )
 }
 
+/// Whether `l` can have a snap point within `tol` of the box `b`: its own box is near, or it is a curve, whose arcs can have
+/// their centres outside it.
+pub fn reaches(l: &LoopData, b: [f64; 4], tol: f64) -> bool {
+    l.cv.is_some()
+        || shapes::bbox(l).is_some_and(|s| {
+            s[0] - tol <= b[2] && b[0] <= s[2] + tol && s[1] - tol <= b[3] && b[1] <= s[3] + tol
+        })
+}
+
 /// The snap point near `p` among `loops` (the shapes that may be snapped to) and the stock.
 pub fn find_in<'a>(
     loops: impl Iterator<Item = &'a LoopData>,
@@ -224,7 +233,11 @@ pub fn find_in<'a>(
     for l in loops {
         let Some(b) = shapes::bbox(l) else { continue };
         if p[0] < b[0] - tol || p[0] > b[2] + tol || p[1] < b[1] - tol || p[1] > b[3] + tol {
-            // the pointer is outside this shape's box: its corners and centre can still be near, a crossing cannot
+            // the pointer is outside this shape's box: a crossing cannot be near, nor any point of a polyline or a round
+            // shape (all in its box); the centre of a curve's arc can be
+            if l.cv.is_none() {
+                continue;
+            }
             let mut c = Vec::new();
             points_of(l, p, tol, &mut c);
             cand.extend(c.into_iter().filter(|h| near(h.p) <= tol));
@@ -376,6 +389,36 @@ mod tests {
         );
         // the moving shape is ignored
         assert!(find(&l, &[0], ST, [51.3, 50.3], 1.0).is_none());
+    }
+
+    #[test]
+    fn outside_its_box_a_polyline_has_no_snap_point_and_an_arc_its_centre() {
+        let l = vec![new_rect([10.0, 10.0], [50.0, 30.0], 0.0, None)];
+        assert!(!reaches(&l[0], [52.0, 10.0, 60.0, 20.0], 1.0));
+        assert!(reaches(&l[0], [50.5, 10.0, 60.0, 20.0], 1.0));
+        // just outside the box but within reach of its corner
+        let h = find(&l, &[], ST, [50.6, 30.6], 1.0).unwrap();
+        assert_eq!((h.kind, h.p), (Kind::Corner, [50.0, 30.0]));
+        // a shallow arc: its centre is far below its box
+        let mut arc = LoopData::default();
+        arc.set_native(
+            patiocnc_core::curve::Contour::new([60.0, 100.0]).arc([80.0, 100.0], -0.2),
+            None,
+        )
+        .expect("an arc");
+        let n = arc.native().expect("a curve");
+        let centre = (n.contour().snap_points_near([70.0, 100.0], 1e3).into_iter())
+            .find(|s| s.kind == patiocnc_core::curve::SnapKind::Centre)
+            .expect("its centre")
+            .p;
+        let b = shapes::bbox(&arc).expect("a box");
+        assert!(
+            centre[1] < b[1] - 5.0 || centre[1] > b[3] + 5.0,
+            "{centre:?}"
+        );
+        assert!(reaches(&arc, [0.0, 0.0, 1.0, 1.0], 1.0));
+        let h = find(&[arc], &[], ST, centre, 1.0).unwrap();
+        assert_eq!(h.kind, Kind::Centre);
     }
 
     #[test]

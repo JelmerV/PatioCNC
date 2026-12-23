@@ -3,7 +3,7 @@
 
 use super::medial::Boundary;
 use crate::clip::{self, Path};
-use crate::toolpath::geom::{off_raw, path_f, S};
+use crate::toolpath::geom::{off_raw, path_f, Kernel, S};
 use crate::toolpath::oppath::{Cancel, GenError};
 use crate::toolpath::plan::{mk_jobs_cancel, Job, OpCtx};
 
@@ -27,9 +27,11 @@ pub(super) fn components(region: &[Path]) -> impl Iterator<Item = &[Path]> {
     })
 }
 
+/// The floor of `region`: each component offset inward by `inset` with the operation's own joins (`kk`), as its walls are.
 pub(super) fn floor_area(
     region: &[Path],
     inset: f64,
+    kk: Kernel,
     cancel: &Cancel,
 ) -> Result<Vec<Path>, GenError> {
     let mut floor = Vec::new();
@@ -48,7 +50,7 @@ pub(super) fn floor_area(
             (hi as f64 - lo as f64) <= 2.0 * inset * S
         });
         if !too_narrow && Boundary::new(component).may_fit_disk(inset, cancel)? {
-            floor.extend(off_raw(component, -inset * S));
+            floor.extend(kk.off_raw(component, -inset * S));
         }
     }
     Ok(floor)
@@ -152,11 +154,12 @@ pub(super) fn floor_mill_fit(
     wall_stock: f64,
     ctx: &OpCtx,
     depth: f64,
+    kk: Kernel,
     cancel: &Cancel,
 ) -> Result<Option<f64>, GenError> {
     let mut floors = Vec::new();
     for component in components(region) {
-        if !floor_area(component, inset, cancel)?.is_empty() {
+        if !floor_area(component, inset, kk, cancel)?.is_empty() {
             floors.push((component, Boundary::new(component)));
         }
     }

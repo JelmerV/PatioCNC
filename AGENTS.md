@@ -41,7 +41,7 @@ cargo test --locked --workspace --no-fail-fast  # shared-process run: CI never d
 
 Open the linked SKILL.md directly if your tool does not discover repository skills. Parallel work starts from a [work contract](docs/engineering/development.md#work-contract).
 
-- [Design or revise a PatioCNC project](.agents/skills/patio-designer/SKILL.md) from a brief, drawing or existing file.
+- [Design or revise a PatioCNC project](.agents/skills/patio-designer/SKILL.md) from a brief, an idea, a drawing or an existing file, moving parts and generators included.
 - [Plan](.agents/skills/plan/SKILL.md) a complex or multi-PR change. Small fixes can go straight to [implementation and testing](.agents/skills/implement/SKILL.md).
 - [Review independently](.agents/skills/independent-review/SKILL.md) or [integrate a PR](.agents/skills/integrate/SKILL.md).
 - [Run an autonomous sprint](.agents/skills/sprint/SKILL.md) across a bounded set of tasks on a sprint integration branch.

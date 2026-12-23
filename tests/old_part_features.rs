@@ -69,7 +69,7 @@ fn bbox_of(d: &ProjectData, name: &str) -> [f64; 4] {
     let part = d.parts.iter().find(|p| p.name == name).unwrap();
     let g = part.groups.iter().find(|g| g.linked.is_some()).unwrap().id;
     let own: Vec<&LoopData> = part.loops.iter().filter(|l| l.grp == Some(g)).collect();
-    shapes::bbox_many(own.into_iter()).unwrap()
+    shapes::bbox_many(own).unwrap()
 }
 
 #[test]
@@ -261,7 +261,8 @@ fn features_made_in_the_part_editor_now_open_as_they_are() {
             },
         }
     };
-    let kinds: [(&str, Option<&dyn Fn(&ProjectData) -> Feature>); 5] = [
+    type Make<'a> = Option<&'a dyn Fn(&ProjectData) -> Feature>;
+    let kinds: [(&str, Make); 5] = [
         ("offset", Some(&offset)),
         ("fillet", Some(&fillet)),
         ("tile", Some(&tile)),

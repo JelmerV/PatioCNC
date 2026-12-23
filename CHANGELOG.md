@@ -199,6 +199,7 @@ you trust it on your machine.
 - **New warnings about the order of the cuts.** A profile that cuts a part completely free (through the stock, no holding tabs)
   is always a warning: leave tabs or a thin skin. A Chamfer warns when it runs after the profile that cuts its part loose, before
   the cut that clears the side it reaches into, or when no earlier cut clears that side as deep as its tip goes.
+  With *Cut through* on they go by the depth that is cut, not by the number typed before.
 
 ### Gallery
 

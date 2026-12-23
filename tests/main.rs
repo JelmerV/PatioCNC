@@ -98,6 +98,8 @@ mod split;
 mod star_map;
 mod start_points;
 mod step_down;
+mod step_read;
+mod step_solids;
 mod tabs;
 mod test_registration;
 mod timing;

@@ -126,7 +126,7 @@ Putting it together\n\
 5. Put the ends of the cord through the heads from the inside, and tie knots that sink into the hollows.\n\
 \n\
 In use\n\
-- Slide the right wing up to fill it: about 1.3 litres of sunflower seed. Take out both wings and the panes to clean it, which it needs often.\n\
+- Slide the right wing up to fill it: about 1.2 litres of sunflower seed. Take out both wings and the panes to clean it, which it needs often.\n\
 - Cedar, larch or another wood that lasts outdoors, without a finish on the inside and the tray."
         ),
     )

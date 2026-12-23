@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robin bird feeder for a CNC router – PatioCNC gallery</title>
+<meta name="description" content="A hanging wooden bird feeder shaped like a robin, with an inlaid breast and a roof of carved feathers that slides up for filling. Eight free PatioCNC projects for a 300 × 200 mm machine.">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="../favicon-48.png" sizes="48x48">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="canonical" href="https://jelmerv.github.io/PatioCNC/gallery/robin-feeder.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Robin feeder: a bird feeder that is a bird">
+<meta property="og:description" content="Its wings are the roof, its feet hold the tray and its beak is the ridge pole. Eight free PatioCNC projects for a 300 × 200 mm machine.">
+<meta property="og:url" content="https://jelmerv.github.io/PatioCNC/gallery/robin-feeder.html">
+<meta property="og:image" content="https://jelmerv.github.io/PatioCNC/gallery/robin-feeder.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../patiocnc.css">
+<link rel="stylesheet" href="project.css">
+</head>
+<body>
+<header class="wrap">
+  <p class="home"><a href="../">PatioCNC</a> / <a href="../gallery.html">Gallery</a></p>
+  <h1>Robin feeder</h1>
+  <p class="lead">A bird feeder that is a bird. Its wings are the roof and slide up to fill it, its feet are the tenons of the tray, and its beak is the end of the ridge pole. There are no screws in it.</p>
+</header>
+
+<main class="wrap">
+  <figure>
+    <img src="robin-feeder.jpg" alt="A hanging wooden bird feeder with a robin as its front: a red breast, black eyes, a pointed beak, two feet, and a roof of carved feathers" width="1600" height="1280">
+    <figcaption>A computer render. The wooden parts are the simulated cuts of the projects below; the grain, colours, seed and cord are for the picture. It has not been machined yet.</figcaption>
+  </figure>
+
+  <h2>Download</h2>
+  <p>About 240 mm wide, 270 mm high and 245 mm deep, and it holds about 1.2 litres of sunflower seed. Every board fits a machine with 300 × 200 mm of travel, and cutting them all takes about two and a half hours.</p>
+  <p id="all" class="cta" hidden><button type="button" class="btn primary" id="get-all">Download all projects (ZIP)</button></p>
+  <p class="problem" id="problem" role="alert" hidden></p>
+  <div class="scroll"><table id="sheets">
+    <tr><th scope="col">Project</th><th scope="col">Board, mm</th><th scope="col">Cutting time</th><th scope="col">What it uses</th></tr>
+    <tr><td><a href="robin-feeder/example/0-fit-test.patio" download>Fit test</a>, first</td><td>Scrap, 170 × 100 × 12</td><td>4 min</td><td>All the joints on one scrap</td></tr>
+    <tr><td><a href="robin-feeder/example/1-panel-inside.patio" download>Inside of a panel</a>, cut twice</td><td>300 × 200 × 12</td><td>2 × 12 min</td><td>Pockets with dogbones, helical bores, dowel holes to turn the board over</td></tr>
+    <tr><td><a href="robin-feeder/example/2-front-robin.patio" download>Front</a></td><td>The first panel, turned over; red wood, 180 × 146 × 5</td><td>10 + 3 min</td><td>Bézier curves, a linked inlay on its own blank, V-carve, stroke carving, chamfer</td></tr>
+    <tr><td><a href="robin-feeder/example/3-back-wreath.patio" download>Back</a></td><td>The second panel, turned over</td><td>17 min</td><td>V-carved lettering and leaves, stems that fade out</td></tr>
+    <tr><td><a href="robin-feeder/example/4-wing-right.patio" download>Right wing</a></td><td>260 × 200 × 12</td><td>34 min</td><td>3D relief, quills carved along a ramp, holding tabs placed by hand</td></tr>
+    <tr><td><a href="robin-feeder/example/5-wing-left.patio" download>Left wing</a></td><td>260 × 200 × 12</td><td>31 min</td><td>The same for the narrower wing</td></tr>
+    <tr><td><a href="robin-feeder/example/6-tray.patio" download>Tray</a></td><td>300 × 200 × 12</td><td>23 min</td><td>A pocket with an island, live arrays of drain holes</td></tr>
+    <tr><td><a href="robin-feeder/example/7-panes.patio" download>Panes</a></td><td>Acrylic, 260 × 200 × 3</td><td>4 min</td><td>Both panes from one sheet</td></tr>
+  </table></div>
+  <p class="note" style="margin-top:14px">The files need PatioCNC 0.9.1 or newer. The times are its estimates with the careful speeds in the files, without tool changes.</p>
+
+  <h2>How it works</h2>
+  <div class="pair">
+    <figure>
+      <img src="robin-feeder-open.jpg" alt="The feeder with its right wing slid up along the grooves, showing the seed behind a clear pane" width="1600" height="1280" loading="lazy">
+      <figcaption>Render: slide the right wing up to fill it.</figcaption>
+    </figure>
+    <figure>
+      <img src="robin-feeder-back.jpg" alt="The back of the feeder: a carved wreath of leaves around the words Early birds welcome" width="1600" height="1280" loading="lazy">
+      <figcaption>Render: the back. The words are editable text.</figcaption>
+    </figure>
+  </div>
+  <figure>
+    <img src="robin-feeder-parts.jpg" alt="The parts of the feeder pulled apart: two panels, two wings, two clear panes, the ridge pole and the tray" width="1600" height="1280" loading="lazy">
+    <figcaption>Render: two panels, two wings, two panes, the ridge pole and the tray.</figcaption>
+  </figure>
+  <p>The two panels have the same inside. Two crossing grooves run out over the shoulders and carry the wings, and two narrow ones carry the panes. The seed sinks between the panes and comes out under them onto the tray, where a rise in the middle sends it to both sides.</p>
+  <p>The feathers lie over each other like shingles, so the rain runs off. The roof has a right angle at the top: the right wing simply covers the edge of the left one, and no edge needs a bevel.</p>
+
+  <h2>What else you need</h2>
+  <ul>
+    <li>A 6 mm and a 1/8″ flat end mill, a 60° V-bit and a 6 mm ball nose. The end mills must cut at least 13 mm deep.</li>
+    <li>Wood that lasts outdoors, such as cedar or larch, and a red piece for the breast: padauk, or a pale wood painted red.</li>
+    <li>A 12 mm dowel of 267 mm for the ridge pole, and four short 6 mm dowels to turn the panels over.</li>
+    <li>1.2 m of 4 mm cord and waterproof wood glue (D4).</li>
+  </ul>
+
+  <h2>Making it</h2>
+  <ol class="steps">
+    <li>Cut the fit test from a scrap of the same board. The wing and the pane should slide without force, and the tenon should go in by hand.</li>
+    <li>Cut the inside of both panels. Drill on through the four corner holes into the spoilboard, put the dowels in, and turn the board over on them.</li>
+    <li>Cut the breast from the red wood, then start the front. The program cuts the pocket and pauses, so you can glue the breast in and sand it level.</li>
+    <li>Cut the back, the wings, the tray and the panes. Paint the eyes black and sharpen the dowel at one end like a pencil.</li>
+    <li>Try everything without glue. Then glue the feet of the tray and the pole into both panels, and keep the glue out of the grooves.</li>
+    <li>Slide in the panes and the left wing, then the right wing over its edge. Knot the cord in the hollows of the heads.</li>
+  </ol>
+  <p class="note">The Notes tab of each project has the full instructions. The joints were checked in the simulated cuts, and the projects give no warnings in PatioCNC, but nobody has built the feeder yet. Do an air cut first.</p>
+
+  <h2>Make it yours</h2>
+  <p>Open a project and change it: double-click the lettering for your own words, drag the nodes of the breast, or change one drain hole and the whole row follows. The sizes that the parts share are in <a href="https://github.com/JelmerV/PatioCNC/blob/main/examples/robin_feeder/design.rs">design.rs</a>, and <code>cargo run --example robin_feeder</code> writes all the projects again.</p>
+</main>
+
+<footer class="wrap">
+  <a href="../">PatioCNC</a>
+  <a href="../gallery.html">Gallery</a>
+  <a href="https://github.com/JelmerV/PatioCNC/releases">Download</a>
+  <a href="https://github.com/JelmerV/PatioCNC">Source on GitHub</a>
+</footer>
+<script type="module">
+  // one file with every project of the table; without JavaScript the links still work
+  import { zip } from './iris-box/zip.mjs';
+  const $ = id => document.getElementById(id);
+  $('all').hidden = false;
+  $('get-all').addEventListener('click', async () => {
+    $('problem').hidden = true;
+    try {
+      const files = await Promise.all([...document.querySelectorAll('#sheets a[download]')].map(async a => {
+        const r = await fetch(a.href);
+        if (!r.ok) throw new Error(r.status);
+        return [a.href.split('/').pop(), await r.text()];
+      }));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([zip(files)], { type: 'application/zip' }));
+      a.download = 'robin-feeder.zip';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch {
+      $('problem').textContent = 'The download failed. Use the links in the table.';
+      $('problem').hidden = false;
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pictures of the robin feeder (Blender's Cycles, on the CPU). Every wooden part is the simulated cut of its project in
-examples/projects/robin-feeder: the top of the stock after the G-code was replayed, trimmed to the outline and put in its place. The
+website/gallery/robin-feeder/example: the top of the stock after the G-code was replayed, trimmed to the outline and put in its place. The
 wood grain, the seed, the paint in the eyes and the cord are for the picture. They are renders: say so where they are shown.
   cargo build --example heightmap
   pip install bpy numpy shapely    # Blender as a module; the wheel must match your Python
@@ -23,7 +23,7 @@ ap.add_argument("--width", type=int, default=1600)
 ap.add_argument("--projects")
 a = ap.parse_args()
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-folder = a.projects or os.path.join(root, "examples", "projects", "robin-feeder")
+folder = a.projects or os.path.join(root, "website", "gallery", "robin-feeder", "example")
 random.seed(4)
 
 # the feeder, as in examples/robin_feeder/design.rs
@@ -353,10 +353,10 @@ if not apart:
         seed(random.choice((-1, 1)) * random.uniform(55, 76), random.uniform(14, LONG - 14), 40.6, True)
 
 # ---- the picture ----
-aim = {"front": (4, 95, 172), "back": (0, 125, 172), "open": (10, 100, 185), "parts": (0, LONG / 2, 114)}[a.view]
+aim = {"front": (4, 95, 144), "back": (0, 125, 144), "open": (10, 100, 160), "parts": (0, LONG / 2, 114)}[a.view]
 eye = {"front": (560, -900, 330), "back": (-520, 1130, 300), "open": (760, -760, 520), "parts": (900, -1000, 560)}[a.view]
 aim, eye = Vector(aim), Vector(eye)
-lens, ratio = {"front": (100, 1.0), "back": (100, 1.0), "open": (92, 1.0), "parts": (104, 0.9)}[a.view]
+lens, ratio = {"front": (84, 0.8), "back": (84, 0.8), "open": (78, 0.8), "parts": (92, 0.8)}[a.view]
 toward = (aim - eye).normalized()
 
 leaves = bpy.data.materials.new("garden")

@@ -1,5 +1,5 @@
 //! Writes the robin feeder: a bird feeder in the shape of a robin, one PatioCNC project for each setup.
-//! Usage: cargo run --example robin_feeder -- [folder, examples/projects/robin-feeder]
+//! Usage: cargo run --example robin_feeder -- [folder, website/gallery/robin-feeder/example]
 pub mod build;
 pub mod design;
 mod notes;
@@ -23,7 +23,7 @@ pub fn sheets() -> Vec<(&'static str, ProjectFile)> {
 
 fn main() {
     let out = std::env::args().nth(1);
-    let out = out.unwrap_or_else(|| "examples/projects/robin-feeder".into());
+    let out = out.unwrap_or_else(|| "website/gallery/robin-feeder/example".into());
     std::fs::create_dir_all(&out).unwrap();
     for (name, f) in sheets() {
         let path = format!("{out}/{name}.patio");

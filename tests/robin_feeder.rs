@@ -13,7 +13,7 @@ use feeder::design::{self, *};
 
 const DIR: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/examples/projects/robin-feeder"
+    "/website/gallery/robin-feeder/example"
 );
 
 fn sheet(name: &str) -> ProjectFile {

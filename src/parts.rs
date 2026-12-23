@@ -386,6 +386,7 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
             d.parts[k].children[c].id = new;
         }
     }
+    crate::flute::copied_by(&mut d.ops, &map);
     for i in d.instances.iter_mut().filter(|i| ids.contains(&i.id)) {
         i.part = id;
     }

@@ -46,6 +46,14 @@ fn follow(before: &ProjectData, w: &mut ProjectData) -> (bool, Option<String>) {
     }
 }
 
+/// The reference repairs of an edit that made `w` from `before`: ids, what names something that is gone, and the flips of the flute
+/// paths it removed.
+fn settle(before: &ProjectData, w: &mut ProjectData) {
+    crate::flute::normalize_ids(w);
+    shapes::repair_refs(w);
+    crate::flute::forget_removed(before, w);
+}
+
 /// `changes` with what the generators make of them ([`follow`]), for the commands that build their batch from the project
 /// rather than on a working copy. Only a project with a set that reads shapes, groups or operations is staged on a copy.
 /// With them comes the sets' note ([`follow`]).
@@ -61,8 +69,7 @@ fn followed(d: &ProjectData, changes: Vec<Change>) -> (Vec<Change>, Option<Strin
     if !changed {
         return (changes, note);
     }
-    crate::ids::normalize(&mut w);
-    shapes::repair_refs(&mut w);
+    settle(d, &mut w);
     (crate::document::derive_changes(d, &w), note)
 }
 
@@ -132,8 +139,7 @@ fn derived_noting<R>(
     let mut w = d.clone();
     let r = f(&mut w);
     let (_, note) = follow(d, &mut w);
-    crate::ids::normalize(&mut w);
-    shapes::repair_refs(&mut w);
+    settle(d, &mut w);
     (r, crate::document::derive_changes(d, &w), note)
 }
 
@@ -160,8 +166,7 @@ fn on_working_copy<R>(
         return Ok(outcome(doc, r, Changed::default()));
     }
     let (_, note) = follow(doc.data(), &mut w);
-    crate::ids::normalize(&mut w);
-    shapes::repair_refs(&mut w);
+    settle(doc.data(), &mut w);
     let changes = crate::document::derive_changes(doc.data(), &w);
     let changed = if continuous {
         doc.apply_continuous(label, changes)?
@@ -549,10 +554,21 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
         Change::Shape(ListEdit::Remove { id }) => d.loops.iter().position(|l| l.id == *id),
         _ => None,
     });
+    let staying = d.instances.iter().filter(|i| !gone_inst.contains(&i.id));
+    let used_parts = crate::nesting::reachable_from(d, staying.map(|i| i.part));
+    // a Part whose last instance goes takes its shapes along
+    let mut unflip = gone.clone();
+    unflip.extend(
+        d.parts
+            .iter()
+            .filter(|p| !used_parts.contains(&p.id))
+            .flat_map(|p| p.loops.iter().map(|l| l.id)),
+    );
     out.extend(update_operations(d, |o| {
         if let Some(v) = o.p.tab_pts.as_mut() {
             v.retain(|t| !gone.contains(&t.s));
         }
+        crate::flute::dropped(std::slice::from_mut(o), &unflip);
     }));
     out.extend(
         d.instances
@@ -560,8 +576,6 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
             .filter(|i| gone_inst.contains(&i.id))
             .map(|i| Change::Instance(ListEdit::Remove { id: i.id })),
     );
-    let staying = d.instances.iter().filter(|i| !gone_inst.contains(&i.id));
-    let used_parts = crate::nesting::reachable_from(d, staying.map(|i| i.part));
     out.extend(
         d.parts
             .iter()
@@ -663,6 +677,8 @@ pub fn add_operation_changes(
     if let Some(v) = p.tab_pts.as_mut() {
         v.retain(|t| members && sel.contains(&t.s) && d.loops.iter().any(|l| l.id == t.s));
     }
+    // nor are the last operation's flipped paths flipped in the new one
+    crate::flute::unflipped(&mut p);
     let highest = d.ops.iter().map(|o| o.id.get()).max().unwrap_or(0);
     let counter = d.oid.max(highest).saturating_add(1);
     let id = OperationId::allocated(counter);

@@ -38,6 +38,7 @@ fn reusable(p: &OpParams) -> OpParams {
     p.pause = None;
     p.preset = None;
     p.layers = vec![];
+    crate::flute::unflipped(&mut p);
     p
 }
 

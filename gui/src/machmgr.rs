@@ -709,6 +709,21 @@ fn form(ui: &mut Ui, app: &mut App) {
 
     // compact fixed layout: two label + field pairs side by side
     let (lw, fw) = (178.0_f32, 100.0_f32);
+    let ts = crate::theme::text_scale(ui.ctx());
+    // the fields that sit flush right share the width the widest of them needs (each as it is drawn below)
+    let need = |lo: f64, hi: f64, dec: usize, v: f64| {
+        crate::fields::number::need_plain(ui, lo, hi, dec, v)
+    };
+    let rw = need(0.1, 100.0, 2, m.tsc)
+        .max(need(
+            0.001,
+            10.0,
+            3,
+            m.junction
+                .unwrap_or(patiocnc_core::motion::DEFAULT_JUNCTION),
+        ))
+        .max(need(0.0, 100_000.0, 0, m.accel_z.unwrap_or(0.0)))
+        .max(need(0.0, 1.0e6, 3, m.rate_y.unwrap_or(0.0) / sfac));
     let sp = 8.0_f32;
     let gap = 20.0_f32;
     let aw = 2.0 * (lw + fw) + gap + 4.0 * sp;
@@ -730,9 +745,46 @@ fn form(ui: &mut Ui, app: &mut App) {
         )
     };
 
+    // The right-hand pair of a row: label and box together flush with the right edge, like the checkbox and the button below. Where
+    // the longest label and its field have no room beside the left-hand field (a long language, large text), each pair takes a row
+    // of its own instead.
+    let speed_y = tr_f("Top speed Y ({unit})", &[("unit", &sname)]);
+    let widest = [
+        tr("Time correction ×"),
+        tr("Corner deviation (mm)"),
+        tr("Acceleration Z (mm/s²)"),
+        &speed_y,
+    ]
+    .iter()
+    .map(|l| crate::panels::tw(ui, l))
+    .fold(0.0_f32, f32::max);
+    let left_end = ui.cursor().left() + lw + sp + fw * ts;
+    let stacked = edge.is_some_and(|e| e - RIGHT_MARGIN - rw - 8.0 - widest < left_end + 8.0);
+    // stacked, those labels are in the left-hand column, which is made wide enough for them
+    let lcol = if stacked { lw.max(widest) } else { lw };
+    let right_pair = |ui: &mut Ui, label: &str, tip: &str, field: &mut dyn FnMut(&mut Ui, f32)| {
+        if stacked {
+            ui.end_row();
+            rlabel(ui, lcol, label).tip(tip);
+            field(ui, fw);
+            return;
+        }
+        spacer(ui);
+        ui.allocate_exact_size(egui::vec2(lw, 22.0), Sense::hover());
+        let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
+        let mut c = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(flush_right(cell, rw + 8.0 + lw))
+                .layout(Layout::right_to_left(Align::Center)),
+        );
+        field(&mut c, rw / ts);
+        c.add_space(8.0 - c.spacing().item_spacing.x);
+        c.add(egui::Label::new(label).extend()).tip(tip);
+    };
+
     egui::Grid::new("mach_name").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
-        rlabel(ui, lw, tr("Name"));
-        let r = crate::theme::components::field(ui, egui::TextEdit::singleline(&mut m.name).desired_width(aw - lw - sp + 8.0).char_limit(60));
+        rlabel(ui, lcol, tr("Name"));
+        let r = crate::theme::components::field(ui, egui::TextEdit::singleline(&mut m.name).desired_width(aw - lcol - sp + 8.0).char_limit(60));
         changed |= r.changed();
         // two machines never share a name: a taken one gets a number when the field is left
         let taken = app.libs.machines.list.iter().any(|o| o.id != m.id && o.name == m.name.trim());
@@ -742,21 +794,14 @@ fn form(ui: &mut Ui, app: &mut App) {
     });
     ui.add_space(2.0);
     egui::Grid::new("mach_perf").num_columns(5).spacing([sp, 8.0]).show(ui, |ui| {
-        rlabel(ui, lw, tr_f("Rapid rate ({unit})", &[("unit", &sname)]));
+        rlabel(ui, lcol, tr_f("Rapid rate ({unit})", &[("unit", &sname)]));
         let mut r = m.rapid / sfac;
         if crate::widgets::num_kind(ui, [fw, 22.0], &mut r, 0.01, 1.0e6, 10.0 / sfac, 3, "", crate::widgets::NumberKind::Feed(sfac)).tip(tr("How fast the machine travels in its rapid (G0) moves. Used for the time estimate and the playback only: the G-code does not carry it, the controller moves at its own rapid speed.")).changed() { m.rapid = (r * sfac).max(1.0); changed = true; }
-        spacer(ui);
-        // the whole control (label and box) sits flush with the right edge, like the checkbox and the button below
-        ui.allocate_exact_size(egui::vec2(lw, 22.0), Sense::hover());
-        let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
-        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(flush_right(cell, 60.0 + 8.0 + lw)).layout(Layout::right_to_left(Align::Center)));
         let tip = tr("Multiplies the estimated time to account for acceleration and corners");
-        changed |= crate::widgets::num(&mut c, [60.0, 22.0], &mut m.tsc, 0.1, 100.0, 0.01, 2, "").tip(tip).changed();
-        c.add_space(8.0 - c.spacing().item_spacing.x);
-        c.add(egui::Label::new(tr("Time correction ×")).extend()).tip(tip);
+        right_pair(ui, tr("Time correction ×"), tip, &mut |ui, w| changed |= crate::widgets::num(ui, [w, 22.0], &mut m.tsc, 0.1, 100.0, 0.01, 2, "").tip(tip).changed());
         ui.end_row();
         // the acceleration model: 0 leaves it off (the time is then length / feed times the correction)
-        rlabel(ui, lw, tr("Acceleration (mm/s²)"));
+        rlabel(ui, lcol, tr("Acceleration (mm/s²)"));
         let mut acc = m.accel.unwrap_or(0.0);
         let atip = tr("How fast the machine speeds up and slows down (Grbl's $120 to $122). With a value here the time estimate and the playback account for the ramps and the corners; leave 0 to use the plain length / feed times the correction.");
         if crate::widgets::num(ui, [fw, 22.0], &mut acc, 0.0, 100_000.0, 10.0, 0, "").tip(atip).changed() {
@@ -765,51 +810,35 @@ fn form(ui: &mut Ui, app: &mut App) {
             m.accel = if acc > 0.0 { Some(acc) } else { None };
             changed = true;
         }
-        spacer(ui);
-        ui.allocate_exact_size(egui::vec2(lw, 22.0), Sense::hover());
-        let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
-        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(flush_right(cell, 60.0 + 8.0 + lw)).layout(Layout::right_to_left(Align::Center)));
         let jtip = tr("How closely the path may cut a corner off (Grbl's $11, 0.01 mm by default): the larger it is, the faster corners are taken. Used with the acceleration.");
         let mut jd = m.junction.unwrap_or(patiocnc_core::motion::DEFAULT_JUNCTION);
-        crate::widgets::why_ui(c.add_enabled_ui(m.accel.is_some(), |c| {
-            if crate::widgets::num(c, [60.0, 22.0], &mut jd, 0.001, 10.0, 0.005, 3, "").tip(jtip).changed() { m.junction = Some(jd); changed = true; }
-        }), (!m.accel.is_some()).then(|| tr("Set the acceleration first: the corner deviation is used with it")));
-        c.add_space(8.0 - c.spacing().item_spacing.x);
-        c.add(egui::Label::new(tr("Corner deviation (mm)")).extend()).tip(jtip);
+        right_pair(ui, tr("Corner deviation (mm)"), jtip, &mut |ui, w| { crate::widgets::why_ui(ui.add_enabled_ui(m.accel.is_some(), |ui| {
+            if crate::widgets::num(ui, [w, 22.0], &mut jd, 0.001, 10.0, 0.005, 3, "").tip(jtip).changed() { m.junction = Some(jd); changed = true; }
+        }), (!m.accel.is_some()).then(|| tr("Set the acceleration first: the corner deviation is used with it"))); });
         ui.end_row();
         // Y and Z can differ from X (Z is usually the slowest); 0 = the same as the first value
         let ztip = tr("Grbl's $121 (Y) and $122 (Z) where they differ from the first value: Z is often much slower than X and Y, and it decides how fast the machine plunges and ramps. 0 = the same as the first.");
-        rlabel(ui, lw, tr("Acceleration Y (mm/s²)"));
+        rlabel(ui, lcol, tr("Acceleration Y (mm/s²)"));
         let mut ay = m.accel_y.unwrap_or(0.0);
         crate::widgets::why_ui(ui.add_enabled_ui(m.accel.is_some(), |ui| {
             if crate::widgets::num(ui, [fw, 22.0], &mut ay, 0.0, 100_000.0, 10.0, 0, "").tip(ztip).changed() { m.accel_y = if ay > 0.0 { Some(ay) } else { None }; changed = true; }
         }), (!m.accel.is_some()).then(|| tr("Set the acceleration of X first")));
-        spacer(ui);
-        ui.allocate_exact_size(egui::vec2(lw, 22.0), Sense::hover());
-        let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
-        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(flush_right(cell, 60.0 + 8.0 + lw)).layout(Layout::right_to_left(Align::Center)));
         let mut az = m.accel_z.unwrap_or(0.0);
-        crate::widgets::why_ui(c.add_enabled_ui(m.accel.is_some(), |c| {
-            if crate::widgets::num(c, [60.0, 22.0], &mut az, 0.0, 100_000.0, 10.0, 0, "").tip(ztip).changed() { m.accel_z = if az > 0.0 { Some(az) } else { None }; changed = true; }
-        }), (!m.accel.is_some()).then(|| tr("Set the acceleration of X first")));
-        c.add_space(8.0 - c.spacing().item_spacing.x);
-        c.add(egui::Label::new(tr("Acceleration Z (mm/s²)")).extend()).tip(ztip);
+        right_pair(ui, tr("Acceleration Z (mm/s²)"), ztip, &mut |ui, w| { crate::widgets::why_ui(ui.add_enabled_ui(m.accel.is_some(), |ui| {
+            if crate::widgets::num(ui, [w, 22.0], &mut az, 0.0, 100_000.0, 10.0, 0, "").tip(ztip).changed() { m.accel_z = if az > 0.0 { Some(az) } else { None }; changed = true; }
+        }), (!m.accel.is_some()).then(|| tr("Set the acceleration of X first"))); });
         ui.end_row();
         // the top speed of each axis (Grbl's $110 to $112): 0 = no limit; Y and Z follow X where they are 0
         let rtip = tr("The fastest each axis can go (Grbl's $110 to $112). The time estimate holds every move down to what its slowest axis allows, and a note says when a cut is asked to go faster. 0 = no limit; Y and Z follow X where they are 0.");
-        rlabel(ui, lw, tr_f("Top speed X ({unit})", &[("unit", &sname)]));
+        rlabel(ui, lcol, tr_f("Top speed X ({unit})", &[("unit", &sname)]));
         let mut rx = m.rate.unwrap_or(0.0) / sfac;
         if crate::widgets::num(ui, [fw, 22.0], &mut rx, 0.0, 1.0e6, 10.0 / sfac, 3, "").tip(rtip).changed() { m.rate = if rx > 0.0 { Some(rx * sfac) } else { None }; changed = true; }
-        spacer(ui);
-        ui.allocate_exact_size(egui::vec2(lw, 22.0), Sense::hover());
-        let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
-        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(flush_right(cell, 60.0 + 8.0 + lw)).layout(Layout::right_to_left(Align::Center)));
         let mut ry = m.rate_y.unwrap_or(0.0) / sfac;
-        if crate::widgets::num(&mut c, [60.0, 22.0], &mut ry, 0.0, 1.0e6, 10.0 / sfac, 3, "").tip(rtip).changed() { m.rate_y = if ry > 0.0 { Some(ry * sfac) } else { None }; changed = true; }
-        c.add_space(8.0 - c.spacing().item_spacing.x);
-        c.add(egui::Label::new(tr_f("Top speed Y ({unit})", &[("unit", &sname)])).extend()).tip(rtip);
+        right_pair(ui, &speed_y, rtip, &mut |ui, w| {
+            if crate::widgets::num(ui, [w, 22.0], &mut ry, 0.0, 1.0e6, 10.0 / sfac, 3, "").tip(rtip).changed() { m.rate_y = if ry > 0.0 { Some(ry * sfac) } else { None }; changed = true; }
+        });
         ui.end_row();
-        rlabel(ui, lw, tr_f("Top speed Z ({unit})", &[("unit", &sname)]));
+        rlabel(ui, lcol, tr_f("Top speed Z ({unit})", &[("unit", &sname)]));
         let mut rz = m.rate_z.unwrap_or(0.0) / sfac;
         if crate::widgets::num(ui, [fw, 22.0], &mut rz, 0.0, 1.0e6, 10.0 / sfac, 3, "").tip(rtip).changed() { m.rate_z = if rz > 0.0 { Some(rz * sfac) } else { None }; changed = true; }
         ui.end_row();
@@ -817,7 +846,7 @@ fn form(ui: &mut Ui, app: &mut App) {
     ui.add_space(2.0);
     egui::Grid::new("mach_gcode").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
         // the post, its line numbers, arcs and the machine's own start and end code are on the Post tab (its properties)
-        rlabel(ui, lw, tr("G-code units"));
+        rlabel(ui, lcol, tr("G-code units"));
         let in_now = m.inches.unwrap_or(false);
         let (c, combo_resp) = crate::zoomcard::seg2(ui, ["mm", tr("inches")], ["", tr("A project that uses this machine writes its G-code in inches")], in_now as usize);
         if let Some(i) = c { m.inches = Some(i == 1); changed = true; }
@@ -825,15 +854,15 @@ fn form(ui: &mut Ui, app: &mut App) {
         ui.painter().text(egui::pos2(combo_resp.rect.right() + 6.0, combo_resp.rect.center().y), egui::Align2::LEFT_CENTER,
             if in_now { "(G20)" } else { "(G21)" }, egui::TextStyle::Small.resolve(ui.style()), ui.visuals().weak_text_color());
         ui.end_row();
-        rlabel(ui, lw, tr_f("Safe Z ({unit})", &[("unit", &uname)]));
+        rlabel(ui, lcol, tr_f("Safe Z ({unit})", &[("unit", &uname)]));
         let mut sz = m.safe.unwrap_or(machs::DEFAULT_SAFE_Z) / k;
         if crate::widgets::num(ui, [fw, 22.0], &mut sz, 0.1 / k, 200.0 / k, 0.5 / k, 3, "").tip(tr("Height above the stock where the tool travels between cuts")).changed() { m.safe = Some((sz * k).clamp(0.1, 200.0)); changed = true; }
         ui.end_row();
-        rlabel(ui, lw, tr("Spindle wait (s)"));
+        rlabel(ui, lcol, tr("Spindle wait (s)"));
         let mut sw = m.spin_up_s();
         if crate::widgets::num(ui, [fw, 22.0], &mut sw, 0.0, 60.0, 0.5, 1, "").tip(tr("How long the program waits after the spindle starts or changes speed before the tool touches anything. 0 = no wait.")).changed() { m.spin_up = Some(sw.clamp(0.0, 60.0)); changed = true; }
         ui.end_row();
-        rlabel(ui, lw, tr("Tool holder"));
+        rlabel(ui, lcol, tr("Tool holder"));
         let holder_tip = tr("Off by default. When on, give the holder's diameter here and each tool's stick-out in the tool manager: the warnings and the 3D preview then check the holder against the clamps and draw it.");
         let hr = crate::widgets::check(ui, &mut m.holder_on, "").tip(holder_tip);
         if hr.changed() { changed = true; }
@@ -842,7 +871,7 @@ fn form(ui: &mut Ui, app: &mut App) {
         crate::widgets::tip_rect(ui, words, "holder words", holder_tip);
         ui.end_row();
         if m.holder_on {
-            rlabel(ui, lw, tr_f("Holder dia. ({unit})", &[("unit", &uname)]));
+            rlabel(ui, lcol, tr_f("Holder dia. ({unit})", &[("unit", &uname)]));
             let mut hd = m.holder.unwrap_or(0.0) / k;
             if crate::widgets::num(ui, [fw, 22.0], &mut hd, 0.0, 1000.0 / k, 0.5 / k, 3, "").tip(tr("Diameter of the collet nut or spindle nose, whatever hangs lowest. 0 = not known: not checked.")).changed() { m.holder = if hd > 0.0 { Some((hd * k).min(1000.0)) } else { None }; changed = true; }
             ui.end_row();

@@ -48,6 +48,7 @@ pub(super) struct CardCtx<'a> {
     pub model_h: Option<f64>,
     pub held_tabs: usize,
     pub flute_len: f64,
+    pub flips: &'a patiocnc_core::flute::Flips,
     pub pstatus: &'a op_presets::Status,
     pub spd: (&'a str, f64),
     pub op_notes: &'a [(usize, String)],
@@ -226,7 +227,7 @@ pub(super) fn show_card_body(
                 .pass_depth
                 .or_else(|| tool_pd_of(tools, &p.tool))
                 .unwrap_or(dflt(k, Setting::PassDepth));
-            changed |= crate::panels::flutecard::profile(ui, id, p, flute_len, pass, l1);
+            changed |= crate::panels::flutecard::profile(ui, id, p, flute_len, pass, ctx.flips, l1);
         }
         changed |= advanced::flute_pattern(ui, id, p, ctx, adv, l1);
         changed |= advanced::vcarve_rows(ui, id, p, ctx, adv, l1);

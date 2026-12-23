@@ -1,5 +1,6 @@
 //! Photo V-carve operation: parallel variable-depth V-bit lines from a greyscale image.
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
+use super::super::plan::descent_feed;
 use super::super::{num, to_fixed, ToolGeo};
 use super::{
     custom_feeds_note, depth_exceeds_note, OpInput, Planned, Prepared, ResolvedTools, Strategy,
@@ -294,12 +295,15 @@ impl Strategy for Photo {
                         MoveKind::Plunge,
                     );
                     first = false;
-                    for p in &run[1..] {
+                    for w in run.windows(2) {
+                        let (q, p) = (w[0], w[1]);
+                        let drop = q[2] - p[2];
+                        let len = (p[0] - q[0]).hypot(p[1] - q[1]).hypot(drop);
                         b.feed(
                             Some(p[0]),
                             Some(p[1]),
                             Some(pp.z0 + p[2]),
-                            pp.tool.feed,
+                            descent_feed(pp.tool.feed, pp.tool.plunge, len, drop),
                             MoveKind::Relief,
                         );
                     }

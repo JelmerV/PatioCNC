@@ -1,5 +1,8 @@
+use super::outline::merge_overlaps;
 use super::*;
-use crate::shapes;
+use crate::ids::OperationId;
+use crate::model::LoopData;
+use crate::shapes::{self, S};
 
 fn font() -> Option<Vec<u8>> {
     [

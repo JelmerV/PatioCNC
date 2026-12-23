@@ -333,6 +333,7 @@ mod matrix {
             Kind::ShapedRelief => "sample-shaped-relief",
             Kind::Oval => "sample-oval",
             Kind::DiamondSign => "sample-diamond-inlay-sign",
+            Kind::FlutedColumn => "sample-fluted-column",
         }
     }
 
@@ -592,6 +593,11 @@ mod matrix {
     #[test]
     fn golden_sample_diamond_inlay_sign() {
         check_sample(Kind::DiamondSign);
+    }
+
+    #[test]
+    fn golden_sample_fluted_column() {
+        check_sample(Kind::FlutedColumn);
     }
 
     /// Every `*.project.json` under examples/, by its file name without `.project.json`.
@@ -2246,6 +2252,7 @@ mod matrix {
                 Kind::ShapedRelief,
                 Kind::Oval,
                 Kind::DiamondSign,
+                Kind::FlutedColumn,
             ]
             .map(|k| sample_slug(k).to_string()),
         );

@@ -10,7 +10,7 @@ One directory per project:
 
 - every `*.project.json` under `examples/` (named after the file, e.g. `oval-sign/`);
 - every built-in sample of Generate → Sample projects (`sample-name-plate/`, `sample-box/`, `sample-relief/`,
-  `sample-shaped-relief/`, `sample-oval/`, `sample-diamond-inlay-sign/`).
+  `sample-shaped-relief/`, `sample-oval/`, `sample-diamond-inlay-sign/`, `sample-fluted-column/`).
 - the option cases (`opt-*/`, `pause/`, `pen/`, `pen-tool-change/`, `rest-pocket/`, `trochoidal/`, `photo-vcarve/`,
   `plug-piece/`): emitter paths the matrix does not reach, see "Option cases" below.
 

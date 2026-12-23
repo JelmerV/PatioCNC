@@ -259,6 +259,7 @@ fn break_level(
         out.push(n);
     }
     renumber(&mut d.groups[first..], &map);
+    crate::flute::copied_by(&mut d.ops, &map);
     for o in d.ops.iter_mut() {
         if !o.p.tabs {
             continue;

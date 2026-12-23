@@ -189,6 +189,13 @@ you trust it on your machine.
   saved with the new type `"chamfer"` and the keys `side` and `overrun`: an older version refuses that file as an unknown
   operation type. Checked by replaying the written G-code into a simulated stock; not yet cut on a machine, so run an air cut
   and a piece of scrap first.
+- **Stroke carving: flip a path, and see it before it is cut.** *Flip selected paths* lets a taper come in at the other end of the
+  paths you select, so grooves drawn back and forth can all run out on the same side. The drawing marks the end each path comes in
+  at, and shows the line a side-to-side pattern weaves at once, also before the toolpath is ready or with the toolpaths hidden
+  (*View → Stroke carving paths*). An older version opens a project with flipped paths and cuts them unflipped.
+- **Paths joined by Trim or Clean up keep their direction.** An open path made of several runs the way the first of them ran. It
+  used to be turned round, which put the *In* taper of a stroke carving at the wrong end.
+- **New sample project, *Fluted column*:** seven grooves that run out at the capital, two woven bands and the column cut free.
 - **New warnings about the order of the cuts.** A profile that cuts a part completely free (through the stock, no holding tabs)
   is always a warning: leave tabs or a thin skin. A Chamfer warns when it runs after the profile that cuts its part loose, before
   the cut that clears the side it reaches into, or when no earlier cut clears that side as deep as its tip goes.
@@ -200,6 +207,9 @@ you trust it on your machine.
   constellations and your own words. The same scripts run on the command line (`website/gallery/star-map/`).
 - **An iris box**: a round box whose lid opens like an iris when you twist it, with wooden blades that slide side by side. Its page
   moves the lid, takes your own size and wood, and gives every sheet as a PatioCNC project and an SVG (`website/gallery/iris-box/`).
+  A small fit test comes with it, to find the right play on a scrap first.
+- **A router bit holder and a collet holder** in the gallery: a rack from one 18 mm board for the bench or the tool wall. Each hole
+  size is a live array, so the number and the diameter of the holes change in one place.
 
 ### 3D preview
 
@@ -232,6 +242,27 @@ you trust it on your machine.
   longer leaves the part without one while the preview shows a tab. Manual tabs stay where they were put when the spiral entry
   moves the start of a pass, and a pass that starts inside a tab no longer plunges to full depth there. Programs with tabs and a
   finishing pass, or with a manual tab over the start of a pass or manual tabs and the spiral entry, change; others are the same.
+- **A lead-in over a holding tab no longer cuts down sideways into the stock.** With *Lead-in* and tabs on a profile, and a tab over
+  the start of the path (one placed by hand there, or an automatic one with a finishing pass), every pass from the second one below
+  the tab's top moved back to the start of the lead diagonally down, into stock that was not cut yet: up to several passes deep. It
+  now moves back at the height of the tab's top. Only programs with a lead-in and a tab over the start change.
+- **3D relief finishing goes down no faster than the plunge feed.** The finishing and detail lines ran at the cutting feed on every
+  slope, so on a steep one the ball went down several times faster than its plunge feed. Such a move is now slowed, as V-carve and
+  Flute already do; level and rising moves keep the cutting feed. The path is the same. The two relief samples take about 1 % and
+  7 % longer.
+- **Ramps and helical entries go down no faster than the plunge feed.** They ran at the cutting feed at every angle. A short,
+  steep ramp (a 3 mm deep pass round a very small shape) went down at almost twice the plunge feed. Only programs with such steep
+  entries change, and only in their feed.
+- **Photo V-carve lines go down no faster than the plunge feed**, like 3D relief finishing above. Only the feed of the moves into
+  darker parts changes, not the path. The photo portrait of the gallery takes 1.4 % longer; pictures with more sharp dark edges slow
+  down more.
+- **A pocket with very many rings is cleared to its middle, or refused.** Clearing stopped after 500 rings and left the rest uncut
+  without a word: 49 × 49 mm in the middle of a 100 mm pocket with a 0.5 mm cutter at 10 % stepover. The same went for the Corners
+  tool, an inlay's floor and the flat end mill of a V-carve. The limit is now 4000 rings, and what needs more is refused with the
+  advice to raise the stepover. A V-carve with a ball nose in a very wide shape follows the same rule.
+- **A pass depth of next to nothing is refused everywhere.** Pocket and Profile already refused more than 5000 passes. Now the
+  Corners tool does too (it cut deeper per pass than you set), and so do an inlay's flat end mill, relief roughing and the
+  finishing pass of the walls.
 - **Inlay pocket, Inlay plug and 3D relief now stop when *Pause afterwards* is ticked.** These three operations showed the
   setting, and the setup sheet listed the pause, but the program never stopped after them. They now lift to their safe height,
   stop the spindle and wait with `M0` like every other operation. Only programs with a pause on one of these operations change.

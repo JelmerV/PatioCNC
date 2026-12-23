@@ -30,5 +30,5 @@ fn every_sheet_cuts_without_findings() {
         assert!(found.is_empty(), "{name}: {} findings", found.len());
         sheets += 1;
     }
-    assert_eq!(sheets, 6);
+    assert_eq!(sheets, 7);
 }

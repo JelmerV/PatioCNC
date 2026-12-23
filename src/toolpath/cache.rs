@@ -1,7 +1,7 @@
 //! Per-operation cache (`OpKey`, bounded LRU `Cache`) for `Strategy::prepare` and `Strategy::plan`.
 //!
 //! Three keys come from an operation's resolved [`OpInput`], and nothing else:
-//! - [`prep_key`]: everything `Strategy::prepare` can read (the input without its `plan` part). Prepared geometry is cached by it.
+//! - [`prep_key`]: everything `Strategy::prepare` can read (the input's [`super::input::PrepInput`]). Prepared geometry is cached by it.
 //! - [`plan_key`]: the input's [`super::input::PlanEnv`], what the plan and its safety proofs read beyond the prepare key. A plan is
 //!   memoised by `(prep_key, plan_key, from)`, `from` being the tool's exact start position.
 //! - [`fingerprint`]: both together, the public [`OpKey`] of [`op_key`] and [`op_keys`]. `stale::stale_ops` compares fingerprints, so
@@ -118,7 +118,7 @@ fn missing(k: usize) -> OpKey {
     w.finish()
 }
 
-/// The prepare key of a resolved operation: a hash of the serialization of its [`OpInput`] (every field but `plan`, so everything
+/// The prepare key of a resolved operation: a hash of the serialization of its [`super::input::PrepInput`] (everything
 /// `Strategy::prepare` can read) and of the active language. A prepared operation is cached under it.
 ///
 /// The language stays in the key while strategies write their notes as translated text at prepare time: a cached `Prepared` or
@@ -126,7 +126,7 @@ fn missing(k: usize) -> OpKey {
 /// (`docs/architecture/cam.md`).
 pub fn prep_key(input: &OpInput) -> OpKey {
     let mut w = DualHashWriter::new();
-    write_json(&mut w, &(crate::i18n::language(), input));
+    write_json(&mut w, &(crate::i18n::language(), &input.prep));
     w.finish()
 }
 

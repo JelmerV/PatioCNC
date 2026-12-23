@@ -2,7 +2,7 @@
 
 Serve the repository root with `python3 -m http.server 8000 --bind 127.0.0.1` and inspect /website/, /website/gallery.html and /website/features.html. Check relative media, fonts, downloads and both banner themes. Verify canonical and social URLs and sitemap against https://jelmerv.github.io/PatioCNC/ including case. Keep the site self-contained and analytics-free. features.html summarizes [docs/features](../features.md) for visitors: update it when a claim there changes.
 
-Edit [brand sources](../../assets/brand/README.md) first. Run assets/brand/tools/export_rasters.py for icons and banners and export_webfonts.py for licensed fonts and CSS from the repository root. Gallery projects come from examples/gallery.rs and thumbnails from scripts/gallery-thumb.py. Check the [README](../../README.md), docs/images and packaging/io.github.jelmerv.patiocnc.metainfo.xml when replacing screenshots.
+Edit [brand sources](../../assets/brand/README.md) first. Run assets/brand/tools/export_rasters.py for icons and banners and export_webfonts.py for licensed fonts and CSS from the repository root. Gallery projects come from examples/gallery.rs and thumbnails from scripts/gallery-thumb.py. The assembled pictures of the two holders come from scripts/gallery-assembled/render.cjs (its first lines say how): run it again after a change to those projects. Check the [README](../../README.md), docs/images and packaging/io.github.jelmerv.patiocnc.metainfo.xml when replacing screenshots.
 
 ## Project pages
 
@@ -27,7 +27,7 @@ node --test ../../tests/iris-box.test.mjs                 # nothing collides fro
 cargo test --test integration iris_box::                  # PatioCNC opens every sheet and cuts it without findings
 ```
 
-[scripts/iris-render.py](../../scripts/iris-render.py) makes its pictures (views trio, close and exploded) from the sheets' outlines and depths. The assembly steps on the page are a copy of `STEPS` in project.mjs, which a test compares.
+[scripts/iris-render.py](../../scripts/iris-render.py) makes its pictures (views trio, close and exploded) from the sheets' outlines and depths. The assembly steps on the page are a copy of `STEPS` in project.mjs, which a test compares. Sheet 0 is a fit test on a scrap with three plays; it is not one of `box.parts`.
 
 ## Publishing
 

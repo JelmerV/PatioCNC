@@ -5,11 +5,14 @@ use super::dressup::{
     DepthEntry, DressupSettings, Role,
 };
 use super::geom::{clean_paths, narrowest_width, nearest_on_ring, off_lean, path_f, LEAN_TOL, S};
+use super::note::{Note, NoteCode, Unit};
 use super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::{num, to_fixed, tool_label};
 use crate::clip::{self, Path};
+use crate::i18n::tr_f;
 use crate::model::*;
-use crate::opkind::OpKind;
+use crate::opkind::{OpKind, Setting};
+use crate::role::ToolRole;
 
 /// One contour to be cut, tagged with its geometric [`Role`], optional cached tab intervals,
 /// and the effective cutter radius (`relief_r > 0`) when this job cuts a wall to size with corner relief.
@@ -28,8 +31,37 @@ impl Job {
     }
 }
 
+/// The most rings a pocket is cleared with, from the wall to its middle. An area that needs more is refused, never left half cut.
+pub(super) const MAX_RINGS: usize = 4000;
+
+/// Which tool a plan is for, so that a refusal names it: the operation (0-based), the tool and the setting it is chosen in.
+#[derive(Clone)]
+pub(super) struct PlanTool {
+    pub(super) op: usize,
+    pub(super) role: ToolRole,
+    pub(super) id: String,
+    pub(super) setting: Setting,
+}
+
+impl PlanTool {
+    fn too_many_rings(&self) -> GenError {
+        Note::error(
+            NoteCode::PocketTooManyRings,
+            tr_f(
+                "Operation {n}: with this stepover it takes more than {limit} rings to clear the area; raise the stepover or choose a larger tool.",
+                &[("n", &(self.op + 1)), ("limit", &MAX_RINGS)],
+            ),
+        )
+        .setting(self.setting)
+        .tool(self.role, Some(&self.id))
+        .value("limit", MAX_RINGS as f64, Unit::Count)
+        .into()
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct OpCtx {
+    pub(super) tool: PlanTool,
     pub(super) kind: OpKind,
     pub(super) dia: f64,
     pub(super) so: f64,
@@ -157,11 +189,14 @@ pub(super) fn mk_jobs_cancel(
                     // like the plain rings below, each ring is offset from the thinned one before (`off_lean`)
                     let mut ring = off_lean(&first, -st2);
                     let mut gen = 2usize;
-                    while !ring.is_empty() && gen < 500 {
+                    while !ring.is_empty() {
                         cancel.check()?;
                         let q = clean_paths(&ring);
                         if q.is_empty() {
                             break;
+                        }
+                        if gen == MAX_RINGS {
+                            return Err(c.tool.too_many_rings());
                         }
                         for p in q {
                             jb.push(Job {
@@ -183,11 +218,9 @@ pub(super) fn mk_jobs_cancel(
                     return Ok(jb);
                 }
             }
-            for gen in 0..500 {
+            let mut gen = 0usize;
+            while !cur.is_empty() {
                 cancel.check()?;
-                if cur.is_empty() {
-                    break;
-                }
                 // adaptive: the rings inside the first round their corners (out, then back in, with round joins on the way in), so the tool
                 // does not meet a sudden wedge of material where a ring turns sharply; the ring is never moved by more than a little
                 let shown = if c.adapt && gen > 0 {
@@ -216,6 +249,9 @@ pub(super) fn mk_jobs_cancel(
                 if q.is_empty() {
                     break;
                 }
+                if gen == MAX_RINGS {
+                    return Err(c.tool.too_many_rings());
+                }
                 for p in q {
                     jb.push(Job {
                         p,
@@ -233,6 +269,7 @@ pub(super) fn mk_jobs_cancel(
                 // each ring is offset from the one before, thinned first: unthinned, the points pile up ring after ring and the
                 // offsets slow down (`off_lean`)
                 cur = off_lean(&cur, -st2);
+                gen += 1;
             }
         }
         _ => {
@@ -312,6 +349,16 @@ pub fn finish_depths(zs: &[f64], flute: f64, want: Option<f64>) -> (Vec<f64>, bo
             .collect(),
         limited,
     )
+}
+
+/// The feed of a straight move of `len` mm that goes `drop` mm down on the way: `feed`, or less where its part straight down would be
+/// faster than `plunge` (all mm/min). A level or rising move (`drop` 0 or less) keeps `feed`. Never above `feed`.
+pub(super) fn descent_feed(feed: f64, plunge: f64, len: f64, drop: f64) -> f64 {
+    if drop > 0.0 {
+        feed.min(plunge * len / drop)
+    } else {
+        feed
+    }
 }
 
 /// Manual tabs: put each tab on the closest closed toolpath and turn it into a length interval along that path.
@@ -522,6 +569,8 @@ pub(super) fn cut(
 
     // Per-depth execution (rows 4–7 of the precedence table)
     let mut at_end = false;
+    // how deep the lead's arcs are cut so far: less than `pz` where the lead ran on top of a tab
+    let mut lead_pz = pz;
     for &z in zl {
         b.pn =
             c.zs.iter()
@@ -539,7 +588,7 @@ pub(super) fn cut(
             _ => z,
         };
         if let Some(l) = &lead {
-            d_lead::emit_in(b, l, &s, pz, lead_z);
+            d_lead::emit_in(b, l, &s, lead_pz, lead_z);
         }
         let depth_entry = dressup::choose_depth(
             job.role,
@@ -589,6 +638,7 @@ pub(super) fn cut(
         }
         if let Some(l) = &lead {
             d_lead::emit_out(b, l, &s, lead_z);
+            lead_pz = lead_z;
         }
         pz = z;
     }

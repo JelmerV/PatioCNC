@@ -8,6 +8,7 @@
 //!   instance, no Part and no operation by layer comes back borrowed and unchanged, and the result has none left (a shape on an
 //!   operation's layers is linked to it, and the operation's `layers` emptied), so expanding twice is expanding once. The shapes
 //!   come in the cutting order (`cut_order`).
+//!   A project with flipped flute paths comes back as a copy too, with the flips resolved to its shapes (`flute::project`).
 //! - [`for_display`] (the 2D canvas): the synthetic shapes only, a skipped instance included and marked (`ShapeRef::skipped`), a
 //!   hidden instance, shape or layer left out.
 //!
@@ -433,12 +434,17 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
 
 /// The project as it is cut, with where each shape came from (see the module notes).
 pub fn for_cutting(d: &ProjectData) -> Expanded<'_> {
-    let (data, provenance) = cut(d, true);
+    let (mut data, provenance) = cut(d, true);
+    crate::flute::project(&mut data, &provenance);
     Expanded { data, provenance }
 }
 
 /// The project as it is cut, without provenance: what the generator and the cache keys read.
 pub fn cutting(d: &ProjectData) -> Cow<'_, ProjectData> {
+    if crate::flute::any_flips(d) {
+        // a flipped path is found by the shape it came from
+        return for_cutting(d).data;
+    }
     cut(d, false).0
 }
 

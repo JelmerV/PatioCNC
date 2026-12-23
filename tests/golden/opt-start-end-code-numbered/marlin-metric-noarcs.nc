@@ -5,7 +5,7 @@ N40 ; speed shown, and again before a tool change and at the end to stop it.
 N50 ; There is no work coordinate system: jog to the zero of the job and set
 N60 ; it with G92 X0 Y0 Z0 first.
 N70 ; Tools:                  T1 3 mm flat end mill, T2 6 mm flat end mill. The program pauses 1
-N80 ; time for you to change the tool -to 6 mm-.
+N80 ; time for you to change the tool -to 6 mm: 6 mm flat end mill-.
 N90 ; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
 N100 ; does not know how long each tool is.
 N110 ; Pauses:                 The program stops 3 times with the spindle off: 'Start the spindle at
@@ -65,7 +65,7 @@ N640 G1 X4.633 Y3.546
 N650 G1 X5 Y3.5
 N660 G1 X20
 N670 G0 Z5
-N680 M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
+N680 M0 Stop the spindle and change tool to 6 mm: 6 mm flat end mill, then touch off Z 0 and resume
 N690 ; Tool: 6 mm flat end mill
 N700 G0 Z5
 N710 M0 Start the spindle at 18000 rpm, then resume

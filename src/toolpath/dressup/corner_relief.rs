@@ -2,7 +2,8 @@
 //!
 //! Reads only [`Role`] and cutter geometry — never operation kinds, `Em`, `Event`, or `post`.
 use super::super::geom::S;
-use super::Role;
+use super::super::oppath::{MoveKind, PathBuilder};
+use super::{DressupSettings, Role};
 use crate::clip::{self, Path};
 use crate::opsettings::Corners;
 
@@ -25,10 +26,13 @@ impl From<Corners> for CornerRelief {
     }
 }
 
-/// Interior angle bounds matching `crate::joints` (degrees): corners wider than `MAX_ANGLE` are
-/// already nearly reached (and tessellated curves stay untouched); sharper than `MIN_ANGLE` are spikes.
-const MIN_ANGLE: f64 = 5.0;
+/// Interior angles (degrees) that get a relief: corners wider than `MAX_ANGLE` are already nearly reached (and tessellated curves
+/// stay untouched, as in `crate::joints`). In one sharper than `MIN_ANGLE` the cutter would go more than 0.6 of its radius into the
+/// walls beside the corner (a dogbone; a T-bone 1.4), so it goes without, with a note. Under `SPIKE` it is no corner but a flaw of
+/// the drawing.
+pub(in crate::toolpath) const MIN_ANGLE: f64 = 45.0;
 const MAX_ANGLE: f64 = 140.0;
+const SPIKE: f64 = 5.0;
 
 /// One sharp inside corner of the design region that the cutter cannot reach without relief.
 #[derive(Debug, Clone, Copy)]
@@ -104,6 +108,20 @@ pub(in crate::toolpath) fn find_design_corners(
     region: &[Path],
     cut_inside: bool,
 ) -> Vec<DesignCorner> {
+    corners_between(region, cut_inside, MIN_ANGLE..=MAX_ANGLE)
+}
+
+/// How many corners of `region` go without a relief because they are too sharp (`MIN_ANGLE`).
+pub(in crate::toolpath) fn too_sharp(region: &[Path], cut_inside: bool) -> usize {
+    corners_between(region, cut_inside, SPIKE..=MIN_ANGLE - 1e-6).len()
+}
+
+/// The inside corners of `region` with an interior angle (degrees) in `angles`.
+fn corners_between(
+    region: &[Path],
+    cut_inside: bool,
+    angles: std::ops::RangeInclusive<f64>,
+) -> Vec<DesignCorner> {
     if region.is_empty() {
         return Vec::new();
     }
@@ -133,7 +151,13 @@ pub(in crate::toolpath) fn find_design_corners(
             let (ua, ub) = ([va[0] / da0, va[1] / da0], [vb[0] / db0, vb[1] / db0]);
             let theta = (ua[0] * ub[0] + ua[1] * ub[1]).clamp(-1.0, 1.0).acos();
             let psi = theta.to_degrees();
-            if !(MIN_ANGLE..=MAX_ANGLE).contains(&psi) {
+            if !angles.contains(
+                &(if (psi - MIN_ANGLE).abs() < 0.01 {
+                    MIN_ANGLE
+                } else {
+                    psi
+                }),
+            ) {
                 continue;
             }
             let turn = (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]);
@@ -197,7 +221,57 @@ fn straight_run(
     len
 }
 
-/// Where the relief of corner `c` ends when it starts at the toolpath vertex `v`: the cutter (radius `r`) then touches the corner.
+/// The reliefs of a path along the wall: the cutter's radius `r`, and the stock the path leaves on the wall for a finishing pass (0:
+/// it cuts the wall to size).
+#[derive(Debug, Clone, Copy)]
+pub(in crate::toolpath) struct Relief {
+    pub(in crate::toolpath) r: f64,
+    pub(in crate::toolpath) leave: f64,
+}
+
+/// The vertex of a path `far` from both walls of corner `c`.
+fn vertex(c: &DesignCorner, far: f64) -> [f64; 2] {
+    let l = far / (c.theta / 2.0).sin();
+    [c.p[0] + c.u[0] * l, c.p[1] + c.u[1] * l]
+}
+
+/// The way into a relief from the path's vertex: past the first point to the second, and back the same way. The two are one point when it
+/// is a straight line.
+pub(in crate::toolpath) type Way = [[f64; 2]; 2];
+
+/// The way into the relief of corner `c` from the toolpath vertex `v`. On a path that cuts to size the cutter ends where it touches the
+/// corner. On one that leaves stock a dogbone stays that much off the corner. A T-bone goes to the finishing pass's vertex first and
+/// then along its line: anywhere else it would make the notch wider than asked.
+fn way(c: &DesignCorner, v: [f64; 2], relief: Relief, style: CornerRelief) -> Way {
+    let Relief { r, leave } = relief;
+    if style == CornerRelief::TBone && leave > 0.0 {
+        let v = vertex(c, r);
+        [v, target(c, v, r, style)]
+    } else {
+        [target(c, v, r + leave, style); 2]
+    }
+}
+
+/// Cuts a relief at height `z` (machine), out from `from` and back.
+pub(in crate::toolpath) fn emit_relief(
+    b: &mut PathBuilder,
+    s: &DressupSettings,
+    from: [f64; 2],
+    [via, end]: Way,
+    z: f64,
+) {
+    let mut to = |q: [f64; 2]| b.feed(Some(q[0]), Some(q[1]), Some(z), s.feed, MoveKind::Relief);
+    if via != end {
+        to(via);
+    }
+    to(end);
+    if via != end {
+        to(via);
+    }
+    to(from);
+}
+
+/// Where a cutter of radius `r` that starts at `v` touches the corner `c`.
 fn target(c: &DesignCorner, v: [f64; 2], r: f64, style: CornerRelief) -> [f64; 2] {
     match style {
         CornerRelief::Dogbone => {
@@ -223,31 +297,30 @@ pub(crate) fn relief_lines(
     find_design_corners(region, cut_inside)
         .iter()
         .map(|c| {
-            let far = r / (c.theta / 2.0).sin();
-            let v = [c.p[0] + c.u[0] * far, c.p[1] + c.u[1] * far];
+            let v = vertex(c, r);
             (c.p, [v, target(c, v, r, style.into())])
         })
         .collect()
 }
 
 /// Matches `corners` to the vertices of a closed toolpath `pts` (where `pts.last() == pts.first()`),
-/// returning a parallel table where `out[i] = Some(target)` means: after arriving at `pts[i]`
+/// returning a parallel table where `out[i] = Some(way)` means: after arriving at `pts[i]`
 /// (`i >= 1`), emit a straight out-and-back `MoveKind::Relief` move to `target` and back to `pts[i]`.
 pub(in crate::toolpath) fn match_reliefs(
     pts: &[[f64; 2]],
     corners: &[DesignCorner],
-    r: f64,
+    relief: Relief,
     style: CornerRelief,
-) -> Vec<Option<[f64; 2]>> {
+) -> Vec<Option<Way>> {
     let mut out = vec![None; pts.len()];
+    let r = relief.r + relief.leave;
     if pts.len() < 4 || corners.is_empty() || r <= 1e-6 {
         return out;
     }
     let tol = (0.15 * r).max(0.05);
     let tol2 = tol * tol;
     for c in corners {
-        let far = r / (c.theta / 2.0).sin();
-        let v_ideal = [c.p[0] + c.u[0] * far, c.p[1] + c.u[1] * far];
+        let v_ideal = vertex(c, r);
         // Search `1..pts.len()` so each distinct vertex of a closed loop (including `pts[0] == pts[last]`)
         // is matched at most once, and a relief at `pts[0]` runs when completing the pass at `pts[last]`.
         let mut best: Option<(usize, f64)> = None;
@@ -266,9 +339,9 @@ pub(in crate::toolpath) fn match_reliefs(
         if (v[0] - c.p[0]).hypot(v[1] - c.p[1]) <= r + 1e-3 {
             continue;
         }
-        let q = target(c, v, r, style);
-        if (q[0] - v[0]).hypot(q[1] - v[1]) > 1e-4 {
-            out[idx] = Some(q);
+        let way = way(c, v, relief, style);
+        if (way[1][0] - v[0]).hypot(way[1][1] - v[1]) > 1e-4 {
+            out[idx] = Some(way);
         }
     }
     out

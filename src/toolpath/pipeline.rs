@@ -539,8 +539,8 @@ pub(super) fn finish_program(
         // say why, operation by operation, when we know; the general advice only when nothing more specific is known
         let why: Vec<&str> = notes
             .iter()
-            .filter(|n| n.starts_with("Op "))
             .map(|n| n.text.as_str())
+            .filter(|t| t.trim_start_matches("⚠ ").starts_with("Op "))
             .collect();
         let all: Vec<&str> = notes.iter().map(|n| n.text.as_str()).collect();
         return Err(GenError::failed(

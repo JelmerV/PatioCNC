@@ -5,7 +5,7 @@
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
 ; Tools:                  T1 1/8in flat end mill, T2 6 mm flat end mill. The program pauses 1
-; time for you to change the tool -to 6 mm-.
+; time for you to change the tool -to 6 mm: 6 mm flat end mill-.
 ; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
 ; does not know how long each tool is.
 ; Pauses:                 The program stops 5 times with the spindle off: 'Start the spindle at
@@ -1120,7 +1120,7 @@ G1 X75.06 Y25.009
 G1 X75.044 Y24.959
 G1 X74.997 Y24.94
 G0 Z15
-M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
+M0 Stop the spindle and change tool to 6 mm: 6 mm flat end mill, then touch off Z 0 and resume
 ; Tool: 6 mm flat end mill
 G0 Z15
 M0 Start the spindle at 12000 rpm, then resume

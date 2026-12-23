@@ -483,11 +483,39 @@ fn ring_order(
             kids[k].push(j);
         }
     }
+    // with loops, the ring where the rings from a wall and those from an island meet waits for both: after only one of them it would run
+    // through solid material
+    let is_loops = |i: usize| matches!(jobs[i].role, Role::PocketRing { loops: true, .. });
+    if group.iter().any(|&i| is_loops(i)) {
+        for k in 0..n {
+            cancel.check()?;
+            let inner = (k + 1..n).filter(|&j| gen_of(group[j]) == gen_of(group[k]) + 1);
+            for j in inner {
+                let step = parent[j].map_or(f64::INFINITY, |p| near(p, starts[j]));
+                let few = (paths[k].len() / 8).max(1);
+                let beside = |q: &[f64; 2]| near(j, *q) < 1.5 * step;
+                if parent[j] != Some(k) && paths[k].iter().step_by(few).any(beside) {
+                    kids[k].push(j);
+                }
+            }
+        }
+    }
+    let mut waits = vec![0usize; n];
+    for &j in kids.iter().flatten() {
+        waits[j] += 1;
+    }
     let mut stack: Vec<usize> = (0..n).rev().filter(|&j| parent[j].is_none()).collect();
+    // the loops along every wall and island go first: a ring inside them lies between what all of them clear
+    order.extend(group.iter().copied().filter(|&i| is_loops(i)));
     while let Some(j) = stack.pop() {
-        order.push(group[j]);
+        if !is_loops(group[j]) {
+            order.push(group[j]);
+        }
         for &k in kids[j].iter().rev() {
-            stack.push(k);
+            waits[k] -= 1;
+            if waits[k] == 0 {
+                stack.push(k);
+            }
         }
     }
     order.extend(skin);

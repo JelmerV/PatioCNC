@@ -120,7 +120,7 @@ fn pocket_40x20_dogbone_and_tbone_cut_all_four_corners_while_round_leaves_them_u
 }
 
 #[test]
-fn pocket_with_finishing_pass_relieves_only_the_finishing_pass_and_cuts_corners_to_depth() {
+fn pocket_with_finishing_pass_opens_the_reliefs_in_the_depth_passes() {
     for style in ["dogbone", "tbone"] {
         let mut d = pocket_40x20(Some(style), false);
         d.ops[0].p.w_leave = Some(0.2);
@@ -132,25 +132,58 @@ fn pocket_with_finishing_pass_relieves_only_the_finishing_pass_and_cuts_corners_
                 "{style} finishing pass {tag}: expected -4.0, got z={z}"
             );
         }
-        // Confirm roughing passes (before the finishing pass comment) stay strictly inside the oversize wall
-        let fin_idx = out
-            .lines
-            .iter()
-            .position(|l| l.contains("finishing pass"))
-            .expect("finishing pass comment");
-        let rough_lines = &out.lines[..fin_idx];
-        // The rough wall is offset by r + w_leave = 3.2 mm, so X must stay within [13.15, 46.85]
-        for line in rough_lines.iter().filter(|l| l.starts_with("G1")) {
-            if let Some(x) = line
-                .split_whitespace()
-                .find(|w| w.starts_with('X'))
-                .and_then(|w| w[1..].parse::<f64>().ok())
-            {
-                assert!(
-                    (13.15..=46.85).contains(&x),
-                    "{style} rough pass must not cut relief: `{line}`"
-                );
+        // the first depth pass (Z-2) keeps the 0.2 mm off the walls everywhere, but opens the four reliefs, so the finishing pass meets no
+        // corner standing there in full; a T-bone goes a whole radius into the long wall
+        let pass = |m: &&patiocnc_core::toolpath::Move| m.cut && (m.to[2] + 2.0).abs() < 1e-6;
+        let inside = |v: f64, lo: f64, hi: f64| (lo + 3.15..=hi - 3.15).contains(&v);
+        let mut opened = [false; 4];
+        for m in out.moves.iter().filter(pass) {
+            let [x, y, _] = m.to;
+            if inside(x, 10.0, 50.0) && inside(y, 10.0, 30.0) {
+                continue;
             }
+            let corner = [[13.0, 13.0], [47.0, 13.0], [47.0, 27.0], [13.0, 27.0]]
+                .iter()
+                .position(|c| (x - c[0]).hypot(y - c[1]) < 3.05);
+            let k =
+                corner.unwrap_or_else(|| panic!("{style}: {x}, {y} is in the wall's allowance"));
+            opened[k] = true;
+        }
+        assert_eq!(opened, [true; 4], "{style}");
+    }
+}
+
+/// The depth passes make no notch larger than the finishing pass does, at any angle, and the checks see nothing wrong.
+#[test]
+fn stock_to_leave_does_not_make_the_reliefs_larger() {
+    let slanted = [[10.0, 10.0], [40.0, 10.0], [50.0, 27.3], [20.0, 27.3]];
+    for style in ["dogbone", "tbone"] {
+        for (shape, leave) in [(None, 0.5), (Some(slanted), 1.0)] {
+            let with = |leave: Option<f64>| {
+                let mut d = pocket_40x20(Some(style), false);
+                d.ops[0].p.w_leave = leave;
+                if let Some(p) = &shape {
+                    d.loops[0] = shapes::new_poly(p, true, OperationId::from_wire(1)).unwrap();
+                }
+                let (out, sim) = run_sim(&d);
+                (d, out, sim)
+            };
+            let (_, _, plain) = with(None);
+            let (d, out, sim) = with(Some(leave));
+            let stands = |s: &Sim, x: f64, y: f64| sim_z(s, x, y) > -0.1;
+            for i in 0..600 {
+                for k in 0..400 {
+                    let (x, y) = (f64::from(i) * 0.1, f64::from(k) * 0.1);
+                    let around = [[0.0, 0.0], [0.1, 0.0], [-0.1, 0.0], [0.0, 0.1], [0.0, -0.1]];
+                    if around.iter().all(|a| stands(&plain, x + a[0], y + a[1])) {
+                        assert!(stands(&sim, x, y), "{style}, {leave} mm: cut at {x}, {y}");
+                    }
+                }
+            }
+            let found = patiocnc_core::checks::run(&d, &out);
+            assert!(!found
+                .iter()
+                .any(|f| f.kind == patiocnc_core::checks::Kind::Overcut));
         }
     }
 }

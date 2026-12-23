@@ -15,14 +15,14 @@ use crate::opkind::{OpKind, Setting};
 use crate::role::ToolRole;
 
 /// One contour to be cut, tagged with its geometric [`Role`], optional cached tab intervals,
-/// and the effective cutter radius (`relief_r > 0`) when this job cuts a wall to size with corner relief.
+/// and how far it is from the wall when it cuts corner reliefs.
 #[derive(Clone)]
 pub(super) struct Job {
     pub(super) p: Path,
     pub(super) closed: bool,
     pub(super) role: Role,
     pub(super) iv: Option<Option<Vec<[f64; 2]>>>,
-    pub(super) relief_r: f64,
+    pub(super) relief: Option<corner_relief::Relief>,
 }
 
 impl Job {
@@ -110,6 +110,7 @@ impl OpCtx {
             tab_n: self.tab_n,
             lead: self.lead,
             troch: self.troch,
+            wall_right: !self.rev,
             corners: self.corners,
         }
     }
@@ -150,7 +151,7 @@ fn between_rings(
                 loops: false,
             },
             iv: None,
-            relief_r: 0.0,
+            relief: None,
         });
     }
 }
@@ -173,7 +174,7 @@ pub(super) fn mk_jobs_cancel(
                     closed: true,
                     role: Role::Line,
                     iv: None,
-                    relief_r: 0.0,
+                    relief: None,
                 });
             }
             for p in open {
@@ -182,7 +183,7 @@ pub(super) fn mk_jobs_cancel(
                     closed: false,
                     role: Role::Line,
                     iv: None,
-                    relief_r: 0.0,
+                    relief: None,
                 });
             }
         }
@@ -190,7 +191,8 @@ pub(super) fn mk_jobs_cancel(
             let st2 = c.dia * c.so / 100.0 * S;
             let kern = super::geom::Kernel::of(c.kern);
             let mut cur = kern.off_raw(region, -r);
-            // trochoidal: the ring along the wall is where the tool is buried in the full width of the slot, so that ring is cut as loops (moved in
+            let mut gen = 0usize;
+            // trochoidal and adaptive: the ring along the wall is where the tool is buried in the full width of the slot, so that ring is cut as loops (moved in
             // by the loop radius so the loops just reach the wall); the rings inside it are plain, as they only take a light stepover. A plain ring
             // along the wall goes last, for the scallops the loops leave and the corners. A pocket too narrow for the loops is cut with plain rings.
             if let Some((rl, _)) = c.troch {
@@ -209,7 +211,7 @@ pub(super) fn mk_jobs_cancel(
                                 loops: false,
                             },
                             iv: None,
-                            relief_r: 0.0,
+                            relief: None,
                         });
                     }
                     for p in kern.clean(&first) {
@@ -223,44 +225,15 @@ pub(super) fn mk_jobs_cancel(
                                 loops: true,
                             },
                             iv: None,
-                            relief_r: 0.0,
+                            relief: None,
                         });
                     }
-                    // like the plain rings below, each ring is offset from the thinned one before (`off_lean`)
-                    let mut ring = off_lean(&first, -st2);
-                    let mut gen = 2usize;
-                    while !ring.is_empty() {
-                        cancel.check()?;
-                        let q = clean_paths(&ring);
-                        if q.is_empty() {
-                            break;
-                        }
-                        if gen == MAX_RINGS {
-                            return Err(c.tool.too_many_rings());
-                        }
-                        for p in q {
-                            jb.push(Job {
-                                p,
-                                closed: true,
-                                role: Role::PocketRing {
-                                    gen,
-                                    entry: false,
-                                    skin: false,
-                                    loops: false,
-                                },
-                                iv: None,
-                                relief_r: 0.0,
-                            });
-                        }
-                        gen += 1;
-                        let next = off_lean(&ring, -st2);
-                        between_rings(c, &mut jb, &ring, &next, r, gen);
-                        ring = next;
-                    }
-                    return Ok(jb);
+                    // the loops clear their radius on either side of the path; the light rings of adaptive clearing go on from there
+                    let inside = if c.adapt { rl * S + st2 } else { st2 };
+                    cur = off_lean(&first, -inside);
+                    gen = 2;
                 }
             }
-            let mut gen = 0usize;
             while !cur.is_empty() {
                 cancel.check()?;
                 // adaptive: the rings inside the first round their corners (out, then back in, with round joins on the way in), so the tool
@@ -305,7 +278,7 @@ pub(super) fn mk_jobs_cancel(
                             loops: false,
                         },
                         iv: None,
-                        relief_r: 0.0,
+                        relief: None,
                     });
                 }
                 // each ring is offset from the one before, thinned first: unthinned, the points pile up ring after ring and the
@@ -343,7 +316,7 @@ pub(super) fn mk_jobs_cancel(
                     closed: true,
                     role: Role::Profile { inside },
                     iv: None,
-                    relief_r: 0.0,
+                    relief: None,
                 });
             }
         }
@@ -607,12 +580,12 @@ pub(super) fn cut(
         }
     }
 
-    // Corner relief targets aligned to the finalized `pts` (only on wall-to-size jobs with `relief_r > 0`).
+    // Corner relief targets aligned to the finalized `pts` (only on jobs with a `relief`).
     let reliefs =
         if let (Some(style), Some(cut_inside)) = (s.corners, corner_relief::cut_side(job.role)) {
-            if job.closed && job.relief_r > 1e-6 && !region.is_empty() {
+            if let (true, Some(relief), false) = (job.closed, job.relief, region.is_empty()) {
                 let dc = corner_relief::find_design_corners(region, cut_inside);
-                corner_relief::match_reliefs(&pts, &dc, job.relief_r, style)
+                corner_relief::match_reliefs(&pts, &dc, relief, style)
             } else {
                 Vec::new()
             }
@@ -620,7 +593,14 @@ pub(super) fn cut(
             Vec::new()
         };
 
-    let mut pz = cleared.unwrap_or_else(|| d_entry::initial_prev_z(job.role, s.ramp, zl, &c.zs));
+    let mut pz = cleared.unwrap_or_else(|| {
+        d_entry::initial_prev_z(
+            job.role,
+            s.ramp || dressup::spirals(job.role, &s),
+            zl,
+            &c.zs,
+        )
+    });
     if !linked {
         let start = lead.as_ref().map(|l| l.s).unwrap_or(pts[0]);
         d_entry::emit_approach(b, &s, start, pz, cleared);

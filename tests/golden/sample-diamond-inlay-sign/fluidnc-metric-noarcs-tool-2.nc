@@ -3,7 +3,7 @@
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X118.442)
 (                        Y83.935.)
 (Tools:                  T1 1/8in flat end mill, T2 60 V-bit -1/4in-. The program pauses 1 time)
-(                        for you to change the tool -to 6.35 mm-.)
+(                        for you to change the tool -to 6.35 mm: 60 V-bit -1/4in--.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
 (Cutting:                Down to Z -2.5 mm. 7107 mm of cutting, about 5 min 46 s in all.)
@@ -2377,7 +2377,7 @@ G1 X131.759 Y110.586
 G1 X131.173 Y110.393
 G0 Z5
 M5
-M0 ; Change tool to 6.35 mm, then touch off Z0 and resume
+M0 ; Change tool to 6.35 mm: 60 V-bit -1/4in-, then touch off Z0 and resume
 (Tool: 60 V-bit -1/4in-)
 G0 Z5
 M3 S18000

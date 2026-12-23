@@ -6,7 +6,7 @@
 ; it with G92 X0 Y0 Z0 first.
 ; Tools:                  T1 60 V-bit -1/4in-, T2 30 engraving bit -1/8in-, T3 1/8in flat end
 ; mill. The program pauses 2 times for you to change the tool -to 3.175
-; mm, then 3.175 mm-.
+; mm: 30 engraving bit -1/8in -, then 3.175 mm: 1/8in flat end mill-.
 ; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
 ; does not know how long each tool is.
 ; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
@@ -14088,7 +14088,7 @@ G1 X206.921 Y91.515 Z-1.122
 G1 X206.65 Y91.169 Z-0.522
 G1 X206.399 Y90.861 Z0
 G0 Z5
-M0 Stop the spindle and change tool to 3.175 mm, then touch off Z 0 and resume
+M0 Stop the spindle and change tool to 3.175 mm: 30 engraving bit -1/8in -, then touch off Z 0 and resume
 ; Tool: 30 engraving bit -1/8in-
 G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
@@ -39188,7 +39188,7 @@ G1 X234.998 Y84.592
 G1 X234.999 Y84.796
 G1 X235 Y85
 G0 Z5
-M0 Stop the spindle and change tool to 3.175 mm, then touch off Z 0 and resume
+M0 Stop the spindle and change tool to 3.175 mm: 1/8in flat end mill, then touch off Z 0 and resume
 ; Tool: 1/8in flat end mill
 G0 Z5
 M0 Start the spindle at 18000 rpm, then resume

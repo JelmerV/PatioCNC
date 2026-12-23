@@ -13,7 +13,7 @@ use super::{
     Prepared, ResolvedTools, Strategy,
 };
 use crate::clip::{self, BoolKind, Path};
-use crate::i18n::tr_f;
+use crate::i18n::{tr_f, tr_nf};
 use crate::model::*;
 use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{CommonCutSettings, ProfileSettings, ResolvedOp, WallSettings};
@@ -144,13 +144,26 @@ impl Narrow {
     }
 }
 
-/// Corner reliefs for the contours that cut a wall to size, `r` from it.
-fn relieve(jobs: &mut [Job], r: f64) {
+/// The note that `n` corners are too sharp for a corner relief and go without one.
+fn sharp_corners_note(pre: &str, n: usize) -> Note {
+    Note::signed(tr_nf(
+        n as u64,
+        "{pre}{n} corner is sharper than {deg}° and gets no corner relief: it would cut far into the walls beside it.",
+        "{pre}{n} corners are sharper than {deg}° and get no corner relief: it would cut far into the walls beside them.",
+        &[("pre", &pre), ("deg", &num(corner_relief::MIN_ANGLE).as_str())],
+    ))
+    .code(NoteCode::CornerReliefTooSharp)
+    .setting(Setting::Corners)
+    .value("count", n as f64, Unit::Count)
+}
+
+/// Corner reliefs for the contours along a wall.
+fn relieve(jobs: &mut [Job], r: f64, leave: f64) {
     for j in jobs
         .iter_mut()
         .filter(|j| corner_relief::cut_side(j.role).is_some())
     {
-        j.relief_r = r;
+        j.relief = Some(corner_relief::Relief { r, leave });
     }
 }
 
@@ -229,6 +242,12 @@ pub(super) fn prepare_jobs(
             .value("width", rm * 2.0, Unit::Mm),
         );
     }
+    if ctx.corners.is_some() && kind != OpKind::Online {
+        let n = corner_relief::too_sharp(region, kind != OpKind::Outside);
+        if n > 0 {
+            notes.push(sharp_corners_note(pre, n));
+        }
+    }
     let mut jobs = mk_jobs_cancel(ctx, region, closed, open, rm, cancel)?;
     let mut fin: Vec<Job> = Vec::new();
     let mut sized = jobs.len();
@@ -245,7 +264,7 @@ pub(super) fn prepare_jobs(
                     closed: true,
                     role: Role::Finish,
                     iv: None,
-                    relief_r: 0.0,
+                    relief: None,
                 })
                 .collect()
         } else {
@@ -279,7 +298,7 @@ pub(super) fn prepare_jobs(
         }
         // `jobs` are now the contours the depth passes cut to size, `rough` those that leave the stock for `walls`
         if ctx.corners.is_some() {
-            relieve(&mut jobs, rm);
+            relieve(&mut jobs, rm, 0.0);
         }
         if !rough.is_empty() {
             fin = walls;
@@ -303,7 +322,14 @@ pub(super) fn prepare_jobs(
         }
     }
     if ctx.corners.is_some() {
-        relieve(if fin.is_empty() { &mut jobs } else { &mut fin }, rm);
+        if fin.is_empty() {
+            relieve(&mut jobs, rm, 0.0);
+        } else {
+            // the depth passes open the reliefs too, less the stock they leave: the finishing pass would cut them at full depth
+            let leave = wall.finish.as_ref().map_or(0.0, |f| f.leave);
+            relieve(&mut jobs[sized..], rm, leave);
+            relieve(&mut fin, rm, 0.0);
+        }
     }
     Ok(WallJobs {
         jobs,
@@ -330,11 +356,7 @@ pub(super) fn emit_by_pass(
         // each pass offsets the shapes again for the tool's width at its depth
         let mut jb = mk_jobs_cancel(ctx, region, closed, open, r, cancel)?;
         if ctx.corners.is_some() {
-            for j in &mut jb {
-                if corner_relief::cut_side(j.role).is_some() {
-                    j.relief_r = r;
-                }
-            }
+            relieve(&mut jb, r, 0.0);
         }
         stages.push(Stage::new(jb, std::slice::from_ref(z), region, r));
     }

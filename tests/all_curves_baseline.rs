@@ -485,8 +485,9 @@ fn rectangle_rounded_rectangle_and_polygon() {
     ];
     report("rounded rectangle outside", Cut::Outside, &v, &r, limits);
     let limits = [
-        lim(0.002, 0.021, [225, 134]),
-        lim(0.002, 0.004, [405, 224]),
+        // the innermost rings turn sharply in chords of more than 25 degrees, which are not made into arcs
+        lim(0.002, 0.021, [225, 143]),
+        lim(0.002, 0.004, [405, 233]),
         lim(0.001, 0.008, [302, 208]),
     ];
     report("rounded rectangle pocket", Cut::Pocket, &v, &r, limits);

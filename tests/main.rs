@@ -63,6 +63,7 @@ mod history_fields;
 mod history_memory;
 mod history_props;
 mod hostile;
+mod hunt_choices;
 mod ids;
 mod independence;
 mod iris_box;

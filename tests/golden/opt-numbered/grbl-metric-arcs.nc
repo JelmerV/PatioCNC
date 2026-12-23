@@ -2,7 +2,7 @@ N10 (Summary, written by PatioCNC)
 N20 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 N30 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X20 Y3.5.)
 N40 (Tools:                  T1 3 mm flat end mill, T2 6 mm flat end mill. The program pauses 1)
-N50 (                        time for you to change the tool -to 6 mm-.)
+N50 (                        time for you to change the tool -to 6 mm: 6 mm flat end mill-.)
 N60 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 N70 (                        does not know how long each tool is.)
 N80 (Cutting:                Down to Z -1 mm. 94 mm of cutting, about 10 s in all.)
@@ -31,7 +31,7 @@ N300 G3 X5 Y3.5 I1.501 J0.001
 N310 G1 X20
 N320 G0 Z5
 N330 M5
-N340 M0 ; Change tool to 6 mm, then touch off Z0 and resume
+N340 M0 ; Change tool to 6 mm: 6 mm flat end mill, then touch off Z0 and resume
 N350 (Tool: 6 mm flat end mill)
 N360 G0 Z5
 N370 M3 S18000

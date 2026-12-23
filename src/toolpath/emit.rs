@@ -619,17 +619,17 @@ pub(super) fn select_tool(
             e.leave_for_change(sz, st.r.is_some(), true);
             // a controller with a tool changer changes the tool itself (caps.tool_change = atc); else the program stops for the operator
             if !e.atc {
-                let m = if e.manual_spindle {
-                    format!(
-                        "Stop the spindle and change tool to {} {}, then touch off Z0 and resume",
-                        dia_txt, un
-                    )
-                } else {
-                    format!(
-                        "Change tool to {} {}, then touch off Z0 and resume",
-                        dia_txt, un
-                    )
+                // the name last: it may hold commas, and the summary reads up to ", then"
+                let name = match super::tool_label(&tool.name).trim() {
+                    "" => String::new(),
+                    n => format!(": {n}"),
                 };
+                let what = if e.manual_spindle {
+                    "Stop the spindle and change tool to"
+                } else {
+                    "Change tool to"
+                };
+                let m = format!("{what} {dia_txt} {un}{name}, then touch off Z0 and resume");
                 e.stop(&m);
             }
             e.tool_change(tool, tno, sz);

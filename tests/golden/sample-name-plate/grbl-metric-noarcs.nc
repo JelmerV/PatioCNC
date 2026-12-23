@@ -3,7 +3,8 @@
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X140.019)
 (                        Y43.412.)
 (Tools:                  T1 1/8in flat end mill, T2 30 engraving bit -1/8in-. The program)
-(                        pauses 1 time for you to change the tool -to 3.175 mm-.)
+(                        pauses 1 time for you to change the tool -to 3.175 mm: 30 engraving)
+(                        bit -1/8in--.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
 (Cutting:                Down to Z -12 mm. 6132 mm of cutting, about 5 min 34 s in all.)
@@ -747,7 +748,7 @@ G1 Y74.638
 G1 X79.638
 G0 Z5
 M5
-M0 ; Change tool to 3.175 mm, then touch off Z0 and resume
+M0 ; Change tool to 3.175 mm: 30 engraving bit -1/8in-, then touch off Z0 and resume
 (Tool: 30 engraving bit -1/8in-)
 G0 Z5
 M3 S18000

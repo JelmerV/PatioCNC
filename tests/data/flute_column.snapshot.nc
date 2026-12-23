@@ -627,7 +627,7 @@ G1 X20.25 Z-0.564
 G1 X20 Z0
 G0 Z5
 M5
-M0 ; Change tool to 12 mm, then touch off Z0 and resume
+M0 ; Change tool to 12 mm: 60 deg V-bit, then touch off Z0 and resume
 (Tool: 60 deg V-bit)
 G0 Z5
 M3 S16000

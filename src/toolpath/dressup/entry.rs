@@ -256,13 +256,14 @@ pub(in crate::toolpath) fn emit_loop_entry(
         .find(|q| (q[0] - c[0]).hypot(q[1] - c[1]) > 1e-6)
         .copied()
         .unwrap_or([c[0], c[1] + 1.0]);
-    // where the loop starts (`trochoid`): on the right of the path
-    let th0 = (ahead[1] - c[1]).atan2(ahead[0] - c[0]) - std::f64::consts::FRAC_PI_2;
+    // where the loop starts and which way it goes (`trochoid`): on the side away from the wall, forward first
+    let side = if s.wall_right { -1.0 } else { 1.0 };
+    let th0 = (ahead[1] - c[1]).atan2(ahead[0] - c[0]) - side * std::f64::consts::FRAC_PI_2;
     let h = Helix {
         c,
         r: rl,
         th0,
-        sign: 1.0,
+        sign: side,
     };
     let start = [c[0] + rl * th0.cos(), c[1] + rl * th0.sin()];
     b.feed(
@@ -284,7 +285,7 @@ pub(in crate::toolpath) fn emit_ramp(
     pts: &[[f64; 2]],
     pz: f64,
     z: f64,
-    reliefs: &[Option<[f64; 2]>],
+    reliefs: &[Option<super::Way>],
 ) {
     let mut lc = vec![0.0];
     let mut t = 0.0;
@@ -298,15 +299,8 @@ pub(in crate::toolpath) fn emit_ramp(
         let zi = s.z0 + pz + (z - pz) * lc[i] / t;
         b.feed(Some(q[0]), Some(q[1]), Some(zi), down, MoveKind::Ramp);
         if i > 0 {
-            if let Some(target) = reliefs.get(i).copied().flatten() {
-                b.feed(
-                    Some(target[0]),
-                    Some(target[1]),
-                    Some(zi),
-                    s.feed,
-                    MoveKind::Relief,
-                );
-                b.feed(Some(q[0]), Some(q[1]), Some(zi), s.feed, MoveKind::Relief);
+            if let Some(way) = reliefs.get(i).copied().flatten() {
+                super::emit_relief(b, s, *q, way, zi);
             }
         }
     }

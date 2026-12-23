@@ -22,7 +22,6 @@
 44561 src/parts.rs
 52883 src/post/engine.rs
 42171 src/shapes/ops.rs
-56136 src/text.rs
 50915 src/toolpath/mod.rs
 41606 src/toolpath/strategy/vcarve.rs
 42759 src/toolpath/strategy/vcarve/arc_guard.rs

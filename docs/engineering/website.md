@@ -19,6 +19,16 @@ cargo test --test integration star_map::                  # PatioCNC opens it, c
 
 The project brings no machine, so the program uses the person's own. star-map-app.png is a screenshot ([scripts/shot.sh](../../scripts/shot.sh) with `PATIOCNC_STEP=export` and `PATIOCNC_PLAY=1.0`) of a copy given a 400 × 400 mm machine; on the default 300 × 200 mm machine nothing is cut. The renders (star-map-finished.jpg, star-map-close.jpg) come from [scripts/gallery-render.py](../../scripts/gallery-render.py), which shades the simulated cut. The star and font data come from [scripts/star-map-data.py](../../scripts/star-map-data.py).
 
+The iris box works the same way from website/gallery/iris-box/. Its box.mjs holds the mechanism: the sheets, the drawings, the moving lid and the renders all come from it. After a change:
+
+```bash
+node iris-box/iris-box.mjs --out /tmp/iris-box && cp /tmp/iris-box/*.patio iris-box/example/   # from website/gallery/
+node --test ../../tests/iris-box.test.mjs                 # nothing collides from closed to open, and the example is up to date
+cargo test --test integration iris_box::                  # PatioCNC opens every sheet and cuts it without findings
+```
+
+[scripts/iris-render.py](../../scripts/iris-render.py) makes its pictures (views trio, close and exploded) from the sheets' outlines and depths. The assembly steps on the page are a copy of `STEPS` in project.mjs, which a test compares.
+
 ## Publishing
 
 Publishing requires maintainer authorization. Select GitHub Actions as Pages source and dispatch [Pages](../../.github/workflows/pages.yml) on the intended revision. It uploads website/ and serializes deployments. Verify the deployed URL before changing public homepage links. Local tests do not establish deployment.

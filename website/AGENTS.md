@@ -4,6 +4,6 @@ Static files that Pages publishes as https://jelmerv.github.io/PatioCNC/ (this f
 
 - Icons, banners, favicons, social preview and web fonts are generated from [`assets/brand/`](../assets/brand/README.md): edit the source and rerun its scripts, never the files here.
 - Gallery projects come from `examples/gallery.rs`, thumbnails from `scripts/gallery-thumb.py`, the holders' assembled pictures from `scripts/gallery-assembled/render.cjs`.
-- A showpiece has its own page, `gallery/<id>.html`. The [star map](gallery/star-map.html) and its project come from the scripts in `gallery/star-map/` (browser and Node): see [publishing the website](../docs/engineering/website.md#project-pages).
+- A showpiece has its own page, `gallery/<id>.html`. The [star map](gallery/star-map.html) and the [iris box](gallery/iris-box.html) and their projects come from the scripts in `gallery/star-map/` and `gallery/iris-box/` (browser and Node): see [publishing the website](../docs/engineering/website.md#project-pages).
 - Keep the site self-contained and without analytics; relative links only (`cargo test --test integration docs_links::` or `python3 .github/ci/check-docs.py`).
 - Deploying is the maintainer's decision: never dispatch the Pages workflow yourself.

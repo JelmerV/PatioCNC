@@ -47,6 +47,8 @@ Extend the sign workflow as the linked design features become available:
 
 Inventory current CLI flags, exit statuses, stderr/stdout, project format, existing `--check-post` and native smoke tests. Define use cases: inspect project, list geometry/operations/tools, validate, apply a deterministic batch of supported design/CAM edits, save project, generate/verify/export with existing machine snapshot, retrieve diagnostics and results. Choose a minimal versioned JSON protocol for structured input/output while preserving existing CLI defaults and human-readable text. Document schema/version, units/frames, ID references, defaults, invalid input handling, output ordering, determinism and compatibility policy. No duplicated validation or generation logic; adapters invoke R3 commands and R4 pipeline. Avoid raw mutation access to ProjectData or arbitrary untrusted code execution.
 
+**Settled for reading (with R6.1a):** the use cases inspect and validate, their fields, units, id references, exit statuses and compatibility policy are the [JSON report contract](../reference/cli-json.md), protocol 1. The commands are subcommands of `patio-gcode`; the export's flags, statuses and text stay as they were. Still to define, with R6.1b: the input format for edits, selectors, and the exit status of a cancelled run.
+
 ## R6.1 — Headless command/query API and CLI pilot
 
 Add narrow CLI subcommands or a dedicated binary only after evaluating compatibility with existing flags. Illustrative interface (not a fixed command name): `inspect`, `validate`, `apply --commands file.json`, `generate --json`, `export`. Keep old invocation working. `apply` executes batch atomically by default through Document transactions; on error no project is overwritten, no partial write unless explicitly specified and safe. Inputs can use stable IDs or documented selectors resolved unambiguously; reject ambiguous refs. Output JSON contains protocol version, request outcome, revision, IDs, structured errors/warnings and requested output paths. Separate machine-readable stdout from logs/progress stderr; stable nonzero exit codes for invalid input, generation/verification failure and cancellation (document exact mapping before publication). Never report success for missing or unverified output. Use existing atomic writes, safe paths and overwrite policy; no hidden external network calls. Exports must use a current snapshot, preserve source maps and native line endings and require existing safety checks. CLI parity tests compare text and semantics to GUI for the same project/command sequence.
@@ -63,8 +65,8 @@ Reuse the [editing phase 10 extension proof](editing.md#phase-10--prove-extensio
 
 | Phase | Gate |
 |---|---|
-| R6.0 | Reviewed use cases and versioned CLI/API contract; old CLI compatibility fixtures |
-| R6.1a | Read-only inspect/validate pilot, JSON output and stable failures |
+| R6.0 | Reviewed use cases and versioned CLI/API contract; old CLI compatibility fixtures. The reading half is the [report contract](../reference/cli-json.md) |
+| R6.1a (implemented) | Read-only inspect/validate pilot, JSON output and stable failures: `src/inspect.rs`, `tests/cli_json.rs` |
 | R6.1b | Atomic batch edits and verified generate/export through shared API |
 | R6.2 | End-to-end GUI/CLI equivalence; negative cases; native smoke |
 | R6.3 | Extension proof and documented adapter decision; optional adapters separate |

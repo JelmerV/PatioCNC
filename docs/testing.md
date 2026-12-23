@@ -29,6 +29,8 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   through the engine, which takes the fitter's position from the program's moves only, never from the text of a stop or a tool
   line (the golden case `arc-start-after-stop`); the tests read text into the fitter's items with `arcs::text`. To try a package by hand:
   `cargo run --bin patio-gcode -- --check-post path/to/post.toml` (or a machine folder, or `builtin:grbl`), see `docs/posts/authoring.md`.
+- **JSON reports** (`tests/cli_json.rs`, `src/inspect/tests.rs`): `patio-gcode inspect` and `validate` against the export, their exit
+  statuses, and every field name (`tests/data/cli_json_fields.txt`, the [contract](reference/cli-json.md)).
 - **Machines and the CLI** (`src/machines/`, `src/post/machine.rs`, `tests/post_exports.rs`, `tests/cli.rs`): current machine
   folders, `.patiomachine` import/export, package selection and properties, and the real CLI's output and failure behavior. Regressions
   cover multiline inline defaults (including commands hidden after a comment), invalid portable extensions (exit 1, no file), switching

@@ -93,9 +93,8 @@ pub fn left_panel(ui: &mut Ui, app: &mut App) {
 /// Design's drawing warnings (`checks::drawing`), at the top of the left panel: what is wrong with the drawing, known without a
 /// toolpath.
 fn drawing_warnings_card(ui: &mut Ui, found: &[patiocnc_core::checks::Finding]) {
-    use patiocnc_core::checks::Kind;
     for f in found {
-        let level = if matches!(f.kind, Kind::NoOperation | Kind::EmptyOperation) {
+        let level = if f.kind.is_info() {
             crate::app::Level::Info
         } else {
             crate::app::Level::Warning

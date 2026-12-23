@@ -54,6 +54,8 @@ export does:
 
     patio-gcode project.json [--machine <folder>] [--imperial] [-o out.nc]
     patio-gcode --check-post <folder | post.toml | builtin:<name>> [--imperial]
+    patio-gcode inspect project.json [--machine <folder>]
+    patio-gcode validate project.json [--machine <folder>] [--imperial]
 
 - The project's machine copy decides the post: the built-in it names, or the machine's own post, which the project carries.
   `--machine <folder>` uses the machine in that folder instead (`machine.json`, and `post.toml` for a post of its own), as choosing it
@@ -66,3 +68,5 @@ export does:
 - `--check-post` loads a post (a machine folder with its property values, a folder with `post.toml`, a `post.toml`, or `builtin:grbl`,
   `grblhal`, `fluidnc`, `mach`, `marlin`), prints what it found to stderr and the test program it writes to stdout; a post that does
   not load prints the file, the line and the fix and exits with 1.
+- `inspect` prints the project's shapes, operations, tools and problems as JSON; `validate` also makes and checks every program, and
+  exits with 3 when it finds an error. Neither writes a file. The fields and exit codes: [project reports as JSON](../reference/cli-json.md).

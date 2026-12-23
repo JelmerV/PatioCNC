@@ -892,7 +892,7 @@ fn scripted_gcode_goes_through_the_independent_move_and_atc_checks() {
 }
 
 /// A relief built from one circle and a 3D relief operation that carves it.
-fn relief_from_a_circle() -> (
+pub(crate) fn relief_from_a_circle() -> (
     patiocnc_core::document::Document,
     patiocnc_core::selection::Selection,
 ) {

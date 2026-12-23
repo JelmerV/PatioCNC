@@ -3,7 +3,7 @@
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X33.32)
 (                        Y43.32.)
 (Tools:                  T1 1/8in flat end mill, T2 60 V-bit -1/4in-. 1 tool change -M6-.)
-(Cutting:                Down to Z -3 mm. 519 mm of cutting, about 32 s in all.)
+(Cutting:                Down to Z -3 mm. 516 mm of cutting, about 30 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - Mach3 / LinuxCNC)
 (Stock 200 x 150 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -29,22 +29,16 @@ G1 Y46.68
 G1 X46.68
 G1 Y43.32
 G1 X33.32
-G0 Z5
-G0 X34.59 Y44.59
-G0 Z0.5
-G1 Z0 F600
 (Pass 1)
-G1 Z-1.5
-G1 F1800
+G1 X34.59 Y44.59
 G1 Y45.41
 G1 X45.41
 G1 Y44.59
 G1 X34.59
 G0 Z5
 G0 X33.32 Y43.32
-G0 Z0.5
-G1 Z0 F600
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F600
 (Pass 2)
 G1 F1800
 G1 Y46.68 Z-1.651
@@ -56,14 +50,8 @@ G1 Y46.68
 G1 X46.68
 G1 Y43.32
 G1 X33.32
-G0 Z5
-G0 X34.59 Y44.59
-G0 Z0.5
-G1 Z0 F600
-G1 Z-1.5
 (Pass 2)
-G1 Z-3
-G1 F1800
+G1 X34.59 Y44.59
 G1 Y45.41
 G1 X45.41
 G1 Y44.59

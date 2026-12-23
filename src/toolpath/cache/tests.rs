@@ -77,10 +77,12 @@ fn typed_id_migration_preserves_fixture_fingerprints() {
     let fingerprints = crate::history::part_fingerprints(data);
     let operation = op_key(data, data.machine.as_ref().unwrap(), 0, Units::Metric);
     // re-pinned when the hashed data changes on purpose (slice 8.4: the job has no air-cut switch, so its fingerprint changed;
-    // Chamfer: two new operation keys, `side` and `overrun`, each hashed as a skipped field;
-    // Cut through: two new operation keys, `through` and `throughOff`, each hashed as a skipped field)
-    // The drawing now hashes the optional saved fillet. The job and operation keys stay unchanged.
-    assert_eq!(fingerprints, (16422756073120045113, 4431286045692438670));
+    // native curves CV2a: a shape serializes through `LoopWireRef`, whose two new optional fields `cv` and `ce` leave skip marks
+    // (the value lives in memory only, for continuous edits); Chamfer: two new operation keys, `side` and `overrun`, each hashed
+    // as a skipped field; the operation key below is unchanged; native curves CV3a: the job's optional accuracy `acc`, hashed as a
+    // skipped field, changes the part holding the job, and the operation key below is unchanged again; Cut through: two new
+    // operation keys, `through` and `throughOff`, each hashed as a skipped field; the optional saved `fillet`)
+    assert_eq!(fingerprints, (3488297005727600014, 4250077133831297987));
     // re-pinned when the key's content changes on purpose (Ext 7c: a ported kind is keyed by its resolved settings; slice 8.4:
     // the operation environment has no air-cut switch)
     assert_eq!(
@@ -924,10 +926,16 @@ fn planning_inputs_change_only_the_plan_key() {
     use crate::model::Clamp;
     fn all(d: &ProjectData, m: &Machine) -> Vec<(OpKey, OpKey, OpKey)> {
         let d = crate::expand::cutting(d);
-        resolve_all(&d, OpEnv::of(&d, m), &PlanEnv::of(&d, m), Units::Metric)
-            .iter()
-            .map(|i| (prep_key(i), plan_key(i), fingerprint(i)))
-            .collect()
+        resolve_all(
+            &d,
+            OpEnv::of(&d, m),
+            &PlanEnv::of(&d, m),
+            Units::Metric,
+            &super::super::input::Reading::at(Default::default()),
+        )
+        .iter()
+        .map(|i| (prep_key(i), plan_key(i), fingerprint(i)))
+        .collect()
     }
     let known = Machine {
         x: 400.0,

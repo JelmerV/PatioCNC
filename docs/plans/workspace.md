@@ -159,17 +159,17 @@ In U5, on the build that has every package:
 
 ## Readiness
 
-The [accepted audit](workspace-flows.md#u0-audit-results), [foundations](../devlog/sprint-workspace-foundations/forms.md)
-and [editor packages](../devlog/sprint-workspace-editor/editor.md) are on main. The
-[finalization record](../devlog/sprint-workspace-editor/finalization.md) covers follow-up #265 and the nine-row regression gate.
-The [Ext 6 checks registry](../devlog/sprint-ext6/import.md) and [R4.1 diagnostics](../devlog/sprint-diagnostics/diagnostics.md)
-have merged. U4a is next in dependency order. U4b, U4c and U5 still follow in sequence and require separate authorization.
+The [accepted audit](workspace-flows.md#u0-audit-results), [foundations](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-workspace-foundations/forms.md)
+and [editor packages](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-workspace-editor/editor.md) are on main. The
+[finalization record](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-workspace-editor/finalization.md) covers follow-up #265 and the nine-row regression gate.
+The [Ext 6 checks registry](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-ext6/import.md) and [R4.1 diagnostics](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-diagnostics/diagnostics.md)
+have merged. U4a is next in dependency order, after the [groups and layers sprint](groups-and-layers.md) (maintainer, 22 December 2026). U4b, U4c and U5 still follow in sequence and require separate authorization.
 
 Decided then: W1 to W13 approved as recommended, with W5 brought into this work as U4c now that the tool host exists; U3a and
 Ext 7d are one package; U4a waits for Ext 6 and R4.1; the audit is measured by an agent and timed by the maintainer on F1 and
 F2 (Q4); when a choice helps one person and costs another, the [small-shop regular](workspace-flows.md#who-the-flows-are-for)
 wins; Q1 and Q2 are [proposed follow-ups](product.md#after-the-workspace-work). Q3 is answered: 360 points holds the
-operation form (U3a's [width proof](../devlog/sprint-workspace-foundations/forms.md#inspector-width-proof), 18 December
+operation form (U3a's [width proof](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-workspace-foundations/forms.md#inspector-width-proof), 18 December
 2026), at the cost of labels above their controls in about a third of the form sections at text scale 1 in English and
 Italian. U0 recorded walkthroughs and maintainer observations. A newcomer study and clean F1/F2 timings remain unavailable.
 

@@ -1,6 +1,7 @@
 //! Flute operation: the tool follows each path at the depth its profile gives, weaving the pattern over it (`crate::flute`), in passes.
 use super::super::geom::{nearest_on_ring, path_f, ring_from};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
+use super::super::order::{visit_order, Place};
 use super::super::plan::start_points;
 use super::super::{no_shapes_note, num, to_fixed, ToolGeo};
 use super::{
@@ -233,25 +234,19 @@ impl Strategy for Flute {
             tool.feed.min(tool.plunge * len / -dz)
         };
         let mut here = [from[0], from[1]];
-        let mut todo: Vec<usize> = (0..tracks.len()).collect();
+        let places: Vec<Place> = tracks
+            .iter()
+            .filter_map(|t| Some((t.pts.first()?, t.pts.last()?)))
+            .map(|(a, e)| Place::open([[a[0], a[1]], [e[0], e[1]]]))
+            .collect();
         let mut pass_no = 0u32;
-        while !todo.is_empty() {
-            // a check per path: picking it looks at every path left, and its passes are written in full
+        for t in visit_order(&places, here, cancel)? {
+            // a check per path: its passes are written in full
             cancel.check()?;
-            // the path that starts nearest the tool (an open one may start at either end)
+            // an open path starts at the end nearer the tool
             let d2 = |p: [f64; 3]| (p[0] - here[0]).powi(2) + (p[1] - here[1]).powi(2);
-            let (mut best, mut rev, mut bd) = (0usize, false, f64::MAX);
-            for (i, &t) in todo.iter().enumerate() {
-                let tr = &tracks[t];
-                let (a, e) = (d2(tr.pts[0]), d2(tr.pts[tr.pts.len() - 1]));
-                if a < bd {
-                    (best, rev, bd) = (i, false, a);
-                }
-                if !tr.closed && e < bd {
-                    (best, rev, bd) = (i, true, e);
-                }
-            }
-            let tr = &tracks[todo.remove(best)];
+            let tr = &tracks[t];
+            let rev = !tr.closed && d2(tr.pts[tr.pts.len() - 1]) < d2(tr.pts[0]);
             let mut pts: Vec<[f64; 3]> = tr.pts.clone();
             if rev {
                 pts.reverse();

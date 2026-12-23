@@ -2,14 +2,13 @@
 use super::super::dressup::corner_slow;
 use super::super::geom::narrowest_width;
 use super::super::oppath::{Cancel, GenError, PathBuilder};
-use super::super::plan::{
-    finish_pass, mk_jobs_cancel, no_toolpath_reason, run_jobs, FinishSteps, Job, OpCtx,
-};
+use super::super::plan::{mk_jobs_cancel, no_toolpath_reason, Job, OpCtx};
+use super::super::runs::{run_jobs, run_with_finish, Finish};
 use super::super::{num, to_fixed, tool_label, ToolGeo};
-use super::profile::{emit_by_pass, prepare_jobs};
+use super::profile::{emit_by_pass, prepare_jobs, wall_dists};
 use super::{
-    jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, Prepared,
-    ResolvedTools, Strategy,
+    jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, PrepInput,
+    PreparedState, ResolvedTools, TypedStrategy,
 };
 use crate::clip::Path;
 use crate::i18n::tr_f;
@@ -21,7 +20,7 @@ use crate::toolpath::note::{Note, NoteCode, Unit};
 
 pub(in crate::toolpath) struct Pocket;
 
-struct RestPlan {
+pub(super) struct RestPlan {
     tool: Tool,
     area: Vec<Path>,
     ctx: OpCtx,
@@ -29,7 +28,7 @@ struct RestPlan {
     zs: Vec<f64>,
 }
 
-struct PocketReady {
+pub(super) struct PocketReady {
     tool: Tool,
     geo: ToolGeo,
     ctx: OpCtx,
@@ -42,15 +41,17 @@ struct PocketReady {
     zs: Vec<f64>,
     fz: Vec<f64>,
     rest: Option<RestPlan>,
+    /// The offset distances of the walls (`profile::wall_dists`).
+    walls: Vec<f64>,
 }
 
-struct PocketNoToolpath {
+pub(super) struct PocketNoToolpath {
     tool: Tool,
     region: Vec<Path>,
     closed: Vec<Path>,
 }
 
-enum PocketPrep {
+pub(super) enum PocketPrep {
     Empty,
     NoToolpath(Box<PocketNoToolpath>),
     /// Main tool was too wide; the whole pocket is cut with the Corners (rest) tool alone.
@@ -60,7 +61,7 @@ enum PocketPrep {
 
 /// Prepares the rest-machining cleanup pass for a pocket, pushing any skip notes into `notes`.
 fn prepare_rest(
-    input: &OpInput,
+    input: &PrepInput,
     op: &ResolvedOp,
     rest: &RestTool,
     main: &OpCtx,
@@ -180,6 +181,8 @@ fn prepare_rest(
         slow: 0.0,
         troch: None,
         corners: None,
+        // where the leftover meets the pocket's wall, the rest tool's ring is that wall: offset as finely as the main tool's
+        kern: main.kern,
     };
     let jobs = mk_jobs_cancel(&rctx, &area, &[], &[], rt.dia / 2.0, cancel)?;
     if jobs.is_empty() {
@@ -231,16 +234,21 @@ fn emit_rest(
         dia_txt,
         un
     ));
-    let mut jobs = rp.jobs.clone();
-    run_jobs(b, &rp.ctx, &mut jobs, &rp.area, &rp.zs, &[], cancel)
+    run_jobs(b, &rp.ctx, rp.jobs.clone(), &rp.area, &rp.zs, cancel)
 }
 
-impl Strategy for Pocket {
+impl TypedStrategy for Pocket {
+    type Prepared = PocketPrep;
+
     fn kinds(&self) -> &'static [OpKind] {
         &[OpKind::Pocket]
     }
 
-    fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
+    fn prepare(
+        &self,
+        input: &PrepInput,
+        cancel: &Cancel,
+    ) -> Result<PreparedState<PocketPrep>, GenError> {
         let k = input.k;
         let pre = format!("Op {}: ", k + 1);
         let ku = input.units.factor();
@@ -248,7 +256,7 @@ impl Strategy for Pocket {
         let imp = input.units == Units::Imperial;
         let mut notes = Vec::new();
         let Some(setup) = prepare_cut(input, OpKind::Pocket, "", &mut notes)? else {
-            return Ok(Prepared::new(notes, PocketPrep::Empty, 0));
+            return Ok(PreparedState::new(notes, PocketPrep::Empty, 0));
         };
         let op = input.resolved()?;
         let (_, ps) = settings(op)?;
@@ -312,7 +320,7 @@ impl Strategy for Pocket {
                             .value("width", w, Unit::Mm),
                     );
                     let bytes = jobs_bytes(&rp.jobs) + paths_bytes(&rp.area);
-                    return Ok(Prepared::new(
+                    return Ok(PreparedState::new(
                         notes,
                         PocketPrep::RestOnly(Box::new((rp, setup.sz))),
                         bytes,
@@ -320,7 +328,7 @@ impl Strategy for Pocket {
                 }
             }
             let bytes = paths_bytes(&setup.region) + paths_bytes(&setup.closed);
-            return Ok(Prepared::new(
+            return Ok(PreparedState::new(
                 notes,
                 PocketPrep::NoToolpath(Box::new(PocketNoToolpath {
                     tool: setup.tool,
@@ -358,9 +366,17 @@ impl Strategy for Pocket {
             + paths_bytes(&setup.region)
             + paths_bytes(&setup.closed)
             + paths_bytes(&setup.open);
-        Ok(Prepared::new(
+        Ok(PreparedState::new(
             notes,
             PocketPrep::Ready(Box::new(PocketReady {
+                walls: wall_dists(
+                    &ps.wall,
+                    &setup.geo,
+                    setup.rr,
+                    setup.depth,
+                    by_pass,
+                    &setup.zs,
+                ),
                 tool: setup.tool,
                 geo: setup.geo,
                 ctx: setup.ctx,
@@ -380,27 +396,24 @@ impl Strategy for Pocket {
 
     fn plan(
         &self,
-        prep: &Prepared,
+        prepared: &PocketPrep,
         input: &OpInput,
         from: [f64; 3],
         cancel: &Cancel,
     ) -> Result<Planned, GenError> {
-        let Some(pp) = prep.inner.downcast_ref::<PocketPrep>() else {
-            return Err(GenError::internal(
-                "internal: wrong prepared state for Pocket",
-            ));
-        };
         let k = input.k;
-        // the pause, and whether the finishing pass has its own step; read only where the operation produced a toolpath
-        let tail = || -> Result<(Option<&str>, bool), GenError> {
+        // the pause, the stock left for the finishing pass and whether that has its own step; read only where the operation
+        // produced a toolpath
+        let tail = || -> Result<(Option<&str>, f64, bool), GenError> {
             let op = input.resolved()?;
             let (_, ps) = settings(op)?;
             Ok((
                 op.common.pause.as_deref(),
+                ps.wall.finish.as_ref().map_or(0.0, |f| f.leave),
                 ps.wall.finish.as_ref().is_some_and(|f| f.step.is_some()),
             ))
         };
-        match pp {
+        match prepared {
             PocketPrep::Empty => Ok(Planned::empty(from)),
             PocketPrep::NoToolpath(info) => {
                 let pre = format!("Op {}: ", k + 1);
@@ -425,6 +438,14 @@ impl Strategy for Pocket {
                 let mut b = PathBuilder::new(k, from);
                 let mut tools = ResolvedTools::default();
                 emit_rest(&mut b, k, rp, *sz, input.units, &mut tools, cancel)?;
+                crate::toolpath::native_arcs::apply_walls(
+                    &mut b.items,
+                    from,
+                    &input.shapes,
+                    &[rp.tool.dia / 2.0],
+                    rp.ctx.kern,
+                    cancel,
+                )?;
                 b.pause(tail()?.0, k, *sz);
                 let (path, marks, lead_skipped, helix_skipped) = b.finish();
                 Ok(Planned {
@@ -438,7 +459,7 @@ impl Strategy for Pocket {
                 })
             }
             PocketPrep::Ready(ready) => {
-                let (pause, own_step) = tail()?;
+                let (pause, leave, own_step) = tail()?;
                 let mut b = PathBuilder::new(k, from);
                 let mut tools = ResolvedTools::main(ready.tool.clone());
                 b.tool(ToolRole::Main, ready.ctx.sz);
@@ -461,24 +482,25 @@ impl Strategy for Pocket {
                         cancel,
                     )?;
                     corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);
-                } else {
-                    let mut jobs = ready.jobs.clone();
-                    let mut fin = ready.fin.clone();
-                    run_jobs(
-                        &mut b,
-                        &ready.ctx,
-                        &mut jobs,
-                        &ready.region,
-                        &ready.zs,
-                        &[],
+                    // a wall of a drawn arc is the concentric arc (CV3c)
+                    crate::toolpath::native_arcs::apply_walls(
+                        &mut b.items,
+                        from,
+                        &input.shapes,
+                        &ready.walls,
+                        ready.ctx.kern,
                         cancel,
                     )?;
-                    finish_pass(
+                } else {
+                    run_with_finish(
                         &mut b,
                         &ready.ctx,
-                        &mut fin,
+                        ready.jobs.clone(),
+                        &ready.zs,
                         &ready.region,
-                        FinishSteps {
+                        Finish {
+                            jobs: ready.fin.clone(),
+                            leave,
                             depths: &ready.fz,
                             own: own_step,
                             op: k,
@@ -486,9 +508,19 @@ impl Strategy for Pocket {
                         cancel,
                     )?;
                     corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);
+                    let mut walls = ready.walls.clone();
                     if let Some(rp) = &ready.rest {
                         emit_rest(&mut b, k, rp, ready.ctx.sz, input.units, &mut tools, cancel)?;
+                        walls.push(rp.tool.dia / 2.0);
                     }
+                    crate::toolpath::native_arcs::apply_walls(
+                        &mut b.items,
+                        from,
+                        &input.shapes,
+                        &walls,
+                        ready.ctx.kern,
+                        cancel,
+                    )?;
                 }
                 b.pause(pause, k, ready.ctx.sz);
                 let (path, marks, lead_skipped, helix_skipped) = b.finish();

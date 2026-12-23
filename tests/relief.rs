@@ -356,6 +356,60 @@ fn a_detail_ball_finishes_only_what_the_big_one_missed() {
     assert!(r.moves.iter().any(|m| m.role == ToolRole::Detail && m.cut));
 }
 
+/// The ball follows the slopes at the cutting feed, but where it goes down its speed along Z stays within the tool's plunge feed: the
+/// finishing lines in every direction, the moves from one line to the next, and the detail lines.
+#[test]
+fn finishing_and_detail_lines_go_down_no_faster_than_the_plunge_feed() {
+    for (dir, units) in [
+        (None, Units::Metric),
+        (Some("y"), Units::Metric),
+        (Some("xy"), Units::Imperial),
+    ] {
+        let mut d = with_detail(6.0, 1.5);
+        d.ops[0].p.f_dir = dir.map(|s| s.to_string());
+        for (id, feed, plunge) in [("big_ball", 1800.0, 400.0), ("small_ball", 1000.0, 200.0)] {
+            let t = d.tools.iter_mut().find(|t| t.id == id).unwrap();
+            (t.feed, t.plunge) = (feed, plunge);
+        }
+        let out = generate(&d, units).unwrap();
+        // as the written program is read back, its rounding included
+        let r = patiocnc_core::replay::replay(&out.lines, &d);
+        for (role, feed, plunge) in [
+            (ToolRole::Main, 1800.0, 400.0),
+            (ToolRole::Detail, 1000.0, 200.0),
+        ] {
+            let (mut slowed, mut full) = (0, 0);
+            for m in r.moves.iter().filter(|m| m.cut && m.role == role) {
+                let xy = (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]);
+                let drop = m.from[2] - m.to[2];
+                // (short moves lose their slope to the rounding of the text)
+                if xy < 0.2 {
+                    continue;
+                }
+                if drop > 0.01 {
+                    let down = m.feed * drop / xy.hypot(drop);
+                    assert!(
+                        down < plunge * 1.02,
+                        "{dir:?}, {role:?}: {down:.0} mm/min down from {:?} to {:?}",
+                        m.from,
+                        m.to
+                    );
+                    slowed += usize::from(m.feed < feed * 0.9);
+                } else {
+                    // level and up: the cutting feed (to the rounding of an inch program)
+                    assert!(
+                        (m.feed - feed).abs() < 2.0,
+                        "{dir:?}, {role:?}: F{}",
+                        m.feed
+                    );
+                    full += 1;
+                }
+            }
+            assert!(slowed > 0 && full > 0, "{dir:?}, {role:?}: {slowed} {full}");
+        }
+    }
+}
+
 /// All three roles in one operation (relief roughing, finishing and detail): the generator marks each cut with its role, the replay
 /// of the text reads the same roles back with its own mapping, and the role names the tool the operation set for it.
 #[test]

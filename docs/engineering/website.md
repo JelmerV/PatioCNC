@@ -2,6 +2,33 @@
 
 Serve the repository root with `python3 -m http.server 8000 --bind 127.0.0.1` and inspect /website/, /website/gallery.html and /website/features.html. Check relative media, fonts, downloads and both banner themes. Verify canonical and social URLs and sitemap against https://jelmerv.github.io/PatioCNC/ including case. Keep the site self-contained and analytics-free. features.html summarizes [docs/features](../features.md) for visitors: update it when a claim there changes.
 
-Edit [brand sources](../../assets/brand/README.md) first. Run assets/brand/tools/export_rasters.py for icons and banners and export_webfonts.py for licensed fonts and CSS from the repository root. Gallery projects come from examples/gallery.rs and thumbnails from scripts/gallery-thumb.py. Check the [README](../../README.md), docs/images and packaging/io.github.jelmerv.patiocnc.metainfo.xml when replacing screenshots.
+Edit [brand sources](../../assets/brand/README.md) first. Run assets/brand/tools/export_rasters.py for icons and banners and export_webfonts.py for licensed fonts and CSS from the repository root. Gallery projects come from examples/gallery.rs and thumbnails from scripts/gallery-thumb.py. The assembled pictures of the two holders come from scripts/gallery-assembled/render.cjs (its first lines say how): run it again after a change to those projects. Check the [README](../../README.md), docs/images and packaging/io.github.jelmerv.patiocnc.metainfo.xml when replacing screenshots.
+
+## Project pages
+
+A showpiece has a page of its own, website/gallery/<id>.html, styled by gallery/project.css and linked from the top of gallery.html. Say on the page whether a picture is a render, the 3D preview or a photograph, and whether the piece has been machined.
+
+The star map's scripts in website/gallery/star-map/ are plain JavaScript modules without dependencies. The page and the command line (star-map.mjs) run the same code, so change it once. After a change that alters the example, from website/gallery/:
+
+```bash
+node star-map/star-map.mjs --out /tmp/star-map
+cp /tmp/star-map.patio star-map.project.json && cp /tmp/star-map.svg star-map.svg
+node --test ../../tests/star-map.test.mjs                 # the sky, the layout, and that the example is up to date
+cargo test --test integration star_map::                  # PatioCNC opens it, cuts it without findings, can edit its text
+```
+
+The project brings no machine, so the program uses the person's own. star-map-app.png is a screenshot ([scripts/shot.sh](../../scripts/shot.sh) with `PATIOCNC_STEP=export` and `PATIOCNC_PLAY=1.0`) of a copy given a 400 × 400 mm machine; on the default 300 × 200 mm machine nothing is cut. The renders (star-map-finished.jpg, star-map-close.jpg) come from [scripts/gallery-render.py](../../scripts/gallery-render.py), which shades the simulated cut. The star and font data come from [scripts/star-map-data.py](../../scripts/star-map-data.py).
+
+The iris box works the same way from website/gallery/iris-box/. Its box.mjs holds the mechanism: the sheets, the drawings, the moving lid and the renders all come from it. After a change:
+
+```bash
+node iris-box/iris-box.mjs --out /tmp/iris-box && cp /tmp/iris-box/*.patio iris-box/example/   # from website/gallery/
+node --test ../../tests/iris-box.test.mjs                 # nothing collides from closed to open, and the example is up to date
+cargo test --test integration iris_box::                  # PatioCNC opens every sheet and cuts it without findings
+```
+
+[scripts/iris-render.py](../../scripts/iris-render.py) makes its pictures (views trio, close and exploded) from the sheets' outlines and depths. The assembly steps on the page are a copy of `STEPS` in project.mjs, which a test compares. Sheet 0 is a fit test on a scrap with three plays; it is not one of `box.parts`.
+
+## Publishing
 
 Publishing requires maintainer authorization. Select GitHub Actions as Pages source and dispatch [Pages](../../.github/workflows/pages.yml) on the intended revision. It uploads website/ and serializes deployments. Verify the deployed URL before changing public homepage links. Local tests do not establish deployment.

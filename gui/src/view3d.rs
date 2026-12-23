@@ -11,7 +11,11 @@ use patiocnc_core::toolpath::{Cancel, Move, Output};
 use std::sync::Arc;
 use std::time::Duration;
 
+mod cutter;
 mod play_mesh;
+mod run_line;
+mod skip_tiles;
+use run_line::RunLine;
 
 pub const SPEEDS: [(f64, &str); 6] = [
     (1.0, "1×"),
@@ -24,13 +28,16 @@ pub const SPEEDS: [(f64, &str); 6] = [
 /// How fine the simulated stock may be: 4 million grid points (16 MB) over the part of the stock the program cuts, at most 4096 on a
 /// side (the height texture's width) and no finer than 0.05 mm. A small design on a big sheet gets fine cells, because only the area
 /// it cuts is simulated. A long program with a small cutter gets coarser cells, so that cutting all of it visits about 150 million grid
-/// points: about a second on a laptop (`perf::the_preview_of_a_busy_toolpath_keeps_a_usable_frame_time` is such a program).
-const GRID: GridLimits = GridLimits {
-    cells: 4_000_000,
-    side: 4096,
-    finest: 0.05,
-    work: 150e6,
-};
+/// points per cutting thread (four threads' worth at most): about a second on a laptop
+/// (`perf::the_preview_of_a_busy_toolpath_keeps_a_usable_frame_time` is such a program).
+fn grid_limits() -> GridLimits {
+    GridLimits {
+        cells: 4_000_000,
+        side: 4096,
+        finest: 0.05,
+        work: 150e6 * patiocnc_core::sim::cutting_threads().min(4) as f64,
+    }
+}
 
 type V3 = [f32; 3];
 fn sub(a: V3, b: V3) -> V3 {
@@ -93,6 +100,8 @@ pub struct State {
     /// Fraction to jump to after the first build (testing aid).
     /// Screenshots only (`PATIOCNC_HIDE=step`): leave out the highlight of the step the preview is at.
     pub hide_step: bool,
+    /// Screenshots only (`PATIOCNC_HIDE=checks`): leave out the markers of the toolpath checks.
+    pub hide_checks: bool,
     pub init_frac: Option<f64>,
     pub gen: u64,
     pub uploaded: Option<(u64, usize)>,
@@ -114,6 +123,8 @@ pub struct HeightUpload {
     pub n: (usize, usize),
     pub rect: [usize; 4],
     pub z: Vec<f32>,
+    /// The tiles those points reach and the highest surface in each (`skip_tiles`).
+    pub tiles: ([usize; 4], Vec<f32>),
 }
 
 /// The upload waiting for the next paint.
@@ -151,7 +162,7 @@ impl Prepared {
             out.map(|o| patiocnc_core::replay::replay(&o.lines, data))
                 .unwrap_or_default(),
         );
-        let sim = Sim::for_moves(data, &rp.moves, &hid, GRID);
+        let sim = Sim::for_moves(data, &rp.moves, &hid, grid_limits());
         let mut total = 0.0;
         let cum: Vec<_> = rp
             .moves
@@ -220,6 +231,7 @@ impl Default for State {
             speed_idx: 2,
             init_frac: None,
             hide_step: false,
+            hide_checks: false,
             gen: 0,
             uploaded: None,
             catching_up: false,
@@ -243,6 +255,8 @@ struct Cam {
     ortho: bool,
     target: V3,
     half: f32,
+    /// Where on screen the picture is.
+    view: Rect,
 }
 
 impl Cam {
@@ -279,6 +293,7 @@ impl Cam {
             ortho: s.ortho,
             target: s.target,
             half: s.dist * tanh,
+            view: rect,
         }
     }
     fn p(&self, q: V3) -> Option<Pos2> {
@@ -411,7 +426,7 @@ fn ensure_prep(app: &mut App, ctx: &egui::Context, key: PrepKey) {
             if ready.sim.advance_for(
                 &ready.rp.moves,
                 ready.rp.moves.len(),
-                Some(Duration::from_millis(20)),
+                Some(Duration::from_millis(100)),
             ) {
                 return Some(ready);
             }
@@ -1085,6 +1100,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 n,
                 rect,
                 z: sim.heights_in(rect),
+                tiles: skip_tiles::heights(sim, rect),
             });
         }
         drop(slot);
@@ -1137,7 +1153,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     };
 
     // where the tool is now and which clamps it is in the way of (the cutter, or the holder when the machine and the tool say how big it is)
-    let now = tool_now(app);
+    let now = cutter::tool_now(app);
     let contacts: Vec<(usize, patiocnc_core::checks::Part)> = match &now {
         Some(n) if app.canvas.overlays.clamps => {
             let d = app.v3_data();
@@ -1322,6 +1338,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         }
         for i in (0..app.tp.state.checks.len())
             .filter(|&i| app.tp.state.checks.part(i) == Some(app.ui.v3.part))
+            .filter(|_| !app.ui.v3.hide_checks)
         {
             let Some(f) = app.tp.state.checks.get(i) else {
                 continue;
@@ -1336,77 +1353,9 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 crate::checkui::marker(&painter, a, app.ui.check_sel == Some(i), f.kind.title());
             }
         }
-        // the cutter: it glides along the move in progress, so rapids and plunges are not shown as jumps
-        let st = &app.ui.v3;
-        if (done > 0 || st.t > 0.0) && done < o.moves.len() {
-            let m = &o.moves[done];
-            let start = if done > 0 {
-                st.cum.get(done - 1).copied().unwrap_or(0.0)
-            } else {
-                0.0
-            };
-            let f = if m.dt > 1e-12 {
-                ((st.t - start) / m.dt).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            let tip: Vec<f32> = (0..3)
-                .map(|i| (m.from[i] + (m.to[i] - m.from[i]) * f) as f32)
-                .collect();
-            // with the holder known the tool is drawn as long as it sticks out, and the holder above it
-            let holder = patiocnc_core::checks::holder_of(app.v3_data(), m.op, m.role);
-            let cutter_hit = contacts
-                .iter()
-                .any(|(_, p)| *p == patiocnc_core::checks::Part::Cutter);
-            let holder_hit = contacts
-                .iter()
-                .any(|(_, p)| *p == patiocnc_core::checks::Part::Holder);
-            if let Some(hd) = holder {
-                draw_holder(
-                    &painter,
-                    &cam,
-                    [tip[0], tip[1], tip[2] + hd.stick as f32],
-                    hd.r as f32,
-                    holder_hit || cutter_hit,
-                );
-            }
-            let up = holder.map_or(30.0, |hd| hd.stick as f32);
-            if let (Some(a), Some(b)) = (
-                cam.p([tip[0], tip[1], tip[2]]),
-                cam.p([tip[0], tip[1], tip[2] + up]),
-            ) {
-                let c = crate::theme::op_color(m.op, dark);
-                let c = if cutter_hit {
-                    Color32::from_rgb(0xe0, 0x1b, 0x24)
-                } else {
-                    c
-                };
-                // lighter while rapiding: the tool is not cutting
-                let c = if m.cut { c } else { c.gamma_multiply(0.55) };
-                // faded while the spindle is stopped (before it starts, during a pause, at the end)
-                let on = match st.spindle.partition_point(|&(i, _)| i < done) {
-                    0 => st.spindle.is_empty(),
-                    k => st.spindle[k - 1].1,
-                };
-                let c = if on { c } else { c.gamma_multiply(0.4) };
-                // a dark edge, a white halo and the operation colour: readable on wood, metal, foam and the toolpath lines
-                painter.line_segment(
-                    [a, b],
-                    Stroke::new(
-                        9.0_f32,
-                        Color32::from_black_alpha(if m.cut { 130 } else { 80 }),
-                    ),
-                );
-                painter.line_segment([a, b], Stroke::new(7.0_f32, Color32::WHITE));
-                painter.line_segment([a, b], Stroke::new(4.0_f32, c));
-                painter.circle_filled(
-                    a,
-                    7.0,
-                    Color32::from_black_alpha(if m.cut { 130 } else { 80 }),
-                );
-                painter.circle_filled(a, 6.0, Color32::WHITE);
-                painter.circle_filled(a, 4.0, c);
-            }
+        // the tool glides along the move in progress, so rapids and plunges are not shown as jumps
+        if let Some(n) = &now {
+            cutter::draw(&painter, &cam, app, sim, n, &contacts);
         }
     }
 
@@ -1429,13 +1378,6 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 .take_while(|x| x.op == m.op)
                 .find(|x| x.pass > 0)
                 .map_or(0, |x| x.pass);
-            let passes = o
-                .moves
-                .iter()
-                .filter(|x| x.op == m.op)
-                .map(|x| x.pass)
-                .max()
-                .unwrap_or(0);
             let name = app
                 .doc
                 .data()
@@ -1456,18 +1398,17 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             let cid = egui::Id::unique(("v3_pass_z", m.op, app.ui.v3.gen));
             let lows: std::sync::Arc<Vec<f64>> =
                 ui.data(|d| d.get_temp(cid)).unwrap_or_else(|| {
+                    let of_op = || o.moves.iter().filter(|x| x.op == m.op);
+                    let passes = of_op().map(|x| x.pass).max().unwrap_or(0);
                     let mut v = vec![f64::INFINITY; passes + 1];
-                    for x in o
-                        .moves
-                        .iter()
-                        .filter(|x| x.op == m.op && x.cut && x.pass > 0 && x.pass <= passes)
-                    {
+                    for x in of_op().filter(|x| x.cut && x.pass > 0) {
                         v[x.pass] = v[x.pass].min(x.from[2]).min(x.to[2]);
                     }
                     let v = std::sync::Arc::new(v);
                     ui.data_mut(|d| d.insert_temp(cid, v.clone()));
                     v
                 });
+            let passes = lows.len() - 1;
             let zof = |_op: usize, pass: usize| -> Option<f64> {
                 lows.get(pass).copied().filter(|z| z.is_finite())
             };
@@ -1919,6 +1860,24 @@ struct Cached3dToolpathMesh {
     above: Arc<egui::Mesh>,
 }
 
+impl Cam {
+    /// The ends of a move on screen, for a line up to `w` wide; `None` when the camera cannot see it or it is off the picture. Close up
+    /// most of a program is off the picture, and leaving it out keeps zooming in quick.
+    fn segment(&self, m: &Move, w: f32) -> Option<(Pos2, Pos2)> {
+        let (a, b) = (self.p(p3(m.from))?, self.p(p3(m.to))?);
+        // room for the line's width, its corners and its soft edge
+        let seen = self.view.expand(w * 4.0 + 4.0);
+        let off = a.x.max(b.x) < seen.min.x
+            || a.x.min(b.x) > seen.max.x
+            || a.y.max(b.y) < seen.min.y
+            || a.y.min(b.y) > seen.max.y;
+        (!off).then_some((a, b))
+    }
+}
+
+/// The widest line of the toolpath (the hovered operation), points.
+const WIDEST: f32 = 2.8;
+
 /// A move along the paper (not the pen going down or up).
 fn sideways(m: &Move) -> bool {
     (m.to[0] - m.from[0]).abs() + (m.to[1] - m.from[1]).abs() > 1e-9
@@ -1980,30 +1939,8 @@ fn build_3d_toolpath_mesh(
 ) -> (egui::Mesh, egui::Mesh) {
     let mut below: Option<egui::Mesh> = None;
     let mut mesh = egui::Mesh::default();
-    let mut run_path = egui::epaint::PathShape::line(Vec::with_capacity(256), Stroke::NONE);
+    let mut run = RunLine::new(style.ppp);
     let mut run_key: Option<(usize, bool)> = None;
-
-    let flush = |tess: &mut egui::epaint::Tessellator,
-                 mesh: &mut egui::Mesh,
-                 run_path: &mut egui::epaint::PathShape,
-                 key: Option<(usize, bool)>| {
-        if run_path.points.len() >= 2 {
-            if let Some((op, executed)) = key {
-                let c = crate::theme::op_color(op, style.dark);
-                let hot = style.hot_ops.get(op).copied().unwrap_or(false);
-                let (c, wd) = if hot {
-                    (c, 2.8_f32)
-                } else if executed {
-                    (c, 1.6_f32)
-                } else {
-                    (c.gamma_multiply(0.35), 1.0_f32)
-                };
-                run_path.stroke = Stroke::new(wd, c).into();
-                tess.tessellate_path(run_path, mesh);
-            }
-        }
-        run_path.points.clear();
-    };
 
     for (i, m) in o.moves.iter().enumerate() {
         // split only where a stroke in progress can go, so a program without pens builds one mesh in one growing buffer
@@ -2012,7 +1949,7 @@ fn build_3d_toolpath_mesh(
             below = Some(std::mem::take(&mut mesh));
         }
         if style.skip.get(m.op).copied().unwrap_or(false) {
-            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            run.flush(run_key, style, &mut tess, &mut mesh);
             run_key = None;
             continue;
         }
@@ -2021,8 +1958,8 @@ fn build_3d_toolpath_mesh(
             // only the moves along the paper draw, and only those the replay has passed (the one in progress is drawn per frame)
             if m.cut && sideways(m) && executed {
                 let beg = p3(m.from);
-                if let (Some(a), Some(b)) = (cam.p(beg), cam.p(p3(m.to))) {
-                    let w = ink_w(cam, beg, dia);
+                let w = ink_w(cam, beg, dia);
+                if let Some((a, b)) = cam.segment(m, w) {
                     tess.tessellate_line_segment([a, b], Stroke::new(w, ink_col), &mut mesh);
                     tess.tessellate_circle(
                         egui::epaint::CircleShape::filled(b, w / 2.0, ink_col),
@@ -2032,16 +1969,16 @@ fn build_3d_toolpath_mesh(
             }
             // what is drawn is shown as ink, not as a coloured toolpath line over it; what is still to come stays a faint line
             if m.cut && executed {
-                flush(&mut tess, &mut mesh, &mut run_path, run_key);
+                run.flush(run_key, style, &mut tess, &mut mesh);
                 run_key = None;
                 continue;
             }
         }
         if !m.cut {
-            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            run.flush(run_key, style, &mut tess, &mut mesh);
             run_key = None;
             if style.show_rapids {
-                if let (Some(a), Some(b)) = (cam.p(p3(m.from)), cam.p(p3(m.to))) {
+                if let Some((a, b)) = cam.segment(m, WIDEST) {
                     let grey = rapid_grey(executed);
                     tess.tessellate_line_segment([a, b], Stroke::new(1.0_f32, grey), &mut mesh);
                 }
@@ -2049,25 +1986,22 @@ fn build_3d_toolpath_mesh(
             continue;
         }
         if !style.show_toolpath {
-            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            run.flush(run_key, style, &mut tess, &mut mesh);
             run_key = None;
             continue;
         }
         let key = (m.op, executed);
         if run_key != Some(key) {
-            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            run.flush(run_key, style, &mut tess, &mut mesh);
             run_key = Some(key);
         }
-        let (Some(a), Some(b)) = (cam.p(p3(m.from)), cam.p(p3(m.to))) else {
-            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+        let Some((a, b)) = cam.segment(m, WIDEST) else {
+            run.flush(run_key, style, &mut tess, &mut mesh);
             continue;
         };
-        if run_path.points.is_empty() {
-            run_path.points.push(a);
-        }
-        run_path.points.push(b);
+        run.push(a, b);
     }
-    flush(&mut tess, &mut mesh, &mut run_path, run_key);
+    run.flush(run_key, style, &mut tess, &mut mesh);
     match below {
         Some(below) => (below, mesh),
         None => (mesh, egui::Mesh::default()),
@@ -2084,6 +2018,9 @@ pub struct GlRes {
     vao: Option<glow::VertexArray>,
     tex: Option<glow::Texture>,
     dims: (usize, usize),
+    /// The highest surface per tile of the grid (`skip_tiles`).
+    tiles: Option<glow::Texture>,
+    tile_dims: (usize, usize),
     tried: bool,
     pub ok: bool,
 }
@@ -2112,7 +2049,7 @@ pub struct Uniforms {
 const VS: &str = "void main(){ vec2 p = vec2(float(gl_VertexID & 1) * 2.0 - 1.0, float(gl_VertexID >> 1) * 2.0 - 1.0); gl_Position = vec4(p, 0.0, 1.0); }";
 
 const FS: &str = r#"
-uniform sampler2D u_h;
+uniform sampler2D u_h, u_top;
 uniform vec3 u_eye, u_f, u_r, u_u;
 uniform vec2 u_org, u_res, u_o;
 uniform float u_tanh, u_cell, u_ortho;
@@ -2127,6 +2064,18 @@ float H(vec2 p) {
     vec2 q = clamp(p, vec2(0.0), u_box.xy);
     vec2 g = (q - u_o) / u_cell; vec2 f = floor(g); vec2 a = g - f; int i = int(f.x), j = int(f.y);
     return mix(mix(Hc(i, j), Hc(i + 1, j), a.x), mix(Hc(i, j + 1), Hc(i + 1, j + 1), a.x), a.y);
+}
+// how far along the ray `p + d * s` nothing can be hit: to the edge of the tile `p` is in, or down to the highest surface in it
+float clear_run(vec3 p, vec3 d) {
+    vec2 g = (p.xy - u_o) / u_cell;
+    if (g.x < 0.0 || g.y < 0.0 || g.x >= float(u_n.x - 1) || g.y >= float(u_n.y - 1)) return 0.0;
+    vec2 tile = floor(g / TILE);
+    float top = texelFetch(u_top, ivec2(tile), 0).r;
+    if (p.z <= top) return 0.0;
+    vec2 lo = (tile * TILE - g) * u_cell, hi = lo + TILE * u_cell;
+    vec2 e = vec2(d.x > 0.0 ? hi.x : lo.x, d.y > 0.0 ? hi.y : lo.y) / (d.xy + vec2(1e-9));
+    float s = min(abs(e.x), abs(e.y));
+    return d.z < 0.0 ? min(s, (top - p.z) / d.z) : s;
 }
 const vec3 L = vec3(-0.45, -0.55, 0.75) / 1.0;
 
@@ -2176,7 +2125,8 @@ vec4 shade(vec2 pix) {
             float base = max(u_cell * 0.6, px * 0.5);
             // grow step gently with step count and guarantee the loop reaches `tout` even when zoomed in on a fine grid
             float st = max(base * (1.0 + float(i) * 0.004), span / 2000.0);
-            t += st;
+            // open space over a pocket's floor is crossed a tile at a time
+            t += max(st, clear_run(p, d));
             bool last = false;
             if (t > tout) { t = tout; last = true; }
             p = ro + d * t;
@@ -2218,12 +2168,19 @@ vec4 shade(vec2 pix) {
 void main() {
     vec2 pix = gl_FragCoord.xy - u_org;
     vec2 offs[4] = vec2[4](vec2(-0.125, -0.375), vec2(0.375, -0.125), vec2(0.125, 0.375), vec2(-0.375, 0.125));
-    vec4 acc = vec4(0.0);
-    for (int s = 0; s < 4; s++) {
-        vec4 r = shade(pix + offs[s]);
-        acc += vec4(r.rgb * r.a, r.a);
+    vec4 r0 = shade(pix + offs[0]), r2 = shade(pix + offs[2]);
+    r0.rgb *= r0.a; r2.rgb *= r2.a;
+    vec4 acc = r0 + r2;
+    // the other two samples only where there is an edge to smooth: these two differ, or the pixels next to this one do
+    vec4 diff = max(abs(r0 - r2), 0.4 * fwidth(acc));
+    if (max(max(diff.r, diff.g), max(diff.b, diff.a)) > 0.02) {
+        for (int s = 1; s < 4; s += 2) {
+            vec4 r = shade(pix + offs[s]);
+            acc += vec4(r.rgb * r.a, r.a);
+        }
+        acc *= 0.5;
     }
-    acc *= 0.25;
+    acc *= 0.5;
     if (acc.a <= 0.0) discard;
     o = vec4(min(acc.rgb, vec3(1.0)), acc.a);
 }
@@ -2243,6 +2200,7 @@ fn build(
                 ""
             }
         );
+        let head = format!("{head}#define TILE {}.0\n", skip_tiles::TILE);
         let mk = |kind: u32, src: &str| -> Result<glow::Shader, String> {
             let s = gl.create_shader(kind)?;
             gl.shader_source(s, &format!("{head}{src}"));
@@ -2288,6 +2246,7 @@ pub fn warm_gl(ui: &Ui, app: &App) -> bool {
                 n: (1, 1),
                 rect: [0, 0, 0, 0],
                 z: vec![0.0],
+                tiles: ([0; 4], vec![0.0]),
             }));
             let u = Uniforms {
                 eye: [2.0, 0.5, 0.0],
@@ -2333,6 +2292,85 @@ fn compile(r: &mut GlRes, gl: &glow::Context) {
     }
 }
 
+/// Values for part of a grid: the size of the whole grid, the rectangle they fill (`[x0, y0, x1, y1]`, inclusive), and the values row
+/// by row.
+type GridPart<'a> = ((usize, usize), [usize; 4], &'a [f32]);
+
+/// Binds a texture of one float per point to `unit` (made on first use), after writing the points of `up` to it.
+fn bind_grid(
+    gl: &glow::Context,
+    unit: u32,
+    tex: &mut Option<glow::Texture>,
+    dims: &mut (usize, usize),
+    up: Option<GridPart>,
+) {
+    unsafe {
+        gl.active_texture(unit);
+        if tex.is_none() {
+            *tex = gl.create_texture().ok();
+        }
+        gl.bind_texture(glow::TEXTURE_2D, *tex);
+        let Some(((nx, ny), [x0, y0, x1, y1], z)) = up else {
+            return;
+        };
+        let valid =
+            x0 <= x1 && y0 <= y1 && x1 < nx && y1 < ny && z.len() == (x1 + 1 - x0) * (y1 + 1 - y0);
+        let whole = valid && x0 == 0 && y0 == 0 && x1 + 1 == nx && y1 + 1 == ny;
+        if *dims != (nx, ny) {
+            // a grid of a new size: the whole grid directly when we have it, otherwise zeros first
+            let zero;
+            let all = if whole {
+                z
+            } else {
+                zero = vec![0.0_f32; nx * ny];
+                &zero
+            };
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::R32F as i32,
+                nx as i32,
+                ny as i32,
+                0,
+                glow::RED,
+                glow::FLOAT,
+                glow::PixelUnpackData::Slice(Some(as_bytes(all))),
+            );
+            for (name, value) in [
+                (glow::TEXTURE_MIN_FILTER, glow::NEAREST),
+                (glow::TEXTURE_MAG_FILTER, glow::NEAREST),
+                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+            ] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+            }
+            *dims = (nx, ny);
+            if whole {
+                return;
+            }
+        }
+        if valid {
+            gl.tex_sub_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                x0 as i32,
+                y0 as i32,
+                (x1 + 1 - x0) as i32,
+                (y1 + 1 - y0) as i32,
+                glow::RED,
+                glow::FLOAT,
+                glow::PixelUnpackData::Slice(Some(as_bytes(z))),
+            );
+        }
+    }
+}
+
+/// The floats as the bytes OpenGL reads.
+fn as_bytes(z: &[f32]) -> &[u8] {
+    // any bit pattern is a valid byte, and the bytes of the slice live as long as it does
+    unsafe { std::slice::from_raw_parts(z.as_ptr() as *const u8, std::mem::size_of_val(z)) }
+}
+
 fn draw_gl(
     res: &std::sync::Mutex<GlRes>,
     pending: &PendingHeightmap,
@@ -2347,92 +2385,18 @@ fn draw_gl(
         return;
     }
     unsafe {
-        gl.active_texture(glow::TEXTURE1);
-        if r.tex.is_none() {
-            r.tex = gl.create_texture().ok();
-        }
-        gl.bind_texture(glow::TEXTURE_2D, r.tex);
-        if let Some(up) = pending.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let (nx, ny) = up.n;
-            let [x0, y0, x1, y1] = up.rect;
-            let valid = x0 <= x1
-                && y0 <= y1
-                && x1 < nx
-                && y1 < ny
-                && up.z.len() == (x1 + 1 - x0) * (y1 + 1 - y0);
-            let whole = valid && x0 == 0 && y0 == 0 && x1 + 1 == nx && y1 + 1 == ny;
-            let mut uploaded_all = false;
-            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
-            if r.dims != (nx, ny) {
-                // a grid of a new size: upload the whole grid directly when we have it, otherwise zero-init first
-                if whole {
-                    let bytes =
-                        std::slice::from_raw_parts(up.z.as_ptr() as *const u8, up.z.len() * 4);
-                    gl.tex_image_2d(
-                        glow::TEXTURE_2D,
-                        0,
-                        glow::R32F as i32,
-                        nx as i32,
-                        ny as i32,
-                        0,
-                        glow::RED,
-                        glow::FLOAT,
-                        glow::PixelUnpackData::Slice(Some(bytes)),
-                    );
-                    uploaded_all = true;
-                } else {
-                    let zero = vec![0.0_f32; nx * ny];
-                    let bytes =
-                        std::slice::from_raw_parts(zero.as_ptr() as *const u8, zero.len() * 4);
-                    gl.tex_image_2d(
-                        glow::TEXTURE_2D,
-                        0,
-                        glow::R32F as i32,
-                        nx as i32,
-                        ny as i32,
-                        0,
-                        glow::RED,
-                        glow::FLOAT,
-                        glow::PixelUnpackData::Slice(Some(bytes)),
-                    );
-                }
-                gl.tex_parameter_i32(
-                    glow::TEXTURE_2D,
-                    glow::TEXTURE_MIN_FILTER,
-                    glow::NEAREST as i32,
-                );
-                gl.tex_parameter_i32(
-                    glow::TEXTURE_2D,
-                    glow::TEXTURE_MAG_FILTER,
-                    glow::NEAREST as i32,
-                );
-                gl.tex_parameter_i32(
-                    glow::TEXTURE_2D,
-                    glow::TEXTURE_WRAP_S,
-                    glow::CLAMP_TO_EDGE as i32,
-                );
-                gl.tex_parameter_i32(
-                    glow::TEXTURE_2D,
-                    glow::TEXTURE_WRAP_T,
-                    glow::CLAMP_TO_EDGE as i32,
-                );
-                r.dims = (nx, ny);
-            }
-            if valid && !uploaded_all {
-                let bytes = std::slice::from_raw_parts(up.z.as_ptr() as *const u8, up.z.len() * 4);
-                gl.tex_sub_image_2d(
-                    glow::TEXTURE_2D,
-                    0,
-                    x0 as i32,
-                    y0 as i32,
-                    (x1 + 1 - x0) as i32,
-                    (y1 + 1 - y0) as i32,
-                    glow::RED,
-                    glow::FLOAT,
-                    glow::PixelUnpackData::Slice(Some(bytes)),
-                );
-            }
-        }
+        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+        let up = pending.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let (heights, tiles) = match &up {
+            Some(u) => (
+                Some((u.n, u.rect, &u.z[..])),
+                Some((skip_tiles::count(u.n), u.tiles.0, &u.tiles.1[..])),
+            ),
+            None => (None, None),
+        };
+        let r = &mut *r;
+        bind_grid(gl, glow::TEXTURE2, &mut r.tiles, &mut r.tile_dims, tiles);
+        bind_grid(gl, glow::TEXTURE1, &mut r.tex, &mut r.dims, heights);
         if r.dims == (0, 0) {
             gl.active_texture(glow::TEXTURE0);
             return;
@@ -2445,6 +2409,7 @@ fn draw_gl(
         gl.use_program(Some(prog));
         let loc = |n: &str| gl.get_uniform_location(prog, n);
         gl.uniform_1_i32(loc("u_h").as_ref(), 1);
+        gl.uniform_1_i32(loc("u_top").as_ref(), 2);
         gl.uniform_3_f32_slice(loc("u_eye").as_ref(), &u.eye);
         gl.uniform_3_f32_slice(loc("u_f").as_ref(), &u.f);
         gl.uniform_3_f32_slice(loc("u_r").as_ref(), &u.r);
@@ -2479,84 +2444,46 @@ fn draw_gl(
     }
 }
 
-/// The tool tip's place now: the move in progress, at the point the cutter has got to.
-struct ToolNow {
-    op: usize,
-    role: patiocnc_core::role::ToolRole,
-    tip: [f64; 3],
-}
-
-fn tool_now(app: &App) -> Option<ToolNow> {
-    let (st, o) = (&app.ui.v3, &*app.ui.v3.rp);
-    let done = st.sim.as_ref()?.done;
-    if !(done > 0 || st.t > 0.0) || done >= o.moves.len() {
-        return None;
-    }
-    let m = &o.moves[done];
-    let start = if done > 0 {
-        st.cum.get(done - 1).copied().unwrap_or(0.0)
-    } else {
-        0.0
-    };
-    let f = if m.dt > 1e-12 {
-        ((st.t - start) / m.dt).clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    let tip = [0, 1, 2].map(|i| m.from[i] + (m.to[i] - m.from[i]) * f);
-    Some(ToolNow {
-        op: m.op,
-        role: m.role,
-        tip,
-    })
-}
-
-/// The tool holder as a short cylinder whose underside is at `base`: translucent sides, a ring at each end. Red when it is in the way.
-fn draw_holder(painter: &egui::Painter, cam: &Cam, base: [f32; 3], r: f32, hit: bool) {
-    const N: usize = 28;
-    let height = (r * 2.0).clamp(12.0, 40.0);
-    let ring = |z: f32| -> Vec<Option<Pos2>> {
-        (0..N)
-            .map(|i| {
-                let a = i as f32 / N as f32 * std::f32::consts::TAU;
-                cam.p([base[0] + r * a.cos(), base[1] + r * a.sin(), z])
-            })
-            .collect()
-    };
-    let (lo, hi) = (ring(base[2]), ring(base[2] + height));
-    let (fill, edge) = if hit {
-        (
-            Color32::from_rgba_unmultiplied(0xe0, 0x1b, 0x24, 70),
-            Color32::from_rgb(0xe0, 0x1b, 0x24),
-        )
-    } else {
-        (
-            Color32::from_rgba_unmultiplied(130, 135, 150, 55),
-            Color32::from_rgba_unmultiplied(90, 95, 110, 210),
-        )
-    };
-    for i in 0..N {
-        let j = (i + 1) % N;
-        if let (Some(a), Some(b), Some(c), Some(d)) = (lo[i], lo[j], hi[j], hi[i]) {
-            painter.add(Shape::convex_polygon(vec![a, b, c, d], fill, Stroke::NONE));
-        }
-    }
-    for pts in [&lo, &hi] {
-        let v: Vec<Pos2> = pts.iter().flatten().copied().collect();
-        if v.len() == N {
-            painter.add(Shape::closed_line(v, Stroke::new(1.4_f32, edge)));
-        }
-    }
-    for i in (0..N).step_by(N / 4) {
-        if let (Some(a), Some(b)) = (lo[i], hi[i]) {
-            painter.line_segment([a, b], Stroke::new(1.0_f32, edge));
-        }
-    }
-}
-
 #[cfg(test)]
 mod camera_tests {
     use super::*;
+
+    /// Close up, the moves off the picture are left out of the toolpath's mesh; every move that reaches into it stays.
+    #[test]
+    fn only_moves_off_the_picture_are_left_out() {
+        let o = toolpath_mesh_tests::big_replay(3_000);
+        let rect = Rect::from_min_size(Pos2::new(40.0, 30.0), Vec2::new(900.0, 700.0));
+        let (mut kept, mut left) = (0, 0);
+        for ortho in [false, true] {
+            let st = State {
+                dist: 40.0,
+                ortho,
+                ..Default::default()
+            };
+            let cam = Cam::new(&st, rect);
+            for m in &o.moves {
+                let (Some(a), Some(b)) = (cam.p(p3(m.from)), cam.p(p3(m.to))) else {
+                    assert!(cam.segment(m, WIDEST).is_none());
+                    continue;
+                };
+                let inside = (0..=20).any(|k| rect.contains(a.lerp(b, k as f32 / 20.0)));
+                match cam.segment(m, WIDEST) {
+                    Some(s) => {
+                        assert_eq!(s, (a, b));
+                        kept += usize::from(inside);
+                    }
+                    None => {
+                        assert!(!inside, "{a:?} to {b:?} is on the picture");
+                        left += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            kept > 50 && left > 50,
+            "both happen: {kept} kept, {left} left out"
+        );
+    }
 
     #[test]
     fn zoom_keeps_the_projected_point_under_the_cursor() {
@@ -3250,7 +3177,7 @@ mod toolpath_mesh_tests {
             mv([10.0, 10.0, 5.0], [10.0, 10.0, 0.0], true, 0),
         ];
         let mut p = [10.0, 10.0, 0.0];
-        for k in 0..12 {
+        for k in 1..=12 {
             let q = [
                 10.0 + 4.0 * (k as f64 * 0.7).cos() * k as f64,
                 10.0 + 3.0 * k as f64,
@@ -3263,7 +3190,7 @@ mod toolpath_mesh_tests {
         m.push(mv([p[0], p[1], 5.0], [-20.0, -20.0, 5.0], false, 1));
         let mut p = [-20.0, -20.0, -1.0];
         m.push(mv([-20.0, -20.0, 5.0], p, true, 1));
-        for k in 0..10 {
+        for k in 1..=10 {
             let q = [-20.0 + (k % 3) as f64 * 6.0, -20.0 + k as f64 * 2.0, -1.0];
             m.push(mv(p, q, true, 1));
             p = q;
@@ -3297,7 +3224,9 @@ mod toolpath_mesh_tests {
                     } else {
                         (c.gamma_multiply(0.35), 1.0_f32)
                     };
-                    out.push(Shape::line(std::mem::take(run), Stroke::new(wd, c)));
+                    // drawn from fewer points since, by a rule with a test of its own
+                    let run = run_line::tests::run_of(run);
+                    out.push(Shape::line(run, Stroke::new(wd, c)));
                 }
             }
             run.clear();

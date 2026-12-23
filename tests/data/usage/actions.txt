@@ -39,6 +39,7 @@ SkipCut
 ToolSelect
 ToolNode
 ToolLine
+ToolPath
 ToolRect
 ToolEllipse
 ToolPolygon
@@ -67,6 +68,14 @@ Combine
 Fingers
 FitJoints
 Clean
+CurveLines
+CurveArcs
+CurveCubics
+CurveCorner
+CurveSmooth
+CurveReverse
+CurveOpenClose
+CurveToPolyline
 GenBox
 GenRelief
 Surface

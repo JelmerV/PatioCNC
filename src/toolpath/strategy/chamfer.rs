@@ -15,7 +15,8 @@
 //! The strategy reads only its `OpInput`, so it does not look at clamps or other shapes (decision C1 of the CAM plan).
 use super::super::dressup::corner_slow;
 use super::super::oppath::{Cancel, GenError, PathBuilder};
-use super::super::plan::{apply_starts, mk_jobs_cancel, run_jobs, start_points, Job, OpCtx};
+use super::super::plan::{apply_starts, mk_jobs_cancel, start_points, Job, OpCtx};
+use super::super::runs::run_jobs;
 use super::super::{num, to_fixed, ToolGeo};
 use super::{
     jobs_bytes, no_toolpath_note, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned,
@@ -184,6 +185,7 @@ struct ChamferReady {
     jobs: Vec<Job>,
     region: Vec<Path>,
     zs: Vec<f64>,
+    offset: f64,
 }
 
 enum ChamferPrep {
@@ -330,6 +332,7 @@ impl Strategy for Chamfer {
                 jobs,
                 region: setup.region,
                 zs,
+                offset: c.offset,
             })),
             bytes,
         ))
@@ -368,24 +371,25 @@ impl Strategy for Chamfer {
             &ready.geo,
             input.units,
         ));
-        let mut jobs = ready.jobs.clone();
-        let guard: Vec<Path> = jobs
-            .iter()
-            .filter(|j| j.is_guard())
-            .map(|j| j.p.clone())
-            .collect();
         run_jobs(
             &mut b,
             &ready.ctx,
-            &mut jobs,
+            ready.jobs.clone(),
             &ready.region,
             &ready.zs,
-            &guard,
             cancel,
         )?;
         b.pause(op.common.pause.as_deref(), k, ready.ctx.sz);
         let (mut path, marks, lead_skipped, helix_skipped) = b.finish();
         corner_slow::apply(&mut path, ready.ctx.dia * 0.75, ready.ctx.slow);
+        crate::toolpath::native_arcs::apply_walls(
+            &mut path.items,
+            from,
+            &input.shapes,
+            &[ready.offset],
+            ready.ctx.kern,
+            cancel,
+        )?;
         Ok(Planned {
             path,
             tools: ResolvedTools::main(ready.tool.clone()),

@@ -1,11 +1,12 @@
 //! Profile (outside, inside, on line) and shared wall-finishing job construction and emission.
 use super::super::dressup::{corner_relief, corner_slow, Role};
-use super::super::geom::{off, S};
+use super::super::geom::S;
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{
-    apply_starts, assign_manual_tabs, finish_pass, mk_jobs_cancel, no_toolpath_reason, run_jobs,
-    start_points, tabs_on_size, FinishSteps, Job, OpCtx,
+    apply_starts, assign_manual_tabs, mk_jobs_cancel, no_toolpath_reason, start_points,
+    tabs_on_size, Job, OpCtx,
 };
+use super::super::runs::{run_stages, run_with_finish, Finish, Stage};
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{
     jobs_bytes, no_toolpath_note, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned,
@@ -34,6 +35,8 @@ struct ProfileReady {
     open: Vec<Path>,
     zs: Vec<f64>,
     fz: Vec<f64>,
+    /// The offset distances of the walls ([`wall_dists`]).
+    walls: Vec<f64>,
 }
 
 struct NoToolpathInfo {
@@ -47,6 +50,35 @@ enum ProfilePrep {
     Empty,
     NoToolpath(Box<NoToolpathInfo>),
     Ready(Box<ProfileReady>),
+}
+
+/// The tool's radius at the wall: narrower than the tool when a ball or arc tool does not reach its full width.
+fn wall_r(geo: &ToolGeo, rr: f64, depth: f64) -> f64 {
+    if matches!(geo.shape, ShapeKind::Ball | ShapeKind::Arc) && depth < geo.z_full {
+        geo.r_at(depth)
+    } else {
+        rr
+    }
+}
+
+/// The distances (mm) a Profile or Pocket offsets its shapes by for its walls, for [`native_arcs::apply_walls`]: the tool's
+/// radius at each depth when the walls follow a tapered tool pass by pass (`by_pass`; no finishing stock applies then), else
+/// the wall radius and, with stock left on the walls, that plus the stock.
+pub(super) fn wall_dists(
+    wall: &WallSettings,
+    geo: &ToolGeo,
+    rr: f64,
+    depth: f64,
+    by_pass: bool,
+    zs: &[f64],
+) -> Vec<f64> {
+    if by_pass {
+        return zs.iter().map(|&z| geo.r_at(-z)).collect();
+    }
+    let rm = wall_r(geo, rr, depth);
+    let mut v = vec![rm];
+    v.extend(wall.finish.as_ref().map(|f| rm + f.leave));
+    v
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -70,11 +102,7 @@ pub(super) fn prepare_jobs(
     cancel: &Cancel,
 ) -> Result<(Vec<Job>, Vec<Job>), GenError> {
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
-    let rm = if matches!(geo.shape, ShapeKind::Ball | ShapeKind::Arc) && depth < geo.z_full {
-        geo.r_at(depth)
-    } else {
-        rr
-    };
+    let rm = wall_r(geo, rr, depth);
     if rm < rr - 1e-6 && kind != OpKind::Online {
         notes.push(
             Note::signed(tr_f(
@@ -104,7 +132,8 @@ pub(super) fn prepare_jobs(
             );
         } else {
             fin = if kind == OpKind::Pocket {
-                off(region, -rm * S)
+                super::super::geom::Kernel::of(ctx.kern)
+                    .off(region, -rm * S)
                     .into_iter()
                     .map(|p| Job {
                         p,
@@ -157,7 +186,8 @@ pub(super) fn emit_by_pass(
     zs: &[f64],
     cancel: &Cancel,
 ) -> Result<(), GenError> {
-    for &z in zs {
+    let mut stages = Vec::with_capacity(zs.len());
+    for z in zs {
         let r = geo.r_at(-z);
         // each pass offsets the shapes again for the tool's width at its depth
         let mut jb = mk_jobs_cancel(ctx, region, closed, open, r, cancel)?;
@@ -168,14 +198,9 @@ pub(super) fn emit_by_pass(
                 }
             }
         }
-        let guard: Vec<Path> = jb
-            .iter()
-            .filter(|j| j.is_guard())
-            .map(|j| j.p.clone())
-            .collect();
-        run_jobs(b, ctx, &mut jb, region, &[z], &guard, cancel)?;
+        stages.push(Stage::new(jb, std::slice::from_ref(z), region, r));
     }
-    Ok(())
+    run_stages(b, ctx, stages, cancel)
 }
 
 impl Strategy for Profile {
@@ -275,6 +300,14 @@ impl Strategy for Profile {
         Ok(Prepared::new(
             notes,
             ProfilePrep::Ready(Box::new(ProfileReady {
+                walls: wall_dists(
+                    &ps.wall,
+                    &setup.geo,
+                    setup.rr,
+                    setup.depth,
+                    by_pass,
+                    &setup.zs,
+                ),
                 kind,
                 tool: setup.tool,
                 geo: setup.geo,
@@ -352,29 +385,19 @@ impl Strategy for Profile {
         } else {
             let mut jobs = ready.jobs.clone();
             let mut fin = ready.fin.clone();
-            let guard: Vec<Path> = jobs
-                .iter()
-                .filter(|j| j.is_guard())
-                .map(|j| j.p.clone())
-                .collect();
             tabs_on_size(&mut b, &ready.ctx, &mut jobs, &mut fin);
-            run_jobs(
+            let finish = ps.wall.finish.as_ref();
+            run_with_finish(
                 &mut b,
                 &ready.ctx,
-                &mut jobs,
-                &ready.region,
+                jobs,
                 &ready.zs,
-                &guard,
-                cancel,
-            )?;
-            finish_pass(
-                &mut b,
-                &ready.ctx,
-                &mut fin,
                 &ready.region,
-                FinishSteps {
+                Finish {
+                    jobs: fin,
+                    leave: finish.map_or(0.0, |f| f.leave),
                     depths: &ready.fz,
-                    own: ps.wall.finish.as_ref().is_some_and(|f| f.step.is_some()),
+                    own: finish.is_some_and(|f| f.step.is_some()),
                     op: k,
                 },
                 cancel,
@@ -383,6 +406,21 @@ impl Strategy for Profile {
         b.pause(op.common.pause.as_deref(), k, ready.ctx.sz);
         let (mut path, marks, lead_skipped, helix_skipped) = b.finish();
         corner_slow::apply(&mut path, ready.ctx.dia * 0.75, ready.ctx.slow);
+        if ready.kind == OpKind::Online {
+            // on the line the tool centre follows the drawing: its arcs are cut as the arcs they are (after the corner
+            // slowdown, whose changed feeds end a run)
+            crate::toolpath::native_arcs::apply(&mut path, from, &input.shapes, cancel)?;
+        } else {
+            // a compensated wall of a drawn arc is the concentric arc (CV3c)
+            crate::toolpath::native_arcs::apply_walls(
+                &mut path.items,
+                from,
+                &input.shapes,
+                &ready.walls,
+                ready.ctx.kern,
+                cancel,
+            )?;
+        }
         Ok(Planned {
             path,
             tools: ResolvedTools::main(ready.tool.clone()),

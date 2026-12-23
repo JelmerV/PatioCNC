@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iris box for a CNC router: make your own – PatioCNC gallery</title>
+<meta name="description" content="A round wooden box whose lid opens like an iris: twist the ring and the blades slide apart. Set the size in your browser and download every sheet as a PatioCNC project and an SVG.">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="../favicon-48.png" sizes="48x48">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="canonical" href="https://jelmerv.github.io/PatioCNC/gallery/iris-box.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Iris box: twist the lid and wooden blades open">
+<meta property="og:description" content="Set the size, turn the lid on the page, and download every sheet as a PatioCNC project and an SVG.">
+<meta property="og:url" content="https://jelmerv.github.io/PatioCNC/gallery/iris-box.html">
+<meta property="og:image" content="https://jelmerv.github.io/PatioCNC/gallery/iris-box.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../patiocnc.css">
+<link rel="stylesheet" href="project.css">
+<script type="module" src="iris-box/page.mjs"></script>
+</head>
+<body>
+<header class="wrap">
+  <p class="home"><a href="../">PatioCNC</a> / <a href="../gallery.html">Gallery</a></p>
+  <h1>Iris box</h1>
+  <p class="lead">Twist the ring and the wooden blades slide apart, from a closed star to a round opening. There is no hinge and no spring, only wood, wax and brass pins. Turn it below, set your own size, and download every sheet.</p>
+</header>
+
+<main class="wrap">
+  <figure>
+    <img src="iris-box.jpg" alt="Three round walnut boxes with maple blades in the lid: closed, half open and fully open" width="1600" height="896">
+    <figcaption>A computer render, built from the cut sheets of the example. It has not been machined yet.</figcaption>
+  </figure>
+
+  <h2>Make yours</h2>
+  <p id="no-generator">The generator needs JavaScript, and the page opened from a web server (not as a file). Without it, download the sheets of the example (<a href="iris-box/example/0-fit-test.patio" download>fit test</a>, <a href="iris-box/example/1-base.patio" download>base</a>, <a href="iris-box/example/2-wall.patio" download>wall ring</a>, <a href="iris-box/example/3-track.patio" download>track plate</a>, <a href="iris-box/example/4-ring.patio" download>twist ring</a>, <a href="iris-box/example/5-cover.patio" download>cover ring</a>, <a href="iris-box/example/6-blades.patio" download>blades and runners</a>) or use the script below.</p>
+  <div id="generator" class="maker" hidden>
+    <form id="make" autocomplete="off">
+      <div class="fields">
+        <label>Opening, mm <input name="opening" type="number" min="50" max="160" step="1"></label>
+        <label>Blades <select name="blades"><option>6</option><option>8</option><option>10</option></select></label>
+        <label class="wide">Height <select name="walls"><option value="1">Low: one wall ring</option><option value="2">Normal: two wall rings</option><option value="3">High: three wall rings</option><option value="4">Very high: four wall rings</option></select></label>
+        <label>Body wood, mm <input name="thick" type="number" min="15" max="24" step="0.1"></label>
+        <label>Ring wood, mm <input name="ring" type="number" min="10" max="15" step="0.1"></label>
+        <label>Thin wood, mm <input name="thin" type="number" min="4" max="8" step="0.1"></label>
+        <label>Brass rod, mm <input name="pin" type="number" min="3.5" max="6" step="0.05"></label>
+        <label class="wide">Play in the grooves and slots, mm <input name="play" type="number" min="0.1" max="0.8" step="0.05"></label>
+      </div>
+      <p class="note" style="margin-top:12px">The thin wood is for the base, the blades and the cover. Measure your wood: the depths follow from it. Everything is worked out in your browser, and nothing you type is sent anywhere.</p>
+      <h3>What you need</h3>
+      <ul id="list" class="note"></ul>
+    </form>
+    <div class="show">
+      <div id="preview" class="preview iris" role="img" aria-label="The lid from above"></div>
+      <div class="turn">
+        <button type="button" class="btn" id="twist">Twist</button>
+        <input type="range" id="open" min="0" max="1000" value="0" aria-label="How far the lid is open">
+        <label><input type="checkbox" id="inside"> Look inside</label>
+      </div>
+      <p class="problem" id="problem" role="alert"></p>
+      <div class="cta"><button type="button" class="btn primary" id="get-all">Download all sheets (ZIP)</button> <button type="button" class="btn" id="get-fit">Only the fit test</button></div>
+      <p class="note" id="facts"></p>
+    </div>
+  </div>
+
+  <h2>How it works</h2>
+  <div class="pair">
+    <figure>
+      <img src="iris-box-close.jpg" alt="Close view of the half-open lid: eight wedge-shaped blades around an eight-sided opening, with brass pins in the slots of the ring" width="1600" height="992" loading="lazy">
+      <figcaption>Render: half open.</figcaption>
+    </figure>
+    <figure>
+      <img src="iris-box-exploded.jpg" alt="The layers of the box pulled apart: base, two wall rings, track plate, runners and blades, twist ring, cover ring and screws" width="1200" height="1560" loading="lazy">
+      <figcaption>Render: base, wall rings, track plate, runners, blades with their pins, twist ring and cover.</figcaption>
+    </figure>
+  </div>
+  <p>The blades of a camera overlap and bend. Wood does not, so here the blades lie side by side in one layer. Each one is a wedge, and slides straight along the edge of its neighbour: closed they meet in the middle, and as they slide they leave a growing polygon.</p>
+  <p>Under every blade a small runner slides in a straight groove, which keeps the blade from twisting. On top a brass pin stands in a short slot of the ring. Turn the ring, and the slots push all the pins along at once.</p>
+  <div class="scroll"><table>
+    <tr><th>Sheet</th><th>Wood</th><th>Operations</th><th>Tools</th></tr>
+    <tr><td>Fit test, first</td><td>6 mm light, a scrap</td><td>Drill, bore, pocket, profile outside</td><td>3 mm, 6 mm</td></tr>
+    <tr><td>Base</td><td>6 mm light</td><td>Profile outside</td><td>6 mm</td></tr>
+    <tr><td>Wall ring, twice</td><td>18 mm dark</td><td>Profile inside and outside</td><td>6 mm</td></tr>
+    <tr><td>Track plate</td><td>18 mm dark</td><td>Pocket for the recess and the grooves, profile inside and outside</td><td>6 mm</td></tr>
+    <tr><td>Twist ring</td><td>12 mm dark</td><td>Pocket for the slots and the lip, profile inside and outside</td><td>3 mm, 6 mm</td></tr>
+    <tr><td>Cover ring</td><td>6 mm light</td><td>Drill, profile inside and outside</td><td>3 mm, 6 mm</td></tr>
+    <tr><td>Blades and runners</td><td>6 mm light</td><td>Bore, profile, pocket</td><td>3 mm, 6 mm</td></tr>
+  </table></div>
+  <p style="margin-top:14px">All the tools are flat end mills (the 3 mm one needs a cutting edge of at least 12 mm), and every part is cut from one side. The example box is 165 mm across with an opening of 80 mm; its largest sheet is 246 × 189 mm, so it fits a 300 × 200 mm machine. PatioCNC estimates about two hours of cutting for the whole box.</p>
+
+  <h2>Putting it together</h2>
+  <ol class="steps">
+    <li>Cut the fit test first, from a scrap of the thin wood. Press a pin through a runner into the seat: it should go in with light pressure. Slide the other runner along the grooves, and a pin along the slots. Take the smallest play that moves freely, set it as the play, and make the sheets with it.</li>
+    <li>Cut all the sheets. The blades are cut face down, so the seats for the runners are on top. Sand off the tabs, but leave the straight edges of the blades straight.</li>
+    <li>Glue the base, the 2 wall rings and the track plate (grooves up) on top of each other. Line up the insides, then sand the outside flush.</li>
+    <li>Glue a runner into the seat of every blade, with the pin through both to line them up. The pin ends flush with the bottom of the runner. Wipe off every drop of glue around the runner.</li>
+    <li>Wax the grooves, the runners, the edges and both faces of the blades. Lay the blades in with their runners in the grooves and push them to the middle: they close to a star.</li>
+    <li>Lower the twist ring over the pins. It must turn by hand now; if not, find the tight blade and take a little off its edges.</li>
+    <li>Put the cover ring on, drill 1.8 mm pilot holes through its four holes and screw it down. Do not glue it: that way the lid can come apart again.</li>
+  </ol>
+  <p class="note">The motion was checked by calculation, from closed to open, for boxes of many sizes: the blades and runners never touch where they should not, and the cuts give no warnings in PatioCNC. A real box adds wood that moves and cuts that are not perfect. So start with the fit test, use dry, stable wood for the blades, and change the play if the lid is stiff or loose.</p>
+
+  <h2>Run it yourself</h2>
+  <p>The page is a small set of scripts, and the same code runs on the command line with <a href="https://nodejs.org">Node</a> 18.3 or newer. There is nothing to install: get the <a href="https://github.com/JelmerV/PatioCNC/tree/main/website/gallery/iris-box">iris-box folder</a> and run</p>
+<pre><code>node iris-box.mjs --opening 60 --blades 10 --thin 5.8 --out small-box</code></pre>
+  <p>It writes a <code>.patio</code> project for every sheet, and SVG files in real millimetres with one group per operation for any other program. <code>--help</code> lists the options. The mechanism is in <a href="iris-box/box.mjs">box.mjs</a>.</p>
+</main>
+
+<footer class="wrap">
+  <a href="../">PatioCNC</a>
+  <a href="../gallery.html">Gallery</a>
+  <a href="https://github.com/JelmerV/PatioCNC/releases">Download</a>
+  <a href="https://github.com/JelmerV/PatioCNC">Source on GitHub</a>
+</footer>
+</body>
+</html>

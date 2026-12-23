@@ -614,11 +614,53 @@ impl PriorSweepIndex {
     }
 }
 
-/// For a G-code line that is a G2/G3 arc (a move with I/J words), how far `replay`'s chords of it
-/// may lie from the real arc (mm): replay's chord sagitta (pieces of at most `step` radians, as
+/// A G2/G3 line's circle as the text gives it (centre from I/J, start and end radius) and the slack of replay's chords of it.
+struct ArcLine {
+    c: [f64; 2],
+    r0: f64,
+    r1: f64,
+    slack: f64,
+}
+
+/// The pieces of one replay chord `a -> b` of an arc line, laid on the arc itself every `0.002` mm of sagitta at most, and the
+/// slack of those pieces: the true arc stands within it, so prior evidence need not give up replay's 0.01 mm chord slack
+/// (CV4b: a roughing arc of radius 65 mm followed by linear deeper passes read 0.017 mm of extra engagement from it alone).
+fn arc_pieces(a: [f64; 3], b: [f64; 3], arc: &ArcLine) -> (Vec<[f64; 3]>, f64) {
+    let (c, r) = (arc.c, arc.r0.max(arc.r1));
+    let (a0, a1) = (
+        (a[1] - c[1]).atan2(a[0] - c[0]),
+        (b[1] - c[1]).atan2(b[0] - c[0]),
+    );
+    let mut da = a1 - a0;
+    if da > std::f64::consts::PI {
+        da -= std::f64::consts::TAU;
+    } else if da < -std::f64::consts::PI {
+        da += std::f64::consts::TAU;
+    }
+    let step = 2.0 * (1.0 - 0.002 / r).clamp(-1.0, 1.0).acos();
+    let n = ((da.abs() / step.max(1e-6)).ceil() as usize).clamp(1, 4096);
+    let ra = (a[0] - c[0]).hypot(a[1] - c[1]);
+    let rb = (b[0] - c[0]).hypot(b[1] - c[1]);
+    let pts = (0..=n)
+        .map(|k| {
+            let f = k as f64 / n as f64;
+            let (ang, rr) = (a0 + da * f, ra + (rb - ra) * f);
+            [
+                c[0] + rr * ang.cos(),
+                c[1] + rr * ang.sin(),
+                a[2] + (b[2] - a[2]) * f,
+            ]
+        })
+        .collect();
+    let sag = r * (1.0 - (0.5 * da.abs() / n as f64).cos());
+    (pts, sag + (arc.r1 - arc.r0).abs() + 1e-6)
+}
+
+/// For a G-code line that is a G2/G3 arc (a move with I/J words), its circle and how far `replay`'s
+/// chords of it may lie from the real arc (mm): replay's chord sagitta (pieces of at most `step` radians, as
 /// `replay::replay` cuts them) plus the start/end radius mismatch the controller blends in.
 /// `None` for any other line. Independent of the generator: it reads only the text.
-fn arc_line_slack(line: &str, ku: f64, start_mm: [f64; 2], end_mm: [f64; 2]) -> Option<f64> {
+fn arc_line(line: &str, ku: f64, start_mm: [f64; 2], end_mm: [f64; 2]) -> Option<ArcLine> {
     let code = line.split(';').next().unwrap_or("");
     let mut out = String::new();
     let mut depth = 0;
@@ -651,7 +693,12 @@ fn arc_line_slack(line: &str, ku: f64, start_mm: [f64; 2], end_mm: [f64; 2]) -> 
         0.5
     }
     .clamp(0.02, 0.5);
-    Some(r0 * (1.0 - (0.5 * step).cos()) + (r1 - r0).abs() + 1e-6)
+    Some(ArcLine {
+        c,
+        r0,
+        r1,
+        slack: r0 * (1.0 - (0.5 * step).cos()) + (r1 - r0).abs() + 1e-6,
+    })
 }
 
 /// Independently verifies replayed G-code for a sharp V-carve operation:
@@ -785,7 +832,7 @@ fn evaluate_sharp_vcarve_lines(
 
     for (mi, mv) in rep.moves.iter().enumerate() {
         // Pieces of a G2/G3 arc: replay's chords may lie up to `slack` from the real arc.
-        let slack = rep
+        let arc = rep
             .info
             .get(mi)
             .and_then(|inf| lines.get(inf.line))
@@ -802,9 +849,9 @@ fn evaluate_sharp_vcarve_lines(
                     .last()
                     .unwrap_or(mi);
                 let (st, en) = (rep.moves[first].from, rep.moves[last].to);
-                arc_line_slack(l, ku, [st[0], st[1]], [en[0], en[1]])
-            })
-            .unwrap_or(0.0);
+                arc_line(l, ku, [st[0], st[1]], [en[0], en[1]])
+            });
+        let slack = arc.as_ref().map_or(0.0, |a| a.slack);
         // Independent clamp, holder-vs-clamp, holder-vs-stock, and machine XY/Z checks on EVERY move.
         let body_r = if mv.role == ToolRole::Second {
             m_body_r
@@ -1087,10 +1134,17 @@ fn evaluate_sharp_vcarve_lines(
                     mv.role != ToolRole::Second,
                 ));
             } else {
-                if mv.role != ToolRole::Second {
-                    prior_vbit.push(SweptSeg::with_slack(mv.from, mv.to, tool, slack));
+                // an arc's piece is recorded as the arc itself, finely, so its evidence keeps only that fine slack
+                let (pieces, piece_slack) = match &arc {
+                    Some(a) => arc_pieces(mv.from, mv.to, a),
+                    None => (vec![mv.from, mv.to], 0.0),
+                };
+                for w in pieces.windows(2) {
+                    if mv.role != ToolRole::Second {
+                        prior_vbit.push(SweptSeg::with_slack(w[0], w[1], tool, piece_slack));
+                    }
+                    prior.push(SweptSeg::with_slack(w[0], w[1], tool, piece_slack));
                 }
-                prior.push(SweptSeg::with_slack(mv.from, mv.to, tool, slack));
             }
         }
         prev_was_cut = true;
@@ -1779,7 +1833,9 @@ fn oracle_mixed_width_two_lobes_and_tree_safety_baseline() {
         ("asymmetric_tree", fixture_asymmetric_tree(2.0), 0.12),
         ("mixed_width_0_to_6", fixture_mixed_width_0_to_6(), 0.12),
         ("two_deep_lobes", fixture_two_deep_lobes(), 0.12),
-        ("diamond", fixture_diamond(), 0.12),
+        // the floor's accepted bound at 90 degrees, cusp + 0.01 mm: its worst point is 0.1223 on a 0.1 mm grid, whichever
+        // way the floor is cleared; this 0.8 mm grid sees it or not by where the passes run
+        ("diamond", fixture_diamond(), 0.13),
         ("acute_star", fixture_acute_star(), 0.16),
         ("island_and_nested", fixture_island_and_nested(), 0.16),
         ("dense_polygon_text", fixture_dense_polygon_text(), 0.24),
@@ -3260,8 +3316,11 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     //    measured on this geometry: 34,241 lines (arcs) / 39,588 lines (noarcs) in Phase 5.
     //    Note: `oval-sign.project.json` has `machine: None` (no machine selected), so missing-machine
     //    safety conservatively falls back to full safe-Z retracts on unconfigured projects while still
-    //    cutting commands significantly; once a machine is configured, Phase 6 cuts >=22% (noarcs)
-    //    and >=25% (arcs) with zero check hazards.
+    //    cutting commands significantly; once a machine is configured, Phase 6 cut >=22% (noarcs)
+    //    and >=18% (arcs) before CV4b, >=15% and >=11% since, with zero check hazards.
+    //    CV4b's passes along the floor's slivers (the maintainer accepted their cost on 20 December 2026) add about 15 % to
+    //    this sign's commands, which the bounds below make room for: unconfigured 29 686 -> 33 127, configured 28 660 ->
+    //    33 095, arcs 25 703 -> 30 206.
     let oval_raw = std::fs::read_to_string("tests/data/oval_sign_phase5.project.json").unwrap();
     let mut oval_proj = patiocnc_core::load_project(&oval_raw).unwrap().data;
     // the cut-out's 3 mm end mill goes 15 mm deep; the fixture sets no cutting length, which the checks ask about past three
@@ -3286,7 +3345,7 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     );
     let oval_unconfigured_cmds = count_cmds(&out_oval_unconfigured);
     assert!(
-        oval_unconfigured_cmds <= 33_000,
+        oval_unconfigured_cmds <= 33_800,
         "oval-sign (unconfigured machine, full-retract fallback) must still drop well below Phase 5 (39588), got {oval_unconfigured_cmds}"
     );
     let mut oval_configured = oval_proj.clone();
@@ -3295,8 +3354,8 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     assert!(patiocnc_core::checks::run(&oval_configured, &out_oval).is_empty());
     let oval_cmds = count_cmds(&out_oval);
     assert!(
-        oval_cmds <= (39_588.0 * 0.78) as usize,
-        "oval-sign (configured machine, noarcs) exported commands must drop >=22% vs Phase 5 (39588), got {oval_cmds}"
+        oval_cmds <= (39_588.0 * 0.85) as usize,
+        "oval-sign (configured machine, noarcs) exported commands must drop >=15% vs Phase 5 (39588), got {oval_cmds}"
     );
     let mut oval_arcs = oval_configured.clone();
     patiocnc_core::machines::set_prop(
@@ -3308,8 +3367,8 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     assert!(patiocnc_core::checks::run(&oval_arcs, &out_oval_arcs).is_empty());
     let oval_arc_cmds = count_cmds(&out_oval_arcs);
     assert!(
-        oval_arc_cmds <= (34_241.0 * 0.82) as usize,
-        "oval-sign (configured machine, arcs, with narrow-angle 30 deg scaling & arc guard) exported commands must drop >=18% vs Phase 5 (34241), got {oval_arc_cmds}"
+        oval_arc_cmds <= (34_241.0 * 0.89) as usize,
+        "oval-sign (configured machine, arcs, with narrow-angle 30 deg scaling & arc guard) exported commands must drop >=11% vs Phase 5 (34241), got {oval_arc_cmds}"
     );
 
     // 2. Dense near-collinear curved lettering (240-gon smooth curves, arcs disabled):

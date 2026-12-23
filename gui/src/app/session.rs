@@ -130,6 +130,9 @@ impl App {
         self.canvas.solo_op = None;
         self.canvas.drag = Drag::None;
         self.canvas.poly.clear();
+        self.canvas.pen.clear();
+        self.canvas.leave_node_edit();
+        self.canvas.tab_edit = None;
         self.doc.clear_dirty();
         self.canvas.fit_pending = true;
         // a toolpath still being worked out belongs to the project that was open before: cancel and forget it, and its results
@@ -297,11 +300,8 @@ impl App {
         }
         if self.ui.theme_checked.elapsed().as_secs() >= 3 && self.ui.theme_job.is_none() {
             self.ui.theme_checked = std::time::Instant::now();
-            self.ui.theme_job = Some(crate::jobs::Job::spawn(
-                ctx,
-                "theme",
-                crate::theme::read_desktop,
-            ));
+            self.ui.theme_job =
+                Some(crate::jobs::Job::spawn(ctx, "theme", crate::theme::read_desktop).routine());
         }
         let busy = ctx.input(|i| i.pointer.any_down());
         if !busy {

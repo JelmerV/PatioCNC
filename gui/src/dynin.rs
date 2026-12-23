@@ -1,7 +1,10 @@
-//! Typed input while drawing: start typing a number with the Line, Rectangle or Ellipse tool and a small
-//! panel takes the exact values (position, length and angle, or width and height).
+//! Typed input while drawing: start typing a number with the Line, Path, Rectangle or Ellipse tool and a small
+//! panel takes the exact values (position, length and angle, or width and height). The Path tool takes them as the Line
+//! tool does: its first node, then each next node by length and angle from the last (a corner, or with O an arc's
+//! through-point and then its end, `PenInput::place`).
 use crate::app::{App, Mode};
 use eframe::egui::{self, Key, Modifiers, Vec2};
+use patiocnc_core::curve::pen;
 use patiocnc_core::i18n::tr;
 use patiocnc_core::shapes;
 
@@ -27,11 +30,29 @@ pub struct DynIn {
     pub focus: bool,
     /// The size field is a diameter, not a radius.
     pub diam: bool,
+    /// The lengths are in inches (the unit shown), not mm.
+    pub inch: bool,
     /// Where the panel hangs, near the pointer where it was when typing began.
     pub pos: egui::Pos2,
 }
 
 impl DynIn {
+    /// Whether field `k` is an angle (degrees); the others are lengths.
+    fn is_angle(&self, k: usize) -> bool {
+        matches!((self.kind, k), (Kind::Segment, 1) | (Kind::Radial, 3))
+    }
+    /// The number in field `k`: mm, or degrees for an angle; `None` when it is empty or cannot be read.
+    fn value(&self, k: usize) -> Option<f64> {
+        let (s, unit) = (self.vals.get(k)?, if self.inch { 25.4 } else { 1.0 });
+        match self.is_angle(k) {
+            true => num(s),
+            false => crate::widgets::parse_length(s, unit).map(|x| x * unit),
+        }
+    }
+    /// The first field with something in it that is not a number: it must not count as empty.
+    fn unreadable(&self) -> Option<usize> {
+        (0..self.vals.len()).find(|&k| !self.vals[k].trim().is_empty() && self.value(k).is_none())
+    }
     fn labels(&self) -> &'static [&'static str] {
         match self.kind {
             Kind::Start => &["X", "Y"],
@@ -58,7 +79,9 @@ fn num(s: &str) -> Option<f64> {
     }
 }
 
-/// What the typed values mean right now. Empty fields follow the pointer; at least one value must be typed.
+/// What the typed values mean right now, in mm and radians: a length is in the unit shown, or in the one typed after it
+/// (`1/4"`, `6 mm`), as in every length field. Empty fields follow the pointer; at least one value must be typed,
+/// and every typed one must be a number.
 pub enum Out {
     Point([f64; 2]),
     Box([f64; 2], [f64; 2]),
@@ -74,8 +97,8 @@ pub fn evaluate(
     hover: [f64; 2],
     zero: (f64, f64),
 ) -> Option<Out> {
-    let v: Vec<Option<f64>> = d.vals.iter().map(|s| num(s)).collect();
-    if v.iter().all(|x| x.is_none()) {
+    let v: Vec<Option<f64>> = (0..d.vals.len()).map(|k| d.value(k)).collect();
+    if v.iter().all(|x| x.is_none()) || d.unreadable().is_some() {
         return None;
     }
     match d.kind {
@@ -137,6 +160,24 @@ pub fn evaluate(
     }
 }
 
+/// The point a typed length and angle start from: the Line tool's last point, the Path tool's last node.
+fn last_point(app: &App) -> Option<[f64; 2]> {
+    match app.canvas.mode {
+        Mode::Path => app.canvas.pen.nodes.last().map(|n| n.p),
+        _ => app.canvas.poly.last().copied(),
+    }
+}
+
+/// The circle an ellipse in the square box `a`–`b` is: its centre and radius (an exact native circle is drawn for it).
+fn square_circle(a: [f64; 2], b: [f64; 2]) -> Option<([f64; 2], f64)> {
+    shapes::box_is_square(a, b).then(|| {
+        (
+            [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0],
+            (b[0] - a[0]).abs() / 2.0,
+        )
+    })
+}
+
 /// What Enter would add, as outlines for the preview (world mm): one polyline per outline or mark.
 pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[f64; 2]>>> {
     let d = app.canvas.dyn_in.as_ref()?;
@@ -163,14 +204,20 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
             .flat_map(|b| cross([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]))
             .collect()
     };
-    match evaluate(d, app.canvas.poly.last().copied(), hover, zero)? {
+    match evaluate(d, last_point(app), hover, zero)? {
         Out::Point(p) if app.canvas.mode == Mode::Point => Some(cross(p)),
+        // the path with the node Enter would place, as the tool's own preview makes it
+        Out::Point(p) if app.canvas.mode == Mode::Path => {
+            let live = app.canvas.pen.next_node(p);
+            let c = pen::with_live(&app.canvas.pen.nodes, Some(live)).ok()?;
+            Some(vec![crate::canvas::on_screen(&c, app.canvas.scale)])
+        }
         Out::Point(p) => {
             let mut v: Vec<[f64; 2]> = app.canvas.poly.clone();
             v.push(p);
             Some(vec![v])
         }
-        Out::Circle(c, r) => Some(vec![closed(shapes::new_circle(c, r, None))]),
+        Out::Circle(c, r) => shapes::circle_shape(c, r).map(|l| vec![closed(l)]),
         Out::Radial(c, r, ang) if app.canvas.mode == Mode::Polygon => {
             let inner = if app.canvas.shapes.poly_star {
                 Some(app.canvas.shapes.poly_inner / 100.0)
@@ -204,7 +251,10 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
         ))),
         Out::Box(a, b) => {
             let l = if app.canvas.mode == Mode::Ellipse {
-                shapes::new_ellipse(a, b, None)
+                // a square box makes the exact circle the commit adds
+                square_circle(a, b)
+                    .and_then(|(c, r)| shapes::circle_shape(c, r))
+                    .unwrap_or_else(|| shapes::new_ellipse(a, b, None))
             } else {
                 shapes::new_rect(a, b, app.canvas.shapes.rectangle_radius(), None)
             };
@@ -237,8 +287,9 @@ pub fn drive(
 ) {
     let usable = matches!(
         app.canvas.mode,
-        Mode::Line | Mode::Rect | Mode::Ellipse | Mode::Polygon | Mode::Point
+        Mode::Line | Mode::Path | Mode::Rect | Mode::Ellipse | Mode::Polygon | Mode::Point
     ) && app.canvas.tab_edit.is_none()
+        && app.canvas.pen.drag.is_none()
         && app.canvas.node_edit.is_none()
         && matches!(app.canvas.drag, crate::app::Drag::None);
     if !usable {
@@ -249,6 +300,8 @@ pub fn drive(
     let want = match app.canvas.mode {
         Mode::Line if app.canvas.poly.is_empty() => Kind::Start,
         Mode::Line => Kind::Segment,
+        Mode::Path if app.canvas.pen.is_empty() => Kind::Start,
+        Mode::Path => Kind::Segment,
         Mode::Ellipse if app.canvas.shapes.circle_mode => Kind::Circle,
         Mode::Polygon => Kind::Radial,
         Mode::Point if app.canvas.shapes.point_ring => Kind::Radial,
@@ -298,6 +351,7 @@ pub fn drive(
             active: 0,
             focus: true,
             diam: app.canvas.shapes.circle_diam,
+            inch: app.ui.disp_in,
             pos: at,
         });
     }
@@ -321,6 +375,8 @@ pub fn drive(
     let Some(mut d) = app.canvas.dyn_in.clone() else {
         return;
     };
+    // the unit named beside the fields is the one they are read in, also when it is switched while the panel is open
+    d.inch = app.ui.disp_in;
     if tab {
         d.active = (d.active + 1) % d.vals.len();
         d.focus = true;
@@ -388,8 +444,9 @@ pub fn drive(
                                 if r.has_focus() {
                                     d.active = k;
                                 }
-                                let unit = match (d.kind, k) {
-                                    (Kind::Segment, 1) | (Kind::Radial, 3) => "°",
+                                let unit = match (d.is_angle(k), d.inch) {
+                                    (true, _) => "°",
+                                    (_, true) => "in",
                                     _ => "mm",
                                 };
                                 ui.weak(unit);
@@ -407,11 +464,15 @@ pub fn drive(
         });
     d.focus = false;
     if enter {
-        let res = hover.and_then(|h| evaluate(&d, app.canvas.poly.last().copied(), h, zero));
+        let res = hover.and_then(|h| evaluate(&d, last_point(app), h, zero));
         match res {
             Some(Out::Point(p)) if app.canvas.mode == Mode::Point => {
                 let op = None;
                 add_points(app, vec![shapes::new_point(p, op)]);
+                app.canvas.dyn_in = None;
+            }
+            Some(Out::Point(p)) if app.canvas.mode == Mode::Path => {
+                app.canvas.pen.place(p);
                 app.canvas.dyn_in = None;
             }
             Some(Out::Point(p)) => {
@@ -466,8 +527,15 @@ pub fn drive(
                 app.canvas.dyn_in = None;
             }
             Some(Out::Circle(c, r)) => {
-                let op = None;
-                app.add_loop(shapes::new_circle(c, r, op));
+                app.add_circle(c, r);
+                app.canvas.dyn_in = None;
+            }
+            Some(Out::Box(a, b))
+                if app.canvas.mode == Mode::Ellipse && square_circle(a, b).is_some() =>
+            {
+                if let Some((c, r)) = square_circle(a, b) {
+                    app.add_circle(c, r);
+                }
                 app.canvas.dyn_in = None;
             }
             Some(Out::Box(a, b)) => {
@@ -480,7 +548,13 @@ pub fn drive(
                 app.add_loop(l);
                 app.canvas.dyn_in = None;
             }
-            None => app.canvas.dyn_in = Some(d),
+            None => {
+                // nothing is added: back to the field that cannot be read
+                if let Some(k) = d.unreadable() {
+                    (d.active, d.focus) = (k, true);
+                }
+                app.canvas.dyn_in = Some(d);
+            }
         }
         return;
     }
@@ -498,6 +572,7 @@ mod tests {
             active: 0,
             focus: false,
             diam: false,
+            inch: false,
             pos: egui::Pos2::ZERO,
         }
     }
@@ -539,6 +614,66 @@ mod tests {
         };
         assert!((p[0] - 12.5).abs() < 1e-9);
         assert!(evaluate(&d(Kind::Segment, &["", ""]), last, [0.0, 0.0], (0.0, 0.0)).is_none());
+    }
+
+    #[test]
+    fn lengths_are_read_in_the_unit_shown_and_angles_are_not() {
+        let inch = |kind, v: &[&str]| DynIn {
+            inch: true,
+            ..d(kind, v)
+        };
+        let point = |d: &DynIn, last| match evaluate(d, last, [0.0, 0.0], (100.0, 50.0)) {
+            Some(Out::Point(p)) => p,
+            _ => panic!("a point"),
+        };
+        let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9;
+        // the XY zero is in mm, the typed values in inches: decimals, fractions, and a unit typed after the number
+        let p = point(&inch(Kind::Start, &["1.5", "1/4"]), None);
+        assert!(near(p, [100.0 + 38.1, 50.0 + 6.35]), "{p:?}");
+        let p = point(&inch(Kind::Start, &["10 mm", "-1"]), None);
+        assert!(near(p, [110.0, 50.0 - 25.4]), "{p:?}");
+        // 2 in at 90 degrees
+        let p = point(&inch(Kind::Segment, &["2", "90"]), Some([10.0, 10.0]));
+        assert!(near(p, [10.0, 60.8]), "{p:?}");
+        let Some(Out::Radial(_, r, a)) = evaluate(
+            &inch(Kind::Radial, &["", "", "1", "30"]),
+            None,
+            [3.0, 4.0],
+            (0.0, 0.0),
+        ) else {
+            panic!()
+        };
+        assert!((r - 25.4).abs() < 1e-9 && (a - 30.0_f64.to_radians()).abs() < 1e-12);
+        // in mm a value typed with an inch mark is inches too
+        let p = point(&d(Kind::Start, &["1/2\"", "3"]), None);
+        assert!(near(p, [112.7, 53.0]), "{p:?}");
+    }
+
+    #[test]
+    fn a_value_that_cannot_be_read_does_not_count_as_empty() {
+        // it once followed the pointer, as an empty field does
+        let bad = [
+            (Kind::Start, vec!["12x", "3"], 0),
+            (Kind::Start, vec!["12", "3 mmm"], 1),
+            (Kind::Segment, vec!["20", "9o"], 1),
+            (Kind::Radial, vec!["1..2", "", "5", ""], 0),
+            (Kind::Box, vec!["", "4,,", "10", "10"], 1),
+        ];
+        for (kind, v, field) in bad {
+            let d = d(kind, &v);
+            assert!(
+                evaluate(&d, Some([0.0, 0.0]), [7.0, 8.0], (0.0, 0.0)).is_none(),
+                "{v:?}"
+            );
+            assert_eq!(d.unreadable(), Some(field), "{v:?}");
+        }
+        // a space is as good as nothing typed
+        let d = d(Kind::Start, &["12", " "]);
+        assert_eq!(d.unreadable(), None);
+        let Some(Out::Point(p)) = evaluate(&d, None, [7.0, 8.0], (0.0, 0.0)) else {
+            panic!()
+        };
+        assert_eq!(p, [12.0, 8.0]);
     }
 
     #[test]

@@ -11,7 +11,7 @@ pub(super) fn paint(f: &OverlayFrame) {
     let c = f.to_s(m.p);
     let st = Stroke::new(2.0_f32, th.shape_selected());
     match m.kind {
-        crate::osnap::Kind::Corner | crate::osnap::Kind::Stock => {
+        crate::osnap::Kind::Corner | crate::osnap::Kind::Stock | crate::osnap::Kind::Node => {
             painter.rect_stroke(
                 Rect::from_center_size(c, Vec2::splat(11.0)),
                 0.0,
@@ -19,7 +19,7 @@ pub(super) fn paint(f: &OverlayFrame) {
                 egui::StrokeKind::Middle,
             );
         }
-        crate::osnap::Kind::Midpoint => {
+        crate::osnap::Kind::Midpoint | crate::osnap::Kind::Quadrant => {
             painter.add(egui::Shape::closed_line(
                 vec![
                     c + Vec2::new(0.0, -6.0),

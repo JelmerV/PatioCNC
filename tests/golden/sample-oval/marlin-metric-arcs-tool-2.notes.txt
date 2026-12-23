@@ -1,2 +1,2 @@
 Op 2: Effective V-carve depth limit: 1 mm.
-144 arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.
+187 arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.

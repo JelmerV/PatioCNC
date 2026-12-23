@@ -8,7 +8,7 @@
 #   -t THEME    light or dark (default light)
 #   -c X,Y,W,H  keep only this part of the screen (default: the whole window)
 #   -s SECONDS  how long to wait before the picture (default 10; toolpath checks need up to 60)
-#   -e VAR=VAL  an extra PATIOCNC_* setting, e.g. -e PATIOCNC_STEP=export (can be repeated; see docs/testing.md)
+#   -e VAR=VAL  an extra PATIOCNC_* setting, e.g. -e PATIOCNC_STEP=export (can be repeated; see docs/screenshots.md)
 #   -b BINARY   the program (default $CARGO_TARGET_DIR/debug/patiocnc, else target/debug/patiocnc)
 #
 # Exits 1 and writes no picture if the program dies before the picture is taken, or if the whole screen is one colour

@@ -143,7 +143,7 @@ impl App {
         let groups: [(&str, &[usize]); 4] = [
             (tr("Cut"), &[0, 1, 3, 4, 5]),
             (tr("V-carve"), &[2, 6, 10]),
-            (tr("Relief"), &[8, 9]),
+            (tr("3D relief"), &[8, 9]),
             (tr("Draw"), &[7]),
         ];
         let mut result = None;

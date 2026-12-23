@@ -8,12 +8,15 @@ See [contributor workflows and skills](../AGENTS.md). Start with the [product](p
 | [`windows.md`](windows.md) | The Windows installer: what it installs, how to remove it, that it is unsigned, how it is built | Windows users, maintainers |
 | [`controllers.md`](controllers.md) | What Smoothieware and Duet / RepRapFirmware expect, the gaps against the post manifest, and future golden cases; a research page, nothing run on hardware | post authors |
 | [`posts/authoring.md`](posts/authoring.md) | Writing a post package: the manifest keys, templates, `--check-post` | post authors |
-| [`testing.md`](testing.md) | The tests, the golden files, screenshots with `scripts/shot.sh` | contributors |
+| [`reference/cli-json.md`](reference/cli-json.md) | `patio-gcode inspect` and `validate`: the JSON report's fields, codes and exit statuses | script and agent authors |
+| [`testing.md`](testing.md) | The tests and the golden files | contributors |
+| [`screenshots.md`](screenshots.md) | Screenshots without a screen: `scripts/shot.sh`, the sweep and every screenshot switch | contributors |
 | [`engineering/rust-standards.md`](engineering/rust-standards.md) | Rust engineering standards: formatting, visibility, error handling, safety, dependencies | contributors |
 | [`engineering/testing-and-performance.md`](engineering/testing-and-performance.md) | Verification gates, golden immutability, reproducible benchmarks, PR evidence checklist | contributors |
 | [`engineering/interface.md`](engineering/interface.md) | Interface standards: the permanent visual, layout, interaction and CAM rules for the desktop app, and where their values live | contributors |
 | [`engineering/usage-reports.md`](engineering/usage-reports.md) | Reading usage bundles people send: `patio-gcode usage`, the reports and what they answer | maintainers |
 | [`engineering/sprint.md`](engineering/sprint.md) | Autonomous sprint integration branches, review record format, `check-sprint.py`, resumability and runtime adapters | contributors, maintainers |
+| [`engineering/lessons.md`](engineering/lessons.md), [`engineering/lessons-native-curves.md`](engineering/lessons-native-curves.md) | What the sprints taught that the code and plans do not say: pitfalls, measurements, open items, process | contributors |
 | [`translating.md`](translating.md) | Adding or fixing a language | translators |
 | [`flatpak.md`](flatpak.md) | The Flatpak: what it contains, the sandbox, how to build it by hand | users, maintainers |
 | [`arm64.md`](arm64.md) | Running on a 64-bit Raspberry Pi: what was tried, what is unknown, the options for shipping an ARM64 build | contributors, maintainers |
@@ -22,6 +25,17 @@ See [contributor workflows and skills](../AGENTS.md). Start with the [product](p
 The [static website](../website/index.html) can be deployed manually by [Pages](../.github/workflows/pages.yml). See [publishing](engineering/website.md).
 
 ## History
+
+Sprint logs are working records. When a sprint has merged, its lasting lessons go to the [lessons pages](engineering/lessons.md), its
+decisions stay in its plan, and the logs leave the tree. The logs of the sprints up to native curves (CAM foundations, diagnostics,
+verification, Ext 6, Chamfer, the workspace audit, foundations and editor, native curves) are in the
+[tree at 01a5ea8](https://github.com/JelmerV/PatioCNC/tree/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog):
+
+```sh
+git fetch --depth=1 origin 01a5ea807eddd4b05d5a471d344f3b2041995732
+git ls-tree -r --name-only 01a5ea807eddd4b05d5a471d344f3b2041995732 docs/devlog
+```
+
 
 [Pre-migration tree](https://github.com/JelmerV/PatioCNC/tree/687b9fd7bc12af22955f4b18b79ab21db092ee7c/docs/devlog) including original specs, decisions and logs. The current plans are self-contained; open the archive only for background. From any clone, shallow ones included:
 

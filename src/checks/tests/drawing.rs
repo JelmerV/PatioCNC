@@ -62,6 +62,55 @@ fn each_kind_is_found() {
     assert!(f[0].msg.contains("Operation 1"), "{}", f[0].msg);
 }
 
+/// A relief and a photo cut a model or a picture: they have no shapes to miss (the app said there was nothing to cut).
+#[test]
+fn an_operation_that_cuts_a_model_is_not_reported_empty() {
+    for (kind, empty) in [
+        (OpKind::Relief, false),
+        (OpKind::Photo, false),
+        (OpKind::Pocket, true),
+    ] {
+        let mut d = project();
+        d.loops.clear();
+        d.ops.truncate(1);
+        d.ops[0].p.kind = kind;
+        let want = if empty {
+            vec![Kind::EmptyOperation]
+        } else {
+            vec![]
+        };
+        assert_eq!(kinds(&d), want, "{kind:?}");
+    }
+}
+
+/// A plug on a separate piece is drawn beside the stock on purpose; it is held to its own piece.
+#[test]
+fn a_plug_on_its_own_piece_is_held_to_that_piece() {
+    let mut d = crate::shapes::blank_project().data;
+    d.loops.push(crate::shapes::new_rect(
+        [30.0, 40.0],
+        [50.0, 50.0],
+        0.0,
+        None,
+    ));
+    crate::ids::normalize(&mut d);
+    let sel = [d.loops[0].id].into_iter().collect();
+    crate::shapes::add_operation(&mut d, &sel, OpKind::Inlay);
+    let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
+    let piece = crate::pieces::default_piece(&d.stock);
+    crate::shapes::put_plug_on_piece(&mut d, pocket, plug, Some(piece));
+    let k = d.loops.iter().position(|l| l.uses_operation(plug)).unwrap();
+    assert!(d.loops[k].pts[0] as f64 > d.stock.w * S, "beside the stock");
+    assert_eq!(kinds(&d), []);
+
+    // off its piece, it is reported; so is a shape there that is not the plug
+    let mut off = d.clone();
+    crate::shapes::translate(&mut off.loops[k], 0.0, -200.0);
+    assert_eq!(shapes_outside_stock(&off), [k]);
+    d.loops[k].set_operation(Some(pocket));
+    assert_eq!(shapes_outside_stock(&d), [k]);
+}
+
 /// A flute and a pen follow an open line, so the drawing check does not call it skipped (it said a fluted open line was);
 /// the same line in a pocket is skipped and reported.
 #[test]

@@ -115,11 +115,11 @@ fn the_level_sweep_equals_stamping_the_cutter_all_along_the_stretch() {
         let mut a = Sim::new(&d, 60_000);
         let mut b = Sim::new(&d, 60_000);
         let (p0, p1) = ([10.0, 12.0], [42.0, 25.0]);
-        a.stamp_level(0, p0, p1, z);
+        a.band().stamp_level(0, p0, p1, z);
         let n = 3000;
         for i in 0..=n {
             let f = i as f64 / n as f64;
-            b.stamp(
+            b.band().stamp(
                 0,
                 p0[0] + (p1[0] - p0[0]) * f,
                 p0[1] + (p1[1] - p0[1]) * f,
@@ -150,7 +150,7 @@ fn a_wall_stands_at_the_cutter_rim_even_on_a_coarse_grid() {
     for cells in [2_000, 20_000, 200_000] {
         let mut s = Sim::new(&d, cells);
         let (r, c) = (s.tool_radius(0), s.cell);
-        s.stamp_level(0, [10.0, 25.0], [90.0, 25.0], -6.0);
+        s.band().stamp_level(0, [10.0, 25.0], [90.0, 25.0], -6.0);
         let ix = (50.0 / c) as usize;
         // walk out from the slot's middle: the surface reaches half the depth within a quarter cell of the rim
         let ys: Vec<(f64, f64)> = (0..s.ny)
@@ -675,11 +675,11 @@ fn diagonal_level_sweep_matches_stamping_for_flat_and_curved_tools() {
     ] {
         let mut a = Sim::new(&d, 40_000);
         let mut b = Sim::new(&d, 40_000);
-        a.stamp_level(slot, p0, p1, z);
+        a.band().stamp_level(slot, p0, p1, z);
         let n = 2000;
         for i in 0..=n {
             let f = i as f64 / n as f64;
-            b.stamp(
+            b.band().stamp(
                 slot,
                 p0[0] + (p1[0] - p0[0]) * f,
                 p0[1] + (p1[1] - p0[1]) * f,
@@ -800,4 +800,129 @@ fn grid_side_never_exceeds_limit() {
             s.ny
         );
     }
+}
+
+/// Many moves at once are cut on several threads, one at a time on one: the surface, the changed points and the kept copies agree.
+#[test]
+fn cutting_on_many_threads_gives_the_same_surface_bit_for_bit() {
+    let d = proj();
+    let o = crate::generate(&d, crate::Units::Metric).unwrap();
+    // the program over and over, a little further each time, so there is enough to share out
+    let moves: Vec<Move> = (0..40)
+        .flat_map(|k| {
+            o.moves.iter().map(move |m| {
+                let mut m = m.clone();
+                for p in [&mut m.from, &mut m.to] {
+                    p[0] += k as f64 * 0.3;
+                    p[2] -= k as f64 * 0.02;
+                }
+                m
+            })
+        })
+        .collect();
+    let (mut one, mut all) = (Sim::new(&d, 90_000), Sim::new(&d, 90_000));
+    let work = |m: &[Move]| m.iter().map(|m| all.work_of(m)).sum::<f64>();
+    assert!(
+        work(&moves) > 4.0 * PARALLEL_WORK
+            && moves
+                .iter()
+                .all(|m| work(std::slice::from_ref(m)) < PARALLEL_WORK)
+    );
+    one.take_dirty();
+    all.take_dirty();
+    for i in 1..=moves.len() {
+        one.advance(&moves, i);
+    }
+    all.advance(&moves, moves.len());
+    assert!(all.z == one.z && all.z.iter().any(|&z| z < 0.0));
+    assert_eq!(all.take_dirty(), one.take_dirty());
+    assert_eq!(all.checkpoints.len(), one.checkpoints.len());
+    assert!(all.checkpoints == one.checkpoints);
+    assert_eq!(
+        (all.rev, all.replayed, all.tip),
+        (one.rev, one.replayed, one.tip)
+    );
+}
+
+/// The walls of a groove follow the cutter's profile, not a staircase of table entries.
+#[test]
+fn a_groove_has_the_profile_of_its_cutter() {
+    let any = crate::generate(&proj(), crate::Units::Metric)
+        .unwrap()
+        .moves[0]
+        .clone();
+    for (t, z) in [
+        (tool("vbit", 30.0, 12.0, 0.0), -9.0),
+        (tool("vbit", 90.0, 12.0, 0.0), -4.0),
+        (tool("ball", 0.0, 12.0, 0.0), -5.0),
+    ] {
+        let g = ToolGeo::new(&t);
+        let mut d = proj();
+        d.stock.t = 20.0;
+        d.tools[0] = Tool {
+            id: d.tools[0].id.clone(),
+            ..t
+        };
+        let mut m = any.clone();
+        // off the grid points, and at an angle, so every distance from the axis occurs
+        (m.cut, m.op, m.from, m.to) = (true, 0, [20.3, 20.1, z], [60.2, 33.7, z]);
+        let mut sim = Sim::new(&d, 90_000);
+        sim.advance(&[m.clone()], 1);
+        let (ux, uy) = (m.to[0] - m.from[0], m.to[1] - m.from[1]);
+        let l = ux.hypot(uy);
+        let (mut worst, mut n) = (0.0_f64, 0);
+        for iy in 0..sim.ny {
+            for ix in 0..sim.nx {
+                let q = [
+                    ix as f64 * sim.cell - m.from[0],
+                    iy as f64 * sim.cell - m.from[1],
+                ];
+                let along = (q[0] * ux + q[1] * uy) / l;
+                let off = (q[0] * uy - q[1] * ux).abs() / l;
+                // clear of the round ends, the rim's edge band and the stock's top
+                if along < 0.0 || along > l || off > g.r * 0.8 || z + g.rise(off) > -0.3 {
+                    continue;
+                }
+                worst = worst.max((sim.at(ix, iy) as f64 - z - g.rise(off)).abs());
+                n += 1;
+            }
+        }
+        assert!(n > 200, "{n} points");
+        assert!(
+            worst < 0.02 * sim.cell,
+            "{} {}: {worst:.4} mm off with cells of {:.3}",
+            g.shape.label(),
+            g.r,
+            sim.cell
+        );
+    }
+}
+
+/// A frame of the window gives the replay a few milliseconds: with a big cutter on a fine grid a handful of moves takes that long, so
+/// the time is looked at again after that many, not after a fixed number of moves.
+#[test]
+fn heavy_moves_do_not_overrun_the_time_slice() {
+    let any = crate::generate(&proj(), crate::Units::Metric)
+        .unwrap()
+        .moves[0]
+        .clone();
+    let mut d = proj();
+    (d.stock.w, d.stock.h) = (600.0, 600.0);
+    d.tools[0] = Tool {
+        id: d.tools[0].id.clone(),
+        ..tool("flat", 0.0, 60.0, 0.0)
+    };
+    // 300 passes over the whole width, one deeper than the other, so none is cheap
+    let moves: Vec<Move> = (0..300)
+        .map(|i| {
+            let (y, z) = (30.0 + (i * 37 % 540) as f64, -0.01 * (i + 1) as f64);
+            let mut m = any.clone();
+            (m.cut, m.op, m.from, m.to) = (true, 0, [0.0, y, z], [600.0, y, z]);
+            m
+        })
+        .collect();
+    let mut sim = Sim::new(&d, 4_000_000);
+    let slice = std::time::Duration::from_millis(1);
+    assert!(!sim.advance_for(&moves, moves.len(), Some(slice)));
+    assert!(sim.done < 32, "{} moves in a slice of 1 ms", sim.done);
 }

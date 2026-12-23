@@ -304,10 +304,12 @@ impl eframe::App for App {
         wmstate::apply(raw_input);
         csd::tab_hook(ctx, raw_input);
         clipboard::forward_shortcut(ctx, raw_input);
+        scenes::pointer::hook(ctx, self, raw_input);
     }
 
     /// A clean exit writes the usage journal's last events now.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.end_gesture();
         usage::finish(self.ui.usage_info.unwrap_or_default());
     }
 
@@ -630,6 +632,7 @@ impl App {
         // draw. Capture that choice before the next frame restores preferences.
         self.sync_prefs(ctx);
         exportui::window(ctx, self);
+        editpoints::curve_dialog(ctx, self);
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =
             trace::dialog(ctx, &mut self.tools.trace)
@@ -677,7 +680,7 @@ impl App {
         let busy = ctx.input(|i| i.pointer.any_down());
         // a drag or a typed value ends: its frames become one undo step (or none, when it ended where it began)
         if !busy && !ctx.egui_wants_keyboard_input() {
-            self.doc.end_continuous();
+            self.end_gesture();
         }
         self.report_dropped_steps();
         self.report_refusal();

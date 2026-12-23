@@ -11,6 +11,7 @@ use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{Clearing, Corners, KindSettings, WallSettings};
 use crate::role::ToolRole;
 use std::any::Any;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 pub(super) mod bore;
@@ -25,7 +26,7 @@ pub(super) mod profile;
 pub(super) mod relief;
 pub(super) mod vcarve;
 
-pub use super::input::OpInput;
+pub use super::input::{OpInput, PrepInput};
 
 /// Expensive, position-free output of `Strategy::prepare` (cached per operation key).
 pub struct Prepared {
@@ -36,6 +37,7 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    /// For the strategies not yet a [`TypedStrategy`]; those go through [`Prepared::of`].
     pub(super) fn new<T: Any + Send + Sync>(
         notes: Vec<Note>,
         inner: T,
@@ -48,6 +50,44 @@ impl Prepared {
             bytes: 256 + nbytes + payload_bytes,
         }
     }
+
+    /// The stored form of what the strategy `S` prepared: its state is marked as `S`'s.
+    fn of<S: TypedStrategy>(p: PreparedState<S::Prepared>) -> Self {
+        let owned = OwnedState::<S> {
+            state: p.state,
+            strategy: PhantomData,
+        };
+        Self::new(p.notes, owned, p.bytes)
+    }
+
+    /// The state `S` prepared, or `None` when this was not prepared by `S`, even when its state has the same type.
+    fn state_of<S: TypedStrategy>(&self) -> Option<&S::Prepared> {
+        self.inner.downcast_ref::<OwnedState<S>>().map(|o| &o.state)
+    }
+}
+
+/// What a [`TypedStrategy`] prepared.
+struct PreparedState<T> {
+    notes: Vec<Note>,
+    state: T,
+    /// Estimated heap size of `state` in bytes, for the cache budget (the notes are counted by [`Prepared::new`]).
+    bytes: usize,
+}
+
+impl<T> PreparedState<T> {
+    fn new(notes: Vec<Note>, state: T, bytes: usize) -> Self {
+        Self {
+            notes,
+            state,
+            bytes,
+        }
+    }
+}
+
+/// A prepared state as it is stored: its type names the strategy that made it.
+struct OwnedState<S: TypedStrategy> {
+    state: S::Prepared,
+    strategy: PhantomData<fn() -> S>,
 }
 
 pub(super) fn paths_bytes(ps: &[Path]) -> usize {
@@ -166,6 +206,59 @@ pub trait Strategy: Send + Sync {
     ) -> Result<Planned, GenError>;
 }
 
+/// A [`Strategy`] whose prepared state has a type of its own. Every one is a [`Strategy`] through the adapter below, which stores the
+/// state and hands it back to the strategy that made it, so neither `prepare` nor `plan` sees an erased value.
+///
+/// `prepare` gets only the [`PrepInput`], which the prepare key is made of: a planning value ([`OpInput::plan`]) is out of its reach.
+trait TypedStrategy: Send + Sync + 'static {
+    /// The expensive, position-free output of `prepare`, shared by every plan made from it.
+    type Prepared: Send + Sync + 'static;
+    /// See [`Strategy::kinds`].
+    fn kinds(&self) -> &'static [OpKind];
+    /// See [`Strategy::prepare`].
+    fn prepare(
+        &self,
+        input: &PrepInput,
+        cancel: &Cancel,
+    ) -> Result<PreparedState<Self::Prepared>, GenError>;
+    /// See [`Strategy::plan`].
+    fn plan(
+        &self,
+        prepared: &Self::Prepared,
+        input: &OpInput,
+        from: [f64; 3],
+        cancel: &Cancel,
+    ) -> Result<Planned, GenError>;
+}
+
+/// The adapter between typed strategies and the registry and cache: the only place a prepared state is erased and recovered.
+impl<S: TypedStrategy> Strategy for S {
+    fn kinds(&self) -> &'static [OpKind] {
+        TypedStrategy::kinds(self)
+    }
+
+    fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
+        TypedStrategy::prepare(self, &input.prep, cancel).map(Prepared::of::<S>)
+    }
+
+    fn plan(
+        &self,
+        prep: &Prepared,
+        input: &OpInput,
+        from: [f64; 3],
+        cancel: &Cancel,
+    ) -> Result<Planned, GenError> {
+        let state = prep.state_of::<S>().ok_or_else(|| {
+            GenError::internal(format!(
+                "internal: Op {}: the prepared state is not from the {} strategy",
+                input.k + 1,
+                input.kind
+            ))
+        })?;
+        TypedStrategy::plan(self, state, input, from, cancel)
+    }
+}
+
 /// All registered operation strategies. Every `OpKind` maps to exactly one strategy here.
 pub static STRATEGIES: &[&dyn Strategy] = &[
     &profile::Profile,
@@ -219,10 +312,10 @@ pub(super) struct CutSetup<'a> {
 /// Runs the shared shape, tool, contour and depth checks for a cutting operation.
 /// Returns `Ok(None)` when the operation has no shapes after filtering (the note has been pushed).
 ///
-/// Reads the operation's settings only from its resolved settings (`OpInput::resolved`): the common cutting settings of every
+/// Reads the operation's settings only from its resolved settings (`PrepInput::resolved`): the common cutting settings of every
 /// kind, and the walls, tabs and clearing of a Profile or a Pocket.
 pub(super) fn prepare_cut<'a>(
-    input: &OpInput<'a>,
+    input: &PrepInput<'a>,
     kind: OpKind,
     custom_which: &str,
     notes: &mut Vec<Note>,
@@ -233,7 +326,7 @@ pub(super) fn prepare_cut<'a>(
 /// [`prepare_cut`] whose passes go no deeper than `cap` when it is a positive depth (a V-carve's flat depth, which its own
 /// strategy reads), mm.
 pub(super) fn prepare_cut_to<'a>(
-    input: &OpInput<'a>,
+    input: &PrepInput<'a>,
     kind: OpKind,
     custom_which: &str,
     cap: Option<f64>,
@@ -372,6 +465,11 @@ pub(super) fn prepare_cut_to<'a>(
             Corners::Dogbone => super::dressup::CornerRelief::Dogbone,
             Corners::TBone => super::dressup::CornerRelief::TBone,
         }),
+        // the shares of the job accuracy are equal (CV0), so the tolerance native shapes were read at is the kernel share too
+        kern: mine
+            .iter()
+            .filter_map(|c| c.curve().map(|v| v.tol))
+            .reduce(f64::min),
     };
     Ok(Some(CutSetup {
         mine,
@@ -559,5 +657,126 @@ mod tests {
         );
         t.set(ToolRole::Second, tool(2.0), None);
         assert_eq!(t.map(|t| t.dia), [Some(1.0), Some(2.0), Some(3.0)]);
+    }
+
+    /// Two strategies whose prepared states have the same type.
+    struct One;
+    struct Two;
+    macro_rules! counts {
+        ($s:ty) => {
+            impl TypedStrategy for $s {
+                type Prepared = usize;
+                fn kinds(&self) -> &'static [OpKind] {
+                    &[]
+                }
+                fn prepare(
+                    &self,
+                    input: &PrepInput,
+                    _: &Cancel,
+                ) -> Result<PreparedState<usize>, GenError> {
+                    let notes = vec![Note::of_op(input.k, "four".into())];
+                    Ok(PreparedState::new(notes, input.shapes.len(), 1000))
+                }
+                fn plan(
+                    &self,
+                    prepared: &usize,
+                    _: &OpInput,
+                    from: [f64; 3],
+                    _: &Cancel,
+                ) -> Result<Planned, GenError> {
+                    assert_eq!(*prepared, 1);
+                    Ok(Planned::empty(from))
+                }
+            }
+        };
+    }
+    counts!(One);
+    counts!(Two);
+
+    /// A drill operation (0) and a pocket with a Corners tool (1), each on a square of its own.
+    fn drill_and_pocket() -> crate::model::ProjectData {
+        let mut d = crate::shapes::blank_project().data;
+        let flats: Vec<_> = d.tools.iter().filter(|t| t.shape == "flat").collect();
+        let (wide, narrow) = (
+            flats.iter().max_by(|a, b| a.dia.total_cmp(&b.dia)).unwrap(),
+            flats.iter().min_by(|a, b| a.dia.total_cmp(&b.dia)).unwrap(),
+        );
+        assert!(narrow.dia < wide.dia);
+        let mut drill = crate::shapes::default_op_params(&wide.id);
+        drill.kind = OpKind::Drill;
+        let mut pocket = crate::shapes::default_op_params(&wide.id);
+        pocket.kind = OpKind::Pocket;
+        pocket.rest = Some(narrow.id.clone());
+        for (n, p) in [(1, drill), (2, pocket)] {
+            let id = crate::ids::OperationId::from_wire(n);
+            d.ops.push(crate::model::Operation {
+                name: String::new(),
+                id: id.unwrap(),
+                p,
+            });
+            let x = 50.0 * n as f64;
+            let mut l = crate::shapes::new_rect([x, 10.0], [x + 40.0, 50.0], 0.0, id);
+            l.id = crate::ids::ObjectId::from_wire(n as u64);
+            d.loops.push(l);
+        }
+        d
+    }
+
+    fn inputs(d: &crate::model::ProjectData) -> Vec<OpInput<'_>> {
+        use crate::toolpath::input::{machine_of, resolve_all, OpEnv, PlanEnv, Reading};
+        let m = machine_of(d);
+        resolve_all(
+            d,
+            OpEnv::of(d, &m),
+            &PlanEnv::of(d, &m),
+            Units::Metric,
+            &Reading::at(Default::default()),
+        )
+    }
+
+    /// A prepared state goes only to the strategy that made it: another one's is an internal error naming the operation, also when
+    /// both states have the same type, and never an empty or wrong toolpath.
+    #[test]
+    fn a_prepared_state_of_another_strategy_is_refused() {
+        let d = drill_and_pocket();
+        let inputs = inputs(&d);
+        let (never, from) = (Cancel::never(), [0.0, 0.0, 5.0]);
+        let refused = |s: &dyn Strategy, prep: &Prepared, input: &OpInput| {
+            let e = s.plan(prep, input, from, &never).err().expect("refused");
+            let n = e.note().expect("a failure");
+            assert_eq!(n.code, NoteCode::Internal, "{}", n.text);
+            let op = format!("Op {}: ", input.k + 1);
+            assert!(n.text.contains(&op), "{}", n.text);
+        };
+        let (one, two): (&dyn Strategy, &dyn Strategy) = (&One, &Two);
+        let prep = one.prepare(&inputs[0], &never).unwrap();
+        assert!(one.plan(&prep, &inputs[0], from, &never).is_ok());
+        refused(two, &prep, &inputs[0]);
+
+        let of = |kind| find(kind, 0).unwrap();
+        for (k, own, other) in [
+            (0, OpKind::Drill, OpKind::Pocket),
+            (1, OpKind::Pocket, OpKind::Drill),
+        ] {
+            let prep = of(own).prepare(&inputs[k], &never).unwrap();
+            let planned = of(own).plan(&prep, &inputs[k], from, &never).unwrap();
+            assert!(planned.produced, "{own}");
+            refused(of(other), &prep, &inputs[k]);
+            // the state of a strategy without the adapter
+            let untyped = Prepared::new(Vec::new(), 1usize, 0);
+            refused(of(own), &untyped, &inputs[k]);
+        }
+    }
+
+    /// The cache budget counts a typed state as it does any other: its own bytes, the notes and a fixed part.
+    #[test]
+    fn a_typed_state_is_counted_with_its_notes() {
+        let d = drill_and_pocket();
+        let prep = Strategy::prepare(&One, &inputs(&d)[0], &Cancel::never()).unwrap();
+        assert_eq!(prep.bytes, 256 + ("four".len() + 24) + 1000);
+        assert_eq!(
+            prep.bytes,
+            Prepared::new(prep.notes.clone(), 1usize, 1000).bytes
+        );
     }
 }

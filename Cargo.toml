@@ -1,6 +1,6 @@
 [package]
 name = "patiocnc-core"
-version = "0.8.0"
+version = "0.9.1"
 edition = "2021"
 rust-version = "1.89"
 license = "GPL-3.0-or-later"
@@ -18,7 +18,7 @@ default-members = [".", "crates/patio-verify", "gui"]
 [dependencies]
 patio-verify = { path = "crates/patio-verify" }
 serde = { version = "1", features = ["derive", "rc"] }
-serde_json = { version = "1", features = ["raw_value"] }
+serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
 i_overlay = "9.2"
 usvg = "0.45"
 # PDF objects and content operators only. Raster image decoding is unnecessary for outlines.

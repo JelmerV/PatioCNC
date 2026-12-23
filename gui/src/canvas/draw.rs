@@ -47,6 +47,9 @@ pub(crate) struct DrawEval {
     pub b: [f64; 2],
     /// The new shapes, empty when the drag is too small to make one.
     pub loops: Vec<patiocnc_core::model::LoopData>,
+    /// The exact circle made (centre and radius), when the shape is one: the Circle tool's, or the Ellipse tool's in a square
+    /// box. Its shape in `loops` is the native circle (`shapes::circle_shape`) and the commit adds the same contour.
+    pub circle: Option<([f64; 2], f64)>,
     pub hud: DrawHud,
 }
 
@@ -100,14 +103,13 @@ pub(super) fn evaluate(
                         .into_iter()
                         .collect()
                 }
-                _ => {
-                    if r > 0.01 {
-                        vec![shapes::new_circle(start, r, None)]
-                    } else {
-                        vec![]
-                    }
-                }
+                _ => (r > 0.01)
+                    .then(|| shapes::circle_shape(start, r))
+                    .flatten()
+                    .into_iter()
+                    .collect(),
             };
+            let circle = (kind == DrawKind::Circle && !loops.is_empty()).then_some((start, r));
             let hud = match kind {
                 DrawKind::BoltCircle => DrawHud::Holes {
                     n: loops.len(),
@@ -122,6 +124,7 @@ pub(super) fn evaluate(
                 a: start,
                 b: active.p,
                 loops,
+                circle,
                 hud,
             }
         }
@@ -181,15 +184,21 @@ pub(super) fn evaluate(
                     a,
                     b,
                     loops,
+                    circle: None,
                     hud,
                 };
             }
+            // an ellipse in a square box is a circle: the exact one the Circle tool draws
+            let circle = (kind == DrawKind::Ellipse && w > 0.01 && shapes::box_is_square(a, b))
+                .then(|| ([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], w / 2.0));
             let loops = if w > 0.01 && h > 0.01 {
-                vec![if kind == DrawKind::Rect {
-                    shapes::new_rect(a, b, o.rectangle_radius(), None)
-                } else {
-                    shapes::new_ellipse(a, b, None)
-                }]
+                match circle {
+                    Some((c, r)) => shapes::circle_shape(c, r).into_iter().collect(),
+                    None if kind == DrawKind::Rect => {
+                        vec![shapes::new_rect(a, b, o.rectangle_radius(), None)]
+                    }
+                    None => vec![shapes::new_ellipse(a, b, None)],
+                }
             } else {
                 vec![]
             };
@@ -198,6 +207,7 @@ pub(super) fn evaluate(
                 active,
                 a,
                 b,
+                circle: circle.filter(|_| !loops.is_empty()),
                 loops,
                 hud: DrawHud::Size(w, h),
             }
@@ -212,10 +222,14 @@ pub(super) fn draw_anchor(app: &App, kind: DrawKind, press: Sample) -> [f64; 2] 
 }
 
 /// Adds the shapes of a finished drawing drag: drill points stay in the tool (and nothing is selected), any other shape is selected
-/// and hands back to the Select tool. One undo step either way.
+/// and hands back to the Select tool. One undo step either way. A circle is added as the exact native circle it was shown as.
 pub(super) fn commit_draw(app: &mut App, e: DrawEval) {
     let mut loops = e.loops;
     if loops.is_empty() {
+        return;
+    }
+    if let Some((c, r)) = e.circle {
+        app.add_circle(c, r);
         return;
     }
     match e.kind {
@@ -237,17 +251,28 @@ pub(super) fn commit_draw(app: &mut App, e: DrawEval) {
 /// on its first point. Closing by coming near the first point is a snap of its own: Alt or Ctrl turns it off (C still closes), and
 /// with Shift it closes only when the first point lies on the constrained direction.
 pub(super) fn line_point(app: &App, view: &View, raw: [f64; 2], keys: Keys) -> (Resolved, bool) {
-    let poly = &app.canvas.poly;
-    let r = match poly.last() {
+    point_after(app, view, &app.canvas.poly, 3, raw, keys)
+}
+
+/// [`line_point`] after the points `placed` (the Line tool's, or the Path tool's nodes): closing needs `min_close` of them.
+pub(super) fn point_after(
+    app: &App,
+    view: &View,
+    placed: &[[f64; 2]],
+    min_close: usize,
+    raw: [f64; 2],
+    keys: Keys,
+) -> (Resolved, bool) {
+    let r = match placed.last() {
         Some(&last) if keys.constrain() => resolve_directional(app, last, raw, keys.free()),
         _ => resolve_point(app, raw, keys.free()),
     };
-    let close = poly.len() >= 3
+    let close = placed.len() >= min_close.max(1)
         && !keys.free()
-        && view.w2s(poly[0]).distance(view.w2s(r.p)) < 10.0
+        && view.w2s(placed[0]).distance(view.w2s(r.p)) < 10.0
         && (!keys.constrain() || {
-            let last = poly[poly.len() - 1];
-            let d = [poly[0][0] - last[0], poly[0][1] - last[1]];
+            let last = placed[placed.len() - 1];
+            let d = [placed[0][0] - last[0], placed[0][1] - last[1]];
             let c = patiocnc_core::alignment::constrain(d).0;
             (c[0] - d[0]).abs() < 1e-6 && (c[1] - d[1]).abs() < 1e-6
         });
@@ -347,7 +372,7 @@ pub(super) fn move_target(
             // the box is already at `applied`; this is where it would be with the full drag
             let (ox, oy) = (delta[0] - applied[0], delta[1] - applied[1]);
             let (mx, my) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
-            for q in [
+            let keys = [
                 [b[0], b[1]],
                 [mx, b[1]],
                 [b[2], b[1]],
@@ -357,9 +382,10 @@ pub(super) fn move_target(
                 [b[0], b[3]],
                 [mx, b[3]],
                 [b[2], b[3]],
-            ] {
-                let q = [q[0] + ox, q[1] + oy];
-                if let Some(h) = app.object_snap(q) {
+            ]
+            .map(|q| [q[0] + ox, q[1] + oy]);
+            for (q, hit) in keys.iter().zip(app.object_snaps(&keys)) {
+                if let Some(h) = hit {
                     let c = [h.p[0] - q[0], h.p[1] - q[1]];
                     let d = c[0].hypot(c[1]);
                     if best.is_none_or(|(_, bd, _)| d < bd) {

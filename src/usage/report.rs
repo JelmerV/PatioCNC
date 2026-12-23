@@ -266,6 +266,7 @@ pub fn reports(l: &Loaded, actions: &[&str]) -> Vec<Table> {
         actions_table(&s, &ran_by, actions),
         palette(&s),
         steps(&s),
+        edits(&s),
         undo_after(&s),
         errors(&s),
         performance(l),
@@ -408,6 +409,19 @@ fn steps(s: &Summary) -> Table {
     t
 }
 
+fn edits(s: &Summary) -> Table {
+    let mut t = Table::new("edits", &["outcome", "edits", "frames (schema 1)"]);
+    let (e, f) = (&s.edits, &s.edit_frames);
+    for (outcome, edits, frames) in [
+        ("changed", e.changed, f.changed),
+        ("nothing changed", e.no_op, f.no_op),
+        ("refused", e.refused, f.refused),
+    ] {
+        t.row(vec![outcome.into(), n(edits), n(frames)]);
+    }
+    t
+}
+
 fn undo_after(s: &Summary) -> Table {
     let mut t = Table::new(
         "undone within 5 s",
@@ -546,10 +560,17 @@ fn inputs(s: &Summary) -> Table {
 fn jobs(s: &Summary) -> Table {
     let mut t = Table::new(
         "background jobs",
-        &["job", "count", "p50 ms", "p95 ms", "lost"],
+        &["job", "timed until", "count", "p50 ms", "p95 ms", "lost"],
     );
-    for (name, times) in &s.jobs {
-        t.row(times_row(n(name.as_str()), times));
+    for ((name, to_end), times) in &s.jobs {
+        let mut r = times_row(n(name.as_str()), times);
+        let until = if *to_end {
+            "finished"
+        } else {
+            "collected (schema 1)"
+        };
+        r.insert(1, until.into());
+        t.row(r);
     }
     t
 }

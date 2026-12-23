@@ -10,6 +10,7 @@
 
 use super::medial::{Boundary, CutPath};
 use super::route::{PathRole, SegmentKind, Stage, StageTask, VPath};
+use super::sliver;
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::Tool;
@@ -1078,6 +1079,7 @@ fn build_complete_raster_candidate(
 pub(super) fn prepare_floor_strategies(
     floor: &[Path],
     left: &[Path],
+    walls: &[VPath],
     has_flat_clear: bool,
     requested_cusp: Option<f64>,
     boundary: &Boundary,
@@ -1111,18 +1113,30 @@ pub(super) fn prepare_floor_strategies(
         let gens = ring_generations(&rest, step, false, op_index, cancel)?;
         (gens, Some(rest))
     } else {
-        let gens = ring_generations(floor, step, true, op_index, cancel)?;
-        if gens.is_empty() {
-            return Ok(FloorStrategies {
-                candidates: Vec::new(),
-                simp_xy_tol_mm: budget.simp_xy_tol_mm,
-            });
-        }
-        (gens, None)
+        (ring_generations(floor, step, true, op_index, cancel)?, None)
     };
+    let mask = rest_patch.as_deref().unwrap_or(floor);
+    // where the rings leave a sliver of the floor (or the whole floor) uncut, passes along it (`sliver`)
+    let sl = sliver::Ctx {
+        reach: step / 2.0,
+        boundary,
+        geo,
+        zmax,
+        rev,
+        cancel,
+    };
+    let slivers =
+        |rings: &[VPath]| sliver::passes(mask, walls.iter().chain(rings).map(|p| &p.points), &sl);
+    let cone_r = geo.r_at(zmax);
     if gens.is_empty() {
+        let mut only = Vec::new();
+        sliver::splice(&mut only, &slivers(&[])?, &sl)?;
         return Ok(FloorStrategies {
-            candidates: Vec::new(),
+            candidates: if only.is_empty() {
+                Vec::new()
+            } else {
+                vec![only]
+            },
             simp_xy_tol_mm: budget.simp_xy_tol_mm,
         });
     }
@@ -1158,60 +1172,73 @@ pub(super) fn prepare_floor_strategies(
         val_gens.push(vg);
     }
 
-    let cone_r = geo.r_at(zmax);
-    let mask = rest_patch.as_deref().unwrap_or(floor);
-
-    // 2. Build connected contour-parallel candidate and verify equivalent coverage.
-    let connected = build_connected_contours(&val_gens, mask, step, boundary, cone_r, cancel)?;
-    let connected_ok = !connected.is_empty()
-        && candidate_matches_baseline_coverage(
-            &connected,
-            &flat_rings,
-            step,
-            boundary,
-            cone_r,
-            cancel,
-        )?;
-
-    // 3. Build coverage-complete clipped boustrophedon raster candidate and verify equivalent coverage.
-    let raster = build_complete_raster_candidate(
-        floor,
-        rest_patch.as_deref(),
-        mask,
-        step,
-        zmax,
-        rev,
-        boundary,
-        geo,
-        op_index,
-        cancel,
-    )?;
-    let raster_ok = match &raster {
-        Some(r_paths) if !r_paths.is_empty() => candidate_matches_baseline_coverage(
-            r_paths,
-            &flat_rings,
-            step,
-            boundary,
-            cone_r,
-            cancel,
-        )?,
-        _ => false,
-    };
+    // The two ways to clear the floor are worked out side by side: neither reads the other's paths, only the rings.
+    let (connected, raster) = rayon::join(
+        || {
+            // 2. Build connected contour-parallel candidate and verify equivalent coverage.
+            let c = build_connected_contours(&val_gens, mask, step, boundary, cone_r, cancel)?;
+            let ok = !c.is_empty()
+                && candidate_matches_baseline_coverage(
+                    &c,
+                    &flat_rings,
+                    step,
+                    boundary,
+                    cone_r,
+                    cancel,
+                )?;
+            Ok::<_, GenError>((c, ok, slivers(&flat_rings)?))
+        },
+        || {
+            // 3. Build coverage-complete clipped boustrophedon raster candidate and verify equivalent coverage.
+            let Some(mut paths) = build_complete_raster_candidate(
+                floor,
+                rest_patch.as_deref(),
+                mask,
+                step,
+                zmax,
+                rev,
+                boundary,
+                geo,
+                op_index,
+                cancel,
+            )?
+            .filter(|r| !r.is_empty()) else {
+                return Ok(None);
+            };
+            if !candidate_matches_baseline_coverage(
+                &paths,
+                &flat_rings,
+                step,
+                boundary,
+                cone_r,
+                cancel,
+            )? {
+                return Ok(None);
+            }
+            // The raster runs elsewhere than the rings: the coverage check compares it with them, so it says nothing of
+            // what those leave.
+            let own = slivers(&paths)?;
+            sliver::splice(&mut paths, &own, &sl)?;
+            Ok::<_, GenError>(Some(paths))
+        },
+    );
+    let ((connected, connected_ok, ring_slivers), raster) = (connected?, raster?);
 
     let mut candidates: Vec<Vec<VPath>> = Vec::with_capacity(3);
+    // The connected contours are the rings with bridges between them, so the rings' slivers are theirs. As many paths as
+    // rings means that nothing was joined: the rings themselves are then no second candidate.
+    let connected_same_count = connected_ok && connected.len() == flat_rings.len();
     if connected_ok {
         candidates.push(connected);
     }
-    if raster_ok {
-        if let Some(r_paths) = raster {
-            candidates.push(r_paths);
-        }
-    }
-    let connected_same_count = candidates
-        .first()
-        .is_some_and(|c| c.len() == flat_rings.len());
-    if !connected_same_count || candidates.is_empty() {
+    if !connected_same_count {
         candidates.push(flat_rings);
+    }
+    for c in &mut candidates {
+        sliver::splice(c, &ring_slivers, &sl)?;
+    }
+    if let Some(paths) = raster {
+        candidates.insert(usize::from(connected_ok), paths);
     }
 
     Ok(FloorStrategies {
@@ -1221,118 +1248,4 @@ pub(super) fn prepare_floor_strategies(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::Tool;
-
-    fn sharp_vbit(angle: f64, dia: f64) -> (Tool, ToolGeo) {
-        let t = Tool {
-            id: "v".into(),
-            name: format!("{angle} deg V-bit"),
-            sys: "mm".into(),
-            shape: "vbit".into(),
-            angle,
-            flutes: 2,
-            dia,
-            rpm: 16000.0,
-            feed: 1200.0,
-            plunge: 400.0,
-            so: 40.0,
-            pd: 2.0,
-            notes: String::new(),
-            tip: 0.0,
-            arc: 0.0,
-            concave: false,
-            flute: 0.0,
-            shank: 0.0,
-            stick: 0.0,
-            color: None,
-            number: None,
-            length_offset: None,
-        };
-        let g = ToolGeo::new(&t);
-        (t, g)
-    }
-
-    #[test]
-    fn stepover_derived_from_cutter_geometry_and_rejects_infeasible_strict_cusp() {
-        // 90 deg (tn = 1.0): default full = 0.24 mm, residual = 0.13 mm.
-        let (t90, g90) = sharp_vbit(90.0, 16.0);
-        let s_full_90 = derive_floor_step(&g90, &t90, 2.0, false, None, 0).unwrap();
-        let s_res_90 = derive_floor_step(&g90, &t90, 2.0, true, None, 0).unwrap();
-        assert!((s_full_90 - 0.24).abs() < 1e-6);
-        assert!((s_res_90 - 0.13).abs() < 1e-6);
-
-        // 120 deg (tn = sqrt(3) = 1.732): default full = 2 * 0.12 * 1.732 = 0.4157 mm (not throttled to 0.30!).
-        let (t120, g120) = sharp_vbit(120.0, 24.0);
-        let s_full_120 = derive_floor_step(&g120, &t120, 2.0, false, None, 0).unwrap();
-        assert!(
-            s_full_120 > 0.41 && s_full_120 < 0.42,
-            "120 deg full stepover: {s_full_120}"
-        );
-
-        // 10 deg (tn = 0.0875): default full = 0.021 mm; strict requested cusp 0.02 mm needs 0.00297 mm -> MUST refuse!
-        let (t10, g10) = sharp_vbit(10.0, 6.0);
-        let s_full_10 = derive_floor_step(&g10, &t10, 2.0, false, None, 0).unwrap();
-        assert!((s_full_10 - 2.0 * 0.12 * g10.tn).abs() < 1e-6);
-        let err = derive_floor_step(&g10, &t10, 2.0, false, Some(0.02), 0).unwrap_err();
-        let GenError::Failed(msg) = err else {
-            panic!("expected actionable GenError::Failed")
-        };
-        assert!(
-            msg.contains("stepover") && msg.contains("flat clearing tool"),
-            "{msg}"
-        );
-    }
-
-    #[test]
-    fn connected_contours_and_raster_handle_island_safely() {
-        let s = S as i64;
-        // 40x24 outer with 10x8 central island.
-        let outer: Path = vec![[0, 0], [40 * s, 0], [40 * s, 24 * s], [0, 24 * s]];
-        let island: Path = vec![
-            [15 * s, 8 * s],
-            [15 * s, 16 * s],
-            [25 * s, 16 * s],
-            [25 * s, 8 * s],
-        ];
-        let region = vec![outer, island];
-        let (tool, geo) = sharp_vbit(90.0, 16.0);
-        let zmax = 1.5;
-        let boundary = Boundary::new(&region);
-        let floor = off_raw(&region, -geo.r_at(zmax) * S);
-        let cancel = Cancel::never();
-        let strats = prepare_floor_strategies(
-            &floor,
-            &[],
-            false,
-            None,
-            &boundary,
-            &geo,
-            &tool,
-            zmax,
-            false,
-            0,
-            &cancel,
-        )
-        .unwrap();
-        assert!(
-            strats.candidates.len() >= 2,
-            "must produce both connected contour and raster candidates"
-        );
-        for cand in &strats.candidates {
-            for vp in cand {
-                for w in vp.points.windows(2) {
-                    assert!(
-                        boundary.permits_flat(
-                            [w[0][0], w[0][1]],
-                            [w[1][0], w[1][1]],
-                            geo.r_at(zmax)
-                        ),
-                        "floor candidate segment must never violate island boundary"
-                    );
-                }
-            }
-        }
-    }
-}
+mod tests;

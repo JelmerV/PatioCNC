@@ -1,5 +1,5 @@
 //! The 2D drawing canvas: view control, drawing tools, selection and keyboard shortcuts.
-use crate::app::{App, Drag, Mode, NodeDrag, View};
+use crate::app::{App, Drag, Mode, View};
 use crate::icons::{icon_button, Icon};
 use eframe::egui::{
     self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2,
@@ -14,6 +14,8 @@ mod nodes;
 mod palette;
 mod rulers;
 mod snap;
+#[cfg(test)]
+mod snap_curve_tests;
 #[cfg(test)]
 mod snap_tests;
 #[cfg(test)]
@@ -35,6 +37,7 @@ use self::render::{sync_textures, RenderPrep};
 use self::rulers::*;
 use self::snap::*;
 use self::tabs::*;
+pub(crate) use self::tools::{on_screen, CurveMarks, CurveMarksKey};
 
 /// Whether Esc belongs to the drawing this frame: a session (tabs, points), an open tool window, a drag, rotate handles or a
 /// drawing tool. Those answer Esc before a docked inspector override is dismissed (a floating panel still closes first).
@@ -323,6 +326,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         offset: app.canvas.offset,
         origin: rect.min,
     };
+    app.canvas.view_origin = rect.min;
     let hover_w = resp.hover_pos().map(|p| view.s2w(p));
     // one reading of the pointer and the keys for the whole frame: the press (anchors), the release (commits) and the live keys
     let input = FrameInput::read(&ctx, app, &view, rect);

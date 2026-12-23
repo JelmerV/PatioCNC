@@ -22,6 +22,6 @@ Regenerate and inspect the [current cuts](review.md). Where toolpath coordinates
 
 ## Test on scrap
 
-For a fit-sensitive build with unverified clearance, offer or include a separate editable test pair. Copy the critical geometry and relief into small pieces with safe holding margins. Use the same stock, grain orientation, cutter and cutting strategy. Label variants by total clearance if comparing fits. Check the test project like any other piece.
+For a fit-sensitive build with unverified clearance, offer or include a separate editable test pair. Copy the critical geometry and relief into small pieces with safe holding margins. Use the same stock, grain orientation, cutter and cutting strategy. Label variants by total clearance if comparing fits. The [fit test of the iris box](../../../../website/gallery/iris-box/example/0-fit-test.patio) does this for sliding parts: one small sheet with three plays around the chosen one, marked with dots. Check the test project like any other piece.
 
 Deburr without widening the slot. For a removable snug cross-lap, the keys should seat flush by hand without splitting or rocking. If they bind, check thickness, actual cut width, taper and corner contact before widening. If loose, measure the excess. Carry the chosen adjustment back to every affected mate, regenerate and retest. Distinguish a proposed test from a measured result.

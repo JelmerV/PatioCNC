@@ -3,7 +3,50 @@
 PatioCNC's releases, newest first. Up to 0.8.0 this fork was called PutiaCNC, after upstream: PutiaCNC is by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)); this
 fork adds machine-bound post processors and tool changer support on top of upstream's 0.7.6. GPL-3.0-or-later.
 
-## Unreleased
+## 0.9.1
+
+The first release under the name PatioCNC. Curves are now kept as curves from drawing or import to the cut, the workspace has a
+new layout, and there are two new operations (Bore and Chamfer), Fit joints and PDF import.
+
+PatioCNC's G-code has been used for real cuts by the maintainer. That does not cover every post, machine and operation: where
+a feature below says it has not been cut on a machine, run an air cut and a piece of scrap first, and check any program before
+you trust it on your machine.
+
+### Curves, exactly
+
+- **Curve shapes.** A shape can now be made of lines, circular arcs and Bézier curves instead of many short lines. The new
+  **Path tool** (B) draws one node by node: click for a corner, press and drag for a smooth node, O for an arc through three
+  points. The Circle tool draws exact circles.
+- **Edit points edits nodes and handles** on a curve shape: drag nodes and handles, add a node on a segment, delete nodes,
+  *Make corner* and *Make smooth*, turn a segment into a line, an arc or a curve, reverse, open or close the shape, or turn it
+  into a polyline (Modify → Curve).
+- **SVG and DXF import keeps curves.** Lines, arcs, cubic and quadratic curves, DXF bulges and splines up to degree 3 become
+  curve shapes; a DXF `CIRCLE` and an SVG `circle` become exact circles. What cannot be kept exactly is named in the import
+  message with its distance. Untick *File → Preferences → Drawing import → Keep curves of SVG and DXF drawings* to import
+  polylines as before.
+- **Cut within the job accuracy.** Profile, Pocket, V-carve and the other operations cut a curve shape within the job accuracy
+  (0.02 mm by default, 0.005 to 0.10 mm), measured on the written G-code in mm and inches. With *Arcs (G2/G3)* on, circular
+  parts are written as exact arcs where the post supports them.
+- **The other tools say what they do to a curve.** Move, turn, mirror, resize, duplicate, Align, Array, Nest, Parts, Fit joints
+  and Clean up keep a curve a curve. Offset keeps a circle a circle; Combine, Fillet and chamfer, Trim and the offset of other
+  curves make a polyline: the tool says so beforehand, the message bar names the shapes afterwards, and Undo brings the curves
+  back.
+- **File format 3.** A project that holds a curve shape is saved as format 3, which an older version does not open. Projects
+  without curve shapes are written as before.
+- **V-carve floors and walls are tighter.** Flat-depth V-carves and tipped V-bits stay within 0.02 mm of the wall, and narrow
+  slivers of a flat floor get their own passes. Programs for such V-carves are longer and take a little longer to work out.
+
+### Importing
+
+- **PDF import**: File → Import vectors, or drop the file on the window. The first page comes in at its physical size; filled
+  paths become closed outlines and strokes follow their centre lines. Convert text to outlines first; images, shading, clipping
+  masks and layer visibility are not read, so check the contours before machining.
+
+### Languages
+
+- **French and Spanish are new, and Dutch and German are complete.** Every text of the interface is translated in the four;
+  Dutch and German were partial before. Italian still shows
+  some newer texts in English.
 
 ### The new name: PatioCNC
 
@@ -114,8 +157,19 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   the relief is out of date and offers *Rebuild* (worked out in the background, back at the shapes' place and at full size) or
   *Keep as is*. Export waits while a 3D relief operation would carve an out-of-date relief, in the app and in `patio-gcode`.
 
+- **Typed positions, lengths and radii on the canvas are in the unit you work in.** In inches the fields beside the pointer read
+  millimetres; they now read inches, also as a fraction or with a unit typed after the number.
+  A value that cannot be read is no longer taken for an empty field: Enter adds nothing and goes back to it.
+
 ### Operations
 
+- **A pocket is finished before the next one starts.** With several pockets in one operation the tool changed pocket after every
+  depth pass; it now cuts each to its full depth, finishing pass included, before it moves on. Inlays, cone tools and V-carve
+  floors work the same way, and a deeper pass goes down fast through the air above the floor it left.
+- **Parts are cut in rows, inside first.** A grid of parts, or of holes to drill, is cut row by row from the top of the sheet, each
+  part's holes (to size) before its outline. *Profile on the line* now follows this too, and so do operations with more than 600
+  contours, which were cut in order of size all over the sheet. Scattered shapes get a shorter route than nearest-first gave.
+- **New check, *Cut in a loose part*:** an operation that cuts in a part after an earlier one has cut it free.
 - **Bore (helical)**: a new operation that mills circles to size with a cutter smaller than the hole. The cutter spirals down
   inside the circle (3° by default, set under *Helix angle*, and never more than the pass depth in one turn), goes once round at
   the bottom and leaves by the centre. A hole wider than 1.9 cutter diameters is cleared at every depth pass with rings from
@@ -139,9 +193,29 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   is always a warning: leave tabs or a thin skin. A Chamfer warns when it runs after the profile that cuts its part loose, before
   the cut that clears the side it reaches into, or when no earlier cut clears that side as deep as its tip goes.
 
+### Gallery
+
+- **A star map of any night, made on the website**: the gallery's new star map page draws the sky over a place at a date and time and
+  gives it as a PatioCNC project and an SVG: brass pins for the brightest stars, the Moon as an inlay in its phase, the
+  constellations and your own words. The same scripts run on the command line (`website/gallery/star-map/`).
+- **An iris box**: a round box whose lid opens like an iris when you twist it, with wooden blades that slide side by side. Its page
+  moves the lid, takes your own size and wood, and gives every sheet as a PatioCNC project and an SVG (`website/gallery/iris-box/`).
+  A small fit test comes with it, to find the right play on a scrap first.
+- **A router bit holder and a collet holder** in the gallery: a rack from one 18 mm board for the bench or the tool wall. Each hole
+  size is a live array, so the number and the diameter of the holes change in one place.
+
+### 3D preview
+
+- **The tool in use is drawn in its real shape** at the place the replay is: the cutter with its flutes, the shank and, when its
+  size is known, the holder. The part inside the stock shows through faintly.
+- **Zooming in stays quick.** Close to a pocket the picture took several times longer to draw than from far away; it now skips the
+  open space over the pocket, smooths only edges and leaves out the moves that are off the picture. A busy toolpath is drawn from fewer points, which also makes playing it smoother.
+- **Smoother walls, finer detail.** Walls cut by V-bits and ball noses no longer show small ripples, and long programs such as
+  reliefs are simulated on several cores, with a finer grid in the same time.
+
 ### App setup backups
 
-- **Export and import app setup** from File or Preferences. A `.putiabackup` carries settings, tool libraries, machines with their
+- **Export and import app setup** from File or Preferences. A `.patiobackup` carries settings, tool libraries, machines with their
   racks and custom posts, and remembered layouts. Import validates the file, stages the replacement and keeps a recovery copy of
   the previous setup, including pending edits. The open project retains its tools and machine.
 
@@ -151,14 +225,30 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   with its own post, the post's settings and its safe Z, with no file to import. Type your machine's travel and rapid rate (the ones
   shown are placeholders) and give your tools their slots in the *Tool rack* tab; the rack starts empty.
 
+### Command line
+
+- **A project's contents and problems as JSON.** `patio-gcode inspect` prints a project's shapes, operations, tools and problems for
+  scripts and agents; `patio-gcode validate` also makes every program in memory, checks it, and exits with 3 when it finds an error.
+  Neither changes the project or writes a file ([fields and exit codes](docs/reference/cli-json.md)).
+
 ### Changed
 
+- **Two wrong warnings are gone.** A 3D relief or a photo no longer says that it has no shapes and that there is nothing to cut, and an
+  inlay plug on its own piece of wood is no longer called a shape beyond the stock.
 - **Holding tabs survive the finishing pass.** With *Finish* ticked on a profile, the finishing pass placed its tabs along its own
   path, from its own start, so they could fall between the tabs the depth passes left, and the part came loose. The tabs now go on
   the to-size path, the outline of the part, and every pass lifts over the same tabs. A depth-pass path too short for a tab no
   longer leaves the part without one while the preview shows a tab. Manual tabs stay where they were put when the spiral entry
   moves the start of a pass, and a pass that starts inside a tab no longer plunges to full depth there. Programs with tabs and a
   finishing pass, or with a manual tab over the start of a pass or manual tabs and the spiral entry, change; others are the same.
+- **A lead-in over a holding tab no longer cuts down sideways into the stock.** With *Lead-in* and tabs on a profile, and a tab over
+  the start of the path (one placed by hand there, or an automatic one with a finishing pass), every pass from the second one below
+  the tab's top moved back to the start of the lead diagonally down, into stock that was not cut yet: up to several passes deep. It
+  now moves back at the height of the tab's top. Only programs with a lead-in and a tab over the start change.
+- **3D relief finishing goes down no faster than the plunge feed.** The finishing and detail lines ran at the cutting feed on every
+  slope, so on a steep one the ball went down several times faster than its plunge feed. Such a move is now slowed, as V-carve and
+  Flute already do; level and rising moves keep the cutting feed. The path is the same. The two relief samples take about 1 % and
+  7 % longer.
 - **Inlay pocket, Inlay plug and 3D relief now stop when *Pause afterwards* is ticked.** These three operations showed the
   setting, and the setup sheet listed the pause, but the program never stopped after them. They now lift to their safe height,
   stop the spindle and wait with `M0` like every other operation. Only programs with a pause on one of these operations change.

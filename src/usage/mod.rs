@@ -31,8 +31,13 @@ use serde::{Deserialize, Serialize};
 /// The version of the JSON-lines form this build writes. It rises when a field is removed or renamed, or a meaning changes;
 /// a reader skips a session of a newer schema and names it, never guesses. Adding an event variant or a field does not
 /// raise it: an older reader counts a line with an unknown event as unreadable and goes on (an unknown field is ignored, an
-/// unknown operation kind is left out of [`Kinds`]).
-pub const SCHEMA: u32 = 1;
+/// unknown operation kind is left out of [`Kinds`]). An older session is read by what its schema meant.
+///
+/// - 1: the first form. [`Event::Job`]'s `ms` ran until the app collected the result, however late.
+/// - 2: [`Event::Job`]'s `ms` ends when the worker does, and a check the app repeats on its own (`theme`) is recorded only
+///   when its worker is lost. [`Event::Edit`] is one per gesture (a drag, a held step arrow, a typed value); in schema 1 it
+///   was one per frame of it.
+pub const SCHEMA: u32 = 2;
 
 /// The largest [`Session::run`]: 2^53 - 1, the largest integer a double holds exactly.
 pub const MAX_RUN: u64 = (1 << 53) - 1;
@@ -218,7 +223,9 @@ pub enum Event {
     Tour {
         step: u8,
     },
-    /// An edit was sent to the document.
+    /// An edit was sent to the document. A gesture (a drag, a held step arrow, a typed value) is one edit, recorded when it
+    /// ends: `changed` when it left an undo step, `no_op` when it ended where it began or was cancelled, and a refusal once
+    /// per reason (schema 1: one event per frame).
     Edit {
         outcome: EditOutcome,
     },
@@ -233,7 +240,8 @@ pub enum Event {
         moves: Bucket,
         cache_hit: bool,
     },
-    /// A background job finished (`lost`: its worker died without a result).
+    /// A background job finished (`lost`: its worker died without a result). `ms` is the time from its start until its
+    /// worker ended, not until the app collected the result (schema 1: until collected).
     Job {
         name: Code,
         ms: u32,
@@ -307,6 +315,7 @@ pub fn edit_error_code(e: &crate::document::edit::EditError) -> Code {
         E::InvalidReference(_) => "InvalidReference",
         E::InvalidShapeCounter => "InvalidShapeCounter",
         E::FollowUp(_) => "FollowUp",
+        E::TooManyCurvePoints => "TooManyCurvePoints",
     })
 }
 

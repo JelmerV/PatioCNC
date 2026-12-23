@@ -37,15 +37,16 @@ impl App {
         &mut self,
         r: Result<patiocnc_core::commands::Outcome<T>, patiocnc_core::document::edit::EditError>,
     ) -> Option<T> {
-        use patiocnc_core::usage::{edit_error_code, EditOutcome, Event};
+        use patiocnc_core::usage::{edit_error_code, EditOutcome};
         // a tool's preview applies on a scratch copy: that is no edit of the person's
         if !self.canvas.previewing {
+            self.record_gestures();
             let outcome = match &r {
                 Ok(o) if o.changed.any() => EditOutcome::Changed,
                 Ok(_) => EditOutcome::NoOp,
                 Err(e) => EditOutcome::Refused(edit_error_code(e)),
             };
-            crate::usage::record(Event::Edit { outcome });
+            crate::usage::edit(outcome, self.doc.in_continuous());
         }
         let o = r.ok()?;
         if o.changed.any() {
@@ -57,14 +58,32 @@ impl App {
     /// The reactions to an edit made straight on `self.doc` by a function that has only the document (Align, Trim).
     pub fn after_doc_edit(&mut self) {
         if !self.canvas.previewing {
-            crate::usage::record(patiocnc_core::usage::Event::Edit {
-                outcome: patiocnc_core::usage::EditOutcome::Changed,
-            });
+            self.record_gestures();
+            crate::usage::edit(
+                patiocnc_core::usage::EditOutcome::Changed,
+                self.doc.in_continuous(),
+            );
         }
         self.after_edit(&Changed {
             drawing: true,
             rest: true,
         });
+    }
+
+    /// The pointer is up and no field has the keyboard: a drag or a typed value ends. Its frames become one undo step (or
+    /// none, when it ended where it began) and one edit in the usage record.
+    pub fn end_gesture(&mut self) {
+        self.doc.end_continuous();
+        self.record_gestures();
+        crate::usage::edits_settled();
+    }
+
+    /// Records the gestures the document closed, by whichever way: the end of the drag, another edit, an undo, Esc, a save.
+    /// Not on a tool preview's scratch copy.
+    fn record_gestures(&mut self) {
+        if !self.canvas.previewing {
+            crate::usage::gestures_ended(self.doc.take_gestures_ended());
+        }
     }
 
     /// What follows a change to the project besides its history: banner notes whose problem is fixed go, operations left
@@ -240,6 +259,8 @@ impl App {
         } else {
             self.doc.try_redo(s)
         };
+        // a gesture still open became the step this takes back: its edit comes before the undo
+        self.record_gestures();
         let c = match stepped {
             Ok(Some(c)) => c,
             Ok(None) => return,
@@ -268,6 +289,8 @@ impl App {
         } else {
             patiocnc_core::usage::Event::Redo
         });
+        // released nodes are numbered on the curve before the step: let them go rather than release another node
+        self.canvas.node_corners.clear();
         self.doc.sel_mut().retain(|id| !group_selected.contains(id));
         self.after_history(&c);
         let d = self.doc.data();
@@ -385,6 +408,7 @@ impl App {
     /// Also what the shapes that follow an edit had to say about a step of this frame (a text that follows its shape no
     /// longer, a font that is missing): once per step, and for a drag when it ends.
     pub fn report_refusal(&mut self) {
+        self.record_gestures();
         if let Some(note) = self.doc.take_follow_note() {
             self.say(Level::Warning, note);
         }
@@ -401,11 +425,10 @@ impl App {
                 GestureFailure::Kept { .. } => "GestureKept",
                 GestureFailure::Stranded { .. } => "GestureStranded",
             };
-            crate::usage::record(patiocnc_core::usage::Event::Edit {
-                outcome: patiocnc_core::usage::EditOutcome::Refused(
-                    patiocnc_core::usage::Code::new(code),
-                ),
-            });
+            crate::usage::edit(
+                patiocnc_core::usage::EditOutcome::Refused(patiocnc_core::usage::Code::new(code)),
+                false,
+            );
             let msg = match &failure {
                 GestureFailure::RolledBack { error } => tr_f(
                     "That change was taken back: it would have left {why} in the project",
@@ -668,26 +691,82 @@ impl App {
         self.canvas.poly.clear();
     }
 
+    /// Adds a native curve shape drawn on the canvas (the Path tool) as one undo step, on the layer new shapes go on and
+    /// selected, and hands control back to Select. A refused edit (past the points a file can be opened with) is said.
+    pub fn add_contour(&mut self, c: patiocnc_core::curve::Contour) {
+        let r = patiocnc_core::commands::curves::add_contour(&mut self.doc, c);
+        self.added_curve(r);
+    }
+
+    /// Adds the exact circle of centre `c` and radius `r` that the Circle tool drew (a native shape, native curves CV2d
+    /// increment 4), as [`App::add_contour`] adds a path: one undo step, selected, back to Select.
+    pub fn add_circle(&mut self, c: [f64; 2], r: f64) {
+        let r = patiocnc_core::commands::curves::add_circle(&mut self.doc, c, r);
+        self.added_curve(r);
+        self.canvas.poly.clear();
+    }
+
+    fn added_curve(
+        &mut self,
+        r: Result<
+            patiocnc_core::commands::Outcome<ObjectId>,
+            patiocnc_core::commands::curves::CurveCommandError,
+        >,
+    ) {
+        use patiocnc_core::commands::curves::CurveCommandError;
+        match r {
+            Ok(o) => {
+                self.command(Ok(o));
+            }
+            Err(CurveCommandError::Edit(e)) => {
+                let msg = tr_f("The shape was not added: {e}", &[("e", &e)]);
+                self.command::<ObjectId>(Err(e));
+                self.say(Level::Error, msg);
+            }
+            Err(e) => self.say(
+                Level::Error,
+                tr_f("The shape was not added: {e}", &[("e", &e)]),
+            ),
+        }
+        self.canvas.mode = Mode::Select;
+        self.canvas.pen.clear();
+    }
+
     /// The object snap point near `p`, if object snap is on and one is close. Hidden shapes and the shapes being moved or edited
     /// (`snap.skip`) are left out; the shapes of visible placed Parts (`snap.extra`) count like any other.
     pub fn object_snap(&self, p: [f64; 2]) -> Option<crate::osnap::Hit> {
-        if !self.canvas.snap.osnap_on {
-            return None;
+        self.object_snaps(&[p]).pop().flatten()
+    }
+
+    /// [`App::object_snap`] for each of several points near each other (the key points of a moved box): the shapes that can
+    /// have a snap point near any of them are looked up once.
+    pub fn object_snaps(&self, ps: &[[f64; 2]]) -> Vec<Option<crate::osnap::Hit>> {
+        let snap = &self.canvas.snap;
+        if !snap.osnap_on {
+            return vec![None; ps.len()];
         }
         let d = self.doc.data();
-        let st = &d.stock;
-        let own = d
-            .loops
-            .iter()
-            .enumerate()
-            .filter(|(i, l)| !self.canvas.snap.skip.contains(i) && !d.shape_hidden(l))
+        let own = (d.loops.iter().enumerate())
+            .filter(|(i, l)| !snap.skip.contains(i) && !d.shape_hidden(l))
             .map(|(_, l)| l);
-        crate::osnap::find_in(
-            own.chain(self.canvas.snap.extra.iter()),
-            (st.w, st.h),
-            p,
-            self.canvas.snap.tol_mm,
-        )
+        let around = ps
+            .iter()
+            .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
+                [
+                    b[0].min(p[0]),
+                    b[1].min(p[1]),
+                    b[2].max(p[0]),
+                    b[3].max(p[1]),
+                ]
+            });
+        let near: Vec<&patiocnc_core::model::LoopData> = own
+            .chain(snap.extra.iter())
+            .filter(|l| crate::osnap::reaches(l, around, snap.tol_mm))
+            .collect();
+        let stock = (d.stock.w, d.stock.h);
+        ps.iter()
+            .map(|&p| crate::osnap::find_in(near.iter().copied(), stock, p, snap.tol_mm))
+            .collect()
     }
 
     /// The shapes of the visible placed Parts in the drawing's coordinates, leaving out the instances in `skip` (being moved).

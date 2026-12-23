@@ -715,3 +715,36 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     );
     assert!(reset_feature_start(&mut d, a) && !reset_feature_start(&mut d, a));
 }
+
+#[test]
+fn an_instance_box_reads_a_native_shape_by_its_curve() {
+    // #258 review: as `shapes::bbox` does for a shape, so an array's pitch reads instances and shapes alike
+    let mut d = blank_project().data;
+    let mut l = LoopData::default();
+    let circle = crate::curve::Contour::circle_of([40.0, 30.0], 10.0).unwrap();
+    l.set_native(circle, None).unwrap();
+    d.loops.push(l);
+    crate::ids::normalize(&mut d);
+    let sel = Selection::from([d.loops[0].id]);
+    let i = make_part(&mut d, &sel, "Disc").unwrap();
+    let inst = d.instances.iter_mut().find(|n| n.id == i).unwrap();
+    (inst.rot_deg, inst.mirror) = (30.0, true);
+    let inst = d.instances[0].clone();
+    let b = part_bbox(&d, &inst).unwrap();
+    let placed = shape_world(&inst, &part_of(&d, &inst).unwrap().loops[0]);
+    let c = placed.native().unwrap().contour().bounds();
+    assert!(
+        (b[2] - b[0] - 20.0).abs() < 1e-9 && (b[3] - b[1] - 20.0).abs() < 1e-9,
+        "{b:?}"
+    );
+    assert!(
+        b.iter().zip(c).all(|(x, y)| (x - y).abs() < 1e-9),
+        "{b:?} {c:?}"
+    );
+    // `shapes::bbox` reads the placed shape, which can round by a µm at some angles (#259 review): equal within that
+    let s = bbox(&placed).unwrap();
+    assert!(
+        b.iter().zip(s).all(|(x, y)| (x - y).abs() <= 0.0005),
+        "{b:?} {s:?}"
+    );
+}

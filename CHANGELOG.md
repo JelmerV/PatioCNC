@@ -212,6 +212,9 @@ you trust it on your machine.
 - **A clamp rack** for the clamps you have: a free-standing plywood rack on casters, held together with wedges. List your clamps on
   its page, and the rack takes its height, its base and every slot from them. It gives each 2400 × 1200 mm sheet (or your own size)
   as a PatioCNC project and an SVG (`website/gallery/clamp-rack/`). It has not been built yet.
+- **A robin feeder**: a hanging bird feeder shaped like a robin, with wings of carved feathers for a roof and no screws. All six parts
+  come from one side of one 800 × 400 mm board, in one project (`website/gallery/robin-feeder.patio`). Its breast is a pocket for an
+  inlay of red wood, or for paint. It has not been built yet.
 - **A router bit holder and a collet holder** in the gallery: a rack from one 18 mm board for the bench or the tool wall. Each hole
   size is a live array, so the number and the diameter of the holes change in one place.
 

@@ -13,11 +13,12 @@ The assistant is one fixed-size window over a dimmed program, with a blue panel 
 
 ### Machine catalogue
 
-The setup assistant's machine step starts with a searchable catalogue covering Carbide 3D Shapeoko 5 Pro, FoxAlien, Genmitsu, Lunyee, NymoLabs, Sienci and VEVOR. Selecting a machine fills in its travel, rapid rate and supplied spindle's top speed where published, and saves the source page in its notes. **Libraries → Machines → From catalogue** adds a machine at any time.
+The setup assistant's machine step starts with a searchable catalogue covering the Carbide 3D Shapeoko 3, 4, Pro and 5 Pro, FoxAlien, Genmitsu, Lunyee, NymoLabs, Sienci and VEVOR. Selecting a machine fills in its travel, rapid rate and supplied spindle's top speed where published, and saves the source page in its notes. **Libraries → Machines → From catalogue** adds a machine at any time.
 
 - `libraries/machines.json` holds the figures. Fields stay empty where the maker publishes none. The maker's top speed is used for rapids. Cutting-feed limits require a separate published figure.
-- Six machines carry a starting acceleration of 300 mm/s², or 20 mm/s² for the 4040-PRO, from factory `$120` settings shared by owners. Each entry cites its source. For these machines the time estimate models acceleration with a correction of 1.
+- Eleven machines carry a starting acceleration from factory `$120` settings shared by owners: 300 mm/s², 20 mm/s² for the 4040-PRO, 400 mm/s² for the Shapeoko 3 and 500 mm/s² for the Shapeoko Pro. Each entry cites its source. For these machines the time estimate models acceleration with a correction of 1.
 - The stiffness ratings (light or medium) are estimates. Check the published figures against your own machine before using its preset.
+- **Shapeoko 3, 4 and Pro.** The travel comes from Easel's pages (3 and 4) and the table on Carbide 3D's forum (Pro), not from a specification page of the maker. Where sources differ the catalogue uses the smaller figure. The rapid rate is left at the default 2000 mm/min; the machine notes give what owners' settings listings show.
 - **FoxAlien.** GRBL is assumed for the Masuter 3S and XE-Ultra because their product pages omit the firmware. The machine notes record that assumption.
 - **Genmitsu.** The 3020-PRO MAX points to the maker's V2 comparison table, which includes the original model. The old product URL redirects to SainSmart's home page.
 - **VEVOR.** Each entry cites VEVOR's product page. The 4030 listing gives two Z figures and the catalogue uses the smaller one, 100 mm. VEVOR calls both the 60 mm and 75 mm Z versions of the 300 W machine S4040.

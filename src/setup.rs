@@ -238,7 +238,7 @@ pub fn starter_tools(c: ToolChoice) -> Vec<Tool> {
     v
 }
 
-/// A ready-made machine of the catalogue (`libraries/machines.json`): the figures the maker publishes, a field left out where it does not.
+/// A ready-made machine of the catalogue (`libraries/machines.json`): the published figures (`source`), a field left out where the maker publishes none.
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct CatalogMachine {
     pub maker: String,
@@ -263,7 +263,7 @@ pub struct CatalogMachine {
     pub accel: Option<f64>,
     #[serde(default)]
     pub accel_source: String,
-    /// The maker's page the figures come from.
+    /// The page the figures come from: the maker's, or another published one (`note` says whose).
     pub source: String,
     #[serde(default)]
     pub note: String,
@@ -304,7 +304,7 @@ impl CatalogMachine {
 
     /// The answers the assistant would collect for this machine.
     pub fn setup(&self) -> MachineSetup {
-        let mut notes = format!("Figures from the maker: {}", self.source);
+        let mut notes = format!("Figures from: {}", self.source);
         if self.rpm_max.is_some() {
             notes.push_str(
                 "\nThe spindle limit is for the spindle supplied; change it if you fit another.",

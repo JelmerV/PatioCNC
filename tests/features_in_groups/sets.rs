@@ -257,7 +257,7 @@ fn random_nested_groups_keep_their_sets_and_features() {
                     edit(&mut held, |d| {
                         let outer = patiocnc_core::ids::fresh(d);
                         let top = patiocnc_core::ids::fresh(d);
-                        let children = d.instances.drain(..).collect();
+                        let children = std::mem::take(&mut d.instances);
                         d.parts.push(PartDef {
                             id: outer,
                             name: "Outer".into(),

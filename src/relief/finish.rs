@@ -103,6 +103,69 @@ pub(crate) fn finish_lines_cancel(
     }
 }
 
+/// The finishing cuts nothing where the tool tip stays this close to the top of the stock (mm): the light parts of a picture and the
+/// margin around it. With the tolerance of the lines (0.01 mm) at most 0.03 mm stays there, as in a Photo V-carve.
+const TOP: f64 = 0.02;
+
+/// The part of one finishing line (`line`, counted from 0) that a run follows, in the direction it is cut.
+#[derive(Debug)]
+pub(crate) struct Piece {
+    pub line: usize,
+    pub pts: Vec<[f64; 3]>,
+}
+
+/// The finishing lines as they are cut: back and forth without lifting, but only where they cut. Where the path would run along the
+/// top of the stock for more than `gap` mm (over the end of one line and the start of the next too), it goes straight across instead,
+/// which at the top cuts nothing; when that is more than `gap` as well, the tool lifts and a new run starts. A stretch that cuts keeps
+/// one point of the top at each end, to come down from and go up to. No runs: nothing reaches below the top.
+pub(crate) fn cut_runs(lines: &[Vec<[f64; 3]>], gap: f64) -> Vec<Vec<Piece>> {
+    let mut path: Vec<(usize, [f64; 3])> = Vec::with_capacity(lines.iter().map(Vec::len).sum());
+    for (li, line) in lines.iter().enumerate() {
+        if li % 2 == 1 {
+            path.extend(line.iter().rev().map(|&p| (li, p)));
+        } else {
+            path.extend(line.iter().map(|&p| (li, p)));
+        }
+    }
+    let dist = |i: usize, j: usize| {
+        let (a, b) = (path[i].1, path[j].1);
+        (b[0] - a[0]).hypot(b[1] - a[1])
+    };
+    // the runs, each a list of stretches: the first and the last low point
+    let mut runs: Vec<Vec<(usize, usize)>> = Vec::new();
+    let mut along = 0.0; // the way along the top since the last low point
+    for k in 0..path.len() {
+        if path[k].1[2] >= -TOP {
+            if k > 0 && path[k - 1].1[2] >= -TOP {
+                along += dist(k - 1, k);
+            }
+            continue;
+        }
+        match runs.last_mut() {
+            Some(run) => match run.last_mut() {
+                Some(stretch) if along <= gap => stretch.1 = k,
+                Some(&mut (_, end)) if dist(end + 1, k - 1) <= gap => run.push((k, k)),
+                _ => runs.push(vec![(k, k)]),
+            },
+            None => runs.push(vec![(k, k)]),
+        }
+        along = 0.0;
+    }
+    let pieces = |&(first, last): &(usize, usize)| {
+        let mut pieces: Vec<Piece> = Vec::new();
+        for &(line, p) in &path[first.saturating_sub(1)..(last + 2).min(path.len())] {
+            match pieces.last_mut() {
+                Some(piece) if piece.line == line => piece.pts.push(p),
+                _ => pieces.push(Piece { line, pts: vec![p] }),
+            }
+        }
+        pieces
+    };
+    runs.iter()
+        .map(|run| run.iter().flat_map(pieces).collect())
+        .collect()
+}
+
 /// Where a finishing ball leaves material it could not reach (a groove narrower than the ball, the tip of a needle, an inside corner):
 /// for each cell of the model, whether more than `tol` mm of material stays above the surface. The ball runs with its tip at the lowest
 /// height `tip` allows everywhere, so what is left at a point is the lowest of the ball's surfaces over it.

@@ -60,6 +60,6 @@ A one-off slip gets none of these. Prefer editing or deleting an existing rule t
 ## Always preserve
 
 - Follow [Rust standards](docs/engineering/rust-standards.md) and the [verification policy](docs/engineering/testing-and-performance.md).
-- Keep decisions in core with tests and Document as the only project writer. Apply [compatibility rules](docs/legacy.md) once at import.
+- Keep decisions in core with tests and Document as the only project writer. Apply [compatibility rules](docs/legacy.md) once at import. Only upstream PutiaCNC projects must still open: write no compatibility code for older PatioCNC files until the maintainer says there is a release to support.
 - Read [CAM contracts](docs/architecture/cam.md) before touching generation. Preserve independent final-text checks, immutable TX-35 inputs and explained, intentional golden changes only.
 - Keep upstream attribution and licensing. Never represent simulation as machine validation.

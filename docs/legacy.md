@@ -1,5 +1,7 @@
 # Compatibility at import
 
+**Policy (maintainer, 23 December 2026): only projects of upstream PutiaCNC must still open.** PatioCNC has no release to support yet, so files of earlier PatioCNC versions are not supported. Do not add compatibility code for them until the maintainer says there is a release to support. There will be one project format; another PatioCNC format is refused with a clear message. The project rules below that serve only older PatioCNC files are removed in step GL3c of the [groups plan](plans/groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions).
+
 Apply supported migrations once, centrally at import. Translate names in [src/legacy.rs](../src/legacy.rs), validate with current loaders and write only current formats. Keep compatibility out of editing, planning and export. Document each supported decision here with a regression test. Each id in the tables below is marked `compat(<id>)` where the code applies it, and `tests/legacy_markers.rs` fails when a marker has no row or a row no marker. The persistence plan covers remaining scattered field aliases.
 
 Pre-0.8 projects require machine reselection. Do not silently interpret machines.json or guess a post. Preserve the project-wide air-cut conversion so a dry run cannot become a cut.

@@ -5,6 +5,7 @@ Run by the `test` job of .github/workflows/ci.yml, so a broken summarizer or gua
 
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -102,6 +103,19 @@ class SummarizeTests(Files):
             self.assertFalse(ok, docs)
             self.assertIn(words, text)
 
+    def test_the_files_of_several_jobs_add_up_under_a_title(self):
+        other = JUNIT_OK.replace("golden::golden_matrix", "cache::lru").replace("cli::exports", "cache::sweep").replace("panels::bottom::bar_tests::", "audit::")
+        text, ok = summarize_tests.summarize([self.write("a.xml", JUNIT_OK), self.write("b.xml", other)], [], {}, "All test jobs")
+        self.assertTrue(ok, text)
+        self.assertIn("## All test jobs", text)
+        self.assertIn("| Core | 2 | 0 | 2 | 25.0s |", text)
+        self.assertIn("| GUI | 2 | 0 | 0 | 4.0s |", text)
+
+    def test_a_test_that_ran_in_two_jobs_fails(self):
+        text, ok = self.run_summary([self.write("a.xml", JUNIT_OK), self.write("b.xml", JUNIT_OK)])
+        self.assertFalse(ok)
+        self.assertIn("`patiocnc-core::integration` `golden::golden_matrix` ran twice", text)
+
     def test_the_command_line_exit_status(self):
         script = HERE / "summarize-tests.py"
         good = subprocess.run(["python3" if shutil.which("python3") else "python", str(script), "--junit", self.write("j.xml", JUNIT_OK)], capture_output=True, text=True)
@@ -109,6 +123,70 @@ class SummarizeTests(Files):
         bad = subprocess.run(["python3" if shutil.which("python3") else "python", str(script), "--junit", str(self.dir / "absent.xml")], capture_output=True, text=True)
         self.assertEqual(bad.returncode, 1)
         self.assertIn("::error::", bad.stderr)
+
+
+class TestJobSplit(unittest.TestCase):
+    """The Linux test jobs of ci.yml run every test target, and a crate's two jobs split its tests without a gap."""
+
+    @classmethod
+    def setUpClass(cls):
+        root = HERE.parent.parent
+        cls.workflow = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        block = cls.workflow.split("  linux:\n", 1)[1].split("        include:\n", 1)[1].split("    defaults:\n", 1)[0]
+        cls.jobs = []
+        for line in block.splitlines():
+            if line.strip().startswith("#") or not line.strip():
+                continue
+            key, _, value = line.strip().removeprefix("- ").partition(": ")
+            if line.strip().startswith("- "):
+                cls.jobs.append({})
+            cls.jobs[-1][key] = value
+        cls.manifests = "".join((root / path).read_text(encoding="utf-8")
+                                for path in ("Cargo.toml", "gui/Cargo.toml", "crates/patio-verify/Cargo.toml"))
+        cls.tests_step = cls.workflow.split("      - name: Tests\n", 1)[1].split("      - name: ", 1)[0]
+
+    def test_every_test_target_is_in_a_job(self):
+        targets = " ".join(job.get("targets", "") for job in self.jobs)
+        self.assertIn("--lib", targets)
+        tables = re.findall(r"^\[\[(bin|test)\]\]\nname = \"([^\"]+)\"", self.manifests, re.M)
+        self.assertGreaterEqual(len(tables), 5, tables)
+        for kind, name in tables:
+            self.assertIn(f"--{kind} {name}", targets, "a test target of Cargo.toml that no Linux test job builds and runs")
+        for job in self.jobs:
+            if "targets" in job:
+                self.assertIn("--workspace", job["targets"], job)
+
+    def test_a_split_is_an_expression_and_its_negation_over_the_same_targets(self):
+        split = {}
+        for job in self.jobs:
+            self.assertEqual("heavy" in job, "select" in job, job)
+            if "heavy" in job:
+                self.assertIn("targets", job, job)
+                split.setdefault(job["heavy"], []).append(job)
+        self.assertGreaterEqual(len(split), 2, "the core's and the GUI's tests are each split over two jobs")
+        for variable, jobs in split.items():
+            self.assertRegex(self.workflow, rf"(?m)^  {variable}: \S", f"{variable} is not defined in the workflow's env")
+            self.assertEqual(sorted(job["select"] for job in jobs), ["heavy", "rest"], variable)
+            self.assertEqual(jobs[0]["targets"], jobs[1]["targets"], variable)
+        # The step that turns `select` into the filter: the expression itself, its negation, or every test.
+        for line in ('heavy) filter=${!HEAVY} ;;', 'rest) filter="not (${!HEAVY})" ;;', '*) filter="all()" ;;'):
+            self.assertIn(line, self.tests_step)
+
+    def test_the_tests_step_applies_the_filter_and_refuses_an_empty_selection(self):
+        runs = [line for line in self.tests_step.splitlines() if "cargo nextest run" in line]
+        self.assertEqual(len(runs), 1, runs)
+        self.assertIn(' -E "$filter" ', runs[0], "without it both jobs of a split run every test")
+        self.assertIn(" --no-tests=fail ", runs[0], "without it a filter that selects nothing passes")
+        self.assertIn("${{ matrix.targets }}", runs[0])
+
+    def test_the_combined_summary_adds_up_every_test_job(self):
+        step = self.workflow.split("      - name: Summarize all test jobs together\n", 1)[1].split("      - name: ", 1)[0]
+        listed = re.search(r"for suite in ([a-z -]+); do", step).group(1).split()
+        self.assertEqual(sorted(listed), sorted(job["suite"] for job in self.jobs if "targets" in job))
+
+    def test_the_sprint_checker_expects_these_jobs(self):
+        sprint = load("check-sprint")
+        self.assertEqual({f"Linux {job['suite']}" for job in self.jobs}, {name for name in sprint.CI_JOBS if name.startswith("Linux ")})
 
 
 class ExpectTests(Files):

@@ -151,3 +151,27 @@ fn typed_lengths_and_angles_place_the_paths_nodes() {
         "{ends:?}"
     );
 }
+
+/// Enter on a typed value that cannot be read places nothing and goes back to that field; typed right, Enter places it.
+#[test]
+fn enter_goes_back_to_a_typed_value_that_cannot_be_read() {
+    let mut r = Rig::new();
+    r.app.choose_tool(Mode::Path);
+    r.frame(vec![Event::PointerMoved(at(100.0, 100.0))]);
+    r.frame(vec![Event::Text("1".into())]);
+    r.frame(vec![]);
+    r.frame(vec![Event::Text("2x".into())]);
+    r.key(Key::Tab);
+    r.frame(vec![Event::Text("20".into())]);
+    r.key(Key::Enter);
+    assert!(r.app.canvas.pen.nodes.is_empty(), "nothing placed");
+    let d = r.app.canvas.dyn_in.as_ref().expect("still open");
+    assert_eq!((d.active, d.vals.join("|").as_str()), (0, "12x|20"));
+    r.frame(vec![]);
+    r.key(Key::Backspace);
+    r.key(Key::Enter);
+    assert!(r.app.canvas.dyn_in.is_none());
+    let (zx, zy) = r.app.doc.data().stock.work_zero_xy();
+    let n = r.app.canvas.pen.nodes.first().expect("placed");
+    assert_eq!(n.p, [zx + 12.0, zy + 20.0]);
+}

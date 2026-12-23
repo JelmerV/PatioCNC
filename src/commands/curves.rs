@@ -143,6 +143,37 @@ pub fn set_contour(
     )?)
 }
 
+/// Makes the nodes `nodes` of the curve `id` smooth, as one step: each that can be gets its handles aligned
+/// ([`Contour::with_node_smooth`]), in order; one it is not defined for (an end, a node without a curve at it) is left as it
+/// is. The value is how many of them are smooth now. A curve they leave as it was is no edit and no step.
+pub fn make_smooth(
+    doc: &mut Document,
+    id: ObjectId,
+    nodes: &BTreeSet<usize>,
+) -> Result<Outcome<usize>, CurveCommandError> {
+    let sel: Selection = [id].into_iter().collect();
+    editable(doc, &sel)?;
+    let c = contour_of(doc, id).ok_or(CurveCommandError::NotCurved)?;
+    let (mut m, mut done) = (c.clone(), 0);
+    for &n in nodes {
+        if m.is_tangent_smooth(n) {
+            done += 1; // left as it is: aligning it again would only move its handles by a rounding
+        } else if let Ok(next) = m.with_node_smooth(n) {
+            m = next;
+            done += 1;
+        }
+    }
+    if m == *c {
+        return Ok(super::outcome(
+            doc,
+            done,
+            crate::document::Changed::default(),
+        ));
+    }
+    let o = set_contour(doc, id, m, false)?;
+    Ok(super::outcome(doc, done, o.changed))
+}
+
 /// How far (mm) the cubics an arc becomes on purpose ([`set_seg_kinds`] to [`SegType::Cubic`]) may lie from it: the source
 /// share of the project's job accuracy ([`Budget::source`], 0.005 mm at the default 0.02 mm; the default's share when the
 /// project's value is out of range). The conversion is the person's choice, so the shape's bound `ce` does not grow: the

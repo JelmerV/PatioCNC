@@ -1833,7 +1833,9 @@ fn oracle_mixed_width_two_lobes_and_tree_safety_baseline() {
         ("asymmetric_tree", fixture_asymmetric_tree(2.0), 0.12),
         ("mixed_width_0_to_6", fixture_mixed_width_0_to_6(), 0.12),
         ("two_deep_lobes", fixture_two_deep_lobes(), 0.12),
-        ("diamond", fixture_diamond(), 0.12),
+        // the floor's accepted bound at 90 degrees, cusp + 0.01 mm: its worst point is 0.1223 on a 0.1 mm grid, whichever
+        // way the floor is cleared; this 0.8 mm grid sees it or not by where the passes run
+        ("diamond", fixture_diamond(), 0.13),
         ("acute_star", fixture_acute_star(), 0.16),
         ("island_and_nested", fixture_island_and_nested(), 0.16),
         ("dense_polygon_text", fixture_dense_polygon_text(), 0.24),
@@ -3317,8 +3319,8 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     //    cutting commands significantly; once a machine is configured, Phase 6 cut >=22% (noarcs)
     //    and >=18% (arcs) before CV4b, >=15% and >=11% since, with zero check hazards.
     //    CV4b's passes along the floor's slivers (the maintainer accepted their cost on 20 December 2026) add about 15 % to
-    //    this sign's commands, which the bounds below make room for: unconfigured 29 686 -> 33 997, configured 28 660 ->
-    //    32 967, arcs 25 703 -> 29 877.
+    //    this sign's commands, which the bounds below make room for: unconfigured 29 686 -> 33 127, configured 28 660 ->
+    //    33 095, arcs 25 703 -> 30 206.
     let oval_raw = std::fs::read_to_string("tests/data/oval_sign_phase5.project.json").unwrap();
     let mut oval_proj = patiocnc_core::load_project(&oval_raw).unwrap().data;
     // the cut-out's 3 mm end mill goes 15 mm deep; the fixture sets no cutting length, which the checks ask about past three
@@ -3343,7 +3345,7 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     );
     let oval_unconfigured_cmds = count_cmds(&out_oval_unconfigured);
     assert!(
-        oval_unconfigured_cmds <= 34_700,
+        oval_unconfigured_cmds <= 33_800,
         "oval-sign (unconfigured machine, full-retract fallback) must still drop well below Phase 5 (39588), got {oval_unconfigured_cmds}"
     );
     let mut oval_configured = oval_proj.clone();

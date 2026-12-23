@@ -157,6 +157,10 @@ you trust it on your machine.
   the relief is out of date and offers *Rebuild* (worked out in the background, back at the shapes' place and at full size) or
   *Keep as is*. Export waits while a 3D relief operation would carve an out-of-date relief, in the app and in `patio-gcode`.
 
+- **Typed positions, lengths and radii on the canvas are in the unit you work in.** In inches the fields beside the pointer read
+  millimetres; they now read inches, also as a fraction or with a unit typed after the number.
+  A value that cannot be read is no longer taken for an empty field: Enter adds nothing and goes back to it.
+
 ### Operations
 
 - **A pocket is finished before the next one starts.** With several pockets in one operation the tool changed pocket after every
@@ -196,6 +200,7 @@ you trust it on your machine.
   constellations and your own words. The same scripts run on the command line (`website/gallery/star-map/`).
 - **An iris box**: a round box whose lid opens like an iris when you twist it, with wooden blades that slide side by side. Its page
   moves the lid, takes your own size and wood, and gives every sheet as a PatioCNC project and an SVG (`website/gallery/iris-box/`).
+  A small fit test comes with it, to find the right play on a scrap first.
 
 ### 3D preview
 

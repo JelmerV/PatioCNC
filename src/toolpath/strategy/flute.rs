@@ -83,7 +83,7 @@ impl Strategy for Flute {
         let (f, depth) = (&fs.flute, op.common.depth);
         let deepest = fs.deepest;
         let pd = fs.pass;
-        if (deepest / pd).ceil() > 5000.0 {
+        if (deepest / pd).ceil() > super::MAX_PASSES as f64 {
             return Err(too_many_passes(tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &fl(pd)), ("un", &un), ("v3", &fl(deepest)), ("un2", &un), ("nz", &((deepest / pd).ceil() as usize))]), pd, deepest, (deepest / pd).ceil() as usize));
         }
         if deepest > fs.stock_t {

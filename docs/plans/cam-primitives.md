@@ -8,7 +8,7 @@ Paths are under `src/toolpath/` unless they say otherwise.
 of what is still separate is separate for a safety reason. Three small things are worth extracting, in this order:
 
 1. [The even depth schedule](#1-even-depth-schedule): four copies that compute the same numbers. One refuses
-   too many passes, one limits them silently, two have no limit.
+   too many passes; the other three refuse since the fixes of G3 and G6.
 2. [The feed of a move that goes down](#2-plunge-limited-feed): one safety rule, written three times.
 3. [The crossing low over the stock](#3-low-crossing): one sequence of moves, written six times.
 
@@ -35,12 +35,12 @@ The common rule: take as few equal steps as keep each step within the pass depth
 | Where | Level `i` of `n` | Too many passes |
 |---|---|---|
 | `strategy/mod.rs` `prepare_cut`: Profile, Pocket, Drill's pecks, and the base the other cutting kinds start from | `-(t / n) * i` | refuses above 5000 |
-| `strategy/pocket.rs`, the Corners tool | the same | **limits `n` to 5000**, so the steps become deeper than the pass depth |
-| `strategy/inlay.rs` `mkzs`, the flat end mill | the same | **no limit** |
-| `strategy/relief.rs`, roughing layers | the same | **no limit** |
+| `strategy/pocket.rs`, the Corners tool | the same | refuses above 5000 (`second_tool_passes`) |
+| `strategy/inlay.rs` `mkzs`, the flat end mill | the same | refuses above 5000 (`second_tool_passes`) |
+| `strategy/relief.rs`, roughing layers | the same | refuses above 5000 (`second_tool_passes`) |
 | `strategy/chamfer.rs` | `-t * i / n` | none of its own |
 | `strategy/vcarve.rs`, the flat clearing tool | `-t * (i / n)`, so the last is exactly `-t` | refuses above 5000, with its own note |
-| `plan.rs` `finish_depths` | `-t * i / n`, the last exactly `-t`; limited by the flute length | none |
+| `plan.rs` `finish_depths` | `-t * i / n`, the last exactly `-t`; limited by the flute length | `prepare_cut` refuses above 5000 |
 | `strategy/flute.rs` | a cap per track; the path follows its own depth up to the cap | refuses above 5000, counted without the `− 1e-9` |
 | `strategy/vcarve/depth.rs`, the V-bit | full pass-depth bands, then one pass over the full depth | refuses above its own limit |
 | `strategy/vcarve/{depth,route}.rs`, caps where the bands do not apply | `-t * i / n` per path | none of their own |
@@ -73,8 +73,7 @@ layer, so it may go as deep as the flute length.
 moves Flute's and V-carve's feeds differed in the last bit in 20 %, and the emitter compares feeds exactly to decide whether to write
 `F`. Flute treats a drop of up to 1e-9 mm as level, V-carve does not.
 
-**Not limited at all:** the ramp in `dressup/entry.rs` (everything that goes through `runs`), the helix there (Profile round a shape, Pocket's main
-tool), the move back to a lead-in's start (`dressup/lead.rs`), Relief's finishing and detail lines, and Photo's lines. See the [gaps](#behaviour-gaps-for-the-maintainer).
+The ramp and the helix in `dressup/entry.rs` and Relief's finishing and detail lines go through `plan::descent_feed`. **Not limited:** Photo's lines. See the [gaps](#behaviour-gaps-for-the-maintainer).
 
 **Worth it: yes.** It is one safety rule, and the places that lack it can then use it once the maintainer decides they should.
 
@@ -137,8 +136,8 @@ V-carve's flat clearing already share.
 and V-carve V-bit rings change depth as they go inward, Bore's rings are exact circles, and Relief clears rows of a height map.
 
 **Safety rules.** Rings stay the cutter's radius from the wall (for a V-bit: its radius at that depth). The whole floor is covered, or the
-operation is refused. V-carve's floor refuses above 4000 rings and Bore above 2000. **`mk_jobs_cancel` stops at 500 and says nothing**,
-for all four of its callers; only in V-carve does another tool take what is left.
+operation is refused. V-carve's floor refuses above 4000 rings and Bore above 2000. `mk_jobs_cancel` refuses above 4000,
+for all four of its callers.
 
 **Small repeat:** the Corners tool, Inlay and V-carve each write out a full `OpCtx` with every dressup off except the ramp, which follows the operation. They differ in where the job accuracy comes
 from (`kern`: the main tool's, native shapes only, none) and in the cut direction. One constructor would remove some 40 lines and force a new
@@ -186,7 +185,7 @@ fn even_levels(total: f64, n: usize) -> Vec<f64>;
 - **Before:** both arguments finite and above 0, in mm. The caller has already chosen the pass depth.
 - **Guarantees:** strictly downwards; each step at most `step` (within `1e-9 * step`); the last level is `-total` to the last bit or so. It does not
   promise exactly `-total`, because the callers do not have that today.
-- **Failure:** none of its own. Counting is separate from making the levels, so each caller compares the count with its limit first, before memory is spent.
+- **Failure:** none of its own. Counting is separate from making the levels, so each caller compares the count with its limit first, before memory is spent. `strategy::second_tool_passes` does this for three of the four; the extraction can grow from it.
 - **Cancellation:** none needed once the count is limited.
 - **Watch:** `prepare_cut` has no "at least one". With a pass depth a billion times the depth (only a hand-edited project has that) it makes no pass at all and gives no
   note. The PR keeps that case; refusing it is a separate change.
@@ -204,7 +203,7 @@ fn descent_feed(feed: f64, plunge: f64, len: f64, drop: f64) -> f64;
 - **Guarantees:** the vertical part is at most `plunge` (to rounding), and the result is never above `feed`.
 - **The caller keeps** its way of measuring the length and what it counts as level. Otherwise the last bits, and with them the written `F` words, change.
 - **Watch:** Bore returns `feed` when `plunge` is not above 0, the others do not. `src/opsettings.rs` refuses such a tool earlier; the PR points to that.
-- #299 adds this function to `plan.rs` for Relief (G4). The extraction then moves Bore, Flute and V-carve on to it.
+- `plan.rs` has this function, for Relief (G4), ramps and helical entries (G5). The extraction then moves Bore, Flute and V-carve on to it.
 
 ### 3. Low crossing
 
@@ -229,7 +228,12 @@ A step on `PathBuilder`: go to the crossing height, rapid to the point, then an 
 ## Behaviour gaps for the maintainer
 
 Found while comparing the copies. "Run" means confirmed with the command line on the commit above, "read" means seen in the code only. `patio-gcode validate`
-gave no error or warning for the runs of G1, G2, G3 and G5. Each needs a decision, its own PR and explained golden changes. #299 proposes the fixes of G1 and G4.
+gave no error or warning for the runs of G1, G2, G3 and G5. The table describes the code of that commit. **All seven are fixed**, as the maintainer decided on 23 December 2026:
+
+- G1 and G4 in #299. Photo's lines, which G4 only names, still run at the cutting feed.
+- G2 and G7: up to 4000 rings are cut, more are refused (`plan::MAX_RINGS`, `vcarve::MAX_OFFSET_RINGS`).
+- G3 and G6: more than 5000 passes are refused (`strategy::MAX_PASSES`), also in the steps of a wall's finishing pass.
+- G5: `descent_feed` in the ramp and the helix of `dressup/entry.rs`.
 
 | | What happens | Evidence | Suggestion |
 |---|---|---|---|

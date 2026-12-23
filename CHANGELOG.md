@@ -241,6 +241,16 @@ you trust it on your machine.
   slope, so on a steep one the ball went down several times faster than its plunge feed. Such a move is now slowed, as V-carve and
   Flute already do; level and rising moves keep the cutting feed. The path is the same. The two relief samples take about 1 % and
   7 % longer.
+- **Ramps and helical entries go down no faster than the plunge feed.** They ran at the cutting feed at every angle. A short,
+  steep ramp (a 3 mm deep pass round a very small shape) went down at almost twice the plunge feed. Only programs with such steep
+  entries change, and only in their feed.
+- **A pocket with very many rings is cleared to its middle, or refused.** Clearing stopped after 500 rings and left the rest uncut
+  without a word: 49 × 49 mm in the middle of a 100 mm pocket with a 0.5 mm cutter at 10 % stepover. The same went for the Corners
+  tool, an inlay's floor and the flat end mill of a V-carve. The limit is now 4000 rings, and what needs more is refused with the
+  advice to raise the stepover. A V-carve with a ball nose in a very wide shape follows the same rule.
+- **A pass depth of next to nothing is refused everywhere.** Pocket and Profile already refused more than 5000 passes. Now the
+  Corners tool does too (it cut deeper per pass than you set), and so do an inlay's flat end mill, relief roughing and the
+  finishing pass of the walls.
 - **Inlay pocket, Inlay plug and 3D relief now stop when *Pause afterwards* is ticked.** These three operations showed the
   setting, and the setup sheet listed the pause, but the program never stopped after them. They now lift to their safe height,
   stop the spindle and wait with `M0` like every other operation. Only programs with a pause on one of these operations change.

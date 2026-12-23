@@ -23,7 +23,7 @@ use std::sync::Arc;
 use super::super::geom::{clean_paths, off_raw, path_f, Kernel, S};
 use super::super::input::PlanEnv;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
-use super::super::plan::OpCtx;
+use super::super::plan::{OpCtx, PlanTool};
 use super::super::runs::{run_stages, Stage};
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{
@@ -227,6 +227,9 @@ fn floor_rings_cancel(
     }
 }
 
+/// The most rings [`offset_paths`] carves from the wall to the middle of a shape.
+const MAX_OFFSET_RINGS: usize = 4000;
+
 /// Rings of the region `kk` offsets and thins: a ring's cone meets the wall at the stock top, so their error is the wall's.
 fn offset_paths(
     region: &[Path],
@@ -235,6 +238,7 @@ fn offset_paths(
     zmax: f64,
     dmax: f64,
     kk: Kernel,
+    op_index: usize,
     cancel: &Cancel,
 ) -> Result<Vec<(Path, f64)>, GenError> {
     let mut vr = Vec::new();
@@ -245,7 +249,7 @@ fn offset_paths(
     // step wide along their middle: carve their middle with finer steps. Each ring's check only needs that ring and the next, so the
     // checks are collected here and run side by side afterwards; their results go in front of the ring they belong to, as before.
     let mut checks: Vec<(usize, f64, f64)> = Vec::new();
-    for _ in 1..3000 {
+    loop {
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
@@ -257,6 +261,13 @@ fn offset_paths(
         let q = kk.clean(&next);
         if q.is_empty() {
             break;
+        }
+        // as for the floor's rings: refuse, never leave the middle of a wide shape uncut
+        if checks.len() == MAX_OFFSET_RINGS {
+            return Err(floor::too_many_rings(
+                tr_f("Operation {n}: the V-carve needs more than {limit} rings to reach the middle of a shape. Set a flat depth, or raise the tool's stepover.", &[("n", &(op_index + 1)), ("limit", &MAX_OFFSET_RINGS)]),
+                MAX_OFFSET_RINGS,
+            ));
         }
         checks.push((vr.len(), step, d));
         regions.push(next);
@@ -447,7 +458,7 @@ impl Strategy for VCarve {
                         let inset_at = |z: f64| geo.r_at(-z).max(df - geo.r_at(zmax + z));
                         let pd = mill.pass;
                         let nz = (zmax / pd - 1e-9).ceil().max(1.0) as usize;
-                        if nz > 5000 {
+                        if nz > super::MAX_PASSES {
                             return Err(Note::error(NoteCode::VcarveFlatTooManyPasses, tr_f("Operation {n}: the flat end mill would need {passes} passes; raise its pass depth.", &[("n", &(k + 1)), ("passes", &nz)]))
                                 .setting(Setting::FlatPass)
                                 .tool(ToolRole::Second, Some(&rt.id))
@@ -456,7 +467,7 @@ impl Strategy for VCarve {
                                 .into());
                         }
                         let zs: Vec<f64> = (1..=nz).map(|i| -zmax * (i as f64 / nz as f64)).collect();
-                        let mut rctx = OpCtx { kind: OpKind::Pocket, dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: cut.dir != CutDir::Conventional, helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: Vec::new(),
+                        let mut rctx = OpCtx { tool: PlanTool { op: k, role: ToolRole::Second, id: rt.id.clone(), setting: Setting::Tool2 }, kind: OpKind::Pocket, dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: cut.dir != CutDir::Conventional, helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: Vec::new(),
                             tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None, corners: None, kern: None };
                         let radius = rt.dia / 2.0;
                         let wall_stock = mill.wall_stock;
@@ -673,8 +684,7 @@ impl Strategy for VCarve {
             } else {
                 f64::INFINITY
             };
-            let mut rings = offset_paths(region, geo, sv, zmax, dmax, kk, cancel)?;
-            // The absolute floor remains valid if the iterative offsets stop early.
+            let mut rings = offset_paths(region, geo, sv, zmax, dmax, kk, k, cancel)?;
             if floor_clear.is_some() {
                 rings.extend(perimeter.into_iter().map(|p| (p, -zmax)));
                 rings.extend(floor_rings_cancel(&left, sv, -zmax, k, cancel)?);

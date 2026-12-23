@@ -221,9 +221,10 @@ you trust it on your machine.
 
 ### Machine catalogue
 
-- **The TX-35 ATC is in the machine catalogue.** Pick it in the setup assistant or with *New machine → From the catalogue*: it comes
-  with its own post, the post's settings and its safe Z, with no file to import. Type your machine's travel and rapid rate (the ones
-  shown are placeholders) and give your tools their slots in the *Tool rack* tab; the rack starts empty.
+- **The TX-35 ATC is in the machine catalogue.** Pick it in the setup assistant or with *New machine → From the catalogue*: it
+  comes with its own post, the post's settings and its safe Z, with no file to import. Its work area (2100 × 3100 × 200 mm) and
+  rapid rate (25000 mm/min) are one TX-35's: change them if yours differs. Give your tools their slots in the *Tool rack* tab;
+  the rack starts empty.
 
 ### Command line
 

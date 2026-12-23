@@ -300,7 +300,7 @@ pub struct CatalogMachine {
     #[serde(default)]
     pub note: String,
     /// The machine itself when the entry is a machine folder with its own post (`PACKAGES`), not a line of `machines.json`. Its travel
-    /// and rapid rate are then stand-ins for the person to replace, not published figures.
+    /// and rapid rate are then those of one machine of several sizes sold, for the person to check.
     #[serde(skip)]
     pub base: Option<Machine>,
 }
@@ -323,9 +323,9 @@ const PACKAGES: [Package; 1] = [Package {
     machine: include_str!("../examples/machines/tx35/machine.json"),
     post: include_str!("../examples/machines/tx35/post.toml"),
     source: "https://github.com/JelmerV/patiocnc/blob/main/examples/machines/tx35/README.md",
-    note: "The work area and rapid rate are placeholders: set your machine's. Then give every tool its slot in the Tool rack tab of \
-           File → Machines: the export stops at a tool without one. The post follows the machine's VCarve post and has not been tried \
-           on the machine yet: do an air cut first.",
+    note: "The work area and rapid rate are one TX-35's, and other sizes are sold: change them if yours differs. Then give every tool \
+           its slot in the Tool rack tab of File → Machines: the export stops at a tool without one. The post follows the machine's \
+           VCarve post and has not been tried on the machine yet: do an air cut first.",
 }];
 
 impl Package {
@@ -390,7 +390,7 @@ impl CatalogMachine {
         format!("{} {}", self.maker, self.model)
     }
 
-    /// The travel and rapid rate are the maker's; `false` = stand-ins the person has to replace.
+    /// The figures are the maker's for this very model; `false` = one machine's, sold in several sizes, so the person has to check them.
     pub fn published(&self) -> bool {
         self.base.is_none()
     }
@@ -466,7 +466,7 @@ mod tests {
                 e.name()
             );
             assert!(
-                e.rapid.is_none_or(|r| (500.0..=20000.0).contains(&r)),
+                e.rapid.is_none_or(|r| (500.0..=30000.0).contains(&r)),
                 "{}",
                 e.name()
             );
@@ -513,6 +513,7 @@ mod tests {
         assert!(!c.published());
         let mut s = c.setup();
         assert_eq!(s.own_post(), Some(("local".into(), "TX-35 ATC".into())));
+        assert_eq!((s.x, s.y, s.z, s.rapid), (2100.0, 3100.0, 200.0, 25000.0));
         s.x = 1300.0;
         s.inches = true;
         assert!(!s.takes_inches());
@@ -529,7 +530,7 @@ mod tests {
         assert!(crate::machines::post_issues(&m).is_empty());
         assert_eq!(m.x, 1300.0);
         assert_eq!(m.inches, Some(false), "its post writes millimetres only");
-        assert!(m.tool_table.is_empty() && m.notes.contains("placeholders"));
+        assert!(m.tool_table.is_empty() && m.notes.contains("other sizes"));
         assert!(
             !m.id.is_empty() && m.id != s.into_machine().id,
             "adding it twice gives two machines"

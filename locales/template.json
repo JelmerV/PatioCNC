@@ -2285,7 +2285,7 @@
   "The post cannot write it: see the error above.": "",
   "The post has no such setting.": "",
   "The post installed with the machine, as in its folder now": "",
-  "The post is ready. Type your machine's travel and rapid rate: these are placeholders.": "",
+  "The post is ready. This machine is sold in several sizes: change any figure that differs on yours.": "",
   "The post package in this machine's folder (post.toml): edit it there": "",
   "The post that writes this machine's G-code, and its settings": "",
   "The post writes this machine's G-code: one of the built-ins, or a post of its own in the machine's folder (post.toml).": "",

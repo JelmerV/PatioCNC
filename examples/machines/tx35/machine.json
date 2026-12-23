@@ -1,12 +1,12 @@
 {
   "id": "tx35",
   "name": "TX-35 ATC",
-  "rapid": 5000.0,
+  "rapid": 25000.0,
   "tsc": 1.2,
-  "x": 600.0,
-  "y": 600.0,
-  "z": 100.0,
-  "notes": "Work area and rapid rate are placeholders, not the TX-35's figures: set your machine's. Safe Z 14.28 mm as VCarve's TX-35 jobs. Tool rack: see README.md.",
+  "x": 2100.0,
+  "y": 3100.0,
+  "z": 200.0,
+  "notes": "Work area and rapid rate: a 2100 x 3100 x 200 mm TX-35 that moves at up to 25000 mm/min. Other sizes are sold: change them if yours differs. Safe Z 14.28 mm as VCarve's TX-35 jobs. Tool rack: see README.md.",
   "post": "local",
   "post_props": {
     "preselect_next_tool": false,

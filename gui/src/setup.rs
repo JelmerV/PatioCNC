@@ -765,19 +765,11 @@ fn machine_step(ui: &mut egui::Ui, w: &mut Wizard) {
                         ),
                         Some(i) => {
                             let c = &setup::catalog()[*i];
+                            let size = size_text(c.x, c.y, w.inches);
                             if c.published() {
-                                (
-                                    c.model.clone(),
-                                    c.maker.clone(),
-                                    size_text(c.x, c.y, w.inches),
-                                )
+                                (c.model.clone(), c.maker.clone(), size)
                             } else {
-                                // no travel to show: placeholders are not the machine's size
-                                (
-                                    c.name(),
-                                    String::new(),
-                                    tr("I will type the sizes").to_string(),
-                                )
+                                (c.name(), String::new(), size)
                             }
                         }
                     };
@@ -848,7 +840,7 @@ fn details_step(ui: &mut egui::Ui, w: &mut Wizard) {
     sub(
         ui,
         if picked.is_some_and(|c| !c.published()) {
-            tr("The post is ready. Type your machine's travel and rapid rate: these are placeholders.")
+            tr("The post is ready. This machine is sold in several sizes: change any figure that differs on yours.")
         } else if picked.is_some() {
             tr("These are the maker's figures. Change any that differ on your machine.")
         } else {

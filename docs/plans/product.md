@@ -10,7 +10,7 @@ These are constraints and options for future work, not a release commitment. Kee
   operation: the per-feature checks below and the air and scrap checks of Bore and Chamfer stay listed until their outcome is
   reported.
 - **TX-35 checks on the machine** (`examples/machines/tx35/README.md`, "Before the first cut"): the controller's assumptions, the
-  work area and rapid rate set (placeholders today), the rack and the `H` registers, an air cut 20 mm above the stock with the offsets
+  rapid rate checked, the rack and the `H` registers, an air cut 20 mm above the stock with the offsets
   active, then two tools on scrap. Outcome: not reported yet (the maintainer fills this in).
 - **Bore** has not been cut: the [air and scrap check on the TX-35](../../examples/machines/tx35/bore-check/README.md) is ready to run,
   with its projects, procedure and results table.

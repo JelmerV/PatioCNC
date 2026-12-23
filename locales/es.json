@@ -2285,7 +2285,7 @@
   "The post cannot write it: see the error above.": "El posprocesador no puede escribirlo: mira el error de arriba.",
   "The post has no such setting.": "El posprocesador no tiene ese ajuste.",
   "The post installed with the machine, as in its folder now": "El posprocesador instalado con la máquina, tal como está ahora en su carpeta",
-  "The post is ready. Type your machine's travel and rapid rate: these are placeholders.": "El posprocesador está listo. Escribe los recorridos y la velocidad de movimiento rápido de tu máquina: estos valores son provisionales.",
+  "The post is ready. This machine is sold in several sizes: change any figure that differs on yours.": "El posprocesador está listo. Esta máquina se vende en varios tamaños: cambia los valores que sean distintos en la tuya.",
   "The post package in this machine's folder (post.toml): edit it there": "El paquete de posprocesador de la carpeta de esta máquina (post.toml): edítalo allí",
   "The post that writes this machine's G-code, and its settings": "El posprocesador que escribe el G-code de esta máquina, y sus ajustes",
   "The post writes this machine's G-code: one of the built-ins, or a post of its own in the machine's folder (post.toml).": "El posprocesador escribe el G-code de esta máquina: uno de los integrados, o uno propio en la carpeta de la máquina (post.toml).",

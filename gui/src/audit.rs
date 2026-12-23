@@ -947,6 +947,8 @@ fn tool_windows_have_the_agreed_buttons() {
 /// Since the inch fields were widened, text could also run past a card's own border while staying inside the panel (the unit after the plug
 /// piece's Position Y, issue #11): every text must stay inside the card it is in. Run in English and Italian, each in a process of its own
 /// (the language is global), in millimetres and in inches. The four are separate tests so that they run at the same time.
+/// A card's status line shows the machining time of its toolpath, so the toolpath of every card is worked out: once for each project
+/// in a process (`cards_in_one_language`).
 fn cards_fit_the_panel(code: &str, inches: bool) {
     let exe = std::env::current_exe().unwrap();
     let units = if inches { "in" } else { "mm" };
@@ -998,6 +1000,10 @@ fn cards_in_one_language() {
         Ok("1") => &[true],
         _ => &[false, true],
     };
+    // One toolpath cache for all the apps of this process. Each card is drawn at two window sizes (and in two units) from the same
+    // project, and the two V-carve cards whose V-bit clears the flat floor itself take seconds to work out: the repeat is a cache hit,
+    // which gives the same program.
+    let cache = patiocnc_core::toolpath::Cache::new();
     let mut problems = vec![];
     for kind in patiocnc_core::opkind::OpKind::ALL {
         // 0: plain, 1: every option on, 2: a flat depth with no end mill (an older project; its hint line is the longest text), 3: a plug cut
@@ -1012,6 +1018,8 @@ fn cards_in_one_language() {
             for &inches in units {
                 for (sw, sh) in [(1500.0_f32, 1000.0_f32), (1354.0, 640.0)] {
                     let mut a = project();
+                    // the shared cache, from here on
+                    a.tp.state.gen_cache = cache.clone();
                     a.ui.disp_in = inches;
                     a.ui.frac_in = inches;
                     a.edit(None, |d| {

@@ -12,6 +12,10 @@ These are constraints and options for future work, not a release commitment. Kee
 - **TX-35 checks on the machine** (`examples/machines/tx35/README.md`, "Before the first cut"): the controller's assumptions, the
   work area and rapid rate set (placeholders today), the rack and the `H` registers, an air cut 20 mm above the stock with the offsets
   active, then two tools on scrap. Outcome: not reported yet (the maintainer fills this in).
+- **Bore** has not been cut: the [air and scrap check on the TX-35](../../examples/machines/tx35/bore-check/README.md) is ready to run,
+  with its projects, procedure and results table.
+- **Native curve arcs** have not been cut: the [coupon](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-native-curves/cv4b-review.md#owed) describes the slot and the V-carve
+  ring, arcs off and on. Run each program as an air cut first, then on scrap, and record the machine, the commit and the measured sizes.
 - The time estimate leaves out the tool changer's own moves (each `M06` takes as long as the macro does).
 - `ReadBack.m6_clears` trusts the changer's macro to lift the tool before it moves; nothing checks that.
 - A comment-free post (the TX-35) plays as one operation in the 3D preview: `replay` reads the operations from comments.

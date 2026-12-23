@@ -41,6 +41,7 @@ impl App {
         self.canvas.pen.drag = via.is_none().then_some(PenDrag {
             node: nodes.len() - 1,
             close: false,
+            was: None,
         });
         self.canvas.pen.arc = via.is_some();
         self.canvas.pen.via = via;

@@ -605,7 +605,7 @@ fn resolved(d: &ProjectData) -> Vec<Result<ResolvedOp, Vec<Diag>>> {
         &input::Reading::at(Default::default()),
     )
     .into_iter()
-    .map(|i| i.op)
+    .map(|i| i.prep.op)
     .collect()
 }
 
@@ -739,7 +739,7 @@ fn strategies_read_only_resolved_settings() {
 }
 
 /// An operation's settings are resolved once per generation: only `input::resolve` calls `opsettings::resolve`, and only it
-/// builds an `OpInput`, which every strategy reads them from.
+/// builds an `OpInput` and its `PrepInput`, which every strategy reads them from.
 #[test]
 fn settings_are_resolved_once() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -771,11 +771,12 @@ fn settings_are_resolved_once() {
             if line.contains("opsettings::resolve(") || imports_resolve {
                 calls.push(rel.clone());
             }
-            if line.contains("OpInput {")
-                && !line.contains("struct OpInput")
-                && !line.contains("impl")
-            {
-                builds.push(rel.clone());
+            for name in ["OpInput", "PrepInput"] {
+                if line.contains(&format!("{name} {{"))
+                    && !["struct ", "impl", "let "].iter().any(|w| line.contains(w))
+                {
+                    builds.push((name, rel.clone()));
+                }
             }
         }
     }
@@ -785,7 +786,12 @@ fn settings_are_resolved_once() {
         ["src/toolpath/input.rs"],
         "who resolves operation settings"
     );
-    assert_eq!(builds, ["src/toolpath/input.rs"], "who builds an OpInput");
+    let input = "src/toolpath/input.rs".to_string();
+    assert_eq!(
+        builds,
+        [("OpInput", input.clone()), ("PrepInput", input)],
+        "who builds an OpInput and its PrepInput"
+    );
 }
 
 #[test]

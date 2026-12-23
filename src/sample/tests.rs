@@ -622,6 +622,8 @@ fn the_fluted_column_fits_every_machine_and_comes_in_at_the_capital() {
             "{x}x{y}x{z}: {:?}",
             o.notes
         );
+        let found = crate::checks::run(&d, &o);
+        assert!(found.is_empty(), "{x}x{y}x{z}: {found:?}");
         // the text, read back: along every groove the full depth begins far from the capital and close to the base
         let text = crate::replay::replay(&o.lines, &d);
         for l in &grooves {

@@ -235,7 +235,7 @@ pub(crate) const FLUTE: Overlay = Overlay {
     visible: |a| a.canvas.overlays.flute,
     switch: shown!(
         ShowFlutePaths,
-        n_("Flute patterns and In ends"),
+        n_("Stroke carving paths"),
         "show hide view toggle side offset weave taper flip",
         flute
     ),

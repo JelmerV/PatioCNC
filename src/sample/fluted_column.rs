@@ -72,14 +72,21 @@ pub(super) fn fill(d: &mut ProjectData, inches: bool) -> Result<(), String> {
         .machine
         .as_ref()
         .map_or((300.0, 200.0, 60.0), |m| (m.x, m.y, m.z));
-    let flat = pick_flat(&d.tools)
+    // the widest flat end mill up to 6.5 mm reaches through the stock, else any flat one and a stock it reaches through
+    let flat = d
+        .tools
+        .iter()
+        .filter(|t| t.shape == "flat" && t.dia > 0.0 && t.dia <= 6.5)
+        .max_by(|a, b| a.dia.total_cmp(&b.dia))
+        .or_else(|| pick_flat(&d.tools))
         .ok_or(tr("There is no flat end mill in the tool list."))?
         .clone();
     let (ball, added) = pick_ball(d)?;
     let (big, small) = if inches { (6.35, 1.5875) } else { (5.0, 1.0) };
     d.stock.w = floor_to(mx.min(260.0).min(mx * 0.9), big).max(big * 12.0);
     d.stock.h = floor_to(my.min(110.0).min(my * 0.9), big).max(big * 10.0);
-    d.stock.t = floor_to((mz * 0.4).min(if inches { 12.7 } else { 12.0 }), small).max(small * 4.0);
+    let reach = (flat.dia * 3.0).min(if inches { 12.7 } else { 12.0 });
+    d.stock.t = floor_to((mz * 0.4).min(reach), small).max(small * 2.0);
     // the column lies along X with its base at the left; round it there is room for the cutter that cuts it free
     let edge = floor_to(flat.dia + 5.0, small).max(small * 4.0);
     let (x0, x1) = (edge, d.stock.w - edge);

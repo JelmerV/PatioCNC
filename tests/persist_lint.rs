@@ -8,6 +8,7 @@
 //! - `gui/src/usage/journal.rs` day file (`append`): the usage journal is append-only by design. Rewriting
 //!   up to 50 MB atomically every few minutes would cost more than the record is worth, and the reader counts
 //!   a torn last line as one bad line ([usage plan](../docs/plans/usage.md)).
+//! - `gui/src/scenes/showcase.rs` frames (`pipe`): a named pipe to ffmpeg while a video is recorded, not a file.
 
 use std::path::{Path, PathBuf};
 
@@ -305,6 +306,10 @@ fn direct_writes_in(rel: &str, src: &str) -> Vec<(usize, &'static str)> {
             && stmt.contains(".append(true)")
             && !stmt.contains(".truncate(")
         {
+            continue;
+        }
+        // Allowlist: the named pipe a recorded video goes through
+        if rel == "gui/src/scenes/showcase.rs" && stmt.contains("open(&pipe)") {
             continue;
         }
         hits.push((line_of(pos), "OpenOptions(write)"));

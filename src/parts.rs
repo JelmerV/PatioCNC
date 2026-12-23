@@ -415,6 +415,7 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
             }
         }
     }
+    crate::flute::copied_by(&mut d.ops, &map);
     for i in d.instances.iter_mut().filter(|i| ids.contains(&i.id)) {
         i.part = id;
     }
@@ -463,6 +464,7 @@ pub fn break_into_shapes(d: &mut ProjectData, id: ObjectId) -> Vec<ObjectId> {
         map.insert(pl.id, n);
         out.push(n);
     }
+    crate::flute::copied_by(&mut d.ops, &map);
     for o in d.ops.iter_mut() {
         if !o.p.tabs {
             continue;

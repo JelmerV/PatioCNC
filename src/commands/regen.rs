@@ -17,7 +17,6 @@ use crate::generators::{
     follow_edit, CoordError, DynGenerator, Limits, Regenerated, Request, REGISTRY,
 };
 use crate::model::ProjectData;
-use crate::shapes;
 
 /// What an edit followed by regeneration returns: the edit's own value and what was regenerated, or why nothing changed.
 pub type Followed<R> = Outcome<Result<(R, Regenerated), CoordError>>;
@@ -64,8 +63,7 @@ pub(crate) fn run_following<R>(
             revision: doc.edit_ver(),
         });
     }
-    crate::ids::normalize(&mut w);
-    shapes::repair_refs(&mut w);
+    super::settle(doc.data(), &mut w);
     let changes = crate::document::derive_changes(doc.data(), &w);
     let changed = if continuous {
         doc.apply_continuous(label, changes)?
@@ -323,8 +321,7 @@ pub(crate) fn plan_edit_with(
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
         return Err(CoordError::Cancelled);
     }
-    crate::ids::normalize(&mut w);
-    shapes::repair_refs(&mut w);
+    super::settle(snapshot, &mut w);
     Ok(StagedPlan {
         revision,
         changes: crate::document::derive_changes(snapshot, &w),

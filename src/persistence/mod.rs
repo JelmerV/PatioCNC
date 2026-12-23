@@ -79,6 +79,7 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     let probe = compat::Probe::read(json);
     compat::air_cut_onto_operations(&mut f.data, &probe);
     compat::machine_for_job_dialect(&mut f.data, &probe);
+    crate::flute::keep_named(&mut f.data);
     validate_and_normalize(&mut f.data);
     shapes::linked::refresh(&mut f.data);
     let mut notes = Vec::new();

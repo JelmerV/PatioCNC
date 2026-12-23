@@ -194,6 +194,20 @@ fn a_relief_and_the_inlay_operations_are_clean_too() {
 }
 
 #[test]
+fn the_fluted_column_is_clean_in_every_variant() {
+    let mut f = shapes::blank_project();
+    patiocnc_core::sample::fill_kind(
+        &mut f.data,
+        false,
+        patiocnc_core::sample::Kind::FlutedColumn,
+    )
+    .unwrap();
+    for (v, d) in variants(&f.data) {
+        check(&format!("fluted column/{v}"), &d);
+    }
+}
+
+#[test]
 fn a_plug_on_its_own_piece_is_clean() {
     let mut d = inlay();
     let k = d

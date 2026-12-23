@@ -1,5 +1,5 @@
 //! Canvas overlays (editing plan step 4d): what is drawn over the design to inform, never to edit: the grid and the machine
-//! area, clamps and the clamps the toolpath runs into, operation badges, holding tabs, the toolpath and its cues, Design's
+//! area, clamps and the clamps the toolpath runs into, operation badges, holding tabs, flute patterns, the toolpath and its cues, Design's
 //! check markers, the joints Fit joints finds, loose ends and Clean up's Simplify dots, guides, the snap marker, the axes and the rulers.
 //!
 //! [`OVERLAYS`] lists every overlay in paint order with its stable id, the [`Layer`] of the canvas's own painting it goes
@@ -24,6 +24,7 @@ mod badges;
 mod checks;
 mod clamps;
 mod cleanup;
+mod flute;
 mod hover;
 mod joints;
 mod marks;
@@ -225,6 +226,22 @@ pub(crate) const TABS: Overlay = Overlay {
     paint: tabs::paint,
 };
 
+/// The line a flute's pattern weaves while no toolpath shows it, and the end of each path its depth is read from. The toolpath has no
+/// part in it, so it stays when the toolpaths are hidden.
+pub(crate) const FLUTE: Overlay = Overlay {
+    id: "flute_paths",
+    layer: Layer::Marks,
+    steps: &[Step::Design, Step::Operations],
+    visible: |a| a.canvas.overlays.flute,
+    switch: shown!(
+        ShowFlutePaths,
+        n_("Stroke carving paths"),
+        "show hide view toggle side offset weave taper flip",
+        flute
+    ),
+    paint: flute::paint,
+};
+
 /// The toolpath, the rapid moves when they are on, and the toolpaths of separate pieces.
 pub(crate) const TOOLPATH: Overlay = Overlay {
     id: "toolpath",
@@ -382,6 +399,7 @@ pub(crate) static OVERLAYS: &[Overlay] = &[
     LISTED_HIDDEN,
     BADGES,
     TABS,
+    FLUTE,
     TOOLPATH,
     CUT_CUES,
     UPDATING,

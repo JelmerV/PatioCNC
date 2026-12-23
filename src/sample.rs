@@ -1,5 +1,6 @@
 //! The built-in projects in Generate → Sample projects. Each includes notes on its design and operations.
 mod diamond_sign;
+mod fluted_column;
 
 use crate::i18n::{tr, tr_f};
 use crate::ids::OperationId;
@@ -293,6 +294,7 @@ pub enum Kind {
     ShapedRelief,
     Oval,
     DiamondSign,
+    FlutedColumn,
 }
 
 impl Kind {
@@ -304,6 +306,7 @@ impl Kind {
             Kind::ShapedRelief => tr("Sample relief from shapes"),
             Kind::Oval => tr("Sample oval sign"),
             Kind::DiamondSign => tr("Diamond inlay sign"),
+            Kind::FlutedColumn => tr("Sample fluted column"),
         }
     }
 }
@@ -316,6 +319,7 @@ pub fn fill_kind(d: &mut ProjectData, inches: bool, kind: Kind) -> Result<(), St
         Kind::ShapedRelief => fill_shaped_relief(d, inches),
         Kind::Oval => fill_oval(d),
         Kind::DiamondSign => diamond_sign::fill(d),
+        Kind::FlutedColumn => fluted_column::fill(d, inches),
     };
     if r.is_ok() {
         crate::ids::normalize(d);

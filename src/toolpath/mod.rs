@@ -10,6 +10,7 @@ pub mod accuracy;
 pub mod cache;
 mod dressup;
 mod emit;
+mod flute_lines;
 mod geom;
 pub mod input;
 mod native_arcs;
@@ -27,6 +28,7 @@ pub use cache::{op_key, op_keys, Cache, CacheStats, OpKey};
 #[cfg(test)]
 pub(crate) use emit::zero_offsets;
 pub(crate) use emit::zero_text;
+pub use flute_lines::{flute_lines, FluteLines};
 pub(crate) use geom::inside_eo;
 pub use input::relief_depth;
 pub use note::{Category, Context, Note, NoteCode, NoteLevel, PostRef, Remedy, Unit, Value};
@@ -1310,6 +1312,7 @@ pub(crate) mod tests {
             crate::sample::Kind::Box,
             crate::sample::Kind::Oval,
             crate::sample::Kind::Relief,
+            crate::sample::Kind::FlutedColumn,
         ] {
             let mut p = crate::shapes::blank_project();
             crate::sample::fill_kind(&mut p.data, false, kind).expect("sample");

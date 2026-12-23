@@ -304,6 +304,7 @@ pub(super) fn operations_section(
     let pstatus = patiocnc_core::op_presets::status(&edited, presets, d);
     // the length a flute's previews show: its longest path
     let flute_len = patiocnc_core::flute::longest_path(d, id);
+    let flips = patiocnc_core::flute::flips(d, id, sel);
     // the layers, for cutting a whole layer (phase 11): id and name
     let layer_names: Vec<(patiocnc_core::ids::LayerId, String)> =
         d.all_layers().into_iter().map(|l| (l.id, l.name)).collect();
@@ -336,6 +337,7 @@ pub(super) fn operations_section(
         model_h,
         held_tabs,
         flute_len,
+        flips: &flips,
         pstatus: &pstatus,
         spd: ctx.spd,
         op_notes: ctx.op_notes,

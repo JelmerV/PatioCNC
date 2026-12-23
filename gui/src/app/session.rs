@@ -236,7 +236,7 @@ impl App {
             self.ui.inch_dec = v.clamp(2, 5);
         }
         if let Some(v) = p.mm_decimals {
-            self.ui.mm_dec = v.min(2);
+            self.ui.mm_dec = v.min(crate::widgets::MAX_MM_DECIMALS);
         }
         self.ui.show_hints = !p.hide_hints;
         self.ui.show_card_notes = !p.hide_card_notes;

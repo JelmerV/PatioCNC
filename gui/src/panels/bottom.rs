@@ -1,5 +1,6 @@
 //! The toolbar at the bottom of the window and its drop-up menus.
 use super::*;
+use crate::fields::number;
 use patiocnc_core::i18n::tr;
 
 /// The bar under the view: its toggles follow the step (`Export`: 3D playback; `Operations`: the `2D + 3D` split, the drawing's
@@ -29,7 +30,7 @@ pub fn tool_bar(
                 |ui| crate::view3d::play_bar(ui, v3),
             );
         };
-        if !bar_two_rows(ui, guides_w) {
+        if !bar_two_rows(ui, canvas, guides_w) {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     toggles(ui, canvas);
@@ -54,12 +55,12 @@ pub fn tool_bar(
     let split = chrome.split_3d();
     // beside the 3D view one bar does both jobs: the drawing's options on the left, playback in the middle, the view toggles on the right
     // (when the window is too narrow for that, playback gets a row of its own under them)
-    let two_rows = split && bar_two_rows(ui, guides_w);
+    let two_rows = split && bar_two_rows(ui, canvas, guides_w);
     ui.horizontal(|ui| {
         // Operations draws nothing: its bar has Arrange and the 2D + 3D split where Design has the grid and snapping (the spec's table)
         if chrome.step == crate::app::Step::Operations { split_toggle(ui, chrome, !two_rows); } else {
             crate::widgets::check(ui, &mut canvas.snap.grid_on, tr("Grid"));
-            { let r = crate::widgets::len(ui, [if crate::widgets::inches(ui) { 56.0 } else { 54.0 }, ui.spacing().interact_size.y], &mut canvas.snap.snap_mm, 0.01, 500.0, 0.1, 2, ""); ui.weak(crate::widgets::len_unit(ui)); r }.on_hover_text(tr("Grid size (also the snap step)"));
+            { let w = grid_field_width(ui, canvas); let r = number::number(ui, w, GRID_SIZE, &mut canvas.snap.snap_mm); ui.weak(crate::widgets::len_unit(ui)); r }.on_hover_text(tr("Grid size (also the snap step)"));
             dropup(ui, "snap_menu", dropup_text(ui, tr("Snap")), |ui| {
                 ui.set_width(checks_width(ui, &[tr("To the grid"), tr("To shapes")]));
                 crate::widgets::check(ui, &mut canvas.snap.snap_on, tr("To the grid")).on_hover_text(tr("The pointer jumps to the grid; the grid size is the snap step"));
@@ -105,6 +106,13 @@ pub fn tool_bar(
     }
 }
 
+/// The grid size (and snap step).
+const GRID_SIZE: patiocnc_core::settings::FieldKind = number::len_kind(0.01, 500.0);
+
+fn grid_field_width(ui: &Ui, canvas: &crate::app::CanvasState) -> f32 {
+    number::need_width(ui, GRID_SIZE, canvas.snap.snap_mm)
+}
+
 fn dropup_text(ui: &Ui, label: &str) -> std::sync::Arc<egui::Galley> {
     let font = egui::TextStyle::Button.resolve(ui.style());
     ui.painter()
@@ -118,20 +126,15 @@ fn dropup_width(text: &egui::Galley) -> f32 {
 /// Whether the bar under a 3D view (2D + 3D, or 3D preview) needs two rows: when one row would leave the timeline less than 300 pt.
 /// Both views ask what the 2D + 3D bar needs, the fuller of the two, so the bar has the same rows in both and switching views does not
 /// move it; on two rows the timeline is the bottom one in both.
-fn bar_two_rows(ui: &Ui, guides_w: f32) -> bool {
+fn bar_two_rows(ui: &Ui, canvas: &crate::app::CanvasState, guides_w: f32) -> bool {
     let sp = ui.spacing();
     let (gap, extra) = (
         sp.item_spacing.x,
         sp.icon_width + sp.icon_spacing + 2.0 * sp.button_padding.x,
     );
-    let field = if crate::widgets::inches(ui) {
-        56.0
-    } else {
-        54.0
-    };
     let left = extra
         + tw(ui, tr("Grid"))
-        + field
+        + grid_field_width(ui, canvas)
         + tw(ui, crate::widgets::len_unit(ui))
         + dropup_width(&dropup_text(ui, tr("Snap")))
         + 3.0 * gap;

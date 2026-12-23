@@ -189,9 +189,17 @@ you trust it on your machine.
   saved with the new type `"chamfer"` and the keys `side` and `overrun`: an older version refuses that file as an unknown
   operation type. Checked by replaying the written G-code into a simulated stock; not yet cut on a machine, so run an air cut
   and a piece of scrap first.
+- **Stroke carving: flip a path, and see it before it is cut.** *Flip selected paths* lets a taper come in at the other end of the
+  paths you select, so grooves drawn back and forth can all run out on the same side. The drawing marks the end each path comes in
+  at, and shows the line a side-to-side pattern weaves at once, also before the toolpath is ready or with the toolpaths hidden
+  (*View → Stroke carving paths*). An older version opens a project with flipped paths and cuts them unflipped.
+- **Paths joined by Trim or Clean up keep their direction.** An open path made of several runs the way the first of them ran. It
+  used to be turned round, which put the *In* taper of a stroke carving at the wrong end.
+- **New sample project, *Fluted column*:** seven grooves that run out at the capital, two woven bands and the column cut free.
 - **New warnings about the order of the cuts.** A profile that cuts a part completely free (through the stock, no holding tabs)
   is always a warning: leave tabs or a thin skin. A Chamfer warns when it runs after the profile that cuts its part loose, before
   the cut that clears the side it reaches into, or when no earlier cut clears that side as deep as its tip goes.
+  With *Cut through* on they go by the depth that is cut, not by the number typed before.
 
 ### Gallery
 
@@ -218,6 +226,13 @@ you trust it on your machine.
 - **Export and import app setup** from File or Preferences. A `.patiobackup` carries settings, tool libraries, machines with their
   racks and custom posts, and remembered layouts. Import validates the file, stages the replacement and keeps a recovery copy of
   the previous setup, including pending edits. The open project retains its tools and machine.
+
+### Machine catalogue
+
+- **The TX-35 ATC is in the machine catalogue.** Pick it in the setup assistant or with *New machine → From the catalogue*: it
+  comes with its own post, the post's settings and its safe Z, with no file to import. Its work area (2100 × 3100 × 200 mm) and
+  rapid rate (25000 mm/min) are one TX-35's: change them if yours differs. Give your tools their slots in the *Tool rack* tab;
+  the rack starts empty.
 
 ### Command line
 

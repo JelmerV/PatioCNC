@@ -63,16 +63,28 @@ Add per-path flip (which end a taper's `in` is on), the canvas showing the side 
 
 ## After the workspace work
 
-Proposed, asked for by the maintainer (16 December 2026); each changes the project model and CAM, so each needs its own plan,
-compatibility rule and goldens before it is claimed. Neither is part of the [workspace plan](workspace.md), which only
-leaves room for them.
+Asked for by the maintainer (16 December 2026). Neither is part of the [workspace plan](workspace.md), which only leaves
+room for them.
 
 - **Skip an operation** ([Q1](workspace-layout.md#open-questions)): a per-operation switch that leaves the operation in the
-  project and out of the program, beside the eye that only hides it in the view. To decide: what the export review, the setup
-  sheet, the time and the checks say about a skipped operation, and how an older version reads the file.
-- **A depth that follows the stock** ([Q2](workspace-layout.md#open-questions)): a depth stored as "through the stock" (with
-  an optional overcut) instead of a number, so a thickness change carries it. To decide: the stored form beside today's
-  number, what an older version reads, and how the form shows the resolved value.
+  project and out of the program, beside the eye that only hides it in the view. Proposed in its
+  [own plan](skip-operation.md) (SK1 to SK3): the stored switch and what an older version does with the file, the export
+  review, the setup sheet, the time, the checks, the cutting order and what depends on a skipped operation. Its decisions
+  SD1 to SD7 wait for the maintainer; nothing is built.
+- **A depth that follows the stock** ([Q2](workspace-layout.md#open-questions)): **done as Cut through** (#262). An operation
+  that can cut through (Profile outside, inside and on the line, Pocket, Drill, Bore) has a *Cut through* switch and an
+  optional offset: positive cuts deeper into the spoilboard, negative leaves a skin. Its depth is then the stock thickness plus
+  the offset (`OpParams::effective_depth`), so a thickness change carries it.
+  - **Stored** beside today's number: `through` and `throughOff`, written only when set. The number in `depth` is kept, and
+    the generator does not read it while the switch is on. A new operation of another kind does not inherit the switch.
+  - **Shown**: with the switch on, the form hides the depth field and shows the resolved depth; the setup sheet and the
+    JSON report give the resolved depth and say "cut through".
+  - **An older version** (before #262) ignores both keys and cuts the stored number. The file version was not raised.
+  - **Left to do** (read from the code on 23 December 2026, not yet shown by a test):
+    the order checks (`checks/sequence.rs`: part cut loose, cut in a loose part, Chamfer order, whether the tabs hold) and the
+    width a ball or arc tool cuts at depth (`checks.rs`) read the stored number, not the resolved depth, so a Cut through
+    profile whose stored number is shallower than the stock may get no *Part cut loose* warning; the switch is not in
+    [the operations page](../features/operations.md), the changelog or the [compatibility page](../legacy.md).
 
 ## Future parametric design (not scheduled)
 

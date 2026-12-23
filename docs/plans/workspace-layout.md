@@ -264,11 +264,11 @@ work (package U4c), since the tool host it waited for has merged. The audit can 
 Not decided here, because they change the project model or need a measurement.
 
 - **Q1. Switching an operation off.** Competing programs have a cut-or-skip toggle per operation beside the eye, and F5 would
-  use one. PatioCNC has it per shape instance only. It is a model and CAM change, so it is outside this work; if wanted it goes
-  to the [product plan](product.md#after-the-workspace-work), where the maintainer has asked for it as a proposed follow-up.
-  The row leaves room for it.
-- **Q2. A depth that follows the stock thickness.** Same: today a depth is a number. This work only shows when a depth reaches
-  the thickness (F6); the model change is a proposed follow-up in the same place.
+  use one. PatioCNC has it per shape instance only. It is a model and CAM change, so it is outside this work: the maintainer
+  asked for it, and it is proposed in the [skip an operation plan](skip-operation.md). The row leaves room for it.
+- **Q2. A depth that follows the stock thickness.** Answered outside this work: *Cut through* (#262) makes an operation's
+  depth the stock thickness plus an optional offset. This work shows when a depth reaches the thickness (F6). What is left
+  of it is in the [product plan](product.md#after-the-workspace-work).
 - **Q3. Is 360 points enough for the inspector?** Answered: **yes, 360 points** (U3a, 18 December 2026). The width proof
   (`panels::tests::width_proof`) draws the eight most demanding cards (the two-tool V-carve with Advanced options open among
   them) with long cutter names, in English, Italian and the pseudo-locale, in millimetres, decimal and fractional inches,

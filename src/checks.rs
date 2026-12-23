@@ -5,7 +5,7 @@
 //! document, [`run`] the CAM stages (limits, then contacts) on the expanded cutting view and the generated output.
 use crate::clip::{self, Path};
 use crate::i18n::{tr, tr_f, tr_n, tr_nf};
-use crate::model::{ProjectData, Stock, Tool};
+use crate::model::{ProjectData, Tool};
 use crate::opkind::OpKind;
 use crate::role::ToolRole;
 use crate::shapes::S;
@@ -230,6 +230,10 @@ impl Kind {
     /// The findings that name clamps (`Finding::clamps`): the cutter or the holder runs into one.
     pub fn about_clamps(self) -> bool {
         matches!(self, Kind::Clamp | Kind::Holder)
+    }
+    /// Said for information, not as a warning: something is not cut, which may be what the person wants.
+    pub fn is_info(self) -> bool {
+        matches!(self, Kind::NoOperation | Kind::EmptyOperation)
     }
     /// The findings of [`drawing`]: about the drawing, not the toolpath.
     pub fn about_drawing(self) -> bool {
@@ -871,38 +875,6 @@ pub fn clamp_hits(findings: &[(usize, Finding)]) -> Vec<(usize, Vec<usize>)> {
     hits
 }
 
-/// The shapes that reach beyond the stock (indices into `loops`): the generator's own test, which leaves out the shapes that only
-/// surface operations use (they may run off the stock on purpose). Positions are in µm, as the loops store them.
-pub fn shapes_outside_stock(d: &ProjectData) -> Vec<usize> {
-    let s = S;
-    let st = &d.stock;
-    d.loops
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| {
-            l.ops.is_empty()
-                || !l
-                    .ops
-                    .iter()
-                    .all(|id| d.ops.iter().any(|o| o.id == *id && o.p.surf))
-        })
-        .filter(|(_, l)| {
-            l.pts.chunks_exact(2).any(|p| {
-                (p[0] as f64) < 0.0
-                    || (p[1] as f64) < 0.0
-                    || (p[0] as f64) > st.w * s
-                    || (p[1] as f64) > st.h * s
-            })
-        })
-        .map(|(i, _)| i)
-        .collect()
-}
-
-/// The stock is larger than the machine's work area in any direction: the generator's own test.
-pub fn stock_exceeds_machine(st: &Stock, m: &crate::model::Machine) -> bool {
-    st.w > m.x + 1e-6 || st.h > m.y + 1e-6 || st.t > m.z + 1e-6
-}
-
 /// What is wrong with the drawing itself, found without a toolpath, for Design (cheap: run it per edit). The marks are at the
 /// first point of the first shape concerned (mm, stock coordinates).
 pub fn drawing(d: &ProjectData) -> Vec<Finding> {
@@ -1015,6 +987,10 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
         let mine: Vec<&crate::model::LoopData> =
             d.loops.iter().filter(|l| l.uses_operation(o.id)).collect();
         if mine.is_empty() {
+            // a relief and a photo cut a model or a picture and never have shapes
+            if o.p.kind.cuts_model() {
+                continue;
+            }
             out.push(finding(
                 Kind::EmptyOperation,
                 Some(k),
@@ -1047,6 +1023,8 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
     out.extend(skipped_finding);
     out
 }
+mod bounds;
+pub use bounds::{shapes_outside_stock, stock_exceeds_machine};
 mod sequence;
 #[cfg(test)]
 mod tests;

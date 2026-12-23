@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PatioCNC gallery – example projects for a CNC router</title>
-<meta name="description" content="Example projects for PatioCNC, the open-source design and CAM application for CNC routers: a star map for any place and date, a diamond inlay sign, a name plate, a finger-joint box, an oval sign, two 3D reliefs, an inlay coaster, a phone stand, a cutting board, a pen holder and a photo portrait. Download the project files and open them in the program.">
+<meta name="description" content="Example projects for PatioCNC, the open-source design and CAM application for CNC routers: a star map for any place and date, an iris box, a diamond inlay sign, a name plate, a finger-joint box, an oval sign, two 3D reliefs, an inlay coaster, a phone stand, a cutting board, a pen holder and a photo portrait. Download the project files and open them in the program.">
 <link rel="icon" href="favicon.ico" sizes="48x48">
 <link rel="icon" type="image/png" href="favicon-48.png" sizes="48x48">
 <link rel="icon" type="image/png" href="icon-192.png" sizes="192x192">
@@ -59,13 +59,13 @@
   .card h3 { margin-top: 0; }
   .card .ops { color: var(--text-muted); font-size: 0.92rem; margin: 8px 0 12px; padding-left: 1.1em; }
   .card .dl { font-size: 0.95rem; }
-  .feature { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); margin: 24px 0 8px; background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--patio-radius-l); overflow: hidden; color: var(--text-muted); text-decoration: none; }
-  .feature img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .feature span { padding: 24px; align-self: center; }
+  .features { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); margin: 24px 0 8px; }
+  .feature { display: flex; flex-direction: column; background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--patio-radius-l); overflow: hidden; color: var(--text-muted); text-decoration: none; }
+  .feature img { display: block; width: 100%; height: auto; aspect-ratio: 5 / 4; object-fit: cover; }
+  .feature span { padding: 20px 24px 24px; }
   .feature strong { display: block; font: 600 1.5rem/1.3 var(--patio-font-brand); color: var(--text); margin-bottom: 8px; }
   .feature em { display: block; font-style: normal; font-weight: 600; color: var(--accent); margin-top: 14px; }
   .feature:hover em { text-decoration: underline; }
-  @media (max-width: 640px) { .feature { grid-template-columns: minmax(0, 1fr); } }
   .grid.gallery { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 </style>
 </head>
@@ -77,16 +77,24 @@
   </picture></a>
   <h1>PatioCNC gallery</h1>
   <p class="lead">Example projects, each cut out and previewed in PatioCNC. Download a project file and open it with File → Open project; the operations, tools and depths are already set.</p>
-  <p class="note">The projects under “More projects” are made for a 300 × 200 × 60 mm machine with the starter tools; the star map needs about 400 × 400 mm (260 × 260 mm for the smallest board). Open one, then check the machine and tools in the left panel and change them to yours before you cut. Their pictures show the 3D preview after the last operation.</p>
+  <p class="note">The iris box and the projects under “More projects” are made for a 300 × 200 × 60 mm machine with the starter tools; the star map needs about 400 × 400 mm (260 × 260 mm for the smallest board). Open one, then check the machine and tools in the left panel and change them to yours before you cut. The pictures under “More projects” show the 3D preview after the last operation; the two above them are computer renders.</p>
 </header>
 
 <main class="wrap">
+  <div class="features">
   <a class="feature" href="gallery/star-map.html">
     <img src="gallery/star-map-finished.jpg" alt="Render of a round walnut star map with brass stars and an inlaid Moon" width="1600" height="1280">
     <span><strong>Star map</strong>
     The sky over any place on any night, in dark wood with brass stars and an inlaid Moon. Pick your own place and date in the browser and download the project.
     <em>Make yours →</em></span>
   </a>
+  <a class="feature" href="gallery/iris-box.html">
+    <img src="gallery/iris-box-close.jpg" alt="Render of a wooden box lid with eight blades, half open like an iris" width="1600" height="992">
+    <span><strong>Iris box</strong>
+    Twist the ring and eight wooden blades slide open. Turn the lid in the browser, set your own size and download every sheet.
+    <em>Make yours →</em></span>
+  </a>
+  </div>
 
   <h2>More projects</h2>
   <div class="grid gallery">

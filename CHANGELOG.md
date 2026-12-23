@@ -157,6 +157,10 @@ you trust it on your machine.
   the relief is out of date and offers *Rebuild* (worked out in the background, back at the shapes' place and at full size) or
   *Keep as is*. Export waits while a 3D relief operation would carve an out-of-date relief, in the app and in `patio-gcode`.
 
+- **Typed positions, lengths and radii on the canvas are in the unit you work in.** In inches the fields beside the pointer read
+  millimetres; they now read inches, also as a fraction or with a unit typed after the number.
+  A value that cannot be read is no longer taken for an empty field: Enter adds nothing and goes back to it.
+
 ### Operations
 
 - **A pocket is finished before the next one starts.** With several pockets in one operation the tool changed pocket after every
@@ -194,6 +198,9 @@ you trust it on your machine.
 - **A star map of any night, made on the website**: the gallery's new star map page draws the sky over a place at a date and time and
   gives it as a PatioCNC project and an SVG: brass pins for the brightest stars, the Moon as an inlay in its phase, the
   constellations and your own words. The same scripts run on the command line (`website/gallery/star-map/`).
+- **An iris box**: a round box whose lid opens like an iris when you twist it, with wooden blades that slide side by side. Its page
+  moves the lid, takes your own size and wood, and gives every sheet as a PatioCNC project and an SVG (`website/gallery/iris-box/`).
+  A small fit test comes with it, to find the right play on a scrap first.
 
 ### 3D preview
 
@@ -210,8 +217,16 @@ you trust it on your machine.
   racks and custom posts, and remembered layouts. Import validates the file, stages the replacement and keeps a recovery copy of
   the previous setup, including pending edits. The open project retains its tools and machine.
 
+### Command line
+
+- **A project's contents and problems as JSON.** `patio-gcode inspect` prints a project's shapes, operations, tools and problems for
+  scripts and agents; `patio-gcode validate` also makes every program in memory, checks it, and exits with 3 when it finds an error.
+  Neither changes the project or writes a file ([fields and exit codes](docs/reference/cli-json.md)).
+
 ### Changed
 
+- **Two wrong warnings are gone.** A 3D relief or a photo no longer says that it has no shapes and that there is nothing to cut, and an
+  inlay plug on its own piece of wood is no longer called a shape beyond the stock.
 - **Holding tabs survive the finishing pass.** With *Finish* ticked on a profile, the finishing pass placed its tabs along its own
   path, from its own start, so they could fall between the tabs the depth passes left, and the part came loose. The tabs now go on
   the to-size path, the outline of the part, and every pass lifts over the same tabs. A depth-pass path too short for a tab no

@@ -3,4 +3,3 @@ target/
 patiocnc-gui.zip
 /shot-sweep/
 __pycache__/
-/scripts/kernel-eval/Cargo.lock

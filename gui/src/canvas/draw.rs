@@ -372,7 +372,7 @@ pub(super) fn move_target(
             // the box is already at `applied`; this is where it would be with the full drag
             let (ox, oy) = (delta[0] - applied[0], delta[1] - applied[1]);
             let (mx, my) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
-            for q in [
+            let keys = [
                 [b[0], b[1]],
                 [mx, b[1]],
                 [b[2], b[1]],
@@ -382,9 +382,10 @@ pub(super) fn move_target(
                 [b[0], b[3]],
                 [mx, b[3]],
                 [b[2], b[3]],
-            ] {
-                let q = [q[0] + ox, q[1] + oy];
-                if let Some(h) = app.object_snap(q) {
+            ]
+            .map(|q| [q[0] + ox, q[1] + oy]);
+            for (q, hit) in keys.iter().zip(app.object_snaps(&keys)) {
+                if let Some(h) = hit {
                     let c = [h.p[0] - q[0], h.p[1] - q[1]];
                     let d = c[0].hypot(c[1]);
                     if best.is_none_or(|(_, bd, _)| d < bd) {

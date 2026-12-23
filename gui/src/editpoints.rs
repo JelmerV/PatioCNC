@@ -132,7 +132,7 @@ pub fn context(ui: &mut egui::Ui, app: &mut App) {
 /// the radius of its arc, typed (each change a frame of one step, as a drag), and the curve actions. The context row says what
 /// is being edited ([`App::curve_context`]).
 pub fn curve_dialog(ctx: &egui::Context, app: &mut App) {
-    let Some((id, c)) = app.edited_curve().map(|(id, c)| (id, c.clone())) else {
+    let Some(c) = app.edited_curve().map(|(_, c)| c.clone()) else {
         return;
     };
     let (n, k) = (c.node_count(), app.canvas.node_sel.len());
@@ -179,9 +179,7 @@ pub fn curve_dialog(ctx: &egui::Context, app: &mut App) {
                     let was = [p[0] - zx, p[1] - zy];
                     let to = [0, 1].map(|a| if v[a] != was[a] { v[a] + [zx, zy][a] } else { p[a] });
                     if to != p {
-                        if let Ok(m) = c.with_node(i, to) {
-                            app.set_curve(id, m, true);
-                        }
+                        app.type_node(i, to);
                     }
                     if let Some((s, mut r)) = arc.and_then(|s| c.arc_radius(s).map(|r| (s, r))) {
                         crate::toolmgr::rlabel(ui, lw, tr("Arc radius"));
@@ -219,7 +217,7 @@ pub fn curve_dialog(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if close {
-        app.canvas.node_edit = None;
+        app.canvas.leave_node_edit();
         app.canvas.mode = Mode::Select;
     }
 }
@@ -395,6 +393,30 @@ mod tests {
             patiocnc_core::commands::curves::contour_of(&a.doc, id),
             Some(&c)
         );
+    }
+
+    /// A typed position the curve cannot take (a node on the one before it) is refused with its reason in the message bar;
+    /// one it can is set.
+    #[test]
+    fn a_position_the_curve_cannot_take_is_refused_and_said() {
+        let mut a = App::new(None);
+        a.edit(None, |d| d.loops.clear());
+        let c = patiocnc_core::curve::Contour::new([0.0, 0.0])
+            .line([20.0, 0.0])
+            .line([20.0, 20.0]);
+        a.add_contour(c.clone());
+        let id = a.doc.data().loops[0].id;
+        a.canvas.node_edit = Some(id);
+        let e = c.with_node(1, [0.0, 0.0]).expect_err("no length left");
+        a.type_node(1, [0.0, 0.0]);
+        assert_eq!(
+            a.ui.error.as_deref(),
+            Some(tr(patiocnc_core::why::curve_edit(&e)))
+        );
+        let now = |a: &App| patiocnc_core::commands::curves::contour_of(&a.doc, id).cloned();
+        assert_eq!(now(&a), Some(c));
+        a.type_node(1, [10.0, 0.0]);
+        assert_eq!(now(&a).and_then(|c| c.node(1)), Some([10.0, 0.0]));
     }
 
     /// A typed radius under half the arc's chord is refused with its reason in the message bar and the curve is left

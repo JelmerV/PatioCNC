@@ -8,6 +8,7 @@ header .home { color: var(--text-muted); font-size: 0.95rem; }
 h1, h2 { font-family: var(--patio-font-brand); font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
 h1 { font-size: clamp(1.9rem, 5vw, 2.8rem); line-height: 1.15; margin: 20px 0 12px; }
 h2 { font-size: 1.4rem; margin: 48px 0 12px; }
+h3 { font-size: 1.05rem; margin: 20px 0 6px; }
 p { margin: 0 0 14px; max-width: 46em; }
 a { color: var(--accent); }
 .lead { font-size: 1.15rem; color: var(--text-muted); }
@@ -27,6 +28,14 @@ figcaption { color: var(--text-muted); font-size: 0.95rem; margin-top: 8px; }
 @media (max-width: 760px) { .maker { grid-template-columns: minmax(0, 1fr); } .maker .show { position: static; order: -1; } }
 .preview svg { display: block; width: 100%; height: auto; }
 .preview.stale { opacity: 0.35; }
+.preview.iris { cursor: pointer; }
+.preview .runners, .preview .grooves { visibility: hidden; }
+.preview.inside .runners, .preview.inside .grooves { visibility: visible; }
+.preview.inside .top { opacity: 0.22; }
+.preview.inside .blades { fill-opacity: 0.6; }
+.turn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 16px; }
+.turn input[type=range] { flex: 1 1 140px; min-width: 0; accent-color: var(--accent); }
+.steps li { margin-bottom: 8px; max-width: 46em; }
 .fields { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fields .wide { grid-column: 1 / -1; }
 .fields label { display: block; font-size: 0.92rem; color: var(--text-muted); }

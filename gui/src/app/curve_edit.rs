@@ -7,6 +7,7 @@ use patiocnc_core::commands::Outcome;
 use patiocnc_core::curve::{Contour, CurveError, SegType};
 use patiocnc_core::i18n::{tr, tr_f, tr_nf};
 use patiocnc_core::ids::ObjectId;
+use patiocnc_core::selection::Selection;
 use patiocnc_core::why;
 
 impl App {
@@ -58,6 +59,20 @@ impl App {
                 self.say_curve_refusal(&e);
                 false
             }
+        }
+    }
+
+    /// Node `n` of the curve being edited goes to the typed position `to` (a frame of one step, as a drag); a position the
+    /// curve cannot take is refused and the reason said.
+    pub fn type_node(&mut self, n: usize, to: patiocnc_core::curve::Pt) {
+        let Some((id, c)) = self.edited_curve() else {
+            return;
+        };
+        match c.with_node(n, to) {
+            Ok(m) => {
+                self.set_curve(id, m, true);
+            }
+            Err(e) => self.say_curve_refusal(&e),
         }
     }
 
@@ -176,22 +191,16 @@ impl App {
             .map(|k| tr(k).into())
     }
 
-    /// Make smooth: the selected nodes that can be get their handles aligned (`Contour::with_node_smooth`, one step), and
+    /// Make smooth: the selected nodes that can be get their handles aligned (`curves::make_smooth`, one step), and
     /// a node released by Make corner turns its handles together again. Nodes it is not defined for are left as they are.
     pub fn make_curve_smooth(&mut self) {
-        let Some((id, c)) = self.edited_curve().map(|(id, c)| (id, c.clone())) else {
+        let Some((id, _)) = self.edited_curve() else {
             return;
         };
         let sel = self.canvas.node_sel.clone();
-        let mut m = c.clone();
-        for &n in &sel {
-            if let Ok(next) = m.with_node_smooth(n) {
-                m = next;
-            }
-        }
-        self.canvas.node_corners.retain(|n| !sel.contains(n));
-        if m != c {
-            self.set_curve(id, m, false);
+        let r = curves::make_smooth(&mut self.doc, id, &sel);
+        if self.curve_command(r).is_some() {
+            self.canvas.node_corners.retain(|n| !sel.contains(n));
         }
     }
 
@@ -213,10 +222,24 @@ impl App {
         );
     }
 
-    /// Opens the selected curve when it is closed (it then ends where it starts), closes it with a line back to its start
-    /// when it is open.
+    /// The shape Open or close curve works on, as a selection for `why`: the curve whose nodes are being edited (the
+    /// selection can have moved on from it, in the Objects panel say), else the selected shapes.
+    fn open_close_target(&self) -> Selection {
+        match self.edited_curve() {
+            Some((id, _)) => [id].into_iter().collect(),
+            None => self.doc.selection().clone(),
+        }
+    }
+
+    /// Why Open or close curve cannot run now (`why::curve_close`).
+    pub fn curve_close_why(&self) -> Option<String> {
+        why::curve_close(self.doc.data(), &self.open_close_target()).map(|k| tr(k).into())
+    }
+
+    /// Opens the curve being edited, else the selected one, when it is closed (it then ends where it starts), closes it with
+    /// a line back to its start when it is open.
     pub fn toggle_curve_closed(&mut self) {
-        let Some(&id) = self.doc.selection().iter().next() else {
+        let Some(id) = self.open_close_target().iter().next().copied() else {
             return;
         };
         let Some(c) = curves::contour_of(&self.doc, id) else {
@@ -234,8 +257,10 @@ impl App {
     pub fn selected_curves_to_polylines(&mut self) {
         let sel = self.doc.selection().clone();
         let r = curves::convert_to_polylines(&mut self.doc, &sel);
-        if self.curve_command(r).is_some() {
-            self.canvas.node_sel.clear();
+        if self.curve_command(r).is_some()
+            && self.canvas.node_edit.is_some_and(|id| sel.contains(&id))
+        {
+            self.canvas.leave_node_edit();
         }
     }
 }

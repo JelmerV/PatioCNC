@@ -4,8 +4,8 @@
 use crate::fields::row::{seg_width, Section};
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Ui};
-use patiocnc_core::flute::{self, Curve, Flute, Pattern, Profile, Shape, Wave};
-use patiocnc_core::i18n::{tr, tr_dyn};
+use patiocnc_core::flute::{self, Curve, Flips, Flute, Pattern, Profile, Shape, Wave};
+use patiocnc_core::i18n::{tr, tr_dyn, tr_nf};
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{OpParams, Tool};
 use patiocnc_core::settings::FieldKind;
@@ -65,14 +65,15 @@ fn pick_width<T: Copy>(ui: &Ui, items: &[T], name: impl Fn(T) -> String) -> f32 
 }
 
 /// *Depth along the path*: the profile's mode, its fields, a side view of the groove and *alternate passes*. `len` is the length the
-/// preview shows (the operation's longest path), `pass` the depth per pass in effect; the labels share a column at least `lmin`
-/// wide. Returns true when something changed.
+/// preview shows (the operation's longest path), `pass` the depth per pass in effect, `flips` its flipped and selected paths; the
+/// labels share a column at least `lmin` wide. Returns true when something changed.
 pub(super) fn profile(
     ui: &mut Ui,
     id: OperationId,
     p: &mut OpParams,
     len: f64,
     pass: f64,
+    flips: &Flips,
     lmin: f32,
 ) -> bool {
     let mut changed = false;
@@ -130,11 +131,40 @@ pub(super) fn profile(
         }
         let preview = flute::preview(f, len, depth, 240);
         side_view(ui, &preview, depth.max(flute::max_depth(f, depth)), pass, len);
+        changed |= flip_row(ui, f, flips);
         changed |= crate::widgets::check(ui, &mut f.alt, tr("Cut back and forth on open paths"))
             .tip(tr("Each pass after the first goes back the way the last one came, so the tool goes down where it is instead of travelling back to the start"))
             .changed();
     });
     changed
+}
+
+/// *Flip selected paths* and how many paths are flipped. A constant depth has no ends to turn round, so it has no such row.
+fn flip_row(ui: &mut Ui, f: &mut Flute, flips: &Flips) -> bool {
+    if matches!(f.profile, Profile::Constant) {
+        return false;
+    }
+    let why = flips.why(f);
+    ui.horizontal_wrapped(|ui| {
+        let clicked = ui
+            .add_enabled(why.is_none(), egui::Button::new(tr("Flip selected paths")))
+            .on_hover_text(tr("Turns the depth of each selected path round: it comes in at the other end. The pattern and the direction of the cut stay as they are. The drawing marks the end each path comes in at"))
+            .on_disabled_hover_text(why.unwrap_or_default())
+            .clicked();
+        if flips.flipped > 0 {
+            ui.weak(tr_nf(
+                flips.paths as u64,
+                "{k} of {n} path flipped",
+                "{k} of {n} paths flipped",
+                &[("k", &flips.flipped)],
+            ));
+        }
+        if clicked {
+            f.toggle_flip(&flips.selected);
+        }
+        clicked
+    })
+    .inner
 }
 
 /// The side view of the groove: the stock in section along the path, the depth cut out of it, and the pass depths as faint lines.

@@ -51,7 +51,8 @@ impl Chain {
 }
 
 /// Joins the open shapes `ids` of `out` (indices into `loops`, which `out` started as a copy of; those `out` already
-/// dropped are not among them). The first piece's shape keeps the joined path, the others become `None`.
+/// dropped are not among them). The first piece's shape keeps the joined path, and an open one runs the way that shape ran; the
+/// others become `None`.
 pub(super) fn join(
     loops: &[LoopData],
     out: &mut [Option<LoopData>],
@@ -131,11 +132,15 @@ pub(super) fn join(
     // the results, read before any is written back: the first piece's slot keeps the joined path, the others are gone
     let mut made: Vec<(usize, Option<LoopData>)> = Vec::new();
     for (k, &i) in ids.iter().enumerate() {
-        let Some(c) = chains[k].take() else {
+        let Some(mut c) = chains[k].take() else {
             made.push((i, None));
             continue;
         };
         let close = c.comes_round(o.tol);
+        // an open path runs the way the shape that keeps it did: a flute's taper and its flip are read from the start
+        if !close && c.links.contains(&(i, true)) {
+            c.reverse();
+        }
         if close {
             report.closed += 1;
         }

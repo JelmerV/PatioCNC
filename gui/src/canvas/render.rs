@@ -31,6 +31,8 @@ pub(crate) struct RenderPrep {
     pub simplify_dots: Option<Arc<Vec<crate::app::doc_memos::Mark>>>,
     /// The joints of the selection, when their overlay is shown.
     pub joints: Option<crate::app::doc_memos::Joints>,
+    /// The paths of Flute operations, when their overlay is shown.
+    pub flute_paths: Option<Arc<Vec<patiocnc_core::toolpath::FluteLines>>>,
 }
 
 /// Lazily synchronizes cached GPU textures for backdrop and relief before immutable rendering.

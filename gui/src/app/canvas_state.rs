@@ -24,6 +24,8 @@ pub struct Overlays {
     pub open_ends: bool,
     /// Mark the joints of the selected fitted set (Fit joints). Not saved with the workspace.
     pub joints: bool,
+    /// Show flute patterns before their toolpath, and the ends flutes start at. Not saved with the workspace.
+    pub flute: bool,
 }
 
 impl Default for Overlays {
@@ -39,6 +41,7 @@ impl Default for Overlays {
             clamps: true,
             open_ends: false,
             joints: true,
+            flute: true,
         }
     }
 }
@@ -57,7 +60,7 @@ impl Overlays {
         }
     }
 
-    /// Takes the saved subset back; `open_ends` and `joints` are not part of it and are left alone.
+    /// Takes the saved subset back; `open_ends`, `joints` and `flute` are not part of it and are left alone.
     pub fn set_shown(&mut self, s: &patiocnc_core::workspace::Shown) {
         self.toolpath = s.toolpath;
         self.rapids = s.rapids;

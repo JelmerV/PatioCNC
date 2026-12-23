@@ -261,6 +261,7 @@ pub(crate) fn outside_cut(d: &mut ProjectData, sel: &Selection, depth: f64) -> B
     }
     shapes::add_operation(d, sel, OpKind::Outside);
     if let Some(o) = d.ops.last_mut() {
+        crate::flute::unflipped(&mut o.p);
         o.p.kind = OpKind::Outside;
         o.p.depth = depth;
     }

@@ -16,6 +16,12 @@ enum Mode {
 fn ctx(dia: f64, so: f64, mode: Mode) -> OpCtx {
     let adapt = mode == Mode::Adaptive;
     OpCtx {
+        tool: PlanTool {
+            op: 0,
+            role: ToolRole::Main,
+            id: "t".into(),
+            setting: Setting::Tool,
+        },
         kind: OpKind::Pocket,
         dia,
         so,
@@ -276,4 +282,16 @@ fn a_symmetric_pocket_gets_symmetric_rings() {
             );
         }
     }
+}
+
+#[test]
+fn a_descent_is_held_to_the_plunge_feed() {
+    // a slope of 3 down over 5: at 1000 mm/min it goes down at 600
+    assert_eq!(descent_feed(1000.0, 600.0, 5.0, 3.0), 1000.0);
+    assert_eq!(descent_feed(1000.0, 300.0, 5.0, 3.0), 500.0);
+    // straight down is a plunge; a gentle slope, a level move and a rise keep the feed
+    assert_eq!(descent_feed(1000.0, 300.0, 2.0, 2.0), 300.0);
+    assert_eq!(descent_feed(1000.0, 300.0, 5.0, 0.01), 1000.0);
+    assert_eq!(descent_feed(1000.0, 300.0, 5.0, 0.0), 1000.0);
+    assert_eq!(descent_feed(1000.0, 300.0, 5.0, -3.0), 1000.0);
 }

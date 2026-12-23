@@ -146,6 +146,7 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     compat::air_cut_onto_operations(&mut f.data, &probe);
     compat::machine_for_job_dialect(&mut f.data, &probe);
     let mut notes = repair_groups(&mut f.data);
+    crate::flute::keep_named(&mut f.data);
     validate_and_normalize(&mut f.data);
     crate::nesting::check(&f.data).map_err(|e| e.to_string())?;
     // before the first refresh, which draws a feature again from its settings

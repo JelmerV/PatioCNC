@@ -145,6 +145,7 @@ fn operation_bytes(op: &Operation) -> usize {
         + optional_strings(&[&p.rest, &p.corners, &p.tool2, &p.f_dir, &p.pause, &p.preset])
         + buffer_bytes(&p.layers)
         + p.tab_pts.as_ref().map_or(0, buffer_bytes)
+        + p.flute.as_ref().map_or(0, |f| buffer_bytes(&f.flip))
         + p.piece
             .as_ref()
             .map_or(0, |piece| strings(&[&piece.mat, &piece.zm, &piece.zr]))

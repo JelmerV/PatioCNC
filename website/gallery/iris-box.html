@@ -33,7 +33,7 @@
   </figure>
 
   <h2>Make yours</h2>
-  <p id="no-generator">The generator needs JavaScript, and the page opened from a web server (not as a file). Without it, download the sheets of the example (<a href="iris-box/example/1-base.patio" download>base</a>, <a href="iris-box/example/2-wall.patio" download>wall ring</a>, <a href="iris-box/example/3-track.patio" download>track plate</a>, <a href="iris-box/example/4-ring.patio" download>twist ring</a>, <a href="iris-box/example/5-cover.patio" download>cover ring</a>, <a href="iris-box/example/6-blades.patio" download>blades and runners</a>) or use the script below.</p>
+  <p id="no-generator">The generator needs JavaScript, and the page opened from a web server (not as a file). Without it, download the sheets of the example (<a href="iris-box/example/0-fit-test.patio" download>fit test</a>, <a href="iris-box/example/1-base.patio" download>base</a>, <a href="iris-box/example/2-wall.patio" download>wall ring</a>, <a href="iris-box/example/3-track.patio" download>track plate</a>, <a href="iris-box/example/4-ring.patio" download>twist ring</a>, <a href="iris-box/example/5-cover.patio" download>cover ring</a>, <a href="iris-box/example/6-blades.patio" download>blades and runners</a>) or use the script below.</p>
   <div id="generator" class="maker" hidden>
     <form id="make" autocomplete="off">
       <div class="fields">
@@ -58,7 +58,7 @@
         <label><input type="checkbox" id="inside"> Look inside</label>
       </div>
       <p class="problem" id="problem" role="alert"></p>
-      <div class="cta"><button type="button" class="btn primary" id="get-all">Download all sheets (ZIP)</button></div>
+      <div class="cta"><button type="button" class="btn primary" id="get-all">Download all sheets (ZIP)</button> <button type="button" class="btn" id="get-fit">Only the fit test</button></div>
       <p class="note" id="facts"></p>
     </div>
   </div>
@@ -78,6 +78,7 @@
   <p>Under every blade a small runner slides in a straight groove, which keeps the blade from twisting. On top a brass pin stands in a short slot of the ring. Turn the ring, and the slots push all the pins along at once.</p>
   <div class="scroll"><table>
     <tr><th>Sheet</th><th>Wood</th><th>Operations</th><th>Tools</th></tr>
+    <tr><td>Fit test, first</td><td>6 mm light, a scrap</td><td>Drill, bore, pocket, profile outside</td><td>3 mm, 6 mm</td></tr>
     <tr><td>Base</td><td>6 mm light</td><td>Profile outside</td><td>6 mm</td></tr>
     <tr><td>Wall ring, twice</td><td>18 mm dark</td><td>Profile inside and outside</td><td>6 mm</td></tr>
     <tr><td>Track plate</td><td>18 mm dark</td><td>Pocket for the recess and the grooves, profile inside and outside</td><td>6 mm</td></tr>
@@ -89,7 +90,7 @@
 
   <h2>Putting it together</h2>
   <ol class="steps">
-    <li>Try one pin and one runner on scrap first: the pin should press into the runner and its blade, the runner should slide freely in its groove. Change the pin size or the play if not.</li>
+    <li>Cut the fit test first, from a scrap of the thin wood. Press a pin through a runner into the seat: it should go in with light pressure. Slide the other runner along the grooves, and a pin along the slots. Take the smallest play that moves freely, set it as the play, and make the sheets with it.</li>
     <li>Cut all the sheets. The blades are cut face down, so the seats for the runners are on top. Sand off the tabs, but leave the straight edges of the blades straight.</li>
     <li>Glue the base, the 2 wall rings and the track plate (grooves up) on top of each other. Line up the insides, then sand the outside flush.</li>
     <li>Glue a runner into the seat of every blade, with the pin through both to line them up. The pin ends flush with the bottom of the runner. Wipe off every drop of glue around the runner.</li>
@@ -97,7 +98,7 @@
     <li>Lower the twist ring over the pins. It must turn by hand now; if not, find the tight blade and take a little off its edges.</li>
     <li>Put the cover ring on, drill 1.8 mm pilot holes through its four holes and screw it down. Do not glue it: that way the lid can come apart again.</li>
   </ol>
-  <p class="note">The motion was checked by calculation, from closed to open, for boxes of many sizes: the blades and runners never touch where they should not, and the cuts give no warnings in PatioCNC. A real box adds wood that moves and cuts that are not perfect. So start with the test on scrap, use dry, stable wood for the blades, and change the play if the lid is stiff or loose.</p>
+  <p class="note">The motion was checked by calculation, from closed to open, for boxes of many sizes: the blades and runners never touch where they should not, and the cuts give no warnings in PatioCNC. A real box adds wood that moves and cuts that are not perfect. So start with the fit test, use dry, stable wood for the blades, and change the play if the lid is stiff or loose.</p>
 
   <h2>Run it yourself</h2>
   <p>The page is a small set of scripts, and the same code runs on the command line with <a href="https://nodejs.org">Node</a> 18.3 or newer. There is nothing to install: get the <a href="https://github.com/JelmerV/PatioCNC/tree/main/website/gallery/iris-box">iris-box folder</a> and run</p>

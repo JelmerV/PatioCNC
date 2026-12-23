@@ -14,6 +14,9 @@ use patiocnc_core::sample::Kind;
 use patiocnc_core::text::{relay_group, Align, RelayFont, TextStyle};
 use patiocnc_core::{generate, linetext, pieces, sample, save_project, shapes, Units};
 
+#[path = "gallery/tool_rack.rs"]
+mod tool_rack;
+
 /// Standard base64 (the project file keeps height maps in it).
 fn b64(d: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -408,6 +411,7 @@ fn main() {
         ("oval-sign", Kind::Oval),
         ("relief-rosette", Kind::Relief),
         ("relief-from-shapes", Kind::ShapedRelief),
+        ("fluted-column", Kind::FlutedColumn),
     ] {
         if !all && only.as_deref() != Some(id) {
             continue;
@@ -429,7 +433,13 @@ fn main() {
         }
     }
     type Build = fn(&mut ProjectData);
-    let drawn: [(&str, &str, Build); 5] = [
+    let drawn: [(&str, &str, Build); 7] = [
+        ("bit-holder", "Router bit holder", |d| {
+            tool_rack::build(d, &tool_rack::BITS).unwrap()
+        }),
+        ("collet-holder", "Collet holder", |d| {
+            tool_rack::build(d, &tool_rack::COLLETS).unwrap()
+        }),
         ("inlay-coaster", "Inlay coaster", coaster),
         ("phone-stand", "Phone stand", phone_stand),
         ("cutting-board", "Cutting board", cutting_board),

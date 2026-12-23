@@ -10,7 +10,7 @@ use crate::document::Document;
 use crate::i18n::{tr, tr_f};
 use crate::ids::{self, ObjectId};
 use crate::model::{LoopData, Operation, ProjectData};
-use crate::{parts, shapes};
+use crate::{flute, parts, shapes};
 
 /// Duplicate: copies of the selected shapes and instances in the same place; the copies become the selection.
 pub fn duplicate(doc: &mut Document, sel: &Selection) -> Result<Outcome<Selection>, EditError> {
@@ -36,6 +36,7 @@ pub fn duplicate(doc: &mut Document, sel: &Selection) -> Result<Outcome<Selectio
                 new.push((orig, l));
             }
             // a duplicated instance is a new placement of the same Part, in the same place, as a duplicated shape is
+            let mut copies = Vec::with_capacity(new.len());
             let mut fresh: Selection = parts::duplicate_instances(d, sel, 0.0, 0.0)
                 .into_iter()
                 .collect();
@@ -44,8 +45,10 @@ pub fn duplicate(doc: &mut Document, sel: &Selection) -> Result<Outcome<Selectio
                 l.id = to;
                 d.loops.push(l);
                 shapes::tabs_copy(&mut d.ops, orig, to);
+                copies.push((orig, to));
                 fresh.insert(to);
             }
+            flute::copied(&mut d.ops, &copies);
             fresh
         },
         |fresh| Some(fresh.clone()),
@@ -140,7 +143,13 @@ pub fn mirror_copy(
         doc,
         Some(label),
         |d| {
+            let from: Vec<ObjectId> = ids::positions(d, sel)
+                .into_iter()
+                .map(|i| d.loops[i].id)
+                .collect();
             let mut f = shapes::mirror_copy_selection(d, sel, left_right, gap);
+            let copies: Vec<_> = from.into_iter().zip(f.iter().copied()).collect();
+            flute::copied(&mut d.ops, &copies);
             f.extend(parts::mirror_copy_instances(d, sel, left_right, gap));
             f
         },

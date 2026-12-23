@@ -9,6 +9,7 @@ use crate::machmgr::MachTab;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::shapes;
+mod hide;
 mod pen;
 pub(crate) mod pointer;
 
@@ -59,7 +60,7 @@ pub struct Scenes {
     pub export_split: Option<String>,
     /// `PATIOCNC_MACH_TAB=machine|post|rack`: initial tab of the Machines window.
     pub mach_tab: Option<MachTab>,
-    /// `PATIOCNC_HIDE=left,right,machine,toolpaths,step`: hide side panels, machine area, toolpaths, or the 3D preview's step highlight.
+    /// `PATIOCNC_HIDE=left,right,machine,toolpaths,step,checks`: hide any of these (docs/screenshots.md).
     pub hide: Option<String>,
     /// `PATIOCNC_PANEL=left|right`: open this step's side panel, on demand if necessary.
     pub panel: Option<crate::frame::Side>,
@@ -225,7 +226,7 @@ pub struct Scenes {
     pub no_paths: bool,
     /// `PATIOCNC_SHOW_TOUR=n`: open the Quick tour at step `n`.
     pub show_tour: Option<usize>,
-    /// `PATIOCNC_SHOW_SAMPLE[=box|relief|shaped|oval]`: load a built-in sample project at start.
+    /// `PATIOCNC_SHOW_SAMPLE[=box|relief|shaped|diamond|oval|column]`: load a built-in sample project at start.
     pub show_sample: Option<String>,
     /// `PATIOCNC_AIR`: mark every operation of the loaded sample as an air cut.
     pub air: bool,
@@ -437,17 +438,15 @@ impl App {
         if let Some(h) = &s.hide {
             a.ui.show_left = !h.contains("left");
             a.ui.show_right = !h.contains("right");
-            a.canvas.overlays.machine_area = !h.contains("machine");
-            if h.contains("toolpaths") {
-                a.canvas.overlays.toolpath = false;
-            }
-            a.ui.v3.hide_step = h.contains("step");
         }
         if s.show_confirm {
             a.doc.mark_dirty();
             a.ui.pending = Some(Action::Quit);
         }
         s.apply_step(&mut a.ui);
+        if let Some(h) = &s.hide {
+            a.apply_hide_scene(h);
+        }
         if let Some(n) = s.part {
             a.ui.v3.part = n;
         }
@@ -978,13 +977,15 @@ impl App {
             a.ui.tour.step = step;
         }
         if let Some(kind) = &s.show_sample {
+            use patiocnc_core::sample::Kind;
             a.load_sample(match kind.as_str() {
-                "box" => patiocnc_core::sample::Kind::Box,
-                "relief" => patiocnc_core::sample::Kind::Relief,
-                "shaped" => patiocnc_core::sample::Kind::ShapedRelief,
-                "diamond" => patiocnc_core::sample::Kind::DiamondSign,
-                "oval" => patiocnc_core::sample::Kind::Oval,
-                _ => patiocnc_core::sample::Kind::NamePlate,
+                "box" => Kind::Box,
+                "relief" => Kind::Relief,
+                "shaped" => Kind::ShapedRelief,
+                "diamond" => Kind::DiamondSign,
+                "oval" => Kind::Oval,
+                "column" => Kind::FlutedColumn,
+                _ => Kind::NamePlate,
             });
             s.apply_step(&mut a.ui);
             if s.air {

@@ -4,6 +4,7 @@
 use super::medial::Boundary;
 use crate::clip::{self, Path};
 use crate::toolpath::geom::{off_raw, path_f, Kernel, S};
+use crate::toolpath::note::NoteCode;
 use crate::toolpath::oppath::{Cancel, GenError};
 use crate::toolpath::plan::{mk_jobs_cancel, Job, OpCtx};
 
@@ -175,10 +176,17 @@ pub(super) fn floor_mill_fit(
         trial.dia = mid as f64 / 10.0;
         let offset = trial.dia / 2.0 + wall_stock;
         for (component, boundary) in &floors {
-            let layer = clear_layer(component, boundary, &trial, inset, offset, depth, cancel)?;
-            if layer.jobs.is_empty() {
-                fails = mid;
-                continue 'search;
+            match clear_layer(component, boundary, &trial, inset, offset, depth, cancel) {
+                Ok(layer) if layer.jobs.is_empty() => {
+                    fails = mid;
+                    continue 'search;
+                }
+                Ok(_) => {}
+                // a floor that takes this small a mill too many rings has room for it
+                Err(e)
+                    if e.note()
+                        .is_some_and(|n| n.code == NoteCode::PocketTooManyRings) => {}
+                Err(e) => return Err(e),
             }
         }
         fits = mid;

@@ -28,6 +28,8 @@ mod tabs;
 mod text;
 mod trim;
 
+pub(crate) use curve_nodes::{Marks as CurveMarks, MarksKey as CurveMarksKey};
+pub(crate) use path::on_screen;
 pub(super) use select::clamp_hot;
 pub(super) use shape::draw_hint;
 

@@ -312,3 +312,58 @@ fn a_new_project_drops_the_nodes_placed_in_the_old_one() {
     assert_eq!(c.segs.len(), 1, "{c:?}");
     assert!((c.start[1] - c.end()[1]).abs() < 1e-6, "{c:?}");
 }
+
+/// Closing with the arc by a press-drag on the first node: while the button is down the tool is out of arc mode and its hint
+/// is a drag's, not "click a point it passes through"; the release makes the closed shape.
+#[test]
+fn closing_an_arc_by_a_press_drag_leaves_arc_mode_and_says_what_the_drag_does() {
+    let mut r = Rig::path();
+    r.click(at(20.0, 20.0));
+    r.click(at(80.0, 20.0));
+    r.click(at(80.0, 60.0));
+    r.key(Key::O);
+    r.click(at(40.0, 60.0));
+    assert!(r.app.canvas.pen.via.is_some());
+    r.drag_to(at(20.0, 20.0), at(30.0, 5.0));
+    let pen = &r.app.canvas.pen;
+    assert!(pen.drag.is_some_and(|d| d.close));
+    assert!(!pen.arc && pen.via.is_none());
+    assert!((of(Mode::Path).hooks.hint)(&r.app).starts_with(patiocnc_core::i18n::tr("Shift")));
+    r.release(at(30.0, 5.0));
+    let c = r.drawn();
+    assert!(c.closed && matches!(c.segs[2], Seg::Arc { .. }), "{c:?}");
+}
+
+/// The pointer lost with the button down (egui reports no drag and no release): the drag ends. A path it was closing is open
+/// again with its arc's through-point; a node it was bending stays.
+#[test]
+fn a_lost_pointer_ends_the_path_drag_and_makes_nothing() {
+    let mut r = Rig::path();
+    for p in [at(20.0, 20.0), at(80.0, 20.0), at(80.0, 60.0)] {
+        r.click(p);
+    }
+    r.key(Key::O);
+    r.click(at(40.0, 60.0));
+    let before = r.app.canvas.pen.clone();
+    r.drag_to(at(20.0, 20.0), at(30.0, 5.0));
+    assert!(r.app.canvas.pen.drag.is_some());
+    lose(&mut r);
+    assert_eq!(r.app.canvas.pen, before);
+    assert!(r.app.doc.data().loops.is_empty(), "nothing made");
+
+    r.key(Key::O);
+    r.drag_to(at(60.0, 80.0), at(70.0, 90.0));
+    let bent = r.app.canvas.pen.nodes.last().copied();
+    lose(&mut r);
+    let pen = &r.app.canvas.pen;
+    assert!(pen.drag.is_none() && pen.nodes.len() == 4);
+    assert_eq!(pen.nodes.last().copied(), bent);
+}
+
+/// Another widget takes the drag over, as egui does when the window loses the pointer.
+fn lose(r: &mut Rig) {
+    r.ctx.stop_dragging();
+    r.app.canvas.press = None;
+    r.frame(vec![Event::PointerGone]);
+    r.frame(vec![]);
+}

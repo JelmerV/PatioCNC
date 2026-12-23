@@ -441,6 +441,18 @@ impl CatalogMachine {
 mod tests {
     use super::*;
 
+    /// Where the sources give a Shapeoko different sizes the catalogue has the smaller one: no 33 in side is larger than 838 mm.
+    #[test]
+    fn the_shapeoko_3_4_and_pro_have_the_smaller_published_size() {
+        let m: Vec<_> = (catalog().iter())
+            .filter(|e| e.maker == "Carbide 3D" && !e.model.contains("5 Pro"))
+            .collect();
+        assert_eq!(m.len(), 8);
+        for e in m {
+            assert!(e.x <= 838.0 && e.y <= 838.0, "{}", e.name());
+        }
+    }
+
     #[test]
     fn the_catalogue_loads_and_every_entry_makes_a_sound_machine() {
         let c = catalog();

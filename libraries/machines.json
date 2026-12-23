@@ -75,12 +75,12 @@
   {
    "maker": "Carbide 3D",
    "model": "Shapeoko Pro XL",
-   "x": 845,
+   "x": 838,
    "y": 440,
    "z": 95,
    "rigid": "medium",
    "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11",
-   "note": "The travel is from the table of GRBL travel settings on Carbide 3D's forum (870 x 440 x 95 mm), with X held to the 845 mm that Carbide Motion gives the machine. No speeds published by the maker were found: an owner's settings listing of a Pro XXL (GRBL 1.1f) shows 10000 mm/min. No spindle is supplied; a trim router is fitted.",
+   "note": "The travel is from the table of GRBL travel settings on Carbide 3D's forum (870 x 440 x 95 mm), with X held to the cutting area that dealers list (33 x 17.5 x 4 in); Carbide Motion gives the machine 845 mm in X. No speeds published by the maker were found: an owner's settings listing of a Pro XXL (GRBL 1.1f) shows 10000 mm/min. No spindle is supplied; a trim router is fitted.",
    "post": "builtin:grbl",
    "accel": 500,
    "accel_source": "https://community.carbide3d.com/t/shapeoko-pro-xxl-settings/54403"
@@ -88,12 +88,12 @@
   {
    "maker": "Carbide 3D",
    "model": "Shapeoko Pro XXL",
-   "x": 845,
-   "y": 850,
+   "x": 838,
+   "y": 838,
    "z": 95,
    "rigid": "medium",
    "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11",
-   "note": "The travel is from the table of GRBL travel settings on Carbide 3D's forum (870 x 850 x 95 mm), with X held to the 845 mm that Carbide Motion gives the machine. No speeds published by the maker were found: an owner's settings listing of a Pro XXL (GRBL 1.1f) shows 10000 mm/min. No spindle is supplied; a trim router is fitted.",
+   "note": "The travel is from the table of GRBL travel settings on Carbide 3D's forum (870 x 850 x 95 mm), with X and Y held to the cutting area that dealers list (33 x 33 x 4 in); Carbide Motion gives the machine 845 mm in X. No speeds published by the maker were found: an owner's settings listing of a Pro XXL (GRBL 1.1f) shows 10000 mm/min. No spindle is supplied; a trim router is fitted.",
    "post": "builtin:grbl",
    "accel": 500,
    "accel_source": "https://community.carbide3d.com/t/shapeoko-pro-xxl-settings/54403"

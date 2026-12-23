@@ -28,6 +28,14 @@ trait TypedStrategy: Send + Sync {
 
 Adapter owns any downcast, validates strategy identity and returns a structured invariant error if mismatched; it cannot make heterogeneous runtime cache pairing fully compile-time safe. Keep cache byte accounting, notes, shared `Arc` ownership, no duplicate prepare storage, plan memo keyed by relevant input plus exact start position. Bind resolved inputs from R2 and follow-up restricted context; declare or derive cache dependencies from what a strategy can read. No full ProjectData exposure in migrated strategy APIs unless justified; prefer narrow views. Keep one strategy descriptor/settings catalogue and exhaustive `OpKind` coverage. Pilot one simple strategy, then a multi-tool strategy, then migrate remaining strategies in disjoint leaf PRs after adapter contract freeze. Tests: wrong-state rejection at boundary, cached/uncached equality, per-field invalidation, memory budget and deterministic ordering.
 
+**R4.2a: option A, piloted on Drill and Pocket** (Pocket with its Corners tool is the multi-tool pilot). The contract the remaining strategies build on, in `strategy/mod.rs` and `input.rs`:
+
+- `TypedStrategy` has an associated `Prepared` type. A blanket implementation adapts every `TypedStrategy` to the registry's `Strategy`, so migrating a kind edits only its own strategy file: no registry, pipeline or cache change.
+- `prepare` returns `PreparedState { notes, state, bytes }`. The adapter stores the state marked with its strategy (`Prepared::of`) and `Prepared::state_of::<S>` is the only downcast. State made by another strategy is refused with an internal error naming the operation, even when both strategies use the same Rust type.
+- `prepare` gets a `PrepInput`, which has no `PlanEnv`; `plan` gets the whole `OpInput` (a `PrepInput` and the `PlanEnv`). The prepare key is the serialization of `PrepInput`, so what a typed `prepare` can read and what its key is made from are one type.
+
+**R4.2b, one strategy per PR:** Bore, Chamfer, Draw, Flute, Inlay (with Plug), Photo, Profile, Relief, V-carve. V-carve's arc guard, move audit and post-emission check also read its prepared state and use `Prepared::state_of` too. The last PR removes `Prepared::new`, makes `Prepared::inner` private and drops the source check `no_prepare_reads_the_planning_inputs`, which the types then replace.
+
 ## R4.3 — Generation orchestration (exclusive toolpath root lane)
 
 Preserve the staged split in `pipeline.rs` introduced by #98: (1) expand/validate/resolved machine and inputs; (2) resolve keys/strategies and prepare misses in parallel; (3) plan sequentially from actual previous tool position, emit with existing emitter; (4) finish program/tool-number resolution/timing; (5) post-render and independent readback/crosscheck. Stage interfaces expose only needed context. Where still applicable, replace parallel vectors (`inputs`, `keys`, `strats`, `preps`) with per-operation work records or a typed equivalent that maintains operation order and error behavior. Do not reorder operations, cache miss behavior, notes, machine limits or post calls. Preserve machine capabilities, modal rules, safe retract/park, tool rack, work zero and output source mapping. No new IR, no duplicate emitter; use current `OpPath` and `Program`. Add tests for empty/failed/mixed operations, cache disabled/enabled, deterministic output across thread counts, source map length and line references, tool changes and independent readback. Keep root orchestration small enough to read as a pipeline; measure allocations and stage times against R0.
@@ -47,7 +55,7 @@ The [curve work](#curve-proposal) (CV1–CV4: one authoritative curve model with
 | R4.0 | Analytical tests and fixture baseline (with [A1](#a1--analytical-v-carve-tests-sm)) | tests only; can run beside anything |
 | R4.1a | Structured diagnostics/rounding tests and localized errors | serial over `GenError`/`Note` |
 | R4.1b | Cancellable planning and no partial cache/export | serial first, then disjoint strategy loops |
-| R4.2a | Typed adapter pilot + restricted input/cache contract | coordinate with [R2.3 resolved operations](model.md#r23-settings-and-resolved-operations) |
+| R4.2a (done) | Typed adapter pilot + restricted input/cache contract | coordinate with [R2.3 resolved operations](model.md#r23-settings-and-resolved-operations) |
 | R4.2b | All strategies migrated, no per-kind downcasts | one strategy per PR after the adapter contract is frozen |
 | R4.3 | Staged root pipeline + deterministic output | exclusive on `src/toolpath/mod.rs` and `pipeline.rs` |
 | R4.4 | One shared primitive per reviewed slice, safety proof | disjoint where proven |

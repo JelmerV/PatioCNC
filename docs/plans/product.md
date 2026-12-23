@@ -51,7 +51,7 @@ Check GitHub redirects, latest-release API and AppImage zsync on a real release.
 
 ## Flute polish
 
-In progress: per-path flip (which end a taper's `in` is on), the canvas showing the side offset before generating, a "Fluted column" sample. Verify generation and independent readback for the sample.
+Built: per-path flip (which end a taper's `in` is on), the canvas showing the side offset before generating, and the "Fluted column" sample, whose program is read back independently (`tests/verify_programs.rs`, `src/sample/tests.rs`). How they behave: [operations](../features/operations.md) and [getting started](../features/getting-started.md#sample-projects). Decided for the flip:
 
 - **Stored:** `flip`, a list of shape ids beside the other Flute settings (`OpParams.flute`, `src/flute.rs`). It is optional and not
   written when empty, so a project without it reads, cuts and saves as before. It is per operation: another operation on the same path is
@@ -62,6 +62,7 @@ In progress: per-path flip (which end a taper's `in` is on), the canvas showing 
   does nothing, and the loader drops it.
 - **Reaches the cut:** the cutting expansion (`expand::cutting`) turns the ids into places in the operation's list of shapes, array copies
   and Part instances included. Only those places are in the operation's cache key, so a flip prepares the toolpath again and an id never does.
+- **Older versions** ignore the key: they open the project and cut every path unflipped, so the file version stays as it is.
 
 ## Later (not scheduled)
 

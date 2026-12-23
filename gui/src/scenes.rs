@@ -978,14 +978,15 @@ impl App {
             a.ui.tour.step = step;
         }
         if let Some(kind) = &s.show_sample {
+            use patiocnc_core::sample::Kind;
             a.load_sample(match kind.as_str() {
-                "box" => patiocnc_core::sample::Kind::Box,
-                "relief" => patiocnc_core::sample::Kind::Relief,
-                "shaped" => patiocnc_core::sample::Kind::ShapedRelief,
-                "diamond" => patiocnc_core::sample::Kind::DiamondSign,
-                "oval" => patiocnc_core::sample::Kind::Oval,
-                "column" => patiocnc_core::sample::Kind::FlutedColumn,
-                _ => patiocnc_core::sample::Kind::NamePlate,
+                "box" => Kind::Box,
+                "relief" => Kind::Relief,
+                "shaped" => Kind::ShapedRelief,
+                "diamond" => Kind::DiamondSign,
+                "oval" => Kind::Oval,
+                "column" => Kind::FlutedColumn,
+                _ => Kind::NamePlate,
             });
             s.apply_step(&mut a.ui);
             if s.air {

@@ -113,7 +113,7 @@ pub(super) fn fill(d: &mut ProjectData, inches: bool) -> Result<(), String> {
     let short = floor_to(ball.dia, small).max(small);
     let flutes = add_op(
         d,
-        tr("Flutes"),
+        tr("Column flutes"),
         OpKind::Flute,
         depth,
         &ball,
@@ -195,12 +195,12 @@ pub(super) fn fill(d: &mut ProjectData, inches: bool) -> Result<(), String> {
 The flat face of a column, {cw} x {ch}, on a piece of stock {sw} x {sh} x {st}. It lies on its side: the base is at the left and the capital at the right.
 
 Operations
-1. Flutes: the {ball} carves {n} grooves, {depth} deep and {width} wide. Each comes in over {long} at the capital, where it runs out to nothing, and ends in a short slope of {short} at the base.
+1. Column flutes: the {ball} carves {n} grooves, {depth} deep and {width} wide. Each comes in over {long} at the capital, where it runs out to nothing, and ends in a short slope of {short} at the base.
 2. Woven bands: the same tool follows one line on the base and one on the capital, and weaves {amp} to either side of it.
 3. Column cutout: the {flat} cuts the column free, leaving 4 small holding tabs so it stays in place.
 
 Look around
-- The flutes are drawn one towards the base and the next towards the capital, so the tool hardly travels back between them. A path comes in where it starts, so every second one is flipped: open the Flutes operation, select a groove and press Flip selected paths to see it come in at the other end.
+- The flutes are drawn one towards the base and the next towards the capital, so the tool hardly travels back between them. A path comes in where it starts, so every second one is flipped: open the Column flutes operation, select a groove and press Flip selected paths to see it come in at the other end.
 - The In tags on the drawing mark the end each flute comes in at.
 - Open Woven bands and change the pattern under Advanced options: the drawing shows the woven line at once, before the toolpath is ready.
 

@@ -82,6 +82,52 @@ pub fn loose_ends(loops: &[LoopData], tol: f64) -> Vec<(usize, bool, P, bool)> {
         .collect()
 }
 
+/// Whether Join would do anything with some shapes: what `why::join` asks before the command runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Meeting {
+    /// Two ends meet, so at least one join or closed path comes of it.
+    Joins,
+    /// Ends meet, but only of paths that are not in the same operations: Join leaves those apart.
+    OtherOperations,
+    /// Open paths, and no two ends within the tolerance.
+    Apart,
+    /// No open path Join may take.
+    NoOpenPath,
+}
+
+/// What Join would find among `loops`, with ends up to `tol` mm apart. Sorted by x and swept, so a large selection stays
+/// cheap enough to ask every frame a menu is open.
+pub fn meeting<'a>(loops: impl IntoIterator<Item = &'a LoopData>, tol: f64) -> Meeting {
+    let open: Vec<&LoopData> = loops.into_iter().filter(|l| join::joinable(l)).collect();
+    if open.is_empty() {
+        return Meeting::NoOpenPath;
+    }
+    let mut ends: Vec<(P, usize)> = Vec::with_capacity(open.len() * 2);
+    for (i, l) in open.iter().enumerate() {
+        let (head, tail) = join::ends(l);
+        ends.push((head, i));
+        ends.push((tail, i));
+    }
+    ends.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+    let mut found = Meeting::Apart;
+    for (k, &(p, i)) in ends.iter().enumerate() {
+        for &(q, j) in ends[k + 1..].iter().take_while(|e| e.0[0] - p[0] <= tol) {
+            if dist(p, q) > tol {
+                continue;
+            }
+            // a path's own two ends close it, from three points on
+            if i == j && open[i].pts.len() < 6 {
+                continue;
+            }
+            if open[i].ops == open[j].ops {
+                return Meeting::Joins;
+            }
+            found = Meeting::OtherOperations;
+        }
+    }
+    found
+}
+
 /// Number of open contours among `loops`.
 pub fn open_count(loops: &[LoopData]) -> usize {
     loops.iter().filter(|l| is_open_path(l)).count()

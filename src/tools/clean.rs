@@ -253,7 +253,7 @@ pub fn edits(ctx: &ToolContext, o: Options, simplify: Option<f64>) -> Planned {
 }
 
 /// What Clean up reports: "Joined 2 pieces, removed 1 duplicate." and the open contours left.
-fn cleaned_message(
+pub(crate) fn cleaned_message(
     joined: usize,
     closed: usize,
     duplicates: usize,

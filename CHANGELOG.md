@@ -94,6 +94,8 @@ you trust it on your machine.
 
 ### Designing and editing
 
+- **Join paths** (Modify menu): the selected open paths whose ends meet become one path, so an operation cuts them in one go, for
+  example a curve and its mirrored copy as one flute. Curves stay curves. When it cannot join, the greyed-out command says why.
 - **Fit joints** (Modify menu): a flat-pack design drawn for one sheet thickness (a laser box, an egg-crate, tab-and-slot
   furniture) fitted to the sheet you cut it from. Select its closed shapes: the window says what it found ("3 mm design: 24
   finger edges, 4 slots") and fits the finger edges, slots, tabs, notches and mortises to the stock, or to a thickness you

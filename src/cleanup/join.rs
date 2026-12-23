@@ -17,7 +17,7 @@ pub(super) fn joinable(l: &LoopData) -> bool {
 }
 
 /// The ends of a shape as Join reads them: a curve's exact ends, a polyline's first and last point.
-fn ends(l: &LoopData) -> (P, P) {
+pub(super) fn ends(l: &LoopData) -> (P, P) {
     if let Some(n) = l.native() {
         let c = n.contour();
         return (c.start, c.end());

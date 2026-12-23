@@ -23,6 +23,9 @@ pub enum Note {
     BrokenGroups(usize),
     /// These groups were only reached through such a reference. They were put on the drawing, not cut, so nothing is lost.
     LostGroups(Vec<String>),
+    /// These groups of an older version could not be read as Parts without a change to the program or to what belongs together, so
+    /// their shapes are still loose shapes with the old group mark.
+    OldGroups(Vec<String>),
 }
 
 impl std::fmt::Display for Note {
@@ -40,7 +43,24 @@ impl std::fmt::Display for Note {
                 "{n} groups had lost their place in the drawing: {names}. They are now in the middle of the stock and are not cut.",
                 &[("names", &names.join(", "))],
             )),
+            Note::OldGroups(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "A group could not become a Part and stays as it was: {names}. Converting it could change what is cut or separate shapes that belong together.",
+                "{n} groups could not become Parts and stay as they were: {names}. Converting them could change what is cut or separate shapes that belong together.",
+                &[("names", &first_names(names))],
+            )),
         }
+    }
+}
+
+/// The names for a note, cut off after the first few: a file can have thousands of groups.
+fn first_names(names: &[String]) -> String {
+    const SHOWN: usize = 5;
+    let shown = names[..names.len().min(SHOWN)].join(", ");
+    if names.len() > SHOWN {
+        format!("{shown}, …")
+    } else {
+        shown
     }
 }
 
@@ -111,6 +131,11 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
         notes.push(Note::OldTabs(
             old_tabs.into_iter().map(|(_, label)| label).collect(),
         ));
+    }
+    // last: it moves shapes, tabs and records out of the drawing, where the rules above look for them
+    let left = compat::old_groups(&mut f.data);
+    if !left.is_empty() {
+        notes.push(Note::OldGroups(left));
     }
     Ok((f, notes))
 }

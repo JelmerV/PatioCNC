@@ -282,10 +282,23 @@ fn follow_renumbered_parts(d: &mut ProjectData, before: &[(ObjectId, Vec<ObjectI
 
 /// Hands out one id no shape, Part or instance uses, below `EXPANDED_ID`, and records it in `d.sid`.
 pub fn fresh(d: &mut ProjectData) -> ObjectId {
-    let used = ids_for_allocation(d);
-    let id = next_free(d.sid.min(EXPANDED_ID - 1), &used);
-    d.sid = id;
-    ObjectId(id)
+    Fresh::new(d).next(d)
+}
+
+/// [`fresh`] for many ids at once: what is in use is read from the project one time.
+pub(crate) struct Fresh(HashSet<ObjectId>);
+
+impl Fresh {
+    pub fn new(d: &ProjectData) -> Self {
+        Self(ids_for_allocation(d))
+    }
+
+    pub fn next(&mut self, d: &mut ProjectData) -> ObjectId {
+        let id = ObjectId(next_free(d.sid.min(EXPANDED_ID - 1), &self.0));
+        d.sid = id.0;
+        self.0.insert(id);
+        id
+    }
 }
 
 /// The indices in `d.loops`, in loop order, whose shape id is in `sel`.
@@ -480,6 +493,21 @@ mod tests {
         assert_eq!(d.parts[0].id, ObjectId::from_wire(5));
         assert_ne!(d.parts[1].id.get(), 5);
         assert_eq!(d.instances[0].part, ObjectId::from_wire(5));
+        // a group in a group follows its definition, unless another kept the id
+        let mut d = loops(&[5]);
+        d.parts = vec![part(3, 6), part(5, 7)];
+        d.parts[0].children = vec![inst(8, 5)];
+        d.instances = vec![inst(9, 3)];
+        normalize(&mut d);
+        let new = d.parts[1].id;
+        assert_ne!(new.get(), 5, "a shape has that id");
+        assert_eq!(d.parts[0].children[0].part, new);
+        let mut d = loops(&[]);
+        d.parts = vec![part(3, 6), part(5, 7), part(5, 10)];
+        d.parts[0].children = vec![inst(8, 5)];
+        d.instances = vec![inst(9, 3)];
+        normalize(&mut d);
+        assert_eq!(d.parts[0].children[0].part.get(), 5);
         // a Part shape that repeats the id of a shape in another Part is renumbered, and its tab follows it
         let mut d = loops(&[]);
         d.parts = vec![part(2, 3), part(4, 3)];

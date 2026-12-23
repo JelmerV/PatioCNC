@@ -247,3 +247,54 @@ impl Footprint {
         (self.reads.capacity() + self.writes.capacity()) * size_of::<Key>()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{PartDef, PartInstance};
+
+    fn id(n: u64) -> ObjectId {
+        ObjectId::from_wire(n)
+    }
+
+    fn of(change: Change) -> Footprint {
+        let mut f = Footprint::default();
+        f.add(&change);
+        f.finish();
+        f
+    }
+
+    #[test]
+    fn a_group_that_holds_another_depends_on_it_and_owns_its_place() {
+        let holds = |child: u64, part: u64| {
+            of(Change::Part(ListEdit::Replace {
+                id: id(1),
+                value: PartDef {
+                    id: id(1),
+                    children: vec![PartInstance {
+                        id: id(child),
+                        part: id(part),
+                        ..PartInstance::default()
+                    }],
+                    ..PartDef::default()
+                },
+            }))
+        };
+        let step = holds(5, 2);
+        // the held definition changed or removed
+        assert!(step.conflicts(&of(Change::Part(ListEdit::Remove { id: id(2) }))));
+        // the child's own id used by another step
+        assert!(step.conflicts(&of(Change::Shape(ListEdit::Remove { id: id(5) }))));
+        // another instance of the held definition: either may be its last user
+        let user = of(Change::Instance(ListEdit::Replace {
+            id: id(8),
+            value: PartInstance {
+                id: id(8),
+                part: id(2),
+                ..PartInstance::default()
+            },
+        }));
+        assert!(step.writes_overlap(&user));
+        assert!(!step.conflicts(&of(Change::Part(ListEdit::Remove { id: id(3) }))));
+    }
+}

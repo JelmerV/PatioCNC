@@ -18,7 +18,11 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod exact;
 mod features;
+mod make;
+pub(crate) use exact::SEARCH_WORK;
 pub use features::*;
+pub use make::make_part;
+pub(crate) use make::{make_parts, nest_parts, tab_place, Gather};
 
 fn to_i(v: f64) -> i64 {
     (v * S).round() as i64
@@ -154,10 +158,11 @@ pub fn part_bbox(d: &ProjectData, inst: &PartInstance) -> Option<[f64; 4]> {
     if p.children.is_empty() {
         return level_bbox(p, inst);
     }
-    nested_bbox(&Defs::new(d), inst)
+    part_bbox_in(&Defs::new(d), inst)
 }
 
-fn nested_bbox(defs: &Defs, inst: &PartInstance) -> Option<[f64; 4]> {
+/// [`part_bbox`] with the project's definitions at hand, for a pass over many instances.
+pub(crate) fn part_bbox_in(defs: &Defs, inst: &PartInstance) -> Option<[f64; 4]> {
     defs.levels(inst)
         .iter()
         .filter_map(|l| level_bbox(l.part, &l.place))
@@ -214,7 +219,7 @@ fn bbox_of_instances(d: &ProjectData, ids: &Selection) -> Option<[f64; 4]> {
     d.instances
         .iter()
         .filter(|i| ids.contains(&i.id))
-        .filter_map(|i| nested_bbox(&defs, i))
+        .filter_map(|i| part_bbox_in(&defs, i))
         .reduce(join)
 }
 
@@ -226,127 +231,6 @@ fn cut_counts(d: &ProjectData) -> HashMap<ObjectId, usize> {
 /// The Parts of which at least one placement is cut.
 pub fn cut_parts(d: &ProjectData) -> HashSet<ObjectId> {
     cut_counts(d).into_keys().collect()
-}
-
-/// Make Part: moves the shapes `sel` (and the text or import groups they use) into a new Part centred at their joint bounding box
-/// centre (rounded to 1/1000 mm, so the move is exact; in the rare case a start point cannot be kept exactly from there, at the
-/// drawing's origin), places one instance there, and returns the instance's id. The shapes keep
-/// their ids and operations; their manual tabs become the Part's tabs. Start points and tabs stay where they were to the last bit
-/// (`exact`), so the program does too. Nothing happens when the selection is empty or locked.
-pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<ObjectId> {
-    if crate::why::make_part(d, sel).is_some() {
-        return None;
-    }
-    let pos = crate::ids::positions(d, sel);
-    let b = shapes::bbox_many(pos.iter().map(|&i| &d.loops[i]))?;
-    let c = [
-        ((b[0] + b[2]) / 2.0 * S).round() / S,
-        ((b[1] + b[3]) / 2.0 * S).round() / S,
-    ];
-    let ci = [to_i(c[0]), to_i(c[1])];
-    let moved: BTreeSet<ObjectId> = pos.iter().map(|&i| d.loops[i].id).collect();
-    // the manual tabs on the shapes go into the Part, at their place relative to its origin
-    let mut tabs = Vec::new();
-    let mut tabs_at = Vec::new();
-    for o in d.ops.iter_mut() {
-        let Some(v) = o.p.tab_pts.as_mut() else {
-            continue;
-        };
-        for t in v.iter().filter(|t| moved.contains(&t.s)) {
-            if let Some((p, along)) = shapes::tab_resolve(&d.loops, o.id, t) {
-                tabs_at.push((p, along));
-                tabs.push(PartTabPt {
-                    op: o.id,
-                    s: t.s,
-                    x: p[0] - c[0],
-                    y: p[1] - c[1],
-                });
-            }
-        }
-        v.retain(|t| !moved.contains(&t.s));
-    }
-    let mut loops = Vec::with_capacity(pos.len());
-    for &i in pos.iter().rev() {
-        loops.push(d.loops.remove(i));
-    }
-    loops.reverse();
-    let starts: Vec<Option<[f64; 2]>> = (loops.iter())
-        .map(|l| l.start.and_then(|f| shapes::point_at_fraction(l, f)))
-        .collect();
-    for l in loops.iter_mut() {
-        l.arr = None;
-        // a native shape (CV2a) moves by its contour, or it would lose it (`ci` is on the µm grid, so this is exact)
-        shapes::translate(l, -(ci[0] as f64) / S, -(ci[1] as f64) / S);
-    }
-    // a text or import group goes with its shapes; one that other shapes still use is copied
-    let mut groups = Vec::new();
-    let used: BTreeSet<i64> = loops.iter().filter_map(|l| l.grp).collect();
-    for g in used {
-        let Some(k) = d.groups.iter().position(|x| x.id == g) else {
-            continue;
-        };
-        let mut grp = if d.loops.iter().any(|l| l.grp == Some(g)) {
-            d.groups[k].clone()
-        } else {
-            d.groups.remove(k)
-        };
-        // a text that follows a path keeps it beside its letters, in the Part's coordinates
-        if let Some(t) = grp.text.as_mut() {
-            for q in t.path.iter_mut() {
-                *q = [q[0] - c[0], q[1] - c[1]];
-            }
-        }
-        groups.push(grp);
-    }
-    let name = if name.trim().is_empty() {
-        tr_f("Part {n}", &[("n", &(d.parts.len() + 1))])
-    } else {
-        name.trim().to_string()
-    };
-    d.parts.push(PartDef {
-        id: ObjectId::NONE,
-        name,
-        loops,
-        groups,
-        tabs,
-        children: vec![],
-    });
-    let part = crate::ids::fresh(d);
-    if let Some(p) = d.parts.last_mut() {
-        p.id = part;
-    }
-    d.instances.push(PartInstance {
-        id: ObjectId::NONE,
-        part,
-        x: c[0],
-        y: c[1],
-        ..PartInstance::default()
-    });
-    let inst = crate::ids::fresh(d);
-    if let Some(i) = d.instances.last_mut() {
-        i.id = inst;
-    }
-    if let (Some(i), Some(p)) = (d.instances.last_mut(), d.parts.last_mut()) {
-        if !exact::settle(i, p, &starts, &tabs_at) {
-            // the drawing's own origin adds nothing to round
-            (i.x, i.y) = (0.0, 0.0);
-            for l in &mut p.loops {
-                shapes::translate(l, c[0], c[1]);
-            }
-            for (t, (at, _)) in p.tabs.iter_mut().zip(&tabs_at) {
-                (t.x, t.y) = (at[0], at[1]);
-            }
-            for q in (p.groups.iter_mut())
-                .filter_map(|g| g.text.as_mut())
-                .flat_map(|t| &mut t.path)
-            {
-                *q = [q[0] + c[0], q[1] + c[1]];
-            }
-            exact::settle(i, p, &starts, &tabs_at);
-        }
-    }
-    crate::arrays::prune(d);
-    Some(inst)
 }
 
 /// A new instance of the same Part as instance `id`, moved by `(dx, dy)` mm; returns its id. Not an original of a live array, not
@@ -506,11 +390,9 @@ pub fn break_into_shapes(d: &mut ProjectData, id: ObjectId) -> Vec<ObjectId> {
     let Some(top) = instance(d, id) else {
         return vec![];
     };
-    // the instance's own switches end with it; those of the groups in it go to their shapes
+    // a hidden or locked group leaves hidden or locked shapes, those of the groups in it included, as Ungroup does
     let top = PartInstance {
-        hide: false,
         skip: false,
-        lock: false,
         ..top.clone()
     };
     let order = crate::cut_order::Breaking::before(d, id);

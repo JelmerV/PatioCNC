@@ -71,6 +71,7 @@ mod motion;
 mod native_walls;
 mod nested_groups;
 mod offset_curves;
+mod old_groups;
 mod open_lines;
 mod operation_names;
 mod opkind_cards;

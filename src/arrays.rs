@@ -298,11 +298,16 @@ pub fn remove(d: &mut ProjectData, id: i64) {
 }
 
 /// Turns the copies of live array `id` into shapes of their own and ends the array; returns the new shapes' ids. Each cell's copy of
-/// a group is a group of its own, and a copy of a placed text a text of its own (as Duplicate makes them).
+/// a group is a group of its own, and a copy of a placed text a text of its own (as Duplicate makes them). A stored cutting order
+/// ([`crate::cut_order`]) names the copies where they were cut. It cannot name one shape in a linked copy between others, so where
+/// the order needs that the copies of groups are groups of their own ([`unlinked`] tells).
 pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<ObjectId> {
-    let Some(g) = d.arrays.iter().find(|g| g.id == id).cloned() else {
+    let Some(index) = d.arrays.iter().position(|g| g.id == id) else {
         return vec![];
     };
+    let g = d.arrays[index].clone();
+    let ordered = (!d.cut_order.is_empty()).then(|| d.clone());
+    let mut was = crate::cut_order::Was::new();
     let mut cps = copies_of(d, &g);
     let mut gc = shapes::GroupCopies::new(&d.loops);
     let mut texts: HashMap<i64, Option<i64>> = HashMap::new();
@@ -320,7 +325,11 @@ pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<ObjectId> {
                 .or_insert_with(|| shapes::copy_text_group(d, k))
         });
     }
+    let from: Vec<_> = (cps.iter())
+        .map(|cp| (cp.src, Some((index, cp.cell.row, cp.cell.col))))
+        .collect();
     let mut r = push_copies(d, cps);
+    was.extend(r.iter().copied().zip(from));
     // a copy of a Part instance is a real instance of the same Part
     if let Some(b) = crate::expand::originals_bbox(d, &g) {
         let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
@@ -340,12 +349,56 @@ pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<ObjectId> {
                 if let Some(i) = d.instances.last_mut() {
                     i.id = n;
                 }
+                was.insert(n, (o.id, Some((index, cell.row, cell.col))));
                 r.push(n);
             }
         }
     }
     remove(d, id);
+    if let Some(before) = ordered {
+        in_order(&before, d, was, index, &r);
+    }
     r
+}
+
+/// Gives the copies `made` of array number `index` of `before` the cutting order they had, as groups of their own where linked ones
+/// cannot have it.
+fn in_order(
+    before: &ProjectData,
+    d: &mut ProjectData,
+    was: crate::cut_order::Was,
+    index: usize,
+    made: &[ObjectId],
+) {
+    use crate::{cut_order::keep, parts::same::same_cut};
+    let linked = d.clone();
+    keep(before, d, &was, Some(index));
+    if d.instances.iter().all(|i| !made.contains(&i.id)) || same_cut(before, d).is_ok() {
+        return;
+    }
+    let (mut own, mut was) = (linked, was);
+    for n in 0..own.instances.len() {
+        let i = &own.instances[n];
+        let Some(cell) = was.get(&i.id).filter(|_| made.contains(&i.id)) else {
+            continue;
+        };
+        let (cell, part) = (cell.1, i.part);
+        let held = crate::nesting::reachable_from(&own, [part]);
+        let (of, new) = crate::parts::regroup::copy_definitions(&mut own, &held);
+        own.instances[n].part = of.get(&part).copied().unwrap_or(part);
+        was.extend(new.into_iter().map(|(new, old)| (new, (old, cell))));
+    }
+    keep(before, &mut own, &was, Some(index));
+    if same_cut(before, &own).is_ok() {
+        *d = own;
+    }
+}
+
+/// Whether copies of groups among `made`, the result of [`flatten`], are groups of their own, not linked to the original.
+pub fn unlinked(d: &ProjectData, made: &[ObjectId]) -> bool {
+    let own = |i: &&crate::model::PartInstance| made.contains(&i.id);
+    (d.instances.iter().filter(own))
+        .any(|i| d.instances.iter().filter(|o| o.part == i.part).count() == 1)
 }
 
 /// Forgets the live arrays none of whose originals (shapes or Part instances) are left (they were all deleted), and the links of shapes to arrays that are gone.

@@ -142,7 +142,18 @@ impl App {
         if self.tools.array.editing == Some(id) {
             self.tools.array.editing = None;
         }
-        self.doc.sel_mut().extend(added);
+        self.flattened(added);
+    }
+
+    /// Selects the copies a flattened array made, and says when those of a group are not linked to it.
+    fn flattened(&mut self, made: Vec<ObjectId>) {
+        if patiocnc_core::arrays::unlinked(self.doc.data(), &made) {
+            self.say(
+                crate::app::Level::Info,
+                tr("The copies of groups are not linked: linked copies cannot keep the cutting order of this array.").into(),
+            );
+        }
+        self.doc.sel_mut().extend(made);
     }
 
     /// Ends a live grid array, keeping only its originals.
@@ -193,7 +204,7 @@ impl App {
                 } else {
                     let r = patiocnc_core::commands::arrays::update(&mut self.doc, id, g, true);
                     let added = self.command(r).unwrap_or_default();
-                    self.doc.sel_mut().extend(added);
+                    self.flattened(added);
                 }
                 return None;
             }
@@ -204,7 +215,7 @@ impl App {
                 // copies of their own: a live grid made and flattened at once
                 let r = patiocnc_core::commands::arrays::create_for(&mut self.doc, &sel, g, true);
                 let added = self.command(r).unwrap_or_default();
-                self.doc.sel_mut().extend(added);
+                self.flattened(added);
             }
             return None;
         }

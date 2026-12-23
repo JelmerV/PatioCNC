@@ -104,7 +104,7 @@ Add one compatibility rule, **`compat(L-PROJ-05)`**, in `persistence::compat` (r
   - The shapes as `expand` gives them for cutting are compared before and after, to the last bit. A group that would change stays loose with its `ug` and is named in the load report. So does one with only part of a linked feature and its sources (a whole one converts since GL4a-1), an inlay whose pocket also cuts another group, part of a text or generated set, a relief's source, shapes of different live arrays, or an inlay on a live array (refused on shapes, not yet on instances).
   - In a live array most groups with start points or tabs stay loose: a repeated cell rounds them differently.
   - A group with more than 10 million tab measurements (tabs x points) stays loose. Until GL5 a nested group has no row, so its eye and lock are reached by id only.
-  - Until GL4a, `Ctrl+G` and the groups that stay loose still write `ug`. GL4a decides what happens to the latter before it retires `ug`.
+  - Until GL4a, `Ctrl+G` and the groups that stay loose still write `ug`. Those that stay loose stay one object: Ungroup takes the mark off, and Group makes a real group of one when its program stays the same and says why when not (GL4a-2).
 - **Legacy bare import `ShapeGroup`s** (`text.is_none() && linked.is_none() && generated.is_none()`): Dropped on load (`l.grp = None` on referencing loops) while keeping the shapes' exact positions, layers, ops and locked state (`l.lock |= g.locked`), so previously saved projects cut identically without re-appearing in an *Imported* bucket.
 - **Cutting order (G14):** `expand` appends instance shapes after the loose ones. That changes an Online program on every tested grouping, and Drill, Draw and Flute programs when distances tie, because those strategies read project order (measured before #281; only Draw after it, see [open PRs](#active-branches-pr-overlap-and-existing-owners)). So migrating a `ug` group and a new `Ctrl+G` record the shapes' place in the order (contract 2).
   - The key survives deleting, adding and reordering other shapes, is repaired on load (unknown and duplicate ids dropped) and takes part in undo, change detection and memory accounting.
@@ -215,7 +215,7 @@ Implement unified nested-group commands, independent `Ctrl+D` vs. linked duplica
 It lands as three PRs:
 
 - **GL4a-1:** features and generated sets in groups (G13), and old groups that hold a whole one convert.
-- **GL4a-2:** the group commands, duplicates, resizing, `fit_to_stock` and arrays of groups.
+- **GL4a-2:** the group commands, duplicates, resizing, `fit_to_stock` and arrays of groups, in `commands::groups` with their reasons in `why::groups`. GL5 connects the window to them, `why::groups::open` (a locked group is not opened for editing) included; until then Ctrl+G keeps making groups of the older kind.
 - **GL4a-3:** recursive box selection, `select_layer`, operation assignment and imports as one group.
 
 ```text

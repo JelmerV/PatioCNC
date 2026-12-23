@@ -15,7 +15,7 @@ fn thickness(doc: &mut Document, t: f64) {
 }
 
 /// The grid with a small box beside it that follows the stock, and a text along shape 9; operation 1 cuts them all.
-pub(super) fn sets() -> ProjectData {
+pub(crate) fn sets() -> ProjectData {
     let mut doc = Document::new(
         ProjectFile {
             data: base(),
@@ -69,7 +69,7 @@ fn add_text(d: &mut ProjectData, source: u64) {
 }
 
 /// The shapes of the drawing's box, or of its text with the shape it follows.
-pub(super) fn set(d: &ProjectData, text: bool) -> Selection {
+pub(crate) fn set(d: &ProjectData, text: bool) -> Selection {
     let g = d.groups.iter().find(|g| {
         if text {
             g.text.is_some()

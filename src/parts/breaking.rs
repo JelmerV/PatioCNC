@@ -178,14 +178,19 @@ fn stale_inlay(part: &PartDef, stale: &Stale) -> bool {
 }
 
 /// The shapes and groups of a Part as an instance places them, before they get ids of their own.
-struct OnDrawing {
-    shapes: Vec<LoopData>,
-    groups: Vec<ShapeGroup>,
+pub(super) struct OnDrawing {
+    pub shapes: Vec<LoopData>,
+    pub groups: Vec<ShapeGroup>,
     /// The features that are linked no more: name, and whether it is an inlay.
-    lost: Vec<(String, bool)>,
+    pub lost: Vec<(String, bool)>,
 }
 
-fn on_drawing(d: &ProjectData, inst: &PartInstance, part: &PartDef, stale: &Stale) -> OnDrawing {
+pub(super) fn on_drawing(
+    d: &ProjectData,
+    inst: &PartInstance,
+    part: &PartDef,
+    stale: &Stale,
+) -> OnDrawing {
     let mut shapes: Vec<_> = part.loops.iter().map(|l| shape_world(inst, l)).collect();
     let mut groups = part.groups.clone();
     let mut lost = vec![];

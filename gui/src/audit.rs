@@ -994,7 +994,6 @@ fn cards_in_one_language() {
     let Ok(code) = std::env::var("PATIOCNC_CARDS_LANG") else {
         return;
     };
-    patiocnc_core::i18n::set_language(&code);
     let units: &[bool] = match std::env::var("PATIOCNC_CARDS_INCHES").as_deref() {
         Ok("0") => &[false],
         Ok("1") => &[true],
@@ -1018,7 +1017,9 @@ fn cards_in_one_language() {
             for &inches in units {
                 for (sw, sh) in [(1500.0_f32, 1000.0_f32), (1354.0, 640.0)] {
                     let mut a = project();
-                    // the shared cache, from here on
+                    // after the app's start, which sets the language of the preferences
+                    patiocnc_core::i18n::set_language(&code);
+                    // from here on: the audit project's own toolpath, made in the language of the preferences, stays out of it
                     a.tp.state.gen_cache = cache.clone();
                     a.ui.disp_in = inches;
                     a.ui.frac_in = inches;
@@ -1093,6 +1094,11 @@ fn cards_in_one_language() {
                         last = Some(crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui)));
                     }
                     let out = last.unwrap();
+                    assert_eq!(
+                        patiocnc_core::i18n::language(),
+                        code,
+                        "the cards were drawn in another language than the one asked for"
+                    );
                     // the cards: the outlined rectangles in the right panel, as wide as most of it
                     let cards = card_rects(&out.shapes, sw);
                     for t in texts(&out.shapes) {

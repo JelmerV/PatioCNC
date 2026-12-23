@@ -1,17 +1,26 @@
-//! Saved, editable feature definitions and their ordinary drawing outlines.
+//! Saved, editable feature definitions and their ordinary drawing outlines. A feature lives on the drawing or in a group's
+//! definition (`PartDef`) together with its sources (G13); [`scope`] runs what is here on one definition.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::clip::Path;
-use crate::i18n::{tr, tr_f};
+use crate::i18n::tr;
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData, ShapeGroup};
 use crate::selection::Selection;
 
 use super::tile_fill::{Pattern, TileFill};
 use super::{round_corners_at, CornerKind, LinkedOffset};
+
+mod scope;
+pub use scope::check_cutting;
+pub(crate) use scope::{
+    carry, inlay_elsewhere, invalid_in, refresh, refresh_with, sets, unlink_moved, view, Frame,
+    ONE_COPY,
+};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -62,6 +71,22 @@ impl Feature {
             .chain(master.iter().copied())
     }
 
+    /// Points every reference to a shape at the shape `to` names.
+    pub(crate) fn remap(&mut self, to: impl Fn(ObjectId) -> ObjectId) {
+        match self {
+            Self::InlayPlug { sources, .. } => sources.iter_mut().for_each(|s| *s = to(*s)),
+            Self::Tile { fill } => {
+                fill.boundary = to(fill.boundary);
+                fill.keep_outs.iter_mut().for_each(|s| *s = to(*s));
+                if let Pattern::Custom { shapes, .. } = &mut fill.pattern {
+                    shapes.iter_mut().for_each(|s| *s = to(*s));
+                }
+            }
+            Self::Offset { offset } => offset.source = to(offset.source),
+            Self::Fillet { source, .. } => *source = to(*source),
+        }
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Self::Tile { .. } => tr("Tile Fill"),
@@ -71,7 +96,14 @@ impl Feature {
         }
     }
 
+    /// The outlines the feature has now, from the sources on the drawing of `d`.
     pub fn contours(&self, d: &ProjectData) -> Result<Vec<Path>, &'static str> {
+        self.contours_at(d, &Frame::Drawing)
+    }
+
+    /// [`Feature::contours`] with where the drawing of `d` is placed: a plug on a blank of its own stays on that blank
+    /// however its group is placed.
+    fn contours_at(&self, d: &ProjectData, frame: &Frame) -> Result<Vec<Path>, &'static str> {
         let paths = match self {
             Self::InlayPlug {
                 pocket,
@@ -89,12 +121,22 @@ impl Feature {
                     .as_ref();
                 // The plug follows the pocket as it is cut now: added or removed islands included.
                 let outlines = pocket_outlines(d, *pocket)?;
-                if outlines.iter().any(|l| !l.closed() || l.arr.is_some()) {
+                if frame.repeated() || outlines.iter().any(|l| !l.closed() || l.arr.is_some()) {
                     return Err(tr(
                         "The linked pocket can only cut closed outlines without a live array.",
                     ));
                 }
-                let [x0, y0, x1, y1] = super::bbox_many(outlines.iter().copied())
+                if piece.is_some() && matches!(frame, Frame::Group(None)) {
+                    return Err(tr("The plug placement is out of range."));
+                }
+                let place = frame.place(piece.is_some());
+                let outlines: Vec<Cow<LoopData>> = (outlines.into_iter())
+                    .map(|l| match place {
+                        Some(i) => Cow::Owned(crate::parts::shape_world(i, l)),
+                        None => Cow::Borrowed(l),
+                    })
+                    .collect();
+                let [x0, y0, x1, y1] = super::bbox_many(outlines.iter().map(Cow::as_ref))
                     .ok_or_else(|| tr("The linked pocket has no outlines."))?;
                 let piece = piece.map(|p| p.effective(&d.stock));
                 let center = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
@@ -141,7 +183,11 @@ impl Feature {
                             .collect()
                     })
                     .collect();
-                crate::clip::simplify_even_odd(&paths)
+                let paths = crate::clip::simplify_even_odd(&paths);
+                match place {
+                    Some(i) => paths.into_iter().map(|p| scope::lowered(i, p)).collect(),
+                    None => paths,
+                }
             }
             Self::Tile { fill } => fill
                 .resolve(d)
@@ -241,15 +287,23 @@ fn current(d: &ProjectData, feature: &Feature) -> Feature {
     feature
 }
 
-/// Whether the project has a linked feature for [`refresh`] to look at.
+/// Whether the project has a linked feature for [`refresh`] to look at, on the drawing or in a group.
 pub(crate) fn any(d: &ProjectData) -> bool {
-    d.groups.iter().any(|g| g.linked.is_some())
+    has_linked(&d.groups) || d.parts.iter().any(|p| has_linked(&p.groups))
 }
 
-/// Whether `l` is an outline a linked feature derives: it changes through the feature, not by hand.
+fn has_linked(groups: &[ShapeGroup]) -> bool {
+    groups.iter().any(|g| g.linked.is_some())
+}
+
+/// Whether `l`, on the drawing or in a group, is an outline a linked feature derives: it changes through the feature, not by
+/// hand.
 pub fn is_result(d: &ProjectData, l: &LoopData) -> bool {
-    l.grp
-        .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.linked.is_some()))
+    let linked = |groups: &[ShapeGroup]| {
+        (l.grp).is_some_and(|g| groups.iter().any(|x| x.id == g && x.linked.is_some()))
+    };
+    // cheap first: only then look which groups the number is one of
+    (linked(&d.groups) || d.parts.iter().any(|p| linked(&p.groups))) && linked(d.groups_of(l))
 }
 
 /// True when the selection holds a linked result without every source it follows. Moving, resizing or
@@ -432,11 +486,12 @@ fn can_replace(d: &ProjectData, id: i64) -> bool {
     if shapes.any(|l| l.ops != first.ops || l.lay != first.lay || l.arr != first.arr) {
         return false;
     }
-    !d.ops
-        .iter()
-        .filter_map(|o| o.p.tab_pts.as_ref())
+    // the tabs of the drawing and those the groups' definitions hold: ids are the project's, so either list will do
+    let mut tabs = (d.ops.iter().filter_map(|o| o.p.tab_pts.as_ref()))
         .flatten()
-        .any(|tab| members(d, id).any(|l| l.id == tab.s))
+        .map(|t| t.s)
+        .chain(d.parts.iter().flat_map(|p| &p.tabs).map(|t| t.s));
+    !tabs.any(|s| members(d, id).any(|l| l.id == s))
 }
 
 pub fn put(
@@ -449,9 +504,7 @@ pub fn put(
     let paths = feature.contours(d)?;
     let links = links(d);
     let owners = owners(d, &links);
-    let invalid = scan(d, &links, &owners, |d, id, paths| {
-        matches(paths, members(d, id))
-    });
+    let invalid = scan(d, &Frame::Drawing, &links, &owners);
     if !sources_valid(d, &feature, &owners, &invalid)
         || feature.sources().filter_map(|s| owners.get(&s)).any(|id| {
             Some(*id) == editing
@@ -594,16 +647,18 @@ fn ordered<'a>(
     (ready, pending)
 }
 
+/// The features whose outlines are not what their sources and settings make.
 fn scan(
     d: &ProjectData,
+    frame: &Frame,
     links: &[(i64, Feature)],
     owners: &HashMap<ObjectId, i64>,
-    valid: impl Fn(&ProjectData, i64, &[Path]) -> bool,
 ) -> HashSet<i64> {
     let (ready, mut invalid) = ordered(links, owners);
     for (id, def) in ready {
         if !sources_valid(d, def, owners, &invalid)
-            || !def.contours(d).is_ok_and(|paths| valid(d, *id, &paths))
+            || !scope::outlines(def, d, frame)
+                .is_ok_and(|made| made.iter().any(|paths| matches(paths, members(d, *id))))
         {
             invalid.insert(*id);
         }
@@ -623,21 +678,23 @@ fn sources_valid(
         .all(|id| !invalid.contains(id) && members(d, *id).count() == 1)
 }
 
-/// What the last refresh found for each feature (group ID → hashes of its inputs and of its outlines), so an
+/// What the last refresh found for each feature (the definition that holds it, none for the drawing, and its group ID → hashes of its inputs and of its outlines), so an
 /// edit that leaves a feature's inputs and outlines alone does not resolve its geometry again. Not saved:
 /// a stale entry only costs a recomputation, because both hashes are checked against the drawing as it is.
 #[derive(Clone, Debug, Default)]
-pub struct Memo(HashMap<i64, (u64, u64)>);
+pub struct Memo(HashMap<(ObjectId, i64), (u64, u64)>);
 
-/// The settings and source outlines a feature's geometry depends on. `None` for an inlay, which also reads
+/// The settings, source outlines and place a feature's geometry depends on. `None` for an inlay, which also reads
 /// its operations and the stock and is cheap to mirror again.
-fn inputs_hash(d: &ProjectData, feature: &Feature) -> Option<u64> {
+fn inputs_hash(d: &ProjectData, frame: &Frame, feature: &Feature) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     if matches!(feature, Feature::InlayPlug { .. }) {
         return None;
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(feature).ok()?.hash(&mut h);
+    let at = frame.place(false).map(|i| [i.x.to_bits(), i.y.to_bits()]);
+    at.hash(&mut h);
     for source in feature.sources() {
         for l in d.loops.iter().filter(|l| l.id == source) {
             serde_json::to_string(l).ok()?.hash(&mut h);
@@ -664,32 +721,12 @@ fn members_hash(d: &ProjectData, group: i64) -> u64 {
     h.finish()
 }
 
-/// Refresh derived geometry inside the same document transaction as the source edit.
-/// Invalid features retain their last drawing outlines so they can be picked and repaired.
-pub(crate) fn refresh(d: &mut ProjectData) {
-    refresh_with(d, &mut Memo::default());
-}
-
-/// [`refresh`], skipping each feature whose inputs and outlines are as `memo` last saw them.
-///
-/// A pass resolves the features in the dependency order it finds when it starts. What an inlay follows is not fixed,
-/// though: its sources are whatever its pocket cuts, and that can be the result of another feature, which the same pass
-/// replaces. So passes repeat until one changes nothing, and a refreshed project is always one that a further refresh
-/// leaves alone (`Document` refuses an undo that would reach any other state). Each pass settles at least one more
-/// level of features, hence the bound.
-pub(crate) fn refresh_with(d: &mut ProjectData, memo: &mut Memo) {
-    let features = d.groups.iter().filter(|g| g.linked.is_some()).count();
-    for _ in 0..=features {
-        if !refresh_pass(d, memo) {
-            break;
-        }
-    }
-}
-
-/// One pass of [`refresh_with`]; true when it changed the project.
-fn refresh_pass(d: &mut ProjectData, memo: &mut Memo) -> bool {
+/// One pass of [`refresh_with`] over the features of one definition, whose shapes and groups are those of `d` now; true when
+/// it changed them.
+fn refresh_pass(d: &mut ProjectData, held_by: ObjectId, frame: &Frame, memo: &mut Memo) -> bool {
     let links = links(d);
-    memo.0.retain(|id, _| links.iter().any(|(g, _)| g == id));
+    memo.0
+        .retain(|(by, id), _| *by != held_by || links.iter().any(|(g, _)| g == id));
     if links.is_empty() {
         return false;
     }
@@ -717,55 +754,32 @@ fn refresh_pass(d: &mut ProjectData, memo: &mut Memo) -> bool {
             continue;
         }
         if sources_valid(d, def, &owners, &invalid) {
-            let inputs = inputs_hash(d, def);
+            let inputs = inputs_hash(d, frame, def);
             if inputs.is_some()
-                && memo.0.get(id) == inputs.map(|i| (i, members_hash(d, *id))).as_ref()
+                && memo.0.get(&(held_by, *id)) == inputs.map(|i| (i, members_hash(d, *id))).as_ref()
             {
                 continue;
             }
-            if let Ok(paths) = def.contours(d) {
-                let unchanged = matches(&paths, members(d, *id));
+            if let Ok(mut made) = scope::outlines(def, d, frame) {
+                let unchanged = made.iter().any(|paths| matches(paths, members(d, *id)));
+                let paths = made.swap_remove(0);
                 if unchanged || can_replace(d, *id) {
                     if !unchanged {
                         materialize(d, *id, paths, None);
                         changed = true;
                     }
                     match inputs {
-                        Some(i) => memo.0.insert(*id, (i, members_hash(d, *id))),
-                        None => memo.0.remove(id),
+                        Some(i) => memo.0.insert((held_by, *id), (i, members_hash(d, *id))),
+                        None => memo.0.remove(&(held_by, *id)),
                     };
                     continue;
                 }
             }
         }
-        memo.0.remove(id);
+        memo.0.remove(&(held_by, *id));
         invalid.insert(*id);
     }
     changed
-}
-
-/// Refuse generation if nested groups cannot be expanded (`nesting::check`: they would be left out), or an assigned feature depends on invalid or outdated outlines.
-pub fn check_cutting(d: &ProjectData) -> Result<(), String> {
-    crate::nesting::check(d).map_err(|e| e.to_string())?;
-    let links = links(d);
-    if d.parts
-        .iter()
-        .any(|part| part.groups.iter().any(|g| g.linked.is_some()))
-    {
-        return Err(tr("Linked features inside a Part must be detached before generating.").into());
-    }
-    if links.is_empty() {
-        return Ok(());
-    }
-    let invalid = scan(d, &links, &owners(d, &links), |d, id, paths| {
-        matches(paths, members(d, id))
-    });
-    if let Some(g) = d.groups.iter().find(|g| {
-        invalid.contains(&g.id) && members(d, g.id).any(|l| d.ops.iter().any(|op| d.op_cuts(op, l)))
-    }) {
-        return Err(tr_f("Linked feature {name} has invalid or outdated geometry. Edit its sources or settings before generating.", &[("name", &g.name)]));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

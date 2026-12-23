@@ -44,6 +44,7 @@ mod diagnostics;
 mod docs_links;
 mod document_lint;
 mod draw;
+mod features_in_groups;
 mod feeds;
 mod finish_pass;
 mod fit_joints;

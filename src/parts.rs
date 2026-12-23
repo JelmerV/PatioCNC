@@ -8,7 +8,7 @@
 use crate::curve::Affine;
 use crate::i18n::tr_f;
 use crate::ids::{ObjectId, OperationId};
-use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, TabPt};
+use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt};
 use crate::nesting::{self, Defs};
 use crate::opkind::OpKind;
 pub use crate::pick::{pick_feature, pick_instance};
@@ -19,10 +19,14 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 mod exact;
 mod features;
 mod make;
+mod together;
+#[cfg(test)]
+pub(crate) use exact::exact_work;
 pub(crate) use exact::SEARCH_WORK;
 pub use features::*;
 pub use make::make_part;
 pub(crate) use make::{make_parts, nest_parts, tab_place, Gather};
+pub(crate) use together::{arrayed_inlay, split};
 
 fn to_i(v: f64) -> i64 {
     (v * S).round() as i64
@@ -355,6 +359,7 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
                 t.s = s;
             }
         }
+        renumber(&mut p.groups, &map);
     }
     if named {
         for entry in &mut d.cut_order {
@@ -381,15 +386,58 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
     Some(id)
 }
 
+/// A text that was set along its source as it is in `from` is so along the source in `to`, the same shapes placed somewhere else: the
+/// rounding of a turned outline is no change for the text to follow.
+fn set_along(groups: &mut [ShapeGroup], from: &PartDef, to: &[LoopData]) {
+    let path = |loops: &[LoopData], g: &[ShapeGroup], id| crate::text::shape_path(loops, g, id);
+    for k in 0..groups.len() {
+        let was = from.groups[k].text.as_ref();
+        let Some(source) = was.and_then(|t| t.path_src) else {
+            continue;
+        };
+        let near = |a: &[f64; 2], b: &[f64; 2]| a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 1e-6);
+        let was = was.map_or(&[][..], |t| &t.path);
+        let fresh = path(&from.loops, &from.groups, source)
+            .is_some_and(|p| p.len() == was.len() && p.iter().zip(was).all(|(a, b)| near(a, b)));
+        if let (true, Some(p)) = (fresh, path(to, &from.groups, source)) {
+            if let Some(t) = &mut groups[k].text {
+                t.path = p;
+            }
+        }
+    }
+}
+
+/// Points what the groups of copied shapes say of shapes at the copies: the sources of linked features, the shape a text follows and
+/// the records of generated sets. So a copy is a feature or a set of its own.
+fn renumber(groups: &mut [ShapeGroup], map: &HashMap<ObjectId, ObjectId>) {
+    let to = |id: ObjectId| map.get(&id).copied().unwrap_or(id);
+    for g in groups {
+        if let Some(f) = &mut g.linked {
+            f.remap(to);
+        }
+        if let Some(r) = &mut g.generated {
+            r.remap(to);
+        }
+        if let Some(t) = &mut g.text {
+            t.path_src = t.path_src.map(to);
+        }
+    }
+}
+
 /// Break into shapes: replaces instance `id` with its placed shapes, those of the groups nested in it included, as top-level shapes
 /// of their own (fresh ids), turns the active manual tabs into tabs on them, and copies the groups with fresh ids (a text on a
 /// mirrored instance becomes plain outlines, since its letters read backwards; on an unmirrored one its path moves with it). The
 /// shapes take the instance's place in the cutting order. A nested group that is not cut (`skip`) stays one, placed on its own: a
-/// loose shape cannot be left out of the cut. A Part left without instances goes. Returns the new shapes' ids.
+/// loose shape cannot be left out of the cut. A linked feature or a generated set goes on following its sources, which come out with
+/// it; one that a turned or mirrored placement leaves with outlines its settings no longer make becomes plain shapes. A Part left
+/// without instances goes. Returns the new shapes' ids; nothing happens when `why::break_shapes` has a reason.
 pub fn break_into_shapes(d: &mut ProjectData, id: ObjectId) -> Vec<ObjectId> {
     let Some(top) = instance(d, id) else {
         return vec![];
     };
+    if shapes::linked::inlay_elsewhere(d, top) {
+        return vec![];
+    }
     // a hidden or locked group leaves hidden or locked shapes, those of the groups in it included, as Ungroup does
     let top = PartInstance {
         skip: false,
@@ -439,8 +487,17 @@ pub fn break_into_shapes(d: &mut ProjectData, id: ObjectId) -> Vec<ObjectId> {
 /// The Part's own shapes as `inst` places them, added to the drawing with its groups and active tabs. Returns their ids, in order.
 fn break_level(d: &mut ProjectData, inst: &PartInstance, part: &PartDef) -> Vec<ObjectId> {
     let mut gmap: HashMap<i64, i64> = HashMap::new();
-    for g in &part.groups {
-        let mut g = g.clone();
+    let mut groups = part.groups.clone();
+    let linked = groups.iter().any(|g| g.linked.is_some());
+    let mut broken = HashSet::new();
+    let placed: Vec<_> = part.loops.iter().map(|l| shape_world(inst, l)).collect();
+    if linked {
+        shapes::linked::carry(&mut groups, &d.ops, inst, true, &part.loops, &placed);
+        let there = shapes::linked::view(d, &part.loops, &part.groups);
+        let frame = shapes::linked::Frame::Group(Some(inst.clone()));
+        broken = shapes::linked::invalid_in(&there, &frame);
+    }
+    for mut g in groups {
         let nid = d.groups.iter().map(|x| x.id).max().unwrap_or(0) + 1;
         gmap.insert(g.id, nid);
         g.id = nid;
@@ -454,11 +511,12 @@ fn break_level(d: &mut ProjectData, inst: &PartInstance, part: &PartDef) -> Vec<
         }
         d.groups.push(g);
     }
+    let first = d.groups.len() - part.groups.len();
+    set_along(&mut d.groups[first..], part, &placed);
     let mut gc = shapes::GroupCopies::new(&d.loops);
     let mut map: HashMap<ObjectId, ObjectId> = HashMap::new();
     let mut out = Vec::with_capacity(part.loops.len());
-    for pl in &part.loops {
-        let mut l = shape_world(inst, pl);
+    for (pl, mut l) in part.loops.iter().zip(placed) {
         gc.apply(&mut l);
         l.grp = pl.grp.and_then(|g| gmap.get(&g).copied());
         l.hide |= inst.hide;
@@ -470,6 +528,12 @@ fn break_level(d: &mut ProjectData, inst: &PartInstance, part: &PartDef) -> Vec<
         }
         map.insert(pl.id, n);
         out.push(n);
+    }
+    let made: HashSet<i64> = gmap.values().copied().collect();
+    renumber(&mut d.groups[first..], &map);
+    if linked {
+        let broken = broken.iter().filter_map(|g| gmap.get(g).copied());
+        shapes::linked::unlink_moved(d, &made, &broken.collect());
     }
     for o in d.ops.iter_mut() {
         if !o.p.tabs {
@@ -532,6 +596,12 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
             .iter()
             .find(|p| p.loops.iter().any(|l| d.op_cuts(o, l)) && times(p) > 1)
         {
+            let plug = |g: &ShapeGroup| matches!(&g.linked, Some(shapes::linked::Feature::InlayPlug { pocket, plug, .. }) if o.id == *pocket || o.id == *plug);
+            if p.groups.iter().any(plug) {
+                out.push(tr_f("{op}: linked inlay in group '{part}', which is cut {n} times, but its plug follows one pocket: delete the other copies or set them not to be cut.",
+                    &[("op", &op), ("part", &p.name), ("n", &times(p))]));
+                continue;
+            }
             out.push(tr_f("{op}: inlay on part '{part}' ({n} instances): break the instances into shapes first (right-click → Break into shapes).",
                 &[("op", &op), ("part", &p.name), ("n", &times(p))]));
             continue;
@@ -767,6 +837,8 @@ pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
             }
         }
     }
+    set_along(&mut s.groups, &p, &s.loops);
+    shapes::linked::carry(&mut s.groups, &d.ops, &i, true, &p.loops, &s.loops);
     for o in s.ops.iter_mut() {
         let Some(v) = o.p.tab_pts.as_mut() else {
             continue;
@@ -797,10 +869,20 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
     let Some(k) = d.parts.iter().position(|p| p.id == i.part) else {
         return false;
     };
+    // what the session left as it was opened keeps its values in the Part: taken there and back, a turned shape could end up
+    // 1/1000 mm away, and no longer be what a feature or a text makes of its source
+    let opened = edit_session(d, inst).unwrap_or_else(|| sub.clone());
+    let was: HashMap<ObjectId, (&LoopData, &LoopData)> = (opened.loops.iter())
+        .zip(&d.parts[k].loops)
+        .map(|(placed, own)| (own.id, (placed, own)))
+        .collect();
     let loops: Vec<LoopData> = sub
         .loops
         .iter()
         .map(|l| {
+            if let Some((_, own)) = was.get(&l.id).filter(|(placed, _)| *placed == l) {
+                return (*own).clone();
+            }
             let mut o = shape_local(&i, l);
             o.grp = l.grp;
             o
@@ -817,6 +899,16 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
         if let Some(t) = g.text.as_mut() {
             for q in t.path.iter_mut() {
                 *q = to_local(&i, *q);
+            }
+        }
+    }
+    shapes::linked::carry(&mut groups, &sub.ops, &i, false, &sub.loops, &loops);
+    for g in groups.iter_mut() {
+        let own = opened.groups.iter().position(|was| was.id == g.id);
+        let own = own.map(|k| (&opened.groups[k], k));
+        if own.is_some_and(|(was, _)| sub.groups.iter().any(|now| now == was)) {
+            if let Some((_, at)) = own {
+                g.clone_from(&d.parts[k].groups[at]);
             }
         }
     }

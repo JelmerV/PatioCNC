@@ -16,7 +16,11 @@ use crate::model::{Generated, LoopData, PartDef, PartInstance, ProjectData, Shap
 use crate::nesting;
 use crate::opkind::OpKind;
 use crate::parts::{self, Gather};
-use crate::shapes::{self, linked::Feature};
+use crate::selection::Selection;
+use crate::shapes::{
+    self,
+    linked::{self, Feature},
+};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Farthest a point may be (1/1000 mm) for a group to be moved: beyond it a coordinate in mm is no longer exact.
@@ -48,7 +52,7 @@ pub(crate) fn old_groups(d: &mut ProjectData) -> Vec<String> {
     }
     let mut stay = blocked(d, &olds);
     if stay.len() < olds.len() {
-        match convert(d, &olds, &mut stay) {
+        match convert(d, &olds, &mut stay, parts::SEARCH_WORK) {
             Some(new) => *d = new,
             None => return olds.into_iter().map(|o| o.name).collect(),
         }
@@ -187,8 +191,8 @@ fn name(shapes: &[&LoopData], groups: &HashMap<i64, &ShapeGroup>, n: usize) -> S
 }
 
 /// The groups that cannot become a Part without taking apart what belongs together or changing what is refused (as indices):
-/// - one with a result or a source of a linked feature: generation refuses a linked feature in a Part, and a feature on the drawing
-///   does not find a source that is in one;
+/// - one with some but not all of a linked feature's results and sources, which only find each other in one place, or with an inlay
+///   whose pocket also cuts shapes in a Part: refused for a group, not for loose shapes;
 /// - one with some but not all shapes of a text or a generated set, or a text without the shape it follows, or that shape without
 ///   the text; and one with a source of a relief made from shapes, whose record stays on the drawing;
 /// - one whose shapes are not all originals of the same live array;
@@ -208,15 +212,6 @@ fn blocked(d: &ProjectData, olds: &[Old]) -> BTreeSet<usize> {
         .collect();
     let tabs = tab_counts(d);
     let mut work = vec![0u64; olds.len()];
-    // what an inlay's pocket cuts now is its source
-    let pockets: HashSet<OperationId> = (d.groups.iter())
-        .chain(d.parts.iter().flat_map(|p| &p.groups))
-        .filter_map(|g| match &g.linked {
-            Some(Feature::InlayPlug { pocket, .. }) => Some(*pocket),
-            _ => None,
-        })
-        .collect();
-    let pockets: Vec<_> = d.ops.iter().filter(|o| pockets.contains(&o.id)).collect();
     let mut scopes: Vec<Option<usize>> = olds.iter().map(|o| o.part).collect();
     scopes.dedup();
     for part in scopes {
@@ -233,7 +228,6 @@ fn blocked(d: &ProjectData, olds: &[Old]) -> BTreeSet<usize> {
             if l.pts.iter().any(|v| v.unsigned_abs() > FAR)
                 || part.is_none() && l.arr != olds[k].arr
                 || part.is_none() && l.arr.is_some_and(|a| repeated.contains(&a)) && inlay()
-                || pockets.iter().any(|o| d.op_cuts(o, l))
             {
                 out.insert(k);
             }
@@ -242,15 +236,26 @@ fn blocked(d: &ProjectData, olds: &[Old]) -> BTreeSet<usize> {
                 work[k] = work[k].saturating_add(n * l.pts.len() as u64 / 2);
             }
         }
+        for set in linked_sets(d, part) {
+            let within: BTreeSet<Option<usize>> = (set.iter())
+                .filter_map(|id| by_id.get(id).copied())
+                .collect();
+            if within.len() > 1 {
+                out.extend(within.into_iter().flatten());
+            }
+        }
         for g in groups {
             // a text without letters is on the drawing
             let mut with = (members.get(&g.id).cloned()).unwrap_or_else(|| BTreeSet::from([None]));
             let named = |ids: &mut dyn Iterator<Item = ObjectId>| -> Vec<Option<usize>> {
                 ids.filter_map(|id| by_id.get(&id).copied()).collect()
             };
-            if let Some(f) = &g.linked {
-                out.extend(with.iter().flatten());
-                out.extend(named(&mut f.sources()).into_iter().flatten());
+            if let Some(Feature::InlayPlug { pocket, .. }) = &g.linked {
+                let pocket = d.ops.iter().find(|o| o.id == *pocket);
+                let elsewhere = scopes_but(d, part).flat_map(|s| scope(d, s).0);
+                if pocket.is_some_and(|o| elsewhere.into_iter().any(|l| d.op_cuts(o, l))) {
+                    out.extend(with.iter().flatten());
+                }
             }
             if let Some(Generated::ReliefShapes(r)) = &g.generated {
                 out.extend(
@@ -272,6 +277,49 @@ fn blocked(d: &ProjectData, olds: &[Old]) -> BTreeSet<usize> {
     out
 }
 
+/// The shapes that belong together for each linked feature of a scope ([`linked::sets`]).
+fn linked_sets(d: &ProjectData, part: Option<usize>) -> Vec<Selection> {
+    let (loops, groups) = scope(d, part);
+    match part {
+        None => linked::sets(d),
+        Some(_) if groups.iter().all(|g| g.linked.is_none()) => vec![],
+        Some(_) => linked::sets(&linked::view(d, loops, groups)),
+    }
+}
+
+/// The scopes other than `part`.
+fn scopes_but(d: &ProjectData, part: Option<usize>) -> impl Iterator<Item = Option<usize>> {
+    scopes(d).filter(move |s| *s != part)
+}
+
+/// The groups in `olds` (as indices) with the result of a linked feature.
+fn with_features(d: &ProjectData, olds: &[Old]) -> Vec<usize> {
+    if !linked::any(d) {
+        return vec![];
+    }
+    let results: HashSet<ObjectId> = (scopes(d).map(|s| scope(d, s)))
+        .flat_map(|(loops, groups)| {
+            let linked: HashSet<i64> = (groups.iter().filter(|g| g.linked.is_some()))
+                .map(|g| g.id)
+                .collect();
+            let results = loops.iter();
+            results.filter(move |l| l.grp.is_some_and(|g| linked.contains(&g)))
+        })
+        .map(|l| l.id)
+        .collect();
+    (0..olds.len())
+        .filter(|&k| olds[k].shapes.iter().any(|s| results.contains(s)))
+        .collect()
+}
+
+/// Whether the linked features of `new` are what they were in `d`: made again they come out the same, and they are cut or refused as
+/// before.
+fn features_hold(d: &ProjectData, new: &ProjectData) -> bool {
+    let mut again = new.clone();
+    linked::refresh(&mut again);
+    again == *new && linked::check_cutting(d).is_ok() == linked::check_cutting(new).is_ok()
+}
+
 /// How many manual tabs each loose shape has.
 fn tab_counts(d: &ProjectData) -> HashMap<ObjectId, u64> {
     let mut out = HashMap::new();
@@ -282,8 +330,14 @@ fn tab_counts(d: &ProjectData) -> HashMap<ObjectId, u64> {
 }
 
 /// The project with every group converted that is not in `stay`. A group that changes what is cut is added to `stay` and the rest is
-/// tried again; none when that does not lead anywhere, and then every group stays.
-fn convert(d: &ProjectData, olds: &[Old], stay: &mut BTreeSet<usize>) -> Option<ProjectData> {
+/// tried again; none when that does not lead anywhere, and then every group stays. `work` is what one try may spend on searches
+/// ([`parts::SEARCH_WORK`]), and all of them three times that.
+fn convert(
+    d: &ProjectData,
+    olds: &[Old],
+    stay: &mut BTreeSet<usize>,
+    work: u64,
+) -> Option<ProjectData> {
     let of: HashMap<ObjectId, usize> = (olds.iter().enumerate())
         .filter(|(k, _)| !stay.contains(k))
         .flat_map(|(k, o)| o.shapes.iter().map(move |&id| (id, k)))
@@ -292,15 +346,24 @@ fn convert(d: &ProjectData, olds: &[Old], stay: &mut BTreeSet<usize>) -> Option<
         return None;
     }
     let before = cut(d, &of);
-    let mut search = parts::SEARCH_WORK;
+    // each round searches again for the groups that are left, which found theirs before: few rounds cost much
+    let mut search = work.saturating_mul(3);
     // [`blocked`] already leaves the groups an inlay would be refused in: this is a second safeguard
     let inlays = parts::inlay_conflicts(d).len();
+    let features = with_features(d, olds);
     for _ in 0..ROUNDS {
-        let (new, unordered) = converted(d, olds, stay, &mut search);
+        let mut round = work.min(search);
+        search -= round;
+        let (new, unordered) = converted(d, olds, stay, &mut round);
+        search += round;
         let mut wrong = differing(&before, &cut(&new, &of), &of)?;
         wrong.extend(unordered);
         if nesting::check(&new).is_err() {
             wrong.extend((0..olds.len()).filter(|&k| olds[k].part.is_some()));
+        }
+        // `blocked` and `make_parts` see to this too: another safeguard
+        if features.iter().any(|k| !stay.contains(k)) && !features_hold(d, &new) {
+            wrong.extend(&features);
         }
         wrong.retain(|k| !stay.contains(k));
         if wrong.is_empty() {
@@ -518,6 +581,55 @@ mod tests {
     use super::*;
     use crate::model::{GridArray, Operation};
 
+    /// A few long outlines whose starts cannot be kept exactly from any origin used to spend what all groups had to search with,
+    /// and then no group converted. Counted in points gone over, not in time.
+    #[test]
+    fn long_searches_take_nothing_from_other_groups_and_end() {
+        const WORK: u64 = 1_000_000;
+        let mut d = shapes::blank_project().data;
+        // no value of the starts of these comes out right; the light ones have one, but not at the first try
+        let hopeless = [17, 24, 40].map(|k| (k, 2000));
+        let light = [2, 3, 4, 9].map(|k| (k, 40));
+        d.loops = (1..)
+            .zip(hopeless.into_iter().chain(light))
+            .map(|(ug, (k, points))| heavy(k, ug, points))
+            .collect();
+        crate::ids::normalize(&mut d);
+        let olds = find(&d);
+        let converted = |work: u64| {
+            parts::exact_work(true);
+            let mut stay = BTreeSet::new();
+            let new = convert(&d, &olds, &mut stay, work);
+            (new.map_or(0, |d| d.parts.len()), parts::exact_work(false))
+        };
+        assert_eq!(converted(0).0, 0, "without a search");
+        for work in [WORK, parts::SEARCH_WORK] {
+            let (made, spent) = converted(work);
+            assert_eq!(made, light.len(), "with {work}");
+            // every start has a first try from both origins in each round
+            let firsts = (3 * 2000 + 4 * 40) * 2 * ROUNDS as u64;
+            assert!(spent <= 3 * work + firsts, "{spent} for {work}");
+        }
+        assert!(converted(u64::MAX).1 > 3 * WORK + 1_000_000, "it is long");
+    }
+
+    /// An outline of `points` points with a start halfway along an edge, in group `ug`.
+    fn heavy(k: u32, ug: i64, points: usize) -> LoopData {
+        let at = |i: usize| {
+            let a = std::f64::consts::TAU * i as f64 / points as f64;
+            let r = 80.0 + (i % 2) as f64 * 0.053;
+            [
+                100.0 + f64::from(k) * 1.007 + r * a.cos(),
+                90.0 + r * a.sin(),
+            ]
+        };
+        let pts: Vec<[f64; 2]> = (0..points).map(at).collect();
+        let mut l = shapes::new_poly(&pts, true, None).unwrap();
+        l.ug = Some(ug);
+        l.start = Some((f64::from(k) + 0.5) / points as f64 * 7.0);
+        l
+    }
+
     /// The comparison of inlays on its own, without [`blocked`]: an instance on a live array may have an inlay, its shapes may not.
     #[test]
     fn an_inlay_that_would_no_longer_be_refused_keeps_its_group() {
@@ -545,7 +657,7 @@ mod tests {
             crate::ids::normalize(&mut d);
             let olds = find(&d);
             assert_eq!(blocked(&d, &olds).is_empty(), converts);
-            let new = convert(&d, &olds, &mut BTreeSet::new());
+            let new = convert(&d, &olds, &mut BTreeSet::new(), parts::SEARCH_WORK);
             assert_eq!(new.is_some(), converts, "{kind:?}");
         }
     }

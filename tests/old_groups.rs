@@ -520,7 +520,7 @@ fn a_box_goes_whole_or_stays() {
 }
 
 #[test]
-fn a_linked_feature_and_its_sources_stay_on_the_drawing() {
+fn a_linked_feature_goes_into_a_group_with_its_sources_or_stays() {
     let mut d = grid(OpKind::Online);
     let offset = LinkedOffset {
         source: id(1),
@@ -535,15 +535,25 @@ fn a_linked_feature_and_its_sources_stay_on_the_drawing() {
     for (members, count) in [
         (vec![1, 2], 1),
         (vec![result, 2], 1),
-        (vec![1, result], 1),
+        (vec![1, result], 0),
+        (vec![1, 2, result], 0),
         (vec![2, 3], 0),
     ] {
         let mut d = d.clone();
         mark(&mut d, 1, &members);
         assert_eq!(left(&d).len(), count, "{members:?}");
         let new = open(&d).0;
-        assert_eq!(new.groups, d.groups, "still linked");
+        let groups: Vec<_> = (new.groups.iter())
+            .chain(new.parts.iter().flat_map(|p| &p.groups))
+            .cloned()
+            .collect();
+        assert_eq!(groups, d.groups, "still linked");
+        assert_eq!(
+            new.groups.is_empty(),
+            members.contains(&result) && count == 0
+        );
         assert!(program(&new, Units::Metric).is_ok(), "and still cut");
+        same_program(&d, &new, &format!("{members:?}"));
     }
 }
 

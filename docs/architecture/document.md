@@ -41,7 +41,8 @@
   refuses circles; the loader, every typed edit and generation ask it. A project without nested groups has no such limit.
 - **The cutting order** is the default (loose shapes, their array copies, instances, their copies) unless `cut_order` names grouped
   shapes among the loose ones (`cut_order` module). A command that groups or ungroups calls `cut_order::explicit` before and
-  `record` after. `parts::make_part` keeps start points and tabs to the last bit, so the program stays the same.
+  `record` after. `parts::make_part` keeps start points and tabs to the last bit where a value for that exists, so the program
+  nearly always stays the same; who needs certainty compares, as the import of old groups does.
 - **Groups of older versions** (`LoopData::ug`) become Parts on opening ([L-PROJ-05](../legacy.md)). One that cannot keep its program
   exactly stays loose with its `ug`, and until plan step GL4a Ctrl+G still makes such groups.
 - A `LoopData` is either a legacy shape (its points `pts` and drawn-shape hints are its geometry) or a native one (CV2a): its contour (`model::native`) is authoritative and its `pts` are derived from it at 0.005 mm, never saved. An edit that changes the points, the closure or a drawn-shape hint without knowing the contour makes it a legacy shape: `LoopData::native` then answers `None` and a save writes the points (`shapes::make_polygon` drops the contour explicitly). Move, rotate, mirror, scale, array copies and Part placement keep it native (`LoopData::transform_native`; a non-uniform scale turns arcs into cubics, and `ce` becomes the earlier bound times the map's largest stretch plus the new error). Files carry native geometry in within a budget of derived points per load (`native::with_point_budget`); `commands::curves` adds and edits it (add a contour, replace one as one undo step or as a continuous drag, reverse, convert to polyline). An edit that would take the project's native points past `MAX_LOAD_POINTS` is refused (`EditError::TooManyCurvePoints`), so every saved file opens again. An edit that turns a native shape into a polyline is made, and `Document::take_follow_note` names it, saying that Undo brings the curves back (the CVD4 amendment); converting on purpose gives no note.
@@ -55,7 +56,11 @@
   in the same undo step, in dependency order, and skips a feature whose inputs did not change (`linked::Memo`). The refresh repeats
   until a pass changes nothing (an inlay follows whatever its pocket cuts, which can be another feature's result), so a refreshed
   project is one a further refresh leaves alone. An invalid or outdated
-  feature keeps its last outlines; generation refuses it when an operation cuts them (`linked::check_cutting`). A result changes
+  feature keeps its last outlines; generation refuses it when an operation cuts them (`linked::check_cutting`). A feature can also be
+  in a Part, with all its sources (`why::make_part` refuses to take it apart): refresh and check then work on that definition alone
+  (`linked::scope`). A Part that is only moved has its results made where they are on the stock, so they round as on the drawing. The
+  exception to rigid placement is a plug on a blank of its own: it stays on the blank wherever its Part goes, so moving that Part
+  writes its definition, and the Part can be cut in one place only. A result changes
   only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone.
   The refresh is journaled: see [editing and saved state](#editing-and-saved-state).
 

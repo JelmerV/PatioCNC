@@ -1,5 +1,6 @@
-//! Which structural commands leave a box's record behind, as pinned today (generators plan, "Persisted contract": copies
-//! of a set's shapes are loose, since they get ids of their own), and that undo brings a dropped reference back.
+//! Which structural commands take a box's record along and which leave it behind (generators plan, "Persisted contract": a whole
+//! set keeps it, remapped to the ids its shapes get; a duplicate of loose shapes has none), and that undo brings a dropped
+//! reference back.
 use super::*;
 use crate::commands;
 use crate::document::Document;
@@ -44,7 +45,7 @@ fn boxed_part() -> (Document, ObjectId, ObjectId) {
 }
 
 #[test]
-fn breaking_a_part_into_shapes_detaches_its_box() {
+fn breaking_a_part_into_shapes_keeps_its_box() {
     let (mut doc, _, inst) = boxed_part();
     let sel: Selection = [inst].into_iter().collect();
     let made = commands::parts::break_into_shapes(&mut doc, &sel)
@@ -57,16 +58,21 @@ fn breaking_a_part_into_shapes_detaches_its_box() {
         "the shapes have ids of their own"
     );
     assert!(d.parts.is_empty());
-    assert_eq!(records(d), 0);
+    let ids: Vec<u64> = d.loops.iter().map(|l| l.id.get()).collect();
+    assert_eq!(d.groups[0].generated, Some(boxed(&ids, None)));
     // the shapes are still one group
     let grp = d.loops[0].grp;
     assert!(grp.is_some() && d.loops.iter().all(|l| l.grp == grp));
     doc.undo(Scope::All).unwrap();
-    assert_eq!(records(doc.data()), 1, "undo brings the box back");
+    assert_eq!(records(doc.data()), 1);
+    assert_eq!(
+        doc.data().parts[0].groups[0].generated,
+        Some(boxed(&[7, 8], None))
+    );
 }
 
 #[test]
-fn making_a_part_unique_detaches_the_copys_box_and_keeps_the_originals() {
+fn making_a_part_unique_gives_the_copy_a_box_of_its_own() {
     let (mut doc, part, inst) = boxed_part();
     let second = commands::scripted::run(&mut doc, None, |d| {
         crate::parts::duplicate_instance(d, inst, 50.0, 0.0)
@@ -83,7 +89,10 @@ fn making_a_part_unique_detaches_the_copys_box_and_keeps_the_originals() {
     let groups = |id: ObjectId| &d.parts.iter().find(|p| p.id == id).unwrap().groups;
     assert_eq!(groups(part)[0].generated, Some(boxed(&[7, 8], None)));
     assert_eq!(groups(copy).len(), 1);
-    assert_eq!(groups(copy)[0].generated, None, "its shapes have other ids");
+    let own = d.parts.iter().find(|p| p.id == copy).unwrap();
+    let ids: Vec<u64> = own.loops.iter().map(|l| l.id.get()).collect();
+    assert!(ids.iter().all(|id| ![7, 8].contains(id)));
+    assert_eq!(groups(copy)[0].generated, Some(boxed(&ids, None)));
 }
 
 #[test]

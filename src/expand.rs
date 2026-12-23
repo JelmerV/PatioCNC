@@ -18,11 +18,11 @@
 //! encodes them in loop and tab IDs for existing consumers.
 use crate::arrays::{self, Cell};
 use crate::cut_order::{Order, Slot};
-use crate::ids::ObjectId;
+use crate::ids::{ObjectId, OperationId};
 use crate::model::{GridArray, LoopData, PartInstance, ProjectData};
 use crate::nesting::{Defs, Level};
 use crate::parts;
-use crate::shapes;
+use crate::shapes::{self, linked::Feature};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
@@ -332,6 +332,8 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
         }
     }
     let defs = Defs::new(d);
+    // the linked plugs in groups and the pockets that never take them by layer, as `op_cuts_by_layer` says of loose ones
+    let mut plugs: HashMap<ObjectId, OperationId> = HashMap::new();
     for (inst, cell) in placements_in(d, &defs) {
         let levels = defs.levels(&inst);
         let base = ordering.as_mut().map_or(0, |o| {
@@ -349,6 +351,15 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
             }
             for shape in &mut made {
                 shape.geometry.id = shape.id.cutting_id();
+            }
+            for g in &level.part.groups {
+                if let Some(Feature::InlayPlug { pocket, .. }) = &g.linked {
+                    let own = made.iter().zip(&level.part.loops);
+                    plugs.extend(
+                        own.filter(|(_, l)| l.grp == Some(g.id))
+                            .map(|(shape, _)| (shape.geometry.id, *pocket)),
+                    );
+                }
             }
             let mut by_source: HashMap<ObjectId, usize> = HashMap::new();
             if !level.part.tabs.is_empty() {
@@ -396,10 +407,10 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
     // it, once, as if it were linked; the copy then holds the links only, so expanding it again changes nothing
     if by_layer(d) {
         for l in e.loops.iter_mut() {
-            let by: Vec<crate::ids::OperationId> = d
+            let by: Vec<OperationId> = d
                 .ops
                 .iter()
-                .filter(|o| d.op_cuts_by_layer(o, l))
+                .filter(|o| d.op_cuts_by_layer(o, l) && plugs.get(&l.id) != Some(&o.id))
                 .map(|o| o.id)
                 .collect();
             for id in by {

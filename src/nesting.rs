@@ -12,7 +12,7 @@
 //! children, never followed.
 use crate::i18n::{n_, tr_dyn};
 use crate::ids::ObjectId;
-use crate::model::{GridArray, LoopData, PartDef, PartInstance, ProjectData};
+use crate::model::{GridArray, PartDef, PartInstance, ProjectData};
 use crate::parts::{canonical_rot, to_world};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -206,14 +206,27 @@ pub(crate) struct Size {
     pub shapes: u64,
     pub points: u64,
     pub tabs: u64,
+    /// The points gone over to measure every tab once.
+    pub work: u64,
 }
 
 impl Size {
-    fn of(loops: &[LoopData], tabs: usize) -> Self {
+    fn of(p: &PartDef) -> Self {
+        let loops = &p.loops;
+        let mut work = 0u64;
+        if !p.tabs.is_empty() {
+            let points: HashMap<ObjectId, u64> = (loops.iter())
+                .map(|l| (l.id, l.pts.len() as u64 / 2))
+                .collect();
+            for t in &p.tabs {
+                work = work.saturating_add(points.get(&t.s).copied().unwrap_or(0));
+            }
+        }
         Size {
+            work,
             shapes: loops.len() as u64,
             points: loops.iter().map(|l| l.pts.len() as u64 / 2).sum(),
-            tabs: tabs as u64,
+            tabs: p.tabs.len() as u64,
             ..Size::default()
         }
     }
@@ -223,6 +236,7 @@ impl Size {
         self.shapes = self.shapes.saturating_add(o.shapes.saturating_mul(times));
         self.points = self.points.saturating_add(o.points.saturating_mul(times));
         self.tabs = self.tabs.saturating_add(o.tabs.saturating_mul(times));
+        self.work = self.work.saturating_add(o.work.saturating_mul(times));
     }
 }
 
@@ -257,7 +271,7 @@ pub(crate) fn size(
         let mut size = Size {
             depth: 1,
             groups: 1,
-            ..Size::of(&p.loops, p.tabs.len())
+            ..Size::of(p)
         };
         for c in &p.children {
             let near = |v: f64| v.is_finite() && v.abs() <= MAX_OFFSET_MM;

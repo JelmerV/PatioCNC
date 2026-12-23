@@ -286,6 +286,39 @@ pub fn rows(d: &ProjectData) -> Vec<Row> {
     out
 }
 
+pub(crate) fn part_names(d: &ProjectData) -> HashSet<&str> {
+    d.parts.iter().map(|p| p.name.trim()).collect()
+}
+
+/// The numbers in "Group 1", "Group 2", ... of the user groups among `loops`, by the first shape that is not of a text. A number is
+/// passed over when a Part has that name (`taken`, of [`part_names`]), which one made from a group keeps.
+pub(crate) fn group_numbers(
+    taken: &HashSet<&str>,
+    loops: &[LoopData],
+    groups: &[crate::model::ShapeGroup],
+) -> HashMap<i64, usize> {
+    let mut out = HashMap::new();
+    if loops.iter().all(|l| l.ug.is_none()) {
+        return out;
+    }
+    let texts: HashSet<i64> = (groups.iter().filter(|g| g.text.is_some()))
+        .map(|g| g.id)
+        .collect();
+    let mut n = 0;
+    for l in loops {
+        if let (false, Some(g)) = (l.grp.is_some_and(|g| texts.contains(&g)), l.ug) {
+            out.entry(g).or_insert_with(|| {
+                n += 1;
+                while taken.contains(tr_f("Group {n}", &[("n", &n)]).as_str()) {
+                    n += 1;
+                }
+                n
+            });
+        }
+    }
+    out
+}
+
 fn rows_for(d: &ProjectData, units: &[Vec<ObjectId>]) -> Vec<Row> {
     let text_groups: HashSet<i64> = d
         .groups
@@ -326,17 +359,7 @@ fn rows_for(d: &ProjectData, units: &[Vec<ObjectId>]) -> Vec<Row> {
         *n += 1;
         numbered.insert(l.id, *n);
     }
-    let mut groups = 0usize;
-    let mut group_no: HashMap<i64, usize> = Default::default();
-    for l in &d.loops {
-        let in_text = l.grp.is_some_and(|g| text_groups.contains(&g));
-        if let (false, Some(g)) = (in_text, l.ug) {
-            group_no.entry(g).or_insert_with(|| {
-                groups += 1;
-                groups
-            });
-        }
-    }
+    let group_no = group_numbers(&part_names(d), &d.loops, &d.groups);
     let by_id: HashMap<crate::ids::ObjectId, &LoopData> =
         d.loops.iter().map(|l| (l.id, l)).collect();
     units
@@ -1037,7 +1060,9 @@ pub fn set_hidden(d: &mut ProjectData, shapes: &[ObjectId], hidden: bool) -> boo
             l.hide = hidden;
         }
     }
-    for i in &mut d.instances {
+    // a group in a group too, by its own id
+    let nested = d.parts.iter_mut().flat_map(|p| &mut p.children);
+    for i in d.instances.iter_mut().chain(nested) {
         if set.contains(&i.id) {
             changed |= i.hide != hidden;
             i.hide = hidden;
@@ -1054,7 +1079,9 @@ pub fn set_locked(d: &mut ProjectData, shapes: &[ObjectId], locked: bool) -> boo
             l.lock = locked;
         }
     }
-    for i in &mut d.instances {
+    // a group in a group too, by its own id
+    let nested = d.parts.iter_mut().flat_map(|p| &mut p.children);
+    for i in d.instances.iter_mut().chain(nested) {
         if set.contains(&i.id) {
             changed |= i.lock != locked;
             i.lock = locked;

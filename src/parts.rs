@@ -19,6 +19,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 mod exact;
 mod features;
 mod make;
+pub(crate) use exact::SEARCH_WORK;
 pub use features::*;
 pub use make::make_part;
 pub(crate) use make::{make_parts, nest_parts, tab_place, Gather};
@@ -389,11 +390,9 @@ pub fn break_into_shapes(d: &mut ProjectData, id: ObjectId) -> Vec<ObjectId> {
     let Some(top) = instance(d, id) else {
         return vec![];
     };
-    // the instance's own switches end with it; those of the groups in it go to their shapes
+    // a hidden or locked group leaves hidden or locked shapes, those of the groups in it included, as Ungroup does
     let top = PartInstance {
-        hide: false,
         skip: false,
-        lock: false,
         ..top.clone()
     };
     let order = crate::cut_order::Breaking::before(d, id);

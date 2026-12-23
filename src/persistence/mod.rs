@@ -45,8 +45,8 @@ impl std::fmt::Display for Note {
             )),
             Note::OldGroups(names) => f.write_str(&i18n::tr_nf(
                 names.len() as u64,
-                "A group from an older version stays as it was: {names}. Converting it could change what is cut or separate shapes that belong together.",
-                "{n} groups from an older version stay as they were: {names}. Converting them could change what is cut or separate shapes that belong together.",
+                "A group could not become a Part and stays as it was: {names}. Converting it could change what is cut or separate shapes that belong together.",
+                "{n} groups could not become Parts and stay as they were: {names}. Converting them could change what is cut or separate shapes that belong together.",
                 &[("names", &first_names(names))],
             )),
         }

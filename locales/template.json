@@ -3039,7 +3039,7 @@
   "{n} finger edges": "",
   "{n} flutes": "",
   "{n} fonts found on this computer, plus Hack and Ubuntu Light.": "",
-  "{n} groups from an older version stay as they were: {names}. Converting them could change what is cut or separate shapes that belong together.": "",
+  "{n} groups could not become Parts and stay as they were: {names}. Converting them could change what is cut or separate shapes that belong together.": "",
   "{n} groups had lost their place in the drawing: {names}. They are now in the middle of the stock and are not cut.": "",
   "{n} groups inside others could not be placed and were taken out: they held themselves or were missing from the file.": "",
   "{n} hidden objects": "",

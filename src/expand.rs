@@ -350,14 +350,20 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
             for shape in &mut made {
                 shape.geometry.id = shape.id.cutting_id();
             }
+            let mut by_source: HashMap<ObjectId, usize> = HashMap::new();
+            if !level.part.tabs.is_empty() {
+                for (i, shape) in made.iter().enumerate() {
+                    by_source.entry(shape.source.shape).or_insert(i);
+                }
+            }
             // the Part's manual tabs, for the operations placing tabs by hand only: an operation with evenly spaced tabs stays so
             for o in e.ops.iter_mut().filter(|o| o.p.tabs) {
                 let Some(v) = o.p.tab_pts.as_mut() else {
                     continue;
                 };
                 for t in level.part.tabs.iter().filter(|t| t.op == o.id) {
-                    if let Some(shape) = made.iter().find(|shape| shape.source.shape == t.s) {
-                        v.extend(parts::tab_on(&level.place, t, &shape.geometry));
+                    if let Some(&i) = by_source.get(&t.s) {
+                        v.extend(parts::tab_on(&level.place, t, &made[i].geometry));
                     }
                 }
             }

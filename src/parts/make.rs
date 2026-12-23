@@ -37,7 +37,7 @@ pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<Obj
         arr: None,
     };
     let mut ids = Fresh::new(d);
-    make_parts(d, &mut ids, vec![gather]).pop()
+    make_parts(d, &mut ids, vec![gather], &mut { exact::SEARCH_WORK }).pop()
 }
 
 /// Where a manual tab on shape `l` sits, and the direction of the outline there. A tab that is on no outline (an open shape has
@@ -65,8 +65,13 @@ struct Taken {
 }
 
 /// Makes a Part of each of `all`, as [`make_part`] does but without asking whether the shapes may be changed, and returns the
-/// instances' ids in the same order. No shape may be in two of them; an id that is no loose shape's is ignored.
-pub(crate) fn make_parts(d: &mut ProjectData, ids: &mut Fresh, all: Vec<Gather>) -> Vec<ObjectId> {
+/// instances' ids in the same order. `search` is what is left of [`exact::SEARCH_WORK`]. No shape may be in two of them; an id that is no loose shape's is ignored.
+pub(crate) fn make_parts(
+    d: &mut ProjectData,
+    ids: &mut Fresh,
+    all: Vec<Gather>,
+    search: &mut u64,
+) -> Vec<ObjectId> {
     let goes: HashMap<ObjectId, usize> = (all.iter().enumerate())
         .flat_map(|(k, g)| g.shapes.iter().map(move |&id| (id, k)))
         .collect();
@@ -107,14 +112,18 @@ pub(crate) fn make_parts(d: &mut ProjectData, ids: &mut Fresh, all: Vec<Gather>)
     // a text or import group goes with its shapes; one that other shapes still use is copied
     let still: BTreeSet<i64> = d.loops.iter().filter_map(|l| l.grp).collect();
     let mut gone: BTreeSet<i64> = BTreeSet::new();
+    let mut by_id: HashMap<i64, ShapeGroup> = HashMap::new();
+    for g in &d.groups {
+        by_id.entry(g.id).or_insert_with(|| g.clone());
+    }
     let mut out = Vec::with_capacity(all.len());
     for (gather, taken) in all.into_iter().zip(taken) {
         let used: BTreeSet<i64> = taken.loops.iter().filter_map(|l| l.grp).collect();
         let groups = (used.iter())
-            .filter_map(|g| d.groups.iter().find(|x| x.id == *g).cloned())
+            .filter_map(|g| by_id.get(g).cloned())
             .collect();
         gone.extend(used.difference(&still));
-        let (mut part, mut inst) = settled(taken, groups);
+        let (mut part, mut inst) = settled(taken, groups, search);
         part.name = gather.name;
         part.id = ids.next(d);
         inst.part = part.id;
@@ -164,10 +173,14 @@ pub(crate) fn nest_parts(
     }
     let still: BTreeSet<i64> = part.loops.iter().filter_map(|l| l.grp).collect();
     let mut gone: BTreeSet<i64> = BTreeSet::new();
+    let mut by_id: HashMap<i64, &ShapeGroup> = HashMap::new();
+    for g in &part.groups {
+        by_id.entry(g.id).or_insert(g);
+    }
     for p in &mut made {
         let used: BTreeSet<i64> = p.loops.iter().filter_map(|l| l.grp).collect();
         p.groups = (used.iter())
-            .filter_map(|g| part.groups.iter().find(|x| x.id == *g).cloned())
+            .filter_map(|g| by_id.get(g).copied().cloned())
             .collect();
         gone.extend(used.difference(&still));
     }
@@ -189,7 +202,7 @@ pub(crate) fn nest_parts(
 
 /// The Part of `taken` and the instance that places it where it was: about the centre, or about the drawing's own origin, which adds
 /// nothing to round, when not every start point and tab comes out right from there.
-fn settled(taken: Taken, groups: Vec<ShapeGroup>) -> (PartDef, PartInstance) {
+fn settled(taken: Taken, groups: Vec<ShapeGroup>, search: &mut u64) -> (PartDef, PartInstance) {
     let Taken { loops, tabs, along } = taken;
     let starts: Vec<Option<[f64; 2]>> = (loops.iter())
         .map(|l| l.start.and_then(|f| shapes::point_at_fraction(l, f)))
@@ -228,11 +241,11 @@ fn settled(taken: Taken, groups: Vec<ShapeGroup>) -> (PartDef, PartInstance) {
             y: c[1],
             ..PartInstance::default()
         };
-        if exact::settle(&inst, &mut part, &starts, &wanted) {
+        if exact::settle(&inst, &mut part, &starts, &wanted, search) {
             return (part, inst);
         }
     }
     let inst = PartInstance::default();
-    exact::settle(&inst, &mut whole, &starts, &wanted);
+    exact::settle(&inst, &mut whole, &starts, &wanted, search);
     (whole, inst)
 }

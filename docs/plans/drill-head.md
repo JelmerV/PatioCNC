@@ -239,7 +239,7 @@ Evidence:
 ```text
 Base:        <origin/main SHA after DH1>
 Scope:       The bit column of the selection table; Drill's travel at safe Z with a bit; the refusals; next_tool skips bits; DH1's refusal lifted. A bit is written as T, M6, the post's G43 and M3 S. The read-back requires the M5 before a bit, whatever the post's property says. Changer tools and all existing posts write what they wrote.
-Owns:        src/toolnum.rs, src/toolpath/emit.rs, src/toolpath/input.rs, src/toolpath/strategy/drill.rs, src/toolpath/pipeline.rs, src/toolpath/readback.rs, src/post/engine.rs, src/checks.rs, src/why.rs, crates/patio-verify/src/verify.rs, crates/patio-verify/src/verify/
+Owns:        src/toolnum.rs, src/toolpath/emit.rs, src/toolpath/input.rs, src/toolpath/strategy/drill.rs, src/toolpath/pipeline.rs, src/toolpath/readback.rs, src/post/engine.rs, src/post/engine/, src/checks.rs, src/why.rs, crates/patio-verify/src/verify.rs, crates/patio-verify/src/verify/
 Depends on:  DH1; #290 merged or closed (it rewrites drill.rs and input.rs)
 Plan:        docs/plans/drill-head.md#dh2-the-generator
 Acceptance:  with a test post, route, drill (two bits), route emits the table's events, with and without length_offset; drill only does too; each of these has a test that fails without it: the park lift before every selection and release but the program's first, a program that starts with a bit passes the read-back with length_offset, the M5 before a bit with stop_spindle_before_tool_change on and off (and a negative control without it), across then down without G43, safe-Z travel with a bit and the hop with a changer tool, each refusal, the next_tool skip; the prepare key changes for Drill only; cold, warm and PATIOCNC_NO_CACHE=1 agree; golden drift: none
@@ -252,7 +252,7 @@ Evidence:
 ```text
 Base:        <origin/main SHA after DH2>
 Scope:       The drill_head and from_drill_head flags in templates and Rhai; the read-back rules for a bit that hold on every machine. No new manifest key.
-Owns:        src/post/engine.rs, src/post/template.rs, src/post/script.rs, src/post/check.rs, src/toolpath/readback.rs, crates/patio-verify/src/verify.rs, crates/patio-verify/src/verify/, docs/posts/authoring.md, docs/architecture/cam.md
+Owns:        src/post/engine.rs, src/post/engine/, src/post/template.rs, src/post/script.rs, src/post/check.rs, src/toolpath/readback.rs, crates/patio-verify/src/verify.rs, crates/patio-verify/src/verify/, docs/posts/authoring.md, docs/architecture/cam.md
 Depends on:  DH2
 Plan:        docs/plans/drill-head.md#dh3a-post-flags-and-general-checks
 Acceptance:  template and Rhai tests per flag; a negative control per rule (a sideways cut, travel below the safe height, Z together with X, a G55 after a selection); --check-post renders a bit when the post declares one; independence::, tx35::; golden drift: none

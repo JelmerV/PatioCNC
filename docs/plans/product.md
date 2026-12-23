@@ -5,7 +5,10 @@ These are constraints and options for future work, not a release commitment. Kee
 ## Safety and machine validation
 
 - Try the recent changes on real projects: operation eye, clamp fold and hide, warning signs in 3D, tool dialogs closing on Esc / right-click.
-- Air cut on the real GRBL 1.1 machine (nothing has been cut yet).
+- **Real cuts have been made.** The maintainer reported on 22 December 2026 that PatioCNC's G-code has been used for real cuts.
+  Which machines, posts and operations those jobs covered is not recorded here, so this is not a claim for every post or
+  operation: the per-feature checks below and the air and scrap checks of Bore and Chamfer stay listed until their outcome is
+  reported.
 - **TX-35 checks on the machine** (`examples/machines/tx35/README.md`, "Before the first cut"): the controller's assumptions, the
   work area and rapid rate set (placeholders today), the rack and the `H` registers, an air cut 20 mm above the stock with the offsets
   active, then two tools on scrap. Outcome: not reported yet (the maintainer fills this in).
@@ -30,7 +33,7 @@ Use [controller research](../controllers.md). The catalogue has 40 entries in li
 
 ## Release checks after rename
 
-Check GitHub redirects, latest-release API and AppImage zsync on a real release. Rehearse artifact-only builds, installation and setup migration with old files retained. Review remaining old names for compatibility or attribution. Pages remains a separate [publishing decision](../engineering/website.md). Review Italian copy and complete Dutch and German coverage with native speakers.
+Check GitHub redirects, latest-release API and AppImage zsync on a real release. Rehearse artifact-only builds, installation and setup migration with old files retained. Review remaining old names for compatibility or attribution. Pages remains a separate [publishing decision](../engineering/website.md). Dutch and German are complete and French and Spanish are new since 0.9.1 (all four translated without a native review); review them and the Italian copy with native speakers, and fill the Italian texts still shown in English.
 
 - Check the setup assistant and the quick tour on macOS and Windows (only tested on Linux so far).
 - Number fields, done properly (issue #11, closed by the maintainer; the root fix is still to do): today a field that is too narrow for its value makes the text smaller and then drops decimals (0.7.2), and the inch fields were widened card by card. A real fix means rethinking the panels so every length field has room for a value like 12.3456 or 12 63/64 at full size in every language: fewer fields per row, or fields that take the row's width as in the Stock, Clamps and Imported cards. Rows still tight in inches: Depth / Pass in Italian, the tabs row. In mm the same fields are narrow too (3.17 already shows smaller): once they have room, Decimals in millimetres can offer 3.

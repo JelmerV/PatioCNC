@@ -6,7 +6,7 @@
 (                        time for you to change the tool -to 6.35 mm-.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
-(Cutting:                Down to Z -12 mm. 4701 mm of cutting, about 3 min 24 s in all.)
+(Cutting:                Down to Z -12 mm. 5400 mm of cutting, about 3 min 39 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - FluidNC)
 (Stock 260 x 110 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -951,6 +951,7 @@ G0 Z5
 M5
 M0 ; Change tool to 6.35 mm, then touch off Z0 and resume
 (Tool: 1/4in compression bit)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 3: outside, tool 6.35 mm)
@@ -1144,6 +1145,27 @@ G1 X214.859 Y8.037 Z-7.804
 G1 X215.316 Y7.899 Z-7.807
 G1 X216 Y7.825 Z-7.811
 G1 X249 Z-8
+(Pass 2, levelling lap)
+G3 X252.175 Y11 I0.001 J3.174
+G1 Y99
+G3 X249 Y102.175 I-3.174 J0.001
+G1 X216
+G3 X212.832 Y99.211 I-0.001 J-3.174
+G1 X212.825 Y94.175
+G1 X47.175
+G1 Y99
+G3 X44 Y102.175 I-3.174 J0.001
+G1 X11
+G3 X7.825 Y99 I-0.001 J-3.174
+G1 Y11
+G3 X11 Y7.825 I3.174 J-0.001
+G1 X44
+G3 X47.168 Y10.789 I0.001 J3.174
+G1 X47.175 Y15.825
+G1 X212.825
+G1 Y11
+G3 X216 Y7.825 I3.174 J-0.001
+G1 X249
 (Pass 3)
 G1 Z-12 F800
 G3 X252.175 Y11 I0.001 J3.174 F3200

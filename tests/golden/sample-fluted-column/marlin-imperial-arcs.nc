@@ -4,13 +4,15 @@
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
-; Tools:                  T1 1/4in ball nose, T2 1/4in compression bit. No tool change.
-; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
-; 18000 rpm, then resume', 'Stop the spindle and change tool to 0.25 in,
-; then touch off Z 0 and resume', 'Start the spindle at 18000 rpm, then
+; Tools:                  T1 1/4in ball nose, T2 1/4in compression bit. The program pauses 1
+; time for you to change the tool -to 0.25 in-.
+; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
+; does not know how long each tool is.
+; Pauses:                 The program stops 3 times with the spindle off: 'Start the spindle at
+; 18000 rpm, then resume', 'Start the spindle at 18000 rpm, then
 ; resume', 'Stop the spindle, then resume'. Resume it when you are
 ; ready; the spindle starts again by itself.
-; Cutting:                Down to Z -0.5 in. 209.2 in of cutting, about 3 min 32 s in all.
+; Cutting:                Down to Z -0.5 in. 236 in of cutting, about 3 min 47 s in all.
 ; End:                    Lifts to Z 0.1969 in, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)
 ; Stock 10 x 4.25 x 0.5 in; XY0 = lower-left corner of stock, Z0 = top surface
@@ -1080,6 +1082,7 @@ G3 X1.0625 Y3.5625 I-1.1658 J-2.9251
 G0 Z0.1969
 M0 Stop the spindle and change tool to 0.25 in, then touch off Z 0 and resume
 ; Tool: 1/4in compression bit
+G0 Z0.1969
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 3: outside, tool 0.25 in
 G0 X9.5625 Y0.3125
@@ -1365,6 +1368,27 @@ G1 X8.2676 Y0.3208 Z-0.369
 G1 X8.2856 Y0.3154 Z-0.369
 G1 X8.3125 Y0.3125 Z-0.3692
 G1 X9.5625 Z-0.375
+; Pass 3, levelling lap
+G3 X9.6875 Y0.4375 I0 J0.125
+G1 Y3.8125
+G3 X9.5625 Y3.9375 I-0.125 J0
+G1 X8.3125
+G3 X8.1878 Y3.8208 I-0.0001 J-0.1249
+G1 X8.1875 Y3.625
+G1 X1.8125
+G1 Y3.8125
+G3 X1.6875 Y3.9375 I-0.125 J0
+G1 X0.4375
+G3 X0.3125 Y3.8125 I0 J-0.125
+G1 Y0.4375
+G3 X0.4375 Y0.3125 I0.125 J0
+G1 X1.6875
+G3 X1.8122 Y0.4292 I0.0001 J0.1249
+G1 X1.8125 Y0.625
+G1 X8.1875
+G1 Y0.4375
+G3 X8.3125 Y0.3125 I0.125 J0
+G1 X9.5625
 ; Pass 4
 G1 Z-0.5 F31.5
 G3 X9.6875 Y0.4375 I0 J0.125 F125.98

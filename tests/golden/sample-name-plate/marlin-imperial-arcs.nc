@@ -4,11 +4,13 @@
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
-; Tools:                  T1 1/8in flat end mill, T2 30 engraving bit -1/8in-. No tool change.
-; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
-; 18000 rpm, then resume', 'Stop the spindle and change tool to 0.125
-; in, then touch off Z 0 and resume', 'Start the spindle at 18000 rpm,
-; then resume', 'Stop the spindle, then resume'. Resume it when you are
+; Tools:                  T1 1/8in flat end mill, T2 30 engraving bit -1/8in-. The program
+; pauses 1 time for you to change the tool -to 0.125 in-.
+; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
+; does not know how long each tool is.
+; Pauses:                 The program stops 3 times with the spindle off: 'Start the spindle at
+; 18000 rpm, then resume', 'Start the spindle at 18000 rpm, then
+; resume', 'Stop the spindle, then resume'. Resume it when you are
 ; ready; the spindle starts again by itself.
 ; Cutting:                Down to Z -0.5 in. 224.5 in of cutting, about 5 min 10 s in all.
 ; End:                    Lifts to Z 0.1969 in, goes to X0 Y0.

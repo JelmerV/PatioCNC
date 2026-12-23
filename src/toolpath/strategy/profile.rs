@@ -29,6 +29,8 @@ struct ProfileReady {
     ctx: OpCtx,
     by_pass: bool,
     jobs: Vec<Job>,
+    /// How many of `jobs`, the first ones, cut to size themselves.
+    sized: usize,
     fin: Vec<Job>,
     region: Vec<Path>,
     closed: Vec<Path>,
@@ -65,7 +67,7 @@ fn wall_r(geo: &ToolGeo, rr: f64, depth: f64) -> f64 {
 /// notch only the finishing pass would enter, at its full depth and in solid material. What lies in such a part is cut to size in
 /// the depth passes instead.
 struct Narrow {
-    /// The separate parts of the area the cutter's axis may go in, or, for an outside profile, what it goes round.
+    /// The separate parts of the area the cutter's axis may go in, or, for an outside profile, what it goes round and the holes in that.
     parts: Vec<Path>,
     /// Of each of them, whether it is too narrow somewhere.
     narrow: Vec<bool>,
@@ -79,13 +81,16 @@ impl Narrow {
         // and there the finishing pass takes little more than the stock left for it
         let near = leave + leave.max(ctx.dia / 5.0);
         let (parts, shut) = if outside {
+            let sized = kern.off_raw(region, rm * S);
             let far = kern.off_raw(region, (rm + leave) * S);
-            let shut = clip::boolean(
-                BoolKind::Difference,
-                &kern.off_raw(&far, -near * S),
-                &kern.off_raw(region, rm * S),
-            );
-            (kern.off_raw(&far, 0.05 * S), shut)
+            let shut = clip::boolean(BoolKind::Difference, &kern.off_raw(&far, -near * S), &sized);
+            // each hole by itself, with what stands in it: the way round the outside does not depend on it
+            let mut parts = kern.off_raw(&far, 0.05 * S);
+            parts.retain(|p| clip::area(p) > 0.0);
+            let mut holes = kern.off_raw(&sized, -0.05 * S);
+            holes.retain(|p| clip::area(p) < 0.0);
+            parts.append(&mut holes);
+            (parts, shut)
         } else {
             let axis = kern.off_raw(region, -rm * S);
             let far = kern.off_raw(region, -(rm + leave) * S);
@@ -109,8 +114,23 @@ impl Narrow {
     fn any(&self) -> bool {
         self.narrow.contains(&true)
     }
+    /// Also too narrow: a part one of `jobs` lies in, but none of `rough` (a hole hardly wider than the cutter).
+    fn shut(&mut self, jobs: &[Job], rough: &[Job]) {
+        let open: std::collections::HashSet<usize> = self.part_of(rough).into_iter().collect();
+        for c in self.part_of(jobs) {
+            if let Some(n) = self.narrow.get_mut(c).filter(|_| !open.contains(&c)) {
+                *n = true;
+            }
+        }
+    }
     /// Whether each of `jobs` lies in a part that is too narrow.
     fn hold(&self, jobs: &[Job]) -> Vec<bool> {
+        (self.part_of(jobs).into_iter())
+            .map(|c| self.narrow.get(c).copied().unwrap_or(false))
+            .collect()
+    }
+    /// The part each of `jobs` lies in.
+    fn part_of(&self, jobs: &[Job]) -> Vec<usize> {
         let at: Vec<[f64; 2]> = jobs
             .iter()
             .map(|j| {
@@ -119,9 +139,6 @@ impl Narrow {
             })
             .collect();
         component_of(&self.parts, &at)
-            .into_iter()
-            .map(|c| self.narrow.get(c).copied().unwrap_or(false))
-            .collect()
     }
 }
 
@@ -183,7 +200,7 @@ pub(super) fn prepare_jobs(
     pre: &str,
     notes: &mut Vec<Note>,
     cancel: &Cancel,
-) -> Result<(Vec<Job>, Vec<Job>), GenError> {
+) -> Result<(Vec<Job>, usize, Vec<Job>), GenError> {
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
     let rm = wall_r(geo, rr, depth);
     if rm < rr - 1e-6 && kind != OpKind::Online {
@@ -200,6 +217,7 @@ pub(super) fn prepare_jobs(
     }
     let mut jobs = mk_jobs_cancel(ctx, region, closed, open, rm, cancel)?;
     let mut fin: Vec<Job> = Vec::new();
+    let mut sized = jobs.len();
     // stock to leave: the depth passes keep `wl` away from the walls, and a finishing pass cuts them to size
     if let Some(wl) = wall.finish.as_ref().map(|f| f.leave) {
         let mut rough = mk_jobs_cancel(ctx, region, closed, open, rm + wl, cancel)?;
@@ -218,7 +236,9 @@ pub(super) fn prepare_jobs(
         } else {
             jobs.clone()
         };
-        let narrow = Narrow::find(ctx, region, kind == OpKind::Outside, rm, wl);
+        let mut narrow = Narrow::find(ctx, region, kind == OpKind::Outside, rm, wl);
+        cancel.check()?;
+        narrow.shut(&jobs, &rough);
         if rough.is_empty() || narrow.any() {
             notes.push(
                 Note::signed(tr_f(
@@ -247,6 +267,7 @@ pub(super) fn prepare_jobs(
         }
         if !rough.is_empty() {
             fin = walls;
+            sized = jobs.len();
             jobs.append(&mut rough);
             notes.push(
                 Note::signed(tr_f("{pre}the walls are cut {v} {un} oversize in the depth passes, then to size in a finishing pass.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]))
@@ -268,7 +289,7 @@ pub(super) fn prepare_jobs(
     if ctx.corners.is_some() {
         relieve(if fin.is_empty() { &mut jobs } else { &mut fin }, rm);
     }
-    Ok((jobs, fin))
+    Ok((jobs, sized, fin))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -320,10 +341,10 @@ impl Strategy for Profile {
         }
 
         let mut by_pass = false;
-        let (mut jobs, mut fin) = if setup.geo.cone && kind != OpKind::Online {
+        let (mut jobs, sized, mut fin) = if setup.geo.cone && kind != OpKind::Online {
             by_pass = true;
             notes.push(super::cone_walls_note(k, &pre, &setup.geo, &setup.tool));
-            (Vec::new(), Vec::new())
+            (Vec::new(), 0, Vec::new())
         } else {
             prepare_jobs(
                 &ps.wall,
@@ -410,6 +431,7 @@ impl Strategy for Profile {
                 ctx: setup.ctx,
                 by_pass,
                 jobs,
+                sized,
                 fin,
                 region: setup.region,
                 closed: setup.closed,
@@ -481,7 +503,14 @@ impl Strategy for Profile {
         } else {
             let mut jobs = ready.jobs.clone();
             let mut fin = ready.fin.clone();
-            tabs_on_size(&mut b, &ready.ctx, &mut jobs, &mut fin);
+            tabs_on_size(
+                &mut b,
+                &ready.ctx,
+                &ready.region,
+                &mut jobs,
+                ready.sized,
+                &mut fin,
+            );
             let finish = ps.wall.finish.as_ref();
             run_with_finish(
                 &mut b,

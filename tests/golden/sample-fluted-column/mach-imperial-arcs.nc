@@ -3,7 +3,7 @@
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X1.9375)
 (                        Y0.9464.)
 (Tools:                  T1 1/4in ball nose, T2 1/4in compression bit. 1 tool change -M6-.)
-(Cutting:                Down to Z -0.5 in. 209.2 in of cutting, about 3 min 36 s in all.)
+(Cutting:                Down to Z -0.5 in. 236 in of cutting, about 3 min 51 s in all.)
 (End:                    Lifts to Z 0.1969 in, stops the spindle, goes to X0 Y0.)
 (PatioCNC - Mach3 / LinuxCNC)
 (Stock 10 x 4.25 x 0.5 in; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -1360,6 +1360,27 @@ G1 X8.2676 Y0.3208 Z-0.369
 G1 X8.2856 Y0.3154 Z-0.369
 G1 X8.3125 Y0.3125 Z-0.3692
 G1 X9.5625 Z-0.375
+(Pass 3, levelling lap)
+G3 X9.6875 Y0.4375 I0 J0.125
+G1 Y3.8125
+G3 X9.5625 Y3.9375 I-0.125 J0
+G1 X8.3125
+G3 X8.1878 Y3.8208 I-0.0001 J-0.1249
+G1 X8.1875 Y3.625
+G1 X1.8125
+G1 Y3.8125
+G3 X1.6875 Y3.9375 I-0.125 J0
+G1 X0.4375
+G3 X0.3125 Y3.8125 I0 J-0.125
+G1 Y0.4375
+G3 X0.4375 Y0.3125 I0.125 J0
+G1 X1.6875
+G3 X1.8122 Y0.4292 I0.0001 J0.1249
+G1 X1.8125 Y0.625
+G1 X8.1875
+G1 Y0.4375
+G3 X8.3125 Y0.3125 I0.125 J0
+G1 X9.5625
 (Pass 4)
 G1 Z-0.5 F31.5
 G3 X9.6875 Y0.4375 I0 J0.125 F125.98

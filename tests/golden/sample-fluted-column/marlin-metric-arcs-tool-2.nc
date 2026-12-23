@@ -8,7 +8,7 @@
 ; Pauses:                 The program stops 2 times with the spindle off: 'Start the spindle at
 ; 18000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
 ; when you are ready; the spindle starts again by itself.
-; Cutting:                Down to Z -12 mm. 2116 mm of cutting, about 59 s in all.
+; Cutting:                Down to Z -12 mm. 2814 mm of cutting, about 1 min 14 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; File 2 of 2: 1/4in compression bit operation 3
 ; Before you start: change to 1/4in compression bit and touch off Z0 again.
@@ -211,6 +211,27 @@ G1 X214.859 Y8.037 Z-7.804
 G1 X215.316 Y7.899 Z-7.807
 G1 X216 Y7.825 Z-7.811
 G1 X249 Z-8
+; Pass 2, levelling lap
+G3 X252.175 Y11 I0.001 J3.174
+G1 Y99
+G3 X249 Y102.175 I-3.174 J0.001
+G1 X216
+G3 X212.832 Y99.211 I-0.001 J-3.174
+G1 X212.825 Y94.175
+G1 X47.175
+G1 Y99
+G3 X44 Y102.175 I-3.174 J0.001
+G1 X11
+G3 X7.825 Y99 I-0.001 J-3.174
+G1 Y11
+G3 X11 Y7.825 I3.174 J-0.001
+G1 X44
+G3 X47.168 Y10.789 I0.001 J3.174
+G1 X47.175 Y15.825
+G1 X212.825
+G1 Y11
+G3 X216 Y7.825 I3.174 J-0.001
+G1 X249
 ; Pass 3
 G1 Z-12 F800
 G3 X252.175 Y11 I0.001 J3.174 F3200

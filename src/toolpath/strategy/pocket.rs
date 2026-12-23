@@ -271,7 +271,7 @@ impl TypedStrategy for Pocket {
         }
 
         let mut by_pass = false;
-        let (jobs, fin) = if setup.geo.cone {
+        let (jobs, _, fin) = if setup.geo.cone {
             by_pass = true;
             notes.push(super::cone_walls_note(k, &pre, &setup.geo, &setup.tool));
             notes.push(
@@ -280,7 +280,7 @@ impl TypedStrategy for Pocket {
                     .setting(Setting::Tool)
                     .tool(ToolRole::Main, Some(&setup.tool.id)),
             );
-            (Vec::new(), Vec::new())
+            (Vec::new(), 0, Vec::new())
         } else {
             prepare_jobs(
                 &ps.wall,

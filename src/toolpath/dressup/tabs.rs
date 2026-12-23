@@ -1,16 +1,19 @@
 //! Holding tabs dressup: automatic tab interval computation, manual tab assignment and lifted tab passes.
-use super::super::geom::{nearest_on_ring, path_f, point_at};
+use super::super::geom::{nearest_on_ring, path_f, point_at, S};
 use super::super::oppath::{Item, MoveKind, PathBuilder};
 use super::super::TabMark;
 use super::{DressupSettings, Role};
+use crate::clip::Path;
 use crate::i18n::tr_nf;
 
-/// Computes (and caches in `iv_slot`) evenly spaced holding tab intervals along `pts`, pushing `TabMark`s for the preview.
+/// Computes (and caches in `iv_slot`) evenly spaced holding tab intervals along `pts`, pushing `TabMark`s for the preview. `region`: the
+/// outlines the operation cuts along, this path's own among them.
 pub(in crate::toolpath) fn resolve_intervals(
     b: &mut PathBuilder,
     s: &DressupSettings,
     iv_slot: &mut Option<Option<Vec<[f64; 2]>>>,
     pts: &[[f64; 2]],
+    region: &[Path],
 ) -> Option<Vec<[f64; 2]>> {
     if let Some(iv) = iv_slot {
         return iv.clone();
@@ -26,8 +29,13 @@ pub(in crate::toolpath) fn resolve_intervals(
         return None;
     }
     let mut iv = Vec::new();
+    let mut others: Option<Vec<[[f64; 2]; 2]>> = None;
     for q in 0..(n as usize) {
-        let c0 = off_corner(pts, (q as f64 + 0.5) * lp / n, len, lp / n, s.tab_w);
+        let mut c0 = (q as f64 + 0.5) * lp / n;
+        if stands(pts, c0, len, s.tab_w) < 0.8 * s.tab_w {
+            let others = others.get_or_insert_with(|| other_walls(pts, region, s.dia));
+            c0 = off_corner(pts, c0, len, lp / n, s.tab_w, others);
+        }
         iv.push([c0 - len / 2.0, c0 + len / 2.0]);
     }
     for [a, bpt] in &iv {
@@ -39,18 +47,54 @@ pub(in crate::toolpath) fn resolve_intervals(
     Some(iv)
 }
 
-/// Where a tab of `len` (its width and the cutter's) that belongs at `at` along the path goes: there, unless the path turns so much
-/// under it that its two ends come close together and less than 4/5 of its width `w` is left standing between them (it sits in a
-/// corner). It then moves along the path to the nearest place, within its own `pitch`, that keeps the whole width: where the path is
-/// straight enough, and does not come back beside it (in a narrow loop the end is the better place).
-fn off_corner(pts: &[[f64; 2]], at: f64, len: f64, pitch: f64, w: f64) -> f64 {
-    let ends = |c: f64| match (point_at(pts, c - len / 2.0), point_at(pts, c + len / 2.0)) {
+/// How much of a tab of width `w` is left standing between the two ends of its stretch of `len` (`w` and the cutter's) round `at`: all
+/// of it on a straight, less or nothing (negative) in a corner, where the ends come close together.
+fn stands(pts: &[[f64; 2]], at: f64, len: f64, w: f64) -> f64 {
+    match (point_at(pts, at - len / 2.0), point_at(pts, at + len / 2.0)) {
         (Some((a, _)), Some((b, _))) => (b[0] - a[0]).hypot(b[1] - a[1]) - (len - w),
         _ => f64::MIN,
-    };
-    if ends(at) >= 0.8 * w {
-        return at;
     }
+}
+
+/// The edges (mm) of the outlines other than this path's own, as far as they are near it.
+fn other_walls(pts: &[[f64; 2]], region: &[Path], dia: f64) -> Vec<[[f64; 2]; 2]> {
+    let edges = |p: &Path| -> Vec<[[f64; 2]; 2]> {
+        let mm = |i: usize| p[i % p.len()].map(|v| v as f64 / S);
+        (0..p.len()).map(|i| [mm(i), mm(i + 1)]).collect()
+    };
+    let all: Vec<_> = region.iter().map(edges).collect();
+    let far =
+        |o: &[[[f64; 2]; 2]]| (o.iter()).fold(f64::MAX, |d, e| d.min(nearest_on_ring(e, pts[0]).2));
+    let own = (0..all.len()).min_by(|a, b| far(&all[*a]).total_cmp(&far(&all[*b])));
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in pts {
+        for k in 0..2 {
+            lo[k] = lo[k].min(p[k] - dia);
+            hi[k] = hi[k].max(p[k] + dia);
+        }
+    }
+    let near = |e: &[[f64; 2]; 2]| {
+        (0..2).all(|k| e[0][k].min(e[1][k]) <= hi[k] && e[0][k].max(e[1][k]) >= lo[k])
+    };
+    (all.into_iter().enumerate())
+        .filter(|(i, _)| Some(*i) != own)
+        .flat_map(|(_, o)| o)
+        .filter(near)
+        .collect()
+}
+
+/// Where a tab of `len` (its width `w` and the cutter's) goes that belongs at `at` along the path but sits in a corner, where less than
+/// 4/5 of it is left standing: along the path to the nearest place, within its own `pitch`, that keeps the whole width. That is where the
+/// path is straight enough, does not come back beside it (in a narrow loop the end is the better place), and where the cut along another
+/// outline (`others`) does not take it away. Without such a place it stays.
+fn off_corner(
+    pts: &[[f64; 2]],
+    at: f64,
+    len: f64,
+    pitch: f64,
+    w: f64,
+    others: &[[[f64; 2]; 2]],
+) -> f64 {
     let clear = |c: f64| {
         let Some((m, _)) = point_at(pts, c) else {
             return false;
@@ -70,18 +114,25 @@ fn off_corner(pts: &[[f64; 2]], at: f64, len: f64, pitch: f64, w: f64) -> f64 {
             })
         })
     };
+    // the cut along another outline reaches a cutter's width from it
+    let alone = |c: f64| {
+        [c - w / 2.0, c, c + w / 2.0].iter().all(|v| {
+            point_at(pts, *v)
+                .is_some_and(|(m, _)| others.iter().all(|e| nearest_on_ring(e, m).2 >= len - w))
+        })
+    };
     // no closer than half a cutter to where the next tab may come
     let room = ((pitch - len) / 2.0 - (len - w) / 4.0).max(0.0);
     let steps = (room / 0.25).floor() as usize;
     (1..=steps)
         .flat_map(|k| [at + 0.25 * k as f64, at - 0.25 * k as f64])
-        .find(|c| ends(*c) >= 0.98 * w && clear(*c))
+        .find(|c| stands(pts, *c, len, w) >= 0.98 * w && clear(*c) && alone(*c))
         .unwrap_or(at)
 }
 
 /// Levels the floor of a pass that ramped down round this path and was not levelled since: next to its start it is still a whole pass
 /// higher, and the pass under it would cut both at once.
-fn level(b: &mut PathBuilder, s: &DressupSettings, pts: &[[f64; 2]]) {
+fn level(b: &mut PathBuilder, s: &DressupSettings, pts: &[[f64; 2]], reliefs: &[Option<[f64; 2]>]) {
     let ramped = b.items.iter().rev().find_map(|i| match i {
         Item::Move(m) if m.kind == MoveKind::Relief => None,
         Item::Move(m) => Some(m.kind == MoveKind::Ramp),
@@ -93,7 +144,7 @@ fn level(b: &mut PathBuilder, s: &DressupSettings, pts: &[[f64; 2]]) {
         let pn = b.pn;
         b.pn = pn.saturating_sub(1);
         b.lap = true;
-        super::emit_body(b, s, Role::Line, pts, z, &[]);
+        super::emit_body(b, s, Role::Line, pts, z, reliefs);
         b.lap = false;
         b.pn = pn;
     }
@@ -109,7 +160,7 @@ pub(in crate::toolpath) fn emit_pass(
     iv: &[[f64; 2]],
     reliefs: &[Option<[f64; 2]>],
 ) {
-    level(b, s, pts);
+    level(b, s, pts, reliefs);
     let mut cum = vec![0.0];
     for i in 1..pts.len() {
         let l = cum[i - 1] + (pts[i][0] - pts[i - 1][0]).hypot(pts[i][1] - pts[i - 1][1]);

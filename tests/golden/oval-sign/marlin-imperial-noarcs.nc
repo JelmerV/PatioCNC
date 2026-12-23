@@ -5,14 +5,15 @@
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
 ; Tools:                  T1 60 V-bit -1/4in-, T2 30 engraving bit -1/8in-, T3 3 mm flat end
-; mill. No tool change.
-; Pauses:                 The program stops 6 times with the spindle off: 'Start the spindle at
-; 12000 rpm, then resume', 'Stop the spindle and change tool to 0.125
-; in, then touch off Z 0 and resume', 'Start the spindle at 12000 rpm,
-; then resume', 'Stop the spindle and change tool to 0.1181 in, then
-; touch off Z 0 and resume', 'Start the spindle at 12000 rpm, then
-; resume', 'Stop the spindle, then resume'. Resume it when you are
-; ready; the spindle starts again by itself.
+; mill. The program pauses 2 times for you to change the tool -to 0.125
+; in, then 0.1181 in-.
+; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
+; does not know how long each tool is.
+; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
+; 12000 rpm, then resume', 'Start the spindle at 12000 rpm, then
+; resume', 'Start the spindle at 12000 rpm, then resume', 'Stop the
+; spindle, then resume'. Resume it when you are ready; the spindle
+; starts again by itself.
 ; Cutting:                Down to Z -0.5906 in. 792.6 in of cutting, about 46 min 11 s in all.
 ; End:                    Lifts to Z 0.1969 in, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)

@@ -18,7 +18,7 @@ with such an operation deserves an air cut.
 - **Tabs:** the first pass with tabs after a ramp no longer cuts up to twice the pass depth, and a tab that would fall in a corner
   moves to where its full width stands.
 - **Marlin:** a pause text such as "STEP 2" can no longer be read as a waiting time, and a change to a pen asks to stop a spindle
-  that is run by hand.
+  that is run by hand. The summary at the top no longer says "No tool change" for a program that stops for one.
 - **One file per operation:** a file no longer says "same tool" when the file before it ended with its *Corners* tool.
 - **Draw:** shapes that share an edge keep their fill.
 

@@ -456,7 +456,8 @@ impl Em {
         });
         if let Some(i) = lift {
             self.ev.remove(i);
-            self.last_ev = i;
+            // the pause is looked at again: the way up starts from rest
+            self.last_ev = i - 1;
             self.moves.pop();
         } else {
             self.rapid(None, None, Some(sz));

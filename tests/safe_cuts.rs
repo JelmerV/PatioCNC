@@ -4,6 +4,7 @@ use patiocnc_core::model::{Hatch, Machine, Operation, Tool};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::post::Dialect;
 use patiocnc_core::role::ToolRole;
+use patiocnc_core::split::{generate_files, Split};
 use patiocnc_core::toolpath::NoteCode;
 use patiocnc_core::{generate, shapes, Output, ProjectData, Units};
 use std::collections::HashMap;
@@ -262,6 +263,113 @@ fn a_finishing_pass_never_enters_a_neck_the_depth_passes_left_shut() {
     assert!(worst < 3.01, "{worst} mm at once");
 }
 
+/// A round hole hardly wider than the cutter is as shut, however little room the cutter's axis has in it.
+#[test]
+fn a_finishing_pass_never_opens_a_hole_that_just_fits() {
+    let mut d = job(
+        OpKind::Inside,
+        [80.0, 60.0, 18.0],
+        mill("flat", 6.0, 3.0, 22.0),
+        18.0,
+        &[[30.0, 10.0, 70.0, 50.0]],
+    );
+    let hole: Vec<[f64; 2]> = (0..90)
+        .map(|k| (k as f64 * 4.0).to_radians())
+        .map(|a| [15.0 + 3.025 * a.cos(), 30.0 + 3.025 * a.sin()])
+        .collect();
+    d.loops
+        .push(shapes::new_poly(&hole, true, OperationId::from_wire(1)).unwrap());
+    d.ops[0].p.w_leave = Some(0.2);
+    let worst = deepest(&d);
+    assert!(worst < 3.01, "{worst} mm at once");
+}
+
+/// A part with a narrow place, cut to size in the depth passes, keeps its tabs beside a part that has a finishing pass.
+#[test]
+fn a_part_with_a_narrow_place_keeps_its_tabs() {
+    let notched = [
+        [10.0, 10.0],
+        [36.9, 10.0],
+        [36.9, 30.0],
+        [43.1, 30.0],
+        [43.1, 10.0],
+        [70.0, 10.0],
+        [70.0, 50.0],
+        [10.0, 50.0],
+    ];
+    for kind in [OpKind::Outside, OpKind::Inside] {
+        let mut d = job(
+            kind,
+            [170.0, 60.0, 12.0],
+            mill("flat", 6.0, 3.0, 22.0),
+            12.0,
+            &[[90.0, 10.0, 150.0, 50.0]],
+        );
+        let mut first = notched.to_vec();
+        if kind == OpKind::Inside {
+            // two openings and a neck between them
+            first = vec![
+                [10.0, 10.0],
+                [35.0, 10.0],
+                [35.0, 26.9],
+                [45.0, 26.9],
+                [45.0, 10.0],
+                [70.0, 10.0],
+                [70.0, 50.0],
+                [45.0, 50.0],
+                [45.0, 33.1],
+                [35.0, 33.1],
+                [35.0, 50.0],
+                [10.0, 50.0],
+            ];
+        }
+        d.loops
+            .push(shapes::new_poly(&first, true, OperationId::from_wire(1)).unwrap());
+        let p = &mut d.ops[0].p;
+        (p.tabs, p.w_leave) = (true, Some(0.3));
+        (p.tab_n, p.tab_w, p.tab_h) = (Some(4.0), Some(5.0), Some(2.0));
+        let o = generate(&d, Units::Metric).unwrap();
+        assert!(o.notes.iter().any(|n| n.code == NoteCode::WallLeaveNoRoom));
+        let mut wood = Wood::new(&d);
+        wood.cut(&d, &o);
+        let on = |left: bool| {
+            (o.tab_marks.iter())
+                .filter(|t| (t.mid[0] < 80.0) == left)
+                .collect::<Vec<_>>()
+        };
+        for tabs in [on(true), on(false)] {
+            assert_eq!(tabs.len(), 4, "{kind:?}");
+            for t in tabs {
+                let z = wood.at(t.mid[0], t.mid[1]);
+                assert!(z > -10.01, "{kind:?}: the tab at {:?} is cut to {z}", t.mid);
+            }
+        }
+    }
+}
+
+/// One hole that is too narrow for stock on its walls takes no finishing pass from the outline round it.
+#[test]
+fn a_narrow_hole_leaves_the_finishing_pass_of_the_outline() {
+    let mut d = job(
+        OpKind::Outside,
+        [130.0, 110.0, 12.0],
+        mill("flat", 6.0, 3.0, 22.0),
+        12.0,
+        &[[10.0, 10.0, 120.0, 95.0], [60.0, 50.0, 66.6, 70.0]],
+    );
+    d.ops[0].p.w_leave = Some(0.5);
+    let o = generate(&d, Units::Metric).unwrap();
+    // the tool's centre runs 3.5 mm off the outline in the depth passes and 3 mm off it in the finishing pass
+    let runs = |x: f64| {
+        o.moves
+            .iter()
+            .any(|m| m.from[0] == x && m.to[0] == x && m.to[2] < 0.0)
+    };
+    assert!(runs(6.5) && runs(7.0));
+    let worst = deepest(&d);
+    assert!(worst < 3.01, "{worst} mm at once");
+}
+
 /// A pass that ramped down leaves its floor sloping; the pass under it, which lifts over the tabs, would cut both at once.
 #[test]
 fn the_first_pass_with_tabs_after_a_ramp_takes_no_more_than_the_pass_depth() {
@@ -307,6 +415,29 @@ fn a_tab_that_would_fall_in_a_corner_moves_beside_it() {
     assert!(widths.iter().all(|w| *w > 4.5), "{widths:?}");
 }
 
+/// It does not move to where the cut round the next part runs, which would take it away.
+#[test]
+fn a_tab_never_moves_into_the_cut_round_the_next_part() {
+    let slats = [[12.0, 12.0, 13.2, 46.0], [20.2, 12.0, 21.4, 46.0]];
+    let mut d = job(
+        OpKind::Outside,
+        [70.0, 60.0, 12.0],
+        mill("flat", 6.0, 3.0, 0.0),
+        12.0,
+        &slats,
+    );
+    let p = &mut d.ops[0].p;
+    (p.tabs, p.tab_n, p.tab_w, p.tab_h) = (true, Some(1.0), Some(5.0), Some(2.0));
+    let o = generate(&d, Units::Metric).unwrap();
+    let mut wood = Wood::new(&d);
+    wood.cut(&d, &o);
+    assert_eq!(o.tab_marks.len(), 2);
+    for t in &o.tab_marks {
+        let z = wood.at(t.mid[0], t.mid[1]);
+        assert!(z > -10.01, "the tab at {:?} is cut to {z}", t.mid);
+    }
+}
+
 /// Trochoidal loops are for a slot as wide as the tool: the way down may not be a ramp along it.
 #[test]
 fn trochoidal_clearing_goes_down_round_its_first_loop() {
@@ -344,29 +475,38 @@ fn trochoidal_clearing_goes_down_round_its_first_loop() {
 /// and in the corners.
 #[test]
 fn a_wide_stepover_leaves_nothing_standing_between_the_rings() {
-    for stepover in [60.0, 80.0, 95.0] {
-        for troch in [false, true] {
-            let mut d = job(
-                OpKind::Pocket,
-                [90.0, 61.0, 12.0],
-                mill("flat", 10.0, 3.0, 0.0),
-                2.0,
-                &[[10.0, 10.0, 80.0, 51.0]],
-            );
-            d.tools[0].so = stepover;
-            d.ops[0].p.troch = troch;
-            let o = generate(&d, Units::Metric).unwrap();
-            let mut wood = Wood::new(&d);
-            wood.cut(&d, &o);
-            // away from the corners, which are as round as the tool
-            for x in (0..=700).map(|k| 10.2 + k as f64 * 0.0994) {
-                for y in (0..=400).map(|k| 10.2 + k as f64 * 0.1015) {
-                    let corner = (x - x.clamp(15.0, 75.0)).hypot(y - y.clamp(15.0, 46.0)) > 4.8;
-                    assert!(
-                        corner || wood.at(x, y) < -1.99,
-                        "{stepover} %: {x:.1}, {y:.1} stands"
-                    );
-                }
+    // the pocket's height, the stepover, loops or not, and what the depth passes leave on the walls
+    for (high, stepover, troch, leave) in [
+        (41.0, 60.0, false, None),
+        (41.0, 80.0, false, None),
+        (41.0, 95.0, false, None),
+        (41.0, 60.0, true, None),
+        (41.0, 95.0, true, None),
+        (39.0, 80.0, false, Some(1.0)),
+        (41.0, 80.0, false, Some(2.0)),
+        (37.0, 80.0, false, Some(0.5)),
+    ] {
+        let mut d = job(
+            OpKind::Pocket,
+            [90.0, 61.0, 12.0],
+            mill("flat", 10.0, 3.0, 0.0),
+            2.0,
+            &[[10.0, 10.0, 80.0, 10.0 + high]],
+        );
+        d.tools[0].so = stepover;
+        d.ops[0].p.troch = troch;
+        d.ops[0].p.w_leave = leave;
+        let o = generate(&d, Units::Metric).unwrap();
+        let mut wood = Wood::new(&d);
+        wood.cut(&d, &o);
+        // away from the corners, which are as round as the tool
+        for x in (0..=700).map(|k| 10.2 + k as f64 * 0.0994) {
+            for y in (0..=400).map(|k| 10.2 + k as f64 * (high - 0.4) / 400.0) {
+                let (cx, cy) = (x.clamp(15.0, 75.0), y.clamp(15.0, 5.0 + high));
+                assert!(
+                    (x - cx).hypot(y - cy) > 4.8 || wood.at(x, y) < -1.99,
+                    "{stepover} %, {leave:?} on the walls: {x:.1}, {y:.1} stands"
+                );
             }
         }
     }
@@ -399,6 +539,68 @@ fn shapes_that_share_an_edge_are_filled_all_the_same() {
     };
     let (one, both) = (fill(&boxes[..1]), fill(&boxes));
     assert!(both > 1.7 * one, "{one} mm for one box, {both} mm for two");
+}
+
+/// With one file per operation, a pocket that ends with its *Corners* tool leaves that one in the spindle.
+#[test]
+fn the_next_file_asks_for_the_tool_that_is_not_in_the_spindle() {
+    let main = mill("flat", 6.0, 3.0, 0.0);
+    let mut d = job(
+        OpKind::Pocket,
+        [100.0, 60.0, 12.0],
+        main.clone(),
+        3.0,
+        &[[10.0, 10.0, 40.0, 40.0]],
+    );
+    let small = mill("flat", 2.0, 1.0, 0.0);
+    d.ops[0].p.rest = Some(small.id.clone());
+    d.tools.push(small);
+    add(&mut d, 2, OpKind::Outside, main, 3.0);
+    d.loops.push(shapes::new_rect(
+        [60.0, 10.0],
+        [80.0, 40.0],
+        0.0,
+        OperationId::from_wire(2),
+    ));
+    let files = generate_files(&d, Units::Metric, Split::PerOperation).unwrap();
+    let before = files[1]
+        .out
+        .lines
+        .iter()
+        .find(|l| l.contains("Before you start"))
+        .unwrap();
+    assert!(before.contains("change to 6"), "{before}");
+}
+
+/// Where the operator runs the spindle, a change from a cutter to a pen asks them to stop it.
+#[test]
+fn a_change_to_a_pen_asks_to_stop_a_spindle_run_by_hand() {
+    let mut d = job(
+        OpKind::Pocket,
+        [60.0, 60.0, 12.0],
+        mill("flat", 6.0, 3.0, 0.0),
+        3.0,
+        &[[10.0, 10.0, 30.0, 30.0]],
+    );
+    post(&mut d, Dialect::Marlin);
+    add(&mut d, 2, OpKind::Draw, mill("pen", 0.5, 1.0, 0.0), 0.1);
+    d.loops.push(shapes::new_rect(
+        [35.0, 35.0],
+        [50.0, 50.0],
+        0.0,
+        OperationId::from_wire(2),
+    ));
+    let o = generate(&d, Units::Metric).unwrap();
+    let change = o.lines.iter().find(|l| l.contains("to the pen")).unwrap();
+    assert!(change.contains("Stop the spindle"), "{change}");
+    // and the summary at the top counts it as the tool change it is
+    let rows = patiocnc_core::summary::describe(&d, &o, Units::Metric, false);
+    assert!(
+        rows.iter()
+            .any(|r| r.text.contains("pauses 1 time for you to change the tool")),
+        "{:?}",
+        rows.iter().map(|r| &r.text).collect::<Vec<_>>()
+    );
 }
 
 /// Marlin reads `P2` or `S2` after `M0`, a space between them or not, as how long to wait, and goes on by itself.

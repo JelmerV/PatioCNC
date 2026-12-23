@@ -116,10 +116,19 @@ impl OpCtx {
 }
 
 /// With a stepover of more than half the tool, a ring and the `next` one inside it leave something standing between them: in the
-/// middle, where no further ring fits, and in sharp corners. The tool (radius `r`) goes once round each such place, as rings of
-/// generation `gen`.
-fn between_rings(jb: &mut Vec<Job>, ring: &[Path], next: &[Path], step: f64, r: f64, gen: usize) {
-    if step <= r {
+/// middle, where no further ring fits, and in sharp corners. The tool goes once round each such place, as rings of generation `gen`.
+/// `wall`: how far the first ring stays off the walls. Where that is less than the tool's radius (the upper passes of a cone, a shallow
+/// ball) the floor is not flat between any two rings, and nothing is added.
+fn between_rings(
+    c: &OpCtx,
+    jb: &mut Vec<Job>,
+    ring: &[Path],
+    next: &[Path],
+    wall: f64,
+    gen: usize,
+) {
+    let r = c.dia / 2.0 * S;
+    if c.dia * c.so / 100.0 * S <= r || wall < 0.999 * r {
         return;
     }
     let left = clip::boolean(
@@ -245,7 +254,7 @@ pub(super) fn mk_jobs_cancel(
                         }
                         gen += 1;
                         let next = off_lean(&ring, -st2);
-                        between_rings(&mut jb, &ring, &next, st2, r, gen);
+                        between_rings(c, &mut jb, &ring, &next, r, gen);
                         ring = next;
                     }
                     return Ok(jb);
@@ -303,7 +312,7 @@ pub(super) fn mk_jobs_cancel(
                 // offsets slow down (`off_lean`)
                 let next = off_lean(&cur, -st2);
                 gen += 1;
-                between_rings(&mut jb, &cur, &next, st2, r, gen);
+                between_rings(c, &mut jb, &cur, &next, r, gen);
                 cur = next;
             }
         }
@@ -422,9 +431,17 @@ pub(super) fn assign_manual_tabs(
 /// With a finishing pass, the tabs are placed on its to-size paths (the outline of the part) and the depth passes put theirs where those are.
 /// Spaced along each path of its own, from a start of its own, the finishing pass's tabs could fall between those of the depth passes and
 /// cut through every one they left, while the depth passes had already cut through its own; and a depth-pass path (offset by the stock
-/// left on the walls) can be too short for a tab where the to-size path holds one. A depth-pass path no tab is near gets none. Runs before
-/// the depth passes; manual tabs are already in place on both.
-pub(super) fn tabs_on_size(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], fin: &mut [Job]) {
+/// left on the walls) can be too short for a tab where the to-size path holds one. A depth-pass path no tab is near gets none. The first
+/// `sized` of the depth passes' `jobs` cut to size themselves (narrow parts, no finishing pass goes there) and get tabs of their own. Runs
+/// before the depth passes; manual tabs are already in place on both.
+pub(super) fn tabs_on_size(
+    b: &mut PathBuilder,
+    c: &OpCtx,
+    region: &[Path],
+    jobs: &mut [Job],
+    sized: usize,
+    fin: &mut [Job],
+) {
     if !c.tabs_on || fin.is_empty() {
         return;
     }
@@ -437,12 +454,17 @@ pub(super) fn tabs_on_size(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], fin
         }
         placed = true;
         let pts = path_f(&j.p, c.rev, j.closed);
-        d_tabs::resolve_intervals(b, &s, &mut j.iv, &pts);
+        d_tabs::resolve_intervals(b, &s, &mut j.iv, &pts, region);
     }
     if !placed {
         return;
     }
     let mids: Vec<[f64; 2]> = b.marks[first..].iter().map(|m| m.mid).collect();
+    let (sized, jobs) = jobs.split_at_mut(sized.min(jobs.len()));
+    for j in sized.iter_mut().filter(|j| j.iv.is_none() && j.closed) {
+        let pts = path_f(&j.p, c.rev, j.closed);
+        d_tabs::resolve_intervals(b, &s, &mut j.iv, &pts, region);
+    }
     // the depth passes run at most 2 mm (the stock left on the walls) outside the finishing pass
     d_tabs::assign_manual(
         c.dia,
@@ -613,7 +635,7 @@ pub(super) fn cut(
                 .map(|i| i + 1)
                 .unwrap_or(0) as u32;
         let tiv = if dressup::tabs_due(job.role, job.closed, z, &s) {
-            d_tabs::resolve_intervals(b, &s, &mut iv, &pts)
+            d_tabs::resolve_intervals(b, &s, &mut iv, &pts, region)
         } else {
             None
         };

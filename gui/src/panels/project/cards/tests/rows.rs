@@ -72,6 +72,11 @@ pub(super) fn draw(ctx: &egui::Context, p: &OpParams, tools: &[Tool], adv: bool)
     draw_with_count(ctx, p, tools, adv, 1)
 }
 
+/// The board the cards are drawn for: the stock, and the sheet a plug was put on.
+fn board() -> patiocnc_core::model::Stock {
+    patiocnc_core::shapes::blank_project().data.stock
+}
+
 fn draw_with_count(
     ctx: &egui::Context,
     p: &OpParams,
@@ -79,7 +84,24 @@ fn draw_with_count(
     adv: bool,
     count: usize,
 ) -> Drawn {
-    let stock = patiocnc_core::shapes::blank_project().data.stock;
+    draw_on(ctx, p, tools, adv, count, &board())
+}
+
+fn draw_on(
+    ctx: &egui::Context,
+    p: &OpParams,
+    tools: &[Tool],
+    adv: bool,
+    count: usize,
+    stock: &patiocnc_core::model::Stock,
+) -> Drawn {
+    let sheets: Vec<super::super::CardSheet> = (p.sheet.iter())
+        .map(|&id| super::super::CardSheet {
+            id,
+            name: "Plug".into(),
+            stock,
+        })
+        .collect();
     let mut o = Operation {
         id: patiocnc_core::ids::OperationId::from_wire(7).unwrap(),
         name: String::new(),
@@ -103,7 +125,8 @@ fn draw_with_count(
         job_tools: &[],
         machine_now: None,
         cut_mat: "",
-        main_stock: &stock,
+        main_stock: stock,
+        sheets: &sheets,
         stock_t: stock.t,
         model_h: None,
         held_tabs: 0,
@@ -319,30 +342,38 @@ fn the_advanced_switch_counts_the_options_on_and_shows_them_in_their_section() {
 }
 
 #[test]
-fn a_plug_on_its_own_piece_measures_its_depth_against_the_piece() {
-    let stock = patiocnc_core::shapes::blank_project().data.stock;
+fn a_plug_on_its_own_sheet_measures_its_depth_against_that_sheet() {
+    let stock = board();
+    let mut d = patiocnc_core::shapes::blank_project().data;
     let mut p = patiocnc_core::shapes::default_op_params("v60");
     p.kind = OpKind::Plug;
-    p.piece = Some(patiocnc_core::model::PlugPiece {
-        t: stock.t - 6.0,
-        ..patiocnc_core::pieces::default_piece(&stock)
-    });
     p.depth = stock.t - 4.0;
+    d.ops.push(Operation {
+        id: patiocnc_core::ids::OperationId::from_wire(7).unwrap(),
+        name: String::new(),
+        p,
+    });
+    crate::audit::own_sheet(&mut d, 0, [stock.w, stock.h, stock.t - 6.0]);
     let tools: Vec<Tool> = serde_json::from_value(fixture()["tools"].clone()).unwrap();
     let ctx = crate::fields::number::tests::styled(11.0 * 96.0 / 72.0);
-    let d = draw(&ctx, &p, &tools, false);
-    let has = |w: &str| d.text.iter().any(|t| t.contains(w));
-    assert!(has("cuts through"), "{:?}", d.text);
-    assert!(has("more than the stock thickness"), "{:?}", d.text);
-    // without the piece, the same depth stays inside the main stock
-    p.piece = None;
-    let d = draw(&ctx, &p, &tools, false);
-    let has = |w: &str| d.text.iter().any(|t| t.contains(w));
-    assert!(
-        !has("cuts through") && !has("more than the stock thickness"),
-        "{:?}",
-        d.text
-    );
+    // as the panel hands it to the card
+    let texts = |d: &patiocnc_core::ProjectData| {
+        let o = &d.ops[0];
+        let on = patiocnc_core::model::Stock {
+            t: patiocnc_core::sheets::cut_thickness(d, o),
+            ..stock.clone()
+        };
+        draw_on(&ctx, &o.p, &tools, false, 1, &on).text
+    };
+    let has = |text: &[String], w: &str| text.iter().any(|t| t.contains(w));
+    let text = texts(&d);
+    assert!(has(&text, "cuts through"), "{text:?}");
+    assert!(has(&text, "more than the stock thickness"), "{text:?}");
+    // beside the pocket, the same depth stays inside the main stock
+    d.ops[0].p.sheet = None;
+    let text = texts(&d);
+    assert!(!has(&text, "cuts through"), "{text:?}");
+    assert!(!has(&text, "more than the stock thickness"), "{text:?}");
 }
 
 #[test]

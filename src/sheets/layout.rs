@@ -1,18 +1,42 @@
 //! Where the sheets lie: room for a new one, and keeping them apart when one grows or goes. Sheets are never dragged by hand.
 //!
 //! What moves with a sheet are [`Parcels`]: the drawn things that lie on it, each with what must stay with it (the originals of one live
-//! array, the letters of a text, a linked offset and its source, a plug and its blank). Everything moves by whole millimetres, so what is cut does not change.
+//! array, the letters of a text, a linked offset and its source). Everything moves by whole millimetres, so what is cut does not change.
 //! The copies of a live array follow their originals: when those are on another sheet, the copies stay behind (`Effects` says so).
 use std::collections::HashMap;
 
-use super::{all, check, sized, um, Places, SheetError, MAX_MM, MAX_SHEETS};
+use super::{all, check, plugs, sized, um, Places, SheetError, MAX_MM, MAX_SHEETS};
 use crate::generators::relief;
-use crate::ids::ObjectId;
-use crate::model::{Generated, ProjectData, Sheet, Stock};
+use crate::ids::{self, ObjectId, OperationId};
+use crate::model::{Clamp, Generated, Operation, PartInstance, ProjectData, Sheet, Stock};
+use crate::nesting::Defs;
 use crate::parts;
-use crate::pieces::is_piece_op;
 use crate::shapes::linked::Feature;
 use crate::shapes::{self, tile_fill::Pattern};
+
+/// Adds a sheet of `stock` with its corner at `at`. Nothing is changed when it is refused.
+pub(crate) fn add(
+    d: &mut ProjectData,
+    stock: Stock,
+    at: [f64; 2],
+    clamps: Option<Vec<Clamp>>,
+) -> Result<ObjectId, SheetError> {
+    let mut sheet = Sheet {
+        id: ObjectId::NONE,
+        x: at[0],
+        y: at[1],
+        stock,
+        clamps,
+    };
+    d.sheets.push(sheet.clone());
+    let checked = check(&d.stock, &d.sheets);
+    d.sheets.pop();
+    checked?;
+    sheet.id = ids::fresh(d);
+    let id = sheet.id;
+    d.sheets.push(sheet);
+    Ok(id)
+}
 
 /// Free room kept between sheets, and round a new sheet to every drawn shape, mm.
 pub const GAP_MM: f64 = 50.0;
@@ -30,16 +54,24 @@ fn join(a: Box4, b: Box4) -> Box4 {
     ]
 }
 
-fn blank_box(o: &crate::model::Operation, main: &Stock) -> Option<Box4> {
-    let p =
-        o.p.piece
-            .as_ref()
-            .filter(|_| is_piece_op(o))?
-            .effective(main);
-    Some([p.x, p.y, p.x + p.w, p.y + p.h])
+/// The sheet an inlay's plug was put on, which its shapes go along with.
+fn plug_box(d: &ProjectData, o: &Operation) -> Option<Box4> {
+    plugs::of_plug(d, o).map(|s| s.rect())
 }
 
-fn relief_box(d: &ProjectData) -> Option<Box4> {
+/// The box round placed group `i`. A plug in it that was put on another sheet is left out: it stays there wherever the group goes.
+fn group_box(d: &ProjectData, i: &PartInstance, away: &[OperationId]) -> Option<Box4> {
+    if away.is_empty() {
+        return parts::part_bbox(d, i);
+    }
+    let mut own = d.clone();
+    for p in &mut own.parts {
+        p.loops.retain(|l| !l.ops.iter().any(|o| away.contains(o)));
+    }
+    parts::part_bbox(&own, i).or_else(|| parts::part_bbox(d, i))
+}
+
+pub(crate) fn relief_box(d: &ProjectData) -> Option<Box4> {
     d.relief.as_ref().map(|r| {
         let (w, h) = r.size();
         [r.x, r.y, r.x + w, r.y + h]
@@ -53,7 +85,6 @@ fn drawn(d: &ProjectData) -> Vec<Box4> {
     (d.loops.iter().filter_map(shapes::bbox))
         .chain(copies.iter().filter_map(|c| shapes::bbox(&c.shape)))
         .chain(groups.iter().filter_map(|(i, _)| parts::part_bbox(d, i)))
-        .chain(d.ops.iter().filter_map(|o| blank_box(o, &d.stock)))
         .chain(relief_box(d))
         .collect()
 }
@@ -91,6 +122,20 @@ pub(crate) fn room_for(d: &ProjectData, w: f64, h: f64) -> Result<[f64; 2], Shee
     Ok([x, y])
 }
 
+/// Whether a sheet of `stock` at `at` would touch no other sheet and no shape but those operation `op` cuts.
+pub(crate) fn free(d: &ProjectData, op: OperationId, at: [f64; 2], stock: &Stock) -> bool {
+    let r = [at[0], at[1], at[0] + stock.w, at[1] + stock.h];
+    let meets = |b: Box4| b[0] < r[2] && b[2] > r[0] && b[1] < r[3] && b[3] > r[1];
+    let cut = crate::expand::for_cutting(d);
+    let shapes = (cut.as_ref().loops.iter().chain(&d.loops))
+        .filter(|l| !l.uses_operation(op))
+        .filter_map(shapes::bbox);
+    !((all(d).iter().map(|s| s.rect()))
+        .chain(shapes)
+        .chain(relief_box(d))
+        .any(meets))
+}
+
 /// The things of the drawing, in groups that move together.
 struct Parcels {
     /// For each thing, in the order of [`Parcels::boxes`], the parcel it is in.
@@ -99,10 +144,10 @@ struct Parcels {
     boxes: Vec<Option<Box4>>,
 }
 
-/// The places of a project's things in one list: shapes, placed groups, operations (their blanks), the relief, the backdrop.
+/// The places of a project's things in one list: shapes, placed groups, operations (the sheets of their plugs), the relief, the backdrop.
 struct Index {
     instances: usize,
-    blanks: usize,
+    plugs: usize,
     relief: usize,
     backdrop: usize,
 }
@@ -110,11 +155,11 @@ struct Index {
 impl Index {
     fn of(d: &ProjectData) -> Self {
         let instances = d.loops.len();
-        let blanks = instances + d.instances.len();
-        let relief = blanks + d.ops.len();
+        let plugs = instances + d.instances.len();
+        let relief = plugs + d.ops.len();
         Self {
             instances,
-            blanks,
+            plugs,
             relief,
             backdrop: relief + 1,
         }
@@ -153,23 +198,12 @@ impl Parcels {
                 .map(|(i, _)| at.instances + i);
             tie(&mut root, shapes.chain(placed));
         }
-        for (k, o) in d.ops.iter().enumerate().filter(|(_, o)| is_piece_op(o)) {
-            let holding = parts::holding(d, |l| d.op_cuts(o, l));
-            let loose = (d.loops.iter().enumerate())
-                .filter(|(_, l)| d.op_cuts(o, l))
-                .map(|(i, _)| i);
-            let placed = (d.instances.iter().enumerate())
-                .filter(|(_, i)| holding.contains(&i.part))
-                .map(|(i, _)| at.instances + i);
-            let plugs = loose.chain(placed);
-            tie(&mut root, plugs.chain([at.blanks + k]));
-        }
         let by_id: HashMap<ObjectId, usize> =
             d.loops.iter().enumerate().map(|(i, l)| (l.id, i)).collect();
         for g in (d.groups.iter()).filter(|g| g.linked.is_some() || g.text.is_some()) {
             let sources: Vec<ObjectId> = match &g.linked {
-                // the letters of a text; a plug beside its pocket keeps its distance as a setting, which `shift` corrects, and one on
-                // a blank goes with that
+                // the letters of a text; a plug beside its pocket keeps its distance as a setting, which `shift` corrects, and one
+                // that was put on a sheet its place there
                 None | Some(Feature::InlayPlug { .. }) => vec![],
                 // a motif may be drawn anywhere: only its own outlines stay together
                 Some(Feature::Tile { fill }) => {
@@ -193,9 +227,14 @@ impl Parcels {
             let sources = sources.iter().filter_map(|s| by_id.get(s).copied());
             tie(&mut root, made.chain(sources));
         }
+        let away: Vec<OperationId> = (d.ops.iter())
+            .filter(|o| plugs::of_plug(d, o).is_some())
+            .filter(|o| plugs::group_with(d, o.id).is_some())
+            .map(|o| o.id)
+            .collect();
         let mut boxes: Vec<Option<Box4>> = (d.loops.iter().map(shapes::bbox))
-            .chain(d.instances.iter().map(|i| parts::part_bbox(d, i)))
-            .chain(d.ops.iter().map(|o| blank_box(o, &d.stock)))
+            .chain(d.instances.iter().map(|i| group_box(d, i, &away)))
+            .chain(d.ops.iter().map(|o| plug_box(d, o)))
             .chain([relief_box(d)])
             .chain([(d.backdrop.as_ref()).map(|b| [b.x, b.y, b.x + b.w, b.y + b.w * b.aspect])])
             .collect();
@@ -251,8 +290,16 @@ fn shift(d: &mut ProjectData, moves: &[[f64; 2]]) {
         })
         .map(|g| g.id)
         .collect();
-    let blanks: HashMap<_, _> =
-        (d.ops.iter().filter(|o| is_piece_op(o)).map(|o| (o.id, ()))).collect();
+    // a plug in a group goes with its sheet, not with the group
+    let in_groups: Vec<(OperationId, [f64; 2])> = (d.ops.iter().enumerate())
+        .filter(|(_, o)| plugs::of_plug(d, o).is_some())
+        .filter_map(|(k, o)| {
+            let (_, place) = plugs::group_with(d, o.id)?;
+            let i = holding(d, place.part)?;
+            let (sheet, group) = (of(at.plugs + k), of(at.instances + i));
+            Some((o.id, [sheet[0] - group[0], sheet[1] - group[1]]))
+        })
+        .collect();
     for (i, l) in d.loops.iter_mut().enumerate() {
         let [x, y] = of(i);
         if [x, y] != zero {
@@ -264,12 +311,8 @@ fn shift(d: &mut ProjectData, moves: &[[f64; 2]]) {
         i.x += x;
         i.y += y;
     }
-    for (k, o) in d.ops.iter_mut().enumerate() {
-        if let Some(p) = &mut o.p.piece {
-            let [x, y] = of(at.blanks + k);
-            p.x += x;
-            p.y += y;
-        }
+    for (op, by) in in_groups {
+        plugs::move_in_group(d, op, by);
     }
     if let Some(r) = &mut d.relief {
         r.x += relief_by[0];
@@ -302,7 +345,7 @@ fn shift(d: &mut ProjectData, moves: &[[f64; 2]]) {
                 sources,
                 center_mm,
                 ..
-            }) if !blanks.contains_key(plug) => {
+            }) if !(d.ops.iter()).any(|o| o.id == *plug && o.p.sheet.is_some()) => {
                 let [px, py] = (sources.first())
                     .and_then(|s| by_id.get(s).copied())
                     .unwrap_or(zero);
@@ -317,6 +360,12 @@ fn shift(d: &mut ProjectData, moves: &[[f64; 2]]) {
             r.inputs = relief::inputs(loops, r);
         }
     }
+}
+
+/// The place in the list of the one placed group that holds definition `part`, itself or in a group inside it.
+fn holding(d: &ProjectData, part: ObjectId) -> Option<usize> {
+    let defs = Defs::new(d);
+    (d.instances.iter()).position(|top| defs.levels(top).iter().any(|l| l.part.id == part))
 }
 
 /// Moves the whole drawing, sheets 2 and up included.
@@ -417,11 +466,19 @@ pub(crate) fn remove(d: &mut ProjectData, k: usize) -> Result<(), SheetError> {
     if k > d.sheets.len() {
         return Err(SheetError::Missing);
     }
+    let gone = all(d).get(k).map_or(ObjectId::NONE, |s| s.id);
+    for op in (d.ops.iter().filter(|o| o.p.sheet == Some(gone)))
+        .map(|o| o.id)
+        .collect::<Vec<_>>()
+    {
+        shapes::linked::leave_sheet(d, op);
+    }
     if k > 0 {
         d.sheets.remove(k - 1);
         return Ok(());
     }
     let Sheet {
+        id,
         x,
         y,
         stock,
@@ -429,6 +486,10 @@ pub(crate) fn remove(d: &mut ProjectData, k: usize) -> Result<(), SheetError> {
         ..
     } = d.sheets.remove(0);
     d.stock = stock;
+    // the one that takes the first place has no id of its own any more
+    for o in d.ops.iter_mut().filter(|o| o.p.sheet == Some(id)) {
+        o.p.sheet = Some(ObjectId::NONE);
+    }
     if let Some(own) = clamps {
         let shared = std::mem::replace(&mut d.clamps, own);
         for s in &mut d.sheets {

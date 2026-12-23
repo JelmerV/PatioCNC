@@ -549,7 +549,10 @@ fn diamond_sign_keeps_linked_offsets_tile_and_circular_plug_editable() {
     let plug_bounds = |d: &ProjectData| {
         shapes::bbox_many(d.loops.iter().filter(|l| l.grp == Some(plug_group))).unwrap()
     };
-    close(plug_bounds(d), [278.0, 12.0, 356.0, 90.0]);
+    // in the middle of their own sheet
+    let on = [d.sheets[0].x + 57.0, d.sheets[0].y + 51.0];
+    let about = |r: f64| [on[0] - r, on[1] - r, on[0] + r, on[1] + r];
+    close(plug_bounds(d), about(39.0));
     let original_tile = tile.resolve(d).unwrap();
 
     let mut source = d.loops.iter().find(|l| l.id == medallion).unwrap().clone();
@@ -564,7 +567,7 @@ fn diamond_sign_keeps_linked_offsets_tile_and_circular_plug_editable() {
     .unwrap();
     let d = doc.data();
     close(bounds(d, tile.keep_outs[0]), [79.0, 34.0, 171.0, 126.0]);
-    close(plug_bounds(d), [277.0, 11.0, 357.0, 91.0]);
+    close(plug_bounds(d), about(40.0));
     assert_ne!(tile.resolve(d).unwrap(), original_tile);
     assert!(d
         .loops

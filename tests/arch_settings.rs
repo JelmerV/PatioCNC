@@ -11,8 +11,8 @@ use patiocnc_core::ids::LayerId;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{
-    CustomFeeds, Hatch, OpParams, Operation, PartDef, PartInstance, PartTabPt, PlugPiece,
-    ProjectData, ProjectFile, TabPt,
+    CustomFeeds, Hatch, OpParams, Operation, PartDef, PartInstance, PartTabPt, ProjectData,
+    ProjectFile, TabPt,
 };
 use patiocnc_core::op_presets::{self, Preset, Status};
 use patiocnc_core::opkind::{self, OpKind, Setting};
@@ -81,18 +81,7 @@ fn with_foreign_settings(p: &mut OpParams, tool2: &str) {
     p.flat_cusp = Some(0.05);
     p.tool2 = Some(tool2.into());
     p.fit = Some(0.1);
-    p.piece = Some(PlugPiece {
-        x: 300.0,
-        y: 0.0,
-        w: 50.0,
-        h: 50.0,
-        t: 6.0,
-        mat: "wood".into(),
-        zr: "ll".into(),
-        zm: "top".into(),
-        zh: 0.0,
-        same: false,
-    });
+    p.sheet = Some(ObjectId::from_wire(9));
     p.d_man = true;
     p.r_off = true;
     p.f_off = true;
@@ -230,7 +219,7 @@ fn settings_of_other_kinds_do_not_reach_a_profiles_gcode() {
         }),
         ("tool2", |p, a| p.tool2 = a.tool2.clone()),
         ("fit", |p, a| p.fit = a.fit),
-        ("piece", |p, a| p.piece = a.piece.clone()),
+        ("sheet", |p, a| p.sheet = a.sheet),
         ("relief", |p, a| {
             (p.d_man, p.r_off, p.f_off, p.r_leave, p.r_so, p.f_so, p.d_so) =
                 (a.d_man, a.r_off, a.f_off, a.r_leave, a.r_so, a.f_so, a.d_so);
@@ -281,18 +270,7 @@ fn preset_project() -> (ProjectData, OperationId) {
     o.p.pause = Some("Flip".into());
     o.p.layers = vec![LayerId::FIRST];
     o.p.preset = Some("Old".into());
-    o.p.piece = Some(PlugPiece {
-        x: 0.0,
-        y: 0.0,
-        w: 1.0,
-        h: 1.0,
-        t: 1.0,
-        mat: "wood".into(),
-        zr: "ll".into(),
-        zm: "top".into(),
-        zh: 0.0,
-        same: false,
-    });
+    o.p.sheet = Some(ObjectId::from_wire(9));
     (d, id)
 }
 
@@ -305,7 +283,7 @@ fn a_preset_captures_everything_but_the_projects_own_settings() {
     let mut want = op.p.clone();
     (
         want.tab_pts,
-        want.piece,
+        want.sheet,
         want.surf,
         want.pause,
         want.preset,
@@ -454,10 +432,10 @@ fn reapplying_a_preset_keeps_the_projects_settings_and_name_and_puts_the_kind_ba
     assert_eq!(o.p.kind, kept.p.kind, "the kind is a preset setting");
     assert_eq!((o.p.depth, o.p.adaptive), (kept.p.depth, kept.p.adaptive));
     assert_eq!(
-        (&o.p.tab_pts, &o.p.piece, o.p.surf, &o.p.pause, &o.p.layers),
+        (&o.p.tab_pts, &o.p.sheet, o.p.surf, &o.p.pause, &o.p.layers),
         (
             &kept.p.tab_pts,
-            &kept.p.piece,
+            &kept.p.sheet,
             kept.p.surf,
             &kept.p.pause,
             &kept.p.layers
@@ -489,7 +467,7 @@ fn preset_status_ignores_the_projects_own_settings_and_names_the_rest() {
     o.p.tab_pts = None;
     o.p.layers = vec![LayerId::from_wire(3)];
     o.p.surf = false;
-    o.p.piece = None;
+    o.p.sheet = None;
     let o = o.clone();
     assert_eq!(
         op_presets::status(&o, &presets, &d),
@@ -535,14 +513,12 @@ fn a_new_operation_inherits_the_last_ones_settings_but_not_its_project_links() {
         (o.p.depth, o.p.tool.clone(), o.p.tabs),
         (last.p.depth, last.p.tool.clone(), last.p.tabs)
     );
-    // characterization: current behaviour, see `shapes::add_operation`, which clears pause, preset and layers only: the
-    // inherited manual tabs name shapes the new operation does not cut, so the next fix-up empties them, and the plug piece and
-    // surfacing flag come along.
+    // characterization: current behaviour, see `shapes::add_operation`, which clears pause, preset, layers and the plug's sheet only: the
+    // inherited manual tabs name shapes the new operation does not cut, so the next fix-up empties them, and the
+    // surfacing flag comes along.
     assert_eq!(o.p.tab_pts, last.p.tab_pts);
-    assert_eq!(
-        (o.p.piece.clone(), o.p.surf),
-        (last.p.piece.clone(), last.p.surf)
-    );
+    assert_eq!(o.p.surf, last.p.surf);
+    assert_eq!((o.p.sheet, last.p.sheet.is_some()), (None, true));
     shapes::repair_refs(&mut d);
     assert_eq!(d.ops.last().unwrap().p.tab_pts.as_deref(), Some(&[][..]));
     // the operations that already cut the selection are reported

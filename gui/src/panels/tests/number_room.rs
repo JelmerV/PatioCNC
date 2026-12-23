@@ -9,7 +9,7 @@ use crate::app::{App, Mode, Step, ToolWin};
 use crate::fields::number::tests::styled;
 use crate::widgets::number::{drawn, TEXT_PAD};
 use eframe::egui::{self, Pos2, Rect};
-use patiocnc_core::opkind::OpKind;
+use patiocnc_core::opkind::{self, OpKind};
 use std::collections::BTreeMap;
 
 /// (name, inches, fractions, decimals in millimetres, the text scales drawn: the longest texts also at 1.5)
@@ -46,7 +46,7 @@ const CARD_TOOLS: [(OpKind, &str); 5] = [
     (OpKind::Draw, "pen"),
 ];
 
-/// Every operation kind with all its options on, Advanced open; a plug is cut from a piece of its own.
+/// Every operation kind with all its options on, Advanced open; a plug is cut from a sheet of its own.
 fn card(a: &mut App, kind: OpKind) {
     a.ui.step = Step::Operations;
     a.ui.show_op_advanced = true;
@@ -85,19 +85,9 @@ fn card(a: &mut App, kind: OpKind) {
             so: Some(30.0),
         });
         p.custom2 = p.custom.clone();
-        // (only a plug uses it)
-        p.piece = Some(patiocnc_core::model::PlugPiece {
-            x: -327.8,
-            y: 20.0,
-            w: 120.0,
-            h: 80.0,
-            t: 12.0,
-            mat: "wood".into(),
-            zr: "ll".into(),
-            zm: "top".into(),
-            zh: 0.0,
-            same: false,
-        });
+        if opkind::shows(kind, opkind::Setting::Sheet, &d.ops[0].p) {
+            crate::audit::own_sheet(d, 0, [1120.5, 80.0, 12.0]);
+        }
     });
     a.after_doc_edit();
 }

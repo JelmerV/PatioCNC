@@ -208,26 +208,15 @@ fn the_fluted_column_is_clean_in_every_variant() {
 }
 
 #[test]
-fn a_plug_on_its_own_piece_is_clean() {
+fn a_plug_on_another_sheet_is_clean() {
+    use patiocnc_core::opkind::OpKind;
+    use patiocnc_core::sheets::{plug_stock, PlugPlace};
     let mut d = inlay();
-    let k = d
-        .ops
-        .iter()
-        .position(|o| o.p.kind == patiocnc_core::opkind::OpKind::Plug)
-        .unwrap();
-    d.ops[k].p.piece = Some(patiocnc_core::model::PlugPiece {
-        x: 0.0,
-        y: 0.0,
-        w: 100.0,
-        h: 100.0,
-        t: 12.0,
-        mat: "wood".into(),
-        zr: "ll".into(),
-        zm: "top".into(),
-        zh: 0.0,
-        same: false,
-    });
-    for part in patiocnc_core::pieces::generate_parts(&d, Units::Metric).unwrap() {
+    let id = |kind| d.ops.iter().find(|o| o.p.kind == kind).unwrap().id;
+    let (pocket, plug) = (id(OpKind::Inlay), id(OpKind::Plug));
+    let board = PlugPlace::New(plug_stock(&d.stock));
+    patiocnc_core::shapes::put_plug_on_sheet(&mut d, pocket, plug, &board).unwrap();
+    for part in patiocnc_core::sheets::generate(&d, Units::Metric).unwrap() {
         let t = trace(&part.out.lines);
         assert!(t.hazards.is_empty(), "{:?}", t.hazards);
     }

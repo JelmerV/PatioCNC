@@ -2,11 +2,20 @@
 //! refused, and a project whose plug would not fit makes no program.
 use super::super::group_order::Rng;
 use super::*;
-use patiocnc_core::commands::project::put_plug_on_piece;
+use patiocnc_core::commands::project::put_plug_on_sheet;
 use patiocnc_core::nesting;
-use patiocnc_core::pieces::default_piece;
+use patiocnc_core::sheets::{plug_stock, PlugPlace};
 
-/// Two pockets without any symmetry, and their plug on a blank or beside them.
+/// A new sheet for the plug, or beside its pocket.
+fn plug_place(d: &ProjectData, on_sheet: bool) -> PlugPlace {
+    if on_sheet {
+        PlugPlace::New(plug_stock(&d.stock))
+    } else {
+        PlugPlace::BesidePocket
+    }
+}
+
+/// Two pockets without any symmetry, and their plug on a sheet of its own or beside them.
 fn odd_inlay(blank: bool, by_layer: bool) -> ProjectData {
     let mut d = inlay(blank, by_layer);
     for l in d.loops.iter_mut().filter(|l| ids(&[1, 5]).contains(&l.id)) {
@@ -163,27 +172,17 @@ fn nest(doc: &mut Document) -> ObjectId {
 }
 
 #[test]
-fn the_plug_goes_to_a_separate_piece_and_back_in_a_group_as_on_the_drawing() {
+fn the_plug_goes_to_a_sheet_and_back_in_a_group_as_on_the_drawing() {
     for by_layer in [false, true] {
         for blank in [true, false] {
             let d = odd_inlay(blank, by_layer);
             let (pocket, plug) = (d.ops[1].id, d.ops[2].id);
             let (mut loose, mut held) = (doc(&d), doc(&d));
             group(&mut held, &whole(&d));
-            for (on, x) in [
-                (!blank, 210.0),
-                (blank, 210.0),
-                (true, 210.0),
-                (true, 230.5),
-                (false, 0.0),
-            ] {
+            for on in [!blank, blank, true, true, false] {
                 let before = held.data().clone();
                 for doc in [&mut loose, &mut held] {
-                    let piece = on.then(|| PlugPiece {
-                        x,
-                        ..default_piece(&d.stock)
-                    });
-                    put_plug_on_piece(doc, pocket, plug, piece).unwrap();
+                    put_plug_on_sheet(doc, pocket, plug, &plug_place(&d, on)).unwrap();
                 }
                 assert!(held.data().loops.len() + whole(&d).len() == d.loops.len());
                 assert!(sequence(held.data()) == sequence(loose.data()));
@@ -219,8 +218,7 @@ fn an_unlinked_plug_in_a_group_is_made_again_there() {
         commands::break_into_shapes(&mut loose, &one(top)).unwrap();
         for on in [true, false] {
             for doc in [&mut held, &mut loose] {
-                let piece = on.then(|| default_piece(&d.stock));
-                put_plug_on_piece(doc, pocket, plug, piece).unwrap();
+                put_plug_on_sheet(doc, pocket, plug, &plug_place(&d, on)).unwrap();
             }
             assert_eq!(held.data().parts[0].loops.len(), 2);
             let sorted = |d: &ProjectData| {
@@ -570,8 +568,8 @@ fn features_on_a_plug_stay_the_same_after_breaking_a_turned_group() {
             }
             let plug = linked::add_inlay(&mut d, &pocket, None).unwrap();
             let (a, b) = (d.ops[1].id, d.ops[2].id);
-            let piece = blank.then(|| default_piece(&d.stock));
-            shapes::put_plug_on_piece(&mut d, a, b, piece);
+            let to = plug_place(&d, blank);
+            shapes::put_plug_on_sheet(&mut d, a, b, &to).unwrap();
             let file = ProjectFile {
                 data: d,
                 ..shapes::blank_project()
@@ -674,11 +672,8 @@ fn no_sequence_of_commands_makes_a_plug_that_does_not_fit() {
                     }
                 }
                 (2, _) => {
-                    let piece = (rng.below(3) > 0).then(|| PlugPiece {
-                        x: 200.0 + rng.below(50) as f64,
-                        ..default_piece(&d.stock)
-                    });
-                    put_plug_on_piece(&mut held, pocket, plug, piece).unwrap();
+                    let to = plug_place(d, rng.below(3) > 0);
+                    put_plug_on_sheet(&mut held, pocket, plug, &to).unwrap();
                 }
                 (_, None) => continue,
                 (3, Some(i)) => {

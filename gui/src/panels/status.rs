@@ -334,10 +334,10 @@ fn time_label(ui: &mut Ui, app: &App, slow: bool) -> bool {
     let Some(o) = &app.tp.state.output else {
         return false;
     };
-    // the plug pieces are cut too: they count towards the totals
+    // the other sheets are cut too: they count towards the totals
     let (mut tm, mut ct, mut cl, mut ln) =
         (o.time_min, o.cut_time_min, o.cut_len_mm, o.lines.len());
-    for pp in &app.tp.state.pieces {
+    for pp in &app.tp.state.others {
         tm += pp.output.time_min;
         ct += pp.output.cut_time_min;
         cl += pp.output.cut_len_mm;

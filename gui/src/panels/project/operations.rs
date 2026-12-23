@@ -7,13 +7,13 @@ use eframe::egui::{self, Ui};
 use patiocnc_core::commands::panel::Intent;
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::ids::OperationId;
-use patiocnc_core::model::{Operation, PlugPiece, ProjectData};
+use patiocnc_core::model::{Operation, ProjectData};
 use patiocnc_core::op_presets::Preset;
 use patiocnc_core::opkind::{self, Setting};
 use patiocnc_core::opstate::OpState;
 use patiocnc_core::selection::Selection;
 
-use super::cards::{self, show_card_body, CardCtx};
+use super::cards::{self, show_card_body, CardCtx, CardSheet};
 use crate::app::{actions::ActionId, App};
 use crate::panels::{clean, elide, operation_name, opstate as badge};
 
@@ -42,7 +42,8 @@ pub(super) struct OpListOut {
     pub open_tools: bool,
     pub saved_preset: Option<(OperationId, Preset)>,
     pub preset_update: Option<Operation>,
-    pub piece_act: Option<(OperationId, OperationId, Option<PlugPiece>)>,
+    /// The pocket, the plug, and where the plug goes.
+    pub plug_act: Option<(OperationId, OperationId, patiocnc_core::sheets::PlugPlace)>,
 }
 
 fn active(d: &ProjectData) -> Option<usize> {
@@ -287,7 +288,15 @@ pub(super) fn operations_section(
     let features: Vec<&patiocnc_core::model::LoopData> =
         d.parts.iter().flat_map(|p| p.loops.iter()).collect();
     let held_tabs = patiocnc_core::parts::part_tab_count(d, id);
-    let stock_t = d.stock.t;
+    // a plug goes through the sheet it was put on
+    let stock_t = patiocnc_core::sheets::cut_thickness(d, o);
+    let sheets: Vec<CardSheet> = (patiocnc_core::sheets::all(d).iter().enumerate())
+        .map(|(k, s)| CardSheet {
+            id: s.id,
+            name: patiocnc_core::sheets::label(d, k),
+            stock: s.stock,
+        })
+        .collect();
     // The form edits a copy. Only a difference requests a Document command.
     let mut edited = o.clone();
     // a relief follows the model's height until a depth is typed in: the card shows that depth without asking for an
@@ -333,6 +342,7 @@ pub(super) fn operations_section(
         machine_now: d.machine.as_ref(),
         cut_mat: &d.stock.cut,
         main_stock: &d.stock,
+        sheets: &sheets,
         stock_t,
         model_h,
         held_tabs,
@@ -350,7 +360,10 @@ pub(super) fn operations_section(
         .inner;
     crate::csd::card_end(ui, trap);
     result.open_tools = res.open_tools;
-    result.piece_act = res.piece_act;
+    result.plug_act = res.sheet.act;
+    if let Some((sheet, stock)) = res.sheet.stock {
+        out.push(Intent::Sheet(sheet, stock));
+    }
     if edited != before {
         out.push(Intent::Operation(Box::new(edited)));
     }

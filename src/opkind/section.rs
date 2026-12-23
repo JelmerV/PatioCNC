@@ -76,7 +76,7 @@ pub const fn section(s: Setting) -> Section {
     use Setting as S;
     match s {
         S::Preset => X::Header,
-        S::Shapes | S::Layers | S::Piece | S::PieceStock => X::Shapes,
+        S::Shapes | S::Layers | S::Sheet | S::SheetStock => X::Shapes,
         S::Tool | S::Tool2 | S::Rest | S::Custom | S::Custom2 => X::Tool,
         S::CutThrough
         | S::ThroughOffset
@@ -223,7 +223,7 @@ mod tests {
         // every setting the plan's table names (docs/plans/workspace-layout.md, "Operation settings"), and the header's preset
         let table: [(X, &[S]); 7] = [
             (X::Header, &[S::Preset]),
-            (X::Shapes, &[S::Shapes, S::Layers, S::Piece, S::PieceStock]),
+            (X::Shapes, &[S::Shapes, S::Layers, S::Sheet, S::SheetStock]),
             (
                 X::Tool,
                 &[S::Tool, S::Tool2, S::Rest, S::Custom, S::Custom2],

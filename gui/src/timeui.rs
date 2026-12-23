@@ -4,7 +4,7 @@ use eframe::egui::{self, Color32, Sense, Vec2};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::toolpath::Timing;
 
-/// The time of the main program and of the plug pieces together, per operation (the pieces keep the project's operation numbers).
+/// The time of every sheet's program together, per operation (they all keep the project's operation numbers).
 pub fn total_timing(tp: &mut Toolpaths, doc: &Document) -> Option<Timing> {
     tp.total_timing(doc.data().ops.len())
 }

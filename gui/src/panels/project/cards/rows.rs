@@ -1,5 +1,5 @@
 //! The main rows of an operation card on the shared form rows ([`crate::fields::row`]): the type and cut direction, the
-//! tools, the pen's rows, the second tool and the plug's piece, depth and pass, the flat floor and the holding tabs. Each group
+//! tools, the pen's rows, the second tool and the plug's sheet, depth and pass, the flat floor and the holding tabs. Each group
 //! is a [`Section`]; the sections of a card share a label column at least `lmin` wide, so their controls line up.
 //!
 //! Every row still records itself (`rec`, `rec_off`) for the card-row tests, and the values keep their meaning: an override
@@ -8,14 +8,15 @@
 use eframe::egui::{self, Response, Ui};
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::ids::OperationId;
-use patiocnc_core::model::{OpParams, PlugPiece, Tool};
+use patiocnc_core::model::{OpParams, Stock, Tool};
 use patiocnc_core::opkind::{self, OpKind, PassCount, Setting};
 use patiocnc_core::settings::{FieldContext, FieldKind, FieldValue};
+use patiocnc_core::sheets::{self, PlugPlace};
 
 use crate::fields::number;
 use crate::fields::row::{seg_width, Reset, Section, GAP};
 use crate::fields::{combo, combo_width};
-use crate::panels::{clean, tool_pd_of, xy_picker, MATERIALS, PIECE_ZMODES};
+use crate::panels::{clean, tool_pd_of, xy_picker, MATERIALS, SHEET_ZMODES};
 use crate::toolpick::Picked;
 use crate::widgets::{self, len_unit, Tip};
 
@@ -26,7 +27,8 @@ mod pen;
 mod plug;
 mod tabs;
 pub(super) use pen::{pen_depth_rows, pen_rows};
-pub(super) use plug::{fit_row, piece_rows, second_tool_rows};
+pub(in crate::panels::project) use plug::SheetOut;
+pub(super) use plug::{fit_row, second_tool_rows, sheet_rows};
 pub(super) use tabs::tab_rows;
 
 fn scale(ui: &Ui) -> f32 {

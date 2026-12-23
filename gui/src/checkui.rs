@@ -220,6 +220,7 @@ pub fn window(
             ui.add(egui::Label::new(egui::RichText::new(tr("The G-code is still written. These are things to look at before cutting; the cutting length and shank of each tool are in the tool manager, clamps are under Stock.")).weak()).wrap());
             ui.add_space(6.0);
             egui::ScrollArea::vertical().max_height(360.0).auto_shrink([false, true]).show_following(ui, |ui| {
+                let names = tp.state.part_names();
                 for (i, (_, f)) in tp.state.checks.rows().enumerate() {
                     let sel = chrome.check_sel == Some(i);
                     egui::Frame::NONE.fill(if sel { ui.visuals().selection.bg_fill.gamma_multiply(0.4) } else { Color32::TRANSPARENT })
@@ -229,7 +230,7 @@ pub fn window(
                             // a collision with a clamp is an error, as in its bar; the other findings are warnings
                             crate::msg::sign(ui, if f.kind.about_clamps() { crate::app::Level::Error } else { crate::app::Level::Warning });
                             ui.label(egui::RichText::new(f.kind.title()).strong().size(19.0));
-                            if tp.state.checks.part(i).is_some_and(|p| p > 0) { ui.weak(tr("plug piece")); }
+                            if let Some(name) = names.get(tp.state.checks.part(i).unwrap_or(0)).filter(|_| names.len() > 1) { ui.weak(name); }
                             if f.count > 1 { ui.weak(tr_f("({count} moves)", &[("count", &f.count)])); }
                         });
                         ui.add_space(2.0);

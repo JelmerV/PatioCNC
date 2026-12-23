@@ -3,8 +3,8 @@
 //! [`refresh_with`] puts a definition's shapes and groups in the drawing's place for as long as it takes, so a feature reads and
 //! writes only the definition that holds it, and [`check_cutting`] looks at a [`view`] of it.
 //!
-//! A group places its features as they are, like everything else in it. One thing does not go along: a plug on a blank of its own
-//! stays in its place on that blank, wherever its group is ([`Frame::Group`]). So such an inlay needs to be placed once.
+//! A group places its features as they are, like everything else in it. One thing does not go along: a plug put on a sheet
+//! stays in its place there, wherever its group is ([`Frame::Group`]). So such an inlay needs to be placed once.
 use std::collections::{HashMap, HashSet};
 
 use super::{current, has_linked, links, members, owners, refresh_pass, scan, Feature, Memo};
@@ -88,7 +88,7 @@ pub(super) fn outlines(
             made.into_iter().map(|p| lowered(place, p)).collect()
         }
     };
-    if super::kept::on_blank(f, d) {
+    if super::kept::on_sheet(f, d) {
         return Ok(vec![there]);
     }
     let own = f.contours_at(d, &Frame::Drawing);
@@ -260,13 +260,14 @@ fn passes(
     }
 }
 
-/// A drawing of `loops` and `groups` alone, with the operations, stock and layers of `d`: what a feature reads.
+/// A drawing of `loops` and `groups` alone, with the operations, sheets and layers of `d`: what a feature reads.
 pub(crate) fn view(d: &ProjectData, loops: &[LoopData], groups: &[ShapeGroup]) -> ProjectData {
     ProjectData {
         loops: loops.to_vec(),
         groups: groups.to_vec(),
         ops: d.ops.clone(),
         stock: d.stock.clone(),
+        sheets: d.sheets.clone(),
         layers: d.layers.clone(),
         ..blank_project().data
     }
@@ -389,8 +390,8 @@ pub(crate) fn carry(
             Feature::InlayPlug {
                 plug, center_mm, ..
             } => {
-                let blank = (ops.iter()).any(|o| o.id == *plug && o.p.piece.is_some());
-                if turned && !blank {
+                let on_sheet = (ops.iter()).any(|o| o.id == *plug && o.p.sheet.is_some());
+                if turned && !on_sheet {
                     *center_mm = vector(*center_mm);
                 }
             }
@@ -660,7 +661,7 @@ fn check_scope(d: &ProjectData, frame: &Frame) -> Result<(), String> {
         invalid.contains(&g.id) && members(d, g.id).any(|l| d.ops.iter().any(|op| d.op_cuts(op, l)))
     }) {
         if g.linked.as_ref().is_some_and(super::old::placeless) {
-            return Err(tr_f("The plug of linked inlay {name} was placed by an older version and its settings do not give that place. Switch 'Cut from a separate piece' on or off in its plug operation: that places the plug again.", &[("name", &g.name)]));
+            return Err(tr_f("The plug of linked inlay {name} was placed by an older version and its settings do not give that place. Choose another place under 'Cut from' in its plug operation: that places the plug again.", &[("name", &g.name)]));
         }
         return Err(tr_f("Linked feature {name} has invalid or outdated geometry. Edit its sources or settings before generating.", &[("name", &g.name)]));
     }

@@ -167,9 +167,9 @@ fn an_operation_is_updating_until_the_warnings_of_its_toolpath_are_in() {
 }
 
 #[test]
-fn a_warning_about_a_plug_piece_counts_on_its_operation() {
+fn a_warning_on_another_sheet_counts_on_its_operation() {
     let mut a = settled();
-    // a plug cut from its own piece of stock: its job keeps every operation in its place (`pieces::split`)
+    // the job of every sheet keeps each operation in its place (`sheets::jobs`)
     a.tp.state.checks.push(
         1,
         Finding {

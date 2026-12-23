@@ -40,7 +40,7 @@ pub fn post_info(
     let mut outs = Vec::new();
     if !stale {
         outs.extend(app.tp.state.output.as_deref());
-        outs.extend(app.tp.state.pieces.iter().map(|pp| &*pp.output));
+        outs.extend(app.tp.state.others.iter().map(|pp| &*pp.output));
     }
     let v = patiocnc_core::post::describe::export_info(app.doc.data(), &outs, split);
     ctx.data_mut(|d| d.insert_temp(key, v.clone()));
@@ -57,7 +57,8 @@ pub fn file_list(
     let ext = patiocnc_core::post::for_machine(&doc.data().machine_or_default())
         .map(|p| p.extension().to_string())
         .unwrap_or_else(|_| "nc".into());
-    let times = crate::timeui::total_timing(tp, doc);
+    // a split is of the first sheet's program
+    let times = (tp.state.output.as_ref()).map(|o| o.timing(doc.data().ops.len()));
     let t = |ops: &[usize]| {
         times.as_ref().map_or(0.0, |t| {
             ops.iter()
@@ -66,31 +67,26 @@ pub fn file_list(
                 .sum()
         })
     };
+    let whole = |p: &crate::app::SheetPart| {
+        let own = p.output.timing(doc.data().ops.len());
+        let suffix = patiocnc_core::sheets::file_suffix(doc.data(), p.index);
+        (
+            format!("{name}{suffix}.{ext}"),
+            own.ops.iter().map(|o| o.total()).sum::<f64>() + own.waits,
+        )
+    };
     let mut v: Vec<(String, f64)> = vec![];
     if mode == Split::One {
-        v.push((
-            format!("{name}.{ext}"),
-            times.as_ref().map_or(0.0, |t| {
-                t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits
-            }),
-        ));
+        v.extend(tp.state.first.iter().map(whole));
+        if v.is_empty() {
+            v.push((format!("{name}.{ext}"), 0.0));
+        }
     } else {
         for (ops, suffix, _) in split::plan(doc.data(), mode) {
             v.push((format!("{name}{suffix}.{ext}"), t(&ops)));
         }
     }
-    for pp in &tp.state.pieces {
-        let own = pp.output.timing(doc.data().ops.len());
-        let suffix = if tp.state.pieces.len() == 1 {
-            "-plug".to_string()
-        } else {
-            format!("-plug-{}", pp.job.op_index + 1)
-        };
-        v.push((
-            format!("{name}{suffix}.{ext}"),
-            own.ops.iter().map(|o| o.total()).sum::<f64>() + own.waits,
-        ));
-    }
+    v.extend(tp.state.others.iter().map(whole));
     v
 }
 
@@ -130,36 +126,107 @@ pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
 /// Review the current project and generated result without changing export acknowledgements.
 fn review(ui: &mut egui::Ui, doc: &crate::app::Document, tp: &mut crate::app::Toolpaths) -> bool {
     let mut fix = false;
-    egui::CollapsingHeader::new(tr("Review job")).default_open(true).show(ui,|ui|{
-        egui::ScrollArea::vertical().id_salt("export_review").max_height(220.0).show(ui,|ui|{
-            let d=doc.data();let s=&d.stock;
-            ui.label(format!("{}: {} × {} × {}",tr("Stock"),crate::widgets::fmt_len(ui,s.w),crate::widgets::fmt_len(ui,s.h),crate::widgets::fmt_len(ui,s.t)));
-            use patiocnc_core::modes::{XyZero,ZZero};
-            let xy=match s.xy_zero(){XyZero::LowerRight=>tr("Lower right"),XyZero::UpperLeft=>tr("Upper left"),XyZero::UpperRight=>tr("Upper right"),XyZero::Center=>tr("Centre"),XyZero::LowerLeft=>tr("Lower left")};
-            let z=match s.z_zero(){ZZero::Top=>tr("Stock top").to_string(),ZZero::Height=>crate::widgets::fmt_len(ui,s.zh)};
-            ui.label(tr_f("Work zero: {xy} · Z: {z} · {wcs}",&[("xy",&xy),("z",&z),("wcs",&d.wcs_name())]));
-            ui.label(tr_f("Operations: {n}",&[("n",&d.ops.len())]));
-            let times=tp.total_timing(d.ops.len());
-            let numbers = (!tp.gen_stale()).then(|| tp.tool_numbers.get(tp.state.out_ver, || {
-                tp.state.output.iter().flat_map(|out| out.program.tools_used())
-                    .map(|used| (used.tool.id.clone(), used.tool.number)).collect()
-            }));
-            for(i,o)in d.ops.iter().enumerate(){
-                let tool=o.p.roles().ids().filter_map(|id|d.tools.iter().find(|t|t.id==id)).map(|t|{
-                    let prefix = numbers.and_then(|m| m.get(&t.id)).map_or_else(String::new, |n| format!("T{n} "));
-                    format!("{prefix}{} (Ø{})",t.name,crate::widgets::fmt_len(ui,t.dia))
-                }).collect::<Vec<_>>().join(", ");
-                let t=times.as_ref().and_then(|t|t.ops.get(i)).map(|t|fmt_time(t.total())).unwrap_or_else(||"…".into());
-                let eff_d=o.p.effective_depth(patiocnc_core::pieces::cut_thickness(o,s));
-                ui.label(format!("{}. {} · {} · {} · {}",i+1,crate::panels::operation_name(o),tool,crate::widgets::fmt_len(ui,eff_d),t));
-            }
-            if !tp.state.pieces.is_empty(){ui.weak(tr("Separate plug stock and work zeros are included in the additional files below."));}
-            ui.separator();
-            if tp.state.checks_ver!=tp.state.out_ver || tp.jobs.checks_job.is_some(){ui.weak(tr("Toolpath checks pending…"));}
-            else if tp.state.checks.is_empty(){ui.weak(tr("No unresolved toolpath warnings"));}
-            else{ui.label(tr_f("Unresolved warnings: {n}",&[("n",&tp.state.checks.len())]));for f in tp.state.checks.findings(){ui.label(&f.msg);}if ui.button(tr("Review warnings…")).clicked(){fix=true;}}
+    egui::CollapsingHeader::new(tr("Review job"))
+        .default_open(true)
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("export_review")
+                .max_height(220.0)
+                .show(ui, |ui| {
+                    let d = doc.data();
+                    let s = &d.stock;
+                    ui.label(format!(
+                        "{}: {} × {} × {}",
+                        tr("Stock"),
+                        crate::widgets::fmt_len(ui, s.w),
+                        crate::widgets::fmt_len(ui, s.h),
+                        crate::widgets::fmt_len(ui, s.t)
+                    ));
+                    use patiocnc_core::modes::{XyZero, ZZero};
+                    let xy = match s.xy_zero() {
+                        XyZero::LowerRight => tr("Lower right"),
+                        XyZero::UpperLeft => tr("Upper left"),
+                        XyZero::UpperRight => tr("Upper right"),
+                        XyZero::Center => tr("Centre"),
+                        XyZero::LowerLeft => tr("Lower left"),
+                    };
+                    let z = match s.z_zero() {
+                        ZZero::Top => tr("Stock top").to_string(),
+                        ZZero::Height => crate::widgets::fmt_len(ui, s.zh),
+                    };
+                    ui.label(tr_f(
+                        "Work zero: {xy} · Z: {z} · {wcs}",
+                        &[("xy", &xy), ("z", &z), ("wcs", &d.wcs_name())],
+                    ));
+                    ui.label(tr_f("Operations: {n}", &[("n", &d.ops.len())]));
+                    let times = tp.total_timing(d.ops.len());
+                    let numbers = (!tp.gen_stale()).then(|| {
+                        tp.tool_numbers.get(tp.state.out_ver, || {
+                            tp.state
+                                .output
+                                .iter()
+                                .flat_map(|out| out.program.tools_used())
+                                .map(|used| (used.tool.id.clone(), used.tool.number))
+                                .collect()
+                        })
+                    });
+                    for (i, o) in d.ops.iter().enumerate() {
+                        let tool =
+                            o.p.roles()
+                                .ids()
+                                .filter_map(|id| d.tools.iter().find(|t| t.id == id))
+                                .map(|t| {
+                                    let prefix = numbers
+                                        .and_then(|m| m.get(&t.id))
+                                        .map_or_else(String::new, |n| format!("T{n} "));
+                                    format!(
+                                        "{prefix}{} (Ø{})",
+                                        t.name,
+                                        crate::widgets::fmt_len(ui, t.dia)
+                                    )
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                        let t = times
+                            .as_ref()
+                            .and_then(|t| t.ops.get(i))
+                            .map(|t| fmt_time(t.total()))
+                            .unwrap_or_else(|| "…".into());
+                        let eff_d =
+                            o.p.effective_depth(patiocnc_core::sheets::cut_thickness(d, o));
+                        ui.label(format!(
+                            "{}. {} · {} · {} · {}",
+                            i + 1,
+                            crate::panels::operation_name(o),
+                            tool,
+                            crate::widgets::fmt_len(ui, eff_d),
+                            t
+                        ));
+                    }
+                    if patiocnc_core::sheets::several(d) {
+                        ui.weak(tr(
+                            "Each sheet has its own file below, with its own stock and work zero.",
+                        ));
+                    }
+                    ui.separator();
+                    if tp.state.checks_ver != tp.state.out_ver || tp.jobs.checks_job.is_some() {
+                        ui.weak(tr("Toolpath checks pending…"));
+                    } else if tp.state.checks.is_empty() {
+                        ui.weak(tr("No unresolved toolpath warnings"));
+                    } else {
+                        ui.label(tr_f(
+                            "Unresolved warnings: {n}",
+                            &[("n", &tp.state.checks.len())],
+                        ));
+                        for f in tp.state.checks.findings() {
+                            ui.label(&f.msg);
+                        }
+                        if ui.button(tr("Review warnings…")).clicked() {
+                            fix = true;
+                        }
+                    }
+                });
         });
-    });
     fix
 }
 

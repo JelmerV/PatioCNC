@@ -737,7 +737,7 @@ pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
 }
 
 /// Writes the edited project `sub` (from [`edit_session`] for instance `inst`) back: the Part's shapes, groups and tabs, in its own
-/// coordinates, then the operations and layers (the project's own manual tabs kept). The groups
+/// coordinates, then the operations and layers (the project's own manual tabs kept) and the sheets made for plugs. The groups
 /// nested in the Part stay as they are. A Part left with no shape and no nested group goes with its instances. False when the instance is gone.
 pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) -> bool {
     let Some(i) = instance(d, inst).cloned() else {
@@ -832,6 +832,7 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
     d.layers = sub.layers.clone();
     d.active_layer = sub.active_layer;
     d.sid = d.sid.max(sub.sid);
+    crate::sheets::plugs::from_session(d, sub);
     if d.parts[k].loops.is_empty() && d.parts[k].children.is_empty() {
         let id = d.parts[k].id;
         nesting::remove_definition(d, id);

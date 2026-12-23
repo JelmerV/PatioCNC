@@ -416,11 +416,11 @@ fn geometry_dialog(
                     }
                     // the field would bring the mark that the plug has to be placed again into its range
                     f if patiocnc_core::shapes::linked::placeless(f) => {
-                        ui.label(tr("The place of this plug is not known. Switch 'Cut from a separate piece' on or off in its plug operation: that places the plug again."));
+                        ui.label(tr("The place of this plug is not known. Choose another place under 'Cut from' in its plug operation: that places the plug again."));
                     }
                     Feature::InlayPlug { center_mm, .. } => {
                         lengths(ui, tr("Plug center"), center_mm, -10000.0);
-                        ui.weak(tr("On its own blank: from the blank's lower-left corner. On the main stock: from the pocket's centre."));
+                        ui.weak(tr("On a sheet: from the sheet's lower-left corner. Beside the pocket: from the pocket's centre."));
                         ui.label(tr(
                             "Adjust the fit clearance under Gap on the plug operation.",
                         ));

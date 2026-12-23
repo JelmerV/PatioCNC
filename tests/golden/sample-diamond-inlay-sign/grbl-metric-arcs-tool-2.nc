@@ -1,5 +1,5 @@
 (Summary, written by PatioCNC)
-(Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
+(Zero:                   XY0 = lower-left corner of the sheet, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X118.442)
 (                        Y83.935.)
 (Tools:                  T1 1/8in flat end mill, T2 60 V-bit -1/4in-. The program pauses 1 time)
@@ -11,7 +11,7 @@
 (File 2 of 3: 1/8in flat end mill operation 3)
 (Before you start: change to 1/8in flat end mill and touch off Z0 again.)
 (PatioCNC - GRBL)
-(Stock 250 x 160 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
+(Sheet 1: 250 x 160 x 12 mm; XY0 = lower-left corner of the sheet, Z0 = top surface)
 G21 G90 G17 G94 G54
 G0 Z5
 (Tool: 1/8in flat end mill)

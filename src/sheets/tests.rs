@@ -177,11 +177,12 @@ fn a_plug_and_its_pocket_on_two_sheets() {
             .unwrap()
             .value
             .unwrap();
-        // on the main stock, over on the other sheet
+        // beside its pocket, over on the other sheet
         crate::commands::scripted::run(&mut doc, Some("Plug"), |d| {
             for o in &mut d.ops {
-                o.p.piece = None;
+                o.p.sheet = None;
             }
+            d.sheets.truncate(1);
             for g in &mut d.groups {
                 if let Some(Feature::InlayPlug { center_mm, .. }) = &mut g.linked {
                     *center_mm = [if swap { -250.0 } else { 250.0 }, 0.0];
@@ -199,9 +200,9 @@ fn a_plug_and_its_pocket_on_two_sheets() {
     }
 }
 
-/// A plug with a blank of its own goes where the blank goes.
+/// A plug that was put on a sheet goes where the sheet goes.
 #[test]
-fn a_blank_takes_its_plug_along() {
+fn a_sheet_takes_its_plug_along() {
     let mut d = blank();
     let pocket = rect(&mut d, 20.0, 20.0, 30.0, 40.0);
     second(&mut d);
@@ -211,44 +212,40 @@ fn a_blank_takes_its_plug_along() {
         .unwrap()
         .value
         .unwrap();
-    crate::commands::scripted::run(&mut doc, Some("Blank"), |d| {
-        for p in d.ops.iter_mut().filter_map(|o| o.p.piece.as_mut()) {
-            p.same = false;
-            (p.x, p.y) = (500.0, 0.0);
-        }
-    })
-    .unwrap();
-    let blank = |d: &ProjectData| d.ops.iter().find_map(|o| o.p.piece.clone()).unwrap().x;
-    let (was, x) = (boxes(doc.data()), blank(doc.data()));
+    assert_eq!(doc.data().sheets.len(), 2);
+    let board = |d: &ProjectData| d.sheets[1].x;
+    let (was, x) = (boxes(doc.data()), board(doc.data()));
     widen(&mut doc);
-    assert_eq!(blank(doc.data()), x + 30.0);
+    assert_eq!(board(doc.data()), x + 30.0);
     assert_eq!(went(&doc, &was), [0.0, 30.0]);
 }
 
-/// The same for an unlinked plug in a group with its pocket: neither moves without the other.
+/// The same for an unlinked plug in a group with its pocket: the group stays on its sheet and the plug goes with its own.
 #[test]
-fn a_blank_takes_a_group_with_its_plug_along() {
+fn a_sheet_takes_a_plug_out_of_its_group_along() {
     let mut d = blank();
     let pocket = rect(&mut d, 20.0, 20.0, 30.0, 40.0);
     let sel: Selection = [pocket].into();
     assert!(shapes::add_operation(&mut d, &sel, crate::opkind::OpKind::Inlay).is_none());
     let (inlay, plug) = (d.ops[0].id, d.ops[1].id);
-    let blank = crate::pieces::default_piece(&d.stock);
-    shapes::put_plug_on_piece(&mut d, inlay, plug, Some(blank));
-    // the pocket is on the sheet, so the group is; its plug lies on the blank beside it
+    let board = PlugPlace::New(plug_stock(&d.stock));
+    shapes::put_plug_on_sheet(&mut d, inlay, plug, &board).unwrap();
+    // the pocket is on sheet 1, so the group is; its plug lies on sheet 2
     let both: Selection = d.loops.iter().map(|l| l.id).collect();
     assert!(both.len() > 1);
     crate::parts::make_part(&mut d, &both, "Inlay").unwrap();
     let mut doc = doc(d);
-    crate::commands::sheets::add(&mut doc, ObjectId::NONE).unwrap();
-    let place = |doc: &Document| {
-        let d = doc.data();
-        let p = d.ops.iter().find_map(|o| o.p.piece.clone()).unwrap();
-        d.instances[0].x - p.x
+    // each shape from the corner of its sheet
+    let place = |doc: &Document| -> Vec<Option<[f64; 4]>> {
+        (jobs(doc.data()).iter())
+            .map(|j| shapes::bbox_many(j.data.loops.iter()))
+            .collect()
     };
-    let was = place(&doc);
+    let (was, at) = (place(&doc), doc.data().sheets[0].x);
+    assert!(was.len() == 2 && was.iter().all(Option::is_some));
     let mut wide = doc.data().stock.clone();
     wide.w = 450.0;
     crate::commands::sheets::set_stock(&mut doc, ObjectId::NONE, wide).unwrap();
+    assert!(doc.data().sheets[0].x > at);
     assert_eq!(place(&doc), was);
 }

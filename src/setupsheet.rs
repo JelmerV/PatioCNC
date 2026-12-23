@@ -4,9 +4,9 @@
 use crate::i18n::{tr, tr_f};
 use crate::model::ProjectData;
 use crate::modes::{XyZero, ZZero};
-use crate::pieces::PartOutput;
 use crate::program::{NumberFrom, ToolUse};
 use crate::shapes;
+use crate::sheets::{self, SheetOutput};
 use crate::summary::{describe, duration};
 use crate::toolpath::Timing;
 use crate::Units;
@@ -73,7 +73,7 @@ fn trim(v: f64, dec: usize) -> String {
     }
 }
 
-/// Combine tool usage across the main program and separate pieces, keeping first-use order.
+/// Combine tool usage across the programs of the sheets, keeping first-use order.
 fn merge_tools(tools: Vec<ToolUse<'_>>, show_slots: bool) -> Vec<ToolUse<'_>> {
     let mut merged: Vec<ToolUse<'_>> = Vec::new();
     for used in tools {
@@ -155,16 +155,17 @@ fn z_zero(st: &crate::model::Stock, units: Units) -> String {
     }
 }
 
-/// The setup sheet of a job: `parts` are its programs (the main one first, then the separate plug pieces) as `generate_parts` makes them.
+/// The setup sheet of a job: `parts` are its programs, one per sheet that something is cut from, as `sheets::generate`
+/// makes them. The first is the job's own page; the others follow with their stock and picture.
 pub fn html(
     data: &ProjectData,
-    parts: &[PartOutput],
+    parts: &[SheetOutput],
     units: Units,
     info: &SheetInfo,
     project_name: &str,
 ) -> String {
-    let expanded = crate::expand::cutting(data);
-    let data = expanded.as_ref();
+    let project = data;
+    let data = parts[0].data.as_ref();
     let main = &parts[0].out;
     let n = data.ops.len();
     let mut timing: Timing = main.timing(n);
@@ -184,7 +185,7 @@ pub fn html(
         cut_min += p.out.cut_time_min;
         cut_len += p.out.cut_len_mm;
     }
-    let rows = describe(data, main, units, false);
+    let rows = describe(data, main, units);
     let st = &data.stock;
     let machine = data.machine.as_ref();
     let name = if project_name.trim().is_empty() {
@@ -361,12 +362,17 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
         if o.p.through && crate::opkind::supports_through(o.p.kind) {
             flags.push(esc(tr("cut through")));
         }
-        if crate::pieces::is_piece_op(o) {
-            flags.push(esc(tr("separate piece of stock")));
+        // the sheets it is cut from, when that is not only the first page's
+        let on: Vec<String> = (parts.iter())
+            .filter(|p| p.data.loops.iter().any(|l| l.uses_operation(o.id)))
+            .map(|p| sheets::label(project, p.index))
+            .collect();
+        if parts.len() > 1 && !on.is_empty() {
+            flags.push(esc(&on.join(", ")));
         }
         let t = timing.ops.get(i).map_or(0.0, |t| t.total());
         h += &format!("<tr><td><span class=\"dot\" style=\"background:{}\"></span>{}</td><td>{}</td><td>{}</td><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td>{}</td><td class=\"n\">{}</td></tr>",
-            COLORS[i % COLORS.len()], i + 1, esc(kind_name(o.p.kind)), shapes_n, esc(&tool), len(o.p.effective_depth(st.t), units), pass, flags.join(", "), duration(t));
+            COLORS[i % COLORS.len()], i + 1, esc(kind_name(o.p.kind)), shapes_n, esc(&tool), len(o.p.effective_depth(sheets::cut_thickness(project, &project.ops[i])), units), pass, flags.join(", "), duration(t));
     }
     h += "</table>";
 
@@ -433,14 +439,11 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
         h += "</ul>";
     }
 
-    // separate pieces of stock
-    for (i, p) in parts.iter().enumerate().skip(1) {
-        let d = match &p.piece {
-            Some(j) => &j.data,
-            None => continue,
-        };
+    // the other sheets
+    for p in &parts[1..] {
+        let d = p.data.as_ref();
         h += &format!("<div class=\"piece\"><h2>{}</h2><div class=\"top\"><dl><dt>{}</dt><dd>{} \u{d7} {} \u{d7} {}</dd><dt>X0 Y0</dt><dd>{}</dd><dt>Z0</dt><dd>{}</dd><dt>{}</dt><dd>{}</dd></dl>{}</div></div>",
-            esc(&tr_f("Separate piece {n}", &[("n", &i)])), esc(tr("Stock")), len(d.stock.w, units), len(d.stock.h, units), len(d.stock.t, units), esc(zero_name(d.stock.xy_zero())), esc(&z_zero(&d.stock, units)), esc(tr("Time")), duration(p.out.time_min), diagram(d));
+            esc(&sheets::label(project, p.index)), esc(tr("Stock")), len(d.stock.w, units), len(d.stock.h, units), len(d.stock.t, units), esc(zero_name(d.stock.xy_zero())), esc(&z_zero(&d.stock, units)), esc(tr("Time")), duration(p.out.time_min), diagram(d));
     }
 
     if !data.notes.trim().is_empty() {
@@ -457,7 +460,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pieces::generate_parts;
+    use crate::sheets::generate;
 
     #[test]
     fn z_zero_follows_the_gcode_for_every_mode() {
@@ -483,7 +486,7 @@ mod tests {
         });
         crate::sample::fill_kind(&mut f.data, inch, crate::sample::Kind::NamePlate).unwrap();
         f.data.notes += "\nA <b>note</b> & more";
-        let parts = generate_parts(&f.data, units).unwrap();
+        let parts = generate(&f.data, units).unwrap();
         html(
             &f.data,
             &parts,
@@ -544,7 +547,7 @@ mod tests {
         let sheet = |d: &ProjectData| {
             html(
                 d,
-                &generate_parts(d, Units::Metric).unwrap(),
+                &sheets::generate(d, Units::Metric).unwrap(),
                 Units::Metric,
                 &SheetInfo {
                     version: "0".into(),
@@ -588,7 +591,7 @@ mod tests {
         crate::sample::fill_kind(&mut f.data, false, crate::sample::Kind::NamePlate).unwrap();
         f.data.ops[0].p.air = true;
         f.data.ops[1].p.pause = Some("Vacuum the chips".into());
-        let parts = generate_parts(&f.data, Units::Metric).unwrap();
+        let parts = sheets::generate(&f.data, Units::Metric).unwrap();
         let s = html(
             &f.data,
             &parts,

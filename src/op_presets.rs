@@ -33,7 +33,7 @@ pub fn supported(kind: OpKind) -> bool {
 fn reusable(p: &OpParams) -> OpParams {
     let mut p = p.clone();
     p.tab_pts = None;
-    p.piece = None;
+    p.sheet = None;
     p.surf = false;
     p.pause = None;
     p.preset = None;
@@ -196,8 +196,8 @@ impl Preset {
         d.act = Some(id);
         Some(id)
     }
-    /// Puts the preset's settings and cutters back on operation `id`, keeping what belongs to the project (its shapes, tab positions, plug
-    /// piece, pause). True when the operation changed.
+    /// Puts the preset's settings and cutters back on operation `id`, keeping what belongs to the project (its shapes, tab positions, the
+    /// plug's sheet, pause). True when the operation changed.
     pub fn reapply(&self, d: &mut ProjectData, id: OperationId) -> bool {
         // A saved name may have been reused for a different operation kind.
         if self.params.kind == OpKind::Drill
@@ -215,7 +215,7 @@ impl Preset {
             return false;
         };
         p.tab_pts = op.p.tab_pts.clone();
-        p.piece = op.p.piece.clone();
+        p.sheet = op.p.sheet;
         p.surf = op.p.surf;
         p.pause = op.p.pause.clone();
         p.layers = op.p.layers.clone();

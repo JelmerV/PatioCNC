@@ -30,6 +30,12 @@ pub enum Note {
     OldFeatures(Vec<String>),
     /// These linked inlays in Parts have a plug whose settings do not give its place. They are as drawn, but make no program.
     OldPlugs(Vec<String>),
+    /// The plugs of these operations had a piece of stock of their own that no project can have as a sheet.
+    LostBlanks(Vec<String>),
+    /// The plugs of these operations do not lie wholly on the sheet that was their piece of stock.
+    PlugsOffSheets(Vec<String>),
+    /// These operations have shapes beside the stock of a project whose plugs now have sheets: they are no longer cut from it.
+    BesideSheets(Vec<String>),
     /// These linked features in Parts cannot be made now and are not cut.
     HeldFeatures(Vec<String>),
 }
@@ -63,8 +69,26 @@ impl std::fmt::Display for Note {
             )),
             Note::OldPlugs(names) => f.write_str(&i18n::tr_nf(
                 names.len() as u64,
-                "The plug of a linked inlay in a part was placed by an older version, and its settings do not give that place: {names}. It is drawn as in the file, but makes no program until you switch 'Cut from a separate piece' on or off in its plug operation: that places the plug again.",
-                "The plugs of {n} linked inlays in parts were placed by an older version, and their settings do not give that place: {names}. They are drawn as in the file, but make no program until you switch 'Cut from a separate piece' on or off in their plug operations: that places the plugs again.",
+                "The plug of a linked inlay in a part was placed by an older version, and its settings do not give that place: {names}. It is drawn as in the file, but makes no program until you choose another place under 'Cut from' in its plug operation: that places the plug again.",
+                "The plugs of {n} linked inlays in parts were placed by an older version, and their settings do not give that place: {names}. They are drawn as in the file, but make no program until you choose another place under 'Cut from' in their plug operations: that places the plugs again.",
+                &[("names", &first_names(names))],
+            )),
+            Note::LostBlanks(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "The separate piece of a plug has a size or place that a sheet cannot have: {names}. The plug has no sheet now: choose one under 'Cut from' in its operation.",
+                "The separate pieces of {n} plugs have a size or place that a sheet cannot have: {names}. These plugs have no sheet now: choose one under 'Cut from' in their operations.",
+                &[("names", &first_names(names))],
+            )),
+            Note::PlugsOffSheets(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "A plug does not lie wholly on its sheet: {names}. Move it onto the sheet before you cut it.",
+                "{n} plugs do not lie wholly on their sheets: {names}. Move them onto the sheets before you cut them.",
+                &[("names", &first_names(names))],
+            )),
+            Note::BesideSheets(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "The separate piece of the plug is now a sheet. In a project with several sheets, what lies beside them is not cut, and an operation has shapes there: {names}. Move them onto a sheet to cut them.",
+                "The separate piece of the plug is now a sheet. In a project with several sheets, what lies beside them is not cut, and {n} operations have shapes there: {names}. Move them onto a sheet to cut them.",
                 &[("names", &first_names(names))],
             )),
             Note::HeldFeatures(names) => f.write_str(&i18n::tr_nf(
@@ -157,6 +181,8 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     crate::flute::keep_named(&mut f.data);
     validate_and_normalize(&mut f.data);
     crate::nesting::check(&f.data).map_err(|e| e.to_string())?;
+    // before anything asks where a linked plug goes
+    notes.extend(compat::blanks_as_sheets(&mut f.data, &probe));
     // before the first refresh, which draws a feature again from its settings
     notes.extend(compat::features_in_parts(&mut f.data));
     shapes::linked::refresh(&mut f.data);

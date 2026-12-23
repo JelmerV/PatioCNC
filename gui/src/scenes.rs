@@ -71,9 +71,9 @@ pub struct Scenes {
     pub step: Option<String>,
     /// `PATIOCNC_OPS_SPLIT`: the 3D preview beside the drawing in `Operations` (in `Operations`, unless `PATIOCNC_STEP` says otherwise).
     pub ops_split: bool,
-    /// `PATIOCNC_PART=n`: stock piece shown in the 3D view (0 = main stock, 1+ = plug pieces).
+    /// `PATIOCNC_PART=n`: sheet shown in the 3D view (0 = the first with a program, 1+ = the others).
     pub part: Option<usize>,
-    /// `PATIOCNC_GCODE_PART=n`: stock piece shown in the G-code tab.
+    /// `PATIOCNC_GCODE_PART=n`: sheet shown in the G-code tab.
     pub gcode_part: Option<usize>,
     /// `PATIOCNC_PLAY=f`: initial 3D playback position (`0..=1`, or `-n` for the n-th pause).
     pub play: Option<f64>,

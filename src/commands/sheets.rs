@@ -8,14 +8,13 @@ use super::{run, run_selecting, translate_changes, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::i18n::tr;
-use crate::ids::{self, ObjectId};
-use crate::model::{Clamp, ProjectData, Sheet, Stock};
+use crate::ids::ObjectId;
+use crate::model::{Clamp, ProjectData, Stock};
 use crate::opkind::OpKind;
-use crate::pieces::is_piece_op;
 use crate::selection::Selection;
 use crate::shapes::linked::Feature;
 use crate::sheets::effects::Standings;
-use crate::sheets::{all, check, index_of, layout, Effects, Places, SheetError};
+use crate::sheets::{all, index_of, layout, of_plug, Effects, Places, SheetError};
 use crate::{expand, parts, shapes};
 
 /// A sheet a command made.
@@ -27,8 +26,8 @@ pub struct NewSheet {
     pub copies: Selection,
     /// Copies of a live array on the duplicated sheet that the new one is without, because the array also reaches beyond that sheet.
     pub left_out: usize,
-    /// The shapes and groups of an inlay on the duplicated sheet, which have no copy: its plug follows one pocket, or lies on the one
-    /// blank it has.
+    /// The shapes and groups of an inlay on the duplicated sheet, which have no copy: its plug follows one pocket, or has its
+    /// place on one sheet.
     pub inlays: Selection,
 }
 
@@ -59,21 +58,7 @@ fn push(
     clamps: Option<Vec<Clamp>>,
 ) -> Result<ObjectId, SheetError> {
     let stock = all(d).get(like).map(|s| crate::sheets::unnamed(s.stock));
-    let mut sheet = Sheet {
-        id: ObjectId::NONE,
-        x: at[0],
-        y: at[1],
-        stock: stock.ok_or(SheetError::Missing)?,
-        clamps,
-    };
-    d.sheets.push(sheet.clone());
-    let checked = check(&d.stock, &d.sheets);
-    d.sheets.pop();
-    checked?;
-    sheet.id = ids::fresh(d);
-    let id = sheet.id;
-    d.sheets.push(sheet);
-    Ok(id)
+    layout::add(d, stock.ok_or(SheetError::Missing)?, at, clamps)
 }
 
 fn room(d: &ProjectData, like: usize) -> Result<[f64; 2], SheetError> {
@@ -106,7 +91,7 @@ fn originals(d: &ProjectData, a: i64) -> impl Iterator<Item = ObjectId> + '_ {
     shapes.map(|l| l.id).chain(groups.map(|i| i.id))
 }
 
-/// The shapes and placed groups that cannot be copied with their operations: those of a linked inlay, of a plug on a blank, and groups
+/// The shapes and placed groups that cannot be copied with their operations: those of a linked inlay, of a plug that was put on a sheet, and groups
 /// with an inlay inside (`parts::inlay_conflicts`).
 fn one_of_a_kind(d: &ProjectData) -> Selection {
     let mut out = Selection::new();
@@ -120,7 +105,7 @@ fn one_of_a_kind(d: &ProjectData) -> Selection {
             );
         }
     }
-    for o in d.ops.iter().filter(|o| is_piece_op(o)) {
+    for o in d.ops.iter().filter(|o| of_plug(d, o).is_some()) {
         out.extend((d.loops.iter()).filter(|l| d.op_cuts(o, l)).map(|l| l.id));
     }
     let inlays: Vec<_> = (d.ops.iter())
@@ -294,27 +279,34 @@ pub fn set_stock(
 ) -> Result<Outcome<Reboard>, EditError> {
     stepped(doc, tr("Change sheet"), |d| {
         let was = Standings::of(d);
-        let k = index(d, id)?;
-        let mut w = d.clone();
-        layout::set_stock(&mut w, k, stock.clone())?;
-        let mut note = None;
-        if k == 0 {
-            // the generators see the old thickness become the new one
-            let new = std::mem::replace(&mut w.stock, d.stock.clone());
-            note = super::project::stock_following(&mut w, new);
-            if w.stock != stock {
-                return Ok(Reboard {
-                    note,
-                    ..Reboard::default()
-                });
-            }
-        }
-        *d = w;
+        let note = restock(d, id, stock)?;
         Ok(Reboard {
             effects: was.effects(&Standings::of(d), Some),
             note,
         })
     })
+}
+
+/// [`set_stock`] on a project: the note of [`Reboard`]. It leaves the project alone when it refuses.
+pub(super) fn restock(
+    d: &mut ProjectData,
+    id: ObjectId,
+    stock: Stock,
+) -> Result<Option<String>, SheetError> {
+    let k = index(d, id)?;
+    let mut w = d.clone();
+    layout::set_stock(&mut w, k, stock.clone())?;
+    let mut note = None;
+    if k == 0 {
+        // the generators see the old thickness become the new one
+        let new = std::mem::replace(&mut w.stock, d.stock.clone());
+        note = super::project::stock_following(&mut w, new);
+        if w.stock != stock {
+            return Ok(note);
+        }
+    }
+    *d = w;
+    Ok(note)
 }
 
 /// Sets the clamps of sheet `id`, from its corner. `None`: the same as on the first sheet, for which it changes nothing.

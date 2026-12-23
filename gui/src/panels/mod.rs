@@ -50,9 +50,37 @@ pub(super) const MATERIALS: &[(&str, &str)] = &[
     ("foam", n_("Foam")),
     ("paper", n_("Paper")),
 ];
-/// The same two choices for a plug piece, with a shorter first name so that the box is no wider than the fields above it.
-pub(super) const PIECE_ZMODES: &[(&str, &str)] = &[("top", n_("Top")), ("h", n_("Height"))];
+/// The same two choices for the sheet of a plug, with a shorter first name so that the box is no wider than the fields above it.
+pub(super) const SHEET_ZMODES: &[(&str, &str)] = &[("top", n_("Top")), ("h", n_("Height"))];
 pub(super) const ZMODES: &[(&str, &str)] = &[("top", n_("Stock top")), ("h", n_("Height"))];
+
+/// Which sheet's program a view shows, by the names of the sheets: two side by side, or a list when there are more or they do not fit
+/// in `room`.
+pub(crate) fn part_pick(ui: &mut Ui, id: &str, names: &[String], room: f32, part: &mut usize) {
+    let pad = 2.0 * ui.spacing().button_padding.x + 8.0;
+    if let [a, b] = names {
+        if tw(ui, a) + tw(ui, b) + 2.0 * pad <= room {
+            let tip = |n: &String| tr_f("Shows what is cut from {sheet}", &[("sheet", n)]);
+            let tips = [tip(a), tip(b)];
+            let tips = [tips[0].as_str(), tips[1].as_str()];
+            let (picked, _) = crate::zoomcard::seg2(ui, [a, b], tips, (*part).min(1));
+            *part = picked.unwrap_or(*part);
+            return;
+        }
+    }
+    let shown = names.get(*part).map_or("", String::as_str);
+    egui::ComboBox::from_id_salt(id.to_owned())
+        .selected_text(crate::widgets::combo_elide(
+            ui,
+            shown,
+            (room - 40.0).clamp(40.0, 220.0),
+        ))
+        .show_ui(ui, |ui| {
+            for (i, n) in names.iter().enumerate() {
+                ui.selectable_value(part, i, n.as_str());
+            }
+        });
+}
 
 pub fn label_of(opts: &[(&str, &str)], v: &str) -> String {
     opts.iter()
@@ -96,43 +124,19 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
             app.after_doc_edit();
         }
         ui.add_space(4.0);
-        // plug pieces have a file of their own: choose which one to read
-        if app.tp.state.gcode_part > app.tp.state.pieces.len() && !app.gen_stale() {
+        // every sheet has a file of its own: choose which one to read
+        if app.tp.state.gcode_part > app.tp.state.others.len() && !app.gen_stale() {
             app.tp.state.gcode_part = 0;
         }
-        if !app.tp.state.pieces.is_empty() {
-            if app.tp.state.pieces.len() == 1 {
-                let (c, _) = crate::zoomcard::seg2(ui, [tr("Main piece"), tr("Plug piece")], [tr("The G-code for the main stock"), tr("The G-code for the separate piece the plug is cut from (its own file, its own work zero)")], app.tp.state.gcode_part.min(1));
-                if let Some(i) = c {
-                    app.tp.state.gcode_part = i;
-                }
-            } else {
-                let names: Vec<String> = app
-                    .tp
-                    .state
-                    .pieces
-                    .iter()
-                    .map(|pp| {
-                        tr_f(
-                            "Plug piece (operation {n})",
-                            &[("n", &(pp.job.op_index + 1))],
-                        )
-                    })
-                    .collect();
-                let cur = if app.tp.state.gcode_part == 0 {
-                    tr("Main piece").to_string()
-                } else {
-                    names[app.tp.state.gcode_part - 1].clone()
-                };
-                egui::ComboBox::from_id_salt("gcode_part_pick")
-                    .selected_text(cur)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut app.tp.state.gcode_part, 0, tr("Main piece"));
-                        for (i, n) in names.iter().enumerate() {
-                            ui.selectable_value(&mut app.tp.state.gcode_part, i + 1, n.as_str());
-                        }
-                    });
-            }
+        if app.tp.state.parts() > 1 {
+            let (names, w) = (app.tp.state.part_names(), ui.available_width());
+            part_pick(
+                ui,
+                "gcode_part_pick",
+                &names,
+                w,
+                &mut app.tp.state.gcode_part,
+            );
             ui.add_space(4.0);
         }
     }
@@ -163,10 +167,10 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                     .state
                     .gcode_part
                     .checked_sub(1)
-                    .and_then(|i| app.tp.state.pieces.get(i))
+                    .and_then(|i| app.tp.state.others.get(i))
                     .map_or(main, |pp| &pp.output),
             );
-            let several = !app.tp.state.pieces.is_empty();
+            let several = app.tp.state.parts() > 1;
             if tab == ExportTab::Export {
                 let key = (app.tp.state.out_ver, app.tp.state.gcode_part);
                 let fresh = app.summary_for(key, &o);
@@ -273,18 +277,45 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                 if tab == ExportTab::Export {
                     let wide = |t: &str| {
                         let font = egui::TextStyle::Button.resolve(ui.style());
-                        ui.fonts_mut(|f| f.layout_no_wrap(t.to_string(), font, egui::Color32::PLACEHOLDER).size().x)
-                            + 2.0 * ui.spacing().button_padding.x
+                        ui.fonts_mut(|f| {
+                            f.layout_no_wrap(t.to_string(), font, egui::Color32::PLACEHOLDER)
+                                .size()
+                                .x
+                        }) + 2.0 * ui.spacing().button_padding.x
                     };
-                    let need = wide(tr("Export G-code…")) + ui.spacing().item_spacing.x + wide(tr("Setup sheet…"));
+                    let need = wide(tr("Export G-code…"))
+                        + ui.spacing().item_spacing.x
+                        + wide(tr("Setup sheet…"));
                     let buttons = |ui: &mut egui::Ui| {
-                        if ui.button(tr("Export G-code…")).on_hover_text(if several { tr("Save the G-code to files: one for the main piece and one for each plug piece (Ctrl+E)") } else { tr("Save the G-code to a file (Ctrl+E)") }).clicked() { export = true; }
+                        if ui
+                            .button(tr("Export G-code…"))
+                            .on_hover_text(if several {
+                                tr("Save the G-code to files, one for each sheet (Ctrl+E)")
+                            } else {
+                                tr("Save the G-code to a file (Ctrl+E)")
+                            })
+                            .clicked()
+                        {
+                            export = true;
+                        }
                         if app.setup_sheet_pending() {
                             ui.spinner();
                             ui.label(tr("Preparing setup sheet…"));
                         } else {
-                            let no_sheet = patiocnc_core::why::toolpath(true, app.gen_stale(), None).map(tr).unwrap_or("");
-                            if ui.add_enabled(!app.gen_stale(), egui::Button::new(tr("Setup sheet…"))).on_disabled_hover_text(no_sheet).clicked() { sheet = true; }
+                            let no_sheet =
+                                patiocnc_core::why::toolpath(true, app.gen_stale(), None)
+                                    .map(tr)
+                                    .unwrap_or("");
+                            if ui
+                                .add_enabled(
+                                    !app.gen_stale(),
+                                    egui::Button::new(tr("Setup sheet…")),
+                                )
+                                .on_disabled_hover_text(no_sheet)
+                                .clicked()
+                            {
+                                sheet = true;
+                            }
                         }
                     };
                     if need <= ui.available_width() {
@@ -295,8 +326,28 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                     return;
                 }
                 ui.horizontal(|ui| {
-                    if ui.button(tr("Copy")).on_hover_text(if several { tr("Copy the G-code shown to the clipboard") } else { tr("Copy the G-code to the clipboard") }).clicked() { copy = Some(o.gcode()); }
-                    if ui.button(tr("Export G-code…")).on_hover_text(if several { tr("Save the G-code to files: one for the main piece and one for each plug piece (Ctrl+E)") } else { tr("Save the G-code to a file (Ctrl+E)") }).clicked() { export = true; }
+                    if ui
+                        .button(tr("Copy"))
+                        .on_hover_text(if several {
+                            tr("Copy the G-code shown to the clipboard")
+                        } else {
+                            tr("Copy the G-code to the clipboard")
+                        })
+                        .clicked()
+                    {
+                        copy = Some(o.gcode());
+                    }
+                    if ui
+                        .button(tr("Export G-code…"))
+                        .on_hover_text(if several {
+                            tr("Save the G-code to files, one for each sheet (Ctrl+E)")
+                        } else {
+                            tr("Save the G-code to a file (Ctrl+E)")
+                        })
+                        .clicked()
+                    {
+                        export = true;
+                    }
                 });
                 ui.add_space(6.0);
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -306,19 +357,35 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                         let step = row_h + ui.spacing().item_spacing.y;
                         area = area.vertical_scroll_offset((c as f32 * step - 100.0).max(0.0));
                     }
-                    let (hi, hover) = (ui.visuals().selection.bg_fill, ui.visuals().widgets.hovered.weak_bg_fill);
+                    let (hi, hover) = (
+                        ui.visuals().selection.bg_fill,
+                        ui.visuals().widgets.hovered.weak_bg_fill,
+                    );
                     let col = ui.visuals().text_color();
                     area.show_rows(ui, row_h, o.lines.len(), |ui, range| {
                         for i in range {
-                            let g = ui.painter().layout_no_wrap(o.lines[i].clone(), egui::TextStyle::Monospace.resolve(ui.style()), col);
+                            let g = ui.painter().layout_no_wrap(
+                                o.lines[i].clone(),
+                                egui::TextStyle::Monospace.resolve(ui.style()),
+                                col,
+                            );
                             let w = g.size().x.max(ui.available_width());
-                            let (r, resp) = ui.allocate_exact_size(egui::vec2(w, row_h), egui::Sense::click());
-                            if cur.as_ref().is_some_and(|c| c.contains(&i)) { ui.painter().rect_filled(r, crate::theme::radius::S, hi); } else if resp.hovered() { ui.painter().rect_filled(r, crate::theme::radius::S, hover); }
+                            let (r, resp) =
+                                ui.allocate_exact_size(egui::vec2(w, row_h), egui::Sense::click());
+                            if cur.as_ref().is_some_and(|c| c.contains(&i)) {
+                                ui.painter().rect_filled(r, crate::theme::radius::S, hi);
+                            } else if resp.hovered() {
+                                ui.painter().rect_filled(r, crate::theme::radius::S, hover);
+                            }
                             ui.painter().galley(r.min, g, col);
-                            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { clicked = Some(i); }
+                            if resp
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                clicked = Some(i);
+                            }
                         }
                     });
-
                 });
             });
         }

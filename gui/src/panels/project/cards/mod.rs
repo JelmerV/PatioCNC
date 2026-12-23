@@ -7,7 +7,7 @@ use crate::panels::tool_pd_of;
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Ui};
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
-use patiocnc_core::model::{LoopData, Machine, Operation, PlugPiece, Stock, Tool};
+use patiocnc_core::model::{LoopData, Machine, Operation, Stock, Tool};
 use patiocnc_core::op_presets;
 use patiocnc_core::opkind::{self, Card, Section, Setting};
 use patiocnc_core::shapes;
@@ -30,6 +30,13 @@ mod tests;
 #[cfg(test)]
 thread_local! { static HEADINGS: std::cell::RefCell<Vec<(opkind::Section, usize)>> = Default::default(); }
 
+/// A sheet of the project, for the plug's "Cut from".
+pub(super) struct CardSheet<'a> {
+    pub id: patiocnc_core::ids::ObjectId,
+    pub name: String,
+    pub stock: &'a Stock,
+}
+
 pub(super) struct CardCtx<'a> {
     pub op_index: usize,
     pub op_count_total: usize,
@@ -44,6 +51,7 @@ pub(super) struct CardCtx<'a> {
     pub machine_now: Option<&'a Machine>,
     pub cut_mat: &'a str,
     pub main_stock: &'a Stock,
+    pub sheets: &'a [CardSheet<'a>],
     pub stock_t: f64,
     pub model_h: Option<f64>,
     pub held_tabs: usize,
@@ -60,7 +68,7 @@ pub(super) struct CardOut {
     pub open_tools: bool,
     pub act_use: Option<(OperationId, shapes::Membership)>,
     pub part_tabs_act: Option<(OperationId, Option<usize>)>,
-    pub piece_act: Option<(OperationId, OperationId, Option<PlugPiece>)>,
+    pub sheet: rows::SheetOut,
     pub preset_act: Option<(OperationId, crate::presetui::Act)>,
     pub set_active_op: Option<OperationId>,
 }
@@ -83,8 +91,7 @@ pub(super) fn show_card_body(
     let i = ctx.op_index;
     let tools = ctx.tools;
     let machine_now = ctx.machine_now;
-    // a plug cut from its own piece goes through that piece, not the main stock
-    let stock_t = patiocnc_core::pieces::cut_thickness(o, ctx.main_stock);
+    let stock_t = ctx.stock_t;
     let flute_len = ctx.flute_len;
     let pstatus = ctx.pstatus;
     let op_notes = ctx.op_notes;
@@ -93,7 +100,7 @@ pub(super) fn show_card_body(
     let mut open_tools = false;
     let mut act_use = None;
     let mut part_tabs_act = None;
-    let mut piece_act = None;
+    let mut sheet = rows::SheetOut::default();
     let mut preset_act = None;
 
     ui.horizontal(|ui| {
@@ -154,9 +161,7 @@ pub(super) fn show_card_body(
         });
     if shapes_open {
         changed |= rows::type_row(ui, id, p, l1);
-        let pieces = rows::piece_rows(ui, id, p, ctx, l1);
-        changed |= pieces.changed;
-        piece_act = pieces.piece_act.or(piece_act);
+        sheet = rows::sheet_rows(ui, id, p, ctx, l1);
     }
     // the kind as the Type box left it this frame
     let k = p.kind;
@@ -320,7 +325,7 @@ pub(super) fn show_card_body(
     out.open_tools = open_tools;
     out.act_use = act_use;
     out.part_tabs_act = part_tabs_act;
-    out.piece_act = piece_act;
+    out.sheet = sheet;
     out.preset_act = preset_act;
     out
 }

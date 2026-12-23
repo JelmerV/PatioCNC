@@ -228,11 +228,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
     let drawing_warnings = (subject == Subject::Objects && design).then(|| app.drawing_findings());
     let mut group_act: Option<(Option<i64>, GroupAct)> = None;
     let mut obj_action: Option<crate::objlist::PanelAction> = None;
-    let mut piece_act: Option<(
-        patiocnc_core::ids::OperationId,
-        patiocnc_core::ids::OperationId,
-        Option<patiocnc_core::model::PlugPiece>,
-    )> = None;
+    let mut plug_act = None;
     let scroll_key = (
         subject,
         ops.then(|| (app.doc.data().act, app.ui.op_sel.clone())),
@@ -320,7 +316,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
                 open_tools |= res.open_tools;
                 saved_preset = res.saved_preset;
                 preset_update = res.preset_update;
-                piece_act = res.piece_act;
+                plug_act = res.plug_act;
             }
             if subject == Subject::Objects {
                 obj_action = crate::objlist::section(ui, d, sel, edit_ver, out);
@@ -358,8 +354,9 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
             app.doc.data(),
         );
     }
-    if let Some((pocket, plug, pc)) = piece_act {
-        let r = patiocnc_core::commands::project::put_plug_on_piece(&mut app.doc, pocket, plug, pc);
+    if let Some((pocket, plug, to)) = plug_act {
+        let r =
+            patiocnc_core::commands::project::put_plug_on_sheet(&mut app.doc, pocket, plug, &to);
         app.command(r);
         app.doc.sel_mut().clear();
     }

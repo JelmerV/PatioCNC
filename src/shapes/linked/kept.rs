@@ -19,19 +19,19 @@ const PLUG: i64 = 2;
 const RESULT: i64 = 10;
 
 /// How far the outlines of `f` may be from what its settings make now, in 1/1000 mm. Nothing on the drawing. In a group they may have
-/// been made where another copy is, or was. A plug on a blank of its own has one place.
+/// been made where another copy is, or was. A plug put on a sheet has one place.
 pub(super) fn tolerance(f: &Feature, d: &ProjectData, frame: &Frame) -> i64 {
     match frame {
         Frame::Drawing => 0,
-        Frame::Group(_) if on_blank(f, d) => 0,
+        Frame::Group(_) if on_sheet(f, d) => 0,
         Frame::Group(_) if matches!(f, Feature::InlayPlug { .. }) => PLUG,
         Frame::Group(_) => RESULT,
     }
 }
 
-/// Whether `f` is a plug on a blank of its own.
-pub(super) fn on_blank(f: &Feature, d: &ProjectData) -> bool {
-    matches!(f, Feature::InlayPlug { plug, .. } if (d.ops.iter()).any(|o| o.id == *plug && o.p.piece.is_some()))
+/// Whether `f` is a plug put on a sheet.
+pub(super) fn on_sheet(f: &Feature, d: &ProjectData) -> bool {
+    matches!(f, Feature::InlayPlug { plug, .. } if (d.ops.iter()).any(|o| o.id == *plug && o.p.sheet.is_some()))
 }
 
 /// Why a command that would change a linked inlay does nothing.
@@ -113,7 +113,7 @@ pub(crate) fn as_opened<'a>(opened: &ProjectData, sub: &'a ProjectData) -> Cow<'
 /// in (none: the drawing). Only those that follow no other of them: the others may come right with these.
 ///
 /// An inlay in a group does not count, nor what follows it, when its plug was not cut before or is not now, or its group was cut more
-/// than once, for which there was no program: its plug goes to its blank, or beside its pocket, for the copy that counts now. The
+/// than once, for which there was no program: its plug goes to its place on its sheet, or beside its pocket, for the copy that counts now. The
 /// second value says that there is one.
 fn redrawn(
     before: &ProjectData,

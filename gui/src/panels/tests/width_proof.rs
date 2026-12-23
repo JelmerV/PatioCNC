@@ -15,7 +15,7 @@ use crate::fields::number::tests::styled;
 use crate::fields::row::seen;
 use crate::widgets::number::drawn;
 use eframe::egui::{self, epaint::ClippedShape, Pos2, Rect};
-use patiocnc_core::model::{CustomFeeds, OpParams, PlugPiece, ProjectData};
+use patiocnc_core::model::{CustomFeeds, OpParams, ProjectData};
 use patiocnc_core::opkind::OpKind;
 
 /// The candidate inspector widths at text scale 1 (layout page, *Sizes*).
@@ -38,15 +38,14 @@ const MARGIN: f32 = 8.0;
 
 type Setup = fn(&mut ProjectData, f64);
 
-/// The demanding cards: each sets up the project's operations with the representative value `v` (mm) as a depth, or, for
-/// the plug, as a negative position too.
+/// The demanding cards: each sets up the project's operations with the representative value `v` (mm) as a depth.
 const CASES: [(&str, Setup); 8] = [
     ("v-carve, two tools, advanced", vcarve),
     ("profile with tabs", profile),
     ("pocket, clearing, custom feeds", pocket),
     ("relief", relief),
     ("flute with a pattern", flute),
-    ("plug from a piece", plug),
+    ("plug from a sheet", plug),
     ("several operations", several),
     ("pen, joining and fill", pen),
 ];
@@ -141,20 +140,9 @@ fn plug(d: &mut ProjectData, v: f64) {
     plug.p.tool = vbit;
     plug.p.tool2 = Some(flat);
     plug.p.depth = v;
-    plug.p.piece = Some(PlugPiece {
-        x: -v,
-        y: 20.0,
-        w: 120.0,
-        h: 80.0,
-        t: 12.0,
-        mat: "wood".into(),
-        zr: "ll".into(),
-        zm: "top".into(),
-        zh: 0.0,
-        same: false,
-    });
     d.act = Some(plug.id);
     d.ops.push(plug);
+    crate::audit::own_sheet(d, 1, [120.0, 80.0, 12.0]);
 }
 
 fn pen(d: &mut ProjectData, v: f64) {
@@ -272,19 +260,12 @@ fn elided_galleys(shapes: &[ClippedShape]) -> Vec<String> {
 }
 
 /// Draws the right panel `panel_w` wide a few frames and measures the last one.
-fn measure(a: &mut App, size: f32, panel_w: f32, want: &[&str], neg: bool) -> Measure {
-    measure_in(a, size, panel_w, want, neg, WINDOW_H)
+fn measure(a: &mut App, size: f32, panel_w: f32, want: &[&str]) -> Measure {
+    measure_in(a, size, panel_w, want, WINDOW_H)
 }
 
 /// [`measure`] in a window `window_h` tall.
-fn measure_in(
-    a: &mut App,
-    size: f32,
-    panel_w: f32,
-    want: &[&str],
-    neg: bool,
-    window_h: f32,
-) -> Measure {
+fn measure_in(a: &mut App, size: f32, panel_w: f32, want: &[&str], window_h: f32) -> Measure {
     let ctx = styled(size);
     let font = ctx.global_style().text_styles[&egui::TextStyle::Button].size;
     let lane = {
@@ -427,9 +408,6 @@ fn measure_in(
             fail(format!("no field shows \"{want}\" whole"));
         }
     }
-    if neg && !shown(&format!("-{}", want[0])) {
-        fail(format!("no field shows \"-{}\" whole", want[0]));
-    }
     m.failures = failures;
     m
 }
@@ -458,7 +436,7 @@ fn width_proof_in_one_language() {
             for w in WIDTHS {
                 for scale in SCALES {
                     let panel_w = (w * scale).round();
-                    let m = measure(&mut a, FONT_1 * scale, panel_w, &want, case == CASES[5].0);
+                    let m = measure(&mut a, FONT_1 * scale, panel_w, &want);
                     println!(
                         "PROOF\t{w}\t{scale}\t{lang}\t{units}\t{case}\t{:.1}\t{:.1}\t{:.1}\t{}\t{}\t{}\t{}",
                         m.used,
@@ -649,9 +627,9 @@ fn a_card_longer_than_the_window_fails_the_proof() {
     let (_, setup) = CASES[0];
     let (_, inches, fractions, v, want, stock) = UNITS[0];
     let mut a = app(setup, false, v, inches, fractions);
-    let whole = measure(&mut a, FONT_1, crate::RIGHT_W, &[want, stock], false);
+    let whole = measure(&mut a, FONT_1, crate::RIGHT_W, &[want, stock]);
     assert!(whole.failures.is_empty(), "{:?}", whole.failures);
-    let short = measure_in(&mut a, FONT_1, crate::RIGHT_W, &[want], false, 600.0);
+    let short = measure_in(&mut a, FONT_1, crate::RIGHT_W, &[want], 600.0);
     assert!(
         short
             .failures
@@ -674,7 +652,7 @@ fn the_export_panel_fits_the_inspector() {
                 let mut a = app(profile, false, 10.5, false, false);
                 a.ui.step = Step::Export;
                 a.ui.export_tab = tab;
-                let m = measure(&mut a, FONT_1 * scale, w, &[], false);
+                let m = measure(&mut a, FONT_1 * scale, w, &[]);
                 // the buttons sit at the panel's bottom, so its text always reaches it; the G-code view scrolls both ways, so
                 // its lines run past its clip on purpose
                 let code = |f: &str| {

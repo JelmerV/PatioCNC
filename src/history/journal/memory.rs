@@ -148,9 +148,6 @@ fn operation_bytes(op: &Operation) -> usize {
         + buffer_bytes(&p.layers)
         + p.tab_pts.as_ref().map_or(0, buffer_bytes)
         + p.flute.as_ref().map_or(0, |f| buffer_bytes(&f.flip))
-        + p.piece
-            .as_ref()
-            .map_or(0, |piece| strings(&[&piece.mat, &piece.zm, &piece.zr]))
 }
 
 fn stock_bytes(s: &Stock) -> usize {

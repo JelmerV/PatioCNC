@@ -1,15 +1,15 @@
 //! One ordinary project per sheet, and its programs.
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::sync::Arc;
 
-use super::{all, several, Places};
+use super::{all, names, several, Places};
 use crate::i18n::tr;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData, Units};
 use crate::opkind::OpKind;
-use crate::pieces::{self, PartOutput};
 use crate::shapes;
-use crate::toolpath::{Cache, Cancel, GenError, NoteCode};
+use crate::toolpath::{self, Cache, Cancel, GenError, NoteCode, Output};
 
 /// What is cut from one sheet, as a project of its own.
 #[derive(Debug, Clone)]
@@ -26,36 +26,32 @@ fn reads_relief(kind: OpKind) -> bool {
     matches!(kind, OpKind::Relief | OpKind::Photo)
 }
 
+/// Whether operation `k` of a job as it is cut has a shape, or the relief it carves.
+pub(crate) fn cuts_with(d: &ProjectData, k: usize) -> bool {
+    d.ops.get(k).is_some_and(|o| {
+        if reads_relief(o.p.kind) {
+            d.relief.is_some()
+        } else {
+            d.loops.iter().any(|l| l.uses_operation(o.id))
+        }
+    })
+}
+
 impl Job<'_> {
     /// Whether operation `k` (its place in the list) has anything on this sheet.
-    fn has(&self, k: usize) -> bool {
-        let d = self.data.as_ref();
-        d.ops.get(k).is_some_and(|o| {
-            if reads_relief(o.p.kind) {
-                d.relief.is_some()
-            } else {
-                d.loops.iter().any(|l| l.uses_operation(o.id))
-            }
-        })
+    pub fn has(&self, k: usize) -> bool {
+        cuts_with(&self.data, k)
     }
 
-    /// Whether anything is cut from this sheet or a blank that goes with it. One without has no program.
+    /// Whether anything is cut from this sheet. One without has no program.
     pub fn cuts(&self) -> bool {
         (0..self.data.ops.len()).any(|k| self.has(k))
-    }
-
-    /// Whether anything is cut from the sheet itself: a plug's own blank has a program of its own.
-    fn cuts_board(&self) -> bool {
-        (self.data.ops.iter().enumerate()).any(|(k, o)| !pieces::is_piece_op(o) && self.has(k))
     }
 }
 
 /// The project as one job per sheet, in order. With one sheet that is the project itself, unchanged. With several, array copies and
 /// linked group copies are placed first and then each shape goes to the sheet it lies on ([`Places::of`]); one that lies on none is in
 /// no job.
-///
-/// A plug with a blank of its own is not on a sheet yet (step MS2 of the plan): the blanks go with sheet 1, whose job
-/// `pieces::split` splits further, and on another sheet such a plug operation has nothing.
 pub fn jobs(data: &ProjectData) -> Vec<Job<'_>> {
     if !several(data) {
         return vec![Job {
@@ -73,24 +69,17 @@ pub fn jobs(data: &ProjectData) -> Vec<Job<'_>> {
         g.linked = None;
         g.generated = None;
     }
+    for o in &mut base.ops {
+        o.p.sheet = None;
+    }
     let relief = base.relief.take();
     let relief_on = relief.as_ref().and_then(|r| {
         let (w, h) = r.size();
         places.of([r.x, r.y, r.x + w, r.y + h])
     });
-    let blanks: HashSet<OperationId> = (base.ops.iter())
-        .filter(|o| pieces::is_piece_op(o))
-        .map(|o| o.id)
-        .collect();
     let mut on: Vec<Vec<LoopData>> = vec![vec![]; sheets.len()];
     for l in std::mem::take(&mut base.loops) {
-        let home = shapes::bbox(&l).and_then(|b| places.of(b));
-        if home != Some(0) && l.ops.iter().any(|o| blanks.contains(o)) {
-            let mut plug = l.clone();
-            plug.ops.retain(|o| blanks.contains(o));
-            on[0].push(plug);
-        }
-        if let Some(k) = home {
+        if let Some(k) = shapes::bbox(&l).and_then(|b| places.of(b)) {
             on[k].push(l);
         }
     }
@@ -113,7 +102,7 @@ pub fn jobs(data: &ProjectData) -> Vec<Job<'_>> {
                 });
             }
             let relief_gone = relief.is_some() && d.relief.is_none();
-            own_operations(&mut d, index == 0, relief_gone);
+            own_operations(&mut d, relief_gone);
             Job {
                 index,
                 id: sheet.id,
@@ -123,12 +112,19 @@ pub fn jobs(data: &ProjectData) -> Vec<Job<'_>> {
         .collect()
 }
 
+/// The job of the first sheet that anything is cut from; of the first of all when nothing is.
+pub fn first_job(data: &ProjectData) -> Job<'_> {
+    let mut jobs = jobs(data);
+    let k = jobs.iter().position(Job::cuts).unwrap_or(0);
+    jobs.swap_remove(k)
+}
+
 /// Leaves the job `d` only what is about its own sheet. Without the project's relief, which is elsewhere, a relief operation has nothing
-/// to do here, and the shapes linked to it are not cut by it anywhere; neither has a plug whose blank goes with sheet 1. A shape
-/// with only such operations is not in the job. Manual tabs and flipped paths go with their shapes.
-fn own_operations(d: &mut ProjectData, first: bool, relief_gone: bool) {
+/// to do here, and the shapes linked to it are not cut by it anywhere. A shape with only such operations is not in the job. Manual
+/// tabs and flipped paths go with their shapes.
+fn own_operations(d: &mut ProjectData, relief_gone: bool) {
     let idle: HashSet<OperationId> = (d.ops.iter())
-        .filter(|o| (!first && pieces::is_piece_op(o)) || (relief_gone && reads_relief(o.p.kind)))
+        .filter(|o| relief_gone && reads_relief(o.p.kind))
         .map(|o| o.id)
         .collect();
     d.loops.retain_mut(|l| {
@@ -149,9 +145,6 @@ fn own_operations(d: &mut ProjectData, first: bool, relief_gone: bool) {
             // their places among the operation's shapes are worked out again for this job when it is cut (`flute::project`)
             f.turned.clear();
         }
-        if !first {
-            o.p.piece = None;
-        }
         if relief_gone && reads_relief(o.p.kind) {
             // it would refuse the program for want of a model; as this kind, with no shapes, it does nothing
             o.p.kind = OpKind::Online;
@@ -160,31 +153,41 @@ fn own_operations(d: &mut ProjectData, first: bool, relief_gone: bool) {
     }
 }
 
-/// The programs of one sheet: its own, when it cuts anything, and on sheet 1 one per blank.
+/// The program of one sheet.
 #[derive(Debug, Clone)]
 pub struct SheetOutput {
     /// The sheet's place in `sheets::all`.
     pub index: usize,
     /// Its id, `ObjectId::NONE` for the first.
     pub id: ObjectId,
-    pub parts: Vec<PartOutput>,
+    /// What the program was made from: a one-sheet project in the sheet's own coordinates, every operation under its own number.
+    pub data: Arc<ProjectData>,
+    pub out: Output,
 }
 
-/// [`jobs`], after the checks that need the whole project: a feature and what it is made from can lie on different sheets, so each
-/// job alone no longer shows them.
+/// [`jobs`] as they are generated: expanded, and after the checks that need the whole project, because a feature and what it is made
+/// from can lie on different sheets, so each job alone no longer shows them.
 pub fn prepare(data: &ProjectData) -> Result<Vec<Job<'_>>, GenError> {
-    if several(data) {
-        if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() {
-            return Err(GenError::failed(NoteCode::InlayPlacement, e));
-        }
-        shapes::linked::check_cutting(data)
-            .map_err(|e| GenError::failed(NoteCode::LinkedShape, e))?;
+    // an inlay on a repeated Part or live array has no one placement: refused before anything is expanded
+    if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() {
+        return Err(GenError::failed(NoteCode::InlayPlacement, e));
     }
-    Ok(jobs(data))
+    shapes::linked::check_cutting(data).map_err(|e| GenError::failed(NoteCode::LinkedShape, e))?;
+    let mut jobs = jobs(data);
+    if let [only] = jobs.as_mut_slice() {
+        only.data = crate::expand::cutting(data);
+        if only.data.groups.iter().any(|g| g.linked.is_some()) {
+            for g in &mut only.data.to_mut().groups {
+                g.linked = None;
+            }
+        }
+    }
+    Ok(jobs)
 }
 
-/// The programs of `jobs[k]`, so the caller chooses which sheet comes first. `None` for a sheet with nothing to cut. "No shapes" is
-/// left out for an operation that cuts on another sheet, and said with the first program for one that cuts on none.
+/// The program of `jobs[k]`, so the caller chooses which sheet comes first. `None` for a sheet with nothing to cut, unless it is the only
+/// one: then the generator says why there is no program. "No shapes" is left out for an operation that cuts on another sheet, and said
+/// with the first program for one that cuts on none.
 pub fn generate_job(
     jobs: &[Job<'_>],
     k: usize,
@@ -199,27 +202,32 @@ pub fn generate_job(
     if !alone && !job.cuts() {
         return Ok(None);
     }
-    let board = alone || job.cuts_board();
-    let mut parts = pieces::generate_some(&job.data, units, cache, cancel, board)?;
+    let mut out = toolpath::generate_cached(&job.data, units, cache, cancel)?;
     if !alone {
-        let first = jobs.iter().position(Job::cuts_board) == Some(k);
-        for p in &mut parts {
-            p.out.notes.retain(|n| {
-                let Some(op) = n.op.filter(|_| n.code == NoteCode::NoShapes) else {
-                    return true;
-                };
-                job.has(op) || (first && !jobs.iter().any(|j| j.has(op)))
-            });
-        }
+        let first = jobs.iter().position(Job::cuts) == Some(k);
+        out.notes.retain(|n| {
+            let Some(op) = n.op.filter(|_| n.code == NoteCode::NoShapes) else {
+                return true;
+            };
+            job.has(op) || (first && !jobs.iter().any(|j| j.has(op)))
+        });
+        names::name_program(&mut out.lines, job.index, &job.data.stock.name);
+    }
+    // the summary reads the whole program again: it looks at the cancellation as it goes
+    let stop = || cancel.is_cancelled();
+    if !crate::summary::add_header_until(&mut out, &job.data, units, &stop) {
+        return Err(GenError::Cancelled);
     }
     Ok(Some(SheetOutput {
         index: job.index,
         id: job.id,
-        parts,
+        data: Arc::new(job.data.as_ref().clone()),
+        out,
     }))
 }
 
-/// Every sheet's programs, in sheet order; a sheet with nothing to cut is left out. With one sheet, `pieces::generate_parts`.
+/// Every sheet's program, in sheet order; a sheet with nothing to cut is left out. There is always one: a project that cuts nothing is an
+/// error.
 pub fn generate(data: &ProjectData, units: Units) -> Result<Vec<SheetOutput>, String> {
     generate_cached(data, units, &Cache::new(), &Cancel::never()).map_err(|e| e.to_string())
 }

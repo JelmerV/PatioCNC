@@ -9,8 +9,8 @@ Build once with `cargo build --locked --example designer`. Below, `designer` sta
 | Command | Result |
 |---|---|
 | `designer inspect FILE` | Read-only JSON report on stdout. Copy its source `sha256` for an edit. |
-| `designer preview FILE NEW_DIR` | Same review plus a layout SVG, a toolpath SVG and an oblique simulated stock PNG per piece. The final `report.json` records file names and hashes. |
-| `designer verify FILE VIEW_DIR` | Compare the project bytes, piece identities and all three image hashes per piece with the saved report. Regenerate on mismatch. This checks freshness only. |
+| `designer preview FILE NEW_DIR` | Same review plus a layout SVG, a toolpath SVG and an oblique simulated stock PNG per sheet. The final `report.json` records file names and hashes. |
+| `designer verify FILE VIEW_DIR` | Compare the project bytes, sheet numbers and all three image hashes per sheet with the saved report. Regenerate on mismatch. This checks freshness only. |
 | `designer tray WIDTH NEW_DIR` | Create `design.patio` with the organizer geometry, starter tool and operations. |
 | `designer resize FILE SHA256 WIDTH NEW_DIR` | Revise an original organizer. Refuse ambiguous, locked or modified contours. |
 | `designer pass FILE SHA256 OP_ID MM NEW_DIR` | Reduce the depth per pass for one outside profile by stable operation ID. The final depth stays the same. |
@@ -19,7 +19,7 @@ Edits produce a new file and print its path and SHA-256. Use the exact hash of t
 
 ### Reading results
 
-Start with setup, import notes and drawing findings. For each piece check the stock, zeros, clamps, operations, effective shape IDs, depth, tools, notes and findings. Dimensions use mm. Bounds are minimum X, minimum Y, maximum X and maximum Y in stock coordinates. Expanded IDs describe this snapshot only. Check `no_cut_moves` and individual skip notes even if the command succeeded. A missing machine uses the core's default for simulation. A null tool reach means unknown. Neither an empty findings list nor a successful image check establishes safe workholding.
+Start with setup, import notes and drawing findings. For each sheet check the stock, zeros, clamps, operations, effective shape IDs, depth, tools, notes and findings. Dimensions use mm. Bounds are minimum X, minimum Y, maximum X and maximum Y in stock coordinates. Expanded IDs describe this snapshot only. Check `no_cut_moves` and individual skip notes even if the command succeeded. A missing machine uses the core's default for simulation. A null tool reach means unknown. Neither an empty findings list nor a successful image check establishes safe workholding.
 
 The layout includes hidden shapes. Pale contours lack an operation. On the paths view, green shows feed motion and orange shows rapid motion in XY. Check numeric depths and vertical motion separately. The stock image renders the core height field from independent text replay. It cannot show clamps, the holder or geometry below an overhang. Review travel outside the stock in the findings and in the desktop app. These images are for inspection only.
 

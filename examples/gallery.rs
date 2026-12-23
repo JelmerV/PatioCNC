@@ -7,12 +7,10 @@
 //! Usage: cargo run --release --example gallery -- website/gallery [--all] [--only id] | --relay-oval-sample
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::joints::{reliefs, Cut, Relief};
-use patiocnc_core::model::{
-    LoopData, Operation, PlugPiece, ProjectData, ShapeGroup, TextSpec, Tool,
-};
+use patiocnc_core::model::{LoopData, Operation, ProjectData, ShapeGroup, TextSpec, Tool};
 use patiocnc_core::sample::Kind;
 use patiocnc_core::text::{relay_group, Align, RelayFont, TextStyle};
-use patiocnc_core::{generate, linetext, pieces, sample, save_project, shapes, Units};
+use patiocnc_core::{generate, linetext, sample, save_project, shapes, sheets, Units};
 
 #[path = "gallery/tool_rack.rs"]
 mod tool_rack;
@@ -102,14 +100,20 @@ fn coaster(d: &mut ProjectData) {
         o.p.tool = vbit.clone();
         o.p.tool2 = Some(flat.clone());
     }
-    let piece = PlugPiece {
+    let board = patiocnc_core::model::Stock {
         t: 6.0,
         w: 100.0,
         h: 100.0,
         mat: "darkwood".into(),
-        ..pieces::default_piece(&d.stock)
+        ..patiocnc_core::sheets::plug_stock(&d.stock)
     };
-    shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+    shapes::put_plug_on_sheet(
+        d,
+        pocket,
+        plug,
+        &patiocnc_core::sheets::PlugPlace::New(board),
+    )
+    .unwrap();
     let out = op(d, "outside", d.stock.t, &flat, 4.0);
     d.ops.last_mut().unwrap().p.tabs = true;
     d.loops.push(shapes::new_circle(
@@ -421,11 +425,11 @@ fn main() {
         f.name = kind.title().into();
         write(&out, id, &f);
         let parts =
-            pieces::generate_parts(&f.data, Units::Metric).unwrap_or_else(|e| panic!("{id}: {e}"));
-        for (i, part) in parts.iter().enumerate() {
+            sheets::generate(&f.data, Units::Metric).unwrap_or_else(|e| panic!("{id}: {e}"));
+        for part in &parts {
             println!(
                 "   {id}{}: {} lines, {:.1} min, notes: {:?}",
-                pieces::file_suffix(&parts, i),
+                sheets::file_suffix(&f.data, part.index),
                 part.out.lines.len(),
                 part.out.time_min,
                 part.out.notes

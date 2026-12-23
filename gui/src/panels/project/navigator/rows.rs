@@ -399,7 +399,7 @@ impl App {
         let short = tool
             .map(|t| format!("Ø{}", patiocnc_core::toollib::fmt_dia(t.dia, &t.sys, true)))
             .unwrap_or_else(|| tr("no tool").into());
-        let stock_t = patiocnc_core::pieces::cut_thickness(o, &d.stock);
+        let stock_t = patiocnc_core::sheets::cut_thickness(d, o);
         let depth = match row_depth(d, &o.p, tool, stock_t) {
             Some(depth) => fmt_len(ui, depth),
             None => format!("{} {}", tr("Width"), fmt_len(ui, o.p.depth)),

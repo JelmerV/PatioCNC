@@ -82,8 +82,9 @@ fn typed_id_migration_preserves_fixture_fingerprints() {
     // as a skipped field; the operation key below is unchanged; native curves CV3a: the job's optional accuracy `acc`, hashed as a
     // skipped field, changes the part holding the job, and the operation key below is unchanged again; Cut through: two new
     // operation keys, `through` and `throughOff`, each hashed as a skipped field; the optional saved `fillet`;
-    // sheets: the stock's optional `name`, hashed as a skipped field, changes the part holding the stock, and no operation key)
-    assert_eq!(fingerprints, (3488297005727600014, 8220294284953547314));
+    // sheets: the stock's optional `name`, hashed as a skipped field, changes the part holding the stock, and no operation key; a plug's
+    // sheet in place of its piece, hashed as a skipped field, changes the part holding the operations)
+    assert_eq!(fingerprints, (3488297005727600014, 17224664700423267524));
     // re-pinned when the key's content changes on purpose (Ext 7c: a ported kind is keyed by its resolved settings; slice 8.4:
     // the operation environment has no air-cut switch)
     assert_eq!(

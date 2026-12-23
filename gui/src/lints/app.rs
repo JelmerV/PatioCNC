@@ -759,7 +759,8 @@ fn the_toolpath_groups_are_built_field_by_field() {
             "ToolpathState",
             &[
                 "output",
-                "pieces",
+                "first",
+                "others",
                 "out_ver",
                 "summary",
                 "gcode_seen",

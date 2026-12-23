@@ -1,5 +1,5 @@
 //! The toolpath on the drawing: every operation's cuts in its colour (a pen's lines as wide as the pen), the rapid moves
-//! when they are on, and each separate piece's toolpath where the piece sits. One mesh per toolpath version, style, zoom and
+//! when they are on, of each sheet where that sheet lies. One mesh per toolpath version, style, zoom and
 //! scale, moved on pan ([`draw_toolpath_runs`]). While a new toolpath is worked out, a badge says what is updating.
 use super::OverlayFrame;
 use crate::app::{Toolpaths, View};
@@ -48,10 +48,12 @@ pub(super) fn paint(f: &OverlayFrame) {
                     })
             })
             .collect();
+        let others = &app.tp.state.others;
+        let moves = (o.moves.iter()).chain(others.iter().flat_map(|p| &p.output.moves));
         let n_ops = made_ops
             .len()
             .max(pens.len())
-            .max(o.moves.iter().map(|m| m.op + 1).max().unwrap_or(0));
+            .max((moves.map(|m| m.op + 1)).max().unwrap_or(0));
         let stale_stroke = Stroke::new(1.0_f32, th.rapid().gamma_multiply(0.45 * opacity.max(0.6)));
         let mut op_styles: Vec<OpStyle> = Vec::with_capacity(n_ops);
         for op in 0..n_ops {
@@ -88,61 +90,24 @@ pub(super) fn paint(f: &OverlayFrame) {
                 op_styles.push((cut, rapid, None));
             }
         }
-        draw_toolpath_runs(
-            painter,
-            &view,
-            app.tp.state.out_ver,
-            0,
-            &o.moves,
-            [0.0, 0.0],
-            app.canvas.overlays.rapids,
-            &op_styles,
-        );
-    }
-    // the toolpath of each separate piece, in the piece's own frame: drawn where the piece sits in the drawing
-    for (pi, pp) in app.tp.state.pieces.iter().enumerate() {
-        let Some(pc) = app
-            .doc
-            .data()
-            .ops
-            .get(pp.job.op_index)
-            .and_then(|o| o.p.piece.as_ref())
-        else {
-            continue;
-        };
-        let f = fade
-            * if app.canvas.solo_op.is_some_and(|id| {
-                app.doc
-                    .data()
-                    .ops
-                    .get(pp.job.op_index)
-                    .is_none_or(|o| o.id != id)
-            }) {
-                0.12
-            } else {
-                1.0
-            };
-        let n_ops = pp.output.moves.iter().map(|m| m.op + 1).max().unwrap_or(0);
-        let rapid = Stroke::new(1.0_f32, th.rapid().gamma_multiply(f));
-        let op_styles: Vec<OpStyle> = (0..n_ops)
-            .map(|op| {
-                (
-                    Stroke::new(1.0_f32, op_color(op, dark).gamma_multiply(0.85 * f)),
-                    rapid,
-                    None,
-                )
-            })
-            .collect();
-        draw_toolpath_runs(
-            painter,
-            &view,
-            app.tp.state.out_ver,
-            pi + 1,
-            &pp.output.moves,
-            [pc.x, pc.y],
-            app.canvas.overlays.rapids,
-            &op_styles,
-        );
+        // each sheet's toolpath, in the sheet's own coordinates: drawn where that sheet lay when it was made
+        let sheets = (app.tp.state.out_from.as_deref()).map_or(vec![], patiocnc_core::sheets::all);
+        let corner = |p: &crate::app::SheetPart| sheets.get(p.index).map(|s| [s.x, s.y]);
+        let first = app.tp.state.first.as_ref().and_then(corner);
+        let mut parts = vec![(o, first.unwrap_or([0.0; 2]))];
+        parts.extend(others.iter().filter_map(|p| Some((&p.output, corner(p)?))));
+        for (k, (out, at)) in parts.into_iter().enumerate() {
+            draw_toolpath_runs(
+                painter,
+                &view,
+                app.tp.state.out_ver,
+                k,
+                &out.moves,
+                at,
+                app.canvas.overlays.rapids,
+                &op_styles,
+            );
+        }
     }
 }
 

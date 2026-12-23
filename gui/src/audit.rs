@@ -42,6 +42,21 @@ pub fn project_for_tests() -> App {
     project()
 }
 
+/// Puts operation `k`, a plug, on a new sheet of `w` × `h` × `t` mm, well right of the stock.
+pub fn own_sheet(d: &mut patiocnc_core::ProjectData, k: usize, [w, h, t]: [f64; 3]) {
+    let mut stock = d.stock.clone();
+    (stock.w, stock.h, stock.t) = (w, h, t);
+    let id = patiocnc_core::ids::ObjectId::from_wire(9000 + k as u64);
+    d.sheets.push(patiocnc_core::model::Sheet {
+        id,
+        x: (d.stock.w + 50.0).ceil(),
+        y: 0.0,
+        stock,
+        clamps: None,
+    });
+    d.ops[k].p.sheet = Some(id);
+}
+
 fn project() -> App {
     let mut a = App::new(None);
     a.ui.step = crate::app::Step::Operations;
@@ -950,8 +965,8 @@ fn tool_windows_have_the_agreed_buttons() {
 
 /// The operation cards, every kind of operation with its options switched on, must not push text out of the right panel: a row that cannot wrap
 /// (a hint next to a field) used to widen the card past the panel and cut off the text below it.
-/// Since the inch fields were widened, text could also run past a card's own border while staying inside the panel (the unit after the plug
-/// piece's Position Y, issue #11): every text must stay inside the card it is in. Run in English and Italian, each in a process of its own
+/// Since the inch fields were widened, text could also run past a card's own border while staying inside the panel (the unit after a
+/// position field of the plug's, issue #11): every text must stay inside the card it is in. Run in English and Italian, each in a process of its own
 /// (the language is global), in millimetres and in inches. The four are separate tests so that they run at the same time.
 fn cards_fit_the_panel(code: &str, inches: bool) {
     let exe = std::env::current_exe().unwrap();
@@ -1007,11 +1022,11 @@ fn cards_in_one_language() {
     let mut problems = vec![];
     for kind in patiocnc_core::opkind::OpKind::ALL {
         // 0: plain, 1: every option on, 2: a flat depth with no end mill (an older project; its hint line is the longest text), 3: a plug cut
-        // from a separate piece (its own size and position fields), 4: the same piece taking the main stock's place
-        for state in 0..5 {
-            let (busy, flat_only, piece) = (state == 1, state == 2, state >= 3);
+        // from a sheet of its own (its size, zero and material)
+        for state in 0..4 {
+            let (busy, flat_only, sheet) = (state == 1, state == 2, state == 3);
             if flat_only && kind != patiocnc_core::opkind::OpKind::VCarve
-                || piece && kind != patiocnc_core::opkind::OpKind::Plug
+                || sheet && kind != patiocnc_core::opkind::OpKind::Plug
             {
                 continue;
             }
@@ -1063,19 +1078,8 @@ fn cards_in_one_language() {
                         {
                             o.p.tool2 = flat.clone();
                         }
-                        if piece {
-                            o.p.piece = Some(patiocnc_core::model::PlugPiece {
-                                x: 1234.5678,
-                                y: -1234.5678,
-                                w: 1234.5678,
-                                h: 1234.5678,
-                                t: 12.3456,
-                                mat: "wood".into(),
-                                zr: "ll".into(),
-                                zm: "top".into(),
-                                zh: 0.0,
-                                same: state == 4,
-                            });
+                        if sheet {
+                            own_sheet(d, 0, [1234.5678, 1234.5678, 12.3456]);
                         }
                     });
                     a.after_doc_edit();
@@ -1107,8 +1111,8 @@ fn cards_in_one_language() {
                             " with every option"
                         } else if flat_only {
                             " with a flat depth and no end mill"
-                        } else if piece {
-                            " cut from a separate piece"
+                        } else if sheet {
+                            " cut from a sheet of its own"
                         } else {
                             ""
                         };

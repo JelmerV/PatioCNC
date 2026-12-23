@@ -203,13 +203,13 @@ fn languages_switch_and_fall_back_to_english() {
     for name in ["imperial_center", "hardware_m0_aircut"] {
         let d = data(name);
         i18n::set_language("en");
-        let en = patiocnc_core::pieces::generate_parts(&d, patiocnc_core::Units::Metric).unwrap();
+        let en = patiocnc_core::sheets::generate(&d, patiocnc_core::Units::Metric).unwrap();
         let rows_en =
-            patiocnc_core::summary::describe(&d, &en[0].out, patiocnc_core::Units::Metric, false);
+            patiocnc_core::summary::describe(&d, &en[0].out, patiocnc_core::Units::Metric);
         i18n::set_language("it");
-        let it = patiocnc_core::pieces::generate_parts(&d, patiocnc_core::Units::Metric).unwrap();
+        let it = patiocnc_core::sheets::generate(&d, patiocnc_core::Units::Metric).unwrap();
         let rows_it =
-            patiocnc_core::summary::describe(&d, &it[0].out, patiocnc_core::Units::Metric, false);
+            patiocnc_core::summary::describe(&d, &it[0].out, patiocnc_core::Units::Metric);
         assert_eq!(en.len(), it.len());
         for (a, b) in en.iter().zip(&it) {
             assert_eq!(

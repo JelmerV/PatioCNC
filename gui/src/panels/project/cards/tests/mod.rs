@@ -1,24 +1,23 @@
 //! The operation card draws its numbers whole (workspace plan, *Acceptance checks*): a V-carve with its clearing end mill and a
-//! plug cut from a separate piece, in millimetres, decimal inches and fractional inches, at text scale 1 and 1.5. Each value is
+//! plug cut from a sheet of its own, in millimetres, decimal inches and fractional inches, at text scale 1 and 1.5. Each value is
 //! drawn with every decimal of the display precision, at the field's own font, inside the field.
 mod rows;
 
 use crate::fields::number::tests::{frames_app, styled};
 use crate::widgets::number::drawn;
-use patiocnc_core::model::PlugPiece;
 use patiocnc_core::opkind::{OpKind, Setting};
 
 /// The default UI font size: text scale 1.
 const FONT_1: f32 = 11.0 * 96.0 / 72.0;
 
 /// The project of the audits with its operation made a two-tool V-carve (V-bit and flat end mill) `depth` deep, or a plug cut
-/// from a piece of its own at `x` (mm).
+/// from a sheet of its own `w` mm wide.
 /// (Whether it is the V-carve is given, not compared: the panels ask `opkind` about kinds, `opkind_cards` checks.)
 fn card(
     kind: OpKind,
     vcarve: bool,
     depth: f64,
-    x: f64,
+    w: f64,
     inches: bool,
     fractions: bool,
 ) -> crate::app::App {
@@ -42,18 +41,7 @@ fn card(
             o.p.flat = Some(depth / 2.0);
         }
         if !vcarve {
-            o.p.piece = Some(PlugPiece {
-                x,
-                y: 20.0,
-                w: 120.0,
-                h: 80.0,
-                t: 12.0,
-                mat: "wood".into(),
-                zr: "ll".into(),
-                zm: "top".into(),
-                zh: 0.0,
-                same: false,
-            });
+            crate::audit::own_sheet(d, 0, [w, 80.0, 12.0]);
         }
     });
     a.after_doc_edit();
@@ -64,7 +52,7 @@ fn card(
 #[test]
 fn the_card_draws_its_numbers_whole_at_the_field_font() {
     crate::widgets::set_mm_decimals(2);
-    // (kind, whether it is the V-carve, depth in mm, piece x in mm, inches, fractions, a text the card must show)
+    // (kind, whether it is the V-carve, depth in mm, sheet width in mm, inches, fractions, a text the card must show)
     let cases = [
         (OpKind::VCarve, true, 10.5, 0.0, false, false, "10.5"),
         (
@@ -77,12 +65,12 @@ fn the_card_draws_its_numbers_whole_at_the_field_font() {
             "0.2067",
         ),
         (OpKind::VCarve, true, 405.60625, 0.0, true, true, "15 31/32"),
-        (OpKind::Plug, false, 6.0, -12.5, false, false, "-12.5"),
+        (OpKind::Plug, false, 6.0, 1212.5, false, false, "1212.5"),
     ];
     for size in [FONT_1, 22.0] {
-        for (kind, vcarve, depth, x, inches, fractions, want) in cases {
+        for (kind, vcarve, depth, w, inches, fractions, want) in cases {
             crate::widgets::set_inch_precision(4, 64);
-            let mut a = card(kind, vcarve, depth, x, inches, fractions);
+            let mut a = card(kind, vcarve, depth, w, inches, fractions);
             let ctx = styled(size);
             let font = ctx.global_style().text_styles[&eframe::egui::TextStyle::Button].size;
             let texts = frames_app(&ctx, &mut a);
@@ -381,12 +369,11 @@ fn a_reset_button_takes_the_override_off() {
     }
 }
 
-/// A plug cut from its own piece: a new position moves the piece with the pocket's plug (the panel puts the plug on the piece,
-/// which clears the drawing's selection), while another edit of the piece (its thickness) is an ordinary edit of the card.
+/// The board of a plug's sheet is edited on the plug's card: the sheet gets the new value in one step, and the selection stays.
 #[test]
-fn moving_the_plug_piece_puts_the_plug_on_it_and_other_piece_edits_are_card_edits() {
+fn the_plug_card_changes_the_board_of_its_sheet() {
     use eframe::egui::{Event, Key, Modifiers};
-    for (key, moves) in [("t", false), ("x", true), ("y", true)] {
+    for key in ["w", "t"] {
         let (ctx, mut a, mut t) = card_app(|d| {
             let (v, f) = (tool_of(d, "vbit"), tool_of(d, "flat"));
             let mut plug = d.ops[0].clone();
@@ -396,25 +383,14 @@ fn moving_the_plug_piece_puts_the_plug_on_it_and_other_piece_edits_are_card_edit
             plug.p.kind = OpKind::Plug;
             plug.p.tool = v;
             plug.p.tool2 = Some(f);
-            plug.p.piece = Some(PlugPiece {
-                x: 10.0,
-                y: 20.0,
-                w: 120.0,
-                h: 80.0,
-                t: 12.0,
-                mat: "wood".into(),
-                zr: "ll".into(),
-                zm: "top".into(),
-                zh: 0.0,
-                same: false,
-            });
             d.act = Some(plug.id);
             d.ops.push(plug);
+            crate::audit::own_sheet(d, 1, [120.0, 80.0, 12.0]);
         });
         let all: Vec<_> = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc.set_selection(all.into_iter().collect());
         run(&ctx, &mut a, &mut t, vec![]);
-        let before = a.doc.data().ops[1].p.piece.clone().expect("a piece");
+        let before = a.doc.data().clone();
         let field = drawn(&ctx, key).0;
         click(
             &ctx,
@@ -431,13 +407,14 @@ fn moving_the_plug_piece_puts_the_plug_on_it_and_other_piece_edits_are_card_edit
         };
         run(&ctx, &mut a, &mut t, vec![key_ev(Key::ArrowUp)]);
         run(&ctx, &mut a, &mut t, vec![key_ev(Key::Enter)]);
-        let after = a.doc.data().ops[1].p.piece.clone().expect("a piece");
-        assert_ne!(before, after, "{key}: the piece changed");
-        assert_eq!(
-            a.doc.selection().is_empty(),
-            moves,
-            "{key}: the plug is put on the piece only when it moves"
-        );
+        let (d, was) = (a.doc.data(), &before.sheets[0].stock);
+        let now = &d.sheets[0].stock;
+        assert_eq!((now.w > was.w, now.t > was.t), (key == "w", key == "t"));
+        assert_eq!((&d.stock, &d.ops), (&before.stock, &before.ops), "{key}");
+        assert!(!a.doc.selection().is_empty(), "{key}");
+        a.doc.end_continuous();
+        a.doc.undo(crate::app::Scope::All);
+        assert_eq!(a.doc.data().sheets, before.sheets, "{key}: one step");
     }
 }
 

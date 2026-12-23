@@ -1,8 +1,8 @@
 //! The plug of an inlay whose plug is not linked (`super::linked` has the linked ones): made again when it changes places.
 use super::{bbox_many, mirror_x, translate, with_fresh_ids};
 use crate::ids::{ObjectId, OperationId};
-use crate::model::{LoopData, PartInstance, ProjectData};
-use crate::nesting::Defs;
+use crate::model::{LoopData, ProjectData};
+use crate::sheets::{self, plugs, PlugPlace, SheetError};
 
 /// The shapes of operation `op` as they are cut (`expand::for_cutting`), in drawing order: the top-level ones and those of the Part
 /// instances that are cut, but not the copies of live arrays (an inlay has one placement).
@@ -17,21 +17,49 @@ pub(super) fn pocket_shapes(d: &ProjectData, op: OperationId) -> Vec<LoopData> {
         .collect()
 }
 
-/// Moves an inlay's plug between "beside the pocket on the main stock" (`piece` = None) and "on a separate piece of stock".
-/// The plug's shapes are made again from the pocket's closed shapes, mirrored: beside the selection (10 mm to the right) on the
-/// main stock, or at the pocket's own place on the piece. The plug operation gets or loses its piece. A plug in a group is made
-/// again in that group.
+/// Puts an inlay's plug beside its pocket or on a sheet ([`PlugPlace`]). The plug's shapes are made again from the pocket's closed
+/// shapes, mirrored: 10 mm to the right of them, or on the sheet at the place the pocket has on its own. A plug in a group is made
+/// again in that group. The sheet it leaves goes when nothing else is cut from it (`plugs::release`).
 /// Shapes are removed and added, so indices of later shapes change; the caller fixes the selection.
-pub fn put_plug_on_piece(
+///
+/// Refused, with nothing changed, when there is no such sheet or no room for a new one.
+pub fn put_plug_on_sheet(
     d: &mut ProjectData,
     pocket_id: OperationId,
     plug_id: OperationId,
-    piece: Option<crate::model::PlugPiece>,
-) {
-    if super::linked::move_plug(d, pocket_id, plug_id, &piece) {
-        return;
+    place: &PlugPlace,
+) -> Result<(), SheetError> {
+    let from = plugs::of_operation(d, pocket_id);
+    let was = (d.ops.iter().find(|o| o.id == plug_id)).and_then(|o| o.p.sheet);
+    let sheet = plugs::sheet_for(d, place)?;
+    if !super::linked::move_plug(d, pocket_id, plug_id, sheet) {
+        let corner = |k: Option<usize>| {
+            let all = sheets::all(d);
+            k.and_then(|k| all.get(k)).map_or([0.0; 2], |s| [s.x, s.y])
+        };
+        let by = sheet.map(|id| {
+            let (to, from) = (corner(sheets::index_of(d, id)), corner(Some(from)));
+            [to[0] - from[0], to[1] - from[1]]
+        });
+        make_again(d, pocket_id, plug_id, by);
     }
-    let home = group_with(d, plug_id);
+    if let Some(o) = d.ops.iter_mut().find(|o| o.id == plug_id) {
+        o.p.sheet = sheet;
+    }
+    if was != sheet {
+        plugs::release(d, was, plug_id);
+    }
+    Ok(())
+}
+
+/// Makes an unlinked plug again from its pocket, moved `by`, or beside the pocket.
+fn make_again(
+    d: &mut ProjectData,
+    pocket_id: OperationId,
+    plug_id: OperationId,
+    by: Option<[f64; 2]>,
+) {
+    let home = plugs::group_with(d, plug_id);
     let mut gone = remove_plugs(&mut d.loops, plug_id);
     let mut emptied = vec![];
     for p in &mut d.parts {
@@ -51,10 +79,7 @@ pub fn put_plug_on_piece(
     let pocket = pocket_shapes(d, pocket_id);
     if let Some(b) = bbox_many(pocket.iter()) {
         let (cx, w) = ((b[0] + b[2]) / 2.0, b[2] - b[0]);
-        let (dx, dy) = match &piece {
-            Some(pc) => (pc.x, pc.y),
-            None => (w + 10.0, 0.0),
-        };
+        let [dx, dy] = by.unwrap_or([w + 10.0, 0.0]);
         let copies: Vec<LoopData> = pocket
             .into_iter()
             .filter(|l| l.closed())
@@ -79,9 +104,6 @@ pub fn put_plug_on_piece(
         crate::nesting::remove_definition(d, id);
         crate::arrays::prune(d);
     }
-    if let Some(o) = d.ops.iter_mut().find(|o| o.id == plug_id) {
-        o.p.piece = piece;
-    }
 }
 
 /// Takes the shapes only operation `plug` cuts out of `loops`, and the operation off the others. Returns the ids of those that went.
@@ -97,23 +119,4 @@ fn remove_plugs(loops: &mut Vec<LoopData>, plug: OperationId) -> Vec<ObjectId> {
         !own
     });
     gone
-}
-
-/// The one group that holds every plug shape of operation `plug`, as an index in the definitions with the instance that places it;
-/// none when one is on the drawing, or they are in several groups.
-fn group_with(d: &ProjectData, plug: OperationId) -> Option<(usize, PartInstance)> {
-    let has = |loops: &[LoopData]| loops.iter().any(|l| l.uses_operation(plug));
-    if has(&d.loops) {
-        return None;
-    }
-    let mut held = (0..d.parts.len()).filter(|&k| has(&d.parts[k].loops));
-    let k = held.next().filter(|_| held.next().is_none())?;
-    let defs = Defs::new(d);
-    let places: Vec<PartInstance> = (d.instances.iter())
-        .flat_map(|top| defs.levels(top))
-        .filter(|l| l.part.id == d.parts[k].id)
-        .map(|l| l.place.into_owned())
-        .collect();
-    let at = places.iter().find(|i| !i.skip).or(places.first())?;
-    Some((k, at.clone()))
 }

@@ -688,7 +688,7 @@ mod tests {
                 flat_stock: None,
                 flat_cusp: None,
                 fit: None,
-                piece: None,
+                sheet: None,
                 d_man: false,
                 r_off: false,
                 f_off: false,

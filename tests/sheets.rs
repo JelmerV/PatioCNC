@@ -87,7 +87,7 @@ fn programs(d: &ProjectData, cache: &Cache) -> Vec<(usize, String)> {
     sheets::generate_cached(d, Units::Metric, cache, &Cancel::never())
         .unwrap()
         .iter()
-        .flat_map(|s| s.parts.iter().map(|p| (s.index, p.out.gcode())))
+        .map(|s| (s.index, s.out.gcode()))
         .collect()
 }
 
@@ -205,10 +205,9 @@ fn manual_tabs_and_numbers_stay_with_their_operation() {
     let out = sheets::generate(&d, Units::Metric).unwrap();
     assert_eq!(out.len(), 1, "an empty sheet has no program");
     assert_eq!(out[0].index, 1);
-    let ops: std::collections::BTreeSet<usize> =
-        out[0].parts[0].out.moves.iter().map(|m| m.op).collect();
+    let ops: std::collections::BTreeSet<usize> = out[0].out.moves.iter().map(|m| m.op).collect();
     assert_eq!(ops, [0, 1].into());
-    let none: Vec<_> = (out[0].parts[0].out.notes.iter())
+    let none: Vec<_> = (out[0].out.notes.iter())
         .filter(|n| n.code == patiocnc_core::toolpath::NoteCode::NoShapes)
         .map(|n| n.op)
         .collect();
@@ -216,7 +215,7 @@ fn manual_tabs_and_numbers_stay_with_their_operation() {
 }
 
 #[test]
-fn nothing_on_any_sheet_is_an_error_and_the_old_export_refuses_several_sheets() {
+fn nothing_on_any_sheet_is_an_error_and_one_program_refuses_several_sheets() {
     let mut d = blank();
     sheet(&mut d, 250.0, 0.0);
     rect(&mut d, 0.0, 300.0, 20.0, 20.0);
@@ -225,12 +224,6 @@ fn nothing_on_any_sheet_is_an_error_and_the_old_export_refuses_several_sheets() 
     rect(&mut d, 0.0, 0.0, 20.0, 20.0);
     assert!(sheets::generate(&d, Units::Metric).is_ok());
     // what would cut everything as one job from sheet 1's stock
-    let e = patiocnc_core::pieces::generate_parts(&d, Units::Metric).unwrap_err();
-    assert!(e.contains("several sheets"), "{e}");
-    use patiocnc_core::split::{generate_files, Split};
-    for how in [Split::One, Split::PerTool] {
-        assert!(generate_files(&d, Units::Metric, how).is_err());
-    }
     assert!(patiocnc_core::generate(&d, Units::Metric).is_err());
 }
 
@@ -296,7 +289,7 @@ fn an_operation_on_the_relief_never_cuts_the_shapes_linked_to_it() {
     }
 }
 
-/// A sheet of its own for the pocket, its plug on a blank.
+/// A sheet of its own for the pocket, its plug on a third.
 fn inlay_on_the_second() -> (Document, Selection) {
     let mut d = blank();
     d.ops.clear();
@@ -307,18 +300,17 @@ fn inlay_on_the_second() -> (Document, Selection) {
     let mut doc = doc(d);
     let plug = commands::linked::add_inlay(&mut doc, &pocket, None).unwrap();
     let all = plug.value.unwrap().union(&pocket).copied().collect();
-    assert!(doc.data().ops.iter().any(|o| o.p.piece.is_some()));
+    assert!(doc.data().ops.iter().any(|o| o.p.sheet.is_some()));
     (doc, all)
 }
 
 #[test]
-fn a_blank_does_not_need_anything_else_on_the_first_sheet() {
+fn an_inlay_needs_nothing_on_the_first_sheet() {
     let (doc, _) = inlay_on_the_second();
     let out = sheets::generate(doc.data(), Units::Metric).unwrap();
-    let made: Vec<_> = (out.iter())
-        .flat_map(|s| s.parts.iter().map(|p| (s.index, p.piece.is_some())))
-        .collect();
-    assert_eq!(made, [(0, true), (1, false)]);
+    let made: Vec<_> = (out.iter()).map(|s| (s.index, s.out.moves[0].op)).collect();
+    // the pocket from the second, the plug from the third
+    assert_eq!(made, [(1, 0), (2, 1)]);
 }
 
 // ---------- the commands ----------
@@ -485,7 +477,15 @@ fn removing_the_first_sheet_puts_the_next_in_its_place() {
         "keeps what it had"
     );
     let now = programs(d, &Cache::new());
-    assert_eq!((&now[0].1, &now[1].1), (&was[1].1, &was[2].1));
+    // the same programs, each under the number its sheet has now
+    let renumbered = |t: &str, from: usize| {
+        t.replace(
+            &format!("(Sheet {from}: "),
+            &format!("(Sheet {}: ", from - 1),
+        )
+    };
+    assert_eq!(now[0].1, renumbered(&was[1].1, 2));
+    assert_eq!(now[1].1, renumbered(&was[2].1, 3));
     // the last but one: everything is on the sheet that is left
     let e = one_step(&mut doc, |doc| cmd::remove(doc, ids[1]).unwrap().value);
     assert_eq!(e.started, sel(&[a]));

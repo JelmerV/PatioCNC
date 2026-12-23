@@ -365,8 +365,8 @@ impl App {
         let stale = self.tp.stale_ops(&self.doc).unwrap_or_default();
         let st = &self.tp.state;
         let now = self.doc.data();
-        // the warnings are of the toolpath on screen only once they were worked out for it; a plug piece's job keeps every
-        // operation in its place (`pieces::split`), so its warnings name the same operations as the main job's
+        // the warnings are of the toolpath on screen only once they were worked out for it; the job of every sheet keeps each
+        // operation in its place (`sheets::jobs`), so all warnings name the project's operations
         let findings: Vec<patiocnc_core::checks::Finding> = if st.checks_ver == st.out_ver {
             st.checks.findings().cloned().collect()
         } else {

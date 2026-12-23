@@ -1,11 +1,10 @@
-//! The second tool, the plug's gap and the plug's own piece.
+//! The second tool, the plug's gap and the sheet the plug is cut from.
 use super::*;
-/// What the second-tool and piece rows asked for besides their own values.
+/// What the second-tool rows asked for besides their own values.
 #[derive(Default)]
 pub(in super::super) struct SecondOut {
     pub changed: bool,
     pub open_tools: bool,
-    pub piece_act: Option<(OperationId, OperationId, Option<PlugPiece>)>,
 }
 
 /// The second tool (Tool): a V-carve's floor, an inlay's flat end mill.
@@ -89,100 +88,116 @@ pub(in super::super) fn fit_row(ui: &mut Ui, id: OperationId, p: &mut OpParams, 
     out.changed
 }
 
-/// The plug's own piece (Shapes): cut from a separate piece of stock, and that piece.
-pub(in super::super) fn piece_rows(
+/// The sheet the plug is cut from (Shapes), and that sheet's board.
+pub(in super::super) fn sheet_rows(
     ui: &mut Ui,
     id: OperationId,
-    p: &mut OpParams,
+    p: &OpParams,
     ctx: &CardCtx<'_>,
     lmin: f32,
-) -> SecondOut {
+) -> SheetOut {
     let k = p.kind;
-    let mut res = SecondOut::default();
-    if opkind::shows(k, Setting::Piece, p) {
-        // the plug can be cut from a piece of its own (a second G-code file, its own work zero)
-        rec(Setting::Piece);
-        let mut on = p.piece.is_some();
-        let out = card_section("op_piece", id, lmin)
-            .check("piece", tr("Cut from a separate piece"), &mut on)
-            .tip(tr("The plug is cut from its own piece of stock, with its own G-code file and work zero. Use it when the plug is another wood than the pocket's."))
-            .show(ui);
-        if out.changed {
-            res.piece_act = ctx.prev_id.map(|prev| {
-                let piece = on.then(|| PlugPiece {
-                    same: true,
-                    ..patiocnc_core::pieces::default_piece(ctx.main_stock)
-                });
-                (prev, id, piece)
-            });
-        }
-        if let (true, Some(pc)) = (opkind::shows(k, Setting::PieceStock, p), p.piece.as_mut()) {
-            rec(Setting::PieceStock);
-            let (ch, moved) = piece_frame(ui, id, pc, lmin);
-            res.changed |= ch;
-            if moved {
-                res.piece_act = ctx.prev_id.map(|prev| (prev, id, Some(pc.clone())));
-            }
+    let mut res = SheetOut::default();
+    if !opkind::shows(k, Setting::Sheet, p) {
+        return res;
+    }
+    rec(Setting::Sheet);
+    let on = p
+        .sheet
+        .and_then(|id| ctx.sheets.iter().find(|s| s.id == id));
+    let beside = tr("Beside the pocket");
+    let new = tr("New sheet");
+    // with one sheet there is nothing to choose between: the pocket's sheet is where "beside the pocket" is
+    let listed = if ctx.sheets.len() > 1 || on.is_some() {
+        ctx.sheets
+    } else {
+        &[]
+    };
+    let names: Vec<&str> = (listed.iter().map(|s| s.name.as_str()))
+        .chain([beside, new])
+        .collect();
+    let w = widgets::combo_fit(ui, &names)
+        .clamp(110.0 * scale(ui), 200.0 * scale(ui))
+        .min(ui.available_width());
+    let mut to = None;
+    card_section("op_sheet", id, lmin)
+        .custom("sheet", tr("Cut from"), w, |ui, w| {
+            let shown = on.map_or(beside, |s| s.name.as_str());
+            egui::ComboBox::from_id_salt(("plug_sheet", id))
+                .width(w)
+                .selected_text(widgets::combo_elide(ui, shown, w))
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(on.is_none(), beside).clicked() && on.is_some() {
+                        to = Some(PlugPlace::BesidePocket);
+                    }
+                    for s in listed {
+                        let now = on.is_some_and(|o| o.id == s.id);
+                        if ui.selectable_label(now, &s.name).clicked() && !now {
+                            to = Some(PlugPlace::Sheet(s.id));
+                        }
+                    }
+                    if ui.selectable_label(false, new).clicked() {
+                        to = Some(PlugPlace::New(sheets::plug_stock(ctx.main_stock)));
+                    }
+                })
+                .response
+        })
+        .tip(tr("The sheet the plug is cut from. A sheet of its own can be another wood or thickness than the pocket's, and has its own G-code file and work zero."))
+        .show(ui);
+    res.act = to.and_then(|to| Some((ctx.prev_id?, id, to)));
+    if opkind::shows(k, Setting::SheetStock, p) {
+        rec(Setting::SheetStock);
+        if let Some(s) = on {
+            res.stock = sheet_frame(ui, id, s.stock, lmin).map(|stock| (s.id, stock));
         }
     }
     res
 }
 
-/// The plug's own piece: its size, position, zero and material. Returns (changed, moved).
-fn piece_frame(ui: &mut Ui, id: OperationId, pc: &mut PlugPiece, lmin: f32) -> (bool, bool) {
+/// What the sheet rows asked for.
+#[derive(Default)]
+pub(in crate::panels::project) struct SheetOut {
+    /// The pocket, the plug, and where the plug goes.
+    pub act: Option<(OperationId, OperationId, PlugPlace)>,
+    pub stock: Option<(patiocnc_core::ids::ObjectId, Stock)>,
+}
+
+/// The board of the plug's sheet: its size, zero and material. Returns it when it changed.
+fn sheet_frame(ui: &mut Ui, id: OperationId, was: &Stock, lmin: f32) -> Option<Stock> {
     let len = |min: f64, max: f64| FieldKind::Length {
         min,
         max,
         speed: 0.25,
         decimals: 2,
     };
-    let mut out = (false, false);
+    // a material the list does not know shows as the default, and is written only with a change the person makes
+    let mut shown = was.clone();
+    if !MATERIALS.iter().any(|(k, _)| *k == shown.mat) {
+        shown.mat = "wood".into();
+    }
+    let mut stock = shown.clone();
     egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
-        let same = pc.same;
-        let mut s = Section::new(("plug_piece", id))
-            .label_min(lmin)
-            .check("same", tr("Replaces the main stock"), &mut pc.same)
-            .tip(tr("The main stock is taken off the machine and this piece put in its place: same size and same work zero, so only Z may need setting again. Switch it off to give the piece its own size and zero."));
-        if !same {
-            s = s
-                .number("w", tr("Width"), len(1.0, 10000.0), &mut pc.w)
-                .number("h", tr("Height"), len(1.0, 10000.0), &mut pc.h)
-                .beside();
-        }
-        s = s
-            .number("t", tr("Thickness"), len(0.1, 1000.0), &mut pc.t)
-            .number("x", tr("Position X"), len(-100000.0, 100000.0), &mut pc.x)
-            .number("y", tr("Position Y"), len(-100000.0, 100000.0), &mut pc.y)
-            .beside();
-        let zm_w = combo_width(ui, PIECE_ZMODES);
+        let zm_w = combo_width(ui, SHEET_ZMODES);
         let mat_w = combo_width(ui, MATERIALS);
-        if !MATERIALS.iter().any(|(k, _)| *k == pc.mat) {
-            pc.mat = "wood".into();
+        let zh_on = stock.zm != "top";
+        let mut s = Section::new(("plug_sheet", id))
+            .label_min(lmin)
+            .number("w", tr("Width"), len(1.0, 10000.0), &mut stock.w)
+            .number("h", tr("Height"), len(1.0, 10000.0), &mut stock.h)
+            .beside()
+            .number("t", tr("Thickness"), len(0.1, 1000.0), &mut stock.t)
+            .custom("zr", tr("XY zero"), 76.0, |ui, _| {
+                let r = ui.scope(|ui| xy_picker(ui, &mut stock.zr));
+                changed_if(r.response, r.inner)
+            })
+            .custom("zm", tr("Z zero"), zm_w, |ui, w| combo(ui, ("plug_zm", id), w, &mut stock.zm, SHEET_ZMODES))
+            .tip(tr("Where Z0 is measured from on this sheet: its top surface, or a height above its bottom"));
+        if zh_on {
+            s = s.number("zh", "Z0", len(0.0, 1000.0), &mut stock.zh);
         }
-        let zh_on = pc.zm != "top";
-        if !same {
-            s = s
-                .custom("zr", tr("XY zero"), 76.0, |ui, _| {
-                    let r = ui.scope(|ui| xy_picker(ui, &mut pc.zr));
-                    changed_if(r.response, r.inner)
-                })
-                .custom("zm", tr("Z zero"), zm_w, |ui, w| combo(ui, ("plug_zm", id), w, &mut pc.zm, PIECE_ZMODES))
-                .tip(tr("Where Z0 is measured from on this piece: its top surface, or a height above its bottom"));
-            if zh_on {
-                s = s.number("zh", "Z0", len(0.0, 1000.0), &mut pc.zh);
-            }
-        }
-        let o = s
-            .custom("mat", tr("Material"), mat_w, |ui, w| combo(ui, ("plug_mat", id), w, &mut pc.mat, MATERIALS))
-            .tip(tr("How the piece looks in the drawing and the 3D preview"))
+        s.custom("mat", tr("Material"), mat_w, |ui, w| combo(ui, ("plug_mat", id), w, &mut stock.mat, MATERIALS))
+            .tip(tr("How the sheet looks in the drawing and the 3D preview"))
             .show(ui);
-        // a new position moves the piece (the caller passes it on); anything else is an edit of the piece
-        let xy = |r: &&crate::fields::row::RowOutput| r.key == egui::Id::unique("x") || r.key == egui::Id::unique("y");
-        let changed = |r: &&crate::fields::row::RowOutput| r.changed;
-        out = (
-            o.rows.iter().filter(changed).any(|r| !xy(&r)),
-            o.rows.iter().filter(changed).any(|r| xy(&r)),
-        );
     });
-    out
+    (stock != shown).then_some(stock)
 }

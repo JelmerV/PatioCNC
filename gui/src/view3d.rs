@@ -60,7 +60,7 @@ fn norm(a: V3) -> V3 {
 
 pub struct State {
     pub sim: Option<Sim>,
-    /// Which job the view shows: 0 = the main one, 1.. = a separate piece of stock (inlay plug), in the order of `App::pieces`.
+    /// Which sheet the view shows: 0 = the first with a program, 1.. = the others (`ToolpathState::part`).
     pub part: usize,
     /// The part the simulation was built for.
     pub built_part: usize,
@@ -352,27 +352,26 @@ impl App {
         patiocnc_core::gcodelink::lines_for_step(self.gcode_source(st.part), &st.step_lines, i)
     }
 
-    /// The source map of the program of a part (0 = the main stock, n = the n-th plug piece): `Output.source`, empty when there is none.
+    /// The source map of the program of a part (`ToolpathState::part`): `Output.source`, empty when there is none.
     pub fn gcode_source(&self, part: usize) -> &[Option<usize>] {
         let o = match part.checked_sub(1) {
-            Some(i) => self.tp.state.pieces.get(i).map(|pp| &pp.output),
+            Some(i) => self.tp.state.others.get(i).map(|pp| &pp.output),
             None => self.tp.state.output.as_ref(),
         };
         o.map_or(&[][..], |o| o.source.as_slice())
     }
 
-    /// The job the 3D view shows: the project itself, or one separate piece of stock (its stock and its shapes, in its own frame).
+    /// What the 3D view shows: the project itself, or of several sheets what is cut from one (in its own coordinates).
     pub fn v3_data(&self) -> &patiocnc_core::ProjectData {
-        match self
-            .ui
-            .v3
-            .part
-            .checked_sub(1)
-            .and_then(|i| self.tp.state.pieces.get(i))
-        {
-            Some(pp) => &pp.job.data,
-            None => self.doc.data(),
-        }
+        self.sheet_data(self.ui.v3.part)
+            .map_or(self.doc.data(), |d| d)
+    }
+
+    /// The project of a part when there are several sheets. `None` with one: then it is the whole project.
+    fn sheet_data(&self, part: usize) -> Option<&Arc<patiocnc_core::ProjectData>> {
+        let st = &self.tp.state;
+        let several = (st.out_from.as_ref()).is_some_and(|d| patiocnc_core::sheets::several(d));
+        st.part(part).filter(|_| several).map(|p| &p.data)
     }
 }
 
@@ -399,20 +398,13 @@ fn ensure_prep(app: &mut App, ctx: &egui::Context, key: PrepKey) {
     if app.ui.v3.prep.as_ref().is_some_and(|p| p.key == key) {
         return;
     }
-    let (data, out) = match key
-        .1
-        .checked_sub(1)
-        .and_then(|i| app.tp.state.pieces.get(i))
-    {
-        Some(pp) => (Arc::new(pp.job.data.clone()), Some(pp.output.clone())),
-        None => (
-            app.tp
-                .state
-                .out_from
-                .clone()
-                .unwrap_or_else(|| app.doc.edit_snapshot()),
-            app.tp.state.output.clone(),
-        ),
+    let st = &app.tp.state;
+    let data = (app.sheet_data(key.1).cloned())
+        .or_else(|| st.out_from.clone())
+        .unwrap_or_else(|| app.doc.edit_snapshot());
+    let out = match key.1.checked_sub(1).and_then(|i| st.others.get(i)) {
+        Some(p) => Some(p.output.clone()),
+        None => st.output.clone(),
     };
     let hid = key.2.clone();
     let cancel = Cancel::new();
@@ -450,7 +442,7 @@ pub fn prepare(app: &mut App, ctx: &egui::Context) {
         app.ui.v3.prep = None;
         return;
     }
-    let part = if app.ui.v3.part <= app.tp.state.pieces.len() {
+    let part = if app.ui.v3.part <= app.tp.state.others.len() {
         app.ui.v3.part
     } else {
         0
@@ -506,7 +498,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         app.ui.v3.prep = None;
         return;
     }
-    if app.ui.v3.part > app.tp.state.pieces.len() {
+    if app.ui.v3.part > app.tp.state.others.len() {
         app.ui.v3.part = 0;
     }
     let hid = hidden(app);
@@ -537,16 +529,13 @@ fn sync(app: &mut App, ctx: &egui::Context) {
     } else {
         app.ui.v3.prep = None;
     }
-    let (data, out) = match app
-        .ui
-        .v3
-        .part
-        .checked_sub(1)
-        .and_then(|i| app.tp.state.pieces.get(i))
-    {
-        Some(pp) => (&pp.job.data, Some(&pp.output)),
-        None => (app.doc.data(), app.tp.state.output.as_ref()),
+    let part = app.ui.v3.part;
+    let out = match part.checked_sub(1) {
+        Some(i) => app.tp.state.others.get(i).map(|p| &p.output),
+        None => app.tp.state.output.as_ref(),
     };
+    let sheet = app.sheet_data(part).cloned();
+    let data = sheet.as_deref().unwrap_or(app.doc.data());
     let st = &mut app.ui.v3;
     if rebuild {
         let other_part = st.built_part != st.part;
@@ -1012,35 +1001,23 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         status_card(ui, rect, tr("Preparing the 3D preview…"), true);
     }
 
-    // a job with plugs on separate pieces of stock: which piece the preview shows
-    if !app.tp.state.pieces.is_empty() {
-        let names: Vec<String> = app
-            .tp
-            .state
-            .pieces
-            .iter()
-            .map(|pp| {
-                tr_f(
-                    "Plug piece (operation {n})",
-                    &[("n", &(pp.job.op_index + 1))],
-                )
-            })
-            .collect();
+    // several sheets: which one the preview shows
+    if app.tp.state.parts() > 1 {
+        let names = app.tp.state.part_names();
         let mut part = app.ui.v3.part;
-        egui::Area::new(egui::Id::unique("v3_part")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_bottom - 8.0)).show(&ctx, |ui| {
-            // the two tabs, or a list when there are more pieces or the view is too narrow for both tabs (a 2D + 3D view in Italian)
-            let pad = 2.0 * ui.spacing().button_padding.x + 8.0;
-            let tabs_w = crate::panels::tw(ui, tr("Main stock")) + crate::panels::tw(ui, tr("Plug piece")) + 2.0 * pad;
-            if names.len() == 1 && tabs_w <= rect.width() - 24.0 {
-                let (c, _) = crate::zoomcard::seg2(ui, [tr("Main stock"), tr("Plug piece")], [tr("Shows the main stock, where the pocket is cut"), tr("Shows the separate piece of stock the plug is cut from (its own G-code file)")], part.min(1));
-                if let Some(i) = c { part = i; }
-            } else {
-                egui::ComboBox::from_id_salt("v3_part_pick").selected_text(if part == 0 { tr("Main stock").to_string() } else { names[part - 1].clone() }).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut part, 0, tr("Main stock"));
-                    for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut part, i + 1, n.as_str()); }
-                });
-            }
-        });
+        egui::Area::new(egui::Id::unique("v3_part"))
+            .order(egui::Order::Middle)
+            .pivot(egui::Align2::LEFT_BOTTOM)
+            .fixed_pos(Pos2::new(rect.left() + 12.0, above_bottom - 8.0))
+            .show(&ctx, |ui| {
+                crate::panels::part_pick(
+                    ui,
+                    "v3_part_pick",
+                    &names,
+                    rect.width() - 24.0,
+                    &mut part,
+                );
+            });
         if app.ui.v3.part != part {
             app.ui.v3.part = part;
             ctx.request_repaint();
@@ -2852,8 +2829,8 @@ mod toolpath_mesh_tests {
                 size: Vec2::new(1600.0, 1000.0),
             }
         }
-        /// Two inlays, each plug cut from its own piece of stock: three parts (the main stock and two plug pieces).
-        fn with_pieces() -> Rig {
+        /// Two inlays, each plug cut from a sheet of its own: three parts.
+        fn with_sheets() -> Rig {
             use patiocnc_core::shapes;
             let mut app = App::new(None);
             app.edit(None, |d| {
@@ -2870,10 +2847,15 @@ mod toolpath_mesh_tests {
                     let o = &app.doc.data().ops;
                     (o[o.len() - 2].id, o[o.len() - 1].id)
                 };
-                let pc = patiocnc_core::pieces::default_piece(&app.doc.data().stock);
-                app.edit(None, |d| {
-                    shapes::put_plug_on_piece(d, pocket, plug, Some(pc))
-                });
+                let own = patiocnc_core::sheets::plug_stock(&app.doc.data().stock);
+                let to = patiocnc_core::sheets::PlugPlace::New(own);
+                let r = patiocnc_core::commands::project::put_plug_on_sheet(
+                    &mut app.doc,
+                    pocket,
+                    plug,
+                    &to,
+                );
+                assert!(r.is_ok());
             }
             app.after_doc_edit();
             crate::fuzz::settle(&mut app).expect("the toolpath settles");
@@ -2983,13 +2965,13 @@ mod toolpath_mesh_tests {
         assert_eq!(retained(&r.ctx), 1, "one mesh in egui's memory all along");
     }
 
-    /// A job with plugs on separate stock: every part viewed leaves no mesh behind but the one on screen.
+    /// A job with several sheets: every part viewed leaves no mesh behind but the one on screen.
     #[test]
     fn toolpath_3d_mesh_cache_keeps_one_entry_across_parts() {
-        let mut r = Rig::with_pieces();
+        let mut r = Rig::with_sheets();
         r.settle();
-        let parts = r.app.tp.state.pieces.len() + 1;
-        assert!(parts >= 3, "the fixture cuts plugs from separate stock");
+        let parts = r.app.tp.state.others.len() + 1;
+        assert!(parts >= 3, "the fixture cuts plugs from their own sheets");
         for part in (1..parts).chain([0]) {
             r.app.ui.v3.part = part;
             r.settle();
@@ -3450,7 +3432,7 @@ mod toolpath_mesh_tests {
         );
     }
 
-    /// Release only, `--ignored`: the busy 212k-move project of `perf.rs` and an inlay job with plug pieces. Prints the mesh size, what
+    /// Release only, `--ignored`: the busy 212k-move project of `perf.rs` and an inlay job with several sheets. Prints the mesh size, what
     /// the per-frame copy costs, what egui's memory holds after viewing every part with one slot versus the first version's slot per
     /// part, and the process's memory.
     #[test]
@@ -3555,9 +3537,9 @@ mod toolpath_mesh_tests {
             status("VmRSS:"),
             status("VmHWM:")
         );
-        let mut r = Rig::with_pieces();
+        let mut r = Rig::with_sheets();
         r.settle();
-        let parts = r.app.tp.state.pieces.len() + 1;
+        let parts = r.app.tp.state.others.len() + 1;
         let mut per_part = vec![];
         for part in (0..parts).chain([0]) {
             r.app.ui.v3.part = part;

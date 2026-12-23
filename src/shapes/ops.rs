@@ -289,7 +289,7 @@ pub fn default_op_params(tool: &str) -> OpParams {
         flat_stock: None,
         flat_cusp: None,
         fit: None,
-        piece: None,
+        sheet: None,
         d_man: false,
         r_off: false,
         f_off: false,
@@ -441,8 +441,9 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
     p.pause = None;
     // a new operation is not the preset the last one came from
     p.preset = None;
-    // nor does it cut the layers the last one cuts
+    // nor does it cut the layers the last one cuts, or go to the sheet its plug is on
     p.layers.clear();
+    p.sheet = None;
     let base_was_draw = p.kind == OpKind::Draw;
     let base_kind = p.kind;
     p.kind = match kind {
@@ -805,10 +806,12 @@ pub fn remove_operation(d: &mut ProjectData, id: OperationId) -> bool {
     let Some(index) = d.ops.iter().position(|o| o.id == id) else {
         return false;
     };
-    d.ops.remove(index);
+    let gone = d.ops.remove(index);
     for l in &mut d.loops {
         l.remove_operation(id);
     }
+    // the sheet its plug was put on goes with it, unless something else is cut from it
+    crate::sheets::plugs::release(d, gone.p.sheet, id);
     d.hidden_ops.retain(|&o| o != id);
     if d.act == Some(id) {
         d.act = d.ops.get(index.saturating_sub(1)).map(|o| o.id);

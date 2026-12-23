@@ -6,19 +6,28 @@
 //!   that works per sheet reads them through this module.
 //! - [`Places`] says which sheet a box is on, by one rule for shapes, groups and the relief.
 //! - [`jobs`] makes one ordinary one-sheet project per sheet, which the ordinary generator cuts ([`generate_cached`]).
+//! - [`plugs`] puts an inlay's plug on a sheet; [`label`] and [`file_suffix`] name the sheets.
 //! - [`layout`] finds room for a new sheet and keeps the sheets apart when one grows or goes.
 //!
 //! With one sheet everything is on it, wherever it lies, and nothing here changes anything.
-use crate::i18n::{n_, tr_dyn};
+use crate::i18n::{n_, tr};
 use crate::ids::ObjectId;
 use crate::model::{Clamp, ProjectData, Sheet, Stock};
 use crate::shapes::S;
 
 pub(crate) mod effects;
 mod jobs;
+pub(crate) use jobs::cuts_with;
 pub(crate) mod layout;
+mod names;
+pub(crate) use names::name_program;
+pub(crate) mod plugs;
 pub use effects::Effects;
-pub use jobs::{generate, generate_cached, generate_job, jobs, prepare, Job, SheetOutput};
+pub use jobs::{
+    first_job, generate, generate_cached, generate_job, jobs, prepare, Job, SheetOutput,
+};
+pub use names::{file_suffix, label};
+pub use plugs::{cut_thickness, of_plug, plug_stock, PlugPlace};
 
 /// Most sheets a project may have, the first included.
 pub const MAX_SHEETS: usize = 200;
@@ -42,9 +51,10 @@ pub enum SheetError {
     Last,
 }
 
-impl std::fmt::Display for SheetError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let text = match self {
+impl SheetError {
+    /// The reason, for the person.
+    pub fn text(self) -> &'static str {
+        tr(match self {
             Self::TooMany => n_("A project can have at most 200 sheets."),
             Self::Size => n_(
                 "A sheet needs a width, a height and a thickness above 0, and no side over 1 km.",
@@ -53,8 +63,13 @@ impl std::fmt::Display for SheetError {
             Self::Overlap => n_("Two sheets lie over each other."),
             Self::Missing => n_("That sheet is no longer in the project."),
             Self::Last => n_("The only sheet of a project cannot be removed."),
-        };
-        f.write_str(&tr_dyn(text))
+        })
+    }
+}
+
+impl std::fmt::Display for SheetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.text())
     }
 }
 

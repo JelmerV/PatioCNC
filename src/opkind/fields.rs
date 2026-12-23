@@ -18,7 +18,7 @@ pub enum KeyClass {
     /// A value the operation card edits, through the settings whose [`Setting::fields`] name it.
     Setting,
     /// Belongs to the project the operation is in, not to the operation's recipe: a preset never captures, compares or
-    /// overwrites it (`op_presets`). Some of these still have a row on the card (pause, preset, layers, plug piece).
+    /// overwrites it (`op_presets`). Some of these still have a row on the card (pause, preset, layers, a plug's sheet).
     ProjectOwned,
     /// Written as a consequence of another setting, never edited on its own: `dMan`, set when a relief's depth is typed in.
     Derived,
@@ -72,7 +72,7 @@ const FLAT_STOCK: WireKey = k("flatStock");
 const FLAT_CUSP: WireKey = k("flatCusp");
 const TOOL2: WireKey = k("tool2");
 const FIT: WireKey = k("fit");
-const PIECE: WireKey = project("piece");
+const SHEET: WireKey = project("sheet");
 const D_MAN: WireKey = WireKey {
     key: "dMan",
     class: KeyClass::Derived,
@@ -134,7 +134,7 @@ pub const WIRE_KEYS: [WireKey; 56] = [
     FLAT_CUSP,
     TOOL2,
     FIT,
-    PIECE,
+    SHEET,
     D_MAN,
     R_OFF,
     F_OFF,
@@ -238,7 +238,7 @@ impl Setting {
             S::Hatch | S::HatchLines | S::HatchAngle | S::HatchGap => &[HATCH],
             S::Tool2 => &[TOOL2],
             S::Fit => &[FIT],
-            S::Piece | S::PieceStock => &[PIECE],
+            S::Sheet | S::SheetStock => &[SHEET],
             S::Flat => &[FLAT],
             S::FlatPass => &[FLAT_PASS],
             S::FlatStock => &[FLAT_STOCK],
@@ -284,8 +284,8 @@ impl Setting {
             | S::TabLayout
             | S::HatchLines
             | S::Clearing
-            | S::Piece
-            | S::PieceStock
+            | S::Sheet
+            | S::SheetStock
             | S::Pause
             | S::Custom
             | S::Custom2

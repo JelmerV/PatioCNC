@@ -251,8 +251,7 @@ fn line_numbers_run_on_in_every_file() {
 }
 
 #[test]
-fn a_plug_on_its_own_piece_stays_its_own_file() {
-    use patiocnc_core::model::PlugPiece;
+fn a_split_leaves_the_other_sheets_out() {
     use patiocnc_core::shapes;
     let mut f = shapes::blank_project();
     let d = &mut f.data;
@@ -266,15 +265,28 @@ fn a_plug_on_its_own_piece_stays_its_own_file() {
     let sel: patiocnc_core::selection::Selection = d.loops.iter().map(|l| l.id).collect();
     shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-    let piece = PlugPiece {
+    let board = patiocnc_core::model::Stock {
         t: 8.0,
         mat: "darkwood".into(),
-        ..patiocnc_core::pieces::default_piece(&d.stock)
+        ..patiocnc_core::sheets::plug_stock(&d.stock)
     };
-    shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
-    // the main stock has the pocket only; the plug is cut from its piece
+    shapes::put_plug_on_sheet(
+        d,
+        pocket,
+        plug,
+        &patiocnc_core::sheets::PlugPlace::New(board),
+    )
+    .unwrap();
+    // the first sheet has the pocket only; the plug is cut from the second
     assert_eq!(groups(&f.data, Split::PerOperation), vec![vec![0]]);
     assert_eq!(groups(&f.data, Split::PerTool), vec![vec![0]]);
+    // and the files say which sheet they are for
+    let files = generate_files(&f.data, Units::Metric, Split::PerOperation).unwrap();
+    for file in &files {
+        assert!(file.suffix.starts_with("-sheet-1-"), "{}", file.suffix);
+        let says = |t: &str| file.out.lines.iter().any(|l| l.contains(t));
+        assert!(says("Sheet 1: 120 x 80 x 15 mm") && !says("Stock 120"));
+    }
 }
 
 #[test]

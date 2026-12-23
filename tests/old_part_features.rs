@@ -9,11 +9,11 @@ use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::*;
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::persistence::Note;
-use patiocnc_core::pieces::{default_piece, generate_parts};
 use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes::linked::{self, check_cutting, Feature};
 use patiocnc_core::shapes::tile_fill::{EdgeTreatment, Pattern, TileFill};
 use patiocnc_core::shapes::{self, LinkedOffset, OffsetSide};
+use patiocnc_core::sheets;
 use patiocnc_core::{load_project_with_report, parts, save_project, why};
 
 const READ_AGAIN: &str = include_str!("fixtures/old-part-features/read-again.patio");
@@ -23,7 +23,7 @@ const TURNED_INLAY: &str = include_str!("fixtures/old-part-features/turned-inlay
 fn programs(d: &ProjectData) -> Vec<Result<Vec<String>, String>> {
     ([Units::Metric, Units::Imperial].into_iter())
         .map(|u| {
-            let parts = generate_parts(d, u)?;
+            let parts = sheets::generate(d, u)?;
             Ok(parts.iter().map(|p| p.out.lines.join("\n")).collect())
         })
         .collect()
@@ -147,10 +147,22 @@ fn an_inlay_with_no_settings_for_its_plug_is_refused_until_the_plug_is_placed_ag
     let d = doc.data();
     let op = |k: OpKind| d.ops.iter().find(|o| o.p.kind == k).unwrap().id;
     let (pocket, plug_op) = (op(OpKind::Inlay), op(OpKind::Plug));
-    let piece = default_piece(&d.stock);
-    project::put_plug_on_piece(&mut doc, pocket, plug_op, Some(piece)).unwrap();
+    let board = patiocnc_core::sheets::plug_stock(&d.stock);
+    project::put_plug_on_sheet(
+        &mut doc,
+        pocket,
+        plug_op,
+        &patiocnc_core::sheets::PlugPlace::New(board),
+    )
+    .unwrap();
     assert_eq!(check_cutting(doc.data()), Ok(()));
-    project::put_plug_on_piece(&mut doc, pocket, plug_op, None).unwrap();
+    project::put_plug_on_sheet(
+        &mut doc,
+        pocket,
+        plug_op,
+        &patiocnc_core::sheets::PlugPlace::BesidePocket,
+    )
+    .unwrap();
     assert_eq!(check_cutting(doc.data()), Ok(()));
     assert!(programs(doc.data())[0].is_ok());
 }
@@ -385,7 +397,13 @@ fn features_made_in_the_part_editor_now_open_as_they_are() {
                         linked::add_inlay(d, &pocket, None).unwrap();
                         if kind == "inlay beside" {
                             let (a, b) = (d.ops[1].id, d.ops[2].id);
-                            shapes::put_plug_on_piece(d, a, b, None);
+                            shapes::put_plug_on_sheet(
+                                d,
+                                a,
+                                b,
+                                &patiocnc_core::sheets::PlugPlace::BesidePocket,
+                            )
+                            .unwrap();
                         }
                     }
                 })
@@ -436,7 +454,13 @@ fn an_inlay_without_a_plug_in_the_program_is_an_ordinary_pocket() {
     }
     linked::add_inlay(&mut d, &pocketed, None).unwrap();
     let (pocket, plug) = (d.ops[1].id, d.ops[2].id);
-    shapes::put_plug_on_piece(&mut d, pocket, plug, None);
+    shapes::put_plug_on_sheet(
+        &mut d,
+        pocket,
+        plug,
+        &patiocnc_core::sheets::PlugPlace::BesidePocket,
+    )
+    .unwrap();
     parts::make_part(&mut d, &[id(9)].into_iter().collect(), "P").unwrap();
     d.parts[0].loops[0].set_operation(Some(pocket));
     let d = document(d).data().clone();
@@ -464,7 +488,13 @@ fn several_parts_are_broken_up_all_or_not_at_all() {
     linked::add_inlay(&mut d, &pocketed, None).unwrap();
     // beside its pocket, so that each copy has its own
     let (pocket, plug) = (d.ops[1].id, d.ops[2].id);
-    shapes::put_plug_on_piece(&mut d, pocket, plug, None);
+    shapes::put_plug_on_sheet(
+        &mut d,
+        pocket,
+        plug,
+        &patiocnc_core::sheets::PlugPlace::BesidePocket,
+    )
+    .unwrap();
     let results = d.loops.iter().filter(|l| l.grp.is_some()).map(|l| l.id);
     let all: Selection = results.chain([id(1)]).collect();
     let a = parts::make_part(&mut d, &all, "G").unwrap();

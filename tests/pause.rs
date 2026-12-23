@@ -110,7 +110,7 @@ fn the_summary_mentions_the_pause_and_every_variant_stays_clean() {
                 "{:?}",
                 verify::hazards(&o.lines)
             );
-            let rows = summary::describe(&d, &o, units, false);
+            let rows = summary::describe(&d, &o, units);
             let r = rows
                 .iter()
                 .find(|r| r.label == "Pauses")
@@ -143,7 +143,7 @@ fn the_summary_reads_numbered_programs_too() {
     );
     let o = generate(&f.data, Units::Metric).unwrap();
     assert!(o.lines[0].starts_with("N10 "));
-    let rows = summary::describe(&f.data, &o, Units::Metric, false);
+    let rows = summary::describe(&f.data, &o, Units::Metric);
     assert!(
         rows.iter()
             .any(|r| r.label == "Start" && r.text.contains("waits 2 s")),

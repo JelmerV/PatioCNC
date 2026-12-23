@@ -14,7 +14,7 @@ use patiocnc_core::multiop::{Edit, Field};
 use patiocnc_core::op_presets::Preset;
 use patiocnc_core::opkind::{self, KeyClass, NoSpec, OpKind, Setting, WIRE_KEYS};
 use patiocnc_core::settings::{check_form, DefaultValue, FieldKind, FieldSpec};
-use patiocnc_core::{pieces, shapes};
+use patiocnc_core::shapes;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A project with a flat end mill, a second flat end mill and a ball nose, and their ids.
@@ -38,7 +38,7 @@ fn project() -> (ProjectData, [String; 3]) {
 
 /// Settings with every key present and every option on. A struct literal without `..`: a new field of `OpParams` does not
 /// compile here until it is added, and then `every_serde_key_is_in_the_table_once` asks for its row in `WIRE_KEYS`.
-fn full(kind: OpKind, tools: &[String; 3], d: &ProjectData) -> OpParams {
+fn full(kind: OpKind, tools: &[String; 3]) -> OpParams {
     OpParams {
         kind,
         dir: "conv".into(),
@@ -67,7 +67,7 @@ fn full(kind: OpKind, tools: &[String; 3], d: &ProjectData) -> OpParams {
         flat_cusp: Some(0.05),
         tool2: Some(tools[1].clone()),
         fit: Some(0.1),
-        piece: Some(pieces::default_piece(&d.stock)),
+        sheet: Some(patiocnc_core::ids::ObjectId::NONE),
         d_man: true,
         r_off: true,
         f_off: true,
@@ -136,11 +136,8 @@ fn set(v: &[&str]) -> BTreeSet<String> {
 
 #[test]
 fn every_serde_key_is_in_the_table_once() {
-    let (d, t) = project();
-    let serde: Vec<String> = json(&full(OpKind::Pocket, &t, &d))
-        .keys()
-        .cloned()
-        .collect();
+    let (_, t) = project();
+    let serde: Vec<String> = json(&full(OpKind::Pocket, &t)).keys().cloned().collect();
     let table: Vec<&str> = WIRE_KEYS.iter().map(|w| w.key).collect();
     assert_eq!(table.len(), 56);
     let unique: BTreeSet<&str> = table.iter().copied().collect();
@@ -154,7 +151,7 @@ fn every_serde_key_is_in_the_table_once() {
     let fresh = json(&shapes::default_op_params(&t[0]));
     assert!(fresh.keys().all(|k| unique.contains(k.as_str())));
     // and every key reads back: the full settings round-trip
-    let p = full(OpKind::Pocket, &t, &d);
+    let p = full(OpKind::Pocket, &t);
     let back: OpParams = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
     assert_eq!(back, p);
 }
@@ -168,7 +165,7 @@ fn listed(s: Setting) -> bool {
         }
         S::WallLeave | S::FinishPass | S::Depth | S::PassDepth | S::BoreAngle | S::Lift => true,
         S::Repeat | S::Dwell | S::Join | S::Hatch | S::HatchLines | S::Tool2 | S::Fit => true,
-        S::Piece | S::PieceStock | S::Flat | S::FlatPass | S::FlatStock | S::FlatCusp => true,
+        S::Sheet | S::SheetStock | S::Flat | S::FlatPass | S::FlatStock | S::FlatCusp => true,
         S::Tabs | S::TabLayout | S::Helix | S::Clearing | S::Adaptive | S::Trochoidal => true,
         S::CornerSlow | S::Lead | S::Air | S::Pause | S::Custom | S::Custom2 | S::Rough => true,
         S::RoughStepover | S::RoughLeave | S::Finish | S::FinishStepover | S::FinishLines => true,
@@ -221,13 +218,13 @@ fn every_key_is_held_by_a_setting_or_classed() {
     // positions are set by the Surface tool and the canvas
     assert_eq!(
         keys(KeyClass::ProjectOwned),
-        BTreeSet::from(["surf", "tabPts", "piece", "pause", "preset", "layers"])
+        BTreeSet::from(["surf", "tabPts", "sheet", "pause", "preset", "layers"])
     );
     let on_card: Vec<&str> = keys(KeyClass::ProjectOwned)
         .into_iter()
         .filter(|k| held.contains_key(k))
         .collect();
-    assert_eq!(on_card, ["layers", "pause", "piece", "preset", "tabPts"]);
+    assert_eq!(on_card, ["layers", "pause", "preset", "sheet", "tabPts"]);
 
     // characterization: current behaviour, see opkind::fields: the plan asks for one setting per key; these keys hold a
     // structure or a value that two kinds name differently, so several settings share them
@@ -247,7 +244,7 @@ fn every_key_is_held_by_a_setting_or_classed() {
                 ]
             ),
             ("helixA", vec![Setting::BoreAngle, Setting::HelixAngle]),
-            ("piece", vec![Setting::Piece, Setting::PieceStock]),
+            ("sheet", vec![Setting::Sheet, Setting::SheetStock]),
         ])
     );
     let several: Vec<Setting> = Setting::ALL
@@ -264,7 +261,7 @@ fn every_key_is_held_by_a_setting_or_classed() {
 #[test]
 fn the_project_owned_keys_are_the_ones_a_preset_leaves_out() {
     let (mut d, t) = project();
-    let p = full(OpKind::Pocket, &t, &d);
+    let p = full(OpKind::Pocket, &t);
     let op = Operation {
         id: patiocnc_core::ids::OperationId::from_wire(1).unwrap(),
         name: String::new(),
@@ -282,10 +279,10 @@ fn the_project_owned_keys_are_the_ones_a_preset_leaves_out() {
 
 #[test]
 fn a_change_writes_its_own_keys_and_these_follow_ups() {
-    let (d, t) = project();
+    let (_, t) = project();
     let mut follow: BTreeSet<(Setting, OpKind, String)> = BTreeSet::new();
     for kind in OpKind::ALL {
-        let on = full(kind, &t, &d);
+        let on = full(kind, &t);
         // nothing set that a follow-up fills in; and the second tool's feeds alone not set
         let mut off = on.clone();
         (off.flat, off.d_man, off.custom2) = (None, false, None);
@@ -331,13 +328,13 @@ fn setting_of(f: Field) -> Setting {
 
 #[test]
 fn the_multi_operation_card_and_the_operation_card_disagree_on_these_kinds() {
-    let (d, t) = project();
+    let (_, t) = project();
     let mut only_card = Vec::new();
     let mut only_multi = Vec::new();
     for f in Field::ALL {
         let s = setting_of(f);
         for kind in OpKind::ALL {
-            let p = full(kind, &t, &d);
+            let p = full(kind, &t);
             // on the card and not greyed out, with every option that can bring it there on
             let mut p_on = p.clone();
             (p_on.r_off, p_on.f_off, p_on.lead) = (false, false, None);
@@ -380,7 +377,7 @@ fn a_multi_operation_edit_writes_its_settings_keys_and_a_relief_depth_also_marks
         (Edit::Flag(Field::Air, false), Field::Air),
     ];
     for kind in [OpKind::Pocket, OpKind::Relief] {
-        let mut base = full(kind, &t, &d);
+        let mut base = full(kind, &t);
         base.d_man = false;
         for (e, f) in &edits {
             let mut p = base.clone();
@@ -453,7 +450,7 @@ fn the_change_list_names_fifteen_keys_only_as_other_settings() {
 #[test]
 fn a_new_operation_of_another_kind_inherits_every_key_but_these() {
     let (mut d, t) = project();
-    let last = full(OpKind::Pocket, &t, &d);
+    let last = full(OpKind::Pocket, &t);
     d.ops.push(Operation {
         id: patiocnc_core::ids::OperationId::from_wire(1).unwrap(),
         name: String::new(),
@@ -468,7 +465,7 @@ fn a_new_operation_of_another_kind_inherits_every_key_but_these() {
     }
     // the links to the project never come along
     let with = |extra: &[&str]| {
-        let mut s = set(&["layers", "pause", "preset"]);
+        let mut s = set(&["layers", "pause", "preset", "sheet"]);
         s.extend(extra.iter().map(|k| k.to_string()));
         s
     };
@@ -644,8 +641,8 @@ fn a_spec_follows_the_table() {
         (S::TabLayout, N::Composite),
         (S::HatchLines, N::Composite),
         (S::Clearing, N::Composite),
-        (S::Piece, N::Composite),
-        (S::PieceStock, N::Composite),
+        (S::Sheet, N::Composite),
+        (S::SheetStock, N::Composite),
         (S::Pause, N::Composite),
         (S::Custom, N::Composite),
         (S::Custom2, N::Composite),

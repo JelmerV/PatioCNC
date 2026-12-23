@@ -1,7 +1,7 @@
 //! Inspect one immutable snapshot. The part index and operation IDs stay attached to every finding.
 use super::Result;
 use patiocnc_core::{
-    checks, machines, pieces, role::ToolRoles, shapes, Output, ProjectData, Units,
+    checks, machines, role::ToolRoles, shapes, sheets, Output, ProjectData, Units,
 };
 use serde_json::{json, Value};
 
@@ -11,7 +11,8 @@ fn finding(d: &ProjectData, item: checks::Finding) -> Value {
         "at_mm":item.mv.map(|_|item.at),"move_index":item.mv,"count":item.count})
 }
 
-fn describe(d: &ProjectData, out: &Output, plug: Option<usize>) -> Value {
+/// One sheet's program. `elsewhere` says of each operation whether another sheet has it.
+fn describe(d: &ProjectData, out: &Output, sheet: usize, elsewhere: &[bool]) -> Value {
     let mut time = vec![0.; d.ops.len()];
     let mut cuts = vec![0usize; d.ops.len()];
     let mut lowest = vec![0.0_f64; d.ops.len()];
@@ -35,7 +36,7 @@ fn describe(d: &ProjectData, out: &Output, plug: Option<usize>) -> Value {
     }
     let mut ops = vec![];
     for (i, op) in d.ops.iter().enumerate() {
-        if !plug.map_or_else(|| !pieces::is_piece_op(op), |only| i == only) {
+        if elsewhere[i] && !d.loops.iter().any(|l| d.op_cuts(op, l)) {
             continue;
         }
         let members = d
@@ -80,7 +81,7 @@ fn describe(d: &ProjectData, out: &Output, plug: Option<usize>) -> Value {
         .into_iter()
         .map(|f| finding(d, f))
         .collect::<Vec<_>>();
-    json!({"piece":plug.map_or_else(||"main".to_owned(),|k|format!("plug-{}",d.ops[k].id.get())),
+    json!({"sheet":sheet,"name":d.stock.name,
         "stock_mm":[d.stock.w,d.stock.h,d.stock.t],"xy_zero":d.stock.zr,
         "z_zero":d.stock.zm,"z_height_mm":d.stock.zh,"clamps":d.clamps.len(),
         "tool_transitions":tool_changes,"estimated_minutes":out.time_min,"cut_length_mm":out.cut_len_mm,
@@ -99,12 +100,7 @@ pub fn inspect(
             .all(|mm| (0.1..=10_000.).contains(mm))
             && s.w.max(s.h) <= 20. * s.w.min(s.h)
     };
-    if !stock_ok(&d.stock)
-        || d.ops
-            .iter()
-            .filter_map(|op| op.p.piece.as_ref())
-            .any(|pc| !stock_ok(&pc.effective(&d.stock).stock()))
-    {
+    if !stock_ok(&d.stock) || d.sheets.iter().any(|s| !stock_ok(&s.stock)) {
         return Err(
             "unsupported review stock: expected 0.1–10000 mm and aspect ratio at most 20".into(),
         );
@@ -127,15 +123,20 @@ pub fn inspect(
     if let Some(message) = machines::old_machine_note(d) {
         return Err(message);
     }
-    let generated = pieces::generate_parts(d, Units::Metric)?;
-    let (main, _) = pieces::split(d);
+    let generated = sheets::generate(d, Units::Metric)?;
     let mut reports = vec![];
     if let Some(dir) = dest {
         std::fs::create_dir(dir).map_err(|e| format!("need a new preview directory: {e}"))?;
     }
     for (index, part) in generated.iter().enumerate() {
-        let data = part.piece.as_ref().map_or(&main, |p| &p.data);
-        let mut report = describe(data, &part.out, part.piece.as_ref().map(|p| p.op_index));
+        let data = &part.data;
+        let elsewhere: Vec<bool> = (d.ops.iter())
+            .map(|op| {
+                (generated.iter().filter(|p| p.index != part.index))
+                    .any(|p| p.data.loops.iter().any(|l| p.data.op_cuts(op, l)))
+            })
+            .collect();
+        let mut report = describe(data, &part.out, part.index + 1, &elsewhere);
         if let Some(dir) = dest {
             report["views"] = super::preview::render(dir, index, data, &part.out)?;
         }
@@ -147,6 +148,6 @@ pub fn inspect(
         .collect::<Vec<_>>();
     Ok(
         json!({"sha256":hash,"machine":d.machine.as_ref().map(|m|&m.name),
-        "setup":setup,"import_notes":import,"drawing_findings":drawing,"pieces":reports}),
+        "setup":setup,"import_notes":import,"drawing_findings":drawing,"sheets":reports}),
     )
 }

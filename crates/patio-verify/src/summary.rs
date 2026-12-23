@@ -122,7 +122,7 @@ pub fn stock_comment_at(line: &str) -> Option<usize> {
     let rest = body
         .strip_prefix('(')
         .or_else(|| body.strip_prefix(';').map(str::trim_start))?;
-    (rest.starts_with("Stock ") || rest.starts_with("Plug piece ")).then(|| line.len() - rest.len())
+    (rest.starts_with("Stock ") || rest.starts_with("Sheet ")).then(|| line.len() - rest.len())
 }
 
 /// The message of a stop line (`M0 ; msg`, `M0 (msg)`, or `M0 msg`), read independently of `post`.

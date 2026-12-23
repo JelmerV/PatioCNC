@@ -2,14 +2,14 @@
 
 use crate::i18n::tr;
 use crate::ids::{ObjectId, OperationId};
-use crate::model::{LoopData, Operation, PlugPiece, ProjectData};
+use crate::model::{LoopData, Operation, ProjectData, Stock};
 use crate::opkind::OpKind;
 use crate::selection::Selection;
 use crate::shapes::linked::{self, Feature};
 use crate::shapes::tile_fill::{EdgeTreatment, Pattern, TileFill};
 use crate::shapes::{LinkedOffset, OffsetSide};
 use crate::toolpath::ToolGeo;
-use crate::{pieces, shapes, svg};
+use crate::{shapes, svg};
 
 const STOCK_W: f64 = 250.0;
 const STOCK_H: f64 = 160.0;
@@ -97,19 +97,23 @@ pub(super) fn fill(d: &mut ProjectData) -> Result<(), String> {
         op.p.tool.clone_from(&vbit);
         op.p.tool2 = Some(flat.clone());
     }
-    let piece = PlugPiece {
+    // the plugs' own sheet, just large enough for them: the inlay made one the size of the sign
+    let board = d.ops[first_inlay_op + 1].p.sheet;
+    let board = (board.and_then(|id| d.sheets.iter_mut().find(|s| s.id == id)))
+        .ok_or(tr("There is no such sheet."))?;
+    board.stock = Stock {
         w: 114.0,
         h: 102.0,
         t: 6.0,
-        ..pieces::default_piece(&d.stock)
+        ..board.stock.clone()
     };
+    let center = [board.stock.w / 2.0, board.stock.h / 2.0];
     let (group, feature) =
         linked::selected(d, &plug_shapes).ok_or(tr("The linked feature no longer exists."))?;
     let mut feature = feature.clone();
     if let Feature::InlayPlug { center_mm, .. } = &mut feature {
-        *center_mm = [piece.w / 2.0, piece.h / 2.0];
+        *center_mm = center;
     }
-    d.ops[first_inlay_op + 1].p.piece = Some(piece);
     linked::put(d, Some(group), feature, None)?;
 
     let profile = add_op(d, tr("Sign cutout"), OpKind::Outside, STOCK_T, &flat);
@@ -123,7 +127,7 @@ A 204 × 120 mm sign in dark wood, with a light wood inlay that fills the white 
 1. Border and medallion: a V-bit traces the frame 3 mm inside the cutout and the ring 3 mm outside the circular logo pocket.
 2. Diamond recesses: the V-bit carves inside closed diamonds that deepen toward their centers. Narrow ribs separate the facets, and the live Tile Fill stops 3 mm inside the frame and 3 mm outside the ring. Select a diamond and use Edit Feature to see the tile settings.
 3. Logo inlay pocket: the circular background and the rounded counter inside the P receive the light wood. The P and triangular accent stay in the dark stock. The flat end mill clears the wider areas.
-4. Mirrored logo plugs: the linked plugs update with the pocket. Cut them from the separate 6 mm light wood blank. Export produces a main program and a plug program.
+4. Mirrored logo plugs: the linked plugs update with the pocket. Cut them from the second sheet, 6 mm light wood. Export produces a program for each sheet.
 5. Sign cutout: the flat end mill profiles the outside, leaving four holding tabs.
 
 Set XY zero at the lower-left corner and Z zero on top of each blank. Secure the light blank so both plugs stay held when cut free. Flip and dry-fit the plugs, then glue them into the pocket and sand the inlay flush before freeing the sign from its tabs.").into();

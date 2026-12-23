@@ -161,15 +161,20 @@ pub fn link_preset(
     super::edit_operation(doc, None, id, false, |o| o.p.preset = Some(name.clone()))
 }
 
-/// Puts the plug of inlay `pocket`/`plug` on piece `pc` (`shapes::put_plug_on_piece`).
-pub fn put_plug_on_piece(
+/// Puts the plug of inlay `pocket`/`plug` beside its pocket or on a sheet (`shapes::put_plug_on_sheet`).
+pub fn put_plug_on_sheet(
     doc: &mut Document,
     pocket: OperationId,
     plug: OperationId,
-    pc: Option<crate::model::PlugPiece>,
+    place: &crate::sheets::PlugPlace,
 ) -> Result<Outcome<()>, EditError> {
-    run(doc, None, |d| {
-        crate::shapes::put_plug_on_piece(d, pocket, plug, pc);
+    let o = run(doc, None, |d| {
+        crate::shapes::put_plug_on_sheet(d, pocket, plug, place)
+    })?;
+    Ok(Outcome {
+        value: o.value.map_err(EditError::Sheets)?,
+        changed: o.changed,
+        revision: o.revision,
     })
 }
 

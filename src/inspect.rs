@@ -19,7 +19,7 @@ use crate::model::{LoopData, Operation, ProjectData, Stock, Tool};
 use crate::objects::RowKind;
 use crate::opkind::OpKind;
 use crate::toolpath::{accuracy::Budget, input, GenError, Note, NoteCode, NoteLevel};
-use crate::{machines, objects, pieces, post, shapes, Units};
+use crate::{machines, objects, post, shapes, sheets, Units};
 
 /// The version of the document. A field or code may be added without a new version; one that is removed, renamed or given
 /// another meaning raises it.
@@ -95,7 +95,10 @@ impl Report {
 pub struct Project {
     pub name: String,
     pub format: u32,
+    /// The first sheet's.
     pub stock: StockInfo,
+    /// Every sheet, the first included, in order.
+    pub sheets: Vec<SheetInfo>,
     pub safe_height_mm: f64,
     pub machine: MachineInfo,
     pub clamps: Vec<ClampInfo>,
@@ -112,6 +115,18 @@ pub struct Project {
     /// In the order they are cut.
     pub operations: Vec<OperationInfo>,
     pub tools: Vec<ToolInfo>,
+}
+
+/// One sheet of stock.
+#[derive(Debug, Serialize)]
+pub struct SheetInfo {
+    /// Its number, from 1, as the sentences and the file names say it.
+    pub sheet: usize,
+    /// Empty when the user gave none.
+    pub name: String,
+    /// Where its lower-left corner is in the drawing.
+    pub corner_mm: [f64; 2],
+    pub stock: StockInfo,
 }
 
 /// A piece of stock and its work zero.
@@ -232,8 +247,8 @@ pub struct OperationInfo {
     pub shapes: Vec<ObjectId>,
     /// The layers whose shapes it cuts.
     pub layers: Vec<LayerId>,
-    /// The separate piece of stock an inlay plug is cut from, in a program of its own.
-    pub piece_stock: Option<StockInfo>,
+    /// The number of the sheet an inlay's plug was put on; `None` beside its pocket, and for every other kind.
+    pub sheet: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -268,8 +283,8 @@ pub struct ToolInfo {
 /// One program an export would write.
 #[derive(Debug, Serialize)]
 pub struct Program {
-    /// The plug operation whose piece it cuts; `None` for the main stock.
-    pub piece: Option<OperationId>,
+    /// The number of the sheet it cuts, from 1.
+    pub sheet: usize,
     /// What the export puts between the file's name and its extension.
     pub file_suffix: String,
     pub extension: String,
@@ -298,8 +313,8 @@ pub enum Stage {
 #[derive(Debug, Serialize)]
 pub struct Problem {
     pub stage: Stage,
-    /// The program it is about, as [`Program::piece`].
-    pub piece: Option<OperationId>,
+    /// The sheet of the program it is about, as [`Program::sheet`]; `None` for the project.
+    pub sheet: Option<usize>,
     /// How many shapes, moves or Parts it is about.
     pub count: usize,
     #[serde(flatten)]
@@ -340,7 +355,7 @@ impl Problem {
     fn other(stage: Stage, level: NoteLevel, code: &str, text: impl Into<String>) -> Self {
         Problem {
             stage,
-            piece: None,
+            sheet: None,
             count: 1,
             diagnostic: Diagnostic::Other(Box::new(Other {
                 code: code.into(),
@@ -353,7 +368,7 @@ impl Problem {
     }
 
     /// A generator note; the shapes it names in the cutting view become the shapes they were made from.
-    fn note(stage: Stage, piece: Option<OperationId>, mut note: Note, cut: &Expanded) -> Self {
+    fn note(stage: Stage, sheet: Option<usize>, mut note: Note, cut: &Expanded) -> Self {
         if let Some(c) = note.ctx.as_mut().filter(|c| !c.shapes.is_empty()) {
             c.shapes = sources(
                 cut,
@@ -364,7 +379,7 @@ impl Problem {
         }
         Problem {
             stage,
-            piece,
+            sheet,
             count: 1,
             diagnostic: Diagnostic::Note(Box::new(note)),
         }
@@ -374,7 +389,7 @@ impl Problem {
     /// information, and the rest warn.
     fn finding(
         stage: Stage,
-        piece: Option<OperationId>,
+        sheet: Option<usize>,
         f: Finding,
         d: &ProjectData,
         cut: &Expanded,
@@ -393,7 +408,7 @@ impl Problem {
         };
         let shapes = sources(cut, finding_shapes(&f, &cut.data));
         let mut p = Problem::other(stage, level, &finding_code(f.kind), f.msg);
-        p.piece = piece;
+        p.sheet = sheet;
         p.count = f.count;
         if let Diagnostic::Other(o) = &mut p.diagnostic {
             o.op = f.op.map(|k| k + 1);
@@ -617,7 +632,7 @@ fn generate(d: &ProjectData, cut: &Expanded, units: Units, report: &mut Report) 
     {
         return;
     }
-    let parts = match pieces::generate_parts_cached(
+    let parts = match sheets::generate_cached(
         d,
         units,
         &crate::toolpath::Cache::new(),
@@ -641,22 +656,20 @@ fn generate(d: &ProjectData, cut: &Expanded, units: Units, report: &mut Report) 
             return;
         }
     };
-    let (main, _) = pieces::split(d);
     let mut programs = vec![];
-    for (i, part) in parts.iter().enumerate() {
-        let piece = part.piece.as_ref().map(|p| p.op_id);
-        let data = part.piece.as_ref().map_or(&main, |p| &p.data);
+    for part in &parts {
+        let sheet = part.index + 1;
         for n in &part.out.notes {
-            let p = Problem::note(Stage::Generate, piece, n.clone(), cut);
+            let p = Problem::note(Stage::Generate, Some(sheet), n.clone(), cut);
             report.problems.push(p);
         }
-        for f in checks::run(data, &part.out) {
-            let p = Problem::finding(Stage::Toolpath, piece, f, d, cut);
+        for f in checks::run(&part.data, &part.out) {
+            let p = Problem::finding(Stage::Toolpath, Some(sheet), f, d, cut);
             report.problems.push(p);
         }
         programs.push(Program {
-            piece,
-            file_suffix: pieces::file_suffix(&parts, i),
+            sheet,
+            file_suffix: sheets::file_suffix(d, part.index),
             extension: part.out.extension.clone(),
             lines: part.out.lines.len(),
             cut_mm: part.out.cut_len_mm,
@@ -672,6 +685,14 @@ fn describe(name: &str, format: u32, d: &ProjectData) -> Project {
         name: name.into(),
         format,
         stock: stock(&d.stock),
+        sheets: (sheets::all(d).iter().enumerate())
+            .map(|(k, s)| SheetInfo {
+                sheet: k + 1,
+                name: s.stock.name.clone(),
+                corner_mm: [s.x, s.y],
+                stock: stock(s.stock),
+            })
+            .collect(),
         safe_height_mm: d.job.safe,
         machine: MachineInfo {
             name: machine.name.clone(),
@@ -806,13 +827,12 @@ fn operation(d: &ProjectData, k: usize, o: &Operation) -> OperationInfo {
         ("second", roles.second.id()),
         ("detail", roles.detail),
     ];
-    let piece = o.p.piece.as_ref().filter(|_| pieces::is_piece_op(o));
     OperationInfo {
         op: k + 1,
         id: o.id,
         name: o.name.clone(),
         kind: o.p.kind,
-        depth_mm: o.p.effective_depth(pieces::cut_thickness(o, &d.stock)),
+        depth_mm: o.p.effective_depth(sheets::cut_thickness(d, o)),
         pass_depth_mm: o.p.pass_depth,
         through: o.p.through && crate::opkind::supports_through(o.p.kind),
         tabs: o.p.tabs,
@@ -836,7 +856,12 @@ fn operation(d: &ProjectData, k: usize, o: &Operation) -> OperationInfo {
             .map(|l| l.id)
             .collect(),
         layers: o.p.layers.clone(),
-        piece_stock: piece.map(|p| stock(&p.effective(&d.stock).stock())),
+        sheet: (o
+            .p
+            .sheet
+            .filter(|_| o.p.kind == crate::opkind::OpKind::Plug))
+        .and_then(|id| sheets::index_of(d, id))
+        .map(|k| k + 1),
     }
 }
 

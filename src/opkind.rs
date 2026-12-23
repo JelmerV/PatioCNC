@@ -399,10 +399,10 @@ pub enum Setting {
     Tool2,
     /// Inlay plug: the glue gap.
     Fit,
-    /// Inlay plug: cut from a separate piece.
-    Piece,
-    /// Inlay plug: the separate piece's size, zero and material.
-    PieceStock,
+    /// Inlay plug: the sheet it is put on.
+    Sheet,
+    /// Inlay plug: that sheet's size, zero and material.
+    SheetStock,
     /// V-carve: the flat floor's depth.
     Flat,
     /// V-carve: the clearing tool's pass depth.
@@ -500,8 +500,8 @@ impl Setting {
         Setting::HatchLines,
         Setting::Tool2,
         Setting::Fit,
-        Setting::Piece,
-        Setting::PieceStock,
+        Setting::Sheet,
+        Setting::SheetStock,
         Setting::Flat,
         Setting::FlatPass,
         Setting::FlatStock,
@@ -599,8 +599,8 @@ pub fn shows(kind: OpKind, s: Setting, p: &OpParams) -> bool {
         S::Tool2 => {
             matches!(kind, K::Inlay | K::Plug | K::VCarve) || (kind == K::Relief && !p.r_off)
         }
-        S::Fit | S::Piece => kind == K::Plug,
-        S::PieceStock => kind == K::Plug && p.piece.is_some(),
+        S::Fit | S::Sheet => kind == K::Plug,
+        S::SheetStock => kind == K::Plug && p.sheet.is_some(),
         S::Flat => kind == K::VCarve,
         S::FlatPass | S::FlatStock => kind == K::VCarve && p.roles().flat_mill().is_some(),
         S::FlatCusp => kind == K::VCarve && p.flat.is_some_and(|v| v > 1e-6),
@@ -970,9 +970,7 @@ pub fn settings(kind: OpKind) -> Vec<Setting> {
     p.r_off = false;
     p.w_leave = Some(0.2);
     p.hatch = Some(crate::model::Hatch::default());
-    p.piece = Some(crate::pieces::default_piece(
-        &crate::shapes::blank_project().data.stock,
-    ));
+    p.sheet = Some(crate::ids::ObjectId::NONE);
     p.flat = Some(1.0);
     p.tool2 = Some(String::new());
     p.tabs = true;

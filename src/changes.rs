@@ -423,7 +423,7 @@ const SETTINGS: &[(&str, &str, Val)] = &[
     ("hatch", n_("hatching"), Val::Text),
     ("repeat", n_("repeats"), Val::Num),
     ("dwell", n_("dwell"), Val::Num),
-    ("piece", n_("plug piece"), Val::Text),
+    ("sheet", n_("sheet of the plug"), Val::Text),
     ("start", n_("start point"), Val::Text),
     ("preset", n_("preset"), Val::Text),
     ("side", n_("chamfer side"), Val::Text),

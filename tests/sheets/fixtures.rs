@@ -18,10 +18,6 @@ fn moved(d: &mut ProjectData, dx: f64, dy: f64) {
         i.x += dx;
         i.y += dy;
     }
-    for p in d.ops.iter_mut().filter_map(|o| o.p.piece.as_mut()) {
-        p.x += dx;
-        p.y += dy;
-    }
     for g in &mut d.groups {
         if let Some(Feature::Tile { fill }) = &mut g.linked {
             if let Pattern::Custom { origin_mm, .. } = &mut fill.pattern {
@@ -59,7 +55,6 @@ fn on_sheet(d: &ProjectData, k: usize) -> ProjectData {
             clamps: None,
         });
     }
-    // a plug's shapes would go to its blank
     let op = (d.ops.iter()).find(|o| !matches!(o.p.kind, OpKind::Inlay | OpKind::Plug));
     for (_, [x, y]) in at.iter().enumerate().filter(|(i, _)| *i != k) {
         p.loops.push(shapes::new_rect(
@@ -97,33 +92,55 @@ fn near(want: &str, got: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Says which fixtures are not byte for byte the same; only curve shapes may be.
+/// A program without the two comments that say which stock and zero it is for.
+fn unnamed(out: &patiocnc_core::toolpath::Output) -> String {
+    let lines = out.lines.iter().filter(|l| !l.contains("XY0 = "));
+    lines.cloned().collect::<Vec<_>>().join("\n")
+}
+
+/// Each sheet of the project on its own ([`compare_one`]): whether all of them are byte for byte the same.
 fn compare(slug: &str, d: &ProjectData, arcs: bool) -> bool {
+    let d = on_machine(d, Dialect::Grbl, Units::Metric, arcs, &PLAIN);
+    if !sheets::several(&d) {
+        return compare_one(slug, &d);
+    }
+    // a job holds its groups as loose shapes, so only a project that has several sheets is compared by its jobs
+    let jobs = sheets::prepare(&d).unwrap_or_else(|e| panic!("{slug}: {e}"));
+    let mut exact = true;
+    for job in jobs.iter().filter(|j| j.cuts()) {
+        exact &= compare_one(&format!("{slug}, sheet {}", job.index + 1), &job.data);
+    }
+    exact
+}
+
+/// Only curve shapes may give a program that is not byte for byte the same.
+fn compare_one(slug: &str, d: &ProjectData) -> bool {
     let units = Units::Metric;
-    let d = on_machine(d, Dialect::Grbl, units, arcs, &PLAIN);
-    let want = generate_parts(&d, units).unwrap_or_else(|e| panic!("{slug}: {e}"));
+    let want = sheets::generate(d, units).unwrap_or_else(|e| panic!("{slug}: {e}"));
+    let [want] = want.as_slice() else {
+        panic!("{slug}: one sheet, one program");
+    };
     let mut exact = true;
     for k in 0..3 {
-        let p = on_sheet(&d, k);
+        let p = on_sheet(d, k);
         let jobs = sheets::prepare(&p).unwrap_or_else(|e| panic!("{slug} on {}: {e}", k + 1));
         assert_eq!(jobs.len(), 3);
         let got = sheets::generate_job(&jobs, k, units, &Cache::new(), &Cancel::never())
             .unwrap_or_else(|e| panic!("{slug} on {}: {e}", k + 1))
             .unwrap_or_else(|| panic!("{slug} on {}: nothing cut", k + 1));
-        // a plug's own blank stays with sheet 1 until step MS2
-        let parts = if k == 0 { want.len() } else { 1 };
-        assert_eq!(got.parts.len(), parts, "{slug} on {}", k + 1);
-        for (w, g) in want.iter().zip(&got.parts) {
-            let (a, b) = (w.out.gcode(), g.out.gcode());
-            if a != b {
-                exact = false;
-                near(&a, &b).unwrap_or_else(|e| panic!("{slug} on {}: {e}", k + 1));
-            }
-            let notes = |p: &patiocnc_core::pieces::PartOutput| {
-                (p.out.notes.iter().map(|n| n.text.clone())).collect::<Vec<_>>()
-            };
-            assert_eq!(notes(w), notes(g), "{slug} on {}: notes", k + 1);
+        let (a, b) = (unnamed(&want.out), unnamed(&got.out));
+        if a != b {
+            exact = false;
+            near(&a, &b).unwrap_or_else(|e| panic!("{slug} on {}: {e}", k + 1));
         }
+        // that an operation has no shapes is said once for the project, not on every sheet
+        let notes = |p: &sheets::SheetOutput| {
+            (p.out.notes.iter())
+                .filter(|n| n.code != patiocnc_core::toolpath::NoteCode::NoShapes)
+                .map(|n| n.text.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(notes(want), notes(&got), "{slug} on {}: notes", k + 1);
     }
     let curves = (d.loops.iter())
         .chain(d.parts.iter().flat_map(|p| &p.loops))

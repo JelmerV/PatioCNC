@@ -93,7 +93,7 @@ fn a_hidden_layer_is_still_cut() {
         before,
         "the eye changes nothing in the program"
     );
-    let rows = patiocnc_core::summary::describe(&d, &after, Units::Metric, false);
+    let rows = patiocnc_core::summary::describe(&d, &after, Units::Metric);
     assert!(
         rows.iter().any(|r| r.label == "Hidden layers" && r.warn),
         "the summary says it"
@@ -118,7 +118,7 @@ fn an_individually_hidden_object_is_still_cut_and_warned() {
         before,
         "hiding an object changes nothing in the program"
     );
-    let rows = patiocnc_core::summary::describe(&d, &after, Units::Metric, false);
+    let rows = patiocnc_core::summary::describe(&d, &after, Units::Metric);
     assert!(
         rows.iter().any(|r| r.label == "Hidden objects" && r.warn),
         "the summary warns about hidden objects: {rows:?}"

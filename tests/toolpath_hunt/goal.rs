@@ -466,14 +466,14 @@ pub fn goal(d: &ProjectData, p: &OpParams, s: &Shapes, g: &Grid) -> Goal {
             if let Some(m) = &d.relief {
                 let (w, h) = m.size();
                 let hw = c.half_width(depth) + SIDE;
-                for k in 0..n {
+                for (k, floor) in o.floor.iter_mut().enumerate() {
                     let q = g.at(k);
                     if q[0] > m.x - hw
                         && q[0] < m.x + w + hw
                         && q[1] > m.y - hw
                         && q[1] < m.y + h + hw
                     {
-                        o.floor[k] = at_depth;
+                        *floor = at_depth;
                     }
                 }
             }

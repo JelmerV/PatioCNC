@@ -165,12 +165,55 @@ All in Design, through `ACTIONS`, the Edit points session and the Path tool's en
 
 AC3a–AC3d and AC4a can run side by side once AC2a has merged. AC1b through AC2a reach `main` together with at least one of AC4a's increments, so that a stored node type can also be set.
 
+## AC0 figures
+
+Measured on `main` b163d2e by `tests/all_curves_baseline.rs`, which holds every row to these figures. Each drawing is built three ways: **polyline** (what the tools make today), **lifted** (the same points as a curve shape of lines, AD2) and **curve** (what AD1, AD4 and AD7 will make). Gouge and excess are read from the final GRBL text against the analytic drawing, the worst of mm and inch, arcs off and on; lines are the program's length in mm. The V-carve's wall is measured 0.1 mm clear of sharp corners, which no cone reaches exactly.
+
+| Fixture | Shape | Nodes | Gouge mm | Excess mm | Lines, arcs off | Lines, arcs on |
+|---|---|---|---|---|---|---|
+| Rectangle 80 × 50, outside | polyline | 4 | 0.0103 | 0.0004 | 106 | 70 |
+| | lifted, curve | 4 | 0.0032 | 0.0004 | 202 | 118 |
+| Rounded rectangle r 8, outside | polyline | 256 | 0.0204 | 0.0004 | 164 | 99 |
+| | lifted | 256 | 0.0033 | 0.0014 | 514 | 274 |
+| | curve | 8 | 0.0063 | 0.0004 | 241 | 137 |
+| Rounded rectangle r 8, pocket | polyline | 256 | 0.0015 | 0.0199 | 225 | 134 |
+| | lifted | 256 | 0.0018 | 0.0035 | 405 | 224 |
+| | curve | 8 | 0.0006 | 0.0073 | 302 | 208 |
+| Hexagon r 30, outside | polyline | 6 | 0.0106 | 0.0020 | 114 | 80 |
+| | lifted, curve | 6 | 0.0029 | 0.0020 | 211 | 128 |
+| Ellipse 80 × 50, outside | polyline | 1035 | 0.0203 | 0.0012 | 272 | 170 |
+| | lifted | 1035 | 0.0051 | 0.0019 | 798 | 432 |
+| | curve | 8 | 0.0056 | 0.0015 | 550 | 309 |
+| Ellipse 80 × 50, pocket | polyline | 1035 | 0.0058 | 0.0198 | 892 | 386 |
+| | lifted | 1035 | 0.0051 | 0.0037 | 1414 | 647 |
+| | curve | 8 | 0.0051 | 0.0042 | 1189 | 540 |
+| "Patio", Inter SemiBold 20 mm, V-carve | polyline | 1775 | 0.0015 | 0.0171 | 539 | 539 |
+| | lifted | 1775 | 0.0014 | 0.0104 | 999 (inch 640) | 999 (inch 640) |
+| | curve | 110 | 0.0021 | 0.0105 | 878 (inch 754) | 878 (inch 754) |
+
+Cold generation, the median of nine paired runs in release (the ignored test `latency`, two rounds on one host):
+
+| Fixture | Polyline ms | Lifted | Curve |
+|---|---|---|---|
+| Rounded rectangle, outside | 0.35–0.59 | +140 to +146 % | −1 to +3 % |
+| Rounded rectangle, pocket | 31–46 | 0 to +6 % | −76 to −77 % |
+| Ellipse, outside | 0.9–1.6 | +50 to +55 % | −32 to −35 % |
+| Ellipse, pocket | 50–69 | −1 to +4 % | −72 to −73 % |
+| Text V-carve | 96–99 | +1.5 to +5.0 % | +35 to +37 % |
+
+What they say:
+
+- **Accuracy improves everywhere.** A polyline is cut within about 0.02 mm of the drawing (0.01 mm for straight-sided shapes, from the chords of the corner arcs); a curve shape within 0.008 mm, and a lifted polyline within 0.011 mm. A lifted polyline needs no arc recognition to be cut well.
+- **Programs get longer, in the ramp.** A curve shape's ramp into the cut follows its corner arcs in chords at the job accuracy: the rectangle's program is 202 lines against 106 (118 against 70 with arcs on), and the final lap is the same four lines and four arcs either way. A lifted rounded rectangle or ellipse is two to three times as long as today's; drawn as a curve it is 1.4 to 2 times. Arcs in the ramp (helical moves) would remove most of it: a CAM follow-up, not part of this plan.
+- **Curve pockets are faster to generate**, by about three quarters; profiles cost under a millisecond more.
+- **AD7, text:** outlines taken from the font as curves V-carve 35–37 % slower cold on this fixture, against the approved 5 % per fixture. Text lifted from today's points stays within it (+1.5 to +5.0 %) with the same wall accuracy (0.0104 against 0.0105 mm). The repository's own V-carve fixture (the Oval sign) is set in a single-line font, which has no outlines to convert, so this harness makes its own. **AC5 does not claim the text change until the maintainer has answered:** accept the cost, keep text as lifted points until the native V-carve is faster, or leave text out of AC5.
+
 ## Rollback risks
 
 - **Format 5 written by an intermediate build.** A file with `n` or `pr` cannot be opened by an earlier build. Accepted (recorded decision); each increment that adds a key lands with its reader and validation in the same PR.
 - **A recovered curve that is wrong but plausible.** Contract 4's check against the kernel ring is the guard; a failed check falls back, it never ships a guess. Each of AC3c and AC3d adds an oracle row with an analytic answer (a slot's offset, two circles' union).
 - **Programs change for new drawings.** A natively drawn rectangle is cut at the job accuracy, not with the polyline tolerances. AC0 states the difference before AD1 takes effect; goldens are unaffected because fixtures and the sample keep the legacy constructors.
-- **Text V-carve gets slower.** AD7 is gated on AC0's figures; AC5 can ship without text if they miss.
+- **Text V-carve gets slower.** AD7 is gated on [AC0's figures](#ac0-figures), which miss the latency rule for outlines taken from the font; AC5 can ship without text.
 - **Refit on delete surprises.** The refit is one undo step and the session shows the new curve before commit; the old behaviour (keep the outer handles) stays reachable as "Delete without refit".
 
 ## Work contracts

@@ -634,7 +634,9 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
             continue;
         }
         let r = match g.shape {
-            ShapeKind::Ball | ShapeKind::Arc => g.r_at(data.ops[op].p.depth),
+            ShapeKind::Ball | ShapeKind::Arc => {
+                g.r_at(data.ops[op].p.effective_depth(data.stock.t))
+            }
             _ => g.r,
         };
         if r <= 0.0 {

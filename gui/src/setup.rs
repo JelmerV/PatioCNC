@@ -63,6 +63,11 @@ impl Wizard {
         self.machine = c.setup();
         self.machine.inches = self.inches;
     }
+    /// The machine takes inches, as chosen in the first step: a post of its own may write millimetres only, and the app shows the
+    /// units of its machine.
+    fn in_inches(&self) -> bool {
+        self.inches && self.machine.takes_inches()
+    }
     fn pick_other(&mut self) {
         self.pick = None;
         self.maker.clear();
@@ -76,7 +81,10 @@ impl Wizard {
         let post = self.machine.post.clone();
         self.machine = MachineSetup::from_preset(&PRESETS[i]);
         self.machine.name = name;
-        self.machine.post = post;
+        // a post of a catalogue machine's own goes with that machine
+        if Dialect::from_ref(&post).is_some() {
+            self.machine.post = post;
+        }
         self.machine.inches = self.inches;
     }
 }
@@ -138,9 +146,15 @@ pub fn controller_choices() -> Vec<(String, &'static str)> {
         .collect()
 }
 
-/// The name of the post the assistant has chosen (the value itself when it is not a built-in).
-fn post_name(post: &str) -> &str {
-    Dialect::from_ref(post).map_or(post, |d| d.name())
+/// The name of the post the assistant has chosen: a built-in's, or the machine's own (the value itself when it is neither).
+fn post_name(m: &MachineSetup) -> String {
+    match Dialect::from_ref(&m.post) {
+        Some(d) => d.name().to_string(),
+        None => m
+            .own_post()
+            .filter(|(post, _)| *post == m.post)
+            .map_or_else(|| m.post.clone(), |(_, name)| name),
+    }
 }
 
 const NAMES: [&str; STEPS] = [
@@ -692,12 +706,14 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
 
 /// What the machine picker lists: the catalogue entries whose maker and model hold every word typed.
 fn matches(q: &str) -> Vec<usize> {
-    let words: Vec<String> = q.split_whitespace().map(|x| x.to_lowercase()).collect();
+    // "tx35" finds the TX-35
+    let plain = |x: &str| x.to_lowercase().replace('-', "");
+    let words: Vec<String> = q.split_whitespace().map(plain).collect();
     setup::catalog()
         .iter()
         .enumerate()
         .filter(|(_, c)| {
-            let h = format!("{} {}", c.maker, c.model).to_lowercase();
+            let h = plain(&c.name());
             words.iter().all(|x| h.contains(x))
         })
         .map(|(i, _)| i)
@@ -749,11 +765,12 @@ fn machine_step(ui: &mut egui::Ui, w: &mut Wizard) {
                         ),
                         Some(i) => {
                             let c = &setup::catalog()[*i];
-                            (
-                                c.model.clone(),
-                                c.maker.clone(),
-                                size_text(c.x, c.y, w.inches),
-                            )
+                            let size = size_text(c.x, c.y, w.inches);
+                            if c.published() {
+                                (c.model.clone(), c.maker.clone(), size)
+                            } else {
+                                (c.name(), String::new(), size)
+                            }
                         }
                     };
                     let (clicked, trect) =
@@ -819,14 +836,24 @@ fn machine_step(ui: &mut egui::Ui, w: &mut Wizard) {
 fn details_step(ui: &mut egui::Ui, w: &mut Wizard) {
     title(ui, tr("Name it and check the sizes"));
     ui.add_space(4.0);
+    let picked = w.pick.and_then(|i| setup::catalog().get(i));
     sub(
         ui,
-        if w.pick.is_some() {
+        if picked.is_some_and(|c| !c.published()) {
+            tr("The post is ready. This machine is sold in several sizes: change any figure that differs on yours.")
+        } else if picked.is_some() {
             tr("These are published figures. Change any that differ on your machine.")
         } else {
             tr("Pick the closest size class, then type the real values.")
         },
     );
+    if w.inches && !w.in_inches() {
+        ui.add_space(4.0);
+        sub(
+            ui,
+            tr("This post writes millimetres only, so the program and the app use millimetres."),
+        );
+    }
     ui.add_space(12.0);
     spec_card(ui, w);
     adjust_form(ui, w);
@@ -896,23 +923,27 @@ fn spec_card(ui: &mut egui::Ui, w: &mut Wizard) {
                             ui.label(spindle);
                             ui.end_row();
                             ui.weak(tr("G-code for"));
-                            ui.label(post_name(&m.post));
+                            ui.label(post_name(m));
                             ui.end_row();
                         });
                 });
             });
             if let Some(c) = w.pick.and_then(|i| setup::catalog().get(i)) {
                 ui.add_space(6.0);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(tr(
-                            "Published figures; check them against your machine's manual.",
-                        ))
-                        .weak(),
-                    )
-                    .wrap(),
-                );
-                ui.hyperlink_to(tr("Source of the figures"), &c.source);
+                if c.published() {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(tr(
+                                "Published figures; check them against your machine's manual.",
+                            ))
+                            .weak(),
+                        )
+                        .wrap(),
+                    );
+                    ui.hyperlink_to(tr("Source of the figures"), &c.source);
+                } else {
+                    ui.hyperlink_to(tr("About this machine"), &c.source);
+                }
                 if !c.note.is_empty() {
                     ui.add(egui::Label::new(egui::RichText::new(&c.note).weak().small()).wrap());
                 }
@@ -985,12 +1016,19 @@ fn adjust_form(ui: &mut egui::Ui, w: &mut Wizard) {
         "A tool that asks for more is held to the limit in the G-code, with a warning.",
     ));
     section(ui, tr("Controller"));
-    let choices = controller_choices();
-    let gw =
-        crate::widgets::combo_fit(ui, &choices.iter().map(|c| c.1).collect::<Vec<_>>()).max(100.0);
+    let mut choices: Vec<(String, String)> = controller_choices()
+        .into_iter()
+        .map(|(post, name)| (post, name.to_string()))
+        .collect();
+    choices.splice(0..0, w.machine.own_post());
+    let gw = crate::widgets::combo_fit(
+        ui,
+        &choices.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(),
+    )
+    .max(100.0);
     egui::Grid::new("setup_ctl").num_columns(2).spacing([SP, 8.0]).show(ui, |ui| {
         key(ui, tr("G-code output for"));
-        egui::ComboBox::from_id_salt("setup_post").width(gw).selected_text(post_name(&w.machine.post)).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("setup_post").width(gw).selected_text(post_name(&w.machine)).show_ui(ui, |ui| {
             for (post, name) in choices { ui.selectable_value(&mut w.machine.post, post, name); }
         });
         ui.end_row();
@@ -1106,7 +1144,7 @@ fn finish_step(ui: &mut egui::Ui, w: &Wizard) {
     );
     ui.add_space(16.0);
     let m = &w.machine;
-    let area = if w.inches {
+    let area = if w.in_inches() {
         format!(
             "{:.1} \u{d7} {:.1} \u{d7} {:.1} in",
             m.x / 25.4,
@@ -1125,13 +1163,13 @@ fn finish_step(ui: &mut egui::Ui, w: &Wizard) {
         (tr("Machine"), m.name.trim().to_string(), area),
         (
             tr("Units and G-code"),
-            (if w.inches {
+            (if w.in_inches() {
                 tr("Inches")
             } else {
                 tr("Millimetres")
             })
             .to_string(),
-            post_name(&m.post).to_string(),
+            post_name(m),
         ),
         (
             tr("Tools"),
@@ -1365,6 +1403,37 @@ mod tests {
     }
 
     #[test]
+    fn the_tx35_is_found_and_brings_its_own_post_to_the_project() {
+        let i = matches("tx35")[0];
+        assert_eq!(matches("TX-35 atc"), [i]);
+        let mut w = wiz(true, true);
+        w.pick_machine(i);
+        assert_eq!(post_name(&w.machine), "TX-35 ATC");
+        // what the last step says is what the machine gets
+        assert!(w.inches && !w.in_inches());
+        let mut other = wiz(true, true);
+        other.pick_machine(i);
+        other.machine.post = "builtin:mach".into();
+        assert!(other.in_inches(), "a built-in post writes both");
+        let mut a = App::new(None);
+        a.apply_setup(w);
+        let m = a.doc.data().machine.as_ref().unwrap();
+        assert_eq!(
+            (m.name.as_str(), m.post.as_deref()),
+            ("TX-35 ATC", Some("local"))
+        );
+        assert!(m.post_package.is_some());
+        assert_eq!(a.doc.data().post_name(), "TX-35 ATC");
+        assert!(!a.ui.imperial, "its post writes millimetres only");
+        // changing to a machine that is not listed leaves its post behind
+        let mut w = wiz(true, false);
+        w.pick_machine(i);
+        w.pick_other();
+        assert_eq!(w.machine.post, "builtin:grbl");
+        assert!(w.machine.base.is_none());
+    }
+
+    #[test]
     fn going_back_to_other_restores_a_size_class() {
         let mut w = wiz(true, false);
         w.pick_machine(0);
@@ -1415,7 +1484,7 @@ mod tests {
             let mut a = App::new(None);
             let mut w = wiz(true, false);
             w.machine.post = post.clone();
-            assert_eq!(post_name(&w.machine.post), name);
+            assert_eq!(post_name(&w.machine), name);
             // going back to a size class keeps the controller
             w.pick_other();
             assert_eq!(w.machine.post, post);

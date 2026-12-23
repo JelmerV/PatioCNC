@@ -19,7 +19,7 @@ Forum posts, read or not, are one user's account of one machine. Nothing here wa
 |---|---|
 | Open CNC (Rotterdam) sells the TX-35 as a nesting machine. Drill units ("Boorunits, automatisch boring") are an optional extra | **Read**: [opencnc.nl, TX-35](https://opencnc.nl/tx-35/) |
 | The control system differs per machine: the maker offers "various brands" of motors and "control systems". Its controllers have a built-in PLC and run "general G-code". No brand is named | **Read**: same page |
-| Working range X 1300 to 2100 mm, Y 2500 to 4000 mm, Z 200 to 400 mm; 15 000 to 40 000 mm/min, depending on the model | **Read**: same page. The package's 600 × 600 × 100 mm and 5000 mm/min are [placeholders](../../examples/machines/tx35/README.md#placeholders) |
+| Working range X 1300 to 2100 mm, Y 2500 to 4000 mm, Z 200 to 400 mm; 15 000 to 40 000 mm/min, depending on the model | **Read**: same page. The package has the [maintainer's](../../examples/machines/tx35/README.md#figures-to-check) 2100 × 3100 × 200 mm and 25 000 mm/min |
 | The maintainer's TX-35 has vertical bits on one motor and runs on a Windows industrial PC, with software that appears to be Open CNC's own. The name is still to be checked | The maintainer, 23 December 2026 |
 | Dealers list other TX-35 machines with an "OSAI ATC Controller" | **Excerpt**: [werktuigen.nl](https://www.werktuigen.nl/open+cnc-tx-35/wt-196-14756), [used-machines.com](https://www.used-machines.com/open+cnc-tx-35/gm-196-14756) |
 | No public page found shows how a TX-35 program selects a drill bit | Search result, not proof that none exists |

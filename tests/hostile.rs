@@ -2,7 +2,8 @@
 //! them with zero, negatives, tiny, huge and wrong-typed values, as a hand-edited or damaged project file could. Whatever loads must
 //! never panic or hang, and must not write NaN or inf into the G-code. Also: the same project gives the same program twice, and
 //! saving and loading a project does not change its program. A refusal is a coded diagnostic (never `general.other` or an internal
-//! fault), and a note that names a setting names one its operation's form shows.
+//! fault), and a note that names a setting names one its operation's form shows. The STEP files get the same treatment as text: whatever
+//! is done to one, reading it gives solids that hold together or a message.
 //!   cargo test --release --test integration hostile::                 (150 cases)
 //!   COUNT=3000 SEED=7 cargo test --release --test integration hostile:: -- --ignored --nocapture
 use patiocnc_core::role::ToolRole;
@@ -258,6 +259,175 @@ fn thousands_of_hostile_projects() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(1000);
     run(s..s + n, 4);
+}
+
+/// A STEP file with one thing done to it: cut, a part taken out or repeated, a character changed, or a value or a reference
+/// replaced by another.
+fn damage(r: &mut Rng, b: &mut Vec<u8>) -> String {
+    let at = r.below(b.len());
+    let to = (at + 1 + r.below(400)).min(b.len());
+    match r.below(10) {
+        0 => {
+            b.truncate(at);
+            format!("cut at {at}")
+        }
+        1 => {
+            b.drain(at..to);
+            format!("without {at}..{to}")
+        }
+        2 => {
+            let part = b[at..to].to_vec();
+            let there = r.below(b.len());
+            b.splice(there..there, part);
+            format!("{at}..{to} again at {there}")
+        }
+        3 | 4 => {
+            const C: &[u8] = b"(),;='#$*.\"\\/+-0123456789ETF_\n \x00\xff";
+            b[at] = C[r.below(C.len())];
+            format!("{at} is {:?}", b[at] as char)
+        }
+        _ => {
+            // the next number, reference or word from here on, by one from elsewhere or one that is absurd
+            const NEW: [&[u8]; 12] = [
+                b"0.", b"-1.", b"1.E300", b"1.E-300", b"-1.E9", b"1.E-7", b"$", b"*", b".T.",
+                b".F.", b"()", b"7",
+            ];
+            let token = |b: &[u8], from: usize| {
+                let first = |c: &u8| matches!(c, b'#' | b'.' | b'-' | b'0'..=b'9');
+                let a = from + b[from..].iter().position(first)?;
+                let n = b[a..].iter().position(|c| b"),; \n(".contains(c))?;
+                Some(a..a + n)
+            };
+            let (Some(old), Some(other)) = (token(b, at), token(b, r.below(b.len()))) else {
+                return "nothing".into();
+            };
+            let new = match r.below(3) {
+                0 => NEW[r.below(NEW.len())].to_vec(),
+                _ => b[other].to_vec(),
+            };
+            let what = format!("{old:?} is {}", String::from_utf8_lossy(&new));
+            b.splice(old, new);
+            what
+        }
+    }
+}
+
+/// What is wrong with the solids read from a damaged file (or nothing).
+fn step_problems(b: &[u8]) -> Option<String> {
+    use patiocnc_core::step::geometry::Surface;
+    use patiocnc_core::step::{part21::Table, solids::read, TOL_MM};
+    let t = match Table::read(b) {
+        Ok(t) => t,
+        Err(e) => return e.is_empty().then(|| "no message".into()),
+    };
+    let solids = match read(&t) {
+        Ok(s) => s.solids,
+        Err(e) => return e.is_empty().then(|| "no message".into()),
+    };
+    for s in &solids {
+        let b = match &s.body {
+            Ok(b) => b,
+            Err(e) if e.is_empty() => return Some("no reason".into()),
+            Err(_) => continue,
+        };
+        if s.count == 0 || b.faces.is_empty() {
+            return Some(format!(
+                "{}: {} times, {} faces",
+                s.name,
+                s.count,
+                b.faces.len()
+            ));
+        }
+        let finite = |p: &[f64; 3]| p.iter().all(|v| v.is_finite());
+        if !b
+            .edges
+            .iter()
+            .all(|e| e.points.len() > 1 && e.points.iter().all(finite))
+        {
+            return Some(format!("{}: an edge without points", s.name));
+        }
+        let mut uses = vec![[0; 2]; b.edges.len()];
+        for f in &b.faces {
+            for w in &f.bounds {
+                for &(e, forwards) in &w.0 {
+                    uses[e][usize::from(forwards)] += 1;
+                }
+                if let Surface::Plane { origin, normal } = f.surface {
+                    let off = |p: &[f64; 3]| -> f64 {
+                        (0..3)
+                            .map(|i| (p[i] - origin[i]) * normal[i])
+                            .sum::<f64>()
+                            .abs()
+                    };
+                    if b.points(w).iter().any(|p| off(p) > TOL_MM * 1.01) {
+                        return Some(format!("{}: a flat face that is not flat", s.name));
+                    }
+                }
+            }
+        }
+        if uses.iter().any(|u| *u != [1, 1]) {
+            return Some(format!("{}: not closed", s.name));
+        }
+    }
+    None
+}
+
+fn run_step(seeds: std::ops::Range<u64>) {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/step");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "step"))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty());
+    let mut report = vec![];
+    for seed in seeds {
+        let mut r = Rng(seed.wrapping_mul(0x9E3779B97F4A7C15) | 1);
+        let path = &files[r.below(files.len())];
+        let mut b = std::fs::read(path).unwrap();
+        let mut what = vec![];
+        for _ in 0..1 + r.below(3) {
+            if !b.is_empty() {
+                what.push(damage(&mut r, &mut b));
+            }
+        }
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(std::panic::catch_unwind(|| step_problems(&b)));
+        });
+        let bad = match rx.recv_timeout(Duration::from_secs(30)) {
+            Ok(Ok(None)) => continue,
+            Ok(Ok(Some(bad))) => bad,
+            Ok(Err(_)) => "PANIC".into(),
+            Err(_) => "HANG (30 s)".into(),
+        };
+        let name = path.file_name().unwrap().to_string_lossy();
+        report.push(format!(
+            "seed {seed} ({name}): {bad}\n    changed: {what:?}"
+        ));
+    }
+    assert!(
+        report.is_empty(),
+        "{} problem(s):\n{}",
+        report.len(),
+        report.join("\n")
+    );
+}
+
+#[test]
+fn damaged_step_files_give_whole_solids_or_a_message() {
+    run_step(0..400);
+}
+
+#[test]
+#[ignore]
+fn thousands_of_damaged_step_files() {
+    let n: u64 = std::env::var("COUNT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20_000);
+    run_step(1000..1000 + n);
 }
 
 // the things the hostile runs found, each kept as a plain test

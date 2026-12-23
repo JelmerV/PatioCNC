@@ -100,7 +100,7 @@ pub struct State {
     /// Fraction to jump to after the first build (testing aid).
     /// Screenshots only (`PATIOCNC_HIDE=step`): leave out the highlight of the step the preview is at.
     pub hide_step: bool,
-    /// Screenshots only (`PATIOCNC_HIDE=checks`): leave out the markers of the toolpath checks.
+    /// Screenshots only (`PATIOCNC_HIDE=checks`): leave out the bar and the markers of the toolpath checks.
     pub hide_checks: bool,
     pub init_frac: Option<f64>,
     pub gen: u64,
@@ -651,17 +651,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
             st.playing = false;
         }
     }
-    // for recording the demo: the replay time (minutes) is read from a file, so every frame is exact whatever the machine's frame rate
-    if let Some(v) = std::env::var_os("PATIOCNC_T_FILE")
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|t| t.trim().parse::<f64>().ok())
-    {
-        st.t = v.clamp(0.0, st.total);
-        st.playing = true; // only so the play button shows as playing; the time is set from the file every frame
-                           // Demo recording mode: re-read replay timestamp file while active.
-        ctx.request_repaint_after(std::time::Duration::from_millis(100));
-    }
-    if st.playing && std::env::var_os("PATIOCNC_T_FILE").is_none() {
+    if st.playing {
         let dt = ctx.input(|i| i.stable_dt).min(0.1) as f64;
         let next = st.t + dt * SPEEDS[st.speed_idx].0 / 60.0;
         // the program stops where it says M0, like the machine: playback waits there until Play is pressed again

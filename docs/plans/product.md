@@ -10,7 +10,7 @@ These are constraints and options for future work, not a release commitment. Kee
   operation: the per-feature checks below and the air and scrap checks of Bore and Chamfer stay listed until their outcome is
   reported.
 - **TX-35 checks on the machine** (`examples/machines/tx35/README.md`, "Before the first cut"): the controller's assumptions, the
-  work area and rapid rate set (placeholders today), the rack and the `H` registers, an air cut 20 mm above the stock with the offsets
+  rapid rate checked, the rack and the `H` registers, an air cut 20 mm above the stock with the offsets
   active, then two tools on scrap. Outcome: not reported yet (the maintainer fills this in).
 - **Bore** has not been cut: the [air and scrap check on the TX-35](../../examples/machines/tx35/bore-check/README.md) is ready to run,
   with its projects, procedure and results table.
@@ -40,7 +40,6 @@ Use [controller research](../controllers.md). The catalogue has 40 entries in li
 Check GitHub redirects, latest-release API and AppImage zsync on a real release. Rehearse artifact-only builds, installation and setup migration with old files retained. Review remaining old names for compatibility or attribution. Pages remains a separate [publishing decision](../engineering/website.md). Dutch and German are complete and French and Spanish are new since 0.9.1 (all four translated without a native review); review them and the Italian copy with native speakers, and fill the Italian texts still shown in English.
 
 - Check the setup assistant and the quick tour on macOS and Windows (only tested on Linux so far).
-- Number fields, done properly (issue #11, closed by the maintainer; the root fix is still to do): today a field that is too narrow for its value makes the text smaller and then drops decimals (0.7.2), and the inch fields were widened card by card. A real fix means rethinking the panels so every length field has room for a value like 12.3456 or 12 63/64 at full size in every language: fewer fields per row, or fields that take the row's width as in the Stock, Clamps and Imported cards. Rows still tight in inches: Depth / Pass in Italian, the tabs row. In mm the same fields are narrow too (3.17 already shows smaller): once they have room, Decimals in millimetres can offer 3.
 - macOS notarization: the procedure is written down in `docs/macos-notarization.md`. It needs a paid Apple Developer Program
   membership and a Developer ID Application certificate, and the release workflow is not changed yet (check open PRs that touch
   `.github/workflows/release.yml` before adding the signing and notarization steps to the `macos-dmg` job).
@@ -51,7 +50,18 @@ Check GitHub redirects, latest-release API and AppImage zsync on a real release.
 
 ## Flute polish
 
-Add per-path flip (which end a taper's `in` is on), the canvas showing the side offset before generating, a "Fluted column" sample. Verify generation and independent readback for the sample.
+Built: per-path flip (which end a taper's `in` is on), the canvas showing the side offset before generating, and the "Fluted column" sample, whose program is read back independently (`tests/verify_programs.rs`, `src/sample/tests.rs`). How they behave: [operations](../features/operations.md) and [getting started](../features/getting-started.md#sample-projects). Decided for the flip:
+
+- **Stored:** `flip`, a list of shape ids beside the other Flute settings (`OpParams.flute`, `src/flute.rs`). It is optional and not
+  written when empty, so a project without it reads, cuts and saves as before. It is per operation: another operation on the same path is
+  not affected. An id in a Part's definition flips the path on every instance.
+- **Means:** the depth profile is read from the other end of the path (a taper's *In* and *Out*, a ramp's *Start at*). The pattern and
+  the direction of the cut stay as they were.
+- **Follows the shape:** a copy of a flipped path is flipped; deleting a shape drops its id; undo restores both. An id that names nothing
+  does nothing, and the loader drops it.
+- **Reaches the cut:** the cutting expansion (`expand::cutting`) turns the ids into places in the operation's list of shapes, array copies
+  and Part instances included. Only those places are in the operation's cache key, so a flip prepares the toolpath again and an id never does.
+- **Older versions** ignore the key: they open the project and cut every path unflipped, so the file version stays as it is.
 
 ## Later (not scheduled)
 
@@ -63,16 +73,26 @@ Add per-path flip (which end a taper's `in` is on), the canvas showing the side 
 
 ## After the workspace work
 
-Proposed, asked for by the maintainer (16 December 2026); each changes the project model and CAM, so each needs its own plan,
-compatibility rule and goldens before it is claimed. Neither is part of the [workspace plan](workspace.md), which only
-leaves room for them.
+Asked for by the maintainer (16 December 2026). Neither is part of the [workspace plan](workspace.md), which only leaves
+room for them.
 
 - **Skip an operation** ([Q1](workspace-layout.md#open-questions)): a per-operation switch that leaves the operation in the
-  project and out of the program, beside the eye that only hides it in the view. To decide: what the export review, the setup
-  sheet, the time and the checks say about a skipped operation, and how an older version reads the file.
-- **A depth that follows the stock** ([Q2](workspace-layout.md#open-questions)): a depth stored as "through the stock" (with
-  an optional overcut) instead of a number, so a thickness change carries it. To decide: the stored form beside today's
-  number, what an older version reads, and how the form shows the resolved value.
+  project and out of the program, beside the eye that only hides it in the view. Planned in its
+  [own plan](skip-operation.md) (SK1 to SK3): the stored switch and what an older version does with the file, the export
+  review, the setup sheet, the time, the checks, the cutting order and what depends on a skipped operation. The maintainer
+  approved its decisions SD1 to SD7 on 23 December 2026; nothing is built, and SK1 starts after the layers sprint has merged.
+- **A depth that follows the stock** ([Q2](workspace-layout.md#open-questions)): **done as Cut through** (#262). An operation
+  that can cut through (Profile outside, inside and on the line, Pocket, Drill, Bore) has a *Cut through* switch and an
+  optional offset: positive cuts deeper into the spoilboard, negative leaves a skin. Its depth is then the stock thickness plus
+  the offset (`OpParams::effective_depth`), so a thickness change carries it.
+  - **Stored** beside today's number: `through` and `throughOff`, written only when set. The number in `depth` is kept, and
+    the generator does not read it while the switch is on. A new operation of another kind does not inherit the switch.
+  - **Shown**: with the switch on, the form hides the depth field and shows the resolved depth; the setup sheet and the
+    JSON report give the resolved depth and say "cut through".
+  - **An older version** (before #262) ignores both keys and cuts the stored number. The file version was not raised.
+  - **Checked** at the resolved depth like any other cut: the order checks (`checks/sequence.rs`), the holding tabs and the width
+    a ball or arc tool cuts. They read the stored number until 23 December 2026, so a Cut through profile whose stored number
+    was shallower than the stock got no *Part cut loose* warning.
 
 ## Future parametric design (not scheduled)
 

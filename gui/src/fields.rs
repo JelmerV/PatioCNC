@@ -107,11 +107,11 @@ pub fn choice(
     ((pick != sel).then_some(pick), r)
 }
 
-/// The control for one value of a field of kind `kind`, `size` wide and high (a choice of two or three options is a switch while
-/// it fits that width, else a drop-down like a longer choice; a choice and a tool cut their text short to the width): the
-/// one every settings form, operation card and the multi-operation card draws for that kind. Lengths are in mm and show in
-/// the display units; numbers stay within the kind's limits. Returns the control's response and `Some(new value)` when the user
-/// changed it. A value of another kind than `kind` draws nothing.
+/// The control for one value of a field of kind `kind` that is not a number (a number is drawn by [`number::number`]), `size`
+/// wide and high (a choice of two or three options is a switch while it fits that width, else a drop-down like a longer
+/// choice; a choice and a tool cut their text short to the width): the one every settings form, operation card and the
+/// multi-operation card draws for that kind. Returns the control's response and `Some(new value)` when the user changed it.
+/// A value of another kind than `kind` draws nothing.
 pub fn value(
     ui: &mut Ui,
     id: impl std::hash::Hash + std::fmt::Debug + Copy,
@@ -121,33 +121,6 @@ pub fn value(
     ctx: &FieldContext,
 ) -> (egui::Response, Option<FieldValue>) {
     match (kind, v) {
-        (FieldKind::Length { .. }, FieldValue::Length(x)) => {
-            let mut x2 = *x;
-            let r = length(ui, size, kind, &mut x2);
-            let nv = (x2 != *x).then_some(FieldValue::Length(x2));
-            (r, nv)
-        }
-        (FieldKind::Angle { min, max }, FieldValue::Angle(x)) => {
-            let mut x2 = *x;
-            let r = crate::widgets::num(ui, size, &mut x2, min, max, 1.0, 2, "");
-            (r, (x2 != *x).then_some(FieldValue::Angle(x2)))
-        }
-        (FieldKind::Percent { min, max }, FieldValue::Percent(x))
-        | (FieldKind::Seconds { min, max }, FieldValue::Seconds(x)) => {
-            let mut x2 = *x;
-            let r = crate::widgets::num(ui, size, &mut x2, min, max, 1.0, 2, "");
-            let nv = (x2 != *x).then_some(match kind {
-                FieldKind::Percent { .. } => FieldValue::Percent(x2),
-                _ => FieldValue::Seconds(x2),
-            });
-            (r, nv)
-        }
-        (FieldKind::Count { min, max }, FieldValue::Count(n)) => {
-            let mut x = *n as f64;
-            let r = crate::widgets::num(ui, size, &mut x, min as f64, max as f64, 1.0, 0, "");
-            let n2 = (x.round() as i64).clamp(min, max);
-            (r, (n2 != *n).then_some(FieldValue::Count(n2)))
-        }
         (FieldKind::Bool, FieldValue::Bool(b)) => {
             let mut on = *b;
             let r = crate::theme::components::field(ui, egui::Checkbox::without_text(&mut on));
@@ -253,20 +226,6 @@ pub fn full_text(ui: &Ui, r: egui::Response, text: &str) -> egui::Response {
         row::focus_help(ui, r.id.with("full"), r.rect, text);
     }
     r.on_hover_text(text)
-}
-
-/// The length control of a [`FieldKind::Length`] (any other kind: a length with no limits), editing `v` in mm.
-fn length(ui: &mut Ui, size: [f32; 2], kind: FieldKind, v: &mut f64) -> egui::Response {
-    let (min, max, speed, decimals) = match kind {
-        FieldKind::Length {
-            min,
-            max,
-            speed,
-            decimals,
-        } => (min, max, speed, decimals),
-        _ => (0.0, f64::INFINITY, 0.25, 2),
-    };
-    crate::widgets::len(ui, size, v, min, max, speed, decimals, "")
 }
 
 #[cfg(test)]

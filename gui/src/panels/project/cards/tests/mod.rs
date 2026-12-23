@@ -633,3 +633,70 @@ fn a_typed_custom_feed_is_stored_in_mm_per_minute_and_the_tools_own_follows_the_
         }
     }
 }
+
+/// *Flip selected paths* turns the selected path round and back, each press one step of the undo history; with nothing selected it
+/// does nothing.
+#[test]
+fn the_flip_button_turns_the_selected_paths_round() {
+    use eframe::egui::{self, Pos2, Rect};
+    use patiocnc_core::flute::{Curve, Flute, Profile};
+    let (ctx, mut a, mut t) = card_app(|d| {
+        let ball = tool_of(d, "ball");
+        let p = &mut d.ops[0].p;
+        p.kind = OpKind::Flute;
+        p.tool = ball;
+        p.depth = 2.0;
+        p.flute = Some(Flute {
+            profile: Profile::Taper {
+                inl: 20.0,
+                out: 5.0,
+                curve: Curve::Linear,
+            },
+            ..Flute::default()
+        });
+    });
+    let op = a.doc.data().ops[0].id;
+    let path = a
+        .doc
+        .data()
+        .loops
+        .iter()
+        .find(|l| l.uses_operation(op))
+        .unwrap()
+        .id;
+    let button = |a: &mut crate::app::App, t: &mut f64| -> Pos2 {
+        *t += 0.1;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1920.0, 2000.0))),
+            time: Some(*t),
+            ..Default::default()
+        };
+        let out = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
+        out.shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Text(s) if s.galley.text() == "Flip selected paths" => {
+                    Some(s.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .expect("the card shows the button")
+    };
+    let flips = |a: &crate::app::App| a.doc.data().ops[0].p.flute.clone().unwrap().flip;
+    a.doc.set_selection(Default::default());
+    for (selected, want) in [
+        (false, vec![]),
+        (true, vec![path]),
+        (true, vec![]),
+        (true, vec![path]),
+    ] {
+        if selected {
+            a.doc.set_selection([path].into_iter().collect());
+        }
+        let at = button(&mut a, &mut t);
+        click(&ctx, &mut a, &mut t, at);
+        assert_eq!(flips(&a), want);
+    }
+    assert!(a.doc.undo(patiocnc_core::history::Scope::All).is_some());
+    assert!(flips(&a).is_empty(), "one press, one step");
+}

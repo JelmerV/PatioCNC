@@ -108,6 +108,7 @@ fn draw_with_count(
         model_h: None,
         held_tabs: 0,
         flute_len: 100.0,
+        flips: &Default::default(),
         pstatus: &pstatus,
         spd: ("mm/min", 1.0),
         op_notes: &[],

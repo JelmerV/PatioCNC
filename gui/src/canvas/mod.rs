@@ -417,6 +417,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
             .shown(app)
             .then(|| app.simplify_marks()),
         joints: overlays::JOINTS.shown(app).then(|| app.joint_marks()),
+        flute_paths: overlays::FLUTE.shown(app).then(|| app.flute_paths()),
     };
     render::paint(ui, &painter, &resp, app, &frame, &inter, &prep);
 

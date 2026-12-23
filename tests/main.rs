@@ -30,6 +30,7 @@ mod chamfer;
 mod checks_samples;
 mod checks_sweep;
 mod cli;
+mod cli_json;
 mod coincident;
 mod corner_relief;
 mod corner_slow;

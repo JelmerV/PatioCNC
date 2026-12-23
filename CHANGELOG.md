@@ -210,8 +210,16 @@ you trust it on your machine.
   racks and custom posts, and remembered layouts. Import validates the file, stages the replacement and keeps a recovery copy of
   the previous setup, including pending edits. The open project retains its tools and machine.
 
+### Command line
+
+- **A project's contents and problems as JSON.** `patio-gcode inspect` prints a project's shapes, operations, tools and problems for
+  scripts and agents; `patio-gcode validate` also makes every program in memory, checks it, and exits with 3 when it finds an error.
+  Neither changes the project or writes a file ([fields and exit codes](docs/reference/cli-json.md)).
+
 ### Changed
 
+- **Two wrong warnings are gone.** A 3D relief or a photo no longer says that it has no shapes and that there is nothing to cut, and an
+  inlay plug on its own piece of wood is no longer called a shape beyond the stock.
 - **Holding tabs survive the finishing pass.** With *Finish* ticked on a profile, the finishing pass placed its tabs along its own
   path, from its own start, so they could fall between the tabs the depth passes left, and the part came loose. The tabs now go on
   the to-size path, the outline of the part, and every pass lifts over the same tabs. A depth-pass path too short for a tab no

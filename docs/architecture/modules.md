@@ -91,7 +91,8 @@ Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` 
 | `persistence/` | The one project loader, `load_project_with_report` (`load_project` without its notes), with `compat`, its rules for older shapes of a project file, and `validate_and_normalize`, the current-format stage `Document::new` shares; the save adapter `save_to`/`to_wire` (name from the file stem, unused tools dropped) ([compatibility](../legacy.md), [persistence plan](../plans/persistence.md)). |
 | `usage/` | Usage and performance recording without content: the `Event` type (names are `Code`s, `&'static str` from the source), the preallocated `Ring`, buckets, the frame histogram, the `Summary`, the JSON-lines form (`wire`), the journal's rotation rule and the bundle zip (`bundle`: write and a size-limited read); no clock, files or network ([usage plan](../plans/usage.md)). |
 | `i18n`, `i18n_tools` | Translated UI text (G-code comments stay English: the replay reads them); translator tooling. |
-| `bin/` | The CLIs: `patio-gcode` (project in, G-code out; `--check-post`) and `patio-i18n`. |
+| `inspect` | A project's contents and problems as one versioned JSON document, for `patio-gcode inspect` and `validate` ([contract](../reference/cli-json.md)). Reuses the generator's notes and `checks`; decides nothing itself. |
+| `bin/` | The CLIs: `patio-gcode` (project in, G-code out; `--check-post`; `inspect` and `validate`) and `patio-i18n`. |
 
 ## GUI crate (`gui/src/`)
 

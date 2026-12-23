@@ -178,8 +178,8 @@ keeps `cabinet.nc`. The CLI gets `--sheet N`; the JSON report gets the sheets an
 - **Grain.** *Turning* has a "180°" choice already: half turns only.
 - A **locked sheet** is never touched.
 - **Method.** Largest first, each part on the first sheet with room, with today's packer (`nest::pack`): the same result every time.
-  It runs in the background and can be cancelled. The preview shows the new sheets before *Apply*, which is one undo step, with "3 sheets, 74 % used, 2 parts did not fit".
-- **Later (NS3).** On one sheet `nest::pack` tries several orders already, within an amount of work. Over sheets: keep the one with the fewest sheets, then the largest free rest. Measured against NS1 on fixed sets first.
+  It runs in the background and can be stopped, as on one sheet today (`nest::Search`, `tools::improve`). The preview shows the new sheets before *Apply*, which is one undo step, with "3 sheets, 74 % used, 2 parts did not fit".
+- **Later (NS3).** On one sheet `nest::Search` tries several orders already and goes on from each until it finds little more. Over sheets: keep the one with the fewest sheets, then the largest free rest. Measured against NS1 on fixed sets first.
 
 ## Decisions
 

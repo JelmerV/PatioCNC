@@ -1,21 +1,31 @@
 //! The search for a tight layout: every packer from several orders, filling the sheet from below and from the left, and from each
-//! of those a walk of small changes to the order and the turns that keeps what is not worse. The walks run side by side, each with
-//! its own fixed random numbers and its own share of the work, so the result does not depend on the computer.
+//! of those a walk of small changes to the order and the turns. The walks run side by side, each with its own fixed random numbers
+//! and its own share of the work, so the result depends on the number of rounds and not on the computer.
 use super::outline::{By, Plan, Shop, Spot};
 use super::rects::{self, Rule};
-use super::{bounds, Effort, Fitted, Fitting, Part, Poly, Problem};
+use super::{bounds, Fitted, Fitting, Part, Poly, Problem};
 use rayon::prelude::*;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
-/// The work of one search, in the units of [`Shop::place`]. Both ways of filling the sheet share it.
-fn budget(effort: Effort) -> u64 {
-    match effort {
-        Effort::Quick => 30_000_000,
-        Effort::Thorough => 1_000_000_000,
-    }
-}
+/// The work of the first round, in the units of [`Shop::place`] (a tenth of a second on four cores). Every round after it does
+/// twice as much, up to [`ROUND`] (about half a second).
+const FIRST: u64 = 30_000_000;
+const ROUND: u64 = 480_000_000;
+/// The search is done when it found nothing better in as much work as it took to get there, and at least in this much.
+const QUIET: u64 = 2_000_000_000;
+/// It is done after this much work in any case: a few minutes.
+const MOST: u64 = 100_000_000_000;
+/// From this round on the walks that are furthest behind stop, until this many are left on each side.
+const CULL_FROM: u32 = 3;
+const KEEP: usize = 4;
+/// A walk goes on from a layout that is no worse than the one it was at this many steps ago, which leads it out of dead ends.
+const LATE: usize = 30;
 
 /// Filling the sheet from the left has to save this share of what filling it from below uses.
 const WORTH_IT: f64 = 0.005;
+/// A layout takes the place of the best one when it uses this much less of the sheet (a share of it).
+const TIGHTER: f64 = 0.0005;
 /// An outline that encloses less than this counts as its box, a hair wider, mm² and mm.
 const FLAT: f64 = 1e-3;
 const HAIR: f64 = 0.005;
@@ -50,77 +60,164 @@ impl Score {
     }
 }
 
+impl Score {
+    /// Better by more than which parts lie lower: more parts, larger ones, or less of the sheet by `margin`.
+    fn clearly_better_than(&self, o: &Score, margin: f64) -> bool {
+        if self.placed != o.placed {
+            self.placed > o.placed
+        } else if (self.area - o.area).abs() > o.area * 1e-9 {
+            self.area > o.area
+        } else {
+            self.used < o.used - margin
+        }
+    }
+}
+
+#[derive(Clone)]
 struct Layout {
     spots: Vec<Spot>,
     score: Score,
 }
 
-pub(super) fn pack(p: &Problem, effort: Effort) -> Fitting {
-    let nothing = || Fitting {
-        placed: vec![],
-        left_out: (0..p.parts.len()).collect(),
-    };
-    if p.sheet[2] <= p.sheet[0] || p.sheet[3] <= p.sheet[1] {
-        return nothing();
+/// The search for the tightest layout of one problem. Each [`Search::round`] takes at most about half a second (with many hundreds
+/// of parts as long as one layout takes); [`Search::best`] is there from the first one on.
+pub struct Search {
+    parts: usize,
+    /// Filling the sheet from below, and from the left: the same problem with x and y exchanged. None when there is no sheet.
+    sides: Option<[Side; 2]>,
+    best: Option<(Score, Fitting)>,
+    rounds: u32,
+    work: u64,
+    /// The work done when the best layout was found.
+    found: u64,
+}
+
+impl Search {
+    /// A search for the layout of `p`. Once `stop` is set a round ends early and the search is of no more use.
+    pub fn new(p: &Problem, stop: Arc<AtomicBool>) -> Search {
+        let sheet = p.sheet[2] > p.sheet[0] && p.sheet[3] > p.sheet[1];
+        Search {
+            parts: p.parts.len(),
+            sides: sheet.then(|| Search::sides(p, &stop)),
+            best: None,
+            rounds: 0,
+            work: 0,
+            found: 0,
+        }
     }
-    let sound = |ps: &[Part]| ps.iter().map(sound).collect::<Vec<Part>>();
-    let parts = sound(p.parts);
-    let g = p.gap.max(0.0);
-    // only what is on the sheet is in the way
-    let blocked: Vec<Part> = sound(p.blocked)
-        .into_iter()
-        .filter(|b| {
-            bounds(&b.outline).is_some_and(|b| {
-                b[0] < p.sheet[2] + g
-                    && b[2] > p.sheet[0] - g
-                    && b[1] < p.sheet[3] + g
-                    && b[3] > p.sheet[1] - g
+
+    fn sides(p: &Problem, stop: &Arc<AtomicBool>) -> [Side; 2] {
+        let sound = |ps: &[Part]| ps.iter().map(sound).collect::<Vec<Part>>();
+        let parts = sound(p.parts);
+        let gap = p.gap.max(0.0);
+        // only what is on the sheet is in the way
+        let blocked: Vec<Part> = sound(p.blocked)
+            .into_iter()
+            .filter(|b| {
+                bounds(&b.outline).is_some_and(|b| {
+                    b[0] < p.sheet[2] + gap
+                        && b[2] > p.sheet[0] - gap
+                        && b[1] < p.sheet[3] + gap
+                        && b[3] > p.sheet[1] - gap
+                })
             })
-        })
-        .collect();
-    let p = Problem {
-        parts: &parts,
-        blocked: &blocked,
-        gap: g,
-        ..*p
-    };
-    // Filled from the left is the same problem with x and y exchanged: the parts are mirrored in it, and mirrored back after it.
-    let mirror = |ps: &[Part]| ps.iter().map(|q| q.map(exchanged)).collect::<Vec<Part>>();
-    let (parts, blocked) = (mirror(p.parts), mirror(p.blocked));
-    let back = |angle: f64| (360.0 - angle).rem_euclid(360.0);
-    let angles: Vec<f64> = p.angles.iter().map(|&a| back(a)).collect();
-    let side = Problem {
-        parts: &parts,
-        blocked: &blocked,
-        angles: &angles,
-        sheet: [p.sheet[1], p.sheet[0], p.sheet[3], p.sheet[2]],
-        gap: g,
-    };
-    let work = budget(effort) / 2;
-    let (below, left) = rayon::join(|| fill(&p, work), || fill(&side, work));
-    match (below, left) {
-        (Some((a, below)), Some((b, left))) => {
-            let turn_over =
-                b.placed > a.placed || (b.placed == a.placed && b.used < a.used * (1.0 - WORTH_IT));
-            if !turn_over {
-                return below;
-            }
-            Fitting {
-                placed: left
-                    .placed
-                    .into_iter()
-                    .map(|f| Fitted {
-                        item: f.item,
-                        angle: back(f.angle),
-                        x: f.y,
-                        y: f.x,
-                    })
-                    .collect(),
-                left_out: left.left_out,
+            .collect();
+        let below = Problem {
+            parts: &parts,
+            blocked: &blocked,
+            gap,
+            ..*p
+        };
+        // the parts are mirrored in the problem with x and y exchanged, and mirrored back after it
+        let mirror = |ps: &[Part]| ps.iter().map(|q| q.map(exchanged)).collect::<Vec<Part>>();
+        let (parts, blocked) = (mirror(&parts), mirror(&blocked));
+        let angles: Vec<f64> = p.angles.iter().map(|&a| back(a)).collect();
+        let left = Problem {
+            parts: &parts,
+            blocked: &blocked,
+            angles: &angles,
+            sheet: [p.sheet[1], p.sheet[0], p.sheet[3], p.sheet[2]],
+            gap,
+        };
+        let (below, left) = rayon::join(
+            || Side::new(&below, stop.clone()),
+            || Side::new(&left, stop.clone()),
+        );
+        [below, left]
+    }
+
+    /// Looks on for a while; true when [`Search::best`] changed.
+    pub fn round(&mut self) -> bool {
+        let work = (FIRST << self.rounds.min(16)).min(ROUND);
+        let first = self.rounds == 0;
+        self.rounds += 1;
+        self.work += work;
+        let Some([below, left]) = &mut self.sides else {
+            return first;
+        };
+        let cull = self.rounds > CULL_FROM;
+        rayon::join(
+            || below.round(work / 2, cull),
+            || left.round(work / 2, cull),
+        );
+        let (a, b) = (below.best(), left.best());
+        let (Some(a), Some(b)) = (a, b) else {
+            return false;
+        };
+        let turn_over = b
+            .score
+            .clearly_better_than(&a.score, a.score.used * WORTH_IT);
+        let (side, layout) = if turn_over { (left, b) } else { (below, a) };
+        if self
+            .best
+            .as_ref()
+            .is_some_and(|(s, _)| !layout.score.clearly_better_than(s, TIGHTER))
+        {
+            return false;
+        }
+        let mut fitting = side.fitting(layout.spots);
+        if turn_over {
+            for f in &mut fitting.placed {
+                (f.x, f.y, f.angle) = (f.y, f.x, back(f.angle));
             }
         }
-        _ => nothing(),
+        self.best = Some((layout.score, fitting));
+        self.found = self.work;
+        true
     }
+
+    /// The best layout so far; before the first round no part is placed.
+    pub fn best(&self) -> Fitting {
+        match &self.best {
+            Some((_, f)) => f.clone(),
+            None => Fitting {
+                placed: vec![],
+                left_out: (0..self.parts).collect(),
+            },
+        }
+    }
+
+    /// The share of the sheet's height, or of its width when it is filled from the left, that the best layout uses.
+    pub fn used(&self) -> f64 {
+        self.best.as_ref().map_or(0.0, |(s, _)| s.used)
+    }
+
+    /// Whether looking on has little point any more.
+    pub fn done(&self) -> bool {
+        let quiet = self.work - self.found >= QUIET.max(self.found);
+        self.rounds > 0 && (quiet || self.work >= MOST || self.only_one())
+    }
+
+    /// Whether there is no other layout to look for.
+    pub fn only_one(&self) -> bool {
+        let sides = self.sides.as_ref();
+        !sides.is_some_and(|[below, _]| below.bench.can_change())
+    }
+}
+
+/// A turn in the problem with x and y exchanged, and the other way round.
+fn back(angle: f64) -> f64 {
+    (360.0 - angle).rem_euclid(360.0)
 }
 
 fn exchanged(polys: &[Poly]) -> Vec<Poly> {
@@ -194,71 +291,101 @@ fn starts(orders: usize, fine: bool) -> Vec<(Packer, usize)> {
     out
 }
 
-/// The best layout that fills the sheet from below, within `budget`.
-fn fill(p: &Problem, budget: u64) -> Option<(Score, Fitting)> {
-    let bench = Bench {
-        shop: Shop::new(p),
-        gap: p.gap,
-        blocked: p
-            .blocked
-            .iter()
-            .filter_map(|b| bounds(&b.outline))
-            .map(|b| {
-                [
-                    b[0] - p.sheet[0],
-                    b[1] - p.sheet[1],
-                    b[2] - p.sheet[0],
-                    b[3] - p.sheet[1],
-                ]
-            })
-            .collect(),
-    };
-    let orders = orders(p.parts);
-    let fine = p.angles.iter().any(|a| a % 90.0 != 0.0);
-    let starts = starts(orders.len(), fine);
-    // the first start says what one layout takes, and with that how many starts there is time for
-    let from = |&(packer, o): &(Packer, usize)| {
-        let plan = bench.plan(packer, &orders[o]);
-        let mut work = 0;
-        let layout = bench.layout(packer, &plan, &mut work);
-        (packer, plan, layout, work)
-    };
-    let first = from(&starts[0]);
-    let n = ((budget / first.3.max(1)) as usize).clamp(1, starts.len());
-    let share = budget / n as u64;
-    let (first, tried) = rayon::join(
-        || bench.walk(first, 0, share),
-        || {
-            starts[1..n]
-                .par_iter()
-                .enumerate()
-                .map(|(i, start)| bench.walk(from(start), i as u64 + 1, share))
-                .collect::<Vec<Layout>>()
-        },
-    );
-    let best = tried.into_iter().fold(
-        first,
-        |a, b| {
-            if b.score.better_than(&a.score) {
-                b
-            } else {
-                a
-            }
-        },
-    );
-    let mut out = Fitting::default();
-    for (item, s) in bench.in_turn(best.spots).into_iter().enumerate() {
-        match s {
-            Some((k, at)) => out.placed.push(Fitted {
-                item,
-                angle: bench.shop.turns_of(item)[k].angle,
-                x: at[0] + p.sheet[0],
-                y: at[1] + p.sheet[1],
-            }),
-            None => out.left_out.push(item),
+/// The search for the best layout that fills the sheet from below.
+struct Side {
+    bench: Bench,
+    corner: [f64; 2],
+    orders: Vec<Vec<usize>>,
+    /// The starts there was no time for yet, the most promising one last, each with the seed of its random numbers.
+    starts: Vec<(u64, (Packer, usize))>,
+    walks: Vec<Walk>,
+}
+
+impl Side {
+    fn new(p: &Problem, stop: Arc<AtomicBool>) -> Side {
+        let corner = [p.sheet[0], p.sheet[1]];
+        let orders = orders(p.parts);
+        let fine = p.angles.iter().any(|a| a % 90.0 != 0.0);
+        let mut starts: Vec<_> = (0..).zip(starts(orders.len(), fine)).collect();
+        starts.reverse();
+        Side {
+            bench: Bench {
+                shop: Shop::new(p, stop),
+                gap: p.gap,
+                blocked: p
+                    .blocked
+                    .iter()
+                    .filter_map(|b| bounds(&b.outline))
+                    .map(|b| {
+                        [
+                            b[0] - corner[0],
+                            b[1] - corner[1],
+                            b[2] - corner[0],
+                            b[3] - corner[1],
+                        ]
+                    })
+                    .collect(),
+            },
+            corner,
+            orders,
+            starts,
+            walks: vec![],
         }
     }
-    Some((best.score, out))
+
+    fn round(&mut self, budget: u64, cull: bool) {
+        let bench = &self.bench;
+        let begin = |(seed, (packer, o)): (u64, (Packer, usize))| {
+            Walk::new(bench, packer, &self.orders[o], seed)
+        };
+        if self.walks.is_empty() {
+            self.walks.extend(self.starts.pop().map(begin));
+        }
+        // the first walk says what one layout takes, and with that how many starts there is time for
+        let one = self.walks.first().map_or(1, |w| w.one.max(1));
+        let room = ((budget / one) as usize).saturating_sub(self.walks.len());
+        let more = self
+            .starts
+            .split_off(self.starts.len().saturating_sub(room));
+        let more: Vec<Walk> = more.into_par_iter().rev().map(begin).collect();
+        self.walks.extend(more);
+        let share = budget / self.walks.len().max(1) as u64;
+        self.walks.par_iter_mut().for_each(|w| w.go(bench, share));
+        if cull && self.walks.len() > KEEP {
+            // the best first; those as good as each other stay in order
+            self.walks.sort_by(|a, b| {
+                let better =
+                    |a: &Walk, b: &Walk| a.best.as_ref().is_some_and(|l| b.is_beaten_by(l));
+                better(b, a).cmp(&better(a, b))
+            });
+            self.walks.truncate((self.walks.len() * 2 / 3).max(KEEP));
+        }
+    }
+
+    fn best(&self) -> Option<Layout> {
+        let best = self
+            .walks
+            .iter()
+            .filter_map(|w| w.best.as_ref())
+            .reduce(|a, b| if b.score.better_than(&a.score) { b } else { a });
+        best.cloned()
+    }
+
+    fn fitting(&self, spots: Vec<Spot>) -> Fitting {
+        let mut out = Fitting::default();
+        for (item, s) in self.bench.in_turn(spots).into_iter().enumerate() {
+            match s {
+                Some((k, at)) => out.placed.push(Fitted {
+                    item,
+                    angle: self.bench.shop.turns_of(item)[k].angle,
+                    x: at[0] + self.corner[0],
+                    y: at[1] + self.corner[1],
+                }),
+                None => out.left_out.push(item),
+            }
+        }
+        out
+    }
 }
 
 /// Makes and scores layouts of one problem.
@@ -286,6 +413,7 @@ impl Bench {
     fn layout(&self, packer: Packer, plan: &Plan, work: &mut u64) -> Layout {
         let mut spots = vec![None; plan.order.len()];
         match packer {
+            _ if self.shop.stopped() => {}
             Packer::Outline { .. } => self.shop.place(plan, &mut spots, work),
             Packer::Boxes(rule) => {
                 let size = |i: usize| self.shop.turns_of(i).iter().map(|t| t.size).collect();
@@ -338,59 +466,122 @@ impl Bench {
         Layout { spots, score }
     }
 
-    /// From one start (a packer, a plan, its layout and the work that took), small changes to the plan for as long as `budget`
-    /// lasts, keeping each that is not worse.
-    fn walk(
-        &self,
-        (packer, mut plan, mut best, mut work): (Packer, Plan, Layout, u64),
-        seed: u64,
-        budget: u64,
-    ) -> Layout {
-        let n = plan.order.len();
-        let outlines = matches!(packer, Packer::Outline { .. });
-        let reorder = self.shop.kinds.len() > 1;
-        let turn = outlines && self.shop.kinds.iter().any(|t| t.len() > 1);
-        let mut rng = Rng::new(seed);
-        // few parts have few layouts: there is no point in going over them for ever
-        for _ in 0..n.saturating_mul(n).saturating_mul(8) {
-            if work >= budget || n < 2 || !(reorder || turn) {
-                break;
-            }
-            let mut next = plan.clone();
-            if turn {
-                for _ in 0..rng.below(3) {
-                    let i = rng.below(n);
-                    let turns = self.shop.turns_of(i).len();
-                    next.turn[i] = (turns > 0 && rng.below(3) > 0).then(|| rng.below(turns));
-                }
-            }
-            if reorder {
-                for _ in 0..1 + rng.below(3) {
-                    let mut i = rng.below(n);
-                    // half of the time a part that is left out gets another chance
-                    if best.score.placed < n && rng.below(2) == 0 {
-                        let out: Vec<usize> = (0..n)
-                            .filter(|&k| best.spots[next.order[k]].is_none())
-                            .collect();
-                        i = out.get(rng.below(out.len().max(1))).copied().unwrap_or(i);
-                    }
-                    let part = next.order.remove(i);
-                    next.order.insert(rng.below(n), part);
-                }
-            }
-            let tried = self.layout(packer, &next, &mut work);
-            if !best.score.better_than(&tried.score) {
-                (best, plan) = (tried, next);
-            }
+    /// Whether another order or other turns can make another layout.
+    fn can_change(&self) -> bool {
+        self.shop.kind.len() > 1 && (self.shop.kinds.len() > 1 || self.can_turn())
+    }
+
+    fn can_turn(&self) -> bool {
+        self.shop.kinds.iter().any(|t| t.len() > 1)
+    }
+}
+
+/// Small changes to the order and the turns, one after the other, from one start.
+struct Walk {
+    packer: Packer,
+    plan: Plan,
+    now: Layout,
+    /// The best layout yet and its plan. With boxes, what they leave free is filled by outline in `best`.
+    top: (Plan, Layout),
+    best: Option<Layout>,
+    /// The scores of the last [`LATE`] steps.
+    past: Vec<Score>,
+    step: usize,
+    rng: Rng,
+    /// The work of its first layout, and what of it was not taken off a budget yet.
+    one: u64,
+    owed: u64,
+}
+
+impl Walk {
+    fn new(bench: &Bench, packer: Packer, order: &[usize], seed: u64) -> Walk {
+        let plan = bench.plan(packer, order);
+        let mut one = 0;
+        let now = bench.layout(packer, &plan, &mut one);
+        Walk {
+            packer,
+            top: (plan.clone(), now.clone()),
+            best: None,
+            past: vec![now.score; LATE],
+            step: 0,
+            rng: Rng::new(seed),
+            plan,
+            now,
+            one,
+            owed: one,
         }
-        if !outlines && best.score.placed < n {
+    }
+
+    /// Goes on from the best layout for `budget` work.
+    fn go(&mut self, bench: &Bench, budget: u64) {
+        (self.plan, self.now) = self.top.clone();
+        let outlines = matches!(self.packer, Packer::Outline { .. });
+        let turn = outlines && bench.can_turn();
+        let reorder = bench.shop.kinds.len() > 1;
+        let mut work = std::mem::take(&mut self.owed);
+        let was = self.top.1.score;
+        while work < budget && self.plan.order.len() > 1 && (reorder || turn) {
+            if bench.shop.stopped() {
+                return;
+            }
+            let next = self.changed(bench, reorder, turn);
+            let tried = bench.layout(self.packer, &next, &mut work);
+            if tried.score.better_than(&self.top.1.score) {
+                self.top = (next.clone(), tried.clone());
+            }
+            let past = &mut self.past[self.step % LATE];
+            if !self.now.score.better_than(&tried.score) || !past.better_than(&tried.score) {
+                (self.plan, self.now) = (next, tried);
+            }
+            *past = self.now.score;
+            self.step += 1;
+        }
+        let (plan, top) = &self.top;
+        if self.best.is_some() && !top.score.better_than(&was) {
+            return;
+        }
+        let mut found = top.clone();
+        if !outlines && found.score.placed < plan.order.len() {
             // the boxes leave room beside their parts, and in the holes of them
-            let mut spots = best.spots.clone();
-            self.shop
-                .place(&self.plan(packer, &plan.order), &mut spots, &mut work);
-            best = self.scored(spots);
+            let plan = bench.plan(self.packer, &plan.order);
+            bench.shop.place(&plan, &mut found.spots, &mut work);
+            found = bench.scored(found.spots);
         }
-        best
+        if self.is_beaten_by(&found) {
+            self.best = Some(found);
+        }
+    }
+
+    fn is_beaten_by(&self, layout: &Layout) -> bool {
+        let best = self.best.as_ref();
+        best.is_none_or(|b| layout.score.better_than(&b.score))
+    }
+
+    fn changed(&mut self, bench: &Bench, reorder: bool, turn: bool) -> Plan {
+        let (mut next, rng) = (self.plan.clone(), &mut self.rng);
+        let n = next.order.len();
+        if turn {
+            for _ in 0..rng.below(3) {
+                let i = rng.below(n);
+                let turns = bench.shop.turns_of(i).len();
+                next.turn[i] = (turns > 0 && rng.below(3) > 0).then(|| rng.below(turns));
+            }
+        }
+        if reorder {
+            for _ in 0..1 + rng.below(3) {
+                let mut i = rng.below(n);
+                // half of the time a part that is left out gets another chance
+                if self.now.score.placed < n && rng.below(2) == 0 {
+                    let out: Vec<usize> = (0..n)
+                        .filter(|&k| self.now.spots[next.order[k]].is_none())
+                        .collect();
+                    i = out.get(rng.below(out.len().max(1))).copied().unwrap_or(i);
+                }
+                let part = next.order.remove(i);
+                next.order.insert(rng.below(n), part);
+            }
+        }
+        next
     }
 }
 

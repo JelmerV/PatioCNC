@@ -2,14 +2,14 @@
 //! group, a placed text, a linked feature and a placed Part move as one part ([`super::align::units`]). By their outlines
 //! (a part may go beside or inside another, and into a hole cut right through a part), or in rows of boxes. Parts keep the
 //! gap's distance from each other, from the clamps and from the shapes that are not selected. A part that
-//! does not fit stays where it is, or goes beside the stock when a nested part takes that place; a note says so. The window
-//! stays open after Apply, to go again.
+//! does not fit stays where it is, or goes beside the stock when a nested part takes that place; a note says so. By outlines the
+//! tool looks for a tighter layout for as long as it is let ([`Layouts`]). The window stays open after Apply, to go again.
 use super::{
-    Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId, ToolNote, Typed,
-    TypedTool, Unavailable,
+    Finish, Improve, PlanEdit, Planned, Scope, StopFlag, ToolContext, ToolDescriptor, ToolId,
+    ToolNote, Typed, TypedTool, Unavailable,
 };
 use crate::commands::modify::Placement;
-use crate::i18n::{n_, tr, tr_n};
+use crate::i18n::{n_, tr, tr_f, tr_n};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData};
 use crate::opkind::OpKind;
@@ -37,10 +37,6 @@ pub const HOLES: &str = "holes";
 pub const TURN: &str = "turn";
 pub const STEP: &str = "step";
 pub const CLEAR: &str = "clear";
-pub const SEARCH: &str = "search";
-/// [`SEARCH`] choices.
-pub const QUICK: &str = "quick";
-pub const THOROUGH: &str = "thorough";
 /// [`STEP`] choices: no turning, or turning in steps of 180, 90, 45 or 15 degrees.
 pub const STEP_NONE: &str = "none";
 pub const STEP_180: &str = "180";
@@ -75,21 +71,6 @@ const STEPS: &[Choice] = &[
         key: STEP_15,
         label: n_("15°"),
         tip: Some(n_("Finer steps fit better and take longer")),
-    },
-];
-
-const SEARCHES: &[Choice] = &[
-    Choice {
-        key: QUICK,
-        label: n_("Quick"),
-        tip: None,
-    },
-    Choice {
-        key: THOROUGH,
-        label: n_("Thorough"),
-        tip: Some(n_(
-            "Tries many more layouts: every change of a value takes longer",
-        )),
     },
 ];
 
@@ -159,17 +140,6 @@ const FIELDS: &[FieldSpec] = &[
         },
     },
     FieldSpec {
-        key: SEARCH,
-        label: n_("Search"),
-        tip: Some(n_("How long to look for a layout that uses less material")),
-        kind: FieldKind::Choice(SEARCHES),
-        default: DefaultValue::Choice(QUICK),
-        when: When::Flag {
-            key: OUTLINES,
-            is: true,
-        },
-    },
-    FieldSpec {
         key: CLEAR,
         label: n_("Keep clear of the other shapes"),
         tip: Some(n_(
@@ -227,8 +197,6 @@ pub struct Params {
     pub angles: Vec<f64>,
     /// Keep the gap from the shapes that are not nested.
     pub clear: bool,
-    /// By outlines: how long to look for a tighter layout.
-    pub effort: nest::Effort,
 }
 
 pub struct Nest;
@@ -268,10 +236,6 @@ impl TypedTool for Nest {
             holes: outlines && flag(HOLES)?,
             angles,
             clear: flag(CLEAR)?,
-            effort: match v.choice(SEARCH) {
-                Some(THOROUGH) => nest::Effort::Thorough,
-                _ => nest::Effort::Quick,
-            },
         })
     }
 
@@ -292,14 +256,30 @@ impl TypedTool for Nest {
     }
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
-        // a tile fill or a linked inlay plug is made again from its turned sources without turning itself
-        if p.angles.len() > 1 {
-            if let Some(why) = crate::why::nest_turning(ctx.data, ctx.selection) {
-                return Planned::nothing(ToolNote::warning(NO_TURNING, tr(why)));
-            }
+        match no_turning(ctx, p) {
+            Some(why) => why,
+            None => edits(ctx.data, &super::align::units(ctx.data, ctx.selection), p),
         }
-        edits(ctx.data, &super::align::units(ctx.data, ctx.selection), p)
     }
+
+    fn search(ctx: &ToolContext, p: &Params, stop: &StopFlag) -> Option<Box<dyn Improve>> {
+        if !p.outlines || no_turning(ctx, p).is_some() {
+            return None;
+        }
+        Some(Box::new(Layouts {
+            data: ctx.data.clone(),
+            units: super::align::units(ctx.data, ctx.selection),
+            params: p.clone(),
+            stop: stop.clone(),
+            step: Step::Start,
+        }))
+    }
+}
+
+/// A tile fill or a linked inlay plug is made again from its turned sources without turning itself.
+fn no_turning(ctx: &ToolContext, p: &Params) -> Option<Planned> {
+    let why = crate::why::nest_turning(ctx.data, ctx.selection).filter(|_| p.angles.len() > 1)?;
+    Some(Planned::nothing(ToolNote::warning(NO_TURNING, tr(why))))
 }
 
 /// The angles of a turn in steps of `step` degrees, from 0 up to a full turn; `[0.0]` for no turning.
@@ -467,69 +447,193 @@ fn aside(
 /// A unit (its index), the turn it takes and where the lower left corner of its box goes.
 type Put = (usize, f64, [f64; 2]);
 
-/// The placements that nest `units` on the stock of `d`, and what to say about them.
-pub fn edits(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Planned {
+/// The boxes of the units, and the room for them.
+struct Room {
+    boxes: Vec<[f64; 4]>,
+    sheet: [f64; 4],
+}
+
+/// The room for `units` on the stock of `d`, or why there is none.
+fn room(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Result<Room, ToolNote> {
     let boxes: Vec<[f64; 4]> = units
         .iter()
         .filter_map(|u| parts::selection_bbox(d, &u.iter().copied().collect()))
         .collect();
     if units.is_empty() || boxes.len() != units.len() {
-        return Planned::nothing(ToolNote::warning(NOTHING, tr("Nothing to nest.")));
+        return Err(ToolNote::warning(NOTHING, tr("Nothing to nest.")));
     }
     let m = p.margin.max(0.0);
     let sheet = [m, m, d.stock.w - m, d.stock.h - m];
     if sheet[2] <= sheet[0] || sheet[3] <= sheet[1] {
-        return Planned::nothing(ToolNote::warning(
+        return Err(ToolNote::warning(
             NO_ROOM,
             tr("The margin leaves no room on the stock."),
         ));
     }
+    Ok(Room { boxes, sheet })
+}
+
+/// What is on the stock already: the clamps, and with [`Params::clear`] the shapes that are not nested.
+fn in_the_way(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Vec<nest::Part> {
     let clamps = d.clamps.iter().map(|c| [c.x, c.y, c.x + c.w, c.y + c.h]);
-    let others = if p.clear {
-        others(d, units, p.holes)
-    } else {
-        vec![]
+    let mut out: Vec<nest::Part> = clamps.map(nest::Part::from_box).collect();
+    if p.clear {
+        out.extend(others(d, units, p.holes));
+    }
+    out
+}
+
+/// The placements that nest `units` on the stock of `d`, and what to say about them. By outlines: the first of [`Layouts`].
+pub fn edits(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Planned {
+    let room = match room(d, units, p) {
+        Ok(r) => r,
+        Err(note) => return Planned::nothing(note),
     };
-    // each part is turned and put so the lower left corner of its box lands on (x, y)
-    let (placed, left_out): (Vec<Put>, Vec<usize>) = if p.outlines {
-        let fit: Vec<nest::Part> = units
-            .iter()
-            .zip(&boxes)
-            .map(|(u, b)| centred(part_of_unit(d, &unit_shapes(d, u), p.holes), *b))
-            .collect();
-        let blocked: Vec<nest::Part> = clamps.map(nest::Part::from_box).chain(others).collect();
-        let r = nest::pack(
-            &nest::Problem {
-                parts: &fit,
-                sheet,
-                gap: p.gap,
-                angles: &p.angles,
-                blocked: &blocked,
-            },
-            p.effort,
-        );
-        (
-            r.placed
-                .iter()
-                .map(|q| (q.item, q.angle, [q.x, q.y]))
-                .collect(),
-            r.left_out,
-        )
-    } else {
-        let dims: Vec<(f64, f64)> = boxes.iter().map(|b| (b[2] - b[0], b[3] - b[1])).collect();
-        let blocked: Vec<[f64; 4]> = clamps
-            .chain(others.iter().filter_map(nest::Part::bbox))
-            .collect();
-        let r = nest::nest(&dims, sheet, p.gap, p.angles.len() > 1, &blocked);
-        (
-            r.placed
-                .iter()
-                .map(|q| (q.item, if q.turned { 90.0 } else { 0.0 }, [q.x, q.y]))
-                .collect(),
-            r.left_out,
-        )
+    if p.outlines {
+        let mut search = layouts(d, units, p, &room, &StopFlag::default());
+        search.round();
+        return fitted(d, units, p, &room, &search.best());
+    }
+    let dims: Vec<(f64, f64)> = room
+        .boxes
+        .iter()
+        .map(|b| (b[2] - b[0], b[3] - b[1]))
+        .collect();
+    let blocked: Vec<[f64; 4]> = in_the_way(d, units, p)
+        .iter()
+        .filter_map(nest::Part::bbox)
+        .collect();
+    let r = nest::nest(&dims, room.sheet, p.gap, p.angles.len() > 1, &blocked);
+    let puts = r
+        .placed
+        .iter()
+        .map(|q| (q.item, if q.turned { 90.0 } else { 0.0 }, [q.x, q.y]))
+        .collect();
+    placed(d, units, p, &room, puts, &r.left_out)
+}
+
+/// The search for a layout of `units` by their outlines. Each part is turned and put so the lower left corner of its box lands
+/// where the layout says.
+fn layouts(
+    d: &ProjectData,
+    units: &[Vec<ObjectId>],
+    p: &Params,
+    room: &Room,
+    stop: &StopFlag,
+) -> nest::Search {
+    let parts: Vec<nest::Part> = units
+        .iter()
+        .zip(&room.boxes)
+        .map(|(u, b)| centred(part_of_unit(d, &unit_shapes(d, u), p.holes), *b))
+        .collect();
+    let problem = nest::Problem {
+        parts: &parts,
+        sheet: room.sheet,
+        gap: p.gap,
+        angles: &p.angles,
+        blocked: &in_the_way(d, units, p),
     };
-    if placed.is_empty() {
+    nest::Search::new(&problem, stop.clone())
+}
+
+/// The plan of one layout by outlines.
+fn fitted(
+    d: &ProjectData,
+    units: &[Vec<ObjectId>],
+    p: &Params,
+    room: &Room,
+    r: &nest::Fitting,
+) -> Planned {
+    let puts = r
+        .placed
+        .iter()
+        .map(|q| (q.item, q.angle, [q.x, q.y]))
+        .collect();
+    placed(d, units, p, room, puts, &r.left_out)
+}
+
+/// The search for a tighter layout by outlines, as the window runs it: on a copy of the project, all of the work in its rounds.
+struct Layouts {
+    data: ProjectData,
+    units: Vec<Vec<ObjectId>>,
+    params: Params,
+    stop: StopFlag,
+    step: Step,
+}
+
+enum Step {
+    Start,
+    Search(Room, Box<nest::Search>),
+    /// There is nothing to look for.
+    Refused(ToolNote),
+}
+
+impl Improve for Layouts {
+    fn round(&mut self) -> bool {
+        if matches!(self.step, Step::Start) {
+            let (d, units, p) = (&self.data, &self.units, &self.params);
+            self.step = match room(d, units, p) {
+                Ok(room) => {
+                    let search = Box::new(layouts(d, units, p, &room, &self.stop));
+                    Step::Search(room, search)
+                }
+                Err(note) => Step::Refused(note),
+            };
+        }
+        match &mut self.step {
+            Step::Search(_, search) => search.round(),
+            _ => true,
+        }
+    }
+
+    fn planned(&self) -> Planned {
+        match &self.step {
+            Step::Search(room, search) => {
+                fitted(&self.data, &self.units, &self.params, room, &search.best())
+            }
+            Step::Refused(note) => Planned::nothing(note.clone()),
+            Step::Start => Planned::keep(vec![], vec![]),
+        }
+    }
+
+    fn done(&self) -> bool {
+        match &self.step {
+            Step::Search(_, search) => search.done(),
+            Step::Refused(_) => true,
+            Step::Start => false,
+        }
+    }
+
+    fn only_one(&self) -> bool {
+        match &self.step {
+            Step::Search(_, search) => search.only_one(),
+            Step::Refused(_) => true,
+            Step::Start => false,
+        }
+    }
+
+    fn status(&self) -> Option<String> {
+        match &self.step {
+            Step::Search(_, search) if search.used() > 0.0 => Some(tr_f(
+                "Uses {p} % of the room on the stock.",
+                &[("p", &format!("{:.1}", search.used() * 100.0))],
+            )),
+            _ => None,
+        }
+    }
+}
+
+/// The plan that puts the units where `puts` says, with what to say about those `left_out`.
+fn placed(
+    d: &ProjectData,
+    units: &[Vec<ObjectId>],
+    p: &Params,
+    room: &Room,
+    puts: Vec<Put>,
+    left_out: &[usize],
+) -> Planned {
+    let boxes = &room.boxes;
+    if puts.is_empty() {
         return Planned::nothing(ToolNote::warning(
             NONE_FITS,
             tr("None of the shapes fits on the stock. Try a smaller gap or margin, or allow turning."),
@@ -541,7 +645,7 @@ pub fn edits(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Planned {
         angle,
         at,
     };
-    let mut moves: Vec<Placement> = placed
+    let mut moves: Vec<Placement> = puts
         .into_iter()
         .map(|(item, angle, at)| place(item, angle, at))
         .collect();
@@ -553,7 +657,7 @@ pub fn edits(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Planned {
             .iter()
             .filter_map(|m| parts::selection_bbox(&nested, &m.unit))
             .collect();
-        let aside = aside(&nested, &boxes, &left_out, &taken, p.gap.max(0.0));
+        let aside = aside(&nested, boxes, left_out, &taken, p.gap.max(0.0));
         let (put, stay) = (aside.len() as u64, (left_out.len() - aside.len()) as u64);
         moves.extend(aside.into_iter().map(|(i, at)| place(i, 0.0, at)));
         if stay > 0 {

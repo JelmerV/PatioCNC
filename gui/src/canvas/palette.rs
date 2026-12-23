@@ -344,8 +344,28 @@ impl App {
                                 Mode::Ellipse => 380.,
                                 _ => 240.,
                             } * crate::theme::text_scale(ui.ctx());
-                            if ui.available_width() >= needed {
+                            // the width these options had when they were last drawn in the row: longer in some languages, and
+                            // wider in inches
+                            let s = &self.canvas.shapes;
+                            let id = egui::Id::unique((
+                                "tool_options_width",
+                                std::mem::discriminant(&self.canvas.mode),
+                                (s.poly_star, s.point_grid, s.point_ring),
+                                (s.rounded_rectangles, s.circle_mode),
+                                crate::widgets::len_unit(ui),
+                                patiocnc_core::i18n::language(),
+                                crate::theme::text_scale(ui.ctx()).to_bits(),
+                            ));
+                            let drawn = ui.data(|d| d.get_temp(id)).unwrap_or(0.0_f32);
+                            let room = ui.available_width();
+                            if room >= needed.max(drawn) {
+                                let left = ui.cursor().left();
                                 tool_options_bar(ui, self);
+                                let drawn = ui.min_rect().right() - left;
+                                ui.data_mut(|d| d.insert_temp(id, drawn));
+                                if drawn > room {
+                                    ui.ctx().request_repaint();
+                                }
                             } else {
                                 crate::csd::overflow(ui, |ui| {
                                     ui.set_max_width(580.);

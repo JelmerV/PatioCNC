@@ -1028,8 +1028,24 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
             let pen = t.shape == "pen";
             // wide enough for the longest shape name, or the dropdown pushes the form (and the window) wider every frame
             let fw = SHAPES.iter().map(|(_, l)| crate::panels::tw(ui, tr(l)) + 34.0).fold(120.0_f32, f32::max).max(crate::widgets::combo_fit(ui, &SHAPES.iter().map(|(_, l)| tr(l)).collect::<Vec<_>>()) + 4.0);
+            // every number of the form is as wide as the widest of them needs (each as it is drawn below), its unit beside it
+            let need = |lo: f64, hi: f64, dec: usize, v: f64| crate::fields::number::need_plain(ui, lo, hi, dec, v);
+            let fpt = [t.dia, t.pd].map(|v| need(0.01 / k, 1000.0 / k, 4, v / k)).into_iter()
+                .chain([t.flute, t.shank, t.stick].map(|v| need(0.0, 1000.0 / k, 3, v / k)))
+                .chain([t.feed, t.plunge].map(|v| need(0.001, 100000.0, 3, v / fspd)))
+                .chain([need(0.0, 100000.0, 0, t.rpm), need(0.0, 50.0 / k, 3, t.tip / k), need(0.1 / k, 100.0 / k, 3, t.arc / k), need(10.0, 150.0, 3, t.angle)])
+                .fold(60.0_f32, f32::max);
+            let unit_w = [uname, "rpm", sname, "%"].iter().map(|u| crate::panels::tw(ui, u)).fold(0.0_f32, f32::max);
+            let fw = fw.max(fpt + 8.0 + unit_w);
+            // (a field's own width is given at the default font size)
+            let fu = fpt / crate::theme::text_scale(ui.ctx());
             let sp = 8.0_f32; // label-to-field gap
             let gap = (aw - 2.0 * (lw + fw) - 4.0 * sp).max(8.0); // space between the two column pairs
+            // One pair per row where the window with two side by side would not fit the screen (large text in a small window); the
+            // tool list and the window's margins take the rest of its width.
+            const BESIDE_THE_FORM: f32 = 370.0;
+            let screen = crate::csd::dialog_bounds(ui.ctx()).width();
+            let per_row = if BESIDE_THE_FORM + 2.0 * (lw + fw) + 4.0 * sp + 8.0 > screen { 1 } else { 2 };
             egui::Grid::new("tool_form_top").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
                 rlabel(ui, lw, tr("Name"));
                 changed |= crate::theme::components::field(ui, egui::TextEdit::singleline(&mut t.name).desired_width(aw - lw - sp).char_limit(60)).changed(); ui.end_row();
@@ -1042,7 +1058,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                     ui.allocate_exact_size(egui::vec2(gap, 1.0), Sense::hover());
                     if $first {
                         let (cell, _) = ui.allocate_exact_size(egui::vec2(10.0, 22.0), Sense::hover());
-                        let rect = egui::Rect::from_min_size(egui::pos2(cell.min.x + (lw + sp + fw) / 2.0 - 30.0, cell.min.y - 2.0), egui::vec2(60.0, if has_angle(&t.shape) { 128.0 } else if t.shape == "arc" { 98.0 } else { 62.0 }));
+                        let rect = egui::Rect::from_min_size(egui::pos2(cell.min.x + if per_row == 2 { (lw + sp + fw) / 2.0 - 30.0 } else { 0.0 }, cell.min.y - 2.0), egui::vec2(60.0, if has_angle(&t.shape) { 128.0 } else if t.shape == "arc" { 98.0 } else { 62.0 }));
                         paint_cutter(ui.painter(), rect, &t.shape, t.angle, if t.shape == "pen" { t.dia } else { t.tip / (t.dia / 2.0).max(1e-6) }, (t.arc / (t.dia / 2.0).max(1e-6), t.concave), ui.visuals().text_color());
                     } else { ui.label(""); }
                     ui.label("");
@@ -1063,7 +1079,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                 if t.shape == "arc" {
                     rlabel(ui, lw, tr("Arc radius"));
                     let mut r = t.arc / k;
-                    if ui.horizontal(|ui| { let c = crate::widgets::num(ui, [60.0, 22.0], &mut r, if t.concave { t.dia / 2.0 / k } else { 0.1 / k }, 100.0 / k, 0.1 / k, 3, "").tip(tr("The radius of the bit's rounded edge")).changed(); ui.weak(uname); c }).inner { t.arc = (r * k).max(if t.concave { t.dia / 2.0 } else { 0.1 }); changed = true; }
+                    if ui.horizontal(|ui| { let c = crate::widgets::num(ui, [fu, 22.0], &mut r, if t.concave { t.dia / 2.0 / k } else { 0.1 / k }, 100.0 / k, 0.1 / k, 3, "").tip(tr("The radius of the bit's rounded edge")).changed(); ui.weak(uname); c }).inner { t.arc = (r * k).max(if t.concave { t.dia / 2.0 } else { 0.1 }); changed = true; }
                     side!(false);
                     rlabel(ui, lw, tr("Edge"));
                     let (c, _) = crate::zoomcard::seg2(ui, [tr("Convex"), tr("Concave")], ["", ""], t.concave as usize);
@@ -1072,11 +1088,11 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                 }
                 if has_angle(&t.shape) {
                     rlabel(ui, lw, tr("Angle"));
-                    changed |= ui.horizontal(|ui| { let c = crate::widgets::num_kind(ui, [52.0, 22.0], &mut t.angle, 10.0, 150.0, 0.5, 3, "", crate::widgets::NumberKind::Angle).tip(tr("The included angle of the tip: 90° cuts a groove as wide as twice its depth")).changed(); ui.weak("°"); c }).inner;
+                    changed |= ui.horizontal(|ui| { let c = crate::widgets::num_kind(ui, [fu, 22.0], &mut t.angle, 10.0, 150.0, 0.5, 3, "", crate::widgets::NumberKind::Angle).tip(tr("The included angle of the tip: 90° cuts a groove as wide as twice its depth")).changed(); ui.weak("°"); c }).inner;
                     side!(false);
                     rlabel(ui, lw, tr("Tip radius"));
                     let mut r = t.tip / k;
-                    if ui.horizontal(|ui| { let c = crate::widgets::num(ui, [60.0, 22.0], &mut r, 0.0, 50.0 / k, 0.05 / k, 3, "").tip(tr("The radius of the rounded tip; 0 for a sharp point")).changed(); ui.weak(uname); c }).inner { t.tip = (r * k).max(0.0); changed = true; }
+                    if ui.horizontal(|ui| { let c = crate::widgets::num(ui, [fu, 22.0], &mut r, 0.0, 50.0 / k, 0.05 / k, 3, "").tip(tr("The radius of the rounded tip; 0 for a sharp point")).changed(); ui.weak(uname); c }).inner { t.tip = (r * k).max(0.0); changed = true; }
                     side!(false);
                 }
                 if pen {
@@ -1092,12 +1108,12 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                 } else {
                     rlabel(ui, lw, tr("Flutes"));
                     let mut fl = t.flutes as f64;
-                    if crate::widgets::num(ui, [60.0, 22.0], &mut fl, 1.0, 12.0, 0.1, 0, "").tip(tr("The number of cutting edges: with the feed and spindle speed it gives the chip load")).changed() { t.flutes = fl.round() as u32; changed = true; }
+                    if crate::widgets::num(ui, [fu, 22.0], &mut fl, 1.0, 12.0, 0.1, 0, "").tip(tr("The number of cutting edges: with the feed and spindle speed it gives the chip load")).changed() { t.flutes = fl.round() as u32; changed = true; }
                     side!(false);
                 }
                 let holder_on = app.doc.data().machine.as_ref().is_some_and(|m| m.holder_on);
                 let mut n = 0;
-                let (fu, uw) = (60.0_f32, fw - 60.0 - 8.0);
+                let uw = fw - fpt - 8.0;
                 macro_rules! cell { ($label:expr, $unit:expr, $ui:ident, $body:block) => {{
                     rlabel($ui, lw, $label);
                     $ui.horizontal(|$ui| {
@@ -1106,7 +1122,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                         let (r, _) = $ui.allocate_exact_size(egui::vec2(uw, 22.0), Sense::hover());
                         $ui.painter().text(egui::pos2(r.min.x, r.center().y), egui::Align2::LEFT_CENTER, $unit, egui::TextStyle::Body.resolve($ui.style()), $ui.visuals().weak_text_color());
                     });
-                    n += 1; if n % 2 == 0 { $ui.end_row(); } else { $ui.allocate_exact_size(egui::vec2(gap, 1.0), Sense::hover()); }
+                    n += 1; if n % per_row == 0 { $ui.end_row(); } else { $ui.allocate_exact_size(egui::vec2(gap, 1.0), Sense::hover()); }
                 }}; }
                 cell!(if pen { tr("Line width") } else { tr("Diameter") }, uname, ui, {
                     let mut d = t.dia / k;
@@ -1142,7 +1158,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                         if crate::widgets::num(ui, [fu, 22.0], &mut d, 0.0, 1000.0 / k, 0.5 / k, 3, "").tip(tr("How far the tip sticks out below the holder. With the holder diameter in the machine settings, the holder is checked against the clamps.")).changed() { t.stick = (d * k).max(0.0); changed = true; }
                     });
                 }
-                if n % 2 == 1 { ui.end_row(); }
+                if n % per_row != 0 { ui.end_row(); }
             });
             if pen {
                 ui.add(egui::Label::new(egui::RichText::new(tr("A pen has no spindle. Line width is how wide its line is; draw speed is how fast it moves on the paper and pen down is how fast it lowers.")).weak()).wrap());

@@ -39,6 +39,10 @@ pub const BEAM: Pt = [180.7, 198.7];
 pub const BEAK: f64 = 26.0;
 pub const CORD: Pt = [0.0, 258.0];
 pub const EYE: Pt = [26.0, 214.0];
+pub const EYE_WIDE: f64 = 13.0;
+/// How deep the breast is, and the width of the rim that stays round the beak.
+pub const POCKET: f64 = 2.5;
+pub const COLLAR: f64 = 3.2;
 
 /// The point of the front view at `a` across the right wing's plane and `b` along it; `side` −1 for the left wing.
 pub fn on_wing(side: f64, a: f64, b: f64) -> Pt {

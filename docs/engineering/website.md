@@ -52,7 +52,7 @@ cargo run --example robin_feeder                         # writes the project ag
 cargo test --test integration robin_feeder::             # it is up to date, cuts without findings, and the parts fit in the simulated cut
 ```
 
-[scripts/robin-feeder-render.py](../../scripts/robin-feeder-render.py) makes its pictures (views front, back, parts and board) from the simulated cut. The times on the page are typed by hand.
+[scripts/robin-feeder-render.py](../../scripts/robin-feeder-render.py) makes its pictures (views front, painted, back, parts and board) from the simulated cut. The times on the page are typed by hand.
 
 ## Publishing
 

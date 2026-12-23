@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Pictures of the robin feeder (Blender's Cycles, on the CPU). Every wooden part is the simulated cut of the project,
 website/gallery/robin-feeder.patio: the top of the board after the G-code was replayed, trimmed to the outline and put in its place.
-The wood grain, the seed, the paint and the cord are for the picture. They are renders: say so where they are shown.
+The breast is the red wood, or in the view `painted` the bare pocket with paint in it. The wood grain, the colours, the seed and the
+cord are for the picture. They are renders: say so where they are shown.
   cargo build --example heightmap
   pip install bpy numpy shapely    # Blender as a module; the wheel must match your Python
-  scripts/robin-feeder-render.py out.jpg [--view front|back|parts|board] [--samples 96] [--width 1600] [--project file]
+  scripts/robin-feeder-render.py out.jpg [--view front|painted|back|parts|board] [--samples 96] [--width 1600] [--project file]
 """
 import argparse, json, math, os, random, subprocess, tempfile, warnings
 import bpy
@@ -17,7 +18,7 @@ from shapely.geometry import Point, Polygon
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("out")
-ap.add_argument("--view", default="front", choices=["front", "back", "parts", "board"])
+ap.add_argument("--view", default="front", choices=["front", "painted", "back", "parts", "board"])
 ap.add_argument("--samples", type=int, default=96)
 ap.add_argument("--width", type=int, default=1600)
 ap.add_argument("--project")
@@ -26,7 +27,7 @@ root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 random.seed(4)
 
 # the feeder, as in examples/robin_feeder/design.rs and build.rs
-T, LONG, APEX, TRAY_TOP, TOE, BEAM, BEAK, CORD = 12.0, 190.0, 205.0, 44.0, 12.0, 180.7, 26.0, 258.0
+T, LONG, APEX, TRAY_TOP, TOE, BEAM, BEAK, CORD, POCKET = 12.0, 190.0, 205.0, 44.0, 12.0, 180.7, 26.0, 258.0, 2.5
 R2 = math.sqrt(2)
 file = a.project or os.path.join(root, "website", "gallery", "robin-feeder.patio")
 with open(file, encoding="utf-8") as f:
@@ -90,11 +91,11 @@ def board(name, shape, top, bottom, place, materials, paint=None, step=0.3):
     full = pad[1:-1, 1:-1] & pad[:-2, 1:-1] & pad[2:, 1:-1] & pad[1:-1, :-2] & pad[1:-1, 2:] & pad[:-2, :-2] & pad[2:, 2:] & pad[:-2, 2:] & pad[2:, :-2]
     rim = inside & ~full
     px, py, sx, sy = X.copy(), Y.copy(), X.copy(), Y.copy()
-    edge = shape.exterior
+    edge = shape.boundary
     pts = shapely.points(X[rim], Y[rim])
     on = shapely.line_interpolate_point(edge, shapely.line_locate_point(edge, pts))
     ox, oy = shapely.get_x(on), shapely.get_y(on)
-    inner = shape.buffer(-0.45).exterior if shape.buffer(-0.45).geom_type == "Polygon" else edge
+    inner = shape.buffer(-0.45).boundary if shape.buffer(-0.45).geom_type == "Polygon" else edge
     into = shapely.line_interpolate_point(inner, shapely.line_locate_point(inner, pts))
     px[rim], py[rim], sx[rim], sy[rim] = ox, oy, shapely.get_x(into), shapely.get_y(into)
     hi, lo = top(sx, sy), np.maximum(bottom(sx, sy), -T)
@@ -179,6 +180,7 @@ front_wood, back_wood = wood("front", *CEDAR, up, 0), wood("back", *CEDAR, up, 4
 right_wood, left_wood = wood("right wing", (0.14, 0.05, 0.018), (0.25, 0.10, 0.036), deep, 930), wood("left wing", (0.14, 0.05, 0.018), (0.25, 0.10, 0.036), deep, 1700)
 tray_wood, board_wood = wood("tray", *CEDAR, deep, 2600), wood("board", *CEDAR, (1, 0, 0), 5200)
 red = wood("breast", (0.30, 0.022, 0.008), (0.45, 0.048, 0.014), up, 3300, 0.5)
+paint = material("paint", (0.42, 0.035, 0.012), 0.45)
 black = material("eye", (0.006, 0.005, 0.005), 0.12)
 horn = wood("beam", (0.10, 0.05, 0.02), (0.20, 0.105, 0.045), deep, 4100, 0.45)
 rope = material("cord", (0.33, 0.23, 0.13), 0.95)
@@ -187,14 +189,15 @@ rope = material("cord", (0.33, 0.23, 0.13), 0.95)
 flat = lambda x, y: np.full(np.shape(x), -T)
 cut = surface()
 apart, sheet = a.view == "parts", a.view == "board"
-breast, eyes = outline("Red breast"), [outline("Eye, left"), outline("Eye, right")]
+eyes = shapely.union_all([outline("Eye, left"), outline("Eye, right")])
+glints = shapely.union_all([outline("Glint, left"), outline("Glint, right")])
+breast = outline("Red breast").difference(eyes).difference(outline("Collar of the beak"))
+level = lambda x, y: np.where(shapely.contains_xy(breast, x, y), 0, cut(x, y))  # with the red wood in the pocket
 
 
 def face(x, y, z):
-    m = np.where(shapely.contains_xy(breast, x, y), 1, 0)
-    for e in eyes:
-        m = np.where(shapely.contains_xy(e, x, y) & (z < -0.12), 2, m)
-    return m
+    m = np.where(shapely.contains_xy(breast, x, y) & (not apart), 1, 0)
+    return np.where(shapely.contains_xy(eyes, x, y) & ~shapely.contains_xy(glints, x, y), 2, m)
 
 
 def wing(name, side, material):
@@ -215,7 +218,10 @@ if sheet:
     board("board", whole, cut, flat, lambda x, y, z: (x - W / 2, y - H / 2, z), [board_wood], step=0.4)
 else:
     gap, drop = (95, 60) if apart else (0, 0)
-    board("front", outline("Robin, front"), cut, flat, lambda x, y, z: (101 - y, -T - z - gap, x - 14), [front_wood, red, black], face)
+    out = lambda far: lambda x, y, z: (101 - y, -T - z - far, x - 14)
+    board("front", outline("Robin, front"), level if a.view in ("front", "back") else cut, flat, out(gap), [front_wood, paint if a.view == "painted" else red, black], face)
+    if apart:
+        board("breast", breast, lambda x, y: np.zeros(np.shape(x)), lambda x, y: np.full(np.shape(x), -POCKET), out(gap + 55), [red])
     board("back", outline("Robin, back"), cut, flat, lambda x, y, z: (y - 299, LONG + T + z + gap, x - 14), [back_wood])
     wing("Right wing", 1, right_wood)
     wing("Left wing", -1, left_wood)
@@ -275,10 +281,10 @@ if not (apart or sheet):
         seed(x, y, 40.5 + heap * random.random() ** 0.4, True)
 
 # ---- the picture ----
-aim = {"front": (4, 82, 144), "back": (0, 108, 144), "parts": (0, LONG / 2, 114), "board": (0, 0, 0)}[a.view]
-eye = {"front": (560, -900, 330), "back": (-520, 1100, 300), "parts": (900, -1000, 560), "board": (0, -560, 1500)}[a.view]
+aim = {"front": (4, 82, 144), "painted": (2, 0, 168), "back": (0, 108, 144), "parts": (0, LONG / 2 - 25, 114), "board": (0, 0, 0)}[a.view]
+eye = {"front": (560, -900, 330), "painted": (420, -900, 330), "back": (-520, 1100, 300), "parts": (900, -1000, 560), "board": (0, -560, 1500)}[a.view]
 aim, eye = Vector(aim), Vector(eye)
-lens, ratio = {"front": (84, 0.8), "back": (84, 0.8), "parts": (92, 0.8), "board": (66, 0.56)}[a.view]
+lens, ratio = {"front": (84, 0.8), "painted": (140, 0.8), "back": (84, 0.8), "parts": (84, 0.8), "board": (66, 0.56)}[a.view]
 toward = (aim - eye).normalized()
 
 leaves = bpy.data.materials.new("garden")

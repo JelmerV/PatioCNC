@@ -39,28 +39,32 @@ fn the_published_project_is_current() {
     assert!(notes.is_empty(), "import notes: {notes:?}");
 }
 
-/// One board, one side, one change of tool, and well under an hour.
+/// One board from one side, and the red wood on a blank of its own, in under an hour.
 #[test]
 fn the_board_cuts_without_findings() {
     let d = on_a_machine();
     let parts = pieces::generate_parts(&d, Units::Metric).unwrap();
-    assert_eq!(parts.len(), 1);
-    let out = &parts[0].out;
-    let bad: Vec<_> = out
-        .notes
-        .iter()
-        .filter(|n| n.level != NoteLevel::Info)
-        .collect();
-    assert!(bad.is_empty(), "{bad:?}");
-    let found: Vec<_> = checks::run(&d, out).into_iter().map(|f| f.msg).collect();
-    assert!(found.is_empty(), "{found:?}");
-    let tools: Vec<_> = d.ops.iter().map(|o| o.p.tool.as_str()).collect();
-    assert_eq!(tools.windows(2).filter(|t| t[0] != t[1]).count(), 1);
-    assert!(out.time_min < 45.0, "{:.1} min", out.time_min);
+    assert_eq!(parts.len(), 2, "the board and the red wood");
+    let main = pieces::split(&d).0;
+    for part in &parts {
+        let notes = part.out.notes.iter();
+        let bad: Vec<_> = notes.filter(|n| n.level != NoteLevel::Info).collect();
+        assert!(bad.is_empty(), "{bad:?}");
+        let data = part.piece.as_ref().map_or(&main, |p| &p.data);
+        let found = checks::run(data, &part.out).into_iter();
+        let found: Vec<_> = found.map(|f| f.msg).collect();
+        assert!(found.is_empty(), "{found:?}");
+        // the program stops to change the tool, never for glue to dry
+        let stops = part.out.lines.iter().filter(|l| l.starts_with("M0"));
+        assert_eq!(stops.count(), if part.piece.is_some() { 1 } else { 2 });
+    }
+    let time: f64 = parts.iter().map(|p| p.out.time_min).sum();
+    assert!(time < 60.0, "{time:.1} min");
 }
 
 /// The board after some of its operations, on a grid of at most 11 million cells.
 fn cut(d: &ProjectData) -> Sim {
+    let d = &pieces::split(d).0;
     let out = patiocnc_core::generate(d, Units::Metric).unwrap();
     let played = replay::replay(&out.lines, d);
     assert!(played.unknown.is_empty());
@@ -159,6 +163,24 @@ fn the_tenons_go_through_the_simulated_mortises() {
     for p in leaves.chain(points(&breast())) {
         let near = to_mortise(p);
         assert!(near > 3.0, "carved {near:.1} mm from a mortise at {p:?}");
+    }
+}
+
+/// The pocket works without the red wood too: the eyes and the collar of the beak stand in it at full height.
+#[test]
+fn the_eyes_and_the_collar_stand_in_the_pocket() {
+    let cut = |p: Pt| depth(on_panel(true, p));
+    for side in [1.0, -1.0] {
+        for a in (0..24).map(|i| f64::from(i) * std::f64::consts::TAU / 24.0) {
+            let at = |r: f64| [side * EYE[0] + r * a.cos(), EYE[1] + r * a.sin()];
+            assert!(cut(at(EYE_WIDE / 2.0 - 0.4)) < 0.01, "eye at {a}");
+            assert!((cut(at(EYE_WIDE / 2.0 + 1.9)) - POCKET).abs() < 0.05);
+        }
+        let x = side * (T / 2.0 + PLAY / 2.0);
+        let z = (BEAM[0] + BEAM[1]) / 2.0;
+        assert!(cut([x + side * 0.4, z]) < 0.01 && cut([x + side * 2.6, z]) < 0.01);
+        assert!((cut([x + side * 5.2, z]) - POCKET).abs() < 0.05);
+        assert!((cut([side * 30.0, 120.0]) - POCKET).abs() < 0.05);
     }
 }
 

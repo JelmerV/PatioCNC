@@ -1,13 +1,15 @@
-//! The robin feeder as one PatioCNC project: the board, its two tools and its operations in cutting order.
+//! The robin feeder as one PatioCNC project: the board, its two tools and its operations, and the small blank for the breast, in cutting order.
 use super::design::*;
 use super::notes;
 use patiocnc_core::curve::Contour;
 use patiocnc_core::flute::{Curve, Flute, Profile};
 use patiocnc_core::ids::{self, LayerId, ObjectId, OperationId};
 use patiocnc_core::model::{
-    Layer, LoopData, Operation, ProjectData, ProjectFile, ShapeGroup, TextSpec,
+    Layer, LoopData, Operation, PlugPiece, ProjectData, ProjectFile, ShapeGroup, TextSpec,
 };
 use patiocnc_core::opkind::OpKind;
+use patiocnc_core::pieces;
+use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes::linked::{self, Feature};
 use patiocnc_core::shapes::tile_fill::{EdgeTreatment, Pattern, TileFill};
 use patiocnc_core::shapes::{self, BoolOp, LinkedOffset, OffsetSide};
@@ -209,18 +211,77 @@ fn blade(a: Pt, b: Pt) -> LoopData {
     native(c)
 }
 
+/// A rim of the board's own wood round the hole for the beak: it stays when the pocket is cut.
+fn collar() -> LoopData {
+    let (x, z) = (T / 2.0 + COLLAR, [BEAM[0] - COLLAR, BEAM[1] + COLLAR]);
+    let (a, b) = (on_panel(true, [x, z[0]]), on_panel(true, [-x, z[1]]));
+    shapes::new_rect(a, b, 5.0, None)
+}
+
+/// The breast as a pocket in the front, and the red wood that fits it, on a blank of its own. The eyes and the collar stand in the
+/// pocket and go through the red wood.
+fn inlay(s: &mut Sheet, lay: LayerId, face: Vec<ObjectId>) {
+    let sel: Selection = face.iter().copied().collect();
+    linked::add_inlay(&mut s.d, &sel, Some(lay)).expect("the breast is closed");
+    let (pocket, plug) = (s.d.ops[0].id, s.d.ops[1].id);
+    for (o, name) in s.d.ops.iter_mut().zip([
+        "Pocket for the breast",
+        "The breast, from red wood (optional)",
+    ]) {
+        o.name = name.into();
+        o.p.depth = POCKET;
+        o.p.tool = "robin-v60".into();
+        o.p.tool2 = Some("robin-flat-6".into());
+    }
+    let piece = PlugPiece {
+        w: 180.0,
+        h: 130.0,
+        t: 5.0,
+        mat: "darkwood".into(),
+        same: false,
+        ..pieces::default_piece(&s.d.stock)
+    };
+    let center_mm = [piece.w / 2.0, piece.h / 2.0];
+    s.set(plug, |p| p.piece = Some(piece));
+    let feature = Feature::InlayPlug {
+        pocket,
+        plug,
+        sources: face,
+        center_mm,
+    };
+    let group = s.d.groups[0].id;
+    linked::put(&mut s.d, Some(group), feature, Some(lay)).expect("the blank holds it");
+}
+
 pub fn project() -> ProjectFile {
     let mut s = Sheet::new();
-    let (carve, words, tile, joint, out) = (
+    let (red, carve, words, tile, joint, out) = (
+        s.layer("Red breast", "#d35400"),
         s.layer("Robin and branch", "#6e4b2a"),
         s.layer("Lettering", "#c0392b"),
         s.layer("Feathers", "#3d7a37"),
         s.layer("Joints and trough", "#8e44ad"),
         s.layer("Outlines", "#2471a3"),
     );
-    // first everything for the V-bit, then everything for the end mill: the tool is changed once
+    // the breast and what is carved in the outside of the front
+    let on = |p: Pt| on_panel(true, p);
+    let mut face = vec![s.curve("Red breast", red, &breast(), on, &[])];
+    for (side, name) in [(-1.0, "left"), (1.0, "right")] {
+        let c = on([side * EYE[0], EYE[1]]);
+        face.push(s.circle(&format!("Eye, {name}"), red, c, EYE_WIDE, &[]));
+    }
+    face.push(s.add("Collar of the beak", red, collar(), &[]));
+    inlay(&mut s, red, face);
+
+    // then everything else for the V-bit, and everything for the end mill
     let feathers = s.op("Wing feathers", OpKind::VCarve, 2.6, VBIT, 0.0);
-    let faces = s.op("Eyes, leaves, lettering", OpKind::VCarve, 3.0, VBIT, 0.0);
+    let faces = s.op(
+        "Leaves, lettering, glint in the eyes",
+        OpKind::VCarve,
+        3.0,
+        VBIT,
+        0.0,
+    );
     let strokes = s.op("Belly feathers and stems", OpKind::Flute, 2.0, VBIT, 0.0);
     s.set(strokes, |p| {
         p.flute = Some(Flute {
@@ -232,7 +293,6 @@ pub fn project() -> ProjectFile {
             ..Flute::default()
         });
     });
-    let border = s.op("Edge of the red breast", OpKind::Online, 1.4, VBIT, 0.0);
     let trough = s.op("Trough", OpKind::Pocket, 6.0, FLAT, 0.0);
     let holes = s.op("Holes for the cord", OpKind::Bore, T, FLAT, 2.5);
     let slots = s.op("Mortises", OpKind::Pocket, T, FLAT, 0.0);
@@ -256,12 +316,9 @@ pub fn project() -> ProjectFile {
         }
     }
 
-    // the robin's face
+    // the robin's belly
     let on = |p: Pt| on_panel(true, p);
-    s.curve("Red breast", carve, &breast(), on, &[border]);
     for (side, name) in [(-1.0, "left"), (1.0, "right")] {
-        let c = on([side * EYE[0], EYE[1]]);
-        s.circle(&format!("Eye, {name}"), carve, c, 13.0, &[faces]);
         // the light in both eyes comes from the same side
         let glint = on([side * EYE[0] + 1.9, EYE[1] + 2.1]);
         s.circle(&format!("Glint, {name}"), carve, glint, 3.4, &[faces]);

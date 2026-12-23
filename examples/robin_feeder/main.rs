@@ -1,4 +1,5 @@
-//! Writes the robin feeder: a bird feeder in the shape of a robin, all its parts on one board in one PatioCNC project.
+//! Writes the robin feeder: a bird feeder in the shape of a robin, all its parts on one board in one PatioCNC project, and
+//! the inlay for its breast on a blank of its own.
 //! Usage: cargo run --example robin_feeder -- [file, website/gallery/robin-feeder.patio]
 pub mod build;
 pub mod design;

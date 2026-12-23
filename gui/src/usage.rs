@@ -13,7 +13,9 @@
 use crate::app::actions::{ActionId, ACTIONS};
 use crate::app::{App, ToolWin};
 use eframe::egui::{self, Pos2, Rect};
-use patiocnc_core::usage::{Code, Event, Gesture, Histogram, Phase, Ring, Stamped, Surface};
+use patiocnc_core::usage::{
+    Code, EditOutcome, Event, Gesture, Histogram, Phase, Ring, Stamped, Surface,
+};
 use patiocnc_core::workflow::Step;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,6 +37,8 @@ struct Recorder {
     /// Actions run and changing edits so far, to tell an applied tool from a cancelled one and a palette miss.
     actions_run: u32,
     edits_changed: u32,
+    /// The edits since the pointer was last up with no field typed in ([`edits_settled`]).
+    held: Held,
     prev: Option<Snapshot>,
     hist: Histogram,
     /// A drag under way, and the part of the window it started in.
@@ -68,6 +72,7 @@ fn start_with(capacity: usize) {
             action: None,
             actions_run: 0,
             edits_changed: 0,
+            held: Held::default(),
             prev: None,
             hist: Histogram::default(),
             drag: None,
@@ -303,6 +308,7 @@ pub fn delete_journal() -> bool {
         rec.start = Instant::now();
         rec.active_ms = 0;
         rec.last_input = None;
+        rec.held = Held::default();
         // the next frame records the step and view the new session starts in
         rec.prev = None;
         rec.exported = false;
@@ -382,7 +388,7 @@ pub fn record(e: Event) {
                         ..
                     } if action.as_str() != "Palette" => rec.actions_run += 1,
                     Event::Edit {
-                        outcome: patiocnc_core::usage::EditOutcome::Changed,
+                        outcome: EditOutcome::Changed,
                     } => rec.edits_changed += 1,
                     _ => {}
                 }
@@ -390,6 +396,67 @@ pub fn record(e: Event) {
             }
         }
     });
+}
+
+/// What the edits of the press, drag or typed value under way came to, so its frames are recorded as one edit.
+#[derive(Clone, Copy, Default)]
+struct Held {
+    changed: bool,
+    no_op: bool,
+    /// The refusal recorded last: the next frames of a drag are often refused for the same reason.
+    refused: Option<Code>,
+}
+
+/// An edit was sent to the document. `in_gesture`: it is a frame of a gesture the undo history still has open (a drag, a held
+/// step arrow, typing), which is recorded once, when the document closes it ([`gestures_ended`]). A no-op waits for
+/// [`edits_settled`], and a refusal is recorded at once, but not again for each frame that repeats it.
+pub fn edit(outcome: EditOutcome, in_gesture: bool) {
+    let now = REC.with(|r| {
+        let Ok(mut r) = r.try_borrow_mut() else {
+            return false;
+        };
+        let Some(rec) = r.as_mut() else {
+            return false;
+        };
+        match outcome {
+            EditOutcome::Changed => {
+                rec.held.changed |= !in_gesture;
+                !in_gesture
+            }
+            EditOutcome::NoOp => {
+                rec.held.no_op = true;
+                false
+            }
+            EditOutcome::Refused(code) => rec.held.refused.replace(code) != Some(code),
+        }
+    });
+    if now {
+        record(Event::Edit { outcome });
+    }
+}
+
+/// The document closed these gestures: each that became an undo step is one changing edit, however many frames it had.
+pub fn gestures_ended(g: patiocnc_core::document::GesturesEnded) {
+    for _ in 0..g.steps {
+        edit(EditOutcome::Changed, false);
+    }
+    if g.unchanged > 0 {
+        edit(EditOutcome::NoOp, false);
+    }
+}
+
+/// The pointer is up and no field has the keyboard: whatever was held is over. If all it did was nothing, that is one no-op.
+pub fn edits_settled() {
+    let nothing = REC.with(|r| {
+        let mut r = r.try_borrow_mut().ok()?;
+        let h = std::mem::take(&mut r.as_mut()?.held);
+        Some(h.no_op && !h.changed && h.refused.is_none())
+    });
+    if nothing == Some(true) {
+        record(Event::Edit {
+            outcome: EditOutcome::NoOp,
+        });
+    }
 }
 
 /// Takes every event recorded so far, oldest first, with the frame histogram since the last take as an

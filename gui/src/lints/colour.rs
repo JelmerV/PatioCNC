@@ -67,7 +67,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         3,
         "a picture of a wooden ruler and a sheet of wood",
     ),
-    ("widgets.rs", 14, "the language flags"),
+    ("widgets.rs", 19, "the language flags"),
     (
         "startpt.rs",
         1,

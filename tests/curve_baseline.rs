@@ -5,7 +5,7 @@
 //! G-code text with its own reader (G0/G1/G2/G3, I/J centres, G20 scaled to mm), samples every cutting
 //! move at the final depth and compares the tool centre with a dense analytic reference, never with the
 //! implementation's own flattening. It prints one row per fixture; the recorded numbers and the
-//! thresholds proposed from them live in `docs/devlog/sprint-native-curves/cv0.md`.
+//! thresholds proposed from them live in the archived log, `git show 01a5ea8:docs/devlog/sprint-native-curves/cv0.md`.
 //!
 //! The assertions are deliberately loose: they catch a gross regression and check determinism, not the
 //! accuracy targets, which the native curve packages must meet later against these rows.

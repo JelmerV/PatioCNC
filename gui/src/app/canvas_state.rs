@@ -1,6 +1,7 @@
 //! 2D canvas state owned by `App.canvas`: camera, active mode/drag/node/tab editing, drawing tool options,
 //! snap/grid toggles, view overlays, and 2D preview textures.
 use crate::app::{Drag, Mode, NodeDrag};
+use crate::canvas::{CurveMarks, CurveMarksKey};
 use eframe::egui::Vec2;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
@@ -167,7 +168,7 @@ pub enum TabRef {
 }
 
 /// What the Path tool has placed and is dragging (`canvas::tools::path`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PenInput {
     pub nodes: Vec<patiocnc_core::curve::pen::Node>,
     /// The drag that sets a node's outgoing handle, while the button is down.
@@ -184,6 +185,9 @@ pub struct PenInput {
 pub struct PenDrag {
     pub node: usize,
     pub close: bool,
+    /// What a closing drag changed, for [`PenInput::drop_drag`]: the first node as it was, and the closing arc's
+    /// through-point.
+    pub was: Option<(patiocnc_core::curve::pen::Node, Option<[f64; 2]>)>,
 }
 
 impl PenInput {
@@ -196,6 +200,31 @@ impl PenInput {
         self.drag = None;
         self.arc = false;
         self.via = None;
+    }
+    /// The press on the first node closes the path: the closing segment is an arc when its through-point is placed, and the
+    /// drag gives the first node its handle.
+    pub fn start_closing(&mut self) {
+        let was = self.nodes.first().map(|&n| (n, self.arc_via()));
+        self.nodes = self.closing_nodes();
+        self.arc = false;
+        self.via = None;
+        self.drag = Some(PenDrag {
+            node: 0,
+            close: true,
+            was,
+        });
+    }
+    /// Ends a drag whose button never came up here (the window lost the pointer). The node a press placed stays, with the
+    /// handle it had last; a path the drag was closing is open again, as it was.
+    pub fn drop_drag(&mut self) {
+        let Some((node, via)) = self.drag.take().and_then(|d| d.was) else {
+            return;
+        };
+        if let Some(first) = self.nodes.first_mut() {
+            *first = node;
+        }
+        self.arc = via.is_some();
+        self.via = via;
     }
     /// The arc's through-point, while the next segment is an arc and it is placed.
     fn arc_via(&self) -> Option<[f64; 2]> {
@@ -280,6 +309,8 @@ pub struct CanvasState {
     /// Shape whose points are being edited, the selected points, the running drag and the simplify settings.
     pub node_edit: Option<ObjectId>,
     pub node_sel: BTreeSet<usize>,
+    /// The marks of the curve being edited, worked out once a frame (`canvas::tools::curve_nodes`).
+    pub curve_marks: std::cell::RefCell<Option<(CurveMarksKey, std::rc::Rc<CurveMarks>)>>,
     /// The smooth nodes of the curve being edited that "Make corner" released: their next handle drag moves one handle
     /// alone. Session state, never saved: cleared when the session starts or ends, and a node leaves it once it is not
     /// smooth (native curves CV2d increment 4).
@@ -352,6 +383,7 @@ impl Default for CanvasState {
             tab_drag: None,
             node_edit: None,
             node_sel: BTreeSet::new(),
+            curve_marks: Default::default(),
             node_corners: BTreeSet::new(),
             node_drag: NodeDrag::None,
             node_tol: 0.05,
@@ -384,6 +416,15 @@ impl Default for CanvasState {
 }
 
 impl CanvasState {
+    /// Lets go of the points being edited: the shape, the picked nodes, the nodes Make corner released and any drag of them,
+    /// always together, so none of them outlives the session and lands on the next shape.
+    pub fn leave_node_edit(&mut self) {
+        self.node_edit = None;
+        self.node_sel.clear();
+        self.node_corners.clear();
+        self.node_drag = NodeDrag::None;
+    }
+
     /// Enter a step with its machining overlays preset. Leave manual switches alone while working there.
     pub fn enter_step(&mut self, step: crate::app::Step) {
         if self.overlay_step != step {

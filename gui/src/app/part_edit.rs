@@ -79,10 +79,7 @@ impl App {
         self.close_tool_windows();
         self.canvas.drag = super::Drag::None;
         self.canvas.rotate_mode = false;
-        self.canvas.node_edit = None;
-        self.canvas.node_sel.clear();
-        self.canvas.node_corners.clear();
-        self.canvas.node_drag = crate::app::NodeDrag::None;
+        self.canvas.leave_node_edit();
         self.canvas.pen.clear();
         self.canvas.poly.clear();
         self.ui.step = Step::Design;
@@ -109,11 +106,8 @@ impl App {
             main,
             ..
         } = *ctx;
-        self.canvas.node_edit = None;
+        self.canvas.leave_node_edit();
         self.canvas.drag = super::Drag::None;
-        self.canvas.node_sel.clear();
-        self.canvas.node_corners.clear();
-        self.canvas.node_drag = crate::app::NodeDrag::None;
         self.canvas.pen.clear();
         self.canvas.poly.clear();
         // a tool's plan was made on the Part's own document: it must not be committed on the project's
@@ -121,6 +115,7 @@ impl App {
         let mut session = std::mem::replace(&mut self.doc, main);
         // a drag or a typed value still open (a text field kept the focus) is an edit too: it becomes a step before the count
         session.end_continuous();
+        crate::usage::gestures_ended(session.take_gestures_ended());
         self.doc.follow(&session);
         if session.history().undo_len() != 0 {
             let sub = session.data().clone();

@@ -8,8 +8,8 @@
 //!
 //! The strategy owns its entry (no dressup) and plans exact circles (`oppath::ArcSeg`); how a circle is written (`G2`/`G3` or short
 //! straight cuts) is the emitter's decision from the post's capabilities, never this module's.
-use super::super::geom::nearest_order;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
+use super::super::order::{visit_order, Place};
 use super::super::ToolGeo;
 use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, ResolvedTools, Strategy};
 use crate::i18n::tr_f;
@@ -315,12 +315,14 @@ impl Strategy for Bore {
         };
         let k = input.k;
         let pause = input.resolved()?.common.pause.as_deref();
-        // each hole starts on its helix, at the point towards +X: the nearest start next, from where the tool is
+        // each hole starts on its helix, at the point towards +X
         let starts: Vec<[f64; 2]> = r
             .holes
             .iter()
             .map(|h| [h.c[0] + h.helix_r, h.c[1]])
             .collect();
+        let places: Vec<Place> = starts.iter().map(|&s| Place::point(s)).collect();
+        let route = visit_order(&places, [from[0], from[1]], cancel)?;
         let feed = r.tool.feed;
         let mut b = PathBuilder::new(k, from);
         b.tool(ToolRole::Main, r.sz);
@@ -331,7 +333,7 @@ impl Strategy for Bore {
             &r.geo,
             input.units,
         ));
-        for i in nearest_order(&starts, [from[0], from[1]]) {
+        for i in route {
             if cancel.is_cancelled() {
                 return Err(GenError::Cancelled);
             }

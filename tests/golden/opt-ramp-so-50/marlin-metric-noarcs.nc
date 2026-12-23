@@ -8,7 +8,7 @@
 ; Pauses:                 The program stops 2 times with the spindle off: 'Start the spindle at
 ; 10000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
 ; when you are ready; the spindle starts again by itself.
-; Cutting:                Down to Z -3 mm. 2786 mm of cutting, about 3 min 38 s in all.
+; Cutting:                Down to Z -3 mm. 2774 mm of cutting, about 3 min 36 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)
 ; Stock 200 x 150 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface
@@ -341,9 +341,8 @@ G1 X54.98 Y29 Z-1.478
 G1 X56.456 Y29.067 Z-1.5
 G0 Z5
 G0 X23 Y23
-G0 Z0.5
-G1 Z0 F300
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F300
 ; Pass 2
 G1 F1000
 G1 Y67 Z-1.806
@@ -357,9 +356,8 @@ G1 Y23
 G1 X23
 G0 Z5
 G0 X26 Y26
-G0 Z0.5
-G1 Z0 F300
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F300
 ; Pass 2
 G1 F1000
 G1 Y64 Z-1.797
@@ -373,9 +371,8 @@ G1 Y26
 G1 X26
 G0 Z5
 G0 X29 Y29
-G0 Z0.5
-G1 Z0 F300
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F300
 ; Pass 2
 G1 F1000
 G1 Y61 Z-1.973
@@ -451,9 +448,8 @@ G1 X44.753 Y29
 G1 X29
 G0 Z5
 G0 X32 Y32
-G0 Z0.5
-G1 Z0 F300
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F300
 ; Pass 2
 G1 F1000
 G1 Y58 Z-2.106
@@ -505,9 +501,8 @@ G1 X37.253 Y32
 G1 X32
 G0 Z5
 G0 X65.248 Y29
-G0 Z0.5
-G1 Z0 F300
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F300
 ; Pass 2
 G1 F1000
 G1 X66.191 Y29.645 Z-1.517
@@ -583,9 +578,8 @@ G1 Y29
 G1 X65.248
 G0 Z5
 G0 X72.749 Y32
-G0 Z0.5
-G1 Z0 F300
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F300
 ; Pass 2
 G1 F1000
 G1 X73.726 Y33.449 Z-1.541
@@ -631,9 +625,8 @@ G1 Y32
 G1 X72.749
 G0 Z5
 G0 X56.201 Y32.056
-G0 Z0.5
-G1 Z0 F300
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F300
 ; Pass 2
 G1 F1000
 G1 X57.536 Y32.25 Z-1.525
@@ -767,9 +760,8 @@ G1 X54.965 Y32
 G1 X56.201 Y32.056
 G0 Z5
 G0 X56.456 Y29.067
-G0 Z0.5
-G1 Z0 F300
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F300
 ; Pass 2
 G1 F1000
 G1 X57.459 Y29.19 Z-1.515

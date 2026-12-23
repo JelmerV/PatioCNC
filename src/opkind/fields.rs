@@ -513,7 +513,7 @@ pub(super) const fn fixed_label(s: Setting, kind: OpKind) -> &'static str {
         S::Helix => n_("Helical entry"),
         S::Lead => n_("Lead-in / out"),
         S::Rough => n_("Rough"),
-        S::Finish => n_("Finish"),
+        S::Finish => n_("Finishing"),
         S::FinishLines => n_("Lines"),
         S::HelixAngle | S::HatchAngle => n_("Angle"),
         S::TabCount => n_("Count"),

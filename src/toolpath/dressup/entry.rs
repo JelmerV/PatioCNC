@@ -162,16 +162,23 @@ pub(in crate::toolpath) fn initial_prev_z(
     }
 }
 
-/// Standard rapid-to-safe, move over `start`, rapid to 0.5 mm above stock, and plunge to stock top (and `pz` if below 0).
+/// Standard rapid-to-safe, move over `start`, rapid to 0.5 mm above stock, and plunge to stock top (and `pz` if below 0). Where the
+/// tool has cut this path before (`cleared`, below the top) the rapid goes on down through the air, to 0.5 mm above that floor.
 pub(in crate::toolpath) fn emit_approach(
     b: &mut PathBuilder,
     s: &DressupSettings,
     start: [f64; 2],
     pz: f64,
+    cleared: Option<f64>,
 ) {
     b.rapid(None, None, Some(s.sz), MoveKind::Retract);
     b.rapid(Some(start[0]), Some(start[1]), None, MoveKind::Approach);
     b.pn = 0;
+    if let Some(floor) = cleared.filter(|z| *z < 0.0) {
+        b.rapid(None, None, Some(s.z0 + floor + 0.5), MoveKind::Approach);
+        b.feed(None, None, Some(s.z0 + floor), s.plunge, MoveKind::Plunge);
+        return;
+    }
     b.rapid(None, None, Some(s.z0 + 0.5), MoveKind::Approach);
     b.feed(None, None, Some(s.z0), s.plunge, MoveKind::Plunge);
     if pz < 0.0 {

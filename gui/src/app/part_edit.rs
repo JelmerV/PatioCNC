@@ -28,6 +28,8 @@ pub struct PartEditCtx {
     pub main: Document,
     /// The edit version the editor's document started with: at any other the Part has been edited (or edited and undone).
     opened: u64,
+    /// The Part as the editor opened it, to see what Done has to write back.
+    start: Arc<ProjectData>,
     pub ghosts: Option<(u64, Arc<Vec<LoopData>>)>,
 }
 
@@ -36,8 +38,7 @@ impl PartEditCtx {
     /// Part is refused it stays as it was, as it does on Done.
     pub fn whole_job(&self, session: &Document) -> Cow<'_, ProjectData> {
         let main = self.main.data();
-        // Done writes no Part back without a step either; taken there and back, a turned shape could end up 1/1000 mm away
-        let edited = session.history().undo_len() != 0 || session.in_continuous();
+        let edited = part_edited(&self.start, session.data());
         if !edited && !library_changed(main, session.data()) {
             return Cow::Borrowed(main);
         }
@@ -54,6 +55,22 @@ impl PartEditCtx {
         }
         Cow::Owned(done.data().clone())
     }
+}
+
+/// Whether the editor holds anything Done writes back (`parts::commit_session`). The undo steps do not tell: a change in the tool
+/// library drops the steps that chose a cutter, while their edits stay. An untouched Part is not written: taken there and back, a
+/// turned shape could end up 1/1000 mm away. An operation whose cutter was deleted is no edit: the project moves it itself.
+fn part_edited(start: &ProjectData, now: &ProjectData) -> bool {
+    let ops_edited = || {
+        let mut ops = start.ops.clone();
+        patiocnc_core::toollib::reassign_missing(&mut ops, &now.tools);
+        ops != now.ops
+    };
+    start.loops != now.loops
+        || start.groups != now.groups
+        || start.layers != now.layers
+        || start.active_layer != now.active_layer
+        || (start.ops != now.ops && ops_edited())
 }
 
 fn library_changed(main: &ProjectData, session: &ProjectData) -> bool {
@@ -154,6 +171,7 @@ impl App {
             name,
             main,
             opened: self.doc.edit_ver(),
+            start: self.doc.edit_snapshot(),
             ghosts: None,
         }));
     }
@@ -169,6 +187,7 @@ impl App {
             name,
             main,
             opened,
+            start,
             ..
         } = *ctx;
         self.canvas.leave_node_edit();
@@ -183,7 +202,7 @@ impl App {
         crate::usage::gestures_ended(session.take_gestures_ended());
         self.doc.follow(&session);
         take_library(&mut self.doc, &session);
-        if session.history().undo_len() != 0 {
+        if part_edited(&start, session.data()) {
             let sub = session.data().clone();
             let r = patiocnc_core::commands::parts::commit_session(
                 &mut self.doc,

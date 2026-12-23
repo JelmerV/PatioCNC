@@ -454,3 +454,52 @@ fn a_project_saved_from_the_part_editor_makes_the_whole_job() {
         assert_eq!(files[0].1, program(&read));
     }
 }
+
+/// A change in the tool library takes away the undo steps that brought a cutter: the edits of those steps are still the Part's, in
+/// the program and after Done.
+#[test]
+fn a_part_edit_whose_undo_step_a_library_change_dropped_is_kept() {
+    let (mut a, part) = project_a();
+    a.enter_part_edit(part);
+    a.edit(None, |d| {
+        let mut cutter = d.tools[0].clone();
+        cutter.id = "new".into();
+        cutter.dia = 3.0;
+        d.tools.push(cutter);
+        d.ops[1].p.tool = "new".into();
+        d.ops[1].p.depth = 5.0;
+    });
+    let mut tools = a.doc.data().tools.clone();
+    tools.last_mut().unwrap().dia = 2.0;
+    a.doc.sync_tools(tools, false);
+    assert_eq!(a.doc.history().undo_len(), 0, "the step went");
+    a.tp.state.gen_pending = true;
+    settle(&mut a);
+    let shown = a.tp.state.output.clone().unwrap().program_text();
+    let files = export(&mut a, &temp("step-dropped"));
+    assert_whole(&a, &files);
+    let op = &a.doc.data().ops[1].p;
+    assert_eq!((op.tool.as_str(), op.depth), ("new", 5.0));
+    assert_eq!(shown, files[0].1);
+}
+
+/// Deleting an operation's cutter from the library with an untouched Part open moves the operation, and does not write the Part.
+#[test]
+fn a_cutter_deleted_in_an_untouched_part_editor_does_not_write_the_part() {
+    let (mut a, part) = project_a();
+    a.edit(None, |d| {
+        let mut spare = d.tools[0].clone();
+        spare.id = "spare".into();
+        d.tools.push(spare);
+        d.ops[1].p.tool = "spare".into();
+    });
+    let steps = a.doc.history().undo_len();
+    a.enter_part_edit(part);
+    let mut tools = a.doc.data().tools.clone();
+    tools.pop();
+    let first = tools[0].id.clone();
+    a.doc.sync_tools(tools, false);
+    a.finish_part_edit();
+    assert_eq!(a.doc.data().ops[1].p.tool, first);
+    assert!(a.doc.history().undo_len() <= steps, "no step for the Part");
+}

@@ -1,6 +1,6 @@
 # STEP import of flat parts
 
-**Status: proposal.** Nothing is built. The [decisions](#decisions-for-the-maintainer) need recorded approval before S1 is claimed; the D7 files themselves are needed by S3.
+**Status: approved, S1 and S2 in progress.** The maintainer approved [decisions](#decisions-for-the-maintainer) D1–D6 as recommended on 23 December 2026. The D7 files do not exist yet: they come before S3 is finished, and S1 and S2 use small synthetic fixtures.
 
 Cabinets and furniture are designed as 3D assemblies in SolidWorks or Fusion, and cut as flat panels. Today each panel is exported as a DXF and every pocket and bore depth is typed again. This plan reads the assembly's STEP file, finds the flat parts, and puts them on the stock with their operations at the right depths.
 
@@ -153,6 +153,8 @@ The angle must match within 0.5°: a 90° countersink is not offered a 60° bit,
 
 ## Decisions for the maintainer
 
+**Approved by the maintainer on 23 December 2026: D1–D6, as recommended below.** D7: there are no real STEP files yet; the maintainer supplies them before S3 is finished. Until then the fixtures are small and synthetic, under `tests/data/step/`, with any script that generated them kept beside them.
+
 | | Decision | Recommendation |
 |---|---|---|
 | D1 | Own narrow reader, or a crate | **Own reader in `src/step/`.** `opencascade` (LGPL-2.1) needs a C++ build, against the pure-Rust core and the Flatpak's offline build. `truck-stepio` and `ruststep` (Apache-2.0, last released 2024-09) bring a kernel this plan does not use; their coverage of SolidWorks and Fusion exports was not evaluated. The detection needs face bounds only: a few thousand lines, no new dependency. |
@@ -179,7 +181,7 @@ Tokenizer, entity table (simple and complex instances, typed and untyped paramet
 Base:        <origin/main SHA at claim>
 Scope:       A Part 21 entity reader in src/step/; no geometry, no project or GUI code.
 Owns:        src/step/, tests/step_read.rs and its line in tests/main.rs, the STEP case in tests/hostile.rs, tests/data/step/, the `pub mod step;` line in src/lib.rs; overlap with open PRs: check at claim
-Depends on:  decisions D1–D7 approved (D1 decides this increment)
+Depends on:  decisions D1–D6 approved (23 December 2026; D1 decides this increment)
 Plan:        docs/plans/step-import.md#s1--part-21-reader
 Acceptance:  tests/step_read.rs: every parameter form, comments and line breaks inside entities, forward references, complex entities; truncated, cyclic, oversize and non-UTF-8 input return an error within the limits; a hostile:: case; golden drift: none
 Verify:      shared contract (src/lib.rs is touched)

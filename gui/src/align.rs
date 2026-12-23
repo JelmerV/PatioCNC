@@ -372,83 +372,76 @@ mod tests {
         assert_eq!(boxes(&a), moved);
     }
 
+    fn select(a: &mut App, ids: &[u64]) {
+        let ids = ids.iter().copied().map(ObjectId::from_wire);
+        a.doc.set_selection(ids.collect());
+    }
+
     #[test]
-    fn a_group_is_selected_aligned_and_copied_as_one_thing() {
+    fn a_group_is_aligned_and_copied_as_one_thing() {
         let mut a = app3();
-        a.doc
-            .set_selection([1, 2].into_iter().map(ObjectId::from_wire).collect());
-        a.group_selection();
-        let g = a.doc.data().loops[0].ug;
-        assert!(g.is_some() && a.doc.data().loops[1].ug == g && a.doc.data().loops[2].ug.is_none());
-        // picking one shape of the group takes the other along, and not the loose one
-        assert_eq!(
-            a.text_siblings(ObjectId::from_wire(1)),
-            [1, 2].map(ObjectId::from_wire)
-        );
-        assert_eq!(
-            a.text_siblings(ObjectId::from_wire(3)),
-            [ObjectId::from_wire(3)]
-        );
-        // aligning treats the group as one unit: the two keep their distance
-        a.doc
-            .set_selection([1, 2].into_iter().map(ObjectId::from_wire).collect());
         let gap = boxes(&a)[1][0] - boxes(&a)[0][0];
+        select(&mut a, &[1, 2]);
+        a.group_selection();
+        let d = a.doc.data();
+        assert_eq!((d.loops.len(), d.instances.len()), (1, 1));
+        let first = d.instances[0].id;
+        assert!(a.doc.selection().iter().eq([&first]));
+        assert_eq!(units(&a).len(), 1);
         align_selection(&mut a, false, 0);
+        let cut = patiocnc_core::expand::cutting(a.doc.data());
+        let [one, two] = [1, 2].map(|k| shapes::bbox(&cut.loops[k]).unwrap());
         assert!(
-            (boxes(&a)[1][0] - boxes(&a)[0][0] - gap).abs() < 1e-6,
+            (two[0] - one[0] - gap).abs() < 1e-6,
             "the group moved as a whole"
         );
-        assert_eq!(units(&a).len(), 1);
-        // a copy of the group is a group of its own
         a.duplicate_selection();
-        let copy = a.doc.data().loops[3].ug;
-        assert!(copy.is_some() && copy != g && a.doc.data().loops[4].ug == copy);
-        assert_eq!(a.doc.data().loops[0].ug, g);
-        // grouping a group with another shape merges them into one group
+        assert_eq!(a.doc.data().instances.len(), 2);
+        // a group with another shape is a new group, with the first one in it
         a.doc
-            .set_selection([1, 3].into_iter().map(ObjectId::from_wire).collect());
+            .set_selection([first, ObjectId::from_wire(3)].into_iter().collect());
         a.group_selection();
-        let big = a.doc.data().loops[0].ug;
-        assert!([0, 1, 2].iter().all(|&i| a.doc.data().loops[i].ug == big));
-        assert_eq!(a.doc.selection().len(), 3);
-        assert_eq!(
-            a.doc.data().loops[3].ug,
-            copy,
-            "the other group is untouched"
-        );
-    }
-
-    #[test]
-    fn grouping_undoes_saves_and_ungroups() {
-        let mut a = app3();
-        a.group_selection();
-        assert!(a.sel_in_group() && a.group_is_whole_selection());
-        // saved and read back with the group
-        let json = serde_json::to_string(a.doc.data()).unwrap();
-        let back: patiocnc_core::model::ProjectData = serde_json::from_str(&json).unwrap();
-        assert!(back
-            .loops
+        let d = a.doc.data();
+        assert!(d.loops.is_empty() && d.instances.len() == 2);
+        assert!(d
+            .parts
             .iter()
-            .all(|l| l.ug == a.doc.data().loops[0].ug && l.ug.is_some()));
-        // grouping again changes nothing
-        let before = a.doc.data().loops.clone();
+            .any(|p| p.children.iter().any(|c| c.id == first)));
+    }
+
+    /// Ctrl+G asks nothing for shapes on two layers, and they stay there. Each command is one step to undo.
+    #[test]
+    fn grouping_keeps_the_layers_and_undoes_in_one_step() {
+        let mut a = app3();
+        let lay = a.edit(None, |d| {
+            let lay = d.add_layer("Second");
+            d.loops[1].lay = Some(lay);
+            lay
+        });
+        let start = a.doc.data().loops.clone();
         a.group_selection();
-        assert_eq!(a.doc.data().loops, before);
+        let grouped = a.doc.data().clone();
+        assert!(grouped.loops.is_empty() && grouped.instances.len() == 1);
+        assert_eq!(grouped.parts[0].loops[1].lay, Some(lay));
+        // a group alone is not grouped again, and the window says why
+        a.group_selection();
+        assert!(*a.doc.data() == grouped);
         a.ungroup_selection();
-        assert!(a.doc.data().loops.iter().all(|l| l.ug.is_none()));
-        a.do_undo(); // back to grouped, and the whole group stays selected
-        assert!(a.doc.data().loops.iter().all(|l| l.ug.is_some()));
+        assert_eq!(a.doc.data().loops, start);
+        assert!(a.doc.data().parts.is_empty());
         assert_eq!(a.doc.selection().len(), 3);
-        a.do_undo(); // back to no group
-        assert!(a.doc.data().loops.iter().all(|l| l.ug.is_none()));
+        a.do_undo();
+        assert_eq!(a.doc.data().instances, grouped.instances);
+        a.do_undo();
+        assert_eq!(a.doc.data().loops, start);
     }
 
     #[test]
-    fn a_single_shape_cannot_be_grouped() {
+    fn a_single_shape_is_not_grouped() {
         let mut a = app3();
-        a.doc
-            .set_selection([2].into_iter().map(ObjectId::from_wire).collect());
+        select(&mut a, &[2]);
+        let before = a.doc.data().clone();
         a.group_selection();
-        assert!(a.doc.data().loops.iter().all(|l| l.ug.is_none()));
+        assert!(*a.doc.data() == before);
     }
 }

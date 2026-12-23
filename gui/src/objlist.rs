@@ -1474,7 +1474,7 @@ mod tests {
     }
 
     #[test]
-    fn hiding_a_layer_deselects_the_whole_mixed_group() {
+    fn hiding_a_layer_deselects_a_whole_text_with_a_letter_on_it() {
         let mut d = shapes::blank_project().data;
         d.loops = vec![
             shapes::new_circle([10.0, 10.0], 2.0, None),
@@ -1483,7 +1483,16 @@ mod tests {
         patiocnc_core::ids::normalize(&mut d);
         let id = d.add_layer("Guides");
         d.loops[0].lay = Some(id);
-        d.loops.iter_mut().for_each(|l| l.ug = Some(42));
+        let spec = r#"{"content":"ab","font":"Hack","size":10.0,"spacing":0.0,"align":"Left"}"#;
+        d.groups.push(patiocnc_core::model::ShapeGroup {
+            id: 7,
+            name: "Text: ab".into(),
+            locked: false,
+            linked: None,
+            generated: None,
+            text: Some(serde_json::from_str(spec).unwrap()),
+        });
+        d.loops.iter_mut().for_each(|l| l.grp = Some(7));
         let ctx = egui::Context::default();
         let mut sel = d.loops.iter().map(|l| l.id).collect();
         run(&ctx, &mut d, &mut sel, vec![], 0.1);

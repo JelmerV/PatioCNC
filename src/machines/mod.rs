@@ -455,7 +455,7 @@ mod tests {
     fn an_old_project_without_a_machine_copy_but_with_a_job_dialect_is_old_too() {
         let load = |job: &str, machine: &str| {
             let j = format!(
-                r#"{{"app":"patio-cnc","data":{{"stock":{{"w":100,"h":50,"t":10}},"job":{job}{machine}}}}}"#
+                r#"{{"app":"putia-cnc","data":{{"stock":{{"w":100,"h":50,"t":10}},"job":{job}{machine}}}}}"#
             );
             crate::load_project(&j).unwrap().data
         };
@@ -503,7 +503,7 @@ mod tests {
 
     #[test]
     fn old_tab_note_names_operations_with_index_anchored_tabs_only() {
-        let legacy = r#"{"app":"patio-cnc","data":{"ops":[
+        let legacy = r#"{"app":"putia-cnc","data":{"ops":[
             {"id":1,"name":"","p":{"type":"outside","tabPts":[{"l":0,"u":0.5,"v":0.0}]}},
             {"id":2,"name":"Inner cutout","p":{"type":"inside","tabPts":[{"l":1,"u":0.25,"v":1.0}]}},
             {"id":3,"name":"Modern","p":{"type":"outside","tabPts":[{"s":4,"u":0.5,"v":0.5}]}}
@@ -518,7 +518,7 @@ mod tests {
             "id-anchored tabs are not flagged: {note}"
         );
 
-        let modern = r#"{"app":"patio-cnc","data":{"ops":[
+        let modern = r#"{"app":"putia-cnc","data":{"ops":[
             {"id":1,"name":"Outer","p":{"type":"outside","tabPts":[{"s":1,"u":0.5,"v":0.0}]}}
         ]}}"#;
         assert_eq!(old_tab_note(modern), None);

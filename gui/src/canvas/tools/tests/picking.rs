@@ -289,22 +289,6 @@ fn alt_clicks_step_through_a_text_as_one_thing_under_a_shaking_pointer() {
 }
 
 #[test]
-fn alt_clicks_step_through_a_group_as_one_thing_under_a_shaking_pointer() {
-    let mut r = Rig::new();
-    let a = r.rect([60.0, 60.0], [100.0, 90.0]);
-    let b = r.rect([61.0, 60.0], [100.0, 90.0]);
-    let loose = Selection::from([r.rect([62.0, 60.0], [100.0, 90.0])]);
-    let group = Selection::from([a, b]);
-    (r.app)
-        .edit(None, |d| patiocnc_core::selection::group(d, &group))
-        .expect("a group");
-    assert_eq!(
-        jittered_alt_clicks(&mut r, [60.5, 75.0]),
-        [group.clone(), loose.clone(), group, loose]
-    );
-}
-
-#[test]
 fn alt_clicks_step_through_a_linked_feature_as_one_thing_under_a_shaking_pointer() {
     use shapes::linked::{put, Feature};
     let mut r = Rig::new();

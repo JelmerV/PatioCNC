@@ -298,10 +298,9 @@ fn inspector_keeps_spaces_between_words_typed_in_different_frames() {
         let sel = match kind {
             "instance" => [d.instances[0].id].into_iter().collect(),
             "group" => {
-                for l in &mut d.loops {
-                    l.ug = Some(1);
-                }
-                d.loops.iter().map(|l| l.id).collect()
+                let all = d.loops.iter().map(|l| l.id).collect();
+                let id = patiocnc_core::parts::make_part(d, &all, "Group 1").unwrap();
+                [id].into_iter().collect()
             }
             _ => [d.loops[0].id].into_iter().collect(),
         };
@@ -314,7 +313,7 @@ fn inspector_keeps_spaces_between_words_typed_in_different_frames() {
             rig.settle();
         }
         let d = rig.app.doc.data();
-        let name = if kind == "instance" {
+        let name = if kind != "shape" {
             &d.instances[0].name
         } else {
             &d.loops[0].name

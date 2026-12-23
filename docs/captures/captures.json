@@ -1,0 +1,65 @@
+{
+  "defaults": {
+    "steps": "still",
+    "size": "1876x1077",
+    "theme": "light",
+    "crf": 23,
+    "env": { "PATIOCNC_HIDE": "machine" }
+  },
+  "captures": {
+    "showcase": {
+      "to": "website/showcase.mp4",
+      "poster": "website/showcase-poster.jpg",
+      "captions": "website/showcase.vtt",
+      "project": "docs/captures/sign.project.json",
+      "steps": "showcase",
+      "size": "1600x900",
+      "theme": "dark",
+      "env": { "PATIOCNC_SPEED": "3", "PATIOCNC_HIDE": "step" }
+    },
+    "demo": {
+      "to": "website/demo.mp4",
+      "poster": "website/demo-poster.jpg",
+      "project": "docs/screenshot-projects/sign-mm.project.json",
+      "steps": "demo",
+      "size": "1600x900",
+      "theme": "dark",
+      "env": { "PATIOCNC_STEP": "export", "PATIOCNC_PLAY": "0", "PATIOCNC_SPEED": "4", "PATIOCNC_HIDE": "machine,toolpaths,step" }
+    },
+    "screenshot-2d": {
+      "to": "website/screenshot-2d.png",
+      "project": "docs/screenshot-projects/sign-mm.project.json",
+      "theme": "dark",
+      "env": { "PATIOCNC_STEP": "operations", "PATIOCNC_OP": "3" }
+    },
+    "screenshot-3d": {
+      "to": "website/screenshot-3d.png",
+      "project": "docs/screenshot-projects/sign-in.project.json",
+      "env": { "PATIOCNC_STEP": "export", "PATIOCNC_PLAY": "1.0", "PATIOCNC_FRACTIONS": "1", "PATIOCNC_HIDE": "machine,toolpaths,step" }
+    },
+    "appstream-2d": {
+      "to": "docs/images/appstream-2d.png",
+      "project": "docs/screenshot-projects/sign-mm.project.json",
+      "size": "1600x900",
+      "theme": "dark",
+      "env": { "PATIOCNC_STEP": "operations", "PATIOCNC_OP": "3", "PATIOCNC_HIDE": "" }
+    },
+    "star-map-app": {
+      "to": "website/gallery/star-map-app.png",
+      "project": "website/gallery/star-map.project.json",
+      "set": { "machine": { "id": "large", "name": "Large router", "x": 400, "y": 400, "z": 80, "rapid": 2000, "tsc": 1.2, "post": "builtin:grbl" } },
+      "size": "1600x875",
+      "env": { "PATIOCNC_STEP": "export", "PATIOCNC_PLAY": "1.0", "PATIOCNC_HIDE": "step" }
+    }
+  },
+  "no_thumbnail": ["photo-portrait"],
+  "thumbnail": {
+    "size": "1920x1050",
+    "crop": "thumbnail",
+    "env": {
+      "PATIOCNC_STEP": "export",
+      "PATIOCNC_PLAY": "1.0",
+      "PATIOCNC_HIDE": "left,right,machine,toolpaths,step,checks"
+    }
+  }
+}

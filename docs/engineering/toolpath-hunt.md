@@ -1,7 +1,8 @@
 # Toolpath hunt: unsafe or wrong toolpaths
 
 What a systematic search of the generator found, ranked by danger at the machine, with the settings that trigger each finding.
-Every number was taken on commit `6cac614` (after pull request 301); the audits started on `29a40fe`. Everything here comes from replaying G-code on a
+Every number was taken on commit `6cac614` (after pull request 301); the audits started on `29a40fe`. Main has since changed nothing in the
+generator but where a Flute's paths are worked out. Everything here comes from replaying G-code on a
 computer. Nothing was cut on a machine.
 
 ## How it was found
@@ -81,7 +82,8 @@ an open pull request owns the file or the change is not a plain bug fix; *choice
 
 - **Settings:** Profile inside or Pocket, *Leave on walls* 0.2 mm, *Finishing pass* on automatic and a cutting length of at least the depth (or
   *Finishing pass* full depth). Example: 18 mm stock, 6 mm end mill (pass 3 mm, cutting length 22), a 40 x 40 square and a 6.35 x 40 slot,
-  18 mm deep. A single slot of that width is safe; it takes a wider shape in the same operation. Narrow necks and long points do it too.
+  18 mm deep. A single slot of that width is safe; it takes a wider shape in the same operation. Narrow necks and long points do it too,
+  and so does a round hole that only just fits: 6.05 mm with a 6 mm end mill goes to full depth in one lap.
 - **At the machine:** with 0.2 mm left on each wall the depth passes do not fit in the slot, so nothing is cut there. The finishing pass
   then takes all 18 mm in solid wood. The manual says a finishing pass only takes a thin layer.
 - **App:** no warning.
@@ -180,8 +182,8 @@ an open pull request owns the file or the change is not a plain bug fix; *choice
 
 | No. | What happens | Settings | Status |
 |---|---|---|---|
-| W1 | A part nested in the hole of a part of **another** operation is cut on its inside: a 40 x 24 insert comes out 28 mm wide | two Profile outside operations; *Nest* with *Use the holes in parts* (default on) | open (293) |
-| W2 | An outline drawn twice disappears; a copy 0.001 mm off is cut 3 mm **inside** the part | paste on top, or an import with double lines | open (293), choice |
+| W1 | A part nested in the hole of a part of **another** operation is cut on its inside: a 40 x 24 insert comes out 28 mm wide | two Profile outside operations; *Nest* with *Use the holes in parts* (default on) | open: one operation has to know the holes of another, and `checks.rs` (302, 277) draws the same wrong picture |
+| W2 | An outline drawn twice disappears; a copy 0.001 mm off is cut 3 mm **inside** the part | paste on top, or an import with double lines | choice |
 | W3 | Parts no further apart than the tool are not separated, without a word | gap 6.00 mm, 6 mm tool (6.01 is cut) | choice |
 | W4 | Surfacing leaves a strip 52.8 x 2.8 mm uncut | Pocket, *Surface* on, the default 200 x 150 stock, the 1 inch starter bit at 80 % (any stepover over 50 %) | fix proposed |
 | W5 | The floor of a narrow inlay pocket keeps a ridge up to 2.6 mm high; the plug stands proud. The note says the V-bit cuts all of it | strokes 4 to 6.6 mm wide, 60° bit and 1/8 inch mill | open |
@@ -203,12 +205,12 @@ an open pull request owns the file or the change is not a plain bug fix; *choice
 | No. | What | Status |
 |---|---|---|
 | M1 | False "cuts outside its shape" with corner reliefs or leads, and beside a neighbour's kerf | open (277) |
-| M2 | False "depth exceeds stock thickness" on a V-carve that stays shallow (depth limit 4 mm, 3 mm stock, real cut 1 mm) | open (293) |
+| M2 | False "depth exceeds stock thickness" on a V-carve that stays shallow (depth limit 4 mm, 3 mm stock, real cut 1 mm) | open |
 | M3 | "outside the machine's travel" when the stock is thinner than the V-carve | open |
 | M4 | The header of every GRBL program with a manual tool change has nested brackets, `(At a tool change (!): ...)`: GRBL ends the comment at the first `)` | open (277) |
 | M5 | Marlin's header says "No tool change." and "the spindle starts again by itself" for a program that stops for both | open (277) |
 | M6 | The simulation behind the rapid and shank checks is too coarse for small tools on sheets of 600 x 400 mm and more | open |
-| M7 | A flute's way down is up to 14 % faster than the plunge rate (146 for 133 mm/min) | open (293) |
+| M7 | A flute's way down is up to 14 % faster than the plunge rate (146 for 133 mm/min), from rounding very short moves | open, small |
 | M8 | Chords and rounding put some ramps and spirals 2 to 7 % over the plunge rate | open, small |
 
 ## Choices for the maintainer

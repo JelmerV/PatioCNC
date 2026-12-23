@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { box, DEFAULTS, turn } from '../website/gallery/iris-box/box.mjs';
+import { box, DEFAULTS, plays, turn } from '../website/gallery/iris-box/box.mjs';
 import { files } from '../website/gallery/iris-box/files.mjs';
 import { STEPS } from '../website/gallery/iris-box/project.mjs';
 import { zip } from '../website/gallery/iris-box/zip.mjs';
@@ -98,6 +98,29 @@ test('every outline stays on its sheet and is a real loop', () => {
         for (const [x, y] of c.loops.flat()) assert.ok(x > 6 && y > 6 && x < p.w - 6 && y < p.h - 6, `${JSON.stringify(o)}: ${p.name}, ${c.name}`);
       }
     }
+  }
+});
+
+test('the fit test tries what the box uses', () => {
+  const size = (l, k) => Math.max(...l.map(p => p[k])) - Math.min(...l.map(p => p[k])), near = (a, b, what) => assert.ok(Math.abs(a - b) < 0.002, `${what}: ${a}, not ${b}`);
+  for (const o of [...SIZES, { play: 0.1 }, { play: 0.8, thin: 4 }]) {
+    const b = box(o), what = JSON.stringify(o), cut = name => b.fit.cuts.find(c => c.name === name);
+    const { pin, play } = b.options, tries = plays(play);
+    assert.ok(tries[0] < play && tries[1] === play && tries[2] > play, what);
+    // the middle groove is that of the box, and every groove and slot has its own play
+    near(size(cut('Grooves').loops[1], 1), size(b.groove, 1), what);
+    assert.equal(cut('Grooves').depth, b.z.groove, what);
+    tries.forEach((p, i) => {
+      near(size(cut('Grooves').loops[i], 1), b.runner.w + p, what);
+      near(size(cut('Pin slots').loops[i], 1), pin + p, what);
+    });
+    const seat = p => p.cuts.find(c => c.name.startsWith('Seat')), real = seat(b.parts.find(p => p.id === 'blades'));
+    near(size(seat(b.fit).loops[0], 0), size(real.loops[0], 1), what); // the blades lie turned on their sheet
+    assert.equal(seat(b.fit).depth, real.depth, what);
+    const all = ['Grooves', 'Pin slots', 'Cut out the runners', 'Seat for a runner'].flatMap(n => cut(n).loops);
+    all.forEach((a, i) => all.slice(i + 1).forEach(c => assert.ok(gap(a, c) > 7, `${what}: two shapes ${gap(a, c)} apart`)));
+    for (const [x, y] of all.flat()) assert.ok(x > 6 && y > 6 && x < b.fit.w - 6 && y < b.fit.h - 6, what);
+    assert.ok(b.fit.w <= 300 && b.fit.h <= 200, what);
   }
 });
 

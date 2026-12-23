@@ -22,7 +22,7 @@ When a Rust integration is available, follow the current [document model](../../
 
 For a working example, follow the [organizer recipe](recipes.md#organizer) from [layout and creation](../../../../examples/designer/tray.rs) through [save and reopen](../../../../examples/designer/main.rs) and the [undo and rejection tests](../../../../examples/designer/tests.rs). The example builds one draft with allocated IDs, applies it once, checks the output of `persistence::to_wire` before writing and uses a new directory. Its resize command is specific to the organizer. Use the app or the core for custom components.
 
-Use Document for changes. Do not hand-edit serialized project data or invent IDs. [Gallery source](../../../../examples/gallery.rs) illustrates how designs are composed. Its fixture construction code is separate from the editing workflow. The [existing CLI](../../../../docs/features/export.md) generates G-code from saved projects and checks posts. It does not author designs.
+Use Document to change an existing project. Do not hand-edit its serialized data or invent IDs in it. A [generator](mechanisms.md#projects-made-by-a-script) that writes new projects from scratch may write the format itself, if a test loads its files through the core. [Gallery source](../../../../examples/gallery.rs) illustrates how designs are composed. Its fixture construction code is separate from the editing workflow. The [existing CLI](../../../../docs/features/export.md) generates G-code from saved projects and checks posts. It does not author designs.
 
 ## Keep the design editable
 

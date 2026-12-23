@@ -20,6 +20,12 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: never
   RUST_BACKTRACE: "1"
+  # The tests each crate's two test jobs are split on (nextest filtersets): the `heavy` job runs the tests an expression
+  # selects and the `rest` job runs `not (<the same expression>)`, so between them they always run every test exactly once,
+  # whatever the expression says. Each names about half of its crate's test time: rebalance by editing the expression only
+  # (the summary of the `test` job lists the slowest tests and each job's test time).
+  CORE_HEAVY_TESTS: 'binary(integration) & test(/^(golden|cache)::/)'
+  GUI_HEAVY_TESTS: 'test(/^audit::/)'
 
 jobs:
   changes:
@@ -80,7 +86,9 @@ jobs:
       - run: cargo fmt --all -- --check
 
   linux:
-    # Three runners side by side: the core's tests, the GUI's tests (each built once and run with nextest), and Clippy.
+    # Six runners side by side: five test jobs (built once each and run with nextest) and Clippy. Every test job compiles the
+    # core once with the whole runner (the core's unit tests are a second compile of it, so they have their own job), and
+    # the integration tests and the GUI's tests are each split over two jobs: the tests are bound by processor time.
     name: Linux ${{ matrix.suite }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -88,14 +96,41 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Both test jobs select the whole workspace, so the dependencies get the features they have in the app, and filter
-          # the targets: the core's library, binaries and integration tests here, the GUI's binary below.
-          - suite: core
-            targets: --workspace --lib --bin patio-gcode --bin patio-i18n --test integration --test i18n
-          - suite: gui
+          # The test jobs select the whole workspace, so the dependencies get the features they have in the app, and filter
+          # the targets: the libraries' unit tests, then the core's binaries and integration tests, then the GUI's binary.
+          # `heavy` names the variable above whose expression `select` applies (heavy) or negates (rest). `cache` is the
+          # dependency cache a job restores; the one job with `save_cache` writes it on main.
+          - suite: core-unit
+            cache: core
+            targets: --workspace --lib
+          - suite: core-heavy
+            cache: core
+            targets: --workspace --bin patio-gcode --bin patio-i18n --test integration --test i18n
+            heavy: CORE_HEAVY_TESTS
+            select: heavy
+          - suite: core-rest
+            cache: core
+            save_cache: true
+            targets: --workspace --bin patio-gcode --bin patio-i18n --test integration --test i18n
+            heavy: CORE_HEAVY_TESTS
+            select: rest
+            doctests: true
+          - suite: gui-heavy
+            cache: gui
             targets: --workspace --bin patiocnc
+            heavy: GUI_HEAVY_TESTS
+            select: heavy
+            libraries: true
+          - suite: gui-rest
+            cache: gui
+            save_cache: true
+            targets: --workspace --bin patiocnc
+            heavy: GUI_HEAVY_TESTS
+            select: rest
             libraries: true
           - suite: clippy
+            cache: clippy
+            save_cache: true
             libraries: true
     defaults:
       run:
@@ -118,10 +153,11 @@ jobs:
           tool: cargo-nextest
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: workspace-${{ matrix.suite }}
+          shared-key: workspace-${{ matrix.cache }}
           cache-bin: false
-          # Only main writes the cache; PRs restore main's, so they do not fill the 10 GB limit and evict each other.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # Only main writes the cache; PRs restore main's, so they do not fill the 10 GB limit and evict each other. The
+          # jobs that share a cache build the same dependencies, so one of them saves it.
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.save_cache == true }}
       - name: Prepare diagnostics
         run: |
           diagnostics="$RUNNER_TEMP/workspace-diagnostics"
@@ -144,17 +180,28 @@ jobs:
       - name: Tests
         id: tests
         if: ${{ matrix.targets && !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          HEAVY: ${{ matrix.heavy }}
+          SELECT: ${{ matrix.select }}
         run: |
           status=0
           rm -f target/nextest/ci/junit.xml
-          # --no-tests=fail: a target filter that selects nothing fails instead of passing.
-          cargo nextest run --profile ci --locked ${{ matrix.targets }} --no-fail-fast --no-tests=fail 2>&1 | tee "$DIAGNOSTICS/tests-${{ matrix.suite }}.log" || status=$?
+          # The job's share of its targets' tests: the heavy expression, its negation, or every test (see the top of the file).
+          case $SELECT in
+            heavy) filter=${!HEAVY} ;;
+            rest) filter="not (${!HEAVY})" ;;
+            *) filter="all()" ;;
+          esac
+          echo "nextest filterset: $filter"
+          # --no-tests=fail: a target or test filter that selects nothing fails instead of passing.
+          cargo nextest run --profile ci --locked ${{ matrix.targets }} -E "$filter" --no-fail-fast --no-tests=fail 2>&1 | tee "$DIAGNOSTICS/tests-${{ matrix.suite }}.log" || status=$?
           cp target/nextest/ci/junit.xml "$DIAGNOSTICS/junit-${{ matrix.suite }}.xml" 2>/dev/null || echo "::error::nextest wrote no JUnit file"
           exit "$status"
       - name: Doc tests
         id: doctests
-        # The libraries (core and patio-verify) have doc tests; the GUI is a binary.
-        if: ${{ matrix.suite == 'core' && !cancelled() && steps.build.outcome == 'success' }}
+        # The libraries (core and patio-verify) have doc tests; the GUI is a binary. In the job that has built the core as a
+        # library, which the doc tests link.
+        if: ${{ matrix.doctests && !cancelled() && steps.build.outcome == 'success' }}
         run: cargo test --locked --workspace --doc 2>&1 | tee "$DIAGNOSTICS/doc-tests.log"
       - name: Clippy
         id: clippy
@@ -168,7 +215,7 @@ jobs:
         # Fails the job when the JUnit file (or the core's doc-test log) is missing, unreadable, empty or has a failure.
         run: |
           docs=()
-          if [[ ${{ matrix.suite }} == core ]]; then docs=(--doc-log "$DIAGNOSTICS/doc-tests.log"); fi
+          if [[ "${{ matrix.doctests }}" == true ]]; then docs=(--doc-log "$DIAGNOSTICS/doc-tests.log"); fi
           python3 .github/ci/summarize-tests.py --junit "$DIAGNOSTICS/junit-${{ matrix.suite }}.xml" "${docs[@]}" >> "$GITHUB_STEP_SUMMARY"
       - name: Summarize Clippy
         if: ${{ !cancelled() && matrix.suite == 'clippy' }}
@@ -185,7 +232,7 @@ jobs:
           retention-days: 1
 
   test:
-    # Preserve the existing check name and require formatting and all three Linux jobs.
+    # Preserve the existing check name and require formatting and all six Linux jobs.
     needs: [docs, fmt, linux]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
@@ -209,6 +256,15 @@ jobs:
           pattern: workspace-logs-*
           merge-multiple: true
           path: ${{ runner.temp }}/workspace-diagnostics
+      - name: Summarize all test jobs together
+        if: ${{ !cancelled() }}
+        # The totals over the five test jobs (compare them with main's when the jobs or their split change) and the slowest
+        # tests of the whole run. Fails like the jobs' own summaries when a JUnit file is missing, unreadable or has a failure.
+        run: |
+          junit=()
+          for file in "$RUNNER_TEMP"/workspace-diagnostics/junit-*.xml; do junit+=(--junit "$file"); done
+          python3 .github/ci/summarize-tests.py --title "All test jobs" "${junit[@]}" \
+            --doc-log "$RUNNER_TEMP/workspace-diagnostics/doc-tests.log" >> "$GITHUB_STEP_SUMMARY"
       - name: Report committed golden-file changes
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         env:
@@ -240,7 +296,7 @@ jobs:
           fi
           # `needs.linux.result` is success only when every matrix job succeeded; failure, cancelled and skipped all fail here.
           if [[ $LINUX_RESULT != success ]]; then
-            echo "::error::Linux core, GUI or Clippy checks concluded with $LINUX_RESULT. See the Linux jobs for details."
+            echo "::error::the Linux test or Clippy jobs concluded with $LINUX_RESULT. See the Linux jobs for details."
             exit 1
           fi
           if [[ $SCRIPTS_OUTCOME != success ]]; then

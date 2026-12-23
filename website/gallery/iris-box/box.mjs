@@ -155,8 +155,12 @@ function parts(b) {
   return [base, wall, track, ring, cover, bladeSheet(b, cut)];
 }
 
-/** The plays of the fit test: the one asked for, with one tighter and one looser. */
-export const plays = play => [Math.max(0.05, play - 0.15), play, play + 0.15].map(r3);
+/** The plays of the fit test, from tight to loose: the one asked for, with one tighter and one looser. Near a limit of the play both
+ *  others lie on the same side, because the box must accept every play the test can recommend. */
+export const plays = play => {
+  const step = 0.15, [lo, hi] = LIMITS.play, first = play - step < lo ? 0 : play + step > hi ? -2 : -1;
+  return [0, 1, 2].map(i => r3(play + (first + i) * step));
+};
 
 /** A scrap to try before the good wood: a groove and a pin slot for each play, marked with one, two and three dots, a seat with its
  *  pin hole, and two runners. The cutters and the depths are those of the real parts. */

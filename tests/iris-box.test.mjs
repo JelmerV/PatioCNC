@@ -106,9 +106,9 @@ test('the fit test tries what the box uses', () => {
   for (const o of [...SIZES, { play: 0.1 }, { play: 0.8, thin: 4 }]) {
     const b = box(o), what = JSON.stringify(o), cut = name => b.fit.cuts.find(c => c.name === name);
     const { pin, play } = b.options, tries = plays(play);
-    assert.ok(tries[0] < play && tries[1] === play && tries[2] > play, what);
-    // the middle groove is that of the box, and every groove and slot has its own play
-    near(size(cut('Grooves').loops[1], 1), size(b.groove, 1), what);
+    assert.ok(tries.length === 3 && tries[0] < tries[1] && tries[1] < tries[2] && tries.includes(play), what);
+    // one groove is that of the box, and every groove and slot has its own play
+    near(size(cut('Grooves').loops[tries.indexOf(play)], 1), size(b.groove, 1), what);
     assert.equal(cut('Grooves').depth, b.z.groove, what);
     tries.forEach((p, i) => {
       near(size(cut('Grooves').loops[i], 1), b.runner.w + p, what);
@@ -121,6 +121,17 @@ test('the fit test tries what the box uses', () => {
     all.forEach((a, i) => all.slice(i + 1).forEach(c => assert.ok(gap(a, c) > 7, `${what}: two shapes ${gap(a, c)} apart`)));
     for (const [x, y] of all.flat()) assert.ok(x > 6 && y > 6 && x < b.fit.w - 6 && y < b.fit.h - 6, what);
     assert.ok(b.fit.w <= 300 && b.fit.h <= 200, what);
+  }
+});
+
+test('the box accepts every play the fit test can recommend', () => {
+  assert.deepEqual(plays(0.3), [0.15, 0.3, 0.45]);
+  assert.deepEqual(plays(0.1), [0.1, 0.25, 0.4]);
+  assert.deepEqual(plays(0.8), [0.5, 0.65, 0.8]);
+  for (let i = 10; i <= 80; i++) {
+    const tries = plays(i / 100);
+    assert.ok(tries.includes(i / 100), `${i / 100}: ${tries}`);
+    for (const play of tries) assert.equal(box({ play }).options.play, play);
   }
 });
 

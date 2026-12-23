@@ -74,12 +74,12 @@ function notes(b, part) {
 }
 
 function fitNotes(b) {
-  const p = b.fit, o = b.options, [tight, asked, loose] = plays(o.play);
+  const p = b.fit, o = b.options, [one, two, three] = plays(o.play);
   return [
     'IRIS BOX: FIT TEST (cut this first)',
     `A scrap of ${p.w} x ${p.h} x ${p.t} mm that shows which play suits your wood, your cutters and your ${o.pin} mm rod. Use the thin wood of the box and the cutters you will use for the box.`,
     '', 'What is on it',
-    `- Three grooves for a runner and three slots for a pin. One dot: ${tight} mm play. Two dots: ${asked} mm. Three dots: ${loose} mm.`,
+    `- Three grooves for a runner and three slots for a pin. One dot: ${one} mm play. Two dots: ${two} mm. Three dots: ${three} mm.`,
     '- At the top a seat with a pin hole, as in a blade, and two runners.',
     '', 'What to try',
     '1. Sand off the tabs of the runners and wax one of them.',

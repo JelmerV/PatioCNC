@@ -1,6 +1,6 @@
 # LightBurn-style layers, unified nested groups and canvas interaction
 
-Approved design direction (maintainer decisions G1–G8 recorded 2026-12-18, G9–G14 on 2026-12-22, [G15–G18](groups-and-layers-decisions.md) on 2026-12-23). The sprint is [authorized](#before-the-sprint-starts) on `sprint/groups-and-layers` (22 December 2026); task PRs show execution state.
+Approved design direction (maintainer decisions G1–G8 recorded 2026-12-18, G9–G14 on 2026-12-22, [G15–G19](groups-and-layers-decisions.md) on 2026-12-23). The sprint is [authorized](#before-the-sprint-starts) on `sprint/groups-and-layers` (22 December 2026); task PRs show execution state.
 
 PatioCNC currently splits geometry grouping across three overlapping mechanisms — single-layer User Groups (`LoopData.ug`), multi-layer linked Parts (`PartDef`/`PartInstance`), and ungrouped vector import buckets (`ShapeGroup` in the *Imported* sidebar section) — while the Objects list nests shapes inside layer folders. That forces cross-layer grouping through a modal that moves shapes onto one layer, prevents adding loose shapes into a Part, blocks picking a Part surrounded by a loose closed outline, and leaves imported vectors in a separate sidebar bucket. In addition, top warning panels mount and unmount during edits, resizing the canvas vertically.
 
@@ -216,7 +216,7 @@ It lands as three PRs:
 
 - **GL4a-1:** features and generated sets in groups (G13), and old groups that hold a whole one convert.
 - **GL4a-2:** the group commands, duplicates, resizing, `fit_to_stock` and arrays of groups.
-- **GL4a-3:** recursive box selection, `select_layer`, operation assignment and imports as one group.
+- **GL4a-3:** the group mark ([G19](groups-and-layers-decisions.md)), recursive box selection, `select_layer`, operation assignment and imports as one group.
 
 ```text
 Target:      sprint/groups-and-layers

@@ -70,31 +70,13 @@ Checked against `origin/main` (`01a5ea8`, which holds #226) on 2026-12-22: every
 
 ### 1. Data model (`src/model.rs`)
 
-Add nested child instances to `PartDef` without breaking existing JSON keys:
-
-```rust
-pub struct PartDef {
-    #[serde(default, skip_serializing_if = "ObjectId::is_none")]
-    pub id: ObjectId,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub loops: Vec<LoopData>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub groups: Vec<ShapeGroup>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tabs: Vec<PartTabPt>,
-    /// Nested child group instances, in this group's local coordinates.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub children: Vec<PartInstance>,
-}
-```
+`PartDef.children: Vec<PartInstance>` (JSON `children`, omitted when empty) holds nested instances in the group's local coordinates.
 
 Invariants enforced by `ids::normalize`, `shapes::repair_refs` and `Document::edit`:
 
 - **Single ID space:** `ids::all_ids` and `ids::normalize` include `PartDef.children` instance IDs alongside top-level `d.instances`. Every shape, group definition and instance (top-level or nested) has a unique `ObjectId` below `EXPANDED_ID`.
-- **Acyclic DAG with bounded depth:** No `PartDef` may reference itself directly or transitively through `children`, and nesting depth never exceeds `MAX_GROUP_DEPTH = 64`. `shapes::repair_refs` breaks any cyclic or dangling child reference on load (fail-safe against hostile/hand-edited files), and commands refuse cyclic reparenting.
-- **Bounded expansion:** a depth limit alone does not bound a shared DAG (64 levels with two references each expand to 2^64 shapes), so a load also bounds the number of expanded placements and shapes, and the commands refuse an edit that would pass that bound.
+- **Bounded expansion (`src/nesting.rs`):** definitions form a DAG, and `nesting::check` refuses one that names a missing definition, contains itself, is deeper than `MAX_GROUP_DEPTH = 64`, places a child beyond 10^9 mm, or places more than 200,000 groups, 500,000 shapes or 25,000,000 points (array cells counted). Depth alone does not bound the work: 64 levels with two references each are 2^64 shapes. The count is one pass over the definitions, without recursion. Projects without `children` have no new limit.
+  - A load takes out missing and circular references and says so (groups only they reached are put mid-stock, not cut); past a limit it refuses the file. `Document` refuses an edit whose result fails, and so does generation (`linked::check_cutting`), as the expansion then leaves the children out.
 - **Reference count defines linking:** `parts::ref_count(d, part_id)` counts every `PartInstance` referencing `part_id` across `d.instances` and all `p.children`, plus array multiplicity (`arr.is_some()`). A group with `ref_count == 1` is unlinked; `ref_count >= 2` is linked. Deleting or ungrouping the last instance of a `PartDef` removes the `PartDef`.
 - **Native curves preserved:** Grouping, ungrouping, moving, turning, mirroring, duplicating and reparenting keep a shape's native geometry (`cv`) and its bound (`ce`) under the rules of #226; they never turn a curve into a polyline. Resizing transforms the native geometry, not the derived points. Everything that walks shapes for native geometry (`has_native`, `points_cost`) keeps seeing the shapes of nested groups.
 - **Features and their sources stay together (G13):** `group`, `add_to_group`, `remove_from_group`, `ungroup` and duplicate commands take a feature's result and all its sources, or a whole generated set, or refuse. Refreshing a feature reads and writes only the `PartDef` that holds it. A linked copy of a group with an inlay is refused, as `parts::inlay_refused` already requires one placement.
@@ -105,12 +87,15 @@ Invariants enforced by `ids::normalize`, `shapes::repair_refs` and `Document::ed
 A rigid placement `T = (x, y, rot_deg, mirror)` maps local point `p` to world point:
 `T(p) = (x, y) + R(rot_deg) * M(mirror) * p`, where `M(true)` flips X (`-p.x`).
 
-Composing parent `P = (px, py, prot, pmir)` with child `C = (cx, cy, crot, cmir)`:
-- `mirror = pmir ^ cmir`
-- `rot_deg = canonical_rot(if pmir { prot - crot } else { prot + crot })`
-- `[x, y] = to_world(P, [cx, cy])`
+Composing `P` with its child `C` (`nesting::compose`): `mirror` is the XOR, `rot_deg` is `prot + crot` (`prot - crot` under a mirrored parent), and the origin is `to_world(P, C)`.
 
-Because `M` is involutive and `R(a) * M = M * R(-a)`, the composed placement is exact and single-encoding (same canonical representation as `PartInstance`). `expand::for_cutting` and `expand::for_display` walk `d.instances` recursively through `part.children`, composing transforms, propagating `skip` (if any ancestor is skipped, descendants are skipped) and `hide` (if any ancestor is hidden, descendants are hidden on canvas while still cut), and resolving `PartTabPt` at each definition level. Mirror parity reverses closed loop winding once when the composed `mirror` is true, preserving climb/conventional direction.
+Placements are composed in f64 from the outside in, and `parts::shape_world` rounds the points to 1/1000 mm once, with the composed placement. Cutting, display, picking, boxes and Break into shapes all walk `nesting::Defs::levels` (a group's own shapes, then its children in order), so they agree exactly. `skip`, `hide` and `lock` hold for everything inside. Tabs are resolved at the level that holds them, and winding is reversed once when the composed `mirror` is true.
+
+Expanded ids: a shape directly in a top-level instance keeps the id it always had; deeper, the instance id in the formula is replaced by a key of the path of instances. `ShapeRef.instance` is the top-level instance, `ShapeRef.within` the innermost.
+
+**Cutting order (G14).** `ProjectData.cut_order`, omitted when empty, is a list of ids: a loose shape is a mark, and the grouped shapes and instances named after it are cut after it; `0` marks where array copies are cut. Unnamed things, and linked and array copies, keep the default order. Full rules: `src/cut_order.rs`. Commands that group, nest, reparent or ungroup call `explicit` before and `record` after.
+
+The order is not enough for an identical program: start points and tabs are measured again on a placed shape, and an error of 1e-14 mm can flip a last digit. `parts::make_part` stores the values that come out exactly (`parts::exact`).
 
 ### 3. Legacy compatibility (`docs/legacy.md`, `src/persistence/`)
 
@@ -118,12 +103,11 @@ Add one compatibility rule, **`compat(L-PROJ-05)`**, in `persistence::compat` (r
 
 - **Legacy `LoopData.ug`:** Each distinct `ug` id on `d.loops` is migrated into a 1-instance `PartDef` + `PartInstance` at its joint bbox centre, preserving each shape's `id`, `lay`, `ops`, `name`, `hide`, `lock`, and converting its manual tabs to `PartTabPt`, then clearing `l.ug`. A group whose shapes include a feature without all its sources is not migrated; its shapes stay loose and the load report says so. `LoopData.ug` stays deserializable for `compat(L-PROJ-05)` and is never written by new saves (`skip_serializing_if = "Option::is_none"`).
 - **Legacy bare import `ShapeGroup`s** (`text.is_none() && linked.is_none() && generated.is_none()`): Dropped on load (`l.grp = None` on referencing loops) while keeping the shapes' exact positions, layers, ops and locked state (`l.lock |= g.locked`), so previously saved projects cut identically without re-appearing in an *Imported* bucket.
-- **Cutting order (G14):** `expand` appends instance shapes after the loose ones. Measured on 2026-12-22, that leaves every 2D fixture and `slow_inlay.json` unchanged, but it changes an Online program on every tested grouping and Drill, Draw and Flute programs when distances tie, because those strategies read project order (before #281, see [open PRs](#active-branches-pr-overlap-and-existing-owners)). So migrating a `ug` group and a new `Ctrl+G` record the shapes' place in the order, and `expand::for_cutting` puts them back there.
-  - A project without the key, or a placement the key does not name, expands as today, so existing Parts, linked copies and array copies keep their order.
-  - `d.loops` stays the authority for the order of loose shapes; the key only places grouped shapes among them. It survives deleting, adding and reordering other shapes, is repaired on load (unknown and duplicate ids dropped) and takes part in undo, change detection, cache keys and memory accounting.
+- **Cutting order (G14):** `expand` appends instance shapes after the loose ones. That changes an Online program on every tested grouping, and Drill, Draw and Flute programs when distances tie, because those strategies read project order (measured before #281, see [open PRs](#active-branches-pr-overlap-and-existing-owners)). So migrating a `ug` group and a new `Ctrl+G` record the shapes' place in the order (contract 2).
+  - The key survives deleting, adding and reordering other shapes, is repaired on load (unknown and duplicate ids dropped) and takes part in undo, change detection and memory accounting.
   - Ungrouping puts the shapes back at that place in `d.loops`, so group then ungroup is the original project order.
-  - GL3 compares the program of every fixture with `ug` groups, and of tie-prone grids for every operation kind, before and after migration, byte for byte. GL4a does the same for grouping, nesting, reparenting and ungrouping. If a program differs, stop and return to the maintainer; never regenerate a golden for it.
-- **Format 4 (G11):** `CURRENT_VERSION` (today an alias of `native::NATIVE_VERSION`, 3) becomes 4 while `NATIVE_VERSION` stays 3. `model::native::format_version` (save) and `written_version` (`save_project`, recovery), which every writer uses, also look for a non-empty `children`. A file with `children` that says `v < 4` is refused, like native geometry below 3. Files with `v <= 3` still load through `compat`, and a project without nested groups is written in the same version as before.
+  - GL3 compares the program of every fixture with `ug` groups, and of tie-prone grids for every operation kind, before and after migration, byte for byte. GL4a does the same for grouping, nesting, reparenting and ungrouping. If a program differs, stop and return to the maintainer.
+- **Format 4 (G11):** `CURRENT_VERSION` is 4 and `NATIVE_VERSION` stays 3. `native::format_version` and `written_version`, which every writer uses, write 4 only with a non-empty `children`. A file with `children` below 4 is refused, like native geometry below 3.
 
 ### 4. Selection within a closed loop (`src/shapes/query.rs`, `src/document/mod.rs`, `src/parts.rs`, `src/selection.rs`, `gui/src/canvas/tools/select.rs`)
 
@@ -226,6 +210,8 @@ Evidence:    <to be filled on completion>
 ### GL3: Nested group model, recursive expansion and import migration
 
 Extend `PartDef` with `children: Vec<PartInstance>`, enforce DAG/depth invariants, make expansion and ID/reference normalization recursive, add project format 4 for nested groups, and add `compat(L-PROJ-05)` for legacy `ug` groups and bare import `ShapeGroup`s.
+
+Split in two PRs: **GL3a** is everything but `compat(L-PROJ-05)`; **GL3b** adds that rule. GL3b leaves a group loose, with a note, when the shapes `expand::cutting` gives would change (a member that is an original of a live array, for example).
 
 ```text
 Target:      sprint/groups-and-layers

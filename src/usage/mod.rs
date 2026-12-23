@@ -307,6 +307,7 @@ pub fn edit_error_code(e: &crate::document::edit::EditError) -> Code {
         E::InvalidReference(_) => "InvalidReference",
         E::InvalidShapeCounter => "InvalidShapeCounter",
         E::FollowUp(_) => "FollowUp",
+        E::Nesting(_) => "Nesting",
         E::TooManyCurvePoints => "TooManyCurvePoints",
     })
 }

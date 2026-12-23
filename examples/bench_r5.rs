@@ -285,6 +285,7 @@ fn build_large_parts_array_project() -> ProjectData {
         loops: part_loops,
         groups: vec![],
         tabs: vec![],
+        children: vec![],
     });
     for idx in 0..100usize {
         let col = idx % 10;

@@ -82,6 +82,7 @@ pub fn repair_refs(d: &mut ProjectData) {
     crate::arrays::prune(d);
     repair_layer_refs(d);
     crate::model::generated::repair(d);
+    crate::cut_order::tidy(d);
 }
 
 /// Layer references point at layers that exist: a shape (top-level or in a Part) on a layer that is gone is on the first layer, an

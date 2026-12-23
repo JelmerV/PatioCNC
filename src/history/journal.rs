@@ -561,6 +561,10 @@ pub(crate) fn prune_selection(data: &ProjectData, selection: &mut Selection) {
         let mut live = crate::ids::all_ids(data);
         for part in &data.parts {
             live.remove(&part.id);
+            // an instance nested in a Part is selected with the one on the drawing
+            part.children.iter().for_each(|c| {
+                live.remove(&c.id);
+            });
         }
         selection.retain(|id| live.contains(id));
     }

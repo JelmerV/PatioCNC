@@ -103,6 +103,10 @@ pub struct ProjectData {
     pub parts: Vec<PartDef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instances: Vec<PartInstance>,
+    /// Where grouped shapes are cut among the loose ones (`cut_order`), when that is not after them; empty = the default order.
+    /// `loops` alone decides the order of the loose shapes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut_order: Vec<ObjectId>,
     /// The last shape id handed out (`ids::fresh`); it only grows, like `oid` for operations. Undo never lowers it, and ids are
     /// never reused. Never reaches `ids::EXPANDED_ID`, which expansion reserves for synthetic shapes.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
@@ -407,6 +411,10 @@ pub struct PartDef {
     /// Manual holding tabs anchored to shapes of this part.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabs: Vec<PartTabPt>,
+    /// Groups inside this one, placed in its local coordinates (`nesting`). Their `arr` means nothing: only a top-level instance
+    /// is an original of a live array.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<PartInstance>,
 }
 
 /// A manual holding tab on a shape of a `PartDef`: a local position, so it turns and mirrors with every instance exactly (a bounding

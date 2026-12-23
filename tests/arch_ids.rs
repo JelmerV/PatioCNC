@@ -328,6 +328,7 @@ fn expansion_provenance_maps_every_synthetic_shape_back_to_its_source() {
                 ShapeRef {
                     shape: l.id,
                     instance: None,
+                    within: None,
                     cell: None,
                     skipped: false
                 }

@@ -36,7 +36,9 @@ Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` 
 | `pick` | What is under a point of the drawing: the nearest visible outline over loose shapes and placed Parts (`edge`), the inside of what is selected (`target`), everything there (`stack`), stepping through it by unit (`next_in_stack`). |
 | `expand` | The one expansion of arrays, Parts and layer operations: `for_cutting` for everything that cuts, `for_display` for the canvas. |
 | `shapes/` | Shape construction, queries and hit-testing, edits/transforms/tabs, operation defaults and membership (`add_operation`). |
-| `arrays`, `parts` | Live grid arrays; linked Parts and their instances, transforms and in-place edit session. |
+| `arrays`, `parts` | Live grid arrays; linked Parts and their instances, transforms and in-place edit session (`parts::features`: what the Operations step does with their shapes). |
+| `nesting` | Groups inside groups: composed placements, the bounds of an expansion, and repair of broken references. |
+| `cut_order` | The optional key that keeps grouped shapes at their place in the cutting order. |
 | `deps` | What deleting shapes or instances takes from each operation. |
 | `workflow` | The three steps (Design, Operations, Export) and what each allows. |
 | `opkind` | Operation kinds and the settings table the operation card reads; `opkind::fields` maps every project-file key of an operation to its owner and setting (a new `OpParams` field needs a row there) and gives each setting its field kind (`Setting::field_kind`); `opkind::edit` reads and writes one setting as a checked `FieldValue`, with the card's follow-ups; `opkind::section` places each setting in one section of the operation inspector. |

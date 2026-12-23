@@ -3,16 +3,22 @@
 //! arrayed or mirrored instance carries its operations, tabs and start points along.
 //!
 //! The placement rules (one encoding per placement, winding, start points, shape metadata) live here, and so do the edits that
-//! make, copy, mirror, detach and break Parts. Every edit is a pure function of the project, run through `Document::edit`.
+//! make, copy, mirror, detach and break Parts; a Part can hold others (`nesting`). What the Operations step does with a Part's shapes
+//! is in `features`. Every edit is a pure function of the project, run through `Document::edit`.
 use crate::curve::Affine;
 use crate::i18n::tr_f;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, TabPt};
+use crate::nesting::{self, Defs};
 use crate::opkind::OpKind;
 pub use crate::pick::{pick_feature, pick_instance};
 use crate::selection::Selection;
 use crate::shapes::{self, S};
 use std::collections::{BTreeSet, HashMap, HashSet};
+
+mod exact;
+mod features;
+pub use features::*;
 
 fn to_i(v: f64) -> i64 {
     (v * S).round() as i64
@@ -142,9 +148,33 @@ pub fn instance(d: &ProjectData, id: ObjectId) -> Option<&PartInstance> {
     d.instances.iter().find(|i| i.id == id)
 }
 
-/// The bounding box (mm) of an instance's shapes on the stock.
+/// The bounding box (mm) of an instance's shapes on the stock, those of the groups nested in it included.
 pub fn part_bbox(d: &ProjectData, inst: &PartInstance) -> Option<[f64; 4]> {
     let p = part_of(d, inst)?;
+    if p.children.is_empty() {
+        return level_bbox(p, inst);
+    }
+    nested_bbox(&Defs::new(d), inst)
+}
+
+fn nested_bbox(defs: &Defs, inst: &PartInstance) -> Option<[f64; 4]> {
+    defs.levels(inst)
+        .iter()
+        .filter_map(|l| level_bbox(l.part, &l.place))
+        .reduce(join)
+}
+
+fn join(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
+    [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[2].max(b[2]),
+        a[3].max(b[3]),
+    ]
+}
+
+/// The bounding box of a Part's own shapes as `inst` places them.
+fn level_bbox(p: &PartDef, inst: &PartInstance) -> Option<[f64; 4]> {
     let (s, c) = inst.rot_deg.to_radians().sin_cos();
     let mut any = false;
     let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
@@ -180,31 +210,29 @@ pub fn part_bbox(d: &ProjectData, inst: &PartInstance) -> Option<[f64; 4]> {
 }
 
 fn bbox_of_instances(d: &ProjectData, ids: &Selection) -> Option<[f64; 4]> {
+    let defs = Defs::new(d);
     d.instances
         .iter()
         .filter(|i| ids.contains(&i.id))
-        .filter_map(|i| part_bbox(d, i))
-        .reduce(|a, b| {
-            [
-                a[0].min(b[0]),
-                a[1].min(b[1]),
-                a[2].max(b[2]),
-                a[3].max(b[3]),
-            ]
-        })
+        .filter_map(|i| nested_bbox(&defs, i))
+        .reduce(join)
 }
 
-/// The instances of each Part that are cut (not skipped).
-fn cut_instances(d: &ProjectData, part: ObjectId) -> usize {
-    d.instances
-        .iter()
-        .filter(|i| i.part == part && !i.skip)
-        .count()
+/// How many times each Part is cut: its instances that are not skipped, nested ones once per place they appear.
+fn cut_counts(d: &ProjectData) -> HashMap<ObjectId, usize> {
+    nesting::placed_counts(d, |i| !i.skip)
+}
+
+/// The Parts of which at least one placement is cut.
+pub fn cut_parts(d: &ProjectData) -> HashSet<ObjectId> {
+    cut_counts(d).into_keys().collect()
 }
 
 /// Make Part: moves the shapes `sel` (and the text or import groups they use) into a new Part centred at their joint bounding box
-/// centre (rounded to 1/1000 mm, so the move is exact), places one instance there, and returns the instance's id. The shapes keep
-/// their ids and operations; their manual tabs become the Part's tabs. Nothing happens when the selection is empty or locked.
+/// centre (rounded to 1/1000 mm, so the move is exact; in the rare case a start point cannot be kept exactly from there, at the
+/// drawing's origin), places one instance there, and returns the instance's id. The shapes keep
+/// their ids and operations; their manual tabs become the Part's tabs. Start points and tabs stay where they were to the last bit
+/// (`exact`), so the program does too. Nothing happens when the selection is empty or locked.
 pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<ObjectId> {
     if crate::why::make_part(d, sel).is_some() {
         return None;
@@ -219,12 +247,14 @@ pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<Obj
     let moved: BTreeSet<ObjectId> = pos.iter().map(|&i| d.loops[i].id).collect();
     // the manual tabs on the shapes go into the Part, at their place relative to its origin
     let mut tabs = Vec::new();
+    let mut tabs_at = Vec::new();
     for o in d.ops.iter_mut() {
         let Some(v) = o.p.tab_pts.as_mut() else {
             continue;
         };
         for t in v.iter().filter(|t| moved.contains(&t.s)) {
-            if let Some((p, _)) = shapes::tab_resolve(&d.loops, o.id, t) {
+            if let Some((p, along)) = shapes::tab_resolve(&d.loops, o.id, t) {
+                tabs_at.push((p, along));
                 tabs.push(PartTabPt {
                     op: o.id,
                     s: t.s,
@@ -240,6 +270,9 @@ pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<Obj
         loops.push(d.loops.remove(i));
     }
     loops.reverse();
+    let starts: Vec<Option<[f64; 2]>> = (loops.iter())
+        .map(|l| l.start.and_then(|f| shapes::point_at_fraction(l, f)))
+        .collect();
     for l in loops.iter_mut() {
         l.arr = None;
         // a native shape (CV2a) moves by its contour, or it would lose it (`ci` is on the µm grid, so this is exact)
@@ -276,6 +309,7 @@ pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<Obj
         loops,
         groups,
         tabs,
+        children: vec![],
     });
     let part = crate::ids::fresh(d);
     if let Some(p) = d.parts.last_mut() {
@@ -291,6 +325,25 @@ pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<Obj
     let inst = crate::ids::fresh(d);
     if let Some(i) = d.instances.last_mut() {
         i.id = inst;
+    }
+    if let (Some(i), Some(p)) = (d.instances.last_mut(), d.parts.last_mut()) {
+        if !exact::settle(i, p, &starts, &tabs_at) {
+            // the drawing's own origin adds nothing to round
+            (i.x, i.y) = (0.0, 0.0);
+            for l in &mut p.loops {
+                shapes::translate(l, c[0], c[1]);
+            }
+            for (t, (at, _)) in p.tabs.iter_mut().zip(&tabs_at) {
+                (t.x, t.y) = (at[0], at[1]);
+            }
+            for q in (p.groups.iter_mut())
+                .filter_map(|g| g.text.as_mut())
+                .flat_map(|t| &mut t.path)
+            {
+                *q = [q[0] + c[0], q[1] + c[1]];
+            }
+            exact::settle(i, p, &starts, &tabs_at);
+        }
     }
     crate::arrays::prune(d);
     Some(inst)
@@ -376,7 +429,7 @@ pub fn mirror_copy_instances(
 }
 
 /// Make unique: a copy of the Part of the instances `ids` (new ids for it and its shapes, named "<name> (copy)"), which those
-/// instances then place. Operations stay attached. Returns the new Part's id; nothing happens when the instances place different
+/// instances then place. Groups nested in it stay linked copies of theirs. Operations and the cutting order stay. Returns the new Part's id; nothing happens when the instances place different
 /// Parts or none.
 pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
     let parts: BTreeSet<ObjectId> = d
@@ -389,6 +442,9 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
         return None;
     }
     let old = *parts.iter().next()?;
+    // the cutting order names what the oldest placement cuts: when that one gets the copy, the names go along
+    let named = !d.cut_order.is_empty()
+        && crate::cut_order::oldest_placement(d, old).is_some_and(|i| ids.contains(&i));
     let mut p = d.parts.iter().find(|p| p.id == old)?.clone();
     p.name = tr_f("{name} (copy)", &[("name", &p.name)]);
     p.id = ObjectId::NONE;
@@ -416,23 +472,90 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
             }
         }
     }
+    if named {
+        for entry in &mut d.cut_order {
+            if let Some(new) = map.get(entry) {
+                *entry = *new;
+            }
+        }
+    }
+    // the nested instances get ids of their own in the copy, or in the old Part when the copy keeps the cutting order's names
+    let renew = if named { old } else { id };
+    for k in 0..d.parts.len() {
+        if d.parts[k].id != renew {
+            continue;
+        }
+        for c in 0..d.parts[k].children.len() {
+            d.parts[k].children[c].id = ObjectId::NONE;
+            let new = crate::ids::fresh(d);
+            d.parts[k].children[c].id = new;
+        }
+    }
     for i in d.instances.iter_mut().filter(|i| ids.contains(&i.id)) {
         i.part = id;
     }
     Some(id)
 }
 
-/// Break into shapes: replaces instance `id` with its placed shapes as top-level shapes of their own (fresh ids), turns its Part's
-/// active manual tabs into tabs on them, and copies the Part's groups with fresh ids (a text on a mirrored instance becomes plain
-/// outlines, since its letters read backwards; on an unmirrored one its path moves with it). A Part left without instances goes.
-/// Returns the new shapes' ids.
+/// Break into shapes: replaces instance `id` with its placed shapes, those of the groups nested in it included, as top-level shapes
+/// of their own (fresh ids), turns the active manual tabs into tabs on them, and copies the groups with fresh ids (a text on a
+/// mirrored instance becomes plain outlines, since its letters read backwards; on an unmirrored one its path moves with it). The
+/// shapes take the instance's place in the cutting order. A nested group that is not cut (`skip`) stays one, placed on its own: a
+/// loose shape cannot be left out of the cut. A Part left without instances goes. Returns the new shapes' ids.
 pub fn break_into_shapes(d: &mut ProjectData, id: ObjectId) -> Vec<ObjectId> {
-    let Some(inst) = instance(d, id).cloned() else {
+    let Some(top) = instance(d, id) else {
         return vec![];
     };
-    let Some(part) = part_of(d, &inst).cloned() else {
-        return vec![];
+    // the instance's own switches end with it; those of the groups in it go to their shapes
+    let top = PartInstance {
+        hide: false,
+        skip: false,
+        lock: false,
+        ..top.clone()
     };
+    let order = crate::cut_order::Breaking::before(d, id);
+    let levels: Vec<(PartInstance, PartDef, Option<usize>)> = Defs::new(d)
+        .levels(&top)
+        .into_iter()
+        .map(|l| (l.place.into_owned(), l.part.clone(), l.parent))
+        .collect();
+    let mut made: HashMap<(usize, usize), ObjectId> = HashMap::new();
+    let mut out = Vec::new();
+    // for each level inside a group that is kept, that group's new instance
+    let mut kept: Vec<Option<ObjectId>> = Vec::with_capacity(levels.len());
+    for (k, (inst, part, parent)) in levels.iter().enumerate() {
+        let mut keep = parent.and_then(|p| kept[p]);
+        if keep.is_none() && inst.skip {
+            d.instances.push(PartInstance {
+                id: ObjectId::NONE,
+                ..inst.clone()
+            });
+            let n = crate::ids::fresh(d);
+            if let Some(i) = d.instances.last_mut() {
+                i.id = n;
+            }
+            keep = Some(n);
+        }
+        kept.push(keep);
+        if let Some(n) = keep {
+            made.extend((0..part.loops.len()).map(|i| ((k, i), n)));
+            continue;
+        }
+        let new = break_level(d, inst, part);
+        made.extend(new.iter().enumerate().map(|(i, n)| ((k, i), *n)));
+        out.extend(new);
+    }
+    d.instances.retain(|i| i.id != id);
+    cleanup_orphans(d);
+    crate::arrays::prune(d);
+    if let Some(order) = order {
+        order.apply(d, &made);
+    }
+    out
+}
+
+/// The Part's own shapes as `inst` places them, added to the drawing with its groups and active tabs. Returns their ids, in order.
+fn break_level(d: &mut ProjectData, inst: &PartInstance, part: &PartDef) -> Vec<ObjectId> {
     let mut gmap: HashMap<i64, i64> = HashMap::new();
     for g in &part.groups {
         let mut g = g.clone();
@@ -444,7 +567,7 @@ pub fn break_into_shapes(d: &mut ProjectData, id: ObjectId) -> Vec<ObjectId> {
             g.text = None;
         } else if let Some(t) = g.text.as_mut() {
             for q in t.path.iter_mut() {
-                *q = to_world(&inst, *q);
+                *q = to_world(inst, *q);
             }
         }
         d.groups.push(g);
@@ -453,9 +576,11 @@ pub fn break_into_shapes(d: &mut ProjectData, id: ObjectId) -> Vec<ObjectId> {
     let mut map: HashMap<ObjectId, ObjectId> = HashMap::new();
     let mut out = Vec::with_capacity(part.loops.len());
     for pl in &part.loops {
-        let mut l = shape_world(&inst, pl);
+        let mut l = shape_world(inst, pl);
         gc.apply(&mut l);
         l.grp = pl.grp.and_then(|g| gmap.get(&g).copied());
+        l.hide |= inst.hide;
+        l.lock |= inst.lock;
         d.loops.push(l);
         let n = crate::ids::fresh(d);
         if let Some(l) = d.loops.last_mut() {
@@ -473,29 +598,27 @@ pub fn break_into_shapes(d: &mut ProjectData, id: ObjectId) -> Vec<ObjectId> {
         };
         for t in part.tabs.iter().filter(|t| t.op == o.id) {
             let Some(&s) = map.get(&t.s) else { continue };
-            if let Some(a) = shapes::tab_anchor(&d.loops, s, to_world(&inst, [t.x, t.y])) {
+            if let Some(a) = shapes::tab_anchor(&d.loops, s, to_world(inst, [t.x, t.y])) {
                 v.push(a);
             }
         }
     }
-    d.instances.retain(|i| i.id != id);
-    cleanup_orphans(d);
-    crate::arrays::prune(d);
     out
 }
 
-/// Removes the Parts no instance places.
+/// Removes the Parts the drawing does not use: no instance places them, nor a Part that one places.
 pub fn cleanup_orphans(d: &mut ProjectData) {
-    let used: HashSet<ObjectId> = d.instances.iter().map(|i| i.part).collect();
+    let used = nesting::used(d);
     d.parts.retain(|p| used.contains(&p.id));
 }
 
 /// Makes the Part references point at something that exists (after undo, redo or a deleted operation): instances of a Part that
-/// is gone go, a Part's shapes lose operations that are gone (`ops` are the project's operation ids), its tabs on shapes or
+/// is gone go, nested ones too, and so does what puts a Part inside itself (`nesting::repair`), a Part's shapes lose operations that are gone (`ops` are the project's operation ids), its tabs on shapes or
 /// operations that are gone (or no longer linked) go, and Parts without instances go.
 pub fn repair_refs(d: &mut ProjectData, ops: &[OperationId]) {
     let parts: HashSet<ObjectId> = d.parts.iter().map(|p| p.id).collect();
     d.instances.retain(|i| parts.contains(&i.part));
+    nesting::repair(d);
     for p in d.parts.iter_mut() {
         for l in p.loops.iter_mut() {
             l.ops.retain(|id| id.get() != 0 && ops.contains(id));
@@ -514,6 +637,8 @@ pub fn repair_refs(d: &mut ProjectData, ops: &[OperationId]) {
 /// of the pocket, so the copies must be made shapes of their own first. One note per operation, naming it and the Part or array.
 pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
     let mut out = Vec::new();
+    let cut = cut_counts(d);
+    let times = |p: &PartDef| cut.get(&p.id).copied().unwrap_or(0);
     for o in d
         .ops
         .iter()
@@ -523,10 +648,10 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
         if let Some(p) = d
             .parts
             .iter()
-            .find(|p| p.loops.iter().any(|l| d.op_cuts(o, l)) && cut_instances(d, p.id) > 1)
+            .find(|p| p.loops.iter().any(|l| d.op_cuts(o, l)) && times(p) > 1)
         {
             out.push(tr_f("{op}: inlay on part '{part}' ({n} instances): break the instances into shapes first (right-click → Break into shapes).",
-                &[("op", &op), ("part", &p.name), ("n", &cut_instances(d, p.id))]));
+                &[("op", &op), ("part", &p.name), ("n", &times(p))]));
             continue;
         }
         let arrays: BTreeSet<i64> = d
@@ -549,10 +674,10 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
 /// Why an inlay cannot be made on the selection `sel` (ids of shapes or Part shapes): a shape of it is repeated by a Part with more
 /// than one cut instance or by a live array with more than one cell.
 pub fn inlay_refused(d: &ProjectData, sel: &Selection) -> Option<&'static str> {
-    let in_part = d
-        .parts
-        .iter()
-        .any(|p| p.loops.iter().any(|l| sel.contains(&l.id)) && cut_instances(d, p.id) > 1);
+    let cut = cut_counts(d);
+    let in_part = d.parts.iter().any(|p| {
+        p.loops.iter().any(|l| sel.contains(&l.id)) && cut.get(&p.id).is_some_and(|&n| n > 1)
+    });
     if in_part {
         return Some(crate::i18n::n_(
             "An inlay needs one placement: break the part's instances into shapes first",
@@ -581,12 +706,7 @@ pub fn selection_bbox(d: &ProjectData, sel: &Selection) -> Option<[f64; 4]> {
     let shapes = shapes::bbox_many(d.loops.iter().filter(|l| sel.contains(&l.id)));
     let insts = bbox_of_instances(d, sel);
     match (shapes, insts) {
-        (Some(a), Some(b)) => Some([
-            a[0].min(b[0]),
-            a[1].min(b[1]),
-            a[2].max(b[2]),
-            a[3].max(b[3]),
-        ]),
+        (Some(a), Some(b)) => Some(join(a, b)),
         (a, b) => a.or(b),
     }
 }
@@ -673,22 +793,34 @@ pub fn set_skip(d: &mut ProjectData, ids: &Selection, skip: bool) -> bool {
     changed
 }
 
+/// The shapes of the shown instances `keep` accepts, as they are placed, with the id of the top-level instance; those of hidden
+/// groups in them are left out.
+pub fn placed_shapes(
+    d: &ProjectData,
+    keep: impl Fn(&PartInstance) -> bool,
+) -> Vec<(ObjectId, LoopData)> {
+    let defs = Defs::new(d);
+    let mut out = Vec::new();
+    for i in d.instances.iter().filter(|i| !i.hide && keep(i)) {
+        for level in defs.levels(i).iter().filter(|l| !l.place.hide) {
+            out.extend((level.part.loops.iter()).map(|l| (i.id, shape_world(&level.place, l))));
+        }
+    }
+    out
+}
+
 /// The instances inside (or, with `touch`, touching) the box `r` (mm), hidden and locked ones left out.
 pub fn instances_in_box(d: &ProjectData, r: [f64; 4], touch: bool) -> Vec<ObjectId> {
-    d.instances
-        .iter()
-        .filter(|i| !i.hide && !i.lock)
-        .filter(|i| {
-            part_of(d, i).is_some_and(|p| {
-                let placed: Vec<LoopData> = p.loops.iter().map(|l| shape_world(i, l)).collect();
-                if touch {
-                    placed.iter().any(|l| shapes::touches_box(l, r))
-                } else {
-                    !placed.is_empty() && placed.iter().all(|l| shapes::inside_box(l, r))
-                }
-            })
+    placed_shapes(d, |i| !i.lock)
+        .chunk_by(|a, b| a.0 == b.0)
+        .filter(|placed| {
+            if touch {
+                placed.iter().any(|(_, l)| shapes::touches_box(l, r))
+            } else {
+                placed.iter().all(|(_, l)| shapes::inside_box(l, r))
+            }
         })
-        .map(|i| i.id)
+        .filter_map(|placed| placed.first().map(|(id, _)| *id))
         .collect()
 }
 
@@ -738,7 +870,7 @@ pub fn shape_local(inst: &PartInstance, l: &LoopData) -> LoopData {
 
 /// In-place Part editing: the project the editor works on while instance `inst` is opened. Its shapes are the Part's, placed as
 /// the instance places them and keeping their ids, its groups the Part's, and its manual tabs the Part's tabs on them; the rest of
-/// the drawing, the other Parts and the arrays are left out, while the operations, tools, stock and layers stay. Every tool works on
+/// the drawing, the other Parts, the groups nested in this one and the arrays are left out, while the operations, tools, stock and layers stay. Every tool works on
 /// it as on a drawing of its own; [`commit_session`] writes it back into the Part.
 pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
     let i = instance(d, inst)?.clone();
@@ -769,12 +901,13 @@ pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
     s.parts.clear();
     s.instances.clear();
     s.arrays.clear();
+    s.cut_order.clear();
     Some(s)
 }
 
 /// Writes the edited project `sub` (from [`edit_session`] for instance `inst`) back: the Part's shapes, groups and tabs, in its own
-/// coordinates, then the operations and layers (the project's own manual tabs kept). A Part left with no shape goes with its
-/// instances. False when the instance is gone.
+/// coordinates, then the operations and layers (the project's own manual tabs kept). The groups
+/// nested in the Part stay as they are. A Part left with no shape and no nested group goes with its instances. False when the instance is gone.
 pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) -> bool {
     let Some(i) = instance(d, inst).cloned() else {
         return false;
@@ -842,18 +975,17 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
     d.layers = sub.layers.clone();
     d.active_layer = sub.active_layer;
     d.sid = d.sid.max(sub.sid);
-    if d.parts[k].loops.is_empty() {
+    if d.parts[k].loops.is_empty() && d.parts[k].children.is_empty() {
         let id = d.parts[k].id;
-        d.instances.retain(|x| x.part != id);
-        cleanup_orphans(d);
+        nesting::remove_definition(d, id);
         crate::arrays::prune(d);
     }
     true
 }
 
 /// What the canvas shows around an open Part while instance `inst` is edited as `sub`: the rest of the drawing (the top-level
-/// shapes of `main`) and every other placement, of this Part (live, from `sub`) and of the others. The edited instance itself is
-/// `sub`'s own shapes, so it is left out.
+/// shapes of `main`) and every other placement, of this Part (live, from `sub`) and of the others. What the edited instance
+/// places itself is `sub`'s own shapes, so it is left out; the groups nested in it are shown.
 pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> Vec<LoopData> {
     let mut now = main.clone();
     commit_session(&mut now, inst, sub);
@@ -868,341 +1000,10 @@ pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> 
         shown
             .shapes
             .into_iter()
-            .filter(|s| !(s.source.instance == Some(inst) && s.source.cell.is_none()))
+            .filter(|s| !(s.source.within == Some(inst) && s.source.cell.is_none()))
             .map(|s| s.geometry),
     );
     out
-}
-
-// ---------- Part features in the Operations step ----------
-
-/// The features (Part shape ids) placed inside (or, with `touch`, touching) the box `r` on any shown instance.
-pub fn features_in_box(d: &ProjectData, r: [f64; 4], touch: bool) -> Vec<ObjectId> {
-    let mut out = BTreeSet::new();
-    for i in d.instances.iter().filter(|i| !i.hide) {
-        let Some(p) = part_of(d, i) else { continue };
-        for l in p.loops.iter().filter(|l| !d.shape_hidden(l)) {
-            let w = shape_world(i, l);
-            if if touch {
-                shapes::touches_box(&w, r)
-            } else {
-                shapes::inside_box(&w, r)
-            } {
-                out.insert(l.id);
-            }
-        }
-    }
-    out.into_iter().collect()
-}
-
-/// The Part shapes an operation edit reaches: the Part shapes in `sel`, and every shape of the Part of an instance in `sel`.
-pub fn feature_ids(d: &ProjectData, sel: &Selection) -> Selection {
-    let whole: Selection = d
-        .instances
-        .iter()
-        .filter(|i| sel.contains(&i.id))
-        .map(|i| i.part)
-        .collect();
-    let whole = &whole;
-    d.parts
-        .iter()
-        .flat_map(|p| {
-            p.loops
-                .iter()
-                .filter(move |l| whole.contains(&p.id) || sel.contains(&l.id))
-                .map(|l| l.id)
-        })
-        .collect()
-}
-
-/// How many placements a feature has: the instances of its Part (`None` when `shape` is not a Part shape).
-pub fn feature_instances(d: &ProjectData, shape: ObjectId) -> Option<usize> {
-    let p = part_of_shape(d, shape)?;
-    Some(d.instances.iter().filter(|i| i.part == p.id).count())
-}
-
-/// What the status bar says of a selection that holds features of placed Parts: "Part feature · 3 instances", or "2 part features ·
-/// 3 instances" (the instances of the Parts they belong to). `None` when the selection holds none.
-pub fn feature_label(d: &ProjectData, sel: &Selection) -> Option<String> {
-    use crate::i18n::tr_nf;
-    let picked: Vec<u64> = d
-        .parts
-        .iter()
-        .filter(|p| p.loops.iter().any(|l| sel.contains(&l.id)))
-        .map(|p| p.id.get())
-        .collect();
-    if picked.is_empty() {
-        return None;
-    }
-    let k = d
-        .parts
-        .iter()
-        .flat_map(|p| p.loops.iter())
-        .filter(|l| sel.contains(&l.id))
-        .count();
-    let n = d
-        .instances
-        .iter()
-        .filter(|i| picked.contains(&i.part.get()))
-        .count();
-    Some(if k == 1 {
-        tr_nf(
-            n as u64,
-            "Part feature · {n} instance",
-            "Part feature · {n} instances",
-            &[],
-        )
-    } else {
-        tr_nf(
-            n as u64,
-            "{k} part features · {n} instance",
-            "{k} part features · {n} instances",
-            &[("k", &k)],
-        )
-    })
-}
-
-/// The Part shape `shape` as instance `inst` places it.
-pub fn feature_world(d: &ProjectData, shape: ObjectId, inst: ObjectId) -> Option<LoopData> {
-    let i = instance(d, inst)?;
-    let l = part_of(d, i)?.loops.iter().find(|l| l.id == shape)?;
-    Some(shape_world(i, l))
-}
-
-/// Where the start point of Part shape `shape` goes when the pointer `w` (mm) meets it on instance `inst`: the Part and
-/// the fraction of the outline, the point brought into the Part's coordinates. `None` when it is there already.
-pub fn feature_start_at(
-    d: &ProjectData,
-    shape: ObjectId,
-    inst: ObjectId,
-    w: [f64; 2],
-) -> Option<(ObjectId, f64)> {
-    let i = instance(d, inst)?;
-    let p = part_of(d, i)?;
-    let l = p.loops.iter().find(|l| l.id == shape)?;
-    let (f, _) = shapes::fraction_at(l, to_local(i, w))?;
-    (!l.start.is_some_and(|s| (s - f).abs() < 1e-6)).then_some((p.id, f))
-}
-
-/// Sets the start point of Part shape `shape` where the pointer `w` (mm) meets it on instance `inst`
-/// ([`feature_start_at`]), so every instance starts at the same place of its outline. True when changed.
-pub fn set_feature_start(
-    d: &mut ProjectData,
-    shape: ObjectId,
-    inst: ObjectId,
-    w: [f64; 2],
-) -> bool {
-    let Some((part, f)) = feature_start_at(d, shape, inst, w) else {
-        return false;
-    };
-    for l in d
-        .parts
-        .iter_mut()
-        .filter(|p| p.id == part)
-        .flat_map(|p| p.loops.iter_mut())
-        .filter(|l| l.id == shape)
-    {
-        l.start = Some(f);
-    }
-    true
-}
-
-/// Puts the start point of Part shape `shape` back to automatic. True when changed.
-pub fn reset_feature_start(d: &mut ProjectData, shape: ObjectId) -> bool {
-    d.parts
-        .iter_mut()
-        .flat_map(|p| p.loops.iter_mut())
-        .find(|l| l.id == shape)
-        .is_some_and(|l| l.start.take().is_some())
-}
-
-/// A manual tab of a Part, where one placement shows it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PlacedTab {
-    pub part: ObjectId,
-    /// Index into the Part's `tabs`.
-    pub index: usize,
-    pub instance: ObjectId,
-    pub at: [f64; 2],
-}
-
-/// Every manual tab of operation `op` on Part shapes, on every shown instance.
-pub fn placed_tabs(d: &ProjectData, op: OperationId) -> Vec<PlacedTab> {
-    let mut out = vec![];
-    for i in d.instances.iter().filter(|i| !i.hide) {
-        let Some(p) = part_of(d, i) else { continue };
-        for (index, t) in p.tabs.iter().enumerate().filter(|(_, t)| t.op == op) {
-            let Some(l) = p
-                .loops
-                .iter()
-                .find(|l| l.id == t.s && l.uses_operation(op) && l.closed())
-            else {
-                continue;
-            };
-            if let Some((q, _, _)) =
-                shapes::nearest_on_loop(&shape_world(i, l), to_world(i, [t.x, t.y]))
-            {
-                out.push(PlacedTab {
-                    part: p.id,
-                    index,
-                    instance: i.id,
-                    at: q,
-                });
-            }
-        }
-    }
-    out
-}
-
-/// The closed Part shape of operation `op` nearest to `w` on a shown instance: (shape, instance, point on it, distance).
-pub fn nearest_feature(
-    d: &ProjectData,
-    op: OperationId,
-    w: [f64; 2],
-) -> Option<(ObjectId, ObjectId, [f64; 2], f64)> {
-    d.instances
-        .iter()
-        .filter(|i| !i.hide)
-        .filter_map(|i| part_of(d, i).map(|p| (i, p)))
-        .flat_map(|(i, p)| {
-            p.loops
-                .iter()
-                .filter(|l| l.uses_operation(op) && l.closed() && l.pt.is_none())
-                .filter_map(move |l| {
-                    shapes::nearest_on_loop(&shape_world(i, l), w)
-                        .map(|(q, dist, _)| (l.id, i.id, q, dist))
-                })
-        })
-        .min_by(|a, b| a.3.total_cmp(&b.3))
-}
-
-/// The local point of `shape` (of the Part instance `inst` places) nearest to world point `w`.
-fn local_on(
-    d: &ProjectData,
-    shape: ObjectId,
-    inst: ObjectId,
-    w: [f64; 2],
-) -> Option<(ObjectId, [f64; 2])> {
-    let i = instance(d, inst)?;
-    let p = part_of(d, i)?;
-    let l = p.loops.iter().find(|l| l.id == shape)?;
-    shapes::nearest_on_loop(l, to_local(i, w)).map(|(q, _, _)| (p.id, q))
-}
-
-/// Adds a manual tab of operation `op` on Part shape `shape` where `w` meets it on instance `inst`: every instance gets it.
-pub fn add_part_tab(
-    d: &mut ProjectData,
-    op: OperationId,
-    shape: ObjectId,
-    inst: ObjectId,
-    w: [f64; 2],
-) -> bool {
-    let Some((part, q)) = local_on(d, shape, inst, w) else {
-        return false;
-    };
-    let Some(p) = d.parts.iter_mut().find(|p| p.id == part) else {
-        return false;
-    };
-    p.tabs.push(PartTabPt {
-        op,
-        s: shape,
-        x: q[0],
-        y: q[1],
-    });
-    true
-}
-
-/// Moves tab `index` of Part `part` to where `w` meets Part shape `shape` on instance `inst`.
-pub fn move_part_tab(
-    d: &mut ProjectData,
-    part: ObjectId,
-    index: usize,
-    shape: ObjectId,
-    inst: ObjectId,
-    w: [f64; 2],
-) -> bool {
-    let Some((p_id, q)) = local_on(d, shape, inst, w) else {
-        return false;
-    };
-    if p_id != part {
-        return false;
-    }
-    let Some(t) = d
-        .parts
-        .iter_mut()
-        .find(|p| p.id == part)
-        .and_then(|p| p.tabs.get_mut(index))
-    else {
-        return false;
-    };
-    if (t.x - q[0]).abs() < 1e-9 && (t.y - q[1]).abs() < 1e-9 && t.s == shape {
-        return false;
-    }
-    *t = PartTabPt {
-        op: t.op,
-        s: shape,
-        x: q[0],
-        y: q[1],
-    };
-    true
-}
-
-/// Removes tab `index` of Part `part`.
-pub fn remove_part_tab(d: &mut ProjectData, part: ObjectId, index: usize) -> bool {
-    d.parts.iter_mut().find(|p| p.id == part).is_some_and(|p| {
-        if index < p.tabs.len() {
-            p.tabs.remove(index);
-            true
-        } else {
-            false
-        }
-    })
-}
-
-/// The manual tabs of operation `op` that the Parts hold (one per tab, not per placement).
-pub fn part_tab_count(d: &ProjectData, op: OperationId) -> usize {
-    d.parts
-        .iter()
-        .flat_map(|p| &p.tabs)
-        .filter(|t| t.op == op)
-        .count()
-}
-
-/// Starts manual tabs of operation `op` on the Parts' shapes: `n` evenly spaced tabs on each closed shape the operation cuts, in the
-/// Part's own coordinates (as `shapes::auto_tabs` does for top-level shapes). True when one was added.
-pub fn seed_part_tabs(d: &mut ProjectData, op: OperationId, n: usize) -> bool {
-    let mut changed = false;
-    for p in &mut d.parts {
-        let new: Vec<PartTabPt> = p
-            .loops
-            .iter()
-            .filter(|l| l.uses_operation(op) && l.closed() && l.pt.is_none())
-            .flat_map(|l| {
-                shapes::auto_tab_points(std::slice::from_ref(l), op, n)
-                    .into_iter()
-                    .map(move |q| PartTabPt {
-                        op,
-                        s: l.id,
-                        x: q[0],
-                        y: q[1],
-                    })
-            })
-            .collect();
-        changed |= !new.is_empty();
-        p.tabs.extend(new);
-    }
-    changed
-}
-
-/// Removes every manual tab of operation `op` that the Parts hold. True when one was removed.
-pub fn clear_part_tabs(d: &mut ProjectData, op: OperationId) -> bool {
-    let mut changed = false;
-    for p in &mut d.parts {
-        let n = p.tabs.len();
-        p.tabs.retain(|t| t.op != op);
-        changed |= n != p.tabs.len();
-    }
-    changed
 }
 
 #[cfg(test)]

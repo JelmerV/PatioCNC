@@ -70,7 +70,8 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
                 }
                 // a Part's tab slides along the Part's shapes, on whichever instance the pointer is
                 (TabRef::Part { part, index }, Some((Near::Feature { shape, inst }, q, _, _)))
-                    if parts::instance(app.doc.data(), inst).is_some_and(|i| i.part == part) =>
+                    if parts::part_of_shape(app.doc.data(), shape)
+                        .is_some_and(|p| p.id == part) =>
                 {
                     let r = patiocnc_core::commands::tabs::drag_part_tab(
                         &mut app.doc,

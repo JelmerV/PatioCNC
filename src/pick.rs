@@ -9,7 +9,8 @@
 //! Hidden shapes, layers and instances are never found. A live-array copy of an instance stands for its original.
 use crate::ids::ObjectId;
 use crate::model::{LoopData, PartDef, PartInstance, ProjectData};
-use crate::parts::{part_of, shape_world, to_local};
+use crate::nesting::Defs;
+use crate::parts::{shape_world, to_local};
 use crate::selection::{unit_of, Selection};
 use crate::shapes::{self, within_reach};
 use std::borrow::Cow;
@@ -28,7 +29,7 @@ const PLACING: f64 = 0.01;
 pub struct Hit {
     /// The shape, or the Part's own shape when it is a placed one.
     pub shape: ObjectId,
-    /// The instance it is placed by; none for a loose shape.
+    /// The top-level instance it is placed by, whatever it is nested in there; none for a loose shape.
     pub instance: Option<ObjectId>,
 }
 
@@ -123,14 +124,14 @@ fn placed_edges(
             continue;
         }
         // the point in the Part's own coordinates tells which shapes are worth placing
-        let local = to_local(pl.inst, p);
+        let local = to_local(&pl.inst, p);
         for l in pl.part.loops.iter().filter(|l| !d.shape_hidden(l)) {
             if shapes::bbox(l).is_some_and(|b| within_reach(local, b, near.limit() + PLACING)) {
                 let hit = Hit {
                     shape: l.id,
-                    instance: Some(pl.inst.id),
+                    instance: Some(pl.top),
                 };
-                let dist = shapes::pick_distance(&shape_world(pl.inst, l), p);
+                let dist = shapes::pick_distance(&shape_world(&pl.inst, l), p);
                 near.offer(hit, dist, selection.contains(&hit.id(features)));
             }
         }
@@ -187,9 +188,9 @@ pub fn stack(d: &ProjectData, p: [f64; 2], tol: f64, features: bool) -> Vec<Hit>
         for l in pl.part.loops.iter().filter(|l| !d.shape_hidden(l)) {
             let hit = Hit {
                 shape: l.id,
-                instance: Some(pl.inst.id),
+                instance: Some(pl.top),
             };
-            edges.push((hit, shapes::pick_distance(&shape_world(pl.inst, l), p)));
+            edges.push((hit, shapes::pick_distance(&shape_world(&pl.inst, l), p)));
         }
     }
     edges.retain(|(_, dist)| *dist <= tol);
@@ -292,10 +293,10 @@ fn insides(
         for l in pl.part.loops.iter().filter(|l| l.closed()) {
             let hit = Hit {
                 shape: l.id,
-                instance: Some(pl.inst.id),
+                instance: Some(pl.top),
             };
             if ok(hit.id(features)) && !d.shape_hidden(l) {
-                offer(hit, &shape_world(pl.inst, l));
+                offer(hit, &shape_world(&pl.inst, l));
             }
         }
     }
@@ -317,9 +318,11 @@ pub fn pick_instance(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<ObjectId>
     pick_feature(d, p, tol).map(|(_, i)| i)
 }
 
-/// A shown placement of a Part, with a box around it in the drawing.
+/// A shown placement of a Part, by an instance or nested in what one places, with a box around it in the drawing.
 struct Placed<'a> {
-    inst: &'a PartInstance,
+    /// The top-level instance.
+    top: ObjectId,
+    inst: Cow<'a, PartInstance>,
     part: &'a PartDef,
     bbox: [f64; 4],
 }
@@ -347,15 +350,22 @@ fn placed<'a>(d: &'a ProjectData, instances: &'a [PartInstance]) -> Vec<Placed<'
             Some((part.id, shapes::bbox_many(shown)?))
         })
         .collect();
-    instances
-        .iter()
-        .filter(|i| !i.hide)
-        .filter_map(|inst| {
-            let part = part_of(d, inst)?;
-            let bbox = placed_box(inst, *boxes.get(&part.id)?);
-            Some(Placed { inst, part, bbox })
-        })
-        .collect()
+    let defs = Defs::new(d);
+    let mut out = Vec::with_capacity(instances.len());
+    for top in instances.iter().filter(|i| !i.hide) {
+        for level in defs.levels(top) {
+            let Some(local) = boxes.get(&level.part.id).filter(|_| !level.place.hide) else {
+                continue;
+            };
+            out.push(Placed {
+                top: top.id,
+                bbox: placed_box(&level.place, *local),
+                inst: level.place,
+                part: level.part,
+            });
+        }
+    }
+    out
 }
 
 /// A box in the drawing that surely holds everything inside a Part's own `local` box, placed by `inst`.

@@ -33,7 +33,11 @@ pub const TRANSFORM_TOL_MM: f64 = 0.001;
 /// The project format version a file holding native geometry is written in; a file without any stays version 2.
 pub const NATIVE_VERSION: u32 = 3;
 
-/// The format version without native geometry.
+/// The project format version a file holding groups inside groups (`PartDef::children`) is written in, with or without native
+/// geometry: an older build would drop them on its next save, so it must refuse the file.
+pub const NESTED_VERSION: u32 = 4;
+
+/// The format version without native geometry and nested groups.
 pub const PLAIN_VERSION: u32 = 2;
 
 /// Most points derived for one native shape. At [`DERIVE_TOL_MM`] a full circle of 10 m radius takes a few thousand points, so
@@ -645,14 +649,15 @@ impl TryFrom<LoopWire> for LoopData {
     }
 }
 
-/// The format version a file holding `d` is written in when it was read as (or last stamped) `v`: [`NATIVE_VERSION`] once
-/// it holds native geometry, [`PLAIN_VERSION`] once it holds none, otherwise `v` unchanged. Every writer (save, recovery,
-/// export) stamps the file with this.
+/// The format version a file holding `d` is written in when it was read as (or last stamped) `v`: the lowest that holds it
+/// ([`format_version`]) when `v` is lower than that or stands for something it no longer holds, otherwise `v` unchanged. Every
+/// writer (save, recovery, export) stamps the file with this.
 pub fn written_version(d: &super::ProjectData, v: u32) -> u32 {
-    match (has_native(d), v) {
-        (true, v) if v < NATIVE_VERSION => NATIVE_VERSION,
-        (false, v) if v >= NATIVE_VERSION => PLAIN_VERSION,
-        (_, v) => v,
+    let needed = format_version(d);
+    if v >= NATIVE_VERSION || needed >= NATIVE_VERSION {
+        needed
+    } else {
+        v
     }
 }
 
@@ -675,10 +680,12 @@ pub fn has_native(d: &super::ProjectData) -> bool {
         .any(LoopData::is_native)
 }
 
-/// The format version a file holding `d` is written in: [`NATIVE_VERSION`] with native geometry, otherwise
-/// [`PLAIN_VERSION`].
+/// The lowest format version that holds `d`: [`NESTED_VERSION`] with groups inside groups, else [`NATIVE_VERSION`] with native
+/// geometry, else [`PLAIN_VERSION`].
 pub fn format_version(d: &super::ProjectData) -> u32 {
-    if has_native(d) {
+    if crate::nesting::is_nested(d) {
+        NESTED_VERSION
+    } else if has_native(d) {
         NATIVE_VERSION
     } else {
         PLAIN_VERSION

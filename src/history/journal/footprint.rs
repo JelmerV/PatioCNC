@@ -28,6 +28,7 @@ enum Key {
     ArrayUsers(i64),
     Order(Collection),
     ActiveLayer,
+    CutOrder,
     Backdrop,
     Relief,
     Stock,
@@ -117,6 +118,11 @@ impl Footprint {
                     for group in &part.groups {
                         self.group_refs(group);
                     }
+                    for child in &part.children {
+                        self.writes.push(Key::Object(child.id));
+                        self.reads.push(Key::Object(child.part));
+                        self.writes.push(Key::PartUsers(child.part));
+                    }
                 }
             }
             Change::Instance(edit) => {
@@ -141,6 +147,8 @@ impl Footprint {
                 self.writes.push(Key::ActiveLayer);
                 self.reads.push(Key::LayerExists(*id));
             }
+            // the ids in it may name what is gone, so it reads nothing
+            Change::SetCutOrder(_) => self.writes.push(Key::CutOrder),
             Change::SetBackdrop(_) => self.writes.push(Key::Backdrop),
             Change::SetRelief(_) => self.writes.push(Key::Relief),
             Change::SetStock(_) => self.writes.push(Key::Stock),

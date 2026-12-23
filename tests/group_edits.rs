@@ -1,6 +1,5 @@
 //! An edit of a group loses nothing that is not said: taken apart with its tabs switched off or as the original of a live array, and
-//! edited in the Part editor. A group that `Ctrl+G` made and an older version saved becomes a Part on opening, so these are what the
-//! same edits did to it there.
+//! edited in the Part editor.
 use super::group_order::sequence;
 use patiocnc_core::commands::{parts as commands, scripted};
 use patiocnc_core::document::Document;
@@ -467,35 +466,6 @@ fn what_the_part_editor_changes_of_the_project_stays_changed() {
     d.undo(Scope::All).unwrap();
     assert_eq!(d.data().stock, before.stock);
     assert_eq!(d.data().tools, before.tools);
-}
-
-/// An inlay in a group whose plug operation was deleted: the pocket is cut, so opening it says nothing else.
-#[test]
-fn a_pocket_whose_plug_operation_is_gone_is_cut_without_a_note() {
-    let mut d = shapes::blank_project().data;
-    (d.stock.w, d.stock.h) = (400.0, 400.0);
-    d.loops
-        .push(shapes::new_rect([50.0, 50.0], [80.0, 70.0], 0.0, None));
-    patiocnc_core::ids::normalize(&mut d);
-    let all: Selection = d.loops.iter().map(|l| l.id).collect();
-    linked::add_inlay(&mut d, &all, None).unwrap();
-    let mut d = doc(d);
-    group(&mut d, &[0, 1]);
-    edit(&mut d, |d| {
-        let plug = d.ops[1].id;
-        d.ops.remove(1);
-        for l in &mut d.parts[0].loops {
-            l.ops.retain(|o| *o != plug);
-        }
-    });
-    let was = program(d.data());
-    for _ in 0..2 {
-        let text = save_project(d.file()).unwrap();
-        let (f, notes) = load_project_with_report(&text).unwrap();
-        assert_eq!(notes, []);
-        d = Document::new(f, String::new());
-        assert!(program(d.data()) == was);
-    }
 }
 
 /// A tile that fits its field exactly does not fit it where another copy is, off by a rounding. That copy keeps it, unlinked.

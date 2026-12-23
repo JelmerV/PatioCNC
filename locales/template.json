@@ -3166,6 +3166,7 @@
   "{pre}nothing to cut out.": "",
   "{pre}nothing to cut: the depth along the paths never goes below the surface.": "",
   "{pre}nothing to draw.": "",
+  "{pre}nothing to finish: the finishing tool does not reach below the top of the stock.": "",
   "{pre}nothing to rough: the model is flat.": "",
   "{pre}rest machining needs flat end mills (the main tool and the cleanup tool).": "",
   "{pre}rest machining skipped: check the cleanup tool's values.": "",

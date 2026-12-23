@@ -703,3 +703,71 @@ fn the_air_cut_lift_follows_the_model_height_capped_by_the_stock() {
         );
     }
 }
+
+/// A picture carved with a ball nose, without roughing: light, with a dark spot in the middle when `spot`.
+fn picture_project(spot: bool) -> patiocnc_core::ProjectData {
+    use image::ImageEncoder;
+    let px: Vec<u8> = (0..40 * 40)
+        .map(|k| (k % 40, k / 40))
+        .map(|(x, y)| (12..28).contains(&x) && (12..28).contains(&y))
+        .map(|dark| if spot && dark { 0 } else { 255 })
+        .collect();
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(&px, 40, 40, image::ExtendedColorType::L8)
+        .unwrap();
+    let pp = patiocnc_core::relief::PicParams {
+        width_mm: 20.0,
+        zmax: 3.0,
+        smooth_mm: 0.0,
+        levels: false,
+        ..Default::default()
+    };
+    let mut d = project(false);
+    let mut rel = Relief::from_picture(&png, "spot", &pp, 600).unwrap();
+    (rel.x, rel.y) = (10.0, 10.0);
+    d.relief = Some(rel);
+    d.ops[0].p.depth = 3.0;
+    d
+}
+
+/// The light parts of a picture are the top of the stock: the ball lifts over them instead of running along the surface.
+#[test]
+fn finishing_leaves_the_light_parts_of_a_picture_alone() {
+    for dir in [None, Some("y"), Some("xy")] {
+        let mut d = picture_project(true);
+        d.ops[0].p.f_dir = dir.map(|s| s.to_string());
+        let out = generate(&d, Units::Metric).unwrap();
+        let cuts: Vec<_> = out.moves.iter().filter(|m| m.cut).collect();
+        assert!(cuts.iter().any(|m| m.to[2] < -2.9), "the spot is carved");
+        for m in &cuts {
+            // the spot is at 16 to 24 mm, and a ball nose of 3 mm reaches a little past it
+            for p in [m.from, m.to] {
+                assert!(
+                    (13.0..=27.0).contains(&p[0]) && (13.0..=27.0).contains(&p[1]),
+                    "{dir:?}: cut at {p:?}"
+                );
+            }
+        }
+        // one lift for each direction: from line to line it goes straight across, not out to the end of the line and back
+        let down = |m: &&patiocnc_core::toolpath::Move| m.from[2] > 0.5 && m.to[2] < 0.5;
+        let sets = if dir == Some("xy") { 2 } else { 1 };
+        assert_eq!(cuts.iter().copied().filter(down).count(), sets, "{dir:?}");
+        // no rapid move at or below the top of the stock
+        for m in out.moves.iter().filter(|m| !m.cut) {
+            assert!(m.to[2] > 0.5, "{dir:?}: a rapid move to {:?}", m.to);
+        }
+        let mut s = Sim::new(&d, 160_000);
+        s.advance(&out.moves, out.moves.len());
+        let at = |x: f64, y: f64| s.at((x / s.cell) as usize, (y / s.cell) as usize);
+        assert!(at(20.0, 20.0) < -2.9, "{dir:?}: {}", at(20.0, 20.0));
+        assert_eq!(at(12.0, 12.0), 0.0, "{dir:?}: the light part is untouched");
+    }
+}
+
+#[test]
+fn a_relief_at_the_top_everywhere_is_not_cut_and_says_so() {
+    let d = picture_project(false);
+    let e = generate(&d, Units::Metric).unwrap_err();
+    assert!(e.contains("nothing to finish"), "{e}");
+}

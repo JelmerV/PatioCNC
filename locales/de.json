@@ -3166,6 +3166,7 @@
   "{pre}nothing to cut out.": "{pre}nichts auszuschneiden.",
   "{pre}nothing to cut: the depth along the paths never goes below the surface.": "{pre}nichts zu fräsen: Die Tiefe entlang der Pfade geht nie unter die Oberfläche.",
   "{pre}nothing to draw.": "{pre}nichts zu zeichnen.",
+  "{pre}nothing to finish: the finishing tool does not reach below the top of the stock.": "{pre}nichts zu schlichten: Das Schlichtwerkzeug kommt nirgends unter die Oberseite des Materials.",
   "{pre}nothing to rough: the model is flat.": "{pre}nichts zu schruppen: Das Modell ist flach.",
   "{pre}rest machining needs flat end mills (the main tool and the cleanup tool).": "{pre}Restbearbeitung braucht Schaftfräser (das Hauptwerkzeug und das Restwerkzeug).",
   "{pre}rest machining skipped: check the cleanup tool's values.": "{pre}Restbearbeitung übersprungen: Prüfen Sie die Werte des Restwerkzeugs.",

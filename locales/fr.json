@@ -3166,6 +3166,7 @@
   "{pre}nothing to cut out.": "{pre}rien à détourer.",
   "{pre}nothing to cut: the depth along the paths never goes below the surface.": "{pre}rien à usiner : la profondeur le long des parcours ne descend jamais sous la surface.",
   "{pre}nothing to draw.": "{pre}rien à tracer.",
+  "{pre}nothing to finish: the finishing tool does not reach below the top of the stock.": "{pre}rien à finir : l'outil de finition ne descend nulle part sous le dessus du brut.",
   "{pre}nothing to rough: the model is flat.": "{pre}rien à ébaucher : le modèle est plat.",
   "{pre}rest machining needs flat end mills (the main tool and the cleanup tool).": "{pre}la reprise des restes demande des fraises droites (l'outil principal et l'outil de reprise).",
   "{pre}rest machining skipped: check the cleanup tool's values.": "{pre}reprise des restes ignorée : vérifiez les valeurs de l'outil de reprise.",

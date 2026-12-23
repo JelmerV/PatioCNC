@@ -441,6 +441,70 @@ fn a_step_wider_than_the_field_cuts_the_first_and_last_rows_only() {
     assert!(detail_lines(&f, &fp, &need, usize::MAX, 1, 0.01).len() <= 2);
 }
 
+/// The runs of `cut_runs` over lines 1 mm apart with a point every mm at these heights, as `(line, x, z)`; the numbers of a second
+/// line are given as they lie, from left to right.
+fn runs(heights: &[&[f64]], gap: f64) -> Vec<Vec<(usize, f64, f64)>> {
+    let lines: Vec<Vec<[f64; 3]>> = (heights.iter().enumerate())
+        .map(|(j, zs)| {
+            (zs.iter().enumerate())
+                .map(|(i, &z)| [i as f64, j as f64, z])
+                .collect()
+        })
+        .collect();
+    cut_runs(&lines, gap)
+        .iter()
+        .map(|run| {
+            (run.iter())
+                .flat_map(|p| p.pts.iter().map(|q| (p.line, q[0], q[2])))
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn the_finishing_runs_only_where_it_cuts() {
+    // light, a dip, light: one run with a point of the top on each side
+    let r = runs(&[&[0.0, 0.0, -1.0, -2.0, 0.0, 0.0]], 1.0);
+    assert_eq!(
+        r,
+        [[(0, 1.0, 0.0), (0, 2.0, -1.0), (0, 3.0, -2.0), (0, 4.0, 0.0)]]
+    );
+    // nothing to cut, or only a hair
+    assert!(runs(&[&[0.0, 0.0, 0.0], &[0.0, -0.015, 0.0]], 1.0).is_empty());
+    // all low: every point of every line, back and forth without a lift
+    let r = runs(&[&[-1.0, -2.0], &[-3.0, -4.0]], 0.0);
+    assert_eq!(
+        r,
+        [[
+            (0, 0.0, -1.0),
+            (0, 1.0, -2.0),
+            (1, 1.0, -4.0),
+            (1, 0.0, -3.0)
+        ]]
+    );
+}
+
+#[test]
+fn the_finishing_lifts_only_over_a_way_along_the_top_longer_than_the_gap() {
+    // 2 mm along the top between two dips
+    let line: &[f64] = &[-1.0, 0.0, 0.0, 0.0, -1.0];
+    assert_eq!(runs(&[line], 2.0).len(), 1, "crossed at the surface");
+    assert_eq!(runs(&[line], 1.9).len(), 2, "a lift");
+    // over the ends of two lines: 1 mm out, 1 mm to the next line and 1 mm back, or 1 mm straight across, or a lift
+    let ends: [&[f64]; 2] = [&[-1.0, 0.0, 0.0], &[-1.0, 0.0, 0.0]];
+    let xs = |gap| -> Vec<Vec<(usize, f64)>> {
+        (runs(&ends, gap).iter())
+            .map(|run| run.iter().map(|&(line, x, _)| (line, x)).collect())
+            .collect()
+    };
+    assert_eq!(
+        xs(3.0),
+        [[(0, 0.0), (0, 1.0), (0, 2.0), (1, 2.0), (1, 1.0), (1, 0.0)]]
+    );
+    assert_eq!(xs(2.9), [[(0, 0.0), (0, 1.0), (1, 1.0), (1, 0.0)]]);
+    assert_eq!(xs(0.9), [[(0, 0.0), (0, 1.0)], [(1, 1.0), (1, 0.0)]]);
+}
+
 #[test]
 fn a_picture_goes_on_past_its_border_and_a_model_does_not() {
     // a light picture (a white background) with a dark spot: its border is at the top height

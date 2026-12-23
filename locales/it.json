@@ -3155,6 +3155,7 @@
   "{pre}nothing to cut out.": "{pre}niente da ritagliare.",
   "{pre}nothing to cut: the depth along the paths never goes below the surface.": "",
   "{pre}nothing to draw.": "{pre}niente da disegnare.",
+  "{pre}nothing to finish: the finishing tool does not reach below the top of the stock.": "{pre}niente da finire: l'utensile di finitura non scende in nessun punto sotto la faccia superiore del materiale.",
   "{pre}nothing to rough: the model is flat.": "{pre}niente da sgrossare: il modello è piatto.",
   "{pre}rest machining needs flat end mills (the main tool and the cleanup tool).": "{pre}la ripresa del residuo richiede frese a candela (l'utensile principale e quello di pulizia).",
   "{pre}rest machining skipped: check the cleanup tool's values.": "{pre}ripresa del residuo saltata: controlla i valori dell'utensile di pulizia.",

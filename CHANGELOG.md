@@ -243,6 +243,11 @@ you trust it on your machine.
   slope, so on a steep one the ball went down several times faster than its plunge feed. Such a move is now slowed, as V-carve and
   Flute already do; level and rising moves keep the cutting feed. The path is the same. The two relief samples take about 1 % and
   7 % longer.
+- **3D relief finishing leaves the top of the stock alone.** It ran along the light parts of a picture, and the margin around it,
+  without cutting anything. The ball now goes straight across them, or lifts when that is quicker: a light picture with one dark
+  spot takes a quarter of the time. What the ball would cut less than 0.03 mm deep stays, and
+  uneven stock is no longer skimmed flat there: use *Surface the stock* first. A relief in which the ball does not reach below the
+  top is not cut, and a note says so. (After PutiaCNC 0.7.7.)
 - **Inlay pocket, Inlay plug and 3D relief now stop when *Pause afterwards* is ticked.** These three operations showed the
   setting, and the setup sheet listed the pause, but the program never stopped after them. They now lift to their safe height,
   stop the spindle and wait with `M0` like every other operation. Only programs with a pause on one of these operations change.

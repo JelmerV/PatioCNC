@@ -3166,6 +3166,7 @@
   "{pre}nothing to cut out.": "{pre}niets om uit te frezen.",
   "{pre}nothing to cut: the depth along the paths never goes below the surface.": "{pre}niets te frezen: de diepte langs de paden komt nergens onder het oppervlak.",
   "{pre}nothing to draw.": "{pre}niets om te tekenen.",
+  "{pre}nothing to finish: the finishing tool does not reach below the top of the stock.": "{pre}niets om na te frezen: het nafreesgereedschap komt nergens onder de bovenkant van het materiaal.",
   "{pre}nothing to rough: the model is flat.": "{pre}niets om voor te frezen: het model is vlak.",
   "{pre}rest machining needs flat end mills (the main tool and the cleanup tool).": "{pre}restbewerking heeft vlakke vingerfrezen nodig (het hoofdgereedschap en het restgereedschap).",
   "{pre}rest machining skipped: check the cleanup tool's values.": "{pre}restbewerking overgeslagen: controleer de waarden van het restgereedschap.",

@@ -3166,6 +3166,7 @@
   "{pre}nothing to cut out.": "{pre}nada que recortar.",
   "{pre}nothing to cut: the depth along the paths never goes below the surface.": "{pre}nada que cortar: la profundidad a lo largo de las trayectorias nunca baja de la superficie.",
   "{pre}nothing to draw.": "{pre}nada que dibujar.",
+  "{pre}nothing to finish: the finishing tool does not reach below the top of the stock.": "{pre}nada que acabar: la herramienta de acabado no baja en ningún punto de la cara superior del material.",
   "{pre}nothing to rough: the model is flat.": "{pre}nada que desbastar: el modelo es plano.",
   "{pre}rest machining needs flat end mills (the main tool and the cleanup tool).": "{pre}el mecanizado de restos necesita fresas planas (la herramienta principal y la de limpieza).",
   "{pre}rest machining skipped: check the cleanup tool's values.": "{pre}mecanizado de restos omitido: comprueba los valores de la herramienta de limpieza.",

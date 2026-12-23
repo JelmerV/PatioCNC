@@ -238,13 +238,13 @@ fn offset_paths(
     cancel: &Cancel,
 ) -> Result<Vec<(Path, f64)>, GenError> {
     let mut vr = Vec::new();
-    let mut cur = region.to_vec();
+    // every ring region once, the shape itself first; check `i` reads ring `i` and the next
+    let mut regions = vec![region.to_vec()];
     let mut d = 0.0;
     // parts of the shape that die out between a ring and the next (a thin stroke, a narrow arm) would be left with a ridge up to the
     // step wide along their middle: carve their middle with finer steps. Each ring's check only needs that ring and the next, so the
     // checks are collected here and run side by side afterwards; their results go in front of the ring they belong to, as before.
-    type RingCheck = (usize, Vec<Path>, Vec<Path>, f64, f64);
-    let mut checks: Vec<RingCheck> = Vec::new();
+    let mut checks: Vec<(usize, f64, f64)> = Vec::new();
     for _ in 1..3000 {
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
@@ -253,13 +253,13 @@ fn offset_paths(
         if step < 1e-6 {
             break;
         }
-        let next = kk.off_raw(&cur, -step * S);
+        let next = kk.off_raw(&regions[checks.len()], -step * S);
         let q = kk.clean(&next);
         if q.is_empty() {
             break;
         }
-        checks.push((vr.len(), cur.clone(), next.clone(), step, d));
-        cur = next;
+        checks.push((vr.len(), step, d));
+        regions.push(next);
         d += step;
         let z = -geo.rise(d).min(zmax);
         if d < dmax - 1e-6 {
@@ -275,11 +275,12 @@ fn offset_paths(
         use rayon::prelude::*;
         let found: Vec<Vec<(Path, f64)>> = checks
             .par_iter()
-            .map(|(_, c, n, st, dd)| {
+            .zip(regions.par_windows(2))
+            .map(|((_, st, dd), pair)| {
                 if cancel.is_cancelled() {
                     Vec::new()
                 } else {
-                    lost_parts(c, n, *st, *dd, geo, zmax, dmax, kk, cancel)
+                    lost_parts(&pair[0], &pair[1], *st, *dd, geo, zmax, dmax, kk, cancel)
                 }
             })
             .collect();
@@ -293,6 +294,8 @@ fn offset_paths(
     }
     // the last full step overshoots the centre line: finish with smaller steps so that narrow parts
     // are carved right to their middle, not left with a ridge
+    let mut cur = regions.pop().unwrap_or_default();
+    drop(regions);
     let mut step = sv;
     for _ in 0..40 {
         if cancel.is_cancelled() {
@@ -488,7 +491,7 @@ impl Strategy for VCarve {
                                     .tool(ToolRole::Second, Some(&rt.id))
                                     .value("diameter", rt.dia, Unit::Mm),
                             );
-                            if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, &rctx, -zmax, cancel)? {
+                            if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, &rctx, -zmax, kk, cancel)? {
                                 notes.push(fit_note(k, &pre, fit, fl(fit), un, &rt.id));
                             }
                         } else {
@@ -501,7 +504,7 @@ impl Strategy for VCarve {
                                         .value("diameter", rt.dia, Unit::Mm)
                                         .value("depth", -last.depth, Unit::Mm),
                                 );
-                                if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, &rctx, -zmax, cancel)? {
+                                if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, &rctx, -zmax, kk, cancel)? {
                                     notes.push(fit_note(k, &pre, fit, fl(fit), un, &rt.id));
                                 }
                             } else if wall_stock > 0.0 {
@@ -560,7 +563,7 @@ impl Strategy for VCarve {
                 .map(|layer| (layer, fc.tool.dia / 2.0))
         });
         let floor = if sharp || floor_clear.is_some() {
-            floor_area(region, geo.r_at(zmax), cancel)?
+            floor_area(region, geo.r_at(zmax), kk, cancel)?
         } else {
             Vec::new()
         };

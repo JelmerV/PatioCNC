@@ -316,10 +316,7 @@ fn reverse_open_close_and_convert_to_polyline_undo_to_the_curve() {
     r.run(ActionId::CurveToPolyline);
     let l = r.app.doc.data().loops.iter().find(|l| l.id == id).unwrap();
     assert!(!l.is_native(), "a polyline now");
-    assert!(
-        r.app.edited_curve().is_none(),
-        "the session edits its points"
-    );
+    assert!(r.app.canvas.node_edit.is_none(), "the session ended");
     assert!((action(ActionId::CurveReverse).why)(&r.app)
         .is_some_and(|w| w.starts_with("Select a curve")));
     undo(&mut r);
@@ -418,4 +415,112 @@ fn an_edited_curve_saves_and_opens_identical() {
     assert_eq!(l.len(), 1);
     assert_eq!(contour_of(&b.doc, l[0].id), Some(&edited));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Open or close curve, whose label in the Edit curve window is the edited curve's, works on that curve, also when the
+/// selection has moved on to another shape; without a session it works on the selected curve.
+#[test]
+fn open_or_close_works_on_the_curve_being_edited() {
+    let (mut r, id) = Rig::curve(mixed());
+    r.app.add_contour(
+        Contour::new([100.0, 20.0])
+            .line([120.0, 20.0])
+            .line([120.0, 40.0]),
+    );
+    let other = r.app.doc.data().loops[1].id;
+    r.app.canvas.node_edit = Some(id);
+    let rect = r.rect([140.0, 20.0], [150.0, 30.0]);
+    for sel in [other, rect] {
+        r.app.doc.set_selection([sel].into_iter().collect());
+        let was = r.contour(id).closed;
+        assert_eq!((action(ActionId::CurveOpenClose).why)(&r.app), None);
+        r.run(ActionId::CurveOpenClose);
+        assert_eq!(r.contour(id).closed, !was, "the edited curve");
+        assert!(!r.contour(other).closed, "the other is as it was");
+    }
+    // the session ended: the selection's
+    r.app.canvas.node_edit = None;
+    r.app.doc.set_selection([other].into_iter().collect());
+    r.run(ActionId::CurveOpenClose);
+    assert!(r.contour(other).closed);
+}
+
+/// Every way out of the session lets go of the picked nodes and of the nodes Make corner released, not only of the shape:
+/// Esc, converting the curve to a polyline, and a click on a shape that cannot be edited.
+#[test]
+fn leaving_the_session_leaves_no_picked_or_released_node_behind() {
+    let picked = |r: &mut Rig| {
+        r.app.canvas.node_sel = set(&[2]);
+        r.app.canvas.node_corners = set(&[2]);
+    };
+    let clean = |r: &Rig, how: &str| {
+        let c = &r.app.canvas;
+        assert!(c.node_edit.is_none(), "{how}: ended");
+        assert!(c.node_sel.is_empty() && c.node_corners.is_empty(), "{how}");
+        assert!(matches!(c.node_drag, crate::app::NodeDrag::None), "{how}");
+    };
+    // Esc with nothing picked (the first Esc drops the picked nodes) ends the session
+    let (mut r, _) = Rig::curve(mixed());
+    picked(&mut r);
+    r.app.canvas.node_sel.clear();
+    (session(&r.app).expect("running").hooks.cancel)(&mut r.app);
+    clean(&r, "Esc");
+
+    let (mut r, _) = Rig::curve(mixed());
+    picked(&mut r);
+    r.run(ActionId::CurveToPolyline);
+    clean(&r, "to polyline");
+
+    // a locked shape clicked during the session is refused, with nothing left of the session
+    let (mut r, _) = Rig::curve(mixed());
+    let locked = r.rect([100.0, 20.0], [120.0, 40.0]);
+    r.app.edit(None, |d| {
+        let l = d.loops.iter_mut().find(|l| l.id == locked).expect("it");
+        l.lock = true;
+    });
+    picked(&mut r);
+    crate::canvas::nodes::enter_node_edit(&mut r.app, locked);
+    clean(&r, "a locked shape");
+}
+
+/// A tool's key while a node is dragged puts the curve back and leaves no undo step, then switches to the tool.
+#[test]
+fn a_tool_key_during_a_drag_drops_the_drag() {
+    let (mut r, id) = Rig::curve(mixed());
+    let steps = r.steps();
+    r.drag_to(at(80.0, 60.0), at(90.0, 70.0));
+    assert_ne!(r.contour(id), mixed(), "the drag shows");
+    r.key(Key::V);
+    assert_eq!(r.app.canvas.mode, Mode::Select);
+    assert_eq!(r.contour(id), mixed());
+    r.release(at(90.0, 70.0));
+    r.app.doc.end_continuous();
+    assert_eq!((r.contour(id), r.steps()), (mixed(), steps));
+}
+
+/// The marks are worked out once while nothing changes, by the pointer's shape and the painting alike, and anew when the
+/// pointer, the picked nodes or the curve do.
+#[test]
+fn the_marks_are_worked_out_once_until_something_changes() {
+    let (mut r, id) = Rig::curve(mixed());
+    let now = |r: &Rig| {
+        let m = r.app.canvas.curve_marks.borrow();
+        m.as_ref().map(|(_, m)| m.clone()).expect("painted")
+    };
+    r.frame(vec![Event::PointerMoved(at(50.0, 20.0))]);
+    r.frame(vec![]);
+    let first = now(&r);
+    r.frame(vec![]);
+    assert!(std::rc::Rc::ptr_eq(&first, &now(&r)), "kept");
+    r.frame(vec![Event::PointerMoved(at(60.0, 20.0))]);
+    r.frame(vec![]);
+    let moved = now(&r);
+    assert!(!std::rc::Rc::ptr_eq(&first, &moved), "the pointer moved");
+    r.app.canvas.node_sel = set(&[2]);
+    r.frame(vec![]);
+    let picked = now(&r);
+    assert!(!std::rc::Rc::ptr_eq(&moved, &picked), "a node picked");
+    assert!(r.app.set_curve(id, mixed().reversed().0, false));
+    r.frame(vec![]);
+    assert!(!std::rc::Rc::ptr_eq(&picked, &now(&r)), "the curve changed");
 }

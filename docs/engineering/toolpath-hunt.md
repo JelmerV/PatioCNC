@@ -55,6 +55,7 @@ the follow-up pull request.
 | T16 | Relief roughing goes down through several layers at once | medium, rare | open |
 | T17 | Corner reliefs are cut at full depth in the finishing pass | medium-high | decided |
 | T18 | The holder is checked against clamps, not against the stock | medium to low | decided |
+| T19 | *Climb* and *Conventional* are swapped in profiles, pockets and chamfers | medium | a choice, not made yet |
 
 ### T1. A relief's finishing ball goes to full depth in solid wood
 
@@ -167,7 +168,7 @@ the follow-up pull request.
   stop a spindle that is started by hand.
 - **Fix:** such a number is written as `STEP #2`; the pen change asks for the spindle.
 
-### T15 to T18
+### T15 to T19
 
 - **T15.** A 12 mm dome in 12 mm stock: at the end no more than 0.02 mm joins the model to the board. The loose-part check only knows profiles.
 - **T16.** Relief roughing, mostly with a stepover of 60 %: 3 of 45 random models; at the default 40 %, 1 of 125. The pass that follows the outer wall can go down
@@ -175,8 +176,12 @@ the follow-up pull request.
 - **T17.** *Corner relief* (T-bone or dogbone) with *Leave on walls*, in a Profile or a Pocket: only the finishing pass cuts the notches, at its full
   depth. Example: a 50 x 40 opening 18 mm deep, 6 mm end mill, pass 3 mm, 0.2 mm on the walls: 18 mm at once in each corner. This is on
   purpose so far: a test (`corner_relief.rs`) says that the depth passes must not cut the notches. Opening them there as well, less the stock
-  on the walls, is a one-line change and is tested; in very sharp corners a little more than the pass depth remains.
+  on the walls, is a small change; in very sharp corners a little more than the pass depth remains.
 - **T18.** *Holder* sizes filled in: a deep narrow pocket in which the holder rubs on the stock gets no warning. The documentation says clamps only.
+- **T19.** Found last, while reviewing the follow-up. With *Climb*, the default, a Profile outside goes counter-clockwise round the part, and a Profile inside
+  or a Pocket goes clockwise. With a spindle that turns clockwise (M3) that is conventional milling. *Bore* has it right: *Climb* goes counter-clockwise
+  in a hole. Seen in the G-code of a plain rectangle. Correcting it turns nearly every existing program round, and climb milling pulls a light machine
+  into the wood, so it is a choice (below). The harness did not look at the direction.
 
 ## B. Spoils the work
 
@@ -231,6 +236,11 @@ They go into one follow-up pull request.
 11. **T17, corner reliefs with a finishing pass.** Let the depth passes open the notches too.
 12. **W15, corner reliefs at sharp points.** Leave them out at very sharp points and say so.
 
+Still to be decided:
+
+- **T19, the cutting direction.** Either swap the two in the generator, so that *Climb* climbs and the paths of existing projects turn round, or swap
+  the stored setting of existing projects as well, so that their paths stay as they are and the name shown becomes the true one.
+
 ## What was checked and held
 
 In 1,350 jobs (seeds 0 to 1399, 50 refused by the app), on GRBL, grblHAL, FluidNC, Mach and Marlin:
@@ -248,6 +258,7 @@ What the same run found: no lift after a stop in 507 (pause) and 146 (tool chang
 
 - It samples a grid of about 110,000 points with extra points a hair past every drawn line. Smaller errors pass.
 - It judges a relief and a V-carve against its own idea of the ideal surface, within a grid cell.
+- It does not check whether the tool climbs (T19).
 - It knows nothing of machine dynamics, chip load or how well work is held down.
 - Where shapes overlap along a shared edge it takes that edge for a wall, and reports a gouge that is not there.
 - Jobs the app refuses are not judged.

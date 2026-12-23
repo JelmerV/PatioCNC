@@ -1122,14 +1122,15 @@ fn pending_id() -> egui::Id {
     egui::Id::unique("label_waiting_for_its_field")
 }
 
-/// A right-aligned label for a row of a form; the field that follows (and gets its help through [`Tip::tip`]) shares that help with it.
+/// A right-aligned label for a row of a form, at least `w` wide: a longer one widens its column, never runs out over what is
+/// left of it. The field that follows (and gets its help through [`Tip::tip`]) shares that help with it.
 pub fn label_cell(ui: &mut Ui, w: f32, text: impl Into<String>) -> Response {
     let text: String = text.into();
     let font = egui::TextStyle::Body.resolve(ui.style());
     let g = ui
         .painter()
         .layout_no_wrap(text.clone(), font, ui.visuals().text_color());
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 22.0), Sense::hover());
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w.max(g.size().x), 22.0), Sense::hover());
     ui.painter().galley(
         egui::pos2(rect.max.x - g.size().x, rect.center().y - g.size().y / 2.0),
         g,
@@ -1292,6 +1293,22 @@ mod unit_tests {
                 ["A rather long choice of words"]
             );
         });
+    }
+
+    /// "Posto nel magazzino" in the Italian tool library stood across the divider and the tool list beside it.
+    #[test]
+    fn a_label_longer_than_its_column_stays_inside_its_cell() {
+        let ctx = egui::Context::default();
+        let out = crate::headless::run_ui(&ctx, Default::default(), |ui| {
+            let wide = label_cell(ui, 30.0, "A label longer than its column").rect;
+            let short = label_cell(ui, 200.0, "Short").rect;
+            assert!(wide.width() > 100.0 && short.width() == 200.0);
+        });
+        for s in &out.shapes {
+            if let egui::Shape::Text(t) = &s.shape {
+                assert!(t.pos.x >= 0.0, "{} at {}", t.galley.text(), t.pos.x);
+            }
+        }
     }
 
     fn with_units<R>(inches: bool, f: impl FnOnce(&mut Ui) -> R) -> R {

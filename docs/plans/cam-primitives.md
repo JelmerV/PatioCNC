@@ -1,7 +1,7 @@
 # R4.4 inventory: machining steps the strategies repeat
 
 Proposed; nothing here is built. This is the inventory that [R4.4](cam.md#r44--reusable-machining-primitives-extract-only-proven-common-semantics)
-asks for before anything is extracted. It was read at `2feb44b` (main, 23 December 2026), before R4.2 migrated any strategy.
+asks for before anything is extracted. It was read at `2feb44b` (main, 23 December 2026), before R4.2 migrated any strategy. #284, merged since, changed V-carve's floor and sliver passes but none of the steps compared here.
 Paths are under `src/toolpath/` unless they say otherwise.
 
 **Short answer.** Most of what looks repeated is already shared (`plan.rs`, `runs.rs`, `order.rs`, `dressup/`, `geom.rs`), and most
@@ -167,9 +167,9 @@ Ranked by safety value, then lines saved, then risk.
 | Rank | Extract | Callers | Files | Must wait for |
 |---:|---|---|---|---|
 | 1 | Even depth schedule | `prepare_cut`, Corners tool, Inlay and Plug, Relief roughing | `plan.rs`, `strategy/{mod,pocket,inlay,relief}.rs` | R4.2a, and R4.2b for Inlay and Relief |
-| 2 | Plunge-limited feed | Bore, Flute, V-carve | `plan.rs`, `strategy/{bore,flute}.rs`, `strategy/vcarve/route.rs` | R4.2b for Bore and Flute; #293 for Flute; #284 for V-carve |
+| 2 | Plunge-limited feed | Bore, Flute, V-carve | `plan.rs`, `strategy/{bore,flute}.rs`, `strategy/vcarve/route.rs` | R4.2b for Bore and Flute; #293 for Flute |
 | 3 | Low crossing | Drill, Inlay, Photo, Relief (three) | `oppath.rs`, `strategy/{drill,inlay,photo,relief}.rs` | R4.2a for Drill, R4.2b for the rest |
-| 4 | Flat end mill with only a ramp (`OpCtx`) | Corners tool, Inlay, V-carve | `plan.rs`, `strategy/{pocket,inlay,vcarve}.rs` | R4.2a, R4.2b for Inlay, #284 |
+| 4 | Flat end mill with only a ramp (`OpCtx`) | Corners tool, Inlay, V-carve | `plan.rs`, `strategy/{pocket,inlay,vcarve}.rs` | R4.2a, R4.2b for Inlay |
 
 One reviewed PR each, with no change in output. The [gates](cam.md#roadmap-and-gates) put R4.4 after R4.3; these four do not depend on R4.3, so the maintainer may
 move them forward once R4.2b is done. 1, 3 and 4 edit the same strategy files, so they go one after the other. 2 shares only `plan.rs` with 1 and 4.
@@ -204,7 +204,7 @@ fn descent_feed(feed: f64, plunge: f64, len: f64, drop: f64) -> f64;
 - **Guarantees:** the vertical part is at most `plunge` (to rounding), and the result is never above `feed`.
 - **The caller keeps** its way of measuring the length and what it counts as level. Otherwise the last bits, and with them the written `F` words, change.
 - **Watch:** Bore returns `feed` when `plunge` is not above 0, the others do not. `src/opsettings.rs` refuses such a tool earlier; the PR points to that.
-- **Start with** Bore and Flute if #284 is still open; V-carve follows.
+- #299 adds this function to `plan.rs` for Relief (G4). The extraction then moves Bore, Flute and V-carve on to it.
 
 ### 3. Low crossing
 
@@ -229,7 +229,7 @@ A step on `PathBuilder`: go to the crossing height, rapid to the point, then an 
 ## Behaviour gaps for the maintainer
 
 Found while comparing the copies. "Run" means confirmed with the command line on the commit above, "read" means seen in the code only. `patio-gcode validate`
-gave no error or warning for the runs of G1, G2, G3 and G5. Each needs a decision, its own PR and explained golden changes.
+gave no error or warning for the runs of G1, G2, G3 and G5. Each needs a decision, its own PR and explained golden changes. #299 proposes the fixes of G1 and G4.
 
 | | What happens | Evidence | Suggestion |
 |---|---|---|---|

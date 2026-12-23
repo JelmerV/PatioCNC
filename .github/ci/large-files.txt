@@ -18,7 +18,6 @@
 83625 gui/src/widgets.rs
 63394 libraries/gen_bit_libraries.py
 54854 src/changes.rs
-44699 src/machines/store.rs
 66084 src/model.rs
 44561 src/parts.rs
 52883 src/post/engine.rs

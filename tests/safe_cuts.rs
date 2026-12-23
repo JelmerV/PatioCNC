@@ -1,6 +1,7 @@
 //! What the toolpath hunt found and was fixed: each test cuts the smallest job that went wrong, on a height map of its own.
+use patiocnc_core::checks::{self, Kind};
 use patiocnc_core::ids::OperationId;
-use patiocnc_core::model::{Hatch, Machine, Operation, Tool};
+use patiocnc_core::model::{Hatch, Machine, Operation, TabPt, Tool};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::post::Dialect;
 use patiocnc_core::role::ToolRole;
@@ -702,6 +703,33 @@ fn a_change_to_a_pen_asks_to_stop_a_spindle_run_by_hand() {
         "{:?}",
         rows.iter().map(|r| &r.text).collect::<Vec<_>>()
     );
+}
+
+fn cut_loose(d: &ProjectData) -> bool {
+    let o = generate(d, Units::Metric).unwrap();
+    checks::run(d, &o).iter().any(|c| c.kind == Kind::CutLoose)
+}
+
+/// Tabs placed by hand hold only the part they are on.
+#[test]
+fn tabs_by_hand_on_one_part_do_not_hold_the_other() {
+    let mut d = job(
+        OpKind::Outside,
+        [120.0, 60.0, 6.0],
+        mill("flat", 6.0, 3.0, 0.0),
+        6.0,
+        &[[10.0, 10.0, 40.0, 50.0], [70.0, 10.0, 100.0, 50.0]],
+    );
+    patiocnc_core::ids::normalize(&mut d);
+    let tab = |d: &ProjectData, k: usize, at: [f64; 2]| -> TabPt {
+        shapes::tab_anchor(&d.loops, d.loops[k].id, at).unwrap()
+    };
+    let (a, b) = (tab(&d, 0, [10.0, 30.0]), tab(&d, 1, [70.0, 30.0]));
+    d.ops[0].p.tabs = true;
+    for (tabs, warns) in [(vec![a.clone()], true), (vec![a, b], false)] {
+        d.ops[0].p.tab_pts = Some(tabs);
+        assert_eq!(cut_loose(&d), warns);
+    }
 }
 
 /// Marlin reads `P2` or `S2` after `M0`, a space between them or not, as how long to wait, and goes on by itself.

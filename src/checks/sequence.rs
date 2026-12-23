@@ -35,16 +35,42 @@ fn through(d: &ProjectData, j: usize) -> bool {
 }
 
 /// Whether operation `j`'s holding tabs hold the part: on, lower than the cut (else the generator skips them), wider than nothing
-/// and, when placed by hand, at least one of them on one of the operation's shapes.
+/// and, when placed by hand, at least one of them on every separate part.
 fn tabs_hold(d: &ProjectData, j: usize) -> bool {
     let o = &d.ops[j];
     let p = &o.p;
     let h = p.tab_h.unwrap_or(2.0);
     let placed = p.tab_pts.as_ref().is_none_or(|pts| {
-        pts.iter()
-            .any(|t| crate::shapes::tab_resolve(&d.loops, o.id, t).is_some())
+        let at: Vec<[f64; 2]> = pts
+            .iter()
+            .filter_map(|t| crate::shapes::tab_resolve(&d.loops, o.id, t).map(|(q, _)| q))
+            .collect();
+        !at.is_empty()
+            && region_of(d, j)
+                .iter()
+                .filter(|part| clip::area(part) > 0.0)
+                .all(|part| at.iter().any(|q| on_outline(part, *q)))
     });
     p.tabs && h > 0.0 && h < depth_of(d, j) - 1e-6 && p.tab_w.unwrap_or(5.0) > 0.0 && placed
+}
+
+/// Whether `q` (mm) lies on the outline, within 0.1 mm.
+fn on_outline(outline: &Path, q: [f64; 2]) -> bool {
+    let mm = |p: &clip::Pt| [p[0] as f64 / S, p[1] as f64 / S];
+    outline
+        .iter()
+        .zip(outline.iter().cycle().skip(1))
+        .any(|(a, b)| {
+            let (a, b) = (mm(a), mm(b));
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let l2 = dx * dx + dy * dy;
+            let t = if l2 > 0.0 {
+                (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (q[0] - a[0] - t * dx).hypot(q[1] - a[1] - t * dy) <= 0.1
+        })
 }
 
 /// What operation `j` clears at least `depth` deep, seen from above (scaled paths): `None` when it clears nothing there.

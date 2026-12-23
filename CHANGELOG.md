@@ -17,6 +17,7 @@ with such an operation deserves an air cut.
 - **Trochoidal clearing with *Ramp in*:** the way down is a spiral round the first loop instead of a ramp in the full width.
 - **Tabs:** the first pass with tabs after a ramp no longer cuts up to twice the pass depth, and a tab that would fall in a corner
   moves to where its full width stands.
+- **Part cut loose:** tabs placed by hand on one part no longer silence the warning for the other parts of the operation.
 - **Marlin:** a pause text such as "STEP 2" can no longer be read as a waiting time, and a change to a pen asks to stop a spindle
   that is run by hand. The summary at the top no longer says "No tool change" for a program that stops for one.
 - **One file per operation:** a file no longer says "same tool" when the file before it ended with its *Corners* tool.

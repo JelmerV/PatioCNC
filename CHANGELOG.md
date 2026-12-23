@@ -201,6 +201,8 @@ you trust it on your machine.
 - **An iris box**: a round box whose lid opens like an iris when you twist it, with wooden blades that slide side by side. Its page
   moves the lid, takes your own size and wood, and gives every sheet as a PatioCNC project and an SVG (`website/gallery/iris-box/`).
   A small fit test comes with it, to find the right play on a scrap first.
+- **A router bit holder and a collet holder** in the gallery: a rack from one 18 mm board for the bench or the tool wall. Each hole
+  size is a live array, so the number and the diameter of the holes change in one place.
 
 ### 3D preview
 

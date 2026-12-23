@@ -338,12 +338,20 @@ pub fn reachable_from(
     reachable(&d.parts, from)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many definitions the calls of [`reachable`] went through, for tests that bound it.
+    pub(crate) static REACHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// [`reachable_from`] on the definitions alone.
 pub(crate) fn reachable(
     parts: &[PartDef],
     from: impl IntoIterator<Item = ObjectId>,
 ) -> HashSet<ObjectId> {
     let mut todo: Vec<ObjectId> = from.into_iter().collect();
+    #[cfg(test)]
+    REACHED.set(REACHED.get() + todo.len() + parts.len());
     if !any_children(parts) {
         return todo.into_iter().collect();
     }

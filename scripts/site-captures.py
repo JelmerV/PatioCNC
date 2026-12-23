@@ -141,8 +141,8 @@ def make(binary, name, c):
 def thumbnail(src, dst):
     """The board in the 3D preview with a margin around it, 765 x 420."""
     full = Image.open(src).convert("RGB")
-    # look for the board without the window chrome, the view cube and the stock/plug tabs at the foot of the preview
-    left, top = 2, 110
+    # look for the board without the window chrome, the step label, the view cube and the stock/plug tabs at the foot of the preview
+    left, top = 2, 130
     im = full.crop((left, top, 1740, 870))
     edge = im.crop((5, 0, 6, im.height)).resize(im.size)  # the background, row by row (a gradient)
     l, t, r, b = ImageChops.difference(im, edge).convert("L").point(lambda v: 255 if v > 30 else 0).getbbox()

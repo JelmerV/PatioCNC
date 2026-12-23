@@ -9,6 +9,7 @@ use crate::machmgr::MachTab;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::shapes;
+mod hide;
 mod pen;
 pub(crate) mod pointer;
 pub(crate) mod showcase;
@@ -60,7 +61,7 @@ pub struct Scenes {
     pub export_split: Option<String>,
     /// `PATIOCNC_MACH_TAB=machine|post|rack`: initial tab of the Machines window.
     pub mach_tab: Option<MachTab>,
-    /// `PATIOCNC_HIDE=left,right,machine,toolpaths,step,warnings`: hide side panels, machine area, toolpaths, the 3D preview's step highlight, or the warnings (their bar and markers).
+    /// `PATIOCNC_HIDE=left,right,machine,toolpaths,step,checks`: hide any of these (docs/screenshots.md).
     pub hide: Option<String>,
     /// `PATIOCNC_PANEL=left|right`: open this step's side panel, on demand if necessary.
     pub panel: Option<crate::frame::Side>,
@@ -438,9 +439,6 @@ impl App {
         if let Some(h) = &s.hide {
             a.ui.show_left = !h.contains("left");
             a.ui.show_right = !h.contains("right");
-            a.canvas.overlays.machine_area = !h.contains("machine");
-            a.ui.v3.hide_checks = h.contains("warnings");
-            a.ui.v3.hide_step = h.contains("step");
         }
         if s.show_confirm {
             a.doc.mark_dirty();
@@ -1049,7 +1047,10 @@ impl App {
             }
         }
         // last: a step switches its toolpaths on when it is entered, and opening a project may enter one
-        if s.no_paths || s.hide.as_ref().is_some_and(|h| h.contains("toolpaths")) {
+        if let Some(h) = &s.hide {
+            a.apply_hide_scene(h);
+        }
+        if s.no_paths {
             a.canvas.enter_step(a.ui.step);
             a.canvas.overlays.toolpath = false;
         }

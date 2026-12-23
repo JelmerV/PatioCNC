@@ -1,6 +1,7 @@
 //! 3D relief operation: roughing layers, finishing lines (X, Y or both) and detail rest machining.
 use super::super::input::HeightMap;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
+use super::super::plan::descent_feed;
 use super::super::{num, to_fixed, ToolGeo};
 use super::{custom_feeds_note, OpInput, Planned, Prepared, ResolvedTools, Strategy};
 use crate::i18n::tr_f;
@@ -61,6 +62,16 @@ struct ReliefPrep {
     rough: Option<RoughPlan>,
     finish: Option<FinishPlan>,
     detail: Option<DetailPlan>,
+}
+
+/// A cut over the surface from where the tool is to `p` (z below the stock's top, at `z0`): a move down is held to the plunge feed
+/// along Z.
+fn follow(b: &mut PathBuilder, z0: f64, p: [f64; 3], tool: &Tool, kind: MoveKind) {
+    let to = [p[0], p[1], z0 + p[2]];
+    let drop = b.cur[2] - to[2];
+    let len = (to[0] - b.cur[0]).hypot(to[1] - b.cur[1]).hypot(drop);
+    let fd = descent_feed(tool.feed, tool.plunge, len, drop);
+    b.feed(Some(to[0]), Some(to[1]), Some(to[2]), fd, kind);
 }
 
 impl Strategy for Relief {
@@ -659,22 +670,10 @@ impl Strategy for Relief {
                         b.rapid(None, None, Some(z0 + hop), MoveKind::Approach);
                         b.feed(None, None, Some(z0 + a[2]), tool.plunge, MoveKind::Plunge);
                     } else {
-                        b.feed(
-                            Some(a[0]),
-                            Some(a[1]),
-                            Some(z0 + a[2]),
-                            tool.feed,
-                            MoveKind::Link,
-                        );
+                        follow(b, z0, a, tool, MoveKind::Link);
                     }
                     for p in iter {
-                        b.feed(
-                            Some(p[0]),
-                            Some(p[1]),
-                            Some(z0 + p[2]),
-                            tool.feed,
-                            MoveKind::Relief,
-                        );
+                        follow(b, z0, p, tool, MoveKind::Relief);
                     }
                 }
             }
@@ -746,13 +745,7 @@ impl Strategy for Relief {
                     b.feed(None, None, Some(z0 + a[2]), dt.plunge, MoveKind::Plunge);
                     *first = false;
                     for p in iter {
-                        b.feed(
-                            Some(p[0]),
-                            Some(p[1]),
-                            Some(z0 + p[2]),
-                            dt.feed,
-                            MoveKind::Relief,
-                        );
+                        follow(b, z0, p, dt, MoveKind::Relief);
                     }
                 }
             }

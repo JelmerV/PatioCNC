@@ -59,7 +59,7 @@
     "env": {
       "PATIOCNC_STEP": "export",
       "PATIOCNC_PLAY": "1.0",
-      "PATIOCNC_HIDE": "left,right,machine,toolpaths,step,warnings"
+      "PATIOCNC_HIDE": "left,right,machine,toolpaths,step,checks"
     }
   }
 }

@@ -34,7 +34,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_PART=n`, `PATIOCNC_GCODE_PART=n` | The 3D view or the G-code tab shows plug piece n (1 = the first; 0 = the main stock). |
 | `PATIOCNC_ZOOM=f` | Scales the 3D camera distance. |
 | `PATIOCNC_PANEL=left\|right` | Opens the requested panel in the chosen step, over the drawing when it cannot dock. |
-| `PATIOCNC_HIDE=left,right,machine,toolpaths,step,warnings` | Hides the side panels, the machine area outline, the toolpath lines, the highlight of the step the 3D preview is at, or the warnings bar and markers of the 3D preview (any mix). |
+| `PATIOCNC_HIDE=left,right,machine,toolpaths,step,checks` | Hides the side panels, the machine area outline, the toolpath lines, the highlight of the step the 3D preview is at, or the bar and markers of the toolpath checks (any mix). |
 | `PATIOCNC_OBJ_QUERY=text` | Sets the initial search query in the Objects panel. |
 | `PATIOCNC_SELECT=1,4,7` / `PATIOCNC_SELECT_ALL` / `PATIOCNC_SELECT_ONE` | Selects shapes by index (no expansion to their group), all shapes, or only shape 0. |
 | `PATIOCNC_EDIT_PART=1` | Opens the first placed Part instance in the Part editor (Design): the edit bar, the Part's shapes and the rest of the drawing dimmed. |

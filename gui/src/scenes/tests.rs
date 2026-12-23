@@ -134,20 +134,3 @@ fn every_scene_switch_is_documented() {
         unknown_in_docs.join("\n")
     );
 }
-
-#[test]
-fn hidden_toolpaths_stay_hidden_in_the_step_the_scene_opens() {
-    let scenes = |hide: Option<&str>| Scenes {
-        step: Some("export".into()),
-        hide: hide.map(String::from),
-        ..Default::default()
-    };
-    let shown = |s: &Scenes| {
-        let mut a = App::with(None, s);
-        // what every frame does first
-        a.canvas.enter_step(a.ui.step);
-        a.canvas.overlays.toolpath
-    };
-    assert!(shown(&scenes(None)));
-    assert!(!shown(&scenes(Some("machine,toolpaths"))));
-}

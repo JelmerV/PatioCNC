@@ -100,7 +100,7 @@ pub struct State {
     /// Fraction to jump to after the first build (testing aid).
     /// Screenshots only (`PATIOCNC_HIDE=step`): leave out the highlight of the step the preview is at.
     pub hide_step: bool,
-    /// Screenshots only (`PATIOCNC_HIDE=warnings`): leave out the warnings' bar and their markers.
+    /// Screenshots only (`PATIOCNC_HIDE=checks`): leave out the bar and the markers of the toolpath checks.
     pub hide_checks: bool,
     pub init_frac: Option<f64>,
     pub gen: u64,
@@ -1328,12 +1328,12 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         }
         for i in (0..app.tp.state.checks.len())
             .filter(|&i| app.tp.state.checks.part(i) == Some(app.ui.v3.part))
+            .filter(|_| !app.ui.v3.hide_checks)
         {
             let Some(f) = app.tp.state.checks.get(i) else {
                 continue;
             };
-            if app.ui.v3.hide_checks
-                || f.mv.is_none()
+            if f.mv.is_none()
                 || f.op
                     .is_some_and(|o| sim.skip.get(o).copied().unwrap_or(false))
             {

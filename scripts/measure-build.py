@@ -55,7 +55,7 @@ EDITS = [
     ("tests/cli.rs", ["cli-test"]),
 ]
 TESTS = [
-    ("nextest run", ["cargo", "nextest", "run", "--locked", "--workspace", "--no-fail-fast"]),
+    ("nextest run (as CI)", ["cargo", "nextest", "run", "--profile", "ci", "--locked", "--workspace", "--no-fail-fast"]),
     ("cargo test (shared process)", ["cargo", "test", "--locked", "--workspace", "--no-fail-fast"]),
     ("doc tests", ["cargo", "test", "--locked", "--workspace", "--doc"]),
 ]
@@ -122,7 +122,10 @@ class Measure:
 
     def edit(self, original, path):
         self.edit_no += 1
-        text = original + f"\n#[allow(dead_code)]\nfn measure_build_edit_{self.edit_no}() -> u64 {{\n    {self.edit_no}\n}}\n"
+        added = f"#[allow(dead_code)]\nfn measure_build_edit_{self.edit_no}() -> u64 {{\n    {self.edit_no}\n}}\n\n"
+        # Before the file's first test module (Clippy refuses items after one), else at the end.
+        at = original.find("\n#[cfg(test)]\n")
+        text = original + "\n" + added if at < 0 else original[: at + 1] + added + original[at + 1 :]
         (ROOT / path).write_text(text, encoding="utf-8")
 
 
@@ -177,6 +180,10 @@ def main():
                     for name in cmds:
                         m.record("edit", f"{path}: {name}", COMMANDS[name], prepare=lambda p=path: m.edit(originals[p], p))
                     (ROOT / path).write_text(originals.pop(path), encoding="utf-8")
+                    # Putting the file back is an edit too: bring every artifact up to date, so the next file's
+                    # commands only pay for their own edit.
+                    for settle in (BUILD_TESTS, CHECK, CLIPPY):
+                        run(settle)
             elif phase == "tests":
                 for name, cmd in TESTS:
                     m.record("tests", name, cmd)

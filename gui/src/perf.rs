@@ -76,6 +76,44 @@ fn stats(mut ms: Vec<f64>) -> Stats {
     }
 }
 
+/// Zooming in on the 3D preview, every frame a new camera: the toolpath is projected again each time. The closer the camera, the
+/// less of it is on screen, so a close frame has to cost no more than one that shows the whole job.
+#[test]
+fn zooming_in_on_a_busy_toolpath_does_not_slow_down() {
+    let release = !cfg!(debug_assertions);
+    let mut a = busy_project(if release { 12 } else { 4 });
+    crate::fuzz::settle(&mut a).expect("the toolpath settles");
+    let ctx = egui::Context::default();
+    let mut clock = 0.0;
+    a.ui.step = crate::app::Step::Export;
+    for _ in 0..20000 {
+        frame(&ctx, &mut a, &mut clock);
+        if a.ui.v3.sim.is_some() && !a.ui.v3.catching_up && a.ui.v3.ver == a.tp.state.out_ver {
+            break;
+        }
+    }
+    a.ui.v3.target = [30.0, 14.0, 0.0];
+    let mut at = |dist: f32| {
+        let ms = (0..if release { 30 } else { 3 })
+            .map(|i| {
+                a.ui.v3.dist = dist * (1.0 - i as f32 * 0.002);
+                frame(&ctx, &mut a, &mut clock)
+            })
+            .collect();
+        stats(ms).median
+    };
+    let (far, near, close) = (at(700.0), at(60.0), at(15.0));
+    eprintln!(
+        "zooming, median frame: whole job {far:.1} ms, near {near:.1} ms, close {close:.1} ms"
+    );
+    if release {
+        assert!(
+            near < 1.3 * far + 5.0 && close < 1.3 * far + 5.0,
+            "a frame zoomed in costs {near:.0} and {close:.0} ms, the whole job {far:.0} ms"
+        );
+    }
+}
+
 /// One frame of the window at 60 frames a second of the clock; the milliseconds it took, with the triangles made.
 pub(crate) fn frame(ctx: &egui::Context, a: &mut App, t: &mut f64) -> f64 {
     *t += 1.0 / 60.0;

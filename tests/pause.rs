@@ -57,8 +57,8 @@ fn without_a_pause_nothing_changes_and_an_empty_message_gets_a_standard_one() {
         .any(|x| x == "M0 ; Operation 1 done: resume when ready"));
     assert_eq!(
         o.lines.len(),
-        plain.lines.len() + 4,
-        "lift, M5, M0 and the new M3 with its wait"
+        plain.lines.len() + 5,
+        "lift, M5, M0, the lift again (the operator may have moved the tool) and the new M3 with its wait"
     );
 }
 
@@ -250,8 +250,8 @@ fn a_relief_stops_after_itself_when_asked() {
     );
     assert_eq!(
         l.len(),
-        plain.lines.len() + 2,
-        "only M5 and M0: the relief already ends at its safe height, so the pause's lift adds no line: {:?}",
+        plain.lines.len() + 3,
+        "M5, M0 and the lift after it: the relief already ends at its safe height, so the lift before the pause adds no line: {:?}",
         &l[stops[0] - 3..]
     );
     assert!(super::common::replay_problems(&d, &o, Units::Metric).is_empty());

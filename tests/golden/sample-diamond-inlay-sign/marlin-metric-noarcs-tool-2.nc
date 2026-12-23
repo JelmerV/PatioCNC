@@ -2383,6 +2383,7 @@ G1 X131.173 Y110.393
 G0 Z5
 M0 Stop the spindle and change tool to 6.35 mm, then touch off Z 0 and resume
 ; Tool: 60 V-bit -1/4in-
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 3: inlay pocket, sloped walls, 60 deg V-bit 6.35 mm
 G0 X117.346 Y81.206

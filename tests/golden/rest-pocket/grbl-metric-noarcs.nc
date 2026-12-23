@@ -122,6 +122,7 @@ G0 Z5
 M5
 M0 ; Change tool to 2 mm, then touch off Z0 and resume
 (Tool: 2 mm flat end mill)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 1: pocket, corners and narrow parts, tool 2 mm)

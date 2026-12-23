@@ -317,6 +317,7 @@ G0 Z0.1969
 M5
 M0 ; Change tool to 0.125 in, then touch off Z0 and resume
 (Tool: 1/8in flat end mill)
+G0 Z0.1969
 M3 S18000
 G4 P2
 (Operation 4: inlay plug, cut out through the stock, flat 0.125 in)

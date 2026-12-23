@@ -62,6 +62,7 @@ G1 X20
 G0 Z5
 M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
 ; Tool: 6 mm flat end mill
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 2: inside, tool 6 mm
 G0 X44.511 Y20.025

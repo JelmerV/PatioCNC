@@ -7,7 +7,7 @@
 (                        mm, then 3 mm-.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
-(Cutting:                Down to Z -15 mm. 19537 mm of cutting, about 45 min 24 s in all.)
+(Cutting:                Down to Z -15 mm. 20131 mm of cutting, about 46 min 17 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - grblHAL)
 (Stock 260 x 170 x 15 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -12424,6 +12424,7 @@ G0 Z5
 M5
 M0 ; Change tool to 3.175 mm, then touch off Z0 and resume
 (Tool: 30 engraving bit -1/8in-)
+G0 Z5
 M3 S12000
 G4 P2
 (Operation 2: vcarve, tool 3.175 mm, 30 deg)
@@ -34923,6 +34924,7 @@ G0 Z5
 M5
 M0 ; Change tool to 3 mm, then touch off Z0 and resume
 (Tool: 3 mm flat end mill)
+G0 Z5
 M3 S12000
 G4 P2
 (Operation 4: outside, tool 3 mm)
@@ -35730,6 +35732,42 @@ G1 X117.961 Y11.913 Z-11.937
 G1 X122.201 Y11.673 Z-11.959
 G1 X126.096 Y11.543 Z-11.978
 G1 X130.356 Y11.5 Z-12
+(Pass 4, levelling lap)
+G3 X161.184 Y14.321 I-0.193 J171.968
+G3 X180.682 Y19.216 I-28.087 J153.156
+G3 X198.463 Y26.346 I-40.938 J127.829
+G3 X213.701 Y35.315 I-48.358 J99.587
+G3 X224.458 Y44.201 I-51.189 J72.921
+G3 X231.611 Y52.204 I-51.835 J53.527
+G3 X238.187 Y62.736 I-48.938 J37.875
+G3 X242.588 Y75.681 I-47.049 J23.216
+G3 X241.718 Y97.998 I-47.289 J9.332
+G3 X237.404 Y108.804 I-52.184 J-14.569
+G3 X232.082 Y117.176 I-55.308 J-29.281
+G3 X225.047 Y125.22 I-58.653 J-44.197
+G3 X214.663 Y133.996 I-62.353 J-63.247
+G3 X202.099 Y141.8 I-62.983 J-87.383
+G3 X184.769 Y149.398 I-60.498 J-114.424
+G3 X165.59 Y154.802 I-50.57 J-142.74
+G3 X135.678 Y158.408 I-35.237 J-166.432
+G3 X101.214 Y156.103 I-5.723 J-173.239
+G3 X81.875 Y151.583 I26.186 J-155.671
+G3 X63.824 Y144.744 I39.653 J-131.903
+G3 X50.494 Y137.494 I48.281 J-104.65
+G3 X39.247 Y129.188 I51.455 J-81.441
+G3 X30.197 Y120.051 I51.415 J-59.976
+G3 X23.438 Y110.346 I49.869 J-41.937
+G3 X18.827 Y99.836 I47.992 J-27.322
+G3 X16.646 Y81.256 I46.365 J-14.861
+G3 X19.771 Y67.448 I49.832 J4.02
+G3 X24.196 Y58.353 I53.322 J20.319
+G3 X30.544 Y49.538 I56.601 J34.067
+G3 X39.458 Y40.631 I60.493 J51.626
+G3 X50.494 Y32.506 I62.544 J73.394
+G3 X63.244 Y25.527 I61.764 J97.702
+G3 X78.058 Y19.629 I57.049 J121.737
+G3 X101.214 Y13.897 I48.91 J147.947
+G3 X130.356 Y11.5 I28.702 J170.6
 (Pass 5)
 G1 Z-15 F250
 G3 X161.184 Y14.321 I-0.193 J171.968 F800

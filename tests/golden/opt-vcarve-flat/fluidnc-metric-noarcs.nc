@@ -195,6 +195,7 @@ G0 Z5
 M5
 M0 ; Change tool to 12 mm, then touch off Z0 and resume
 (Tool: 90 deg V-bit)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 1: vcarve, tool 12 mm, 90 deg)

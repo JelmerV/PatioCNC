@@ -7,7 +7,7 @@
 ; Tools:                  T1 1/8in flat end mill, T2 6 mm flat end mill. No tool change.
 ; Pauses:                 The program stops 6 times with the spindle off: 'Start the spindle at
 ; 12000 rpm, then resume', 'Stop the spindle . TEST 1: spindle off, tool
-; up . Press Resume', 'Start the spindle at 12000 rpm, then resume',
+; up #. Press Resume', 'Start the spindle at 12000 rpm, then resume',
 ; 'Stop the spindle and change tool to 6 mm, then touch off Z 0 and
 ; resume', 'Start the spindle at 12000 rpm, then resume', 'Stop the
 ; spindle, then resume'. Resume it when you are ready; the spindle
@@ -163,7 +163,8 @@ G1 X14.611 Y13.46
 G1 X15 Y13.412
 G1 X45
 G0 Z15
-M0 Stop the spindle . TEST 1: spindle off, tool up . Press Resume
+M0 Stop the spindle . TEST 1: spindle off, tool up #. Press Resume
+G0 Z15
 M0 Start the spindle at 12000 rpm, then resume
 ; Operation 2: pocket, tool 3.175 mm
 G0 X74.346 Y18.622
@@ -1119,6 +1120,7 @@ G1 X74.997 Y24.94
 G0 Z15
 M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
 ; Tool: 6 mm flat end mill
+G0 Z15
 M0 Start the spindle at 12000 rpm, then resume
 ; Operation 3: outside, tool 6 mm
 G0 X45 Y47

@@ -1,6 +1,6 @@
 //! Profile (outside, inside, on line) and shared wall-finishing job construction and emission.
 use super::super::dressup::{corner_relief, corner_slow, Role};
-use super::super::geom::S;
+use super::super::geom::{component_of, Kernel, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{
     apply_starts, assign_manual_tabs, mk_jobs_cancel, no_toolpath_reason, start_points,
@@ -12,7 +12,7 @@ use super::{
     jobs_bytes, no_toolpath_note, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned,
     Prepared, ResolvedTools, Strategy,
 };
-use crate::clip::Path;
+use crate::clip::{self, BoolKind, Path};
 use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::{OpKind, Setting};
@@ -59,6 +59,89 @@ fn wall_r(geo: &ToolGeo, rr: f64, depth: f64) -> f64 {
     } else {
         rr
     }
+}
+
+/// The parts of an operation that are too narrow for the depth passes to stay `leave` mm off the walls: a slot, a neck or a deep
+/// notch only the finishing pass would enter, at its full depth and in solid material. What lies in such a part is cut to size in
+/// the depth passes instead.
+struct Narrow {
+    /// The separate parts of the area the cutter's axis may go in, or, for an outside profile, what it goes round.
+    parts: Vec<Path>,
+    /// Of each of them, whether it is too narrow somewhere.
+    narrow: Vec<bool>,
+}
+
+impl Narrow {
+    /// `rm`: the cutter's radius at the wall.
+    fn find(ctx: &OpCtx, region: &[Path], outside: bool, rm: f64, leave: f64) -> Self {
+        let kern = Kernel::of(ctx.kern);
+        // the depth passes open what is within `near` of their path: the corners of a wall lie somewhat further off than `leave`,
+        // and there the finishing pass takes little more than the stock left for it
+        let near = leave + leave.max(ctx.dia / 5.0);
+        let (parts, shut) = if outside {
+            let far = kern.off_raw(region, (rm + leave) * S);
+            let shut = clip::boolean(
+                BoolKind::Difference,
+                &kern.off_raw(&far, -near * S),
+                &kern.off_raw(region, rm * S),
+            );
+            (kern.off_raw(&far, 0.05 * S), shut)
+        } else {
+            let axis = kern.off_raw(region, -rm * S);
+            let far = kern.off_raw(region, -(rm + leave) * S);
+            let shut = clip::boolean(BoolKind::Difference, &axis, &kern.off_raw(&far, near * S));
+            (kern.off_raw(&axis, 0.05 * S), shut)
+        };
+        let shut: Vec<[f64; 2]> = shut
+            .iter()
+            .filter(|p| clip::area(p).abs() > 0.002 * S * S)
+            .filter_map(|p| p.first())
+            .map(|q| [q[0] as f64 / S, q[1] as f64 / S])
+            .collect();
+        let mut narrow = vec![false; parts.len()];
+        for c in component_of(&parts, &shut) {
+            if let Some(n) = narrow.get_mut(c) {
+                *n = true;
+            }
+        }
+        Narrow { parts, narrow }
+    }
+    fn any(&self) -> bool {
+        self.narrow.contains(&true)
+    }
+    /// Whether each of `jobs` lies in a part that is too narrow.
+    fn hold(&self, jobs: &[Job]) -> Vec<bool> {
+        let at: Vec<[f64; 2]> = jobs
+            .iter()
+            .map(|j| {
+                j.p.first()
+                    .map_or([f64::NAN; 2], |q| [q[0] as f64 / S, q[1] as f64 / S])
+            })
+            .collect();
+        component_of(&self.parts, &at)
+            .into_iter()
+            .map(|c| self.narrow.get(c).copied().unwrap_or(false))
+            .collect()
+    }
+}
+
+/// Corner reliefs for the contours that cut a wall to size, `r` from it.
+fn relieve(jobs: &mut [Job], r: f64) {
+    for j in jobs
+        .iter_mut()
+        .filter(|j| corner_relief::cut_side(j.role).is_some())
+    {
+        j.relief_r = r;
+    }
+}
+
+/// The jobs that do not lie in a narrow part (`narrow`: a flag for each).
+fn wide(jobs: Vec<Job>, narrow: &[bool]) -> Vec<Job> {
+    jobs.into_iter()
+        .zip(narrow)
+        .filter(|(_, n)| !**n)
+        .map(|(j, _)| j)
+        .collect()
 }
 
 /// The distances (mm) a Profile or Pocket offsets its shapes by for its walls, for [`native_arcs::apply_walls`]: the tool's
@@ -119,8 +202,24 @@ pub(super) fn prepare_jobs(
     let mut fin: Vec<Job> = Vec::new();
     // stock to leave: the depth passes keep `wl` away from the walls, and a finishing pass cuts them to size
     if let Some(wl) = wall.finish.as_ref().map(|f| f.leave) {
-        let rough = mk_jobs_cancel(ctx, region, closed, open, rm + wl, cancel)?;
-        if rough.is_empty() {
+        let mut rough = mk_jobs_cancel(ctx, region, closed, open, rm + wl, cancel)?;
+        let mut walls = if kind == OpKind::Pocket {
+            Kernel::of(ctx.kern)
+                .off(region, -rm * S)
+                .into_iter()
+                .map(|p| Job {
+                    p,
+                    closed: true,
+                    role: Role::Finish,
+                    iv: None,
+                    relief_r: 0.0,
+                })
+                .collect()
+        } else {
+            jobs.clone()
+        };
+        let narrow = Narrow::find(ctx, region, kind == OpKind::Outside, rm, wl);
+        if rough.is_empty() || narrow.any() {
             notes.push(
                 Note::signed(tr_f(
                     "{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.",
@@ -130,23 +229,25 @@ pub(super) fn prepare_jobs(
                 .setting(Setting::WallLeave)
                 .value("leave", wl, Unit::Mm),
             );
-        } else {
-            fin = if kind == OpKind::Pocket {
-                super::super::geom::Kernel::of(ctx.kern)
-                    .off(region, -rm * S)
-                    .into_iter()
-                    .map(|p| Job {
-                        p,
-                        closed: true,
-                        role: Role::Finish,
-                        iv: None,
-                        relief_r: 0.0,
-                    })
-                    .collect()
-            } else {
-                std::mem::take(&mut jobs)
-            };
-            jobs = rough;
+        }
+        if narrow.any() {
+            let (s, r, w) = (narrow.hold(&jobs), narrow.hold(&rough), narrow.hold(&walls));
+            rough = wide(rough, &r);
+            walls = wide(walls, &w);
+            if !rough.is_empty() {
+                let mut flags = s.into_iter();
+                jobs.retain(|_| flags.next().unwrap_or(false));
+            }
+        } else if !rough.is_empty() {
+            jobs.clear();
+        }
+        // `jobs` are now the contours the depth passes cut to size, `rough` those that leave the stock for `walls`
+        if ctx.corners.is_some() {
+            relieve(&mut jobs, rm);
+        }
+        if !rough.is_empty() {
+            fin = walls;
+            jobs.append(&mut rough);
             notes.push(
                 Note::signed(tr_f("{pre}the walls are cut {v} {un} oversize in the depth passes, then to size in a finishing pass.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]))
                     .code(NoteCode::WallFinishPass)
@@ -165,12 +266,7 @@ pub(super) fn prepare_jobs(
         }
     }
     if ctx.corners.is_some() {
-        let wall_jobs = if !fin.is_empty() { &mut fin } else { &mut jobs };
-        for j in wall_jobs.iter_mut() {
-            if corner_relief::cut_side(j.role).is_some() {
-                j.relief_r = rm;
-            }
-        }
+        relieve(if fin.is_empty() { &mut jobs } else { &mut fin }, rm);
     }
     Ok((jobs, fin))
 }

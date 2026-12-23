@@ -66,8 +66,10 @@ G1 X5 Y3.5
 G1 X20
 G0 Z5
 M0 Stop the spindle . Operation 1 done: resume when ready
+G0 Z5
 M0 Change tool to the pen Fine pen 0.5 mm, then touch off Z 0 on the paper and resume
 ; Tool: Fine pen 0.5 mm
+G0 Z5
 ; Pen: the spindle stays off
 ; Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below Z0, up at 2 mm above it
 G0 X25 Y5
@@ -81,6 +83,7 @@ G0 Z2
 G0 Z5
 M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
 ; Tool: 6 mm flat end mill
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 3: inside, tool 6 mm
 G0 X44.511 Y20.025

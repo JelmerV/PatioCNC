@@ -199,6 +199,7 @@ G1 X39.14
 G0 Z5
 M0 Stop the spindle and change tool to 12 mm, then touch off Z 0 and resume
 ; Tool: 90 deg V-bit
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 1: vcarve, tool 12 mm, 90 deg
 G0 X22.292 Y22.379

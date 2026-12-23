@@ -91,6 +91,7 @@ mod relief;
 mod relief_rapids;
 mod replay;
 mod ring_link;
+mod safe_cuts;
 mod save_tools;
 mod shared_geometry;
 mod spindle;

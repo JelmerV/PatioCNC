@@ -38,17 +38,18 @@ N370 G1 X20
 N380 G0 Z5
 N390 M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
 N400 ; Tool: 6 mm flat end mill
-N410 M0 Start the spindle at 18000 rpm, then resume
-N420 ; Operation 2: inside, tool 6 mm
-N430 G0 X44.511 Y20.025
-N440 G0 Z0.5
-N450 G1 Z0 F800
-N460 ; Pass 1
-N470 G1 Z-1
-N480 G1 F3000
-N490 G2 X45.489 Y29.975 I0.489 J4.975
-N500 G2 X44.511 Y20.025 I-0.489 J-4.975
-N510 G0 Z5
-N520 M0 Stop the spindle, then resume
-N530 G0 X0 Y0
-N540 ; End of program
+N410 G0 Z5
+N420 M0 Start the spindle at 18000 rpm, then resume
+N430 ; Operation 2: inside, tool 6 mm
+N440 G0 X44.511 Y20.025
+N450 G0 Z0.5
+N460 G1 Z0 F800
+N470 ; Pass 1
+N480 G1 Z-1
+N490 G1 F3000
+N500 G2 X45.489 Y29.975 I0.489 J4.975
+N510 G2 X44.511 Y20.025 I-0.489 J-4.975
+N520 G0 Z5
+N530 M0 Stop the spindle, then resume
+N540 G0 X0 Y0
+N550 ; End of program

@@ -1,0 +1,430 @@
+//! What the toolpath hunt found and was fixed: each test cuts the smallest job that went wrong, on a height map of its own.
+use patiocnc_core::ids::OperationId;
+use patiocnc_core::model::{Hatch, Machine, Operation, Tool};
+use patiocnc_core::opkind::OpKind;
+use patiocnc_core::post::Dialect;
+use patiocnc_core::role::ToolRole;
+use patiocnc_core::toolpath::NoteCode;
+use patiocnc_core::{generate, shapes, Output, ProjectData, Units};
+use std::collections::HashMap;
+
+/// A stock with one operation of `kind` on what `draw` adds, cut with the first starter tool `tool` of `dia` mm.
+fn job(kind: OpKind, stock: [f64; 3], tool: Tool, depth: f64, rects: &[[f64; 4]]) -> ProjectData {
+    let mut d = shapes::blank_project().data;
+    [d.stock.w, d.stock.h, d.stock.t] = stock;
+    post(&mut d, Dialect::Grbl);
+    d.tools = vec![];
+    d.ops.clear();
+    d.loops.clear();
+    for r in rects {
+        d.loops.push(shapes::new_rect(
+            [r[0], r[1]],
+            [r[2], r[3]],
+            0.0,
+            OperationId::from_wire(1),
+        ));
+    }
+    add(&mut d, 1, kind, tool, depth);
+    d
+}
+
+fn add(d: &mut ProjectData, id: i64, kind: OpKind, tool: Tool, depth: f64) {
+    let mut p = shapes::default_op_params(&tool.id);
+    p.kind = kind;
+    p.depth = depth;
+    p.d_man = true;
+    p.through = false;
+    p.tabs = false;
+    if d.tools.iter().all(|t| t.id != tool.id) {
+        d.tools.push(tool);
+    }
+    d.ops.push(Operation {
+        name: String::new(),
+        id: OperationId::from_wire(id).unwrap(),
+        p,
+    });
+    d.oid = id;
+    d.act = OperationId::from_wire(id);
+}
+
+fn mill(shape: &str, dia: f64, pd: f64, flute: f64) -> Tool {
+    let mut t = shapes::blank_project().data.tools[0].clone();
+    t.id = format!("{shape}{dia}");
+    t.name = format!("{dia} {shape}");
+    t.shape = shape.into();
+    (t.dia, t.pd, t.flute, t.so) = (dia, pd, flute, 40.0);
+    (t.feed, t.plunge, t.rpm) = (1500.0, 500.0, 18000.0);
+    t
+}
+
+/// The wood: heights on a grid, 0 = the top of the stock.
+struct Wood {
+    cell: f64,
+    nx: usize,
+    top: Vec<f64>,
+}
+
+impl Wood {
+    const EDGE: f64 = 10.0;
+    fn new(d: &ProjectData) -> Self {
+        let cell = 0.2;
+        let side = |v: f64| ((v + 2.0 * Self::EDGE) / cell).ceil() as usize + 1;
+        let (nx, ny) = (side(d.stock.w), side(d.stock.h));
+        Wood {
+            cell,
+            nx,
+            top: vec![0.0; nx * ny],
+        }
+    }
+    fn at(&self, x: f64, y: f64) -> f64 {
+        let c = |v: f64| ((v + Self::EDGE) / self.cell).round() as usize;
+        self.top[c(y) * self.nx + c(x)]
+    }
+    /// Cuts every move of `o`; for each the deepest it takes away along the middle of its track (60 % of the tool's width).
+    fn cut(&mut self, d: &ProjectData, o: &Output) -> Vec<f64> {
+        let mut bites = vec![];
+        for m in &o.moves {
+            let p = &d.ops[m.op].p;
+            let id = match m.role {
+                ToolRole::Second => p.tool2.as_ref().unwrap_or(&p.tool),
+                _ => &p.tool,
+            };
+            let t = d.tools.iter().find(|t| t.id == *id).unwrap();
+            let r = t.dia / 2.0;
+            let rise = |e: f64| {
+                if t.shape == "ball" {
+                    r - (r * r - e * e).max(0.0).sqrt()
+                } else {
+                    0.0
+                }
+            };
+            let len = (0..3)
+                .map(|k| (m.to[k] - m.from[k]).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            let n = (len / 0.2).ceil().max(1.0) as usize;
+            // cell: its height before the move, and whether the middle of the tool goes over it
+            let mut track: HashMap<usize, (f64, bool)> = HashMap::new();
+            for i in 0..=n {
+                let u = i as f64 / n as f64;
+                let q = [0, 1, 2].map(|k| m.from[k] + u * (m.to[k] - m.from[k]));
+                if q[2] >= 0.0 {
+                    continue;
+                }
+                let lo = |v: f64| ((v - r + Self::EDGE) / self.cell).ceil().max(0.0) as usize;
+                let hi = |v: f64| ((v + r + Self::EDGE) / self.cell).floor() as usize;
+                for y in lo(q[1])..=hi(q[1]) {
+                    for x in lo(q[0])..=hi(q[0]) {
+                        let at = |v: usize| v as f64 * self.cell - Self::EDGE;
+                        let e = (at(x) - q[0]).hypot(at(y) - q[1]);
+                        let k = y * self.nx + x;
+                        if e > r || k >= self.top.len() {
+                            continue;
+                        }
+                        let was = track.entry(k).or_insert((self.top[k], false));
+                        was.1 |= e <= 0.6 * r;
+                        self.top[k] = self.top[k].min(q[2] + rise(e));
+                    }
+                }
+            }
+            let bite = track
+                .iter()
+                .filter(|(_, was)| was.1)
+                .map(|(k, was)| was.0 - self.top[*k])
+                .fold(0.0, f64::max);
+            bites.push(bite);
+        }
+        bites
+    }
+}
+
+/// The deepest any move of `d`'s program takes at once in front of the middle of the tool.
+fn deepest(d: &ProjectData) -> f64 {
+    let o = generate(d, Units::Metric).unwrap();
+    Wood::new(d).cut(d, &o).into_iter().fold(0.0, f64::max)
+}
+
+fn post(d: &mut ProjectData, post: Dialect) {
+    d.machine = Some(Machine {
+        post: Some(post.post_ref()),
+        safe: Some(5.0),
+        ..Machine::default()
+    });
+    d.job.safe = 5.0;
+}
+
+/// The moves of the program after each stop, up to the first that cuts: the words of each line.
+fn after_stops(o: &Output) -> Vec<Vec<String>> {
+    let l = &o.lines;
+    (0..l.len())
+        .filter(|&i| l[i].starts_with("M0"))
+        .map(|i| {
+            l[i + 1..]
+                .iter()
+                .filter(|l| l.starts_with("G0") || l.starts_with("G1"))
+                .take(3)
+                .cloned()
+                .collect()
+        })
+        .collect()
+}
+
+/// After a stop the operator may have put the tool anywhere, standing on the wood included: up first, then across on both axes.
+#[test]
+fn after_a_stop_the_tool_goes_up_and_then_gives_both_x_and_y() {
+    // the same hole with two drills, and a pause between two cuts that begin at the same place
+    let hole = [18.0, 18.0, 22.0, 22.0];
+    let mut two = job(
+        OpKind::Drill,
+        [60.0, 60.0, 12.0],
+        mill("flat", 3.0, 3.0, 0.0),
+        3.0,
+        &[hole],
+    );
+    add(&mut two, 2, OpKind::Drill, mill("flat", 4.0, 4.0, 0.0), 6.0);
+    let mut paused = two.clone();
+    paused.ops[1].p.tool = paused.ops[0].p.tool.clone();
+    paused.ops[0].p.pause = Some("Blow the chips away".into());
+    for d in [&mut two, &mut paused] {
+        d.loops.push(shapes::new_rect(
+            [18.0, 18.0],
+            [22.0, 22.0],
+            0.0,
+            OperationId::from_wire(2),
+        ));
+        let o = generate(d, Units::Metric).unwrap();
+        let stops = after_stops(&o);
+        assert_eq!(stops.len(), 1, "{}", o.gcode());
+        for s in stops {
+            assert_eq!(s[0], "G0 Z5", "up before anything else: {s:?}");
+            assert_eq!(s[1], "G0 X20 Y20", "then to the place, on both axes: {s:?}");
+        }
+    }
+}
+
+/// A finishing pass cuts a thin layer. In a slot only it fits in there is no such layer: the slot is cut in the depth passes.
+#[test]
+fn a_finishing_pass_never_enters_a_slot_the_depth_passes_left_shut() {
+    // a pocket the 6 mm tool has room in, and a slot it only just fits: with 0.2 mm left on the walls nothing goes in there
+    let shapes = [[10.0, 10.0, 50.0, 50.0], [60.0, 10.0, 66.35, 50.0]];
+    for kind in [OpKind::Inside, OpKind::Pocket] {
+        let mut d = job(
+            kind,
+            [80.0, 60.0, 18.0],
+            mill("flat", 6.0, 3.0, 22.0),
+            18.0,
+            &shapes,
+        );
+        d.ops[0].p.w_leave = Some(0.2);
+        let o = generate(&d, Units::Metric).unwrap();
+        let mut wood = Wood::new(&d);
+        let bites = wood.cut(&d, &o);
+        let worst = bites.into_iter().fold(0.0, f64::max);
+        assert!(worst < 3.01, "{kind:?}: {worst} mm at once");
+        assert!(wood.at(63.2, 30.0) < -17.99, "the slot is cut");
+        assert!(
+            o.gcode().contains("finishing pass"),
+            "the square keeps its own"
+        );
+        assert!(o.notes.iter().any(|n| n.code == NoteCode::WallLeaveNoRoom));
+        assert!(o.notes.iter().any(|n| n.code == NoteCode::WallFinishPass));
+    }
+}
+
+/// The neck of a shape that is wide elsewhere is as shut as a slot of its own.
+#[test]
+fn a_finishing_pass_never_enters_a_neck_the_depth_passes_left_shut() {
+    let mut d = job(
+        OpKind::Inside,
+        [100.0, 60.0, 12.0],
+        mill("flat", 6.0, 3.0, 22.0),
+        12.0,
+        &[],
+    );
+    let pts = [
+        [10.0, 10.0],
+        [40.0, 10.0],
+        [40.0, 26.8],
+        [60.0, 26.8],
+        [60.0, 10.0],
+        [90.0, 10.0],
+        [90.0, 50.0],
+        [60.0, 50.0],
+        [60.0, 33.2],
+        [40.0, 33.2],
+        [40.0, 50.0],
+        [10.0, 50.0],
+    ];
+    d.loops
+        .push(shapes::new_poly(&pts, true, OperationId::from_wire(1)).unwrap());
+    d.ops[0].p.w_leave = Some(0.3);
+    let worst = deepest(&d);
+    assert!(worst < 3.01, "{worst} mm at once");
+}
+
+/// A pass that ramped down leaves its floor sloping; the pass under it, which lifts over the tabs, would cut both at once.
+#[test]
+fn the_first_pass_with_tabs_after_a_ramp_takes_no_more_than_the_pass_depth() {
+    let mut d = job(
+        OpKind::Outside,
+        [80.0, 60.0, 6.0],
+        mill("flat", 6.0, 3.0, 0.0),
+        6.0,
+        &[[10.0, 10.0, 70.0, 50.0]],
+    );
+    let p = &mut d.ops[0].p;
+    (p.ramp, p.tabs) = (true, true);
+    let worst = deepest(&d);
+    assert!(worst < 3.01, "{worst} mm at once");
+}
+
+/// Tabs asked for in the corners of an opening go beside them, where their whole width stands.
+#[test]
+fn a_tab_that_would_fall_in_a_corner_moves_beside_it() {
+    let mut d = job(
+        OpKind::Inside,
+        [100.0, 100.0, 6.0],
+        mill("flat", 6.0, 3.0, 0.0),
+        6.0,
+        &[[10.0, 10.0, 90.0, 90.0]],
+    );
+    let p = &mut d.ops[0].p;
+    (p.tabs, p.tab_n, p.tab_w, p.tab_h) = (true, Some(2.0), Some(5.0), Some(2.0));
+    let o = generate(&d, Units::Metric).unwrap();
+    // what stands between the cutter's last place before a tab and its first after it
+    let mut widths = vec![];
+    let mut up = None;
+    for m in &o.moves {
+        let low = |p: [f64; 3]| p[2] < -5.9;
+        if m.cut && low(m.from) && !low(m.to) {
+            up = Some(m.from);
+        } else if let (true, Some(a)) = (low(m.to), up) {
+            widths.push((m.to[0] - a[0]).hypot(m.to[1] - a[1]) - 6.0);
+            up = None;
+        }
+    }
+    assert_eq!(widths.len(), 2, "{widths:?}");
+    assert!(widths.iter().all(|w| *w > 4.5), "{widths:?}");
+}
+
+/// Trochoidal loops are for a slot as wide as the tool: the way down may not be a ramp along it.
+#[test]
+fn trochoidal_clearing_goes_down_round_its_first_loop() {
+    let slot = [10.0, 10.0, 60.0, 15.0];
+    let mut d = job(
+        OpKind::Pocket,
+        [80.0, 30.0, 12.0],
+        mill("flat", 3.0, 3.0, 0.0),
+        9.0,
+        &[slot],
+    );
+    d.tools[0].flute = 12.0;
+    let p = &mut d.ops[0].p;
+    (p.troch, p.ramp, p.pass_depth) = (true, true, Some(9.0));
+    let o = generate(&d, Units::Metric).unwrap();
+    // of every move sideways: how much of the width in front of the tool stands higher than a third of the depth
+    let mut wood = Wood::new(&d);
+    let mut far = 0.0f64;
+    for m in &o.moves {
+        let one = Output {
+            moves: vec![m.clone()],
+            ..o.clone()
+        };
+        let ahead = m.to[0] - m.from[0];
+        let bite = wood.cut(&d, &one)[0];
+        if m.cut && ahead.abs() > 4.0 {
+            far = far.max(bite);
+        }
+    }
+    assert!(far < 3.0, "{far} mm deep along the slot at once");
+    assert!(wood.at(35.0, 12.4) < -8.99, "the slot is cleared");
+}
+
+/// With a stepover of more than half the tool the rings of a pocket do not meet everywhere: in the middle, where no further ring fits,
+/// and in the corners.
+#[test]
+fn a_wide_stepover_leaves_nothing_standing_between_the_rings() {
+    for stepover in [60.0, 80.0, 95.0] {
+        for troch in [false, true] {
+            let mut d = job(
+                OpKind::Pocket,
+                [90.0, 61.0, 12.0],
+                mill("flat", 10.0, 3.0, 0.0),
+                2.0,
+                &[[10.0, 10.0, 80.0, 51.0]],
+            );
+            d.tools[0].so = stepover;
+            d.ops[0].p.troch = troch;
+            let o = generate(&d, Units::Metric).unwrap();
+            let mut wood = Wood::new(&d);
+            wood.cut(&d, &o);
+            // away from the corners, which are as round as the tool
+            for x in (0..=700).map(|k| 10.2 + k as f64 * 0.0994) {
+                for y in (0..=400).map(|k| 10.2 + k as f64 * 0.1015) {
+                    let corner = (x - x.clamp(15.0, 75.0)).hypot(y - y.clamp(15.0, 46.0)) > 4.8;
+                    assert!(
+                        corner || wood.at(x, y) < -1.99,
+                        "{stepover} %: {x:.1}, {y:.1} stands"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The fill of a shape stays when a neighbour shares one of its edges, which is drawn once.
+#[test]
+fn shapes_that_share_an_edge_are_filled_all_the_same() {
+    let boxes = [[10.0, 10.0, 20.0, 20.0], [20.0, 10.0, 30.0, 20.0]];
+    let fill = |rects: &[[f64; 4]]| {
+        let mut d = job(
+            OpKind::Draw,
+            [60.0, 40.0, 3.0],
+            mill("pen", 0.5, 1.0, 0.0),
+            0.2,
+            rects,
+        );
+        d.ops[0].p.hatch = Some(Hatch {
+            angle: 45.0,
+            gap: Some(1.0),
+            cross: false,
+            outline: true,
+        });
+        let o = generate(&d, Units::Metric).unwrap();
+        o.moves
+            .iter()
+            .filter(|m| m.cut)
+            .map(|m| (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]))
+            .sum::<f64>()
+    };
+    let (one, both) = (fill(&boxes[..1]), fill(&boxes));
+    assert!(both > 1.7 * one, "{one} mm for one box, {both} mm for two");
+}
+
+/// Marlin reads `P2` or `S2` after `M0`, a space between them or not, as how long to wait, and goes on by itself.
+#[test]
+fn a_pause_text_never_gives_marlin_a_time_to_wait() {
+    let mut d = job(
+        OpKind::Pocket,
+        [60.0, 60.0, 12.0],
+        mill("flat", 3.0, 3.0, 0.0),
+        3.0,
+        &[[10.0, 10.0, 30.0, 30.0]],
+    );
+    post(&mut d, Dialect::Marlin);
+    d.ops[0].p.pause = Some("STEP 2: turn the part, clamps 4".into());
+    let o = generate(&d, Units::Metric).unwrap();
+    let stop = o
+        .lines
+        .iter()
+        .find(|l| l.contains("turn the part"))
+        .unwrap();
+    let read: String = stop.chars().filter(|c| *c != ' ').collect();
+    let letters = read.as_bytes().windows(2);
+    assert!(
+        !letters
+            .clone()
+            .any(|w| matches!(w[0], b'P' | b'S') && (w[1].is_ascii_digit() || w[1] == b'.')),
+        "{stop}"
+    );
+}

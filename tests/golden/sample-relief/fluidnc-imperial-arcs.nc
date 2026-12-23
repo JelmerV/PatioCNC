@@ -1364,6 +1364,7 @@ G0 Z0.1969
 M5
 M0 ; Change tool to 0.25 in, then touch off Z0 and resume
 (Tool: 1/4in ball nose)
+G0 Z0.1969
 M3 S18000
 G4 P2
 (Operation 1: relief, finishing, Ball nose 0.25 in, lines 0.0563 in apart)
@@ -3072,6 +3073,7 @@ G0 Z0.1969
 M5
 M0 ; Change tool to 0.2362 in, then touch off Z0 and resume
 (Tool: 6 mm ball nose)
+G0 Z0.1969
 M3 S18000
 G4 P2
 (Operation 1: relief, detail, Ball nose 0.2362 in, lines 0.0844 in apart)

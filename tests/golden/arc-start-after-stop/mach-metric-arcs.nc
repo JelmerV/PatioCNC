@@ -28,9 +28,11 @@ G3 X30.015 Y10.5 I0.015 J-9.5
 G0 Z5
 M5
 M0 (move X10 Y2 away)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 2: outside, tool 3 mm)
+G0 X30.015 Y10.5
 G0 Z0.5
 G1 Z0 F500
 (Pass 1)

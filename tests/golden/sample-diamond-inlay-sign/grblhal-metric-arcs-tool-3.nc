@@ -3,7 +3,7 @@
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X220.024)
 (                        Y18.412.)
 (Tools:                  T1 1/8in flat end mill. No tool change.)
-(Cutting:                Down to Z -12 mm. 5191 mm of cutting, about 3 min 40 s in all.)
+(Cutting:                Down to Z -12 mm. 5837 mm of cutting, about 4 min 6 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (File 3 of 3: 1/8in flat end mill operation 5)
 (Before you start: change to 1/8in flat end mill and touch off Z0 again.)
@@ -415,6 +415,15 @@ G1 X28.751 Y18.503 Z-8.556
 G1 X29.481 Y18.427 Z-8.558
 G1 X29.976 Y18.412 Z-8.559
 G1 X220.024 Z-9
+(Pass 6, levelling lap)
+G3 X228.584 Y26.737 I-0.023 J8.587
+G1 Y133.263
+G3 X220.024 Y141.588 I-8.585 J-0.264
+G1 X29.976
+G3 X21.412 Y133.024 I0.025 J-8.589
+G1 X21.415 Y26.776
+G3 X29.976 Y18.412 I8.586 J0.225
+G1 X220.024
 (Pass 7)
 G1 Z-10.5 F600
 G3 X228.584 Y26.737 I-0.023 J8.587 F1800

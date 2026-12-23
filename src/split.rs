@@ -235,19 +235,6 @@ pub fn generate_files_with(
         }
         let keep: BTreeSet<OperationId> = g.iter().map(|&k| main.ops[k].id).collect();
         let mut d = main.clone();
-        if std::env::var("DBG_SPLIT").is_ok() {
-            eprintln!(
-                "DBG keep={keep:?} loops={:?} g={g:?} ops={:?}",
-                main.loops
-                    .iter()
-                    .map(|l| (&l.id, &l.ops))
-                    .collect::<Vec<_>>(),
-                main.ops
-                    .iter()
-                    .map(|o| (&o.id, &o.p.kind))
-                    .collect::<Vec<_>>()
-            );
-        }
         // the shapes of the other operations are left out, and so is what they would do (an operation without shapes writes nothing)
         crate::shapes::retain_operation_geometry(
             &mut d,
@@ -282,6 +269,11 @@ pub fn generate_files_with(
                 _ => None,
             })
             .unwrap_or_else(|| first.p.tool.clone());
+        // what is in the spindle when this file ends: a pocket's Corners tool, say, not the tool the operation started with
+        let last_tool = out.program.events.iter().rev().find_map(|e| match e {
+            crate::program::Event::ToolChange { tool } => Some(tool.id.clone()),
+            _ => None,
+        });
         let tool_first = tool_name(&main, &starting_tool);
         let (label, suffix) = name(&main, g, gi, n, mode, Some(&starting_tool));
 
@@ -336,7 +328,7 @@ pub fn generate_files_with(
         prev_tool = if two_tools(&main.ops[last]) {
             None
         } else {
-            Some(main.ops[last].p.tool.clone())
+            last_tool.or_else(|| Some(main.ops[last].p.tool.clone()))
         };
         files.push(SplitFile {
             ops: g.clone(),

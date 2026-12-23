@@ -127,6 +127,7 @@ G1 X39.8
 G0 Z5
 M0 Stop the spindle and change tool to 2 mm, then touch off Z 0 and resume
 ; Tool: 2 mm flat end mill
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 1: pocket, corners and narrow parts, tool 2 mm
 G0 X21 Y59

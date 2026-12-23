@@ -7,7 +7,7 @@
 (                        3.175 mm-.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
-(Cutting:                Down to Z -12 mm. 39950 mm of cutting, about 37 min 26 s in all.)
+(Cutting:                Down to Z -12 mm. 40596 mm of cutting, about 37 min 51 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - FluidNC)
 (Stock 250 x 160 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -15622,6 +15622,7 @@ G0 Z5
 M5
 M0 ; Change tool to 3.175 mm, then touch off Z0 and resume
 (Tool: 1/8in flat end mill)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 3: inlay pocket, clear the floor, flat 3.175 mm)
@@ -16544,6 +16545,7 @@ G0 Z5
 M5
 M0 ; Change tool to 6.35 mm, then touch off Z0 and resume
 (Tool: 60 V-bit -1/4in-)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 3: inlay pocket, sloped walls, 60 deg V-bit 6.35 mm)
@@ -16844,6 +16846,7 @@ G0 Z5
 M5
 M0 ; Change tool to 3.175 mm, then touch off Z0 and resume
 (Tool: 1/8in flat end mill)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 5: outside, tool 3.175 mm)
@@ -17247,6 +17250,15 @@ G1 X28.751 Y18.503 Z-8.556
 G1 X29.481 Y18.427 Z-8.558
 G1 X29.976 Y18.412 Z-8.559
 G1 X220.024 Z-9
+(Pass 6, levelling lap)
+G3 X228.584 Y26.737 I-0.023 J8.587
+G1 Y133.263
+G3 X220.024 Y141.588 I-8.585 J-0.264
+G1 X29.976
+G3 X21.412 Y133.024 I0.025 J-8.589
+G1 X21.415 Y26.776
+G3 X29.976 Y18.412 I8.586 J0.225
+G1 X220.024
 (Pass 7)
 G1 Z-10.5 F600
 G3 X228.584 Y26.737 I-0.023 J8.587 F1800

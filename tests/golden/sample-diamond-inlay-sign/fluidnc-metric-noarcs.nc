@@ -7,7 +7,7 @@
 (                        3.175 mm-.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
-(Cutting:                Down to Z -12 mm. 39950 mm of cutting, about 37 min 26 s in all.)
+(Cutting:                Down to Z -12 mm. 40596 mm of cutting, about 37 min 51 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - FluidNC)
 (Stock 250 x 160 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -17897,6 +17897,7 @@ G0 Z5
 M5
 M0 ; Change tool to 3.175 mm, then touch off Z0 and resume
 (Tool: 1/8in flat end mill)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 3: inlay pocket, clear the floor, flat 3.175 mm)
@@ -20261,6 +20262,7 @@ G0 Z5
 M5
 M0 ; Change tool to 6.35 mm, then touch off Z0 and resume
 (Tool: 60 V-bit -1/4in-)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 3: inlay pocket, sloped walls, 60 deg V-bit 6.35 mm)
@@ -21442,6 +21444,7 @@ G0 Z5
 M5
 M0 ; Change tool to 3.175 mm, then touch off Z0 and resume
 (Tool: 1/8in flat end mill)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 5: outside, tool 3.175 mm)
@@ -21845,6 +21848,72 @@ G1 X28.751 Y18.503 Z-8.556
 G1 X29.481 Y18.427 Z-8.558
 G1 X29.976 Y18.412 Z-8.559
 G1 X220.024 Z-9
+(Pass 6, levelling lap)
+G1 X220.957 Y18.466
+G1 X221.732 Y18.588
+G1 X222.632 Y18.826
+G1 X223.322 Y19.08
+G1 X223.99 Y19.395
+G1 X224.663 Y19.788
+G1 X225.419 Y20.338
+G1 X226.002 Y20.857
+G1 X226.633 Y21.545
+G1 X227.101 Y22.17
+G1 X227.583 Y22.969
+G1 X227.9 Y23.632
+G1 X228.174 Y24.368
+G1 X228.412 Y25.268
+G1 X228.534 Y26.043
+G1 X228.584 Y26.737
+G1 Y133.263
+G1 X228.497 Y134.249
+G1 X228.299 Y135.21
+G1 X227.92 Y136.322
+G1 X227.466 Y137.243
+G1 X227.212 Y137.663
+G1 X226.816 Y138.224
+G1 X226.178 Y138.966
+G1 X225.419 Y139.662
+G1 X224.453 Y140.343
+G1 X223.812 Y140.696
+G1 X223.322 Y140.92
+G1 X222.21 Y141.299
+G1 X221.249 Y141.497
+G1 X220.519 Y141.573
+G1 X220.024 Y141.588
+G1 X29.976
+G1 X29.481 Y141.573
+G1 X28.751 Y141.497
+G1 X27.79 Y141.299
+G1 X26.678 Y140.92
+G1 X25.794 Y140.487
+G1 X24.937 Y139.936
+G1 X24.034 Y139.178
+G1 X23.338 Y138.419
+G1 X22.657 Y137.453
+G1 X22.304 Y136.812
+G1 X22.08 Y136.322
+G1 X21.701 Y135.21
+G1 X21.503 Y134.249
+G1 X21.427 Y133.519
+G1 X21.412 Y133.024
+G1 X21.415 Y26.776
+G1 X21.503 Y25.751
+G1 X21.701 Y24.79
+G1 X22.08 Y23.678
+G1 X22.534 Y22.757
+G1 X22.788 Y22.337
+G1 X23.184 Y21.776
+G1 X23.822 Y21.034
+G1 X24.581 Y20.338
+G1 X25.547 Y19.657
+G1 X26.188 Y19.304
+G1 X26.678 Y19.08
+G1 X27.79 Y18.701
+G1 X28.751 Y18.503
+G1 X29.481 Y18.427
+G1 X29.976 Y18.412
+G1 X220.024
 (Pass 7)
 G1 Z-10.5 F600
 G1 X220.957 Y18.466 F1800

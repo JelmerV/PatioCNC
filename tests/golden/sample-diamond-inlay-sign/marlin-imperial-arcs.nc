@@ -14,7 +14,7 @@
 ; resume', 'Start the spindle at 18000 rpm, then resume', 'Stop the
 ; spindle, then resume'. Resume it when you are ready; the spindle
 ; starts again by itself.
-; Cutting:                Down to Z -0.4724 in. 1572.9 in of cutting, about 37 min 18 s in all.
+; Cutting:                Down to Z -0.4724 in. 1598.3 in of cutting, about 37 min 43 s in all.
 ; End:                    Lifts to Z 0.1969 in, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)
 ; Stock 9.8425 x 6.2992 x 0.4724 in; XY0 = lower-left corner of stock, Z0 = top surface
@@ -15658,6 +15658,7 @@ G1 X3.5606 Y4.4677 Z0 F70.87
 G0 Z0.1969
 M0 Stop the spindle and change tool to 0.125 in, then touch off Z 0 and resume
 ; Tool: 1/8in flat end mill
+G0 Z0.1969
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 3: inlay pocket, clear the floor, flat 0.125 in
 G0 X4.6631 Y3.3045
@@ -16590,6 +16591,7 @@ G1 X5.1643 Y4.3462
 G0 Z0.1969
 M0 Stop the spindle and change tool to 0.25 in, then touch off Z 0 and resume
 ; Tool: 60 V-bit -1/4in-
+G0 Z0.1969
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 3: inlay pocket, sloped walls, 60 deg V-bit 0.25 in
 G0 X4.6199 Y3.1971
@@ -16896,6 +16898,7 @@ G3 X5.7252 Y3.5844 I0.0401 J0.0406
 G0 Z0.1969
 M0 Stop the spindle and change tool to 0.125 in, then touch off Z 0 and resume
 ; Tool: 1/8in flat end mill
+G0 Z0.1969
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 5: outside, tool 0.125 in
 G0 X8.6624 Y0.7249
@@ -17298,6 +17301,15 @@ G1 X1.1319 Y0.7285 Z-0.3368
 G1 X1.1607 Y0.7255 Z-0.3369
 G1 X1.1802 Y0.7249 Z-0.337
 G1 X8.6624 Z-0.3543
+; Pass 6, levelling lap
+G3 X8.9994 Y1.0526 I-0.0009 J0.3381
+G1 Y5.2466
+G3 X8.6624 Y5.5743 I-0.3379 J-0.0104
+G1 X1.1802
+G3 X0.843 Y5.2372 I0.0008 J-0.338
+G1 X0.8431 Y1.0542
+G3 X1.1802 Y0.7249 I0.3381 J0.0089
+G1 X8.6624
 ; Pass 7
 G1 Z-0.4134 F23.62
 G3 X8.9994 Y1.0526 I-0.0009 J0.3381 F70.87

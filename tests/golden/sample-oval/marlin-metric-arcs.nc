@@ -13,7 +13,7 @@
 ; touch off Z 0 and resume', 'Start the spindle at 18000 rpm, then
 ; resume', 'Stop the spindle, then resume'. Resume it when you are
 ; ready; the spindle starts again by itself.
-; Cutting:                Down to Z -15 mm. 21692 mm of cutting, about 25 min 25 s in all.
+; Cutting:                Down to Z -15 mm. 22287 mm of cutting, about 25 min 49 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)
 ; Stock 260 x 170 x 15 mm; XY0 = lower-left corner of stock, Z0 = top surface
@@ -12539,6 +12539,7 @@ G1 X206.399 Y90.861 Z0
 G0 Z5
 M0 Stop the spindle and change tool to 3.175 mm, then touch off Z 0 and resume
 ; Tool: 30 engraving bit -1/8in-
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 2: vcarve, tool 3.175 mm, 30 deg
 G0 X177.617 Y129.798
@@ -35294,6 +35295,7 @@ G3 X235 Y85 I-39.454 J11.632
 G0 Z5
 M0 Stop the spindle and change tool to 3.175 mm, then touch off Z 0 and resume
 ; Tool: 1/8in flat end mill
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 4: outside, tool 3.175 mm
 G0 X130.357 Y11.412
@@ -36092,6 +36094,41 @@ G1 X117.956 Y11.825 Z-11.937
 G1 X122.197 Y11.585 Z-11.959
 G1 X126.094 Y11.455 Z-11.978
 G1 X130.357 Y11.412 Z-12
+; Pass 4, levelling lap
+G3 X161.196 Y14.234 I-0.182 J171.905
+G3 X183.863 Y20.19 I-27.569 J151.031
+G3 X201.312 Y27.686 I-42.669 J123.381
+G3 X213.76 Y35.249 I-49.839 J96.056
+G3 X224.528 Y44.146 I-51.211 J72.945
+G3 X231.525 Y51.948 I-51.893 J53.577
+G3 X238.16 Y62.481 I-48.98 J38.21
+G3 X242.582 Y75.208 I-47.219 J23.538
+G3 X241.803 Y98.021 I-47.304 J9.805
+G3 X237.482 Y108.844 I-52.264 J-14.592
+G3 X230.705 Y119.09 I-56.622 J-30.087
+G3 X221.659 Y128.514 I-60.587 J-49.103
+G3 X210.061 Y137.244 I-63.224 J-71.926
+G3 X194.465 Y145.619 I-63.067 J-98.736
+G3 X175.88 Y152.334 I-56.853 J-128.274
+G3 X149.429 Y157.507 I-44.351 J-156.568
+G3 X104.305 Y156.686 I-19.411 J-173.609
+G3 X81.214 Y151.473 I23.27 J-156.824
+G3 X63.781 Y144.821 I40.239 J-131.625
+G3 X50.447 Y137.569 I48.34 J-104.765
+G3 X39.184 Y129.249 I51.539 J-81.553
+G3 X30.13 Y120.107 I51.249 J-59.81
+G3 X23.237 Y110.168 I49.774 J-41.879
+G3 X18.743 Y99.863 I48.226 J-27.164
+G3 X16.426 Y83.834 I46.579 J-14.915
+G3 X18.743 Y70.137 I49.273 J1.291
+G3 X23.357 Y59.619 I52.763 J16.875
+G3 X30.13 Y49.893 I56.774 J32.315
+G3 X39.404 Y40.562 I60.394 J50.751
+G3 X50.447 Y32.431 I62.653 J73.527
+G3 X63.206 Y25.448 I61.841 J97.846
+G3 X78.025 Y19.547 I57.206 J122.103
+G3 X101.543 Y13.753 I48.968 J148.136
+G3 X130.357 Y11.412 I28.369 J170.677
 ; Pass 5
 G1 Z-15 F600
 G3 X161.196 Y14.234 I-0.182 J171.905 F1800

@@ -115,6 +115,37 @@ impl OpCtx {
     }
 }
 
+/// With a stepover of more than half the tool, a ring and the `next` one inside it leave something standing between them: in the
+/// middle, where no further ring fits, and in sharp corners. The tool (radius `r`) goes once round each such place, as rings of
+/// generation `gen`.
+fn between_rings(jb: &mut Vec<Job>, ring: &[Path], next: &[Path], step: f64, r: f64, gen: usize) {
+    if step <= r {
+        return;
+    }
+    let left = clip::boolean(
+        clip::BoolKind::Difference,
+        &off_lean(ring, -r),
+        &off_lean(next, r),
+    );
+    // slivers of no more than 0.1 mm are the ridges any pocket's rings leave
+    let speck = 0.05 * S;
+    let left = off_lean(&off_lean(&left, -speck), speck);
+    for p in clean_paths(&left) {
+        jb.push(Job {
+            p,
+            closed: true,
+            role: Role::PocketRing {
+                gen,
+                entry: false,
+                skin: false,
+                loops: false,
+            },
+            iv: None,
+            relief_r: 0.0,
+        });
+    }
+}
+
 pub(super) fn mk_jobs_cancel(
     c: &OpCtx,
     region: &[Path],
@@ -213,7 +244,9 @@ pub(super) fn mk_jobs_cancel(
                             });
                         }
                         gen += 1;
-                        ring = off_lean(&ring, -st2);
+                        let next = off_lean(&ring, -st2);
+                        between_rings(&mut jb, &ring, &next, st2, r, gen);
+                        ring = next;
                     }
                     return Ok(jb);
                 }
@@ -268,8 +301,10 @@ pub(super) fn mk_jobs_cancel(
                 }
                 // each ring is offset from the one before, thinned first: unthinned, the points pile up ring after ring and the
                 // offsets slow down (`off_lean`)
-                cur = off_lean(&cur, -st2);
+                let next = off_lean(&cur, -st2);
                 gen += 1;
+                between_rings(&mut jb, &cur, &next, st2, r, gen);
+                cur = next;
             }
         }
         _ => {
@@ -612,6 +647,13 @@ pub(super) fn cut(
                     d_entry::emit_helix(b, &s, h, ang, pts[0], pz, z);
                     dressup::emit_body(b, &s, job.role, &pts, z, &reliefs);
                 }
+            }
+            // down round the first of the loops: a ramp round the ring would bury the tool in the full width of the slot
+            DepthEntry::Ramp { .. } if matches!(job.role, Role::PocketRing { loops: true, .. }) => {
+                if let Some((rl, _)) = s.troch {
+                    d_entry::emit_loop_entry(b, &s, &pts, rl, pz, z);
+                }
+                dressup::emit_body(b, &s, job.role, &pts, z, &reliefs);
             }
             DepthEntry::Ramp { level_lap } => {
                 d_entry::emit_ramp(b, &s, &pts, pz, z, &reliefs);

@@ -322,6 +322,7 @@ G1 X55.104 Y12.096
 G0 Z5
 M0 Stop the spindle and change tool to 3.175 mm, then touch off Z 0 and resume
 ; Tool: 1/8in flat end mill
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 4: inlay plug, cut out through the stock, flat 3.175 mm
 G0 X38.409 Y67.185

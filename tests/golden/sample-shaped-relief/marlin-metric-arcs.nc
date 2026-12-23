@@ -1681,6 +1681,7 @@ G1 Y79.3
 G0 Z5
 M0 Stop the spindle and change tool to 6.35 mm, then touch off Z 0 and resume
 ; Tool: 1/4in ball nose
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 1: relief, finishing, Ball nose 6.35 mm, lines 1.2 mm apart
 G0 X9.3 Y9.3
@@ -5895,6 +5896,7 @@ G1 X80.7
 G0 Z5
 M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
 ; Tool: 6 mm ball nose
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 1: relief, detail, Ball nose 6 mm, lines 2.2 mm apart
 G0 X15.1 Y15.1

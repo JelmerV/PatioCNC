@@ -161,6 +161,7 @@ G1 X45
 G0 Z15
 M5
 M0 ; TEST 1: spindle off, tool up. Press Resume
+G0 Z15
 M3 S12000
 G4 P2
 (Operation 2: pocket, tool 3.175 mm)
@@ -1118,6 +1119,7 @@ G0 Z15
 M5
 M0 ; Change tool to 6 mm, then touch off Z0 and resume
 (Tool: 6 mm flat end mill)
+G0 Z15
 M3 S12000
 G4 P2
 (Operation 3: outside, tool 6 mm)

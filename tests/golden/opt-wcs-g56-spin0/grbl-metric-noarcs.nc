@@ -56,6 +56,7 @@ G0 Z5
 M5
 M0 ; Change tool to 6 mm, then touch off Z0 and resume
 (Tool: 6 mm flat end mill)
+G0 Z5
 M3 S18000
 (Operation 2: inside, tool 6 mm)
 G0 X44.511 Y20.025

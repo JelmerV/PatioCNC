@@ -2,7 +2,7 @@
 
 What a systematic search of the generator found, ranked by danger at the machine, with the settings that trigger each finding.
 Every number was taken on commit `6cac614` (after pull request 301); the audits started on `29a40fe`. Main has since changed nothing in the
-generator but where a Flute's paths are worked out. Everything here comes from replaying G-code on a
+generator but where a Flute's paths are worked out and that a relief skips the top of the stock (305). Everything here comes from replaying G-code on a
 computer. Nothing was cut on a machine.
 
 ## How it was found
@@ -30,19 +30,20 @@ the short run still finds is listed per seed in `tests/toolpath_hunt/known.txt` 
 run; a line that is no longer seen is printed, to be taken out.
 
 **Status** below: *fix proposed* = in the second pull request of this hunt, with a regression test; *open* = left alone, because
-an open pull request owns the file or the change is not a plain bug fix; *choice* = for the maintainer.
+an open pull request owns the file or the change is not a plain bug fix; *decided* = a choice that the maintainer has made, for
+the follow-up pull request.
 
 ## A. Can break a tool, throw a part or hit something
 
 | No. | What happens | Danger | Status |
 |---|---|---|---|
-| T1 | A relief's finishing ball goes to full depth in solid wood | critical | open (305), fix ready |
+| T1 | A relief's finishing ball goes to full depth in solid wood | critical | fix proposed |
 | T2 | After a manual tool change or a pause the tool is not lifted, and X or Y can be missing | critical | fix proposed |
 | T3 | The finishing pass cuts a narrow slot at full depth in one go | high | fix proposed |
 | T4 | Trochoidal clearing with Ramp in cuts the full slot width at the full pass depth | high | fix proposed |
-| T5 | Neighbouring parts cut each other's tabs away | high | choice |
+| T5 | Neighbouring parts cut each other's tabs away | high | decided |
 | T6 | With *Cut through*, the loose-part checks look at the wrong depth | high | fixed by 302 |
-| T7 | Adaptive clearing cuts its first ring in the full tool width | high | choice |
+| T7 | Adaptive clearing cuts its first ring in the full tool width | high | decided |
 | T8 | Ramp in with tabs: one pass cuts up to twice the pass depth | medium-high | fix proposed |
 | T9 | Tabs placed by hand on one part silence the warning for all parts | medium-high | fix proposed |
 | T10 | The last move to X0 Y0 is not checked against clamps | medium-high | open (277) |
@@ -52,8 +53,8 @@ an open pull request owns the file or the change is not a plain bug fix; *choice
 | T14 | Marlin takes a pause text as a waiting time and goes on by itself | medium | fix proposed |
 | T15 | A relief as high as the stock cuts the model loose without a warning | medium | open (277) |
 | T16 | Relief roughing goes down through several layers at once | medium, rare | open |
-| T17 | Corner reliefs are cut at full depth in the finishing pass | medium-high | choice, fix ready |
-| T18 | The holder is checked against clamps, not against the stock | medium to low | choice |
+| T17 | Corner reliefs are cut at full depth in the finishing pass | medium-high | decided |
+| T18 | The holder is checked against clamps, not against the stock | medium to low | decided |
 
 ### T1. A relief's finishing ball goes to full depth in solid wood
 
@@ -63,10 +64,9 @@ an open pull request owns the file or the change is not a plain bug fix; *choice
   the wood (`G1 Z-8 F200`) and then runs 47 mm at that depth. The ball's own pass depth is 0.5 mm. Channels in the model that are
   narrower than the roughing tool are cut the same way, and so is the whole model with *Roughing* off.
 - **App:** no warning.
-- **Fix, not in the second pull request:** `strategy/relief.rs` belongs to 305, which skips the top of the stock and does not change this.
-  A fix is written and tested on top of `6cac614`: it follows the stock through the roughing and every line, and where more than a
-  roughing layer stands in front of the middle of the tool it first cuts that line in steps of the tool's pass depth. In 1,350 jobs
-  the relief findings go from 67 to 11 (at most 0.41 mm over), and machining takes 4 to 5 % longer. It can follow once 305 is in.
+- **Fix:** the stock is followed through the roughing and every line. Where more than a roughing layer stands in front of the middle of
+  the tool, that line is first cut in steps of the tool's pass depth. In 2,800 jobs at most 0.41 mm over it remains in a relief, and
+  machining takes 1 to 5 % longer. 305, merged since, skips the top of the stock; it did not change this.
 
 ### T2. No lift after a manual tool change or a pause
 
@@ -106,7 +106,7 @@ an open pull request owns the file or the change is not a plain bug fix; *choice
 - **Inside one shape too:** in a slot narrower than two tool widths the pass along one wall cuts the tab off that the other wall left. Example:
   a slot arm 5.1 mm wide, 1/8 inch end mill, one tab of 8 mm.
 - **App:** no warning: the check only asks whether tabs are on.
-- **Choice:** see [Choices](#choices-for-the-maintainer).
+- **Choice:** see [Choices](#choices-decided-by-the-maintainer).
 
 ### T6. *Cut through* and the checks
 
@@ -183,20 +183,20 @@ an open pull request owns the file or the change is not a plain bug fix; *choice
 | No. | What happens | Settings | Status |
 |---|---|---|---|
 | W1 | A part nested in the hole of a part of **another** operation is cut on its inside: a 40 x 24 insert comes out 28 mm wide | two Profile outside operations; *Nest* with *Use the holes in parts* (default on) | open: one operation has to know the holes of another, and `checks.rs` (277) draws the same wrong picture |
-| W2 | An outline drawn twice disappears; a copy 0.001 mm off is cut 3 mm **inside** the part | paste on top, or an import with double lines | choice |
-| W3 | Parts no further apart than the tool are not separated, without a word | gap 6.00 mm, 6 mm tool (6.01 is cut) | choice |
+| W2 | An outline drawn twice disappears; a copy 0.001 mm off is cut 3 mm **inside** the part | paste on top, or an import with double lines | decided |
+| W3 | Parts no further apart than the tool are not separated, without a word | gap 6.00 mm, 6 mm tool (6.01 is cut) | decided |
 | W4 | Surfacing leaves a strip 52.8 x 2.8 mm uncut | Pocket, *Surface* on, the default 200 x 150 stock, the 1 inch starter bit at 80 % (any stepover over 50 %) | fix proposed |
 | W5 | The floor of a narrow inlay pocket keeps a ridge up to 2.6 mm high; the plug stands proud. The note says the V-bit cuts all of it | strokes 4 to 6.6 mm wide, 60° bit and 1/8 inch mill | open |
 | W6 | An inlay does not close at square corners (0.8 mm proud, 1.3 mm at a triangle), nor where the plug has a hole narrower than the end mill (2.6 mm) | defaults, 60° bit and 1/8 inch mill | open |
 | W7 | Relief finishing cuts about 0.4 mm sideways into steep walls; up to one cell on a coarse model | cells of 0.25 mm; a 5 mm step on 0.8 mm cells is cut 4.8 mm too deep over that cell | open |
 | W8 | An inlay's V-bit ignores the pass depth | 30° bit, pass 0.5 mm: 2.7 mm at once, 0.3 mm wide | open |
 | W9 | Tipped V-bits leave ridges on a flat floor | bundled 20° bit with 0.1 mm tip, stepover 40 %: 0.32 mm of 0.5 mm | open |
-| W10 | V-bits with a flat point are planned as if it were round | bundled SC54: up to 0.5 mm past the line; most others 0.1 mm | choice |
+| W10 | V-bits with a flat point are planned as if it were round | bundled SC54: up to 0.5 mm past the line; most others 0.1 mm | decided |
 | W11 | Holes too small for a Chamfer's tip are skipped, or the whole chamfer gets a smaller overrun, without a word | 90° bit, 2 mm hole next to a bigger shape | open |
 | W12 | A drill larger than the drawn circle gives no note | 6 mm drill, 4 mm circle | open |
 | W13 | Slots, necks and grooves that the tool only just does not fit are skipped silently when another shape is cut | slot 6.01 to 6.02 mm, 6 mm tool | open |
 | W14 | Draw: shapes that share an edge lose their fill | *Fill* on, two boxes side by side | fix proposed |
-| W15 | A corner relief at a sharp point cuts 2 to 3 mm outside the drawing | T-bone in a star, 3 mm tool: 2.43 mm past the wall | choice |
+| W15 | A corner relief at a sharp point cuts 2 to 3 mm outside the drawing | T-bone in a star, 3 mm tool: 2.43 mm past the wall | decided |
 | W16 | An inside Chamfer leaves places the tip does not fit in without its slope, and says nothing | 60° bit, a shape 2.4 mm wide | open |
 | W17 | A ball nose leaves a ridge up to 0.4 mm high where the last rings of a pocket meet; a relief keeps 0.13 mm on its flat ground | Pocket, 6 mm ball, stepover 30 % | open |
 
@@ -204,7 +204,7 @@ an open pull request owns the file or the change is not a plain bug fix; *choice
 
 | No. | What | Status |
 |---|---|---|
-| M1 | False "cuts outside its shape" with corner reliefs or leads, and beside a neighbour's kerf | open (277) |
+| M1 | False "cuts outside its shape" with leads and beside a neighbour's kerf (corner reliefs: fixed by 309) | open (277) |
 | M2 | False "depth exceeds stock thickness" on a V-carve that stays shallow (depth limit 4 mm, 3 mm stock, real cut 1 mm) | open |
 | M3 | "outside the machine's travel" when the stock is thinner than the V-carve | open |
 | M4 | The header of every GRBL program with a manual tool change has nested brackets, `(At a tool change (!): ...)`: GRBL ends the comment at the first `)` | open (277) |
@@ -213,22 +213,23 @@ an open pull request owns the file or the change is not a plain bug fix; *choice
 | M7 | A flute's way down is up to 14 % faster than the plunge rate (146 for 133 mm/min), from rounding very short moves | open, small |
 | M8 | Chords and rounding put some ramps and spirals 2 to 7 % over the plunge rate | open, small |
 
-## Choices for the maintainer
+## Choices, decided by the maintainer
 
-1. **T5, tabs between neighbours.** Warn when a kerf runs through another part's tab, move such tabs, or refuse gaps under two tool diameters? A warning is the
-   smallest step; raising the Nest and Array default gaps to twice the tool would avoid most cases.
-2. **T7, adaptive clearing.** Correct the texts, or start each area with a spiral or trochoidal opening?
-3. **W3, parts closer than the tool.** Refuse, warn, or cut on one shared line?
-4. **W2, double outlines.** Remove a copy within some tolerance, or refuse the shape and say where?
-5. **T18, the holder.** Check it against the stock as well?
-6. **Tool change text.** "Change tool to 6.35 mm" fits a 6.35 mm end mill and a 6.35 mm V-bit. Add the tool's name?
-7. **W10, flat points.** Plan them as a flat, or say in the job that the walls come out wider?
-8. **Openings without tabs.** *Inside* and *On the line* through the stock free a slug and say nothing; only *Outside* warns.
-9. **Safe height 0** is accepted without a word.
-10. **Arcs.** With arcs on, a small regular hexagon can become a circle, 0.078 mm off, and a straight 13 mm edge between two gentle bends an arc that bows
-    0.1 mm. The comment in `src/arcs.rs` says a coarse polygon is never turned into a circle. Accept up to 0.12 mm, or ask for less?
-11. **T17, corner reliefs with a finishing pass.** Let the depth passes open the notches too (recommended), or warn?
-12. **W15, corner reliefs at sharp points.** Leave them out below some angle, shorten them, or keep them as they are?
+They go into one follow-up pull request.
+
+1. **T5, tabs between neighbours.** Warn when a cut runs through another part's tab.
+2. **T7, adaptive clearing.** Start each area with an opening that avoids a cut in the full width.
+3. **W3, parts closer than the tool.** Warn that they cannot be separated.
+4. **W2, double outlines.** Remove exact doubles and say so; warn about near doubles.
+5. **T18, the holder.** Check it against the stock as well.
+6. **Tool change text.** "Change tool to 6.35 mm" fits a 6.35 mm end mill and a 6.35 mm V-bit: add the tool's name.
+7. **W10, flat points.** Say that the walls come out wider.
+8. **Openings without tabs.** *Inside* and *On the line* through the stock free a piece as well: warn, as *Outside* does.
+9. **Safe height 0.** Warn.
+10. **Arcs.** With arcs on, a small regular hexagon can become a circle, 0.078 mm off, and a straight 13 mm edge between two gentle bends an
+    arc that bows 0.1 mm. Never turn a polygon into a circle, and use a tighter tolerance.
+11. **T17, corner reliefs with a finishing pass.** Let the depth passes open the notches too.
+12. **W15, corner reliefs at sharp points.** Leave them out at very sharp points and say so.
 
 ## What was checked and held
 

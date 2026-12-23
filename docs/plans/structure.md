@@ -1,18 +1,19 @@
 # Code structure for smaller files and faster agent loops
 
-Proposed; not started beyond the baseline below. Goal: files an agent can read and edit whole, folders that show which domain
+In progress: the baseline, part of S1 and the first four splits of S2 are done; the rest is proposed. Goal: files an agent can read and edit whole, folders that show which domain
 owns a file, and an edit → check → test loop that rebuilds less. **No behaviour change in any step**: moves and splits only,
 goldens byte-identical, the same tests passing in the same numbers.
 
 Rules for every step:
 
-- One file (S1, S2) or one folder (S3) per PR. Move code with `git mv` where a file keeps its role, so `git log --follow` works.
+- One file (S1, S2) or one folder (S3) per PR; or, when the maintainer asks for it, several files in one PR with a commit per file. Move code with `git mv` where a file keeps its role, so `git log --follow` works.
   A move commit has no logic edit; follow-up fixes go in their own commit.
 - Keep public paths: a moved module is re-exported where it used to be (`pub use`), and the re-exports go in a separate,
   later sweep. New items get the narrowest visibility (`pub(super)`, `pub(crate)`).
 - Update in the same PR: the [module map](../architecture/modules.md), the folder `AGENTS.md`, path-based test lists
   (`gui/src/lints/app.rs`, `gui/src/lints/disabled.rs`, `tests/persist_lint.rs`, `tests/independence.rs`) and
-  `python3 .github/ci/check-sizes.py --update`.
+  `python3 .github/ci/check-sizes.py --update`. That command also lowers the recorded size of every other file that shrank: keep only
+  the lines of the files you moved while other work is open on the rest.
 - Verification: the full gate for `src/` changes to shared contracts, CAM or persistence ([verification matrix](../engineering/testing-and-performance.md#verification-matrix)); focused checks plus CI otherwise.
 - Work contract per PR, with `Owns` listing every moved file. Never move a file that an open PR edits.
 
@@ -36,7 +37,6 @@ Files where tests are a large share (measured at #110). Moving them is test-only
 |---|---:|---:|---|
 | `gui/src/app/mod.rs` | 42 KB | 71 % | several test modules; next to `app/shared_geometry_tests.rs` |
 | `src/toolpath/mod.rs` | 51 KB | 54 % | holds the source scanners themselves |
-| `src/machines/store.rs` | 45 KB | 42 % | test module not named `tests` |
 | `src/toolpath/strategy/vcarve/arc_guard.rs` | 43 KB | 42 % | needs the scanners below |
 | `gui/src/widgets.rs` | 84 KB | 37 % | then S2 |
 | `src/shapes/ops.rs` | 42 KB | 34 % | the remaining test modules |
@@ -52,7 +52,7 @@ dressup and strategy walks). `tests/independence.rs` reads a reader's module fol
 and after; lints green. In the moved file, `include_str!`/`include_bytes!` paths are relative to it and gain one `../`, and
 `cargo fmt` rewraps lines after the dedent: commit that rewrap separately.
 
-Done since: `src/verify.rs` (tests in `src/verify/tests.rs`).
+Done since: `src/verify.rs` (tests in `src/verify/tests.rs`); `src/machines/store.rs` (`store/tests.rs`; 26 KB of production code stays).
 
 ## S2 — Split oversized production modules (M each, one file per PR)
 
@@ -66,12 +66,22 @@ without tests.
 | `gui/src/objlist.rs` | 65 KB | tree and rows, search, drag and drop, context menus | any time |
 | `src/model.rs` | 64 KB | `model/`: file and project, shapes and groups, operations (`OpParams`), tools and machine, stock and clamps; `pub use` keeps `crate::model::X` | right after [R2.1b-core](model.md#r21b-core-first), which edits its id fields |
 | `gui/src/panels/project/cards/mod.rs` | 61 KB | one file per card family, sharing the `opkind` row renderer | with or before [editing phase 7d](model.md#r23-settings-and-resolved-operations) (form reuse) |
-| `gui/src/toolmgr.rs`, `gui/src/machmgr.rs` | 59, 47 KB | list and search, editor form, import/export | any time |
-| `gui/src/text.rs`, `src/text.rs` | 56, 43 KB | font list and menu, layout options, along-path, preview (GUI); font loading, outlines, layout (core) | any time |
-| `src/post/engine.rs` | 53 KB | arc fitting, word modes and formatting, handlers and source map | after [R4.1](cam.md#r41--structured-diagnostics-and-cancellation) settles diagnostics |
+| `gui/src/machmgr.rs` | 47 KB | list and search, editor form, import/export | any time |
+| `gui/src/text.rs` | 56 KB | font list and menu, layout options, along-path, preview | any time |
 | `gui/src/widgets.rs`, `gui/src/csd.rs` | 52, 50 KB | widgets by family (number fields, buttons and toggles, cards, lists); header layout, window controls, resize edges | any time |
-| `src/relief.rs`, `src/changes.rs`, `src/parts.rs` | 48, 48, 45 KB | relief roughing, finishing, rest; diff matching, labels, summary; transforms, edit session, instances, picking, features | `parts` after R2.1b-core |
+| `src/changes.rs`, `src/parts.rs` | 48, 45 KB | diff matching, labels, summary; transforms, edit session, instances, picking, features | `parts` after R2.1b-core |
 | Test files `tests/vcarve_optimization.rs`, `tests/golden.rs`, `tests/r5_properties.rs` | 181, 75, 66 KB | folder modules by topic (`tests/vcarve_optimization/…`), registered as one `mod` in `tests/main.rs` | teach `test_registration.rs` folder modules first |
+
+Done, each file now under 20 KB, with the old paths re-exported:
+
+| File | Split into |
+|---|---|
+| `src/relief.rs` | `relief/`: `b64`, `mesh`, `picture`, `field`, `finish` (finishing lines, leftover and detail pass), `rough` |
+| `src/text.rs` | `text/`: `outline`, `along`, `affine`, `relay` |
+| `src/post/engine.rs` | `engine/`: `fit` (arcs), `events`, `handlers`, `words`; the shared state and the render stay in `engine.rs` |
+| `gui/src/toolmgr.rs` | `toolmgr/`: `config`, `library`, `list`, `form`; the window stays in `toolmgr.rs` |
+
+A child module sees its ancestors' private items: leaving the structs that the parts share in the parent file keeps their fields private.
 
 ## S3 — Group flat folders by domain (M, one folder per PR)
 

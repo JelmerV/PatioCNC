@@ -1,0 +1,230 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body { margin: 0; } canvas { display: block; width: 100vw; height: 100vh; }</style>
+<script type="importmap">{ "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }</script>
+<script type="module">
+// Puts a holder of examples/gallery/tool_rack.rs together (render.cjs opens this page). Millimetres, Y up, the shelf's front at Z = 0.
+import * as T from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+const query = new URLSearchParams(location.search);
+const project = (await (await fetch(query.get("project"))).json()).data;
+
+// What the project says
+const points = (l) => {
+  const out = [];
+  for (let i = 0; i < l.pts.length; i += 2) out.push(new T.Vector2(l.pts[i] / 1000, l.pts[i + 1] / 1000));
+  return out;
+};
+const named = (...names) => project.loops.filter((l) => names.includes(l.name));
+const box = (p) => new T.Box2().setFromPoints(p);
+const depth = (name) => project.ops.find((o) => o.name === name).p.depth;
+const thick = project.stock.t;
+const holeDepth = depth("Tool holes");
+const rim = depth("Hole rims") / Math.tan(Math.PI / 6); // how deep the 60° V-bit's bevel goes
+const shelfOutline = points(named("Shelf")[0]);
+const backOutline = points(named("Back board")[0]);
+const shelfBox = box(shelfOutline);
+const backBox = box(backOutline);
+const recesses = named("Recess").map(points);
+const slots = named("Hanging slot").map(points);
+const letters = project.loops.filter((l) => l.grp).map(points);
+const pictures = named("Picture", "Collet");
+const holes = project.loops
+  .filter((l) => l.name && l.name.endsWith(" hole") && l.name !== "Screw hole")
+  .flatMap((l) => {
+    const b = box(points(l));
+    const c = b.getCenter(new T.Vector2());
+    const grid = (project.arrays || []).find((a) => a.id === l.arr) || { cols: 1, sx: 0 };
+    return Array.from({ length: grid.cols }, (_, i) => ({ x: c.x + i * grid.sx, y: c.y, dia: b.max.x - b.min.x, size: l.name.slice(0, -5) }));
+  });
+
+// The picture
+const renderer = new T.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(2);
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+renderer.toneMapping = T.ACESFilmicToneMapping;
+document.body.append(renderer.domElement);
+const scene = new T.Scene();
+scene.background = new T.Color("#e9edeb");
+scene.environment = new T.PMREMGenerator(renderer).fromScene(new RoomEnvironment()).texture;
+scene.environmentIntensity = 0.45;
+const solid = (geometry, material) => {
+  const m = new T.Mesh(geometry, material);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+};
+const paint = (color, roughness = 0.8, metalness = 0) => new T.MeshStandardMaterial({ color, roughness, metalness });
+
+// A board's face: grain, and the carving on top of it
+function face(b) {
+  const k = 8;
+  const canvas = document.createElement("canvas");
+  canvas.width = (b.max.x - b.min.x) * k;
+  canvas.height = (b.max.y - b.min.y) * k;
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#c89a63";
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 420; i++) {
+    g.strokeStyle = `rgba(${90 + random() * 40},${55 + random() * 25},25,${random() * 0.13})`;
+    g.lineWidth = 1 + random() * 4;
+    const [y, wave, phase] = [random() * canvas.height, random() * 14, random() * 6];
+    g.beginPath();
+    for (let x = 0; x <= canvas.width; x += 40) g.lineTo(x, y + Math.sin(x / 400 + phase) * wave);
+    g.stroke();
+  }
+  g.setTransform(k, 0, 0, -k, -b.min.x * k, b.max.y * k);
+  g.fillStyle = g.strokeStyle = "#4b2c14";
+  g.beginPath();
+  for (const l of letters) {
+    l.forEach((v, i) => g[i ? "lineTo" : "moveTo"](v.x, v.y));
+    g.closePath();
+  }
+  g.fill("evenodd");
+  g.lineWidth = 1;
+  for (const l of pictures) {
+    g.beginPath();
+    points(l).forEach((v, i) => g[i ? "lineTo" : "moveTo"](v.x, v.y));
+    if (l.c) g.closePath();
+    g.stroke();
+  }
+  const t = new T.CanvasTexture(canvas);
+  t.colorSpace = T.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+// A board lying on its back: `cuts` go `deep` into its face, `through` go on to the back
+function board(outline, b, cuts, deep, through) {
+  const shape = (hs) => {
+    const s = new T.Shape(outline);
+    s.holes = hs.map((h) => new T.Path(h));
+    return s;
+  };
+  const materials = [new T.MeshStandardMaterial({ map: face(b), roughness: 0.62 }), paint("#b98650", 0.7)];
+  const layer = (hs, options, z) => {
+    const g = new T.ExtrudeGeometry(shape(hs), options);
+    const [p, uv] = [g.attributes.position, g.attributes.uv];
+    for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) - b.min.x) / (b.max.x - b.min.x), (p.getY(i) - b.min.y) / (b.max.y - b.min.y));
+    const m = solid(g, materials);
+    m.position.z = z;
+    return m;
+  };
+  const bevel = 1.2;
+  const edge = { depth: 0.01, bevelThickness: bevel, bevelSize: bevel * 0.6, bevelOffset: -bevel * 0.6, bevelSegments: 1 };
+  const group = new T.Group();
+  group.add(solid(new T.ExtrudeGeometry(shape(through), { depth: thick - deep, bevelEnabled: false }), paint("#a87845")));
+  group.add(layer(cuts, { depth: deep - bevel, bevelEnabled: false }, thick - deep));
+  group.add(layer(cuts, edge, thick - bevel - 0.01));
+  return group;
+}
+
+const circle = (h) => new T.Path().absarc(h.x, h.y, h.dia / 2, 0, 2 * Math.PI).getPoints(48);
+const holder = new T.Group();
+holder.position.x = -(shelfBox.max.x - shelfBox.min.x) / 2;
+scene.add(holder);
+const shelf = board(shelfOutline, shelfBox, holes.map(circle), holeDepth, []);
+shelf.rotation.x = -Math.PI / 2;
+shelf.position.set(-shelfBox.min.x, 0, shelfBox.min.y);
+holder.add(shelf);
+const front = -(shelfBox.max.y - shelfBox.min.y - depth("Groove for the shelf"));
+const back = board(backOutline, backBox, recesses, depth("Screw head recess"), slots);
+back.position.set(-backBox.min.x, -backBox.min.y, front - thick);
+holder.add(back);
+
+// What stands in it
+const steel = paint("#c9ced2", 0.28, 0.95);
+const carbide = paint("#8d959b", 0.35, 0.9);
+const dark = paint("#222222");
+const turned = (profile, material) => solid(new T.LatheGeometry(profile.map((v) => new T.Vector2(...v)), 48), material);
+// ER collets (DIN 6499): body, length, gauge diameter and its distance from the face; 8° a side below that
+const COLLETS = { ER11: [11.5, 18, 11, 3.8], ER16: [17, 27.5, 16, 6.3] };
+const SHANKS = { "1/8″": 3.175, "6 mm": 6, "1/4″": 6.35, "8 mm": 8, "1/2″": 12.7 };
+const HEADS = { "6 mm": [6, 7, 5.5, 7], "1/4″": [6.3, 7.4, 4, 6.3], "8 mm": [8, 9, 6, 10], "1/2″": [12.5, 8, 12.9, 9] };
+
+function collet(hole) {
+  const [body, length, gauge, toGauge] = COLLETS[hole.size];
+  const slope = 2 * Math.tan((8 * Math.PI) / 180);
+  const [r, taper, group] = [body / 2, length - toGauge, new T.Group()];
+  const tail = (gauge - taper * slope) / 2;
+  group.add(turned([[tail - 1.6, 0], [tail, 0], [gauge / 2, taper], [r, taper + 0.6], [r, length - 2.6], [r - 0.9, length - 2.5],
+    [r - 0.9, length - 1.6], [r - 1.2, length], [r * 0.42, length], [r * 0.42, length - 6]], steel));
+  for (let k = 0; k < 8; k++) {
+    const slit = new T.Group();
+    const [from, to] = [r * 0.42, r - 1.25];
+    const top = new T.Mesh(new T.BoxGeometry(to - from, 0.2, 0.5), dark);
+    top.position.set((from + to) / 2, length, 0);
+    const side = new T.Mesh(new T.BoxGeometry(0.4, taper * 0.8, 0.5), dark);
+    side.position.set(gauge / 2 - taper * 0.4 * (slope / 2) - 0.1, taper * 0.6, 0);
+    side.rotation.z = (-8 * Math.PI) / 180;
+    slit.add(top, side);
+    slit.rotation.y = (k * Math.PI) / 4;
+    group.add(slit);
+  }
+  group.position.y = thick - rim - (taper - (gauge - hole.dia) / slope); // the taper rests on the rim
+  return group;
+}
+
+function bit(hole, i) {
+  const [r, kind, group] = [SHANKS[hole.size] / 2, i % 4, new T.Group()];
+  group.position.y = thick - holeDepth;
+  if (r < 2) {
+    const tip = kind % 2 ? [0.6 + r * 0.4, 0.5] : [r * 0.9, r * 0.9];
+    group.add(turned([[0, 0], [r, 0], [r, 24], [tip[0], 26], [tip[1], 37], [0, 37]], kind % 2 ? carbide : steel));
+    group.add(turned([[r, 15], [4, 15], [4, 18], [r, 18]], paint(["#b3372f", "#2f6da8", "#d0962b", "#3c7f56"][kind], 0.5)));
+    return group;
+  }
+  const [w, up] = [HEADS[hole.size][kind], r < 3.5 ? 30 : r < 4.5 ? 33 : 36];
+  group.add(turned([[0, 0], [r - 0.4, 0], [r, 0.5], [r, up], [r * 0.8, up + 2], [0, up + 2]], steel));
+  const head = [
+    [[w, 0], [w, 16], [w - 0.5, 16.5], [0, 16.5]],
+    [[w, 0], [w, 5], [0.4, 5 + w * 1.1], [0, 5 + w * 1.1]],
+    [[w, 0], [w, 4], [w * 0.98, 7], [w * 0.82, 11], [w * 0.45, 14], [r * 0.5, 14.6], [0, 14.6]],
+    [[w, 0], [w, 9], [w * 0.92, 12], [w * 0.6, 14.6], [0, 15.2]],
+  ][kind];
+  group.add(turned([[0, up + 1], [r * 0.8, up + 1], ...head.map(([x, y]) => [x, y + up + 3])], carbide));
+  return group;
+}
+
+holes.forEach((hole, i) => {
+  if ((i * 7) % 11 === 4) return; // a few empty holes, so the picture shows them
+  const tool = COLLETS[hole.size] ? collet(hole) : bit(hole, i);
+  tool.position.x = hole.x - shelfBox.min.x;
+  tool.position.z = shelfBox.min.y - hole.y;
+  holder.add(tool);
+});
+
+// The bench, or the wall with its two screws
+const ground = solid(new T.PlaneGeometry(3000, 3000), paint(query.get("wall") ? "#dfe3df" : "#d9dcd8", 0.95));
+ground.castShadow = false;
+scene.add(ground);
+if (query.get("wall")) {
+  ground.position.z = front - thick;
+  for (const b of recesses.map(box)) {
+    const screw = solid(new T.CylinderGeometry(4, 2.2, 2.6, 32), paint("#666666", 0.4, 0.8));
+    screw.rotation.x = Math.PI / 2;
+    screw.position.set((b.min.x + b.max.x) / 2 - backBox.min.x, b.max.y - 5.5 - backBox.min.y, front - depth("Screw head recess") + 1.3);
+    holder.add(screw);
+  }
+} else {
+  ground.rotation.x = -Math.PI / 2;
+}
+
+const sun = new T.DirectionalLight("#fff4e4", 2.6);
+sun.position.set(-220, 420, 300);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -260, right: 260, top: 260, bottom: -260, far: 1200 });
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.4;
+scene.add(sun);
+const camera = new T.PerspectiveCamera(16, innerWidth / innerHeight, 10, 4000);
+camera.position.set(...query.get("cam").split(",").map(Number));
+camera.lookAt(0, 38, -35);
+renderer.render(scene, camera);
+document.title = "ready";
+</script>

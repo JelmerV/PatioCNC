@@ -50,6 +50,7 @@ mod feeds;
 mod finish_pass;
 mod fit_joints;
 mod flute;
+mod gallery_racks;
 mod generated_records;
 mod golden;
 mod hardware_m0;

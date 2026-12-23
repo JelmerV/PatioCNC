@@ -314,6 +314,16 @@ pub fn finish_depths(zs: &[f64], flute: f64, want: Option<f64>) -> (Vec<f64>, bo
     )
 }
 
+/// The feed of a straight move of `len` mm that goes `drop` mm down on the way: `feed`, or less where its part straight down would be
+/// faster than `plunge` (all mm/min). A level or rising move (`drop` 0 or less) keeps `feed`. Never above `feed`.
+pub(super) fn descent_feed(feed: f64, plunge: f64, len: f64, drop: f64) -> f64 {
+    if drop > 0.0 {
+        feed.min(plunge * len / drop)
+    } else {
+        feed
+    }
+}
+
 /// Manual tabs: put each tab on the closest closed toolpath and turn it into a length interval along that path.
 pub(super) fn assign_manual_tabs(
     c: &OpCtx,
@@ -522,6 +532,8 @@ pub(super) fn cut(
 
     // Per-depth execution (rows 4–7 of the precedence table)
     let mut at_end = false;
+    // how deep the lead's arcs are cut so far: less than `pz` where the lead ran on top of a tab
+    let mut lead_pz = pz;
     for &z in zl {
         b.pn =
             c.zs.iter()
@@ -539,7 +551,7 @@ pub(super) fn cut(
             _ => z,
         };
         if let Some(l) = &lead {
-            d_lead::emit_in(b, l, &s, pz, lead_z);
+            d_lead::emit_in(b, l, &s, lead_pz, lead_z);
         }
         let depth_entry = dressup::choose_depth(
             job.role,
@@ -589,6 +601,7 @@ pub(super) fn cut(
         }
         if let Some(l) = &lead {
             d_lead::emit_out(b, l, &s, lead_z);
+            lead_pz = lead_z;
         }
         pz = z;
     }

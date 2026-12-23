@@ -2,11 +2,12 @@
 use super::super::geom::{component_of, group_by_component, path_f, Kernel, S};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::order::{visit_order, Place};
-use super::super::plan::{mk_jobs_cancel, Job, OpCtx};
+use super::super::plan::{mk_jobs_cancel, Job, OpCtx, PlanTool};
 use super::super::runs::run_jobs;
 use super::super::{num, to_fixed, ToolGeo};
 use super::{
-    custom_feeds_note, jobs_bytes, prepare_cut, OpInput, Planned, Prepared, ResolvedTools, Strategy,
+    custom_feeds_note, jobs_bytes, prepare_cut, second_tool_passes, OpInput, Planned, Prepared,
+    ResolvedTools, Strategy,
 };
 use crate::clip::Path;
 use crate::i18n::tr_f;
@@ -192,11 +193,17 @@ impl Strategy for Inlay {
         let sv = (dia * so / 100.0 * 0.25).min(0.3).max(0.05);
         let fpd = mill.pass;
         let conv = cut.dir == CutDir::Conventional;
-        let mkzs = |d: f64| -> Vec<f64> {
-            let n = ((d / fpd) - 1e-9).ceil().max(1.0) as usize;
-            (0..n).map(|i| -(d / n as f64) * (i as f64 + 1.0)).collect()
+        let mkzs = |d: f64| -> Result<Vec<f64>, GenError> {
+            let n = second_tool_passes(k, input.units, &ft, Setting::PassDepth, fpd, d)?;
+            Ok((0..n).map(|i| -(d / n as f64) * (i as f64 + 1.0)).collect())
         };
         let fctx = |kind: OpKind, zs: Vec<f64>, rev: bool| OpCtx {
+            tool: PlanTool {
+                op: k,
+                role: ToolRole::Second,
+                id: ft.id.clone(),
+                setting: Setting::Tool2,
+            },
             kind,
             dia: ft.dia,
             so: ft.so,
@@ -300,7 +307,7 @@ impl Strategy for Inlay {
 
         let (flat_ctx, flat_zs, flat_jobs) = if female {
             let floor = kk.off(region, -total * S);
-            let zsf = mkzs(pdepth);
+            let zsf = mkzs(pdepth)?;
             let c = fctx(OpKind::Pocket, zsf.clone(), !conv);
             let jobs = mk_jobs_cancel(&c, &floor, &[], &[], rf, cancel)?;
             if jobs.is_empty() {
@@ -319,7 +326,7 @@ impl Strategy for Inlay {
             } else {
                 region.to_vec()
             };
-            let zso = mkzs(through);
+            let zso = mkzs(through)?;
             let c = fctx(OpKind::Outside, zso.clone(), conv);
             let jobs = mk_jobs_cancel(&c, &base, &[], &[], rf, cancel)?;
             if jobs.is_empty() {

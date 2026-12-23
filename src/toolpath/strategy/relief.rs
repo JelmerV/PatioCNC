@@ -3,7 +3,9 @@ use super::super::input::HeightMap;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::plan::descent_feed;
 use super::super::{num, to_fixed, ToolGeo};
-use super::{custom_feeds_note, OpInput, Planned, Prepared, ResolvedTools, Strategy};
+use super::{
+    custom_feeds_note, second_tool_passes, OpInput, Planned, Prepared, ResolvedTools, Strategy,
+};
 use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::{OpKind, Setting};
@@ -267,7 +269,7 @@ impl Strategy for Relief {
             let range = -(rp.min_t as f64);
             if range > 1e-6 {
                 let pdr = rm.pass;
-                let n = ((range / pdr) - 1e-9).ceil().max(1.0) as usize;
+                let n = second_tool_passes(k, input.units, rt, Setting::PassDepth, pdr, range)?;
                 let dz = range / n as f64;
                 let rstep = ((rt.dia * rm.stepover / 100.0 / rp.gc).round() as usize).max(1);
                 let (rr, rise) = (rt.dia / 2.0, |rho: f64| rg.rise(rho));

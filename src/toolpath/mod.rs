@@ -25,6 +25,7 @@ mod sanity;
 mod strategy;
 
 pub use cache::{op_key, op_keys, Cache, CacheStats, OpKey};
+pub(crate) use dressup::corner_relief::relief_lines;
 #[cfg(test)]
 pub(crate) use emit::zero_offsets;
 pub(crate) use emit::zero_text;

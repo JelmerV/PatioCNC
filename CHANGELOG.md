@@ -288,6 +288,9 @@ you trust it on your machine.
   stop the spindle and wait with `M0` like every other operation. Only programs with a pause on one of these operations change.
 - **Drill points a hole wider than the tool to Bore.** The note for such a hole now reads "use Bore to cut them to size" (it
   named Pocket or Profile inside before).
+- **A corner relief is no longer reported as cutting past the design.** With *Corner relief* set to dogbone or T-bone on a Profile or a
+  Pocket, the checks warned at the first corner, although the relief leaves the shape on purpose. A relief that reaches another
+  part is still reported.
 - **A project with an inlay on a live array no longer exports until the array is flattened** (Array → Flatten). A plug is made for
   one placement of its pocket, so the copies cannot share it. The same holds for an inlay on a Part placed more than once. The
   message names the operation and the way out.

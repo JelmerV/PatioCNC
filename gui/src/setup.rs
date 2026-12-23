@@ -1364,7 +1364,8 @@ mod tests {
         assert_eq!(post_name(&w.machine), "TX-35 ATC");
         // what the last step says is what the machine gets
         assert!(w.inches && !w.in_inches());
-        let mut other = w.clone();
+        let mut other = wiz(true, true);
+        other.pick_machine(i);
         other.machine.post = "builtin:mach".into();
         assert!(other.in_inches(), "a built-in post writes both");
         let mut a = App::new(None);

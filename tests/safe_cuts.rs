@@ -937,16 +937,20 @@ fn a_pause_before_the_first_tool_moves_nothing() {
         OperationId::from_wire(9),
     ));
     patiocnc_core::ids::normalize(&mut d);
-    let o = generate(&d, Units::Metric).unwrap();
-    // this machine's post writes no text after a stop
-    let at = |what: &str| o.lines.iter().position(|l| l.starts_with(what));
-    let (stop, offset) = (at("M0"), at("G43"));
-    assert!(stop.is_some() && stop < offset, "{:#?}", &o.lines[..30]);
-    let early: Vec<_> = o.lines[stop.unwrap()..offset.unwrap()]
-        .iter()
-        .filter(|l| l.contains('Z') && !l.contains("G53") && !l.starts_with('('))
-        .collect();
-    assert!(early.is_empty(), "{early:?}");
+    // an air cut has its own, higher safe height, which it must not go to either
+    for air in [false, true] {
+        d.ops[0].p.air = air;
+        let o = generate(&d, Units::Metric).unwrap();
+        // this machine's post writes no text after a stop
+        let at = |what: &str| o.lines.iter().position(|l| l.starts_with(what));
+        let (stop, offset) = (at("M0"), at("G43"));
+        assert!(stop.is_some() && stop < offset, "{:#?}", &o.lines[..30]);
+        let early: Vec<_> = o.lines[..offset.unwrap()]
+            .iter()
+            .filter(|l| l.contains('Z') && !l.contains("G53") && !l.starts_with('('))
+            .collect();
+        assert!(early.is_empty(), "air {air}: {early:?}");
+    }
 }
 
 /// A frame is not held by a tab on the part that lies in its hole.
@@ -972,9 +976,9 @@ fn a_tab_on_a_part_in_a_hole_does_not_hold_the_frame() {
     for (tabs, warns) in [
         (vec![on_insert], true),
         (vec![on_frame], true),
-        (vec![on_insert, on_frame], false),
         // a tab on the hole's edge holds the frame to what is in the hole, and both only together with a tab outside
         (vec![on_insert, in_frame], true),
+        (vec![on_insert, in_frame, on_frame], false),
     ] {
         d.ops[0].p.tab_pts = Some(tabs);
         assert_eq!(cut_loose(&d), warns, "{:?}", d.ops[0].p.tab_pts);

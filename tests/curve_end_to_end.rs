@@ -242,7 +242,7 @@ fn design() -> (Document, ObjectId, [ObjectId; 2], [ObjectId; 2]) {
     )
 }
 
-/// The project saved as a file and opened again: still format 3, the curves still curves.
+/// The project saved as a file and opened again: the curves still curves.
 fn reopened(d: &ProjectData) -> ProjectData {
     let file = patiocnc_core::model::ProjectFile {
         data: d.clone(),
@@ -250,7 +250,6 @@ fn reopened(d: &ProjectData) -> ProjectData {
     };
     let text = persistence::to_wire(&file, "design").expect("saves");
     let (back, _) = persistence::load_project_with_report(&text).expect("opens");
-    assert_eq!(back.v, 3, "a project with curve shapes is format 3");
     let curves = |d: &ProjectData| d.loops.iter().filter(|l| l.is_native()).count();
     assert_eq!(curves(&back.data), 5);
     assert_eq!(curves(&back.data), curves(d));

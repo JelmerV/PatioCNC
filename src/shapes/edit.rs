@@ -571,9 +571,6 @@ mod mirror_copy_tests {
         d.loops
             .push(new_rect([100.0, 100.0], [110.0, 110.0], 0.0, None));
         crate::ids::normalize(&mut d);
-        for l in &mut d.loops[..2] {
-            l.ug = Some(1);
-        }
         d.loops[0].start = Some(0.3);
         let sel: Selection = [d.loops[0].id, d.loops[1].id].into_iter().collect();
         add_operation(&mut d, &sel, crate::opkind::OpKind::Outside).unwrap();
@@ -639,13 +636,9 @@ mod mirror_copy_tests {
             }
             // the start point is the mirror image of the original's
             assert!(near(point(l, l.start.unwrap()), m(point(&d.loops[0], 0.3))));
-            // operations, layer, a group of their own
+            // operations and layer
             assert!(l.uses_operation(op) && c.uses_operation(op));
             assert_eq!(l.lay, d.loops[0].lay);
-            assert!(
-                l.ug.is_some() && l.ug == c.ug && l.ug != Some(1),
-                "the copies are a group of their own"
-            );
             assert!(l.arr.is_none() && l.grp.is_none());
             // the tabs follow, flipped across the mirror
             let tabs = d

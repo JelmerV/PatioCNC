@@ -35,10 +35,14 @@ fn sequence(d: &ProjectData) -> Vec<Cut> {
         .collect();
     let mut flips: HashMap<ObjectId, Vec<OperationId>> = HashMap::new();
     for o in &e.ops {
-        for t in o.p.tab_pts.iter().flatten() {
+        // those of an operation with its tabs off hold nothing, and are not taken out of the Parts
+        for t in o.p.tab_pts.iter().flatten().filter(|_| o.p.tabs) {
             if let Some(&k) = at.get(&t.s) {
                 let on = shapes::tab_resolve(std::slice::from_ref(&e.loops[k]), o.id, t);
-                tabs.entry(t.s).or_default().push((o.id, on));
+                // one on no outline holds nothing, and is not among those of a Part
+                if on.is_some() {
+                    tabs.entry(t.s).or_default().push((o.id, on));
+                }
             }
         }
         for id in o.p.flute.iter().flat_map(|f| &f.flip) {

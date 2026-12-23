@@ -244,18 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn grouping_needs_two_shapes_and_selects_them_all() {
-        let mut d = three_circles();
-        let (a, b) = (d.loops[0].id, d.loops[1].id);
-        assert!(!can_group(&d, &set(&[a])));
-        assert_eq!(group(&mut d, &set(&[a, b])), Some(set(&[a, b])));
-        assert!(
-            d.loops[0].ug.is_some() && d.loops[0].ug == d.loops[1].ug && d.loops[2].ug.is_none()
-        );
-    }
-
-    #[test]
-    fn a_placed_text_is_one_unit_so_it_cannot_be_grouped_alone() {
+    fn a_placed_text_is_one_unit() {
         let mut d = three_circles();
         let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
         // circles 0 and 1 are the letters of one placed text
@@ -274,78 +263,10 @@ mod tests {
         d.loops[0].grp = Some(7);
         d.loops[1].grp = Some(7);
         assert_eq!(unit_count(&d, &set(&[a, b])), 1);
-        assert!(!can_group(&d, &set(&[a, b])));
         assert_eq!(unit_count(&d, &set(&[a, b, c])), 2);
-        assert!(can_group(&d, &set(&[a, b, c])));
-    }
-
-    #[test]
-    fn a_click_on_one_member_reaches_the_whole_group() {
-        let mut d = three_circles();
-        let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
-        group(&mut d, &set(&[a, c]));
-        assert_eq!(unit_of(&d, &[c]), vec![a, c]);
-        assert_eq!(unit_of(&d, &[b]), vec![b]);
-    }
-
-    #[test]
-    fn a_group_that_is_the_whole_selection_is_not_grouped_again() {
-        let mut d = three_circles();
-        let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
-        group(&mut d, &set(&[a, b]));
-        assert!(is_whole_group(&d, &set(&[a, b])));
-        assert!(!can_group(&d, &set(&[a, b])));
-        assert_eq!(group(&mut d, &set(&[a, b])), None);
-        // adding a loose shape makes a new group around everything
-        assert!(can_group(&d, &set(&[a, b, c])));
-    }
-
-    #[test]
-    fn ungroup_frees_the_selected_members() {
-        let mut d = three_circles();
-        let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
-        group(&mut d, &set(&[a, b, c]));
-        assert!(ungroup(&mut d, &set(&[a, b, c])));
-        assert!(d.loops.iter().all(|l| l.ug.is_none()));
-        assert!(
-            !ungroup(&mut d, &set(&[a, b, c])),
-            "nothing left to ungroup"
-        );
-    }
-
-    #[test]
-    fn each_group_gets_its_own_id() {
-        let mut d = three_circles();
-        let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
-        group(&mut d, &set(&[a, b]));
-        let first = d.loops[0].ug;
-        d.loops.push(shapes::new_circle([70.0, 20.0], 5.0, None));
-        crate::ids::normalize(&mut d);
-        let e = d.loops[3].id;
-        group(&mut d, &set(&[c, e]));
-        assert_ne!(first, d.loops[2].ug);
-    }
-
-    #[test]
-    fn grouping_across_layers_requires_explicit_destination_layer() {
-        let mut d = three_circles();
-        let lay = d.add_layer("Second");
-        d.loops[1].lay = Some(lay);
-        let (a, b) = (d.loops[0].id, d.loops[1].id);
-        let sel = set(&[a, b]);
-        assert_eq!(group_layers(&d, &sel), vec![LayerId::FIRST, lay]);
-        assert_eq!(
-            group(&mut d, &sel),
-            None,
-            "must not silently reassign layers"
-        );
-        assert!(d.loops[0].ug.is_none() && d.loops[1].ug.is_none());
-        assert_eq!(d.layer_of(&d.loops[0]), LayerId::FIRST);
-        assert_eq!(d.layer_of(&d.loops[1]), lay);
-        assert_eq!(group_on_layer(&mut d, &sel, lay), Some(sel));
-        assert!(d.loops[0].ug.is_some() && d.loops[0].ug == d.loops[1].ug);
-        assert_eq!(d.layer_of(&d.loops[0]), lay);
-        assert_eq!(d.layer_of(&d.loops[1]), lay);
+        // a click on one letter reaches all of it
+        assert_eq!(unit_of(&d, &[b]), vec![a, b]);
+        assert_eq!(unit_of(&d, &[c]), vec![c]);
     }
 }
 

@@ -903,34 +903,6 @@ mod group_copy_tests {
         );
         assert!(copy_text_group(&mut f.data, 99).is_none());
     }
-
-    #[test]
-    fn copies_of_a_group_make_a_new_group_each_time() {
-        let mut a = new_rect([0.0, 0.0], [5.0, 5.0], 0.0, None);
-        a.ug = Some(3);
-        let mut b = new_rect([10.0, 0.0], [5.0, 5.0], 0.0, None);
-        b.ug = Some(3);
-        let loose = new_rect([20.0, 0.0], [5.0, 5.0], 0.0, None);
-        let all = vec![a.clone(), b.clone(), loose.clone()];
-        let mut gc = GroupCopies::new(&all);
-        let (mut a1, mut b1, mut l1) = (a.clone(), b.clone(), loose.clone());
-        gc.apply(&mut a1);
-        gc.apply(&mut b1);
-        gc.apply(&mut l1);
-        assert_eq!(a1.ug, b1.ug);
-        assert!(
-            a1.ug.is_some() && a1.ug != Some(3),
-            "the copy is a group of its own"
-        );
-        assert!(l1.ug.is_none());
-        gc.next_batch();
-        let mut a2 = a.clone();
-        gc.apply(&mut a2);
-        assert!(
-            a2.ug != a1.ug && a2.ug != Some(3),
-            "the next copy is another group"
-        );
-    }
 }
 
 #[cfg(test)]

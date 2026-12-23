@@ -548,10 +548,13 @@ mod tests {
             Some("The toolpath is still being worked out")
         );
         assert_eq!(
-            group(&d, &at(&[0])),
+            groups::group(&d, &at(&[0])),
             Some("Select two or more objects to group")
         );
-        assert_eq!(ungroup(&d, &at(&[0])), Some("The selection holds no group"));
+        assert_eq!(
+            groups::ungroup(&d, &at(&[0])),
+            Some("The selection holds no group")
+        );
     }
 
     #[test]

@@ -153,15 +153,22 @@ fn gather(
     Some((id, locked))
 }
 
-/// Makes a group of each of `all`, shapes of a file that belong together, as [`group`] does. One that [`group`] would refuse stays loose.
-/// So do all of them when the project would then cut another shape, or could not be cut: they are looked at once, together.
+/// Makes a group of each of `all`, shapes of a file that belong together, as [`group`] does. One that cannot be in one group stays loose, and
+/// so does one whose shapes went into another with a text they share. So do all of them when the project would then cut another shape, or could not be cut: they are looked at once, together.
 /// Returns how many stayed loose.
 pub(crate) fn group_opened(d: &mut ProjectData, all: &[(Scope, Selection)]) -> usize {
     let mut w = d.clone();
     let mut loose = 0;
     let mut work = SEARCH_WORK;
     for (scope, sel) in all {
-        let made = reasons::group(&w, sel).is_none()
+        let here = loops(&w, *scope).iter().filter(|l| sel.contains(&l.id));
+        let all = here.count() == sel.len();
+        let sel = &reasons::whole(&w, *scope, sel);
+        if all && reasons::units(&w, *scope, sel) < 2 {
+            continue; // one text is one thing already
+        }
+        let made = all
+            && reasons::apart(&w, *scope, sel).is_none()
             && gather(&mut w, *scope, sel, [0.0; 2], &mut work).is_some();
         loose += usize::from(!made);
     }

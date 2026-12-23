@@ -145,7 +145,7 @@ impl Generated {
         }
     }
 
-    /// The latest version of the record's kind this build reads.
+    /// The version of the record's kind this build reads and writes.
     fn known(&self) -> u32 {
         match self {
             Generated::Box(_) | Generated::ReliefShapes(_) => V1,
@@ -216,14 +216,14 @@ impl Generated {
     }
 }
 
-/// Reads a record leniently: one of a kind or a version this build does not know (written by a later version) is dropped,
+/// Reads a record leniently: one of a kind or a version this build does not know is dropped,
 /// so the file still loads and the set is detached, never misread.
 pub(crate) fn lenient<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<Option<Generated>, D::Error> {
     let v = Option::<serde_json::Value>::deserialize(d)?;
     Ok(v.and_then(|v| serde_json::from_value::<Generated>(v).ok())
-        .filter(|g| g.version() <= g.known()))
+        .filter(|g| g.version() == g.known()))
 }
 
 /// Drops the records that no longer hold in their scope (the drawing, or a Part), the outside cut of a box when that

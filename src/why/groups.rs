@@ -163,24 +163,30 @@ pub fn group(d: &ProjectData, sel: &Selection) -> Reason {
         Err(why) => return Some(why),
     };
     let all = whole(d, scope, sel);
-    let units = match scope {
-        None => crate::selection::unit_count(d, &all),
-        Some(_) => crate::selection::unit_count(&view(d, scope), &all),
-    };
-    if units < 2 {
+    if units(d, scope, &all) < 2 {
         return Some(n_("Select two or more objects to group"));
     }
-    if let Some(why) = in_locked(d, scope) {
-        return Some(why);
+    in_locked(d, scope).or_else(|| apart(d, scope, &all))
+}
+
+/// How many things `all` is: a text or linked feature is one.
+pub(crate) fn units(d: &ProjectData, scope: Scope, all: &Selection) -> usize {
+    match scope {
+        None => crate::selection::unit_count(d, all),
+        Some(_) => crate::selection::unit_count(&view(d, scope), all),
     }
-    let shapes = chosen(d, scope, &all).map(|l| l.arr);
+}
+
+/// Why `all` cannot be in one group: it is only some of what belongs together.
+pub(crate) fn apart(d: &ProjectData, scope: Scope, all: &Selection) -> Reason {
+    let shapes = chosen(d, scope, all).map(|l| l.arr);
     let arrays: HashSet<Option<i64>> = shapes
-        .chain(chosen_groups(d, scope, &all).map(|i| i.arr))
+        .chain(chosen_groups(d, scope, all).map(|i| i.arr))
         .collect();
     if scope.is_none() && arrays.len() > 1 {
         return Some(MIXED_ARRAY);
     }
-    split(d, scope, &all).or_else(|| parts::arrayed_inlay(d, &all))
+    split(d, scope, all).or_else(|| parts::arrayed_inlay(d, all))
 }
 
 /// Ungroup: a group that is not locked.

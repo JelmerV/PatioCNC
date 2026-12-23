@@ -218,7 +218,6 @@ fn fitted(ids: &[u64]) -> Generated {
             ..FitOverride::default()
         }],
         t: 6.0,
-        fp: 0xdead_beef_dead_beef,
         last: ids
             .iter()
             .map(|id| FittedShape {
@@ -275,23 +274,13 @@ fn a_fitted_set_is_tagged_versioned_and_writes_only_what_it_has() {
     for k in ["design_mm", "groups", "overrides", "last"] {
         assert!(json.get(k).is_none(), "{k}: {json}");
     }
-    // a version 1 record (as written before `last`) is read, without last shapes
-    let v1 = serde_json::json!({"id": 3, "name": "Box", "generated": {
-        "kind": "fit_joints", "v": 1, "t": 6.0, "fp": 12345,
-        "design": [{"id": 7, "pts": [0, 0, 10000, 0, 10000, 10000]}],
-        "overrides": [{"key": 9, "off": true}],
-    }});
-    let old: ShapeGroup = serde_json::from_value(v1).unwrap();
-    let Some(Generated::FitJoints(r)) = &old.generated else {
-        panic!("{old:?}")
-    };
-    assert_eq!((r.v, r.fp, r.overrides[0].key), (1, 12345, 9));
-    assert!(r.last.is_empty());
-    // a later version is dropped
-    let mut json = serde_json::to_value(&g).unwrap();
-    json["generated"]["v"] = 3.into();
-    let g: ShapeGroup = serde_json::from_value(json).unwrap();
-    assert_eq!(g.generated, None);
+    // another version is dropped
+    for v in [1, 3] {
+        let mut json = serde_json::to_value(&g).unwrap();
+        json["generated"]["v"] = v.into();
+        let g: ShapeGroup = serde_json::from_value(json).unwrap();
+        assert_eq!(g.generated, None);
+    }
 }
 
 #[test]

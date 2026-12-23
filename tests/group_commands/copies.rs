@@ -1,4 +1,4 @@
-//! Copies, Unlink, live arrays, resizing and groups of older versions.
+//! Copies, Unlink, live arrays, and resizing.
 use super::*;
 use patiocnc_core::{commands, expand, parts};
 use std::collections::BTreeSet;
@@ -292,69 +292,14 @@ fn fit_to_stock_makes_it_smaller_or_only_moves_it() {
     assert_eq!(parts::selection_bbox(doc.data(), &[a].into()), first);
 }
 
-/// A group of an older version that was left as it is: one object still, and ungrouped, grouped and copied without a new mark.
-#[test]
-fn groups_of_older_versions() {
-    let mut d = grid(OpKind::Draw);
-    for l in &mut d.loops[..3] {
-        l.ug = Some(4);
-    }
-    let mut doc = document(d.clone());
-    // (a document that is not opened from a file does not convert)
-    assert_eq!(doc.data().loops[0].ug, Some(4));
-    let before = programs(doc.data());
-    assert_eq!(
-        patiocnc_core::selection::unit_of(doc.data(), &[ObjectId::from_wire(1)]).len(),
-        3
-    );
-    done(groups::ungroup(&mut doc, &ids(&[1, 2, 3])));
-    assert!(doc.data().loops.iter().all(|l| l.ug.is_none()));
-    assert!(programs(doc.data()) == before);
-    // whole, it becomes a real one
-    let mut doc = document(d.clone());
-    done(groups::group(&mut doc, &ids(&[1])));
-    assert!(
-        doc.data().parts[0].loops.len() == 3
-            && doc.data().parts[0].loops.iter().all(|l| l.ug.is_none())
-    );
-    assert!(programs(doc.data()) == before);
-    // with another shape it is a group in the group still
-    let mut doc = document(d.clone());
-    let g = one(&done(groups::group(&mut doc, &ids(&[2, 7]))));
-    assert_eq!(
-        doc.data().parts[0]
-            .loops
-            .iter()
-            .filter(|l| l.ug.is_some())
-            .count(),
-        3
-    );
-    done(groups::ungroup(&mut doc, &[g].into()));
-    assert!(same(&d, doc.data()) || programs(doc.data()) == before);
-    // a copy is a real group
-    let copy = done(groups::duplicate_independent(
-        &mut doc,
-        &ids(&[1, 2, 3]),
-        [0.0, 5.0],
-    ));
-    assert!(copy.notices.is_empty(), "{:?}", copy.notices);
-    let i = one(&copy);
-    assert!(doc.data().instances.iter().any(|x| x.id == i));
-    assert_eq!(
-        doc.data().loops.iter().filter(|l| l.ug.is_some()).count(),
-        3
-    );
-}
-
 /// A group whose cells would be placed otherwise as a whole than each shape on its own: refused, not changed without a word.
 #[test]
-fn an_older_group_in_an_array_that_would_change_is_refused() {
+fn shapes_on_and_off_an_array_are_not_grouped() {
     let mut d = grid(OpKind::Online);
     (d.stock.w, d.stock.h) = (900.0, 900.0);
     for l in &mut d.loops[..2] {
-        (l.ug, l.arr) = (Some(4), Some(6));
+        l.arr = Some(6);
     }
-    d.loops[4].ug = Some(4);
     d.arrays = vec![GridArray {
         id: 6,
         ..cells(2, 1)
@@ -364,56 +309,39 @@ fn an_older_group_in_an_array_that_would_change_is_refused() {
     assert!(why.contains("live array"), "{why}");
 }
 
-/// Project A of the maintainer's test report of 23 December: a profile round R1, and R2 and R3 pocketed and grouped by an older version.
-fn project_a() -> ProjectData {
-    let mut d = grid(OpKind::Outside);
-    (d.stock.w, d.stock.h, d.stock.t) = (400.0, 250.0, 12.0);
-    let mut pocket = d.ops[0].clone();
-    pocket.id = patiocnc_core::ids::OperationId::from_wire(2).unwrap();
-    pocket.p.kind = OpKind::Pocket;
-    d.oid = 2;
-    let (outside, inside) = (Some(d.ops[0].id), Some(pocket.id));
-    d.ops.push(pocket);
-    d.loops = vec![
-        shapes::new_rect([30.0, 30.0], [70.0, 70.0], 0.0, outside),
-        shapes::new_rect([120.0, 30.0], [160.0, 70.0], 0.0, inside),
-        shapes::new_rect([200.0, 40.0], [250.0, 60.0], 0.0, inside),
-    ];
-    for (l, id) in d.loops.iter_mut().zip(1..) {
-        l.id = ObjectId::from_wire(id);
-        l.ug = (id > 1).then_some(1);
-    }
-    d
+/// Finding 11 of the test report of 23 December: Group on a group and a loose shape takes both, and moves all of it.
+#[test]
+fn a_group_and_a_loose_shape_become_one_group() {
+    let mut doc = document(grid(OpKind::Pocket));
+    let before = programs(doc.data());
+    assert!(before.iter().all(Result::is_ok));
+    let first = one(&done(groups::group(&mut doc, &ids(&[2, 3]))));
+    let both = [first, ObjectId::from_wire(1)].into();
+    let g = done(groups::group(&mut doc, &both));
+    assert!(doc.data().loops.len() == 6 && doc.data().instances.len() == 1);
+    assert!(programs(doc.data()) == before);
+    let was = cut(doc.data());
+    scripted::run(&mut doc, None, |d| {
+        parts::translate_selection(d, &g.selection, 5.0, 0.0)
+    })
+    .unwrap();
+    let stayed = cut(doc.data()).intersection(&was).count();
+    assert_eq!(stayed, 6);
 }
 
-/// Finding 11: Group on an old group and a loose shape takes both, whether the old one was converted when it was opened or not.
+/// Tabs of an operation that has them switched off are no reason against a group, and go into it.
 #[test]
-fn an_old_group_and_a_loose_shape_become_one_group() {
-    let opened = {
-        let text = save_project(document(project_a()).file()).unwrap();
-        load_project(&text).unwrap().data
+fn shapes_with_tabs_that_are_off_are_grouped() {
+    let mut d = grid(OpKind::Outside);
+    let tab = |s: u64| TabPt {
+        s: ObjectId::from_wire(s),
+        u: 0.5,
+        v: 0.0,
     };
-    assert_eq!((opened.loops.len(), opened.instances.len()), (1, 1));
-    let old = opened.instances[0].id;
-    // a click on R2 selects the whole old group in both
-    for (d, sel) in [
-        (opened, [old, ObjectId::from_wire(1)].into()),
-        (project_a(), ids(&[1, 2])),
-    ] {
-        let mut doc = document(d);
-        let before = programs(doc.data());
-        assert!(before.iter().all(Result::is_ok));
-        let g = done(groups::group(&mut doc, &sel));
-        let d = doc.data();
-        assert!(d.loops.is_empty() && d.instances.len() == 1);
-        assert!(programs(d) == before);
-        // all three move
-        let was = cut(d);
-        scripted::run(&mut doc, None, |d| {
-            parts::translate_selection(d, &g.selection, 5.0, 0.0)
-        })
-        .unwrap();
-        let now = cut(doc.data());
-        assert!(was.len() == 3 && now.len() == 3 && was.is_disjoint(&now));
-    }
+    (d.ops[0].p.tabs, d.ops[0].p.tab_pts) = (false, Some(vec![tab(1), tab(3)]));
+    let mut doc = document(d);
+    let before = programs(doc.data());
+    done(groups::group(&mut doc, &ids(&[1, 2])));
+    assert_eq!(doc.data().parts[0].tabs.len(), 1);
+    assert!(programs(doc.data()) == before);
 }

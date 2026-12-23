@@ -85,7 +85,7 @@ fn a_refused_file_gets_the_error_load_project_gave() {
         ),
         (
             json!({"app": "other", "data": {}}).to_string(),
-            "Not a valid project file: missing field `stock`",
+            "This is not a PatioCNC project file.",
         ),
         (
             with_type(json!(null)),

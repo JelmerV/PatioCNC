@@ -444,12 +444,6 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
                 );
             }
         }
-        // no command writes the mark of an older group
-        assert!(after
-            .loops
-            .iter()
-            .chain(after.parts.iter().flat_map(|p| &p.loops))
-            .all(|l| l.ug.is_none()));
         assert!(patiocnc_core::nesting::check(&after).is_ok(), "{at}");
         let curves = |d: &ProjectData| sequence(d).iter().filter(|l| l.is_native()).count();
         if !["skip", "delete", "copy", "linked"].contains(&what) {

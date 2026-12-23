@@ -28,8 +28,7 @@ fn layer_move_refuses_locked_or_hidden_members_of_a_selection_unit() {
     let target = d.add_layer("Target");
     let source = d.add_layer("Source");
     let id = d.loops[0].id;
-    d.loops[0].ug = Some(42);
-    d.loops[1].ug = Some(42);
+    make_text(&mut d, &[0, 1]);
     d.loops[1].lay = Some(source);
     for case in 0..6 {
         let mut candidate = d.clone();
@@ -39,17 +38,7 @@ fn layer_move_refuses_locked_or_hidden_members_of_a_selection_unit() {
             2 => candidate.layer_mut(target).unwrap().locked = true,
             3 => candidate.loops[1].hide = true,
             4 => candidate.layer_mut(target).unwrap().hidden = true,
-            _ => {
-                candidate.groups.push(crate::model::ShapeGroup {
-                    id: 8,
-                    name: "Import".into(),
-                    locked: true,
-                    linked: None,
-                    generated: None,
-                    text: None,
-                });
-                candidate.loops[1].grp = Some(8);
-            }
+            _ => candidate.groups[0].locked = true,
         }
         assert!(!move_to_layer(&mut candidate, &[id], target), "case {case}");
         assert_eq!(
@@ -140,6 +129,22 @@ fn project() -> ProjectData {
     d
 }
 
+/// Makes these shapes the letters of one text, which are selected, moved and listed together.
+fn make_text(d: &mut ProjectData, letters: &[usize]) {
+    let spec = r#"{"content":"ab","font":"Hack","size":10.0,"spacing":0.0,"align":"Left"}"#;
+    d.groups.push(crate::model::ShapeGroup {
+        id: 7,
+        name: "Text: ab".into(),
+        locked: false,
+        linked: None,
+        generated: None,
+        text: Some(serde_json::from_str(spec).unwrap()),
+    });
+    for k in letters {
+        d.loops[*k].grp = Some(7);
+    }
+}
+
 #[test]
 fn unnamed_shapes_are_called_by_kind_and_number_and_names_replace_that() {
     let mut d = project();
@@ -172,24 +177,6 @@ fn unnamed_shapes_are_called_by_kind_and_number_and_names_replace_that() {
     assert_eq!(shape_label(&d, first[0]), "Outer edge");
     assert!(set_name(&mut d, &first, "  "));
     assert_eq!(rows(&d)[0].label, "Rectangle 1");
-}
-
-#[test]
-fn a_group_is_one_row_and_its_name_sits_on_its_first_shape() {
-    let mut d = project();
-    let pair = vec![d.loops[1].id, d.loops[2].id];
-    crate::selection::group(&mut d, &pair.iter().copied().collect()).unwrap();
-    let r = rows(&d);
-    assert_eq!(r.len(), 3);
-    assert_eq!(r[1].shapes, pair);
-    assert_eq!(r[1].label, "Group 1");
-    assert_eq!(r[1].kind, "Group of 2");
-    assert_eq!(r[1].row_kind, RowKind::Group);
-    d.loops[2].name = "stale".into();
-    set_name(&mut d, &r[1].shapes, "Mounting holes");
-    assert_eq!(d.loops[1].name, "Mounting holes");
-    assert!(d.loops[2].name.is_empty());
-    assert_eq!(rows(&d)[1].label, "Mounting holes");
 }
 
 #[test]
@@ -304,19 +291,17 @@ fn tree_groups_objects_by_layer_respects_collapse_and_auto_expands_on_search() {
 }
 
 #[test]
-fn mixed_layer_legacy_groups_are_not_silently_assigned_and_move_whole_unit() {
+fn texts_on_two_layers_are_not_silently_assigned_and_move_whole_unit() {
     let mut d = project();
     let lay = d.add_layer("Two");
-    // Hand-crafted legacy cross-layer group
-    d.loops[1].ug = Some(77);
-    d.loops[2].ug = Some(77);
+    make_text(&mut d, &[1, 2]);
     d.loops[2].lay = Some(lay);
 
     let r = rows(&d);
     assert_eq!(r[1].layer, LayerRef::Mixed(vec![LayerId::FIRST, lay]));
     assert!(
         row_matches(&d, &r[1], "Two"),
-        "search finds every layer of a mixed group"
+        "search finds every layer of the text"
     );
     assert!(row_matches(&d, &r[1], "Layer 1"));
 
@@ -329,7 +314,7 @@ fn mixed_layer_legacy_groups_are_not_silently_assigned_and_move_whole_unit() {
         }
     )));
 
-    // Moving any member moves the whole group onto one layer, removing the mixed bucket
+    // Moving any member moves the whole text onto one layer, removing the mixed bucket
     let id1 = d.loops[1].id;
     assert!(move_to_layer(&mut d, &[id1], lay));
     assert_eq!(d.loops[1].lay, Some(lay));
@@ -347,7 +332,7 @@ fn select_layer_and_delete_layer_preserve_units_and_skip_hidden() {
     let mut d = project();
     let lay = d.add_layer("Parts");
     let pair = vec![d.loops[1].id, d.loops[2].id];
-    crate::selection::group(&mut d, &pair.iter().copied().collect()).unwrap();
+    make_text(&mut d, &[1, 2]);
     let id1 = d.loops[1].id;
     assert!(move_to_layer(&mut d, &[id1], lay));
     d.loops[3].lay = Some(lay);
@@ -357,7 +342,7 @@ fn select_layer_and_delete_layer_preserve_units_and_skip_hidden() {
     assert_eq!(
         sel,
         pair.into_iter().collect(),
-        "selects visible group unit and skips hidden shape"
+        "selects the visible text and skips hidden shape"
     );
 
     assert!(

@@ -2,7 +2,7 @@
 //! text read it through one `compat::Probe`, and each still parses only its own part with its own types, so one rule's odd input
 //! never switches another rule off. Air cut (L-PROJ-01) is pinned in `old_air_cut`, tab anchors (L-PROJ-03) in `report` and
 //! `arch_persistence::old_positional_tabs_*`.
-use super::{root, value};
+use super::{from_putia, root, value};
 use patiocnc_core::persistence::compat::{old_tab_ops, Probe};
 use patiocnc_core::persistence::Note;
 use patiocnc_core::{load_project_with_report, machines};
@@ -14,6 +14,7 @@ fn dialect(key: &str, val: Value) -> Value {
         &std::fs::read_to_string(root().join("tests/data/two_ops_toolchange.project.json"))
             .unwrap(),
     );
+    from_putia(&mut v);
     v["data"].as_object_mut().unwrap().remove("machine");
     v["data"]["job"][key] = val;
     v

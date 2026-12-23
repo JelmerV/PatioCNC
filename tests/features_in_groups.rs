@@ -1,5 +1,5 @@
 //! Linked features and generated sets inside groups (G13): one that is in a group with everything it follows is made, cut and refused
-//! there as it is on the drawing, and nothing takes it apart. Old groups with them: `old_groups`.
+//! there as it is on the drawing, and nothing takes it apart.
 mod inlays;
 pub(super) mod sets;
 
@@ -298,58 +298,6 @@ fn a_feature_in_a_group_is_cut_and_changed_as_on_the_drawing() {
             assert_eq!(check_cutting(held.data()), Ok(()), "{name}");
         }
     }
-}
-
-/// Groups of older versions with everything a feature follows convert like any other (L-PROJ-05), to the same program.
-#[test]
-fn an_old_group_with_a_whole_feature_converts_and_part_of_one_stays() {
-    let old = |d: &ProjectData, sel: &Selection| {
-        let mut f = shapes::blank_project();
-        f.data = d.clone();
-        for l in f.data.loops.iter_mut().filter(|l| sel.contains(&l.id)) {
-            l.ug = Some(1);
-        }
-        load_project_with_report(&save_project(&f).unwrap()).unwrap()
-    };
-    for (name, d) in features() {
-        let all = whole(&d);
-        let (f, notes) = old(&d, &all);
-        assert!(notes.is_empty(), "{name}: {notes:?}");
-        assert_eq!(f.data.parts[0].loops.len(), all.len(), "{name}");
-        cut_the_same(&f.data, &d, name);
-        let mut held = doc(&f.data);
-        let source = d.groups[0]
-            .linked
-            .as_ref()
-            .unwrap()
-            .sources()
-            .next()
-            .unwrap();
-        let mut loose = doc(&d);
-        edit(&mut held, |d| change_source(d, source));
-        edit(&mut loose, |d| change_source(d, source));
-        cut_the_same(held.data(), loose.data(), name);
-        for left_out in &all {
-            let mut sel = all.clone();
-            sel.remove(left_out);
-            let (f, notes) = old(&d, &sel);
-            assert_eq!(notes.len(), 1, "{name}");
-            assert!(f.data.parts.is_empty(), "{name}");
-            cut_the_same(&f.data, &d, name);
-        }
-    }
-    // the pocket also cuts a shape of another group, so nothing is cut until that is put right: the group waits for it
-    let mut held = doc(&inlay(true, false));
-    let pocket = held.data().ops[1].id;
-    group(&mut held, &ids(&[9]));
-    edit(&mut held, |d| {
-        d.parts[0].loops[0].set_operation(Some(pocket))
-    });
-    let d = held.data().clone();
-    let (f, notes) = old(&d, &whole(&d));
-    assert_eq!((notes.len(), f.data.parts.len()), (1, 1));
-    assert!(sequence(&f.data) == sequence(&d));
-    assert_eq!(check_cutting(&f.data), check_cutting(&d));
 }
 
 /// A tile's corner halfway between two steps of the grid goes the same way in a group, whose own origin adds a rounding error.

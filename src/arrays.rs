@@ -693,7 +693,6 @@ mod tests {
     #[test]
     fn flatten_makes_real_shapes_and_remove_drops_the_copies() {
         let mut d = project();
-        d.loops[0].ug = Some(4);
         let id = create(&mut d, &[0], grid(2, 2));
         let mut f = d.clone();
         let r = flatten(&mut f, id);
@@ -708,12 +707,6 @@ mod tests {
             .all(|&id| id.get() > 0 && id.get() < crate::ids::EXPANDED_ID));
         assert!(f.arrays.is_empty() && f.loops.iter().all(|l| l.arr.is_none()));
         assert_eq!(crate::expand::cutting(&f).loops.len(), 4);
-        let groups: BTreeSet<i64> = f.loops.iter().filter_map(|l| l.ug).collect();
-        assert_eq!(
-            groups.len(),
-            4,
-            "each copy of a group is a group of its own"
-        );
         remove(&mut d, id);
         assert!(d.arrays.is_empty() && d.loops.len() == 1 && d.loops[0].arr.is_none());
     }

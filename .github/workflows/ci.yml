@@ -265,12 +265,18 @@ jobs:
       - name: Summarize all test jobs together
         if: ${{ !cancelled() }}
         # The totals over the five test jobs (compare them with main's when the jobs or their split change) and the slowest
-        # tests of the whole run. Fails like the jobs' own summaries when a JUnit file is missing, unreadable or has a failure.
+        # tests of the whole run. Fails when a result is unreadable or failing, or when two jobs ran the same test. Each job's
+        # own summary already fails when its results are missing; here a missing file only means that its job's logs have
+        # expired (they are kept a day, and "Re-run failed jobs" after that runs this job again without them).
         run: |
-          junit=()
-          for file in "$RUNNER_TEMP"/workspace-diagnostics/junit-*.xml; do junit+=(--junit "$file"); done
-          python3 .github/ci/summarize-tests.py --title "All test jobs" "${junit[@]}" \
-            --doc-log "$RUNNER_TEMP/workspace-diagnostics/doc-tests.log" >> "$GITHUB_STEP_SUMMARY"
+          logs="$RUNNER_TEMP/workspace-diagnostics"
+          args=()
+          for suite in core-unit core-heavy core-rest gui-heavy gui-rest; do
+            if [[ -f $logs/junit-$suite.xml ]]; then args+=(--junit "$logs/junit-$suite.xml"); else echo "::warning::no test results of Linux $suite here: the totals leave it out"; fi
+          done
+          if [[ -f $logs/doc-tests.log ]]; then args+=(--doc-log "$logs/doc-tests.log"); else echo "::warning::no doc-test log here"; fi
+          if (( ${#args[@]} == 0 )); then echo "No test results to add up."; exit 0; fi
+          python3 .github/ci/summarize-tests.py --title "All test jobs" "${args[@]}" >> "$GITHUB_STEP_SUMMARY"
       - name: Report committed golden-file changes
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         env:

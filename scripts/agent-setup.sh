@@ -58,7 +58,7 @@ fi
 # The release binary of the newest cargo-nextest, from the project's GitHub releases: seconds instead of the minutes that
 # compiling it takes. Fails (and the caller compiles it) on another platform, without curl, or when the download fails.
 install_prebuilt_nextest() {
-  local triple version bin url
+  local triple version bin url tmp
   case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) triple=x86_64-unknown-linux-gnu ;;
     Linux-aarch64) triple=aarch64-unknown-linux-gnu ;;
@@ -70,8 +70,17 @@ install_prebuilt_nextest() {
   bin=${CARGO_HOME:-$HOME/.cargo}/bin
   mkdir -p "$bin"
   url=https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$version/cargo-nextest-$version-$triple.tar.gz
-  curl -fsSL --retry 2 "$url" | tar -xz -C "$bin" cargo-nextest || return 1
-  cargo nextest --version >/dev/null 2>&1
+  # Into a temporary folder first: a binary that does not run here (musl, an old glibc) or half a download must not land in
+  # Cargo's bin folder, where `cargo install` would then refuse to write over it.
+  tmp=$(mktemp -d) || return 1
+  if curl -fsSL --retry 2 "$url" | tar -xz -C "$tmp" cargo-nextest && "$tmp/cargo-nextest" nextest --version >/dev/null 2>&1; then
+    install -m 755 "$tmp/cargo-nextest" "$bin/cargo-nextest"
+    rm -rf "$tmp"
+    cargo nextest --version >/dev/null 2>&1
+  else
+    rm -rf "$tmp"
+    return 1
+  fi
 }
 
 if [[ -n ${AGENT_SETUP_SKIP_NEXTEST:-} ]]; then

@@ -6,7 +6,7 @@ commands and the times an agent should expect are in [the agent loop](../../engi
 CI jobs are explained in [`.github/ci/README.md`](../../../.github/ci/README.md).
 
 **Host.** One cloud container: 4 cores of an Intel Xeon at 2.1 GHz, 15 GB, Linux, rustc and Cargo 1.97.0 (rust-lld is the
-default linker there), nothing else running. Base `6cac614` (`main`). GitHub's numbers are from its `ubuntu-latest` and
+default linker there), nothing else running. Base `6cac614` (`main`). GitHub's numbers are from its `ubuntu-24.04` and
 `windows-latest` runners. "Before" is that base; "after" is the branch of this change.
 
 **Repeat it** with [`scripts/measure-build.py`](../../../scripts/measure-build.py), on an idle machine:
@@ -18,10 +18,14 @@ python3 scripts/measure-build.py --phases tests
 ```
 
 It prints the median wall time and the processor time of every command, and `--json` keeps each run. `edits` adds a function
-below the last item of a file, so no existing line moves; `shift` adds one above the first item, so every line below it
-moves, as in most real edits. After each edit it runs `cargo check`, one unit test (`cargo test --lib sha256::`), one
+below the last item of a file that is not a test, so no line of the code under test moves (the file's test module does,
+when it has one); `shift` adds one above the first item, so every line below it moves, as in most real edits. After each edit it runs `cargo check`, one unit test (`cargo test --lib sha256::`), one
 integration test file (`cargo test --test integration cli::`), one GUI test module (`cargo test -p patiocnc-gui units::`)
 and Clippy; the three test filters select tests that take under a second, so the time is the build.
+
+To compare a profile setting, change `Cargo.toml` or set `CARGO_PROFILE_DEV_<SETTING>` in the environment, and give each
+setting its own `CARGO_TARGET_DIR`. Cargo's `--config` does not reach the `cargo build` that the GUI's walkthrough test
+starts for the CLI: under it that test rebuilt the CLI with the other setting and took 68 s instead of 0.4 s.
 
 ## Where the time goes
 
@@ -55,7 +59,8 @@ and Clippy; the three test filters select tests that take under a second, so the
   optimisation level, so optimising the dependencies harder does not reach it. The card audit generates the toolpaths of
   every card to check a layout.
 - **On GitHub, two jobs held the run**: Linux core (median 390 s: build 158 s, tests 200 s) and Linux gui (255 s: build
-  120 s, tests 94 s), over the 16 green runs before this change (run median 408 s, range 347 to 628 s). The GUI job waited
+  120 s, tests 94 s), over the 16 green runs that came before this change, pushes to `main` and pull requests together
+  (run median 408 s, range 347 to 628 s). The GUI job waited
   for the system libraries (5 s to 314 s when the package mirror was slow) before it compiled the core, which needs none of
   them. Clippy took 70 s, Windows 208 s, the other jobs under 20 s.
 
@@ -81,6 +86,9 @@ run them. Before → after:
 | `gui/src/view3d.rs` | 1.6 → 1.5 | | | 5.1 → 4.4 | 7.1 → 6.4 |
 | `tests/cli.rs` | | | 2.7 → 2.7 | | |
 
+`src/clip.rs` and `src/post/engine.rs` were measured this way before the change only, and cost the same as `src/model.rs` to
+within 1.5 s.
+
 | Whole builds and runs | Before | After |
 |---|---:|---:|
 | Cold: build every test target, two runs each | 489 s, 412 s | 278 s, 288 s |
@@ -97,9 +105,13 @@ full local test run on an incremental build pays about 30 s for it once per cand
 spread (the last two rows), and the workspace's crates build a quarter faster. The golden files and snapshots are
 byte-identical under both settings (the same tests pass).
 
-GitHub's own runs cannot show an effect of this size. The first run with the setting (`a52129c`; its dependency cache was
-cold, because the setting changes the flags of every crate) had every test of core-heavy 33 % slower than the run before,
-every test of core-rest 30 % faster and those of gui-heavy 17 % faster: the runners differ more than the settings do.
+**On GitHub the effect is not measured.** The setting changes the flags of every crate, so the runs of this branch that
+have it built their dependencies again (380 and 481 s for the whole run); what a run takes with warm caches is known only
+after `main` has saved them. Their test steps do not settle it either. With the same split, before and then in three runs
+after: core-heavy 104 s, then 139, 130 and 179 s; core-rest 121 s, then 84, 90 and 84 s; gui-heavy 83 s, then 70, 69 and
+60 s. One test (`vcarve_optimization::phase6_trajectory…`) took 29 s before and 19, 21 and 29 s after. The runners differ
+by more than the setting can. If core-heavy turns out to be the slowest job on `main`, move a module to the rest side of
+its split; `CARGO_PROFILE_DEV_LTO: "false"` in the workflow's `env` would give CI alone the old setting.
 
 ### Five Linux test jobs instead of two
 
@@ -119,8 +131,10 @@ this branch's pull-request run on the merge with the same commit:
 | Runner time, all jobs | 18.8 min | 23.9 min |
 
 Both runs ran the same 3,207 tests and 4 doc tests, by name, none twice (compared from the job logs; the `test` job now
-writes one summary over all five jobs, and fails when a test is listed by two). The three runs of this branch took 324,
-300 and 285 s as the split was balanced; `main`'s median before was 408 s with fewer and faster tests than `7de1e0f` has.
+writes one summary over all five jobs, and fails when a test is listed by two). The three runs of this branch with the
+split and the old profile took 324, 300 and 285 s as the split was balanced; `main`'s median before was 408 s with fewer
+and faster tests than `7de1e0f` has. A run starts ten jobs at once instead of seven, so several sessions pushing at the
+same time reach the account's limit on concurrent jobs sooner; these runs were measured without waiting.
 The split costs about five more runner minutes a run, because five jobs compile the core instead of two.
 
 ### A prebuilt `cargo-nextest` in the setup script
@@ -184,7 +198,7 @@ prototype before anyone adopts it, together with [editing phase 9](../../plans/e
 | One test after an edit that moves lines in the core | 51 to 84 s | 17 to 37 s |
 | One GUI test after such an edit in the core | 38 to 93 s | 17 to 39 s |
 | The full local gate (Clippy, nextest, shared-process run) | about 10.5 min | about 11 min |
-| Waiting for GitHub after a push | 408 s median, 471 s on today's `main` | 285 to 324 s |
+| Waiting for GitHub after a push | 408 s median, 471 s on today's `main` | 285 to 324 s (the job split with warm caches; with the new profile not yet measured, see above) |
 
 A session that sets up once, makes ten edits that move lines in the core with a test after each, runs the gate once and
 pushes three times saves 17 to 24 minutes: 6.5 to 7.5 at the start, 5.5 to 8 in the edit loop (34 to 50 s an edit) and 5 to 9

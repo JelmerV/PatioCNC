@@ -141,13 +141,14 @@ class TestJobSplit(unittest.TestCase):
             if line.strip().startswith("- "):
                 cls.jobs.append({})
             cls.jobs[-1][key] = value
-        cls.cargo = (root / "Cargo.toml").read_text(encoding="utf-8")
-        cls.gui_cargo = (root / "gui/Cargo.toml").read_text(encoding="utf-8")
+        cls.manifests = "".join((root / path).read_text(encoding="utf-8")
+                                for path in ("Cargo.toml", "gui/Cargo.toml", "crates/patio-verify/Cargo.toml"))
+        cls.tests_step = cls.workflow.split("      - name: Tests\n", 1)[1].split("      - name: ", 1)[0]
 
     def test_every_test_target_is_in_a_job(self):
         targets = " ".join(job.get("targets", "") for job in self.jobs)
         self.assertIn("--lib", targets)
-        tables = re.findall(r"^\[\[(bin|test)\]\]\nname = \"([^\"]+)\"", self.cargo + self.gui_cargo, re.M)
+        tables = re.findall(r"^\[\[(bin|test)\]\]\nname = \"([^\"]+)\"", self.manifests, re.M)
         self.assertGreaterEqual(len(tables), 5, tables)
         for kind, name in tables:
             self.assertIn(f"--{kind} {name}", targets, "a test target of Cargo.toml that no Linux test job builds and runs")
@@ -169,7 +170,19 @@ class TestJobSplit(unittest.TestCase):
             self.assertEqual(jobs[0]["targets"], jobs[1]["targets"], variable)
         # The step that turns `select` into the filter: the expression itself, its negation, or every test.
         for line in ('heavy) filter=${!HEAVY} ;;', 'rest) filter="not (${!HEAVY})" ;;', '*) filter="all()" ;;'):
-            self.assertIn(line, self.workflow)
+            self.assertIn(line, self.tests_step)
+
+    def test_the_tests_step_applies_the_filter_and_refuses_an_empty_selection(self):
+        runs = [line for line in self.tests_step.splitlines() if "cargo nextest run" in line]
+        self.assertEqual(len(runs), 1, runs)
+        self.assertIn(' -E "$filter" ', runs[0], "without it both jobs of a split run every test")
+        self.assertIn(" --no-tests=fail ", runs[0], "without it a filter that selects nothing passes")
+        self.assertIn("${{ matrix.targets }}", runs[0])
+
+    def test_the_combined_summary_adds_up_every_test_job(self):
+        step = self.workflow.split("      - name: Summarize all test jobs together\n", 1)[1].split("      - name: ", 1)[0]
+        listed = re.search(r"for suite in ([a-z -]+); do", step).group(1).split()
+        self.assertEqual(sorted(listed), sorted(job["suite"] for job in self.jobs if "targets" in job))
 
     def test_the_sprint_checker_expects_these_jobs(self):
         sprint = load("check-sprint")

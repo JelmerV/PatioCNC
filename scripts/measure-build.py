@@ -5,7 +5,8 @@
     python3 scripts/measure-build.py --phases cold,warm --yes-delete-target          # a cold build: removes target/
 
 Phases, in the order given:
-  cold   removes target/ (needs --yes-delete-target; the crates must be fetched), then builds every test target, the check
+  cold   removes the build directory Cargo uses, target/ unless set otherwise (needs --yes-delete-target; the crates must
+         be fetched; refuses a directory that is not a Cargo build directory), then builds every test target, the check
          metadata and the Clippy metadata
   warm   the same three commands with nothing to do
   edits  adds one function at the end of a source file's code, then times one command; a fresh edit before every command,
@@ -15,7 +16,7 @@ Phases, in the order given:
   tests  runs the built tests: nextest, the shared-process `cargo test`, the doc tests
 
 Run it with nothing else building on the machine and a clean work tree for the files it edits; it restores them at the
-end (also after Ctrl-C). Settings under test come from the environment or the work tree (RUSTFLAGS, .cargo/config.toml,
+end (also after Ctrl-C or the SIGTERM of a command timeout; Linux and macOS only). Settings under test come from the environment or the work tree (RUSTFLAGS, .cargo/config.toml,
 Cargo.toml): the script only measures. `--repeat N` times every command N times and reports the median.
 """
 
@@ -25,6 +26,7 @@ import os
 import platform
 import resource
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -81,6 +83,20 @@ def run(cmd):
     if status.returncode != 0:
         sys.stderr.write(f"measure-build: {' '.join(cmd)} failed ({status.returncode}):\n{status.stderr[-3000:]}\n")
     return wall, cpu, status.returncode
+
+
+def target_dir():
+    """The build directory as Cargo resolves it (CARGO_TARGET_DIR, build.target-dir or target/), checked before a delete."""
+    out = subprocess.run(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"], cwd=ROOT,
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        sys.exit(f"measure-build: cargo metadata failed, so the build directory is unknown:\n{out.stderr[-2000:]}")
+    target = Path(json.loads(out.stdout)["target_directory"]).resolve()
+    if target == ROOT or target in ROOT.parents or target == Path.home().resolve():
+        sys.exit(f"measure-build: the build directory is {target}, which holds more than a build: not deleting it")
+    if target.exists() and not (target / "CACHEDIR.TAG").is_file():
+        sys.exit(f"measure-build: {target} does not look like a Cargo build directory (no CACHEDIR.TAG): not deleting it")
+    return target
 
 
 def host():
@@ -172,12 +188,14 @@ def main():
     info = host()
     print(f"measure-build: {info['commit']} on {info['cores']} cores, {info['rustc']}, label {args.label or '-'}", flush=True)
     originals = {}
+    # A command timeout stops the script with SIGTERM: leave through `finally` then too, so that no edit stays behind.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         for phase in phases:
             if phase == "cold":
                 if not args.yes_delete_target:
                     parser.error("the cold phase removes target/: pass --yes-delete-target")
-                target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
+                target = target_dir()
 
                 def clean():
                     shutil.rmtree(target, ignore_errors=True)
@@ -196,12 +214,16 @@ def main():
                                        capture_output=True, text=True).stdout.strip()
                 if dirty:
                     sys.exit(f"measure-build: these files have uncommitted changes, commit or stash them first:\n{dirty}")
+                missing = [p for p, _ in edits if not (ROOT / p).is_file()]
+                if missing:
+                    sys.exit(f"measure-build: no such file (moved? update the table in this script): {', '.join(missing)}")
                 for path, cmds in edits:
                     originals[path] = (ROOT / path).read_text(encoding="utf-8")
                     for name in cmds:
                         m.record(phase, f"{path}: {name}", COMMANDS[name],
                                  prepare=lambda p=path: m.edit(originals[p], p, shift))
-                    (ROOT / path).write_text(originals.pop(path), encoding="utf-8")
+                    (ROOT / path).write_text(originals[path], encoding="utf-8")
+                    del originals[path]
                     # Putting the file back is an edit too: bring every artifact up to date, so the next file's
                     # commands only pay for their own edit.
                     for settle in (BUILD_TESTS, CHECK, CLIPPY):

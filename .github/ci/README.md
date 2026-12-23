@@ -31,8 +31,8 @@ runs for the same PR or branch when a new one starts.
   summary gives its test time; the `test` job's lists the slowest tests of
   all jobs), edit that expression only. A new test binary needs a job that names it:
   `test_ci_scripts.py` fails when a `[[bin]]` or `[[test]]` of the manifests
-  is in no job's targets, or when a split's two jobs differ in anything but
-  the side they run.
+  is in no job's targets, when a split's two jobs differ in their targets, or
+  when the step that runs them stops applying the filter.
 
   nextest's profile `ci` ([`.config/nextest.toml`](../../.config/nextest.toml))
   runs every test in its own process, all binaries at once, stops a test
@@ -40,7 +40,8 @@ runs for the same PR or branch when a new one starts.
   Each test job's summary lists the counts per crate, the failed tests and
   its 15 slowest tests, from nextest's JUnit file, and the `test` job adds
   the same summary over all five jobs (**All test jobs**): compare its totals
-  with `main`'s when the jobs or a split change. The summary step
+  with `main`'s when the jobs or a split change. (The jobs' logs are kept one
+  day; a `test` job run again later adds up what is still there and warns.) The summary step
   ([`summarize-tests.py`](summarize-tests.py)) also fails the job when the
   JUnit file or the doc-test log is missing, unreadable or empty, or when
   two jobs list the same test, so a run whose results went missing cannot
@@ -61,9 +62,9 @@ runs for the same PR or branch when a new one starts.
   in [`large-files.txt`](large-files.txt) may not grow more than 10 %) and [`check-docs.py`](check-docs.py) without building Rust: relative links, heading
   anchors, agent skill metadata and the entry points (`AGENTS.md` links every skill and folder guide, each guide has a
   `CLAUDE.md` importing it). Run it locally with `python3 .github/ci/check-docs.py`. The [sprint adapter](sprint-github.py) checks the current PR contract and ownership when claiming or integrating work. The Rust `docs_links::` test still
-  checks relative links in the core job.
+  checks relative links in Linux core-rest.
 - Every file in `tests/` must be registered in `tests/main.rs` (see "Adding a
-  test" in [development](../../docs/engineering/development.md)): the core job's
+  test" in [development](../../docs/engineering/development.md)): Linux core-rest's
   `test_registration::every_integration_test_file_is_registered` fails and
   names any file Cargo would otherwise skip.
 - **Build and smoke** on Windows (and on macOS only when the workflow is run by hand, without failing the run) builds both binaries, exercises

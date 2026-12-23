@@ -89,11 +89,18 @@ script, which runs as root in the folder that holds the checkout, before the ses
 planning or documentation leaves it out and starts in seconds):
 
 ```bash
-for d in PatioCNC patiocnc; do if [ -d "$d" ]; then (cd "$d" && bash scripts/agent-setup.sh); break; fi; done
+export PATH="$HOME/.cargo/bin:$PATH"
+for d in PatioCNC patiocnc; do
+  if [ -d "$d" ]; then
+    (cd "$d" && bash scripts/agent-setup.sh) || echo "agent-setup.sh failed: the session starts unprepared"
+    break
+  fi
+done
 ```
 
 The clone's folder name depends on how the environment clones it (`PatioCNC` or `patiocnc`), and Linux folder names are
-case-sensitive; the loop tries both and does nothing when neither exists.
+case-sensitive; the loop tries both and does nothing when neither exists. A failing setup script can keep a session from
+starting, so a failure here only prints a line, and the session starts as it would without the script.
 
 Without it, a session starts with no system libraries, no `cargo-nextest` and an empty `target/`, and the first test
 command builds from nothing (`cargo test --workspace --no-run`: about 5 minutes); with it, the first command after an

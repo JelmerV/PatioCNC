@@ -8,7 +8,7 @@ The [Bore plan](../../../../docs/plans/cam.md#bore-a-new-strategy-through-the-re
 | `bore-check-lines.patio` | The same six holes with arcs off (short `G1` lines), in the right half, X 100–200. |
 | `bore-check-arcs.nc`, `bore-check-lines.nc` | Reference exports of the two projects: `patio-gcode <project> -o <file>`, built at commit 9c0b359, CRLF. Every figure on this page is read from them. |
 
-Both projects carry the TX-35 machine with its post. Open one in PatioCNC, then File → Export G-code. **Do not choose the machine again** in File → Machines: that replaces the project's copy, and the lines project would go back to arcs on. Each program runs under 4 minutes (the export estimates 3.6 for arcs and 3.7 for lines, with the rapid-rate placeholder).
+Both projects carry the TX-35 machine with its post. Open one in PatioCNC, then File → Export G-code. **Do not choose the machine again** in File → Machines: that replaces the project's copy, and the lines project would go back to arcs on. Each program runs under 4 minutes (the export estimates 3.6 for arcs and 3.7 for lines, with the 5000 mm/min rapid rate saved in the projects; the TX-35 is faster).
 
 **Export at the same code, or compare first.** No test guards the reference exports, so they go stale without notice when Bore, the emitter or the TX-35 post changes after 9c0b359. Before the air pass, export both projects with the program you will run and compare, for example `patio-gcode bore-check-arcs.patio -o mine-arcs.nc` and `cmp mine-arcs.nc bore-check-arcs.nc`. Identical: this page describes your file. Different: the code has changed since 9c0b359, so the turns, passes and feeds below may no longer be what your file does. Either export at 9c0b359 (`git switch --detach 9c0b359`, then `cargo build --release --bin patio-gcode`), or replace the reference files and check every figure on this page against them before cutting. Write the commit you exported at in the [results](#results).
 
@@ -35,7 +35,7 @@ Feeds are the project's tool copies, chosen low for scrap: the 3 mm cutter at 18
 
 ## Machine setup and offsets
 
-1. First do steps 1–3 of the TX-35's [Before the first cut](../README.md#before-the-first-cut): the controller assumptions, the placeholders and the rack.
+1. First do steps 1–3 of the TX-35's [Before the first cut](../README.md#before-the-first-cut): the controller assumptions, the figures to check and the rack.
 2. Put a **3 mm flat end mill in slot 10** and a **6 mm flat end mill in slot 11**, with H10 and H11 holding their measured lengths. If they sit in other slots, change the project's tool rack before you export.
 3. Measure each cutter's real diameter with calipers and write it in the results. A hole oversize by the cutter's own error is not a Bore fault.
 4. Scrap board 200 × 100 × 12 mm (MDF or softwood) on a spoilboard. The through holes go 0.5 mm into the spoilboard. If the board has another thickness, set the stock thickness in both projects and change the depth of Op A and Op B to the thickness plus 0.5.

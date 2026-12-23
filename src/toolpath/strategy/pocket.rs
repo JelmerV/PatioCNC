@@ -2,13 +2,13 @@
 use super::super::dressup::corner_slow;
 use super::super::geom::narrowest_width;
 use super::super::oppath::{Cancel, GenError, PathBuilder};
-use super::super::plan::{mk_jobs_cancel, no_toolpath_reason, Job, OpCtx};
+use super::super::plan::{mk_jobs_cancel, no_toolpath_reason, Job, OpCtx, PlanTool};
 use super::super::runs::{run_jobs, run_with_finish, Finish};
 use super::super::{num, to_fixed, tool_label, ToolGeo};
 use super::profile::{emit_by_pass, prepare_jobs, wall_dists};
 use super::{
-    jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, PrepInput,
-    PreparedState, ResolvedTools, TypedStrategy,
+    jobs_bytes, op_header_comment, paths_bytes, prepare_cut, second_tool_passes, OpInput, Planned,
+    PrepInput, PreparedState, ResolvedTools, TypedStrategy,
 };
 use crate::clip::Path;
 use crate::i18n::tr_f;
@@ -156,11 +156,17 @@ fn prepare_rest(
         return Ok(None);
     }
     let pd = cut.pass.min(rt.pd);
-    let nz = (depth / pd - 1e-9).ceil().clamp(1.0, 5000.0) as usize;
+    let nz = second_tool_passes(k, input.units, rt, Setting::Rest, pd, depth)?;
     let zs: Vec<f64> = (0..nz)
         .map(|i| -(depth / nz as f64) * (i as f64 + 1.0))
         .collect();
     let rctx = OpCtx {
+        tool: PlanTool {
+            op: k,
+            role: ToolRole::Second,
+            id: rt.id.clone(),
+            setting: Setting::Rest,
+        },
         kind: OpKind::Pocket,
         dia: rt.dia,
         so: rt.so,

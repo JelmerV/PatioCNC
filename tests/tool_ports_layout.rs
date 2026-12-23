@@ -208,16 +208,13 @@ fn old_nest(
             .iter()
             .map(|&c| patiocnc_core::nest::Part::from_box(c))
             .collect();
-        let r = patiocnc_core::nest::pack(
-            &patiocnc_core::nest::Problem {
-                parts: &parts,
-                sheet,
-                gap,
-                angles: &angles,
-                blocked: &blocked,
-            },
-            patiocnc_core::nest::Effort::Quick,
-        );
+        let r = patiocnc_core::nest::pack(&patiocnc_core::nest::Problem {
+            parts: &parts,
+            sheet,
+            gap,
+            angles: &angles,
+            blocked: &blocked,
+        });
         (
             r.placed
                 .iter()
@@ -807,4 +804,39 @@ fn every_layout_tool_is_registered() {
     for id in [nest::ID, fingers::ID, fit_joints::ID, boxes::ID] {
         assert!(find(id).is_some(), "{id:?}");
     }
+}
+
+#[test]
+fn nest_goes_on_from_its_plan_to_tighter_ones_that_apply_as_they_are() {
+    use patiocnc_core::tools::{ShapeTool, StopFlag, ToolContext};
+    let rects = [
+        [0.0, 0.0, 31.0, 17.0],
+        [0.0, 0.0, 23.0, 41.0],
+        [0.0, 0.0, 37.0, 11.0],
+        [0.0, 0.0, 19.0, 29.0],
+        [0.0, 0.0, 13.0, 43.0],
+    ];
+    let mut doc = document(plates(120.0, 90.0, &rects), &[1, 2, 3, 4, 5]);
+    let tool: &dyn ShapeTool = &nest::NEST;
+    let mut v = Values::defaults(tool.descriptor().fields);
+    let stop = StopFlag::default();
+    let ctx = ToolContext::of(&doc);
+    let mut search = tool.search(&ctx, &v, &stop).expect("by outlines");
+    assert_eq!(search.status(), None);
+    let mut plan = search.round().expect("the first round gives a plan");
+    assert_eq!(Ok(&plan), tool.plan(&ctx, &v).as_ref());
+    assert!(search.status().is_some());
+    for _ in 0..3 {
+        if let Some(better) = search.round() {
+            plan = better;
+        }
+    }
+    assert_eq!(plan, search.plan());
+    let (after, _) = plan.preview(doc.data());
+    patiocnc_core::commands::tools::commit(&mut doc, &plan).expect("current");
+    assert_eq!(doc.data().loops, after.loops);
+    // rows of boxes have one answer
+    v.set(nest::OUTLINES, FieldValue::Bool(false), &Default::default())
+        .unwrap();
+    assert!(tool.search(&ToolContext::of(&doc), &v, &stop).is_none());
 }

@@ -119,7 +119,7 @@ fn fit(parts: &[Part], sheet: [f64; 4], gap: f64, angles: &[f64], clamps: &[[f64
         angles,
         blocked: &blocked,
     };
-    pack(&p, Effort::Quick)
+    pack(&p)
 }
 fn rect(x: f64, y: f64, w: f64, h: f64) -> Poly {
     vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
@@ -488,7 +488,7 @@ fn a_line_and_shapes_already_on_the_sheet_keep_their_gap() {
         angles: &[],
         blocked: &[Part::solid(vec![ell()])],
     };
-    let r = pack(&p, Effort::Quick);
+    let r = pack(&p);
     let small = r
         .placed
         .iter()
@@ -506,7 +506,7 @@ fn a_line_and_shapes_already_on_the_sheet_keep_their_gap() {
 }
 
 #[test]
-fn looking_longer_never_places_fewer_parts() {
+fn a_search_starts_with_what_pack_finds_gets_better_and_ends_by_itself() {
     let mut k = 0.0;
     let parts = mixed(
         &mut |a, b| {
@@ -522,7 +522,58 @@ fn looking_longer_never_places_fewer_parts() {
         angles: &[0.0, 90.0, 180.0, 270.0],
         blocked: &[],
     };
-    let (quick, thorough) = (pack(&p, Effort::Quick), pack(&p, Effort::Thorough));
-    assert!(thorough.placed.len() >= quick.placed.len());
-    check(&parts, p.sheet, p.gap, &[], &thorough);
+    let mut search = Search::new(&p, Default::default());
+    assert!(search.best().placed.is_empty() && !search.done());
+    assert!(search.round(), "the first round gives a layout");
+    let first = search.best();
+    assert_eq!(first.placed, pack(&p).placed);
+    let (mut shown, mut rounds) = ((first.placed.len(), search.used()), 1);
+    while !search.done() {
+        let changed = search.round();
+        rounds += 1;
+        assert!(rounds < 1000, "it ends");
+        let now = (search.best().placed.len(), search.used());
+        if changed {
+            assert!(now.0 >= shown.0 && now != shown, "{shown:?} {now:?}");
+            check(&parts, p.sheet, p.gap, &[], &search.best());
+        } else {
+            assert_eq!(now, shown, "nothing changes unsaid");
+        }
+        shown = now;
+    }
+    assert!(rounds > 3 && shown.0 >= first.placed.len());
+    assert!(!search.only_one(), "it may be asked to go on");
+    // the same number of rounds gives the same layout
+    let mut again = Search::new(&p, Default::default());
+    let mut twin = Search::new(&p, Default::default());
+    for _ in 0..4 {
+        assert_eq!(again.round(), twin.round());
+        assert_eq!(again.best().placed, twin.best().placed);
+    }
+}
+
+#[test]
+fn a_search_ends_at_once_when_nothing_can_change_or_it_is_told_to_stop() {
+    let one = [Part::solid(vec![rect(0.0, 0.0, 50.0, 20.0)])];
+    let p = Problem {
+        parts: &one,
+        sheet: [0.0, 0.0, 200.0, 150.0],
+        gap: 3.0,
+        angles: &[0.0, 90.0],
+        blocked: &[],
+    };
+    let mut search = Search::new(&p, Default::default());
+    assert!(search.round() && search.done() && search.only_one());
+    let many = vec![one[0].clone(); 2000];
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let mut stopped = Search::new(&Problem { parts: &many, ..p }, stop);
+    stopped.round();
+    assert!(stopped.best().placed.is_empty());
+    let no_sheet = Problem {
+        sheet: [10.0, 0.0, 5.0, 5.0],
+        ..p
+    };
+    let mut none = Search::new(&no_sheet, Default::default());
+    assert!(none.round() && none.done());
+    assert_eq!(none.best().left_out, [0]);
 }

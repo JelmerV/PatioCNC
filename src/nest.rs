@@ -2,13 +2,14 @@
 //! - [`nest`]: the parts' boxes in rows ("shelves"), optionally with quarter turns. Simple and predictable: tallest first, in rows
 //!   from the lower left, keeping the better of three ways of orienting them (as drawn, all lying flat, all standing up).
 //! - [`pack`]: the tightest layout found by several packers, by the parts' outlines on a grid of cells (`outline`) and by their
-//!   boxes at exact places (`rects`), each from several orders and filling the sheet from below or from the left. A search then
-//!   goes on from each by changing the order and the turns (`search`). It stops after a set amount of work, not after a time, so the
-//!   same parts give the same layout on every computer.
+//!   boxes at exact places (`rects`), each from several orders and filling the sheet from below or from the left. [`Search`] then
+//!   goes on from each by changing the order and the turns, in rounds of a set amount of work, not of time: the same parts give the
+//!   same layout after as many rounds on every computer. [`pack`] is its first round.
 mod grid;
 mod outline;
 mod rects;
 mod search;
+pub use search::Search;
 
 /// Where one part goes: `x` and `y` are the lower left corner of its box on the sheet (after turning, if `turned`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -214,7 +215,7 @@ pub struct Fitting {
     pub left_out: Vec<usize>,
 }
 
-/// What [`pack`] has to do, mm.
+/// What [`pack`] and [`Search`] have to do, mm.
 #[derive(Debug, Clone, Copy)]
 pub struct Problem<'a> {
     pub parts: &'a [Part],
@@ -228,18 +229,12 @@ pub struct Problem<'a> {
     pub blocked: &'a [Part],
 }
 
-/// How long [`pack`] looks for a tighter layout.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Effort {
-    /// A fraction of a second.
-    Quick,
-    /// Over thirty times as much work: a few seconds.
-    Thorough,
-}
-
-/// Packs the parts onto the sheet: as many as it can, then using the smallest share of the sheet's height or of its width.
-pub fn pack(p: &Problem, effort: Effort) -> Fitting {
-    search::pack(p, effort)
+/// Packs the parts onto the sheet: as many as it can, then using the smallest share of the sheet's height or of its width. A
+/// [`Search`] goes on from there.
+pub fn pack(p: &Problem) -> Fitting {
+    let mut search = Search::new(p, Default::default());
+    search.round();
+    search.best()
 }
 
 /// `polys` turned `deg` degrees about the origin; quarter turns are exact.

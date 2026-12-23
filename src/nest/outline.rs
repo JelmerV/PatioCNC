@@ -5,6 +5,8 @@ use super::grid::{Footprint, Grid};
 use super::{bounds, turned, Part, Poly, Problem};
 use crate::clip;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 /// The sheet is divided into about this many cells, but no smaller ones than [`MIN_CELL`] mm.
 const CELLS: f64 = 300_000.0;
@@ -103,6 +105,8 @@ pub(super) struct Shop {
     /// The turns of each different part, and which of those every part is.
     pub kinds: Vec<Vec<Turn>>,
     pub kind: Vec<usize>,
+    /// Set when nobody wants the layout any more.
+    stop: Arc<AtomicBool>,
 }
 
 fn moved(polys: &[Poly], by: [f64; 2], scale: f64) -> Vec<Poly> {
@@ -164,7 +168,7 @@ fn key(p: &Part) -> Key {
 }
 
 impl Shop {
-    pub fn new(p: &Problem) -> Shop {
+    pub fn new(p: &Problem, stop: Arc<AtomicBool>) -> Shop {
         let sheet = [p.sheet[2] - p.sheet[0], p.sheet[3] - p.sheet[1]];
         let cell = (sheet[0] * sheet[1] / CELLS).sqrt().max(MIN_CELL);
         let count = |v: f64| (v / cell).ceil().max(1.0) as usize;
@@ -192,14 +196,19 @@ impl Shop {
             walls,
             kinds,
             kind,
+            stop,
         }
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
     }
 
     pub fn turns_of(&self, part: usize) -> &[Turn] {
         &self.kinds[self.kind[part]]
     }
 
-    /// Places the parts `plan` names that `placed` does not have yet, one by one. `work` grows by about one for every nanosecond
+    /// Places the parts `plan` names that `placed` does not have yet, one by one, until it is told to stop. `work` grows by about one for every nanosecond
     /// or two this takes.
     pub fn place(&self, plan: &Plan, placed: &mut [Spot], work: &mut u64) {
         let mut taken = self.taken.clone();
@@ -220,6 +229,9 @@ impl Shop {
         for &i in &plan.order {
             if placed[i].is_some() {
                 continue;
+            }
+            if self.stopped() {
+                return;
             }
             let turns = self.turns_of(i);
             let from = &mut from[self.kind[i]];

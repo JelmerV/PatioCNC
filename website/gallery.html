@@ -58,6 +58,9 @@
   .thumb { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--patio-radius); background: #fff; margin-bottom: 12px; }
   .card h3 { margin-top: 0; }
   .card .ops { color: var(--text-muted); font-size: 0.92rem; margin: 8px 0 12px; padding-left: 1.1em; }
+  .card details { color: var(--text-muted); font-size: 0.95rem; margin: 0 0 12px; }
+  .card summary { color: var(--text); cursor: pointer; font-weight: 600; }
+  .card details ol, .card details ul { margin: 8px 0 12px; padding-left: 1.3em; }
   .card .dl { font-size: 0.95rem; }
   .grid.gallery { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 </style>
@@ -70,7 +73,7 @@
   </picture></a>
   <h1>PatioCNC gallery</h1>
   <p class="lead">Example projects, each cut out and previewed in PatioCNC. Download a project file and open it with File → Open project; the operations, tools and depths are already set.</p>
-  <p class="note">The projects are made for a 300 × 200 × 60 mm machine with the starter tools. Open one, then check the machine and tools in the left panel and change them to yours before you cut. The pictures show the 3D preview after the last operation.</p>
+  <p class="note">The projects are made for a 300 × 200 × 60 mm machine with the starter tools. Open one, then check the machine and tools in the left panel and change them to yours before you cut. The pictures show the 3D preview after the last operation; the two holders are also drawn assembled.</p>
 </header>
 
 <main class="wrap">
@@ -118,17 +121,31 @@
       <p class="dl"><a href="gallery/relief-from-shapes.project.json" download>Download the project</a></p>
     </div>
     <div class="card">
+      <img class="thumb" src="gallery/bit-holder-assembled.png" alt="Drawing of the assembled router bit holder on a bench, with bits in its shelf" width="765" height="420" loading="lazy">
       <img class="thumb" src="gallery/bit-holder.png" alt="Router bit holder: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
       <h3>Router bit holder</h3>
       <p>A rack for 29 bits with 1/8″, 6 mm, 1/4″, 8 mm and 1/2″ shanks. The shelf glues into the back board, so it stands on the bench or hangs on a tool wall. Each size is one hole with a live array: change the number of columns or the diameter of the first hole, and the whole row follows.</p>
       <ul class="ops"><li>Bore: the holes, 14 mm deep; Pocket: the groove and hanging slots</li><li>Chamfer: the rims of the holes; V-carve: title and sizes, 60° V-bit</li><li>Profile (outside) with holding tabs, 6 mm flat end mill</li><li>Stock 268 × 196 × 18 mm, for both parts</li></ul>
+      <details>
+        <summary>Assembly and adjusting</summary>
+        <ol><li>Countersink the three screw holes from behind.</li><li>Glue the shelf into the groove, its underside level with the foot of the back board, and drive in three 4 × 25 mm screws.</li><li>On a wall: two 4 mm screws, 208 mm apart, heads up to 9 mm wide, sticking out about 11 mm.</li></ol>
+        <ul><li>Number of holes: click the first hole of a size, choose Modify → Array and copy, and change Columns and Pitch X.</li><li>Diameter: change the size of that first hole; the others follow.</li><li>Measure your board: the groove is made for 18 mm.</li><li>Check that the 1/8″ end mill’s flutes reach: the holes are 14 mm deep, the slots and screw holes go through the board.</li><li>Bore a test hole first: the holes are about 0.25 mm wider than the shanks.</li></ul>
+        <p>The project’s Notes tab has the full instructions.</p>
+      </details>
       <p class="dl"><a href="gallery/bit-holder.project.json" download>Download the project</a></p>
     </div>
     <div class="card">
+      <img class="thumb" src="gallery/collet-holder-assembled.png" alt="Drawing of the assembled collet holder on a wall, with ER11 and ER16 collets in its shelf" width="765" height="420" loading="lazy">
       <img class="thumb" src="gallery/collet-holder.png" alt="Collet holder: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
       <h3>Collet holder</h3>
       <p>The same rack for 9 ER11 and 10 ER16 collets, with the size carved in front of each. A collet stands with its narrow end down and rests on its taper, so about half of it stays above the shelf to pick it up by.</p>
       <ul class="ops"><li>Bore: 9.5 and 13 mm holes, as live arrays</li><li>Chamfer: the rims of the holes; V-carve: title and sizes, 60° V-bit</li><li>Pocket: the groove and hanging slots; Profile (outside) with holding tabs</li><li>Stock 268 × 196 × 18 mm, for both parts</li></ul>
+      <details>
+        <summary>Assembly and adjusting</summary>
+        <ol><li>Countersink the three screw holes from behind.</li><li>Glue the shelf into the groove, its underside level with the foot of the back board, and drive in three 4 × 25 mm screws.</li><li>On a wall: two 4 mm screws, 208 mm apart, heads up to 9 mm wide, sticking out about 11 mm.</li></ol>
+        <ul><li>Number of holes: click the first hole of a size, choose Modify → Array and copy, and change Columns and Pitch X.</li><li>Another collet: change the size of that first hole. About 16 mm suits ER20 and 20 mm ER25, with fewer holes further apart.</li><li>Measure your board: the groove is made for 18 mm.</li><li>Check that the 1/8″ end mill’s flutes reach: the holes are 14 mm deep, the slots and screw holes go through the board.</li><li>Bore a test hole first and try a collet in it.</li></ul>
+        <p>The project’s Notes tab has the full instructions.</p>
+      </details>
       <p class="dl"><a href="gallery/collet-holder.project.json" download>Download the project</a></p>
     </div>
     <div class="card">

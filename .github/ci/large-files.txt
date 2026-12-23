@@ -13,7 +13,6 @@
 46575 gui/src/scenes.rs
 49985 gui/src/setup.rs
 56018 gui/src/text.rs
-60140 gui/src/toolmgr.rs
 128482 gui/src/view3d.rs
 83625 gui/src/widgets.rs
 63394 libraries/gen_bit_libraries.py

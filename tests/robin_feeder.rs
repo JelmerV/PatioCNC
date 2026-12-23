@@ -213,6 +213,41 @@ fn nothing_is_carved_into_a_joint() {
     }
 }
 
+/// The notes and the page say how much seed the simulated trough holds, level with its rim.
+#[test]
+fn the_tray_holds_what_the_page_says() {
+    let (step, x, y) = (0.5, TRAY_HALF - RIM, [RIM, LONG - RIM]);
+    let count = |a: f64, b: f64| ((b - a) / step) as usize;
+    let mut litres = 0.0;
+    for i in 0..count(-x, x) {
+        for j in 0..count(y[0], y[1]) {
+            let p = [-x + (i as f64 + 0.5) * step, y[0] + (j as f64 + 0.5) * step];
+            litres += depth(on_tray(p)) * step * step / 1e6;
+        }
+    }
+    let says = format!("about {litres:.2} litres");
+    let page = include_str!("../website/gallery/robin-feeder.html");
+    assert!(page.contains(&says), "the page: {says}");
+    assert!(project().data.notes.contains(&says), "the notes: {says}");
+}
+
+/// A board that is not 12 mm is still cut right through, by nothing but its thickness in the project; the trough stays as deep.
+#[test]
+fn the_through_cuts_follow_the_thickness_of_the_board() {
+    let mut d = on_a_machine();
+    d.stock.t = 12.6;
+    let out = patiocnc_core::generate(&pieces::split(&d).0, Units::Metric).unwrap();
+    let deepest = |name: &str| {
+        let op = d.ops.iter().position(|o| o.name == name).unwrap();
+        let moves = out.moves.iter().filter(|m| m.op == op);
+        -moves.map(|m| m.to[2]).fold(0.0, f64::min)
+    };
+    for name in ["Holes for the cord", "Mortises", "Cut out"] {
+        assert!((deepest(name) - 12.6).abs() < 1e-6, "{name}");
+    }
+    assert!((deepest("Trough") - TROUGH).abs() < 1e-6);
+}
+
 /// Seen from the front: the left wing stops short of the right one, which covers its edge, and the beam lies close under both.
 #[test]
 fn the_roof_closes_over_the_beam() {

@@ -1,15 +1,16 @@
 //! What the project tells the maker.
-use super::design::{BEAK, BOARD, LONG, T};
+use super::design::{BEAK, BOARD, LONG, RIM, T, TRAY_HALF, TROUGH};
 
 pub fn text() -> String {
     let (w, h) = (BOARD[0], BOARD[1]);
     let deep = LONG + 2.0 * T + BEAK + 12.0;
+    let litres = 2.0 * (TRAY_HALF - RIM) * (LONG - 2.0 * RIM) * TROUGH / 1e6;
     format!(
         "ROBIN FEEDER\n\
 A hanging bird feeder shaped like a robin, about 220 wide, 270 high and {deep:.0} mm deep. Its wings are the roof, its feet are the tenons of the tray and its beak is the end of the beam under the ridge. Six parts from one board, cut from one side. No screws.\n\
 \n\
 You need\n\
-- One board of {w:.0} x {h:.0} x {T:.0} mm, grain along the length: cedar, larch or plywood for outdoors. Measure it: the mortises are {T:.0}.3 mm wide. For a thicker board, widen them.\n\
+- One board of {w:.0} x {h:.0} x {T:.0} mm, grain along the length: cedar, larch or plywood for outdoors. Measure it and set its thickness in Stock: the cuts that go through the board follow it. The mortises are {T:.0}.3 mm wide. For a thicker board, widen them too, those of the wings on their outer side.\n\
 - A 60 degree V-bit and a 6 mm flat end mill that cuts at least 13 mm deep. The tool is changed twice: end mill, V-bit, end mill.\n\
 - Waterproof wood glue (D4), black paint for outdoors, and 1.2 m of 4 mm cord.\n\
 - For the breast: red wood of 180 x 130 x 5 mm (padauk is bright red at first and turns brown in the sun), or red paint.\n\
@@ -20,7 +21,7 @@ Operations\n\
 3. End mill: the trough of the tray, the holes for the cord, the mortises, and last the outlines, with holding tabs.\n\
 \n\
 The breast: wood or paint\n\
-- Red wood: the export gives a second file, ending in -plug. It cuts the breast from the red wood, with holes for the eyes and the collar. Glue it into the pocket before you put the feeder together, and plane and sand it level when it is dry.\n\
+- Red wood: the export gives a second file, ending in -plug. It cuts the breast from the red wood, grain along its length, with holes for the eyes and the collar. It cuts it completely free, without tabs, so hold the red wood down with double-sided tape over its whole back. Glue it into the pocket with its carved side down, before you put the feeder together. It stands about 2.5 mm out: plane most of that off when it is dry, and sand it level with the panel.\n\
 - Paint: leave the -plug file alone and paint the floor and the sides of the pocket red. The eyes and the collar stand out from it.\n\
 \n\
 Putting it together\n\
@@ -38,10 +39,10 @@ Make it yours\n\
 \n\
 Before cutting for real\n\
 - Designed and simulated, not yet cut in wood. Try the fit first: cut a mortise in the empty corner of the board and push an end of the same board through.\n\
-- PatioCNC uses your own machine for this project. It needs {w:.0} x {h:.0} mm of travel.\n\
-- Set X0 Y0 at the lower-left corner and Z0 on the top of the board, and the same for the red wood. Hold the board by its edges and in the empty corner, outside the outlines, and tick \"Air cut\" in each operation for a first run.\n\
+- PatioCNC uses your own machine for this project. It needs {w:.0} x {h:.0} mm of travel: on a smaller one it makes no G-code and the 3D preview stays an uncut board.\n\
+- Set X0 Y0 at the lower-left corner and Z0 on the top of the board, and the same for the red wood. Hold the board by its edges and in the empty corner, outside the outlines, and the red wood with tape. Tick \"Air cut\" in each operation for a first run.\n\
 \n\
 In use\n\
-- Fill the tray from the side, about 0.3 litres of seed. The rain runs out through the four gaps in its rim. Clean it often."
+- Fill the tray from the side, about {litres:.2} litres of seed, level with the rim. The rain runs out through the four gaps in its rim. Clean it often."
     )
 }

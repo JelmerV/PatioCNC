@@ -357,8 +357,9 @@ fn toes(s0: f64) -> Vec<Pt> {
     p
 }
 
-/// The trough: open at four places, where the rain runs out.
+/// The trough: the rim round it, its depth, and the four places where it is open and the rain runs out.
 pub const RIM: f64 = 9.0;
+pub const TROUGH: f64 = 6.0;
 pub const DRAINS: Pt = [26.0, LONG - 26.0];
 
 /// The beam seen from the robin's left, as (from the tip of the beak, up from its lower side).

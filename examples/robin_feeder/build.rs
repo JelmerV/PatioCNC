@@ -293,7 +293,7 @@ pub fn project() -> ProjectFile {
             ..Flute::default()
         });
     });
-    let trough = s.op("Trough", OpKind::Pocket, 6.0, FLAT, 0.0);
+    let trough = s.op("Trough", OpKind::Pocket, TROUGH, FLAT, 0.0);
     let holes = s.op("Holes for the cord", OpKind::Bore, T, FLAT, 2.5);
     let slots = s.op("Mortises", OpKind::Pocket, T, FLAT, 0.0);
     s.set(slots, |p| p.corners = Some("dogbone".into()));

@@ -4,6 +4,7 @@
 use super::super::geom::S;
 use super::Role;
 use crate::clip::{self, Path};
+use crate::opsettings::Corners;
 
 /// Corner relief style applied to sharp inside corners on wall cuts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +14,15 @@ pub(in crate::toolpath) enum CornerRelief {
     /// Out and back parallel to the shorter wall (cutting into the longer wall) by the smallest
     /// `t > 0` with `|v + t * d - P| = r`.
     TBone,
+}
+
+impl From<Corners> for CornerRelief {
+    fn from(c: Corners) -> Self {
+        match c {
+            Corners::Dogbone => Self::Dogbone,
+            Corners::TBone => Self::TBone,
+        }
+    }
 }
 
 /// Interior angle bounds matching `crate::joints` (degrees): corners wider than `MAX_ANGLE` are
@@ -187,6 +197,39 @@ fn straight_run(
     len
 }
 
+/// Where the relief of corner `c` ends when it starts at the toolpath vertex `v`: the cutter (radius `r`) then touches the corner.
+fn target(c: &DesignCorner, v: [f64; 2], r: f64, style: CornerRelief) -> [f64; 2] {
+    match style {
+        CornerRelief::Dogbone => {
+            let l = dogbone_len(c.theta, r);
+            [v[0] - c.u[0] * l, v[1] - c.u[1] * l]
+        }
+        CornerRelief::TBone => {
+            let d = tbone_dir(c);
+            let t = tbone_len(v, c.p, d, r);
+            [v[0] + d[0] * t, v[1] + d[1] * t]
+        }
+    }
+}
+
+/// The reliefs an operation with this setting may cut in the sharp inside corners of `region`, worked out from the design alone
+/// for the checks: each corner, and the line the centre of a cutter with radius `r` follows out and back.
+pub(crate) fn relief_lines(
+    region: &[Path],
+    cut_inside: bool,
+    style: Corners,
+    r: f64,
+) -> Vec<([f64; 2], [[f64; 2]; 2])> {
+    find_design_corners(region, cut_inside)
+        .iter()
+        .map(|c| {
+            let far = r / (c.theta / 2.0).sin();
+            let v = [c.p[0] + c.u[0] * far, c.p[1] + c.u[1] * far];
+            (c.p, [v, target(c, v, r, style.into())])
+        })
+        .collect()
+}
+
 /// Matches `corners` to the vertices of a closed toolpath `pts` (where `pts.last() == pts.first()`),
 /// returning a parallel table where `out[i] = Some(target)` means: after arriving at `pts[i]`
 /// (`i >= 1`), emit a straight out-and-back `MoveKind::Relief` move to `target` and back to `pts[i]`.
@@ -223,17 +266,7 @@ pub(in crate::toolpath) fn match_reliefs(
         if (v[0] - c.p[0]).hypot(v[1] - c.p[1]) <= r + 1e-3 {
             continue;
         }
-        let q = match style {
-            CornerRelief::Dogbone => {
-                let l = dogbone_len(c.theta, r);
-                [v[0] - c.u[0] * l, v[1] - c.u[1] * l]
-            }
-            CornerRelief::TBone => {
-                let d = tbone_dir(c);
-                let t = tbone_len(v, c.p, d, r);
-                [v[0] + d[0] * t, v[1] + d[1] * t]
-            }
-        };
+        let q = target(c, v, r, style);
         if (q[0] - v[0]).hypot(q[1] - v[1]) > 1e-4 {
             out[idx] = Some(q);
         }

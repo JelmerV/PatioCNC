@@ -320,6 +320,8 @@ note_codes! {
     ReliefOutsideStock => "stock.relief-outside", Stock;
     /// The relief model is flat: nothing to rough.
     ReliefNothingToRough => "geometry.relief-nothing-to-rough", Geometry;
+    /// The finishing tool does not reach below the top of the stock (a flat relief, or detail too fine for the ball).
+    ReliefNothingToFinish => "geometry.relief-nothing-to-finish", Geometry;
     /// A Relief without a roughing tool: the finishing tool cuts everything.
     ReliefNoRoughingTool => "tool.relief-no-roughing-tool", Tool;
     /// The relief model's resolution limits the finishing line spacing.

@@ -112,7 +112,8 @@ fn paint_measure(app: &App, painter: &egui::Painter, view: &View, next: Option<[
     let h = galleys.iter().map(|g| g.size().y).sum::<f32>() + 14.0;
     // the card sits beside the second point, on the side with room
     let clip = painter.clip_rect();
-    let mut tl = sb + Vec2::new(14.0, 14.0);
+    // (low enough to leave the label of the snap marker readable above it)
+    let mut tl = sb + Vec2::new(14.0, 26.0);
     if tl.x + w > clip.right() - 4.0 {
         tl.x = sb.x - 14.0 - w;
     }

@@ -30,6 +30,7 @@ mod cancellation;
 mod chamfer;
 mod checks_samples;
 mod checks_sweep;
+mod clamp_rack;
 mod cli;
 mod cli_json;
 mod coincident;

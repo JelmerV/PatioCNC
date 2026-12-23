@@ -13,6 +13,7 @@ mod common;
 mod accuracy;
 mod adaptive;
 mod air;
+mod all_curves_baseline;
 mod arch_history;
 mod arch_ids;
 mod arch_persistence;

@@ -63,6 +63,11 @@ impl Wizard {
         self.machine = c.setup();
         self.machine.inches = self.inches;
     }
+    /// The machine takes inches, as chosen in the first step: a post of its own may write millimetres only, and the app shows the
+    /// units of its machine.
+    fn in_inches(&self) -> bool {
+        self.inches && self.machine.takes_inches()
+    }
     fn pick_other(&mut self) {
         self.pick = None;
         self.maker.clear();
@@ -982,6 +987,11 @@ fn adjust_form(ui: &mut egui::Ui, w: &mut Wizard) {
         }).response.on_hover_text(tr("How stiff the machine is: the feeds and speeds suggestion takes heavier chips and deeper cuts from a stiffer one. Start with light unless you know better"));
         ui.end_row();
     });
+    if w.inches && !w.in_inches() {
+        ui.weak(tr(
+            "This post writes millimetres only, so the program and the app use millimetres.",
+        ));
+    }
 }
 
 fn tools_step(ui: &mut egui::Ui, w: &mut Wizard) {
@@ -1087,7 +1097,7 @@ fn finish_step(ui: &mut egui::Ui, w: &Wizard) {
     );
     ui.add_space(16.0);
     let m = &w.machine;
-    let area = if w.inches {
+    let area = if w.in_inches() {
         format!(
             "{:.1} \u{d7} {:.1} \u{d7} {:.1} in",
             m.x / 25.4,
@@ -1106,7 +1116,7 @@ fn finish_step(ui: &mut egui::Ui, w: &Wizard) {
         (tr("Machine"), m.name.trim().to_string(), area),
         (
             tr("Units and G-code"),
-            (if w.inches {
+            (if w.in_inches() {
                 tr("Inches")
             } else {
                 tr("Millimetres")
@@ -1352,6 +1362,11 @@ mod tests {
         let mut w = wiz(true, true);
         w.pick_machine(i);
         assert_eq!(post_name(&w.machine), "TX-35 ATC");
+        // what the last step says is what the machine gets
+        assert!(w.inches && !w.in_inches());
+        let mut other = w.clone();
+        other.machine.post = "builtin:mach".into();
+        assert!(other.in_inches(), "a built-in post writes both");
         let mut a = App::new(None);
         a.apply_setup(w);
         let m = a.doc.data().machine.as_ref().unwrap();

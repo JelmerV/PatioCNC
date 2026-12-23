@@ -2473,6 +2473,7 @@
   "This post does not run the spindle: the program stops for you to start and stop it.": "Dieser Post schaltet die Spindel nicht: Das Programm hält an, damit Sie sie starten und stoppen können.",
   "This post has no arcs: circles and rounded corners are written as short straight moves.": "Dieser Post kennt keine Bögen: Kreise und abgerundete Ecken werden als kurze gerade Bewegungen geschrieben.",
   "This post has no settings.": "Dieser Post hat keine Einstellungen.",
+  "This post writes millimetres only, so the program and the app use millimetres.": "Dieser Postprozessor schreibt nur Millimeter, deshalb verwenden das Programm und die App Millimeter.",
   "This post writes no arcs (G2/G3): circles and trochoidal loops stay as short straight moves.": "Dieser Post schreibt keine Bögen (G2/G3): Kreise und trochoidale Schleifen bleiben kurze gerade Bewegungen.",
   "This post writes no comments: the file has no summary at the top, and a pause shows no message on the controller.": "Dieser Post schreibt keine Kommentare: Die Datei hat oben keine Zusammenfassung, und eine Pause zeigt keine Meldung an der Steuerung.",
   "This post writes no length offsets (G43 H): every tool after the first relies on the controller's own tool length handling.": "Dieser Postprozessor schreibt keine Längenversätze (G43 H): Jedes Werkzeug nach dem ersten verlässt sich auf die Werkzeuglängenverwaltung der Steuerung.",

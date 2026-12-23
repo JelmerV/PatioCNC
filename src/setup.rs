@@ -127,6 +127,16 @@ impl MachineSetup {
         Some((b.post.clone()?, name))
     }
 
+    /// Whether the machine can be set to inches: a post of its own writes millimetres only.
+    pub fn takes_inches(&self) -> bool {
+        self.base.as_ref().is_none_or(|b| {
+            writes_inches(&Machine {
+                post: Some(self.post.clone()),
+                ..b.clone()
+            })
+        })
+    }
+
     /// The machine, with a new id and every value in range.
     pub fn into_machine(&self) -> Machine {
         let mut m = self.base.clone().unwrap_or_default();
@@ -147,9 +157,8 @@ impl MachineSetup {
         m.feed_max = self.feed_max;
         m.plunge_max = self.plunge_max;
         m.rigid = self.rigid.clone();
-        // a machine's own post writes millimetres only: in inches it could not export
-        m.inches =
-            Some(self.inches && crate::post::for_machine(&m).map_or(true, |p| p.writes_inches()));
+        // in inches a machine whose post writes millimetres only could not export
+        m.inches = Some(self.inches && writes_inches(&m));
         m.notes = self.notes.clone();
         // a known acceleration is modelled in the time estimate, so the correction that stood in for it goes back to 1
         if let Some(a) = self.accel.filter(|a| a.is_finite() && *a > 0.0) {
@@ -159,6 +168,10 @@ impl MachineSetup {
         crate::machines::normalize(&mut m);
         m
     }
+}
+
+fn writes_inches(m: &Machine) -> bool {
+    crate::post::for_machine(m).map_or(true, |p| p.writes_inches())
 }
 
 /// Which starter tools to put in the tool list.
@@ -502,6 +515,7 @@ mod tests {
         assert_eq!(s.own_post(), Some(("local".into(), "TX-35 ATC".into())));
         s.x = 1300.0;
         s.inches = true;
+        assert!(!s.takes_inches());
         let m = s.into_machine();
         // the very post of the example folder, ready to export
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/machines/tx35");
@@ -522,6 +536,7 @@ mod tests {
         );
         // another controller chosen: that post, without the settings only the TX-35's has
         s.post = "builtin:mach".into();
+        assert!(s.takes_inches());
         let m = s.into_machine();
         assert_eq!(
             (m.post.as_deref(), m.inches),

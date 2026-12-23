@@ -29,6 +29,16 @@ cargo test --test integration iris_box::                  # PatioCNC opens every
 
 [scripts/iris-render.py](../../scripts/iris-render.py) makes its pictures (views trio, close and exploded) from the sheets' outlines and depths. The assembly steps on the page are a copy of `STEPS` in project.mjs, which a test compares. Sheet 0 is a fit test on a scrap with three plays; it is not one of `box.parts`.
 
+The clamp rack works the same way from website/gallery/clamp-rack/. Its rack.mjs holds the construction and assembly.mjs puts the parts together for the drawings, the renders and the tests; nest.mjs lays them on the sheets. After a change:
+
+```bash
+node clamp-rack/clamp-rack.mjs --out /tmp/clamp-rack && cp /tmp/clamp-rack/*.patio clamp-rack/example/   # from website/gallery/
+node --test ../../tests/clamp-rack.test.mjs               # joints, room around the clamps, balance, nesting, and that the example is up to date
+cargo test --test integration clamp_rack::                # PatioCNC opens every sheet and cuts it without findings
+```
+
+[scripts/clamp-rack-render.py](../../scripts/clamp-rack-render.py) makes its pictures (views pair, close and exploded). The dogbones are drawn in the outlines for the chosen cutter; the operation setting for them would give an "overcut" warning on every sheet.
+
 ## Publishing
 
 Publishing requires maintainer authorization. Select GitHub Actions as Pages source and dispatch [Pages](../../.github/workflows/pages.yml) on the intended revision. It uploads website/ and serializes deployments. Verify the deployed URL before changing public homepage links. Local tests do not establish deployment.

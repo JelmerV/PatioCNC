@@ -64,7 +64,7 @@ jobs:
         run: python3 .github/ci/check-sizes.py
       - name: Generators of the website's gallery
         if: ${{ !cancelled() }}
-        run: node --test tests/star-map.test.mjs tests/iris-box.test.mjs
+        run: node --test tests/star-map.test.mjs tests/iris-box.test.mjs tests/clamp-rack.test.mjs
 
   fmt:
     name: Rust formatting

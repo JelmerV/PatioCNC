@@ -235,19 +235,6 @@ pub fn generate_files_with(
         }
         let keep: BTreeSet<OperationId> = g.iter().map(|&k| main.ops[k].id).collect();
         let mut d = main.clone();
-        if std::env::var("DBG_SPLIT").is_ok() {
-            eprintln!(
-                "DBG keep={keep:?} loops={:?} g={g:?} ops={:?}",
-                main.loops
-                    .iter()
-                    .map(|l| (&l.id, &l.ops))
-                    .collect::<Vec<_>>(),
-                main.ops
-                    .iter()
-                    .map(|o| (&o.id, &o.p.kind))
-                    .collect::<Vec<_>>()
-            );
-        }
         // the shapes of the other operations are left out, and so is what they would do (an operation without shapes writes nothing)
         crate::shapes::retain_operation_geometry(
             &mut d,

@@ -522,6 +522,8 @@ pub(super) fn cut(
 
     // Per-depth execution (rows 4–7 of the precedence table)
     let mut at_end = false;
+    // how deep the lead's arcs are cut so far: less than `pz` where the lead ran on top of a tab
+    let mut lead_pz = pz;
     for &z in zl {
         b.pn =
             c.zs.iter()
@@ -539,7 +541,7 @@ pub(super) fn cut(
             _ => z,
         };
         if let Some(l) = &lead {
-            d_lead::emit_in(b, l, &s, pz, lead_z);
+            d_lead::emit_in(b, l, &s, lead_pz, lead_z);
         }
         let depth_entry = dressup::choose_depth(
             job.role,
@@ -589,6 +591,7 @@ pub(super) fn cut(
         }
         if let Some(l) = &lead {
             d_lead::emit_out(b, l, &s, lead_z);
+            lead_pz = lead_z;
         }
         pz = z;
     }

@@ -1,4 +1,4 @@
-use patiocnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, shapes, Units};
 
 fn sample() -> String {
     std::fs::read_to_string(concat!(
@@ -81,4 +81,84 @@ fn lead_is_dropped_when_there_is_no_room() {
     let o = generate(&p.data, Units::Metric).unwrap();
     // a huge arc shrinks to one that fits, or is skipped with a note; either way the job still generates
     assert!(o.moves.iter().any(|m| m.cut));
+}
+
+/// A lead into a start that lies inside a holding tab runs on top of the tab, so nothing is cut below it. The way back to its start went
+/// to the depth of the pass before instead: diagonally down into uncut stock, several pass depths at once, at the cutting feed.
+#[test]
+fn a_lead_over_a_tab_never_goes_down_sideways_into_the_stock() {
+    use patiocnc_core::opkind::OpKind;
+    // (inside, the arcs fit only where the path does not start in a sharp corner)
+    for (kind, corner, leave) in [
+        (OpKind::Outside, 0.0, None),
+        (OpKind::Outside, 0.0, Some(0.3)),
+        (OpKind::Inside, 8.0, None),
+    ] {
+        let mut p = load_project(&sample()).unwrap();
+        p.data.loops.clear();
+        p.data
+            .loops
+            .push(shapes::new_rect([30.0, 30.0], [80.0, 80.0], corner, None));
+        patiocnc_core::ids::normalize(&mut p.data);
+        let sel = [p.data.loops[0].id].into_iter().collect();
+        p.data.ops.clear();
+        shapes::add_operation(&mut p.data, &sel, kind);
+        let id = p.data.loops[0].id;
+        let o = &mut p.data.ops[0].p;
+        (o.kind, o.depth, o.pass_depth) = (kind, 9.0, Some(1.5));
+        (o.ramp, o.helix, o.lead) = (false, false, Some(3.0));
+        (o.tabs, o.tab_h, o.tab_w) = (true, Some(6.0), Some(8.0));
+        (o.w_leave, o.f_pass) = (leave, leave.map(|_| 0.0));
+        // a tab on every corner and the middle of every edge: one of them is over the start, wherever that is
+        let at = [30.0, 55.0, 80.0];
+        let tabs = at
+            .iter()
+            .flat_map(|&x| at.iter().map(move |&y| [x, y]))
+            .filter(|q| *q != [55.0, 55.0])
+            .map(|q| shapes::tab_anchor(&p.data.loops, id, q).unwrap())
+            .collect();
+        p.data.ops[0].p.tab_pts = Some(tabs);
+        let out = generate(&p.data, Units::Metric).unwrap();
+        assert!(
+            out.notes.iter().all(|n| !n.contains("lead")),
+            "{:?}",
+            out.notes
+        );
+        // as the written program is read back
+        let r = patiocnc_core::replay::replay(&out.lines, &p.data);
+        let sideways = |m: &patiocnc_core::toolpath::Move| {
+            (m.from[0] - m.to[0]).hypot(m.from[1] - m.to[1]) > 1e-6
+        };
+        for m in r.moves.iter().filter(|m| m.cut && sideways(m)) {
+            assert!(
+                m.to[2] > m.from[2] - 1e-6,
+                "{kind:?}, leave {leave:?}: from {:?} down to {:?}",
+                m.from,
+                m.to
+            );
+        }
+        // the part is still cut to its depth, and the leads are there: cuts beside the path, no deeper than the tabs' top
+        assert!(r.moves.iter().any(|m| m.cut && m.to[2] < -8.99));
+        let off_path = |m: &&patiocnc_core::toolpath::Move| {
+            let d = (m.to[0] - 55.0).abs().max((m.to[1] - 55.0).abs());
+            let r = p.data.tools.iter().find(|t| t.id == p.data.ops[0].p.tool);
+            let r = r.unwrap().dia / 2.0 + leave.unwrap_or(0.0);
+            m.cut
+                && if kind == OpKind::Outside {
+                    d > 25.0 + r + 0.1
+                } else {
+                    d < 25.0 - r - 0.1
+                }
+        };
+        let deepest = r
+            .moves
+            .iter()
+            .filter(off_path)
+            .map(|m| m.to[2])
+            .fold(0.0, f64::min);
+        assert!(
+            (deepest + 3.0).abs() < 1e-6,
+            "{kind:?}, leave {leave:?}: the leads go to {deepest}"
+        );
+    }
 }

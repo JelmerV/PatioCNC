@@ -87,21 +87,33 @@ def play(binary, name, c, folder, video):
     screen = subprocess.Popen(["Xvfb", "-displayfd", str(tell), "-screen", "0", c["size"] + "x24", "-nolisten", "tcp"],
                               pass_fds=[tell], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     os.close(tell)
+    app = None
     try:
         with os.fdopen(ready) as f:
             env["DISPLAY"] = ":" + f.readline().strip()
-        r = subprocess.run(args, env=env, capture_output=True, text=True, timeout=TIMEOUT)
-        if r.returncode != 0:
+        app = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        end = time.time() + TIMEOUT
+        while True:
+            try:
+                said = app.communicate(timeout=1)[1]
+                break
+            except subprocess.TimeoutExpired:
+                # without a reader the app waits for its pipe for ever
+                if encoder and encoder.poll():
+                    raise RuntimeError(f"ffmpeg ended with code {encoder.returncode}")
+                if time.time() > end:
+                    raise RuntimeError(f"not done after {TIMEOUT} seconds")
+        if app.returncode != 0:
             shot = os.path.join(folder, "failed.png")
             if os.path.exists(shot):
                 shutil.copy(shot, os.path.join(OUT, name + "-failed.png"))
-            raise RuntimeError(f"the app ended with code {r.returncode}: " + r.stderr.strip()[:1500])
-        if encoder and encoder.wait(timeout=TIMEOUT) != 0:
+            raise RuntimeError(f"the app ended with code {app.returncode}: " + said.strip()[:1500])
+        if encoder and encoder.wait(timeout=60) != 0:
             raise RuntimeError("ffmpeg could not write the video")
     except subprocess.TimeoutExpired as e:
-        raise RuntimeError(f"not done after {TIMEOUT} seconds") from e
+        raise RuntimeError("ffmpeg did not finish the video") from e
     finally:
-        for p in (encoder, screen):
+        for p in (app, encoder, screen):
             if p and p.poll() is None:
                 p.kill()
                 p.wait()

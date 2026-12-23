@@ -3,6 +3,9 @@
     { "hold": 0.5 },
     { "click": "Play" },
     "until_stopped",
+    { "hold": 1.2 },
+    { "click": "Play" },
+    "until_stopped",
     { "hold": 1.5 },
     { "shot": "poster" }
   ]

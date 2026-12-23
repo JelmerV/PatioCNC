@@ -397,7 +397,7 @@ impl Problem {
         let located = f.mv.is_some()
             || matches!(
                 f.kind,
-                Kind::OutsideStock | Kind::NoOperation | Kind::OpenContour
+                Kind::OutsideStock | Kind::BesideSheets | Kind::NoOperation | Kind::OpenContour
             );
         let level = if f.kind.about_clamps() {
             NoteLevel::Error
@@ -465,6 +465,7 @@ fn finding_shapes(f: &Finding, d: &ProjectData) -> Vec<usize> {
     };
     match (f.kind, f.op.and_then(|k| d.ops.get(k))) {
         (Kind::OutsideStock, _) => checks::shapes_outside_stock(d),
+        (Kind::BesideSheets, _) => checks::shapes_beside_sheets(d),
         (Kind::NoOperation, _) => which(&|l| !d.ops.iter().any(|o| l.uses_operation(o.id))),
         (Kind::OpenContour, Some(o)) => which(&|l| l.uses_operation(o.id) && !l.closed()),
         _ => vec![],

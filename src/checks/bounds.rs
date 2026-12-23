@@ -4,8 +4,8 @@ use crate::shapes::S;
 use crate::sheets;
 
 /// The shapes that reach beyond the stock (indices into `loops`): the generator's own test, which leaves out the shapes that only
-/// surface operations use (they may run off the stock on purpose). With several sheets a shape is held to the one it lies on; one that
-/// lies on none is beyond them all. Positions are in µm, as the loops store them.
+/// surface operations use (they may run off the stock on purpose). With several sheets a shape is held to the one it lies on (one on
+/// none: [`shapes_beside_sheets`]). Positions are in µm, as the loops store them.
 pub fn shapes_outside_stock(d: &ProjectData) -> Vec<usize> {
     let rects: Vec<[f64; 4]> = (sheets::all(d).iter())
         .map(|s| s.rect().map(|v| v * S))
@@ -29,9 +29,24 @@ pub fn shapes_outside_stock(d: &ProjectData) -> Vec<usize> {
             let on = crate::shapes::bbox(l).and_then(|b| places.of(b));
             match on.and_then(|k| rects.get(k)) {
                 Some(r) => beyond(l, *r),
-                None => !l.pts.is_empty(),
+                None => false,
             }
         })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The shapes with an operation that are not cut because they lie on none of several sheets (indices into `loops`). One without an
+/// operation may wait there.
+pub fn shapes_beside_sheets(d: &ProjectData) -> Vec<usize> {
+    if !sheets::several(d) {
+        return vec![];
+    }
+    let places = sheets::Places::new(d);
+    let cut = |l: &crate::model::LoopData| d.ops.iter().any(|o| l.uses_operation(o.id));
+    (d.loops.iter().enumerate())
+        .filter(|(_, l)| cut(l))
+        .filter(|(_, l)| crate::shapes::bbox(l).is_some_and(|b| places.of(b).is_none()))
         .map(|(i, _)| i)
         .collect()
 }

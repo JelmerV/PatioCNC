@@ -73,7 +73,7 @@ One program per sheet that has something to cut. `sheet` is its number, as in `s
 |---|---|
 | `load` | The file or machine folder could not be read, or was converted on reading |
 | `setup` | What an export would refuse, as far as it shows without a toolpath: the post, a linked shape, an out-of-date relief, and every operation whose main tool is missing or has values that cannot cut. A `generate` problem of level `error` is the first refusal of the generator; there can be more behind it |
-| `drawing` | The drawing's checks: shapes beyond the stock, without an operation (`info`), open where a closed shape is needed |
+| `drawing` | The drawing's checks: shapes beyond the stock, beside the sheets, without an operation (`info`), open where a closed shape is needed |
 | `generate` | The generator's, the post's and the read-back's diagnostics, or the one that stopped them |
 | `toolpath` | The checks on the finished toolpath: clamps, cutting length, work area, overcuts, parts cut loose |
 

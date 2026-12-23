@@ -104,10 +104,16 @@ fn a_plug_on_another_sheet_is_held_to_that_sheet() {
     assert!(d.loops[k].pts[0] as f64 > d.stock.w * S, "beside the stock");
     assert_eq!(kinds(&d), []);
 
-    // off the sheet it is reported; another shape on the sheet is cut from it, so it is not
+    // over the edge of the sheet it is reported; another shape on the sheet is cut from it, so it is not
     let mut off = d.clone();
+    crate::shapes::translate(&mut off.loops[k], 0.0, -45.0);
+    assert_eq!(kinds(&off), [Kind::OutsideStock]);
+    // beside the sheets it is no longer cut, and that is what is said; without an operation it only waits there
     crate::shapes::translate(&mut off.loops[k], 0.0, -200.0);
-    assert_eq!(shapes_outside_stock(&off), [k]);
+    assert_eq!(kinds(&off), [Kind::BesideSheets]);
+    assert!(drawing(&off)[0].msg.contains("not cut"));
+    off.loops[k].set_operation(None);
+    assert!(!kinds(&off).contains(&Kind::BesideSheets));
     d.loops[k].set_operation(Some(pocket));
     assert_eq!(shapes_outside_stock(&d), [0; 0]);
 }

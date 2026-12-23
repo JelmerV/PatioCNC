@@ -219,6 +219,7 @@ pub enum Kind {
     ChamferReach,
     // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
     OutsideStock,
+    BesideSheets,
     StockExceedsMachine,
     NoOperation,
     OpenContour,
@@ -240,6 +241,7 @@ impl Kind {
         matches!(
             self,
             Kind::OutsideStock
+                | Kind::BesideSheets
                 | Kind::StockExceedsMachine
                 | Kind::NoOperation
                 | Kind::OpenContour
@@ -265,6 +267,7 @@ impl Kind {
             Kind::ChamferOrder => tr("Chamfer out of order"),
             Kind::ChamferReach => tr("Chamfer cuts past the cleared side"),
             Kind::OutsideStock => tr("Shapes outside the stock"),
+            Kind::BesideSheets => tr("Shapes beside the sheets"),
             Kind::StockExceedsMachine => tr("Stock larger than the machine"),
             Kind::NoOperation => tr("Shapes without an operation"),
             Kind::OpenContour => tr("Open shapes in an operation"),
@@ -936,6 +939,20 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
         };
     let mut out = Vec::new();
     let outside = shapes_outside_stock(d);
+    let beside = shapes_beside_sheets(d);
+    if let Some(&first) = beside.first() {
+        out.push(finding(
+            Kind::BesideSheets,
+            None,
+            mm(&d.loops[first]),
+            beside.len(),
+            tr_n(
+                beside.len() as u64,
+                "{n} shape with an operation lies beside the sheets, so it is not cut.",
+                "{n} shapes with an operation lie beside the sheets, so they are not cut.",
+            ),
+        ));
+    }
     if let Some(&first) = outside.first() {
         out.push(finding(
             Kind::OutsideStock,
@@ -1029,7 +1046,7 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
 }
 mod bounds;
 mod corners;
-pub use bounds::{shapes_outside_stock, stock_exceeds_machine};
+pub use bounds::{shapes_beside_sheets, shapes_outside_stock, stock_exceeds_machine};
 mod sequence;
 #[cfg(test)]
 mod tests;

@@ -20,6 +20,16 @@ const UNITS: [(&str, bool, bool, usize, &[f32]); 4] = [
     ("in, fractions", true, true, 2, &[1.0, 1.5]),
 ];
 
+/// Fields that would go unnoticed if they were not drawn: (scene, the file that draws them, how many).
+const MUST_DRAW: [(&str, &str, usize); 6] = [
+    ("grid of points", "canvas/palette.rs", 2),
+    ("bolt circle", "canvas/palette.rs", 2),
+    ("star", "canvas/palette.rs", 2),
+    ("rounded rectangle", "canvas/palette.rs", 1),
+    ("rotate", "canvas/handles.rs", 1),
+    ("card draw", "cards/rows/pen.rs", 1),
+];
+
 type Setup = Box<dyn Fn(&mut App)>;
 
 fn select_all(a: &mut App) {
@@ -62,6 +72,8 @@ fn card(a: &mut App, kind: OpKind) {
         p.pass_depth = Some(1.25);
         (p.tabs, p.helix, p.adaptive, p.air) = (true, true, true, true);
         p.lead = Some(2.0);
+        p.join = Some(0.5);
+        p.hatch = Some(Default::default());
         p.w_leave = Some(0.3);
         p.flat = Some(1.0);
         p.tool2 = flat.clone();
@@ -284,12 +296,77 @@ fn problem(
     Some((what, t.field.width(), need + chrome))
 }
 
+/// The number fields of the app once its windows have settled, on a screen of this size; `t` counts the frames drawn before.
+fn frames(ctx: &egui::Context, a: &mut App, screen: egui::Vec2, t: usize) -> Vec<drawn::Text> {
+    let mut texts: Vec<drawn::Text> = vec![];
+    for i in 1..=8 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+            time: Some(0.1 * (t + i) as f64),
+            ..Default::default()
+        };
+        drawn::take(ctx);
+        let _ = crate::headless::run_ui(ctx, input, |ui| a.ui_frame(ui));
+        let now = drawn::take(ctx);
+        let still = |a: &drawn::Text, b: &drawn::Text| (a.field, a.clip) == (b.field, b.clip);
+        let done =
+            i > 3 && now.len() == texts.len() && now.iter().zip(&texts).all(|(a, b)| still(a, b));
+        texts = now;
+        if done {
+            break;
+        }
+    }
+    texts
+}
+
+/// The options of a drawing mode in the row above the drawing: a narrower window keeps them there while they fit, and folds
+/// them into the menu, never cuts them off, once they do not. The row comes back as it was when the window does.
+#[test]
+fn the_drawing_options_stay_in_the_row_while_they_fit() {
+    for scene in ["grid of points", "bolt circle", "star", "rounded rectangle"] {
+        let (_, setup) = scenes().into_iter().find(|s| s.0 == scene).unwrap();
+        let mut a = crate::audit::project_for_tests();
+        setup(&mut a);
+        let ctx = styled(crate::theme::DEFAULT_FONT_SIZE);
+        let mut inline = |t: usize, w: f32| {
+            let texts = frames(&ctx, &mut a, egui::vec2(w, 1000.0), t * 10);
+            let of_row = texts.iter().filter(|t| t.at.contains("canvas/palette.rs"));
+            let whole = |t: &drawn::Text| t.clip.width() >= t.field.width() - 0.5;
+            assert!(of_row.clone().all(whole), "{scene}: cut off at {w}");
+            of_row.count()
+        };
+        let all = inline(0, 1800.0);
+        assert!(all > 0, "{scene}: nothing in the row at 1800");
+        assert_eq!(inline(1, 1790.0), all, "{scene}: 10 points narrower");
+        let widths: Vec<f32> = (0..=22).map(|i| 1800.0 - 50.0 * i as f32).collect();
+        let narrower: Vec<usize> = widths
+            .iter()
+            .enumerate()
+            .map(|(i, w)| inline(2 + i, *w))
+            .collect();
+        // (not in order: the side panels close by themselves when the window gets narrow, which gives the row room again)
+        assert!(narrower.contains(&0), "{scene}: {narrower:?}");
+        let wider: Vec<usize> = widths
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(i, w)| inline(60 - i, *w))
+            .collect();
+        assert!(
+            wider.iter().rev().eq(&narrower),
+            "{scene}: {narrower:?} going down, {wider:?} going up"
+        );
+    }
+}
+
 /// The child of `number_fields_show_their_value_whole`: prints a line per field that does not, in the language it is told.
 #[test]
 fn number_fields_in_one_language() {
     let Ok(lang) = std::env::var("PATIOCNC_NUMBERS_LANG") else {
         return;
     };
+    // (with one test thread the line has "test … ... " on it already)
+    println!();
     let mut seen = 0;
     for (name, setup) in scenes() {
         for (units, inches, fractions, mm_dec, scales) in UNITS {
@@ -300,17 +377,14 @@ fn number_fields_in_one_language() {
                 let _ = crate::fuzz::settle(&mut a);
                 patiocnc_core::i18n::set_language(&lang);
                 let ctx = styled(crate::theme::DEFAULT_FONT_SIZE * scale);
-                let screen = egui::vec2(1500.0, 1000.0) * scale;
-                let mut texts = vec![];
-                for i in 0..8 {
-                    let input = egui::RawInput {
-                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
-                        time: Some(0.1 * (i + 1) as f64),
-                        ..Default::default()
-                    };
-                    drawn::take(&ctx);
-                    let _ = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
-                    texts = drawn::take(&ctx);
+                let screen = egui::vec2(1800.0, 1000.0) * scale;
+                let texts = frames(&ctx, &mut a, screen, 0);
+                for (scene, file, n) in MUST_DRAW {
+                    let drawn = texts.iter().filter(|t| t.at.contains(file)).count();
+                    assert!(
+                        scene != name || drawn >= n,
+                        "{name}, {units}, {scale}: {drawn} fields of {file} drawn"
+                    );
                 }
                 let font = egui::TextStyle::Button.resolve(&ctx.global_style());
                 seen += texts.len();

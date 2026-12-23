@@ -352,7 +352,8 @@ impl App {
                                 std::mem::discriminant(&self.canvas.mode),
                                 (s.poly_star, s.point_grid, s.point_ring),
                                 (s.rounded_rectangles, s.circle_mode),
-                                crate::widgets::len_unit(ui),
+                                (self.ui.disp_in, self.ui.frac_in),
+                                (self.ui.mm_dec, self.ui.inch_dec),
                                 patiocnc_core::i18n::language(),
                                 crate::theme::text_scale(ui.ctx()).to_bits(),
                             ));
@@ -361,7 +362,8 @@ impl App {
                             if room >= needed.max(drawn) {
                                 let left = ui.cursor().left();
                                 tool_options_bar(ui, self);
-                                let drawn = ui.min_rect().right() - left;
+                                // (not `min_rect`: that was set to the whole row)
+                                let drawn = ui.cursor().left() - ui.spacing().item_spacing.x - left;
                                 ui.data_mut(|d| d.insert_temp(id, drawn));
                                 if drawn > room {
                                     ui.ctx().request_repaint();

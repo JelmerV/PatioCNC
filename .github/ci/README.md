@@ -6,29 +6,53 @@ Every pull request (targeting `main`, `sprint/**` or any other branch) and every
 runs for the same PR or branch when a new one starts.
 
 - The required `test` check includes **Rust formatting**, which runs
-  `cargo fmt --all -- --check`, and the three Linux jobs, which run side by
-  side. **Linux core** builds the core's library, binaries and the
-  `integration` and `i18n` test binaries once and runs them with
-  [cargo-nextest](https://nexte.st), then the doc tests with
-  `cargo test --doc` (nextest does not run them); it needs no system
-  libraries. **Linux gui** does the same for the GUI's tests. Both select
-  `--workspace` and filter the targets, so the dependencies have the features
-  they have in the app. **Linux clippy** runs warnings-as-errors Clippy.
+  `cargo fmt --all -- --check`, and the six Linux jobs, which run side by
+  side: five test jobs and **Linux clippy** (warnings-as-errors Clippy). Each
+  test job builds its targets once and runs them with
+  [cargo-nextest](https://nexte.st); all select `--workspace` and filter the
+  targets, so the dependencies have the features they have in the app.
+  - **Linux core-unit** runs the unit tests of the libraries (`--lib`). It is
+    the one job that compiles the core as a test.
+  - **Linux core-heavy** and **Linux core-rest** both build the core's
+    binaries and the `integration` and `i18n` test binaries and split their
+    tests; core-rest also runs the doc tests with `cargo test --doc` (nextest
+    does not run them). None of the three core jobs needs system libraries.
+  - **Linux gui-heavy** and **Linux gui-rest** do the same for the GUI's
+    binary.
+
+  The tests are bound by processor time, and every test job first compiles
+  the core (about 100 s), so two jobs that each run half of a crate's tests
+  finish sooner than one. A split is one
+  [nextest filterset](https://nexte.st/docs/filtersets/) per crate, in `env`
+  at the top of [`ci.yml`](../workflows/ci.yml) (`CORE_HEAVY_TESTS`,
+  `GUI_HEAVY_TESTS`): the `heavy` job runs the tests it selects, the `rest`
+  job runs `not (...)` of the same expression, so the two run every test
+  exactly once whatever the expression says. To rebalance (each job's
+  summary gives its test time; the `test` job's lists the slowest tests of
+  all jobs), edit that expression only. A new test binary needs a job that names it:
+  `test_ci_scripts.py` fails when a `[[bin]]` or `[[test]]` of the manifests
+  is in no job's targets, or when a split's two jobs differ in anything but
+  the side they run.
+
   nextest's profile `ci` ([`.config/nextest.toml`](../../.config/nextest.toml))
   runs every test in its own process, all binaries at once, stops a test
   still running after five minutes, and does not stop at the first failure.
   Each test job's summary lists the counts per crate, the failed tests and
-  its 15 slowest tests, from nextest's JUnit file. The summary step
+  its 15 slowest tests, from nextest's JUnit file, and the `test` job adds
+  the same summary over all five jobs (**All test jobs**): compare its totals
+  with `main`'s when the jobs or a split change. The summary step
   ([`summarize-tests.py`](summarize-tests.py)) also fails the job when the
-  JUnit file or the doc-test log is missing, unreadable or empty, so a run
-  whose results went missing cannot look green; nextest runs with
-  `--no-tests=fail`, so a target filter that selects nothing fails too. Use the
-  job logs or the **workspace-diagnostics** artifact (`build-*.log`,
-  `tests-*.log`, `junit-*.xml`, `doc-tests.log`, `clippy.log`, `apt-*.log`)
-  for compiler errors, test failures and Clippy output.
+  JUnit file or the doc-test log is missing, unreadable or empty, or when
+  two jobs list the same test, so a run whose results went missing cannot
+  look green; nextest runs with `--no-tests=fail`, so a filter that selects
+  nothing fails too. Use the job logs or the **workspace-diagnostics**
+  artifact (`build-*.log`, `tests-*.log`, `junit-*.xml`, `doc-tests.log`,
+  `clippy.log`, `apt-*.log`) for compiler errors, test failures and Clippy
+  output.
 - The GUI and Clippy jobs install the window libraries in the background
   ([`linux-deps-background.sh`](linux-deps-background.sh)) while the
-  toolchain and cache are restored; the wait fails on an installer error
+  toolchain and cache are restored and, in the GUI's test jobs, while the
+  core is built (it needs none of them); the wait fails on an installer error
   (with the end of its log) or after ten minutes, never hangs.
 - The `test` job also runs the tests of these scripts
   ([`test_ci_scripts.py`](test_ci_scripts.py), [`test_sprint.py`](test_sprint.py), [`test_modgraph.py`](test_modgraph.py)):
@@ -63,15 +87,18 @@ runs for the same PR or branch when a new one starts.
   golden change in the commit and review its diff as described in
   [development](../../docs/engineering/development.md).
 
-Rust caches are isolated by runner, toolchain and job. Only pushes to `main`
-save them; a PR restores `main`'s cache, so PRs do not fill GitHub's 10 GB
+Rust caches are isolated by runner, toolchain and crate: the core's three
+test jobs restore one cache, the GUI's two another, Clippy a third. Only pushes to `main`
+save them (one job per cache); a PR restores `main`'s cache, so PRs do not fill GitHub's 10 GB
 limit and evict each other (the core, GUI and Clippy caches are 0.2–0.35 GB each). Linux
 screenshots and extended fuzz share the release dependency cache. The build
 profile is in [`Cargo.toml`](../../Cargo.toml) (`[profile.dev]`: opt-level 1
 for the workspace, line-table debug info, none for dependencies), the same
 locally and in CI; CI only adds `CARGO_INCREMENTAL=0`, and the Windows smoke
 job builds the workspace crates at opt-level 0 (its tests run for seconds).
-Build profile measurements are preserved in [Git history](../../docs/README.md#history) under build-speed.
+Build profile measurements are preserved in [Git history](../../docs/README.md#history) under build-speed; the
+measurements behind the job split, and the settings tried since and not kept, are in
+[build and test loop](../../docs/reference/benchmarks/build-loop.md).
 For a focused local loop (and the expected times), see "The agent loop" in
 [development](../../docs/engineering/development.md); `cargo nextest run` uses the same
 [`.config/nextest.toml`](../../.config/nextest.toml) locally.

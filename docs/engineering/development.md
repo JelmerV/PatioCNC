@@ -25,23 +25,28 @@ plain command select the whole workspace, so it reuses what `cargo test --worksp
 fewer dependency features and builds part of the dependencies and the core a second time (about a minute the first time).
 
 1. **Before the first build in an environment**: `bash scripts/agent-setup.sh` (Linux). Skip it for read-only audits,
-   planning and Markdown-only changes: they need no Cargo fetch or build ([verification matrix](testing-and-performance.md#verification-matrix)). It installs the system libraries and `cargo-nextest` when
-   they are missing, fetches the crates and builds every test target and the check and Clippy metadata. It is idempotent and
+   planning and Markdown-only changes: they need no Cargo fetch or build ([verification matrix](testing-and-performance.md#verification-matrix)). It installs the system libraries and `cargo-nextest` (its release binary) when
+   they are missing, fetches the crates and builds every test target and the check and Clippy metadata (about 6 minutes
+   on 4 cores). It is idempotent and
    non-interactive (root, or a user with password-less sudo; `AGENT_SETUP_SKIP_APT=1` without either), so rerun it after an
    interruption or on a reused machine: on a prepared checkout it takes seconds.
-2. **While editing**: the narrowest command that covers the change. Times are for a 4-core cloud session after the setup, with
-   one function added to `src/lib.rs` before each command:
+2. **While editing**: the narrowest command that covers the change. Times are for a 4-core cloud session after the setup:
+   the build after one edit to a file of the core, plus tests that take under a second. The low end is an edit that moves
+   no line (a function added at the end of a file), the high end one that moves most lines of `src/model.rs`, which
+   everything uses; a toolpath strategy is in between (14 to 17 s for a test). The numbers, and how to measure them again:
+   [build and test loop](../reference/benchmarks/build-loop.md).
 
-| Command | What it checks | After an edit to the core |
+| Command | What it checks | Build after an edit to the core |
 |---|---|---:|
-| `cargo check` | the whole workspace compiles | 3 s |
-| `cargo test --lib` | the core's unit tests | 6 s |
-| `cargo test --test integration cli::` | one file of `tests/` (here `tests/cli.rs`): a module of the `integration` binary | 9 s |
-| `cargo test --test integration golden::` | the G-code snapshots in `tests/data` and the matrix in `tests/golden` | 29 s |
-| `cargo test -p patiocnc-gui panels::` | some of the GUI's tests; only when `gui/` (or what it shows) changed | 43 s for all |
-| `cargo clippy --all-targets -- -D warnings` | Clippy as CI runs it | 8 s |
+| `cargo check` | the whole workspace compiles | 5 to 8 s |
+| `cargo test --lib <filter>` | unit tests of the core (all of them run in 17 s more) | 8 to 37 s |
+| `cargo test --test integration cli::` | one file of `tests/` (here `tests/cli.rs`): a module of the `integration` binary | 9 to 35 s |
+| `cargo test --test integration golden::` | the G-code snapshots in `tests/data` and the matrix in `tests/golden` | 9 to 35 s, then 105 s of tests |
+| `cargo test -p patiocnc-gui panels::` | some of the GUI's tests; only when `gui/` (or what it shows) changed | 10 to 39 s; all of the GUI's tests run in 96 s |
+| `cargo clippy --all-targets -- -D warnings` | Clippy as CI runs it | 15 to 18 s |
 
-   An edit to a file in `tests/` only rebuilds the `integration` binary (1 s). While a long command runs, keep reading or
+   An edit to a file in `gui/` rebuilds only the app (a test after it: 4 to 17 s), an edit to a file in `tests/` only the
+   `integration` binary (3 s). While a long command runs, keep reading or
    editing the next independent part instead of waiting; run independent focused commands one after another, not in parallel
    in one checkout (they wait for the same build lock).
 3. **Once, on the final candidate**: what the [verification matrix](testing-and-performance.md#verification-matrix) row of the change asks, the full gate included when it does. Record counts, failures and skips.
@@ -56,7 +61,7 @@ cargo run --bin patio-gcode -- tests/data/two_ops_toolchange.project.json -o /tm
 ```
 
 The build profile is `[profile.dev]` in `Cargo.toml` (opt-level 1, debug assertions and overflow checks on, line tables for
-backtraces), the same for every command above and for CI. Do not test with `--profile fast` or `--release` except for the
+backtraces, no link-time optimisation, which keeps the rebuild after an edit short), the same for every command above and for CI. Do not test with `--profile fast` or `--release` except for the
 benchmarks: they turn the debug assertions and overflow checks off and build into another directory, so nothing is reused.
 
 ### Adding a test
@@ -74,9 +79,10 @@ code it tests in `gui/src/`; give anything it writes a path of its own (the GUI'
 
 Give each worktree (or clone) its own `target/`, the default: Cargo locks the build directory, so agents sharing one
 `CARGO_TARGET_DIR` wait for each other, and a branch's build replaces another's. Each worktree's first build is a cold one
-(about 4.5 minutes of setup on 4 cores); run `scripts/agent-setup.sh` in it, or copy a prepared `target/` from another checkout
+(about 6 minutes of setup on 4 cores); run `scripts/agent-setup.sh` in it, or copy a prepared `target/` from another checkout
 of a similar commit first (Cargo then rebuilds only what differs). Share `~/.cargo` (the crates and installed tools), never one
-`target/` between agents that build at the same time. Run timing measurements only when nothing else builds on the machine.
+`target/` between agents that build at the same time. Run timing measurements only when nothing else builds on the machine;
+`scripts/measure-build.py` times the cold build, the loop after an edit and the full test runs the same way every time.
 
 **Cloud sessions.** For an environment used to implement and test, use the setup script as the cloud environment's setup
 script, which runs as root in the folder that holds the checkout, before the session starts (an environment only for review,
@@ -89,8 +95,9 @@ for d in PatioCNC patiocnc; do if [ -d "$d" ]; then (cd "$d" && bash scripts/age
 The clone's folder name depends on how the environment clones it (`PatioCNC` or `patiocnc`), and Linux folder names are
 case-sensitive; the loop tries both and does nothing when neither exists.
 
-Without it, the first test command of a fresh checkout builds from nothing (`cargo test --test integration golden::`: 101 s,
-`cargo test --workspace --no-run`: about 3.5 minutes); with it, the first command after an edit takes the times above.
+Without it, a session starts with no system libraries, no `cargo-nextest` and an empty `target/`, and the first test
+command builds from nothing (`cargo test --workspace --no-run`: about 5 minutes); with it, the first command after an
+edit takes the times above.
 
 ### Skills
 

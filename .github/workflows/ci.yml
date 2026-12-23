@@ -23,7 +23,7 @@ env:
   # The tests each crate's two test jobs are split on (nextest filtersets): the `heavy` job runs the tests an expression
   # selects and the `rest` job runs `not (<the same expression>)`, so between them they always run every test exactly once,
   # whatever the expression says. Each names about half of its crate's test time: rebalance by editing the expression only
-  # (the summary of the `test` job lists the slowest tests and each job's test time).
+  # (each job's summary gives its test time; the `test` job's lists the slowest tests of all jobs).
   CORE_HEAVY_TESTS: 'binary(integration) & test(/^(cache|curve_vcarve|golden)::/)'
   GUI_HEAVY_TESTS: 'test(/^(audit|fuzz|tests|tips)::/)'
 

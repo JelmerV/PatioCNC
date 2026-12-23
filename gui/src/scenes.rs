@@ -874,6 +874,7 @@ impl App {
                 active: 0,
                 focus: true,
                 diam: false,
+                inch: a.ui.disp_in,
                 pos: eframe::egui::pos2(x, y),
             });
         }

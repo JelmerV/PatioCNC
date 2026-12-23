@@ -21,6 +21,9 @@ use crate::toolpath::ToolGeo;
 /// (`geom::clean_paths`), the ridge that thinning leaves between two rings on a curve. Such a part stands within this of a
 /// band, so the cone leaves at most `(reach + SLACK) / tan(half angle)` there, as between the rings.
 const SLACK: f64 = 0.01;
+/// The narrowest band (mm) the polygon engine strokes (`clip::stroke`: two units). A run of a pass held higher than leaves
+/// it this holds nothing to the cusp.
+const MIN_BAND_MM: f64 = 0.002;
 /// The bands' round joins and caps stay within this (mm) inside the true circle, so a band never claims more than `reach`.
 const ARC_TOL: f64 = 0.001;
 /// The outlines are thinned at this (mm); what it moves them is made up in the next round.
@@ -228,6 +231,15 @@ pub(super) struct Pass {
     spot: Option<CutPath>,
 }
 
+#[cfg(test)]
+impl Pass {
+    /// Its length (mm).
+    pub(super) fn len(&self) -> f64 {
+        let d = |w: &[[f64; 3]]| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        self.path.windows(2).map(d).sum()
+    }
+}
+
 /// What the passes are made and checked with: the reach of a pass (mm, half the rings' stepover), the region's walls, the
 /// tool, the floor's depth and the operation's direction, index and cancellation.
 pub(super) struct Ctx<'a> {
@@ -240,16 +252,58 @@ pub(super) struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    /// Half the width (mm) of the parts left uncut: [`SLACK`], and at most half the reach, so a narrow V-bit's or a fine
+    /// cusp's passes, closer together than the slack, still have their slivers cut.
+    fn slack(&self) -> f64 {
+        SLACK.min(self.reach / 2.0)
+    }
+
     /// The pass through `pts` (mm) at the floor's depth, validated against the walls; `None` where it cannot be.
     fn floor_path(&self, pts: &[[f64; 2]]) -> Result<Option<CutPath>, GenError> {
         self.boundary
             .floor_path(pts, self.geo, self.zmax, self.cancel)
     }
 
-    /// The pass `p` as a [`Line`]: a point above the floor by `h` holds it to the cusp `h / tan(half angle)` less far.
-    fn line(&self, p: &CutPath) -> Line {
-        let high = p.iter().map(|q| q[2] + self.zmax).fold(0.0_f64, f64::max);
-        (units(p), self.reach - high * self.geo.tn)
+    /// How far (mm) a point of a pass at `z` holds the floor to the cusp: `h · tan(half angle)` less than the reach, `h` above
+    /// the floor.
+    fn holds(&self, z: f64) -> f64 {
+        self.reach - (z + self.zmax).max(0.0) * self.geo.tn
+    }
+
+    /// How far (mm) the pass `p` holds the floor to the cusp everywhere along it.
+    fn least(&self, p: &CutPath) -> f64 {
+        p.iter()
+            .map(|q| self.holds(q[2]))
+            .fold(self.reach, f64::min)
+    }
+
+    /// The pass `p` as [`Line`]s, one per run of segments that hold the floor equally far (to the micrometre, rounded down;
+    /// a segment as far as its higher end), so a pass pinched up at one place still holds the floor beside the rest of it.
+    /// Runs too high to hold anything (under [`MIN_BAND_MM`]) are left out.
+    fn lines(&self, p: &CutPath) -> Vec<Line> {
+        let far = |z: f64| (self.holds(z) * S).floor() as i64;
+        let min = (MIN_BAND_MM * S) as i64;
+        let mut out: Vec<Line> = Vec::new();
+        if let [q] = p.as_slice() {
+            if far(q[2]) >= min {
+                out.push((units(p), far(q[2])));
+            }
+            return out;
+        }
+        let mut at = 0;
+        while at + 1 < p.len() {
+            let seg = |i: usize| far(p[i][2].max(p[i + 1][2]));
+            let r = seg(at);
+            let mut end = at + 1;
+            while end + 1 < p.len() && seg(end) == r {
+                end += 1;
+            }
+            if r >= min {
+                out.push((units(&p[at..=end]), r));
+            }
+            at = end;
+        }
+        out
     }
 
     fn check(&self) -> Result<(), GenError> {
@@ -261,7 +315,7 @@ impl Ctx<'_> {
 }
 
 /// Validated passes at the floor's depth (mm, as `Boundary::floor_path` gives them) that bring every part of `floor` wider than
-/// `2 · SLACK` within `ctx.reach` (mm) of a pass, where the passes in `cut` (the floor's perimeter and its rings) do not. Each
+/// `2 · Ctx::slack` within `ctx.reach` (mm) of a pass, where the passes in `cut` (the floor's perimeter and its rings) do not. Each
 /// piece of the floor (an outline and its holes) is worked apart, in parallel, with the passes whose band can reach it.
 pub(super) fn passes<'a>(
     floor: &[Path],
@@ -269,12 +323,12 @@ pub(super) fn passes<'a>(
     ctx: &Ctx,
 ) -> Result<Vec<Pass>, GenError> {
     let reach = ctx.reach;
-    if floor.is_empty() || reach.is_nan() || reach <= SLACK {
+    if floor.is_empty() || reach.is_nan() || reach < 2.0 * MIN_BAND_MM {
         return Ok(Vec::new());
     }
     let lines: Vec<(Line, [i64; 4])> = cut
-        .map(|p| {
-            let l = ctx.line(p);
+        .flat_map(|p| ctx.lines(p))
+        .map(|l| {
             let b = grown(bbox(&l.0), reach);
             (l, b)
         })
@@ -309,22 +363,21 @@ pub(super) fn passes<'a>(
     Ok(out)
 }
 
-/// A pass as the polygon engine takes it (integer units) and how far it holds the floor to the cusp (mm).
-type Line = (Path, f64);
+/// A run of a pass as the polygon engine takes it and how far it holds the floor to the cusp (both in integer units).
+type Line = (Path, i64);
 
-/// The region the lines hold to the cusp: their strokes, one per distinct reach (to the micrometre), united. Each stroke is one
+/// The region the lines hold to the cusp: their strokes, one per distinct reach, united. Each stroke is one
 /// call of the polygon engine, which cannot be interrupted; cancellation is checked between them.
 fn band(lines: &[Line], ctx: &Ctx) -> Result<Vec<Path>, GenError> {
     let mut by: std::collections::BTreeMap<i64, Vec<Path>> = std::collections::BTreeMap::new();
     for (l, r) in lines {
-        by.entry((r * S).floor() as i64)
-            .or_default()
-            .push(l.clone());
+        by.entry(*r).or_default().push(l.clone());
     }
     let mut out: Vec<Path> = Vec::new();
     for (r, ls) in by {
         ctx.check()?;
-        let b = clip::stroke(&ls, r as f64, ARC_TOL * S);
+        // the pieces of the floor already run side by side
+        let b = clip::stroke_serial(&ls, r as f64, ARC_TOL * S);
         out = if out.is_empty() {
             b
         } else {
@@ -336,7 +389,7 @@ fn band(lines: &[Line], ctx: &Ctx) -> Result<Vec<Path>, GenError> {
 
 /// [`passes`] for one piece of the floor, with the passes `lines` that can reach it.
 fn piece_passes(piece: &[Path], lines: &[Line], ctx: &Ctx) -> Result<Vec<Pass>, GenError> {
-    let reach = ctx.reach;
+    let (reach, slack) = (ctx.reach, ctx.slack());
     ctx.check()?;
     let mut left = clip::boolean(BoolKind::Difference, piece, &band(lines, ctx)?);
     let piece_f: Vec<Vec<[f64; 2]>> = piece
@@ -350,9 +403,9 @@ fn piece_passes(piece: &[Path], lines: &[Line], ctx: &Ctx) -> Result<Vec<Pass>, 
             break;
         }
         ctx.check()?;
-        // a part wider than `2 · SLACK` anywhere leaves a core, however small
+        // a part wider than `2 · slack` anywhere leaves a core, however small
         let core = clip::thin(
-            &clip::offset_keeping_specks(&left, -SLACK * S, S * 0.01),
+            &clip::offset_keeping_specks(&left, -slack * S, S * 0.01),
             THIN * S,
         );
         if core.is_empty() {
@@ -364,8 +417,8 @@ fn piece_passes(piece: &[Path], lines: &[Line], ctx: &Ctx) -> Result<Vec<Pass>, 
         let mut open: Vec<[i64; 4]> = Vec::new();
         for ring in &core {
             let pts = path_f(ring, ctx.rev, true);
-            // the core's points within `reach - SLACK` of the pass bring the part around it within `reach`
-            let (pts, held) = match straight(&pts, reach - SLACK) {
+            // the core's points within `reach - slack` of the pass bring the part around it within `reach`
+            let (pts, held) = match straight(&pts, reach - slack) {
                 Some(ends) => (ends.to_vec(), true),
                 None => (centre_inside(&pts, &piece_f).unwrap_or(pts), false),
             };
@@ -375,16 +428,20 @@ fn piece_passes(piece: &[Path], lines: &[Line], ctx: &Ctx) -> Result<Vec<Pass>, 
             let Some(cp) = ctx.floor_path(&pts)? else {
                 continue;
             };
-            let l = ctx.line(&cp);
+            let runs = ctx.lines(&cp);
+            // a pass the walls keep too high to hold any of its part is not cut either: the next round would only add it again
+            if runs.is_empty() {
+                continue;
+            }
             // a pass the walls keep above the floor holds less than it was chosen for
-            if !held || l.1 < reach {
+            if !held || ctx.least(&cp) < reach {
                 open.push(bbox(ring));
             }
-            let spot = match spot(&path_f(ring, ctx.rev, true), reach - SLACK) {
-                Some(m) => ctx.floor_path(&[m])?.filter(|p| ctx.line(p).1 >= reach),
+            let spot = match spot(&path_f(ring, ctx.rev, true), reach - slack) {
+                Some(m) => ctx.floor_path(&[m])?.filter(|p| ctx.least(p) >= reach),
                 None => None,
             };
-            lines.push(l);
+            lines.extend(runs);
             out.push(Pass { path: cp, spot });
         }
         let near: Vec<Path> = left
@@ -451,6 +508,7 @@ pub(super) fn splice(cand: &mut Vec<VPath>, slivers: &[Pass], ctx: &Ctx) -> Resu
 
 /// Where `pass` is cut as a detour from a floor pass of `cand`: the path, its segment, the point on it the links leave from
 /// (a vertex where one is within `reach` of the nearest point, which adds a point less) and the pass in the order it is cut.
+/// The cheapest place whose two links both keep clear of the walls.
 fn detour(
     cand: &[VPath],
     pass: &CutPath,
@@ -461,14 +519,11 @@ fn detour(
 ) -> Option<(usize, usize, [f64; 3], CutPath)> {
     let (&first, &last) = (pass.first()?, pass.last()?);
     // (cost, path, segment, point on it, the pass reversed)
-    let mut best: Option<(f64, usize, usize, [f64; 3], bool)> = None;
+    let mut places: Vec<(f64, usize, usize, [f64; 3], bool)> = Vec::new();
     for (pi, path) in cand.iter().enumerate() {
-        if path.role != PathRole::FloorInterior
-            || path.meta.bbox_lo[0] > first[0] + max
-            || path.meta.bbox_lo[1] > first[1] + max
-            || path.meta.bbox_hi[0] < first[0] - max
-            || path.meta.bbox_hi[1] < first[1] - max
-        {
+        let (lo, hi) = (path.meta.bbox_lo, path.meta.bbox_hi);
+        let near = |p: [f64; 3]| (0..2).all(|a| lo[a] <= p[a] + max && hi[a] >= p[a] - max);
+        if path.role != PathRole::FloorInterior || !(near(first) || near(last)) {
             continue;
         }
         for (si, w) in path.points.windows(2).enumerate() {
@@ -484,22 +539,26 @@ fn detour(
                 let on = [a[0] + dx * t, a[1] + dy * t, a[2] + (b[2] - a[2]) * t];
                 for (q, extra) in [(a, 0.0), (b, 0.0), (on, reach)] {
                     let d = (q[0] - end[0]).hypot(q[1] - end[1]);
-                    if d <= max && best.is_none_or(|b| d + extra < b.0) {
-                        best = Some((d + extra, pi, si, q, reversed));
+                    if d <= max {
+                        places.push((d + extra, pi, si, q, reversed));
                     }
                 }
             }
         }
     }
-    let (_, pi, si, q, reversed) = best?;
+    // stable: of equal places, the first found
+    places.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let xy = |p: [f64; 3]| [p[0], p[1]];
+    let clear = |q: [f64; 3]| {
+        boundary.permits_flat(xy(q), xy(first), cone_r)
+            && boundary.permits_flat(xy(last), xy(q), cone_r)
+    };
+    let (_, pi, si, q, reversed) = places.into_iter().find(|&(_, _, _, q, _)| clear(q))?;
     let mut pass = pass.clone();
     if reversed && first != last {
         pass.reverse();
     }
-    let xy = |p: [f64; 3]| [p[0], p[1]];
-    let (&p0, &p1) = (pass.first()?, pass.last()?);
-    (boundary.permits_flat(xy(q), xy(p0), cone_r) && boundary.permits_flat(xy(p1), xy(q), cone_r))
-        .then_some((pi, si, q, pass))
+    Some((pi, si, q, pass))
 }
 
 #[cfg(test)]
@@ -635,7 +694,7 @@ mod tests {
     /// What the passes leave above the cusp: the floor less every pass's band, opened by `SLACK` (a part narrower than
     /// `2 · SLACK` is the ridge the rings' own thinning leaves).
     fn left_above_the_cusp(s: &Sliver, cut: &[&CutPath], ctx: &Ctx) -> Vec<Path> {
-        let lines: Vec<Line> = cut.iter().map(|p| ctx.line(p)).collect();
+        let lines: Vec<Line> = cut.iter().flat_map(|p| ctx.lines(p)).collect();
         let left = clip::boolean(
             BoolKind::Difference,
             &s.floor,
@@ -759,6 +818,78 @@ mod tests {
         assert_eq!(cand.len(), 2);
         assert_eq!(cand[1].role, PathRole::FloorInterior);
         assert_eq!(cand[1].stage, Stage::FloorFinish);
+    }
+
+    #[test]
+    fn a_pass_pinched_up_at_one_place_still_holds_the_floor_beside_the_rest() {
+        let s = sliver();
+        let cancel = Cancel::never();
+        let ctx = ctx(&s, &cancel);
+        // at the floor, up by more than the reach over one point, and down again
+        let up = -ZMAX + REACH;
+        let pinched: CutPath = vec![
+            [2.0, 1.0, -ZMAX],
+            [8.0, 1.0, -ZMAX],
+            [8.1, 1.0, up],
+            [8.2, 1.0, -ZMAX],
+            [18.0, 1.0, -ZMAX],
+        ];
+        let lines = ctx.lines(&pinched);
+        // the two runs at the floor, with the whole reach; the two segments that rise hold nothing and are left out
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines.iter().all(|l| l.1 == (REACH * S).round() as i64));
+        assert_eq!((lines[0].0.len(), lines[1].0.len()), (2, 2));
+        assert!(ctx.least(&pinched).abs() < 1e-9);
+        // a pass a little above the floor all along is one run, held to less
+        let raised: CutPath = pinched.iter().map(|p| [p[0], p[1], -ZMAX + 0.05]).collect();
+        let lines = ctx.lines(&raised);
+        assert_eq!((lines.len(), lines[0].0.len()), (1, 5));
+        assert!((69..=70).contains(&lines[0].1), "{lines:?}");
+        // a single point
+        assert_eq!(ctx.lines(&vec![[2.0, 1.0, -ZMAX]]).len(), 1);
+        assert!(ctx.lines(&vec![[2.0, 1.0, up]]).is_empty());
+    }
+
+    #[test]
+    fn a_fine_stepover_still_gets_its_slivers_cut() {
+        // 0.016 mm stepover: the reach is under the 0.01 mm slack, which once switched the passes off
+        let s = sliver();
+        let cancel = Cancel::never();
+        let mut ctx = ctx(&s, &cancel);
+        ctx.reach = 0.008;
+        assert!(!passes(&s.floor, s.perimeter.iter(), &ctx)
+            .unwrap()
+            .is_empty());
+        // narrower than two of the narrowest bands: nothing to work with
+        ctx.reach = 1.9 * MIN_BAND_MM;
+        assert!(passes(&s.floor, s.perimeter.iter(), &ctx)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn a_detour_takes_the_next_place_when_a_link_of_the_nearest_would_touch_a_wall() {
+        // two channels 3 mm wide side by side, a wall 0.2 mm thick between them
+        let region = vec![rect(0.0, 0.0, 20.0, 3.0), rect(0.0, 3.2, 20.0, 6.2)];
+        let boundary = Boundary::new(&region);
+        let floor = |a: [f64; 2], b: [f64; 2]| {
+            VPath::with_role(
+                vec![[a[0], a[1], -ZMAX], [b[0], b[1], -ZMAX]],
+                PathRole::FloorInterior,
+                false,
+            )
+        };
+        // the nearest floor pass is over the wall; the next is in the pass's own channel, near its far end only
+        let cand = [
+            floor([9.0, 4.4], [11.0, 4.4]),
+            floor([12.5, 1.5], [18.0, 1.5]),
+        ];
+        let pass: CutPath = vec![[10.0, 1.8, -ZMAX], [10.4, 1.8, -ZMAX]];
+        let (path, _, _, cut) = detour(&cand, &pass, 2.7, REACH, &boundary, 1.0).expect("a detour");
+        assert_eq!(path, 1);
+        // cut from its near end
+        assert_eq!(cut[0], pass[1]);
+        assert!(detour(&cand[..1], &pass, 2.7, REACH, &boundary, 1.0).is_none());
     }
 
     #[test]

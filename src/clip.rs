@@ -380,6 +380,15 @@ fn round(r: f64, arc_tolerance: f64) -> ArcOptions {
 /// caps whose chords stay within `arc_tolerance` of the arc (inside it, so the region never claims more than the distance, but
 /// for the rounding of its vertices to the unit), united. Empty for a radius under two units, or past the engine's range.
 pub fn stroke(lines: &[Path], radius: f64, arc_tolerance: f64) -> Vec<Path> {
+    stroke_with(lines, radius, arc_tolerance, true)
+}
+
+/// [`stroke`], the same rings, on the calling thread: for a caller that already runs side by side on every core.
+pub(crate) fn stroke_serial(lines: &[Path], radius: f64, arc_tolerance: f64) -> Vec<Path> {
+    stroke_with(lines, radius, arc_tolerance, false)
+}
+
+fn stroke_with(lines: &[Path], radius: f64, arc_tolerance: f64, parallel: bool) -> Vec<Path> {
     if lines.is_empty()
         || !(2.0..=MAX_DELTA).contains(&radius)
         || !(arc_tolerance.is_finite() && arc_tolerance > 0.0)
@@ -416,14 +425,14 @@ pub fn stroke(lines: &[Path], radius: f64, arc_tolerance: f64) -> Vec<Path> {
     if groups.len() < 2 {
         return one(lines);
     }
-    use rayon::prelude::*;
-    let mut out: Vec<Path> = groups
-        .par_iter()
-        .map(|g| one(&g.iter().map(|&i| lines[i].clone()).collect::<Vec<_>>()))
-        .collect::<Vec<_>>()
-        .into_iter()
-        .flatten()
-        .collect();
+    let group = |g: &Vec<usize>| one(&g.iter().map(|&i| lines[i].clone()).collect::<Vec<_>>());
+    let per: Vec<Vec<Path>> = if parallel {
+        use rayon::prelude::*;
+        groups.par_iter().map(group).collect()
+    } else {
+        groups.iter().map(group).collect()
+    };
+    let mut out: Vec<Path> = per.into_iter().flatten().collect();
     out.sort_by_key(|p| p.first().copied());
     out
 }
@@ -771,6 +780,17 @@ mod tests {
             net(&s)
         );
     }
+    #[test]
+    fn a_serial_stroke_gives_the_same_rings() {
+        let lines: Vec<Path> = (0..6)
+            .map(|k| vec![[k * 5000, 0], [k * 5000 + 900, 700], [k * 5000, 3000]])
+            .chain(std::iter::once(vec![[0, 2900], [6000, 2900]]))
+            .collect();
+        let rings = stroke(&lines, 120.0, 1.0);
+        assert!(rings.len() > 2);
+        assert_eq!(rings, stroke_serial(&lines, 120.0, 1.0));
+    }
+
     #[test]
     fn rings_start_at_their_lowest_vertex_and_slivers_are_dropped() {
         let r = offset(&[sq(0, 0, 10_000, 10_000)], -1000.0, 10.0);

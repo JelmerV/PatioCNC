@@ -39,7 +39,7 @@ Checked against `main` at `2feb44b`.
 | Only with `length_offset` does the next move go across first, then down | `rearm` in `tool_change`, `settle` |
 | `on_section_tool` knows the tool and the next one; `on_command` (spindle start and stop) does not know the tool | `post/engine.rs`, `FLAGS` in `post/template.rs`, [authoring](../posts/authoring.md#handlers) |
 | The read-back expects a `T` and an `M6` per `ToolChange`, judges `M5` by the post's `stop_spindle_before_tool_change`, and wants `G43 H` when the post writes offsets | `AtcCheck` and `AtcExpect` in `crates/patio-verify/src/verify.rs`, filled in by `toolpath/readback.rs` |
-| The reader skips every G and M code it does not know, `G52`, `G54` to `G59` and `G92` included | the word loop in `crates/patio-verify/src/verify.rs` |
+| The reader skips every G and M code it does not know, `G10`, `G52`, `G54` to `G59` and `G92` included | the word loop in `crates/patio-verify/src/verify.rs` |
 | A pen is exempt from "cutting with the spindle off" by its tool number, from its `M6` on | `ReadBack::pens` |
 | Drill pecks back to `z0 + 1.0`, moves between holes at `z0 + hop` (1 mm by default) and uses safe Z before the first hole and after the last | `toolpath/strategy/drill.rs` |
 | A post package with an unknown section or key is refused | `deny_unknown_fields` in `post/manifest.rs` |
@@ -76,12 +76,17 @@ Until DH2, a used drill-head tool stops the export, naming the tool: "not suppor
 
 | Step at a selection | Changer tool (unchanged) | Bit |
 |---|---|---|
-| Lift | safe Z, then `park_z` if the post has it | safe Z, then `park_z`, never below safe Z; also before a bit is released |
-| Stop the routing spindle | by `stop_spindle_before_tool_change` | always, when it runs: a changer macro may stop it, a bit's selection may not (confirm with D4) |
+| Lift | safe Z, then `park_z` if the post has it | safe Z, then `park_z`, never below safe Z; also before a bit is released. Not for the program's [first tool](#the-first-tool) |
+| Stop the routing spindle | by `stop_spindle_before_tool_change` | always, when it runs, also with that property off: a changer macro may stop it, a bit's selection may not (confirm with D4) |
 | `Event::ToolChange` | yes | yes, with `drill_head = true` |
 | Next move across, then down on Z alone | with `length_offset` | always |
 | Spindle start and spin-up wait | yes | D4 |
 
+- <a id="the-first-tool"></a>**A program that starts with a bit** gets no lift before the selection, as with any first tool: a post with `length_offset` may not move Z in work
+  coordinates before the first `G43`, and the read-back refuses it. The post's opening lines must leave Z up in machine coordinates, as the TX-35's
+  `G53 G0 Z0` does. A post with `[drill_head]` documents this.
+- **The `M5` before a bit** needs one change in the read-back in the same step. With `stop_spindle_before_tool_change` off, `AtcCheck` refuses an `M5`
+  right before an `M6`. For a bit it must require that `M5` instead when the spindle runs, so `AtcExpect` learns the head's numbers in DH2.
 - **Between holes** a bit travels at safe Z and the operation's hop is ignored, with a note on the operation: the routing tool stays in the
   spindle and passes beside the bit at a distance PatioCNC does not know (D3). This costs time per hole.
 - **Pecks** stay as they are: they move straight up and down above the hole.
@@ -111,16 +116,17 @@ earlier choice between `"m6"` and `"t"` is not enough. The keys below are the **
 | `release` | the code that raises the bit, if the machine has one; required before the next tool and at the end | D2 |
 | `motor` | what starts and stops the drill motor: `M3`/`M5`, a declared code, or the selection itself; and whether `S` is written | D4 |
 
-Until DH3b, `[drill_head]` accepts only `numbers`, and a bit is written and checked as today's tool-changer tool: `T`, `M6`, the post's `G43`, `M3 S`.
+Until DH3b, `[drill_head]` accepts only `numbers`, and a bit is written and checked as today's tool-changer tool, apart from the `M5` before it: `T`, `M6`, the post's `G43`, `M3 S`.
 
 ### What the read-back checks
 
-`verify` still reads only the text and gets plain data. `ReadBack` and `AtcExpect` learn the head's numbers. For a selected bit, rules that hold on every machine (DH3a):
+`verify` still reads only the text and gets plain data. `AtcExpect` learns the head's numbers in DH2, for the `M5` before a bit, and `ReadBack` in DH3a. For a selected bit, rules that hold on every machine (DH3a):
 
 - every cutting move goes straight down or up;
-- every sideways move is at or above the safe height, which `AtcExpect` gets as a number;
+- every sideways move is at or above the safe height, which `AtcExpect` gets as a number. A move before the first
+  work Z is not judged, because the height is not known from the text then;
 - after the selection, the first move that moves Z moves Z alone, with or without a `G43`;
-- the program changes no work origin (`G52`, `G54` to `G59` and their extensions, `G92`) after its opening lines.
+- the program changes no work origin (`G10`, `G52`, `G54` to `G59` and their extensions, `G92`) after its opening lines.
 
 Rules that depend on the declaration (DH3b):
 
@@ -198,10 +204,13 @@ Beside the files:
 
 Serial files: `src/toolnum.rs`, `src/toolpath/`, `src/post/`, `crates/patio-verify/`. DH1, DH2 and DH3 run in order.
 
+Some of these files are almost at the 40 000 byte limit of `check-sizes.py`: on 23 December 2026 `toolpath/pipeline.rs` had 39 575 bytes (DH1, DH2),
+`checks.rs` 39 054 (DH2) and `verify.rs` 37 362 (DH2, DH3a). Check them first, and split one in a commit of its own when the step does not fit.
+
 | Step | What | Depends on | Without the example? |
 |---|---|---|---|
 | DH1 | `[drill_head] numbers`, `on_drill_head`, `ToolRef.drill_head`; a used bit is refused; texts | #277 merged | **yes** |
-| DH2 | Lift, selection, travel at safe Z, across then down; refusals; `next_tool` skips bits; the refusal of DH1 lifted | DH1, #290 closed | **yes** |
+| DH2 | Lift, selection, travel at safe Z, across then down; the read-back's `M5` rule for a bit; refusals; `next_tool` skips bits; the refusal of DH1 lifted | DH1, #290 closed | **yes** |
 | DH3a | Post flags; the read-back rules that hold on every machine | DH2 | **yes** |
 | DH4 | Rack tab, tool picker, translations | DH2 | **yes**, beside DH3a |
 | DH3b | Declared selection, release and motor, with their read-back rules | DH3a, **D2, D4** | no |
@@ -229,11 +238,11 @@ Evidence:
 
 ```text
 Base:        <origin/main SHA after DH1>
-Scope:       The bit column of the selection table; Drill's travel at safe Z with a bit; the refusals; next_tool skips bits; DH1's refusal lifted. A bit is written as T, M6, the post's G43 and M3 S. Changer tools and all existing posts write what they wrote.
-Owns:        src/toolnum.rs, src/toolpath/emit.rs, src/toolpath/input.rs, src/toolpath/strategy/drill.rs, src/toolpath/pipeline.rs, src/post/engine.rs, src/checks.rs, src/why.rs
+Scope:       The bit column of the selection table; Drill's travel at safe Z with a bit; the refusals; next_tool skips bits; DH1's refusal lifted. A bit is written as T, M6, the post's G43 and M3 S. The read-back requires the M5 before a bit, whatever the post's property says. Changer tools and all existing posts write what they wrote.
+Owns:        src/toolnum.rs, src/toolpath/emit.rs, src/toolpath/input.rs, src/toolpath/strategy/drill.rs, src/toolpath/pipeline.rs, src/toolpath/readback.rs, src/post/engine.rs, src/checks.rs, src/why.rs, crates/patio-verify/src/verify.rs, crates/patio-verify/src/verify/
 Depends on:  DH1; #290 merged or closed (it rewrites drill.rs and input.rs)
 Plan:        docs/plans/drill-head.md#dh2-the-generator
-Acceptance:  with a test post, route, drill (two bits), route emits the table's events, with and without length_offset; drill only does too; each of these has a test that fails without it: the park lift before every selection and release, across then down without G43, safe-Z travel with a bit and the hop with a changer tool, each refusal, the next_tool skip; the prepare key changes for Drill only; cold, warm and PATIOCNC_NO_CACHE=1 agree; golden drift: none
+Acceptance:  with a test post, route, drill (two bits), route emits the table's events, with and without length_offset; drill only does too; each of these has a test that fails without it: the park lift before every selection and release but the program's first, a program that starts with a bit passes the read-back with length_offset, the M5 before a bit with stop_spindle_before_tool_change on and off (and a negative control without it), across then down without G43, safe-Z travel with a bit and the hop with a changer tool, each refusal, the next_tool skip; the prepare key changes for Drill only; cold, warm and PATIOCNC_NO_CACHE=1 agree; golden drift: none
 Verify:      shared contract
 Evidence:
 ```

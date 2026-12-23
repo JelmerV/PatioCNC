@@ -211,6 +211,8 @@ you trust it on your machine.
 
 ### Changed
 
+- **Two wrong warnings are gone.** A 3D relief or a photo no longer says that it has no shapes and that there is nothing to cut, and an
+  inlay plug on its own piece of wood is no longer called a shape beyond the stock.
 - **Holding tabs survive the finishing pass.** With *Finish* ticked on a profile, the finishing pass placed its tabs along its own
   path, from its own start, so they could fall between the tabs the depth passes left, and the part came loose. The tabs now go on
   the to-size path, the outline of the part, and every pass lifts over the same tabs. A depth-pass path too short for a tab no

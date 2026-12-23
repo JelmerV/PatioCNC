@@ -233,7 +233,7 @@ pub struct OperationInfo {
     /// The layers whose shapes it cuts.
     pub layers: Vec<LayerId>,
     /// The separate piece of stock an inlay plug is cut from, in a program of its own.
-    pub piece: Option<StockInfo>,
+    pub piece_stock: Option<StockInfo>,
 }
 
 #[derive(Debug, Serialize)]
@@ -370,7 +370,8 @@ impl Problem {
         }
     }
 
-    /// A finding of the checks. A clamp collision is an error, as the app signs it; the other findings warn.
+    /// A finding of the checks, with the level the app signs it with: a clamp collision is an error, something that is not cut is
+    /// information, and the rest warn.
     fn finding(
         stage: Stage,
         piece: Option<OperationId>,
@@ -385,6 +386,8 @@ impl Problem {
             );
         let level = if f.kind.about_clamps() {
             NoteLevel::Error
+        } else if f.kind.is_info() {
+            NoteLevel::Info
         } else {
             NoteLevel::Warning
         };
@@ -546,7 +549,8 @@ fn fill(req: &Request, report: &mut Report) -> Result<(), Problem> {
     Ok(())
 }
 
-/// What the export would refuse, found without making a toolpath: every reason, where a generation stops at its first.
+/// What the export would refuse and can be found without making a toolpath: every such reason, where a generation stops at its first.
+/// The refusals of the strategies (a V-carve with a flat end mill, a relief without a model) come from a generation only.
 fn setup_problems(d: &ProjectData, cut: &Expanded) -> Vec<Problem> {
     let mut out = vec![];
     let mut error = |code: NoteCode, text: String| {
@@ -587,7 +591,7 @@ fn setup_problems(d: &ProjectData, cut: &Expanded) -> Vec<Problem> {
     .iter()
     .zip(&d.ops)
     {
-        let cuts = matches!(i.kind, OpKind::Relief | OpKind::Photo)
+        let cuts = i.kind.cuts_model()
             || i.shapes
                 .iter()
                 .any(|l| i.kind == OpKind::Drill || !l.is_point());
@@ -832,7 +836,7 @@ fn operation(d: &ProjectData, k: usize, o: &Operation) -> OperationInfo {
             .map(|l| l.id)
             .collect(),
         layers: o.p.layers.clone(),
-        piece: piece.map(|p| stock(&p.effective(&d.stock).stock())),
+        piece_stock: piece.map(|p| stock(&p.effective(&d.stock).stock())),
     }
 }
 

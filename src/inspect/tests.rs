@@ -95,6 +95,33 @@ fn drawing_findings_name_their_shapes() {
     assert_eq!(of("check.open-contour"), [id(1)]);
 }
 
+/// The levels are the app's: a shape or an operation that cuts nothing is information, a clamp in the way an error.
+#[test]
+fn findings_have_the_level_the_app_signs_them_with() {
+    let d = rects(&[]);
+    let cut = expand::for_cutting(&d);
+    for (kind, level) in [
+        (Kind::NoOperation, "info"),
+        (Kind::EmptyOperation, "info"),
+        (Kind::OutsideStock, "warning"),
+        (Kind::TooDeep, "warning"),
+        (Kind::Clamp, "error"),
+        (Kind::Holder, "error"),
+    ] {
+        let f = Finding {
+            kind,
+            op: None,
+            mv: None,
+            at: [0.0; 3],
+            count: 1,
+            clamps: vec![],
+            msg: String::new(),
+        };
+        let p = Problem::finding(Stage::Drawing, None, f, &d, &cut);
+        assert_eq!(p.level(), level, "{kind:?}");
+    }
+}
+
 /// The copies of a live array are the shape that was drawn.
 #[test]
 fn array_copies_are_reported_as_their_original() {

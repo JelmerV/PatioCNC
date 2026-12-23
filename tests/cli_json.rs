@@ -316,8 +316,8 @@ fn a_separate_piece_is_its_own_program() {
     assert_eq!(programs[1]["piece"], plug.get());
     assert_eq!(programs[1]["file_suffix"], "-plug");
     let ops = &v["project"]["operations"];
-    assert!(ops[0]["piece"].is_null());
-    assert_eq!(ops[1]["piece"]["thickness_mm"], 8.0);
+    assert!(ops[0]["piece_stock"].is_null());
+    assert_eq!(ops[1]["piece_stock"]["thickness_mm"], 8.0);
     for p in v["problems"].as_array().unwrap() {
         if p["piece"] == plug.get() && !p["operation"].is_null() {
             assert_eq!(p["operation"], plug.get());

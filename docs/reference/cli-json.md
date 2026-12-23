@@ -7,7 +7,8 @@ patio-gcode inspect  <project> [--machine <folder>]
 patio-gcode validate <project> [--machine <folder>] [--imperial]
 ```
 
-- **`inspect`** lists what the project holds and the problems that show without a toolpath. It takes milliseconds.
+- **`inspect`** lists what the project holds and the problems that show without a toolpath. It takes milliseconds. Some refusals only
+  show when a toolpath is made, such as a V-carve with a flat end mill: only `validate` tells whether the project exports.
 - **`validate`** gives the same report, then makes every program in memory as an export does, reads it back and runs the toolpath checks. It takes as long as an export plus the checks.
 - `--machine` uses the machine in that folder instead of the project's copy, and `--imperial` makes the programs in inches, both as for an export.
 
@@ -58,7 +59,7 @@ Status 1 without a report on stdout means that the report could not be written; 
 | `shapes` | The shapes of the drawing: `kind` (`point`, `circle`, `ellipse`, `rectangle`, `line`, `open-path`, `curve` or `shape`), `closed`, `bounds_mm`, layer, group and array, and the `operations` that cut it, directly or through its layer |
 | `parts`, `instances` | Each Part with its shapes in the Part's own coordinates, and where it is placed. `skipped` instances are drawn but not cut |
 | `relief` | The name of the height map that relief and photo operations carve |
-| `operations` | `kind`, `depth_mm` (follows the stock for a through cut; for a `chamfer` it is the chamfer's width), `pass_depth_mm` (`null`: the tool's), `tools` by `role` with `missing` when the project lacks that tool, the `shapes` and `layers` it cuts, and the `piece` of stock an inlay plug is cut from |
+| `operations` | `kind`, `depth_mm` (follows the stock for a through cut; for a `chamfer` it is the chamfer's width), `pass_depth_mm` (`null`: the tool's), `tools` by `role` with `missing` when the project lacks that tool, the `shapes` and `layers` it cuts, and `piece_stock`, the piece of stock an inlay plug is cut from |
 | `tools` | Geometry, speeds and the `operations` that use each |
 
 ### `programs`
@@ -70,8 +71,8 @@ Status 1 without a report on stdout means that the report could not be written; 
 | Stage | What it says |
 |---|---|
 | `load` | The file or machine folder could not be read, or was converted on reading |
-| `setup` | What an export would refuse: the post, a linked shape, an out-of-date relief, and every operation whose tool or values cannot cut |
-| `drawing` | The drawing's checks: shapes beyond the stock, without an operation, open where a closed shape is needed |
+| `setup` | What an export would refuse, as far as it shows without a toolpath: the post, a linked shape, an out-of-date relief, and every operation whose main tool is missing or has values that cannot cut. A `generate` problem of level `error` is the first refusal of the generator; there can be more behind it |
+| `drawing` | The drawing's checks: shapes beyond the stock, without an operation (`info`), open where a closed shape is needed |
 | `generate` | The generator's, the post's and the read-back's diagnostics, or the one that stopped them |
 | `toolpath` | The checks on the finished toolpath: clamps, cutting length, work area, overcuts, parts cut loose |
 

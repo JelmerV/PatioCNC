@@ -60,6 +60,52 @@ fn cuts(g: &str) -> Vec<[f64; 3]> {
     out
 }
 
+/// Into a dark edge the bit goes down steeply: no faster than its plunge feed, as the written program is read back. Level and rising
+/// moves keep the cutting feed.
+#[test]
+fn the_lines_go_down_no_faster_than_the_plunge_feed() {
+    let (feed, plunge) = (1500.0, 300.0);
+    for units in [Units::Metric, Units::Imperial] {
+        let mut d = project();
+        // bands of 4 mm: light to black over 1 mm, and back
+        let mut b = Vec::new();
+        for _ in 0..160 {
+            for i in 0..240 {
+                let k = i % 16;
+                let dark = [0.2, 0.4, 0.6, 0.8, 1.0, 1.0, 1.0, 1.0, 1.0, 0.8, 0.6, 0.4]
+                    .get(k)
+                    .copied()
+                    .unwrap_or(0.2);
+                b.extend((((1.0 - dark) * 65535.0) as u16).to_le_bytes());
+            }
+        }
+        d.relief.as_mut().unwrap().hm = b64(&b).into();
+        let id = d.ops[0].p.tool.clone();
+        let t = d.tools.iter_mut().find(|t| t.id == id).unwrap();
+        (t.feed, t.plunge) = (feed, plunge);
+        let out = generate(&d, units).unwrap();
+        let r = patiocnc_core::replay::replay(&out.lines, &d);
+        let (mut slowed, mut full) = (0, 0);
+        for m in r.moves.iter().filter(|m| m.cut) {
+            let xy = (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]);
+            let drop = m.from[2] - m.to[2];
+            // (short and shallow moves lose their slope to the rounding of the text)
+            if xy < 0.2 {
+                continue;
+            }
+            if drop > 0.1 {
+                let down = m.feed * drop / xy.hypot(drop);
+                assert!(down < plunge * 1.03, "{down:.0} mm/min down: {m:?}");
+                slowed += usize::from(m.feed < feed * 0.9);
+            } else if drop <= 0.0 {
+                assert!((m.feed - feed).abs() < 2.0, "F{}", m.feed);
+                full += 1;
+            }
+        }
+        assert!(slowed > 100 && full > 100, "{slowed} {full}");
+    }
+}
+
 #[test]
 fn the_picture_is_cut_deeper_where_it_is_darker_and_the_checks_are_quiet() {
     let d = project();

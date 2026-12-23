@@ -1,7 +1,7 @@
 //! Per-operation strategies: each operation kind prepares position-free geometry and plans an `OpPath`.
 use super::note::{Note, NoteCode, Unit};
 use super::oppath::{Cancel, GenError, OpPath};
-use super::plan::{finish_depths, OpCtx};
+use super::plan::{finish_depths, OpCtx, PlanTool};
 use super::{no_shapes_note, num, to_fixed, TabMark, ToolGeo};
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
@@ -27,6 +27,9 @@ pub(super) mod relief;
 pub(super) mod vcarve;
 
 pub use super::input::{OpInput, PrepInput};
+
+/// The most passes a depth is cut in. A pass depth that needs more is refused.
+pub(super) const MAX_PASSES: usize = 5000;
 
 /// Expensive, position-free output of `Strategy::prepare` (cached per operation key).
 pub struct Prepared {
@@ -414,7 +417,7 @@ pub(super) fn prepare_cut_to<'a>(
     };
     let nz = (pass_target / pd - 1e-9).ceil() as usize;
     // a pass depth of a thousandth of the depth would write millions of passes (and run the computer out of memory)
-    if nz > 5000 {
+    if nz > MAX_PASSES {
         return Err(too_many_passes(tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &num(pd / ku)), ("un", &un), ("v3", &num(fl(pass_target))), ("un2", &un), ("nz", &nz)]), pd, pass_target, nz));
     }
     let zs: Vec<f64> = (0..nz)
@@ -430,6 +433,12 @@ pub(super) fn prepare_cut_to<'a>(
     // the finishing pass of the walls (when there is one) only takes a thin layer: it may go deeper per step than the passes before it
     let (fz, fz_limited) =
         finish_depths(&zs, tool.flute, wall.finish.as_ref().and_then(|f| f.step));
+    if fz.len() > MAX_PASSES {
+        let step = depth / fz.len() as f64;
+        return Err(
+            passes_refused(k, input.units, Setting::FinishPass, step, depth, fz.len()).into(),
+        );
+    }
     let tabs_req = tabs.is_some(); // open paths on a line are cut without tabs
     let tab_h = tabs.map_or(0.0, |t| t.height);
     let tabs_on = tabs_req && tab_h > 0.0 && tab_h < depth - 1e-6;
@@ -438,6 +447,12 @@ pub(super) fn prepare_cut_to<'a>(
         _ => (false, so),
     };
     let ctx = OpCtx {
+        tool: PlanTool {
+            op: k,
+            role: ToolRole::Main,
+            id: tool.id.clone(),
+            setting: Setting::Tool,
+        },
         kind,
         dia,
         so,
@@ -573,6 +588,44 @@ pub(super) fn too_many_passes(text: String, pass: f64, depth: f64, passes: usize
         .value("depth", depth, Unit::Mm)
         .value("passes", passes as f64, Unit::Count)
         .into()
+}
+
+/// The number of equal passes of at most `pass` mm that reach `depth` mm with the second tool `tool`, or the too-many-passes refusal.
+/// A cut in fewer, deeper passes than asked would overload that tool, and millions of passes run the computer out of memory.
+pub(super) fn second_tool_passes(
+    k: usize,
+    units: Units,
+    tool: &Tool,
+    setting: Setting,
+    pass: f64,
+    depth: f64,
+) -> Result<usize, GenError> {
+    let n = (depth / pass - 1e-9).ceil().max(1.0) as usize;
+    if n <= MAX_PASSES {
+        return Ok(n);
+    }
+    Err(passes_refused(k, units, setting, pass, depth, n)
+        .tool(ToolRole::Second, Some(&tool.id))
+        .into())
+}
+
+/// The refusal of `n` passes of `pass` mm for a depth of `depth` mm; `setting` is where the pass depth is set.
+fn passes_refused(
+    k: usize,
+    units: Units,
+    setting: Setting,
+    pass: f64,
+    depth: f64,
+    n: usize,
+) -> Note {
+    let (ku, un) = (units.factor(), units.name());
+    let v2 = num(to_fixed(pass / ku, 6));
+    let v3 = num(to_fixed(depth / ku, 4));
+    Note::error(NoteCode::TooManyPasses, tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &v2), ("un", &un), ("v3", &v3), ("un2", &un), ("nz", &n)]))
+        .setting(setting)
+        .value("pass", pass, Unit::Mm)
+        .value("depth", depth, Unit::Mm)
+        .value("passes", n as f64, Unit::Count)
 }
 
 /// `{pre}no toolpath (tool too large?).`

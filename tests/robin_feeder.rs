@@ -1,107 +1,109 @@
-//! The robin feeder (`examples/robin_feeder/`): the published projects are the ones the example writes, they cut without findings,
-//! and the parts fit. The fit is measured in the simulated panel, not taken from the drawing: every place a wing, a pane or a foot
-//! passes through has to be cut deep enough.
-use patiocnc_core::model::ProjectFile;
+//! The robin feeder (`examples/robin_feeder/`): the published project is the one the example writes, it cuts without findings, and
+//! the parts fit. The fit is measured in the simulated board, not taken from the drawing.
+use patiocnc_core::curve::{Contour, Seg};
+use patiocnc_core::model::{Machine, ProjectData};
 use patiocnc_core::sim::{GridLimits, Sim};
 use patiocnc_core::toolpath::NoteLevel;
 use patiocnc_core::{checks, persistence, pieces, replay, Units};
+use std::sync::OnceLock;
 
 #[path = "../examples/robin_feeder/main.rs"]
 #[allow(dead_code)]
 mod feeder;
-use feeder::design::{self, *};
+use feeder::build::{on_beam, on_panel, on_tray, on_wing_piece, project};
+use feeder::design::*;
 
-const DIR: &str = concat!(
+const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/website/gallery/robin-feeder/example"
+    "/website/gallery/robin-feeder.patio"
 );
 
-fn sheet(name: &str) -> ProjectFile {
-    let mut all = feeder::sheets().into_iter();
-    all.find(|s| s.0 == name).expect("a sheet").1
+/// It names no machine (the app would add that to the person's list), so the tests give it one that takes the board.
+fn on_a_machine() -> ProjectData {
+    let mut d = project().data;
+    assert!(d.machine.is_none());
+    d.machine = Some(Machine {
+        x: BOARD[0],
+        y: BOARD[1],
+        ..Machine::default()
+    });
+    d
 }
 
 #[test]
-fn the_published_projects_are_current() {
-    for (name, f) in feeder::sheets() {
-        let file = std::fs::read_to_string(format!("{DIR}/{name}.patio")).unwrap();
-        assert!(
-            file == persistence::to_wire(&f, name).unwrap(),
-            "{name}: run cargo run --example robin_feeder"
-        );
-    }
+fn the_published_project_is_current() {
+    let file = std::fs::read_to_string(FILE).unwrap();
+    let now = persistence::to_wire(&project(), "robin-feeder").unwrap();
+    assert!(file == now, "run cargo run --example robin_feeder");
+    let (_, notes) = persistence::load_project_with_report(&file).unwrap();
+    assert!(notes.is_empty(), "import notes: {notes:?}");
 }
 
-/// No machine is named, so the checks use the default one: every sheet has to fit 300 x 200 mm.
+/// One board, one side, one change of tool, and well under an hour.
 #[test]
-fn every_sheet_cuts_without_findings() {
-    for (name, f) in feeder::sheets() {
-        let text = persistence::to_wire(&f, name).unwrap();
-        let (f, notes) = persistence::load_project_with_report(&text).unwrap();
-        assert!(notes.is_empty(), "{name}: import notes: {notes:?}");
-        let parts = pieces::generate_parts(&f.data, Units::Metric).unwrap();
-        // only the front has a second piece, the breast
-        assert_eq!(
-            parts.len(),
-            if name == "2-front-robin" { 2 } else { 1 },
-            "{name}"
-        );
-        let main = pieces::split(&f.data).0;
-        for part in &parts {
-            let notes = part.out.notes.iter();
-            let bad: Vec<_> = notes.filter(|n| n.level != NoteLevel::Info).collect();
-            assert!(bad.is_empty(), "{name}: {bad:?}");
-            let data = part.piece.as_ref().map_or(&main, |p| &p.data);
-            let found = checks::run(data, &part.out).into_iter();
-            let found: Vec<_> = found.map(|f| f.msg).collect();
-            assert!(found.is_empty(), "{name}: {found:?}");
-        }
-    }
+fn the_board_cuts_without_findings() {
+    let d = on_a_machine();
+    let parts = pieces::generate_parts(&d, Units::Metric).unwrap();
+    assert_eq!(parts.len(), 1);
+    let out = &parts[0].out;
+    let bad: Vec<_> = out
+        .notes
+        .iter()
+        .filter(|n| n.level != NoteLevel::Info)
+        .collect();
+    assert!(bad.is_empty(), "{bad:?}");
+    let found: Vec<_> = checks::run(&d, out).into_iter().map(|f| f.msg).collect();
+    assert!(found.is_empty(), "{found:?}");
+    let tools: Vec<_> = d.ops.iter().map(|o| o.p.tool.as_str()).collect();
+    assert_eq!(tools.windows(2).filter(|t| t[0] != t[1]).count(), 1);
+    assert!(out.time_min < 45.0, "{:.1} min", out.time_min);
 }
 
-/// How deep the panel is cut at a point of the feeder's front view.
-struct Cut(Sim);
-impl Cut {
-    fn panel() -> &'static Self {
-        static PANEL: std::sync::OnceLock<Cut> = std::sync::OnceLock::new();
-        PANEL.get_or_init(Self::simulate)
-    }
-    fn simulate() -> Self {
-        let d = sheet("1-panel-inside").data;
-        let out = patiocnc_core::generate(&d, Units::Metric).unwrap();
-        let played = replay::replay(&out.lines, &d);
-        assert!(played.unknown.is_empty());
-        let limits = GridLimits {
-            // about 0.07 mm: the play to be seen is 0.15 mm on each side
-            cells: 11_000_000,
-            side: usize::MAX,
-            finest: 0.05,
-            work: f64::INFINITY,
-        };
-        let mut sim = Sim::for_moves(&d, &played.moves, &[], limits);
-        sim.advance(&played.moves, played.moves.len());
-        Cut(sim)
-    }
-    /// `None` beside the board. The inside lies up, with the robin's foot 14 mm from the end and its middle on the centre line.
-    fn depth(&self, p: Pt) -> Option<f64> {
-        let s = &self.0;
-        let (x, y) = (14.0 + p[1], 100.0 + p[0]);
-        if !(0.0..300.0).contains(&x) || !(0.0..200.0).contains(&y) {
-            return None;
-        }
-        let (i, j) = ((x - s.ox) / s.cell, (y - s.oy) / s.cell);
-        // the nearest grid point: the grid holds heights at points, not over cells
-        Some(-f64::from(
-            s.z[j.round() as usize * s.nx + i.round() as usize],
-        ))
-    }
+/// The board after some of its operations, on a grid of at most 11 million cells.
+fn cut(d: &ProjectData) -> Sim {
+    let out = patiocnc_core::generate(d, Units::Metric).unwrap();
+    let played = replay::replay(&out.lines, d);
+    assert!(played.unknown.is_empty());
+    let limits = GridLimits {
+        cells: 11_000_000,
+        side: usize::MAX,
+        finest: 0.05,
+        work: f64::INFINITY,
+    };
+    let mut sim = Sim::for_moves(d, &played.moves, &[], limits);
+    sim.advance(&played.moves, played.moves.len());
+    sim
 }
-
-/// Whether a point of the front view is wood of the panel.
-fn on_robin(p: Pt) -> bool {
-    let mut l = patiocnc_core::model::LoopData::default();
-    l.set_native(design::robin(), None).unwrap();
-    patiocnc_core::shapes::point_in_loop(&l, p)
+/// How deep it is cut at a point: the nearest grid point, because the grid holds heights at points, not over cells.
+fn at(s: &Sim, p: Pt) -> f64 {
+    let (i, j) = ((p[0] - s.ox) / s.cell, (p[1] - s.oy) / s.cell);
+    -f64::from(s.z[j.round() as usize * s.nx + i.round() as usize])
+}
+fn depth(p: Pt) -> f64 {
+    static WHOLE: OnceLock<Sim> = OnceLock::new();
+    at(WHOLE.get_or_init(|| cut(&on_a_machine())), p)
+}
+/// Only the mortises of one panel, on a piece of board just large enough: a grid fine enough to see 0.15 mm of play.
+fn panel(front: bool) -> (Sim, impl Fn(Pt) -> Pt) {
+    let mut d = on_a_machine();
+    let low = if front { 0.0 } else { 200.0 };
+    (d.stock.w, d.stock.h) = (300.0, 200.0);
+    d.ops.retain(|o| o.name == "Mortises");
+    d.act = Some(d.ops[0].id);
+    d.groups.clear();
+    d.loops.retain(|l| {
+        let b = patiocnc_core::shapes::bbox(l).unwrap();
+        l.name.starts_with("Mortise") && b[1] > low && b[3] < low + 200.0
+    });
+    assert_eq!(d.loops.len(), 5);
+    for l in &mut d.loops {
+        patiocnc_core::shapes::translate(l, 0.0, -low);
+    }
+    let on = move |p: Pt| {
+        let [x, y] = on_panel(front, p);
+        [x, y - low]
+    };
+    (cut(&d), on)
 }
 
 fn steps(a: f64, b: f64) -> impl Iterator<Item = f64> {
@@ -109,102 +111,95 @@ fn steps(a: f64, b: f64) -> impl Iterator<Item = f64> {
     (0..=n).map(move |i| a + (b - a) * i as f64 / n as f64)
 }
 
-/// The ends of the wings and the panes go all the way from the shoulders to their seats, and stop there.
+/// Points along a drawn outline of Bézier curves.
+fn points(c: &Contour) -> Vec<Pt> {
+    let (mut at, mut all) = (c.start, vec![]);
+    for s in &c.segs {
+        let Seg::Cubic { c1, c2, to } = *s else {
+            panic!("only curves")
+        };
+        all.extend((0..100).map(|i| {
+            let t = f64::from(i) / 100.0;
+            let u = 1.0 - t;
+            [0, 1].map(|k| {
+                u * u * u * at[k]
+                    + 3.0 * u * u * t * c1[k]
+                    + 3.0 * u * t * t * c2[k]
+                    + t * t * t * to[k]
+            })
+        }));
+        at = to;
+    }
+    all
+}
+
+/// The square corners of every tenon go through both panels, and there is wood between the mortises and everything else.
 #[test]
-fn wings_and_panes_slide_into_the_simulated_panel() {
-    let cut = Cut::panel();
-    for side in [1.0, -1.0] {
-        let wing = Wing { side };
-        for across in steps(inner(), inner() + T) {
-            // from just above its seat, which it touches, up past its own upper edge, to where the panel ends
-            for along in steps(REST + 0.15, wing.top().max(230.0)) {
-                let p = on_wing(side, across, along);
-                if on_robin(p) {
-                    let d = cut.depth(p).unwrap();
-                    assert!(d >= TONGUE, "wing {side}: {d:.2} mm deep at {p:?}");
+fn the_tenons_go_through_the_simulated_mortises() {
+    for front in [true, false] {
+        let (sim, on) = panel(front);
+        for (name, q) in mortises(0.0) {
+            for s in (0..=40).map(|i| f64::from(i) / 40.0) {
+                for t in (0..=40).map(|i| f64::from(i) / 40.0) {
+                    let p =
+                        [0, 1].map(|k| q[0][k] + s * (q[1][k] - q[0][k]) + t * (q[3][k] - q[0][k]));
+                    assert!(at(&sim, on(p)) >= T - 0.01, "{name} at {p:?}");
                 }
             }
         }
-        // the seat is there: beside the drain the panel is whole just below the wing
-        let p = on_wing(side, inner() + 1.5, REST - 1.5);
-        assert!(cut.depth(p).unwrap() < 0.01, "wing {side} has no seat");
-
-        let l = PANE_LEAN.hypot(1.0);
-        for across in steps(0.0, PANE) {
-            for up in steps(0.0, 200.0) {
-                // the pane's lower outer corner is PANE_FOOT; its foot rests a corner radius above the end of the groove
-                let (s, q) = (up + 1.0, across - PANE);
-                let p = [
-                    side * (PANE_FOOT[0] + (s * PANE_LEAN + q) / l),
-                    PANE_FOOT[1] + (s - q * PANE_LEAN) / l,
-                ];
-                if on_robin(p) {
-                    let d = cut.depth(p).unwrap();
-                    assert!(d >= TONGUE, "pane {side}: {d:.2} mm deep at {p:?}");
-                }
-            }
-        }
+    }
+    let far = points(&robin());
+    let near = far
+        .into_iter()
+        .map(to_mortise)
+        .fold(f64::INFINITY, f64::min);
+    assert!(near > 5.0, "{near:.1} mm between a mortise and the edge");
+    let w = wreath();
+    let leaves = w.leaves.iter().flatten().flat_map(|p| [*p, [-p[0], p[1]]]);
+    for p in leaves.chain(points(&breast())) {
+        let near = to_mortise(p);
+        assert!(near > 3.0, "carved {near:.1} mm from a mortise at {p:?}");
     }
 }
 
-/// The square corners of the feet go through the mortises, and the pole through its hole.
+/// The feathers stay off the tenons, and the tenons, the toes and the beam keep their full thickness.
 #[test]
-fn feet_and_pole_go_through_the_simulated_panel() {
-    let cut = Cut::panel();
-    for side in [1.0, -1.0] {
-        for x in steps(-FOOT / 2.0, FOOT / 2.0) {
-            for z in steps(TRAY_TOP - T, TRAY_TOP) {
-                let p = [side * FOOT_AT + x, z];
-                assert!(cut.depth(p).unwrap() >= T - 0.01, "foot {side} at {p:?}");
-            }
-        }
-    }
-    for k in 0..48 {
-        let a = f64::from(k) * std::f64::consts::TAU / 48.0;
-        let p = [BEAK[0] + 5.9 * a.cos(), BEAK[1] + 5.9 * a.sin()];
-        assert!(cut.depth(p).unwrap() >= T - 0.01, "pole at {p:?}");
-    }
-}
-
-/// Together, seen from the front: the left wing stops short of the right one, and neither touches the pole or the panes.
-#[test]
-fn the_roof_clears_what_is_under_it() {
-    let (right, left) = (Wing { side: 1.0 }, Wing { side: -1.0 });
-    assert!(
-        (0.05..0.6).contains(&(inner() - left.top())),
-        "the gap at the ridge"
-    );
-    assert!(
-        right.top() > inner() + T + 2.0,
-        "the right wing covers the edge of the left"
-    );
-    let under = |x: f64, z: f64| inner() - (x.abs() + z) / std::f64::consts::SQRT_2;
-    assert!(under(BEAK[0], BEAK[1]) - POLE / 2.0 > 2.0, "the pole");
-    let l = PANE_LEAN.hypot(1.0);
-    let top = [
-        PANE_FOOT[0] + (PANE_LONG + 1.0) * PANE_LEAN / l,
-        PANE_FOOT[1] + (PANE_LONG + 1.0) / l,
-    ];
-    assert!(under(top[0], top[1]) > 3.0, "the panes");
-    // rain drips from the eaves outside the tray
-    let drip = on_wing(1.0, inner(), EAVE);
-    assert!(
-        drip[0] > TRAY_HALF + 15.0 && drip[1] > TRAY_TOP + 40.0,
-        "{drip:?}"
-    );
-}
-
-/// The feathers never go through a wing, and the edge the other wing covers stays flat.
-#[test]
-fn the_feathers_leave_enough_wood() {
+fn nothing_is_carved_into_a_joint() {
+    let [v0, v1] = WING_TENON;
     for side in [1.0, -1.0] {
         let w = Wing { side };
-        for u in steps(TONGUE + 0.5, WING_LONG - TONGUE - 0.5) {
-            for v in steps(0.0, w.width()) {
-                let d = w.depth(u, v);
-                assert!((0.0..=CARVED).contains(&d), "{d} at {u}, {v}");
-                assert!(v <= w.carved_to() || d == 0.0);
+        for v in steps(v0 + 3.6, v1 - 3.6) {
+            for u in steps(0.4, T).chain(steps(WING_LONG - T, WING_LONG - 0.4)) {
+                let d = depth(on_wing_piece(w, [u, v]));
+                assert!(d < 0.01, "wing {side}: {d:.2} mm at {u}, {v}");
+            }
+        }
+        // but there are feathers next to them
+        let row = steps(20.0, 190.0).map(|u| depth(on_wing_piece(w, [u, ROW + 2.0])));
+        assert!(row.fold(0.0, f64::max) > 1.5, "wing {side} is bare");
+        for y in [-T / 2.0, LONG + T / 2.0] {
+            for x in steps(-FOOT / 2.0 + 3.6, FOOT / 2.0 - 3.6) {
+                assert!(
+                    depth(on_tray([side * FOOT_AT + x, y])) < 0.01,
+                    "foot at {x}"
+                );
             }
         }
     }
+    for x in steps(BEAK, BEAK + LONG + 2.0 * T - 0.4) {
+        assert!(depth(on_beam([x, 9.0])) < 0.01, "beam at {x}");
+    }
+}
+
+/// Seen from the front: the left wing stops short of the right one, which covers its edge, and the beam lies close under both.
+#[test]
+fn the_roof_closes_over_the_beam() {
+    let (right, left) = (Wing { side: 1.0 }, Wing { side: -1.0 });
+    assert!((0.1..0.5).contains(&(inner() - left.width())));
+    assert!(right.width() > inner() + T + 2.0);
+    let under = inner() - (T / 2.0 + BEAM[1]) / std::f64::consts::SQRT_2;
+    assert!((0.0..0.5).contains(&under), "{under:.2} mm");
+    // rain drips from the eaves outside the tray, and a hand fits under them
+    let drip = on_wing(1.0, inner(), 0.0);
+    assert!(drip[0] > TRAY_HALF + 10.0 && drip[1] > TRAY_TOP + 50.0);
 }

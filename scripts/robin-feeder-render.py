@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Pictures of the robin feeder (Blender's Cycles, on the CPU). Every wooden part is the simulated cut of its project in
-website/gallery/robin-feeder/example: the top of the stock after the G-code was replayed, trimmed to the outline and put in its place. The
-wood grain, the seed, the paint in the eyes and the cord are for the picture. They are renders: say so where they are shown.
+"""Pictures of the robin feeder (Blender's Cycles, on the CPU). Every wooden part is the simulated cut of the project,
+website/gallery/robin-feeder.patio: the top of the board after the G-code was replayed, trimmed to the outline and put in its place.
+The wood grain, the seed, the paint and the cord are for the picture. They are renders: say so where they are shown.
   cargo build --example heightmap
   pip install bpy numpy shapely    # Blender as a module; the wheel must match your Python
-  scripts/robin-feeder-render.py out.jpg [--view front|back|open|parts] [--samples 96] [--width 1600]
+  scripts/robin-feeder-render.py out.jpg [--view front|back|parts|board] [--samples 96] [--width 1600] [--project file]
 """
 import argparse, json, math, os, random, subprocess, tempfile, warnings
 import bpy
@@ -17,29 +17,23 @@ from shapely.geometry import Point, Polygon
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("out")
-ap.add_argument("--view", default="front", choices=["front", "back", "open", "parts"])
+ap.add_argument("--view", default="front", choices=["front", "back", "parts", "board"])
 ap.add_argument("--samples", type=int, default=96)
 ap.add_argument("--width", type=int, default=1600)
-ap.add_argument("--projects")
+ap.add_argument("--project")
 a = ap.parse_args()
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-folder = a.projects or os.path.join(root, "website", "gallery", "robin-feeder", "example")
 random.seed(4)
 
-# the feeder, as in examples/robin_feeder/design.rs
-T, LONG, TONGUE, APEX, EAVE, TRAY_TOP, PANE = 12.0, 220.0, 3.6, 205.0, -13.4, 44.0, 3.0
-BEAK, CORD, FOOT, LEAN = 190.0, 258.0, (31.0, 58.0), 0.22
+# the feeder, as in examples/robin_feeder/design.rs and build.rs
+T, LONG, APEX, TRAY_TOP, TOE, BEAM, BEAK, CORD = 12.0, 190.0, 205.0, 44.0, 12.0, 180.7, 26.0, 258.0
 R2 = math.sqrt(2)
-
-# ---- the projects ----
-
-
-def read(name):
-    with open(os.path.join(folder, name + ".patio"), encoding="utf-8") as f:
-        return json.load(f)
+file = a.project or os.path.join(root, "website", "gallery", "robin-feeder.patio")
+with open(file, encoding="utf-8") as f:
+    project = json.load(f)
 
 
-def outline(project, name):
+def outline(name):
     """The outline called `name` in mm; curves are flattened."""
     s = next(l for l in project["data"]["loops"] if l.get("name") == name)
     if s.get("pts"):
@@ -50,6 +44,10 @@ def outline(project, name):
         (x, y), (u, v) = at, s["cv"]["g"][0][1:3]
         return Point((x + u) / 2, (y + v) / 2).buffer(math.hypot(u - x, v - y) / 2, 32)
     for g in s["cv"]["g"]:
+        if g[0] == "L":
+            pts.append(at)
+            at = g[1:3]
+            continue
         c1, c2, to = g[1:3], g[3:5], g[5:7]
         for k in range(40):
             t, u = k / 40, 1 - k / 40
@@ -58,26 +56,11 @@ def outline(project, name):
     return Polygon(pts)
 
 
-def surface(project, keep=lambda o: True):
-    """The simulated top of the board as a function: 0 at the top, negative where it is cut. `keep` leaves operations out."""
-    d = json.loads(json.dumps(project))
-    D = d["data"]
-    D["ops"] = [o for o in D["ops"] if keep(o)]
-    ids = {o["id"] for o in D["ops"]}
-    linked = {g["id"] for g in D.get("groups", []) if g.get("linked")}
-    if len(ids) < len(project["data"]["ops"]):
-        D["groups"] = [g for g in D["groups"] if g["id"] not in linked]
-        D["loops"] = [l for l in D["loops"] if l.get("grp") not in linked]
-        D["act"] = min(ids)
-        for l in D["loops"]:
-            used = l.get("op", 0)
-            used = [i for i in (used if isinstance(used, list) else [used]) if i in ids]
-            l["op"] = used[0] if len(used) == 1 else used or 0
+def surface():
+    """The simulated top of the board as a function: 0 at the top, negative where it is cut."""
     with tempfile.TemporaryDirectory() as tmp:
-        src, hm = os.path.join(tmp, "a.patio"), os.path.join(tmp, "a.hm")
-        with open(src, "w", encoding="utf-8") as f:
-            json.dump(d, f)
-        subprocess.run([os.path.join(root, "target", "debug", "examples", "heightmap"), src, hm, "4"], check=True, stdout=subprocess.DEVNULL)
+        hm = os.path.join(tmp, "a.hm")
+        subprocess.run([os.path.join(root, "target", "debug", "examples", "heightmap"), file, hm, "9"], check=True, stdout=subprocess.DEVNULL)
         with open(hm, "rb") as f:
             h = json.loads(f.readline())
             z = np.frombuffer(f.read(), "<f4").reshape(h["ny"], h["nx"])
@@ -194,22 +177,17 @@ CEDAR = ((0.27, 0.125, 0.052), (0.47, 0.25, 0.115))
 up, deep = (0, 0, 1), (0, 1, 0)
 front_wood, back_wood = wood("front", *CEDAR, up, 0), wood("back", *CEDAR, up, 410)
 right_wood, left_wood = wood("right wing", (0.14, 0.05, 0.018), (0.25, 0.10, 0.036), deep, 930), wood("left wing", (0.14, 0.05, 0.018), (0.25, 0.10, 0.036), deep, 1700)
-tray_wood = wood("tray", *CEDAR, deep, 2600)
+tray_wood, board_wood = wood("tray", *CEDAR, deep, 2600), wood("board", *CEDAR, (1, 0, 0), 5200)
 red = wood("breast", (0.30, 0.022, 0.008), (0.45, 0.048, 0.014), up, 3300, 0.5)
 black = material("eye", (0.006, 0.005, 0.005), 0.12)
-horn = wood("pole", (0.10, 0.05, 0.02), (0.20, 0.105, 0.045), deep, 4100, 0.45)
-acrylic = material("acrylic", (0.90, 0.98, 0.97), 0.02, Transmission_Weight=1.0, IOR=1.2)
+horn = wood("beam", (0.10, 0.05, 0.02), (0.20, 0.105, 0.045), deep, 4100, 0.45)
 rope = material("cord", (0.33, 0.23, 0.13), 0.95)
 
 # ---- the parts ----
 flat = lambda x, y: np.full(np.shape(x), -T)
-inside, front, back = read("1-panel-inside"), read("2-front-robin"), read("3-back-wreath")
-cut_inside = surface(inside)
-under = lambda x, y: -T - cut_inside(x, 200 - y)  # the board was turned over about its length
-breast = outline(front, "Red breast")
-eyes = [outline(front, "Eye, left"), outline(front, "Eye, right")] if a.view != "back" else []
-cut_front = surface(front, lambda o: o["p"]["type"] not in ("inlay", "plug"))
-apart = a.view == "parts"
+cut = surface()
+apart, sheet = a.view == "parts", a.view == "board"
+breast, eyes = outline("Red breast"), [outline("Eye, left"), outline("Eye, right")]
 
 
 def face(x, y, z):
@@ -219,76 +197,30 @@ def face(x, y, z):
     return m
 
 
-gap = 95 if apart else 0
-f_at = lambda x, y, z: (100 - y, -T - z - gap, x - 14)
-b_at = lambda x, y, z: (y - 100, LONG + T + z + gap, x - 14)
-board("front", outline(front, "Robin"), cut_front, under, f_at, [front_wood, red, black], face)
-board("back", outline(back, "Robin"), surface(back), under, b_at, [back_wood])
-
-
-def wing(name, side, material, slide):
-    p = read(name)
-    shape = outline(p, "Wing")
+def wing(name, side, material):
+    shape = outline(name)
     x0, y0 = shape.bounds[:2]
-    # the lowest point of the eave is the zero of V
+    out = 62 if apart else 0
+
     def at(x, y, z):
-        u, b, h = x - x0 - TONGUE, EAVE + y - y0 + slide, APEX / R2 + T + z
-        return side * (h - b) / R2, (u if side > 0 else LONG - u), (h + b) / R2
-    if apart:
-        base = at
-        at = lambda x, y, z: (lambda q: (q[0] + side * 62, q[1], q[2] + 62))(base(x, y, z))
-    board(name, shape, surface(p), flat, at, [material])
+        u, b, h = x - x0 - T, y - y0, APEX / R2 + T + z
+        return side * ((h - b) / R2 + out), (u if side > 0 else LONG - u), (h + b) / R2 + out
+
+    board(name, shape, cut, flat, at, [material])
 
 
-wing("4-wing-right", 1, right_wood, 62 if a.view == "open" else 0)
-wing("5-wing-left", -1, left_wood, 0)
-tray = read("6-tray")
-drop = 60 if apart else 0
-board("tray", outline(tray, "Tray"), surface(tray), flat, lambda x, y, z: (100 - y, x - 150 + LONG / 2, TRAY_TOP + z - drop), [tray_wood])
-
-
-def solid(name, shape, thick, matrix, material):
-    """A flat plate."""
-    ring = list(shape.exterior.coords)[:-1]
-    n = len(ring)
-    me = bpy.data.meshes.new(name)
-    me.from_pydata([(x, y, 0) for x, y in ring] + [(x, y, thick) for x, y in ring], [], [tuple(range(n))[::-1], tuple(range(n, 2 * n))] + [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)])
-    me.materials.append(material)
-    o = bpy.data.objects.new(name, me)
-    o.matrix_world = matrix
-    link(o)
-
-
-pane = outline(read("7-panes"), "Pane 1")
-pw = pane.bounds[2] - pane.bounds[0]
-pane = shapely.affinity.translate(pane, -pane.bounds[0], -pane.bounds[1])
-l = math.hypot(LEAN, 1)
-for side in (1, -1):
-    way, out = Vector((side * LEAN / l, 0, 1 / l)), Vector((side / l, 0, -LEAN / l))
-    at = Vector((side * (FOOT[0] - PANE), (LONG - pw) / 2, FOOT[1])) + (Vector((side * 25, 0, 40)) if apart else Vector())
-    m = Matrix(((0, way.x, out.x, at.x), (1, way.y, out.y, at.y), (0, way.z, out.z, at.z), (0, 0, 0, 1)))
-    solid("pane", pane, PANE, m, acrylic)
-
-
-def turned(profile, base, axis, material, n=48):
-    """A turned rod: `profile` is (distance along the axis, radius)."""
-    q = Vector((0, 0, 1)).rotation_difference(Vector(axis))
-    verts, faces = [], []
-    for z, r in profile:
-        verts += [Vector(base) + q @ Vector((r * math.cos(2 * math.pi * i / n), r * math.sin(2 * math.pi * i / n), z)) for i in range(n)]
-    for k in range(len(profile) - 1):
-        faces += [(k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i) for i in range(n)]
-    faces += [tuple(range(n))[::-1], tuple(range(len(verts) - n, len(verts)))]
-    me = bpy.data.meshes.new("rod")
-    me.from_pydata(verts, [], faces)
-    me.materials.append(material)
-    for p in me.polygons:
-        p.use_smooth = len(p.vertices) == 4
-    link(bpy.data.objects.new("rod", me))
-
-
-beak = [(-23, 0.5), (-22.3, 1.3), (-18, 2.9), (-10, 4.9), (-3, 5.9), (0, 6.0), (LONG + 2 * T, 6.0)]
-turned(beak, (0, -T, BEAK), (0, 1, 0), horn)
+if sheet:
+    W, H = project["data"]["stock"]["w"], project["data"]["stock"]["h"]
+    whole = Polygon([(0, 0), (W, 0), (W, H), (0, H)])
+    board("board", whole, cut, flat, lambda x, y, z: (x - W / 2, y - H / 2, z), [board_wood], step=0.4)
+else:
+    gap, drop = (95, 60) if apart else (0, 0)
+    board("front", outline("Robin, front"), cut, flat, lambda x, y, z: (101 - y, -T - z - gap, x - 14), [front_wood, red, black], face)
+    board("back", outline("Robin, back"), cut, flat, lambda x, y, z: (y - 299, LONG + T + z + gap, x - 14), [back_wood])
+    wing("Right wing", 1, right_wood)
+    wing("Left wing", -1, left_wood)
+    board("tray", outline("Tray"), cut, flat, lambda x, y, z: (102 - y, x - 536 - T - TOE, TRAY_TOP + z - drop), [tray_wood])
+    board("beam", outline("Beam with the beak"), cut, flat, lambda x, y, z: (z + T / 2, x - 536 - BEAK - T, BEAM + y - 208), [horn])
 
 
 def cord(points, r=1.3):
@@ -309,7 +241,7 @@ def ball(at, r, material):
         p.use_smooth = True
 
 
-if not apart:
+if not (apart or sheet):
     ring = Vector((0, LONG / 2, CORD + 190))
     for y, s in ((-T, 1), (LONG + T, -1)):
         cord([(0, y + s * 3, CORD), (0, y + s * T, CORD), tuple(ring)])
@@ -317,7 +249,7 @@ if not apart:
     cord([tuple(ring), tuple(ring + Vector((0, 0, 600)))])
     ball(tuple(ring), 4, rope)
 
-    # sunflower seed: in the hopper, and spread as it runs out below the panes
+    # sunflower seed: a heap on the tray
     me = bpy.data.meshes.new("seed")
     rings, n = [(-5.2, 0.3), (-4, 1.6), (-1.5, 2.8), (1, 2.9), (3.2, 1.9), (5, 0.4)], 10
     me.from_pydata([(z, r * math.cos(2 * math.pi * i / n), 0.62 * r * math.sin(2 * math.pi * i / n)) for z, r in rings for i in range(n)], [],
@@ -337,26 +269,16 @@ if not apart:
         o.matrix_world = Matrix.Translation((x, y, z)) @ Matrix.Rotation(random.uniform(-tip, tip), 4, "X") @ Matrix.Rotation(random.uniform(0, 6.3), 4, "Z") @ Matrix.Rotation(random.uniform(-tip, tip), 4, "Y")
         link(o)
 
-    level = 126
     for _ in range(5200):
-        z, y = random.uniform(48, level), random.uniform(3, LONG - 3)
-        half = FOOT[0] - PANE - 3 + max(0, z - FOOT[1]) * LEAN
-        near = half - abs(random.gauss(0, 5))
-        x = random.choice((-1, 1)) * near if z < level - 6 else random.uniform(-half, half)
-        seed(x, y, z, False)
-    for _ in range(2600):
-        side, d = random.choice((-1, 1)), random.random() ** 0.7
-        x = 28 + 34 * d
-        top = max(41, 57 - 0.52 * (x - 28))
-        seed(side * x, random.uniform(14, LONG - 14), random.uniform(max(41, top - 5), top), True)
-    for _ in range(110):
-        seed(random.choice((-1, 1)) * random.uniform(55, 76), random.uniform(14, LONG - 14), 40.6, True)
+        x, y = random.uniform(-76, 76), random.uniform(12, LONG - 12)
+        heap = 15 * (1 - (x / 80) ** 2) * (1 - (2 * y / LONG - 1) ** 4)
+        seed(x, y, 40.5 + heap * random.random() ** 0.4, True)
 
 # ---- the picture ----
-aim = {"front": (4, 95, 144), "back": (0, 125, 144), "open": (10, 100, 160), "parts": (0, LONG / 2, 114)}[a.view]
-eye = {"front": (560, -900, 330), "back": (-520, 1130, 300), "open": (760, -760, 520), "parts": (900, -1000, 560)}[a.view]
+aim = {"front": (4, 82, 144), "back": (0, 108, 144), "parts": (0, LONG / 2, 114), "board": (0, 0, 0)}[a.view]
+eye = {"front": (560, -900, 330), "back": (-520, 1100, 300), "parts": (900, -1000, 560), "board": (0, -560, 1500)}[a.view]
 aim, eye = Vector(aim), Vector(eye)
-lens, ratio = {"front": (84, 0.8), "back": (84, 0.8), "open": (78, 0.8), "parts": (92, 0.8)}[a.view]
+lens, ratio = {"front": (84, 0.8), "back": (84, 0.8), "parts": (92, 0.8), "board": (66, 0.56)}[a.view]
 toward = (aim - eye).normalized()
 
 leaves = bpy.data.materials.new("garden")
@@ -370,7 +292,7 @@ ramp.color_ramp.elements[1].position, ramp.color_ramp.elements[1].color = 0.74, 
 ramp.color_ramp.elements.new(0.54).color = (0.12, 0.20, 0.075, 1)
 em.inputs["Strength"].default_value = 0.85
 L.new(co.outputs["UV"], nz.inputs["Vector"]); L.new(nz.outputs["Fac"], ramp.inputs["Fac"]); L.new(ramp.outputs["Color"], em.inputs["Color"]); L.new(em.outputs[0], out.inputs["Surface"])
-if apart:
+if apart or sheet:
     leaves = material("paper", (0.90, 0.86, 0.78), 0.9)
 bpy.ops.mesh.primitive_plane_add(size=9000, location=aim + toward * 2400)
 wall = bpy.context.object

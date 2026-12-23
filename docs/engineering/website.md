@@ -45,14 +45,14 @@ cargo test --test integration clamp_rack::                # PatioCNC opens every
 
 [scripts/clamp-rack-render.py](../../scripts/clamp-rack-render.py) makes its pictures (views pair, close and exploded). The dogbones are drawn in the outlines for the chosen cutter; the operation setting for them would give an "overcut" warning on every sheet.
 
-The robin feeder has no generator in the browser. Its projects in website/gallery/robin-feeder/example/ are written by the core, from the sizes in [design.rs](../../examples/robin_feeder/design.rs). After a change:
+The robin feeder has no generator in the browser. Its project, website/gallery/robin-feeder.patio, is written by the core, from the sizes in [design.rs](../../examples/robin_feeder/design.rs). After a change:
 
 ```bash
-cargo run --example robin_feeder                         # writes the projects again
-cargo test --test integration robin_feeder::             # they are up to date, cut without findings, and the parts fit in the simulated cuts
+cargo run --example robin_feeder                         # writes the project again
+cargo test --test integration robin_feeder::             # it is up to date, cuts without findings, and the parts fit in the simulated cut
 ```
 
-[scripts/robin-feeder-render.py](../../scripts/robin-feeder-render.py) makes its pictures (views front, back, open and parts) from the simulated cuts. The times and board sizes on the page are typed by hand.
+[scripts/robin-feeder-render.py](../../scripts/robin-feeder-render.py) makes its pictures (views front, back, parts and board) from the simulated cut. The times on the page are typed by hand.
 
 ## Publishing
 

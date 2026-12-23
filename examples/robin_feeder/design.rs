@@ -1,55 +1,43 @@
 //! The robin feeder's dimensions and shapes, in the frame of the feeder: X to the right as you look the robin in the face, Y from
 //! the front panel to the back one, Z up from its lowest point, all in mm.
 //!
-//! The roof is a right angle, so the edge of one wing butts squarely against the underside of the other and nothing needs a bevel.
-//! `A = (x + z) / √2` is the distance across the right wing's plane and `B = (z − x) / √2` the one along it; the left wing is the
-//! mirror image, so both panels have the same inside and either end can be the front.
+//! Every part is cut from one face of one board. So the parts meet in tenons that go right through the panels, never in grooves, and
+//! the two panels are the same but for their carving. The roof is a right angle: the edge of one wing butts squarely against the
+//! underside of the other and nothing needs a bevel. `a = (x + z) / √2` is the distance across the right wing's plane and
+//! `b = (z − x) / √2` the one along it; the left wing is the mirror image.
 use patiocnc_core::curve::Contour;
 use std::f64::consts::SQRT_2;
 
 pub type Pt = [f64; 2];
 
-/// Every wooden part comes from boards this thick.
+/// The board, and the cutter that every inside corner has to take.
+pub const BOARD: Pt = [800.0, 400.0];
 pub const T: f64 = 12.0;
-/// Between the inner faces of the two panels.
-pub const LONG: f64 = 220.0;
-/// Depth of the grooves inside the panels, and how far a wing or a pane goes into them.
-pub const GROOVE: f64 = 4.0;
-pub const TONGUE: f64 = 3.6;
-/// Extra width of a groove for a wing, a pane, and of a mortise.
-pub const WING_PLAY: f64 = 0.4;
-pub const PANE: f64 = 3.0;
-pub const PANE_PLAY: f64 = 0.6;
-pub const TENON_PLAY: f64 = 0.3;
+pub const CUTTER: f64 = 6.0;
+/// Between the inner faces of the two panels: the length of the tray and the wings without their tenons.
+pub const LONG: f64 = 190.0;
+/// How much wider a mortise is than its tenon.
+pub const PLAY: f64 = 0.3;
 
 /// The inner planes of the wings meet at this height above the middle of the tray.
 pub const APEX: f64 = 205.0;
-/// `B` where a wing's tongue rests on the end of its groove, and where its eave ends.
-pub const REST: f64 = 52.0;
-pub const EAVE: f64 = -13.4;
+/// `b` of the lower and the upper edge of a wing's tenon; the eave is at `b` = 0.
+pub const WING_TENON: Pt = [42.0, 64.0];
 /// How far the right wing reaches past the left one at the ridge.
 pub const DRIP: f64 = 4.0;
 
 /// The tray: its top, half its width, and the two feet (tenons) on each end.
 pub const TRAY_TOP: f64 = 44.0;
 pub const TRAY_HALF: f64 = 88.0;
-pub const FOOT_AT: f64 = 25.0;
-pub const FOOT: f64 = 26.0;
+pub const FOOT_AT: f64 = 27.0;
+pub const FOOT: f64 = 30.0;
 /// How far the middle toe sticks out of the panel.
 pub const TOE: f64 = 12.0;
 
-/// The ridge pole, whose sharpened end is the beak, and the holes for the cord.
-pub const BEAK: Pt = [0.0, 190.0];
-pub const POLE: f64 = 12.1;
+/// The beam under the ridge, on its edge: its lower and upper side, and how far its front end, the beak, sticks out.
+pub const BEAM: Pt = [180.7, 198.7];
+pub const BEAK: f64 = 26.0;
 pub const CORD: Pt = [0.0, 258.0];
-/// A shallow hole round the cord's, where its knot sinks into the outside of the panel.
-pub const KNOT: f64 = 9.0;
-
-/// The lower outer corner of the right pane and the way it leans.
-pub const PANE_FOOT: Pt = [31.0, 58.0];
-pub const PANE_LEAN: f64 = 0.22;
-pub const PANE_LONG: f64 = 86.0;
-
 pub const EYE: Pt = [26.0, 214.0];
 
 /// The point of the front view at `a` across the right wing's plane and `b` along it; `side` −1 for the left wing.
@@ -59,6 +47,63 @@ pub fn on_wing(side: f64, a: f64, b: f64) -> Pt {
 /// The inner face of a wing.
 pub fn inner() -> f64 {
     APEX / SQRT_2
+}
+
+/// The corners of every mortise in a panel, without the play: the feet, the wings and the beam.
+pub fn mortises(play: f64) -> Vec<(&'static str, [Pt; 4])> {
+    let p = play / 2.0;
+    let mut all = vec![];
+    for (side, foot, wing) in [
+        (1.0, "Mortise, right foot", "Mortise, right wing"),
+        (-1.0, "Mortise, left foot", "Mortise, left wing"),
+    ] {
+        let (c, w) = (side * FOOT_AT, FOOT / 2.0 + p);
+        let (z0, z1) = (TRAY_TOP - T - p, TRAY_TOP + p);
+        all.push((foot, [[c - w, z0], [c + w, z0], [c + w, z1], [c - w, z1]]));
+        let (a0, a1) = (inner() - p, inner() + T + p);
+        let (b0, b1) = (WING_TENON[0] - p, WING_TENON[1] + p);
+        let q = |a, b| on_wing(side, a, b);
+        all.push((wing, [q(a0, b0), q(a1, b0), q(a1, b1), q(a0, b1)]));
+    }
+    let (x, z0, z1) = (T / 2.0 + p, BEAM[0] - p, BEAM[1] + p);
+    all.push(("Mortise, beam", [[-x, z0], [x, z0], [x, z1], [-x, z1]]));
+    all
+}
+/// From `p` to the nearest edge of a mortise; 0 inside one.
+pub fn to_mortise(p: Pt) -> f64 {
+    let far = |q: &[Pt; 4]| {
+        let (mut inside, mut best) = (true, f64::INFINITY);
+        let turn =
+            (q[1][0] - q[0][0]) * (q[2][1] - q[1][1]) - (q[1][1] - q[0][1]) * (q[2][0] - q[1][0]);
+        for i in 0..4 {
+            let (a, b) = (q[i], q[(i + 1) % 4]);
+            let (d, e) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+            inside &= (d[0] * e[1] - d[1] * e[0]) * turn >= 0.0;
+            let t = ((d[0] * e[0] + d[1] * e[1]) / (d[0] * d[0] + d[1] * d[1])).clamp(0.0, 1.0);
+            best = best.min((e[0] - t * d[0]).hypot(e[1] - t * d[1]));
+        }
+        if inside {
+            0.0
+        } else {
+            best
+        }
+    };
+    let all = mortises(PLAY);
+    all.iter().map(|m| far(&m.1)).fold(f64::INFINITY, f64::min)
+}
+
+/// A tenon on a shoulder from `s0` to `s1`, as (along the shoulder, out from it): `end` is what it looks like past the reliefs. The
+/// reliefs, half circles for the cutter, are taken out of the tenon, so they stay hidden in the panel and the shoulder sits tight.
+fn tenon(s0: f64, s1: f64, end: Vec<Pt>) -> Vec<Pt> {
+    let r = CUTTER / 2.0 + 0.15;
+    let arc = |i: i32| {
+        let a = std::f64::consts::PI * f64::from(i) / 16.0;
+        (r * a.sin(), r - r * a.cos())
+    };
+    let mut p: Vec<Pt> = (0..=16).map(arc).map(|(d, e)| [s0 + d, e]).collect();
+    p.extend(end);
+    p.extend((0..=16).rev().map(arc).map(|(d, e)| [s1 - d, e]));
+    p
 }
 
 /// A closed outline that is its own mirror image, from the curves of its right half: `(handle, handle, end)` from `top` down.
@@ -87,15 +132,15 @@ pub fn robin() -> Contour {
     )
 }
 
-/// The red breast: it goes round the eyes, dips above the beak and fills the chest.
+/// The red breast: it goes round the eyes, dips above the beak, passes between the wings and fills the chest.
 pub fn breast() -> Contour {
     mirrored(
         [0.0, 226.0],
         &[
             ([7.0, 234.0], [16.0, 239.0], [27.0, 239.0]),
-            ([43.0, 239.0], [52.0, 221.0], [52.0, 198.0]),
-            ([52.0, 178.0], [61.0, 162.0], [61.0, 139.0]),
-            ([61.0, 106.0], [34.0, 84.0], [0.0, 84.0]),
+            ([42.0, 239.0], [49.0, 221.0], [49.0, 200.0]),
+            ([49.0, 176.0], [50.0, 156.0], [54.0, 128.0]),
+            ([58.0, 100.0], [32.0, 80.0], [0.0, 80.0]),
         ],
     )
 }
@@ -105,14 +150,14 @@ pub fn belly() -> Vec<[Pt; 3]> {
     let mut all = vec![];
     // rows on ellipses round the middle of the breast: half width, half height, how many, how far to each side (degrees)
     for (w, h, n, reach) in [
-        (70.0, 66.0, 15, 82.0),
-        (78.0, 78.0, 14, 70.0),
-        (79.0, 90.0, 13, 58.0),
-        (77.0, 102.0, 12, 48.0),
+        (64.0, 68.0, 15, 78.0),
+        (73.0, 80.0, 14, 70.0),
+        (77.0, 92.0, 13, 58.0),
+        (76.0, 104.0, 12, 48.0),
     ] {
         for i in 0..n {
             let a = (-reach + 2.0 * reach * i as f64 / (n - 1) as f64).to_radians();
-            let p = [w * a.sin(), 139.0 - h * a.cos()];
+            let p = [w * a.sin(), 137.0 - h * a.cos()];
             let (dx, dz) = (0.55 * a.sin(), -a.cos());
             let l = (dx * dx + dz * dz).sqrt();
             let q = |s: f64, bow: f64| {
@@ -122,12 +167,7 @@ pub fn belly() -> Vec<[Pt; 3]> {
                 ]
             };
             let stroke = [q(-5.0, 0.0), q(0.0, 0.9 * -a.sin()), q(5.0, 0.0)];
-            // no strokes on the feet
-            let near = |c: Pt| {
-                (c[0].abs() - FOOT_AT).abs() < FOOT / 2.0 + 3.0
-                    && (c[1] - (TRAY_TOP - T / 2.0)).abs() < T / 2.0 + 3.0
-            };
-            if !stroke.iter().any(|&c| near(c)) {
+            if stroke.iter().all(|&c| to_mortise(c) > 4.0) {
                 all.push(stroke);
             }
         }
@@ -135,28 +175,28 @@ pub fn belly() -> Vec<[Pt; 3]> {
     all
 }
 
-/// The wreath on the back: the stem of its right half from below, its leaves (root and tip) and its berries.
+/// The branch on the back, open at the top: the stem of its right half from below, its leaves (root and tip) and its berries.
 pub struct Wreath {
     pub stem: Vec<Pt>,
     pub leaves: Vec<[Pt; 2]>,
     pub berries: Vec<Pt>,
 }
 pub fn wreath() -> Wreath {
-    let (c, r) = ([0.0, 124.0], 61.0);
+    let (c, r) = ([0.0, 130.0], 61.0);
     let at = |deg: f64, r: f64| {
         let a = deg.to_radians();
         [c[0] + r * a.sin(), c[1] - r * a.cos()]
     };
     let mut w = Wreath {
-        stem: (0..=60)
-            .map(|i| at(2.0 + 126.0 * i as f64 / 60.0, r))
+        stem: (0..=40)
+            .map(|i| at(2.0 + 74.0 * i as f64 / 40.0, r))
             .collect(),
         leaves: vec![],
         berries: vec![],
     };
-    for i in 0..9 {
+    for i in 0..5 {
         let d = 8.0 + 14.0 * f64::from(i);
-        let far = 15.0 - 0.45 * f64::from(i);
+        let far = 15.0 - 0.6 * f64::from(i);
         if i > 0 {
             // the first would run into a foot
             w.leaves.push([at(d + 1.5, r + 1.7), at(d + 11.5, r + far)]);
@@ -169,82 +209,47 @@ pub fn wreath() -> Wreath {
             w.berries.push(at(d + 4.0, r - 5.5));
         }
     }
-    let tip = at(131.0, r);
-    w.leaves.push([tip, at(146.0, r)]);
+    w.leaves.push([at(78.0, r), at(92.0, r - 2.0)]);
     w
 }
 
-/// One wing, as it lies on the sheet with its outside up: U along the roof from the end of its tongue, V up from the eave.
+/// One wing, as it lies on the sheet with its outside up: U along the roof from the end of its tenon, V up from the eave.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Wing {
-    /// Which side it hangs on: 1 right (the one that slides out first), −1 left.
+    /// Which side it hangs on: 1 right (the one that covers the edge of the other), −1 left.
     pub side: f64,
 }
-/// Feathers in a row, their length down the roof between two rows, how far their tips are rounded and how deep they are carved.
-pub const FEATHERS: usize = 8;
-const ROW: f64 = 25.0;
+/// Feathers in a row, their length down the roof between two rows, and how far their tips are rounded.
+pub const FEATHERS: usize = 7;
+pub const FEATHER: f64 = LONG / FEATHERS as f64;
+pub const ROW: f64 = 25.0;
 pub const TIP: f64 = 11.5;
-pub const CARVED: f64 = 2.6;
-/// The wing between the panels, a little shorter than the room there.
-pub const BODY: f64 = LONG - 0.8;
-pub const WING_LONG: f64 = LONG + 2.0 * TONGUE;
+/// Where the wing's body starts and ends.
+pub const BODY: Pt = [T, T + LONG];
+pub const WING_LONG: f64 = LONG + 2.0 * T;
 
 impl Wing {
-    /// `B` at its upper edge.
-    pub fn top(self) -> f64 {
+    /// From the eave to the upper edge.
+    pub fn width(self) -> f64 {
         if self.side > 0.0 {
             inner() + T + DRIP
         } else {
-            inner() - WING_PLAY / 2.0 - 0.1
+            inner() - 0.3
         }
     }
-    /// From the eave to the upper edge.
-    pub fn width(self) -> f64 {
-        self.top() - EAVE
-    }
-    /// V of the lower end of its tongues.
-    pub fn rest(self) -> f64 {
-        REST - EAVE
-    }
-    /// The highest V that is carved: above it the other wing covers this one, or the edge needs its wood.
-    pub fn carved_to(self) -> f64 {
-        self.width() - if self.side > 0.0 { 7.0 } else { 3.0 }
-    }
-    /// The lower edge of row `k` (0 at the eave) at `u`: V, and where `u` is in its feather (−1 to 1).
-    fn edge(k: usize, u: f64) -> (f64, f64) {
-        let w = BODY / FEATHERS as f64;
-        let shift = if k.is_multiple_of(2) { 0.0 } else { 0.5 };
-        let f = (u - TONGUE - (LONG - BODY) / 2.0) / w + shift;
-        let q = 2.0 * (f - f.floor()) - 1.0;
-        (k as f64 * ROW + TIP * q.abs().powf(1.9), q)
-    }
-    /// How far below the top of the board the feathers are at this point.
-    pub fn depth(self, u: f64, v: f64) -> f64 {
-        if v > self.carved_to() {
-            return 0.0;
-        }
-        let mut k = 0;
-        while Self::edge(k + 1, u).0 <= v {
-            k += 1;
-        }
-        let ((low, q), (high, _)) = (Self::edge(k, u), Self::edge(k + 1, u));
-        // from its own tip it slopes in under the row above, a little lower at the sides, with barbs from the quill out
-        let s = ((v - low) / (high - low)).clamp(0.0, 1.0);
-        let across = q.abs() * BODY / FEATHERS as f64 / 2.0;
-        let barbs = 0.5 - 0.5 * (std::f64::consts::TAU * (v - low - 0.9 * across) / 5.2).cos();
-        let fade = (s * 6.0).min(1.0);
-        (1.95 * s + 0.3 * q * q + 0.35 * barbs * fade).min(CARVED)
-    }
-    /// The eave at `u` as a 6 mm cutter can follow it: the notches between the feathers end round.
+    /// The eave at `u`: the tips of the lowest feathers, with the notches between them as round as the cutter leaves them.
     fn eave(u: f64) -> f64 {
-        const R: f64 = 3.1;
-        let (l, r) = ((WING_LONG - BODY) / 2.0, (WING_LONG + BODY) / 2.0);
+        const R: f64 = CUTTER / 2.0 + 0.1;
+        let edge = |u: f64| {
+            let f = (u - BODY[0]) / FEATHER;
+            TIP * (2.0 * (f - f.floor()) - 1.0).powi(2)
+        };
         let disc = |x: f64| (R * R - x * x).max(0.0).sqrt();
         let steps = |c: f64| (-31..=31).map(move |i| (c + f64::from(i) * 0.1, f64::from(i) * 0.1));
         let centre = |c: f64| {
             steps(c)
-                .filter(|(x, _)| (l..r).contains(x))
-                .map(|(x, o)| Self::edge(0, x).0 - disc(o))
+                .filter(|(x, _)| (BODY[0]..BODY[1]).contains(x))
+                .map(|(x, o)| edge(x) - disc(o))
                 .fold(f64::INFINITY, f64::min)
         };
         steps(u)
@@ -252,51 +257,116 @@ impl Wing {
             .filter(|v| v.is_finite())
             .fold(f64::NEG_INFINITY, f64::max)
     }
-    /// Its outline: tongues above, the tips of the lowest feathers below. The corner under a tongue has a dogbone, so the tongue
-    /// goes down to the end of its groove.
+    /// Its outline: a tenon at each end, the tips of the lowest feathers below.
     pub fn outline(self) -> Vec<Pt> {
-        let (l, r) = ((WING_LONG - BODY) / 2.0, (WING_LONG + BODY) / 2.0);
-        let bone = |u: f64, out: f64| {
-            let (r, h) = (3.05, 3.05 / SQRT_2);
-            // half a circle through the corner, from the side of the wing to under the tongue
-            (0..=16).map(move |i| {
-                let a = std::f64::consts::PI * (0.25 - 1.0 + f64::from(i) / 16.0);
-                let (x, y) = (r * a.sin(), r * a.cos());
-                [u + out * (h + x), self.rest() - h + y]
-            })
-        };
-        let mut p = vec![];
-        p.extend(bone(r, 1.0));
-        p.extend([
-            [WING_LONG, self.rest()],
-            [WING_LONG, self.width()],
-            [0.0, self.width()],
-            [0.0, self.rest()],
-        ]);
-        p.extend(bone(l, -1.0).collect::<Vec<_>>().into_iter().rev());
+        let [l, r] = BODY;
+        let [t0, t1] = WING_TENON;
+        let side = tenon(t0, t1, vec![[t0, T], [t1, T]]);
         let n = FEATHERS * 28;
-        p.extend((0..=n).map(|i| {
-            let u = l + (r - l) * i as f64 / n as f64;
-            [u, Self::eave(u)]
-        }));
+        let mut p: Vec<Pt> = (0..=n)
+            .map(|i| l + (r - l) * i as f64 / n as f64)
+            .map(|u| [u, Self::eave(u)])
+            .collect();
+        p.extend(side.iter().map(|&[v, e]| [r + e, v]));
+        p.extend([[r, self.width()], [l, self.width()]]);
+        p.extend(side.iter().rev().map(|&[v, e]| [l - e, v]));
         p
     }
-    /// The quill of every whole feather: from near its tip up to where the next row covers it.
-    pub fn quills(self) -> Vec<[Pt; 2]> {
-        let w = BODY / FEATHERS as f64;
-        let mut all = vec![];
-        for k in 0.. {
-            let tip = k as f64 * ROW;
-            let end = (tip + ROW + TIP - 3.0).min(self.carved_to() - 1.0);
-            if end < tip + 14.0 {
-                break;
-            }
-            let shift = if k % 2 == 0 { 0.5 } else { 1.0 };
-            for i in 0..FEATHERS - k % 2 {
-                let u = (WING_LONG - BODY) / 2.0 + (i as f64 + shift) * w;
-                all.push([[u, tip + 4.0], [u, end]]);
-            }
+}
+
+/// The carved lines of one feather, from its tip at the origin up: the shadow under its edge, its quill and its barbs.
+pub fn feather() -> Vec<(&'static str, Contour)> {
+    let (h, deep) = (FEATHER / 2.0, 2.9);
+    // two parabolas between the notches beside the tip, `deep` apart in the middle
+    let up = |mid: f64| TIP + (2.0 * mid - 2.0 * TIP) * 2.0 / 3.0;
+    let blade = |a: Pt, b: Pt, w: f64| {
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let l = d[0].hypot(d[1]);
+        let q = |s: f64, o: f64| {
+            [
+                a[0] + s * d[0] - o * w * d[1] / l,
+                a[1] + s * d[1] + o * w * d[0] / l,
+            ]
+        };
+        Contour::new(a)
+            .cubic(q(0.3, 0.75), q(0.7, 0.6), b)
+            .cubic(q(0.7, -0.6), q(0.3, -0.75), a)
+    };
+    let mut all = vec![
+        (
+            "Feather edge",
+            Contour::new([-h, TIP])
+                .cubic([-h / 3.0, up(0.0)], [h / 3.0, up(0.0)], [h, TIP])
+                .cubic([h / 3.0, up(deep)], [-h / 3.0, up(deep)], [-h, TIP]),
+        ),
+        ("Quill", blade([0.0, 7.0], [0.0, 31.0], 1.6)),
+    ];
+    for side in [1.0, -1.0] {
+        for v in [10.5, 17.0] {
+            let (a, b) = ([side * 1.9, v], [side * 7.2, v + 7.0]);
+            all.push(("Barb", blade(a, b, 1.3)));
         }
-        all
     }
+    all.into_iter()
+        .map(|(n, c)| (n, c.close().expect("a drawn line is closed")))
+        .collect()
+}
+
+/// The tray's outline as (X, Y) of the feeder: round corners, and on each end two tenons that end in toes.
+pub fn tray() -> Vec<Pt> {
+    let r = 12.0;
+    let corner = |k: f64| {
+        (0..=8).map(move |i| {
+            let a = f64::from(i) * 11.25_f64.to_radians();
+            [k * (TRAY_HALF - r + r * a.cos()), -r + r * a.sin()]
+        })
+    };
+    // (x, out from the end), from the left corner to the right one
+    let mut end: Vec<Pt> = corner(-1.0).collect();
+    for side in [-1.0, 1.0] {
+        let (s0, s1) = (side * FOOT_AT - FOOT / 2.0, side * FOOT_AT + FOOT / 2.0);
+        end.extend(tenon(s0, s1, toes(s0)));
+    }
+    end.extend(corner(1.0).collect::<Vec<_>>().into_iter().rev());
+    let mut p: Vec<Pt> = end.iter().map(|&[x, e]| [x, -e]).collect();
+    p.extend(end.iter().rev().map(|&[x, e]| [x, LONG + e]));
+    p
+}
+/// Three toes, from the tenon's edge at `s0` on; the gaps between them take the cutter.
+fn toes(s0: f64) -> Vec<Pt> {
+    let gap = CUTTER + 0.4;
+    let (w, g) = ((FOOT - 2.0 * gap) / 6.0, gap / 2.0);
+    let half = |c: Pt, r: f64, up: f64| {
+        (0..=16).map(move |i| {
+            let a = std::f64::consts::PI * f64::from(i) / 16.0;
+            [c[0] - r * a.cos(), c[1] + up * r * a.sin()]
+        })
+    };
+    let mut p = vec![];
+    for (i, long) in [TOE - 3.5, TOE, TOE - 3.5].into_iter().enumerate() {
+        let x = s0 + w + i as f64 * (2.0 * w + gap);
+        p.extend(half([x, T + long - w], w, 1.0));
+        if i < 2 {
+            p.extend(half([x + w + g, T + 0.8 + g], g, -1.0));
+        }
+    }
+    p
+}
+
+/// The trough: open at four places, where the rain runs out.
+pub const RIM: f64 = 9.0;
+pub const DRAINS: Pt = [26.0, LONG - 26.0];
+
+/// The beam seen from the robin's left, as (from the tip of the beak, up from its lower side).
+pub fn beam() -> Contour {
+    let (h, end) = (BEAM[1] - BEAM[0], BEAK + LONG + 2.0 * T);
+    Contour::new([BEAK, h])
+        .line([end, h])
+        .line([end, 0.0])
+        .line([BEAK, 0.0])
+        .cubic([15.0, 0.0], [6.0, 2.2], [1.0, 4.4])
+        .cubic([-0.4, 5.2], [-0.3, 6.6], [1.2, 7.4])
+        .cubic([8.0, 11.4], [16.0, h], [BEAK, h])
+        .close()
+        .expect("the beam is closed")
 }

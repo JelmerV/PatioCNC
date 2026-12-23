@@ -41,10 +41,10 @@ an open pull request owns the file or the change is not a plain bug fix; *choice
 | T3 | The finishing pass cuts a narrow slot at full depth in one go | high | fix proposed |
 | T4 | Trochoidal clearing with Ramp in cuts the full slot width at the full pass depth | high | fix proposed |
 | T5 | Neighbouring parts cut each other's tabs away | high | choice |
-| T6 | With *Cut through*, the loose-part checks look at the wrong depth | high | open (302, 277) |
+| T6 | With *Cut through*, the loose-part checks look at the wrong depth | high | fixed by 302 |
 | T7 | Adaptive clearing cuts its first ring in the full tool width | high | choice |
 | T8 | Ramp in with tabs: one pass cuts up to twice the pass depth | medium-high | fix proposed |
-| T9 | Tabs placed by hand on one part silence the warning for all parts | medium-high | open (302), fix ready |
+| T9 | Tabs placed by hand on one part silence the warning for all parts | medium-high | fix proposed |
 | T10 | The last move to X0 Y0 is not checked against clamps | medium-high | open (277) |
 | T11 | The cutting-length check looks only at the main tool | medium-high | open (277) |
 | T12 | "One file per operation" says the same tool is still in when it is not | medium-high | fix proposed |
@@ -114,7 +114,7 @@ an open pull request owns the file or the change is not a plain bug fix; *choice
   Example: stored depth 3 mm, stock 12 mm, no tabs.
 - **At the machine:** the program cuts through, correctly. The warning that the part comes loose stays away, and so does the one about cutting in
   a loose part. The other way round (stored 12 mm, stock 18 mm, a skin left) it warns for nothing.
-- **Fix:** 302 corrects `checks/sequence.rs` in the same way. The tab height check in `checks.rs` (277) has the same mistake and is still open.
+- **Fix:** 302, merged since, reads the depth that is cut.
 
 ### T7. Adaptive clearing starts in the full width
 
@@ -133,7 +133,7 @@ an open pull request owns the file or the change is not a plain bug fix; *choice
 
 - **Settings:** Profile outside, two parts in one operation, tabs placed by hand on one of them.
 - **At the machine:** the other part comes loose. The check was satisfied by any tab anywhere.
-- **Fix, not in the second pull request** (`checks/sequence.rs` belongs to 302): every separate part needs a tab of its own to be taken as held.
+- **Fix:** every separate part needs a tab of its own to be taken as held.
 
 ### T10. The last move is not checked
 
@@ -182,7 +182,7 @@ an open pull request owns the file or the change is not a plain bug fix; *choice
 
 | No. | What happens | Settings | Status |
 |---|---|---|---|
-| W1 | A part nested in the hole of a part of **another** operation is cut on its inside: a 40 x 24 insert comes out 28 mm wide | two Profile outside operations; *Nest* with *Use the holes in parts* (default on) | open: one operation has to know the holes of another, and `checks.rs` (302, 277) draws the same wrong picture |
+| W1 | A part nested in the hole of a part of **another** operation is cut on its inside: a 40 x 24 insert comes out 28 mm wide | two Profile outside operations; *Nest* with *Use the holes in parts* (default on) | open: one operation has to know the holes of another, and `checks.rs` (277) draws the same wrong picture |
 | W2 | An outline drawn twice disappears; a copy 0.001 mm off is cut 3 mm **inside** the part | paste on top, or an import with double lines | choice |
 | W3 | Parts no further apart than the tool are not separated, without a word | gap 6.00 mm, 6 mm tool (6.01 is cut) | choice |
 | W4 | Surfacing leaves a strip 52.8 x 2.8 mm uncut | Pocket, *Surface* on, the default 200 x 150 stock, the 1 inch starter bit at 80 % (any stepover over 50 %) | fix proposed |

@@ -84,9 +84,13 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 
 ### 3. Curve intersection (`src/curve/intersect.rs`, new)
 
-- Finds every crossing of two segments (line, arc, cubic in any pairing) and of a contour with itself, as parameters on both segments. Line and arc pairs are solved in closed form; a pair with a cubic by subdivision with a proven enclosure, refined to at most 1e-9 mm in position.
-- Tangent contacts, crossings at a node and overlapping stretches (collinear lines, arcs of one circle) have defined answers: a touch is one crossing marked as a touch, an overlap is its two ends marked as an overlap. Work is bounded and cancellable; exhaustion is an error, never a missing crossing.
-- Tested against analytic oracles (circle with line, circle with circle, a cubic with its own chord), with hostile input (coincident segments, cusps, loops, coordinates at the stock's limits).
+Built in AC1a; the module's doc comment is the full statement.
+
+- Finds every meeting of two segments (line, arc, cubic in any pairing), of two contours and of a contour with itself, as parameters on both sides. Line and arc pairs are solved in closed form; a cubic on one line is read as that line. A pair with a real cubic is solved by subdivision: a pair of pieces is dropped only when their chords are farther apart than both pieces' proven distance from their chords, and each one left is refined.
+- A reported point lies within 1e-9 mm of both curves at the parameters given (64 ε of the largest coordinate when that is more, beyond about 70 m). A parameter at a segment's end is exactly 0 or 1, and a meeting at a node is reported once, as the start of the segment that begins there.
+- A meeting is a crossing, a touch (parallel tangents within 1e-6; two crossings the curves stay together between are one touch) or the two ends of a shared stretch: lines on one line, arcs of one circle, cubics that are pieces of one cubic. Curves that only run within the tolerance of each other give a touch or run out of work. A contour does not meet itself at the node two neighbours share.
+- Work is bounded (`CrossLimits`) and cancellable; running out is an error, never a missing crossing.
+- Tested against analytic answers (a line and a circle, two circles, graphs of polynomials with chosen roots, a looped cubic's double point, pieces of one cubic) and against an independent search on dense chords for random segments and contours.
 
 ### 4. Curve results from the polygon kernel
 
@@ -188,10 +192,10 @@ Verify:      leaf
 
 ```text
 Scope:       src/curve/intersect.rs: crossings of line, arc and cubic segments and of a contour with itself, as contract 3 states. No caller changes.
-Owns:        src/curve/intersect.rs (new), src/curve/mod.rs (the module line and re-exports), src/curve/tests/. Overlap with open PRs: none.
+Owns:        src/curve/intersect.rs and src/curve/intersect/ (new), src/curve/mod.rs (the module line and re-exports), the `curve` row of docs/architecture/modules.md. Overlap with open PRs: none.
 Depends on:  AD8.
 Plan:        docs/plans/all-curves.md#3-curve-intersection-srccurveintersectrs-new
-Acceptance:  Analytic oracles for every pairing; touches, node crossings and overlaps answered as specified; hostile-input and work-limit tests; a property test that every reported crossing lies on both segments within 1e-9 mm. Golden drift: none.
+Acceptance:  Analytic oracles for every pairing; touches, node crossings and overlaps answered as specified; hostile-input and work-limit tests; every reported crossing of random segments and contours lies on both within 1e-9 mm, and none that dense chords see is missing. Golden drift: none.
 Verify:      leaf
 ```
 

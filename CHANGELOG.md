@@ -200,6 +200,7 @@ you trust it on your machine.
   constellations and your own words. The same scripts run on the command line (`website/gallery/star-map/`).
 - **An iris box**: a round box whose lid opens like an iris when you twist it, with wooden blades that slide side by side. Its page
   moves the lid, takes your own size and wood, and gives every sheet as a PatioCNC project and an SVG (`website/gallery/iris-box/`).
+  A small fit test comes with it, to find the right play on a scrap first.
 
 ### 3D preview
 

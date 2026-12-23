@@ -1,7 +1,7 @@
 // The form and the moving lid on ../iris-box.html. Everything is worked out in the browser; nothing is sent anywhere.
 import { box, DEFAULTS } from './box.mjs';
 import { files } from './files.mjs';
-import { shopping } from './project.mjs';
+import { project, shopping } from './project.mjs';
 import { pose, view } from './svg.mjs';
 import { zip } from './zip.mjs';
 
@@ -25,7 +25,7 @@ function draw() {
     $('problem').textContent = e.message;
   }
   $('preview').classList.toggle('stale', !current);
-  $('get-all').disabled = !current;
+  $('get-all').disabled = $('get-fit').disabled = !current;
 }
 
 function stop() { cancelAnimationFrame(playing); playing = 0; }
@@ -49,13 +49,13 @@ slider.addEventListener('input', () => { stop(); show(); });
 $('twist').addEventListener('click', twist);
 $('preview').addEventListener('click', twist);
 $('inside').addEventListener('change', e => $('preview').classList.toggle('inside', e.target.checked));
-$('get-all').addEventListener('click', () => {
-  draw();
-  if (!current) return;
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([zip(files(current))], { type: 'application/zip' })), download: `iris-box-${current.options.opening}mm.zip` });
+function save(name, type, body) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([body], { type })), download: name });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-});
+}
+$('get-all').addEventListener('click', () => { draw(); if (current) save(`iris-box-${current.options.opening}mm.zip`, 'application/zip', zip(files(current))); });
+$('get-fit').addEventListener('click', () => { draw(); if (current) save('iris-box-fit-test.patio', 'application/json', JSON.stringify(project(current, current.fit))); });
 
 $('generator').hidden = false;
 $('no-generator').hidden = true;

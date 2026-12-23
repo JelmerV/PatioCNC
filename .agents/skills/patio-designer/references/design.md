@@ -20,6 +20,8 @@ Keep these relationships in the handoff unless Patio stores them as a native fea
 
 When asked to improve a design, identify what the maker wants to keep and what could improve. If asked to find precedents, look for relevant examples, credit the sources used and distinguish observed features from your own decisions. Say when a requested reference could not be verified.
 
+Start from what makes someone want to pick the piece up: a movement, a contrast of woods, a play of light in the cuts, a personal date or place. Such an idea carries a design further than added decoration.
+
 Compare rough silhouettes under the same fit, stock and cutter constraints before detailing one. For a stag cradle, compare a continuous spine and separate antlers with paired side panels. Check the recognisable head shape, visible label area, stance and part count. Explain the choice in terms the maker can inspect.
 
 Use a few Bézier spans for long organic contours. Align handles for smooth tangents and reserve sharp changes for deliberate landmarks. Repeat or mirror load-bearing geometry where symmetry matters. Try small variations in decorative tips without weakening them. Inspect narrow branches, grain direction and cutter access at internal forks. After simplifying curves, remeasure straight mating edges and preserve their endpoints.
@@ -31,4 +33,4 @@ Use a few Bézier spans for long organic contours. Align handles for smooth tang
 - For lettering, confirm spelling and font availability. Review spacing, counters and stroke widths at finished scale. Compare the cut preview with the drawing because a V-bit changes line width with depth.
 - For a pattern, inspect both ends, count the repeats and check boundary fragments. Keep grain direction and part orientation fixed where they matter. Reject a denser nest if the tool or holding scheme needs the space.
 
-Evaluate alternatives against the same hard constraints. Pick the simplest workable layout. Show a second option only when it changes fit, appearance, material use or machining enough to matter.
+Evaluate alternatives against the same hard constraints. Prefer the simpler of two layouts that serve the piece equally well. A more ambitious one can be worth its extra work, so weigh it instead of ruling it out. Show options that differ in a way the maker can see or feel: form, fit, material or machining.

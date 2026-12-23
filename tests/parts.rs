@@ -395,7 +395,9 @@ fn an_inlay_on_a_one_instance_part_makes_its_plug_beside_it_and_on_a_sheet() {
         OpKind::Inlay
     )
     .is_some());
-    let e = (patiocnc_core::sheets::generate(&d, Units::Metric).err()).expect("refused");
+    let Err(e) = patiocnc_core::sheets::generate(&d, Units::Metric) else {
+        panic!("refused");
+    };
     assert!(e.contains("'Triangle' (2 instances)"), "{e}");
 }
 

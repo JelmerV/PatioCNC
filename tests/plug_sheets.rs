@@ -371,7 +371,7 @@ fn a_plug_goes_from_sheet_to_sheet() {
         assert_eq!(doc.data().sheets, []);
         assert_eq!(doc.data().loops, alone.loops);
         doc.redo(Scope::All).unwrap();
-        assert_eq!(doc.data().sheets, [first.clone()]);
+        assert_eq!(doc.data().sheets, std::slice::from_ref(&first));
 
         // to another: the first goes, unless something is cut from it
         let other = cmd::add(&mut doc, ObjectId::NONE).unwrap().value.id;

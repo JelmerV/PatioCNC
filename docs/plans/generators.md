@@ -2,7 +2,7 @@
 
 Follows phase 5 of the [editing plan](editing.md#phase-5--dependency-driven-generators-l) (Ext 5a–5d: the registry,
 `commands::regen`, the finger generator and the G1 tests). The maintainer's answers to the questions 5c raised
-([sprint log](../devlog/sprint-2026-12-17/generators.md#5c-box-text-text-along-path-relief-stopped-waiting-for-maintainer-decisions))
+([sprint log](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-2026-12-17/generators.md#5c-box-text-text-along-path-relief-stopped-waiting-for-maintainer-decisions))
 set the direction below. The maintainer approved the [persisted contract](#persisted-contract) and the defaults O1–O4
 (2026-12-16). Joint detection and re-fitting of drawn or
 imported designs is a separate plan: [fit joints](fit-joints.md).

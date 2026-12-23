@@ -123,7 +123,7 @@ Scope:       Native arcs for on-line Profile and Draw, adaptive cubic lowering, 
 Owns:        src/toolpath/strategy/profile.rs and draw.rs, oppath.rs, emit.rs, motion/plan seams, src/post/ only where necessary, independent reader/check tests; shared IR/post owners serialized. Overlap with open PRs: verify at claim.
 Depends on:  CV3a, Bore native arc path, CVD5.
 Plan:        docs/plans/native-curves-work.md#cv3b--native-motion-and-post-gate
-Acceptance:  Independent replay endpoints/depth/sweep/clearance, exact capable arcs and verified fallback, G-code quantization/units, post too coarse refusal, source map/arc guard/legacy Bore and golden regressions. New on-line fixtures meet preregistered improvement. Thresholds: the approved on-line rows of the [CV0 record](../devlog/sprint-native-curves/cv0.md#improvement-thresholds-for-cv3), with paired-run latency evidence.
+Acceptance:  Independent replay endpoints/depth/sweep/clearance, exact capable arcs and verified fallback, G-code quantization/units, post too coarse refusal, source map/arc guard/legacy Bore and golden regressions. New on-line fixtures meet preregistered improvement. Thresholds: the approved on-line rows of the [CV0 record](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-native-curves/cv0.md#improvement-thresholds-for-cv3), with paired-run latency evidence.
 Verify:      shared contract
 Evidence:    <commands, exact SHA, outputs, skips, accuracy and golden diff at completion>
 ```
@@ -137,12 +137,12 @@ Scope:       Analytic circular compensation and eligible verified mixed segments
 Owns:        Profile/Pocket strategy leaves and shared geometry/dressup only if explicitly claimed; compensated oracle fixtures/tests. Overlap with open PRs: verify at claim.
 Depends on:  CV3a/b (shared motion frozen).
 Plan:        docs/plans/native-curves-work.md#cv3c--compensated-profile-and-pocket-accuracy
-Acceptance:  Circle/mixed profile inside/outside with allowance/tabs/pass/ramp, circular pocket finishing and islands/narrow channels; replayed cutter wall and topology, actual numeric improvement gate; no silent overcut or old golden drift. Thresholds: the approved compensated rows of the [CV0 record](../devlog/sprint-native-curves/cv0.md#improvement-thresholds-for-cv3), with paired-run latency evidence.
+Acceptance:  Circle/mixed profile inside/outside with allowance/tabs/pass/ramp, circular pocket finishing and islands/narrow channels; replayed cutter wall and topology, actual numeric improvement gate; no silent overcut or old golden drift. Thresholds: the approved compensated rows of the [CV0 record](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-native-curves/cv0.md#improvement-thresholds-for-cv3), with paired-run latency evidence.
 Verify:      shared contract
 Evidence:    <commands, exact SHA, outputs, skips, accuracy and golden diff at completion>
 ```
 
-Carried from CV3a (its [devlog](../devlog/sprint-native-curves/cv3a.md#increment-2)): the kernel share. Compensated
+Carried from CV3a (its [devlog](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-native-curves/cv3a.md#increment-2)): the kernel share. Compensated
 toolpaths thin offsets at 0.02 mm and chord round joins at 0.01 mm (`toolpath/geom.rs`), which alone spends the default
 budget (CV0). Tightening that for native input, measured against these thresholds and the paired-run latency limit, is
 CV3c's to claim together with the shared offset helpers.
@@ -154,7 +154,7 @@ Target:      <authorized sprint integration branch, or main for approved standal
 Base:        <origin/target SHA at claim>
 Scope:       Preserve guard/stock evidence, account for curve uncertainty in wall/depth/clearance and audit all other contour strategies, no V-carve algorithm rewrite.
 Owns:        V-carve/inlay strategy leaves, arc guard and other audited consumers where required, shared math only by serialized claim, analytical fixtures/tests. Overlap with open PRs: verify at claim.
-Depends on:  CV3a/b and reviewed accuracy contract; parallel with CV3c only if files/contracts disjoint. First, on the unchanged parent, measure the curved V-carve baseline that CV0 left owed and have its ≥ 25 % threshold approved ([CV0 record](../devlog/sprint-native-curves/cv0.md#still-owed-by-cv0)).
+Depends on:  CV3a/b and reviewed accuracy contract; parallel with CV3c only if files/contracts disjoint. First, on the unchanged parent, measure the curved V-carve baseline that CV0 left owed and have its ≥ 25 % threshold approved ([CV0 record](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-native-curves/cv0.md#still-owed-by-cv0)).
 Plan:        docs/plans/native-curves-work.md#cv3d--v-carveinlay-and-remaining-contour-consumers
 Acceptance:  Curved V-carve width/depth/wall improvement and floor coverage, inlay/plug gap, narrow/concave cases, independent replay/clamps/stock safety, guards and goldens; explicit refusal case.
 Verify:      shared contract
@@ -189,5 +189,5 @@ Verify:      integration
 Evidence:    <commands, exact SHA, outputs, skips, accuracy and golden diff at completion>
 ```
 
-CV4b also fixes the known items CV3d recorded (the maintainer, 19 December; [recorded decisions](native-curves.md#recorded-decisions), [CV3d record](../devlog/sprint-native-curves/cv3d.md#known-items)): some V-carve rows with a flat depth, native rows with a 150° V-bit in inch, and rows with a tipped V-bit leave their walls past 0.02 mm. CV4b brought them within the job accuracy, and `tests/curve_vcarve.rs` holds every row to 0.02 mm ([CV4b record](../devlog/sprint-native-curves/cv4b.md#v-carve-known-items)). The closeout review ([CV4b review record](../devlog/sprint-native-curves/cv4b-review.md)) found every accuracy threshold held and legacy output unchanged, but blocked the import default switch: Clean up drawing did not join curve shapes. The maintainer chose (21 December) to have Clean up join curve shapes and then switch; the last CV4b package did both, with imported circles made native and the SVG reader's bound on cubics replaced by each cubic's own ([review record](../devlog/sprint-native-curves/cv4b-review.md#import-default-blocked)).
+CV4b also fixes the known items CV3d recorded (the maintainer, 19 December; [recorded decisions](native-curves.md#recorded-decisions), [CV3d record](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-native-curves/cv3d.md#known-items)): some V-carve rows with a flat depth, native rows with a 150° V-bit in inch, and rows with a tipped V-bit leave their walls past 0.02 mm. CV4b brought them within the job accuracy, and `tests/curve_vcarve.rs` holds every row to 0.02 mm ([CV4b record](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-native-curves/cv4b.md#v-carve-known-items)). The closeout review ([CV4b review record](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-native-curves/cv4b-review.md)) found every accuracy threshold held and legacy output unchanged, but blocked the import default switch: Clean up drawing did not join curve shapes. The maintainer chose (21 December) to have Clean up join curve shapes and then switch; the last CV4b package did both, with imported circles made native and the SVG reader's bound on cubics replaced by each cubic's own ([review record](https://github.com/JelmerV/PatioCNC/blob/01a5ea807eddd4b05d5a471d344f3b2041995732/docs/devlog/sprint-native-curves/cv4b-review.md#import-default-blocked)).
 

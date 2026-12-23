@@ -77,6 +77,27 @@ test('a crescent is carved, a fuller Moon inlaid, and wrong input is explained',
   assert.match(svg(chart({ caption: 'A & B <3' })), /A &amp; B &lt;3/);
   assert.equal(new Set(project(chart({ pins: 'none' })).data.tools.map(t => t.id)).size, 3);
   for (const [bad, message] of [[{ lat: 91 }, /Latitude/], [{ lon: '' }, /Longitude/], [{ zone: 'Mars/Base' }, /time zone/], [{ date: '2026-02-30' }, /There is no/],
-    [{ date: '1492-10-12' }, /1900/], [{ size: 50 }, /Diameter/], [{ pins: '7' }, /Pins/]]) assert.throws(() => chart(bad), message);
+    [{ date: '1492-10-12' }, /1900/], [{ zone: '+99:00' }, /time zone/], [{ time: '21:00xyz' }, /Give the date/], [{ pins: 'toString' }, /Pins/], [{ size: 50 }, /Diameter/], [{ pins: '7' }, /Pins/]]) assert.throws(() => chart(bad), message);
   assert.ok(DIMPLES.every((d, i) => !i || d.dia < DIMPLES[i - 1].dia));
+});
+
+test('what is left off the board is said', () => {
+  // the great conjunction: Saturn stood a tenth of a degree from Jupiter
+  const b = chart({ date: '2020-12-21', time: '17:30' });
+  assert.ok(b.planets.some(p => p.name === 'Jupiter') && !b.planets.some(p => p.name === 'Saturn'));
+  assert.ok(b.notes.some(n => /No room for Saturn/.test(n)), b.notes.join(' '));
+  assert.match(project(b).data.notes, /No room for Saturn/);
+  assert.ok(!chart().notes.some(n => /No room/.test(n)));
+  // letters the font does not have: named, and no empty text in the project
+  const kanji = chart({ title: '星空 TOKYO', caption: '東京' });
+  assert.ok(kanji.notes.some(n => /no 星 空 東 京,/.test(n)), kanji.notes.join(' '));
+  assert.deepEqual(kanji.texts.slice(4).map(t => t.content.trim()), ['TOKYO']);
+  assert.ok(kanji.texts.every(t => t.loops.length));
+  // an accent typed as a character of its own is the same letter
+  assert.equal(chart({ title: 'Cafe\u0301' }).texts[4].content, 'CAFÉ');
+});
+
+test('the last evening the form allows works in every zone', () => {
+  assert.equal(chart({ date: '2050-12-31', time: '23:00', zone: 'America/New_York' }).options.when.getUTCFullYear(), 2051);
+  assert.throws(() => chart({ date: '2051-01-01', time: '01:00', zone: 'Asia/Tokyo' }), /1900/);
 });

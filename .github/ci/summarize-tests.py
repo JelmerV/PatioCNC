@@ -1,11 +1,12 @@
 """Summarize the workspace tests for the run summary, and fail when the results cannot be trusted.
 
-    summarize-tests.py --junit target/nextest/ci/junit.xml [--doc-log doc-tests.log]
+    summarize-tests.py --junit target/nextest/ci/junit.xml [--junit ...] [--doc-log doc-tests.log] [--title TEXT]
 
-The JUnit file (nextest's) gives the counts per crate and the slowest tests; the doc-test log (Cargo's output) gives
-the doc-test counts. The summary goes to stdout. The exit status is 1 when a given file is missing, a JUnit file does
-not parse or holds no test case, a doc-test log has no "test result:" line, or any test failed, so a run whose
-results went missing cannot pass with an empty summary. Tested by test_ci_scripts.py.
+The JUnit files (nextest's, one per test job) give the counts per crate and the slowest tests; the doc-test log (Cargo's
+output) gives the doc-test counts. The summary goes to stdout. The exit status is 1 when a given file is missing, a JUnit
+file does not parse or holds no test case, a doc-test log has no "test result:" line, any test failed, or two JUnit files
+list the same test (the test jobs' filters overlap), so a run whose results went missing cannot pass with an empty
+summary. Tested by test_ci_scripts.py.
 """
 
 import argparse
@@ -21,8 +22,8 @@ DOC_RESULT = re.compile(
 )
 
 
-def read_junit(path, counts, times, problems):
-    """Add a nextest JUnit file's test cases to counts (Core or GUI) and times."""
+def read_junit(path, counts, times, problems, seen):
+    """Add a nextest JUnit file's test cases to counts (Core or GUI) and times; seen maps each test to its file."""
     try:
         root = ET.parse(path).getroot()
     except (ET.ParseError, OSError) as error:
@@ -34,6 +35,9 @@ def read_junit(path, counts, times, problems):
         totals = counts["GUI" if name.startswith("patiocnc-gui") else "Core"]
         for case in suite.iter("testcase"):
             cases += 1
+            other = seen.setdefault((name, case.get("name", "")), path)
+            if other != path:
+                problems.append(f"`{name}` `{case.get('name', '')}` ran twice: in `{other}` and in `{path}`")
             seconds = float(case.get("time") or 0)
             if case.find("skipped") is not None:
                 totals[2] += 1
@@ -63,15 +67,16 @@ def read_doc_log(path, counts, problems):
         problems.append(f"`{path}` has no `test result:` line: the doc tests did not build or did not run")
 
 
-def summarize(junit, doc_logs, environ):
+def summarize(junit, doc_logs, environ, title="Workspace checks"):
     """The summary's Markdown and whether the results can be trusted (files there, readable, no failure)."""
     # Suite: [passed, failed, skipped, seconds]
     counts = {"Core": [0, 0, 0, 0.0], "GUI": [0, 0, 0, 0.0], "Doc tests": [0, 0, 0, 0.0]}
     times = []
     problems = []
+    seen = {}
     for path in junit:
         if Path(path).is_file():
-            read_junit(path, counts, times, problems)
+            read_junit(path, counts, times, problems, seen)
         else:
             problems.append(f"`{path}` is missing: the tests did not run to the end (see the job log)")
     for path in doc_logs:
@@ -80,7 +85,7 @@ def summarize(junit, doc_logs, environ):
         else:
             problems.append(f"`{path}` is missing: the doc tests did not run (see the job log)")
 
-    out = ["## Workspace checks\n"]
+    out = [f"## {title}\n"]
     for label, variable in (("Workspace tests", "TESTS_OUTCOME"), ("Doc tests", "DOCTESTS_OUTCOME")):
         if outcome := environ.get(variable):
             out.append(f"- {label} — **{outcome}**")
@@ -117,8 +122,9 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--junit", action="append", default=[], required=True, help="nextest JUnit file (repeatable)")
     parser.add_argument("--doc-log", action="append", default=[], help="Cargo log of the doc tests (repeatable)")
+    parser.add_argument("--title", default="Workspace checks", help="heading of the summary")
     args = parser.parse_args(argv)
-    text, ok = summarize(args.junit, args.doc_log, os.environ)
+    text, ok = summarize(args.junit, args.doc_log, os.environ, args.title)
     sys.stdout.write(text)
     if not ok:
         print("::error::test results are missing, unreadable or failing; see the run summary", file=sys.stderr)

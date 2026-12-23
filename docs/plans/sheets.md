@@ -2,7 +2,7 @@
 
 Nothing here is implemented. The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
 OrcaSlicer has several build plates, without getting in the way of a simple job, and as the base for nesting over sheets.
-[MSD1 to MSD9](#decisions-for-the-maintainer) wait for approval.
+The maintainer approved [MSD1 to MSD9](#decisions) the same day, each as recommended.
 
 A project gets a list of sheets that lie side by side in the one drawing. **A shape is cut from the sheet it lies on.** Each
 sheet has its own size, thickness, material, zero and program. Operations stay one list for the whole job: they follow the
@@ -181,9 +181,11 @@ keeps `cabinet.nc`. The CLI gets `--sheet N`; the JSON report gets the sheets an
   It runs in the background and can be cancelled. The preview shows the new sheets before *Apply*, which is one undo step, with "3 sheets, 74 % used, 2 parts did not fit".
 - **Later (NS3).** Try several orders within a time limit and keep the one with the fewest sheets, then the largest free rest. Measured against NS1 on fixed sets first.
 
-## Decisions for the maintainer
+## Decisions
 
-| | Decision | Recommendation | Rejected |
+All nine were approved as recommended by the maintainer on 23 December 2026.
+
+| | Decision | Approved | Rejected |
 |---|---|---|---|
 | MSD1 | Where the sheets are | **Side by side in one drawing** | A tab per sheet: parts cannot be dragged across, and linked copies are harder to follow |
 | MSD2 | What puts a shape on a sheet | **Where it lies**, never stored | A stored sheet per shape: see [contract 2](#2-which-sheet-a-shape-is-on) |

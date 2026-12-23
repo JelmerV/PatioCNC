@@ -39,7 +39,7 @@ Fit joints J1–J5 (detection, adjustment, the generator and its record, the too
 
 [Skip an operation](docs/plans/skip-operation.md) (SK1 to SK3) is planned: a switch per operation that keeps it in the project and leaves it out of the program, separate from the eye. Its decisions SD1 to SD7 are approved (23 December 2026). SK1 starts after the layers sprint has merged, in turn with the drill head's DH1 and DH2.
 
-[Several sheets in one project](docs/plans/sheets.md) (MS1 to MS6, then nesting over sheets, NS1 and NS2) is proposed: sheets side by side in one drawing, a shape cut from the sheet it lies on, a program per sheet; the inlay's separate blank becomes a sheet. Its decisions MSD1 to MSD9 wait for the maintainer, and MS1 waits for the layers sprint, SK2 and DH2.
+[Several sheets in one project](docs/plans/sheets.md) (MS1 to MS6, then nesting over sheets, NS1 and NS2) is planned: sheets side by side in one drawing, a shape cut from the sheet it lies on, a program per sheet; the inlay's separate blank becomes a sheet. Its decisions MSD1 to MSD9 are approved (23 December 2026). MS1 starts after the layers sprint, SK2 and DH2 have merged.
 
 **Future design direction (not scheduled):** [parametric sketches, driving dimensions and constraints](docs/plans/product.md#future-parametric-design-not-scheduled) follow native curves as a separate proposal; no constraint solver or parametric feature model in CV0–CV4.
 

@@ -55,6 +55,7 @@ impl App {
                                     SampleShapedRelief,
                                     SampleDiamondSign,
                                     SampleOval,
+                                    SampleFlutedColumn,
                                 ][..],
                             ),
                         ] {

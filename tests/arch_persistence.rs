@@ -157,6 +157,7 @@ fn every_sample_project_round_trips_and_saves_idempotently() {
             sample::Kind::Relief,
             sample::Kind::ShapedRelief,
             sample::Kind::Oval,
+            sample::Kind::FlutedColumn,
         ] {
             let mut f = shapes::blank_project();
             sample::fill_kind(&mut f.data, inches, kind).unwrap();

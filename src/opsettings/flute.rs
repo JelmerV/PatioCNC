@@ -13,8 +13,12 @@ pub struct FluteSettings {
     pub tool: Tool,
     /// What the machine's limits held of those custom feeds and speeds, as words; empty when nothing was held.
     pub held: String,
-    /// The profile and pattern (the default flute when none is set).
+    /// The profile and pattern (the default flute when none is set), without the ids of its flipped paths.
     pub flute: Flute,
+    /// The flipped paths ([`Flute::flip`]) as places among the shapes the operation cuts, rising; empty when both ends of its profile
+    /// are the same.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub flipped: Vec<usize>,
     /// The deepest point of the profile: the depth, or a ramp's start when that is deeper, mm.
     pub deepest: f64,
     /// The depth per pass asked for: the operation's when positive, else the tool's, mm.
@@ -51,7 +55,13 @@ pub(super) fn resolve(
     if !(t.dia > 0.0 && t.pd > 0.0 && t.feed > 0.0 && t.plunge > 0.0) {
         return Err(vec![Diag::CutValues]);
     }
-    let flute = p.flute.clone().unwrap_or_default();
+    let mut flute = p.flute.clone().unwrap_or_default();
+    // places, never ids: giving a shape another id must not make a cached operation out of date
+    let mut flipped = std::mem::take(&mut flute.turned);
+    flute.flip.clear();
+    if !flute.has_ends() {
+        flipped.clear();
+    }
     let deepest = max_depth(&flute, common.depth);
     let z0 = if common.air { air_lift(deepest) } else { 0.0 };
     Ok(FluteSettings {
@@ -59,6 +69,7 @@ pub(super) fn resolve(
         tool,
         held,
         flute,
+        flipped,
         deepest,
         z0,
         safe_z: env.safe + z0,
@@ -93,6 +104,7 @@ mod tests {
                 tool: tool("ball"),
                 held: String::new(),
                 flute: Flute::default(),
+                flipped: vec![],
                 deepest: 3.0,
                 pass: 1.5,
                 z0: 0.0,
@@ -109,6 +121,15 @@ mod tests {
             },
             ..Flute::default()
         });
+        // flips: the places the cutting projection found, and none of the ids
+        let f = p.flute.as_mut().unwrap();
+        (f.flip, f.turned) = (vec![crate::ids::ObjectId::from_wire(7)], vec![1, 3]);
+        let s = flute_of(&p, &e);
+        assert_eq!((&s.flute.flip, &s.flute.turned), (&vec![], &vec![]));
+        assert_eq!(s.flipped, [1, 3]);
+        let mut same_ends = p.clone();
+        same_ends.flute.as_mut().unwrap().profile = Profile::Constant;
+        assert!(flute_of(&same_ends, &e).flipped.is_empty());
         p.air = true;
         p.pass_depth = Some(0.4);
         let s = flute_of(&p, &env(2.0));

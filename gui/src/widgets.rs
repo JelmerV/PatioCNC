@@ -5,7 +5,7 @@ use eframe::egui::{
     text::{CCursor, CCursorRange},
     Align, Response, Sense, Ui,
 };
-pub use number::{fit_text, num_whole, ARROW_W, TEXT_PAD};
+pub use number::num_whole;
 
 pub(crate) fn fmt_val(v: f64, dec: usize) -> String {
     let s = format!("{:.*}", dec, v);
@@ -94,18 +94,23 @@ pub fn set_inch_precision(decimals: usize, denom: u32) {
         std::sync::atomic::Ordering::Relaxed,
     );
 }
-/// How many decimals a typical length field shows in millimetres (Preferences, Units: 0 to 2, 2 unless changed). A field that shows more
+/// How many decimals a typical length field shows in millimetres (Preferences, Units: 0 to 3, 2 unless changed). A field that shows more
 /// or fewer than the typical two keeps the difference. Only what is shown: the value keeps what was typed.
 static MM_DECIMALS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(2);
+/// The most decimals that can be chosen for millimetres.
+pub const MAX_MM_DECIMALS: usize = 3;
 pub fn set_mm_decimals(decimals: usize) {
-    MM_DECIMALS.store(decimals.min(2), std::sync::atomic::Ordering::Relaxed);
+    MM_DECIMALS.store(
+        decimals.min(MAX_MM_DECIMALS),
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 /// The decimals shown in mm by a field made for `dec` of them.
 pub fn mm_decimals(dec: usize) -> usize {
     mm_decimals_for(MM_DECIMALS.load(std::sync::atomic::Ordering::Relaxed), dec)
 }
 fn mm_decimals_for(setting: usize, dec: usize) -> usize {
-    (setting.min(2) as i64 + dec as i64 - 2).clamp(0, 5) as usize
+    (setting.min(MAX_MM_DECIMALS) as i64 + dec as i64 - 2).clamp(0, 5) as usize
 }
 /// The decimals a mm length field starts with when it is clicked to be typed in: never fewer than it was made for, so that a setting that
 /// shows less does not hide the value while it is edited.
@@ -224,10 +229,20 @@ pub fn num_kind(
     suffix: &str,
     kind: NumberKind,
 ) -> Response {
-    with_kind(ui, kind, |ui| num(ui, size, v, lo, hi, speed, dec, suffix))
+    let previous = kind_begin(ui, kind);
+    let r = num(ui, size, v, lo, hi, speed, dec, suffix);
+    kind_end(ui, previous);
+    r
 }
 /// Runs a number field with the step and typing hint of `kind`.
 pub fn with_kind<R>(ui: &mut Ui, kind: NumberKind, field: impl FnOnce(&mut Ui) -> R) -> R {
+    let previous = kind_begin(ui, kind);
+    let response = field(ui);
+    kind_end(ui, previous);
+    response
+}
+/// The number fields from here to [`kind_end`] have the step and typing hint of `kind`; returns the step they replace.
+fn kind_begin(ui: &mut Ui, kind: NumberKind) -> Option<f64> {
     let steps = number_steps(ui);
     let step = match kind {
         NumberKind::Angle => steps[1],
@@ -247,16 +262,18 @@ pub fn with_kind<R>(ui: &mut Ui, kind: NumberKind, field: impl FnOnce(&mut Ui) -
         NumberKind::Feed(_) => patiocnc_core::i18n::tr("Feed in the displayed speed unit"),
     };
     ui.data_mut(|d| d.insert_temp(hint_key, hint.to_string()));
-    let response = field(ui);
+    previous
+}
+fn kind_end(ui: &mut Ui, previous: Option<f64>) {
+    let key = egui::Id::unique("number_step_override");
     ui.data_mut(|d| {
-        d.remove::<String>(hint_key);
+        d.remove::<String>(egui::Id::unique("number_kind_hint"));
         if let Some(p) = previous {
             d.insert_temp(key, p);
         } else {
             d.remove::<f64>(key);
         }
     });
-    response
 }
 fn stepped(v: f64, step: f64, direction: f64, lo: f64, hi: f64) -> f64 {
     // Remove binary arithmetic noise without snapping an intentionally typed fractional value to a grid.
@@ -315,10 +332,9 @@ pub fn len(
         );
     }
     let mut x = *v / k;
-    // inch values are longer (more decimals, fractions): a little more room than the same field in mm
     let r = num_with(
         ui,
-        [size[0] + INCH_EXTRA_W, size[1]],
+        size,
         &mut x,
         lo / k,
         hi / k,
@@ -407,13 +423,11 @@ fn parse_plain(text: &str) -> Option<f64> {
     Some(if neg { -v } else { v })
 }
 
-/// How much wider a length field is in inches than in mm.
-pub const INCH_EXTRA_W: f32 = 8.0;
-
-/// Width of a number field in the dialogs.
+/// The least width of a number field in the dialogs, at the default font size.
 pub const FIELD_W: f32 = 70.0;
 
-/// A right-aligned numeric field: click to type, or use its up/down step arrows.
+/// A right-aligned numeric field: click to type, or use its up/down step arrows. `size` is the least size, at the default
+/// font size: the field is wider when the numbers it may show need it ([`number::need`]), never its text smaller.
 /// `speed` is retained for call compatibility; `dec` is the maximum decimals shown.
 #[allow(clippy::too_many_arguments)] // Standard numeric widget signature matching widgets::num_with
 #[track_caller]
@@ -445,11 +459,21 @@ pub fn num_with(
     suffix: &str,
     unit_mm: Option<f64>,
 ) -> Response {
-    num_impl(ui, size, v, lo, hi, dec, suffix, unit_mm, false)
+    // the sizes callers give are for the default font size; larger text gets a wider and taller box
+    let k = crate::theme::text_scale(ui.ctx());
+    num_impl(
+        ui,
+        [size[0] * k, size[1] * k],
+        v,
+        lo,
+        hi,
+        dec,
+        suffix,
+        unit_mm,
+    )
 }
 
-/// The number field. `whole`: `size` is in points as given and the value is drawn whole, at the field's font and every decimal
-/// (`number::whole`); otherwise `size` is for the default font size and the text shrinks to fit (`number::fit_text`).
+/// The number field, at least `size` points.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn num_impl(
@@ -461,34 +485,17 @@ fn num_impl(
     dec: usize,
     suffix: &str,
     unit_mm: Option<f64>,
-    whole: bool,
 ) -> Response {
-    #[cfg(test)]
-    numlog::push(
-        ui,
-        std::panic::Location::caller(),
-        size[0],
-        hi,
-        dec,
-        unit_mm,
-        suffix,
-    );
     // while the field is being typed in, the box under the text is not a stop for the Tab key (the text is), so Shift+Tab goes to the field
     // before and not to this field's own box
     let typing = ui
         .data(|d| d.get_temp::<String>(ui.next_auto_id().with("edit")))
         .is_some();
     let sense = if typing { Sense::CLICK } else { Sense::click() };
-    // the widths callers give are for the default font size; larger text gets a wider and taller box
-    let k = if whole {
-        1.0
-    } else {
-        crate::theme::text_scale(ui.ctx())
-    };
-    let box_size = egui::vec2(size[0] * k, size[1] * k);
-    let (rect, mut resp) = ui.allocate_exact_size(box_size, sense);
-    let id = resp.id;
     let frac = unit_mm.is_some_and(|k| k > 25.0) && fractions(ui);
+    let width = number::need(ui, *v, (lo, hi), dec, frac, suffix).max(size[0]);
+    let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(width, size[1]), sense);
+    let id = resp.id;
     let edit_id = id.with("edit");
     let mut editing: Option<String> = ui.data(|d| d.get_temp(edit_id));
     let unit_hint = if let Some(k) = unit_mm {
@@ -741,12 +748,7 @@ fn num_impl(
                 .max_rect(text_rect)
                 .layout(egui::Layout::left_to_right(Align::Center)),
         );
-        let edit_font = if whole {
-            egui::TextStyle::Button
-        } else {
-            egui::TextStyle::Small
-        }
-        .resolve(ui.style());
+        let edit_font = egui::TextStyle::Button.resolve(ui.style());
         let out = crate::theme::components::field(
             &mut child,
             egui::TextEdit::singleline(&mut text)
@@ -858,43 +860,33 @@ fn num_impl(
         .visuals()
         .override_text_color
         .unwrap_or(vis.fg_stroke.color);
-    let room = (text_rect.width() - 2.0 * number::TEXT_PAD).max(8.0);
-    let (text, g) = if whole {
-        number::whole(ui, &font, col, number::text(*v, dec, frac) + suffix)
-    } else {
-        fit_text(
-            ui,
-            &font,
-            col,
-            room,
-            |d| {
-                format!(
-                    "{}{}",
-                    if frac && d == dec {
-                        fmt_inch(*v, d, true)
-                    } else {
-                        fmt_val(*v, d)
-                    },
-                    suffix
-                )
-            },
-            dec,
-            if unit_mm.is_some_and(|k| k > 25.0) {
-                3.min(dec)
-            } else {
-                0
-            },
-        )
-    };
+    let g = ui
+        .painter()
+        .layout_no_wrap(number::text(*v, dec, frac) + suffix, font, col);
     let at = egui::pos2(
         text_rect.max.x - number::TEXT_PAD - g.size().x,
         rect.center().y - g.size().y / 2.0,
     );
     let painter = ui.painter().with_clip_rect(rect);
     #[cfg(test)]
-    number::drawn::push(ui.ctx(), rect, text_rect, painter.clip_rect(), &g, at);
+    number::drawn::push(
+        ui.ctx(),
+        rect,
+        text_rect,
+        painter.clip_rect(),
+        &g,
+        at,
+        std::panic::Location::caller(),
+        number::drawn::Made {
+            lo,
+            hi,
+            dec,
+            unit_mm,
+            frac,
+            whole: number::text(*v, dec, frac) + suffix,
+        },
+    );
     painter.galley(at, g, col);
-    let _ = text;
     resp
 }
 
@@ -1130,14 +1122,15 @@ fn pending_id() -> egui::Id {
     egui::Id::unique("label_waiting_for_its_field")
 }
 
-/// A right-aligned label for a row of a form; the field that follows (and gets its help through [`Tip::tip`]) shares that help with it.
+/// A right-aligned label for a row of a form, at least `w` wide: a longer one widens its column, never runs out over what is
+/// left of it. The field that follows (and gets its help through [`Tip::tip`]) shares that help with it.
 pub fn label_cell(ui: &mut Ui, w: f32, text: impl Into<String>) -> Response {
     let text: String = text.into();
     let font = egui::TextStyle::Body.resolve(ui.style());
     let g = ui
         .painter()
         .layout_no_wrap(text.clone(), font, ui.visuals().text_color());
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 22.0), Sense::hover());
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w.max(g.size().x), 22.0), Sense::hover());
     ui.painter().galley(
         egui::pos2(rect.max.x - g.size().x, rect.center().y - g.size().y / 2.0),
         g,
@@ -1246,66 +1239,6 @@ pub fn tip_rect(
     r.on_hover_text(text)
 }
 
-/// What the survey of number fields needs: where each field is made, how wide it is and how much room its longest likely text needs
-/// (in the decimals the field shows and, for inches, as a fraction).
-#[cfg(test)]
-pub mod numlog {
-    use super::*;
-    #[derive(Clone, Debug)]
-    pub struct Entry {
-        pub at: String,
-        pub width: f32,
-        pub need_dec: f32,
-        pub need_frac: Option<f32>,
-        pub inches: bool,
-        pub hi: f64,
-        pub suffix: String,
-    }
-    fn id() -> egui::Id {
-        egui::Id::unique("num_log_for_tests")
-    }
-    pub fn push(
-        ui: &Ui,
-        at: &std::panic::Location,
-        width: f32,
-        hi: f64,
-        dec: usize,
-        unit_mm: Option<f64>,
-        suffix: &str,
-    ) {
-        let inch = unit_mm.is_some_and(|k| k > 25.0);
-        let digits = |x: f64| (x.abs().max(1.0).log10().floor() as usize) + 1;
-        let ndig = digits(hi).min(if inch { 2 } else { 3 });
-        let int: f64 = (0..ndig).map(|i| 9.0 * 10f64.powi(i as i32)).sum();
-        let v = int + 0.87654321;
-        let font = egui::TextStyle::Button.resolve(ui.style());
-        let w = |t: String| {
-            ui.painter()
-                .layout_no_wrap(t, font.clone(), egui::Color32::WHITE)
-                .size()
-                .x
-                + 14.0
-        };
-        let need_dec = w(format!("{}{}", fmt_val(v, dec), suffix));
-        let need_frac = inch.then(|| w(format!("{} 63/64{}", int, suffix)));
-        let e = Entry {
-            at: format!("{}:{}", at.file(), at.line()),
-            width,
-            need_dec,
-            need_frac,
-            inches: inch,
-            hi,
-            suffix: suffix.to_string(),
-        };
-        ui.ctx()
-            .data_mut(|d| d.get_temp_mut_or_default::<Vec<Entry>>(id()).push(e));
-    }
-    pub fn take(ctx: &egui::Context) -> Vec<Entry> {
-        ctx.data_mut(|d| d.remove_temp::<Vec<Entry>>(id()))
-            .unwrap_or_default()
-    }
-}
-
 /// What the tests need to know: every label, every control with help and which label got that help too.
 #[cfg(test)]
 pub mod tiplog {
@@ -1362,6 +1295,22 @@ mod unit_tests {
         });
     }
 
+    /// "Posto nel magazzino" in the Italian tool library stood across the divider and the tool list beside it.
+    #[test]
+    fn a_label_longer_than_its_column_stays_inside_its_cell() {
+        let ctx = egui::Context::default();
+        let out = crate::headless::run_ui(&ctx, Default::default(), |ui| {
+            let wide = label_cell(ui, 30.0, "A label longer than its column").rect;
+            let short = label_cell(ui, 200.0, "Short").rect;
+            assert!(wide.width() > 100.0 && short.width() == 200.0);
+        });
+        for s in &out.shapes {
+            if let egui::Shape::Text(t) = &s.shape {
+                assert!(t.pos.x >= 0.0, "{} at {}", t.galley.text(), t.pos.x);
+            }
+        }
+    }
+
     fn with_units<R>(inches: bool, f: impl FnOnce(&mut Ui) -> R) -> R {
         let ctx = egui::Context::default();
         let mut out = None;
@@ -1376,51 +1325,6 @@ mod unit_tests {
             });
         });
         out.unwrap()
-    }
-
-    /// Long numbers in inches (decimals with the two extra places, fractions above 1) and a larger scale must stay inside the field.
-    #[test]
-    fn long_inch_values_fit_the_field() {
-        for ppp in [1.0f32, 1.3, 2.0] {
-            let ctx = egui::Context::default();
-            let _ = crate::headless::run_ui(&ctx, Default::default(), |root| {
-                let ctx = &root.ctx().clone();
-                ctx.set_pixels_per_point(ppp);
-                egui::CentralPanel::default().show(root, |ui| {
-                    let font = egui::TextStyle::Button.resolve(ui.style());
-                    for w in [70.0f32, 54.0, 46.0] {
-                        let room = w - 14.0;
-                        for v in [10.1875, 123.456789, 3.0 / 7.0 * 25.0, 99.9999] {
-                            for frac in [false, true] {
-                                let (t, g) = fit_text(
-                                    ui,
-                                    &font,
-                                    egui::Color32::WHITE,
-                                    room,
-                                    |d| {
-                                        format!(
-                                            "{} in",
-                                            if frac && d == 4 {
-                                                fmt_inch(v, d, true)
-                                            } else {
-                                                fmt_val(v, d)
-                                            }
-                                        )
-                                    },
-                                    4,
-                                    3,
-                                );
-                                assert!(
-                                    g.size().x <= room + 0.5,
-                                    "{t:?} is {} wide in {room} (field {w}, scale {ppp})",
-                                    g.size().x
-                                );
-                            }
-                        }
-                    }
-                });
-            });
-        }
     }
 
     /// The smallest fraction is a setting; values are rounded to it for display only.
@@ -1486,16 +1390,25 @@ mod unit_tests {
             ),
             (0, 1, 2)
         );
-        // more than two is not offered (the narrow fields have no room for it)
-        assert_eq!((mm_decimals_for(3, 2), mm_decimals_for(9, 2)), (2, 2));
+        assert_eq!(
+            (
+                mm_decimals_for(3, 1),
+                mm_decimals_for(3, 2),
+                mm_decimals_for(3, 3)
+            ),
+            (2, 3, 4)
+        );
+        // more than three is not offered
+        assert_eq!(mm_decimals_for(9, 2), 3);
         // a field that shows fewer decimals still opens with the ones it was made for
         assert_eq!(
             (
                 mm_edit_decimals_for(0, 0),
                 mm_edit_decimals_for(1, 1),
-                mm_edit_decimals_for(2, 2)
+                mm_edit_decimals_for(2, 2),
+                mm_edit_decimals_for(3, 3)
             ),
-            (2, 2, 2)
+            (2, 2, 2, 3)
         );
     }
 

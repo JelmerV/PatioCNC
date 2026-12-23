@@ -21,6 +21,7 @@
 
 mod build;
 mod edit;
+mod intersect;
 mod lower;
 mod nodes;
 mod ops;
@@ -31,6 +32,9 @@ mod tests;
 
 pub use build::{Builder, NOISE_MM};
 pub use edit::{Handle, SegKind};
+pub use intersect::{
+    seg_crossings, Along, CrossError, CrossLimits, Crossing, Hit, Meet, HIT_TOL_MM, TANGENT_TOL,
+};
 pub use lower::{LowerError, LowerLimits, Lowered, QUANT_ERR_MM};
 pub use nodes::{Nearest, NodeHandle, SegType, SMOOTH_TOL};
 pub(crate) use ops::arc_cubic_rel_err;

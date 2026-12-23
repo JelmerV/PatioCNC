@@ -274,6 +274,7 @@ fn every_project() -> Vec<(String, ProjectData)> {
         Kind::ShapedRelief,
         Kind::Oval,
         Kind::DiamondSign,
+        Kind::FlutedColumn,
     ] {
         let mut f = shapes::blank_project();
         fill_kind(&mut f.data, false, k).unwrap();

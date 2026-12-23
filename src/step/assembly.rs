@@ -121,8 +121,8 @@ struct Structure<'a> {
     parts: Parts,
     representations: Vec<(Entity<'a>, Record<'a>)>,
     definitions: Vec<Entity<'a>>,
-    /// Representations of something else than a product: an occurrence, a detail of a shape, a check value.
-    details: Vec<Entity<'a>>,
+    /// Representations, each with what else than a product it shows, says or checks.
+    details: Vec<(Entity<'a>, Entity<'a>)>,
     /// Assembly and component, by their product definitions.
     used: Vec<(Entity<'a>, Entity<'a>)>,
     warnings: Vec<String>,
@@ -148,20 +148,25 @@ fn structure<'a>(t: &'a Table<'a>) -> Result<Structure<'a>, String> {
             "PROPERTY_DEFINITION_REPRESENTATION",
         ) {
             // the shape of a product; that of an occurrence or of a detail of a shape names no part
-            let (shape, by) = (r.entity(0)?, r.entity(1)?);
-            let of = match attributes(&shape, "PRODUCT_DEFINITION_SHAPE", "PROPERTY_DEFINITION") {
-                Some(shape) => Some(shape.entity(2)?).filter(is_definition),
-                None => None,
-            };
-            match of {
-                Some(of) => s.parts.join(of, by),
-                None => s.details.push(by),
+            let shape = r.entity(0)?;
+            if let Some(shape) =
+                attributes(&shape, "PRODUCT_DEFINITION_SHAPE", "PROPERTY_DEFINITION")
+            {
+                let (of, by) = (shape.entity(2)?, r.entity(1)?);
+                if definition(&of).is_some() {
+                    s.parts.join(of, by);
+                } else {
+                    s.details.push((by, of));
+                }
             }
-        } else if let Some(r) = e
-            .simple()
-            .filter(|r| r.name() == "PROPERTY_DEFINITION_REPRESENTATION")
-        {
-            s.details.extend(r.entity(1).ok());
+        } else if let Some(r) = e.record("PROPERTY_DEFINITION_REPRESENTATION") {
+            // what a check value or a remark is about; it has no say in what a part is
+            let about = |r: &Record<'a>| {
+                let d = r.entity(0).ok()?;
+                let d = d.simple().or_else(|| d.record("PROPERTY_DEFINITION"))?;
+                Some((r.entity(1).ok()?, d.entity(2).ok()?))
+            };
+            s.details.extend(about(&r));
         } else if let Some(r) = attributes(
             &e,
             "SHAPE_REPRESENTATION_RELATIONSHIP",
@@ -180,7 +185,7 @@ fn structure<'a>(t: &'a Table<'a>) -> Result<Structure<'a>, String> {
         ) {
             s.used.push((r.entity(3)?, r.entity(4)?));
             quantified |= e.is("QUANTIFIED_ASSEMBLY_COMPONENT_USAGE");
-        } else if is_definition(&e) {
+        } else if definition(&e).is_some() {
             s.definitions.push(e);
         } else if e.is("CARTESIAN_TRANSFORMATION_OPERATOR_3D") {
             scaled = true;
@@ -251,24 +256,58 @@ pub(super) fn read<'a>(t: &'a Table<'a>) -> Result<Assembly<'a>, String> {
         .map(|&(a, b)| (parts.of(a), parts.of(b)))
         .collect();
     let known: BTreeSet<(usize, usize)> = links.iter().copied().collect();
-    let placed: Vec<(usize, usize)> = placed
+    let mut placed: Vec<(usize, usize)> = placed
         .iter()
         .map(|&(a, b)| (parts.of(a), parts.of(b)))
         .collect();
     let products: BTreeSet<usize> = definitions.iter().map(|d| parts.of(*d)).collect();
-    // a detail that nothing uses shows its parts once more, it does not add to them
-    let mut details: BTreeSet<usize> = details.iter().map(|d| parts.of(*d)).collect();
-    for p in products.iter().chain(placed.iter().map(|(_, b)| b)) {
-        details.remove(p);
+    // What places parts, and is no product and part of none, may be an assembly without a name, or show again what is there.
+    // The file has to say so for the second.
+    let within: BTreeSet<usize> = placed.iter().map(|l| l.1).collect();
+    let loose: BTreeSet<usize> = placed
+        .iter()
+        .map(|l| l.0)
+        .filter(|p| !products.contains(p) && !within.contains(p))
+        .collect();
+    let mut shown = BTreeSet::new();
+    let mut seen: HashMap<usize, bool> = HashMap::new();
+    for (by, of) in details {
+        let by = parts.of(by);
+        if loose.contains(&by) && *seen.entry(of.place()).or_insert_with(|| is_detail(&of)) {
+            shown.insert(by);
+        }
     }
-    links.extend(
-        placed
+    // a mapped item beside an occurrence of the same part places that occurrence
+    placed.retain(|l| !known.contains(l));
+    if !products.is_empty()
+        && placed
             .iter()
-            // a mapped item beside an occurrence of the same part places that occurrence
-            .filter(|l| !known.contains(l) && !details.contains(&l.0)),
-    );
+            .any(|(a, b)| loose.contains(a) && !(shown.contains(a) && products.contains(b)))
+    {
+        warnings.push(
+            "the file places parts outside its named assemblies; the counts may be wrong".into(),
+        );
+    }
+    links.extend(placed.iter().filter(|l| !shown.contains(&l.0)));
     let counts = count(t, &links)?;
     let names = names(&mut parts, &definitions, &representations)?;
+    let shaped: BTreeSet<usize> = representations
+        .iter()
+        .map(|(e, _)| parts.of(*e))
+        .chain(links.iter().map(|l| l.0))
+        .collect();
+    let bare: BTreeSet<usize> = used
+        .iter()
+        .map(|(_, b)| parts.of(*b))
+        .filter(|p| !shaped.contains(p))
+        .collect();
+    if let Some(&p) = bare.first() {
+        warnings.push(format!(
+            "{} of the assembly's parts have no shape in this file, the first is {}",
+            bare.len(),
+            name_of(&names, p)
+        ));
+    }
 
     // a part with exact solids needs nothing else; one without is listed with what it has
     let with_solids: BTreeSet<usize> = held
@@ -368,12 +407,22 @@ fn units(
 
 const UNNAMED: &str = "unnamed part";
 
-fn is_definition(e: &Entity) -> bool {
-    e.simple().is_some_and(|r| {
-        matches!(
-            r.name(),
-            "PRODUCT_DEFINITION" | "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS"
-        )
+/// The attributes of the definition of a product.
+fn definition<'a>(e: &Entity<'a>) -> Option<Record<'a>> {
+    e.record("PRODUCT_DEFINITION").or_else(|| {
+        e.simple()
+            .filter(|r| r.name() == "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS")
+    })
+}
+
+/// An occurrence of a part or a detail of its shape: what is shown of it is there already.
+fn is_detail(e: &Entity) -> bool {
+    e.records().any(|r| {
+        let n = r.name();
+        n.contains("SHAPE_ASPECT")
+            || n.starts_with("DATUM")
+            || n.ends_with("USAGE_OCCURRENCE")
+            || n == "PRODUCT_DEFINITION_RELATIONSHIP"
     })
 }
 
@@ -442,7 +491,7 @@ fn names<'a>(
             continue;
         }
         // definition → version → product, which has a number and a name
-        let Some(d) = d.simple() else {
+        let Some(d) = definition(d) else {
             continue;
         };
         let Some(version) = d.entity(2)?.simple() else {

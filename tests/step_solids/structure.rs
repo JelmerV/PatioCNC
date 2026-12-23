@@ -1,8 +1,7 @@
-//! Units, names, counts and limits, in files that `build.rs` writes.
+//! Units, names and counts, in files that `build.rs` writes.
 use super::build::*;
 use super::*;
 use std::fmt::Write;
-use std::time::Instant;
 
 #[test]
 fn units_are_found_or_the_file_is_refused() {
@@ -201,6 +200,97 @@ fn a_detail_that_shows_a_part_by_a_mapped_item_is_not_one_more() {
     );
 }
 
+/// The counts of A and B with `more` in the file, and its warnings.
+fn counts(whole: &str, more: &str) -> (Vec<(String, u32)>, Vec<String>) {
+    let s = whole.replace("\nENDSEC;END-ISO", &format!("\n{more}\nENDSEC;END-ISO"));
+    let s = solids(&s).unwrap();
+    (
+        s.solids.into_iter().map(|s| (s.name, s.count)).collect(),
+        s.warnings,
+    )
+}
+
+#[test]
+fn a_count_is_right_or_comes_with_a_warning() {
+    // #55 holds A three times
+    let map = "#58=CARTESIAN_POINT('',(0.,0.,0.));#59=AXIS2_PLACEMENT_3D('',#58,$,$);#51=REPRESENTATION_MAP(#59,#10000);\
+               #52=MAPPED_ITEM('',#51,#59);#53=MAPPED_ITEM('',#51,#59);#54=MAPPED_ITEM('',#51,#59);#55=SHAPE_REPRESENTATION('',(#52,#53,#54),#1);";
+    let c = product(300, "C", 55);
+    let plain = "#300=PRODUCT_DEFINITION('design','',#301,$);";
+    assert!(c.contains(plain));
+    let aspect = |rep: &str| {
+        format!("#90=SHAPE_ASPECT('','',#10004,.T.);#91=PRODUCT_DEFINITION_SHAPE('','',#90);#92=SHAPE_DEFINITION_REPRESENTATION(#91,{rep});")
+    };
+    let check = |of: &str| {
+        format!("#80=PROPERTY_DEFINITION('geometric validation property','',{of});#81=PROPERTY_DEFINITION_REPRESENTATION(#80,#55);")
+    };
+    let whole = parts(&[square(), square()]);
+    let three = named(&[("A", 3), ("B", 1)]);
+    for more in [
+        c.clone(),
+        c.replace(plain, "#300=(PRODUCT_DEFINITION('design','',#301,$)PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS(()));"),
+        c.replace(plain, "#300=(CHARACTERIZED_OBJECT('','')PRODUCT_DEFINITION('design','',#301,$));"),
+        c.replace(plain, "#300=PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS('design','',#301,$,());"),
+        // the shape of C has a check value, or shows a detail of A as well
+        format!("{c}{}", check("#300")),
+        format!("{c}{}", aspect("#55")),
+    ] {
+        assert_eq!(counts(&whole, &format!("{map}{more}")), (three.clone(), vec![]), "{more}");
+    }
+    // it belongs to nothing the file names
+    let open = "the file places parts outside its named assemblies; the counts may be wrong";
+    for more in [
+        String::new(),
+        check("#20001"),
+        c.replace(
+            "SHAPE_DEFINITION_REPRESENTATION",
+            "PROPERTY_DEFINITION_REPRESENTATION",
+        ),
+    ] {
+        assert_eq!(
+            counts(&whole, &format!("{map}{more}")),
+            (three.clone(), vec![open.to_string()]),
+            "{more}"
+        );
+    }
+    // a detail shows it, and so shows A
+    let through = format!("#61=REPRESENTATION_MAP(#59,#55);#62=MAPPED_ITEM('',#61,#59);#63=SHAPE_REPRESENTATION('',(#62),#1);{}", aspect("#63"));
+    assert_eq!(counts(&whole, &format!("{map}{through}")).1, [open]);
+    let once = named(&[("A", 1), ("B", 1)]);
+    assert_eq!(
+        counts(&whole, &format!("{map}{}", aspect("#55"))),
+        (once, vec![])
+    );
+}
+
+#[test]
+fn an_occurrence_finds_its_part_however_the_definition_is_written() {
+    let used: String = (0..3)
+        .map(|i| format!("#5{i}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('{i}','','',#20001,#10001,$);"))
+        .collect();
+    let whole = parts(&[square(), square()]);
+    let plain = "#10001=PRODUCT_DEFINITION('design','',#10002,$);";
+    assert!(whole.contains(plain));
+    for d in [
+        plain,
+        "#10001=(PRODUCT_DEFINITION('design','',#10002,$)PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS(()));",
+        "#10001=(PRODUCT_DEFINITION('design','',#10002,$));",
+    ] {
+        let got = counts(&whole.replace(plain, d), &used);
+        assert_eq!(got, (named(&[("A", 3), ("B", 1)]), vec![]), "{d}");
+    }
+    // one of a kind this reader does not know is not lost without a word
+    let (got, warnings) = counts(
+        &whole.replace(plain, "#10001=PART_VIEW('design','',#10002,$);"),
+        &used,
+    );
+    assert_eq!(got[0].1, 1);
+    assert_eq!(
+        warnings,
+        ["1 of the assembly's parts have no shape in this file, the first is unnamed part"]
+    );
+}
+
 #[test]
 fn parts_that_are_placed_without_an_occurrence_give_a_warning() {
     let more = "#50=(REPRESENTATION_RELATIONSHIP('','',#10000,#20000)REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#51)SHAPE_REPRESENTATION_RELATIONSHIP());#51=ITEM_DEFINED_TRANSFORMATION('','',$,$);";
@@ -331,242 +421,4 @@ fn an_assembly_made_to_do_harm_is_refused() {
     let whole =
         parts(&[square()]).replace("\nENDSEC;END-ISO", &format!("\n{scaled}\nENDSEC;END-ISO"));
     assert!(solids(&whole).unwrap().warnings[0].contains("scale or mirror"));
-}
-
-/// Reads a file that is made to take long.
-fn timed(what: &str, s: &str) -> Result<Solids, String> {
-    let t = Instant::now();
-    let r = solids(s);
-    println!("{what}: {:?}", t.elapsed());
-    // these take up to 10 seconds in the test build; without a limit, minutes to days
-    assert!(t.elapsed().as_secs() < 60, "{what} took {:?}", t.elapsed());
-    r
-}
-
-/// Part A of `prism` as `n` solids that all have its one shell.
-fn copies(prism: Prism, n: usize, more: &str) -> String {
-    let (mut many, mut items) = (String::new(), String::new());
-    for i in 0..n {
-        write!(many, "#{}=MANIFOLD_SOLID_BREP('',#10101);", 2_000_000 + i).unwrap();
-        write!(items, ",#{}", 2_000_000 + i).unwrap();
-    }
-    parts(&[prism])
-        .replace("(#10100),#1)", &format!("(#10100{items}),#1)"))
-        .replace(
-            "\nENDSEC;END-ISO",
-            &format!("\n{many}{more}\nENDSEC;END-ISO"),
-        )
-}
-
-#[test]
-fn solids_that_share_one_large_curve_have_a_limit_together() {
-    // a zigzag of 20 000 points along X, at both heights
-    let zigzag = |z: f64, first: usize| {
-        let (mut points, mut refs) = (String::new(), vec![]);
-        for i in 0..20_000 {
-            let (id, x) = (first + i, i as f64 / 100.0);
-            write!(
-                points,
-                "#{id}=CARTESIAN_POINT('',({x:?},{}.,{z:?}));",
-                i % 2
-            )
-            .unwrap();
-            refs.push(format!("#{id}"));
-        }
-        (points, refs.join(","))
-    };
-    let (low, high) = (zigzag(0.0, 1_000_000), zigzag(T, 1_100_000));
-    let p = || {
-        Prism(vec![
-            side([0.0, 0.0], "$0=POLYLINE('',(@$z@));", true, true),
-            straight([199.99, 1.0], [0.0, 0.0]),
-        ])
-    };
-    let file = |n| {
-        copies(p(), n, &format!("{}{}", low.0, high.0))
-            .replace("@0.0@", &low.1)
-            .replace("@5.0@", &high.1)
-    };
-    let few = timed("three", &file(2)).unwrap();
-    assert_eq!(few.solids.len(), 3);
-    for s in &few.solids {
-        let longest = s
-            .body
-            .as_ref()
-            .unwrap()
-            .edges
-            .iter()
-            .map(|e| e.points.len())
-            .max();
-        assert_eq!(longest, Some(20_000));
-    }
-    let e = timed("many", &file(50_000)).unwrap_err();
-    assert_eq!(e, "the solids of this file are too large to read");
-}
-
-#[test]
-fn a_file_of_very_many_solids_is_read_or_refused_quickly() {
-    let s = timed("one shell", &copies(square(), 20_000, "")).unwrap();
-    assert_eq!(s.solids.len(), 20_001);
-    assert!(s.solids.iter().all(|s| s.body.is_ok()));
-    // one solid named a million times is one solid
-    let again = parts(&[square()]).replace(
-        "(#10100),#1)",
-        &format!("(#10100{}),#1)", ",#10100".repeat(1_000_000)),
-    );
-    let s = timed("one solid", &again).unwrap();
-    assert_eq!((s.solids.len(), s.solids[0].count), (1, 1));
-    let mut many = String::new();
-    for i in 0..100_001 {
-        write!(many, "#{i}=MANIFOLD_SOLID_BREP('',#9);").unwrap();
-    }
-    assert_eq!(
-        timed("solids", &file(&many)).unwrap_err(),
-        "the file has more than 100000 solids"
-    );
-}
-
-#[test]
-fn solids_that_are_refused_late_have_a_limit_together() {
-    // each one flattens the whole curve before its vertex turns out to lie off it, so nothing of it is ever kept
-    let mut points = String::new();
-    let mut refs = vec![];
-    for i in 0..20_000 {
-        write!(
-            points,
-            "#{}=CARTESIAN_POINT('',({:?},{}.,0.));",
-            1_000_000 + i,
-            i as f64 / 100.0,
-            i % 2
-        )
-        .unwrap();
-        refs.push(format!("#{}", 1_000_000 + i));
-    }
-    let p = Prism(vec![
-        side(
-            [50.0, 9.0],
-            &format!("$0=POLYLINE('',({}));", refs.join(",")),
-            true,
-            true,
-        ),
-        straight([199.99, 1.0], [50.0, 9.0]),
-    ]);
-    let e = timed("late", &copies(p, 50_000, &points)).unwrap_err();
-    assert_eq!(e, "the solids of this file are too large to read");
-}
-
-#[test]
-fn a_wide_unit_and_many_contexts_are_read_or_refused_quickly() {
-    let whole = parts(&[square()]);
-    let wide = format!("SI_UNIT({}.MILLI.,.METRE.)", "1,".repeat(1_000_000));
-    let e = timed(
-        "wide unit",
-        &whole.replace("SI_UNIT(.MILLI.,.METRE.)", &wide),
-    )
-    .unwrap_err();
-    assert_eq!(e, "#2 SI_UNIT: has 1000002 values, which no unit has");
-    // 20 000 contexts that each name 63 units, each unit 60 steps from the metre, all for one solid
-    let mut s = String::new();
-    for u in 0..63 {
-        for i in 0..60 {
-            let id = 100_000 + 1000 * u + 2 * i;
-            write!(
-                s,
-                "#{id}=(CONVERSION_BASED_UNIT('X',#{})LENGTH_UNIT());",
-                id + 1
-            )
-            .unwrap();
-            let next = if i == 59 { 2 } else { id + 2 };
-            write!(
-                s,
-                "#{}=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.),#{next});",
-                id + 1
-            )
-            .unwrap();
-        }
-    }
-    let units: Vec<String> = (0..63)
-        .map(|u| format!("#{}", 100_000 + 1000 * u))
-        .collect();
-    for i in 0..20_000 {
-        let id = 1_000_000 + 2 * i;
-        write!(
-            s,
-            "#{id}=SHAPE_REPRESENTATION('',(#10100),#{});#{}=GLOBAL_UNIT_ASSIGNED_CONTEXT('','',({}));",
-            id + 1,
-            id + 1,
-            units.join(",")
-        )
-        .unwrap();
-    }
-    let s = whole.replace("\nENDSEC;END-ISO", &format!("\n{s}\nENDSEC;END-ISO"));
-    let s = timed("many contexts", &s).unwrap();
-    assert_eq!((s.solids.len(), s.solids[0].count), (1, 1));
-    assert_eq!(s.solids[0].body.as_ref().err(), None);
-}
-
-#[test]
-fn an_entity_of_many_long_types_costs_little_however_often_it_is_named() {
-    let long = |i: usize| format!("{}{i:02}()", "X".repeat(126));
-    let types: String = (0..63).map(long).collect();
-    // two million times as an item of a part
-    let whole = parts(&[square()]);
-    let s = whole
-        .replace(
-            "(#10100),#1)",
-            &format!("(#10100{}),#1)", ",#90".repeat(2_000_000)),
-        )
-        .replace(
-            "\nENDSEC;END-ISO",
-            &format!("\n#90=({types});\nENDSEC;END-ISO"),
-        );
-    assert_eq!(timed("many types", &s).unwrap().solids.len(), 1);
-    // in the reason of a hundred thousand solids, as their shell
-    let s = copies(square(), 99_000, "").replace(
-        "#10101=CLOSED_SHELL(",
-        &format!("#10101=({types});#91=CLOSED_SHELL("),
-    );
-    let s = timed("long reasons", &s).unwrap();
-    assert_eq!(s.solids.len(), 99_001);
-    assert!(s
-        .solids
-        .iter()
-        .all(|s| s.body.as_ref().unwrap_err().len() < 300));
-    // and in the warnings of as many parts
-    let mut more = format!("#90=(TESSELLATED_SOLID(){types});");
-    for i in 0..20_000 {
-        write!(
-            more,
-            "#{}=SHAPE_REPRESENTATION('P{i}',(#10100,#90),#1);",
-            1_000_000 + i
-        )
-        .unwrap();
-    }
-    let s = whole.replace("\nENDSEC;END-ISO", &format!("\n{more}\nENDSEC;END-ISO"));
-    let s = timed("warnings", &s).unwrap();
-    assert_eq!(s.warnings.len(), 101);
-    assert_eq!(s.warnings[100], "19900 more shapes are not read");
-    assert!(s.warnings.iter().all(|w| w.len() < 300));
-}
-
-#[test]
-fn splines_of_a_high_degree_are_charged_for_their_work() {
-    // 200 sides of degree 25, in 41 solids: few points, and a lot of work for each
-    let (sides, degree) = (200, 25);
-    let at = |i: usize| {
-        let a = i as f64 * TAU / sides as f64;
-        [500.0 * a.cos(), 500.0 * a.sin()]
-    };
-    let profile = (0..sides).map(|i| {
-        let (a, b) = (at(i), at((i + 1) % sides));
-        let refs: Vec<&str> = (0..=degree).map(|k| if k <= degree / 2 { "$1" } else { "$2" }).collect();
-        let curve = format!(
-            "$0=B_SPLINE_CURVE_WITH_KNOTS('',{degree},({}),.UNSPECIFIED.,.F.,.F.,({m},{m}),(0.,1.),.UNSPECIFIED.);\
-             $1=CARTESIAN_POINT('',({:?},{:?},$z));$2=CARTESIAN_POINT('',({:?},{:?},$z));",
-            refs.join(","), a[0], a[1], b[0], b[1], m = degree + 1
-        );
-        side(a, &curve, true, true)
-    });
-    let e = timed("degree", &copies(Prism(profile.collect()), 40, "")).unwrap_err();
-    assert_eq!(e, "the solids of this file are too large to read");
 }

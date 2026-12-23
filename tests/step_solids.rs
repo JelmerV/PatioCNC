@@ -1,7 +1,7 @@
 //! The solids of a STEP file (`step::solids`): units, names, counts, faces and flattened edges, all against numbers known from the
 //! design. Files come from two sides: `data/step/*.step` were written by OpenCascade (its `README.md` says what they hold), and
-//! `build.rs` writes solids by hand, so that each curve, flag and damage is under control (`by_hand.rs`; units, names, counts and
-//! limits in `structure.rs`). The text format is in `step_read.rs`.
+//! `build.rs` writes solids by hand, so that each curve, flag and damage is under control (`by_hand.rs`; units, names
+//! and counts in `structure.rs`, limits in `limits.rs`). The text format is in `step_read.rs`.
 use patiocnc_core::step::curves::Edge;
 use patiocnc_core::step::geometry::{Surface, P3};
 use patiocnc_core::step::part21::Table;
@@ -11,6 +11,7 @@ use std::f64::consts::{FRAC_PI_4, PI, TAU};
 
 mod build;
 mod by_hand;
+mod limits;
 mod structure;
 
 fn solids(text: &str) -> Result<Solids, String> {

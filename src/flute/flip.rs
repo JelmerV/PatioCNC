@@ -59,6 +59,22 @@ pub(crate) fn copied_by(ops: &mut [Operation], map: &HashMap<ObjectId, ObjectId>
     copied(ops, &pairs);
 }
 
+/// `ids::normalize`, with the flips following the shapes it renumbers: a shape that shared its id with another one (the pieces of a
+/// trimmed path do) is a copy of it.
+pub(crate) fn normalize_ids(d: &mut ProjectData) {
+    if !any(d) {
+        return crate::ids::normalize(d);
+    }
+    let before: Vec<ObjectId> = shapes(d).map(|l| l.id).collect();
+    crate::ids::normalize(d);
+    let copies: Vec<_> = before
+        .into_iter()
+        .zip(shapes(d).map(|l| l.id))
+        .filter(|(from, to)| from.is_real() && from != to)
+        .collect();
+    copied(&mut d.ops, &copies);
+}
+
 /// The shapes `gone` were deleted: they are no longer flipped.
 pub(crate) fn dropped(ops: &mut [Operation], gone: &HashSet<ObjectId>) {
     for v in lists(ops) {
@@ -152,7 +168,11 @@ pub fn flips(d: &ProjectData, op: OperationId, sel: &Selection) -> Flips {
         return Flips::default();
     };
     let all = paths(d, o);
-    let flip = o.p.flute.as_ref().map_or(&[][..], |f| &f.flip);
+    let flip: HashSet<ObjectId> =
+        o.p.flute
+            .iter()
+            .flat_map(|f| f.flip.iter().copied())
+            .collect();
     let features = crate::parts::feature_ids(d, sel);
     Flips {
         paths: all.len(),

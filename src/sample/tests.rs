@@ -650,3 +650,26 @@ fn the_fluted_column_fits_every_machine_and_comes_in_at_the_capital() {
         }
     }
 }
+
+/// "Made to fit your machine" holds or the sample is refused: never a stock the machine does not take, or a column cut loose.
+#[test]
+fn the_fluted_column_is_refused_on_a_machine_without_room() {
+    for (x, y, z) in [
+        (40.0, 200.0, 60.0),
+        (300.0, 40.0, 60.0),
+        (300.0, 200.0, 5.0),
+    ] {
+        for inch in [false, true] {
+            let mut d = project(x, y, z, inch);
+            let e = fill_kind(&mut d, inch, Kind::FlutedColumn).unwrap_err();
+            assert!(e.contains("too small"), "{x}x{y}x{z}: {e}");
+        }
+    }
+    // a small one has room for a small column
+    let mut d = project(100.0, 80.0, 10.0, false);
+    fill_kind(&mut d, false, Kind::FlutedColumn).unwrap();
+    assert!(d.stock.w <= 100.0 && d.stock.h <= 80.0 && d.stock.t <= 4.0);
+    let o = generate(&d, Units::Metric).unwrap();
+    let found = crate::checks::run(&d, &o);
+    assert!(found.is_empty(), "{found:?}");
+}

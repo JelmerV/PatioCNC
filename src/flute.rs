@@ -19,7 +19,8 @@ use std::f64::consts::TAU;
 
 mod flip;
 pub(crate) use flip::{
-    any as any_flips, copied, copied_by, dropped, forget_removed, keep_named, project, unflipped,
+    any as any_flips, copied, copied_by, dropped, forget_removed, keep_named, normalize_ids,
+    project, unflipped,
 };
 pub use flip::{flips, Flips};
 
@@ -513,7 +514,7 @@ pub fn points_for(f: &Flute, pts: &[[f64; 2]], closed: bool, step: f64) -> usize
         .filter(Wave::ok)
         .map(|w| w.len * scale)
         .fold(f64::INFINITY, f64::min);
-    (len / step.min(shortest / WAVE_POINTS)).ceil() as usize + v.len()
+    ((len / step.min(shortest / WAVE_POINTS)).ceil() as usize).saturating_add(v.len())
 }
 
 /// The points of the shortest wave: enough to follow it smoothly.
@@ -575,9 +576,9 @@ pub fn sample(
         } else {
             &[0.0, 0.5]
         };
-        let n = (len / wl).ceil() as usize + 1;
+        let n = ((len / wl).ceil() as usize).saturating_add(1);
         if n.saturating_mul(jumps_per.len()) > MAX_POINTS {
-            return Err(SampleError::TooMany(n * jumps_per.len()));
+            return Err(SampleError::TooMany(n.saturating_mul(jumps_per.len())));
         }
         let shift = origin(f, len);
         let phase = if shift == 0.0 {
@@ -598,7 +599,7 @@ pub fn sample(
     breaks.retain(|s| *s > 1e-9 && *s < len - 1e-9);
     breaks.sort_by(f64::total_cmp);
     let estimate = if step.is_finite() {
-        (len / step) as usize + v.len() + breaks.len() * 2
+        ((len / step) as usize).saturating_add(v.len() + breaks.len() * 2)
     } else {
         v.len() + breaks.len()
     };

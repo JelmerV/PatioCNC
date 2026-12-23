@@ -85,8 +85,14 @@ pub(super) fn fill(d: &mut ProjectData, inches: bool) -> Result<(), String> {
     let (big, small) = if inches { (6.35, 1.5875) } else { (5.0, 1.0) };
     d.stock.w = floor_to(mx.min(260.0).min(mx * 0.9), big).max(big * 12.0);
     d.stock.h = floor_to(my.min(110.0).min(my * 0.9), big).max(big * 10.0);
-    let reach = (flat.dia * 3.0).min(if inches { 12.7 } else { 12.0 });
-    d.stock.t = floor_to((mz * 0.4).min(reach), small).max(small * 2.0);
+    let reach = (flat.dia * 3.0)
+        .min(if inches { 12.7 } else { 12.0 })
+        .max(small * 3.0);
+    d.stock.t = floor_to((mz * 0.4).min(reach), small);
+    // a machine that takes no such piece, or one too thin to leave tabs in, has no room for the column
+    if d.stock.w > mx || d.stock.h > my || d.stock.t < small * 3.0 {
+        return Err(tr("The machine is too small for the fluted column.").into());
+    }
     // the column lies along X with its base at the left; round it there is room for the cutter that cuts it free
     let edge = floor_to(flat.dia + 5.0, small).max(small * 4.0);
     let (x0, x1) = (edge, d.stock.w - edge);
@@ -200,7 +206,7 @@ Operations
 3. Column cutout: the {flat} cuts the column free, leaving 4 small holding tabs so it stays in place.
 
 Look around
-- The flutes are drawn one towards the base and the next towards the capital, so the tool hardly travels back between them. A path comes in where it starts, so every second one is flipped: open the Column flutes operation, select a groove and press Flip selected paths to see it come in at the other end.
+- The flutes are drawn back and forth, one towards the base and the next towards the capital. A path comes in where it starts, so every second one is flipped to run out at the capital too: open the Column flutes operation, select a groove and press Flip selected paths to see it come in at the other end.
 - The In tags on the drawing mark the end each flute comes in at.
 - Open Woven bands and change the pattern under Advanced options: the drawing shows the woven line at once, before the toolpath is ready.
 

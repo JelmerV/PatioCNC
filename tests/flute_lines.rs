@@ -1,11 +1,11 @@
 //! What the canvas shows of a Flute operation before its toolpath (`toolpath::flute_lines`) is what the toolpath then cuts.
 use super::flute_flip::{flute_mut, grid, id, project, sel};
-use patiocnc_core::commands::arrays;
+use patiocnc_core::commands::{self, arrays, modify, parts, trim as trim_cmd};
 use patiocnc_core::document::Document;
-use patiocnc_core::flute::{Profile, Shape, Wave};
+use patiocnc_core::flute::{Curve, Profile, Shape, Wave};
 use patiocnc_core::model::{ProjectData, Units};
 use patiocnc_core::toolpath::{flute_lines, FluteLines};
-use patiocnc_core::{expand, generate, shapes};
+use patiocnc_core::{expand, generate, load_project, save_project, shapes, trim};
 
 const ALL: usize = 100_000;
 
@@ -146,4 +146,78 @@ fn paths_beyond_the_budget_are_left_out_and_keep_their_in_end() {
     assert!(few.woven.len() < 4 && !few.woven.is_empty());
     assert_eq!(few.ins.len(), 4);
     assert!(flute_lines(&d, 0)[0].woven.is_empty());
+}
+
+#[test]
+fn a_ramp_that_lifts_on_the_instances_of_a_part_is_shown_as_cut() {
+    let mut f = project();
+    f.data = woven();
+    f.data.loops.truncate(2);
+    let flute = flute_mut(&mut f.data);
+    flute.profile = Profile::Ramp {
+        start: 0.5,
+        curve: Curve::Smooth,
+    };
+    // deeper than the start of the ramp, so the tool leaves the stock there
+    flute.rise = Some(Wave {
+        shape: Shape::Sine,
+        amp: 1.0,
+        len: 15.0,
+        phase: 0.0,
+    });
+    flute.flip = vec![id(2)];
+    let mut doc = Document::new(f, String::new());
+    let placed = parts::make_part(&mut doc, &sel(&[id(1), id(2)])).unwrap();
+    let placed = placed.value.unwrap();
+    let second = modify::duplicate(&mut doc, &sel(&[placed])).unwrap().value;
+    commands::translate_selection(&mut doc, &second, 30.0, 70.0).unwrap();
+    let d = doc.data();
+    let l = &flute_lines(d, ALL)[0];
+    assert_eq!((l.woven.len(), l.ins.len()), (4, 4));
+    assert!(
+        l.woven.iter().flatten().any(|p| p[2] < 0.0),
+        "the pattern lifts the tool out somewhere"
+    );
+    assert_as_cut(d, "ramp, two placements");
+}
+
+/// Both pieces of a trimmed path keep the end the user chose, and undo brings the one path back.
+#[test]
+fn the_pieces_of_a_trimmed_path_stay_flipped() {
+    let mut f = project();
+    f.data.loops.truncate(1);
+    for x in [60.0, 80.0] {
+        let bar = shapes::new_poly(&[[x, 0.0], [x, 40.0]], false, None).unwrap();
+        f.data.loops.push(bar);
+    }
+    flute_mut(&mut f.data).flip = vec![id(1)];
+    let f = load_project(&save_project(&f).unwrap()).unwrap();
+    let mut doc = Document::new(f, String::new());
+    let plan = trim::plan_trim(&doc.data().loops, 0, [70.0, 20.0]).unwrap();
+    let pieces = trim::trimmed_shapes(&doc.data().loops[0], &plan);
+    assert_eq!(pieces.len(), 2);
+    trim_cmd::trim(&mut doc, id(1), pieces).unwrap();
+    let ends = |doc: &Document| -> Vec<f64> {
+        let l = flute_lines(doc.data(), ALL);
+        l[0].ins.iter().map(|(p, _)| p[0]).collect()
+    };
+    assert_eq!(ends(&doc), [60.0, 120.0]);
+    assert!(doc.undo(patiocnc_core::history::Scope::All).is_some());
+    assert_eq!(ends(&doc), [120.0]);
+}
+
+/// A wave length no file should have: the drawing leaves the path out, the toolpath says why.
+#[test]
+fn a_hopelessly_short_wave_is_left_out_and_refused() {
+    let mut d = woven();
+    for shape in [Shape::Sine, Shape::Square] {
+        flute_mut(&mut d).side = Some(Wave {
+            shape,
+            amp: 3.0,
+            len: 1e-300,
+            phase: 0.0,
+        });
+        assert!(flute_lines(&d, ALL)[0].woven.is_empty());
+        assert!(generate(&d, Units::Metric).is_err());
+    }
 }

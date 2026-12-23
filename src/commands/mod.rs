@@ -49,7 +49,7 @@ fn follow(before: &ProjectData, w: &mut ProjectData) -> (bool, Option<String>) {
 /// The reference repairs of an edit that made `w` from `before`: ids, what names something that is gone, and the flips of the flute
 /// paths it removed.
 fn settle(before: &ProjectData, w: &mut ProjectData) {
-    crate::ids::normalize(w);
+    crate::flute::normalize_ids(w);
     shapes::repair_refs(w);
     crate::flute::forget_removed(before, w);
 }

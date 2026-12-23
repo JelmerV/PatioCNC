@@ -2,8 +2,8 @@
 //! circular arcs, cubics sampled densely by their own Bernstein evaluation (never the kernel's lowering), and the measures
 //! the kernel evaluation reports: signed wall error, Hausdorff distance, area, rings and holes.
 //!
-//! Pure `f64` arithmetic on `std` with no other import, so the candidate harness (`scripts/kernel-eval`) measures with
-//! exactly this code. A target is given as a signed function `f` (negative inside the exact result, zero on its boundary,
+//! Pure `f64` arithmetic on `std` with no other import, so a harness outside the workspace can measure
+//! another kernel with exactly this code. A target is given as a signed function `f` (negative inside the exact result, zero on its boundary,
 //! about the distance to it nearby) and points sampled on its boundary.
 
 pub type P = [f64; 2];

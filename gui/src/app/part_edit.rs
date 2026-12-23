@@ -125,7 +125,14 @@ impl App {
                 &name,
                 &sub,
             );
+            let refused = r.as_ref().err().map(|e| e.to_string());
             self.command(r);
+            if let Some(e) = refused {
+                self.say(
+                    super::Level::Error,
+                    tr_f("The part was not changed: {e}", &[("e", &e)]),
+                );
+            }
         }
         let keep = self.doc.data().instances.iter().any(|i| i.id == instance);
         self.doc.set_selection(if keep {
@@ -265,6 +272,50 @@ mod tests {
             part_before,
             "the move made in the editor was dropped"
         );
+    }
+
+    #[test]
+    fn a_group_made_in_the_editor_is_kept_and_drawn_once() {
+        let (mut a, first, _) = app_with_part();
+        a.enter_part_edit(first);
+        let hole = a.doc.data().loops[1].id;
+        a.doc.set_selection(Selection::from([hole]));
+        a.make_part_from_selection();
+        assert_eq!(a.doc.data().instances.len(), 1);
+        let ghosts = a.part_edit_ghosts().unwrap();
+        assert_eq!(ghosts.len(), 2, "the second instance only");
+        a.finish_part_edit();
+        assert_eq!(patiocnc_core::expand::cutting(a.doc.data()).loops.len(), 4);
+        assert_eq!(a.doc.data().parts.len(), 2);
+    }
+
+    #[test]
+    fn an_edit_the_project_refuses_is_said_and_changes_nothing() {
+        let (mut a, first, _) = app_with_part();
+        let before = a.doc.data().clone();
+        a.enter_part_edit(first);
+        // as many groups in each other as a project can hold: one more round them is too many
+        a.edit(None, |d| {
+            let sel = Selection::from([d.loops[1].id]);
+            patiocnc_core::parts::make_part(d, &sel, "").unwrap();
+            let placed = d.instances[0].clone();
+            for _ in 1..patiocnc_core::nesting::MAX_GROUP_DEPTH {
+                let (part, child) = (patiocnc_core::ids::fresh(d), patiocnc_core::ids::fresh(d));
+                let mut round = d.parts[0].clone();
+                (round.id, round.loops) = (part, vec![]);
+                let mut inner = placed.clone();
+                (inner.id, inner.part) = (child, d.instances[0].part);
+                round.children = vec![inner];
+                d.instances[0].part = part;
+                d.parts.push(round);
+            }
+        });
+        a.ui.step = Step::Operations;
+        a.part_edit_guard();
+        assert!(!a.part_editing());
+        assert!(*a.doc.data() == before);
+        let said = a.ui.error.clone().unwrap();
+        assert!(said.contains("The part was not changed"), "{said}");
     }
 
     #[test]

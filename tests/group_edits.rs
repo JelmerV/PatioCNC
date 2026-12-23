@@ -1,0 +1,575 @@
+//! An edit of a group loses nothing that is not said: taken apart with its tabs switched off or as the original of a live array, and
+//! edited in the Part editor. A group that `Ctrl+G` made and an older version saved becomes a Part on opening, so these are what the
+//! same edits did to it there.
+use super::group_order::sequence;
+use patiocnc_core::commands::{parts as commands, scripted};
+use patiocnc_core::document::Document;
+use patiocnc_core::history::Scope;
+use patiocnc_core::ids::{ObjectId, OperationId};
+use patiocnc_core::model::*;
+use patiocnc_core::opkind::OpKind;
+use patiocnc_core::selection::Selection;
+use patiocnc_core::shapes;
+use patiocnc_core::shapes::linked::{self, Feature};
+use patiocnc_core::{
+    arrays, checks, cut_order, expand, generate, load_project_with_report, parts, save_project,
+};
+
+const PROFILE: u64 = 1;
+
+fn op() -> OperationId {
+    OperationId::from_wire(PROFILE as i64).unwrap()
+}
+
+/// A profile through 12 mm of stock around each of the rectangles `at` (lower-left corner, 40 × 30 mm), with hand-placed tabs.
+fn plates(at: &[[f64; 2]]) -> ProjectData {
+    let mut d = shapes::blank_project().data;
+    (d.stock.w, d.stock.h, d.stock.t) = (400.0, 250.0, 12.0);
+    d.loops = (at.iter())
+        .map(|&[x, y]| shapes::new_rect([x, y], [x + 40.0, y + 30.0], 0.0, None))
+        .collect();
+    patiocnc_core::ids::normalize(&mut d);
+    let all: Selection = d.loops.iter().map(|l| l.id).collect();
+    shapes::add_operation(&mut d, &all, OpKind::Outside);
+    let p = &mut d.ops[0].p;
+    (p.depth, p.tabs, p.through) = (12.0, true, false);
+    p.tab_pts = Some(vec![]);
+    d
+}
+
+/// Puts two tabs on each shape: in the middle of its lower and upper side.
+fn with_tabs(mut d: ProjectData) -> ProjectData {
+    let ids: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
+    let pts = d.ops[0].p.tab_pts.as_mut().unwrap();
+    for s in ids {
+        pts.extend([0.0, 1.0].map(|v| TabPt { s, u: 0.5, v }));
+    }
+    d
+}
+
+fn doc(d: ProjectData) -> Document {
+    let mut f = shapes::blank_project();
+    f.data = d;
+    Document::new(f, String::new())
+}
+
+fn edit<R>(doc: &mut Document, f: impl FnOnce(&mut ProjectData) -> R) -> R {
+    scripted::run(doc, None, f).unwrap().value
+}
+
+fn group(doc: &mut Document, positions: &[usize]) -> ObjectId {
+    let sel: Selection = positions.iter().map(|&k| doc.data().loops[k].id).collect();
+    commands::make_part(doc, &sel).unwrap().value.unwrap()
+}
+
+fn one(id: ObjectId) -> Selection {
+    [id].into_iter().collect()
+}
+
+/// What is cut: each outline with its operations, in any order.
+fn cuts(d: &ProjectData) -> Vec<(Vec<i64>, Vec<OperationId>)> {
+    let mut all: Vec<_> = (sequence(d).into_iter()).map(|l| (l.pts, l.ops)).collect();
+    all.sort();
+    all
+}
+
+fn program(d: &ProjectData) -> Vec<String> {
+    generate(d, Units::Metric).unwrap().lines.clone()
+}
+
+/// The tabs in the project as it is cut.
+fn tabs(d: &ProjectData) -> usize {
+    expand::cutting(d).as_ref().ops[0]
+        .p
+        .tab_pts
+        .as_ref()
+        .map_or(0, Vec::len)
+}
+
+#[test]
+fn hand_placed_tabs_stay_when_a_group_is_taken_apart_with_its_tabs_off() {
+    let mut d = doc(with_tabs(plates(&[
+        [20.0, 20.0],
+        [100.0, 20.0],
+        [20.0, 100.0],
+    ])));
+    let program_before = program(d.data());
+    let g = group(&mut d, &[0, 1]);
+    edit(&mut d, |d| d.ops[0].p.tabs = false);
+    commands::break_into_shapes(&mut d, &one(g)).unwrap();
+    edit(&mut d, |d| d.ops[0].p.tabs = true);
+    assert_eq!(tabs(d.data()), 6);
+    let after = program(d.data());
+    assert_eq!(after.len(), program_before.len());
+}
+
+/// An operation that spaces its tabs evenly goes on doing so.
+#[test]
+fn taking_a_group_apart_places_no_tabs_by_hand() {
+    let mut d = plates(&[[20.0, 20.0], [100.0, 20.0]]);
+    d.ops[0].p.tab_pts = None;
+    let mut d = doc(d);
+    let g = group(&mut d, &[0, 1]);
+    edit(&mut d, |d| {
+        let s = d.parts[0].loops[0].id;
+        d.parts[0].tabs.push(PartTabPt {
+            op: op(),
+            s,
+            x: 0.0,
+            y: 0.0,
+        });
+        d.ops[0].p.tabs = false;
+    });
+    commands::break_into_shapes(&mut d, &one(g)).unwrap();
+    assert_eq!(d.data().ops[0].p.tab_pts, None);
+}
+
+fn found(d: &ProjectData) -> Vec<checks::Kind> {
+    let out = generate(d, Units::Metric).unwrap();
+    checks::run(d, &out).iter().map(|f| f.kind).collect()
+}
+
+/// A tab on one part does not hold another.
+#[test]
+fn each_part_that_is_cut_free_needs_a_tab() {
+    use checks::Kind::{CutLoose, LooseOrder};
+    let far = [[20.0, 20.0], [100.0, 20.0]];
+    let mut d = with_tabs(plates(&far));
+    d.machine = None;
+    let loose = |d: &ProjectData| -> Vec<_> {
+        let mut all = found(d);
+        all.retain(|k| matches!(k, CutLoose | LooseOrder));
+        all
+    };
+    assert_eq!(loose(&d), []);
+    let second = d.loops[1].id;
+    d.ops[0]
+        .p
+        .tab_pts
+        .as_mut()
+        .unwrap()
+        .retain(|t| t.s != second);
+    assert_eq!(loose(&d), [CutLoose]);
+    // a hole that is cut afterwards is in a loose part only when it is in the one without tabs
+    for (x, want) in [(30.0, vec![CutLoose]), (110.0, vec![CutLoose, LooseOrder])] {
+        let mut d = d.clone();
+        let mut hole = shapes::new_circle([x, 30.0], 5.0, None);
+        hole.id = patiocnc_core::ids::fresh(&mut d);
+        let hole_id = hole.id;
+        d.loops.push(hole);
+        shapes::add_operation(&mut d, &one(hole_id), OpKind::Pocket);
+        assert_eq!(loose(&d), want, "{x}");
+    }
+    // two that the cutter cannot pass between are one part
+    let mut near = with_tabs(plates(&[[20.0, 20.0], [61.0, 20.0]]));
+    let second = near.loops[1].id;
+    near.ops[0]
+        .p
+        .tab_pts
+        .as_mut()
+        .unwrap()
+        .retain(|t| t.s != second);
+    assert_eq!(loose(&near), []);
+    // one that lies in the hole of another is a part of its own, and a hole in it is in that part
+    let mut inside = with_tabs(plates(&[[20.0, 20.0]]));
+    for r in [[25.0, 22.0, 55.0, 48.0], [36.0, 31.0, 44.0, 39.0]] {
+        let mut l = shapes::new_rect([r[0], r[1]], [r[2], r[3]], 0.0, Some(op()));
+        l.id = patiocnc_core::ids::fresh(&mut inside);
+        inside.loops.push(l);
+    }
+    assert_eq!(loose(&inside), [CutLoose]);
+    let mut hole = shapes::new_circle([40.0, 35.0], 1.5, None);
+    hole.id = patiocnc_core::ids::fresh(&mut inside);
+    let (hole_id, inner) = (hole.id, inside.loops[2].id);
+    inside.loops.push(hole);
+    shapes::add_operation(&mut inside, &one(hole_id), OpKind::Pocket);
+    inside.ops[1].p.kind = OpKind::Online;
+    assert_eq!(loose(&inside), [CutLoose, LooseOrder]);
+    // with a tab on it only the one around it is loose
+    let tab = |s| TabPt { s, u: 0.5, v: 0.0 };
+    inside.ops[0].p.tab_pts = Some(vec![tab(inner)]);
+    assert_eq!(loose(&inside), [CutLoose]);
+}
+
+fn grid(cols: u32, rows: u32) -> GridArray {
+    GridArray {
+        cols,
+        rows,
+        sx: 5.0,
+        sy: 5.0,
+        ..GridArray::default()
+    }
+}
+
+#[test]
+fn a_group_in_a_live_array_is_taken_apart_with_its_copies() {
+    let turned = |deg: f64, mirror: bool, mir: bool| {
+        let mut d = doc(with_tabs(plates(&[
+            [20.0, 20.0],
+            [70.0, 60.0],
+            [20.0, 200.0],
+        ])));
+        let g = group(&mut d, &[0, 1]);
+        edit(&mut d, |d| {
+            (d.instances[0].rot_deg, d.instances[0].mirror) = (deg, mirror);
+            let grid = GridArray {
+                mir_col_x: mir,
+                ..grid(3, 1)
+            };
+            arrays::create_for(d, &one(g), grid);
+        });
+        (d, g)
+    };
+    for deg in [0.0, 90.0, 33.0] {
+        for (mirror, mir) in [(false, false), (true, false), (false, true), (true, true)] {
+            let what = format!("{deg} {mirror} {mir}");
+            let (mut d, g) = turned(deg, mirror, mir);
+            let before = d.data().clone();
+            assert_eq!(cuts(&before).len(), 7, "{what}");
+            commands::break_into_shapes(&mut d, &one(g)).unwrap();
+            assert!(d.data().instances.is_empty(), "{what}");
+            assert!(cuts(d.data()) == cuts(&before), "{what}");
+            assert_eq!(tabs(d.data()), tabs(&before), "{what}");
+            if (deg, mirror, mir) == (0.0, false, false) {
+                // the loose shapes are the originals now, as when an older version ungrouped them
+                assert_eq!(d.data().arrays.len(), 1);
+                assert_eq!(d.data().loops.len(), 3);
+                assert!(program(d.data()) == program(&before));
+                assert_eq!(d.take_follow_note(), None);
+            }
+            // when they cannot be, that is said
+            let separate = d.data().arrays.is_empty();
+            assert_eq!(d.data().loops.len(), if separate { 7 } else { 3 }, "{what}");
+            assert_eq!(d.take_follow_note().is_some(), separate, "{what}");
+            d.undo(Scope::All).unwrap();
+            assert!(d.data().instances == before.instances && d.data().arrays == before.arrays);
+            assert_eq!(d.data().loops, before.loops);
+        }
+    }
+}
+
+/// A loose inlay in a live array makes no program, so the copies become shapes when they hold one.
+#[test]
+fn an_inlay_in_a_live_array_does_not_become_a_loose_one_in_it() {
+    let mut d = plates(&[[20.0, 20.0]]);
+    d.ops.clear();
+    d.loops[0].ops.clear();
+    let id = d.loops[0].id;
+    shapes::add_operation(&mut d, &one(id), OpKind::Inlay);
+    d.loops.truncate(1);
+    d.groups.clear();
+    let mut d = doc(d);
+    let g = group(&mut d, &[0]);
+    edit(&mut d, |d| {
+        arrays::create_for(d, &one(g), grid(2, 1));
+    });
+    let before = program(d.data());
+    commands::break_into_shapes(&mut d, &one(g)).unwrap();
+    assert!(program(d.data()) == before);
+    assert!(d.data().arrays.is_empty());
+    assert_eq!(d.data().loops.len(), 2);
+}
+
+/// The other originals of the array stay in it.
+#[test]
+fn one_of_the_groups_in_a_live_array_is_taken_apart() {
+    for skip in [false, true] {
+        let mut d = doc(plates(&[[20.0, 20.0], [70.0, 60.0], [20.0, 100.0]]));
+        let (a, b) = (group(&mut d, &[0]), group(&mut d, &[0]));
+        let loose = d.data().loops[0].id;
+        edit(&mut d, |d| {
+            let sel = [a, b, loose].into_iter().collect();
+            arrays::create_for(d, &sel, grid(2, 2));
+            d.instances[1].skip = skip;
+        });
+        let before = cuts(d.data());
+        assert_eq!(before.len(), if skip { 8 } else { 12 });
+        commands::break_into_shapes(&mut d, &one(a)).unwrap();
+        assert!(cuts(d.data()) == before);
+        // with an original that is not cut the order would change, so its copies are groups of their own, and that is said
+        assert_eq!(d.data().arrays.is_empty(), skip);
+        assert_eq!(d.data().instances.len(), if skip { 4 } else { 1 });
+        assert_eq!(d.take_follow_note().is_some(), skip);
+    }
+}
+
+/// Opens group `g` as the Part editor does, runs `f` on it and presses Done.
+fn in_editor(d: &mut Document, g: ObjectId, f: impl FnOnce(&mut Document)) -> ProjectData {
+    let mut session = d.session(parts::edit_session(d.data(), g).unwrap());
+    f(&mut session);
+    let sub = session.data().clone();
+    assert!(commands::commit_session(d, g, "Group", &sub).unwrap().value);
+    sub
+}
+
+/// The group's shapes as the editor had them, among those cut.
+fn has_all(d: &ProjectData, sub: &ProjectData, what: &str) {
+    let all = cuts(d);
+    for c in cuts(sub) {
+        assert!(all.contains(&c), "{what}: {c:?} is gone");
+    }
+}
+
+fn plates_in_a_group() -> (Document, ObjectId) {
+    let mut d = doc(with_tabs(plates(&[
+        [20.0, 20.0],
+        [100.0, 20.0],
+        [180.0, 20.0],
+        [20.0, 160.0],
+    ])));
+    let g = group(&mut d, &[0, 1, 2]);
+    (d, g)
+}
+
+#[test]
+fn a_group_made_in_the_part_editor_is_a_group_in_the_group() {
+    for (deg, mirror) in [(0.0, false), (90.0, true), (180.0, false), (270.0, true)] {
+        for all in [false, true] {
+            let what = format!("{deg} {mirror} {all}");
+            let (mut d, g) = plates_in_a_group();
+            edit(&mut d, |d| {
+                (d.instances[0].rot_deg, d.instances[0].mirror) = (deg, mirror);
+            });
+            let before = d.data().clone();
+            let sub = in_editor(&mut d, g, |s| {
+                let which: &[usize] = if all { &[0, 1, 2] } else { &[1, 2] };
+                let inner = group(s, which);
+                assert!(cuts(s.data()).len() == 3);
+                // one in the other, and another copy that is turned and not cut
+                if !all {
+                    edit(s, |d| {
+                        let two = parts::duplicate_instance(d, inner, 0.0, 60.0).unwrap();
+                        parts::rotate_instances(d, &one(two), [100.0, 100.0], 90.0);
+                        d.instances[1].skip = true;
+                        d.instances[1].name = "Spare".into();
+                    });
+                }
+            });
+            assert!(cuts(d.data()) == cuts(&before), "{what}");
+            has_all(d.data(), &sub, &what);
+            let nested = &parts::part_of(d.data(), &d.data().instances[0])
+                .unwrap()
+                .children;
+            assert_eq!(nested.len(), if all { 1 } else { 2 }, "{what}");
+            assert!(all || nested[1].skip && nested[1].name == "Spare", "{what}");
+            assert_eq!(tabs(d.data()), 8, "{what}");
+            assert!(sequence(d.data()) == sequence(&before), "{what}: the order");
+            // one step
+            d.undo(Scope::All).unwrap();
+            assert_eq!(
+                (&d.data().parts, &d.data().loops),
+                (&before.parts, &before.loops)
+            );
+            d.redo(Scope::All).unwrap();
+            assert!(cuts(d.data()) == cuts(&before), "{what}");
+            // saved and opened
+            let text = save_project(d.file()).unwrap();
+            let again = load_project_with_report(&text).unwrap().0;
+            assert!(sequence(&again.data) == sequence(d.data()), "{what}");
+            // edited again, the groups in it stay
+            in_editor(&mut d, g, |s| {
+                edit(s, |d| d.notes = "again".into());
+            });
+            assert!(cuts(d.data()) == cuts(&before), "{what}");
+        }
+    }
+}
+
+/// Turned by any angle, what goes into a group there stays in its place but for a rounding, in every copy.
+#[test]
+fn a_group_made_in_a_turned_part_moves_nothing() {
+    for (k, mirror) in (0..40).map(|k| (k, k % 2 == 0)) {
+        let (mut d, g) = plates_in_a_group();
+        edit(&mut d, |d| {
+            (d.instances[0].rot_deg, d.instances[0].mirror) = (f64::from(k) * 9.13, mirror);
+            d.instances[0].x += f64::from(k) * 0.3337;
+            let two = parts::duplicate_instance(d, g, 0.0, 90.0).unwrap();
+            parts::rotate_instances(d, &one(two), [100.0, 100.0], 17.0);
+        });
+        let before = sequence(d.data());
+        in_editor(&mut d, g, |s| {
+            // in the order they were cut, which the project then keeps
+            edit(s, |d| {
+                let order = cut_order::explicit(d);
+                let sel: Selection = [d.loops[0].id, d.loops[2].id].into();
+                parts::make_part(d, &sel, "").unwrap();
+                cut_order::record(d, order);
+            });
+        });
+        let after = sequence(d.data());
+        assert_eq!(before.len(), after.len());
+        let same = |a: &LoopData, b: &LoopData| {
+            let near = |(p, q): (&i64, &i64)| p.abs_diff(*q) <= 2;
+            (a.pts.len(), &a.ops) == (b.pts.len(), &b.ops) && a.pts.iter().zip(&b.pts).all(near)
+        };
+        // the loose shape and the group are cut in the order they were, its copy has the shapes of its groups last
+        for (a, b) in before.iter().zip(&after).take(4) {
+            assert!(same(a, b), "{k}");
+        }
+        assert!(
+            before.iter().all(|a| after.iter().any(|b| same(a, b))),
+            "{k}"
+        );
+    }
+}
+
+/// A group holds no live array: its copies become shapes in the group, and that is said.
+#[test]
+fn a_live_array_made_in_the_part_editor_keeps_its_copies() {
+    let (mut d, g) = plates_in_a_group();
+    let sub = in_editor(&mut d, g, |s| {
+        let (a, b) = (s.data().loops[0].id, s.data().loops[1].id);
+        let inner = commands::make_part(s, &one(b)).unwrap().value.unwrap();
+        edit(s, |d| {
+            arrays::create_for(d, &one(a), grid(1, 3));
+            arrays::create_for(d, &one(inner), grid(1, 2));
+        });
+    });
+    assert_eq!(cuts(&sub).len(), 6);
+    has_all(d.data(), &sub, "array");
+    assert_eq!(cuts(d.data()).len(), 7);
+    assert_eq!(tabs(d.data()), 14);
+    let note = d.take_follow_note().unwrap();
+    assert!(note.contains("live array"), "{note}");
+    d.undo(Scope::All).unwrap();
+    assert_eq!(cuts(d.data()).len(), 4);
+}
+
+/// What the editor shows of the project around the group is the project's.
+#[test]
+fn what_the_part_editor_changes_of_the_project_stays_changed() {
+    let (mut d, g) = plates_in_a_group();
+    let before = d.data().clone();
+    in_editor(&mut d, g, |s| {
+        edit(s, |d| {
+            (d.stock.w, d.stock.t) = (500.0, 15.0);
+            d.job.wcs = 2;
+            d.tools[0].name = "Changed".into();
+            d.notes = "Kept".into();
+            d.clamps.push(Clamp {
+                x: 1.0,
+                y: 1.0,
+                w: 20.0,
+                h: 10.0,
+                height: 20.0,
+            });
+            d.hidden_ops = vec![op()];
+            d.machine = None;
+        });
+    });
+    let now = d.data();
+    assert_eq!((now.stock.w, now.stock.t), (500.0, 15.0));
+    assert_eq!(now.tools[0].name, "Changed");
+    assert_eq!((now.notes.as_str(), now.job.wcs), ("Kept", 2));
+    assert_eq!(now.clamps.len(), 1);
+    assert_eq!(now.hidden_ops, [op()]);
+    assert_eq!(now.loops, before.loops);
+    d.undo(Scope::All).unwrap();
+    assert_eq!(d.data().stock, before.stock);
+    assert_eq!(d.data().tools, before.tools);
+}
+
+/// An inlay in a group whose plug operation was deleted: the pocket is cut, so opening it says nothing else.
+#[test]
+fn a_pocket_whose_plug_operation_is_gone_is_cut_without_a_note() {
+    let mut d = shapes::blank_project().data;
+    (d.stock.w, d.stock.h) = (400.0, 400.0);
+    d.loops
+        .push(shapes::new_rect([50.0, 50.0], [80.0, 70.0], 0.0, None));
+    patiocnc_core::ids::normalize(&mut d);
+    let all: Selection = d.loops.iter().map(|l| l.id).collect();
+    linked::add_inlay(&mut d, &all, None).unwrap();
+    let mut d = doc(d);
+    group(&mut d, &[0, 1]);
+    edit(&mut d, |d| {
+        let plug = d.ops[1].id;
+        d.ops.remove(1);
+        for l in &mut d.parts[0].loops {
+            l.ops.retain(|o| *o != plug);
+        }
+    });
+    let was = program(d.data());
+    for _ in 0..2 {
+        let text = save_project(d.file()).unwrap();
+        let (f, notes) = load_project_with_report(&text).unwrap();
+        assert_eq!(notes, []);
+        d = Document::new(f, String::new());
+        assert!(program(d.data()) == was);
+    }
+}
+
+/// A tile that fits its field exactly does not fit it where another copy is, off by a rounding. That copy keeps it, unlinked.
+#[test]
+fn deleting_the_first_copy_leaves_the_other_one_cuttable() {
+    use patiocnc_core::shapes::tile_fill::{EdgeTreatment, Pattern, TileFill};
+    let (mut unlinked, mut kept) = (0, 0);
+    for k in 0..24 {
+        let mut d = shapes::blank_project().data;
+        (d.stock.w, d.stock.h) = (400.0, 400.0);
+        let inch = 25.4 / 16.0;
+        let at = [inch * f64::from(k), inch * f64::from(k % 5)];
+        let r = |x0: f64, y0: f64, x1: f64, y1: f64| {
+            shapes::new_rect(
+                [at[0] + x0 * inch, at[1] + y0 * inch],
+                [at[0] + x1 * inch, at[1] + y1 * inch],
+                0.0,
+                None,
+            )
+        };
+        d.loops = vec![r(0.0, 0.0, 8.0, 8.0), r(20.0, 0.0, 28.0, 8.0)];
+        patiocnc_core::ids::normalize(&mut d);
+        let (field, tile) = (d.loops[0].id, d.loops[1].id);
+        let b = shapes::bbox(&d.loops[1]).unwrap();
+        let fill = TileFill {
+            boundary: field,
+            keep_outs: vec![],
+            pattern: Pattern::Custom {
+                shapes: vec![tile],
+                origin_mm: [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0],
+                size_mm: [40.0, 40.0],
+            },
+            offset_mm: [0.0, 0.0],
+            rotation_deg: 0.0,
+            edges: EdgeTreatment::WholeShapes,
+        };
+        let Ok(made) = linked::put(&mut d, None, Feature::Tile { fill }, None) else {
+            continue; // the rounding of its corners made it too large already
+        };
+        let all: Selection = d.loops.iter().map(|l| l.id).collect();
+        shapes::add_operation(&mut d, &made, OpKind::Online);
+        let mut d = doc(d);
+        let positions: Vec<usize> = (0..all.len()).collect();
+        let first = group(&mut d, &positions);
+        for j in 1..12 {
+            let mut d = doc(d.data().clone());
+            let second = edit(&mut d, |d| {
+                parts::duplicate_instance(
+                    d,
+                    first,
+                    inch * f64::from(j) + 100.0,
+                    inch * f64::from(j),
+                )
+                .unwrap()
+            });
+            if let Err(e) = generate(d.data(), Units::Metric) {
+                eprintln!("gen {k} {j}: {e}");
+                continue;
+            }
+            let was = cuts(d.data());
+            let mine: Vec<_> = was[was.len() / 2..].to_vec();
+            d.take_follow_note();
+            edit(&mut d, |d| {
+                parts::delete_instances(d, &one(first));
+            });
+            let what = format!("{k} {j}");
+            assert_eq!(d.data().instances[0].id, second);
+            assert!(cuts(d.data()) == mine, "{what}");
+            assert_eq!(linked::check_cutting(d.data()), Ok(()), "{what}");
+            let lost = d.data().parts[0].groups.iter().all(|g| g.linked.is_none());
+            assert_eq!(d.take_follow_note().is_some(), lost, "{what}");
+            unlinked += usize::from(lost);
+            kept += usize::from(!lost);
+        }
+    }
+    assert!(unlinked > 0 && kept > 0, "{unlinked} {kept}");
+}

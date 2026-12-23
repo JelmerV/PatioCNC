@@ -90,7 +90,6 @@ fn import_scope(
     let (ready, loops) = ordered(&all, &owners(d, &all));
     // what a refresh leaves as it is because it cannot be made
     let mut invalid: HashSet<i64> = loops;
-    let mut plugs = HashSet::new();
     let order: Vec<i64> = ready.into_iter().map(|(id, _)| *id).collect();
     for id in order {
         if members(d, id).next().is_none() {
@@ -137,17 +136,17 @@ fn import_scope(
         let g = &mut d.groups[k];
         if let Some(Feature::InlayPlug { center_mm, .. }) = &mut g.linked {
             *center_mm = [NO_PLACE; 2];
-            out.plugs.push(g.name.clone());
             invalid.insert(id);
-            plugs.insert(id);
         } else {
             g.linked = None;
             out.unlinked.push(g.name.clone());
         }
     }
     for g in &d.groups {
-        if invalid.contains(&g.id) && !plugs.contains(&g.id) {
-            // a plug that waits since an earlier opening needs the same word
+        // one that nothing cuts, as when its operation was deleted, keeps nothing from being cut
+        let cut = members(d, g.id).any(|l| d.ops.iter().any(|o| d.op_cuts(o, l)));
+        if cut && invalid.contains(&g.id) {
+            // a plug that waits, since now or an earlier opening
             let list = match g.linked.as_ref().is_some_and(placeless) {
                 true => &mut out.plugs,
                 false => &mut out.waiting,

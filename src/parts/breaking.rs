@@ -1,11 +1,11 @@
 //! Break into shapes: what a group holds goes back on the drawing, where it was, and goes on following what it followed.
 use super::{cleanup_orphans, instance, renumber, shape_world, to_world};
 use crate::i18n::n_;
-use crate::ids::ObjectId;
+use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, PartDef, PartInstance, ProjectData, ShapeGroup};
 use crate::nesting::{self, Defs};
 use crate::shapes::{self, linked, linked::Feature};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// A text that was set along its source as it is in `from` is so along the source in `to`, the same shapes placed somewhere else: the
 /// rounding of a turned outline is no change for the text to follow.
@@ -29,16 +29,104 @@ pub(super) fn set_along(groups: &mut [ShapeGroup], from: &PartDef, to: &[LoopDat
 }
 
 /// Break into shapes: replaces instance `id` with its placed shapes, those of the groups nested in it included, as top-level shapes
-/// of their own (fresh ids), turns the active manual tabs into tabs on them, and copies the groups with fresh ids (a text on a
+/// of their own (fresh ids), turns the manual tabs into tabs on them, and copies the groups with fresh ids (a text on a
 /// mirrored instance becomes plain outlines, since its letters read backwards; on an unmirrored one its path moves with it). The
 /// shapes take the instance's place in the cutting order. A nested group that is not cut (`skip`) stays one, placed on its own: a
 /// loose shape cannot be left out of the cut. A linked feature or a generated set goes on following its sources, which come out with
 /// it. In a turned or mirrored group a feature may have outlines its settings do not make on the drawing: it then becomes plain
-/// shapes ([`break_apart`] names it), but an inlay is never taken from its pocket ([`break_refused`]). A Part left without instances
+/// shapes ([`break_apart`] names it), but an inlay is never taken from its pocket ([`break_refused`]). The copies in a live array stay
+/// ([`break_all`]). A Part left without instances
 /// goes. Returns the new shapes' ids; nothing happens when `why::break_shapes` has a reason.
 pub fn break_into_shapes(d: &mut ProjectData, id: ObjectId) -> Vec<ObjectId> {
-    let stale = stale(d, &[id]);
-    break_apart(d, id, &stale).0
+    break_all(d, &[id]).shapes
+}
+
+/// What [`break_all`] did.
+#[derive(Default)]
+pub(crate) struct Broken {
+    /// The new shapes.
+    pub shapes: Vec<ObjectId>,
+    /// The linked features and texts that no longer follow their sources, by name.
+    pub lost: Vec<String>,
+    /// A live array was ended: its copies are shapes and groups of their own.
+    pub ended: bool,
+}
+
+/// [`break_into_shapes`] for the instances `ids`, one after the other. The shapes of an original of a live array are originals of it
+/// in its place, so its copies go on following them. Where those would be cut otherwise, by the rounding of a mirrored or turned copy
+/// or in the order, the array is flattened first and the copies are broken up too.
+pub(crate) fn break_all(d: &mut ProjectData, ids: &[ObjectId]) -> Broken {
+    let each = |d: &mut ProjectData, ids: &[ObjectId]| {
+        let stale = stale(d, ids);
+        let mut out = Broken::default();
+        for &id in ids {
+            let (shapes, lost) = break_apart(d, id, &stale);
+            out.shapes.extend(shapes);
+            out.lost.extend(lost);
+        }
+        out
+    };
+    let chosen = |i: &&PartInstance| ids.contains(&i.id);
+    let live = |a: &i64| (d.arrays.iter()).any(|g| g.id == *a && g.cell_count() > 1);
+    let arrays: BTreeSet<i64> = (d.instances.iter().filter(chosen))
+        .filter_map(|i| i.arr)
+        .filter(live)
+        .collect();
+    if arrays.is_empty() {
+        return each(d, ids);
+    }
+    let mut flat = d.clone();
+    // its shapes are cut, also when it was not
+    for i in flat.instances.iter_mut().filter(|i| ids.contains(&i.id)) {
+        i.skip = false;
+    }
+    let mut was = cuts(&flat);
+    let conflicts = super::inlay_conflicts(&flat).len();
+    let live = each(d, ids);
+    let mut now = cuts(d);
+    // a loose inlay in a live array makes no program
+    let fine = super::inlay_conflicts(d).len() <= conflicts;
+    if fine && now == was {
+        return live;
+    }
+    let mut all = ids.to_vec();
+    for a in arrays {
+        let first = flat.instances.len();
+        let originals: Vec<ObjectId> = (flat.instances.iter())
+            .filter(|i| i.arr == Some(a))
+            .map(|i| i.id)
+            .collect();
+        crate::arrays::flatten(&mut flat, a);
+        // each cell has a copy of each original, in their order
+        let copies = flat.instances[first..].iter();
+        all.extend(
+            (originals.iter().cycle().zip(copies))
+                .filter(|(from, _)| ids.contains(from))
+                .map(|(_, copy)| copy.id),
+        );
+    }
+    let mut ended = each(&mut flat, &all);
+    let mut named = HashSet::new();
+    ended.lost.retain(|name| named.insert(name.clone()));
+    let order = cuts(&flat) == was;
+    now.sort();
+    was.sort();
+    // the order of the shapes can change with neither: then the array is worth more
+    if fine && !order && now == was {
+        return live;
+    }
+    *d = flat;
+    Broken {
+        ended: true,
+        ..ended
+    }
+}
+
+/// What is cut, in order: the outlines, by which operations, and where they start.
+fn cuts(d: &ProjectData) -> Vec<(Vec<i64>, Vec<OperationId>, Option<u64>)> {
+    (crate::expand::cutting(d).loops.iter())
+        .map(|l| (l.pts.clone(), l.ops.clone(), l.start.map(f64::to_bits)))
+        .collect()
 }
 
 /// The features that are out of date, by the definition that holds them.
@@ -87,6 +175,7 @@ pub(crate) fn break_apart(
         if keep.is_none() && inst.skip {
             d.instances.push(PartInstance {
                 id: ObjectId::NONE,
+                arr: top.arr,
                 ..inst.clone()
             });
             let n = crate::ids::fresh(d);
@@ -100,7 +189,7 @@ pub(crate) fn break_apart(
             made.extend((0..part.loops.len()).map(|i| ((k, i), n)));
             continue;
         }
-        let new = break_level(d, inst, part, stale, &mut lost);
+        let new = break_level(d, (inst, top.arr), part, stale, &mut lost);
         made.extend(new.iter().enumerate().map(|(i, n)| ((k, i), *n)));
         out.extend(new);
     }
@@ -212,10 +301,11 @@ fn on_drawing(d: &ProjectData, inst: &PartInstance, part: &PartDef, stale: &Stal
     }
 }
 
-/// The Part's own shapes as `inst` places them, added to the drawing with its groups and active tabs. Returns their ids, in order.
+/// The Part's own shapes as `inst` places them, added to the drawing with its groups and tabs, as originals of the live array `arr`.
+/// Returns their ids, in order.
 fn break_level(
     d: &mut ProjectData,
-    inst: &PartInstance,
+    (inst, arr): (&PartInstance, Option<i64>),
     part: &PartDef,
     stale: &Stale,
     lost: &mut Vec<String>,
@@ -247,6 +337,7 @@ fn break_level(
         // a plug's shapes can be in another order than in the Part
         let own = l.id;
         gc.apply(&mut l);
+        l.arr = arr;
         l.grp = l.grp.and_then(|g| gmap.get(&g).copied());
         l.hide |= inst.hide;
         l.lock |= inst.lock;
@@ -261,9 +352,7 @@ fn break_level(
     renumber(&mut d.groups[first..], &map);
     crate::flute::copied_by(&mut d.ops, &map);
     for o in d.ops.iter_mut() {
-        if !o.p.tabs {
-            continue;
-        }
+        // also when its tabs are switched off now; one that spaces them evenly has no list
         let Some(v) = o.p.tab_pts.as_mut() else {
             continue;
         };

@@ -271,6 +271,15 @@ you trust it on your machine.
 - **A pass depth of next to nothing is refused everywhere.** Pocket and Profile already refused more than 5000 passes. Now the
   Corners tool does too (it cut deeper per pass than you set), and so do an inlay's flat end mill, relief roughing and the
   finishing pass of the walls.
+- **3D relief finishing leaves the top of the stock alone.** It ran along the light parts of a picture, and the margin around it,
+  without cutting anything. The ball now goes straight across them, or lifts when that is quicker: a light picture with one dark
+  spot takes a quarter of the time. What the ball would cut less than 0.03 mm deep stays, and uneven stock is no longer skimmed
+  flat there: use *Surface the stock* first. A relief in which the ball does not reach below the top is not cut, and a note says
+  so. (After PutiaCNC 0.7.7.)
+- **Measure snaps to edges.** Where there is no corner, midpoint, centre or crossing within reach, a point lands on the nearest
+  edge of a shape or of the stock, marked *Edge*. With Shift it lands where the horizontal or vertical line crosses the edge. The
+  drawing tools do not snap to edges. (After PutiaCNC.)
+- **Shapeoko 3, 4 and Pro in the machine catalogue**, eight sizes, each with the source of its figures. (After PutiaCNC 0.7.7.)
 - **Inlay pocket, Inlay plug and 3D relief now stop when *Pause afterwards* is ticked.** These three operations showed the
   setting, and the setup sheet listed the pause, but the program never stopped after them. They now lift to their safe height,
   stop the spindle and wait with `M0` like every other operation. Only programs with a pause on one of these operations change.

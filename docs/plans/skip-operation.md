@@ -143,6 +143,9 @@ The order is the list's, minus the skipped operations. The order checks read onl
 - **Part cut loose**, **Cut in a loose part**: a skipped profile frees nothing, and a skipped operation is never the one that
   cuts in a loose part.
 - **Chamfer out of order**: a skipped profile or clearing operation is not counted as before or after the Chamfer.
+- **Cuts into another part** (*Tool cuts past the design*) keeps reading the outline of every Profile outside, skipped or not: a
+  skipped part is still in the stock (SD6) and is cut later, so an operation that cuts into it is still reported. The
+  operation named is the one that cuts.
 - Skipping the first operation of a tool moves the tool change, and with first-use numbers the tool numbers, exactly as
   deleting it would. The review and the setup sheet show the program's numbers.
 

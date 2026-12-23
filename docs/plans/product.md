@@ -80,11 +80,9 @@ room for them.
   - **Shown**: with the switch on, the form hides the depth field and shows the resolved depth; the setup sheet and the
     JSON report give the resolved depth and say "cut through".
   - **An older version** (before #262) ignores both keys and cuts the stored number. The file version was not raised.
-  - **Left to do** (read from the code on 23 December 2026, not yet shown by a test):
-    the order checks (`checks/sequence.rs`: part cut loose, cut in a loose part, Chamfer order, whether the tabs hold) and the
-    width a ball or arc tool cuts at depth (`checks.rs`) read the stored number, not the resolved depth, so a Cut through
-    profile whose stored number is shallower than the stock may get no *Part cut loose* warning; the switch is not in
-    [the operations page](../features/operations.md), the changelog or the [compatibility page](../legacy.md).
+  - **Checked** at the resolved depth like any other cut: the order checks (`checks/sequence.rs`), the holding tabs and the width
+    a ball or arc tool cuts. They read the stored number until 23 December 2026, so a Cut through profile whose stored number
+    was shallower than the stock got no *Part cut loose* warning.
 
 ## Future parametric design (not scheduled)
 

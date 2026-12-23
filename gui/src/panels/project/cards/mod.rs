@@ -36,6 +36,8 @@ pub(super) struct CardCtx<'a> {
     pub prev_id: Option<OperationId>,
     pub loops: &'a [LoopData],
     pub features: &'a [&'a LoopData],
+    /// The selected shapes, with every shape of a selected placed Part.
+    pub picked: &'a Selection,
     pub by_layer: &'a [patiocnc_core::ids::ObjectId],
     pub layer_names: &'a [(patiocnc_core::ids::LayerId, String)],
     pub tools: &'a [Tool],

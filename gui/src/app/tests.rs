@@ -2,3 +2,4 @@
 use super::*;
 
 mod persistence;
+mod whole_groups;

@@ -1,0 +1,77 @@
+//! A placed group under the Select tool: it turns with the rest of the selection by the rotate handles, about one centre, and a locked
+//! one stays where it is and says why.
+use super::*;
+use patiocnc_core::ids::ObjectId;
+use patiocnc_core::{parts, shapes, why};
+
+/// A loose rectangle and a placed group (a rectangle), both selected.
+fn both() -> (Rig, ObjectId, ObjectId) {
+    let mut r = Rig::new();
+    let lone = r.rect([20.0, 20.0], [60.0, 40.0]);
+    let inner = r.rect([100.0, 20.0], [140.0, 60.0]);
+    let inst = (r.app)
+        .edit(None, |d| {
+            parts::make_part(d, &Selection::from([inner]), "Bracket")
+        })
+        .expect("a group");
+    r.app.doc.set_selection(Selection::from([lone, inst]));
+    r.app.canvas.mode = Mode::Select;
+    (r, lone, inst)
+}
+
+fn boxes(r: &Rig) -> Vec<[f64; 4]> {
+    let d = r.app.doc.data();
+    let placed = parts::placed_shapes(d, |_| true);
+    (d.loops.iter().chain(placed.iter().map(|p| &p.1)))
+        .map(|l| shapes::bbox(l).expect("a box").map(f64::round))
+        .collect()
+}
+
+#[test]
+fn the_rotate_handles_turn_a_group_with_the_loose_shapes() {
+    let (mut r, _, inst) = both();
+    let before = r.app.doc.data().clone();
+    // a click on the selection swaps in the rotate handles
+    r.click(at(20.0, 30.0));
+    assert!(r.app.canvas.rotate_mode);
+    assert_eq!(r.app.canvas.rot_pivot, Some([80.0, 40.0]));
+    let steps = r.app.doc.history().undo_len();
+    // the upper right corner a quarter turn round the common centre
+    r.drag_to(at(140.0, 60.0), at(60.0, 100.0));
+    r.release(at(60.0, 100.0));
+    assert_eq!(
+        boxes(&r),
+        [[80.0, -20.0, 100.0, 20.0], [60.0, 60.0, 100.0, 100.0]]
+    );
+    r.app.doc.end_continuous();
+    assert_eq!(r.app.doc.history().undo_len(), steps + 1);
+    r.app.do_undo();
+    assert_eq!(r.app.doc.data(), &before);
+    // a group on its own too
+    r.app.canvas.rotate_mode = false;
+    r.app.doc.set_selection(Selection::from([inst]));
+    r.click(at(100.0, 40.0));
+    assert!(r.app.canvas.rotate_mode);
+    r.drag_to(at(140.0, 60.0), at(100.0, 60.0));
+    r.release(at(100.0, 60.0));
+    let turned = &r.app.doc.data().instances[0];
+    assert!((turned.rot_deg.abs() - 90.0).abs() < 0.1, "{turned:?}");
+}
+
+#[test]
+fn a_locked_group_stays_and_says_why() {
+    let (mut r, _, inst) = both();
+    r.app.edit(None, |d| d.instances[0].lock = true);
+    let before = r.app.doc.data().clone();
+    r.app.ui.note = None;
+    r.drag_to(at(100.0, 40.0), at(120.0, 60.0));
+    r.release(at(120.0, 60.0));
+    assert_eq!(r.app.doc.data(), &before);
+    let locked = Some(patiocnc_core::i18n::tr(why::LOCKED));
+    assert_eq!(r.app.ui.note.as_deref(), locked);
+    r.app.ui.note = None;
+    r.app.doc.set_selection(Selection::from([inst]));
+    r.double_click(at(100.0, 40.0));
+    assert!(!r.app.part_editing(), "it does not open");
+    assert_eq!(r.app.ui.note.as_deref(), locked);
+}

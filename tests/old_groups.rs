@@ -880,7 +880,17 @@ fn a_locked_group_can_be_unlocked_and_is_protected_until_then() {
         .for_each(|l| l.lay = Some(LayerId::from_wire(4)));
     let new = open(&d).0;
     assert!(held(&new));
-    assert_eq!(locked(&unlocked(&new)), 0);
+    // its row alone does not free it: the layer goes on holding it, as it held the old group
+    let mut free = new.clone();
+    assert!(objects::set_locked(
+        &mut free,
+        &[new.instances[0].id],
+        false
+    ));
+    assert!(held(&free));
+    free.layers[0].locked = false;
+    assert!(!held(&free));
+    assert_eq!(locked(&free), 0);
 }
 
 #[test]

@@ -106,6 +106,7 @@
   "A second copy of the letters, moved by this much. Give it an operation of its own (for example a shallower V-carve) to cut a drop shadow": "",
   "A second set of lines at right angles: darker and more even": "",
   "A selected corner is missing or the fillet radius no longer fits.": "",
+  "A selected shape belongs to a part: select the whole part in Design to move it, or double-click the part there to change the shape": "",
   "A shape has a point far outside any work area.": "",
   "A shape has no points": "",
   "A shape's approximation bound is not valid": "",

@@ -8,7 +8,7 @@
 //! read the edited shapes make of the edit (a text along a shape that moved, Ext 5i), so one undo takes both back.
 
 use crate::selection::Selection;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::{Changed, Document};
@@ -446,10 +446,11 @@ pub fn set_job_wcs(doc: &mut Document, wcs: u8) -> Result<Outcome<bool>, EditErr
 /// `parts::translate_selection`).
 pub fn translate_changes(d: &ProjectData, sel: &Selection, dx: f64, dy: f64) -> Vec<Change> {
     let mut out = update_shapes(d, sel, |l| shapes::translate(l, dx, dy));
+    let locked = crate::locks::instances(d, sel);
     out.extend(
         d.instances
             .iter()
-            .filter(|i| sel.contains(&i.id) && !i.lock)
+            .filter(|i| sel.contains(&i.id) && !locked.contains(&i.id))
             .filter_map(|i| {
                 let mut v = i.clone();
                 v.x += dx;
@@ -699,8 +700,10 @@ pub fn add_operation_changes(
             l.add_operation(id);
         }));
         let features = crate::parts::feature_ids(d, sel);
-        out.extend(d.parts.iter().filter_map(|p| {
+        let tabs: HashMap<_, _> = (crate::parts::tabs_for_new(d, sel, id).into_iter()).collect();
+        out.extend(d.parts.iter().enumerate().filter_map(|(k, p)| {
             let mut v = p.clone();
+            v.tabs.extend(tabs.get(&k).into_iter().flatten().copied());
             for l in v.loops.iter_mut().filter(|l| features.contains(&l.id)) {
                 l.add_operation(id);
             }

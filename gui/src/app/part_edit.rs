@@ -7,7 +7,7 @@
 //! follow every change. *Done* (or Esc, or leaving Design, saving, opening) writes the Part back as one undo step,
 //! "Edit part <name>".
 use super::{App, Document, Step};
-use patiocnc_core::i18n::{tr_f, tr_n};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::LoopData;
 use patiocnc_core::parts;
@@ -70,6 +70,10 @@ impl App {
         let Some(i) = parts::instance(self.doc.data(), inst) else {
             return;
         };
+        if i.lock {
+            self.ui.note = Some(tr(patiocnc_core::why::LOCKED).into());
+            return;
+        }
         let (part, name) = (
             i.part,
             parts::part_of(self.doc.data(), i)

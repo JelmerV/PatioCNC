@@ -266,18 +266,32 @@ pub fn mirror_instances(d: &mut ProjectData, ids: &Selection, left_right: bool) 
     let Some(b) = bbox_of_instances(d, ids) else {
         return false;
     };
-    let c = if left_right {
-        (b[0] + b[2]) / 2.0
-    } else {
-        (b[1] + b[3]) / 2.0
-    };
+    let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+    mirror_instances_about(d, ids, left_right, c)
+}
+
+/// [`mirror_instances`] about `c`, for instances that are mirrored together with loose shapes.
+pub fn mirror_instances_about(
+    d: &mut ProjectData,
+    ids: &Selection,
+    left_right: bool,
+    c: [f64; 2],
+) -> bool {
+    let at = if left_right { c[0] } else { c[1] };
+    change_unlocked(d, ids, |i| mirror_placement(i, left_right, at))
+}
+
+/// Changes the instances `ids`, leaving the locked ones. True when there was one to change.
+fn change_unlocked(
+    d: &mut ProjectData,
+    ids: &Selection,
+    mut f: impl FnMut(&mut PartInstance),
+) -> bool {
+    let locked = crate::locks::instances(d, ids);
+    let free = |i: &&mut PartInstance| ids.contains(&i.id) && !locked.contains(&i.id);
     let mut changed = false;
-    for i in d
-        .instances
-        .iter_mut()
-        .filter(|i| ids.contains(&i.id) && !i.lock)
-    {
-        mirror_placement(i, left_right, c);
+    for i in d.instances.iter_mut().filter(free) {
+        f(i);
         changed = true;
     }
     changed
@@ -294,12 +308,21 @@ pub fn mirror_copy_instances(
     let Some(b) = bbox_of_instances(d, ids) else {
         return vec![];
     };
-    let gap = if gap.is_finite() { gap.max(0.0) } else { 0.0 };
-    let axis = if left_right {
-        b[2] + gap / 2.0
-    } else {
-        b[3] + gap / 2.0
-    };
+    mirror_copy_instances_at(
+        d,
+        ids,
+        left_right,
+        shapes::mirror_copy_axis(b, left_right, gap),
+    )
+}
+
+/// [`mirror_copy_instances`] about the line `axis`, for instances that are copied together with loose shapes.
+pub fn mirror_copy_instances_at(
+    d: &mut ProjectData,
+    ids: &Selection,
+    left_right: bool,
+    axis: f64,
+) -> Vec<ObjectId> {
     let copies: Vec<PartInstance> = d
         .instances
         .iter()
@@ -485,19 +508,29 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
 /// than one cut instance or by a live array with more than one cell.
 pub fn inlay_refused(d: &ProjectData, sel: &Selection) -> Option<&'static str> {
     let cut = cut_counts(d);
+    let features = feature_ids(d, sel);
     let in_part = d.parts.iter().any(|p| {
-        p.loops.iter().any(|l| sel.contains(&l.id)) && cut.get(&p.id).is_some_and(|&n| n > 1)
+        p.loops.iter().any(|l| features.contains(&l.id)) && cut.get(&p.id).is_some_and(|&n| n > 1)
     });
     if in_part {
         return Some(crate::i18n::n_(
             "An inlay needs one placement: break the part's instances into shapes first",
         ));
     }
+    // a placed group in a live array, chosen itself or by a shape in it
+    let arrayed = d.instances.iter().filter(|i| !i.skip).filter_map(|i| {
+        let a = i.arr?;
+        let held = nesting::reachable_from(d, [i.part]);
+        let of_it = d.parts.iter().filter(|p| held.contains(&p.id));
+        let mut shapes = of_it.flat_map(|p| p.loops.iter());
+        shapes.any(|l| features.contains(&l.id)).then_some(a)
+    });
     let in_array = d
         .loops
         .iter()
         .filter(|l| sel.contains(&l.id))
         .filter_map(|l| l.arr)
+        .chain(arrayed)
         .any(|a| d.arrays.iter().any(|g| g.id == a && g.cell_count() > 1));
     in_array.then_some(crate::i18n::n_(
         "An inlay needs one placement: flatten the live array first",
@@ -535,32 +568,24 @@ pub fn translate_selection(d: &mut ProjectData, sel: &Selection, dx: f64, dy: f6
     for l in d.loops.iter_mut().filter(|l| sel.contains(&l.id)) {
         shapes::translate(l, dx, dy);
     }
-    for i in d
-        .instances
-        .iter_mut()
-        .filter(|i| sel.contains(&i.id) && !i.lock)
-    {
+    change_unlocked(d, sel, |i| {
         i.x += dx;
         i.y += dy;
-    }
+    });
 }
 
-/// Turns the unlocked instances `ids` by `deg` degrees (counter-clockwise) about `c`: the origin goes round, the rotation adds up.
-pub fn rotate_instances(d: &mut ProjectData, ids: &Selection, c: [f64; 2], deg: f64) -> bool {
+/// Turns one placement by `deg` degrees (counter-clockwise) about `c`: the origin goes round, the rotation adds up.
+pub fn turn(i: &mut PartInstance, c: [f64; 2], deg: f64) {
     let (s, k) = deg.to_radians().sin_cos();
-    let mut changed = false;
-    for i in d
-        .instances
-        .iter_mut()
-        .filter(|i| ids.contains(&i.id) && !i.lock)
-    {
-        let (x, y) = (i.x - c[0], i.y - c[1]);
-        i.x = c[0] + x * k - y * s;
-        i.y = c[1] + x * s + y * k;
-        i.rot_deg = canonical_rot(i.rot_deg + deg);
-        changed = true;
-    }
-    changed
+    let (x, y) = (i.x - c[0], i.y - c[1]);
+    i.x = c[0] + x * k - y * s;
+    i.y = c[1] + x * s + y * k;
+    i.rot_deg = canonical_rot(i.rot_deg + deg);
+}
+
+/// [`turn`]s the unlocked instances `ids` about `c`. True when there was one.
+pub fn rotate_instances(d: &mut ProjectData, ids: &Selection, c: [f64; 2], deg: f64) -> bool {
+    change_unlocked(d, ids, |i| turn(i, c, deg))
 }
 
 /// Deletes the instances `ids` (locked ones too: the caller asks first); a Part left without instances goes with them.
@@ -619,9 +644,10 @@ pub fn placed_shapes(
     out
 }
 
-/// The instances inside (or, with `touch`, touching) the box `r` (mm), hidden and locked ones left out.
+/// The instances inside (or, with `touch`, touching) the box `r` (mm), hidden and locked ones (`locks::left_by_box`) left out.
 pub fn instances_in_box(d: &ProjectData, r: [f64; 4], touch: bool) -> Vec<ObjectId> {
-    placed_shapes(d, |i| !i.lock)
+    let left = crate::locks::left_by_box(d);
+    placed_shapes(d, |i| !left(i))
         .chunk_by(|a, b| a.0 == b.0)
         .filter(|placed| {
             if touch {

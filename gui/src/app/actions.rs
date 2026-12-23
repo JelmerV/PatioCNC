@@ -314,10 +314,17 @@ fn free_why(a: &App) -> Option<String> {
     if a.doc.selection().is_empty() {
         return Some(tr("Select a shape first").into());
     }
-    some(patiocnc_core::why::linked(a.doc.data(), a.doc.selection())).or_else(|| {
-        a.sel_locked()
-            .then(|| tr(patiocnc_core::why::LOCKED).into())
-    })
+    some(patiocnc_core::why::movable(a.doc.data(), a.doc.selection()))
+}
+/// Copies of the selection: something, and no shape of a Part without the Part.
+fn copy_why(a: &App) -> Option<String> {
+    if a.doc.selection().is_empty() {
+        return Some(tr("Select a shape first").into());
+    }
+    some(patiocnc_core::why::group_shape(
+        a.doc.data(),
+        a.doc.selection(),
+    ))
 }
 fn editable_why(a: &App) -> Option<String> {
     some(patiocnc_core::why::editable(
@@ -480,7 +487,7 @@ pub static ACTIONS: &[Action] = &[
         let all = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).chain(d.instances.iter().filter(|i| !i.hide).map(|i| i.id)).collect();
         a.doc.set_selection(all);
     }),
-    act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: sel_why, run: |a, _| a.duplicate_selection()),
+    act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: |a| sel_why(a).or_else(|| copy_why(a)), run: |a, _| a.duplicate_selection()),
     act!(PasteArtwork, n_("Paste SVG or picture"), Edit, Design, keys: [cmd(Key::V)], palette: Some("clipboard svg image bitmap"), why: |a| a.tools.pic.is_open().then(|| tr("Choose how to import the current picture first.").into()), run: |a, _| a.paste_artwork()),
     act!(Delete, n_("Delete"), Edit, Any, keys: [plain(Key::Delete), plain(Key::Backspace)], palette: Some("remove erase"), why: sel_why, run: |a, _| a.request_delete()),
     act!(Rename, n_("Rename…"), Edit, Any, keys: [plain(Key::F2)], palette: Some("name object"), why: |a| (patiocnc_core::selection::unit_count(a.doc.data(), a.doc.selection()) != 1).then(|| tr("Select one object").into()), run: |a, ctx| {
@@ -521,7 +528,7 @@ pub static ACTIONS: &[Action] = &[
     act!(RotateCw, n_("Rotate 90° clockwise"), Modify, Any, keys: [], palette: Some("turn right"), why: free_why, run: |a, _| a.rotate_selection_by(-90.0), short: n_("90° clockwise")),
     act!(RotateAny, n_("Rotate by any angle…"), Modify, Any, keys: [], palette: Some("turn angle"), why: free_why, run: |a, _| a.start_rotate(), short: n_("Any angle…")),
     tool_act!(Align, patiocnc_core::tools::align::DESCRIPTOR, Modify),
-    act!(Array, n_("Array and copy…"), Modify, Any, keys: [], palette: Some("grid copies repeat"), why: |a| a.doc.selection().is_empty().then(|| tr("Select a shape first").into()), run: |a, _| a.open_tool_window(ToolWin::Array)),
+    act!(Array, n_("Array and copy…"), Modify, Any, keys: [], palette: Some("grid copies repeat"), why: copy_why, run: |a, _| a.open_tool_window(ToolWin::Array)),
     tool_act!(Nest, patiocnc_core::tools::nest::DESCRIPTOR, Modify),
     tool_act!(Offset, patiocnc_core::tools::offset::DESCRIPTOR, Modify),
     act!(TileFill, n_("Tile Fill…"), Modify, Design, keys: [], palette: Some("repeat pattern tile boundary"), why: ok, run: |a, _| a.open_tool_window(ToolWin::TileFill)),

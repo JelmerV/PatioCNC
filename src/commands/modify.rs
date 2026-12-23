@@ -9,8 +9,8 @@ use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
 use crate::i18n::{tr, tr_f};
 use crate::ids::{self, ObjectId};
-use crate::model::{LoopData, Operation, ProjectData};
-use crate::{flute, parts, shapes};
+use crate::model::{LoopData, Operation, PartInstance, ProjectData};
+use crate::{flute, locks, parts, shapes, why};
 
 /// Duplicate: copies of the selected shapes and instances in the same place; the copies become the selection.
 pub fn duplicate(doc: &mut Document, sel: &Selection) -> Result<Outcome<Selection>, EditError> {
@@ -118,11 +118,17 @@ pub fn mirror(
         tr("Mirror top to bottom")
     };
     run(doc, Some(label), |d| {
+        let Some(b) = parts::selection_bbox(d, sel).filter(|_| !locks::selection(d, sel)) else {
+            return;
+        };
+        // one centre for the loose shapes and the placed groups: the selection is mirrored as one piece
+        let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
         let tabs0 = shapes::tab_positions(&d.loops, &d.ops, sel);
-        if shapes::mirror_selection(&mut d.loops, &mut d.ops, sel, left_right, &tabs0) {
+        let (loops, ops) = (&mut d.loops, &mut d.ops);
+        if shapes::mirror_selection_about(loops, ops, sel, left_right, c, &tabs0) {
             shapes::linked::follow_mirror(d, sel);
         }
-        parts::mirror_instances(d, sel, left_right);
+        parts::mirror_instances_about(d, sel, left_right, c);
     })
 }
 
@@ -143,14 +149,20 @@ pub fn mirror_copy(
         doc,
         Some(label),
         |d| {
+            let whole = parts::selection_bbox(d, sel);
+            let Some(b) = whole.filter(|_| why::editable(d, sel).is_none()) else {
+                return vec![];
+            };
+            // one line for the loose shapes and the placed groups: the copy is the mirror image of the whole selection
+            let axis = shapes::mirror_copy_axis(b, left_right, gap);
             let from: Vec<ObjectId> = ids::positions(d, sel)
                 .into_iter()
                 .map(|i| d.loops[i].id)
                 .collect();
-            let mut f = shapes::mirror_copy_selection(d, sel, left_right, gap);
+            let mut f = shapes::mirror_copy_selection_at(d, sel, left_right, axis);
             let copies: Vec<_> = from.into_iter().zip(f.iter().copied()).collect();
             flute::copied(&mut d.ops, &copies);
-            f.extend(parts::mirror_copy_instances(d, sel, left_right, gap));
+            f.extend(parts::mirror_copy_instances_at(d, sel, left_right, axis));
             f
         },
         |made| (!made.is_empty()).then(|| made.iter().copied().collect()),
@@ -171,6 +183,9 @@ pub fn rotate(
 ) -> Result<Outcome<()>, EditError> {
     let label = tr_f("Rotate {deg}°", &[("deg", &deg)]);
     run(doc, Some(&label), |d| {
+        if locks::selection(d, sel) {
+            return;
+        }
         let tabs0 = shapes::tab_positions(&d.loops, &d.ops, sel);
         shapes::rotate_selection(&mut d.loops, &mut d.ops, sel, c, deg, &tabs0);
         parts::rotate_instances(d, sel, c, deg);
@@ -193,18 +208,42 @@ pub fn add_shape(doc: &mut Document, mut l: LoopData) -> Result<Outcome<ObjectId
     Ok(o)
 }
 
-/// The changes that turn the selected shapes (each from `orig` when it is there, else as it is now) by `deg` degrees about
-/// `pivot`, with the manual tabs listed in `tabs0` (`shapes::tab_positions`, taken at the start) following them. Only the
-/// selected shapes and the operations whose tabs move are replaced.
+/// The selection as it is when a turn begins: every frame of a handle drag starts from it again.
+#[derive(Debug, Clone, Default)]
+pub struct TurnStart {
+    shapes: Vec<LoopData>,
+    instances: Vec<PartInstance>,
+    /// `shapes::tab_positions` of the selected shapes.
+    tabs: Vec<(usize, usize, [f64; 2])>,
+}
+
+impl TurnStart {
+    pub fn of(d: &ProjectData, sel: &Selection) -> Self {
+        let shapes = d.loops.iter().filter(|l| sel.contains(&l.id));
+        let instances = d.instances.iter().filter(|i| sel.contains(&i.id));
+        Self {
+            shapes: shapes.cloned().collect(),
+            instances: instances.cloned().collect(),
+            tabs: shapes::tab_positions(&d.loops, &d.ops, sel),
+        }
+    }
+}
+
+/// The changes that turn the selection by `deg` degrees about `pivot` from how it was in `start`, loose shapes and placed groups as
+/// one piece, with the manual tabs of the shapes following them. Only the selected shapes and groups and the operations whose tabs
+/// move are replaced. Nothing turns when something in the selection is locked.
 fn rotate_changes(
     d: &ProjectData,
     sel: &Selection,
-    orig: &[(ObjectId, LoopData)],
+    start: &TurnStart,
     pivot: [f64; 2],
     deg: f64,
-    tabs0: &[(usize, usize, [f64; 2])],
 ) -> Vec<Change> {
-    let orig: HashMap<ObjectId, &LoopData> = orig.iter().map(|(id, l)| (*id, l)).collect();
+    if locks::selection(d, sel) {
+        return vec![];
+    }
+    let tabs0 = &start.tabs;
+    let orig: HashMap<ObjectId, &LoopData> = start.shapes.iter().map(|l| (l.id, l)).collect();
     let cur: HashMap<ObjectId, &LoopData> = d
         .loops
         .iter()
@@ -235,6 +274,15 @@ fn rotate_changes(
             }
         }
     }
+    let was: HashMap<ObjectId, &PartInstance> = start.instances.iter().map(|i| (i.id, i)).collect();
+    out.extend(d.instances.iter().filter_map(|now| {
+        let mut value = (*was.get(&now.id)?).clone();
+        if sel.contains(&now.id) {
+            parts::turn(&mut value, pivot, deg);
+        }
+        let id = now.id;
+        (value != *now).then_some(Change::Instance(ListEdit::Replace { id, value }))
+    }));
     out
 }
 
@@ -246,23 +294,21 @@ pub fn rotate_frame(
     pivot: [f64; 2],
     deg: f64,
 ) -> Result<Outcome<()>, EditError> {
-    let d = doc.data();
-    let tabs0 = shapes::tab_positions(&d.loops, &d.ops, sel);
-    let changes = rotate_changes(d, sel, &[], pivot, deg, &tabs0);
+    let start = TurnStart::of(doc.data(), sel);
+    let changes = rotate_changes(doc.data(), sel, &start, pivot, deg);
     super::commit(doc, None, changes, true)
 }
 
-/// One frame of a rotate-handle drag: the shapes in `orig` go back to how they were when the drag began, then the selection
-/// turns `deg` degrees about `pivot` with the tabs `tabs0` taken then.
+/// One frame of a rotate-handle drag: the selection goes back to `start`, how it was when the drag began, then turns `deg` degrees
+/// about `pivot`.
 pub fn rotate_drag(
     doc: &mut Document,
     sel: &Selection,
-    orig: &[(ObjectId, LoopData)],
+    start: &TurnStart,
     pivot: [f64; 2],
     deg: f64,
-    tabs0: &[(usize, usize, [f64; 2])],
 ) -> Result<Outcome<()>, EditError> {
-    let changes = rotate_changes(doc.data(), sel, orig, pivot, deg, tabs0);
+    let changes = rotate_changes(doc.data(), sel, start, pivot, deg);
     super::commit(doc, None, changes, true)
 }
 

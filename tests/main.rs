@@ -127,3 +127,4 @@ mod vcarve_limits;
 mod vcarve_optimization;
 mod verify_programs;
 mod wcs;
+mod whole_groups;

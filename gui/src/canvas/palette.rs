@@ -707,7 +707,7 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                         }
                     }
                     ui.separator();
-                    if !locked {
+                    if !locked && fits(app, A::MirrorX) {
                         let short = |id| tr(action(id).short.unwrap_or(action(id).label));
                         let mirrors = [A::MirrorX, A::MirrorY, A::MirrorCopyX, A::MirrorCopyY];
                         if let Some(k) =

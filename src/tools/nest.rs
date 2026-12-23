@@ -220,6 +220,7 @@ impl TypedTool for Nest {
                 "Some of the selected shapes are locked (their layer or drawing): unlock them first.",
             ))
         });
+        let why = why.or_else(|| crate::why::group_shape(ctx.data, ctx.selection));
         match why {
             Some(why) => Err(Unavailable::Refused(why)),
             None => Ok(()),

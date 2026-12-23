@@ -19,12 +19,18 @@ fn picked<'a>(
         .filter(|l| sel.contains(&l.id))
 }
 
-fn locked(d: &ProjectData, sel: &Selection) -> bool {
-    picked(d, sel).any(|l| {
-        d.shape_locked(l)
-            || l.grp
-                .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
-    }) || d.instances.iter().any(|i| sel.contains(&i.id) && i.lock)
+/// The shapes an operation added to the selection cuts: the loose ones, those of Parts, and every shape of a placed Part, those of
+/// the groups in it included.
+fn cuttable<'a>(
+    d: &'a ProjectData,
+    sel: &'a Selection,
+) -> impl Iterator<Item = &'a crate::model::LoopData> + 'a {
+    let features = crate::parts::feature_ids(d, sel);
+    let of_parts = d.parts.iter().flat_map(|p| p.loops.iter());
+    d.loops
+        .iter()
+        .filter(|l| sel.contains(&l.id))
+        .chain(of_parts.filter(move |l| features.contains(&l.id)))
 }
 
 fn has_instance(d: &ProjectData, sel: &Selection) -> bool {
@@ -44,9 +50,14 @@ pub fn break_shapes(d: &ProjectData, sel: &Selection) -> Reason {
     })
 }
 
-/// Edit part: exactly one instance.
+/// Edit part: exactly one instance, and not one locked in the object list (on a locked layer only the shapes there are fixed).
 pub fn edit_part(d: &ProjectData, sel: &Selection) -> Reason {
-    instances(d, sel).or_else(|| (sel.len() != 1).then_some(n_("Select one placed part")))
+    instances(d, sel)
+        .or_else(|| (sel.len() != 1).then_some(n_("Select one placed part")))
+        .or_else(|| {
+            let locked = d.instances.iter().any(|i| i.lock && sel.contains(&i.id));
+            locked.then_some(LOCKED)
+        })
 }
 
 /// Make Part: shapes, and no instance among them (a Part holds shapes, not other Parts), and nothing that belongs together only in
@@ -62,24 +73,42 @@ pub fn make_part(d: &ProjectData, sel: &Selection) -> Reason {
 
 /// Something is selected.
 pub fn selection(d: &ProjectData, sel: &Selection) -> Reason {
-    if picked(d, sel).next().is_none() {
-        Some(n_("Select one or more shapes first"))
-    } else {
-        None
-    }
+    picked(d, sel).next().is_none().then_some(NO_SHAPES)
 }
+
+const NO_SHAPES: &str = n_("Select one or more shapes first");
 
 /// The selection can be changed (moved, resized, mirrored, aligned).
 pub fn editable(d: &ProjectData, sel: &Selection) -> Reason {
     selection(d, sel)
         .filter(|_| !has_instance(d, sel))
-        .or_else(|| locked(d, sel).then_some(LOCKED))
+        .or_else(|| crate::locks::selection(d, sel).then_some(LOCKED))
         .or_else(|| linked(d, sel))
+        .or_else(|| group_shape(d, sel))
+}
+
+/// The selection can be moved, turned, mirrored in place, aligned and nested, all of it together.
+pub fn movable(d: &ProjectData, sel: &Selection) -> Reason {
+    linked(d, sel)
+        .or_else(|| crate::locks::selection(d, sel).then_some(LOCKED))
+        .or_else(|| group_shape(d, sel))
+}
+
+/// The selection holds a shape of a placed Part (picked in Operations) and not the Part: what moves or copies the selection would
+/// leave that shape behind.
+pub fn group_shape(d: &ProjectData, sel: &Selection) -> Reason {
+    let mut shapes = d.parts.iter().flat_map(|p| p.loops.iter());
+    shapes.any(|l| sel.contains(&l.id)).then_some(GROUP_SHAPE)
 }
 
 /// What a locked selection says.
 pub const LOCKED: &str =
     n_("The selection is locked: unlock it in the object list, its layer or its imported drawing");
+
+/// What moving or copying a shape of a Part without the Part says.
+pub const GROUP_SHAPE: &str = n_(
+    "A selected shape belongs to a part: select the whole part in Design to move it, or double-click the part there to change the shape",
+);
 
 /// The selection holds the result of a linked feature without its sources: the result follows them, so it is changed
 /// through them or with Edit Feature, not on its own.
@@ -353,19 +382,22 @@ pub fn move_op(index: usize, count: usize, up: bool) -> Reason {
     }
 }
 
+/// A preset on the selection: shapes, drill points for a drilling preset.
+pub fn apply_preset(d: &ProjectData, sel: &Selection, kind: OpKind) -> Reason {
+    drill_selection(d, sel, kind).or_else(|| {
+        cuttable(d, sel)
+            .next()
+            .is_none()
+            .then_some(n_("Select the shapes first"))
+    })
+}
+
 /// A new drill assignment must consist entirely of point geometry, including Part features.
 pub fn drill_selection(d: &ProjectData, sel: &Selection, kind: OpKind) -> Reason {
     if kind != OpKind::Drill {
         return None;
     }
-    let features = crate::parts::feature_ids(d, sel);
-    let selected = d.loops.iter().filter(|l| sel.contains(&l.id)).chain(
-        d.parts
-            .iter()
-            .flat_map(|p| &p.loops)
-            .filter(|l| features.contains(&l.id)),
-    );
-    drill_members(kind, selected)
+    drill_members(kind, cuttable(d, sel))
 }
 
 pub fn drill_members<'a>(
@@ -396,11 +428,11 @@ pub fn add_operation(d: &ProjectData, sel: &Selection, kind: OpKind) -> Reason {
             }
         }
         _ => {
-            if let Some(r) = selection(d, sel) {
-                return Some(r);
+            if cuttable(d, sel).next().is_none() {
+                return Some(NO_SHAPES);
             }
             if matches!(kind, OpKind::Pocket | OpKind::Inlay | OpKind::VCarve)
-                && !picked(d, sel).any(|l| l.closed() && l.pt.is_none())
+                && !cuttable(d, sel).any(|l| l.closed() && l.pt.is_none())
             {
                 return Some(n_(
                     "Select a closed outline: this operation cuts inside one",

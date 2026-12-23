@@ -248,6 +248,9 @@ you trust it on your machine.
   spot takes a quarter of the time. What the ball would cut less than 0.03 mm deep stays, and
   uneven stock is no longer skimmed flat there: use *Surface the stock* first. A relief in which the ball does not reach below the
   top is not cut, and a note says so. (After PutiaCNC 0.7.7.)
+- **Measure snaps to edges.** Where there is no corner, midpoint, centre or crossing within reach, a point lands on the nearest
+  edge of a shape or of the stock, marked *Edge*. With Shift it lands where the horizontal or vertical line crosses the edge. The
+  drawing tools do not snap to edges. (After PutiaCNC.)
 - **Inlay pocket, Inlay plug and 3D relief now stop when *Pause afterwards* is ticked.** These three operations showed the
   setting, and the setup sheet listed the pause, but the program never stopped after them. They now lift to their safe height,
   stop the spindle and wait with `M0` like every other operation. Only programs with a pause on one of these operations change.

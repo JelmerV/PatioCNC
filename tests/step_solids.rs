@@ -211,6 +211,7 @@ fn the_faces_of_a_plate_have_the_drawn_heights_areas_and_radii() {
 fn a_nested_assembly_multiplies_its_counts() {
     // 3 cabinets of 2 sides and 4 shelves with 2 pins each, and one loose shelf
     let s = solids(&fixture("cabinets")).unwrap();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
     let mut got: Vec<(&str, u32)> = s
         .solids
         .iter()

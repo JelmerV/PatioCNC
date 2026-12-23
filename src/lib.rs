@@ -68,6 +68,7 @@ pub mod sha256;
 pub mod shapes;
 pub mod sim;
 pub mod split;
+pub mod step;
 pub mod summary;
 pub mod surface;
 pub mod svg;

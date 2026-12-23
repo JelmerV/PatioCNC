@@ -1,6 +1,6 @@
 # STEP import of flat parts
 
-**Status: approved, S1 and S2 in progress.** The maintainer approved [decisions](#decisions-for-the-maintainer) D1–D6 as recommended on 23 December 2026. The D7 files do not exist yet: they come before S3 is finished, and S1 and S2 use small synthetic fixtures.
+**Status: approved. S1 and S2 are built (`src/step/`, not reachable from the app); S3 is next and needs the D7 files to finish.** The maintainer approved [decisions](#decisions-for-the-maintainer) D1–D6 as recommended on 23 December 2026. The D7 files do not exist yet: they come before S3 is finished, and S1 and S2 use small synthetic fixtures.
 
 Cabinets and furniture are designed as 3D assemblies in SolidWorks or Fusion, and cut as flat panels. Today each panel is exported as a DXF and every pocket and bore depth is typed again. This plan reads the assembly's STEP file, finds the flat parts, and puts them on the stock with their operations at the right depths.
 
@@ -56,7 +56,9 @@ A Part 21 file is a table of numbered entities. The reader resolves only what th
 
 Fail closed: an entity the detection needs but the reader does not support refuses that solid by name and type ("Side panel: edge curve OFFSET_CURVE_3D is not supported"); the other solids still import. Nothing is approximated silently.
 
-Limits, as proposals to measure in S1: 64 MB of input, 2 million entities, reference depth 64. Beyond a limit the import is refused; no input panics, loops or allocates without bound.
+Limits: 64 MB of input, 2 million entities, 16 million values, nesting and reference depth 64, 100,000 solids, and one budget for the points and the work of all solids together, because many solids in a file may share one large curve. Measured on a 63 MB file of 1.3 million entities (489 copies of the `shapes.step` fixture): 2 to 3 seconds in the test build and 270 MB of memory. Beyond a limit the import is refused; no input panics, loops or allocates without bound.
+
+Two limits of the text itself: a file has to be UTF-8 (an old file with a bare Latin-1 character in a name is refused), and `HYPERBOLA` (a flat face cutting a countersink) is an unsupported curve. The D7 files show whether either occurs in practice.
 
 ### What counts as a sheet part
 

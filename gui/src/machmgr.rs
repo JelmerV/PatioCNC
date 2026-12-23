@@ -574,7 +574,9 @@ fn footer(ui: &mut Ui, app: &mut App) {
                         crate::widgets::menu_button(ui, maker, |ui| {
                             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                             for c in patiocnc_core::setup::catalog().iter().filter(|c| c.maker == maker) {
-                                if ui.button(&c.model).on_hover_text(format!("{} × {} × {} mm", c.x, c.y, c.z)).clicked() {
+                                let size = format!("{} × {} × {} mm", c.x, c.y, c.z);
+                                let about = if c.published() { size } else { format!("{size}\n{}", c.note) };
+                                if ui.button(&c.model).on_hover_text(about).clicked() {
                                     let mut ms = c.setup();
                                     ms.inches = app.ui.imperial;
                                     let m = ms.into_machine();

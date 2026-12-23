@@ -56,6 +56,7 @@
   figure { margin: 28px 0; }
   figure img, video { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--patio-radius-l); background: var(--surface-raised); }
   .player { position: relative; }
+  .player video::cue { font: 0.7em Inter, system-ui, sans-serif; }
   .player .play { position: absolute; left: 50%; top: 50%; width: 84px; height: 60px; margin: -30px 0 0 -42px; border: 0; border-radius: 16px; background: rgba(24,35,33,.85); cursor: pointer; padding: 0; transition: background .15s, transform .15s; }
   .player .play::after { content: ""; position: absolute; left: 50%; top: 50%; margin: -13px 0 0 -9px; border-style: solid; border-width: 13px 0 13px 22px; border-color: transparent transparent transparent #fff; }
   .player .play:hover, .player .play:focus-visible { background: var(--accent); transform: scale(1.06); outline: none; }
@@ -90,8 +91,16 @@
 
 <main class="wrap">
   <figure>
-    <img src="screenshot-2d.png" alt="PatioCNC 2D design: a rounded plate with a pocketed name and four drilled holes" width="1876" height="1077">
-    <figcaption>2D design: draw or import shapes, assign them to profile, pocket, V-carve, drill or inlay operations, and set the tool, depth, passes and options such as tabs, ramping and lead-in.</figcaption>
+    <div class="player">
+    <video controls preload="none" playsinline width="1600" height="900" poster="showcase-poster.jpg" src="showcase.mp4" aria-label="A sign made in PatioCNC from an empty board to the G-code"><track kind="captions" srclang="en" label="English" src="showcase.vtt" default></video>
+    <button class="play" type="button" aria-label="Play the video"></button>
+    </div>
+    <figcaption>From an empty board to G-code in about a minute: draw the outline and the screw holes, type a name, choose how each is cut, watch the job in 3D and export it.</figcaption>
+  </figure>
+
+  <figure>
+    <img src="screenshot-2d.png" alt="PatioCNC operations: the toolpaths of a rounded plate with a pocketed name and four drilled holes" width="1876" height="1077" loading="lazy">
+    <figcaption>Draw or import shapes, assign them to profile, pocket, V-carve, drill or inlay operations, and set the tool, depth, passes and options such as tabs, ramping and lead-in.</figcaption>
   </figure>
 
   <figure>
@@ -100,21 +109,21 @@
   </figure>
 
   <figure>
-    <div class="player" id="player">
-    <video id="demo" controls preload="none" playsinline poster="demo-poster.jpg" src="demo.mp4" aria-label="The 3D preview replaying a job: the cutter follows the toolpath and the stock is carved as it goes"></video>
-    <button class="play" id="demo-play" type="button" aria-label="Play the video"></button>
+    <div class="player">
+    <video controls preload="none" playsinline width="1600" height="900" poster="demo-poster.jpg" src="demo.mp4" aria-label="The 3D preview replaying a job: the cutter follows the toolpath and the stock is carved as it goes"></video>
+    <button class="play" type="button" aria-label="Play the video"></button>
     </div>
-    <script>
-      (function () {
-        var v = document.getElementById("demo"), b = document.getElementById("demo-play"), p = document.getElementById("player");
-        b.addEventListener("click", function () { v.play(); });
-        v.addEventListener("play", function () { p.classList.add("playing"); });
-        v.addEventListener("pause", function () { p.classList.remove("playing"); });
-        v.addEventListener("ended", function () { p.classList.remove("playing"); });
-      })();
-    </script>
     <figcaption>The 3D preview replaying a job: the cutter follows the toolpath and the stock is carved as it goes.</figcaption>
   </figure>
+  <script>
+    document.querySelectorAll(".player").forEach(function (p) {
+      var v = p.querySelector("video");
+      p.querySelector(".play").addEventListener("click", function () { v.play(); });
+      v.addEventListener("play", function () { p.classList.add("playing"); });
+      v.addEventListener("pause", function () { p.classList.remove("playing"); });
+      v.addEventListener("ended", function () { p.classList.remove("playing"); });
+    });
+  </script>
 
   <h2>What it does</h2>
   <div class="grid">

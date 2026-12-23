@@ -17,8 +17,9 @@ Machines, posts, tool racks and tool changers, tool libraries and old projects. 
   length offset register (`H`, empty = the slot's number). A slot two rows share, a tool in two rows, slot 0 or a tool the library does
   not have are shown at the row. The program writes the rack's numbers, and the export stops when two tools of one program share a
   number or, for a post that requires slots, a tool has none.
-- The TX-35 tool changer: `examples/machines/tx35/` is a ready machine folder with its own post (File → Import machine… its
-  `.patiomachine`, or copy the folder); its README says what to check on the machine before the first cut.
+- The TX-35 tool changer: `examples/machines/tx35/` is a ready machine folder with its own post, listed in the machine
+  catalogue as TX-35 ATC with an empty tool rack (or File → Import machine… its `.patiomachine`, or copy the folder); its README
+  says what to check on the machine before the first cut.
 - A project from a version before 0.8.0 opens with its drawing, tools and operations, and a banner: choose its machine again (File →
   Machines). Until then it cannot be exported: its machine was not converted, and a machine is never guessed.
 - Tool manager search: type words (name, type, size, notes; all must match) above the tool list; matching groups open by themselves, Esc or Clear shows everything again.

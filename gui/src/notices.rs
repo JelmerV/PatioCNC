@@ -59,7 +59,8 @@ impl App {
         let message = app.ui.error.is_some();
         // a clamp the toolpath runs into is the most serious warning: it has a notice of its own for as long as it is so
         let clamps = !app.tp.state.clamp_hits.is_empty() && app.tp.state.output.is_some();
-        let checks = !crate::checkui::bar_findings(&app.tp).is_empty();
+        // screenshots can leave them out
+        let checks = !app.ui.v3.hide_checks && !crate::checkui::bar_findings(&app.tp).is_empty();
         if !(crash || message || clamps || checks) {
             return;
         }

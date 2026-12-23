@@ -199,6 +199,7 @@ you trust it on your machine.
 - **New warnings about the order of the cuts.** A profile that cuts a part completely free (through the stock, no holding tabs)
   is always a warning: leave tabs or a thin skin. A Chamfer warns when it runs after the profile that cuts its part loose, before
   the cut that clears the side it reaches into, or when no earlier cut clears that side as deep as its tip goes.
+  With *Cut through* on they go by the depth that is cut, not by the number typed before.
 
 ### Gallery
 
@@ -225,6 +226,13 @@ you trust it on your machine.
 - **Export and import app setup** from File or Preferences. A `.patiobackup` carries settings, tool libraries, machines with their
   racks and custom posts, and remembered layouts. Import validates the file, stages the replacement and keeps a recovery copy of
   the previous setup, including pending edits. The open project retains its tools and machine.
+
+### Machine catalogue
+
+- **The TX-35 ATC is in the machine catalogue.** Pick it in the setup assistant or with *New machine → From the catalogue*: it
+  comes with its own post, the post's settings and its safe Z, with no file to import. Its work area (2100 × 3100 × 200 mm) and
+  rapid rate (25000 mm/min) are one TX-35's: change them if yours differs. Give your tools their slots in the *Tool rack* tab;
+  the rack starts empty.
 
 ### Command line
 

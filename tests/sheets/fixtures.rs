@@ -49,12 +49,12 @@ fn on_sheet(d: &ProjectData, k: usize) -> ProjectData {
         p.stock = other.clone();
     }
     moved(&mut p, at[k][0], at[k][1]);
-    for i in 1..3 {
+    for (i, [x, y]) in at.into_iter().enumerate().skip(1) {
         let stock = if i == k { &d.stock } else { &other };
         p.sheets.push(Sheet {
             id: patiocnc_core::ids::ObjectId::NONE,
-            x: at[i][0],
-            y: at[i][1],
+            x,
+            y,
             stock: stock.clone(),
             clamps: None,
         });

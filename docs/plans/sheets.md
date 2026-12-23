@@ -247,7 +247,7 @@ Scope:       Findings with their sheet; "not on a sheet" and "on two sheets"; st
 Owns:        src/checks.rs, src/checks/, src/stale.rs, src/opstate.rs, src/setupsheet.rs, src/summary.rs, src/split.rs, src/inspect.rs, src/bin/patio-gcode.rs, docs/reference/cli-json.md, docs/features/export.md, tests/sheets.rs, tests/cli.rs, tests/cli_json.rs
 Depends on:  MS2
 Plan:        docs/plans/sheets.md#5-everything-that-reads-the-stock
-Acceptance:  a part moved between sheets makes its operations stale on both and on no other; every output names shapes that are not cut; per-tool and per-operation files of a sheet equal those of its one-sheet project; two sheets with one name give two files; time and warnings add up over sheets; one-sheet output unchanged; golden drift: none
+Acceptance:  a part moved between sheets makes its operations stale on both and on no other; every output names shapes that are not cut; per-tool and per-operation files of a sheet equal those of its one-sheet project; two sheets with one name give two files; a first sheet with nothing but a plug's blank still gives that file its own name (`pieces::file_suffix` expects the main program first); time and warnings add up over sheets; one-sheet output unchanged; golden drift: none
 ```
 
 ### MS4: tools on the right sheet

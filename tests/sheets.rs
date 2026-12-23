@@ -666,7 +666,8 @@ fn files_with_sheets_that_cannot_be() {
         f(&mut v["data"]);
         load_project(&v.to_string())
     };
-    let bad: [(&str, &dyn Fn(&mut Value)); 14] = [
+    type Damage<'a> = (&'a str, &'a dyn Fn(&mut Value));
+    let bad: [Damage; 14] = [
         ("over the first", &|d| d["sheets"][0]["x"] = json!(199)),
         ("not whole", &|d| d["sheets"][0]["x"] = json!(250.5)),
         ("far away", &|d| d["sheets"][0]["x"] = json!(1e9)),

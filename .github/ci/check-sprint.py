@@ -62,9 +62,10 @@ LOCAL_CHECKS = {
     "integration": {"fmt", "clippy", "nextest", "shared-process"},
 }
 COUNTED_CHECKS = {"focused-tests", "nextest", "shared-process"}
+# The job names of .github/workflows/ci.yml (test_ci_scripts.py compares the Linux ones with the workflow's matrix).
 CI_JOBS = {
-    "Classify PR changes", "Docs and file sizes", "Rust formatting", "Linux core",
-    "Linux gui", "Linux clippy", "test",
+    "Classify PR changes", "Docs and file sizes", "Rust formatting", "Linux core-unit", "Linux core-heavy",
+    "Linux core-rest", "Linux gui-heavy", "Linux gui-rest", "Linux clippy", "test",
 }
 WINDOWS_JOB = "Build and smoke (windows-latest)"
 

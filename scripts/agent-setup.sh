@@ -10,9 +10,10 @@
 #   AGENT_SETUP_SKIP_BUILD=1    stop after the libraries, nextest and `cargo fetch`
 #
 # Safe to run again and after an interruption: packages already installed are not touched, nextest is installed only when
-# missing, and Cargo rebuilds nothing that is up to date (a second run on a prepared checkout takes seconds). It uses the
-# build profile in Cargo.toml, the same as CI's, and no flags or environment of its own, so what it builds is what the
-# commands in AGENTS.md reuse. Never interactive: apt runs with DEBIAN_FRONTEND=noninteractive and -y.
+# missing (its release binary when there is one for the machine), and Cargo rebuilds nothing that is up to date (a second
+# run on a prepared checkout takes seconds). It uses the build profile in Cargo.toml, the same as CI's, and no flags or
+# environment of its own, so what it builds is what the commands in AGENTS.md reuse. Never interactive: apt runs with
+# DEBIAN_FRONTEND=noninteractive and -y.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -54,12 +55,42 @@ else
   fi
 fi
 
+# The release binary of the newest cargo-nextest, from the project's GitHub releases: seconds instead of the minutes that
+# compiling it takes. Fails (and the caller compiles it) on another platform, without curl, or when the download fails.
+install_prebuilt_nextest() {
+  local triple version bin url tmp
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) triple=x86_64-unknown-linux-gnu ;;
+    Linux-aarch64) triple=aarch64-unknown-linux-gnu ;;
+    *) return 1 ;;
+  esac
+  command -v curl >/dev/null || return 1
+  version=$(cargo search cargo-nextest --limit 1 2>/dev/null | sed -n 's/^cargo-nextest = "\([0-9][0-9.]*\)".*/\1/p')
+  [[ -n $version ]] || return 1
+  bin=${CARGO_HOME:-$HOME/.cargo}/bin
+  mkdir -p "$bin"
+  url=https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$version/cargo-nextest-$version-$triple.tar.gz
+  # Into a temporary folder first: a binary that does not run here (musl, an old glibc) or half a download must not land in
+  # Cargo's bin folder, where `cargo install` would then refuse to write over it.
+  tmp=$(mktemp -d) || return 1
+  if curl -fsSL --retry 2 "$url" | tar -xz -C "$tmp" cargo-nextest && "$tmp/cargo-nextest" nextest --version >/dev/null 2>&1; then
+    install -m 755 "$tmp/cargo-nextest" "$bin/cargo-nextest"
+    rm -rf "$tmp"
+    cargo nextest --version >/dev/null 2>&1
+  else
+    rm -rf "$tmp"
+    return 1
+  fi
+}
+
 if [[ -n ${AGENT_SETUP_SKIP_NEXTEST:-} ]]; then
   say "skipping cargo-nextest (AGENT_SETUP_SKIP_NEXTEST)"
 elif cargo nextest --version >/dev/null 2>&1; then
   say "cargo-nextest: $(cargo nextest --version 2>/dev/null | head -n 1)"
+elif install_prebuilt_nextest; then
+  say "cargo-nextest: $(cargo nextest --version 2>/dev/null | head -n 1) (prebuilt)"
 else
-  say "installing cargo-nextest (cargo install --locked, a few minutes, once)"
+  say "no prebuilt cargo-nextest for this machine: building it (cargo install --locked, a few minutes, once)"
   cargo install cargo-nextest --locked
 fi
 

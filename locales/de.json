@@ -2283,6 +2283,7 @@
   "The outline or offset distance is invalid.": "Die Kontur oder der Versatzabstand ist ungültig.",
   "The outline would cross itself or another outline of the part.": "Die Kontur würde sich selbst oder eine andere Kontur des Teils kreuzen.",
   "The oval sign needs a work area of at least {v} x {v2} mm.": "Das ovale Schild braucht einen Arbeitsbereich von mindestens {v} x {v2} mm.",
+  "The part was not changed: {e}": "Das Teil wurde nicht geändert: {e}",
   "The parts keep their orientation": "Die Teile behalten ihre Ausrichtung",
   "The picture could not be read: see the message above": "Das Bild konnte nicht gelesen werden: Siehe Meldung oben",
   "The picture is kept in the project. Set its size and opacity in the inspector under Job setup.": "Das Bild bleibt im Projekt. Größe und Deckkraft lassen sich im Inspektor unter „Auftrag einrichten“ ändern.",

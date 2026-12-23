@@ -110,11 +110,18 @@ on those files.
 
 1. Measure the loop agents run most: `cargo test --lib <module>` and `cargo check` after a one-line edit in `clip`,
    `post/engine.rs`, a toolpath strategy and `model.rs` (`cargo build --timings`), on a recorded host. Keep the numbers in
-   [benchmarks](../reference/benchmarks/README.md).
+   [benchmarks](../reference/benchmarks/README.md). **Done** (2026-12-23, [build and test loop](../reference/benchmarks/build-loop.md),
+   repeatable with `scripts/measure-build.py`): a check costs 4 to 5 s and one test 7 to 10 s after an edit anywhere in the
+   core that moves no line. An edit that moves lines cost 51 to 84 s for one test, because of link-time optimisation between
+   the units of the crate and not because of the crate's size; `lto = "off"` in the dev profile brought that to 17 to 37 s.
+   Linking is half a second.
 2. Candidates by dependency direction (`scripts/modgraph.py`): geometry (after R2.2), the reader (phase 9), the post engine
    and IR (after R4.1), the model last (everything depends on it). `patiocnc-core` stays as a facade re-exporting them.
+   After step 1 only one has evidence: the clipping module (`src/clip.rs`, the only user of `i_overlay`, which is most of
+   the heavy tests' time and about a fifth of the core's build). Its expected gain is under the bar of step 3 for edits
+   ([numbers](../reference/benchmarks/build-loop.md#crates-s4-measured-not-proposed-for-now)), so no crate is proposed now.
 3. Adopt a crate only when it shortens the measured loop clearly (proposed: at least 25 % for the edits it covers) and adds no
-   cycle; regenerate `packaging/cargo-sources.json` for Flatpak.
+   cycle; regenerate `packaging/cargo-sources.json` for Flatpak. Measure a prototype with the script of step 1 first.
 
 ## Order
 

@@ -1,5 +1,6 @@
 //! Export the editor's 2D contours in millimetres.
 use crate::model::{LoopData, ProjectData};
+use crate::parts::part_of;
 use crate::selection::Selection;
 use crate::shapes::{bbox_many, S};
 use std::collections::BTreeSet;
@@ -20,9 +21,13 @@ impl Format {
     }
 }
 
-fn includes(project: &ProjectData, selection: Option<&Selection>, shape: &LoopData) -> bool {
+fn drawable(shape: &LoopData) -> bool {
     let min_points = if shape.closed() { 3 } else { 2 };
     shape.pts.len() / 2 >= min_points
+}
+
+fn includes(project: &ProjectData, selection: Option<&Selection>, shape: &LoopData) -> bool {
+    drawable(shape)
         && selection.map_or_else(
             || !project.shape_hidden(shape),
             |ids| ids.contains(&shape.id),
@@ -34,9 +39,17 @@ pub fn can_export(project: &ProjectData, selection: Option<&Selection>) -> bool 
         .loops
         .iter()
         .any(|shape| includes(project, selection, shape))
+        || project
+            .instances
+            .iter()
+            .filter(|i| !i.hide && selection.is_none_or(|ids| ids.contains(&i.id)))
+            .filter_map(|i| part_of(project, i))
+            .flat_map(|part| &part.loops)
+            .any(|shape| drawable(shape) && !project.shape_hidden(shape))
 }
 
-/// With no selection, export the visible drawing. A selected array original includes its copies.
+/// With no selection, export the visible drawing, the placed Parts included. A selected array original includes its copies, and a
+/// selected instance of a Part is the shapes it places.
 /// Returns no file when the requested scope has no exportable geometry.
 pub fn encode(
     project: &ProjectData,
@@ -49,7 +62,21 @@ pub fn encode(
         .iter()
         .filter(|shape| included(shape))
         .collect();
-    if contours.is_empty() {
+    let placed = match project.instances.is_empty() {
+        true => vec![],
+        false => crate::expand::for_display(project).shapes,
+    };
+    let placed: Vec<&LoopData> = placed
+        .iter()
+        .filter(|s| {
+            s.source
+                .instance
+                .is_some_and(|i| selection.is_none_or(|ids| ids.contains(&i)))
+        })
+        .map(|s| &s.geometry)
+        .filter(|shape| drawable(shape))
+        .collect();
+    if contours.is_empty() && placed.is_empty() {
         return None;
     }
     let array_ids: BTreeSet<_> = contours.iter().filter_map(|shape| shape.arr).collect();
@@ -65,6 +92,7 @@ pub fn encode(
             .map(|copy| &copy.shape)
             .filter(|shape| included(shape)),
     );
+    contours.extend(placed);
 
     match format {
         Format::Svg => svg(&contours),
@@ -187,6 +215,41 @@ mod tests {
         let dxf = encode(&project, Some(&selected), Format::Dxf).unwrap();
         let imported = crate::dxf::import(dxf.as_bytes()).unwrap();
         assert_eq!(bbox_many(&imported.loops), Some([-20.0, -10.0, 5.0, 5.0]));
+    }
+
+    #[test]
+    fn placed_parts_are_in_the_drawing_and_a_selected_one_is_its_shapes() {
+        let mut project = blank_project().data;
+        project.loops = vec![
+            new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None),
+            new_rect([20.0, 0.0], [30.0, 10.0], 0.0, None),
+        ];
+        crate::ids::normalize(&mut project);
+        let sel = crate::selection::Selection::from([project.loops[1].id]);
+        let first = crate::parts::make_part(&mut project, &sel, "Plate").unwrap();
+        let second = crate::parts::duplicate_instance(&mut project, first, 40.0, 0.0).unwrap();
+        let boxes = |project: &ProjectData, sel: Option<&Selection>| {
+            assert_eq!(
+                can_export(project, sel),
+                encode(project, sel, Format::Svg).is_some()
+            );
+            let dxf = encode(project, sel, Format::Dxf)?;
+            let made = crate::dxf::import(dxf.as_bytes()).unwrap().loops;
+            Some(
+                made.iter()
+                    .map(|l| crate::shapes::bbox(l).unwrap()[0])
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(boxes(&project, None), Some(vec![0.0, 20.0, 60.0]));
+        let one = Selection::from([second]);
+        assert_eq!(boxes(&project, Some(&one)), Some(vec![60.0]));
+        // a drawing of Parts only is a drawing; what is hidden stays out, as with shapes
+        project.loops.clear();
+        project.instances[0].hide = true;
+        assert_eq!(boxes(&project, None), Some(vec![60.0]));
+        project.instances[1].hide = true;
+        assert_eq!(boxes(&project, None), None);
     }
 
     #[test]

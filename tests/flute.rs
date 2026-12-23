@@ -259,7 +259,7 @@ fn centered_strokes_keep_the_period_and_move_square_jumps_with_the_preview() {
     let view = preview(&f, 24.0, 2.0, 25);
     assert_eq!(view[3][1], 2.0);
     assert_eq!(view[5][1], 1.0);
-    let path = sample(&[[0., 0.], [24., 0.]], false, &f, 2.0, 0.4).unwrap();
+    let path = sample(&[[0., 0.], [24., 0.]], false, &f, false, 2.0, 0.4).unwrap();
     for x in [4.5, 14.5] {
         let depths: Vec<_> = path
             .iter()

@@ -114,6 +114,7 @@ fn run_language(code: &str) {
             Some(Kind::Relief),
             Some(Kind::ShapedRelief),
             Some(Kind::Oval),
+            Some(Kind::FlutedColumn),
         ] {
             let mut app = App::new(None);
             app.ui.disp_in = inches;

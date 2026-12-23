@@ -167,6 +167,7 @@ mod tests {
             clamps: false,
             open_ends: true,
             joints: false,
+            flute: false,
         };
         let shown = o.shown();
         // the saved subset, field by field
@@ -235,6 +236,7 @@ mod tests {
             clamps: false,
             open_ends: false,
             joints: true,
+            flute: true,
         };
         let ws = a.capture_workspace();
         let mut b = App::new(None);

@@ -115,9 +115,10 @@ fn draw(values: &mut Values, inches: bool) -> (bool, Vec<bool>) {
         let _ = crate::headless::run_ui(&ctx, input, |ui| {
             changed |= form(ui, "every_kind", values, &fctx);
         });
-        log = crate::widgets::numlog::take(&ctx);
+        log = crate::widgets::number::drawn::take(&ctx);
     }
-    (changed, log.into_iter().map(|e| e.inches).collect())
+    let inches = |t: crate::widgets::number::drawn::Text| t.made.unit_mm.is_some_and(|k| k > 25.0);
+    (changed, log.into_iter().map(inches).collect())
 }
 
 #[test]

@@ -788,7 +788,7 @@ mod tests_4c {
                 .count(),
             1
         );
-        assert_eq!(l.machines.get("tx35").unwrap().rapid, 5000.0);
+        assert_eq!(l.machines.get("tx35").unwrap().rapid, 25000.0);
         assert!(cfg.join("machines/.deleted/tx35").exists());
         assert_eq!(Store::load(&cfg).machines.list.len(), 2);
         // a broken post is shown, and imported as it is

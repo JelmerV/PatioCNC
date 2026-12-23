@@ -166,7 +166,11 @@ impl Intent {
                 if shapes::tool_missing(d, *kind).is_some() {
                     return None;
                 }
+                let had = d.ops.len();
                 let from = shapes::add_operation(d, sel, *kind);
+                for o in d.ops.iter_mut().skip(had) {
+                    crate::flute::unflipped(&mut o.p);
+                }
                 return from
                     .is_some_and(|f| !f.is_empty())
                     .then_some(Note::GeometryReused);

@@ -462,7 +462,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         };
         // the same label columns in both modes, so the dialog does not change width when you switch
         let l1 = [tr("Columns"), tr("Gap X"), tr("Pitch X"), tr("Row shift"), tr("Copies"), tr("Centre X")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
-        let l3 = [tr("Rows"), tr("Gap Y"), tr("Pitch Y"), tr("Col shift"), tr("Angle"), tr("Centre Y")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
+        let l3 = [tr("Rows"), tr("Gap Y"), tr("Pitch Y"), tr("Angle"), tr("Centre Y")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
         egui::Grid::new("array_grid").num_columns(4).spacing([10.0, 8.0]).show(ui, |ui| {
             if a.along {
                 crate::toolmgr::rlabel(ui, l1, tr("Copies")); field(ui, &mut a.pcount, 1.0, 200.0, 0, "");
@@ -499,7 +499,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 crate::widgets::check(ui, &mut a.centres, tr("Space from centres")).tip(tr("Off: gap between edges. On: distance between centres of neighbouring copies"));
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    crate::toolmgr::rlabel(ui, l3, tr("Col shift"));
+                    ui.label(tr("Col shift"));
                     field(ui, &mut a.col_shift, -10000.0, 10000.0, 2, "mm");
                 });
                 ui.add_space(4.0);

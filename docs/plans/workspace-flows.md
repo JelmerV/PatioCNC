@@ -151,7 +151,7 @@ point, save the result as a preset.
   stock, [picture](../images/workspace/audit/f6-thickness12-banner.png); Carbide Create users were bitten by exactly this).
 - **Needs.** Job setup editable from every stage without leaving it (P13). A depth that reaches the stock thickness says that
   it cuts through; the current depth and whether it reaches the current stock thickness are visible without assuming historical intent. (A depth that follows the
-  thickness would be a change to the project model: [Q2](workspace-layout.md#open-questions).) Row states for stale and
+  thickness exists since #262 as Cut through: [Q2](workspace-layout.md#open-questions).) Row states for stale and
   updating (P4, A7).
 - **Measure.** Stage switches needed; whether the user notices that the current depth no longer reaches the stock bottom.
 

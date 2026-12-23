@@ -127,7 +127,7 @@ fn join_after_trim(d: &mut crate::model::ProjectData, t: usize, n_before: usize)
         shapes::tabs_drop(&mut d.ops, &gone);
         d.loops = res;
     }
-    crate::ids::normalize(d);
+    crate::flute::normalize_ids(d);
     sel_pos
         .iter()
         .filter_map(|&i| d.loops.get(i).map(|l| l.id))

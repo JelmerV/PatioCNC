@@ -24,10 +24,14 @@ use crate::toolpath::{NoteCode, Output};
 /// A cleared side counts when it is this close (mm) to covering what the Chamfer's tool reaches.
 const SLACK: f64 = 0.1;
 
+/// How deep operation `j` cuts, mm: a Cut through operation follows the stock, whatever number it still holds.
+fn depth_of(d: &ProjectData, j: usize) -> f64 {
+    d.ops[j].p.effective_depth(d.stock.t)
+}
+
 /// Whether operation `j` goes through the stock (within 0.01 mm).
 fn through(d: &ProjectData, j: usize) -> bool {
-    let p = &d.ops[j].p;
-    !p.air && d.stock.t > 0.0 && p.depth >= d.stock.t - 0.01
+    !d.ops[j].p.air && d.stock.t > 0.0 && depth_of(d, j) >= d.stock.t - 0.01
 }
 
 /// Whether operation `j`'s holding tabs hold the part: on, lower than the cut (else the generator skips them), wider than nothing
@@ -40,13 +44,13 @@ fn tabs_hold(d: &ProjectData, j: usize) -> bool {
         pts.iter()
             .any(|t| crate::shapes::tab_resolve(&d.loops, o.id, t).is_some())
     });
-    p.tabs && h > 0.0 && h < p.depth - 1e-6 && p.tab_w.unwrap_or(5.0) > 0.0 && placed
+    p.tabs && h > 0.0 && h < depth_of(d, j) - 1e-6 && p.tab_w.unwrap_or(5.0) > 0.0 && placed
 }
 
 /// What operation `j` clears at least `depth` deep, seen from above (scaled paths): `None` when it clears nothing there.
 fn cleared(d: &ProjectData, j: usize, depth: f64, region: &[Path]) -> Option<Vec<Path>> {
     let p = &d.ops[j].p;
-    if p.air || p.depth < depth - 0.01 || region.is_empty() {
+    if p.air || depth_of(d, j) < depth - 0.01 || region.is_empty() {
         return None;
     }
     let kerf = || tool_of(d, j, ToolRole::Main).map_or(0.0, |t| t.dia) * S;

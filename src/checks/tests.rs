@@ -86,6 +86,65 @@ fn ordinary_jobs_raise_nothing() {
     }
 }
 
+/// Cut through takes its depth from the stock: the checks say what they say of the same depth typed in, whatever number the
+/// operation still holds from before.
+#[test]
+fn a_cut_through_operation_is_checked_at_the_depth_it_cuts() {
+    let t = 12.0;
+    let through = |d: &mut ProjectData, stored: f64, offset: f64| {
+        d.ops[0].p.depth = stored;
+        d.ops[0].p.through = true;
+        d.ops[0].p.through_offset = Some(offset);
+    };
+    let base = |kind: &str, depth: f64| {
+        let mut d = proj(kind, depth);
+        d.machine = None;
+        d.tools[0].flute = 15.0;
+        d
+    };
+    for (what, offset, tab_h, want) in [
+        ("no tabs", 0.0, None, vec![Kind::CutLoose]),
+        ("a skin is left", -0.5, None, vec![]),
+        ("tabs higher than the stored number", 0.0, Some(4.0), vec![]),
+        (
+            "tabs as high as the cut",
+            0.0,
+            Some(12.0),
+            vec![Kind::CutLoose],
+        ),
+    ] {
+        let tabs = |d: &mut ProjectData| {
+            d.ops[0].p.tabs = tab_h.is_some();
+            d.ops[0].p.tab_h = tab_h;
+        };
+        let mut typed = base("outside", t + offset);
+        tabs(&mut typed);
+        assert_eq!(kinds(&typed), want, "{what}, typed");
+        for stored in [3.0, 12.2] {
+            let mut d = base("outside", stored);
+            through(&mut d, stored, offset);
+            tabs(&mut d);
+            assert_eq!(kinds(&d), want, "{what}, {stored} mm stored");
+        }
+    }
+    // a ball nose is as wide as its cut is deep: it does not fit a 5 mm hole on its way through, nor does the check say it does
+    let small = |d: &mut ProjectData| {
+        d.tools[0].shape = "ball".into();
+        d.tools[0].dia = 6.0;
+        d.loops[0] = shapes::new_rect([20.0, 15.0], [25.0, 20.0], 0.0, d.act);
+    };
+    let mut typed = base("inside", t);
+    small(&mut typed);
+    let o = generate(&proj("pocket", 3.0), Units::Metric).unwrap();
+    let found = |d: &ProjectData| run(d, &o).iter().any(|f| f.kind == Kind::TooSmall);
+    assert!(found(&typed), "typed");
+    let mut d = base("inside", 0.2);
+    small(&mut d);
+    assert!(!found(&d), "0.2 mm deep the ball is narrow enough");
+    through(&mut d, 0.2, 0.0);
+    assert!(found(&d), "cut through");
+}
+
 #[test]
 fn a_tool_that_is_too_short_for_the_depth_is_found() {
     let mut d = proj("pocket", 8.0);

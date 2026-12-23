@@ -193,11 +193,14 @@ pub(crate) fn add_copy(d: &mut ProjectData, mut cp: Copy, id: ObjectId) {
 /// (mirrored with them), and returns their new ids.
 pub fn push_copies(d: &mut ProjectData, copies: Vec<Copy>) -> Vec<ObjectId> {
     let mut ids = Vec::with_capacity(copies.len());
+    let mut pairs = Vec::with_capacity(copies.len());
     for cp in copies {
         let id = crate::ids::fresh(d);
+        pairs.push((cp.src, id));
         add_copy(d, cp, id);
         ids.push(id);
     }
+    crate::flute::copied(&mut d.ops, &pairs);
     ids
 }
 

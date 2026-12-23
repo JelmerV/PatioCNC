@@ -946,64 +946,59 @@ fn tool_windows_have_the_agreed_buttons() {
 /// (a hint next to a field) used to widen the card past the panel and cut off the text below it.
 /// Since the inch fields were widened, text could also run past a card's own border while staying inside the panel (the unit after the plug
 /// piece's Position Y, issue #11): every text must stay inside the card it is in. Run in English and Italian, each in a process of its own
-/// (the language is global), in millimetres and in inches. The four are separate tests so that they run at the same time.
+/// (the language is global), in millimetres and in inches.
 /// A card's status line shows the machining time of its toolpath, so the toolpath of every card is worked out: once for each project
-/// in a process (`cards_in_one_language`).
-fn cards_fit_the_panel(code: &str, inches: bool) {
+/// in a process (`cards_in_one_language`). That is why one process draws both units of a language: a process for each unit would work
+/// the slow toolpaths out again.
+fn cards_fit_the_panel(code: &str) {
     let exe = std::env::current_exe().unwrap();
-    let units = if inches { "in" } else { "mm" };
     let out = std::process::Command::new(&exe)
         .args(["--exact", "audit::cards_in_one_language", "--nocapture"])
         .env("PATIOCNC_CARDS_LANG", code)
-        .env("PATIOCNC_CARDS_INCHES", if inches { "1" } else { "0" })
         .env(
             "PATIOCNC_CONFIG_DIR",
-            std::env::temp_dir().join(format!("patiocnc-cards-{code}-{units}")),
+            std::env::temp_dir().join(format!("patiocnc-cards-{code}")),
         )
         .output()
         .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
     assert!(
         out.status.success(),
-        "{code}, {units}: {}{}",
-        String::from_utf8_lossy(&out.stdout),
+        "{code}: {text}{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // every kind plain and with every option on, the V-carve with a flat depth alone and the plug's two pieces, each in two units
+    // at two window sizes
+    let want = (patiocnc_core::opkind::OpKind::ALL.len() * 2 + 3) * 2 * 2;
+    let drawn: usize = text
+        .lines()
+        .find_map(|l| l.strip_prefix("CASES\t"))
+        .map_or(0, |n| n.parse().unwrap());
+    assert_eq!(drawn, want, "{code}: every card drawn");
 }
 
 #[test]
-fn operation_cards_do_not_run_out_of_the_panel_en_mm() {
-    cards_fit_the_panel("en", false);
+fn operation_cards_do_not_run_out_of_the_panel_en() {
+    cards_fit_the_panel("en");
 }
 #[test]
-fn operation_cards_do_not_run_out_of_the_panel_en_in() {
-    cards_fit_the_panel("en", true);
-}
-#[test]
-fn operation_cards_do_not_run_out_of_the_panel_it_mm() {
-    cards_fit_the_panel("it", false);
-}
-#[test]
-fn operation_cards_do_not_run_out_of_the_panel_it_in() {
-    cards_fit_the_panel("it", true);
+fn operation_cards_do_not_run_out_of_the_panel_it() {
+    cards_fit_the_panel("it");
 }
 
 /// The child process of `operation_cards_do_not_run_out_of_the_panel_*`: does nothing unless it is told which language to try.
-/// `PATIOCNC_CARDS_INCHES` picks millimetres (`0`) or inches (`1`); without it, both.
+/// Prints how many cases it drew.
 #[test]
 fn cards_in_one_language() {
     let Ok(code) = std::env::var("PATIOCNC_CARDS_LANG") else {
         return;
     };
-    let units: &[bool] = match std::env::var("PATIOCNC_CARDS_INCHES").as_deref() {
-        Ok("0") => &[false],
-        Ok("1") => &[true],
-        _ => &[false, true],
-    };
-    // One toolpath cache for all the apps of this process. Each card is drawn at two window sizes (and in two units) from the same
-    // project, and the two V-carve cards whose V-bit clears the flat floor itself take seconds to work out: the repeat is a cache hit,
-    // which gives the same program.
+    // One toolpath cache for all the apps of this process. Each card is drawn in two units at two window sizes from the same project,
+    // and the two V-carve cards whose V-bit clears the flat floor itself take seconds to work out: the repeats are cache hits, which
+    // give the same program.
     let cache = patiocnc_core::toolpath::Cache::new();
     let mut problems = vec![];
+    let mut cases = 0;
     for kind in patiocnc_core::opkind::OpKind::ALL {
         // 0: plain, 1: every option on, 2: a flat depth with no end mill (an older project; its hint line is the longest text), 3: a plug cut
         // from a separate piece (its own size and position fields), 4: the same piece taking the main stock's place
@@ -1014,8 +1009,9 @@ fn cards_in_one_language() {
             {
                 continue;
             }
-            for &inches in units {
+            for inches in [false, true] {
                 for (sw, sh) in [(1500.0_f32, 1000.0_f32), (1354.0, 640.0)] {
+                    cases += 1;
                     let mut a = project();
                     // after the app's start, which sets the language of the preferences
                     patiocnc_core::i18n::set_language(&code);
@@ -1137,6 +1133,8 @@ fn cards_in_one_language() {
             }
         }
     }
+    // (with one test thread the line has "test … ... " on it already)
+    println!("\nCASES\t{cases}");
     problems.sort();
     problems.dedup();
     assert!(

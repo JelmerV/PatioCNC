@@ -144,36 +144,39 @@ still compiles it where no binary exists for the platform.
 
 ### The card audit works each toolpath out once
 
-Done after the changes above, on the same host, at `6ed550b` (`main` with those changes).
-`cargo test -p patiocnc-gui audit::operation_cards -- --test-threads=1` with nothing else running, two runs each:
+Done after the changes above, on the same host. `cargo test -p patiocnc-gui audit::operation_cards -- --test-threads=1`
+with nothing else running, two runs each:
 
-| The four card audits | Wall | Processor |
+| The card audits | Wall | Processor |
 |---|---:|---:|
-| Before | 153 s, 138 s | 162 s, 146 s |
-| After | 77 s, 81 s | 85 s, 89 s |
+| Before: four tests, a toolpath for every case | 153 s, 138 s | 162 s, 146 s |
+| One toolpath cache in each process, four tests | 77 s, 81 s | 85 s, 89 s |
+| One test for each language instead of one for each language and unit | 41 s, 43 s | 51 s, 53 s |
 
-At `6c8760d`, before the profile change: 138, 147, 167 and 161 s before, 87, 91, 87 and 86 s after.
+The first two rows are from `6ed550b` (`main` with the changes above), the last from `98f874f`, where the four tests took
+73 and 86 s. At `6c8760d`, before the profile change, the first two were 138, 147, 167 and 161 s and 87, 91, 87 and 86 s.
 
-- **Where a card audit's 35 s went.** A test draws 31 card projects (every kind of operation plain and with every option
+- **Where a card audit's 35 s went.** A test drew 31 card projects (every kind of operation plain and with every option
   on, one more V-carve card and two more plug cards) at two window sizes, each of the 62 cases in an app of its own: 32 s
-  for four toolpaths, 0.8 s for the other 58, 1.5 s for the 496 frames, 0.3 s for the apps. The four are the two V-carve cards whose V-bit clears the flat floor itself (the plain
-  card, and the one with a flat depth and no end mill), 8 s each, worked out for each window size. That time is in
-  `ring_generations` (`src/toolpath/strategy/vcarve/floor.rs`): an inward offset for every clearing ring and, for the first
-  300 rings of a region with a hole, a second offset and a difference that find pinched-off arms.
+  for four toolpaths, 0.8 s for the other 58, 1.5 s for the 496 frames, 0.3 s for the apps. The four are the two V-carve
+  cards whose V-bit clears the flat floor itself (the plain card, and the one with a flat depth and no end mill), 8 s
+  each, worked out for each window size. That time is in `ring_generations`
+  (`src/toolpath/strategy/vcarve/floor.rs`): an inward offset for every clearing ring and, for the first 300 rings of a
+  region with a hole, a second offset and a difference that find pinched-off arms.
 - **The layout needs the toolpath.** A card's status line shows the machining time ("Up to date · 17 min 24 s"), so the
   cards cannot be laid out without generating.
-- **What changed.** The apps of one test process share one toolpath cache (`audit::cards_in_one_language`), so the second
-  window size is a cache hit. Each test still works the two slow toolpaths out once.
-- **The same cases.** 62 cases and 2,775 examined texts in each English test, before and after. With the toolpath's checks
-  awaited, the texts, their rectangles, their clips and their cards are the same byte for byte.
-- **Not done: one test for each language.** The four tests are four processes (always under nextest), so they cannot share
-  a toolpath. One process that draws both units of a language takes 21 s (21.5 and 21.1 s): 43 s for every case instead of
-  79 s, as two tests instead of four.
+- **What changed.** The apps of one test process share one toolpath cache (`audit::cards_in_one_language`), so a project
+  drawn again is a cache hit. And one process draws both units of a language: the four tests were four processes (always
+  under nextest), which cannot share a toolpath, so `operation_cards_do_not_run_out_of_the_panel_en` and `_it` took the
+  place of `_en_mm`, `_en_in`, `_it_mm` and `_it_in`. A process works the two slow toolpaths out once for its 124 cases.
+- **The same cases.** 124 cases and 5,550 examined texts in English, before in two tests of 62 cases each and now in one.
+  With the toolpath's checks awaited, the texts, their rectangles, their clips and their cards are the same byte for byte
+  after either step. The test now also fails when its process did not draw all 124 cases.
 - **Found on the way.** Both Italian tests drew the English cards: `App::new` sets the language from the preferences, after
-  the test had set it. They draw Italian now (2,610 and 2,623 examined texts: the cards are taller, so fewer rows are inside
-  the window) and fail when the frames are in another language than the one asked for. And a toolpath's checks run beside
-  the eight frames of a case, so in a few of a test's 62 cases, other ones in every run, the card says "Updating…" instead
-  of "Up to date · 44 s". That is unchanged.
+  the test had set it. The Italian test draws Italian now (5,233 examined texts: the cards are taller, so fewer rows are
+  inside the window) and fails when the frames are in another language than the one asked for. And a toolpath's checks run
+  beside the eight frames of a case, so in a few cases, other ones in every run, the card says "Updating…" instead of
+  "Up to date · 44 s". That is unchanged.
 - **The two other slow GUI tests are another case.** `number_fields_show_their_value_whole` starts a process for each
   language; one takes 17 s here, 2.3 s of it for its 546 toolpaths: its time is drawing.
   `the_operation_card_fits_the_inspector` starts three; one takes 8.4 s, 6.2 s of it for 24 toolpaths that all differ (the

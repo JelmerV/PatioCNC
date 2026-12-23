@@ -21,6 +21,7 @@ mod arch_settings;
 mod arch_settings_keys;
 mod arch_settings_literals;
 mod arcs;
+mod arrayed_inlays;
 mod axis_speed;
 mod bore;
 mod cache;

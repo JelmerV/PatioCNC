@@ -1,7 +1,7 @@
 //! The solids of a STEP file, typed: names, counts, faces with what they lie on, and their edges flattened, all in millimetres
 //! and with every direction flag of the file applied. A solid that cannot be read keeps its name and count and says why.
 use super::curves::{flatten, Edge, Ends};
-use super::geometry::{add, cross, distance, dot, point, sub, times, Surface, P3};
+use super::geometry::{distance, point, Surface, P3};
 use super::part21::{Depths, Entity, Table};
 use super::units::Units;
 use super::{assembly, Budget, Fault, TOL_MM};
@@ -124,22 +124,43 @@ fn body(solid: Entity, units: Units, budget: &mut Budget) -> Result<Body, Fault>
     Ok(r.body)
 }
 
-/// How often a shell passes each of its edges, forwards and backwards.
+/// An edge of a shell: how often its faces pass it, and the first two of them, each with the way it passes the edge.
+struct Use {
+    edge: usize,
+    count: u32,
+    by: [(usize, bool); 2],
+}
+
+impl Use {
+    /// Both faces pass it the same way, while a closed boundary passes each edge once each way.
+    fn clashes(&self) -> bool {
+        self.by[0].1 == self.by[1].1
+    }
+}
+
 #[derive(Default)]
 struct Uses {
-    of: Vec<(usize, [u32; 2])>,
+    of: Vec<Use>,
     /// Places in `of`, by edge.
     place: HashMap<usize, usize>,
 }
 
 impl Uses {
-    fn count(&mut self, edge: usize, forwards: bool) {
+    fn count(&mut self, edge: usize, face: usize, forwards: bool) {
         let of = &mut self.of;
         let at = *self.place.entry(edge).or_insert_with(|| {
-            of.push((edge, [0; 2]));
+            of.push(Use {
+                edge,
+                count: 0,
+                by: [(face, forwards); 2],
+            });
             of.len() - 1
         });
-        of[at].1[usize::from(!forwards)] += 1;
+        let u = &mut of[at];
+        u.count += 1;
+        if u.count == 2 {
+            u.by[1] = (face, forwards);
+        }
     }
 }
 
@@ -166,27 +187,87 @@ impl Reader<'_> {
             return Err(r.error("has no faces").into());
         }
         let mut uses = Uses::default();
+        let (first_face, first_edge) = (self.body.faces.len(), self.body.edges.len());
         for f in faces {
             self.face(f, outward, &mut uses)?;
         }
-        // a closed boundary passes each edge once each way
-        for &(edge, ways) in &uses.of {
-            let id = self.ids[edge];
-            if ways[0] + ways[1] != 2 {
+        for u in &uses.of {
+            let id = self.ids[u.edge];
+            if u.edge < first_edge {
+                return Err(r
+                    .error(format!("edge #{id} belongs to another shell too"))
+                    .into());
+            }
+            if u.count != 2 {
                 return Err(r
                     .error(format!(
                         "not a closed solid: edge #{id} belongs to {} faces instead of 2",
-                        ways[0] + ways[1]
+                        u.count
                     ))
                     .into());
             }
-            if ways[0] != 1 {
-                return Err(r
-                    .error(format!("the faces on edge #{id} do not face the same way"))
-                    .into());
-            }
+        }
+        if let Some(edge) = self.turn(first_face, &uses.of) {
+            let id = self.ids[edge];
+            return Err(r
+                .error(format!("the faces on edge #{id} do not face the same way"))
+                .into());
         }
         Ok(())
+    }
+
+    /// Makes the faces from `first` on face the same way, or gives an edge on which they do not. Only a face on a surface of
+    /// another kind is turned, because it says nothing about its own side: OpenCascade writes the bounds of some round fillets
+    /// (a torus with its axis upside down) the wrong way round, and reads them back as the same valid solid.
+    fn turn(&mut self, first: usize, uses: &[Use]) -> Option<usize> {
+        if !uses.iter().any(Use::clashes) {
+            return None;
+        }
+        let faces = &mut self.body.faces[first..];
+        let mut beside: Vec<Vec<(usize, bool)>> = vec![vec![]; faces.len()];
+        for u in uses {
+            let [a, b] = u.by.map(|(f, _)| f - first);
+            beside[a].push((b, u.clashes()));
+            beside[b].push((a, u.clashes()));
+        }
+        // from the faces that know their side to their neighbours; what is only joined to others that do not keeps its own
+        let mut turned: Vec<Option<bool>> = faces
+            .iter()
+            .map(|f| (f.surface != Surface::Other).then_some(false))
+            .collect();
+        let mut next: Vec<usize> = (0..faces.len()).filter(|&f| turned[f].is_some()).collect();
+        for f in 0..=faces.len() {
+            while let Some(a) = next.pop() {
+                for &(b, clashes) in &beside[a] {
+                    if turned[b].is_none() {
+                        turned[b] = turned[a].map(|t| t != clashes);
+                        next.push(b);
+                    }
+                }
+            }
+            if turned.get(f) == Some(&None) {
+                turned[f] = Some(false);
+                next.push(f);
+            }
+        }
+        let is = |f: usize| turned[f - first] == Some(true);
+        if let Some(u) = uses
+            .iter()
+            .find(|u| u.clashes() != (is(u.by[0].0) != is(u.by[1].0)))
+        {
+            return Some(u.edge);
+        }
+        for (f, _) in faces
+            .iter_mut()
+            .zip(&turned)
+            .filter(|(_, t)| **t == Some(true))
+        {
+            for b in &mut f.bounds {
+                b.0.reverse();
+                b.0.iter_mut().for_each(|e| e.1 = !e.1);
+            }
+        }
+        None
     }
 
     fn face(&mut self, e: Entity, outward: bool, uses: &mut Uses) -> Result<(), Fault> {
@@ -203,8 +284,8 @@ impl Reader<'_> {
             return Err(r.error("has no bounds").into());
         }
         let mut bounds = vec![];
-        // of a flat face: twice its area as its bounds go round it, and their length
-        let (mut area, mut length) = ([0.0; 3], 0.0);
+        // its area as its bounds go round it, and their length
+        let (mut area, mut length) = (0.0, 0.0);
         for b in list {
             let Some(bound) = self.bound(b, outward)? else {
                 continue;
@@ -217,23 +298,19 @@ impl Reader<'_> {
                         .error(format!("an edge lies {by:.3} mm off its surface"))
                         .into());
                 }
-                uses.count(edge, forwards);
-                if let Surface::Plane { origin, .. } = surface {
-                    for w in points.windows(2) {
-                        let c = cross(sub(w[0], origin), sub(w[1], origin));
-                        area = add(area, times(c, if forwards { 1.0 } else { -1.0 }));
-                        length += distance(w[0], w[1]);
-                    }
+                uses.count(edge, self.body.faces.len(), forwards);
+                for w in points.windows(2) {
+                    let swept = surface.swept(w[0], w[1]);
+                    area += if forwards { swept } else { -swept };
+                    length += distance(w[0], w[1]);
                 }
             }
             bounds.push(bound);
         }
-        // A face lies to the left of its bounds. One flag wrong in the file would turn a floor upside down. (A sliver may come
-        // out on either side of nothing.)
-        if let Surface::Plane { normal, .. } = surface {
-            if dot(area, normal) / 2.0 < -TOL_MM * length {
-                return Err(r.error("its bounds go round it the wrong way").into());
-            }
+        // A face lies to the left of its bounds. One flag wrong in the file would turn a floor upside down, or a bore into a
+        // pin. (A sliver may come out on either side of nothing.)
+        if area < -TOL_MM * length {
+            return Err(r.error("its bounds go round it the wrong way").into());
         }
         self.body.faces.push(Face { surface, bounds });
         Ok(())

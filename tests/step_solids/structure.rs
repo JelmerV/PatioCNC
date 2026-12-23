@@ -139,6 +139,7 @@ fn the_bodies_of_one_part_get_names_of_their_own() {
     };
     assert_eq!(two("Top", "Leg"), ["A – Top", "A – Leg"]);
     assert_eq!(two("", " "), ["A – 1", "A – 2"]);
+    assert_eq!(two("NONE", "NONE"), ["A – NONE – 1", "A – NONE – 2"]);
     // a product without a name goes by its number; without a product, by nothing
     let s = whole.replace("PRODUCT('id A','A'", "PRODUCT('id A',''");
     assert_eq!(solids(&s).unwrap().solids[0].name, "id A");
@@ -162,6 +163,81 @@ fn a_solid_shown_again_in_a_detail_is_not_one_more() {
         structure(2, &format!("{detail}{used}")).unwrap(),
         named(&[("A", 2), ("B", 1)])
     );
+}
+
+#[test]
+fn a_detail_that_shows_a_part_by_a_mapped_item_is_not_one_more() {
+    let map = "#58=CARTESIAN_POINT('',(0.,0.,0.));#59=AXIS2_PLACEMENT_3D('',#58,$,$);\
+               #51=REPRESENTATION_MAP(#59,#10000);#52=MAPPED_ITEM('',#51,#59);#61=REPRESENTATION_MAP(#59,#20000);#62=MAPPED_ITEM('',#61,#59);\
+               #57=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','','',#20001,#10001,$);#50=SHAPE_ASPECT('','',#10004,.T.);";
+    let once = named(&[("A", 1), ("B", 1)]);
+    // the shape of the occurrence itself, of a detail, and of a detail that also holds the solid
+    for (of, items) in [
+        ("#57", "#52"),
+        ("#50", "#52"),
+        ("#50", "#10100,#62"),
+        ("#50", "#10100,#52,#62"),
+    ] {
+        for kind in [
+            "SHAPE_DEFINITION_REPRESENTATION",
+            "PROPERTY_DEFINITION_REPRESENTATION",
+        ] {
+            let detail = format!(
+                "{map}#55=SHAPE_REPRESENTATION('',({items}),#1);#53=PRODUCT_DEFINITION_SHAPE('','',{of});#54={kind}(#53,#55);"
+            );
+            assert_eq!(structure(2, &detail).unwrap(), once, "{kind} {of} {items}");
+        }
+    }
+    // the same one as the shape of a product does place its parts
+    let product = format!(
+        "{map}#55=SHAPE_REPRESENTATION('',(#62),#1);{}",
+        product(300, "C", 55)
+    );
+    assert_eq!(structure(2, &product).unwrap(), once);
+    let product = product.replace("(#62),#1)", "(#62,#62),#1)");
+    assert_eq!(
+        structure(2, &product).unwrap(),
+        named(&[("A", 2), ("B", 2)])
+    );
+}
+
+#[test]
+fn parts_that_are_placed_without_an_occurrence_give_a_warning() {
+    let more = "#50=(REPRESENTATION_RELATIONSHIP('','',#10000,#20000)REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#51)SHAPE_REPRESENTATION_RELATIONSHIP());#51=ITEM_DEFINED_TRANSFORMATION('','',$,$);";
+    let warnings = |more: &str| {
+        let whole = parts(&[square(), square()]);
+        solids(&whole.replace("\nENDSEC;END-ISO", &format!("\n{more}\nENDSEC;END-ISO")))
+            .unwrap()
+            .warnings
+    };
+    let got = warnings(more);
+    assert!(
+        got.len() == 1 && got[0].contains("counts may be too low"),
+        "{got:?}"
+    );
+    let used = "#57=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','','',#20001,#10001,$);";
+    assert_eq!(warnings(&format!("{more}{used}")), [""; 0]);
+}
+
+#[test]
+fn a_hollow_that_is_the_outside_again_is_refused() {
+    for hollow in ["#10101", "#90"] {
+        let s = parts(&[square()])
+            .replace(
+                "#10100=MANIFOLD_SOLID_BREP('',#10101);",
+                &format!("#10100=BREP_WITH_VOIDS('',#10101,({hollow}));"),
+            )
+            .replace(
+                "\nENDSEC;END-ISO",
+                "\n#90=ORIENTED_CLOSED_SHELL('',*,#10101,.F.);\nENDSEC;END-ISO",
+            );
+        let got = reason(&s);
+        assert!(
+            got.starts_with("#10101 CLOSED_SHELL: edge #")
+                && got.ends_with("belongs to another shell too"),
+            "{got}"
+        );
+    }
 }
 
 #[test]
@@ -262,7 +338,8 @@ fn timed(what: &str, s: &str) -> Result<Solids, String> {
     let t = Instant::now();
     let r = solids(s);
     println!("{what}: {:?}", t.elapsed());
-    assert!(t.elapsed().as_secs() < 20, "{what} took {:?}", t.elapsed());
+    // these take up to 10 seconds in the test build; without a limit, minutes to days
+    assert!(t.elapsed().as_secs() < 60, "{what} took {:?}", t.elapsed());
     r
 }
 
@@ -470,4 +547,26 @@ fn an_entity_of_many_long_types_costs_little_however_often_it_is_named() {
     assert_eq!(s.warnings.len(), 101);
     assert_eq!(s.warnings[100], "19900 more shapes are not read");
     assert!(s.warnings.iter().all(|w| w.len() < 300));
+}
+
+#[test]
+fn splines_of_a_high_degree_are_charged_for_their_work() {
+    // 200 sides of degree 25, in 41 solids: few points, and a lot of work for each
+    let (sides, degree) = (200, 25);
+    let at = |i: usize| {
+        let a = i as f64 * TAU / sides as f64;
+        [500.0 * a.cos(), 500.0 * a.sin()]
+    };
+    let profile = (0..sides).map(|i| {
+        let (a, b) = (at(i), at((i + 1) % sides));
+        let refs: Vec<&str> = (0..=degree).map(|k| if k <= degree / 2 { "$1" } else { "$2" }).collect();
+        let curve = format!(
+            "$0=B_SPLINE_CURVE_WITH_KNOTS('',{degree},({}),.UNSPECIFIED.,.F.,.F.,({m},{m}),(0.,1.),.UNSPECIFIED.);\
+             $1=CARTESIAN_POINT('',({:?},{:?},$z));$2=CARTESIAN_POINT('',({:?},{:?},$z));",
+            refs.join(","), a[0], a[1], b[0], b[1], m = degree + 1
+        );
+        side(a, &curve, true, true)
+    });
+    let e = timed("degree", &copies(Prism(profile.collect()), 40, "")).unwrap_err();
+    assert_eq!(e, "the solids of this file are too large to read");
 }

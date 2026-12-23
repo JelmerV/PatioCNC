@@ -11,4 +11,5 @@ Small files made up for the tests of the [STEP import](../../../docs/plans/step-
 | `plate_metre.step` | The same plate | Metres, AP242; edges with their curve in space only |
 | `curves.step` | Three prisms of 5 mm: an ellipse with half axes 30 and 12, half a disc of radius 20 as a rational B-spline, a free B-spline through (200, 0), (215, 18), (235, 10), (250, 25), (270, 0) | Millimetres, AP214 |
 | `shapes.step` | A plate with a chamfered corner and a countersunk bore, a slat with all edges rounded, a ball, a box with a hollow inside | Millimetres, AP214 |
+| `rims.step` | Round edges rounded to 2 mm: a disc of ⌀200 × 18 mm above and below; and blocks of 60 × 60 × 18 mm with a ⌀20 bore rounded above and below, with a ⌀20 pocket 10 mm deep rounded at its floor, and with a ⌀20 boss of 12 mm rounded at its foot. OpenCascade writes some of these round faces with their bounds the wrong way round | Millimetres, AP214; edges with their curve in space only |
 | `cabinets.step` | A row of 3 cabinets, one turned, and a loose shelf. A cabinet has 2 sides and 4 shelves with 2 pins each: 6 × `Side é`, 13 × `Shelf`, 24 × `Pin` | Millimetres, AP214, nested assembly |

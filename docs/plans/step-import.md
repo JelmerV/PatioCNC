@@ -49,8 +49,8 @@ The common case is steps 1 and 5. Everything the import decided is visible befor
 A Part 21 file is a table of numbered entities. The reader resolves only what the detection needs:
 
 - **Units**: the length unit of each representation context, converted to millimetres. A file without a resolvable length unit is refused.
-- **Structure**: products and their names, the shape representation of each, and assembly occurrences (`NEXT_ASSEMBLY_USAGE_OCCURRENCE`, mapped items), used only to name parts and count them. Placement in the assembly is not needed: each solid is analysed in its own coordinates.
-- **Topology**: `MANIFOLD_SOLID_BREP` and `BREP_WITH_VOIDS`, their shells, faces, bounds, loops, oriented edges, edge curves and vertices, with every sense flag applied. A shell in which an edge is not used exactly twice is refused: it is not a closed solid.
+- **Structure**: products and their names, the shape representation of each, and assembly occurrences (`NEXT_ASSEMBLY_USAGE_OCCURRENCE`, mapped items), used only to name parts and count them. A representation the file gives to an occurrence or to a detail shows a part again and does not count. Placement in the assembly is not needed: each solid is analysed in its own coordinates.
+- **Topology**: `MANIFOLD_SOLID_BREP` and `BREP_WITH_VOIDS`, their shells, faces, bounds, loops, oriented edges, edge curves and vertices, with every sense flag applied. A shell in which an edge is not used exactly twice is refused: it is not a closed solid. So is a flat or round face whose bounds go round it the wrong way, and faces that do not face the same way; only a face of the kind "other" is turned to match its neighbours, because it has no side of its own here and OpenCascade writes the bounds of some round fillets the wrong way round.
 - **Surfaces**, only to classify a face: `PLANE`, `CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SURFACE_OF_LINEAR_EXTRUSION`; every other type is "other". No surface is evaluated.
 - **Curves**, to flatten the bounds of every face that is not a wall: `LINE`, `CIRCLE`, `ELLIPSE`, `B_SPLINE_CURVE_WITH_KNOTS` (rational included), `POLYLINE`, and the `SURFACE_CURVE` / `SEAM_CURVE` wrappers through their 3D curve.
 
@@ -88,7 +88,7 @@ A solid is **not a sheet part**, with the reason shown, when:
 
 An edge treatment does not stop the import: the part comes in with its full outline and a note counting the faces that will not be machined (until S6 for chamfers and countersinks).
 
-**Self-check.** Floors facing up, together with the projections of edge treatments, must tile the footprint within tolerance, and so must the floors facing down. The outermost floors must face outwards: S2 refuses a face that contradicts its own bounds or its neighbours, but not a solid that is inside out as a whole. S2 checks planes and cylinders against their edges, not cones. A failure refuses the part as misread; it is never imported on a guess.
+**Self-check.** Floors facing up, together with the projections of edge treatments, must tile the footprint within tolerance, and so must the floors facing down. The outermost floors must face outwards: S2 refuses a plane or a cylinder that contradicts its own bounds, edges or neighbours, but not a cone, not a solid that is inside out as a whole, and not an arc whose `EDGE_CURVE` runs the wrong way (it reads as the rest of its circle). A failure refuses the part as misread; it is never imported on a guess.
 
 Tolerances: directions equal within 0.01°, heights within 0.01 mm, curves flattened to 0.02 mm, points snapped to the project's 1/1000 mm.
 

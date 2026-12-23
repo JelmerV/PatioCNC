@@ -235,6 +235,35 @@ impl Surface {
         }
         .filter(|d| *d > TOL_MM)
     }
+
+    /// What a piece of a bound from `a` to `b` adds to the area of the face, for a plane or a cylinder. Over the whole of its
+    /// bounds this is the area when they have the face on their left, seen from outside the material, and less than nothing when
+    /// they have it on their right.
+    pub(super) fn swept(&self, a: P3, b: P3) -> f64 {
+        match self {
+            Surface::Plane { origin, normal } => {
+                dot(cross(sub(a, *origin), sub(b, *origin)), *normal) / 2.0
+            }
+            Surface::Cylinder {
+                origin,
+                axis,
+                radius_mm,
+                convex,
+            } => {
+                // unrolled: the way round, times the height it goes round at
+                let (a, b) = (sub(a, *origin), sub(b, *origin));
+                let (za, zb) = (dot(a, *axis), dot(b, *axis));
+                let round = dot(cross(a, b), *axis).atan2(dot(a, b) - za * zb);
+                let area = -radius_mm * round * (za + zb) / 2.0;
+                if *convex {
+                    area
+                } else {
+                    -area
+                }
+            }
+            _ => 0.0,
+        }
+    }
 }
 
 #[cfg(test)]

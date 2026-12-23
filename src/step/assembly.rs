@@ -121,6 +121,8 @@ struct Structure<'a> {
     parts: Parts,
     representations: Vec<(Entity<'a>, Record<'a>)>,
     definitions: Vec<Entity<'a>>,
+    /// Representations of something else than a product: an occurrence, a detail of a shape, a check value.
+    details: Vec<Entity<'a>>,
     /// Assembly and component, by their product definitions.
     used: Vec<(Entity<'a>, Entity<'a>)>,
     warnings: Vec<String>,
@@ -132,10 +134,11 @@ fn structure<'a>(t: &'a Table<'a>) -> Result<Structure<'a>, String> {
         parts: Parts((0..t.len() as u32).collect()),
         representations: vec![],
         definitions: vec![],
+        details: vec![],
         used: vec![],
         warnings: vec![],
     };
-    let (mut scaled, mut quantified) = (false, false);
+    let (mut scaled, mut quantified, mut moved) = (false, false, false);
     for e in t.entities() {
         if let Some(r) = representation(&e) {
             s.representations.push((e, r));
@@ -145,22 +148,29 @@ fn structure<'a>(t: &'a Table<'a>) -> Result<Structure<'a>, String> {
             "PROPERTY_DEFINITION_REPRESENTATION",
         ) {
             // the shape of a product; that of an occurrence or of a detail of a shape names no part
-            let shape = r.entity(0)?;
-            if let Some(shape) =
-                attributes(&shape, "PRODUCT_DEFINITION_SHAPE", "PROPERTY_DEFINITION")
-            {
-                let of = shape.entity(2)?;
-                if is_definition(&of) {
-                    s.parts.join(of, r.entity(1)?);
-                }
+            let (shape, by) = (r.entity(0)?, r.entity(1)?);
+            let of = match attributes(&shape, "PRODUCT_DEFINITION_SHAPE", "PROPERTY_DEFINITION") {
+                Some(shape) => Some(shape.entity(2)?).filter(is_definition),
+                None => None,
+            };
+            match of {
+                Some(of) => s.parts.join(of, by),
+                None => s.details.push(by),
             }
+        } else if let Some(r) = e
+            .simple()
+            .filter(|r| r.name() == "PROPERTY_DEFINITION_REPRESENTATION")
+        {
+            s.details.extend(r.entity(1).ok());
         } else if let Some(r) = attributes(
             &e,
             "SHAPE_REPRESENTATION_RELATIONSHIP",
             "REPRESENTATION_RELATIONSHIP",
         ) {
             // with a transformation it places a part in an assembly; without, both are the same shape
-            if !e.is("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION") {
+            if e.is("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION") {
+                moved = true;
+            } else {
                 s.parts.join(r.entity(2)?, r.entity(3)?);
             }
         } else if let Some(r) = attributes(
@@ -185,6 +195,12 @@ fn structure<'a>(t: &'a Table<'a>) -> Result<Structure<'a>, String> {
                 .into(),
         );
     }
+    if moved && s.used.is_empty() {
+        s.warnings.push(
+            "the file places parts without naming their occurrences; the counts may be too low"
+                .into(),
+        );
+    }
     Ok(s)
 }
 
@@ -198,6 +214,7 @@ pub(super) fn read<'a>(t: &'a Table<'a>) -> Result<Assembly<'a>, String> {
         mut parts,
         representations,
         definitions,
+        details,
         used,
         mut warnings,
     } = structure(t)?;
@@ -234,16 +251,24 @@ pub(super) fn read<'a>(t: &'a Table<'a>) -> Result<Assembly<'a>, String> {
         .map(|&(a, b)| (parts.of(a), parts.of(b)))
         .collect();
     let known: BTreeSet<(usize, usize)> = links.iter().copied().collect();
+    let placed: Vec<(usize, usize)> = placed
+        .iter()
+        .map(|&(a, b)| (parts.of(a), parts.of(b)))
+        .collect();
+    let products: BTreeSet<usize> = definitions.iter().map(|d| parts.of(*d)).collect();
+    // a detail that nothing uses shows its parts once more, it does not add to them
+    let mut details: BTreeSet<usize> = details.iter().map(|d| parts.of(*d)).collect();
+    for p in products.iter().chain(placed.iter().map(|(_, b)| b)) {
+        details.remove(p);
+    }
     links.extend(
         placed
             .iter()
-            .map(|&(a, b)| (parts.of(a), parts.of(b)))
             // a mapped item beside an occurrence of the same part places that occurrence
-            .filter(|l| !known.contains(l)),
+            .filter(|l| !known.contains(l) && !details.contains(&l.0)),
     );
     let counts = count(t, &links)?;
     let names = names(&mut parts, &definitions, &representations)?;
-    let products: BTreeSet<usize> = definitions.iter().map(|d| parts.of(*d)).collect();
 
     // a part with exact solids needs nothing else; one without is listed with what it has
     let with_solids: BTreeSet<usize> = held
@@ -443,8 +468,14 @@ fn name_of(names: &Names, part: usize) -> String {
         .unwrap_or_else(|| UNNAMED.to_string())
 }
 
-/// Solids of one name (the bodies of one part) also get the name of their body, or their number.
+/// Solids of one name (the bodies of one part) also get the name of their body, and a number where that is not enough.
 fn tell_apart(found: &mut [Found]) {
+    number(found, |f| f.solid.simple().and_then(|r| text(&r, 0)));
+    number(found, |_| None);
+}
+
+/// Adds to each name that occurs more than once what `more` gives, or else its number.
+fn number(found: &mut [Found], more: impl Fn(&Found) -> Option<String>) {
     let mut total: HashMap<String, usize> = HashMap::new();
     for f in found.iter() {
         *total.entry(f.name.clone()).or_default() += 1;
@@ -454,7 +485,7 @@ fn tell_apart(found: &mut [Found]) {
         if total.get(&f.name).is_some_and(|n| *n > 1) {
             let n = seen.entry(f.name.clone()).or_default();
             *n += 1;
-            f.name = match f.solid.simple().and_then(|r| text(&r, 0)) {
+            f.name = match more(f) {
                 Some(b) => format!("{} – {b}", f.name),
                 None => format!("{} – {n}", f.name),
             };

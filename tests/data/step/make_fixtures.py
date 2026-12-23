@@ -30,6 +30,7 @@ from OCP.BRepPrimAPI import (
 from OCP.collections import Array1_double, Array1_gp_Pnt, Array1_int
 from OCP.Geom import Geom_BSplineCurve
 from OCP.GeomAPI import GeomAPI_PointsToBSpline
+from OCP.GeomAbs import GeomAbs_Circle
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Elips, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
@@ -149,6 +150,30 @@ def shapes():
     return [("Countersunk", p), ("Slat", f.Shape()), ("Ball", ball), ("Hollow", hollow)]
 
 
+def round_rims(shape, r, *heights):
+    """`shape` with the full circles at each of the `heights` rounded."""
+    for z in heights:
+        f, x = BRepFilletAPI_MakeFillet(shape), TopExp_Explorer(shape, TopAbs_EDGE)
+        while x.More():
+            c = BRepAdaptor_Curve(TopoDS.Edge(x.Current()))
+            if c.GetType() == GeomAbs_Circle and abs(c.Circle().Location().Z() - z) < 1e-6:
+                f.Add(r, TopoDS.Edge(x.Current()))
+            x.Next()
+        shape = f.Shape()
+    return shape
+
+
+def rims():
+    """Round fillets, of which OpenCascade writes some with their bounds the wrong way round."""
+    block = box(0, 200, 0, 60, 60, 18)
+    return [
+        ("Round top", round_rims(bore(0, 0, 0, 200, 18), 2, 0, 18)),
+        ("Rounded bore", round_rims(cut(block, bore(30, 230, 0, 20, 18)), 2, 0, 18)),
+        ("Bowl", round_rims(cut(block, bore(30, 230, 8, 20, 10)), 2, 8)),
+        ("Boss", round_rims(BRepAlgoAPI_Fuse(block, bore(30, 230, 17, 20, 13)).Shape(), 2, 18)),
+    ]
+
+
 def at(x=0.0, y=0.0, z=0.0, turn=0.0):
     t = gp_Trsf()
     t.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), UP), turn)
@@ -189,6 +214,8 @@ class File:
         # the same file each time it is made
         s = path.read_text()
         s = re.sub(r"FILE_NAME\(.*?\);", f"FILE_NAME('{path.name}','2026-12-23T00:00:00',(''),(''),'','','');", s, flags=re.S)
+        s = re.sub(r"CALENDAR_DATE\(.*?\)", "CALENDAR_DATE(2026,23,12)", s)
+        s = re.sub(r"LOCAL_TIME\(\d+,\d+", "LOCAL_TIME(9,11", s)
         path.write_text(s)
         print(path.name, len(s))
 
@@ -210,6 +237,10 @@ def main(out):
     for name, shape in shapes():
         f.part(name, shape)
     f.write(out / "shapes.step")
+    f = File()
+    for name, shape in rims():
+        f.part(name, shape)
+    f.write(out / "rims.step", surface_curves=False)
     # a row of 3 cabinets, one of them turned, and a loose shelf: 3 x 2 sides, 3 x 4 + 1 shelves, 3 x 4 x 2 pins
     f = File()
     side = f.part("Side é", box(0, 0, 0, 300, 700, 18))

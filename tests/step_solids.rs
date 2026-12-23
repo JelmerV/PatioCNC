@@ -307,3 +307,101 @@ fn cones_balls_hollows_and_rounded_edges_are_read_and_told_apart() {
     );
     assert!(near(f[1].2, 100.0, 1e-6) && near(f[2].2, 100.0, 1e-6));
 }
+
+#[test]
+fn a_round_edge_that_is_rounded_faces_the_way_its_neighbours_do() {
+    let s = solids(&fixture("rims")).unwrap();
+    let disc = |r: f64| PI * r * r;
+    let block = 3600.0;
+    for (name, want) in [
+        (
+            "Round top",
+            vec![(0.0, false, disc(98.0)), (18.0, true, disc(98.0))],
+        ),
+        (
+            "Rounded bore",
+            vec![
+                (0.0, false, block - disc(12.0)),
+                (18.0, true, block - disc(12.0)),
+            ],
+        ),
+        (
+            "Bowl",
+            vec![
+                (0.0, false, block),
+                (8.0, true, disc(8.0)),
+                (18.0, true, block - disc(10.0)),
+            ],
+        ),
+        (
+            "Boss",
+            vec![
+                (0.0, false, block),
+                (18.0, true, block - disc(12.0)),
+                (30.0, true, disc(10.0)),
+            ],
+        ),
+    ] {
+        let b = s.solids.iter().find(|s| s.name == name).unwrap();
+        let b = b.body.as_ref().unwrap_or_else(|e| panic!("{name}: {e}"));
+        let got = floors(b);
+        assert_eq!(got.len(), want.len(), "{name}");
+        for (g, w) in got.iter().zip(&want) {
+            assert!(
+                near(g.0, w.0, 1e-6) && g.1 == w.1 && near(g.2, w.2, 5.0),
+                "{name}: {g:?} {w:?}"
+            );
+        }
+        // the bore is hollow and the disc and the boss are not
+        for f in &b.faces {
+            if let Surface::Cylinder { convex, .. } = f.surface {
+                assert_eq!(convex, matches!(name, "Round top" | "Boss"), "{name}");
+            }
+        }
+        let mut ways = vec![[0; 2]; b.edges.len()];
+        for (e, forwards) in b.faces.iter().flat_map(|f| &f.bounds).flat_map(|w| &w.0) {
+            ways[*e][usize::from(*forwards)] += 1;
+        }
+        assert!(ways.iter().all(|w| *w == [1, 1]), "{name}: {ways:?}");
+        // each bound still runs from edge to edge
+        for w in b.faces.iter().flat_map(|f| &f.bounds) {
+            let ends = |&(e, forwards): &(usize, bool)| {
+                let p = &b.edges[e].points;
+                let e = [p[0], p[p.len() - 1]];
+                [e[usize::from(!forwards)], e[usize::from(forwards)]]
+            };
+            for (i, e) in w.0.iter().enumerate() {
+                let next = ends(&w.0[(i + 1) % w.0.len()]);
+                assert!(distance(ends(e)[1], next[0]) < 1e-6, "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_wrong_flag_on_a_face_that_has_a_side_is_refused() {
+    // every face of the plate is flat or round, so each flag of a face or a bound counts
+    let whole = fixture("plate_mm");
+    let mut flags = 0;
+    for kind in ["ADVANCED_FACE(", "FACE_BOUND("] {
+        for (at, _) in whole.match_indices(kind) {
+            let end = at + whole[at..].find(");").unwrap();
+            let mut s = whole.clone();
+            let new = if s[..end].ends_with(".T.") {
+                ".F."
+            } else {
+                ".T."
+            };
+            s.replace_range(end - 3..end, new);
+            let got = reason(&s);
+            assert!(
+                got.ends_with("its bounds go round it the wrong way")
+                    || got.contains("do not face the same way"),
+                "{}: {got}",
+                &whole[at..end]
+            );
+            flags += 1;
+        }
+    }
+    assert!(flags >= 40, "{flags}");
+}

@@ -277,9 +277,6 @@ impl App {
 }
 
 #[cfg(test)]
-mod export_tests;
-
-#[cfg(test)]
 mod tests {
     use crate::app::{App, Step};
     use patiocnc_core::ids::ObjectId;

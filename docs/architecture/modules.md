@@ -69,7 +69,7 @@ Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` 
 |---|---|
 | `toolpath/` | Generation pipeline, strategies, cache and dressups ([code layout](cam.md#code-layout)). |
 | `program` | The IR between the generator and the text (`Program`, `Event`). Defined in the `patio-verify` crate, re-exported here. |
-| `post/` | Post engine, packages, built-in dialects, checks and property forms ([code layout](cam.md#code-layout), [authoring](../posts/authoring.md)). |
+| `post/` | Post engine (`engine/`: `fit` the arcs, `events` each event to its handler, `handlers` the script or template, `words` the words of a line), packages, built-in dialects, checks and property forms ([code layout](cam.md#code-layout), [authoring](../posts/authoring.md)). |
 | `toolnum` | Tool numbers and length offsets from the machine's rack. |
 | `moves`, `role`, `motion`, `sim` | The move record and which of its operation's tools cuts it (`ToolRole`), and which tool id fills each role by kind (`ToolRoles`, `OpParams::roles`); acceleration-aware timing; material-removal simulation. `Move`, `ToolRole` and the timing live in `patio-verify` (re-exported here); `ToolRoles` and `impl Machine { rates, motion }` stay in core. |
 | `relief`, `photo`, `flute`, `rest`, `feeds` | 3D relief passes (`relief/`: `mesh` and `picture` make the height map, `field` the surface under a tool, `rough` and `finish` the passes); photo V-carve; Flute math; pocket rest machining; feeds and speeds. |

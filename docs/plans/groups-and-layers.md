@@ -57,10 +57,9 @@ GL3 to GL5 reach `main` together: between GL3 and GL5 old groups already load as
 
 Checked against `origin/main` (`01a5ea8`, which holds #226) on 2026-12-22: every file named under `Owns` exists. Open PRs that touch files or facts of this plan; take `main` into the sprint branch when one merges:
 
-- **#279 (usage recorder)** changes `src/document/mod.rs` (GL1, GL4a), `gui/src/main.rs` (GL2, GL5) and `gui/src/app/edit.rs` and `part_edit.rs` (GL5). Its edit count hangs on gestures: a new gesture path must close through `Document::end_continuous` or `cancel_continuous`.
-- **#276 (3D preview)** changes `gui/src/view3d.rs`, which GL2 changed too. #279 also touches `gui/src/usage.rs`.
-- **#281 (cut order)** replaces the ordering that G14 was measured on: Online, Drill and Flute then follow a route over the sheet instead of project order or the nearest shape. Repeat the G14 measurement on the merged code before GL3 fixes the key's scope.
-- **#278 (0.9.1)** completes four languages in `locales/` (GL6) and rewrites two paragraphs of `ROADMAP.md` that this branch also changes.
+- **#279 (usage recorder)**, merged: its edit count hangs on gestures, so a new gesture path must close through `Document::end_continuous` or `cancel_continuous`.
+- **#281 (cut order)**, merged: operations visit shapes by their place on the sheet. Measured again on the merged code (2026-12-23): of the kinds that cut shapes only Draw still depends on project order in the grids, rings, rows and scattered shapes tried. The key of G14 stays: grouped shapes come to every strategy in the order they had, so nothing rests on how ties fall.
+- **#278 (0.9.1)**, merged: Dutch and German are complete, so the sprint's new texts need translations before it ends.
 
 - **Workspace U2a, U2b and U3c (#224, #241, #252)** are merged, so nothing here waits for them. GL6 builds on their navigator; the *Make Part* entries GL5 removes are now also in `gui/src/canvas/palette.rs`.
 - **Workspace U4a** is held until this sprint merges. GL2 keeps `checkui::bar` as one notice of `gui/src/notices.rs` so U4a can delete it cleanly.
@@ -107,7 +106,7 @@ Add one compatibility rule, **`compat(L-PROJ-05)`**, in `persistence::compat` (r
   - A group with more than 10 million tab measurements (tabs x points) stays loose. Until GL5 a nested group has no row, so its eye and lock are reached by id only.
   - Until GL4a, `Ctrl+G` and the groups that stay loose still write `ug`. GL4a decides what happens to the latter before it retires `ug`.
 - **Legacy bare import `ShapeGroup`s** (`text.is_none() && linked.is_none() && generated.is_none()`): Dropped on load (`l.grp = None` on referencing loops) while keeping the shapes' exact positions, layers, ops and locked state (`l.lock |= g.locked`), so previously saved projects cut identically without re-appearing in an *Imported* bucket.
-- **Cutting order (G14):** `expand` appends instance shapes after the loose ones. That changes an Online program on every tested grouping, and Drill, Draw and Flute programs when distances tie, because those strategies read project order (measured before #281, see [open PRs](#active-branches-pr-overlap-and-existing-owners)). So migrating a `ug` group and a new `Ctrl+G` record the shapes' place in the order (contract 2).
+- **Cutting order (G14):** `expand` appends instance shapes after the loose ones. That changes an Online program on every tested grouping, and Drill, Draw and Flute programs when distances tie, because those strategies read project order (measured before #281; only Draw after it, see [open PRs](#active-branches-pr-overlap-and-existing-owners)). So migrating a `ug` group and a new `Ctrl+G` record the shapes' place in the order (contract 2).
   - The key survives deleting, adding and reordering other shapes, is repaired on load (unknown and duplicate ids dropped) and takes part in undo, change detection and memory accounting.
   - Ungrouping puts the shapes back at that place in `d.loops`, so group then ungroup is the original project order.
   - GL3 compares the program of every fixture with `ug` groups, and of tie-prone grids for every operation kind, before and after migration, byte for byte. GL4a does the same for grouping, nesting, reparenting and ungrouping. If a program differs, stop and return to the maintainer.

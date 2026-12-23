@@ -177,6 +177,88 @@ fn export_after_the_editor_dropped_a_change_is_of_the_project() {
     }
 }
 
+/// The tool library and the machine list are the project's, also with the editor open: a cutter or a machine changed there is in the
+/// program of the editor and in the one after Done. Without a Part edit, and with one.
+#[test]
+fn a_cutter_or_machine_changed_in_the_part_editor_is_in_the_program() {
+    for edited in [false, true] {
+        let (mut a, part) = project_a();
+        let old = program(a.doc.data());
+        a.enter_part_edit(part);
+        if edited {
+            nudge_all(&mut a, 0.0, 20.0);
+        }
+        let mut tools = a.doc.data().tools.clone();
+        let used = a.doc.data().ops[1].p.tool.clone();
+        tools.iter_mut().find(|t| t.id == used).unwrap().dia /= 2.0;
+        a.doc.sync_tools(tools.clone(), false);
+        let mut machine = a.doc.data().machine.clone().unwrap_or_default();
+        machine.name = "Another".into();
+        machine.safe = Some(17.0);
+        let set = patiocnc_core::commands::project::set_machine(&mut a.doc, &machine);
+        a.command(set);
+        a.tp.state.gen_pending = true;
+        settle(&mut a);
+        let shown = a.tp.state.output.clone().unwrap().program_text();
+        let files = export(
+            &mut a,
+            &temp(if edited { "library-edited" } else { "library" }),
+        );
+        assert_whole(&a, &files);
+        let d = a.doc.data();
+        assert_eq!(d.tools, tools);
+        assert_eq!(d.machine.as_ref().map(|m| m.name.as_str()), Some("Another"));
+        assert_eq!(d.job.safe, 17.0);
+        assert!(a.doc.dirty());
+        assert_eq!(shown, files[0].1, "the editor showed what is exported");
+        assert_ne!(old, shown);
+    }
+}
+
+/// A Part turned and mirrored, with a manual tab, and one placed by a live array: the editor's program is the one after Done.
+#[test]
+fn a_turned_part_with_tabs_and_a_live_array_is_whole_in_the_editor() {
+    for array in [false, true] {
+        let (mut a, part) = project_a();
+        a.doc.set_selection(Selection::from([part]));
+        if array {
+            a.tools.array.cols = 1.0;
+            a.tools.array.rows = 2.0;
+            a.tools.array.gap_y = 15.0;
+            a.tools.array.virtual_array = true;
+            a.tools.array.editing = None;
+            assert!(a.array_selection().is_none());
+        } else {
+            a.edit(None, |d| {
+                d.instances[0].mirror = true;
+                d.instances[0].rot_deg = 33.0;
+                let shape = d.parts[0].loops[0].clone();
+                // the pocket becomes an outside profile, which has tabs
+                d.ops[1].p.kind = OpKind::Outside;
+                d.ops[1].p.tabs = true;
+                d.ops[1].p.tab_pts = Some(vec![]);
+                d.parts[0].tabs.push(patiocnc_core::model::PartTabPt {
+                    op: d.ops[1].id,
+                    s: shape.id,
+                    x: shape.pts[0] as f64 / shapes::S,
+                    y: shape.pts[1] as f64 / shapes::S,
+                });
+            });
+        }
+        settle(&mut a);
+        let old = program(a.doc.data());
+        a.enter_part_edit(part);
+        nudge_all(&mut a, 0.0, 5.0);
+        settle(&mut a);
+        let shown = a.tp.state.output.clone().unwrap().program_text();
+        let files = export(&mut a, &temp(if array { "array-kept" } else { "turned" }));
+        assert_whole(&a, &files);
+        assert_eq!(shown, files[0].1);
+        assert_ne!(old, shown);
+        assert_eq!(a.doc.data().parts[0].tabs.len(), usize::from(!array));
+    }
+}
+
 /// Finding 2: Export while the editor is open.
 #[test]
 fn export_from_the_part_editor_holds_the_whole_job() {

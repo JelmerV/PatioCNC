@@ -32,25 +32,48 @@ pub struct PartEditCtx {
 }
 
 impl PartEditCtx {
-    /// The project as Done would leave it now, with the editor's document `session` written back by the same command. When that
-    /// is refused the project stays as it was, as it does on Done.
+    /// The project as Done would leave it now, with the editor's document `session` written back by the same commands. When the
+    /// Part is refused it stays as it was, as it does on Done.
     pub fn whole_job(&self, session: &Document) -> Cow<'_, ProjectData> {
         let main = self.main.data();
-        // Done writes nothing back either then; taken there and back, a turned shape could end up 1/1000 mm away
-        if session.history().undo_len() == 0 && !session.in_continuous() {
+        // Done writes no Part back without a step either; taken there and back, a turned shape could end up 1/1000 mm away
+        let edited = session.history().undo_len() != 0 || session.in_continuous();
+        if !edited && !library_changed(main, session.data()) {
             return Cow::Borrowed(main);
         }
         let mut done = self.main.session(main.clone());
-        let r = patiocnc_core::commands::parts::commit_session(
-            &mut done,
-            self.instance,
-            &self.name,
-            session.data(),
-        );
-        match r {
-            Ok(_) => Cow::Owned(done.data().clone()),
-            Err(_) => Cow::Borrowed(main),
+        take_library(&mut done, session);
+        if edited {
+            // refused: `done` is unchanged
+            let _ = patiocnc_core::commands::parts::commit_session(
+                &mut done,
+                self.instance,
+                &self.name,
+                session.data(),
+            );
         }
+        Cow::Owned(done.data().clone())
+    }
+}
+
+fn library_changed(main: &ProjectData, session: &ProjectData) -> bool {
+    main.tools != session.tools || main.machine != session.machine
+}
+
+/// The tool library and the machine list write to the document on screen. With the Part editor open that is `session`, so the
+/// project takes its cutters and machine over: before the Part, whose operations may use a cutter the project does not have yet.
+fn take_library(project: &mut Document, session: &Document) {
+    let (to, from) = (project.data(), session.data());
+    let machine = from
+        .machine
+        .as_ref()
+        .filter(|m| to.machine.as_ref() != Some(m));
+    let (new_tools, dirty) = (to.tools != from.tools, session.dirty());
+    if new_tools {
+        project.sync_tools(from.tools.clone(), dirty);
+    }
+    if let Some(m) = machine {
+        project.sync_machine(m, None, dirty);
     }
 }
 
@@ -159,6 +182,7 @@ impl App {
         session.end_continuous();
         crate::usage::gestures_ended(session.take_gestures_ended());
         self.doc.follow(&session);
+        take_library(&mut self.doc, &session);
         if session.history().undo_len() != 0 {
             let sub = session.data().clone();
             let r = patiocnc_core::commands::parts::commit_session(

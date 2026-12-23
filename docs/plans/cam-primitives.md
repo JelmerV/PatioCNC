@@ -73,7 +73,7 @@ layer, so it may go as deep as the flute length.
 moves Flute's and V-carve's feeds differed in the last bit in 20 %, and the emitter compares feeds exactly to decide whether to write
 `F`. Flute treats a drop of up to 1e-9 mm as level, V-carve does not.
 
-The ramp and the helix in `dressup/entry.rs` and Relief's finishing and detail lines go through `plan::descent_feed`. **Not limited:** Photo's lines. See the [gaps](#behaviour-gaps-for-the-maintainer).
+The ramp and the helix in `dressup/entry.rs` and Relief's finishing and detail lines, like Photo's, go through `plan::descent_feed`. See the [gaps](#behaviour-gaps-for-the-maintainer).
 
 **Worth it: yes.** It is one safety rule, and the places that lack it can then use it once the maintainer decides they should.
 
@@ -203,7 +203,7 @@ fn descent_feed(feed: f64, plunge: f64, len: f64, drop: f64) -> f64;
 - **Guarantees:** the vertical part is at most `plunge` (to rounding), and the result is never above `feed`.
 - **The caller keeps** its way of measuring the length and what it counts as level. Otherwise the last bits, and with them the written `F` words, change.
 - **Watch:** Bore returns `feed` when `plunge` is not above 0, the others do not. `src/opsettings.rs` refuses such a tool earlier; the PR points to that.
-- `plan.rs` has this function, for Relief (G4), ramps and helical entries (G5). The extraction then moves Bore, Flute and V-carve on to it.
+- `plan.rs` has this function, for Relief and Photo (G4), ramps and helical entries (G5). The extraction then moves Bore, Flute and V-carve on to it.
 
 ### 3. Low crossing
 
@@ -230,7 +230,7 @@ A step on `PathBuilder`: go to the crossing height, rapid to the point, then an 
 Found while comparing the copies. "Run" means confirmed with the command line on the commit above, "read" means seen in the code only. `patio-gcode validate`
 gave no error or warning for the runs of G1, G2, G3 and G5. The table describes the code of that commit. **All seven are fixed**, as the maintainer decided on 23 December 2026:
 
-- G1 and G4 in #299. Photo's lines, which G4 only names, still run at the cutting feed.
+- G1 and G4 in #299; Photo's lines, which G4 names too, with the others below.
 - G2 and G7: up to 4000 rings are cut, more are refused (`plan::MAX_RINGS`, `vcarve::MAX_OFFSET_RINGS`).
 - G3 and G6: more than 5000 passes are refused (`strategy::MAX_PASSES`), also in the steps of a wall's finishing pass.
 - G5: `descent_feed` in the ramp and the helix of `dressup/entry.rs`.

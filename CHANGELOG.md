@@ -246,6 +246,9 @@ you trust it on your machine.
 - **Ramps and helical entries go down no faster than the plunge feed.** They ran at the cutting feed at every angle. A short,
   steep ramp (a 3 mm deep pass round a very small shape) went down at almost twice the plunge feed. Only programs with such steep
   entries change, and only in their feed.
+- **Photo V-carve lines go down no faster than the plunge feed**, like 3D relief finishing above. Only the feed of the moves into
+  darker parts changes, not the path. The photo portrait of the gallery takes 1.4 % longer; pictures with more sharp dark edges slow
+  down more.
 - **A pocket with very many rings is cleared to its middle, or refused.** Clearing stopped after 500 rings and left the rest uncut
   without a word: 49 × 49 mm in the middle of a 100 mm pocket with a 0.5 mm cutter at 10 % stepover. The same went for the Corners
   tool, an inlay's floor and the flat end mill of a V-carve. The limit is now 4000 rings, and what needs more is refused with the

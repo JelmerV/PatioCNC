@@ -62,7 +62,7 @@
   a definition is placed more than once, its first cut copy counts for that. When another copy counts from then on (delete, Skip
   cutting, turn), the results stay as they are, up to 1/100 mm from what the settings make there (`linked::kept`); one that is
   further away loses its link and is named in the follow note. The
-  exception to rigid placement is a plug on a blank of its own: it stays on the blank wherever its Part goes, so moving that Part
+  exception to rigid placement is a plug put on a sheet: it stays in its place there wherever its Part goes, so moving that Part
   writes its definition, and the Part can be cut in one place only. A linked pocket whose plug is cut has
   exactly one plug, which fits it: `check_cutting` refuses anything else, on the drawing too (older projects open and keep their data, but
   give the reason instead of a program until corrected). Loose outlines are what
@@ -79,14 +79,19 @@
 
 ## Sheets
 
-A project can have several sheets of material ([plan](../plans/sheets.md)), side by side in the one drawing. So far only the core knows them: no
-control of the app makes a second one, and the generator refuses such a project as a whole (`pipeline::resolve_job`) until step MS3 of the plan.
+A project can have several sheets of material ([plan](../plans/sheets.md)), side by side in the one drawing. In the app
+only an inlay's plug makes a second one so far. The generator itself takes one sheet: it refuses such a project as a whole
+(`pipeline::resolve_job`), so programs come from `sheets::generate_cached`.
 
 - Sheet 1 is `ProjectData::stock` with `clamps`, its corner at (0, 0); its id is `ObjectId::NONE`. The others are `ProjectData::sheets`. Read them through `sheets::all`.
 - A shape is cut from the sheet that covers most of its bounding box (`sheets::Places`), decided on the expanded shapes and never stored. With one
   sheet everything is on it. With several, what touches none is not cut.
 - `sheets::jobs` gives one ordinary one-sheet project per sheet, with every operation under its own number; `sheets::generate_cached` runs
-  the ordinary generator on each. A plug's own blank stays with sheet 1 until step MS2.
+  the ordinary generator on each.
+- An inlay's plug is beside its pocket or was put on a sheet: `OpParams::sheet` (`Some(NONE)` is the first). It says where the plug is made and
+  what thickness its depths are measured against (`sheets::cut_thickness`); what cuts it is still the sheet it lies on. `shapes::put_plug_on_sheet`
+  is the one way to change it. A sheet made for a plug goes when the plug leaves it and nothing else is cut from it (`sheets::plugs::release`).
+  When a plug's sheet is removed, the plug stays where it is drawn, beside its pocket from then on.
 - `sheets::check` (at most 200, whole-millimetre places, no two over each other) is applied by the loader and by every edit.
 - `commands::sheets` changes them, one step each. `sheets::layout` finds room for a new sheet and moves the others, with everything on them,
   when one grows. The copies of a live array follow their originals. The returned `Effects` name what is no longer cut, or is cut from elsewhere. *Duplicate* leaves out an inlay, whose plug follows

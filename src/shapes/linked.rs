@@ -241,7 +241,7 @@ impl Feature {
     }
 }
 
-fn members(d: &ProjectData, group: i64) -> impl Iterator<Item = &LoopData> + Clone {
+fn members(d: &ProjectData, group: i64) -> impl Iterator<Item = &LoopData> {
     d.loops.iter().filter(move |l| l.grp == Some(group))
 }
 
@@ -389,11 +389,9 @@ pub(crate) fn move_plug(
         if op.is_none() {
             return;
         }
-        let features = d.groups.iter_mut().filter_map(|g| g.linked.as_mut());
-        for f in features.filter(|f| this(f)) {
-            if let Feature::InlayPlug { center_mm, .. } = f {
-                *center_mm = to;
-            }
+        let mut features = d.groups.iter_mut().filter_map(|g| g.linked.as_mut());
+        if let Some(Feature::InlayPlug { center_mm, .. }) = features.find(|f| this(f)) {
+            *center_mm = to;
         }
     });
     if let (true, Some(op)) = (found, op) {
@@ -432,49 +430,6 @@ fn matches<'a>(paths: &[Path], mut shapes: impl Iterator<Item = &'a LoopData>) -
                 && l.pts.iter().eq(p.iter().flatten())
         })
     }) && shapes.next().is_none()
-}
-
-/// Whether `shapes` are the outlines `paths`, whichever comes first and wherever each starts: the same shapes to cut. A turned or
-/// mirrored group leaves them numbered differently from how they are made on the drawing.
-fn same_outlines<'a>(paths: &[Path], shapes: impl Iterator<Item = &'a LoopData> + Clone) -> bool {
-    if matches(paths, shapes.clone()) {
-        return true;
-    }
-    let mut left: Vec<&Path> = paths.iter().collect();
-    for l in shapes {
-        let own = l.path();
-        let same = |p: &&Path| scope::turn_of(&own, p, 0).is_some();
-        let Some(k) = left.iter().position(same) else {
-            return false;
-        };
-        // what else a derived outline has to be
-        if !matches(std::slice::from_ref(&own), std::iter::once(l)) {
-            return false;
-        }
-        left.swap_remove(k);
-    }
-    left.is_empty()
-}
-
-/// Whether a feature goes by the numbers of the points of feature `id`'s outline: a fillet of chosen corners.
-fn numbered(links: &[(i64, Feature)], owners: &HashMap<ObjectId, i64>, id: i64) -> bool {
-    links.iter().any(|(_, f)| matches!(f, Feature::Fillet { source, corners: Some(_), .. } if owners.get(source) == Some(&id)))
-}
-
-/// Whether one of `made` is what feature `id` has.
-fn up_to_date(
-    d: &ProjectData,
-    id: i64,
-    made: &[Vec<Path>],
-    links: &[(i64, Feature)],
-    owners: &HashMap<ObjectId, i64>,
-) -> bool {
-    match numbered(links, owners, id) {
-        true => made.iter().any(|paths| matches(paths, members(d, id))),
-        false => made
-            .iter()
-            .any(|paths| same_outlines(paths, members(d, id))),
-    }
 }
 
 fn materialize(d: &mut ProjectData, group: i64, paths: Vec<Path>, layer: Option<LayerId>) {
@@ -706,7 +661,7 @@ fn scan(
     for (id, def) in ready {
         if !sources_valid(d, def, owners, &invalid)
             || !scope::outlines(def, d, frame)
-                .is_ok_and(|made| up_to_date(d, *id, &made, links, owners))
+                .is_ok_and(|made| made.iter().any(|paths| matches(paths, members(d, *id))))
         {
             invalid.insert(*id);
         }
@@ -809,7 +764,7 @@ fn refresh_pass(d: &mut ProjectData, held_by: ObjectId, frame: &Frame, memo: &mu
                 continue;
             }
             if let Ok(mut made) = scope::outlines(def, d, frame) {
-                let unchanged = up_to_date(d, *id, &made, &links, &owners);
+                let unchanged = made.iter().any(|paths| matches(paths, members(d, *id)));
                 let paths = made.swap_remove(0);
                 if unchanged || can_replace(d, *id) {
                     if !unchanged {

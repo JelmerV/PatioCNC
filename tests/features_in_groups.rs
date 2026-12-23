@@ -4,7 +4,7 @@ mod inlays;
 mod sets;
 
 use super::group_order::{grid, sequence};
-use patiocnc_core::commands::{parts as commands, scripted};
+use patiocnc_core::commands::{modify, parts as commands, scripted};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{LayerId, ObjectId, OperationId};
@@ -700,22 +700,11 @@ fn features_are_edited_in_a_turned_group() {
     }
 }
 
-/// The shapes of `a` are cut in the same order and the same way as those of `b`, each point within 5/1000 mm.
-fn cut_in_place(a: &ProjectData, b: &ProjectData, what: &str) {
-    let (a, b) = (sequence(a), sequence(b));
-    assert_eq!(a.len(), b.len(), "{what}");
-    for (a, b) in a.iter().zip(&b) {
-        assert_eq!((a.pts.len(), &a.ops), (b.pts.len(), &b.ops), "{what}");
-        let off = a.pts.iter().zip(&b.pts).map(|(a, b)| (a - b).abs()).max();
-        assert!(off <= Some(5), "{what}: {off:?}");
-    }
-}
-
-/// A turned or mirrored group taken apart leaves the shapes where they were. A feature that can make them there stays linked, and an
-/// inlay always: its group stays whole when it cannot.
+/// A turned or mirrored group taken apart leaves the shapes and the program as they were. A feature that the drawing makes just so stays
+/// linked, and an inlay always: its group stays whole when it cannot.
 #[test]
-fn breaking_a_turned_group_moves_nothing() {
-    let (mut linked, mut whole_groups) = (0, 0);
+fn breaking_a_turned_group_changes_no_program() {
+    let (mut linked, mut refused) = (0, 0);
     for (name, d) in features() {
         for (rot_deg, mirror) in [(0.0, true), (90.0, false), (180.0, true), (33.0, false)] {
             let mut held = doc(&d);
@@ -728,21 +717,101 @@ fn breaking_a_turned_group_moves_nothing() {
             let what = format!("{name} {rot_deg} {mirror}");
             if *held.data() == before {
                 assert!(name.starts_with("inlay"), "{what}");
-                whole_groups += 1;
+                refused += 1;
                 continue;
             }
             let still = held.data().groups.iter().any(|g| g.linked.is_some());
             assert!(still || !name.starts_with("inlay"), "{what}");
             linked += usize::from(still);
             assert_eq!(check_cutting(held.data()), Ok(()), "{what}");
-            cut_in_place(held.data(), &before, &what);
+            let programs = (programs(held.data()), programs(&before));
+            assert!(programs.0[0].is_ok() && programs.0 == programs.1, "{what}");
+            // what is saved is made again just so
+            let text = save_project(held.file()).unwrap();
+            let again = load_project_with_report(&text).unwrap().0;
+            // a group of one shape that is linked no more is dropped when a project is opened
+            let kept = |d: &ProjectData| {
+                let pts: Vec<_> = d.loops.iter().map(|l| (l.id, l.pts.clone())).collect();
+                let linked = d.groups.iter().filter(|g| g.linked.is_some());
+                (pts, linked.cloned().collect::<Vec<_>>())
+            };
+            assert!(
+                kept(&again.data) == kept(held.data()),
+                "{what}: opened again"
+            );
+            assert!(
+                crate::features_in_groups::programs(&again.data) == programs.0,
+                "{what}: opened again"
+            );
             there_and_back(&mut held, &before);
         }
     }
-    assert!(
-        linked + whole_groups >= 30,
-        "{linked} of 36 still linked, {whole_groups} whole"
-    );
+    // the other 14 lose their link
+    assert_eq!((linked, refused), (18, 4), "of 36");
+}
+
+/// The shapes of a plug are listed as the drawing makes them only when nothing but the plug operation cuts them: a profile starts at
+/// the first point.
+#[test]
+fn breaking_a_turned_inlay_whose_plug_is_cut_by_more_changes_no_program() {
+    let mut broken = 0;
+    for (name, d) in (features().into_iter()).filter(|f| f.0.starts_with("inlay")) {
+        for (rot_deg, mirror) in [(0.0, true), (90.0, false), (180.0, false), (180.0, true)] {
+            let mut held = doc(&d);
+            let top = group(&mut held, &whole(&d));
+            edit(&mut held, |d| {
+                (d.instances[0].rot_deg, d.instances[0].mirror) = (rot_deg, mirror);
+                let (profile, plug) = (d.ops[0].id, d.ops[2].id);
+                for l in (d.parts[0].loops.iter_mut()).filter(|l| l.uses_operation(plug)) {
+                    l.ops.push(profile);
+                }
+            });
+            let before = held.data().clone();
+            commands::break_into_shapes(&mut held, &[top].into_iter().collect()).unwrap();
+            let what = format!("{name} {rot_deg} {mirror}");
+            assert!(programs(&before)[0].is_ok(), "{what}");
+            assert!(programs(held.data()) == programs(&before), "{what}");
+            broken += usize::from(*held.data() != before);
+        }
+    }
+    assert!(broken > 0);
+}
+
+/// On the drawing an outline is what its feature makes there, point for point: after a turn, and when a file lists it from another point.
+#[test]
+fn a_loose_outline_is_numbered_as_its_feature_makes_it() {
+    let exact = |d: &ProjectData, what: &str| {
+        for g in d.groups.iter().filter(|g| g.linked.is_some()) {
+            let own = d.loops.iter().filter(|l| l.grp == Some(g.id));
+            let own: Vec<Vec<i64>> = own.map(|l| l.pts.clone()).collect();
+            let made = g.linked.as_ref().unwrap().contours(d).unwrap();
+            let made: Vec<Vec<i64>> = (made.into_iter())
+                .map(|p| p.into_iter().flatten().collect())
+                .collect();
+            assert!(own == made, "{what}");
+        }
+    };
+    for (name, d) in features() {
+        let mut turned = doc(&d);
+        let all = whole(&d);
+        modify::rotate(&mut turned, &all, [100.0, 100.0], 90.0).unwrap();
+        exact(turned.data(), name);
+        let mut file = doc(&d).file().clone();
+        let results: Vec<_> = d.groups.iter().map(|g| Some(g.id)).collect();
+        for l in file
+            .data
+            .loops
+            .iter_mut()
+            .filter(|l| l.grp.is_some() && results.contains(&l.grp))
+        {
+            l.pts.rotate_left(2);
+        }
+        let back = load_project_with_report(&save_project(&file).unwrap())
+            .unwrap()
+            .0;
+        assert!(back.data == d, "{name}: opened");
+        assert!(*Document::new(file, String::new()).data() == d, "{name}");
+    }
 }
 
 /// An undo of the drawing alone never leaves a result in a group behind its sources.

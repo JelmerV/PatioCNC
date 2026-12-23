@@ -60,9 +60,11 @@
   in a Part, with all its sources (`why::make_part` refuses to take it apart): refresh and check then work on that definition alone
   (`linked::scope`). A Part that is only moved has its results made where they are on the stock, so they round as on the drawing. The
   exception to rigid placement is a plug on a blank of its own: it stays on the blank wherever its Part goes, so moving that Part
-  writes its definition, and the Part can be cut in one place only. A linked pocket that is cut has exactly one plug, which fits it: `check_cutting` refuses
-  anything else, on the drawing too. Break into shapes (`parts::breaking`) leaves outlines within 0.005 mm of where they were. A feature
-  the drawing cannot make in that place loses its link and is named in the follow note; an inlay refuses the command instead. A result changes
+  writes its definition, and the Part can be cut in one place only. A linked pocket that is cut has
+  exactly one plug, which fits it: `check_cutting` refuses anything else, on the drawing too (older projects open and keep their data, but
+  give the reason instead of a program until corrected). Loose outlines are what
+  the feature makes, point for point. Break into shapes (`parts::breaking`) keeps the program: a feature the drawing does not make just
+  so loses its link and is named in the follow note; an inlay refuses the command instead. A result changes
   only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone.
   The refresh is journaled: see [editing and saved state](#editing-and-saved-state).
 

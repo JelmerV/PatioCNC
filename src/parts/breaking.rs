@@ -111,15 +111,17 @@ pub(crate) fn break_refused(d: &ProjectData, top: &PartInstance) -> Option<&'sta
     let levels = Defs::new(d).levels(&top);
     let lost = (levels.iter())
         .filter(|l| !l.place.skip && linked::has_inlay(l.part))
-        // one that is only moved comes out as it is
-        .filter(|l| l.place.mirror || l.place.rot_deg != 0.0)
+        // one that is only moved, by whole steps of the grid, comes out as it is
+        .filter(|l| {
+            let on_grid = |v: f64| (v * shapes::S).fract() == 0.0;
+            let at = &l.place;
+            at.mirror || at.rot_deg != 0.0 || !on_grid(at.x) || !on_grid(at.y)
+        })
         .any(|l| {
-            on_drawing(d, &l.place, l.part)
-                .lost
-                .iter()
-                .any(|(_, inlay)| *inlay)
+            let there = on_drawing(d, &l.place, l.part);
+            there.lost.iter().any(|(_, inlay)| *inlay)
         });
-    lost.then_some(n_("The plug of a linked inlay is a mirror image of its pocket as it lies on the stock, so it would no longer fit the pocket of this turned group. Turn the group back first, or cut the plug from a separate piece."))
+    lost.then_some(n_("The plug of a linked inlay is made as the mirror image of its pocket where that lies on the stock. Broken into shapes, this turned or mirrored group would get another plug than it has now. Turn or mirror it back first."))
 }
 
 /// The shapes and groups of a Part as an instance places them, before they get ids of their own.
@@ -187,9 +189,11 @@ fn break_level(
     let mut gc = shapes::GroupCopies::new(&d.loops);
     let mut map: HashMap<ObjectId, ObjectId> = HashMap::new();
     let mut out = Vec::with_capacity(part.loops.len());
-    for (pl, mut l) in part.loops.iter().zip(placed) {
+    for mut l in placed {
+        // a plug's shapes can be in another order than in the Part
+        let own = l.id;
         gc.apply(&mut l);
-        l.grp = pl.grp.and_then(|g| gmap.get(&g).copied());
+        l.grp = l.grp.and_then(|g| gmap.get(&g).copied());
         l.hide |= inst.hide;
         l.lock |= inst.lock;
         d.loops.push(l);
@@ -197,7 +201,7 @@ fn break_level(
         if let Some(l) = d.loops.last_mut() {
             l.id = n;
         }
-        map.insert(pl.id, n);
+        map.insert(own, n);
         out.push(n);
     }
     renumber(&mut d.groups[first..], &map);

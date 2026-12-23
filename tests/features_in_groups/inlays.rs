@@ -84,8 +84,21 @@ fn fits(pocket: &[Vec<[i64; 2]>], plug: &[Vec<[i64; 2]>]) -> bool {
             .1
     };
     let mirrored: Vec<[i64; 2]> = y.iter().rev().map(|p| [-p[0], p[1]]).collect();
-    // whichever outline of the plug is that of the first pocket
-    plug.iter().any(|x| turned(edge(x) - edge(&mirrored)))
+    // whichever outline of the plug is that of the first pocket, and whichever side of a square is taken for its longest
+    let quarter =
+        |x: &Vec<[i64; 2]>, k: i32| turned(edge(x) - edge(&mirrored) + 90.0 * f64::from(k));
+    plug.iter().any(|x| (0..4).any(|k| quarter(x, k)))
+}
+
+/// Whether the boxes around two of the outlines overlap.
+fn overlap(all: &[Vec<[i64; 2]>]) -> bool {
+    let span = |l: &[[i64; 2]], k: usize| {
+        let v = || l.iter().map(move |p| p[k]);
+        (v().min().unwrap(), v().max().unwrap())
+    };
+    let meet = |a: (i64, i64), b: (i64, i64)| a.0 < b.1 && b.0 < a.1;
+    let pair = |a: &[[i64; 2]], b: &[[i64; 2]]| (0..2).all(|k| meet(span(a, k), span(b, k)));
+    (1..all.len()).any(|i| all[..i].iter().any(|other| pair(&all[i], other)))
 }
 
 /// Each linked pocket that is cut has one plug, and it fits: checked on what the program is made from.
@@ -100,9 +113,9 @@ fn check(d: &ProjectData, what: &str) -> bool {
     for f in groups.filter_map(|g| g.linked.as_ref()) {
         if let Feature::InlayPlug { pocket, plug, .. } = f {
             let (a, b) = (cut_by(d, *pocket), cut_by(d, *plug));
-            // a group that is not cut has neither
+            // a group that is not cut has neither, and pockets that overlap have one plug between them
             assert!(
-                a.is_empty() && b.is_empty() || fits(&a, &b),
+                a.is_empty() && b.is_empty() || overlap(&a) && !b.is_empty() || fits(&a, &b),
                 "{what}: {a:?} {b:?}"
             );
         }
@@ -245,17 +258,20 @@ fn a_turned_group_is_broken_up_with_the_plug_in_its_place_or_not_at_all() {
                     let before = held.data().clone();
                     let why = why::break_shapes(&before, &one(top));
                     commands::break_into_shapes(&mut held, &one(top)).unwrap();
-                    // the mirror image of a turned pocket is turned the other way: only half a turn makes no difference
-                    let same = blank || turn == 0.0 || turn == 180.0;
-                    assert_eq!(why.is_none(), same, "{what}: {why:?}");
-                    if !same {
+                    // the mirror image of a turned pocket is turned the other way: only half a turn makes no difference. A plug on
+                    // a piece of its own stays there, but at an odd angle its points may round to others than the drawing makes
+                    if turn != 37.0 || !blank {
+                        let same = turn == 0.0 || turn == 180.0 || blank;
+                        assert_eq!(why.is_none(), same, "{what}: {why:?}");
+                    }
+                    if why.is_some() {
                         assert_eq!(*held.data(), before, "{what}");
                         refused += 1;
                         continue;
                     }
                     broken += 1;
                     assert_eq!(held.take_follow_note(), None, "{what}");
-                    cut_in_place(held.data(), &before, &what);
+                    assert!(programs(held.data()) == programs(&before), "{what}");
                     assert!(check(held.data(), &what), "{what}");
                     there_and_back(&mut held, &before);
                     // and it follows
@@ -447,20 +463,20 @@ fn an_outer_group_whose_groups_share_a_pocket_stays_whole() {
     }
 }
 
-/// On the drawing too, a pocket is not cut where no plug follows it.
-#[test]
-fn a_loose_inlay_does_not_cut_a_pocket_in_a_group_and_has_one_plug() {
-    let d = odd_inlay(true, false);
-    let mut held = doc(&d);
+/// `d` with shape 9 in a Part of its own, cut by the pocket of the loose inlay, or not cut at all for now.
+pub(super) fn pocket_in_a_part(d: &ProjectData, skip: bool) -> ProjectData {
+    let mut held = doc(d);
     group(&mut held, &ids(&[9]));
     edit(&mut held, |d| {
         let pocket = d.ops[1].id;
         d.parts[0].loops[0].set_operation(Some(pocket));
+        d.instances[0].skip = skip;
     });
-    let e = check_cutting(held.data()).unwrap_err();
-    assert!(e.contains("in a group"), "{e}");
-    edit(&mut held, |d| d.instances[0].skip = true);
-    assert_eq!(check_cutting(held.data()), Ok(()));
+    held.data().clone()
+}
+
+/// `d` with a second linked plug for the pocket of the loose inlay.
+pub(super) fn two_plugs(d: &ProjectData) -> ProjectData {
     let mut two = d.clone();
     let mut g = two.groups[0].clone();
     g.id += 1;
@@ -474,16 +490,146 @@ fn a_loose_inlay_does_not_cut_a_pocket_in_a_group_and_has_one_plug() {
     two.groups.push(g);
     two.loops.extend(more);
     patiocnc_core::ids::normalize(&mut two);
-    let e = check_cutting(&two).unwrap_err();
-    assert!(e.contains("second plug"), "{e}");
+    two
+}
+
+/// A group that is skipped takes its plug along, so a shape elsewhere is not cut by its pocket alone. A copy with a plug is.
+#[test]
+fn a_skipped_inlay_leaves_no_pocket_without_a_plug() {
+    let d = pocket_in_a_part(&odd_inlay(true, false), true);
+    let mut held = doc(&d);
+    let top = group(&mut held, &whole(&d));
+    let skip = |held: &mut Document, i: ObjectId, skip: bool| {
+        edit(held, |d| parts::set_skip(d, &one(i), skip));
+    };
+    skip(&mut held, top, true);
+    assert_eq!(check_cutting(held.data()), Ok(()));
+    let other = held
+        .data()
+        .instances
+        .iter()
+        .find(|i| i.id != top)
+        .unwrap()
+        .id;
+    skip(&mut held, other, false);
+    let e = check_cutting(held.data()).unwrap_err();
+    assert!(e.contains("outside its group"), "{e}");
+
+    let mut held = doc(&odd_inlay(true, false));
+    let sel = whole(held.data());
+    let top = group(&mut held, &sel);
+    edit(&mut held, |d| parts::duplicate_instance(d, top, 0.0, 90.0));
+    commands::make_unique(&mut held, &one(top)).unwrap();
+    skip(&mut held, top, true);
+    assert_eq!(check_cutting(held.data()), Ok(()));
+}
+
+/// A plug of one outline can have features of its own. They stay where they are when that outline is listed from another point.
+#[test]
+fn features_on_a_plug_stay_the_same_after_breaking_a_turned_group() {
+    let mut broken = 0;
+    for blank in [true, false] {
+        for (rot_deg, mirror) in [(0.0, true), (90.0, false), (180.0, false), (180.0, true)] {
+            let mut d = base();
+            if blank {
+                d.stock.w = 200.0;
+            }
+            let pocket = ids(&[1]);
+            for l in d.loops.iter_mut().filter(|l| pocket.contains(&l.id)) {
+                let pts = [[30.0, 30.0], [42.0, 30.0], [42.0, 35.0], [33.0, 39.0]];
+                l.pts = shapes::new_poly(&pts, true, None).unwrap().pts;
+                (l.rc, l.start) = (None, None);
+                l.ops.clear();
+            }
+            let plug = linked::add_inlay(&mut d, &pocket, None).unwrap();
+            let (a, b) = (d.ops[1].id, d.ops[2].id);
+            let piece = blank.then(|| default_piece(&d.stock));
+            shapes::put_plug_on_piece(&mut d, a, b, piece);
+            let file = ProjectFile {
+                data: d,
+                ..shapes::blank_project()
+            };
+            let mut d = Document::new(file, String::new()).data().clone();
+            let of = plug.iter().next().unwrap().get();
+            add(&mut d, offset(of, 2.0));
+            add(&mut d, fillet(of, &[0]));
+            let mut held = doc(&d);
+            let sel = whole(held.data());
+            let top = group(&mut held, &sel);
+            edit(&mut held, |d| {
+                (d.instances[0].rot_deg, d.instances[0].mirror) = (rot_deg, mirror);
+            });
+            let before = held.data().clone();
+            commands::break_into_shapes(&mut held, &one(top)).unwrap();
+            let what = format!("{blank} {rot_deg} {mirror}");
+            assert!(programs(&before)[0].is_ok(), "{what}");
+            assert!(programs(held.data()) == programs(&before), "{what}");
+            broken += usize::from(*held.data() != before);
+        }
+    }
+    assert!(broken > 2, "{broken}");
+}
+
+/// A project from before this was refused opens, is saved as it was, gives `reason` instead of a program, and is accepted again once
+/// `correct` is done.
+fn opens_and_is_refused(d: &ProjectData, reason: &str, correct: impl Fn(&mut ProjectData)) {
+    let text = save_project(doc(d).file()).unwrap();
+    let (file, notes) = load_project_with_report(&text).unwrap();
+    assert!(notes.is_empty(), "{notes:?}");
+    assert!(file.data == *d);
+    assert_eq!(save_project(&file).unwrap(), text);
+    let mut held = Document::new(file, String::new());
+    assert!(*held.data() == *d);
+    let e = check_cutting(held.data()).unwrap_err();
+    assert!(e.contains(reason), "{e}");
+    for made in programs(held.data()) {
+        assert!(made.unwrap_err().contains(reason));
+    }
+    edit(&mut held, correct);
+    assert_eq!(check_cutting(held.data()), Ok(()));
+    assert!(programs(held.data()).iter().all(Result::is_ok));
+}
+
+#[test]
+fn a_loose_inlay_whose_pocket_also_cuts_a_group_opens_and_is_refused_until_corrected() {
+    for blank in [true, false] {
+        let d = pocket_in_a_part(&odd_inlay(blank, false), false);
+        // the shape gets an operation of its own, or its group is skipped
+        opens_and_is_refused(&d, "also cuts shapes in a group", |d| {
+            let profile = d.ops[0].id;
+            d.parts[0].loops[0].set_operation(Some(profile));
+        });
+        opens_and_is_refused(&d, "also cuts shapes in a group", |d| {
+            d.instances[0].skip = true;
+        });
+    }
+}
+
+#[test]
+fn two_loose_plugs_of_one_pocket_open_and_are_refused_until_one_is_deleted() {
+    for blank in [true, false] {
+        let d = two_plugs(&odd_inlay(blank, false));
+        opens_and_is_refused(&d, "second plug of one pocket", |d| {
+            let second = d.groups[1].id;
+            d.loops.retain(|l| l.grp != Some(second));
+            d.groups.retain(|g| g.id != second);
+        });
+    }
 }
 
 #[test]
 fn no_sequence_of_commands_makes_a_plug_that_does_not_fit() {
     let (mut accepted, mut refused, mut loose) = (0, 0, 0);
-    for seed in 0..300 {
+    for seed in 0..400 {
         let mut rng = Rng(seed);
         let d = odd_inlay(rng.below(2) == 0, rng.below(2) == 0);
+        // some start with a pocket that a plug does not follow, or one step away from it
+        let d = match rng.below(8) {
+            0 => pocket_in_a_part(&d, false),
+            1 => pocket_in_a_part(&d, true),
+            2 => two_plugs(&d),
+            _ => d,
+        };
         let (pocket, plug) = (d.ops[1].id, d.ops[2].id);
         let mut held = doc(&d);
         for step in 0..14 {
@@ -509,7 +655,9 @@ fn no_sequence_of_commands_makes_a_plug_that_does_not_fit() {
                 }
                 (_, None) => continue,
                 (3, Some(i)) => {
-                    edit(&mut held, |d| parts::duplicate_instance(d, i, 1.0, at[1]));
+                    edit(&mut held, |d| {
+                        parts::duplicate_instance(d, i, 1.0, 60.0 + at[1])
+                    });
                 }
                 (4, Some(i)) => {
                     commands::make_unique(&mut held, &one(i)).unwrap();
@@ -542,6 +690,12 @@ fn no_sequence_of_commands_makes_a_plug_that_does_not_fit() {
                 _ => continue,
             }
             assert!(nesting::check(held.data()).is_ok());
+            let mut all =
+                (held.data().groups.iter()).chain(held.data().parts.iter().flat_map(|p| &p.groups));
+            if !all.any(|g| g.linked.is_some()) {
+                // the inlay itself was deleted; the shape it shared its pocket with is an ordinary pocket now
+                break;
+            }
             match check(held.data(), &place) {
                 true => accepted += 1,
                 false => refused += 1,

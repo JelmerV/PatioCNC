@@ -2286,7 +2286,7 @@
   "The picture of the model is a height map: light is high, dark is low.": "",
   "The plug is cut from its own piece of stock, with its own G-code file and work zero. Use it when the plug is another wood than the pocket's.": "",
   "The plug of a linked inlay follows one pocket: delete the other copies of its group, or set them not to be cut, and give shapes outside the group a pocket operation of their own.": "",
-  "The plug of a linked inlay is a mirror image of its pocket as it lies on the stock, so it would no longer fit the pocket of this turned group. Turn the group back first, or cut the plug from a separate piece.": "",
+  "The plug of a linked inlay is made as the mirror image of its pocket where that lies on the stock. Broken into shapes, this turned or mirrored group would get another plug than it has now. Turn or mirror it back first.": "",
   "The plug placement is out of range.": "",
   "The pocket of linked inlay {name} also cuts shapes in a group, which its plug does not follow. Give those shapes an operation of their own before generating.": "",
   "The pocket of linked inlay {name} also cuts shapes outside its group, which its plug does not follow. Give those shapes an operation of their own before generating.": "",

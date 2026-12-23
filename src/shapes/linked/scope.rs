@@ -13,6 +13,7 @@ use crate::i18n::{n_, tr, tr_f};
 use crate::ids::ObjectId;
 use crate::model::{LoopData, Operation, PartDef, PartInstance, ProjectData, ShapeGroup};
 use crate::nesting::Defs;
+use crate::opkind::OpKind;
 use crate::parts::{canonical_rot, shape_world, to_local, to_world};
 use crate::selection::Selection;
 use crate::shapes::tile_fill::Pattern;
@@ -347,14 +348,11 @@ pub(crate) fn carry(
     }
 }
 
-/// How far (1/1000 mm) a point of a placed outline may be from where the drawing makes it and still be in the same place: a turned
-/// group's outlines went through its own grid, so they are some steps of it off.
-const SAME_PLACE: i64 = 5;
-
-/// Makes the features of `groups`, whose outlines are among `shapes` and just came out of a group, right for the drawing. Outlines in
-/// the same place as those the settings make there become those, point for point and in the order they had, so tabs and start points
-/// stay. The other features lose their link, and are returned: name, and whether it is an inlay. Those in `broken` were out of date
-/// before and stay as they are.
+/// Makes the features of `groups`, whose outlines are among `shapes` and just came out of a group, right for the drawing without
+/// changing what is cut. A feature stays linked when its outlines are, number for number, what the settings make there. A plug may be
+/// numbered or listed differently: its operation works on the area inside, so its shapes are put in the order the settings make them.
+/// The other features lose their link, and are returned: name, and whether it is an inlay. Those in `broken` were out of date before
+/// and stay as they are.
 pub(crate) fn settle(
     d: &ProjectData,
     shapes: &mut Vec<LoopData>,
@@ -375,57 +373,56 @@ pub(crate) fn settle(
         else {
             break;
         };
-        let upstream = (f.sources().filter_map(|s| owners.get(&s))).any(|by| broken.contains(by));
-        let made = match upstream || super::numbered(&links, &owners, *id) {
-            true => None,
-            false => f.contours(&v).ok(),
-        };
-        if tried.insert(*id) && made.is_some_and(|made| replace_near(&mut v, *id, made)) {
+        let inlay = matches!(f, Feature::InlayPlug { .. });
+        if inlay && tried.insert(*id) && renumber_plug(&mut v, *id, f) {
             continue;
         }
         let Some(g) = v.groups.iter_mut().find(|g| g.id == *id) else {
             break;
         };
         g.linked = None;
-        lost.push((g.name.clone(), matches!(f, Feature::InlayPlug { .. })));
+        lost.push((g.name.clone(), inlay));
     }
     std::mem::swap(shapes, &mut v.loops);
     std::mem::swap(groups, &mut v.groups);
     lost
 }
 
-/// Gives the outlines of group `id` the points of `made` when each is in the same place as one of those. False, with nothing changed,
-/// when not.
-fn replace_near(d: &mut ProjectData, id: i64, mut made: Vec<Path>) -> bool {
-    let mut new = vec![];
-    for (k, l) in (d.loops.iter().enumerate()).filter(|(_, l)| l.grp == Some(id)) {
-        let own = l.path();
-        let Some((at, turn)) =
-            (made.iter().enumerate()).find_map(|(at, p)| Some((at, turn_of(&own, p, SAME_PLACE)?)))
-        else {
-            return false;
-        };
-        let mut p = made.swap_remove(at);
-        p.rotate_left(turn);
-        new.push((k, p));
-    }
-    if !made.is_empty() {
+/// Lists the outlines of plug `id`, and the points of each, as `f` makes them. False, with nothing changed, when they are not the same
+/// outlines, or something other than a plug operation cuts them: that can go by the first point.
+fn renumber_plug(d: &mut ProjectData, id: i64, f: &Feature) -> bool {
+    let Ok(made) = f.contours(d) else {
+        return false;
+    };
+    let slots: Vec<usize> = (0..d.loops.len())
+        .filter(|&k| d.loops[k].grp == Some(id))
+        .collect();
+    let plug_only = slots.iter().map(|&k| &d.loops[k]).all(|l| {
+        let mut cut = d.ops.iter().filter(|o| d.op_cuts(o, l));
+        cut.all(|o| o.p.kind == OpKind::Plug)
+    });
+    if !plug_only || made.len() != slots.len() {
         return false;
     }
-    for (k, p) in new {
-        d.loops[k].pts = p.into_iter().flatten().collect();
+    let mut own: Vec<LoopData> = slots.iter().map(|&k| d.loops[k].clone()).collect();
+    let mut new = Vec::with_capacity(made.len());
+    for path in made {
+        let Some(k) = own.iter().position(|l| same_outline(&l.path(), &path)) else {
+            return false;
+        };
+        let mut l = own.swap_remove(k);
+        l.pts = path.into_iter().flatten().collect();
+        new.push(l);
+    }
+    for (k, l) in slots.into_iter().zip(new) {
+        d.loops[k] = l;
     }
     true
 }
 
-/// The place in the closed outline `b` where `a` starts, when they have the same points, each within `off`.
-pub(super) fn turn_of(a: &[[i64; 2]], b: &[[i64; 2]], off: i64) -> Option<usize> {
-    let near =
-        |p: &[i64; 2], q: &[i64; 2]| (p[0] - q[0]).abs() <= off && (p[1] - q[1]).abs() <= off;
-    if a.len() != b.len() {
-        return None;
-    }
-    (0..b.len()).find(|&k| (a.iter().zip(b[k..].iter().chain(&b[..k]))).all(|(p, q)| near(p, q)))
+/// Whether two closed outlines have the same points, wherever each starts.
+fn same_outline(a: &[[i64; 2]], b: &[[i64; 2]]) -> bool {
+    a.len() == b.len() && (0..b.len()).any(|k| a.iter().eq(b[k..].iter().chain(&b[..k])))
 }
 
 /// Whether a linked inlay that comes out when instance `top` is broken up is also cut somewhere else: the definition through another
@@ -484,10 +481,23 @@ fn cuts_outside(
         .any(|l| d.op_cuts(o, l))
 }
 
+const OUTSIDE: &str = n_("The pocket of linked inlay {name} also cuts shapes outside its group, which its plug does not follow. Give those shapes an operation of their own before generating.");
+
+/// Whether operation `o` cuts a shape on the drawing, or in one of the definitions `cut`, where no linked plug of it is.
+fn cuts_without_plug(d: &ProjectData, cut: &HashSet<ObjectId>, o: &Operation) -> bool {
+    let bare = |groups| pockets(d, groups).all(|other| other.id != o.id);
+    let drawing = (d.loops.iter()).filter(|_| bare(&d.groups));
+    let parts = (d.parts.iter()).filter(|p| cut.contains(&p.id) && bare(&p.groups));
+    drawing
+        .chain(parts.flat_map(|p| &p.loops))
+        .any(|l| d.op_cuts(o, l))
+}
+
 /// Refuse generation if nested groups cannot be expanded (`nesting::check`: they would be left out), or an assigned feature, on
 /// the drawing or in a group that is cut, depends on invalid or outdated outlines. An inlay is refused when its pocket is cut
 /// anywhere its plug does not follow: a group with it that is cut in more than one place, a shape outside the drawing or group it is
-/// in, or a second linked plug of the same pocket. So a linked pocket that is cut has one plug, which fits it.
+/// in (also when the group itself is skipped and nothing else has a plug there), or a second linked plug of the same pocket. So a
+/// linked pocket that is cut has one plug, which fits it.
 pub fn check_cutting(d: &ProjectData) -> Result<(), String> {
     crate::nesting::check(d).map_err(|e| e.to_string())?;
     if !super::any(d) {
@@ -500,6 +510,12 @@ pub fn check_cutting(d: &ProjectData) -> Result<(), String> {
     let mut places = placements(d, &held.iter().map(|p| p.id).collect());
     for part in held {
         let Some(placed) = places.remove(&part.id).filter(|p| p.cut > 0) else {
+            // left out of the program, plug and all: then its pocket may not cut anything that has no plug of its own
+            for g in &part.groups {
+                if pockets(d, std::slice::from_ref(g)).any(|o| cuts_without_plug(d, &cut, o)) {
+                    return Err(tr_f(OUTSIDE, &[("name", &g.name)]));
+                }
+            }
             continue;
         };
         if placed.cut > 1 && pockets(d, &part.groups).next().is_some() {
@@ -531,7 +547,7 @@ fn check_pockets(
         }
         if cuts_outside(d, cut, part, op) {
             return Err(match part {
-                Some(_) => tr_f("The pocket of linked inlay {name} also cuts shapes outside its group, which its plug does not follow. Give those shapes an operation of their own before generating.", &[("name", &g.name)]),
+                Some(_) => tr_f(OUTSIDE, &[("name", &g.name)]),
                 None => tr_f("The pocket of linked inlay {name} also cuts shapes in a group, which its plug does not follow. Give those shapes an operation of their own before generating.", &[("name", &g.name)]),
             });
         }

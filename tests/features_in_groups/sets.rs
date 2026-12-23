@@ -226,15 +226,7 @@ fn random_nested_groups_keep_their_sets_and_features() {
             match what {
                 0 => {
                     commands::break_into_shapes(&mut held, &one).unwrap();
-                    let (now, was) = (shapes_of(held.data()), shapes_of(&before));
-                    assert_eq!(now.len(), was.len());
-                    let near = |a: &[i64], b: &[i64]| {
-                        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 5)
-                    };
-                    assert!(
-                        now.iter().all(|a| was.iter().any(|b| near(a, b))),
-                        "seed {seed}"
-                    );
+                    assert_eq!(shapes_of(held.data()), shapes_of(&before), "seed {seed}");
                 }
                 1 => {
                     commands::make_unique(&mut held, &one).unwrap();

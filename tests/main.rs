@@ -32,6 +32,7 @@ mod checks_sweep;
 mod cli;
 mod cli_json;
 mod coincident;
+mod copies_of_groups;
 mod corner_relief;
 mod corner_slow;
 mod curve_baseline;

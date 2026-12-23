@@ -3,9 +3,9 @@ use super::{cleanup_orphans, instance, renumber, shape_world, to_world};
 use crate::i18n::n_;
 use crate::ids::ObjectId;
 use crate::model::{LoopData, PartDef, PartInstance, ProjectData, ShapeGroup};
-use crate::nesting::Defs;
-use crate::shapes::{self, linked};
-use std::collections::HashMap;
+use crate::nesting::{self, Defs};
+use crate::shapes::{self, linked, linked::Feature};
+use std::collections::{HashMap, HashSet};
 
 /// A text that was set along its source as it is in `from` is so along the source in `to`, the same shapes placed somewhere else: the
 /// rounding of a turned outline is no change for the text to follow.
@@ -37,15 +37,33 @@ pub(super) fn set_along(groups: &mut [ShapeGroup], from: &PartDef, to: &[LoopDat
 /// shapes ([`break_apart`] names it), but an inlay is never taken from its pocket ([`break_refused`]). A Part left without instances
 /// goes. Returns the new shapes' ids; nothing happens when `why::break_shapes` has a reason.
 pub fn break_into_shapes(d: &mut ProjectData, id: ObjectId) -> Vec<ObjectId> {
-    break_apart(d, id).0
+    let stale = stale(d, &[id]);
+    break_apart(d, id, &stale).0
+}
+
+/// The features that are out of date, by the definition that holds them.
+pub(crate) type Stale = HashMap<ObjectId, HashSet<i64>>;
+
+/// [`linked::stale`] for the definitions that the instances `ids` place. Taken before the first of them is broken.
+pub(crate) fn stale(d: &ProjectData, ids: &[ObjectId]) -> Stale {
+    let defs = Defs::new(d);
+    let parts = (d.instances.iter().filter(|i| ids.contains(&i.id)))
+        .flat_map(|i| defs.levels(i))
+        .map(|l| l.part.id)
+        .collect();
+    linked::stale(d, &parts)
 }
 
 /// [`break_into_shapes`], with the names of the linked features that no longer follow their sources.
-pub(crate) fn break_apart(d: &mut ProjectData, id: ObjectId) -> (Vec<ObjectId>, Vec<String>) {
+pub(crate) fn break_apart(
+    d: &mut ProjectData,
+    id: ObjectId,
+    stale: &Stale,
+) -> (Vec<ObjectId>, Vec<String>) {
     let Some(top) = instance(d, id) else {
         return Default::default();
     };
-    if break_refused(d, top).is_some() {
+    if break_refused(d, top, stale).is_some() {
         return Default::default();
     }
     // a hidden or locked group leaves hidden or locked shapes, those of the groups in it included, as Ungroup does
@@ -82,7 +100,7 @@ pub(crate) fn break_apart(d: &mut ProjectData, id: ObjectId) -> (Vec<ObjectId>, 
             made.extend((0..part.loops.len()).map(|i| ((k, i), n)));
             continue;
         }
-        let new = break_level(d, inst, part, &mut lost);
+        let new = break_level(d, inst, part, stale, &mut lost);
         made.extend(new.iter().enumerate().map(|(i, n)| ((k, i), *n)));
         out.extend(new);
     }
@@ -97,48 +115,66 @@ pub(crate) fn break_apart(d: &mut ProjectData, id: ObjectId) -> (Vec<ObjectId>, 
 
 /// Why the instances `all` cannot be broken into shapes, one after the other: [`break_refused`] of each, with those before it broken.
 pub(crate) fn break_all_refused(d: &ProjectData, all: &[&PartInstance]) -> Option<&'static str> {
-    if !d.parts.iter().any(linked::has_inlay) {
+    if !linked::inlays(d) {
         return None;
     }
-    let one = all.iter().find_map(|i| break_refused(d, i));
+    let stale = stale(d, &all.iter().map(|i| i.id).collect::<Vec<_>>());
+    let one = all.iter().find_map(|i| break_refused(d, i, &stale));
     if one.is_some() || all.len() < 2 {
         return one;
     }
     let mut d = d.clone();
     all.iter().find_map(|i| {
-        let why = break_refused(&d, i);
-        break_apart(&mut d, i.id);
+        let why = break_refused(&d, i, &stale);
+        break_apart(&mut d, i.id, &stale);
         why
     })
 }
 
 /// Why instance `top` cannot be broken into shapes: it holds a linked inlay whose pocket is cut somewhere else too, or whose plug has
 /// no place on the drawing where it both stays as it is and follows its pocket.
-pub(crate) fn break_refused(d: &ProjectData, top: &PartInstance) -> Option<&'static str> {
-    if !d.parts.iter().any(linked::has_inlay) {
+fn break_refused(d: &ProjectData, top: &PartInstance, stale: &Stale) -> Option<&'static str> {
+    if !linked::inlays(d) {
         return None;
+    }
+    if linked::joins_inlay(d, top) {
+        return Some(linked::JOINS);
     }
     if linked::inlay_elsewhere(d, top) {
         return Some(linked::ONE_COPY);
     }
+    let skipped = top.skip;
     let top = PartInstance {
         skip: false,
         ..top.clone()
     };
     let levels = Defs::new(d).levels(&top);
-    let lost = (levels.iter())
-        .filter(|l| !l.place.skip && linked::has_inlay(l.part))
-        // one that is only moved, by whole steps of the grid, comes out as it is
-        .filter(|l| {
-            let on_grid = |v: f64| (v * shapes::S).fract() == 0.0;
-            let at = &l.place;
-            at.mirror || at.rot_deg != 0.0 || !on_grid(at.x) || !on_grid(at.y)
-        })
-        .any(|l| {
-            let there = on_drawing(d, &l.place, l.part);
-            there.lost.iter().any(|(_, inlay)| *inlay)
-        });
-    lost.then_some(n_("The plug of a linked inlay is made as the mirror image of its pocket where that lies on the stock. Broken into shapes, this turned or mirrored group would get another plug than it has now. Turn or mirror it back first."))
+    let lost = |l: &nesting::Level| {
+        let there = on_drawing(d, &l.place, l.part, stale);
+        there.lost.iter().any(|(_, inlay)| *inlay)
+    };
+    let (mut turned, mut another) = (false, false);
+    for l in (levels.iter()).filter(|l| !l.place.skip && linked::has_inlay(l.part)) {
+        let on_grid = |v: f64| (v * shapes::S).fract() == 0.0;
+        let at = &l.place;
+        if at.mirror || at.rot_deg != 0.0 || !on_grid(at.x) || !on_grid(at.y) {
+            turned |= lost(l);
+        } else if skipped && !stale_inlay(l.part, stale) {
+            // one that is only moved, by whole steps of the grid, comes out as it is, when it was made for this copy
+            another |= lost(l);
+        }
+    }
+    if turned {
+        return Some(n_("The plug of a linked inlay is made as the mirror image of its pocket where that lies on the stock. Broken into shapes, this group would get another plug than it has now, because it is turned, mirrored or moved by part of 1/1000 mm. Turn, mirror or move it back first."));
+    }
+    another.then_some(n_("The plug of a linked inlay in this group is not cut now, and it lies where another copy of the group has it. Set this group to be cut first: that places the plug for it."))
+}
+
+/// Whether a linked inlay in `part` is out of date.
+fn stale_inlay(part: &PartDef, stale: &Stale) -> bool {
+    let ids = stale.get(&part.id);
+    let inlay = |g: &&ShapeGroup| matches!(g.linked, Some(Feature::InlayPlug { .. }));
+    (part.groups.iter().filter(inlay)).any(|g| ids.is_some_and(|s| s.contains(&g.id)))
 }
 
 /// The shapes and groups of a Part as an instance places them, before they get ids of their own.
@@ -149,15 +185,15 @@ struct OnDrawing {
     lost: Vec<(String, bool)>,
 }
 
-fn on_drawing(d: &ProjectData, inst: &PartInstance, part: &PartDef) -> OnDrawing {
+fn on_drawing(d: &ProjectData, inst: &PartInstance, part: &PartDef, stale: &Stale) -> OnDrawing {
     let mut shapes: Vec<_> = part.loops.iter().map(|l| shape_world(inst, l)).collect();
     let mut groups = part.groups.clone();
     let mut lost = vec![];
     if groups.iter().any(|g| g.linked.is_some()) {
         linked::carry(&mut groups, &d.ops, inst, true, &part.loops, &shapes);
-        let there = linked::view(d, &part.loops, &part.groups);
-        let broken = linked::invalid_in(&there, &linked::Frame::Group(Some(inst.clone())));
-        lost = linked::settle(d, &mut shapes, &mut groups, &broken);
+        let none = HashSet::new();
+        let broken = stale.get(&part.id).unwrap_or(&none);
+        lost = linked::settle(d, &mut shapes, &mut groups, broken);
     }
     if inst.mirror {
         // its letters read backwards, so it is a text no more
@@ -181,10 +217,11 @@ fn break_level(
     d: &mut ProjectData,
     inst: &PartInstance,
     part: &PartDef,
+    stale: &Stale,
     lost: &mut Vec<String>,
 ) -> Vec<ObjectId> {
     let mut gmap: HashMap<i64, i64> = HashMap::new();
-    let there = on_drawing(d, inst, part);
+    let there = on_drawing(d, inst, part, stale);
     let (placed, groups) = (there.shapes, there.groups);
     lost.extend(there.lost.into_iter().map(|(name, _)| name));
     for mut g in groups {

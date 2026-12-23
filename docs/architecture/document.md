@@ -58,7 +58,10 @@
   project is one a further refresh leaves alone. An invalid or outdated
   feature keeps its last outlines; generation refuses it when an operation cuts them (`linked::check_cutting`). A feature can also be
   in a Part, with all its sources (`why::make_part` refuses to take it apart): refresh and check then work on that definition alone
-  (`linked::scope`). A Part that is only moved has its results made where they are on the stock, so they round as on the drawing. The
+  (`linked::scope`). A Part that is only moved has its results made where they are on the stock, so they round as on the drawing. Where
+  a definition is placed more than once, its first cut copy counts for that. When another copy counts from then on (delete, Skip
+  cutting, turn), the results stay as they are, up to 1/100 mm from what the settings make there (`linked::kept`); one that is
+  further away loses its link and is named in the follow note. The
   exception to rigid placement is a plug on a blank of its own: it stays on the blank wherever its Part goes, so moving that Part
   writes its definition, and the Part can be cut in one place only. A linked pocket whose plug is cut has
   exactly one plug, which fits it: `check_cutting` refuses anything else, on the drawing too (older projects open and keep their data, but
@@ -66,8 +69,10 @@
   the feature makes, point for point. The Part editor shows a Part on the stock but
   stores feature settings in the Part's own coordinates; a result that comes out elsewhere there (a pattern in a turned Part can) is
   named in the follow note. Features that older versions made in it get settings for their outlines, never the other way round, when a
-  file is opened (L-PROJ-06 in [compatibility](../legacy.md)). Break into shapes (`parts::breaking`) keeps the program: a feature the drawing does not make just
-  so loses its link and is named in the follow note; an inlay refuses the command instead. A result changes
+  file is opened (L-PROJ-06 in [compatibility](../legacy.md)). Break into shapes (`parts::breaking`) keeps the outlines that are cut:
+  a feature the drawing does not make just so loses its link and is named in the follow note; an inlay refuses the command instead.
+  Its last step, and that of Make unique, is `linked::keep_outlines`: it compares what is cut before with what is cut after the
+  refresh that follows, and unlinks a feature or does nothing, with the reason, when that differs. A result changes
   only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone.
   The refresh is journaled: see [editing and saved state](#editing-and-saved-state).
 

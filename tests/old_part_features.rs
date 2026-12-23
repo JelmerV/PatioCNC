@@ -142,7 +142,7 @@ fn an_inlay_with_no_settings_for_its_plug_is_refused_until_the_plug_is_placed_ag
     assert_eq!(plug(doc.data()), was);
     let text = save_project(doc.file()).unwrap();
     let (_, notes) = load_project_with_report(&text).unwrap();
-    assert_eq!(notes, [Note::HeldFeatures(vec!["Linked Inlay".into()])]);
+    assert_eq!(notes, [Note::OldPlugs(vec!["Linked Inlay".into()])]);
     // what the reason says to do
     let d = doc.data();
     let op = |k: OpKind| d.ops.iter().find(|o| o.p.kind == k).unwrap().id;
@@ -184,6 +184,86 @@ fn a_feature_held_by_a_tab_is_not_cut_and_is_named() {
     assert_eq!(notes, [Note::HeldFeatures(vec!["Tile Fill".into()])]);
     assert_eq!(linked_in_parts(doc.data()), 1);
     assert!(check_cutting(doc.data()).is_err());
+}
+
+/// Break into shapes takes the tab away when its operation has none. What it held back is not drawn again for that.
+#[test]
+fn a_feature_held_by_a_tab_keeps_its_outlines_when_its_part_is_broken_into_shapes() {
+    for tabs in [false, true] {
+        let mut raw: ProjectFile = serde_json::from_str(MOVED_LATER).unwrap();
+        (raw.data.ops[0].p.tabs, raw.data.ops[0].p.tab_pts) = (tabs, Some(vec![]));
+        let op = raw.data.ops[0].id;
+        let part = &mut raw.data.parts[0];
+        let result = part.loops.iter().find(|l| l.grp.is_some()).unwrap();
+        let [x, y] = [result.pts[0], result.pts[1]].map(|v| v as f64 / shapes::S);
+        let s = result.id;
+        part.tabs.push(PartTabPt { op, s, x, y });
+        let (mut doc, notes) = open(&save_project(&raw).unwrap());
+        assert_eq!(notes, [Note::HeldFeatures(vec!["Tile Fill".into()])]);
+        let pts = |d: &ProjectData| -> Vec<Vec<i64>> {
+            let mut all: Vec<_> = sequence(d).into_iter().map(|l| l.pts).collect();
+            all.sort();
+            all
+        };
+        let was = pts(doc.data());
+        let one = [doc.data().instances[0].id].into_iter().collect();
+        commands::break_into_shapes(&mut doc, &one).unwrap();
+        assert!(doc.data().parts.is_empty());
+        assert!(pts(doc.data()) == was, "{tabs}");
+        // it is plain shapes now, by name, or still held
+        let note = doc.take_follow_note();
+        assert_eq!(note.is_some_and(|n| n.contains("Tile Fill")), !tabs);
+        assert_eq!(check_cutting(doc.data()).is_ok(), !tabs);
+    }
+}
+
+/// The Part editor draws a feature that is refused in the Part, when what held it is not there. Another edit does not bring that back.
+#[test]
+fn an_edit_beside_a_held_feature_leaves_its_outlines() {
+    let mut raw: ProjectFile = serde_json::from_str(MOVED_LATER).unwrap();
+    let op = raw.data.ops[0].id;
+    let part = &mut raw.data.parts[0];
+    let result = part.loops.iter().find(|l| l.grp.is_some()).unwrap();
+    let [x, y] = [result.pts[0], result.pts[1]].map(|v| v as f64 / shapes::S);
+    let s = result.id;
+    part.tabs.push(PartTabPt { op, s, x, y });
+    (raw.data.ops[0].p.tabs, raw.data.ops[0].p.tab_pts) = (false, None);
+    let (mut doc, _) = open(&save_project(&raw).unwrap());
+    let tiles = |d: &ProjectData| -> Vec<Vec<i64>> {
+        let all = d.parts[0].loops.iter().filter(|l| l.grp.is_some());
+        all.map(|l| l.pts.clone()).collect()
+    };
+    let was = tiles(doc.data());
+    let at = doc.data().instances[0].id;
+    let mut session = document(parts::edit_session(doc.data(), at).unwrap());
+    let new = shapes::new_rect([5.0, 5.0], [9.0, 8.0], 0.0, None);
+    scripted::run(&mut session, None, |d| d.loops.push(new)).unwrap();
+    let sub = session.data().clone();
+    commands::commit_session(&mut doc, at, "P", &sub).unwrap();
+    let loose = doc.data().parts[0].loops.iter().filter(|l| l.grp.is_none());
+    assert_eq!(loose.count(), 3);
+    assert!(tiles(doc.data()) == was);
+}
+
+/// The place where a Part was edited is found among many.
+#[test]
+fn settings_are_found_among_many_places() {
+    let raw: ProjectFile = serde_json::from_str(READ_AGAIN).unwrap();
+    let mut many = raw.clone();
+    let at = many
+        .data
+        .instances
+        .iter()
+        .position(|i| i.rot_deg == 0.0 && !i.mirror)
+        .unwrap();
+    let first = many.data.instances[at].clone();
+    for k in 1..60 {
+        let mut i = first.clone();
+        (i.id, i.rot_deg) = (id(9000 + k), 0.37 * k as f64);
+        many.data.instances.push(i);
+    }
+    let (file, notes) = load_project_with_report(&save_project(&many).unwrap()).unwrap();
+    assert_eq!((notes, linked_in_parts(&file.data)), (vec![], 2));
 }
 
 /// The Part may have been edited where any of its instances is.
@@ -381,8 +461,12 @@ fn several_parts_are_broken_up_all_or_not_at_all() {
     let mut d = drawing();
     let pocketed: Selection = [id(1)].into_iter().collect();
     d.loops[0].ops.clear();
-    let mut all = linked::add_inlay(&mut d, &pocketed, None).unwrap();
-    all.insert(id(1));
+    linked::add_inlay(&mut d, &pocketed, None).unwrap();
+    // beside its pocket, so that each copy has its own
+    let (pocket, plug) = (d.ops[1].id, d.ops[2].id);
+    shapes::put_plug_on_piece(&mut d, pocket, plug, None);
+    let results = d.loops.iter().filter(|l| l.grp.is_some()).map(|l| l.id);
+    let all: Selection = results.chain([id(1)]).collect();
     let a = parts::make_part(&mut d, &all, "G").unwrap();
     let b = parts::duplicate_instance(&mut d, a, 0.0, 60.0).unwrap();
     let both: Selection = [a, b].into_iter().collect();
@@ -398,4 +482,6 @@ fn several_parts_are_broken_up_all_or_not_at_all() {
     let before = doc.data().clone();
     commands::break_into_shapes(&mut doc, &both).unwrap();
     assert!(*doc.data() == before);
+    commands::break_into_shapes(&mut doc, &[b].into_iter().collect()).unwrap();
+    assert!(doc.data().groups[0].linked.is_some());
 }

@@ -3,6 +3,7 @@
 //! coordinates. The outlines in the file are what was drawn: nothing here changes one.
 use std::collections::HashSet;
 
+use super::kept::tolerance;
 use super::scope::{carry, outlines, placements, swap, Frame};
 use super::{can_replace, has_linked, links, matches, members, ordered, owners, sources_valid};
 use super::{current, Feature};
@@ -13,13 +14,17 @@ use crate::parts::shape_world;
 
 /// How many placements of a Part are tried for one feature.
 const SPOTS: usize = 100;
+/// The work for all tries in a file, in points of the outlines compared and [`TRY`] for each. A feature whose turn comes after that is
+/// tried only where the one before it was found.
+const WORK: usize = 200_000;
+const TRY: usize = 20;
 
 /// Where a plug is whose settings do not give its place: outside what [`Feature::contours`] accepts, so no refresh moves it and
 /// [`super::check_cutting`] refuses to cut it until it is placed again (`move_plug`).
 const NO_PLACE: f64 = 2_000_000.0;
 
 /// Whether the settings of `f` say that its plug has to be placed again.
-pub(super) fn placeless(f: &Feature) -> bool {
+pub fn placeless(f: &Feature) -> bool {
     matches!(f, Feature::InlayPlug { center_mm, .. } if center_mm.iter().any(|v| v.abs() > 1_000_000.0))
 }
 
@@ -42,13 +47,14 @@ pub(crate) fn import_held(d: &mut ProjectData) -> Held {
     let held: Vec<usize> = (0..d.parts.len())
         .filter(|&k| has_linked(&d.parts[k].groups))
         .collect();
+    let mut work = WORK;
     let mut places = placements(d, &held.iter().map(|&k| d.parts[k].id).collect());
     for k in held {
         let id = d.parts[k].id;
         let spots = spots(d, id);
         let frame = Frame::Group(places.remove(&id).map(|p| p.at));
         swap(d, k);
-        import_scope(d, &frame, &spots, &mut out);
+        import_scope(d, &frame, spots, &mut work, &mut out);
         swap(d, k);
     }
     out
@@ -73,7 +79,13 @@ fn spots(d: &ProjectData, id: ObjectId) -> Vec<PartInstance> {
     out
 }
 
-fn import_scope(d: &mut ProjectData, frame: &Frame, spots: &[PartInstance], out: &mut Held) {
+fn import_scope(
+    d: &mut ProjectData,
+    frame: &Frame,
+    mut spots: Vec<PartInstance>,
+    work: &mut usize,
+    out: &mut Held,
+) {
     let all = links(d);
     let (ready, loops) = ordered(&all, &owners(d, &all));
     // what a refresh leaves as it is because it cannot be made
@@ -95,19 +107,27 @@ fn import_scope(d: &mut ProjectData, frame: &Frame, spots: &[PartInstance], out:
             invalid.insert(id);
             continue;
         }
-        let makes = |f: &Feature| {
+        let makes = |f: &Feature, off: i64| {
             let made = outlines(f, d, frame).ok()?;
-            Some(made.iter().any(|paths| matches(paths, members(d, id))))
+            Some(made.iter().any(|paths| matches(paths, members(d, id), off)))
         };
-        let as_it_is = makes(&f);
+        let as_it_is = makes(&f, tolerance(&f, d, frame));
         if as_it_is == Some(true) {
             continue;
         }
-        let read = (spots.iter())
-            .map(|at| from_stock(d, &f, at))
-            .find(|read| *read != f && makes(read) == Some(true));
-        if read.is_some() {
-            d.groups[k].linked = read;
+        let cost = TRY + members(d, id).map(|l| l.pts.len() / 2).sum::<usize>();
+        let read = (spots.iter().enumerate())
+            .take_while(|(n, _)| {
+                let left = work.checked_sub(cost);
+                *work = left.unwrap_or(0);
+                left.is_some() || *n == 0
+            })
+            .map(|(n, at)| (n, from_stock(d, &f, at)))
+            .find(|(_, read)| *read != f && makes(read, 0) == Some(true));
+        if let Some((n, read)) = read {
+            d.groups[k].linked = Some(read);
+            // the features of a Part were often made in one session
+            spots[..=n].rotate_right(1);
             continue;
         }
         if as_it_is.is_none() || !can_replace(d, id) {
@@ -125,8 +145,16 @@ fn import_scope(d: &mut ProjectData, frame: &Frame, spots: &[PartInstance], out:
             out.unlinked.push(g.name.clone());
         }
     }
-    let waiting = (d.groups.iter()).filter(|g| invalid.contains(&g.id) && !plugs.contains(&g.id));
-    out.waiting.extend(waiting.map(|g| g.name.clone()));
+    for g in &d.groups {
+        if invalid.contains(&g.id) && !plugs.contains(&g.id) {
+            // a plug that waits since an earlier opening needs the same word
+            let list = match g.linked.as_ref().is_some_and(placeless) {
+                true => &mut out.plugs,
+                false => &mut out.waiting,
+            };
+            list.push(g.name.clone());
+        }
+    }
 }
 
 /// The settings of `f`, a feature of the Part whose shapes are those of `d` now, read as those on the stock where `at` places it.

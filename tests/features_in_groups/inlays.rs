@@ -734,3 +734,31 @@ fn no_sequence_of_commands_makes_a_plug_that_does_not_fit() {
     }
     assert!(accepted > 500 && refused > 300 && loose > 100);
 }
+
+/// Of a group that is cut nowhere, the plug on a blank is where the first copy has it. Another copy is broken up only once its own is made.
+#[test]
+fn a_copy_that_is_not_cut_is_broken_up_only_with_its_own_plug() {
+    let d = inlay(true, false);
+    let mut doc = doc(&d);
+    let first = group(&mut doc, &whole(&d));
+    let copy = edit(&mut doc, |d| {
+        parts::duplicate_instance(d, first, 30.0, 0.0).unwrap()
+    });
+    commands::set_skip(&mut doc, &[first, copy].into_iter().collect(), true).unwrap();
+    let before = doc.data().clone();
+    let reason = why::break_shapes(&before, &one(copy)).unwrap();
+    assert!(
+        reason.contains("Set this group to be cut first"),
+        "{reason}"
+    );
+    assert_eq!(why::break_shapes(&before, &one(first)), None);
+    commands::break_into_shapes(&mut doc, &one(copy)).unwrap();
+    assert!(doc.data().loops == before.loops && doc.data().instances == before.instances);
+    // what the reason says
+    commands::set_skip(&mut doc, &one(copy), false).unwrap();
+    assert_eq!(why::break_shapes(doc.data(), &one(copy)), None);
+    let cut = doc.data().clone();
+    commands::break_into_shapes(&mut doc, &one(copy)).unwrap();
+    assert!(doc.data().groups.iter().any(|g| g.linked.is_some()));
+    cut_the_same(&cut, doc.data(), "broken up");
+}

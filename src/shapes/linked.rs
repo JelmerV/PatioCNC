@@ -15,13 +15,16 @@ use crate::selection::Selection;
 use super::tile_fill::{Pattern, TileFill};
 use super::{round_corners_at, CornerKind, LinkedOffset};
 
+mod kept;
 mod old;
 mod scope;
+pub(crate) use kept::{as_opened, settle as keep_outlines};
 pub(crate) use old::import_held;
+pub use old::placeless;
 pub use scope::check_cutting;
 pub(crate) use scope::{
-    carry, drawn_otherwise, has_inlay, inlay_elsewhere, invalid_in, refresh, refresh_with, sets,
-    settle, view, Frame, ONE_COPY,
+    carry, drawn_otherwise, has_inlay, inlay_elsewhere, inlays, invalid_in, joins_inlay, refresh,
+    refresh_with, sets, settle, stale, view, Frame, JOINS, ONE_COPY,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -420,7 +423,8 @@ pub fn selected<'a>(d: &'a ProjectData, selection: &Selection) -> Option<(i64, &
         .then_some((id, link))
 }
 
-fn matches<'a>(paths: &[Path], mut shapes: impl Iterator<Item = &'a LoopData>) -> bool {
+/// Whether `shapes` are the outlines `paths`, point for point, each coordinate at most `off` (1/1000 mm) away.
+fn matches<'a>(paths: &[Path], mut shapes: impl Iterator<Item = &'a LoopData>, off: i64) -> bool {
     paths.iter().all(|p| {
         shapes.next().is_some_and(|l| {
             l.closed()
@@ -429,13 +433,14 @@ fn matches<'a>(paths: &[Path], mut shapes: impl Iterator<Item = &'a LoopData>) -
                 && l.el.is_none()
                 && l.rc.is_none()
                 && l.fj.is_none()
-                && l.pts.iter().eq(p.iter().flatten())
+                && l.pts.len() == 2 * p.len()
+                && (l.pts.iter().zip(p.iter().flatten())).all(|(a, b)| (a - b).abs() <= off)
         })
     }) && shapes.next().is_none()
 }
 
 fn materialize(d: &mut ProjectData, group: i64, paths: Vec<Path>, layer: Option<LayerId>) {
-    if matches(&paths, members(d, group)) {
+    if matches(&paths, members(d, group), 0) {
         return;
     }
     let old: Vec<_> = members(d, group).cloned().collect();
@@ -520,7 +525,7 @@ pub fn put(
     }
 
     let id = if let Some(id) = editing {
-        if !matches(&paths, members(d, id)) && !can_replace(d, id) {
+        if !matches(&paths, members(d, id), 0) && !can_replace(d, id) {
             return Err(tr("Remove manual tabs or make the feature’s CAM assignments uniform before changing its geometry."));
         }
         let group = d
@@ -661,9 +666,12 @@ fn scan(
 ) -> HashSet<i64> {
     let (ready, mut invalid) = ordered(links, owners);
     for (id, def) in ready {
+        let off = kept::tolerance(def, d, frame);
         if !sources_valid(d, def, owners, &invalid)
-            || !scope::outlines(def, d, frame)
-                .is_ok_and(|made| made.iter().any(|paths| matches(paths, members(d, *id))))
+            || !scope::outlines(def, d, frame).is_ok_and(|made| {
+                made.iter()
+                    .any(|paths| matches(paths, members(d, *id), off))
+            })
         {
             invalid.insert(*id);
         }
@@ -683,23 +691,74 @@ fn sources_valid(
         .all(|id| !invalid.contains(id) && members(d, *id).count() == 1)
 }
 
-/// What the last refresh found for each feature (the definition that holds it, none for the drawing, and its group ID → hashes of its inputs and of its outlines), so an
-/// edit that leaves a feature's inputs and outlines alone does not resolve its geometry again. Not saved:
-/// a stale entry only costs a recomputation, because both hashes are checked against the drawing as it is.
+/// What the last refresh found for each feature (by the definition that holds it, none for the drawing, and its group ID), so an
+/// edit that leaves a feature's inputs and outlines alone does not resolve its geometry again, and one that only gives a definition
+/// another place does not draw it again. Not saved: without an entry a feature is resolved, and stays as it is when it is up to date.
 #[derive(Clone, Debug, Default)]
-pub struct Memo(HashMap<(ObjectId, i64), (u64, u64)>);
+pub struct Memo {
+    seen: HashMap<(ObjectId, i64), Seen>,
+    /// Look whether a state that was refreshed before is as a refresh leaves it: what is up to date stays as it is.
+    look: bool,
+    /// The features a refresh unlinked, by definition and group: they would have been drawn again although nothing they are made from
+    /// changed.
+    unlinked: Vec<(ObjectId, i64)>,
+}
 
-/// The settings, source outlines and place a feature's geometry depends on. `None` for an inlay, which also reads
-/// its operations and the stock and is cheap to mirror again.
-fn inputs_hash(d: &ProjectData, frame: &Frame, feature: &Feature) -> Option<u64> {
-    use std::hash::{Hash, Hasher};
-    if matches!(feature, Feature::InlayPlug { .. }) {
-        return None;
+impl Memo {
+    /// Runs `f` with this memo for a state that a refresh left before.
+    pub(crate) fn looking<R>(&mut self, f: impl FnOnce(&mut Memo) -> R) -> R {
+        self.look = true;
+        let r = f(self);
+        self.look = false;
+        self.unlinked.clear();
+        r
     }
+
+    /// What to say about the features unlinked since the last call that are so in `d`: an edit refused or taken back leaves nothing.
+    pub(crate) fn unlinked_note(&mut self, d: &ProjectData) -> Option<String> {
+        let names: Vec<&str> = std::mem::take(&mut self.unlinked)
+            .into_iter()
+            .filter_map(|(part, id)| {
+                let part = d.parts.iter().find(|p| p.id == part)?;
+                let g = part.groups.iter().find(|g| g.id == id)?;
+                g.linked.is_none().then_some(g.name.as_str())
+            })
+            .collect();
+        (!names.is_empty()).then(|| unlinked_text(&names))
+    }
+}
+
+/// What a step says about the linked features `names` that it unlinked.
+pub(crate) fn unlinked_text(names: &[&str]) -> String {
+    crate::i18n::tr_nf(
+        names.len() as u64,
+        "{names} no longer follows its source: drawn again, it would not come out exactly as it was. Undo links it again.",
+        "{names} no longer follow their sources: drawn again, they would not come out exactly as they were. Undo links them again.",
+        &[("names", &names.join(", "))],
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Seen {
+    /// The settings and source outlines.
+    inputs: u64,
+    outlines: u64,
+    /// The placement they were made at, and whose it is when it was the only one ([`refresh_pass`]).
+    at: Option<[u64; 2]>,
+    by: Option<u64>,
+}
+
+/// The settings and source outlines a feature's geometry depends on, for an inlay its plug operation and the stock too.
+fn inputs_hash(d: &ProjectData, feature: &Feature) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(feature).ok()?.hash(&mut h);
-    let at = frame.place(false).map(|i| [i.x.to_bits(), i.y.to_bits()]);
-    at.hash(&mut h);
+    if let Feature::InlayPlug { plug, .. } = feature {
+        serde_json::to_string(&d.stock).ok()?.hash(&mut h);
+        for o in d.ops.iter().filter(|o| o.id == *plug) {
+            serde_json::to_string(&o.p.piece).ok()?.hash(&mut h);
+        }
+    }
     for source in feature.sources() {
         for l in d.loops.iter().filter(|l| l.id == source) {
             serde_json::to_string(l).ok()?.hash(&mut h);
@@ -727,10 +786,16 @@ fn members_hash(d: &ProjectData, group: i64) -> u64 {
 }
 
 /// One pass of [`refresh_with`] over the features of one definition, whose shapes and groups are those of `d` now; true when
-/// it changed them.
-fn refresh_pass(d: &mut ProjectData, held_by: ObjectId, frame: &Frame, memo: &mut Memo) -> bool {
+/// it changed them. `only`: the way to the definition when it is placed once.
+fn refresh_pass(
+    d: &mut ProjectData,
+    held_by: ObjectId,
+    frame: &Frame,
+    only: Option<u64>,
+    memo: &mut Memo,
+) -> bool {
     let links = links(d);
-    memo.0
+    memo.seen
         .retain(|(by, id), _| *by != held_by || links.iter().any(|(g, _)| g == id));
     if links.is_empty() {
         return false;
@@ -759,29 +824,58 @@ fn refresh_pass(d: &mut ProjectData, held_by: ObjectId, frame: &Frame, memo: &mu
             continue;
         }
         if sources_valid(d, def, &owners, &invalid) {
-            let inputs = inputs_hash(d, frame, def);
-            if inputs.is_some()
-                && memo.0.get(&(held_by, *id)) == inputs.map(|i| (i, members_hash(d, *id))).as_ref()
-            {
+            let inlay = matches!(def, Feature::InlayPlug { .. });
+            let was = memo.seen.get(&(held_by, *id)).copied();
+            let is = |d: &ProjectData, inputs| Seen {
+                inputs,
+                outlines: members_hash(d, *id),
+                at: (frame.place(false)).map(|i| [i.x.to_bits(), i.y.to_bits()]),
+                by: only,
+            };
+            let inputs = inputs_hash(d, def);
+            let now = inputs.map(|i| is(d, i));
+            // an inlay reads more than its inputs, and is cheap to mirror again
+            if !inlay && now.is_some() && was == now {
                 continue;
             }
             if let Ok(mut made) = scope::outlines(def, d, frame) {
-                let unchanged = made.iter().any(|paths| matches(paths, members(d, *id)));
+                let same = was.zip(now).filter(|(was, now)| was.inputs == now.inputs);
+                // the only copy was moved: its results are rounded where it is now, as on the drawing
+                let moved = same.is_some_and(|(was, now)| {
+                    only.is_some() && was.by == only && was.at != now.at && now.at.is_some()
+                });
+                let edited = was.is_some() && same.is_none();
+                let off = match !memo.look && (moved || edited) {
+                    true => 0,
+                    false => kept::tolerance(def, d, frame),
+                };
+                let unchanged = made.iter().any(|p| matches(p, members(d, *id), off));
                 let paths = made.swap_remove(0);
                 if unchanged || can_replace(d, *id) {
+                    let held = held_by.is_real() && !moved && !inlay && !memo.look;
+                    if !unchanged && held && same.is_some_and(|(a, b)| a.outlines == b.outlines) {
+                        // another copy counts now, and there it would come out otherwise: what is cut stays
+                        if let Some(g) = d.groups.iter_mut().find(|g| g.id == *id) {
+                            g.linked = None;
+                            memo.unlinked.push((held_by, *id));
+                        }
+                        memo.seen.remove(&(held_by, *id));
+                        changed = true;
+                        continue;
+                    }
                     if !unchanged {
                         materialize(d, *id, paths, None);
                         changed = true;
                     }
                     match inputs {
-                        Some(i) => memo.0.insert((held_by, *id), (i, members_hash(d, *id))),
-                        None => memo.0.remove(&(held_by, *id)),
+                        Some(i) => memo.seen.insert((held_by, *id), is(d, i)),
+                        None => memo.seen.remove(&(held_by, *id)),
                     };
                     continue;
                 }
             }
         }
-        memo.0.remove(&(held_by, *id));
+        memo.seen.remove(&(held_by, *id));
         invalid.insert(*id);
     }
     changed

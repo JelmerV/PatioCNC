@@ -8,7 +8,9 @@
 use crate::curve::Affine;
 use crate::i18n::tr_f;
 use crate::ids::{ObjectId, OperationId};
-use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt};
+use crate::model::{
+    LoopData, Operation, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt,
+};
 use crate::nesting::{self, Defs};
 use crate::opkind::OpKind;
 pub use crate::pick::{pick_feature, pick_instance};
@@ -23,7 +25,7 @@ mod make;
 mod together;
 pub use breaking::break_into_shapes;
 use breaking::set_along;
-pub(crate) use breaking::{break_all_refused, break_apart};
+pub(crate) use breaking::{break_all_refused, break_apart, stale};
 #[cfg(test)]
 pub(crate) use exact::exact_work;
 pub(crate) use exact::SEARCH_WORK;
@@ -727,6 +729,7 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
     // what the session left as it was opened keeps its values in the Part: taken there and back, a turned shape could end up
     // 1/1000 mm away, and no longer be what a feature or a text makes of its source
     let opened = edit_session(d, inst).unwrap_or_else(|| sub.clone());
+    let sub = &shapes::linked::as_opened(&opened, sub);
     let was: HashMap<ObjectId, (&LoopData, &LoopData)> = (opened.loops.iter())
         .zip(&d.parts[k].loops)
         .map(|(placed, own)| (own.id, (placed, own)))
@@ -781,7 +784,12 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
             }
         }
     }
+    // tabs of an operation without a list of them are not in the session: they stay, and go on holding what they are on
+    let unlisted = |ops: &[Operation], id| ops.iter().any(|o| o.id == id && o.p.tab_pts.is_none());
     let part = &mut d.parts[k];
+    tabs.extend(part.tabs.iter().filter(|t| {
+        unlisted(&opened.ops, t.op) && unlisted(&sub.ops, t.op) && loops.iter().any(|l| l.id == t.s)
+    }));
     part.loops = loops;
     part.groups = groups;
     part.tabs = tabs;

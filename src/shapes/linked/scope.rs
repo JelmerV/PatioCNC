@@ -88,8 +88,7 @@ pub(super) fn outlines(
             made.into_iter().map(|p| lowered(place, p)).collect()
         }
     };
-    let blank = |f: &Feature| matches!(f, Feature::InlayPlug { plug, .. } if (d.ops.iter()).any(|o| o.id == *plug && o.p.piece.is_some()));
-    if blank(f) {
+    if super::kept::on_blank(f, d) {
         return Ok(vec![there]);
     }
     let own = f.contours_at(d, &Frame::Drawing);
@@ -112,6 +111,9 @@ pub(super) struct Placed {
     pub at: PartInstance,
     /// How often it is cut, without live-array copies.
     cut: usize,
+    /// The one way to it when it is placed once, cut or not: its [`crate::nesting::Level::key`], as an instance in a group has the
+    /// same id in every copy of that group.
+    only: Option<u64>,
 }
 
 /// The placements of the definitions `wanted`.
@@ -133,13 +135,21 @@ pub(super) fn placements(d: &ProjectData, wanted: &HashSet<ObjectId>) -> HashMap
             let cut = usize::from(!at.skip);
             match out.get_mut(&level.part.id) {
                 None => {
-                    out.insert(level.part.id, Placed { at, cut });
+                    out.insert(
+                        level.part.id,
+                        Placed {
+                            at,
+                            cut,
+                            only: Some(level.key),
+                        },
+                    );
                 }
                 Some(was) => {
                     if was.cut == 0 && cut == 1 {
                         was.at = at;
                     }
                     was.cut += cut;
+                    was.only = None;
                 }
             }
         }
@@ -151,6 +161,12 @@ pub(crate) fn has_inlay(p: &PartDef) -> bool {
     p.groups
         .iter()
         .any(|g| matches!(g.linked, Some(Feature::InlayPlug { .. })))
+}
+
+/// Whether there is a linked inlay, on the drawing or in a definition.
+pub(crate) fn inlays(d: &ProjectData) -> bool {
+    let inlay = |g: &ShapeGroup| matches!(g.linked, Some(Feature::InlayPlug { .. }));
+    d.groups.iter().any(inlay) || d.parts.iter().any(has_inlay)
 }
 
 /// Why a group with a linked inlay is not cut, or broken up, while it is cut in more than one place.
@@ -172,14 +188,14 @@ pub(crate) fn refresh(d: &mut ProjectData) {
 pub(crate) fn refresh_with(d: &mut ProjectData, memo: &mut Memo) {
     let linked =
         |groups: &[ShapeGroup], id: i64| (groups.iter()).any(|g| g.id == id && g.linked.is_some());
-    memo.0.retain(|(by, id), _| {
+    memo.seen.retain(|(by, id), _| {
         if by.is_none() {
             return linked(&d.groups, *id);
         }
         (d.parts.iter()).any(|p| p.id == *by && linked(&p.groups, *id))
     });
     if has_linked(&d.groups) {
-        passes(d, ObjectId::NONE, &Frame::Drawing, memo);
+        passes(d, ObjectId::NONE, &Frame::Drawing, None, memo);
     }
     let held: Vec<usize> = (0..d.parts.len())
         .filter(|&k| has_linked(&d.parts[k].groups))
@@ -187,9 +203,11 @@ pub(crate) fn refresh_with(d: &mut ProjectData, memo: &mut Memo) {
     let mut places = placements(d, &held.iter().map(|&k| d.parts[k].id).collect());
     for k in held {
         let id = d.parts[k].id;
-        let frame = Frame::Group(places.remove(&id).map(|p| p.at));
+        let placed = places.remove(&id);
+        let only = placed.as_ref().and_then(|p| p.only);
+        let frame = Frame::Group(placed.map(|p| p.at));
         swap(d, k);
-        passes(d, id, &frame, memo);
+        passes(d, id, &frame, only, memo);
         swap(d, k);
     }
 }
@@ -227,10 +245,16 @@ pub(super) fn swap(d: &mut ProjectData, k: usize) {
     std::mem::swap(groups, &mut parts[k].groups);
 }
 
-fn passes(d: &mut ProjectData, held_by: ObjectId, frame: &Frame, memo: &mut Memo) {
+fn passes(
+    d: &mut ProjectData,
+    held_by: ObjectId,
+    frame: &Frame,
+    only: Option<u64>,
+    memo: &mut Memo,
+) {
     let features = d.groups.iter().filter(|g| g.linked.is_some()).count();
     for _ in 0..=features {
-        if !refresh_pass(d, held_by, frame, memo) {
+        if !refresh_pass(d, held_by, frame, only, memo) {
             break;
         }
     }
@@ -255,6 +279,22 @@ pub(crate) fn invalid_in(d: &ProjectData, frame: &Frame) -> HashSet<i64> {
         return HashSet::new();
     }
     scan(d, frame, &links, &owners(d, &links))
+}
+
+/// [`invalid_in`] for each of the definitions `wanted`, at the placement that counts for it: as a refresh and [`check_cutting`] see it,
+/// whichever of its copies a command works on.
+pub(crate) fn stale(
+    d: &ProjectData,
+    wanted: &HashSet<ObjectId>,
+) -> HashMap<ObjectId, HashSet<i64>> {
+    let mut places = placements(d, wanted);
+    (d.parts.iter())
+        .filter(|p| wanted.contains(&p.id) && has_linked(&p.groups))
+        .map(|p| {
+            let frame = Frame::Group(places.remove(&p.id).map(|p| p.at));
+            (p.id, invalid_in(&view(d, &p.loops, &p.groups), &frame))
+        })
+        .collect()
 }
 
 /// What belongs together, for each linked feature on the drawing of `d`: its outlines and every outline it is made from now.
@@ -479,6 +519,26 @@ pub(crate) fn inlay_elsewhere(d: &ProjectData, top: &PartInstance) -> bool {
         pockets(d, &part.loops, &part.groups).any(|o| cuts_outside(d, &cut, Some(part), o))
     })
 }
+
+/// Whether the pocket of a linked inlay on the drawing also cuts shapes that come out when instance `top` is broken up: its plug would
+/// be made again to follow them.
+pub(crate) fn joins_inlay(d: &ProjectData, top: &PartInstance) -> bool {
+    let all: Vec<&Operation> = pockets(d, &d.loops, &d.groups).collect();
+    if all.is_empty() {
+        return false;
+    }
+    let top = PartInstance {
+        skip: false,
+        ..top.clone()
+    };
+    (Defs::new(d).levels(&top).iter())
+        .filter(|l| !l.place.skip)
+        .flat_map(|l| &l.part.loops)
+        .any(|l| all.iter().any(|o| d.op_cuts(o, l)))
+}
+
+/// Why a group with shapes in the pocket of a linked inlay on the drawing is not broken up.
+pub(crate) const JOINS: &str = n_("The pocket of a linked inlay on the drawing also cuts shapes in this group, which its plug does not follow. Broken into shapes, they would change the plug. Give them an operation of their own first.");
 
 /// The pocket operations of the linked inlays among `groups` whose plug, among `loops`, is cut. One without a plug in the program is an
 /// ordinary pocket.

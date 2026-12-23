@@ -8,7 +8,7 @@ use crate::selection::Selection;
 use crate::shapes::{self, to_i};
 
 /// The drawn shapes and placed groups for which a change to the sheets changed what is cut. Only what has an operation counts. An array
-/// or group is named when any shape of it is concerned.
+/// or group is named when any shape of it is concerned. What the linked features and generated sets redraw after the command is not in it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Effects {
     /// Was cut from a sheet and now lies on none.

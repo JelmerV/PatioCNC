@@ -89,7 +89,8 @@ control of the app makes a second one, and the generator refuses such a project 
   the ordinary generator on each. A plug's own blank stays with sheet 1 until step MS2.
 - `sheets::check` (at most 200, whole-millimetre places, no two over each other) is applied by the loader and by every edit.
 - `commands::sheets` changes them, one step each. `sheets::layout` finds room for a new sheet and moves the others, with everything on them,
-  when one grows. The copies of a live array follow their originals. The returned `Effects` name what is no longer cut, or is cut from elsewhere.
+  when one grows. The copies of a live array follow their originals. The returned `Effects` name what is no longer cut, or is cut from elsewhere. *Duplicate* leaves out an inlay, whose plug follows
+  one pocket, and names it.
 
 ## Identity and durable state
 

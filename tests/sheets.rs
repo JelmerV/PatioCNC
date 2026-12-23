@@ -257,6 +257,70 @@ fn cold_warm_and_without_a_cache_agree_and_a_moved_sheet_prepares_nothing() {
     assert_eq!(cache.stats().prepare_runs, runs);
 }
 
+/// The relief is on sheet 1. A shape on sheet 2 that is linked to its operation is cut by that operation nowhere, as in a project
+/// with one sheet.
+#[test]
+fn an_operation_on_the_relief_never_cuts_the_shapes_linked_to_it() {
+    for kind in [OpKind::Relief, OpKind::Photo] {
+        let mut d = blank();
+        sheet(&mut d, 250.0, 0.0);
+        d.ops[0].p.kind = kind;
+        d.relief = Some(patiocnc_core::model::Relief {
+            name: "Hill".into(),
+            nx: 30,
+            ny: 20,
+            res: 1.0,
+            zmax: 5.0,
+            hm: "".into(),
+            x: 10.0,
+            y: 10.0,
+            scale: 1.0,
+            edge: false,
+        });
+        rect(&mut d, 260.0, 10.0, 50.0, 50.0);
+        let mut second = d.ops[0].clone();
+        second.id = OperationId::from_wire(2).unwrap();
+        second.p.kind = OpKind::Online;
+        d.ops.push(second);
+        d.oid = 2;
+        let jobs = sheets::jobs(&d);
+        assert_eq!((jobs[0].cuts(), jobs[1].cuts()), (true, false), "{kind:?}");
+        assert!(jobs[1].data.loops.is_empty(), "{kind:?}");
+        // another operation still cuts it, alone
+        let id = d.ops[1].id;
+        d.loops[0].ops.push(id);
+        let jobs = sheets::jobs(&d);
+        assert_eq!(jobs[1].data.loops[0].ops, [id], "{kind:?}");
+        assert!(jobs[1].cuts());
+        assert!(jobs[1].data.relief.is_none() && jobs[0].data.relief.is_some());
+    }
+}
+
+/// A sheet of its own for the pocket, its plug on a blank.
+fn inlay_on_the_second() -> (Document, Selection) {
+    let mut d = blank();
+    d.ops.clear();
+    d.loops
+        .push(shapes::new_rect([260.0, 20.0], [290.0, 60.0], 0.0, None));
+    sheet(&mut d, 250.0, 0.0);
+    let pocket = sel(&[d.loops[0].id]);
+    let mut doc = doc(d);
+    let plug = commands::linked::add_inlay(&mut doc, &pocket, None).unwrap();
+    let all = plug.value.unwrap().union(&pocket).copied().collect();
+    assert!(doc.data().ops.iter().any(|o| o.p.piece.is_some()));
+    (doc, all)
+}
+
+#[test]
+fn a_blank_does_not_need_anything_else_on_the_first_sheet() {
+    let (doc, _) = inlay_on_the_second();
+    let out = sheets::generate(doc.data(), Units::Metric).unwrap();
+    let made: Vec<_> = (out.iter())
+        .flat_map(|s| s.parts.iter().map(|p| (s.index, p.piece.is_some())))
+        .collect();
+    assert_eq!(made, [(0, true), (1, false)]);
+}
+
 // ---------- the commands ----------
 
 /// Runs `f`, checks that it is one step that undo and redo repeat exactly, and gives back what it returned.
@@ -473,17 +537,41 @@ fn a_copied_sheet_cuts_the_same() {
 }
 
 #[test]
+fn a_copied_sheet_is_without_the_inlay_and_still_cuts() {
+    let (mut doc, inlay) = inlay_on_the_second();
+    let id = doc.data().sheets[0].id;
+    let was = programs(doc.data(), &Cache::new());
+    let made = one_step(&mut doc, |doc| cmd::duplicate(doc, id).unwrap().value);
+    assert!(made.copies.is_empty());
+    assert!(!made.inlays.is_empty() && made.inlays.is_subset(&inlay));
+    assert_eq!(programs(doc.data(), &Cache::new()), was);
+}
+
+#[test]
 fn names_and_clamps() {
     let mut d = blank();
     rect(&mut d, 10.0, 10.0, 30.0, 30.0);
-    let plain = programs(&d, &Cache::new());
+    let cache = Cache::with_budget(1 << 26, 1 << 26);
+    let plain = programs(&d, &cache);
+    let runs = cache.stats();
     let mut doc = doc(d);
     one_step(&mut doc, |doc| cmd::rename(doc, FIRST, "  Sides ").unwrap());
     assert_eq!(doc.data().stock.name, "Sides");
+    assert!(patiocnc_core::stale::stale_ops(
+        &{
+            let mut d = doc.data().clone();
+            d.stock.name.clear();
+            d
+        },
+        doc.data()
+    )
+    .is_empty());
+    assert_eq!(programs(doc.data(), &cache), plain, "a name cuts nothing");
+    let now = cache.stats();
     assert_eq!(
-        programs(doc.data(), &Cache::new()),
-        plain,
-        "a name cuts nothing"
+        (now.prepare_runs, now.plan_runs),
+        (runs.prepare_runs, runs.plan_runs),
+        "nor is anything made again for it"
     );
     let id = cmd::add(&mut doc, FIRST).unwrap().value.id;
     one_step(&mut doc, |doc| cmd::rename(doc, id, "Shelves").unwrap());
@@ -731,7 +819,13 @@ fn measure() {
         let mut d = blank();
         d.ops[0].p.kind = kind;
         if kind == OpKind::VCarve {
-            d.ops[0].p.tool = d.tools.iter().find(|t| t.shape == "v").unwrap().id.clone();
+            d.ops[0].p.tool = d
+                .tools
+                .iter()
+                .find(|t| t.shape == "vbit")
+                .unwrap()
+                .id
+                .clone();
         }
         d.stock.h = 200.0;
         for k in 0..24 {

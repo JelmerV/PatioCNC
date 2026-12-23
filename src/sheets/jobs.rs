@@ -39,9 +39,14 @@ impl Job<'_> {
         })
     }
 
-    /// Whether anything is cut from this sheet. One without has no program.
+    /// Whether anything is cut from this sheet or a blank that goes with it. One without has no program.
     pub fn cuts(&self) -> bool {
         (0..self.data.ops.len()).any(|k| self.has(k))
+    }
+
+    /// Whether anything is cut from the sheet itself: a plug's own blank has a program of its own.
+    fn cuts_board(&self) -> bool {
+        (self.data.ops.iter().enumerate()).any(|(k, o)| !pieces::is_piece_op(o) && self.has(k))
     }
 }
 
@@ -97,7 +102,6 @@ pub fn jobs(data: &ProjectData) -> Vec<Job<'_>> {
             d.loops = loops;
             if index > 0 {
                 for l in &mut d.loops {
-                    l.ops.retain(|o| !blanks.contains(o));
                     shapes::translate(l, -sheet.x, -sheet.y);
                 }
             }
@@ -108,7 +112,8 @@ pub fn jobs(data: &ProjectData) -> Vec<Job<'_>> {
                     r
                 });
             }
-            own_operations(&mut d, relief.is_some(), index == 0);
+            let relief_gone = relief.is_some() && d.relief.is_none();
+            own_operations(&mut d, index == 0, relief_gone);
             Job {
                 index,
                 id: sheet.id,
@@ -118,14 +123,23 @@ pub fn jobs(data: &ProjectData) -> Vec<Job<'_>> {
         .collect()
 }
 
-/// Leaves the operations of the job `d` only what is about its own shapes: manual tabs, flipped paths, a blank on sheet 1 only. A relief
-/// operation without the project's relief has nothing to do here; it would refuse the program for want of a model.
-fn own_operations(d: &mut ProjectData, had_relief: bool, first: bool) {
+/// Leaves the job `d` only what is about its own sheet. Without the project's relief, which is elsewhere, a relief operation has nothing
+/// to do here, and the shapes linked to it are not cut by it anywhere; neither has a plug whose blank goes with sheet 1. A shape
+/// with only such operations is not in the job. Manual tabs and flipped paths go with their shapes.
+fn own_operations(d: &mut ProjectData, first: bool, relief_gone: bool) {
+    let idle: HashSet<OperationId> = (d.ops.iter())
+        .filter(|o| (!first && pieces::is_piece_op(o)) || (relief_gone && reads_relief(o.p.kind)))
+        .map(|o| o.id)
+        .collect();
+    d.loops.retain_mut(|l| {
+        let had = !l.ops.is_empty();
+        l.ops.retain(|o| !idle.contains(o));
+        !(had && l.ops.is_empty())
+    });
     let mut own: HashSet<(ObjectId, OperationId)> = HashSet::new();
     for l in &d.loops {
         own.extend(l.ops.iter().map(|&o| (l.id, o)));
     }
-    let gone = had_relief && d.relief.is_none();
     for o in &mut d.ops {
         if let Some(tabs) = &mut o.p.tab_pts {
             tabs.retain(|t| own.contains(&(t.s, o.id)));
@@ -138,14 +152,15 @@ fn own_operations(d: &mut ProjectData, had_relief: bool, first: bool) {
         if !first {
             o.p.piece = None;
         }
-        if gone && reads_relief(o.p.kind) {
+        if relief_gone && reads_relief(o.p.kind) {
+            // it would refuse the program for want of a model; as this kind, with no shapes, it does nothing
             o.p.kind = OpKind::Online;
             o.p.pause = None;
         }
     }
 }
 
-/// The programs of one sheet: its own and, on sheet 1, one per blank.
+/// The programs of one sheet: its own, when it cuts anything, and on sheet 1 one per blank.
 #[derive(Debug, Clone)]
 pub struct SheetOutput {
     /// The sheet's place in `sheets::all`.
@@ -184,9 +199,10 @@ pub fn generate_job(
     if !alone && !job.cuts() {
         return Ok(None);
     }
-    let mut parts = pieces::generate_parts_cached(&job.data, units, cache, cancel)?;
+    let board = alone || job.cuts_board();
+    let mut parts = pieces::generate_some(&job.data, units, cache, cancel, board)?;
     if !alone {
-        let first = jobs.iter().position(Job::cuts) == Some(k);
+        let first = jobs.iter().position(Job::cuts_board) == Some(k);
         for p in &mut parts {
             p.out.notes.retain(|n| {
                 let Some(op) = n.op.filter(|_| n.code == NoteCode::NoShapes) else {

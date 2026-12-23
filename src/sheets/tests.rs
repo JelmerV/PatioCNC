@@ -224,3 +224,31 @@ fn a_blank_takes_its_plug_along() {
     assert_eq!(blank(doc.data()), x + 30.0);
     assert_eq!(went(&doc, &was), [0.0, 30.0]);
 }
+
+/// The same for an unlinked plug in a group with its pocket: neither moves without the other.
+#[test]
+fn a_blank_takes_a_group_with_its_plug_along() {
+    let mut d = blank();
+    let pocket = rect(&mut d, 20.0, 20.0, 30.0, 40.0);
+    let sel: Selection = [pocket].into();
+    assert!(shapes::add_operation(&mut d, &sel, crate::opkind::OpKind::Inlay).is_none());
+    let (inlay, plug) = (d.ops[0].id, d.ops[1].id);
+    let blank = crate::pieces::default_piece(&d.stock);
+    shapes::put_plug_on_piece(&mut d, inlay, plug, Some(blank));
+    // the pocket is on the sheet, so the group is; its plug lies on the blank beside it
+    let both: Selection = d.loops.iter().map(|l| l.id).collect();
+    assert!(both.len() > 1);
+    crate::parts::make_part(&mut d, &both, "Inlay").unwrap();
+    let mut doc = doc(d);
+    crate::commands::sheets::add(&mut doc, ObjectId::NONE).unwrap();
+    let place = |doc: &Document| {
+        let d = doc.data();
+        let p = d.ops.iter().find_map(|o| o.p.piece.clone()).unwrap();
+        d.instances[0].x - p.x
+    };
+    let was = place(&doc);
+    let mut wide = doc.data().stock.clone();
+    wide.w = 450.0;
+    crate::commands::sheets::set_stock(&mut doc, ObjectId::NONE, wide).unwrap();
+    assert_eq!(place(&doc), was);
+}

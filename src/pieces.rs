@@ -161,6 +161,17 @@ pub fn generate_parts_cached(
     cache: &crate::toolpath::Cache,
     cancel: &crate::toolpath::Cancel,
 ) -> Result<Vec<PartOutput>, crate::toolpath::GenError> {
+    generate_some(data, units, cache, cancel, true)
+}
+
+/// [`generate_parts_cached`]; without `with_main` only the programs of the separate pieces, for a sheet that has nothing else to cut.
+pub(crate) fn generate_some(
+    data: &ProjectData,
+    units: Units,
+    cache: &crate::toolpath::Cache,
+    cancel: &crate::toolpath::Cancel,
+    with_main: bool,
+) -> Result<Vec<PartOutput>, crate::toolpath::GenError> {
     // an inlay on a repeated Part or live array has no one placement: refused before anything is expanded
     if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() {
         return Err(crate::toolpath::GenError::failed(
@@ -170,20 +181,24 @@ pub fn generate_parts_cached(
     }
     let (main, pieces) = split_for_generation(data)?;
     let ids: Vec<usize> = pieces.iter().map(|p| p.op_index).collect();
-    let mut out_main = crate::toolpath::generate_cached(&main, units, cache, cancel)?;
-    // the plugs that have a piece are not in this part; drop the "no shapes" notes about them
-    out_main.notes.retain(|n| {
-        !(n.code == crate::toolpath::NoteCode::NoShapes && n.op.is_some_and(|k| ids.contains(&k)))
-    });
     // the summary reads the whole program again: it looks at the cancellation as it goes
     let stop = || cancel.is_cancelled();
-    if !crate::summary::add_header_until(&mut out_main, &main, units, false, &stop) {
-        return Err(crate::toolpath::GenError::Cancelled);
+    let mut parts = Vec::with_capacity(pieces.len() + 1);
+    if with_main {
+        let mut out_main = crate::toolpath::generate_cached(&main, units, cache, cancel)?;
+        // the plugs that have a piece are not in this part; drop the "no shapes" notes about them
+        out_main.notes.retain(|n| {
+            !(n.code == crate::toolpath::NoteCode::NoShapes
+                && n.op.is_some_and(|k| ids.contains(&k)))
+        });
+        if !crate::summary::add_header_until(&mut out_main, &main, units, false, &stop) {
+            return Err(crate::toolpath::GenError::Cancelled);
+        }
+        parts.push(PartOutput {
+            piece: None,
+            out: out_main,
+        });
     }
-    let mut parts = vec![PartOutput {
-        piece: None,
-        out: out_main,
-    }];
     for pj in pieces {
         if cancel.is_cancelled() {
             return Err(crate::toolpath::GenError::Cancelled);

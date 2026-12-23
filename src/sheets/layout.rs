@@ -1,7 +1,7 @@
 //! Where the sheets lie: room for a new one, and keeping them apart when one grows or goes. Sheets are never dragged by hand.
 //!
 //! What moves with a sheet are [`Parcels`]: the drawn things that lie on it, each with what must stay with it (the originals of one live
-//! array, a linked offset and its source, a plug and its blank). Everything moves by whole millimetres, so what is cut does not change.
+//! array, the letters of a text, a linked offset and its source, a plug and its blank). Everything moves by whole millimetres, so what is cut does not change.
 //! The copies of a live array follow their originals: when those are on another sheet, the copies stay behind (`Effects` says so).
 use std::collections::HashMap;
 
@@ -154,39 +154,44 @@ impl Parcels {
             tie(&mut root, shapes.chain(placed));
         }
         for (k, o) in d.ops.iter().enumerate().filter(|(_, o)| is_piece_op(o)) {
-            let plugs = (d.loops.iter().enumerate())
-                .filter(|(_, l)| l.uses_operation(o.id))
+            let holding = parts::holding(d, |l| d.op_cuts(o, l));
+            let loose = (d.loops.iter().enumerate())
+                .filter(|(_, l)| d.op_cuts(o, l))
                 .map(|(i, _)| i);
+            let placed = (d.instances.iter().enumerate())
+                .filter(|(_, i)| holding.contains(&i.part))
+                .map(|(i, _)| at.instances + i);
+            let plugs = loose.chain(placed);
             tie(&mut root, plugs.chain([at.blanks + k]));
         }
-        if d.groups.iter().any(|g| g.linked.is_some()) {
-            let by_id: HashMap<ObjectId, usize> =
-                d.loops.iter().enumerate().map(|(i, l)| (l.id, i)).collect();
-            for g in &d.groups {
-                let Some(f) = &g.linked else { continue };
-                let sources: Vec<ObjectId> = match f {
-                    // a plug beside its pocket keeps its distance as a setting, which `shift` corrects; one on a blank goes with that
-                    Feature::InlayPlug { .. } => vec![],
-                    // a motif may be drawn anywhere: only its own outlines stay together
-                    Feature::Tile { fill } => {
-                        if let Pattern::Custom { shapes, .. } = &fill.pattern {
-                            tie(
-                                &mut root,
-                                shapes.iter().filter_map(|s| by_id.get(s).copied()),
-                            );
-                        }
-                        std::iter::once(fill.boundary)
-                            .chain(fill.keep_outs.iter().copied())
-                            .collect()
+        let by_id: HashMap<ObjectId, usize> =
+            d.loops.iter().enumerate().map(|(i, l)| (l.id, i)).collect();
+        for g in (d.groups.iter()).filter(|g| g.linked.is_some() || g.text.is_some()) {
+            let sources: Vec<ObjectId> = match &g.linked {
+                // the letters of a text; a plug beside its pocket keeps its distance as a setting, which `shift` corrects, and one on
+                // a blank goes with that
+                None | Some(Feature::InlayPlug { .. }) => vec![],
+                // a motif may be drawn anywhere: only its own outlines stay together
+                Some(Feature::Tile { fill }) => {
+                    if let Pattern::Custom { shapes, .. } = &fill.pattern {
+                        tie(
+                            &mut root,
+                            shapes.iter().filter_map(|s| by_id.get(s).copied()),
+                        );
                     }
-                    Feature::Offset { .. } | Feature::Fillet { .. } => f.sources().collect(),
-                };
-                let made = (d.loops.iter().enumerate())
-                    .filter(|(_, l)| l.grp == Some(g.id))
-                    .map(|(i, _)| i);
-                let sources = sources.iter().filter_map(|s| by_id.get(s).copied());
-                tie(&mut root, made.chain(sources));
-            }
+                    std::iter::once(fill.boundary)
+                        .chain(fill.keep_outs.iter().copied())
+                        .collect()
+                }
+                Some(f @ (Feature::Offset { .. } | Feature::Fillet { .. })) => {
+                    f.sources().collect()
+                }
+            };
+            let made = (d.loops.iter().enumerate())
+                .filter(|(_, l)| l.grp == Some(g.id))
+                .map(|(i, _)| i);
+            let sources = sources.iter().filter_map(|s| by_id.get(s).copied());
+            tie(&mut root, made.chain(sources));
         }
         let mut boxes: Vec<Option<Box4>> = (d.loops.iter().map(shapes::bbox))
             .chain(d.instances.iter().map(|i| parts::part_bbox(d, i)))

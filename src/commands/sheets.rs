@@ -10,7 +10,10 @@ use crate::document::Document;
 use crate::i18n::tr;
 use crate::ids::{self, ObjectId};
 use crate::model::{Clamp, ProjectData, Sheet, Stock};
+use crate::opkind::OpKind;
+use crate::pieces::is_piece_op;
 use crate::selection::Selection;
+use crate::shapes::linked::Feature;
 use crate::sheets::effects::Standings;
 use crate::sheets::{all, check, index_of, layout, Effects, Places, SheetError};
 use crate::{expand, parts, shapes};
@@ -24,6 +27,9 @@ pub struct NewSheet {
     pub copies: Selection,
     /// Copies of a live array on the duplicated sheet that the new one is without, because the array also reaches beyond that sheet.
     pub left_out: usize,
+    /// The shapes and groups of an inlay on the duplicated sheet, which have no copy: its plug follows one pocket, or lies on the one
+    /// blank it has.
+    pub inlays: Selection,
 }
 
 /// Turns a command that can be refused inside its step into one that is refused without a step: `f` leaves the project alone when it
@@ -88,6 +94,7 @@ pub fn add(doc: &mut Document, like: ObjectId) -> Result<Outcome<NewSheet>, Edit
             effects: was.effects(&Standings::of(d), Some),
             copies: Selection::new(),
             left_out: 0,
+            inlays: Selection::new(),
         })
     })
 }
@@ -99,8 +106,48 @@ fn originals(d: &ProjectData, a: i64) -> impl Iterator<Item = ObjectId> + '_ {
     shapes.map(|l| l.id).chain(groups.map(|i| i.id))
 }
 
-/// What lies on sheet `k`: its shapes and placed groups, the live arrays that lie on it whole, and how many copies of other arrays do.
-fn content(d: &ProjectData, k: usize) -> (Selection, Vec<i64>, usize) {
+/// The shapes and placed groups that cannot be copied with their operations: those of a linked inlay, of a plug on a blank, and groups
+/// with an inlay inside (`parts::inlay_conflicts`).
+fn one_of_a_kind(d: &ProjectData) -> Selection {
+    let mut out = Selection::new();
+    for g in &d.groups {
+        if let Some(Feature::InlayPlug { sources, .. }) = &g.linked {
+            out.extend(sources);
+            out.extend(
+                (d.loops.iter())
+                    .filter(|l| l.grp == Some(g.id))
+                    .map(|l| l.id),
+            );
+        }
+    }
+    for o in d.ops.iter().filter(|o| is_piece_op(o)) {
+        out.extend((d.loops.iter()).filter(|l| d.op_cuts(o, l)).map(|l| l.id));
+    }
+    let inlays: Vec<_> = (d.ops.iter())
+        .filter(|o| matches!(o.p.kind, OpKind::Inlay | OpKind::Plug))
+        .collect();
+    let holding = parts::holding(d, |l| inlays.iter().any(|o| d.op_cuts(o, l)));
+    out.extend(
+        (d.instances.iter())
+            .filter(|i| holding.contains(&i.part))
+            .map(|i| i.id),
+    );
+    out
+}
+
+/// What is copied of sheet `k`.
+struct Content {
+    /// Its shapes and placed groups.
+    things: Selection,
+    /// The live arrays that lie on it whole.
+    arrays: Vec<i64>,
+    /// How many copies of other arrays lie on it.
+    left_out: usize,
+    /// What lies on it and is [`one_of_a_kind`].
+    inlays: Selection,
+}
+
+fn content(d: &ProjectData, k: usize) -> Content {
     let places = Places::new(d);
     let here = |b: Option<[f64; 4]>| b.and_then(|b| places.of(b)) == Some(k);
     let mut things: Selection = (d.loops.iter())
@@ -120,19 +167,27 @@ fn content(d: &ProjectData, k: usize) -> (Selection, Vec<i64>, usize) {
             None => {}
         }
     }
+    let single = one_of_a_kind(d);
+    let inlays: Selection = things.intersection(&single).copied().collect();
+    things.retain(|id| !inlays.contains(id));
     let beyond: HashSet<i64> = copies.iter().filter(|c| !c.1).map(|c| c.0).collect();
-    let whole: Vec<i64> = (d.arrays.iter().map(|a| a.id))
+    let arrays: Vec<i64> = (d.arrays.iter().map(|a| a.id))
         .filter(|a| !beyond.contains(a) && originals(d, *a).all(|id| things.contains(&id)))
         .collect();
     let left_out = (copies.iter())
-        .filter(|(a, on)| *on && !whole.contains(a))
+        .filter(|(a, on)| *on && !arrays.contains(a))
         .count();
-    (things, whole, left_out)
+    Content {
+        things,
+        arrays,
+        left_out,
+        inlays,
+    }
 }
 
 /// Adds a copy of sheet `id` with copies of everything on it. The copy of a group is linked to the same definition, so a change to one
 /// is a change to both; a live array that lies on the sheet whole is copied as one. The copies become the selection. The relief stays
-/// where it is: a project has one.
+/// where it is: a project has one. So does an inlay ([`NewSheet::inlays`]).
 pub fn duplicate(doc: &mut Document, id: ObjectId) -> Result<Outcome<NewSheet>, EditError> {
     // refused before the step: this one also sets the selection
     index(doc.data(), id)
@@ -162,7 +217,12 @@ fn copy_sheet(d: &mut ProjectData, id: ObjectId) -> Result<NewSheet, SheetError>
     let from = (all(d).get(k))
         .map(|s| [s.x, s.y])
         .ok_or(SheetError::Missing)?;
-    let (things, arrays, left_out) = content(d, k);
+    let Content {
+        things,
+        arrays,
+        left_out,
+        inlays,
+    } = content(d, k);
     let id = push(d, k, at, own)?;
     let made = copy_things(d, &things);
     for a in arrays {
@@ -199,6 +259,7 @@ fn copy_sheet(d: &mut ProjectData, id: ObjectId) -> Result<NewSheet, SheetError>
         effects: was.effects(&Standings::of(d), Some),
         copies,
         left_out,
+        inlays,
     })
 }
 

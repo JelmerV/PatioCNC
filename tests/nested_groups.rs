@@ -276,7 +276,7 @@ fn only_nested_groups_are_written_in_format_4() {
         |f: &ProjectFile| -> Value { serde_json::from_str(&save_project(f).unwrap()).unwrap() };
     assert_eq!(value(&f)["v"], json!(4), "also without `project_for_save`");
     assert_eq!(project_for_save(&f, "x").v, 4);
-    for version in [0, 1, 2, 3, 5] {
+    for version in [0, 1, 2, 3, 6] {
         let mut v = value(&f);
         v["v"] = json!(version);
         let e = load_project(&v.to_string()).unwrap_err();

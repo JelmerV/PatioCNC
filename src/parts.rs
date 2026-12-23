@@ -436,6 +436,25 @@ pub fn repair_refs(d: &mut ProjectData, ops: &[OperationId]) {
     cleanup_orphans(d);
 }
 
+/// The groups that hold a shape for which `f` is true, themselves or in a group inside them.
+pub(crate) fn holding(d: &ProjectData, f: impl Fn(&LoopData) -> bool) -> HashSet<ObjectId> {
+    let mut out: HashSet<ObjectId> = (d.parts.iter())
+        .filter(|p| p.loops.iter().any(&f))
+        .map(|p| p.id)
+        .collect();
+    // from the inside outwards, until a round finds no more
+    let mut before = 0;
+    while !out.is_empty() && out.len() != before {
+        before = out.len();
+        let more: Vec<ObjectId> = (d.parts.iter())
+            .filter(|p| p.children.iter().any(|c| out.contains(&c.part)))
+            .map(|p| p.id)
+            .collect();
+        out.extend(more);
+    }
+    out
+}
+
 /// The inlay operations that cannot be cut because their shapes are repeated: an Inlay pocket or plug on a shape of a Part with
 /// more than one instance that is cut, or on an original of a live array with more than one cell. A plug is made for one placement
 /// of the pocket, so the copies must be made shapes of their own first. One note per operation, naming it and the Part or array.

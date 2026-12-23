@@ -41,7 +41,7 @@ which is the model for [nesting](#6-nesting-over-sheets).
 - **Settings of an operation per sheet.** *Cut through* already follows each sheet's thickness. For another depth or feed, use another operation.
 - **Two sheets on the table at once** (a program over G54 and G55). Each sheet is mounted in turn and is a program of its own.
 - **Both sides of a sheet.** Stays with [double-sided work](product.md#deferred-interaction-and-design-ideas); a sheet leaves room for it.
-- Irregular offcuts, a stock inventory, costs, common-line cutting, "cut this sheet 5 times", reordering sheets.
+- Irregular offcuts ([a separate proposal](sheet-outlines.md)), a stock inventory, costs, common-line cutting, "cut this sheet 5 times", reordering sheets.
 - A second relief model: the project keeps one, cut on the sheet it lies on.
 
 ## How it works for the user

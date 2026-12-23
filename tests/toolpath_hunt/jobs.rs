@@ -6,6 +6,7 @@ use patiocnc_core::model::{
     Clamp, CustomFeeds, GridArray, Hatch, Layer, LoopData, Machine, OpParams, Operation,
     PartInstance, ProjectData, Relief, Tool, Units,
 };
+use patiocnc_core::modes::CutDir;
 use patiocnc_core::opkind::OpKind as K;
 use patiocnc_core::post::{Dialect, PropValue};
 use patiocnc_core::{arrays, ids, parts, shapes};
@@ -382,7 +383,7 @@ fn params(r: &mut Rng, kind: K, t: f64) -> OpParams {
     let flats = ["f6", "f635", "f3175", "f3", "f2", "f8"];
     let mut p = shapes::default_op_params("f6");
     p.kind = kind;
-    p.dir = r.pick(&["climb", "conventional"]).into();
+    p.dir = r.pick(&CutDir::ALL.map(CutDir::wire)).into();
     p.ramp = r.chance(0.6);
     p.tabs = false;
     p.tool = match kind {

@@ -77,8 +77,9 @@ impl Verdict {
     }
 }
 
+/// The worst of each kind of event per operation. Faults of the text are told apart by their words, so that one does not hide another.
 #[derive(Default)]
-struct Log(BTreeMap<(What, Option<usize>), Event>);
+struct Log(BTreeMap<(What, Option<usize>, String), Event>);
 impl Log {
     fn add(
         &mut self,
@@ -87,9 +88,13 @@ impl Log {
         line: usize,
         amount: f64,
         at: [f64; 2],
-        text: impl FnOnce() -> String,
+        text: impl Fn() -> String,
     ) {
-        match self.0.get_mut(&(what, op)) {
+        let words = match what {
+            What::Fault => super::slug(&text()),
+            _ => String::new(),
+        };
+        match self.0.get_mut(&(what, op, words.clone())) {
             Some(e) => {
                 e.count += 1;
                 if amount > e.amount {
@@ -100,7 +105,7 @@ impl Log {
             }
             None => {
                 self.0.insert(
-                    (what, op),
+                    (what, op, words),
                     Event {
                         what,
                         op,
@@ -193,6 +198,18 @@ fn tabs(g: &Grid, m: &Material, t: &Tabs, op: usize, log: &mut Log) {
     });
     let long = |c: &Vec<usize>| c.len() as f64 * g.cell;
     let stands: f64 = up.iter().map(long).filter(|l| *l >= 0.3 * t.width).sum();
+    // the tabs may take a part of the path, not most of it: then a pass is missing
+    let path = (0..g.regular()).filter(|k| t.path[*k]).count() as f64;
+    let share = up.iter().map(Vec::len).sum::<usize>() as f64 / path.max(1.0);
+    let asked = 2.0 * t.count as f64 * t.width / (path * g.cell).max(1.0);
+    if share > 0.9 && asked < 0.5 {
+        log.add(What::Uncut, Some(op), 0, share, [0.0; 2], || {
+            format!(
+                "{:.0} % of the path stands as high as the tabs",
+                share * 100.0
+            )
+        });
+    }
     let good = (stands / (0.85 * t.width)) as usize;
     if good < t.count {
         let at = up.first().map_or([0.0; 2], |c| g.at(c[0]));

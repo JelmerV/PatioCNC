@@ -163,12 +163,18 @@ fn short_run() {
             seen.insert(key);
         }
     }
-    for (s, what, kind) in known.difference(&seen) {
-        println!("no longer seen, take it out of known.txt: {s} {what} {kind}");
-    }
+    // a line that stays behind would hide the same fault when it comes back
+    let gone: String = known
+        .difference(&seen)
+        .map(|(s, what, kind)| format!("{s} {what} {kind}\n"))
+        .collect();
     assert!(
         fresh.is_empty(),
         "new in the toolpaths (shrink one with SEED=… toolpath_hunt::one_job):\n{fresh}"
+    );
+    assert!(
+        gone.is_empty(),
+        "no longer found, take these out of known.txt:\n{gone}"
     );
 }
 

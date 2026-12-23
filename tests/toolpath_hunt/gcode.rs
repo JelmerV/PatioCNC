@@ -139,6 +139,10 @@ struct Reader {
     lost: [bool; 3],
     /// The stop asked for a touch-off: the tool stands on the stock.
     touched_off: bool,
+    /// The program stood still for a person, or changed the tool itself, since the last move.
+    stopped: bool,
+    /// The work zero in use (G54 is 540), once a line named one.
+    zero: Option<i64>,
 }
 
 /// The number after `key` in `s`.
@@ -156,7 +160,7 @@ impl Reader {
         self.out.faults.push((line, s.into()));
     }
 
-    fn name_tool(&mut self, name: &str) {
+    fn name_tool(&mut self, line: usize, name: &str) {
         let name = name.trim().to_string();
         let k = self
             .out
@@ -167,18 +171,21 @@ impl Reader {
                 self.out.tools.push(name);
                 self.out.tools.len() - 1
             });
+        if self.tool.is_some_and(|t| t != k) && !self.stopped {
+            self.fault(line, "another tool without a stop or an M6 to change it");
+        }
         self.tool = Some(k);
     }
 
     /// The operation and tool a comment names, and what an M0 message asks of the person.
-    fn comment(&mut self, note: &str, stop: bool) {
+    fn comment(&mut self, line: usize, note: &str, stop: bool) {
         let n = note.trim();
         if let Some(r) = n.strip_prefix("Tool: ") {
-            self.name_tool(r);
+            self.name_tool(line, r);
         } else if let Some(r) = n.strip_prefix("Tool ") {
             if let Some((num, name)) = r.split_once(": ") {
                 if num.trim().parse::<u32>().is_ok() {
-                    self.name_tool(name);
+                    self.name_tool(line, name);
                 }
             }
         }
@@ -197,6 +204,9 @@ impl Reader {
             self.rpm = number_after(&low, " at ").unwrap_or(1.0);
         } else if low.contains("stop the spindle") {
             self.rpm = 0.0;
+        }
+        if low.contains("change tool") && self.rpm > 0.0 {
+            self.fault(line, "a person changes the tool with the spindle running");
         }
         if self.out.steps.is_empty() {
             return;
@@ -219,7 +229,8 @@ impl Reader {
         for c in &m {
             match c {
                 0 | 10 => {}
-                30 | 40 => {
+                40 => self.fault(no, "the spindle turns backwards"),
+                30 => {
                     if self.speed <= 0.0 && w.get('S').is_none() {
                         self.fault(no, "the spindle starts without a speed");
                     }
@@ -246,8 +257,18 @@ impl Reader {
             }
         }
         let stop = m.iter().any(|c| matches!(c, 0 | 10));
+        self.stopped |= stop || m.contains(&60);
         for n in &notes {
-            self.comment(n, stop);
+            self.comment(no, n, stop);
+        }
+        for c in g.iter().filter(|c| (540..=599).contains(*c)) {
+            if self.zero.is_some_and(|z| z != *c) && !self.out.steps.is_empty() {
+                self.fault(no, "another work zero in the middle of the program");
+            }
+            self.zero = Some(*c);
+        }
+        if g.contains(&430) && w.get('H').is_none() {
+            self.fault(no, "a length offset without its number");
         }
         g.retain(|c| match c {
             200 | 210 => {
@@ -324,6 +345,7 @@ impl Reader {
                 self.lost = [false; 3];
             }
         }
+        self.stopped &= axes[0].is_none() && axes[1].is_none();
         self.pos = to;
         let (Some(x), Some(y), Some(z)) = (to[0], to[1], to[2]) else {
             return self.fault(no, "sideways while the program never said where Z is");
@@ -424,6 +446,8 @@ pub fn read(lines: &[String]) -> Text {
         finishing: false,
         lost: [false; 3],
         touched_off: false,
+        stopped: false,
+        zero: None,
     };
     for (i, l) in lines.iter().enumerate() {
         // a line number is not a word of the block

@@ -1,26 +1,24 @@
 # What the short run finds on the current generator: seed, what, where  # the finding in docs/engineering/toolpath-hunt.md
-# A line that is no longer seen is printed by the run: take it out.
+# A line that is no longer found fails the run too: take it out, or it hides the fault when that comes back.
 0 Step Outside  # T8
-0 FalseAlarm the_app_says_Overcut  # M1
-1 FalseAlarm the_app_says_Overcut  # M1
 2 Fault sideways_after_a_pause  # T2
 3 Fault sideways_after_a_pause  # T2
 5 Fault sideways_after_a_pause  # T2
 7 Fault sideways_after_a_tool_change  # T2
 8 Uncut Inlay  # W5/W6
 8 Fault sideways_after_a_pause  # T2
+8 Fault cuts_after_a_pause_without_saying_where_in_X_and_Y  # T2
 9 Fault sideways_after_a_pause  # T2
 10 Gouge Relief  # W7
 10 Step Relief  # T1
 10 Uncut Relief  # W17
 10 Missed Gouge  # W7
-15 FalseAlarm the_app_says_Overcut  # M1
 16 Step Online  # T8
 16 Fault sideways_after_a_tool_change  # T2
 17 Fault sideways_after_a_pause  # T2
 18 Fault sideways_after_a_pause  # T2
+18 Fault cuts_after_a_pause_without_saying_where_in_X_and_Y  # T2
 19 Step Inside  # T8
-19 Tab Inside  # T5
 19 Fault sideways_after_a_pause  # T2
 22 Uncut Inlay  # W5/W6
 22 Fault sideways_after_a_pause  # T2

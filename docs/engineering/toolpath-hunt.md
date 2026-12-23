@@ -27,7 +27,7 @@ computer. Nothing was cut on a machine.
 
 `VARIANTS=1` makes the long run also compare millimetres with inches, arcs on with arcs off, and cached with uncached output. What
 the short run still finds is listed per seed in `tests/toolpath_hunt/known.txt` with a number from this page. A new line fails the
-run; a line that is no longer seen is printed, to be taken out.
+run, and so does a line that is no longer found: left in, it would hide the same fault when that comes back.
 
 **Status** below: *fix proposed* = in the second pull request of this hunt, with a regression test; *open* = left alone, because
 an open pull request owns the file or the change is not a plain bug fix; *decided* = a choice that the maintainer has made, for
@@ -55,7 +55,7 @@ the follow-up pull request.
 | T16 | Relief roughing goes down through several layers at once | medium, rare | open |
 | T17 | Corner reliefs are cut at full depth in the finishing pass | medium-high | decided |
 | T18 | The holder is checked against clamps, not against the stock | medium to low | decided |
-| T19 | *Climb* and *Conventional* are swapped in profiles, pockets and chamfers | medium | a choice, not made yet |
+| T19 | *Climb* and *Conventional* are swapped in profiles, pockets and chamfers | medium | decided |
 
 ### T1. A relief's finishing ball goes to full depth in solid wood
 
@@ -181,7 +181,7 @@ the follow-up pull request.
 - **T19.** Found last, while reviewing the follow-up. With *Climb*, the default, a Profile outside goes counter-clockwise round the part, and a Profile inside
   or a Pocket goes clockwise. With a spindle that turns clockwise (M3) that is conventional milling. *Bore* has it right: *Climb* goes counter-clockwise
   in a hole. Seen in the G-code of a plain rectangle. Correcting it turns nearly every existing program round, and climb milling pulls a light machine
-  into the wood, so it is a choice (below). The harness did not look at the direction.
+  into the wood, so it was a choice (below).
 
 ## B. Spoils the work
 
@@ -236,14 +236,13 @@ They go into one follow-up pull request.
 11. **T17, corner reliefs with a finishing pass.** Let the depth passes open the notches too.
 12. **W15, corner reliefs at sharp points.** Leave them out at very sharp points and say so.
 
-Still to be decided:
-
-- **T19, the cutting direction.** Either swap the two in the generator, so that *Climb* climbs and the paths of existing projects turn round, or swap
-  the stored setting of existing projects as well, so that their paths stay as they are and the name shown becomes the true one.
+13. **T19, the cutting direction.** *Climb* has to climb: swap the direction in the generator, keep *Bore*. Saved settings stay as they are, so the
+    programs of existing projects turn round.
 
 ## What was checked and held
 
-In 1,350 jobs (seeds 0 to 1399, 50 refused by the app), on GRBL, grblHAL, FluidNC, Mach and Marlin:
+In 1,350 jobs (seeds 0 to 1399, 50 refused by the app), on GRBL, grblHAL, FluidNC, Mach and Marlin (all of them cut with *Climb*: the harness then
+wrote *Conventional* with a word the app does not know, so the seeds give other jobs now):
 
 - no rapid through material, no cut below the asked depth, no air cut that touches and no cutting with the spindle off;
 - cached and uncached programs are the same;
@@ -259,6 +258,9 @@ What the same run found: no lift after a stop in 507 (pause) and 146 (tool chang
 - It samples a grid of about 110,000 points with extra points a hair past every drawn line. Smaller errors pass.
 - It judges a relief and a V-carve against its own idea of the ideal surface, within a grid cell.
 - It does not check whether the tool climbs (T19).
+- It judges the program of one file. Output split by operation or by tool is not judged, nor are the check messages of the app except where
+  they concern a cut outside the shape, a loose part or a clamp.
+- Of a post it knows the five it was written for. The TX-35's own post, and posts somebody else wrote, are not judged.
 - It knows nothing of machine dynamics, chip load or how well work is held down.
 - Where shapes overlap along a shared edge it takes that edge for a wall, and reports a gouge that is not there.
 - Jobs the app refuses are not judged.

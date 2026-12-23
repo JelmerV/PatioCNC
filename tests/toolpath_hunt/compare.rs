@@ -2,6 +2,7 @@
 use super::judge::{differ, judge_on, Verdict, What};
 use patiocnc_core::checks::{self, Kind};
 use patiocnc_core::model::{ProjectData, Units};
+use patiocnc_core::modes::CutDir;
 use patiocnc_core::post::PropValue;
 use patiocnc_core::toolpath::{Cache, Cancel, Output};
 use patiocnc_core::{generate, machines, toolpath};
@@ -77,12 +78,12 @@ fn cached(d: &ProjectData, units: Units, fresh: &Output) -> Vec<String> {
         }
     });
     edit(&|e| {
-        e.ops[0].p.dir = if e.ops[0].p.dir == "climb" {
-            "conventional"
-        } else {
-            "climb"
+        e.ops[0].p.dir = match CutDir::of(&e.ops[0].p.dir) {
+            CutDir::Climb => CutDir::Conventional,
+            CutDir::Conventional => CutDir::Climb,
         }
-        .into()
+        .wire()
+        .into();
     });
     edit(&|e| {
         if let Some(l) = e.loops.first_mut().filter(|l| l.native().is_none()) {

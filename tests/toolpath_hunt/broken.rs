@@ -371,10 +371,80 @@ const CASES: &[Case] = &[
             shift(&mut v[k..=k], 'I', 0.4, |_| true);
         },
     },
+    Case {
+        name: "the next tool without a stop",
+        job: two_tools,
+        base: lifted,
+        sees: What::Fault,
+        edit: |v| {
+            let k = nth(v, 0, |l| l.contains("touch off Z0"));
+            v.remove(k);
+        },
+    },
+    Case {
+        name: "a hand on the tool while the spindle turns",
+        job: two_tools,
+        base: lifted,
+        sees: What::Fault,
+        edit: |v| {
+            let k = nth(v, 0, |l| l.contains("touch off Z0"));
+            let g = v[..k].iter().rposition(|l| is(l, "M5")).unwrap_or(k);
+            v.remove(g);
+        },
+    },
+    Case {
+        name: "another work zero half way",
+        job: two_tools,
+        base: lifted,
+        sees: What::Fault,
+        edit: |v| {
+            let k = nth(v, 0, |l| l.contains("touch off Z0"));
+            v.insert(k + 1, "G55".into());
+        },
+    },
+    Case {
+        name: "the spindle the other way round",
+        job: pocket,
+        base: nothing,
+        sees: What::Fault,
+        edit: |v| {
+            for l in v.iter_mut() {
+                *l = l.replace("M3 ", "M4 ");
+            }
+        },
+    },
+    Case {
+        name: "the last pass left out, with tabs",
+        job: part,
+        base: nothing,
+        sees: What::Uncut,
+        edit: |v| {
+            for l in v.iter_mut() {
+                *l = l.replace("Z-12", "Z-10");
+            }
+        },
+    },
 ];
+
+/// Faults of the text with other words stand side by side: a known one in `known.txt` does not hide a new one.
+fn faults_stand_apart() {
+    let d = two_tools();
+    let mut v = lines(&d);
+    lifted(&mut v);
+    let k = nth(&v, 0, |l| l.contains("touch off Z0"));
+    v.insert(k + 1, "G55".into());
+    v.insert(k + 2, "M99".into());
+    let n = judge(&d, &v)
+        .events
+        .iter()
+        .filter(|e| e.what == What::Fault)
+        .count();
+    assert_eq!(n, 2, "{}", v.join("\n"));
+}
 
 /// Good examples are accepted, broken ones are not, and each for the right reason.
 pub fn prove() {
+    faults_stand_apart();
     for c in CASES {
         let d = (c.job)();
         let mut good = lines(&d);

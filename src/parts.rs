@@ -16,10 +16,14 @@ use crate::selection::Selection;
 use crate::shapes::{self, S};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+mod breaking;
 mod exact;
 mod features;
 mod make;
 mod together;
+pub use breaking::break_into_shapes;
+use breaking::set_along;
+pub(crate) use breaking::{break_apart, break_refused};
 #[cfg(test)]
 pub(crate) use exact::exact_work;
 pub(crate) use exact::SEARCH_WORK;
@@ -386,27 +390,6 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
     Some(id)
 }
 
-/// A text that was set along its source as it is in `from` is so along the source in `to`, the same shapes placed somewhere else: the
-/// rounding of a turned outline is no change for the text to follow.
-fn set_along(groups: &mut [ShapeGroup], from: &PartDef, to: &[LoopData]) {
-    let path = |loops: &[LoopData], g: &[ShapeGroup], id| crate::text::shape_path(loops, g, id);
-    for k in 0..groups.len() {
-        let was = from.groups[k].text.as_ref();
-        let Some(source) = was.and_then(|t| t.path_src) else {
-            continue;
-        };
-        let near = |a: &[f64; 2], b: &[f64; 2]| a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 1e-6);
-        let was = was.map_or(&[][..], |t| &t.path);
-        let fresh = path(&from.loops, &from.groups, source)
-            .is_some_and(|p| p.len() == was.len() && p.iter().zip(was).all(|(a, b)| near(a, b)));
-        if let (true, Some(p)) = (fresh, path(to, &from.groups, source)) {
-            if let Some(t) = &mut groups[k].text {
-                t.path = p;
-            }
-        }
-    }
-}
-
 /// Points what the groups of copied shapes say of shapes at the copies: the sources of linked features, the shape a text follows and
 /// the records of generated sets. So a copy is a feature or a set of its own.
 fn renumber(groups: &mut [ShapeGroup], map: &HashMap<ObjectId, ObjectId>) {
@@ -422,134 +405,6 @@ fn renumber(groups: &mut [ShapeGroup], map: &HashMap<ObjectId, ObjectId>) {
             t.path_src = t.path_src.map(to);
         }
     }
-}
-
-/// Break into shapes: replaces instance `id` with its placed shapes, those of the groups nested in it included, as top-level shapes
-/// of their own (fresh ids), turns the active manual tabs into tabs on them, and copies the groups with fresh ids (a text on a
-/// mirrored instance becomes plain outlines, since its letters read backwards; on an unmirrored one its path moves with it). The
-/// shapes take the instance's place in the cutting order. A nested group that is not cut (`skip`) stays one, placed on its own: a
-/// loose shape cannot be left out of the cut. A linked feature or a generated set goes on following its sources, which come out with
-/// it; one that a turned or mirrored placement leaves with outlines its settings no longer make becomes plain shapes. A Part left
-/// without instances goes. Returns the new shapes' ids; nothing happens when `why::break_shapes` has a reason.
-pub fn break_into_shapes(d: &mut ProjectData, id: ObjectId) -> Vec<ObjectId> {
-    let Some(top) = instance(d, id) else {
-        return vec![];
-    };
-    if shapes::linked::inlay_elsewhere(d, top) {
-        return vec![];
-    }
-    // a hidden or locked group leaves hidden or locked shapes, those of the groups in it included, as Ungroup does
-    let top = PartInstance {
-        skip: false,
-        ..top.clone()
-    };
-    let order = crate::cut_order::Breaking::before(d, id);
-    let levels: Vec<(PartInstance, PartDef, Option<usize>)> = Defs::new(d)
-        .levels(&top)
-        .into_iter()
-        .map(|l| (l.place.into_owned(), l.part.clone(), l.parent))
-        .collect();
-    let mut made: HashMap<(usize, usize), ObjectId> = HashMap::new();
-    let mut out = Vec::new();
-    // for each level inside a group that is kept, that group's new instance
-    let mut kept: Vec<Option<ObjectId>> = Vec::with_capacity(levels.len());
-    for (k, (inst, part, parent)) in levels.iter().enumerate() {
-        let mut keep = parent.and_then(|p| kept[p]);
-        if keep.is_none() && inst.skip {
-            d.instances.push(PartInstance {
-                id: ObjectId::NONE,
-                ..inst.clone()
-            });
-            let n = crate::ids::fresh(d);
-            if let Some(i) = d.instances.last_mut() {
-                i.id = n;
-            }
-            keep = Some(n);
-        }
-        kept.push(keep);
-        if let Some(n) = keep {
-            made.extend((0..part.loops.len()).map(|i| ((k, i), n)));
-            continue;
-        }
-        let new = break_level(d, inst, part);
-        made.extend(new.iter().enumerate().map(|(i, n)| ((k, i), *n)));
-        out.extend(new);
-    }
-    d.instances.retain(|i| i.id != id);
-    cleanup_orphans(d);
-    crate::arrays::prune(d);
-    if let Some(order) = order {
-        order.apply(d, &made);
-    }
-    out
-}
-
-/// The Part's own shapes as `inst` places them, added to the drawing with its groups and active tabs. Returns their ids, in order.
-fn break_level(d: &mut ProjectData, inst: &PartInstance, part: &PartDef) -> Vec<ObjectId> {
-    let mut gmap: HashMap<i64, i64> = HashMap::new();
-    let mut groups = part.groups.clone();
-    let linked = groups.iter().any(|g| g.linked.is_some());
-    let mut broken = HashSet::new();
-    let placed: Vec<_> = part.loops.iter().map(|l| shape_world(inst, l)).collect();
-    if linked {
-        shapes::linked::carry(&mut groups, &d.ops, inst, true, &part.loops, &placed);
-        let there = shapes::linked::view(d, &part.loops, &part.groups);
-        let frame = shapes::linked::Frame::Group(Some(inst.clone()));
-        broken = shapes::linked::invalid_in(&there, &frame);
-    }
-    for mut g in groups {
-        let nid = d.groups.iter().map(|x| x.id).max().unwrap_or(0) + 1;
-        gmap.insert(g.id, nid);
-        g.id = nid;
-        g.locked = false;
-        if inst.mirror {
-            g.text = None;
-        } else if let Some(t) = g.text.as_mut() {
-            for q in t.path.iter_mut() {
-                *q = to_world(inst, *q);
-            }
-        }
-        d.groups.push(g);
-    }
-    let first = d.groups.len() - part.groups.len();
-    set_along(&mut d.groups[first..], part, &placed);
-    let mut gc = shapes::GroupCopies::new(&d.loops);
-    let mut map: HashMap<ObjectId, ObjectId> = HashMap::new();
-    let mut out = Vec::with_capacity(part.loops.len());
-    for (pl, mut l) in part.loops.iter().zip(placed) {
-        gc.apply(&mut l);
-        l.grp = pl.grp.and_then(|g| gmap.get(&g).copied());
-        l.hide |= inst.hide;
-        l.lock |= inst.lock;
-        d.loops.push(l);
-        let n = crate::ids::fresh(d);
-        if let Some(l) = d.loops.last_mut() {
-            l.id = n;
-        }
-        map.insert(pl.id, n);
-        out.push(n);
-    }
-    let made: HashSet<i64> = gmap.values().copied().collect();
-    renumber(&mut d.groups[first..], &map);
-    if linked {
-        let broken = broken.iter().filter_map(|g| gmap.get(g).copied());
-        shapes::linked::unlink_moved(d, &made, &broken.collect());
-    }
-    for o in d.ops.iter_mut() {
-        if !o.p.tabs {
-            continue;
-        }
-        let Some(v) = o.p.tab_pts.as_mut() else {
-            continue;
-        };
-        for t in part.tabs.iter().filter(|t| t.op == o.id) {
-            let Some(&s) = map.get(&t.s) else { continue };
-            if let Some(a) = shapes::tab_anchor(&d.loops, s, to_world(inst, [t.x, t.y])) {
-                v.push(a);
-            }
-        }
-    }
-    out
 }
 
 /// Removes the Parts the drawing does not use: no instance places them, nor a Part that one places.

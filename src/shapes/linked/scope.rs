@@ -137,8 +137,6 @@ fn placements(d: &ProjectData, wanted: &HashSet<ObjectId>) -> HashMap<ObjectId, 
                 Some(was) => {
                     if was.cut == 0 && cut == 1 {
                         was.at = at;
-                    } else if cut == 1 {
-                        was.at.arr = was.at.arr.or(at.arr);
                     }
                     was.cut += cut;
                 }
@@ -148,7 +146,7 @@ fn placements(d: &ProjectData, wanted: &HashSet<ObjectId>) -> HashMap<ObjectId, 
     out
 }
 
-fn has_inlay(p: &PartDef) -> bool {
+pub(crate) fn has_inlay(p: &PartDef) -> bool {
     p.groups
         .iter()
         .any(|g| matches!(g.linked, Some(Feature::InlayPlug { .. })))
@@ -191,6 +189,27 @@ pub(crate) fn refresh_with(d: &mut ProjectData, memo: &mut Memo) {
         let frame = Frame::Group(places.remove(&id).map(|p| p.at));
         swap(d, k);
         passes(d, id, &frame, memo);
+        swap(d, k);
+    }
+}
+
+/// Runs `f` on the drawing and on every group's definition with a feature `which` accepts, in the drawing's place.
+pub(super) fn each_with(
+    d: &mut ProjectData,
+    which: impl Fn(&Feature) -> bool,
+    mut f: impl FnMut(&mut ProjectData),
+) {
+    let holds =
+        |groups: &[ShapeGroup]| groups.iter().any(|g| g.linked.as_ref().is_some_and(&which));
+    if holds(&d.groups) {
+        f(d);
+    }
+    for k in (0..d.parts.len())
+        .filter(|&k| holds(&d.parts[k].groups))
+        .collect::<Vec<_>>()
+    {
+        swap(d, k);
+        f(d);
         swap(d, k);
     }
 }
@@ -328,110 +347,194 @@ pub(crate) fn carry(
     }
 }
 
-/// Unlinks the features among the groups `made` of the drawing, just taken out of a group, whose outlines are no longer what their
-/// settings make: they keep the outlines they have, and what they were made from no longer changes them. Those in `broken` were out of
-/// date before and stay as they are. So does a plug its pocket would cut by its layer without the link; it is made again.
-pub(crate) fn unlink_moved(d: &mut ProjectData, made: &HashSet<i64>, broken: &HashSet<i64>) {
+/// How far (1/1000 mm) a point of a placed outline may be from where the drawing makes it and still be in the same place: a turned
+/// group's outlines went through its own grid, so they are some steps of it off.
+const SAME_PLACE: i64 = 5;
+
+/// Makes the features of `groups`, whose outlines are among `shapes` and just came out of a group, right for the drawing. Outlines in
+/// the same place as those the settings make there become those, point for point and in the order they had, so tabs and start points
+/// stay. The other features lose their link, and are returned: name, and whether it is an inlay. Those in `broken` were out of date
+/// before and stay as they are.
+pub(crate) fn settle(
+    d: &ProjectData,
+    shapes: &mut Vec<LoopData>,
+    groups: &mut Vec<ShapeGroup>,
+    broken: &HashSet<i64>,
+) -> Vec<(String, bool)> {
+    let mut v = view(d, shapes, groups);
+    let mut lost = vec![];
+    let mut tried = HashSet::new();
+    // each round puts right or unlinks at least one, the first in the order they follow each other
     loop {
-        let moved: HashSet<i64> = (invalid_in(d, &Frame::Drawing).into_iter())
-            .filter(|g| made.contains(g) && !broken.contains(g))
-            .collect();
-        if moved.is_empty() {
-            return;
-        }
-        let links = links(d);
-        let owners = owners(d, &links);
-        // one that follows another of them may be right once that one has outlines of its own
-        let first = |f: &Feature| {
-            !(f.sources().filter_map(|s| owners.get(&s))).any(|by| moved.contains(by))
+        let links = links(&v);
+        let owners = owners(&v, &links);
+        let invalid = scan(&v, &Frame::Drawing, &links, &owners);
+        let (ready, _) = super::ordered(&links, &owners);
+        let Some((id, f)) =
+            (ready.into_iter()).find(|(id, _)| invalid.contains(id) && !broken.contains(id))
+        else {
+            break;
         };
-        let layered = |id: i64, f: &Feature| match f {
-            Feature::InlayPlug { pocket, .. } => (d.ops.iter())
-                .find(|o| o.id == *pocket)
-                .is_some_and(|o| members(d, id).any(|l| o.p.layers.contains(&d.layer_of(l)))),
-            _ => false,
+        let upstream = (f.sources().filter_map(|s| owners.get(&s))).any(|by| broken.contains(by));
+        let made = match upstream || super::numbered(&links, &owners, *id) {
+            true => None,
+            false => f.contours(&v).ok(),
         };
-        let go: HashSet<i64> = (links.iter())
-            .filter(|(id, f)| moved.contains(id) && first(f) && !layered(*id, f))
-            .map(|(id, _)| *id)
-            .collect();
-        if go.is_empty() {
-            return;
+        if tried.insert(*id) && made.is_some_and(|made| replace_near(&mut v, *id, made)) {
+            continue;
         }
-        for g in d.groups.iter_mut().filter(|g| go.contains(&g.id)) {
-            g.linked = None;
-        }
+        let Some(g) = v.groups.iter_mut().find(|g| g.id == *id) else {
+            break;
+        };
+        g.linked = None;
+        lost.push((g.name.clone(), matches!(f, Feature::InlayPlug { .. })));
     }
+    std::mem::swap(shapes, &mut v.loops);
+    std::mem::swap(groups, &mut v.groups);
+    lost
 }
 
-/// Whether a linked inlay in one of the definitions instance `top` places is also cut somewhere else: the definition through another
-/// instance, or its pocket on shapes outside it. Its plug can follow one pocket only.
+/// Gives the outlines of group `id` the points of `made` when each is in the same place as one of those. False, with nothing changed,
+/// when not.
+fn replace_near(d: &mut ProjectData, id: i64, mut made: Vec<Path>) -> bool {
+    let mut new = vec![];
+    for (k, l) in (d.loops.iter().enumerate()).filter(|(_, l)| l.grp == Some(id)) {
+        let own = l.path();
+        let Some((at, turn)) =
+            (made.iter().enumerate()).find_map(|(at, p)| Some((at, turn_of(&own, p, SAME_PLACE)?)))
+        else {
+            return false;
+        };
+        let mut p = made.swap_remove(at);
+        p.rotate_left(turn);
+        new.push((k, p));
+    }
+    if !made.is_empty() {
+        return false;
+    }
+    for (k, p) in new {
+        d.loops[k].pts = p.into_iter().flatten().collect();
+    }
+    true
+}
+
+/// The place in the closed outline `b` where `a` starts, when they have the same points, each within `off`.
+pub(super) fn turn_of(a: &[[i64; 2]], b: &[[i64; 2]], off: i64) -> Option<usize> {
+    let near =
+        |p: &[i64; 2], q: &[i64; 2]| (p[0] - q[0]).abs() <= off && (p[1] - q[1]).abs() <= off;
+    if a.len() != b.len() {
+        return None;
+    }
+    (0..b.len()).find(|&k| (a.iter().zip(b[k..].iter().chain(&b[..k]))).all(|(p, q)| near(p, q)))
+}
+
+/// Whether a linked inlay that comes out when instance `top` is broken up is also cut somewhere else: the definition through another
+/// instance, or its pocket on shapes outside it, those of the other groups in `top` included. Its plug can follow one pocket only.
 pub(crate) fn inlay_elsewhere(d: &ProjectData, top: &PartInstance) -> bool {
     if !d.parts.iter().any(has_inlay) {
         return false;
     }
-    let others: HashSet<ObjectId> = crate::nesting::placed_counts(d, |i| !i.skip && i.id != top.id)
-        .into_keys()
+    let mut cut: HashSet<ObjectId> =
+        crate::nesting::placed_counts(d, |i| !i.skip && i.id != top.id)
+            .into_keys()
+            .collect();
+    let top = PartInstance {
+        skip: false,
+        ..top.clone()
+    };
+    // a group in it that is not cut stays a group
+    let levels: Vec<&PartDef> = (Defs::new(d).levels(&top).iter())
+        .filter(|l| !l.place.skip)
+        .map(|l| l.part)
         .collect();
-    let defs = Defs::new(d);
-    let levels = defs.levels(top);
-    let mut seen = HashSet::new();
-    (levels.iter()).any(|level| {
-        let part = level.part;
-        let mut pockets = d.ops.iter().filter(|o| {
-            (part.groups.iter()).any(
-                |g| matches!(&g.linked, Some(Feature::InlayPlug { pocket, .. }) if *pocket == o.id),
-            )
-        });
-        has_inlay(part)
-            && (!seen.insert(part.id)
-                || others.contains(&part.id)
-                || pockets.any(|o| cuts_outside(d, &others, part, o)))
-    })
+    if levels.iter().any(|p| has_inlay(p) && !cut.insert(p.id)) {
+        return true;
+    }
+    cut.extend(levels.iter().map(|p| p.id));
+    (levels.iter())
+        .any(|part| pockets(d, &part.groups).any(|o| cuts_outside(d, &cut, Some(part), o)))
 }
 
-/// Whether operation `o` cuts a shape on the drawing, or in one of the definitions `cut` other than `part`.
-fn cuts_outside(d: &ProjectData, cut: &HashSet<ObjectId>, part: &PartDef, o: &Operation) -> bool {
-    let parts = (d.parts.iter()).filter(|p| p.id != part.id && cut.contains(&p.id));
-    (d.loops.iter())
+/// The pocket operations of the linked inlays among `groups`.
+fn pockets<'a>(
+    d: &'a ProjectData,
+    groups: &'a [ShapeGroup],
+) -> impl Iterator<Item = &'a Operation> {
+    (groups.iter())
+        .filter_map(|g| match &g.linked {
+            Some(Feature::InlayPlug { pocket, .. }) => Some(*pocket),
+            _ => None,
+        })
+        .filter_map(|pocket| d.ops.iter().find(|o| o.id == pocket))
+}
+
+/// Whether operation `o` cuts a shape on the drawing (unless `part` is none: the drawing itself) or in one of the definitions `cut`,
+/// other than in `part`.
+fn cuts_outside(
+    d: &ProjectData,
+    cut: &HashSet<ObjectId>,
+    part: Option<&PartDef>,
+    o: &Operation,
+) -> bool {
+    let own = part.map(|p| p.id);
+    let drawing = part.map_or(&[][..], |_| &d.loops);
+    let parts = (d.parts.iter()).filter(|p| Some(p.id) != own && cut.contains(&p.id));
+    (drawing.iter())
         .chain(parts.flat_map(|p| &p.loops))
         .any(|l| d.op_cuts(o, l))
 }
 
 /// Refuse generation if nested groups cannot be expanded (`nesting::check`: they would be left out), or an assigned feature, on
-/// the drawing or in a group that is cut, depends on invalid or outdated outlines. An inlay in a group is refused when it is cut
-/// in more than one place, or when its pocket also cuts shapes the plug does not follow.
+/// the drawing or in a group that is cut, depends on invalid or outdated outlines. An inlay is refused when its pocket is cut
+/// anywhere its plug does not follow: a group with it that is cut in more than one place, a shape outside the drawing or group it is
+/// in, or a second linked plug of the same pocket. So a linked pocket that is cut has one plug, which fits it.
 pub fn check_cutting(d: &ProjectData) -> Result<(), String> {
     crate::nesting::check(d).map_err(|e| e.to_string())?;
+    if !super::any(d) {
+        return Ok(());
+    }
+    let cut = crate::parts::cut_parts(d);
+    check_pockets(d, &d.groups, None, &cut)?;
     check_scope(d, &Frame::Drawing)?;
     let held: Vec<&PartDef> = (d.parts.iter()).filter(|p| has_linked(&p.groups)).collect();
     let mut places = placements(d, &held.iter().map(|p| p.id).collect());
-    let cut = match held.is_empty() {
-        true => HashSet::new(),
-        false => crate::parts::cut_parts(d),
-    };
     for part in held {
         let Some(placed) = places.remove(&part.id).filter(|p| p.cut > 0) else {
             continue;
         };
-        for (g, f) in (part.groups.iter()).filter_map(|g| Some((g, g.linked.as_ref()?))) {
-            let Feature::InlayPlug { pocket, .. } = f else {
-                continue;
-            };
-            let Some(op) = d.ops.iter().find(|o| o.id == *pocket) else {
-                continue;
-            };
-            if placed.cut > 1 {
-                return Err(tr(ONE_COPY).into());
-            }
-            if cuts_outside(d, &cut, part, op) {
-                return Err(tr_f("The pocket of linked inlay {name} also cuts shapes outside its group, which its plug does not follow. Give those shapes an operation of their own before generating.", &[("name", &g.name)]));
-            }
+        if placed.cut > 1 && pockets(d, &part.groups).next().is_some() {
+            return Err(tr(ONE_COPY).into());
         }
+        check_pockets(d, &part.groups, Some(part), &cut)?;
         check_scope(
             &view(d, &part.loops, &part.groups),
             &Frame::Group(Some(placed.at)),
         )?;
+    }
+    Ok(())
+}
+
+/// Refuse a linked inlay among `groups`, those of `part` or the drawing's, whose pocket cuts what its plug does not follow.
+fn check_pockets(
+    d: &ProjectData,
+    groups: &[ShapeGroup],
+    part: Option<&PartDef>,
+    cut: &HashSet<ObjectId>,
+) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    for g in groups {
+        let Some(op) = pockets(d, std::slice::from_ref(g)).next() else {
+            continue;
+        };
+        if !seen.insert(op.id) {
+            return Err(tr_f("Linked inlay {name} is the second plug of one pocket. Delete one of the two before generating.", &[("name", &g.name)]));
+        }
+        if cuts_outside(d, cut, part, op) {
+            return Err(match part {
+                Some(_) => tr_f("The pocket of linked inlay {name} also cuts shapes outside its group, which its plug does not follow. Give those shapes an operation of their own before generating.", &[("name", &g.name)]),
+                None => tr_f("The pocket of linked inlay {name} also cuts shapes in a group, which its plug does not follow. Give those shapes an operation of their own before generating.", &[("name", &g.name)]),
+            });
+        }
     }
     Ok(())
 }

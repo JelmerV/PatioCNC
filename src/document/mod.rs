@@ -620,6 +620,14 @@ impl Document {
         }
     }
 
+    /// Adds what the step just made has to say itself to what [`Document::note_followed`] kept.
+    pub(crate) fn add_note(&mut self, note: String) {
+        self.followed = Some(match self.followed.take() {
+            Some(first) => format!("{first}\n{note}"),
+            None => note,
+        });
+    }
+
     /// Names the curved shapes `ids` (those of them that are curves now) as having become polylines when the next step
     /// removes them: for a shape tool whose results, made from them, are polylines (`commands::tools::commit_at`). Call
     /// [`Document::note_consumed_curves`] with the answer once the step is applied.

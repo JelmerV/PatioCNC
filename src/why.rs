@@ -36,13 +36,11 @@ pub fn instances(d: &ProjectData, sel: &Selection) -> Reason {
     (!has_instance(d, sel)).then_some(n_("Select a placed part first"))
 }
 
-/// Break into shapes: placed Parts, none with a linked inlay that is cut somewhere else as well.
+/// Break into shapes: placed Parts, none with a linked inlay whose plug would not go on fitting its pocket.
 pub fn break_shapes(d: &ProjectData, sel: &Selection) -> Reason {
     instances(d, sel).or_else(|| {
         let mut chosen = d.instances.iter().filter(|i| sel.contains(&i.id));
-        chosen
-            .any(|i| crate::shapes::linked::inlay_elsewhere(d, i))
-            .then_some(crate::shapes::linked::ONE_COPY)
+        chosen.find_map(|i| crate::parts::break_refused(d, i))
     })
 }
 

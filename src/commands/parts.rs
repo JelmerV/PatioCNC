@@ -7,7 +7,7 @@ use crate::selection::Selection;
 use super::{run, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
-use crate::i18n::{tr, tr_f};
+use crate::i18n::{tr, tr_f, tr_nf};
 use crate::model::ProjectData;
 use crate::parts;
 
@@ -27,16 +27,32 @@ pub fn make_unique(
     run(doc, Some(tr("Make unique")), |d| parts::make_unique(d, ids))
 }
 
-/// Break into shapes: each instance in `ids` becomes shapes of its own, which are returned.
+/// Break into shapes: each instance in `ids` becomes shapes of its own, which are returned. The linked features that could not stay
+/// linked are named in the document's follow note.
 pub fn break_into_shapes(
     doc: &mut Document,
     ids: &Selection,
 ) -> Result<Outcome<Selection>, EditError> {
-    run(doc, Some(tr("Break into shapes")), |d| {
-        ids.iter()
-            .flat_map(|&i| parts::break_into_shapes(d, i))
-            .collect()
-    })
+    let mut lost = Vec::new();
+    let out = run(doc, Some(tr("Break into shapes")), |d| {
+        let mut made = Selection::new();
+        for &i in ids {
+            let (shapes, names) = parts::break_apart(d, i);
+            made.extend(shapes);
+            lost.extend(names);
+        }
+        made
+    })?;
+    if !lost.is_empty() {
+        let note = tr_nf(
+            lost.len() as u64,
+            "{names} no longer follows its source: a turned or mirrored group was broken into shapes. Undo links it again.",
+            "{names} no longer follow their sources: a turned or mirrored group was broken into shapes. Undo links them again.",
+            &[("names", &lost.join(", "))],
+        );
+        doc.add_note(note);
+    }
+    Ok(out)
 }
 
 /// Skip cutting: the instances `ids` are drawn but not cut (`skip`), or cut again.

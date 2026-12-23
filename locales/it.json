@@ -2311,7 +2311,6 @@
   "The selected box is made again where its plates stand when you press OK: nothing is shown before.": "",
   "The selected corners can no longer be rounded.": "",
   "The selected curves become polylines of their points; Undo brings the curves back": "Le curve selezionate diventano polilinee dei loro punti; Annulla ripristina le curve",
-  "The selected instances become ordinary shapes, no longer linked to their part": "Le istanze selezionate diventano forme normali, non più collegate al loro componente",
   "The selected instances get a copy of their part of their own, so editing it leaves the others alone": "Le istanze selezionate ricevono una copia tutta loro del componente, così modificarla non tocca le altre",
   "The selected nodes are corners already: drag a handle to move it alone": "I nodi selezionati sono già spigoli: trascina una maniglia per muoverla da sola",
   "The selected nodes are smooth already": "I nodi selezionati sono già morbidi",

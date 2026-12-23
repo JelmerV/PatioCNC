@@ -18,8 +18,8 @@ use super::{round_corners_at, CornerKind, LinkedOffset};
 mod scope;
 pub use scope::check_cutting;
 pub(crate) use scope::{
-    carry, inlay_elsewhere, invalid_in, refresh, refresh_with, sets, unlink_moved, view, Frame,
-    ONE_COPY,
+    carry, has_inlay, inlay_elsewhere, invalid_in, refresh, refresh_with, sets, settle, view,
+    Frame, ONE_COPY,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -241,7 +241,7 @@ impl Feature {
     }
 }
 
-fn members(d: &ProjectData, group: i64) -> impl Iterator<Item = &LoopData> {
+fn members(d: &ProjectData, group: i64) -> impl Iterator<Item = &LoopData> + Clone {
     d.loops.iter().filter(move |l| l.grp == Some(group))
 }
 
@@ -359,42 +359,47 @@ pub fn follow_mirror(d: &mut ProjectData, sel: &Selection) {
 
 /// Moves a linked plug between its blank and the main stock, as `put_plug_on_piece` does for an unlinked
 /// plug: off the blank it sits 10 mm to the right of the pocket (and moves with it from then on); onto a blank
-/// it is centred on it. Returns false, changing nothing, when no linked feature holds this pocket and plug.
+/// it is centred on it. In a group this is so in the group's own directions. Returns false, changing nothing, when no
+/// linked feature, on the drawing or in a group, holds this pocket and plug.
 pub(crate) fn move_plug(
     d: &mut ProjectData,
     pocket_id: OperationId,
     plug_id: OperationId,
     piece: &Option<crate::model::PlugPiece>,
 ) -> bool {
-    let Some(index) = d.groups.iter().position(|g| {
-        matches!(&g.linked, Some(Feature::InlayPlug { pocket, plug, .. }) if *pocket == pocket_id && *plug == plug_id)
-    }) else {
-        return false;
-    };
-    let Some(op) = d.ops.iter().position(|o| o.id == plug_id) else {
-        return true;
-    };
-    // the offset from the pocket's centre to the plug's, as the unlinked plug is mirrored and moved by its width + 10 mm
-    let beside = pocket_outlines(d, pocket_id)
-        .ok()
-        .and_then(super::bbox_many)
-        .map_or([0.0, 0.0], |[x0, _, x1, _]| [(x1 - x0) + 10.0, 0.0]);
+    let this = |f: &Feature| matches!(f, Feature::InlayPlug { pocket, plug, .. } if *pocket == pocket_id && *plug == plug_id);
     let on_blank = piece.as_ref().map(|p| {
         let p = p.effective(&d.stock);
         [p.w / 2.0, p.h / 2.0]
     });
-    let moved = match (&d.ops[op].p.piece, piece) {
-        (Some(_), None) => Some(beside),
-        (None, Some(_)) => on_blank,
-        _ => None,
-    };
-    if let (Some(to), Some(Feature::InlayPlug { center_mm, .. })) =
-        (moved, d.groups[index].linked.as_mut())
-    {
-        *center_mm = to;
+    let op = d.ops.iter().position(|o| o.id == plug_id);
+    let was_on_blank = op.is_some_and(|op| d.ops[op].p.piece.is_some());
+    let mut found = false;
+    scope::each_with(d, this, |d| {
+        found = true;
+        let to = match (was_on_blank, on_blank) {
+            // the offset from the pocket's centre to the plug's, as the unlinked plug is mirrored and moved by its width + 10 mm
+            (true, None) => pocket_outlines(d, pocket_id)
+                .ok()
+                .and_then(super::bbox_many)
+                .map_or([0.0, 0.0], |[x0, _, x1, _]| [(x1 - x0) + 10.0, 0.0]),
+            (false, Some(centre)) => centre,
+            _ => return,
+        };
+        if op.is_none() {
+            return;
+        }
+        let features = d.groups.iter_mut().filter_map(|g| g.linked.as_mut());
+        for f in features.filter(|f| this(f)) {
+            if let Feature::InlayPlug { center_mm, .. } = f {
+                *center_mm = to;
+            }
+        }
+    });
+    if let (true, Some(op)) = (found, op) {
+        d.ops[op].p.piece.clone_from(piece);
     }
-    d.ops[op].p.piece.clone_from(piece);
-    true
+    found
 }
 
 /// The outlines linked feature `group` is made from, as it reads them now.
@@ -427,6 +432,49 @@ fn matches<'a>(paths: &[Path], mut shapes: impl Iterator<Item = &'a LoopData>) -
                 && l.pts.iter().eq(p.iter().flatten())
         })
     }) && shapes.next().is_none()
+}
+
+/// Whether `shapes` are the outlines `paths`, whichever comes first and wherever each starts: the same shapes to cut. A turned or
+/// mirrored group leaves them numbered differently from how they are made on the drawing.
+fn same_outlines<'a>(paths: &[Path], shapes: impl Iterator<Item = &'a LoopData> + Clone) -> bool {
+    if matches(paths, shapes.clone()) {
+        return true;
+    }
+    let mut left: Vec<&Path> = paths.iter().collect();
+    for l in shapes {
+        let own = l.path();
+        let same = |p: &&Path| scope::turn_of(&own, p, 0).is_some();
+        let Some(k) = left.iter().position(same) else {
+            return false;
+        };
+        // what else a derived outline has to be
+        if !matches(std::slice::from_ref(&own), std::iter::once(l)) {
+            return false;
+        }
+        left.swap_remove(k);
+    }
+    left.is_empty()
+}
+
+/// Whether a feature goes by the numbers of the points of feature `id`'s outline: a fillet of chosen corners.
+fn numbered(links: &[(i64, Feature)], owners: &HashMap<ObjectId, i64>, id: i64) -> bool {
+    links.iter().any(|(_, f)| matches!(f, Feature::Fillet { source, corners: Some(_), .. } if owners.get(source) == Some(&id)))
+}
+
+/// Whether one of `made` is what feature `id` has.
+fn up_to_date(
+    d: &ProjectData,
+    id: i64,
+    made: &[Vec<Path>],
+    links: &[(i64, Feature)],
+    owners: &HashMap<ObjectId, i64>,
+) -> bool {
+    match numbered(links, owners, id) {
+        true => made.iter().any(|paths| matches(paths, members(d, id))),
+        false => made
+            .iter()
+            .any(|paths| same_outlines(paths, members(d, id))),
+    }
 }
 
 fn materialize(d: &mut ProjectData, group: i64, paths: Vec<Path>, layer: Option<LayerId>) {
@@ -658,7 +706,7 @@ fn scan(
     for (id, def) in ready {
         if !sources_valid(d, def, owners, &invalid)
             || !scope::outlines(def, d, frame)
-                .is_ok_and(|made| made.iter().any(|paths| matches(paths, members(d, *id))))
+                .is_ok_and(|made| up_to_date(d, *id, &made, links, owners))
         {
             invalid.insert(*id);
         }
@@ -761,7 +809,7 @@ fn refresh_pass(d: &mut ProjectData, held_by: ObjectId, frame: &Frame, memo: &mu
                 continue;
             }
             if let Ok(mut made) = scope::outlines(def, d, frame) {
-                let unchanged = made.iter().any(|paths| matches(paths, members(d, *id)));
+                let unchanged = up_to_date(d, *id, &made, &links, &owners);
                 let paths = made.swap_remove(0);
                 if unchanged || can_replace(d, *id) {
                     if !unchanged {

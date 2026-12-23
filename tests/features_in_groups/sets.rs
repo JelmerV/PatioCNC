@@ -15,7 +15,7 @@ fn thickness(doc: &mut Document, t: f64) {
 }
 
 /// The grid with a small box beside it that follows the stock, and a text along shape 9; operation 1 cuts them all.
-fn sets() -> ProjectData {
+pub(super) fn sets() -> ProjectData {
     let mut doc = Document::new(
         ProjectFile {
             data: base(),
@@ -69,7 +69,7 @@ fn add_text(d: &mut ProjectData, source: u64) {
 }
 
 /// The shapes of the drawing's box, or of its text with the shape it follows.
-fn set(d: &ProjectData, text: bool) -> Selection {
+pub(super) fn set(d: &ProjectData, text: bool) -> Selection {
     let g = d.groups.iter().find(|g| {
         if text {
             g.text.is_some()
@@ -226,13 +226,15 @@ fn random_nested_groups_keep_their_sets_and_features() {
             match what {
                 0 => {
                     commands::break_into_shapes(&mut held, &one).unwrap();
-                    if before
-                        .instances
-                        .iter()
-                        .all(|t| t.rot_deg == 0.0 && !t.mirror)
-                    {
-                        assert_eq!(shapes_of(held.data()), shapes_of(&before), "seed {seed}");
-                    }
+                    let (now, was) = (shapes_of(held.data()), shapes_of(&before));
+                    assert_eq!(now.len(), was.len());
+                    let near = |a: &[i64], b: &[i64]| {
+                        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 5)
+                    };
+                    assert!(
+                        now.iter().all(|a| was.iter().any(|b| near(a, b))),
+                        "seed {seed}"
+                    );
                 }
                 1 => {
                     commands::make_unique(&mut held, &one).unwrap();

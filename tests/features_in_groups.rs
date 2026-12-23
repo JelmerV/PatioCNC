@@ -1,5 +1,6 @@
 //! Linked features and generated sets inside groups (G13): one that is in a group with everything it follows is made, cut and refused
 //! there as it is on the drawing, and nothing takes it apart. Old groups with them: `old_groups`.
+mod inlays;
 mod sets;
 
 use super::group_order::{grid, sequence};
@@ -337,7 +338,7 @@ fn an_old_group_with_a_whole_feature_converts_and_part_of_one_stays() {
             cut_the_same(&f.data, &d, name);
         }
     }
-    // the pocket also cuts a shape of another group: on the drawing that is cut, in a group it would be refused
+    // the pocket also cuts a shape of another group, so nothing is cut until that is put right: the group waits for it
     let mut held = doc(&inlay(true, false));
     let pocket = held.data().ops[1].id;
     group(&mut held, &ids(&[9]));
@@ -347,7 +348,36 @@ fn an_old_group_with_a_whole_feature_converts_and_part_of_one_stays() {
     let d = held.data().clone();
     let (f, notes) = old(&d, &whole(&d));
     assert_eq!((notes.len(), f.data.parts.len()), (1, 1));
-    cut_the_same(&f.data, &d, "a pocket in two places");
+    assert!(sequence(&f.data) == sequence(&d));
+    assert_eq!(check_cutting(&f.data), check_cutting(&d));
+}
+
+/// A tile's corner halfway between two steps of the grid goes the same way in a group, whose own origin adds a rounding error.
+#[test]
+fn a_tile_origin_on_half_a_step_rounds_as_on_the_drawing() {
+    for k in 0..16 {
+        let mut d = base();
+        let mut small = shapes::new_rect([80.0, 10.0], [84.0, 13.0], 0.0, None);
+        small.id = id(3);
+        d.loops[2] = small;
+        let pattern = Pattern::Custom {
+            shapes: vec![id(3)],
+            origin_mm: [
+                82.0 + (f64::from(k) + 0.5) / 1000.0,
+                11.5 + (f64::from(k) * 7.0 + 0.5) / 1000.0,
+            ],
+            size_mm: [6.0, 5.0],
+        };
+        let mut f = tile(5, pattern);
+        if let Feature::Tile { fill } = &mut f {
+            fill.rotation_deg = 0.0;
+        }
+        add(&mut d, f);
+        let mut held = doc(&d);
+        group(&mut held, &whole(&d));
+        assert!(sequence(held.data()) == sequence(&d), "{k}");
+        assert_eq!(check_cutting(held.data()), Ok(()));
+    }
 }
 
 #[test]
@@ -670,10 +700,22 @@ fn features_are_edited_in_a_turned_group() {
     }
 }
 
-/// A turned or mirrored group taken apart leaves the shapes where they were. A feature that can make them there stays linked.
+/// The shapes of `a` are cut in the same order and the same way as those of `b`, each point within 5/1000 mm.
+fn cut_in_place(a: &ProjectData, b: &ProjectData, what: &str) {
+    let (a, b) = (sequence(a), sequence(b));
+    assert_eq!(a.len(), b.len(), "{what}");
+    for (a, b) in a.iter().zip(&b) {
+        assert_eq!((a.pts.len(), &a.ops), (b.pts.len(), &b.ops), "{what}");
+        let off = a.pts.iter().zip(&b.pts).map(|(a, b)| (a - b).abs()).max();
+        assert!(off <= Some(5), "{what}: {off:?}");
+    }
+}
+
+/// A turned or mirrored group taken apart leaves the shapes where they were. A feature that can make them there stays linked, and an
+/// inlay always: its group stays whole when it cannot.
 #[test]
 fn breaking_a_turned_group_moves_nothing() {
-    let mut linked = 0;
+    let (mut linked, mut whole_groups) = (0, 0);
     for (name, d) in features() {
         for (rot_deg, mirror) in [(0.0, true), (90.0, false), (180.0, true), (33.0, false)] {
             let mut held = doc(&d);
@@ -684,16 +726,23 @@ fn breaking_a_turned_group_moves_nothing() {
             let before = held.data().clone();
             commands::break_into_shapes(&mut held, &[top].into_iter().collect()).unwrap();
             let what = format!("{name} {rot_deg} {mirror}");
-            linked += usize::from(held.data().groups.iter().any(|g| g.linked.is_some()));
-            assert_eq!(check_cutting(held.data()), Ok(()), "{what}");
-            // a plug beside a pocket that takes everything on its layer has to stay linked, and is made for the pocket as it lies
-            if name != "inlay by layer beside" && name != "inlay by layer on a blank" {
-                assert_eq!(sequence(held.data()), sequence(&before), "{what}");
+            if *held.data() == before {
+                assert!(name.starts_with("inlay"), "{what}");
+                whole_groups += 1;
+                continue;
             }
+            let still = held.data().groups.iter().any(|g| g.linked.is_some());
+            assert!(still || !name.starts_with("inlay"), "{what}");
+            linked += usize::from(still);
+            assert_eq!(check_cutting(held.data()), Ok(()), "{what}");
+            cut_in_place(held.data(), &before, &what);
             there_and_back(&mut held, &before);
         }
     }
-    assert!(linked >= 17, "{linked} of 36 still linked");
+    assert!(
+        linked + whole_groups >= 30,
+        "{linked} of 36 still linked, {whole_groups} whole"
+    );
 }
 
 /// An undo of the drawing alone never leaves a result in a group behind its sources.

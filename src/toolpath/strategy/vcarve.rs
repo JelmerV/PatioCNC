@@ -23,7 +23,8 @@ use std::sync::Arc;
 use super::super::geom::{clean_paths, off_raw, path_f, Kernel, S};
 use super::super::input::PlanEnv;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
-use super::super::plan::{run_jobs_checked, OpCtx, RunChecks};
+use super::super::plan::OpCtx;
+use super::super::runs::{run_stages, Stage};
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{
     custom_feeds_note, jobs_bytes, op_header_comment, paths_bytes, prepare_cut_to, OpInput,
@@ -908,23 +909,21 @@ fn cut_floor(
         "Operation {}: V-carve, flat floor, tool {diameter} {unit}",
         input.k + 1
     ));
-    for layer in &fc.layers {
-        let mut jobs = layer.jobs.clone();
-        let safe_link = |a, b| ready.boundary.permits_flat(a, b, layer.required_clearance);
-        run_jobs_checked(
-            b,
-            &fc.ctx,
-            &mut jobs,
+    let links: Vec<_> = fc
+        .layers
+        .iter()
+        .map(|layer| |a, b| ready.boundary.permits_flat(a, b, layer.required_clearance))
+        .collect();
+    let stages = fc.layers.iter().zip(&links).map(|(layer, link)| Stage {
+        link: Some(link),
+        ..Stage::new(
+            layer.jobs.clone(),
+            std::slice::from_ref(&layer.depth),
             &layer.area,
-            &[layer.depth],
-            &[],
-            RunChecks {
-                link: Some(&safe_link),
-                cancel,
-            },
-        )?;
-    }
-    Ok(())
+            layer.required_clearance,
+        )
+    });
+    run_stages(b, &fc.ctx, stages.collect(), cancel)
 }
 
 #[cfg(test)]

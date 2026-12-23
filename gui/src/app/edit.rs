@@ -37,15 +37,16 @@ impl App {
         &mut self,
         r: Result<patiocnc_core::commands::Outcome<T>, patiocnc_core::document::edit::EditError>,
     ) -> Option<T> {
-        use patiocnc_core::usage::{edit_error_code, EditOutcome, Event};
+        use patiocnc_core::usage::{edit_error_code, EditOutcome};
         // a tool's preview applies on a scratch copy: that is no edit of the person's
         if !self.canvas.previewing {
+            self.record_gestures();
             let outcome = match &r {
                 Ok(o) if o.changed.any() => EditOutcome::Changed,
                 Ok(_) => EditOutcome::NoOp,
                 Err(e) => EditOutcome::Refused(edit_error_code(e)),
             };
-            crate::usage::record(Event::Edit { outcome });
+            crate::usage::edit(outcome, self.doc.in_continuous());
         }
         let o = r.ok()?;
         if o.changed.any() {
@@ -57,14 +58,32 @@ impl App {
     /// The reactions to an edit made straight on `self.doc` by a function that has only the document (Align, Trim).
     pub fn after_doc_edit(&mut self) {
         if !self.canvas.previewing {
-            crate::usage::record(patiocnc_core::usage::Event::Edit {
-                outcome: patiocnc_core::usage::EditOutcome::Changed,
-            });
+            self.record_gestures();
+            crate::usage::edit(
+                patiocnc_core::usage::EditOutcome::Changed,
+                self.doc.in_continuous(),
+            );
         }
         self.after_edit(&Changed {
             drawing: true,
             rest: true,
         });
+    }
+
+    /// The pointer is up and no field has the keyboard: a drag or a typed value ends. Its frames become one undo step (or
+    /// none, when it ended where it began) and one edit in the usage record.
+    pub fn end_gesture(&mut self) {
+        self.doc.end_continuous();
+        self.record_gestures();
+        crate::usage::edits_settled();
+    }
+
+    /// Records the gestures the document closed, by whichever way: the end of the drag, another edit, an undo, Esc, a save.
+    /// Not on a tool preview's scratch copy.
+    fn record_gestures(&mut self) {
+        if !self.canvas.previewing {
+            crate::usage::gestures_ended(self.doc.take_gestures_ended());
+        }
     }
 
     /// What follows a change to the project besides its history: banner notes whose problem is fixed go, operations left
@@ -240,6 +259,8 @@ impl App {
         } else {
             self.doc.try_redo(s)
         };
+        // a gesture still open became the step this takes back: its edit comes before the undo
+        self.record_gestures();
         let c = match stepped {
             Ok(Some(c)) => c,
             Ok(None) => return,
@@ -387,6 +408,7 @@ impl App {
     /// Also what the shapes that follow an edit had to say about a step of this frame (a text that follows its shape no
     /// longer, a font that is missing): once per step, and for a drag when it ends.
     pub fn report_refusal(&mut self) {
+        self.record_gestures();
         if let Some(note) = self.doc.take_follow_note() {
             self.say(Level::Warning, note);
         }
@@ -403,11 +425,10 @@ impl App {
                 GestureFailure::Kept { .. } => "GestureKept",
                 GestureFailure::Stranded { .. } => "GestureStranded",
             };
-            crate::usage::record(patiocnc_core::usage::Event::Edit {
-                outcome: patiocnc_core::usage::EditOutcome::Refused(
-                    patiocnc_core::usage::Code::new(code),
-                ),
-            });
+            crate::usage::edit(
+                patiocnc_core::usage::EditOutcome::Refused(patiocnc_core::usage::Code::new(code)),
+                false,
+            );
             let msg = match &failure {
                 GestureFailure::RolledBack { error } => tr_f(
                     "That change was taken back: it would have left {why} in the project",

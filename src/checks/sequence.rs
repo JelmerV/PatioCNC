@@ -1,6 +1,7 @@
 //! Checks on the order of the operations and on what a Chamfer's tip runs in (CAM plan, Chamfer decisions C1 and C2):
 //! - **cut loose**: a profile outside a part that goes through the stock with no holding tabs (and no skin left at the bottom)
 //!   frees the part, which can then move or be thrown: always worth a warning;
+//! - **loose order**: any other operation that cuts in (or along) a part after the profile that cut it loose;
 //! - **chamfer order**: a Chamfer that runs after the profile that cuts its part loose (the same shape, or the outline that
 //!   contains it), or before the operation that clears the side its tip runs in. A profile that holds the part with tabs or a
 //!   skin may come first: clearing first and chamfering after is the order the maintainer recommends. Before a profile that cuts
@@ -106,6 +107,32 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
         if p.kind == OpKind::Outside && !regions[j].is_empty() && through(d, j) && !tabs_hold(d, j)
         {
             found.push(finding(Kind::CutLoose, j, [0.0; 3], tr_f("{op} cuts the part free: it goes through the stock with no holding tabs, so the part can move or be thrown when it comes loose. Turn on holding tabs, or cut it a little less deep to leave a thin skin at the bottom.", &[("op", &op_name(d, j))])));
+        }
+    }
+    // inside before outside: nothing is cut in a part that an earlier operation has cut loose
+    for c in 0..n {
+        let o = &d.ops[c];
+        if o.p.air || o.p.kind == OpKind::Chamfer {
+            continue;
+        }
+        let freed = (0..c).find(|&j| {
+            d.ops[j].p.kind == OpKind::Outside
+                && through(d, j)
+                && !tabs_hold(d, j)
+                && !regions[j].is_empty()
+                && d.loops.iter().filter(|l| l.uses_operation(o.id)).any(|l| {
+                    l.uses_operation(d.ops[j].id)
+                        || l.path().first().is_some_and(|q| {
+                            crate::toolpath::inside_eo(
+                                &regions[j],
+                                q[0] as f64 / S,
+                                q[1] as f64 / S,
+                            )
+                        })
+                })
+        });
+        if let Some(j) = freed {
+            found.push(finding(Kind::LooseOrder, c, [0.0; 3], tr_f("{op} cuts in a part that {other} has already cut loose: the part is no longer held and can move. Move {op2} before {other2}, or turn on holding tabs.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("op2", &op_name(d, c)), ("other2", &op_name(d, j))])));
         }
     }
     for c in 0..n {

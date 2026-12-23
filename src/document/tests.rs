@@ -749,3 +749,46 @@ fn cancelling_a_gesture_that_adds_an_operation_hidden_meanwhile_puts_everything_
     assert_eq!(d.history().undo_len(), 0);
     assert!(!d.dirty() && !d.in_continuous());
 }
+
+#[test]
+fn a_closed_gesture_is_counted_once_by_what_it_left() {
+    use crate::commands::drag_selection;
+    let mut d = doc();
+    let sel = Selection::from([first_id(&d)]);
+    let ended = |steps, unchanged| GesturesEnded { steps, unchanged };
+    for _ in 0..3 {
+        drag_selection(&mut d, &sel, 1.0, 0.0).unwrap();
+    }
+    assert_eq!(d.take_gestures_ended(), ended(0, 0), "still open");
+    d.end_continuous();
+    d.end_continuous();
+    assert_eq!(d.take_gestures_ended(), ended(1, 0));
+    assert_eq!(d.take_gestures_ended(), ended(0, 0), "taken once");
+    drag_selection(&mut d, &sel, 1.0, 0.0).unwrap();
+    drag_selection(&mut d, &sel, -1.0, 0.0).unwrap();
+    d.end_continuous();
+    drag_selection(&mut d, &sel, 1.0, 0.0).unwrap();
+    d.cancel_continuous();
+    assert_eq!(d.take_gestures_ended(), ended(0, 2));
+    // an undo closes the open gesture and takes its step back
+    drag_selection(&mut d, &sel, 1.0, 0.0).unwrap();
+    d.undo(Scope::All);
+    assert_eq!(d.take_gestures_ended(), ended(1, 0));
+}
+
+#[test]
+fn a_gesture_open_when_another_project_is_opened_still_counts() {
+    use crate::commands::drag_selection;
+    let mut d = doc();
+    let sel = Selection::from([first_id(&d)]);
+    drag_selection(&mut d, &sel, 1.0, 0.0).unwrap();
+    let other = doc().file().clone();
+    d.replace(other, String::new());
+    assert!(!d.in_continuous() && !d.dirty());
+    assert_eq!(d.history().undo_len(), 0, "no step of the old project");
+    let one = GesturesEnded {
+        steps: 1,
+        unchanged: 0,
+    };
+    assert_eq!(d.take_gestures_ended(), one);
+}

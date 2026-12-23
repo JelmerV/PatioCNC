@@ -300,11 +300,8 @@ impl App {
         }
         if self.ui.theme_checked.elapsed().as_secs() >= 3 && self.ui.theme_job.is_none() {
             self.ui.theme_checked = std::time::Instant::now();
-            self.ui.theme_job = Some(crate::jobs::Job::spawn(
-                ctx,
-                "theme",
-                crate::theme::read_desktop,
-            ));
+            self.ui.theme_job =
+                Some(crate::jobs::Job::spawn(ctx, "theme", crate::theme::read_desktop).routine());
         }
         let busy = ctx.input(|i| i.pointer.any_down());
         if !busy {

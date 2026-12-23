@@ -2193,16 +2193,38 @@ pub fn paint_flag(painter: &egui::Painter, r: egui::Rect, code: &str, ink: egui:
                 );
             }
         }
-        "it" => {
+        "es" => {
+            // red, yellow, red in bands of 1 : 2 : 1 (the arms are left out at this size)
+            let (red, yellow) = (
+                Color32::from_rgb(0xaa, 0x15, 0x1b),
+                Color32::from_rgb(0xf1, 0xbf, 0x00),
+            );
+            p.rect_filled(r, 0.0, red);
+            p.rect_filled(
+                Rect::from_min_size(
+                    r.min + vec2(0.0, r.height() / 4.0),
+                    vec2(r.width(), r.height() / 2.0),
+                ),
+                0.0,
+                yellow,
+            );
+        }
+        "it" | "fr" => {
             let w = r.width() / 3.0;
-            for (n, c) in [
-                Color32::from_rgb(0x00, 0x92, 0x46),
-                Color32::WHITE,
-                Color32::from_rgb(0xce, 0x2b, 0x37),
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            let colors = if code == "it" {
+                [
+                    Color32::from_rgb(0x00, 0x92, 0x46),
+                    Color32::WHITE,
+                    Color32::from_rgb(0xce, 0x2b, 0x37),
+                ]
+            } else {
+                [
+                    Color32::from_rgb(0x00, 0x55, 0xa4),
+                    Color32::WHITE,
+                    Color32::from_rgb(0xef, 0x41, 0x35),
+                ]
+            };
+            for (n, c) in colors.into_iter().enumerate() {
                 p.rect_filled(
                     Rect::from_min_size(r.min + vec2(w * n as f32, 0.0), vec2(w + 0.5, r.height())),
                     0.0,

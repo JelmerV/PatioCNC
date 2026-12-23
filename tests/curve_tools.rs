@@ -1,7 +1,7 @@
 //! Native curves CV4a, the design tool closeout: every design tool and edit that touches shape geometry, run on curved
 //! (native) shapes through the commands the app uses. Each one keeps the curve (exactly, or within a stated bound), or
 //! makes a polyline and names it afterwards with Undo as the way back (CVD4 as amended on 19 December 2026), with the
-//! polyline's accuracy measured, or refuses with a reason. The table is in docs/devlog/sprint-native-curves/cv4a.md.
+//! polyline's accuracy measured, or refuses with a reason. The table is in the archived log, `git show 01a5ea8:docs/devlog/sprint-native-curves/cv4a.md`.
 use patiocnc_core::commands::{self, curves, tools::commit};
 use patiocnc_core::curve::{Affine, Contour, Seg, QUANT_ERR_MM};
 use patiocnc_core::document::Document;

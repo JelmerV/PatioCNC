@@ -3,9 +3,10 @@ use super::super::dressup::{corner_relief, corner_slow, Role};
 use super::super::geom::S;
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{
-    apply_starts, assign_manual_tabs, finish_pass, mk_jobs_cancel, no_toolpath_reason, run_jobs,
-    start_points, tabs_on_size, FinishSteps, Job, OpCtx,
+    apply_starts, assign_manual_tabs, mk_jobs_cancel, no_toolpath_reason, start_points,
+    tabs_on_size, Job, OpCtx,
 };
+use super::super::runs::{run_stages, run_with_finish, Finish, Stage};
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{
     jobs_bytes, no_toolpath_note, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned,
@@ -185,7 +186,8 @@ pub(super) fn emit_by_pass(
     zs: &[f64],
     cancel: &Cancel,
 ) -> Result<(), GenError> {
-    for &z in zs {
+    let mut stages = Vec::with_capacity(zs.len());
+    for z in zs {
         let r = geo.r_at(-z);
         // each pass offsets the shapes again for the tool's width at its depth
         let mut jb = mk_jobs_cancel(ctx, region, closed, open, r, cancel)?;
@@ -196,14 +198,9 @@ pub(super) fn emit_by_pass(
                 }
             }
         }
-        let guard: Vec<Path> = jb
-            .iter()
-            .filter(|j| j.is_guard())
-            .map(|j| j.p.clone())
-            .collect();
-        run_jobs(b, ctx, &mut jb, region, &[z], &guard, cancel)?;
+        stages.push(Stage::new(jb, std::slice::from_ref(z), region, r));
     }
-    Ok(())
+    run_stages(b, ctx, stages, cancel)
 }
 
 impl Strategy for Profile {
@@ -388,29 +385,19 @@ impl Strategy for Profile {
         } else {
             let mut jobs = ready.jobs.clone();
             let mut fin = ready.fin.clone();
-            let guard: Vec<Path> = jobs
-                .iter()
-                .filter(|j| j.is_guard())
-                .map(|j| j.p.clone())
-                .collect();
             tabs_on_size(&mut b, &ready.ctx, &mut jobs, &mut fin);
-            run_jobs(
+            let finish = ps.wall.finish.as_ref();
+            run_with_finish(
                 &mut b,
                 &ready.ctx,
-                &mut jobs,
-                &ready.region,
+                jobs,
                 &ready.zs,
-                &guard,
-                cancel,
-            )?;
-            finish_pass(
-                &mut b,
-                &ready.ctx,
-                &mut fin,
                 &ready.region,
-                FinishSteps {
+                Finish {
+                    jobs: fin,
+                    leave: finish.map_or(0.0, |f| f.leave),
                     depths: &ready.fz,
-                    own: ps.wall.finish.as_ref().is_some_and(|f| f.step.is_some()),
+                    own: finish.is_some_and(|f| f.step.is_some()),
                     op: k,
                 },
                 cancel,

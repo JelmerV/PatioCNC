@@ -302,7 +302,7 @@ pub fn row(
         let pid = egui::Id::unique((id, "menu"));
         crate::widgets::popup_below(&pr, pid, |ui| {
             ui.set_min_width(pct_w + 20.0);
-            if ui.selectable_label(false, tr("Fit")).clicked() { act = Some(Act::Fit); }
+            if ui.selectable_label(false, tr("Fit to stock")).clicked() { act = Some(Act::Fit); }
             ui.separator();
             for f in PRESETS {
                 if ui.selectable_label((f - frac).abs() < 0.005, pct_text(f)).clicked() { act = Some(Act::To(f)); }

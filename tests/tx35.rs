@@ -954,7 +954,7 @@ fn the_summary_names_both_tools_their_slots_and_speeds() {
     assert!(get("Tool rack").contains("T11/H11, T10/H10"));
     assert_eq!(
         get("Cutting"),
-        "Down to Z -3 mm. 2133 mm of cutting, about 1 min 0 s in all."
+        "Down to Z -3 mm. 2132 mm of cutting, about 1 min 0 s in all."
     );
     assert_eq!(
         get("End"),

@@ -554,11 +554,25 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
         Change::Shape(ListEdit::Remove { id }) => d.loops.iter().position(|l| l.id == *id),
         _ => None,
     });
+    let used_parts: HashSet<ObjectId> = d
+        .instances
+        .iter()
+        .filter(|i| !gone_inst.contains(&i.id))
+        .map(|i| i.part)
+        .collect();
+    // a Part whose last instance goes takes its shapes along
+    let mut unflip = gone.clone();
+    unflip.extend(
+        d.parts
+            .iter()
+            .filter(|p| !used_parts.contains(&p.id))
+            .flat_map(|p| p.loops.iter().map(|l| l.id)),
+    );
     out.extend(update_operations(d, |o| {
         if let Some(v) = o.p.tab_pts.as_mut() {
             v.retain(|t| !gone.contains(&t.s));
         }
-        crate::flute::dropped(std::slice::from_mut(o), &gone);
+        crate::flute::dropped(std::slice::from_mut(o), &unflip);
     }));
     out.extend(
         d.instances
@@ -566,12 +580,6 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
             .filter(|i| gone_inst.contains(&i.id))
             .map(|i| Change::Instance(ListEdit::Remove { id: i.id })),
     );
-    let used_parts: HashSet<ObjectId> = d
-        .instances
-        .iter()
-        .filter(|i| !gone_inst.contains(&i.id))
-        .map(|i| i.part)
-        .collect();
     out.extend(
         d.parts
             .iter()

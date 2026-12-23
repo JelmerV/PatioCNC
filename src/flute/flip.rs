@@ -108,7 +108,7 @@ pub(crate) fn keep_named(d: &mut ProjectData) {
     }
     for v in lists(&mut d.ops) {
         let mut seen = HashSet::new();
-        v.retain(|id| named.get(id) == Some(&1) && seen.insert(*id));
+        v.retain(|id| id.is_real() && named.get(id) == Some(&1) && seen.insert(*id));
     }
 }
 

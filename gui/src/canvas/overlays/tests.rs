@@ -233,7 +233,7 @@ fn flute_patterns_show_until_their_toolpath_does() {
     let first = a.flute_paths();
     assert_eq!((first.len(), first[0].woven.len()), (1, 1));
     assert_eq!(first[0].ins.len(), 1);
-    painted(&mut a);
+    assert!(painted(&mut a).contains(&"flute_paths"));
     assert!(
         Arc::ptr_eq(&first, &a.flute_paths()),
         "idle frames reuse it"

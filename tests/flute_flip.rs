@@ -240,6 +240,8 @@ fn loading_drops_the_flips_that_name_no_one_shape() {
     twin.id = ObjectId::NONE;
     shapes::translate(&mut twin, 0.0, 20.0);
     f.data.loops.push(twin);
+    // (and the number of a shape that has no id)
+    flute_mut(&mut f.data).flip.push(ObjectId::NONE);
     let json = serde_json::to_string(&f).unwrap();
     let back = load_project(&json).unwrap();
     assert_eq!(flip_list(&back.data), [2]);
@@ -279,6 +281,78 @@ fn a_deleted_shape_takes_its_flip_with_it_and_undo_brings_both_back() {
     assert_eq!(flip_list(doc.data()), [2]);
     doc.undo(Scope::All);
     assert_eq!(doc.data(), &before);
+}
+
+/// The shapes of a Part go with its last instance, and their flips with them.
+#[test]
+fn a_deleted_part_takes_the_flips_of_its_shapes_with_it() {
+    let mut doc = Document::new(project(), String::new());
+    flip(&mut doc, &[id(2), id(3)]);
+    let first = part_cmds::make_part(&mut doc, &sel(&[id(2)]))
+        .unwrap()
+        .value
+        .unwrap();
+    let second = *modify::duplicate(&mut doc, &sel(&[first]))
+        .unwrap()
+        .value
+        .first()
+        .unwrap();
+    commands::delete_selection(&mut doc, &sel(&[first])).unwrap();
+    assert_eq!(flip_list(doc.data()), [2, 3], "one instance is left");
+    let before = doc.data().clone();
+    commands::delete_selection(&mut doc, &sel(&[second])).unwrap();
+    assert!(doc.data().parts.is_empty());
+    assert_eq!(flip_list(doc.data()), [3]);
+    doc.undo(Scope::All);
+    assert_eq!(doc.data(), &before);
+}
+
+/// Trimming a line where another begins joins the two: the long taper stays at the end where it was, flipped or not.
+#[test]
+fn a_path_joined_by_a_trim_keeps_its_ends() {
+    use patiocnc_core::trim;
+    for (flipped, long_end) in [(false, [20.0, 20.0]), (true, [70.0, 90.0])] {
+        let mut f = project();
+        f.data.loops.truncate(2);
+        // the second line starts on the first one, at X 70, and goes up
+        let mut up = shapes::new_poly(&[[70.0, 20.0], [70.0, 90.0]], false, Some(op1())).unwrap();
+        up.id = id(2);
+        f.data.loops[1] = up;
+        if flipped {
+            flute_mut(&mut f.data).flip = vec![id(1), id(2)];
+        }
+        let mut doc = Document::new(f, String::new());
+        let plan = trim::plan_trim(&doc.data().loops, 0, [100.0, 20.0]).unwrap();
+        let pieces = trim::trimmed_shapes(&doc.data().loops[0], &plan);
+        commands::trim::trim(&mut doc, id(1), pieces).unwrap();
+        assert_eq!(doc.data().loops.len(), 1);
+        // how deep it is cut 10 mm in from each end, as the program is read back: a third of the way down the long taper
+        let out = generate(doc.data(), Units::Metric).unwrap();
+        let text = patiocnc_core::replay::replay(&out.lines, doc.data());
+        let deepest = |p: [f64; 2]| {
+            text.moves
+                .iter()
+                .filter(|m| m.cut)
+                .flat_map(|m| {
+                    let (a, b) = (m.from, m.to);
+                    (0..=200).map(move |k| {
+                        let t = k as f64 / 200.0;
+                        [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
+                    })
+                })
+                .filter(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 0.4)
+                .map(|q| -q[2])
+                .fold(0.0, f64::max)
+        };
+        let (a, b) = (deepest([30.0, 20.0]), deepest([70.0, 80.0]));
+        let (long, short) = if long_end == [20.0, 20.0] {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        assert!((long - DEPTH / 3.0).abs() < 0.06, "{flipped}: {long}");
+        assert!((short - DEPTH).abs() < 0.01, "{flipped}: {short}");
+    }
 }
 
 #[test]

@@ -41,7 +41,7 @@ pub(super) fn asked(data: &ProjectData, op: usize, regions: &[Vec<Path>]) -> Vec
             .map(|p| {
                 (
                     p,
-                    clip::offset(&[p.clone()], (r - TOL).max(0.0) * S, S * 0.01),
+                    clip::offset(std::slice::from_ref(p), (r - TOL).max(0.0) * S, S * 0.01),
                 )
             })
             .collect();
@@ -50,7 +50,7 @@ pub(super) fn asked(data: &ProjectData, op: usize, regions: &[Vec<Path>]) -> Vec
                 // its own part: the corner lies on it, or on a hole in it
                 let own = part.iter().any(|a| {
                     (a[0] as f64 / S - corner[0]).hypot(a[1] as f64 / S - corner[1]) < 1e-3
-                }) || inside_eo(&[(*part).clone()], corner[0], corner[1]);
+                }) || inside_eo(std::slice::from_ref(*part), corner[0], corner[1]);
                 !own && (0..=8).any(|k| {
                     let f = k as f64 / 8.0;
                     let at = [v[0] + (q[0] - v[0]) * f, v[1] + (q[1] - v[1]) * f];

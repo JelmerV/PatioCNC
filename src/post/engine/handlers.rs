@@ -179,8 +179,9 @@ impl<'a> Renderer<'a> {
                         file: &script.file,
                         line: request.line,
                     };
-                    let block = crate::post::template::parse(&request.text, h, &self.pkg.props, &origin)
-                        .map_err(|e| fail(e.message))?;
+                    let block =
+                        crate::post::template::parse(&request.text, h, &self.pkg.props, &origin)
+                            .map_err(|e| fail(e.message))?;
                     let Some(line) = block.lines.first() else {
                         continue;
                     };
@@ -194,9 +195,9 @@ impl<'a> Renderer<'a> {
                         } = p
                         {
                             let prop = &self.pkg.props[*i];
-                            crate::post::props::check(prop, true, &self.props[*i]).map_err(|e| {
-                                fail(format!("property {}: {}", prop.key, e.message()))
-                            })?;
+                            crate::post::props::check(prop, true, &self.props[*i]).map_err(
+                                |e| fail(format!("property {}: {}", prop.key, e.message())),
+                            )?;
                         }
                     }
                     self.template_line(line, ev)

@@ -61,6 +61,33 @@ fn near(a: &ProjectData, b: &ProjectData, by: i64, turned: bool) -> bool {
         })
 }
 
+fn placed(d: &ProjectData) -> impl Iterator<Item = &PartInstance> {
+    d.instances
+        .iter()
+        .chain(d.parts.iter().flat_map(|p| &p.children))
+}
+
+/// The groups that are locked, or hold something that is.
+fn locked(d: &ProjectData) -> Vec<ObjectId> {
+    let layer = |l: &LoopData| d.layers.iter().any(|x| x.locked && Some(x.id) == l.lay);
+    let inside = |i: &PartInstance| {
+        let held = patiocnc_core::nesting::reachable_from(d, [i.part]);
+        d.parts.iter().filter(|p| held.contains(&p.id)).any(|p| {
+            p.children.iter().any(|c| c.lock) || p.loops.iter().any(|l| l.lock || layer(l))
+        })
+    };
+    placed(d)
+        .filter(|i| i.lock || inside(i))
+        .map(|i| i.id)
+        .collect()
+}
+
+/// A placed group with what is directly in it.
+fn held(d: &ProjectData, id: ObjectId) -> Option<(&PartInstance, &PartDef)> {
+    let i = placed(d).find(|i| i.id == id)?;
+    Some((i, d.parts.iter().find(|p| p.id == i.part)?))
+}
+
 #[derive(Default, Debug)]
 struct Seen {
     done: BTreeMap<&'static str, usize>,
@@ -157,8 +184,17 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
         let all = [
             "group", "group", "group", "ungroup", "add", "add", "remove", "copy", "linked",
             "unlink", "move", "turn", "skip", "resize", "edit", "file", "undo", "delete", "fit",
+            "lock", "lock",
         ];
         let what = all[rng.below(all.len())];
+        // the other edits leave locked groups alone
+        let top: Selection = match what {
+            "move" | "turn" | "skip" | "edit" | "delete" => {
+                let fixed = locked(&before);
+                top.into_iter().filter(|i| !fixed.contains(i)).collect()
+            }
+            _ => top,
+        };
         let at = format!("{seed}.{n} {what} {sel:?} {top:?}");
         let (mut wanted, of) = flat(&before);
         let by = [rng.below(9000) as f64 / 1000.0 + 31.0, rng.below(50) as f64];
@@ -310,6 +346,21 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
                 );
                 None
             }
+            "lock" => {
+                // half of the time everything is unlocked again
+                let (on, layer) = (rng.below(2) == 0, rng.below(3) == 0);
+                scripted::run(&mut doc, None, |d| {
+                    let nested = d.parts.iter_mut().flat_map(|p| &mut p.children);
+                    for i in d.instances.iter_mut().chain(nested) {
+                        i.lock = on && !layer && rng.below(4) == 0;
+                    }
+                    if let Some(last) = d.layers.last_mut() {
+                        last.locked = on && layer;
+                    }
+                })
+                .unwrap();
+                None
+            }
             "undo" => {
                 let k = 1 + rng.below(4);
                 let was = history.len();
@@ -349,6 +400,7 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
             _ => None,
         };
         let after = doc.data().clone();
+        let command = answer.is_some();
         match answer {
             Some(Err(e)) => {
                 assert!(after == before, "{at}: refused, but changed");
@@ -374,6 +426,14 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
         if !same(&after, &before) {
             history.push(after.clone());
             steps_made.push(at.clone());
+        }
+        if command && what != "group" {
+            for id in locked(&before) {
+                assert!(
+                    held(&before, id) == held(&after, id),
+                    "{at}: {id:?} is locked, but changed"
+                );
+            }
         }
         // no command writes the mark of an older group
         assert!(after

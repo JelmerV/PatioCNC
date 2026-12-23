@@ -2079,7 +2079,7 @@
   "Some of the selected shapes are locked (their layer or drawing): unlock them first.": "",
   "Some shapes have no operation (not machined).": "",
   "Some tools have no rack slot and are numbered by first use, and each file is numbered on its own: a tool can have another number in each file. Give them slots in the tool rack to keep one number.": "",
-  "Something in this group is locked: unlock it first.": "",
+  "Something in this group is locked, by itself or by its layer: unlock that first.": "",
   "Sort by slot": "",
   "Source code": "",
   "Space between neighbouring parts, and between a part and a clamp: leave at least the width of the cutter": "",

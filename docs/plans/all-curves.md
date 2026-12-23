@@ -167,7 +167,7 @@ AC3a–AC3d and AC4a can run side by side once AC2a has merged. AC1b through AC2
 
 ## AC0 figures
 
-Measured on `main` b163d2e by `tests/all_curves_baseline.rs`, which holds every row to these figures. Each drawing is built three ways: **polyline** (what the tools make today), **lifted** (the same points as a curve shape of lines, AD2) and **curve** (what AD1, AD4 and AD7 will make). Gouge and excess are read from the final GRBL text against the analytic drawing, the worst of mm and inch, arcs off and on; lines are the program's length in mm. The V-carve's wall is measured 0.1 mm clear of sharp corners, which no cone reaches exactly.
+Measured on `main` b163d2e by `tests/all_curves_baseline.rs`, which holds every row to these figures; every row is the same on `main` 29a40fe. Each drawing is built three ways: **polyline** (what the tools make today), **lifted** (the same points as a curve shape of lines, AD2) and **curve** (what AD1, AD4 and AD7 will make). Gouge and excess are read from the final GRBL text against the analytic drawing, the worst of mm and inch, arcs off and on; lines are the program's length in mm. The V-carve's wall is measured 0.1 mm clear of sharp corners, which no cone reaches exactly.
 
 | Fixture | Shape | Nodes | Gouge mm | Excess mm | Lines, arcs off | Lines, arcs on |
 |---|---|---|---|---|---|---|
@@ -191,22 +191,22 @@ Measured on `main` b163d2e by `tests/all_curves_baseline.rs`, which holds every 
 | | lifted | 1775 | 0.0014 | 0.0104 | 999 (inch 640) | 999 (inch 640) |
 | | curve | 110 | 0.0021 | 0.0105 | 878 (inch 754) | 878 (inch 754) |
 
-Cold generation, the median of nine paired runs in release (the ignored test `latency`, two rounds on one host):
+Cold generation, the median of nine paired runs in release (the ignored test `latency`, three rounds on one host, the last on `main` 29a40fe):
 
 | Fixture | Polyline ms | Lifted | Curve |
 |---|---|---|---|
-| Rounded rectangle, outside | 0.35–0.59 | +140 to +146 % | −1 to +3 % |
-| Rounded rectangle, pocket | 31–46 | 0 to +6 % | −76 to −77 % |
-| Ellipse, outside | 0.9–1.6 | +50 to +55 % | −32 to −35 % |
-| Ellipse, pocket | 50–69 | −1 to +4 % | −72 to −73 % |
-| Text V-carve | 96–99 | +1.5 to +5.0 % | +35 to +37 % |
+| Rounded rectangle, outside | 0.35–0.59 | +140 to +158 % | −3 to +4 % |
+| Rounded rectangle, pocket | 31–46 | −1 to +6 % | −76 to −78 % |
+| Ellipse, outside | 0.9–1.6 | +49 to +55 % | −32 to −35 % |
+| Ellipse, pocket | 50–69 | −1 to +4 % | −72 to −75 % |
+| Text V-carve | 91–99 | −10 to +5 % | +22 to +37 % |
 
 What they say:
 
 - **Accuracy improves everywhere.** A polyline is cut within about 0.02 mm of the drawing (0.01 mm for straight-sided shapes, from the chords of the corner arcs); a curve shape within 0.008 mm, and a lifted polyline within 0.011 mm. A lifted polyline needs no arc recognition to be cut well.
 - **Programs get longer, in the ramp.** A curve shape's ramp into the cut follows its corner arcs in chords at the job accuracy: the rectangle's program is 202 lines against 106 (118 against 70 with arcs on), and the final lap is the same four lines and four arcs either way. A lifted rounded rectangle or ellipse is two to three times as long as today's; drawn as a curve it is 1.4 to 2 times. Arcs in the ramp (helical moves) would remove most of it: a CAM follow-up, not part of this plan.
 - **Curve pockets are faster to generate**, by about three quarters; profiles cost under a millisecond more.
-- **AD7, text:** outlines taken from the font as curves V-carve 35–37 % slower cold on this fixture, against the approved 5 % per fixture. Text lifted from today's points stays within it (+1.5 to +5.0 %) with the same wall accuracy (0.0104 against 0.0105 mm). The repository's own V-carve fixture (the Oval sign) is set in a single-line font, which has no outlines to convert, so this harness makes its own. **AC5 does not claim the text change until the maintainer has answered:** accept the cost, keep text as lifted points until the native V-carve is faster, or leave text out of AC5.
+- **AD7, text:** outlines taken from the font as curves V-carve 22–37 % slower cold on this fixture (five of six measurements 35–37 %), against the approved 5 % per fixture. Text lifted from today's points stays within it (−10 to +5 %) with the same wall accuracy (0.0104 against 0.0105 mm). The repository's own V-carve fixture (the Oval sign) is set in a single-line font, which has no outlines to convert, so this harness makes its own. **AC5 does not claim the text change until the maintainer has answered:** accept the cost, keep text as lifted points until the native V-carve is faster, or leave text out of AC5.
 
 ## Rollback risks
 

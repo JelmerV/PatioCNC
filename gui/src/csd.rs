@@ -403,7 +403,12 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     }
 
     // centre: the step tabs, then the command palette button
-    let warnings = crate::checkui::bar_findings(app).len();
+    // the count is of the program on hand: findings kept from an older one are not counted as its own
+    let warnings = if app.tp.checks_current() {
+        crate::checkui::bar_findings(&app.tp).len()
+    } else {
+        0
+    };
     let has_ops = !app.doc.data().ops.is_empty();
     let badge = if has_ops && app.gen_running() {
         OpsBadge::Updating

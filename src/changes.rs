@@ -948,6 +948,13 @@ pub fn diff(before: &ProjectData, after: &ProjectData) -> Vec<Change> {
         tool_changes(before, after, &mut out);
     }
     other_changes(before, after, &mut out);
+    // grouping and moving in and out of groups change it too, and say more
+    if out.is_empty() && before.cut_order != after.cut_order {
+        out.push(Change::new(
+            Area::Shapes,
+            tr("Cutting order of grouped shapes").to_string(),
+        ));
+    }
     out
 }
 

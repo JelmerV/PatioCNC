@@ -119,7 +119,7 @@ fn cuts(d: &ProjectData) -> Vec<(i64, bool)> {
         .collect()
 }
 
-fn turned(d: &ProjectData) -> Vec<bool> {
+pub(crate) fn turned(d: &ProjectData) -> Vec<bool> {
     cuts(d).into_iter().map(|c| c.1).collect()
 }
 

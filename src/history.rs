@@ -2,7 +2,7 @@
 //! typed changes that undo it, tagged with the part of the project the edit touched, so the toolbar can step back through
 //! drawing changes only while the Edit menu steps back through everything.
 use crate::backdrop::Backdrop;
-use crate::ids::LayerId;
+use crate::ids::{LayerId, ObjectId};
 use crate::model::{
     Clamp, GridArray, Job, Layer, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData,
     Relief, ShapeGroup, Stock, Tool,
@@ -31,8 +31,8 @@ impl Kind {
     }
 }
 
-/// The drawing: the shapes, their groups, the layers (and which one is active), the live arrays, the Parts and their instances, the
-/// backdrop and the 3D model.
+/// The drawing: the shapes, their groups, the layers (and which one is active), the live arrays, the Parts and their instances,
+/// the cutting order of their shapes, the backdrop and the 3D model.
 /// The shape-id counter (`sid`) is not here: undo never lowers it, so it is not part of the drawing's undo scope.
 type Drawing<'a> = (
     &'a Vec<LoopData>,
@@ -42,6 +42,7 @@ type Drawing<'a> = (
     &'a Vec<GridArray>,
     &'a Vec<PartDef>,
     &'a Vec<PartInstance>,
+    &'a Vec<ObjectId>,
     &'a Option<Backdrop>,
     &'a Option<Relief>,
 );
@@ -70,6 +71,7 @@ fn parts(d: &ProjectData) -> (Drawing<'_>, Rest<'_>) {
         arrays,
         parts,
         instances,
+        cut_order,
         stock,
         job,
         machine,
@@ -93,6 +95,7 @@ fn parts(d: &ProjectData) -> (Drawing<'_>, Rest<'_>) {
             arrays,
             parts,
             instances,
+            cut_order,
             backdrop,
             relief,
         ),
@@ -124,6 +127,7 @@ pub fn part_fingerprints(d: &ProjectData) -> (u64, u64) {
         arrays,
         parts,
         instances,
+        cut_order,
         stock,
         job,
         machine,
@@ -146,6 +150,10 @@ pub fn part_fingerprints(d: &ProjectData) -> (u64, u64) {
     a.value(arrays);
     a.value(parts);
     a.value(instances);
+    // left out when empty, as in the file, so a project without it has the fingerprint it always had
+    if !cut_order.is_empty() {
+        a.value(cut_order);
+    }
     match backdrop {
         None => a.u64(0),
         Some(Backdrop {

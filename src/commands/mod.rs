@@ -554,12 +554,8 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
         Change::Shape(ListEdit::Remove { id }) => d.loops.iter().position(|l| l.id == *id),
         _ => None,
     });
-    let used_parts: HashSet<ObjectId> = d
-        .instances
-        .iter()
-        .filter(|i| !gone_inst.contains(&i.id))
-        .map(|i| i.part)
-        .collect();
+    let staying = d.instances.iter().filter(|i| !gone_inst.contains(&i.id));
+    let used_parts = crate::nesting::reachable_from(d, staying.map(|i| i.part));
     // a Part whose last instance goes takes its shapes along
     let mut unflip = gone.clone();
     unflip.extend(

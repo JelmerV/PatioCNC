@@ -268,6 +268,7 @@ fn build_array_parts_fixture() -> Fixture {
         loops: vec![outer, inner],
         groups: vec![],
         tabs: vec![],
+        children: vec![],
     });
     for idx in 0..12usize {
         let col = idx % 4;

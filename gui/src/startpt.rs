@@ -15,14 +15,7 @@ const PROFILES: [&str; 3] = ["outside", "inside", "online"];
 /// The instance a selected Part feature shows its start marker on: the one it was picked on, else the first shown instance of its
 /// Part. `None` for a top-level shape.
 pub fn instance_of(app: &App, id: ObjectId) -> Option<ObjectId> {
-    let d = app.doc.data();
-    let part = parts::part_of_shape(d, id)?.id;
-    let shown = |i: &&patiocnc_core::model::PartInstance| i.part == part && !i.hide;
-    app.canvas
-        .feature_inst
-        .and_then(|k| d.instances.iter().filter(shown).find(|i| i.id == k))
-        .or_else(|| d.instances.iter().find(shown))
-        .map(|i| i.id)
+    parts::feature_instance(app.doc.data(), id, app.canvas.feature_inst)
 }
 
 /// The shape `id` as it lies on the stock: a top-level shape, or a Part's shape as the instance [`instance_of`] gives places it.

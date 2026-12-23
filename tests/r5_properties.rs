@@ -488,6 +488,7 @@ fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
         loops: vec![outer, hole, hidden],
         groups: vec![],
         tabs: vec![],
+        children: vec![],
     });
     d.arrays.push(GridArray {
         id: 1,
@@ -622,6 +623,7 @@ fn project_save_load_roundtrip_preserves_complex_data_and_gcode() {
         loops: vec![part_rect],
         groups: vec![],
         tabs: vec![],
+        children: vec![],
     });
     d.instances.push(PartInstance {
         id: ObjectId::from_wire(200),
@@ -1083,6 +1085,7 @@ mod reference {
         inside
     }
 
+    /// The outline only: a box wholly inside a closed shape touches nothing.
     pub fn touches_box(l: &LoopData, r: [f64; 4]) -> bool {
         let Some(b) = bbox(l) else { return false };
         if b[2] < r[0] || b[0] > r[2] || b[3] < r[1] || b[1] > r[3] {
@@ -1125,7 +1128,7 @@ mod reference {
                 return true;
             }
         }
-        l.closed() && point_in_loop(l, [r[0], r[1]])
+        false
     }
 
     pub fn nearest_on_loop(l: &LoopData, p: [f64; 2]) -> Option<([f64; 2], f64, [f64; 2])> {
@@ -1153,7 +1156,8 @@ mod reference {
         best
     }
 
-    /// The pre-R5 `shapes::pick_where(loops, p, tol, |_| true)`, unpruned.
+    /// The nearest outline within `tol`, the first of equal ones, unpruned. The inside of a closed shape picks nothing (G7 in
+    /// docs/plans/groups-and-layers.md).
     pub fn pick(loops: &[LoopData], p: [f64; 2], tol: f64) -> Option<usize> {
         let mut best: Option<(usize, f64)> = None;
         for (i, l) in loops.iter().enumerate() {
@@ -1162,21 +1166,7 @@ mod reference {
                 best = Some((i, d));
             }
         }
-        if let Some((i, _)) = best {
-            return Some(i);
-        }
-        let mut inner: Option<(usize, f64)> = None;
-        for (i, l) in loops.iter().enumerate() {
-            if point_in_loop(l, p) {
-                if let Some(b) = bbox(l) {
-                    let area = (b[2] - b[0]) * (b[3] - b[1]);
-                    if inner.is_none_or(|(_, a)| area < a) {
-                        inner = Some((i, area));
-                    }
-                }
-            }
-        }
-        inner.map(|(i, _)| i)
+        best.map(|(i, _)| i)
     }
 }
 
@@ -1374,7 +1364,7 @@ fn shapes_pick_matches_pre_r5_reference_on_ties_and_tolerance_boundaries() {
         base.clone(),
         base.clone(), // exact duplicate: ties must go to the first
         shapes::new_rect([30.0, 30.0], [70.0, 70.0], 0.0, None),
-        shapes::new_rect([30.0, 30.0], [70.0, 70.0], 0.0, None), // equal area: first wins the interior
+        shapes::new_rect([30.0, 30.0], [70.0, 70.0], 0.0, None), // the same again
         shapes::new_circle([50.0, 50.0], 3.0, None),
         shapes::new_poly(&[[0.0, 0.0], [100.0, 0.0]], false, None).expect("line"),
         shapes::new_poly(&[[0.0, 0.001], [100.0, 0.001]], false, None).expect("line one unit up"),
@@ -1427,12 +1417,13 @@ fn shapes_pick_matches_pre_r5_reference_on_ties_and_tolerance_boundaries() {
         hits > 100,
         "too few hits ({hits}) for a meaningful comparison"
     );
-    // the documented behaviour: exact duplicates resolve to the first, for edges and interiors
+    // the documented behaviour: exact duplicates resolve to the first, and an inside is not a hit
     assert_eq!(
         shapes::pick(&loops, reference::points(&base)[0], 0.5),
         Some(0)
     );
-    assert_eq!(shapes::pick(&loops, [31.0, 31.0], 0.1), Some(2));
+    assert_eq!(shapes::pick(&loops, [30.0, 31.0], 0.1), Some(2));
+    assert_eq!(shapes::pick(&loops[2..4], [31.0, 31.0], 0.1), None);
     // a non-finite probe never picks (the pre-R5 code could only pick one with an infinite tolerance)
     assert_eq!(shapes::pick(&loops, [f64::NAN, 1.0], 1.0), None);
     assert_eq!(shapes::pick(&loops, [f64::INFINITY, 1.0], 1.0), None);
@@ -1535,6 +1526,7 @@ fn bracket_part(part_id: u64, first_shape: u64) -> PartDef {
         loops: vec![outer, hole, slot, hidden, on_hidden_layer],
         groups: vec![],
         tabs: vec![],
+        children: vec![],
     }
 }
 
@@ -1723,23 +1715,21 @@ fn parts_pick_overlaps_hidden_skipped_and_tie_breaking_are_deterministic() {
         probes.len()
     );
 
-    // edge tie and interior tie: the first instance
+    // ties go to the first instance, on the outline and on the hole; inside the hole is nothing
     let outline_vertex = parts::to_world(&d.instances[0], [-15.0, -10.0]);
     assert_eq!(pick_feature_wire(&d, outline_vertex, 0.1), Some((101, 200)));
+    let on_hole = parts::to_world(&d.instances[0], [-3.0, 0.0]);
+    assert_eq!(pick_feature_wire(&d, on_hole, 0.1), Some((102, 200)));
     let in_hole = parts::to_world(&d.instances[0], [-6.0, 0.0]);
-    assert_eq!(
-        pick_feature_wire(&d, in_hole, 0.1),
-        Some((102, 200)),
-        "smallest enclosing shape, first instance"
-    );
+    assert_eq!(pick_feature_wire(&d, in_hole, 0.1), None);
     d.instances.swap(0, 1);
     assert_eq!(
         pick_feature_wire(&d, outline_vertex, 0.1),
         Some((101, 201)),
         "order decides, not the id"
     );
-    assert_eq!(pick_feature_wire(&d, in_hole, 0.1), Some((102, 201)));
-    assert_eq!(reference_pick_feature(&d, in_hole, 0.1), Some((102, 201)));
+    assert_eq!(pick_feature_wire(&d, on_hole, 0.1), Some((102, 201)));
+    assert_eq!(reference_pick_feature(&d, on_hole, 0.1), Some((102, 201)));
 
     // the hidden instance never picks; the skipped one on top of it does
     let sk = d
@@ -1750,16 +1740,13 @@ fn parts_pick_overlaps_hidden_skipped_and_tie_breaking_are_deterministic() {
         .expect("skipped instance");
     let on_skipped = parts::to_world(&sk, [-15.0, 0.0]);
     assert_eq!(pick_feature_wire(&d, on_skipped, 0.1), Some((301, 203)));
-    // hidden shape and hidden-layer shape: never picked, the enclosing outline is
+    // hidden shape and hidden-layer shape: never picked, and nor is the outline around them
     let in_hidden_shape = parts::to_world(&sk, [6.5, 0.0]);
-    assert_eq!(
-        pick_feature_wire(&d, in_hidden_shape, 0.01),
-        Some((301, 203))
-    );
+    assert_eq!(pick_feature_wire(&d, in_hidden_shape, 0.01), None);
     let hidden_edge = parts::to_world(&sk, [4.0, 0.0]);
-    assert_eq!(pick_feature_wire(&d, hidden_edge, 0.01), Some((301, 203)));
+    assert_eq!(pick_feature_wire(&d, hidden_edge, 0.01), None);
     let layer_edge = parts::to_world(&sk, [-12.0, 6.5]);
-    assert_eq!(pick_feature_wire(&d, layer_edge, 0.01), Some((301, 203)));
+    assert_eq!(pick_feature_wire(&d, layer_edge, 0.01), None);
     // unhiding the layer makes its shape pickable again, in both implementations
     d.layers[1].hidden = false;
     assert_eq!(pick_feature_wire(&d, layer_edge, 0.01), Some((305, 203)));
@@ -1774,6 +1761,121 @@ fn parts_pick_overlaps_hidden_skipped_and_tie_breaking_are_deterministic() {
         .for_each(|i| i.hide = true);
     assert_eq!(pick_feature_wire(&d, on_skipped, 0.1), None);
     assert_eq!(reference_pick_feature(&d, on_skipped, 0.1), None);
+}
+
+/// What the canvas draws of a shape, its own id and the instance that places it.
+type Drawn = (LoopData, ObjectId, Option<ObjectId>);
+
+/// `pick::target` over loose shapes and Parts at once, against a reference that looks at everything the canvas draws: the nearest
+/// outline (a selected one when equally near, then loose before placed, then project order), else the smallest selected shape
+/// around the point.
+#[test]
+fn picking_over_loose_shapes_and_parts_matches_the_drawn_reference() {
+    use patiocnc_core::pick;
+    let mut d = parts_project();
+    let mut r = Rng::new(0x5EED_0012);
+    for i in 0..60u64 {
+        let (x, y) = (r.f(0.0, 220.0), r.f(0.0, 120.0));
+        let (w, h) = (r.f(2.0, 60.0), r.f(2.0, 60.0));
+        let mut l = match i % 3 {
+            0 => shapes::new_rect([x, y], [x + w, y + h], 0.0, None),
+            1 => shapes::new_circle([x, y], w / 2.0, None),
+            _ => shapes::new_poly(&[[x, y], [x + w, y + h]], false, None).expect("line"),
+        };
+        l.id = ObjectId::from_wire(1000 + i);
+        l.hide = i % 7 == 0;
+        l.lay = (i % 11 == 0).then(|| LayerId::from_wire(7));
+        d.loops.push(l);
+    }
+    for i in 0..12u64 {
+        let part = if i % 2 == 0 { 100 } else { 300 };
+        let at = [r.f(20.0, 200.0), r.f(20.0, 100.0)];
+        let mut n = inst(200 + i, part, at[0], at[1], r.f(0.0, 360.0), i % 3 == 0);
+        n.hide = i % 5 == 4;
+        n.arr = (i == 0).then_some(1);
+        d.instances.push(n);
+    }
+    // an exact copy of a loose shape, to tie
+    let mut twin = d.loops[1].clone();
+    twin.id = ObjectId::from_wire(2000);
+    d.loops.push(twin);
+    d.arrays.push(GridArray {
+        id: 1,
+        cols: 2,
+        rows: 2,
+        sx: 5.0,
+        sy: 5.0,
+        ..GridArray::default()
+    });
+
+    let mut drawn: Vec<Drawn> = d
+        .loops
+        .iter()
+        .filter(|l| !d.shape_hidden(l))
+        .map(|l| (l.clone(), l.id, None))
+        .collect();
+    drawn.extend(
+        expand::for_display(&d)
+            .shapes
+            .into_iter()
+            .filter(|s| s.source.instance.is_some())
+            .map(|s| (s.geometry, s.source.shape, s.source.instance)),
+    );
+    let (mut edges, mut inside, mut empty) = (0, 0, 0);
+    for k in 0..1500usize {
+        let features = k % 2 == 0;
+        let unit = |s: &Drawn| match s.2 {
+            Some(i) if !features => i,
+            _ => s.1,
+        };
+        let sel: std::collections::BTreeSet<ObjectId> = drawn
+            .iter()
+            .map(unit)
+            .filter(|id| (id.get() + k as u64).is_multiple_of(6))
+            .collect();
+        let p = if k % 5 == 0 {
+            reference::points(&drawn[k % drawn.len()].0)[0]
+        } else {
+            [r.f(-5.0, 280.0), r.f(-5.0, 180.0)]
+        };
+        let tol = 0.7;
+        let near = drawn
+            .iter()
+            .map(|s| (reference::dist_to_loop(&s.0, p), s))
+            .filter(|(dist, _)| *dist <= tol)
+            .collect::<Vec<_>>();
+        let least = near.iter().map(|n| n.0).fold(f64::INFINITY, f64::min);
+        let mut best: Option<(f64, &Drawn)> = None;
+        for &(dist, s) in near.iter().filter(|n| sel.contains(&unit(n.1))) {
+            // equally near: within the rounding of placed points
+            if dist <= least + 0.002 && best.is_none_or(|(b, _)| dist < b) {
+                best = Some((dist, s));
+            }
+        }
+        let mut want = best
+            .or_else(|| near.iter().find(|n| n.0 == least).copied())
+            .map(|(_, s)| (s.1, s.2));
+        edges += usize::from(want.is_some());
+        if want.is_none() {
+            let mut smallest = f64::INFINITY;
+            for s in drawn.iter().filter(|s| sel.contains(&unit(s))) {
+                let b = shapes::bbox(&s.0).expect("bbox");
+                let area = (b[2] - b[0]) * (b[3] - b[1]);
+                if reference::point_in_loop(&s.0, p) && area < smallest {
+                    smallest = area;
+                    want = Some((s.1, s.2));
+                }
+            }
+            inside += usize::from(want.is_some());
+            empty += usize::from(want.is_none());
+        }
+        let got = pick::target(&d, p, tol, features, &sel).map(|h| (h.shape, h.instance));
+        assert_eq!(got, want, "probe {k} at {p:?} features={features}");
+    }
+    assert!(
+        edges > 300 && inside > 50 && empty > 50,
+        "a meaningful mix: {edges} edges, {inside} inside, {empty} empty"
+    );
 }
 
 #[test]

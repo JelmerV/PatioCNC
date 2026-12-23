@@ -317,7 +317,7 @@ impl Document {
                 return true;
             }
             let mut refreshed = after.clone();
-            shapes::linked::refresh_with(&mut refreshed, memo);
+            memo.looking(|memo| shapes::linked::refresh_with(&mut refreshed, memo));
             refreshed == *after
         })
     }
@@ -611,6 +611,18 @@ impl Document {
         }
     }
 
+    pub(crate) fn linked_memo(&self) -> &shapes::linked::Memo {
+        &self.linked
+    }
+
+    /// Adds what the step just made has to say itself to what [`Document::note_followed`] kept.
+    pub(crate) fn add_note(&mut self, note: String) {
+        self.followed = Some(match self.followed.take() {
+            Some(first) => format!("{first}\n{note}"),
+            None => note,
+        });
+    }
+
     /// Names the curved shapes `ids` (those of them that are curves now) as having become polylines when the next step
     /// removes them: for a shape tool whose results, made from them, are polylines (`commands::tools::commit_at`). Call
     /// [`Document::note_consumed_curves`] with the answer once the step is applied.
@@ -640,10 +652,10 @@ impl Document {
             &self.file.data,
             std::mem::take(&mut self.lost),
         ));
-        match (self.followed.take(), lost) {
-            (Some(a), Some(b)) => Some(format!("{a}\n{b}")),
-            (a, b) => a.or(b),
-        }
+        let unlinked = self.linked.unlinked_note(&self.file.data);
+        let all = [self.followed.take(), lost, unlinked];
+        let all: Vec<String> = all.into_iter().flatten().collect();
+        (!all.is_empty()).then(|| all.join("\n"))
     }
 
     fn apply_sync(&mut self, sync: LibrarySync) -> journaled::SyncReport {
@@ -819,22 +831,14 @@ impl Document {
         stamp_layer_in(&self.file.data, ls)
     }
 
-    /// The shape under a point of the drawing, hidden layers left out; else the placed Part instance there.
+    /// The shape or placed Part whose visible outline is nearest to a point of the drawing, within `tol`.
     pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
-        let d = &self.file.data;
-        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
-            .and_then(|i| d.loops.get(i))
-            .map(|l| l.id)
-            .or_else(|| crate::parts::pick_instance(d, p, tol))
+        crate::pick::edge(&self.file.data, p, tol, false, &Selection::new()).map(|h| h.id(false))
     }
 
-    /// The shape under `p` in Operations: a top-level shape, else a feature of a placed Part (its Part shape's id).
+    /// Like [`Document::pick_shape`] in Operations: a placed Part gives the feature touched (its Part shape's id).
     pub fn pick_feature(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
-        let d = &self.file.data;
-        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
-            .and_then(|i| d.loops.get(i))
-            .map(|l| l.id)
-            .or_else(|| crate::parts::pick_feature(d, p, tol).map(|(s, _)| s))
+        crate::pick::edge(&self.file.data, p, tol, true, &Selection::new()).map(|h| h.id(true))
     }
 
     /// Shape ids belonging to the same text or user group as `seed`.

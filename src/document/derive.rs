@@ -22,6 +22,7 @@ pub(crate) fn changes(before: &ProjectData, after: &ProjectData) -> Vec<Change> 
         arrays,
         parts,
         instances,
+        cut_order,
         stock,
         job,
         machine,
@@ -53,6 +54,9 @@ pub(crate) fn changes(before: &ProjectData, after: &ProjectData) -> Vec<Change> 
         &mut out,
         Change::Instance,
     );
+    if b.cut_order != *cut_order {
+        out.push(Change::SetCutOrder(cut_order.clone()));
+    }
     if b.backdrop != *backdrop {
         out.push(Change::SetBackdrop(backdrop.clone()));
     }

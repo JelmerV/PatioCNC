@@ -895,13 +895,11 @@ pub fn drawing(d: &ProjectData) -> Vec<Finding> {
 
 fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
     // a Part placed only by skipped instances is not cut at all: said once per Part, before the expansion drops it
+    let (placed, cut) = (crate::nesting::used(d), crate::parts::cut_parts(d));
     let all_skipped: Vec<&str> = d
         .parts
         .iter()
-        .filter(|p| {
-            let mut placed = d.instances.iter().filter(|i| i.part == p.id).peekable();
-            placed.peek().is_some() && placed.all(|i| i.skip)
-        })
+        .filter(|p| placed.contains(&p.id) && !cut.contains(&p.id))
         .map(|p| p.name.as_str())
         .collect();
     let skipped_finding = all_skipped.first().map(|name| Finding {

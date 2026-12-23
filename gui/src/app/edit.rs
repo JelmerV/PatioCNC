@@ -156,12 +156,7 @@ impl App {
         let d = self.doc.data();
         // A live array copies the same operation assignments as its originals. A Part contributes
         // geometry only while at least one of its placements is actually cut.
-        let placed: std::collections::HashSet<_> = d
-            .instances
-            .iter()
-            .filter(|i| !i.skip)
-            .map(|i| i.part)
-            .collect();
+        let placed = patiocnc_core::parts::cut_parts(d);
         let geometry = d.loops.iter().chain(
             d.parts
                 .iter()
@@ -665,22 +660,6 @@ impl App {
     pub fn loop_hidden(&self, id: ObjectId) -> bool {
         self.doc.loop_hidden(id)
     }
-    /// The shape under a point of the drawing, hidden layers left out.
-    /// The shape under `p`: in Operations (without Arrange) a placed Part gives its feature, elsewhere the whole instance.
-    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
-        if let Some((_, repeats)) =
-            crate::tile_fill::tile_scene(&self.tools.tile_fill, self.doc.data())
-        {
-            if let Some(index) = shapes::pick_where(&repeats, p, tol, |_| true) {
-                return Some(repeats[index].id);
-            }
-        }
-        if self.ui.canvas_policy().features {
-            self.doc.pick_feature(p, tol)
-        } else {
-            self.doc.pick_shape(p, tol)
-        }
-    }
 
     pub fn add_loop(&mut self, mut l: patiocnc_core::model::LoopData) {
         l.lay = self.new_shape_layer();
@@ -777,16 +756,10 @@ impl App {
     /// The shapes of the visible placed Parts in the drawing's coordinates, leaving out the instances in `skip` (being moved).
     pub fn instance_snap_shapes(&self, skip: &Selection) -> Vec<patiocnc_core::model::LoopData> {
         let d = self.doc.data();
-        d.instances
-            .iter()
-            .filter(|i| !i.hide && !skip.contains(&i.id))
-            .filter_map(|i| patiocnc_core::parts::part_of(d, i).map(|p| (i, p)))
-            .flat_map(|(i, p)| {
-                p.loops
-                    .iter()
-                    .filter(|l| !l.hide)
-                    .map(move |l| patiocnc_core::parts::shape_world(i, l))
-            })
+        patiocnc_core::parts::placed_shapes(d, |i| !skip.contains(&i.id))
+            .into_iter()
+            .map(|(_, l)| l)
+            .filter(|l| !l.hide)
             .collect()
     }
 

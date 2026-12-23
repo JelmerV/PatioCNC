@@ -82,6 +82,7 @@ pub fn repair_refs(d: &mut ProjectData) {
     crate::arrays::prune(d);
     repair_layer_refs(d);
     crate::model::generated::repair(d);
+    crate::cut_order::tidy(d);
 }
 
 /// Layer references point at layers that exist: a shape (top-level or in a Part) on a layer that is gone is on the first layer, an
@@ -636,7 +637,7 @@ pub fn add_inlay(d: &mut ProjectData, sel: &Selection) {
     {
         l.add_operation(first);
     }
-    let pocket = pocket_shapes(d, first);
+    let pocket = super::plug::pocket_shapes(d, first);
     if let Some(b) = bbox_many(pocket.iter()) {
         let (cx, w) = ((b[0] + b[2]) / 2.0, b[2] - b[0]);
         let copies: Vec<LoopData> = pocket
@@ -650,77 +651,6 @@ pub fn add_inlay(d: &mut ProjectData, sel: &Selection) {
             })
             .collect();
         with_fresh_ids(d, |d| d.loops.extend(copies));
-    }
-}
-
-/// The shapes of operation `op` as they are cut (`expand::for_cutting`), in drawing order: the top-level ones and those of the Part
-/// instances that are cut, but not the copies of live arrays (an inlay has one placement).
-fn pocket_shapes(d: &ProjectData, op: OperationId) -> Vec<LoopData> {
-    let e = crate::expand::for_cutting(d);
-    e.as_ref()
-        .loops
-        .iter()
-        .zip(&e.provenance)
-        .filter(|(l, r)| r.cell.is_none() && l.uses_operation(op))
-        .map(|(l, _)| l.clone())
-        .collect()
-}
-
-/// Moves an inlay's plug between "beside the pocket on the main stock" (`piece` = None) and "on a separate piece of stock".
-/// The plug's shapes are made again from the pocket's closed shapes, mirrored: beside the selection (10 mm to the right) on the
-/// main stock, or at the pocket's own place on the piece. The plug operation gets or loses its piece.
-/// Shapes are removed and added, so indices of later shapes change; the caller fixes the selection.
-pub fn put_plug_on_piece(
-    d: &mut ProjectData,
-    pocket_id: OperationId,
-    plug_id: OperationId,
-    piece: Option<crate::model::PlugPiece>,
-) {
-    if super::linked::move_plug(d, pocket_id, plug_id, &piece) {
-        return;
-    }
-    // by place in the list: shapes made in code can still share id 0, and an unrelated shape must not go with them
-    let gone_pos: Vec<usize> = d
-        .loops
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| l.uses_operation(plug_id) && l.ops.len() == 1)
-        .map(|(i, _)| i)
-        .collect();
-    let gone: Vec<u64> = gone_pos.iter().map(|&i| d.loops[i].id.get()).collect();
-    for l in &mut d.loops {
-        l.remove_operation(plug_id);
-    }
-    for &i in gone_pos.iter().rev() {
-        d.loops.remove(i);
-    }
-    for o in &mut d.ops {
-        if let Some(v) = o.p.tab_pts.as_mut() {
-            v.retain(|t| !gone.contains(&t.s.get()));
-        }
-    }
-    // the pocket as it is cut: its top-level shapes, or those of the one Part instance that is cut
-    let pocket = pocket_shapes(d, pocket_id);
-    if let Some(b) = bbox_many(pocket.iter()) {
-        let (cx, w) = ((b[0] + b[2]) / 2.0, b[2] - b[0]);
-        let (dx, dy) = match &piece {
-            Some(pc) => (pc.x, pc.y),
-            None => (w + 10.0, 0.0),
-        };
-        let copies: Vec<LoopData> = pocket
-            .into_iter()
-            .filter(|l| l.closed())
-            .map(|mut l| {
-                mirror_x(&mut l, cx);
-                translate(&mut l, dx, dy);
-                l.set_operation(Some(plug_id));
-                l
-            })
-            .collect();
-        with_fresh_ids(d, |d| d.loops.extend(copies));
-    }
-    if let Some(o) = d.ops.iter_mut().find(|o| o.id == plug_id) {
-        o.p.piece = piece;
     }
 }
 

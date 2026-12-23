@@ -103,6 +103,10 @@ pub struct ProjectData {
     pub parts: Vec<PartDef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instances: Vec<PartInstance>,
+    /// Where grouped shapes are cut among the loose ones (`cut_order`), when that is not after them; empty = the default order.
+    /// `loops` alone decides the order of the loose shapes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut_order: Vec<ObjectId>,
     /// The last shape id handed out (`ids::fresh`); it only grows, like `oid` for operations. Undo never lowers it, and ids are
     /// never reused. Never reaches `ids::EXPANDED_ID`, which expansion reserves for synthetic shapes.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
@@ -195,6 +199,17 @@ fn is_first_layer(v: &LayerId) -> bool {
     *v == LayerId::FIRST
 }
 
+/// Whether group `grp` of `groups` holds the linked plug of inlay pocket `op`.
+pub(crate) fn plug_of(groups: &[ShapeGroup], grp: i64, op: OperationId) -> bool {
+    groups.iter().any(|g| {
+        g.id == grp
+            && matches!(
+                &g.linked,
+                Some(crate::shapes::linked::Feature::InlayPlug { pocket, .. }) if *pocket == op
+            )
+    })
+}
+
 impl ProjectData {
     /// How many things the person sees in these shapes: a group (placed text, or Ctrl+G) is one, whatever number of outlines it is made of
     /// (the letters of "WOOD" are 7 outlines but one line of text).
@@ -277,17 +292,18 @@ impl ProjectData {
         if o.p.layers.is_empty() || !o.p.layers.contains(&self.layer_of(l)) {
             return false;
         }
+        let plug = |groups: &[ShapeGroup]| l.grp.is_some_and(|grp| plug_of(groups, grp, o.id));
         let own_plug = o.p.kind == crate::opkind::OpKind::Inlay
-            && l.grp.is_some_and(|grp| {
-                self.groups.iter().any(|g| {
-                    g.id == grp
-                        && matches!(
-                            &g.linked,
-                            Some(crate::shapes::linked::Feature::InlayPlug { pocket, .. }) if *pocket == o.id
-                        )
-                })
-            });
+            && l.grp.is_some()
+            // cheap first: hardly any shape is in a group with the number of a plug's
+            && (plug(&self.groups) || self.parts.iter().any(|p| plug(&p.groups)))
+            && plug(self.groups_of(l));
         !own_plug
+    }
+    /// The groups `l.grp` is a number in: those of the Part that holds `l`, or the drawing's.
+    pub fn groups_of(&self, l: &LoopData) -> &[ShapeGroup] {
+        let part = (self.parts.iter()).find(|p| p.loops.iter().any(|x| x.id == l.id));
+        part.map_or(&self.groups, |p| &p.groups)
     }
     /// The operations that cut shape `l` (a top-level or a Part shape), linked or by layer, in the order of the operation list.
     pub fn cut_by(&self, l: &LoopData) -> Vec<OperationId> {
@@ -389,8 +405,8 @@ fn d_clamp_h() -> f64 {
     20.0
 }
 
-/// A reusable design in local coordinates (origin at the centre of its shapes' bounding box when it was made). Its shapes carry
-/// operation links (`LoopData.ops`), layers, names, ids and start points like top-level shapes; every placed copy (`PartInstance`)
+/// A reusable design in local coordinates. The origin is where it was made: often the centre of its shapes' bounding box, but not
+/// always (`parts::make_part`), so nothing may rely on that. Its shapes carry operation links (`LoopData.ops`), layers, names, ids and start points like top-level shapes; every placed copy (`PartInstance`)
 /// is cut with them.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct PartDef {
@@ -407,6 +423,10 @@ pub struct PartDef {
     /// Manual holding tabs anchored to shapes of this part.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabs: Vec<PartTabPt>,
+    /// Groups inside this one, placed in its local coordinates (`nesting`). Their `arr` means nothing: only a top-level instance
+    /// is an original of a live array.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<PartInstance>,
 }
 
 /// A manual holding tab on a shape of a `PartDef`: a local position, so it turns and mirrors with every instance exactly (a bounding

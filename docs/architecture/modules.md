@@ -33,9 +33,12 @@ Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` 
 | `history`, `fingerprint` | Undo/redo scopes (Drawing / Project / Both) and the inverse journal of typed changes; per-part fingerprints. |
 | `changes` | What changed between two project states, in words: history step names and the comparison with the saved file. |
 | `selection` | Selection units, group and ungroup, `SelItem` from an id. |
+| `pick` | What is under a point of the drawing: the nearest visible outline over loose shapes and placed Parts (`edge`), the inside of what is selected (`target`), everything there (`stack`), stepping through it by unit (`next_in_stack`). |
 | `expand` | The one expansion of arrays, Parts and layer operations: `for_cutting` for everything that cuts, `for_display` for the canvas. |
 | `shapes/` | Shape construction, queries and hit-testing, edits/transforms/tabs, operation defaults and membership (`add_operation`). |
-| `arrays`, `parts` | Live grid arrays; linked Parts and their instances, transforms and in-place edit session. |
+| `arrays`, `parts` | Live grid arrays; linked Parts and their instances, transforms and in-place edit session (`parts::features`: what the Operations step does with their shapes; `parts::breaking`: Break into shapes). |
+| `nesting` | Groups inside groups: composed placements, the bounds of an expansion, and repair of broken references. |
+| `cut_order` | The optional key that keeps grouped shapes at their place in the cutting order. |
 | `deps` | What deleting shapes or instances takes from each operation. |
 | `workflow` | The three steps (Design, Operations, Export) and what each allows. |
 | `opkind` | Operation kinds and the settings table the operation card reads; `opkind::fields` maps every project-file key of an operation to its owner and setting (a new `OpParams` field needs a row there) and gives each setting its field kind (`Setting::field_kind`); `opkind::edit` reads and writes one setting as a checked `FieldValue`, with the card's follow-ups; `opkind::section` places each setting in one section of the operation inspector. |
@@ -51,7 +54,7 @@ Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` 
 |---|---|
 | `clip` | Polygon booleans and offsets on integer points (`i_overlay`). |
 | `curve` | Native line, circular arc and cubic Bézier contours in millimetres: validation, evaluation, split, reverse, transforms (arcs become bounded cubics under a non-uniform scale), bounds, length and area; node, handle, segment kind and closure edits (`curve::edit`); the node editor's queries and edits (`curve::nodes`: nearest point, smooth handles read from the geometry, node deletion, segment kinds at nodes, arc radius, CV2d); the points object snap offers (`curve::snap`: nodes, arc centres, midpoints at half length, quadrant points, CV2d); certified lowering to a polyline and once to the µm grid (`Contour::lower`, `Contour::from_kernel`); where curves meet (`curve::intersect`: `seg_crossings`, `Contour::crossings`, `Contour::self_crossings`: crossings, touches and shared stretches as parameters on both curves, within 1e-9 mm; no caller yet, [curves everywhere](../plans/all-curves.md) AC1a). Stored on a shape by `model::native` and edited through `commands::curves` (CV2a); `curve::pen` turns the nodes the Path tool places into the one contour its preview shows and it commits (CV2d) ([native curves](../plans/native-curves.md)). |
-| `shapes::linked` | Saved linked features (Tile Fill, Linked Offset, Fillet and Inlay): resolving, refreshing after edits, refusing outdated ones at generation. |
+| `shapes::linked` | Saved linked features (Tile Fill, Linked Offset, Fillet and Inlay): resolving, refreshing after edits, refusing outdated ones at generation. `scope`: features in Parts. |
 | `shapes::tile_fill` | Repeats a preset or custom master tile across a boundary minus keep-outs. |
 | `shapes::LinkedOffset` | Resolves an inset or outset from the current drawing by stable source ID. |
 | `arcs` | Fits runs of short cuts as arcs, on the numbers as the post writes them. |
@@ -88,7 +91,7 @@ Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` 
 | `toollib`, `setup`, `sample`, `setupsheet` | Tool libraries; first-run setup; sample projects; the printable setup sheet. |
 | `backup` | Export and import of the whole app setup (`.patiobackup`); [setup recovery](../user/recovery.md). |
 | `persist`, `legacy` | Atomic writes and unreadable-config protection; PutiaCNC name translation ([compatibility](../legacy.md)). |
-| `persistence/` | The one project loader, `load_project_with_report` (`load_project` without its notes), with `compat`, its rules for older shapes of a project file, and `validate_and_normalize`, the current-format stage `Document::new` shares; the save adapter `save_to`/`to_wire` (name from the file stem, unused tools dropped) ([compatibility](../legacy.md), [persistence plan](../plans/persistence.md)). |
+| `persistence/` | The one project loader, `load_project_with_report` (`load_project` without its notes), with `compat`, its rules for older shapes of a project file (`compat::groups`: old groups become Parts), and `validate_and_normalize`, the current-format stage `Document::new` shares; the save adapter `save_to`/`to_wire` (name from the file stem, unused tools dropped) ([compatibility](../legacy.md), [persistence plan](../plans/persistence.md)). |
 | `usage/` | Usage and performance recording without content: the `Event` type (names are `Code`s, `&'static str` from the source), the preallocated `Ring`, buckets, the frame histogram, the `Summary`, the JSON-lines form (`wire`), the journal's rotation rule and the bundle zip (`bundle`: write and a size-limited read); no clock, files or network ([usage plan](../plans/usage.md)). |
 | `i18n`, `i18n_tools` | Translated UI text (G-code comments stay English: the replay reads them); translator tooling. |
 | `inspect` | A project's contents and problems as one versioned JSON document, for `patio-gcode inspect` and `validate` ([contract](../reference/cli-json.md)). Reuses the generator's notes and `checks`; decides nothing itself. |
@@ -117,6 +120,6 @@ core; it decides nothing that changes the project.
 | Panels and cues | `objlist`, `histui`, `multiopui`, `startpt`, `layers`, `usedby`, `opdrag`, `presetui`, `hoverlink`, `cutcues`, `checkui`, `osnap`, `dynin`, `commands`. |
 | Files | `app/import` binds catalogue filters, dispatch, placement and preview actions. `backup` (app setup export/import), `clipboard` (pasting artwork and pictures). |
 | Questions | `delask`, `groupask`, `compareui`, `wsui`, `setup`, `tour`, `exportui`, `timeui`, `units`. |
-| Shell | `icons`, `theme`, `widgets`, `csd`, `frame` (which panels dock or open on demand, the overlay and its dismissal), `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
+| Shell | `icons`, `theme`, `widgets`, `csd`, `notices` (the messages and warnings over the top of the views; findings of an older program are marked there, `Toolpaths::checks_current`), `frame` (which panels dock or open on demand, the overlay and its dismissal), `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
 | Tests only | `audit` (every dialog in every size and unit, machine-manager walk-through), `fuzz`, `perf`, `walkthrough`, `tips`, `gallery` (component gallery page). |
 | `lints/` | Source lints run as tests: `app` (`App` architecture, no `.unwrap()`/`.expect()` outside tests), `colour` and `style` (from the theme), `disabled` (a greyed-out control says why), `writers` (who may write a project). |

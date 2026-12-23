@@ -193,7 +193,8 @@ fn inside(q: &[Pos2; 4], p: Pos2) -> bool {
     true
 }
 
-/// Draws the cube and its two small buttons in the top right corner of `rect`, and acts on clicks and drags.
+/// Draws the cube and its two small buttons in the top right corner of `rect` (under the notices, when there are any), and acts
+/// on clicks and drags.
 pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let accent = app.ui.theme.accent();
     let text = app.ui.theme.text();
@@ -204,7 +205,8 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let fit = fit_dist(app.ui.v3.yaw, app.ui.v3.pitch, &stk, asp, app.ui.v3.ortho);
     let mut zact = None;
     let mut fit_click = false;
-    let shown = egui::Area::new(egui::Id::unique("viewcube")).order(egui::Order::Middle).pivot(egui::Align2::RIGHT_TOP).fixed_pos(rect.right_top() + Vec2::new(-10.0, 10.0)).show(ctx, |ui| {
+    let corner = crate::notices::clear_of(&app.canvas, rect).right_top();
+    let shown = egui::Area::new(egui::Id::unique("viewcube")).order(egui::Order::Middle).pivot(egui::Align2::RIGHT_TOP).fixed_pos(corner + Vec2::new(-10.0, 10.0)).show(ctx, |ui| {
         egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(6, 6)).show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
             ui.set_min_width(crate::zoomcard::ROW3_W);

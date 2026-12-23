@@ -45,6 +45,8 @@ pub enum EditError {
     FollowUp(Box<EditError>),
     /// The curved shapes would need more points than a project can be opened with (`model::native::MAX_LOAD_POINTS`).
     TooManyCurvePoints,
+    /// Groups inside groups that cannot be expanded (`nesting::check`).
+    Nesting(crate::nesting::NestError),
 }
 
 impl std::fmt::Display for EditError {
@@ -64,6 +66,7 @@ impl std::fmt::Display for EditError {
             Self::TooManyCurvePoints => {
                 write!(f, "curves needing more points than a saved file can hold")
             }
+            Self::Nesting(e) => e.fmt(f),
             Self::FollowUp(e) => write!(
                 f,
                 "a linked shape behind its sources (its update was refused: {e})"
@@ -350,6 +353,7 @@ project_changes! {
     drawing {
         groups: Vec<ShapeGroup>, layers: Vec<Layer>, active_layer: LayerId,
         arrays: Vec<GridArray>, parts: Vec<PartDef>, instances: Vec<PartInstance>,
+        cut_order: Vec<ObjectId>,
         backdrop: Option<Backdrop>, relief: Option<Relief>,
     }
     rest {
@@ -365,6 +369,7 @@ project_changes! {
         Array(ListEdit<i64, GridArray>) => arrays, |array| array.id, |_| true;
         Part(ListEdit<ObjectId, PartDef>) => parts, |part| part.id, ObjectId::is_real;
         Instance(ListEdit<ObjectId, PartInstance>) => instances, |instance| instance.id, ObjectId::is_real;
+        SetCutOrder(Vec<ObjectId>) => cut_order;
         SetBackdrop(Option<Backdrop>) => backdrop;
         SetRelief(Option<Relief>) => relief;
         SetStock(Stock) => stock;

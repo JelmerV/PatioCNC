@@ -384,7 +384,11 @@ fn the_field_names_are_pinned() {
         id: 900,
         name: "G".into(),
         locked: false,
-        text: None,
+        // a group without a text goes when the file is opened
+        text: serde_json::from_value(serde_json::json!({
+            "content": "G", "font": "Hack", "size": 8.0, "spacing": 0.0, "align": "Left"
+        }))
+        .unwrap(),
         linked: None,
         generated: None,
     });

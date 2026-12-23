@@ -5,6 +5,9 @@
 //! The rules that read the file's text, not its data (a job dialect, tab anchors by shape index), read it through one [`Probe`]:
 //! the text is read once more, skipping everything but `data.job` and `data.ops`, and each rule parses only its own part.
 
+mod groups;
+pub(crate) use groups::old_groups;
+
 use crate::i18n::tr_f;
 use crate::model::{self, ProjectData};
 use serde::Deserialize;
@@ -111,6 +114,22 @@ impl<'a> Probe<'a> {
         }
         out
     }
+}
+
+/// compat(L-PROJ-06): see docs/legacy.md. The linked features in Parts get settings that make their outlines in the Part's own
+/// coordinates, or none: older versions kept the settings for the stock and never drew such a feature again. No outline changes.
+pub(crate) fn features_in_parts(d: &mut ProjectData) -> Vec<super::Note> {
+    use super::Note;
+    let held = crate::shapes::linked::import_held(d);
+    [
+        (Note::OldFeatures as fn(_) -> _, held.unlinked),
+        (Note::OldPlugs, held.plugs),
+        (Note::HeldFeatures, held.waiting),
+    ]
+    .into_iter()
+    .filter(|(_, names)| !names.is_empty())
+    .map(|(note, names)| note(names))
+    .collect()
 }
 
 /// compat(L-PROJ-01): see docs/legacy.md. The project-wide air-cut switch of older projects (`job.air`) goes onto each operation:

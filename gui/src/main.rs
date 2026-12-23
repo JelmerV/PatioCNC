@@ -57,6 +57,7 @@ mod memo;
 mod model3d;
 mod msg;
 mod multiopui;
+mod notices;
 mod objlist;
 mod osnap;
 mod panels;
@@ -477,44 +478,6 @@ impl App {
             });
         areas.toolbar = Some(r.response.rect);
         let preview = self.ui.only_3d();
-        if self.ui.crash_report.is_some() {
-            egui::Panel::top("crashbar")
-                .frame(
-                    bar_frame(ctx, self.ui.theme.header())
-                        .inner_margin(egui::Margin::symmetric(9, 5)),
-                )
-                .show(root, |ui| {
-                    crash::bar(ui, &mut self.ui.crash_report, self.ui.theme.dark)
-                });
-        }
-        if self.ui.error.is_some() {
-            egui::Panel::top("msgbar")
-                .frame(
-                    bar_frame(ctx, self.ui.theme.header())
-                        .inner_margin(egui::Margin::symmetric(9, 5)),
-                )
-                .show(root, |ui| {
-                    panels::message_bar(ui, &mut self.ui);
-                    self.import_buttons(ui);
-                });
-        }
-        // a clamp the toolpath runs into is the most serious warning: it has a bar of its own for as long as it is so
-        if !self.tp.state.clamp_hits.is_empty() && self.tp.state.output.is_some() {
-            egui::Panel::top("clampbar")
-                .frame(
-                    bar_frame(ctx, self.ui.theme.header())
-                        .inner_margin(egui::Margin::symmetric(9, 5)),
-                )
-                .show(root, |ui| panels::clamp_bar(ui, &self.tp, &mut self.ui));
-        }
-        if !checkui::bar_findings(self).is_empty() && !self.ui.v3.hide_checks {
-            egui::Panel::top("checksbar")
-                .frame(
-                    bar_frame(ctx, self.ui.theme.header())
-                        .inner_margin(egui::Margin::symmetric(9, 5)),
-                )
-                .show(root, |ui| checkui::bar(ui, &self.tp, &mut self.ui));
-        }
         // dialogs may go anywhere in what the panels and bars leave, over the 3D half of the split view as well
         if !preview {
             let (row, rail) = self.drawing_docks(root);
@@ -523,6 +486,8 @@ impl App {
         } else {
             self.clear_simplify();
         }
+        let views = root.available_rect_before_wrap();
+        self.show_notices(ctx, views);
         let split = self.ui.split_3d();
         self.canvas.split_rect = None;
         if split && self.ui.prefs.split_vertical {

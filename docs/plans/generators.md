@@ -141,8 +141,9 @@ stay ordinary shapes there; a project saved by an older version comes back witho
 Done in 5g (`src/model/generated.rs`). A record must name exactly its group's shapes in its scope; one that does not
 (`model::generated::repair`, run with the reference repairs and by Delete) is dropped, and the set is detached. A record of
 a later version or kind is dropped on load and the file still loads. `make_part` keeps ids, so a Part made from a whole set
-keeps its record. Copies of a set's shapes are loose today, and a copied text no longer follows its source: carrying a
-record to copies (remapped ids) comes with the generator that needs it (5h, 5i). The form values are saved by key
+keeps its record, and part of a set cannot be made one (G13, `why::make_part`). `break_into_shapes` and `make_unique` carry the
+record of a whole set and a text's source, remapped to the new ids (pinned in `src/model/generated/tests/detach.rs`); a
+duplicate of loose shapes is loose, and a duplicated text no longer follows its source. The form values are saved by key
 (`Values::saved` and `Values::from_saved`): a missing or refused value takes the default.
 
 A stated departure from the approved shape above: the relief record stores `margin` and no resolution
@@ -150,8 +151,7 @@ A stated departure from the approved shape above: the relief record stores `marg
 Its `inputs` fingerprint is written as 16 lower-case hex digits, not a JSON number (a reader that takes numbers for doubles
 would change it); the number earlier builds wrote still reads. A reference to an id that two shapes of a loaded file share is
 dropped before `ids::normalize` renumbers them (`model::generated::drop_ambiguous`), so it is never kept on the first.
-`break_into_shapes`, `make_unique` and Duplicate give the shapes new ids, so their result has no record (pinned in
-`src/model/generated/tests/detach.rs`); a Part edit session keeps ids and so keeps the record until a member is added or removed.
+A Part edit session keeps ids and so keeps the record until a member is added or removed.
 
 ### Box (5h)
 

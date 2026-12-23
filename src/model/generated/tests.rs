@@ -180,6 +180,7 @@ fn a_record_in_a_part_holds_against_the_parts_shapes() {
         loops: vec![plate(7, 3)],
         groups: vec![group(3, Some(boxed(&[7], None)))],
         tabs: Vec::new(),
+        children: vec![],
     });
     assert!(!repair(&mut d));
     d.parts[0].loops.clear();
@@ -387,7 +388,9 @@ fn a_reference_to_an_id_two_shapes_share_is_dropped_on_load_not_kept_on_the_firs
     let by_id = |id: i64| d.groups.iter().find(|g| g.id == id);
     assert_eq!(by_id(9).and_then(|g| g.text.as_ref()?.path_src), None);
     assert!(by_id(10).is_none(), "the recipe that named 5 went");
-    assert_eq!(by_id(3).map(|g| &g.generated), Some(&None));
+    // the box's record named 5: without it the group holds nothing but a mark, and goes as an old import group does
+    assert!(by_id(3).is_none());
+    assert!(d.loops.iter().all(|l| l.grp != Some(3)));
     assert_eq!(by_id(11), Some(&group(11, Some(relief(6)))), "untouched");
     // in a Part the same, by the Part's own shapes
     let mut d = crate::shapes::blank_project().data;
@@ -397,6 +400,7 @@ fn a_reference_to_an_id_two_shapes_share_is_dropped_on_load_not_kept_on_the_firs
         loops: vec![plate(7, 3), plate(7, 3)],
         groups: vec![group(3, Some(boxed(&[7], None))), text(7)],
         tabs: Vec::new(),
+        children: vec![],
     });
     crate::ids::normalize(&mut d);
     assert_eq!(d.parts[0].groups[0].generated, None);

@@ -185,7 +185,10 @@ fn a_linked_shape_refusal_is_coded_on_every_entry_point() {
         corners: None,
         point_count: None,
     });
+    // a result in a placed group, cut there, whose source is gone
     d.parts[0].groups.push(g);
+    let cut = d.parts[0].loops.iter_mut().find(|l| !l.ops.is_empty());
+    cut.unwrap().grp = Some(900);
     let n = failure(&d);
     assert_eq!(n.code, NoteCode::LinkedShape, "{n}");
     match patiocnc_core::pieces::generate_parts_cached(

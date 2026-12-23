@@ -19,13 +19,72 @@ pub enum Note {
     /// The manual tabs of these operations (their labels, in file order) were anchored by shape index, as versions before stable
     /// shape ids wrote them. Those anchors cannot be read: an operation left without a manual tab gets evenly spaced tabs instead.
     OldTabs(Vec<String>),
+    /// This many groups inside groups led back into themselves or to a group that is not in the file, and were taken out.
+    BrokenGroups(usize),
+    /// These groups were only reached through such a reference. They were put on the drawing, not cut, so nothing is lost.
+    LostGroups(Vec<String>),
+    /// These groups of an older version could not be read as Parts without a change to the program or to what belongs together, so
+    /// their shapes are still loose shapes with the old group mark.
+    OldGroups(Vec<String>),
+    /// These linked features in Parts were kept with settings that do not make their outlines. They are plain shapes now, as drawn.
+    OldFeatures(Vec<String>),
+    /// These linked inlays in Parts have a plug whose settings do not give its place. They are as drawn, but make no program.
+    OldPlugs(Vec<String>),
+    /// These linked features in Parts cannot be made now and are not cut.
+    HeldFeatures(Vec<String>),
 }
 
 impl std::fmt::Display for Note {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Note::OldTabs(ops) => f.write_str(&compat::old_tab_text(ops)),
+            Note::BrokenGroups(n) => f.write_str(&i18n::tr_n(
+                *n as u64,
+                "{n} group inside another could not be placed and was taken out: it held itself or was missing from the file.",
+                "{n} groups inside others could not be placed and were taken out: they held themselves or were missing from the file.",
+            )),
+            Note::LostGroups(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "A group had lost its place in the drawing: {names}. It is now in the middle of the stock and is not cut.",
+                "{n} groups had lost their place in the drawing: {names}. They are now in the middle of the stock and are not cut.",
+                &[("names", &names.join(", "))],
+            )),
+            Note::OldGroups(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "A group could not become a Part and stays as it was: {names}. Converting it could change what is cut or separate shapes that belong together.",
+                "{n} groups could not become Parts and stay as they were: {names}. Converting them could change what is cut or separate shapes that belong together.",
+                &[("names", &first_names(names))],
+            )),
+            Note::OldFeatures(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "A linked feature in a part no longer follows its source: {names}. An older version saved it with settings that would draw it in another place or shape. Its outlines are as they were in the file.",
+                "{n} linked features in parts no longer follow their sources: {names}. An older version saved them with settings that would draw them in another place or shape. Their outlines are as they were in the file.",
+                &[("names", &first_names(names))],
+            )),
+            Note::OldPlugs(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "The plug of a linked inlay in a part was placed by an older version, and its settings do not give that place: {names}. It is drawn as in the file, but makes no program until you switch 'Cut from a separate piece' on or off in its plug operation: that places the plug again.",
+                "The plugs of {n} linked inlays in parts were placed by an older version, and their settings do not give that place: {names}. They are drawn as in the file, but make no program until you switch 'Cut from a separate piece' on or off in their plug operations: that places the plugs again.",
+                &[("names", &first_names(names))],
+            )),
+            Note::HeldFeatures(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "A linked feature in a part does not fit its source or settings: {names}. It is drawn as in the file and makes no program. Once that is corrected it is drawn again, possibly in another place, so check it then.",
+                "{n} linked features in parts do not fit their sources or settings: {names}. They are drawn as in the file and make no program. Once that is corrected they are drawn again, possibly in another place, so check them then.",
+                &[("names", &first_names(names))],
+            )),
         }
+    }
+}
+
+/// The names for a note, cut off after the first few: a file can have thousands of groups.
+fn first_names(names: &[String]) -> String {
+    const SHOWN: usize = 5;
+    let shown = names[..names.len().min(SHOWN)].join(", ");
+    if names.len() > SHOWN {
+        format!("{shown}, …")
+    } else {
+        shown
     }
 }
 
@@ -68,6 +127,13 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
             &[("v", &f.v)],
         ));
     }
+    // groups inside groups exist only in format 4
+    if f.v < native::NESTED_VERSION && crate::nesting::is_nested(&f.data) {
+        return Err(i18n::tr_f(
+            "This project has groups inside groups but says it is format {v}, which cannot hold them.",
+            &[("v", &f.v)],
+        ));
+    }
     if let Some(n) = opkind::first_missing_type(json) {
         return Err(i18n::tr_f("Operation {n} has no type.", &[("n", &n)]));
     }
@@ -79,10 +145,13 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     let probe = compat::Probe::read(json);
     compat::air_cut_onto_operations(&mut f.data, &probe);
     compat::machine_for_job_dialect(&mut f.data, &probe);
+    let mut notes = repair_groups(&mut f.data);
     crate::flute::keep_named(&mut f.data);
     validate_and_normalize(&mut f.data);
+    crate::nesting::check(&f.data).map_err(|e| e.to_string())?;
+    // before the first refresh, which draws a feature again from its settings
+    notes.extend(compat::features_in_parts(&mut f.data));
     shapes::linked::refresh(&mut f.data);
-    let mut notes = Vec::new();
     let old_tabs = probe.old_tab_ops();
     compat::even_tabs_for_lost_anchors(&mut f.data, &old_tabs);
     if !old_tabs.is_empty() {
@@ -90,7 +159,32 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
             old_tabs.into_iter().map(|(_, label)| label).collect(),
         ));
     }
+    // last: it moves shapes, tabs and records out of the drawing, where the rules above look for them
+    let left = compat::old_groups(&mut f.data);
+    if !left.is_empty() {
+        notes.push(Note::OldGroups(left));
+    }
     Ok((f, notes))
+}
+
+/// Takes the references out of a loaded file's nested groups that cannot be followed, and says so. The current-format stage would
+/// do it too, but silently, and would drop what only they reached.
+fn repair_groups(d: &mut ProjectData) -> Vec<Note> {
+    if !crate::nesting::is_nested(d) {
+        return vec![];
+    }
+    // first, so that a reference means the same Part before and after ids are made unique
+    ids::normalize(d);
+    let cut = crate::nesting::repair(d);
+    if cut == 0 {
+        return vec![];
+    }
+    let mut notes = vec![Note::BrokenGroups(cut)];
+    let lost = crate::nesting::place_lost(d);
+    if !lost.is_empty() {
+        notes.push(Note::LostGroups(lost));
+    }
+    notes
 }
 
 /// The current-format stage every project goes through on its way to a document, whether it was loaded (after the `compat` rules),
@@ -105,10 +199,11 @@ pub fn validate_and_normalize(d: &mut ProjectData) {
 }
 
 /// The newest project format version this PatioCNC reads and writes (`ProjectFile::v`), decision M14: a file save stamps the
-/// lowest version that holds the project ([`project_for_save`]: 3 with native curve geometry, CV2a, otherwise 2), a file of an
+/// lowest version that holds the project ([`project_for_save`]: 4 with groups inside groups, 3 with native curve geometry, CV2a,
+/// otherwise 2), a file of an
 /// older version (0, a file without `v`, or 1) is read as it always was, and a file of a newer version is refused, because this
 /// version cannot know what that one changed. Raise it with a change of format that older versions must not read.
-pub const CURRENT_VERSION: u32 = crate::model::native::NATIVE_VERSION;
+pub const CURRENT_VERSION: u32 = crate::model::native::NESTED_VERSION;
 
 /// The refusal of a file whose version `v` is newer than [`CURRENT_VERSION`].
 fn newer_version(v: u64) -> String {
@@ -160,8 +255,10 @@ fn check_operation_ids(d: &ProjectData) -> Result<(), String> {
 pub fn project_for_save(p: &ProjectFile, stem: &str) -> ProjectFile {
     let mut out = p.clone();
     out.name = stem.to_string();
-    // the lowest format that holds it (CV2a): 2 unless it has native geometry
+    // the lowest format that holds it: 2 unless it has native geometry (CV2a) or groups inside groups
     out.v = crate::model::native::format_version(&out.data);
+    // a typed edit can leave a cutting order that no longer says anything: such a project is written without the key
+    crate::cut_order::tidy(&mut out.data);
     let used: std::collections::BTreeSet<&str> =
         p.data.ops.iter().flat_map(|o| o.p.tool_refs()).collect();
     out.data.tools.retain(|t| used.contains(t.id.as_str()));

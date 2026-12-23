@@ -1,7 +1,7 @@
 //! What deleting shapes does to the operations that cut them, so the window can say so before it happens: "Pocket loses 2 of its 3
 //! shapes", "Profile outside loses its only shape". Detaching the shapes from one operation instead keeps them for the others.
-use crate::ids::OperationId;
-use crate::model::ProjectData;
+use crate::ids::{ObjectId, OperationId};
+use crate::model::{PartDef, ProjectData};
 use crate::selection::Selection;
 
 /// One operation that uses some of the shapes about to be deleted.
@@ -73,18 +73,20 @@ pub fn impact(d: &ProjectData, sel: &Selection) -> Vec<Impact> {
 pub fn instance_impact(d: &ProjectData, insts: &Selection) -> Vec<String> {
     use crate::i18n::{tr_f, tr_nf};
     let mut out = Vec::new();
+    // each place a Part is nested in counts
+    let all = crate::nesting::placed_counts(d, |_| true);
+    let left = crate::nesting::placed_counts(d, |i| !insts.contains(&i.id));
+    let count = |of: &std::collections::HashMap<ObjectId, usize>, p: &PartDef| {
+        of.get(&p.id).copied().unwrap_or(0)
+    };
     for o in &d.ops {
         for p in d
             .parts
             .iter()
             .filter(|p| p.loops.iter().any(|l| d.op_cuts(o, l)))
         {
-            let total = d.instances.iter().filter(|i| i.part == p.id).count();
-            let losing = d
-                .instances
-                .iter()
-                .filter(|i| i.part == p.id && insts.contains(&i.id))
-                .count();
+            let total = count(&all, p);
+            let losing = total.saturating_sub(count(&left, p));
             if losing == 0 {
                 continue;
             }

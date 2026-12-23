@@ -1,5 +1,5 @@
 //! The 2D drawing canvas: view control, drawing tools, selection and keyboard shortcuts.
-use crate::app::{App, Drag, Mode, NodeDrag, View};
+use crate::app::{App, Drag, Mode, View};
 use crate::icons::{icon_button, Icon};
 use eframe::egui::{
     self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2,
@@ -37,6 +37,7 @@ use self::render::{sync_textures, RenderPrep};
 use self::rulers::*;
 use self::snap::*;
 use self::tabs::*;
+pub(crate) use self::tools::{on_screen, CurveMarks, CurveMarksKey};
 
 /// Whether Esc belongs to the drawing this frame: a session (tabs, points), an open tool window, a drag, rotate handles or a
 /// drawing tool. Those answer Esc before a docked inspector override is dismissed (a floating panel still closes first).

@@ -544,7 +544,7 @@ pub static ACTIONS: &[Action] = &[
     act!(CurveCorner, n_("Make corner"), Modify, Design, keys: [], palette: Some("curve node corner cusp break handle"), why: |a| a.curve_corner_why(), run: |a, _| a.make_curve_corner(), tip: n_("The next drag of a handle of the selected smooth nodes moves that handle alone")),
     act!(CurveSmooth, n_("Make smooth"), Modify, Design, keys: [], palette: Some("curve node smooth tangent align handle"), why: |a| a.curve_smooth_why(), run: |a, _| a.make_curve_smooth(), tip: n_("The handles of the selected nodes line up through the node, each keeping its length")),
     act!(CurveReverse, n_("Reverse curve"), Modify, Design, keys: [], palette: Some("curve direction flip"), why: |a| some(patiocnc_core::why::curves(a.doc.data(), a.doc.selection())), run: |a, _| a.reverse_selected_curves()),
-    act!(CurveOpenClose, n_("Open or close curve"), Modify, Design, keys: [], palette: Some("curve closed open join"), why: |a| some(patiocnc_core::why::curve_close(a.doc.data(), a.doc.selection())), run: |a, _| a.toggle_curve_closed()),
+    act!(CurveOpenClose, n_("Open or close curve"), Modify, Design, keys: [], palette: Some("curve closed open join"), why: |a| a.curve_close_why(), run: |a, _| a.toggle_curve_closed()),
     act!(CurveToPolyline, n_("Convert to polyline"), Modify, Design, keys: [], palette: Some("curve points flatten"), why: |a| some(patiocnc_core::why::curves(a.doc.data(), a.doc.selection())), run: |a, _| a.selected_curves_to_polylines(), tip: n_("The selected curves become polylines of their points; Undo brings the curves back")),
     // Generate
     tool_act!(GenBox, patiocnc_core::tools::boxes::DESCRIPTOR, Generate),

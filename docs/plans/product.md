@@ -67,10 +67,10 @@ Asked for by the maintainer (16 December 2026). Neither is part of the [workspac
 room for them.
 
 - **Skip an operation** ([Q1](workspace-layout.md#open-questions)): a per-operation switch that leaves the operation in the
-  project and out of the program, beside the eye that only hides it in the view. Proposed in its
+  project and out of the program, beside the eye that only hides it in the view. Planned in its
   [own plan](skip-operation.md) (SK1 to SK3): the stored switch and what an older version does with the file, the export
-  review, the setup sheet, the time, the checks, the cutting order and what depends on a skipped operation. Its decisions
-  SD1 to SD7 wait for the maintainer; nothing is built.
+  review, the setup sheet, the time, the checks, the cutting order and what depends on a skipped operation. The maintainer
+  approved its decisions SD1 to SD7 on 23 December 2026; nothing is built, and SK1 starts after the layers sprint has merged.
 - **A depth that follows the stock** ([Q2](workspace-layout.md#open-questions)): **done as Cut through** (#262). An operation
   that can cut through (Profile outside, inside and on the line, Pocket, Drill, Bore) has a *Cut through* switch and an
   optional offset: positive cuts deeper into the spoilboard, negative leaves a skin. Its depth is then the stock thickness plus

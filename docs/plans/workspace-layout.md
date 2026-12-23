@@ -265,7 +265,8 @@ Not decided here, because they change the project model or need a measurement.
 
 - **Q1. Switching an operation off.** Competing programs have a cut-or-skip toggle per operation beside the eye, and F5 would
   use one. PatioCNC has it per shape instance only. It is a model and CAM change, so it is outside this work: the maintainer
-  asked for it, and it is proposed in the [skip an operation plan](skip-operation.md). The row leaves room for it.
+  asked for it, and it is planned in the [skip an operation plan](skip-operation.md), whose decisions are approved. The row
+  leaves room for it.
 - **Q2. A depth that follows the stock thickness.** Answered outside this work: *Cut through* (#262) makes an operation's
   depth the stock thickness plus an optional offset. This work shows when a depth reaches the thickness (F6). What is left
   of it is in the [product plan](product.md#after-the-workspace-work).

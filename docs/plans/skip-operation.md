@@ -1,8 +1,8 @@
 # Skip an operation
 
-Nothing here is implemented. This is a proposal, asked for by the maintainer on 16 December 2026 as
-[Q1](workspace-layout.md#open-questions) of the workspace work. **Decisions SD1 to SD7 are open**: SK1 is not claimed until they
-are recorded [below](#decisions-for-the-maintainer).
+Nothing here is implemented. The maintainer asked for this on 16 December 2026 as
+[Q1](workspace-layout.md#open-questions) of the workspace work and approved [SD1 to SD7](#decisions) on 23 December 2026, each as
+recommended. SK1 starts after the [layers sprint](groups-and-layers.md) (#277) has merged (SD7).
 
 A switch on each operation keeps the operation in the project, with its shapes and settings, and leaves it out of the program.
 It stands beside the eye, which only hides an operation in the view and never changes what is cut.
@@ -98,8 +98,8 @@ skipped operation is saved byte for byte as before.
 - **Air cut** is independent: a skipped air cut is skipped.
 - **Tools.** A tool only a skipped operation uses stays in the saved file and counts as used in the tool list.
 
-**Older versions.** A build without this plan ignores the key, cuts the operation and drops the key at the next save. That is
-a program with more cutting than the project says, so the recommendation is to make such builds refuse the file: a file with
+**Older versions.** A build without this plan ignores the key: it would cut the operation and drop the key at the next save.
+That is a program with more cutting than the project says, so such builds must refuse the file (SD2): a file with
 at least one skipped operation is written in a newer format, by every writer of a project file. A file without one keeps
 the lowest version that holds it, as [M14](model.md#maintainer-decisions) and G11 say. A file that has `skip` set but states an
 older format was not written by PatioCNC and is refused on load, like nested groups below format 4.
@@ -171,22 +171,22 @@ The order is the list's, minus the skipped operations. The order checks read onl
 - **Under the list**: the count says how many are skipped; the total time is the program's.
 - Texts through `tr`; the state's sign from the theme; a picture of the row in both states (`scripts/shot.sh`).
 
-## Decisions for the maintainer
+## Decisions
 
-All open. Each has a recommendation; the plan above is written as if it were taken.
+Approved by the maintainer on 23 December 2026, each as recommended:
 
-| | Question | Recommendation | Other answer |
-|---|---|---|---|
-| SD1 | Where is the switch stored? | A flag `skip` in the operation's values, beside `air`, written only when set | A field on the operation beside its name: cleaner, and about 268 struct literals to edit, most in tests. A project list like `hidden_ops`: a second list of ids to repair |
-| SD2 | What does an older version do with the file? | It refuses it: a file with a skipped operation is written in a newer format (6 as the plans stand). Other files are written as before | No new format: an older version opens the file, **cuts the skipped operation** and drops the switch when it saves |
-| SD3 | Do operation numbers change? | No. A skipped operation keeps its number; the program says "Operation 1", "Operation 3" | Renumber the program: the comments then disagree with the list and the setup sheet |
-| SD4 | What does the export say? | A highlighted *Skipped* row in "What this will do", which is also written at the top of the program and on the setup sheet. No extra question. No program when nothing is left | A confirmation at every export; or nothing in the file |
-| SD5 | What do the checks say? | No finding about the skipped operation itself; one information line that names the skipped operations; the Chamfer reach finding names a skipped clearing operation. No general "depends on a skipped operation" warning | A warning (not information) for every skipped operation; or a warning for every later operation whose shapes overlap a skipped one |
-| SD6 | Is the material of a skipped operation still there? | Yes, in the preview and the simulation checks. "Already cut" is [left out](#exclusions) | A choice per skipped operation between "not cut" and "already cut": a second stored value, and a preview that removes material the program does not cut |
-| SD7 | When does it start? | After the layers sprint (#277) has merged, in turn with the [drill head](drill-head.md#increments) (DH1, DH2), which edits the same files | Before the sprint merges: conflicts in `model.rs`, `summary.rs`, `checks.rs`, and the format number moves |
+| | Decision | Why, and what was rejected |
+|---|---|---|
+| SD1 | **The switch is a flag `skip` in the operation's values**, beside `air`, written only when set | A project without a skip is saved as before. Rejected: a field on the operation beside its name (about 268 struct literals to edit, most in tests); a project list like `hidden_ops` (a second list of ids to repair) |
+| SD2 | **An older version refuses the file.** A file with a skipped operation is written in a newer format (6 as the plans stand); other files are written as before | Rejected: no new format, so that an older version opens the file, cuts the skipped operation and drops the switch when it saves |
+| SD3 | **A skipped operation keeps its number.** The program says "Operation 1", "Operation 3" | The comments agree with the list and the setup sheet, as in a split program. Rejected: renumbering the program |
+| SD4 | **The export says it and asks nothing.** A highlighted *Skipped* row in "What this will do", also written at the top of the program and on the setup sheet. No program when nothing is left to cut | The person at the machine reads it in the file. Rejected: a confirmation at every export; nothing in the file |
+| SD5 | **The checks inform, they do not warn.** No finding about the skipped operation itself; one information line names the skipped operations; the Chamfer reach finding names a skipped clearing operation | Rejected: a warning for every skipped operation, and a warning for every later operation whose shapes overlap a skipped one, which would fire on every two-sitting job |
+| SD6 | **The material of a skipped operation is still there**, in the preview and the simulation checks. "Already cut" is [left out](#exclusions) | The checks describe the program as written. Rejected: a choice per skipped operation between "not cut" and "already cut" (a second stored value, and a preview that removes material the program does not cut) |
+| SD7 | **SK1 starts after the layers sprint (#277) has merged**, in turn with the [drill head](drill-head.md#increments) (DH1, DH2), which edits the same files | Starting earlier means conflicts in `model.rs`, `summary.rs` and `checks.rs`, and the format number would move |
 
-The maintainer said on 23 December 2026, for the curves plan, that a newer format is no obstacle because no real projects
-exist yet. That answer was given for that plan; SD2 asks it again for this one.
+For SD2 the maintainer's statement of the same day on the curves plan holds here too: a newer format is no obstacle,
+because no real projects exist yet.
 
 ## Increments
 
@@ -198,7 +198,7 @@ Split one in a commit of its own when the step does not fit ([structure plan](st
 
 | Step | What | Depends on |
 |---|---|---|
-| SK1 | The stored switch, its format, the edit; the generator, the split and the pieces leave a skipped operation out | SD1 to SD7 recorded; #277 merged |
+| SK1 | The stored switch, its format, the edit; the generator, the split and the pieces leave a skipped operation out | #277 merged |
 | SK2 | What the outputs and the checks say | SK1 |
 | SK3 | The app: row, inspector, actions, export review, translations, user documentation | SK2 |
 
@@ -210,7 +210,7 @@ No app control sets the switch before SK3. SK1 alone is safe: the flag never exi
 Base:        <origin/main SHA, with #277 merged>
 Scope:       OpParams.skip and its wire key; the skip format in format_version and CURRENT_VERSION, with the refusal of a skip below it; the command that sets it for a list of operations (one undo step); presets, duplicate, new operation and kind change as the plan says; one core function for "does this operation write anything", used by the generator, summary::runs (the only change to summary.rs), split::groups and pieces::split; the M14 row of the model plan; the refusal when nothing is left to cut. No change to what is shown or checked, no app control.
 Owns:        src/model.rs, src/model/native.rs, src/persistence/mod.rs, src/shapes/ops.rs, src/op_presets.rs, src/commands/project.rs, src/toolpath/pipeline.rs, src/toolpath/input.rs, src/toolpath/accuracy.rs, src/split.rs, src/pieces.rs, src/summary.rs, docs/legacy.md, docs/plans/model.md, tests/arch_persistence/, tests/skip_operation.rs, tests/main.rs
-Depends on:  SD1-SD7 recorded in this plan; #277 merged
+Depends on:  #277 merged
 Plan:        docs/plans/skip-operation.md#sk1-the-switch-and-the-program
 Acceptance:  for every golden project with two or more operations and every operation k, the events with k skipped equal the events with k deleted after renumbering (contract 3), for one file, per tool and per operation, and for the plug pieces; a relief and a photo are covered; skip then cut again gives the first program and the first saved file byte for byte; cold, warm and PATIOCNC_NO_CACHE=1 agree; a skipped operation with a missing tool does not stop the program; all skipped is refused with its own text; a file with a skip is written in the new format and refused by a loader held to the old number; a skip in a file of an older format is refused; a file without a skip is saved byte for byte as before; undo and redo restore the switch; a preset and a new operation never carry it; golden drift: none
 Verify:      shared contract

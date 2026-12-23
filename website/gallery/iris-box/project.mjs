@@ -20,7 +20,7 @@ export function project(box, part) {
   });
   const used = new Set(part.cuts.map(c => c.tool));
   return {
-    app: 'patio-cnc', v: 2, name: `Iris box: ${part.name}`,
+    app: 'patio-cnc', v: 5, name: `Iris box: ${part.name}`,
     data: {
       stock: { w: part.w, h: part.h, t: part.t, mat: part.wood === 'dark' ? 'darkwood' : 'wood', zr: 'll', zm: 'top', zh: 0 },
       job: { safe: 5, air: false },

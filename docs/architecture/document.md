@@ -48,13 +48,12 @@
   reasons for a refusal. One locked member locks a new group, and a locked group is not opened for editing until it is unlocked
   (`why::groups::open`). `parts::make_part` alone promises less: start points and tabs stay to the last bit where a value for that
   exists.
-- **Groups of older versions** (`LoopData::ug`) become Parts on opening ([L-PROJ-05](../legacy.md)). One that cannot keep its program
-  exactly stays loose with its `ug`. `commands::groups` never writes that mark and turns such a group into a real one only when the program
-  stays the same; until plan step GL5 the window's Ctrl+G still makes such groups.
+- **Groups of PutiaCNC projects** become groups on opening, by the same code as the command ([L-PROJ-05](../legacy.md)). The model has no
+  other kind of user group.
 - A `LoopData` is either a legacy shape (its points `pts` and drawn-shape hints are its geometry) or a native one (CV2a): its contour (`model::native`) is authoritative and its `pts` are derived from it at 0.005 mm, never saved. An edit that changes the points, the closure or a drawn-shape hint without knowing the contour makes it a legacy shape: `LoopData::native` then answers `None` and a save writes the points (`shapes::make_polygon` drops the contour explicitly). Move, rotate, mirror, scale, array copies and Part placement keep it native (`LoopData::transform_native`; a non-uniform scale turns arcs into cubics, and `ce` becomes the earlier bound times the map's largest stretch plus the new error). Files carry native geometry in within a budget of derived points per load (`native::with_point_budget`); `commands::curves` adds and edits it (add a contour, replace one as one undo step or as a continuous drag, reverse, convert to polyline). An edit that would take the project's native points past `MAX_LOAD_POINTS` is refused (`EditError::TooManyCurvePoints`), so every saved file opens again. An edit that turns a native shape into a polyline is made, and `Document::take_follow_note` names it, saying that Undo brings the curves back (the CVD4 amendment); converting on purpose gives no note.
 - Each `LoopData` has `ops: Vec<OperationId>`: operation IDs referencing the same editable geometry. The scalar JSON `op` number is accepted (0 = none); shared geometry uses an array. Membership edits affect only the chosen operation. Split exports intersect memberships before generation, so a shared outline cannot leak another operation into a file.
-- Two kinds of group exist on a shape (`LoopData`): `grp` (a placed text, an import or a linked feature) and `ug` (made with Edit >
-  Group). A placed text, a linked feature and a user group are selected, moved and copied as one unit; an import's shapes are not.
+- `LoopData::grp` names the text, import, linked feature or generated set a shape belongs to. A placed text and a linked feature are
+  selected, moved and copied as one unit; an import's shapes are not.
   `selection::unit_of` is the single place that decides this. For Align, Distribute and Nest, `selection::join_linked` also puts a
   linked result in one unit with its selected sources.
 - A linked feature (`shapes::linked`: Tile Fill, Linked Offset, Fillet and Inlay) is a `ShapeGroup` with `linked` set: its settings
@@ -70,12 +69,11 @@
   further away loses its link and is named in the follow note. The
   exception to rigid placement is a plug on a blank of its own: it stays on the blank wherever its Part goes, so moving that Part
   writes its definition, and the Part can be cut in one place only. A linked pocket whose plug is cut has
-  exactly one plug, which fits it: `check_cutting` refuses anything else, on the drawing too (older projects open and keep their data, but
-  give the reason instead of a program until corrected). Loose outlines are what
+  exactly one plug, which fits it: `check_cutting` refuses anything else, on the drawing too (a project with one opens and keeps its data, but
+  gives the reason instead of a program until corrected). Loose outlines are what
   the feature makes, point for point. The Part editor shows a Part on the stock but
   stores feature settings in the Part's own coordinates; a result that comes out elsewhere there (a pattern in a turned Part can) is
-  named in the follow note. Features that older versions made in it get settings for their outlines, never the other way round, when a
-  file is opened (L-PROJ-06 in [compatibility](../legacy.md)). Break into shapes (`parts::breaking`) keeps the outlines that are cut:
+  named in the follow note. Break into shapes (`parts::breaking`) keeps the outlines that are cut:
   a feature the drawing does not make just so loses its link and is named in the follow note; an inlay refuses the command instead.
   Its last step, and that of Make unique, is `linked::keep_outlines`: it compares what is cut before with what is cut after the
   refresh that follows, and unlinks a feature or does nothing, with the reason, when that differs. A result changes

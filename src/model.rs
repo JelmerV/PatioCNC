@@ -1,5 +1,4 @@
-//! Data model. The structs mirror the JSON that the browser app exports, so existing
-//! project files (`"app": "patio-cnc"`) load unchanged. All lengths are millimetres,
+//! Data model. The structs mirror the JSON of a project file. All lengths are millimetres,
 //! feeds are mm/min, and loop points are integers in 1/1000 mm.
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::modes::{CutDir, XyZero, ZZero};

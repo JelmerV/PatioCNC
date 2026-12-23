@@ -1,6 +1,6 @@
 # Compatibility at import
 
-**Policy (maintainer, 23 December 2026): only projects of upstream PutiaCNC must still open.** PatioCNC has no release to support yet, so files of earlier PatioCNC versions are not supported. Do not add compatibility code for them until the maintainer says there is a release to support. There will be one project format; another PatioCNC format is refused with a clear message. The project rules below that serve only older PatioCNC files are removed in step GL3c of the [groups plan](plans/groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions).
+**Policy (maintainer, 23 December 2026): only projects of upstream PutiaCNC must still open.** PatioCNC has no release to support yet, so files of earlier PatioCNC versions are not supported. Do not add compatibility code for them until the maintainer says there is a release to support. There is one project format (decisions [G20 to G22](plans/groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)); another PatioCNC format is refused with a message that names it.
 
 Apply supported migrations once, centrally at import. Translate names in [src/legacy.rs](../src/legacy.rs), validate with current loaders and write only current formats. Keep compatibility out of editing, planning and export. Document each supported decision here with a regression test. Each id in the tables below is marked `compat(<id>)` where the code applies it, and `tests/legacy_markers.rs` fails when a marker has no row or a row no marker. The persistence plan covers remaining scattered field aliases.
 
@@ -23,12 +23,17 @@ Supported PutiaCNC names map to PatioCNC in [src/legacy.rs](../src/legacy.rs). N
 Not translated: the old binaries (`putiacnc`, `putia-gcode`, `putia-i18n`), the `PUTIACNC_*` and `PUTIA_*` environment
 variables, the old desktop id and the old MIME type (PatioCNC lists it in its `.desktop` file without defining it).
 
+A recovery copy is read as a file of its project is, by the same rules. One of another format is listed with the reason and not deleted.
+
 ## Project format at import
 
-The loader's rules for older project shapes. Each one that translates an old shape lives in `persistence::compat` (the `ops`
+The loader's rules for the project shapes only PutiaCNC wrote. They run for a file that says it is from PutiaCNC, and for no other: a
+PatioCNC file with one of these shapes is damaged or was changed by another program, and is refused (`persistence::compat::foreign`),
+because passing one over could change what is cut. A PutiaCNC file that holds what PutiaCNC never had (curves, groups in groups, linked
+or generated shapes, a cutting order) is refused too. Each rule that translates an old shape lives in `persistence::compat` (the `ops`
 alias in its serde attribute), tagged with its id as `compat(L-xx)`, and runs once in the loader, `load_project_with_report`. The
-rules that read the file's text (P05, tab anchors) read it through one `compat::Probe`, which keeps only `data.job` and `data.ops`
-and lets each rule parse its own part. Codes (P04, C01, M06) are the plan's [inventory codes](plans/persistence.md#inventory-codes).
+rules that read the file's text (air cut, P05, tab anchors, groups) read it through one `compat::Probe`, which keeps only the parts they
+need and lets each rule parse its own. Codes (P04, C01, M06) are the plan's [inventory codes](plans/persistence.md#inventory-codes).
 Core tests are in `tests/arch_persistence.rs` and its submodules; app tests in `gui/src/app/tests/persistence.rs`.
 
 | id | Rule | Old shape | Read as | Where | Test |
@@ -37,25 +42,15 @@ Core tests are in `tests/arch_persistence.rs` and its submodules; app tests in `
 | L-PROJ-02 | Job dialect (P05) | no `data.machine`, `job.post` or `job.numbered` (any value but `null`; a job whose old keys cannot be read, such as a key given twice, counts too: the rule fails closed) | a machine copy without a post: export is refused until a machine is chosen | `persistence::compat::machine_for_job_dialect` (`Probe::job_names_a_dialect`) | `arch_persistence::a_job_dialect_*`; `arch_persistence::compat::*`; `app::tests::persistence::g7_*` |
 | L-PROJ-03 | Tab anchors by shape index | `tabPts[].l` without `s` | evenly spaced tabs, with a note naming the operation in the load report (`persistence::Note::OldTabs`) | `persistence::compat` (`even_tabs_for_lost_anchors`, `Probe::old_tab_ops`, `old_tab_note`; `machines` re-exports the last two) | `arch_persistence::old_positional_tabs_*` (G2); `arch_persistence::report::*` |
 | L-PROJ-04 | `ops` alias (kept: decision M17) | a shape's `"ops"` | `"op"`, written back as `"op"`; a shape with both is refused | `model::LoopData::ops` | `arch_persistence::gaps::g4_*` |
-| L-PROJ-05 | Old groups | a shape's `ug` (Ctrl+G), on the drawing or in a Part; a `ShapeGroup` with no text, linked feature or generated record (an imported drawing) | a Part with one instance, or a group inside its Part, at the same place in the cutting order (`cut_order`), with its name. An eye or lock all its shapes have moves to the instance, one that some have stays on those. One locked shape (by itself, its layer or its text) locks the instance too, which stays locked when that layer is unlocked; the bare group goes and its shapes are locked when it was. Runs last, and compares the shapes as they are cut before and after. A group that would change them, or be separated from what it belongs to (part of a linked feature and its sources, an inlay whose pocket also cuts another group, part of a text or generated set, a relief's source, part of a live array, an inlay in one, or tabs that take too long to measure), keeps `ug` and is named in the load report (`persistence::Note::OldGroups`). `ug` is still written for these and by Ctrl+G until plan step GL5 | `persistence::compat::old_groups` | `old_groups::`; `recovery::tests::a_recovery_copy_with_old_groups_restores_as_parts` |
-| L-PROJ-06 | Features made in the Part editor | a linked feature in a Part whose settings do not make its outlines: older versions kept them for the stock, and refused to cut such a Part | the outlines never change. Settings that make exactly those outlines when read from one of the places the Part is in are converted to the Part's own coordinates; settings already in those are up to date within `linked::kept`'s tolerance. The search has one work budget for a file; a feature after that is tried at one place. Without such settings the feature becomes plain shapes; an inlay stays linked but is not cut until its plug is placed again (`center_mm` out of range). One that cannot be made at all (a source or setting is wrong, or tabs or operations hold it) is kept and not cut. A note names each of the last three (`persistence::Note::OldFeatures`, `OldPlugs`, `HeldFeatures`; a plug that still waits is named again at every opening) | `persistence::compat::features_in_parts` (`shapes::linked::old`) | `tests/old_part_features.rs` (fixtures `tests/fixtures/old-part-features`); `recovery::tests::a_recovery_copy_says_what_changed` |
-| — | Project version (P11, M14, CV2a, G11) | `v` 0 (or absent), 1, 2, 3 or 4 | read as it is, no migration; a write stamps the lowest version that holds the project: 4 when a group holds a group (`PartDef.children`), 3 when a shape has native curve geometry (`cv`), otherwise 2 (`project_for_save`; `save_project` also lifts a project to 3 or 4 and writes one stamped 3 or 4 that no longer needs it lower). A `v` above 4 is refused as a newer version's file, also when the rest of it does not decode; native geometry in a file below 3 and `children` in one below 4 are refused, and so is a shape with `ce` but no `cv`; `data.v` is dropped | `persistence::CURRENT_VERSION`, `model::native` | `arch_persistence::gaps::g5_*`, `model::native::tests`, `nested_groups::` |
+| L-PROJ-05 | Groups | a shape's `ug` (Ctrl+G), on the drawing or in a Part; a `ShapeGroup` without a text (an imported drawing) | a group, made by the code of Edit → Group (`commands::groups`) at the same place; in a Part, a group in that Part. The rest of a text goes with a letter of it. One whose shapes cannot be in one group (some of them on a live array, or an inlay on one) stays loose shapes, and so do all of them if anything would then be cut differently; the load report has one note for the file (`persistence::Note::LooseGroups`). An imported drawing is its shapes, locked when it was. `ug` is read from the file's text and is no field of the model | `persistence::compat::groups` | `putia_groups::`; `recovery::tests::a_putiacnc_recovery_snapshot_keeps_its_air_cut_and_groups` |
+| — | Project format (P11, G21) | PatioCNC: `v` is 5 (`persistence::CURRENT_VERSION`). PutiaCNC: 1, 2 or none | every save writes 5. A PatioCNC file with another number, or none, is refused with the number it has, before the rest is read; so is a PutiaCNC file above 2, which it never wrote. `data.v` is dropped. A change of the format raises the one number, and the samples and fixtures are saved again in it | `persistence::load_project_with_report`, `save_project` | `arch_persistence::format::*` |
 
-**Generated records and older builds** (decision: maintainer, 2026-12-17). A build reads the saved records of generated
-sets (`ShapeGroup.generated`) leniently: a record of a kind or a version it does not know is dropped on load, the file still
-opens, and the shapes stay as ordinary shapes (`model::generated::lenient`). Saving from that build then writes the project
-without the record. For a fitted set (kind `fit_joints`) the record is the only copy of the design as drawn, so a build
-without that kind, or without its version 2, loses the drawing with it: the fitted shapes remain. This loss is accepted;
-the project version (`CURRENT_VERSION`) is not raised to make older builds refuse such a file. Within this build, the
-`fit_joints` record is read in both shapes it has had, neither of which a release has written: version 1 (no `last`
-shapes; fingerprint and feature keys as numbers) and version 2 (with `last`; those as hex digits). Version 2 is what is
-written; a version 1 record becomes version 2 at the first refit that finds its set.
+**Generated records** (`ShapeGroup.generated`) have a version of their own for each kind. One of another kind or version is dropped on
+load and the shapes stay ordinary shapes (`model::generated::lenient`). For a fitted set (`fit_joints`) the record is the only copy of
+the design as drawn.
 
 Pinned as they are, to decide in later slices (each a `// characterization:` comment in its test):
 
-- **Recovery skips the text rules** (G7). A recovery snapshot holds its project as a `ProjectFile`, so the rules that read the file's
-  text (P05, tab anchors) never see it. A snapshot whose project keeps the dialect in `job.post` recovers with the default machine
-  (GRBL) and no note, while the same project opened as a file cannot export. Snapshots this version writes are not affected.
 - **Machine index versions** (M06, G11). `Store::load` reads a `v: 1` index; a backup holding it is refused on restore.
 - **Settings presets** (G9). One invalid operation preset makes the whole `settings.json` unreadable: it is kept aside and every
   setting falls back to its default.

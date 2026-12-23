@@ -5,8 +5,9 @@ use crate::i18n::tr_f;
 use crate::ids::{Fresh, ObjectId, OperationId};
 use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt};
 use crate::selection::Selection;
+use crate::shapes::linked::{self, Frame};
 use crate::shapes::{self, S};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Loose shapes that become one Part with one instance.
 pub(crate) struct Gather {
@@ -17,10 +18,13 @@ pub(crate) struct Gather {
 }
 
 /// Make Part: moves the shapes `sel` (and the text or import groups they use) into a new Part, places one instance there, and
-/// returns the instance's id. The shapes keep their ids and operations; their manual tabs become the Part's tabs. Start points and
-/// tabs stay where they were to the last bit (`exact`), so the program does too. The Part's origin is the centre of the shapes'
-/// joint bounding box, rounded to 1/1000 mm so the move is exact, or the drawing's origin when a start point or tab cannot be kept
-/// exactly from there: nothing may take it for the centre. Nothing happens when the selection is empty or locked.
+/// returns the instance's id. The shapes keep their ids and operations; their manual tabs become the Part's tabs, and a linked
+/// feature or generated set goes along with its sources. The Part's origin is the centre of the shapes' joint bounding box, rounded
+/// to 1/1000 mm so the move is exact, or the drawing's origin when a start point, a tab or a feature's result cannot be kept exactly
+/// from there: nothing may take it for the centre. Start points and tabs then stay where they were, nearly always to the last bit
+/// (`exact`): one that is right from neither origin, or that the search has no work left for ([`exact::SEARCH_WORK`]), moves by a
+/// rounding error of some 1e-14 mm, which can change the last digit the program writes. Who needs the same program compares it
+/// (`persistence::compat`). Nothing happens when the selection may not be grouped (`why::make_part`).
 pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<ObjectId> {
     if crate::why::make_part(d, sel).is_some() {
         return None;
@@ -65,7 +69,8 @@ struct Taken {
 }
 
 /// Makes a Part of each of `all`, as [`make_part`] does but without asking whether the shapes may be changed, and returns the
-/// instances' ids in the same order. `search` is what is left of [`exact::SEARCH_WORK`]. No shape may be in two of them; an id that is no loose shape's is ignored.
+/// instances' ids in the same order. `search` is what is left of [`exact::SEARCH_WORK`], for all of them. No shape may be in
+/// two of them; an id that is no loose shape's is ignored.
 pub(crate) fn make_parts(
     d: &mut ProjectData,
     ids: &mut Fresh,
@@ -76,6 +81,8 @@ pub(crate) fn make_parts(
         .flat_map(|(k, g)| g.shapes.iter().map(move |&id| (id, k)))
         .collect();
     let mut taken: Vec<Taken> = all.iter().map(|_| Taken::default()).collect();
+    // the features that are out of date already, which no origin can put right
+    let broken = linked::invalid_in(d, &Frame::Drawing);
     let at: HashMap<ObjectId, usize> = (d.loops.iter().enumerate())
         .filter(|(_, l)| goes.contains_key(&l.id))
         .map(|(i, l)| (l.id, i))
@@ -117,13 +124,19 @@ pub(crate) fn make_parts(
         by_id.entry(g.id).or_insert_with(|| g.clone());
     }
     let mut out = Vec::with_capacity(all.len());
-    for (gather, taken) in all.into_iter().zip(taken) {
+    let needs: Vec<u64> = (taken.iter())
+        .map(|t| exact::need(&t.loops, &t.tabs))
+        .collect();
+    let shares = exact::shares(&needs, *search);
+    for ((gather, taken), share) in all.into_iter().zip(taken).zip(shares) {
         let used: BTreeSet<i64> = taken.loops.iter().filter_map(|l| l.grp).collect();
         let groups = (used.iter())
             .filter_map(|g| by_id.get(g).cloned())
             .collect();
         gone.extend(used.difference(&still));
-        let (mut part, mut inst) = settled(taken, groups, search);
+        let mut left = share;
+        let (mut part, mut inst) = settled(d, taken, groups, &broken, &mut left);
+        *search -= share - left;
         part.name = gather.name;
         part.id = ids.next(d);
         inst.part = part.id;
@@ -201,8 +214,15 @@ pub(crate) fn nest_parts(
 }
 
 /// The Part of `taken` and the instance that places it where it was: about the centre, or about the drawing's own origin, which adds
-/// nothing to round, when not every start point and tab comes out right from there.
-fn settled(taken: Taken, groups: Vec<ShapeGroup>, search: &mut u64) -> (PartDef, PartInstance) {
+/// nothing to round, when not every start point, tab and result of a linked feature comes out right from there. `broken` is the
+/// features that were out of date before. A generated set, or a text along a shape, keeps the drawing's origin.
+fn settled(
+    d: &ProjectData,
+    taken: Taken,
+    groups: Vec<ShapeGroup>,
+    broken: &HashSet<i64>,
+    search: &mut u64,
+) -> (PartDef, PartInstance) {
     let Taken { loops, tabs, along } = taken;
     let starts: Vec<Option<[f64; 2]>> = (loops.iter())
         .map(|l| l.start.and_then(|f| shapes::point_at_fraction(l, f)))
@@ -217,7 +237,10 @@ fn settled(taken: Taken, groups: Vec<ShapeGroup>, search: &mut u64) -> (PartDef,
         ..PartDef::default()
     };
     whole.loops.iter_mut().for_each(|l| l.arr = None);
-    if let Some(b) = shapes::bbox_many(&whole.loops) {
+    // a set that is made again on its own is rounded to the 1/1000 mm grid where it is: there, as on the drawing
+    let follows = (whole.groups.iter())
+        .any(|g| g.generated.is_some() || g.text.as_ref().is_some_and(|t| t.path_src.is_some()));
+    if let Some(b) = shapes::bbox_many(&whole.loops).filter(|_| !follows) {
         // on the µm grid, so the move is exact
         let mid = |a: f64, b: f64| ((a + b) / 2.0 * S).round() / S;
         let c = [mid(b[0], b[2]), mid(b[1], b[3])];
@@ -241,11 +264,25 @@ fn settled(taken: Taken, groups: Vec<ShapeGroup>, search: &mut u64) -> (PartDef,
             y: c[1],
             ..PartInstance::default()
         };
-        if exact::settle(&inst, &mut part, &starts, &wanted, search) {
+        linked::carry(
+            &mut part.groups,
+            &d.ops,
+            &inst,
+            false,
+            &whole.loops,
+            &part.loops,
+        );
+        let follows = || {
+            let part = linked::view(d, &part.loops, &part.groups);
+            linked::invalid_in(&part, &Frame::Group(Some(inst.clone()))).is_subset(broken)
+        };
+        let linked = part.groups.iter().any(|g| g.linked.is_some());
+        if (!linked || follows()) && exact::settle(&inst, &mut part, &starts, &wanted, true, search)
+        {
             return (part, inst);
         }
     }
     let inst = PartInstance::default();
-    exact::settle(&inst, &mut whole, &starts, &wanted, search);
+    exact::settle(&inst, &mut whole, &starts, &wanted, false, search);
     (whole, inst)
 }

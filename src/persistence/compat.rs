@@ -116,6 +116,22 @@ impl<'a> Probe<'a> {
     }
 }
 
+/// compat(L-PROJ-06): see docs/legacy.md. The linked features in Parts get settings that make their outlines in the Part's own
+/// coordinates, or none: older versions kept the settings for the stock and never drew such a feature again. No outline changes.
+pub(crate) fn features_in_parts(d: &mut ProjectData) -> Vec<super::Note> {
+    use super::Note;
+    let held = crate::shapes::linked::import_held(d);
+    [
+        (Note::OldFeatures as fn(_) -> _, held.unlinked),
+        (Note::OldPlugs, held.plugs),
+        (Note::HeldFeatures, held.waiting),
+    ]
+    .into_iter()
+    .filter(|(_, names)| !names.is_empty())
+    .map(|(note, names)| note(names))
+    .collect()
+}
+
 /// compat(L-PROJ-01): see docs/legacy.md. The project-wide air-cut switch of older projects (`job.air`) goes onto each operation:
 /// dropping it would cut what was meant as an air cut (P04). The model has no such switch (C01, slice 8.4): it is read from the
 /// file's text alone, here, before anything reads the operations.

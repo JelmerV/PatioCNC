@@ -12,6 +12,7 @@ pub mod linked;
 mod linked_offset;
 mod offset;
 mod ops;
+mod plug;
 mod query;
 pub mod tile_fill;
 
@@ -30,10 +31,11 @@ pub use offset::{offset_loop, offset_loop_with_join};
 pub use ops::{
     add_inlay, add_operation, assign_to_op, auto_tab_points, auto_tabs, copy_text_group,
     default_op_params, delete_shapes, edit_operation_shapes, link_new_operation, new_op_params,
-    photo_tool, put_plug_on_piece, remove_operation, reorder_operation, reorder_target,
-    repair_refs, retain_operation_geometry, tab_anchor, tab_positions, tab_resolve, tabs_copy,
-    tabs_drop, tool_missing, with_fresh_ids, GroupCopies, Membership,
+    photo_tool, remove_operation, reorder_operation, reorder_target, repair_refs,
+    retain_operation_geometry, tab_anchor, tab_positions, tab_resolve, tabs_copy, tabs_drop,
+    tool_missing, with_fresh_ids, GroupCopies, Membership,
 };
+pub use plug::put_plug_on_piece;
 pub(crate) use query::within_reach;
 pub use query::{
     bbox, bbox_many, corner_count, dist_to_loop, fraction_at, has_corners, inside_box, iter_points,

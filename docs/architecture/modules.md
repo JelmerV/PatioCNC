@@ -36,7 +36,7 @@ Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` 
 | `pick` | What is under a point of the drawing: the nearest visible outline over loose shapes and placed Parts (`edge`), the inside of what is selected (`target`), everything there (`stack`), stepping through it by unit (`next_in_stack`). |
 | `expand` | The one expansion of arrays, Parts and layer operations: `for_cutting` for everything that cuts, `for_display` for the canvas. |
 | `shapes/` | Shape construction, queries and hit-testing, edits/transforms/tabs, operation defaults and membership (`add_operation`). |
-| `arrays`, `parts` | Live grid arrays; linked Parts and their instances, transforms and in-place edit session (`parts::features`: what the Operations step does with their shapes). |
+| `arrays`, `parts` | Live grid arrays; linked Parts and their instances, transforms and in-place edit session (`parts::features`: what the Operations step does with their shapes; `parts::breaking`: Break into shapes). |
 | `nesting` | Groups inside groups: composed placements, the bounds of an expansion, and repair of broken references. |
 | `cut_order` | The optional key that keeps grouped shapes at their place in the cutting order. |
 | `deps` | What deleting shapes or instances takes from each operation. |
@@ -54,7 +54,7 @@ Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` 
 |---|---|
 | `clip` | Polygon booleans and offsets on integer points (`i_overlay`). |
 | `curve` | Native line, circular arc and cubic Bézier contours in millimetres: validation, evaluation, split, reverse, transforms (arcs become bounded cubics under a non-uniform scale), bounds, length and area; node, handle, segment kind and closure edits (`curve::edit`); the node editor's queries and edits (`curve::nodes`: nearest point, smooth handles read from the geometry, node deletion, segment kinds at nodes, arc radius, CV2d); the points object snap offers (`curve::snap`: nodes, arc centres, midpoints at half length, quadrant points, CV2d); certified lowering to a polyline and once to the µm grid (`Contour::lower`, `Contour::from_kernel`). Stored on a shape by `model::native` and edited through `commands::curves` (CV2a); `curve::pen` turns the nodes the Path tool places into the one contour its preview shows and it commits (CV2d) ([native curves](../plans/native-curves.md)). |
-| `shapes::linked` | Saved linked features (Tile Fill, Linked Offset, Fillet and Inlay): resolving, refreshing after edits, refusing outdated ones at generation. |
+| `shapes::linked` | Saved linked features (Tile Fill, Linked Offset, Fillet and Inlay): resolving, refreshing after edits, refusing outdated ones at generation. `scope`: features in Parts. |
 | `shapes::tile_fill` | Repeats a preset or custom master tile across a boundary minus keep-outs. |
 | `shapes::LinkedOffset` | Resolves an inset or outset from the current drawing by stable source ID. |
 | `arcs` | Fits runs of short cuts as arcs, on the numbers as the post writes them. |

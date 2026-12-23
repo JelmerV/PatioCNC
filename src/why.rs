@@ -36,25 +36,28 @@ pub fn instances(d: &ProjectData, sel: &Selection) -> Reason {
     (!has_instance(d, sel)).then_some(n_("Select a placed part first"))
 }
 
+/// Break into shapes: placed Parts, none with a linked inlay whose plug would not go on fitting its pocket.
+pub fn break_shapes(d: &ProjectData, sel: &Selection) -> Reason {
+    instances(d, sel).or_else(|| {
+        let chosen = d.instances.iter().filter(|i| sel.contains(&i.id));
+        crate::parts::break_all_refused(d, &chosen.collect::<Vec<_>>())
+    })
+}
+
 /// Edit part: exactly one instance.
 pub fn edit_part(d: &ProjectData, sel: &Selection) -> Reason {
     instances(d, sel).or_else(|| (sel.len() != 1).then_some(n_("Select one placed part")))
 }
 
-/// Make Part: shapes, and no instance among them (a Part holds shapes, not other Parts).
+/// Make Part: shapes, and no instance among them (a Part holds shapes, not other Parts), and nothing that belongs together only in
+/// part (G13).
 pub fn make_part(d: &ProjectData, sel: &Selection) -> Reason {
     if has_instance(d, sel) {
         return Some(n_("A part cannot hold another part: select shapes only"));
     }
-    if d.loops.iter().any(|l| {
-        sel.contains(&l.id)
-            && d.groups
-                .iter()
-                .any(|g| Some(g.id) == l.grp && g.linked.is_some())
-    }) {
-        return Some(n_("A linked feature cannot be moved into a Part."));
-    }
-    editable(d, sel)
+    crate::parts::split(d, sel)
+        .or_else(|| crate::parts::arrayed_inlay(d, sel))
+        .or_else(|| editable(d, sel))
 }
 
 /// Something is selected.

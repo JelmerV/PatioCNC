@@ -26,6 +26,12 @@ pub enum Note {
     /// These groups of an older version could not be read as Parts without a change to the program or to what belongs together, so
     /// their shapes are still loose shapes with the old group mark.
     OldGroups(Vec<String>),
+    /// These linked features in Parts were kept with settings that do not make their outlines. They are plain shapes now, as drawn.
+    OldFeatures(Vec<String>),
+    /// These linked inlays in Parts have a plug whose settings do not give its place. They are as drawn, but make no program.
+    OldPlugs(Vec<String>),
+    /// These linked features in Parts cannot be made now and are not cut.
+    HeldFeatures(Vec<String>),
 }
 
 impl std::fmt::Display for Note {
@@ -47,6 +53,24 @@ impl std::fmt::Display for Note {
                 names.len() as u64,
                 "A group could not become a Part and stays as it was: {names}. Converting it could change what is cut or separate shapes that belong together.",
                 "{n} groups could not become Parts and stay as they were: {names}. Converting them could change what is cut or separate shapes that belong together.",
+                &[("names", &first_names(names))],
+            )),
+            Note::OldFeatures(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "A linked feature in a part no longer follows its source: {names}. An older version saved it with settings that would draw it in another place or shape. Its outlines are as they were in the file.",
+                "{n} linked features in parts no longer follow their sources: {names}. An older version saved them with settings that would draw them in another place or shape. Their outlines are as they were in the file.",
+                &[("names", &first_names(names))],
+            )),
+            Note::OldPlugs(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "The plug of a linked inlay in a part was placed by an older version, and its settings do not give that place: {names}. It is drawn as in the file, but makes no program until you switch 'Cut from a separate piece' on or off in its plug operation: that places the plug again.",
+                "The plugs of {n} linked inlays in parts were placed by an older version, and their settings do not give that place: {names}. They are drawn as in the file, but make no program until you switch 'Cut from a separate piece' on or off in their plug operations: that places the plugs again.",
+                &[("names", &first_names(names))],
+            )),
+            Note::HeldFeatures(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "A linked feature in a part does not fit its source or settings: {names}. It is drawn as in the file and makes no program. Once that is corrected it is drawn again, possibly in another place, so check it then.",
+                "{n} linked features in parts do not fit their sources or settings: {names}. They are drawn as in the file and make no program. Once that is corrected they are drawn again, possibly in another place, so check them then.",
                 &[("names", &first_names(names))],
             )),
         }
@@ -124,6 +148,8 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     let mut notes = repair_groups(&mut f.data);
     validate_and_normalize(&mut f.data);
     crate::nesting::check(&f.data).map_err(|e| e.to_string())?;
+    // before the first refresh, which draws a feature again from its settings
+    notes.extend(compat::features_in_parts(&mut f.data));
     shapes::linked::refresh(&mut f.data);
     let old_tabs = probe.old_tab_ops();
     compat::even_tabs_for_lost_anchors(&mut f.data, &old_tabs);

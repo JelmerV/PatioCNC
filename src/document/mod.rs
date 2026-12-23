@@ -317,7 +317,7 @@ impl Document {
                 return true;
             }
             let mut refreshed = after.clone();
-            shapes::linked::refresh_with(&mut refreshed, memo);
+            memo.looking(|memo| shapes::linked::refresh_with(&mut refreshed, memo));
             refreshed == *after
         })
     }
@@ -611,6 +611,18 @@ impl Document {
         }
     }
 
+    pub(crate) fn linked_memo(&self) -> &shapes::linked::Memo {
+        &self.linked
+    }
+
+    /// Adds what the step just made has to say itself to what [`Document::note_followed`] kept.
+    pub(crate) fn add_note(&mut self, note: String) {
+        self.followed = Some(match self.followed.take() {
+            Some(first) => format!("{first}\n{note}"),
+            None => note,
+        });
+    }
+
     /// Names the curved shapes `ids` (those of them that are curves now) as having become polylines when the next step
     /// removes them: for a shape tool whose results, made from them, are polylines (`commands::tools::commit_at`). Call
     /// [`Document::note_consumed_curves`] with the answer once the step is applied.
@@ -640,10 +652,10 @@ impl Document {
             &self.file.data,
             std::mem::take(&mut self.lost),
         ));
-        match (self.followed.take(), lost) {
-            (Some(a), Some(b)) => Some(format!("{a}\n{b}")),
-            (a, b) => a.or(b),
-        }
+        let unlinked = self.linked.unlinked_note(&self.file.data);
+        let all = [self.followed.take(), lost, unlinked];
+        let all: Vec<String> = all.into_iter().flatten().collect();
+        (!all.is_empty()).then(|| all.join("\n"))
     }
 
     fn apply_sync(&mut self, sync: LibrarySync) -> journaled::SyncReport {

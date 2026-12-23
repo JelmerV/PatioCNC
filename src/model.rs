@@ -199,6 +199,17 @@ fn is_first_layer(v: &LayerId) -> bool {
     *v == LayerId::FIRST
 }
 
+/// Whether group `grp` of `groups` holds the linked plug of inlay pocket `op`.
+pub(crate) fn plug_of(groups: &[ShapeGroup], grp: i64, op: OperationId) -> bool {
+    groups.iter().any(|g| {
+        g.id == grp
+            && matches!(
+                &g.linked,
+                Some(crate::shapes::linked::Feature::InlayPlug { pocket, .. }) if *pocket == op
+            )
+    })
+}
+
 impl ProjectData {
     /// How many things the person sees in these shapes: a group (placed text, or Ctrl+G) is one, whatever number of outlines it is made of
     /// (the letters of "WOOD" are 7 outlines but one line of text).
@@ -281,17 +292,18 @@ impl ProjectData {
         if o.p.layers.is_empty() || !o.p.layers.contains(&self.layer_of(l)) {
             return false;
         }
+        let plug = |groups: &[ShapeGroup]| l.grp.is_some_and(|grp| plug_of(groups, grp, o.id));
         let own_plug = o.p.kind == crate::opkind::OpKind::Inlay
-            && l.grp.is_some_and(|grp| {
-                self.groups.iter().any(|g| {
-                    g.id == grp
-                        && matches!(
-                            &g.linked,
-                            Some(crate::shapes::linked::Feature::InlayPlug { pocket, .. }) if *pocket == o.id
-                        )
-                })
-            });
+            && l.grp.is_some()
+            // cheap first: hardly any shape is in a group with the number of a plug's
+            && (plug(&self.groups) || self.parts.iter().any(|p| plug(&p.groups)))
+            && plug(self.groups_of(l));
         !own_plug
+    }
+    /// The groups `l.grp` is a number in: those of the Part that holds `l`, or the drawing's.
+    pub fn groups_of(&self, l: &LoopData) -> &[ShapeGroup] {
+        let part = (self.parts.iter()).find(|p| p.loops.iter().any(|x| x.id == l.id));
+        part.map_or(&self.groups, |p| &p.groups)
     }
     /// The operations that cut shape `l` (a top-level or a Part shape), linked or by layer, in the order of the operation list.
     pub fn cut_by(&self, l: &LoopData) -> Vec<OperationId> {

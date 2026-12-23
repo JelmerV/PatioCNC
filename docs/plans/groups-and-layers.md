@@ -78,7 +78,7 @@ Invariants enforced by `ids::normalize`, `shapes::repair_refs` and `Document::ed
   - A load takes out missing and circular references and says so (groups only they reached are put mid-stock, not cut); past a limit it refuses the file. `Document` refuses an edit whose result fails, and so does generation (`linked::check_cutting`), as the expansion then leaves the children out.
 - **Reference count defines linking:** `parts::ref_count(d, part_id)` counts every `PartInstance` referencing `part_id` across `d.instances` and all `p.children`, plus array multiplicity (`arr.is_some()`). A group with `ref_count == 1` is unlinked; `ref_count >= 2` is linked. Deleting or ungrouping the last instance of a `PartDef` removes the `PartDef`.
 - **Native curves preserved:** Grouping, ungrouping, moving, turning, mirroring, duplicating and reparenting keep a shape's native geometry (`cv`) and its bound (`ce`) under the rules of #226; they never turn a curve into a polyline. Resizing transforms the native geometry, not the derived points. Everything that walks shapes for native geometry (`has_native`, `points_cost`) keeps seeing the shapes of nested groups.
-- **Features and their sources stay together (G13):** `group`, `add_to_group`, `remove_from_group`, `ungroup` and duplicate commands take a feature's result and all its sources, or a whole generated set, or refuse. Refreshing a feature reads and writes only the `PartDef` that holds it. A linked copy of a group with an inlay is refused, as `parts::inlay_refused` already requires one placement.
+- **Features and their sources stay together (G13):** `group`, `add_to_group`, `remove_from_group`, `ungroup` and duplicate commands take a feature's result and all its sources, or a whole generated set, or refuse. Refreshing a feature reads and writes only the `PartDef` that holds it (`shapes::linked::scope`; full rules in [document](../architecture/document.md)). An inlay in a group is cut only when the group is cut in one place, is no original of a live array, and its pocket cuts nothing outside the group; else generation refuses it. Since 23 December 2026 (maintainer decision) the same goes for a loose inlay: one whose pocket also cuts a shape in a group, or with a second linked plug, is refused with the reason, also in projects that were accepted before.
 - **Per-shape layers preserved:** Every `LoopData` inside any `PartDef` keeps its own `lay: Option<LayerId>`. Grouping, ungrouping, duplicating and reparenting never alter `l.lay` or `l.ops`.
 
 ### 2. Transform composition & expansion (`src/parts.rs`, `src/expand.rs`)
@@ -100,8 +100,8 @@ The order is not enough for an identical program: start points and tabs are meas
 
 Add one compatibility rule, **`compat(L-PROJ-05)`**, in `persistence::compat` (run once in `load_project_with_report`, documented in `docs/legacy.md` with regression tests):
 
-- **Legacy `LoopData.ug`:** Each distinct `ug` on `d.loops` becomes a `PartDef` with one `PartInstance`; one inside a Part becomes a child of it (format 4), or nothing when it is the whole Part. Shapes keep `id`, `lay`, `ops` and `name`; `hide` or `lock` moves to the instance when all of them have it and stays on the shapes when only some do; one locked shape, by itself, its layer or its text, also locks the instance; manual tabs become `PartTabPt`. The Part's origin is the joint bbox centre or, when a start or tab does not come out exactly from there, the drawing's origin: never rely on either.
-  - The shapes as `expand` gives them for cutting are compared before and after, to the last bit. A group that would change stays loose with its `ug` and is named in the load report. So does one with a linked feature or a source of one (a linked feature in a Part is refused until GL4a), part of a text or generated set, a relief's source, shapes of different live arrays, or an inlay on a live array (refused on shapes, not yet on instances).
+- **Legacy `LoopData.ug`:** Each distinct `ug` on `d.loops` becomes a `PartDef` with one `PartInstance`; one inside a Part becomes a child of it (format 4), or nothing when it is the whole Part. Shapes keep `id`, `lay`, `ops` and `name`; `hide` or `lock` moves to the instance when all of them have it and stays on the shapes when only some do; one locked shape, by itself, its layer or its text, also locks the instance; manual tabs become `PartTabPt`. The Part's origin is the joint bbox centre or, when a start or tab does not come out exactly from there, the drawing's origin: never rely on either. A group with a generated set or a text along a shape always gets the drawing's origin, so the set is made again to the same digit as on the drawing.
+  - The shapes as `expand` gives them for cutting are compared before and after, to the last bit. A group that would change stays loose with its `ug` and is named in the load report. So does one with only part of a linked feature and its sources (a whole one converts since GL4a-1), an inlay whose pocket also cuts another group, part of a text or generated set, a relief's source, shapes of different live arrays, or an inlay on a live array (refused on shapes, not yet on instances).
   - In a live array most groups with start points or tabs stay loose: a repeated cell rounds them differently.
   - A group with more than 10 million tab measurements (tabs x points) stays loose. Until GL5 a nested group has no row, so its eye and lock are reached by id only.
   - Until GL4a, `Ctrl+G` and the groups that stay loose still write `ug`. GL4a decides what happens to the latter before it retires `ug`.
@@ -211,6 +211,12 @@ Evidence:    <to be filled on completion>
 ### GL4a: Unified Group commands, recursive picking and layer-wide selection
 
 Implement unified nested-group commands, independent `Ctrl+D` vs. linked duplicate, unlinked group resizing, reparenting, `fit_to_stock`, recursive picking/boxing, layer-wide selection across nested groups, and vector import as a named cross-layer group.
+
+It lands as three PRs:
+
+- **GL4a-1:** features and generated sets in groups (G13), and old groups that hold a whole one convert.
+- **GL4a-2:** the group commands, duplicates, resizing, `fit_to_stock` and arrays of groups.
+- **GL4a-3:** recursive box selection, `select_layer`, operation assignment and imports as one group.
 
 ```text
 Target:      sprint/groups-and-layers

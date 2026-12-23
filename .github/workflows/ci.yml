@@ -25,7 +25,7 @@ env:
   # whatever the expression says. Each names about half of its crate's test time: rebalance by editing the expression only
   # (the summary of the `test` job lists the slowest tests and each job's test time).
   CORE_HEAVY_TESTS: 'binary(integration) & test(/^(golden|cache)::/)'
-  GUI_HEAVY_TESTS: 'test(/^audit::/)'
+  GUI_HEAVY_TESTS: 'test(/^(audit|fuzz|tests|tips)::/)'
 
 jobs:
   changes:
@@ -163,6 +163,12 @@ jobs:
           diagnostics="$RUNNER_TEMP/workspace-diagnostics"
           mkdir -p "$diagnostics"
           printf 'DIAGNOSTICS=%s\n' "$diagnostics" >> "$GITHUB_ENV"
+      - name: Build the core (while the system libraries install)
+        id: core
+        if: ${{ matrix.libraries && matrix.targets }}
+        # The core and its dependencies need no system library, and the GUI's tests link this build of it: the wait below
+        # is then over before it starts (the installer took 5 to 314 s over sixteen runs).
+        run: cargo build --locked --workspace --lib 2>&1 | tee "$DIAGNOSTICS/build-core-${{ matrix.suite }}.log"
       - name: Wait for the system libraries
         if: matrix.libraries
         timeout-minutes: 12

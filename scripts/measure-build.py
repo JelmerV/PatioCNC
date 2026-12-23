@@ -8,8 +8,10 @@ Phases, in the order given:
   cold   removes target/ (needs --yes-delete-target; the crates must be fetched), then builds every test target, the check
          metadata and the Clippy metadata
   warm   the same three commands with nothing to do
-  edits  adds one function to a source file, then times one command; a fresh edit before every command, because each
-         command builds other artifacts (see EDITS for the files and commands)
+  edits  adds one function at the end of a source file's code, then times one command; a fresh edit before every command,
+         because each command builds other artifacts (see EDITS for the files and commands)
+  shift  the same with the function above the file's first item, so every line below it moves, as with most real
+         edits: each function below gets new panic locations and line tables and is compiled again (see SHIFTS)
   tests  runs the built tests: nextest, the shared-process `cargo test`, the doc tests
 
 Run it with nothing else building on the machine and a clean work tree for the files it edits; it restores them at the
@@ -53,6 +55,13 @@ EDITS = [
     ("gui/src/view3d.rs", GUI),
     ("gui/src/panels/mod.rs", GUI),
     ("tests/cli.rs", ["cli-test"]),
+]
+# The line-shifting edits: fewer files, because each costs more.
+SHIFTS = [
+    ("src/model.rs", CORE),
+    ("src/clip.rs", CORE),
+    ("src/toolpath/strategy/pocket.rs", CORE),
+    ("gui/src/widgets.rs", GUI),
 ]
 TESTS = [
     ("nextest run (as CI)", ["cargo", "nextest", "run", "--profile", "ci", "--locked", "--workspace", "--no-fail-fast"]),
@@ -120,18 +129,25 @@ class Measure:
         self.rows.append(row)
         print(f"{phase:6} {name:48} {row['wall_s']:8.2f} s  (cpu {row['cpu_s']:.1f} s; runs {row['runs']})", flush=True)
 
-    def edit(self, original, path):
+    def edit(self, original, path, shift=False):
         self.edit_no += 1
         added = f"#[allow(dead_code)]\nfn measure_build_edit_{self.edit_no}() -> u64 {{\n    {self.edit_no}\n}}\n\n"
-        # Before the file's first test module (Clippy refuses items after one), else at the end.
-        at = original.find("\n#[cfg(test)]\n")
+        if shift:
+            # Above the first item that starts a line, with one line more every other time, so that the lines below
+            # also move between two measured edits.
+            starts = (original.find(k) for k in ("\npub ", "\nfn ", "\nconst ", "\nstatic ", "\n#["))
+            at = min((i for i in starts if i >= 0), default=-1)
+            added += "// measure-build\n" * (self.edit_no % 2)
+        else:
+            # Before the file's first test module (Clippy refuses items after one), else at the end.
+            at = original.find("\n#[cfg(test)]\n")
         text = original + "\n" + added if at < 0 else original[: at + 1] + added + original[at + 1 :]
         (ROOT / path).write_text(text, encoding="utf-8")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--phases", default="warm,edits,tests", help="comma-separated: cold, warm, edits, tests")
+    parser.add_argument("--phases", default="warm,edits,tests", help="comma-separated: cold, warm, edits, shift, tests")
     parser.add_argument("--repeat", type=int, default=1, help="times each command is measured (median reported)")
     parser.add_argument("--files", help="only edit files whose path contains one of these comma-separated fragments")
     parser.add_argument("--commands", help="only these comma-separated edit commands: " + ", ".join(COMMANDS))
@@ -140,14 +156,17 @@ def main():
     parser.add_argument("--yes-delete-target", action="store_true", help="allow the cold phase to remove target/")
     args = parser.parse_args()
     phases = args.phases.split(",")
-    unknown = set(phases) - {"cold", "warm", "edits", "tests"}
+    unknown = set(phases) - {"cold", "warm", "edits", "shift", "tests"}
     if unknown:
         parser.error(f"unknown phase: {', '.join(sorted(unknown))}")
     only = args.commands.split(",") if args.commands else list(COMMANDS)
     if set(only) - set(COMMANDS):
         parser.error(f"unknown command: {', '.join(sorted(set(only) - set(COMMANDS)))}")
-    edits = [(p, [c for c in cmds if c in only]) for p, cmds in EDITS
-             if not args.files or any(f in p for f in args.files.split(","))]
+
+    def chosen(table):
+        return [(p, [c for c in cmds if c in only]) for p, cmds in table
+                if not args.files or any(f in p for f in args.files.split(","))]
+
 
     m = Measure(max(1, args.repeat))
     info = host()
@@ -170,7 +189,9 @@ def main():
                 m.record("warm", "build every test target", BUILD_TESTS)
                 m.record("warm", "check", CHECK + ["--workspace"])
                 m.record("warm", "clippy", CLIPPY)
-            elif phase == "edits":
+            elif phase in ("edits", "shift"):
+                shift = phase == "shift"
+                edits = chosen(SHIFTS if shift else EDITS)
                 dirty = subprocess.run(["git", "status", "--porcelain", "--"] + [p for p, _ in edits], cwd=ROOT,
                                        capture_output=True, text=True).stdout.strip()
                 if dirty:
@@ -178,7 +199,8 @@ def main():
                 for path, cmds in edits:
                     originals[path] = (ROOT / path).read_text(encoding="utf-8")
                     for name in cmds:
-                        m.record("edit", f"{path}: {name}", COMMANDS[name], prepare=lambda p=path: m.edit(originals[p], p))
+                        m.record(phase, f"{path}: {name}", COMMANDS[name],
+                                 prepare=lambda p=path: m.edit(originals[p], p, shift))
                     (ROOT / path).write_text(originals.pop(path), encoding="utf-8")
                     # Putting the file back is an edit too: bring every artifact up to date, so the next file's
                     # commands only pay for their own edit.

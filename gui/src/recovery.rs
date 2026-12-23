@@ -4,7 +4,8 @@ use crate::jobs::{Job, Poll};
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::model::{native, ProjectFile};
-use patiocnc_core::{load_project, save_project};
+use patiocnc_core::persistence::Note;
+use patiocnc_core::{load_project_with_report, save_project};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
@@ -83,7 +84,8 @@ fn lock(path: &Path) -> std::io::Result<File> {
     f.try_lock().map_err(std::io::Error::other)?;
     Ok(f)
 }
-fn read(path: &Path) -> Result<Snapshot, String> {
+/// The recovery copy at `path`, with what loading changed in it.
+fn read(path: &Path) -> Result<(Snapshot, Vec<Note>), String> {
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     // one budget for the derived points of the copy's curves, as a project file has (CV2a)
     let mut s: Snapshot =
@@ -93,8 +95,9 @@ fn read(path: &Path) -> Result<Snapshot, String> {
     if patiocnc_core::legacy::current_tag(&s.format) != "patio-recovery-v1" {
         return Err("Unknown recovery format".into());
     }
-    s.project = load_project(&save_project(&s.project)?)?;
-    Ok(s)
+    let (project, notes) = load_project_with_report(&save_project(&s.project)?)?;
+    s.project = project;
+    Ok((s, notes))
 }
 fn scan(dir: &Path) -> Vec<Candidate> {
     let mut entries = Vec::new();
@@ -107,7 +110,7 @@ fn scan(dir: &Path) -> Vec<Candidate> {
                 continue;
             }
             let Ok(_guard) = lock(&file) else { continue }; // active windows stay private
-            if let Ok(s) = read(&file) {
+            if let Ok((s, _)) = read(&file) {
                 entries.push(Candidate {
                     file,
                     original: s.original,
@@ -285,16 +288,16 @@ impl State {
             },
         ));
     }
-    pub fn restore(&mut self, path: &Path) -> Result<ProjectFile, String> {
+    pub fn restore(&mut self, path: &Path) -> Result<(ProjectFile, Vec<Note>), String> {
         let guard = lock(path)
             .map_err(|_| tr("This recovery copy is already open in another window.").to_string())?;
-        let snapshot = read(path)?;
+        let (snapshot, notes) = read(path)?;
         self.clear();
         self.adopted = Some((path.to_path_buf(), guard));
         self.candidates.retain(|c| c.file != path);
         self.open = false;
         self.next = Instant::now();
-        Ok(snapshot.project)
+        Ok((snapshot.project, notes))
     }
     pub fn status(&self, modified: bool, path: &str, enabled: bool) -> String {
         if !modified {
@@ -425,7 +428,7 @@ mod tests {
         assert_eq!(b.candidates.len(), 1);
         assert!(b.prompt());
         let restored = b.restore(&snapshot).unwrap();
-        assert_eq!(restored.name, project.name);
+        assert_eq!(restored.0.name, project.name);
         assert_eq!(fs::read_to_string(&original).unwrap(), "saved original");
         b.clear();
         assert!(!snapshot.exists());
@@ -453,8 +456,8 @@ mod tests {
         let found = scan(&directory.join("recovery"));
         assert_eq!(found.len(), 1);
         let s = read(&file).unwrap();
-        assert_eq!(s.project.name, "From PutiaCNC");
-        assert_eq!(s.project.app, "patio-cnc");
+        assert_eq!(s.0.project.name, "From PutiaCNC");
+        assert_eq!(s.0.project.app, "patio-cnc");
         fs::remove_dir_all(directory).unwrap();
     }
     /// compat(L-PROJ-05): a snapshot is read through the project loader, so its old groups open as a file's do.
@@ -471,7 +474,7 @@ mod tests {
         }
         s.queue(&ctx, &project, "");
         finish(&mut s);
-        let d = read(&s.own).unwrap().project.data;
+        let d = read(&s.own).unwrap().0.project.data;
         assert_eq!((d.loops.len(), d.parts.len()), (1, 1));
         assert_eq!(d.parts[0].loops.len(), 2);
         let cut = |d| -> Vec<_> {
@@ -479,6 +482,22 @@ mod tests {
             e.loops.iter().map(|l| l.pts.clone()).collect()
         };
         assert_eq!(cut(&d), cut(&project.data), "in the same order");
+        s.clear();
+        drop(s);
+        fs::remove_dir_all(directory).unwrap();
+    }
+    /// compat(L-PROJ-06): what the loader has to say about an older project is said when its recovery copy is restored too.
+    #[test]
+    fn a_recovery_copy_says_what_changed() {
+        let ctx = egui::Context::default();
+        let directory = temp();
+        let mut s = State::start(Some(directory.clone()), &ctx);
+        let text = include_str!("../../tests/fixtures/old-part-features/moved-later.patio");
+        let project = serde_json::from_str(text).unwrap();
+        s.queue(&ctx, &project, "");
+        finish(&mut s);
+        let (_, notes) = read(&s.own).unwrap();
+        assert!(matches!(notes[..], [Note::OldFeatures(_)]), "{notes:?}");
         s.clear();
         drop(s);
         fs::remove_dir_all(directory).unwrap();
@@ -503,7 +522,7 @@ mod tests {
         let written: serde_json::Value =
             serde_json::from_slice(&fs::read(&s.own).unwrap()).unwrap();
         assert_eq!(written["project"]["v"], native::NATIVE_VERSION);
-        assert!(read(&s.own).unwrap().project.data.loops[0].is_native());
+        assert!(read(&s.own).unwrap().0.project.data.loops[0].is_native());
         fs::remove_dir_all(directory).unwrap();
     }
 

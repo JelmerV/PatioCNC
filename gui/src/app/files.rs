@@ -40,15 +40,7 @@ impl App {
             Ok((p, notes)) => {
                 self.doc.replace(p, path.to_string());
                 self.reset_after_load();
-                // what loading changed in an older file (core's load report), each as a warning
-                for note in notes {
-                    let note = note.to_string();
-                    let msg = match &self.ui.error {
-                        Some(prev) => format!("{prev} {note}"),
-                        None => note,
-                    };
-                    self.say(crate::app::Level::Warning, msg);
-                }
+                self.say_load_notes(notes);
                 if patiocnc_core::legacy::is_project_path(Path::new(path)) {
                     let note = tr("This project was saved by PutiaCNC. It is open as a PatioCNC project; Save writes it as a new .patio file and leaves this file as it is.");
                     let msg = match &self.ui.error {
@@ -97,6 +89,18 @@ impl App {
         }
     }
 
+    /// Says what loading changed in an older file (core's load report), each as a warning.
+    fn say_load_notes(&mut self, notes: Vec<patiocnc_core::persistence::Note>) {
+        for note in notes {
+            let note = note.to_string();
+            let msg = match &self.ui.error {
+                Some(prev) => format!("{prev} {note}"),
+                None => note,
+            };
+            self.say(crate::app::Level::Warning, msg);
+        }
+    }
+
     pub fn perform(&mut self, a: Action) {
         self.ui.pending = None;
         // the project being left keeps its window arrangement for next time
@@ -106,13 +110,14 @@ impl App {
             Action::Open(p) => self.open(&p),
             Action::Sample(k) => self.load_sample(k),
             Action::Recover(path) => match self.ui.recovery.restore(&path) {
-                Ok(project) => {
+                Ok((project, notes)) => {
                     let recovery = std::mem::take(&mut self.ui.recovery);
                     self.doc.replace(project, String::new());
                     self.reset_after_load();
                     self.canvas.mode = Mode::Select;
                     self.doc.mark_dirty();
                     self.ui.recovery = recovery;
+                    self.say_load_notes(notes);
                 }
                 Err(error) => self.say(Level::Error, error),
             },

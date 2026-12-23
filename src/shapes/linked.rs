@@ -15,11 +15,13 @@ use crate::selection::Selection;
 use super::tile_fill::{Pattern, TileFill};
 use super::{round_corners_at, CornerKind, LinkedOffset};
 
+mod old;
 mod scope;
+pub(crate) use old::import_held;
 pub use scope::check_cutting;
 pub(crate) use scope::{
-    carry, has_inlay, inlay_elsewhere, invalid_in, refresh, refresh_with, sets, settle, view,
-    Frame, ONE_COPY,
+    carry, drawn_otherwise, has_inlay, inlay_elsewhere, invalid_in, refresh, refresh_with, sets,
+    settle, view, Frame, ONE_COPY,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -348,6 +348,33 @@ fn a_feature_that_cannot_stay_linked_is_named_and_undo_links_it_again() {
     }
 }
 
+/// The notice is true for a group that was only moved too: it does not say that the group is turned.
+#[test]
+fn the_notice_for_a_group_moved_by_less_than_a_step_does_not_say_it_is_turned() {
+    let mut named = 0;
+    for (name, d) in features() {
+        if name.starts_with("inlay") {
+            continue;
+        }
+        let mut held = doc(&d);
+        let top = group(&mut held, &whole(&d));
+        edit(&mut held, |d| {
+            (d.instances[0].x, d.instances[0].y) = (0.0004, 0.0007);
+        });
+        held.take_follow_note();
+        commands::break_into_shapes(&mut held, &one(top)).unwrap();
+        if let Some(note) = held.take_follow_note() {
+            named += 1;
+            assert!(note.contains("no longer follow"), "{name}: {note}");
+            assert!(
+                !note.contains("turned") && !note.contains("mirrored"),
+                "{note}"
+            );
+        }
+    }
+    assert!(named > 0);
+}
+
 /// A fillet of chosen corners goes by the numbers of its source's points. When that source is itself made again, the rounded corner
 /// stays the one that was chosen, or the link goes with a word.
 #[test]

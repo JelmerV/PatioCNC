@@ -23,7 +23,7 @@ mod make;
 mod together;
 pub use breaking::break_into_shapes;
 use breaking::set_along;
-pub(crate) use breaking::{break_apart, break_refused};
+pub(crate) use breaking::{break_all_refused, break_apart};
 #[cfg(test)]
 pub(crate) use exact::exact_work;
 pub(crate) use exact::SEARCH_WORK;

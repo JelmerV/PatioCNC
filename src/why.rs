@@ -39,8 +39,8 @@ pub fn instances(d: &ProjectData, sel: &Selection) -> Reason {
 /// Break into shapes: placed Parts, none with a linked inlay whose plug would not go on fitting its pocket.
 pub fn break_shapes(d: &ProjectData, sel: &Selection) -> Reason {
     instances(d, sel).or_else(|| {
-        let mut chosen = d.instances.iter().filter(|i| sel.contains(&i.id));
-        chosen.find_map(|i| crate::parts::break_refused(d, i))
+        let chosen = d.instances.iter().filter(|i| sel.contains(&i.id));
+        crate::parts::break_all_refused(d, &chosen.collect::<Vec<_>>())
     })
 }
 

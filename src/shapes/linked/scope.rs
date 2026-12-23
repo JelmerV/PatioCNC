@@ -108,14 +108,14 @@ pub(super) fn lowered(inst: &PartInstance, path: Path) -> Path {
 }
 
 /// How a definition is placed: see [`Frame::Group`]. `arr` is the live array of a drawing's instance it is cut through.
-struct Placed {
-    at: PartInstance,
+pub(super) struct Placed {
+    pub at: PartInstance,
     /// How often it is cut, without live-array copies.
     cut: usize,
 }
 
 /// The placements of the definitions `wanted`.
-fn placements(d: &ProjectData, wanted: &HashSet<ObjectId>) -> HashMap<ObjectId, Placed> {
+pub(super) fn placements(d: &ProjectData, wanted: &HashSet<ObjectId>) -> HashMap<ObjectId, Placed> {
     let mut out: HashMap<ObjectId, Placed> = HashMap::new();
     if wanted.is_empty() {
         return out;
@@ -216,7 +216,7 @@ pub(super) fn each_with(
 }
 
 /// Exchanges the drawing's shapes and groups with those of the definition `d.parts[k]`. Twice is nothing.
-fn swap(d: &mut ProjectData, k: usize) {
+pub(super) fn swap(d: &mut ProjectData, k: usize) {
     let ProjectData {
         loops,
         groups,
@@ -270,6 +270,33 @@ pub(crate) fn sets(d: &ProjectData) -> Vec<Selection> {
             let sources = f.sources().filter(|s| there.contains(s));
             members(d, id).map(|l| l.id).chain(sources).collect()
         })
+        .collect()
+}
+
+/// The features that a Part editor session `sub` made or changed, itself or a source, since it was `opened`, and whose outlines are
+/// somewhere else in the Part as it is `now` (as a session shows it, too): by name. The Part makes them in its own coordinates, and
+/// a pattern or a plug that was laid out along the stock cannot always be told in those of a turned or mirrored one.
+pub(crate) fn drawn_otherwise(
+    opened: &ProjectData,
+    sub: &ProjectData,
+    now: &ProjectData,
+) -> Vec<String> {
+    // rounding of the points of an arc is no other place
+    const NEAR: f64 = 0.01;
+    let shape = |d: &ProjectData, id| d.loops.iter().find(|l| l.id == id).cloned();
+    let boxes = |d: &ProjectData, id| -> Vec<_> { members(d, id).filter_map(bbox).collect() };
+    let touched = |g: &ShapeGroup, f: &Feature| {
+        !opened.groups.contains(g)
+            || (current(sub, f).sources()).any(|s| shape(opened, s) != shape(sub, s))
+    };
+    (sub.groups.iter())
+        .filter(|g| g.linked.as_ref().is_some_and(|f| touched(g, f)))
+        .filter(|g| {
+            let (was, is) = (boxes(sub, g.id), boxes(now, g.id));
+            let near = |a: &[f64; 4], b: &[f64; 4]| (0..4).all(|k| (a[k] - b[k]).abs() < NEAR);
+            was.len() != is.len() || was.iter().any(|a| !is.iter().any(|b| near(a, b)))
+        })
+        .map(|g| g.name.clone())
         .collect()
 }
 
@@ -448,16 +475,25 @@ pub(crate) fn inlay_elsewhere(d: &ProjectData, top: &PartInstance) -> bool {
         return true;
     }
     cut.extend(levels.iter().map(|p| p.id));
-    (levels.iter())
-        .any(|part| pockets(d, &part.groups).any(|o| cuts_outside(d, &cut, Some(part), o)))
+    (levels.iter()).any(|part| {
+        pockets(d, &part.loops, &part.groups).any(|o| cuts_outside(d, &cut, Some(part), o))
+    })
 }
 
-/// The pocket operations of the linked inlays among `groups`.
+/// The pocket operations of the linked inlays among `groups` whose plug, among `loops`, is cut. One without a plug in the program is an
+/// ordinary pocket.
 fn pockets<'a>(
     d: &'a ProjectData,
+    loops: &'a [LoopData],
     groups: &'a [ShapeGroup],
 ) -> impl Iterator<Item = &'a Operation> {
+    let plugs = || d.ops.iter().filter(|o| o.p.kind == OpKind::Plug);
+    let cut = move |g: &&ShapeGroup| {
+        (loops.iter()).any(|l| l.grp == Some(g.id) && plugs().any(|o| d.op_cuts(o, l)))
+    };
     (groups.iter())
+        .filter(|g| matches!(g.linked, Some(Feature::InlayPlug { .. })))
+        .filter(cut)
         .filter_map(|g| match &g.linked {
             Some(Feature::InlayPlug { pocket, .. }) => Some(*pocket),
             _ => None,
@@ -485,9 +521,9 @@ const OUTSIDE: &str = n_("The pocket of linked inlay {name} also cuts shapes out
 
 /// Whether operation `o` cuts a shape on the drawing, or in one of the definitions `cut`, where no linked plug of it is.
 fn cuts_without_plug(d: &ProjectData, cut: &HashSet<ObjectId>, o: &Operation) -> bool {
-    let bare = |groups| pockets(d, groups).all(|other| other.id != o.id);
-    let drawing = (d.loops.iter()).filter(|_| bare(&d.groups));
-    let parts = (d.parts.iter()).filter(|p| cut.contains(&p.id) && bare(&p.groups));
+    let bare = |loops, groups| pockets(d, loops, groups).all(|other| other.id != o.id);
+    let drawing = (d.loops.iter()).filter(|_| bare(&d.loops, &d.groups));
+    let parts = (d.parts.iter()).filter(|p| cut.contains(&p.id) && bare(&p.loops, &p.groups));
     drawing
         .chain(parts.flat_map(|p| &p.loops))
         .any(|l| d.op_cuts(o, l))
@@ -497,7 +533,7 @@ fn cuts_without_plug(d: &ProjectData, cut: &HashSet<ObjectId>, o: &Operation) ->
 /// the drawing or in a group that is cut, depends on invalid or outdated outlines. An inlay is refused when its pocket is cut
 /// anywhere its plug does not follow: a group with it that is cut in more than one place, a shape outside the drawing or group it is
 /// in (also when the group itself is skipped and nothing else has a plug there), or a second linked plug of the same pocket. So a
-/// linked pocket that is cut has one plug, which fits it.
+/// linked pocket whose plug is cut has one plug, which fits it. One whose plug is not cut is an ordinary pocket.
 pub fn check_cutting(d: &ProjectData) -> Result<(), String> {
     crate::nesting::check(d).map_err(|e| e.to_string())?;
     if !super::any(d) {
@@ -512,13 +548,15 @@ pub fn check_cutting(d: &ProjectData) -> Result<(), String> {
         let Some(placed) = places.remove(&part.id).filter(|p| p.cut > 0) else {
             // left out of the program, plug and all: then its pocket may not cut anything that has no plug of its own
             for g in &part.groups {
-                if pockets(d, std::slice::from_ref(g)).any(|o| cuts_without_plug(d, &cut, o)) {
+                if pockets(d, &part.loops, std::slice::from_ref(g))
+                    .any(|o| cuts_without_plug(d, &cut, o))
+                {
                     return Err(tr_f(OUTSIDE, &[("name", &g.name)]));
                 }
             }
             continue;
         };
-        if placed.cut > 1 && pockets(d, &part.groups).next().is_some() {
+        if placed.cut > 1 && pockets(d, &part.loops, &part.groups).next().is_some() {
             return Err(tr(ONE_COPY).into());
         }
         check_pockets(d, &part.groups, Some(part), &cut)?;
@@ -537,9 +575,10 @@ fn check_pockets(
     part: Option<&PartDef>,
     cut: &HashSet<ObjectId>,
 ) -> Result<(), String> {
+    let loops = part.map_or(&d.loops, |p| &p.loops);
     let mut seen = HashSet::new();
     for g in groups {
-        let Some(op) = pockets(d, std::slice::from_ref(g)).next() else {
+        let Some(op) = pockets(d, loops, std::slice::from_ref(g)).next() else {
             continue;
         };
         if !seen.insert(op.id) {
@@ -560,6 +599,9 @@ fn check_scope(d: &ProjectData, frame: &Frame) -> Result<(), String> {
     if let Some(g) = d.groups.iter().find(|g| {
         invalid.contains(&g.id) && members(d, g.id).any(|l| d.ops.iter().any(|op| d.op_cuts(op, l)))
     }) {
+        if g.linked.as_ref().is_some_and(super::old::placeless) {
+            return Err(tr_f("The plug of linked inlay {name} was placed by an older version and its settings do not give that place. Switch 'Cut from a separate piece' on or off in its plug operation: that places the plug again.", &[("name", &g.name)]));
+        }
         return Err(tr_f("Linked feature {name} has invalid or outdated geometry. Edit its sources or settings before generating.", &[("name", &g.name)]));
     }
     Ok(())

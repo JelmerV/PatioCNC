@@ -60,10 +60,13 @@
   in a Part, with all its sources (`why::make_part` refuses to take it apart): refresh and check then work on that definition alone
   (`linked::scope`). A Part that is only moved has its results made where they are on the stock, so they round as on the drawing. The
   exception to rigid placement is a plug on a blank of its own: it stays on the blank wherever its Part goes, so moving that Part
-  writes its definition, and the Part can be cut in one place only. A linked pocket that is cut has
+  writes its definition, and the Part can be cut in one place only. A linked pocket whose plug is cut has
   exactly one plug, which fits it: `check_cutting` refuses anything else, on the drawing too (older projects open and keep their data, but
   give the reason instead of a program until corrected). Loose outlines are what
-  the feature makes, point for point. Break into shapes (`parts::breaking`) keeps the program: a feature the drawing does not make just
+  the feature makes, point for point. The Part editor shows a Part on the stock but
+  stores feature settings in the Part's own coordinates; a result that comes out elsewhere there (a pattern in a turned Part can) is
+  named in the follow note. Features that older versions made in it get settings for their outlines, never the other way round, when a
+  file is opened (L-PROJ-06 in [compatibility](../legacy.md)). Break into shapes (`parts::breaking`) keeps the program: a feature the drawing does not make just
   so loses its link and is named in the follow note; an inlay refuses the command instead. A result changes
   only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone.
   The refresh is journaled: see [editing and saved state](#editing-and-saved-state).

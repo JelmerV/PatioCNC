@@ -95,6 +95,23 @@ pub(crate) fn break_apart(d: &mut ProjectData, id: ObjectId) -> (Vec<ObjectId>, 
     (out, lost)
 }
 
+/// Why the instances `all` cannot be broken into shapes, one after the other: [`break_refused`] of each, with those before it broken.
+pub(crate) fn break_all_refused(d: &ProjectData, all: &[&PartInstance]) -> Option<&'static str> {
+    if !d.parts.iter().any(linked::has_inlay) {
+        return None;
+    }
+    let one = all.iter().find_map(|i| break_refused(d, i));
+    if one.is_some() || all.len() < 2 {
+        return one;
+    }
+    let mut d = d.clone();
+    all.iter().find_map(|i| {
+        let why = break_refused(&d, i);
+        break_apart(&mut d, i.id);
+        why
+    })
+}
+
 /// Why instance `top` cannot be broken into shapes: it holds a linked inlay whose pocket is cut somewhere else too, or whose plug has
 /// no place on the drawing where it both stays as it is and follows its pocket.
 pub(crate) fn break_refused(d: &ProjectData, top: &PartInstance) -> Option<&'static str> {

@@ -3,7 +3,50 @@
 PatioCNC's releases, newest first. Up to 0.8.0 this fork was called PutiaCNC, after upstream: PutiaCNC is by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)); this
 fork adds machine-bound post processors and tool changer support on top of upstream's 0.7.6. GPL-3.0-or-later.
 
-## Unreleased
+## 0.9.1
+
+The first release under the name PatioCNC. Curves are now kept as curves from drawing or import to the cut, the workspace has a
+new layout, and there are two new operations (Bore and Chamfer), Fit joints and PDF import.
+
+PatioCNC's G-code has been used for real cuts by the maintainer. That does not cover every post, machine and operation: where
+a feature below says it has not been cut on a machine, run an air cut and a piece of scrap first, and check any program before
+you trust it on your machine.
+
+### Curves, exactly
+
+- **Curve shapes.** A shape can now be made of lines, circular arcs and Bézier curves instead of many short lines. The new
+  **Path tool** (B) draws one node by node: click for a corner, press and drag for a smooth node, O for an arc through three
+  points. The Circle tool draws exact circles.
+- **Edit points edits nodes and handles** on a curve shape: drag nodes and handles, add a node on a segment, delete nodes,
+  *Make corner* and *Make smooth*, turn a segment into a line, an arc or a curve, reverse, open or close the shape, or turn it
+  into a polyline (Modify → Curve).
+- **SVG and DXF import keeps curves.** Lines, arcs, cubic and quadratic curves, DXF bulges and splines up to degree 3 become
+  curve shapes; a DXF `CIRCLE` and an SVG `circle` become exact circles. What cannot be kept exactly is named in the import
+  message with its distance. Untick *File → Preferences → Drawing import → Keep curves of SVG and DXF drawings* to import
+  polylines as before.
+- **Cut within the job accuracy.** Profile, Pocket, V-carve and the other operations cut a curve shape within the job accuracy
+  (0.02 mm by default, 0.005 to 0.10 mm), measured on the written G-code in mm and inches. With *Arcs (G2/G3)* on, circular
+  parts are written as exact arcs where the post supports them.
+- **The other tools say what they do to a curve.** Move, turn, mirror, resize, duplicate, Align, Array, Nest, Parts, Fit joints
+  and Clean up keep a curve a curve. Offset keeps a circle a circle; Combine, Fillet and chamfer, Trim and the offset of other
+  curves make a polyline: the tool says so beforehand, the message bar names the shapes afterwards, and Undo brings the curves
+  back.
+- **File format 3.** A project that holds a curve shape is saved as format 3, which an older version does not open. Projects
+  without curve shapes are written as before.
+- **V-carve floors and walls are tighter.** Flat-depth V-carves and tipped V-bits stay within 0.02 mm of the wall, and narrow
+  slivers of a flat floor get their own passes. Programs for such V-carves are longer and take a little longer to work out.
+
+### Importing
+
+- **PDF import**: File → Import vectors, or drop the file on the window. The first page comes in at its physical size; filled
+  paths become closed outlines and strokes follow their centre lines. Convert text to outlines first; images, shading, clipping
+  masks and layer visibility are not read, so check the contours before machining.
+
+### Languages
+
+- **French and Spanish are new, and Dutch and German are complete.** Every text of the interface is translated in the four;
+  Dutch and German were partial before. Italian still shows
+  some newer texts in English.
 
 ### The new name: PatioCNC
 
@@ -139,6 +182,14 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   is always a warning: leave tabs or a thin skin. A Chamfer warns when it runs after the profile that cuts its part loose, before
   the cut that clears the side it reaches into, or when no earlier cut clears that side as deep as its tip goes.
 
+### Gallery
+
+- **A star map of any night, made on the website**: the gallery's new star map page draws the sky over a place at a date and time and
+  gives it as a PatioCNC project and an SVG: brass pins for the brightest stars, the Moon as an inlay in its phase, the
+  constellations and your own words. The same scripts run on the command line (`website/gallery/star-map/`).
+- **A router bit holder and a collet holder** in the gallery: a rack from one 18 mm board for the bench or the tool wall. Each hole
+  size is a live array, so the number and the diameter of the holes change in one place.
+
 ### 3D preview
 
 - **The tool in use is drawn in its real shape** at the place the replay is: the cutter with its flutes, the shank and, when its
@@ -150,7 +201,7 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ### App setup backups
 
-- **Export and import app setup** from File or Preferences. A `.putiabackup` carries settings, tool libraries, machines with their
+- **Export and import app setup** from File or Preferences. A `.patiobackup` carries settings, tool libraries, machines with their
   racks and custom posts, and remembered layouts. Import validates the file, stages the replacement and keeps a recovery copy of
   the previous setup, including pending edits. The open project retains its tools and machine.
 

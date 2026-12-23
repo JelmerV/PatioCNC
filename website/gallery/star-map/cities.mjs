@@ -1,0 +1,20 @@
+// Places to start from: name, latitude, longitude, time zone.
+export const CITIES = [
+  ['Amsterdam', 52.37, 4.90, 'Europe/Amsterdam'], ['Athens', 37.98, 23.73, 'Europe/Athens'], ['Auckland', -36.85, 174.76, 'Pacific/Auckland'],
+  ['Bangkok', 13.76, 100.50, 'Asia/Bangkok'], ['Barcelona', 41.39, 2.17, 'Europe/Madrid'], ['Berlin', 52.52, 13.40, 'Europe/Berlin'],
+  ['Brussels', 50.85, 4.35, 'Europe/Brussels'], ['Buenos Aires', -34.60, -58.38, 'America/Argentina/Buenos_Aires'], ['Cairo', 30.04, 31.24, 'Africa/Cairo'],
+  ['Cape Town', -33.92, 18.42, 'Africa/Johannesburg'], ['Chicago', 41.88, -87.63, 'America/Chicago'], ['Copenhagen', 55.68, 12.57, 'Europe/Copenhagen'],
+  ['Delhi', 28.61, 77.21, 'Asia/Kolkata'], ['Denver', 39.74, -104.99, 'America/Denver'], ['Dublin', 53.35, -6.26, 'Europe/Dublin'],
+  ['Edinburgh', 55.95, -3.19, 'Europe/London'], ['Greenwich', 51.4779, 0, 'Europe/London'], ['Helsinki', 60.17, 24.94, 'Europe/Helsinki'],
+  ['Honolulu', 21.31, -157.86, 'Pacific/Honolulu'], ['Istanbul', 41.01, 28.98, 'Europe/Istanbul'], ['Lisbon', 38.72, -9.14, 'Europe/Lisbon'],
+  ['London', 51.51, -0.13, 'Europe/London'], ['Los Angeles', 34.05, -118.24, 'America/Los_Angeles'], ['Madrid', 40.42, -3.70, 'Europe/Madrid'],
+  ['Melbourne', -37.81, 144.96, 'Australia/Melbourne'], ['Mexico City', 19.43, -99.13, 'America/Mexico_City'], ['Milan', 45.46, 9.19, 'Europe/Rome'],
+  ['Montreal', 45.50, -73.57, 'America/Toronto'], ['Mumbai', 19.08, 72.88, 'Asia/Kolkata'], ['Munich', 48.14, 11.58, 'Europe/Berlin'],
+  ['Nairobi', -1.29, 36.82, 'Africa/Nairobi'], ['New York', 40.71, -74.01, 'America/New_York'], ['Oslo', 59.91, 10.75, 'Europe/Oslo'],
+  ['Paris', 48.86, 2.35, 'Europe/Paris'], ['Prague', 50.08, 14.44, 'Europe/Prague'], ['Reykjavik', 64.15, -21.94, 'Atlantic/Reykjavik'],
+  ['Rio de Janeiro', -22.91, -43.17, 'America/Sao_Paulo'], ['Rome', 41.90, 12.50, 'Europe/Rome'], ['San Francisco', 37.77, -122.42, 'America/Los_Angeles'],
+  ['Seattle', 47.61, -122.33, 'America/Los_Angeles'], ['Seoul', 37.57, 126.98, 'Asia/Seoul'], ['Singapore', 1.35, 103.82, 'Asia/Singapore'],
+  ['Stockholm', 59.33, 18.07, 'Europe/Stockholm'], ['Sydney', -33.87, 151.21, 'Australia/Sydney'], ['Tokyo', 35.68, 139.69, 'Asia/Tokyo'],
+  ['Toronto', 43.65, -79.38, 'America/Toronto'], ['Vancouver', 49.28, -123.12, 'America/Vancouver'], ['Vienna', 48.21, 16.37, 'Europe/Vienna'],
+  ['Warsaw', 52.23, 21.01, 'Europe/Warsaw'], ['Zurich', 47.38, 8.54, 'Europe/Zurich'],
+];

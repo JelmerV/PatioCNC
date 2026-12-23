@@ -286,7 +286,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
         let slot_head = if show_slots {
             format!(
                 "<th class=\"n\">{}</th><th class=\"n\">H</th>",
-                esc(tr("Slot"))
+                esc(tr("Rack slot"))
             )
         } else {
             String::new()
@@ -555,7 +555,7 @@ mod tests {
         // Mach3 / LinuxCNC with a rack: slots 5 and 7, H the slot number
         let s = sheet(&rack());
         assert!(
-            s.contains("<th class=\"n\">Slot</th><th class=\"n\">H</th>")
+            s.contains("<th class=\"n\">Rack slot</th><th class=\"n\">H</th>")
                 && s.contains(">T5</td><td class=\"n\">H5<")
                 && s.contains(">T7</td><td class=\"n\">H7<"),
             "{s}"
@@ -574,7 +574,7 @@ mod tests {
         // GRBL without any number: as before
         d.machine.as_mut().unwrap().tool_table.clear();
         let s = sheet(&d);
-        assert!(!s.contains("Slot") && !s.contains(">T1</td>"));
+        assert!(!s.contains("Rack slot") && !s.contains(">T1</td>"));
         // a number on one tool is enough to list them
         d.tools[1].number = Some(4);
         assert!(sheet(&d).contains(">T4</td>"));

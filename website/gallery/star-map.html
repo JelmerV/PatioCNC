@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Star map for a CNC router: make your own – PatioCNC gallery</title>
+<meta name="description" content="Carve the night sky of any place and date: pick them, see the board, and download an SVG and a ready PatioCNC project. With the stars, constellations, planets and the Moon as they stood.">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="../favicon-48.png" sizes="48x48">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="canonical" href="https://jelmerv.github.io/PatioCNC/gallery/star-map.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Star map: carve the sky of any night">
+<meta property="og:description" content="Pick a place and a date, and download the board as an SVG and a ready PatioCNC project.">
+<meta property="og:url" content="https://jelmerv.github.io/PatioCNC/gallery/star-map.html">
+<meta property="og:image" content="https://jelmerv.github.io/PatioCNC/gallery/star-map-finished.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../patiocnc.css">
+<link rel="stylesheet" href="project.css">
+<script type="module" src="star-map/page.mjs"></script>
+</head>
+<body>
+<header class="wrap">
+  <p class="home"><a href="../">PatioCNC</a> / <a href="../gallery.html">Gallery</a></p>
+  <h1>Star map</h1>
+  <p class="lead">The sky of one night, in dark wood: the evening you met, the night someone was born. Pick a place and a date, and take the board home as a PatioCNC project, ready to set up for your machine.</p>
+</header>
+
+<main class="wrap">
+  <figure>
+    <img src="star-map-finished.jpg" alt="A round walnut board with the constellations engraved, the bright stars as brass pins and a half Moon inlaid in light wood" width="1600" height="1280">
+    <figcaption>A computer render of the finished board, made from the simulated cut of the example project. It has not been machined yet.</figcaption>
+  </figure>
+
+  <h2>Make yours</h2>
+  <p id="no-generator">The generator needs JavaScript, and the page opened from a web server (not as a file). Without it, <a href="star-map.project.json" download>download the example project</a> or use the script below.</p>
+  <div id="generator" class="maker" hidden>
+    <form id="make" autocomplete="off">
+      <div class="fields">
+        <label class="wide">Place <select name="city"></select></label>
+        <label class="wide">Name on the board <input name="place" maxlength="40"></label>
+        <label>Latitude (north +) <input name="lat" inputmode="text"></label>
+        <label>Longitude (east +) <input name="lon" inputmode="text"></label>
+        <label class="wide">Time zone <input name="zone"></label>
+        <label>Date <input name="date" type="date" min="1900-01-01" max="2050-12-31"></label>
+        <label>Local time <input name="time" type="time"></label>
+        <label class="wide">Words along the top <input name="title" maxlength="60"></label>
+        <label class="wide">Words along the bottom <input name="caption" maxlength="80" placeholder="Place, date and time"></label>
+        <label>Diameter, mm <input name="size" type="number" min="240" max="900" step="10"></label>
+        <label>Thickness, mm <input name="thickness" type="number" min="12" max="40" step="0.5"></label>
+        <label>Brightest stars <select name="pins"><option value="3">3 mm brass pins</option><option value="1/8">1/8″ brass pins</option><option value="none">Carved, no pins</option></select></label>
+        <label>Stars <select name="faintest"><option value="4">Fewer</option><option value="4.8">Normal</option><option value="5.3">Many</option></select></label>
+        <label class="check"><input name="lines" type="checkbox" checked> Constellation lines</label>
+        <label class="check"><input name="moon" type="checkbox" checked> The Moon</label>
+      </div>
+      <p style="margin-top:12px"><button type="button" class="link" id="here">Use where I am now</button></p>
+      <p class="note">Everything is worked out in your browser. Nothing you type is sent anywhere.</p>
+    </form>
+    <div class="show">
+      <div id="preview" class="preview" role="img" aria-label="Preview of the board"></div>
+      <p class="problem" id="problem" role="alert"></p>
+      <div class="cta">
+        <button type="button" class="btn primary" id="get-project">Download the PatioCNC project</button>
+        <button type="button" class="btn" id="get-svg">Download the SVG</button>
+      </div>
+      <p class="note" id="facts"></p>
+    </div>
+  </div>
+
+  <h2>How it is made</h2>
+  <div class="pair">
+    <figure>
+      <img src="star-map-close.jpg" alt="Close view: brass pins, V-shaped star dimples filled with a pale filler, engraved lines and the inlaid Moon" width="1600" height="992" loading="lazy">
+      <figcaption>Render: Orion, Jupiter with its ring, and the Moon as it was lit that evening.</figcaption>
+    </figure>
+    <figure>
+      <img src="star-map-app.png" alt="PatioCNC's Export step: the board in the 3D preview with its toolpaths in colour, the eleven operations with their times, and no warnings" width="1600" height="875" loading="lazy">
+      <figcaption>The example in PatioCNC, set to a 400 × 400 mm machine: every operation has its own colour.</figcaption>
+    </figure>
+  </div>
+  <div class="scroll"><table>
+    <tr><th>Part</th><th>Operation</th><th>Tool</th></tr>
+    <tr><td>The Moon, in its real phase and place</td><td>Inlay pocket, and a mirrored plug on its own piece of light wood. A thin crescent is V-carved instead.</td><td>60° V-bit, 3 mm or 1/8″ flat end mill</td></tr>
+    <tr><td>Brightest stars and planets</td><td>Drill, 8 mm deep, for brass rod</td><td>3 mm or 1/8″ flat end mill</td></tr>
+    <tr><td>All other stars</td><td>Drill: four depths of one V-bit make four sizes of star, with no tool change</td><td>60° V-bit</td></tr>
+    <tr><td>Constellations, horizon and compass</td><td>On the line; the lines stop just short of every star</td><td>60° V-bit</td></tr>
+    <tr><td>Lettering</td><td>V-carve; still editable as text in PatioCNC</td><td>60° V-bit</td></tr>
+    <tr><td>Outline</td><td>Profile (outside) with four holding tabs</td><td>6 mm flat end mill</td></tr>
+  </table></div>
+  <p style="margin-top:14px">The example is 360 mm across, from a 380 × 380 × 18 mm board, and PatioCNC estimates about 50 minutes of cutting. You also need a scrap of light wood for the Moon and about 12 cm of brass rod. The project's notes list the pieces and the order of work.</p>
+  <p class="note">PatioCNC uses the machine you have set up, and does not cut a board beyond its travel: the example needs 380 × 380 mm, so choose a smaller diameter if yours is smaller. Check the tools before you export, and try the pin holes and the inlay on scrap first: the project has been checked in simulation only.</p>
+
+  <h2>Run it yourself</h2>
+  <p>The page above is a small set of scripts, and the same code runs on the command line with <a href="https://nodejs.org">Node</a> 18 or newer. There is nothing to install: get the <a href="https://github.com/JelmerV/PatioCNC/tree/main/website/gallery/star-map">star-map folder</a> and run</p>
+<pre><code>node star-map.mjs --place Sydney --lat=-33.87 --lon=151.21 --zone Australia/Sydney \
+  --date 2026-06-20 --time 20:30 --title "Our first winter" --out sydney</code></pre>
+  <p>It writes <code>sydney.patio</code> for PatioCNC, <code>sydney.svg</code> in real millimetres with one group per operation for any other program, and a coloured picture. <code>--help</code> lists the options. The parts are easy to reuse: <a href="star-map/sky.mjs">sky.mjs</a> finds the stars, <a href="star-map/chart.mjs">chart.mjs</a> lays out the board, <a href="star-map/project.mjs">project.mjs</a> writes the project.</p>
+
+  <h2>How true is it?</h2>
+  <p>You look straight up: north is at the top and east is on the <em>left</em>, as in any star chart. Stars are placed to about 0.1°, the planets and the Moon to about 0.3°, which is less than a millimetre on the example board, for dates from 1900 to 2050. The Moon is drawn far larger than life, and a bright star's neighbours may be made smaller or left out where the wood between them would break. Venus, Mars, Jupiter and Saturn have a ring; Mercury is left out.</p>
+  <p class="note">Stars: Extended Hipparcos Compilation (Anderson &amp; Francis, 2012), with the constellation figures from <a href="https://github.com/ofrohn/d3-celestial">d3-celestial</a> by Olaf Frohn (BSD licence). Planets: mean elements by E. M. Standish, JPL. Lettering: Inter (<a href="../fonts/Inter-OFL.txt">SIL OFL</a>).</p>
+</main>
+
+<footer class="wrap">
+  <a href="../">PatioCNC</a>
+  <a href="../gallery.html">Gallery</a>
+  <a href="https://github.com/JelmerV/PatioCNC/releases">Download</a>
+  <a href="https://github.com/JelmerV/PatioCNC">Source on GitHub</a>
+</footer>
+</body>
+</html>

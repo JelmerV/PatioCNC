@@ -5,12 +5,13 @@
 //! (even if the worker panics, via `WakeOnDrop`). The UI thread never needs a timed repaint loop
 //! just to notice that a worker finished.
 //!
-//! The usage recorder's job hook is here: the poll that sees the result records the job's name and the time from spawn
-//! to result (what the person waited, thread start included), or that its worker was lost. The time is taken on the UI
-//! thread at both ends, so nothing crosses threads for it.
+//! The usage recorder's job hook is here: the poll that sees the result records the job's name and the time from spawn to
+//! the worker finishing (thread start included), or that its worker was lost. The worker's thread notes when it ended, so
+//! a result that waits to be collected (a 3D preview made while the view is closed) does not count the wait.
 use eframe::egui;
 use std::cell::Cell;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 /// The most bytes of a thread name the kernel keeps (`PR_SET_NAME` is 16 bytes including the terminator).
@@ -24,10 +25,15 @@ pub enum Poll<T> {
     Lost,
 }
 
-struct WakeOnDrop(egui::Context);
+/// Ends a worker, also when it panics: notes when, unless its result did already, and wakes the window.
+struct WakeOnDrop {
+    ctx: egui::Context,
+    ended: Arc<OnceLock<Instant>>,
+}
 impl Drop for WakeOnDrop {
     fn drop(&mut self) {
-        self.0.request_repaint();
+        let _ = self.ended.set(Instant::now());
+        self.ctx.request_repaint();
     }
 }
 
@@ -36,8 +42,12 @@ pub struct Job<T> {
     rx: Receiver<T>,
     name: &'static str,
     started: Instant,
+    /// When the worker finished or died, set on its own thread before the result or the loss can be seen.
+    ended: Arc<OnceLock<Instant>>,
     /// The result or the loss was recorded already (a lost job may be polled again).
     recorded: Cell<bool>,
+    /// Only a loss is recorded ([`Job::routine`]).
+    routine: bool,
 }
 
 impl<T: Send + 'static> Job<T> {
@@ -56,10 +66,17 @@ impl<T: Send + 'static> Job<T> {
             name.len()
         );
         let (tx, rx) = mpsc::channel();
-        let wake = WakeOnDrop(ctx.clone());
+        let job = Self::with(rx, name);
+        let ended = Arc::clone(&job.ended);
+        let wake = WakeOnDrop {
+            ctx: ctx.clone(),
+            ended: Arc::clone(&ended),
+        };
         let body = move || {
+            // a panic drops this before `tx`: the time is noted before the loss shows
             let _wake = wake;
             let val = f();
+            let _ = ended.set(Instant::now());
             let _ = tx.send(val);
         };
         // If the OS refuses the thread the receiver would only report `Poll::Lost`, exactly like a worker panic,
@@ -70,7 +87,14 @@ impl<T: Send + 'static> Job<T> {
         {
             crate::crash::record_worker_start_failure(name, &e);
         }
-        Self::with(rx, name)
+        job
+    }
+
+    /// A check the app repeats on its own every few seconds, whatever the person does: the usage recorder hears of it only
+    /// when its worker is lost. Recorded one by one, such checks would crowd out what someone did.
+    pub fn routine(mut self) -> Self {
+        self.routine = true;
+        self
     }
 
     fn with(rx: Receiver<T>, name: &'static str) -> Self {
@@ -78,17 +102,21 @@ impl<T: Send + 'static> Job<T> {
             rx,
             name,
             started: Instant::now(),
+            ended: Arc::default(),
             recorded: Cell::new(false),
+            routine: false,
         }
     }
 
     fn record(&self, lost: bool) {
-        if self.recorded.replace(true) {
+        if self.recorded.replace(true) || (self.routine && !lost) {
             return;
         }
+        let ended = self.ended.get().copied().unwrap_or_else(Instant::now);
+        let took = ended.saturating_duration_since(self.started);
         crate::usage::record(patiocnc_core::usage::Event::Job {
             name: patiocnc_core::usage::Code::new(self.name),
-            ms: self.started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32,
+            ms: took.as_millis().min(u128::from(u32::MAX)) as u32,
             lost,
         });
     }

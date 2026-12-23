@@ -1,5 +1,6 @@
 //! Toolpath generation, plug pieces, background check findings, timing memos, and export jobs.
 
+use super::part_edit::PartEditCtx;
 use super::{Document, ExportDone, ExportSnapshot, PiecePart};
 use crate::jobs::Job;
 use crate::memo::Memo;
@@ -215,7 +216,12 @@ impl Toolpaths {
 
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
     /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
-    pub fn stale_ops(&mut self, doc: &Document) -> Option<BTreeSet<usize>> {
+    /// (`part`: the open Part editor, whose document `doc` then is.)
+    pub fn stale_ops(
+        &mut self,
+        doc: &Document,
+        part: Option<&PartEditCtx>,
+    ) -> Option<BTreeSet<usize>> {
         // both checks below already returned `None`, so past this point the answer is always "there is a stale set";
         // keying the memo on that fact (as it once did) would only make the key look like it carried information.
         if !self.gen_stale() || self.state.output.is_none() {
@@ -224,7 +230,10 @@ impl Toolpaths {
         self.stale_memo
             .get((self.state.out_ver, doc.edit_ver()), || {
                 let from = self.state.out_from.as_ref()?;
-                Some(patiocnc_core::stale::stale_ops(from, doc.data()))
+                Some(match part {
+                    Some(c) => patiocnc_core::stale::stale_ops(from, &c.whole_job(doc)),
+                    None => patiocnc_core::stale::stale_ops(from, doc.data()),
+                })
             })
             .clone()
     }
@@ -347,7 +356,7 @@ mod memo_key_tests {
         assert!(a.tp.state.output.is_some(), "{:?}", a.tp.state.gen_error);
         assert!(!a.tp.gen_stale(), "a finished toolpath is current");
         assert_eq!(
-            a.tp.stale_ops(&a.doc),
+            a.stale_ops(),
             None,
             "nothing is stale while the toolpath matches the drawing"
         );
@@ -358,14 +367,14 @@ mod memo_key_tests {
         });
         a.after_doc_edit();
         assert!(a.tp.gen_stale(), "an edit marks the toolpath pending");
-        let stale = a.tp.stale_ops(&a.doc).expect("a stale set");
+        let stale = a.stale_ops().expect("a stale set");
         assert!(
             !stale.is_empty(),
             "the edit made operations out of date: {stale:?}"
         );
 
         // a second call with nothing changed must return the memoized answer, not a fresh computation of a changed answer
-        assert_eq!(Some(a.tp.stale_ops(&a.doc).unwrap()), Some(stale));
+        assert_eq!(Some(a.stale_ops().unwrap()), Some(stale));
     }
 
     /// Finding 1f: `clear_on_load` bumps `out_ver` (its own caches) but not `edit_ver` (the `Document` caches);

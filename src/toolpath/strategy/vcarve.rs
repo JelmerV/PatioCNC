@@ -231,12 +231,12 @@ fn floor_rings_cancel(
 const MAX_OFFSET_RINGS: usize = 4000;
 
 /// Rings of the region `kk` offsets and thins: a ring's cone meets the wall at the stock top, so their error is the wall's.
+/// They go no deeper than `zmax` and no further in than `dmax`, mm.
 fn offset_paths(
     region: &[Path],
     geo: &ToolGeo,
     sv: f64,
-    zmax: f64,
-    dmax: f64,
+    (zmax, dmax): (f64, f64),
     kk: Kernel,
     op_index: usize,
     cancel: &Cancel,
@@ -684,7 +684,7 @@ impl Strategy for VCarve {
             } else {
                 f64::INFINITY
             };
-            let mut rings = offset_paths(region, geo, sv, zmax, dmax, kk, k, cancel)?;
+            let mut rings = offset_paths(region, geo, sv, (zmax, dmax), kk, k, cancel)?;
             if floor_clear.is_some() {
                 rings.extend(perimeter.into_iter().map(|p| (p, -zmax)));
                 rings.extend(floor_rings_cancel(&left, sv, -zmax, k, cancel)?);

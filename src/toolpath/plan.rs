@@ -406,9 +406,11 @@ pub(super) fn descent_feed(feed: f64, plunge: f64, len: f64, drop: f64) -> f64 {
 }
 
 /// Manual tabs: put each tab on the closest closed toolpath and turn it into a length interval along that path.
+/// `off`: how much further (mm) the path of each of `jobs` keeps from its own wall, on which the tabs are placed, than a path to size.
 pub(super) fn assign_manual_tabs(
     c: &OpCtx,
     jobs: &mut [Job],
+    off: impl Fn(usize) -> f64,
     tabs: &[[f64; 2]],
     notes: &mut Vec<super::note::Note>,
     pre: &str,
@@ -424,6 +426,7 @@ pub(super) fn assign_manual_tabs(
         pre,
         |j| &j.p,
         |j| j.closed,
+        off,
         |j, iv| j.iv = Some(iv),
     );
 }
@@ -477,6 +480,7 @@ pub(super) fn tabs_on_size(
         "",
         |j| &j.p,
         |j| j.closed,
+        |_| 0.0,
         |j, iv| {
             if j.iv.is_none() && j.closed {
                 j.iv = Some(iv);

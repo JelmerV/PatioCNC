@@ -710,25 +710,58 @@ fn cut_loose(d: &ProjectData) -> bool {
     checks::run(d, &o).iter().any(|c| c.kind == Kind::CutLoose)
 }
 
-/// Tabs placed by hand hold only the part they are on.
+/// Tabs placed by hand hold only the part they are on, and what the cutter does not fit between.
 #[test]
 fn tabs_by_hand_on_one_part_do_not_hold_the_other() {
+    for (gap, apart) in [(30.0, true), (3.0, false)] {
+        let right = 40.0 + gap;
+        let mut d = job(
+            OpKind::Outside,
+            [120.0, 60.0, 6.0],
+            mill("flat", 6.0, 3.0, 0.0),
+            6.0,
+            &[[10.0, 10.0, 40.0, 50.0], [right, 10.0, 100.0, 50.0]],
+        );
+        patiocnc_core::ids::normalize(&mut d);
+        let tab = |d: &ProjectData, k: usize, at: [f64; 2]| -> TabPt {
+            shapes::tab_anchor(&d.loops, d.loops[k].id, at).unwrap()
+        };
+        let (a, b) = (tab(&d, 0, [10.0, 30.0]), tab(&d, 1, [100.0, 30.0]));
+        d.ops[0].p.tabs = true;
+        for (tabs, warns) in [(vec![a], apart), (vec![a, b], false)] {
+            d.ops[0].p.tab_pts = Some(tabs);
+            assert_eq!(cut_loose(&d), warns, "{gap} mm apart");
+        }
+    }
+}
+
+/// A tab placed by hand on the outline stays there, also beside a hole too narrow for stock on its walls with a rim thinner than that.
+#[test]
+fn a_tab_by_hand_stays_on_the_outline_beside_a_narrow_hole() {
     let mut d = job(
         OpKind::Outside,
-        [120.0, 60.0, 6.0],
-        mill("flat", 6.0, 3.0, 0.0),
+        [120.0, 100.0, 6.0],
+        mill("flat", 6.0, 2.0, 0.0),
         6.0,
-        &[[10.0, 10.0, 40.0, 50.0], [70.0, 10.0, 100.0, 50.0]],
+        &[[20.0, 20.0, 100.0, 80.0]],
     );
+    let hole: Vec<[f64; 2]> = (0..90)
+        .map(|k| (k as f64 * 4.0).to_radians())
+        .map(|a| [60.0 + 4.0 * a.cos(), 25.5 + 4.0 * a.sin()])
+        .collect();
+    d.loops
+        .push(shapes::new_poly(&hole, true, OperationId::from_wire(1)).unwrap());
     patiocnc_core::ids::normalize(&mut d);
-    let tab = |d: &ProjectData, k: usize, at: [f64; 2]| -> TabPt {
-        shapes::tab_anchor(&d.loops, d.loops[k].id, at).unwrap()
-    };
-    let (a, b) = (tab(&d, 0, [10.0, 30.0]), tab(&d, 1, [70.0, 30.0]));
-    d.ops[0].p.tabs = true;
-    for (tabs, warns) in [(vec![a.clone()], true), (vec![a, b], false)] {
-        d.ops[0].p.tab_pts = Some(tabs);
-        assert_eq!(cut_loose(&d), warns);
+    let tab = shapes::tab_anchor(&d.loops, d.loops[0].id, [60.0, 20.0]).unwrap();
+    let p = &mut d.ops[0].p;
+    (p.w_leave, p.tabs, p.tab_pts) = (Some(2.0), true, Some(vec![tab]));
+    (p.tab_w, p.tab_h) = (Some(5.0), Some(2.0));
+    let o = generate(&d, Units::Metric).unwrap();
+    let mut wood = Wood::new(&d);
+    wood.cut(&d, &o);
+    // straight out from the outline, over the cut
+    for y in (0..=70).map(|k| 20.0 - 0.1 * k as f64) {
+        assert!(wood.at(60.0, y) > -4.01, "the tab is cut at y {y:.1}");
     }
 }
 

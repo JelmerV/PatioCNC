@@ -430,8 +430,10 @@ impl Strategy for Profile {
         }
         if setup.tabs_on {
             if let Some(pts) = &input.manual_tabs {
-                assign_manual_tabs(&setup.ctx, &mut jobs, pts, &mut notes, &pre);
-                assign_manual_tabs(&setup.ctx, &mut fin, pts, &mut Vec::new(), &pre);
+                let leave = ps.wall.finish.as_ref().map_or(0.0, |f| f.leave);
+                let off = |i: usize| if i < sized { 0.0 } else { leave };
+                assign_manual_tabs(&setup.ctx, &mut jobs, off, pts, &mut notes, &pre);
+                assign_manual_tabs(&setup.ctx, &mut fin, |_| 0.0, pts, &mut Vec::new(), &pre);
             }
         }
 

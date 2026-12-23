@@ -279,8 +279,9 @@ pub(in crate::toolpath) fn starts_in_tab(iv: &[[f64; 2]]) -> bool {
 }
 
 /// Manual tabs: put each tab on the closest closed toolpath (within `reach` mm of it) and turn it into a length interval along that path.
+/// `off`: what is taken off the distance to the path of each job, for one that keeps further from its wall than others do.
 #[allow(clippy::too_many_arguments)] // Generic manual tab placement over strategy job slices
-pub(in crate::toolpath) fn assign_manual<T, FPath, FClosed, FSetIv>(
+pub(in crate::toolpath) fn assign_manual<T, FPath, FClosed, FOff, FSetIv>(
     dia: f64,
     tab_w: f64,
     reach: f64,
@@ -291,10 +292,12 @@ pub(in crate::toolpath) fn assign_manual<T, FPath, FClosed, FSetIv>(
     pre: &str,
     path_of: FPath,
     closed_of: FClosed,
+    off: FOff,
     mut set_iv: FSetIv,
 ) where
     FPath: Fn(&T) -> &crate::clip::Path,
     FClosed: Fn(&T) -> bool,
+    FOff: Fn(usize) -> f64,
     FSetIv: FnMut(&mut T, Option<Vec<[f64; 2]>>),
 {
     let polys: Vec<Vec<[f64; 2]>> = jobs
@@ -304,7 +307,7 @@ pub(in crate::toolpath) fn assign_manual<T, FPath, FClosed, FSetIv>(
     let mut per_job: Vec<Vec<f64>> = vec![vec![]; jobs.len()];
     let mut skipped = 0;
     for t in tabs {
-        let mut best: Option<(usize, f64, f64)> = None; // job, distance, position along the path
+        let mut best: Option<(usize, f64, f64)> = None; // job, distance less `off`, position along the path
         for (ji, pts) in polys.iter().enumerate() {
             if !closed_of(&jobs[ji]) {
                 continue;
@@ -317,15 +320,15 @@ pub(in crate::toolpath) fn assign_manual<T, FPath, FClosed, FSetIv>(
                 if l > 0.0 {
                     let u = (((t[0] - a[0]) * dx + (t[1] - a[1]) * dy) / (l * l)).clamp(0.0, 1.0);
                     let d = (t[0] - a[0] - u * dx).hypot(t[1] - a[1] - u * dy);
-                    if best.is_none_or(|bb| d < bb.1) {
-                        best = Some((ji, d, cum + u * l));
+                    if best.is_none_or(|bb| d - off(ji) < bb.1) {
+                        best = Some((ji, d - off(ji), cum + u * l));
                     }
                 }
                 cum += l;
             }
         }
         match best {
-            Some((ji, d, s)) if d <= reach => per_job[ji].push(s),
+            Some((ji, d, s)) if d + off(ji) <= reach => per_job[ji].push(s),
             _ => skipped += 1,
         }
     }

@@ -36,7 +36,7 @@ fn through(d: &ProjectData, j: usize) -> bool {
 
 /// Whether operation `j`'s holding tabs hold the part: on, lower than the cut (else the generator skips them), wider than nothing
 /// and, when placed by hand, at least one of them on every separate part.
-fn tabs_hold(d: &ProjectData, j: usize) -> bool {
+fn tabs_hold(d: &ProjectData, j: usize, region: &[Path]) -> bool {
     let o = &d.ops[j];
     let p = &o.p;
     let h = p.tab_h.unwrap_or(2.0);
@@ -45,11 +45,19 @@ fn tabs_hold(d: &ProjectData, j: usize) -> bool {
             .iter()
             .filter_map(|t| crate::shapes::tab_resolve(&d.loops, o.id, t).map(|(q, _)| q))
             .collect();
+        // parts the cutter does not fit between stay together
+        let r = tool_of(d, j, ToolRole::Main).map_or(0.0, |t| t.dia / 2.0) * S;
+        let outer = |p: &&Path| clip::area(p) > 0.0;
+        let held: Vec<&Path> = (region.iter().filter(outer))
+            .filter(|part| at.iter().any(|q| on_outline(part, *q)))
+            .collect();
         !at.is_empty()
-            && region_of(d, j)
-                .iter()
-                .filter(|part| clip::area(part) > 0.0)
-                .all(|part| at.iter().any(|q| on_outline(part, *q)))
+            && (clip::offset(region, r, S * 0.01).iter().filter(outer)).all(|piece| {
+                held.iter().any(|part| {
+                    let q = part[0].map(|v| v as f64 / S);
+                    crate::toolpath::inside_eo(std::slice::from_ref(piece), q[0], q[1])
+                })
+            })
     });
     p.tabs && h > 0.0 && h < depth_of(d, j) - 1e-6 && p.tab_w.unwrap_or(5.0) > 0.0 && placed
 }
@@ -134,7 +142,10 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
     };
     for j in 0..n {
         let p = &d.ops[j].p;
-        if p.kind == OpKind::Outside && !regions[j].is_empty() && through(d, j) && !tabs_hold(d, j)
+        if p.kind == OpKind::Outside
+            && !regions[j].is_empty()
+            && through(d, j)
+            && !tabs_hold(d, j, &regions[j])
         {
             found.push(finding(Kind::CutLoose, j, [0.0; 3], tr_f("{op} cuts the part free: it goes through the stock with no holding tabs, so the part can move or be thrown when it comes loose. Turn on holding tabs, or cut it a little less deep to leave a thin skin at the bottom.", &[("op", &op_name(d, j))])));
         }
@@ -148,7 +159,7 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
         let freed = (0..c).find(|&j| {
             d.ops[j].p.kind == OpKind::Outside
                 && through(d, j)
-                && !tabs_hold(d, j)
+                && !tabs_hold(d, j, &regions[j])
                 && !regions[j].is_empty()
                 && d.loops.iter().filter(|l| l.uses_operation(o.id)).any(|l| {
                     l.uses_operation(d.ops[j].id)
@@ -177,7 +188,7 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
         let loose = |j: usize| {
             d.ops[j].p.kind == OpKind::Outside
                 && through(d, j)
-                && !tabs_hold(d, j)
+                && !tabs_hold(d, j, &regions[j])
                 && !regions[j].is_empty()
         };
         for j in 0..c {

@@ -127,6 +127,17 @@ pub enum Corners {
     TBone,
 }
 
+impl Corners {
+    /// The project file's value; anything else is none.
+    pub fn parse(s: Option<&str>) -> Option<Self> {
+        match s {
+            Some("dogbone") => Some(Self::Dogbone),
+            Some("tbone") => Some(Self::TBone),
+            _ => None,
+        }
+    }
+}
+
 /// Stock left on the walls for a finishing pass.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WallFinish {
@@ -508,11 +519,7 @@ fn cut(
 /// The walls of a Profile outside or inside, or of a Pocket (a profile on the line has none: [`WallSettings::NONE`]).
 fn wall(p: &OpParams) -> WallSettings {
     WallSettings {
-        corners: match p.corners.as_deref() {
-            Some("dogbone") => Some(Corners::Dogbone),
-            Some("tbone") => Some(Corners::TBone),
-            _ => None,
-        },
+        corners: Corners::parse(p.corners.as_deref()),
         finish: p
             .w_leave
             .filter(|v| *v > 0.0)

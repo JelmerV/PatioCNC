@@ -20,4 +20,5 @@ locales/*.json
 libraries/*.json
 docs/reference/benchmarks/*.json
 website/gallery/*.project.json
+website/gallery/*.patio
 website/gallery/*/example/*.patio

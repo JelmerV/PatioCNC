@@ -19,6 +19,8 @@ pub enum Kind {
     Node,
     /// Where an arc of a curve is furthest left, right, up or down: drawn and ranked as a midpoint.
     Quadrant,
+    /// Anywhere on an outline ([`edge`], [`edge_across`]): only for the Measure tool, and only where there is no other snap point.
+    Edge,
 }
 
 impl Kind {
@@ -31,6 +33,7 @@ impl Kind {
             Kind::Stock => tr("Stock"),
             Kind::Node => tr("Node"),
             Kind::Quadrant => tr("Quadrant"),
+            Kind::Edge => tr("Edge"),
         }
     }
 }
@@ -285,6 +288,7 @@ pub fn find_in<'a>(
         Kind::Crossing => 2,
         Kind::Centre => 3,
         Kind::Midpoint | Kind::Quadrant => 4,
+        Kind::Edge => 5,
     };
     cand.into_iter()
         .filter(|h| near(h.p) <= tol)
@@ -296,6 +300,85 @@ pub fn find_in<'a>(
                 da.total_cmp(&db)
             }
         })
+}
+
+fn stock_corners((w, h): (f64, f64)) -> [[f64; 2]; 4] {
+    [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]]
+}
+
+/// The segments of a closed or open outline.
+fn segments(v: &[[f64; 2]], closed: bool) -> impl Iterator<Item = ([f64; 2], [f64; 2])> + '_ {
+    let n = v.len();
+    let m = if closed { n } else { n.saturating_sub(1) };
+    (0..m).map(move |k| (v[k], v[(k + 1) % n]))
+}
+
+/// The point on an edge nearest to `p`, within `tol` mm: the outline of a shape of `loops` or the border of the stock. A curve
+/// shape gives the point on its curve, not on its flattened outline.
+pub fn edge<'a>(
+    loops: impl Iterator<Item = &'a LoopData>,
+    stock: (f64, f64),
+    p: [f64; 2],
+    tol: f64,
+) -> Option<Hit> {
+    let border = segments(&stock_corners(stock), true)
+        .map(|(a, b)| {
+            // the border runs along the axes, so its nearest point is the pointer held between the ends
+            let q = [0, 1].map(|i| p[i].clamp(a[i].min(b[i]), a[i].max(b[i])));
+            (q, (q[0] - p[0]).hypot(q[1] - p[1]))
+        })
+        .collect::<Vec<_>>();
+    loops
+        .filter(|l| l.pt.is_none())
+        .filter_map(|l| match l.native() {
+            Some(n) => n.contour().nearest(p).map(|n| (n.point, n.dist)),
+            None => shapes::nearest_on_loop(l, p).map(|(q, d, _)| (q, d)),
+        })
+        .chain(border)
+        .filter(|&(_, d)| d <= tol)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(p, _)| Hit {
+            p,
+            kind: Kind::Edge,
+        })
+}
+
+/// Where the horizontal (`held` 1) or vertical (`held` 0) line through `p` crosses an edge, within `tol` mm of `p`. An edge that
+/// lies along the line is not crossed. The crossing with a curve shape is found on its outline, like [`Kind::Crossing`].
+pub fn edge_across<'a>(
+    loops: impl Iterator<Item = &'a LoopData>,
+    stock: (f64, f64),
+    p: [f64; 2],
+    held: usize,
+    tol: f64,
+) -> Option<Hit> {
+    let free = 1 - held;
+    let mut best: Option<f64> = None;
+    let mut cross = |v: &[[f64; 2]], closed: bool| {
+        for (a, b) in segments(v, closed) {
+            let (da, db) = (a[held] - p[held], b[held] - p[held]);
+            if da * db > 0.0 || (da - db).abs() < 1e-12 {
+                continue;
+            }
+            let at = a[free] + (b[free] - a[free]) * da / (da - db);
+            let d = (at - p[free]).abs();
+            if d <= tol && best.is_none_or(|b| d < (b - p[free]).abs()) {
+                best = Some(at);
+            }
+        }
+    };
+    cross(&stock_corners(stock), true);
+    for l in loops.filter(|l| l.pt.is_none()) {
+        cross(&pts(l), l.closed());
+    }
+    best.map(|at| {
+        let mut q = p;
+        q[free] = at;
+        Hit {
+            p: q,
+            kind: Kind::Edge,
+        }
+    })
 }
 
 #[cfg(test)]
@@ -319,6 +402,36 @@ mod tests {
             find(&l, &[], ST, [30.0, 25.0], 1.0).is_none(),
             "nothing near"
         );
+    }
+
+    #[test]
+    fn an_edge_is_found_along_outlines_and_the_stock() {
+        let l = [new_rect([10.0, 10.0], [50.0, 30.0], 0.0, None)];
+        let at = |p| edge(l.iter(), ST, p, 1.0).map(|h| (h.kind, h.p));
+        assert_eq!(at([20.0, 10.4]), Some((Kind::Edge, [20.0, 10.0])));
+        assert_eq!(at([70.0, 0.3]), Some((Kind::Edge, [70.0, 0.0])), "stock");
+        assert_eq!(at([200.5, 150.7]), Some((Kind::Edge, [200.0, 150.0])));
+        assert_eq!(at([20.0, 12.0]), None, "too far");
+        // the drawing tools' snap has nothing there
+        assert!(find(&l, &[], ST, [20.0, 10.4], 1.0).is_none());
+        // an open line has no edge from its end back to its start; a drill point has none at all
+        let open = new_poly(&[[60.0, 60.0], [90.0, 60.0], [90.0, 90.0]], false, None).unwrap();
+        assert!(edge([open].iter(), ST, [75.0, 75.0], 1.0).is_none());
+        let point = patiocnc_core::shapes::new_point([60.0, 60.0], None);
+        assert!(edge([point].iter(), ST, [60.2, 60.0], 1.0).is_none());
+    }
+
+    #[test]
+    fn a_held_line_ends_where_it_crosses_an_edge() {
+        // a slanted line: at y = 20 it is at x = 30
+        let l = [new_poly(&[[10.0, 0.0], [50.0, 40.0]], false, None).unwrap()];
+        let at = |p, held| edge_across(l.iter(), ST, p, held, 1.0).map(|h| (h.kind, h.p));
+        assert_eq!(at([30.7, 20.0], 1), Some((Kind::Edge, [30.0, 20.0])));
+        assert_eq!(at([30.0, 19.4], 0), Some((Kind::Edge, [30.0, 20.0])));
+        assert_eq!(at([32.0, 20.0], 1), None, "too far along the line");
+        assert_eq!(at([199.5, 70.0], 1), Some((Kind::Edge, [200.0, 70.0])));
+        // along the stock's bottom edge there is no crossing until its corner
+        assert_eq!(at([100.0, 0.0], 1), None);
     }
 
     #[test]

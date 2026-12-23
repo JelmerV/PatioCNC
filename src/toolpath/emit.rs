@@ -543,7 +543,10 @@ impl Em {
                         message.clone()
                     };
                     self.stop(&msg);
-                    self.lift_after_stop(self.cur[2]);
+                    // with length offsets no height of the work may be used before the first tool change has set the length
+                    if !self.length_offset || ts.t.is_some() {
+                        self.lift_after_stop(self.cur[2]);
+                    }
                     ts.r = None;
                     self.lf = None;
                 }

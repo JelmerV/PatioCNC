@@ -905,3 +905,78 @@ fn a_pause_text_never_gives_marlin_a_time_to_wait() {
         "{stop}"
     );
 }
+
+/// With length offsets nothing may move the tool to a height of the work before the first tool change has set its length: neither may a
+/// pause of an operation that draws nothing, before any tool is loaded.
+#[test]
+fn a_pause_before_the_first_tool_moves_nothing() {
+    let text = std::fs::read_to_string(format!(
+        "{}/tests/data/tx35_two_tools.project.json",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let mut d = patiocnc_core::load_project(&text).unwrap().data;
+    let mut pen = mill("pen", 1.0, 1.0, 0.0);
+    pen.rpm = 0.0;
+    add(&mut d, 9, OpKind::Draw, pen, 0.0);
+    let first = d.ops.pop().unwrap();
+    d.ops.insert(0, first);
+    let p = &mut d.ops[0].p;
+    p.pause = Some("Load the board".into());
+    p.hatch = Some(Hatch {
+        angle: 45.0,
+        gap: Some(5.0),
+        cross: false,
+        outline: false,
+    });
+    // smaller than the space between two lines of the fill
+    d.loops.push(shapes::new_rect(
+        [21.0, 21.0],
+        [21.2, 21.2],
+        0.0,
+        OperationId::from_wire(9),
+    ));
+    patiocnc_core::ids::normalize(&mut d);
+    let o = generate(&d, Units::Metric).unwrap();
+    // this machine's post writes no text after a stop
+    let at = |what: &str| o.lines.iter().position(|l| l.starts_with(what));
+    let (stop, offset) = (at("M0"), at("G43"));
+    assert!(stop.is_some() && stop < offset, "{:#?}", &o.lines[..30]);
+    let early: Vec<_> = o.lines[stop.unwrap()..offset.unwrap()]
+        .iter()
+        .filter(|l| l.contains('Z') && !l.contains("G53") && !l.starts_with('('))
+        .collect();
+    assert!(early.is_empty(), "{early:?}");
+}
+
+/// A frame is not held by a tab on the part that lies in its hole.
+#[test]
+fn a_tab_on_a_part_in_a_hole_does_not_hold_the_frame() {
+    let mut d = job(
+        OpKind::Outside,
+        [140.0, 120.0, 6.0],
+        mill("flat", 6.0, 3.0, 0.0),
+        6.0,
+        &[
+            [10.0, 10.0, 130.0, 110.0],
+            [30.0, 30.0, 110.0, 90.0],
+            [50.0, 45.0, 90.0, 75.0],
+        ],
+    );
+    patiocnc_core::ids::normalize(&mut d);
+    let tab = |d: &ProjectData, k: usize, at| shapes::tab_anchor(&d.loops, d.loops[k].id, at);
+    let on_insert = tab(&d, 2, [50.0, 60.0]).unwrap();
+    let on_frame = tab(&d, 0, [10.0, 60.0]).unwrap();
+    let in_frame = tab(&d, 1, [30.0, 60.0]).unwrap();
+    d.ops[0].p.tabs = true;
+    for (tabs, warns) in [
+        (vec![on_insert.clone()], true),
+        (vec![on_frame.clone()], true),
+        (vec![on_insert.clone(), on_frame], false),
+        // a tab on the hole's edge holds the frame to what is in the hole, and both only together with a tab outside
+        (vec![on_insert, in_frame], true),
+    ] {
+        d.ops[0].p.tab_pts = Some(tabs);
+        assert_eq!(cut_loose(&d), warns, "{:?}", d.ops[0].p.tab_pts);
+    }
+}

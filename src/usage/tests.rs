@@ -349,8 +349,15 @@ fn summary_counts_steps_undos_and_work() {
     assert_eq!(s.generation.ms, vec![300, 300]);
     assert_eq!(s.generation.failed, 2);
     assert_eq!(s.generation_cache_hits, 2);
-    let tp = &s.jobs[&Code::new("toolpath")];
+    let toolpath = Code::new("toolpath");
+    let tp = &s.jobs[&(toolpath, true)];
     assert_eq!((tp.count(), tp.failed, tp.p(50)), (4, 2, Some(40)));
+    // the same session from before schema 2: its times ran until collected, so they stay apart
+    let mut old = r.clone();
+    old.session.schema = 1;
+    let s = Summary::of([&r, &old]);
+    assert_eq!(s.jobs[&(toolpath, true)].count(), 2);
+    assert_eq!(s.jobs[&(toolpath, false)].count(), 2);
 }
 
 fn summary_count(run: u32, refused: u32) -> super::summary::ActionCount {

@@ -10,7 +10,7 @@ use crate::document::Document;
 use crate::i18n::{tr, tr_f};
 use crate::ids::{self, ObjectId};
 use crate::model::{LoopData, Operation, PartInstance, ProjectData};
-use crate::{flute, locks, parts, shapes, why};
+use crate::{flute, parts, shapes, why};
 
 /// Duplicate: copies of the selected shapes and instances in the same place; the copies become the selection.
 pub fn duplicate(doc: &mut Document, sel: &Selection) -> Result<Outcome<Selection>, EditError> {
@@ -118,7 +118,7 @@ pub fn mirror(
         tr("Mirror top to bottom")
     };
     run(doc, Some(label), |d| {
-        let Some(b) = parts::selection_bbox(d, sel).filter(|_| !locks::selection(d, sel)) else {
+        let Some(b) = parts::selection_bbox(d, sel).filter(|_| why::stays(d, sel).is_none()) else {
             return;
         };
         // one centre for the loose shapes and the placed groups: the selection is mirrored as one piece
@@ -183,7 +183,7 @@ pub fn rotate(
 ) -> Result<Outcome<()>, EditError> {
     let label = tr_f("Rotate {deg}°", &[("deg", &deg)]);
     run(doc, Some(&label), |d| {
-        if locks::selection(d, sel) {
+        if why::stays(d, sel).is_some() {
             return;
         }
         let tabs0 = shapes::tab_positions(&d.loops, &d.ops, sel);
@@ -231,7 +231,7 @@ impl TurnStart {
 
 /// The changes that turn the selection by `deg` degrees about `pivot` from how it was in `start`, loose shapes and placed groups as
 /// one piece, with the manual tabs of the shapes following them. Only the selected shapes and groups and the operations whose tabs
-/// move are replaced. Nothing turns when something in the selection is locked.
+/// move are replaced. Nothing turns when something in the selection stays where it is (`why::stays`).
 fn rotate_changes(
     d: &ProjectData,
     sel: &Selection,
@@ -239,7 +239,7 @@ fn rotate_changes(
     pivot: [f64; 2],
     deg: f64,
 ) -> Vec<Change> {
-    if locks::selection(d, sel) {
+    if why::stays(d, sel).is_some() {
         return vec![];
     }
     let tabs0 = &start.tabs;
@@ -313,7 +313,7 @@ pub fn rotate_drag(
 }
 
 /// One frame of a resize-handle drag: the shapes in `orig` go back to how they were when the drag began, then the selected
-/// shapes are fitted from box `old` to box `new`.
+/// shapes are fitted from box `old` to box `new`. Nothing is resized when something in the selection keeps its size (`why::keeps_size`).
 pub fn resize_drag(
     doc: &mut Document,
     sel: &Selection,
@@ -321,6 +321,9 @@ pub fn resize_drag(
     old: [f64; 4],
     new: [f64; 4],
 ) -> Result<Outcome<()>, EditError> {
+    if why::keeps_size(doc.data(), sel) {
+        return super::commit(doc, None, vec![], true);
+    }
     let orig_map: HashMap<ObjectId, &LoopData> = orig.iter().map(|(id, l)| (*id, l)).collect();
     let ids: Selection = sel
         .iter()
@@ -341,7 +344,8 @@ pub fn resize_drag(
 /// What one frame of the selection bar changes.
 #[derive(Debug, Clone, Default)]
 pub struct BarEdit {
-    /// Fit the selected shapes from their box (first) to a new box (second): the X, Y, width and height fields.
+    /// Fit the selected shapes from their box (first) to a new box (second): the X, Y, width and height fields. Left out when
+    /// something in the selection keeps its size.
     pub fit: Option<([f64; 4], [f64; 4])>,
     /// A new name for the object made of these shapes.
     pub name: Option<(Vec<ObjectId>, String)>,
@@ -364,7 +368,8 @@ pub fn selection_bar_frame(
         let name = if name.trim().is_empty() { "" } else { name };
         (ids, unit.first().copied(), name)
     });
-    let mut touched: Selection = if e.fit.is_some() {
+    let fit = e.fit.filter(|_| !why::keeps_size(d, sel));
+    let mut touched: Selection = if fit.is_some() {
         sel.clone()
     } else {
         Selection::new()
@@ -373,7 +378,7 @@ pub fn selection_bar_frame(
         touched.extend(ids.iter().copied());
     }
     let mut changes = super::update_shapes(d, &touched, |l| {
-        if let Some((old, new)) = e.fit {
+        if let Some((old, new)) = fit {
             if sel.contains(&l.id) {
                 shapes::fit_to_bbox(&mut [l], old, new);
             }

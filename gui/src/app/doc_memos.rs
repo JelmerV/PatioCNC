@@ -17,6 +17,8 @@ pub struct SelInfo {
     /// The selection can be turned: the rotate handles apply, also to placed Parts.
     pub turns: bool,
     pub locked: bool,
+    /// Why the selection cannot be moved, turned or resized as a whole (`why::movable`).
+    pub fixed: Option<&'static str>,
     pub hidden: Vec<ObjectId>,
     pub obj_count: usize,
     pub valid_sel_count: usize,
@@ -179,8 +181,9 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
     let bbox = patiocnc_core::parts::selection_bbox(data, sel);
     let locked = patiocnc_core::document::sel_locked_in(data, sel);
     let sized = picked.iter().any(|l| !shapes::is_point(l));
-    let handles_apply = !locked && insts.is_empty() && sized;
-    let turns = !locked && (sized || !insts.is_empty());
+    let fixed = patiocnc_core::why::movable(data, sel);
+    let handles_apply = fixed.is_none() && insts.is_empty() && sized;
+    let turns = fixed.is_none() && (sized || !insts.is_empty());
     let hidden: Vec<ObjectId> = picked
         .iter()
         .filter(|l| data.shape_hidden(l))
@@ -214,6 +217,7 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
         handles_apply,
         turns,
         locked,
+        fixed,
         hidden,
         obj_count,
         valid_sel_count,

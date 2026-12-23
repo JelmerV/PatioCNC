@@ -89,9 +89,17 @@ pub fn editable(d: &ProjectData, sel: &Selection) -> Reason {
 
 /// The selection can be moved, turned, mirrored in place, aligned and nested, all of it together.
 pub fn movable(d: &ProjectData, sel: &Selection) -> Reason {
-    linked(d, sel)
-        .or_else(|| crate::locks::selection(d, sel).then_some(LOCKED))
-        .or_else(|| group_shape(d, sel))
+    linked(d, sel).or_else(|| stays(d, sel))
+}
+
+/// Something in the selection stays where it is, so no command moves, turns, mirrors or resizes the rest without it.
+pub(crate) fn stays(d: &ProjectData, sel: &Selection) -> Reason {
+    (crate::locks::selection(d, sel).then_some(LOCKED)).or_else(|| group_shape(d, sel))
+}
+
+/// The same for resizing, which a placed Part does not do.
+pub(crate) fn keeps_size(d: &ProjectData, sel: &Selection) -> bool {
+    has_instance(d, sel) || stays(d, sel).is_some()
 }
 
 /// The selection holds a shape of a placed Part (picked in Operations) and not the Part: what moves or copies the selection would

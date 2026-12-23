@@ -4,7 +4,7 @@ use super::super::order::{visit_order, Place};
 use super::super::ToolGeo;
 use super::{
     no_toolpath_note, op_header_comment, open_skipped_note, prepare_cut, OpInput, Planned,
-    Prepared, ResolvedTools, Strategy,
+    PrepInput, PreparedState, ResolvedTools, TypedStrategy,
 };
 use crate::i18n::tr_f;
 use crate::model::Tool;
@@ -15,7 +15,7 @@ use crate::toolpath::note::{Note, NoteCode, Unit};
 
 pub(in crate::toolpath) struct Drill;
 
-struct DrillReady {
+pub(super) struct DrillReady {
     tool: Tool,
     geo: ToolGeo,
     holes: Vec<[f64; 2]>,
@@ -25,22 +25,28 @@ struct DrillReady {
     hop: f64,
 }
 
-enum DrillPrep {
+pub(super) enum DrillPrep {
     Empty,
     Ready(Box<DrillReady>),
 }
 
-impl Strategy for Drill {
+impl TypedStrategy for Drill {
+    type Prepared = DrillPrep;
+
     fn kinds(&self) -> &'static [OpKind] {
         &[OpKind::Drill]
     }
 
-    fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
+    fn prepare(
+        &self,
+        input: &PrepInput,
+        cancel: &Cancel,
+    ) -> Result<PreparedState<DrillPrep>, GenError> {
         let k = input.k;
         let pre = format!("Op {}: ", k + 1);
         let mut notes = Vec::new();
         let Some(setup) = prepare_cut(input, OpKind::Drill, "", &mut notes)? else {
-            return Ok(Prepared::new(notes, DrillPrep::Empty, 0));
+            return Ok(PreparedState::new(notes, DrillPrep::Empty, 0));
         };
         let (_, drill) = settings(input.resolved()?)?;
         let mut holes: Vec<[f64; 2]> = Vec::new();
@@ -92,11 +98,11 @@ impl Strategy for Drill {
         }
         if holes.is_empty() {
             notes.push(no_toolpath_note(k, &pre, &setup.tool));
-            return Ok(Prepared::new(notes, DrillPrep::Empty, 0));
+            return Ok(PreparedState::new(notes, DrillPrep::Empty, 0));
         }
         let bytes = holes.len() * std::mem::size_of::<[f64; 2]>()
             + setup.zs.len() * std::mem::size_of::<f64>();
-        Ok(Prepared::new(
+        Ok(PreparedState::new(
             notes,
             DrillPrep::Ready(Box::new(DrillReady {
                 tool: setup.tool,
@@ -113,17 +119,12 @@ impl Strategy for Drill {
 
     fn plan(
         &self,
-        prep: &Prepared,
+        prepared: &DrillPrep,
         input: &OpInput,
         from: [f64; 3],
         cancel: &Cancel,
     ) -> Result<Planned, GenError> {
-        let Some(dp) = prep.inner.downcast_ref::<DrillPrep>() else {
-            return Err(GenError::internal(
-                "internal: wrong prepared state for Drill",
-            ));
-        };
-        let DrillPrep::Ready(ready) = dp else {
+        let DrillPrep::Ready(ready) = prepared else {
             return Ok(Planned::empty(from));
         };
         let k = input.k;

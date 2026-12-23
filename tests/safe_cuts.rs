@@ -970,9 +970,9 @@ fn a_tab_on_a_part_in_a_hole_does_not_hold_the_frame() {
     let in_frame = tab(&d, 1, [30.0, 60.0]).unwrap();
     d.ops[0].p.tabs = true;
     for (tabs, warns) in [
-        (vec![on_insert.clone()], true),
-        (vec![on_frame.clone()], true),
-        (vec![on_insert.clone(), on_frame], false),
+        (vec![on_insert], true),
+        (vec![on_frame], true),
+        (vec![on_insert, on_frame], false),
         // a tab on the hole's edge holds the frame to what is in the hole, and both only together with a tab outside
         (vec![on_insert, in_frame], true),
     ] {

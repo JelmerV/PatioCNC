@@ -48,7 +48,7 @@ The manual is Open CNC's and is not in this repository. The two files below came
 the control's `public.dat` or M-code table might. Whether `T` alone also changes a tool on this machine is not known: the Fusion post suggests it, and
 every program seen writes `M06`.
 
-**It is not an OSAI**, although dealers list other TX-35 machines with one. The VCarve post ([TX-35_ATC.pp](../../tests/data/tx35/TX-35_ATC.pp)) does not fit
+**It is not an OSAI**, by that manual and by the machine's own files, although dealers list other TX-35 machines with one. The VCarve post ([TX-35_ATC.pp](../../tests/data/tx35/TX-35_ATC.pp)) does not fit
 OSAI's language either: in its [programming manual](https://newcnc.com/wp-content/uploads/Osai_Programming_Manual.pdf) (**read**, release 3.1, 2013), `G53` and `G54` move
 and rotate the coordinate system, `G28` is continuous motion and `G43` does not exist (pages 30, 96, 174, 175 and 240 of the PDF).
 
@@ -122,7 +122,7 @@ spindle (92.5 and 335 mm for the first bit of the OSAI example). The example pro
 | Finding | Effect |
 |---|---|
 | Heads commonly have tool numbers of their own | D1: the number decides the place; no field on the rack slot |
-| The TX-35 runs NcStudio, where the builder can define M codes, and its Fusion post writes `T` without `M6` | D2 and D4 stay open. The control's own code definitions join the list of what to ask for, and `T` alone joins the forms a post can declare |
+| By its manual the TX-35 runs NcStudio, where the builder can define M codes, and its Fusion post writes `T` without `M6` | D2 and D4 stay open. The control's own code definitions join the list of what to ask for, and `T` alone joins the forms a post can declare |
 | Selecting takes three different forms, and one of them has no tool word | D2 stays open, and the post declares its codes instead of choosing from two fixed forms |
 | Releasing the bit is a separate step on several machines | New in the plan: a declared release, checked before the next tool and at the end |
 | Offsets are sometimes applied by the program | New in the plan: the example must prove who applies them, and the read-back refuses a changed work origin in the program |

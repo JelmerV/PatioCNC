@@ -153,6 +153,8 @@ fn texts_are_decoded() {
         (r"Zijwand 6\S\5", "Zijwand 6µ"),
         (r"\X\E9t\X\E9", "été"),
         (r"\X2\00E9004D\X0\!", "éM!"),
+        // broken over lines
+        ("\\X2\\00E9\n00\r\nEA\\X0\\", "éê"),
         (r"\X2\D83DDE00\X0\ \X4\0001F600\X0\", "😀 😀"),
         (r"a\\b", r"a\b"),
         (r"\PB\a\N\b", "a b"),

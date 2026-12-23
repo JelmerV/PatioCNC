@@ -500,6 +500,15 @@ fn a_bore_has_the_diameter_of_its_edges_or_is_refused() {
         reason(&on("20.5")),
         "#10290 ADVANCED_FACE: an edge lies 0.500 mm off its surface"
     );
+    // a flat wall has both ends of its edges on the cylinder, but not what is between them
+    let half = parts(&half_disc(&|along| circle([0.0, 0.0], 20.0, along))[..1]);
+    let old = "#10397=SURFACE_OF_LINEAR_EXTRUSION('',#10310,#10364)";
+    assert!(half.contains(old));
+    let flat = half.replace(old, "#10397=CYLINDRICAL_SURFACE('',#10211,20.)");
+    assert_eq!(
+        reason(&flat),
+        "#10390 ADVANCED_FACE: an edge lies 20.000 mm off its surface"
+    );
 }
 
 #[test]

@@ -12,6 +12,8 @@ fn units_are_found_or_the_file_is_refused() {
     for (text, mm) in [
         ("#2=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.CENTI.,.METRE.));", 50.0),
         ("#2=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT($,.METRE.));", 5000.0),
+        ("#2=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.DECI.,.METRE.));", 500.0),
+        ("#2=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.DECA.,.METRE.));", 50_000.0),
         ("#2=(CONVERSION_BASED_UNIT('INCH',#4)LENGTH_UNIT()NAMED_UNIT(#9));#4=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(2.54),#5);#5=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.CENTI.,.METRE.));", 127.0),
         // a foot of twelve inches, and the measure as a complex entity
         ("#2=(CONVERSION_BASED_UNIT('FOOT',#4)LENGTH_UNIT()NAMED_UNIT(#9));#4=(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(12.),#5));#5=(CONVERSION_BASED_UNIT('INCH',#6)LENGTH_UNIT()NAMED_UNIT(#9));#6=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.0254),#7);#7=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT($,.METRE.));", 1524.0),
@@ -97,6 +99,15 @@ fn an_assembly_of_mapped_items_is_counted_too() {
                  #61=REPRESENTATION_MAP(#59,#20000);#62=MAPPED_ITEM('',#61,#59);#63=MAPPED_ITEM('',#61,#59);#64=SHAPE_REPRESENTATION('',(#62,#63),#1);\
                  #59=AXIS2_PLACEMENT_3D('',#58,$,$);#58=CARTESIAN_POINT('',(0.,0.,0.));";
     assert_eq!(structure(2, three).unwrap(), named(&[("A", 6), ("B", 2)]));
+    // written as a complex entity
+    let whole = "#52=MAPPED_ITEM('',#51,#59);";
+    let complex =
+        "#52=(GEOMETRIC_REPRESENTATION_ITEM()MAPPED_ITEM(#51,#59)REPRESENTATION_ITEM(''));";
+    assert!(three.contains(whole));
+    assert_eq!(
+        structure(2, &three.replace(whole, complex)).unwrap(),
+        named(&[("A", 6), ("B", 2)])
+    );
     // a mapped item beside an occurrence of the same part says the same thing twice
     let both = "#51=REPRESENTATION_MAP(#59,#10000);#52=MAPPED_ITEM('',#51,#59);#55=SHAPE_REPRESENTATION('',(#52),#1);\
                 #56=SHAPE_REPRESENTATION_RELATIONSHIP('','',#20000,#55);#57=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','','',#20001,#10001,$);\
@@ -287,7 +298,10 @@ fn an_occurrence_finds_its_part_however_the_definition_is_written() {
     assert_eq!(got[0].1, 1);
     assert_eq!(
         warnings,
-        ["1 of the assembly's parts have no shape in this file, the first is unnamed part"]
+        [
+            "1 of the assembly's parts have no shape in this file, the first is unnamed part",
+            "solids that belong to no part the file names: 1, the first is #10100; their counts may be too low"
+        ]
     );
 }
 
@@ -307,6 +321,131 @@ fn parts_that_are_placed_without_an_occurrence_give_a_warning() {
     );
     let used = "#57=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','','',#20001,#10001,$);";
     assert_eq!(warnings(&format!("{more}{used}")), [""; 0]);
+    // a second placement of A, or an occurrence of something else, does not name them all
+    let again = more.replace("#50=", "#52=").replace("#51=ITEM", "#53=ITEM");
+    let map = "#58=CARTESIAN_POINT('',(0.,0.,0.));#59=AXIS2_PLACEMENT_3D('',#58,$,$);#61=REPRESENTATION_MAP(#59,#10000);\
+               #62=MAPPED_ITEM('',#61,#59);#63=MAPPED_ITEM('',#61,#59);#64=SHAPE_REPRESENTATION('',(#62,#63),#1);\
+               #65=SHAPE_REPRESENTATION_RELATIONSHIP('','',#20000,#64);";
+    let other = format!(
+        "{}#57=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','','',#20001,#301,$);",
+        product(301, "C", 310) + shape(310, "").as_str()
+    );
+    for (more, want) in [
+        (format!("{more}{again}{used}"), true),
+        (format!("{map}{used}"), true),
+        (format!("{more}{other}"), true),
+        (
+            format!("{more}{again}{used}{}", used.replace("#57", "#56")),
+            false,
+        ),
+        (format!("{map}{used}{}", used.replace("#57", "#56")), false),
+    ] {
+        let got = warnings(&more);
+        let low = got
+            .iter()
+            .any(|w| w.contains("without naming their occurrences"));
+        assert_eq!(low, want, "{more}: {got:?}");
+    }
+}
+
+/// Three of A in B; what B's file says about A is `old` turned into `new`.
+fn three_of_a(old: &str, new: &str) -> (Vec<(String, u32)>, Vec<String>) {
+    let used: String = (0..3)
+        .map(|i| format!("#5{i}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('{i}','','',#20001,#10001,$);"))
+        .collect();
+    let whole = parts(&[square(), square()]);
+    assert!(whole.contains(old), "{old}");
+    counts(&whole.replace(old, new), &used)
+}
+
+#[test]
+fn a_solid_that_no_part_claims_is_not_counted_without_a_word() {
+    let old = "#10005=SHAPE_DEFINITION_REPRESENTATION(#10004,#10000);";
+    let related = |by: &str| {
+        three_of_a(old, &format!("#10005=SHAPE_DEFINITION_REPRESENTATION(#10004,#60);#60=SHAPE_REPRESENTATION('',(#10100),#1);#61={by}('','',#60,#10000);")
+            .replace("(#10100)", "()"))
+    };
+    // declared to be the same shape it is A; only related to it, nobody says whose it is
+    let three = named(&[("A", 3), ("B", 1)]);
+    assert_eq!(
+        related("SHAPE_REPRESENTATION_RELATIONSHIP"),
+        (three, vec![])
+    );
+    let (got, warnings) = related("REPRESENTATION_RELATIONSHIP");
+    assert_eq!(got[0], ("unnamed part".to_string(), 1));
+    assert_eq!(
+        warnings,
+        [
+            "parts without a solid that is read: 1, the first is A",
+            "solids that belong to no part the file names: 1, the first is #10100; their counts may be too low"
+        ]
+    );
+}
+
+#[test]
+fn a_part_of_a_shape_this_reader_does_not_know_is_named() {
+    for shape in ["FACE_BASED_SURFACE_MODEL", "GEOMETRIC_SET", "SOMETHING_NEW"] {
+        let (got, warnings) = three_of_a(
+            "(#10100),#1)",
+            &format!("(#90),#1);#90={shape}('',(#10101))"),
+        );
+        // (the solid is still in the file, in no representation)
+        assert_eq!(got.last().unwrap().0, "B", "{shape}");
+        assert_eq!(
+            warnings,
+            ["parts without a solid that is read: 1, the first is A"],
+            "{shape}"
+        );
+    }
+}
+
+#[test]
+fn a_product_with_the_shape_of_another_is_mentioned() {
+    let whole = parts(&[square()]);
+    let (got, warnings) = counts(&whole, &product(300, "C", 10000));
+    assert_eq!(got, named(&[("A", 1)]));
+    assert_eq!(
+        warnings,
+        ["products that have the shape of another one and are not listed: 1, the first is C"]
+    );
+}
+
+#[test]
+fn every_part_has_the_units_of_its_own_context() {
+    let inch = "#4=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#5))REPRESENTATION_CONTEXT('',''));\
+                #5=(CONVERSION_BASED_UNIT('INCH',#6)LENGTH_UNIT()NAMED_UNIT(*));#6=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#2);";
+    let whole = parts(&[square(), square(), square()]);
+    let s = whole
+        .replace("(#20100),#1)", "(#20100),#4)")
+        .replace("\nENDSEC;END-ISO", &format!("\n{inch}\nENDSEC;END-ISO"));
+    let s = solids(&s).unwrap();
+    let thick: Vec<f64> = s
+        .solids
+        .iter()
+        .map(|s| floors(s.body.as_ref().unwrap())[1].0)
+        .collect();
+    assert!(near(thick[0], 5.0, 1e-9) && near(thick[1], 127.0, 1e-9));
+    assert!(near(thick[2], 5.0, 1e-9), "{thick:?}");
+    // one solid cannot have both
+    let both = format!("{inch}#70=SHAPE_REPRESENTATION('',(#10100),#4);#71=SHAPE_REPRESENTATION_RELATIONSHIP('','',#10000,#70);");
+    let s =
+        solids(&whole.replace("\nENDSEC;END-ISO", &format!("\n{both}\nENDSEC;END-ISO"))).unwrap();
+    let why = s.solids[0].body.as_ref().unwrap_err();
+    assert!(why.contains("is given in two different units"), "{why}");
+    // a detail that shows it again without a unit does not take away its own
+    let bare = "#70=SHAPE_REPRESENTATION('x',(#10100),#72);#72=REPRESENTATION_CONTEXT('','');";
+    let s =
+        solids(&whole.replace("\nENDSEC;END-ISO", &format!("\n{bare}\nENDSEC;END-ISO"))).unwrap();
+    assert!(s.solids.iter().all(|s| s.body.is_ok()));
+}
+
+#[test]
+fn the_name_of_many_solids_stays_short() {
+    // one directive stands for 200 characters, 200 times over
+    let long = format!("\\X2\\{}\\X0\\", "4E00".repeat(200)).repeat(200);
+    let whole = parts(&[square()]).replace("'A'", &format!("'{long}'"));
+    let s = solids(&whole).unwrap();
+    assert_eq!(s.solids[0].name, "一".repeat(200));
 }
 
 #[test]
@@ -388,7 +527,7 @@ fn an_assembly_made_to_do_harm_is_refused() {
     };
     assert_eq!(
         structure(1, &nauo(50, 10001, 10001)).unwrap_err(),
-        "#10000 ADVANCED_BREP_SHAPE_REPRESENTATION: an assembly contains itself"
+        "#10000 ADVANCED_BREP_SHAPE_REPRESENTATION: an assembly contains itself, or has the shape of a part in it"
     );
     let ring = nauo(50, 10001, 20001) + nauo(51, 20001, 10001).as_str();
     assert!(structure(2, &ring).unwrap_err().contains("contains itself"));

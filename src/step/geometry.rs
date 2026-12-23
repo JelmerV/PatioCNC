@@ -236,6 +236,17 @@ impl Surface {
         .filter(|d| *d > TOL_MM)
     }
 
+    /// How far the piece of an edge from `a` to `b` lies off a cylinder half way, when that is more than the flattening of an arc
+    /// explains: a straight edge across it has both its ends on it.
+    pub(super) fn off_between(&self, a: P3, b: P3) -> Option<f64> {
+        match self {
+            Surface::Cylinder { .. } => self
+                .off(std::array::from_fn(|i| (a[i] + b[i]) / 2.0))
+                .filter(|d| *d > 2.0 * TOL_MM),
+            _ => None,
+        }
+    }
+
     /// What a piece of a bound from `a` to `b` adds to the area of the face, for a plane or a cylinder. Over the whole of its
     /// bounds this is the area when they have the face on their left, seen from outside the material, and less than nothing when
     /// they have it on their right.

@@ -58,7 +58,7 @@ Fail closed: an entity the detection needs but the reader does not support refus
 
 Limits: 64 MB of input, 2 million entities, 16 million values, nesting and reference depth 64, 100,000 solids, and one budget for the points and the work of all solids together, because many solids in a file may share one large curve. Measured on a 63 MB file of 1.3 million entities (489 copies of the `shapes.step` fixture): 2 to 3 seconds in the test build and 270 MB of memory. Beyond a limit the import is refused; no input panics, loops or allocates without bound.
 
-Two limits of the text itself: a file has to be UTF-8 (an old file with a bare Latin-1 character in a name is refused), and `HYPERBOLA` (a flat face cutting a countersink) is an unsupported curve. The D7 files show whether either occurs in practice.
+Three limits of what is read: a file has to be UTF-8 (an old file with a bare Latin-1 character in a name is refused), and `HYPERBOLA` (a flat face cutting a countersink) is an unsupported curve. An edge no longer than 0.02 mm (the tolerance) between two vertices refuses its solid as well. The D7 files show whether any of these occurs in practice.
 
 ### What counts as a sheet part
 

@@ -125,6 +125,8 @@ struct Structure<'a> {
     details: Vec<(Entity<'a>, Entity<'a>)>,
     /// Assembly and component, by their product definitions.
     used: Vec<(Entity<'a>, Entity<'a>)>,
+    /// Two representations of which one is placed in the other by a transformation.
+    moved: Vec<(Entity<'a>, Entity<'a>)>,
     warnings: Vec<String>,
 }
 
@@ -136,9 +138,10 @@ fn structure<'a>(t: &'a Table<'a>) -> Result<Structure<'a>, String> {
         definitions: vec![],
         details: vec![],
         used: vec![],
+        moved: vec![],
         warnings: vec![],
     };
-    let (mut scaled, mut quantified, mut moved) = (false, false, false);
+    let (mut scaled, mut quantified) = (false, false);
     for e in t.entities() {
         if let Some(r) = representation(&e) {
             s.representations.push((e, r));
@@ -174,7 +177,7 @@ fn structure<'a>(t: &'a Table<'a>) -> Result<Structure<'a>, String> {
         ) {
             // with a transformation it places a part in an assembly; without, both are the same shape
             if e.is("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION") {
-                moved = true;
+                s.moved.push((r.entity(2)?, r.entity(3)?));
             } else {
                 s.parts.join(r.entity(2)?, r.entity(3)?);
             }
@@ -200,12 +203,6 @@ fn structure<'a>(t: &'a Table<'a>) -> Result<Structure<'a>, String> {
                 .into(),
         );
     }
-    if moved && s.used.is_empty() {
-        s.warnings.push(
-            "the file places parts without naming their occurrences; the counts may be too low"
-                .into(),
-        );
-    }
     Ok(s)
 }
 
@@ -221,6 +218,7 @@ pub(super) fn read<'a>(t: &'a Table<'a>) -> Result<Assembly<'a>, String> {
         definitions,
         details,
         used,
+        moved,
         mut warnings,
     } = structure(t)?;
 
@@ -240,7 +238,8 @@ pub(super) fn read<'a>(t: &'a Table<'a>) -> Result<Assembly<'a>, String> {
             } else if kind == Kind::Unsupported {
                 left_out.push((item, *e));
             } else if let (Kind::Mapped, Some(m)) = (kind, item.record("MAPPED_ITEM")) {
-                let map = m.entity(1)?;
+                // the name stands before it, which a complex entity keeps in another record
+                let map = m.entity(usize::from(item.simple().is_some()))?;
                 placed.push((*e, map.must_be("REPRESENTATION_MAP")?.entity(1)?));
             }
             if left_out.len() > MAX_SOLIDS {
@@ -277,6 +276,25 @@ pub(super) fn read<'a>(t: &'a Table<'a>) -> Result<Assembly<'a>, String> {
             shown.insert(by);
         }
     }
+    // (a mapped item without any occurrence of its part is counted itself)
+    let beside: Vec<(usize, usize)> = placed
+        .iter()
+        .copied()
+        .filter(|l| known.contains(l))
+        .collect();
+    let moved: Vec<(usize, usize)> = moved
+        .iter()
+        .map(|&(a, b)| (parts.of(a), parts.of(b)))
+        .collect();
+    if used.is_empty() && !moved.is_empty()
+        || places_more(&links, &moved, &products)
+        || places_more(&links, &beside, &products)
+    {
+        warnings.push(
+            "the file places parts without naming their occurrences; the counts may be too low"
+                .into(),
+        );
+    }
     // a mapped item beside an occurrence of the same part places that occurrence
     placed.retain(|l| !known.contains(l));
     if !products.is_empty()
@@ -290,7 +308,12 @@ pub(super) fn read<'a>(t: &'a Table<'a>) -> Result<Assembly<'a>, String> {
     }
     links.extend(placed.iter().filter(|l| !shown.contains(&l.0)));
     let counts = count(t, &links)?;
-    let names = names(&mut parts, &definitions, &representations)?;
+    let (names, doubled) = names(&mut parts, &definitions, &representations);
+    if let Some((n, first)) = doubled {
+        warnings.push(format!(
+            "products that have the shape of another one and are not listed: {n}, the first is {first}"
+        ));
+    }
     let shaped: BTreeSet<usize> = representations
         .iter()
         .map(|(e, _)| parts.of(*e))
@@ -334,7 +357,29 @@ pub(super) fn read<'a>(t: &'a Table<'a>) -> Result<Assembly<'a>, String> {
         warnings.push(format!("{untold} more shapes are not read"));
     }
 
+    // a part that is there but of which nothing can be listed
+    let listed: BTreeSet<usize> = held
+        .values()
+        .flatten()
+        .map(|&(rep, _)| parts.of(rep))
+        .collect();
+    let whole: BTreeSet<usize> = links.iter().map(|l| l.0).collect();
+    let empty: BTreeSet<usize> = products
+        .iter()
+        .copied()
+        .filter(|p| shaped.contains(p) && !listed.contains(p) && !whole.contains(p))
+        .collect();
+    if let Some(&p) = empty.first() {
+        warnings.push(format!(
+            "parts without a solid that is read: {}, the first is {}",
+            empty.len(),
+            name_of(&names, p)
+        ));
+    }
+
     let mut found = vec![];
+    // solids of no part that the file names or places
+    let mut unclaimed = vec![];
     let mut known = Known::default();
     for e in t.entities() {
         let holders = held.get(&e.place());
@@ -351,6 +396,8 @@ pub(super) fn read<'a>(t: &'a Table<'a>) -> Result<Assembly<'a>, String> {
         let is_part = |p: &usize| products.contains(p) || counts.contains_key(p);
         if of.iter().any(is_part) {
             of.retain(is_part);
+        } else if !of.is_empty() && !products.is_empty() {
+            unclaimed.push(e.id());
         }
         let n: u64 = of.iter().map(|p| counts.get(p).copied().unwrap_or(1)).sum();
         found.push(Found {
@@ -362,8 +409,34 @@ pub(super) fn read<'a>(t: &'a Table<'a>) -> Result<Assembly<'a>, String> {
             units: units(&e, holders, &mut known)?,
         });
     }
+    if let Some(first) = unclaimed.first() {
+        warnings.push(format!(
+            "solids that belong to no part the file names: {}, the first is #{first}; their counts may be too low",
+            unclaimed.len()
+        ));
+    }
     tell_apart(&mut found);
     Ok(Assembly { found, warnings })
+}
+
+/// Whether `placed` puts one of the parts `of` into another more often than the occurrences `named` say. Which of the two is the
+/// assembly is not looked at: programs write a placement either way round.
+fn places_more(named: &[(usize, usize)], placed: &[(usize, usize)], of: &BTreeSet<usize>) -> bool {
+    let pair = |&(a, b): &(usize, usize)| (a.min(b), a.max(b));
+    let mut left: HashMap<(usize, usize), usize> = HashMap::new();
+    for l in named {
+        *left.entry(pair(l)).or_default() += 1;
+    }
+    placed
+        .iter()
+        .filter(|(a, b)| a != b && of.contains(a) && of.contains(b))
+        .any(|l| match left.get_mut(&pair(l)) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                false
+            }
+            _ => true,
+        })
 }
 
 fn too_many_solids() -> String {
@@ -374,14 +447,15 @@ fn too_many_times() -> String {
     format!("a part occurs more than {MAX_COUNT} times")
 }
 
-/// The units of a solid, or why it cannot be read. A length without a unit refuses the whole file. `known`: the contexts seen
-/// before.
+/// The units of a solid, or why it cannot be read. A length without a unit refuses the whole file, unless the solid is shown
+/// elsewhere with one. `known`: the contexts seen before.
 fn units(
     e: &Entity,
     holders: &[(Entity, Option<Entity>)],
     known: &mut Known,
 ) -> Result<Result<Units, String>, String> {
     let mut units = None;
+    let mut missing = None;
     for (_, context) in holders {
         let Some(context) = context else {
             return Ok(Err(format!(
@@ -390,7 +464,13 @@ fn units(
                 e.id()
             )));
         };
-        let u = known.of(*context)?;
+        let u = match known.of(*context) {
+            Err(e) if !context.is("GLOBAL_UNIT_ASSIGNED_CONTEXT") => {
+                missing.get_or_insert(e);
+                continue;
+            }
+            u => u?,
+        };
         // one of them may leave out the unit of angle
         let w: Units = units.unwrap_or(u);
         let rad = w.rad.or(u.rad);
@@ -402,7 +482,10 @@ fn units(
         }
         units = Some(Units { mm: u.mm, rad });
     }
-    Ok(units.ok_or_else(|| format!("{}: belongs to no part of the file", e.label())))
+    match (units, missing) {
+        (None, Some(e)) => Err(e),
+        (u, _) => Ok(u.ok_or_else(|| format!("{}: belongs to no part of the file", e.label()))),
+    }
 }
 
 const UNNAMED: &str = "unnamed part";
@@ -462,7 +545,10 @@ fn count(t: &Table, links: &[(usize, usize)]) -> Result<HashMap<usize, u64>, Str
     }
     // what still waits is in a ring, or used by one
     match waiting.keys().min().and_then(|p| t.entities().nth(*p)) {
-        Some(e) => Err(format!("{}: an assembly contains itself", e.label())),
+        Some(e) => Err(format!(
+            "{}: an assembly contains itself, or has the shape of a part in it",
+            e.label()
+        )),
         None => Ok(of),
     }
 }
@@ -478,28 +564,40 @@ fn text(r: &Record, i: usize) -> Option<String> {
     (!t.is_empty()).then(|| t.to_string())
 }
 
-/// The name of each part: that of its product, or else of its representation.
+/// The name of each part: that of its product, or else of its representation. And how many products have the
+/// shape of another product, with the name of one: they are one part here, which has the name of the first.
 fn names<'a>(
     parts: &mut Parts,
     definitions: &[Entity<'a>],
     representations: &[(Entity<'a>, Record<'a>)],
-) -> Result<Names<'a>, String> {
+) -> (Names<'a>, Option<(usize, String)>) {
     let mut names = Names::new();
+    let mut products: HashMap<usize, usize> = HashMap::new();
+    // a million definitions may be of one product with a long name
+    let mut texts: HashMap<usize, Option<usize>> = HashMap::new();
+    let mut doubled: Option<(usize, String)> = None;
     for d in definitions {
         let part = parts.of(*d);
-        if names.contains_key(&part) {
-            continue;
-        }
         // definition → version → product, which has a number and a name
-        let Some(d) = definition(d) else {
+        let Some(entity) = definition(d)
+            .and_then(|d| d.entity(2).ok()?.simple())
+            .and_then(|version| version.entity(2).ok())
+        else {
             continue;
         };
-        let Some(version) = d.entity(2)?.simple() else {
+        let Some(product) = entity.simple().filter(|r| r.name() == "PRODUCT") else {
             continue;
         };
-        let product = version.entity(2)?.must_be("PRODUCT")?;
-        if let Some(i) = [1, 0].into_iter().find(|&i| text(&product, i).is_some()) {
-            names.insert(part, (product, i));
+        let i = *texts
+            .entry(entity.place())
+            .or_insert_with(|| [1, 0].into_iter().find(|&i| text(&product, i).is_some()));
+        // (one product may have several definitions)
+        if *products.entry(part).or_insert(entity.place()) != entity.place() {
+            let name = || i.and_then(|i| text(&product, i));
+            let name = || name().unwrap_or_else(|| UNNAMED.to_string());
+            doubled.get_or_insert_with(|| (0, name())).0 += 1;
+        } else if let Some(i) = i {
+            names.entry(part).or_insert((product, i));
         }
     }
     for (e, r) in representations {
@@ -507,7 +605,7 @@ fn names<'a>(
             names.entry(parts.of(*e)).or_insert((*r, 0));
         }
     }
-    Ok(names)
+    (names, doubled)
 }
 
 fn name_of(names: &Names, part: usize) -> String {

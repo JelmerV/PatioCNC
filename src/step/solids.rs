@@ -293,7 +293,12 @@ impl Reader<'_> {
             for &(edge, forwards) in &bound.0 {
                 let points = &self.body.edges[edge].points;
                 self.budget.work(points.len())?;
-                if let Some(by) = points.iter().find_map(|p| surface.off(*p)) {
+                let between = || {
+                    points
+                        .windows(2)
+                        .find_map(|w| surface.off_between(w[0], w[1]))
+                };
+                if let Some(by) = points.iter().find_map(|p| surface.off(*p)).or_else(between) {
                     return Err(r
                         .error(format!("an edge lies {by:.3} mm off its surface"))
                         .into());

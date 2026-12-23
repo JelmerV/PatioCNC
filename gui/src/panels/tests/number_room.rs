@@ -12,14 +12,12 @@ use eframe::egui::{self, Pos2, Rect};
 use patiocnc_core::opkind::OpKind;
 use std::collections::BTreeMap;
 
-/// The text sizes drawn: text scale 1 and 1.5.
-const SCALES: [f32; 2] = [1.0, 1.5];
-/// (name, inches, fractions, decimals in millimetres)
-const UNITS: [(&str, bool, bool, usize); 4] = [
-    ("mm", false, false, 2),
-    ("mm, 3 decimals", false, false, 3),
-    ("in", true, false, 2),
-    ("in, fractions", true, true, 2),
+/// (name, inches, fractions, decimals in millimetres, the text scales drawn: the longest texts also at 1.5)
+const UNITS: [(&str, bool, bool, usize, &[f32]); 4] = [
+    ("mm", false, false, 2, &[1.0]),
+    ("mm, 3 decimals", false, false, 3, &[1.0, 1.5]),
+    ("in", true, false, 2, &[1.0]),
+    ("in, fractions", true, true, 2, &[1.0, 1.5]),
 ];
 
 type Setup = Box<dyn Fn(&mut App)>;
@@ -29,27 +27,37 @@ fn select_all(a: &mut App) {
         .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
 }
 
+/// The tool of the kinds that are not cut with a flat end mill.
+const CARD_TOOLS: [(OpKind, &str); 5] = [
+    (OpKind::VCarve, "vbit"),
+    (OpKind::Photo, "vbit"),
+    (OpKind::Chamfer, "vbit"),
+    (OpKind::Relief, "ball"),
+    (OpKind::Draw, "pen"),
+];
+
 /// Every operation kind with all its options on, Advanced open; a plug is cut from a piece of its own.
 fn card(a: &mut App, kind: OpKind) {
     a.ui.step = Step::Operations;
     a.ui.show_op_advanced = true;
     a.edit(None, |d| {
-        let id = |shape: &str| {
-            d.tools
-                .iter()
-                .find(|t| t.shape == shape)
-                .map(|t| t.id.clone())
+        let shape = CARD_TOOLS
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map_or("flat", |t| t.1);
+        let flat = d.tools.iter().find(|t| t.shape == "flat").unwrap().clone();
+        let tool = patiocnc_core::model::Tool {
+            id: "card-tool".into(),
+            shape: shape.into(),
+            angle: 60.0,
+            ..flat.clone()
         };
-        let (flat, vbit, ball, pen) = (id("flat"), id("vbit"), id("ball"), id("pen"));
+        assert!(kind.tool_fits(&tool), "{kind} with a {shape} tool");
+        d.tools.push(tool);
+        let flat = Some(flat.id);
         let p = &mut d.ops[0].p;
         p.kind = kind;
-        p.tool = match kind {
-            OpKind::VCarve | OpKind::Photo => vbit,
-            OpKind::Relief => ball,
-            OpKind::Draw => pen,
-            _ => flat.clone(),
-        }
-        .unwrap_or_default();
+        p.tool = "card-tool".into();
         p.depth = 3.17;
         p.pass_depth = Some(1.25);
         (p.tabs, p.helix, p.adaptive, p.air) = (true, true, true, true);
@@ -65,20 +73,19 @@ fn card(a: &mut App, kind: OpKind) {
             so: Some(30.0),
         });
         p.custom2 = p.custom.clone();
-        if kind == OpKind::Plug {
-            p.piece = Some(patiocnc_core::model::PlugPiece {
-                x: -327.8,
-                y: 20.0,
-                w: 120.0,
-                h: 80.0,
-                t: 12.0,
-                mat: "wood".into(),
-                zr: "ll".into(),
-                zm: "top".into(),
-                zh: 0.0,
-                same: false,
-            });
-        }
+        // (only a plug uses it)
+        p.piece = Some(patiocnc_core::model::PlugPiece {
+            x: -327.8,
+            y: 20.0,
+            w: 120.0,
+            h: 80.0,
+            t: 12.0,
+            mat: "wood".into(),
+            zr: "ll".into(),
+            zm: "top".into(),
+            zh: 0.0,
+            same: false,
+        });
     });
     a.after_doc_edit();
 }
@@ -285,8 +292,8 @@ fn number_fields_in_one_language() {
     };
     let mut seen = 0;
     for (name, setup) in scenes() {
-        for (units, inches, fractions, mm_dec) in UNITS {
-            for scale in SCALES {
+        for (units, inches, fractions, mm_dec, scales) in UNITS {
+            for &scale in scales {
                 let mut a = crate::audit::project_for_tests();
                 (a.ui.disp_in, a.ui.frac_in, a.ui.mm_dec) = (inches, fractions, mm_dec);
                 setup(&mut a);

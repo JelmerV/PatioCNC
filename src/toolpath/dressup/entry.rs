@@ -1,6 +1,7 @@
 //! Cut entry dressups: helical entry, ramp entry, linking at depth between pocket rings, and plunge approach.
 use super::super::geom::{inside_eo, nearest_on_ring, ring_from, start_mid_edge};
 use super::super::oppath::{MoveKind, PathBuilder};
+use super::super::plan::descent_feed;
 use super::{DressupSettings, Role};
 use crate::clip::Path;
 
@@ -200,6 +201,10 @@ pub(in crate::toolpath) fn emit_helix(
     let turns = ((pz - z) / per_turn).ceil().max(1.0);
     let sp = helix_steps(h.r);
     let n = (turns * sp as f64) as usize;
+    // every chord goes down as much, so the spiral has one feed: slower where its way down would beat the plunge feed
+    let chord = 2.0 * h.r * (std::f64::consts::PI * turns / n as f64).sin();
+    let drop = (pz - z) / n as f64;
+    let down = descent_feed(s.feed, s.plunge, chord.hypot(drop), drop);
     for k in 1..=n {
         let th = h.th0 + h.sign * std::f64::consts::TAU * turns * k as f64 / n as f64;
         let q = if k == n {
@@ -211,7 +216,7 @@ pub(in crate::toolpath) fn emit_helix(
             Some(q[0]),
             Some(q[1]),
             Some(s.z0 + pz + (z - pz) * k as f64 / n as f64),
-            s.feed,
+            down,
             MoveKind::Helix,
         );
     }
@@ -248,9 +253,11 @@ pub(in crate::toolpath) fn emit_ramp(
         t += (pts[i][0] - pts[i - 1][0]).hypot(pts[i][1] - pts[i - 1][1]);
         lc.push(t);
     }
+    // one slope all the way round, so one feed: slower where its way down would beat the plunge feed
+    let down = descent_feed(s.feed, s.plunge, t.hypot(pz - z), pz - z);
     for (i, q) in pts.iter().enumerate() {
         let zi = s.z0 + pz + (z - pz) * lc[i] / t;
-        b.feed(Some(q[0]), Some(q[1]), Some(zi), s.feed, MoveKind::Ramp);
+        b.feed(Some(q[0]), Some(q[1]), Some(zi), down, MoveKind::Ramp);
         if i > 0 {
             if let Some(target) = reliefs.get(i).copied().flatten() {
                 b.feed(

@@ -116,11 +116,7 @@ impl App {
             fmt_len(ui, st.h),
             fmt_len(ui, st.t)
         );
-        let z = if st.z_zero() == patiocnc_core::modes::ZZero::Height {
-            fmt_len(ui, st.zh)
-        } else {
-            tr("Stock top").to_owned()
-        };
+        let z = super::z_zero_label(ui, st);
         let zero = format!("XY {} · Z0 {z}", super::label_of(super::ZEROS, &st.zr));
         let w = ui.available_width();
         let name = super::elide(ui, name, w - ui.spacing().button_padding.x * 2.);

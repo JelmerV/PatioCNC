@@ -117,6 +117,7 @@ const LETTER: [Pt; 83] = [
 
 fn project() -> ProjectData {
     let mut d = shapes::blank_project().data;
+    d.stock.zm = "top".into(); // the depths below are read from the program as Z
     d.stock.w = 30.0;
     d.stock.h = 30.0;
     let mut bit = d

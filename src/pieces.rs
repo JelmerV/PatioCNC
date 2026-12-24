@@ -270,6 +270,7 @@ mod tests {
     /// A project with a pocket and its plug on a separate piece; the pocket is a 20 x 10 rectangle at (30, 40).
     fn inlay_with_piece() -> ProjectData {
         let mut f = blank_project();
+        f.data.stock.zm = "top".into();
         let d = &mut f.data;
         d.loops
             .push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));

@@ -51,8 +51,18 @@ pub(super) const MATERIALS: &[(&str, &str)] = &[
     ("paper", n_("Paper")),
 ];
 /// The same two choices for a plug piece, with a shorter first name so that the box is no wider than the fields above it.
-pub(super) const PIECE_ZMODES: &[(&str, &str)] = &[("top", n_("Top")), ("h", n_("Height"))];
-pub(super) const ZMODES: &[(&str, &str)] = &[("top", n_("Stock top")), ("h", n_("Height"))];
+pub(super) const PIECE_ZMODES: &[(&str, &str)] = &[("top", n_("Top")), ("h", n_("Bottom"))];
+pub(super) const ZMODES: &[(&str, &str)] = &[("top", n_("Stock top")), ("h", n_("Stock bottom"))];
+
+/// Where Z0 is, in a few words: the stock's top or bottom, or its height above the bottom.
+pub(crate) fn z_zero_label(ui: &Ui, st: &patiocnc_core::model::Stock) -> String {
+    use patiocnc_core::modes::ZZero;
+    match st.z_zero() {
+        ZZero::Top => tr("Stock top").to_owned(),
+        ZZero::Height if st.zh == 0.0 => tr("Stock bottom").to_owned(),
+        ZZero::Height => crate::widgets::fmt_len(ui, st.zh),
+    }
+}
 
 pub fn label_of(opts: &[(&str, &str)], v: &str) -> String {
     opts.iter()

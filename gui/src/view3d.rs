@@ -391,6 +391,17 @@ impl App {
     }
 }
 
+/// A Z of the preview (mm from the stock top) as the program writes it, with the stock top at `top` in work coordinates.
+fn program_z(z: f64, top: f64, inches: bool) -> String {
+    use patiocnc_core::toolpath::to_fixed;
+    // (adding 0 turns a rounded -0 into 0)
+    if inches {
+        format!("{:.4} in", to_fixed((z + top) / 25.4, 4) + 0.0)
+    } else {
+        format!("{:.3} mm", to_fixed(z + top, 3) + 0.0)
+    }
+}
+
 fn fmt_time(min: f64) -> String {
     let s = (min * 60.0).round().max(0.0) as u64;
     format!("{}:{:02}", s / 60, s % 60)
@@ -1396,14 +1407,8 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 .map(crate::panels::operation_name)
                 .unwrap_or_default();
             // the Z the pass cuts down to, as the G-code writes it (a ramp reaches it by the end of the pass)
-            let imp = app.ui.imperial;
-            let zfmt = |z: f64| {
-                if imp {
-                    format!("{:.4} in", z / 25.4)
-                } else {
-                    format!("{:.3} mm", z)
-                }
-            };
+            let (imp, top) = (app.ui.imperial, app.v3_data().stock.top_z());
+            let zfmt = |z: f64| program_z(z, top, imp);
             // lowest Z of each pass of this operation, worked out once per output
             let cid = egui::Id::unique(("v3_pass_z", m.op, app.ui.v3.gen));
             let lows: std::sync::Arc<Vec<f64>> =
@@ -1474,9 +1479,10 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             }
             ui.data_mut(|d| d.insert_temp(hid, (shown, since)));
             let widest = {
-                let low = (1..=passes)
+                let widest_z = (1..=passes)
                     .filter_map(|p| zof(m.op, p))
-                    .fold(f64::INFINITY, f64::min);
+                    .map(&zfmt)
+                    .max_by_key(String::len);
                 // the widest text this operation can show: every digit as an 8
                 let what = tr_f(
                     "Pass {pass} of {passes}",
@@ -1485,14 +1491,14 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                         ("passes", &passes),
                     ],
                 );
-                if low.is_finite() {
+                if let Some(z) = widest_z {
                     tr_f(
                         "Operation {n} · {name}  ·  {what}  ·  to Z {z}",
                         &[
                             ("n", &(m.op + 1)),
                             ("name", &name),
                             ("what", &what),
-                            ("z", &zfmt(low).replace(|c: char| c.is_ascii_digit(), "8")),
+                            ("z", &z.replace(|c: char| c.is_ascii_digit(), "8")),
                         ],
                     )
                 } else {
@@ -2828,6 +2834,16 @@ mod scrub_tests {
 #[cfg(test)]
 mod toolpath_mesh_tests {
     use super::*;
+
+    /// The label over the preview names the Z that the G-code has, wherever Z0 is.
+    #[test]
+    fn the_pass_label_counts_z_from_the_work_zero() {
+        assert_eq!(program_z(-18.0, 0.0, false), "-18.000 mm");
+        assert_eq!(program_z(-18.0, 18.0, false), "0.000 mm");
+        assert_eq!(program_z(-18.0 - 1e-9, 18.0, false), "0.000 mm");
+        assert_eq!(program_z(-2.0, 18.0, false), "16.000 mm");
+        assert_eq!(program_z(-25.4, 0.0, true), "-1.0000 in");
+    }
 
     fn cached(ctx: &egui::Context) -> Option<Arc<Cached3dToolpathMesh>> {
         ctx.data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(toolpath_mesh_id()))

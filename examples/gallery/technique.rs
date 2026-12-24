@@ -202,9 +202,10 @@ Operations\n\
 4. Chamfer, 60° V-bit: breaks the edge.\n\
 \n\
 Assembly\n\
-1. Run operation 1. Cut the plug from its blank.\n\
-2. Try the plug, glue it in and let it dry. It stands a little proud on purpose: sand it flush.\n\
-3. Run operations 3 and 4.\n\
+1. In Export G-code, choose One file per operation: the star goes in before the coaster is cut out.\n\
+2. Run the file of operation 1 and leave the board clamped. Cut the plug from its blank.\n\
+3. Try the plug, glue it in and let it dry. It stands a little proud on purpose: sand it flush.\n\
+4. Run the files of operations 3 and 4, with Z0 on the top of the board again.\n\
 \n\
 Make it yours\n\
 - The plug is linked to the star: change the star, or put your own closed shape in its place, and the plug follows.\n\

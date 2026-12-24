@@ -3,6 +3,8 @@
 use patiocnc_core::commands::project::set_stock;
 use patiocnc_core::document::Document;
 use patiocnc_core::model::{Generated, LoopData, Machine, ProjectData};
+use patiocnc_core::opkind::OpKind;
+use patiocnc_core::split::{self, Split};
 use patiocnc_core::toolpath::NoteLevel;
 use patiocnc_core::{checks, generate, persistence, pieces, shapes, Units};
 
@@ -60,6 +62,22 @@ fn the_page_shows_every_project() {
             assert!(known, "{name} is not in the gallery any more");
         }
     }
+}
+
+/// The coaster's plug is glued in between the pocket and the cut-out: its notes tell the reader to export one file per operation,
+/// because the whole program would run on without stopping for it.
+#[test]
+fn the_coaster_stops_for_its_plug() {
+    let d = project("inlay-coaster");
+    let kinds = split::plan(&d, Split::PerOperation).into_iter();
+    let kinds: Vec<OpKind> = kinds
+        .map(|(ops, _, _)| {
+            assert_eq!(ops.len(), 1);
+            pieces::split(&d).0.ops[ops[0]].p.kind
+        })
+        .collect();
+    assert_eq!(kinds, [OpKind::Inlay, OpKind::Outside, OpKind::Chamfer]);
+    assert!(d.notes.contains("One file per operation"));
 }
 
 /// The travel a project needs, as the page says it: a small machine for most, 400 x 400 mm for the large pieces.

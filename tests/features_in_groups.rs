@@ -1,5 +1,6 @@
 //! Linked features and generated sets inside groups (G13): one that is in a group with everything it follows is made, cut and refused
 //! there as it is on the drawing, and nothing takes it apart.
+mod editor;
 mod inlays;
 pub(super) mod sets;
 

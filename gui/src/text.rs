@@ -561,16 +561,26 @@ impl TextTool {
 
 /// The one selected shape and its path, when exactly one shape is selected and `shape_path` takes it.
 fn selected_shape(app: &App) -> Option<(ObjectId, Vec<[f64; 2]>)> {
-    let mut it = app.doc.selection().iter();
+    let lifted = match patiocnc_core::tools::ToolContext::of(&app.doc).lifted() {
+        // a placed text can follow only a loose shape: it stays where it is
+        Some(l) if app.tools.text.edit.is_none() => Some(l.ok()?),
+        Some(_) => return None,
+        None => None,
+    };
+    let sel = (lifted.as_ref()).map_or(app.doc.selection(), |l| &l.selection);
+    let mut it = sel.iter();
     match (it.next(), it.next()) {
-        (Some(&id), None) => shape_path(app.doc.data(), id).map(|p| (id, p)),
+        (Some(&id), None) => shape_path(app, id).map(|p| (id, p)),
         _ => None,
     }
 }
 
-/// The outline of the shape with id `id` as a path to set text along: one closed outline that is not a point or a letter.
-pub fn shape_path(d: &patiocnc_core::ProjectData, id: ObjectId) -> Option<Vec<[f64; 2]>> {
-    patiocnc_core::text::shape_path(&d.loops, &d.groups, id)
+/// The outline of the shape with id `id` as a path to set text along: one closed outline that is not a point or a letter, also in
+/// a group.
+pub fn shape_path(app: &App, id: ObjectId) -> Option<Vec<[f64; 2]>> {
+    app.among(id, |d| {
+        patiocnc_core::text::shape_path(&d.loops, &d.groups, id)
+    })?
 }
 
 /// Adds the previewed text to the drawing, in no operation, and selects it. The shapes form a group that
@@ -580,7 +590,7 @@ pub fn place(app: &mut App) {
     // outline the text follows from then on. A shape that is gone leaves the text along the outline it had, on its own
     if app.tools.text.flow == Flow::Shape {
         if let Some(id) = app.tools.text.path_src {
-            match shape_path(app.doc.data(), id) {
+            match shape_path(app, id) {
                 Some(path) => app.tools.text.path = path,
                 None => app.tools.text.path_src = None,
             }
@@ -629,7 +639,7 @@ pub fn place(app: &mut App) {
         path_src: t
             .path_src
             .filter(|_| t.flow == Flow::Shape)
-            .filter(|id| shape_path(app.doc.data(), *id).is_some()),
+            .filter(|id| shape_path(app, *id).is_some()),
     };
     let first = t
         .content
@@ -726,21 +736,26 @@ impl App {
     }
 
     /// The reactions to a group command: what the user has to know about it, or why it did nothing.
-    fn group_command(&mut self, r: patiocnc_core::commands::groups::Answer) {
-        use crate::app::Level;
+    pub(crate) fn group_command(&mut self, r: patiocnc_core::commands::groups::Answer) {
+        let done = self.group_answer(r);
+        if let Some(done) = done.filter(|d| !d.notices.is_empty()) {
+            self.say(crate::app::Level::Info, done.notices.join(" "));
+        }
+    }
+
+    /// What a group command did; nothing when it was refused, which is said here.
+    pub(crate) fn group_answer(
+        &mut self,
+        r: patiocnc_core::commands::groups::Answer,
+    ) -> Option<patiocnc_core::commands::groups::Done> {
         use patiocnc_core::commands::groups::Refused;
         match r {
-            Ok(o) => {
-                if let Some(done) = self.command(Ok(o)) {
-                    if !done.notices.is_empty() {
-                        self.say(Level::Info, done.notices.join(" "));
-                    }
-                }
+            Ok(o) => self.command(Ok(o)),
+            Err(Refused::Why(why)) => {
+                self.say(crate::app::Level::Warning, why);
+                None
             }
-            Err(Refused::Why(why)) => self.say(Level::Warning, why),
-            Err(Refused::Edit(e)) => {
-                self.command::<()>(Err(e));
-            }
+            Err(Refused::Edit(e)) => self.command(Err(e)),
         }
     }
 

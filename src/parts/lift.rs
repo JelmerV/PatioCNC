@@ -468,6 +468,12 @@ impl Lifted {
         out.loops = loops;
         out.groups = self.lowered_groups(own, after, &number, (at, &mine, &out.loops));
         out.tabs = self.lowered_tabs(own, after, &now, &mut changed);
+        if !self.from.contains(&id) {
+            // a group around those that were lifted: what it holds itself never left it
+            out.loops.splice(0..0, own.loops.iter().cloned());
+            out.groups.splice(0..0, own.groups.iter().cloned());
+            out.tabs.splice(0..0, own.tabs.iter().cloned());
+        }
         (out, changed)
     }
 

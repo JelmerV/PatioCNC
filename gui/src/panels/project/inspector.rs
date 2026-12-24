@@ -24,6 +24,8 @@ fn box_fields(
     b: [f64; 4],
     zero: (f64, f64),
     has_instance: bool,
+    // a group with linked copies keeps its size
+    rigid: bool,
     fixed: Option<&'static str>,
 ) -> Option<BoxChange> {
     ui.horizontal_wrapped(|ui| {
@@ -43,7 +45,7 @@ fn box_fields(
         .number("shape_y", "Y", len(-100000., 100000.), &mut y)
         .beside()
         .off(blocked);
-    if !has_instance {
+    if !rigid {
         rows = rows
             .number("shape_w", tr("Width"), len(0.01, 100000.), &mut w)
             .off(blocked)
@@ -63,7 +65,8 @@ fn box_fields(
             .iter()
             .any(|key| changes.changed(*key))
     {
-        if has_instance {
+        let sized = changes.changed("shape_w") || changes.changed("shape_h");
+        if has_instance && !sized {
             return Some(BoxChange::Move(x + zero.0 - ax, y + zero.1 - ay));
         }
         if canvas.selection_aspect_lock {
@@ -248,6 +251,7 @@ impl App {
                         b,
                         data.stock.work_zero_xy(),
                         has_instance,
+                        has_instance && patiocnc_core::why::groups::resize(data, &sel).is_some(),
                         info.fixed,
                     ) {
                         Some(BoxChange::Move(dx, dy)) => instance_delta = Some((dx, dy)),
@@ -281,6 +285,12 @@ impl App {
         if let Some((dx, dy)) = instance_delta {
             let result = patiocnc_core::commands::drag_selection(&mut self.doc, &sel, dx, dy);
             self.command(result);
+        }
+        if let Some((old, new)) = edit.fit.take_if(|_| has_instance) {
+            let start = self.doc.data().clone();
+            let r =
+                patiocnc_core::commands::groups::resize_drag(&mut self.doc, &start, &sel, old, new);
+            self.group_command(r);
         }
         if edit.fit.is_some() || edit.name.is_some() || edit.link.is_some() {
             let result = selection_bar_frame(&mut self.doc, &sel, edit);

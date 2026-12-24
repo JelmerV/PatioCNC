@@ -62,6 +62,12 @@ pub fn add_inlay(
     layer: Option<LayerId>,
 ) -> Result<Outcome<Placed>, EditError> {
     place(doc, crate::i18n::tr("Linked Inlay"), |d| {
-        linked::add_inlay(d, sel, layer)
+        // the plug of outlines in a group goes beside them in it
+        let made = |d: &mut crate::model::ProjectData, sources: &Selection| {
+            let ids = linked::add_inlay(d, sources, layer)?;
+            let from = |id| (id, sources.iter().copied().collect());
+            Ok((ids.clone(), ids.into_iter().map(from).collect()))
+        };
+        lift::through(d, sel, made, sel).map(|(ids, _)| ids)
     })
 }

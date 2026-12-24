@@ -17,7 +17,7 @@ use patiocnc_core::shapes;
 pub(super) const TOOL: Hooks = Hooks {
     event: |app, f, e| {
         if let (CanvasEvent::Click { .. }, Some(h)) =
-            (e, f.hover.and_then(|w| app.pick_shape(w, f.tol)))
+            (e, f.hover.and_then(|w| app.pick_loose(w, f.tol)))
         {
             enter_node_edit(app, h);
         }
@@ -26,7 +26,7 @@ pub(super) const TOOL: Hooks = Hooks {
     hover: |_, _, _, _| None,
     cursor: |app, f| {
         f.hover
-            .and_then(|w| app.pick_shape(w, f.tol))
+            .and_then(|w| app.pick_loose(w, f.tol))
             .map(|_| egui::CursorIcon::PointingHand)
     },
     cancel: |_| false,
@@ -200,7 +200,7 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
                 app.command(r);
                 app.canvas.node_sel.clear();
                 app.canvas.node_sel.insert(k);
-            } else if let Some(h) = app.pick_shape(w, f.tol).filter(|&h| h != id) {
+            } else if let Some(h) = app.pick_loose(w, f.tol).filter(|&h| h != id) {
                 enter_node_edit(app, h); // clicking another shape edits that one instead
             } else if !shift {
                 app.canvas.node_sel.clear();

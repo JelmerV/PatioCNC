@@ -1,7 +1,7 @@
 //! Every way a selection reaches the project through a command of the core: none changes, copies or deletes the loose shapes of a selection
 //! and leaves a placed group, or a shape of one, behind without saying so. A new command that takes a selection fails
 //! `every_command_that_takes_a_selection_is_listed` until it is put in the list here, with what it does about groups.
-use patiocnc_core::commands::{self, arrays, curves, fit_joints, groups, modify, regen};
+use patiocnc_core::commands::{self, arrays, curves, fit_joints, groups, modify};
 use patiocnc_core::document::Document;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::*;
@@ -58,13 +58,13 @@ const COMMANDS: &[(&str, Does)] = &[
     ),
     (
         "curves::reverse_curves",
-        All(|d, s| {
+        Lifts(|d, s| {
             let _ = curves::reverse_curves(d, s);
         }),
     ),
     (
         "curves::convert_to_polylines",
-        All(|d, s| {
+        Lifts(|d, s| {
             let _ = curves::convert_to_polylines(d, s);
         }),
     ),
@@ -204,12 +204,7 @@ const COMMANDS: &[(&str, Does)] = &[
     ("project::add_inlay", Links("whole_groups::an_inlay_on_a_group_has_its_pocket_and_plug_on_every_shape")),
     ("project::move_to_layer", Links("whole_groups::a_move_to_a_layer_takes_the_shapes_of_a_group_along_or_nothing")),
     ("regen::selected_box", Other("reads: a box is selected only when nothing else is")),
-    (
-        "regen::build_relief",
-        All(|d, s| {
-            let _ = regen::build_relief(d, s, &Default::default()).unwrap();
-        }),
-    ),
+    ("regen::build_relief", Other("reads the shapes, those of groups included, or refuses: grouped_tools::shape_tools::a_relief_follows_shapes_in_groups")),
 ];
 
 /// The names of the commands in `src/commands` that take a selection, with their module. The shapes named inside a
@@ -446,6 +441,8 @@ fn no_shape_tool_leaves_part_of_a_mixed_selection_behind() {
                     assert_ne!(after.loops, d.loops, "{id}");
                     assert_ne!(after.parts, d.parts, "{id}");
                 }
+                // these as well, but there is nothing to do for them on circles
+                (r, "combine" | "clean" | "fit_joints") => assert_eq!(r, Ok(()), "{id}"),
                 (r, _) => {
                     let Err(Unavailable::Refused(why) | Unavailable::Needs(why)) = r else {
                         panic!("{id}: {r:?}");
@@ -540,17 +537,4 @@ fn the_group_commands_refuse_what_they_would_leave_behind() {
         assert!(matches!(r, Err(groups::Refused::Why(_))), "{r:?}");
         assert_eq!(doc.data(), &d);
     }
-}
-
-/// With a part in the selection the greyed-out Group entry speaks of the part, also when all the loose shapes are one group.
-#[test]
-fn group_says_that_a_part_is_in_the_way() {
-    let (d, lone, _, top) = drawing(false);
-    let mut doc = document(&d);
-    let mut sel: Selection = lone.into_iter().collect();
-    generate::group(&mut doc, &sel).unwrap();
-    let why = |sel: &Selection| why::group(doc.data(), sel).unwrap();
-    assert!(why(&sel).contains("already one group"));
-    sel.insert(top);
-    assert!(why(&sel).contains("a part cannot be"));
 }

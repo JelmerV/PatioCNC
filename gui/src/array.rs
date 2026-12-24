@@ -276,10 +276,7 @@ impl App {
         use patiocnc_core::commands::arrays::Step;
         let mut steps: Vec<Step> = Vec::new();
         if a.along {
-            let Some(pl) = a
-                .path
-                .and_then(|pid| self.doc.data().loops.iter().find(|l| l.id == pid))
-            else {
+            let Some(pl) = &a.path.and_then(|pid| self.shape_in_place(pid)) else {
                 return Some(
                     tr("Pick the path: click Pick path, then a shape in the drawing.").into(),
                 );
@@ -440,11 +437,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         .filter(|_| !app.doc.selection().is_empty())
         .map(String::from);
     let n = app.doc.selection().len();
-    let path_pos = app
-        .tools
-        .array
-        .path
-        .and_then(|pid| app.doc.data().loops.iter().position(|l| l.id == pid));
+    let path = (app.tools.array.path).and_then(|pid| app.shape_in_place(pid));
     let (mut apply, mut close, mut flatten, mut remove_id) = (false, false, None, None);
     egui::Window::new("Array and copy").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Array and copy", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -486,7 +479,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 ui.horizontal(|ui| {
                     let label = if a.picking { tr("Click a shape\u{2026}") } else { tr("Pick path") };
                     if ui.add(crate::theme::components::toggle(ui, label, a.picking)).on_hover_text(tr("Then click the line or curve the copies should follow")).clicked() { a.picking = !a.picking; }
-                    ui.weak(match path_pos { Some(i) => tr_f("shape {n}", &[("n", &(i + 1))]), None => tr("none chosen").to_string() });
+                    let n = path.as_ref().map(|l| app.doc.data().loops.iter().position(|x| x.id == l.id));
+                    ui.weak(match n { Some(Some(i)) => tr_f("shape {n}", &[("n", &(i + 1))]), Some(None) => tr("a shape in a group").to_string(), None => tr("none chosen").to_string() });
                 });
                 ui.end_row();
             } else if !a.circular {

@@ -14,10 +14,11 @@ use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::{FieldContext, FieldValue, Values};
 use patiocnc_core::shapes::linked::Feature;
 use patiocnc_core::shapes::{self, LinkedOffset, OffsetSide};
-use patiocnc_core::tools::{corners, offset, ShapeTool, ToolContext, Unavailable};
+use patiocnc_core::tools::{clean, combine, corners, offset, ShapeTool, ToolContext, Unavailable};
 use patiocnc_core::{expand, nesting};
 
 mod random;
+mod shape_tools;
 
 fn values(t: &dyn ShapeTool, set: &[(&str, FieldValue)]) -> Values {
     let mut v = Values::defaults(t.descriptor().fields);
@@ -60,6 +61,19 @@ fn grow(mm: f64, inward: bool, keep: bool) -> (&'static dyn ShapeTool, Values) {
         (offset::KEEP, FieldValue::Bool(keep)),
     ];
     (&offset::OFFSET, values(&offset::OFFSET, &set))
+}
+
+fn combined(how: &'static str, keep: bool) -> (&'static dyn ShapeTool, Values) {
+    let set = [
+        (combine::OP, FieldValue::Choice(how)),
+        (combine::KEEP, FieldValue::Bool(keep)),
+    ];
+    (&combine::COMBINE, values(&combine::COMBINE, &set))
+}
+
+fn cleaned(simplify: bool) -> (&'static dyn ShapeTool, Values) {
+    let set = [(clean::SIMPLIFY, FieldValue::Bool(simplify))];
+    (&clean::CLEAN, values(&clean::CLEAN, &set))
 }
 
 /// Runs a tool on the selection as the window does. Returns its notes.

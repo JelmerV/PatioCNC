@@ -42,13 +42,20 @@ fn regroup(rng: &mut Rng, doc: &mut Document) {
     }
 }
 
-fn tool(rng: &mut Rng) -> (&'static dyn ShapeTool, Values) {
+/// Any of the tools whose results are the same to the bit, or to a thousandth where the shapes themselves are rounded (`turned`): what
+/// Combine and Clean up do can hang on that last thousandth.
+fn tool(rng: &mut Rng, turned: bool) -> (&'static dyn ShapeTool, Values) {
     let mm = 0.3 + rng.below(3000) as f64 / 1000.0;
-    match rng.below(6) {
+    match rng.below(if turned { 6 } else { 10 }) {
         0 => fillet(mm),
         1 => chamfer(mm),
         2 => dogbone(),
         3 => grow(mm, true, rng.below(2) == 0),
+        6 | 7 => {
+            let hows = [combine::UNION, combine::SUBTRACT, combine::EXCLUDE];
+            combined(hows[rng.below(3)], rng.below(2) == 0)
+        }
+        8 | 9 => cleaned(rng.below(2) == 0),
         _ => grow(mm, false, rng.below(2) == 0),
     }
 }
@@ -127,12 +134,17 @@ fn tools_do_the_same_on_grouped_shapes_as_on_loose_ones() {
         assert_eq!(outlines(loose.data()), outlines(grouped.data()));
         // a tab that a tool moves off the outline is where it was asked for on the drawing, but on the outline in a group
         for step in 0..if exact { 4 } else { 1 } {
-            let t = tool(&mut rng);
-            let (sel, held) = pick(&mut rng, grouped.data());
+            let t = tool(&mut rng, false);
+            let (mut sel, mut held) = pick(&mut rng, grouped.data());
+            if t.0.descriptor().id == clean::ID && (sel.is_empty() || rng.below(2) == 0) {
+                // the whole drawing
+                sel.clear();
+                held = flat(grouped.data()).1.into_iter().collect();
+            }
             // both have the same shapes in the same order, but a new one has another id
             let there: Selection = (flat(loose.data()).1.into_iter())
                 .zip(flat(grouped.data()).1)
-                .filter(|(_, id)| held.contains(id))
+                .filter(|(_, id)| !sel.is_empty() && held.contains(id))
                 .map(|(id, _)| id)
                 .collect();
             let before = grouped.data().clone();
@@ -267,7 +279,7 @@ fn tools_do_the_same_in_turned_and_mirrored_groups_to_a_thousandth() {
             let by = [rng.below(90_000), rng.below(90_000)].map(|v| v as f64 / 1000.0 + 200.0);
             place(&mut grouped, id, (by, turn, rng.below(2) == 0));
         }
-        let t = tool(&mut rng);
+        let t = tool(&mut rng, true);
         let (sel, held) = pick(&mut rng, grouped.data());
         let (data, of) = flat(grouped.data());
         let mut loose = document(data);

@@ -277,7 +277,7 @@ pub(super) fn event(
                         app.canvas.node_sel.insert(seg + 1);
                     }
                 }
-            } else if let Some(h) = app.pick_shape(w, f.tol).filter(|&h| h != id) {
+            } else if let Some(h) = app.pick_loose(w, f.tol).filter(|&h| h != id) {
                 enter_node_edit(app, h); // clicking another shape edits that one instead
             } else if !f.keys.shift {
                 app.canvas.node_sel.clear();

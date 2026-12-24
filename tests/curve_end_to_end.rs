@@ -157,23 +157,29 @@ fn inside_ring() -> Allowed {
     }
 }
 
+/// Imports a drawing as the app does, as a group, and takes the group apart: the curve tools edit loose shapes.
+fn place(doc: &mut Document, imp: patiocnc_core::svg::Imported, name: &str, at: [f64; 2]) {
+    let group = commands::groups::import(doc, imp, name, at).expect("placed");
+    commands::groups::ungroup(doc, &group.value.selection).expect("loose again");
+    assert!(doc.data().instances.is_empty());
+}
+
 /// The DXF and the SVG imported as the app imports them, curves kept, placed by the import command (the DXF where
 /// drawn, the SVG at `SVG_AT`) and edited with the curve tools' commands: the slot's right end moved 10 mm right (its arc
 /// keeps its bulge) and the cubic's first handle moved. The ids of the slot, the SVG's two shapes and the two circles.
 fn design() -> (Document, ObjectId, [ObjectId; 2], [ObjectId; 2]) {
     let keep = Options { keep_curves: true };
     let mut doc = Document::new(shapes::blank_project(), String::new());
-    for (name, bytes, at, gid) in [
-        ("design.dxf", DXF.as_bytes(), [0.0, 0.0], 1),
-        ("design.svg", SVG.as_bytes(), SVG_AT, 2),
+    for (name, bytes, at) in [
+        ("design.dxf", DXF.as_bytes(), [0.0, 0.0]),
+        ("design.svg", SVG.as_bytes(), SVG_AT),
     ] {
         let imp = imports::decode_with(imports::FORMATS, name, bytes.to_vec(), &keep)
             .and_then(imports::drawing)
             .expect("imports");
         // every shape a curve, the SVG's circle element the exact circle
         assert!(imp.loops.iter().all(|l| l.is_native()), "{name}");
-        commands::generate::place_import(&mut doc, imp, gid, name.into(), at[0], at[1])
-            .expect("placed");
+        place(&mut doc, imp, name, at);
     }
     let loops = doc.data().loops.clone();
     assert_eq!(loops.len(), 5);
@@ -396,8 +402,7 @@ fn the_sample_drawing_imports_as_curves_and_cuts_without_a_warning() {
         .expect("imports");
     assert!(imp.loops.iter().all(|l| l.is_native()));
     let mut doc = Document::new(shapes::blank_project(), String::new());
-    commands::generate::place_import(&mut doc, imp, 1, "sample.svg".into(), 0.0, 0.0)
-        .expect("placed");
+    place(&mut doc, imp, "sample.svg", [0.0, 0.0]);
     let ids: Vec<ObjectId> = doc.data().loops.iter().map(|l| l.id).collect();
     let d = with_operation(doc.data(), &ids, OpKind::Online);
     let out = generate(&d, Units::Metric).expect("generates");

@@ -172,6 +172,15 @@ pub fn curves(d: &ProjectData, sel: &Selection) -> Reason {
     })
 }
 
+/// [`curves`] with the shapes of groups included.
+pub fn curves_in(ctx: &crate::tools::ToolContext) -> Reason {
+    match ctx.lifted() {
+        None => curves(ctx.data, ctx.selection),
+        Some(Err(why)) => Some(why),
+        Some(Ok(l)) => curves(&l.data, &l.selection),
+    }
+}
+
 /// Open or close a curve: one curved shape selected.
 pub fn curve_close(d: &ProjectData, sel: &Selection) -> Reason {
     curves(d, sel).or_else(|| {

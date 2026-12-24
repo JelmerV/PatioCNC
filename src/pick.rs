@@ -178,12 +178,8 @@ pub fn target(
     edge(d, p, tol, features, selection).or_else(|| selected_inside(d, p, features, selection))
 }
 
-/// Every selectable thing at `p`, once each (a text or a linked feature is one): first those whose outline is within `tol`, nearest
-/// first, then the closed ones around the point, smallest first. Equal ones go front to back.
-pub fn stack(d: &ProjectData, p: [f64; 2], tol: f64, features: bool) -> Vec<Hit> {
-    if !pickable(p, tol) {
-        return vec![];
-    }
+/// Every visible outline within `tol` of `p`, with its distance.
+fn edges(d: &ProjectData, p: [f64; 2], tol: f64) -> Vec<(Hit, f64)> {
     let mut edges: Vec<(Hit, f64)> = Vec::new();
     for l in d.loops.iter().filter(|l| !d.shape_hidden(l)) {
         if shapes::bbox(l).is_some_and(|b| within_reach(p, b, tol)) {
@@ -208,6 +204,32 @@ pub fn stack(d: &ProjectData, p: [f64; 2], tol: f64, features: bool) -> Vec<Hit>
         }
     }
     edges.retain(|(_, dist)| *dist <= tol);
+    edges
+}
+
+/// The nearest visible outline within `tol` mm of `p` that `ok` accepts, for a tool that cannot use every shape: one it cannot use does
+/// not hide another beside it.
+pub fn edge_of(
+    d: &ProjectData,
+    p: [f64; 2],
+    tol: f64,
+    mut ok: impl FnMut(&Hit) -> bool,
+) -> Option<Hit> {
+    if !pickable(p, tol) {
+        return None;
+    }
+    let mut near = edges(d, p, tol);
+    near.sort_by(|a, b| a.1.total_cmp(&b.1));
+    near.into_iter().map(|(hit, _)| hit).find(|hit| ok(hit))
+}
+
+/// Every selectable thing at `p`, once each (a text or a linked feature is one): first those whose outline is within `tol`, nearest
+/// first, then the closed ones around the point, smallest first. Equal ones go front to back.
+pub fn stack(d: &ProjectData, p: [f64; 2], tol: f64, features: bool) -> Vec<Hit> {
+    if !pickable(p, tol) {
+        return vec![];
+    }
+    let mut edges = edges(d, p, tol);
     let mut inner = insides(d, p, features, |_| true);
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();

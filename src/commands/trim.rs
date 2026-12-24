@@ -8,7 +8,8 @@ use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::model::{LoopData, ProjectData};
 use crate::parts::lift;
-use crate::shapes;
+use crate::{shapes, why};
+use std::borrow::Cow;
 
 /// Whether shape `id` is on the drawing or in a group.
 fn there(d: &ProjectData, id: ObjectId) -> bool {
@@ -40,21 +41,36 @@ fn through(
 }
 
 /// The shapes a click of Trim or Extend looks at: the loose ones as they are listed, then those of the groups where they are on the
-/// stock. A linked group's shapes come once for each copy.
-pub fn in_view(d: &ProjectData) -> Vec<LoopData> {
-    let mut all = d.loops.clone();
-    if !d.instances.is_empty() {
-        let shown = crate::expand::for_display(d);
-        let placed = (shown.shapes.into_iter())
-            .filter(|s| s.source.instance.is_some() && s.source.cell.is_none());
-        all.extend(placed.map(|s| s.geometry));
+/// stock, with their own ids. A linked group's shapes come once for each copy.
+pub fn in_view(d: &ProjectData) -> Cow<'_, [LoopData]> {
+    if d.instances.is_empty() {
+        return Cow::Borrowed(&d.loops);
     }
-    all
+    let shown = crate::expand::for_display(d).shapes.into_iter();
+    let placed = shown.filter(|s| s.source.instance.is_some() && s.source.cell.is_none());
+    let mut all = d.loops.clone();
+    all.extend(placed.map(|s| LoopData {
+        id: s.source.shape,
+        ..s.geometry
+    }));
+    Cow::Owned(all)
 }
 
-/// Why a click cannot change shape `id`, a shape of a group.
-pub fn refusal(d: &ProjectData, id: ObjectId) -> Option<&'static str> {
-    lift_refusal(d, &Selection::from([id]))
+/// Shape `id` of a group as a click changes it: loose, where it is on the stock. An error is why it cannot. `None` for a shape that is
+/// in no group.
+pub fn from_group(doc: &Document, id: ObjectId) -> Option<Result<LoopData, &'static str>> {
+    let one = Selection::from([id]);
+    let ctx = crate::tools::ToolContext {
+        selection: &one,
+        ..crate::tools::ToolContext::of(doc)
+    };
+    let l = match ctx.lifted()? {
+        Ok(l) => l,
+        Err(why) => return Some(Err(why)),
+    };
+    let shape = l.data.loops.iter().find(|l| l.id == id)?;
+    let why = why::editable(&l.data, &l.selection).or_else(|| why::reshape(&l.data, shape));
+    Some(why.map_or_else(|| Ok(shape.clone()), Err))
 }
 
 /// Trim: shape `id` is replaced by `pieces` (none: it goes, with its manual tabs); pieces whose ends meet other open shapes'
@@ -87,7 +103,10 @@ pub fn trim(
                     // the first piece takes the shape's place, so every other shape keeps its position
                     Some(first) => {
                         d.loops[t] = first;
-                        d.loops.extend(it);
+                        // fresh ids tell the others apart: in a group each goes back into it
+                        let id = ObjectId::default();
+                        d.loops.extend(it.map(|l| LoopData { id, ..l }));
+                        crate::ids::normalize(d);
                     }
                     None => {
                         let gone = d.loops[t].id;

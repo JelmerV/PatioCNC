@@ -267,3 +267,64 @@ fn in_operations_a_click_takes_the_whole_group_made_with_group() {
         r.app.canvas.rotate_mode = false;
     }
 }
+
+/// Any corner of any selection of groups in groups, linked copies and loose shapes: nothing is lost, one undo restores, and a drag
+/// that changes nothing says why.
+#[test]
+fn any_drag_of_a_resize_handle_changes_all_in_one_step_or_says_why() {
+    let (mut resized, mut refused) = (0, 0);
+    for seed in 1..=40u64 {
+        let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut below = |n: usize| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 33) as usize % n.max(1)
+        };
+        let mut r = Rig::new();
+        for k in 0..5 {
+            let left = 10.0 + 25.0 * f64::from(k);
+            r.rect([left, 20.0], [left + 20.0, 40.0]);
+        }
+        r.app.canvas.mode = Mode::Select;
+        for _ in 0..8 {
+            let d = r.app.doc.data();
+            let tops = d.loops.iter().map(|l| l.id);
+            let tops: Vec<ObjectId> = tops.chain(d.instances.iter().map(|i| i.id)).collect();
+            let some: Selection = tops.iter().copied().filter(|_| below(2) == 0).collect();
+            r.app.doc.set_selection(some);
+            match below(5) {
+                0 | 1 => r.app.group_selection(),
+                2 if r.app.doc.data().instances.len() < 3 => {
+                    r.app.duplicate_linked();
+                    r.app.nudge(0.0, 30.0);
+                }
+                _ => {}
+            }
+            r.app.doc.end_continuous();
+            let Some(b) = parts::selection_bbox(r.app.doc.data(), r.app.doc.selection()) else {
+                continue;
+            };
+            let start = r.app.doc.data().clone();
+            let (steps, had) = (r.app.doc.history().undo_len(), boxes(&r).len());
+            r.app.ui.error = None;
+            r.app.canvas.rotate_mode = false;
+            let to = at(b[2] - 5.0 * below(2) as f64 - 4.0, b[3] - 3.0);
+            r.drag_to(at(b[2], b[3]), to);
+            r.release(to);
+            r.app.doc.end_continuous();
+            assert_eq!(boxes(&r).len(), had, "seed {seed}");
+            if r.app.doc.data() == &start {
+                refused += 1;
+                assert!(r.app.ui.error.is_some(), "seed {seed}: no reason");
+                assert_eq!(r.app.doc.history().undo_len(), steps, "seed {seed}");
+                continue;
+            }
+            resized += 1;
+            assert_eq!(r.app.doc.history().undo_len(), steps + 1, "seed {seed}");
+            r.app.do_undo();
+            assert_eq!(r.app.doc.data(), &start, "seed {seed}");
+        }
+    }
+    assert!(resized > 40 && refused > 20, "{resized} {refused}");
+}

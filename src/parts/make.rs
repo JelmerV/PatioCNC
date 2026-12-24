@@ -1,5 +1,5 @@
 //! Making a Part out of loose shapes ([`make_part`]).
-use super::{exact, shape_world};
+use super::{exact, live, shape_world};
 use crate::i18n::tr_f;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt};
@@ -16,6 +16,17 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 /// (`exact`): one that is right from neither origin, or that the search has no work left for ([`exact::SEARCH_WORK`]), moves by a
 /// rounding error of some 1e-14 mm, which can change the last digit the program writes. Nothing happens when the selection may not be grouped (`why::make_part`).
 pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<ObjectId> {
+    make_part_noting(d, sel, name).map(|(id, _)| id)
+}
+
+/// [`make_part`], and whether it ended a live array. A Part of originals of one live array is an original in their place, so its
+/// copies go on following it. Where those would be cut otherwise, or the shapes are not all of one array, the array is flattened first
+/// and its copies stay as shapes of their own ([`live::flattened`]).
+pub(crate) fn make_part_noting(
+    d: &mut ProjectData,
+    sel: &Selection,
+    name: &str,
+) -> Option<(ObjectId, bool)> {
     if crate::why::make_part(d, sel).is_some() {
         return None;
     }
@@ -25,6 +36,42 @@ pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<Obj
     } else {
         name.trim().to_string()
     };
+    let make = |d: &mut ProjectData, arr| gathered(d, sel, name.clone(), arr);
+    let of: BTreeSet<Option<i64>> = (d.loops.iter())
+        .filter(|l| sel.contains(&l.id))
+        .map(|l| l.arr.filter(|a| live::has_copies(d, *a)))
+        .collect();
+    let arrays: Vec<i64> = of.iter().copied().flatten().collect();
+    if arrays.is_empty() {
+        return Some((make(d, None), false));
+    }
+    let mut made = None;
+    let flat = |before: &ProjectData, made: &mut Option<ObjectId>| {
+        let mut flat = before.clone();
+        for a in arrays {
+            crate::arrays::flatten(&mut flat, a);
+        }
+        *made = Some(make(&mut flat, None));
+        flat
+    };
+    // only when they are all of one array, no loose one among them
+    let all_of = of.first().copied().flatten().filter(|_| of.len() == 1);
+    let ended = if let Some(a) = all_of {
+        let before = d.clone();
+        let id = make(d, Some(a));
+        match live::flattened(&before, d, || flat(&before, &mut made)) {
+            None => return Some((id, false)),
+            Some(flat) => flat,
+        }
+    } else {
+        flat(d, &mut made)
+    };
+    *d = ended;
+    Some((made?, true))
+}
+
+/// The shapes `sel` as a Part called `name` with one instance in their place, an original of the live array `arr`. Returns its id.
+fn gathered(d: &mut ProjectData, sel: &Selection, name: String, arr: Option<i64>) -> ObjectId {
     let mut taken = Taken::default();
     // the features that are out of date already, which no origin can put right
     let broken = linked::invalid_in(d, &Frame::Drawing);
@@ -64,13 +111,13 @@ pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<Obj
         .retain(|g| !used.contains(&g.id) || still.contains(&g.id));
     part.name = name;
     part.id = crate::ids::fresh(d);
-    inst.part = part.id;
+    (inst.part, inst.arr) = (part.id, arr);
     d.parts.push(part);
     inst.id = crate::ids::fresh(d);
     let id = inst.id;
     d.instances.push(inst);
     crate::arrays::prune(d);
-    Some(id)
+    id
 }
 
 /// Where a manual tab on shape `l` sits, and the direction of the outline there. A tab that is on no outline (an open shape has

@@ -111,7 +111,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             app.doc.sel_mut().clear();
             app.ui.op_sel.clear();
         } else if app.part_editing() && app.canvas.mode == Mode::Select {
-            app.finish_part_edit();
+            let _ = app.finish_part_edit();
         }
         // Esc with nothing left to cancel: Done
         else {

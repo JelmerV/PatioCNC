@@ -6,6 +6,7 @@
 //! make, copy, mirror, detach and break Parts; a Part can hold others (`nesting`). What the Operations step does with a Part's shapes
 //! is in `features`. Every edit is a pure function of the project, run through `Document::edit`.
 use crate::curve::Affine;
+use crate::cut_order::Origin;
 use crate::i18n::tr_f;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{
@@ -22,17 +23,19 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 mod breaking;
 mod exact;
 mod features;
+mod live;
 mod make;
 pub(crate) mod regroup;
 pub(crate) mod same;
+mod session;
 mod together;
 pub use breaking::break_into_shapes;
 use breaking::set_along;
-pub(crate) use breaking::{break_all_refused, break_apart, stale};
+pub(crate) use breaking::{break_all, break_all_refused};
 pub(crate) use exact::SEARCH_WORK;
 pub use features::*;
 pub use make::make_part;
-pub(crate) use make::tab_place;
+pub(crate) use make::{make_part_noting, tab_place};
 pub(crate) use together::{arrayed_inlay, split};
 
 fn to_i(v: f64) -> i64 {
@@ -372,9 +375,8 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
         return None;
     }
     let old = *parts.iter().next()?;
-    // the cutting order names what the oldest placement cuts: when that one gets the copy, the names go along
-    let named = !d.cut_order.is_empty()
-        && crate::cut_order::oldest_placement(d, old).is_some_and(|i| ids.contains(&i));
+    let before = (!d.cut_order.is_empty()).then(|| d.clone());
+    let mut was = crate::cut_order::Was::new();
     let mut p = d.parts.iter().find(|p| p.id == old)?.clone();
     p.name = tr_f("{name} (copy)", &[("name", &p.name)]);
     p.id = ObjectId::NONE;
@@ -394,6 +396,7 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
             p.loops[k].id = new;
         }
         map.insert(old_shape, new);
+        was.insert(new, Origin::of(old_shape));
     }
     if let Some(p) = d.parts.last_mut() {
         for t in p.tabs.iter_mut() {
@@ -403,28 +406,32 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
         }
         renumber(&mut p.groups, &map);
     }
-    if named {
-        for entry in &mut d.cut_order {
-            if let Some(new) = map.get(entry) {
-                *entry = *new;
-            }
-        }
-    }
-    // the nested instances get ids of their own in the copy, or in the old Part when the copy keeps the cutting order's names
-    let renew = if named { old } else { id };
-    for k in 0..d.parts.len() {
-        if d.parts[k].id != renew {
-            continue;
-        }
+    // the nested instances get ids of their own in the copy, or in the old Part when the oldest placement gets the copy: the cutting
+    // order can name what is in the oldest one only
+    let nested = d.parts.iter().flat_map(|p| &p.children);
+    let all = d.instances.iter().chain(nested);
+    let oldest = all.filter(|i| i.part == old).map(|i| i.id).min();
+    let renew = match oldest.is_some_and(|i| ids.contains(&i)) {
+        true => old,
+        false => id,
+    };
+    for k in (0..d.parts.len())
+        .filter(|&k| d.parts[k].id == renew)
+        .collect::<Vec<_>>()
+    {
         for c in 0..d.parts[k].children.len() {
-            d.parts[k].children[c].id = ObjectId::NONE;
+            let was_id = std::mem::replace(&mut d.parts[k].children[c].id, ObjectId::NONE);
             let new = crate::ids::fresh(d);
             d.parts[k].children[c].id = new;
+            was.insert(new, Origin::of(was_id));
         }
     }
     crate::flute::copied_by(&mut d.ops, &map);
     for i in d.instances.iter_mut().filter(|i| ids.contains(&i.id)) {
         i.part = id;
+    }
+    if let Some(before) = before {
+        crate::cut_order::keep(&before, d, &was, None);
     }
     Some(id)
 }
@@ -600,15 +607,19 @@ pub fn rotate_instances(d: &mut ProjectData, ids: &Selection, c: [f64; 2], deg: 
     change_unlocked(d, ids, |i| turn(i, c, deg))
 }
 
-/// Deletes the instances `ids` (locked ones too: the caller asks first); a Part left without instances goes with them.
+/// Deletes the instances `ids` (locked ones too: the caller asks first); a Part left without instances goes with them. What is left
+/// is cut in the order it was, also when the cutting order named it by one that goes.
 pub fn delete_instances(d: &mut ProjectData, ids: &Selection) -> bool {
-    let before = d.instances.len();
-    d.instances.retain(|i| !ids.contains(&i.id));
-    if d.instances.len() == before {
+    if !d.instances.iter().any(|i| ids.contains(&i.id)) {
         return false;
     }
+    let before = (!d.cut_order.is_empty()).then(|| d.clone());
+    d.instances.retain(|i| !ids.contains(&i.id));
     cleanup_orphans(d);
     crate::arrays::prune(d);
+    if let Some(before) = before {
+        crate::cut_order::keep(&before, d, &crate::cut_order::Was::new(), None);
+    }
     true
 }
 
@@ -757,7 +768,8 @@ pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
 
 /// Writes the edited project `sub` (from [`edit_session`] for instance `inst`) back: the Part's shapes, groups and tabs, in its own
 /// coordinates, then the operations and layers (the project's own manual tabs kept). The groups
-/// nested in the Part stay as they are. A Part left with no shape and no nested group goes with its instances. False when the instance is gone.
+/// nested in the Part stay as they are, those made in the editor join them, and the copies of a live array made there become shapes and
+/// groups of the Part. What else the editor changed of the project is changed, but for the stock (`commands::parts::commit_session`). A Part left with no shape and no nested group goes with its instances. False when the instance is gone.
 pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) -> bool {
     let Some(i) = instance(d, inst).cloned() else {
         return false;
@@ -768,7 +780,14 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
     // what the session left as it was opened keeps its values in the Part: taken there and back, a turned shape could end up
     // 1/1000 mm away, and no longer be what a feature or a text makes of its source
     let opened = edit_session(d, inst).unwrap_or_else(|| sub.clone());
-    let sub = &shapes::linked::as_opened(&opened, sub);
+    let mut sub = shapes::linked::as_opened(&opened, sub);
+    if !sub.arrays.is_empty() {
+        session::without_arrays(sub.to_mut());
+    }
+    let sub = sub.as_ref();
+    // a group made there takes its shapes out of the order of the Part
+    let before = (!sub.instances.is_empty()).then(|| d.clone());
+    session::carry_over(d, &opened, sub);
     let was: HashMap<ObjectId, (&LoopData, &LoopData)> = (opened.loops.iter())
         .zip(&d.parts[k].loops)
         .map(|(placed, own)| (own.id, (placed, own)))
@@ -809,17 +828,29 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
             }
         }
     }
+    let left_alone = |op, t: &TabPt| {
+        let of = |l: &&LoopData| l.id == t.s;
+        opened.loops.iter().find(of) == sub.loops.iter().find(of)
+            && (opened.ops.iter().filter(|o| o.id == op))
+                .any(|o| o.p.tab_pts.iter().flatten().any(|p| p == t))
+    };
     let mut tabs = Vec::new();
     for o in &sub.ops {
         for t in o.p.tab_pts.iter().flatten() {
             if let Some((w, _)) = shapes::tab_resolve(&sub.loops, o.id, t) {
                 let q = to_local(&i, w);
-                tabs.push(PartTabPt {
+                let made = PartTabPt {
                     op: o.id,
                     s: t.s,
                     x: q[0],
                     y: q[1],
-                });
+                };
+                // one left as it was keeps its values too: the nearest to where it came back
+                let far = |p: &&PartTabPt| (p.x - made.x).hypot(p.y - made.y);
+                let own = (d.parts[k].tabs.iter())
+                    .filter(|p| p.op == o.id && p.s == t.s && left_alone(o.id, t))
+                    .min_by(|a, b| far(a).total_cmp(&far(b)));
+                tabs.push(own.cloned().unwrap_or(made));
             }
         }
     }
@@ -832,6 +863,10 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
     part.loops = loops;
     part.groups = groups;
     part.tabs = tabs;
+    // the groups made there are groups in this one
+    part.children
+        .extend(sub.instances.iter().map(|w| session::inside(&i, w)));
+    d.parts.extend(sub.parts.iter().cloned());
     // the operations as the editor left them, each keeping the project's own manual tabs (on shapes outside the Part)
     let mut ops = sub.ops.clone();
     for o in ops.iter_mut() {
@@ -856,16 +891,28 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
         nesting::remove_definition(d, id);
         crate::arrays::prune(d);
     }
+    if let Some(before) = before {
+        crate::cut_order::keep_edited(&before, d, i.part, sub);
+    }
     true
 }
 
 /// What the canvas shows around an open Part while instance `inst` is edited as `sub`: the rest of the drawing (the top-level
 /// shapes of `main`) and every other placement, of this Part (live, from `sub`) and of the others. What the edited instance
-/// places itself is `sub`'s own shapes, so it is left out; the groups nested in it are shown.
+/// places itself is `sub`'s own shapes and groups, so it is left out; the groups that were nested in it are shown.
 pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> Vec<LoopData> {
     let mut now = main.clone();
     commit_session(&mut now, inst, sub);
     let shown = crate::expand::for_display(&now);
+    // the opened instance and the groups made in the editor, which it shows itself
+    let children = sub.parts.iter().flat_map(|p| &p.children);
+    let own: HashSet<ObjectId> = (sub.instances.iter().chain(children))
+        .map(|i| i.id)
+        .chain([inst])
+        .collect();
+    let edited = |s: &crate::expand::ShapeRef| {
+        s.instance == Some(inst) && s.cell.is_none() && s.within.is_some_and(|w| own.contains(&w))
+    };
     let mut out: Vec<LoopData> = now
         .loops
         .iter()
@@ -876,7 +923,7 @@ pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> 
         shown
             .shapes
             .into_iter()
-            .filter(|s| !(s.source.within == Some(inst) && s.source.cell.is_none()))
+            .filter(|s| !edited(&s.source))
             .map(|s| s.geometry),
     );
     out

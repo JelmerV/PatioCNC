@@ -506,7 +506,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             }
             32 => {
                 if a.part_editing() {
-                    a.finish_part_edit();
+                    assert!(a.finish_part_edit());
                     "close the part editor"
                 } else if let Some(i) = a
                     .doc
@@ -607,7 +607,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
         }
     }
     // an open Part editor holds a history of its own: close it (one step in the project) before going back through the project's
-    a.finish_part_edit();
+    assert!(a.finish_part_edit());
     settle(&mut a).map_err(|e| format!("{e}\n  after: {}", log.join(" | ")))?;
     // undo everything, then redo everything
     let last = serde_json::to_string(a.doc.data()).unwrap();

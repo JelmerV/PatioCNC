@@ -833,12 +833,32 @@ fn refresh_pass(
             if !inlay && now.is_some() && was == now {
                 continue;
             }
-            if let Ok(mut made) = scope::outlines(def, d, frame) {
-                let same = was.zip(now).filter(|(was, now)| was.inputs == now.inputs);
-                // the only copy was moved: its results are rounded where it is now, as on the drawing
-                let moved = same.is_some_and(|(was, now)| {
-                    only.is_some() && was.by == only && was.at != now.at && now.at.is_some()
-                });
+            let same = was.zip(now).filter(|(was, now)| was.inputs == now.inputs);
+            // the only copy was moved: its results are rounded where it is now, as on the drawing
+            let moved = same.is_some_and(|(was, now)| {
+                only.is_some() && was.by == only && was.at != now.at && now.at.is_some()
+            });
+            // nothing it is made from changed, but another copy counts now: what is cut stays
+            let stays = held_by.is_real()
+                && !moved
+                && !inlay
+                && !memo.look
+                && same.is_some_and(|(a, b)| a.outlines == b.outlines);
+            let unlink = |d: &mut ProjectData, memo: &mut Memo| {
+                if let Some(g) = d.groups.iter_mut().find(|g| g.id == *id) {
+                    g.linked = None;
+                    memo.unlinked.push((held_by, *id));
+                }
+                memo.seen.remove(&(held_by, *id));
+            };
+            let made = scope::outlines(def, d, frame);
+            if made.is_err() && stays {
+                // a tile that fits its field exactly may not fit it there, by a rounding
+                unlink(d, memo);
+                changed = true;
+                continue;
+            }
+            if let Ok(mut made) = made {
                 let edited = was.is_some() && same.is_none();
                 let off = match !memo.look && (moved || edited) {
                     true => 0,
@@ -847,14 +867,8 @@ fn refresh_pass(
                 let unchanged = made.iter().any(|p| matches(p, members(d, *id), off));
                 let paths = made.swap_remove(0);
                 if unchanged || can_replace(d, *id) {
-                    let held = held_by.is_real() && !moved && !inlay && !memo.look;
-                    if !unchanged && held && same.is_some_and(|(a, b)| a.outlines == b.outlines) {
-                        // another copy counts now, and there it would come out otherwise: what is cut stays
-                        if let Some(g) = d.groups.iter_mut().find(|g| g.id == *id) {
-                            g.linked = None;
-                            memo.unlinked.push((held_by, *id));
-                        }
-                        memo.seen.remove(&(held_by, *id));
+                    if !unchanged && stays {
+                        unlink(d, memo);
                         changed = true;
                         continue;
                     }

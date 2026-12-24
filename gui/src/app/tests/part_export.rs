@@ -138,7 +138,7 @@ fn export_after_an_undone_part_edit_holds_the_whole_job() {
         settle(&mut a);
         let made = a.tp.state.out_from.clone().unwrap();
         assert_eq!(made.parts, before, "to the last digit, turned {turned}");
-        a.finish_part_edit();
+        assert!(a.finish_part_edit());
         settle(&mut a);
         let files = export(&mut a, &temp("undone"));
         assert_whole(&a, &files);
@@ -170,7 +170,7 @@ fn export_after_the_editor_dropped_a_change_is_of_the_project() {
         a.enter_part_edit(part);
         change(&mut a);
         settle(&mut a);
-        a.finish_part_edit();
+        assert!(a.finish_part_edit());
         settle(&mut a);
         let files = export(&mut a, &temp(name));
         assert_whole(&a, &files);
@@ -275,10 +275,11 @@ fn export_from_the_part_editor_holds_the_whole_job() {
     assert_eq!(a.doc.data().instances.len(), 1);
 }
 
-/// An edit Done cannot write back is refused with a message, not left out of the program in silence: a curve the Part has room for,
-/// in a project whose curves are at the limit of what a file can hold.
+/// An edit Done cannot write back is refused with a message and stays in the editor, whatever was to come after it: a curve the Part
+/// has room for, in a project whose curves are at the limit of what a file can hold.
 #[test]
-fn a_part_edit_that_is_refused_says_so_and_the_program_is_the_project() {
+fn a_part_edit_that_is_refused_stays_open_and_the_program_is_the_project() {
+    use crate::app::Action;
     use patiocnc_core::commands::curves::add_contour;
     // a circle of 100 m radius turned 24 times: about 240,000 points
     let mut coil = patiocnc_core::curve::Contour::new([0.0, 0.0]);
@@ -289,19 +290,167 @@ fn a_part_edit_that_is_refused_says_so_and_the_program_is_the_project() {
     let (mut a, part) = project_a();
     while add_contour(&mut a.doc, coil.clone()).is_ok() {}
     a.after_doc_edit();
-    let shapes = a.doc.data().loops.len();
+    let whole = a.doc.data().clone();
+    let dir = temp("refused");
+    let file = dir.join("job.patio");
+    assert!(a.write_project(&file.display().to_string()));
+    let saved = std::fs::read(&file).unwrap();
     a.enter_part_edit(part);
     add_contour(&mut a.doc, coil).unwrap();
     a.after_doc_edit();
+    let drawn = a.doc.data().clone();
     settle(&mut a);
     assert_eq!(cut_by(&a), [true, true]);
-    a.export_gcode_dialog();
-    let said = a.ui.error.clone().unwrap_or_default();
-    assert!(said.contains("The part was not changed"), "{said:?}");
-    assert_eq!(a.doc.data().loops.len(), shapes);
+    type Leave = fn(&mut App);
+    let ways: [(&str, Leave); 9] = [
+        ("Done", |a| assert!(!a.finish_part_edit())),
+        ("leaving Design", |a| {
+            a.ui.step = Step::Operations;
+            a.part_edit_guard();
+        }),
+        ("Save", |a| a.save()),
+        ("Save as", |a| a.save_as_dialog()),
+        ("a Save dialog answered late", |a| {
+            let path = a.doc.path().to_string();
+            a.finish_dialog(DlgKind::SaveAs, path.into());
+        }),
+        ("Export G-code", |a| a.export_gcode_dialog()),
+        ("the setup sheet", |a| a.setup_sheet_dialog()),
+        ("Export drawing", |a| {
+            a.export_drawing_dialog(patiocnc_core::drawing_export::Format::Dxf, false)
+        }),
+        ("Save and quit", |a| {
+            a.request(Action::Quit);
+            assert!(a.ui.pending.is_some(), "it asks what to do with the edits");
+            a.save();
+        }),
+    ];
+    for (name, leave) in ways {
+        a.ui.error = None;
+        leave(&mut a);
+        assert!(a.part_editing() && a.ui.step == Step::Design, "{name}");
+        assert!(*a.doc.data() == drawn, "{name}");
+        let said = a.ui.error.clone().unwrap_or_default();
+        assert!(said.contains("The part was not changed"), "{name}: {said}");
+        assert!(said.contains("Undo the ones that caused this"), "{name}");
+        assert!(a.ui.dlg.is_none() && !a.ui.win.export && !a.ui.win.export_warn);
+        assert!(a.ui.pending.is_none() && a.ui.after_save.is_none() && !a.ui.want_quit);
+        assert!(std::fs::read(&file).unwrap() == saved, "{name}");
+    }
+    // the program on hand is the project's, without the edit
+    assert!(*a.whole_job() == whole);
+    a.do_undo_drawing();
     settle(&mut a);
-    let files = write(&mut a, &temp("refused"));
+    assert!(a.ui.error.is_some());
+    let files = export(&mut a, &temp("refused-undone"));
+    assert_eq!(a.ui.error, None, "the refusal is over");
     assert_whole(&a, &files);
+    assert!(!a.part_editing());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Nor does another machine chosen meanwhile, with the safe height it brings.
+#[test]
+fn a_machine_changed_in_an_untouched_part_editor_does_not_write_the_part() {
+    let (mut a, part) = project_a();
+    let steps = a.doc.history().undo_len();
+    a.enter_part_edit(part);
+    let mut machine = a.doc.data().machine.clone().unwrap_or_default();
+    machine.name = "Another".into();
+    machine.safe = Some(17.0);
+    assert!(a.doc.sync_machine(&machine, None, false));
+    assert!(a.finish_part_edit());
+    assert_eq!(a.doc.data().job.safe, 17.0);
+    assert!(a.doc.history().undo_len() <= steps, "no step for the Part");
+}
+
+/// Discard gives up edits that were refused: the editor goes with them.
+#[test]
+fn discarding_leaves_the_part_editor() {
+    let (mut a, part) = project_a();
+    a.enter_part_edit(part);
+    a.perform(crate::app::Action::New);
+    assert!(!a.part_editing());
+    assert!(a.doc.data().loops.is_empty());
+}
+
+/// A change of what is not the Part's is an edit too, whatever field it is in. It is one step, or none where the same change on the
+/// project itself makes none (which operations are hidden).
+#[test]
+fn done_keeps_an_edit_of_the_project_alone() {
+    type Edit = fn(&mut ProjectData);
+    let edits: [(&str, Edit); 5] = [
+        ("stock", |d| d.stock.t = 18.0),
+        ("notes", |d| d.notes = "Oak".into()),
+        ("job", |d| d.job.wcs = 2),
+        ("clamps", |d| {
+            d.clamps.push(patiocnc_core::model::Clamp {
+                x: 1.0,
+                y: 1.0,
+                w: 20.0,
+                h: 10.0,
+                height: 20.0,
+            })
+        }),
+        ("hidden operations", |d| d.hidden_ops = vec![d.ops[0].id]),
+    ];
+    for (name, change) in edits {
+        let (mut a, part) = project_a();
+        let mut want = a.doc.data().clone();
+        change(&mut want);
+        let steps = a.doc.history().undo_len();
+        let (mut direct, _) = project_a();
+        let direct_before = direct.doc.history().undo_len();
+        direct.edit(None, change);
+        let made = direct.doc.history().undo_len() - direct_before;
+        assert_eq!(made, usize::from(name != "hidden operations"), "{name}");
+        a.enter_part_edit(part);
+        a.edit(None, change);
+        let whole = a.whole_job().into_owned();
+        assert!(a.finish_part_edit());
+        assert!(*a.doc.data() == want, "{name}");
+        assert!(whole == want, "{name}");
+        assert_eq!(a.doc.history().undo_len(), steps + made, "{name}");
+    }
+}
+
+/// The toolpath in the editor is made from exactly what Done then writes: a group and live arrays made there, and the stock.
+#[test]
+fn the_whole_job_is_what_done_writes() {
+    for (turned, mirror) in [(0.0, false), (90.0, true), (33.0, false), (33.0, true)] {
+        let (mut a, part) = project_a();
+        a.edit(None, |d| {
+            (d.instances[0].rot_deg, d.instances[0].mirror) = (turned, mirror);
+        });
+        a.enter_part_edit(part);
+        a.edit(None, |d| {
+            let [one, two] = [d.loops[0].id, d.loops[1].id];
+            let inner = patiocnc_core::parts::make_part(d, &[two].into(), "").unwrap();
+            for id in [one, inner] {
+                let grid = patiocnc_core::model::GridArray {
+                    cols: 1,
+                    rows: 2,
+                    sy: 5.0,
+                    ..Default::default()
+                };
+                patiocnc_core::arrays::create_for(d, &[id].into(), grid);
+            }
+            d.stock.t = 15.0;
+        });
+        let whole = a.whole_job().into_owned();
+        settle(&mut a);
+        let shown = a.tp.state.output.clone().unwrap().program_text();
+        assert!(a.finish_part_edit());
+        let done = a.doc.data();
+        assert!(whole == *done, "{turned} {mirror}");
+        assert_eq!(
+            done.parts.iter().map(|p| p.children.len()).sum::<usize>(),
+            2
+        );
+        assert_eq!(patiocnc_core::expand::cutting(done).loops.len(), 5);
+        assert_eq!(done.stock.t, 15.0);
+        assert_eq!(shown, program(done));
+    }
 }
 
 /// The export window may stay open while the drawing is edited; opening a Part puts it away, and its next opening is of the project.
@@ -316,7 +465,7 @@ fn an_export_window_left_open_never_exports_one_part() {
     settle(&mut a);
     // even a snapshot taken with the editor open is of the whole job
     let files = write(&mut a, &temp("window"));
-    a.finish_part_edit();
+    assert!(a.finish_part_edit());
     assert_whole(&a, &files);
 }
 
@@ -333,7 +482,7 @@ fn a_split_export_from_the_part_editor_has_a_file_for_every_operation() {
         }
         settle(&mut a);
         if undone {
-            a.finish_part_edit();
+            assert!(a.finish_part_edit());
         }
         let files = export(&mut a, &temp(if undone { "split-undone" } else { "split" }));
         assert_eq!(a.ui.export_split, Split::PerOperation, "the choice stays");
@@ -379,7 +528,7 @@ fn the_preview_checks_and_times_in_the_part_editor_are_of_the_whole_job() {
     assert!(times.ops.iter().all(|o| o.cut > 0.0), "{times:?}");
     // the 3D preview and the setup sheet read the project the toolpath was made from
     let made = a.tp.state.out_from.clone().unwrap();
-    a.finish_part_edit();
+    assert!(a.finish_part_edit());
     assert_eq!(made.loops, a.doc.data().loops);
     assert_eq!(made.parts, a.doc.data().parts);
     assert_eq!(made.instances, a.doc.data().instances);
@@ -423,10 +572,10 @@ fn export_drawing_from_the_part_editor_holds_every_shape() {
     nudge_all(&mut a, 0.0, 20.0);
     let one = a.doc.data().loops[0].id;
     a.doc.set_selection(Selection::from([one]));
-    let (d, sel) = a.drawing_to_export(true);
+    let (d, sel) = a.drawing_to_export(true).unwrap();
     assert!(a.part_editing());
     assert_eq!(boxes(&d, sel.as_ref()), [50.0]);
-    let (d, sel) = a.drawing_to_export(false);
+    let (d, sel) = a.drawing_to_export(false).unwrap();
     assert!(!a.part_editing() && sel.is_none());
     assert_eq!(boxes(&d, None), [30.0, 50.0, 60.0]);
 }
@@ -499,7 +648,7 @@ fn a_cutter_deleted_in_an_untouched_part_editor_does_not_write_the_part() {
     tools.pop();
     let first = tools[0].id.clone();
     a.doc.sync_tools(tools, false);
-    a.finish_part_edit();
+    assert!(a.finish_part_edit());
     assert_eq!(a.doc.data().ops[1].p.tool, first);
     assert!(a.doc.history().undo_len() <= steps, "no step for the Part");
 }

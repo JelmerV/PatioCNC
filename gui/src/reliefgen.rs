@@ -7,7 +7,9 @@ use crate::app::{App, Level};
 use crate::widgets::Tip;
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::reliefshapes::{self, Params, Profile};
+use patiocnc_core::selection::Selection;
 
 /// A rebuild being worked out off the GUI thread, and the switch that cancels it.
 type Rebuild = (
@@ -22,6 +24,16 @@ pub struct ReliefTool {
     /// The window edits the project's relief from shapes (its settings were loaded): OK rebuilds it.
     pub editing: bool,
     rebuild: Option<Rebuild>,
+}
+
+/// How thick the sheet under `shapes` is: the thinnest when they lie on several, the active one's when they lie on none.
+fn stock_under(d: &patiocnc_core::ProjectData, shapes: &Selection, active: ObjectId) -> f64 {
+    use patiocnc_core::sheets::{or_first, under, Under};
+    match under(d, &shapes.iter().copied().collect::<Vec<_>>()) {
+        Under::One(t) => t,
+        Under::Mixed(ts) => ts.into_iter().fold(f64::INFINITY, f64::min),
+        Under::Nothing => or_first(d, active).stock.t,
+    }
 }
 
 impl ReliefTool {
@@ -69,11 +81,12 @@ impl App {
                 ("z", &format!("{:.1}", rel.zmax)),
             ],
         );
-        if rel.zmax > d.stock.t + 1e-6 {
+        let thick = patiocnc_core::sheets::under_relief(d).unwrap_or(d.stock.t);
+        if rel.zmax > thick + 1e-6 {
             note.push(' ');
             note += &tr_f(
                 "It is taller than the stock ({t} mm): the carving depth is held to the stock.",
-                &[("t", &format!("{:.1}", d.stock.t))],
+                &[("t", &format!("{thick:.1}"))],
             );
         }
         if replaced {
@@ -180,6 +193,7 @@ pub fn dialog(
     ctx: &egui::Context,
     tools: &mut crate::app::ToolWindows,
     doc: &crate::app::Document,
+    sheet: ObjectId,
     anchor: egui::Pos2,
 ) -> Option<Params> {
     if !tools.reliefgen.open {
@@ -241,7 +255,10 @@ pub fn dialog(
             ui.horizontal(|ui| { crate::widgets::len(ui, [70.0, 24.0], &mut t.params.margin, 0.0, 200.0, 0.5, 2, "").tip(tr("Lowest-level material kept around the shapes, to be carved away")); ui.weak(crate::widgets::len_unit(ui)); });
             ui.end_row();
         });
-        let stock_t = doc.data().stock.t;
+        let stock_t = match patiocnc_core::sheets::under_relief(doc.data()).filter(|_| editing) {
+            Some(t) => t,
+            None => stock_under(doc.data(), doc.selection(), sheet),
+        };
         if tools.reliefgen.params.height > stock_t + 1e-6 { crate::msg::line(ui, Level::Warning, &tr_f("Taller than the stock ({t}): the carving depth is held to the stock.", &[("t", &crate::widgets::fmt_len(ui, stock_t))])); }
         if doc.data().relief.is_some() && !editing { ui.weak(tr("The project already has a relief: this replaces it.")); }
         if let Some(m) = tools.note_for("relief") { crate::msg::line(ui, Level::Warning, m); }
@@ -341,7 +358,7 @@ mod tests {
         a.tools.reliefgen.open = true;
         let ctx = egui::Context::default();
         let _ = crate::headless::run_pass(&ctx, egui::RawInput::default(), |ctx| {
-            dialog(ctx, &mut a.tools, &a.doc, egui::Pos2::ZERO);
+            dialog(ctx, &mut a.tools, &a.doc, ObjectId::NONE, egui::Pos2::ZERO);
         });
         assert!(a.tools.reliefgen.editing);
         assert_eq!(a.tools.reliefgen.params.profile, Profile::Rounded);

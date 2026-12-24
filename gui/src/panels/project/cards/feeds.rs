@@ -155,8 +155,11 @@ pub(super) fn custom_block(
     ctx: &CardCtx<'_>,
     lmin: f32,
 ) -> bool {
-    let (k, tools, machine_now, cut_mat, spd) =
-        (p.kind, ctx.tools, ctx.machine_now, ctx.cut_mat, ctx.spd);
+    let (k, tools, machine_now, spd) = (p.kind, ctx.tools, ctx.machine_now, ctx.spd);
+    let (cut_mat, others) = ctx
+        .cut_mats
+        .split_first()
+        .map_or(("", &[][..]), |(m, o)| (*m, o));
     let mut changed = false;
     let two = opkind::two_tools(p);
     let mut on = p.custom.is_some() || p.custom2.is_some();
@@ -206,6 +209,11 @@ pub(super) fn custom_block(
                                     changed = true;
                                 }
                             });
+                            if let Some(m) = mat.filter(|_| !others.is_empty()) {
+                                let name = |l: &str| patiocnc_core::i18n::tr_dyn(l).split(" (").next().unwrap_or_default().to_lowercase();
+                                let rest: Vec<String> = others.iter().map(|o| patiocnc_core::feeds::material(o).map_or_else(|| tr("a material that is not set").to_string(), |o| name(o.label))).collect();
+                                ui.add(egui::Label::new(egui::RichText::new(tr_f("This operation also cuts {others} on another sheet, with the same values. The suggestion is for {material}.", &[("others", &rest.join(", ")), ("material", &name(m.label))])).weak()).wrap());
+                            }
                             // what the values make of the chip, against what is usual for this material
                             if let (Some(m), Some(t0)) = (mat, t1.as_ref()) {
                                 let asked = p.custom.as_ref().map(|cf| cf.apply(t0)).unwrap_or_else(|| t0.clone());

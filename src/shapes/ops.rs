@@ -489,11 +489,14 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
     }
     // a through-cut is not carried into another kind: a pocket after an outline would cut through the board (U0 audit P0-1)
     let same_family = p.kind == base_kind || (p.kind.is_profile() && base_kind.is_profile());
-    if !same_family && (p.through || (d.stock.t > 0.0 && p.depth >= d.stock.t - 1e-9)) {
+    let thinnest = |ts: &[f64]| ts.iter().copied().fold(f64::INFINITY, f64::min);
+    let last = d.ops.len().saturating_sub(1);
+    let t = thinnest(&crate::sheets::Cuts::new(d).thicknesses(d, last));
+    if !same_family && (p.through || (t > 0.0 && p.depth >= t - 1e-9)) {
         p.through = false;
         p.through_offset = None;
-        if d.stock.t > 0.0 && p.depth >= d.stock.t - 1e-9 {
-            p.depth = default_op_params("").depth.min(d.stock.t / 2.0);
+        if t > 0.0 && p.depth >= t - 1e-9 {
+            p.depth = default_op_params("").depth.min(t / 2.0);
         }
         p.pass_depth = None;
     }

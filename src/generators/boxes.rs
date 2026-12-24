@@ -107,10 +107,10 @@ impl DynGenerator for Boxes {
         params: Option<&Values>,
     ) -> Result<RegenPlan, RegenError> {
         let d = ctx.data;
-        let t = d.stock.t;
         let Some((g, rec)) = records(ctx.groups()).find(|(g, _)| g.id == key) else {
             return Ok(RegenPlan::default());
         };
+        let t = ctx.thickness(rec.t);
         if params.is_none() && (!rec.follow || (rec.t - t).abs() <= 1e-9) {
             return Ok(RegenPlan::default());
         }
@@ -258,6 +258,15 @@ impl DynGenerator for Boxes {
                 }))
                 .filter_map(crate::shapes::bbox)
                 .collect();
+            // and of the other sheets, where it would be cut from another board
+            if crate::sheets::several(d) && ctx.scope == SetScope::Drawing {
+                let on = crate::sheets::Places::new(d).of(bb);
+                taken.extend(
+                    (crate::sheets::all(d).iter().enumerate())
+                        .filter(|(k, _)| Some(*k) != on)
+                        .map(|(_, s)| s.rect()),
+                );
+            }
             let mut x = bb[2] + gap;
             for (panel, shapes) in new_up.iter().enumerate().filter(|(p, _)| added(p)) {
                 let Some(up) = crate::shapes::bbox_many(shapes.iter()) else {

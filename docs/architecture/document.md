@@ -89,9 +89,16 @@ only an inlay's plug makes a second one so far. The generator itself takes one s
 - `sheets::jobs` gives one ordinary one-sheet project per sheet, with every operation under its own number; `sheets::generate_cached` runs
   the ordinary generator on each.
 - An inlay's plug is beside its pocket or was put on a sheet: `OpParams::sheet` (`Some(NONE)` is the first). It says where the plug is made and
-  what thickness its depths are measured against (`sheets::cut_thickness`); what cuts it is still the sheet it lies on. `shapes::put_plug_on_sheet`
+  what thickness its depths are measured against; what cuts it is still the sheet it lies on. `shapes::put_plug_on_sheet`
   is the one way to change it. A sheet made for a plug goes when the plug leaves it and nothing else is cut from it (`sheets::plugs::release`).
   When a plug's sheet is removed, the plug stays where it is drawn, beside its pocket from then on.
+- Nothing asks `data.stock` how thick the stock is: `sheets::under` says it for shapes (nothing, one thickness, or several), `sheets::Cuts` which
+  sheets, thicknesses and materials each operation cuts, `sheets::or_first` which sheet an id means. `tests/sheet_tools.rs` lists the files that
+  may read the first sheet themselves, each with its reason. The app's active sheet is `CanvasState::sheet`, read with `App::active_sheet`; a tool gets
+  it in `ToolContext::sheet`.
+- A generated set (fingers, a box, fitted joints) is made for the thickness it lies on. A new thickness makes again only the sets on that sheet, and a
+  set moved to another thickness is made for it in the same step. Over two thicknesses it stays as it was, with a note; beside the sheets it keeps
+  the thickness it was made for.
 - `sheets::check` (at most 200, whole-millimetre places, no two over each other) is applied by the loader and by every edit.
 - `commands::sheets` changes them, one step each. `sheets::layout` finds room for a new sheet and moves the others, with everything on them,
   when one grows. The copies of a live array follow their originals. The returned `Effects` name what is no longer cut, or is cut from elsewhere. *Duplicate* leaves out an inlay, whose plug follows

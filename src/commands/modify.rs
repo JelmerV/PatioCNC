@@ -89,10 +89,8 @@ pub fn offset(
     keep: bool,
 ) -> Result<Outcome<OffsetSkips>, EditError> {
     let ctx = crate::tools::ToolContext {
-        data: doc.data(),
         selection: sel,
-        revision: doc.edit_ver(),
-        points: None,
+        ..crate::tools::ToolContext::of(doc)
     };
     let (edits, skips, kept_native) = crate::tools::offset::plan_dist(&ctx, dist, keep);
     let plan = crate::tools::ToolPlan {

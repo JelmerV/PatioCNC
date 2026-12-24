@@ -8,7 +8,9 @@ use std::collections::HashMap;
 use super::{all, check, plugs, sized, um, Places, SheetError, MAX_MM, MAX_SHEETS};
 use crate::generators::relief;
 use crate::ids::{self, ObjectId, OperationId};
-use crate::model::{Clamp, Generated, Operation, PartInstance, ProjectData, Sheet, Stock};
+use crate::model::{
+    Clamp, Generated, LoopData, Operation, PartInstance, ProjectData, Sheet, Stock,
+};
 use crate::nesting::Defs;
 use crate::parts;
 use crate::shapes::linked::Feature;
@@ -120,6 +122,30 @@ pub(crate) fn room_for(d: &ProjectData, w: f64, h: f64) -> Result<[f64; 2], Shee
         return Err(SheetError::Place);
     }
     Ok([x, y])
+}
+
+/// Whether one of `shapes`, meant for sheet `id`, touches another sheet of the project.
+pub(crate) fn meets_another<'a>(
+    d: &ProjectData,
+    id: ObjectId,
+    shapes: impl Iterator<Item = &'a LoopData>,
+) -> bool {
+    let others: Vec<Box4> = (all(d).iter())
+        .filter(|s| s.id != id)
+        .map(|s| s.rect())
+        .collect();
+    !others.is_empty()
+        && shapes.filter_map(shapes::bbox).any(|b| {
+            let meets = |r: &Box4| b[0] < r[2] && b[2] > r[0] && b[1] < r[3] && b[3] > r[1];
+            others.iter().any(meets)
+        })
+}
+
+/// The lower-left corner of free room beside all sheets and everything drawn, level with the first sheet: right of the lot.
+pub(crate) fn beside_all(d: &ProjectData) -> [f64; 2] {
+    let rects = all(d).iter().map(|s| s.rect()).collect::<Vec<_>>();
+    let right = (rects.into_iter().chain(drawn(d))).fold(0.0_f64, |x, b| x.max(b[2]));
+    [(right + GAP_MM).ceil(), 0.0]
 }
 
 /// Whether a sheet of `stock` at `at` would touch no other sheet and no shape but those operation `op` cuts.
@@ -419,35 +445,43 @@ pub(crate) fn set_stock(d: &mut ProjectData, k: usize, stock: Stock) -> Result<(
     Ok(())
 }
 
-/// [`set_stock`], and for the first sheet what is generated from its thickness follows ([`stock_following`], whose note this is). The
-/// project is left alone when it is refused.
+/// [`set_stock`], and what is generated for the thickness of what it lies on follows on this sheet, and on no other: the note says what
+/// does not fit. The project is left alone when it is refused.
 pub(crate) fn restock(
     d: &mut ProjectData,
     k: usize,
     stock: Stock,
 ) -> Result<Option<String>, SheetError> {
+    if k == 0 && d.sheets.is_empty() {
+        let mut w = d.clone();
+        let note = stock_following(&mut w, stock);
+        *d = w;
+        return Ok(note);
+    }
+    let was = all(d).get(k).ok_or(SheetError::Missing)?.stock.t;
     let mut w = d.clone();
     set_stock(&mut w, k, stock.clone())?;
     let mut note = None;
-    if k == 0 {
-        // the generators see the old thickness become the new one
-        let new = std::mem::replace(&mut w.stock, d.stock.clone());
-        note = stock_following(&mut w, new);
-        if w.stock != stock {
-            return Ok(note);
+    if (stock.t - was).abs() > 1e-12 {
+        match crate::generators::follow_sheet(crate::generators::REGISTRY, &mut w, k) {
+            Ok(done) => note = done.note(),
+            Err(e) => return Ok(Some(e.to_string())),
         }
     }
     *d = w;
     Ok(note)
 }
 
-/// Gives the first sheet the size of `stock`, which is as thick as it is: other sheets make room ([`set_stock`]).
-pub(crate) fn set_first_size(d: &mut ProjectData, stock: Stock) -> Result<(), SheetError> {
-    if d.sheets.is_empty() {
-        d.stock = stock;
-        return Ok(());
-    }
-    set_stock(d, 0, stock)
+/// Makes sheet `id` `w` × `h` mm: other sheets make room ([`set_stock`]).
+pub(crate) fn set_size(
+    d: &mut ProjectData,
+    id: ObjectId,
+    w: f64,
+    h: f64,
+) -> Result<(), SheetError> {
+    let k = super::index_of(d, id).ok_or(SheetError::Missing)?;
+    let now = all(d).get(k).ok_or(SheetError::Missing)?.stock.clone();
+    set_stock(d, k, Stock { w, h, ..now })
 }
 
 /// The first sheet becomes `stock`: with others beside it as [`restock`], so that they make room. Returns what the person should know.

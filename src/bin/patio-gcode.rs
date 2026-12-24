@@ -183,6 +183,10 @@ fn main() {
     let mut files: Vec<(PathBuf, String)> = vec![];
     for part in &parts {
         let o = &part.out;
+        // which of several sheets the lines below are about
+        if sheets::several(&proj.data) {
+            eprintln!("{}:", sheets::numbered(&proj.data, part.index));
+        }
         for n in &o.notes {
             eprintln!("note: {n}");
         }

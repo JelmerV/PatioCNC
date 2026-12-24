@@ -24,6 +24,9 @@ pub(super) struct OpListCtx<'a> {
     pub edit_ver: u64,
     /// The state of each operation, in order (`App::op_states`).
     pub op_states: &'a [patiocnc_core::opstate::OpState],
+    /// The sheets each operation cuts from (`App::cuts`), and the active one.
+    pub cuts: &'a patiocnc_core::sheets::Cuts,
+    pub sheet: patiocnc_core::ids::ObjectId,
     /// Making the whole job's toolpath failed (`App::job_failed`): the operations' errors are that failure.
     pub job_failed: bool,
     pub op_notes: &'a [(usize, String)],
@@ -288,8 +291,16 @@ pub(super) fn operations_section(
     let features: Vec<&patiocnc_core::model::LoopData> =
         d.parts.iter().flat_map(|p| p.loops.iter()).collect();
     let held_tabs = patiocnc_core::parts::part_tab_count(d, id);
-    // a plug goes through the sheet it was put on
-    let stock_t = patiocnc_core::sheets::cut_thickness(d, o);
+    let boards = ctx.cuts.thicknesses(d, i);
+    // the feeds are for the active sheet's material, when it is cut from that one
+    let mut cut_mats = ctx.cuts.materials(d, i);
+    let active_mat = patiocnc_core::sheets::or_first(d, ctx.sheet)
+        .stock
+        .cut
+        .as_str();
+    if let Some(at) = cut_mats.iter().position(|m| *m == active_mat) {
+        cut_mats[..=at].rotate_right(1);
+    }
     let sheets: Vec<CardSheet> = (patiocnc_core::sheets::all(d).iter().enumerate())
         .map(|(k, s)| CardSheet {
             id: s.id,
@@ -340,9 +351,9 @@ pub(super) fn operations_section(
         rack_tools: &rack_tools,
         job_tools: &job_tools,
         machine_now: d.machine.as_ref(),
-        cut_mat: &d.stock.cut,
+        cut_mats: &cut_mats,
         sheets: &sheets,
-        stock_t,
+        boards: &boards,
         model_h,
         held_tabs,
         flute_len,

@@ -45,13 +45,15 @@ pub(super) fn beyond_their_sheet(d: &ProjectData) -> Vec<(usize, usize)> {
         .collect()
 }
 
-/// The shapes with an operation that lie on more than one sheet (indices into `loops`): each is cut from one only.
+/// The shapes with an operation that lie on more than one sheet (indices into `loops`): each is cut from one only. One that only surface
+/// operations use reaches beyond its sheet on purpose.
 pub fn shapes_on_two_sheets(d: &ProjectData) -> Vec<usize> {
     if !sheets::several(d) {
         return vec![];
     }
     let places = sheets::Places::new(d);
-    let cut = |l: &crate::model::LoopData| d.ops.iter().any(|o| l.uses_operation(o.id));
+    let cut =
+        |l: &crate::model::LoopData| (d.ops.iter()).any(|o| !o.p.surf && l.uses_operation(o.id));
     (d.loops.iter().enumerate())
         .filter(|(_, l)| cut(l))
         .filter(|(_, l)| crate::shapes::bbox(l).is_some_and(|b| places.touched(b) > 1))

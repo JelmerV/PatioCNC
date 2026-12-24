@@ -231,7 +231,7 @@ pub fn window(
                             // a collision with a clamp is an error, as in its bar; the other findings are warnings
                             crate::msg::sign(ui, if f.kind.about_clamps() { crate::app::Level::Error } else { crate::app::Level::Warning });
                             ui.label(egui::RichText::new(f.kind.title()).strong().size(19.0));
-                            if let Some(name) = names.get(tp.state.checks.part(i).unwrap_or(0)).filter(|_| names.len() > 1) { ui.weak(name); }
+                            if let Some(name) = names.get(tp.state.checks.part(i).unwrap_or(0)).filter(|_| tp.state.of_several()) { ui.weak(name); }
                             if f.count > 1 { ui.weak(tr_f("({count} moves)", &[("count", &f.count)])); }
                         });
                         ui.add_space(2.0);

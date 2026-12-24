@@ -199,7 +199,13 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
 </style></head><body>";
     h += &format!("<h1>{}</h1><div class=\"sub\">{} &middot; <span id=\"d\"></span> &middot; PatioCNC {}</div><script>try{{document.getElementById('d').textContent=new Date().toLocaleDateString(undefined,{{dateStyle:'long'}})}}catch(e){{}}</script>", esc(name), esc(tr("Setup sheet")), esc(&info.version));
 
-    if let [only] = parts {
+    if !sheets::several(project) {
+        h += &(parts.iter())
+            .map(|p| setup(project, p, false, units))
+            .collect::<String>();
+    } else if let [only] = parts {
+        // no overview: it would say what this page says
+        h += &format!("<h1>{}</h1>", esc(&sheets::numbered(project, only.index)));
         h += &setup(project, only, false, units);
     } else {
         h += &overview(project, parts, units);
@@ -394,8 +400,10 @@ fn tools_table(
     (h, tools.first().map(|t| t.tool.name.clone()), tools.len())
 }
 
-/// Everything for cutting one sheet: `of_several` says it is not the only one, so its page lists only what is cut from it.
-fn setup(project: &ProjectData, part: &SheetOutput, of_several: bool, units: Units) -> String {
+/// Everything for cutting one sheet: with several, its page lists only what is cut from it. `overview`: a page about the whole job goes
+/// before it, which says what lies beside the sheets.
+fn setup(project: &ProjectData, part: &SheetOutput, overview: bool, units: Units) -> String {
+    let of_several = sheets::several(project);
     let data = part.data.as_ref();
     let main = &part.out;
     let st = &data.stock;
@@ -478,14 +486,9 @@ fn setup(project: &ProjectData, part: &SheetOutput, of_several: bool, units: Uni
         if o.p.through && crate::opkind::supports_through(o.p.kind) {
             flags.push(esc(tr("cut through")));
         }
-        let thickness = if of_several {
-            st.t
-        } else {
-            sheets::cut_thickness(project, o)
-        };
         let t = timing.ops.get(i).map_or(0.0, |t| t.total());
         h += &format!("<tr><td>{}{}</td><td>{}</td><td>{}</td><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td>{}</td><td class=\"n\">{}</td></tr>",
-            dot(i), i + 1, esc(kind_name(o.p.kind)), shapes_n, esc(&tool), len(o.p.effective_depth(thickness), units), pass, flags.join(", "), duration(t));
+            dot(i), i + 1, esc(kind_name(o.p.kind)), shapes_n, esc(&tool), len(o.p.effective_depth(st.t), units), pass, flags.join(", "), duration(t));
     }
     h += "</table>";
 
@@ -537,7 +540,7 @@ fn setup(project: &ProjectData, part: &SheetOutput, of_several: bool, units: Uni
     h += &format!("<li>{}</li></ul>", esc(tr("Dust collection, eye and ear protection are on. A hand on the stop button for the first minute.")));
 
     let notes = main.notes.iter();
-    h += &warnings(notes.filter(|n| !of_several || n.code != NoteCode::BesideSheets));
+    h += &warnings(notes.filter(|n| !overview || n.code != NoteCode::BesideSheets));
     h
 }
 

@@ -14,6 +14,7 @@ use crate::model::{LoopData, ProjectData};
 use crate::opkind::OpKind;
 use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Values, When};
 use crate::shapes;
+use crate::sheets::{self, Places};
 use crate::workflow::StepOf;
 
 pub const ID: ToolId = ToolId("box");
@@ -26,6 +27,8 @@ pub const CUT_BELOW: f64 = 0.2;
 pub const NO_BOX: &str = "box.no_box";
 pub const NOTHING: &str = "box.nothing";
 pub const PLATES: &str = "box.plates";
+/// The plates lie beside the sheets, for want of room on the active one.
+pub const BESIDE: &str = "box.beside";
 pub const CUT_MADE: &str = "box.cut";
 pub const NO_CUT_TOOL: &str = "box.no_cut_tool";
 pub const NO_CUTTER: &str = "box.no_cutter";
@@ -331,36 +334,53 @@ impl TypedTool for Boxes {
             }
             (dia, *relief)
         });
-        let mut planned = edits(d, p, dogbone);
+        let mut planned = edits(ctx, p, dogbone);
         planned.notes.extend(notes);
         planned
     }
 }
 
-/// The plates of box `p` laid out to the right of the drawing of `d` (in rows no wider than the stock), their reliefs for a
-/// cutter (`dogbone`: diameter and style), and the outside cut.
-pub fn edits(d: &ProjectData, p: &Params, dogbone: Option<(f64, Relief)>) -> Planned {
-    let t = d.stock.t;
+/// Where the plates go: right of what is drawn on the active sheet, from its corner when there is nothing.
+fn origin(ctx: &ToolContext) -> [f64; 2] {
+    let (d, board) = (ctx.data, ctx.board());
+    let places = Places::new(d);
+    let k = sheets::index_of(d, board.id);
+    let here =
+        |l: &&LoopData| !sheets::several(d) || shapes::bbox(l).is_some_and(|b| places.of(b) == k);
+    shapes::bbox_many(d.loops.iter().filter(here))
+        .map(|b| [b[2] + 10.0, b[1]])
+        .unwrap_or([board.x, board.y])
+}
+
+/// The plates of box `p` for the thickness of the active sheet, laid out there to the right of the drawing (in rows no wider than the
+/// sheet), their reliefs for a cutter (`dogbone`: diameter and style), and the outside cut. Plates that would reach another sheet go
+/// beside all of them, where nothing is cut, with a note.
+fn edits(ctx: &ToolContext, p: &Params, dogbone: Option<(f64, Relief)>) -> Planned {
+    let (d, stock) = (ctx.data, ctx.board().stock);
+    let t = stock.t;
     let spec = spec_of(p, t);
     let panels = match joints::box_panels(spec) {
         Ok(panels) => panels,
         Err(why) => return Planned::nothing(ToolNote::warning(NO_BOX, why)),
     };
-    let origin = shapes::bbox_many(d.loops.iter())
-        .map(|b| [b[2] + 10.0, b[1]])
-        .unwrap_or([0.0, 0.0]);
-    let max_w = if d.stock.w > 0.0 {
-        d.stock.w.max(p.w.max(p.d) + 1.0)
+    let max_w = if stock.w > 0.0 {
+        stock.w.max(p.w.max(p.d) + 1.0)
     } else {
         600.0
     };
     let gap = gap(dogbone);
     let at = joints::layout(&panels, gap, max_w);
-    let placed: Vec<[f64; 2]> = at
-        .iter()
-        .map(|o| [o[0] + origin[0], o[1] + origin[1]])
-        .collect();
-    let (upright, dogs) = plates(&panels, dogbone, &placed);
+    let from = |origin: [f64; 2]| {
+        let placed: Vec<[f64; 2]> = (at.iter())
+            .map(|o| [o[0] + origin[0], o[1] + origin[1]])
+            .collect();
+        plates(&panels, dogbone, &placed)
+    };
+    let (mut upright, mut dogs) = from(origin(ctx));
+    let beside = sheets::meets_another(d, ctx.board().id, upright.iter().flatten());
+    if beside {
+        (upright, dogs) = from(sheets::beside_all(d));
+    }
     let mut made: Vec<LoopData> = vec![];
     // the record names each plate's shapes by their place among the added shapes (`PlanEdit::Record`)
     let mut refs: Vec<crate::model::PlateRef> = vec![];
@@ -398,6 +418,12 @@ pub fn edits(d: &ProjectData, p: &Params, dogbone: Option<(f64, Relief)>) -> Pla
         ),
     };
     let mut notes = vec![ToolNote::info(PLATES, plates)];
+    if beside {
+        notes.push(ToolNote::warning(
+            BESIDE,
+            tr("There is no room for them on the sheet: they lie beside the sheets, where nothing is cut, until you put them on one."),
+        ));
+    }
     let mut edits: Vec<PlanEdit> = made
         .into_iter()
         .map(|shape| PlanEdit::Add { shape })

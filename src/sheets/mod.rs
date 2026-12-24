@@ -15,6 +15,7 @@ use crate::ids::ObjectId;
 use crate::model::{Clamp, ProjectData, Sheet, Stock};
 use crate::shapes::S;
 
+mod boards;
 pub(crate) mod effects;
 mod jobs;
 pub(crate) use jobs::cuts_with;
@@ -22,14 +23,16 @@ pub(crate) mod layout;
 mod names;
 pub(crate) use names::name_program;
 pub(crate) mod plugs;
+pub(crate) use boards::mixed_note;
+pub use boards::{list as thickness_list, under, under_relief, Boards, Cuts, Under};
 pub use effects::Effects;
 pub(crate) use jobs::{beside_text, say_beside};
 pub use jobs::{
     generate, generate_cached, generate_job, generate_sheet, jobs, prepare, Job, SheetOutput,
 };
-pub(crate) use layout::{set_first_size, set_first_stock};
+pub(crate) use layout::{beside_all, meets_another, set_first_stock};
 pub use names::{file_suffix, label, numbered};
-pub use plugs::{cut_thickness, of_plug, plug_stock, PlugPlace};
+pub use plugs::{of_plug, plug_stock, PlugPlace};
 
 /// Most sheets a project may have, the first included.
 pub const MAX_SHEETS: usize = 200;
@@ -123,6 +126,13 @@ pub fn all(d: &ProjectData) -> Vec<SheetView<'_>> {
             clamps: s.clamps.as_deref().unwrap_or(&d.clamps),
         }))
         .collect()
+}
+
+/// The sheet with this id (`ObjectId::NONE`: the first); the first when it is gone.
+pub fn or_first(d: &ProjectData, id: ObjectId) -> SheetView<'_> {
+    let sheets = all(d);
+    let k = index_of(d, id).filter(|k| *k < sheets.len()).unwrap_or(0);
+    sheets[k]
 }
 
 /// The place in [`all`] of the sheet with this id (`ObjectId::NONE`: the first).

@@ -66,13 +66,13 @@ impl DynGenerator for Fingers {
     ) -> Result<RegenPlan, RegenError> {
         #[cfg(test)]
         RUNS.with(|n| n.set(n.get() + 1));
-        let d = ctx.data;
-        let t = d.stock.t;
         let group: Vec<&LoopData> = ctx
             .loops()
             .iter()
             .filter(|l| l.fj.as_ref().is_some_and(|s| s.id == key))
             .collect();
+        let made_for = (group.iter().find_map(|l| l.fj.as_ref())).map_or(0.0, |s| s.depth);
+        let t = ctx.thickness(made_for);
         // cut for this thickness already
         if group
             .iter()

@@ -25,6 +25,7 @@ use crate::settings::{
     check_form, same_form, FieldContext, FieldError, FieldSpec, FormError, Values,
 };
 use crate::shapes;
+use crate::sheets::{self, SheetView};
 use crate::workflow::StepOf;
 
 pub mod align;
@@ -110,14 +111,17 @@ pub struct Points<'a> {
     pub picked: &'a BTreeSet<usize>,
 }
 
-/// What a tool may read: the project, the selection, the document's edit version and the points picked while a shape's points
-/// are edited, never a way to write.
+/// What a tool may read: the project, the selection, the document's edit version, the points picked while a shape's points
+/// are edited and the active sheet, never a way to write.
 #[derive(Clone, Copy)]
 pub struct ToolContext<'a> {
     pub data: &'a ProjectData,
     pub selection: &'a Selection,
     pub revision: u64,
     pub points: Option<Points<'a>>,
+    /// The active sheet, by id (`ObjectId::NONE`: the first): where a tool puts new shapes, and the stock it reads for what lies on no
+    /// sheet. View state of the app, so it is no part of the document.
+    pub sheet: ObjectId,
 }
 
 impl<'a> ToolContext<'a> {
@@ -127,6 +131,27 @@ impl<'a> ToolContext<'a> {
             selection: doc.selection(),
             revision: doc.edit_ver(),
             points: None,
+            sheet: ObjectId::NONE,
+        }
+    }
+
+    /// The same context with `sheet` the active one.
+    pub fn with_sheet(self, sheet: ObjectId) -> ToolContext<'a> {
+        ToolContext { sheet, ..self }
+    }
+
+    /// The active sheet; the first when it is gone.
+    pub fn board(&self) -> SheetView<'a> {
+        sheets::or_first(self.data, self.sheet)
+    }
+
+    /// How thick the sheets under the drawn `shapes` are, mm: the active sheet's thickness for what lies on none. Every thickness, when
+    /// they differ.
+    pub fn thickness(&self, shapes: &[ObjectId]) -> Result<f64, Vec<f64>> {
+        match sheets::under(self.data, shapes) {
+            sheets::Under::Nothing => Ok(self.board().stock.t),
+            sheets::Under::One(t) => Ok(t),
+            sheets::Under::Mixed(ts) => Err(ts),
         }
     }
 
@@ -179,6 +204,7 @@ impl<'a> ToolContext<'a> {
             tool,
             values: values.fingerprint(),
             doc: self.state(),
+            sheet: self.sheet,
         }
     }
 }
@@ -198,6 +224,8 @@ pub struct PlanKey {
     pub tool: ToolId,
     values: u64,
     pub doc: DocState,
+    /// The active sheet it was made with.
+    sheet: ObjectId,
 }
 
 /// Why a tool cannot run on the current selection.

@@ -194,6 +194,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
     } else {
         Default::default()
     };
+    let (cuts, sheet) = (app.cuts(), app.active_sheet());
     let job_failed = ops && app.job_failed();
     let mach_names: Vec<(String, String)> = app
         .libs
@@ -306,6 +307,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
                     OpListCtx {
                         edit_ver,
                         op_states: &op_states,
+                        cuts: &cuts,
+                        sheet,
                         job_failed,
                         op_notes: &op_notes,
                         presets: &presets,

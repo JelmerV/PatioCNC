@@ -390,14 +390,14 @@ pub(super) fn finish_steps(
 }
 
 /// Depth (or Cut through + optional offset), the pass depth (no override: the tool's own) and the pass count.
-/// When Cut through is checked, depth follows the stock thickness `thick` plus the optional offset instead of being
-/// measured from stock top.
+/// When Cut through is checked, depth follows the thickness of each sheet it cuts from (`boards`) plus the optional offset instead of
+/// being measured from stock top.
 pub(super) fn depth_rows(
     ui: &mut Ui,
     id: OperationId,
     p: &mut OpParams,
     tools: &[Tool],
-    thick: f64,
+    boards: &[f64],
     lmin: f32,
 ) -> bool {
     let k = p.kind;
@@ -417,7 +417,12 @@ pub(super) fn depth_rows(
     let mut through = p.through;
     let mut offset = p.through_offset.unwrap_or(0.0);
     let off_set = p.through_offset.is_some();
-    let eff_now = p.effective_depth(thick);
+    let thick = boards.iter().copied().fold(f64::MIN, f64::max);
+    let eff_now = boards
+        .iter()
+        .map(|t| p.effective_depth(*t))
+        .fold(f64::INFINITY, f64::min);
+    let now = super::depths(ui, p, boards);
     let show_depth = opkind::shows(k, Setting::Depth, p);
     let pass_tip = tip_of(k, Setting::PassDepth);
 
@@ -440,7 +445,7 @@ pub(super) fn depth_rows(
             .note(from);
     } else {
         let note = if eff_now > 0.0 {
-            tr_f("= {d}", &[("d", &widgets::fmt_len(ui, eff_now))])
+            tr_f("= {d}", &[("d", &now)])
         } else {
             tr("depth must be above 0").to_string()
         };

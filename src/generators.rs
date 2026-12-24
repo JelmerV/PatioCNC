@@ -49,6 +49,7 @@ pub mod text;
 pub use assets::{
     bundled_font, register_font, set_font_resolver, Assets, FontData, FontResolver, Fonts,
 };
+pub(crate) use coordinator::follow_sheet;
 pub use coordinator::{follow, follow_edit, follow_ordinary_edit, Limits, Regenerated};
 pub use index::{DependencyIndex, Touched};
 
@@ -144,7 +145,7 @@ impl From<InstanceKey> for Request {
 /// Something in the project a generated set reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Dependency {
-    /// The stock's thickness (`Stock::t`).
+    /// The thickness of the sheet it lies on (`sheets::Boards`); of the stock, when that is the only one.
     StockThickness,
     /// The stock's width and height.
     StockSize,
@@ -177,6 +178,8 @@ pub struct Instance {
 pub struct GeneratorContext<'a> {
     pub data: &'a ProjectData,
     pub scope: SetScope,
+    /// How thick the sheet under the set is, mm ([`GeneratorContext::thickness`]).
+    board: Option<f64>,
     assets: &'a dyn Assets,
     cancel: &'a AtomicBool,
 }
@@ -196,9 +199,21 @@ impl<'a> GeneratorContext<'a> {
         Self {
             data,
             scope,
+            board: (!crate::sheets::several(data)).then_some(data.stock.t),
             assets,
             cancel,
         }
+    }
+
+    /// The context for a set on a sheet `board` mm thick; `None`: on no sheet, or on sheets of different thickness.
+    pub(crate) fn on_board(self, board: Option<f64>) -> Self {
+        Self { board, ..self }
+    }
+
+    /// How thick the material the set is cut from is, mm: its sheet's. A set that is on no sheet, or on sheets of different
+    /// thickness, keeps the thickness it was made for, `made_for`.
+    pub fn thickness(&self, made_for: f64) -> f64 {
+        self.board.unwrap_or(made_for)
     }
 
     /// The shapes of the set's scope (empty for a Part that is gone).
@@ -438,10 +453,12 @@ pub fn stale_sets(registry: &[&dyn DynGenerator], d: &ProjectData) -> Vec<(Insta
     out
 }
 
-/// Whether a set of `d` reads something an ordinary edit may change (a shape, a group, an operation or the stock's size), so
-/// an edit has to be staged for them (`commands`); the stock's thickness is followed by the stock commands.
+/// Whether a set of `d` reads something an ordinary edit may change (a shape, a group, an operation or the stock's size, and with
+/// several sheets the thickness of the one it lies on), so an edit has to be staged for them (`commands`). A new thickness itself is
+/// followed by the stock commands.
 pub fn reads_edits(registry: &[&dyn DynGenerator], d: &ProjectData) -> bool {
-    DependencyIndex::build(registry, d).reads_edits()
+    let index = DependencyIndex::build(registry, d);
+    index.reads_edits() || (index.reads_thickness() && crate::sheets::several(d))
 }
 
 /// The generators, in order (no runtime discovery).

@@ -167,6 +167,7 @@ fn review(ui: &mut egui::Ui, doc: &crate::app::Document, tp: &mut crate::app::To
                                 .collect()
                         })
                     });
+                    let cuts = patiocnc_core::sheets::Cuts::new(d);
                     for (i, o) in d.ops.iter().enumerate() {
                         let tool =
                             o.p.roles()
@@ -189,14 +190,19 @@ fn review(ui: &mut egui::Ui, doc: &crate::app::Document, tp: &mut crate::app::To
                             .and_then(|t| t.ops.get(i))
                             .map(|t| fmt_time(t.total()))
                             .unwrap_or_else(|| "…".into());
-                        let eff_d =
-                            o.p.effective_depth(patiocnc_core::sheets::cut_thickness(d, o));
+                        let mut depths: Vec<String> = Vec::new();
+                        for t in cuts.thicknesses(d, i) {
+                            let text = crate::widgets::fmt_len(ui, o.p.effective_depth(t));
+                            if !depths.contains(&text) {
+                                depths.push(text);
+                            }
+                        }
                         ui.label(format!(
                             "{}. {} · {} · {} · {}",
                             i + 1,
                             crate::panels::operation_name(o),
                             tool,
-                            crate::widgets::fmt_len(ui, eff_d),
+                            depths.join(", "),
                             t
                         ));
                     }
@@ -358,6 +364,9 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             if split {
                 ui.add_space(6.0);
                 ui.add(egui::Label::new(egui::RichText::new(tr("Each file starts the spindle, goes to the safe height and ends safely on its own. Files after the first say at the top what to do before you start them. A tool change or pause between files is the end of a file, not an M0.")).color(ui.visuals().weak_text_color()).small()));
+                if patiocnc_core::sheets::several(app.doc.data()) {
+                    ui.add(egui::Label::new(egui::RichText::new(tr("The first file of each sheet names that sheet at the top: put it on the machine, set the zero again and fit the file's first tool.")).color(ui.visuals().weak_text_color()).small()));
+                }
             }
         });
         ui.add_space(10.0);

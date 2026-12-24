@@ -413,6 +413,90 @@ fn cli(args: &[&str]) -> (i32, String, String) {
     (o.status.code().unwrap(), text(&o.stdout), text(&o.stderr))
 }
 
+/// Only one of several sheets is cut: its page says which one, how deep it is cut there, and only what is cut from it.
+#[test]
+fn a_setup_sheet_for_the_only_sheet_that_is_cut_says_which_one() {
+    let mut d = with_sheets(["", "Shelves"]);
+    d.ops[1].p.through = true;
+    rect(&mut d, 1, 1, PART);
+    rect(&mut d, 0, 0, [20.0, 400.0, 20.0, 20.0]);
+    let html = setup_sheet(&d);
+    assert!(html.contains("<h1>Sheet 2: Shelves</h1>"));
+    assert!(
+        html.contains(">6 mm</td>") && !html.contains("12 mm"),
+        "{html}"
+    );
+    let row = |op: usize| html.contains(&format!("</span>{op}</td>"));
+    assert_eq!([row(1), row(2), row(3)], [false, true, false]);
+    assert!(html.contains("beside the sheets"), "no other page says it");
+    assert!(!html.contains("page-break-before"));
+}
+
+/// A pause after the last operation of a sheet's program is not lost: as M0 in a file that is the sheet's whole program, as a comment in
+/// one of several.
+#[test]
+fn a_pause_at_the_end_of_a_sheet_stays_in_its_last_file() {
+    let mut d = with_sheets(["", ""]);
+    d.ops[0].p.pause = Some("Vacuum off".into());
+    d.ops[2].p.pause = Some("Turn the part".into());
+    rect(&mut d, 0, 0, POCKET);
+    rect(&mut d, 1, 0, POCKET);
+    rect(&mut d, 1, 2, PART);
+    for mode in [Split::PerTool, Split::PerOperation] {
+        let files = split::generate_files(&d, Units::Metric, mode).unwrap();
+        let has = |k: usize, what: &str| files[k].out.lines.iter().any(|l| l.contains(what));
+        assert_eq!(files.len(), 3);
+        let whole = sheets::generate(&d, Units::Metric).unwrap();
+        assert_eq!(
+            files[0].out.lines, whole[0].out.lines,
+            "a sheet with one file"
+        );
+        assert!(has(0, "M0") && has(0, "Vacuum off"));
+        assert!(!has(1, "M0") && has(1, "After this file: Vacuum off"));
+        assert!(!has(2, "M0") && has(2, "After this file: Turn the part"));
+    }
+}
+
+/// An operation without shapes is said with every sheet that is made alone, and once with all of them.
+#[test]
+fn a_sheet_made_alone_says_which_operations_cut_nothing() {
+    let mut d = with_sheets(["", ""]);
+    rect(&mut d, 0, 0, POCKET);
+    rect(&mut d, 1, 1, PART);
+    let idle = |p: &sheets::SheetOutput| -> Vec<Option<usize>> {
+        let none = p.out.notes.iter().filter(|n| n.code == NoteCode::NoShapes);
+        none.map(|n| n.op).collect()
+    };
+    let all = sheets::generate(&d, Units::Metric).unwrap();
+    assert_eq!([idle(&all[0]), idle(&all[1])], [vec![Some(2)], vec![]]);
+    let alone = sheets::generate_sheet(&d, 1, Units::Metric)
+        .unwrap()
+        .unwrap();
+    assert_eq!(idle(&alone), [Some(2)]);
+}
+
+/// Two sheets with one name are told apart in what is said about them.
+#[test]
+fn sheets_with_the_same_name_are_named_with_their_number() {
+    let mut d = with_sheets(["Shelves", "Shelves", "Back"]);
+    assert_eq!(
+        [0, 1, 2].map(|k| sheets::label(&d, k)),
+        ["Sheet 1: Shelves", "Sheet 2: Shelves", "Back"]
+    );
+    d.sheets[0].stock.name.clear();
+    assert_eq!([0, 1].map(|k| sheets::label(&d, k)), ["Shelves", "Sheet 2"]);
+}
+
+/// A surfacing pass runs over the edge of its sheet on purpose, onto the next one when that is close.
+#[test]
+fn surfacing_beyond_its_sheet_does_not_lie_on_two() {
+    let mut d = with_sheets(["", ""]);
+    rect(&mut d, 0, 0, [-16.0, -16.0, 282.0, 132.0]);
+    assert_eq!(checks::shapes_on_two_sheets(&d), [0]);
+    d.ops[0].p.surf = true;
+    assert!(checks::shapes_on_two_sheets(&d).is_empty());
+}
+
 #[test]
 fn the_command_line_makes_one_sheets_program() {
     let mut d = with_sheets(["", "Shelves", ""]);
@@ -445,6 +529,7 @@ fn the_command_line_makes_one_sheets_program() {
     let (code, second, err) = cli(&[project, "--sheet", "2"]);
     assert_eq!(code, 0, "{err}");
     assert!(err.contains("beside the sheets"), "{err}");
+    assert!(err.contains("Sheet 2: Shelves:"), "{err}");
     let (code, _, err) = cli(&[project, "--sheet", "2", "-o", out]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(files(), ["out-sheet-2-shelves.nc"]);

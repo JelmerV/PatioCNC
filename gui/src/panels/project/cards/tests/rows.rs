@@ -124,9 +124,9 @@ fn draw_on(
         rack_tools: &[],
         job_tools: &[],
         machine_now: None,
-        cut_mat: "",
+        cut_mats: &[""],
         sheets: &sheets,
-        stock_t: stock.t,
+        boards: &[stock.t],
         model_h: None,
         held_tabs: 0,
         flute_len: 100.0,
@@ -359,7 +359,7 @@ fn a_plug_on_its_own_sheet_measures_its_depth_against_that_sheet() {
     let texts = |d: &patiocnc_core::ProjectData| {
         let o = &d.ops[0];
         let on = patiocnc_core::model::Stock {
-            t: patiocnc_core::sheets::cut_thickness(d, o),
+            t: patiocnc_core::sheets::Cuts::new(d).thicknesses(d, 0)[0],
             ..stock.clone()
         };
         draw_on(&ctx, &o.p, &tools, false, 1, &on).text

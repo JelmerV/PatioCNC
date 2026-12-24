@@ -3,9 +3,17 @@ use super::{all, several};
 use crate::i18n::tr_f;
 use crate::model::ProjectData;
 
-/// Sheet `k` (its place in [`all`]) for the person: its name, or "Sheet 2".
+/// Sheet `k` (its place in [`all`]) for the person: its name, or "Sheet 2". With its number too when another sheet has the same name.
 pub fn label(d: &ProjectData, k: usize) -> String {
-    match all(d).get(k).map(|s| s.stock.name.trim()) {
+    let sheets = all(d);
+    let named = |name: &str| {
+        sheets
+            .iter()
+            .filter(|s| s.stock.name.trim() == name)
+            .count()
+    };
+    match sheets.get(k).map(|s| s.stock.name.trim()) {
+        Some(name) if !name.is_empty() && named(name) > 1 => numbered(d, k),
         Some(name) if !name.is_empty() => name.to_string(),
         _ => tr_f("Sheet {n}", &[("n", &(k + 1))]),
     }

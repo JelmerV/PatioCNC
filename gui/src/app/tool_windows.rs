@@ -155,10 +155,12 @@ impl App {
     /// The Surface window, and its OK.
     fn surface_window(&mut self, ctx: &egui::Context) {
         let anchor = crate::csd::anchor(self);
+        let sheet = self.active_sheet();
         let asked = crate::surface::dialog(
             ctx,
             &mut self.tools,
             &self.doc,
+            sheet,
             &mut self.ui.win.tools,
             anchor,
         );
@@ -174,7 +176,8 @@ impl App {
     fn relief_window(&mut self, ctx: &egui::Context) {
         self.poll_relief_rebuild();
         let anchor = crate::csd::anchor(self);
-        if let Some(p) = crate::reliefgen::dialog(ctx, &mut self.tools, &self.doc, anchor) {
+        let sheet = self.active_sheet();
+        if let Some(p) = crate::reliefgen::dialog(ctx, &mut self.tools, &self.doc, sheet, anchor) {
             if self.tools.reliefgen.editing {
                 self.rebuild_relief(Some(p));
                 self.tools.reliefgen.open = false;

@@ -691,6 +691,7 @@ fn generate(d: &ProjectData, cut: &Expanded, units: Units, report: &mut Report) 
 }
 
 fn describe(name: &str, format: u32, d: &ProjectData) -> Project {
+    let cuts = sheets::Cuts::new(d);
     let machine = d.machine_or_default();
     Project {
         name: name.into(),
@@ -776,11 +777,8 @@ fn describe(name: &str, format: u32, d: &ProjectData) -> Project {
             })
             .collect(),
         relief: d.relief.as_ref().map(|r| r.name.clone()),
-        operations: d
-            .ops
-            .iter()
-            .enumerate()
-            .map(|(k, o)| operation(d, k, o))
+        operations: (d.ops.iter().enumerate())
+            .map(|(k, o)| operation(d, k, o, &cuts))
             .collect(),
         tools: d.tools.iter().map(|t| tool(d, t)).collect(),
     }
@@ -831,7 +829,7 @@ fn shape(d: &ProjectData, l: &LoopData) -> ShapeInfo {
     }
 }
 
-fn operation(d: &ProjectData, k: usize, o: &Operation) -> OperationInfo {
+fn operation(d: &ProjectData, k: usize, o: &Operation, cuts: &sheets::Cuts) -> OperationInfo {
     let roles = o.p.roles();
     let tools = [
         ("main", Some(roles.main)),
@@ -843,7 +841,9 @@ fn operation(d: &ProjectData, k: usize, o: &Operation) -> OperationInfo {
         id: o.id,
         name: o.name.clone(),
         kind: o.p.kind,
-        depth_mm: o.p.effective_depth(sheets::cut_thickness(d, o)),
+        depth_mm: (cuts.thicknesses(d, k).into_iter())
+            .map(|t| o.p.effective_depth(t))
+            .fold(f64::MIN, f64::max),
         pass_depth_mm: o.p.pass_depth,
         through: o.p.through && crate::opkind::supports_through(o.p.kind),
         tabs: o.p.tabs,

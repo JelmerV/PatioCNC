@@ -147,6 +147,7 @@ fn a_larger_stock_never_comes_over_the_plugs_sheet() {
         stepover: 60.0,
         first: true,
         air: false,
+        sheet: ObjectId::NONE,
     };
     gen::add_surfacing(&mut doc, &spec, true)
         .unwrap()
@@ -362,6 +363,7 @@ fn a_sheet_with_room_is_not_refused() {
         stepover: 60.0,
         first: true,
         air: false,
+        sheet: ObjectId::NONE,
     };
     gen::add_surfacing(&mut doc, &spec, false)
         .unwrap()

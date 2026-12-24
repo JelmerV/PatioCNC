@@ -174,7 +174,7 @@ impl TypedTool for Align {
     }
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
-        edits(ctx.data, ctx.selection, p.each, p.how)
+        edits(ctx.data, ctx.selection, p.each, p.how, ctx.board().rect())
     }
 }
 
@@ -199,8 +199,9 @@ pub fn units(d: &ProjectData, sel: &Selection) -> Vec<Vec<ObjectId>> {
     crate::selection::join_linked(d, out)
 }
 
-/// The moves for aligning `sel` (see the module comment); a note instead when there are too few objects.
-pub fn edits(d: &ProjectData, sel: &Selection, each: bool, how: &str) -> Planned {
+/// The moves for aligning `sel` (see the module comment), to the sheet `board` (its rectangle in the drawing) or to each other; a note
+/// instead when there are too few objects.
+fn edits(d: &ProjectData, sel: &Selection, each: bool, how: &str, board: [f64; 4]) -> Planned {
     let units = units(d, sel);
     let spread = matches!(how, SPREAD_X | SPREAD_Y);
     if (each || spread) && units.len() < 2 {
@@ -257,18 +258,18 @@ pub fn edits(d: &ProjectData, sel: &Selection, each: bool, how: &str) -> Planned
         }
     } else if !each {
         // to the stock: the selection moves as one
-        let (sw, sh) = (d.stock.w, d.stock.h);
+        let [x0, y0, x1, y1] = board;
         let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
         let dx = match how {
-            LEFT => -b[0],
-            CENTER_X | CENTER => sw / 2.0 - cx,
-            RIGHT => sw - b[2],
+            LEFT => x0 - b[0],
+            CENTER_X | CENTER => (x0 + x1) / 2.0 - cx,
+            RIGHT => x1 - b[2],
             _ => 0.0,
         };
         let dy = match how {
-            TOP => sh - b[3],
-            CENTER_Y | CENTER => sh / 2.0 - cy,
-            BOTTOM => -b[1],
+            TOP => y1 - b[3],
+            CENTER_Y | CENTER => (y0 + y1) / 2.0 - cy,
+            BOTTOM => y0 - b[1],
             _ => 0.0,
         };
         for u in &units {

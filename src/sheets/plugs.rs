@@ -28,11 +28,6 @@ pub fn of_plug<'a>(d: &'a ProjectData, o: &Operation) -> Option<SheetView<'a>> {
     all(d).get(index_of(d, id)?).copied()
 }
 
-/// The thickness `o` cuts: that of the sheet a plug was put on, else the first sheet's.
-pub fn cut_thickness(d: &ProjectData, o: &Operation) -> f64 {
-    of_plug(d, o).map_or(d.stock.t, |s| s.stock.t)
-}
-
 /// The board for a plug whose pocket is cut from `pocket`: as large and thick, with the same zero, in a contrasting wood.
 pub fn plug_stock(pocket: &Stock) -> Stock {
     let mat = match pocket.mat.as_str() {

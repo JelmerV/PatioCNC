@@ -314,9 +314,14 @@ impl Sheet<'_> {
             o.p.kind = OpKind::Online;
             o.p.pause = None;
         }
-        // a pause after the last operation is the end of the file (a group holds at least one operation)
+        // a pause after the last operation is the end of the file (a group holds at least one operation), unless the program stays whole
         let last = g[g.len() - 1];
-        let after = d.ops[last].p.pause.take().map(|m| {
+        let pause = if n > 1 {
+            d.ops[last].p.pause.take()
+        } else {
+            None
+        };
+        let after = pause.map(|m| {
             if m.trim().is_empty() {
                 format!("Operation {} done: resume when ready", last + 1)
             } else {
@@ -377,18 +382,16 @@ impl Sheet<'_> {
         out.insert_lines(0, top);
         if let Some(m) = after {
             // before the lift and the stop at the end, so the program still ends with its own last line
-            if gi + 1 < n {
-                let at = out
-                    .lines
-                    .iter()
-                    .rposition(|x| x.trim_end().ends_with("M5"))
-                    .unwrap_or(out.lines.len());
-                if let Some(l) = crate::post::text::comment_line(
-                    out.comments,
-                    &format!("After this file: {}", comment_text(&m)),
-                ) {
-                    out.insert_lines(at, vec![l]);
-                }
+            let at = out
+                .lines
+                .iter()
+                .rposition(|x| x.trim_end().ends_with("M5"))
+                .unwrap_or(out.lines.len());
+            if let Some(l) = crate::post::text::comment_line(
+                out.comments,
+                &format!("After this file: {}", comment_text(&m)),
+            ) {
+                out.insert_lines(at, vec![l]);
             }
         }
         if !crate::summary::add_header_until(&mut out, &d, units, &|| cancel.is_cancelled()) {

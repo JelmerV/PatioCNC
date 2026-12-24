@@ -18,6 +18,7 @@ use crate::model::{Generated, LoopData, ProjectData};
 use crate::selection::Selection;
 use crate::settings::Values;
 use crate::shapes::S;
+use crate::sheets::{self, Under};
 
 /// What fitting does to a feature.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -313,8 +314,19 @@ fn rows(det: &Detection, marks: &[Mark], p: &FitParams) -> Vec<Row> {
 /// Fit joints window edits it), or, while the window is open (`values`), of its closed shapes. `None` when there is
 /// nothing to show.
 pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Option<Found> {
+    found_on(d, sel, values, ObjectId::NONE)
+}
+
+/// [`found`] while `sheet` is the active one: shapes that lie on no sheet are fitted for it.
+pub fn found_on(
+    d: &ProjectData,
+    sel: &Selection,
+    values: Option<&Values>,
+    sheet: ObjectId,
+) -> Option<Found> {
     let typed: Option<Params> = values.and_then(|v| params(v).ok());
-    let (design, members, reversed, p, set) = match selected_fit_set(d, sel) {
+    let ids = |of: &[&LoopData]| of.iter().map(|l| l.id).collect::<Vec<_>>();
+    let (design, members, reversed, p, set, stock_t) = match selected_fit_set(d, sel) {
         Some((key, saved)) => {
             let g = d.groups.iter().find(|g| g.id == key)?;
             let Some(Generated::FitJoints(rec)) = &g.generated else {
@@ -329,12 +341,14 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
                 None => saved,
             };
             let members: Vec<&LoopData> = d.loops.iter().filter(|l| l.grp == Some(key)).collect();
+            let on = ids(&members);
             (
                 design,
                 members,
                 fitted::reversed(&d.loops, g, rec),
                 p,
                 Some(key),
+                sheets::under(d, &on).one().unwrap_or(rec.t),
             )
         }
         None => {
@@ -350,10 +364,16 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
             // as the plan takes them: shapes fitted before start from their drawing
             let design = fitted::seed(&d.loops, &d.groups, &members).design;
             let p = t.for_design(&design);
-            (design, members, Ok(false), p, None)
+            let stock_t = match sheets::under(d, &ids(&members)) {
+                Under::One(t) => t,
+                Under::Nothing => sheets::or_first(d, sheet).stock.t,
+                // the tool says why these cannot be one set
+                Under::Mixed(_) => return None,
+            };
+            (design, members, Ok(false), p, None, stock_t)
         }
     };
-    let done = fitted::memo::fitted(&design, &p, d.stock.t);
+    let done = fitted::memo::fitted(&design, &p, stock_t);
     let (det, out) = (&*done.detection, &done.fitted);
     let raw = raw_of(&design);
     let marks: Vec<Mark> = det

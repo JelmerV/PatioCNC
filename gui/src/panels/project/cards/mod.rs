@@ -49,9 +49,11 @@ pub(super) struct CardCtx<'a> {
     pub rack_tools: &'a [(String, u16)],
     pub job_tools: &'a [String],
     pub machine_now: Option<&'a Machine>,
-    pub cut_mat: &'a str,
+    /// What it cuts (`Stock::cut`): the material its feeds are for, then the others.
+    pub cut_mats: &'a [&'a str],
     pub sheets: &'a [CardSheet<'a>],
-    pub stock_t: f64,
+    /// How thick the sheets it cuts from are, each thickness once: never empty.
+    pub boards: &'a [f64],
     pub model_h: Option<f64>,
     pub held_tabs: usize,
     pub flute_len: f64,
@@ -72,6 +74,18 @@ pub(super) struct CardOut {
     pub set_active_op: Option<OperationId>,
 }
 
+/// The depth `p` cuts to in sheets as thick as `boards`, as text: each depth once ("18 mm, 6 mm" for a through cut).
+pub(super) fn depths(ui: &Ui, p: &patiocnc_core::model::OpParams, boards: &[f64]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for t in boards {
+        let text = crate::widgets::fmt_len(ui, p.effective_depth(*t));
+        if !out.contains(&text) {
+            out.push(text);
+        }
+    }
+    out.join(", ")
+}
+
 /// Hands what the card found so far to a part that reports in `out`.
 fn sync(out: &mut CardOut, changed: bool, open_tools: bool) {
     out.changed = changed;
@@ -90,7 +104,8 @@ pub(super) fn show_card_body(
     let i = ctx.op_index;
     let tools = ctx.tools;
     let machine_now = ctx.machine_now;
-    let stock_t = ctx.stock_t;
+    let boards = ctx.boards;
+    let thinnest = boards.iter().copied().fold(f64::INFINITY, f64::min);
     let flute_len = ctx.flute_len;
     let pstatus = ctx.pstatus;
     let op_notes = ctx.op_notes;
@@ -124,7 +139,7 @@ pub(super) fn show_card_body(
     // the body in the order of the core's sections, each with its heading when it has rows (`sections`)
     // (the name and the preset above are the header: Shapes keeps its space from them too)
     let heading = |ui: &mut Ui, p: &patiocnc_core::model::OpParams, section| {
-        sections::heading(ui, id, p, ctx, adv, section, stock_t)
+        sections::heading(ui, id, p, ctx, adv, section)
     };
     let shapes_open = heading(ui, p, Section::Shapes);
     if shapes_open {
@@ -192,17 +207,17 @@ pub(super) fn show_card_body(
         } else if opkind::shows(k, Setting::Lift, p) {
             changed |= rows::pen_depth_rows(ui, id, p, l1);
         } else if opkind::shows(k, Setting::Overrun, p) {
-            changed |= chamfer::depth_rows(ui, id, p, tools, stock_t, adv, l1);
+            changed |= chamfer::depth_rows(ui, id, p, tools, thinnest, adv, l1);
         } else if opkind::shows(k, Setting::PassDepth, p) {
-            changed |= rows::depth_rows(ui, id, p, tools, stock_t, l1);
+            changed |= rows::depth_rows(ui, id, p, tools, boards, l1);
         }
         changed |= rows::flat_rows(ui, id, p, tools, l1);
         changed |= rows::finish_steps(ui, id, p, tools, l1);
     }
     // Keep the spoilboard warning visible even when the depth section is closed.
-    if p.depth > stock_t + 1e-6 && !k.is_pen() && !opkind::shows(k, Setting::Overrun, p) {
+    if p.depth > thinnest + 1e-6 && !k.is_pen() && !opkind::shows(k, Setting::Overrun, p) {
         let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
-        crate::checkui::warn_line(ui, col, &tr_f("Depth is more than the stock thickness ({t} mm): the cutter would go through into the spoilboard.", &[("t", &stock_t)]));
+        crate::checkui::warn_line(ui, col, &tr_f("Depth is more than the stock thickness ({t} mm): the cutter would go through into the spoilboard.", &[("t", &thinnest)]));
     }
     // Path
     if heading(ui, p, Section::Path) {

@@ -132,15 +132,20 @@ impl ToolpathState {
         usize::from(self.output.is_some()) + self.others.len()
     }
 
-    /// The sentence of the warning at `i`, with the sheet it is about when there are programs of more than one.
+    /// The sentence of the warning at `i`, with the sheet it is about when the project has several.
     pub fn warning_text(&self, i: usize) -> String {
         let Some((part, f)) = self.checks.rows().nth(i) else {
             return String::new();
         };
         match self.part_names().get(part) {
-            Some(name) if self.parts() > 1 => format!("{name}: {}", f.msg),
+            Some(name) if self.of_several() => format!("{name}: {}", f.msg),
             _ => f.msg.clone(),
         }
+    }
+
+    /// The project the toolpath was made from has several sheets, whether or not each is cut.
+    pub fn of_several(&self) -> bool {
+        (self.out_from.as_ref()).is_some_and(|d| patiocnc_core::sheets::several(d))
     }
 
     /// What the sheets of the parts are called, in order ("Sheet 1", "Plug").

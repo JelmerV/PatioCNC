@@ -107,6 +107,7 @@ mod save_tools;
 mod shared_geometry;
 mod sheet_outputs;
 mod sheet_room;
+mod sheet_tools;
 mod sheets;
 mod spindle;
 mod split;

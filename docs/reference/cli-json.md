@@ -60,7 +60,7 @@ Status 1 without a report on stdout means that the report could not be written; 
 | `shapes` | The shapes of the drawing: `kind` (`point`, `circle`, `ellipse`, `rectangle`, `line`, `open-path`, `curve` or `shape`), `closed`, `bounds_mm`, layer, group and array, and the `operations` that cut it, directly or through its layer |
 | `parts`, `instances` | Each Part with its shapes in the Part's own coordinates, and where it is placed. `skipped` instances are drawn but not cut |
 | `relief` | The name of the height map that relief and photo operations carve |
-| `operations` | `kind`, `depth_mm` (follows the stock for a through cut; for a `chamfer` it is the chamfer's width), `pass_depth_mm` (`null`: the tool's), `tools` by `role` with `missing` when the project lacks that tool, the `shapes` and `layers` it cuts, and `sheet`, the number of the sheet an inlay's plug was put on (`null` beside its pocket, and for every other kind) |
+| `operations` | `kind`, `depth_mm` (follows the stock for a through cut, the thickest of the sheets it cuts from; for a `chamfer` it is the chamfer's width), `pass_depth_mm` (`null`: the tool's), `tools` by `role` with `missing` when the project lacks that tool, the `shapes` and `layers` it cuts, and `sheet`, the number of the sheet an inlay's plug was put on (`null` beside its pocket, and for every other kind) |
 | `tools` | Geometry, speeds and the `operations` that use each |
 
 ### `programs`

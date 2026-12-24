@@ -24,7 +24,7 @@ pub struct Job<'a> {
     pub beside: usize,
 }
 
-fn reads_relief(kind: OpKind) -> bool {
+pub(super) fn reads_relief(kind: OpKind) -> bool {
     matches!(kind, OpKind::Relief | OpKind::Photo)
 }
 
@@ -215,13 +215,25 @@ pub fn generate_job(
     let Some(job) = jobs.get(k) else {
         return Ok(None);
     };
+    let first = jobs.iter().position(Job::cuts) == Some(k);
+    generate_one(jobs, job, first, units, cache, cancel)
+}
+
+/// [`generate_job`] of `job`. `first`: its program says what no other one does.
+fn generate_one(
+    jobs: &[Job<'_>],
+    job: &Job<'_>,
+    first: bool,
+    units: Units,
+    cache: &Cache,
+    cancel: &Cancel,
+) -> Result<Option<SheetOutput>, GenError> {
     let alone = jobs.len() == 1;
     if !alone && !job.cuts() {
         return Ok(None);
     }
     let mut out = toolpath::generate_cached(&job.data, units, cache, cancel)?;
     if !alone {
-        let first = jobs.iter().position(Job::cuts) == Some(k);
         out.notes.retain(|n| {
             let Some(op) = n.op.filter(|_| n.code == NoteCode::NoShapes) else {
                 return true;
@@ -253,20 +265,15 @@ pub fn generate(data: &ProjectData, units: Units) -> Result<Vec<SheetOutput>, St
 }
 
 /// The program of sheet `k` alone (its place in `sheets::all`), as [`generate`] makes it; `None` when nothing is cut from it. Its notes
-/// always say how many shapes lie on no sheet, because no other program is there to say it.
+/// always say how many shapes lie on no sheet and which operations cut nothing, because no other program is there to say it.
 pub fn generate_sheet(
     data: &ProjectData,
     k: usize,
     units: Units,
 ) -> Result<Option<SheetOutput>, String> {
-    let made = prepare(data).and_then(|jobs| {
-        let made = generate_job(&jobs, k, units, &Cache::new(), &Cancel::never())?;
-        Ok(made.map(|mut p| {
-            if !p.out.notes.iter().any(|n| n.code == NoteCode::BesideSheets) {
-                say_beside(&mut p.out, jobs[k].beside);
-            }
-            p
-        }))
+    let made = prepare(data).and_then(|jobs| match jobs.get(k) {
+        Some(job) => generate_one(&jobs, job, true, units, &Cache::new(), &Cancel::never()),
+        None => Ok(None),
     });
     made.map_err(|e| e.to_string())
 }

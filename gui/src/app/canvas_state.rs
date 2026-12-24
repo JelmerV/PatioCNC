@@ -306,6 +306,9 @@ pub struct CanvasState {
     pub pen: PenInput,
     /// The Measure tool: the first point, then the second (a finished measurement stays until the next click or Esc). Never saved.
     pub measure: Vec<[f64; 2]>,
+    /// The active sheet, by id (`ObjectId::NONE`: the first): where new shapes go, and the stock the tools and the form read. It changes
+    /// nothing that is cut and is no part of the undo history. Read it with `App::active_sheet`.
+    pub sheet: ObjectId,
     /// Operation whose holding tabs are being placed on the canvas, and the tab being dragged.
     pub tab_edit: Option<OperationId>,
     pub tab_drag: Option<TabRef>,
@@ -382,6 +385,7 @@ impl Default for CanvasState {
             poly: Vec::new(),
             pen: PenInput::default(),
             measure: Vec::new(),
+            sheet: ObjectId::NONE,
             tab_edit: None,
             tab_drag: None,
             node_edit: None,

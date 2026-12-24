@@ -61,11 +61,16 @@ pub struct JointsKey {
     pub edit_ver: u64,
     pub sel: Selection,
     pub values: Option<u64>,
+    /// The active sheet, which shapes on no sheet are fitted for.
+    pub sheet: ObjectId,
 }
 
-impl PartialEq<(u64, &Selection, Option<u64>)> for JointsKey {
-    fn eq(&self, other: &(u64, &Selection, Option<u64>)) -> bool {
-        self.edit_ver == other.0 && &self.sel == other.1 && self.values == other.2
+impl PartialEq<(u64, &Selection, Option<u64>, ObjectId)> for JointsKey {
+    fn eq(&self, other: &(u64, &Selection, Option<u64>, ObjectId)) -> bool {
+        self.edit_ver == other.0
+            && &self.sel == other.1
+            && self.values == other.2
+            && self.sheet == other.3
     }
 }
 
@@ -87,6 +92,8 @@ pub struct DocMemos {
     pub joints_memo: crate::memo::Memo<JointsKey, Joints>,
     /// `toolpath::flute_lines`, keyed by `edit_ver`.
     pub flute_paths_memo: crate::memo::Memo<u64, Arc<Vec<patiocnc_core::toolpath::FluteLines>>>,
+    /// The sheets each operation cuts from, keyed by `edit_ver`.
+    pub cuts_memo: crate::memo::Memo<u64, Arc<patiocnc_core::sheets::Cuts>>,
     /// The state of each operation (`opstate::states`), keyed by what it is made from: [`OpStatesKey`].
     pub op_states_memo: crate::memo::Memo<OpStatesKey, Arc<Vec<patiocnc_core::opstate::OpState>>>,
 }
@@ -299,27 +306,39 @@ impl App {
         } else {
             None
         };
+        let sheet = self.active_sheet();
         let (doc, memos) = (&self.doc, &mut self.memos);
         let key = (
             doc.edit_ver(),
             doc.selection(),
             values.as_ref().map(|v| v.fingerprint()),
+            sheet,
         );
         Arc::clone(memos.joints_memo.get_by(
             &key,
-            |(v, s, f)| JointsKey {
+            |(v, s, f, on)| JointsKey {
                 edit_ver: *v,
                 sel: (*s).clone(),
                 values: *f,
+                sheet: *on,
             },
             || {
-                Arc::new(fit_joints::found(
+                Arc::new(fit_joints::found_on(
                     doc.data(),
                     doc.selection(),
                     values.as_ref(),
+                    sheet,
                 ))
             },
         ))
+    }
+
+    /// The sheets each operation cuts from.
+    pub fn cuts(&mut self) -> Arc<patiocnc_core::sheets::Cuts> {
+        let (doc, memos) = (&self.doc, &mut self.memos);
+        Arc::clone(memos.cuts_memo.get(doc.edit_ver(), || {
+            Arc::new(patiocnc_core::sheets::Cuts::new(doc.data()))
+        }))
     }
 
     /// What is wrong with the drawing itself (`checks::drawing`), recomputed per edit: Design shows it without a toolpath.

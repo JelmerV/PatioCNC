@@ -17,11 +17,9 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   program, with every post. Moves between cuts stay at the safe Z.
 - **The TX-35 post has *Start code* and *End code***, as the built-in posts do, for lines such as raising the spindle cylinder and the
   dust cover at the end. Both are empty.
-- **Notes in the tool rack:** each slot of a machine's tool changer has a *Note*, for example for its collet. A slot can also be
-  empty: choose *Empty slot* as its tool. Notes are saved with the machine and are never written into the program.
-- **Better suggested depth per pass:** *Suggest for <material>* now gives wide surfacing bits a shallow pass, lowers the depth for long,
-  thin cutters and also sets the pass of V-bits and engraving bits (their own *Max pass*, less in hard materials). It says so under the
-  values, and warns when a compression bit's pass may be too shallow for a clean top edge.
+- **Notes in the tool rack:** each slot can have a *Note*, for example for its collet, and can be an *Empty slot*.
+- **Better suggested depth per pass:** *Suggest for <material>* goes shallower with wide surfacing bits and long, thin cutters, and now
+  also sets the pass of V-bits and engraving bits.
 - **Click a toolpath to select its operation** in the Operations step, as a click on its row in the list does.
 - **Windows can be moved by their header again**, such as *Offset* and *Tile Fill*.
 - **Zooming in stops at the stock.** The view no longer goes through the material into a black screen, also when you orbit close to it.

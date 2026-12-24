@@ -18,6 +18,8 @@ Stages (each appends its rows to <root>/results.jsonl, so a later run can add st
   canary   stale-build checks for copy and slots: two commits that differ in one constant, which a unit test, an
            integration test and a GUI test compare with a file read at run time; a build that reuses the other commit's
            code fails them. Also the one known hazard: a copy that does not keep the files' times.
+  canary-restore  a target/ built for another commit, put back at the same path after the checkout, once with new file
+           times (cp -r; Cargo compares times, so this is the copy most likely to go wrong) and once with the old (cp -a)
   canary-sccache  the same for sccache without incremental builds (with them it does not cache the workspace's crates)
 
 After each switch it times a focused test (`cargo test --lib sha256::`), then the build of every test target, and checks
@@ -157,7 +159,7 @@ def main():
                         help="which variants the sccache stage measures (one at a time when disk space is short)")
     args = parser.parse_args()
     stages = args.stages.split(",")
-    unknown = set(stages) - {"base", "cold", "copy", "slots", "sccache", "pair", "canary", "canary-sccache"}
+    unknown = set(stages) - {"base", "cold", "copy", "slots", "sccache", "pair", "canary", "canary-restore", "canary-sccache"}
     if unknown:
         parser.error(f"unknown stage: {', '.join(sorted(unknown))}")
     prs = [tuple(p.split("=", 1)) for p in args.prs.split(",")]
@@ -274,6 +276,20 @@ def main():
             run.sh(["cp", "-r", str(path / "target"), str(lose / "target")], root)
             run.row(stage="canary", what="new worktree of 1 with cp -r (new file times) of a target/ built for 2",
                     fresh=run.canary(lose))
+        elif stage == "canary-restore":
+            one, two = canary_commits(run, args.base)
+            path, _ = run.worktree("canary-restore", two)
+            run.sh(["cp", "-a", str(base / "target"), str(path / "target")], root)
+            built = run.canary(path)
+            aside = root / "canary-restore-target"
+            run.sh(["mv", str(path / "target"), str(aside)], root)
+            run.checkout(path, one)
+            run.sh(["cp", "-r", str(aside), str(path / "target")], root)
+            stale = not run.canary(path)
+            run.sh(["mv", str(path / "target"), str(root / "canary-restore-target-r")], root)
+            run.sh(["cp", "-a", str(aside), str(path / "target")], root)
+            run.row(stage="canary", what="same worktree: target/ built for 2 put back after the checkout of 1",
+                    built_fresh=built, cp_r_is_stale=stale, cp_a_is_fresh=run.canary(path))
         elif stage == "canary-sccache":
             if not sc_env:
                 parser.error("the canary-sccache stage needs --sccache")

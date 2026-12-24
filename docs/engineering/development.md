@@ -80,9 +80,38 @@ code it tests in `gui/src/`; give anything it writes a path of its own (the GUI'
 Give each worktree (or clone) its own `target/`, the default: Cargo locks the build directory, so agents sharing one
 `CARGO_TARGET_DIR` wait for each other, and a branch's build replaces another's. Each worktree's first build is a cold one
 (about 6 minutes of setup on 4 cores); run `scripts/agent-setup.sh` in it, or copy a prepared `target/` from another checkout
-of a similar commit first (Cargo then rebuilds only what differs). Share `~/.cargo` (the crates and installed tools), never one
-`target/` between agents that build at the same time. Run timing measurements only when nothing else builds on the machine;
-`scripts/measure-build.py` times the cold build, the loop after an edit and the full test runs the same way every time.
+first with `cp -a`, which keeps the file times that Cargo compares. The copy saves the dependencies (the first build then
+takes 4 to 5 minutes instead of 7): the workspace's own crates are compiled again, because Cargo ties their build to the
+folder they are in. Share
+`~/.cargo` (the crates and installed tools), never one `target/` between agents that build at the same time. Run timing
+measurements only when nothing else builds on the machine; `scripts/measure-build.py` times the cold build, the loop after
+an edit and the full test runs the same way every time.
+
+**Reviewing several pull requests side by side.** Keep two fixed review worktrees and switch them between the heads under
+review; do not make a worktree per pull request. A switch keeps the worktree's incremental build, so only what differs
+between the two commits is compiled:
+
+| On 4 cores, until every test target is built | Time | Disk |
+|---|---|---|
+| A fixed worktree switched to the head | 25 s (tests only changed), 90-100 s (core and GUI changed), 220-235 s (a sprint branch of 110 files) | 6.4-6.8 GiB per worktree |
+| A new worktree with a copied `target/` | 270-290 s | 6.7-6.9 GiB each |
+| A new worktree with sccache shared between worktrees | 300-335 s | 3.2-5.2 GiB each, up to 1.2 GiB of cache |
+| A new worktree, nothing prepared | 420-450 s | 5.0 GiB each |
+
+```bash
+git worktree add --detach ../patiocnc-review-1 origin/main    # once per slot, then: cp -a target ../patiocnc-review-1/
+git -C ../patiocnc-review-1 fetch origin <branch>             # per review
+git -C ../patiocnc-review-1 checkout --detach <head SHA>
+git -C ../patiocnc-review-1 status --short                    # prints nothing: the slot is exactly that commit
+```
+
+Build one slot at a time: two switched at once finish no sooner than one after the other (193 s against 202 s), so start
+with the review you want first. Two slots are enough to compare a head with its base or to hold two reviews; a third costs
+6.5 GiB more. No stale build was found in any of these ways (a slot switched forward and back, a `target/` copied from another
+commit, sccache): tests whose expected value differs between two commits passed every time. sccache is not part of the setup:
+the unit-test, integration-test and GUI binaries are executables, which it never caches, so even with every other crate
+served from its cache a build takes 238 s. Numbers and how to repeat them:
+[several branches side by side](../reference/benchmarks/build-loop.md#several-branches-side-by-side).
 
 **Cloud sessions.** For an environment used to implement and test, use the setup script as the cloud environment's setup
 script, which runs as root in the folder that holds the checkout, before the session starts (an environment only for review,

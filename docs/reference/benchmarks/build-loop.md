@@ -190,6 +190,66 @@ heavy tests at opt-level 2 or 3) and would not be recompiled, twice, with every 
 the 25 % bar for edits, perhaps 10 to 15 % on a cold build and on the heavy tests. It should be measured again on a
 prototype before anyone adopts it, together with [editing phase 9](../../plans/editing.md#phase-9--compile-time-dependency-boundaries-l).
 
+## Several branches side by side
+
+For a reviewer who builds several pull requests on one machine: four ways to have a second, third and fourth branch built,
+measured on the same host on 2026-12-23 with nothing else running. The prepared checkout is `main` at `6c8760d`; the branches
+are the heads of three open pull requests as they stood: #310 (`1c2b19a`, 9 Rust files in the core, the GUI and the tests),
+#313 (`68395e8`, new integration tests only) and the sprint branch of #277 (`ba9b174`, 110 Rust files). `lto = "off"` was set
+through `CARGO_PROFILE_DEV_LTO=off`, as these commits predate it. Each row is the checkout, then one focused test
+(`cargo test --lib sha256::`), then every test target (`cargo test --workspace --no-run`); a further build had nothing
+left to do every time.
+
+| Way | Focused test | Everything, from the checkout | `target/` |
+|---|---|---|---|
+| (a) A new worktree, cold: `main`, #310 | 158, 175 s | 418, 447 s | 5.0 GiB each |
+| (b) A new worktree with `cp -a` of the prepared `target/` (the copy: 3-5 s): #310, #313, #277 | 122, 114, 111 s | 290, 270, 268 s | 6.7-6.9 GiB each |
+| (c) A fixed worktree switched from `main` to #313 | 0.4 s | 25 s | 6.4-6.8 GiB per worktree |
+| (c) Switched to #310 from `main` and from #313, and from #310 back to `main` (twice) | 35-40 s | 99, 95, 95, 89 s | |
+| (c) Switched between #310 and #277, both directions | 90, 100 s | 221, 234 s | |
+| (d) A new worktree with sccache, incremental builds on: #310, #277 | 119, 114 s | 308, 315 s | 5.0-5.2 GiB each, cache 0.4 GiB |
+| (d) sccache, incremental builds off: #310, #277 | 119, 117 s | 309, 303 s | 3.2-3.4 GiB each, cache 0.8 GiB |
+| (d) sccache, incremental off, the commit that filled the cache, in another worktree | 129 s | 333 s | |
+| (d) sccache's best case: that commit in the same worktree after deleting `target/` (331 of 331 cacheable compiles hit) | 128 s | 238 s | cache 1.2 GiB |
+
+**The fixed worktrees win.** A switch keeps the incremental build of the worktree, so the cost follows what differs between
+the two commits: tests only, 25 s; a change in the core, which the GUI and every test binary are built on, 90-100 s; a
+sprint branch, almost a full rebuild of the workspace (220-235 s), still below every other way. Two worktrees switched at the
+same time took 193 s, one after the other 202 s: four cores are busy either way, so there is no gain in building both at
+once. The recipe is in [development](../../engineering/development.md#several-agents-several-worktrees).
+
+**A copied `target/`** saves the dependencies and nothing else. At a new path Cargo compiles the three workspace crates and
+their test binaries again and no dependency (checked: the same commit in a new worktree took 226 s), and it starts them
+without the incremental build of the folder the copy came from. It is the way to set up a fixed worktree, not to switch.
+
+**sccache** (0.22.0, `SCCACHE_BASEDIRS_GIT_ROOT=true`, one local cache for all worktrees) is not added. With incremental
+builds on it does not cache the workspace's crates at all. With them off, 275 of 331 cacheable compiles of another worktree
+came from the cache and 56 did not (the two workspace libraries and 54 compiles of dependencies such as serde, egui and
+winit), even for the very commit that filled the cache; why those miss was not pursued. Its best case is not enough either:
+the unit-test binary of the core, the integration-test binary and the GUI are executables, which sccache never caches (they,
+the build scripts and the procedural macros are 123 calls), and with everything else served from the cache they still take
+238 s. So it is slower than a copied `target/`, which shares the dependencies as well and needs no tool. Had the core been served from the cache, its tests would
+have read their files from the worktree that filled it: the code finds test data with `env!("CARGO_MANIFEST_DIR")`, which
+sccache strips from the key under this setting (its documentation names the case and a setting against it).
+
+**No stale build was used** in any of these ways. The check: two commits on top of `main` that differ in one constant of the
+core, and a unit test, an integration test and a GUI test that compare the compiled constant with a file read at run time,
+so a build that reuses the other commit's code fails. All three passed in a fixed worktree switched forward, back and
+forward again; in a new worktree with a `target/` copied from the other commit; when a `target/` built for the other
+commit was put back at the same path after the checkout, with the old file times (`cp -a`) and with new ones (`cp -r`,
+which Cargo's comparison of times is not made for, so copy with `cp -a` all the same); and in new worktrees with sccache
+(incremental builds off) for the commits in the order first, second, first.
+
+**Repeat it** with [`scripts/measure-switch.py`](../../../scripts/measure-switch.py), which makes its worktrees under a folder
+of its own and deletes nothing (about 30 GiB free for the stages below; remove the worktrees between stages when short):
+
+```bash
+python3 scripts/measure-switch.py --root /tmp/switch --base origin/main --prs a=<sha>,b=<sha>,c=<sha> \
+    --stages base,cold,copy,slots,pair,canary,canary-restore
+python3 scripts/measure-switch.py --root /tmp/switch --base origin/main --prs a=<sha>,b=<sha>,c=<sha> \
+    --stages sccache,canary-sccache --sccache <path of the sccache binary>
+```
+
 ## What a session saves
 
 | | Before | After |

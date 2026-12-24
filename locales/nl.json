@@ -388,7 +388,7 @@
   "Checks": "Controles",
   "Checks and warnings": "Controles en waarschuwingen",
   "Chip load": "Tandvoeding",
-  "Chip load {c} mm per tooth, {word} (usual in {material}: {lo} to {hi})": "Tandvoeding {c} mm per tand, {word} (gebruikelijk in {material}: {lo} tot {hi})",
+  "Chip load {c} {unit} per tooth, {word} (usual in {material}: {lo} to {hi})": "Tandvoeding {c} {unit} per tand, {word} (gebruikelijk in {material}: {lo} tot {hi})",
   "Choose Tabs or Slots for at least one edge.": "Kies Lippen of Sleuven voor minstens één rand.",
   "Choose a compatible cutter: Bore needs a flat end mill, add one to the tool library": "Kies een geschikte frees: Gat frezen heeft een vlakke vingerfrees nodig, voeg er een toe aan de gereedschapsbibliotheek",
   "Choose a compatible cutter: Chamfer needs a V-bit, add one to the tool library": "Kies een passende frees: Afschuining heeft een V-frees nodig, voeg er een toe aan de gereedschapsbibliotheek",

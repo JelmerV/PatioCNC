@@ -109,8 +109,12 @@ pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &
                     Some(crate::toolpick::Picked::Manage) => manage = true,
                     None => {}
                 }
+                // a note longer than its field is read whole in the help
+                let long = crate::panels::tw(ui, &s.note) > nw - 16.0;
+                let about = tr("Your own note about this slot, such as its collet. It is saved with the machine and is not in the program.");
+                let about = if long { s.note.clone() } else { about.to_string() };
                 let note = egui::TextEdit::singleline(&mut s.note).id_salt(("rack_note", i)).desired_width(nw).min_size(egui::vec2(nw, 0.0));
-                if crate::theme::components::field(ui, note).tip(tr("Your own note about this slot, such as its collet. It is saved with the machine and is not in the program.")).changed() { changed = true; }
+                if crate::theme::components::field(ui, note).tip(about).changed() { changed = true; }
                 if crate::icons::small_icon_button(ui, crate::icons::Icon::Trash, true, tr("Remove this slot")).clicked() { remove = Some(i); }
                 ui.end_row();
                 if !problems[i].is_empty() {

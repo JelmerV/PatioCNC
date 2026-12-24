@@ -146,6 +146,26 @@ pub(super) fn custom_accent(ui: &Ui) -> Color32 {
     }
 }
 
+/// The chip load and the usual range for the material (`[load, low, high]` in mm per tooth), all three in the shown unit.
+fn chip_line(mm: [f64; 3], word: &str, material: &str, inches: bool) -> String {
+    let [c, lo, hi] = mm.map(|v| match inches {
+        true => format!("{:.4}", v / 25.4),
+        false => format!("{v:.3}"),
+    });
+    let unit = if inches { "in" } else { "mm" };
+    tr_f(
+        "Chip load {c} {unit} per tooth, {word} (usual in {material}: {lo} to {hi})",
+        &[
+            ("c", &c),
+            ("unit", &unit),
+            ("word", &word),
+            ("material", &material),
+            ("lo", &lo),
+            ("hi", &hi),
+        ],
+    )
+}
+
 /// *Custom feeds and speeds* behind Advanced options: the check box, the values suggested from the material, the chip load
 /// and one block of rows per tool. Returns true when something changed.
 pub(super) fn custom_block(
@@ -200,7 +220,8 @@ pub(super) fn custom_block(
                                 let held = machine_now.map(|mc| mc.hold(&asked)).unwrap_or(asked);
                                 if let (Some(c), Some((lo, hi))) = (patiocnc_core::toollib::chip_load(&held), patiocnc_core::feeds::chip_range(cut_mat, t0, rigid)) {
                                     let (word, col) = if c < lo * 0.9 { (tr("light: it may rub and heat the cutter"), None) } else if c > hi * 1.1 { (tr("heavy: more strain on the cutter and the machine"), Some(true)) } else { (tr("in the usual range"), None) };
-                                    let line = tr_f("Chip load {c} mm per tooth, {word} (usual in {material}: {lo} to {hi})", &[("c", &format!("{:.3}", c)), ("word", &word), ("material", &patiocnc_core::i18n::tr_dyn(m.label).split(" (").next().unwrap_or_default().to_lowercase()), ("lo", &format!("{:.3}", lo)), ("hi", &format!("{:.3}", hi))]);
+                                    let name = patiocnc_core::i18n::tr_dyn(m.label).split(" (").next().unwrap_or_default().to_lowercase();
+                                    let line = chip_line([c, lo, hi], word, &name, crate::widgets::inches(ui));
                                     match col { Some(_) => { crate::checkui::warn_line(ui, crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode), &line); } None => { ui.weak(line); } }
                                 }
                                 if let Some(s) = patiocnc_core::feeds::suggest(cut_mat, t0, rigid, machine_now) {
@@ -233,4 +254,21 @@ pub(super) fn custom_block(
         });
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    /// The range stayed in mm beside a load in inches, so a normal chip read as far too small.
+    #[test]
+    fn the_chip_load_and_its_range_are_in_one_unit() {
+        let mm = [0.0508, 0.0127, 0.0432];
+        assert_eq!(
+            super::chip_line(mm, "heavy", "hardwood", true),
+            "Chip load 0.0020 in per tooth, heavy (usual in hardwood: 0.0005 to 0.0017)"
+        );
+        assert_eq!(
+            super::chip_line(mm, "heavy", "hardwood", false),
+            "Chip load 0.051 mm per tooth, heavy (usual in hardwood: 0.013 to 0.043)"
+        );
+    }
 }

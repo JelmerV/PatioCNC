@@ -388,7 +388,7 @@
   "Checks": "Prüfungen",
   "Checks and warnings": "Prüfungen und Warnungen",
   "Chip load": "Zahnvorschub",
-  "Chip load {c} mm per tooth, {word} (usual in {material}: {lo} to {hi})": "Zahnvorschub {c} mm pro Zahn, {word} (üblich in {material}: {lo} bis {hi})",
+  "Chip load {c} {unit} per tooth, {word} (usual in {material}: {lo} to {hi})": "Zahnvorschub {c} {unit} pro Zahn, {word} (üblich in {material}: {lo} bis {hi})",
   "Choose Tabs or Slots for at least one edge.": "Wählen Sie für mindestens eine Kante Zapfen oder Schlitze.",
   "Choose a compatible cutter: Bore needs a flat end mill, add one to the tool library": "Passenden Fräser wählen: Bohrfräsen braucht einen Schaftfräser, fügen Sie einen zur Werkzeugbibliothek hinzu",
   "Choose a compatible cutter: Chamfer needs a V-bit, add one to the tool library": "Passendes Werkzeug wählen: Fase braucht einen V-Fräser, fügen Sie einen zur Werkzeugbibliothek hinzu",

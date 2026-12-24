@@ -388,7 +388,7 @@
   "Checks": "Comprobaciones",
   "Checks and warnings": "Comprobaciones y advertencias",
   "Chip load": "Carga por diente",
-  "Chip load {c} mm per tooth, {word} (usual in {material}: {lo} to {hi})": "Carga de viruta {c} mm por diente, {word} (habitual en {material}: de {lo} a {hi})",
+  "Chip load {c} {unit} per tooth, {word} (usual in {material}: {lo} to {hi})": "Carga de viruta {c} {unit} por diente, {word} (habitual en {material}: de {lo} a {hi})",
   "Choose Tabs or Slots for at least one edge.": "Elige Espigas o Ranuras para al menos un borde.",
   "Choose a compatible cutter: Bore needs a flat end mill, add one to the tool library": "Elige una fresa compatible: el Mandrinado helicoidal necesita una fresa plana, añade una a la biblioteca de herramientas",
   "Choose a compatible cutter: Chamfer needs a V-bit, add one to the tool library": "Elige una fresa compatible: el Chaflán necesita una fresa en V, añade una a la biblioteca de herramientas",

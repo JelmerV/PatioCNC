@@ -388,7 +388,7 @@
   "Checks": "Controlli",
   "Checks and warnings": "Controlli e avvisi",
   "Chip load": "Carico per dente",
-  "Chip load {c} mm per tooth, {word} (usual in {material}: {lo} to {hi})": "Carico per dente {c} mm, {word} (normale per {material}: da {lo} a {hi})",
+  "Chip load {c} {unit} per tooth, {word} (usual in {material}: {lo} to {hi})": "Carico per dente {c} {unit}, {word} (normale per {material}: da {lo} a {hi})",
   "Choose Tabs or Slots for at least one edge.": "Scegli Denti o Incastri per almeno un lato.",
   "Choose a compatible cutter: Bore needs a flat end mill, add one to the tool library": "Scegli un utensile adatto: la fresatura fori richiede una fresa a candela, aggiungine una alla libreria utensili",
   "Choose a compatible cutter: Chamfer needs a V-bit, add one to the tool library": "Scegli un utensile compatibile: lo smusso richiede una fresa a V, aggiungine una alla libreria utensili",

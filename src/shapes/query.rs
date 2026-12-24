@@ -127,7 +127,7 @@ fn pt_mm(pts: &[i64], idx: usize) -> [f64; 2] {
     [pts[idx * 2] as f64 / S, pts[idx * 2 + 1] as f64 / S]
 }
 
-pub(crate) fn seg_dist(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+fn seg_dist(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let l2 = dx * dx + dy * dy;
     let t = if l2 < 1e-18 {

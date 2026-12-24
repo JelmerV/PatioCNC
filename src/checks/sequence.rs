@@ -14,7 +14,7 @@
 //! width outside its shapes, an inside one the band inside them, a pocket and a bore their whole shape.
 use super::{op_name, region_of, tool_of, Finding, Kind};
 use crate::clip::{self, BoolKind, Path};
-use crate::i18n::{tr_f, tr_nf};
+use crate::i18n::tr_f;
 use crate::model::ProjectData;
 use crate::opkind::OpKind;
 use crate::role::ToolRole;
@@ -34,94 +34,17 @@ fn through(d: &ProjectData, j: usize) -> bool {
     !d.ops[j].p.air && d.stock.t > 0.0 && depth_of(d, j) >= d.stock.t - 0.01
 }
 
-/// The parts a profile cuts loose.
-enum Freed {
-    /// None of its parts is held.
-    All,
-    /// Its tabs hold some, or none: the outline of each part, grown by the cutter's radius, the smallest first, and whether it is
-    /// held.
-    Some(Vec<(Path, bool)>),
-}
-
-/// The part that point `x`, `y` is on, of `parts` with the smallest first: one can lie in the hole of another.
-fn part_at(parts: &[(Path, bool)], x: f64, y: f64) -> Option<usize> {
-    let on = |(c, _): &(Path, bool)| crate::toolpath::inside_eo(std::slice::from_ref(c), x, y);
-    parts.iter().position(on)
-}
-
-/// How far, mm, point `at` is from the closed path `path` (scaled).
-fn distance(path: &Path, at: [f64; 2]) -> f64 {
-    let mm = |q: &[i64; 2]| q.map(|v| v as f64 / S);
-    let ends = path.iter().zip(path.iter().cycle().skip(1));
-    ends.map(|(a, b)| crate::shapes::query::seg_dist(at, mm(a), mm(b)))
-        .fold(f64::INFINITY, f64::min)
-}
-
-/// The parts that operation `j`, a profile outside `region`, cuts free: it goes through the stock, and no holding tabs hold them. Tabs
-/// are there when they are on, lower than the cut (else the generator skips them) and wider than nothing. One ties the two sides of
-/// the cut it is on together, so a part is held when there is one in the cut round it, and in every cut round that: a part in the
-/// opening of another hangs from what is left in that opening. A tab on the edge of an opening alone holds nothing. Outlines the
-/// cutter cannot pass between are one part.
-fn freed(d: &ProjectData, j: usize, region: &[Path]) -> Option<Freed> {
+/// Whether operation `j`'s holding tabs hold the part: on, lower than the cut (else the generator skips them), wider than nothing
+/// and, when placed by hand, at least one of them on one of the operation's shapes.
+fn tabs_hold(d: &ProjectData, j: usize) -> bool {
     let o = &d.ops[j];
     let p = &o.p;
-    if p.kind != OpKind::Outside || region.is_empty() || !through(d, j) {
-        return None;
-    }
     let h = p.tab_h.unwrap_or(2.0);
-    let width = p.tab_w.unwrap_or(5.0);
-    if !(p.tabs && h > 0.0 && h < depth_of(d, j) - 1e-6 && width > 0.0) {
-        return Some(Freed::All);
-    }
-    let dia = tool_of(d, j, ToolRole::Main).map_or(0.0, |t| t.dia);
-    // the cuts, seen from above: round a part, or along the edge of an opening
-    let cuts = clip::offset(region, (dia / 2.0).max(0.01) * S, S * 0.01);
-    let tabbed: Vec<bool> = if let Some(placed) = &p.tab_pts {
-        let mut tabbed = vec![false; cuts.len()];
-        let mut any = false;
-        for t in placed {
-            let Some((at, _)) = crate::shapes::tab_resolve(&d.loops, o.id, t) else {
-                continue;
-            };
-            any = true;
-            // the generator puts it in the nearest cut, unless that is too far (`dressup::tabs::assign_manual`)
-            let near = (cuts.iter().map(|c| distance(c, at)).enumerate())
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((k, _)) = near.filter(|(_, far)| *far <= dia + 1.0) {
-                tabbed[k] = true;
-            }
-        }
-        if !any {
-            return Some(Freed::All);
-        }
-        tabbed
-    } else {
-        // evenly spaced: in every cut long enough for one (`dressup::tabs::resolve_intervals`)
-        let length = |c: &Path| {
-            let ends = c.iter().zip(c.iter().cycle().skip(1));
-            ends.map(|(a, b)| ((b[0] - a[0]) as f64).hypot((b[1] - a[1]) as f64) / S)
-                .sum::<f64>()
-        };
-        (cuts.iter().map(|c| length(c) >= 2.2 * (width + dia))).collect()
-    };
-    if tabbed.iter().all(|t| *t) {
-        return None;
-    }
-    let loose: Vec<&Path> = (cuts.iter().zip(&tabbed))
-        .filter_map(|(c, tabbed)| (!tabbed).then_some(c))
-        .collect();
-    let round =
-        |c: &Path, x: f64, y: f64| crate::toolpath::inside_eo(std::slice::from_ref(c), x, y);
-    let mut parts: Vec<(Path, bool)> = (cuts.iter().zip(&tabbed))
-        .filter(|(c, _)| clip::area(c) > 0.0)
-        .map(|(c, tabbed)| {
-            let [x, y] = c[0].map(|v| v as f64 / S);
-            let held = *tabbed && !(loose.iter()).any(|l| !std::ptr::eq(*l, c) && round(l, x, y));
-            (c.clone(), held)
-        })
-        .collect();
-    parts.sort_by(|a, b| clip::area(&a.0).total_cmp(&clip::area(&b.0)));
-    (parts.iter().any(|(_, held)| !held)).then_some(Freed::Some(parts))
+    let placed = p.tab_pts.as_ref().is_none_or(|pts| {
+        pts.iter()
+            .any(|t| crate::shapes::tab_resolve(&d.loops, o.id, t).is_some())
+    });
+    p.tabs && h > 0.0 && h < depth_of(d, j) - 1e-6 && p.tab_w.unwrap_or(5.0) > 0.0 && placed
 }
 
 /// What operation `j` clears at least `depth` deep, seen from above (scaled paths): `None` when it clears nothing there.
@@ -183,34 +106,10 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
         msg,
         clamps: vec![],
     };
-    let freed: Vec<Option<Freed>> = (0..n).map(|j| freed(d, j, &regions[j])).collect();
-    // whether shape `l` is in or along a part that `j` cuts free
-    let in_freed = |j: usize, l: &crate::model::LoopData| {
-        let Some(parts) = &freed[j] else {
-            return false;
-        };
-        let first = l.path().first().map(|q| q.map(|v| v as f64 / S));
-        let part = l.uses_operation(d.ops[j].id)
-            || first.is_some_and(|[x, y]| crate::toolpath::inside_eo(&regions[j], x, y));
-        part && match parts {
-            Freed::All => true,
-            Freed::Some(all) => first
-                .and_then(|[x, y]| part_at(all, x, y))
-                .is_some_and(|k| !all[k].1),
-        }
-    };
-    for (j, parts) in freed.iter().enumerate() {
-        if let Some(Freed::Some(parts)) = parts {
-            let parts: Vec<Path> = (parts.iter().filter(|(_, held)| !held))
-                .map(|(c, _)| c.clone())
-                .collect();
-            let [x, y] = somewhere(&parts).unwrap_or_default();
-            found.push(finding(Kind::CutLoose, j, [x, y, 0.0], tr_nf(parts.len() as u64,
-                "{op} cuts a part free that no holding tab holds, near {x}, {y} mm: it goes through the stock, so the part can move or be thrown when it comes loose. Place a tab on its outer edge (for a part in the opening of another part, on the edge of that opening too), or cut it a little less deep to leave a thin skin at the bottom.",
-                "{op} cuts {n} parts free that no holding tab holds, one of them near {x}, {y} mm: it goes through the stock, so they can move or be thrown when they come loose. Place a tab on the outer edge of each (for a part in the opening of another part, on the edge of that opening too), or cut it a little less deep to leave a thin skin at the bottom.",
-                &[("op", &op_name(d, j)), ("x", &format!("{x:.0}")), ("y", &format!("{y:.0}"))])));
-        }
-        if let Some(Freed::All) = parts {
+    for j in 0..n {
+        let p = &d.ops[j].p;
+        if p.kind == OpKind::Outside && !regions[j].is_empty() && through(d, j) && !tabs_hold(d, j)
+        {
             found.push(finding(Kind::CutLoose, j, [0.0; 3], tr_f("{op} cuts the part free: it goes through the stock with no holding tabs, so the part can move or be thrown when it comes loose. Turn on holding tabs, or cut it a little less deep to leave a thin skin at the bottom.", &[("op", &op_name(d, j))])));
         }
     }
@@ -220,11 +119,23 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
         if o.p.air || o.p.kind == OpKind::Chamfer {
             continue;
         }
-        let mine = d.loops.iter().filter(|l| l.uses_operation(o.id));
-        let cut_loose = (0..c)
-            .filter(|&j| freed[j].is_some())
-            .find(|&j| mine.clone().any(|l| in_freed(j, l)));
-        if let Some(j) = cut_loose {
+        let freed = (0..c).find(|&j| {
+            d.ops[j].p.kind == OpKind::Outside
+                && through(d, j)
+                && !tabs_hold(d, j)
+                && !regions[j].is_empty()
+                && d.loops.iter().filter(|l| l.uses_operation(o.id)).any(|l| {
+                    l.uses_operation(d.ops[j].id)
+                        || l.path().first().is_some_and(|q| {
+                            crate::toolpath::inside_eo(
+                                &regions[j],
+                                q[0] as f64 / S,
+                                q[1] as f64 / S,
+                            )
+                        })
+                })
+        });
+        if let Some(j) = freed {
             found.push(finding(Kind::LooseOrder, c, [0.0; 3], tr_f("{op} cuts in a part that {other} has already cut loose: the part is no longer held and can move. Move {op2} before {other2}, or turn on holding tabs.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("op2", &op_name(d, c)), ("other2", &op_name(d, j))])));
         }
     }
@@ -237,8 +148,24 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
         let mine: Vec<&crate::model::LoopData> =
             d.loops.iter().filter(|l| l.uses_operation(id)).collect();
         // C2: never after the profile that cuts its part loose
+        let loose = |j: usize| {
+            d.ops[j].p.kind == OpKind::Outside
+                && through(d, j)
+                && !tabs_hold(d, j)
+                && !regions[j].is_empty()
+        };
         for j in 0..c {
-            if mine.iter().any(|l| in_freed(j, l)) {
+            if !loose(j) {
+                continue;
+            }
+            let oid = d.ops[j].id;
+            let frees = mine.iter().any(|l| {
+                l.uses_operation(oid)
+                    || l.path().first().is_some_and(|q| {
+                        crate::toolpath::inside_eo(&regions[j], q[0] as f64 / S, q[1] as f64 / S)
+                    })
+            });
+            if frees {
                 found.push(finding(Kind::ChamferOrder, c, [0.0; 3], tr_f("{op} runs after {other}, which cuts its part loose: the part is no longer held when it is chamfered. Move the Chamfer before {other2}.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("other2", &op_name(d, j))])));
                 break;
             }
@@ -297,11 +224,6 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
                 .is_some_and(|cl| !clip::boolean(BoolKind::Intersect, &rest, &cl).is_empty())
         });
         // a later profile that cuts the part loose clears that side after the Chamfer, which is the order it needs: no warning
-        let loose = |j: usize| match &freed[j] {
-            Some(Freed::All) => true,
-            Some(Freed::Some(_)) => mine.iter().any(|l| in_freed(j, l)),
-            None => false,
-        };
         if later.is_some_and(|j| loose(j) && left(&rest, &clears(&mut (c + 1..n))).is_empty()) {
             continue;
         }

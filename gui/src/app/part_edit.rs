@@ -11,11 +11,15 @@
 //! The toolpath is always the whole job's: while the editor is open it is made from [`App::whole_job`], the project as Done would
 //! leave it, never from the editor's own document, which holds one group.
 use super::{App, Changed, Document, Step};
+use patiocnc_core::commands::parts::commit_session_with;
 use patiocnc_core::document::edit::EditError;
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{LoopData, ProjectData};
-use patiocnc_core::parts;
+use patiocnc_core::parts::{
+    self,
+    even_tabs::{self, Tabs},
+};
 use patiocnc_core::selection::Selection;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -52,16 +56,16 @@ impl PartEditCtx {
     /// The project as closing every level would leave it now, with the editor's document `session` written back by the same commands.
     /// A level that is refused counts as it was, which is all there is until its edits can be written back.
     pub fn whole_job(&self, session: &Document) -> Cow<'_, ProjectData> {
-        self.job(session, true)
+        self.job(session, Tabs::Known)
     }
 
     /// [`PartEditCtx::whole_job`] without the tabs outside the group that have to be looked up (`tab_lookup`), for a look that does
     /// not ask for them.
     pub fn whole_job_but_tabs(&self, session: &Document) -> Cow<'_, ProjectData> {
-        self.job(session, false)
+        self.job(session, Tabs::Leave)
     }
 
-    fn job(&self, session: &Document, tabs: bool) -> Cow<'_, ProjectData> {
+    pub(super) fn job(&self, session: &Document, tabs: Tabs) -> Cow<'_, ProjectData> {
         let done = self.written_back(session, tabs).ok().flatten();
         match &self.above {
             Some(up) => up.job(done.as_ref().unwrap_or(&self.main), tabs),
@@ -73,7 +77,7 @@ impl PartEditCtx {
 
     /// The document it was opened from with the edits in `session`, none when there are none, or why it refuses them. That document
     /// itself does not change.
-    fn written_back(&self, session: &Document, tabs: bool) -> Result<Option<Document>, EditError> {
+    fn written_back(&self, session: &Document, tabs: Tabs) -> Result<Option<Document>, EditError> {
         let main = self.main.data();
         let edited = part_edited(&self.start, session.data());
         if !edited && !library_changed(main, session.data()) {
@@ -82,11 +86,8 @@ impl PartEditCtx {
         let mut done = self.main.session(main.clone());
         take_library(&mut done, session);
         if edited {
-            let commit = match tabs {
-                true => patiocnc_core::commands::parts::commit_session,
-                false => patiocnc_core::commands::parts::commit_session_without_tabs,
-            };
-            commit(&mut done, self.instance, &self.name, session.data())?;
+            let (at, name, sub) = (self.instance, &self.name, session.data());
+            commit_session_with(&mut done, at, name, sub, tabs)?;
         }
         Ok(Some(done))
     }
@@ -95,9 +96,22 @@ impl PartEditCtx {
     fn around(&self, session: &Document) -> Vec<LoopData> {
         let mut out = parts::session_ghosts(self.main.data(), self.instance, session.data());
         if let Some(up) = &self.above {
-            let done = self.written_back(session, false).ok().flatten();
+            let done = self.written_back(session, Tabs::Leave).ok().flatten();
             out.extend(up.around(done.as_ref().unwrap_or(&self.main)));
         }
+        out
+    }
+
+    /// Whether tabs outside a group that is open have to be looked up for the whole project.
+    pub(super) fn asks(&self, session: &Document) -> bool {
+        even_tabs::asks(self.main.data(), session.data())
+            || self.above.as_ref().is_some_and(|up| up.asks(&self.main))
+    }
+
+    /// The groups that are open: each one's place and what it was opened as.
+    pub(super) fn opened(&self) -> Vec<(ObjectId, u64)> {
+        let mut out = self.above.as_ref().map_or(vec![], |up| up.opened());
+        out.push((self.instance, self.opened));
         out
     }
 
@@ -288,7 +302,7 @@ impl App {
         let Some(ctx) = &self.canvas.part_edit else {
             return true;
         };
-        if let Err(e) = ctx.written_back(&self.doc, true) {
+        if let Err(e) = ctx.written_back(&self.doc, Tabs::Known) {
             self.ui.step = Step::Design;
             // nothing goes on by itself once the project is saved another time
             (self.ui.pending, self.ui.after_save) = (None, None);
@@ -325,12 +339,8 @@ impl App {
         take_library(&mut self.doc, &session);
         if part_edited(&start, session.data()) {
             let sub = session.data().clone();
-            let r = patiocnc_core::commands::parts::commit_session(
-                &mut self.doc,
-                instance,
-                &name,
-                &sub,
-            );
+            // looked up by now, never here: that can take minutes
+            let r = commit_session_with(&mut self.doc, instance, &name, &sub, Tabs::Known);
             self.command(r);
         }
         // the program is asked for again even when nothing was written back: an edit undone leaves no step here

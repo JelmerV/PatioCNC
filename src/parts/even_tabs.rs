@@ -9,7 +9,7 @@ use crate::model::{
 use crate::moves::Move;
 use crate::nesting::{self, Defs};
 use crate::shapes;
-use crate::toolpath::TabMark;
+use crate::toolpath::{generate_cached, Cache, Cancel, TabMark};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -48,6 +48,43 @@ struct From {
 /// The tabs and what they were worked out from.
 type Known = (From, Arc<Outside>);
 
+/// What to do about the tabs outside the opened group when its drawing is written back.
+#[derive(Clone, Copy)]
+pub enum Tabs<'a> {
+    /// They are not asked for: an operation that places its tabs by hand since the group was opened has none there. Never for a program
+    /// or a file.
+    Leave,
+    /// Those found before. Any other are spread along the outlines.
+    Known,
+    /// Look them up and remember them; not when it was cancelled.
+    Find(&'a Cancel),
+    /// Look no further: any not found by now are spread along the outlines, and that is remembered.
+    GiveUp,
+}
+
+/// What of the group editor's drawing decides where the tabs outside the group are: as long as it stays the same, so do they.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asked {
+    ops: Vec<Operation>,
+    tools: Vec<Tool>,
+}
+
+/// See [`Asked`]; `sub` is the group editor's drawing.
+pub fn asked(sub: &ProjectData) -> Asked {
+    let by_hand = sub.ops.iter().filter(|o| o.p.tab_pts.is_some());
+    Asked {
+        ops: by_hand.map(evenly).collect(),
+        tools: sub.tools.clone(),
+    }
+}
+
+/// `o` with even tabs: only where they are is asked, not whether they are placed now, nor how high they are.
+fn evenly(o: &Operation) -> Operation {
+    let mut op = o.clone();
+    (op.p.tab_pts, op.p.tabs, op.p.tab_h) = (None, true, Some(0.1));
+    op
+}
+
 /// The tabs last worked out for an open group, by operation: the project around it does not change while it is open, but it is asked
 /// for after every edit there.
 #[derive(Debug, Clone, Default)]
@@ -66,16 +103,23 @@ pub(crate) fn switched(
     d: &ProjectData,
     inst: &PartInstance,
     sub: &ProjectData,
+    tabs: Tabs,
 ) -> Vec<(OperationId, Arc<Outside>)> {
+    let done = Cancel::new();
+    let cancel = match tabs {
+        Tabs::Leave => return vec![],
+        Tabs::Find(cancel) => cancel,
+        Tabs::Known | Tabs::GiveUp => {
+            done.cancel();
+            &done
+        }
+    };
     let memo = sub.opened.as_ref().map(|o| o.tabs.clone());
     let memo = memo.unwrap_or_default();
     by_hand_now(d, sub)
         .map(|o| {
-            let mut op = o.clone();
-            // only where they are is asked: not whether they are placed now, nor how high they are
-            (op.p.tab_pts, op.p.tabs, op.p.tab_h) = (None, true, Some(0.1));
             let from = From {
-                op,
+                op: evenly(o),
                 tools: sub.tools.clone(),
                 loops: d.loops.clone(),
                 parts: d.parts.clone(),
@@ -88,9 +132,17 @@ pub(crate) fn switched(
             if let Some((_, tabs)) = known().get(&o.id).filter(|(was, _)| *was == from) {
                 return (o.id, Arc::clone(tabs));
             }
-            let tabs = Arc::new(outside(d, &from));
-            known().insert(o.id, (from, Arc::clone(&tabs)));
-            (o.id, tabs)
+            let found = Arc::new(outside(d, &from, cancel));
+            if found.spread && cancel.is_cancelled() && !matches!(tabs, Tabs::GiveUp) {
+                return (o.id, found);
+            }
+            // the first answer stays, whatever a lookup given up on still finds
+            let mut known = known();
+            if let Some((_, first)) = known.get(&o.id).filter(|(was, _)| *was == from) {
+                return (o.id, Arc::clone(first));
+            }
+            known.insert(o.id, (from, Arc::clone(&found)));
+            (o.id, found)
         })
         .collect()
 }
@@ -134,7 +186,7 @@ type Placed = (ObjectId, Option<(PartInstance, ObjectId)>);
 /// The tabs on one of them (mm on the stock).
 type Held = (Placed, Vec<[f64; 2]>);
 
-fn outside(d: &ProjectData, from: &From) -> Outside {
+fn outside(d: &ProjectData, from: &From, cancel: &Cancel) -> Outside {
     let op = from.op.id;
     let n = from.op.p.tab_n.unwrap_or(4.0).round().max(1.0) as usize;
     let mut d = d.clone();
@@ -147,7 +199,7 @@ fn outside(d: &ProjectData, from: &From) -> Outside {
     if parts.is_empty() && !d.loops.iter().any(holds) {
         return Outside::default();
     }
-    let found = cut(&d, op);
+    let found = cut(&d, op, cancel);
     let mut out = Outside {
         spread: found.is_none(),
         ..Outside::default()
@@ -198,8 +250,9 @@ fn outside(d: &ProjectData, from: &From) -> Outside {
 }
 
 /// Where the only operation of `d` leaves its even tabs (mm on the stock), by the shape they are on; the copies of a live array are
-/// left out. None when it has no toolpath, or too large a one to try.
-fn cut(d: &ProjectData, op: OperationId) -> Option<Vec<Held>> {
+/// left out. None when it has no toolpath, or too large a one to try, or when cancelled.
+fn cut(d: &ProjectData, op: OperationId, cancel: &Cancel) -> Option<Vec<Held>> {
+    cancel.check().ok()?;
     let e = for_cutting(d);
     let (mut plain, from) = (e.data.into_owned(), e.provenance);
     let used: HashSet<usize> = (plain.loops.iter().enumerate())
@@ -213,7 +266,7 @@ fn cut(d: &ProjectData, op: OperationId) -> Option<Vec<Held>> {
     // what they are made from is not asked here
     plain.loops.iter_mut().for_each(|l| l.grp = None);
     plain.groups.clear();
-    let made = crate::generate(&plain, crate::model::Units::Metric).ok()?;
+    let made = generate_cached(&plain, crate::model::Units::Metric, &Cache::new(), cancel).ok()?;
     let boxes: Vec<(usize, [f64; 4])> = (plain.loops.iter().enumerate())
         .filter(|(k, l)| used.contains(k) && l.closed())
         .filter_map(|(k, l)| Some((k, shapes::bbox(l)?)))
@@ -222,6 +275,7 @@ fn cut(d: &ProjectData, op: OperationId) -> Option<Vec<Held>> {
     // the tabs are made in the order of the moves, so the pass of each is looked for from that of the one before
     let mut from_move = 0;
     for m in &made.tab_marks {
+        cancel.check().ok()?;
         let mut best: Option<(usize, f64)> = None;
         for (k, b) in &boxes {
             let gap = |i: usize| (b[i] - m.mid[i]).max(m.mid[i] - b[i + 2]).max(0.0);

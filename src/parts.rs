@@ -18,6 +18,8 @@ use crate::opkind::OpKind;
 pub use crate::pick::{pick_feature, pick_instance};
 use crate::selection::Selection;
 use crate::shapes::{self, S};
+use crate::toolpath::Cancel;
+use even_tabs::Tabs;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod breaking;
@@ -739,15 +741,15 @@ pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
 /// coordinates, the groups in it and their definitions, then the operations and layers (the project's own manual tabs kept). The copies of a live array made there become shapes and
 /// groups of the Part. What else the editor changed of the project is changed, but for the stock (`commands::parts::commit_session`). A Part left with no shape and no nested group goes with its instances. False when the instance is gone.
 pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) -> bool {
-    write_back(d, inst, sub, true).is_some()
+    write_back(d, inst, sub, Tabs::Find(&Cancel::never())).is_some()
 }
 
-/// [`commit_session`], with whether the shapes are cut in the order they were, none when the instance is gone. Without `tabs` the tabs of what is outside the group are not looked after, for a drawing that shows none.
+/// [`commit_session`], with whether the shapes are cut in the order they were, none when the instance is gone. `tabs`: those of what is outside the group.
 pub(crate) fn write_back(
     d: &mut ProjectData,
     inst: ObjectId,
     sub: &ProjectData,
-    tabs: bool,
+    tabs: Tabs,
 ) -> Option<bool> {
     let i = instance(d, inst)?.clone();
     let k = d.parts.iter().position(|p| p.id == i.part)?;
@@ -759,10 +761,7 @@ pub(crate) fn write_back(
         session::without_arrays(sub.to_mut());
     }
     let sub = sub.as_ref();
-    let switched = match tabs {
-        true => even_tabs::switched(d, &i, sub),
-        false => vec![],
-    };
+    let switched = even_tabs::switched(d, &i, sub, tabs);
     // groups made, changed or taken apart there give the shapes of the Part another order
     let before =
         crate::cut_order::regrouped(&opened, sub, !d.cut_order.is_empty()).then(|| d.clone());
@@ -888,7 +887,7 @@ pub(crate) fn write_back(
 /// places itself is `sub`'s own shapes and groups, so it is left out.
 pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> Vec<LoopData> {
     let mut now = main.clone();
-    let _ = write_back(&mut now, inst, sub, false);
+    let _ = write_back(&mut now, inst, sub, Tabs::Leave);
     let shown = crate::expand::for_display(&now);
     // the opened instance and the groups made in the editor, which it shows itself
     let children = sub.parts.iter().flat_map(|p| &p.children);

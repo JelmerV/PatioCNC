@@ -2,16 +2,21 @@
 //! group editor, what is outside the group keeps its tabs where they were cut (`parts::even_tabs`). Finding those takes as long as the
 //! toolpath of the operation: seconds in a large drawing. So before the whole project is worked out for a program, a recovery copy
 //! or Done, a worker does it once on a copy; what it found is remembered by the open group, and the same is quick then. A new toolpath
-//! waits for it, and so does Done, which then closes the group by itself.
+//! waits for it, and so does Done, which then closes the group by itself. It has a time limit.
 use super::{App, Level, Step};
 use crate::jobs::{Job, Poll};
 use patiocnc_core::i18n::tr;
-use patiocnc_core::model::Tool;
-use patiocnc_core::parts::even_tabs;
+use patiocnc_core::ids::ObjectId;
+use patiocnc_core::parts::even_tabs::{self, Tabs};
+use patiocnc_core::toolpath::Cancel;
 use std::time::{Duration, Instant};
 
-/// The version of the open group and the cutters that the tabs were looked up for.
-type Key = (u64, Vec<Tool>);
+/// The open groups and what the tabs were looked up for.
+type Key = (Vec<(ObjectId, u64)>, even_tabs::Asked);
+
+/// A lookup may take this long. After it the tabs are spread along the outlines and Done says so: saving, quitting and the copy for
+/// recovery must not wait for a toolpath that takes minutes.
+const LIMIT: Duration = Duration::from_secs(10);
 
 /// What goes on once every group is closed.
 type Then = Box<dyn FnOnce(&mut App)>;
@@ -22,8 +27,23 @@ const QUIET: Duration = Duration::from_millis(300);
 #[derive(Default)]
 pub struct TabLookup {
     ready: Option<Key>,
-    job: Option<(Key, Job<()>)>,
+    running: Option<Running>,
+    /// Since when the whole project has to wait for the tabs.
+    waits: Option<Instant>,
     closing: Option<Closing>,
+}
+
+struct Running {
+    key: Key,
+    job: Job<()>,
+    cancel: Cancel,
+    since: Instant,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
 }
 
 /// A Done that waits.
@@ -41,44 +61,57 @@ struct Closing {
 }
 
 impl App {
-    /// Whether the whole project can be worked out now without a wait. If not, a worker is on it, and the window is drawn again when it
-    /// is done.
+    /// Whether the whole project can be worked out now without a wait. If not, a worker is on it, for [`LIMIT`] at most, and the window is
+    /// drawn again when it is done or that is over.
     pub fn tabs_looked_up(&mut self) -> bool {
-        let Some(edit) = self.canvas.part_edit.as_deref() else {
-            self.canvas.tab_lookup.job = None;
+        let lookup = &mut self.canvas.tab_lookup;
+        let edit = self.canvas.part_edit.as_deref();
+        let Some(edit) = edit.filter(|e| e.asks(&self.doc)) else {
+            (lookup.running, lookup.waits) = (None, None);
             return true;
         };
-        if !even_tabs::asks(edit.project().data(), self.doc.data()) {
+        let key = (edit.opened(), even_tabs::asked(self.doc.data()));
+        if lookup.ready.as_ref() == Some(&key) {
+            lookup.waits = None;
             return true;
         }
-        let now =
-            |(ver, tools): &Key| *ver == self.doc.edit_ver() && *tools == self.doc.data().tools;
-        let lookup = &mut self.canvas.tab_lookup;
-        if lookup.ready.as_ref().is_some_and(now) {
-            return true;
-        }
-        if let Some((key, job)) = lookup.job.take() {
-            match job.poll() {
-                Poll::Running => {
-                    lookup.job = Some((key, job));
-                    return false;
-                }
-                // without its worker the window does it
-                Poll::Ready(()) | Poll::Lost => {
-                    let current = now(&key);
-                    lookup.ready = Some(key);
-                    if current {
-                        return true;
-                    }
-                }
+        lookup.waits.get_or_insert_with(Instant::now);
+        // one for what the group was before is of no use
+        let running = lookup.running.take().filter(|r| r.key == key);
+        let running = running.unwrap_or_else(|| {
+            let session = self.doc.session(self.doc.data().clone());
+            let (edit, cancel) = (edit.copy(), Cancel::new());
+            let stop = cancel.clone();
+            let work = move || drop(edit.job(&session, Tabs::Find(&stop)));
+            Running {
+                key,
+                job: Job::spawn(&self.ctx, "group tabs", work),
+                cancel,
+                since: Instant::now(),
             }
+        });
+        let left = LIMIT.saturating_sub(running.since.elapsed());
+        match running.job.poll() {
+            Poll::Running if !left.is_zero() => {
+                self.ctx.request_repaint_after(left);
+                lookup.running = Some(running);
+                return false;
+            }
+            Poll::Ready(()) => {}
+            // too long, or its worker is gone: never here, but without it, which Done tells of
+            Poll::Running | Poll::Lost => drop(edit.job(&self.doc, Tabs::GiveUp)),
         }
-        let key = (self.doc.edit_ver(), self.doc.data().tools.clone());
-        let session = self.doc.session(self.doc.data().clone());
-        let edit = edit.copy();
-        let work = move || drop(edit.whole_job(&session));
-        lookup.job = Some((key, Job::spawn(&self.ctx, "group tabs", work)));
-        false
+        lookup.ready = Some(running.key.clone());
+        lookup.waits = None;
+        true
+    }
+
+    /// Whether a copy for recovery has to wait for the tabs. Not longer than [`LIMIT`], however often the lookup starts anew: it then
+    /// has those that are not known yet spread along the outlines.
+    pub(super) fn recovery_waits(&mut self) -> bool {
+        let known = self.tabs_looked_up();
+        let waits = self.canvas.tab_lookup.waits;
+        !known && waits.is_some_and(|t| t.elapsed() < LIMIT)
     }
 
     /// Closes the open group as soon as its tabs are looked up.

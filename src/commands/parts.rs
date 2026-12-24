@@ -11,8 +11,10 @@ use crate::document::Document;
 use crate::i18n::{tr, tr_f, tr_nf};
 use crate::model::ProjectData;
 use crate::parts;
+use crate::parts::even_tabs::Tabs;
 use crate::parts::same::{same_cut, Differs};
 use crate::shapes::linked;
+use crate::toolpath::Cancel;
 
 /// Make Part: the selection becomes a Part with one instance in its place, which is returned. Nothing happens, and the follow note
 /// says why, when `why::make_part` has a reason. When a live array ended for it, the follow note says so.
@@ -161,33 +163,23 @@ pub fn commit_session(
     name: &str,
     sub: &ProjectData,
 ) -> Result<Outcome<bool>, EditError> {
-    write_back(doc, instance, name, sub, true)
+    commit_session_with(doc, instance, name, sub, Tabs::Find(&Cancel::never()))
 }
 
-/// [`commit_session`] for a look at the project that does not ask for the tabs outside the group: an operation that places its tabs
-/// by hand since the group was opened has none there. Never for a program or a file; [`parts::even_tabs::asks`] says when it differs.
-pub fn commit_session_without_tabs(
+/// [`commit_session`] with a choice about the tabs outside the group; [`parts::even_tabs::asks`] says when it makes a difference.
+pub fn commit_session_with(
     doc: &mut Document,
     instance: ObjectId,
     name: &str,
     sub: &ProjectData,
-) -> Result<Outcome<bool>, EditError> {
-    write_back(doc, instance, name, sub, false)
-}
-
-fn write_back(
-    doc: &mut Document,
-    instance: ObjectId,
-    name: &str,
-    sub: &ProjectData,
-    tabs: bool,
+    tabs: Tabs,
 ) -> Result<Outcome<bool>, EditError> {
     let label = tr_f("Edit group {name}", &[("name", &name)]);
     let opened = parts::edit_session(doc.data(), instance);
     let before: Vec<ObjectId> = doc.data().parts.iter().map(|p| p.id).collect();
-    let at = parts::instance(doc.data(), instance).filter(|_| tabs);
+    let at = parts::instance(doc.data(), instance);
     let switched: Vec<_> = (at.into_iter())
-        .flat_map(|i| parts::even_tabs::switched(doc.data(), i, sub))
+        .flat_map(|i| parts::even_tabs::switched(doc.data(), i, sub, tabs))
         .collect();
     let moved: HashSet<ObjectId> = (switched.iter())
         .flat_map(|(_, tabs)| tabs.moved.clone())

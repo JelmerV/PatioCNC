@@ -296,6 +296,40 @@ fn tabs_that_cannot_be_looked_up_are_told_of() {
     assert_eq!(tabs.len(), 3 * doc.data().loops.len());
 }
 
+/// A lookup that is stopped is not remembered, so the next one finds the tabs. One given up on is: what it still finds comes too late.
+#[test]
+fn a_stopped_lookup_is_forgotten_and_one_given_up_on_stays() {
+    use patiocnc_core::parts::even_tabs::Tabs;
+    use patiocnc_core::toolpath::Cancel;
+    let mut doc = tabbed(OpKind::Outside, false);
+    let at = group(&mut doc, &ids(&[1, 3]));
+    let mut session = doc.session(parts::edit_session(doc.data(), at).unwrap());
+    by_hand(&mut session);
+    let sub = session.data().clone();
+    let done = |tabs: Tabs| {
+        let mut project = doc.session(doc.data().clone());
+        part_commands::commit_session_with(&mut project, at, "G", &sub, tabs).unwrap();
+        let note = project.take_follow_note().unwrap_or_default();
+        note.contains("could not be worked out")
+    };
+    for checks in [0, 1, 5, 20] {
+        assert!(done(Tabs::Find(&Cancel::after_checks(checks))), "{checks}");
+    }
+    assert!(done(Tabs::Known));
+    assert!(!done(Tabs::Find(&Cancel::never())));
+    assert!(!done(Tabs::GiveUp), "found before");
+
+    let mut other = session.data().clone();
+    other.ops[0].p.tab_w = Some(2.0);
+    let done = |tabs: Tabs| {
+        let mut project = doc.session(doc.data().clone());
+        part_commands::commit_session_with(&mut project, at, "G", &other, tabs).unwrap();
+        project.take_follow_note().is_some()
+    };
+    assert!(done(Tabs::GiveUp));
+    assert!(done(Tabs::Find(&Cancel::never())));
+}
+
 /// How long Done takes the first time after the switch, which is when the tabs outside the group are looked up, and after that.
 #[test]
 #[ignore = "measurement: run with --profile fast --ignored --nocapture"]

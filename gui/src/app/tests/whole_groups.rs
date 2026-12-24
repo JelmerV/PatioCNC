@@ -148,7 +148,7 @@ fn shapes_of_a_group_are_not_left_behind_by_a_move() {
 /// What an edit of the drawing changes: the loose outlines, and where the groups are and what they hold.
 type Drawn = (Vec<Vec<i64>>, Vec<[f64; 3]>, Vec<Vec<i64>>);
 fn drawn(d: &ProjectData) -> Drawn {
-    let outline = |l: &patiocnc_core::model::LoopData| l.pts.iter().map(|&v| v as i64).collect();
+    let outline = |l: &patiocnc_core::model::LoopData| l.pts.to_vec();
     let parts = d.parts.iter().flat_map(|p| &p.loops);
     (
         d.loops.iter().map(outline).collect(),

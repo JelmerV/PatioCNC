@@ -278,7 +278,7 @@ fn drawing(deep: bool) -> (ProjectData, [ObjectId; 2], ObjectId, ObjectId) {
         .iter()
         .map(|&c| {
             let mut l = LoopData::default();
-            let circle = patiocnc_core::curve::Contour::circle_of(c.into(), 8.0).unwrap();
+            let circle = patiocnc_core::curve::Contour::circle_of(c, 8.0).unwrap();
             l.set_native(circle, None).unwrap();
             l
         })

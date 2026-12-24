@@ -752,7 +752,7 @@ impl App {
         match r {
             Ok(o) => self.command(Ok(o)),
             Err(Refused::Why(why)) => {
-                self.say(crate::app::Level::Warning, why);
+                self.blocked(&why);
                 None
             }
             Err(Refused::Edit(e)) => self.command(Err(e)),

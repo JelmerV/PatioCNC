@@ -59,9 +59,9 @@ fn refuses(a: &mut App, reason: &str) {
         assert_eq!((action(id).why)(a).as_deref(), Some(reason), "{id:?}");
         a.run_action(&ctx, id);
     }
-    a.ui.note = None;
+    a.ui.error = None;
     a.nudge(5.0, 0.0);
-    assert_eq!(a.ui.note.as_deref(), Some(reason), "the arrows say why");
+    assert_eq!(a.ui.error.as_deref(), Some(reason), "the arrows say why");
     a.mirror_selection(true);
     a.rotate_selection_by(90.0);
     a.start_rotate();
@@ -130,7 +130,7 @@ fn a_group_locked_by_its_row_does_not_open() {
     assert_eq!(why_not.as_deref(), Some(tr(why::LOCKED)));
     a.enter_part_edit(inst);
     assert!(!a.part_editing());
-    assert_eq!(a.ui.note.as_deref(), Some(tr(why::LOCKED)));
+    assert_eq!(a.ui.error.as_deref(), Some(tr(why::LOCKED)));
 }
 
 /// In Operations a box takes the shapes of a group, not the group: moving the rest without them would pull the drawing apart.
@@ -248,9 +248,9 @@ fn copies_exports_and_deletes_of_a_shape_of_a_group_say_why_not() {
         );
     }
     for delete in [App::request_delete, App::delete_selection] {
-        a.ui.note = None;
+        a.ui.error = None;
         delete(&mut a);
-        let note = a.ui.note.clone().expect("a note");
+        let note = a.ui.error.clone().expect("a note");
         assert!(note.contains("deleted in the part editor"), "{note}");
         assert_eq!(a.doc.data(), &before);
     }

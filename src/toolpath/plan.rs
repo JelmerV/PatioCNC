@@ -2,7 +2,7 @@
 //! fixed dressup slots (`dressup::*`). The order of the cuts is `runs`.
 use super::dressup::{
     self, corner_relief, entry as d_entry, lead as d_lead, tabs as d_tabs, CornerRelief,
-    DepthEntry, DressupSettings, Role,
+    DepthEntry, DressupSettings, Loops, Role,
 };
 use super::geom::{clean_paths, narrowest_width, nearest_on_ring, off_lean, path_f, LEAN_TOL, S};
 use super::note::{Note, NoteCode, Unit};
@@ -11,24 +11,107 @@ use super::{num, to_fixed, tool_label};
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::*;
+use crate::modes::CutDir;
 use crate::opkind::{OpKind, Setting};
 use crate::role::ToolRole;
 
 /// One contour to be cut, tagged with its geometric [`Role`], optional cached tab intervals,
-/// and the effective cutter radius (`relief_r > 0`) when this job cuts a wall to size with corner relief.
+/// and how far it is from the wall when it cuts corner reliefs.
 #[derive(Clone)]
 pub(super) struct Job {
     pub(super) p: Path,
     pub(super) closed: bool,
     pub(super) role: Role,
     pub(super) iv: Option<Option<Vec<[f64; 2]>>>,
-    pub(super) relief_r: f64,
+    pub(super) relief: Option<corner_relief::Relief>,
 }
 
 impl Job {
     pub(super) fn is_guard(&self) -> bool {
         !matches!(self.role, Role::PocketRing { gen, .. } if gen > 0)
     }
+
+    /// Whether the path is cut backwards, for an operation whose walls are (`rev`, [`reversed`]). The rings inside a pocket's
+    /// first go the other way round than its wall: the ring before them took the material on their outside, so all they cut is
+    /// on their inside. The ring of trochoidal loops goes that way too: the loops step on along the side away from the wall.
+    pub(super) fn rev(&self, rev: bool) -> bool {
+        rev != matches!(self.role, Role::PocketRing { gen, skin: false, .. } if gen > 0)
+    }
+}
+
+/// Whether a closed contour is cut backwards. Contours are kept with their area on the left (outlines counter-clockwise, holes
+/// clockwise); `inside`: the material the tool cuts, or in a full slot the wall that has to come out clean, is in that area. With
+/// the spindle turning clockwise (M3), climb milling has the material on the right of the tool, conventional milling on the left.
+/// This is the only place that says so: every strategy that goes round a contour asks it.
+pub(super) fn reversed(dir: CutDir, inside: bool) -> bool {
+    inside == (dir != CutDir::Conventional)
+}
+
+/// Whether `q` (mm) lies inside the closed outline `p`; `None` on the outline itself, within a hundredth of a millimetre.
+fn side_of(p: &Path, q: [f64; 2]) -> Option<bool> {
+    let at = |v: &clip::Pt| [v[0] as f64 / S - q[0], v[1] as f64 / S - q[1]];
+    let mut inside = false;
+    let mut a = at(p.last()?);
+    for v in p {
+        let b = at(v);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l2 = dx * dx + dy * dy;
+        let t = if l2 > 0.0 {
+            (-(a[0] * dx + a[1] * dy) / l2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if (a[0] + t * dx).hypot(a[1] + t * dy) < 0.01 {
+            return None;
+        }
+        inside ^= (a[1] > 0.0) != (b[1] > 0.0) && a[0] - a[1] * dx / dy > 0.0;
+        a = b;
+    }
+    Some(inside)
+}
+
+/// Closed outlines as they were drawn, turned round where that is needed to have the area on their left: every other one of those that
+/// lie in each other is a hole. A turned outline keeps its first point.
+fn area_on_the_left(closed: &[Path], cancel: &Cancel) -> Result<Vec<Path>, GenError> {
+    let sized: Vec<([i64; 4], f64)> = (closed.iter())
+        .map(|p| {
+            let ends = |a: usize| {
+                p.iter()
+                    .fold((i64::MAX, i64::MIN), |(l, h), q| (l.min(q[a]), h.max(q[a])))
+            };
+            let ((x0, x1), (y0, y1)) = (ends(0), ends(1));
+            ([x0, y0, x1, y1], clip::area(p).abs())
+        })
+        .collect();
+    let mut out = Vec::with_capacity(closed.len());
+    for (i, p) in closed.iter().enumerate() {
+        cancel.check()?;
+        let mut p = p.clone();
+        let (b, size) = sized[i];
+        // its points, then the middles of its edges: the first that is not on the other outline tells
+        let middle =
+            |(a, b): (&clip::Pt, &clip::Pt)| [0, 1].map(|k| (a[k] + b[k]) as f64 / 2.0 / S);
+        let first = &closed[i];
+        let points = first.iter().map(|q| q.map(|v| v as f64 / S));
+        let points = points.chain(first.iter().zip(first.iter().cycle().skip(1)).map(middle));
+        let holds = |j: &usize| {
+            let (o, larger) = sized[*j];
+            larger > size
+                && o[0] <= b[0]
+                && o[1] <= b[1]
+                && o[2] >= b[2]
+                && o[3] >= b[3]
+                && (points.clone())
+                    .find_map(|q| side_of(&closed[*j], q))
+                    .unwrap_or(false)
+        };
+        let hole = (0..closed.len()).filter(holds).count() % 2 == 1;
+        if p.len() > 2 && (clip::area(&p) < 0.0) != hole {
+            p[1..].reverse();
+        }
+        out.push(p);
+    }
+    Ok(out)
 }
 
 /// The most rings a pocket is cleared with, from the wall to its middle. An area that needs more is refused, never left half cut.
@@ -68,6 +151,7 @@ pub(super) struct OpCtx {
     pub(super) plunge: f64,
     pub(super) feed: f64,
     pub(super) ramp: bool,
+    /// Whether the walls are cut backwards ([`reversed`]); the rings that clear a pocket: [`Job::rev`].
     pub(super) rev: bool,
     /// Helical entry: the circle's diameter (% of the tool) and the steepest angle (degrees).
     pub(super) helix: Option<(f64, f64)>,
@@ -84,8 +168,8 @@ pub(super) struct OpCtx {
     pub(super) lead: f64,
     /// Feed in tight corners, as a fraction of the normal feed (0 = no slowing).
     pub(super) slow: f64,
-    /// Trochoidal clearing: loop radius and how far each loop moves on, mm.
-    pub(super) troch: Option<(f64, f64)>,
+    /// Trochoidal clearing: how the loops go.
+    pub(super) troch: Option<Loops>,
     /// Corner relief style (dogbone or T-bone) on wall cuts; `None` = round.
     pub(super) corners: Option<CornerRelief>,
     /// The kernel share of the job accuracy (mm) when the operation cuts native shapes (CV3c): a wall's offset joins and
@@ -115,6 +199,46 @@ impl OpCtx {
     }
 }
 
+/// With a stepover of more than half the tool, a ring and the `next` one inside it leave something standing between them: in the
+/// middle, where no further ring fits, and in sharp corners. The tool goes once round each such place, as rings of generation `gen`.
+/// `wall`: how far the first ring stays off the walls. Where that is less than the tool's radius (the upper passes of a cone, a shallow
+/// ball) the floor is not flat between any two rings, and nothing is added.
+fn between_rings(
+    c: &OpCtx,
+    jb: &mut Vec<Job>,
+    ring: &[Path],
+    next: &[Path],
+    wall: f64,
+    gen: usize,
+) {
+    let r = c.dia / 2.0 * S;
+    if c.dia * c.so / 100.0 * S <= r || wall < 0.999 * r {
+        return;
+    }
+    let left = clip::boolean(
+        clip::BoolKind::Difference,
+        &off_lean(ring, -r),
+        &off_lean(next, r),
+    );
+    // slivers of no more than 0.1 mm are the ridges any pocket's rings leave
+    let speck = 0.05 * S;
+    let left = off_lean(&off_lean(&left, -speck), speck);
+    for p in clean_paths(&left) {
+        jb.push(Job {
+            p,
+            closed: true,
+            role: Role::PocketRing {
+                gen,
+                entry: false,
+                skin: false,
+                loops: false,
+            },
+            iv: None,
+            relief: None,
+        });
+    }
+}
+
 pub(super) fn mk_jobs_cancel(
     c: &OpCtx,
     region: &[Path],
@@ -127,13 +251,13 @@ pub(super) fn mk_jobs_cancel(
     let r = rm * S;
     match c.kind {
         OpKind::Online => {
-            for p in closed {
+            for p in area_on_the_left(closed, cancel)? {
                 jb.push(Job {
-                    p: p.clone(),
+                    p,
                     closed: true,
                     role: Role::Line,
                     iv: None,
-                    relief_r: 0.0,
+                    relief: None,
                 });
             }
             for p in open {
@@ -142,7 +266,7 @@ pub(super) fn mk_jobs_cancel(
                     closed: false,
                     role: Role::Line,
                     iv: None,
-                    relief_r: 0.0,
+                    relief: None,
                 });
             }
         }
@@ -150,10 +274,11 @@ pub(super) fn mk_jobs_cancel(
             let st2 = c.dia * c.so / 100.0 * S;
             let kern = super::geom::Kernel::of(c.kern);
             let mut cur = kern.off_raw(region, -r);
-            // trochoidal: the ring along the wall is where the tool is buried in the full width of the slot, so that ring is cut as loops (moved in
+            let mut gen = 0usize;
+            // trochoidal and adaptive: the ring along the wall is where the tool is buried in the full width of the slot, so that ring is cut as loops (moved in
             // by the loop radius so the loops just reach the wall); the rings inside it are plain, as they only take a light stepover. A plain ring
             // along the wall goes last, for the scallops the loops leave and the corners. A pocket too narrow for the loops is cut with plain rings.
-            if let Some((rl, _)) = c.troch {
+            if let Some(Loops { r: rl, .. }) = c.troch {
                 // the loops reach the wall, so their ring takes the kernel's joins and thinning too (two offsets in a row: in the worst
                 // case a little over the kernel share, within the job accuracy)
                 let first = kern.off_raw(&clip::thin(&cur, LEAN_TOL), -rl * S);
@@ -169,7 +294,7 @@ pub(super) fn mk_jobs_cancel(
                                 loops: false,
                             },
                             iv: None,
-                            relief_r: 0.0,
+                            relief: None,
                         });
                     }
                     for p in kern.clean(&first) {
@@ -183,42 +308,15 @@ pub(super) fn mk_jobs_cancel(
                                 loops: true,
                             },
                             iv: None,
-                            relief_r: 0.0,
+                            relief: None,
                         });
                     }
-                    // like the plain rings below, each ring is offset from the thinned one before (`off_lean`)
-                    let mut ring = off_lean(&first, -st2);
-                    let mut gen = 2usize;
-                    while !ring.is_empty() {
-                        cancel.check()?;
-                        let q = clean_paths(&ring);
-                        if q.is_empty() {
-                            break;
-                        }
-                        if gen == MAX_RINGS {
-                            return Err(c.tool.too_many_rings());
-                        }
-                        for p in q {
-                            jb.push(Job {
-                                p,
-                                closed: true,
-                                role: Role::PocketRing {
-                                    gen,
-                                    entry: false,
-                                    skin: false,
-                                    loops: false,
-                                },
-                                iv: None,
-                                relief_r: 0.0,
-                            });
-                        }
-                        gen += 1;
-                        ring = off_lean(&ring, -st2);
-                    }
-                    return Ok(jb);
+                    // the loops clear their radius on either side of the path; the light rings of adaptive clearing go on from there
+                    let inside = if c.adapt { rl * S + st2 } else { st2 };
+                    cur = off_lean(&first, -inside);
+                    gen = 2;
                 }
             }
-            let mut gen = 0usize;
             while !cur.is_empty() {
                 cancel.check()?;
                 // adaptive: the rings inside the first round their corners (out, then back in, with round joins on the way in), so the tool
@@ -263,13 +361,15 @@ pub(super) fn mk_jobs_cancel(
                             loops: false,
                         },
                         iv: None,
-                        relief_r: 0.0,
+                        relief: None,
                     });
                 }
                 // each ring is offset from the one before, thinned first: unthinned, the points pile up ring after ring and the
                 // offsets slow down (`off_lean`)
-                cur = off_lean(&cur, -st2);
+                let next = off_lean(&cur, -st2);
                 gen += 1;
+                between_rings(c, &mut jb, &cur, &next, r, gen);
+                cur = next;
             }
         }
         _ => {
@@ -299,7 +399,7 @@ pub(super) fn mk_jobs_cancel(
                     closed: true,
                     role: Role::Profile { inside },
                     iv: None,
-                    relief_r: 0.0,
+                    relief: None,
                 });
             }
         }
@@ -362,9 +462,11 @@ pub(super) fn descent_feed(feed: f64, plunge: f64, len: f64, drop: f64) -> f64 {
 }
 
 /// Manual tabs: put each tab on the closest closed toolpath and turn it into a length interval along that path.
+/// `off`: how much further (mm) the path of each of `jobs` keeps from its own wall, on which the tabs are placed, than a path to size.
 pub(super) fn assign_manual_tabs(
     c: &OpCtx,
     jobs: &mut [Job],
+    off: impl Fn(usize) -> f64,
     tabs: &[[f64; 2]],
     notes: &mut Vec<super::note::Note>,
     pre: &str,
@@ -380,6 +482,7 @@ pub(super) fn assign_manual_tabs(
         pre,
         |j| &j.p,
         |j| j.closed,
+        off,
         |j, iv| j.iv = Some(iv),
     );
 }
@@ -387,9 +490,17 @@ pub(super) fn assign_manual_tabs(
 /// With a finishing pass, the tabs are placed on its to-size paths (the outline of the part) and the depth passes put theirs where those are.
 /// Spaced along each path of its own, from a start of its own, the finishing pass's tabs could fall between those of the depth passes and
 /// cut through every one they left, while the depth passes had already cut through its own; and a depth-pass path (offset by the stock
-/// left on the walls) can be too short for a tab where the to-size path holds one. A depth-pass path no tab is near gets none. Runs before
-/// the depth passes; manual tabs are already in place on both.
-pub(super) fn tabs_on_size(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], fin: &mut [Job]) {
+/// left on the walls) can be too short for a tab where the to-size path holds one. A depth-pass path no tab is near gets none. The first
+/// `sized` of the depth passes' `jobs` cut to size themselves (narrow parts, no finishing pass goes there) and get tabs of their own. Runs
+/// before the depth passes; manual tabs are already in place on both.
+pub(super) fn tabs_on_size(
+    b: &mut PathBuilder,
+    c: &OpCtx,
+    region: &[Path],
+    jobs: &mut [Job],
+    sized: usize,
+    fin: &mut [Job],
+) {
     if !c.tabs_on || fin.is_empty() {
         return;
     }
@@ -402,12 +513,17 @@ pub(super) fn tabs_on_size(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], fin
         }
         placed = true;
         let pts = path_f(&j.p, c.rev, j.closed);
-        d_tabs::resolve_intervals(b, &s, &mut j.iv, &pts);
+        d_tabs::resolve_intervals(b, &s, &mut j.iv, &pts, region);
     }
     if !placed {
         return;
     }
     let mids: Vec<[f64; 2]> = b.marks[first..].iter().map(|m| m.mid).collect();
+    let (sized, jobs) = jobs.split_at_mut(sized.min(jobs.len()));
+    for j in sized.iter_mut().filter(|j| j.iv.is_none() && j.closed) {
+        let pts = path_f(&j.p, c.rev, j.closed);
+        d_tabs::resolve_intervals(b, &s, &mut j.iv, &pts, region);
+    }
     // the depth passes run at most 2 mm (the stock left on the walls) outside the finishing pass
     d_tabs::assign_manual(
         c.dia,
@@ -420,6 +536,7 @@ pub(super) fn tabs_on_size(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], fin
         "",
         |j| &j.p,
         |j| j.closed,
+        |_| 0.0,
         |j, iv| {
             if j.iv.is_none() && j.closed {
                 j.iv = Some(iv);
@@ -433,9 +550,9 @@ pub(super) fn start_points(shapes: &[super::input::Contour]) -> Vec<[f64; 2]> {
     shapes.iter().filter_map(|l| l.start_point()).collect()
 }
 
-/// Each closed profile ring nearest to a start point (within `reach` mm of it) begins at the point of its path nearest to that start, in the
-/// direction it is cut (`rev`: the path is cut backwards, so the start goes last). A ring keeps the start nearest to it.
-pub(super) fn apply_starts(jobs: &mut [Job], starts: &[[f64; 2]], reach: f64, rev: bool) {
+/// Each closed profile ring nearest to a start point (within `reach` mm of it) begins at the point of its path nearest to that start. A ring keeps
+/// the start nearest to it.
+pub(super) fn apply_starts(jobs: &mut [Job], starts: &[[f64; 2]], reach: f64) {
     if starts.is_empty() {
         return;
     }
@@ -460,13 +577,13 @@ pub(super) fn apply_starts(jobs: &mut [Job], starts: &[[f64; 2]], reach: f64, re
     for (job, b) in jobs.iter_mut().zip(best) {
         let Some((s, _)) = b else { continue };
         let (q, seg, _) = nearest_on_ring(&path_f(&job.p, false, true), s);
-        job.p = path_from(&job.p, seg, q, rev);
+        job.p = path_from(&job.p, seg, q);
     }
 }
 
 /// A closed path (no repeated last point) made to begin at `q`, a point on its edge `seg` (from point `seg` to the next): `q` is put in as
-/// a point unless it is one already. With `rev` the path is cut backwards from its last point, so `q` goes last instead.
-fn path_from(p: &Path, seg: usize, q: [f64; 2], rev: bool) -> Path {
+/// a point unless it is one already.
+fn path_from(p: &Path, seg: usize, q: [f64; 2]) -> Path {
     let n = p.len();
     let qi = [(q[0] * S).round() as i64, (q[1] * S).round() as i64];
     let near = |a: clip::Pt| (a[0] - qi[0]).abs() <= 1 && (a[1] - qi[1]).abs() <= 1;
@@ -482,9 +599,6 @@ fn path_from(p: &Path, seg: usize, q: [f64; 2], rev: bool) -> Path {
         for k in 1..=n {
             v.push(p[(a + k) % n]);
         }
-    }
-    if rev {
-        v.rotate_left(1);
     }
     v
 }
@@ -504,7 +618,7 @@ pub(super) fn cut(
     cleared: Option<f64>,
 ) {
     let s = c.dressups();
-    let mut pts = path_f(&job.p, c.rev, job.closed);
+    let mut pts = path_f(&job.p, job.rev(c.rev), job.closed);
     // tab intervals given before the cut (manual tabs, the finishing pass's) are measured from the path's first point
     let given = matches!(job.iv, Some(Some(_))).then(|| pts.clone());
     let slots = dressup::choose_cut(job.role, job.closed, pts.len(), zl.len(), b.link_ok, &s);
@@ -546,12 +660,12 @@ pub(super) fn cut(
         }
     }
 
-    // Corner relief targets aligned to the finalized `pts` (only on wall-to-size jobs with `relief_r > 0`).
+    // Corner relief targets aligned to the finalized `pts` (only on jobs with a `relief`).
     let reliefs =
         if let (Some(style), Some(cut_inside)) = (s.corners, corner_relief::cut_side(job.role)) {
-            if job.closed && job.relief_r > 1e-6 && !region.is_empty() {
+            if let (true, Some(relief), false) = (job.closed, &job.relief, region.is_empty()) {
                 let dc = corner_relief::find_design_corners(region, cut_inside);
-                corner_relief::match_reliefs(&pts, &dc, job.relief_r, style)
+                corner_relief::match_reliefs(&pts, &dc, relief, style)
             } else {
                 Vec::new()
             }
@@ -559,7 +673,14 @@ pub(super) fn cut(
             Vec::new()
         };
 
-    let mut pz = cleared.unwrap_or_else(|| d_entry::initial_prev_z(job.role, s.ramp, zl, &c.zs));
+    let mut pz = cleared.unwrap_or_else(|| {
+        d_entry::initial_prev_z(
+            job.role,
+            s.ramp || dressup::spirals(job.role, &s),
+            zl,
+            &c.zs,
+        )
+    });
     if !linked {
         let start = lead.as_ref().map(|l| l.s).unwrap_or(pts[0]);
         d_entry::emit_approach(b, &s, start, pz, cleared);
@@ -578,7 +699,7 @@ pub(super) fn cut(
                 .map(|i| i + 1)
                 .unwrap_or(0) as u32;
         let tiv = if dressup::tabs_due(job.role, job.closed, z, &s) {
-            d_tabs::resolve_intervals(b, &s, &mut iv, &pts)
+            d_tabs::resolve_intervals(b, &s, &mut iv, &pts, region)
         } else {
             None
         };
@@ -612,6 +733,13 @@ pub(super) fn cut(
                     d_entry::emit_helix(b, &s, h, ang, pts[0], pz, z);
                     dressup::emit_body(b, &s, job.role, &pts, z, &reliefs);
                 }
+            }
+            // down round the first of the loops: a ramp round the ring would bury the tool in the full width of the slot
+            DepthEntry::Ramp { .. } if matches!(job.role, Role::PocketRing { loops: true, .. }) => {
+                if let Some(l) = s.troch {
+                    d_entry::emit_loop_entry(b, &s, &pts, l, pz, z);
+                }
+                dressup::emit_body(b, &s, job.role, &pts, z, &reliefs);
             }
             DepthEntry::Ramp { level_lap } => {
                 d_entry::emit_ramp(b, &s, &pts, pz, z, &reliefs);

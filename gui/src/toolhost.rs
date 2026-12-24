@@ -13,6 +13,9 @@
 //! Fit joints uses all three of its own kind: [`lead`] puts what it found after the window's first line, [`extras`] lists the
 //! joints one by one, and [`reopen`] edits a fitted set (`commands::fit_joints::edit_fit_set`). A fourth, [`fresh`], starts
 //! its choices for single joints again when the window meets another selection.
+//!
+//! A tool that finds a better plan the longer it looks (Nest) is planned in the background while its window is open ([`search`]).
+mod search;
 use crate::app::{App, Level};
 use crate::widgets::Tip;
 use eframe::egui;
@@ -34,6 +37,9 @@ pub struct ToolHost {
     pub open: Option<ToolId>,
     values: Vec<(ToolId, Values)>,
     plan: Option<ToolPlan>,
+    /// The search for a better plan, and the round of an earlier one that has not ended yet.
+    search: Option<search::Running>,
+    leaving: Option<crate::jobs::Job<search::Round>>,
     /// Where the palette button of the open tool is: Align's buttons hang under it.
     pub anchor: Option<egui::Rect>,
     /// What the open tool is editing ([`reopen`]): where the set is, and the person's own values to give back afterwards.
@@ -85,7 +91,7 @@ impl ToolHost {
         self.open = None;
         // On reopen, restore the applied radius even if the last preview was cancelled.
         self.readied.remove(&tools::corners::ID);
-        self.plan = None;
+        self.forget_plan();
     }
 
     /// Tool `id` no longer edits what it made: the person's own values come back.
@@ -108,6 +114,7 @@ impl ToolHost {
 
     /// Drops the kept plan: the document it was made on is no longer the one in the window.
     pub fn forget_plan(&mut self) {
+        self.end_search();
         self.plan = None;
     }
 }
@@ -311,6 +318,12 @@ impl App {
             Err(_) => return false,
         }
         let changed = self.doc.edit_ver() != ver;
+        if changed && self.tools.host.searching().is_some() {
+            self.tools.host.end_search();
+            let values = self.tool_values(t);
+            let key = self.tool_ctx(d).key(d.id, &values);
+            self.tools.host.search = Some(search::Running::applied(key));
+        }
         // a curve that became a polyline has points in place of its nodes, so their numbers changed as well
         if changed && (shape.is_some() || (curve && self.edited_curve().is_none())) {
             self.canvas.node_sel.clear();
@@ -395,6 +408,9 @@ impl App {
             self.canvas.ghost.clear_if(owner);
             return;
         }
+        if self.ghost_waits() {
+            return;
+        }
         let key = {
             use std::hash::{Hash, Hasher};
             let values = self.tool_values(t);
@@ -405,7 +421,7 @@ impl App {
             h.finish()
         };
         self.ghost_for(owner, key, |a| {
-            let p = a.shape_tool_plan(t)?;
+            let p = a.shown_plan(t)?;
             let (after, _) = p.preview(a.doc.data());
             Some((after, p.message()))
         });
@@ -519,6 +535,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         // the ghost would be a new box beside the drawing: OK makes the selected one again instead
         app.canvas.ghost.clear_if(owner);
     } else {
+        let ready = t.available(&app.tool_ctx(d)).is_ok();
+        app.follow_search(t, ready);
         app.shape_tool_preview(t);
     }
     let avail = t.available(&app.tool_ctx(d));
@@ -538,7 +556,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         Ok(()) if plans_on_apply_only(app, d) || edit.is_some() => None,
         // only what the plan warns of: a note that tells what the tool did is true after Apply, and goes to the banner then
         Ok(()) => app
-            .shape_tool_plan(t)
+            .shown_plan(t)
             .and_then(|p| p.warning().map(|m| (Level::Warning, m))),
     }
     .or_else(|| {
@@ -547,6 +565,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             .map(|m| (Level::Warning, m.clone()))
     });
     let ready = avail.is_ok();
+    let wait = app.tools.host.search_why();
     let (cancel, apply_tip) = match d.finish {
         Finish::Repeat => (
             tr("Close"),
@@ -587,14 +606,17 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     if let Some(f) = extras(d.id) {
                         f(ui, app);
                     }
+                    if ready {
+                        search::line(ui, &mut app.tools.host);
+                    }
                     if let Some((level, n)) = &note {
                         crate::msg::line(ui, *level, n);
                     }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui
-                            .add_enabled(ready, egui::Button::new(tr(d.apply)))
-                            .on_disabled_hover_text(tr(d.needs))
+                            .add_enabled(ready && wait.is_none(), egui::Button::new(tr(d.apply)))
+                            .on_disabled_hover_text(wait.unwrap_or(tr(d.needs)))
                             .on_hover_text(apply_tip)
                             .clicked()
                         {

@@ -3,7 +3,7 @@
 //! the preview equals the commit, and what the windows said is now the plan's notes.
 use patiocnc_core::commands::generate::{add_box, finger_joints};
 use patiocnc_core::commands::modify::{nest as nest_command, Placement};
-use patiocnc_core::commands::tools::commit;
+use patiocnc_core::commands::{parts, tools::commit};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{ObjectId, OperationId};
@@ -152,13 +152,8 @@ fn old_nest(
                 let mut part = patiocnc_core::nest::Part::default();
                 for (k, l) in ls.iter().enumerate() {
                     if !closed.contains(&k) {
-                        let b = shapes::bbox(l).unwrap_or([0.0; 4]);
-                        part.outline.push(vec![
-                            [b[0], b[1]],
-                            [b[2], b[1]],
-                            [b[2], b[3]],
-                            [b[0], b[3]],
-                        ]);
+                        // changed since: a box around it, which did not turn with it
+                        part.outline.push(shapes::points(l));
                         continue;
                     }
                     let p0 = shapes::points(l)[0];
@@ -204,7 +199,17 @@ fn old_nest(
         } else {
             vec![0.0]
         };
-        let r = patiocnc_core::nest::nest_shapes(&parts, sheet, gap, &angles, &clamps);
+        let blocked: Vec<_> = clamps
+            .iter()
+            .map(|&c| patiocnc_core::nest::Part::from_box(c))
+            .collect();
+        let r = patiocnc_core::nest::pack(&patiocnc_core::nest::Problem {
+            parts: &parts,
+            sheet,
+            gap,
+            angles: &angles,
+            blocked: &blocked,
+        });
         (
             r.placed
                 .iter()
@@ -281,11 +286,135 @@ fn nest_equals_the_command_before_the_registry() {
             ],
         );
         let p = run(&mut new, &nest::NEST, &v);
-        same(&old, &new);
+        // the one difference: what did not fit goes beside the stock when a nested part takes its place
+        let mut aside = 0;
+        for (a, b) in old.data().loops.iter().zip(&new.data().loops) {
+            if a != b {
+                assert!(shapes::bbox(b).unwrap()[0] >= base.data.stock.w, "{b:?}");
+                aside += 1;
+            }
+        }
+        assert_eq!(old.selection(), new.selection());
+        assert_eq!(new.history().undo_len(), 1);
         assert_ne!(new.data().loops, base.data.loops, "the parts moved");
-        assert_eq!(said.is_some(), p.note_ids() == [nest::LEFT_OUT], "{said:?}");
+        assert_eq!(aside > 0, p.note_ids().contains(&nest::PUT_ASIDE));
+        assert_eq!(said.is_some(), !p.note_ids().is_empty(), "{said:?}");
         assert_eq!(new.history().undo_label(0), "Nest shapes");
     }
+}
+
+/// The boxes of the shapes of `d`, by id.
+fn boxes_of(d: &Document) -> Vec<(u64, [f64; 4])> {
+    let b = |l| shapes::bbox(l).unwrap();
+    d.data().loops.iter().map(|l| (l.id.get(), b(l))).collect()
+}
+
+/// Rectangles `[x0, y0, x1, y1]` on stock `w` by `h` by 6, ids from 1; an Inside (1) and an Outside (2) operation, 6 deep.
+fn plates(w: f64, h: f64, rects: &[[f64; 4]]) -> ProjectFile {
+    let mut f = nest_file();
+    let d = &mut f.data;
+    (d.stock.w, d.stock.h) = (w, h);
+    d.clamps.clear();
+    let mut outside = d.ops[0].clone();
+    outside.id = OperationId::from_wire(2).expect("non-zero");
+    outside.p.kind = OpKind::Outside;
+    d.ops.push(outside);
+    d.oid = 2;
+    d.loops = rects
+        .iter()
+        .zip(1..)
+        .map(|(r, id)| with_id(shapes::new_rect([r[0], r[1]], [r[2], r[3]], 0.0, None), id))
+        .collect();
+    patiocnc_core::ids::normalize(d);
+    f
+}
+
+#[test]
+fn nest_keeps_clear_of_what_is_not_selected_unless_told_not_to() {
+    // 1 lies in the lower left corner and is not selected
+    let file = plates(
+        100.0,
+        60.0,
+        &[[3.0, 3.0, 43.0, 43.0], [60.0, 30.0, 80.0, 45.0]],
+    );
+    for outlines in [true, false] {
+        let mut d = document(file.clone(), &[2]);
+        let v = [(nest::OUTLINES, flag(outlines))];
+        run(&mut d, &nest::NEST, &values(&nest::NEST, &v));
+        let b = boxes_of(&d);
+        assert_eq!(b[0].1, [3.0, 3.0, 43.0, 43.0], "what is not selected stays");
+        assert!(
+            b[1].1[0] >= 49.0 - 1e-6 && b[1].1[0] < 49.1,
+            "beside it, at the gap: {b:?}"
+        );
+        let mut d = document(file.clone(), &[2]);
+        let v = [(nest::OUTLINES, flag(outlines)), (nest::CLEAR, flag(false))];
+        run(&mut d, &nest::NEST, &values(&nest::NEST, &v));
+        assert_eq!(boxes_of(&d)[1].1[..2], [3.0, 3.0], "on top of it, as asked");
+    }
+}
+
+#[test]
+fn nest_puts_what_does_not_fit_aside_only_when_its_place_is_taken() {
+    // room for one of the two big ones: they lie on each other, so the other one goes beside the stock
+    let big = [5.0, 5.0, 85.0, 50.0];
+    let mut d = document(plates(100.0, 60.0, &[big, big]), &[1, 2]);
+    let p = run(&mut d, &nest::NEST, &values(&nest::NEST, &[]));
+    assert_eq!(p.note_ids(), [nest::PUT_ASIDE]);
+    let b = boxes_of(&d);
+    assert_eq!(b[0].1[..2], [3.0, 3.0]);
+    assert!(b[1].1[0] >= 100.0, "beside the stock: {b:?}");
+    // one that is out of the way already stays there
+    let far = [200.0, 5.0, 280.0, 50.0];
+    let mut d = document(plates(100.0, 60.0, &[big, far]), &[1, 2]);
+    let p = run(&mut d, &nest::NEST, &values(&nest::NEST, &[]));
+    assert_eq!(p.note_ids(), [nest::LEFT_OUT]);
+    assert_eq!(boxes_of(&d)[1].1, far);
+}
+
+#[test]
+fn nest_uses_a_hole_that_the_outside_profile_of_the_part_cuts() {
+    // a plate as large as the room there is, with a hole; both in one group
+    let rects = [
+        [3.0, 3.0, 97.0, 57.0],
+        [20.0, 10.0, 70.0, 50.0],
+        [200.0, 0.0, 220.0, 20.0],
+    ];
+    for (ops, fits) in [
+        ([2, 2], true),
+        ([2, 1], true),
+        ([2, 0], false),
+        ([0, 2], false),
+    ] {
+        let mut f = plates(100.0, 60.0, &rects);
+        for (l, op) in f.data.loops.iter_mut().zip(ops) {
+            l.ops = OperationId::from_wire(op).into_iter().collect();
+        }
+        let mut d = document(f, &[]);
+        let plate = [1, 2].map(ObjectId::from_wire).into();
+        let plate = parts::make_part(&mut d, &plate).unwrap().value.unwrap();
+        d.set_selection([plate, ObjectId::from_wire(3)].into());
+        run(&mut d, &nest::NEST, &values(&nest::NEST, &[]));
+        let placed = patiocnc_core::parts::placed_shapes(d.data(), |_| true);
+        let hole = placed.iter().find(|(_, l)| l.id.get() == 2).unwrap();
+        let (hole, small) = (shapes::bbox(&hole.1).unwrap(), boxes_of(&d)[0].1);
+        let inside = small[0] >= hole[0] + 6.0 - 1e-6
+            && small[1] >= hole[1] + 6.0 - 1e-6
+            && small[2] <= hole[2] - 6.0 + 1e-6
+            && small[3] <= hole[3] - 6.0 + 1e-6;
+        assert_eq!(inside, fits, "operations {ops:?}: {small:?} in {hole:?}");
+    }
+}
+
+#[test]
+fn nest_with_half_turns_keeps_the_grain() {
+    // upright strips that would only all fit lying down
+    let strip = [0.0, 0.0, 10.0, 50.0];
+    let mut d = document(plates(60.0, 60.0, &[strip; 5]), &[1, 2, 3, 4, 5]);
+    let v = values(&nest::NEST, &[(nest::STEP, choice(nest::STEP_180))]);
+    run(&mut d, &nest::NEST, &v);
+    let upright = |b: &[f64; 4]| (b[3] - b[1] - 50.0).abs() < 1e-6;
+    assert!(boxes_of(&d).iter().all(|(_, b)| upright(b)));
 }
 
 #[test]
@@ -674,4 +803,39 @@ fn every_layout_tool_is_registered() {
     for id in [nest::ID, fingers::ID, fit_joints::ID, boxes::ID] {
         assert!(find(id).is_some(), "{id:?}");
     }
+}
+
+#[test]
+fn nest_goes_on_from_its_plan_to_tighter_ones_that_apply_as_they_are() {
+    use patiocnc_core::tools::{ShapeTool, StopFlag, ToolContext};
+    let rects = [
+        [0.0, 0.0, 31.0, 17.0],
+        [0.0, 0.0, 23.0, 41.0],
+        [0.0, 0.0, 37.0, 11.0],
+        [0.0, 0.0, 19.0, 29.0],
+        [0.0, 0.0, 13.0, 43.0],
+    ];
+    let mut doc = document(plates(120.0, 90.0, &rects), &[1, 2, 3, 4, 5]);
+    let tool: &dyn ShapeTool = &nest::NEST;
+    let mut v = Values::defaults(tool.descriptor().fields);
+    let stop = StopFlag::default();
+    let ctx = ToolContext::of(&doc);
+    let mut search = tool.search(&ctx, &v, &stop).expect("by outlines");
+    assert_eq!(search.status(), None);
+    let mut plan = search.round().expect("the first round gives a plan");
+    assert_eq!(Ok(&plan), tool.plan(&ctx, &v).as_ref());
+    assert!(search.status().is_some());
+    for _ in 0..3 {
+        if let Some(better) = search.round() {
+            plan = better;
+        }
+    }
+    assert_eq!(plan, search.plan());
+    let (after, _) = plan.preview(doc.data());
+    patiocnc_core::commands::tools::commit(&mut doc, &plan).expect("current");
+    assert_eq!(doc.data().loops, after.loops);
+    // rows of boxes have one answer
+    v.set(nest::OUTLINES, FieldValue::Bool(false), &Default::default())
+        .unwrap();
+    assert!(tool.search(&ToolContext::of(&doc), &v, &stop).is_none());
 }

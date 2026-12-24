@@ -222,7 +222,7 @@ pub fn edits(ctx: &ToolContext, o: Options, simplify: Option<f64>) -> Planned {
         Some(tol) => cleanup::simplify(&mut base, &simplify_scope(d, &scope), tol.max(1e-4)),
         None => 0,
     };
-    let (res, removed, rep) = cleanup::clean(&base, Some(&scope), o);
+    let (res, removed, rep) = cleanup::clean_alike(&base, &d.cut_alike(&base), Some(&scope), o);
     let gone: BTreeSet<usize> = removed.iter().copied().collect();
     // the shapes that stay keep their order, so the k-th survivor is the k-th old shape not removed
     let survivors = (0..d.loops.len()).filter(|i| !gone.contains(i));
@@ -264,7 +264,7 @@ pub fn edits(ctx: &ToolContext, o: Options, simplify: Option<f64>) -> Planned {
 }
 
 /// What Clean up reports: "Joined 2 pieces, removed 1 duplicate." and the open contours left.
-fn cleaned_message(
+pub(crate) fn cleaned_message(
     joined: usize,
     closed: usize,
     duplicates: usize,

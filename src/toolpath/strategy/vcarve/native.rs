@@ -56,7 +56,11 @@ pub(in crate::toolpath::strategy) fn region(
     let mut closed = Vec::new();
     let mut margin = 0.0_f64;
     for s in shapes {
-        if s.is_point() || !s.closed() || s.pts().len() / 2 <= 2 || !seen.insert(s.pts()) {
+        if s.is_point()
+            || !s.closed()
+            || s.pts().len() / 2 <= 2
+            || !seen.insert(crate::outlines::key(s.pts()))
+        {
             continue;
         }
         let Some(c) = s.curve() else { return Ok(None) };

@@ -5,7 +5,7 @@ use crate::i18n::n_;
 use crate::ids::ObjectId;
 use crate::model::{LoopData, PartDef, PartInstance, ProjectData, ShapeGroup};
 use crate::nesting::{self, Defs};
-use crate::shapes::{self, linked, linked::Feature};
+use crate::shapes::{self, linked};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// A text that was set along its source as it is in `from` is so along the source in `to`, the same shapes placed somewhere else: the
@@ -243,28 +243,13 @@ fn break_refused(d: &ProjectData, top: &PartInstance, stale: &Stale) -> Option<&
         let there = on_drawing(d, &l.place, l.part, stale);
         there.lost.iter().any(|(_, inlay)| *inlay)
     };
-    let (mut turned, mut another) = (false, false);
-    for l in (levels.iter()).filter(|l| !l.place.skip && linked::has_inlay(l.part)) {
-        let on_grid = |v: f64| (v * shapes::S).fract() == 0.0;
-        let at = &l.place;
-        if at.mirror || at.rot_deg != 0.0 || !on_grid(at.x) || !on_grid(at.y) {
-            turned |= lost(l);
-        } else if skipped && !stale_inlay(l.part, stale) {
-            // one that is only moved, by whole steps of the grid, comes out as it is, when it was made for this copy
-            another |= lost(l);
-        }
-    }
-    if turned {
-        return Some(n_("The plug of a linked inlay is made as the mirror image of its pocket where that lies on the stock. Broken into shapes, this group would get another plug than it has now, because it is turned, mirrored or moved by part of 1/1000 mm. Turn, mirror or move it back first."));
-    }
-    another.then_some(n_("The plug of a linked inlay in this group is not cut now, and it lies where another copy of the group has it. Set this group to be cut first: that places the plug for it."))
-}
-
-/// Whether a linked inlay in `part` is out of date.
-fn stale_inlay(part: &PartDef, stale: &Stale) -> bool {
-    let ids = stale.get(&part.id);
-    let inlay = |g: &&ShapeGroup| matches!(g.linked, Some(Feature::InlayPlug { .. }));
-    (part.groups.iter().filter(inlay)).any(|g| ids.is_some_and(|s| s.contains(&g.id)))
+    let any_lost = (levels.iter())
+        .filter(|l| !l.place.skip && linked::has_inlay(l.part))
+        .any(lost);
+    any_lost.then_some(match skipped {
+        true => n_("The plug of a linked inlay in this group is not cut now, and it lies where another copy of the group has it. Set this group to be cut first: that places the plug for it."),
+        false => linked::INLAY,
+    })
 }
 
 /// The shapes and groups of a Part as an instance places them, before they get ids of their own.

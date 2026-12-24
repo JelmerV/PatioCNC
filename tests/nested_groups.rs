@@ -572,7 +572,8 @@ fn random_nested_projects_survive_edits_saving_and_undo() {
                     patiocnc_core::cut_order::record(d, order);
                 }
                 _ => {
-                    parts::delete_instances(d, &one);
+                    let gone = commands::delete_changes(d, &one);
+                    patiocnc_core::document::edit::apply(d, gone).unwrap();
                 }
             })
             .unwrap_or_else(|e| panic!("seed {seed}, {what}: {e}"));

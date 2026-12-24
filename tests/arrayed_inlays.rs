@@ -212,3 +212,63 @@ fn a_project_saved_with_such_an_inlay_opens_and_says_why_it_is_not_cut() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A command that does nothing says what is in the way in the document's follow note (G17), and makes no undo step.
+#[test]
+fn a_command_that_does_nothing_says_why() {
+    use patiocnc_core::commands::{arrays, parts as commands};
+    use patiocnc_core::document::Document;
+    use patiocnc_core::history::Scope;
+    use patiocnc_core::ids::ObjectId;
+    use patiocnc_core::model::GridArray;
+    use patiocnc_core::selection::Selection;
+    use patiocnc_core::shapes;
+
+    let mut f = shapes::blank_project();
+    f.data.loops = (0..3)
+        .map(|k| 40.0 * k as f64)
+        .map(|x| shapes::new_rect([x, 10.0], [x + 20.0, 30.0], 0.0, None))
+        .collect();
+    patiocnc_core::ids::normalize(&mut f.data);
+    let ids: Vec<ObjectId> = f.data.loops.iter().map(|l| l.id).collect();
+    shapes::add_inlay(&mut f.data, &[ids[0]].into());
+    let part = patiocnc_core::parts::make_part(&mut f.data, &[ids[1]].into(), "P").unwrap();
+    let held = f.data.parts[0].loops[0].id;
+    let mut doc = Document::new(f, String::new());
+    let start = doc.data().clone();
+    let grid = |cols| GridArray {
+        cols,
+        sx: 30.0,
+        ..GridArray::default()
+    };
+    let mut says = |what: &str, f: &dyn Fn(&mut Document)| {
+        f(&mut doc);
+        let note = doc.take_follow_note().unwrap_or_default();
+        assert!(note.contains(what), "{what}: {note:?}");
+        assert!(note.contains(" did nothing. "), "{note}");
+        assert!(*doc.data() == start && !doc.can_undo(Scope::All), "{what}");
+    };
+    let array = |doc: &mut Document, sel: Selection, flat| {
+        let made = arrays::create_for(doc, &sel, grid(3), flat).unwrap();
+        assert!(made.value.is_empty());
+    };
+    says("one plug for one pocket", &|d| {
+        array(d, [ids[0]].into(), false)
+    });
+    says("belongs to a part", &|d| array(d, [held].into(), true));
+    says("holds a part", &|d| {
+        arrays::copy_grid(d, &[part].into(), &grid(3)).unwrap();
+    });
+    says("holds a part", &|d| {
+        arrays::copy_steps(d, &[part].into(), &[], [0.0; 2], [0.0; 2]).unwrap();
+    });
+    says("cannot hold another part", &|d| {
+        commands::make_part(d, &[part].into()).unwrap();
+    });
+    says("Select a placed part", &|d| {
+        commands::make_unique(d, &[ids[2]].into()).unwrap();
+    });
+    says("Select a placed part", &|d| {
+        commands::break_into_shapes(d, &[ids[2]].into()).unwrap();
+    });
+}

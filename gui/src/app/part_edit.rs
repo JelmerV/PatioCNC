@@ -160,7 +160,7 @@ impl App {
             return;
         };
         if i.lock {
-            self.ui.note = Some(tr(patiocnc_core::why::LOCKED).into());
+            self.blocked(tr(patiocnc_core::why::LOCKED));
             return;
         }
         let (part, name) = (
@@ -286,9 +286,6 @@ impl App {
     /// Make Part (`Ctrl+Shift+P`): the selected shapes become a Part with one instance in their place, which is then selected.
     pub fn make_part_from_selection(&mut self) {
         let sel = self.doc.selection().clone();
-        if patiocnc_core::why::editable(self.doc.data(), &sel).is_some() {
-            return;
-        }
         let r = patiocnc_core::commands::parts::make_part(&mut self.doc, &sel);
         let inst = self.command(r).flatten();
         if let Some(i) = inst {
@@ -611,7 +608,11 @@ mod tools_tests {
             "a circle of placed parts is refused with a note"
         );
         a.tools.array.circular = false;
-        assert!(a.try_tool(patiocnc_core::tools::nest::ID, &[]).is_none());
+        let said = a.try_tool(patiocnc_core::tools::nest::ID, &[]);
+        assert!(
+            said.is_some_and(|m| m.starts_with("The copies of a live array")),
+            "the copies come along and are not kept clear"
+        );
         assert_eq!(
             a.doc.data().instances.len(),
             1,

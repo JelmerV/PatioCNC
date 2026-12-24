@@ -278,6 +278,8 @@ fn stepping_goes_on_when_something_comes_into_or_out_of_reach() {
     assert_eq!((again, c.count()), (ids[0], (1, 2)));
     // another place starts anew, and nothing there is nothing
     assert_eq!(step(12.0, Some(c.clone())).0, ids[2]);
+    let there = next_in_stack(&d, [10.0, 45.0], 1.0, false, Some(c.clone()));
+    assert_eq!(there.unwrap().0.shape, ids[0], "not the next one");
     assert!(next_in_stack(&d, [50.0, 25.0], 1.0, false, Some(c)).is_none());
 }
 

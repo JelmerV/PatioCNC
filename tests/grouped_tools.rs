@@ -83,7 +83,13 @@ fn apply(doc: &mut Document, (t, v): &(&'static dyn ShapeTool, Values)) -> Vec<S
     let (shown, sel) = plan.preview(doc.data());
     let steps = doc.history().undo_len();
     commands::tools::commit(doc, &plan).unwrap();
-    let (a, b) = (sequence(&shown), sequence(doc.data()));
+    // in any order: a preview shows none, and the step puts what replaces a loose shape where that was cut (`cut_order::keep_rest`)
+    let drawn = |d: &ProjectData| {
+        let mut v = sequence(d);
+        v.sort_by(|a, b| (&a.pts, &a.name).cmp(&(&b.pts, &b.name)));
+        v
+    };
+    let (a, b) = (drawn(&shown), drawn(doc.data()));
     let other = a.iter().zip(&b).find(|(a, b)| a != b);
     assert!(
         a.len() == b.len() && other.is_none(),

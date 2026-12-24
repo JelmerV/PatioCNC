@@ -108,6 +108,8 @@ pub struct Chrome {
     pub crash_report: Option<std::path::PathBuf>,
     /// The level of the banner message; it counts only while `error` still holds exactly that text, otherwise the message is an error.
     pub banner_level: Option<(Level, String)>,
+    /// The banner says why an action was blocked, for as long as this holds.
+    pub blocked: Option<crate::app::blocked::Blocked>,
     /// A message for the status bar, taken (and shown for a few seconds) the next time it is drawn.
     pub note: Option<String>,
     /// Preview actions are valid only for the revision and selection just imported.
@@ -239,6 +241,7 @@ impl Chrome {
             tool_speed_in: 3,
 
             pending: None,
+            blocked: None,
             dlg: None,
             after_save: None,
             quit_ok: false,

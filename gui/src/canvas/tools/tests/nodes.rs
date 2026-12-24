@@ -323,6 +323,38 @@ fn reverse_open_close_and_convert_to_polyline_undo_to_the_curve() {
     assert_eq!(r.contour(id), mixed());
 }
 
+/// Modify > Join paths: greyed out with a reason until two paths whose ends meet are selected, then one path, said in the
+/// message bar, and Undo brings both back.
+#[test]
+fn join_paths_joins_the_selected_curves_and_says_so() {
+    let half = |s: f64| {
+        Contour::new([50.0 - 40.0 * s, 0.0]).cubic(
+            [50.0 - 30.0 * s, 20.0],
+            [50.0 - 10.0 * s, 5.0],
+            [50.0, 30.0],
+        )
+    };
+    let (mut r, id) = Rig::curve(half(1.0));
+    let why = |r: &Rig| (action(ActionId::Join).why)(&r.app);
+    assert!(why(&r).is_some_and(|w| w.starts_with("The ends do not meet")));
+    let other = patiocnc_core::commands::curves::add_contour(&mut r.app.doc, half(-1.0))
+        .expect("adds")
+        .value;
+    r.app.doc.set_selection([id, other].into_iter().collect());
+    assert_eq!(why(&r), None);
+    r.run(ActionId::Join);
+    assert_eq!(r.app.doc.data().loops.len(), 1);
+    assert_eq!(r.contour(id).segs.len(), 2);
+    assert_eq!(r.contour(id).end(), [90.0, 0.0]);
+    let said = r.app.ui.error.clone().unwrap_or_default();
+    assert!(said.starts_with("Joined 1 piece"), "{said}");
+    r.app
+        .doc
+        .undo(patiocnc_core::history::Scope::All)
+        .expect("undo");
+    assert_eq!(r.app.doc.data().loops.len(), 2);
+}
+
 /// Reverse on a selection without the curve whose nodes are edited leaves that curve and its selected nodes alone.
 #[test]
 fn reversing_another_curve_keeps_the_edited_curves_nodes() {

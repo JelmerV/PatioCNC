@@ -538,3 +538,34 @@ fn the_group_commands_refuse_what_they_would_leave_behind() {
         assert_eq!(doc.data(), &d);
     }
 }
+
+/// Join paths joins loose open paths only: with a group or a shape of one in the selection it changes nothing and says why. A joined path
+/// is cut where its first one was, and what was grouped between the two keeps its place.
+#[test]
+fn join_paths_changes_no_group_and_moves_none() {
+    let line = |x: f64| shapes::new_poly(&[[x, 0.0], [x + 10.0, 5.0]], false, None).unwrap();
+    let mut d = shapes::blank_project().data;
+    d.loops = vec![line(0.0), line(50.0), line(100.0), line(50.0), line(200.0)];
+    // the second and fourth meet
+    d.loops[3].pts = vec![60_000, 5_000, 70_000, 0];
+    patiocnc_core::ids::normalize(&mut d);
+    let id: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
+    let mut doc = document(&d);
+    let grouped = groups::group(&mut doc, &[id[0], id[2]].into()).unwrap();
+    let top = *grouped.value.selection.iter().next().unwrap();
+    let at = |doc: &Document| -> Vec<i64> {
+        let e = patiocnc_core::expand::cutting(doc.data());
+        e.loops.iter().map(|l| l.pts[0] / 1000).collect()
+    };
+    assert_eq!(at(&doc), [0, 50, 100, 60, 200]);
+    for other in [top, id[2]] {
+        let before = doc.data().clone();
+        doc.set_selection([id[1], id[3], other].into());
+        let r = commands::join::join_paths(&mut doc);
+        assert!(matches!(r, Err(commands::join::JoinError::Refused(_))));
+        assert_eq!(*doc.data(), before);
+    }
+    doc.set_selection([id[1], id[3]].into());
+    commands::join::join_paths(&mut doc).unwrap();
+    assert_eq!(at(&doc), [0, 50, 100, 200]);
+}

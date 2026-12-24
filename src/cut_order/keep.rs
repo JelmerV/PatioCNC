@@ -44,7 +44,7 @@ type Known = (ObjectId, Vec<ObjectId>, Option<Cell>);
 /// A place in the order as it was: whether it came after the live-array copies, and how manieth it was.
 type Rank = (bool, usize);
 
-fn path(order: &Order, at: Option<usize>) -> Vec<ObjectId> {
+pub(super) fn path(order: &Order, at: Option<usize>) -> Vec<ObjectId> {
     at.map_or_else(Vec::new, |at| super::age(&order.places, at))
 }
 
@@ -125,7 +125,7 @@ pub(crate) fn keep(before: &ProjectData, after: &mut ProjectData, was: &Was, fla
             now.iter_mut().for_each(|(rank, _)| rank.0 = false);
         }
         now.sort_by_key(|(rank, _)| *rank);
-        written(&order, &now)
+        written(after, &order, &now).0
     };
     after.cut_order = key;
     tidy(after);
@@ -231,7 +231,7 @@ pub(crate) fn keep_edited(
             .collect();
         now.sort_by_key(|(near, _)| *near);
         let now: Vec<(Rank, Slot)> = now.into_iter().map(|(n, s)| (n.0, s)).collect();
-        written(&order, &now)
+        written(after, &order, &now).0
     };
     after.cut_order = key;
     tidy(after);
@@ -326,7 +326,8 @@ pub(crate) fn keep_lowered(
             .map(|s| (rank(&s), s))
             .collect();
         now.sort_by_key(|(rank, _)| *rank);
-        written(&order, &now)
+        // when no key gives this order, the step tells the person (`in_order`)
+        written(out, &order, &now).0
     };
     out.cut_order = key;
     tidy(out);
@@ -377,8 +378,41 @@ fn with_cells(d: &ProjectData, slots: Vec<Slot>, order: &Order, flat: Option<usi
     out
 }
 
-/// The shortest key found that puts the slots in the order `now` has them. `order` is that of the same project without a key.
-fn written(order: &Order, now: &[(Rank, Slot)]) -> Vec<ObjectId> {
+/// Whether `key` puts the slots of `d` in the order `now` has them, and the live-array copies behind what they follow: those of the
+/// loose shapes and of what comes before the copies, then what comes after them, and its copies.
+fn gives(d: &ProjectData, key: &[ObjectId], now: &[(Rank, Slot)]) -> bool {
+    let nth: HashMap<(Option<usize>, usize), (bool, usize)> = (now.iter().enumerate())
+        .map(|(n, (rank, s))| ((s.place, s.index), (rank.0, n)))
+        .collect();
+    let defs = Defs::new(d);
+    let slots = slots(d, &defs);
+    let mut want: Vec<usize> = (0..slots.len()).collect();
+    want.sort_by_key(|&i| {
+        let s = &slots[i];
+        let (late, n) = nth.get(&(s.place, s.index)).copied().unwrap_or_default();
+        (late, s.cell.is_some(), s.cell, n)
+    });
+    Order::new(d, &defs, key).sorted(&slots) == want
+}
+
+/// The shortest key found that puts the slots of `d` in the order `now` has them, and whether it does: no key can cut other shapes
+/// between those of a linked copy. `order` is that of `d` without a key.
+pub(super) fn written(
+    d: &ProjectData,
+    order: &Order,
+    now: &[(Rank, Slot)],
+) -> (Vec<ObjectId>, bool) {
+    let [short, full] = keys(order, now);
+    if short != full && gives(d, &short, now) {
+        return (short, true);
+    }
+    let kept = gives(d, &full, now);
+    (full, kept)
+}
+
+/// The key that names every group where `now` has it, and before it the same without the names at the end that the default order may
+/// make up for. It does not when live-array copies are cut before the groups that are not named.
+fn keys(order: &Order, now: &[(Rank, Slot)]) -> [Vec<ObjectId>; 2] {
     let places = &order.places;
     // the slots of each place with those nested in it: a run of the default order
     let mut own: Vec<Option<Range<usize>>> = vec![None; places.len()];
@@ -482,6 +516,7 @@ fn written(order: &Order, now: &[(Rank, Slot)]) -> Vec<ObjectId> {
         }
     }
     let [mut early, mut late] = names;
+    let full = joined(&early, &late);
     // instances at the end, in the order of their list, come there without a name
     let unnamed = |names: &mut Vec<(ObjectId, Option<usize>)>, from: usize| {
         let mut next = usize::MAX;
@@ -504,10 +539,21 @@ fn written(order: &Order, now: &[(Rank, Slot)]) -> Vec<ObjectId> {
             }
         }
     }
-    let mut key: Vec<ObjectId> = early.into_iter().map(|(id, _)| id).collect();
+    [joined(&early, &late), full]
+}
+
+/// The key of the names before and after the live-array copies.
+fn joined(
+    early: &[(ObjectId, Option<usize>)],
+    late: &[(ObjectId, Option<usize>)],
+) -> Vec<ObjectId> {
+    let ids = |names: &[(ObjectId, Option<usize>)]| -> Vec<ObjectId> {
+        names.iter().map(|(id, _)| *id).collect()
+    };
+    let mut key = ids(early);
     if !late.is_empty() {
         key.push(COPIES);
-        key.extend(late.into_iter().map(|(id, _)| id));
+        key.extend(ids(late));
     }
     key
 }

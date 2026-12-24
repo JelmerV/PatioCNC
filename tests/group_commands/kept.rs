@@ -100,8 +100,8 @@ fn one_that_stays_keeps_the_others() {
     let inlay = one(&done(groups::group(&mut doc, &all)));
     let free: Selection = (doc.data().loops.iter().map(|l| l.id)).take(2).collect();
     let other = one(&done(groups::group(&mut doc, &free)));
-    let turn = |d: &mut ProjectData| parts::rotate_instances(d, &[inlay].into(), [50.0; 2], 37.0);
-    scripted::run(&mut doc, None, turn).unwrap();
+    let skip = |d: &mut ProjectData| parts::set_skip(d, &[inlay].into(), true);
+    scripted::run(&mut doc, None, skip).unwrap();
     let alone = refused(&mut doc, |d| groups::ungroup(d, &[inlay].into()));
     let both = refused(&mut doc, |d| groups::ungroup(d, &[other, inlay].into()));
     assert_eq!(alone, both);

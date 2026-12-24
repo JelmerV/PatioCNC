@@ -608,22 +608,6 @@ pub fn rotate_instances(d: &mut ProjectData, ids: &Selection, c: [f64; 2], deg: 
     change_unlocked(d, ids, |i| turn(i, c, deg))
 }
 
-/// Deletes the instances `ids` (locked ones too: the caller asks first); a Part left without instances goes with them. What is left
-/// is cut in the order it was, also when the cutting order named it by one that goes.
-pub fn delete_instances(d: &mut ProjectData, ids: &Selection) -> bool {
-    if !d.instances.iter().any(|i| ids.contains(&i.id)) {
-        return false;
-    }
-    let before = (!d.cut_order.is_empty()).then(|| d.clone());
-    d.instances.retain(|i| !ids.contains(&i.id));
-    cleanup_orphans(d);
-    crate::arrays::prune(d);
-    if let Some(before) = before {
-        crate::cut_order::keep(&before, d, &crate::cut_order::Was::new(), None);
-    }
-    true
-}
-
 /// Duplicates of the instances `ids`, moved by `(dx, dy)` mm; returns their ids.
 pub fn duplicate_instances(
     d: &mut ProjectData,

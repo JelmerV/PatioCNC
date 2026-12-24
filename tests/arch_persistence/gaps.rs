@@ -108,7 +108,7 @@ fn g8_an_embedded_post_package_survives_a_save_and_exports_the_same_bytes() {
 }
 
 #[test]
-fn g11_a_backup_refuses_a_version_1_machine_index_that_the_store_reads() {
+fn g11_a_backup_and_the_store_refuse_a_version_1_machine_index() {
     let index = r#"{"v":1,"def":"m1","order":["shop"]}"#;
     let machine = machine_json(&Machine {
         id: "m1".into(),
@@ -134,21 +134,12 @@ fn g11_a_backup_refuses_a_version_1_machine_index_that_the_store_reads() {
     std::fs::write(cfg.join("machines/shop").join(MACHINE_JSON), &machine).unwrap();
     let loaded = Store::load(&cfg);
     let _ = std::fs::remove_dir_all(&cfg);
-    // characterization: current behaviour, see M06 in the model plan: `Store::load` reads the index whatever its `v` (it orders
-    // the list and names the default), while a backup restore (`Bundle::validate`, backup.rs) requires `v == 2`, so a config
-    // folder this version runs on can make a backup it refuses to restore only if the index was written by hand or by an
-    // older version.
-    assert_eq!(loaded.machines.def, "m1");
-    assert_eq!(
-        loaded
-            .machines
-            .list
-            .iter()
-            .map(|m| m.id.as_str())
-            .collect::<Vec<_>>(),
-        ["m1"]
-    );
-    assert!(loaded.notes.is_empty(), "{:?}", loaded.notes);
+    // the machine is read, the index is not
+    assert_eq!(loaded.machines.list.len(), 1);
+    assert!(loaded
+        .notes
+        .iter()
+        .any(|n| n.contains("index.json.unreadable")));
 }
 
 #[test]

@@ -4,25 +4,27 @@
 use crate::ids::ObjectId;
 use crate::selection::Selection;
 
-use super::{run, Outcome};
+use super::{did_nothing, run, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::i18n::{tr, tr_f, tr_nf};
 use crate::model::ProjectData;
 use crate::parts;
+use crate::parts::same::{same_cut, Differs};
 use crate::shapes::linked;
 
-/// Make Part: the selection becomes a Part with one instance in its place, which is returned. Nothing happens when a selected shape
-/// belongs to a Part already. When a live array ended for it, the document's follow note says so.
+/// Make Part: the selection becomes a Part with one instance in its place, which is returned. Nothing happens, and the follow note
+/// says why, when `why::make_part` has a reason. When a live array ended for it, the follow note says so.
 pub fn make_part(
     doc: &mut Document,
     sel: &Selection,
 ) -> Result<Outcome<Option<ObjectId>>, EditError> {
+    let label = tr("Make Part");
+    if let Some(why) = crate::why::make_part(doc.data(), sel) {
+        return Ok(did_nothing(doc, label, why));
+    }
     let mut ended = false;
-    let out = run(doc, Some(tr("Make Part")), |d| {
-        if crate::why::in_part(d, sel).is_some() {
-            return None;
-        }
+    let out = run(doc, Some(label), |d| {
         let (made, flat) = parts::make_part_noting(d, sel, "")?;
         ended = flat;
         Some(made)
@@ -33,17 +35,25 @@ pub fn make_part(
     Ok(out)
 }
 
-/// Make unique: the instances `ids` get a copy of their Part of their own. No outline changes ([`kept`]).
+/// Make unique: the instances `ids` get a copy of their Part of their own. No outline changes ([`kept`]), and a note says so when the
+/// cutting order could not stay (`cut_order`, a linked group inside).
 pub fn make_unique(
     doc: &mut Document,
     ids: &Selection,
 ) -> Result<Outcome<Option<ObjectId>>, EditError> {
-    kept(
-        doc,
-        tr("Make unique"),
-        |_| {},
-        |d| (parts::make_unique(d, ids), vec![]),
-    )
+    let label = tr("Make unique");
+    if let Some(why) = crate::why::instances(doc.data(), ids) {
+        return Ok(did_nothing(doc, label, why));
+    }
+    let before = doc.data().clone();
+    let out = kept(doc, label, |_| {}, |d| (parts::make_unique(d, ids), vec![]))?;
+    if out.value.is_some()
+        && !before.cut_order.is_empty()
+        && matches!(same_cut(&before, doc.data()), Err(Differs::Order))
+    {
+        doc.add_note(tr("The shapes are cut in another order now: a group inside this one is still linked to the other copies.").into());
+    }
+    Ok(out)
 }
 
 /// Break into shapes: each instance in `ids` becomes shapes of its own, which are returned. All of them, or none when
@@ -52,6 +62,10 @@ pub fn break_into_shapes(
     doc: &mut Document,
     ids: &Selection,
 ) -> Result<Outcome<Selection>, EditError> {
+    let label = tr("Break into shapes");
+    if let Some(why) = crate::why::break_shapes(doc.data(), ids) {
+        return Ok(did_nothing(doc, label, why));
+    }
     // the shapes are cut, also those of an instance that was not
     let cut = |d: &mut ProjectData| {
         for i in d.instances.iter_mut().filter(|i| ids.contains(&i.id)) {
@@ -59,10 +73,9 @@ pub fn break_into_shapes(
         }
     };
     let mut ended = false;
-    let out: Outcome<Selection> = kept(doc, tr("Break into shapes"), cut, |d| {
-        if crate::why::break_shapes(d, ids).is_some() {
-            return Default::default();
-        }
+    let mut before = doc.data().clone();
+    cut(&mut before);
+    let out: Outcome<Selection> = kept(doc, label, cut, |d| {
         let ids: Vec<ObjectId> = ids.iter().copied().collect();
         let broken = parts::break_all(d, &ids);
         ended = broken.ended;
@@ -70,6 +83,9 @@ pub fn break_into_shapes(
     })?;
     if ended && !out.value.is_empty() {
         doc.add_note(tr("The live array is flattened: as copies of the loose shapes, its copies would be cut a little differently. They are shapes of their own now.").into());
+    }
+    if !out.value.is_empty() && matches!(same_cut(&before, doc.data()), Err(Differs::Order)) {
+        doc.add_note(tr("The shapes are cut in another order now: those of a broken up group are ordinary shapes, which are cut before groups and live-array copies. Undo takes the step back.").into());
     }
     Ok(out)
 }
@@ -90,7 +106,9 @@ fn kept<R: Default>(
     let out = run(doc, Some(label), |d| {
         let before = d.clone();
         let (made, mut lost) = f(d);
-        if *d == before {
+        // without linked features the refresh draws nothing again
+        if *d == before || !linked::any(&before) {
+            said = Ok(lost);
             return made;
         }
         let mut wanted = before.clone();
@@ -119,10 +137,7 @@ fn kept<R: Default>(
             let names: Vec<&str> = lost.iter().map(String::as_str).collect();
             doc.add_note(linked::unlinked_text(&names));
         }
-        Err(why) => doc.add_note(tr_f(
-            "{command} did nothing. {why}",
-            &[("command", &label), ("why", &tr(why))],
-        )),
+        Err(why) => return Ok(did_nothing(doc, label, why)),
     }
     Ok(out)
 }

@@ -9,7 +9,7 @@ use crate::csd::ShowFollowing;
 use crate::fields::{number::len_kind as len, row::Section};
 use eframe::egui::{self, Ui};
 use patiocnc_core::commands::modify::{selection_bar_frame, BarEdit};
-use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_n};
 use patiocnc_core::{objects, parts, selection};
 
 enum BoxChange {
@@ -219,7 +219,7 @@ impl App {
         } else if let Some(label) = parts::feature_label(data, &sel) {
             ui.heading(label);
         } else {
-            ui.heading(tr_f("{n} shapes", &[("n", &info.obj_count)]));
+            ui.heading(tr_n(info.obj_count as u64, "{n} shape", "{n} shapes"));
         }
         let has_instance = data.instances.iter().any(|i| sel.contains(&i.id));
         let mut edit = BarEdit::default();

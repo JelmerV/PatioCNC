@@ -1,6 +1,6 @@
 # LightBurn-style layers, unified nested groups and canvas interaction
 
-Approved design direction (maintainer decisions G1–G8 recorded 2026-12-18, G9–G14 on 2026-12-22, [G15–G22](groups-and-layers-decisions.md) on 2026-12-23). The sprint is [authorized](#before-the-sprint-starts) on `sprint/groups-and-layers` (22 December 2026); task PRs show execution state.
+Approved design direction (maintainer decisions G1–G8 recorded 2026-12-18, G9–G14 on 2026-12-22, [G15–G22](groups-and-layers-decisions.md) on 2026-12-23, G23 on 2026-12-24). The sprint is [authorized](#before-the-sprint-starts) on `sprint/groups-and-layers` (22 December 2026); task PRs show execution state.
 
 PatioCNC currently splits geometry grouping across three overlapping mechanisms — single-layer User Groups (`LoopData.ug`), multi-layer linked Parts (`PartDef`/`PartInstance`), and ungrouped vector import buckets (`ShapeGroup` in the *Imported* sidebar section) — while the Objects list nests shapes inside layer folders. That forces cross-layer grouping through a modal that moves shapes onto one layer, prevents adding loose shapes into a Part, blocks picking a Part surrounded by a loose closed outline, and leaves imported vectors in a separate sidebar bucket. In addition, top warning panels mount and unmount during edits, resizing the canvas vertically.
 
@@ -92,7 +92,7 @@ Placements are composed in f64 from the outside in, and `parts::shape_world` rou
 
 Expanded ids: a shape directly in a top-level instance keeps the id it always had; deeper, the instance id in the formula is replaced by a key of the path of instances. `ShapeRef.instance` is the top-level instance, `ShapeRef.within` the innermost.
 
-**Cutting order (G14).** `ProjectData.cut_order`, omitted when empty, is a list of ids: a loose shape is a mark, and the grouped shapes and instances named after it are cut after it; `0` marks where array copies are cut. Unnamed things, and linked and array copies, come where the default order has them; without the key everything is in the default order. With it, the shapes *within* a linked or array copy are cut in the order of the oldest placement of the group, the one the key names shapes by (changed in GL3c, so that Group in the group editor keeps the order of every placement). A copy made later comes last. Deleting, ungrouping, breaking up or unlinking the oldest placement writes the key again, so the others keep their place and order. One limit: *Make unique* leaves the groups in the group linked, so where the shapes of such a group are cut between others, only the oldest of the two placements can keep that. Full rules: `src/cut_order.rs`; `cut_order::keep` does it for the commands that change the groups.
+**Cutting order (G14).** `ProjectData.cut_order`, omitted when empty, is a list of ids: a loose shape is a mark, and the grouped shapes and instances named after it are cut after it; `0` marks where array copies are cut. Unnamed things, and linked and array copies, come where the default order has them; without the key everything is in the default order. With it, the shapes *within* a linked or array copy are cut in the order of the oldest placement of the group, the one the key names shapes by (changed in GL3c, so that Group in the group editor keeps the order of every placement; not where the list of shapes in the group has another order than the one they are cut in: Done then follows the editor). A copy made later comes last. Deleting, ungrouping, breaking up or unlinking the oldest placement writes the key again, so the others keep their place and order; so does every other step that removes something the key names (`cut_order::keep_rest`, run with the reference repairs of a step). One limit: *Make unique* leaves the groups in the group linked, so where the shapes of such a group are cut between others, only the oldest of the two placements can keep that; the command then says so. Full rules: `src/cut_order.rs`; `cut_order::keep` does it for the commands that change the groups.
 
 The order is not enough for an identical program: start points and tabs are measured again on a placed shape, and an error of 1e-14 mm can flip a last digit. `parts::make_part` stores the values that come out exactly (`parts::exact`).
 
@@ -205,10 +205,11 @@ Evidence:    <to be filled on completion>
 
 Implement unified nested-group commands, independent `Ctrl+D` vs. linked duplicate, unlinked group resizing, reparenting, `fit_to_stock`, recursive picking/boxing, layer-wide selection across nested groups, and vector import as a named cross-layer group.
 
-It lands as three PRs:
+It lands as four PRs:
 
 - **GL4a-1:** features and generated sets in groups (G13), and old groups that hold a whole one convert.
 - **GL4a-2:** the group commands, duplicates, resizing, `fit_to_stock` and arrays of groups: `commands::groups`, with the reasons in `why::groups` for GL5.
+- **GL4a-1b:** turned inlays stay linked (G15), commands make no inlay that is refused (G16), blocked actions say why (G17), and `inspect` lists nested groups.
 - **GL4a-3:** the group mark ([G19](groups-and-layers-decisions.md)), recursive box selection, `select_layer`, operation assignment and imports as one group.
 
 `commands::groups::import` makes the group; the window uses it since GL4b, together with the tools and the import offers that make a grouped import usable.
@@ -229,14 +230,9 @@ Evidence:    <to be filled on completion>
 
 Let the shape tools and the import offers work on unlinked groups in place, through one adapter in core.
 
-How it works is in [document.md](../architecture/document.md). Decided on the way:
+How it works: [document.md](../architecture/document.md). Clean up with nothing selected takes the whole drawing with the shapes in unlinked groups, and says how many shapes in linked or arrayed groups it left. Trim looks for crossings in every group and changes only the clicked shape.
 
-- Clean up with nothing selected takes the whole drawing with the shapes in unlinked groups. Groups with linked copies or in a live array stay as they are, and the message says how many shapes were left.
-- Trim and Extend look for crossings with every visible shape, also in other groups, and change only the clicked one.
-- New shapes that lie loose on the drawing are cut before the groups that were not selected, like any new loose shape.
-- In a turned or mirrored group a start point or tab can come out a rounding error away, which can move a tab in the program by 0.001 mm.
-
-GL4b also switches the window's imports (file, drop, paste, trace) to `commands::groups::import` and removes `generate::place_import`: only then can the tools and offers use a grouped import. The messages that name the import's shape group (`NoteUntil`) then follow the new group. Test an import while the Part editor is open: the group it makes must still be there after Done.
+GL4b also switches the window's imports (file, drop, paste, trace) to `commands::groups::import` and removes `generate::place_import`. The messages that name the import's shape group (`NoteUntil`) then follow the new group. Test an import while the Part editor is open: the group it makes must still be there after Done.
 
 ```text
 Target:      sprint/groups-and-layers

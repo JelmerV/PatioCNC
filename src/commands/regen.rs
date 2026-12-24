@@ -66,13 +66,16 @@ pub(crate) fn run_following<R>(
             revision: doc.edit_ver(),
         });
     }
-    super::settle(doc.data(), &mut w);
+    let kept = super::settle(doc.data(), &mut w);
     let changes = crate::document::derive_changes(doc.data(), &w);
     let changed = if continuous {
         doc.apply_continuous(label, changes)?
     } else {
         doc.apply(label, changes)?
     };
+    if !kept {
+        doc.note_followed(super::with_order(None, false), continuous);
+    }
     doc.keep_working_copy(w);
     Ok(Outcome {
         value: Ok((r, report)),
@@ -297,6 +300,8 @@ pub fn keep_relief_as_built(doc: &mut Document) -> Result<Outcome<()>, EditError
 pub struct StagedPlan {
     pub revision: u64,
     changes: Vec<Change>,
+    /// Whether the cutting order stays (`settle`).
+    kept_order: bool,
     pub report: Regenerated,
 }
 
@@ -345,9 +350,10 @@ pub(crate) fn plan_edit_with(
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
         return Err(CoordError::Cancelled);
     }
-    super::settle(snapshot, &mut w);
+    let kept_order = super::settle(snapshot, &mut w);
     Ok(StagedPlan {
         revision,
+        kept_order,
         changes: crate::document::derive_changes(snapshot, &w),
         report,
     })
@@ -374,6 +380,9 @@ pub fn commit_plan(
         });
     }
     let changed = doc.apply(label, plan.changes)?;
+    if !plan.kept_order {
+        doc.note_followed(super::with_order(None, false), false);
+    }
     Ok(Outcome {
         value: Ok(plan.report),
         changed,

@@ -116,6 +116,11 @@ pub fn group_shape(d: &ProjectData, sel: &Selection) -> Reason {
     of.any(|p| !whole.contains(&p.id)).then_some(GROUP_SHAPE)
 }
 
+/// Copies of the selection in a grid: with every Part whole, and in a live array of more than one copy (`live`) without an inlay.
+pub fn array(d: &ProjectData, sel: &Selection, live: bool) -> Reason {
+    group_shape(d, sel).or_else(|| live.then(|| groups::repeated_inlay(d, sel)).flatten())
+}
+
 /// The selection holds a placed Part or a shape of one: what changes the outlines of the selected shapes changes only loose ones, and
 /// would leave those behind.
 pub fn in_part(d: &ProjectData, sel: &Selection) -> Reason {
@@ -318,6 +323,30 @@ pub fn combine(d: &ProjectData, sel: &Selection) -> Reason {
     } else {
         Some(n_("Select two or more closed outlines"))
     }
+}
+
+/// Join paths: open paths whose ends meet within `tol` mm, in the same operations. Hidden shapes do not count, as Clean up's
+/// Join leaves them alone.
+pub fn join(d: &ProjectData, sel: &Selection, tol: f64) -> Reason {
+    use crate::cleanup::Meeting;
+    editable(d, sel)
+        .or_else(|| reshape_selection(d, sel))
+        .or_else(|| {
+            let seen: Vec<_> = picked(d, sel).filter(|l| !d.shape_hidden(l)).collect();
+            match crate::cleanup::meeting(d, &seen, tol) {
+                Meeting::Joins => None,
+                Meeting::OtherOperations => Some(n_(
+                    "These paths are in different operations: put them in the same ones to join them",
+                )),
+                Meeting::LiveArray => Some(n_(
+                    "One of these paths has copies in a live array and the other has not: flatten the array to join them",
+                )),
+                Meeting::Apart => Some(n_(
+                    "The ends do not meet: move them onto each other, or join across a gap with Clean up drawing",
+                )),
+                Meeting::NoOpenPath => Some(n_("Select open paths whose ends meet")),
+            }
+        })
 }
 
 /// Fillet and chamfer: an outline with corners.

@@ -3,7 +3,7 @@
 use crate::ids::ObjectId;
 use crate::selection::Selection;
 
-use super::{run, run_selecting, Outcome};
+use super::{run, run_selecting_through, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::model::{LoopData, ProjectData};
@@ -89,9 +89,11 @@ pub fn trim(
     } else {
         doc.consumed_curves(&[id])
     };
-    let o = run_selecting(
+    let lifted = lift::needs(doc.data(), &one);
+    let o = run_selecting_through(
         doc,
         None,
+        lifted,
         |d| {
             through(d, &one, |d| {
                 let Some(t) = d.loops.iter().position(|l| l.id == id) else {
@@ -190,7 +192,8 @@ fn join_after_trim(d: &mut crate::model::ProjectData, t: usize, n_before: usize)
         tiny: false,
         tol,
     };
-    let (res, removed, _) = crate::cleanup::clean(&d.loops, Some(&scope), opts);
+    let (res, removed, _) =
+        crate::cleanup::clean_alike(&d.loops, &d.cut_alike(&d.loops), Some(&scope), opts);
     let remap = |i: usize| i - removed.iter().filter(|&&r| r < i).count();
     // the pieces that are new get their ids when the edit normalizes them; the selection is worked out after that by position
     let sel_pos: Vec<usize> = made

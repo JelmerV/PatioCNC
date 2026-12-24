@@ -7,9 +7,8 @@
 - The project carries a copy of its machine (`ProjectData.machine`): the post it names (`"builtin:<name>"` or `"local"`), the post's
   property values, the tool rack and, for a post of its own, the post's files with their hash. So a project writes the same G-code on
   any computer and generating reads no file.
-- Translate supported names once at [import](../legacy.md). Older machine settings retain their schema restrictions. A pre-0.8 project opens (its drawing, tools and operations),
-  but its machine copy names no post reference, so it cannot export until its machine is chosen again (`machines::old_machine_note`);
-  the machine list of those versions (`machines.json`) is not read. Another migration handles the project-wide air-cut switch, which
+- Translate supported names once at [import](../legacy.md). Machine files of older versions are refused, never filled in (decision G23). A pre-0.8 project opens (its drawing, tools and operations),
+  but its machine copy names no post reference, so it cannot export until its machine is chosen again (`machines::old_machine_note`). Another migration handles the project-wide air-cut switch, which
   goes onto each operation (dropping it would cut what was meant as an air cut).
 - Lengths are millimetres; feeds are mm/min. Loop points are integers in 1/1000 mm.
 - `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text, imports, linked features and generated sets), `layers`, `arrays` (live grid
@@ -52,6 +51,8 @@
 - **The cutting order** is the default (loose shapes, their array copies, instances, their copies) unless `cut_order` names grouped
   shapes among the loose ones (`cut_order` module). A shape in a linked copy has no name of its own there, so an order that would
   need one is refused, and `arrays::flatten` then makes the copies groups of their own.
+  When something goes, `cut_order::keep_rest` keeps the order of the rest; a step that cannot, and a Break into shapes that cuts in
+  another order, says so in a note.
 - **Group commands** (`commands::groups`) are worked out on a copy of the project and are all or nothing. `cut_order::keep` puts the
   shapes back in their order, and `parts::same` compares what is cut before the step is made: the same shapes, order, start points
   and tabs. When a start point or tab comes out a rounding error away, the program itself is compared. `why::groups` holds the
@@ -61,7 +62,9 @@
 - **Design tools on groups** (`parts::lift`): a tool sees the shapes of the selected unlinked groups loose, where they are on the
   stock and with their own ids, and what it leaves goes back into the group it came from, or into the nearest group around all its
   sources. Shapes it did not change are put back to the bit. `ToolContext::lifted` and `lift::through` do this, so a tool sets
-  `TypedTool::THROUGH_GROUPS` and knows nothing of groups. A group with linked copies or in a live array is refused with the reason.
+  `TypedTool::THROUGH_GROUPS` and knows nothing of groups. `cut_order::keep_lowered` gives the cutting
+  order that the loose shapes would have, so `keep_rest` is not used after it. A group with linked copies or in a live array is
+  refused with the reason.
 - **Groups of PutiaCNC projects** become groups on opening, by the same code as the command ([L-PROJ-05](../legacy.md)). The model has no
   other kind of user group.
 - **The mark `PartDef::whole`** is set on groups made with the Group command and on PutiaCNC groups, and stays through every group
@@ -93,7 +96,10 @@
   the feature makes, point for point. The Part editor shows a Part on the stock but
   stores feature settings in the Part's own coordinates; a result that comes out elsewhere there (a pattern in a turned Part can) is
   named in the follow note. Break into shapes (`parts::breaking`) keeps the outlines that are cut:
-  a feature the drawing does not make just so loses its link and is named in the follow note; an inlay refuses the command instead.
+  a feature the drawing does not make just so loses its link and is named in the follow note. An inlay stays linked at any angle:
+  when its Part is turned or mirrored, the plug beside the pocket gets the optional `turn_deg`, the directions its settings count in
+  (`linked::placed`), and its outlines keep the rounding they had there. The key is written only for such a plug and does not raise
+  the file version.
   Its last step, and that of Make unique, is `linked::keep_outlines`: it compares what is cut before with what is cut after the
   refresh that follows, and unlinks a feature or does nothing, with the reason, when that differs. A result changes
   only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone.

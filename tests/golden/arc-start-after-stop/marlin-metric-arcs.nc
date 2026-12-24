@@ -27,19 +27,21 @@ G1 Z0 F500
 ; Pass 1
 G1 Z-1
 G1 F1600
-G3 X29.985 Y29.5 I-0.015 J9.5
-G3 X30.015 Y10.5 I0.015 J-9.5
+G2 X29.985 Y29.5 I-0.015 J9.5
+G2 X30.015 Y10.5 I0.015 J-9.5
 G0 Z5
 M0 Stop the spindle . move X 10 Y 2 away
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 2: outside, tool 3 mm
+G0 X30.015 Y10.5
 G0 Z0.5
 G1 Z0 F500
 ; Pass 1
 G1 Z-1
 G1 F1600
-G3 X29.985 Y29.5 I-0.015 J9.5
-G3 X30.015 Y10.5 I0.015 J-9.5
+G2 X29.985 Y29.5 I-0.015 J9.5
+G2 X30.015 Y10.5 I0.015 J-9.5
 G0 Z5
 M0 Stop the spindle, then resume
 G0 X0 Y0

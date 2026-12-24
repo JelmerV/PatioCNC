@@ -47,11 +47,27 @@ fn follow(before: &ProjectData, w: &mut ProjectData) -> (bool, Option<String>) {
 }
 
 /// The reference repairs of an edit that made `w` from `before`: ids, what names something that is gone, and the flips of the flute
-/// paths it removed.
-fn settle(before: &ProjectData, w: &mut ProjectData) {
+/// paths it removed; and what is left keeps its cutting order (`cut_order::keep_rest`). False
+/// when that was not possible.
+#[must_use]
+fn settle(before: &ProjectData, w: &mut ProjectData) -> bool {
+    repair(before, w);
+    crate::cut_order::keep_rest(before, w)
+}
+
+fn repair(before: &ProjectData, w: &mut ProjectData) {
     crate::flute::normalize_ids(w);
     shapes::repair_refs(w);
     crate::flute::forget_removed(before, w);
+}
+
+/// `note` with what to say when [`settle`] did not keep the cutting order.
+fn with_order(note: Option<String>, kept: bool) -> Option<String> {
+    let order = (!kept).then(crate::cut_order::changed);
+    match (note, order) {
+        (Some(a), Some(b)) => Some(format!("{a} {b}")),
+        (a, b) => a.or(b),
+    }
 }
 
 /// `changes` with what the generators make of them ([`follow`]), for the commands that build their batch from the project
@@ -69,8 +85,11 @@ fn followed(d: &ProjectData, changes: Vec<Change>) -> (Vec<Change>, Option<Strin
     if !changed {
         return (changes, note);
     }
-    settle(d, &mut w);
-    (crate::document::derive_changes(d, &w), note)
+    let kept = settle(d, &mut w);
+    (
+        crate::document::derive_changes(d, &w),
+        with_order(note, kept),
+    )
 }
 
 fn outcome<T>(doc: &Document, value: T, changed: Changed) -> Outcome<T> {
@@ -79,6 +98,18 @@ fn outcome<T>(doc: &Document, value: T, changed: Changed) -> Outcome<T> {
         changed,
         revision: doc.edit_ver(),
     }
+}
+
+/// The answer of command `label` when `why` (a message key) is in its way: nothing changes, and the document's follow note says what did
+/// nothing, why, and what to do instead (G17).
+fn did_nothing<R: Default>(doc: &mut Document, label: &str, why: &'static str) -> Outcome<R> {
+    use crate::i18n::{tr, tr_f};
+    doc.end_continuous();
+    doc.add_note(tr_f(
+        "{command} did nothing. {why}",
+        &[("command", &label), ("why", &tr(why))],
+    ));
+    outcome(doc, R::default(), Changed::default())
 }
 
 /// Replacements for the top-level shapes whose id is in `ids`, each changed by `f`; shapes `f` leaves equal are left out.
@@ -127,19 +158,27 @@ pub(crate) fn derived<R>(
     d: &ProjectData,
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> (R, Vec<Change>) {
-    let (r, changes, _) = derived_noting(d, f);
+    let (r, changes, _) = derived_noting(d, false, f);
     (r, changes)
 }
 
-/// [`derived`] with the note of the sets that followed ([`follow`]).
+/// [`derived`] with the note of the sets that followed ([`follow`]). `lifted`: `f` works through `parts::lift`, which has the cutting
+/// order right already.
 fn derived_noting<R>(
     d: &ProjectData,
+    lifted: bool,
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> (R, Vec<Change>, Option<String>) {
     let mut w = d.clone();
     let r = f(&mut w);
     let (_, note) = follow(d, &mut w);
-    settle(d, &mut w);
+    let kept = if lifted {
+        repair(d, &mut w);
+        crate::cut_order::in_order(d, &w)
+    } else {
+        settle(d, &mut w)
+    };
+    let note = with_order(note, kept);
     (r, crate::document::derive_changes(d, &w), note)
 }
 
@@ -166,7 +205,8 @@ fn on_working_copy<R>(
         return Ok(outcome(doc, r, Changed::default()));
     }
     let (_, note) = follow(doc.data(), &mut w);
-    settle(doc.data(), &mut w);
+    let kept = settle(doc.data(), &mut w);
+    let note = with_order(note, kept);
     let changes = crate::document::derive_changes(doc.data(), &w);
     let changed = if continuous {
         doc.apply_continuous(label, changes)?
@@ -196,8 +236,19 @@ pub(crate) fn run_selecting<R>(
     f: impl FnOnce(&mut ProjectData) -> R,
     pick: impl FnOnce(&R) -> Option<Selection>,
 ) -> Result<Outcome<R>, EditError> {
+    run_selecting_through(doc, label, false, f, pick)
+}
+
+/// [`run_selecting`] for a tool; `lifted` when it works on shapes of groups, through `parts::lift`.
+pub(crate) fn run_selecting_through<R>(
+    doc: &mut Document,
+    label: Option<&str>,
+    lifted: bool,
+    f: impl FnOnce(&mut ProjectData) -> R,
+    pick: impl FnOnce(&R) -> Option<Selection>,
+) -> Result<Outcome<R>, EditError> {
     doc.end_continuous();
-    let (r, changes, note) = derived_noting(doc.data(), f);
+    let (r, changes, note) = derived_noting(doc.data(), lifted, f);
     let select = pick(&r);
     let changed = if changes.is_empty() {
         if let Some(s) = select {
@@ -537,7 +588,7 @@ pub fn translate_selection(
 
 /// The batch that deletes the selected top-level shapes and Part instances with the repairs the deletion needs: manual tabs on
 /// a deleted shape, a Part left without instances, a live array left without its original and a group left without shapes go too (as
-/// `shapes::delete_shapes` and `parts::delete_instances`, then the reference repair of an edit).
+/// `shapes::delete_shapes` with the reference repair of an edit). What is left is cut in the order it was ([`settle`]).
 pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
     let gone: HashSet<ObjectId> = d
         .loops
@@ -652,7 +703,17 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
                 (v != *g).then_some(Change::Group(ListEdit::Replace { id: v.id, value: v }))
             }),
     );
-    out
+    if d.cut_order.is_empty() {
+        return out;
+    }
+    // the key may name what goes: the same repair as after every other command
+    let mut w = d.clone();
+    if crate::document::edit::apply(&mut w, out.clone()).is_err() {
+        return out;
+    }
+    let kept = settle(d, &mut w);
+    debug_assert!(kept, "what only goes leaves an order the key can say");
+    crate::document::derive_changes(d, &w)
 }
 
 /// P3: deletes the selected shapes and instances as one step, with their repairs (see [`delete_changes`]). The deleted
@@ -765,6 +826,7 @@ pub mod drawing;
 pub mod fit_joints;
 pub mod generate;
 pub mod groups;
+pub mod join;
 pub mod linked;
 pub mod modify;
 pub mod panel;

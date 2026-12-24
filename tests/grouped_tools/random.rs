@@ -158,7 +158,24 @@ fn tools_do_the_same_on_grouped_shapes_as_on_loose_ones() {
             } else {
                 // what is new on a drawing is cut before the groups that are not lifted, and these are no groups on the loose one
                 assert!(waits(&before, &held), "{at}: other order");
-                assert!(multiset(x) == multiset(y), "{at}");
+                let (x, y) = (multiset(x), multiset(y));
+                // Clean up does not look into those groups: a shape that lies on one of theirs is no duplicate to it
+                let mut own = x.clone();
+                let mut more: Vec<LoopData> = y.clone();
+                more.retain(|l| match own.iter().position(|o| o == l) {
+                    Some(k) => own.remove(k).pts.is_empty(),
+                    None => true,
+                });
+                let near = |a: &LoopData, b: &LoopData| {
+                    let (a, b) = (shapes::bbox(a).unwrap(), shapes::bbox(b).unwrap());
+                    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.1)
+                };
+                let twice = |l: &LoopData| y.iter().filter(|o| near(o, l)).count() > 1;
+                let cleaned = t.0.descriptor().id == clean::ID;
+                assert!(
+                    own.is_empty() && more.iter().all(|l| cleaned && twice(l)),
+                    "{at}: {own:?} {more:?}"
+                );
                 break;
             }
             worked += usize::from(!same(&before, grouped.data()));

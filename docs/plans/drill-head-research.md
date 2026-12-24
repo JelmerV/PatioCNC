@@ -20,21 +20,37 @@ Forum posts, read or not, are one user's account of one machine. Nothing here wa
 | Open CNC (Rotterdam) sells the TX-35 as a nesting machine. Drill units ("Boorunits, automatisch boring") are an optional extra | **Read**: [opencnc.nl, TX-35](https://opencnc.nl/tx-35/) |
 | The control system differs per machine: the maker offers "various brands" of motors and "control systems". Its controllers have a built-in PLC and run "general G-code". No brand is named | **Read**: same page |
 | Working range X 1300 to 2100 mm, Y 2500 to 4000 mm, Z 200 to 400 mm; 15 000 to 40 000 mm/min, depending on the model | **Read**: same page. The package has the [maintainer's](../../examples/machines/tx35/README.md#figures-to-check) 2100 × 3100 × 200 mm and 25 000 mm/min |
-| The maintainer's TX-35 has vertical bits on one motor and runs on a Windows industrial PC, with software that appears to be Open CNC's own. The name is still to be checked | The maintainer, 23 December 2026 |
+| The maintainer's TX-35 has vertical bits on one motor and runs on a Windows industrial PC, with software that appears to be Open CNC's own | The maintainer, 23 December 2026 |
+| The control is an **NC60A industrial PC with a Lambda terminal board, running Weihong's NcStudio** as a "Multi-Process Control System". The screenshot's window title reads "NcStudio(Lambda4S)" | **Read**: Open CNC's manual for the TX-35 and TX-55, V2.4, pages 38 to 47, supplied by the maintainer. It gives no software version, and the screenshot need not be of this machine |
+| The same manual names the drill unit ("boorunit") only as an option and in its risk analysis (pages 24 and 36). It has no program codes | **Read** |
 | Dealers list other TX-35 machines with an "OSAI ATC Controller" | **Excerpt**: [werktuigen.nl](https://www.werktuigen.nl/open+cnc-tx-35/wt-196-14756), [used-machines.com](https://www.used-machines.com/open+cnc-tx-35/gm-196-14756) |
 | No public page found shows how a TX-35 program selects a drill bit | Search result, not proof that none exists |
 
-**Is it an OSAI?** The machine's own VCarve post ([TX-35_ATC.pp](../../tests/data/tx35/TX-35_ATC.pp)) does not fit OSAI's standard language.
-OSAI's [OPENcontrol programming manual](https://newcnc.com/wp-content/uploads/Osai_Programming_Manual.pdf) (**read**, release 3.1, 2013) differs on each code:
+The manual is Open CNC's and is not in this repository. The two files below came from the maintainer too, and are not in it either.
 
-| Code | In the TX-35 post | In the OSAI manual |
-|---|---|---|
-| `G43 H#` | tool length offset | not in the manual; the offset is part of the tool word, `T4.4 M6` (pages 174 and 175 of the PDF) |
-| `G53`, `G54` | machine coordinates, work offset | moving and rotating the coordinate system (pages 30 and 240) |
-| `G28` | go to the reference point, with `G91` | continuous motion without slowing at corners (page 96) |
+**What the machine's files show.** Neither uses a drill head.
 
-**Inferred:** either the maintainer's machine is not an OSAI, or its software translates Fanuc-style code. `M06T11` alone fits both. So no
-controller manual can be treated as the TX-35's until the software's name and version are known.
+| File | What it writes |
+|---|---|
+| A surfacing program | The same opening as the [VCarve programs](../../tests/data/tx35/README.md), then `M06T2`, `M3S12000` and `G43 H2` |
+| A Fusion post named for the TX-35 | `T2` alone at a tool change: its `M6` is a setting that is off by default. Then `S` with `M3`, and `G43` with `H`. Holes are drilling cycles (`G81`, `G73`, `G83` and others) with an ordinary tool number |
+
+**What Weihong documents.** The [NcStudio Programming Manual](https://www.catekcnc.com/uploads/202411/04/gXW9o57Xp0pAwCKTgSxh.pdf)
+(6th edition, 2016) is a general manual, seen only through machine-made summaries of its text. Open the source before relying on a detail:
+
+- `T` selects a tool and brings its length compensation with it. The machine's builder decides which tool a number means (pages 6 and 7). `M06` is not in the table of M codes.
+- `G43 H`, `G49`, `G53`, `G28`, the cycles `G73`, `G81` and `G83`, and comments after an apostrophe exist, which fits the files above.
+- The builder can define M and G codes as subprograms in a file called `public.dat` (pages 73 and 74).
+- `H` is described as `H00` to `H07`, while the VCarve programs use `H11`. So the TX-35's version differs from this manual in at least that.
+- No drill block was found in it, nor in Weihong's [five-axis wood manual](https://forsuncnc.com/wp-content/uploads/2026/01/Users-Manual-of-Ncstudio-Phoenix-Wood-Five-Axis-Engraving-System-R1.pdf), seen the same way.
+
+**Inferred:** the codes for the drill head are Open CNC's own, probably defined in the control. A Weihong manual cannot supply them, but
+the control's `public.dat` or M-code table might. Whether `T` alone also changes a tool on this machine is not known: the Fusion post suggests it, and
+every program seen writes `M06`.
+
+**It is not an OSAI**, by that manual and by the machine's own files, although dealers list other TX-35 machines with one. The VCarve post ([TX-35_ATC.pp](../../tests/data/tx35/TX-35_ATC.pp)) does not fit
+OSAI's language either: in its [programming manual](https://newcnc.com/wp-content/uploads/Osai_Programming_Manual.pdf) (**read**, release 3.1, 2013), `G53` and `G54` move
+and rotate the coordinate system, `G28` is continuous motion and `G43` does not exist (pages 30, 96, 174, 175 and 240 of the PDF).
 
 ## How a program drills with a drill block
 
@@ -106,6 +122,7 @@ spindle (92.5 and 335 mm for the first bit of the OSAI example). The example pro
 | Finding | Effect |
 |---|---|
 | Heads commonly have tool numbers of their own | D1: the number decides the place; no field on the rack slot |
+| By its manual the TX-35 runs NcStudio, where the builder can define M codes, and its Fusion post writes `T` without `M6` | D2 and D4 stay open. The control's own code definitions join the list of what to ask for, and `T` alone joins the forms a post can declare |
 | Selecting takes three different forms, and one of them has no tool word | D2 stays open, and the post declares its codes instead of choosing from two fixed forms |
 | Releasing the bit is a separate step on several machines | New in the plan: a declared release, checked before the next tool and at the end |
 | Offsets are sometimes applied by the program | New in the plan: the example must prove who applies them, and the read-back refuses a changed work origin in the program |
@@ -118,4 +135,4 @@ spindle (92.5 and 335 mm for the first bit of the OSAI example). The example pro
   [60W-E](https://syntecvietnam.com/wp-content/uploads/2023/12/60W-E-Wood-Operation-Manual.pdf); text searched) do not mention drills or
   drill blocks. **Inferred:** those M-codes come from the machine builder. The [CanCam OSAI router manual](https://www.cancam.ca/wp-content/uploads/2016/03/osai-manual-2015.pdf) has none either.
 - Homag, Biesse, SCM and Felder machines were not researched: from memory, not from a source, they are mostly programmed in the maker's own software.
-- Weihong, LNC, Centroid and LinuxCNC: the searches returned nothing specific on drill blocks.
+- LNC, Centroid and LinuxCNC: the searches returned nothing specific on drill blocks. For Weihong, see [the TX-35](#the-tx-35).

@@ -8,7 +8,7 @@ use crate::i18n::tr_f;
 use crate::model::{Tool, Units};
 use crate::modes::CutDir;
 use crate::opkind::{OpKind, Setting};
-use crate::opsettings::{Clearing, Corners, KindSettings, WallSettings};
+use crate::opsettings::{Clearing, KindSettings, WallSettings};
 use crate::role::ToolRole;
 use std::any::Any;
 use std::marker::PhantomData;
@@ -476,10 +476,7 @@ pub(super) fn prepare_cut_to<'a>(
             Some(Clearing::Trochoidal { step_pct }) => Some((dia * 0.2, dia * step_pct / 100.0)),
             _ => None,
         },
-        corners: wall.corners.map(|c| match c {
-            Corners::Dogbone => super::dressup::CornerRelief::Dogbone,
-            Corners::TBone => super::dressup::CornerRelief::TBone,
-        }),
+        corners: wall.corners.map(Into::into),
         // the shares of the job accuracy are equal (CV0), so the tolerance native shapes were read at is the kernel share too
         kern: mine
             .iter()

@@ -270,7 +270,7 @@ pub fn starter_tools(c: ToolChoice) -> Vec<Tool> {
     v
 }
 
-/// A ready-made machine of the catalogue (`libraries/machines.json`): the figures the maker publishes, a field left out where it does not.
+/// A ready-made machine of the catalogue (`libraries/machines.json`): the published figures (`source`), a field left out where the maker publishes none.
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct CatalogMachine {
     pub maker: String,
@@ -295,7 +295,7 @@ pub struct CatalogMachine {
     pub accel: Option<f64>,
     #[serde(default)]
     pub accel_source: String,
-    /// The maker's page the figures come from.
+    /// The page the figures come from: the maker's, or another published one (`note` says whose).
     pub source: String,
     #[serde(default)]
     pub note: String,
@@ -390,7 +390,7 @@ impl CatalogMachine {
         format!("{} {}", self.maker, self.model)
     }
 
-    /// The figures are the maker's for this very model; `false` = one machine's, sold in several sizes, so the person has to check them.
+    /// The figures are published for this very model (`source`); `false` = one machine's, sold in several sizes, so the person has to check them.
     pub fn published(&self) -> bool {
         self.base.is_none()
     }
@@ -398,7 +398,7 @@ impl CatalogMachine {
     /// The answers the assistant would collect for this machine.
     pub fn setup(&self) -> MachineSetup {
         let mut notes = if self.published() {
-            format!("Figures from the maker: {}", self.source)
+            format!("Figures from: {}", self.source)
         } else {
             format!("About this machine: {}", self.source)
         };
@@ -440,6 +440,18 @@ impl CatalogMachine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Where the sources give a Shapeoko different sizes the catalogue has the smaller one: no 33 in side is larger than 838 mm.
+    #[test]
+    fn the_shapeoko_3_4_and_pro_have_the_smaller_published_size() {
+        let m: Vec<_> = (catalog().iter())
+            .filter(|e| e.maker == "Carbide 3D" && !e.model.contains("5 Pro"))
+            .collect();
+        assert_eq!(m.len(), 8);
+        for e in m {
+            assert!(e.x <= 838.0 && e.y <= 838.0, "{}", e.name());
+        }
+    }
 
     #[test]
     fn the_catalogue_loads_and_every_entry_makes_a_sound_machine() {

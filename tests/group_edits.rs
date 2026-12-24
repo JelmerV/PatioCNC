@@ -184,10 +184,111 @@ fn each_part_that_is_cut_free_needs_a_tab() {
     shapes::add_operation(&mut inside, &one(hole_id), OpKind::Pocket);
     inside.ops[1].p.kind = OpKind::Online;
     assert_eq!(loose(&inside), [CutLoose, LooseOrder]);
-    // with a tab on it only the one around it is loose
+    // a tab on it ties it to the ring around it, which is as loose as the frame around that
     let tab = |s| TabPt { s, u: 0.5, v: 0.0 };
     inside.ops[0].p.tab_pts = Some(vec![tab(inner)]);
-    assert_eq!(loose(&inside), [CutLoose]);
+    assert_eq!(loose(&inside), [CutLoose, LooseOrder]);
+}
+
+/// The parts of `d` that are cut free, as the warning counts them.
+fn parts_free(d: &ProjectData) -> usize {
+    let out = generate(d, Units::Metric).unwrap();
+    let all = checks::run(d, &out);
+    let mut said = all.iter().filter(|f| f.kind == checks::Kind::CutLoose);
+    let Some(f) = said.next() else { return 0 };
+    assert!(said.next().is_none(), "one warning for the operation");
+    if f.msg.contains("cuts a part free") {
+        return 1;
+    }
+    let words = f.msg.split_whitespace().skip_while(|w| *w != "cuts");
+    words.skip(1).find_map(|w| w.parse().ok()).unwrap()
+}
+
+/// A frame, with a part in its opening: a tab holds what it is on only when the other side of the cut stays held.
+#[test]
+fn a_tab_on_the_edge_of_an_opening_does_not_hold_the_part() {
+    let frame = [[20.0, 20.0, 120.0, 120.0], [40.0, 40.0, 100.0, 100.0]];
+    let inner = [60.0, 60.0, 80.0, 80.0];
+    // the shapes with a tab, and how many parts come loose: the frame alone, then with the part in its opening
+    let alone: [(&[usize], usize); 3] = [(&[0], 0), (&[1], 1), (&[0, 1], 0)];
+    let around: [(&[usize], usize); 7] = [
+        (&[0], 1),
+        (&[1], 2),
+        (&[2], 2),
+        (&[0, 1], 1),
+        (&[0, 2], 1),
+        (&[1, 2], 2),
+        (&[0, 1, 2], 0),
+    ];
+    let cases = (alone.iter().map(|c| (2, c))).chain(around.iter().map(|c| (3, c)));
+    for (n, (tabs, free)) in cases {
+        // drawn either way round; loose, then in a group that is turned, mirrored and repeated
+        for backwards in [false, true] {
+            for (grouped, copies) in [(false, 1), (true, 1), (true, 2)] {
+                let mut d = plates(&vec![[0.0, 0.0]; n]);
+                (d.stock.w, d.stock.h) = (900.0, 900.0);
+                d.machine = None;
+                for (l, r) in d.loops.iter_mut().zip(frame.iter().chain([&inner])) {
+                    let new = shapes::new_rect([r[0], r[1]], [r[2], r[3]], 0.0, Some(op()));
+                    (l.pts, l.rc) = (new.pts, new.rc);
+                    if backwards {
+                        l.pts = l.pts.chunks(2).rev().flatten().copied().collect();
+                    }
+                }
+                let on = |k: &usize| TabPt {
+                    s: d.loops[*k].id,
+                    u: 0.5,
+                    v: 0.0,
+                };
+                let placed = tabs.iter().map(on).collect();
+                d.ops[0].p.tab_pts = Some(placed);
+                if grouped {
+                    let all: Selection = d.loops.iter().map(|l| l.id).collect();
+                    let g = parts::make_part(&mut d, &all, "").unwrap();
+                    let i = &mut d.instances[0];
+                    (i.rot_deg, i.mirror, i.x, i.y) = (37.0, true, 300.0, 400.0);
+                    arrays::create_for(&mut d, &one(g), grid(copies, 1));
+                }
+                let what = format!("{n} {tabs:?} {backwards} {grouped} {copies}");
+                assert_eq!(parts_free(&d), free * copies as usize, "{what}");
+            }
+        }
+    }
+}
+
+/// Tabs spaced evenly are on every outline, so nothing comes loose but a part too small for one. An opening cut by an Inside profile
+/// is not this profile's: the part is held by the tabs on its own edge.
+#[test]
+fn evenly_spaced_tabs_and_openings_of_another_operation_hold_the_part() {
+    let mut d = plates(&[[20.0, 20.0], [100.0, 20.0]]);
+    d.machine = None;
+    let hole = shapes::new_rect([30.0, 30.0], [50.0, 40.0], 0.0, Some(op()));
+    d.loops.push(hole);
+    patiocnc_core::ids::normalize(&mut d);
+    d.ops[0].p.tab_pts = None;
+    assert_eq!(parts_free(&d), 0);
+    let mut small = d.clone();
+    small.loops[1] = shapes::new_rect([100.0, 20.0], [101.0, 21.0], 0.0, Some(op()));
+    patiocnc_core::ids::normalize(&mut small);
+    assert_eq!(parts_free(&small), 1);
+    // the opening as an Inside profile, without tabs
+    let id = d.loops[2].id;
+    d.loops[2].ops.clear();
+    shapes::add_operation(&mut d, &one(id), OpKind::Inside);
+    for o in &mut d.ops {
+        if o.p.kind == OpKind::Inside {
+            (o.p.depth, o.p.tabs, o.p.through) = (12.0, false, false);
+        }
+    }
+    let ends = |k: usize| TabPt {
+        s: d.loops[k].id,
+        u: 0.5,
+        v: 0.0,
+    };
+    let placed = vec![ends(0), ends(1)];
+    let outside = d.ops.iter_mut().find(|o| o.p.kind == OpKind::Outside);
+    outside.unwrap().p.tab_pts = Some(placed);
+    assert_eq!(parts_free(&d), 0);
 }
 
 fn grid(cols: u32, rows: u32) -> GridArray {
@@ -243,6 +344,35 @@ fn a_group_in_a_live_array_is_taken_apart_with_its_copies() {
             d.undo(Scope::All).unwrap();
             assert!(d.data().instances == before.instances && d.data().arrays == before.arrays);
             assert_eq!(d.data().loops, before.loops);
+        }
+    }
+}
+
+/// The copies of a turned or mirrored group can round otherwise than those of the loose shapes. Then the array is not kept, in
+/// either direction, so nothing is cut 1/1000 mm away, and that is said.
+#[test]
+fn an_array_whose_copies_would_round_otherwise_is_not_kept() {
+    for (deg, mirror, mir) in [(33.0, false, false), (0.0, true, true), (147.3, true, true)] {
+        // a gap no coordinate can hold: half of 1/1000 mm
+        for (sx, ends) in [(5.0, false), (5.0005, true)] {
+            let what = format!("{deg} {mirror} {mir} {sx}");
+            let mut d = doc(with_tabs(plates(&[[20.0, 20.0], [70.0, 60.0]])));
+            let g = group(&mut d, &[0, 1]);
+            edit(&mut d, |d| {
+                (d.instances[0].rot_deg, d.instances[0].mirror) = (deg, mirror);
+                let grid = GridArray {
+                    mir_col_x: mir,
+                    sx,
+                    ..grid(3, 1)
+                };
+                arrays::create_for(d, &one(g), grid);
+            });
+            let before = d.data().clone();
+            commands::break_into_shapes(&mut d, &one(g)).unwrap();
+            assert!(cuts(d.data()) == cuts(&before), "{what}");
+            assert_eq!(d.data().arrays.is_empty(), ends, "{what}");
+            assert_eq!(d.data().loops.len(), if ends { 6 } else { 2 }, "{what}");
+            assert_eq!(d.take_follow_note().is_some(), ends, "{what}");
         }
     }
 }

@@ -13,7 +13,7 @@ mod linked_offset;
 mod offset;
 mod ops;
 mod plug;
-mod query;
+pub(crate) mod query;
 pub mod tile_fill;
 
 pub use construct::{

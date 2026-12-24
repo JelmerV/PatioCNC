@@ -38,7 +38,7 @@ fn through(d: &ProjectData, j: usize) -> bool {
 enum Freed {
     /// None of its parts is held.
     All,
-    /// Its hand-placed tabs hold some: the outline of each part, grown by the cutter's radius, the smallest first, and whether it is
+    /// Its tabs hold some, or none: the outline of each part, grown by the cutter's radius, the smallest first, and whether it is
     /// held.
     Some(Vec<(Path, bool)>),
 }
@@ -49,9 +49,19 @@ fn part_at(parts: &[(Path, bool)], x: f64, y: f64) -> Option<usize> {
     parts.iter().position(on)
 }
 
-/// The parts that operation `j`, a profile outside `region`, cuts free: it goes through the stock, and no holding tabs hold them. They
-/// do when they are on, lower than the cut (else the generator skips them) and wider than nothing; those placed by hand hold the part
-/// they are on. Outlines the cutter cannot pass between are one part.
+/// How far, mm, point `at` is from the closed path `path` (scaled).
+fn distance(path: &Path, at: [f64; 2]) -> f64 {
+    let mm = |q: &[i64; 2]| q.map(|v| v as f64 / S);
+    let ends = path.iter().zip(path.iter().cycle().skip(1));
+    ends.map(|(a, b)| crate::shapes::query::seg_dist(at, mm(a), mm(b)))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The parts that operation `j`, a profile outside `region`, cuts free: it goes through the stock, and no holding tabs hold them. Tabs
+/// are there when they are on, lower than the cut (else the generator skips them) and wider than nothing. One ties the two sides of
+/// the cut it is on together, so a part is held when there is one in the cut round it, and in every cut round that: a part in the
+/// opening of another hangs from what is left in that opening. A tab on the edge of an opening alone holds nothing. Outlines the
+/// cutter cannot pass between are one part.
 fn freed(d: &ProjectData, j: usize, region: &[Path]) -> Option<Freed> {
     let o = &d.ops[j];
     let p = &o.p;
@@ -59,28 +69,58 @@ fn freed(d: &ProjectData, j: usize, region: &[Path]) -> Option<Freed> {
         return None;
     }
     let h = p.tab_h.unwrap_or(2.0);
-    if !(p.tabs && h > 0.0 && h < depth_of(d, j) - 1e-6 && p.tab_w.unwrap_or(5.0) > 0.0) {
+    let width = p.tab_w.unwrap_or(5.0);
+    if !(p.tabs && h > 0.0 && h < depth_of(d, j) - 1e-6 && width > 0.0) {
         return Some(Freed::All);
     }
-    let placed = p.tab_pts.as_ref()?;
-    let tabs: Vec<[f64; 2]> = (placed.iter())
-        .filter_map(|t| crate::shapes::tab_resolve(&d.loops, o.id, t).map(|at| at.0))
+    let dia = tool_of(d, j, ToolRole::Main).map_or(0.0, |t| t.dia);
+    // the cuts, seen from above: round a part, or along the edge of an opening
+    let cuts = clip::offset(region, (dia / 2.0).max(0.01) * S, S * 0.01);
+    let tabbed: Vec<bool> = if let Some(placed) = &p.tab_pts {
+        let mut tabbed = vec![false; cuts.len()];
+        let mut any = false;
+        for t in placed {
+            let Some((at, _)) = crate::shapes::tab_resolve(&d.loops, o.id, t) else {
+                continue;
+            };
+            any = true;
+            // the generator puts it in the nearest cut, unless that is too far (`dressup::tabs::assign_manual`)
+            let near = (cuts.iter().map(|c| distance(c, at)).enumerate())
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((k, _)) = near.filter(|(_, far)| *far <= dia + 1.0) {
+                tabbed[k] = true;
+            }
+        }
+        if !any {
+            return Some(Freed::All);
+        }
+        tabbed
+    } else {
+        // evenly spaced: in every cut long enough for one (`dressup::tabs::resolve_intervals`)
+        let length = |c: &Path| {
+            let ends = c.iter().zip(c.iter().cycle().skip(1));
+            ends.map(|(a, b)| ((b[0] - a[0]) as f64).hypot((b[1] - a[1]) as f64) / S)
+                .sum::<f64>()
+        };
+        (cuts.iter().map(|c| length(c) >= 2.2 * (width + dia))).collect()
+    };
+    if tabbed.iter().all(|t| *t) {
+        return None;
+    }
+    let loose: Vec<&Path> = (cuts.iter().zip(&tabbed))
+        .filter_map(|(c, tabbed)| (!tabbed).then_some(c))
         .collect();
-    if tabs.is_empty() {
-        return Some(Freed::All);
-    }
-    let radius = tool_of(d, j, ToolRole::Main).map_or(0.0, |t| t.dia / 2.0);
-    let mut parts: Vec<(Path, bool)> = clip::offset(region, radius.max(0.01) * S, S * 0.01)
-        .into_iter()
-        .filter(|c| clip::area(c) > 0.0)
-        .map(|c| (c, false))
+    let round =
+        |c: &Path, x: f64, y: f64| crate::toolpath::inside_eo(std::slice::from_ref(c), x, y);
+    let mut parts: Vec<(Path, bool)> = (cuts.iter().zip(&tabbed))
+        .filter(|(c, _)| clip::area(c) > 0.0)
+        .map(|(c, tabbed)| {
+            let [x, y] = c[0].map(|v| v as f64 / S);
+            let held = *tabbed && !(loose.iter()).any(|l| !std::ptr::eq(*l, c) && round(l, x, y));
+            (c.clone(), held)
+        })
         .collect();
     parts.sort_by(|a, b| clip::area(&a.0).total_cmp(&clip::area(&b.0)));
-    for [x, y] in tabs {
-        if let Some(k) = part_at(&parts, x, y) {
-            parts[k].1 = true;
-        }
-    }
     (parts.iter().any(|(_, held)| !held)).then_some(Freed::Some(parts))
 }
 
@@ -166,8 +206,8 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
                 .collect();
             let [x, y] = somewhere(&parts).unwrap_or_default();
             found.push(finding(Kind::CutLoose, j, [x, y, 0.0], tr_nf(parts.len() as u64,
-                "{op} cuts a part free that has no holding tab, near {x}, {y} mm: it goes through the stock, so the part can move or be thrown when it comes loose. Place a tab on it, or cut it a little less deep to leave a thin skin at the bottom.",
-                "{op} cuts {n} parts free that have no holding tab, one of them near {x}, {y} mm: it goes through the stock, so they can move or be thrown when they come loose. Place a tab on each of them, or cut it a little less deep to leave a thin skin at the bottom.",
+                "{op} cuts a part free that no holding tab holds, near {x}, {y} mm: it goes through the stock, so the part can move or be thrown when it comes loose. Place a tab on its outer edge (for a part in the opening of another part, on the edge of that opening too), or cut it a little less deep to leave a thin skin at the bottom.",
+                "{op} cuts {n} parts free that no holding tab holds, one of them near {x}, {y} mm: it goes through the stock, so they can move or be thrown when they come loose. Place a tab on the outer edge of each (for a part in the opening of another part, on the edge of that opening too), or cut it a little less deep to leave a thin skin at the bottom.",
                 &[("op", &op_name(d, j)), ("x", &format!("{x:.0}")), ("y", &format!("{y:.0}"))])));
         }
         if let Some(Freed::All) = parts {

@@ -250,9 +250,14 @@ impl App {
     }
 
     /// A click at `p` on a toolpath in Operations selects its operation as its row does, and shows the row. False when the click is
-    /// not on a toolpath that is shown, or is on a shape's outline (`selection::shape_or_cut`).
+    /// not on a toolpath that is shown, is on a shape's outline (`selection::shape_or_cut`), or adds to shapes that are being picked.
     pub(crate) fn pick_toolpath(&mut self, p: [f64; 2], tol: f64, add: bool) -> bool {
         if self.ui.step != Step::Operations || !crate::canvas::toolpath_shown(self) {
+            return false;
+        }
+        let open = self.doc.data().act.is_some() || !self.ui.op_sel.is_empty();
+        // Shift adds to the shapes that are being picked: an operation would take their place
+        if add && !open && !self.doc.selection().is_empty() {
             return false;
         }
         let Some((id, cut)) = self.cut_at(p, tol) else {
@@ -267,7 +272,6 @@ impl App {
             .chain(placed.iter())
             .map(|l| patiocnc_core::shapes::dist_to_loop(l, p))
             .fold(f64::INFINITY, f64::min);
-        let open = d.act.is_some() || !self.ui.op_sel.is_empty();
         // a sixth of the pick distance is a pixel
         let pick = patiocnc_core::selection::shape_or_cut(outline, cut, tol / 6.0, open);
         if pick == patiocnc_core::selection::ShapeOrCut::Shape {

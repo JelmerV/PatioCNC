@@ -96,3 +96,16 @@ fn only_a_toolpath_that_is_shown_in_operations_is_picked() {
     r.app.canvas.solo_op = None;
     assert_eq!(act(&mut r), Some(id));
 }
+
+/// Shift with a click adds to the shapes that are being picked: a toolpath does not take their place.
+#[test]
+fn a_shift_click_keeps_the_shapes_that_are_picked() {
+    let mut r = rig();
+    let (p, _) = on_path(&r);
+    let circle = r.app.doc.data().loops[1].id;
+    r.click(at(50.0, 40.0));
+    assert_eq!(*r.app.doc.selection(), Selection::from([circle]));
+    r.click_with(at(p[0], p[1]), Modifiers::SHIFT);
+    assert_eq!(r.app.doc.data().act, None);
+    assert!(r.app.doc.selection().contains(&circle));
+}

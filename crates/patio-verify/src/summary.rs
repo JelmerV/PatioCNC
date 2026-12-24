@@ -66,7 +66,7 @@ impl Read<'_> {
     fn xyz(&self) -> String {
         self.w
             .iter()
-            .filter(|x| matches!(x.0, 'X' | 'Y' | 'Z'))
+            .filter(|x| matches!(x.0, 'X'..='Z'))
             .map(|x| x.1)
             .collect::<Vec<_>>()
             .join(" ")
@@ -92,7 +92,7 @@ fn read<'a>(lines: &'a [String], stop: &dyn Fn() -> bool) -> Option<Vec<Read<'a>
                     mode = Some(x.2 as u8);
                 }
             }
-            let axes = w.iter().any(|x| matches!(x.0, 'X' | 'Y' | 'Z'));
+            let axes = w.iter().any(|x| matches!(x.0, 'X'..='Z'));
             // machine coordinates and moves home are not work moves
             let other = w
                 .iter()

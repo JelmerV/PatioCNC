@@ -19,7 +19,8 @@ const PLUG: i64 = 2;
 const RESULT: i64 = 10;
 
 /// How far the outlines of `f` may be from what its settings make now, in 1/1000 mm. Nothing on the drawing. In a group they may have
-/// been made where another copy is, or was. A plug on a blank of its own has one place.
+/// been made where another copy is, or was. A plug on a blank of its own has one place. For a plug that came out of a
+/// turned group [`super::up_to_date`] has another measure, wherever it is.
 pub(super) fn tolerance(f: &Feature, d: &ProjectData, frame: &Frame) -> i64 {
     match frame {
         Frame::Drawing => 0,
@@ -35,7 +36,7 @@ pub(super) fn on_blank(f: &Feature, d: &ProjectData) -> bool {
 }
 
 /// Why a command that would change a linked inlay does nothing.
-const INLAY: &str = n_("The plug of a linked inlay in this group, or in another copy of it, would be made again in another place or shape than it has now. Correct the inlay first.");
+pub(crate) const INLAY: &str = n_("The plug of a linked inlay in this group, or in another copy of it, would be made again in another place or shape than it has now. Correct the inlay first.");
 /// Why a command does nothing that would change something else.
 const OTHER: &str =
     n_("It would change shapes that are cut now, and that could not be put down to one linked feature.");
@@ -58,7 +59,9 @@ pub(crate) fn settle(
         refresh_with(&mut then, &mut memo.clone());
         let (redrawn, free) = redrawn(before, &now, &then);
         if redrawn.is_empty() {
-            return match free || cut_outlines(before) == cut_outlines(&then) {
+            // nothing else than such a plug, and what follows it, comes out of the refresh otherwise
+            let after = if free { &now } else { &then };
+            return match cut_outlines(before) == cut_outlines(after) {
                 true => Ok(lost),
                 false => Err(OTHER),
             };
@@ -222,6 +225,47 @@ mod tests {
         crate::shapes::add_operation(&mut d, &all, OpKind::Online);
         assert!(d.loops.iter().all(|l| l.ops.len() == 1));
         d
+    }
+
+    /// [`tolerance`] in a group is that of the kind, to the last step: a change of the source is never taken for rounding.
+    #[test]
+    fn a_result_in_a_group_is_up_to_date_up_to_its_rounding() {
+        let offset = |d: &ProjectData| Feature::Offset {
+            offset: LinkedOffset {
+                source: d.loops[0].id,
+                distance_mm: 2.0,
+                side: OffsetSide::Outside,
+            },
+        };
+        for (inlay, most) in [(true, 2), (false, 10)] {
+            let mut d = drawing();
+            let made = if inlay {
+                let pocket: Selection = [d.loops[0].id].into_iter().collect();
+                d.loops[0].ops.clear();
+                let made = super::super::add_inlay(&mut d, &pocket, None).unwrap();
+                let (pocket, plug) = (d.ops[1].id, d.ops[2].id);
+                crate::shapes::put_plug_on_piece(&mut d, pocket, plug, None);
+                made
+            } else {
+                let f = offset(&d);
+                super::super::put(&mut d, None, f, None).unwrap()
+            };
+            super::super::refresh(&mut d);
+            let mut all = made.clone();
+            all.insert(d.loops[0].id);
+            crate::parts::make_part(&mut d, &all, "G").unwrap();
+            super::super::refresh(&mut d);
+            for (by, stays) in [(most, true), (most + 1, false)] {
+                let mut d = d.clone();
+                for l in (d.parts[0].loops.iter_mut()).filter(|l| made.contains(&l.id)) {
+                    l.pts[0] += by;
+                }
+                let was = d.clone();
+                assert_eq!(super::super::check_cutting(&d).is_ok(), stays, "{by}");
+                super::super::refresh(&mut d);
+                assert_eq!(d == was, stays, "{by}");
+            }
+        }
     }
 
     /// The last look at a command does not ask why an outline is another one.

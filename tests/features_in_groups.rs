@@ -3,6 +3,7 @@
 mod editor;
 mod inlays;
 pub(super) mod sets;
+mod turned;
 
 use super::group_order::{grid, sequence};
 use patiocnc_core::commands::{modify, parts as commands, scripted};
@@ -650,10 +651,10 @@ fn features_are_edited_in_a_turned_group() {
 }
 
 /// A turned or mirrored group taken apart leaves the shapes and the program as they were. A feature that the drawing makes just so stays
-/// linked, and an inlay always: its group stays whole when it cannot.
+/// linked, and an inlay always (G15).
 #[test]
 fn breaking_a_turned_group_changes_no_program() {
-    let (mut linked, mut refused) = (0, 0);
+    let mut linked = 0;
     for (name, d) in features() {
         for (rot_deg, mirror) in [(0.0, true), (90.0, false), (180.0, true), (33.0, false)] {
             let mut held = doc(&d);
@@ -664,11 +665,7 @@ fn breaking_a_turned_group_changes_no_program() {
             let before = held.data().clone();
             commands::break_into_shapes(&mut held, &[top].into_iter().collect()).unwrap();
             let what = format!("{name} {rot_deg} {mirror}");
-            if *held.data() == before {
-                assert!(name.starts_with("inlay"), "{what}");
-                refused += 1;
-                continue;
-            }
+            assert!(held.data().instances.is_empty(), "{what}");
             let still = held.data().groups.iter().any(|g| g.linked.is_some());
             assert!(still || !name.starts_with("inlay"), "{what}");
             linked += usize::from(still);
@@ -696,7 +693,7 @@ fn breaking_a_turned_group_changes_no_program() {
         }
     }
     // the other 14 lose their link
-    assert_eq!((linked, refused), (18, 4), "of 36");
+    assert_eq!(linked, 22, "of 36");
 }
 
 /// The shapes of a plug are listed as the drawing makes them only when nothing but the plug operation cuts them: a profile starts at

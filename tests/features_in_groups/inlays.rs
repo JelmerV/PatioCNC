@@ -235,8 +235,7 @@ fn an_unlinked_plug_in_a_group_is_made_again_there() {
 }
 
 #[test]
-fn a_turned_group_is_broken_up_with_the_plug_in_its_place_or_not_at_all() {
-    let (mut broken, mut refused) = (0, 0);
+fn a_turned_group_is_broken_up_with_the_plug_in_its_place() {
     for by_layer in [false, true] {
         for blank in [true, false] {
             let d = odd_inlay(blank, by_layer);
@@ -258,18 +257,8 @@ fn a_turned_group_is_broken_up_with_the_plug_in_its_place_or_not_at_all() {
                     let before = held.data().clone();
                     let why = why::break_shapes(&before, &one(top));
                     commands::break_into_shapes(&mut held, &one(top)).unwrap();
-                    // the mirror image of a turned pocket is turned the other way: only half a turn makes no difference. A plug on
-                    // a piece of its own stays there, but at an odd angle its points may round to others than the drawing makes
-                    if turn != 37.0 || !blank {
-                        let same = turn == 0.0 || turn == 180.0 || blank;
-                        assert_eq!(why.is_none(), same, "{what}: {why:?}");
-                    }
-                    if why.is_some() {
-                        assert_eq!(*held.data(), before, "{what}");
-                        refused += 1;
-                        continue;
-                    }
-                    broken += 1;
+                    assert_eq!(why, None, "{what}");
+                    assert!(held.data().instances.is_empty(), "{what}");
                     assert_eq!(held.take_follow_note(), None, "{what}");
                     assert!(programs(held.data()) == programs(&before), "{what}");
                     assert!(check(held.data(), &what), "{what}");
@@ -290,7 +279,6 @@ fn a_turned_group_is_broken_up_with_the_plug_in_its_place_or_not_at_all() {
             }
         }
     }
-    assert!(broken > 0 && refused > 0);
 }
 
 #[test]

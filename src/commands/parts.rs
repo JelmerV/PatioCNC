@@ -90,7 +90,9 @@ fn kept<R: Default>(
     let out = run(doc, Some(label), |d| {
         let before = d.clone();
         let (made, mut lost) = f(d);
-        if *d == before {
+        // without linked features the refresh draws nothing again
+        if *d == before || !linked::any(&before) {
+            said = Ok(lost);
             return made;
         }
         let mut wanted = before.clone();

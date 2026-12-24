@@ -106,6 +106,13 @@ pub(super) fn lowered(inst: &PartInstance, path: Path) -> Path {
     out
 }
 
+/// A closed outline in the coordinates `inst` places, which does not mirror, on the stock.
+pub(super) fn raised(inst: &PartInstance, path: Path) -> Path {
+    (path.into_iter())
+        .map(|[x, y]| to_world(inst, [x as f64 / S, y as f64 / S]).map(to_i))
+        .collect()
+}
+
 /// How a definition is placed: see [`Frame::Group`]. `arr` is the live array of a drawing's instance it is cut through.
 pub(super) struct Placed {
     pub at: PartInstance,
@@ -356,10 +363,6 @@ pub(crate) fn carry(
         true => to_world(inst, p),
         false => to_local(inst, p),
     };
-    let vector = |v: [f64; 2]| {
-        let (o, p) = (point([0.0; 2]), point(v));
-        [p[0] - o[0], p[1] - o[1]]
-    };
     let turned = inst.mirror || inst.rot_deg != 0.0;
     let shape = |loops: &[LoopData], id| loops.iter().position(|l| l.id == id);
     let centre = |loops: &[LoopData], id| {
@@ -386,12 +389,11 @@ pub(crate) fn carry(
                     fill.offset_mm = [at[0] - b[0], at[1] - b[1]];
                 }
             }
-            Feature::InlayPlug {
-                plug, center_mm, ..
-            } => {
-                let blank = (ops.iter()).any(|o| o.id == *plug && o.p.piece.is_some());
-                if turned && !blank {
-                    *center_mm = vector(*center_mm);
+            // one on a blank of its own stays there
+            Feature::InlayPlug { plug, .. } => {
+                let plug = *plug;
+                if turned && !(ops.iter()).any(|o| o.id == plug && o.p.piece.is_some()) {
+                    super::placed::carry(f, inst, out);
                 }
             }
             // a mirrored closed outline lists its points the other way round
@@ -440,11 +442,23 @@ pub(crate) fn settle(
         else {
             break;
         };
+        let (id, f) = (*id, f.clone());
         let inlay = matches!(f, Feature::InlayPlug { .. });
-        if inlay && tried.insert(*id) && renumber_plug(&mut v, *id, f) {
+        if inlay && tried.insert((id, false)) && renumber_plug(&mut v, id, &f) {
             continue;
         }
-        let Some(g) = v.groups.iter_mut().find(|g| g.id == *id) else {
+        // rounded at another place: its settings say so from now on
+        if inlay && tried.insert((id, true)) {
+            let mut f = f;
+            super::placed::mark(&mut f);
+            if renumber_plug(&mut v, id, &f) {
+                if let Some(g) = v.groups.iter_mut().find(|g| g.id == id) {
+                    g.linked = Some(f);
+                }
+                continue;
+            }
+        }
+        let Some(g) = v.groups.iter_mut().find(|g| g.id == id) else {
             break;
         };
         g.linked = None;
@@ -455,8 +469,9 @@ pub(crate) fn settle(
     lost
 }
 
-/// Lists the outlines of plug `id`, and the points of each, as `f` makes them. False, with nothing changed, when they are not the same
-/// outlines, or something other than a plug operation cuts them: that can go by the first point.
+/// Lists the outlines of plug `id`, and the points of each, as `f` makes them. False when they are not the same outlines. Nothing is
+/// changed when something other than a plug operation cuts them, as that can go by the first point: then only a plug with a place of
+/// its own ([`super::placed`]) is right as it is.
 fn renumber_plug(d: &mut ProjectData, id: i64, f: &Feature) -> bool {
     let Ok(made) = f.contours(d) else {
         return false;
@@ -464,32 +479,44 @@ fn renumber_plug(d: &mut ProjectData, id: i64, f: &Feature) -> bool {
     let slots: Vec<usize> = (0..d.loops.len())
         .filter(|&k| d.loops[k].grp == Some(id))
         .collect();
-    let plug_only = slots.iter().map(|&k| &d.loops[k]).all(|l| {
+    let own: Vec<LoopData> = slots.iter().map(|&k| d.loops[k].clone()).collect();
+    let paths: Vec<Path> = own.iter().map(LoopData::path).collect();
+    let placed = super::placed::is_placed(f);
+    let mut left: Vec<usize> = (0..own.len()).collect();
+    let exact: Option<Vec<(usize, usize)>> = (made.iter())
+        .map(|m| {
+            let found = |k: &usize| same_outline(&paths[*k], m).map(|first| (*k, first));
+            let at = left.iter().find_map(found)?;
+            left.retain(|k| *k != at.0);
+            Some(at)
+        })
+        .collect();
+    let near = || {
+        let pairs = super::placed::pairs(&made, &paths).filter(|_| placed)?;
+        Some(pairs.into_iter().map(|k| (k, 0)).collect())
+    };
+    let Some(pairs) = exact.filter(|_| made.len() == own.len()).or_else(near) else {
+        return false;
+    };
+    let plug_only = own.iter().all(|l| {
         let mut cut = d.ops.iter().filter(|o| d.op_cuts(o, l));
         cut.all(|o| o.p.kind == OpKind::Plug)
     });
-    if !plug_only || made.len() != slots.len() {
-        return false;
+    if !plug_only {
+        return placed;
     }
-    let mut own: Vec<LoopData> = slots.iter().map(|&k| d.loops[k].clone()).collect();
-    let mut new = Vec::with_capacity(made.len());
-    for path in made {
-        let Some(k) = own.iter().position(|l| same_outline(&l.path(), &path)) else {
-            return false;
-        };
-        let mut l = own.swap_remove(k);
-        l.pts = path.into_iter().flatten().collect();
-        new.push(l);
-    }
-    for (k, l) in slots.into_iter().zip(new) {
-        d.loops[k] = l;
+    for (slot, (k, first)) in slots.into_iter().zip(pairs) {
+        let mut l = own[k].clone();
+        l.pts.rotate_left(2 * first);
+        d.loops[slot] = l;
     }
     true
 }
 
-/// Whether two closed outlines have the same points, wherever each starts.
-fn same_outline(a: &[[i64; 2]], b: &[[i64; 2]]) -> bool {
-    a.len() == b.len() && (0..b.len()).any(|k| a.iter().eq(b[k..].iter().chain(&b[..k])))
+/// The point of the closed outline `a` that `b` starts at, when both have the same points.
+fn same_outline(a: &[[i64; 2]], b: &[[i64; 2]]) -> Option<usize> {
+    let same = |k: &usize| a[*k..].iter().chain(&a[..*k]).eq(b);
+    (0..a.len()).find(|k| a.len() == b.len() && same(k))
 }
 
 /// Whether a linked inlay that comes out when instance `top` is broken up is also cut somewhere else: the definition through another

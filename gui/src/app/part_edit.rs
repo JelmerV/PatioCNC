@@ -79,6 +79,11 @@ fn part_edited(start: &ProjectData, now: &ProjectData) -> bool {
     was != *now
 }
 
+/// How the message of a refused Done ends.
+fn still_here() -> &'static str {
+    tr("Your edits are still here. Undo the ones that caused this, then choose Done again.")
+}
+
 fn library_changed(main: &ProjectData, session: &ProjectData) -> bool {
     main.tools != session.tools || main.machine != session.machine
 }
@@ -198,13 +203,17 @@ impl App {
             // nothing goes on by itself once the project is saved another time
             (self.ui.pending, self.ui.after_save) = (None, None);
             let refused = tr_f("The part was not changed: {e}", &[("e", &e)]);
-            let next = tr("Your edits are still here. Undo the ones that caused this, then choose Done again.");
-            self.say(super::Level::Error, format!("{refused}. {next}"));
+            self.say(super::Level::Error, format!("{refused}. {}", still_here()));
             return false;
         }
         let Some(ctx) = self.canvas.part_edit.take() else {
             return true;
         };
+        // what an earlier Done said is over; any other message stays
+        let refusal = |e: &String| e.ends_with(still_here());
+        if self.ui.error.as_ref().is_some_and(refusal) {
+            self.ui.error = None;
+        }
         let PartEditCtx {
             instance,
             name,

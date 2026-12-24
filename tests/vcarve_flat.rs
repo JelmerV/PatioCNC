@@ -857,7 +857,7 @@ fn split_setup_uses_the_first_emitted_tool_including_clearing_fallback() {
                 assert!(file.label.starts_with(expected_name));
             }
             assert_eq!(
-                file.suffix, plan[1].1,
+                file.suffix, plan[1].suffix,
                 "preview and saved filename agree even on fallback"
             );
         }

@@ -404,7 +404,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     let prep = RenderPrep {
         sel_info: app.sel_info(),
         part_ghosts: app.part_edit_ghosts(),
-        stale_ops: app.stale_ops(),
+        stale: app.stale(),
         drawing_findings: overlays::CHECKS.shown(app).then(|| app.drawing_findings()),
         loose_ends: overlays::LOOSE_ENDS
             .shown(app)

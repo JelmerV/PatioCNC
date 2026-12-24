@@ -11,6 +11,15 @@ pub fn label(d: &ProjectData, k: usize) -> String {
     }
 }
 
+/// Sheet `k` with its number, for where the sheets are listed or told apart: "Sheet 2", or "Sheet 2: Shelves".
+pub fn numbered(d: &ProjectData, k: usize) -> String {
+    let number = tr_f("Sheet {n}", &[("n", &(k + 1))]);
+    match all(d).get(k).map(|s| s.stock.name.trim()) {
+        Some(name) if !name.is_empty() => format!("{number}: {name}"),
+        _ => number,
+    }
+}
+
 /// What the files of sheet `k` have between the project's name and the extension: "-sheet-2-shelves", or nothing in a project with one
 /// sheet. The number keeps the files of two sheets with one name apart.
 pub fn file_suffix(d: &ProjectData, k: usize) -> String {

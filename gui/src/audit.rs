@@ -644,6 +644,7 @@ pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
             a.tp.state.checks.set(vec![(
                 0,
                 patiocnc_core::checks::Finding {
+                    sheet: None,
                     kind: patiocnc_core::checks::Kind::OutOfArea,
                     op: Some(0),
                     mv: Some(0),

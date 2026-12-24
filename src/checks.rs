@@ -4,7 +4,7 @@
 //! the walls, a clamp in the way). [`CHECKS`] registers them in order by stage: [`drawing`] runs the drawing stage on the
 //! document, [`run`] the CAM stages (limits, then contacts) on the expanded cutting view and the generated output.
 use crate::clip::{self, Path};
-use crate::i18n::{tr, tr_f, tr_n, tr_nf};
+use crate::i18n::{tr, tr_f};
 use crate::model::{ProjectData, Tool};
 use crate::opkind::OpKind;
 use crate::role::ToolRole;
@@ -220,6 +220,7 @@ pub enum Kind {
     // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
     OutsideStock,
     BesideSheets,
+    OnTwoSheets,
     StockExceedsMachine,
     NoOperation,
     OpenContour,
@@ -242,6 +243,7 @@ impl Kind {
             self,
             Kind::OutsideStock
                 | Kind::BesideSheets
+                | Kind::OnTwoSheets
                 | Kind::StockExceedsMachine
                 | Kind::NoOperation
                 | Kind::OpenContour
@@ -268,6 +270,7 @@ impl Kind {
             Kind::ChamferReach => tr("Chamfer cuts past the cleared side"),
             Kind::OutsideStock => tr("Shapes outside the stock"),
             Kind::BesideSheets => tr("Shapes beside the sheets"),
+            Kind::OnTwoSheets => tr("Shapes on two sheets"),
             Kind::StockExceedsMachine => tr("Stock larger than the machine"),
             Kind::NoOperation => tr("Shapes without an operation"),
             Kind::OpenContour => tr("Open shapes in an operation"),
@@ -282,7 +285,11 @@ pub struct Finding {
     pub kind: Kind,
     /// Index of the operation, when it belongs to one.
     pub op: Option<usize>,
-    /// The first move that does it, and where the tool tip is then (mm, stock coordinates, z up from the top).
+    /// For a finding about the drawing of several sheets: the sheet it is about, as a place in `sheets::all`. `None` for one about the
+    /// whole project, with one sheet, and for one about a toolpath: that is always one sheet's.
+    pub sheet: Option<usize>,
+    /// The first move that does it, and where the tool tip is then (mm, stock coordinates, z up from the top; in a finding about the
+    /// drawing, the drawing's own coordinates).
     pub mv: Option<usize>,
     pub at: [f64; 3],
     /// How many moves do it (1 for settings that are not about a move).
@@ -469,7 +476,7 @@ pub struct Check {
 pub static CHECKS: &[Check] = &[
     Check {
         id: "drawing",
-        stage: Stage::Drawing(inspect_drawing),
+        stage: Stage::Drawing(drawing::inspect),
     },
     Check {
         id: "limits",
@@ -534,7 +541,7 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
         };
         if t.flute > 0.0 && -z > t.flute + 0.01 {
             let m = &out.moves[i];
-            found.push(Finding { clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
+            found.push(Finding { sheet: None, clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
                 msg: tr_f("{op} cuts {d} mm deep, but the {tool} has a cutting length of {flute} mm: the shank would rub the work.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &tool), ("flute", &format!("{:.1}", t.flute))]) });
         } else if t.flute <= 0.0
             && matches!(t.shape.as_str(), "flat" | "ball" | "bull")
@@ -544,14 +551,14 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
             // the cutting length is not set (the starter tools have none): an end mill this deep for its size may well be past its
             // flutes, so say so rather than nothing
             let m = &out.moves[i];
-            found.push(Finding { clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
+            found.push(Finding { sheet: None, clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
                 msg: tr_f("{op} cuts {d} mm deep with the {tool}, more than {n} times its diameter, and its cutting length is not set: check that the flutes reach, or set the cutting length in the tool library.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &tool), ("n", &UNKNOWN_FLUTE_DIAS)]) });
         }
     }
     if let Some((z, i)) = lowest {
         if -z > t_stock + 0.5 {
             let m = &out.moves[i];
-            found.push(Finding { clamps: vec![], kind: Kind::Spoilboard, op: Some(m.op), mv: Some(i), at: m.to, count: 1,
+            found.push(Finding { sheet: None, clamps: vec![], kind: Kind::Spoilboard, op: Some(m.op), mv: Some(i), at: m.to, count: 1,
                 msg: tr_f("{op} goes {d} mm below the bottom of the stock: that cuts into the table or spoilboard (a through cut needs 0.1 to 0.3 mm).", &[("op", &op_name(data, m.op)), ("d", &format!("{:.1}", -z - t_stock))]) });
         }
     }
@@ -579,6 +586,7 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
         }
         for (op, i, count) in ops {
             found.push(Finding {
+                sheet: None,
                 clamps: vec![],
                 kind: Kind::OutOfArea,
                 op: Some(op),
@@ -602,7 +610,7 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
             .flat_map(|m| [m.from[2], m.to[2]])
             .fold(data.job.safe, f64::max);
         if mc.z > 0.0 && t_stock + lift > mc.z + 1e-6 {
-            found.push(Finding { clamps: vec![], kind: Kind::ZTravel, op: None, mv: None, at: [0.0, 0.0, 0.0], count: 1,
+            found.push(Finding { sheet: None, clamps: vec![], kind: Kind::ZTravel, op: None, mv: None, at: [0.0, 0.0, 0.0], count: 1,
                 msg: tr_f("The stock ({t} mm) plus the highest the tool lifts above it ({lift} mm) is more than the machine's Z travel ({z} mm).", &[("t", &format!("{:.1}", t_stock)), ("lift", &format!("{:.1}", lift)), ("z", &format!("{:.1}", mc.z))]) });
         }
     }
@@ -674,7 +682,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
             })
             .count();
         if small > 0 {
-            found.push(Finding { clamps: vec![], kind: Kind::TooSmall, op: Some(op), mv: None, at: [0.0; 3], count: small,
+            found.push(Finding { sheet: None, clamps: vec![], kind: Kind::TooSmall, op: Some(op), mv: None, at: [0.0; 3], count: small,
                 msg: crate::i18n::tr_nf(small as u64, "{op}: {n} shape is narrower than the {w} mm the {tool} cuts at this depth, so it is not cut at all. Use a smaller tool or remove it.", "{op}: {n} shapes are narrower than the {w} mm the {tool} cuts at this depth, so they are not cut at all. Use a smaller tool or remove them.", &[("op", &op_name(data, op)), ("w", &format!("{:.2}", r * 2.0)), ("tool", &if t.name.is_empty() { tr("tool") } else { &t.name })]) });
         }
     }
@@ -735,6 +743,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
             None => {
                 seen.insert((kind, op), found.len());
                 found.push(Finding {
+                    sheet: None,
                     clamps: vec![],
                     kind,
                     op: Some(op),
@@ -896,153 +905,13 @@ pub fn drawing(d: &ProjectData) -> Vec<Finding> {
     findings
 }
 
-fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
-    // a Part placed only by skipped instances is not cut at all: said once per Part, before the expansion drops it
-    let (placed, cut) = (crate::nesting::used(d), crate::parts::cut_parts(d));
-    let all_skipped: Vec<&str> = d
-        .parts
-        .iter()
-        .filter(|p| placed.contains(&p.id) && !cut.contains(&p.id))
-        .map(|p| p.name.as_str())
-        .collect();
-    let skipped_finding = all_skipped.first().map(|name| Finding {
-        kind: Kind::AllSkipped,
-        op: None,
-        mv: None,
-        at: [0.0; 3],
-        count: all_skipped.len(),
-        clamps: vec![],
-        msg: tr_nf(
-            all_skipped.len() as u64,
-            "Every instance of the part {part} is skipped, so it is not cut.",
-            "Every instance of {n} parts (first {part}) is skipped, so they are not cut.",
-            &[("part", name)],
-        ),
-    });
-    // the shapes as they are cut: live-array copies and the shapes of placed Part instances count, skipped instances do not
-    let cut = crate::expand::cutting(d);
-    let d: &ProjectData = &cut;
-    let mm = |l: &crate::model::LoopData| {
-        l.pts
-            .get(..2)
-            .map_or([0.0; 3], |p| [p[0] as f64 / S, p[1] as f64 / S, 0.0])
-    };
-    let finding =
-        |kind: Kind, op: Option<usize>, at: [f64; 3], count: usize, msg: String| Finding {
-            kind,
-            op,
-            mv: None,
-            at,
-            count,
-            msg,
-            clamps: vec![],
-        };
-    let mut out = Vec::new();
-    let outside = shapes_outside_stock(d);
-    let beside = shapes_beside_sheets(d);
-    if let Some(&first) = beside.first() {
-        out.push(finding(
-            Kind::BesideSheets,
-            None,
-            mm(&d.loops[first]),
-            beside.len(),
-            crate::sheets::beside_text(beside.len()),
-        ));
-    }
-    if let Some(&first) = outside.first() {
-        out.push(finding(
-            Kind::OutsideStock,
-            None,
-            mm(&d.loops[first]),
-            outside.len(),
-            tr_n(
-                outside.len() as u64,
-                "{n} shape reaches beyond the stock.",
-                "{n} shapes reach beyond the stock.",
-            ),
-        ));
-    }
-    let machine = d.machine.clone().unwrap_or_default();
-    if stock_exceeds_machine(&d.stock, &machine) {
-        let f = |v: f64| crate::toolpath::num(crate::toolpath::to_fixed(v, 1));
-        out.push(finding(
-            Kind::StockExceedsMachine,
-            None,
-            [0.0; 3],
-            1,
-            tr_f(
-                "The stock is larger than the machine work area ({x} × {y} × {z} mm).",
-                &[
-                    ("x", &f(machine.x)),
-                    ("y", &f(machine.y)),
-                    ("z", &f(machine.z)),
-                ],
-            ),
-        ));
-    }
-    let unused: Vec<usize> = d
-        .loops
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| !d.ops.iter().any(|o| l.uses_operation(o.id)))
-        .map(|(i, _)| i)
-        .collect();
-    if let Some(&first) = unused.first() {
-        out.push(finding(
-            Kind::NoOperation,
-            None,
-            mm(&d.loops[first]),
-            unused.len(),
-            tr_n(
-                unused.len() as u64,
-                "{n} shape has no operation, so it is not cut.",
-                "{n} shapes have no operation, so they are not cut.",
-            ),
-        ));
-    }
-    for (k, o) in d.ops.iter().enumerate() {
-        let mine: Vec<&crate::model::LoopData> =
-            d.loops.iter().filter(|l| l.uses_operation(o.id)).collect();
-        if mine.is_empty() {
-            // a relief and a photo cut a model or a picture and never have shapes
-            if o.p.kind.cuts_model() {
-                continue;
-            }
-            out.push(finding(
-                Kind::EmptyOperation,
-                Some(k),
-                [0.0; 3],
-                1,
-                tr_f("Operation {n} has no shapes.", &[("n", &(k + 1))]),
-            ));
-            continue;
-        }
-        // the generator skips open paths in every operation that does not take them as they are
-        if o.p.kind.takes_open_shapes() {
-            continue;
-        }
-        let open: Vec<&&crate::model::LoopData> = mine.iter().filter(|l| !l.closed()).collect();
-        if let Some(first) = open.first() {
-            out.push(finding(
-                Kind::OpenContour,
-                Some(k),
-                mm(first),
-                open.len(),
-                tr_nf(
-                    open.len() as u64,
-                    "Operation {op}: {n} open shape is skipped (it needs closed shapes).",
-                    "Operation {op}: {n} open shapes are skipped (it needs closed shapes).",
-                    &[("op", &(k + 1))],
-                ),
-            ));
-        }
-    }
-    out.extend(skipped_finding);
-    out
-}
 mod bounds;
 mod corners;
-pub use bounds::{shapes_beside_sheets, shapes_outside_stock, stock_exceeds_machine};
+mod drawing;
+pub use bounds::{
+    shapes_beside_sheets, shapes_on_two_sheets, shapes_outside_stock, shapes_outside_stock_on,
+    stock_exceeds_machine,
+};
 mod sequence;
 #[cfg(test)]
 mod tests;

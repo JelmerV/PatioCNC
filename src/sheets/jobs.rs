@@ -119,13 +119,6 @@ pub fn jobs(data: &ProjectData) -> Vec<Job<'_>> {
         .collect()
 }
 
-/// The job of the first sheet that anything is cut from; of the first of all when nothing is.
-pub fn first_job(data: &ProjectData) -> Job<'_> {
-    let mut jobs = jobs(data);
-    let k = jobs.iter().position(Job::cuts).unwrap_or(0);
-    jobs.swap_remove(k)
-}
-
 /// Leaves the job `d` only what is about its own sheet. Without the project's relief, which is elsewhere, a relief operation has nothing
 /// to do here, and the shapes linked to it are not cut by it anywhere. A shape with only such operations is not in the job. Manual
 /// tabs and flipped paths go with their shapes.
@@ -257,6 +250,25 @@ pub fn generate_job(
 /// error.
 pub fn generate(data: &ProjectData, units: Units) -> Result<Vec<SheetOutput>, String> {
     generate_cached(data, units, &Cache::new(), &Cancel::never()).map_err(|e| e.to_string())
+}
+
+/// The program of sheet `k` alone (its place in `sheets::all`), as [`generate`] makes it; `None` when nothing is cut from it. Its notes
+/// always say how many shapes lie on no sheet, because no other program is there to say it.
+pub fn generate_sheet(
+    data: &ProjectData,
+    k: usize,
+    units: Units,
+) -> Result<Option<SheetOutput>, String> {
+    let made = prepare(data).and_then(|jobs| {
+        let made = generate_job(&jobs, k, units, &Cache::new(), &Cancel::never())?;
+        Ok(made.map(|mut p| {
+            if !p.out.notes.iter().any(|n| n.code == NoteCode::BesideSheets) {
+                say_beside(&mut p.out, jobs[k].beside);
+            }
+            p
+        }))
+    });
+    made.map_err(|e| e.to_string())
 }
 
 /// [`generate`] with `cache` and `cancel` passed on to every sheet. The cache goes by content, so moving a sheet with everything on it

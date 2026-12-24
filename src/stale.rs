@@ -1,42 +1,87 @@
 //! Which operations of a toolpath an edit has made out of date. The window keeps the last toolpath on screen while the new one is worked
 //! out (so it does not blink off with every change); the operations listed here are drawn as "updating", the others are still exactly what
 //! will be cut. Operations are named by their index in the project the toolpath was made from (`Move::op`).
+//!
+//! With several sheets each one has its own answer, because each has its own program: a part moved from sheet 1 to sheet 2 makes its
+//! operations out of date there and leaves sheet 3 as it is.
 use crate::model::{ProjectData, Units};
+use crate::sheets::{self, Job};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-/// The operations (indices into `made_from.ops`) whose cutting may differ in `now`. Everything, when what all operations share changed
-/// (a sheet, job, machine); otherwise each operation whose fingerprint ([`crate::toolpath::op_keys`]: its prepare and plan inputs,
-/// clamps included for a V-carve) or place in the order changed, and every one that was removed. The fingerprints are made from the
-/// same resolved inputs the cache keys come from, so an operation is never shown current after an edit that invalidates its cached
-/// prepare or plan (or the safety proof made with it).
+/// The operations out of date on each sheet of the project a toolpath was made from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Stale(Vec<BTreeSet<usize>>);
+
+impl Stale {
+    /// Whether operation `op` is out of date on the sheet at `sheet` (its place in `sheets::all` of that project).
+    pub fn has(&self, sheet: usize, op: usize) -> bool {
+        self.0.get(sheet).is_some_and(|s| s.contains(&op))
+    }
+
+    /// The operations out of date on that sheet.
+    pub fn on(&self, sheet: usize) -> BTreeSet<usize> {
+        self.0.get(sheet).cloned().unwrap_or_default()
+    }
+
+    /// The operations out of date on any sheet.
+    pub fn all(&self) -> BTreeSet<usize> {
+        self.0.iter().flatten().copied().collect()
+    }
+}
+
+/// The operations (indices into `made_from.ops`) whose cutting may differ in `now` on some sheet: [`by_sheet`] taken together.
 pub fn stale_ops(made_from: &ProjectData, now: &ProjectData) -> BTreeSet<usize> {
-    let all = || (0..made_from.ops.len()).collect();
-    // a name is on the board, not in the program
-    if !crate::sheets::same_boards(made_from, now)
-        || made_from.job != now.job
-        || made_from.machine != now.machine
-    {
-        return all();
-    }
+    by_sheet(made_from, now).all()
+}
+
+/// The operations (indices into `made_from.ops`) whose cutting may differ in `now`, per sheet of `made_from`. On one sheet: everything,
+/// when what all operations share changed (its stock, the job, the machine) or the sheet is gone; otherwise each operation whose
+/// fingerprint ([`crate::toolpath::op_keys`]: its prepare and plan inputs, clamps included for a V-carve) or place in the order changed,
+/// and every one that was removed. The fingerprints are made from the same resolved inputs the cache keys come from, so an operation is
+/// never shown current after an edit that invalidates its cached prepare or plan (or the safety proof made with it).
+///
+/// With several sheets an operation that cuts nothing on a sheet, before and after, is never out of date there. A sheet's name, number
+/// and place in the drawing are not in its toolpath.
+pub fn by_sheet(made_from: &ProjectData, now: &ProjectData) -> Stale {
+    let several = sheets::several(made_from) || sheets::several(now);
+    let shared = made_from.job == now.job && made_from.machine == now.machine;
     let machine = crate::toolpath::input::machine_of(now);
-    // each project is expanded and its operations resolved once (`toolpath::op_keys`), not once per operation
-    let ka = crate::toolpath::op_keys(made_from, &machine, Units::Metric);
-    let kb = crate::toolpath::op_keys(now, &machine, Units::Metric);
-    let mut out = BTreeSet::new();
-    for (k, o) in made_from.ops.iter().enumerate() {
-        let Some((j, _)) = now.ops.iter().enumerate().find(|(_, x)| x.id == o.id) else {
-            out.insert(k);
-            continue;
+    let after: Vec<_> = sheets::jobs(now).into_iter().map(as_cut).collect();
+    let one = |was: Job| {
+        let was = as_cut(was);
+        let is = after.iter().find(|j| j.id == was.id);
+        let Some(is) = is.filter(|is| {
+            // a name is on the board, not in the program
+            shared && sheets::unnamed(&was.data.stock) == sheets::unnamed(&is.data.stock)
+        }) else {
+            let cut = |k: &usize| !several || was.has(*k) || is.is_some_and(|is| is.has(*k));
+            return (0..made_from.ops.len()).filter(cut).collect();
         };
-        if j != k {
-            out.insert(k);
-            continue;
+        // each project is expanded and its operations resolved once (`toolpath::op_keys`), not once per operation
+        let ka = crate::toolpath::op_keys(&was.data, &machine, Units::Metric);
+        let kb = crate::toolpath::op_keys(&is.data, &machine, Units::Metric);
+        let mut out = BTreeSet::new();
+        for (k, o) in made_from.ops.iter().enumerate() {
+            let j = now.ops.iter().position(|x| x.id == o.id);
+            if several && !was.has(k) && !j.is_some_and(|j| is.has(j)) {
+                continue;
+            }
+            if j != Some(k) || ka.get(k) != kb.get(k) {
+                out.insert(k);
+            }
         }
-        if ka.get(k) != kb.get(j) {
-            out.insert(k);
-        }
+        out
+    };
+    Stale(sheets::jobs(made_from).into_iter().map(one).collect())
+}
+
+/// The job with its copies and placed Parts in it: the only sheet's is the project itself.
+fn as_cut(mut job: Job) -> Job {
+    if let Cow::Borrowed(d) = job.data {
+        job.data = crate::expand::cutting(d);
     }
-    out
+    job
 }
 
 #[cfg(test)]

@@ -5,7 +5,6 @@
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::selection::Selection;
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::app::{App, CanvasState, Document, Drag, Mode, View};
@@ -23,7 +22,7 @@ use super::overlays::{self, Layer, OverlayFrame};
 pub(crate) struct RenderPrep {
     pub sel_info: Arc<crate::app::doc_memos::SelInfo>,
     pub part_ghosts: Option<Arc<Vec<patiocnc_core::model::LoopData>>>,
-    pub stale_ops: Option<BTreeSet<usize>>,
+    pub stale: Option<patiocnc_core::stale::Stale>,
     pub drawing_findings: Option<Arc<Vec<patiocnc_core::checks::Finding>>>,
     /// The loose ends, when their overlay is shown.
     pub loose_ends: Option<Arc<Vec<crate::app::doc_memos::Mark>>>,

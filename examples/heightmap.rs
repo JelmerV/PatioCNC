@@ -3,7 +3,7 @@
 //! little-endian f32, row by row from the lower left.
 //! Usage: cargo run --release --example heightmap -- project.patio out.hm [millions of cells, 6]
 use patiocnc_core::sim::{GridLimits, Sim};
-use patiocnc_core::{generate, load_project, replay, sheets, Units};
+use patiocnc_core::{load_project, replay, sheets, Units};
 use std::io::Write;
 
 fn main() {
@@ -14,9 +14,11 @@ fn main() {
     };
     let cells = rest.first().map_or(6.0, |v| v.parse::<f64>().unwrap());
     let file = load_project(&std::fs::read_to_string(project).unwrap()).unwrap();
-    let main = &sheets::first_job(&file.data).data;
-    let program = generate(main, Units::Metric).unwrap();
-    let played = replay::replay(&program.lines, main);
+    let sheet = sheets::generate(&file.data, Units::Metric)
+        .unwrap()
+        .swap_remove(0);
+    let main = sheet.data.as_ref();
+    let played = replay::replay(&sheet.out.lines, main);
     assert!(played.unknown.is_empty(), "lines the replay cannot place");
     let limits = GridLimits {
         cells: (cells * 1e6) as usize,

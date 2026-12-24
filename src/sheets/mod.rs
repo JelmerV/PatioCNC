@@ -25,10 +25,10 @@ pub(crate) mod plugs;
 pub use effects::Effects;
 pub(crate) use jobs::{beside_text, say_beside};
 pub use jobs::{
-    first_job, generate, generate_cached, generate_job, jobs, prepare, Job, SheetOutput,
+    generate, generate_cached, generate_job, generate_sheet, jobs, prepare, Job, SheetOutput,
 };
 pub(crate) use layout::{set_first_size, set_first_stock};
-pub use names::{file_suffix, label};
+pub use names::{file_suffix, label, numbered};
 pub use plugs::{cut_thickness, of_plug, plug_stock, PlugPlace};
 
 /// Most sheets a project may have, the first included.
@@ -139,17 +139,6 @@ pub(crate) fn unnamed(s: &Stock) -> Stock {
         name: String::new(),
         ..s.clone()
     }
-}
-
-/// Whether both projects have the same sheets in the same places, apart from their names. The clamps of sheet 1 are left out: they
-/// are in the keys of the operations that read them.
-pub(crate) fn same_boards(a: &ProjectData, b: &ProjectData) -> bool {
-    unnamed(&a.stock) == unnamed(&b.stock)
-        && a.sheets.len() == b.sheets.len()
-        && a.sheets.iter().zip(&b.sheets).all(|(a, b)| {
-            (a.id, a.x, a.y, &a.clamps) == (b.id, b.x, b.y, &b.clamps)
-                && unnamed(&a.stock) == unnamed(&b.stock)
-        })
 }
 
 /// Whether a project can have `sheets` beside its first, `stock`. The loader refuses a file that fails and the document an edit, so

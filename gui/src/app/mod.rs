@@ -1038,6 +1038,7 @@ mod gen_tests {
             a.tp.state.checks.rows().all(|(p, _)| p == 1),
             "the first sheet has nothing to report"
         );
+        assert!(a.tp.state.warning_text(0).starts_with("Plug: "));
     }
 
     #[test]

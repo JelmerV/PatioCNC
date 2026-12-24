@@ -144,6 +144,7 @@ impl Toolpaths {
     fn finding_fixture(&mut self, checks: bool, clamps: bool) {
         use patiocnc_core::checks::{Finding, Kind};
         let finding = |kind, clamps| Finding {
+            sheet: None,
             kind,
             op: Some(0),
             mv: Some(0),

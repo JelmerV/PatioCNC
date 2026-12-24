@@ -7,6 +7,19 @@ use crate::sheets;
 /// surface operations use (they may run off the stock on purpose). With several sheets a shape is held to the one it lies on (one on
 /// none: [`shapes_beside_sheets`]). Positions are in µm, as the loops store them.
 pub fn shapes_outside_stock(d: &ProjectData) -> Vec<usize> {
+    shapes_outside_stock_on(d, None)
+}
+
+/// [`shapes_outside_stock`] of one sheet (its place in `sheets::all`); `None`: of all.
+pub fn shapes_outside_stock_on(d: &ProjectData, sheet: Option<usize>) -> Vec<usize> {
+    (beyond_their_sheet(d).into_iter())
+        .filter(|(_, on)| sheet.is_none_or(|k| k == *on))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// [`shapes_outside_stock`], each with the sheet it is held to (its place in `sheets::all`).
+pub(super) fn beyond_their_sheet(d: &ProjectData) -> Vec<(usize, usize)> {
     let rects: Vec<[f64; 4]> = (sheets::all(d).iter())
         .map(|s| s.rect().map(|v| v * S))
         .collect();
@@ -21,17 +34,27 @@ pub fn shapes_outside_stock(d: &ProjectData) -> Vec<usize> {
     d.loops
         .iter()
         .enumerate()
-        .filter(|(_, l)| {
+        .filter_map(|(i, l)| {
             // a shape without an operation, or of one that is gone, is held to its sheet
             if !l.ops.is_empty() && l.ops.iter().all(|id| surfacing.contains(id)) {
-                return false;
+                return None;
             }
-            let on = crate::shapes::bbox(l).and_then(|b| places.of(b));
-            match on.and_then(|k| rects.get(k)) {
-                Some(r) => beyond(l, *r),
-                None => false,
-            }
+            let on = crate::shapes::bbox(l).and_then(|b| places.of(b))?;
+            rects.get(on).filter(|r| beyond(l, **r)).map(|_| (i, on))
         })
+        .collect()
+}
+
+/// The shapes with an operation that lie on more than one sheet (indices into `loops`): each is cut from one only.
+pub fn shapes_on_two_sheets(d: &ProjectData) -> Vec<usize> {
+    if !sheets::several(d) {
+        return vec![];
+    }
+    let places = sheets::Places::new(d);
+    let cut = |l: &crate::model::LoopData| d.ops.iter().any(|o| l.uses_operation(o.id));
+    (d.loops.iter().enumerate())
+        .filter(|(_, l)| cut(l))
+        .filter(|(_, l)| crate::shapes::bbox(l).is_some_and(|b| places.touched(b) > 1))
         .map(|(i, _)| i)
         .collect()
 }

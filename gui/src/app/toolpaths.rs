@@ -4,6 +4,7 @@ use super::{Document, ExportDone, ExportSnapshot, SheetPart};
 use crate::jobs::Job;
 use crate::memo::Memo;
 use patiocnc_core::model::ProjectData;
+use patiocnc_core::stale::Stale;
 use patiocnc_core::toolpath::{OpTime, Output, Timing};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -16,7 +17,7 @@ pub type GenResult = (
 /// The "What this will do" lines being read, with the output version and sheet they are for.
 pub type SummaryJob = ((u64, usize), Job<Vec<patiocnc_core::summary::Row>>);
 pub type ChecksResult = (u64, Vec<(usize, patiocnc_core::checks::Finding)>);
-pub type StaleMemo = Memo<(u64, u64), Option<BTreeSet<usize>>>;
+pub type StaleMemo = Memo<(u64, u64), Option<Stale>>;
 
 /// The warnings about the toolpath, each with the program it belongs to (0 the first sheet's, 1.. the others').
 ///
@@ -129,6 +130,17 @@ impl ToolpathState {
     /// How many parts there are to choose from.
     pub fn parts(&self) -> usize {
         usize::from(self.output.is_some()) + self.others.len()
+    }
+
+    /// The sentence of the warning at `i`, with the sheet it is about when there are programs of more than one.
+    pub fn warning_text(&self, i: usize) -> String {
+        let Some((part, f)) = self.checks.rows().nth(i) else {
+            return String::new();
+        };
+        match self.part_names().get(part) {
+            Some(name) if self.parts() > 1 => format!("{name}: {}", f.msg),
+            _ => f.msg.clone(),
+        }
     }
 
     /// What the sheets of the parts are called, in order ("Sheet 1", "Plug").
@@ -266,9 +278,9 @@ impl Toolpaths {
         hit.map_or(&[], |h| h.1.as_slice())
     }
 
-    /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
-    /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
-    pub fn stale_ops(&mut self, doc: &Document) -> Option<BTreeSet<usize>> {
+    /// While a newer toolpath is on its way: the operations of the one on screen, per sheet, that the changes since have made out of date
+    /// (indices into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
+    pub fn stale(&mut self, doc: &Document) -> Option<&Stale> {
         // both checks below already returned `None`, so past this point the answer is always "there is a stale set";
         // keying the memo on that fact (as it once did) would only make the key look like it carried information.
         if !self.gen_stale() || self.state.output.is_none() {
@@ -277,9 +289,14 @@ impl Toolpaths {
         self.stale_memo
             .get((self.state.out_ver, doc.edit_ver()), || {
                 let from = self.state.out_from.as_ref()?;
-                Some(patiocnc_core::stale::stale_ops(from, doc.data()))
+                Some(patiocnc_core::stale::by_sheet(from, doc.data()))
             })
-            .clone()
+            .as_ref()
+    }
+
+    /// [`Self::stale`] on any sheet.
+    pub fn stale_ops(&mut self, doc: &Document) -> Option<BTreeSet<usize>> {
+        self.stale(doc).map(Stale::all)
     }
 
     /// Drops any in-flight toolpath and results when a new project is opened or created.
@@ -341,6 +358,7 @@ impl Toolpaths {
             self.state.checks.push(
                 part,
                 patiocnc_core::checks::Finding {
+                    sheet: None,
                     kind: patiocnc_core::checks::Kind::Setting,
                     op,
                     mv: None,
@@ -465,6 +483,7 @@ mod memo_key_tests {
             f.push(
                 part,
                 patiocnc_core::checks::Finding {
+                    sheet: None,
                     kind: patiocnc_core::checks::Kind::Spoilboard,
                     op: Some(i),
                     mv: None,
@@ -510,6 +529,7 @@ mod memo_key_tests {
         f.set(vec![(
             1,
             patiocnc_core::checks::Finding {
+                sheet: None,
                 kind: patiocnc_core::checks::Kind::Spoilboard,
                 op: None,
                 mv: None,

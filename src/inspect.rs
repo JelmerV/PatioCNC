@@ -397,7 +397,11 @@ impl Problem {
         let located = f.mv.is_some()
             || matches!(
                 f.kind,
-                Kind::OutsideStock | Kind::BesideSheets | Kind::NoOperation | Kind::OpenContour
+                Kind::OutsideStock
+                    | Kind::BesideSheets
+                    | Kind::OnTwoSheets
+                    | Kind::NoOperation
+                    | Kind::OpenContour
             );
         let level = if f.kind.about_clamps() {
             NoteLevel::Error
@@ -407,14 +411,19 @@ impl Problem {
             NoteLevel::Warning
         };
         let shapes = sources(cut, finding_shapes(&f, &cut.data));
+        // the drawing's findings are measured in the drawing, a problem of a sheet from that sheet's corner
+        let mut at = f.at;
+        if let Some(s) = f.sheet.and_then(|k| sheets::all(d).get(k).copied()) {
+            (at[0], at[1]) = (at[0] - s.x, at[1] - s.y);
+        }
         let mut p = Problem::other(stage, level, &finding_code(f.kind), f.msg);
-        p.sheet = sheet;
+        p.sheet = sheet.or(f.sheet.map(|k| k + 1));
         p.count = f.count;
         if let Diagnostic::Other(o) = &mut p.diagnostic {
             o.op = f.op.map(|k| k + 1);
             o.operation = f.op.and_then(|k| d.ops.get(k)).map(|o| o.id);
             o.shapes = shapes;
-            o.at = located.then_some(f.at);
+            o.at = located.then_some(at);
         }
         p
     }
@@ -464,8 +473,9 @@ fn finding_shapes(f: &Finding, d: &ProjectData) -> Vec<usize> {
             .collect::<Vec<_>>()
     };
     match (f.kind, f.op.and_then(|k| d.ops.get(k))) {
-        (Kind::OutsideStock, _) => checks::shapes_outside_stock(d),
+        (Kind::OutsideStock, _) => checks::shapes_outside_stock_on(d, f.sheet),
         (Kind::BesideSheets, _) => checks::shapes_beside_sheets(d),
+        (Kind::OnTwoSheets, _) => checks::shapes_on_two_sheets(d),
         (Kind::NoOperation, _) => which(&|l| !d.ops.iter().any(|o| l.uses_operation(o.id))),
         (Kind::OpenContour, Some(o)) => which(&|l| l.uses_operation(o.id) && !l.closed()),
         _ => vec![],

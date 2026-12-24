@@ -73,11 +73,11 @@ One program per sheet that has something to cut. `sheet` is its number, as in `s
 |---|---|
 | `load` | The file or machine folder could not be read, or was converted on reading |
 | `setup` | What an export would refuse, as far as it shows without a toolpath: the post, a linked shape, an out-of-date relief, and every operation whose main tool is missing or has values that cannot cut. A `generate` problem of level `error` is the first refusal of the generator; there can be more behind it |
-| `drawing` | The drawing's checks: shapes beyond the stock, beside the sheets, without an operation (`info`), open where a closed shape is needed |
+| `drawing` | The drawing's checks: shapes beyond the stock, beside the sheets, on two sheets, without an operation (`info`), open where a closed shape is needed |
 | `generate` | The generator's, the post's and the read-back's diagnostics, or the one that stopped them |
 | `toolpath` | The checks on the finished toolpath: clamps, cutting length, work area, overcuts, parts cut loose |
 
-Each problem has its `stage`, the `sheet` it is about (as in `programs`, `null` when it is about the project), how many shapes, moves or Parts it covers (`count`), and the fields of a [serialized diagnostic](../architecture/diagnostics.md#contract-for-consumers): `code`, `category`, `level` (`info`, `warning`, `error`), `op`, `operation`, `setting`, `role`, `tool`, `shapes`, `at`, `line`, `event`, `values`, `post_file`, `post_line` and `text`. `shapes` holds the ids of the drawn shapes; a copy or a placed Part's shape is reported as the shape it was made from. In a problem with a `sheet`, `at` is measured from that sheet's lower-left corner.
+Each problem has its `stage`, the `sheet` it is about (as in `programs`; `null` when it is about the project, and for the drawing's checks of a project with one sheet), how many shapes, moves or Parts it covers (`count`), and the fields of a [serialized diagnostic](../architecture/diagnostics.md#contract-for-consumers): `code`, `category`, `level` (`info`, `warning`, `error`), `op`, `operation`, `setting`, `role`, `tool`, `shapes`, `at`, `line`, `event`, `values`, `post_file`, `post_line` and `text`. `shapes` holds the ids of the drawn shapes; a copy or a placed Part's shape is reported as the shape it was made from. In a problem with a `sheet`, `at` is measured from that sheet's lower-left corner.
 
 The codes are the generator's (`NoteCode`), `check.<kind>` for the findings of `checks` (such as `check.clamp` and `check.cut-loose`), and `project.unreadable`, `project.refused`, `project.converted`, `machine.unreadable`, `machine.folder` and `geometry.relief-out-of-date`. Two stages can report the same fact, such as shapes beyond the stock, under codes of their own.
 

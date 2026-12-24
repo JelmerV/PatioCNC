@@ -10,6 +10,7 @@ fn clamp_hits_groups_by_clamp_and_skips_non_clamp_findings() {
         (
             0usize,
             Finding {
+                sheet: None,
                 kind,
                 op,
                 mv: Some(0),
@@ -763,7 +764,7 @@ fn run_reports_limits_before_contacts_and_drawing_runs_alone() {
     assert_eq!(key(&found), key(&want));
     let drawn = drawing(&d);
     assert!(!drawn.is_empty());
-    assert_eq!(key(&drawn), key(&inspect_drawing(&d)));
+    assert_eq!(key(&drawn), key(&super::drawing::inspect(&d)));
     for f in &drawn {
         assert!(!k.contains(&f.kind), "{:?} also in run: {k:?}", f.kind);
     }

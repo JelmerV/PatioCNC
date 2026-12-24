@@ -5,7 +5,7 @@
 //! others have no shapes and are skipped. So every file is a complete program: summary, spindle start, safe heights, the end.
 //! A pause after the last operation of a file is the end of that file: it is not written as `M0`, the file ends with a comment that
 //! says it, and the next file says what to do before starting it (change the tool, touch off Z0). With several sheets
-//! (see [`crate::sheets`]) it is the program of the first one that anything is cut from; the others stay whole.
+//! (see [`crate::sheets`]) each sheet's program is split by itself, as the program of a one-sheet project with what lies on it.
 use crate::ids::OperationId;
 use crate::opkind::OpKind;
 use std::collections::BTreeSet;
@@ -45,6 +45,8 @@ impl Split {
 /// One file of a split program.
 #[derive(Debug, Clone)]
 pub struct SplitFile {
+    /// The sheet it is cut from, as a place in `sheets::all`.
+    pub sheet: usize,
     /// Positions (0-based, in the project's list) of the operations in this file.
     pub ops: Vec<usize>,
     /// The end of the file name, after the project's name: "-2-pocket", "-1-6-mm-flat-end-mill".
@@ -61,12 +63,51 @@ fn two_tools(o: &crate::model::Operation) -> bool {
         || o.p.roles().flat_mill().is_some()
 }
 
-/// The operations (positions in the project's list) that go in each file, in order. Only operations that cut something count: those with
-/// shapes (or a relief), on the first sheet that anything is cut from. `Split::One` is one group.
+/// What a split makes of one sheet.
+struct Sheet<'a> {
+    job: crate::sheets::Job<'a>,
+    /// The job as it is cut, without links to what may be on another sheet.
+    main: ProjectData,
+    /// The operations of each file.
+    groups: Vec<Vec<usize>>,
+    /// What the files of this sheet have before their own ending.
+    suffix: String,
+}
+
+fn sheets(data: &ProjectData, mode: Split) -> Vec<Sheet<'_>> {
+    (crate::sheets::jobs(data).into_iter())
+        .map(|job| {
+            let mut main = crate::expand::cutting(&job.data).into_owned();
+            for g in &mut main.groups {
+                g.linked = None;
+            }
+            Sheet {
+                groups: groups_of(&main, mode),
+                suffix: crate::sheets::file_suffix(data, job.index),
+                job,
+                main,
+            }
+        })
+        .collect()
+}
+
+/// The operations (positions in the project's list) that go in each file, in order, sheet after sheet. Only operations that cut something
+/// count: those with shapes (or a relief) on that sheet. `Split::One` is one group per sheet.
 pub fn groups(data: &ProjectData, mode: Split) -> Vec<Vec<usize>> {
-    let main = one_sheet(data);
+    (sheets(data, mode).into_iter())
+        .flat_map(|s| s.groups)
+        .collect()
+}
+
+/// Whether a split makes other files than one per sheet: some sheet has two operations or more that can stand alone.
+pub fn can_split(data: &ProjectData) -> bool {
+    (sheets(data, Split::PerOperation).iter()).any(|s| s.groups.len() > 1)
+}
+
+/// [`groups`] of one sheet's job as it is cut.
+fn groups_of(main: &ProjectData, mode: Split) -> Vec<Vec<usize>> {
     let active: Vec<usize> = (0..main.ops.len())
-        .filter(|&k| crate::sheets::cuts_with(&main, k))
+        .filter(|&k| crate::sheets::cuts_with(main, k))
         .collect();
     match mode {
         Split::One => {
@@ -98,19 +139,6 @@ pub fn groups(data: &ProjectData, mode: Split) -> Vec<Vec<usize>> {
     }
 }
 
-/// The project's first job, as it is cut and without links to what may be on another sheet.
-fn one_sheet(data: &ProjectData) -> ProjectData {
-    as_cut(&crate::sheets::first_job(data))
-}
-
-fn as_cut(job: &crate::sheets::Job) -> ProjectData {
-    let mut main = crate::expand::cutting(&job.data).into_owned();
-    for g in &mut main.groups {
-        g.linked = None;
-    }
-    main
-}
-
 pub(crate) fn slug(s: &str) -> String {
     let mut out = String::new();
     for c in tool_label(s).chars() {
@@ -137,7 +165,6 @@ fn tool_name(data: &ProjectData, id: &str) -> String {
         .unwrap_or_else(|| "the tool".into())
 }
 
-/// Makes the files of the program for `mode`. For `Split::One` that is the whole main job as one file.
 /// The label and the file name ending ("-2-pocket") of group `gi` of `n`.
 fn name(
     main: &ProjectData,
@@ -186,21 +213,34 @@ fn name(
     }
 }
 
-/// What a split would write, before anything is generated: the operations, the file name ending and the label of each file.
-pub fn plan(data: &ProjectData, mode: Split) -> Vec<(Vec<usize>, String, String)> {
-    let job = crate::sheets::first_job(data);
-    let (main, sheet) = (as_cut(&job), crate::sheets::file_suffix(data, job.index));
-    let gs = groups(data, mode);
-    let n = gs.len();
-    gs.into_iter()
-        .enumerate()
-        .map(|(i, g)| {
-            let (l, s) = name(&main, &g, i, n, mode, None);
-            (g, format!("{sheet}{s}"), l)
-        })
-        .collect()
+/// One file a split would write.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedFile {
+    /// As in [`SplitFile`].
+    pub sheet: usize,
+    pub ops: Vec<usize>,
+    pub suffix: String,
+    pub label: String,
 }
 
+/// What a split would write, before anything is generated.
+pub fn plan(data: &ProjectData, mode: Split) -> Vec<PlannedFile> {
+    let mut files = vec![];
+    for s in sheets(data, mode) {
+        for (i, ops) in s.groups.iter().enumerate() {
+            let (label, suffix) = name(&s.main, ops, i, s.groups.len(), mode, None);
+            files.push(PlannedFile {
+                sheet: s.job.index,
+                ops: ops.clone(),
+                suffix: format!("{}{suffix}", s.suffix),
+                label,
+            });
+        }
+    }
+    files
+}
+
+/// Makes the files of every sheet's program for `mode`, sheet after sheet. For `Split::One` that is one file per sheet.
 pub fn generate_files(
     data: &ProjectData,
     units: Units,
@@ -230,17 +270,38 @@ pub fn generate_files_with(
 ) -> Result<Vec<SplitFile>, GenError> {
     crate::shapes::linked::check_cutting(data)
         .map_err(|e| GenError::failed(crate::toolpath::NoteCode::LinkedShape, e))?;
-    let job = crate::sheets::first_job(data);
-    let (main, sheet) = (as_cut(&job), crate::sheets::file_suffix(data, job.index));
-    let gs = groups(data, mode);
-    let n = gs.len();
+    let sheets = sheets(data, mode);
+    let total = sheets.iter().map(|s| s.groups.len()).sum();
     let mut files: Vec<SplitFile> = vec![];
-    let mut prev_tool: Option<String> = None;
-    for (gi, g) in gs.iter().enumerate() {
-        progress(gi, n);
-        if cancel.is_cancelled() {
-            return Err(GenError::Cancelled);
+    for s in &sheets {
+        for gi in 0..s.groups.len() {
+            progress(files.len(), total);
+            if cancel.is_cancelled() {
+                return Err(GenError::Cancelled);
+            }
+            let first = files.is_empty();
+            files.push(s.file(gi, first, mode, units, cache, cancel)?);
         }
+    }
+    if cancel.is_cancelled() {
+        return Err(GenError::Cancelled);
+    }
+    progress(total, total);
+    Ok(files)
+}
+
+impl Sheet<'_> {
+    /// Makes file `gi`. `first`: it is the first of the whole project.
+    fn file(
+        &self,
+        gi: usize,
+        first: bool,
+        mode: Split,
+        units: Units,
+        cache: &Cache,
+        cancel: &Cancel,
+    ) -> Result<SplitFile, GenError> {
+        let (main, g, n) = (&self.main, &self.groups[gi], self.groups.len());
         let keep: BTreeSet<OperationId> = g.iter().map(|&k| main.ops[k].id).collect();
         let mut d = main.clone();
         // the shapes of the other operations are left out, and so is what they would do (an operation without shapes writes nothing)
@@ -253,9 +314,8 @@ pub fn generate_files_with(
             o.p.kind = OpKind::Online;
             o.p.pause = None;
         }
-        // a pause after the last operation is the end of the file. `groups` never yields an empty group (each one is
-        // built from at least one operation), so there is nothing to generate for one that somehow is.
-        let Some(&last) = g.last() else { continue };
+        // a pause after the last operation is the end of the file (a group holds at least one operation)
+        let last = g[g.len() - 1];
         let after = d.ops[last].p.pause.take().map(|m| {
             if m.trim().is_empty() {
                 format!("Operation {} done: resume when ready", last + 1)
@@ -264,16 +324,16 @@ pub fn generate_files_with(
             }
         });
         let mut out = generate_cached(&d, units, cache, cancel)?;
-        if !sheet.is_empty() {
-            crate::sheets::name_program(&mut out.lines, job.index, &d.stock.name);
+        if !self.suffix.is_empty() {
+            crate::sheets::name_program(&mut out.lines, self.job.index, &d.stock.name);
         }
         out.notes
             .retain(|x| x.code != crate::toolpath::NoteCode::NoShapes);
-        if files.is_empty() {
-            crate::sheets::say_beside(&mut out, job.beside);
+        if first {
+            crate::sheets::say_beside(&mut out, self.job.beside);
         }
 
-        let first = &main.ops[g[0]];
+        let begins = &main.ops[g[0]];
         let starting_tool = out
             .program
             .events
@@ -282,10 +342,10 @@ pub fn generate_files_with(
                 crate::program::Event::ToolChange { tool } => Some(tool.id.clone()),
                 _ => None,
             })
-            .unwrap_or_else(|| first.p.tool.clone());
-        let tool_first = tool_name(&main, &starting_tool);
-        let (label, suffix) = name(&main, g, gi, n, mode, Some(&starting_tool));
-        let suffix = format!("{sheet}{suffix}");
+            .unwrap_or_else(|| begins.p.tool.clone());
+        let tool_first = tool_name(main, &starting_tool);
+        let (label, suffix) = name(main, g, gi, n, mode, Some(&starting_tool));
+        let suffix = format!("{}{suffix}", self.suffix);
 
         // what to do before this file, and what comes after it
         let mut top: Vec<String> = vec![];
@@ -298,7 +358,7 @@ pub fn generate_files_with(
             ));
             if gi > 0 {
                 let same =
-                    prev_tool.as_deref() == Some(starting_tool.as_str()) && !two_tools(first);
+                    self.tool_after(gi - 1) == Some(starting_tool.as_str()) && !two_tools(begins);
                 if same {
                     top.push("(Before you start: the same tool as the previous file; keep the same zero.)".into());
                 } else {
@@ -334,23 +394,20 @@ pub fn generate_files_with(
         if !crate::summary::add_header_until(&mut out, &d, units, &|| cancel.is_cancelled()) {
             return Err(crate::toolpath::GenError::Cancelled);
         }
-        prev_tool = if two_tools(&main.ops[last]) {
-            None
-        } else {
-            Some(main.ops[last].p.tool.clone())
-        };
-        files.push(SplitFile {
+        Ok(SplitFile {
+            sheet: self.job.index,
             ops: g.clone(),
             suffix,
             label,
             out,
-        });
+        })
     }
-    if cancel.is_cancelled() {
-        return Err(GenError::Cancelled);
+
+    /// The tool in the holder after file `gi`; `None` when it took two.
+    fn tool_after(&self, gi: usize) -> Option<&str> {
+        let last = self.groups[gi].last().map(|&k| &self.main.ops[k])?;
+        (!two_tools(last)).then_some(last.p.tool.as_str())
     }
-    progress(n, n);
-    Ok(files)
 }
 
 #[cfg(test)]

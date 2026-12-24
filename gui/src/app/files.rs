@@ -509,7 +509,7 @@ impl App {
         wake: &dyn Fn(),
     ) -> Result<ExportDone, GenError> {
         let split = snap.split != patiocnc_core::split::Split::One;
-        let mut out: Vec<(std::path::PathBuf, std::sync::Arc<Output>)> = if split {
+        let out: Vec<(std::path::PathBuf, std::sync::Arc<Output>)> = if split {
             let files = patiocnc_core::split::generate_files_with(
                 &snap.data,
                 snap.units,
@@ -531,11 +531,8 @@ impl App {
                 })
                 .collect()
         } else {
-            Self::sheet_files(&snap.data, snap.parts.get(..1).unwrap_or_default(), path)
+            Self::sheet_files(&snap.data, &snap.parts, path)
         };
-        // a split is of the first sheet's program: the others stay whole
-        let others = snap.parts.get(1..).unwrap_or_default();
-        out.extend(Self::sheet_files(&snap.data, others, path));
         if !progress.begin_writing(cancel, out.len()) {
             return Err(GenError::Cancelled);
         }
@@ -746,9 +743,7 @@ impl App {
     }
 
     pub fn can_split(&self) -> bool {
-        patiocnc_core::split::groups(self.doc.data(), patiocnc_core::split::Split::PerOperation)
-            .len()
-            >= 2
+        patiocnc_core::split::can_split(self.doc.data())
     }
 
     /// The file dialog of an export; the program is written when a name is chosen.

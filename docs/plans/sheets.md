@@ -1,6 +1,6 @@
 # Several sheets in one project
 
-**MS1 and MS2 are implemented**: the core has sheets, each with its own program, and an inlay's plug can go on one. No other control makes a second sheet yet. The rest is not built. The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
+**MS1, MS2 and MS3 are implemented**: the core has sheets, each with its own program, checks, setup page and files, and an inlay's plug can go on one. No other control makes a second sheet yet. The rest is not built. The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
 OrcaSlicer has several build plates, without getting in the way of a simple job, and as the base for nesting over sheets.
 The maintainer approved [MSD1 to MSD9](#decisions) the same day, each as recommended.
 

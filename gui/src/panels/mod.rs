@@ -856,7 +856,11 @@ fn export_checks(ui: &mut Ui, tp: &crate::app::Toolpaths, stale: bool) -> Option
         } else {
             Level::Warning
         };
-        let r = crate::msg::line(ui, level, &crate::widgets::localize(ui, &finding.msg));
+        let r = crate::msg::line(
+            ui,
+            level,
+            &crate::widgets::localize(ui, &st.warning_text(i)),
+        );
         if finding.mv.is_some()
             && r.interact(egui::Sense::click())
                 .on_hover_text(tr("Show in 3D"))

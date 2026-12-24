@@ -251,7 +251,7 @@ fn line_numbers_run_on_in_every_file() {
 }
 
 #[test]
-fn a_split_leaves_the_other_sheets_out() {
+fn each_sheet_is_split_by_itself() {
     use patiocnc_core::shapes;
     let mut f = shapes::blank_project();
     let d = &mut f.data;
@@ -277,15 +277,24 @@ fn a_split_leaves_the_other_sheets_out() {
         &patiocnc_core::sheets::PlugPlace::New(board),
     )
     .unwrap();
-    // the first sheet has the pocket only; the plug is cut from the second
-    assert_eq!(groups(&f.data, Split::PerOperation), vec![vec![0]]);
-    assert_eq!(groups(&f.data, Split::PerTool), vec![vec![0]]);
+    // the first sheet has the pocket only and the plug is cut from the second: one file each, so there is nothing to split
+    assert!(!patiocnc_core::split::can_split(&f.data));
+    for mode in [Split::One, Split::PerOperation, Split::PerTool] {
+        assert_eq!(groups(&f.data, mode), vec![vec![0], vec![1]], "{mode:?}");
+    }
     // and the files say which sheet they are for
     let files = generate_files(&f.data, Units::Metric, Split::PerOperation).unwrap();
-    for file in &files {
-        assert!(file.suffix.starts_with("-sheet-1-"), "{}", file.suffix);
-        let says = |t: &str| file.out.lines.iter().any(|l| l.contains(t));
-        assert!(says("Sheet 1: 120 x 80 x 15 mm") && !says("Stock 120"));
+    let suffixes: Vec<_> = files.iter().map(|f| (f.sheet, f.suffix.as_str())).collect();
+    assert_eq!(
+        suffixes,
+        [(0, "-sheet-1-1-inlay"), (1, "-sheet-2-plug-2-plug")]
+    );
+    for (file, says) in files
+        .iter()
+        .zip(["Sheet 1: 120 x 80 x 15 mm", "Sheet 2 Plug: 120 x 80 x 8 mm"])
+    {
+        assert!(file.out.lines.iter().any(|l| l.contains(says)), "{says}");
+        assert!(!file.out.lines.iter().any(|l| l.contains("Stock 120")));
     }
 }
 

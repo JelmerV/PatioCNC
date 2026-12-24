@@ -2,13 +2,13 @@
 //! the tools in the order they are used, the operations with their depths and times, what to do before starting and what to watch for.
 //! It is a self-contained HTML page (no outside files) laid out for A4 or Letter paper: open it in a browser and print it or save it as PDF.
 use crate::i18n::{tr, tr_f};
-use crate::model::ProjectData;
+use crate::model::{Operation, ProjectData, Stock};
 use crate::modes::{XyZero, ZZero};
 use crate::program::{NumberFrom, ToolUse};
 use crate::shapes;
 use crate::sheets::{self, SheetOutput};
 use crate::summary::{describe, duration};
-use crate::toolpath::Timing;
+use crate::toolpath::{Note, NoteCode, Output, Timing};
 use crate::Units;
 
 /// What the sheet needs besides the project: the program's version. The date is the browser's own, in the person's language and time zone.
@@ -145,7 +145,7 @@ fn diagram(data: &ProjectData) -> String {
 
 /// Where Z0 is, in the words of the setup sheet. Decided like the G-code (`Stock::z_zero`, which `Stock::top_z` reads): `"top"` is
 /// the top surface and any other value, unknown ones included, is `zh` above the bottom.
-fn z_zero(st: &crate::model::Stock, units: Units) -> String {
+fn z_zero(st: &Stock, units: Units) -> String {
     match st.z_zero() {
         ZZero::Height => tr_f(
             "{h} above the bottom of the stock",
@@ -155,40 +155,16 @@ fn z_zero(st: &crate::model::Stock, units: Units) -> String {
     }
 }
 
-/// The setup sheet of a job: `parts` are its programs, one per sheet that something is cut from, as `sheets::generate`
-/// makes them. The first is the job's own page; the others follow with their stock and picture.
+/// The setup sheet of a job: `parts` are its programs, one per sheet that something is cut from, as `sheets::generate` makes them.
+/// With one it is one page. With several the first page is about the whole job and each sheet has a page of its own after it, because
+/// each is clamped, zeroed and run by itself.
 pub fn html(
-    data: &ProjectData,
+    project: &ProjectData,
     parts: &[SheetOutput],
     units: Units,
     info: &SheetInfo,
     project_name: &str,
 ) -> String {
-    let project = data;
-    let cut = crate::expand::for_cutting(project);
-    let data = parts[0].data.as_ref();
-    let main = &parts[0].out;
-    let n = data.ops.len();
-    let mut timing: Timing = main.timing(n);
-    let mut total_min = main.time_min;
-    let mut cut_min = main.cut_time_min;
-    let mut cut_len = main.cut_len_mm;
-    for p in &parts[1..] {
-        let t = p.out.timing(n);
-        if t.ops.len() > timing.ops.len() {
-            timing.ops.resize(t.ops.len(), Default::default());
-        }
-        for (a, b) in timing.ops.iter_mut().zip(&t.ops) {
-            a.cut += b.cut;
-            a.travel += b.travel;
-        }
-        total_min += p.out.time_min;
-        cut_min += p.out.cut_time_min;
-        cut_len += p.out.cut_len_mm;
-    }
-    let rows = describe(data, main, units);
-    let st = &data.stock;
-    let machine = data.machine.as_ref();
     let name = if project_name.trim().is_empty() {
         tr("Untitled")
     } else {
@@ -223,57 +199,152 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
 </style></head><body>";
     h += &format!("<h1>{}</h1><div class=\"sub\">{} &middot; <span id=\"d\"></span> &middot; PatioCNC {}</div><script>try{{document.getElementById('d').textContent=new Date().toLocaleDateString(undefined,{{dateStyle:'long'}})}}catch(e){{}}</script>", esc(name), esc(tr("Setup sheet")), esc(&info.version));
 
-    // the job in numbers, beside the picture of the stock
-    h += &format!("<h2>{}</h2><div class=\"top\"><dl>", esc(tr("The job")));
+    if let [only] = parts {
+        h += &setup(project, only, false, units);
+    } else {
+        h += &overview(project, parts, units);
+        for p in parts {
+            h += &format!(
+                "<div style=\"page-break-before:always\"><h1>{}</h1><div class=\"sub\">{}</div>",
+                esc(&sheets::numbered(project, p.index)),
+                esc(name)
+            );
+            h += &setup(project, p, true, units);
+            h += "</div>";
+        }
+    }
+
+    if !project.notes.trim().is_empty() {
+        h += &format!(
+            "<h2>{}</h2><div class=\"notes\">{}</div>",
+            esc(tr("Project notes")),
+            esc(project.notes.trim())
+        );
+    }
+    h += &format!("<div class=\"foot\">{}</div></body></html>", esc(tr("Made by PatioCNC. Check the toolpath on screen and run an air cut first on a new setup.")));
+    h
+}
+
+/// The time spent cutting and how far, in words.
+fn cutting(min: f64, len_mm: f64, units: Units) -> String {
+    let len = match units {
+        Units::Metric => format!("{} mm", trim(len_mm, 0)),
+        Units::Imperial => format!("{} in", trim(len_mm / 25.4, 1)),
+    };
+    tr_f(
+        "{time} of {len}",
+        &[("time", &duration(min)), ("len", &len)],
+    )
+}
+
+fn size(st: &Stock, units: Units) -> String {
+    format!(
+        "{} \u{d7} {} \u{d7} {}",
+        len(st.w, units),
+        len(st.h, units),
+        len(st.t, units)
+    )
+}
+
+fn material(st: &Stock) -> String {
+    (crate::feeds::MATERIALS.iter().find(|m| m.id == st.cut))
+        .map_or(st.cut.clone(), |m| crate::i18n::tr_dyn(m.label))
+}
+
+/// The first page of a job on several sheets: the sheets in the order they are listed, what all of them need together, and what no
+/// sheet's page can say.
+fn overview(project: &ProjectData, parts: &[SheetOutput], units: Units) -> String {
+    let sum = |of: fn(&Output) -> f64| parts.iter().map(|p| of(&p.out)).sum::<f64>();
+    let mut h = format!("<h2>{}</h2><dl>", esc(tr("The job")));
     let mut dl = |k: &str, v: String| {
         h += &format!("<dt>{}</dt><dd>{}</dd>", esc(k), esc(&v));
     };
-    if let Some(m) = machine {
+    if let Some(m) = &project.machine {
         dl(tr("Machine"), m.name.clone());
     }
-    dl(
-        tr("Stock"),
-        format!(
-            "{} \u{d7} {} \u{d7} {}",
-            len(st.w, units),
-            len(st.h, units),
-            len(st.t, units)
-        ),
-    );
-    if !st.cut.is_empty() {
-        dl(
-            tr("Material"),
-            crate::feeds::MATERIALS
-                .iter()
-                .find(|m| m.id == st.cut)
-                .map_or(st.cut.clone(), |m| crate::i18n::tr_dyn(m.label)),
-        );
-    }
-    dl("X0 Y0", zero_name(st.xy_zero()).to_string());
-    dl("Z0", z_zero(st, units));
-    dl(tr("Estimated time"), duration(total_min));
+    dl(tr("Sheets"), parts.len().to_string());
+    dl(tr("Estimated time"), duration(sum(|o| o.time_min)));
     dl(
         tr("Cutting"),
-        tr_f(
-            "{time} of {len}",
-            &[
-                ("time", &duration(cut_min)),
-                (
-                    "len",
-                    &match units {
-                        Units::Metric => format!("{} mm", trim(cut_len, 0)),
-                        Units::Imperial => format!("{} in", trim(cut_len / 25.4, 1)),
-                    },
-                ),
-            ],
-        ),
+        cutting(sum(|o| o.cut_time_min), sum(|o| o.cut_len_mm), units),
     );
-    dl(tr("Safe height"), len(data.job.safe, units));
     h += "</dl>";
-    h += &diagram(data);
-    h += "</div>";
 
-    // the tools, in order; with a tool changer, or numbers from the rack or the tools, each tool's slot (T) and length offset (H)
+    h += &format!("<h2>{}</h2><table><tr><th>{}</th><th>{}</th><th>{}</th><th>X0 Y0</th><th>Z0</th><th class=\"n\">{}</th></tr>", esc(tr("Sheets")), esc(tr("Sheet")), esc(tr("Stock")), esc(tr("Material")), esc(tr("Time")));
+    for p in parts {
+        let st = &p.data.stock;
+        h += &format!(
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td class=\"n\">{}</td></tr>",
+            esc(&sheets::numbered(project, p.index)),
+            size(st, units),
+            esc(&material(st)),
+            esc(zero_name(st.xy_zero())),
+            esc(&z_zero(st, units)),
+            duration(p.out.time_min)
+        );
+    }
+    h += "</table>";
+    h += &tools_table(project, parts, units).0;
+
+    h += &format!("<h2>{}</h2><table><tr><th>#</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th class=\"n\">{}</th></tr>", esc(tr("Operations")), esc(tr("Operation")), esc(tr("Sheets")), esc(tr("Shapes")), esc(tr("Tool")), esc(tr("Time")));
+    let times: Vec<Timing> = (parts.iter())
+        .map(|p| p.out.timing(project.ops.len()))
+        .collect();
+    for (i, o) in project.ops.iter().enumerate() {
+        let on: Vec<&SheetOutput> = (parts.iter())
+            .filter(|p| sheets::cuts_with(&p.data, i))
+            .collect();
+        let shapes: usize = on.iter().map(|p| shapes_of(&p.data, o)).sum();
+        let numbers: Vec<String> = on.iter().map(|p| (p.index + 1).to_string()).collect();
+        let time = times.iter().filter_map(|t| t.ops.get(i));
+        h += &format!("<tr><td>{}{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td class=\"n\">{}</td></tr>",
+            dot(i), i + 1, esc(kind_name(o.p.kind)), if on.is_empty() { "-".into() } else { numbers.join(", ") }, shapes, esc(&tool_name(project, o)), duration(time.map(|t| t.total()).sum()));
+    }
+    h += "</table>";
+    let notes = parts.iter().flat_map(|p| &p.out.notes);
+    h += &warnings(notes.filter(|n| n.code == NoteCode::BesideSheets));
+    h
+}
+
+fn dot(op: usize) -> String {
+    format!(
+        "<span class=\"dot\" style=\"background:{}\"></span>",
+        COLORS[op % COLORS.len()]
+    )
+}
+
+fn shapes_of(d: &ProjectData, o: &Operation) -> usize {
+    d.loops.iter().filter(|l| l.uses_operation(o.id)).count()
+}
+
+fn tool_name(d: &ProjectData, o: &Operation) -> String {
+    (d.tools.iter().find(|t| t.id == o.p.tool)).map_or("-".to_string(), |t| t.name.clone())
+}
+
+fn warnings<'a>(notes: impl Iterator<Item = &'a Note>) -> String {
+    let warns: Vec<String> = notes
+        .filter(|n| n.starts_with('\u{26a0}'))
+        .map(|n| n.trim_start_matches('\u{26a0}').trim().to_string())
+        .collect();
+    let mut h = String::new();
+    if !warns.is_empty() {
+        h += &format!("<h2>{}</h2><ul>", esc(tr("Warnings")));
+        for w in &warns {
+            h += &format!("<li class=\"warn\">{}</li>", esc(w));
+        }
+        h += "</ul>";
+    }
+    h
+}
+
+/// The tools of `parts`, in the order they are used; with a tool changer, or numbers from the rack or the tools, each tool's slot (T)
+/// and length offset (H). Also the first tool's name and how many there are.
+fn tools_table(
+    data: &ProjectData,
+    parts: &[SheetOutput],
+    units: Units,
+) -> (String, Option<String>, usize) {
+    let mut h = String::new();
     let tools: Vec<_> = parts
         .iter()
         .flat_map(|part| part.out.program.tools_used())
@@ -319,24 +390,66 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
                 used.ops.iter().map(|k| (k + 1).to_string()).collect::<Vec<_>>().join(", "));
         }
         h += "</table>";
+    }
+    (h, tools.first().map(|t| t.tool.name.clone()), tools.len())
+}
+
+/// Everything for cutting one sheet: `of_several` says it is not the only one, so its page lists only what is cut from it.
+fn setup(project: &ProjectData, part: &SheetOutput, of_several: bool, units: Units) -> String {
+    let data = part.data.as_ref();
+    let main = &part.out;
+    let st = &data.stock;
+    let mut h = String::new();
+
+    // the job in numbers, beside the picture of the stock
+    let title = if of_several {
+        tr("This sheet")
+    } else {
+        tr("The job")
+    };
+    h += &format!("<h2>{}</h2><div class=\"top\"><dl>", esc(title));
+    let mut dl = |k: &str, v: String| {
+        h += &format!("<dt>{}</dt><dd>{}</dd>", esc(k), esc(&v));
+    };
+    if let Some(m) = data.machine.as_ref() {
+        dl(tr("Machine"), m.name.clone());
+    }
+    dl(tr("Stock"), size(st, units));
+    if !st.cut.is_empty() {
+        dl(tr("Material"), material(st));
+    }
+    dl("X0 Y0", zero_name(st.xy_zero()).to_string());
+    dl("Z0", z_zero(st, units));
+    dl(tr("Estimated time"), duration(main.time_min));
+    dl(
+        tr("Cutting"),
+        cutting(main.cut_time_min, main.cut_len_mm, units),
+    );
+    dl(tr("Safe height"), len(data.job.safe, units));
+    h += "</dl>";
+    h += &diagram(data);
+    h += "</div>";
+
+    let (table, first_tool, tools) = tools_table(data, std::slice::from_ref(part), units);
+    h += &table;
+    if tools > 0 {
+        let atc = data.post_caps().tool_change == crate::post::ToolChangeMode::Atc;
         if atc {
             h += &format!("<p class=\"sub\">{}</p>", esc(tr("The machine changes the tools itself: check that each tool is in its slot and its length offset (H) is measured before you start.")));
-        } else if tools.len() > 1 {
+        } else if tools > 1 {
             h += &format!("<p class=\"sub\">{}</p>", esc(tr("The program stops for each tool change. Touch off Z0 again with the new tool before you resume.")));
         }
     }
 
     // the operations
     h += &format!("<h2>{}</h2><table><tr><th>#</th><th>{}</th><th>{}</th><th>{}</th><th class=\"n\">{}</th><th class=\"n\">{}</th><th>{}</th><th class=\"n\">{}</th></tr>", esc(tr("Operations")), esc(tr("Operation")), esc(tr("Shapes")), esc(tr("Tool")), esc(tr("Depth")), esc(tr("Pass")), esc(tr("Notes")), esc(tr("Time")));
+    let timing = main.timing(data.ops.len());
     for (i, o) in project.ops.iter().enumerate() {
-        let shapes_n = (cut.as_ref().loops.iter())
-            .filter(|l| l.uses_operation(o.id))
-            .count();
-        let tool = data
-            .tools
-            .iter()
-            .find(|t| t.id == o.p.tool)
-            .map_or("-".to_string(), |t| t.name.clone());
+        if of_several && !sheets::cuts_with(data, i) {
+            continue;
+        }
+        let shapes_n = shapes_of(data, o);
+        let tool = tool_name(data, o);
         let pass =
             o.p.pass_depth
                 .or_else(|| data.tools.iter().find(|t| t.id == o.p.tool).map(|t| t.pd))
@@ -365,17 +478,14 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
         if o.p.through && crate::opkind::supports_through(o.p.kind) {
             flags.push(esc(tr("cut through")));
         }
-        // the sheets it is cut from, when that is not only the first page's
-        let on: Vec<String> = (parts.iter())
-            .filter(|p| p.data.loops.iter().any(|l| l.uses_operation(o.id)))
-            .map(|p| sheets::label(project, p.index))
-            .collect();
-        if parts.len() > 1 && !on.is_empty() {
-            flags.push(esc(&on.join(", ")));
-        }
+        let thickness = if of_several {
+            st.t
+        } else {
+            sheets::cut_thickness(project, o)
+        };
         let t = timing.ops.get(i).map_or(0.0, |t| t.total());
-        h += &format!("<tr><td><span class=\"dot\" style=\"background:{}\"></span>{}</td><td>{}</td><td>{}</td><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td>{}</td><td class=\"n\">{}</td></tr>",
-            COLORS[i % COLORS.len()], i + 1, esc(kind_name(o.p.kind)), shapes_n, esc(&tool), len(o.p.effective_depth(sheets::cut_thickness(project, &project.ops[i])), units), pass, flags.join(", "), duration(t));
+        h += &format!("<tr><td>{}{}</td><td>{}</td><td>{}</td><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td>{}</td><td class=\"n\">{}</td></tr>",
+            dot(i), i + 1, esc(kind_name(o.p.kind)), shapes_n, esc(&tool), len(o.p.effective_depth(thickness), units), pass, flags.join(", "), duration(t));
     }
     h += "</table>";
 
@@ -398,16 +508,16 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
             &[("corner", &corner), ("z", &z_zero(st, units))]
         ))
     );
-    if !tools.is_empty() {
+    if let Some(tool) = &first_tool {
         h += &format!(
             "<li>{}</li>",
             esc(&tr_f(
                 "The first tool is in the holder: {tool}.",
-                &[("tool", &tools[0].tool.name)]
+                &[("tool", tool)]
             ))
         );
     }
-    for r in &rows {
+    for r in &describe(data, main, units) {
         if [
             tr("Before you start"),
             tr("At a tool change"),
@@ -426,37 +536,8 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
     }
     h += &format!("<li>{}</li></ul>", esc(tr("Dust collection, eye and ear protection are on. A hand on the stop button for the first minute.")));
 
-    // warnings
-    let warns: Vec<String> = main
-        .notes
-        .iter()
-        .chain(parts[1..].iter().flat_map(|p| p.out.notes.iter()))
-        .filter(|n| n.starts_with('\u{26a0}'))
-        .map(|n| n.trim_start_matches('\u{26a0}').trim().to_string())
-        .collect();
-    if !warns.is_empty() {
-        h += &format!("<h2>{}</h2><ul>", esc(tr("Warnings")));
-        for w in &warns {
-            h += &format!("<li class=\"warn\">{}</li>", esc(w));
-        }
-        h += "</ul>";
-    }
-
-    // the other sheets
-    for p in &parts[1..] {
-        let d = p.data.as_ref();
-        h += &format!("<div class=\"piece\"><h2>{}</h2><div class=\"top\"><dl><dt>{}</dt><dd>{} \u{d7} {} \u{d7} {}</dd><dt>X0 Y0</dt><dd>{}</dd><dt>Z0</dt><dd>{}</dd><dt>{}</dt><dd>{}</dd></dl>{}</div></div>",
-            esc(&sheets::label(project, p.index)), esc(tr("Stock")), len(d.stock.w, units), len(d.stock.h, units), len(d.stock.t, units), esc(zero_name(d.stock.xy_zero())), esc(&z_zero(&d.stock, units)), esc(tr("Time")), duration(p.out.time_min), diagram(d));
-    }
-
-    if !data.notes.trim().is_empty() {
-        h += &format!(
-            "<h2>{}</h2><div class=\"notes\">{}</div>",
-            esc(tr("Project notes")),
-            esc(data.notes.trim())
-        );
-    }
-    h += &format!("<div class=\"foot\">{}</div></body></html>", esc(tr("Made by PatioCNC. Check the toolpath on screen and run an air cut first on a new setup.")));
+    let notes = main.notes.iter();
+    h += &warnings(notes.filter(|n| !of_several || n.code != NoteCode::BesideSheets));
     h
 }
 

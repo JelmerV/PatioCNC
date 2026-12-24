@@ -717,11 +717,15 @@ fn the_setup_sheet_counts_the_plugs_shapes() {
         version: "test".into(),
     };
     let html = patiocnc_core::setupsheet::html(d, &parts, Units::Metric, &info, "Inlay");
-    let row = html
-        .split("<tr>")
-        .find(|r| r.contains("Inlay plug"))
-        .unwrap();
-    assert!(row.contains("Inlay plug</td><td>1</td>"), "{row}");
+    let rows: Vec<&str> = (html.split("<tr>"))
+        .filter(|r| r.contains("Inlay plug"))
+        .collect();
+    // the first page says on which sheet, the second sheet's own page only what it cuts
+    let [job, own] = rows[..] else {
+        panic!("{rows:?}")
+    };
+    assert!(job.contains("Inlay plug</td><td>2</td><td>1</td>"), "{job}");
+    assert!(own.contains("Inlay plug</td><td>1</td>"), "{own}");
 }
 
 #[test]

@@ -41,12 +41,13 @@ pub fn bar(ui: &mut egui::Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
     let Some(f) = tp.state.checks.get(first) else {
         return;
     };
+    let msg = tp.state.warning_text(first);
     let text = if ids.len() == 1 {
-        f.msg.clone()
+        msg
     } else {
         tr_f(
             "{msg} (and {n} more)",
-            &[("msg", &f.msg), ("n", &(ids.len() - 1))],
+            &[("msg", &msg), ("n", &(ids.len() - 1))],
         )
     };
     let outdated = unavailable(tp);
@@ -294,12 +295,12 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
         let n = if waiting.is_some() { 0 } else { app.tp.state.checks.len() };
         ui.add(egui::Label::new(if let Some(reason) = waiting { reason.to_string() } else if n == 0 { tr("No unresolved toolpath warnings").to_string() } else if n == 1 { tr("The toolpath has a warning:").to_string() } else { tr_f("The toolpath has {n} warnings:", &[("n", &n)]) }).wrap());
         ui.add_space(6.0);
-        for f in app.tp.state.checks.findings().take(n.min(4)) {
+        for (i, f) in app.tp.state.checks.findings().take(n.min(4)).enumerate() {
             ui.horizontal_top(|ui| {
                 crate::msg::sign(ui, if f.kind.about_clamps() { crate::app::Level::Error } else { crate::app::Level::Warning });
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new(f.kind.title()).strong());
-                    ui.add(egui::Label::new(egui::RichText::new(crate::widgets::localize(ui, &f.msg)).weak()).wrap());
+                    ui.add(egui::Label::new(egui::RichText::new(crate::widgets::localize(ui, &app.tp.state.warning_text(i))).weak()).wrap());
                 });
             });
             ui.add_space(4.0);
@@ -350,6 +351,7 @@ mod tests {
 
     fn finding(op: usize, msg: &str) -> Finding {
         Finding {
+            sheet: None,
             kind: Kind::OutOfArea,
             op: Some(op),
             mv: Some(0),

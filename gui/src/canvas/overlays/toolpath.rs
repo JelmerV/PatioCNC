@@ -5,6 +5,7 @@ use super::OverlayFrame;
 use crate::app::{Toolpaths, View};
 use crate::theme::op_color;
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use patiocnc_core::stale::Stale;
 use std::collections::BTreeSet;
 
 pub(super) fn paint(f: &OverlayFrame) {
@@ -14,7 +15,7 @@ pub(super) fn paint(f: &OverlayFrame) {
     let hover_ops = &f.frame.hover_ops;
     // the toolpath on hand stays drawn while a new one is worked out, so it does not blink off with every change; the operations the
     // changes since have made out of date are drawn grey and thin, so they are never taken for the result (the others are still exact)
-    let stale = prep.stale_ops.as_ref();
+    let stale = prep.stale.as_ref();
     let opacity = app.ui.prefs.toolpath_opacity.unwrap_or(0.4).clamp(0.1, 1.0);
     let fade = opacity;
     // the operations of the toolpath by id, as they were when it was made (the list may have changed since)
@@ -57,10 +58,6 @@ pub(super) fn paint(f: &OverlayFrame) {
         let stale_stroke = Stroke::new(1.0_f32, th.rapid().gamma_multiply(0.45 * opacity.max(0.6)));
         let mut op_styles: Vec<OpStyle> = Vec::with_capacity(n_ops);
         for op in 0..n_ops {
-            if stale.is_some_and(|s| s.contains(&op)) {
-                op_styles.push((stale_stroke, stale_stroke, None));
-                continue;
-            }
             let op_fade = if app
                 .canvas
                 .solo_op
@@ -90,13 +87,25 @@ pub(super) fn paint(f: &OverlayFrame) {
                 op_styles.push((cut, rapid, None));
             }
         }
-        // each sheet's toolpath, in the sheet's own coordinates: drawn where that sheet lay when it was made
-        let sheets = (app.tp.state.out_from.as_deref()).map_or(vec![], patiocnc_core::sheets::all);
-        let corner = |p: &crate::app::SheetPart| sheets.get(p.index).map(|s| [s.x, s.y]);
-        let first = app.tp.state.first.as_ref().and_then(corner);
-        let mut parts = vec![(o, first.unwrap_or([0.0; 2]))];
-        parts.extend(others.iter().filter_map(|p| Some((&p.output, corner(p)?))));
-        for (k, (out, at)) in parts.into_iter().enumerate() {
+        // each sheet's toolpath, in the sheet's own coordinates: drawn where that sheet lies now, because a sheet moves with everything
+        // on it. One of a sheet that is gone is not drawn
+        let made = (app.tp.state.out_from.as_deref()).map_or(vec![], patiocnc_core::sheets::all);
+        let now = patiocnc_core::sheets::all(app.doc.data());
+        let corner = |sheet: usize| {
+            let id = made.get(sheet)?.id;
+            now.iter().find(|s| s.id == id).map(|s| [s.x, s.y])
+        };
+        let first = app.tp.state.first.as_ref().map_or(0, |p| p.index);
+        let mut parts = vec![(first, o)];
+        parts.extend(others.iter().map(|p| (p.index, &p.output)));
+        for (k, (sheet, out)) in parts.into_iter().enumerate() {
+            let Some(at) = corner(sheet) else { continue };
+            let mut op_styles = op_styles.clone();
+            for (op, style) in op_styles.iter_mut().enumerate() {
+                if stale.is_some_and(|s| s.has(sheet, op)) {
+                    *style = (stale_stroke, stale_stroke, None);
+                }
+            }
             draw_toolpath_runs(
                 painter,
                 &view,
@@ -116,7 +125,7 @@ pub(super) fn updating(f: &OverlayFrame) {
     updating_badge(
         f.painter,
         &f.app.tp,
-        f.prep.stale_ops.as_ref(),
+        f.prep.stale.as_ref().map(Stale::all).as_ref(),
         f.frame.rect,
         f.app.ui.theme.accent(),
     );

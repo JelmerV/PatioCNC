@@ -107,7 +107,7 @@ fn a_shape_beside_the_stock_is_said_once_an_inlay_adds_a_sheet() {
 
     let files = generate_files(d, Units::Metric, Split::PerOperation).unwrap();
     let notes: Vec<usize> = files.iter().map(|f| beside_notes(&f.out).len()).collect();
-    assert_eq!(notes, [1, 0]);
+    assert_eq!(notes, [1, 0, 0], "said once, with the first file");
     let info = setupsheet::SheetInfo {
         version: "test".into(),
     };

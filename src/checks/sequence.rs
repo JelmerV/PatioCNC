@@ -98,6 +98,7 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
     let regions: Vec<Vec<Path>> = (0..n).map(|j| region_of(d, j)).collect();
     let first_move = |op: usize| out.moves.iter().position(|m| m.op == op);
     let finding = |kind, op: usize, at: [f64; 3], msg| Finding {
+        sheet: None,
         kind,
         op: Some(op),
         mv: first_move(op),

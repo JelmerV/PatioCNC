@@ -27,7 +27,7 @@ fn a_suggestion_put_into_an_operation_is_what_the_gcode_runs() {
         plunge: Some(s.plunge),
         so: Some(s.so),
     });
-    f.data.ops[0].p.pass_depth = s.pass;
+    f.data.ops[0].p.pass_depth = Some(s.pass);
     let out = generate(&f.data, Units::Metric).unwrap();
     let text = out.lines.join("\n");
     assert!(
@@ -48,6 +48,51 @@ fn a_suggestion_put_into_an_operation_is_what_the_gcode_runs() {
         .lines
         .join("\n");
     assert_ne!(text, own);
+}
+
+/// A V-carve takes the suggested pass of its V-bit: in aluminium it goes down in steps no deeper than that, to the same depth.
+#[test]
+fn a_v_carve_goes_down_in_the_suggested_passes() {
+    use patiocnc_core::opkind::OpKind as K;
+    assert!([K::Drill, K::Inlay, K::Plug]
+        .iter()
+        .all(|k| !k.suggestion_sets_pass()));
+    assert!(K::VCarve.suggestion_sets_pass());
+    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/vcarve_circle.project.json");
+    let mut d = load_project(&std::fs::read_to_string(p).unwrap())
+        .unwrap()
+        .data;
+    let tool = d
+        .tools
+        .iter()
+        .find(|t| t.id == d.ops[0].p.tool)
+        .unwrap()
+        .clone();
+    // the depths of the program's cuts, deepest last
+    let depths = |d: &patiocnc_core::model::ProjectData| {
+        let out = generate(d, Units::Metric).unwrap();
+        let mut z: Vec<i64> = out
+            .moves
+            .iter()
+            .filter(|m| m.cut && m.to[2] < 0.0)
+            .map(|m| (-m.to[2] * 1000.0).round() as i64)
+            .collect();
+        z.sort_unstable();
+        z.dedup();
+        z
+    };
+    let before = depths(&d);
+    let s = feeds::suggest("aluminium", &tool, Rigidity::Light, None).unwrap();
+    assert!(s.pass < tool.pd, "{s:?}");
+    d.ops[0].p.pass_depth = Some(s.pass);
+    let after = depths(&d);
+    assert_eq!(before.last(), after.last(), "the carve is as deep as drawn");
+    let first = (s.pass * 1000.0).round() as i64;
+    assert!(
+        after.contains(&first) && !before.contains(&first),
+        "{after:?}"
+    );
 }
 
 #[test]
@@ -107,6 +152,9 @@ fn every_bundled_cutter_gets_a_suggestion_in_every_material() {
                         t.name,
                         m.id
                     );
+                    // a cutter digs no deeper than a 1/2" one would, and a wide one no deeper than its own Max pass
+                    assert!(s.pass > 0.0 && s.pass <= 12.7, "{}: {s:?}", t.name);
+                    assert!(t.dia <= 12.7 || s.pass <= t.pd, "{}: {s:?}", t.name);
                     n += 1;
                 }
             }

@@ -198,8 +198,8 @@ pub(super) fn custom_block(
                                     };
                                     if let Some(t0) = t1.as_ref() {
                                         if let Some(s) = fill(&mut p.custom, t0) {
-                                            // the depth per pass belongs to the cutting tool: not to a V-bit or a drill
-                                            if let (Some(v), true) = (s.pass, k.suggestion_sets_pass()) { p.pass_depth = Some(v); }
+                                            // the depth per pass belongs to the cutting tool: not to a drill or an inlay's V-bit
+                                            if k.suggestion_sets_pass() { p.pass_depth = Some(s.pass); }
                                         }
                                     }
                                     if let Some(t0) = t2.as_ref() { fill(&mut p.custom2, t0); }
@@ -216,7 +216,8 @@ pub(super) fn custom_block(
                                     match col { Some(_) => { crate::checkui::warn_line(ui, crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode), &line); } None => { ui.weak(line); } }
                                 }
                                 if let Some(s) = patiocnc_core::feeds::suggest(cut_mat, t0, rigid, machine_now) {
-                                    for n in s.notes.iter().filter(|n| n.as_str() != patiocnc_core::feeds::starting_point_note()) { ui.add(egui::Label::new(egui::RichText::new(n).weak()).wrap()); }
+                                    let of_pass = s.pass_notes.iter().filter(|_| k.suggestion_sets_pass());
+                                    for n in s.notes.iter().filter(|n| n.as_str() != patiocnc_core::feeds::starting_point_note()).chain(of_pass) { ui.add(egui::Label::new(egui::RichText::new(n).weak()).wrap()); }
                                 }
                             }
                         });

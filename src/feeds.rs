@@ -79,8 +79,10 @@ pub struct Suggestion {
     pub plunge: f64,
     /// Stepover, percent of the diameter.
     pub so: f64,
-    /// Depth per pass in mm; `None` for tools whose depth is the design's (V-bits, engraving bits).
-    pub pass: Option<f64>,
+    /// Depth per pass in mm ([`pass_for`]).
+    pub pass: f64,
+    /// What to know about that depth; only for an operation that takes it ([`crate::opkind::OpKind::suggestion_sets_pass`]).
+    pub pass_notes: Vec<String>,
     /// Chip load these values give, mm per tooth, and the usual range for the material.
     pub chip: f64,
     pub range: (f64, f64),
@@ -97,6 +99,74 @@ pub fn chip_range(mat: &str, t: &Tool, rigid: Rigidity) -> Option<(f64, f64)> {
 
 fn round_to(v: f64, step: f64) -> f64 {
     (v / step).round() * step
+}
+
+/// Up to this diameter (1/2″, mm) the depth per pass grows with the cutter; a wider one goes shallower again ([`pass_for`]).
+const WIDE: f64 = 12.7;
+/// A cutter that reaches further than this many times its diameter bends noticeably, and takes less depth per pass.
+const LONG: f64 = 6.0;
+
+/// How far the thin part of the cutter hangs out, mm (0 = not known): its cutting length, or its whole stick-out when that is known and
+/// the shank is no stiffer than the cutter.
+fn reach(t: &Tool) -> f64 {
+    if t.shank > t.dia {
+        t.flute
+    } else {
+        t.flute.max(t.stick)
+    }
+}
+
+/// The depth per pass (mm) in material `m`, and what to say about it. The share of the diameter that suits the material and the machine,
+/// with rules of thumb that only ever make it shallower:
+/// - a cutter wider than [`WIDE`] keeps the cross-section (depth x width) of a `WIDE` one, and stays within the tool's own
+///   *Max pass*: a surfacing bit skims, it does not dig;
+/// - a cutter longer than [`LONG`] diameters loses depth in proportion;
+/// - a V-bit or engraving bit has no depth that follows from its width: its own *Max pass* is taken as the value for soft wood
+///   and lowered for a harder material.
+fn pass_for(m: &Material, t: &Tool, rigid: Rigidity) -> (f64, Vec<String>) {
+    let mut notes = Vec::new();
+    let mut p;
+    // the tool's own Max pass, where it is the limit (also after the rounding)
+    let mut most = f64::MAX;
+    if matches!(t.shape.as_str(), "vbit" | "engrave") {
+        // (0.5 is the share of soft wood)
+        let own = if t.pd > 0.0 { t.pd } else { 1.0 };
+        p = own * (m.pass / 0.5).min(1.0);
+        most = own;
+    } else {
+        let share = (m.pass * rigid.factor()).min(1.0);
+        p = share * t.dia;
+        // small cutters are thin and break: they take less than their share
+        if t.dia <= 4.0 {
+            p *= 0.75;
+        }
+        if t.dia > WIDE {
+            p = share * WIDE * WIDE / t.dia;
+            if t.pd > 0.0 {
+                most = t.pd;
+            }
+            notes.push(tr("A wide cutter takes shallow passes: the depth is held down, and is never more than the tool's own Max pass.").into());
+        }
+        let long = reach(t) / t.dia;
+        if long > LONG {
+            p *= LONG / long;
+            notes.push(tr_f(
+                "This cutter reaches {n} times its diameter and bends easily: the depth per pass is lowered for that.",
+                &[("n", &format!("{long:.1}"))],
+            ));
+        }
+    }
+    if t.flute > 0.0 {
+        p = p.min(t.flute);
+    }
+    let p = ((p.min(most) * 20.0).round() / 20.0).max(0.1).min(most);
+    if t.name.to_lowercase().contains("compression")
+        && matches!(m.id, "softwood" | "hardwood" | "plywood" | "mdf")
+        && p < t.dia
+    {
+        notes.push(tr("A compression bit keeps the top edge clean only when the pass is deeper than its upcut tip, often about as deep as the cutter is wide. This pass is shallower: measure the tip, and go deeper only if the machine can take it.").into());
+    }
+    (p, notes)
 }
 
 /// Suggested feeds and speeds for cutting `mat` with `t` (None: no such material, or a tool that does not cut, such as a pen).
@@ -162,20 +232,7 @@ pub fn suggest(
     if t.name.to_lowercase().contains("downcut") && matches!(m.id, "aluminium" | "acrylic") {
         notes.push(tr("A downcut bit packs the chips into the slot in this material: an upcut or O-flute cutter clears them better.").into());
     }
-    let free_depth = matches!(t.shape.as_str(), "vbit" | "engrave");
-    let pass = if free_depth {
-        None
-    } else {
-        let mut p = (m.pass * rigid.factor()).min(1.0) * t.dia;
-        // small cutters are thin and break: they take less than their share
-        if t.dia <= 4.0 {
-            p *= 0.75;
-        }
-        if t.flute > 0.0 {
-            p = p.min(t.flute);
-        }
-        Some(((p * 20.0).round() / 20.0).max(0.1))
-    };
+    let (pass, pass_notes) = pass_for(m, t, rigid);
     notes.push(starting_point_note().into());
     Some(Suggestion {
         rpm: round_to(rpm, 100.0).max(100.0),
@@ -183,6 +240,7 @@ pub fn suggest(
         plunge,
         so: m.so,
         pass,
+        pass_notes,
         chip: feed / (rpm * t.flutes as f64),
         range: (clo, chi),
         notes,
@@ -252,10 +310,7 @@ mod tests {
                         "{} {s:?}",
                         m.id
                     );
-                    assert_eq!(s.pass.is_none(), shape == "vbit", "{shape}");
-                    if let Some(p) = s.pass {
-                        assert!(p >= 0.1 && p <= dia + 1e-6, "{p} for {dia}");
-                    }
+                    assert!(s.pass >= 0.1 && s.pass <= dia + 1e-6, "{s:?} for {dia}");
                     assert!(!s.notes.is_empty());
                 }
             }
@@ -279,13 +334,13 @@ mod tests {
             alu.feed
         );
         assert!(soft.so > hard.so && hard.so > alu.so);
-        assert!(soft.pass.unwrap() > hard.pass.unwrap() && hard.pass.unwrap() > alu.pass.unwrap());
+        assert!(soft.pass > hard.pass && hard.pass > alu.pass);
         assert!(
             alu.plunge / alu.feed < soft.plunge / soft.feed,
             "aluminium plunges relatively slower"
         );
         let heavy = get("softwood", Rigidity::Heavy);
-        assert!(heavy.feed > soft.feed * 1.5 && heavy.pass.unwrap() > soft.pass.unwrap());
+        assert!(heavy.feed > soft.feed * 1.5 && heavy.pass > soft.pass);
         // a bigger cutter takes a bigger chip, and a ball nose and V-bit a lighter one
         let big = suggest(
             "softwood",
@@ -348,6 +403,63 @@ mod tests {
             .rpm,
             24000.0
         );
+    }
+
+    #[test]
+    fn wide_long_and_v_shaped_cutters_get_a_shallower_pass() {
+        let light = |mat: &str, t: &Tool| suggest(mat, t, Rigidity::Light, None).unwrap();
+        // an ordinary cutter: the share of its diameter, and nothing to say about it
+        let six = tool("flat", 6.0, 2, 18000.0);
+        let s = light("softwood", &six);
+        assert_eq!((s.pass, s.pass_notes.len()), (3.0, 0));
+        // wide: no step at the limit, then shallower as it gets wider, and never past the tool's own Max pass
+        let wide = |dia: f64, pd: f64| {
+            let mut t = tool("flat", dia, 4, 12000.0);
+            t.pd = pd;
+            t
+        };
+        let at = |dia| light("hardwood", &wide(dia, 20.0)).pass;
+        assert!((at(12.7) - at(12.8)).abs() <= 0.06);
+        assert!(at(12.7) > at(20.0) && at(20.0) > at(45.0));
+        assert_eq!(at(45.0), 1.25);
+        let s = suggest("softwood", &wide(45.0, 0.5), Rigidity::Heavy, None).unwrap();
+        assert_eq!((s.pass, s.pass_notes.len()), (0.5, 1), "{s:?}");
+        // long: in proportion past six diameters, from the cutting length or a thin shank's stick-out
+        let long = |flute: f64, shank: f64, stick: f64| {
+            let mut t = six.clone();
+            (t.flute, t.shank, t.stick) = (flute, shank, stick);
+            light("softwood", &t)
+        };
+        assert_eq!(long(36.0, 0.0, 0.0).pass, 3.0);
+        let s = long(72.0, 0.0, 0.0);
+        assert_eq!((s.pass, s.pass_notes.len()), (1.5, 1), "{s:?}");
+        assert_eq!(long(20.0, 6.0, 72.0).pass, 1.5);
+        assert_eq!(long(20.0, 12.7, 72.0).pass, 3.0, "a thick shank is stiff");
+        // a V-bit and an engraving bit: the tool's own Max pass, less in a harder material, whatever the machine
+        for shape in ["vbit", "engrave"] {
+            let mut t = tool(shape, 12.0, 2, 18000.0);
+            t.pd = 2.0;
+            assert_eq!(light("softwood", &t).pass, 2.0);
+            assert_eq!(light("foam", &t).pass, 2.0);
+            assert_eq!(light("hardwood", &t).pass, 1.4);
+            assert_eq!(light("aluminium", &t).pass, 0.6);
+            let heavy = suggest("hardwood", &t, Rigidity::Heavy, None).unwrap();
+            assert_eq!(heavy.pass, 1.4);
+        }
+    }
+
+    #[test]
+    fn a_compression_bit_is_told_when_its_pass_is_shallower_than_its_tip() {
+        let mut t = tool("flat", 8.0, 2, 18000.0);
+        t.name = "8 mm Compression".into();
+        let said = |mat: &str, r| {
+            let s = suggest(mat, &t, r, None).unwrap();
+            s.pass_notes.iter().any(|n| n.contains("upcut tip"))
+        };
+        assert!(said("plywood", Rigidity::Light) && said("hardwood", Rigidity::Medium));
+        assert!(!said("acrylic", Rigidity::Light), "no veneer to splinter");
+        // deep enough: soft wood on a heavy machine is cut 0.85 of the diameter deep, foam the whole
+        assert!(said("softwood", Rigidity::Heavy) && !said("foam", Rigidity::Light));
     }
 
     #[test]
@@ -416,7 +528,7 @@ mod tests {
         short.flute = 2.0;
         assert_eq!(
             suggest("foam", &short, Rigidity::Light, None).unwrap().pass,
-            Some(2.0)
+            2.0
         );
         assert_eq!(Rigidity::parse("heavy"), Rigidity::Heavy);
         assert_eq!(Rigidity::parse("anything"), Rigidity::Light);

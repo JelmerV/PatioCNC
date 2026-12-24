@@ -219,12 +219,10 @@ impl OpKind {
         }
     }
 
-    /// A material suggestion for custom feeds also sets the depth per pass (not for a V-bit, a drill or an inlay's V-bit).
+    /// A material suggestion for custom feeds also sets the depth per pass (not for a drill, whose value is its peck, or for an inlay and
+    /// its plug, which follow their second tool).
     pub const fn suggestion_sets_pass(self) -> bool {
-        !matches!(
-            self,
-            OpKind::Drill | OpKind::VCarve | OpKind::Inlay | OpKind::Plug
-        )
+        !matches!(self, OpKind::Drill | OpKind::Inlay | OpKind::Plug)
     }
 
     /// Which body the card draws for this kind.

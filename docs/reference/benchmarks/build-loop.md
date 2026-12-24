@@ -108,8 +108,9 @@ byte-identical under both settings (the same tests pass).
 **On GitHub the setting by itself is not measured; the whole change is.** After the merge (`6ed550b`, 2026-12-23) the first
 run on `main` built every cache again (467 s), the next two took 265 and 271 s, and the 23 green pull-request runs against
 `main` in the ten hours after it took 317 s at the median (259 to 464 s), against 408 s (347 to 628 s) before: the job
-split and the profile together. In six of those runs the three largest jobs were close: core-rest 201 to 282 s, gui-rest 190
-to 288 s, core-heavy 186 to 237 s, so there is nothing to rebalance now.
+split and the profile together. Over those 23 runs the largest jobs were core-rest (median 274 s, 187 to 345 s; the slowest
+job in 12 runs), gui-rest (247 s, 190 to 304 s; in 5) and core-heavy (243 s, 172 to 308 s; in 6). No job leads every time;
+if the split is balanced again, core-rest is the one to lighten, for about half a minute at most.
 
 The setting's own share stays unknown. It changes the flags of every crate, so the runs of the branch that had it built
 their dependencies again (380 and 481 s for the whole run), and their test steps do not settle it either. With the same
@@ -239,7 +240,7 @@ no tool.
 `SCCACHE_BASEDIRS` to the worktree of each build instead, which does. Under the first setting 275 of 331 cacheable compiles
 of another worktree hit and 56 missed (both workspace libraries and 54 compiles of dependencies such as serde, egui and
 winit), also for the very commit that filled the cache, and a new worktree took 303 to 333 s; in the worktree that filled
-the cache, after deleting `target/`, all 331 hit (238 s). The independent review reproduced the difference between the
+the cache, after deleting `target/`, all 331 hit (238 s, with sccache's debug log on). The independent review reproduced the difference between the
 two settings on a workspace of two small crates. Why the first has no effect was not pursued.
 
 **No stale build was used** in any of these ways. The check: two commits on top of `main` that differ in one constant of the

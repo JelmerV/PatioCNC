@@ -107,12 +107,12 @@ git -C ../patiocnc-review-1 status --short                    # prints nothing: 
 
 Build one slot at a time: two switched at once finished hardly sooner than one after the other (193 s against 202 s, for a
 small and a large switch), so start with the review you want first. Run a slot's tests through Cargo, never a binary found
-in its `target/`: until the next build that is the previous head's. Two slots are enough to compare a head with its base or to hold two reviews; a third costs
-6.5 GiB more. No stale build was found: tests whose expected value differs between two commits passed in a worktree
-switched forward and back, with a `target/` built for the other commit put back in place, and with sccache serving the
-other worktree's libraries. sccache is not part of the setup: the unit-test, integration-test and GUI binaries are
-executables, which it never caches, so even a commit that is in its cache entirely takes 193 s in a new worktree. Numbers
-and how to repeat them:
+in its `target/`: until the next build that is the previous head's. Two slots are enough to compare a head with its base
+or to hold two reviews; a third costs 6.5 GiB more. No stale build was found: tests whose expected value differs between
+two commits passed in a worktree switched forward and back, with a `target/` built for the other commit put back in place,
+and with sccache serving the other worktree's libraries. sccache is not part of the setup: the unit-test, integration-test
+and GUI binaries are executables, which it never caches, so even a commit that is in its cache entirely takes 193 s in a
+new worktree. Numbers and how to repeat them:
 [several branches side by side](../reference/benchmarks/build-loop.md#several-branches-side-by-side).
 
 **Cloud sessions.** For an environment used to implement and test, use the setup script as the cloud environment's setup

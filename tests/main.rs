@@ -74,6 +74,7 @@ mod legacy_markers;
 mod legacy_names;
 mod lift;
 mod limits;
+mod loose_parts;
 mod mirror_copy;
 mod motion;
 mod native_walls;

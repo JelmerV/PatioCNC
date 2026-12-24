@@ -115,6 +115,7 @@ mod timing;
 mod tool_ports;
 mod tool_ports_layout;
 mod tool_rack;
+mod toolpath_hunt;
 mod tools;
 mod trochoidal;
 mod tx35;

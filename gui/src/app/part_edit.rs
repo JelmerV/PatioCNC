@@ -159,6 +159,10 @@ impl App {
         let Some(i) = parts::instance(self.doc.data(), inst) else {
             return;
         };
+        if i.lock {
+            self.ui.note = Some(tr(patiocnc_core::why::LOCKED).into());
+            return;
+        }
         let (part, name) = (
             i.part,
             parts::part_of(self.doc.data(), i)

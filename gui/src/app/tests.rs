@@ -3,3 +3,4 @@ use super::*;
 
 mod part_export;
 mod persistence;
+mod whole_groups;

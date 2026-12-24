@@ -1,6 +1,7 @@
 //! Starting a new project, loading one, and the preferences.
 use super::*;
 use eframe::egui::{self, ViewportCommand};
+use std::borrow::Cow;
 
 /// Where the window is put back at start: the saved place, when it is clearly on a screen
 /// (a monitor may have been unplugged).
@@ -314,18 +315,26 @@ impl App {
         if let Some(error) = self.ui.recovery.pending_error.take() {
             self.say(Level::Warning, error);
         }
-        // while the Part editor is open the document is the Part alone: the recovery copy waits for the whole project
-        if !self.part_editing() {
-            self.ui.recovery.tick(
-                ctx,
-                self.doc.file(),
-                self.doc.path(),
-                self.doc.dirty(),
-                self.ui.prefs.autosave_enabled.unwrap_or(true),
-                self.ui.prefs.autosave_seconds.unwrap_or(30),
-                busy,
-            );
-        }
+        let (doc, edit) = (&self.doc, self.canvas.part_edit.as_deref());
+        self.ui.recovery.tick(
+            ctx,
+            || match edit {
+                None => Cow::Borrowed(doc.file()),
+                // the whole project with the Part as edited so far, worked out on a copy: the editor stays as it is
+                Some(e) => {
+                    let mut file = e.main.file().clone();
+                    if let Cow::Owned(done) = e.whole_job(doc) {
+                        file.data = done;
+                    }
+                    Cow::Owned(file)
+                }
+            },
+            doc.path(),
+            doc.dirty() || edit.is_some_and(|e| e.main.dirty()),
+            self.ui.prefs.autosave_enabled.unwrap_or(true),
+            self.ui.prefs.autosave_seconds.unwrap_or(30),
+            busy,
+        );
         // Idle tick: wakes desktop theme poll, recovery autosave/age, and workspace persistence.
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         ctx.request_repaint_after(std::time::Duration::from_secs(if focused { 3 } else { 30 }));

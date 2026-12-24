@@ -66,7 +66,8 @@ impl From<CurveError> for CurveCommandError {
 }
 
 fn editable(doc: &Document, sel: &Selection) -> Result<(), CurveCommandError> {
-    match why::editable(doc.data(), sel) {
+    let d = doc.data();
+    match why::editable(d, sel).or_else(|| why::in_part(d, sel)) {
         Some(why) => Err(CurveCommandError::NotEditable(why)),
         None => Ok(()),
     }

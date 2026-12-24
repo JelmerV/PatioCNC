@@ -3,11 +3,14 @@
 //! once, and then the placement nearest to the pointer counts.
 use super::*;
 
-/// The features (Part shape ids) placed inside (or, with `touch`, touching) the box `r` on any shown instance.
+/// The features (Part shape ids) placed inside (or, with `touch`, touching) the box `r` on any shown instance; a locked one
+/// (`locks::left_by_box`) is left out.
 pub fn features_in_box(d: &ProjectData, r: [f64; 4], touch: bool) -> Vec<ObjectId> {
     let mut out = BTreeSet::new();
     let defs = Defs::new(d);
-    for i in d.instances.iter().filter(|i| !i.hide) {
+    let left = crate::locks::left_by_box(d);
+    let shown = |i: &&PartInstance| !i.hide && !left(i);
+    for i in d.instances.iter().filter(shown) {
         for level in defs.levels(i).iter().filter(|l| !l.place.hide) {
             for l in level.part.loops.iter().filter(|l| !d.shape_hidden(l)) {
                 let w = shape_world(&level.place, l);
@@ -37,6 +40,29 @@ pub fn feature_ids(d: &ProjectData, sel: &Selection) -> Selection {
                 .filter(move |l| whole.contains(&p.id) || sel.contains(&l.id))
                 .map(|l| l.id)
         })
+        .collect()
+}
+
+/// The manual tabs the Parts hold for the last operation, on the shapes `sel` reaches, for the new operation `op` that starts with its
+/// settings: by the Part's place in the list. None when that operation has no manual tabs.
+pub(crate) fn tabs_for_new(
+    d: &ProjectData,
+    sel: &Selection,
+    op: OperationId,
+) -> Vec<(usize, Vec<PartTabPt>)> {
+    let last = d.ops.iter().rev().find(|o| o.id != op);
+    let Some(last) = last.filter(|o| o.p.tab_pts.is_some()) else {
+        return vec![];
+    };
+    let features = feature_ids(d, sel);
+    let of = |p: &PartDef| -> Vec<PartTabPt> {
+        let mine = p.tabs.iter();
+        mine.filter(|t| t.op == last.id && features.contains(&t.s))
+            .map(|t| PartTabPt { op, ..*t })
+            .collect()
+    };
+    (d.parts.iter().map(of).enumerate())
+        .filter(|(_, tabs)| !tabs.is_empty())
         .collect()
 }
 

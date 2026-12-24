@@ -12,14 +12,17 @@ use crate::model::ProjectData;
 use crate::parts;
 use crate::shapes::linked;
 
-/// Make Part: the selection becomes a Part with one instance in its place, which is returned. When a live array ended for it, the
-/// document's follow note says so.
+/// Make Part: the selection becomes a Part with one instance in its place, which is returned. Nothing happens when a selected shape
+/// belongs to a Part already. When a live array ended for it, the document's follow note says so.
 pub fn make_part(
     doc: &mut Document,
     sel: &Selection,
 ) -> Result<Outcome<Option<ObjectId>>, EditError> {
     let mut ended = false;
     let out = run(doc, Some(tr("Make Part")), |d| {
+        if crate::why::in_part(d, sel).is_some() {
+            return None;
+        }
         let (made, flat) = parts::make_part_noting(d, sel, "")?;
         ended = flat;
         Some(made)

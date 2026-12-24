@@ -22,9 +22,10 @@ pub use construct::{
     new_polygon, new_rect, point_grid, rounded_rect, seed_tools,
 };
 pub use edit::{
-    combine, delete_points, fit_to_bbox, insert_point, make_polygon, min_points,
-    mirror_copy_selection, mirror_selection, mirror_x, mirror_y, move_points, rotate_about,
-    rotate_selection, scale_about, set_corner_radius, simplify, translate, BoolOp, CornerKind,
+    combine, delete_points, fit_to_bbox, insert_point, make_polygon, min_points, mirror_copy_axis,
+    mirror_copy_selection, mirror_copy_selection_at, mirror_selection, mirror_selection_about,
+    mirror_x, mirror_y, move_points, rotate_about, rotate_selection, scale_about,
+    set_corner_radius, simplify, translate, BoolOp, CornerKind,
 };
 pub use linked_offset::{LinkedOffset, LinkedOffsetError, OffsetSide};
 pub use offset::{offset_loop, offset_loop_with_join};

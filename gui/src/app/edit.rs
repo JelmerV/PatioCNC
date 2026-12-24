@@ -339,29 +339,29 @@ impl App {
     }
 
     pub fn delete_selection(&mut self) {
-        if self.doc.selection().is_empty() {
+        if self.doc.selection().is_empty() || self.delete_refused() {
             return;
         }
-        // shapes on a locked layer stay: say so, and delete the rest of the selection
+        // a shape picked together with its Part goes, or stays, with it
         let d = self.doc.data();
-        let kept: Vec<ObjectId> = d
-            .loops
-            .iter()
-            .filter(|l| self.doc.selection().contains(&l.id) && d.shape_locked(l))
-            .map(|l| l.id)
-            .collect();
+        let own = d.parts.iter().flat_map(|p| p.loops.iter().map(|l| l.id));
+        let own: std::collections::HashSet<ObjectId> = own.collect();
+        self.doc.sel_mut().retain(|id| !own.contains(id));
+        // locked shapes and groups stay: say so, and delete the rest of the selection
+        let (d, sel) = (self.doc.data(), self.doc.selection());
+        let (kept, count) = patiocnc_core::locks::kept_from_delete(d, sel);
         if !kept.is_empty() {
             self.doc.sel_mut().retain(|id| !kept.contains(id));
             self.say(
                 Level::Info,
                 patiocnc_core::i18n::tr_n(
-                    kept.len() as u64,
+                    count as u64,
                     "{n} shape on a locked layer was not deleted.",
                     "{n} shapes on a locked layer were not deleted.",
                 ),
             );
             if self.doc.selection().is_empty() {
-                self.doc.set_selection(kept.into_iter().collect());
+                self.doc.set_selection(kept);
                 return;
             }
         }
@@ -566,7 +566,16 @@ impl App {
         patiocnc_core::tools::offset::note(skips, dist).map(|n| n.text)
     }
 
-    /// True when a selected shape belongs to a locked imported drawing or is on a locked layer.
+    /// True when the selection cannot be moved or turned as a whole; the status bar then says why.
+    pub fn move_refused(&mut self) -> bool {
+        let why = patiocnc_core::why::movable(self.doc.data(), self.doc.selection());
+        if let Some(why) = why {
+            self.ui.note = Some(tr(why).into());
+        }
+        why.is_some()
+    }
+
+    /// True when something selected is locked (`patiocnc_core::locks`).
     pub fn sel_locked(&self) -> bool {
         self.doc.sel_locked()
     }
@@ -578,14 +587,14 @@ impl App {
             .load_from(self.doc.data(), self.doc.selection());
     }
 
-    /// True when this shape belongs to a locked imported drawing or is on a locked layer.
+    /// True when this shape, loose or in a group, is locked.
     pub fn loop_locked(&self, id: ObjectId) -> bool {
         self.doc.loop_locked(id)
     }
 
     /// Mirrors the selection about its own centre, left to right or top to bottom (Modify menu).
     pub fn mirror_selection(&mut self, left_right: bool) {
-        if self.doc.selection().is_empty() || self.sel_locked() {
+        if self.doc.selection().is_empty() || self.move_refused() {
             return;
         }
         self.canvas.rotate_mode = false;
@@ -613,7 +622,7 @@ impl App {
 
     /// Turns the selection by `deg` degrees (counter-clockwise is positive) about the centre of its box (Modify menu).
     pub fn rotate_selection_by(&mut self, deg: f64) {
-        if self.doc.selection().is_empty() || self.sel_locked() {
+        if self.doc.selection().is_empty() || self.move_refused() {
             return;
         }
         let d = self.doc.data();
@@ -630,7 +639,7 @@ impl App {
 
     /// Shows the rotate handles and the angle field for the selection, like a double click on it (Modify menu).
     pub fn start_rotate(&mut self) {
-        if self.doc.selection().is_empty() || self.sel_locked() {
+        if self.doc.selection().is_empty() || self.move_refused() {
             return;
         }
         self.canvas.mode = Mode::Select;
@@ -640,7 +649,7 @@ impl App {
     }
 
     pub fn nudge(&mut self, dx: f64, dy: f64) {
-        if self.doc.selection().is_empty() || self.sel_locked() {
+        if self.doc.selection().is_empty() || self.move_refused() {
             return;
         }
         self.canvas.rotate_mode = false;

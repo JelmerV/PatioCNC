@@ -451,6 +451,21 @@ pub fn mirror_selection(
         return false;
     };
     let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+    mirror_selection_about(loops, ops, sel, left_right, c, tabs0)
+}
+
+/// [`mirror_selection`] about `c`, for shapes that are mirrored together with something else.
+pub fn mirror_selection_about(
+    loops: &mut [LoopData],
+    ops: &mut [Operation],
+    sel: &Selection,
+    left_right: bool,
+    c: [f64; 2],
+    tabs0: &[(usize, usize, [f64; 2])],
+) -> bool {
+    if !loops.iter().any(|l| sel.contains(&l.id)) {
+        return false;
+    }
     for l in loops.iter_mut().filter(|l| sel.contains(&l.id)) {
         if left_right {
             mirror_x(l, c[0])
@@ -496,12 +511,23 @@ pub fn mirror_copy_selection(
     let Some(b) = bbox_many(d.loops.iter().filter(|l| sel.contains(&l.id))) else {
         return vec![];
     };
+    mirror_copy_selection_at(d, sel, left_right, mirror_copy_axis(b, left_right, gap))
+}
+
+/// The line a mirror-copy of what is in the box `b` is mirrored about: `gap / 2` beyond its right edge or its top edge.
+pub fn mirror_copy_axis(b: [f64; 4], left_right: bool, gap: f64) -> f64 {
     let gap = if gap.is_finite() { gap.max(0.0) } else { 0.0 };
-    let axis = if left_right {
-        b[2] + gap / 2.0
-    } else {
-        b[3] + gap / 2.0
-    };
+    (if left_right { b[2] } else { b[3] }) + gap / 2.0
+}
+
+/// [`mirror_copy_selection`] about the line `axis`, for shapes that are copied together with something else; the caller has checked
+/// that the selection can be copied.
+pub fn mirror_copy_selection_at(
+    d: &mut ProjectData,
+    sel: &Selection,
+    left_right: bool,
+    axis: f64,
+) -> Vec<ObjectId> {
     let mut gc = GroupCopies::new(&d.loops);
     let copies: Vec<(crate::ids::ObjectId, LoopData)> = crate::ids::positions(d, sel)
         .into_iter()

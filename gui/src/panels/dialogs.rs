@@ -110,9 +110,10 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
         1 => {
             app.ui.after_save = Some(action);
             app.ui.pending = None;
+            let other_dialog = app.ui.dlg.is_some();
             app.save();
             // nothing was started (another file dialog is open): a later save does not carry on with this
-            if !app.ui.file_work.saving() && app.ui.dlg.is_none() {
+            if !app.ui.file_work.saving() && (other_dialog || app.ui.dlg.is_none()) {
                 app.ui.after_save = None;
             }
         }

@@ -40,8 +40,8 @@ pub struct FileWork {
     /// Counts the saves and opens of the project: only the result of the last one of each counts.
     saves: u64,
     opens: u64,
-    /// The save of the open project that is not finished yet.
-    saving: Option<u64>,
+    /// The save of the open project that is not finished yet, and the file it goes to.
+    saving: Option<(u64, String)>,
     /// The window was closed while a file was being written: quit when it is done.
     quitting: bool,
 }
@@ -64,19 +64,24 @@ impl FileWork {
         self.saving.is_some()
     }
 
+    /// The file the project is being saved to.
+    pub(super) fn saving_to(&self) -> Option<&str> {
+        self.saving.as_ref().map(|(_, path)| path.as_str())
+    }
+
     fn writing(&self) -> bool {
         !self.waiting.is_empty() || self.running.iter().any(|t| t.access == Access::Write)
     }
 
-    pub(super) fn begin_save(&mut self) -> u64 {
+    pub(super) fn begin_save(&mut self, path: &str) -> u64 {
         self.saves += 1;
-        self.saving = Some(self.saves);
+        self.saving = Some((self.saves, path.to_string()));
         self.saves
     }
 
     /// Whether `ticket` is still the last save of the open project; its end no longer holds anything up.
     pub(super) fn end_save(&mut self, ticket: u64) -> bool {
-        let last = self.saving == Some(ticket);
+        let last = self.saving.as_ref().is_some_and(|s| s.0 == ticket);
         if last {
             self.saving = None;
         }
@@ -99,6 +104,13 @@ impl FileWork {
     }
 }
 
+/// Whether two paths name the same file, as far as that can be told without asking the disk.
+fn same_file(a: &Path, b: &Path) -> bool {
+    let full = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let (a, b) = (full(a), full(b));
+    a == b || (cfg!(windows) && a.as_os_str().eq_ignore_ascii_case(&b))
+}
+
 impl App {
     /// Reads or writes `path` with `work` on a worker thread, then runs what it returns with the app. `work` may block.
     pub fn file_work(
@@ -111,10 +123,13 @@ impl App {
             work()(self);
             return;
         }
-        let busy = |t: &Task| t.access == Access::Write && t.path == path;
+        let busy = |t: &Task| t.access == Access::Write && same_file(&t.path, path);
         if access == Access::Write && self.ui.file_work.running.iter().any(busy) {
             // a newer text for the same file replaces one that has not been started
-            self.ui.file_work.waiting.retain(|(p, _)| p != path);
+            self.ui
+                .file_work
+                .waiting
+                .retain(|(p, _)| !same_file(p, path));
             self.ui
                 .file_work
                 .waiting
@@ -165,7 +180,7 @@ impl App {
                 .file_work
                 .waiting
                 .iter()
-                .position(|(p, _)| task.access == Access::Write && *p == task.path);
+                .position(|(p, _)| task.access == Access::Write && same_file(p, &task.path));
             if let Some(n) = next {
                 let (path, work) = self.ui.file_work.waiting.remove(n);
                 self.start_file_work(path, Access::Write, work);
@@ -177,8 +192,15 @@ impl App {
         }
     }
 
-    fn writing_files(&self) -> bool {
+    pub(super) fn writing_files(&self) -> bool {
         self.ui.file_work.writing() || self.tp.export.export_job.is_some()
+    }
+
+    /// Quitting is asked for: whether it waits for a file that is being written. Asked a second time, it does not.
+    pub(super) fn quit_waits(&mut self) -> bool {
+        let waits = self.writing_files() && !self.ui.file_work.quitting;
+        self.ui.file_work.quitting = waits;
+        waits
     }
 
     /// The window is asked to close: whether it has to stay open for now, because a file is still being written (it closes by itself

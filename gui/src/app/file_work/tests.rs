@@ -220,3 +220,131 @@ fn the_card_names_the_file_after_a_moment() {
     assert!(shown(&a));
     drop(disk);
 }
+
+/// Save during a slow Save as belongs to the new file: the one the project was opened from keeps its text.
+#[test]
+fn save_during_a_save_as_leaves_the_first_file_alone() {
+    let mut a = app();
+    let dir = temp("save-as");
+    let (first, copy) = (dir.join("first.patio"), dir.join("copy.patio"));
+    a.edit(None, |d| d.stock.w = 111.0);
+    a.write_project(first.to_str().unwrap());
+    settle(&mut a);
+    a.edit(None, |d| d.stock.w = 222.0);
+    let disk = hang(&mut a, &copy);
+    a.finish_dialog(DlgKind::SaveAs, copy.clone());
+    a.edit(None, |d| d.stock.w = 333.0);
+    a.save();
+    drop(disk);
+    settle(&mut a);
+    assert_eq!((width(&first), width(&copy)), (111.0, 333.0));
+    assert_eq!(a.doc.path(), copy.to_str().unwrap());
+    assert!(!a.doc.dirty());
+}
+
+/// A project that opens while the one before it is still being saved neither takes that one's place nor its file name.
+#[test]
+fn a_project_that_opens_waits_for_a_save_started_meanwhile() {
+    let mut a = app();
+    let dir = temp("open-save");
+    let (next, old) = (dir.join("next.patio"), dir.join("old.patio"));
+    a.edit(None, |d| d.stock.w = 111.0);
+    a.write_project(next.to_str().unwrap());
+    settle(&mut a);
+    a.new_project();
+    a.edit(None, |d| d.stock.w = 222.0);
+    // Discard, then a change of mind while the other file is read
+    a.perform(Action::Open(next.display().to_string()));
+    let disk = hang(&mut a, &old);
+    a.write_project(old.to_str().unwrap());
+    let t = Instant::now();
+    while a
+        .ui
+        .file_work
+        .running
+        .iter()
+        .any(|t| t.access == Access::Read)
+    {
+        assert!(t.elapsed() < Duration::from_secs(60));
+        a.poll_file_work();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(a.doc.data().stock.w, 222.0, "it is not saved yet");
+    drop(disk);
+    settle(&mut a);
+    assert_eq!((width(&next), width(&old)), (111.0, 222.0));
+    assert_eq!(a.doc.data().stock.w, 111.0);
+    assert_eq!(a.doc.path(), next.to_str().unwrap());
+}
+
+/// One file under two spellings is one file: saves to it wait for each other, and the older text never lands last.
+#[test]
+fn a_file_by_another_name_is_the_same_file() {
+    let full = std::env::current_dir().unwrap().join("job.patio");
+    assert!(same_file(Path::new("job.patio"), &full));
+    assert!(!same_file(Path::new("other.patio"), &full));
+    let upper = PathBuf::from(full.to_str().unwrap().to_uppercase());
+    assert_eq!(same_file(&upper, &full), cfg!(windows));
+}
+
+/// File > Quit waits for the files that are being written, as the window's close button does.
+#[test]
+fn quitting_from_the_menu_waits_for_the_file() {
+    let mut a = app();
+    let disk = hang(&mut a, &temp("quit").join("job.nc"));
+    a.request(Action::Quit);
+    assert!(!a.ui.want_quit && !a.ui.quit_ok);
+    drop(disk);
+    settle(&mut a);
+    assert!(a.ui.want_quit);
+}
+
+/// The Part editor can be opened while a save runs; what is changed in it is not in the file.
+#[test]
+fn a_part_edited_during_a_save_stays_unsaved() {
+    let mut a = app();
+    let path = temp("part").join("job.patio");
+    let text = include_str!("../../../../tests/data/parts.project.json");
+    a.doc
+        .replace(patiocnc_core::load_project(text).unwrap(), String::new());
+    let inst = a.doc.data().instances[0].id;
+    let disk = hang(&mut a, &path);
+    a.edit(None, |d| d.stock.w = 111.0);
+    a.write_project(path.to_str().unwrap());
+    a.enter_part_edit(inst);
+    assert!(a.part_editing());
+    a.edit(None, |d| {
+        let l = d.loops[0].id;
+        d.loops.retain(|x| x.id != l);
+    });
+    drop(disk);
+    settle(&mut a);
+    a.finish_part_edit();
+    assert!(a.doc.dirty(), "the part's change is not in the file");
+    assert_eq!(a.doc.path(), path.to_str().unwrap());
+    // and a session without a change
+    a.save();
+    settle(&mut a);
+    assert!(!a.doc.dirty());
+}
+
+/// Opened and closed without a change during a save, the Part editor leaves the project saved, under its new name.
+#[test]
+fn a_part_only_looked_at_during_a_save_is_saved() {
+    let mut a = app();
+    let path = temp("part-look").join("job.patio");
+    let text = include_str!("../../../../tests/data/parts.project.json");
+    a.doc
+        .replace(patiocnc_core::load_project(text).unwrap(), String::new());
+    let inst = a.doc.data().instances[0].id;
+    let disk = hang(&mut a, &path);
+    a.edit(None, |d| d.stock.w = 111.0);
+    a.write_project(path.to_str().unwrap());
+    a.enter_part_edit(inst);
+    drop(disk);
+    settle(&mut a);
+    assert!(!a.doc.dirty());
+    a.finish_part_edit();
+    assert!(!a.doc.dirty());
+    assert_eq!(a.doc.path(), path.to_str().unwrap());
+}

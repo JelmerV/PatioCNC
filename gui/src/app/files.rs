@@ -54,6 +54,11 @@ impl App {
                 if !a.ui.file_work.is_last_open(ticket) {
                     return;
                 }
+                // the open project is being saved: it stays until that is done, unless something else is asked for since
+                if loaded.is_ok() && a.ui.file_work.saving() {
+                    a.ui.after_save.get_or_insert(Action::Open(path));
+                    return;
+                }
                 // the project was edited while the file was read: ask about those changes first
                 if loaded.is_ok() && a.doc.edit_ver() != ver {
                     a.request(Action::Open(path));
@@ -129,7 +134,11 @@ impl App {
     pub fn request(&mut self, a: Action) {
         // opening, starting anew or quitting closes the Part editor first, keeping its changes
         self.finish_part_edit();
-        if self.ui.file_work.saving() && self.ui.after_save.is_none() {
+        let quit = matches!(a, Action::Quit);
+        if quit && self.quit_waits() {
+            return;
+        }
+        if !quit && self.ui.file_work.saving() && self.ui.after_save.is_none() {
             // it goes on when the project is saved; asked a second time, it does not wait for that
             self.ui.after_save = Some(a);
         } else if self.doc.dirty() {
@@ -344,10 +353,12 @@ impl App {
     pub fn save(&mut self) {
         // the file holds the whole project: an open Part editor is closed (and its changes kept) first
         self.finish_part_edit();
-        if !save_in_place(self.doc.path()) {
+        // during a slow Save as the project already belongs to the new file
+        let path = self.ui.file_work.saving_to().unwrap_or(self.doc.path());
+        if !save_in_place(path) {
             self.save_as_dialog();
         } else {
-            let path = self.doc.path().to_owned();
+            let path = path.to_owned();
             self.write_project(&path);
         }
     }
@@ -836,7 +847,7 @@ impl App {
     pub(crate) fn write_project(&mut self, path: &str) -> bool {
         // a value still being typed or dragged is written too: it becomes its undo step first
         self.doc.end_continuous();
-        let ticket = self.ui.file_work.begin_save();
+        let ticket = self.ui.file_work.begin_save(path);
         let ver = self.doc.edit_ver();
         let file = self.doc.file().clone();
         let path = path.to_string();
@@ -877,7 +888,11 @@ impl App {
             );
             return;
         }
-        if self.doc.mark_written(path, data, ver) {
+        let all = match &mut self.canvas.part_edit {
+            Some(part) => part.mark_written(&mut self.doc, path, data, ver),
+            None => self.doc.mark_written(path, data, ver),
+        };
+        if all {
             self.ui.recovery.clear();
         }
         self.ui.error = None;

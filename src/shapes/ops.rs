@@ -680,43 +680,10 @@ pub fn assign_to_op(loops: &mut [LoopData], sel: &Selection, op: Option<Operatio
     n
 }
 
-/// Hands out group numbers for copies of grouped shapes: all copies made from one group in one go share a new group,
-/// so a copy of a group is a group of its own and never joins the original.
-pub struct GroupCopies {
-    next: i64,
-    map: std::collections::HashMap<i64, i64>,
-}
-
-impl GroupCopies {
-    pub fn new(loops: &[LoopData]) -> Self {
-        GroupCopies {
-            next: loops.iter().filter_map(|l| l.ug).max().unwrap_or(0) + 1,
-            map: Default::default(),
-        }
-    }
-    /// A group number nobody uses yet.
-    pub fn fresh(&mut self) -> i64 {
-        let n = self.next;
-        self.next += 1;
-        n
-    }
-    /// Call before each batch of copies (each step of an array).
-    pub fn next_batch(&mut self) {
-        self.map.clear();
-    }
-    pub fn apply(&mut self, l: &mut LoopData) {
-        // a copy gets a fresh id of its own and is not an original of its original's live array
-        l.id = ObjectId::NONE;
-        l.arr = None;
-        if let Some(g) = l.ug {
-            let next = &mut self.next;
-            l.ug = Some(*self.map.entry(g).or_insert_with(|| {
-                let n = *next;
-                *next += 1;
-                n
-            }));
-        }
-    }
+/// Makes `l` a copy: it gets a fresh id of its own, and is not an original of its original's live array.
+pub fn as_copy(l: &mut LoopData) {
+    l.id = ObjectId::NONE;
+    l.arr = None;
 }
 
 /// A copy of a placed text's group, for the copy of its letters: same words and settings, a new number, not locked.
@@ -940,34 +907,6 @@ mod group_copy_tests {
             "an imported drawing is not a text"
         );
         assert!(copy_text_group(&mut f.data, 99).is_none());
-    }
-
-    #[test]
-    fn copies_of_a_group_make_a_new_group_each_time() {
-        let mut a = new_rect([0.0, 0.0], [5.0, 5.0], 0.0, None);
-        a.ug = Some(3);
-        let mut b = new_rect([10.0, 0.0], [5.0, 5.0], 0.0, None);
-        b.ug = Some(3);
-        let loose = new_rect([20.0, 0.0], [5.0, 5.0], 0.0, None);
-        let all = vec![a.clone(), b.clone(), loose.clone()];
-        let mut gc = GroupCopies::new(&all);
-        let (mut a1, mut b1, mut l1) = (a.clone(), b.clone(), loose.clone());
-        gc.apply(&mut a1);
-        gc.apply(&mut b1);
-        gc.apply(&mut l1);
-        assert_eq!(a1.ug, b1.ug);
-        assert!(
-            a1.ug.is_some() && a1.ug != Some(3),
-            "the copy is a group of its own"
-        );
-        assert!(l1.ug.is_none());
-        gc.next_batch();
-        let mut a2 = a.clone();
-        gc.apply(&mut a2);
-        assert!(
-            a2.ug != a1.ug && a2.ug != Some(3),
-            "the next copy is another group"
-        );
     }
 }
 

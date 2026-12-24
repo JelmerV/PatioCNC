@@ -1,5 +1,5 @@
 //! Grouping keeps the program (G14): the shapes of new groups are cut where they were, for every operation kind that reads project
-//! order, in both units (old groups that become Parts on opening: `old_groups`). Without the key (`ProjectData::cut_order`) some of
+//! order, in both units (groups of a PutiaCNC project: `putia_groups`). Without the key (`ProjectData::cut_order`) some of
 //! these programs differ, which `the_programs_here_do_depend_on_the_order` checks, so an ignored key cannot pass unnoticed.
 use super::cache::golden_machine;
 use patiocnc_core::ids::{ObjectId, OperationId};
@@ -19,14 +19,13 @@ pub(super) fn program(d: &ProjectData, units: Units) -> Result<(String, Vec<Note
         .map_err(|e| e.to_string())
 }
 
-/// The shapes as they are cut, without what grouping is meant to change (ids and group marks).
+/// The shapes as they are cut, without what grouping is meant to change (the ids).
 pub(super) fn sequence(d: &ProjectData) -> Vec<LoopData> {
     let e = expand::cutting(d);
     (e.loops.iter().cloned())
         .map(|mut l| {
             l.id = ObjectId::NONE;
             l.grp = None;
-            l.ug = None;
             l
         })
         .collect()
@@ -130,7 +129,7 @@ fn grouping_keeps_the_program_of_every_operation_kind() {
             f.data = g;
             let text = save_project(&project_for_save(&f, "x")).unwrap();
             let back = load_project(&text).unwrap();
-            assert_eq!(back.v, 2, "the key does not raise the format");
+            assert_eq!(back.v, 5);
             assert_eq!(back.data.cut_order, f.data.cut_order);
             assert!(program(&back.data, units).unwrap() == before, "{kind:?}");
         }

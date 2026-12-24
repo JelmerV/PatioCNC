@@ -6,6 +6,7 @@
 //! original reaches every copy. `expand::for_cutting` is the project as it is cut (the generator, the warnings and the setup sheet
 //! go through it, so the G-code, the 3D preview and the checks all have the copies), `expand::for_display` is what the drawing
 //! shows faded, and [`flatten`] turns the copies into shapes (and instances) of their own.
+use crate::cut_order::Origin;
 use crate::ids::ObjectId;
 use crate::model::{GridArray, LoopData, ProjectData, TabPt};
 use crate::selection::Selection;
@@ -309,16 +310,14 @@ pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<ObjectId> {
     let ordered = (!d.cut_order.is_empty()).then(|| d.clone());
     let mut was = crate::cut_order::Was::new();
     let mut cps = copies_of(d, &g);
-    let mut gc = shapes::GroupCopies::new(&d.loops);
     let mut texts: HashMap<i64, Option<i64>> = HashMap::new();
     let mut at = None;
     for cp in cps.iter_mut() {
         if at != Some((cp.cell.col, cp.cell.row)) {
-            gc.next_batch();
             texts.clear();
             at = Some((cp.cell.col, cp.cell.row));
         }
-        gc.apply(&mut cp.shape);
+        shapes::as_copy(&mut cp.shape);
         cp.shape.grp = cp.shape.grp.and_then(|k| {
             *texts
                 .entry(k)
@@ -326,7 +325,10 @@ pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<ObjectId> {
         });
     }
     let from: Vec<_> = (cps.iter())
-        .map(|cp| (cp.src, Some((index, cp.cell.row, cp.cell.col))))
+        .map(|cp| Origin {
+            cell: Some((index, cp.cell.row, cp.cell.col)),
+            ..Origin::of(cp.src)
+        })
         .collect();
     let mut r = push_copies(d, cps);
     was.extend(r.iter().copied().zip(from));
@@ -349,7 +351,14 @@ pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<ObjectId> {
                 if let Some(i) = d.instances.last_mut() {
                     i.id = n;
                 }
-                was.insert(n, (o.id, Some((index, cell.row, cell.col))));
+                let cell = Some((index, cell.row, cell.col));
+                was.insert(
+                    n,
+                    Origin {
+                        cell,
+                        ..Origin::of(o.id)
+                    },
+                );
                 r.push(n);
             }
         }
@@ -382,11 +391,17 @@ fn in_order(
         let Some(cell) = was.get(&i.id).filter(|_| made.contains(&i.id)) else {
             continue;
         };
-        let (cell, part) = (cell.1, i.part);
+        let (cell, part) = (cell.cell, i.part);
         let held = crate::nesting::reachable_from(&own, [part]);
         let (of, new) = crate::parts::regroup::copy_definitions(&mut own, &held);
         own.instances[n].part = of.get(&part).copied().unwrap_or(part);
-        was.extend(new.into_iter().map(|(new, old)| (new, (old, cell))));
+        was.extend(new.into_iter().map(|(new, old)| {
+            let origin = Origin {
+                cell,
+                ..Origin::of(old)
+            };
+            (new, origin)
+        }));
     }
     keep(before, &mut own, &was, Some(index));
     if same_cut(before, &own).is_ok() {
@@ -695,7 +710,6 @@ mod tests {
     #[test]
     fn flatten_makes_real_shapes_and_remove_drops_the_copies() {
         let mut d = project();
-        d.loops[0].ug = Some(4);
         let id = create(&mut d, &[0], grid(2, 2));
         let mut f = d.clone();
         let r = flatten(&mut f, id);
@@ -710,12 +724,6 @@ mod tests {
             .all(|&id| id.get() > 0 && id.get() < crate::ids::EXPANDED_ID));
         assert!(f.arrays.is_empty() && f.loops.iter().all(|l| l.arr.is_none()));
         assert_eq!(crate::expand::cutting(&f).loops.len(), 4);
-        let groups: BTreeSet<i64> = f.loops.iter().filter_map(|l| l.ug).collect();
-        assert_eq!(
-            groups.len(),
-            4,
-            "each copy of a group is a group of its own"
-        );
         remove(&mut d, id);
         assert!(d.arrays.is_empty() && d.loops.len() == 1 && d.loops[0].arr.is_none());
     }

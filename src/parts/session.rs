@@ -1,11 +1,8 @@
 //! What the Part editor's drawing holds beside the shapes of its Part, and where that goes when the Part is written back
 //! ([`super::commit_session`]).
 use super::to_local;
-use crate::cut_order::{self, COPIES};
-use crate::ids::ObjectId;
 use crate::model::{PartInstance, ProjectData};
 use crate::parts::canonical_rot;
-use std::collections::HashSet;
 
 /// `sub` with its live arrays as shapes and groups of their own: a group can be the original of a live array, but not hold one.
 pub(super) fn without_arrays(sub: &mut ProjectData) {
@@ -29,27 +26,6 @@ pub(super) fn inside(inst: &PartInstance, placed: &PartInstance) -> PartInstance
         arr: None,
         ..placed.clone()
     }
-}
-
-/// The project's cutting order with the shapes of the Part that instance `inst` places in the order of the editor, for the shapes
-/// that went into a group there: those the project's order names keep their place. None when no group was made.
-pub(super) fn order(
-    d: &ProjectData,
-    inst: &PartInstance,
-    sub: &ProjectData,
-) -> Option<Vec<ObjectId>> {
-    if sub.instances.is_empty() || cut_order::oldest_placement(d, inst.part) != Some(inst.id) {
-        return None;
-    }
-    let mut order = cut_order::explicit(d);
-    let at = order.iter().position(|id| *id == inst.id)?;
-    let named: HashSet<ObjectId> = order.iter().copied().collect();
-    let own = cut_order::explicit(sub);
-    let own = own
-        .into_iter()
-        .filter(|id| *id != COPIES && !named.contains(id));
-    order.splice(at..at, own);
-    Some(order)
 }
 
 /// Gives the project what the editor changed (`opened`: as it was opened) of what is not the Part's, the stock and what belongs to the

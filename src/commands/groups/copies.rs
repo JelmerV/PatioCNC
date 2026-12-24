@@ -2,7 +2,7 @@
 use super::{
     ask, lost_notice, only_regrouped, sound, step, why, Answer, Done, Miss, Plan, Refused,
 };
-use crate::cut_order::Was;
+use crate::cut_order::{Origin, Was};
 use crate::document::Document;
 use crate::i18n::{n_, tr, tr_f};
 use crate::ids::ObjectId;
@@ -15,10 +15,10 @@ use crate::parts::same::still_cut;
 use crate::selection::Selection;
 use crate::shapes::linked::{self, Memo};
 use crate::why::groups as reasons;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 /// Duplicate: copies of the selected shapes and groups, `by` (mm on the stock) away, that nothing links to them. What a group holds
-/// more than once stays linked within the copy. A copy of something locked is locked too. A copy of a group of an older version is a real group.
+/// more than once stays linked within the copy. A copy of something locked is locked too.
 pub fn duplicate_independent(doc: &mut Document, sel: &Selection, by: [f64; 2]) -> Answer {
     step(doc, tr("Duplicate"), |d, memo| {
         ask(reasons::duplicate_independent(d, sel))?;
@@ -45,7 +45,6 @@ fn own_groups(here: &ProjectData, load: &mut Load) {
         .map(|(g, _)| g.id)
         .collect();
     for g in &mut load.groups {
-        g.locked = false;
         g.generated = None;
         g.linked = g.linked.take().filter(|_| whole.contains(&g.id));
         if let Some(t) = &mut g.text {
@@ -53,12 +52,15 @@ fn own_groups(here: &ProjectData, load: &mut Load) {
         }
     }
     let nothing = |g: &ShapeGroup| g.linked.is_none() && g.text.is_none();
-    let gone: Vec<i64> = (load.groups.iter().filter(|g| nothing(g)))
-        .map(|g| g.id)
+    // the shapes of one that goes keep its lock
+    let gone: HashMap<i64, bool> = (load.groups.iter().filter(|g| nothing(g)))
+        .map(|g| (g.id, g.locked))
         .collect();
     load.groups.retain(|g| !nothing(g));
     for l in &mut load.loops {
-        l.grp = l.grp.filter(|g| !gone.contains(g));
+        if let Some(locked) = l.grp.and_then(|g| gone.get(&g)) {
+            (l.grp, l.lock) = (None, l.lock || *locked);
+        }
     }
 }
 
@@ -78,12 +80,8 @@ fn copied(
     own_groups(&reasons::view(before, scope), &mut load);
     let mut w = before.clone();
     copy_load(&mut w, &mut load, linked);
-    let mut marked: BTreeMap<i64, Selection> = BTreeMap::new();
     for l in &mut load.loops {
         l.arr = None;
-        if let Some(mark) = l.ug.take() {
-            marked.entry(mark).or_default().insert(l.id);
-        }
     }
     load.instances.iter_mut().for_each(|i| i.arr = None);
     let [x, y] = step_in(before, scope, by);
@@ -108,20 +106,7 @@ fn copied(
     }
     put(&mut w, scope, load);
     lost.extend(checked(before, &mut w, memo)?);
-    lost_notice(&lost, &mut done.notices);
-    for copies in marked.into_values() {
-        match super::structure::grouped(&w, &copies, memo) {
-            Ok(plan) => {
-                w = plan.data;
-                done.selection.retain(|id| !copies.contains(id));
-                done.selection.extend(plan.done.selection);
-                done.notices.extend(plan.done.notices);
-            }
-            Err(e) => done
-                .notices
-                .push(tr_f("The copies are not grouped. {why}", &[("why", &e)])),
-        }
-    }
+    lost_notice(before, &mut w, &lost, &mut done.notices);
     Ok(Plan { data: w, done })
 }
 
@@ -167,7 +152,7 @@ pub fn unlink(doc: &mut Document, sel: &Selection) -> Answer {
             ..Done::default()
         };
         let lost = only_regrouped(d, &mut data, &was, memo)?;
-        lost_notice(&lost, &mut done.notices);
+        lost_notice(d, &mut data, &lost, &mut done.notices);
         Ok(Plan { data, done })
     })
 }
@@ -183,8 +168,8 @@ fn unlinked(d: &ProjectData, scope: Scope, sel: &Selection) -> (ProjectData, Was
         let held = crate::nesting::reachable_from(&w, [top.part]);
         let (of, new) = copy_definitions(&mut w, &shared);
         for (new, old) in new {
-            let old = was.get(&old).map_or(old, |w: &(ObjectId, _)| w.0);
-            was.insert(new, (old, None));
+            let old = was.get(&old).map_or(old, |w| w.id);
+            was.insert(new, Origin::of(old));
         }
         let own = |p: &ObjectId| held.contains(p) && !shared.contains(p);
         for p in w.parts.iter_mut().filter(|p| own(&p.id)) {

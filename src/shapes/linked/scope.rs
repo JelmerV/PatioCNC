@@ -659,9 +659,6 @@ fn check_scope(d: &ProjectData, frame: &Frame) -> Result<(), String> {
     if let Some(g) = d.groups.iter().find(|g| {
         invalid.contains(&g.id) && members(d, g.id).any(|l| d.ops.iter().any(|op| d.op_cuts(op, l)))
     }) {
-        if g.linked.as_ref().is_some_and(super::old::placeless) {
-            return Err(tr_f("The plug of linked inlay {name} was placed by an older version and its settings do not give that place. Switch 'Cut from a separate piece' on or off in its plug operation: that places the plug again.", &[("name", &g.name)]));
-        }
         return Err(tr_f("Linked feature {name} has invalid or outdated geometry. Edit its sources or settings before generating.", &[("name", &g.name)]));
     }
     Ok(())

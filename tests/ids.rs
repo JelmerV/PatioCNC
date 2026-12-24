@@ -100,9 +100,8 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                     l.id = ids::fresh(&mut d);
                     d.loops.push(l);
                 }
-                // Duplicate a random subset of shapes with GroupCopies + fresh ids + tab copy
+                // Duplicate a random subset of shapes as loose copies with fresh ids + tab copy
                 3 if !d.loops.is_empty() => {
-                    let mut gc = shapes::GroupCopies::new(&d.loops);
                     let k = 1 + r.below(d.loops.len().min(3));
                     let mut src_ids = Vec::new();
                     for _ in 0..k {
@@ -117,7 +116,7 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                         .map(|i| {
                             let orig = d.loops[i].id;
                             let mut cp = d.loops[i].clone();
-                            gc.apply(&mut cp);
+                            shapes::as_copy(&mut cp);
                             shapes::translate(&mut cp, 4.0, 4.0);
                             (orig, cp)
                         })

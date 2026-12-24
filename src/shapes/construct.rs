@@ -308,7 +308,7 @@ pub fn seed_tools() -> Vec<Tool> {
 pub fn blank_project() -> ProjectFile {
     ProjectFile {
         app: "patio-cnc".into(),
-        v: crate::model::native::PLAIN_VERSION,
+        v: crate::persistence::CURRENT_VERSION,
         name: "Untitled".into(),
         data: ProjectData {
             stock: Stock {

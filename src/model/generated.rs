@@ -1,7 +1,7 @@
 //! The saved record of a generated set (Ext 5g, [generators plan](../../docs/plans/generators.md#persisted-contract)): what
 //! it takes to make the set again with the settings it was made with. It sits on the shape group of the set
-//! (`ShapeGroup::generated`), is optional and skipped when absent, so a project without generated sets saves as before; an
-//! older version ignores it and keeps the shapes as ordinary shapes.
+//! (`ShapeGroup::generated`), is optional and skipped when absent, and a set without one is ordinary
+//! shapes.
 //!
 //! Records: a Box tool box (`Box`, Ext 5h), a relief made from shapes (`ReliefShapes`, Ext 5j) and a set whose joints were
 //! fitted to the stock (`FitJoints`, fit-joints plan J4; its format is in `fit`).
@@ -10,9 +10,8 @@
 //! (a plate deleted, a source gone, the shapes copied without their group) is dropped by [`repair`], never pointed at another
 //! shape: the set is then detached and its shapes stay as they are.
 //!
-//! A field added to a record raises that kind's version. An older build drops a record of a later version (the set is
-//! detached), but it keeps one of a version it knows and writes it back without the keys it does not know: a field added
-//! under the same version would be lost there without a word, and the set made again without it.
+//! A field added to a record raises that kind's version: a build that does not know it drops the record (the set is detached), and
+//! does not make the set again without the field.
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -108,7 +107,7 @@ pub struct ReliefRecord {
     #[serde(default)]
     pub margin: f64,
     /// A fingerprint of the inputs the relief was built from, to tell when it is out of date. Written as 16 hex digits (a
-    /// reader that takes JSON numbers for doubles would change a 64-bit number); the number earlier builds wrote still reads.
+    /// reader that takes JSON numbers for doubles would change a 64-bit number).
     #[serde(default, with = "hex64")]
     pub inputs: u64,
 }
@@ -145,7 +144,7 @@ impl Generated {
         }
     }
 
-    /// The latest version of the record's kind this build reads.
+    /// The version of the record's kind this build reads and writes.
     fn known(&self) -> u32 {
         match self {
             Generated::Box(_) | Generated::ReliefShapes(_) => V1,
@@ -216,14 +215,14 @@ impl Generated {
     }
 }
 
-/// Reads a record leniently: one of a kind or a version this build does not know (written by a later version) is dropped,
+/// Reads a record leniently: one of a kind or a version this build does not know is dropped,
 /// so the file still loads and the set is detached, never misread.
 pub(crate) fn lenient<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<Option<Generated>, D::Error> {
     let v = Option::<serde_json::Value>::deserialize(d)?;
     Ok(v.and_then(|v| serde_json::from_value::<Generated>(v).ok())
-        .filter(|g| g.version() <= g.known()))
+        .filter(|g| g.version() == g.known()))
 }
 
 /// Drops the records that no longer hold in their scope (the drawing, or a Part), the outside cut of a box when that

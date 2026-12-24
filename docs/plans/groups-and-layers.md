@@ -51,7 +51,7 @@ This plan unifies Groups, Parts and vector imports into **one multi-level nested
 1. #226 (native curves) and #275 (this revision) are in `main` (`01a5ea8`): done.
 2. The maintainer authorized GL1–GL6 on 22 December 2026: target `sprint/groups-and-layers`, task branches `sprint-groups-and-layers/<task>`, fresh read-only subagent reviews posted by the coordinator (one shared GitHub login, no branch protection, both accepted), three correction cycles per task. A task may be split into several PRs. Only the maintainer merges to `main`.
 
-GL3 to GL5 reach `main` together: between GL3 and GL5 old groups already load as Parts while the GUI and the tools do not support that yet.
+GL3 to GL5 reach `main` together: between GL3 and GL5 `Ctrl+G` and PutiaCNC projects already give the new groups, while most of the window and the tools do not support them yet.
 
 ## Active branches, PR overlap and existing owners
 
@@ -92,13 +92,13 @@ Placements are composed in f64 from the outside in, and `parts::shape_world` rou
 
 Expanded ids: a shape directly in a top-level instance keeps the id it always had; deeper, the instance id in the formula is replaced by a key of the path of instances. `ShapeRef.instance` is the top-level instance, `ShapeRef.within` the innermost.
 
-**Cutting order (G14).** `ProjectData.cut_order`, omitted when empty, is a list of ids: a loose shape is a mark, and the grouped shapes and instances named after it are cut after it; `0` marks where array copies are cut. Unnamed things, and linked and array copies, keep the default order. Full rules: `src/cut_order.rs`. Commands that group, nest, reparent or ungroup call `explicit` before and `record` after.
+**Cutting order (G14).** `ProjectData.cut_order`, omitted when empty, is a list of ids: a loose shape is a mark, and the grouped shapes and instances named after it are cut after it; `0` marks where array copies are cut. Unnamed things, and linked and array copies, come where the default order has them; without the key everything is in the default order. With it, the shapes *within* a linked or array copy are cut in the order of the oldest placement of the group, the one the key names shapes by (changed in GL3c, so that Group in the group editor keeps the order of every placement; not where the list of shapes in the group has another order than the one they are cut in: Done then follows the editor). A copy made later comes last. Deleting, ungrouping, breaking up or unlinking the oldest placement writes the key again, so the others keep their place and order; so does every other step that removes something the key names (`cut_order::keep_rest`, run with the reference repairs of a step). One limit: *Make unique* leaves the groups in the group linked, so where the shapes of such a group are cut between others, only the oldest of the two placements can keep that; the command then says so. Full rules: `src/cut_order.rs`; `cut_order::keep` does it for the commands that change the groups.
 
 The order is not enough for an identical program: start points and tabs are measured again on a placed shape, and an error of 1e-14 mm can flip a last digit. `parts::make_part` stores the values that come out exactly (`parts::exact`).
 
 ### 3. Legacy compatibility (`docs/legacy.md`, `src/persistence/`)
 
-Replaced on 23 December 2026 by [G20 to G22](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions): only PutiaCNC projects are converted, by one simple rule, and there is one project format. The exact conversion that GL3b built (`compat(L-PROJ-05)`, compared to the last bit) and `compat(L-PROJ-06)` are removed in GL3c.
+Replaced on 23 December 2026 by [G20 to G22](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions): only PutiaCNC projects are converted, by one simple rule, and there is one project format. The exact conversion that GL3b built (`compat(L-PROJ-05)`, compared to the last bit) and `compat(L-PROJ-06)` were removed in GL3c. `ug` is read for PutiaCNC only, and `Ctrl+G` calls `commands::groups`.
 
 - **Cutting order (G14)** still holds for groups made in this version: `expand` appends instance shapes after the loose ones, and Draw reads project order (measured before #281; only Draw after it, see [open PRs](#active-branches-pr-overlap-and-existing-owners)), so `Ctrl+G` records the shapes' place in the order (contract 2).
   - The key survives deleting, adding and reordering other shapes, is repaired on load (unknown and duplicate ids dropped) and takes part in undo, change detection and memory accounting.
@@ -155,7 +155,7 @@ A selection containing a linked group is refused ("Open the group first: this ch
 |---|---|---|
 | **GL1** | Selection within a closed loop: unified edge-only picking for unselected outlines across loose shapes and Parts/Groups (`pick_shape`, `pick_feature`, `pick_stack`, `select::press`) | #226 |
 | **GL2** | Stop clearing checks on `apply_generated` and render warning/message bars as non-resizing canvas overlays | #226 |
-| **GL3** | `PartDef.children`, transform composition, cycle/depth guards, recursive `expand`, `ids::normalize`, journal footprint, format 4 (G11), `compat(L-PROJ-05)` with the stored cutting order (G14) | GL1 |
+| **GL3** | `PartDef.children`, transform composition, cycle/depth guards, recursive `expand`, `ids::normalize`, journal footprint, the one format (G21), the groups of PutiaCNC (G22) and the stored cutting order (G14) | GL1 |
 | **GL4a** | Unified Group commands (`group`, `ungroup`, `duplicate_independent`, `duplicate_linked`, `unlink`, `add_to_group`, `remove_from_group`, `resize_unlinked`, `fit_to_stock`), recursive picking/boxing, layer-wide selection across nested groups, vector import as named cross-layer group, features with their sources (G13) | GL3 |
 | **GL4b** | Design tools and import offers on unlinked groups through one core adapter (G12) | GL4a |
 | **GL5** | GUI actions/shortcuts (`Ctrl+G`, `Ctrl+Shift+G`, `Ctrl+D`, `Ctrl+Shift+D`, `Ctrl+Shift+U`, `FitToStock`), recursive group-editor stack with breadcrumb, unlinked resize handles, remove `groupask.rs` and vector/text import cards | GL4b |
@@ -164,7 +164,7 @@ A selection containing a linked group is refused ("Open the group first: this ch
 ## Rollback risks
 
 - **GL1 & GL2:** Self-contained behaviour fixes with zero file-format impact; reverting restores previous picking/bar layout cleanly.
-- **GL3 (format 4):** Once saved files carry `v = 4` and `PartDef.children`, reverting GL3 makes the build refuse those files (safe fail-closed, no silent corruption).
+- **GL3 (format 5):** Once saved files carry `v = 5` and `PartDef.children`, reverting GL3 makes the build refuse those files (safe fail-closed, no silent corruption).
 - **GL4–GL6:** Built on GL3's format; reverting GL5 or GL6 leaves saved projects readable and valid in core.
 
 ---
@@ -185,9 +185,9 @@ Merged into the sprint branch; the PR holds the contract and evidence.
 
 ### GL3: Nested group model, recursive expansion and import migration
 
-Extend `PartDef` with `children: Vec<PartInstance>`, enforce DAG/depth invariants, make expansion and ID/reference normalization recursive, add project format 4 for nested groups, and add `compat(L-PROJ-05)` for legacy `ug` groups and bare import `ShapeGroup`s.
+Extend `PartDef` with `children: Vec<PartInstance>`, enforce DAG/depth invariants, make expansion and ID/reference normalization recursive, give the project one format, and make the groups of PutiaCNC projects groups.
 
-Split in two PRs: **GL3a** is everything but `compat(L-PROJ-05)`; **GL3b** adds that rule, and **GL3c** replaces it ([contract 3](#3-legacy-compatibility-docslegacymd-srcpersistence)).
+Three PRs: **GL3a** is the model, **GL3b** converted the groups of every older version exactly, and **GL3c** replaced that by G20 to G22, where the contract below says otherwise ([contract 3](#3-legacy-compatibility-docslegacymd-srcpersistence)).
 
 ```text
 Target:      sprint/groups-and-layers

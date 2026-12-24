@@ -706,57 +706,42 @@ impl App {
         self.command(r);
     }
 
-    /// Everything that is selected together with the shape with id `i`: all the letters of a placed text, and all the shapes of a group
-    /// made with Edit > Group (and so on, when a text is part of a group or a group holds a text). Just `i` for any other shape.
+    /// Everything that is selected together with the shape with id `i`: all the letters of a placed text. Just `i` for any other shape.
     pub fn text_siblings(&self, id: ObjectId) -> Vec<ObjectId> {
         self.doc.text_siblings(id)
     }
 
-    /// Edit > Group: the selected shapes (a placed text counts as one) become one group.
-    /// When the selection spans multiple layers, opens the destination-layer prompt rather than silently moving shapes.
+    /// Edit > Group: the selected shapes and groups become one group. They keep their layers.
     pub fn group_selection(&mut self) {
-        if !patiocnc_core::selection::can_group(self.doc.data(), self.doc.selection()) {
-            return;
-        }
         let sel = self.doc.selection().clone();
-        let layers = patiocnc_core::selection::group_layers(self.doc.data(), &sel);
-        if layers.len() > 1 {
-            let active = self.doc.data().active_layer;
-            let target = if layers.contains(&active) {
-                active
-            } else {
-                layers
-                    .first()
-                    .copied()
-                    .unwrap_or(patiocnc_core::ids::LayerId::FIRST)
-            };
-            self.ui.group_ask = Some(crate::groupask::GroupAsk {
-                shapes: sel,
-                target,
-            });
-            return;
-        }
-        let r = patiocnc_core::commands::generate::group(&mut self.doc, &sel);
-        self.command(r);
+        let r = patiocnc_core::commands::groups::group(&mut self.doc, &sel);
+        self.group_command(r);
     }
 
-    /// Edit > Ungroup: the groups in the selection fall apart; the shapes stay selected.
+    /// Edit > Ungroup: the selected groups fall apart; what was in them is selected.
     pub fn ungroup_selection(&mut self) {
-        if !self.sel_in_group() {
-            return;
-        }
         let sel = self.doc.selection().clone();
-        let r = patiocnc_core::commands::generate::ungroup(&mut self.doc, &sel);
-        self.command(r);
+        let r = patiocnc_core::commands::groups::ungroup(&mut self.doc, &sel);
+        self.group_command(r);
     }
 
-    /// The selection is exactly one group already, so grouping it again would change nothing.
-    pub fn group_is_whole_selection(&self) -> bool {
-        patiocnc_core::selection::is_whole_group(self.doc.data(), self.doc.selection())
-    }
-
-    pub fn sel_in_group(&self) -> bool {
-        patiocnc_core::selection::in_group(self.doc.data(), self.doc.selection())
+    /// The reactions to a group command: what the user has to know about it, or why it did nothing.
+    fn group_command(&mut self, r: patiocnc_core::commands::groups::Answer) {
+        use crate::app::Level;
+        use patiocnc_core::commands::groups::Refused;
+        match r {
+            Ok(o) => {
+                if let Some(done) = self.command(Ok(o)) {
+                    if !done.notices.is_empty() {
+                        self.say(Level::Info, done.notices.join(" "));
+                    }
+                }
+            }
+            Err(Refused::Why(why)) => self.say(Level::Warning, why),
+            Err(Refused::Edit(e)) => {
+                self.command::<()>(Err(e));
+            }
+        }
     }
 
     pub fn expand_text_selection(&mut self) {

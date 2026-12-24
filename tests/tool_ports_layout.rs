@@ -3,7 +3,7 @@
 //! the preview equals the commit, and what the windows said is now the plan's notes.
 use patiocnc_core::commands::generate::{add_box, finger_joints};
 use patiocnc_core::commands::modify::{nest as nest_command, Placement};
-use patiocnc_core::commands::tools::commit;
+use patiocnc_core::commands::{parts, tools::commit};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{ObjectId, OperationId};
@@ -388,12 +388,16 @@ fn nest_uses_a_hole_that_the_outside_profile_of_the_part_cuts() {
     ] {
         let mut f = plates(100.0, 60.0, &rects);
         for (l, op) in f.data.loops.iter_mut().zip(ops) {
-            l.ug = Some(1);
             l.ops = OperationId::from_wire(op).into_iter().collect();
         }
-        let mut d = document(f, &[1, 2, 3]);
+        let mut d = document(f, &[]);
+        let plate = [1, 2].map(ObjectId::from_wire).into();
+        let plate = parts::make_part(&mut d, &plate).unwrap().value.unwrap();
+        d.set_selection([plate, ObjectId::from_wire(3)].into());
         run(&mut d, &nest::NEST, &values(&nest::NEST, &[]));
-        let (hole, small) = (boxes_of(&d)[1].1, boxes_of(&d)[2].1);
+        let placed = patiocnc_core::parts::placed_shapes(d.data(), |_| true);
+        let hole = placed.iter().find(|(_, l)| l.id.get() == 2).unwrap();
+        let (hole, small) = (shapes::bbox(&hole.1).unwrap(), boxes_of(&d)[0].1);
         let inside = small[0] >= hole[0] + 6.0 - 1e-6
             && small[1] >= hole[1] + 6.0 - 1e-6
             && small[2] <= hole[2] - 6.0 + 1e-6

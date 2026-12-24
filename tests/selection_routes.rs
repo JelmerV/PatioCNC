@@ -1,7 +1,7 @@
 //! Every way a selection reaches the project through a command of the core: none changes, copies or deletes the loose shapes of a selection
 //! and leaves a placed group, or a shape of one, behind without saying so. A new command that takes a selection fails
 //! `every_command_that_takes_a_selection_is_listed` until it is put in the list here, with what it does about groups.
-use patiocnc_core::commands::{self, arrays, curves, fit_joints, generate, groups, modify, regen};
+use patiocnc_core::commands::{self, arrays, curves, fit_joints, groups, modify, regen};
 use patiocnc_core::document::Document;
 use patiocnc_core::ids::{LayerId, ObjectId};
 use patiocnc_core::model::*;
@@ -68,12 +68,6 @@ const COMMANDS: &[(&str, Does)] = &[
     ),
     ("drawing::detach", Other("the delete question gives it the loose shapes, and lists the groups beside them without a Detach button")),
     (
-        "drawing::group_on_layer",
-        All(|d, s| {
-            commands::drawing::group_on_layer(d, s, LayerId::FIRST).unwrap();
-        }),
-    ),
-    (
         "fit_joints::fit_selection",
         All(|d, s| {
             let p = fit_joints::carried_overrides(d.data(), s);
@@ -84,13 +78,6 @@ const COMMANDS: &[(&str, Does)] = &[
     ("fit_joints::carried_overrides", Other("reads")),
     ("fit_joints::selected_fit_set", Other("reads: a set is selected only when nothing else is")),
     ("fit_joints::selected_fit_values", Other("reads")),
-    (
-        "generate::group",
-        All(|d, s| {
-            generate::group(d, s).unwrap();
-        }),
-    ),
-    ("generate::ungroup", Other("ends groups of loose shapes; a placed part is not one")),
     ("groups::copies::array", All(|d, s| { let _ = groups::array(d, s, grid()); })),
     ("groups::copies::duplicate_independent", All(|d, s| { let _ = groups::duplicate_independent(d, s, [90.0, 0.0]); })),
     ("groups::copies::duplicate_linked", Other("one placed group, refused with anything beside it: run below")),
@@ -517,15 +504,33 @@ fn the_group_commands_refuse_what_they_would_leave_behind() {
     }
 }
 
-/// With a part in the selection the greyed-out Group entry speaks of the part, also when all the loose shapes are one group.
+/// Join paths joins loose open paths only: with a group or a shape of one in the selection it changes nothing and says why. A joined path
+/// is cut where its first one was, and what was grouped between the two keeps its place.
 #[test]
-fn group_says_that_a_part_is_in_the_way() {
-    let (d, lone, _, top) = drawing(false);
+fn join_paths_changes_no_group_and_moves_none() {
+    let line = |x: f64| shapes::new_poly(&[[x, 0.0], [x + 10.0, 5.0]], false, None).unwrap();
+    let mut d = shapes::blank_project().data;
+    d.loops = vec![line(0.0), line(50.0), line(100.0), line(50.0), line(200.0)];
+    // the second and fourth meet
+    d.loops[3].pts = vec![60_000, 5_000, 70_000, 0];
+    patiocnc_core::ids::normalize(&mut d);
+    let id: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
     let mut doc = document(&d);
-    let mut sel: Selection = lone.into_iter().collect();
-    generate::group(&mut doc, &sel).unwrap();
-    let why = |sel: &Selection| why::group(doc.data(), sel).unwrap();
-    assert!(why(&sel).contains("already one group"));
-    sel.insert(top);
-    assert!(why(&sel).contains("a part cannot be"));
+    let grouped = groups::group(&mut doc, &[id[0], id[2]].into()).unwrap();
+    let top = *grouped.value.selection.iter().next().unwrap();
+    let at = |doc: &Document| -> Vec<i64> {
+        let e = patiocnc_core::expand::cutting(doc.data());
+        e.loops.iter().map(|l| l.pts[0] / 1000).collect()
+    };
+    assert_eq!(at(&doc), [0, 50, 100, 60, 200]);
+    for other in [top, id[2]] {
+        let before = doc.data().clone();
+        doc.set_selection([id[1], id[3], other].into());
+        let r = commands::join::join_paths(&mut doc);
+        assert!(matches!(r, Err(commands::join::JoinError::Refused(_))));
+        assert_eq!(*doc.data(), before);
+    }
+    doc.set_selection([id[1], id[3]].into());
+    commands::join::join_paths(&mut doc).unwrap();
+    assert_eq!(at(&doc), [0, 50, 100, 200]);
 }

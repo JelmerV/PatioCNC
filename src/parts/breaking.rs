@@ -1,5 +1,6 @@
 //! Break into shapes: what a group holds goes back on the drawing, where it was, and goes on following what it followed.
 use super::{cleanup_orphans, instance, live, renumber, shape_world, to_world};
+use crate::cut_order::{Origin, Was};
 use crate::i18n::n_;
 use crate::ids::ObjectId;
 use crate::model::{LoopData, PartDef, PartInstance, ProjectData, ShapeGroup};
@@ -144,19 +145,23 @@ pub(crate) fn break_apart(
         skip: false,
         ..top.clone()
     };
-    let order = crate::cut_order::Breaking::before(d, id);
+    let before = (!d.cut_order.is_empty()).then(|| d.clone());
     let levels: Vec<(PartInstance, PartDef, Option<usize>)> = Defs::new(d)
         .levels(&top)
         .into_iter()
         .map(|l| (l.place.into_owned(), l.part.clone(), l.parent))
         .collect();
-    let mut made: HashMap<(usize, usize), ObjectId> = HashMap::new();
+    let mut was = Was::new();
     let mut out = Vec::new();
     let mut lost = Vec::new();
     // for each level inside a group that is kept, that group's new instance
     let mut kept: Vec<Option<ObjectId>> = Vec::with_capacity(levels.len());
     for (k, (inst, part, parent)) in levels.iter().enumerate() {
         let mut keep = parent.and_then(|p| kept[p]);
+        // the instances this level is in, itself first
+        let around: Vec<ObjectId> = std::iter::successors(Some(k), |&k| levels[k].2)
+            .map(|k| levels[k].0.id)
+            .collect();
         if keep.is_none() && inst.skip {
             d.instances.push(PartInstance {
                 id: ObjectId::NONE,
@@ -168,21 +173,32 @@ pub(crate) fn break_apart(
                 i.id = n;
             }
             keep = Some(n);
+            let origin = Origin {
+                out_of: around[1..].to_vec(),
+                ..Origin::of(inst.id)
+            };
+            was.insert(n, origin);
         }
         kept.push(keep);
-        if let Some(n) = keep {
-            made.extend((0..part.loops.len()).map(|i| ((k, i), n)));
+        if keep.is_some() {
             continue;
         }
         let new = break_level(d, (inst, top.arr), part, stale, &mut lost);
-        made.extend(new.iter().enumerate().map(|(i, n)| ((k, i), *n)));
+        // by their place: a plug comes out in the order its feature draws it
+        was.extend(new.iter().zip(&part.loops).map(|(n, l)| {
+            let origin = Origin {
+                out_of: around.clone(),
+                ..Origin::of(l.id)
+            };
+            (*n, origin)
+        }));
         out.extend(new);
     }
     d.instances.retain(|i| i.id != id);
     cleanup_orphans(d);
     crate::arrays::prune(d);
-    if let Some(order) = order {
-        order.apply(d, &made);
+    if let Some(before) = before {
+        crate::cut_order::keep(&before, d, &was, None);
     }
     (out, lost)
 }
@@ -320,13 +336,12 @@ fn break_level(
     }
     let first = d.groups.len() - part.groups.len();
     set_along(&mut d.groups[first..], part, &placed);
-    let mut gc = shapes::GroupCopies::new(&d.loops);
     let mut map: HashMap<ObjectId, ObjectId> = HashMap::new();
     let mut out = Vec::with_capacity(part.loops.len());
     for mut l in placed {
         // a plug's shapes can be in another order than in the Part
         let own = l.id;
-        gc.apply(&mut l);
+        shapes::as_copy(&mut l);
         l.arr = arr;
         l.grp = l.grp.and_then(|g| gmap.get(&g).copied());
         l.hide |= inst.hide;

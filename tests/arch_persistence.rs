@@ -9,6 +9,8 @@
 //! submodules: `old_air_cut` (G1), `gaps` (G4, G5, G8, G11-G13). `report` pins the load report of slice 8.1, `compat` the text
 //! probe of slice 8.2. G6, G7, G9 and G10 need the app: `gui/src/app/tests/persistence.rs`.
 mod compat;
+mod damaged;
+mod format;
 mod gaps;
 mod normalize;
 mod old_air_cut;
@@ -55,6 +57,11 @@ fn project_files() -> Vec<PathBuf> {
         out.extend(v);
     }
     out
+}
+
+/// Makes a saved project say that PutiaCNC wrote it: only those files are read with the `compat` rules.
+fn from_putia(v: &mut Value) {
+    (v["app"], v["v"]) = (json!("putia-cnc"), json!(2));
 }
 
 fn value(s: &str) -> Value {
@@ -191,11 +198,8 @@ fn unknown_keys_load_and_are_dropped_on_save() {
         &std::fs::read_to_string(root().join("tests/data/two_ops_toolchange.project.json"))
             .unwrap(),
     );
-    // `exported` is in many checked-in files but is not a field of `ProjectFile`
-    assert!(
-        v.get("exported").is_some(),
-        "the fixture carries the `exported` key"
-    );
+    // files of older versions carry `exported`, which is not a field of `ProjectFile`
+    v["exported"] = json!("2026-07-01T00:00:00Z");
     v["future_top"] = json!(1);
     v["data"]["future_data"] = json!({"x": 1});
     v["data"]["ops"][0]["future_op"] = json!(true);
@@ -273,9 +277,9 @@ fn a_file_of_another_app_or_without_data_is_refused() {
 
 #[test]
 fn a_minimal_file_loads_with_defaults() {
-    let text = r#"{"app":"patio-cnc","data":{"stock":{"w":100,"h":50,"t":6}}}"#;
+    let text = r#"{"app":"patio-cnc","v":5,"data":{"stock":{"w":100,"h":50,"t":6}}}"#;
     let f = load_project(text).unwrap();
-    assert_eq!((f.v, f.name.as_str()), (0, ""));
+    assert_eq!((f.v, f.name.as_str()), (5, ""));
     let d = &f.data;
     assert_eq!((d.stock.w, d.stock.h, d.stock.t), (100.0, 50.0, 6.0));
     assert_eq!(
@@ -306,7 +310,7 @@ fn a_minimal_file_loads_with_defaults() {
 #[test]
 fn operation_id_wire_forms_of_a_shape() {
     let base = value(&save_project(&shapes::blank_project()).unwrap());
-    let with_loop = |op: Value, key: &str| {
+    let with_loop = |op: Value| {
         let mut v = base.clone();
         let p = shapes::default_op_params("t");
         v["data"]["ops"] = json!([
@@ -315,7 +319,7 @@ fn operation_id_wire_forms_of_a_shape() {
             {"id": 3, "p": serde_json::to_value(&p).unwrap()}
         ]);
         v["data"]["loops"] = json!([{"id": 1, "c": 1, "pts": [0, 0, 1000, 0, 1000, 1000]}]);
-        v["data"]["loops"][0][key] = op;
+        v["data"]["loops"][0]["op"] = op;
         load_project(&v.to_string()).unwrap()
     };
     let ops = |f: &ProjectFile| {
@@ -326,14 +330,13 @@ fn operation_id_wire_forms_of_a_shape() {
             .collect::<Vec<_>>()
     };
     let wire = |f: &ProjectFile| value(&save_project(f).unwrap())["data"]["loops"][0].clone();
-    // read: a scalar, 0 = none, an array (zeros dropped, sorted, deduplicated) and the `ops` alias
-    assert_eq!(ops(&with_loop(json!(0), "op")), Vec::<i64>::new());
-    assert_eq!(ops(&with_loop(json!(2), "op")), vec![2]);
-    assert_eq!(ops(&with_loop(json!([3, 0, 1, 3]), "op")), vec![1, 3]);
-    assert_eq!(ops(&with_loop(json!([]), "op")), Vec::<i64>::new());
-    assert_eq!(ops(&with_loop(json!([2]), "ops")), vec![2]);
+    // read: a scalar, 0 = none, an array (zeros dropped, sorted, deduplicated)
+    assert_eq!(ops(&with_loop(json!(0))), Vec::<i64>::new());
+    assert_eq!(ops(&with_loop(json!(2))), vec![2]);
+    assert_eq!(ops(&with_loop(json!([3, 0, 1, 3]))), vec![1, 3]);
+    assert_eq!(ops(&with_loop(json!([]))), Vec::<i64>::new());
     // write: always under `op`, none as 0, one as a number, several as an array
-    let none = wire(&with_loop(json!([]), "op"));
+    let none = wire(&with_loop(json!([])));
     assert_eq!(
         none["op"],
         json!(0),
@@ -341,20 +344,20 @@ fn operation_id_wire_forms_of_a_shape() {
     );
     assert!(none.get("ops").is_none());
     assert_eq!(
-        wire(&with_loop(json!([2]), "op"))["op"],
+        wire(&with_loop(json!([2])))["op"],
         json!(2),
         "a one-element array is written as a number"
     );
-    assert_eq!(wire(&with_loop(json!([3, 1]), "op"))["op"], json!([1, 3]));
+    assert_eq!(wire(&with_loop(json!([3, 1])))["op"], json!([1, 3]));
     assert_eq!(
-        wire(&with_loop(json!([2]), "ops"))["op"],
+        wire(&with_loop(json!([2])))["op"],
         json!(2),
         "the alias is written back as `op`"
     );
     // a reference to an operation that does not exist is dropped on load (`shapes::repair_refs`)
-    assert_eq!(ops(&with_loop(json!([2, 9]), "op")), vec![2]);
+    assert_eq!(ops(&with_loop(json!([2, 9]))), vec![2]);
     // a negative id that names no operation goes too
-    assert_eq!(ops(&with_loop(json!(-1), "op")), Vec::<i64>::new());
+    assert_eq!(ops(&with_loop(json!(-1))), Vec::<i64>::new());
 }
 
 #[test]
@@ -522,6 +525,7 @@ fn project_wide_air_cut_moves_onto_every_operation_on_load() {
         &std::fs::read_to_string(root().join("tests/data/two_ops_toolchange.project.json"))
             .unwrap(),
     );
+    from_putia(&mut v);
     v["data"]["job"]["air"] = json!(true);
     let f = load_project(&v.to_string()).unwrap();
     assert!(
@@ -545,6 +549,7 @@ fn a_job_dialect_without_a_machine_gets_a_machine_copy_without_a_post() {
             &std::fs::read_to_string(root().join("tests/data/two_ops_toolchange.project.json"))
                 .unwrap(),
         );
+        from_putia(&mut v);
         v["data"].as_object_mut().unwrap().remove("machine");
         v["data"]["job"][key] = json!(if key == "post" {
             json!("grbl")

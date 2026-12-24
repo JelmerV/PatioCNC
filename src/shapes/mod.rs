@@ -30,11 +30,11 @@ pub use edit::{
 pub use linked_offset::{LinkedOffset, LinkedOffsetError, OffsetSide};
 pub use offset::{offset_loop, offset_loop_with_join};
 pub use ops::{
-    add_inlay, add_operation, assign_to_op, auto_tab_points, auto_tabs, copy_text_group,
+    add_inlay, add_operation, as_copy, assign_to_op, auto_tab_points, auto_tabs, copy_text_group,
     default_op_params, delete_shapes, edit_operation_shapes, link_new_operation, new_op_params,
     photo_tool, remove_operation, reorder_operation, reorder_target, repair_refs,
     retain_operation_geometry, tab_anchor, tab_positions, tab_resolve, tabs_copy, tabs_drop,
-    tool_missing, with_fresh_ids, GroupCopies, Membership,
+    tool_missing, with_fresh_ids, Membership,
 };
 pub use plug::put_plug_on_piece;
 pub(crate) use query::within_reach;
@@ -71,7 +71,6 @@ pub(super) fn loop_from(
         el: None,
         pt: None,
         grp: None,
-        ug: None,
         lay: None,
         fj: None,
         pts: pts.iter().flat_map(|p| [to_i(p[0]), to_i(p[1])]).collect(),

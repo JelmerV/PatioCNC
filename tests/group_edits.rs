@@ -299,12 +299,21 @@ fn one_of_the_groups_in_a_live_array_is_taken_apart() {
         });
         let before = cuts(d.data());
         assert_eq!(before.len(), if skip { 8 } else { 12 });
+        let places = |d: &ProjectData| -> Vec<_> {
+            let e = patiocnc_core::expand::cutting(d);
+            e.loops.iter().map(patiocnc_core::shapes::bbox).collect()
+        };
+        let order = places(d.data());
         commands::break_into_shapes(&mut d, &one(a)).unwrap();
         assert!(cuts(d.data()) == before);
-        // with an original that is not cut the order would change, so its copies are groups of their own, and that is said
+        // with an original that is not cut its copies are groups of their own
         assert_eq!(d.data().arrays.is_empty(), skip);
         assert_eq!(d.data().instances.len(), if skip { 4 } else { 1 });
-        assert_eq!(d.take_follow_note().is_some(), skip);
+        // what is broken up comes before the copies of the loose shape: that is said, and so is the end of the array
+        let note = d.take_follow_note().unwrap_or_default();
+        assert_eq!(note.contains("The live array is flattened"), skip);
+        assert_eq!(note.contains("another order"), places(d.data()) != order);
+        assert!(skip || places(d.data()) != order);
     }
 }
 
@@ -444,6 +453,66 @@ fn a_group_made_in_the_part_editor_is_a_group_in_the_group() {
     }
 }
 
+/// Edit > Group on the shapes at `positions`.
+fn grouped(doc: &mut Document, positions: &[usize]) {
+    let sel = positions.iter().map(|&k| doc.data().loops[k].id).collect();
+    patiocnc_core::commands::groups::group(doc, &sel).unwrap();
+}
+
+/// Group in the editor leaves the cutting order of every placement as it was, whichever of them was opened: loose shapes cut between
+/// those of the first one, copies on the drawing and one inside another group included.
+#[test]
+fn a_group_made_in_the_part_editor_keeps_the_order_of_every_placement() {
+    let sets: [&[usize]; 5] = [&[0, 1], &[0, 2], &[1, 2], &[0, 1, 2], &[2, 1]];
+    for (between, held) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut d = doc(with_tabs(plates(&[
+            [20.0, 20.0],
+            [80.0, 20.0],
+            [140.0, 20.0],
+            [200.0, 20.0],
+        ])));
+        let g = group(&mut d, if between { &[0, 2, 3] } else { &[0, 1, 2] });
+        let mut opened = vec![g];
+        for y in [60.0, 120.0] {
+            opened.push(edit(&mut d, |d| {
+                parts::duplicate_instance(d, g, 0.0, y).unwrap()
+            }));
+        }
+        if held {
+            // the first one is in another group with the loose shape
+            let loose = d.data().loops[0].id;
+            patiocnc_core::commands::groups::group(&mut d, &[g, loose].into()).unwrap();
+            opened.remove(0);
+        }
+        let before = d.data().clone();
+        let was = sequence(&before);
+        assert_eq!(was.len(), 10);
+        for at in &opened {
+            for set in sets {
+                let what = format!("{between} {held} {at:?} {set:?}");
+                let mut d = doc(before.clone());
+                in_editor(&mut d, *at, |s| {
+                    grouped(s, set);
+                });
+                assert!(sequence(d.data()) == was, "{what}");
+                assert_eq!(tabs(d.data()), 20, "{what}");
+                // and opened again, on another one
+                in_editor(&mut d, opened[0], |s| {
+                    if s.data().loops.len() > 1 {
+                        grouped(s, &[1, 0]);
+                    } else {
+                        edit(s, |d| d.notes = "again".into());
+                    }
+                });
+                assert!(sequence(d.data()) == was, "{what}, again");
+                let text = save_project(d.file()).unwrap();
+                let again = load_project_with_report(&text).unwrap().0;
+                assert!(sequence(&again.data) == was, "{what}, opened again");
+            }
+        }
+    }
+}
+
 /// Turned by any angle, what goes into a group there stays in its place but for a rounding, in every copy.
 #[test]
 fn a_group_made_in_a_turned_part_moves_nothing() {
@@ -471,14 +540,10 @@ fn a_group_made_in_a_turned_part_moves_nothing() {
             let near = |(p, q): (&i64, &i64)| p.abs_diff(*q) <= 2;
             (a.pts.len(), &a.ops) == (b.pts.len(), &b.ops) && a.pts.iter().zip(&b.pts).all(near)
         };
-        // the loose shape and the group are cut in the order they were, its copy has the shapes of its groups last
-        for (a, b) in before.iter().zip(&after).take(4) {
+        // in the order they were
+        for (a, b) in before.iter().zip(&after) {
             assert!(same(a, b), "{k}");
         }
-        assert!(
-            before.iter().all(|a| after.iter().any(|b| same(a, b))),
-            "{k}"
-        );
     }
 }
 
@@ -598,9 +663,7 @@ fn deleting_the_first_copy_leaves_the_other_one_cuttable() {
             let was = cuts(d.data());
             let mine: Vec<_> = was[was.len() / 2..].to_vec();
             d.take_follow_note();
-            edit(&mut d, |d| {
-                parts::delete_instances(d, &one(first));
-            });
+            patiocnc_core::commands::delete_selection(&mut d, &one(first)).unwrap();
             let what = format!("{k} {j}");
             assert_eq!(d.data().instances[0].id, second);
             assert!(cuts(d.data()) == mine, "{what}");

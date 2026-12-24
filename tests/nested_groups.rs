@@ -1,5 +1,5 @@
 //! Groups inside groups (G11): one placement rule for cutting, drawing, picking and breaking up; what the instances say holds for
-//! everything in them; files are written in format 4 and hostile ones are refused or repaired, never followed for ever.
+//! everything in them; hostile files are refused or repaired, never followed for ever.
 use patiocnc_core::commands::{self, scripted};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
@@ -13,7 +13,7 @@ use patiocnc_core::{
     expand, generate, load_project, load_project_with_report, parts, pick, project_for_save,
     save_project, shapes,
 };
-use serde_json::{json, Value};
+use serde_json::Value;
 
 fn id(n: u64) -> ObjectId {
     ObjectId::from_wire(n)
@@ -287,7 +287,7 @@ fn native_curves_stay_curves() {
     }
     let text = save_project(&project_for_save(&f, "x")).unwrap();
     let mut back = load_project(&text).unwrap();
-    assert_eq!((back.v, &back.data.parts), (4, &f.data.parts));
+    assert_eq!(&back.data.parts, &f.data.parts);
     let new = parts::break_into_shapes(&mut back.data, id(2));
     let native = |i: &ObjectId| back.data.loops.iter().any(|l| l.id == *i && l.is_native());
     assert_eq!(new.iter().filter(|i| native(i)).count(), 2);
@@ -303,24 +303,8 @@ fn a_shape_directly_in_an_instance_keeps_its_expanded_id() {
 }
 
 #[test]
-fn only_nested_groups_are_written_in_format_4() {
+fn nested_groups_are_saved_and_plain_projects_have_no_new_key() {
     let mut f = project();
-    f.v = 2;
-    let value =
-        |f: &ProjectFile| -> Value { serde_json::from_str(&save_project(f).unwrap()).unwrap() };
-    assert_eq!(value(&f)["v"], json!(4), "also without `project_for_save`");
-    assert_eq!(project_for_save(&f, "x").v, 4);
-    for version in [0, 1, 2, 3, 5] {
-        let mut v = value(&f);
-        v["v"] = json!(version);
-        let e = load_project(&v.to_string()).unwrap_err();
-        let want = if version < 4 {
-            "groups inside groups"
-        } else {
-            "newer version"
-        };
-        assert!(e.contains(want), "{version}: {e}");
-    }
     let text = save_project(&project_for_save(&f, "x")).unwrap();
     let back = load_project(&text).unwrap();
     assert_eq!(back.data.parts, f.data.parts);
@@ -329,20 +313,15 @@ fn only_nested_groups_are_written_in_format_4() {
         expand::cutting(&back.data).loops,
         expand::cutting(&f.data).loops
     );
-    // without the nested groups the project is a version 2 file again, and has no new key
-    f.v = 4;
     f.data.parts.truncate(1);
     f.data.parts[0].children.clear();
-    let plain = value(&project_for_save(&f, "x"));
-    assert_eq!(plain["v"], json!(2));
+    let plain: Value = serde_json::from_str(&save_project(&f).unwrap()).unwrap();
     assert!(plain["data"].get("cut_order").is_none());
     assert!(plain["data"]["parts"][0].get("children").is_none());
-    assert_eq!(value(&f)["v"], json!(2));
 }
 
 fn load(d: ProjectData) -> Result<(ProjectFile, Vec<Note>), String> {
     let mut f = project();
-    f.v = 4;
     f.data = d;
     load_project_with_report(&serde_json::to_string(&f).unwrap())
 }
@@ -593,7 +572,8 @@ fn random_nested_projects_survive_edits_saving_and_undo() {
                     patiocnc_core::cut_order::record(d, order);
                 }
                 _ => {
-                    parts::delete_instances(d, &one);
+                    let gone = commands::delete_changes(d, &one);
+                    patiocnc_core::document::edit::apply(d, gone).unwrap();
                 }
             })
             .unwrap_or_else(|e| panic!("seed {seed}, {what}: {e}"));

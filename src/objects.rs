@@ -1,7 +1,7 @@
 //! The names of things as the user sees them, and the object list of the left panel.
 //!
 //! A shape can carry a name the user gave it ("Outer edge", "Mounting holes", "Lettering"). The object list shows one row per thing a
-//! click picks as one (a shape, a placed text, a user group; `selection::unit_of`), with its name, what it is and the operations that cut
+//! click picks as one (a shape, a placed text, a group; `selection::unit_of`), with its name, what it is and the operations that cut
 //! it, and filters the rows by words typed in its search box. Hiding and locking a row sets the flags on every shape of it.
 use crate::i18n::{n_, tr, tr_dyn, tr_f};
 use crate::ids::{LayerId, ObjectId, OperationId};
@@ -290,35 +290,6 @@ pub(crate) fn part_names(d: &ProjectData) -> HashSet<&str> {
     d.parts.iter().map(|p| p.name.trim()).collect()
 }
 
-/// The numbers in "Group 1", "Group 2", ... of the user groups among `loops`, by the first shape that is not of a text. A number is
-/// passed over when a Part has that name (`taken`, of [`part_names`]), which one made from a group keeps.
-pub(crate) fn group_numbers(
-    taken: &HashSet<&str>,
-    loops: &[LoopData],
-    groups: &[crate::model::ShapeGroup],
-) -> HashMap<i64, usize> {
-    let mut out = HashMap::new();
-    if loops.iter().all(|l| l.ug.is_none()) {
-        return out;
-    }
-    let texts: HashSet<i64> = (groups.iter().filter(|g| g.text.is_some()))
-        .map(|g| g.id)
-        .collect();
-    let mut n = 0;
-    for l in loops {
-        if let (false, Some(g)) = (l.grp.is_some_and(|g| texts.contains(&g)), l.ug) {
-            out.entry(g).or_insert_with(|| {
-                n += 1;
-                while taken.contains(tr_f("Group {n}", &[("n", &n)]).as_str()) {
-                    n += 1;
-                }
-                n
-            });
-        }
-    }
-    out
-}
-
 fn rows_for(d: &ProjectData, units: &[Vec<ObjectId>]) -> Vec<Row> {
     let text_groups: HashSet<i64> = d
         .groups
@@ -349,7 +320,7 @@ fn rows_for(d: &ProjectData, units: &[Vec<ObjectId>]) -> Vec<Row> {
         HashMap::with_capacity(d.loops.len());
     for l in d.loops.iter() {
         let in_text = l.grp.is_some_and(|g| text_groups.contains(&g));
-        if in_text || l.ug.is_some() {
+        if in_text {
             continue;
         }
         let native = l.native();
@@ -359,7 +330,6 @@ fn rows_for(d: &ProjectData, units: &[Vec<ObjectId>]) -> Vec<Row> {
         *n += 1;
         numbered.insert(l.id, *n);
     }
-    let group_no = group_numbers(&part_names(d), &d.loops, &d.groups);
     let by_id: HashMap<crate::ids::ObjectId, &LoopData> =
         d.loops.iter().map(|l| (l.id, l)).collect();
     units
@@ -382,14 +352,9 @@ fn rows_for(d: &ProjectData, units: &[Vec<ObjectId>]) -> Vec<Row> {
                 .filter(|g| loops.iter().all(|l| l.grp == Some(g.id)));
             let (row_kind, kind, fallback) = if let Some(g) = text_group {
                 (RowKind::Text, tr("Text").to_string(), g.name.clone())
-            } else if loops.len() > 1 || first.ug.is_some() {
+            } else if loops.len() > 1 {
                 let k = tr_f("Group of {n}", &[("n", &loops.len())]);
-                let n = first
-                    .ug
-                    .and_then(|g| group_no.get(&g))
-                    .copied()
-                    .unwrap_or(1);
-                (RowKind::Group, k, tr_f("Group {n}", &[("n", &n)]))
+                (RowKind::Group, k, tr_f("Group {n}", &[("n", &1)]))
             } else {
                 let (rk, native) = kinds.get(&first.id).copied().unwrap_or_else(|| {
                     let native = first.native();

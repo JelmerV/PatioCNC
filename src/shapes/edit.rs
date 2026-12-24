@@ -7,7 +7,7 @@ use crate::selection::Selection;
 use crate::model::*;
 
 use super::construct::{new_point, rounded_rect};
-use super::ops::{tab_anchor, GroupCopies};
+use super::ops::{as_copy, tab_anchor};
 use super::query::{bbox, bbox_many, fraction_at, point_at_fraction, points};
 use super::{to_i, S};
 
@@ -399,7 +399,6 @@ pub fn combine(shapes: &[&LoopData], op: BoolOp, swap: bool) -> Vec<LoopData> {
             el: None,
             pt: None,
             grp: None,
-            ug: None,
             lay: list[0].lay,
             fj: None,
             pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(),
@@ -495,7 +494,7 @@ pub fn mirror_selection_about(
 /// Mirror-copy: copies of the shapes whose ids are in `sel`, mirrored beside them, and their new ids (which become the selection).
 /// `left_right` mirrors about a vertical line `gap / 2` beyond the selection's right edge, otherwise about a horizontal line `gap / 2`
 /// above its top edge, so the copy sits `gap` mm from the original and never overlaps it. The copies keep their operations, layer and
-/// start points (which follow through `mirror_x` / `mirror_y`); grouped shapes make a group of their own (`GroupCopies`). Manual tabs
+/// start points (which follow through `mirror_x` / `mirror_y`). Manual tabs
 /// are copied with `u → 1 − u` (left to right) or `v → 1 − v` (top to bottom). A mirrored copy of a placed text is loose shapes: its
 /// letters read backwards, which the text settings cannot say. Nothing happens (and no ids come back) when the selection is empty or
 /// locked (`why::editable`).
@@ -528,13 +527,12 @@ pub fn mirror_copy_selection_at(
     left_right: bool,
     axis: f64,
 ) -> Vec<ObjectId> {
-    let mut gc = GroupCopies::new(&d.loops);
     let copies: Vec<(crate::ids::ObjectId, LoopData)> = crate::ids::positions(d, sel)
         .into_iter()
         .map(|i| {
             let orig = d.loops[i].id;
             let mut l = d.loops[i].clone();
-            gc.apply(&mut l);
+            as_copy(&mut l);
             l.grp = None;
             if left_right {
                 mirror_x(&mut l, axis)
@@ -599,9 +597,6 @@ mod mirror_copy_tests {
         d.loops
             .push(new_rect([100.0, 100.0], [110.0, 110.0], 0.0, None));
         crate::ids::normalize(&mut d);
-        for l in &mut d.loops[..2] {
-            l.ug = Some(1);
-        }
         d.loops[0].start = Some(0.3);
         let sel: Selection = [d.loops[0].id, d.loops[1].id].into_iter().collect();
         add_operation(&mut d, &sel, crate::opkind::OpKind::Outside).unwrap();
@@ -667,13 +662,9 @@ mod mirror_copy_tests {
             }
             // the start point is the mirror image of the original's
             assert!(near(point(l, l.start.unwrap()), m(point(&d.loops[0], 0.3))));
-            // operations, layer, a group of their own
+            // operations and layer
             assert!(l.uses_operation(op) && c.uses_operation(op));
             assert_eq!(l.lay, d.loops[0].lay);
-            assert!(
-                l.ug.is_some() && l.ug == c.ug && l.ug != Some(1),
-                "the copies are a group of their own"
-            );
             assert!(l.arr.is_none() && l.grp.is_none());
             // the tabs follow, flipped across the mirror
             let tabs = d

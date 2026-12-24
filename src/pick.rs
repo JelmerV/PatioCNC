@@ -164,7 +164,7 @@ pub fn target(
     edge(d, p, tol, features, selection).or_else(|| selected_inside(d, p, features, selection))
 }
 
-/// Every selectable thing at `p`, once each (a text or a user group is one): first those whose outline is within `tol`, nearest
+/// Every selectable thing at `p`, once each (a text or a linked feature is one): first those whose outline is within `tol`, nearest
 /// first, then the closed ones around the point, smallest first. Equal ones go front to back.
 pub fn stack(d: &ProjectData, p: [f64; 2], tol: f64, features: bool) -> Vec<Hit> {
     if !pickable(p, tol) {

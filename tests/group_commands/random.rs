@@ -347,8 +347,7 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
             "file" => {
                 let text = save_project(&project_for_save(doc.file(), "x")).unwrap();
                 let back = load_project(&text).unwrap();
-                let nested = before.parts.iter().any(|p| !p.children.is_empty());
-                assert_eq!(back.v == 4, nested, "{at}: format");
+                assert_eq!(back.v, 5, "{at}: format");
                 assert!(
                     sequence(&back.data) == sequence(&before),
                     "{at}: opened otherwise"
@@ -444,12 +443,6 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
                 );
             }
         }
-        // no command writes the mark of an older group
-        assert!(after
-            .loops
-            .iter()
-            .chain(after.parts.iter().flat_map(|p| &p.loops))
-            .all(|l| l.ug.is_none()));
         assert!(patiocnc_core::nesting::check(&after).is_ok(), "{at}");
         let curves = |d: &ProjectData| sequence(d).iter().filter(|l| l.is_native()).count();
         if !["skip", "delete", "copy", "linked"].contains(&what) {

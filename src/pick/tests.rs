@@ -227,13 +227,22 @@ fn the_stack_has_parts_and_goes_from_edges_to_what_is_around() {
 }
 
 #[test]
-fn the_stack_skips_hidden_shapes_and_has_a_group_once() {
+fn the_stack_skips_hidden_shapes_and_has_a_text_once() {
     let mut d = blank_project().data;
     d.loops = (0..4)
         .map(|_| new_circle([20.0, 20.0], 10.0, None))
         .collect();
-    d.loops[0].ug = Some(1);
-    d.loops[1].ug = Some(1);
+    let spec = r#"{"content":"ab","font":"Hack","size":10.0,"spacing":0.0,"align":"Left"}"#;
+    d.groups = vec![crate::model::ShapeGroup {
+        id: 1,
+        name: "Text: ab".into(),
+        locked: false,
+        linked: None,
+        generated: None,
+        text: Some(serde_json::from_str(spec).unwrap()),
+    }];
+    d.loops[0].grp = Some(1);
+    d.loops[1].grp = Some(1);
     ids::normalize(&mut d);
     let (one, two, three) = (d.loops[1].id, d.loops[2].id, d.loops[3].id);
     let at = |d: &ProjectData, p| -> Vec<ObjectId> {

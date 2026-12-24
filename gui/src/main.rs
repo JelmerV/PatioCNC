@@ -40,7 +40,6 @@ mod frame;
 #[cfg(test)]
 mod fuzz;
 mod gallery;
-mod groupask;
 #[cfg(test)]
 mod headless;
 mod histui;
@@ -421,10 +420,7 @@ impl App {
                 self.ui.dismiss_panel(ctx);
             }
             self.action_keyboard(ctx);
-            if !self.ui.commands.open
-                && self.ui.delete_ask.is_none()
-                && self.ui.group_ask.is_none()
-                && self.ui.layer_ask.is_none()
+            if !self.ui.commands.open && self.ui.delete_ask.is_none() && self.ui.layer_ask.is_none()
             {
                 canvas::handle_keys(ctx, self);
             }
@@ -592,10 +588,6 @@ impl App {
                 delask::DelAction::Detached => self.after_doc_edit(),
                 delask::DelAction::Delete => self.delete_selection(),
             }
-        }
-        if let Some(grouped) = groupask::window(ctx, &mut self.doc, &mut self.ui.group_ask) {
-            self.doc.set_selection(grouped);
-            self.after_doc_edit();
         }
         self.layer_edit_window(ctx);
         compareui::window(ctx, self);

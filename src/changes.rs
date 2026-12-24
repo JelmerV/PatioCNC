@@ -49,7 +49,6 @@ pub enum ShapeEdit {
     Attached(OperationId, bool),
     /// Put on another layer (its name).
     Layer(String),
-    Grouped(bool),
     /// Its start point was placed (true) or taken away (false).
     Start(bool),
 }
@@ -357,16 +356,6 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                             "{shape} moved to layer {layer}",
                             &[("shape", &name), ("layer", &l)],
                         ),
-                    );
-                }
-                if b.ug.is_some() != a.ug.is_some() {
-                    push(
-                        ShapeEdit::Grouped(a.ug.is_some()),
-                        if a.ug.is_some() {
-                            tr_f("{shape} grouped", &[("shape", &name)])
-                        } else {
-                            tr_f("{shape} ungrouped", &[("shape", &name)])
-                        },
                     );
                 }
             }
@@ -964,7 +953,7 @@ fn what(after_or_before: &ProjectData, id: ObjectId) -> String {
         return String::new();
     };
     let row = objects::shape_label(after_or_before, id);
-    if l.name.trim().is_empty() && l.grp.is_none() && l.ug.is_none() {
+    if l.name.trim().is_empty() && l.grp.is_none() {
         tr_dyn(objects::shape_kind(l)).to_lowercase()
     } else {
         row
@@ -1163,18 +1152,6 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
         .find_map(|c| c.edit.clone().filter(|e| matches!(e, ShapeEdit::Layer(_))))
     {
         return tr_f("Move to layer {layer}", &[("layer", &l)]);
-    }
-    if shapes
-        .iter()
-        .any(|c| c.edit == Some(ShapeEdit::Grouped(true)))
-    {
-        return tr("Group").to_string();
-    }
-    if shapes
-        .iter()
-        .any(|c| c.edit == Some(ShapeEdit::Grouped(false)))
-    {
-        return tr("Ungroup").to_string();
     }
     // operation settings
     let settings: Vec<&Change> = all

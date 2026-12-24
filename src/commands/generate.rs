@@ -303,21 +303,6 @@ pub fn text_to_outlines(doc: &mut Document, gid: i64) -> Result<Outcome<()>, Edi
     })
 }
 
-/// Edit > Group: the selected objects become one group, which becomes the selection.
-pub fn group(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, EditError> {
-    let o = run_selecting(doc, None, |d| crate::selection::group(d, sel), Clone::clone)?;
-    Ok(Outcome {
-        value: (),
-        changed: o.changed,
-        revision: o.revision,
-    })
-}
-
-/// Edit > Ungroup: the groups in the selection fall apart.
-pub fn ungroup(doc: &mut Document, sel: &Selection) -> Result<Outcome<bool>, EditError> {
-    run(doc, None, |d| crate::selection::ungroup(d, sel))
-}
-
 /// Deletes the (now empty) shape group `id`.
 pub fn delete_group(doc: &mut Document, id: i64) -> Result<Outcome<()>, EditError> {
     run(doc, None, |d| d.groups.retain(|x| x.id != id))

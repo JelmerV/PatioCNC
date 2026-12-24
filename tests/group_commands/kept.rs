@@ -106,3 +106,64 @@ fn one_that_stays_keeps_the_others() {
     let both = refused(&mut doc, |d| groups::ungroup(d, &[other, inlay].into()));
     assert_eq!(alone, both);
 }
+
+/// The curves of an SVG file lie on no grid: in a group or a Part they are the same curves to the last bit, and so is the program.
+#[test]
+fn curves_of_a_drawing_are_not_rounded() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 170.079 113.386">
+        <rect x="10.1" y="12.3" width="40.7" height="30.9"/><rect x="70.3" y="12.3" width="40.7" height="30.9"/>
+        <path d="M20.3 60.1C40.7 50.3 60.9 100.7 90.1 70.3S130 60 140.7 100.1L30.3 99.9Z"/><circle cx="140.1" cy="30.7" r="11.3"/></svg>"#;
+    for kind in [OpKind::Online, OpKind::Pocket] {
+        let mut d = grid(kind);
+        let op = d.ops[0].id;
+        d.loops = patiocnc_core::svg::import_with(svg.as_bytes(), true)
+            .unwrap()
+            .loops;
+        for (l, k) in d.loops.iter_mut().zip(20..) {
+            l.id = ObjectId::from_wire(k);
+            l.set_operation(Some(op));
+        }
+        d.sid = 900;
+        let mut doc = document(d);
+        let before = doc.data().clone();
+        let native = before.loops.iter().filter(|l| l.is_native()).count();
+        assert!(native > 1, "{native} curves");
+        let all: Selection = before.loops.iter().map(|l| l.id).collect();
+        let mut part = before.clone();
+        parts::make_part(&mut part, &all, "P").unwrap();
+        done(groups::group(&mut doc, &all));
+        for d in [&part, doc.data()] {
+            assert!(d.loops.is_empty());
+            assert!(sequence(d) == sequence(&before), "{kind:?}: other curves");
+            assert!(programs(d) == programs(&before), "{kind:?}: other program");
+        }
+    }
+}
+
+/// A linked feature that would be drawn again otherwise becomes plain shapes, in no group.
+#[test]
+fn a_feature_that_is_unlinked_leaves_no_group_behind() {
+    let mut unlinked = 0;
+    for (name, d) in super::super::features_in_groups::features() {
+        let all = super::super::features_in_groups::whole(&d);
+        for deg in [37.0, 90.0] {
+            let mut doc = document(d.clone());
+            let g = one(&done(groups::group(&mut doc, &all)));
+            let turn = |d: &mut ProjectData| {
+                parts::rotate_instances(d, &[g].into(), [50.017, 50.0], deg);
+                parts::mirror_instances(d, &[g].into(), true);
+            };
+            scripted::run(&mut doc, None, turn).unwrap();
+            let Ok(out) = groups::ungroup(&mut doc, &[g].into()) else {
+                continue;
+            };
+            let d = doc.data();
+            let linked = d.groups.iter().filter(|g| g.linked.is_some()).count();
+            assert_eq!(d.groups.len(), linked, "{name} {deg}: a bare group");
+            let known = |l: &LoopData| l.grp.is_none_or(|k| d.groups.iter().any(|g| g.id == k));
+            assert!(d.loops.iter().all(known), "{name} {deg}");
+            unlinked += out.value.notices.len();
+        }
+    }
+    assert!(unlinked > 0);
+}

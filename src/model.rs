@@ -1,5 +1,4 @@
-//! Data model. The structs mirror the JSON that the browser app exports, so existing
-//! project files (`"app": "patio-cnc"`) load unchanged. All lengths are millimetres,
+//! Data model. The structs mirror the JSON of a project file. All lengths are millimetres,
 //! feeds are mm/min, and loop points are integers in 1/1000 mm.
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::modes::{CutDir, XyZero, ZZero};
@@ -211,26 +210,23 @@ pub(crate) fn plug_of(groups: &[ShapeGroup], grp: i64, op: OperationId) -> bool 
 }
 
 impl ProjectData {
-    /// How many things the person sees in these shapes: a group (placed text, or Ctrl+G) is one, whatever number of outlines it is made of
+    /// How many things the person sees in these shapes: a placed text or an imported drawing is one, whatever number of outlines it is made of
     /// (the letters of "WOOD" are 7 outlines but one line of text).
     pub fn object_count<'a>(loops: impl IntoIterator<Item = &'a LoopData>) -> usize {
         let mut groups = std::collections::BTreeSet::new();
-        let mut ugs = std::collections::BTreeSet::new();
         let mut single = 0;
         for l in loops {
-            if let Some(u) = l.ug {
-                ugs.insert(u);
-            } else if let Some(g) = l.grp {
+            if let Some(g) = l.grp {
                 groups.insert(g);
             } else {
                 single += 1;
             }
         }
-        single + groups.len() + ugs.len()
+        single + groups.len()
     }
 
-    /// Counts selectable object units among `loops`: placed text (`ShapeGroup.text.is_some()`) and user groups (`ug`)
-    /// each count once, while individual contours of an imported SVG/DXF count individually (matching `objects::rows`).
+    /// Counts selectable object units among `loops`: placed text (`ShapeGroup.text.is_some()`)
+    /// counts once, while individual contours of an imported SVG/DXF count individually (matching `objects::rows`).
     pub fn unit_count_of<'a>(&self, loops: impl IntoIterator<Item = &'a LoopData>) -> usize {
         let text_groups: std::collections::HashSet<i64> = self
             .groups
@@ -239,18 +235,15 @@ impl ProjectData {
             .map(|g| g.id)
             .collect();
         let mut texts = std::collections::BTreeSet::new();
-        let mut ugs = std::collections::BTreeSet::new();
         let mut single = 0;
         for l in loops {
-            if let Some(u) = l.ug {
-                ugs.insert(u);
-            } else if let Some(g) = l.grp.filter(|g| text_groups.contains(g)) {
+            if let Some(g) = l.grp.filter(|g| text_groups.contains(g)) {
                 texts.insert(g);
             } else {
                 single += 1;
             }
         }
-        single + texts.len() + ugs.len()
+        single + texts.len()
     }
 
     /// Every layer, the first one included, in order.
@@ -1436,8 +1429,8 @@ pub struct LoopData {
     pub id: ObjectId,
     /// 1 = closed.
     pub c: u8,
-    /// Operations using this one geometry: a single id (0 = none) for a shape used by at most one operation, as every project file
-    /// of earlier versions has it too, or an array for an outline that several operations share, in the same `op` field.
+    /// Operations using this one geometry: a single id (0 = none) for a shape used by at most one operation, as PutiaCNC
+    /// wrote it too, or an array for an outline that several operations share, in the same `op` field.
     pub ops: Vec<OperationId>,
     pub rc: Option<f64>,
     pub cr: Option<f64>,
@@ -1446,8 +1439,6 @@ pub struct LoopData {
     pub pt: Option<f64>,
     /// The imported file this shape came from (see `ProjectData::groups`), so it can be sized and moved as one.
     pub grp: Option<i64>,
-    /// The group the user made with Edit > Group: shapes with the same number are selected, moved, scaled and turned together.
-    pub ug: Option<i64>,
     /// The layer this shape is on (`ProjectData::layers`); none = the first layer.
     pub lay: Option<LayerId>,
     /// How the fingers of this shape were cut, so they can be cut again when the stock thickness changes.

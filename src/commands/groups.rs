@@ -8,13 +8,16 @@
 //! Commands that only change what is in which group cut every shape as before, in the same order, with the same start points and
 //! manual tabs (`parts::same`). Where one of those comes out a rounding error away, the program is made and compared. Those that copy or resize leave every other outline alone.
 mod copies;
+mod opened;
 mod resize;
 mod structure;
 #[cfg(test)]
 mod tests;
 
 pub use copies::{array, duplicate_independent, duplicate_linked, unlink};
+pub(crate) use opened::group_opened;
 pub use resize::{fit_to_stock, resize_drag, resize_unlinked};
+
 pub use structure::{add_to_group, group, remove_from_group, ungroup};
 
 use super::{follow, run_selecting, settle, Outcome};
@@ -23,7 +26,7 @@ use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::i18n::{n_, tr};
 use crate::ids::OperationId;
-use crate::model::{ProjectData, Units};
+use crate::model::{LoopData, ProjectData, ShapeGroup, Units};
 use crate::parts::same::{same_cut, Differs};
 use crate::selection::Selection;
 use crate::shapes::linked::{self, Memo};
@@ -130,7 +133,8 @@ fn sound(before: &ProjectData, w: &ProjectData) -> Result<(), Miss> {
 fn afterwards(before: &ProjectData, w: &ProjectData) -> ProjectData {
     let mut now = w.clone();
     follow(before, &mut now);
-    settle(before, &mut now);
+    // the caller compares the order
+    let _ = settle(before, &mut now);
     now
 }
 
@@ -148,7 +152,7 @@ fn only_regrouped(
     if linked::any(before) {
         let after = |w: &mut ProjectData| {
             follow(before, w);
-            settle(before, w);
+            let _ = settle(before, w);
         };
         let kept = linked::keep_outlines(before, w, memo, after);
         lost = kept.map_err(|why| Miss::Why(tr(why).into()))?;
@@ -192,10 +196,30 @@ fn same_program(before: &ProjectData, now: &ProjectData, ops: &BTreeSet<Operatio
         })
 }
 
-/// Says which linked features and texts became plain shapes.
-fn lost_notice(names: &[String], out: &mut Vec<String>) {
-    if !names.is_empty() {
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        out.push(linked::unlinked_text(&names));
+/// Says which linked features and texts became plain shapes, and takes away the groups they had in `w`, which hold no settings now.
+fn lost_notice(before: &ProjectData, w: &mut ProjectData, names: &[String], out: &mut Vec<String>) {
+    if names.is_empty() {
+        return;
     }
+    let bare = |g: &ShapeGroup| g.linked.is_none() && g.text.is_none() && g.generated.is_none();
+    // an imported drawing is such a group from the start
+    let held = before.parts.iter().flat_map(|p| &p.groups);
+    let there: Vec<&String> = (before.groups.iter().chain(held))
+        .filter(|g| bare(g))
+        .map(|g| &g.name)
+        .collect();
+    let gone = |g: &ShapeGroup| bare(g) && names.contains(&g.name) && !there.contains(&&g.name);
+    let tidy = |groups: &mut Vec<ShapeGroup>, loops: &mut [LoopData]| {
+        let ids: Vec<i64> = groups.iter().filter(|g| gone(g)).map(|g| g.id).collect();
+        groups.retain(|g| !ids.contains(&g.id));
+        for l in loops.iter_mut() {
+            l.grp = l.grp.filter(|g| !ids.contains(g));
+        }
+    };
+    tidy(&mut w.groups, &mut w.loops);
+    for p in &mut w.parts {
+        tidy(&mut p.groups, &mut p.loops);
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    out.push(linked::unlinked_text(&names));
 }

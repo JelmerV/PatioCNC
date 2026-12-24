@@ -332,36 +332,6 @@ pub(super) fn paint(
         }
         painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, th.accent())));
     }
-    // a dashed box round each selected group, so it is plain which shapes belong together (when the group is the whole selection, the selection box says it)
-    if editing_nodes.is_none() && !app.doc.selection().is_empty() && !app.group_is_whole_selection()
-    {
-        let mut ids: Vec<i64> = d
-            .loops
-            .iter()
-            .filter(|l| app.doc.selection().contains(&l.id))
-            .filter_map(|l| l.ug)
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        for g in ids {
-            if let Some(b) = shapes::bbox_many(d.loops.iter().filter(|l| l.ug == Some(g))) {
-                let r = Rect::from_two_pos(to_s([b[0], b[1]]), to_s([b[2], b[3]])).expand(2.0);
-                let pts = [
-                    r.left_top(),
-                    r.right_top(),
-                    r.right_bottom(),
-                    r.left_bottom(),
-                    r.left_top(),
-                ];
-                painter.extend(egui::Shape::dashed_line(
-                    &pts,
-                    Stroke::new(1.0_f32, th.shape_selected().gamma_multiply(0.7)),
-                    5.0,
-                    4.0,
-                ));
-            }
-        }
-    }
     if let Some(b) = sel_info.bbox.filter(|_| editing_nodes.is_none()) {
         let r = Rect::from_two_pos(to_s([b[0], b[1]]), to_s([b[2], b[3]])).expand(4.0);
         // a selected shape on a hidden layer is not drawn: its outline is only suggested, dashed, and the box says the same

@@ -45,7 +45,10 @@ fn sequence(d: &ProjectData) -> Vec<Cut> {
         for t in o.p.tab_pts.iter().flatten() {
             if let Some(&k) = at.get(&t.s) {
                 let on = shapes::tab_resolve(std::slice::from_ref(&e.loops[k]), o.id, t);
-                tabs.entry(t.s).or_default().push((o.id, on));
+                // one on no outline holds nothing, and is not among those of a Part
+                if on.is_some() {
+                    tabs.entry(t.s).or_default().push((o.id, on));
+                }
             }
         }
         for id in o.p.flute.iter().flat_map(|f| &f.flip) {
@@ -58,7 +61,7 @@ fn sequence(d: &ProjectData) -> Vec<Cut> {
     (e.loops.iter())
         .map(|l| {
             let mut shape = l.clone();
-            (shape.id, shape.grp, shape.ug) = (ObjectId::NONE, None, None);
+            (shape.id, shape.grp) = (ObjectId::NONE, None);
             (shape.start, shape.lock) = (None, false);
             // a plug operation works on the area inside, wherever the outline starts
             if l.closed() && !l.ops.is_empty() && l.ops.iter().all(|o| plugs.contains(o)) {

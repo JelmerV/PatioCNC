@@ -6,6 +6,7 @@
 //! make, copy, mirror, detach and break Parts; a Part can hold others (`nesting`). What the Operations step does with a Part's shapes
 //! is in `features`. Every edit is a pure function of the project, run through `Document::edit`.
 use crate::curve::Affine;
+use crate::cut_order::Origin;
 use crate::i18n::tr_f;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{
@@ -31,12 +32,10 @@ mod together;
 pub use breaking::break_into_shapes;
 use breaking::set_along;
 pub(crate) use breaking::{break_all, break_all_refused};
-#[cfg(test)]
-pub(crate) use exact::exact_work;
 pub(crate) use exact::SEARCH_WORK;
 pub use features::*;
 pub use make::make_part;
-pub(crate) use make::{make_part_noting, make_parts, nest_parts, tab_place, Gather};
+pub(crate) use make::{make_part_noting, tab_place};
 pub(crate) use together::{arrayed_inlay, split};
 
 fn to_i(v: f64) -> i64 {
@@ -376,9 +375,8 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
         return None;
     }
     let old = *parts.iter().next()?;
-    // the cutting order names what the oldest placement cuts: when that one gets the copy, the names go along
-    let named = !d.cut_order.is_empty()
-        && crate::cut_order::oldest_placement(d, old).is_some_and(|i| ids.contains(&i));
+    let before = (!d.cut_order.is_empty()).then(|| d.clone());
+    let mut was = crate::cut_order::Was::new();
     let mut p = d.parts.iter().find(|p| p.id == old)?.clone();
     p.name = tr_f("{name} (copy)", &[("name", &p.name)]);
     p.id = ObjectId::NONE;
@@ -398,6 +396,7 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
             p.loops[k].id = new;
         }
         map.insert(old_shape, new);
+        was.insert(new, Origin::of(old_shape));
     }
     if let Some(p) = d.parts.last_mut() {
         for t in p.tabs.iter_mut() {
@@ -407,28 +406,32 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
         }
         renumber(&mut p.groups, &map);
     }
-    if named {
-        for entry in &mut d.cut_order {
-            if let Some(new) = map.get(entry) {
-                *entry = *new;
-            }
-        }
-    }
-    // the nested instances get ids of their own in the copy, or in the old Part when the copy keeps the cutting order's names
-    let renew = if named { old } else { id };
-    for k in 0..d.parts.len() {
-        if d.parts[k].id != renew {
-            continue;
-        }
+    // the nested instances get ids of their own in the copy, or in the old Part when the oldest placement gets the copy: the cutting
+    // order can name what is in the oldest one only
+    let nested = d.parts.iter().flat_map(|p| &p.children);
+    let all = d.instances.iter().chain(nested);
+    let oldest = all.filter(|i| i.part == old).map(|i| i.id).min();
+    let renew = match oldest.is_some_and(|i| ids.contains(&i)) {
+        true => old,
+        false => id,
+    };
+    for k in (0..d.parts.len())
+        .filter(|&k| d.parts[k].id == renew)
+        .collect::<Vec<_>>()
+    {
         for c in 0..d.parts[k].children.len() {
-            d.parts[k].children[c].id = ObjectId::NONE;
+            let was_id = std::mem::replace(&mut d.parts[k].children[c].id, ObjectId::NONE);
             let new = crate::ids::fresh(d);
             d.parts[k].children[c].id = new;
+            was.insert(new, Origin::of(was_id));
         }
     }
     crate::flute::copied_by(&mut d.ops, &map);
     for i in d.instances.iter_mut().filter(|i| ids.contains(&i.id)) {
         i.part = id;
+    }
+    if let Some(before) = before {
+        crate::cut_order::keep(&before, d, &was, None);
     }
     Some(id)
 }
@@ -604,18 +607,6 @@ pub fn rotate_instances(d: &mut ProjectData, ids: &Selection, c: [f64; 2], deg: 
     change_unlocked(d, ids, |i| turn(i, c, deg))
 }
 
-/// Deletes the instances `ids` (locked ones too: the caller asks first); a Part left without instances goes with them.
-pub fn delete_instances(d: &mut ProjectData, ids: &Selection) -> bool {
-    let before = d.instances.len();
-    d.instances.retain(|i| !ids.contains(&i.id));
-    if d.instances.len() == before {
-        return false;
-    }
-    cleanup_orphans(d);
-    crate::arrays::prune(d);
-    true
-}
-
 /// Duplicates of the instances `ids`, moved by `(dx, dy)` mm; returns their ids.
 pub fn duplicate_instances(
     d: &mut ProjectData,
@@ -778,7 +769,8 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
         session::without_arrays(sub.to_mut());
     }
     let sub = sub.as_ref();
-    let order = session::order(d, &i, sub);
+    // a group made there takes its shapes out of the order of the Part
+    let before = (!sub.instances.is_empty()).then(|| d.clone());
     session::carry_over(d, &opened, sub);
     let was: HashMap<ObjectId, (&LoopData, &LoopData)> = (opened.loops.iter())
         .zip(&d.parts[k].loops)
@@ -883,8 +875,8 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
         nesting::remove_definition(d, id);
         crate::arrays::prune(d);
     }
-    if let Some(order) = order {
-        crate::cut_order::record(d, order);
+    if let Some(before) = before {
+        crate::cut_order::keep_edited(&before, d, i.part, sub);
     }
     true
 }

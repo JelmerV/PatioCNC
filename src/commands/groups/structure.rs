@@ -1,9 +1,9 @@
 //! What is in which group: group, ungroup, put into a group and take out of one. Nothing that is cut changes.
 use super::{ask, lost_notice, only_regrouped, step, why, Answer, Done, Miss, Plan, Refused};
-use crate::cut_order::{ranks, Was};
+use crate::cut_order::{ranks, Origin, Was};
 use crate::document::Document;
 use crate::i18n::{n_, tr, tr_f};
-use crate::ids::ObjectId;
+use crate::ids::{Fresh, ObjectId};
 use crate::model::{PartDef, PartInstance, ProjectData};
 use crate::parts::regroup::{
     copy_definitions, instances, into, loops, old_features, out, path, placed, placed_mut, points,
@@ -17,7 +17,7 @@ use crate::why::groups as reasons;
 
 /// Group: the selected shapes and groups, which lie in one place, become one group there. It keeps their layers, operations, names
 /// and tabs. One locked thing locks the group; it is hidden when all of them are. The group is an original of the live array they all
-/// are originals of. A group of an older version (`LoopData::ug`) that is all there is becomes a real one.
+/// are originals of.
 pub fn group(doc: &mut Document, sel: &Selection) -> Answer {
     step(doc, tr("Group"), |d, memo| grouped(d, sel, memo))
 }
@@ -25,11 +25,15 @@ pub fn group(doc: &mut Document, sel: &Selection) -> Answer {
 /// The name of the next group: "Group" with the first number that is free.
 fn next_name(d: &ProjectData) -> String {
     let taken = crate::objects::part_names(d);
-    let name = |n: usize| tr_f("Group {n}", &[("n", &n)]);
     (1..)
         .map(name)
         .find(|n| !taken.contains(n.as_str()))
         .unwrap_or_default()
+}
+
+/// The name of group number `n`.
+pub(super) fn name(n: usize) -> String {
+    tr_f("Group {n}", &[("n", &n)])
 }
 
 pub(super) fn grouped(before: &ProjectData, sel: &Selection, memo: &Memo) -> Result<Plan, Refused> {
@@ -73,57 +77,13 @@ fn grouped_at(
     memo: &Memo,
 ) -> Option<Result<Plan, Miss>> {
     let mut w = before.clone();
-    let locked = reasons::any_locked(before, scope, all);
-    let points = points(&w, scope, all);
-    let mut load = take(&mut w, scope, all);
-    let mut inst = PartInstance {
-        x: at[0],
-        y: at[1],
-        lock: locked,
-        arr: (load.loops.iter().map(|l| l.arr))
-            .chain(load.instances.iter().map(|i| i.arr))
-            .next()
-            .flatten(),
-        ..PartInstance::default()
+    let mut ids = Fresh::new(&w);
+    let new = New {
+        name: next_name(&w),
+        part: ids.next(&mut w),
+        placed: ids.next(&mut w),
     };
-    if !into(&mut load, &inst) {
-        return None;
-    }
-    // what all of them have moves to the group, whose row shows and unlocks them; what some have stays with those
-    let hidden = load.loops.iter().map(|l| l.hide);
-    inst.hide = hidden
-        .chain(load.instances.iter().map(|i| i.hide))
-        .all(|h| h);
-    let own = load.loops.iter().map(|l| l.lock);
-    let own_lock = own.chain(load.instances.iter().map(|i| i.lock)).all(|l| l);
-    let mark = load.loops.first().and_then(|l| l.ug);
-    let old = load.instances.is_empty() && load.loops.iter().all(|l| l.ug == mark);
-    for l in &mut load.loops {
-        (l.hide, l.lock, l.arr) = (l.hide && !inst.hide, l.lock && !own_lock, None);
-        l.ug = l.ug.filter(|_| !old);
-    }
-    for i in &mut load.instances {
-        (i.hide, i.lock, i.arr) = (i.hide && !inst.hide, i.lock && !own_lock, None);
-    }
-    let name = next_name(before);
-    let part = crate::ids::fresh(&mut w);
-    w.parts.push(PartDef {
-        id: part,
-        name,
-        ..PartDef::default()
-    });
-    let id = crate::ids::fresh(&mut w);
-    (inst.id, inst.part) = (id, part);
-    put(
-        &mut w,
-        scope,
-        Load {
-            instances: vec![inst],
-            ..Load::default()
-        },
-    );
-    put(&mut w, Some(part), load);
-    settle(&mut w, Some(part), all, &points, &mut { SEARCH_WORK });
+    let (id, locked) = gather(&mut w, scope, all, at, new, &mut { SEARCH_WORK })?;
     crate::arrays::prune(&mut w);
     let lost = match only_regrouped(before, &mut w, &Was::new(), memo) {
         Ok(lost) => lost,
@@ -136,13 +96,80 @@ fn grouped_at(
     if locked {
         done.notices.push(tr("The group is locked, because something in it was. Unlock it in the object list to move or change it.").into());
     }
-    lost_notice(&lost, &mut done.notices);
+    lost_notice(before, &mut w, &lost, &mut done.notices);
     Some(Ok(Plan { data: w, done }))
+}
+
+/// What a new group is called, and the ids of its definition and of the group placed.
+pub(super) struct New {
+    pub name: String,
+    pub part: ObjectId,
+    pub placed: ObjectId,
+}
+
+/// Puts `all` in the group `new` in `scope` with its origin at `at`. Returns its id and whether it is locked; none, with nothing done, when
+/// that is no place for them. `work` is what may be spent on start points and tabs ([`SEARCH_WORK`]).
+pub(super) fn gather(
+    w: &mut ProjectData,
+    scope: Scope,
+    all: &Selection,
+    at: [f64; 2],
+    new: New,
+    work: &mut u64,
+) -> Option<(ObjectId, bool)> {
+    let locked = reasons::any_locked(w, scope, all);
+    let points = points(w, scope, all);
+    let mut inst = PartInstance {
+        x: at[0],
+        y: at[1],
+        lock: locked,
+        ..PartInstance::default()
+    };
+    let mut load = take(w, scope, all);
+    if !into(&mut load, &inst) {
+        put(w, scope, load);
+        return None;
+    }
+    inst.arr = (load.loops.iter().map(|l| l.arr))
+        .chain(load.instances.iter().map(|i| i.arr))
+        .next()
+        .flatten();
+    // what all of them have moves to the group, whose row shows and unlocks them; what some have stays with those
+    let hidden = load.loops.iter().map(|l| l.hide);
+    inst.hide = hidden
+        .chain(load.instances.iter().map(|i| i.hide))
+        .all(|h| h);
+    let own = load.loops.iter().map(|l| l.lock);
+    let own_lock = own.chain(load.instances.iter().map(|i| i.lock)).all(|l| l);
+    for l in &mut load.loops {
+        (l.hide, l.lock, l.arr) = (l.hide && !inst.hide, l.lock && !own_lock, None);
+    }
+    for i in &mut load.instances {
+        (i.hide, i.lock, i.arr) = (i.hide && !inst.hide, i.lock && !own_lock, None);
+    }
+    let (part, id) = (new.part, new.placed);
+    w.parts.push(PartDef {
+        id: part,
+        name: new.name,
+        ..PartDef::default()
+    });
+    (inst.id, inst.part) = (id, part);
+    put(
+        w,
+        scope,
+        Load {
+            instances: vec![inst],
+            ..Load::default()
+        },
+    );
+    put(w, Some(part), load);
+    settle(w, Some(part), all, &points, work);
+    Some((id, locked))
 }
 
 /// Ungroup: each selected group comes apart by one level. Its shapes and the groups in it are then where the group was, hidden and
 /// locked as it was, and become the selection. One with linked copies leaves those as they are; the groups in it stay linked to
-/// theirs. A group of an older version only loses its mark.
+/// theirs.
 pub fn ungroup(doc: &mut Document, sel: &Selection) -> Answer {
     step(doc, tr("Ungroup"), |d, memo| {
         ask(reasons::ungroup(d, sel))?;
@@ -151,11 +178,8 @@ pub fn ungroup(doc: &mut Document, sel: &Selection) -> Answer {
             data: d.clone(),
             done: Done::default(),
         };
-        let marked = reasons::whole(d, scope, sel);
-        unmark(&mut plan.data, scope, &marked);
         let shapes = loops(d, scope).iter().map(|l| l.id);
-        let stay = shapes.filter(|id| marked.contains(id));
-        plan.done.selection = stay.collect();
+        plan.done.selection = shapes.filter(|id| sel.contains(id)).collect();
         let placed = instances(d, scope).iter().map(|i| i.id);
         let ids: Vec<ObjectId> = placed.filter(|id| sel.contains(id)).collect();
         come_apart(&mut plan, scope, &ids, memo)?;
@@ -185,7 +209,7 @@ fn come_apart(plan: &mut Plan, scope: Scope, ids: &[ObjectId], memo: &Memo) -> R
 }
 
 /// The groups `ids` taken apart as they lie, compared once.
-fn together(
+pub(super) fn together(
     before: &ProjectData,
     scope: Scope,
     ids: &[ObjectId],
@@ -207,17 +231,6 @@ fn together(
         all.lost.extend(one.lost);
     }
     all.checked(before, &was, memo)
-}
-
-/// Takes the marks of older groups off the shapes `sel`.
-fn unmark(d: &mut ProjectData, scope: Scope, sel: &Selection) {
-    let loops = match scope {
-        None => Some(&mut d.loops),
-        Some(id) => (d.parts.iter_mut().find(|p| p.id == id)).map(|p| &mut p.loops),
-    };
-    for l in loops.into_iter().flatten().filter(|l| sel.contains(&l.id)) {
-        l.ug = None;
-    }
 }
 
 /// Group `id`, which is in `scope`, taken apart by one level.
@@ -246,17 +259,20 @@ fn opened(
         let (of, new) = copy_definitions(&mut own, &[part].into());
         from = of.get(&part).copied().unwrap_or(part);
         for (new, old) in new {
-            let old = was.get(&old).map_or(old, |w| w.0);
-            was.insert(new, (old, None));
+            let old = was.get(&old).map_or(old, |w| w.id);
+            was.insert(new, Origin::of(old));
         }
         if let Some(i) = placed_mut(&mut own, id) {
             i.part = from;
         }
     }
     let shapes = loops(&own, Some(from)).iter().map(|l| l.id);
-    let all = shapes
+    let all: Selection = shapes
         .chain(instances(&own, Some(from)).iter().map(|i| i.id))
         .collect();
+    for held in &all {
+        was.entry(*held).or_insert(Origin::of(*held)).out_of = vec![id];
+    }
     Some((own, all, Some(from)))
 }
 
@@ -343,7 +359,7 @@ impl Moved {
             selection: self.ids,
             ..Done::default()
         };
-        lost_notice(&self.lost, &mut done.notices);
+        lost_notice(before, &mut self.data, &self.lost, &mut done.notices);
         Ok(Plan {
             data: self.data,
             done,
@@ -412,7 +428,11 @@ fn brought(
     if let (Some(to), Ok(_)) = (to, path(&w, to)) {
         let rank = ranks(before);
         if let Some(p) = w.parts.iter_mut().find(|p| p.id == to) {
-            let of = |id: &ObjectId| rank.get(was.get(id).map_or(id, |w| &w.0)).copied();
+            let of = |id: &ObjectId| {
+                let o = was.get(id).cloned().unwrap_or(Origin::of(*id));
+                let own = rank.get(&(o.id, o.out_of.first().copied()));
+                own.or_else(|| rank.get(&(o.id, None))).copied()
+            };
             p.loops.sort_by_key(|l| of(&l.id));
         }
     }

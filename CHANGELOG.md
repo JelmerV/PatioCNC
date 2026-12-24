@@ -92,8 +92,8 @@ you trust it on your machine.
   and Clean up keep a curve a curve. Offset keeps a circle a circle; Combine, Fillet and chamfer, Trim and the offset of other
   curves make a polyline: the tool says so beforehand, the message bar names the shapes afterwards, and Undo brings the curves
   back.
-- **File format 3.** A project that holds a curve shape is saved as format 3, which an older version does not open. Projects
-  without curve shapes are written as before.
+- **One project format.** Every project is saved as project format 5. Projects of earlier PatioCNC versions do not open; those of
+  PutiaCNC do.
 - **V-carve floors and walls are tighter.** Flat-depth V-carves and tipped V-bits stay within 0.02 mm of the wall, and narrow
   slivers of a flat floor get their own passes. Programs for such V-carves are longer and take a little longer to work out.
 

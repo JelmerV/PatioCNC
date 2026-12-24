@@ -1,5 +1,5 @@
 //! The unified Objects panel of the left sidebar: layers as expandable containers holding every shape,
-//! placed text, and user group.
+//! placed text, and group.
 //!
 //! - Layer headers show a subtle active-drawing-layer indicator (left accent bar + small pen icon) that
 //!   is visually distinct from object selection (blue row fill).
@@ -18,8 +18,8 @@ use patiocnc_core::model::ProjectData;
 use patiocnc_core::objects::{
     self, LayerRef, Row, RowKind, Tree, TreeItem, MIXED_LAYER_ID, PARTS_SECTION_ID,
 };
-use patiocnc_core::selection;
-use patiocnc_core::selection::Selection;
+use patiocnc_core::selection::{self, Selection};
+use patiocnc_core::why;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -1268,19 +1268,17 @@ impl TreeRows<'_> {
                                     self.out.push(Intent::Locked(row.shapes.clone(), !row.locked));
                                     ui.close();
                                 }
-                                if !is_part_row {
-                                    let can_grp = selection::can_group(d, sel);
-                                    let in_grp = selection::in_group(d, sel);
-                                    if can_grp || in_grp {
-                                        ui.separator();
-                                        if can_grp && ui.button(tr("Group")).clicked() {
-                                            self.action = Some(PanelAction::Group);
-                                            ui.close();
-                                        }
-                                        if in_grp && ui.button(tr("Ungroup")).clicked() {
-                                            self.action = Some(PanelAction::Ungroup);
-                                            ui.close();
-                                        }
+                                let can_grp = why::groups::group(d, sel).is_none();
+                                let can_ungrp = why::groups::ungroup(d, sel).is_none();
+                                if can_grp || can_ungrp {
+                                    ui.separator();
+                                    if can_grp && ui.button(tr("Group")).clicked() {
+                                        self.action = Some(PanelAction::Group);
+                                        ui.close();
+                                    }
+                                    if can_ungrp && ui.button(tr("Ungroup")).clicked() {
+                                        self.action = Some(PanelAction::Ungroup);
+                                        ui.close();
                                     }
                                 }
                             });
@@ -1476,7 +1474,7 @@ mod tests {
     }
 
     #[test]
-    fn hiding_a_layer_deselects_the_whole_mixed_group() {
+    fn hiding_a_layer_deselects_a_whole_text_with_a_letter_on_it() {
         let mut d = shapes::blank_project().data;
         d.loops = vec![
             shapes::new_circle([10.0, 10.0], 2.0, None),
@@ -1485,7 +1483,16 @@ mod tests {
         patiocnc_core::ids::normalize(&mut d);
         let id = d.add_layer("Guides");
         d.loops[0].lay = Some(id);
-        d.loops.iter_mut().for_each(|l| l.ug = Some(42));
+        let spec = r#"{"content":"ab","font":"Hack","size":10.0,"spacing":0.0,"align":"Left"}"#;
+        d.groups.push(patiocnc_core::model::ShapeGroup {
+            id: 7,
+            name: "Text: ab".into(),
+            locked: false,
+            linked: None,
+            generated: None,
+            text: Some(serde_json::from_str(spec).unwrap()),
+        });
+        d.loops.iter_mut().for_each(|l| l.grp = Some(7));
         let ctx = egui::Context::default();
         let mut sel = d.loops.iter().map(|l| l.id).collect();
         run(&ctx, &mut d, &mut sel, vec![], 0.1);

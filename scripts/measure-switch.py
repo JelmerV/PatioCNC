@@ -5,7 +5,9 @@
         --prs a=origin/branch-a,b=origin/branch-b,c=origin/branch-c --stages base,cold,copy,slots,canary
 
 Everything happens in worktrees under --root, a folder this script creates; it never deletes anything. Afterwards remove
-them with `git worktree remove --force <folder>` (see `git worktree list`) and delete the folder.
+them with `git worktree remove --force <folder>` (see `git worktree list`) and delete the folder. All stages in one go
+need about 80 GiB; with less, run a stage at a time and remove its worktrees before the next (keep `base` throughout and
+`slot2` until `pair` has run).
 
 Stages (each appends its rows to <root>/results.jsonl, so a later run can add stages):
   base     a worktree of --base with a cold build: the prepared checkout the other stages start from, and one "cold" sample
@@ -13,7 +15,8 @@ Stages (each appends its rows to <root>/results.jsonl, so a later run can add st
   copy     a new worktree per PR with a copy of the base's target/ (cp -a, which keeps the times Cargo compares)
   slots    two fixed worktrees that switch branches: the base worktree and a second one made by copying it
   sccache  a new worktree per PR with an empty target/ and sccache as the compiler wrapper, sharing one cache between
-           worktrees (SCCACHE_BASEDIRS_GIT_ROOT), with incremental builds and without; needs --sccache <binary>
+           worktrees (--basedirs), with incremental builds and without, and the base once more in another worktree;
+           needs --sccache <binary>; uses a server of its own on port 4379
   pair     two slots switched at the same time and then one after the other (needs the slots stage's worktrees)
   canary   stale-build checks for copy and slots: two commits that differ in one constant, which a unit test, an
            integration test and a GUI test compare with a file read at run time; a build that reuses the other commit's
@@ -119,12 +122,16 @@ class Run:
         return focused, rest
 
     def canary(self, path, env=None):
-        """Whether the three canary tests each ran one test and passed."""
+        """Whether the three canary tests each ran one test and passed; False means a test saw the other commit's code."""
+        fresh = True
         for cmd in CANARY_TESTS:
             _, done = self.sh(cmd, path, env, check=False)
-            if done.returncode != 0 or "test result: ok. 1 passed" not in done.stdout:
-                return False
-        return True
+            if "test result: FAILED. 0 passed; 1 failed" in done.stdout:
+                fresh = False
+            elif done.returncode != 0 or "test result: ok. 1 passed" not in done.stdout:
+                sys.exit(f"measure-switch: {' '.join(cmd)} neither passed nor failed its one test in {path}:\n"
+                         f"{done.stdout[-1500:]}\n{done.stderr[-1500:]}")
+        return fresh
 
 
 def canary_commits(run, base):
@@ -155,6 +162,9 @@ def main():
     parser.add_argument("--prs", required=True, help="name=revision pairs, comma-separated; three for every stage")
     parser.add_argument("--stages", default="base,cold,copy,slots,canary")
     parser.add_argument("--sccache", help="path of an sccache binary, for the sccache stages")
+    parser.add_argument("--basedirs", choices=["worktree", "git-root"], default="worktree",
+                        help="how sccache shares between worktrees: SCCACHE_BASEDIRS set to the worktree of each build, "
+                             "or SCCACHE_BASEDIRS_GIT_ROOT=true (which gave no hit across worktrees with sccache 0.22.0)")
     parser.add_argument("--incremental", choices=["both", "on", "off"], default="both",
                         help="which variants the sccache stage measures (one at a time when disk space is short)")
     args = parser.parse_args()
@@ -163,7 +173,7 @@ def main():
     if unknown:
         parser.error(f"unknown stage: {', '.join(sorted(unknown))}")
     prs = [tuple(p.split("=", 1)) for p in args.prs.split(",")]
-    if len(prs) < 3:
+    if len(prs) < 3 or any(len(p) != 2 or not all(p) for p in prs):
         parser.error("--prs needs three name=revision pairs")
     root = Path(args.root).resolve()
     if root.exists() and not (root / MARKER).is_file():
@@ -177,8 +187,20 @@ def main():
     sc_env = None
     if args.sccache:
         cache = root / "sccache-cache"
+        # A server of its own, so that one the user has running keeps its cache and its statistics.
         sc_env = dict(env, RUSTC_WRAPPER=str(Path(args.sccache).resolve()), SCCACHE_DIR=str(cache),
-                      SCCACHE_BASEDIRS_GIT_ROOT="true", SCCACHE_ALLOW_INCREMENTAL="1", SCCACHE_CACHE_SIZE="40G")
+                      SCCACHE_SERVER_PORT="4379", SCCACHE_ALLOW_INCREMENTAL="1", SCCACHE_CACHE_SIZE="40G")
+        for name in ("SCCACHE_BASEDIRS", "SCCACHE_BASEDIRS_GIT_ROOT", "CARGO_INCREMENTAL"):
+            sc_env.pop(name, None)
+        if any(stage in ("sccache", "canary-sccache") for stage in stages):
+            run.sh([sc_env["RUSTC_WRAPPER"], "--stop-server"], root, sc_env, check=False)
+            run.sh([sc_env["RUSTC_WRAPPER"], "--start-server"], root, sc_env)
+
+    def shared(path, **extra):
+        """The environment of a build in this worktree that shares sccache's cache with the other worktrees."""
+        if args.basedirs == "worktree":
+            return dict(sc_env, SCCACHE_BASEDIRS=str(path), **extra)
+        return dict(sc_env, SCCACHE_BASEDIRS_GIT_ROOT="true", **extra)
 
     def stats(note):
         _, done = run.sh([sc_env["RUSTC_WRAPPER"], "--show-stats"], root, sc_env)
@@ -244,17 +266,13 @@ def main():
             variants = [v for v in (("incremental", {}), ("not incremental", {"CARGO_INCREMENTAL": "0"}))
                         if args.incremental == "both" or (args.incremental == "on") == (not v[1])]
             for label, extra in variants:
-                e = dict(sc_env, **extra)
                 tag = "inc" if not extra else "ni"
-                path, add = run.worktree(f"sc-{tag}-base", args.base)
-                focused, rest = run.build(path, e)
-                run.row(stage="sccache", what=f"{label}: base, filling the cache", checkout=add, focused=focused, rest=rest,
-                        total=add + focused + rest, target_gib=run.gib(path / "target"), cache_gib=run.gib(root / "sccache-cache"))
-                stats(f"{label} base")
-                for name, rev in (prs[0], prs[2]):
+                turns = [("base, filling the cache", "base", args.base), (prs[0][0], prs[0][0], prs[0][1]),
+                         (prs[2][0], prs[2][0], prs[2][1]), ("the base again, in another worktree", "same", args.base)]
+                for what, name, rev in turns:
                     path, add = run.worktree(f"sc-{tag}-{name}", rev)
-                    focused, rest = run.build(path, e)
-                    run.row(stage="sccache", what=f"{label}: {name}", checkout=add, focused=focused, rest=rest,
+                    focused, rest = run.build(path, shared(path, **extra))
+                    run.row(stage="sccache", what=f"{label}: {what}", checkout=add, focused=focused, rest=rest,
                             total=add + focused + rest, target_gib=run.gib(path / "target"), cache_gib=run.gib(root / "sccache-cache"))
                     stats(f"{label} {name}")
         elif stage == "canary":
@@ -295,13 +313,15 @@ def main():
                 parser.error("the canary-sccache stage needs --sccache")
             one, two = canary_commits(run, args.base)
             # Without incremental builds only: with them sccache does not cache the workspace's own crates at all.
-            e = dict(sc_env, CARGO_INCREMENTAL="0")
+            # The third worktree is the one that can go wrong: it gets the first commit's libraries from the cache.
             results = []
             for i, rev in enumerate((one, two, one)):
                 wt, _ = run.worktree(f"canary-sc-{i}", rev)
-                results.append(run.canary(wt, e))
+                results.append(run.canary(wt, shared(wt, CARGO_INCREMENTAL="0")))
+                stats(f"canary worktree {i + 1}")
             run.row(stage="canary", what="sccache, not incremental: new worktrees of 1, 2, 1", fresh=all(results), runs=results)
-            stats("canary")
+    if sc_env and any(stage in ("sccache", "canary-sccache") for stage in stages):
+        run.sh([sc_env["RUSTC_WRAPPER"], "--stop-server"], root, sc_env, check=False)
     return 0
 
 

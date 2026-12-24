@@ -93,10 +93,10 @@ between the two commits is compiled:
 
 | On 4 cores, until every test target is built | Time | Disk |
 |---|---|---|
-| A fixed worktree switched to the head | 25 s (tests only changed), 90-100 s (core and GUI changed), 220-235 s (a sprint branch of 110 files) | 6.4-6.8 GiB per worktree |
-| A new worktree with a copied `target/` | 270-290 s | 6.7-6.9 GiB each |
-| A new worktree with sccache shared between worktrees | 300-335 s | 3.2-5.2 GiB each, up to 1.2 GiB of cache |
-| A new worktree, nothing prepared | 420-450 s | 5.0 GiB each |
+| A fixed worktree switched to the head | 25 s (tests only changed), 89-99 s (core and GUI changed), 221-234 s (a sprint branch, 135 Rust files away from `main`) | 6.4-6.8 GiB per worktree |
+| A new worktree with a copied `target/` | 268-290 s | 6.7-6.9 GiB each |
+| A new worktree with sccache shared between worktrees | 256-304 s | 3.2-5.2 GiB each, 0.7 GiB of cache |
+| A new worktree, nothing prepared | 418-447 s | 5.0 GiB each |
 
 ```bash
 git worktree add --detach ../patiocnc-review-1 origin/main    # once per slot, then: cp -a target ../patiocnc-review-1/
@@ -105,12 +105,14 @@ git -C ../patiocnc-review-1 checkout --detach <head SHA>
 git -C ../patiocnc-review-1 status --short                    # prints nothing: the slot is exactly that commit
 ```
 
-Build one slot at a time: two switched at once finish no sooner than one after the other (193 s against 202 s), so start
-with the review you want first. Two slots are enough to compare a head with its base or to hold two reviews; a third costs
-6.5 GiB more. No stale build was found in any of these ways (a slot switched forward and back, a `target/` copied from another
-commit, sccache): tests whose expected value differs between two commits passed every time. sccache is not part of the setup:
-the unit-test, integration-test and GUI binaries are executables, which it never caches, so even with every other crate
-served from its cache a build takes 238 s. Numbers and how to repeat them:
+Build one slot at a time: two switched at once finished hardly sooner than one after the other (193 s against 202 s, for a
+small and a large switch), so start with the review you want first. Run a slot's tests through Cargo, never a binary found
+in its `target/`: until the next build that is the previous head's. Two slots are enough to compare a head with its base or to hold two reviews; a third costs
+6.5 GiB more. No stale build was found: tests whose expected value differs between two commits passed in a worktree
+switched forward and back, with a `target/` built for the other commit put back in place, and with sccache serving the
+other worktree's libraries. sccache is not part of the setup: the unit-test, integration-test and GUI binaries are
+executables, which it never caches, so even a commit that is in its cache entirely takes 193 s in a new worktree. Numbers
+and how to repeat them:
 [several branches side by side](../reference/benchmarks/build-loop.md#several-branches-side-by-side).
 
 **Cloud sessions.** For an environment used to implement and test, use the setup script as the cloud environment's setup

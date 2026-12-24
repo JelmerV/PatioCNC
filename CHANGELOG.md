@@ -5,6 +5,45 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ## Unreleased
 
+**What no longer opens:**
+
+- **Projects of 0.9.1 and other earlier PatioCNC versions.** There is one project format now. A project in another format is refused
+  with a message that names it, and the file is not changed. PutiaCNC projects still open, and their groups are groups here too. If
+  one cannot be made, its shapes come in loose and are cut as before, and a note says so.
+- **Machines without a safe Z.** PatioCNC no longer fills in 5 mm. A note names the file, and the machine's folder stays as it is: write
+  the safe Z in it, or add the machine again. A machine without units shows neither mm nor inches until you choose one.
+- **The machine list of another version** is set aside as `index.json.unreadable`. The machines themselves are read; check their order
+  and the default machine.
+
+**Groups, layers and the drawing:**
+
+- **Groups can hold groups, on any layers.** *Group* (`Ctrl+G`) no longer asks for one layer: shapes keep their layers, operations and
+  tabs. *Ungroup* (`Ctrl+Shift+G`) takes a group apart by one level. The cutting order stays the same, or the message bar says that it
+  changed.
+- **Parts are groups with linked copies now.** *Linked duplicate* (`Ctrl+Shift+D`) makes a copy that changes with the others, and
+  *Unlink* (`Ctrl+Shift+U`) makes one independent. **`Ctrl+D` now makes an independent copy**, of a group too. *Make part*, *Make unique*
+  and *Break into shapes* are gone: use *Group*, *Unlink* and *Ungroup*.
+- **Double-click a group to open it**, and again for a group in it. The bar over the drawing shows where you are
+  (*Drawing › Outer › Inner*), and `Esc` goes one level up.
+- **An imported drawing is one group** with the name of its file, for SVG, DXF, PDF and traced pictures. Double-click it before you edit its
+  points. The Vector card and *Convert to Part* are gone.
+- **The design tools work on groups without opening them**, and the result stays in the group: Offset, Fillet and chamfer, Combine, Finger
+  joint, Fit joints, Clean up, Join paths, Trim, Tile Fill, the linked tools, Relief from shapes and text along a shape. Open or unlink
+  a group with linked copies first.
+- **Resize groups** with the handles or with Width and Height, when they have no linked copies. *Fit to stock* works on any selection.
+- **Layers and Objects are two lists.** Click a layer to select every visible shape on it, in groups too; its pen chooses where new shapes
+  go, and *+ Op* adds an operation for the whole layer. Objects shows groups as a tree: drag into or out of a group, or onto a layer.
+- **A click takes the outline you touch.** The empty inside of a closed shape no longer selects it, so you can reach what lies in it or
+  start a selection box there. A selected shape can still be dragged from its inside. `Alt`-click steps through groups too.
+- **In Operations** a click on a shape of a group made with *Group* takes the whole group. In an imported drawing it takes the one shape.
+- **Linked offsets, fillets, tile fills and inlays stay linked in groups**, also in turned and mirrored ones. An inlay that would need
+  more than one plug for its pocket is refused with the reason, in projects you already have too.
+- **Warnings no longer move the drawing.** They lie over the top of the view, and stay while a changed program is checked again.
+- **A blocked action says why** in the message bar, also when you use its key or click its greyed-out row.
+- **A selection box leaves out what is hidden**, in groups too.
+- **Large groups draw faster**, most of all when zoomed in.
+- **`patio-gcode inspect`** lists the groups inside groups.
+
 ### Fixed: toolpaths that could break a bit or loosen a part
 
 Found by a systematic search with an independent replay of the G-code. Nothing here has been cut on a machine: the first program

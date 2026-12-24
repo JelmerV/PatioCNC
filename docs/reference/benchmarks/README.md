@@ -2,6 +2,11 @@
 
 R0 (#89) provides baseline-metrics.json. R5 (#96) compares pipeline and workload JSON from baseline 4230f55 to candidate, then merge-main, merge-pr and merge-final runs (look for merge-{pipeline,workloads}-{main,pr,final}). Compare only matched profiles, workloads and hardware. Use the [measurement procedure](../../engineering/testing-and-performance.md) before asserting a regression or setting budgets.
 
+## Build and test loop
+
+Build, edit-loop, test and CI job times, the settings tried for them and the evidence on splitting the core into crates
+are on their own page: [build and test loop](build-loop.md).
+
 ## Adaptive pockets on dense curves
 
 `cargo run --locked --release --example bench_baseline -- --runs 5 --only ellipse`, main `5eaf4c6` against the candidate that

@@ -294,9 +294,11 @@ G1 X75 Y33
 G0 Z12
 G0 Z15
 M0 (TEST 1 done in the air. Put paper under the pen, set Z0 on it. Resume)
+G0 Z15
 (Pen: the spindle stays off)
 (Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below Z0, up at 2 mm above it)
 G0 Z5
+G0 X75 Y33
 (Pass 1)
 G1 Z0 F300
 G4 P0.13

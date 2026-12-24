@@ -951,3 +951,42 @@ fn a_carved_relief_out_of_date_with_its_shapes_blocks_cli_export() {
     assert!(result.status.success(), "{}", stderr(&result));
     assert!(output.exists());
 }
+
+/// A loose shape with one operation and a Part with another: the program holds both, as if the Part were drawn as shapes.
+#[test]
+fn a_project_with_loose_shapes_and_a_part_is_written_whole() {
+    use patiocnc_core::opkind::OpKind;
+    use patiocnc_core::selection::Selection;
+    use patiocnc_core::shapes::{add_operation, blank_project, new_rect};
+    let t = temp("part-and-loose");
+    let mut f = blank_project();
+    let d = &mut f.data;
+    (d.stock.w, d.stock.h, d.stock.t) = (400.0, 250.0, 12.0);
+    d.loops = vec![
+        new_rect([30.0, 30.0], [70.0, 70.0], 0.0, None),
+        new_rect([120.0, 30.0], [160.0, 70.0], 0.0, None),
+        new_rect([200.0, 40.0], [250.0, 60.0], 0.0, None),
+    ];
+    patiocnc_core::ids::normalize(d);
+    let loose = Selection::from([d.loops[0].id]);
+    let pocketed = Selection::from([d.loops[1].id, d.loops[2].id]);
+    add_operation(d, &loose, OpKind::Outside).unwrap();
+    add_operation(d, &pocketed, OpKind::Pocket).unwrap();
+    let write = |f: &patiocnc_core::model::ProjectFile, name: &str| {
+        let input = t.join(format!("{name}.patio"));
+        fs::write(&input, patiocnc_core::save_project(f).unwrap()).unwrap();
+        let out = t.join(format!("{name}.nc"));
+        let o = run(&[input.to_str().unwrap(), "-o", out.to_str().unwrap()], &t);
+        assert!(o.status.success(), "{}", stderr(&o));
+        fs::read_to_string(out).unwrap()
+    };
+    let shapes = write(&f, "shapes");
+    patiocnc_core::parts::make_part(&mut f.data, &pocketed, "Pockets").unwrap();
+    assert_eq!((f.data.loops.len(), f.data.instances.len()), (1, 1));
+    let part = write(&f, "part");
+    assert!(part == shapes, "{part}");
+    for op in ["Operation 1", "Operation 2"] {
+        assert!(part.contains(op), "{op}: {part}");
+    }
+    let _ = fs::remove_dir_all(&t);
+}

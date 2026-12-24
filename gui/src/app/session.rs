@@ -129,6 +129,7 @@ impl App {
         if self.canvas.part_edit.take().is_some() {
             self.ui.error = None;
         }
+        drop(self.stop_waiting());
         self.ui.recovery.clear();
         self.forget_placed();
         self.doc.sel_mut().clear();

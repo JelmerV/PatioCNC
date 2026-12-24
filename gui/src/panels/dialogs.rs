@@ -116,8 +116,8 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
                 app.save();
                 if app.tabs_awaited() {
                     app.ui.pending = None;
+                    // after the save, which waits as well
                     app.when_closed(Box::new(move |x| {
-                        x.save();
                         if !x.doc.dirty() {
                             x.perform(action);
                         }

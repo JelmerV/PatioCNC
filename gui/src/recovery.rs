@@ -136,6 +136,16 @@ fn scan(dir: &Path) -> Vec<Candidate> {
     entries.sort_by_key(|a| std::cmp::Reverse(a.saved));
     entries
 }
+#[cfg(test)]
+impl State {
+    /// Has a copy due now. Then whether the last tick wrote one.
+    pub(crate) fn due(&mut self) {
+        self.next = Instant::now();
+    }
+    pub(crate) fn writes(&self) -> bool {
+        self.job.is_some() || self.own.exists()
+    }
+}
 impl State {
     pub fn start(dir: Option<PathBuf>, ctx: &egui::Context) -> Self {
         let mut s = Self::default();

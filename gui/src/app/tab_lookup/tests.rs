@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::{Action, DlgKind};
 use patiocnc_core::commands::panel::{apply, Intent};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::ProjectData;
@@ -134,11 +135,13 @@ fn an_edit_takes_a_waiting_done_back() {
         !a.finish_part_edit(),
         "the switch in the group around it counts"
     );
-    a.ui.after_save = Some(crate::app::Action::Quit);
+    a.ui.after_save = Some(Action::Quit);
     a.edit(None, |d| shapes::translate(&mut d.loops[0], 1.0, 0.0));
     a.part_edit_guard();
     assert!(!a.tabs_awaited() && a.part_editing());
     assert!(a.ui.after_save.is_none());
+    let said = a.ui.error.clone().unwrap_or_default();
+    assert!(said.contains("stays open, because it was edited"), "{said}");
 }
 
 /// The toolpath waits for them and is that of the project Done leaves; a look at the project meanwhile does not.
@@ -241,4 +244,236 @@ fn a_switch_in_an_inner_group_only_is_looked_up() {
     assert!(a.tabs_looked_up());
     by_hand(&mut a);
     assert!(!a.tabs_looked_up());
+}
+
+fn temp(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("patio-lookup-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// What one of the ways out of an open group has to have done.
+type Way = (&'static str, fn(&mut App), fn(&App));
+
+fn saved(a: &App) {
+    assert!(!a.doc.dirty());
+    let read = std::fs::read_to_string(a.doc.path()).unwrap();
+    let file = patiocnc_core::load_project(&read).unwrap();
+    assert_eq!(program(&file.data), program(a.doc.data()));
+}
+
+/// The confirm dialog with a click on its Save.
+fn answer_save(a: &mut App) {
+    use eframe::egui::{self, vec2, Event, PointerButton, Pos2, Rect, Shape};
+    let ctx = egui::Context::default();
+    let frame = |a: &mut App, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0))),
+            events,
+            ..Default::default()
+        };
+        let out = crate::headless::run_ui(&ctx, input, |ui| {
+            crate::panels::confirm_dialog(ui.ctx(), a);
+        });
+        let mut texts = out.shapes.into_iter().filter_map(|s| match s.shape {
+            Shape::Text(t) if t.galley.text() == "Save" => Some(t.pos + vec2(4.0, 6.0)),
+            _ => None,
+        });
+        texts.next_back()
+    };
+    for _ in 0..3 {
+        frame(a, vec![]);
+    }
+    let pos = frame(a, vec![]).expect("the button");
+    frame(a, vec![Event::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        let button = Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(a, vec![button]);
+    }
+}
+
+const WAYS: [Way; 8] = [
+    ("Save", App::save, saved),
+    ("Save as", App::save_as_dialog, |a| {
+        assert!(a.ui.dlg.as_ref().is_some_and(|d| d.kind == DlgKind::SaveAs));
+    }),
+    (
+        "a Save dialog answered late, to quit after it",
+        |a| {
+            a.ui.after_save = Some(Action::Quit);
+            let path = a.doc.path().to_string();
+            a.finish_dialog(DlgKind::SaveAs, path.into());
+        },
+        |a| {
+            saved(a);
+            assert!(a.ui.want_quit);
+        },
+    ),
+    ("Export G-code", App::export_gcode_dialog, |a| {
+        assert!(a.ui.win.export);
+    }),
+    ("the setup sheet", App::setup_sheet_dialog, |a| {
+        let said = a.ui.error.clone().unwrap_or_default();
+        assert!(said.contains("still being worked out"), "{said}");
+    }),
+    (
+        "Export drawing",
+        |a| a.export_drawing_dialog(patiocnc_core::drawing_export::Format::Dxf, false),
+        |a| {
+            let kind = a.ui.dlg.as_ref().map(|d| d.kind);
+            assert!(kind == Some(DlgKind::ExportDrawing));
+        },
+    ),
+    (
+        "Save in the question before quitting",
+        |a| {
+            a.ui.pending = Some(Action::Quit);
+            answer_save(a);
+            assert!(a.ui.pending.is_none() && !a.ui.want_quit && a.doc.dirty());
+        },
+        |a| {
+            saved(a);
+            assert!(a.ui.want_quit);
+        },
+    ),
+    (
+        "Save, and then Export",
+        |a| {
+            a.save();
+            a.export_gcode_dialog();
+        },
+        |a| {
+            saved(a);
+            assert!(a.ui.win.export);
+        },
+    ),
+];
+
+/// What needs the whole project and waits for the tabs goes on, also when the group is edited meanwhile: with what it holds then.
+#[test]
+fn an_edit_does_not_stop_what_waits_for_the_whole_project() {
+    let dir = temp("ways");
+    for edited in [false, true] {
+        for (k, (name, leave, done)) in WAYS.into_iter().enumerate() {
+            println!("{name}, edited {edited}");
+            let (mut a, outer, inner) = app();
+            let path = dir.join(format!("{k}-{edited}.patio"));
+            a.doc.set_path(path.display().to_string());
+            a.enter_part_edit(outer);
+            a.enter_part_edit(inner);
+            by_hand(&mut a);
+            let (hold, _) = stuck(&mut a, Duration::ZERO);
+            leave(&mut a);
+            assert!(a.tabs_awaited() && a.part_editing() && !path.exists());
+            a.canvas.tab_lookup.closing.as_mut().unwrap().since -= QUIET;
+            if edited {
+                a.edit(None, |d| shapes::translate(&mut d.loops[0], 0.0, 9.0));
+            }
+            a.part_edit_guard();
+            assert_eq!(a.ui.error.as_deref(), Some(waiting()), "{name}");
+            drop(hold);
+            frames(&mut a);
+            a.part_edit_guard();
+            assert!(!a.part_editing(), "{name}");
+            assert_ne!(a.ui.error.as_deref(), Some(waiting()), "{name}");
+            let part = a.doc.data().parts.iter().find(|p| p.loops.len() == 2);
+            let low = shapes::bbox(&part.unwrap().loops[0]).unwrap()[1];
+            let high = shapes::bbox(&part.unwrap().loops[1]).unwrap()[1];
+            assert_eq!(low - high, if edited { 9.0 } else { 0.0 }, "{name}");
+            done(&a);
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Closing the window on an untitled drawing with Save: frames pass while the file dialog is open.
+#[test]
+fn quitting_goes_on_after_the_file_dialog_without_an_open_group() {
+    let dir = temp("quit");
+    let (mut a, _, _) = app();
+    assert!(a.doc.path().is_empty() && a.doc.dirty());
+    a.ui.pending = Some(Action::Quit);
+    answer_save(&mut a);
+    assert!(a.ui.dlg.is_some() && a.ui.pending.is_none());
+    for _ in 0..3 {
+        a.part_edit_guard();
+    }
+    a.ui.dlg = None;
+    a.finish_dialog(DlgKind::SaveAs, dir.join("a.patio"));
+    assert!(!a.doc.dirty() && a.ui.want_quit);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Edits that start the lookup anew do not make a Save wait longer than the limit as a whole.
+#[test]
+fn a_save_waits_no_longer_than_the_limit_whatever_is_edited() {
+    let dir = temp("limit");
+    let (mut a, outer, _) = app();
+    let path = dir.join("a.patio");
+    a.doc.set_path(path.display().to_string());
+    a.enter_part_edit(outer);
+    by_hand(&mut a);
+    a.save();
+    a.canvas.tab_lookup.closing.as_mut().unwrap().since -= LIMIT;
+    // one that has just begun
+    let (_hold, cancel) = stuck(&mut a, Duration::ZERO);
+    a.part_edit_guard();
+    assert!(!a.tabs_awaited() && !a.part_editing() && cancel.is_cancelled());
+    saved(&a);
+    a.report_refusal();
+    let said = a.ui.error.clone().unwrap_or_default();
+    assert!(said.contains(NOTE), "{said}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A Save that waits still happens when the group is closed by hand first, and not in another project that is opened instead.
+#[test]
+fn a_waiting_save_outlives_the_group_but_not_the_project() {
+    let dir = temp("closed");
+    for by_done in [true, false] {
+        let (mut a, outer, _) = app();
+        let path = dir.join(format!("{by_done}.patio"));
+        a.doc.set_path(path.display().to_string());
+        a.enter_part_edit(outer);
+        by_hand(&mut a);
+        a.save();
+        if by_done {
+            while !a.tabs_looked_up() {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert!(a.finish_part_edit() && !path.exists());
+        } else {
+            a.perform(Action::New);
+        }
+        a.part_edit_guard();
+        assert!(!a.tabs_awaited());
+        assert_eq!(path.exists(), by_done);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The copy for recovery waits for the tabs too, and is written when they are known.
+#[test]
+fn a_copy_for_recovery_is_not_written_before_the_tabs_are_known() {
+    let dir = temp("recovery");
+    let (mut a, outer, _) = app();
+    let ctx = a.ctx.clone();
+    a.ui.recovery = crate::recovery::State::start(Some(dir.clone()), &ctx);
+    a.enter_part_edit(outer);
+    by_hand(&mut a);
+    let (hold, _) = stuck(&mut a, Duration::ZERO);
+    a.ui.theme_checked = Instant::now();
+    a.ui.recovery.due();
+    a.housekeeping(&ctx);
+    assert!(!a.ui.recovery.writes());
+    drop(hold);
+    a.housekeeping(&ctx);
+    assert!(a.ui.recovery.writes() && a.part_editing());
+    drop(a);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

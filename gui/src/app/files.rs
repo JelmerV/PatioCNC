@@ -151,6 +151,12 @@ impl App {
         if self.ui.dlg.is_some() {
             return;
         }
+        // a test gets no window of the desktop
+        #[cfg(test)]
+        let f = move || {
+            drop(f);
+            Ok(None)
+        };
         let job = crate::jobs::Job::spawn(&self.ctx, "file-dialog", f);
         self.ui.dlg = Some(Dlg { kind, job });
     }
@@ -222,6 +228,11 @@ impl App {
             DlgKind::DirProject | DlgKind::DirImport | DlgKind::DirGcode => {}
             DlgKind::Open => self.request(Action::Open(p.display().to_string())),
             DlgKind::SaveAs => {
+                // answered with a group opened since: what comes after the save waits with it
+                if !self.close_part_editor() {
+                    self.when_closed(Box::new(move |x| x.finish_dialog(kind, p)));
+                    return;
+                }
                 let path = project_save_path(p).display().to_string();
                 let saved = self.write_project(&path);
                 if let Some(action) = self.ui.after_save.take().filter(|_| saved) {
@@ -351,6 +362,9 @@ impl App {
             return;
         }
         let Some((project, selection)) = self.drawing_to_export(selection_only) else {
+            self.when_closed(Box::new(move |x| {
+                x.export_drawing_dialog(format, selection_only)
+            }));
             return;
         };
         let ext = format.extension();

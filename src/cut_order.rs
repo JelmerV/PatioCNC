@@ -411,6 +411,6 @@ impl Breaking {
 }
 
 mod keep;
-pub(crate) use keep::{keep, ranks, Was};
+pub(crate) use keep::{keep, ranks, Origin, Was};
 #[cfg(test)]
 mod tests;

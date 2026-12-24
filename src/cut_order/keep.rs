@@ -14,8 +14,29 @@ use std::ops::Range;
 /// A live-array cell as the cutting order has it: the array's index, the row and the column.
 pub(crate) type Cell = (usize, u32, u32);
 
-/// What a new id stands for in the project as it was: the id there, and the live-array cell it was made of.
-pub(crate) type Was = HashMap<ObjectId, (ObjectId, Option<Cell>)>;
+/// What a shape or group was in the project before.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Origin {
+    /// Its id there.
+    pub id: ObjectId,
+    /// The live-array cell it was made of.
+    pub cell: Option<Cell>,
+    /// The instance it came directly out of: with it gone, nothing else tells the shapes of linked copies apart.
+    pub out_of: Option<ObjectId>,
+}
+
+impl Origin {
+    pub fn of(id: ObjectId) -> Self {
+        Self {
+            id,
+            cell: None,
+            out_of: None,
+        }
+    }
+}
+
+/// What stands for something else than its id says, or came out of an instance.
+pub(crate) type Was = HashMap<ObjectId, Origin>;
 
 /// What a slot is told by: the shape, the instances it is placed through (innermost first) and the cell.
 type Known = (ObjectId, Vec<ObjectId>, Option<Cell>);
@@ -32,7 +53,8 @@ fn path(order: &Order, at: Option<usize>) -> Vec<ObjectId> {
 pub(crate) fn keep(before: &ProjectData, after: &mut ProjectData, was: &Was, flat: Option<usize>) {
     let old = crate::ids::all_ids(before);
     let there: HashSet<ObjectId> = (crate::ids::all_ids(after).into_iter())
-        .map(|id| was.get(&id).map_or(id, |w| w.0))
+        .map(|id| was.get(&id).map_or(id, |w| w.id))
+        .chain(was.values().filter_map(|w| w.out_of))
         .filter(|id| old.contains(id))
         .collect();
     let mut by_id: HashMap<(ObjectId, Option<Cell>), Vec<Rank>> = HashMap::new();
@@ -53,17 +75,19 @@ pub(crate) fn keep(before: &ProjectData, after: &mut ProjectData, was: &Was, fla
     // the slots of `after` without array copies, and where each was
     let find = |s: &Slot, path: Vec<ObjectId>| -> Rank {
         let mut cell = None;
-        let mut then = |id: ObjectId| match was.get(&id) {
-            Some((was, c)) => {
-                cell = cell.or(*c);
-                *was
-            }
-            None => id,
+        let mut then = |id: ObjectId| {
+            let w = was.get(&id).copied().unwrap_or(Origin::of(id));
+            cell = cell.or(w.cell);
+            (w.id, w.out_of)
         };
-        let shape = then(s.shape);
-        let path: Vec<ObjectId> = (path.into_iter().map(&mut then))
-            .filter(|id| there.contains(id))
-            .collect();
+        let (shape, out_of) = then(s.shape);
+        let mut known: Vec<ObjectId> = out_of.into_iter().collect();
+        for id in path {
+            let (id, out_of) = then(id);
+            known.extend([Some(id), out_of].into_iter().flatten());
+        }
+        known.retain(|id| there.contains(id));
+        let path = known;
         match by_id.get(&(shape, cell)).map(Vec::as_slice) {
             Some([one]) => Some(*one),
             Some(_) => by_path.get(&(shape, path, cell)).copied(),
@@ -106,14 +130,19 @@ pub(crate) fn keep(before: &ProjectData, after: &mut ProjectData, was: &Was, fla
     tidy(after);
 }
 
-/// Where each shape comes in the cutting order, by its id: the first of its places.
-pub(crate) fn ranks(d: &ProjectData) -> HashMap<ObjectId, usize> {
+/// Where each shape comes in the cutting order: by its id and the instance it is directly in, and by its id alone (none for the
+/// instance), which is the first of its places.
+pub(crate) fn ranks(d: &ProjectData) -> HashMap<(ObjectId, Option<ObjectId>), usize> {
     let defs = Defs::new(d);
     let slots = slots(d, &defs);
     let mut out = HashMap::new();
-    let sorted = Order::new(d, &defs, &d.cut_order).sorted(&slots);
-    for (n, i) in sorted.into_iter().enumerate() {
-        out.entry(slots[i].shape).or_insert(n);
+    let order = Order::new(d, &defs, &d.cut_order);
+    for (n, i) in order.sorted(&slots).into_iter().enumerate() {
+        let s = &slots[i];
+        out.entry((s.shape, None)).or_insert(n);
+        if let Some(at) = s.place {
+            out.entry((s.shape, Some(order.places[at].id))).or_insert(n);
+        }
     }
     out
 }

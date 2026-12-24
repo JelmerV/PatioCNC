@@ -2,7 +2,7 @@
 use super::{
     ask, lost_notice, only_regrouped, sound, step, why, Answer, Done, Miss, Plan, Refused,
 };
-use crate::cut_order::{self, ranks, Was};
+use crate::cut_order::{self, ranks, Origin, Was};
 use crate::document::Document;
 use crate::i18n::{n_, tr, tr_f};
 use crate::ids::ObjectId;
@@ -167,10 +167,15 @@ pub(crate) fn group_opened(d: &mut ProjectData, all: &[(Scope, Selection)]) -> u
         if all && reasons::units(&w, *scope, sel) < 2 {
             continue; // one text is one thing already
         }
-        let made = all
-            && reasons::apart(&w, *scope, sel).is_none()
-            && gather(&mut w, *scope, sel, [0.0; 2], &mut work).is_some();
-        loose += usize::from(!made);
+        let locked = reasons::own_lock(&w, *scope, sel);
+        let made = (all && reasons::apart(&w, *scope, sel).is_none())
+            .then(|| gather(&mut w, *scope, sel, [0.0; 2], &mut work))
+            .flatten();
+        loose += usize::from(made.is_none());
+        // the lock of a layer is one to unlock already
+        if let Some(i) = made.and_then(|(id, _)| placed_mut(&mut w, id)) {
+            i.lock = locked;
+        }
     }
     crate::arrays::prune(&mut w);
     cut_order::keep(d, &mut w, &Was::new(), None);
@@ -224,7 +229,7 @@ fn come_apart(plan: &mut Plan, scope: Scope, ids: &[ObjectId], memo: &Memo) -> R
 }
 
 /// The groups `ids` taken apart as they lie, compared once.
-fn together(
+pub(super) fn together(
     before: &ProjectData,
     scope: Scope,
     ids: &[ObjectId],
@@ -274,17 +279,20 @@ fn opened(
         let (of, new) = copy_definitions(&mut own, &[part].into());
         from = of.get(&part).copied().unwrap_or(part);
         for (new, old) in new {
-            let old = was.get(&old).map_or(old, |w| w.0);
-            was.insert(new, (old, None));
+            let old = was.get(&old).map_or(old, |w| w.id);
+            was.insert(new, Origin::of(old));
         }
         if let Some(i) = placed_mut(&mut own, id) {
             i.part = from;
         }
     }
     let shapes = loops(&own, Some(from)).iter().map(|l| l.id);
-    let all = shapes
+    let all: Selection = shapes
         .chain(instances(&own, Some(from)).iter().map(|i| i.id))
         .collect();
+    for held in &all {
+        was.entry(*held).or_insert(Origin::of(*held)).out_of = Some(id);
+    }
     Some((own, all, Some(from)))
 }
 
@@ -440,7 +448,11 @@ fn brought(
     if let (Some(to), Ok(_)) = (to, path(&w, to)) {
         let rank = ranks(before);
         if let Some(p) = w.parts.iter_mut().find(|p| p.id == to) {
-            let of = |id: &ObjectId| rank.get(was.get(id).map_or(id, |w| &w.0)).copied();
+            let of = |id: &ObjectId| {
+                let o = was.get(id).copied().unwrap_or(Origin::of(*id));
+                let own = rank.get(&(o.id, o.out_of));
+                own.or_else(|| rank.get(&(o.id, None))).copied()
+            };
             p.loops.sort_by_key(|l| of(&l.id));
         }
     }

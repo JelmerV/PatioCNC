@@ -6,6 +6,7 @@
 //! original reaches every copy. `expand::for_cutting` is the project as it is cut (the generator, the warnings and the setup sheet
 //! go through it, so the G-code, the 3D preview and the checks all have the copies), `expand::for_display` is what the drawing
 //! shows faded, and [`flatten`] turns the copies into shapes (and instances) of their own.
+use crate::cut_order::Origin;
 use crate::ids::ObjectId;
 use crate::model::{GridArray, LoopData, ProjectData, TabPt};
 use crate::selection::Selection;
@@ -324,7 +325,10 @@ pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<ObjectId> {
         });
     }
     let from: Vec<_> = (cps.iter())
-        .map(|cp| (cp.src, Some((index, cp.cell.row, cp.cell.col))))
+        .map(|cp| Origin {
+            cell: Some((index, cp.cell.row, cp.cell.col)),
+            ..Origin::of(cp.src)
+        })
         .collect();
     let mut r = push_copies(d, cps);
     was.extend(r.iter().copied().zip(from));
@@ -347,7 +351,14 @@ pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<ObjectId> {
                 if let Some(i) = d.instances.last_mut() {
                     i.id = n;
                 }
-                was.insert(n, (o.id, Some((index, cell.row, cell.col))));
+                let cell = Some((index, cell.row, cell.col));
+                was.insert(
+                    n,
+                    Origin {
+                        cell,
+                        ..Origin::of(o.id)
+                    },
+                );
                 r.push(n);
             }
         }
@@ -380,11 +391,17 @@ fn in_order(
         let Some(cell) = was.get(&i.id).filter(|_| made.contains(&i.id)) else {
             continue;
         };
-        let (cell, part) = (cell.1, i.part);
+        let (cell, part) = (cell.cell, i.part);
         let held = crate::nesting::reachable_from(&own, [part]);
         let (of, new) = crate::parts::regroup::copy_definitions(&mut own, &held);
         own.instances[n].part = of.get(&part).copied().unwrap_or(part);
-        was.extend(new.into_iter().map(|(new, old)| (new, (old, cell))));
+        was.extend(new.into_iter().map(|(new, old)| {
+            let origin = Origin {
+                cell,
+                ..Origin::of(old)
+            };
+            (new, origin)
+        }));
     }
     keep(before, &mut own, &was, Some(index));
     if same_cut(before, &own).is_ok() {

@@ -78,8 +78,17 @@ fn chosen_groups<'a>(
 
 /// Whether a shape of `scope` is locked: by itself, its layer or its text.
 fn shape_locked(d: &ProjectData, scope: Scope, l: &LoopData) -> bool {
+    d.shape_locked(l) || text_locked(d, scope, l)
+}
+
+fn text_locked(d: &ProjectData, scope: Scope, l: &LoopData) -> bool {
     let text = |g| groups(d, scope).iter().any(|x| x.id == g && x.locked);
-    d.shape_locked(l) || l.grp.is_some_and(text)
+    l.grp.is_some_and(text)
+}
+
+/// A shape of `sel` is locked by itself or its text; what its layer says does not count.
+pub(crate) fn own_lock(d: &ProjectData, scope: Scope, sel: &Selection) -> bool {
+    chosen(d, scope, sel).any(|l| l.lock || text_locked(d, scope, l))
 }
 
 /// Why the placed group `i` is locked: it is itself, or a shape or group in it is, at any depth, by its own lock, its layer or its text.

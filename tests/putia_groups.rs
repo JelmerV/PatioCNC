@@ -2,6 +2,8 @@
 //! shape, operation, tab or lock is lost and what is cut stays the same; a group that cannot be made comes in as loose shapes, with
 //! one note for the file.
 use super::group_order::{grid, program, sequence, shape_kinds, Rng};
+use patiocnc_core::commands::{groups, scripted};
+use patiocnc_core::document::Document;
 use patiocnc_core::ids::{LayerId, ObjectId};
 use patiocnc_core::model::*;
 use patiocnc_core::opkind::OpKind;
@@ -253,12 +255,26 @@ fn eyes_and_locks_stay() {
     assert_eq!(loose, 0);
     nothing_lost(&d, &new, "eyes and locks");
     let flags: Vec<_> = new.instances.iter().map(|i| (i.hide, i.lock)).collect();
-    // hidden when all of it is, locked when some of it is, by its layer too
+    // hidden when all of it is, locked when some of it is; what its layer locks is locked by that alone
     assert_eq!(
         flags,
-        [(false, true), (true, false), (false, false), (false, true)]
+        [(false, true), (true, false), (false, false), (false, false)]
     );
     same_program(&d, &new, "hidden shapes are cut");
+    // the layer's lock holds for the group, and is the only one to take away
+    let mut doc = Document::new(
+        ProjectFile {
+            data: new,
+            ..shapes::blank_project()
+        },
+        String::new(),
+    );
+    let i = doc.data().instances[3].id;
+    let ungroup = |doc: &mut Document| groups::ungroup(doc, &[i].into());
+    assert!(ungroup(&mut doc).is_err());
+    let unlock = |d: &mut ProjectData| d.layers.iter_mut().for_each(|l| l.locked = false);
+    scripted::run(&mut doc, None, unlock).unwrap();
+    ungroup(&mut doc).unwrap();
 }
 
 fn import(n: i64, name: &str) -> ShapeGroup {

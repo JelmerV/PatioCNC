@@ -105,13 +105,19 @@ full local test run on an incremental build pays about 30 s for it once per cand
 spread (the last two rows), and the workspace's crates build a quarter faster. The golden files and snapshots are
 byte-identical under both settings (the same tests pass).
 
-**On GitHub the effect is not measured.** The setting changes the flags of every crate, so the runs of this branch that
-have it built their dependencies again (380 and 481 s for the whole run); what a run takes with warm caches is known only
-after `main` has saved them. Their test steps do not settle it either. With the same split, before and then in three runs
-after: core-heavy 104 s, then 139, 130 and 179 s; core-rest 121 s, then 84, 90 and 84 s; gui-heavy 83 s, then 70, 69 and
-60 s. One test (`vcarve_optimization::phase6_trajectory…`) took 29 s before and 19, 21 and 29 s after. The runners differ
-by more than the setting can. If core-heavy turns out to be the slowest job on `main`, move a module to the rest side of
-its split; `CARGO_PROFILE_DEV_LTO: "false"` in the workflow's `env` would give CI alone the old setting.
+**On GitHub the setting by itself is not measured; the whole change is.** After the merge (`6ed550b`, 2026-12-23) the first
+run on `main` built every cache again (467 s), the next two took 265 and 271 s, and the 23 green pull-request runs against
+`main` in the ten hours after it took 317 s at the median (259 to 464 s), against 408 s (347 to 628 s) before: the job
+split and the profile together. Over those 23 runs the largest jobs were core-rest (median 274 s, 187 to 345 s; the slowest
+job in 12 runs), gui-rest (247 s, 190 to 304 s; in 5) and core-heavy (243 s, 172 to 308 s; in 6). No job leads every time;
+if the split is balanced again, core-rest is the one to lighten, for about half a minute at most.
+
+The setting's own share stays unknown. It changes the flags of every crate, so the runs of the branch that had it built
+their dependencies again (380 and 481 s for the whole run), and their test steps do not settle it either. With the same
+split, before and then in three runs after: core-heavy 104 s, then 139, 130 and 179 s; core-rest 121 s, then 84, 90 and
+84 s; gui-heavy 83 s, then 70, 69 and 60 s. One test (`vcarve_optimization::phase6_trajectory…`) took 29 s before and 19,
+21 and 29 s after. The runners differ by more than the setting can. `CARGO_PROFILE_DEV_LTO: "false"` in the workflow's
+`env` would give CI alone the old setting.
 
 ### Five Linux test jobs instead of two
 
@@ -252,6 +258,79 @@ heavy tests at opt-level 2 or 3) and would not be recompiled, twice, with every 
 the 25 % bar for edits, perhaps 10 to 15 % on a cold build and on the heavy tests. It should be measured again on a
 prototype before anyone adopts it, together with [editing phase 9](../../plans/editing.md#phase-9--compile-time-dependency-boundaries-l).
 
+## Several branches side by side
+
+For a reviewer who builds several pull requests on one machine: four ways to have a second, third and fourth branch built,
+measured on the same host on 2026-12-23 and 24 with nothing else running, one sample each. The prepared checkout is `main`
+at `6c8760d`; the branches are the heads of three open pull requests as they stood: #310 (`1c2b19a`, 9 Rust files in the
+core, the GUI and the tests), #313 (`68395e8`, new integration tests only) and the sprint branch of #277 (`ba9b174`, 135
+Rust files away from `main` and 141 from #310). `lto = "off"` was set through `CARGO_PROFILE_DEV_LTO=off`, as these commits
+predate it. Each row is the checkout, then one focused test
+(`cargo test --lib sha256::`), then every test target (`cargo test --workspace --no-run`); a further build had nothing
+left to do every time.
+
+| Way | Focused test | Everything, from the checkout | `target/` |
+|---|---|---|---|
+| (a) A new worktree, cold: `main`, #310 | 158, 175 s | 418, 447 s | 5.0 GiB each |
+| (b) A new worktree with `cp -a` of the prepared `target/` (the copy: 3-5 s): #310, #313, #277 | 122, 114, 111 s | 290, 270, 268 s | 6.7-6.9 GiB each |
+| (c) A fixed worktree switched from `main` to #313 | 0.4 s | 25 s | 6.4-6.8 GiB per worktree |
+| (c) Switched to #310 from `main` and from #313, and from #310 back to `main` (twice) | 35-40 s | 99, 95, 95, 89 s | |
+| (c) Switched between #310 and #277, both directions | 90, 100 s | 221, 234 s | |
+| (d) A new worktree with sccache, incremental builds off: #310, #277 (330 of 331 cacheable compiles from the cache) | 118, 131 s | 276, 304 s | 3.2-3.4 GiB each, cache 0.4 GiB |
+| (d) sccache, incremental off: the commit that filled the cache, in another worktree (331 of 331) | 103 s | 193 s | 3.2 GiB |
+| (d) sccache, incremental builds on: #310, #277 (329 of 329; the workspace's crates are not cacheable then) | 109, 108 s | 256, 259 s | 5.0-5.2 GiB each, cache 0.3 GiB more |
+| (d) sccache, incremental on: the commit that filled the cache, in another worktree | 102 s | 264 s | 5.0 GiB |
+
+**The fixed worktrees win.** A switch keeps the incremental build of the worktree, so the cost follows what differs between
+the two commits: tests only, 25 s; a change in the core, which the GUI and every test binary are built on, 89-99 s; a
+sprint branch, almost a full rebuild of the workspace (221-234 s), still below every other way. Two worktrees switched at the
+same time (to #313 and to #277) took 193 s, one after the other 202 s: four cores are busy either way, so there is hardly a
+gain in building both at once. The recipe is in [development](../../engineering/development.md#several-agents-several-worktrees).
+
+**A copied `target/`** saves the dependencies and nothing else. At a new path Cargo compiles the three workspace crates and
+their test binaries again and no dependency (checked: the same commit in a new worktree took 226 s), and it starts them
+without the incremental build of the folder the copy came from. It is the way to set up a fixed worktree, not to switch.
+
+**sccache** (0.22.0, one local cache for all worktrees) is not added: it does not beat the fixed worktrees in any measured
+case. It serves every library from its cache, and that is not where the time is: the unit-test binary of the core, the
+integration-test binary and the GUI are executables, which sccache never caches (with the build scripts and the procedural
+macros, 123 to 125 calls), so a worktree of a commit that is in the cache entirely still takes 193 s and a pull request's
+head 256 to 304 s. That is level with a copied `target/` (268 to 290 s), which shares the dependencies as well and needs
+no tool.
+
+`SCCACHE_BASEDIRS_GIT_ROOT=true` did not share anything between worktrees with this version. The rows above set
+`SCCACHE_BASEDIRS` to the worktree of each build instead, which does. Under the first setting 275 of 331 cacheable compiles
+of another worktree hit and 56 missed (both workspace libraries and 54 compiles of dependencies such as serde, egui and
+winit), also for the very commit that filled the cache, and a new worktree took 303 to 333 s; in the worktree that filled
+the cache, after deleting `target/`, all 331 hit (238 s, with sccache's debug log on). The independent review reproduced the difference between the
+two settings on a workspace of two small crates. Why the first has no effect was not pursued.
+
+**No stale build was used** in any of these ways. The check: two commits on top of `main` that differ in one constant of the
+core, and a unit test, an integration test and a GUI test that compare the compiled constant with a file read at run time,
+so a build that reuses the other commit's code fails. Three checks could have caught one, and all tests passed in each:
+a fixed worktree switched forward, back and forward again; a `target/` built for the other commit put back at the same
+path after the checkout, with the old file times (`cp -a`) and with new ones (`cp -r`, which Cargo's comparison of times is
+not made for, so that pass may be luck: copy with `cp -a`); and sccache with incremental builds off for the commits in the
+order first, second, first, each in a new worktree, where the third got the first commit's core from the cache (331 of 331).
+A `target/` copied into a new worktree passed too, which proves little: Cargo compiles the workspace again there anyway.
+What stays true of a switched worktree: the binaries in its `target/` are the previous head's until Cargo has built again.
+
+**Repeat it** with [`scripts/measure-switch.py`](../../../scripts/measure-switch.py), which makes its worktrees under a folder
+of its own and deletes nothing. Every stage in one go needs about 80 GiB; these numbers came from a stage or two per call,
+with the finished worktrees removed in between (`git worktree remove --force`; `base` stays, `slot2` until `pair` has run),
+which needs about 30 GiB:
+
+```bash
+M="python3 scripts/measure-switch.py --root /tmp/switch --base origin/main --prs a=<sha>,b=<sha>,c=<sha>"
+$M --stages base,cold                # then remove cold-a
+$M --stages copy                     # then remove copy-*
+$M --stages slots,pair               # then remove slot2
+$M --stages canary                   # then remove canary-*
+$M --stages canary-restore           # then remove canary-* and the two canary-restore-target folders
+$M --sccache <binary> --stages sccache --incremental off    # then remove sc-ni-*; likewise --incremental on
+$M --sccache <binary> --stages canary-sccache
+```
+
 ## What a session saves
 
 | | Before | After |
@@ -260,9 +339,9 @@ prototype before anyone adopts it, together with [editing phase 9](../../plans/e
 | One test after an edit that moves lines in the core | 51 to 84 s | 17 to 37 s |
 | One GUI test after such an edit in the core | 38 to 93 s | 17 to 39 s |
 | The full local gate (Clippy, nextest, shared-process run) | about 10.5 min | about 11 min |
-| Waiting for GitHub after a push | 408 s median, 471 s on today's `main` | 285 to 324 s (the job split with warm caches; with the new profile not yet measured, see above) |
+| Waiting for GitHub after a push | 408 s median, 471 s on that day's `main` | 317 s median over the 23 pull-request runs after the merge; 265 and 271 s on `main` |
 
 A session that sets up once, makes ten edits that move lines in the core with a test after each, runs the gate once and
-pushes three times saves 17 to 24 minutes: 6.5 to 7.5 at the start, 5.5 to 8 in the edit loop (34 to 50 s an edit) and 5 to 9
-waiting for GitHub (1.5 to 3 minutes a push), less half a minute in the gate. Where the environment runs the setup script
+pushes three times saves 16 to 20 minutes: 6.5 to 7.5 at the start, 5.5 to 8 in the edit loop (34 to 50 s an edit) and 4.5
+waiting for GitHub (1.5 minutes a push at the median), less half a minute in the gate. Where the environment runs the setup script
 before the session starts, the first part is saved there instead of in the session.

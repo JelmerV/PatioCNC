@@ -7,6 +7,7 @@ use super::*;
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// What to do on the UI thread with the result of the work.
@@ -35,13 +36,16 @@ pub struct FileWork {
     /// next line.
     pub inline: bool,
     running: Vec<Task>,
-    /// Writes to a path another write is still busy with: they run in order, or the older text could land last.
-    waiting: Vec<(PathBuf, Work)>,
+    /// Work on a path a write is still busy with: it runs in order, or the older text could land last or be read back.
+    waiting: Vec<(PathBuf, Access, Work)>,
     /// Counts the saves and opens of the project: only the result of the last one of each counts.
     saves: u64,
     opens: u64,
     /// The save of the open project that is not finished yet, and the file it goes to.
     saving: Option<(u64, String)>,
+    /// Counts the projects that were open: what was asked for in one is not done in the next.
+    projects: u64,
+    landed: Landed,
     /// The window was closed while a file was being written: quit when it is done.
     quitting: bool,
 }
@@ -55,6 +59,8 @@ impl FileWork {
             saves: 0,
             opens: 0,
             saving: None,
+            projects: 0,
+            landed: Landed::default(),
             quitting: false,
         }
     }
@@ -64,13 +70,32 @@ impl FileWork {
         self.saving.is_some()
     }
 
+    /// The save that is not finished yet, to tell it from a later one.
+    pub(super) fn save_ticket(&self) -> Option<u64> {
+        self.saving.as_ref().map(|s| s.0)
+    }
+
+    pub(super) fn landed(&self) -> Landed {
+        self.landed.clone()
+    }
+
+    pub(super) fn project(&self) -> u64 {
+        self.projects
+    }
+
+    /// Something could not be written, or went wrong otherwise: the window stays open, so that it can be read.
+    pub fn stay_open(&mut self) {
+        self.quitting = false;
+    }
+
     /// The file the project is being saved to.
     pub(super) fn saving_to(&self) -> Option<&str> {
         self.saving.as_ref().map(|(_, path)| path.as_str())
     }
 
     fn writing(&self) -> bool {
-        !self.waiting.is_empty() || self.running.iter().any(|t| t.access == Access::Write)
+        self.waiting.iter().any(|w| w.1 == Access::Write)
+            || self.running.iter().any(|t| t.access == Access::Write)
     }
 
     pub(super) fn begin_save(&mut self, path: &str) -> u64 {
@@ -100,7 +125,37 @@ impl FileWork {
     /// The open project makes room for another one: the saves and opens still under way are not about that one.
     pub(super) fn forget_project(&mut self) {
         self.opens += 1;
+        self.projects += 1;
         self.saving = None;
+    }
+}
+
+/// The saves that reached the disk: which one was the last at each file, by its real path. Two names of one file that the paths do not
+/// show (a drive letter and the server's own name, a link) are found here, on the worker, where the disk may be asked.
+#[derive(Clone, Default)]
+pub(super) struct Landed(Arc<Mutex<Vec<(u64, PathBuf)>>>);
+
+impl Landed {
+    /// Writes `file` to `path` as save number `ticket`, unless a later save is there already: a save held up by a disk that did not
+    /// answer never puts its older text back.
+    pub(super) fn save(
+        &self,
+        ticket: u64,
+        path: &Path,
+        file: &patiocnc_core::ProjectFile,
+    ) -> Result<(), String> {
+        let real = || std::fs::canonicalize(path).ok();
+        let saved = patiocnc_core::persistence::save_to_checked(path, file, || {
+            let Some(real) = real() else { return true };
+            let landed = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            !landed.iter().any(|(t, p)| *t > ticket && *p == real)
+        })?;
+        if let Some(real) = real().filter(|_| saved) {
+            let mut landed = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            landed.retain(|(_, p)| *p != real);
+            landed.push((ticket, real));
+        }
+        Ok(())
     }
 }
 
@@ -123,17 +178,16 @@ impl App {
             work()(self);
             return;
         }
+        let files = &mut self.ui.file_work;
         let busy = |t: &Task| t.access == Access::Write && same_file(&t.path, path);
-        if access == Access::Write && self.ui.file_work.running.iter().any(busy) {
-            // a newer text for the same file replaces one that has not been started
-            self.ui
-                .file_work
+        if files.running.iter().any(busy) || files.waiting.iter().any(|w| same_file(&w.0, path)) {
+            // a newer text for the same file replaces one that has not been started; what is read is what was written before it
+            files.waiting.retain(|w| {
+                access == Access::Read || w.1 == Access::Read || !same_file(&w.0, path)
+            });
+            files
                 .waiting
-                .retain(|(p, _)| !same_file(p, path));
-            self.ui
-                .file_work
-                .waiting
-                .push((path.to_path_buf(), Box::new(work)));
+                .push((path.to_path_buf(), access, Box::new(work)));
             return;
         }
         self.start_file_work(path.to_path_buf(), access, Box::new(work));
@@ -159,10 +213,16 @@ impl App {
                 }
                 crate::jobs::Poll::Ready(done) => done,
                 crate::jobs::Poll::Lost => {
-                    let path = self.ui.file_work.running[i].path.display().to_string();
+                    let task = &self.ui.file_work.running[i];
+                    let path = task.path.display().to_string();
+                    let to = self.ui.file_work.saving_to();
+                    let save = task.access == Access::Write
+                        && to.is_some_and(|to| same_file(Path::new(to), &task.path));
                     Box::new(move |a: &mut App| {
-                        a.ui.file_work.forget_project();
-                        a.ui.after_save = None;
+                        if save {
+                            a.ui.file_work.saving = None;
+                            a.ui.after_save = None;
+                        }
                         a.say(
                             Level::Error,
                             tr_f(
@@ -175,15 +235,12 @@ impl App {
             };
             let task = self.ui.file_work.running.remove(i);
             done(self);
-            let next = self
-                .ui
-                .file_work
-                .waiting
-                .iter()
-                .position(|(p, _)| task.access == Access::Write && same_file(p, &task.path));
-            if let Some(n) = next {
-                let (path, work) = self.ui.file_work.waiting.remove(n);
-                self.start_file_work(path, Access::Write, work);
+            let files = &mut self.ui.file_work;
+            let next = |w: &(PathBuf, Access, Work)| same_file(&w.0, &task.path);
+            let busy = files.running.iter().any(|t| same_file(&t.path, &task.path));
+            if let Some(n) = files.waiting.iter().position(next).filter(|_| !busy) {
+                let (path, access, work) = files.waiting.remove(n);
+                self.start_file_work(path, access, work);
             }
         }
         if self.ui.file_work.quitting && !self.writing_files() {

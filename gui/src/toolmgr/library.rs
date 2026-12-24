@@ -151,7 +151,10 @@ impl App {
             Box::new(move |a: &mut App| {
                 a.libs.tool_msg = match r {
                     Ok(()) => tr_f("Exported \"{name}\".", &[("name", &name)]),
-                    Err(e) => tr_f("Could not export: {e}", &[("e", &e)]),
+                    Err(e) => {
+                        a.ui.file_work.stay_open();
+                        tr_f("Could not export: {e}", &[("e", &e)])
+                    }
                 };
             })
         });

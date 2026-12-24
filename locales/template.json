@@ -3200,6 +3200,7 @@
   "{op}: {setting} changed": "",
   "{op}: {setting} {from} → {to}": "",
   "{part} #{n}": "",
+  "{path} was not imported: another project is open now.": "",
   "{post} (choose a post)": "",
   "{pre}\"Clear with\" needs a flat end mill with its values set: the V-bit clears the floor.": "",
   "{pre}An end mill of {v} {un} or less reaches the floor of every shape.": "",

@@ -280,6 +280,9 @@ impl Chrome {
             },
             action: crate::usage::current_action(),
         });
+        if level == Level::Error {
+            self.file_work.stay_open();
+        }
         self.import_offers = None;
         self.banner_level = Some((level, msg.clone()));
         self.error = Some(msg);

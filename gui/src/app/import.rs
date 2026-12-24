@@ -230,10 +230,28 @@ impl App {
     pub fn import_file(&mut self, path: &str) {
         let options = crate::prefs::import_options(&self.ui.prefs);
         let path = path.to_string();
+        let project = self.ui.file_work.project();
+        let part = self.canvas.part_edit.as_ref().map(|p| p.instance);
         self.file_work(Path::new(&path.clone()), Access::Read, move || {
             let drawing =
                 imports::load_with(&path, Kind::Drawing, &options).and_then(imports::drawing);
-            Box::new(move |a: &mut App| a.place_import_file(&path, drawing))
+            Box::new(move |a: &mut App| {
+                if a.ui.file_work.project() != project {
+                    a.say(
+                        crate::app::Level::Warning,
+                        tr_f(
+                            "{path} was not imported: another project is open now.",
+                            &[("path", &path)],
+                        ),
+                    );
+                    return;
+                }
+                // asked for in the project (or in another Part), it does not go into the Part opened since
+                if a.canvas.part_edit.as_ref().map(|p| p.instance) != part {
+                    a.finish_part_edit();
+                }
+                a.place_import_file(&path, drawing)
+            })
         });
     }
 

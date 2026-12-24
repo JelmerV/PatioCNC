@@ -3195,6 +3195,7 @@
   "{op}: {setting} changed": "{op}: {setting} cambiato",
   "{op}: {setting} {from} → {to}": "{op}: {setting} {from} → {to}",
   "{part} #{n}": "{part} n. {n}",
+  "{path} was not imported: another project is open now.": "{path} non è stato importato: ora è aperto un altro progetto.",
   "{post} (choose a post)": "{post} (scegli un post)",
   "{pre}\"Clear with\" needs a flat end mill with its values set: the V-bit clears the floor.": "{pre}\"Sgrossa con\" richiede una fresa a candela con i valori impostati: il fondo lo pulisce la punta a V.",
   "{pre}An end mill of {v} {un} or less reaches the floor of every shape.": "{pre}Una fresa piana di {v} {un} o meno raggiunge il fondo di ogni forma.",

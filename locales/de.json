@@ -3195,6 +3195,7 @@
   "{op}: {setting} changed": "{op}: {setting} geändert",
   "{op}: {setting} {from} → {to}": "{op}: {setting} {from} → {to}",
   "{part} #{n}": "{part} #{n}",
+  "{path} was not imported: another project is open now.": "{path} wurde nicht importiert: Inzwischen ist ein anderes Projekt geöffnet.",
   "{post} (choose a post)": "{post} (Postprozessor wählen)",
   "{pre}\"Clear with\" needs a flat end mill with its values set: the V-bit clears the floor.": "{pre}„Räumen mit“ braucht einen Schaftfräser mit eingestellten Werten: Der V-Fräser räumt den Boden.",
   "{pre}An end mill of {v} {un} or less reaches the floor of every shape.": "{pre}Ein Schaftfräser von {v} {un} oder weniger erreicht den Boden jeder Form.",

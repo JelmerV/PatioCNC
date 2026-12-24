@@ -3195,6 +3195,7 @@
   "{op}: {setting} changed": "{op} : {setting} (modifié)",
   "{op}: {setting} {from} → {to}": "{op} : {setting} {from} → {to}",
   "{part} #{n}": "{part} n° {n}",
+  "{path} was not imported: another project is open now.": "{path} n'a pas été importé : un autre projet est maintenant ouvert.",
   "{post} (choose a post)": "{post} (choisir un post-processeur)",
   "{pre}\"Clear with\" needs a flat end mill with its values set: the V-bit clears the floor.": "{pre}\"Évider avec\" demande une fraise droite dont les valeurs sont renseignées : la fraise en V évide le fond.",
   "{pre}An end mill of {v} {un} or less reaches the floor of every shape.": "{pre}Une fraise droite de {v} {un} ou moins atteint le fond de chaque forme.",

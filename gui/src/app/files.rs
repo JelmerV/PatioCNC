@@ -26,11 +26,19 @@ impl App {
     /// The file named on the command line (a double-clicked project).
     pub fn open_argument(&mut self, path: &str) {
         if !self.dispatch_import(path) {
+            // what the start had to say stays
+            let said = self.ui.error.take();
             self.open(path);
+            self.ui.error = said.or(self.ui.error.take());
         }
     }
 
     pub fn open(&mut self, path: &str) {
+        self.open_over(path, None);
+    }
+
+    /// Opens `path`. `given_up`: the save of the open project the user chose not to wait for.
+    fn open_over(&mut self, path: &str, given_up: Option<u64>) {
         self.ui.error = None;
         let ticket = self.ui.file_work.begin_open();
         let ver = self.doc.edit_ver();
@@ -54,10 +62,17 @@ impl App {
                 if !a.ui.file_work.is_last_open(ticket) {
                     return;
                 }
-                // the open project is being saved: it stays until that is done, unless something else is asked for since
-                if loaded.is_ok() && a.ui.file_work.saving() {
-                    a.ui.after_save.get_or_insert(Action::Open(path));
-                    return;
+                if loaded.is_ok() {
+                    // the user is asked about the open project's changes: the answer is about that project
+                    if a.ui.pending.is_some() {
+                        return;
+                    }
+                    // it is being saved, or given a name: it stays until that is done, unless something else is asked for since
+                    let save = a.ui.file_work.save_ticket();
+                    if a.save_as_is_open() || save.is_some() && save != given_up {
+                        a.ui.after_save.get_or_insert(Action::Open(path));
+                        return;
+                    }
                 }
                 // the project was edited while the file was read: ask about those changes first
                 if loaded.is_ok() && a.doc.edit_ver() != ver {
@@ -82,6 +97,7 @@ impl App {
     ) {
         match loaded {
             Ok((p, notes)) => {
+                self.ui.file_work.forget_project();
                 self.doc.replace(p, path.to_string());
                 self.reset_after_load();
                 // what loading changed in an older file (core's load report), each as a warning
@@ -148,15 +164,31 @@ impl App {
         }
     }
 
+    /// The question for the project's file name is on screen.
+    fn save_as_is_open(&self) -> bool {
+        let dlg = self.ui.dlg.as_ref();
+        dlg.is_some_and(|d| d.kind == DlgKind::SaveAs)
+    }
+
     pub fn perform(&mut self, a: Action) {
+        // the editor's document is a Part of the project being left
+        self.finish_part_edit();
         self.ui.pending = None;
         self.ui.after_save = None;
-        self.ui.file_work.forget_project();
+        if self.save_as_is_open() {
+            // the answer would name the next project
+            self.ui.dlg = None;
+        }
+        let given_up = self.ui.file_work.save_ticket();
+        // (a project to open takes this one's place once it is read)
+        if !matches!(a, Action::Open(_)) {
+            self.ui.file_work.forget_project();
+        }
         // the project being left keeps its window arrangement for next time
         self.remember_workspace(true);
         match a {
             Action::New => self.new_project(),
-            Action::Open(p) => self.open(&p),
+            Action::Open(p) => self.open_over(&p, given_up),
             Action::Sample(k) => self.load_sample(k),
             Action::Recover(path) => match self.ui.recovery.restore(&path) {
                 Ok(project) => {
@@ -845,16 +877,19 @@ impl App {
 
     /// Saves the project to `path` on a worker, then goes on with `after_save`. Whether it is saved already (`FileWork::inline`).
     pub(crate) fn write_project(&mut self, path: &str) -> bool {
+        // the file holds the whole project, also when the Part editor was opened while a name was asked for
+        self.finish_part_edit();
         // a value still being typed or dragged is written too: it becomes its undo step first
         self.doc.end_continuous();
         let ticket = self.ui.file_work.begin_save(path);
         let ver = self.doc.edit_ver();
         let file = self.doc.file().clone();
         let path = path.to_string();
+        let landed = self.ui.file_work.landed();
         self.file_work(Path::new(&path.clone()), Access::Write, move || {
             // the name follows the file name, and the file carries only the tools its operations reference (core's save adapter)
             let t = std::time::Instant::now();
-            let saved = patiocnc_core::persistence::save_to(Path::new(&path), &file);
+            let saved = landed.save(ticket, Path::new(&path), &file);
             // a failed save may leave the old file: its size is not this save's
             let bytes = if saved.is_ok() {
                 std::fs::metadata(&path).map_or(0, |m| m.len())
@@ -880,7 +915,9 @@ impl App {
 
     /// The project as it was at edit version `ver` (`data`) was written to `path`, or could not be.
     fn apply_saved(&mut self, path: &str, saved: Result<(), String>, data: ProjectData, ver: u64) {
-        let after = self.ui.after_save.take();
+        // with a name being asked for, what waits goes on after the save under that name
+        let naming = saved.is_ok() && self.save_as_is_open();
+        let after = self.ui.after_save.take_if(|_| !naming);
         if let Err(e) = saved {
             self.say(
                 crate::app::Level::Error,

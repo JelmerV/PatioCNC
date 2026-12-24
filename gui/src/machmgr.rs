@@ -287,6 +287,9 @@ impl App {
 
     fn say_mach_export(&mut self, name: &str, r: Result<(), String>) {
         let ok = r.is_ok();
+        if !ok {
+            self.ui.file_work.stay_open();
+        }
         self.libs.mach_msg = match r {
             Ok(()) => tr_f("Exported \"{name}\".", &[("name", &name)]),
             Err(e) => tr_f("Could not export: {e}", &[("e", &e)]),

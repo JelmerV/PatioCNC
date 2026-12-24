@@ -165,17 +165,17 @@ fn a_file_that_does_not_answer_never_holds_the_window() {
     a.read_setup_import(pipe.clone());
     a.finish_lib_import(pipe.clone());
     a.request(Action::Open(path.clone()));
-    a.poll_file_work();
+    // (counted before any is collected: the setup backup refuses a pipe at once)
     assert_eq!(a.ui.file_work.running.len(), 7);
+    a.poll_file_work();
     assert!(a.doc.path().is_empty());
     assert!(!a.hold_close(), "a read does not keep the window open");
     // somebody writes to the pipe, and closes it: every reader gets an answer
     // (on a thread of its own: it waits for a reader, and at the end there is none)
-    std::thread::spawn(
-        move || {
-            while std::fs::write(&pipe, "not a file any of them knows").is_ok() {}
-        },
-    );
+    // (a write fails when its reader has gone: the next reader still waits)
+    std::thread::spawn(move || loop {
+        let _ = std::fs::write(&pipe, "not a file any of them knows");
+    });
     settle(&mut a);
     assert!(a.ui.error.is_some());
 }
@@ -347,4 +347,242 @@ fn a_part_only_looked_at_during_a_save_is_saved() {
     a.finish_part_edit();
     assert!(!a.doc.dirty());
     assert_eq!(a.doc.path(), path.to_str().unwrap());
+}
+
+/// Runs until nothing is read any more; writes may still hang.
+fn settle_reads(a: &mut App) {
+    let t = Instant::now();
+    while a
+        .ui
+        .file_work
+        .running
+        .iter()
+        .any(|t| t.access == Access::Read)
+    {
+        assert!(t.elapsed() < Duration::from_secs(60));
+        a.poll_file_work();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// The question for a file name on screen, not answered yet (dropping the sender leaves it on screen for `finish_dialog`).
+fn ask_name(a: &mut App) -> Sender<()> {
+    let (tx, rx) = channel::<()>();
+    a.spawn_dialog(DlgKind::SaveAs, move || {
+        let _ = rx.recv();
+        None
+    });
+    tx
+}
+
+fn answer(a: &mut App, path: &Path) {
+    a.ui.dlg = None;
+    a.finish_dialog(DlgKind::SaveAs, path.to_path_buf());
+}
+
+/// A project that opens while a name is asked for the one on screen waits: the answer names the project the question was about.
+#[test]
+fn a_file_name_goes_to_the_project_it_was_asked_for() {
+    let mut a = app();
+    let dir = temp("name");
+    let (next, mine) = (dir.join("next.patio"), dir.join("mine.patio"));
+    a.edit(None, |d| d.stock.w = 111.0);
+    a.write_project(next.to_str().unwrap());
+    settle(&mut a);
+    a.new_project();
+    a.edit(None, |d| d.stock.w = 222.0);
+    a.perform(Action::Open(next.display().to_string()));
+    let _os = ask_name(&mut a);
+    settle_reads(&mut a);
+    assert_eq!(a.doc.data().stock.w, 222.0, "it has no file yet");
+    answer(&mut a, &mine);
+    settle(&mut a);
+    assert_eq!((width(&next), width(&mine)), (111.0, 222.0));
+    assert_eq!(a.doc.path(), next.to_str().unwrap());
+}
+
+/// New waits for a save; a Save as asked for meanwhile is about the old project too.
+#[test]
+fn what_waits_for_a_save_waits_for_a_file_name_too() {
+    let mut a = app();
+    let dir = temp("name-new");
+    let (path, copy) = (dir.join("job.patio"), dir.join("copy.patio"));
+    let disk = hang(&mut a, &path);
+    a.edit(None, |d| d.stock.w = 111.0);
+    a.write_project(path.to_str().unwrap());
+    a.request(Action::New);
+    let _os = ask_name(&mut a);
+    drop(disk);
+    settle(&mut a);
+    assert_eq!(a.doc.data().stock.w, 111.0);
+    answer(&mut a, &copy);
+    settle(&mut a);
+    assert_eq!((width(&path), width(&copy)), (111.0, 111.0));
+    assert!(a.doc.path().is_empty(), "then the new project");
+    // a project left with the question still open takes the question with it
+    let _os = ask_name(&mut a);
+    a.perform(Action::New);
+    assert!(a.ui.dlg.is_none());
+}
+
+/// The Part editor opened while a name is asked for: the file still holds the whole project.
+#[test]
+fn a_file_name_answered_in_the_part_editor_saves_the_whole_project() {
+    let mut a = app();
+    let path = temp("name-part").join("job.patio");
+    let text = include_str!("../../../../tests/data/parts.project.json");
+    a.doc
+        .replace(patiocnc_core::load_project(text).unwrap(), String::new());
+    let (inst, n) = (a.doc.data().instances[0].id, a.doc.data().instances.len());
+    let _os = ask_name(&mut a);
+    a.enter_part_edit(inst);
+    answer(&mut a, &path);
+    settle(&mut a);
+    let saved = patiocnc_core::load_project(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved.data.instances.len(), n);
+    // and Discard with the editor open leaves for good
+    a.enter_part_edit(inst);
+    a.perform(Action::New);
+    assert!(!a.part_editing() && a.doc.data().instances.is_empty());
+}
+
+/// Two names of one file that only the disk knows: the older save, held up by one of them, does not undo the newer one.
+#[cfg(unix)]
+#[test]
+fn an_older_save_by_another_name_never_lands_last() {
+    let mut a = app();
+    let dir = temp("link");
+    let (real, link) = (dir.join("real"), dir.join("link"));
+    std::fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let (slow, fast) = (link.join("job.patio"), real.join("job.patio"));
+    let disk = hang(&mut a, &slow);
+    a.edit(None, |d| d.stock.w = 111.0);
+    a.write_project(slow.to_str().unwrap());
+    a.edit(None, |d| d.stock.w = 222.0);
+    a.write_project(fast.to_str().unwrap());
+    let t = Instant::now();
+    while a.ui.file_work.saving() {
+        assert!(t.elapsed() < Duration::from_secs(60));
+        a.poll_file_work();
+    }
+    assert!(!a.doc.dirty());
+    drop(disk);
+    settle(&mut a);
+    assert_eq!(width(&fast), 222.0);
+}
+
+/// Closed during a write that then fails, the window stays: the message would be gone with it.
+#[test]
+fn a_failed_write_keeps_the_window_open() {
+    let mut a = app();
+    let dir = temp("fail-close");
+    a.write_project(dir.join("job.patio").to_str().unwrap());
+    settle(&mut a);
+    assert!(!a.doc.dirty());
+    let gone = dir.join("gone").join("copy.patio");
+    let disk = hang(&mut a, &gone);
+    a.write_project(gone.to_str().unwrap());
+    assert!(a.hold_close());
+    drop(disk);
+    settle(&mut a);
+    assert!(a.ui.error.is_some() && !a.ui.want_quit);
+    assert!(!a.hold_close(), "closed again, it closes");
+}
+
+/// Open asked twice does not wait for a slow Save as. Until the other project is there, Save still belongs to the new file.
+#[test]
+fn a_project_that_does_not_open_leaves_the_save_alone() {
+    let mut a = app();
+    let dir = temp("open-fails");
+    let (first, copy) = (dir.join("first.patio"), dir.join("copy.patio"));
+    a.edit(None, |d| d.stock.w = 111.0);
+    a.write_project(first.to_str().unwrap());
+    settle(&mut a);
+    a.edit(None, |d| d.stock.w = 222.0);
+    let disk = hang(&mut a, &copy);
+    a.write_project(copy.to_str().unwrap());
+    a.perform(Action::Open(
+        dir.join("missing.patio").display().to_string(),
+    ));
+    settle_reads(&mut a);
+    a.save();
+    drop(disk);
+    settle(&mut a);
+    assert_eq!((width(&first), width(&copy)), (111.0, 222.0));
+    assert_eq!(a.doc.path(), copy.to_str().unwrap());
+    // one that does open takes its place without waiting
+    let disk = hang(&mut a, &copy);
+    a.write_project(copy.to_str().unwrap());
+    a.perform(Action::Open(first.display().to_string()));
+    settle_reads(&mut a);
+    assert_eq!(a.doc.path(), first.to_str().unwrap());
+    drop(disk);
+    settle(&mut a);
+    assert_eq!(a.doc.path(), first.to_str().unwrap());
+}
+
+/// A file is read after the save to it that is under way.
+#[test]
+fn a_file_being_written_is_read_afterwards() {
+    let mut a = app();
+    let path = temp("read-after").join("job.patio");
+    a.edit(None, |d| d.stock.w = 111.0);
+    a.write_project(path.to_str().unwrap());
+    settle(&mut a);
+    let disk = hang(&mut a, &path);
+    a.edit(None, |d| d.stock.w = 222.0);
+    a.write_project(path.to_str().unwrap());
+    a.perform(Action::New);
+    a.open(path.to_str().unwrap());
+    assert!(a
+        .ui
+        .file_work
+        .running
+        .iter()
+        .all(|t| t.access == Access::Write));
+    drop(disk);
+    settle(&mut a);
+    assert_eq!(a.doc.data().stock.w, 222.0);
+}
+
+/// A drawing is placed in the project it was imported into, or not at all; a Part opened since does not get it.
+#[test]
+fn a_slow_import_stays_with_its_project() {
+    let dir = temp("import");
+    let svg = dir.join("square.svg");
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>"#).unwrap();
+    let mut a = app();
+    let disk = hang(&mut a, &svg);
+    a.import_file(svg.to_str().unwrap());
+    a.perform(Action::New);
+    drop(disk);
+    settle(&mut a);
+    assert!(a.doc.data().loops.is_empty() && !a.doc.dirty());
+    assert!(a.ui.error.as_ref().unwrap().contains("not imported"));
+    let text = include_str!("../../../../tests/data/parts.project.json");
+    a.doc
+        .replace(patiocnc_core::load_project(text).unwrap(), String::new());
+    let (inst, n) = (a.doc.data().instances[0].id, a.doc.data().loops.len());
+    let disk = hang(&mut a, &svg);
+    a.import_file(svg.to_str().unwrap());
+    a.enter_part_edit(inst);
+    drop(disk);
+    settle(&mut a);
+    assert!(!a.part_editing());
+    assert_eq!(a.doc.data().loops.len(), n + 1);
+}
+
+/// A project named at the start does not wipe what the start had to say.
+#[test]
+fn the_messages_of_the_start_stay_when_a_file_opens() {
+    let mut a = app();
+    let path = temp("start").join("job.patio");
+    a.write_project(path.to_str().unwrap());
+    settle(&mut a);
+    a.say(Level::Warning, "set aside".into());
+    a.open_argument(path.to_str().unwrap());
+    settle(&mut a);
+    assert_eq!(a.doc.path(), path.to_str().unwrap());
+    assert_eq!(a.ui.error.as_deref(), Some("set aside"));
 }

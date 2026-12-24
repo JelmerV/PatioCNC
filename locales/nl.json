@@ -3195,6 +3195,7 @@
   "{op}: {setting} changed": "{op}: {setting} gewijzigd",
   "{op}: {setting} {from} → {to}": "{op}: {setting} {from} → {to}",
   "{part} #{n}": "{part} #{n}",
+  "{path} was not imported: another project is open now.": "{path} is niet geïmporteerd: er is nu een ander project open.",
   "{post} (choose a post)": "{post} (kies een postprocessor)",
   "{pre}\"Clear with\" needs a flat end mill with its values set: the V-bit clears the floor.": "{pre}‘Ruimen met’ heeft een vlakke vingerfrees met ingestelde waarden nodig: de V-frees ruimt de bodem.",
   "{pre}An end mill of {v} {un} or less reaches the floor of every shape.": "{pre}Een vingerfrees van {v} {un} of kleiner bereikt de bodem van elke vorm.",

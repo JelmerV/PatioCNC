@@ -518,9 +518,10 @@ fn inlay_pocket_and_plug_have_matching_slopes() {
         -1.0 / tn
     );
     assert!(h(5.0, 20.0).abs() < 1e-6, "outside the pocket is untouched");
-    // plug: top of the boss is the original surface, walls slope the same way, 0.05 mm smaller sideways
+    // plug: top of the boss is the original surface, walls slope the same way; with 0.3 mm of room under it the plug is
+    // as large as the drawing 2.7 mm under its top
     assert!(h(60.0, 20.0).abs() < 0.05, "boss top {}", h(60.0, 20.0));
-    let want = (1.0 - 0.05) / tn - 3.0;
+    let want = 1.0 / tn - 2.7;
     assert!(
         (h(51.0, 20.0) - want).abs() < 0.2,
         "boss wall {} vs {}",

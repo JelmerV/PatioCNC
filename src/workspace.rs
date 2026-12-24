@@ -71,9 +71,10 @@ pub struct Store {
     projects: BTreeMap<String, Entry>,
 }
 
-/// The key of a project: its full path, so the same file opened by another relative path is the same project.
+/// The key of a project: its full path, so the same file opened by another relative path is the same project. It is worked out
+/// from the text alone: the key is asked for on the UI thread, and the project's disk may not answer.
 pub fn key(path: &str) -> String {
-    std::fs::canonicalize(path)
+    std::path::absolute(path)
         .map(|p| p.display().to_string())
         .unwrap_or_else(|_| path.to_string())
 }

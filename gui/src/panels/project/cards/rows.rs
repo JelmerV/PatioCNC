@@ -26,7 +26,7 @@ mod pen;
 mod plug;
 mod tabs;
 pub(super) use pen::{pen_depth_rows, pen_rows};
-pub(super) use plug::{fit_row, piece_rows, second_tool_rows};
+pub(super) use plug::{fit_row, piece_rows, second_tool_rows, vbit_pass_row};
 pub(super) use tabs::tab_rows;
 
 fn scale(ui: &Ui) -> f32 {

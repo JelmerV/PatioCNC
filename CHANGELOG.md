@@ -5,9 +5,8 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ## Unreleased
 
-- **Holding tabs no longer leave burn marks.** The tool went straight up and straight down at every tab, slowly and without moving
-  along. It now goes up and down on a ramp while it keeps cutting, 3 mm long for each mm of tab height. A tab keeps its full width
-  and gets sloping sides, so there is a little more to cut off by hand.
+- **Holding tabs no longer leave burn marks.** The tool stood still while it went up and down at every tab. It now does that on a ramp,
+  3 mm long for each mm of height. A tab keeps its full width and gets sloping sides: a little more to cut off by hand.
 - **Z0 is on the bed in a new project**, not on the top of the stock, also in the sample projects and the gallery. If you set Z0 on
   the stock by mistake, the tool now stays in the air instead of cutting into the bed. Depths count from the thickness in Job setup,
   so measure the stock. *Z zero* in Job setup changes it back. Projects you open keep their own Z zero.
@@ -26,8 +25,30 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **Pocket with a *Corners* tool and corner relief:** the Corners tool now cuts the dogbones or T-bones, sized to its own diameter,
   and the main tool only clears the pocket. Before, the main tool cut them and the small tool then went round corners that were
   already open.
+- **A slow or missing network folder no longer freezes the window.** Exporting, saving and opening projects, importing, and exporting
+  or importing machines, tool libraries and the app setup now go on beside the window, which says what it waits for. You can keep
+  working meanwhile: what you change after *Save* counts as unsaved. Closing the window waits for a file that is still being written.
 - **Windows installer:** PatioCNC now shows its own icon in the Start menu and on the taskbar. If you pinned it before, unpin it and
   pin it again.
+
+### Changed: inlays that close
+
+An inlay's plug used to stop above the surface, with open gaps, at square corners, on narrow strokes and where it had a small hole. The
+pocket and the plug now get the same sloped wall everywhere, and the plug wedges on it. Simulated
+([inlay fit](docs/engineering/inlay-fit.md)), not yet cut in wood: do an air cut and the scrap test on that page first.
+
+- **Projects with an inlay cut differently now.** Cut both halves again: a new plug does not fit a pocket cut with 0.9.1. A glue gap saved
+  in a project is read as room under the plug; under 0.2 mm it gets a warning.
+- **The plug seats on its walls.** *Room under plug* (0.3 mm, for glue) replaces the sideways glue gap. The slope runs on 1 mm above the
+  surface: tap the plug home, and plane or sand its back flush when the glue is dry.
+- **The V-bit** goes into every inside corner and along narrow strokes, and clears floor and holes the end mill cannot reach. That takes
+  longer; a note says a thinner end mill is faster.
+- **V-bit pass** under *Depth* sets how deep the V-bit goes per pass, up to the bit's own pass depth; the end mill's is now called *Flat
+  pass*. The V-bit cuts one outline to its full depth before the next, and lifts less.
+- **Rounded tips** no longer cut the pocket wider than drawn. Where the tip cannot close a corner or a narrow part, a warning gives the
+  place, the gap and the tip radius that would.
+- **Two more warnings:** *Plug too close to its pocket*, when its tools cut away the wood beside it, and *Plug does not fit its pocket*,
+  when their V-bits differ in angle or the plug is cut deeper.
 
 ## 0.9.1
 

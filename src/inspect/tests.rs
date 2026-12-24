@@ -60,6 +60,8 @@ fn finding_codes_are_pinned() {
         (Kind::TooClose, "check.too-close"),
         (Kind::TabCut, "check.tab-cut"),
         (Kind::ZeroMismatch, "check.zero-mismatch"),
+        (Kind::PlugReach, "check.plug-reach"),
+        (Kind::PlugMismatch, "check.plug-mismatch"),
         (Kind::OutsideStock, "check.outside-stock"),
         (Kind::StockExceedsMachine, "check.stock-exceeds-machine"),
         (Kind::NoOperation, "check.no-operation"),

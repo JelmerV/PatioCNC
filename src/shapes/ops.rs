@@ -287,6 +287,7 @@ pub fn default_op_params(tool: &str) -> OpParams {
         flat_pass: None,
         flat_stock: None,
         flat_cusp: None,
+        v_pass: None,
         fit: None,
         piece: None,
         d_man: false,
@@ -575,6 +576,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         p.flat_pass = None;
         p.flat_stock = None;
         p.flat_cusp = None;
+        p.v_pass = None;
         p.d_man = false;
         p.r_off = false;
         p.f_off = false;
@@ -609,7 +611,7 @@ pub fn add_inlay(d: &mut ProjectData, sel: &Selection) {
     base.tool2 = flat;
     let mut plug = base.clone();
     plug.kind = OpKind::Plug;
-    plug.fit = Some(0.05);
+    plug.fit = Some(0.3);
     let first = d.new_operation_id();
     let plug_id = d.new_operation_id();
     d.ops.push(Operation {
@@ -1169,7 +1171,7 @@ mod add_operation_tests {
             ("inlay", "plug")
         );
         assert_eq!(d.ops[0].p.depth, 3.0);
-        assert_eq!(d.ops[1].p.fit, Some(0.05));
+        assert_eq!(d.ops[1].p.fit, Some(0.3));
         let vb = d.tools.iter().find(|t| t.id == d.ops[0].p.tool).unwrap();
         assert!(vb.shape == "vbit" && vb.angle == 60.0);
         let fl = d

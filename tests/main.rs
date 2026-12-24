@@ -68,6 +68,7 @@ mod hostile;
 mod hunt_choices;
 mod ids;
 mod independence;
+mod inlay_fit;
 mod iris_box;
 mod joints;
 mod layers;

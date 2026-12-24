@@ -111,7 +111,8 @@ fn join_after_trim(d: &mut crate::model::ProjectData, t: usize, n_before: usize)
         tiny: false,
         tol,
     };
-    let (res, removed, _) = crate::cleanup::clean(&d.loops, Some(&scope), opts);
+    let (res, removed, _) =
+        crate::cleanup::clean_alike(&d.loops, &d.cut_alike(&d.loops), Some(&scope), opts);
     let remap = |i: usize| i - removed.iter().filter(|&&r| r < i).count();
     // the pieces that are new get their ids when the edit normalizes them; the selection is worked out after that by position
     let sel_pos: Vec<usize> = made
@@ -127,7 +128,7 @@ fn join_after_trim(d: &mut crate::model::ProjectData, t: usize, n_before: usize)
         shapes::tabs_drop(&mut d.ops, &gone);
         d.loops = res;
     }
-    crate::ids::normalize(d);
+    crate::flute::normalize_ids(d);
     sel_pos
         .iter()
         .filter_map(|&i| d.loops.get(i).map(|l| l.id))

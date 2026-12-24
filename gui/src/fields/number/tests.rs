@@ -2,8 +2,8 @@
 //! part of the field left of the arrows, at text scale 1 and 1.5 (workspace plan, *Acceptance checks*).
 use super::*;
 use crate::fields::row::Section;
-use crate::widgets::number::drawn;
-use eframe::egui::{Pos2, Rect};
+use crate::widgets::number::{drawn, TEXT_PAD};
+use eframe::egui::{self, Pos2, Rect};
 
 /// A context styled as the app is, with the UI font `size` px (14.67 is text scale 1, 22 is 1.5).
 pub(crate) fn styled(size: f32) -> egui::Context {
@@ -178,33 +178,32 @@ fn larger_text_gets_a_wider_field_not_smaller_text() {
     assert!(w[1] > w[0] * 1.3, "{w:?}");
 }
 
-/// A field drawn narrower than its text needs (a caller that gives too little room) clips the text at the field's edge: the
-/// value keeps every decimal and its font size, it is never shrunk to fit.
+/// A caller that asks for less room than the text needs gets what it needs: the value keeps every decimal and its font size,
+/// and nothing is cut off.
 #[test]
-fn a_field_too_narrow_clips_its_text_and_never_shrinks_it() {
+fn a_field_asked_for_too_narrow_is_as_wide_as_its_text_needs() {
     crate::widgets::set_mm_decimals(2);
-    let ctx = styled(FONT_1);
-    let mut font = 0.0;
-    let mut x = 999.99;
-    let texts = frames(&ctx, 360.0, false, false, |ui| {
-        font = egui::TextStyle::Button.resolve(ui.style()).size;
-        let need = need_width(ui, LENGTH, x);
-        let _ = crate::widgets::num_whole(ui, need - 24.0, &mut x, 0.01, 1000.0, 2, Some(1.0));
-    });
-    assert_eq!(texts.len(), 1, "{texts:?}");
-    let t = &texts[0];
-    assert_eq!(t.text, "999.99", "every decimal stays");
-    assert_eq!(t.size, font, "the field's own font, not a smaller one");
-    assert!(
-        t.rect.left() < t.field.left(),
-        "the text {:?} is wider than the field {:?}",
-        t.rect,
-        t.field
-    );
-    assert_eq!(
-        t.clip, t.field,
-        "what does not fit is clipped at the field's edge"
-    );
+    for size in [FONT_1, 22.0] {
+        let ctx = styled(size);
+        let mut font = 0.0;
+        let mut x = 999.99;
+        let texts = frames(&ctx, 360.0, false, false, |ui| {
+            font = egui::TextStyle::Button.resolve(ui.style()).size;
+            let _ = crate::widgets::num_whole(ui, 40.0, &mut x, 0.01, 1000.0, 2, Some(1.0));
+            let _ = crate::widgets::len(ui, [40.0, 24.0], &mut x, 0.01, 1000.0, 0.1, 2, "");
+        });
+        assert_eq!(texts.len(), 2, "{texts:?}");
+        for t in &texts {
+            assert_eq!(t.text, "999.99", "every decimal stays");
+            assert_eq!(t.size, font, "the field's own font, not a smaller one");
+            assert!(
+                t.text_area.expand(0.5).contains_rect(t.rect) && t.clip == t.field,
+                "the text {:?} lies inside the field {:?}",
+                t.rect,
+                t.field
+            );
+        }
+    }
 }
 
 /// A length with no maximum (an open limit such as a clearing pass's) measures as the most digits, and does not overflow.

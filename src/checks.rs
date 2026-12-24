@@ -1,8 +1,8 @@
 //! Checks on a finished toolpath: things that would hurt the machine, the tool or the work. Some read the
 //! moves and the settings alone (too deep for the tool, outside the machine); the others replay the moves on
 //! the height-field simulation and look at what the tool touches (a rapid through material, a shank rubbing
-//! the walls, a clamp in the way). [`CHECKS`] registers them in order by stage: [`drawing`] runs the drawing stage on the
-//! document, [`run`] the CAM stages (limits, then contacts) on the expanded cutting view and the generated output.
+//! the walls, a clamp in the way), and `separation` and `sequence` look at what comes loose. [`CHECKS`] registers them in
+//! order by stage: [`drawing`] runs the drawing stage on the document, [`run`] the CAM stages (limits, then contacts) on the expanded cutting view and the generated output.
 use crate::clip::{self, Path};
 use crate::i18n::{tr, tr_f, tr_n, tr_nf};
 use crate::model::{ProjectData, Tool};
@@ -185,6 +185,8 @@ fn region_of(data: &ProjectData, op: usize) -> Vec<Path> {
     let Some(o) = data.ops.get(op) else {
         return vec![];
     };
+    // an outline drawn twice is cut once, as the generator does
+    let mut seen = std::collections::HashSet::new();
     let closed: Vec<Path> = data
         .loops
         .iter()
@@ -193,6 +195,7 @@ fn region_of(data: &ProjectData, op: usize) -> Vec<Path> {
                 && l.closed()
                 && l.pts.len() / 2 > 2
                 && !crate::shapes::is_point(l)
+                && seen.insert(crate::outlines::key(&l.pts))
         })
         .map(|l| l.path())
         .collect();
@@ -209,6 +212,7 @@ pub enum Kind {
     Shank,
     Clamp,
     Holder,
+    HolderStock,
     TooSmall,
     Overcut,
     Setting,
@@ -217,6 +221,9 @@ pub enum Kind {
     LooseOrder,
     ChamferOrder,
     ChamferReach,
+    // what stays joined and what no longer holds (`separation`)
+    TooClose,
+    TabCut,
     // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
     OutsideStock,
     StockExceedsMachine,
@@ -257,6 +264,7 @@ impl Kind {
             Kind::Shank => tr("Shank rubbing the walls"),
             Kind::Clamp => tr("Tool hits a clamp"),
             Kind::Holder => tr("Tool holder hits a clamp"),
+            Kind::HolderStock => tr("Tool holder hits the stock"),
             Kind::TooSmall => tr("Shape smaller than the tool"),
             Kind::Overcut => tr("Tool cuts past the design"),
             Kind::Setting => tr("Check the settings"),
@@ -264,6 +272,8 @@ impl Kind {
             Kind::LooseOrder => tr("Cut in a loose part"),
             Kind::ChamferOrder => tr("Chamfer out of order"),
             Kind::ChamferReach => tr("Chamfer cuts past the cleared side"),
+            Kind::TooClose => tr("Parts too close together"),
+            Kind::TabCut => tr("Holding tab cut through"),
             Kind::OutsideStock => tr("Shapes outside the stock"),
             Kind::StockExceedsMachine => tr("Stock larger than the machine"),
             Kind::NoOperation => tr("Shapes without an operation"),
@@ -320,29 +330,6 @@ fn op_name(d: &ProjectData, op: usize) -> String {
         "Operation {n} ({kind})",
         &[("n", &(op + 1)), ("kind", &kind)],
     )
-}
-
-/// The tool holder as far as it is known: its radius and how far the tool tip sticks out below it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Holder {
-    pub r: f64,
-    pub stick: f64,
-}
-
-/// The holder of the tool that plays `role` in an operation, when both the machine's holder diameter and the tool's stick-out are
-/// known.
-pub fn holder_of(d: &ProjectData, op: usize, role: ToolRole) -> Option<Holder> {
-    let m = d.machine.as_ref().filter(|m| m.holder_on)?;
-    let dia = m.holder.filter(|v| *v > 0.0)?;
-    let stick = tool_of(d, op, role)?.stick;
-    if stick > 0.0 {
-        Some(Holder {
-            r: dia / 2.0,
-            stick,
-        })
-    } else {
-        None
-    }
 }
 
 /// What of the tool is in a clamp's way.
@@ -480,6 +467,10 @@ pub static CHECKS: &[Check] = &[
         id: "sequence",
         stage: Stage::Cam(sequence::sequence),
     },
+    Check {
+        id: "separation",
+        stage: Stage::Cam(separation::separation),
+    },
 ];
 
 pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
@@ -502,6 +493,7 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
     let t_stock = data.stock.t;
 
     // ---- from the settings and the moves alone ----
+    found.extend(bounds::safe_height(data));
     // how deep each operation goes with its cutting moves
     let mut deepest: Vec<Option<(f64, usize)>> = vec![None; data.ops.len()];
     let mut lowest: Option<(f64, usize)> = None;
@@ -634,7 +626,9 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
             continue;
         }
         let r = match g.shape {
-            ShapeKind::Ball | ShapeKind::Arc => g.r_at(data.ops[op].p.depth),
+            ShapeKind::Ball | ShapeKind::Arc => {
+                g.r_at(data.ops[op].p.effective_depth(data.stock.t))
+            }
             _ => g.r,
         };
         if r <= 0.0 {
@@ -705,6 +699,11 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
         g.as_ref().is_some_and(|g| g.violates(x, y))
     };
     let mut over_done = vec![false; n_ops];
+    let mut watch = holder::Watch::default();
+    // the corner reliefs each operation asks for: they leave the shape on purpose
+    let reliefs: Vec<_> = (0..n_ops)
+        .map(|op| corners::asked(data, op, &regions))
+        .collect();
 
     // ---- by replaying the moves ----
     let mut sim = Sim::new(data, 250_000);
@@ -769,6 +768,9 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
                 None => {}
             }
         }
+        if let Some(h) = holder {
+            found.extend(watch.look(data, &sim, &out.moves, i, h, r));
+        }
         if m.cut
             && m.role == ToolRole::Main
             && !over_done.get(m.op).copied().unwrap_or(true)
@@ -786,7 +788,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
                         ShapeKind::Flat | ShapeKind::Bull => g.r,
                         _ => g.r_at(-p[2]),
                     };
-                    if !guard_violated(m.op, rad, p[0], p[1]) {
+                    if !guard_violated(m.op, rad, p[0], p[1]) || corners::holds(&reliefs[m.op], p) {
                         continue;
                     }
                     over_done[m.op] = true;
@@ -854,6 +856,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
         }
         sim.advance(&out.moves, i + 1);
     }
+    found.extend(loose::loose(data, out, &sim));
     found
 }
 
@@ -1024,7 +1027,12 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
     out
 }
 mod bounds;
+mod corners;
 pub use bounds::{shapes_outside_stock, stock_exceeds_machine};
+mod holder;
+mod loose;
+pub use holder::{holder_of, Holder};
+mod separation;
 mod sequence;
 #[cfg(test)]
 mod tests;

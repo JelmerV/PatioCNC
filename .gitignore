@@ -3,4 +3,5 @@ target/
 patiocnc-gui.zip
 /shot-sweep/
 __pycache__/
+/captures/
 /scripts/gallery-assembled/node_modules/

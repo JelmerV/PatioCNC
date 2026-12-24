@@ -111,7 +111,7 @@ earlier choice between `"m6"` and `"t"` is not enough. The keys below are the **
 
 | Key | Says | Settled by |
 |---|---|---|
-| `select` | what selects a bit: `T` and `M6`; `T` and a declared M-code; or a declared code per bit | D2 |
+| `select` | what selects a bit: `T` and `M6`; `T` alone; `T` and a declared M-code; or a declared code per bit | D2 |
 | `length_offset` | whether `G43 H` follows the selection | D2 |
 | `release` | the code that raises the bit, if the machine has one; required before the next tool and at the end | D2 |
 | `motor` | what starts and stops the drill motor: `M3`/`M5`, a declared code, or the selection itself; and whether `S` is written | D4 |
@@ -172,7 +172,8 @@ Open:
 | D2 | How the TX-35 selects a bit and releases it, with which numbers, and who applies its X, Y and length | DH3b, DH5 | the example program and the facts beside it |
 | D4 | What starts and stops the drill motor, whether the program sets a speed, and whether the routing spindle must stand still | DH3b, DH5 | same |
 
-Until the example arrives, the software's name and version, the head's numbers and the bit positions are open too. The other machines' codes in the research are not a default for any of them.
+By Open CNC's manual the control is an NC60A industrial PC with [Weihong's NcStudio](drill-head-research.md#the-tx-35); a photo of this machine's screen has to confirm it, because dealers list other TX-35 machines with an OSAI. That closes neither question, because the
+machine's builder defines the drill head's codes. Until the example arrives, the software's version, the head's numbers and the bit positions are open too. The other machines' codes in the research are not a default for any of them.
 
 ## What the example program must contain
 
@@ -192,8 +193,8 @@ Until the example arrives, the software's name and version, the head's numbers a
 Beside the files:
 
 - a dimensioned drawing or the CAM file, stock thickness and where Z0 is. **Without the drawn positions nobody can tell whether the offsets are in the program or in the machine**;
-- the CAM's post file for the drill head. The present [`TX-35_ATC.pp`](../../tests/data/tx35/TX-35_ATC.pp) has no drill block, so a second one probably exists. It answers more than any program;
-- the control software's name and version (a photo of the screen);
+- the CAM's post file for the drill head. The present [`TX-35_ATC.pp`](../../tests/data/tx35/TX-35_ATC.pp) and the maintainer's Fusion post have no drill block, so another one probably exists. It answers more than any program;
+- a photo of the control's screen with the software's name and version (NcStudio, by the manual), and the control's own code definitions: its `public.dat` file or a photo of its M-code table, if Open CNC allows it;
 - the head: number of bits, the machine's number for each position, a photo from the front;
 - where the bit offsets are entered in the control, and a photo of that page;
 - how far a lowered bit reaches below the routing tool, and the longest routing tool in use;

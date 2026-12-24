@@ -3,11 +3,14 @@
 The TX-35 with its automatic tool changer, as a PatioCNC machine: `machine.json` (the machine, its tool rack and its post's settings)
 and `post.toml` (the post: the machine's VCarve post-processor `tests/data/tx35/TX-35_ATC.pp` as a PatioCNC post package).
 
-**Two figures in `machine.json` are placeholders, not the TX-35's**: the work area (600 × 600 × 100 mm) and the rapid rate
-(5000 mm/min). Set your machine's in File → Machines… before you rely on the "larger than the work area" warning or the time
-estimate. See [Before the first cut](#before-the-first-cut) for what to check on the machine.
+The work area (2100 × 3100 × 200 mm) and rapid rate (25000 mm/min) in `machine.json` are those of the maintainer's TX-35. The maker
+sells other sizes too, and the top speed depends on the size: if yours differs, set its figures in File → Machines… before you rely on
+the "larger than the work area" warning or the time estimate. See [Before the first cut](#before-the-first-cut) for what to check on the machine.
 
-To install it in the app: make a `.patiomachine` of this folder (a zip of `machine.json` and `post.toml`, or File → Export machine… on a
+To install it in the app: pick **TX-35 ATC** in the setup assistant (it opens on the first start; later from Help → Setup assistant), or
+File → Machines → New machine → From the catalogue. That is this folder with an empty tool rack; fill it in the Tool rack tab.
+
+To install it from a file instead: make a `.patiomachine` of this folder (a zip of `machine.json` and `post.toml`, or File → Export machine… on a
 computer that has it) and open it with File → Import machine…: the window shows the machine, its post, its settings and its tool rack
 before anything is imported. Or put the folder in PatioCNC's machine folder (`~/.config/patiocnc/machines/tx35/` on Linux,
 `%APPDATA%\PatioCNC\machines\tx35\` on Windows, `~/Library/Application Support/PatioCNC/machines/tx35/` on a Mac, or
@@ -102,12 +105,12 @@ speeds). A tool can also carry its own number (`"number": 5` on the tool), used 
 The safe Z (`"safe": 14.28`, the height the tool travels at between cuts) is the one VCarve's TX-35 jobs used; in PatioCNC the
 machine decides it for every project.
 
-## Placeholders
+## Figures to check
 
 | Setting | In `machine.json` | Status |
 |---|---|---|
-| Work area | 600 × 600 × 100 mm | placeholder: set the TX-35's travel (it decides the "larger than the work area" warning) |
-| Rapid rate | 5000 mm/min | placeholder: set the TX-35's (it decides the time estimate, with the time correction `tsc` 1.2) |
+| Work area | 2100 × 3100 × 200 mm | the maintainer's TX-35, a standard size in the maker's manual (X 1300, 1600 or 2100; Y 2500, 3100 or 4000; Z 200): set yours if it differs (it decides the "larger than the work area" warning) |
+| Rapid rate | 25000 mm/min | the maintainer's TX-35 (the maker's manual says up to 40000, depending on the machine's size): set yours if it differs (it decides the time estimate, with the time correction `tsc` 1.2) |
 | Safe Z | 14.28 mm | VCarve's TX-35 jobs |
 | Park height (`park_z`) | 29.52 mm (the post's default) | VCarve's home Z; check that it clears the clamps and the changer |
 | Tool rack | T11 6 mm, T10 3 mm | the comparison project's tools: replace them with your own (above) |
@@ -134,7 +137,7 @@ machine. Before cutting with it, in this order:
 1. **Controller assumptions** (see [Controller](#controller)): `G28`, `G53 G0 Z0`, `M06T#` and `G43H#` behave on your controller as the
    VCarve post expects. In particular, the export trusts the changer's `M06` macro to lift the tool clear before it moves to the rack;
    nothing in the program checks that.
-2. **Placeholders** (above): set the work area and the rapid rate; check the park height clears your clamps.
+2. **Figures to check** (above): the work area and the rapid rate are your machine's; check the park height clears your clamps.
 3. **Tool rack and length offsets**: the rack's slots match the tools really in the changer, and each `H` register holds that tool's
    measured length.
 4. **Air cut**: the job's Z zero set 20 mm above the stock, length offsets active. After every `M06` watch that X and Y move first at the

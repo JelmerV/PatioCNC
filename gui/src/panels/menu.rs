@@ -204,6 +204,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 A::LinkedFillet,
                 A::LinkedInlay,
                 A::Combine,
+                A::Join,
             ] {
                 app.menu_item(ui, id);
             }
@@ -243,6 +244,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                     A::SampleRelief,
                     A::SampleShapedRelief,
                     A::SampleOval,
+                    A::SampleFlutedColumn,
                 ] {
                     app.menu_item(ui, id);
                 }
@@ -263,6 +265,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 A::ShowBadges,
                 A::ShowGuides,
                 A::ShowCutCues,
+                A::ShowFlutePaths,
             ] {
                 app.menu_item(ui, id);
             }

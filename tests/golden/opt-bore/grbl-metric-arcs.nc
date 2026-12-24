@@ -3,7 +3,7 @@
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X16.5)
 (                        Y15.)
 (Tools:                  T1 4 mm flat end mill, T2 6 mm flat end mill. The program pauses 1)
-(                        time for you to change the tool -to 6 mm-.)
+(                        time for you to change the tool -to 6 mm: 6 mm flat end mill-.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
 (Cutting:                Down to Z -6 mm. 1033 mm of cutting, about 42 s in all.)
@@ -811,8 +811,9 @@ G3 X53 Y40 I8 J0
 G1 X46.8
 G0 Z5
 M5
-M0 ; Change tool to 6 mm, then touch off Z0 and resume
+M0 ; Change tool to 6 mm: 6 mm flat end mill, then touch off Z0 and resume
 (Tool: 6 mm flat end mill)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 2: bore, tool 6 mm)

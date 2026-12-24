@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PatioCNC gallery – example projects for a CNC router</title>
-<meta name="description" content="Example projects for PatioCNC, the open-source design and CAM application for CNC routers: a star map for any place and date, an iris box, a diamond inlay sign, a name plate, a finger-joint box, an oval sign, two 3D reliefs, an inlay coaster, a router bit holder, a collet holder, a phone stand, a cutting board, a pen holder and a photo portrait. Download the project files and open them in the program.">
+<meta name="description" content="Example projects for PatioCNC, the open-source design and CAM application for CNC routers: a star map for any place and date, an iris box, a clamp rack for your own clamps, a robin bird feeder, a diamond inlay sign, a name plate, a finger-joint box, an oval sign, two 3D reliefs, an inlay coaster, a router bit holder, a collet holder, a phone stand, a cutting board, a pen holder and a photo portrait. Download the project files and open them in the program.">
 <link rel="icon" href="favicon.ico" sizes="48x48">
 <link rel="icon" type="image/png" href="favicon-48.png" sizes="48x48">
 <link rel="icon" type="image/png" href="icon-192.png" sizes="192x192">
@@ -62,7 +62,7 @@
   .card summary { color: var(--text); cursor: pointer; font-weight: 600; }
   .card details ol, .card details ul { margin: 8px 0 12px; padding-left: 1.3em; }
   .card .dl { font-size: 0.95rem; }
-  .features { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); margin: 24px 0 8px; }
+  .features { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); margin: 24px 0 8px; }
   .feature { display: flex; flex-direction: column; background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--patio-radius-l); overflow: hidden; color: var(--text-muted); text-decoration: none; }
   .feature img { display: block; width: 100%; height: auto; aspect-ratio: 5 / 4; object-fit: cover; }
   .feature span { padding: 20px 24px 24px; }
@@ -80,7 +80,7 @@
   </picture></a>
   <h1>PatioCNC gallery</h1>
   <p class="lead">Example projects, each cut out and previewed in PatioCNC. Download a project file and open it with File → Open project; the operations, tools and depths are already set.</p>
-  <p class="note">The iris box and the projects under “More projects” are made for a 300 × 200 × 60 mm machine with the starter tools; the star map needs about 400 × 400 mm (260 × 260 mm for the smallest board). Open one, then check the machine and tools in the left panel and change them to yours before you cut. The pictures under “More projects” show the 3D preview after the last operation. The two large pictures above them and the assembled pictures of the two holders are computer renders; the holders have not been machined yet.</p>
+  <p class="note">The iris box and the projects under “More projects” are made for a 300 × 200 × 60 mm machine with the starter tools; the star map needs about 400 × 400 mm (260 × 260 mm for the smallest board), the robin feeder 800 × 400 mm, and the clamp rack the travel of a whole sheet of plywood. Open one, then check the machine and tools in the left panel and change them to yours before you cut. The pictures under “More projects” show the 3D preview after the last operation. The large pictures above them and the assembled pictures of the two holders are computer renders; the holders have not been machined yet.</p>
 </header>
 
 <main class="wrap">
@@ -96,6 +96,18 @@
     <span><strong>Iris box</strong>
     Twist the ring and eight wooden blades slide open. Turn the lid in the browser, set your own size and download every sheet.
     <em>Make yours →</em></span>
+  </a>
+  <a class="feature" href="gallery/clamp-rack.html">
+    <img src="gallery/clamp-rack.jpg" alt="Render of an A-shaped plywood rack on casters, full of clamps, next to an empty one" width="1600" height="1080">
+    <span><strong>Clamp rack</strong>
+    A plywood rack on wheels, held together with wedges. List the clamps you have, turn the rack in the browser and download every sheet.
+    <em>Make yours →</em></span>
+  </a>
+  <a class="feature" href="gallery/robin-feeder.html">
+    <img src="gallery/robin-feeder.jpg" alt="Render of a hanging wooden bird feeder shaped like a robin, with a red breast and a roof of carved feathers" width="1600" height="1280">
+    <span><strong>Robin feeder</strong>
+    A bird feeder that is a bird: a breast to inlay or paint, wings of carved feathers for a roof, and no screws. All of it from one side of one board.
+    <em>See how it is made →</em></span>
   </a>
   </div>
 
@@ -148,7 +160,7 @@
       <img class="thumb" src="gallery/bit-holder.png" alt="Router bit holder: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
       <h3>Router bit holder</h3>
       <p>A rack for 29 bits with 1/8″, 6 mm, 1/4″, 8 mm and 1/2″ shanks. The shelf glues into the back board, so it stands on the bench or hangs on a tool wall. Each size is one hole with a live array: change the number of columns or the diameter of the first hole, and the whole row follows.</p>
-      <ul class="ops"><li>Bore: the holes, 14 mm deep; Pocket: the groove and hanging slots</li><li>Chamfer: the rims of the holes; V-carve: title and sizes, 60° V-bit</li><li>Profile (outside) with holding tabs, 6 mm flat end mill</li><li>Stock 268 × 196 × 18 mm, for both parts</li></ul>
+      <ul class="ops"><li>Bore: the holes, 14 mm deep; Pocket: the groove and hanging slots</li><li>Chamfer: the rims of the holes; V-carve: title and sizes, 60° V-bit</li><li>Profile (outside) with holding tabs, 6 mm flat end mill</li><li>Stock 268 × 198 × 18 mm, for both parts</li></ul>
       <details>
         <summary>Assembly and adjusting</summary>
         <ol><li>Countersink the three screw holes from behind.</li><li>Glue the shelf into the groove, its underside level with the foot of the back board, and drive in three 4 × 25 mm screws.</li><li>On a wall: two 4 mm screws, 208 mm apart, heads up to 9 mm wide, sticking out about 11 mm.</li></ol>
@@ -162,7 +174,7 @@
       <img class="thumb" src="gallery/collet-holder.png" alt="Collet holder: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
       <h3>Collet holder</h3>
       <p>The same rack for 9 ER11 and 10 ER16 collets, with the size carved in front of each. A collet stands with its narrow end down and rests on its taper, so about half of it stays above the shelf to pick it up by.</p>
-      <ul class="ops"><li>Bore: 9.5 and 13 mm holes, as live arrays</li><li>Chamfer: the rims of the holes; V-carve: title and sizes, 60° V-bit</li><li>Pocket: the groove and hanging slots; Profile (outside) with holding tabs</li><li>Stock 268 × 196 × 18 mm, for both parts</li></ul>
+      <ul class="ops"><li>Bore: 9.5 and 13 mm holes, as live arrays</li><li>Chamfer: the rims of the holes; V-carve: title and sizes, 60° V-bit</li><li>Pocket: the groove and hanging slots; Profile (outside) with holding tabs</li><li>Stock 268 × 198 × 18 mm, for both parts</li></ul>
       <details>
         <summary>Assembly and adjusting</summary>
         <ol><li>Countersink the three screw holes from behind.</li><li>Glue the shelf into the groove, its underside level with the foot of the back board, and drive in three 4 × 25 mm screws.</li><li>On a wall: two 4 mm screws, 208 mm apart, heads up to 9 mm wide, sticking out about 11 mm.</li></ol>

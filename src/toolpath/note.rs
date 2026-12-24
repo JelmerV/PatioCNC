@@ -320,6 +320,8 @@ note_codes! {
     ReliefOutsideStock => "stock.relief-outside", Stock;
     /// The relief model is flat: nothing to rough.
     ReliefNothingToRough => "geometry.relief-nothing-to-rough", Geometry;
+    /// The finishing tool does not reach below the top of the stock (a flat relief, or detail too fine for the ball).
+    ReliefNothingToFinish => "geometry.relief-nothing-to-finish", Geometry;
     /// A Relief without a roughing tool: the finishing tool cuts everything.
     ReliefNoRoughingTool => "tool.relief-no-roughing-tool", Tool;
     /// The relief model's resolution limits the finishing line spacing.
@@ -406,6 +408,17 @@ note_codes! {
     JobAccuracy => "general.job-accuracy", General;
     /// A curve too coarse or fine for it.
     CurveAccuracy => "geometry.curve-accuracy", Geometry;
+
+    /// Outlines drawn twice in the same place: cut once.
+    DoubleOutline => "geometry.double-outline", Geometry;
+    /// An outline almost on top of another one: the shape is the thin ring between them.
+    NearDoubleOutline => "geometry.near-double-outline", Geometry;
+    /// Corners too sharp for a corner relief: they go without one.
+    CornerReliefTooSharp => "geometry.corner-relief-too-sharp", Geometry;
+    /// A V-bit or engraving bit with a tip radius: with a flat point the walls come out wider.
+    FlatPointWider => "tool.flat-point-wider", Tool;
+    /// Parts of an adaptive pocket too narrow for an opening of loops: cut in the full width of the tool.
+    AdaptiveNarrow => "geometry.adaptive-narrow", Geometry;
 
     /// A fault in the generator (an `internal:` message): report it with the project.
     Internal => "internal.fault", Internal;

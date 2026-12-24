@@ -85,6 +85,8 @@ pub struct DocMemos {
     pub simplify_memo: crate::memo::Memo<SimplifyKey, Arc<Vec<Mark>>>,
     /// The joints of the selection: found again per edit, selection or change in the Fit joints window.
     pub joints_memo: crate::memo::Memo<JointsKey, Joints>,
+    /// `toolpath::flute_lines`, keyed by `edit_ver`.
+    pub flute_paths_memo: crate::memo::Memo<u64, Arc<Vec<patiocnc_core::toolpath::FluteLines>>>,
     /// The state of each operation (`opstate::states`), keyed by what it is made from: [`OpStatesKey`].
     pub op_states_memo: crate::memo::Memo<OpStatesKey, Arc<Vec<patiocnc_core::opstate::OpState>>>,
 }
@@ -107,6 +109,8 @@ pub struct OpStatesKey {
 const MAX_LOOSE_ENDS: usize = 4000;
 /// Simplify's preview is left out when the shapes it may change have more points than this.
 const MAX_SIMPLIFY_POINTS: usize = 60_000;
+/// Flute paths that would take more points than this in all are not drawn before their toolpath.
+const MAX_FLUTE_POINTS: usize = 60_000;
 
 fn loose_ends_of(data: &ProjectData, tol: f64) -> Vec<Mark> {
     patiocnc_core::cleanup::loose_ends(&data.loops, tol)
@@ -250,6 +254,17 @@ impl App {
         )
     }
 
+    /// What the canvas shows of the Flute operations without their toolpath, worked out again per edit.
+    pub fn flute_paths(&mut self) -> Arc<Vec<patiocnc_core::toolpath::FluteLines>> {
+        let (doc, memos) = (&self.doc, &mut self.memos);
+        Arc::clone(memos.flute_paths_memo.get(doc.edit_ver(), || {
+            Arc::new(patiocnc_core::toolpath::flute_lines(
+                doc.data(),
+                MAX_FLUTE_POINTS,
+            ))
+        }))
+    }
+
     /// Simplify's preview while Clean up has it on (empty otherwise, or when the shapes have too many points), recomputed
     /// per edit, selection or tolerance.
     pub fn simplify_marks(&mut self) -> Arc<Vec<Mark>> {
@@ -347,7 +362,7 @@ impl App {
             return Arc::clone(v);
         }
         let drawing = self.drawing_findings();
-        let stale = self.tp.stale_ops(&self.doc).unwrap_or_default();
+        let stale = self.stale_ops().unwrap_or_default();
         let st = &self.tp.state;
         let now = self.doc.data();
         // the warnings are of the toolpath on screen only once they were worked out for it; a plug piece's job keeps every

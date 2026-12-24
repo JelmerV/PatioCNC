@@ -3,6 +3,7 @@
 use super::*;
 
 mod layout;
+mod search;
 use crate::app::actions::{action, ActionId, ACTIONS};
 use crate::app::ToolWin;
 use eframe::egui::{Pos2, Rect};

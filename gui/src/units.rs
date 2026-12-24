@@ -6,7 +6,7 @@ fn shown(v: f64, dec: usize, frac: bool) -> String {
     crate::widgets::fmt_inch(v, dec, frac)
 }
 
-/// The numbers of the chain ending just before byte `end` (`12`, `300 × 200 × 60`, `1 to 8`): (start, end) of each, last first.
+/// The numbers of the chain ending just before byte `end` (`12`, `300 × 200 × 60`, `1 to 8`, `42.2, 31.1`): (start, end) of each, last first.
 fn chain_before(t: &str, end: usize) -> Vec<(usize, usize)> {
     let b = t.as_bytes();
     let mut out = Vec::new();
@@ -34,6 +34,13 @@ fn chain_before(t: &str, end: usize) -> Vec<(usize, usize)> {
         } else if head.ends_with(" to ") {
             e = s - 4;
         } else if let Some(h) = trimmed.strip_suffix(" x") {
+            e = h.len();
+        } else if let (Some(h), true) = (head.strip_suffix(", "), t[s..e].contains('.')) {
+            // a place, "at 42.2, 31.1 mm": both with a decimal, which the numbers of a list seldom have
+            let first = h.rsplit(' ').next().unwrap_or_default();
+            if !first.contains('.') || first.parse::<f64>().is_err() {
+                break;
+            }
             e = h.len();
         } else {
             break;
@@ -116,6 +123,8 @@ mod tests {
             l("an outside cut 12.2 mm deep"),
             "an outside cut 0.48 in deep"
         );
+        assert_eq!(l("near 50.8, 25.4 mm any more"), "near 2, 1 in any more");
+        assert_eq!(l("tool 3, 25.4 mm flat"), "tool 3, 1 in flat");
         assert_eq!(
             l("Work area 300 × 200 × 60 mm"),
             "Work area 11.811 × 7.874 × 2.362 in"

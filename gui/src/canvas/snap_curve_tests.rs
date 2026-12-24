@@ -121,6 +121,23 @@ mod cases {
         assert_eq!(r.app.canvas.poly.len(), 4);
     }
 
+    /// The Measure tool lands on the arc itself, not on a chord of its flattened points.
+    #[test]
+    fn measuring_lands_on_the_arc() {
+        let mut r = Rig::new();
+        r.app.choose_tool(Mode::Measure);
+        // 1 mm outside the right half circle (radius 50 about (250, 100)), away from its ends and its quadrant point
+        for deg in [-50.0_f64, -31.7, 23.4, 58.9] {
+            let (s, c) = deg.to_radians().sin_cos();
+            let hit = r.marker_at(250.0 + 51.0 * c, 100.0 + 51.0 * s);
+            assert!(
+                hit.is_some_and(|h| h.kind == Kind::Edge
+                    && ((h.p[0] - 250.0).hypot(h.p[1] - 100.0) - 50.0).abs() < 1e-9),
+                "{deg}: {hit:?}"
+            );
+        }
+    }
+
     /// Where an arc is furthest out (left, right, up or down) is offered as a quadrant point when it lies on the arc and is
     /// not one of its ends.
     #[test]

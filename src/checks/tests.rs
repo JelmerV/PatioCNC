@@ -86,6 +86,65 @@ fn ordinary_jobs_raise_nothing() {
     }
 }
 
+/// Cut through takes its depth from the stock: the checks say what they say of the same depth typed in, whatever number the
+/// operation still holds from before.
+#[test]
+fn a_cut_through_operation_is_checked_at_the_depth_it_cuts() {
+    let t = 12.0;
+    let through = |d: &mut ProjectData, stored: f64, offset: f64| {
+        d.ops[0].p.depth = stored;
+        d.ops[0].p.through = true;
+        d.ops[0].p.through_offset = Some(offset);
+    };
+    let base = |kind: &str, depth: f64| {
+        let mut d = proj(kind, depth);
+        d.machine = None;
+        d.tools[0].flute = 15.0;
+        d
+    };
+    for (what, offset, tab_h, want) in [
+        ("no tabs", 0.0, None, vec![Kind::CutLoose]),
+        ("a skin is left", -0.5, None, vec![]),
+        ("tabs higher than the stored number", 0.0, Some(4.0), vec![]),
+        (
+            "tabs as high as the cut",
+            0.0,
+            Some(12.0),
+            vec![Kind::CutLoose],
+        ),
+    ] {
+        let tabs = |d: &mut ProjectData| {
+            d.ops[0].p.tabs = tab_h.is_some();
+            d.ops[0].p.tab_h = tab_h;
+        };
+        let mut typed = base("outside", t + offset);
+        tabs(&mut typed);
+        assert_eq!(kinds(&typed), want, "{what}, typed");
+        for stored in [3.0, 12.2] {
+            let mut d = base("outside", stored);
+            through(&mut d, stored, offset);
+            tabs(&mut d);
+            assert_eq!(kinds(&d), want, "{what}, {stored} mm stored");
+        }
+    }
+    // a ball nose is as wide as its cut is deep: it does not fit a 5 mm hole on its way through, nor does the check say it does
+    let small = |d: &mut ProjectData| {
+        d.tools[0].shape = "ball".into();
+        d.tools[0].dia = 6.0;
+        d.loops[0] = shapes::new_rect([20.0, 15.0], [25.0, 20.0], 0.0, d.act);
+    };
+    let mut typed = base("inside", t);
+    small(&mut typed);
+    let o = generate(&proj("pocket", 3.0), Units::Metric).unwrap();
+    let found = |d: &ProjectData| run(d, &o).iter().any(|f| f.kind == Kind::TooSmall);
+    assert!(found(&typed), "typed");
+    let mut d = base("inside", 0.2);
+    small(&mut d);
+    assert!(!found(&d), "0.2 mm deep the ball is narrow enough");
+    through(&mut d, 0.2, 0.0);
+    assert!(found(&d), "cut through");
+}
+
 #[test]
 fn a_tool_that_is_too_short_for_the_depth_is_found() {
     let mut d = proj("pocket", 8.0);
@@ -462,6 +521,75 @@ fn parts_too_close_for_a_second_operation_are_a_gouge() {
     assert!(!kinds(&d).contains(&Kind::Overcut));
 }
 
+/// A plate with a notch in its right side, 20 mm deep and 10 mm high: two sharp inside corners at x = 25 for a cut outside it.
+fn notched(corners: Option<&str>) -> ProjectData {
+    let mut d = proj("outside", 3.0);
+    d.machine = None;
+    d.ops[0].p.corners = corners.map(str::to_string);
+    let plate = [
+        [15.0, 10.0],
+        [45.0, 10.0],
+        [45.0, 15.0],
+        [25.0, 15.0],
+        [25.0, 25.0],
+        [45.0, 25.0],
+        [45.0, 30.0],
+        [15.0, 30.0],
+    ];
+    d.loops[0] = shapes::new_poly(&plate, true, crate::ids::OperationId::from_wire(1)).unwrap();
+    d
+}
+
+/// The corner relief an operation asks for leaves its shape on purpose. It was reported as cutting past the design at every corner.
+#[test]
+fn a_corner_relief_that_was_asked_for_is_no_overcut() {
+    for corners in ["dogbone", "tbone"] {
+        for kind in ["pocket", "inside"] {
+            let mut d = proj(kind, 3.0);
+            d.machine = None;
+            let plain = generate(&d, Units::Metric).unwrap().moves.len();
+            d.ops[0].p.corners = Some(corners.into());
+            assert!(generate(&d, Units::Metric).unwrap().moves.len() > plain);
+            assert_eq!(kinds(&d), vec![], "{kind}, {corners}");
+        }
+        assert_eq!(kinds(&notched(Some(corners))), vec![], "outside, {corners}");
+    }
+    // the same moves without the setting are a finding, and so is a move past the end of a relief
+    let mut d = proj("pocket", 3.0);
+    d.machine = None;
+    d.ops[0].p.corners = Some("dogbone".into());
+    let mut out = generate(&d, Units::Metric).unwrap();
+    let mut other = d.clone();
+    other.ops[0].p.corners = None;
+    assert!(run(&other, &out).iter().any(|f| f.kind == Kind::Overcut));
+    let r = d.tools[0].dia / 2.0;
+    let end = 15.0 + r / std::f64::consts::SQRT_2;
+    let m = (out.moves.iter_mut())
+        .find(|m| m.cut && (m.to[0] - end).abs() < 0.01 && (m.to[1] - (end - 5.0)).abs() < 0.01)
+        .expect("the relief of the lower left corner");
+    (m.to[0], m.to[1]) = (m.to[0] - 0.5, m.to[1] - 0.5);
+    assert!(run(&d, &out).iter().any(|f| f.kind == Kind::Overcut));
+}
+
+/// A relief that reaches another part cuts into it: that stays a finding.
+#[test]
+fn a_corner_relief_that_reaches_another_part_is_an_overcut() {
+    let lines = |d: &ProjectData| {
+        let regions: Vec<_> = (0..d.ops.len()).map(|op| region_of(d, op)).collect();
+        corners::asked(d, 0, &regions).len()
+    };
+    let mut d = notched(Some("dogbone"));
+    assert_eq!(lines(&d), 2);
+    // a part inside the notch, at its lower corner
+    d.loops.push(shapes::new_rect(
+        [26.0, 16.0],
+        [28.0, 18.0],
+        0.0,
+        crate::ids::OperationId::from_wire(1),
+    ));
+    assert_eq!(lines(&d), 1);
+}
+
 #[test]
 fn a_shape_narrower_than_the_tool_is_reported() {
     let mut d = proj("pocket", 2.0);
@@ -599,7 +727,8 @@ fn check_ids_and_stages_are_stable() {
             ("drawing", false),
             ("limits", true),
             ("contacts", true),
-            ("sequence", true)
+            ("sequence", true),
+            ("separation", true)
         ]
     );
 }

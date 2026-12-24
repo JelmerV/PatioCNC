@@ -29,6 +29,13 @@ pub(super) fn paint(f: &OverlayFrame) {
                 st,
             ));
         }
+        crate::osnap::Kind::Edge => {
+            let (x, y) = (Vec2::new(6.0, 0.0), Vec2::new(0.0, 6.0));
+            painter.add(egui::Shape::closed_line(
+                vec![c - y, c + x, c + y, c - x],
+                st,
+            ));
+        }
         crate::osnap::Kind::Centre => {
             painter.circle_stroke(c, 6.0, st);
             painter.circle_filled(c, 1.5, th.shape_selected());

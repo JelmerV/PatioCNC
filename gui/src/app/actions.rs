@@ -86,6 +86,7 @@ pub enum ActionId {
     EditFeature,
     Corners,
     Combine,
+    Join,
     Fingers,
     FitJoints,
     Clean,
@@ -107,6 +108,7 @@ pub enum ActionId {
     SampleShapedRelief,
     SampleDiamondSign,
     SampleOval,
+    SampleFlutedColumn,
     // Operations
     AddPocket,
     AddProfile,
@@ -125,6 +127,7 @@ pub enum ActionId {
     ShowAxes,
     ShowOpenEnds,
     ShowJoints,
+    ShowFlutePaths,
     ShowLeft,
     ShowRight,
     ResetPanelWidths,
@@ -529,6 +532,7 @@ pub static ACTIONS: &[Action] = &[
     act!(EditFeature, n_("Edit Feature…"), Modify, Design, keys: [], palette: Some("linked tile settings"), why: |a| patiocnc_core::shapes::linked::selected(a.doc.data(), a.doc.selection()).is_none().then(|| tr("Select one linked feature.").into()), run: |a, _| a.edit_linked_feature()),
     tool_act!(Corners, patiocnc_core::tools::corners::DESCRIPTOR, Modify),
     tool_act!(Combine, patiocnc_core::tools::combine::DESCRIPTOR, Modify),
+    act!(Join, n_("Join paths"), Modify, Design, keys: [], palette: Some("connect merge weld lines curves ends"), why: |a| some(patiocnc_core::why::join(a.doc.data(), a.doc.selection(), patiocnc_core::commands::join::TOLERANCE)), run: |a, _| a.join_selected_paths(), tip: n_("Open paths whose ends meet become one path, cut in one go; curves stay curves")),
     tool_act!(Fingers, patiocnc_core::tools::fingers::DESCRIPTOR, Modify),
     tool_act!(
         FitJoints,
@@ -554,6 +558,7 @@ pub static ACTIONS: &[Action] = &[
     act!(SampleShapedRelief, n_("Relief from shapes"), Generate, Any, keys: [], palette: Some("sample project example cushion"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::ShapedRelief)), tip: n_("A cushion with a groove and a button, made from three closed shapes with Generate > Relief from shapes and carved as a 3D relief; the Notes tab explains it")),
     act!(SampleDiamondSign, n_("Diamond inlay sign"), Generate, Any, keys: [], palette: Some("sample project example showcase diamond engraving pocket plug"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::DiamondSign)), tip: n_("A framed sign with a V-engraved diamond pattern and a contrasting PatioCNC logo inlay")),
     act!(SampleOval, n_("Oval sign"), Generate, Any, keys: [], palette: Some("sample project example vcarve"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::Oval)), tip: n_("An oval plate with its name V-carved in the middle, text following the oval, a fine border and four holding tabs; needs a work area of about 260 x 170 mm; the Notes tab explains it")),
+    act!(SampleFlutedColumn, n_("Fluted column"), Generate, Any, keys: [], palette: Some("sample project example flute groove pattern"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::FlutedColumn)), tip: n_("The face of a column with carved flutes that run out at the capital and a woven band at each end, made to fit your machine; the Notes tab explains it")),
     // Operations
     act!(AddPocket, n_("Add pocket operation"), Operations, Operations, keys: [], palette: Some("machine cut geometry clear"), why: |a| some(patiocnc_core::why::add_operation(a.doc.data(), a.doc.selection(), patiocnc_core::opkind::OpKind::Pocket)), run: |a, _| a.add_operation_for_selection(patiocnc_core::opkind::OpKind::Pocket)),
     act!(AddProfile, n_("Add profile operation"), Operations, Operations, keys: [], palette: Some("outline outside cut"), why: |a| some(patiocnc_core::why::add_operation(a.doc.data(), a.doc.selection(), patiocnc_core::opkind::OpKind::Outside)), run: |a, _| a.add_operation_for_selection(patiocnc_core::opkind::OpKind::Outside)),
@@ -577,6 +582,7 @@ pub static ACTIONS: &[Action] = &[
     overlay_act!(AXES),
     overlay_act!(LOOSE_ENDS),
     overlay_act!(JOINTS),
+    overlay_act!(FLUTE),
     act!(ShowLeft, n_("Project panel"), View, Any, keys: [], palette: Some("show hide side panel left"), why: ok,
         run: |a,_| a.ui.toggle_panel(Side::Left), checked: |a| a.ui.panel_visible(Side::Left)),
     act!(ShowRight, n_("Inspector"), View, Any, keys: [], palette: Some("show hide side panel right"), why: ok,

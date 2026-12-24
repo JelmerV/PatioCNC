@@ -316,7 +316,7 @@ impl Between for f32 {
     }
 }
 
-type Setup = fn(&mut App);
+pub(crate) type Setup = fn(&mut App);
 
 /// A release as the update window shows it: notes with long lines and a list, and a download for this platform (or not).
 fn release(asset: bool) -> Release {
@@ -413,7 +413,8 @@ fn setup_backup_pending() -> crate::backup::Pending {
     }
 }
 
-fn dialogs() -> Vec<(&'static str, Setup)> {
+/// Every window the audits draw: its name and how it is opened.
+pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
     fn all_sel(a: &mut App) {
         a.doc
             .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
@@ -945,59 +946,59 @@ fn tool_windows_have_the_agreed_buttons() {
 /// (a hint next to a field) used to widen the card past the panel and cut off the text below it.
 /// Since the inch fields were widened, text could also run past a card's own border while staying inside the panel (the unit after the plug
 /// piece's Position Y, issue #11): every text must stay inside the card it is in. Run in English and Italian, each in a process of its own
-/// (the language is global), in millimetres and in inches. The four are separate tests so that they run at the same time.
-fn cards_fit_the_panel(code: &str, inches: bool) {
+/// (the language is global), in millimetres and in inches.
+/// A card's status line shows the machining time of its toolpath, so the toolpath of every card is worked out: once for each project
+/// in a process (`cards_in_one_language`). That is why one process draws both units of a language: a process for each unit would work
+/// the slow toolpaths out again.
+fn cards_fit_the_panel(code: &str) {
     let exe = std::env::current_exe().unwrap();
-    let units = if inches { "in" } else { "mm" };
     let out = std::process::Command::new(&exe)
         .args(["--exact", "audit::cards_in_one_language", "--nocapture"])
         .env("PATIOCNC_CARDS_LANG", code)
-        .env("PATIOCNC_CARDS_INCHES", if inches { "1" } else { "0" })
         .env(
             "PATIOCNC_CONFIG_DIR",
-            std::env::temp_dir().join(format!("patiocnc-cards-{code}-{units}")),
+            std::env::temp_dir().join(format!("patiocnc-cards-{code}")),
         )
         .output()
         .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
     assert!(
         out.status.success(),
-        "{code}, {units}: {}{}",
-        String::from_utf8_lossy(&out.stdout),
+        "{code}: {text}{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // every kind plain and with every option on, the V-carve with a flat depth alone and the plug's two pieces, each in two units
+    // at two window sizes
+    let want = (patiocnc_core::opkind::OpKind::ALL.len() * 2 + 3) * 2 * 2;
+    let drawn: usize = text
+        .lines()
+        .find_map(|l| l.strip_prefix("CASES\t"))
+        .map_or(0, |n| n.parse().unwrap());
+    assert_eq!(drawn, want, "{code}: every card drawn");
 }
 
 #[test]
-fn operation_cards_do_not_run_out_of_the_panel_en_mm() {
-    cards_fit_the_panel("en", false);
+fn operation_cards_do_not_run_out_of_the_panel_en() {
+    cards_fit_the_panel("en");
 }
 #[test]
-fn operation_cards_do_not_run_out_of_the_panel_en_in() {
-    cards_fit_the_panel("en", true);
-}
-#[test]
-fn operation_cards_do_not_run_out_of_the_panel_it_mm() {
-    cards_fit_the_panel("it", false);
-}
-#[test]
-fn operation_cards_do_not_run_out_of_the_panel_it_in() {
-    cards_fit_the_panel("it", true);
+fn operation_cards_do_not_run_out_of_the_panel_it() {
+    cards_fit_the_panel("it");
 }
 
 /// The child process of `operation_cards_do_not_run_out_of_the_panel_*`: does nothing unless it is told which language to try.
-/// `PATIOCNC_CARDS_INCHES` picks millimetres (`0`) or inches (`1`); without it, both.
+/// Prints how many cases it drew.
 #[test]
 fn cards_in_one_language() {
     let Ok(code) = std::env::var("PATIOCNC_CARDS_LANG") else {
         return;
     };
-    patiocnc_core::i18n::set_language(&code);
-    let units: &[bool] = match std::env::var("PATIOCNC_CARDS_INCHES").as_deref() {
-        Ok("0") => &[false],
-        Ok("1") => &[true],
-        _ => &[false, true],
-    };
+    // One toolpath cache for all the apps of this process. Each card is drawn in two units at two window sizes from the same project,
+    // and the two V-carve cards whose V-bit clears the flat floor itself take seconds to work out: the repeats are cache hits, which
+    // give the same program.
+    let cache = patiocnc_core::toolpath::Cache::new();
     let mut problems = vec![];
+    let mut cases = 0;
     for kind in patiocnc_core::opkind::OpKind::ALL {
         // 0: plain, 1: every option on, 2: a flat depth with no end mill (an older project; its hint line is the longest text), 3: a plug cut
         // from a separate piece (its own size and position fields), 4: the same piece taking the main stock's place
@@ -1008,9 +1009,14 @@ fn cards_in_one_language() {
             {
                 continue;
             }
-            for &inches in units {
+            for inches in [false, true] {
                 for (sw, sh) in [(1500.0_f32, 1000.0_f32), (1354.0, 640.0)] {
+                    cases += 1;
                     let mut a = project();
+                    // after the app's start, which sets the language of the preferences
+                    patiocnc_core::i18n::set_language(&code);
+                    // from here on: the audit project's own toolpath, made in the language of the preferences, stays out of it
+                    a.tp.state.gen_cache = cache.clone();
                     a.ui.disp_in = inches;
                     a.ui.frac_in = inches;
                     a.edit(None, |d| {
@@ -1084,6 +1090,11 @@ fn cards_in_one_language() {
                         last = Some(crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui)));
                     }
                     let out = last.unwrap();
+                    assert_eq!(
+                        patiocnc_core::i18n::language(),
+                        code,
+                        "the cards were drawn in another language than the one asked for"
+                    );
                     // the cards: the outlined rectangles in the right panel, as wide as most of it
                     let cards = card_rects(&out.shapes, sw);
                     for t in texts(&out.shapes) {
@@ -1122,6 +1133,8 @@ fn cards_in_one_language() {
             }
         }
     }
+    // (with one test thread the line has "test … ... " on it already)
+    println!("\nCASES\t{cases}");
     problems.sort();
     problems.dedup();
     assert!(
@@ -1195,129 +1208,6 @@ fn dialogs_are_not_widened_for_the_language() {
         bad.is_empty(),
         "a dialog must not change its width with the language: {bad:?}"
     );
-}
-
-/// Survey (run with `--ignored --nocapture`): every number field drawn in the dialogs and operation cards, in mm and in inches, with the
-/// width it has and the width its longest likely text needs. Prints the fields whose text does not fit.
-#[test]
-#[ignore]
-fn survey_of_number_fields() {
-    use std::collections::BTreeMap;
-    let mut suffixed: BTreeMap<String, String> = BTreeMap::new();
-    let mut seen: BTreeMap<(String, bool), (f32, f32, f32, f64)> = BTreeMap::new(); // (at, inches) -> (min width, need dec, need frac, hi)
-    let mut run = |a: &mut App, screen: egui::Vec2| {
-        let ctx = egui::Context::default();
-        for i in 0..8 {
-            let input = egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
-                time: Some(0.1 * (i + 1) as f64),
-                ..Default::default()
-            };
-            let _ = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
-            if i < 7 {
-                crate::widgets::numlog::take(&ctx);
-            }
-        }
-        for e in crate::widgets::numlog::take(&ctx) {
-            if !e.suffix.is_empty() {
-                suffixed.insert(e.at.clone(), e.suffix.clone());
-            }
-            let k = (e.at.clone(), e.inches);
-            let cur = seen.entry(k).or_insert((f32::MAX, 0.0, 0.0, e.hi));
-            cur.0 = cur.0.min(e.width);
-            cur.1 = cur.1.max(e.need_dec);
-            cur.2 = cur.2.max(e.need_frac.unwrap_or(0.0));
-        }
-    };
-    for inches in [false, true] {
-        for (sw, sh) in [(1500.0_f32, 1000.0_f32), (1354.0, 640.0)] {
-            for (_, setup) in dialogs() {
-                let mut a = project();
-                a.ui.disp_in = inches;
-                a.ui.frac_in = inches;
-                setup(&mut a);
-                run(&mut a, egui::vec2(sw, sh));
-            }
-            for kind in patiocnc_core::opkind::OpKind::ALL {
-                let mut a = project();
-                a.ui.disp_in = inches;
-                a.ui.frac_in = inches;
-                a.edit(None, |d| {
-                    let id = |shape: &str| {
-                        d.tools
-                            .iter()
-                            .find(|t| t.shape == shape)
-                            .map(|t| t.id.clone())
-                    };
-                    let (flat, vbit, ball) = (id("flat"), id("vbit"), id("ball"));
-                    let o = &mut d.ops[0];
-                    o.p.kind = kind;
-                    o.p.tool = match kind {
-                        patiocnc_core::opkind::OpKind::VCarve
-                        | patiocnc_core::opkind::OpKind::Photo => vbit.clone(),
-                        patiocnc_core::opkind::OpKind::Relief => ball.clone(),
-                        _ => flat.clone(),
-                    }
-                    .unwrap_or_default();
-                    o.p.tabs = true;
-                    o.p.helix = true;
-                    o.p.adaptive = true;
-                    o.p.air = true;
-                    o.p.pause = Some(String::new());
-                    o.p.lead = Some(2.0);
-                    o.p.w_leave = Some(0.3);
-                    o.p.flat = Some(1.0);
-                    o.p.tool2 = flat.clone();
-                    o.p.rest = flat.clone();
-                    o.p.custom = Some(patiocnc_core::model::CustomFeeds {
-                        rpm: Some(9000.0),
-                        feed: Some(700.0),
-                        plunge: Some(200.0),
-                        so: Some(30.0),
-                    });
-                    o.p.custom2 = o.p.custom.clone();
-                });
-                a.after_doc_edit();
-                let _ = crate::fuzz::settle(&mut a);
-                run(&mut a, egui::vec2(sw, sh));
-            }
-            let mut a = project();
-            a.ui.disp_in = inches;
-            a.ui.frac_in = inches;
-            a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
-            run(&mut a, egui::vec2(sw, sh));
-        }
-    }
-    println!(
-        "{:<34} {:>5} {:>7} {:>6}  {:<4} verdict",
-        "field made at", "wide", "needDec", "needFr", "unit"
-    );
-    for ((at, inches), (w, nd, nf, hi)) in &seen {
-        let need = if *inches { nd.max(*nf) } else { *nd };
-        let verdict = if *w + 0.5 >= need {
-            "fits"
-        } else if *w + 0.5 >= need * 0.75 {
-            "tight (shrinks)"
-        } else {
-            "SHRINKS MUCH"
-        };
-        if verdict != "fits" {
-            println!(
-                "{:<34} {:>5.0} {:>7.0} {:>6.0}  {:<4} {}  (max {hi})",
-                at,
-                w,
-                nd,
-                nf,
-                if *inches { "in" } else { "mm" },
-                verdict
-            );
-        }
-    }
-    for (at, sfx) in &suffixed {
-        println!("unit or sign inside the field: {at} {sfx:?}");
-    }
-    println!("{} field sites seen", seen.len());
 }
 
 /// A number field holds only the number: the unit (mm, in, %, °) is a label after it, so that the field has room for the digits.

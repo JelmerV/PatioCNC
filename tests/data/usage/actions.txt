@@ -65,6 +65,7 @@ LinkedInlay
 EditFeature
 Corners
 Combine
+Join
 Fingers
 FitJoints
 Clean
@@ -85,6 +86,7 @@ SampleRelief
 SampleShapedRelief
 SampleDiamondSign
 SampleOval
+SampleFlutedColumn
 AddPocket
 AddProfile
 Generate
@@ -101,6 +103,7 @@ ShowRulers
 ShowAxes
 ShowOpenEnds
 ShowJoints
+ShowFlutePaths
 ShowLeft
 ShowRight
 ResetPanelWidths

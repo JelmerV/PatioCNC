@@ -54,6 +54,7 @@ mod fit_joints;
 mod flute;
 mod flute_flip;
 mod flute_lines;
+mod gallery;
 mod gallery_racks;
 mod generated_records;
 mod golden;

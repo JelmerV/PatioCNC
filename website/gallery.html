@@ -4,16 +4,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PatioCNC gallery – example projects for a CNC router</title>
-<meta name="description" content="Example projects for PatioCNC, the open-source design and CAM application for CNC routers: a star map for any place and date, an iris box, a clamp rack for your own clamps, a robin bird feeder, a diamond inlay sign, a name plate, a finger-joint box, an oval sign, two 3D reliefs, an inlay coaster, a router bit holder, a collet holder, a phone stand, a cutting board, a pen holder and a photo portrait. Download the project files and open them in the program.">
+<title>PatioCNC gallery – projects for a CNC router</title>
+<meta name="description" content="Projects for a CNC router, made with PatioCNC, the free and open-source design and CAM program: a star map for any place and date, an iris box, a clamp rack, a robin bird feeder, first cuts such as a trivet, a desk tray and a phone stand, and examples of V-carving, inlay, 3D relief and photo carving. Download the project files and open them in the program.">
 <link rel="icon" href="favicon.ico" sizes="48x48">
 <link rel="icon" type="image/png" href="favicon-48.png" sizes="48x48">
 <link rel="icon" type="image/png" href="icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="canonical" href="https://jelmerv.github.io/PatioCNC/gallery.html">
 <meta property="og:type" content="website">
-<meta property="og:title" content="PatioCNC gallery – example projects">
-<meta property="og:description" content="Example projects for PatioCNC: download them and open them in the program.">
+<meta property="og:title" content="PatioCNC gallery – projects for a CNC router">
+<meta property="og:description" content="From a trivet in a quarter of an hour to a map of the stars: projects to download, change and cut.">
 <meta property="og:url" content="https://jelmerv.github.io/PatioCNC/gallery.html">
 <meta property="og:image" content="https://jelmerv.github.io/PatioCNC/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -22,7 +22,7 @@
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body { margin: 0; background: var(--surface); color: var(--text); font: 17px/1.6 var(--patio-font-ui); }
-  .wrap { max-width: 960px; margin: 0 auto; padding: 0 20px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
   header { padding: 40px 0 8px; }
   header img { display: block; width: min(480px, 100%); height: auto; }
   h1, h2 { font-family: var(--patio-font-brand); font-weight: 600; letter-spacing: -0.01em; }
@@ -38,30 +38,34 @@
   .btn.secondary { color: var(--accent); }
   .btn svg { width: 18px; height: 18px; fill: currentColor; vertical-align: -3px; margin-right: 8px; }
   .note { color: var(--text-muted); font-size: 0.95rem; }
-  figure { margin: 28px 0; }
-  figure img, video { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--patio-radius-l); background: var(--surface-raised); }
-  .player { position: relative; }
-  .player .play { position: absolute; left: 50%; top: 50%; width: 84px; height: 60px; margin: -30px 0 0 -42px; border: 0; border-radius: 16px; background: rgba(24,35,33,.85); cursor: pointer; padding: 0; transition: background .15s, transform .15s; }
-  .player .play::after { content: ""; position: absolute; left: 50%; top: 50%; margin: -13px 0 0 -9px; border-style: solid; border-width: 13px 0 13px 22px; border-color: transparent transparent transparent #fff; }
-  .player .play:hover, .player .play:focus-visible { background: var(--accent); transform: scale(1.06); outline: none; }
-  .player.playing .play { display: none; }
-  figcaption { color: var(--text-muted); font-size: 0.95rem; margin-top: 8px; }
-  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
-  .card { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--patio-radius-l); padding: 18px 20px; }
-  .card p { margin: 0; color: var(--text-muted); font-size: 0.97rem; }
   a { color: var(--accent); }
   pre { background: var(--surface-sunken); border-radius: var(--patio-radius); padding: 14px 16px; overflow-x: auto; font-size: 0.92rem; line-height: 1.5; }
   code { font-family: var(--patio-font-mono); }
   footer { border-top: 1px solid var(--line); margin-top: 56px; padding: 24px 0 48px; color: var(--text-muted); font-size: 0.95rem; }
   footer a { margin-right: 16px; }
   :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-  .thumb { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--patio-radius); background: #fff; margin-bottom: 12px; }
-  .card h3 { margin-top: 0; }
-  .card .ops { color: var(--text-muted); font-size: 0.92rem; margin: 8px 0 12px; padding-left: 1.1em; }
-  .card details { color: var(--text-muted); font-size: 0.95rem; margin: 0 0 12px; }
-  .card summary { color: var(--text); cursor: pointer; font-weight: 600; }
-  .card details ol, .card details ul { margin: 8px 0 12px; padding-left: 1.3em; }
-  .card .dl { font-size: 0.95rem; }
+  .jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; }
+  .jump a { padding: 5px 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-raised); text-decoration: none; font-size: 0.95rem; }
+  .jump a:hover { border-color: var(--accent); }
+  .gallery { display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); margin-top: 20px; align-items: start; }
+  .card { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--patio-radius-l); overflow: hidden; }
+  .card .photo { display: block; width: 100%; height: auto; aspect-ratio: 51 / 28; object-fit: cover; }
+  .card .body { padding: 16px 20px 18px; }
+  .card p { margin: 0 0 12px; color: var(--text-muted); font-size: 0.97rem; }
+  .card b { color: var(--text); font-weight: 600; }
+  .card .tag { display: table; color: var(--accent); font-size: 0.9rem; }
+  .card ul, .card ol { color: var(--text-muted); font-size: 0.92rem; margin: 0 0 12px; padding-left: 1.3em; }
+  .card .facts { list-style: none; padding: 0; }
+  .card details { margin: 0 0 12px; }
+  .card details p { font-size: 0.92rem; }
+  .card details img { display: block; width: 100%; height: auto; border-radius: var(--patio-radius); margin: 10px 0; }
+  .card summary { cursor: pointer; font-weight: 600; font-size: 0.95rem; }
+  .card .dl { margin: 0; font-size: 0.95rem; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.97rem; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 16px 8px 0; border-bottom: 1px solid var(--line); }
+  th { font-weight: 600; }
+  td { color: var(--text-muted); }
   .features { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); margin: 24px 0 8px; }
   .feature { display: flex; flex-direction: column; background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--patio-radius-l); overflow: hidden; color: var(--text-muted); text-decoration: none; }
   .feature img { display: block; width: 100%; height: auto; aspect-ratio: 5 / 4; object-fit: cover; }
@@ -69,7 +73,6 @@
   .feature strong { display: block; font: 600 1.5rem/1.3 var(--patio-font-brand); color: var(--text); margin-bottom: 8px; }
   .feature em { display: block; font-style: normal; font-weight: 600; color: var(--accent); margin-top: 14px; }
   .feature:hover em { text-decoration: underline; }
-  .grid.gallery { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 </style>
 </head>
 <body>
@@ -79,11 +82,13 @@
     <img src="banner-light.png" alt="PatioCNC" width="960" height="240">
   </picture></a>
   <h1>PatioCNC gallery</h1>
-  <p class="lead">Example projects, each cut out and previewed in PatioCNC. Download a project file and open it with File → Open project; the operations, tools and depths are already set.</p>
-  <p class="note">The iris box and the projects under “More projects” are made for a 300 × 200 × 60 mm machine with the starter tools; the star map needs about 400 × 400 mm (260 × 260 mm for the smallest board), the robin feeder 800 × 400 mm, and the clamp rack the travel of a whole sheet of plywood. Open one, then check the machine and tools in the left panel and change them to yours before you cut. The pictures under “More projects” show the 3D preview after the last operation. The large pictures above them and the assembled pictures of the two holders are computer renders; the holders have not been machined yet.</p>
+  <p class="lead">What can you make with a CNC router and a free program? A trivet in a quarter of an hour, or a map of the stars. Every project here is yours to download, change and cut.</p>
+  <nav class="jump" aria-label="On this page"><a href="#showpieces">Showpieces</a><a href="#first-cuts">First cuts</a><a href="#useful">Useful things</a><a href="#techniques">One technique each</a><a href="#operations">Which operation for what</a></nav>
 </header>
 
 <main class="wrap">
+  <h2 id="showpieces">Showpieces</h2>
+  <p>Bigger projects with a page of their own. The first three have a generator in the browser: set your place, your size or your clamps and download the sheets. The iris box fits a machine of 300 × 200 mm; the star map needs about 400 × 400 mm (260 × 260 mm for the smallest board), the feeder 800 × 400 mm, and the clamp rack the travel of a whole sheet of plywood.</p>
   <div class="features">
   <a class="feature" href="gallery/star-map.html">
     <img src="gallery/star-map-finished.jpg" alt="Render of a round walnut star map with brass stars and an inlaid Moon" width="1600" height="1280">
@@ -111,116 +116,224 @@
   </a>
   </div>
 
-  <h2>More projects</h2>
-  <div class="grid gallery">
-    <div class="card">
-      <img class="thumb" src="gallery/diamond-inlay-sign.png" alt="Diamond inlay sign in the 3D preview, showing the engraved border, recessed diamond facets and inverted logo pocket" width="765" height="420" loading="lazy">
-      <h3>Diamond inlay sign</h3>
-      <p>A 204 × 120 mm sign with a linked inset border and a live Tile Fill of V-carved diamonds. The circular medallion has a linked light wood inlay that leaves the PatioCNC mark in the dark stock.</p>
-      <ul class="ops"><li>On the line: border and medallion</li><li>V-carve: recessed diamond facets</li><li>Inlay pocket and mirrored plugs on a separate blank</li><li>Profile (outside) with four holding tabs</li><li>Stock 250 × 160 × 12 mm, plug piece 6 mm</li></ul>
-      <p class="dl"><a href="gallery/diamond-inlay-sign.project.json" download>Download the project</a></p>
-    </div>
-    <div class="card">
-      <img class="thumb" src="gallery/name-plate.png" alt="Name plate: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
-      <h3>Name plate</h3>
-      <p>A rounded plate cut out of the stock, with a shallow recess and “PatioCNC” engraved in its floor in a single-line font.</p>
-      <ul class="ops"><li>Profile (outside) with holding tabs, 1/8″ flat end mill</li><li>Pocket, 2 mm deep</li><li>On the line: the lettering, 30° engraving bit</li><li>Stock 200 × 150 × 12 mm</li></ul>
-      <p class="dl"><a href="gallery/name-plate.project.json" download>Download the project</a></p>
-    </div>
-    <div class="card">
-      <img class="thumb" src="gallery/finger-joint-box.png" alt="Finger-joint box: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
-      <h3>Finger-joint box</h3>
-      <p>The five plates of an open box with interlocking fingers, laid out on one piece of 6 mm stock and cut in a single operation.</p>
-      <ul class="ops"><li>Profile (outside) with four holding tabs, 1/8″ flat end mill</li><li>Stock 200 × 150 × 6 mm</li></ul>
-      <p class="dl"><a href="gallery/finger-joint-box.project.json" download>Download the project</a></p>
-    </div>
-    <div class="card">
-      <img class="thumb" src="gallery/oval-sign.png" alt="Oval sign: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
-      <h3>Oval sign</h3>
-      <p>An oval sign with “PatioCNC” V-carved in Inter SemiBold, “design and CAM” and “free open source software” in Inter along the top and bottom of the oval, and a fine engraved border.</p>
-      <ul class="ops"><li>V-carve: the name, 60° V-bit</li><li>V-carve: curved text, 30° engraving bit</li><li>On the line: border; Profile (outside) for the oval</li><li>Stock 260 × 170 × 15 mm</li></ul>
-      <p class="dl"><a href="gallery/oval-sign.project.json" download>Download the project</a></p>
-    </div>
-    <div class="card">
-      <img class="thumb" src="gallery/relief-rosette.png" alt="3D relief: rosette: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
-      <h3>3D relief: rosette</h3>
-      <p>A six-petal rosette carved as a 3D relief. The model is made by the program; your own STL or OBJ files work the same way.</p>
-      <ul class="ops"><li>3D relief: roughing, then a finishing pass that follows the surface, 1/4″ ball nose</li><li>Stock 90 × 90 × 12 mm</li></ul>
-      <p class="dl"><a href="gallery/relief-rosette.project.json" download>Download the project</a></p>
-    </div>
-    <div class="card">
-      <img class="thumb" src="gallery/relief-from-shapes.png" alt="3D relief from shapes: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
-      <h3>3D relief from shapes</h3>
-      <p>A cushion with a round groove and a button, made from three drawn shapes with Generate → Relief from shapes: no model file needed.</p>
-      <ul class="ops"><li>3D relief: roughing and finishing, 1/4″ ball nose</li><li>Stock 90 × 90 × 12 mm</li></ul>
-      <p class="dl"><a href="gallery/relief-from-shapes.project.json" download>Download the project</a></p>
-    </div>
-    <div class="card">
-      <img class="thumb" src="gallery/bit-holder-assembled.png" alt="Drawing of the assembled router bit holder on a bench, with bits in its shelf" width="765" height="420" loading="lazy">
-      <img class="thumb" src="gallery/bit-holder.png" alt="Router bit holder: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
-      <h3>Router bit holder</h3>
-      <p>A rack for 29 bits with 1/8″, 6 mm, 1/4″, 8 mm and 1/2″ shanks. The shelf glues into the back board, so it stands on the bench or hangs on a tool wall. Each size is one hole with a live array: change the number of columns or the diameter of the first hole, and the whole row follows.</p>
-      <ul class="ops"><li>Bore: the holes, 14 mm deep; Pocket: the groove and hanging slots</li><li>Chamfer: the rims of the holes; V-carve: title and sizes, 60° V-bit</li><li>Profile (outside) with holding tabs, 6 mm flat end mill</li><li>Stock 268 × 196 × 18 mm, for both parts</li></ul>
-      <details>
-        <summary>Assembly and adjusting</summary>
-        <ol><li>Countersink the three screw holes from behind.</li><li>Glue the shelf into the groove, its underside level with the foot of the back board, and drive in three 4 × 25 mm screws.</li><li>On a wall: two 4 mm screws, 208 mm apart, heads up to 9 mm wide, sticking out about 11 mm.</li></ol>
-        <ul><li>Number of holes: click the first hole of a size, choose Modify → Array and copy, and change Columns and Pitch X.</li><li>Diameter: change the size of that first hole; the others follow.</li><li>Measure your board: the groove is made for 18 mm.</li><li>Check that the 1/8″ end mill’s flutes reach: the holes are 14 mm deep, the slots and screw holes go through the board.</li><li>Bore a test hole first: the holes are about 0.25 mm wider than the shanks.</li></ul>
-        <p>The project’s Notes tab has the full instructions.</p>
-      </details>
-      <p class="dl"><a href="gallery/bit-holder.project.json" download>Download the project</a></p>
-    </div>
-    <div class="card">
-      <img class="thumb" src="gallery/collet-holder-assembled.png" alt="Drawing of the assembled collet holder on a wall, with ER11 and ER16 collets in its shelf" width="765" height="420" loading="lazy">
-      <img class="thumb" src="gallery/collet-holder.png" alt="Collet holder: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
-      <h3>Collet holder</h3>
-      <p>The same rack for 9 ER11 and 10 ER16 collets, with the size carved in front of each. A collet stands with its narrow end down and rests on its taper, so about half of it stays above the shelf to pick it up by.</p>
-      <ul class="ops"><li>Bore: 9.5 and 13 mm holes, as live arrays</li><li>Chamfer: the rims of the holes; V-carve: title and sizes, 60° V-bit</li><li>Pocket: the groove and hanging slots; Profile (outside) with holding tabs</li><li>Stock 268 × 196 × 18 mm, for both parts</li></ul>
-      <details>
-        <summary>Assembly and adjusting</summary>
-        <ol><li>Countersink the three screw holes from behind.</li><li>Glue the shelf into the groove, its underside level with the foot of the back board, and drive in three 4 × 25 mm screws.</li><li>On a wall: two 4 mm screws, 208 mm apart, heads up to 9 mm wide, sticking out about 11 mm.</li></ol>
-        <ul><li>Number of holes: click the first hole of a size, choose Modify → Array and copy, and change Columns and Pitch X.</li><li>Another collet: change the size of that first hole. About 16 mm suits ER20 and 20 mm ER25, with fewer holes further apart.</li><li>Measure your board: the groove is made for 18 mm.</li><li>Check that the 1/8″ end mill’s flutes reach: the holes are 14 mm deep, the slots and screw holes go through the board.</li><li>Bore a test hole first and try a collet in it.</li></ul>
-        <p>The project’s Notes tab has the full instructions.</p>
-      </details>
-      <p class="dl"><a href="gallery/collet-holder.project.json" download>Download the project</a></p>
-    </div>
-    <div class="card">
-      <img class="thumb" src="gallery/inlay-coaster.png" alt="Inlay coaster: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
-      <h3>Inlay coaster</h3>
-      <p>A round coaster with an eight-point star inlaid in it: the star is V-carved as a pocket, its plug is cut from a darker wood and glued in.</p>
-      <ul class="ops"><li>Inlay pocket and plug, 60° V-bit with a 1/8″ flat end mill</li><li>Profile (outside) with holding tabs</li><li>Stock 120 × 120 × 18 mm, plug piece 6 mm</li></ul>
-      <p class="dl"><a href="gallery/inlay-coaster.project.json" download>Download the project</a></p>
-    </div>
-    <div class="card">
-      <img class="thumb" src="gallery/phone-stand.png" alt="Phone stand: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
-      <h3>Phone stand</h3>
-      <p>A phone or tablet stand that goes together without glue: two side plates and two crossbars whose ends fit slots with dogbone corners, cut from one sheet of plywood.</p>
-      <ul class="ops"><li>Profile (outside) with holding tabs, 1/8″ flat end mill</li><li>Dogbone reliefs in the slots</li><li>Stock 200 × 150 × 9 mm</li></ul>
-      <p class="dl"><a href="gallery/phone-stand.project.json" download>Download the project</a></p>
-    </div>
-    <div class="card">
-      <img class="thumb" src="gallery/cutting-board.png" alt="Cutting board: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
-      <h3>Cutting board</h3>
-      <p>A hardwood cutting board with a round-bottomed juice groove, a hanging hole and a line of lettering.</p>
-      <ul class="ops"><li>On the line: juice groove, 6 mm ball nose</li><li>On the line: lettering, 30° engraving bit</li><li>Profile (inside) for the hanging hole, Profile (outside) for the board, 6 mm flat end mill</li><li>Stock 270 × 190 × 20 mm</li></ul>
-      <p class="dl"><a href="gallery/cutting-board.project.json" download>Download the project</a></p>
-    </div>
-    <div class="card">
-      <img class="thumb" src="gallery/pen-holder.png" alt="Pen holder: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
-      <h3>Pen holder</h3>
-      <p>A desk pen holder cut from a thick block: three round pen holes, a slot for cards and a rounded outline.</p>
-      <ul class="ops"><li>Pocket: three 12 mm holes, 30 mm deep, entered in a spiral, 4 mm flat end mill</li><li>Pocket: card slot, 22 mm deep</li><li>Profile (outside) with holding tabs, 1/8″ flat end mill</li><li>Stock 120 × 90 × 40 mm</li></ul>
-      <p class="dl"><a href="gallery/pen-holder.project.json" download>Download the project</a></p>
-    </div>
-    <div class="card">
-      <img class="thumb" src="gallery/photo-portrait.png" alt="Photo V-carve portrait of the head of David: the lines as the V-bit will etch them, seen from above" width="765" height="420" loading="lazy">
-      <h3>Photo portrait</h3>
-      <p>The head of Michelangelo's David etched with a V-bit along parallel lines that are wider and deeper where the photograph is darker, as in Photo V-Carve. The picture shows the toolpath as it will be cut. Photo: Jörg Bittner Unna, Wikimedia Commons, <a href="https://creativecommons.org/licenses/by/3.0">CC BY 3.0</a>; cropped and converted to lines.</p>
-      <ul class="ops"><li>Photo V-carve: a 30° engraving bit, lines 0.8 mm apart, up to 1.5 mm deep</li><li>93 × 140 mm, about 43 minutes, made with Import picture → V-carve as photo</li><li>Stock 110 × 155 × 12 mm</li></ul>
-      <p class="dl"><a href="gallery/photo-portrait.project.json" download>Download the project</a></p>
-    </div>
+  <h2 id="first-cuts">First cuts</h2>
+  <p>One or two bits, a few minutes, and something you will use the same day.</p>
+  <div class="gallery">
+    <article class="card" id="honeycomb-trivet">
+      <img class="photo" src="gallery/honeycomb-trivet.jpg" alt="Render of a wooden trivet with 37 six-sided openings on a table" width="1200" height="659" loading="lazy">
+      <div class="body">
+        <h3>Honeycomb trivet</h3>
+        <p>A place for a hot pan, and a good first cut: one bit, two operations, nothing to assemble. The honeycomb fills any outline that you draw.</p>
+        <ul class="facts"><li><b>Board</b> 210 × 186 × 12 mm hardwood</li><li><b>Bit</b> 6 mm end mill</li><li><b>Time</b> about 12 minutes</li></ul>
+        <details>
+          <summary>How it is cut</summary>
+          <img src="gallery/honeycomb-trivet.png" alt="Honeycomb trivet: the finished cut on the stock in the 3D preview" width="765" height="420" loading="lazy">
+          <ol><li>Pocket: the 37 cells, right through the board.</li><li>Profile (outside): the outline, with four holding tabs.</li></ol>
+          <p>The cells are a live Tile Fill: select one and press Edit Feature to change the size, the pattern or the wood between them.</p>
+        </details>
+        <p class="dl"><a href="gallery/honeycomb-trivet.project.json" download>Download the project</a></p>
+      </div>
+    </article>
+    <article class="card" id="desk-tray">
+      <img class="photo" src="gallery/desk-tray.jpg" alt="Render of a walnut tray with a phone, a pencil and coins in its three compartments" width="1200" height="659" loading="lazy">
+      <div class="body">
+        <h3>Desk tray</h3>
+        <p>Your phone, a pen and what is in your pockets, each in its own place. Drag the rectangles to the size of your things.</p>
+        <ul class="facts"><li><b>Board</b> 270 × 160 × 18 mm hardwood</li><li><b>Bits</b> 6 mm end mill, 60° V-bit</li><li><b>Time</b> about 19 minutes</li></ul>
+        <details>
+          <summary>How it is cut</summary>
+          <img src="gallery/desk-tray.png" alt="Desk tray: the finished cut on the stock in the 3D preview" width="765" height="420" loading="lazy">
+          <ol><li>Pocket: three compartments, 9 mm deep.</li><li>Profile (outside): the outline, with holding tabs.</li><li>Chamfer: the V-bit breaks all the edges, so there is little left to sand.</li></ol>
+        </details>
+        <p class="dl"><a href="gallery/desk-tray.project.json" download>Download the project</a></p>
+      </div>
+    </article>
+    <article class="card" id="phone-stand">
+      <img class="photo" src="gallery/phone-stand.jpg" alt="Render of the assembled plywood phone stand with a phone leaning on it" width="1200" height="659" loading="lazy">
+      <div class="body">
+        <h3>Phone stand</h3>
+        <p>Two side plates drop over two crossbars and lock them in place: no glue, no screws, and flat again in your bag. Room for a charging cable in front.</p>
+        <ul class="facts"><li><b>Sheet</b> 262 × 190 × 9 mm plywood</li><li><b>Bit</b> 1/8″ end mill</li><li><b>Time</b> about 8 minutes</li></ul>
+        <details>
+          <summary>How it is cut</summary>
+          <img src="gallery/phone-stand.png" alt="Phone stand: the finished cut on the stock in the 3D preview" width="765" height="420" loading="lazy">
+          <ol><li>Profile (outside): all four parts in one operation, with holding tabs. Round reliefs in the corners let the slots close fully.</li></ol>
+          <p><b>Assembly:</b> stand the two crossbars on the table with their slots up, then push the side plates down over them.</p>
+          <p>The slots are made for 9 mm. Measure your plywood and change them with Modify → Fit joints.</p>
+        </details>
+        <p class="dl"><a href="gallery/phone-stand.project.json" download>Download the project</a></p>
+      </div>
+    </article>
   </div>
 
-  <p style="margin-top:24px">Not installed yet? <a href="https://github.com/JelmerV/PatioCNC/releases">Download PatioCNC</a>. The first six of these are also available under Generate → Sample projects.</p>
+  <h2 id="useful">Useful things</h2>
+  <p>For the kitchen, the shelf and the workshop. All of them are easy to change to your own size.</p>
+  <div class="gallery">
+    <article class="card" id="cutting-board">
+      <img class="photo" src="gallery/cutting-board.jpg" alt="Render of a beech cutting board with a handle, a juice groove and small script lettering in one corner" width="1200" height="659" loading="lazy">
+      <div class="body">
+        <h3>Cutting board</h3>
+        <p>A board of 380 × 270 mm that is big enough to cook on. A shallow juice groove with a round bottom, a handle, and a few small words in the corner.</p>
+        <ul class="facts"><li><b>Board</b> 400 × 290 × 20 mm hardwood</li><li><b>Bits</b> 6 mm ball nose, 6 mm end mill, 60° V-bit</li><li><b>Time</b> about 14 minutes</li><li><b>Machine</b> about 400 × 300 mm</li></ul>
+        <details>
+          <summary>How it is cut</summary>
+          <img src="gallery/cutting-board.png" alt="Cutting board: the finished cut on the stock in the 3D preview" width="765" height="420" loading="lazy">
+          <ol><li>On the line: the groove, 3 mm deep, with the ball nose.</li><li>Pocket: the handle, right through.</li><li>Profile (outside): the board, with holding tabs.</li><li>On the line: the lettering, 0.8 mm deep.</li><li>Chamfer: the edges of the handle and the board.</li></ol>
+          <p>Press Edit text for a name or a date of your own. Finish with a food-safe oil.</p>
+        </details>
+        <p class="dl"><a href="gallery/cutting-board.project.json" download>Download the project</a></p>
+      </div>
+    </article>
+    <article class="card" id="finger-joint-box">
+      <img class="photo" src="gallery/finger-joint-box.jpg" alt="Render of an open plywood box with finger joints and three compartments" width="1200" height="659" loading="lazy">
+      <div class="body">
+        <h3>Finger-joint box</h3>
+        <p>A storage box of 220 × 145 × 75 mm with three compartments. The box is live: choose another size, more dividers or a lid, and all the joints follow.</p>
+        <ul class="facts"><li><b>Sheet</b> 400 × 360 × 6 mm plywood</li><li><b>Bit</b> 1/8″ end mill</li><li><b>Time</b> about 15 minutes</li><li><b>Machine</b> about 400 × 400 mm</li></ul>
+        <details>
+          <summary>How it is cut</summary>
+          <img src="gallery/finger-joint-box.png" alt="Finger-joint box: the finished cut on the stock in the 3D preview" width="765" height="420" loading="lazy">
+          <ol><li>Profile (outside): all seven parts in one operation, with holding tabs.</li></ol>
+          <p><b>Assembly:</b> put it together dry. Set the dividers in the bottom, add the front and back, then the ends; glue and clamp it square.</p>
+          <p>Measure your plywood and set the thickness in the Stock panel: the box is made again to fit it.</p>
+        </details>
+        <p class="dl"><a href="gallery/finger-joint-box.project.json" download>Download the project</a></p>
+      </div>
+    </article>
+    <article class="card" id="bit-holder">
+      <img class="photo" src="gallery/bit-holder-assembled.png" alt="Drawing of the assembled router bit holder on a bench, with bits in its shelf" width="765" height="420" loading="lazy">
+      <div class="body">
+        <h3>Bit and collet holders</h3>
+        <p>A rack for 29 router bits, and its twin for 19 ER11 and ER16 collets. They stand on the bench or hang on the wall, with every size carved in front of its row.</p>
+        <ul class="facts"><li><b>Board</b> 268 × 196 × 18 mm each</li><li><b>Bits</b> 6 mm and 1/8″ end mills, 60° V-bit</li><li><b>Time</b> 20 and 25 minutes</li></ul>
+        <details>
+          <summary>How it is cut</summary>
+          <img src="gallery/bit-holder.png" alt="Bit and collet holders: the finished cut on the stock in the 3D preview" width="765" height="420" loading="lazy">
+          <img src="gallery/collet-holder-assembled.png" alt="Drawing of the assembled collet holder on a wall, with ER11 and ER16 collets in its shelf" width="765" height="420" loading="lazy">
+          <img src="gallery/collet-holder.png" alt="Collet holder: the finished cut on the stock in the 3D preview" width="765" height="420" loading="lazy">
+          <ol><li>Pocket: the groove for the shelf, the screw heads and the hanging slots.</li><li>Bore: the holes, 14 mm deep, as live arrays.</li><li>Chamfer: the rims. V-carve: the title and the sizes.</li><li>Profile (outside): back board and shelf, with holding tabs.</li></ol>
+          <p><b>Assembly:</b> countersink the three screw holes from behind, glue the shelf into the groove and drive in three 4 × 25 mm screws. On a wall it hangs on two 4 mm screws, 208 mm apart.</p>
+          <p><b>Other sizes:</b> click the first hole of a row to change its diameter, or choose Modify → Array and copy for the number of holes; the whole row follows. About 16 mm suits ER20 collets and 20 mm ER25. Measure your board (the groove is made for 18 mm) and bore a test hole first.</p>
+        </details>
+        <p class="dl">Download the <a href="gallery/bit-holder.project.json" download>bit holder</a> or the <a href="gallery/collet-holder.project.json" download>collet holder</a></p>
+      </div>
+    </article>
+  </div>
+
+  <h2 id="techniques">One technique each</h2>
+  <p>What a router can do besides cutting parts out. Each piece shows one way of carving; open it and look at its operations to see how.</p>
+  <div class="gallery">
+    <article class="card" id="house-sign">
+      <img class="photo" src="gallery/house-sign.jpg" alt="Render of a dark wooden sign with the number 24 in a wreath and MAPLE LANE under it, the carving painted white" width="1200" height="659" loading="lazy">
+      <div class="body">
+        <h3>House sign</h3>
+        <p><b class="tag">V-carve</b> Letters with crisp corners and leaves that run out to a point, because the V-bit goes deeper where a shape is wider. Type your own number and street.</p>
+        <ul class="facts"><li><b>Board</b> 290 × 190 × 18 mm</li><li><b>Bits</b> 60° V-bit, 1/8″ and 6 mm end mills</li><li><b>Time</b> about 22 minutes</li></ul>
+        <details>
+          <summary>How it is cut</summary>
+          <img src="gallery/house-sign.png" alt="House sign: the finished cut on the stock in the 3D preview" width="765" height="420" loading="lazy">
+          <ol><li>V-carve with a flat floor: the number, cleared with the end mill.</li><li>V-carve: the street name and the leaves.</li><li>Stroke carving: the stems, thin at both ends.</li><li>On the line: the border. Profile (outside): the plate.</li></ol>
+          <p>Paint the carving before you sand the face, and only the carving keeps its colour.</p>
+        </details>
+        <p class="dl"><a href="gallery/house-sign.project.json" download>Download the project</a></p>
+      </div>
+    </article>
+    <article class="card" id="diamond-inlay-sign">
+      <img class="photo" src="gallery/diamond-inlay-sign.jpg" alt="Render of a dark sign full of carved diamonds with the PatioCNC logo inlaid in light wood in the middle" width="1200" height="659" loading="lazy">
+      <div class="body">
+        <h3>Diamond inlay sign</h3>
+        <p><b class="tag">Tile fill + inlay</b> Hundreds of small facets from one drawn diamond that repeats itself, around a medallion of light wood that is set flush in the dark.</p>
+        <ul class="facts"><li><b>Board</b> 250 × 160 × 12 mm, light wood 6 mm</li><li><b>Bits</b> 60° V-bit, 1/8″ end mill</li><li><b>Time</b> 41 minutes, and 4 for the inlay</li></ul>
+        <details>
+          <summary>How it is cut</summary>
+          <img src="gallery/diamond-inlay-sign.png" alt="Diamond inlay sign: the finished cut on the stock in the 3D preview" width="765" height="420" loading="lazy">
+          <ol><li>On the line: border and ring.</li><li>V-carve: the diamonds. They are a live Tile Fill that stays clear of the border and the ring.</li><li>Inlay pocket, and the mirrored plugs from a piece of light wood.</li><li>Profile (outside): the sign, with holding tabs.</li></ol>
+        </details>
+        <p class="dl"><a href="gallery/diamond-inlay-sign.project.json" download>Download the project</a></p>
+      </div>
+    </article>
+    <article class="card" id="inlay-coaster">
+      <img class="photo" src="gallery/inlay-coaster.jpg" alt="Render of four dark coasters with a light eight-pointed star, three of them in a stack" width="1200" height="659" loading="lazy">
+      <div class="body">
+        <h3>Inlay coaster</h3>
+        <p><b class="tag">Inlay</b> A compass star of light wood in a dark coaster. The smallest project to learn inlay with: the plug is linked to the star and follows any shape that you put in its place.</p>
+        <ul class="facts"><li><b>Board</b> 116 × 116 × 9 mm, light wood 6 mm</li><li><b>Bits</b> 60° V-bit, 1/8″ end mill</li><li><b>Time</b> 4 minutes, and 3 for the inlay</li></ul>
+        <details>
+          <summary>How it is cut</summary>
+          <img src="gallery/inlay-coaster.png" alt="Inlay coaster: the finished cut on the stock in the 3D preview" width="765" height="420" loading="lazy">
+          <ol><li>Inlay pocket: the star, 3 mm deep.</li><li>Inlay plug: the same star mirrored, exported as a file of its own.</li><li>Glue the plug in and sand it flush.</li><li>Profile (outside) and Chamfer: the coaster and its edge.</li></ol>
+        </details>
+        <p class="dl"><a href="gallery/inlay-coaster.project.json" download>Download the project</a></p>
+      </div>
+    </article>
+    <article class="card" id="sunburst-panel">
+      <img class="photo" src="gallery/sunburst-panel.jpg" alt="Render of an oak panel with carved rays of a rising sun" width="1200" height="659" loading="lazy">
+      <div class="body">
+        <h3>Sunburst panel</h3>
+        <p><b class="tag">Stroke carving</b> 31 straight lines and half a circle make the whole drawing. The bit sinks in along each ray, so the groove grows from nothing to its full width.</p>
+        <ul class="facts"><li><b>Board</b> 290 × 190 × 12 mm</li><li><b>Bits</b> 6 mm ball nose, 6 mm end mill</li><li><b>Time</b> about 8 minutes</li></ul>
+        <details>
+          <summary>How it is cut</summary>
+          <img src="gallery/sunburst-panel.png" alt="Sunburst panel: the finished cut on the stock in the 3D preview" width="765" height="420" loading="lazy">
+          <ol><li>Stroke carving: the rays, from the surface down to 3 mm.</li><li>Stroke carving: the sun and the horizon, 2 mm deep.</li><li>Profile (outside): the panel, with holding tabs.</li></ol>
+          <p>For a wall, a cabinet door or the lid of a box.</p>
+        </details>
+        <p class="dl"><a href="gallery/sunburst-panel.project.json" download>Download the project</a></p>
+      </div>
+    </article>
+    <article class="card" id="landscape-relief">
+      <img class="photo" src="gallery/landscape-relief.jpg" alt="Render of a square block of maple carved as a crater landscape, with a lake of blue resin and an island" width="1200" height="659" loading="lazy">
+      <div class="body">
+        <h3>Landscape relief</h3>
+        <p><b class="tag">3D relief</b> Crater Lake in Oregon at 1 : 80 000, from elevation data. The lake is cut 3 mm deeper to be filled with blue resin. Bring in an STL or OBJ of your own mountain.</p>
+        <ul class="facts"><li><b>Block</b> 180 × 180 × 22 mm hardwood</li><li><b>Bits</b> 6 mm end mill, 1/8″ ball nose</li><li><b>Time</b> about 1 hour</li></ul>
+        <details>
+          <summary>How it is cut</summary>
+          <img src="gallery/landscape-relief.png" alt="Landscape relief: the finished cut on the stock in the 3D preview" width="765" height="420" loading="lazy">
+          <ol><li>3D relief, roughing: the end mill takes most of the wood away in layers.</li><li>3D relief, finishing: the ball nose follows the ground line by line.</li><li>Profile (outside): the block, with holding tabs.</li></ol>
+          <p>The heights are 1.5 times larger than the map. Elevation: U.S. Geological Survey, 3D Elevation Program (public domain).</p>
+          <p>No model? Generate → Relief from shapes makes a relief from shapes that you draw.</p>
+        </details>
+        <p class="dl"><a href="gallery/landscape-relief.project.json" download>Download the project</a></p>
+      </div>
+    </article>
+    <article class="card" id="photo-portrait">
+      <img class="photo" src="gallery/photo-portrait.jpg" alt="Render of a pale board with the head of David engraved in dark horizontal lines" width="1200" height="659" loading="lazy">
+      <div class="body">
+        <h3>Photo portrait</h3>
+        <p><b class="tag">Photo V-carve</b> The head of Michelangelo’s David in parallel grooves that are wider and deeper where the photograph is darker. Import picture does this with a picture of yours.</p>
+        <ul class="facts"><li><b>Board</b> 110 × 155 × 12 mm</li><li><b>Bit</b> 30° engraving bit</li><li><b>Time</b> about 27 minutes</li></ul>
+        <details>
+          <summary>How it is cut</summary>
+          <img src="gallery/photo-portrait.png" alt="The lines of the portrait as the V-bit will cut them, seen from above" width="765" height="420" loading="lazy">
+          <ol><li>Photo V-carve: lines 0.8 mm apart, up to 1.5 mm deep, over 93 × 140 mm.</li></ol>
+          <p>Photo: Jörg Bittner Unna, Wikimedia Commons, <a href="https://creativecommons.org/licenses/by/3.0">CC BY 3.0</a>; cropped and converted to lines.</p>
+        </details>
+        <p class="dl"><a href="gallery/photo-portrait.project.json" download>Download the project</a></p>
+      </div>
+    </article>
+  </div>
+
+  <h2 id="operations">Which operation for what</h2>
+  <div class="scroll"><table>
+      <tr><th scope="col">In PatioCNC</th><th scope="col">What it does</th><th scope="col">See it in</th></tr>
+      <tr><th scope="row">Profile, with holding tabs</th><td>cuts parts out</td><td>almost every project; the phone stand and the box are nothing else</td></tr>
+      <tr><th scope="row">Pocket</th><td>clears an area to a flat floor</td><td>trivet, desk tray, cutting board</td></tr>
+      <tr><th scope="row">Bore</th><td>makes round holes of any size with one bit</td><td>bit and collet holders</td></tr>
+      <tr><th scope="row">On the line</th><td>follows a line: grooves, borders, fine lettering</td><td>cutting board, house sign</td></tr>
+      <tr><th scope="row">Chamfer</th><td>breaks or bevels an edge</td><td>desk tray, cutting board, coaster</td></tr>
+      <tr><th scope="row">V-carve</th><td>carves letters and shapes to a point</td><td>house sign, diamond inlay sign</td></tr>
+      <tr><th scope="row">Stroke carving</th><td>changes depth along a line</td><td>sunburst panel, stems of the house sign</td></tr>
+      <tr><th scope="row">Inlay</th><td>makes a pocket and the plug that fits it</td><td>coaster, diamond inlay sign, star map</td></tr>
+      <tr><th scope="row">3D relief</th><td>carves a model or a height map</td><td>landscape relief</td></tr>
+      <tr><th scope="row">Photo V-carve</th><td>turns a photograph into grooves</td><td>photo portrait</td></tr>
+      <tr><th scope="row">Tile fill</th><td>fills an outline with a repeating pattern</td><td>trivet, diamond inlay sign, robin feeder</td></tr>
+      <tr><th scope="row">Box and joints</th><td>draws finger joints and slots that fit your material</td><td>finger-joint box, clamp rack</td></tr>
+  </table></div>
+
+  <h2 id="open">Open one yourself</h2>
+  <p><a href="https://github.com/JelmerV/PatioCNC/releases">Download PatioCNC</a>, then choose File → Open project. The operations, bits and depths are already set, and the project’s Notes tab says how to make it and what to change. Set your own machine and bits in the left panel before you cut.</p>
+  <p class="note">Unless a card says otherwise, a project fits a machine of 300 × 200 × 60 mm and uses the program’s starter bits. The times are the program’s estimates at those bits’ feeds. The pictures are computer renders of the simulated cut, and those under “How it is cut” show the program’s 3D preview. A picture is not a test cut, and the new designs have not been machined yet: check bits, feeds and depths, and try the joints in a scrap first. The program has a few more small samples under Generate → Sample projects.</p>
 </main>
 
 <footer class="wrap">

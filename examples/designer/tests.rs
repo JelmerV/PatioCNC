@@ -34,7 +34,7 @@ fn invalid_or_ambiguous_edits_do_not_commit() {
     assert!(reduce_pass(&mut doc, 1, 1.).is_err());
     assert!(reduce_pass(&mut doc, 2, f64::NAN).is_err());
     assert_eq!(before, doc.edit_ver());
-    assert!(load("website/gallery/oval-sign.project.json", Some("stale")).is_err());
+    assert!(load("website/gallery/house-sign.project.json", Some("stale")).is_err());
 }
 
 #[test]

@@ -217,6 +217,12 @@ you trust it on your machine.
   inlay of red wood, or for paint. It has not been built yet.
 - **A router bit holder and a collet holder** in the gallery: a rack from one 18 mm board for the bench or the tool wall. Each hole
   size is a live array, so the number and the diameter of the holes change in one place.
+- **A tidier gallery**: the smaller projects are now sorted into first cuts, useful things and one card for each technique, each
+  with a picture of the finished piece. New: a honeycomb trivet, a desk tray, a house sign, a sunburst panel and a landscape relief of
+  Crater Lake. The phone stand is a new design that goes together, the finger-joint box is a storage box of 220 × 145 × 75 mm with
+  three compartments, and the cutting board is larger, with a shallow groove and small lettering in the corner. The new designs have
+  not been cut yet. The name plate, the oval sign and the two small reliefs stay under Generate → Sample projects; the pen holder is
+  gone.
 
 ### 3D preview
 

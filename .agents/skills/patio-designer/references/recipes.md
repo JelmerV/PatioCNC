@@ -39,19 +39,19 @@ Try `designer resize study/design.patio SHA256 250 wide` with the returned hash.
 
 ## Lettered sign
 
-Inspect the [oval sign](../../../../website/gallery/oval-sign.project.json). Preserve the lettering, the two V-carves and the engraved line on 260 × 170 × 15 mm stock. Change only the last outside profile, operation ID 4.
+Inspect the [house sign](../../../../website/gallery/house-sign.project.json). Preserve the lettering, the two V-carves, the stems and the engraved border on 290 × 190 × 18 mm stock. Change only the last outside profile, operation ID 5.
 
 ```sh
-designer inspect website/gallery/oval-sign.project.json
-designer pass website/gallery/oval-sign.project.json SHA256 4 1.5 sign
+designer inspect website/gallery/house-sign.project.json
+designer pass website/gallery/house-sign.project.json SHA256 5 1.5 sign
 designer preview sign/design.patio sign-views
 ```
 
-Compare letter counters and the outside edge. Reducing the override from 3 to 1.5 mm increases the number of passes. Expect the same 15 mm final depth. A request to change ID 1 with this command must fail because it is a V-carve. Read the notes about unknown machine travel.
+Compare letter counters and the outside edge. Reducing the pass from the tool's 3 mm to 1.5 mm increases the number of passes. Expect the same 18 mm final depth. A request to change ID 1 with this command must fail because it is a V-carve. Read the notes about unknown machine travel.
 
 ## Finger-joint box
 
-Inspect the [box](../../../../website/gallery/finger-joint-box.project.json). Keep all five panel outlines on the 200 × 150 × 6 mm sheet. Use `designer pass website/gallery/finger-joint-box.project.json SHA256 1 0.5 box` to reduce the 1 mm tool default to 0.5 mm. Preview and check the same joints, footprint and final depth. Reject a 10 mm pass. More passes can nearly double the time. This is a comparison exercise, not a recommended setting. Confirm actual sheet thickness and joint fit with a test piece.
+Inspect the [box](../../../../website/gallery/finger-joint-box.project.json). Keep all seven plates (bottom, front, back, two ends, two dividers) on the 400 × 360 × 6 mm sheet. Use `designer pass website/gallery/finger-joint-box.project.json SHA256 1 0.75 box` to halve the 1.5 mm tool default. Preview and check the same joints, footprint and final depth. Reject a 10 mm pass. More passes can nearly double the time. This is a comparison exercise, not a recommended setting. Confirm actual sheet thickness and joint fit with a test piece. To change the box itself, use Edit box in the program: it is a live box.
 
 ## Repeat the evaluation
 

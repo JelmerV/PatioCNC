@@ -29,7 +29,7 @@ Status 1 without a report on stdout means that the report could not be written; 
 
 ## Conventions
 
-- One JSON object, UTF-8. `protocol` is `2` (`1` had `piece` on an operation and `piece_stock` on a program in place of `sheet`). New fields and new codes can appear without a new number, so ignore what you do not know. Removing, renaming or redefining a field raises it.
+- One JSON object, UTF-8. `protocol` is `2` (`1` had `piece_stock` on an operation and `piece` on a program or problem in place of `sheet`). New fields and new codes can appear without a new number, so ignore what you do not know. Removing, renaming or redefining a field raises it.
 - Lengths are millimetres whatever the units of the project or program; the unit is in the field's name (`_mm`, `_deg`, `_mm_min`, `_percent`). X and Y start at the lower-left corner of the stock and Z at its top, not at the work zero. Bounds are `[x0, y0, x1, y1]`.
 - Shapes, Parts and instances share one id space. Operations, layers, groups and arrays each have their own. Ids survive edits and reordering; `op` is an operation's place in the list, from 1. Refer to things by `id`.
 - `null` means not set, not known or not applicable. Every field is always written. Lists keep the project's order, and operations are in cutting order.

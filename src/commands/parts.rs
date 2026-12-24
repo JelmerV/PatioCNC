@@ -134,9 +134,14 @@ pub fn commit_session(
 ) -> Result<Outcome<bool>, EditError> {
     let label = tr_f("Edit part {name}", &[("name", &name)]);
     let opened = parts::edit_session(doc.data(), instance);
+    let mut notes = vec![];
     let out = run(doc, Some(&label), |d| {
+        notes = crate::sheets::plugs::boards_from_session(d, sub);
         parts::commit_session(d, instance, sub)
     })?;
+    for note in notes {
+        doc.add_note(note);
+    }
     let now = parts::edit_session(doc.data(), instance);
     let other = match (&opened, &now) {
         (Some(opened), Some(now)) => linked::drawn_otherwise(opened, sub, now),

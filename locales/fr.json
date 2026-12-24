@@ -2442,6 +2442,7 @@
   "There is no flat end mill in the tool list, and Bore needs one. Add one in Manage tools, or use Drill or Pocket.": "Il n'y a pas de fraise droite dans la liste d'outils, et Alésage hélicoïdal en demande une. Ajoutez-en une dans Gérer les outils, ou utilisez Perçage ou Poche.",
   "There is no flat end mill in the tool list.": "Il n'y a pas de fraise droite dans la liste d'outils.",
   "There is no pen in the tool list. Add one in Manage tools, or switch to a library that has pens (File → Tool library).": "Il n'y a pas de stylo dans la liste d'outils. Ajoutez-en un dans Gérer les outils, ou passez à une bibliothèque qui contient des stylos (Fichier → Bibliothèque d'outils).",
+  "There is no room for the plug beside its pocket on this sheet.": "Il n'y a pas de place pour le bouchon à côté de sa poche sur ce panneau.",
   "There is no setting “{key}”.": "Il n'y a pas de réglage “{key}”.",
   "There is no such sheet.": "Ce panneau n'existe pas.",
   "There is no toolpath to export": "Il n'y a aucun parcours d'outil à exporter",

@@ -4,13 +4,13 @@ use patiocnc_core::commands::{self, scripted, sheets as cmd};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{ObjectId, OperationId};
-use patiocnc_core::model::{Clamp, ProjectData, ProjectFile, Stock};
+use patiocnc_core::model::{Clamp, FingerSpec, ProjectData, ProjectFile, Stock};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::persistence::Note;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes::linked::{self, Feature};
 use patiocnc_core::sheets::{self, plug_stock, PlugPlace};
-use patiocnc_core::{load_project_with_report, parts, save_project, shapes, Units};
+use patiocnc_core::{joints, load_project_with_report, parts, save_project, shapes, Units};
 use serde_json::{json, Value};
 
 const MOVES: [&str; 4] = ["G0", "G1", "G2", "G3"];
@@ -576,6 +576,30 @@ fn a_plug_on_the_sheet_of_its_pocket_keeps_off_the_pocket() {
     }
 }
 
+/// Where no side of the pocket has room for it, the plug stays where it was.
+#[test]
+fn a_plug_with_no_room_beside_its_pocket_is_refused() {
+    for is_linked in [true, false] {
+        let mut d = blank();
+        (d.stock.w, d.stock.h) = (60.0, 60.0);
+        d.loops[0] = shapes::new_rect([10.0, 10.0], [45.0, 50.0], 0.0, None);
+        patiocnc_core::ids::normalize(&mut d);
+        let sel = pocket_shape(&d);
+        let mut doc = doc(d);
+        if is_linked {
+            commands::linked::add_inlay(&mut doc, &sel, None).unwrap();
+        } else {
+            commands::project::add_inlay(&mut doc, &sel).unwrap();
+        }
+        let (pocket, plug) = (op(doc.data(), OpKind::Inlay), op(doc.data(), OpKind::Plug));
+        let was = doc.data().clone();
+        let to = PlugPlace::Sheet(ObjectId::NONE);
+        let e = commands::project::put_plug_on_sheet(&mut doc, pocket, plug, &to).unwrap_err();
+        assert!(e.to_string().contains("no room for the plug"), "{e}");
+        assert_eq!(doc.data(), &was);
+    }
+}
+
 /// A plug fits on a smaller sheet when it is not larger than it: it is moved in from the edge.
 #[test]
 fn a_plug_goes_onto_a_smaller_sheet() {
@@ -644,6 +668,43 @@ fn sheets_changed_in_the_part_editor_stay_changed() {
         shapes::put_plug_on_sheet(sub, pocket, plug, &PlugPlace::BesidePocket).unwrap();
     });
     assert_eq!(d.sheets, []);
+}
+
+/// A thickness typed in the Part editor reaches the finger joints outside the Part, as one typed outside it does.
+#[test]
+fn a_thickness_from_the_part_editor_reaches_the_other_finger_joints() {
+    let mut d = unlinked([60.0, 0.0]);
+    let all: Selection = d.loops.iter().map(|l| l.id).collect();
+    parts::make_part(&mut d, &all, "G").unwrap();
+    let inst = d.instances[0].id;
+    let spec = FingerSpec {
+        id: 1,
+        edges: [1, 0, 0, 0],
+        width: 10.0,
+        clearance: 0.0,
+        depth: 12.0,
+        dog: None,
+        undercut: None,
+    };
+    let (made, _) = joints::make_fingers([20.0, 80.0, 100.0, 120.0], &spec, None).unwrap();
+    d.loops.extend(made);
+    patiocnc_core::ids::normalize(&mut d);
+    let thin = Stock {
+        t: 6.0,
+        ..d.stock.clone()
+    };
+    let mut outside = doc(d.clone());
+    cmd::set_stock(&mut outside, ObjectId::NONE, thin.clone()).unwrap();
+    let depth = |d: &ProjectData| d.loops.iter().find_map(|l| l.fj.as_ref().map(|f| f.depth));
+    assert_eq!((depth(&d), depth(outside.data())), (Some(12.0), Some(6.0)));
+
+    let mut session = doc(parts::edit_session(&d, inst).unwrap());
+    cmd::set_stock(&mut session, ObjectId::NONE, thin).unwrap();
+    let mut done = doc(d);
+    let sub = session.data().clone();
+    commands::parts::commit_session(&mut done, inst, "G", &sub).unwrap();
+    assert_eq!(done.data().loops, outside.data().loops);
+    assert_eq!(done.data().stock.t, 6.0);
 }
 
 /// The setup sheet counts the shapes of an operation on whatever sheet they lie.

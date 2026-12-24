@@ -294,19 +294,7 @@ pub(super) fn restock(
     stock: Stock,
 ) -> Result<Option<String>, SheetError> {
     let k = index(d, id)?;
-    let mut w = d.clone();
-    layout::set_stock(&mut w, k, stock.clone())?;
-    let mut note = None;
-    if k == 0 {
-        // the generators see the old thickness become the new one
-        let new = std::mem::replace(&mut w.stock, d.stock.clone());
-        note = super::project::stock_following(&mut w, new);
-        if w.stock != stock {
-            return Ok(note);
-        }
-    }
-    *d = w;
-    Ok(note)
+    layout::restock(d, k, stock)
 }
 
 /// Sets the clamps of sheet `id`, from its corner. `None`: the same as on the first sheet, for which it changes nothing.

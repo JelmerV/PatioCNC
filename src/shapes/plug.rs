@@ -22,7 +22,7 @@ pub(super) fn pocket_shapes(d: &ProjectData, op: OperationId) -> Vec<LoopData> {
 /// smaller. On the pocket's own sheet it goes on the side of the pocket with room. A plug in a group is made again in that group. The sheet it leaves goes when nothing else is cut from it (`plugs::release`).
 /// Shapes are removed and added, so indices of later shapes change; the caller fixes the selection.
 ///
-/// Refused, with nothing changed, when there is no such sheet or no room for a new one.
+/// Refused, with nothing changed, when there is no such sheet, no room for a new one, or no room beside the pocket on its own sheet.
 pub fn put_plug_on_sheet(
     d: &mut ProjectData,
     pocket_id: OperationId,
@@ -35,7 +35,10 @@ pub fn put_plug_on_sheet(
     let pocket = bbox_many(pocket_shapes(d, pocket_id).iter());
     let to = sheet.and_then(|id| sheets::index_of(d, id));
     let own = to == Some(from);
-    let by = to.and_then(|to| on_sheet(d, pocket?, from, to));
+    let by = match (pocket, to) {
+        (Some(b), Some(to)) => Some(on_sheet(d, b, from, to)?),
+        _ => None,
+    };
     // a linked plug goes to the middle of a sheet, from its corner, but not over its own pocket
     let centre = to.and_then(|k| {
         let on = *sheets::all(d).get(k)?;
@@ -60,9 +63,10 @@ pub fn put_plug_on_sheet(
 }
 
 /// How far a plug on sheet `to` lies from its pocket, with the box `b`, on sheet `from` (places in `sheets::all`).
-fn on_sheet(d: &ProjectData, b: [f64; 4], from: usize, to: usize) -> Option<[f64; 2]> {
+fn on_sheet(d: &ProjectData, b: [f64; 4], from: usize, to: usize) -> Result<[f64; 2], SheetError> {
     let all = sheets::all(d);
-    let (from, to) = (all.get(from)?, all.get(to)?);
+    let sheet = |k: usize| all.get(k).ok_or(SheetError::Missing);
+    let (from, to) = (sheet(from)?, sheet(to)?);
     let (w, h) = (b[2] - b[0], b[3] - b[1]);
     if from.id == to.id {
         let r = to.rect();
@@ -75,13 +79,13 @@ fn on_sheet(d: &ProjectData, b: [f64; 4], from: usize, to: usize) -> Option<[f64
         let fits = |[x, y]: &[f64; 2]| {
             b[0] + x >= r[0] && b[1] + y >= r[1] && b[2] + x <= r[2] && b[3] + y <= r[3]
         };
-        return sides.iter().find(|s| fits(s)).or(sides.first()).copied();
+        return (sides.into_iter().find(fits)).ok_or(SheetError::Pocket);
     }
     let along = |low: f64, side: f64, from: f64, to: f64, size: f64| {
         let place = (low - from).clamp(0.0, (size - side).max(0.0));
         ((to + place - low) * super::S).round() / super::S
     };
-    Some([
+    Ok([
         along(b[0], w, from.x, to.x, to.stock.w),
         along(b[1], h, from.y, to.y, to.stock.h),
     ])

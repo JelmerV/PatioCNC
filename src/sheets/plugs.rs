@@ -79,15 +79,18 @@ pub(crate) fn sheet_for(
 }
 
 /// Gives the project's sheets the boards the Part editor left them with (`parts::commit_session`), before the shapes are written back:
-/// what lies on or beyond a sheet that grew moves here as it did there.
-pub(crate) fn boards_from_session(d: &mut ProjectData, sub: &ProjectData) {
+/// what lies on or beyond a sheet that grew moves here as it did there, and what is generated from the first one's thickness follows.
+/// Returns what the person should know: a set that does not fit it, or why a sheet stays as it was.
+pub(crate) fn boards_from_session(d: &mut ProjectData, sub: &ProjectData) -> Vec<String> {
+    let mut notes = vec![];
     for s in all(sub) {
         let Some(k) = index_of(d, s.id) else { continue };
         if all(d).get(k).is_some_and(|now| now.stock != s.stock) {
-            // one that fitted there and does not here stays as it was
-            let _ = layout::set_stock(d, k, s.stock.clone());
+            let done = layout::restock(d, k, s.stock.clone());
+            notes.extend(done.unwrap_or_else(|e| Some(e.to_string())));
         }
     }
+    notes
 }
 
 /// Brings the sheets that the Part editor made for plugs into the project, whose operations and shapes are in it by now, with the shapes

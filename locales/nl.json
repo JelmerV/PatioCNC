@@ -2442,6 +2442,7 @@
   "There is no flat end mill in the tool list, and Bore needs one. Add one in Manage tools, or use Drill or Pocket.": "Er staat geen vlakke vingerfrees in de gereedschapslijst, en Gat frezen heeft er een nodig. Voeg er een toe in Gereedschap beheren, of gebruik Boren of Kamer.",
   "There is no flat end mill in the tool list.": "Er staat geen vlakke vingerfrees in de gereedschapslijst.",
   "There is no pen in the tool list. Add one in Manage tools, or switch to a library that has pens (File → Tool library).": "Er staat geen pen in de gereedschapslijst. Voeg er een toe bij Gereedschap beheren, of stap over op een bibliotheek met pennen (Bestand → Gereedschapsbibliotheek).",
+  "There is no room for the plug beside its pocket on this sheet.": "Er is op deze plaat naast de uitsparing geen plaats voor het inlegstuk.",
   "There is no setting “{key}”.": "Er is geen instelling ‘{key}’.",
   "There is no such sheet.": "Die plaat bestaat niet.",
   "There is no toolpath to export": "Er is geen freesbaan om te exporteren",

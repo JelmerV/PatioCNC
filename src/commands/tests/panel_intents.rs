@@ -696,6 +696,17 @@ fn a_sheets_board_is_typed_as_one_gesture_and_moves_the_next_sheet() {
     assert_eq!(now[1].x, before.sheets[1].x + 50.0);
     doc.undo(Scope::All).unwrap();
     assert_eq!(doc.data().sheets, before.sheets, "one step");
+    // the first, from the stock card
+    for w in [small.w + 10.0, small.w + 80.0] {
+        let stock = crate::model::Stock { w, ..small.clone() };
+        let out = apply(&mut doc, &Intent::Stock(stock)).unwrap();
+        assert!(out.changed.any() && out.value.is_none());
+    }
+    doc.end_continuous();
+    assert_eq!(doc.data().stock.w, small.w + 80.0);
+    assert_eq!(doc.data().sheets[0].x, before.sheets[0].x + 80.0);
+    doc.undo(Scope::All).unwrap();
+    assert_eq!(doc.data(), &before, "one step");
     let refused = apply(&mut doc, &wide(-5.0)).unwrap();
     assert!(!refused.changed.any());
     assert!(matches!(refused.value, Some(Note::Sheet(why)) if !why.is_empty()));

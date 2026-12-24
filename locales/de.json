@@ -2442,6 +2442,7 @@
   "There is no flat end mill in the tool list, and Bore needs one. Add one in Manage tools, or use Drill or Pocket.": "In der Werkzeugliste ist kein Schaftfräser, und Bohrfräsen braucht einen. Fügen Sie einen unter Werkzeuge verwalten hinzu, oder nehmen Sie Bohren oder Tasche.",
   "There is no flat end mill in the tool list.": "In der Werkzeugliste ist kein Schaftfräser.",
   "There is no pen in the tool list. Add one in Manage tools, or switch to a library that has pens (File → Tool library).": "In der Werkzeugliste ist kein Stift. Fügen Sie einen unter Werkzeuge verwalten hinzu oder wechseln Sie zu einer Bibliothek mit Stiften (Datei → Werkzeugbibliothek).",
+  "There is no room for the plug beside its pocket on this sheet.": "Auf dieser Platte ist neben der Tasche kein Platz für das Einlegeteil.",
   "There is no setting “{key}”.": "Es gibt keine Einstellung „{key}“.",
   "There is no such sheet.": "Diese Platte gibt es nicht.",
   "There is no toolpath to export": "Keine Werkzeugbahn zum Exportieren",

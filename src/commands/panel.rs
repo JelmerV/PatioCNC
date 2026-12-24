@@ -164,7 +164,7 @@ impl Intent {
     pub fn apply_to(&self, d: &mut ProjectData) -> Option<Note> {
         match self {
             Intent::Stock(s) => {
-                return super::project::stock_following(d, s.clone()).map(Note::Fingers)
+                return crate::sheets::set_first_stock(d, s.clone()).map(Note::Fingers)
             }
             Intent::Sheet(id, s) => {
                 return match super::sheets::restock(d, *id, s.clone()) {
@@ -301,7 +301,8 @@ impl Intent {
     pub fn changes(&self, d: &ProjectData) -> Option<(Vec<Change>, Option<Note>)> {
         let one = |differs: bool, change: Change| if differs { vec![change] } else { vec![] };
         let batch = match self {
-            // a new thickness refits the finger joints, which is the helper's to decide
+            // a new thickness refits the finger joints, and other sheets may have to make room: both are the helper's to decide
+            Intent::Stock(s) if *s != d.stock && !d.sheets.is_empty() => return None,
             Intent::Stock(s) if (s.t - d.stock.t).abs() > 1e-12 => return None,
             Intent::Stock(s) => one(*s != d.stock, Change::SetStock(s.clone())),
             Intent::Sheet(id, s) => {

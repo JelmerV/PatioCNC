@@ -419,6 +419,66 @@ pub(crate) fn set_stock(d: &mut ProjectData, k: usize, stock: Stock) -> Result<(
     Ok(())
 }
 
+/// [`set_stock`], and for the first sheet what is generated from its thickness follows ([`stock_following`], whose note this is). The
+/// project is left alone when it is refused.
+pub(crate) fn restock(
+    d: &mut ProjectData,
+    k: usize,
+    stock: Stock,
+) -> Result<Option<String>, SheetError> {
+    let mut w = d.clone();
+    set_stock(&mut w, k, stock.clone())?;
+    let mut note = None;
+    if k == 0 {
+        // the generators see the old thickness become the new one
+        let new = std::mem::replace(&mut w.stock, d.stock.clone());
+        note = stock_following(&mut w, new);
+        if w.stock != stock {
+            return Ok(note);
+        }
+    }
+    *d = w;
+    Ok(note)
+}
+
+/// The first sheet becomes `stock`: with others beside it as [`restock`], so that they make room. Returns what the person should know.
+pub(crate) fn set_first_stock(d: &mut ProjectData, stock: Stock) -> Option<String> {
+    if d.sheets.is_empty() {
+        return stock_following(d, stock);
+    }
+    restock(d, 0, stock).unwrap_or_else(|e| Some(e.to_string()))
+}
+
+/// The stock becomes `stock` on `d`, and the generated shapes that read it follow (`crate::generators`: finger joints cut
+/// again for a new thickness), in the same working copy, so one undo puts the stock and the shapes back together. Returns a
+/// note when a set does not fit the new stock (it keeps its shapes). When the generators refuse the change as a whole, the
+/// stock stays as it was and the note says why: nothing changes. Only the thickness is followed: no registered generator
+/// reads the stock's size, and the stock card sets a new size directly (`panel::Intent::changes`); a generator that reads
+/// it needs both to follow it.
+pub(crate) fn stock_following(d: &mut ProjectData, stock: Stock) -> Option<String> {
+    use crate::generators::{follow, Dependency, Limits, Touched, REGISTRY};
+    let old = std::mem::replace(&mut d.stock, stock);
+    let mut touched = Vec::new();
+    if (d.stock.t - old.t).abs() > 1e-12 {
+        touched.push(Dependency::StockThickness);
+    }
+    let never = std::sync::atomic::AtomicBool::new(false);
+    match follow(
+        REGISTRY,
+        d,
+        &Touched::of(touched),
+        &[],
+        &never,
+        Limits::default(),
+    ) {
+        Ok(done) => done.note(),
+        Err(e) => {
+            d.stock = old;
+            Some(e.to_string())
+        }
+    }
+}
+
 /// Moves what lies beyond `was`, the old right (axis 0) or top (axis 1) edge of sheet `k`, away from its new place `grown`. `grown` follows
 /// when the whole drawing moves to keep sheet 1 in place.
 fn make_room(d: &mut ProjectData, k: usize, axis: usize, was: f64, grown: &mut Box4) {

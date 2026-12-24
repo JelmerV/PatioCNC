@@ -2442,6 +2442,7 @@
   "There is no flat end mill in the tool list, and Bore needs one. Add one in Manage tools, or use Drill or Pocket.": "Nell'elenco utensili non c'è una fresa a candela, e la fresatura fori ne richiede una. Aggiungine una in Gestisci utensili, oppure usa Foratura o Svuotamento.",
   "There is no flat end mill in the tool list.": "Nell'elenco utensili non c'è una fresa a candela.",
   "There is no pen in the tool list. Add one in Manage tools, or switch to a library that has pens (File → Tool library).": "Nell'elenco utensili non c'è una penna. Aggiungine una in Gestisci utensili, oppure passa a una libreria che ha penne (File → Libreria utensili).",
+  "There is no room for the plug beside its pocket on this sheet.": "",
   "There is no setting “{key}”.": "",
   "There is no such sheet.": "",
   "There is no toolpath to export": "Non c'è alcun percorso da esportare",

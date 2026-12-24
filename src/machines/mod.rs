@@ -6,9 +6,9 @@
 //! machine (`Machines.def`). [`Store`] reads and writes the folders. A `.patiomachine` file is one folder as a zip ([`export_folder`],
 //! [`Store::import`]).
 //!
-//! Pre-v0.8 machine settings require reselection: the machine list of those versions (`<config dir>/machines.json`) is not read (one note
-//! says so, and the file is left as it is), and a project whose machine copy has no post reference opens with a note and cannot export
-//! until its machine is chosen again ([`old_machine_note`]). See `docs/legacy.md`.
+//! Machine files of other versions are refused, never filled in (decision G23): a folder whose machine has no safe Z or no post reference
+//! is left alone with a note, and an index of another version is set aside. A PutiaCNC project whose machine copy has no post reference
+//! opens with a note and cannot export until its machine is chosen again ([`old_machine_note`]). See `docs/legacy.md`.
 
 use crate::i18n::tr;
 use crate::model::{Machine, ProjectData};
@@ -25,12 +25,12 @@ pub use manager::{
 };
 pub use store::{
     config_dir, export_folder, installed, machine_json, read_folder, zip_files, Imported, Loaded,
-    Store, EXTENSION, INDEX, MACHINES_DIR, MACHINE_JSON, OLD_LIST, POST_FILES,
+    Store, EXTENSION, INDEX, MACHINES_DIR, MACHINE_JSON, POST_FILES,
 };
 pub(crate) use store::{config_dir_named, parse_folder, Index};
 
 /// The installed machines as the app holds them: [`Store`] reads them from their folders and `machines/index.json` (the order and
-/// `def`), and writes them back there. Not a file format of its own (the pre-0.8 `machines.json` list is not read).
+/// `def`), and writes them back there. Not a file format of its own.
 #[derive(Debug, Clone)]
 pub struct Machines {
     /// Machine preselected for new projects (the last one the user picked).
@@ -288,27 +288,24 @@ impl Machines {
         Ok(self.def.clone())
     }
 
-    /// Add a machine that came with a project if the list doesn't know it yet. Returns true when added. A machine without a safe Z gets
-    /// [`DEFAULT_SAFE_Z`] (see [`Machines::adopt_from_project`] for the project's own). A machine whose post is not a reference (from a
-    /// version before 0.8.0) is never added.
+    /// Add a machine that came with a project if the list doesn't know it yet. Returns true when added. A machine without a safe Z
+    /// (see [`Machines::adopt_from_project`] for the project's own) or whose post is not a reference is never added.
     pub fn adopt(&mut self, m: &Machine) -> bool {
         if m.id.is_empty()
             || self.get(&m.id).is_some()
             || crate::post::machine::invalid_post(m).is_some()
+            || m.safe.is_none()
         {
             return false;
         }
         let mut m = m.clone();
         normalize(&mut m);
-        if m.safe.is_none() {
-            m.safe = Some(DEFAULT_SAFE_Z);
-        }
         self.push_unique(m);
         true
     }
 
     /// Adds the machine a project brought along (its machine copy) if the list does not know it yet. A copy without a safe Z takes the
-    /// safe Z of that project, the one it was made with (not of whatever project is open when the list loads: [`DEFAULT_SAFE_Z`]).
+    /// safe Z of that project, the one it was made with (not of whatever project is open when the list loads).
     pub fn adopt_from_project(&mut self, d: &ProjectData) -> bool {
         let Some(m) = &d.machine else { return false };
         let mut m = m.clone();

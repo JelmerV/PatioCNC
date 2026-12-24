@@ -348,7 +348,7 @@ impl Bundle {
         }
         if let Some(index) = index {
             let order: BTreeSet<&str> = index.order.iter().map(String::as_str).collect();
-            if index.v != 2
+            if index.v != machines::Index::V
                 || order.len() != index.order.len()
                 || !order.is_subset(&folders)
                 || (!index.def.is_empty() && !ids.contains(&index.def))

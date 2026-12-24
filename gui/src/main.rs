@@ -208,12 +208,12 @@ fn main() -> eframe::Result<()> {
             if scenes.win.is_none() {
                 app.ui.win_restore = saved_restore.map(app::session::WinRestore::new);
             }
-            // first run: no settings file yet (or an assistant that was never finished); PATIOCNC_SKIP_SETUP keeps tests and screenshots clean
+            // first run: an assistant that was never finished or skipped; PATIOCNC_SKIP_SETUP keeps tests and screenshots clean
             // usage recording: the real window of a release build only, never a screenshot or scene run (`PATIOCNC_WIN`)
             if scenes.win.is_none() && !scenes.skip_setup {
                 usage::start(toolmgr::config_dir(), !app.ui.prefs.usage_off);
             }
-            let first_run = !prefs::exists() || prefs::load().setup_done == Some(false);
+            let first_run = prefs::load().setup_done != Some(true);
             if scenes.show_setup.is_none() && first_run && !scenes.skip_setup {
                 app.ui.setup.start(true);
             }

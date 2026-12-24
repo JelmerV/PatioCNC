@@ -7,9 +7,8 @@
 - The project carries a copy of its machine (`ProjectData.machine`): the post it names (`"builtin:<name>"` or `"local"`), the post's
   property values, the tool rack and, for a post of its own, the post's files with their hash. So a project writes the same G-code on
   any computer and generating reads no file.
-- Translate supported names once at [import](../legacy.md). Older machine settings retain their schema restrictions. A pre-0.8 project opens (its drawing, tools and operations),
-  but its machine copy names no post reference, so it cannot export until its machine is chosen again (`machines::old_machine_note`);
-  the machine list of those versions (`machines.json`) is not read. Another migration handles the project-wide air-cut switch, which
+- Translate supported names once at [import](../legacy.md). Machine files of older versions are refused, never filled in (decision G23). A pre-0.8 project opens (its drawing, tools and operations),
+  but its machine copy names no post reference, so it cannot export until its machine is chosen again (`machines::old_machine_note`). Another migration handles the project-wide air-cut switch, which
   goes onto each operation (dropping it would cut what was meant as an air cut).
 - Lengths are millimetres; feeds are mm/min. Loop points are integers in 1/1000 mm.
 - `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text, imports, linked features and generated sets), `layers`, `arrays` (live grid

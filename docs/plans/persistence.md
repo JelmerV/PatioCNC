@@ -22,7 +22,7 @@ old fixtures unconverted. Check this matrix for remaining coverage gaps.
 | G8 | tx35_two_tools.project.json | load→save→load: `machine.post_package.hash == package_hash(files)` and is unchanged; CLI output bytes are identical before and after the round trip (snapshot portability). |
 | G9 | Invalid preset in settings.json | Check warning and preserved unreadable file before fallback. |
 | G10 | Malformed tool-libraries.json | Check fallback and retained original. `kept: None` is reached by taking every `.unreadable-N` name: root ignores permissions, so rename/copy cannot portably fail. |
-| G11 | a `.patiobackup` whose `machines/index.json` has `v:1` | Refused (backup.rs:254), while `Store::load` accepts the same index (M06). |
+| G11 | a `.patiobackup` whose `machines/index.json` has `v:1` | Refused (backup.rs:254), and `Store::load` sets the same index aside with a note (G23 of the groups and layers plan). |
 | G12 | every tests/data project: `load_project(text)` vs `Document::new(load_project(text))` | Equal data (P19: the double normalize is a no-op on loaded data). |
 | G13 | outside_holes with an op `"type": 5` (non-string) | Error text is `Operation 1 has an unknown type "5".` (opkind.rs:208). |
 
@@ -39,7 +39,7 @@ Labels from the persistence inventory (#99) that the slices use. Line numbers ar
 | P12 | An operation with a missing `type` used to become Profile outside; it is now refused (see G3). |
 | P19 | `Document::new` repeats `ids::normalize` and `repair_refs` that load already ran. |
 | C01 | Closed by slice 8.4 (M21 in the [model plan](model.md#maintainer-decisions)): `Job` has no `air`; the compat rule reads `job.air` from the file's text and sets every operation's flag, and CAM, the summary, the setup sheet and the cache key read only the operation's own flag. |
-| M06 | Machine index versions disagree: `Store::load` accepts any `v`, a backup restore requires `v == 2`. Not decision M6 above. |
+| M06 | Solved (G23): `Store::load` and a backup restore both read `v == 2` only. Not decision M6 above. |
 
 ---
 

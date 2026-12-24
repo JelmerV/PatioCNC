@@ -8,7 +8,7 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 **This is a preview of 0.10.0. Before you use it:**
 
 - **Projects may not carry over.** A project saved in 0.9.1 may not open in 0.10.0, so do not keep work in it that you cannot make
-  again. PutiaCNC projects will still open.
+  again. The same goes for the tools, machines and settings you save in the app. PutiaCNC projects will still open.
 - **Do an air cut first.** The toolpath fixes below, the change of *Climb* included, have not been tested on a machine yet. Run each
   program above the stock, then in scrap.
 - **Windows and macOS warn about the app**, because it is not signed by a registered developer. Check that the file came from this

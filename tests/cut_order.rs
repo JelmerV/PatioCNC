@@ -275,7 +275,7 @@ fn a_hole_with_only_a_finishing_pass_is_cut_before_its_part_comes_loose() {
 }
 
 #[test]
-fn an_inner_part_waits_for_the_passes_that_open_its_slot() {
+fn a_slot_round_an_inner_part_is_opened_pass_by_pass() {
     let mut d = job("outside", "3 mm flat", 20.0, 10.0);
     d.ops[0].p.w_leave = Some(0.3);
     rect(&mut d, 1, [10.0, 10.0], 120.0, 80.0); // the frame
@@ -284,20 +284,17 @@ fn an_inner_part_waits_for_the_passes_that_open_its_slot() {
     let o = run(&d, "inner part");
     let frame = |p: [f64; 3]| p[0] < 10.0 || p[0] > 130.0 || p[1] < 10.0 || p[1] > 90.0;
     assert_eq!(visits(&o, frame), [false, true], "the frame's outline last");
-    // the long left side of its slot has only the finishing pass: after the depth passes in the wide end
-    let first = |x: std::ops::Range<f64>| {
-        let mid = |a: f64, b: f64| (a + b) / 2.0;
-        o.moves
-            .iter()
-            .position(|m| {
-                m.cut
-                    && m.to[2] < -0.01
-                    && x.contains(&mid(m.from[0], m.to[0]))
-                    && (45.0..55.0).contains(&mid(m.from[1], m.to[1]))
-            })
-            .unwrap()
-    };
-    assert!(first(100.0..110.0) < first(30.0..33.0));
+    // the slot on the long left side is too narrow to leave stock on its walls: it is opened pass by pass, never in one go
+    let pass = 10.0;
+    let mut depth = 0.0;
+    for m in &o.moves {
+        let mid = |k: usize| (m.from[k] + m.to[k]) / 2.0;
+        if m.cut && (30.0..33.3).contains(&mid(0)) && (45.0..55.0).contains(&mid(1)) {
+            assert!(m.to[2] >= depth - pass - 1e-6, "{:?} under {depth}", m.to);
+            depth = m.to[2].min(depth);
+        }
+    }
+    assert!(depth < -19.99, "the slot is cut through: {depth}");
 }
 
 /// Lines side by side are cut to and fro, not each from the end it was drawn from.

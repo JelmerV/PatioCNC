@@ -654,9 +654,7 @@ fn deleting_the_first_copy_leaves_the_other_one_cuttable() {
             let was = cuts(d.data());
             let mine: Vec<_> = was[was.len() / 2..].to_vec();
             d.take_follow_note();
-            edit(&mut d, |d| {
-                parts::delete_instances(d, &one(first));
-            });
+            patiocnc_core::commands::delete_selection(&mut d, &one(first)).unwrap();
             let what = format!("{k} {j}");
             assert_eq!(d.data().instances[0].id, second);
             assert!(cuts(d.data()) == mine, "{what}");

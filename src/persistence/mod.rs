@@ -164,6 +164,10 @@ fn source(json: &str) -> Result<Source, String> {
             "This project was saved by a newer version of PatioCNC (project format {v}; this version reads only format {current}). Open it with that version or a newer one.",
             &[("v", &v), ("current", &CURRENT_VERSION)],
         )),
+        None if head.v.is_some() => Err(i18n::tr_f(
+            "This project has no valid format number ({v}). The file is damaged or was changed by another program.",
+            &[("v", &v)],
+        )),
         _ => Err(i18n::tr_f(
             "This project was saved by an earlier version of PatioCNC (project format {v}; this version reads only format {current}). Projects of earlier PatioCNC versions are not supported.",
             &[("v", &v), ("current", &CURRENT_VERSION)],

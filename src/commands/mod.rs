@@ -47,11 +47,12 @@ fn follow(before: &ProjectData, w: &mut ProjectData) -> (bool, Option<String>) {
 }
 
 /// The reference repairs of an edit that made `w` from `before`: ids, what names something that is gone, and the flips of the flute
-/// paths it removed.
+/// paths it removed; and what is left keeps its cutting order (`cut_order::keep_rest`).
 fn settle(before: &ProjectData, w: &mut ProjectData) {
     crate::flute::normalize_ids(w);
     shapes::repair_refs(w);
     crate::flute::forget_removed(before, w);
+    crate::cut_order::keep_rest(before, w);
 }
 
 /// `changes` with what the generators make of them ([`follow`]), for the commands that build their batch from the project
@@ -549,7 +550,7 @@ pub fn translate_selection(
 
 /// The batch that deletes the selected top-level shapes and Part instances with the repairs the deletion needs: manual tabs on
 /// a deleted shape, a Part left without instances, a live array left without its original and a group left without shapes go too (as
-/// `shapes::delete_shapes` and `parts::delete_instances`, then the reference repair of an edit).
+/// `shapes::delete_shapes` with the reference repair of an edit). What is left is cut in the order it was ([`settle`]).
 pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
     let gone: HashSet<ObjectId> = d
         .loops
@@ -664,7 +665,16 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
                 (v != *g).then_some(Change::Group(ListEdit::Replace { id: v.id, value: v }))
             }),
     );
-    out
+    if d.cut_order.is_empty() {
+        return out;
+    }
+    // the key may name what goes: the same repair as after every other command
+    let mut w = d.clone();
+    if crate::document::edit::apply(&mut w, out.clone()).is_err() {
+        return out;
+    }
+    settle(d, &mut w);
+    crate::document::derive_changes(d, &w)
 }
 
 /// P3: deletes the selected shapes and instances as one step, with their repairs (see [`delete_changes`]). The deleted
@@ -777,6 +787,7 @@ pub mod drawing;
 pub mod fit_joints;
 pub mod generate;
 pub mod groups;
+pub mod join;
 pub mod linked;
 pub mod modify;
 pub mod panel;

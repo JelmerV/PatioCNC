@@ -112,9 +112,9 @@ pub const WIDTH: f64 = 244.0;
 pub const SHELF: f64 = 70.0;
 const GROOVE: f64 = 6.0;
 const BACK: f64 = 94.0;
-/// The lower left corners of the shelf and the back board on the stock.
+/// The lower left corners of the shelf and the back board on the stock: two cutters apart, so neither cut runs through the other's tabs.
 const SHELF_AT: [f64; 2] = [12.0, 8.0];
-const BACK_AT: [f64; 2] = [12.0, 94.0];
+const BACK_AT: [f64; 2] = [12.0, 96.5];
 /// First and last hole of a row; a label takes `LABEL` left of the first hole of its group.
 const FIRST: f64 = 38.0;
 const LAST: f64 = 226.0;
@@ -361,7 +361,7 @@ pub fn build(d: &mut ProjectData, rack: &Rack) -> Result<(), String> {
     const LARGE: &str = "6 mm flat end mill";
     const SMALL: &str = "1/8″ flat end mill";
     const VBIT: &str = "60° V-bit (1/4″)";
-    (d.stock.w, d.stock.h, d.stock.t) = (268.0, 196.0, THICK);
+    (d.stock.w, d.stock.h, d.stock.t) = (268.0, 198.0, THICK);
     d.notes = rack.notes.into();
 
     let groove = op(d, "Groove for the shelf", OpKind::Pocket, GROOVE, LARGE);

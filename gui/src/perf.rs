@@ -6,6 +6,8 @@
 //!
 //! `cargo test --release perf -- --nocapture` prints the numbers (with `PERF_COUNT=1` also how many paths and points egui gets each frame). The limits are checked in release builds only (a debug build is
 //! 10 times slower and says nothing about the real thing), and the big cases are `#[ignore]`d: `--ignored` runs them.
+mod groups;
+
 use crate::app::App;
 use eframe::egui;
 use patiocnc_core::ids::OperationId;

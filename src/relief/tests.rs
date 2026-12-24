@@ -567,7 +567,7 @@ fn the_cleared_grid_remembers_ledges_and_what_the_cutter_took() {
         min_t: 0.0,
     };
     let flat = |_: f64| 0.0;
-    let mut c = Cleared::new(&rp);
+    let mut c = Cleared::new(&rp, 3.0);
     // nothing cut yet: the stock is at the top everywhere
     assert!((c.tip_height([15.0, 15.0], 3.0, &flat) - 0.0).abs() < 1e-9);
     // a cut along a row at -2 lowers the stock under the cutter, but not 3 mm to the side of it
@@ -583,4 +583,10 @@ fn the_cleared_grid_remembers_ledges_and_what_the_cutter_took() {
     let ball = |rho: f64| 3.0 - (9.0 - rho * rho).max(0.0).sqrt();
     assert!(c.tip_height([15.0, 16.0], 3.0, &ball) < -0.5);
     assert!((c.tip_height([15.0, 16.0], 3.0, &flat) - 0.0).abs() < 1e-9);
+    // at the edge of the grid the cutter hangs over it: a cut along the second row leaves the stock out there standing
+    c.cut([5.0, 2.0], [25.0, 2.0], -2.0, 3.0, &flat);
+    assert!((c.tip_height([15.0, 0.0], 2.0, &flat) - 0.0).abs() < 1e-9);
+    // and a cut along the edge takes it away
+    c.cut([5.0, 0.0], [25.0, 0.0], -2.0, 3.0, &flat);
+    assert!((c.tip_height([15.0, 0.0], 2.0, &flat) + 2.0).abs() < 1e-6);
 }

@@ -20,7 +20,7 @@ the general case.
 | Only `split.rs`' main job can be split per tool; a blank is always one file | Every sheet can |
 | Every new blank starts at the same place, 10 mm right of the stock (`pieces::default_piece`), so two of them overlap in the drawing | Sheets never overlap |
 | Boxes, finger joints, Fit joints, Surface and Align read the one `stock` | They read the sheet they work on |
-| *Nest on the stock* fills one stock, avoids only the clamps, and leaves the rest where it was | It avoids what is already there and goes on to the next sheet |
+| *Nest on the stock* fills one stock; what does not fit stays, or goes beside the stock | It goes on to the next sheet |
 | Preview and the G-code tab each have a *Main / Plug piece* switch | One active sheet, chosen in one place |
 
 **What other programs do.** Vectric's programs tie a toolpath to the sheet it was made on ([Toolpath Tree](https://docs.vectric.com/docs/V12.5/Aspire/ENU/Help/form/toolpath-list/index.html)),
@@ -172,14 +172,14 @@ keeps `cabinet.nc`. The CLI gets `--sheet N`; the JSON report gets the sheets an
 - **What moves together.** A part is an outermost closed outline with everything inside it. Today loose outlines and their loose
   holes are separate units (`tools::align::units`), so nesting can pull them apart. A group with one outline moves whole; a group with several, such as an imported drawing, is nested part by part
   unless *Keep groups together* is ticked. A linked copy always moves whole.
-- **What is in the way.** Clamps, as today, and also every part on the sheet that is not being nested.
+- **What is in the way.** Clamps and every part on the sheet that is not being nested, as today.
 - **Where to.** *This sheet*, *All sheets*, or *All sheets, and add more when needed*. An added sheet copies the active one.
 - **Material.** A part stays on sheets of the thickness and material it is on now. A part that is on no sheet goes to those of the active sheet.
-- **Grain.** *Turning* gets a "180° only" choice.
+- **Grain.** *Turning* has a "180°" choice already: half turns only.
 - A **locked sheet** is never touched.
-- **Method.** Largest first, each part on the first sheet with room, with today's outline packer (`nest::nest_shapes`): the same result every time.
-  It runs in the background and can be cancelled. The preview shows the new sheets before *Apply*, which is one undo step, with "3 sheets, 74 % used, 2 parts did not fit".
-- **Later (NS3).** Try several orders within a time limit and keep the one with the fewest sheets, then the largest free rest. Measured against NS1 on fixed sets first.
+- **Method.** Largest first, each part on the first sheet with room, with today's packer (`nest::pack`): the same result every time.
+  It runs in the background and can be stopped, as on one sheet today (`nest::Search`, `tools::improve`). The preview shows the new sheets before *Apply*, which is one undo step, with "3 sheets, 74 % used, 2 parts did not fit".
+- **Later (NS3).** On one sheet `nest::Search` tries several orders already and goes on from each until it finds little more. Over sheets: keep the one with the fewest sheets, then the largest free rest. Measured against NS1 on fixed sets first.
 
 ## Decisions
 
@@ -293,7 +293,7 @@ Acceptance:  property tests: no two parts closer than the gap, none over a margi
 ### NS2: the tool
 
 ```text
-Scope:       The form, the preview with new sheets, the result line, "Add sheets for them", "180° only", locking a sheet, Nest this sheet.
+Scope:       The form, the preview with new sheets, the result line, "Add sheets for them", locking a sheet, Nest this sheet.
 Owns:        src/tools/nest.rs, gui/src/toolhost.rs, gui/src/panels/project/ (sheet menu), gui/src/canvas/overlays/, docs/features/drawing.md, locales/
 Depends on:  NS1, MS6
 Plan:        docs/plans/sheets.md#6-nesting-over-sheets

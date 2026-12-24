@@ -6,11 +6,14 @@ use super::{Action as Request, App, Mode, Scope, Step, ToolWin};
 use crate::frame::Side;
 use eframe::egui::{self, Key, Modifiers, Ui};
 use patiocnc_core::curve::SegType;
-use patiocnc_core::drawing_export::{self, Format};
+use patiocnc_core::drawing_export::Format;
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::tools::{Chord, ToolDescriptor};
 use patiocnc_core::usage::Surface;
 use patiocnc_core::workflow::{self, StepOf};
+
+mod reasons;
+use reasons::*;
 
 /// One action. The order of the variants is the order of [`ACTIONS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -86,6 +89,7 @@ pub enum ActionId {
     EditFeature,
     Corners,
     Combine,
+    Join,
     Fingers,
     FitJoints,
     Clean,
@@ -287,91 +291,6 @@ pub(crate) fn chord(c: Chord) -> Option<Shortcut> {
     })
 }
 
-fn ok(_: &App) -> Option<String> {
-    None
-}
-fn some(r: Option<&'static str>) -> Option<String> {
-    r.map(|k| tr(k).to_string())
-}
-fn sel_why(a: &App) -> Option<String> {
-    // a placed Part instance counts as something selected too
-    let d = a.doc.data();
-    if d.instances
-        .iter()
-        .any(|i| a.doc.selection().contains(&i.id))
-    {
-        return None;
-    }
-    some(patiocnc_core::why::selection(d, a.doc.selection()))
-}
-fn inst_why(a: &App) -> Option<String> {
-    some(patiocnc_core::why::instances(
-        a.doc.data(),
-        a.doc.selection(),
-    ))
-}
-fn free_why(a: &App) -> Option<String> {
-    if a.doc.selection().is_empty() {
-        return Some(tr("Select a shape first").into());
-    }
-    some(patiocnc_core::why::movable(a.doc.data(), a.doc.selection()))
-}
-/// Copies of the selection: something, and no shape of a Part without the Part.
-fn copy_why(a: &App) -> Option<String> {
-    if a.doc.selection().is_empty() {
-        return Some(tr("Select a shape first").into());
-    }
-    some(patiocnc_core::why::group_shape(
-        a.doc.data(),
-        a.doc.selection(),
-    ))
-}
-fn editable_why(a: &App) -> Option<String> {
-    some(patiocnc_core::why::editable(
-        a.doc.data(),
-        a.doc.selection(),
-    ))
-}
-fn export_why(a: &App) -> Option<String> {
-    let can = a.tp.state.output.is_some() || (!a.doc.data().ops.is_empty() && a.gen_stale());
-    some(patiocnc_core::why::toolpath(
-        can,
-        false,
-        a.tp.state.gen_error.as_deref(),
-    ))
-    .or_else(|| {
-        some(crate::reliefgen::out_of_date(
-            &a.ctx,
-            a.doc.edit_ver(),
-            a.doc.data(),
-        ))
-    })
-}
-fn drawing_export_why(a: &App) -> Option<String> {
-    (!drawing_export::can_export(a.doc.data(), None))
-        .then(|| tr("There are no visible contours to export").into())
-}
-fn selection_export_why(a: &App) -> Option<String> {
-    let (d, sel) = (a.doc.data(), a.doc.selection());
-    if !drawing_export::can_export(d, Some(sel)) {
-        return Some(tr("Select a shape first").into());
-    }
-    some(patiocnc_core::why::group_shape(d, sel))
-}
-fn sheet_why(a: &App) -> Option<String> {
-    if a.setup_sheet_pending() {
-        return Some(tr("Preparing setup sheet…").into());
-    }
-    // The click can start generation before the idle delay in Design.
-    if a.gen_deferred() && !a.doc.data().ops.is_empty() {
-        return None;
-    }
-    some(patiocnc_core::why::toolpath(
-        a.tp.state.output.is_some(),
-        a.gen_stale(),
-        a.tp.state.gen_error.as_deref(),
-    ))
-}
 impl App {
     /// Adds an operation of `kind` for the selection and shows it (the palette's Add pocket / Add profile).
     fn add_operation_for_selection(&mut self, kind: patiocnc_core::opkind::OpKind) {
@@ -541,6 +460,7 @@ pub static ACTIONS: &[Action] = &[
     act!(EditFeature, n_("Edit Feature…"), Modify, Design, keys: [], palette: Some("linked tile settings"), why: |a| patiocnc_core::shapes::linked::selected(a.doc.data(), a.doc.selection()).is_none().then(|| tr("Select one linked feature.").into()), run: |a, _| a.edit_linked_feature()),
     tool_act!(Corners, patiocnc_core::tools::corners::DESCRIPTOR, Modify),
     tool_act!(Combine, patiocnc_core::tools::combine::DESCRIPTOR, Modify),
+    act!(Join, n_("Join paths"), Modify, Design, keys: [], palette: Some("connect merge weld lines curves ends"), why: |a| some(patiocnc_core::why::join(a.doc.data(), a.doc.selection(), patiocnc_core::commands::join::TOLERANCE)), run: |a, _| a.join_selected_paths(), tip: n_("Open paths whose ends meet become one path, cut in one go; curves stay curves")),
     tool_act!(Fingers, patiocnc_core::tools::fingers::DESCRIPTOR, Modify),
     tool_act!(
         FitJoints,

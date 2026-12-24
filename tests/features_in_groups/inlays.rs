@@ -700,7 +700,7 @@ fn no_sequence_of_commands_makes_a_plug_that_does_not_fit() {
                     edit(&mut held, |d| parts::set_skip(d, &one(i), skip));
                 }
                 (_, Some(i)) if d.instances.len() > 1 => {
-                    edit(&mut held, |d| parts::delete_instances(d, &one(i)));
+                    patiocnc_core::commands::delete_selection(&mut held, &one(i)).unwrap();
                 }
                 _ => continue,
             }

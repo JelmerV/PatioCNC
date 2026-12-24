@@ -44,7 +44,7 @@ type Known = (ObjectId, Vec<ObjectId>, Option<Cell>);
 /// A place in the order as it was: whether it came after the live-array copies, and how manieth it was.
 type Rank = (bool, usize);
 
-fn path(order: &Order, at: Option<usize>) -> Vec<ObjectId> {
+pub(super) fn path(order: &Order, at: Option<usize>) -> Vec<ObjectId> {
     at.map_or_else(Vec::new, |at| super::age(&order.places, at))
 }
 
@@ -283,7 +283,7 @@ fn with_cells(d: &ProjectData, slots: Vec<Slot>, order: &Order, flat: Option<usi
 }
 
 /// The shortest key found that puts the slots in the order `now` has them. `order` is that of the same project without a key.
-fn written(order: &Order, now: &[(Rank, Slot)]) -> Vec<ObjectId> {
+pub(super) fn written(order: &Order, now: &[(Rank, Slot)]) -> Vec<ObjectId> {
     let places = &order.places;
     // the slots of each place with those nested in it: a run of the default order
     let mut own: Vec<Option<Range<usize>>> = vec![None; places.len()];

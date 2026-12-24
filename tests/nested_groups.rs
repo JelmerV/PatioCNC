@@ -203,6 +203,40 @@ fn skip_and_hide_hold_for_what_is_inside() {
 }
 
 #[test]
+fn a_skipped_group_is_one_part_that_is_not_cut() {
+    use patiocnc_core::checks::{self, Kind};
+    // how many Parts the drawing's findings say are not cut, and what they say
+    let said = |d: &ProjectData| {
+        let found = checks::drawing(d);
+        let f = found.into_iter().find(|f| f.kind == Kind::AllSkipped);
+        f.map(|f| (f.count, f.msg))
+    };
+    let mut d = data();
+    assert_eq!(said(&d), None);
+    // the groups inside the skipped one go with it: it is one Part
+    d.instances.iter_mut().for_each(|i| i.skip = true);
+    let (count, msg) = said(&d).expect("a finding");
+    assert_eq!(count, 1);
+    let one = "Every instance of the part Group 10 is skipped, so it is not cut.";
+    assert_eq!(msg, one);
+    // one that is also placed on its own, skipped too, is a second
+    let mut both = d.clone();
+    let mut lone = place(900, 30, [0.0, 0.0], 0.0, false);
+    lone.skip = true;
+    both.instances.push(lone);
+    assert_eq!(said(&both).expect("a finding").0, 2);
+    // cut in that other place, it is not one
+    both.instances.last_mut().expect("the lone one").skip = false;
+    assert_eq!(said(&both).expect("a finding").0, 1);
+    // skipped inside a group that is cut: only that one, not what it holds
+    let mut inner = data();
+    let outer = inner.parts.iter_mut().find(|p| p.id == id(10));
+    outer.expect("the outer group").children[0].skip = true;
+    let (count, msg) = said(&inner).expect("a finding");
+    assert_eq!((count, msg.contains("Group 20")), (1, true), "{msg}");
+}
+
+#[test]
 fn tabs_and_layer_operations_work_at_every_level() {
     let mut d = data();
     d.ops[0].p.tabs = true;
@@ -538,7 +572,8 @@ fn random_nested_projects_survive_edits_saving_and_undo() {
                     patiocnc_core::cut_order::record(d, order);
                 }
                 _ => {
-                    parts::delete_instances(d, &one);
+                    let gone = commands::delete_changes(d, &one);
+                    patiocnc_core::document::edit::apply(d, gone).unwrap();
                 }
             })
             .unwrap_or_else(|e| panic!("seed {seed}, {what}: {e}"));

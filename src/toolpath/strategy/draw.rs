@@ -72,6 +72,19 @@ impl Strategy for Draw {
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
+        // what there is to fill: the shapes as drawn, before edges they share are taken out; the same outline twice is one shape
+        let mut shapes: Vec<Vec<[f64; 2]>> = vec![];
+        if d.hatch.is_some() {
+            let mut seen = std::collections::HashSet::new();
+            for (v, _) in strokes.iter().filter(|(_, closed)| *closed) {
+                if seen.insert(outline_key(v)) {
+                    shapes.push(v.clone());
+                }
+            }
+            if d.hatch.as_ref().is_some_and(|h| !h.outline) {
+                strokes.retain(|(_, closed)| !*closed);
+            }
+        }
         // an edge shared by two shapes is drawn once
         let strokes = dedupe_edges(strokes);
         let mut strokes: Vec<(Vec<[f64; 2]>, bool, bool)> =
@@ -80,11 +93,7 @@ impl Strategy for Draw {
         let mut fill: Option<(Vec<Vec<[f64; 2]>>, f64)> = None;
         if let Some(h) = &d.hatch {
             let gap = h.gap;
-            let polys: Vec<Vec<[f64; 2]>> = strokes
-                .iter()
-                .filter(|(_, c, _)| *c)
-                .map(|(v, _, _)| v.clone())
-                .collect();
+            let polys = shapes;
             if polys.is_empty() {
                 notes.push(
                     Note::of_op(
@@ -111,9 +120,6 @@ impl Strategy for Draw {
                 .value("lines", lines.len() as f64, Unit::Count)
                 .value("gap", gap, Unit::Mm)
                 .into());
-            }
-            if !h.outline {
-                strokes.retain(|(_, c, _)| !*c);
             }
             strokes.extend(lines.into_iter().map(|l| (l, false, true)));
             fill = Some((polys, gap));
@@ -361,6 +367,22 @@ fn chord_inside(
             a[1] + (b[1] - a[1]) * t + inward[1] * nudge,
         ])
     })
+}
+
+/// The same for the same closed outline, wherever it starts and whichever way it goes round: its points in thousandths of a mm, sorted.
+fn outline_key(v: &[[f64; 2]]) -> Vec<(i64, i64)> {
+    let mut k: Vec<(i64, i64)> = v
+        .iter()
+        .map(|p| {
+            (
+                (p[0] * 1000.0).round() as i64,
+                (p[1] * 1000.0).round() as i64,
+            )
+        })
+        .collect();
+    k.sort_unstable();
+    k.dedup();
+    k
 }
 
 /// Draws an edge that two shapes share once: the strokes are cut into their segments, a segment met twice is kept once, and the

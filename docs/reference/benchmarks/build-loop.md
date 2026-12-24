@@ -176,12 +176,34 @@ The first two rows are from `6ed550b` (`main` with the changes above), the last 
   the test had set it. The Italian test draws Italian now (5,233 examined texts: the cards are taller, so fewer rows are
   inside the window) and fails when the frames are in another language than the one asked for. And a toolpath's checks run
   beside the eight frames of a case, so in a few cases, other ones in every run, the card says "Updating…" instead of
-  "Up to date · 44 s". That is unchanged.
+  "Up to date · 44 s". That is put right [below](#the-card-audit-draws-a-card-while-its-checks-run-and-after).
 - **The two other slow GUI tests are another case.** `number_fields_show_their_value_whole` starts a process for each
   language; one takes 17 s here, 2.3 s of it for its 546 toolpaths: its time is drawing.
   `the_operation_card_fits_the_inspector` starts three; one takes 8.4 s, 6.2 s of it for 24 toolpaths that all differ (the
   depth follows the unit), so nothing repeats inside a process. The three work out the same 24, before the language is set:
   one process for the three languages would save about 12 processor seconds here. Not done.
+
+### The card audit draws a card while its checks run and after
+
+Done on the change above, on 2026-12-24, on a slower host of the same kind.
+
+- **What was wrong.** A case waited for its toolpath, not for the toolpath's checks: the eight frames drew "Updating…" or
+  "Up to date · 44 s" with its badges, whichever the check worker's speed gave. With both audits and six busy loops on the
+  4 cores, each test examined other drawings than when run alone (52 instead of 56 cards with their checks in), so a fault
+  in one of the two layouts failed a test only now and then.
+- **What changed.** A card with a toolpath is drawn twice, each time in a window of its own: with its checks held back (a
+  job that never answers stands in for the worker) and with their result in. A card whose toolpath cannot be made (14 of
+  the 31 here) says "Error", has no checks and is drawn once. The test fails when a drawing met its checks in another state
+  than the one meant. No production code changed.
+- **The same drawings and more.** 192 drawings and 8,666 examined texts in English (124 and 5,550 before), 8,144 in
+  Italian (5,233). Two runs of each test, and a run under the load above, examine the same texts, rectangles and clips byte
+  for byte, and every drawing the audit made before, alone or under load, is among them.
+- **A frame can change the project.** The Flute card writes the settings its operation lacks into the project when it is
+  first drawn, and the toolpath is made again. The audit waits for that before every frame; before, which frame showed
+  the new toolpath was luck as well.
+- **What it costs.** Nothing that shows beyond the spread: the two audits with `--test-threads=1` took 58 and 56 s before
+  and 59, 55 and 57 s after on this host (processor 66 and 64 s, then 67, 62 and 64 s), for 544 more frames and the wait
+  for the checks.
 
 ## Tried and not kept
 

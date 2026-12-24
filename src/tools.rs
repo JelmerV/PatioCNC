@@ -136,7 +136,7 @@ impl<'a> ToolContext<'a> {
     }
 
     /// The shapes of the selected groups as loose ones; none when the selection holds no group or a shape's points are edited.
-    fn lifted(&self) -> Option<Result<Arc<Lifted>, &'static str>> {
+    pub fn lifted(&self) -> Option<Result<Arc<Lifted>, &'static str>> {
         if self.points.is_some() || !lift::needs(self.data, self.selection) {
             return None;
         }

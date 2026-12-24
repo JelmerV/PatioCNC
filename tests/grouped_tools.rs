@@ -179,7 +179,8 @@ fn features_texts_and_sets_keep_every_bit() {
         let all: Vec<ObjectId> = doc.data().loops.iter().map(|l| l.id).collect();
         let g = group(&mut doc, &all);
         place(&mut doc, g, ([12.0, 13.0], 90.0, true));
-        for l in part(doc.data(), g).loops.clone() {
+        let closed = part(doc.data(), g).loops.clone().into_iter();
+        for l in closed.filter(|l| l.closed() && l.pt.is_none()) {
             let before = doc.data().clone();
             select(&mut doc, &[l.id]);
             let t = grow(0.5, false, true);

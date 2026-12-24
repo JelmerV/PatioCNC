@@ -14,12 +14,14 @@ use std::collections::BTreeSet;
 enum Does {
     /// Changes everything selected, or nothing: run below.
     All(fn(&mut Document, &Selection)),
+    /// Changes the shapes of groups with the loose ones (`parts::lift`): run below. More: `grouped_tools`.
+    Lifts(fn(&mut Document, &Selection)),
     /// Works on shapes of a group as on loose shapes, and on whole placed groups or not at all: tested where the note says.
     Links(&'static str),
     /// Takes no mixed selection, for the reason given.
     Other(&'static str),
 }
-use Does::{All, Links, Other};
+use Does::{All, Lifts, Links, Other};
 
 const FROM: [f64; 4] = [0.0, 0.0, 50.0, 50.0];
 const TO: [f64; 4] = [0.0, 0.0, 70.0, 60.0];
@@ -134,7 +136,7 @@ const COMMANDS: &[(&str, Does)] = &[
     ),
     (
         "modify::offset",
-        All(|d, s| {
+        Lifts(|d, s| {
             modify::offset(d, s, 2.0, true).unwrap();
         }),
     ),
@@ -263,7 +265,7 @@ fn every_command_that_takes_a_selection_is_listed() {
                 assert!(tests.contains(&format!("fn {t}()")), "{name}: {t}");
             }
             Other(why) => assert!(!why.is_empty()),
-            All(_) => {}
+            All(_) | Lifts(_) => {}
         }
     }
 }
@@ -364,9 +366,38 @@ fn a_command_changes_all_of_the_selection_or_none_of_it() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// What works on the shapes of groups changes every shape selected, loose or not, in one step, or none when a group is linked.
+#[test]
+fn a_command_on_the_shapes_of_groups_changes_all_of_the_selection() {
+    for deep in [false, true] {
+        let (d, lone, inner, top) = drawing(deep);
+        for (name, does) in COMMANDS {
+            let Lifts(run) = does else { continue };
+            for other in [inner, top] {
+                let sel = Selection::from([lone[0], lone[1], other]);
+                let mut doc = document(&d);
+                run(&mut doc, &sel);
+                let now = doc.data();
+                assert!(now.loops != d.loops && now.parts != d.parts, "{name}");
+                assert_eq!(doc.history().undo_len(), 1, "{name}");
+                // with a linked copy of the group: nothing
+                let mut linked = d.clone();
+                let mut copy = linked.instances[0].clone();
+                copy.id = patiocnc_core::ids::fresh(&mut linked);
+                copy.x += 100.0;
+                linked.instances.push(copy);
+                let mut doc = document(&linked);
+                let linked = doc.data().clone();
+                run(&mut doc, &sel);
+                assert!(*doc.data() == linked, "{name}");
+            }
+        }
+    }
+}
+
 /// The tool windows plan and apply through the registry, so a new tool is tested here without being listed.
 #[test]
-fn no_shape_tool_works_on_the_loose_shapes_of_a_mixed_selection() {
+fn no_shape_tool_leaves_part_of_a_mixed_selection_behind() {
     let (d, lone, inner, top) = drawing(true);
     let values = |t: &dyn patiocnc_core::tools::ShapeTool| {
         patiocnc_core::settings::Values::defaults(t.descriptor().fields)
@@ -387,6 +418,19 @@ fn no_shape_tool_works_on_the_loose_shapes_of_a_mixed_selection() {
                 (r, "box") => assert_eq!(r, Ok(()), "{id}"),
                 // these move a whole group with the rest
                 (r, "align" | "nest") if other == top => assert_eq!(r, Ok(()), "{id}"),
+                // these work on the shapes of groups with the loose ones (`grouped_tools`)
+                (r, "corners" | "offset") => {
+                    assert_eq!(r, Ok(()), "{id}");
+                    let mut doc = document(&d);
+                    doc.set_selection(sel.clone());
+                    let plan = t.plan(&ToolContext::of(&doc), &values(*t)).unwrap();
+                    let (after, _) = plan.preview(doc.data());
+                    let same = |l: &LoopData| after.loops.contains(l);
+                    assert!(!lone
+                        .iter()
+                        .any(|id| d.loops.iter().any(|l| l.id == *id && same(l))));
+                    assert_ne!(after.parts, d.parts, "{id}");
+                }
                 (r, _) => {
                     let Err(Unavailable::Refused(why) | Unavailable::Needs(why)) = r else {
                         panic!("{id}: {r:?}");

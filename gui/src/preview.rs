@@ -97,7 +97,7 @@ impl App {
         if self.canvas.ghost.owner == owner && self.canvas.ghost.key == key {
             return;
         }
-        if self.doc.data().loops.len() > MAX_SHAPES {
+        if shapes_drawn(self.doc.data()) > MAX_SHAPES {
             self.canvas.ghost = Ghost {
                 owner,
                 key,
@@ -145,6 +145,14 @@ impl App {
             hide,
             note: msg,
         };
+    }
+}
+
+/// The shapes as they are cut, those of groups and live arrays included, as far as is needed to know there are too many.
+fn shapes_drawn(d: &patiocnc_core::model::ProjectData) -> usize {
+    match d.loops.len() {
+        n if n > MAX_SHAPES || d.instances.is_empty() => n,
+        _ => patiocnc_core::expand::cutting(d).loops.len(),
     }
 }
 

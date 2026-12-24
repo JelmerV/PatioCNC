@@ -438,7 +438,7 @@ fn status(app: &App, d: &ToolDescriptor, avail: &Result<(), Unavailable>) -> Str
             tr_n(k as u64, "{n} point selected.", "{n} points selected.")
         };
     }
-    let n = app.doc.selection().len();
+    let n = app.tool_ctx(d).shape_count();
     match (avail, d.scope) {
         (_, Scope::Adds) => tr("Adds new shapes to the drawing.").into(),
         (Err(Unavailable::Needs(why)), _) if n > 0 => tr(why).into(),

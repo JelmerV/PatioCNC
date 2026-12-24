@@ -29,6 +29,7 @@ Dependent tasks wait until every prerequisite merge commit in `Depends on` is pr
 2. Require concrete blocking findings (`path`, `line`, `reproduction`, `impact`) for `REQUEST_CHANGES`. Optional improvements never block integration or consume a correction cycle.
 3. Route blocking findings back to the Implementer, which produces a new commit, reruns required verification on the new SHA, waits for green CI and returns to a fresh Independent Reviewer.
 4. Limit correction cycles to three (`<= 3` fix passes). Any new commit, rebase or conflict resolution invalidates earlier approval and verification evidence; reverify and re-review on the new SHA.
+5. If a later review finds the same kind of problem again (the same rule broken, even by another command), stop patching, also when correction cycles are left. Revise the design through [plan](../plan/SKILL.md) before the next fix; the cycles already used still count. Escalate if the new design needs maintainer approval.
 
 ## Autonomous integration into the sprint branch
 

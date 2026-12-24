@@ -8,6 +8,33 @@ use patiocnc_core::{parts, shapes};
 
 const SIZE: Vec2 = Vec2::new(1500.0, 900.0);
 
+/// The processor time this thread has used, in milliseconds, so that other programs on the machine do not count; elsewhere than on
+/// Linux the time on the clock.
+#[cfg(target_os = "linux")]
+fn now_ms() -> f64 {
+    #[repr(C)]
+    #[derive(Default)]
+    struct TimeSpec {
+        seconds: std::ffi::c_long,
+        nanos: std::ffi::c_long,
+    }
+    extern "C" {
+        fn clock_gettime(clock: std::ffi::c_int, now: *mut TimeSpec) -> std::ffi::c_int;
+    }
+    const THREAD_CPU_TIME: std::ffi::c_int = 3;
+    let mut t = TimeSpec::default();
+    // SAFETY: `t` is a `timespec` as 64-bit Linux lays it out, and lives through the call
+    let failed = unsafe { clock_gettime(THREAD_CPU_TIME, &raw mut t) };
+    assert_eq!(failed, 0);
+    t.seconds as f64 * 1e3 + t.nanos as f64 / 1e6
+}
+#[cfg(not(target_os = "linux"))]
+fn now_ms() -> f64 {
+    static START: std::sync::LazyLock<std::time::Instant> =
+        std::sync::LazyLock::new(std::time::Instant::now);
+    START.elapsed().as_secs_f64() * 1e3
+}
+
 /// The star map of the website's gallery: 1,010 shapes, most of them drill points.
 fn star_map() -> ProjectData {
     let path = format!(
@@ -84,7 +111,7 @@ impl View2d {
         }
     }
 
-    /// One frame with the pointer somewhere else on the canvas; the milliseconds until its triangles are made.
+    /// One frame with the pointer somewhere else on the canvas; the milliseconds of work until its triangles are made.
     fn frame(&mut self, i: usize) -> f64 {
         self.clock += 1.0 / 60.0;
         let at = Pos2::new(700.0 + (i * 7 % 60) as f32, 420.0 + (i * 3 % 40) as f32);
@@ -95,10 +122,10 @@ impl View2d {
             ..Default::default()
         };
         let app = &mut self.app;
-        let start = std::time::Instant::now();
+        let start = now_ms();
         let out = crate::headless::run_ui(&self.ctx, input, |ui| app.ui_frame(ui));
         std::hint::black_box(self.ctx.tessellate(out.shapes, out.pixels_per_point));
-        start.elapsed().as_secs_f64() * 1000.0
+        now_ms() - start
     }
 }
 

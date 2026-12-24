@@ -3,30 +3,6 @@
 //! once, and then the placement nearest to the pointer counts.
 use super::*;
 
-/// The features (Part shape ids) placed inside (or, with `touch`, touching) the box `r` on any shown instance; a locked one
-/// (`locks::left_by_box`) is left out.
-pub fn features_in_box(d: &ProjectData, r: [f64; 4], touch: bool) -> Vec<ObjectId> {
-    let mut out = BTreeSet::new();
-    let defs = Defs::new(d);
-    let left = crate::locks::left_by_box(d);
-    let shown = |i: &&PartInstance| !i.hide && !left(i);
-    for i in d.instances.iter().filter(shown) {
-        for level in defs.levels(i).iter().filter(|l| !l.place.hide) {
-            for l in level.part.loops.iter().filter(|l| !d.shape_hidden(l)) {
-                let w = shape_world(&level.place, l);
-                if if touch {
-                    shapes::touches_box(&w, r)
-                } else {
-                    shapes::inside_box(&w, r)
-                } {
-                    out.insert(l.id);
-                }
-            }
-        }
-    }
-    out.into_iter().collect()
-}
-
 /// The Part shapes an operation edit reaches: the Part shapes in `sel`, and every shape of the Part of an instance in `sel`,
 /// those of the groups nested in it included.
 pub fn feature_ids(d: &ProjectData, sel: &Selection) -> Selection {

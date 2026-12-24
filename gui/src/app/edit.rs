@@ -557,11 +557,11 @@ impl App {
         patiocnc_core::tools::offset::note(skips, dist).map(|n| n.text)
     }
 
-    /// True when the selection cannot be moved or turned as a whole; the status bar then says why.
+    /// True when the selection cannot be moved or turned as a whole; the message bar then says why.
     pub fn move_refused(&mut self) -> bool {
         let why = patiocnc_core::why::movable(self.doc.data(), self.doc.selection());
         if let Some(why) = why {
-            self.ui.note = Some(tr(why).into());
+            self.blocked(tr(why));
         }
         why.is_some()
     }

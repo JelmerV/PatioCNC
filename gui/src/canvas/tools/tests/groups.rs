@@ -63,17 +63,17 @@ fn a_locked_group_stays_and_says_why() {
     let (mut r, _, inst) = both();
     r.app.edit(None, |d| d.instances[0].lock = true);
     let before = r.app.doc.data().clone();
-    r.app.ui.note = None;
+    r.app.ui.error = None;
     r.drag_to(at(100.0, 40.0), at(120.0, 60.0));
     r.release(at(120.0, 60.0));
     assert_eq!(r.app.doc.data(), &before);
     let locked = Some(patiocnc_core::i18n::tr(why::LOCKED));
-    assert_eq!(r.app.ui.note.as_deref(), locked);
-    r.app.ui.note = None;
+    assert_eq!(r.app.ui.error.as_deref(), locked);
+    r.app.ui.error = None;
     r.app.doc.set_selection(Selection::from([inst]));
     r.double_click(at(100.0, 40.0));
     assert!(!r.app.part_editing(), "it does not open");
-    assert_eq!(r.app.ui.note.as_deref(), locked);
+    assert_eq!(r.app.ui.error.as_deref(), locked);
 }
 
 /// In Operations a box takes the shapes of a group. With Arrange on, the handles would change the loose shapes only.
@@ -93,7 +93,7 @@ fn a_shape_of_a_group_has_no_handles_to_leave_it_behind_with() {
         let info = r.app.sel_info();
         assert!(!info.handles(rotate), "no handles, rotate {rotate}");
         for from in corners {
-            r.app.ui.note = None;
+            r.app.ui.error = None;
             r.drag_to(from, from + eframe::egui::vec2(30.0, 25.0));
             r.release(from + eframe::egui::vec2(30.0, 25.0));
             assert!(r.app.doc.data() == &before, "rotate {rotate}, {from:?}");
@@ -102,11 +102,11 @@ fn a_shape_of_a_group_has_no_handles_to_leave_it_behind_with() {
     }
     // a click on the selection does not bring the rotate handles, and a press on it says why
     r.app.canvas.rotate_mode = false;
-    r.app.ui.note = None;
+    r.app.ui.error = None;
     r.click(at(20.0, 30.0));
     assert!(!r.app.canvas.rotate_mode);
     let why = patiocnc_core::i18n::tr(why::GROUP_SHAPE);
-    assert_eq!(r.app.ui.note.as_deref(), Some(why));
+    assert_eq!(r.app.ui.error.as_deref(), Some(why));
     // the loose shape on its own has them
     r.app.doc.set_selection(Selection::from([lone]));
     assert!(r.app.sel_info().handles(false) && r.app.sel_info().handles(true));

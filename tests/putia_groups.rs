@@ -139,6 +139,7 @@ fn every_operation_kind_keeps_its_program() {
         ] {
             let (new, loose) = open(&d, &marks(groups));
             assert_eq!((loose, new.parts.len()), (0, groups.len()), "{kind:?}");
+            assert!(new.parts.iter().all(|p| p.whole), "marked as a group");
             assert_eq!(sequence(&new), sequence(&d), "{kind:?} {groups:?}");
             nothing_lost(&d, &new, "grid");
             same_program(&d, &new, &format!("{kind:?} {groups:?}"));

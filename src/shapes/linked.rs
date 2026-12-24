@@ -16,8 +16,9 @@ use super::tile_fill::{Pattern, TileFill};
 use super::{round_corners_at, CornerKind, LinkedOffset};
 
 mod kept;
+mod placed;
 mod scope;
-pub(crate) use kept::{as_opened, settle as keep_outlines};
+pub(crate) use kept::{as_opened, settle as keep_outlines, INLAY};
 pub use scope::check_cutting;
 pub(crate) use scope::{
     carry, drawn_otherwise, has_inlay, inlay_elsewhere, inlays, invalid_in, joins_inlay, refresh,
@@ -34,6 +35,10 @@ pub enum Feature {
         /// On its own blank: the plug's centre relative to the blank's lower-left corner. On the main stock (no
         /// blank): the offset of the plug's centre from the pocket's, so the plug moves with its pocket.
         center_mm: [f64; 2],
+        /// For a plug that came out of a turned or moved group ([`placed`]): the directions in which the pocket is mirrored left to
+        /// right, counter-clockwise from those of the drawing, 0 up to 180 degrees. `center_mm` is in those directions.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_deg: Option<f64>,
     },
     Tile {
         fill: TileFill,
@@ -111,8 +116,10 @@ impl Feature {
                 pocket,
                 plug,
                 center_mm,
+                turn_deg,
                 ..
             } => {
+                let turned = turn_deg.filter(|t| *t != 0.0).map(placed::turned);
                 let piece = d
                     .ops
                     .iter()
@@ -137,6 +144,10 @@ impl Feature {
                         Some(i) => Cow::Owned(crate::parts::shape_world(i, l)),
                         None => Cow::Borrowed(l),
                     })
+                    .map(|l| match &turned {
+                        Some(t) => Cow::Owned(crate::parts::shape_local(t, &l)),
+                        None => l,
+                    })
                     .collect();
                 let [x0, y0, x1, y1] = super::bbox_many(outlines.iter().map(Cow::as_ref))
                     .ok_or_else(|| tr("The linked pocket has no outlines."))?;
@@ -148,6 +159,7 @@ impl Feature {
                 };
                 if !center_mm
                     .iter()
+                    .chain(turn_deg)
                     .all(|v| v.is_finite() && v.abs() <= 1_000_000.0)
                 {
                     return Err(tr("The plug placement is out of range."));
@@ -185,7 +197,10 @@ impl Feature {
                             .collect()
                     })
                     .collect();
-                let paths = crate::clip::simplify_even_odd(&paths);
+                let mut paths = crate::clip::simplify_even_odd(&paths);
+                if let Some(t) = &turned {
+                    paths = paths.into_iter().map(|p| scope::raised(t, p)).collect();
+                }
                 match place {
                     Some(i) => paths.into_iter().map(|p| scope::lowered(i, p)).collect(),
                     None => paths,
@@ -243,7 +258,7 @@ impl Feature {
     }
 }
 
-fn members(d: &ProjectData, group: i64) -> impl Iterator<Item = &LoopData> {
+fn members(d: &ProjectData, group: i64) -> impl Iterator<Item = &LoopData> + Clone {
     d.loops.iter().filter(move |l| l.grp == Some(group))
 }
 
@@ -392,8 +407,13 @@ pub(crate) fn move_plug(
             return;
         }
         let mut features = d.groups.iter_mut().filter_map(|g| g.linked.as_mut());
-        if let Some(Feature::InlayPlug { center_mm, .. }) = features.find(|f| this(f)) {
-            *center_mm = to;
+        if let Some(Feature::InlayPlug {
+            center_mm,
+            turn_deg,
+            ..
+        }) = features.find(|f| this(f))
+        {
+            (*center_mm, *turn_deg) = (to, None);
         }
     });
     if let (true, Some(op)) = (found, op) {
@@ -434,6 +454,21 @@ fn matches<'a>(paths: &[Path], mut shapes: impl Iterator<Item = &'a LoopData>, o
                 && (l.pts.iter().zip(p.iter().flatten())).all(|(a, b)| (a - b).abs() <= off)
         })
     }) && shapes.next().is_none()
+}
+
+/// Whether the outlines `shapes` are the outlines `paths` that the feature `f` makes: up to `off` point for point, or for a plug that
+/// came out of a turned group up to its own rounding. None: nothing may be different.
+fn up_to_date<'a>(
+    f: &Feature,
+    paths: &[Path],
+    shapes: impl Iterator<Item = &'a LoopData> + Clone,
+    off: Option<i64>,
+) -> bool {
+    if off.is_none() || !placed::is_placed(f) {
+        return matches(paths, shapes, off.unwrap_or(0));
+    }
+    let own: Vec<Path> = shapes.clone().map(LoopData::path).collect();
+    matches(&own, shapes, 0) && placed::same_outlines(paths, &own)
 }
 
 fn materialize(d: &mut ProjectData, group: i64, paths: Vec<Path>, layer: Option<LayerId>) {
@@ -523,11 +558,17 @@ pub fn put(
         if !matches(&paths, members(d, id), 0) && !can_replace(d, id) {
             return Err(tr("Remove manual tabs or make the feature’s CAM assignments uniform before changing its geometry."));
         }
+        let off = kept::tolerance(&feature, d, &Frame::Drawing);
+        let up_to_date = up_to_date(&feature, &paths, members(d, id), Some(off));
         let group = d
             .groups
             .iter_mut()
             .find(|g| g.id == id && g.linked.is_some())
             .ok_or_else(|| tr("The linked feature no longer exists."))?;
+        // nothing changed: its outlines keep their rounding
+        if up_to_date && group.linked.as_ref() == Some(&feature) {
+            return Ok(members(d, id).map(|l| l.id).collect());
+        }
         group.linked = Some(feature);
         id
     } else {
@@ -583,6 +624,7 @@ pub fn add_inlay(
         plug,
         sources,
         center_mm,
+        turn_deg: None,
     };
     let output = put(&mut next, None, feature, layer)?;
     super::assign_to_op(&mut next.loops, &output, Some(plug));
@@ -665,7 +707,7 @@ fn scan(
         if !sources_valid(d, def, owners, &invalid)
             || !scope::outlines(def, d, frame).is_ok_and(|made| {
                 made.iter()
-                    .any(|paths| matches(paths, members(d, *id), off))
+                    .any(|paths| up_to_date(def, paths, members(d, *id), Some(off)))
             })
         {
             invalid.insert(*id);
@@ -743,20 +785,37 @@ struct Seen {
     by: Option<u64>,
 }
 
-/// The settings and source outlines a feature's geometry depends on, for an inlay its plug operation and the stock too.
+/// What a feature reads of a source outline: not its name, whether it is hidden or locked, what cuts it or what it is grouped with.
+fn geometry(l: &LoopData) -> LoopData {
+    LoopData {
+        ops: vec![],
+        grp: None,
+        lay: None,
+        name: String::new(),
+        hide: false,
+        lock: false,
+        start: None,
+        arr: None,
+        ..l.clone()
+    }
+}
+
+/// The settings and source outlines a feature's geometry depends on, for an inlay the blank of its plug too.
 fn inputs_hash(d: &ProjectData, feature: &Feature) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(feature).ok()?.hash(&mut h);
     if let Feature::InlayPlug { plug, .. } = feature {
-        serde_json::to_string(&d.stock).ok()?.hash(&mut h);
         for o in d.ops.iter().filter(|o| o.id == *plug) {
-            serde_json::to_string(&o.p.piece).ok()?.hash(&mut h);
+            let piece = o.p.piece.as_ref().map(|p| p.effective(&d.stock));
+            piece
+                .map(|p| [p.x, p.y, p.w, p.h].map(f64::to_bits))
+                .hash(&mut h);
         }
     }
     for source in feature.sources() {
         for l in d.loops.iter().filter(|l| l.id == source) {
-            serde_json::to_string(l).ok()?.hash(&mut h);
+            serde_json::to_string(&geometry(l)).ok()?.hash(&mut h);
         }
     }
     Some(h.finish())
@@ -860,13 +919,18 @@ fn refresh_pass(
             }
             if let Ok(mut made) = made {
                 let edited = was.is_some() && same.is_none();
-                let off = match !memo.look && (moved || edited) {
-                    true => 0,
-                    false => kept::tolerance(def, d, frame),
+                // tabs or different operations hold its outlines: they are not made again for their rounding alone, and what
+                // follows them must not wait for that
+                let free = can_replace(d, *id);
+                let off = match !memo.look && free && (moved || edited) {
+                    true => None,
+                    false => Some(kept::tolerance(def, d, frame)),
                 };
-                let unchanged = made.iter().any(|p| matches(p, members(d, *id), off));
+                let unchanged = made
+                    .iter()
+                    .any(|p| up_to_date(def, p, members(d, *id), off));
                 let paths = made.swap_remove(0);
-                if unchanged || can_replace(d, *id) {
+                if unchanged || free {
                     if !unchanged && stays {
                         unlink(d, memo);
                         changed = true;

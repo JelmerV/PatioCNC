@@ -17,8 +17,7 @@ mod tests;
 pub use copies::{array, duplicate_independent, duplicate_linked, unlink};
 pub(crate) use opened::group_opened;
 pub use resize::{fit_to_stock, resize_drag, resize_unlinked};
-
-pub use structure::{add_to_group, group, remove_from_group, ungroup};
+pub use structure::{add_to_group, group, import, remove_from_group, ungroup};
 
 use super::{follow, run_selecting, settle, Outcome};
 use crate::cut_order::{self, Was};

@@ -5,6 +5,8 @@
 //! - [`selected_inside`] is the exception for what is already selected: its inside counts too, so it can be dragged from there. Ask
 //!   it only when [`edge`] finds nothing ([`target`] does both).
 //! - [`stack`] is everything there, for stepping through overlapping things.
+//! - [`in_box`] is what a selection box takes.
+//! - [`whole_group`] is the group a click takes as a whole where it otherwise takes one shape.
 //!
 //! Hidden shapes, layers and instances are never found. A live-array copy of an instance stands for its original.
 use crate::ids::ObjectId;
@@ -15,6 +17,9 @@ use crate::selection::{unit_of, Selection};
 use crate::shapes::{self, within_reach};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
+
+mod area;
+pub use area::in_box;
 
 /// Two outlines this close (mm) are equally near. A placed shape's points are rounded to 1/1000 mm, so outlines that lie on each
 /// other can differ by that much.
@@ -38,6 +43,15 @@ impl Hit {
     pub fn id(&self, features: bool) -> ObjectId {
         self.instance.filter(|_| !features).unwrap_or(self.shape)
     }
+}
+
+/// The top-level group that a click on `hit` selects as a whole, also where a step picks single shapes: one made with *Group* or from
+/// a PutiaCNC project ([`PartDef::whole`]), whatever groups the shape is nested in there. None for a loose shape, and for a shape of a
+/// Part or an imported drawing, which is picked by itself.
+pub fn whole_group(d: &ProjectData, hit: &Hit) -> Option<ObjectId> {
+    let top = d.instances.iter().find(|i| Some(i.id) == hit.instance)?;
+    let part = d.parts.iter().find(|p| p.id == top.part)?;
+    part.whole.then_some(top.id)
 }
 
 /// The nearest hit so far, and the nearest among what is selected.

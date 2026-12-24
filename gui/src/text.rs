@@ -737,7 +737,7 @@ impl App {
                     }
                 }
             }
-            Err(Refused::Why(why)) => self.say(Level::Warning, why),
+            Err(Refused::Why(why)) => self.blocked(&why),
             Err(Refused::Edit(e)) => {
                 self.command::<()>(Err(e));
             }

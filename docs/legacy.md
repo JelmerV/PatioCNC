@@ -2,9 +2,11 @@
 
 **Policy (maintainer, 23 December 2026): only projects of upstream PutiaCNC must still open.** PatioCNC has no release to support yet, so files of earlier PatioCNC versions are not supported. Do not add compatibility code for them until the maintainer says there is a release to support. There is one project format (decisions [G20 to G22](plans/groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)); another PatioCNC format is refused with a message that names it.
 
+**Machine and settings files (maintainer, 24 December 2026, decision [G23](plans/groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): the same.** Those of earlier PatioCNC versions are refused with a message, or reset. A refused machine file is never overwritten or deleted without a copy next to it, and no safe Z or units are made up for a machine. What PutiaCNC's folder needs is translated while it is imported (L-PUTIA-07).
+
 Apply supported migrations once, centrally at import. Translate names in [src/legacy.rs](../src/legacy.rs), validate with current loaders and write only current formats. Keep compatibility out of editing, planning and export. Document each supported decision here with a regression test. Each id in the tables below is marked `compat(<id>)` where the code applies it, and `tests/legacy_markers.rs` fails when a marker has no row or a row no marker. The persistence plan covers remaining scattered field aliases.
 
-Pre-0.8 projects require machine reselection. Do not silently interpret machines.json or guess a post. Preserve the project-wide air-cut conversion so a dry run cannot become a cut.
+Pre-0.8 projects require machine reselection. Do not guess a post. Preserve the project-wide air-cut conversion so a dry run cannot become a cut.
 
 ## PutiaCNC names (rebrand decision D2 and D5)
 
@@ -17,8 +19,8 @@ Supported PutiaCNC names map to PatioCNC in [src/legacy.rs](../src/legacy.rs). N
 | L-PUTIA-03 | Tool library export | `"putia-cnc-tools"` | `"patio-cnc-tools"` | `src/toollib.rs` `ToolLibs::import` | `tests/legacy_names.rs` |
 | L-PUTIA-04 | Tool library store | `"putia-cnc-toollibs"` | `"patio-cnc-toollibs"` (written back new) | `src/toollib.rs` `ToolLibs::parse_json` | `tests/legacy_names.rs` |
 | L-PUTIA-05 | Machine file | `*.putiamachine` | the same zip as a `.patiomachine` (offered by Import machine) | `gui/src/machmgr.rs` | the zip reader is extension-blind (`machines::store` tests) |
-| L-PUTIA-06 | Setup backup | `"app": "putiacnc-setup"`, `*.putiabackup` | `"patiocnc-setup"` | `src/backup.rs` `Manifest::parse`; `gui/src/backup.rs` | `tests/legacy_names.rs` |
-| L-PUTIA-07 | Config folder | `~/.config/putiacnc`, `%APPDATA%\PutiaCNC`, `~/Library/Application Support/PutiaCNC` | imported once, on the first start, into PatioCNC's folder; the old folder is never changed | `src/legacy.rs` `import_config_on_first_start`; `gui/src/main.rs` | `legacy::tests::a_putiacnc_config_folder_is_imported_and_left_untouched` |
+| L-PUTIA-06 | Setup backup | `"app": "putiacnc-setup"`, `*.putiabackup` | `"patiocnc-setup"`; a machine whose file is refused, as one without a safe Z, is left out and named | `src/backup.rs` `Manifest::parse`, `Bundle::from_zip`; `gui/src/backup.rs` | `tests/legacy_names.rs`; `backup::tests::a_refused_machine_is_left_out_and_named` |
+| L-PUTIA-07 | Config folder | `~/.config/putiacnc`, `%APPDATA%\PutiaCNC`, `~/Library/Application Support/PutiaCNC` | imported once, on the first start, into PatioCNC's folder; the old folder is never changed. An older `machines/index.json` gets the current version. `machines.json`, and a machine without a safe Z or a post reference, are left out and named | `src/legacy.rs` `import_config_on_first_start`; `gui/src/main.rs` | `legacy::tests::a_putiacnc_config_folder_is_imported_and_left_untouched` |
 
 Not translated: the old binaries (`putiacnc`, `putia-gcode`, `putia-i18n`), the `PUTIACNC_*` and `PUTIA_*` environment
 variables, the old desktop id and the old MIME type (PatioCNC lists it in its `.desktop` file without defining it).
@@ -51,7 +53,6 @@ the design as drawn.
 
 Pinned as they are, to decide in later slices (each a `// characterization:` comment in its test):
 
-- **Machine index versions** (M06, G11). `Store::load` reads a `v: 1` index; a backup holding it is refused on restore.
 - **Settings presets** (G9). One invalid operation preset makes the whole `settings.json` unreadable: it is kept aside and every
   setting falls back to its default.
 - **A `null` operation type** (G13) gets the generic malformed-file message, not "Operation n has no type".

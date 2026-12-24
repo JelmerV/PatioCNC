@@ -1,6 +1,6 @@
 # LightBurn-style layers, unified nested groups and canvas interaction
 
-Approved design direction (maintainer decisions G1–G8 recorded 2026-12-18, G9–G14 on 2026-12-22, [G15–G22](groups-and-layers-decisions.md) on 2026-12-23). The sprint is [authorized](#before-the-sprint-starts) on `sprint/groups-and-layers` (22 December 2026); task PRs show execution state.
+Approved design direction (maintainer decisions G1–G8 recorded 2026-12-18, G9–G14 on 2026-12-22, [G15–G22](groups-and-layers-decisions.md) on 2026-12-23, G23 on 2026-12-24). The sprint is [authorized](#before-the-sprint-starts) on `sprint/groups-and-layers` (22 December 2026); task PRs show execution state.
 
 PatioCNC currently splits geometry grouping across three overlapping mechanisms — single-layer User Groups (`LoopData.ug`), multi-layer linked Parts (`PartDef`/`PartInstance`), and ungrouped vector import buckets (`ShapeGroup` in the *Imported* sidebar section) — while the Objects list nests shapes inside layer folders. That forces cross-layer grouping through a modal that moves shapes onto one layer, prevents adding loose shapes into a Part, blocks picking a Part surrounded by a loose closed outline, and leaves imported vectors in a separate sidebar bucket. In addition, top warning panels mount and unmount during edits, resizing the canvas vertically.
 
@@ -205,11 +205,14 @@ Evidence:    <to be filled on completion>
 
 Implement unified nested-group commands, independent `Ctrl+D` vs. linked duplicate, unlinked group resizing, reparenting, `fit_to_stock`, recursive picking/boxing, layer-wide selection across nested groups, and vector import as a named cross-layer group.
 
-It lands as three PRs:
+It lands as four PRs:
 
 - **GL4a-1:** features and generated sets in groups (G13), and old groups that hold a whole one convert.
 - **GL4a-2:** the group commands, duplicates, resizing, `fit_to_stock` and arrays of groups: `commands::groups`, with the reasons in `why::groups` for GL5.
+- **GL4a-1b:** turned inlays stay linked (G15), commands make no inlay that is refused (G16), blocked actions say why (G17), and `inspect` lists nested groups.
 - **GL4a-3:** the group mark ([G19](groups-and-layers-decisions.md)), recursive box selection, `select_layer`, operation assignment and imports as one group.
+
+`commands::groups::import` makes the group; the window starts using it in GL4b, together with the tools and the import offers that make a grouped import usable. Until then it calls `generate::place_import` as before.
 
 ```text
 Target:      sprint/groups-and-layers
@@ -227,6 +230,8 @@ Evidence:    <to be filled on completion>
 
 Let the shape tools and the import offers work on unlinked groups in place, through one adapter in core.
 
+GL4b also switches the window's imports (file, drop, paste, trace) to `commands::groups::import` and removes `generate::place_import`: only then can the tools and offers use a grouped import. The messages that name the import's shape group (`NoteUntil`) then follow the new group. Test an import while the Part editor is open: the group it makes must still be there after Done.
+
 ```text
 Target:      sprint/groups-and-layers
 Base:        <origin/sprint/groups-and-layers SHA>
@@ -234,7 +239,7 @@ Scope:       One core adapter that lifts the shapes of unlinked groups to world 
 Owns:        a new module beside src/parts.rs, src/tools/, src/commands/tools.rs, src/commands/trim.rs, src/commands/linked.rs, src/commands/curves.rs, src/commands/fit_joints.rs, src/generators/fit_joints.rs, src/why.rs, gui/src/toolhost.rs, gui/src/app/import.rs; overlap with open PRs: none
 Depends on:  GL4a
 Plan:        docs/plans/groups-and-layers.md#gl4b-design-tools-on-grouped-shapes
-Acceptance:  For every shape tool: the result on a grouped shape equals the result on the same loose shape (rotated, mirrored and nested groups within the 0.001 mm grid, unrotated ones exact) and stays in the group; untouched members bit-identical; mixed group + loose and cross-group selections land in the common parent; linked group refused with its reason; native curves stay native where the tool keeps them; one undo step; Clean up and Fit joints offers work right after an import; golden drift: none
+Acceptance:  For every shape tool: the result on a grouped shape equals the result on the same loose shape (rotated, mirrored and nested groups within the 0.001 mm grid, unrotated ones exact) and stays in the group; untouched members bit-identical; mixed group + loose and cross-group selections land in the common parent; linked group refused with its reason; native curves stay native where the tool keeps them; one undo step; the window imports a drawing as one group, also in the open Part editor; Clean up and Fit joints offers work right after an import; golden drift: none
 Verify:      shared contract
 Evidence:    <to be filled on completion>
 ```
@@ -242,6 +247,8 @@ Evidence:    <to be filled on completion>
 ### GL5: Unified Group UI, recursive group editor and import bucket removal
 
 Wire the unified Group shortcuts and actions in the GUI, upgrade the Part editor into a recursive breadcrumb stack, enable resize handles for unlinked groups, and delete `groupask.rs` plus vector/text cards from `imports.rs`.
+
+Move to layer (GL4a-3) changes a shape of a group in every linked copy, and moves nothing when the selection has a whole group, or something locked or hidden, in it. The window says neither yet: the menu is only off. GL5 says both in the message bar ([G17](groups-and-layers-decisions.md)).
 
 ```text
 Target:      sprint/groups-and-layers

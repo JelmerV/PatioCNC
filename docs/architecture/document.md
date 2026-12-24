@@ -7,9 +7,8 @@
 - The project carries a copy of its machine (`ProjectData.machine`): the post it names (`"builtin:<name>"` or `"local"`), the post's
   property values, the tool rack and, for a post of its own, the post's files with their hash. So a project writes the same G-code on
   any computer and generating reads no file.
-- Translate supported names once at [import](../legacy.md). Older machine settings retain their schema restrictions. A pre-0.8 project opens (its drawing, tools and operations),
-  but its machine copy names no post reference, so it cannot export until its machine is chosen again (`machines::old_machine_note`);
-  the machine list of those versions (`machines.json`) is not read. Another migration handles the project-wide air-cut switch, which
+- Translate supported names once at [import](../legacy.md). Machine files of older versions are refused, never filled in (decision G23). A pre-0.8 project opens (its drawing, tools and operations),
+  but its machine copy names no post reference, so it cannot export until its machine is chosen again (`machines::old_machine_note`). Another migration handles the project-wide air-cut switch, which
   goes onto each operation (dropping it would cut what was meant as an air cut).
 - Lengths are millimetres; feeds are mm/min. Loop points are integers in 1/1000 mm.
 - `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text, imports, linked features and generated sets), `layers`, `arrays` (live grid
@@ -62,6 +61,11 @@
   exists.
 - **Groups of PutiaCNC projects** become groups on opening, by the same code as the command ([L-PROJ-05](../legacy.md)). The model has no
   other kind of user group.
+- **The mark `PartDef::whole`** is set on groups made with the Group command and on PutiaCNC groups, and stays through every group
+  command, the Part editor and copies. Make Part and imports do not set it. Only `pick::whole_group` reads it: a click on a shape of
+  a marked group is meant for the whole group in Operations too. It is not written when it is not set.
+- **A layer** is selected with `objects::select_layer`: loose shapes and the shapes of groups at any depth, each by its own id. An id
+  of a group's shape stands for that shape in every copy, so an operation or another layer given to it reaches all of them.
 - A `LoopData` is either a legacy shape (its points `pts` and drawn-shape hints are its geometry) or a native one (CV2a): its contour (`model::native`) is authoritative and its `pts` are derived from it at 0.005 mm, never saved. An edit that changes the points, the closure or a drawn-shape hint without knowing the contour makes it a legacy shape: `LoopData::native` then answers `None` and a save writes the points (`shapes::make_polygon` drops the contour explicitly). Move, rotate, mirror, scale, array copies and Part placement keep it native (`LoopData::transform_native`; a non-uniform scale turns arcs into cubics, and `ce` becomes the earlier bound times the map's largest stretch plus the new error). Files carry native geometry in within a budget of derived points per load (`native::with_point_budget`); `commands::curves` adds and edits it (add a contour, replace one as one undo step or as a continuous drag, reverse, convert to polyline). An edit that would take the project's native points past `MAX_LOAD_POINTS` is refused (`EditError::TooManyCurvePoints`), so every saved file opens again. An edit that turns a native shape into a polyline is made, and `Document::take_follow_note` names it, saying that Undo brings the curves back (the CVD4 amendment); converting on purpose gives no note.
 - Each `LoopData` has `ops: Vec<OperationId>`: operation IDs referencing the same editable geometry. The scalar JSON `op` number is accepted (0 = none); shared geometry uses an array. Membership edits affect only the chosen operation. Split exports intersect memberships before generation, so a shared outline cannot leak another operation into a file.
 - `LoopData::grp` names the text, import, linked feature or generated set a shape belongs to. A placed text and a linked feature are
@@ -86,7 +90,11 @@
   the feature makes, point for point. The Part editor shows a Part on the stock but
   stores feature settings in the Part's own coordinates; a result that comes out elsewhere there (a pattern in a turned Part can) is
   named in the follow note. Break into shapes (`parts::breaking`) keeps the outlines that are cut:
-  a feature the drawing does not make just so loses its link and is named in the follow note; an inlay refuses the command instead.
+  a feature the drawing does not make just so loses its link and is named in the follow note. An inlay stays linked at any angle:
+  when its Part is turned or mirrored, the plug beside the pocket gets the optional `turn_deg`, the directions its settings count in
+  (`linked::placed`), and its outlines keep the rounding, and after half a turn the order, they had there. The key is written only
+  for such a plug and does not raise
+  the file version.
   Its last step, and that of Make unique, is `linked::keep_outlines`: it compares what is cut before with what is cut after the
   refresh that follows, and unlinks a feature or does nothing, with the reason, when that differs. A result changes
   only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone.

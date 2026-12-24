@@ -116,6 +116,11 @@ pub fn group_shape(d: &ProjectData, sel: &Selection) -> Reason {
     of.any(|p| !whole.contains(&p.id)).then_some(GROUP_SHAPE)
 }
 
+/// Copies of the selection in a grid: with every Part whole, and in a live array of more than one copy (`live`) without an inlay.
+pub fn array(d: &ProjectData, sel: &Selection, live: bool) -> Reason {
+    group_shape(d, sel).or_else(|| live.then(|| groups::repeated_inlay(d, sel)).flatten())
+}
+
 /// The selection holds a placed Part or a shape of one: what changes the outlines of the selected shapes changes only loose ones, and
 /// would leave those behind.
 pub fn in_part(d: &ProjectData, sel: &Selection) -> Reason {

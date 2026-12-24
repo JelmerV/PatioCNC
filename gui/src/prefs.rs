@@ -48,7 +48,7 @@ pub struct Settings {
     pub desktop_fonts: Option<bool>,
     /// Usage recording is off (Preferences, Privacy): it is on unless the person turned it off (`docs/plans/usage.md`).
     pub usage_off: bool,
-    /// The setup assistant was finished or skipped (absent in settings saved by older versions).
+    /// The setup assistant was finished or skipped.
     pub setup_done: Option<bool>,
     pub window: Option<Win>,
     pub show_left: Option<bool>,
@@ -93,7 +93,6 @@ pub struct Settings {
     pub dir_gcode: Option<String>,
     /// Imported SVG and DXF drawings keep their lines, arcs and curves as curve shapes (Preferences, Import). Absent means
     /// on, the default since the native curves sprint (CV4b); `false` is the person's choice to import polylines as before.
-    /// No build before CV4b wrote this key, so an older settings file reads as on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import_curves: Option<bool>,
     /// The folder machine files (`.patiomachine`) were last exported to or imported from.
@@ -115,11 +114,6 @@ pub const MAX_RECENT: usize = 10;
 
 fn path() -> Option<PathBuf> {
     crate::toolmgr::config_dir().map(|d| d.join("settings.json"))
-}
-
-/// True when a settings file exists, i.e. the app has run before.
-pub fn exists() -> bool {
-    path().is_some_and(|p| p.is_file())
 }
 
 /// The stored settings, or the defaults when there are none. A settings file that cannot be read is set aside, never overwritten
@@ -226,7 +220,7 @@ mod tests {
 
     #[test]
     fn curve_keeping_import_is_on_unless_turned_off() {
-        // a settings file from before CV4b has no key: curves are kept, and saving writes no key for it
+        // without the key curves are kept, and saving writes no key for it
         let s: Settings = serde_json::from_str(r#"{"update_check": true}"#).unwrap();
         assert_eq!(s.import_curves, None);
         assert!(keep_curves(&s) && import_options(&s).keep_curves);

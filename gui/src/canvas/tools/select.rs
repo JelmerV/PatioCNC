@@ -17,8 +17,6 @@ use crate::canvas::snap::resolve_translation;
 use eframe::egui;
 use patiocnc_core::commands::modify::TurnStart;
 use patiocnc_core::i18n::tr;
-use patiocnc_core::ids::ObjectId;
-use patiocnc_core::shapes;
 
 pub(super) const HOOKS: Hooks = Hooks {
     event,
@@ -360,28 +358,10 @@ fn select_box(app: &mut App, f: &ToolFrame) {
         if !shift {
             app.doc.sel_mut().clear();
         }
-        let d = app.doc.data();
-        let boxed: Vec<ObjectId> = d
-            .loops
-            .iter()
-            .filter(|l| {
-                (if end[0] < start[0] {
-                    shapes::touches_box(l, r)
-                } else {
-                    shapes::inside_box(l, r)
-                }) && !d.shape_hidden(l)
-                    && !d.shape_locked(l)
-            })
-            .map(|l| l.id)
-            .collect();
+        // loose shapes, and placed Parts: whole instances, or in Operations their features
+        let boxed =
+            patiocnc_core::pick::in_box(app.doc.data(), r, end[0] < start[0], policy.features);
         app.doc.sel_mut().extend(boxed);
-        // placed Parts: whole instances, or in Operations their features
-        let insts = if policy.features {
-            patiocnc_core::parts::features_in_box(app.doc.data(), r, end[0] < start[0])
-        } else {
-            patiocnc_core::parts::instances_in_box(app.doc.data(), r, end[0] < start[0])
-        };
-        app.doc.sel_mut().extend(insts);
         app.expand_text_selection();
     }
     app.canvas.drag = Drag::None;

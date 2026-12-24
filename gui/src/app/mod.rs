@@ -4,6 +4,7 @@ use patiocnc_core::ids::ObjectId;
 use patiocnc_core::shapes;
 use patiocnc_core::{Output, ProjectData, Units};
 pub mod actions;
+pub mod blocked;
 mod curve_edit;
 pub mod doc_memos;
 pub use doc_memos::DocMemos;

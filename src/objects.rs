@@ -8,7 +8,7 @@ use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::{Layer, LoopData, Operation, ProjectData};
 use crate::opkind::OpKind;
 use crate::selection::Selection;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Synthetic layer id used to track collapse state for the Mixed-layers bucket (legacy/hand-edited cross-layer groups).
@@ -842,25 +842,33 @@ pub fn layer_accepts_objects(d: &ProjectData, target: LayerId) -> bool {
         .map_or(target == LayerId::FIRST, |l| !l.locked && !l.hidden)
 }
 
-/// Resolves all source objects of a whole-unit layer move. Hidden geometry and locked objects,
-/// layers and imports cannot be moved. Part instances cannot be assigned a drawing layer.
+/// Resolves all source objects of a whole-unit layer move: loose shapes, and shapes of groups by their own ids, which then move in
+/// every copy of the group. Hidden geometry and locked objects, layers and imports cannot be moved. A placed group as a whole has no
+/// layer to change.
 pub fn layer_move_sources(d: &ProjectData, shapes: &[ObjectId]) -> Option<HashSet<ObjectId>> {
     if shapes.is_empty() {
         return None;
     }
-    let unit: HashSet<ObjectId> = crate::selection::unit_of(d, shapes).into_iter().collect();
-    let locked_imports: HashSet<_> = d.groups.iter().filter(|g| g.locked).map(|g| g.id).collect();
+    let asked: Selection = shapes.iter().copied().collect();
+    let mut unit = Selection::new();
+    let places =
+        std::iter::once((None, &d.loops)).chain(d.parts.iter().map(|p| (Some(p.id), &p.loops)));
+    for (scope, loops) in places {
+        if loops.iter().any(|l| asked.contains(&l.id)) {
+            unit.extend(crate::why::groups::whole(d, scope, &asked));
+        }
+    }
+    let all = d.loops.iter().chain(d.parts.iter().flat_map(|p| &p.loops));
     let mut found = 0;
-    for l in d.loops.iter().filter(|l| unit.contains(&l.id)) {
-        if d.shape_locked(l)
-            || d.shape_hidden(l)
-            || l.grp.is_some_and(|g| locked_imports.contains(&g))
-        {
+    for l in all.filter(|l| unit.contains(&l.id)) {
+        if d.shape_hidden(l) {
             return None;
         }
         found += 1;
     }
-    (found == unit.len()).then_some(unit)
+    let movable =
+        found == unit.len() && asked.is_subset(&unit) && !crate::locks::selection(d, &unit);
+    movable.then(|| unit.into_iter().collect())
 }
 
 /// Validates the sources and destination of a whole-unit layer move.
@@ -882,7 +890,8 @@ pub fn move_to_layer(d: &mut ProjectData, shapes: &[ObjectId], layer_id: LayerId
     };
     let lay = (layer_id != LayerId::FIRST).then_some(layer_id);
     let mut changed = false;
-    for l in &mut d.loops {
+    let inside = d.parts.iter_mut().flat_map(|p| &mut p.loops);
+    for l in d.loops.iter_mut().chain(inside) {
         if unit.contains(&l.id) && l.lay != lay {
             l.lay = lay;
             changed = true;
@@ -939,21 +948,29 @@ pub fn assignment_changes(
         .collect()
 }
 
-/// Selects all visible objects on `layer_id`, expanding to whole selection units and skipping hidden units.
+/// Everything visible on layer `layer_id`: the loose shapes, a text or linked feature as a whole, and the shapes of placed groups at
+/// any depth, each by its own id. That id stands for the shape in every copy of the group: what is done with it, as an operation or
+/// another layer, is done in all of them. A shape that no visible copy shows is left out.
 pub fn select_layer(d: &ProjectData, layer_id: LayerId) -> Selection {
-    let mut out = BTreeSet::new();
-    for row in rows(d) {
-        if row.part.is_some() || row.instance || row.hidden || row.layer_hidden {
-            continue;
-        }
-        let on_layer = match &row.layer {
-            LayerRef::Single(id) => *id == layer_id,
-            LayerRef::Mixed(ids) => ids.contains(&layer_id),
-        };
-        if on_layer {
-            out.extend(row.shapes);
+    if d.layer_hidden(layer_id) {
+        return Selection::new();
+    }
+    let on_layer = |l: &&LoopData| !l.hide && d.layer_of(l) == layer_id;
+    let units = crate::selection::Units::new(d);
+    let mut out = Selection::new();
+    for l in d.loops.iter().filter(on_layer) {
+        if !out.contains(&l.id) {
+            out.extend(units.resolve(&[l.id]));
         }
     }
+    // a unit can have hidden members
+    let hidden = d.loops.iter().filter(|l| d.shape_hidden(l));
+    for l in hidden {
+        out.remove(&l.id);
+    }
+    let shown = crate::nesting::placed_counts(d, |i| !i.hide);
+    let parts = d.parts.iter().filter(|p| shown.contains_key(&p.id));
+    out.extend(parts.flat_map(|p| p.loops.iter().filter(on_layer).map(|l| l.id)));
     out
 }
 

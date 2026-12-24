@@ -230,6 +230,7 @@ impl Making {
             let locked = reasons::own_lock(&own, scope, &sel);
             let new = New {
                 name: self.name(),
+                whole: true,
                 part: self.ids.next(w),
                 placed: self.ids.next(w),
             };

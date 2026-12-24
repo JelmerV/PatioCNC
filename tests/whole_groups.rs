@@ -11,7 +11,7 @@ use patiocnc_core::op_presets::Preset;
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes::Membership;
-use patiocnc_core::{parts, setup, shapes, why};
+use patiocnc_core::{parts, pick, setup, shapes, why};
 
 const OPS: [OpKind; 3] = [OpKind::Outside, OpKind::Pocket, OpKind::VCarve];
 
@@ -220,14 +220,46 @@ fn document_with(d: &ProjectData, sel: &Selection) -> Document {
 
 #[test]
 fn a_box_takes_a_group_unless_all_of_it_is_locked() {
-    let (mut d, _, inst) = grouped();
+    let (mut d, lone, inst) = grouped();
     let all = [-10.0, -10.0, 200.0, 200.0];
     let fixed = lock_layer(&mut d);
     d.parts[0].loops[0].lay = Some(fixed);
-    assert_eq!(parts::instances_in_box(&d, all, false), [inst]);
+    assert_eq!(
+        pick::in_box(&d, all, false, false),
+        Selection::from([lone, inst])
+    );
     d.parts[0].loops[1].lay = Some(fixed);
-    assert!(parts::instances_in_box(&d, all, false).is_empty());
-    assert!(parts::features_in_box(&d, all, false).is_empty());
+    let only = Selection::from([lone]);
+    assert_eq!(pick::in_box(&d, all, false, false), only);
+    assert_eq!(pick::in_box(&d, all, false, true), only);
+}
+
+/// Shapes of a group change layer like loose ones, in one step; with a whole group beside them, or the group locked, nothing does.
+#[test]
+fn a_move_to_a_layer_takes_the_shapes_of_a_group_along_or_nothing() {
+    for (d, lone, top) in [grouped(), nested()] {
+        let inside = d.parts.iter().flat_map(|p| &p.loops).next().unwrap().id;
+        let mut start = d.clone();
+        let other = start.add_layer("Other");
+        let on = |d: &ProjectData| -> Selection {
+            let all = d.loops.iter().chain(d.parts.iter().flat_map(|p| &p.loops));
+            all.filter(|l| d.layer_of(l) == other)
+                .map(|l| l.id)
+                .collect()
+        };
+        let mut doc = document(start.clone());
+        commands::project::move_to_layer(&mut doc, &[lone, inside], other).unwrap();
+        assert_eq!(on(doc.data()), Selection::from([lone, inside]));
+        assert_eq!(doc.history().undo_len(), 1);
+        for (ids, locked) in [(vec![lone, top], false), (vec![lone, inside], true)] {
+            let mut start = start.clone();
+            start.instances[0].lock = locked;
+            let mut doc = document(start);
+            let before = doc.data().clone();
+            commands::project::move_to_layer(&mut doc, &ids, other).unwrap();
+            assert_eq!(doc.data(), &before, "{ids:?}");
+        }
+    }
 }
 
 fn cut_by(d: &ProjectData, op: OperationId) -> usize {

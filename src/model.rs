@@ -432,6 +432,10 @@ pub struct PartDef {
     /// is an original of a live array.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<PartInstance>,
+    /// Made with *Group*, or a group of a PutiaCNC project: a click on one of its shapes selects the whole group in Operations too
+    /// (`pick::whole_group`). It changes nothing else. A Part made with *Make Part* and an imported drawing do not have it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub whole: bool,
 }
 
 /// A manual holding tab on a shape of a `PartDef`: a local position, so it turns and mirrors with every instance exactly (a bounding

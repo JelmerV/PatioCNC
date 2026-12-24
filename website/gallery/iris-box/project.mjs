@@ -23,7 +23,7 @@ export function project(box, part) {
     app: 'patio-cnc', v: 5, name: `Iris box: ${part.name}`,
     data: {
       stock: { w: part.w, h: part.h, t: part.t, mat: part.wood === 'dark' ? 'darkwood' : 'wood', zr: 'll', zm: 'top', zh: 0 },
-      job: { safe: 5, air: false },
+      job: { safe: 5 },
       ops, tools: Object.keys(TOOLS).filter(k => used.has(k)).map(k => TOOLS[k]), loops, groups: [], gcode: '', notes: notes(box, part),
       act: 1, oid: ops.length, sid: loops.length, layers: part.cuts.map((c, i) => ({ id: i + 1, name: c.name })),
     },

@@ -134,18 +134,31 @@ const MAX_SIMPLIFY_POINTS: usize = 60_000;
 /// Flute paths that would take more points than this in all are not drawn before their toolpath.
 const MAX_FLUTE_POINTS: usize = 60_000;
 
-fn loose_ends_of(data: &ProjectData, tol: f64) -> Vec<Mark> {
-    patiocnc_core::cleanup::loose_ends(&data.loops, tol)
-        .into_iter()
+fn loose_ends_of(doc: &patiocnc_core::document::Document, tol: f64) -> Vec<Mark> {
+    // of the whole drawing, whatever is selected
+    let none = Selection::new();
+    let ctx = patiocnc_core::tools::ToolContext {
+        selection: &none,
+        ..patiocnc_core::tools::ToolContext::of(doc)
+    };
+    let ends = crate::cleanup::reach(&ctx, |c| {
+        patiocnc_core::cleanup::loose_ends(&c.data.loops, tol)
+    });
+    ends.into_iter()
         .take(MAX_LOOSE_ENDS)
         .map(|(_, _, p, joinable)| (p, joinable))
         .collect()
 }
 
 fn simplify_marks_of(doc: &patiocnc_core::document::Document, tol: f64) -> Vec<Mark> {
-    use patiocnc_core::tools::{clean, ToolContext};
-    let data = doc.data();
-    let scope = clean::simplify_scope(data, &clean::scope(&ToolContext::of(doc)));
+    let ctx = patiocnc_core::tools::ToolContext::of(doc);
+    crate::cleanup::reach(&ctx, |ctx| simplify_marks_in(ctx, tol))
+}
+
+fn simplify_marks_in(ctx: &patiocnc_core::tools::ToolContext, tol: f64) -> Vec<Mark> {
+    use patiocnc_core::tools::clean;
+    let data = ctx.data;
+    let scope = clean::simplify_scope(data, &clean::scope(ctx));
     let total: usize = scope.iter().map(|&i| data.loops[i].pts.len() / 2).sum();
     if total > MAX_SIMPLIFY_POINTS {
         return Vec::new();
@@ -314,7 +327,7 @@ impl App {
             memos
                 .loose_ends_memo
                 .get((doc.edit_ver(), tol.to_bits()), || {
-                    Arc::new(loose_ends_of(doc.data(), tol))
+                    Arc::new(loose_ends_of(doc, tol))
                 }),
         )
     }
@@ -378,11 +391,8 @@ impl App {
                 values: *f,
             },
             || {
-                Arc::new(fit_joints::found(
-                    doc.data(),
-                    doc.selection(),
-                    values.as_ref(),
-                ))
+                let ctx = patiocnc_core::tools::ToolContext::of(doc);
+                Arc::new(fit_joints::found_at(&ctx, values.as_ref()))
             },
         ))
     }

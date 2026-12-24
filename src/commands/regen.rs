@@ -10,6 +10,7 @@
 //! stale or cancelled plan changes nothing.
 use std::sync::atomic::AtomicBool;
 
+use super::fit_joints::SetAt;
 use super::Outcome;
 use crate::document::edit::{Change, EditError};
 use crate::document::{Changed, Document};
@@ -17,6 +18,8 @@ use crate::generators::{
     follow_edit, CoordError, DynGenerator, Limits, Regenerated, Request, REGISTRY,
 };
 use crate::model::ProjectData;
+use crate::parts::lift;
+use crate::tools::ToolContext;
 
 /// What an edit followed by regeneration returns: the edit's own value and what was regenerated, or why nothing changed.
 pub type Followed<R> = Outcome<Result<(R, Regenerated), CoordError>>;
@@ -123,19 +126,26 @@ pub fn selected_box(
     Some((g.id, v))
 }
 
-/// Edit box: the box of group `key` made again with the Box form's `values`, which it keeps from then on; one undo step.
+/// [`selected_box`] with the box also in a group.
+pub fn selected_box_at(ctx: &ToolContext) -> Option<(SetAt, crate::settings::Values)> {
+    super::fit_joints::set_at(ctx, selected_box)
+}
+
+/// Edit box: the box `at` made again with the Box form's `values`, which it keeps from then on; one undo step.
 /// Its plates stay where they are (each one found where it stands now); a plate changed by hand leaves the box. Returns the
 /// note: what could not be made again, or why nothing changed.
 pub fn edit_box(
     doc: &mut Document,
-    key: i64,
+    at: impl Into<SetAt>,
     values: &crate::settings::Values,
 ) -> Result<Outcome<Option<String>>, EditError> {
+    let SetAt { scope, key } = at.into();
     let request = Request {
-        key: crate::generators::InstanceKey::drawing(
-            crate::generators::boxes::BOXES.descriptor().id,
+        key: crate::generators::InstanceKey {
+            generator: crate::generators::boxes::BOXES.descriptor().id,
+            scope,
             key,
-        ),
+        },
         params: Some(values.clone()),
     };
     let o = regenerate(doc, Some(crate::i18n::tr("Edit box")), &[request])?;
@@ -173,13 +183,18 @@ pub fn build_relief(
     p: &crate::reliefshapes::Params,
 ) -> Result<Outcome<Result<(), String>>, EditError> {
     let d = doc.data();
-    if let Some(why) = crate::why::in_part(d, sel) {
-        return Ok(Outcome {
-            value: Err(crate::i18n::tr(why).to_string()),
-            changed: Changed::default(),
-            revision: doc.edit_ver(),
-        });
-    }
+    let lifted = lift::needs(d, sel).then(|| lift::lift(d, sel));
+    let (d, sel) = match &lifted {
+        Some(Err(why)) => {
+            return Ok(Outcome {
+                value: Err(crate::i18n::tr(why).to_string()),
+                changed: Changed::default(),
+                revision: doc.edit_ver(),
+            })
+        }
+        Some(Ok(l)) => (&l.data, &l.selection),
+        None => (d, sel),
+    };
     let shapes: Vec<&crate::model::LoopData> = crate::ids::positions(d, sel)
         .into_iter()
         .filter_map(|i| d.loops.get(i))
@@ -266,12 +281,14 @@ pub fn plan_relief_rebuild(
 /// (its fingerprint is taken again). One step; nothing when it is up to date.
 pub fn keep_relief_as_built(doc: &mut Document) -> Result<Outcome<()>, EditError> {
     super::run(doc, Some(crate::i18n::tr("Keep relief as built")), |d| {
-        let loops = d.loops.clone();
-        for g in &mut d.groups {
+        use crate::generators::relief::{inputs, sources};
+        let mut groups = d.groups.clone();
+        for g in &mut groups {
             if let Some(crate::model::Generated::ReliefShapes(r)) = &mut g.generated {
-                r.inputs = crate::generators::relief::inputs(&loops, r);
+                r.inputs = inputs(&sources(d, r), r);
             }
         }
+        d.groups = groups;
     })
 }
 

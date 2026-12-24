@@ -27,7 +27,7 @@ use crate::settings::{
 use crate::workflow::StepOf;
 
 pub use crate::generators::fit_joints::Lost;
-pub use found::{found, kind_name, Found, Len, Mark, Row, State};
+pub use found::{found, found_at, kind_name, Found, Len, Mark, Row, State};
 
 pub const ID: ToolId = ToolId("fit_joints");
 

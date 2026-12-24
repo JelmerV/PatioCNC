@@ -1,7 +1,7 @@
 //! What stays together in a group (G13): a linked feature with all its sources, and a generated set (a box, fitted joints, a text) as
 //! a whole. A command that would take part of one into a group is refused with the reason here.
 use crate::i18n::n_;
-use crate::model::{Generated, ProjectData};
+use crate::model::ProjectData;
 use crate::opkind::OpKind;
 use crate::selection::Selection;
 use crate::shapes::linked;
@@ -40,13 +40,6 @@ pub(crate) fn split(d: &ProjectData, sel: &Selection) -> Option<&'static str> {
         }
     }
     for g in &d.groups {
-        if let Some(Generated::ReliefShapes(r)) = &g.generated {
-            if r.sources.iter().any(|s| sel.contains(&s.shape)) {
-                return Some(n_(
-                    "A relief is made from one of these shapes: it would no longer follow the shape in a group.",
-                ));
-            }
-        }
         let Some([inside, outside]) = sets.get(&g.id) else {
             continue;
         };

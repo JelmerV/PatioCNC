@@ -566,8 +566,8 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
     let staying = d.instances.iter().filter(|i| !gone_inst.contains(&i.id));
     let used_parts = crate::nesting::reachable_from(d, staying.map(|i| i.part));
     // a Part whose last instance goes takes its shapes along
-    let mut unflip = gone.clone();
-    unflip.extend(
+    let mut with_parts = gone.clone();
+    with_parts.extend(
         d.parts
             .iter()
             .filter(|p| !used_parts.contains(&p.id))
@@ -577,7 +577,7 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
         if let Some(v) = o.p.tab_pts.as_mut() {
             v.retain(|t| !gone.contains(&t.s));
         }
-        crate::flute::dropped(std::slice::from_mut(o), &unflip);
+        crate::flute::dropped(std::slice::from_mut(o), &with_parts);
     }));
     out.extend(
         d.instances
@@ -636,7 +636,7 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
                 let mut v = g.clone();
                 if v.generated
                     .as_ref()
-                    .is_some_and(|r| r.shapes().iter().any(|id| gone.contains(id)))
+                    .is_some_and(|r| r.shapes().iter().any(|id| with_parts.contains(id)))
                 {
                     // a relief's recipe is all its group is (it has no shapes): the group goes with it
                     if matches!(v.generated, Some(crate::model::Generated::ReliefShapes(_))) {

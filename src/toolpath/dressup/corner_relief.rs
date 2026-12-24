@@ -231,46 +231,70 @@ pub(in crate::toolpath) struct Relief {
     pub(in crate::toolpath) fin: Arc<Finishing>,
 }
 
-/// The closed contours of the finishing pass, and the reliefs it cuts: worked out once, for the first path that asks.
+/// The closed contours of the finishing pass, of the depth passes that leave stock for it (`rough`) and of those that cut a narrow place to
+/// size themselves (`narrow`), and the reliefs the finishing pass cuts: worked out once, for the first path that asks.
 #[derive(Debug, Default)]
 pub(in crate::toolpath) struct Finishing {
     contours: Vec<Vec<[f64; 2]>>,
+    rough: Vec<Vec<[f64; 2]>>,
+    narrow: Vec<Vec<[f64; 2]>>,
     cuts: OnceLock<Vec<Finished>>,
 }
 
-/// A relief the finishing pass cuts: its corner, the vertex it starts from and where it ends.
+/// A relief the finishing pass cuts: its corner, the vertex it starts from, where it ends, and the one vertex of the depth passes it is
+/// opened from (none when no vertex reaches it).
 #[derive(Debug)]
 struct Finished {
     c: DesignCorner,
     from: [f64; 2],
     end: [f64; 2],
+    open: Option<[f64; 2]>,
 }
 
 impl Finishing {
-    pub(in crate::toolpath) fn new<'a>(contours: impl IntoIterator<Item = &'a Path>) -> Self {
+    pub(in crate::toolpath) fn new(contours: &[&Path], rough: &[&Path], narrow: &[&Path]) -> Self {
+        let mm = |paths: &[&Path]| {
+            let paths = paths.iter().filter(|p| !p.is_empty());
+            paths.map(|p| path_f(p, false, true)).collect()
+        };
         Self {
-            contours: contours
-                .into_iter()
-                .filter(|p| !p.is_empty())
-                .map(|p| path_f(p, false, true))
-                .collect(),
+            contours: mm(contours),
+            rough: mm(rough),
+            narrow: mm(narrow),
             cuts: OnceLock::new(),
         }
     }
 
-    fn cuts(&self, corners: &[DesignCorner], r: f64, style: CornerRelief) -> &[Finished] {
+    fn cuts(&self, corners: &[DesignCorner], relief: &Relief, style: CornerRelief) -> &[Finished] {
         self.cuts.get_or_init(|| {
             (self.contours.iter())
                 .flat_map(|pts| {
-                    let cut = to_size(pts, corners, r, style).into_iter();
+                    let cut = to_size(pts, corners, relief.r, style).into_iter();
                     cut.map(|(i, c, end)| Finished {
                         c,
                         from: pts[i],
                         end,
+                        open: self.opened_from(&c, pts[i], relief),
                     })
                 })
                 .collect()
         })
+    }
+
+    /// The vertex of the depth passes from which the relief of corner `c` that starts at `from` is opened: the one of the same corner, else
+    /// the nearest. Beside a short wall they have no such vertex, or have one for two corners.
+    fn opened_from(&self, c: &DesignCorner, from: [f64; 2], relief: &Relief) -> Option<[f64; 2]> {
+        let all = || self.rough.iter().flatten().copied();
+        let own = nearest(all(), c, relief.r + relief.leave).map(|(_, v)| v);
+        if let Some(v) = own.filter(|v| self.clear(*v, from)) {
+            return Some(v);
+        }
+        let mut near: Vec<(f64, [f64; 2])> = all()
+            .map(|v| ((v[0] - from[0]).hypot(v[1] - from[1]), v))
+            .filter(|(d, _)| *d <= relief.r + 3.0 * relief.leave)
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        (near.into_iter().take(8).map(|(_, v)| v)).find(|v| self.clear(*v, from))
     }
 
     /// Whether the straight line from `v` to the point `from` of a contour crosses none of the contours: the cutter stays clear of the walls.
@@ -282,7 +306,8 @@ impl Finishing {
         let side = |a: [f64; 2], b: [f64; 2], p: [f64; 2]| {
             (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
         };
-        !self.contours.iter().flat_map(|c| c.windows(2)).any(|w| {
+        let walls = self.contours.iter().chain(&self.narrow);
+        !walls.flat_map(|c| c.windows(2)).any(|w| {
             let apart = (0..2).any(|a| {
                 w[0][a].max(w[1][a]) < v[a].min(to[a]) || w[0][a].min(w[1][a]) > v[a].max(to[a])
             });
@@ -323,18 +348,25 @@ fn vertex(c: &DesignCorner, far: f64) -> [f64; 2] {
 /// is a straight line.
 pub(in crate::toolpath) type Way = [[f64; 2]; 2];
 
-/// The way into the relief `f` for a path with the vertex `v` that leaves `leave` mm on the walls. A T-bone goes to the finishing pass's
-/// vertex first and then along its line: anywhere else the notch would be larger than asked. A dogbone stays the stock to leave short of
-/// where the finishing pass ends, and goes straight there from a vertex in the middle of the corner.
+/// The way into the relief `f` for a path with the vertex `v` that leaves `leave` mm on the walls: never past the finishing pass's vertex
+/// but along its own relief, so that it cuts nothing the finishing pass does not. A T-bone goes to that vertex first and then all the way.
+/// A dogbone stays the stock to leave short of where the finishing pass ends, straight from a vertex in the middle of the corner.
 fn way(f: &Finished, v: [f64; 2], leave: f64, style: CornerRelief) -> Way {
     if style == CornerRelief::TBone {
         return [f.from, f.end];
     }
     let u = f.c.u;
     let end = [0, 1].map(|k| f.end[k] + u[k] * leave);
-    let short = (f.from[0] - end[0]) * u[0] + (f.from[1] - end[1]) * u[1] <= 0.0;
-    let aside = ((v[0] - end[0]) * u[1] - (v[1] - end[1]) * u[0]).abs() > 0.02;
-    [if aside && !short { f.from } else { end }, end]
+    // how far along the middle line of the corner, and beside it
+    let out = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]) * u[0] + (a[1] - b[1]) * u[1];
+    let aside = ((v[0] - end[0]) * u[1] - (v[1] - end[1]) * u[0]).abs();
+    if aside <= 0.02 && out(v, end) >= 0.0 {
+        [end; 2]
+    } else if out(f.from, end) > 0.0 {
+        [f.from, end]
+    } else {
+        [f.from; 2]
+    }
 }
 
 /// Cuts a relief at height `z` (machine), out from `from` and back.
@@ -419,23 +451,6 @@ fn to_size(
     out
 }
 
-/// The vertex of the path `pts`, which leaves `relief.leave` mm on the walls, that the relief `f` of the finishing pass is opened from: the
-/// one of the same corner, else the nearest. Beside a short wall the path has no such vertex, or has one for two corners.
-fn opened_from(pts: &[[f64; 2]], f: &Finished, relief: &Relief) -> Option<usize> {
-    let own = nearest(pts[1..].iter().copied(), &f.c, relief.r + relief.leave)
-        .filter(|(_, v)| relief.fin.clear(*v, f.from));
-    if let Some((k, _)) = own {
-        return Some(k + 1);
-    }
-    let far = |v: &[f64; 2]| (v[0] - f.from[0]).hypot(v[1] - f.from[1]);
-    let mut near: Vec<(f64, usize)> = (pts.iter().enumerate().skip(1))
-        .map(|(i, v)| (far(v), i))
-        .filter(|(d, _)| *d <= relief.r + 3.0 * relief.leave)
-        .collect();
-    near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    (near.into_iter().take(8).map(|(_, i)| i)).find(|i| relief.fin.clear(pts[*i], f.from))
-}
-
 /// Matches `corners` to the vertices of a closed toolpath `pts` (where `pts.last() == pts.first()`), returning a parallel table: after
 /// arriving at `pts[i]` (`i >= 1`), go each way in `out[i]` out and back, as `MoveKind::Relief` moves.
 pub(in crate::toolpath) fn match_reliefs(
@@ -454,8 +469,10 @@ pub(in crate::toolpath) fn match_reliefs(
         }
         return out;
     }
-    for f in relief.fin.cuts(corners, relief.r, style) {
-        let Some(i) = opened_from(pts, f, relief) else {
+    for f in relief.fin.cuts(corners, relief, style) {
+        let Some(v) = f.open else { continue };
+        let here = |q: &[f64; 2]| (q[0] - v[0]).abs().max((q[1] - v[1]).abs()) < 1e-6;
+        let Some(i) = pts[1..].iter().position(here).map(|k| k + 1) else {
             continue;
         };
         let way = way(f, pts[i], relief.leave, style);

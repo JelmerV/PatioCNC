@@ -261,6 +261,67 @@ fn stock_to_leave_does_not_change_the_reliefs() {
     }
 }
 
+/// More stock to leave than the relief is long: the depth passes stay clear of the part beside the corner.
+#[test]
+fn a_relief_with_much_stock_to_leave_stays_out_of_the_part_next_to_it() {
+    let (mut d, _) = blank_6mm(70.0, 75.0, 12.0);
+    let small = (d.tools.iter().position(|t| t.shape == "flat")).unwrap();
+    d.tools[small].dia = 3.0;
+    let mut p = shapes::default_op_params(&d.tools[small].id);
+    p.kind = patiocnc_core::opkind::OpKind::Outside;
+    (p.depth, p.pass_depth, p.ramp) = (6.0, Some(3.0), false);
+    (p.corners, p.w_leave) = (Some("dogbone".into()), Some(2.0));
+    let op = OperationId::from_wire(1);
+    d.ops.push(Operation {
+        name: String::new(),
+        id: op.unwrap(),
+        p,
+    });
+    (d.oid, d.act) = (1, op);
+    let notched = [
+        [15.0, 30.0],
+        [44.11, 30.0],
+        [44.11, 30.22],
+        [45.0, 30.22],
+        [45.0, 65.0],
+        [15.0, 65.0],
+    ];
+    d.loops.push(shapes::new_poly(&notched, true, op).unwrap());
+    d.loops
+        .push(shapes::new_rect([46.57, 4.22], [55.4, 27.39], 0.0, op));
+    let out = generate(&d, Units::Metric).unwrap();
+    for m in out.moves.iter().filter(|m| m.cut && m.to[2] < 0.0) {
+        for i in 0..=20 {
+            let q = [0, 1].map(|a| m.from[a] + (m.to[a] - m.from[a]) * f64::from(i) / 20.0);
+            let near = |v: f64, lo: f64, hi: f64| (lo - v).max(v - hi).max(0.0);
+            let far = near(q[0], 46.57, 55.4).hypot(near(q[1], 4.22, 27.39));
+            assert!(far > 1.47, "{far} mm from the part at {q:?}");
+        }
+    }
+}
+
+/// An island near a corner has paths of its own there: the relief is opened from one of them only.
+#[test]
+fn a_relief_is_opened_once_in_each_pass() {
+    let mut d = pocket_40x20(Some("tbone"), false);
+    d.ops[0].p.kind = patiocnc_core::opkind::OpKind::Inside;
+    d.ops[0].p.w_leave = Some(1.5);
+    let op = OperationId::from_wire(1);
+    d.loops
+        .push(shapes::new_rect([19.2, 19.2], [40.0, 20.8], 0.0, op));
+    let out = generate(&d, Units::Metric).unwrap();
+    // where the T-bones end that go into the long walls
+    for end in [[13.0, 10.0], [47.0, 10.0], [47.0, 30.0], [13.0, 30.0]] {
+        let there = out.moves.iter().filter(|m| {
+            m.cut
+                && (m.to[2] + 2.0).abs() < 1e-6
+                && (m.to[0] - end[0]).hypot(m.to[1] - end[1]) < 0.02
+        });
+        // by the depth pass, and by the finishing pass at the same height
+        assert_eq!(there.count(), 2, "at {end:?}");
+    }
+}
+
 #[test]
 fn inside_profile_with_tabs_cuts_clear_corners_full_depth_and_tabbed_corner_at_tab_height() {
     for style in ["dogbone", "tbone"] {

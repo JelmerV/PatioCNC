@@ -108,6 +108,12 @@ fn a_tab_on_a_core_too_small_to_be_thrown_is_no_warning() {
         d.loops.push(groove);
         assert_eq!(found(&d, Kind::TabCut).len(), 1, "{kind:?}");
     }
+    // a short one that parts a narrow batten
+    let mut d = job(OpKind::Online, [100.0, 9.0, 12.0], end_mill(), 12.0, &[]);
+    d.loops
+        .push(shapes::new_rect([50.0, -0.5], [53.0, 9.5], 0.0, op));
+    d.ops[0].p.tabs = true;
+    assert_eq!(found(&d, Kind::TabCut).len(), 1);
 }
 
 #[test]

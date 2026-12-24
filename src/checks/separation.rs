@@ -395,8 +395,8 @@ fn tabs_cut(d: &ProjectData, out: &Output) -> Vec<Finding> {
         let mut mine: Vec<&Tab> = tabs.iter().filter(|t| t.op == j).collect();
         let r = radius(d, j).unwrap_or(0.0);
         if !mine.is_empty() && d.ops[j].p.kind != OpKind::Outside {
-            // a tab on a core too small to be thrown holds nothing that matters. That is only sure in a small shape: a long thin one can
-            // hold what lies outside it, as a cut that parts the stock in two does
+            // a tab on a core too small to be thrown holds nothing that matters. That is only sure in a small shape on its own: one that is
+            // long, or reaches the edge of the stock or another shape, can hold what lies outside it
             let dia = 2.0 * r;
             let pieces = left_inside(d, j, r).into_iter().flat_map(|(set, _)| set);
             let pieces: Vec<Path> = pieces.filter(|p| !is_chip(p)).collect();
@@ -404,12 +404,30 @@ fn tabs_cut(d: &ProjectData, out: &Output) -> Vec<Finding> {
                 .filter(|l| l.uses_operation(d.ops[j].id) && l.closed())
                 .map(|l| l.path())
                 .collect();
-            let small = |p: &&Path| {
-                let span = |a: usize| {
-                    let v = p.iter().map(|q| q[a]);
-                    v.clone().max().unwrap_or(0) - v.min().unwrap_or(0)
+            let boxed = |p: &Path| {
+                let ends = |a: usize| {
+                    let v = p.iter().map(|q| q[a] as f64 / S);
+                    v.fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)))
                 };
-                span(0).max(span(1)) as f64 <= (2.0 * dia + CHIP) * S
+                let ((x0, x1), (y0, y1)) = (ends(0), ends(1));
+                [x0, y0, x1, y1]
+            };
+            let all: Vec<[f64; 4]> = (d.loops.iter())
+                .filter(|l| !l.ops.is_empty() && l.pts.len() > 3)
+                .map(|l| boxed(&l.path()))
+                .collect();
+            let small = |p: &&Path| {
+                let b = boxed(p);
+                let near = dia + CHIP;
+                let meets = |o: &&[f64; 4]| {
+                    (0..2).all(|a| o[a] < b[a + 2] + near && o[a + 2] > b[a] - near)
+                };
+                (b[2] - b[0]).max(b[3] - b[1]) <= 2.0 * dia + CHIP
+                    && b[0].min(b[1]) > near
+                    && b[2] < d.stock.w - near
+                    && b[3] < d.stock.h - near
+                    // itself
+                    && all.iter().filter(meets).count() < 2
             };
             mine.retain(|t| {
                 let near = |p: &Path| on_outline(p, t.mid, 1.5 * r + 0.1);

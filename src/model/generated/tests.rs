@@ -370,9 +370,8 @@ fn a_reference_to_an_id_two_shapes_share_is_dropped_on_load_not_kept_on_the_firs
     let by_id = |id: i64| d.groups.iter().find(|g| g.id == id);
     assert_eq!(by_id(9).and_then(|g| g.text.as_ref()?.path_src), None);
     assert!(by_id(10).is_none(), "the recipe that named 5 went");
-    // the box's record named 5: without it the group holds nothing but a mark, and goes as an old import group does
-    assert!(by_id(3).is_none());
-    assert!(d.loops.iter().all(|l| l.grp != Some(3)));
+    // the box's record named 5: without it the group is one of ordinary shapes, as an imported drawing is
+    assert_eq!(by_id(3), Some(&group(3, None)));
     assert_eq!(by_id(11), Some(&group(11, Some(relief(6)))), "untouched");
     // in a Part the same, by the Part's own shapes
     let mut d = crate::shapes::blank_project().data;

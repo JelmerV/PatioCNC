@@ -26,7 +26,7 @@ fn walk(mut d: ProjectData, what: &str) {
     check(&doc, "add group");
     let text = save_project(&project_for_save(doc.file(), "x")).unwrap();
     let back = load_project(&text).unwrap();
-    assert_eq!(back.v, 4);
+    assert_eq!(back.v, 5);
     assert!(
         programs(&back.data) == cut,
         "{what}: other program when opened"

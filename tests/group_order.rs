@@ -129,7 +129,7 @@ fn grouping_keeps_the_program_of_every_operation_kind() {
             f.data = g;
             let text = save_project(&project_for_save(&f, "x")).unwrap();
             let back = load_project(&text).unwrap();
-            assert_eq!(back.v, 2, "the key does not raise the format");
+            assert_eq!(back.v, 5);
             assert_eq!(back.data.cut_order, f.data.cut_order);
             assert!(program(&back.data, units).unwrap() == before, "{kind:?}");
         }

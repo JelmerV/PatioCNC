@@ -347,8 +347,7 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
             "file" => {
                 let text = save_project(&project_for_save(doc.file(), "x")).unwrap();
                 let back = load_project(&text).unwrap();
-                let nested = before.parts.iter().any(|p| !p.children.is_empty());
-                assert_eq!(back.v == 4, nested, "{at}: format");
+                assert_eq!(back.v, 5, "{at}: format");
                 assert!(
                     sequence(&back.data) == sequence(&before),
                     "{at}: opened otherwise"

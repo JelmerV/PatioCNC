@@ -1,5 +1,5 @@
 //! Groups inside groups (G11): one placement rule for cutting, drawing, picking and breaking up; what the instances say holds for
-//! everything in them; files are written in format 4 and hostile ones are refused or repaired, never followed for ever.
+//! everything in them; hostile files are refused or repaired, never followed for ever.
 use patiocnc_core::commands::{self, scripted};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;

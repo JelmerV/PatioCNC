@@ -19,6 +19,12 @@ pub(super) fn asked(data: &ProjectData, op: usize, regions: &[Vec<Path>]) -> Vec
     if regions[op].is_empty() {
         return vec![];
     }
+    // a pocket's Corners tool cuts them in its place
+    if kind == "pocket"
+        && tool_of(data, op, ToolRole::Second).is_some_and(|rest| crate::rest::usable(tool, rest))
+    {
+        return vec![];
+    }
     let g = ToolGeo::new(tool);
     let r = match g.shape {
         ShapeKind::Flat | ShapeKind::Bull => g.r,

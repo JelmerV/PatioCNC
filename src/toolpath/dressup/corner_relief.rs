@@ -229,6 +229,8 @@ pub(in crate::toolpath) struct Relief {
     pub(in crate::toolpath) r: f64,
     pub(in crate::toolpath) leave: f64,
     pub(in crate::toolpath) fin: Arc<Finishing>,
+    /// The corners it may open, where the path is made from less than the whole design (a pocket's cleanup): that has corners of its own.
+    pub(in crate::toolpath) only: Option<Arc<Vec<DesignCorner>>>,
 }
 
 /// The closed contours of the finishing pass, of the depth passes that leave stock for it (`rough`) and of those that cut a narrow place to

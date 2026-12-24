@@ -40,6 +40,8 @@ pub use query::{
 };
 
 pub const S: f64 = 1000.0;
+
+pub(crate) use query::seg_dist;
 const OFFSET_ARC_TOLERANCE: f64 = S * 0.01;
 /// The tolerance (mm) of the polylines a design edit makes from a curved shape (native curves CV4a): an offset's round
 /// joins and thinning, and the arcs of a fillet, each get half of what the µm grid leaves of the kernel share of the

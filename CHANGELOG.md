@@ -13,6 +13,11 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   already open.
 - **Windows installer:** PatioCNC now shows its own icon in the Start menu and on the taskbar. If you pinned it before, unpin it and
   pin it again.
+- **Inlay V-bit passes:** *V-bit pass* under *Depth* sets how deep the V-bit of an inlay goes per pass, up to the bit's own pass
+  depth. The end mill's setting is now called *Flat pass*.
+- **Inlays spend less time in the air:** the V-bit cuts one outline to its full depth before the next, takes the nearest corner next,
+  stays down between the rings of a floor it clears, and comes down at rapid to 0.5 mm above the wood. Not cut on a machine yet: do an
+  air cut first.
 
 ## 0.9.1
 
@@ -68,10 +73,7 @@ hole. The pocket and the plug are now cut to the same sloped wall everywhere, an
 - **Floor the end mill cannot reach** (a narrow stroke, round a post) is cleared by the V-bit. This takes longer; a note says a
   thinner end mill is faster.
 - **Holes in a plug** are cleared: by the end mill where it fits, by the V-bit elsewhere.
-- **Pass depth:** the V-bit goes down in passes of its own pass depth instead of steps of at most 0.3 mm, and no faster down than its
-  plunge rate. *V-bit pass* under *Depth* makes its passes shallower for one operation; *Flat pass* is the end mill's.
-- **Less time in the air:** the V-bit cuts one outline to its full depth before the next, goes to the nearest corner next, stays down
-  between the rings of a floor it clears, and comes down at rapid to 0.5 mm above the wood. Not cut on a machine yet.
+- **Pass depth:** the V-bit goes down in passes of its own pass depth, and no faster down than its plunge rate.
 - **Rounded tips:** a V-bit with a tip radius no longer cuts the pocket wider than drawn. Where its round point cannot close a sharp
   corner or a narrow part, a warning gives the place, how far the plug stays up, the gap and the tip radius that would close it.
 - **Projects with an inlay cut differently now.** A glue gap saved in a project is read as room under the plug; under 0.2 mm it gets a

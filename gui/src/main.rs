@@ -192,8 +192,12 @@ fn main() -> eframe::Result<()> {
         "PatioCNC",
         opts,
         Box::new(move |cc| {
-            let mut app = App::with(arg, &scenes);
+            // a real window reads and writes files beside itself; a screenshot scene needs the file named on the command line at once
+            let real = scenes.win.is_none() && !scenes.skip_setup;
+            let (at_once, later) = if real { (None, arg) } else { (arg, None) };
+            let mut app = App::with(at_once, &scenes);
             app.ctx = cc.egui_ctx.clone();
+            app.ui.file_work.inline = !real;
             // settings or tool libraries that could not be read were set aside on the way here: say where they went
             let notes = prefs::take_notes();
             if !notes.is_empty() {
@@ -211,7 +215,7 @@ fn main() -> eframe::Result<()> {
             }
             // first run: no settings file yet (or an assistant that was never finished); PATIOCNC_SKIP_SETUP keeps tests and screenshots clean
             // usage recording: the real window of a release build only, never a screenshot or scene run (`PATIOCNC_WIN`)
-            if scenes.win.is_none() && !scenes.skip_setup {
+            if real {
                 usage::start(toolmgr::config_dir(), !app.ui.prefs.usage_off);
             }
             let first_run = !prefs::exists() || prefs::load().setup_done == Some(false);
@@ -234,6 +238,9 @@ fn main() -> eframe::Result<()> {
                         &[("folder", &path.display())],
                     ),
                 );
+            }
+            if let Some(path) = later {
+                app.open_argument(&path);
             }
             Ok(Box::new(app))
         }),
@@ -407,13 +414,13 @@ impl App {
         if ctx.input(|i| i.viewport().close_requested()) {
             self.remember_workspace(true);
         }
-        if ctx.input(|i| i.viewport().close_requested()) && self.doc.dirty() && !self.ui.quit_ok {
+        if ctx.input(|i| i.viewport().close_requested()) && self.hold_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.ui.pending = Some(app::Action::Quit);
         }
 
         self.housekeeping(ctx);
         self.poll_dialog();
+        self.poll_file_work();
         if self.ui.pending.is_none() && !self.ui.recovery.prompt() {
             // the shortcuts of the action list first, then the keys of the canvas's modes and drags
             // a floating panel over the drawing closes first; a docked inspector waits for the drawing's own Esc
@@ -639,6 +646,7 @@ impl App {
         // draw. Capture that choice before the next frame restores preferences.
         self.sync_prefs(ctx);
         exportui::window(ctx, self);
+        self.file_work_card(ctx);
         editpoints::curve_dialog(ctx, self);
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =

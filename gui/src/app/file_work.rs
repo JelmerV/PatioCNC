@@ -1,0 +1,241 @@
+//! Reading and writing the files a person chooses, on worker threads.
+//!
+//! A file on a network share or drive that does not answer takes many seconds to read or write, or to fail. Everything that opens or
+//! saves such a file goes through [`App::file_work`]: the work runs on a worker, and what it returns is applied on the UI thread when
+//! it is done. The files of the config folder are the app's own and are not covered.
+use super::*;
+use eframe::egui;
+use patiocnc_core::i18n::{tr, tr_f};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// What to do on the UI thread with the result of the work.
+pub type Done = Box<dyn FnOnce(&mut App) + Send>;
+type Work = Box<dyn FnOnce() -> Done + Send>;
+
+/// How long a file may take before the card says what the app is waiting for.
+const PATIENCE: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Access {
+    Read,
+    Write,
+}
+
+struct Task {
+    path: PathBuf,
+    access: Access,
+    started: Instant,
+    job: crate::jobs::Job<Done>,
+}
+
+/// The file work under way.
+pub struct FileWork {
+    /// Do the work at once in the calling thread. The real window turns it off; tests and screenshot scenes read the result on the
+    /// next line.
+    pub inline: bool,
+    running: Vec<Task>,
+    /// Writes to a path another write is still busy with: they run in order, or the older text could land last.
+    waiting: Vec<(PathBuf, Work)>,
+    /// Counts the saves and opens of the project: only the result of the last one of each counts.
+    saves: u64,
+    opens: u64,
+    /// The save of the open project that is not finished yet.
+    saving: Option<u64>,
+    /// The window was closed while a file was being written: quit when it is done.
+    quitting: bool,
+}
+
+impl FileWork {
+    pub fn new() -> Self {
+        FileWork {
+            inline: true,
+            running: Vec::new(),
+            waiting: Vec::new(),
+            saves: 0,
+            opens: 0,
+            saving: None,
+            quitting: false,
+        }
+    }
+
+    /// The project is being saved.
+    pub fn saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
+    fn writing(&self) -> bool {
+        !self.waiting.is_empty() || self.running.iter().any(|t| t.access == Access::Write)
+    }
+
+    pub(super) fn begin_save(&mut self) -> u64 {
+        self.saves += 1;
+        self.saving = Some(self.saves);
+        self.saves
+    }
+
+    /// Whether `ticket` is still the last save of the open project; its end no longer holds anything up.
+    pub(super) fn end_save(&mut self, ticket: u64) -> bool {
+        let last = self.saving == Some(ticket);
+        if last {
+            self.saving = None;
+        }
+        last
+    }
+
+    pub(super) fn begin_open(&mut self) -> u64 {
+        self.opens += 1;
+        self.opens
+    }
+
+    pub(super) fn is_last_open(&self, ticket: u64) -> bool {
+        self.opens == ticket
+    }
+
+    /// The open project makes room for another one: the saves and opens still under way are not about that one.
+    pub(super) fn forget_project(&mut self) {
+        self.opens += 1;
+        self.saving = None;
+    }
+}
+
+impl App {
+    /// Reads or writes `path` with `work` on a worker thread, then runs what it returns with the app. `work` may block.
+    pub fn file_work(
+        &mut self,
+        path: &Path,
+        access: Access,
+        work: impl FnOnce() -> Done + Send + 'static,
+    ) {
+        if self.ui.file_work.inline {
+            work()(self);
+            return;
+        }
+        let busy = |t: &Task| t.access == Access::Write && t.path == path;
+        if access == Access::Write && self.ui.file_work.running.iter().any(busy) {
+            // a newer text for the same file replaces one that has not been started
+            self.ui.file_work.waiting.retain(|(p, _)| p != path);
+            self.ui
+                .file_work
+                .waiting
+                .push((path.to_path_buf(), Box::new(work)));
+            return;
+        }
+        self.start_file_work(path.to_path_buf(), access, Box::new(work));
+    }
+
+    fn start_file_work(&mut self, path: PathBuf, access: Access, work: Work) {
+        self.ui.file_work.running.push(Task {
+            path,
+            access,
+            started: Instant::now(),
+            job: crate::jobs::Job::spawn(&self.ctx, "file-work", work),
+        });
+    }
+
+    /// Called every frame: applies what has been read or written, and starts the writes that waited for it.
+    pub fn poll_file_work(&mut self) {
+        let mut i = 0;
+        while i < self.ui.file_work.running.len() {
+            let done: Done = match self.ui.file_work.running[i].job.poll() {
+                crate::jobs::Poll::Running => {
+                    i += 1;
+                    continue;
+                }
+                crate::jobs::Poll::Ready(done) => done,
+                crate::jobs::Poll::Lost => {
+                    let path = self.ui.file_work.running[i].path.display().to_string();
+                    Box::new(move |a: &mut App| {
+                        a.ui.file_work.forget_project();
+                        a.ui.after_save = None;
+                        a.say(
+                            Level::Error,
+                            tr_f(
+                                "Reading or writing {path} stopped without an answer.",
+                                &[("path", &path)],
+                            ),
+                        );
+                    })
+                }
+            };
+            let task = self.ui.file_work.running.remove(i);
+            done(self);
+            let next = self
+                .ui
+                .file_work
+                .waiting
+                .iter()
+                .position(|(p, _)| task.access == Access::Write && *p == task.path);
+            if let Some(n) = next {
+                let (path, work) = self.ui.file_work.waiting.remove(n);
+                self.start_file_work(path, Access::Write, work);
+            }
+        }
+        if self.ui.file_work.quitting && !self.writing_files() {
+            self.ui.file_work.quitting = false;
+            self.request(Action::Quit);
+        }
+    }
+
+    fn writing_files(&self) -> bool {
+        self.ui.file_work.writing() || self.tp.export.export_job.is_some()
+    }
+
+    /// The window is asked to close: whether it has to stay open for now, because a file is still being written (it closes by itself
+    /// after that) or the project has unsaved changes (it asks). Closing it a second time does not wait for the file.
+    pub fn hold_close(&mut self) -> bool {
+        if self.ui.quit_ok {
+            return false;
+        }
+        if self.writing_files() && !self.ui.file_work.quitting {
+            self.ui.file_work.quitting = true;
+            return true;
+        }
+        if self.doc.dirty() {
+            self.ui.file_work.quitting = false;
+            self.ui.pending = Some(Action::Quit);
+            return true;
+        }
+        false
+    }
+
+    /// Says which file the app is waiting for, once it takes longer than a disk should.
+    pub fn file_work_card(&self, ctx: &egui::Context) {
+        let work = &self.ui.file_work;
+        let Some(task) = work.running.iter().min_by_key(|t| t.started) else {
+            return;
+        };
+        if let Some(rest) = PATIENCE.checked_sub(task.started.elapsed()) {
+            ctx.request_repaint_after(rest);
+            return;
+        }
+        let file = task.path.file_name().unwrap_or(task.path.as_os_str());
+        let file = [("file", &file.to_string_lossy() as &dyn std::fmt::Display)];
+        egui::Window::new("File work")
+            .frame(crate::csd::dialog_frame(ctx))
+            .title_bar(false)
+            .collapsible(false)
+            .movable(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -48.0))
+            .show(ctx, |ui| {
+                ui.set_width(crate::csd::dialog_w(340.0));
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().size(14.0));
+                    ui.strong(match task.access {
+                        Access::Read => tr_f("Opening {file}…", &file),
+                        Access::Write => tr_f("Saving {file}…", &file),
+                    });
+                });
+                ui.add_space(4.0);
+                ui.label(if work.quitting {
+                    tr("PatioCNC closes when the file is written. Close it again to not wait for it.")
+                } else {
+                    tr("The disk or network folder is slow to answer. You can keep working.")
+                });
+            });
+    }
+}
+
+#[cfg(test)]
+mod tests;

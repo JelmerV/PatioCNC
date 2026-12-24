@@ -108,15 +108,12 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
     }
     match choice {
         1 => {
-            if app.doc.path().trim().is_empty() {
-                app.ui.after_save = Some(action);
-                app.ui.pending = None;
-                app.save_as_dialog();
-            } else {
-                app.save();
-                if !app.doc.dirty() {
-                    app.perform(action);
-                }
+            app.ui.after_save = Some(action);
+            app.ui.pending = None;
+            app.save();
+            // nothing was started (another file dialog is open): a later save does not carry on with this
+            if !app.ui.file_work.saving() && app.ui.dlg.is_none() {
+                app.ui.after_save = None;
             }
         }
         2 => app.perform(action),

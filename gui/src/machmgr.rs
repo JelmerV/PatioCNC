@@ -1,6 +1,6 @@
 //! Machine manager: the list of machines (name, rapid rate, time correction, work area) and the
 //! dialog to edit them, like the browser app's "Machines" dialog.
-use crate::app::App;
+use crate::app::{file_work::Access, App};
 use crate::csd::ShowFollowing;
 use crate::toolmgr::{config_dir, rlabel};
 use crate::widgets::Tip;
@@ -271,15 +271,21 @@ impl App {
         let id = self.libs.mach_sel.clone();
         self.save_machines();
         let name = self.libs.machines.resolve(&id).name.clone();
-        let r = self
+        let bytes = self
             .libs
             .mach_store
             .folder_of(&id)
             .ok_or_else(|| tr("The machine has no folder yet.").to_string())
-            .and_then(|dir| machs::export_folder(&dir))
-            .and_then(|bytes| {
+            .and_then(|dir| machs::export_folder(&dir));
+        self.file_work(&p.clone(), Access::Write, move || {
+            let r = bytes.and_then(|bytes| {
                 patiocnc_core::persist::write_atomic(&p, &bytes).map_err(|e| e.to_string())
             });
+            Box::new(move |a: &mut App| a.say_mach_export(&name, r))
+        });
+    }
+
+    fn say_mach_export(&mut self, name: &str, r: Result<(), String>) {
         let ok = r.is_ok();
         self.libs.mach_msg = match r {
             Ok(()) => tr_f("Exported \"{name}\".", &[("name", &name)]),

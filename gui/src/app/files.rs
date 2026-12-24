@@ -1,4 +1,5 @@
 //! Opening, saving and exporting files (importing is in `app/import`).
+use super::file_work::Access;
 use super::*;
 use crate::prefs::StartDir;
 use patiocnc_core::drawing_export::{self, Format};
@@ -22,22 +23,59 @@ fn save_in_place(path: &str) -> bool {
 }
 
 impl App {
+    /// The file named on the command line (a double-clicked project).
+    pub fn open_argument(&mut self, path: &str) {
+        if !self.dispatch_import(path) {
+            self.open(path);
+        }
+    }
+
     pub fn open(&mut self, path: &str) {
         self.ui.error = None;
-        let t = std::time::Instant::now();
-        let text = std::fs::read_to_string(path);
-        let bytes = text.as_ref().map_or(0, |s| s.len() as u64);
-        let loaded = text
-            .map_err(|e| ("read", e.to_string()))
-            .and_then(|s| patiocnc_core::load_project_with_report(&s).map_err(|e| ("load", e)));
-        crate::usage::file(
-            patiocnc_core::usage::FileKind::Open,
-            project_format(path),
-            bytes,
-            t.elapsed(),
-            loaded.as_ref().err().map(|e| e.0),
-        );
-        match loaded.map_err(|e| e.1) {
+        let ticket = self.ui.file_work.begin_open();
+        let ver = self.doc.edit_ver();
+        let path = path.to_string();
+        self.file_work(Path::new(&path.clone()), Access::Read, move || {
+            let t = std::time::Instant::now();
+            let text = std::fs::read_to_string(&path);
+            let bytes = text.as_ref().map_or(0, |s| s.len() as u64);
+            let loaded = text
+                .map_err(|e| ("read", e.to_string()))
+                .and_then(|s| patiocnc_core::load_project_with_report(&s).map_err(|e| ("load", e)));
+            let took = t.elapsed();
+            Box::new(move |a: &mut App| {
+                crate::usage::file(
+                    patiocnc_core::usage::FileKind::Open,
+                    project_format(&path),
+                    bytes,
+                    took,
+                    loaded.as_ref().err().map(|e| e.0),
+                );
+                if !a.ui.file_work.is_last_open(ticket) {
+                    return;
+                }
+                // the project was edited while the file was read: ask about those changes first
+                if loaded.is_ok() && a.doc.edit_ver() != ver {
+                    a.request(Action::Open(path));
+                    return;
+                }
+                a.apply_opened(&path, loaded.map_err(|e| e.1));
+            })
+        });
+    }
+
+    fn apply_opened(
+        &mut self,
+        path: &str,
+        loaded: Result<
+            (
+                patiocnc_core::ProjectFile,
+                Vec<patiocnc_core::persistence::Note>,
+            ),
+            String,
+        >,
+    ) {
+        match loaded {
             Ok((p, notes)) => {
                 self.doc.replace(p, path.to_string());
                 self.reset_after_load();
@@ -91,7 +129,10 @@ impl App {
     pub fn request(&mut self, a: Action) {
         // opening, starting anew or quitting closes the Part editor first, keeping its changes
         self.finish_part_edit();
-        if self.doc.dirty() {
+        if self.ui.file_work.saving() && self.ui.after_save.is_none() {
+            // it goes on when the project is saved; asked a second time, it does not wait for that
+            self.ui.after_save = Some(a);
+        } else if self.doc.dirty() {
             self.ui.pending = Some(a);
         } else {
             self.perform(a);
@@ -100,6 +141,8 @@ impl App {
 
     pub fn perform(&mut self, a: Action) {
         self.ui.pending = None;
+        self.ui.after_save = None;
+        self.ui.file_work.forget_project();
         // the project being left keeps its window arrangement for next time
         self.remember_workspace(true);
         match a {
@@ -214,10 +257,7 @@ impl App {
             DlgKind::Open => self.request(Action::Open(p.display().to_string())),
             DlgKind::SaveAs => {
                 let path = project_save_path(p).display().to_string();
-                let saved = self.write_project(&path);
-                if let Some(action) = self.ui.after_save.take().filter(|_| saved) {
-                    self.perform(action);
-                }
+                self.write_project(&path);
             }
             DlgKind::Import => self.import_file(&p.display().to_string()),
             DlgKind::Model => self.import_model(&p.display().to_string()),
@@ -792,40 +832,60 @@ impl App {
         });
     }
 
+    /// Saves the project to `path` on a worker, then goes on with `after_save`. Whether it is saved already (`FileWork::inline`).
     pub(crate) fn write_project(&mut self, path: &str) -> bool {
         // a value still being typed or dragged is written too: it becomes its undo step first
         self.doc.end_continuous();
-        // the name follows the file name, and the file carries only the tools its operations reference (core's save adapter)
-        let t = std::time::Instant::now();
-        let saved = patiocnc_core::persistence::save_to(Path::new(path), self.doc.file());
-        crate::usage::file(
-            patiocnc_core::usage::FileKind::Save,
-            project_format(path),
+        let ticket = self.ui.file_work.begin_save();
+        let ver = self.doc.edit_ver();
+        let file = self.doc.file().clone();
+        let path = path.to_string();
+        self.file_work(Path::new(&path.clone()), Access::Write, move || {
+            // the name follows the file name, and the file carries only the tools its operations reference (core's save adapter)
+            let t = std::time::Instant::now();
+            let saved = patiocnc_core::persistence::save_to(Path::new(&path), &file);
             // a failed save may leave the old file: its size is not this save's
-            if saved.is_ok() {
-                std::fs::metadata(path).map_or(0, |m| m.len())
+            let bytes = if saved.is_ok() {
+                std::fs::metadata(&path).map_or(0, |m| m.len())
             } else {
                 0
-            },
-            t.elapsed(),
-            saved.is_err().then_some("write"),
-        );
-        match saved {
-            Ok(()) => {
-                self.ui.recovery.clear();
-                self.doc.mark_saved(path);
-                self.ui.error = None;
-                crate::prefs::push_recent(&mut self.ui.prefs.recent, path);
-                self.remember_workspace(true);
-                true
-            }
-            Err(e) => {
-                self.say(
-                    crate::app::Level::Error,
-                    tr_f("Save failed: {e}", &[("e", &e)]),
+            };
+            let took = t.elapsed();
+            Box::new(move |a: &mut App| {
+                crate::usage::file(
+                    patiocnc_core::usage::FileKind::Save,
+                    project_format(&path),
+                    bytes,
+                    took,
+                    saved.is_err().then_some("write"),
                 );
-                false
-            }
+                if a.ui.file_work.end_save(ticket) {
+                    a.apply_saved(&path, saved, file.data, ver);
+                }
+            })
+        });
+        !self.ui.file_work.saving() && !self.doc.dirty()
+    }
+
+    /// The project as it was at edit version `ver` (`data`) was written to `path`, or could not be.
+    fn apply_saved(&mut self, path: &str, saved: Result<(), String>, data: ProjectData, ver: u64) {
+        let after = self.ui.after_save.take();
+        if let Err(e) = saved {
+            self.say(
+                crate::app::Level::Error,
+                tr_f("Save failed: {e}", &[("e", &e)]),
+            );
+            return;
+        }
+        if self.doc.mark_written(path, data, ver) {
+            self.ui.recovery.clear();
+        }
+        self.ui.error = None;
+        crate::prefs::push_recent(&mut self.ui.prefs.recent, path);
+        self.remember_workspace(true);
+        // edits made while the file was written are asked about first
+        if let Some(action) = after {
+            self.request(action);
         }
     }
 }

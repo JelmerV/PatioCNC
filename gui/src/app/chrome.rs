@@ -158,7 +158,9 @@ pub struct Chrome {
     pub pending: Option<Action>,
     /// A file dialog running on its own thread (so the window keeps answering the compositor).
     pub dlg: Option<Dlg>,
-    /// Action to carry on with once a Save As dialog has saved the project.
+    /// The files being read and written on worker threads.
+    pub file_work: super::file_work::FileWork,
+    /// Action to carry on with once the project is saved.
     pub after_save: Option<Action>,
     pub quit_ok: bool,
     pub want_quit: bool,
@@ -247,6 +249,7 @@ impl Chrome {
 
             pending: None,
             dlg: None,
+            file_work: super::file_work::FileWork::new(),
             after_save: None,
             quit_ok: false,
             want_quit: false,

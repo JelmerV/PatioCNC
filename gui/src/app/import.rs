@@ -1,4 +1,5 @@
 //! Import adapters, placement and optional tool previews.
+use super::file_work::Access;
 use super::*;
 use crate::app::actions::ActionId;
 use crate::clipboard::{read_artwork, Artwork};
@@ -6,6 +7,7 @@ use crate::imagechoice::{Pick, Picture};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::imports::passes::{self, Finding, Preview};
 use patiocnc_core::imports::{self, Artifact, Kind};
+use std::path::Path;
 /// The picker's first filter: the kind's name (a plural noun, translated) and every extension the catalogue holds for it.
 fn filter_label(kind: Kind) -> String {
     let name = match kind {
@@ -92,13 +94,18 @@ impl App {
 
     /// Ask whether to trace the picture, show it as a backdrop, or V-carve it.
     pub fn import_bitmap(&mut self, path: &str) {
-        let result = Picture::from_file(path).and_then(|picture| self.tools.pic.load(picture));
-        if let Err(e) = result {
-            self.say(
-                Level::Error,
-                tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)]),
-            );
-        }
+        let path = path.to_string();
+        self.file_work(Path::new(&path.clone()), Access::Read, move || {
+            let picture = Picture::from_file(&path);
+            Box::new(move |a: &mut App| {
+                if let Err(e) = picture.and_then(|picture| a.tools.pic.load(picture)) {
+                    a.say(
+                        Level::Error,
+                        tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)]),
+                    );
+                }
+            })
+        });
     }
 
     pub fn finish_picture_import(&mut self, pick: Pick, picture: Picture) {
@@ -158,7 +165,15 @@ impl App {
     /// Import a model as a height map for relief operations. It is centred on the stock, and scaled
     /// down (keeping its proportions) when it is bigger than the stock.
     pub fn import_model(&mut self, path: &str) {
-        match imports::load(path, Kind::Model) {
+        let path = path.to_string();
+        self.file_work(Path::new(&path.clone()), Access::Read, move || {
+            let model = imports::load(&path, Kind::Model);
+            Box::new(move |a: &mut App| a.show_model(&path, model))
+        });
+    }
+
+    fn show_model(&mut self, path: &str, model: Result<Artifact, String>) {
+        match model {
             Ok(Artifact::Model { mesh, y_up }) => {
                 let saved = if y_up {
                     self.ui.prefs.model_orient_obj
@@ -214,8 +229,20 @@ impl App {
     /// in no operation and become the selection.
     pub fn import_file(&mut self, path: &str) {
         let options = crate::prefs::import_options(&self.ui.prefs);
-        let imp = match imports::load_with(path, Kind::Drawing, &options).and_then(imports::drawing)
-        {
+        let path = path.to_string();
+        self.file_work(Path::new(&path.clone()), Access::Read, move || {
+            let drawing =
+                imports::load_with(&path, Kind::Drawing, &options).and_then(imports::drawing);
+            Box::new(move |a: &mut App| a.place_import_file(&path, drawing))
+        });
+    }
+
+    fn place_import_file(
+        &mut self,
+        path: &str,
+        drawing: Result<patiocnc_core::svg::Imported, String>,
+    ) {
+        let imp = match drawing {
             Ok(i) => i,
             Err(e) => {
                 self.say(

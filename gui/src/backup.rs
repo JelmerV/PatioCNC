@@ -3,7 +3,7 @@
 //!
 //! The format and the rules that keep it safe are the core's (`patiocnc_core::backup`); this is the app's side: the file dialogs, the
 //! window that says what a file holds before anything is written, and the restore that puts the setup back into the running app.
-use crate::app::App;
+use crate::app::{file_work::Access, App};
 use eframe::egui;
 use patiocnc_core::backup::{self, Bundle, Manifest};
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
@@ -168,9 +168,16 @@ impl App {
         if p.extension().is_none() {
             p.set_extension(backup::EXTENSION);
         }
-        let r = crate::toolmgr::config_dir()
+        let bytes = crate::toolmgr::config_dir()
             .ok_or_else(|| tr("There is no config folder to export.").to_string())
-            .and_then(|config| self.export_setup_to(&config, &p));
+            .and_then(|config| self.setup_bytes(&config));
+        self.file_work(&p.clone(), Access::Write, move || {
+            let r = bytes.and_then(|bytes| write_setup(&p, &bytes));
+            Box::new(move |a: &mut App| a.say_setup_export(&p, r))
+        });
+    }
+
+    fn say_setup_export(&mut self, p: &Path, r: Result<(), String>) {
         match r {
             Ok(()) => self.say(
                 crate::app::Level::Info,
@@ -186,7 +193,13 @@ impl App {
         }
     }
 
+    #[cfg(test)]
     fn export_setup_to(&mut self, config: &Path, output: &Path) -> Result<(), String> {
+        write_setup(output, &self.setup_bytes(config)?)
+    }
+
+    /// The whole setup as the bytes of a backup file.
+    fn setup_bytes(&mut self, config: &Path) -> Result<Vec<u8>, String> {
         backup::ensure_ready(config)?;
         let mut bundle = backup::collect(config)?;
         if self.libs.machines_dirty || !bundle.includes(backup::MACHINES) {
@@ -213,8 +226,7 @@ impl App {
             &Manifest::now(env!("CARGO_PKG_VERSION")).to_json(),
         );
         settings(&bundle)?;
-        let bytes = bundle.to_zip()?;
-        patiocnc_core::persist::write_atomic(output, &bytes).map_err(|e| e.to_string())
+        bundle.to_zip()
     }
 
     fn workspace_snapshot(&self) -> patiocnc_core::workspace::Store {
@@ -229,14 +241,20 @@ impl App {
     /// Reads and validates a setup backup once for the confirmation window.
     pub fn read_setup_import(&mut self, path: PathBuf) {
         self.ui.setup_import = None;
-        let result = Bundle::read_zip(&path).and_then(|bundle| {
-            settings(&bundle)?;
-            let manifest = bundle
-                .manifest()
-                .ok_or_else(|| tr("This is not a PatioCNC setup backup.").to_string())?;
-            let summary = Summary::of(&bundle, &manifest);
-            Ok((bundle, summary))
+        self.file_work(&path.clone(), Access::Read, move || {
+            let result = Bundle::read_zip(&path).and_then(|bundle| {
+                settings(&bundle)?;
+                let manifest = bundle
+                    .manifest()
+                    .ok_or_else(|| tr("This is not a PatioCNC setup backup.").to_string())?;
+                let summary = Summary::of(&bundle, &manifest);
+                Ok((bundle, summary))
+            });
+            Box::new(move |a: &mut App| a.show_setup_import(path, result))
         });
+    }
+
+    fn show_setup_import(&mut self, path: PathBuf, result: Result<(Bundle, Summary), String>) {
         match result {
             Ok((bundle, summary)) => {
                 self.ui.setup_import = Some(Pending {
@@ -430,6 +448,10 @@ impl App {
         self.say(level, message);
         Ok(())
     }
+}
+
+fn write_setup(output: &Path, bytes: &[u8]) -> Result<(), String> {
+    patiocnc_core::persist::write_atomic(output, bytes).map_err(|e| e.to_string())
 }
 
 /// The home folder, when the system names one.

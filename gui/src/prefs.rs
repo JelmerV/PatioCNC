@@ -176,10 +176,10 @@ pub fn modify(f: impl FnOnce(&mut Settings)) {
     save(&s);
 }
 
-/// The folder of a file path, if it still exists.
+/// The folder of a file path. Whether it is still there is looked up when a dialog opens in it ([`StartDir`]).
 pub fn dir_of(p: &std::path::Path) -> Option<String> {
     p.parent()
-        .filter(|d| d.is_dir())
+        .filter(|d| !d.as_os_str().is_empty())
         .map(|d| d.display().to_string())
 }
 
@@ -237,9 +237,8 @@ pub fn import_options(s: &Settings) -> patiocnc_core::imports::Options {
 
 /// Puts `path` first in the recent list (no duplicates, at most `MAX_RECENT`).
 pub fn push_recent(list: &mut Vec<String>, path: &str) {
-    let abs = std::fs::canonicalize(path)
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| path.to_string());
+    // the full path is worked out without the disk: it may not answer
+    let abs = patiocnc_core::workspace::key(path);
     list.retain(|p| *p != abs);
     list.insert(0, abs);
     list.truncate(MAX_RECENT);

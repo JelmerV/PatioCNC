@@ -59,9 +59,15 @@ path = "tests/i18n.rs"
 # faster than at 0, while a rebuild after an edit costs little more. Debug assertions and overflow checks stay on (the
 # dev profile's defaults). Line tables keep file and line in backtraces; the dependencies carry no debug info, which keeps
 # target/ and the CI cache small and the links quick. See PR #97 for measurements.
+#
+# lto = "off": Cargo's default (false) still optimises across the code generation units of one crate ("thin local" LTO),
+# so an edit that moves lines in a file re-optimised every unit that inlines from it. Off, one test after such an edit in
+# the core builds in 17-37 s instead of 51-84 s and a cold build takes a third less; the heaviest tests run about 15 % slower.
+# Measurements: docs/reference/benchmarks/build-loop.md.
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"
+lto = "off"
 
 [profile.dev.package."*"]
 debug = false

@@ -2287,6 +2287,7 @@
   "The outline or offset distance is invalid.": "",
   "The outline would cross itself or another outline of the part.": "",
   "The oval sign needs a work area of at least {v} x {v2} mm.": "Il cartello ovale richiede un'area di lavoro di almeno {v} x {v2} mm.",
+  "The part was not changed: {e}": "Il componente non è stato modificato: {e}",
   "The parts keep their orientation": "",
   "The picture could not be read: see the message above": "Impossibile leggere l'immagine: vedi il messaggio qui sopra",
   "The picture is kept in the project. Set its size and opacity in the inspector under Job setup.": "L’immagine viene salvata nel progetto. Imposta dimensioni e opacità nell’ispettore in Imposta lavoro.",

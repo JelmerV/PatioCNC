@@ -2287,6 +2287,7 @@
   "The outline or offset distance is invalid.": "",
   "The outline would cross itself or another outline of the part.": "",
   "The oval sign needs a work area of at least {v} x {v2} mm.": "",
+  "The part was not changed: {e}": "",
   "The parts keep their orientation": "",
   "The picture could not be read: see the message above": "",
   "The picture is kept in the project. Set its size and opacity in the inspector under Job setup.": "",

@@ -1,5 +1,5 @@
 //! Random drawings with random groups in them, and random tools: each does what it does on the same shapes loose.
-//! `GROUPED_TOOL_SEEDS` sets how many are tried.
+//! `GROUPED_TOOL_SEEDS` sets how many are tried, `GROUPED_TOOL_FROM` the first.
 use super::*;
 use patiocnc_core::commands::join::join_paths;
 use std::collections::{HashMap, HashSet};
@@ -161,15 +161,16 @@ fn outlines(d: &ProjectData) -> Vec<LoopData> {
     all
 }
 
-fn seeds(quick: u64) -> u64 {
-    let n = std::env::var("GROUPED_TOOL_SEEDS").ok();
-    n.and_then(|v| v.parse().ok()).unwrap_or(quick)
+fn seeds(quick: u64) -> std::ops::Range<u64> {
+    let from_env = |name| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
+    let from = from_env("GROUPED_TOOL_FROM").unwrap_or(0);
+    from..from + from_env("GROUPED_TOOL_SEEDS").unwrap_or(quick)
 }
 
 #[test]
 fn tools_do_the_same_on_grouped_shapes_as_on_loose_ones() {
     let (mut worked, mut in_order, mut joined) = (0, 0, 0);
-    for seed in 0..seeds(40) {
+    for seed in seeds(40) {
         let mut rng = Rng(seed.wrapping_mul(6151) + 3);
         let mut start = drawing(&mut rng, seed);
         // a start point or tab that went into a group can be a rounding error (1e-14 mm) from where it was, which can write another last
@@ -348,7 +349,7 @@ fn flat(d: &ProjectData) -> (ProjectData, Vec<ObjectId>) {
 #[test]
 fn tools_do_the_same_in_turned_and_mirrored_groups_to_a_thousandth() {
     let mut worked = 0;
-    for seed in 0..seeds(120) {
+    for seed in seeds(120) {
         let mut rng = Rng(seed.wrapping_mul(4423) + 11);
         let mut grouped = document(drawing(&mut rng, seed));
         regroup(&mut rng, &mut grouped);

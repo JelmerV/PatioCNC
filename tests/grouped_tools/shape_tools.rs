@@ -6,13 +6,13 @@ use patiocnc_core::generators::SetScope;
 use patiocnc_core::shapes::point_in_loop;
 use patiocnc_core::tools::{fingers, fit_joints as fj};
 
-fn line(a: [f64; 2], b: [f64; 2], id: u64) -> LoopData {
+pub(super) fn line(a: [f64; 2], b: [f64; 2], id: u64) -> LoopData {
     let mut l = shapes::new_poly(&[a, b], false, None).unwrap();
     l.id = n(id);
     l
 }
 
-fn drawing(loops: Vec<LoopData>) -> ProjectData {
+pub(super) fn drawing(loops: Vec<LoopData>) -> ProjectData {
     let mut d = grid(OpKind::Online);
     let op = d.ops[0].id;
     d.loops = loops;
@@ -22,20 +22,23 @@ fn drawing(loops: Vec<LoopData>) -> ProjectData {
 }
 
 /// The first shape that is another one, if any.
-fn differs(a: &[LoopData], b: &[LoopData]) -> Option<(Option<LoopData>, Option<LoopData>)> {
+pub(super) fn differs(
+    a: &[LoopData],
+    b: &[LoopData],
+) -> Option<(Option<LoopData>, Option<LoopData>)> {
     let k = (0..a.len().max(b.len())).find(|&k| a.get(k) != b.get(k))?;
     Some((a.get(k).cloned(), b.get(k).cloned()))
 }
 
 /// Every shape with its place, whatever group it is in.
-fn all(d: &ProjectData) -> Vec<LoopData> {
+pub(super) fn all(d: &ProjectData) -> Vec<LoopData> {
     let mut v = sequence(d);
     v.sort_by(|a, b| a.pts.cmp(&b.pts));
     v
 }
 
 /// Puts a linked copy of group `id` beside it.
-fn link(doc: &mut Document, id: ObjectId) -> ObjectId {
+pub(super) fn link(doc: &mut Document, id: ObjectId) -> ObjectId {
     one(&done(groups::duplicate_linked(
         doc,
         &[id].into(),

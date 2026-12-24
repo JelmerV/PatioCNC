@@ -7,7 +7,7 @@
 //! into the group of the shapes it was made from; from several groups, into the nearest group around all of them, or on the drawing.
 //! The cutting order is the one the tool left on the copy, so a tool changes the program as it does on loose shapes.
 //!
-//! A group with linked copies, or one a live array repeats, is refused: the change would reach every copy.
+//! A group with linked copies (outside an opened group too), or one a live array repeats, is refused: the change would reach every copy.
 use super::regroup::{self, at_origin, repeats};
 use super::{set_along, shape_local, shape_world, tab_on, tab_place, to_local, to_world};
 use crate::i18n::n_;
@@ -119,7 +119,10 @@ pub fn lift(d: &ProjectData, sel: &Selection) -> Result<Lifted, &'static str> {
             }
         }
     }
-    if from.iter().any(|p| count.get(p) != Some(&1)) {
+    // in the drawing of an opened group: also placed outside it
+    let outside = crate::nesting::elsewhere(d);
+    let linked = |p: &ObjectId| count.get(p) != Some(&1) || outside.contains(p);
+    if from.iter().any(linked) {
         return Err(LINKED);
     }
     if !arrayed.is_empty() {
@@ -672,11 +675,13 @@ pub(crate) fn everything(d: &ProjectData) -> (Selection, usize) {
     let counts = crate::nesting::placed_counts(d, |_| true);
     let tops = d.instances.iter().filter(|i| repeats(d, i.arr));
     let arrayed = crate::nesting::reachable_from(d, tops.map(|i| i.part));
+    let outside = crate::nesting::elsewhere(d);
+    let alone = |id| !arrayed.contains(&id) && !outside.contains(&id);
     let mut sel: Selection = d.loops.iter().map(|l| l.id).collect();
     let mut left = 0;
     for p in &d.parts {
         match counts.get(&p.id) {
-            Some(1) if !arrayed.contains(&p.id) => sel.extend(p.loops.iter().map(|l| l.id)),
+            Some(1) if alone(p.id) => sel.extend(p.loops.iter().map(|l| l.id)),
             Some(n) if *n > 0 => left += p.loops.len(),
             _ => {}
         }

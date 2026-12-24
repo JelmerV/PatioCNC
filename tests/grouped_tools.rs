@@ -17,6 +17,7 @@ use patiocnc_core::shapes::{self, LinkedOffset, OffsetSide};
 use patiocnc_core::tools::{clean, combine, corners, offset, ShapeTool, ToolContext, Unavailable};
 use patiocnc_core::{expand, nesting};
 
+mod opened;
 mod random;
 mod shape_tools;
 

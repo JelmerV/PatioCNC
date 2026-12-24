@@ -397,3 +397,50 @@ fn drawings_keep_their_curves_unless_the_setting_is_off() {
         }
     }
 }
+
+/// A drawing from a file lands as one group, selected, in one step: its offers and the tools of the Modify menu work on it at once.
+#[test]
+fn an_import_lands_as_one_selected_group_with_its_offers_and_tools() {
+    use crate::app::actions::{action, ActionId};
+    let mut a = App::new(None);
+    let before = a.doc.data().clone();
+    let steps = a.doc.history().undo_len();
+    assert!(a.dispatch_import(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/fixtures/fit_joints/box-3mm.svg"
+    )));
+    let d = a.doc.data();
+    assert_eq!(a.doc.history().undo_len(), steps + 1);
+    assert_eq!(d.loops, before.loops, "nothing loose came with it");
+    assert_eq!(d.instances.len(), before.instances.len() + 1);
+    let g = a.selected_instance().expect("the group is selected");
+    assert_eq!(a.doc.selection().len(), 1);
+    let part = patiocnc_core::parts::part_of(d, d.instances.last().unwrap()).unwrap();
+    assert!(
+        part.loops.len() > 1 && part.children.is_empty(),
+        "one group"
+    );
+    let count = part.loops.len();
+    let offers = a.ui.import_offers.as_ref().map(|o| o.2.clone());
+    assert_eq!(offers, Some(vec![Preview::Clean]));
+    for id in [ActionId::Clean, ActionId::Offset, ActionId::Ungroup] {
+        assert_eq!((action(id).why)(&a), None, "{id:?}");
+    }
+    click_offer(&mut a);
+    assert!(a.tools.host.is_open(patiocnc_core::tools::clean::ID));
+    // the offered tool works through the group: what it makes stays there, and the group stays selected
+    let loose = |a: &App| a.doc.data().loops.clone();
+    assert!(a.apply_shape_tool(patiocnc_core::tools::clean::ID));
+    assert_eq!(a.selected_instance(), Some(g));
+    let now = a.doc.data().parts.last().unwrap().loops.len();
+    assert!(now > 0 && now < count, "{now} of {count}: ends joined");
+    assert_eq!(loose(&a), before.loops);
+    // its outlines are closed now
+    for id in [ActionId::FitJoints, ActionId::Corners] {
+        assert_eq!((action(id).why)(&a), None, "{id:?}");
+    }
+    assert_eq!(a.doc.history().undo_len(), steps + 2);
+    a.do_undo();
+    a.do_undo();
+    assert_eq!(a.doc.data().instances, before.instances);
+}

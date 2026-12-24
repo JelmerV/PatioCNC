@@ -483,3 +483,41 @@ fn edit_points_says_that_a_group_is_opened_for_the_points_of_its_shapes() {
     r.click(at(on[0], (on[1] + on[3]) / 2.0 + 3.0));
     assert_eq!(r.app.canvas.node_edit, Some(first));
 }
+
+/// What the message of Edit points says to do works, one group after the other when they are nested.
+#[test]
+fn a_double_click_opens_the_group_whose_points_are_to_be_edited() {
+    let mut r = Rig::new();
+    let [a, b, c] = [20.0, 60.0, 100.0].map(|x| r.rect([x, 20.0], [x + 30.0, 40.0]));
+    let mut group = |sel: Selection| {
+        r.app.doc.set_selection(sel);
+        r.app.group_selection();
+        r.app.selected_instance().expect("a group")
+    };
+    let inner = group([a, b].into());
+    group([inner, c].into());
+    r.app.doc.set_selection(Selection::new());
+    let why = tr(why::GROUP_POINTS);
+    for open in 0..2 {
+        r.app.ui.error = None;
+        r.app.choose_tool(Mode::Node);
+        r.click(at(20.0, 33.0));
+        assert_eq!(r.app.ui.error.as_deref(), Some(why), "{open} open");
+        assert_eq!(r.app.canvas.node_edit, None);
+        r.app.choose_tool(Mode::Select);
+        r.double_click(at(20.0, 33.0));
+        assert_eq!(r.app.open_groups().len(), open + 1);
+    }
+    r.app.ui.error = None;
+    r.app.choose_tool(Mode::Node);
+    r.click(at(20.0, 33.0));
+    assert_eq!(
+        (r.app.canvas.node_edit, r.app.ui.error.as_deref()),
+        (Some(a), None)
+    );
+    // and a double click on the shape itself does the same
+    r.app.choose_tool(Mode::Select);
+    r.app.doc.set_selection(Selection::new());
+    r.double_click(at(20.0, 33.0));
+    assert_eq!(r.app.canvas.node_edit, Some(a));
+}

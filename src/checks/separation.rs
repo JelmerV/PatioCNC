@@ -432,7 +432,11 @@ fn tabs_cut(d: &ProjectData, out: &Output) -> Vec<Finding> {
             mine.retain(|t| {
                 let near = |p: &Path| on_outline(p, t.mid, 1.5 * r + 0.1);
                 let mut on = outlines.iter().filter(|p| near(p)).peekable();
-                pieces.iter().any(near) || on.peek().is_none() || !on.all(|p| small(&p))
+                // cut away by another operation, whose cutter can part more than this one's
+                t.cut.iter().flatten().any(|i| *i != j)
+                    || pieces.iter().any(near)
+                    || on.peek().is_none()
+                    || !on.all(|p| small(&p))
             });
         }
         // the operation that cut it, for each tab of which not half of the rows still reach from wall to wall

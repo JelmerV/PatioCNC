@@ -114,6 +114,24 @@ fn a_tab_on_a_core_too_small_to_be_thrown_is_no_warning() {
         .push(shapes::new_rect([50.0, -0.5], [53.0, 9.5], 0.0, op));
     d.ops[0].p.tabs = true;
     assert_eq!(found(&d, Kind::TabCut).len(), 1);
+    // a wide cutter further away parts the strip that the tab holds
+    let mut d = job(OpKind::Online, [120.0, 110.0, 12.0], end_mill(), 12.0, &[]);
+    d.loops
+        .push(shapes::new_rect([56.0, 50.0], [59.0, 59.0], 0.0, op));
+    d.ops[0].p.tabs = true;
+    d.ops[0].p.tab_w = Some(3.0);
+    add(
+        &mut d,
+        2,
+        OpKind::Online,
+        mill("flat", 20.0, 6.0, 30.0),
+        12.0,
+    );
+    for y in [41.5, 67.5] {
+        let slot = shapes::new_poly(&[[-15.0, y], [90.0, y]], false, OperationId::from_wire(2));
+        d.loops.push(slot.unwrap());
+    }
+    assert!(!found(&d, Kind::TabCut).is_empty());
 }
 
 #[test]

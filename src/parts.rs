@@ -23,6 +23,8 @@ mod breaking;
 mod exact;
 mod features;
 mod make;
+pub(crate) mod regroup;
+pub(crate) mod same;
 mod together;
 pub use breaking::break_into_shapes;
 use breaking::set_along;

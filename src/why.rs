@@ -130,7 +130,7 @@ pub const LOCKED: &str =
 
 /// What moving or copying a shape of a Part without the Part says.
 pub const GROUP_SHAPE: &str = n_(
-    "A selected shape belongs to a part: select the whole part in Design to move it, or double-click the part there to change the shape",
+    "A selected shape belongs to a part: select the whole part in Design to move, copy or export it, or double-click the part there to change the shape",
 );
 
 /// The selection holds the result of a linked feature without its sources: the result follows them, so it is changed
@@ -357,12 +357,12 @@ pub fn closed_outline(d: &ProjectData, sel: &Selection) -> Reason {
 pub fn group(d: &ProjectData, sel: &Selection) -> Reason {
     if crate::selection::can_group(d, sel) {
         None
-    } else if crate::selection::is_whole_group(d, sel) {
-        Some(n_("The selection is already one group"))
     } else if in_part(d, sel).is_some() {
         Some(n_(
             "Edit > Group joins loose shapes: a part cannot be in such a group",
         ))
+    } else if crate::selection::is_whole_group(d, sel) {
+        Some(n_("The selection is already one group"))
     } else {
         Some(n_("Select two or more objects to group"))
     }

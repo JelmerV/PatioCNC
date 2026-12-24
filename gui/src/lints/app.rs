@@ -21,6 +21,7 @@ pub(super) const GUI_TEST_ONLY: &[&str] = &[
     "lints/usage.rs",
     "lints/writers.rs",
     "perf.rs",
+    "perf/groups.rs",
     "tips.rs",
     "usage_perf.rs",
     "walkthrough.rs",

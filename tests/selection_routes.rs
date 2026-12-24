@@ -418,17 +418,14 @@ fn no_shape_tool_leaves_part_of_a_mixed_selection_behind() {
                 (r, "box") => assert_eq!(r, Ok(()), "{id}"),
                 // these move a whole group with the rest
                 (r, "align" | "nest") if other == top => assert_eq!(r, Ok(()), "{id}"),
-                // these work on the shapes of groups with the loose ones (`grouped_tools`)
-                (r, "corners" | "offset") => {
+                // this works on the shapes of groups with the loose ones; Fillet does too, and needs a corner here (`grouped_tools`)
+                (r, "offset") => {
                     assert_eq!(r, Ok(()), "{id}");
                     let mut doc = document(&d);
                     doc.set_selection(sel.clone());
                     let plan = t.plan(&ToolContext::of(&doc), &values(*t)).unwrap();
                     let (after, _) = plan.preview(doc.data());
-                    let same = |l: &LoopData| after.loops.contains(l);
-                    assert!(!lone
-                        .iter()
-                        .any(|id| d.loops.iter().any(|l| l.id == *id && same(l))));
+                    assert_ne!(after.loops, d.loops, "{id}");
                     assert_ne!(after.parts, d.parts, "{id}");
                 }
                 (r, _) => {

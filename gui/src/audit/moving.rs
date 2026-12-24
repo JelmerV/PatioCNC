@@ -51,8 +51,9 @@ fn every_dialog_moves_with_its_header() {
             n.and_then(|n| Some((ctx.memory(|m| m.area_rect(n.layer))?, n)))
         };
         let mut shown = None;
-        // until it has its size: a long list takes some frames to get there
+        // until it has its size: a long list takes some frames to get there, and the toolpath warnings grow when the checks are in
         for _ in 0..40 {
+            a.finish_checks();
             shown = frame(&mut a, vec![]);
         }
         let Some((before, note)) = shown else {

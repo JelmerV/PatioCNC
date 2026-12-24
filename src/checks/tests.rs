@@ -729,7 +729,8 @@ fn check_ids_and_stages_are_stable() {
             ("contacts", true),
             ("sequence", true),
             ("separation", true),
-            ("zeros", true)
+            ("zeros", true),
+            ("inlay", true)
         ]
     );
 }

@@ -16,7 +16,7 @@ pub(super) struct ClearLayer {
 }
 
 /// The clipping engine returns each exterior followed by its holes.
-pub(super) fn components(region: &[Path]) -> impl Iterator<Item = &[Path]> {
+pub(in crate::toolpath::strategy) fn components(region: &[Path]) -> impl Iterator<Item = &[Path]> {
     let mut starts = region
         .iter()
         .enumerate()
@@ -197,7 +197,7 @@ pub(super) fn floor_mill_fit(
 /// Conservative floor coverage of the planned end-mill rings. A closed
 /// centerline sweeps its outward offset minus its inward offset. Using the
 /// actual rings also accounts for regions missed by stepover and thinning.
-pub(super) fn remaining_floor(
+pub(in crate::toolpath::strategy) fn remaining_floor(
     area: &[Path],
     jobs: &[Job],
     radius: f64,

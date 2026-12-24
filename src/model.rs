@@ -1024,6 +1024,12 @@ impl OpParams {
             .unwrap_or(tool.pd)
             .min(tool.pd)
     }
+    /// How deep the V-bit of an inlay goes in one pass (mm): the operation's own value, at most the bit's.
+    pub fn inlay_vbit_pass(&self, vbit: &Tool) -> f64 {
+        self.v_pass
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map_or(vbit.pd, |v| v.min(vbit.pd))
+    }
     /// Horizontal stock at the edge of a V-carve floor for the V-bit to finish.
     pub fn vcarve_wall_stock(&self) -> f64 {
         self.flat_stock
@@ -1124,10 +1130,14 @@ pub struct OpParams {
     /// V-carve sharp V-bit: maximum floor cusp height in mm (`None` = default 0.12 mm full / 0.065 mm residual).
     #[serde(default, rename = "flatCusp", skip_serializing_if = "Option::is_none")]
     pub flat_cusp: Option<f64>,
+    /// Inlay pocket and plug: the V-bit's depth per pass in mm, at most the bit's own (`None` = the bit's own).
+    #[serde(default, rename = "vPass", skip_serializing_if = "Option::is_none")]
+    pub v_pass: Option<f64>,
     /// Second tool of an inlay operation: the flat end mill that clears the pocket floor or cuts the plug out.
     #[serde(default, rename = "tool2", skip_serializing_if = "Option::is_none")]
     pub tool2: Option<String>,
-    /// Inlay plug: how much smaller the plug is than the pocket, measured sideways, in mm (the glue gap).
+    /// Inlay plug: the room under it, mm: how far its top stays above the pocket's floor when its sloped walls meet the
+    /// pocket's (for glue, and for what the V-bit leaves on the floor). Default 0.3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<f64>,
     /// Inlay plug: cut from this separate piece of stock instead of the main one (its own G-code file, its own zero).

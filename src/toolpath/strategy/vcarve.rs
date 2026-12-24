@@ -18,6 +18,8 @@ use audit::stickout_check;
 #[cfg(test)]
 use audit::validate_emitted_move_segments;
 pub(in crate::toolpath) use audit::validate_emitted_moves;
+pub(super) use clearing::{components, remaining_floor};
+pub(super) use medial::{voronoi_curves, Boundary, Curve};
 pub(super) use native::region as native_region;
 use std::sync::Arc;
 
@@ -41,12 +43,10 @@ use crate::role::ToolRole;
 use crate::toolpath::accuracy::Budget;
 use crate::toolpath::note::{Note, NoteCode, Unit};
 use clearing::{
-    clear_layer, components, deepest_layer, floor_area, floor_mill_fit, remaining_floor,
-    split_untouched_floors, ClearLayer,
+    clear_layer, deepest_layer, floor_area, floor_mill_fit, split_untouched_floors, ClearLayer,
 };
 use floor::FloorStrategies;
 use graph::MedialGraph;
-use medial::Boundary;
 use rings::{floor_rings_cancel, offset_paths};
 use route::{PathRole, VPath};
 

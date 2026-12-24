@@ -404,7 +404,8 @@ fn a_drawings_lift_repeat_and_dwell_follow_the_table() {
 fn a_plugs_fit_falls_back_on_the_table_but_has_no_upper_limit() {
     use OpKind::Plug as K;
     let d = inlay();
-    assert!(!same(&d, 1, |p| p.fit = None, |p| p.fit = Some(0.3)));
+    // (the room under the plug; 0.3 mm since M23)
+    assert!(!same(&d, 1, |p| p.fit = None, |p| p.fit = Some(0.5)));
     assert!(same(
         &d,
         1,
@@ -417,10 +418,11 @@ fn a_plugs_fit_falls_back_on_the_table_but_has_no_upper_limit() {
         |p| p.fit = Some(-1.0),
         |p| p.fit = Some(lo(K, Setting::Fit))
     ));
-    // characterization: current behaviour, see toolpath::strategy::inlay: a glue gap over the card's largest (2 mm) is
+    // characterization: current behaviour, see toolpath::strategy::inlay: a room under the plug over the card's largest (2 mm) is
     // used as it is
     let h = hi(K, Setting::Fit);
-    assert!(!same(&d, 1, |p| p.fit = Some(h + 1.0), |p| p.fit = Some(h)));
+    // (not a whole millimetre more: with 3 mm of room nothing of a plug 3 mm deep is left, and the plug is refused)
+    assert!(!same(&d, 1, |p| p.fit = Some(h + 0.5), |p| p.fit = Some(h)));
 }
 
 // ------------------------------------------------------------------------------------------------------------------- relief

@@ -136,7 +136,7 @@ impl WallTree {
 }
 
 #[derive(Clone)]
-pub(super) struct Boundary {
+pub(in crate::toolpath::strategy) struct Boundary {
     walls: Vec<Segment>,
     tree: WallTree,
     /// How far the cone keeps from the walls (mm): [`MARGIN`] unless [`Boundary::with_margin`] says otherwise.
@@ -144,7 +144,7 @@ pub(super) struct Boundary {
 }
 
 impl Boundary {
-    pub(super) fn new(region: &[Path]) -> Self {
+    pub(in crate::toolpath::strategy) fn new(region: &[Path]) -> Self {
         let mut walls: Vec<_> = region
             .iter()
             .flat_map(|p| p.iter().zip(p.iter().cycle().skip(1)))
@@ -165,7 +165,7 @@ impl Boundary {
         self
     }
 
-    fn clearance(&self, p: Point) -> f64 {
+    pub(in crate::toolpath::strategy) fn clearance(&self, p: Point) -> f64 {
         self.nearest(p).0.sqrt()
     }
 
@@ -175,7 +175,7 @@ impl Boundary {
         best
     }
 
-    pub(super) fn contains(&self, [x, y]: Point) -> bool {
+    pub(in crate::toolpath::strategy) fn contains(&self, [x, y]: Point) -> bool {
         let query = Bounds {
             lo: [x, y],
             hi: [f64::INFINITY, y],
@@ -343,15 +343,17 @@ impl Boundary {
     }
 }
 
-struct Curve {
-    a: Point,
-    b: Point,
+/// One edge of a medial axis: a straight line from `a` to `b`, or the arc of a parabola between them.
+pub(in crate::toolpath::strategy) struct Curve {
+    pub(in crate::toolpath::strategy) a: Point,
+    pub(in crate::toolpath::strategy) b: Point,
     // Focus and directrix, expressed in world coordinates.
     parabola: Option<(Point, Segment)>,
 }
 
 impl Curve {
-    fn at(&self, t: f64) -> Point {
+    /// The point at `t` of the way from `a` (0) to `b` (1), by its share of the chord.
+    pub(in crate::toolpath::strategy) fn at(&self, t: f64) -> Point {
         if t == 0.0 {
             return self.a;
         }
@@ -545,17 +547,14 @@ pub(super) fn graphs(
     Ok((!out.is_empty() || !floor_paths.is_empty()).then_some(out))
 }
 
-fn component_graph(
+/// The edges of the Voronoi diagram of the walls of `region` that can belong to a medial axis (each once, those between a wall
+/// and its own end left out), with the diagram's vertices they join and how many vertices it has. `None`: no walls, or the
+/// diagram could not be built.
+#[allow(clippy::type_complexity)] // one list of (vertex, vertex, curve), read in one place each by V-carve and Inlay
+pub(in crate::toolpath::strategy) fn voronoi_curves(
     region: &[Path],
-    floor: &Boundary,
-    geo: &ToolGeo,
-    depth: f64,
-    keep_floor_connections: bool,
-    margin: f64,
     cancel: &Cancel,
-) -> Result<Option<super::graph::MedialGraph>, GenError> {
-    use super::graph::{AxisEdge, AxisNode, AxisSample, MedialGraph};
-
+) -> Result<Option<(usize, Vec<(usize, usize, Curve)>)>, GenError> {
     let sites: Vec<[i64; 4]> = region
         .iter()
         .flat_map(|p| p.iter().zip(p.iter().cycle().skip(1)))
@@ -572,19 +571,7 @@ fn component_graph(
         return Err(GenError::Cancelled);
     }
     let Ok(diagram) = result else { return Ok(None) };
-    let boundary = Boundary::new(region).with_margin(margin);
-    let sampling = Sampling {
-        boundary: &boundary,
-        max_radius: geo.r_at(depth),
-    };
-    let tolerance = 0.045 * geo.tn;
-    let v_len = diagram.vertices().len();
-    if v_len > MAX_GRAPH_NODES {
-        return Ok(None);
-    }
-    let mut degrees = vec![0; v_len];
-    let mut candidates = Vec::new();
-    let mut total_samples = 0usize;
+    let mut curves = Vec::new();
     for edge in diagram.edges() {
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
@@ -630,6 +617,41 @@ fn component_graph(
             let [ax, ay, bx, by] = sites[line.source_index().usize()];
             curve.parabola = Some((focus, [mm([ax, ay]), mm([bx, by])]));
         }
+        curves.push((a.usize(), b.usize(), curve));
+    }
+    Ok(Some((diagram.vertices().len(), curves)))
+}
+
+fn component_graph(
+    region: &[Path],
+    floor: &Boundary,
+    geo: &ToolGeo,
+    depth: f64,
+    keep_floor_connections: bool,
+    margin: f64,
+    cancel: &Cancel,
+) -> Result<Option<super::graph::MedialGraph>, GenError> {
+    use super::graph::{AxisEdge, AxisNode, AxisSample, MedialGraph};
+
+    let Some((v_len, curves)) = voronoi_curves(region, cancel)? else {
+        return Ok(None);
+    };
+    let boundary = Boundary::new(region).with_margin(margin);
+    let sampling = Sampling {
+        boundary: &boundary,
+        max_radius: geo.r_at(depth),
+    };
+    let tolerance = 0.045 * geo.tn;
+    if v_len > MAX_GRAPH_NODES {
+        return Ok(None);
+    }
+    let mut degrees = vec![0; v_len];
+    let mut candidates = Vec::new();
+    let mut total_samples = 0usize;
+    for (a, b, curve) in curves {
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         let m = curve.at(0.5);
         // An internal Voronoi edge cannot cross an input segment. The midpoint
         // distinguishes interior branches from branches in islands or outside.
@@ -647,7 +669,6 @@ fn component_graph(
         if candidates.len() >= MAX_GRAPH_EDGES || total_samples > MAX_GRAPH_SAMPLES {
             return Ok(None);
         }
-        let (a, b) = (a.usize(), b.usize());
         degrees[a] += 1;
         degrees[b] += 1;
         candidates.push((a, b, path));

@@ -400,7 +400,7 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     a.doc.set_selection(Selection::from([one]));
     a.nudge(1.0, 0.0);
     frames(&mut a, &ctx, 2);
-    a.finish_part_edit();
+    assert!(a.finish_part_edit());
     assert!(!a.part_editing());
     assert_eq!(
         a.doc

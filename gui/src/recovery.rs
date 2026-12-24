@@ -653,7 +653,7 @@ mod tests {
         // the session ends without another word
         let file = app.ui.recovery.own.clone();
         // what Done would have written, to compare with
-        app.finish_part_edit();
+        assert!(app.finish_part_edit());
         let done = app.doc.data().clone();
         assert_ne!(done.parts, before.parts);
         assert_eq!(
@@ -688,6 +688,50 @@ mod tests {
         let saved = copy_of(&mut app, &ctx);
         assert_eq!((&saved.parts, &saved.loops), (&before.parts, &before.loops));
         assert!(app.part_editing());
+        drop(app);
+        fs::remove_dir_all(directory).unwrap();
+    }
+    /// After a refused Done the copy is the project from before the editor: the edits are in the editor only, all of them, until the
+    /// one that was refused is undone.
+    #[test]
+    fn a_copy_after_a_refused_done_is_the_project_from_before_until_the_cause_is_undone() {
+        use patiocnc_core::{ids::fresh, nesting::MAX_GROUP_DEPTH, parts};
+        let ctx = egui::Context::default();
+        let directory = temp();
+        let (mut app, inst) = app_with_group(&ctx, &directory);
+        let before = app.doc.data().clone();
+        app.enter_part_edit(inst);
+        let hole = app.doc.data().loops[1].id;
+        app.doc.set_selection([hole].into_iter().collect());
+        app.nudge(5.0, 0.0);
+        // as many groups in each other as a project can hold: one more round them is too many
+        app.edit(None, |d| {
+            parts::make_part(d, &[hole].into(), "").unwrap();
+            let placed = d.instances[0].clone();
+            for _ in 1..MAX_GROUP_DEPTH {
+                let (part, child) = (fresh(d), fresh(d));
+                let mut round = d.parts[0].clone();
+                (round.id, round.loops) = (part, vec![]);
+                let mut inner = placed.clone();
+                (inner.id, inner.part) = (child, d.instances[0].part);
+                round.children = vec![inner];
+                d.instances[0].part = part;
+                d.parts.push(round);
+            }
+        });
+        let drawn = app.doc.data().clone();
+        assert!(!app.finish_part_edit());
+        let saved = copy_of(&mut app, &ctx);
+        assert_eq!(
+            (&saved.parts, &saved.instances, &saved.loops),
+            (&before.parts, &before.instances, &before.loops)
+        );
+        assert!(app.part_editing() && *app.doc.data() == drawn);
+        app.do_undo_drawing();
+        let saved = copy_of(&mut app, &ctx);
+        assert!(app.finish_part_edit());
+        assert_ne!(saved.parts, before.parts, "the move of the hole is in it");
+        assert_eq!(saved.parts, app.doc.data().parts);
         drop(app);
         fs::remove_dir_all(directory).unwrap();
     }

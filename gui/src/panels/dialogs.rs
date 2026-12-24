@@ -114,7 +114,8 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
                 app.save_as_dialog();
             } else {
                 app.save();
-                if !app.doc.dirty() {
+                // a Part editor that stayed open holds edits that are in no file
+                if !app.part_editing() && !app.doc.dirty() {
                     app.perform(action);
                 }
             }

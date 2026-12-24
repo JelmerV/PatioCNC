@@ -1,4 +1,4 @@
-//! "Part cut loose": what the warning says against the material the program's own moves leave, cell by cell. The model here knows
+//! "Part cut loose" and "Holding tab cut through": the warnings against the material the program's own moves leave, cell by cell. The model here knows
 //! nothing of tabs, parts or openings: it cuts a grid of cells at the bottom of the stock and looks at what no longer hangs on the rest.
 use patiocnc_core::checks::{self, Finding, Kind};
 use patiocnc_core::ids::ObjectId;
@@ -152,16 +152,18 @@ fn warnings(d: &ProjectData) -> Vec<Finding> {
     checks::run(d, &out)
 }
 
-/// Whether a warning says that something comes loose.
-fn said(d: &ProjectData) -> bool {
-    warnings(d).iter().any(|f| f.kind == Kind::CutLoose)
-}
-
-/// Checks the warning against the model, and both against `want`.
+/// Checks the model against `want`, and the warnings against the model: a piece that comes loose has a warning, that it is cut loose or
+/// that its tabs are cut through, and nothing is called loose that is held.
 #[track_caller]
 fn expect(d: &ProjectData, want: usize, what: &str) {
     assert_eq!(left_loose(d), want, "the model: {what}");
-    assert_eq!(said(d), want > 0, "the warning: {what}");
+    let kinds: Vec<Kind> = warnings(d).iter().map(|f| f.kind).collect();
+    let loose = kinds.contains(&Kind::CutLoose);
+    if want > 0 {
+        assert!(loose || kinds.contains(&Kind::TabCut), "no warning: {what}");
+    } else {
+        assert!(!loose, "a false warning: {what}");
+    }
 }
 
 /// The tabs of a part do not hold it where the cut round the part next to it goes over them.
@@ -242,7 +244,7 @@ impl Dice {
 }
 
 /// Drawings of parts close together and far apart, with openings, parts in openings and tabs anywhere, loose or in a group that is
-/// turned, mirrored and repeated: there is a warning exactly when the moves leave a loose piece.
+/// turned, mirrored and repeated: the warnings match what the moves leave.
 #[test]
 fn the_warning_is_what_the_moves_leave() {
     let gaps = [1.5, 4.0, 5.0, 5.8, 9.0, 14.0];
@@ -308,11 +310,8 @@ fn the_warning_is_what_the_moves_leave() {
             }
         }
         let want = left_loose(&d);
-        assert_eq!(
-            said(&d),
-            want > 0,
-            "seed {seed}, grouped {grouped}, evenly spaced {even}"
-        );
+        let what = format!("seed {seed}, grouped {grouped}, evenly spaced {even}");
+        expect(&d, want, &what);
         seen[want.min(2)] += 1;
     }
     assert!(

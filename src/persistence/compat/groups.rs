@@ -196,7 +196,7 @@ fn name(shapes: &[&LoopData], groups: &HashMap<i64, &ShapeGroup>, n: usize) -> S
 /// - one with some but not all shapes of a text or a generated set, or a text without the shape it follows, or that shape without
 ///   the text; and one with a source of a relief made from shapes, whose record stays on the drawing;
 /// - one whose shapes are not all originals of the same live array;
-/// - one with an inlay on a live array: refused on loose shapes, but not on an instance;
+/// - one with an inlay on a live array: refused on loose shapes and on an instance, so it stays as it was saved;
 /// - one with a point too far away to move exactly, or whose tabs take too long to measure.
 fn blocked(d: &ProjectData, olds: &[Old]) -> BTreeSet<usize> {
     let mut out = BTreeSet::new();
@@ -630,9 +630,9 @@ mod tests {
         l
     }
 
-    /// The comparison of inlays on its own, without [`blocked`]: an instance on a live array may have an inlay, its shapes may not.
+    /// Without [`blocked`]: an inlay on a live array is refused on an instance as on its shapes, so converting does not free it.
     #[test]
-    fn an_inlay_that_would_no_longer_be_refused_keeps_its_group() {
+    fn an_inlay_on_a_live_array_is_still_refused_when_its_group_converts() {
         let mut d = shapes::blank_project().data;
         let op: OperationId = OperationId::from_wire(1).unwrap();
         for x in [0.0, 30.0] {
@@ -651,14 +651,16 @@ mod tests {
             name: String::new(),
             p: shapes::default_op_params("t1"),
         };
-        for (kind, converts) in [(OpKind::Online, true), (OpKind::Inlay, false)] {
+        for (kind, refused) in [(OpKind::Online, 0), (OpKind::Inlay, 1)] {
             o.p.kind = kind;
             d.ops = vec![o.clone()];
             crate::ids::normalize(&mut d);
             let olds = find(&d);
-            assert_eq!(blocked(&d, &olds).is_empty(), converts);
-            let new = convert(&d, &olds, &mut BTreeSet::new(), parts::SEARCH_WORK);
-            assert_eq!(new.is_some(), converts, "{kind:?}");
+            assert_eq!(blocked(&d, &olds).len(), refused);
+            assert_eq!(parts::inlay_conflicts(&d).len(), refused);
+            let new = convert(&d, &olds, &mut BTreeSet::new(), parts::SEARCH_WORK).unwrap();
+            assert_eq!(new.instances[0].arr, Some(2));
+            assert_eq!(parts::inlay_conflicts(&new).len(), refused, "{kind:?}");
         }
     }
 }

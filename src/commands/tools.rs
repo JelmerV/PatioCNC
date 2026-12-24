@@ -31,7 +31,7 @@ pub fn is_current(doc: &Document, plan: &ToolPlan, points: Option<Points>) -> bo
 /// itself, but not those in groups.
 pub(crate) fn consumed(doc: &Document, plan: &ToolPlan) -> Vec<crate::document::curves::Lost> {
     let mut out = doc.consumed_curves(&plan.consumed());
-    if plan.lifted {
+    if plan.lifted.is_some() {
         let straight: Vec<_> = plan.straightened().collect();
         let of = doc.consumed_curves(&straight).into_iter();
         out.extend(of.map(|(id, name, _)| (id, name, false)));

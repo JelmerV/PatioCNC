@@ -121,6 +121,7 @@ pub static COMBINE: Typed<Combine> = Typed::new();
 
 impl TypedTool for Combine {
     type Params = Params;
+    const THROUGH_GROUPS: bool = true;
 
     fn descriptor() -> &'static ToolDescriptor {
         &DESCRIPTOR

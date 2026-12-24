@@ -18,7 +18,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use crate::document::Document;
-use crate::i18n::{n_, tr, tr_f};
+use crate::i18n::{n_, tr, tr_f, tr_n};
 use crate::ids::{self, ObjectId};
 use crate::model::{LoopData, ProjectData};
 use crate::parts::lift::{self, Lifted};
@@ -144,6 +144,33 @@ impl<'a> ToolContext<'a> {
             Some(memo) => memo.lift(self.data, self.revision, self.selection),
             None => lift::lift(self.data, self.selection).map(Arc::new),
         })
+    }
+
+    /// What a tool of scope `scope` that works through groups has loose: [`ToolContext::lifted`], or with nothing selected the shapes of
+    /// the whole drawing. Also how many shapes of that are left out, because their groups have linked copies.
+    pub fn reach(&self, scope: Scope) -> (Option<Arc<Lifted>>, usize) {
+        let whole = scope == Scope::SelectionOrAll && self.selection.is_empty();
+        if !whole || self.points.is_some() || self.data.parts.is_empty() {
+            return (self.lifted().and_then(Result::ok), 0);
+        }
+        let (selection, left) = lift::everything(self.data);
+        let all = ToolContext {
+            selection: &selection,
+            ..*self
+        };
+        (all.lifted().and_then(Result::ok), left)
+    }
+
+    /// The same context with the shapes of groups loose.
+    pub fn within<'b>(&self, l: &'b Lifted) -> ToolContext<'b>
+    where
+        'a: 'b,
+    {
+        ToolContext {
+            data: &l.data,
+            selection: &l.selection,
+            ..*self
+        }
     }
 
     /// The shapes the selection holds, those of groups included.
@@ -394,8 +421,8 @@ pub struct ToolPlan {
     /// Native shapes removed only because native results replaced them (e.g. a circle offset into concentric circles): not
     /// converted to polylines.
     pub kept_native: Vec<ObjectId>,
-    /// The edits are to the shapes of groups as loose ones ([`crate::parts::lift`]).
-    pub lifted: bool,
+    /// The edits are to the shapes of groups as loose ones ([`crate::parts::lift`]): of these.
+    pub lifted: Option<Selection>,
 }
 
 impl ToolPlan {
@@ -466,19 +493,23 @@ impl ToolPlan {
     /// [`ToolPlan::preview`] and the commit, so a preview shows exactly what Apply writes.
     pub(crate) fn apply_to(&self, d: &mut ProjectData) -> Selection {
         let sel = &self.key.doc.selection;
-        if !self.lifted {
+        let Some(shapes) = &self.lifted else {
             return self.write(d).0;
-        }
+        };
         // that it works was seen when the plan was made
-        self.write_lifted(d)
+        self.write_lifted(d, shapes)
             .map_or_else(|_| sel.clone(), |(s, _)| s)
     }
 
     /// [`ToolPlan::apply_to`] through the groups in the selection. Returns the names of the groups that are gone as well, and does
     /// nothing when the result has no place, for the reason given.
-    fn write_lifted(&self, d: &mut ProjectData) -> Result<(Selection, Vec<String>), &'static str> {
+    fn write_lifted(
+        &self,
+        d: &mut ProjectData,
+        shapes: &Selection,
+    ) -> Result<(Selection, Vec<String>), &'static str> {
         let sel = &self.key.doc.selection;
-        let (ids, gone) = lift::through(d, sel, |d, _| Ok(self.write(d)), sel)?;
+        let (ids, gone) = lift::through(d, shapes, |d, _| Ok(self.write(d)), sel)?;
         if self.select == AfterSelect::Results {
             return Ok((ids, gone));
         }
@@ -688,7 +719,7 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
         match ctx.lifted().filter(|_| T::THROUGH_GROUPS) {
             None => T::available(ctx),
             Some(Err(why)) => Err(Unavailable::Refused(why)),
-            Some(Ok(l)) => T::available(&within(ctx, &l)),
+            Some(Ok(l)) => T::available(&ctx.within(&l)),
         }
     }
     fn plan(&self, ctx: &ToolContext, values: &Values) -> Result<ToolPlan, ToolError> {
@@ -704,12 +735,12 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
             .map_err(ToolError::Field)?;
         let params = T::params(values).map_err(ToolError::Field)?;
         self.available(ctx).map_err(ToolError::Unavailable)?;
-        let lifted = match ctx.lifted().filter(|_| T::THROUGH_GROUPS) {
-            Some(Ok(l)) => Some(l),
-            _ => None,
+        let (lifted, left) = match T::THROUGH_GROUPS {
+            true => ctx.reach(d.scope),
+            false => (None, 0),
         };
         let p = match &lifted {
-            Some(l) => T::edits(&within(ctx, l), &params),
+            Some(l) => T::edits(&ctx.within(l), &params),
             None => T::edits(ctx, &params),
         };
         let mut plan = ToolPlan {
@@ -720,10 +751,10 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
             select: p.select,
             to_polyline: p.to_polyline,
             kept_native: p.kept_native,
-            lifted: lifted.is_some(),
+            lifted: lifted.map(|l| l.selection.clone()),
         };
-        if plan.lifted && !plan.edits.is_empty() {
-            match plan.write_lifted(&mut ctx.data.clone()) {
+        if let Some(shapes) = plan.lifted.as_ref().filter(|_| !plan.edits.is_empty()) {
+            match plan.write_lifted(&mut ctx.data.clone(), shapes) {
                 Ok((_, gone)) => plan.notes.extend(gone.iter().map(|name| {
                     let text = tr_f("{name} is empty now, so it is gone.", &[("name", name)]);
                     ToolNote::info(EMPTY_GROUP, text)
@@ -734,23 +765,26 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
                 }
             }
         }
+        if left > 0 {
+            plan.notes.push(ToolNote::info(
+                LINKED_LEFT,
+                tr_n(
+                    left as u64,
+                    "{n} shape in groups with linked copies or in a live array was left as it is: open such a group to change it.",
+                    "{n} shapes in groups with linked copies or in a live array were left as they are: open such a group to change them.",
+                ),
+            ));
+        }
         Ok(plan)
     }
 }
 
 /// A group is gone, because the tool left nothing in it.
 pub const EMPTY_GROUP: &str = "groups.empty";
+/// Nothing was selected, and the shapes of groups with linked copies were left out.
+pub const LINKED_LEFT: &str = "groups.linked_left";
 /// The result has no place among the groups the shapes are in, so nothing was done.
 pub const NO_PLACE: &str = "groups.no_place";
-
-/// `ctx` with the shapes of the groups loose.
-fn within<'a>(ctx: &ToolContext<'a>, l: &'a Lifted) -> ToolContext<'a> {
-    ToolContext {
-        data: &l.data,
-        selection: &l.selection,
-        ..*ctx
-    }
-}
 
 /// The refusals every tool that reshapes the selected shapes shares: a linked result without its sources, a linked result at
 /// all, a placed Part, or a locked shape.

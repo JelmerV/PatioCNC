@@ -613,6 +613,7 @@ pub(crate) fn refusal(
 
 impl TypedTool for FitJoints {
     type Params = Params;
+    const THROUGH_GROUPS: bool = true;
 
     fn descriptor() -> &'static ToolDescriptor {
         &DESCRIPTOR

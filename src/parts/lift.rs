@@ -287,13 +287,23 @@ impl Lifted {
     ) -> Result<HashMap<ObjectId, ObjectId>, &'static str> {
         let known: HashSet<ObjectId> = self.data.loops.iter().map(|l| l.id).collect();
         let all: Vec<ObjectId> = self.selection.iter().copied().collect();
+        let there: HashSet<ObjectId> = after.loops.iter().map(|l| l.id).collect();
+        let gone: Vec<&LoopData> = (self.data.loops.iter())
+            .filter(|l| !there.contains(&l.id))
+            .collect();
         let mut out = HashMap::new();
         for l in &after.loops {
-            if known.contains(&l.id) {
-                out.extend(self.homes.get(&l.id).map(|p| (l.id, *p)));
-                continue;
-            }
-            let sources = made.get(&l.id).filter(|s| !s.is_empty()).unwrap_or(&all);
+            let joined;
+            let sources = if known.contains(&l.id) {
+                joined = self.joined(l, &gone);
+                if joined.is_empty() {
+                    out.extend(self.homes.get(&l.id).map(|p| (l.id, *p)));
+                    continue;
+                }
+                &joined
+            } else {
+                made.get(&l.id).filter(|s| !s.is_empty()).unwrap_or(&all)
+            };
             let to = self.common(sources);
             let not_cut = |s: &ObjectId| self.skipped(self.homes.get(s).copied());
             if !self.skipped(to)
@@ -307,6 +317,34 @@ impl Lifted {
         Ok(out)
     }
 
+    /// Shape `l`, which was there before, and those of `gone` from other places that a tool joined to it: none when it is still where
+    /// it was, or smaller.
+    fn joined(&self, l: &LoopData, gone: &[&LoopData]) -> Vec<ObjectId> {
+        let home = self.homes.get(&l.id);
+        let others: Vec<&LoopData> = (gone.iter())
+            .filter(|g| self.homes.get(&g.id) != home)
+            .copied()
+            .collect();
+        let own = self.data.loops.iter().find(|w| w.id == l.id);
+        let Some(own) = own.filter(|w| !others.is_empty() && !same_outline(w, l)) else {
+            return vec![];
+        };
+        if points_mm(l).all(|p| shapes::dist_to_loop(own, p) <= NEAR) {
+            return vec![];
+        }
+        let mut from = along(l, &others);
+        if !from.is_empty() {
+            from.push(l.id);
+        }
+        from
+    }
+
+    /// The definition, and the number there, of the text or feature group that has number `n` on the copy.
+    pub(crate) fn own_group(&self, n: i64) -> Option<(ObjectId, i64)> {
+        let g = self.groups.iter().find(|(_, there, _)| *there == n)?;
+        Some((g.0, g.2))
+    }
+
     /// The place of each text and feature group of `after`: that of its shapes, which is one place for all of them and for what a
     /// linked feature follows.
     fn group_places(
@@ -315,7 +353,6 @@ impl Lifted {
         homes: &HashMap<ObjectId, ObjectId>,
     ) -> Result<HashMap<i64, Option<ObjectId>>, &'static str> {
         let was: HashMap<i64, &ShapeGroup> = self.data.groups.iter().map(|g| (g.id, g)).collect();
-        let known: HashSet<ObjectId> = self.data.loops.iter().map(|l| l.id).collect();
         let there: HashSet<ObjectId> = after.loops.iter().map(|l| l.id).collect();
         let mut members: HashMap<i64, Vec<&LoopData>> = HashMap::new();
         for l in &after.loops {
@@ -333,8 +370,8 @@ impl Lifted {
                 false => shapes.first().and_then(of),
             };
             let whole = g.text.is_some() || g.linked.is_some() || g.generated.is_some();
-            // a copy of a member may go elsewhere: it is no member there
-            let stays = |l: &&LoopData| of(l) == place || (!whole && !known.contains(&l.id));
+            // a copy of a member, or one that was joined to a shape elsewhere, may go there: it is no member any more
+            let stays = |l: &&LoopData| of(l) == place || !whole;
             if !shapes.iter().all(stays) {
                 return Err(if g.linked.is_some() { FEATURE } else { SET });
             }
@@ -586,28 +623,82 @@ fn same_outline(a: &LoopData, b: &LoopData) -> bool {
     }
 }
 
-/// Those of `among` that `made` runs along, so was made from: a point of `made` lies on their outline. All of them when it runs along
-/// none.
-pub(crate) fn made_from(made: &LoopData, among: &[&LoopData]) -> Vec<ObjectId> {
-    const NEAR: f64 = 0.003;
-    let all = || among.iter().map(|l| l.id).collect();
-    let (true, Some(b)) = (among.len() > 1, shapes::bbox(made)) else {
-        return all();
+/// How near a point of a result lies to the outline it was made from, mm.
+const NEAR: f64 = 0.003;
+
+fn points_mm(l: &LoopData) -> impl Iterator<Item = [f64; 2]> + '_ {
+    (l.pts.as_chunks::<2>().0.iter()).map(|p| p.map(|v| v as f64 / shapes::S))
+}
+
+/// Those of `among` that `made` runs along: a point of `made` lies on their outline.
+fn along(made: &LoopData, among: &[&LoopData]) -> Vec<ObjectId> {
+    let Some(b) = shapes::bbox(made) else {
+        return vec![];
     };
-    let points: Vec<[f64; 2]> = (made.pts.as_chunks::<2>().0.iter())
-        .map(|p| p.map(|v| v as f64 / shapes::S))
-        .collect();
     let along = |l: &&&LoopData| {
         let apart = shapes::bbox(l).is_none_or(|a| {
             a[0] > b[2] + NEAR || b[0] > a[2] + NEAR || a[1] > b[3] + NEAR || b[1] > a[3] + NEAR
         });
-        !apart && points.iter().any(|p| shapes::dist_to_loop(l, *p) <= NEAR)
+        !apart && points_mm(made).any(|p| shapes::dist_to_loop(l, p) <= NEAR)
     };
-    let found: Vec<ObjectId> = among.iter().filter(along).map(|l| l.id).collect();
+    among.iter().filter(along).map(|l| l.id).collect()
+}
+
+/// The shapes of `among` that `made` was made from: those it runs along, or all when it runs along none.
+pub(crate) fn made_from(made: &LoopData, among: &[&LoopData]) -> Vec<ObjectId> {
+    let found = match among.len() {
+        0 | 1 => vec![],
+        _ => along(made, among),
+    };
     match found.is_empty() {
-        true => all(),
+        true => among.iter().map(|l| l.id).collect(),
         false => found,
     }
+}
+
+/// The whole drawing for a tool that works on everything when nothing is selected: the loose shapes and those of every group that is
+/// in one place only. Also how many shapes of groups with linked copies or in a live array are left out.
+pub(crate) fn everything(d: &ProjectData) -> (Selection, usize) {
+    let counts = crate::nesting::placed_counts(d, |_| true);
+    let tops = d.instances.iter().filter(|i| repeats(d, i.arr));
+    let arrayed = crate::nesting::reachable_from(d, tops.map(|i| i.part));
+    let mut sel: Selection = d.loops.iter().map(|l| l.id).collect();
+    let mut left = 0;
+    for p in &d.parts {
+        match counts.get(&p.id) {
+            Some(1) if !arrayed.contains(&p.id) => sel.extend(p.loops.iter().map(|l| l.id)),
+            Some(n) if *n > 0 => left += p.loops.len(),
+            _ => {}
+        }
+    }
+    (sel, left)
+}
+
+/// The shapes `ids` where they are on the stock, those of groups at the first place of the group.
+pub fn placed_shapes(d: &ProjectData, ids: &HashSet<ObjectId>) -> Vec<LoopData> {
+    let mine = |l: &&LoopData| ids.contains(&l.id);
+    let mut out: Vec<LoopData> = d.loops.iter().filter(mine).cloned().collect();
+    if out.len() == ids.len() || d.parts.is_empty() {
+        return out;
+    }
+    let holds = |p: &&PartDef| p.loops.iter().any(|l| ids.contains(&l.id));
+    let parts: Vec<&PartDef> = d.parts.iter().filter(holds).collect();
+    let places = regroup::first_places(d, &parts.iter().map(|p| p.id).collect());
+    for p in parts {
+        let Some(at) = places.get(&p.id) else {
+            continue;
+        };
+        out.extend(p.loops.iter().filter(mine).map(|l| match at_origin(at) {
+            true => l.clone(),
+            false => shape_world(at, l),
+        }));
+    }
+    out
+}
+
+/// [`placed_shapes`] for one.
+pub fn placed_shape(d: &ProjectData, id: ObjectId) -> Option<LoopData> {
+    placed_shapes(d, &HashSet::from([id])).pop()
 }
 
 /// Runs `tool` on `d` with the shapes that `sel` holds, those of groups lifted, and puts the result back into the groups. `tool` gets

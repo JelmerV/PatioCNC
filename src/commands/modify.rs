@@ -106,7 +106,7 @@ pub fn offset(
         select: crate::tools::AfterSelect::Results,
         to_polyline: vec![],
         kept_native,
-        lifted: matches!(lifted, Some(Ok(_))),
+        lifted: lifted.and_then(Result::ok).map(|_| sel.clone()),
     };
     let consumed = super::tools::consumed(doc, &plan);
     let o = run_selecting(

@@ -6,8 +6,56 @@ use crate::selection::Selection;
 use super::{run, run_selecting, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
-use crate::model::LoopData;
+use crate::model::{LoopData, ProjectData};
+use crate::parts::lift;
 use crate::shapes;
+
+/// Whether shape `id` is on the drawing or in a group.
+fn there(d: &ProjectData, id: ObjectId) -> bool {
+    let mut all = d.loops.iter().chain(d.parts.iter().flat_map(|p| &p.loops));
+    all.any(|l| l.id == id)
+}
+
+/// Why the group shape `one` is in cannot be changed from outside.
+fn lift_refusal(d: &ProjectData, one: &Selection) -> Option<&'static str> {
+    lift::needs(d, one).then(|| lift::lift(d, one).err())?
+}
+
+/// Runs `f` with the shapes of the group that shape `one` is in loose. What it makes was made from that shape.
+fn through(
+    d: &mut ProjectData,
+    one: &Selection,
+    f: impl FnOnce(&mut ProjectData) -> Selection,
+) -> Selection {
+    let tool = |d: &mut ProjectData, one: &Selection| {
+        let known = crate::ids::all_ids(d);
+        let ids = f(d);
+        let from: Vec<ObjectId> = one.iter().copied().collect();
+        let new = d.loops.iter().filter(|l| !known.contains(&l.id));
+        let made = new.map(|l| (l.id, from.clone())).collect();
+        Ok((ids, made))
+    };
+    // a piece of the shape goes where the shape was, so the result has a place
+    lift::through(d, one, tool, one).map_or_else(|_| one.clone(), |(ids, _)| ids)
+}
+
+/// The shapes a click of Trim or Extend looks at: the loose ones as they are listed, then those of the groups where they are on the
+/// stock. A linked group's shapes come once for each copy.
+pub fn in_view(d: &ProjectData) -> Vec<LoopData> {
+    let mut all = d.loops.clone();
+    if !d.instances.is_empty() {
+        let shown = crate::expand::for_display(d);
+        let placed = (shown.shapes.into_iter())
+            .filter(|s| s.source.instance.is_some() && s.source.cell.is_none());
+        all.extend(placed.map(|s| s.geometry));
+    }
+    all
+}
+
+/// Why a click cannot change shape `id`, a shape of a group.
+pub fn refusal(d: &ProjectData, id: ObjectId) -> Option<&'static str> {
+    lift_refusal(d, &Selection::from([id]))
+}
 
 /// Trim: shape `id` is replaced by `pieces` (none: it goes, with its manual tabs); pieces whose ends meet other open shapes'
 /// ends join them. The result becomes the selection.
@@ -16,12 +64,10 @@ pub fn trim(
     id: ObjectId,
     pieces: Vec<LoopData>,
 ) -> Result<Outcome<()>, EditError> {
-    let Some(t) = crate::ids::positions(doc.data(), &Selection::from([id]))
-        .first()
-        .copied()
-    else {
+    let one = Selection::from([id]);
+    if !there(doc.data(), id) || lift_refusal(doc.data(), &one).is_some() {
         return run(doc, None, |_| ());
-    };
+    }
     let consumed = if pieces.is_empty() {
         vec![]
     } else {
@@ -31,21 +77,26 @@ pub fn trim(
         doc,
         None,
         |d| {
-            let n_before = d.loops.len();
-            let mut it = pieces.into_iter();
-            match it.next() {
-                // the first piece takes the shape's place, so every other shape keeps its position
-                Some(first) => {
-                    d.loops[t] = first;
-                    d.loops.extend(it);
+            through(d, &one, |d| {
+                let Some(t) = d.loops.iter().position(|l| l.id == id) else {
+                    return Selection::new();
+                };
+                let n_before = d.loops.len();
+                let mut it = pieces.into_iter();
+                match it.next() {
+                    // the first piece takes the shape's place, so every other shape keeps its position
+                    Some(first) => {
+                        d.loops[t] = first;
+                        d.loops.extend(it);
+                    }
+                    None => {
+                        let gone = d.loops[t].id;
+                        d.loops.remove(t);
+                        shapes::tabs_drop(&mut d.ops, &[gone]);
+                    }
                 }
-                None => {
-                    let gone = d.loops[t].id;
-                    d.loops.remove(t);
-                    shapes::tabs_drop(&mut d.ops, &[gone]);
-                }
-            }
-            join_after_trim(d, t, n_before)
+                join_after_trim(d, t, n_before)
+            })
         },
         |sel| Some(sel.clone()),
     )?;
@@ -59,7 +110,19 @@ pub fn trim(
 
 /// Extend: shape `id` is replaced by its extended version `r`; the selection is cleared.
 pub fn extend(doc: &mut Document, id: ObjectId, r: LoopData) -> Result<Outcome<()>, EditError> {
-    let o = super::edit_shapes(doc, None, &Selection::from([id]), false, |l| *l = r.clone())?;
+    let one = Selection::from([id]);
+    let o = if lift::needs(doc.data(), &one) {
+        run(doc, None, |d| {
+            through(d, &one, |d| {
+                for l in d.loops.iter_mut().filter(|l| l.id == id) {
+                    *l = LoopData { id, ..r.clone() };
+                }
+                Selection::new()
+            });
+        })?
+    } else {
+        super::edit_shapes(doc, None, &one, false, |l| *l = r.clone())?
+    };
     doc.sel_mut().clear();
     Ok(o)
 }

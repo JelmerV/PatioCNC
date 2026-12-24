@@ -591,12 +591,14 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
                 ),
             });
         }
-        // the highest the program lifts above the stock: the safe height, or an air cut's lift above it
+        // the highest the program lifts above the stock: the safe height, an air cut's lift above it, or the parking height at the
+        // end (not in the move list)
+        let park = mc.park.filter(|_| !out.moves.is_empty()).unwrap_or(0.0);
         let lift = out
             .moves
             .iter()
             .flat_map(|m| [m.from[2], m.to[2]])
-            .fold(data.job.safe, f64::max);
+            .fold(data.job.safe.max(park), f64::max);
         if mc.z > 0.0 && t_stock + lift > mc.z + 1e-6 {
             found.push(Finding { clamps: vec![], kind: Kind::ZTravel, op: None, mv: None, at: [0.0, 0.0, 0.0], count: 1,
                 msg: tr_f("The stock ({t} mm) plus the highest the tool lifts above it ({lift} mm) is more than the machine's Z travel ({z} mm).", &[("t", &format!("{:.1}", t_stock)), ("lift", &format!("{:.1}", lift)), ("z", &format!("{:.1}", mc.z))]) });

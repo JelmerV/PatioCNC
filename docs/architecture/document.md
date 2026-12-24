@@ -92,7 +92,8 @@
   named in the follow note. Break into shapes (`parts::breaking`) keeps the outlines that are cut:
   a feature the drawing does not make just so loses its link and is named in the follow note. An inlay stays linked at any angle:
   when its Part is turned or mirrored, the plug beside the pocket gets the optional `turn_deg`, the directions its settings count in
-  (`linked::placed`), and its outlines keep the rounding they had there. The key is written only for such a plug and does not raise
+  (`linked::placed`), and its outlines keep the rounding, and after half a turn the order, they had there. The key is written only
+  for such a plug and does not raise
   the file version.
   Its last step, and that of Make unique, is `linked::keep_outlines`: it compares what is cut before with what is cut after the
   refresh that follows, and unlinks a feature or does nothing, with the reason, when that differs. A result changes

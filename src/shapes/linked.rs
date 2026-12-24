@@ -468,7 +468,7 @@ fn up_to_date<'a>(
         return matches(paths, shapes, off.unwrap_or(0));
     }
     let own: Vec<Path> = shapes.clone().map(LoopData::path).collect();
-    matches(&own, shapes, 0) && placed::pairs(paths, &own).is_some()
+    matches(&own, shapes, 0) && placed::same_outlines(paths, &own)
 }
 
 fn materialize(d: &mut ProjectData, group: i64, paths: Vec<Path>, layer: Option<LayerId>) {

@@ -2,6 +2,7 @@
 use super::super::group_order::Rng;
 use super::*;
 use patiocnc_core::commands::project::put_plug_on_piece;
+use patiocnc_core::commands::{groups, modify};
 
 /// Pockets of every kind of outline, one in the other, and their plug beside them or on a blank.
 fn pockets(rng: &mut Rng, blank: bool) -> ProjectData {
@@ -169,4 +170,187 @@ fn a_group_with_an_inlay_is_broken_up_at_any_angle() {
         assert!(plain, "{seed} {turn}");
     }
     assert!(placed > 50);
+}
+
+/// `n` pockets of different sizes in a row and their plug beside them, in one group.
+fn row(n: usize) -> (Document, Selection) {
+    let mut d = shapes::blank_project().data;
+    (d.stock.w, d.stock.h) = (900.0, 900.0);
+    let rect = |k: usize| {
+        let x = 300.0 + 40.0 * k as f64;
+        shapes::new_rect([x, 300.0], [x + 20.0 + k as f64, 330.0], 0.0, None)
+    };
+    d.loops = (0..n).map(rect).collect();
+    patiocnc_core::ids::normalize(&mut d);
+    let all: Selection = d.loops.iter().map(|l| l.id).collect();
+    linked::add_inlay(&mut d, &all, None).unwrap();
+    let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
+    shapes::put_plug_on_piece(&mut d, pocket, plug, None);
+    let mut f = shapes::blank_project();
+    f.data = d;
+    let mut held = Document::new(f, String::new());
+    let all = whole(held.data());
+    let top = groups::group(&mut held, &all).unwrap().value.selection;
+    (held, top)
+}
+
+/// The Part editor's document, which draws the features again as it opens.
+fn session(held: &Document, id: ObjectId) -> Document {
+    let mut f = shapes::blank_project();
+    f.data = patiocnc_core::parts::edit_session(held.data(), id).unwrap();
+    Document::new(f, String::new())
+}
+
+fn programs(d: &ProjectData) -> [Vec<String>; 2] {
+    use patiocnc_core::model::Units;
+    [Units::Metric, Units::Imperial].map(|u| patiocnc_core::generate(d, u).unwrap().lines.to_vec())
+}
+
+fn turn_of(d: &ProjectData) -> Option<f64> {
+    match plug(d) {
+        Feature::InlayPlug { turn_deg, .. } => *turn_deg,
+        _ => panic!("no plug"),
+    }
+}
+
+/// Half a turn puts the outlines of the plug in another order than its settings make them. Every command keeps it linked, as it is, in
+/// its cutting order and with the same program.
+#[test]
+fn an_inlay_of_several_outlines_stays_linked_after_half_a_turn() {
+    type Turn = fn(&mut Document, &Selection);
+    let turns: [Turn; 3] = [
+        |d, top| {
+            modify::mirror(d, top, true).unwrap();
+        },
+        |d, top| {
+            modify::rotate(d, top, [350.0, 315.0], 180.0).unwrap();
+        },
+        |d, top| {
+            modify::mirror(d, top, false).unwrap();
+        },
+    ];
+    for n in 1..=3 {
+        for (k, turn) in turns.iter().enumerate() {
+            let at = format!("{n} outlines, turn {k}");
+            let (mut held, top) = row(n);
+            turn(&mut held, &top);
+            let before = held.data().clone();
+            let was = (sequence(&before).len(), programs(&before));
+            let places =
+                |d: &ProjectData| -> Vec<_> { sequence(d).iter().map(shapes::bbox).collect() };
+            let same = |held: &Document, what: &str| {
+                let d = held.data();
+                assert_eq!(check_cutting(d), Ok(()), "{at}: {what}");
+                assert!(places(d) == places(&before), "{at}: {what}, order");
+                assert!(outlines(d) == outlines(&before), "{at}: {what}, outlines");
+                assert!(
+                    (sequence(d).len(), programs(d)) == was,
+                    "{at}: {what}, program"
+                );
+                plug(d);
+            };
+            groups::ungroup(&mut held, &top).unwrap_or_else(|e| panic!("{at}: {e}"));
+            assert!(held.data().instances.is_empty());
+            same(&held, "Ungroup");
+            // only another order needs to be said: from another point the numbers are put right
+            let other_order = n > 1 && k < 2;
+            assert_eq!(turn_of(held.data()), other_order.then_some(0.0), "{at}");
+            let again = load_project_with_report(&save_project(held.file()).unwrap());
+            let again = Document::new(again.unwrap().0, String::new());
+            assert!(again.data().loops == held.data().loops, "{at}: opened");
+            // in a group again, turned back, and out of it
+            let all = whole(held.data());
+            let top = groups::group(&mut held, &all).unwrap().value.selection;
+            same(&held, "Group again");
+            turn(&mut held, &top);
+            assert_eq!(check_cutting(held.data()), Ok(()), "{at}");
+            let turned = held.data().clone();
+            groups::ungroup(&mut held, &top).unwrap_or_else(|e| panic!("{at}: {e}"));
+            assert!(outlines(held.data()) == outlines(&turned), "{at}: back");
+
+            let (mut held, top) = row(n);
+            turn(&mut held, &top);
+            commands::break_into_shapes(&mut held, &top).unwrap();
+            same(&held, "Break into shapes");
+            assert_eq!(held.take_follow_note(), None, "{at}");
+
+            // a pocket has one plug: no copy of the group is made or unlinked, and nothing changes
+            let (mut held, top) = row(n);
+            turn(&mut held, &top);
+            edit(&mut held, |d| {
+                let copy =
+                    patiocnc_core::parts::duplicate_instance(d, *top.first().unwrap(), 0.0, 200.0);
+                let mut all = d.instances.iter_mut();
+                all.find(|i| Some(i.id) == copy).unwrap().skip = true;
+            });
+            let two = held.data().clone();
+            assert!(groups::unlink(&mut held, &top).is_err(), "{at}");
+            assert!(groups::duplicate_independent(&mut held, &top, [0.0, 200.0]).is_err());
+            assert!(groups::duplicate_linked(&mut held, &top, [0.0, 200.0]).is_err());
+            assert!(*held.data() == two, "{at}: Unlink and Duplicate");
+            same(&held, "Unlink and Duplicate");
+
+            // Done in the editor, with and without an edit
+            let (mut held, top) = row(n);
+            turn(&mut held, &top);
+            let id = *top.first().unwrap();
+            let sub = session(&held, id);
+            patiocnc_core::commands::parts::commit_session(&mut held, id, "Edit", sub.data())
+                .unwrap();
+            same(&held, "Done");
+            let mut sub = session(&held, id);
+            edit(&mut sub, |d| shapes::translate(&mut d.loops[0], 0.0, 3.0));
+            patiocnc_core::commands::parts::commit_session(&mut held, id, "Edit", sub.data())
+                .unwrap();
+            assert_eq!(check_cutting(held.data()), Ok(()), "{at}: Done");
+            assert!(outlines(held.data()) == outlines(sub.data()), "{at}: Done");
+            groups::ungroup(&mut held, &top).unwrap_or_else(|e| panic!("{at}: {e}"));
+            assert!(outlines(held.data()) == outlines(sub.data()), "{at}: Done");
+        }
+    }
+}
+
+/// A plug that came out of a turned group may be off by its rounding and no more, and only its own outlines will do.
+#[test]
+fn a_turned_plug_that_is_off_is_refused() {
+    let (mut held, top) = row(2);
+    modify::mirror(&mut held, &top, true).unwrap();
+    groups::ungroup(&mut held, &top).unwrap();
+    assert_eq!(turn_of(held.data()), Some(0.0));
+    for (by, fits) in [(12, true), (-12, true), (13, false), (-13, false)] {
+        let mut d = held.data().clone();
+        let l = d.loops.iter_mut().rfind(|l| l.grp.is_some()).unwrap();
+        l.pts.iter_mut().step_by(2).for_each(|x| *x += by);
+        assert_eq!(check_cutting(&d).is_ok(), fits, "{by}");
+    }
+    // one outline twice, and the other not at all
+    let mut d = held.data().clone();
+    let own: Vec<usize> = (0..d.loops.len())
+        .filter(|&k| d.loops[k].grp.is_some())
+        .collect();
+    d.loops[own[0]].pts = d.loops[own[1]].pts.clone();
+    assert!(check_cutting(&d).is_err());
+}
+
+/// A plug that is turned already goes the other way in a mirrored group.
+#[test]
+fn a_turned_plug_comes_out_of_a_mirrored_group_in_its_place() {
+    for first in [90.0, 33.0] {
+        for (then, turn) in [(0.0, -first), (12.5, 12.5 - first)] {
+            let (mut held, top) = row(2);
+            modify::rotate(&mut held, &top, [350.0, 315.0], first).unwrap();
+            groups::ungroup(&mut held, &top).unwrap();
+            let near = |a: Option<f64>, b: f64| (a.unwrap() - b.rem_euclid(180.0)).abs() < 1e-6;
+            assert!(near(turn_of(held.data()), first), "{first}");
+            let all = whole(held.data());
+            let top = groups::group(&mut held, &all).unwrap().value.selection;
+            modify::mirror(&mut held, &top, true).unwrap();
+            modify::rotate(&mut held, &top, [350.0, 315.0], then).unwrap();
+            let before = held.data().clone();
+            groups::ungroup(&mut held, &top).unwrap_or_else(|e| panic!("{first} {then}: {e}"));
+            assert!(near(turn_of(held.data()), turn), "{first} {then}");
+            assert!(outlines(held.data()) == outlines(&before), "{first} {then}");
+            assert_eq!(check_cutting(held.data()), Ok(()), "{first} {then}");
+        }
+    }
 }

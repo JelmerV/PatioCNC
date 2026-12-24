@@ -419,7 +419,9 @@ pub(crate) fn carry(
 
 /// Makes the features of `groups`, whose outlines are among `shapes` and just came out of a group, right for the drawing without
 /// changing what is cut. A feature stays linked when its outlines are, number for number, what the settings make there. A plug may be
-/// numbered or listed differently: its operation works on the area inside, so its shapes are put in the order the settings make them.
+/// numbered differently: its operation works on the area inside, so its points are numbered as the settings make them. When they make its
+/// outlines in another order, as after half a turn, its shapes stay as they are, in their cutting order, and its settings say that it
+/// came out of a group ([`super::placed`]).
 /// The other features lose their link, and are returned: name, and whether it is an inlay. Those in `broken` were out of date before
 /// and stay as they are.
 pub(crate) fn settle(
@@ -447,7 +449,7 @@ pub(crate) fn settle(
         if inlay && tried.insert((id, false)) && renumber_plug(&mut v, id, &f) {
             continue;
         }
-        // rounded at another place: its settings say so from now on
+        // rounded at another place, or listed otherwise: its settings say so from now on
         if inlay && tried.insert((id, true)) {
             let mut f = f;
             super::placed::mark(&mut f);
@@ -469,9 +471,9 @@ pub(crate) fn settle(
     lost
 }
 
-/// Lists the outlines of plug `id`, and the points of each, as `f` makes them. False when they are not the same outlines. Nothing is
-/// changed when something other than a plug operation cuts them, as that can go by the first point: then only a plug with a place of
-/// its own ([`super::placed`]) is right as it is.
+/// Lists the points of each outline of plug `id` as `f` makes them. False when they are not the same outlines in the same order. Nothing
+/// is changed when something other than a plug operation cuts them, as that can go by the first point. A plug with a place of its own
+/// ([`super::placed`]) is right as it is, in any order.
 fn renumber_plug(d: &mut ProjectData, id: i64, f: &Feature) -> bool {
     let Ok(made) = f.contours(d) else {
         return false;
@@ -479,36 +481,26 @@ fn renumber_plug(d: &mut ProjectData, id: i64, f: &Feature) -> bool {
     let slots: Vec<usize> = (0..d.loops.len())
         .filter(|&k| d.loops[k].grp == Some(id))
         .collect();
-    let own: Vec<LoopData> = slots.iter().map(|&k| d.loops[k].clone()).collect();
-    let paths: Vec<Path> = own.iter().map(LoopData::path).collect();
-    let placed = super::placed::is_placed(f);
-    let mut left: Vec<usize> = (0..own.len()).collect();
-    let exact: Option<Vec<(usize, usize)>> = (made.iter())
-        .map(|m| {
-            let found = |k: &usize| same_outline(&paths[*k], m).map(|first| (*k, first));
-            let at = left.iter().find_map(found)?;
-            left.retain(|k| *k != at.0);
-            Some(at)
-        })
-        .collect();
-    let near = || {
-        let pairs = super::placed::pairs(&made, &paths).filter(|_| placed)?;
-        Some(pairs.into_iter().map(|k| (k, 0)).collect())
-    };
-    let Some(pairs) = exact.filter(|_| made.len() == own.len()).or_else(near) else {
-        return false;
-    };
+    let own: Vec<&LoopData> = slots.iter().map(|&k| &d.loops[k]).collect();
+    let paths: Vec<Path> = own.iter().map(|l| l.path()).collect();
+    if super::placed::is_placed(f) {
+        return super::placed::same_outlines(&made, &paths);
+    }
     let plug_only = own.iter().all(|l| {
         let mut cut = d.ops.iter().filter(|o| d.op_cuts(o, l));
         cut.all(|o| o.p.kind == OpKind::Plug)
     });
-    if !plug_only {
-        return placed;
+    if !plug_only || made.len() != own.len() {
+        return false;
     }
-    for (slot, (k, first)) in slots.into_iter().zip(pairs) {
-        let mut l = own[k].clone();
-        l.pts.rotate_left(2 * first);
-        d.loops[slot] = l;
+    let firsts: Option<Vec<usize>> = (paths.iter().zip(&made))
+        .map(|(a, b)| same_outline(a, b))
+        .collect();
+    let Some(firsts) = firsts else {
+        return false;
+    };
+    for (slot, first) in slots.into_iter().zip(firsts) {
+        d.loops[slot].pts.rotate_left(2 * first);
     }
     true
 }

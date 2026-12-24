@@ -1,5 +1,5 @@
 //! The two lists in the left panel of the app: what a click or a drag there does to the project.
-use super::*;
+use super::super::*;
 use crate::app::{App, Step};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::toolpath::generate;

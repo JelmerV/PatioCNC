@@ -33,7 +33,8 @@ pub fn layer_move_sources(
             unit.extend(crate::why::groups::whole(d, scope, &asked));
         }
     }
-    if !asked.is_subset(&unit) {
+    let mut placed = (d.instances.iter()).chain(d.parts.iter().flat_map(|p| &p.children));
+    if placed.any(|i| asked.contains(&i.id)) || !asked.is_subset(&unit) {
         return Err(n_("A whole group is on no layer, its shapes are: click a layer to select its shapes, or double-click the group and select them there."));
     }
     let all = d.loops.iter().chain(d.parts.iter().flat_map(|p| &p.loops));

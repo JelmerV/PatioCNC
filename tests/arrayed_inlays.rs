@@ -255,20 +255,20 @@ fn a_command_that_does_nothing_says_why() {
     says("one plug for one pocket", &|d| {
         array(d, [ids[0]].into(), false)
     });
-    says("belongs to a part", &|d| array(d, [held].into(), true));
-    says("holds a part", &|d| {
+    says("is in a group", &|d| array(d, [held].into(), true));
+    says("holds a group", &|d| {
         arrays::copy_grid(d, &[part].into(), &grid(3)).unwrap();
     });
-    says("holds a part", &|d| {
+    says("holds a group", &|d| {
         arrays::copy_steps(d, &[part].into(), &[], [0.0; 2], [0.0; 2]).unwrap();
     });
     says("cannot hold another part", &|d| {
         commands::make_part(d, &[part].into()).unwrap();
     });
-    says("Select a placed part", &|d| {
+    says("Select a group first", &|d| {
         commands::make_unique(d, &[ids[2]].into()).unwrap();
     });
-    says("Select a placed part", &|d| {
+    says("Select a group first", &|d| {
         commands::break_into_shapes(d, &[ids[2]].into()).unwrap();
     });
 }

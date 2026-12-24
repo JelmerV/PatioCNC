@@ -6,8 +6,6 @@
 //! - A search opens the groups it finds something in; clearing it brings back what was open.
 //! - Large drawings stay fast: the rows are worked out once per edit ([`objects::ObjectIndex`]), the lines once per change of what is
 //!   open or searched, and only those in view are drawn.
-#[cfg(test)]
-mod in_app;
 mod layers;
 mod rows;
 #[cfg(test)]

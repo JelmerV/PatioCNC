@@ -1,3 +1,5 @@
+/// The two lists in the left panel of the app.
+mod in_app;
 use super::layers::ask_layer;
 use super::*;
 use patiocnc_core::shapes;

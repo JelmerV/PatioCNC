@@ -314,7 +314,7 @@ fn an_inlay_on_a_group_has_its_pocket_and_plug_on_every_shape() {
         let mut twice = d;
         parts::duplicate_instance(&mut twice, inst, 80.0, 0.0).unwrap();
         assert!(why::add_operation(&twice, &sel, OpKind::Inlay)
-            .is_some_and(|w| w.starts_with("An inlay needs one placement")));
+            .is_some_and(|w| w.starts_with("An inlay needs one place: ")));
         // and so is a whole group that a live array repeats (`arrayed_inlays` selects the shape in it)
         let mut row = twice;
         row.instances.truncate(1);

@@ -191,19 +191,7 @@ pub(super) fn custom_block(
                                 let r = ui.add_enabled(mat.is_some() && t1.is_some(), egui::Button::new(match mat { Some(m) => tr_f("Suggest for {material}", &[("material", &patiocnc_core::i18n::tr_dyn(m.label).split(" (").next().unwrap_or_default().to_lowercase())]), None => tr("Suggest from material").into() })).on_disabled_hover_text(if mat.is_none() { tr("Choose the stock material first (Stock panel)") } else { tr("Choose a tool first") });
                                 let r = if mat.is_none() { r.on_disabled_hover_text(tr("Choose what you are cutting under Material in the Stock section first")) } else { r.on_hover_text(tr("Fills in spindle speed, feed, plunge and stepover (and the depth per pass) from the material, the tool and how stiff the machine is. A starting point for a test cut: change any value afterwards")) };
                                 if r.clicked() {
-                                    let fill = |cf: &mut Option<patiocnc_core::model::CustomFeeds>, t0: &patiocnc_core::model::Tool| -> Option<patiocnc_core::feeds::Suggestion> {
-                                        let s = patiocnc_core::feeds::suggest(cut_mat, t0, rigid, machine_now)?;
-                                        *cf = Some(patiocnc_core::model::CustomFeeds { rpm: Some(s.rpm), feed: Some(s.feed), plunge: Some(s.plunge), so: Some(s.so) });
-                                        Some(s)
-                                    };
-                                    if let Some(t0) = t1.as_ref() {
-                                        if let Some(s) = fill(&mut p.custom, t0) {
-                                            // the depth per pass belongs to the cutting tool: not to a drill or an inlay's V-bit
-                                            if k.suggestion_sets_pass() { p.pass_depth = Some(s.pass); }
-                                        }
-                                    }
-                                    if let Some(t0) = t2.as_ref() { fill(&mut p.custom2, t0); }
-                                    changed = true;
+                                    changed |= patiocnc_core::feeds::apply(p, cut_mat, (t1.as_ref(), t2.as_ref()), rigid, machine_now);
                                 }
                             });
                             // what the values make of the chip, against what is usual for this material

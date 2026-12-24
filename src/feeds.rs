@@ -2,7 +2,7 @@
 //! feed, plunge, stepover and depth per pass. A starting point for a test cut, not a promise: the numbers are typical
 //! hobby-router values (chip load per tooth by material and diameter), and a stiffer machine may go further.
 use crate::i18n::{n_, tr, tr_f};
-use crate::model::{Machine, Tool};
+use crate::model::{CustomFeeds, Machine, OpParams, Tool};
 
 /// What is being cut.
 pub struct Material {
@@ -121,18 +121,18 @@ fn reach(t: &Tool) -> f64 {
 /// - a cutter wider than [`WIDE`] keeps the cross-section (depth x width) of a `WIDE` one, and stays within the tool's own
 ///   *Max pass*: a surfacing bit skims, it does not dig;
 /// - a cutter longer than [`LONG`] diameters loses depth in proportion;
-/// - a V-bit or engraving bit has no depth that follows from its width: its own *Max pass* is taken as the value for soft wood
-///   and lowered for a harder material.
+/// - a V-bit, an engraving bit or a tapered ball nose has no depth that follows from its width (a tapered carving bit is 6 mm wide at
+///   the top and less than 1 mm at its tip): its own *Max pass* is taken as the value for soft wood and lowered for a harder material.
 fn pass_for(m: &Material, t: &Tool, rigid: Rigidity) -> (f64, Vec<String>) {
     let mut notes = Vec::new();
     let mut p;
-    // the tool's own Max pass, where it is the limit (also after the rounding)
-    let mut most = f64::MAX;
-    if matches!(t.shape.as_str(), "vbit" | "engrave") {
+    // the cutting length, and the tool's own Max pass where it is the limit (also after the rounding)
+    let mut most = if t.flute > 0.0 { t.flute } else { f64::MAX };
+    if matches!(t.shape.as_str(), "vbit" | "engrave" | "taper") {
         // (0.5 is the share of soft wood)
         let own = if t.pd > 0.0 { t.pd } else { 1.0 };
         p = own * (m.pass / 0.5).min(1.0);
-        most = own;
+        most = most.min(own);
     } else {
         let share = (m.pass * rigid.factor()).min(1.0);
         p = share * t.dia;
@@ -143,7 +143,7 @@ fn pass_for(m: &Material, t: &Tool, rigid: Rigidity) -> (f64, Vec<String>) {
         if t.dia > WIDE {
             p = share * WIDE * WIDE / t.dia;
             if t.pd > 0.0 {
-                most = t.pd;
+                most = most.min(t.pd);
             }
             notes.push(tr("A wide cutter takes shallow passes: the depth is held down, and is never more than the tool's own Max pass.").into());
         }
@@ -155,9 +155,6 @@ fn pass_for(m: &Material, t: &Tool, rigid: Rigidity) -> (f64, Vec<String>) {
                 &[("n", &format!("{long:.1}"))],
             ));
         }
-    }
-    if t.flute > 0.0 {
-        p = p.min(t.flute);
     }
     let p = ((p.min(most) * 20.0).round() / 20.0).max(0.1).min(most);
     if t.name.to_lowercase().contains("compression")
@@ -191,6 +188,10 @@ pub fn suggest(
         hi *= 0.7;
     }
     lo = lo.min(hi);
+    // a big cutter is never turned faster than it is set for: its edge runs fast already, and the maker's limit is not known here
+    if t.dia > 12.0 && t.rpm > 0.0 {
+        lo = lo.min(t.rpm);
+    }
     let mut rpm = if t.rpm > 0.0 { t.rpm } else { hi }.clamp(lo, hi);
     if let Some(mc) = machine {
         let (a, b) = (mc.rpm_min.unwrap_or(0.0), mc.rpm_max.unwrap_or(f64::MAX));
@@ -245,6 +246,39 @@ pub fn suggest(
         range: (clo, chi),
         notes,
     })
+}
+
+/// What the Suggest button does to an operation: the custom feeds of its tool `main` and of its second tool, and the depth per pass of the
+/// tool that cuts with it ([`crate::opkind::OpKind::suggestion_sets_pass`]). The end mill that clears a V-carve's floor gets a pass of its
+/// own, or it would take the V-bit's. Returns whether anything was filled in.
+pub fn apply(
+    p: &mut OpParams,
+    mat: &str,
+    (main, second): (Option<&Tool>, Option<&Tool>),
+    rigid: Rigidity,
+    machine: Option<&Machine>,
+) -> bool {
+    let of = |t: Option<&Tool>| suggest(mat, t?, rigid, machine);
+    let feeds = |s: &Suggestion| CustomFeeds {
+        rpm: Some(s.rpm),
+        feed: Some(s.feed),
+        plunge: Some(s.plunge),
+        so: Some(s.so),
+    };
+    let (a, b) = (of(main), of(second));
+    if let Some(s) = &a {
+        p.custom = Some(feeds(s));
+        if p.kind.suggestion_sets_pass() {
+            p.pass_depth = Some(s.pass);
+        }
+    }
+    if let (Some(s), Some(t)) = (&b, second) {
+        p.custom2 = Some(feeds(s));
+        if p.roles().flat_mill().is_some() {
+            p.flat_pass = Some(if t.pd > 0.0 { s.pass.min(t.pd) } else { s.pass });
+        }
+    }
+    a.is_some() || b.is_some()
 }
 
 /// The note every suggestion ends with (the operation card leaves it out: its Suggest button's tip says the same).
@@ -446,6 +480,42 @@ mod tests {
             let heavy = suggest("hardwood", &t, Rigidity::Heavy, None).unwrap();
             assert_eq!(heavy.pass, 1.4);
         }
+    }
+
+    #[test]
+    fn a_tapered_bit_is_as_fine_as_its_tip_and_a_big_cutter_keeps_its_own_speed() {
+        // a carving bit of 6 mm with a 1 mm ball at its tip: its own Max pass, and the feed of a 1 mm ball
+        let mut t = tool("taper", 6.0, 2, 12000.0);
+        (t.tip, t.pd) = (0.5, 0.3);
+        let s = suggest("softwood", &t, Rigidity::Heavy, None).unwrap();
+        assert_eq!(s.pass, 0.3);
+        assert_eq!(
+            suggest("hardwood", &t, Rigidity::Light, None).unwrap().pass,
+            0.2
+        );
+        let light = suggest("softwood", &t, Rigidity::Light, None).unwrap();
+        let ball = tool("ball", 1.0, 2, 12000.0);
+        let ball = suggest("softwood", &ball, Rigidity::Light, None).unwrap();
+        assert_eq!((light.feed, light.plunge), (ball.feed, ball.plunge));
+        // a V-groove bit of 96 mm set for 6000 rpm is not sped up to the material's window; a small cutter still is
+        for mat in ["softwood", "plywood", "mdf"] {
+            let big = suggest(mat, &tool("vbit", 96.0, 2, 6000.0), Rigidity::Light, None);
+            assert_eq!(big.unwrap().rpm, 6000.0, "{mat}");
+        }
+        let small = suggest(
+            "softwood",
+            &tool("flat", 6.0, 2, 6000.0),
+            Rigidity::Light,
+            None,
+        );
+        assert_eq!(small.unwrap().rpm, 10000.0);
+        // never past the cutting length, also not by the rounding to 0.05
+        let mut short = tool("flat", 6.0, 2, 12000.0);
+        short.flute = 2.03;
+        assert_eq!(
+            suggest("foam", &short, Rigidity::Light, None).unwrap().pass,
+            2.03
+        );
     }
 
     #[test]

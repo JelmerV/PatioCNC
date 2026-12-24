@@ -54,7 +54,7 @@ fn a_suggestion_put_into_an_operation_is_what_the_gcode_runs() {
 #[test]
 fn a_v_carve_goes_down_in_the_suggested_passes() {
     use patiocnc_core::opkind::OpKind as K;
-    assert!([K::Drill, K::Inlay, K::Plug]
+    assert!([K::Drill, K::Inlay, K::Plug, K::Photo]
         .iter()
         .all(|k| !k.suggestion_sets_pass()));
     assert!(K::VCarve.suggestion_sets_pass());
@@ -93,6 +93,47 @@ fn a_v_carve_goes_down_in_the_suggested_passes() {
         after.contains(&first) && !before.contains(&first),
         "{after:?}"
     );
+}
+
+/// The end mill that clears a V-carve's floor gets its own suggested pass, not that of the V-bit; a photo has no pass to fill in.
+#[test]
+fn each_tool_of_a_v_carve_gets_its_own_pass() {
+    use patiocnc_core::opkind::OpKind as K;
+    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/vcarve_circle.project.json");
+    let mut d = load_project(&std::fs::read_to_string(p).unwrap())
+        .unwrap()
+        .data;
+    let v = d.tools.iter().find(|t| t.id == d.ops[0].p.tool).unwrap();
+    let v = v.clone();
+    let mut mill = v.clone();
+    (mill.id, mill.shape) = ("mill".into(), "flat".into());
+    (mill.dia, mill.pd, mill.tip) = (6.0, 3.0, 0.0);
+    d.tools.push(mill.clone());
+    let suggested = |p: &mut patiocnc_core::model::OpParams, second| {
+        feeds::apply(p, "softwood", (Some(&v), second), Rigidity::Light, None)
+    };
+    // without a floor to clear there is only the V-bit's
+    let mut p = d.ops[0].p.clone();
+    assert!(suggested(&mut p, None));
+    let of_v = feeds::suggest("softwood", &v, Rigidity::Light, None).unwrap();
+    assert_eq!((p.pass_depth, p.flat_pass), (Some(of_v.pass), None));
+    assert!(p.custom.is_some() && p.custom2.is_none());
+    // with one, the mill clears in its own 3 mm steps, also with a V-bit that takes much less
+    (p.tool2, p.flat) = (Some("mill".into()), Some(2.0));
+    assert!(suggested(&mut p, Some(&mill)));
+    assert!(of_v.pass < 3.0, "{of_v:?}");
+    assert_eq!((p.pass_depth, p.flat_pass), (Some(of_v.pass), Some(3.0)));
+    assert_eq!(p.vcarve_clear_pass(&mill), 3.0);
+    // never past the mill's own Max pass, which is what the generator holds it to
+    let mut fine = mill.clone();
+    fine.pd = 1.0;
+    assert!(suggested(&mut p, Some(&fine)));
+    assert_eq!(p.flat_pass, Some(1.0));
+    let mut photo = d.ops[0].p.clone();
+    photo.kind = K::Photo;
+    assert!(suggested(&mut photo, None));
+    assert_eq!(photo.pass_depth, d.ops[0].p.pass_depth);
 }
 
 #[test]
@@ -155,6 +196,17 @@ fn every_bundled_cutter_gets_a_suggestion_in_every_material() {
                     // a cutter digs no deeper than a 1/2" one would, and a wide one no deeper than its own Max pass
                     assert!(s.pass > 0.0 && s.pass <= 12.7, "{}: {s:?}", t.name);
                     assert!(t.dia <= 12.7 || s.pass <= t.pd, "{}: {s:?}", t.name);
+                    // a tapered bit or V-bit is thin at its tip: never past its own Max pass; a big cutter never past its own speed
+                    let thin = matches!(t.shape.as_str(), "taper" | "vbit" | "engrave");
+                    assert!(!thin || s.pass <= t.pd, "{}: {s:?}", t.name);
+                    assert!(t.dia <= 12.0 || s.rpm <= t.rpm, "{}: {s:?}", t.name);
+                    let fast = s.feed / t.feed;
+                    assert!(
+                        t.shape != "taper" || r != Rigidity::Light || fast < 3.0,
+                        "{} in {}: {fast} x its own feed",
+                        t.name,
+                        m.id
+                    );
                     n += 1;
                 }
             }

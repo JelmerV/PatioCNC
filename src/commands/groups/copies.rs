@@ -104,7 +104,7 @@ fn copied(
     }
     put(&mut w, scope, load);
     lost.extend(checked(before, &mut w, memo)?);
-    lost_notice(&lost, &mut done.notices);
+    lost_notice(before, &mut w, &lost, &mut done.notices);
     Ok(Plan { data: w, done })
 }
 
@@ -150,7 +150,7 @@ pub fn unlink(doc: &mut Document, sel: &Selection) -> Answer {
             ..Done::default()
         };
         let lost = only_regrouped(d, &mut data, &was, memo)?;
-        lost_notice(&lost, &mut done.notices);
+        lost_notice(d, &mut data, &lost, &mut done.notices);
         Ok(Plan { data, done })
     })
 }

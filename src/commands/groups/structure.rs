@@ -88,7 +88,7 @@ fn grouped_at(
     if locked {
         done.notices.push(tr("The group is locked, because something in it was. Unlock it in the object list to move or change it.").into());
     }
-    lost_notice(&lost, &mut done.notices);
+    lost_notice(before, &mut w, &lost, &mut done.notices);
     Some(Ok(Plan { data: w, done }))
 }
 
@@ -371,7 +371,7 @@ impl Moved {
             selection: self.ids,
             ..Done::default()
         };
-        lost_notice(&self.lost, &mut done.notices);
+        lost_notice(before, &mut self.data, &self.lost, &mut done.notices);
         Ok(Plan {
             data: self.data,
             done,

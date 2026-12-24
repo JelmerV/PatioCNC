@@ -24,7 +24,7 @@ use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::i18n::{n_, tr};
 use crate::ids::OperationId;
-use crate::model::{ProjectData, Units};
+use crate::model::{LoopData, ProjectData, ShapeGroup, Units};
 use crate::parts::same::{same_cut, Differs};
 use crate::selection::Selection;
 use crate::shapes::linked::{self, Memo};
@@ -193,10 +193,30 @@ fn same_program(before: &ProjectData, now: &ProjectData, ops: &BTreeSet<Operatio
         })
 }
 
-/// Says which linked features and texts became plain shapes.
-fn lost_notice(names: &[String], out: &mut Vec<String>) {
-    if !names.is_empty() {
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        out.push(linked::unlinked_text(&names));
+/// Says which linked features and texts became plain shapes, and takes away the groups they had in `w`, which hold no settings now.
+fn lost_notice(before: &ProjectData, w: &mut ProjectData, names: &[String], out: &mut Vec<String>) {
+    if names.is_empty() {
+        return;
     }
+    let bare = |g: &ShapeGroup| g.linked.is_none() && g.text.is_none() && g.generated.is_none();
+    // an imported drawing is such a group from the start
+    let held = before.parts.iter().flat_map(|p| &p.groups);
+    let there: Vec<&String> = (before.groups.iter().chain(held))
+        .filter(|g| bare(g))
+        .map(|g| &g.name)
+        .collect();
+    let gone = |g: &ShapeGroup| bare(g) && names.contains(&g.name) && !there.contains(&&g.name);
+    let tidy = |groups: &mut Vec<ShapeGroup>, loops: &mut [LoopData]| {
+        let ids: Vec<i64> = groups.iter().filter(|g| gone(g)).map(|g| g.id).collect();
+        groups.retain(|g| !ids.contains(&g.id));
+        for l in loops.iter_mut() {
+            l.grp = l.grp.filter(|g| !ids.contains(g));
+        }
+    };
+    tidy(&mut w.groups, &mut w.loops);
+    for p in &mut w.parts {
+        tidy(&mut p.groups, &mut p.loops);
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    out.push(linked::unlinked_text(&names));
 }

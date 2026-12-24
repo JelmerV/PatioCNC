@@ -139,3 +139,31 @@ fn curves_of_a_drawing_are_not_rounded() {
         }
     }
 }
+
+/// A linked feature that would be drawn again otherwise becomes plain shapes, in no group.
+#[test]
+fn a_feature_that_is_unlinked_leaves_no_group_behind() {
+    let mut unlinked = 0;
+    for (name, d) in super::super::features_in_groups::features() {
+        let all = super::super::features_in_groups::whole(&d);
+        for deg in [37.0, 90.0] {
+            let mut doc = document(d.clone());
+            let g = one(&done(groups::group(&mut doc, &all)));
+            let turn = |d: &mut ProjectData| {
+                parts::rotate_instances(d, &[g].into(), [50.017, 50.0], deg);
+                parts::mirror_instances(d, &[g].into(), true);
+            };
+            scripted::run(&mut doc, None, turn).unwrap();
+            let Ok(out) = groups::ungroup(&mut doc, &[g].into()) else {
+                continue;
+            };
+            let d = doc.data();
+            let linked = d.groups.iter().filter(|g| g.linked.is_some()).count();
+            assert_eq!(d.groups.len(), linked, "{name} {deg}: a bare group");
+            let known = |l: &LoopData| l.grp.is_none_or(|k| d.groups.iter().any(|g| g.id == k));
+            assert!(d.loops.iter().all(known), "{name} {deg}");
+            unlinked += out.value.notices.len();
+        }
+    }
+    assert!(unlinked > 0);
+}

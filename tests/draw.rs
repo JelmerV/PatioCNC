@@ -62,10 +62,13 @@ fn the_pen_goes_down_at_z0_and_up_by_the_lift_between_strokes() {
         downs.iter().all(|z| z.abs() < 1e-9),
         "pen down at Z0: {downs:?}"
     );
+    // after the pause the pen first goes back up to where the operation above the paper ended
+    assert_eq!(z_of(&real[1]), Some(15.0));
     let ups: Vec<f64> = real
         .iter()
         .filter(|x| x.starts_with("G0 Z"))
         .filter_map(|x| z_of(x))
+        .skip(1)
         .collect();
     assert!(
         ups.iter()

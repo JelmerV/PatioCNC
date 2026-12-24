@@ -269,6 +269,11 @@ pub fn generate_files_with(
                 _ => None,
             })
             .unwrap_or_else(|| first.p.tool.clone());
+        // what is in the spindle when this file ends: a pocket's Corners tool, say, not the tool the operation started with
+        let last_tool = out.program.events.iter().rev().find_map(|e| match e {
+            crate::program::Event::ToolChange { tool } => Some(tool.id.clone()),
+            _ => None,
+        });
         let tool_first = tool_name(&main, &starting_tool);
         let (label, suffix) = name(&main, g, gi, n, mode, Some(&starting_tool));
 
@@ -323,7 +328,7 @@ pub fn generate_files_with(
         prev_tool = if two_tools(&main.ops[last]) {
             None
         } else {
-            Some(main.ops[last].p.tool.clone())
+            last_tool.or_else(|| Some(main.ops[last].p.tool.clone()))
         };
         files.push(SplitFile {
             ops: g.clone(),

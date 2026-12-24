@@ -155,7 +155,13 @@ fn relief_steps_can_be_switched_off_and_tuned() {
     let mut d = project(true);
     d.ops[0].p.f_so = Some(40.0);
     let wide = generate(&d, Units::Metric).unwrap();
-    assert!(wide.gcode().lines().count() < full.gcode().lines().count());
+    let lines = |o: &patiocnc_core::Output| {
+        let g = o.gcode();
+        let pass = g.lines().filter_map(|l| l.strip_prefix("(Pass "));
+        pass.filter_map(|n| n.trim_end_matches(')').parse::<u32>().ok())
+            .max()
+    };
+    assert!(lines(&wide) < lines(&full));
     let mut d = project(true);
     d.ops[0].p.r_leave = Some(0.8);
     assert!(generate(&d, Units::Metric)
@@ -387,7 +393,13 @@ fn finishing_and_detail_lines_go_down_no_faster_than_the_plunge_feed() {
                     continue;
                 }
                 if drop > 0.01 {
-                    let down = m.feed * drop / xy.hypot(drop);
+                    // the drop as written may be off by one step of the last decimal
+                    let last = if units == Units::Imperial {
+                        0.00254
+                    } else {
+                        0.001
+                    };
+                    let down = m.feed * (drop - last) / xy.hypot(drop);
                     assert!(
                         down < plunge * 1.02,
                         "{dir:?}, {role:?}: {down:.0} mm/min down from {:?} to {:?}",
@@ -745,6 +757,8 @@ fn picture_project(spot: bool) -> patiocnc_core::ProjectData {
 fn finishing_leaves_the_light_parts_of_a_picture_alone() {
     for dir in [None, Some("y"), Some("xy")] {
         let mut d = picture_project(true);
+        // the whole spot in one pass: a smaller pass depth goes down to it in steps first
+        d.tools.iter_mut().for_each(|t| t.pd = 3.0);
         d.ops[0].p.f_dir = dir.map(|s| s.to_string());
         let out = generate(&d, Units::Metric).unwrap();
         let cuts: Vec<_> = out.moves.iter().filter(|m| m.cut).collect();

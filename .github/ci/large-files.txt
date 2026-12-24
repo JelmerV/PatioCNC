@@ -1,18 +1,15 @@
 # Files above the size ceiling of check-sizes.py, with the size each may not outgrow by more than 10 %.
 # Split a file to remove it; run `python3 .github/ci/check-sizes.py --update` after shrinking one.
 41323 gui/src/app/actions.rs
-51199 gui/src/app/files.rs
+46812 gui/src/app/files.rs
 42218 gui/src/app/mod.rs
-53344 gui/src/audit.rs
-46631 gui/src/canvas/interact.rs
-78242 gui/src/canvas/render.rs
+51987 gui/src/audit.rs
 70042 gui/src/csd.rs
 62519 gui/src/machmgr.rs
 80020 gui/src/objlist.rs
-61416 gui/src/panels/project/cards/mod.rs
-46575 gui/src/scenes.rs
+46274 gui/src/scenes.rs
 49985 gui/src/setup.rs
-56018 gui/src/text.rs
+54698 gui/src/text.rs
 128482 gui/src/view3d.rs
 83625 gui/src/widgets.rs
 63394 libraries/gen_bit_libraries.py
@@ -21,9 +18,8 @@
 44561 src/parts.rs
 42171 src/shapes/ops.rs
 50915 src/toolpath/mod.rs
-41606 src/toolpath/strategy/vcarve.rs
 42759 src/toolpath/strategy/vcarve/arc_guard.rs
-47470 src/toolpath/strategy/vcarve/floor.rs
+47281 src/toolpath/strategy/vcarve/floor.rs
 56860 src/toolpath/strategy/vcarve/graph.rs
 96837 src/toolpath/strategy/vcarve/route.rs
 74771 tests/golden.rs

@@ -3,6 +3,28 @@
 PatioCNC's releases, newest first. Up to 0.8.0 this fork was called PutiaCNC, after upstream: PutiaCNC is by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)); this
 fork adds machine-bound post processors and tool changer support on top of upstream's 0.7.6. GPL-3.0-or-later.
 
+## Unreleased
+
+### Fixed: toolpaths that could break a bit or loosen a part
+
+Found by a systematic search with an independent replay of the G-code. Nothing here has been cut on a machine: the first program
+with such an operation deserves an air cut.
+
+- **3D relief:** where the roughing did not go, the finishing and detail lines first go down in steps of the tool's own pass depth. A small
+  ball no longer plunges to full depth in solid wood beside the model.
+- **Tool changes and pauses:** after a tool change by hand or a pause the program lifts to the safe height before anything else, and
+  the next move gives both X and Y.
+- **Finishing pass:** a slot or neck that only the finishing pass fits in is cut in the depth passes, no longer at full depth in one go.
+- **Wide stepover** (over half the tool, as *Surface the stock* uses): no strip or corner is left standing between the rings.
+- **Trochoidal clearing with *Ramp in*:** the way down is a spiral round the first loop instead of a ramp in the full width.
+- **Tabs:** the first pass with tabs after a ramp no longer cuts up to twice the pass depth, and a tab that would fall in a corner
+  moves to where its full width stands.
+- **Part cut loose:** tabs placed by hand on one part no longer silence the warning for the other parts of the operation.
+- **Marlin:** a pause text such as "STEP 2" can no longer be read as a waiting time, and a change to a pen asks to stop a spindle
+  that is run by hand. The summary at the top no longer says "No tool change" for a program that stops for one.
+- **One file per operation:** a file no longer says "same tool" when the file before it ended with its *Corners* tool.
+- **Draw:** shapes that share an edge keep their fill.
+
 ## 0.9.1
 
 The first release under the name PatioCNC. Curves are now kept as curves from drawing or import to the cut, the workspace has a

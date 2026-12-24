@@ -4,7 +4,7 @@
 (                        Y43.412.)
 (Tools:                  T1 1/8in flat end mill, T2 30 engraving bit -1/8in-. 1 tool change)
 (                        -M6-.)
-(Cutting:                Down to Z -12 mm. 5819 mm of cutting, about 5 min 22 s in all.)
+(Cutting:                Down to Z -12 mm. 6132 mm of cutting, about 5 min 34 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - Mach3 / LinuxCNC)
 (Stock 200 x 150 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -460,6 +460,15 @@ G1 X58.038 Y43.579 Z-9.476
 G1 X58.884 Y43.466 Z-9.481
 G1 X59.736 Y43.415 Z-9.487
 G1 X140.019 Y43.412 Z-10
+(Pass 5, levelling lap)
+G3 X151.588 Y54.981 I-0.017 J11.586
+G1 Y95.019
+G3 X140.264 Y106.585 I-11.588 J-0.019
+G1 X59.451 Y106.575
+G3 X48.425 Y95.549 I0.548 J-11.574
+G1 X48.412 Y54.981
+G3 X59.736 Y43.415 I11.588 J0.019
+G1 X140.019 Y43.412
 (Pass 6)
 G1 Z-12 F600
 G3 X151.588 Y54.981 I-0.017 J11.586 F1800

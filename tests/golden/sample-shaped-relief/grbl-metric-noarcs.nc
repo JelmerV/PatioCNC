@@ -7,7 +7,7 @@
 (                        mm-.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
-(Cutting:                Down to Z -6 mm. 8450 mm of cutting, about 10 min 34 s in all.)
+(Cutting:                Down to Z -6 mm. 8717 mm of cutting, about 10 min 58 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - GRBL)
 (Stock 90 x 90 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -1675,10 +1675,31 @@ G0 Z5
 M5
 M0 ; Change tool to 6.35 mm, then touch off Z0 and resume
 (Tool: 1/4in ball nose)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 1: relief, finishing, Ball nose 6.35 mm, lines 1.2 mm apart)
 G0 X9.3 Y9.3
+(Pass 5)
+G1 Z-1.987 F600
+G1 X12.473 F2400
+G1 X14.06 Z-2.186
+G1 X75.94 Z-2.185
+G1 X76.733 Z-2.177
+G1 X77.527 Z-2.064
+G1 X80.7
+G1 Z-4.024 F600
+G1 X74.353 Z-4.025 F2400
+G1 X73.56 Z-4.137
+G1 X72.767 Z-4.145
+G1 X18.027 Z-4.147
+G1 X17.233 Z-4.146
+G1 X15.647 Z-3.951
+G1 X9.3 Z-3.947
+G1 Z-5.907 F600
+G1 X14.853 Z-5.909 F2400
+G0 Z5
+G0 X9.3
 G0 Z1
 (Pass 5)
 G1 Z-6 F600
@@ -4447,9 +4468,16 @@ G1 X13.1 Z-5.227 F752
 G1 X12.7 Z-5.873 F705.7
 G1 X12.5 Z-6 F1118.4
 G1 X9.3 F2400
+G0 Z1
+G0 X35.729 Y52.5
 (Pass 41)
-G1 Y52.5
-G1 X12.5
+G1 Z-5.766 F600
+G1 X38.9 F2400
+G0 Z1
+G0 X9.3
+(Pass 41)
+G1 Z-6 F600
+G1 X12.5 F2400
 G1 X12.7 Z-5.873
 G1 X13.1 Z-5.227
 G1 X13.5 Z-4.697
@@ -5848,9 +5876,23 @@ G1 X19.1 Z-5.734 F842.9
 G1 X18.9 Z-5.895 F957.5
 G1 X18.7 Z-6 F1290
 G1 X9.3 F2400
+G0 Z1
+G0 X17.953 Y76.5
 (Pass 61)
-G1 Y76.5
-G1 X21.1
+G1 Z-5.519 F600
+G1 X19.527 Z-5.087 F2400
+G1 X22.5
+G0 Z1
+G0 X67.5
+(Pass 61)
+G1 Z-5.08 F600
+G1 X70.473 F2400
+G1 X72.047 Z-5.291
+G0 Z1
+G0 X9.3
+(Pass 61)
+G1 Z-6 F600
+G1 X21.1 F2400
 G1 X22.3 Z-5.412
 G1 X22.5 Z-5.328
 G1 X22.9 Z-5.131
@@ -5875,9 +5917,20 @@ G1 X67.5 Z-5.328 F1353.3
 G1 X67.7 Z-5.412 F1559.2
 G1 X68.9 Z-6 F1363.3
 G1 X80.7 F2400
+G0 Z1
+G0 X71.18 Y77.7
 (Pass 62)
-G1 Y77.7
-G1 X9.3
+G1 Z-5.798 F600
+G1 X70.387 Z-5.433 F2400
+G1 X68.007 Z-5.381
+G1 X20.407 Z-5.388
+G1 X19.613 Z-5.443
+G1 X18.82 Z-5.784 F1521.1
+G0 Z1
+G0 X80.7
+(Pass 62)
+G1 Z-6 F600
+G1 X9.3 F2400
 (Pass 63)
 G1 Y78.9
 G1 X80.7
@@ -5891,6 +5944,7 @@ G0 Z5
 M5
 M0 ; Change tool to 6 mm, then touch off Z0 and resume
 (Tool: 6 mm ball nose)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 1: relief, detail, Ball nose 6 mm, lines 2.2 mm apart)

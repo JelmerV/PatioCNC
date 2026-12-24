@@ -937,6 +937,7 @@ G0 Z5
 M5
 M0 ; Change tool to 6.35 mm, then touch off Z0 and resume
 (Tool: 60 V-bit -1/4in-)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 3: inlay pocket, sloped walls, 60 deg V-bit 6.35 mm)

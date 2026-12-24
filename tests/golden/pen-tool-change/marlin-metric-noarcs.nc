@@ -5,15 +5,14 @@
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
 ; Tools:                  T1 3 mm flat end mill, T2 Fine pen 0.5 mm, T3 6 mm flat end mill. The
-; program pauses 1 time for you to change the tool -to the pen Fine pen
-; 0.5 mm-.
+; program pauses 2 times for you to change the tool -to the pen Fine pen
+; 0.5 mm, then 6 mm-.
 ; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
 ; does not know how long each tool is.
-; Pauses:                 The program stops 5 times with the spindle off: 'Start the spindle at
+; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
 ; 18000 rpm, then resume', 'Stop the spindle . Operation 1 done: resume
-; when ready', 'Stop the spindle and change tool to 6 mm, then touch off
-; Z 0 and resume', 'Start the spindle at 18000 rpm, then resume', 'Stop
-; the spindle, then resume'. Resume it when you are ready; the spindle
+; when ready', 'Start the spindle at 18000 rpm, then resume', 'Stop the
+; spindle, then resume'. Resume it when you are ready; the spindle
 ; starts again by itself.
 ; Cutting:                Down to Z -1 mm. 139 mm of cutting, about 10 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
@@ -66,8 +65,10 @@ G1 X5 Y3.5
 G1 X20
 G0 Z5
 M0 Stop the spindle . Operation 1 done: resume when ready
+G0 Z5
 M0 Change tool to the pen Fine pen 0.5 mm, then touch off Z 0 on the paper and resume
 ; Tool: Fine pen 0.5 mm
+G0 Z5
 ; Pen: the spindle stays off
 ; Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below Z0, up at 2 mm above it
 G0 X25 Y5
@@ -81,6 +82,7 @@ G0 Z2
 G0 Z5
 M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
 ; Tool: 6 mm flat end mill
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 3: inside, tool 6 mm
 G0 X44.511 Y20.025

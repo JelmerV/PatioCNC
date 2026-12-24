@@ -8,7 +8,7 @@
 ; Pauses:                 The program stops 2 times with the spindle off: 'Start the spindle at
 ; 18000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
 ; when you are ready; the spindle starts again by itself.
-; Cutting:                Down to Z -12 mm. 4704 mm of cutting, about 3 min 19 s in all.
+; Cutting:                Down to Z -12 mm. 5016 mm of cutting, about 3 min 32 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; File 1 of 2: 1/8in flat end mill operations 1, 2
 ; PatioCNC - Marlin (no spindle control)
@@ -464,6 +464,15 @@ G1 X58.038 Y43.579 Z-9.476
 G1 X58.884 Y43.466 Z-9.481
 G1 X59.736 Y43.415 Z-9.487
 G1 X140.019 Y43.412 Z-10
+; Pass 5, levelling lap
+G3 X151.588 Y54.981 I-0.017 J11.586
+G1 Y95.019
+G3 X140.264 Y106.585 I-11.588 J-0.019
+G1 X59.451 Y106.575
+G3 X48.425 Y95.549 I0.548 J-11.574
+G1 X48.412 Y54.981
+G3 X59.736 Y43.415 I11.588 J0.019
+G1 X140.019 Y43.412
 ; Pass 6
 G1 Z-12 F600
 G3 X151.588 Y54.981 I-0.017 J11.586 F1800

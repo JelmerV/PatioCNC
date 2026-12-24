@@ -4,13 +4,15 @@
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
-; Tools:                  T1 6 mm flat end mill, T2 90 V-bit -6 mm-. No tool change.
-; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
-; 18000 rpm, then resume', 'Stop the spindle and change tool to 6 mm,
-; then touch off Z 0 and resume', 'Start the spindle at 18000 rpm, then
+; Tools:                  T1 6 mm flat end mill, T2 90 V-bit -6 mm-. The program pauses 1 time
+; for you to change the tool -to 6 mm-.
+; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
+; does not know how long each tool is.
+; Pauses:                 The program stops 3 times with the spindle off: 'Start the spindle at
+; 18000 rpm, then resume', 'Start the spindle at 18000 rpm, then
 ; resume', 'Stop the spindle, then resume'. Resume it when you are
 ; ready; the spindle starts again by itself.
-; Cutting:                Down to Z -6.2 mm. 1104 mm of cutting, about 43 s in all.
+; Cutting:                Down to Z -6.2 mm. 1273 mm of cutting, about 47 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)
 ; Stock 100 x 60 x 6 mm; XY0 = lower-left corner of stock, Z0 = top surface
@@ -474,6 +476,51 @@ G1 X54.099 Y7.138 Z-3.694
 G1 X54.561 Y7.032 Z-3.7
 G1 X55 Y7 Z-3.705
 G1 X90 Z-4.133
+; Pass 2, levelling lap
+G1 X90.473 Y7.037
+G1 X90.934 Y7.149
+G1 X91.371 Y7.332
+G1 X91.775 Y7.581
+G1 X92.133 Y7.891
+G1 X92.439 Y8.253
+G1 X92.684 Y8.66
+G1 X92.862 Y9.099
+G1 X92.968 Y9.561
+G1 X93 Y10
+G1 Y50
+G1 X92.963 Y50.473
+G1 X92.851 Y50.934
+G1 X92.668 Y51.371
+G1 X92.419 Y51.775
+G1 X92.109 Y52.133
+G1 X91.747 Y52.439
+G1 X91.34 Y52.684
+G1 X90.901 Y52.862
+G1 X90.439 Y52.968
+G1 X90 Y53
+G1 X55
+G1 X54.527 Y52.963
+G1 X54.066 Y52.851
+G1 X53.629 Y52.668
+G1 X53.225 Y52.419
+G1 X52.867 Y52.109
+G1 X52.561 Y51.747
+G1 X52.316 Y51.34
+G1 X52.138 Y50.901
+G1 X52.032 Y50.439
+G1 X52 Y50
+G1 Y10
+G1 X52.037 Y9.527
+G1 X52.149 Y9.066
+G1 X52.332 Y8.629
+G1 X52.581 Y8.225
+G1 X52.891 Y7.867
+G1 X53.253 Y7.561
+G1 X53.66 Y7.316
+G1 X54.099 Y7.138
+G1 X54.561 Y7.032
+G1 X55 Y7
+G1 X90
 ; Pass 3
 G1 Z-6.2 F800
 G1 X90.473 Y7.037 F3000
@@ -539,9 +586,10 @@ G1 X90 F3000
 G0 Z5
 M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
 ; Tool: 90 V-bit -6 mm-
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 3: chamfer, tool 6 mm, 90 deg
-G0 Y9
+G0 X90 Y9
 G0 Z0.5
 G1 Z0 F600
 ; Pass 1

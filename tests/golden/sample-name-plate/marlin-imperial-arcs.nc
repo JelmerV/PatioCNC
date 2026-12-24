@@ -4,13 +4,15 @@
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
-; Tools:                  T1 1/8in flat end mill, T2 30 engraving bit -1/8in-. No tool change.
-; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
-; 18000 rpm, then resume', 'Stop the spindle and change tool to 0.125
-; in, then touch off Z 0 and resume', 'Start the spindle at 18000 rpm,
-; then resume', 'Stop the spindle, then resume'. Resume it when you are
+; Tools:                  T1 1/8in flat end mill, T2 30 engraving bit -1/8in-. The program
+; pauses 1 time for you to change the tool -to 0.125 in-.
+; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
+; does not know how long each tool is.
+; Pauses:                 The program stops 3 times with the spindle off: 'Start the spindle at
+; 18000 rpm, then resume', 'Start the spindle at 18000 rpm, then
+; resume', 'Stop the spindle, then resume'. Resume it when you are
 ; ready; the spindle starts again by itself.
-; Cutting:                Down to Z -0.5 in. 212.8 in of cutting, about 4 min 58 s in all.
+; Cutting:                Down to Z -0.5 in. 224.5 in of cutting, about 5 min 10 s in all.
 ; End:                    Lifts to Z 0.1969 in, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)
 ; Stock 7.75 x 5.75 x 0.5 in; XY0 = lower-left corner of stock, Z0 = top surface
@@ -460,6 +462,15 @@ G1 X2.3165 Y1.6941 Z-0.395
 G1 X2.3498 Y1.6896 Z-0.3953
 G1 X2.3833 Y1.6876 Z-0.3955
 G1 X5.357 Y1.6875 Z-0.4167
+; Pass 5, levelling lap
+G3 X5.8125 Y2.143 I-0.0006 J0.4561
+G1 Y3.607
+G3 X5.3667 Y4.0624 I-0.4563 J-0.0008
+G1 X2.3721 Y4.062
+G3 X1.938 Y3.6279 I0.0216 J-0.4557
+G1 X1.9375 Y2.143
+G3 X2.3833 Y1.6876 I0.4562 J0.0007
+G1 X5.357 Y1.6875
 ; Pass 6
 G1 Z-0.5 F23.62
 G3 X5.8125 Y2.143 I-0.0006 J0.4561 F70.87
@@ -577,6 +588,7 @@ G1 X3.1
 G0 Z0.1969
 M0 Stop the spindle and change tool to 0.125 in, then touch off Z 0 and resume
 ; Tool: 30 engraving bit -1/8in-
+G0 Z0.1969
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 3: online, tool 0.125 in, 30 deg
 G0 X2.5477 Y2.6851

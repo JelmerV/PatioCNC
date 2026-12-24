@@ -7,7 +7,7 @@
 ; Tools:                  T1 1/8in flat end mill. No tool change.
 ; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
 ; 12000 rpm, then resume', 'Stop the spindle . TEST 1: spindle off, tool
-; up . Press Resume', 'Start the spindle at 12000 rpm, then resume',
+; up #. Press Resume', 'Start the spindle at 12000 rpm, then resume',
 ; 'Stop the spindle, then resume'. Resume it when you are ready; the
 ; spindle starts again by itself.
 ; Cutting:                Down to Z 7 mm. 947 mm of cutting, about 1 min 31 s in all.
@@ -162,7 +162,8 @@ G1 X14.611 Y13.46
 G1 X15 Y13.412
 G1 X45
 G0 Z15
-M0 Stop the spindle . TEST 1: spindle off, tool up . Press Resume
+M0 Stop the spindle . TEST 1: spindle off, tool up #. Press Resume
+G0 Z15
 M0 Start the spindle at 12000 rpm, then resume
 ; Operation 2: pocket, tool 3.175 mm
 G0 X74.346 Y18.622

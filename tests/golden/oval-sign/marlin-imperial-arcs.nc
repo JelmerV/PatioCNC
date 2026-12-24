@@ -5,15 +5,16 @@
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
 ; Tools:                  T1 60 V-bit -1/4in-, T2 30 engraving bit -1/8in-, T3 3 mm flat end
-; mill. No tool change.
-; Pauses:                 The program stops 6 times with the spindle off: 'Start the spindle at
-; 12000 rpm, then resume', 'Stop the spindle and change tool to 0.125
-; in, then touch off Z 0 and resume', 'Start the spindle at 12000 rpm,
-; then resume', 'Stop the spindle and change tool to 0.1181 in, then
-; touch off Z 0 and resume', 'Start the spindle at 12000 rpm, then
-; resume', 'Stop the spindle, then resume'. Resume it when you are
-; ready; the spindle starts again by itself.
-; Cutting:                Down to Z -0.5906 in. 769.2 in of cutting, about 45 min 18 s in all.
+; mill. The program pauses 2 times for you to change the tool -to 0.125
+; in, then 0.1181 in-.
+; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
+; does not know how long each tool is.
+; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
+; 12000 rpm, then resume', 'Start the spindle at 12000 rpm, then
+; resume', 'Start the spindle at 12000 rpm, then resume', 'Stop the
+; spindle, then resume'. Resume it when you are ready; the spindle
+; starts again by itself.
+; Cutting:                Down to Z -0.5906 in. 792.6 in of cutting, about 46 min 11 s in all.
 ; End:                    Lifts to Z 0.1969 in, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)
 ; Stock 10.2362 x 6.6929 x 0.5906 in; XY0 = lower-left corner of stock, Z0 = top surface
@@ -12425,6 +12426,7 @@ G1 X2.9556 Y3.4431 Z0
 G0 Z0.1969
 M0 Stop the spindle and change tool to 0.125 in, then touch off Z 0 and resume
 ; Tool: 30 engraving bit -1/8in-
+G0 Z0.1969
 M0 Start the spindle at 12000 rpm, then resume
 ; Operation 2: vcarve, tool 0.125 in, 30 deg
 G0 X2.9555 Y1.5729
@@ -34925,6 +34927,7 @@ G3 X9.252 Y3.3465 I-1.5672 J0.3946
 G0 Z0.1969
 M0 Stop the spindle and change tool to 0.1181 in, then touch off Z 0 and resume
 ; Tool: 3 mm flat end mill
+G0 Z0.1969
 M0 Start the spindle at 12000 rpm, then resume
 ; Operation 4: outside, tool 0.1181 in
 G0 X5.1321 Y0.4528
@@ -35731,6 +35734,42 @@ G1 X4.6441 Y0.469 Z-0.47
 G1 X4.8111 Y0.4596 Z-0.4708
 G1 X4.9644 Y0.4544 Z-0.4716
 G1 X5.1321 Y0.4528 Z-0.4724
+; Pass 4, levelling lap
+G3 X6.3458 Y0.5638 I-0.0081 J6.7796
+G3 X7.1135 Y0.7565 I-1.114 J6.0635
+G3 X7.8135 Y1.0372 I-1.62 J5.0531
+G3 X8.3174 Y1.3246 I-1.9473 J3.9996
+G3 X8.6743 Y1.5924 I-2.0722 J3.1334
+G3 X8.9855 Y1.895 I-2.0635 J2.4334
+G3 X9.2837 Y2.2976 I-1.9479 J1.7545
+G3 X9.4832 Y2.7264 I-1.8677 J1.1298
+G3 X9.5852 Y3.4203 I-1.8231 J0.6224
+G3 X9.4643 Y4.0202 I-1.9525 J-0.0814
+G3 X9.2989 Y4.3696 I-2.0648 J-0.7636
+G3 X9.0674 Y4.7022 I-2.2176 J-1.2967
+G3 X8.708 Y5.0715 I-2.4101 J-1.986
+G3 X8.2682 Y5.4004 I-2.492 J-2.8738
+G3 X7.7235 Y5.6986 I-2.4537 J-3.8353
+G3 X7.0378 Y5.9602 I-2.2696 J-4.9195
+G3 X6.1292 Y6.1653 I-1.8313 J-5.9975
+G3 X4.7969 Y6.2327 I-1.0112 J-6.7877
+G3 X3.7169 Y6.0946 I0.305 J-6.6773
+G3 X2.9619 Y5.8818 I1.2373 J-5.8355
+G3 X2.2904 Y5.5884 I1.6961 J-4.797
+G3 X1.7663 Y5.2619 I1.9645 J-3.7373
+G3 X1.3529 Y4.9067 I2.0381 J-2.7902
+G3 X1.0393 Y4.5301 I2.0048 J-1.9883
+G3 X0.8183 Y4.1354 I1.9344 J-1.3423
+G3 X0.6685 Y3.613 I1.8342 J-0.8086
+G3 X0.7248 Y2.8167 I1.8876 J-0.2667
+G3 X0.9526 Y2.2974 I2.0932 J0.6086
+G3 X1.2025 Y1.9503 I2.2257 J1.3389
+G3 X1.5535 Y1.5996 I2.3769 J2.028
+G3 X1.988 Y1.2798 I2.4693 J2.8999
+G3 X2.4899 Y1.005 I2.4175 J3.8196
+G3 X3.0731 Y0.7728 I2.2497 J4.8018
+G3 X3.9848 Y0.5471 I1.9279 J5.8335
+G3 X5.1321 Y0.4528 I1.1288 J6.7074
 ; Pass 5
 G1 Z-0.5906 F9.84
 G3 X6.3458 Y0.5638 I-0.0081 J6.7796 F31.5

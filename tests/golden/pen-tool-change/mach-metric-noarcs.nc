@@ -59,6 +59,7 @@ G1 X20
 G0 Z5
 M5
 M0 (Operation 1 done: resume when ready)
+G0 Z5
 M5
 T2 M6 (Tool 2: Fine pen 0.5 mm)
 (Pen: the spindle stays off)

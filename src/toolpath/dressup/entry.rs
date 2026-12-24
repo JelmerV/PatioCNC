@@ -237,6 +237,45 @@ pub(in crate::toolpath) fn emit_helix(
     }
 }
 
+/// The steepest way down (degrees) round the first of a string of loops, unless the operation has an angle for a helical entry.
+const LOOP_ENTRY_ANGLE: f64 = 3.0;
+
+/// The way down for a ring cut as trochoidal loops of radius `rl`: a spiral round the first loop, so the slot is opened no wider than
+/// the loops do and the tool never goes along the ring in solid material.
+pub(in crate::toolpath) fn emit_loop_entry(
+    b: &mut PathBuilder,
+    s: &DressupSettings,
+    pts: &[[f64; 2]],
+    rl: f64,
+    pz: f64,
+    z: f64,
+) {
+    let Some(&c) = pts.first() else { return };
+    let ahead = pts
+        .iter()
+        .find(|q| (q[0] - c[0]).hypot(q[1] - c[1]) > 1e-6)
+        .copied()
+        .unwrap_or([c[0], c[1] + 1.0]);
+    // where the loop starts (`trochoid`): on the right of the path
+    let th0 = (ahead[1] - c[1]).atan2(ahead[0] - c[0]) - std::f64::consts::FRAC_PI_2;
+    let h = Helix {
+        c,
+        r: rl,
+        th0,
+        sign: 1.0,
+    };
+    let start = [c[0] + rl * th0.cos(), c[1] + rl * th0.sin()];
+    b.feed(
+        Some(start[0]),
+        Some(start[1]),
+        None,
+        s.feed,
+        MoveKind::Helix,
+    );
+    let ang = s.helix.map_or(LOOP_ENTRY_ANGLE, |(_, a)| a);
+    emit_helix(b, s, &h, ang, start, pz, z);
+}
+
 /// Emits one ramped pass around `pts` from `pz` down to `z`, inserting horizontal corner-relief
 /// moves at each relieved corner's ramp height so deep ramped cuts step down gradually in corners too.
 pub(in crate::toolpath) fn emit_ramp(

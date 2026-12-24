@@ -4,16 +4,17 @@
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
-; Tools:                  T1 1/4in compression bit, T2 1/4in ball nose, T3 6 mm ball nose. No
-; tool change.
-; Pauses:                 The program stops 6 times with the spindle off: 'Start the spindle at
-; 18000 rpm, then resume', 'Stop the spindle and change tool to 0.25 in,
-; then touch off Z 0 and resume', 'Start the spindle at 18000 rpm, then
-; resume', 'Stop the spindle and change tool to 0.2362 in, then touch
-; off Z 0 and resume', 'Start the spindle at 18000 rpm, then resume',
-; 'Stop the spindle, then resume'. Resume it when you are ready; the
-; spindle starts again by itself.
-; Cutting:                Down to Z -0.25 in. 309.5 in of cutting, about 9 min 45 s in all.
+; Tools:                  T1 1/4in compression bit, T2 1/4in ball nose, T3 6 mm ball nose. The
+; program pauses 2 times for you to change the tool -to 0.25 in, then
+; 0.2362 in-.
+; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
+; does not know how long each tool is.
+; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
+; 18000 rpm, then resume', 'Start the spindle at 18000 rpm, then
+; resume', 'Start the spindle at 18000 rpm, then resume', 'Stop the
+; spindle, then resume'. Resume it when you are ready; the spindle
+; starts again by itself.
+; Cutting:                Down to Z -0.25 in. 328.9 in of cutting, about 10 min 33 s in all.
 ; End:                    Lifts to Z 0.1969 in, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)
 ; Stock 3.5 x 3.5 x 0.5 in; XY0 = lower-left corner of stock, Z0 = top surface
@@ -1576,9 +1577,31 @@ G1 Y3.0384
 G0 Z0.1969
 M0 Stop the spindle and change tool to 0.25 in, then touch off Z 0 and resume
 ; Tool: 1/4in ball nose
+G0 Z0.1969
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 1: relief, finishing, Ball nose 0.25 in, lines 0.0472 in apart
 G0 X0.4006 Y0.4006
+; Pass 5
+G1 Z-0.0782 F23.62
+G1 X0.5248 F94.49
+G1 X0.5869 Z-0.0861
+G1 X2.9151 Z-0.086
+G1 X2.9772 Z-0.0804
+G1 X3.1014
+G1 Z-0.1575 F23.62
+G1 X2.853 Z-0.1576 F94.49
+G1 X2.7909 Z-0.1632
+G1 X0.711 Z-0.1632
+G1 X0.6489 Z-0.1555
+G1 X0.4006 Z-0.1554
+G1 Z-0.2326 F23.62
+G1 X0.7731 Z-0.2327 F94.49
+G1 X0.8352 Z-0.2404
+G1 X2.6668 Z-0.2404
+G1 X2.7289 Z-0.2349
+G1 X3.1014 Z-0.2347
+G0 Z0.1969
+G0 X0.4006
 G0 Z0.0394
 ; Pass 5
 G1 Z-0.25 F23.62
@@ -2440,9 +2463,17 @@ G1 X0.5423 Z-0.2252 F27.73
 G1 X0.5344 Z-0.2388 F27.25
 G1 X0.5266 Z-0.25 F28.91
 G1 X0.4006 F94.49
+G0 Z0.0394
+G0 X1.5659 Y1.251
 ; Pass 23
-G1 Y1.251
-G1 X0.5266
+G1 Z-0.207 F23.62
+G1 X1.6644 F94.49
+G1 X1.6919 Z-0.2094
+G0 Z0.0394
+G0 X0.4006
+; Pass 23
+G1 Z-0.25 F23.62
+G1 X0.5266 F94.49
 G1 X0.5344 Z-0.2388
 G1 X0.5423 Z-0.2252
 G1 X0.5502 Z-0.2123
@@ -2722,9 +2753,16 @@ G1 X2.9596 Z-0.2252 F27.73
 G1 X2.9675 Z-0.2388 F27.25
 G1 X2.9754 Z-0.25 F28.91
 G1 X3.1014 F94.49
+G0 Z0.0394
+G0 X2.125 Y1.3927
 ; Pass 26
-G1 Y1.3927
-G1 X2.9754
+G1 Z-0.2353 F23.62
+G1 X2.0016 F94.49
+G0 Z0.0394
+G0 X3.1014
+; Pass 26
+G1 Z-0.25 F23.62
+G1 X2.9754 F94.49
 G1 X2.9675 Z-0.2388
 G1 X2.9596 Z-0.2252
 G1 X2.9518 Z-0.2123
@@ -4483,9 +4521,21 @@ G1 X0.5423 Z-0.2252 F27.73
 G1 X0.5344 Z-0.2388 F27.25
 G1 X0.5266 Z-0.25 F28.91
 G1 X0.4006 F94.49
+G0 Z0.0394
+G0 X1.503 Y2.1014
 ; Pass 41
-G1 Y2.1014
-G1 X0.5266
+G1 Z-0.2154 F23.62
+G1 X1.5325 Z-0.2055 F94.49
+G1 X1.5915 Z-0.1982
+G1 X1.873 Z-0.1974
+G1 X1.9341 Z-0.2008
+G1 X1.9646 Z-0.2066
+G1 X1.9951 Z-0.2199 F59.4
+G0 Z0.0394
+G0 X0.4006
+; Pass 41
+G1 Z-0.25 F23.62
+G1 X0.5266 F94.49
 G1 X0.5344 Z-0.2388
 G1 X0.5423 Z-0.2252
 G1 X0.5502 Z-0.2123
@@ -4585,9 +4635,19 @@ G1 X2.9596 Z-0.2252 F27.73
 G1 X2.9675 Z-0.2388 F27.25
 G1 X2.9754 Z-0.25 F28.91
 G1 X3.1014 F94.49
+G0 Z0.0394
+G0 X1.9484 Y2.1486
 ; Pass 42
-G1 Y2.1486
-G1 X2.9754
+G1 Z-0.23 F23.62
+G1 X1.918 Z-0.2194 F94.49
+G1 X1.5839 Z-0.219
+G1 X1.5536 Z-0.2292 F74.24
+G1 X1.5232 Z-0.2445 F52.48
+G0 Z0.0394
+G0 X3.1014
+; Pass 42
+G1 Z-0.25 F23.62
+G1 X2.9754 F94.49
 G1 X2.9675 Z-0.2388
 G1 X2.9596 Z-0.2252
 G1 X2.9518 Z-0.2123
@@ -5668,9 +5728,27 @@ G1 X2.7707 Z-0.2324 F30.6
 G1 X2.7864 Z-0.2482 F33.39
 G1 X2.7943 Z-0.25 F94.49
 G1 X3.1014
+G0 Z0.0394
+G0 X2.8106 Y2.9045
 ; Pass 58
-G1 Y2.9045
-G1 X2.7234
+G1 Z-0.2161 F23.62
+G1 X2.7816 Z-0.2094 F94.49
+G1 X2.6762
+G0 Z0.0394
+G0 X2.6289
+; Pass 58
+G1 Z-0.1575 F23.62
+G1 X2.6211 Z-0.153 F94.49
+G1 X2.5778 Z-0.1501
+G1 X0.9281 Z-0.15
+G1 X0.873 Z-0.1531
+G1 X0.8652 Z-0.1564 F59.62
+G1 X0.8573 F94.49
+G0 Z0.0394
+G0 X3.1014
+; Pass 58
+G1 Z-0.25 F23.62
+G1 X2.7234 F94.49
 G1 X2.7156 Z-0.2464
 G1 X2.6998 Z-0.2336
 G1 X2.6919 Z-0.2286
@@ -5703,9 +5781,22 @@ G1 X0.8022 Z-0.2336 F43.85
 G1 X0.7864 Z-0.2464 F37.4
 G1 X0.7785 Z-0.25 F57.07
 G1 X0.4006 F94.49
+G0 Z0.0394
+G0 X0.7057 Y2.9518
 ; Pass 59
-G1 Y2.9518
-G1 X0.8888
+G1 Z-0.2439 F23.62
+G1 X0.7362 Z-0.2186 F94.49
+G1 X0.8278 Z-0.2041
+G1 X0.8583 Z-0.171
+G1 X0.9203 Z-0.1674
+G1 X2.6053 Z-0.1679
+G1 X2.6673 Z-0.2069 F44.41
+G1 X2.7913 Z-0.2221 F94.49
+G0 Z0.0394
+G0 X0.4006
+; Pass 59
+G1 Z-0.25 F23.62
+G1 X0.8888 F94.49
 G1 X0.9124 Z-0.2404
 G1 X0.9203 Z-0.236
 G1 X0.9281 Z-0.2327
@@ -5732,9 +5823,22 @@ G1 X2.5896 Z-0.2404 F47.73
 G1 X2.5974 Z-0.2464 F39.04
 G1 X2.6053 Z-0.25 F57.07
 G1 X3.1014 F94.49
+G0 Z0.0394
+G0 X2.6978 Y2.999
 ; Pass 60
-G1 Y2.999
-G1 X0.4006
+G1 Z-0.2437 F23.62
+G1 X2.6668 Z-0.2383 F94.49
+G1 X2.6357 Z-0.2277
+G1 X2.6047 Z-0.2252
+G1 X0.8973 Z-0.2252
+G1 X0.8662 Z-0.2264
+G1 X0.8352 Z-0.2373 F70.91
+G1 X0.8042 Z-0.2433 F94.49
+G0 Z0.0394
+G0 X3.1014
+; Pass 60
+G1 Z-0.25 F23.62
+G1 X0.4006 F94.49
 ; Pass 61
 G1 Y3.0463
 G1 X3.1014
@@ -5747,6 +5851,7 @@ G1 X3.1014
 G0 Z0.1969
 M0 Stop the spindle and change tool to 0.2362 in, then touch off Z 0 and resume
 ; Tool: 6 mm ball nose
+G0 Z0.1969
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 1: relief, detail, Ball nose 0.2362 in, lines 0.0866 in apart
 G0 X0.6289 Y0.6289

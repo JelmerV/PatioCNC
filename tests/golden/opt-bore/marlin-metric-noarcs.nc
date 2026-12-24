@@ -4,10 +4,12 @@
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
-; Tools:                  T1 4 mm flat end mill, T2 6 mm flat end mill. No tool change.
-; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
-; 18000 rpm, then resume', 'Stop the spindle and change tool to 6 mm,
-; then touch off Z 0 and resume', 'Start the spindle at 18000 rpm, then
+; Tools:                  T1 4 mm flat end mill, T2 6 mm flat end mill. The program pauses 1
+; time for you to change the tool -to 6 mm-.
+; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
+; does not know how long each tool is.
+; Pauses:                 The program stops 3 times with the spindle off: 'Start the spindle at
+; 18000 rpm, then resume', 'Start the spindle at 18000 rpm, then
 ; resume', 'Stop the spindle, then resume'. Resume it when you are
 ; ready; the spindle starts again by itself.
 ; Cutting:                Down to Z -6 mm. 1033 mm of cutting, about 38 s in all.
@@ -1311,6 +1313,7 @@ G1 X46.8
 G0 Z5
 M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
 ; Tool: 6 mm flat end mill
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 2: bore, tool 6 mm
 G0 X17 Y42

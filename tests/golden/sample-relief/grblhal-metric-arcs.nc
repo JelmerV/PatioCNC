@@ -7,7 +7,7 @@
 (                        mm-.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
-(Cutting:                Down to Z -6 mm. 12059 mm of cutting, about 9 min 48 s in all.)
+(Cutting:                Down to Z -6 mm. 12211 mm of cutting, about 9 min 54 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - grblHAL)
 (Stock 90 x 90 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -1388,10 +1388,25 @@ G0 Z5
 M5
 M0 ; Change tool to 6.35 mm, then touch off Z0 and resume
 (Tool: 1/4in ball nose)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 1: relief, finishing, Ball nose 6.35 mm, lines 1.125 mm apart)
 G0 X9.188 Y9.188
+(Pass 5)
+G1 Z-2.013 F600
+G1 X12.336 F2400
+G1 X15.484 Z-2.438
+G1 X75.303 Z-2.438
+G1 X77.664 Z-2.153
+G1 X80.813
+G1 Z-4.113 F600
+G1 X74.516 Z-4.116 F2400
+G1 X72.155 Z-4.398
+G1 X18.633 Z-4.398
+G1 X15.484 Z-3.98
+G1 X9.188 Z-3.973
+G0 Z5
 G0 Z1
 (Pass 5)
 G1 Z-6 F600
@@ -3580,6 +3595,7 @@ G0 Z5
 M5
 M0 ; Change tool to 6 mm, then touch off Z0 and resume
 (Tool: 6 mm ball nose)
+G0 Z5
 M3 S18000
 G4 P2
 (Operation 1: relief, detail, Ball nose 6 mm, lines 2.25 mm apart)

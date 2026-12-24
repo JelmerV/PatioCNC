@@ -115,6 +115,46 @@ impl OpCtx {
     }
 }
 
+/// With a stepover of more than half the tool, a ring and the `next` one inside it leave something standing between them: in the
+/// middle, where no further ring fits, and in sharp corners. The tool goes once round each such place, as rings of generation `gen`.
+/// `wall`: how far the first ring stays off the walls. Where that is less than the tool's radius (the upper passes of a cone, a shallow
+/// ball) the floor is not flat between any two rings, and nothing is added.
+fn between_rings(
+    c: &OpCtx,
+    jb: &mut Vec<Job>,
+    ring: &[Path],
+    next: &[Path],
+    wall: f64,
+    gen: usize,
+) {
+    let r = c.dia / 2.0 * S;
+    if c.dia * c.so / 100.0 * S <= r || wall < 0.999 * r {
+        return;
+    }
+    let left = clip::boolean(
+        clip::BoolKind::Difference,
+        &off_lean(ring, -r),
+        &off_lean(next, r),
+    );
+    // slivers of no more than 0.1 mm are the ridges any pocket's rings leave
+    let speck = 0.05 * S;
+    let left = off_lean(&off_lean(&left, -speck), speck);
+    for p in clean_paths(&left) {
+        jb.push(Job {
+            p,
+            closed: true,
+            role: Role::PocketRing {
+                gen,
+                entry: false,
+                skin: false,
+                loops: false,
+            },
+            iv: None,
+            relief_r: 0.0,
+        });
+    }
+}
+
 pub(super) fn mk_jobs_cancel(
     c: &OpCtx,
     region: &[Path],
@@ -213,7 +253,9 @@ pub(super) fn mk_jobs_cancel(
                             });
                         }
                         gen += 1;
-                        ring = off_lean(&ring, -st2);
+                        let next = off_lean(&ring, -st2);
+                        between_rings(c, &mut jb, &ring, &next, r, gen);
+                        ring = next;
                     }
                     return Ok(jb);
                 }
@@ -268,8 +310,10 @@ pub(super) fn mk_jobs_cancel(
                 }
                 // each ring is offset from the one before, thinned first: unthinned, the points pile up ring after ring and the
                 // offsets slow down (`off_lean`)
-                cur = off_lean(&cur, -st2);
+                let next = off_lean(&cur, -st2);
                 gen += 1;
+                between_rings(c, &mut jb, &cur, &next, r, gen);
+                cur = next;
             }
         }
         _ => {
@@ -362,9 +406,11 @@ pub(super) fn descent_feed(feed: f64, plunge: f64, len: f64, drop: f64) -> f64 {
 }
 
 /// Manual tabs: put each tab on the closest closed toolpath and turn it into a length interval along that path.
+/// `off`: how much further (mm) the path of each of `jobs` keeps from its own wall, on which the tabs are placed, than a path to size.
 pub(super) fn assign_manual_tabs(
     c: &OpCtx,
     jobs: &mut [Job],
+    off: impl Fn(usize) -> f64,
     tabs: &[[f64; 2]],
     notes: &mut Vec<super::note::Note>,
     pre: &str,
@@ -380,6 +426,7 @@ pub(super) fn assign_manual_tabs(
         pre,
         |j| &j.p,
         |j| j.closed,
+        off,
         |j, iv| j.iv = Some(iv),
     );
 }
@@ -387,9 +434,17 @@ pub(super) fn assign_manual_tabs(
 /// With a finishing pass, the tabs are placed on its to-size paths (the outline of the part) and the depth passes put theirs where those are.
 /// Spaced along each path of its own, from a start of its own, the finishing pass's tabs could fall between those of the depth passes and
 /// cut through every one they left, while the depth passes had already cut through its own; and a depth-pass path (offset by the stock
-/// left on the walls) can be too short for a tab where the to-size path holds one. A depth-pass path no tab is near gets none. Runs before
-/// the depth passes; manual tabs are already in place on both.
-pub(super) fn tabs_on_size(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], fin: &mut [Job]) {
+/// left on the walls) can be too short for a tab where the to-size path holds one. A depth-pass path no tab is near gets none. The first
+/// `sized` of the depth passes' `jobs` cut to size themselves (narrow parts, no finishing pass goes there) and get tabs of their own. Runs
+/// before the depth passes; manual tabs are already in place on both.
+pub(super) fn tabs_on_size(
+    b: &mut PathBuilder,
+    c: &OpCtx,
+    region: &[Path],
+    jobs: &mut [Job],
+    sized: usize,
+    fin: &mut [Job],
+) {
     if !c.tabs_on || fin.is_empty() {
         return;
     }
@@ -402,12 +457,17 @@ pub(super) fn tabs_on_size(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], fin
         }
         placed = true;
         let pts = path_f(&j.p, c.rev, j.closed);
-        d_tabs::resolve_intervals(b, &s, &mut j.iv, &pts);
+        d_tabs::resolve_intervals(b, &s, &mut j.iv, &pts, region);
     }
     if !placed {
         return;
     }
     let mids: Vec<[f64; 2]> = b.marks[first..].iter().map(|m| m.mid).collect();
+    let (sized, jobs) = jobs.split_at_mut(sized.min(jobs.len()));
+    for j in sized.iter_mut().filter(|j| j.iv.is_none() && j.closed) {
+        let pts = path_f(&j.p, c.rev, j.closed);
+        d_tabs::resolve_intervals(b, &s, &mut j.iv, &pts, region);
+    }
     // the depth passes run at most 2 mm (the stock left on the walls) outside the finishing pass
     d_tabs::assign_manual(
         c.dia,
@@ -420,6 +480,7 @@ pub(super) fn tabs_on_size(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], fin
         "",
         |j| &j.p,
         |j| j.closed,
+        |_| 0.0,
         |j, iv| {
             if j.iv.is_none() && j.closed {
                 j.iv = Some(iv);
@@ -578,7 +639,7 @@ pub(super) fn cut(
                 .map(|i| i + 1)
                 .unwrap_or(0) as u32;
         let tiv = if dressup::tabs_due(job.role, job.closed, z, &s) {
-            d_tabs::resolve_intervals(b, &s, &mut iv, &pts)
+            d_tabs::resolve_intervals(b, &s, &mut iv, &pts, region)
         } else {
             None
         };
@@ -612,6 +673,13 @@ pub(super) fn cut(
                     d_entry::emit_helix(b, &s, h, ang, pts[0], pz, z);
                     dressup::emit_body(b, &s, job.role, &pts, z, &reliefs);
                 }
+            }
+            // down round the first of the loops: a ramp round the ring would bury the tool in the full width of the slot
+            DepthEntry::Ramp { .. } if matches!(job.role, Role::PocketRing { loops: true, .. }) => {
+                if let Some((rl, _)) = s.troch {
+                    d_entry::emit_loop_entry(b, &s, &pts, rl, pz, z);
+                }
+                dressup::emit_body(b, &s, job.role, &pts, z, &reliefs);
             }
             DepthEntry::Ramp { level_lap } => {
                 d_entry::emit_ramp(b, &s, &pts, pz, z, &reliefs);

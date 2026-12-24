@@ -4,13 +4,15 @@
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
-; Tools:                  T1 1/4in ball nose, T2 1/4in compression bit. No tool change.
-; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
-; 18000 rpm, then resume', 'Stop the spindle and change tool to 6.35 mm,
-; then touch off Z 0 and resume', 'Start the spindle at 18000 rpm, then
+; Tools:                  T1 1/4in ball nose, T2 1/4in compression bit. The program pauses 1
+; time for you to change the tool -to 6.35 mm-.
+; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
+; does not know how long each tool is.
+; Pauses:                 The program stops 3 times with the spindle off: 'Start the spindle at
+; 18000 rpm, then resume', 'Start the spindle at 18000 rpm, then
 ; resume', 'Stop the spindle, then resume'. Resume it when you are
 ; ready; the spindle starts again by itself.
-; Cutting:                Down to Z -12 mm. 4701 mm of cutting, about 3 min 20 s in all.
+; Cutting:                Down to Z -12 mm. 5400 mm of cutting, about 3 min 35 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)
 ; Stock 260 x 110 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface
@@ -955,6 +957,7 @@ G3 X27.5 Y92.65 I-37.936 J-76.23
 G0 Z5
 M0 Stop the spindle and change tool to 6.35 mm, then touch off Z 0 and resume
 ; Tool: 1/4in compression bit
+G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 3: outside, tool 6.35 mm
 G0 X249 Y7.825
@@ -1147,6 +1150,27 @@ G1 X214.859 Y8.037 Z-7.804
 G1 X215.316 Y7.899 Z-7.807
 G1 X216 Y7.825 Z-7.811
 G1 X249 Z-8
+; Pass 2, levelling lap
+G3 X252.175 Y11 I0.001 J3.174
+G1 Y99
+G3 X249 Y102.175 I-3.174 J0.001
+G1 X216
+G3 X212.832 Y99.211 I-0.001 J-3.174
+G1 X212.825 Y94.175
+G1 X47.175
+G1 Y99
+G3 X44 Y102.175 I-3.174 J0.001
+G1 X11
+G3 X7.825 Y99 I-0.001 J-3.174
+G1 Y11
+G3 X11 Y7.825 I3.174 J-0.001
+G1 X44
+G3 X47.168 Y10.789 I0.001 J3.174
+G1 X47.175 Y15.825
+G1 X212.825
+G1 Y11
+G3 X216 Y7.825 I3.174 J-0.001
+G1 X249
 ; Pass 3
 G1 Z-12 F800
 G3 X252.175 Y11 I0.001 J3.174 F3200

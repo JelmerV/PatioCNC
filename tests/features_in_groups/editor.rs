@@ -3,7 +3,7 @@ use super::{id, ids, programs};
 use crate::group_order::{grid, sequence};
 use patiocnc_core::commands::{parts as commands, scripted};
 use patiocnc_core::document::Document;
-use patiocnc_core::ids::{ObjectId, OperationId};
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::*;
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::selection::Selection;

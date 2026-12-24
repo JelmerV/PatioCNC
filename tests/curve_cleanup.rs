@@ -7,9 +7,9 @@ use patiocnc_core::commands::{self, curves, join, tools::commit};
 use patiocnc_core::curve::Contour;
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
-use patiocnc_core::ids::ObjectId;
+use patiocnc_core::ids::{LayerId, ObjectId};
 use patiocnc_core::imports::{self, passes, Kind, Options};
-use patiocnc_core::model::LoopData;
+use patiocnc_core::model::{GridArray, Layer, LoopData};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::Values;
@@ -331,4 +331,89 @@ fn join_paths_closes_a_path_that_comes_round() {
     let said = join::join_paths(&mut d).expect("closes").value;
     assert_eq!(said.as_deref(), Some("Closed 1 outline."));
     assert!(d.data().loops[0].closed());
+}
+
+/// Two shapes only become one when they are cut alike, by layer too. A flute that cuts the first layer cut only the first half; as one path
+/// on that layer it would cut both. Of two equal shapes on different layers Clean up keeps both, as only one of them may be cut.
+#[test]
+fn shapes_that_a_layer_operation_cuts_apart_stay_apart() {
+    let second = LayerId::from_wire(2);
+    let two_layers = |all: Vec<Contour>, cut: bool| {
+        let (mut d, ids) = doc_with(all);
+        commands::add_operation(&mut d, &Selection::default(), OpKind::Online).expect("adds");
+        commands::scripted::run(&mut d, None, |p| {
+            p.layers.push(Layer {
+                id: second,
+                name: "Second".into(),
+                color: String::new(),
+                hidden: false,
+                locked: false,
+            });
+            p.loops.iter_mut().for_each(|l| l.ops.clear());
+            p.loops[1].lay = Some(second);
+            if cut {
+                p.ops[0].p.layers = vec![LayerId::FIRST];
+            }
+        })
+        .expect("edits");
+        select(&mut d, &ids);
+        d
+    };
+    let mut d = two_layers(mirrored(), true);
+    assert!(why_not(&d).is_some_and(|w| w.contains("different operations")));
+    assert!(join::join_paths(&mut d).is_err());
+    assert_eq!(cleaned(&mut d), 2);
+    // cut alike, the layers do not matter
+    let mut d = two_layers(mirrored(), false);
+    join::join_paths(&mut d).expect("joins");
+    assert_eq!(d.data().loops.len(), 1);
+
+    let c = Contour::circle_of([200.0, 0.0], 5.0).expect("a circle");
+    for (cut, left) in [(true, 2), (false, 1)] {
+        assert_eq!(
+            cleaned(&mut two_layers(vec![c.clone(), c.clone()], cut)),
+            left
+        );
+    }
+}
+
+/// Runs Clean up drawing with its defaults, and counts the shapes left.
+fn cleaned(d: &mut Document) -> usize {
+    let v = Values::defaults(tools::clean::DESCRIPTOR.fields);
+    let plan = tools::clean::CLEAN
+        .plan(&ToolContext::of(d), &v)
+        .expect("plans");
+    commit(d, &plan).expect("cleans");
+    d.data().loops.len()
+}
+
+/// A path of a live array and one outside it stay two: as one path either the copies of the first would gain the second, or those of the
+/// second would be gone.
+#[test]
+fn paths_of_a_live_array_do_not_join_what_is_outside_it() {
+    for inside in [0, 1] {
+        let (mut d, ids) = doc_with(mirrored());
+        commands::scripted::run(&mut d, None, |p| {
+            p.arrays.push(GridArray {
+                id: 1,
+                cols: 1,
+                rows: 3,
+                sy: 60.0,
+                ..Default::default()
+            });
+            p.loops[inside].arr = Some(1);
+        })
+        .expect("edits");
+        select(&mut d, &ids);
+        assert!(why_not(&d).is_some_and(|w| w.contains("live array")));
+        assert!(join::join_paths(&mut d).is_err());
+        assert_eq!(cleaned(&mut d), 2);
+        // both in it: one path, copied as before
+        commands::scripted::run(&mut d, None, |p| p.loops[1 - inside].arr = Some(1))
+            .expect("edits");
+        select(&mut d, &ids);
+        join::join_paths(&mut d).expect("joins");
+        assert_eq!(d.data().loops.len(), 1);
+        assert_eq!(d.data().loops[0].arr, Some(1));
+    }
 }

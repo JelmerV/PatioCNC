@@ -1432,6 +1432,7 @@
   "One file": "Un file",
   "One file per operation": "Un file per lavorazione",
   "One file per tool": "Un file per utensile",
+  "One of these paths has copies in a live array and the other has not: flatten the array to join them": "Uno di questi percorsi ha copie in una serie dal vivo e l'altro no: appiattisci la serie per unirli",
   "One open line along the middle of each stroke: for engraving lines and writing": "Una linea aperta lungo il centro di ogni tratto: per incidere linee e scritte",
   "Only a built-in post can be customised: this machine already has a post of its own.": "Si può personalizzare solo un post incorporato: questa macchina ha già un post proprio.",
   "Only a starting point: set the real values below.": "Solo un punto di partenza: imposta i valori reali qui sotto.",

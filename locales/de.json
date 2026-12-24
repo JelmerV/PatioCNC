@@ -1432,6 +1432,7 @@
   "One file": "Eine Datei",
   "One file per operation": "Eine Datei je Bearbeitung",
   "One file per tool": "Eine Datei je Werkzeug",
+  "One of these paths has copies in a live array and the other has not: flatten the array to join them": "Einer dieser Pfade hat Kopien in einem dynamischen Raster, der andere nicht: Lösen Sie das Raster auf, um sie zu verbinden",
   "One open line along the middle of each stroke: for engraving lines and writing": "Eine offene Linie entlang der Mitte jedes Strichs: zum Gravieren von Linien und Schrift",
   "Only a built-in post can be customised: this machine already has a post of its own.": "Nur ein integrierter Post kann angepasst werden: Diese Maschine hat bereits einen eigenen Post.",
   "Only a starting point: set the real values below.": "Nur Richtwerte. Geben Sie unten die tatsächlichen Werte ein.",

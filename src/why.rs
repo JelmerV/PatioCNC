@@ -262,11 +262,14 @@ pub fn join(d: &ProjectData, sel: &Selection, tol: f64) -> Reason {
     editable(d, sel)
         .or_else(|| reshape_selection(d, sel))
         .or_else(|| {
-            let seen = picked(d, sel).filter(|l| !d.shape_hidden(l));
-            match crate::cleanup::meeting(seen, tol) {
+            let seen: Vec<_> = picked(d, sel).filter(|l| !d.shape_hidden(l)).collect();
+            match crate::cleanup::meeting(d, &seen, tol) {
                 Meeting::Joins => None,
                 Meeting::OtherOperations => Some(n_(
                     "These paths are in different operations: put them in the same ones to join them",
+                )),
+                Meeting::LiveArray => Some(n_(
+                    "One of these paths has copies in a live array and the other has not: flatten the array to join them",
                 )),
                 Meeting::Apart => Some(n_(
                     "The ends do not meet: move them onto each other, or join across a gap with Clean up drawing",

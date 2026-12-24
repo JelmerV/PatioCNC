@@ -52,9 +52,10 @@ impl Chain {
 
 /// Joins the open shapes `ids` of `out` (indices into `loops`, which `out` started as a copy of; those `out` already
 /// dropped are not among them). The first piece's shape keeps the joined path, and an open one runs the way that shape ran; the
-/// others become `None`.
+/// others become `None`. Only shapes with the same number in `alike` join.
 pub(super) fn join(
     loops: &[LoopData],
+    alike: &[usize],
     out: &mut [Option<LoopData>],
     ids: &[usize],
     o: Options,
@@ -104,7 +105,7 @@ pub(super) fn join(
                     let Some(cb) = cb.as_ref().filter(|_| b != a) else {
                         continue;
                     };
-                    if closed.contains(&first(cb)) || loops[ia].ops != loops[first(cb)].ops {
+                    if closed.contains(&first(cb)) || alike[ia] != alike[first(cb)] {
                         continue;
                     }
                     let (d0, d1) = (dist(ca.tail, cb.head), dist(ca.tail, cb.tail));

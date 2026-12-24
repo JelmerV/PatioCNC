@@ -1432,6 +1432,7 @@
   "One file": "Eén bestand",
   "One file per operation": "Eén bestand per bewerking",
   "One file per tool": "Eén bestand per gereedschap",
+  "One of these paths has copies in a live array and the other has not: flatten the array to join them": "Een van deze paden heeft kopieën in een dynamisch patroon en de andere niet: zet het patroon om naar losse vormen om ze samen te voegen",
   "One open line along the middle of each stroke: for engraving lines and writing": "Eén open lijn door het midden van elke streep: voor het graveren van lijnen en schrift",
   "Only a built-in post can be customised: this machine already has a post of its own.": "Alleen een ingebouwde postprocessor kan worden aangepast: deze machine heeft al een eigen postprocessor.",
   "Only a starting point: set the real values below.": "Dit is een schatting. Stel hieronder de werkelijke waarden in.",

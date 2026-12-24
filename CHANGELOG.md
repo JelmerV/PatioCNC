@@ -3,6 +3,14 @@
 PatioCNC's releases, newest first. Up to 0.8.0 this fork was called PutiaCNC, after upstream: PutiaCNC is by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)); this
 fork adds machine-bound post processors and tool changer support on top of upstream's 0.7.6. GPL-3.0-or-later.
 
+## Unreleased
+
+- **Click a toolpath to select its operation** in the Operations step, as a click on its row in the list does.
+- **Windows can be moved by their header again**, such as *Offset* and *Tile Fill*.
+- **Zooming in stops at the stock.** The view no longer goes through the material into a black screen, also when you orbit close to it.
+- **Pocket with a *Corners* tool and corner relief:** the small tool no longer goes round corners that the dogbones or T-bones have
+  already opened.
+
 ## 0.9.1
 
 **This is a preview of 0.10.0. Before you use it:**
@@ -234,7 +242,6 @@ setting too.
 
 ### Operations
 
-- **Click a toolpath to select its operation** in the Operations step, as a click on its row in the list does.
 - **A pocket is finished before the next one starts.** With several pockets in one operation the tool changed pocket after every
   depth pass; it now cuts each to its full depth, finishing pass included, before it moves on. Inlays, cone tools and V-carve
   floors work the same way, and a deeper pass goes down fast through the air above the floor it left.
@@ -304,7 +311,6 @@ setting too.
   open space over the pocket, smooths only edges and leaves out the moves that are off the picture. A busy toolpath is drawn from fewer points, which also makes playing it smoother.
 - **Smoother walls, finer detail.** Walls cut by V-bits and ball noses no longer show small ripples, and long programs such as
   reliefs are simulated on several cores, with a finer grid in the same time.
-- **Zooming in stops at the stock.** The view no longer goes through the material into a black screen, also when you orbit close to it.
 
 ### App setup backups
 

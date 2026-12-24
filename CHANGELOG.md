@@ -11,6 +11,9 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **Pocket with a *Corners* tool and corner relief:** the Corners tool now cuts the dogbones or T-bones, sized to its own diameter,
   and the main tool only clears the pocket. Before, the main tool cut them and the small tool then went round corners that were
   already open.
+- **A slow or missing network folder no longer freezes the window.** Exporting, saving and opening projects, importing, and exporting
+  or importing machines, tool libraries and the app setup now go on beside the window, which says what it waits for. You can keep
+  working meanwhile: what you change after *Save* counts as unsaved. Closing the window waits for a file that is still being written.
 - **Windows installer:** PatioCNC now shows its own icon in the Start menu and on the taskbar. If you pinned it before, unpin it and
   pin it again.
 

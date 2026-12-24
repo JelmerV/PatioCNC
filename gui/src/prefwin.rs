@@ -191,8 +191,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     let shown = dir.as_deref().map(|d| crate::widgets::elide_text(ui, &crate::about::home_short(d), path_w)).unwrap_or_else(|| tr("Not set yet").to_string());
                     ui.allocate_ui_with_layout(egui::vec2(path_w, ui.spacing().interact_size.y), egui::Layout::left_to_right(egui::Align::Center), |ui| { ui.set_width(path_w); ui.add(egui::Label::new(egui::RichText::new(shown).weak()).truncate()).on_hover_text(dir.clone().unwrap_or_default()); });
                     if ui.add_sized([btn_w, ui.spacing().interact_size.y], egui::Button::new(tr("Choose…"))).clicked() {
-                        let start = crate::prefs::existing_dir(&dir);
-                        app.spawn_dialog(kind, move || { let mut dlg = rfd::FileDialog::new(); if let Some(d) = start { dlg = dlg.set_directory(d); } dlg.pick_folder() });
+                        let start = crate::prefs::StartDir::default().or(&dir);
+                        app.spawn_dialog(kind, move || { let mut dlg = rfd::FileDialog::new(); if let Some(d) = start.find() { dlg = dlg.set_directory(d); } dlg.pick_folder() });
                     }
                     if crate::icons::small_icon_button_why(ui, crate::icons::Icon::Close, dir.is_none().then(|| tr("No folder remembered yet")), tr("Forget this folder")).clicked() {
                         match kind { crate::app::DlgKind::DirProject => app.ui.prefs.dir_project = None, crate::app::DlgKind::DirImport => app.ui.prefs.dir_svg = None, _ => app.ui.prefs.dir_gcode = None }

@@ -1,5 +1,7 @@
 //! Opening, saving and exporting files (importing is in `app/import`).
+use super::file_work::Access;
 use super::*;
+use crate::prefs::StartDir;
 use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::toolpath::GenError;
@@ -21,23 +23,81 @@ fn save_in_place(path: &str) -> bool {
 }
 
 impl App {
+    /// The file named on the command line (a double-clicked project).
+    pub fn open_argument(&mut self, path: &str) {
+        if !self.dispatch_import(path) {
+            // what the start had to say stays
+            let said = self.ui.error.take();
+            self.open(path);
+            self.ui.error = said.or(self.ui.error.take());
+        }
+    }
+
     pub fn open(&mut self, path: &str) {
+        self.open_over(path, None);
+    }
+
+    /// Opens `path`. `given_up`: the save of the open project the user chose not to wait for.
+    fn open_over(&mut self, path: &str, given_up: Option<u64>) {
         self.ui.error = None;
-        let t = std::time::Instant::now();
-        let text = std::fs::read_to_string(path);
-        let bytes = text.as_ref().map_or(0, |s| s.len() as u64);
-        let loaded = text
-            .map_err(|e| ("read", e.to_string()))
-            .and_then(|s| patiocnc_core::load_project_with_report(&s).map_err(|e| ("load", e)));
-        crate::usage::file(
-            patiocnc_core::usage::FileKind::Open,
-            project_format(path),
-            bytes,
-            t.elapsed(),
-            loaded.as_ref().err().map(|e| e.0),
-        );
-        match loaded.map_err(|e| e.1) {
+        let ticket = self.ui.file_work.begin_open();
+        let ver = self.doc.edit_ver();
+        let path = path.to_string();
+        self.file_work(Path::new(&path.clone()), Access::Read, move || {
+            let t = std::time::Instant::now();
+            let text = std::fs::read_to_string(&path);
+            let bytes = text.as_ref().map_or(0, |s| s.len() as u64);
+            let loaded = text
+                .map_err(|e| ("read", e.to_string()))
+                .and_then(|s| patiocnc_core::load_project_with_report(&s).map_err(|e| ("load", e)));
+            let took = t.elapsed();
+            Box::new(move |a: &mut App| {
+                crate::usage::file(
+                    patiocnc_core::usage::FileKind::Open,
+                    project_format(&path),
+                    bytes,
+                    took,
+                    loaded.as_ref().err().map(|e| e.0),
+                );
+                if !a.ui.file_work.is_last_open(ticket) {
+                    return;
+                }
+                if loaded.is_ok() {
+                    // the user is asked about the open project's changes, or asked for something else since: that is about this project
+                    if a.ui.pending.is_some() || a.ui.after_save.is_some() {
+                        return;
+                    }
+                    // it is being saved, or given a name: it stays until that is done
+                    let save = a.ui.file_work.save_ticket();
+                    if a.save_as_is_open() || save.is_some() && save != given_up {
+                        a.ui.after_save = Some(Action::Open(path));
+                        return;
+                    }
+                }
+                // the project was edited while the file was read: ask about those changes first
+                if loaded.is_ok() && a.doc.edit_ver() != ver {
+                    a.request(Action::Open(path));
+                    return;
+                }
+                a.apply_opened(&path, loaded.map_err(|e| e.1));
+            })
+        });
+    }
+
+    fn apply_opened(
+        &mut self,
+        path: &str,
+        loaded: Result<
+            (
+                patiocnc_core::ProjectFile,
+                Vec<patiocnc_core::persistence::Note>,
+            ),
+            String,
+        >,
+    ) {
+        match loaded {
             Ok((p, notes)) => {
+                self.ui.file_work.forget_project();
                 self.doc.replace(p, path.to_string());
                 self.reset_after_load();
                 // what loading changed in an older file (core's load report), each as a warning
@@ -90,20 +150,42 @@ impl App {
     pub fn request(&mut self, a: Action) {
         // opening, starting anew or quitting closes the Part editor first, keeping its changes
         self.finish_part_edit();
-        if self.doc.dirty() {
+        let quit = matches!(a, Action::Quit);
+        if quit && self.quit_waits() {
+            return;
+        }
+        let busy = self.ui.file_work.saving() || self.save_as_is_open();
+        if !quit && busy && self.ui.after_save.is_none() {
+            // it goes on when the project is saved, or has its name; asked a second time, it does not wait for that
+            self.ui.after_save = Some(a);
+        } else if self.doc.dirty() {
             self.ui.pending = Some(a);
         } else {
             self.perform(a);
         }
     }
 
+    /// The question for this project's file name is on screen.
+    fn save_as_is_open(&self) -> bool {
+        let (dlg, now) = (self.ui.dlg.as_ref(), self.ui.file_work.project());
+        dlg.is_some_and(|d| d.kind == DlgKind::SaveAs && d.project == now)
+    }
+
     pub fn perform(&mut self, a: Action) {
+        // the editor's document is a Part of the project being left
+        self.finish_part_edit();
         self.ui.pending = None;
+        self.ui.after_save = None;
+        let given_up = self.ui.file_work.save_ticket();
+        // (a project to open takes this one's place once it is read)
+        if !matches!(a, Action::Open(_)) {
+            self.ui.file_work.forget_project();
+        }
         // the project being left keeps its window arrangement for next time
         self.remember_workspace(true);
         match a {
             Action::New => self.new_project(),
-            Action::Open(p) => self.open(&p),
+            Action::Open(p) => self.open_over(&p, given_up),
             Action::Sample(k) => self.load_sample(k),
             Action::Recover(path) => match self.ui.recovery.restore(&path) {
                 Ok(project) => {
@@ -142,17 +224,27 @@ impl App {
             return;
         }
         let job = crate::jobs::Job::spawn(&self.ctx, "file-dialog", f);
-        self.ui.dlg = Some(Dlg { kind, job });
+        let project = self.ui.file_work.project();
+        self.ui.dlg = Some(Dlg { kind, job, project });
     }
 
     /// Called every frame: finish a dialog that has been answered. The worker wakes the window when it closes.
     pub fn poll_dialog(&mut self) {
         let Some(d) = &self.ui.dlg else { return };
         let kind = d.kind;
+        // a file name asked for a project that is gone is not the next one's
+        let left = kind == DlgKind::SaveAs && !self.save_as_is_open();
         match d.job.poll() {
             crate::jobs::Poll::Ready(res) => {
                 self.ui.dlg = None;
                 match res {
+                    Ok(Some(p)) if left => self.say(
+                        Level::Warning,
+                        tr_f(
+                            "{path} was not saved: another project is open now.",
+                            &[("path", &p.display())],
+                        ),
+                    ),
                     Ok(Some(p)) => self.finish_dialog(kind, p),
                     Ok(None) => {
                         self.ui.after_save = None;
@@ -213,10 +305,7 @@ impl App {
             DlgKind::Open => self.request(Action::Open(p.display().to_string())),
             DlgKind::SaveAs => {
                 let path = project_save_path(p).display().to_string();
-                let saved = self.write_project(&path);
-                if let Some(action) = self.ui.after_save.take().filter(|_| saved) {
-                    self.perform(action);
-                }
+                self.write_project(&path);
             }
             DlgKind::Import => self.import_file(&p.display().to_string()),
             DlgKind::Model => self.import_model(&p.display().to_string()),
@@ -268,12 +357,12 @@ impl App {
     }
 
     pub fn open_dialog(&mut self) {
-        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_project);
+        let dir = StartDir::default().or(&self.ui.prefs.dir_project);
         self.spawn_dialog(DlgKind::Open, move || {
             let mut dlg = rfd::FileDialog::new()
                 .add_filter(tr("PatioCNC project"), PROJECT_EXTENSIONS)
                 .add_filter(tr("All files"), &["*"]);
-            if let Some(d) = dir {
+            if let Some(d) = dir.find() {
                 dlg = dlg.set_directory(d);
             }
             dlg.pick_file()
@@ -284,17 +373,15 @@ impl App {
         self.finish_part_edit();
         let name = self.file_stem("project");
         let dir = if self.doc.path().is_empty() {
-            crate::prefs::existing_dir(&self.ui.prefs.dir_project)
+            StartDir::default().or(&self.ui.prefs.dir_project)
         } else {
-            std::path::Path::new(self.doc.path())
-                .parent()
-                .map(|d| d.to_path_buf())
+            StartDir::default().or_folder_of(self.doc.path())
         };
         self.spawn_dialog(DlgKind::SaveAs, move || {
             let mut dlg = rfd::FileDialog::new()
                 .add_filter(tr("PatioCNC project"), &[PROJECT_EXTENSION])
                 .set_file_name(format!("{name}.{PROJECT_EXTENSION}"));
-            if let Some(d) = dir {
+            if let Some(d) = dir.find() {
                 dlg = dlg.set_directory(d);
             }
             dlg.save_file()
@@ -305,10 +392,12 @@ impl App {
     pub fn save(&mut self) {
         // the file holds the whole project: an open Part editor is closed (and its changes kept) first
         self.finish_part_edit();
-        if !save_in_place(self.doc.path()) {
+        // during a slow Save as the project already belongs to the new file
+        let path = self.ui.file_work.saving_to().unwrap_or(self.doc.path());
+        if !save_in_place(path) {
             self.save_as_dialog();
         } else {
-            let path = self.doc.path().to_owned();
+            let path = path.to_owned();
             self.write_project(&path);
         }
     }
@@ -346,19 +435,15 @@ impl App {
         } else {
             format!("{name} - {suffix}.{ext}")
         };
-        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
-            .or_else(|| {
-                std::path::Path::new(self.doc.path())
-                    .parent()
-                    .filter(|p| p.is_dir())
-                    .map(|p| p.to_path_buf())
-            })
-            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
+        let dir = StartDir::default()
+            .or(&self.ui.prefs.dir_svg)
+            .or_folder_of(self.doc.path())
+            .or(&self.ui.prefs.dir_project);
         self.spawn_file_job(DlgKind::ExportDrawing, move || {
             let mut dialog = rfd::FileDialog::new()
                 .add_filter(filter, &[ext])
                 .set_file_name(filename);
-            if let Some(dir) = dir {
+            if let Some(dir) = dir.find() {
                 dialog = dialog.set_directory(dir);
             }
             let Some(mut path) = dialog.save_file() else {
@@ -720,21 +805,12 @@ impl App {
         };
         let name = self.file_stem("job");
         let filename = format!("{name} setup sheet.html");
-        let dir_gcode = self.ui.prefs.dir_gcode.clone();
-        let dir_project = self.ui.prefs.dir_project.clone();
-        let project_path = self.doc.path().to_string();
+        let dir = self.gcode_dir();
         self.spawn_file_job(DlgKind::SetupSheet, move || {
-            let dir = crate::prefs::existing_dir(&dir_gcode)
-                .or_else(|| {
-                    std::path::Path::new(&project_path)
-                        .parent()
-                        .map(|d| d.to_path_buf())
-                })
-                .or_else(|| crate::prefs::existing_dir(&dir_project));
             let mut dlg = rfd::FileDialog::new()
                 .add_filter(tr("Web page"), &["html"])
                 .set_file_name(filename);
-            if let Some(d) = dir {
+            if let Some(d) = dir.find() {
                 dlg = dlg.set_directory(d);
             }
             let Some(mut p) = dlg.save_file() else {
@@ -779,20 +855,19 @@ impl App {
             >= 2
     }
 
+    /// Where the dialogs of the G-code and the setup sheet open: the folder last exported to, else the project's own, else the one
+    /// projects were last opened from.
+    fn gcode_dir(&self) -> StartDir {
+        StartDir::default()
+            .or(&self.ui.prefs.dir_gcode)
+            .or_folder_of(self.doc.path())
+            .or(&self.ui.prefs.dir_project)
+    }
+
     /// The file dialog of an export; the program is written when a name is chosen.
     pub fn choose_export_file(&mut self) {
         let name = self.file_stem("output");
-        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_gcode)
-            .or_else(|| {
-                if self.doc.path().is_empty() {
-                    None
-                } else {
-                    std::path::Path::new(self.doc.path())
-                        .parent()
-                        .map(|d| d.to_path_buf())
-                }
-            })
-            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
+        let dir = self.gcode_dir();
         let ext = crate::exportui::post_extension(self);
         self.spawn_dialog(DlgKind::ExportGcode, move || {
             let mut exts = vec![ext.as_str(), "nc", "gcode", "tap", "gc"];
@@ -800,47 +875,89 @@ impl App {
             let mut dlg = rfd::FileDialog::new()
                 .add_filter("G-code", &exts)
                 .set_file_name(format!("{name}.{ext}"));
-            if let Some(d) = dir {
+            if let Some(d) = dir.find() {
                 dlg = dlg.set_directory(d);
             }
             dlg.save_file()
         });
     }
 
+    /// Saves the project to `path` on a worker, then goes on with `after_save`. Whether it is saved already (`FileWork::inline`).
     pub(crate) fn write_project(&mut self, path: &str) -> bool {
+        // the file holds the whole project, also when the Part editor was opened while a name was asked for
+        self.finish_part_edit();
         // a value still being typed or dragged is written too: it becomes its undo step first
         self.doc.end_continuous();
-        // the name follows the file name, and the file carries only the tools its operations reference (core's save adapter)
-        let t = std::time::Instant::now();
-        let saved = patiocnc_core::persistence::save_to(Path::new(path), self.doc.file());
-        crate::usage::file(
-            patiocnc_core::usage::FileKind::Save,
-            project_format(path),
+        let ticket = self.ui.file_work.begin_save(path);
+        let ver = self.doc.edit_ver();
+        let file = self.doc.file().clone();
+        let path = path.to_string();
+        let landed = self.ui.file_work.landed();
+        let project = self.ui.file_work.project();
+        self.file_work(Path::new(&path.clone()), Access::Write, move || {
+            // the name follows the file name, and the file carries only the tools its operations reference (core's save adapter)
+            let t = std::time::Instant::now();
+            let saved = landed.save(ticket, Path::new(&path), &file);
             // a failed save may leave the old file: its size is not this save's
-            if saved.is_ok() {
-                std::fs::metadata(path).map_or(0, |m| m.len())
+            let bytes = if saved.is_ok() {
+                std::fs::metadata(&path).map_or(0, |m| m.len())
             } else {
                 0
-            },
-            t.elapsed(),
-            saved.is_err().then_some("write"),
-        );
-        match saved {
-            Ok(()) => {
-                self.ui.recovery.clear();
-                self.doc.mark_saved(path);
-                self.ui.error = None;
-                crate::prefs::push_recent(&mut self.ui.prefs.recent, path);
-                self.remember_workspace(true);
-                true
-            }
-            Err(e) => {
-                self.say(
-                    crate::app::Level::Error,
-                    tr_f("Save failed: {e}", &[("e", &e)]),
+            };
+            let took = t.elapsed();
+            Box::new(move |a: &mut App| {
+                crate::usage::file(
+                    patiocnc_core::usage::FileKind::Save,
+                    project_format(&path),
+                    bytes,
+                    took,
+                    saved.is_err().then_some("write"),
                 );
-                false
-            }
+                if saved == Ok(true) && a.ui.file_work.project() == project {
+                    a.doc.mark_dirty();
+                    a.say(
+                        Level::Error,
+                        tr_f(
+                            "An older save of {path} was finished after the newer one. Save again.",
+                            &[("path", &path)],
+                        ),
+                    );
+                }
+                if a.ui.file_work.end_save(ticket) {
+                    a.apply_saved(&path, saved.map(|_| ()), file.data, ver);
+                }
+            })
+        });
+        !self.ui.file_work.saving() && !self.doc.dirty()
+    }
+
+    /// The project as it was at edit version `ver` (`data`) was written to `path`, or could not be.
+    fn apply_saved(&mut self, path: &str, saved: Result<(), String>, data: ProjectData, ver: u64) {
+        // with a name being asked for, what waits goes on after the save under that name
+        let naming = saved.is_ok() && self.save_as_is_open();
+        let after = self.ui.after_save.take_if(|_| !naming);
+        if let Err(e) = saved {
+            self.say(
+                crate::app::Level::Error,
+                tr_f("Save failed: {e}", &[("e", &e)]),
+            );
+            return;
+        }
+        let all = match &mut self.canvas.part_edit {
+            Some(part) => part.mark_written(&mut self.doc, path, data, ver),
+            None => self.doc.mark_written(path, data, ver),
+        };
+        if all {
+            self.ui.recovery.clear();
+        }
+        if !self.ui.file_work.error_since_save() {
+            self.ui.error = None;
+        }
+        crate::prefs::push_recent(&mut self.ui.prefs.recent, path);
+        self.remember_workspace(true);
+        // edits made while the file was written are asked about first
+        if let Some(action) = after {
+            self.request(action);
         }
     }
 }
@@ -871,287 +988,4 @@ fn project_save_path(mut path: std::path::PathBuf) -> std::path::PathBuf {
 }
 
 #[cfg(test)]
-mod project_extension_tests {
-    use super::*;
-    use patiocnc_core::{load_project, save_project};
-    #[test]
-    fn new_project_extension_and_older_file_names_round_trip() {
-        for name in [
-            "design",
-            "design.json",
-            "design.putiacnc",
-            "design.putia",
-            "design.patio",
-        ] {
-            assert_eq!(
-                project_save_path(name.into()),
-                std::path::PathBuf::from("design.patio")
-            );
-        }
-        assert_eq!(
-            project_save_path("design.PATIO".into()),
-            std::path::PathBuf::from("design.PATIO")
-        );
-        let text = include_str!("../../../tests/data/outside_holes.project.json");
-        let p = load_project(text).unwrap();
-        assert_eq!(
-            load_project(&save_project(&p).unwrap()).unwrap().data.loops,
-            p.data.loops
-        );
-    }
-}
-
-#[cfg(test)]
-mod saved_project_tests {
-    use super::*;
-    use patiocnc_core::{load_project, save_project};
-
-    #[test]
-    fn save_writes_core_s_wire_text_named_after_the_file() {
-        // the bytes the app wrote before the save adapter moved to core: `save_project(&project_for_save(file, stem))`
-        let mut a = App::new(None);
-        a.doc.replace(
-            load_project(include_str!(
-                "../../../tests/data/rack_two_tools.project.json"
-            ))
-            .unwrap(),
-            String::new(),
-        );
-        let dir = std::env::temp_dir().join(format!("patio-save-wire-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("Rack 2.patio");
-        a.doc.set_path(path.display().to_string());
-        a.save();
-        let want = save_project(&patiocnc_core::project_for_save(a.doc.file(), "Rack 2")).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), want);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn save_as_writes_patio_and_older_file_names_still_open() {
-        let mut a = App::new(None);
-        a.doc.replace(
-            load_project(include_str!(
-                "../../../tests/data/two_ops_toolchange.project.json"
-            ))
-            .unwrap(),
-            String::new(),
-        );
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!("patio-save-{unique}"));
-        a.finish_dialog(DlgKind::SaveAs, path.clone());
-        let saved = path.with_extension("patio");
-        assert_eq!(std::path::Path::new(a.doc.path()), saved);
-        assert_eq!(a.file_name(), format!("patio-save-{unique}.patio"));
-        assert!(!a.doc.dirty());
-        let mut reopened = App::new(None);
-        reopened.open(saved.to_str().unwrap());
-        assert_eq!(reopened.doc.data().loops, a.doc.data().loops);
-        assert_eq!(reopened.doc.data().ops, a.doc.data().ops);
-        // a `.json` project keeps its name on Save (PutiaCNC's `.putia`/`.putiacnc` do not: see the test below)
-        let older = path.with_extension("json");
-        std::fs::copy(&saved, &older).unwrap();
-        reopened.perform(Action::Open(older.to_str().unwrap().to_string()));
-        assert_eq!(reopened.doc.data().loops, a.doc.data().loops);
-        assert_eq!(reopened.doc.data().ops, a.doc.data().ops);
-        reopened.save();
-        assert_eq!(
-            std::path::Path::new(reopened.doc.path()),
-            older,
-            "Save preserves the existing file name"
-        );
-        load_project(&std::fs::read_to_string(&older).unwrap()).unwrap();
-        std::fs::remove_file(older).unwrap();
-        std::fs::remove_file(saved).unwrap();
-    }
-
-    /// compat(L-PUTIA-01): a project PutiaCNC saved opens with its drawing and operations, says so, and Save never writes into it.
-    #[test]
-    fn a_putiacnc_project_opens_and_save_does_not_overwrite_it() {
-        let fixture = include_str!("../../../tests/fixtures/putiacnc/two_ops_toolchange.putia");
-        let twin = load_project(include_str!(
-            "../../../tests/data/two_ops_toolchange.project.json"
-        ))
-        .unwrap();
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        for extension in ["putia", "putiacnc"] {
-            let old = std::env::temp_dir().join(format!("patio-legacy-{unique}.{extension}"));
-            std::fs::write(&old, fixture).unwrap();
-            let mut a = App::new(None);
-            a.open(old.to_str().unwrap());
-            assert_eq!(a.doc.data().loops, twin.data.loops);
-            assert_eq!(a.doc.data().ops, twin.data.ops);
-            assert!(
-                a.ui.error
-                    .as_deref()
-                    .is_some_and(|m| m.contains("PutiaCNC")),
-                "{:?}",
-                a.ui.error
-            );
-            assert!(!save_in_place(a.doc.path()));
-            assert!(
-                save_in_place("/a/b.patio") && save_in_place("/a/b.json") && !save_in_place("")
-            );
-            // what Save As writes carries the current tag only
-            assert!(save_project(a.doc.file())
-                .unwrap()
-                .contains(r#""app":"patio-cnc""#));
-            assert_eq!(std::fs::read_to_string(&old).unwrap(), fixture);
-            std::fs::remove_file(old).unwrap();
-        }
-    }
-
-    #[test]
-    fn saved_project_omits_gcode_and_older_files_with_gcode_still_open() {
-        let mut a = App::new(None);
-        a.doc.replace(
-            load_project(include_str!(
-                "../../../tests/data/outside_holes.project.json"
-            ))
-            .unwrap(),
-            String::new(),
-        );
-        a.start_generation();
-        a.finish_generation();
-        assert!(a.tp.state.output.is_some());
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!("patio-no-gcode-{unique}.patio"));
-        a.doc.set_path(path.display().to_string());
-        a.save();
-        let json = std::fs::read_to_string(&path).unwrap();
-        let val: serde_json::Value = serde_json::from_str(&json).unwrap();
-        assert!(
-            val["data"].get("gcode").is_none(),
-            "saved project must not embed a gcode key"
-        );
-        // An older project file that still carries a "gcode" key opens without error.
-        let mut legacy = val;
-        legacy["data"]["gcode"] = serde_json::Value::String("G0 X10 Y10\nM2".into());
-        let loaded = load_project(&serde_json::to_string(&legacy).unwrap()).unwrap();
-        assert_eq!(loaded.data.loops, a.doc.data().loops);
-        assert_eq!(loaded.data.ops, a.doc.data().ops);
-        std::fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn save_after_edit_returns_immediately_without_waiting_for_generation() {
-        let mut a = App::new(None);
-        a.doc.replace(
-            load_project(include_str!(
-                "../../../tests/data/outside_holes.project.json"
-            ))
-            .unwrap(),
-            String::new(),
-        );
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!("patio-fast-save-{unique}.patio"));
-        a.doc.set_path(path.display().to_string());
-        // Attach a pending generation job that never completes; Save must not block on it.
-        let (_tx, pending) = crate::jobs::Job::pending();
-        a.tp.jobs.gen_job = Some(pending);
-        a.edit(None, |d| {
-            d.stock.t += 3.0;
-        });
-        a.after_doc_edit();
-        assert!(a.gen_stale());
-        a.save();
-        assert!(!a.doc.dirty(), "Save succeeded immediately");
-        assert!(
-            a.gen_stale(),
-            "Save did not wait for or consume the running generation"
-        );
-        let reopened = load_project(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(reopened.data.stock.t, a.doc.data().stock.t);
-        std::fs::remove_file(path).unwrap();
-    }
-}
-
-#[cfg(test)]
-mod project_name_tests {
-    use super::*;
-    use patiocnc_core::load_project;
-    #[test]
-    fn save_as_switches_to_the_new_filename_and_save_writes_there() {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!("patio-save-as-{unique}"));
-        std::fs::create_dir(&dir).unwrap();
-        let original = dir.join("Garden sign.project.json");
-        let legacy = include_str!("../../../tests/data/two_ops_toolchange.project.json");
-        std::fs::write(&original, legacy).unwrap();
-
-        let mut a = App::new(None);
-        assert_eq!(a.file_name(), tr("Untitled"));
-        a.perform(Action::Open(original.display().to_string()));
-        assert_eq!(a.file_name(), "Garden sign.project.json");
-
-        let copy = dir.join("Sign for Anna.patio");
-        a.finish_dialog(DlgKind::SaveAs, dir.join("Sign for Anna"));
-        assert_eq!(a.file_name(), "Sign for Anna.patio");
-        assert_eq!(a.file_stem("output"), "Sign for Anna");
-        assert!(!a.doc.dirty());
-        a.edit(None, |d| d.stock.t += 2.0);
-        a.save();
-        let saved = load_project(&std::fs::read_to_string(&copy).unwrap()).unwrap();
-        assert_eq!(saved.name, "Sign for Anna");
-        assert_eq!(saved.data.stock.t, a.doc.data().stock.t);
-        assert_eq!(std::fs::read_to_string(&original).unwrap(), legacy);
-
-        a.edit(None, |d| d.stock.t += 2.0);
-        a.finish_dialog(DlgKind::SaveAs, dir.join("missing").join("New name"));
-        assert!(a.doc.dirty());
-        assert_eq!(a.file_name(), "Sign for Anna.patio");
-        assert!(a.ui.error.is_some());
-        a.perform(Action::Open(
-            dir.join("missing.patio").display().to_string(),
-        ));
-        assert_eq!(a.file_name(), "Sign for Anna.patio");
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn opening_legacy_tab_anchors_shows_warning_and_normalized_saved_data() {
-        let mut a = App::new(None);
-        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../tests/data/old_tab_anchors.project.json");
-        a.open(&path.display().to_string());
-        assert_eq!(
-            a.ui.banner_level.as_ref().map(|(l, _)| *l),
-            Some(Level::Warning)
-        );
-        assert!(
-            a.ui.error
-                .as_deref()
-                .is_some_and(|e| e.contains("Outer profile")),
-            "expected warning banner naming Outer profile, got: {:?}",
-            a.ui.error
-        );
-        // the banner is the note the file's text gives, word for word (the load report says the same as before it existed)
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(
-            a.ui.error,
-            patiocnc_core::machines::old_tab_note(&text),
-            "banner text"
-        );
-        let saved = a.doc.saved_data().expect("saved_data set on open");
-        assert!(
-            patiocnc_core::changes::diff(saved, a.doc.data()).is_empty(),
-            "saved_data taken after normalize must report no changes on a freshly opened file"
-        );
-    }
-}
+mod tests;

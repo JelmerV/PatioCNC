@@ -1,6 +1,6 @@
 //! The tool libraries: the row that picks, adds and removes them, what it does to the project, and the ready-made ones.
 use super::libs_path;
-use crate::app::App;
+use crate::app::{file_work::Access, App};
 use crate::icons::{icon_button, Icon};
 use eframe::egui::{self, Align, Layout, Ui};
 use patiocnc_core::i18n::{tr, tr_f};
@@ -144,31 +144,37 @@ impl App {
     }
 
     pub fn finish_lib_export(&mut self, p: std::path::PathBuf) {
-        self.libs.tool_msg = match patiocnc_core::persist::write_atomic(
-            &p,
-            self.libs.tool_libs.export_current().as_bytes(),
-        ) {
-            Ok(()) => tr_f(
-                "Exported \"{name}\".",
-                &[("name", &self.libs.tool_libs.current().name)],
-            ),
-            Err(e) => tr_f("Could not export: {e}", &[("e", &e)]),
-        };
+        let text = self.libs.tool_libs.export_current();
+        let name = self.libs.tool_libs.current().name.clone();
+        self.file_work(&p.clone(), Access::Write, move || {
+            let r = patiocnc_core::persist::write_atomic(&p, text.as_bytes());
+            Box::new(move |a: &mut App| {
+                a.libs.tool_msg = match r {
+                    Ok(()) => tr_f("Exported \"{name}\".", &[("name", &name)]),
+                    Err(e) => {
+                        a.ui.file_work.stay_open();
+                        tr_f("Could not export: {e}", &[("e", &e)])
+                    }
+                };
+            })
+        });
     }
 
     pub fn finish_lib_import(&mut self, p: std::path::PathBuf) {
-        match std::fs::read_to_string(&p)
-            .map_err(|e| e.to_string())
-            .and_then(|s| self.libs.tool_libs.import(&s))
-        {
-            Ok((name, n)) => self.after_lib_switch(Some(patiocnc_core::i18n::tr_nf(
-                n as u64,
-                "Imported \"{name}\" ({n} tool).",
-                "Imported \"{name}\" ({n} tools).",
-                &[("name", &name)],
-            ))),
-            Err(e) => self.libs.tool_msg = e,
-        }
+        self.file_work(&p.clone(), Access::Read, move || {
+            let read = std::fs::read_to_string(&p).map_err(|e| e.to_string());
+            Box::new(
+                move |a: &mut App| match read.and_then(|s| a.libs.tool_libs.import(&s)) {
+                    Ok((name, n)) => a.after_lib_switch(Some(patiocnc_core::i18n::tr_nf(
+                        n as u64,
+                        "Imported \"{name}\" ({n} tool).",
+                        "Imported \"{name}\" ({n} tools).",
+                        &[("name", &name)],
+                    ))),
+                    Err(e) => a.libs.tool_msg = e,
+                },
+            )
+        });
     }
 
     pub(crate) fn after_lib_switch(&mut self, msg: Option<String>) {

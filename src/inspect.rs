@@ -23,7 +23,7 @@ use crate::{machines, objects, post, shapes, sheets, Units};
 
 /// The version of the document. A field or code may be added without a new version; one that is removed, renamed or given
 /// another meaning raises it.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]

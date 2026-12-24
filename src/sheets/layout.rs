@@ -127,8 +127,10 @@ pub(crate) fn free(d: &ProjectData, op: OperationId, at: [f64; 2], stock: &Stock
     let r = [at[0], at[1], at[0] + stock.w, at[1] + stock.h];
     let meets = |b: Box4| b[0] < r[2] && b[2] > r[0] && b[1] < r[3] && b[3] > r[1];
     let cut = crate::expand::for_cutting(d);
-    let shapes = (cut.as_ref().loops.iter().chain(&d.loops))
-        .filter(|l| !l.uses_operation(op))
+    let own = d.ops.iter().find(|o| o.id == op);
+    let drawn = (d.loops.iter()).filter(|l| !own.is_some_and(|o| d.op_cuts(o, l)));
+    let shapes = (cut.as_ref().loops.iter().filter(|l| !l.uses_operation(op)))
+        .chain(drawn)
         .filter_map(shapes::bbox);
     !((all(d).iter().map(|s| s.rect()))
         .chain(shapes)
@@ -229,7 +231,7 @@ impl Parcels {
         }
         let away: Vec<OperationId> = (d.ops.iter())
             .filter(|o| plugs::of_plug(d, o).is_some())
-            .filter(|o| plugs::group_with(d, o.id).is_some())
+            .filter(|o| !plugs::groups_with(d, o.id).is_empty())
             .map(|o| o.id)
             .collect();
         let mut boxes: Vec<Option<Box4>> = (d.loops.iter().map(shapes::bbox))
@@ -291,13 +293,16 @@ fn shift(d: &mut ProjectData, moves: &[[f64; 2]]) {
         .map(|g| g.id)
         .collect();
     // a plug in a group goes with its sheet, not with the group
-    let in_groups: Vec<(OperationId, [f64; 2])> = (d.ops.iter().enumerate())
+    let in_groups: Vec<(OperationId, HashMap<usize, [f64; 2]>)> = (d.ops.iter().enumerate())
         .filter(|(_, o)| plugs::of_plug(d, o).is_some())
-        .filter_map(|(k, o)| {
-            let (_, place) = plugs::group_with(d, o.id)?;
-            let i = holding(d, place.part)?;
-            let (sheet, group) = (of(at.plugs + k), of(at.instances + i));
-            Some((o.id, [sheet[0] - group[0], sheet[1] - group[1]]))
+        .map(|(k, o)| {
+            let sheet = of(at.plugs + k);
+            let by = |(part, place): (usize, PartInstance)| {
+                let group = of(at.instances + holding(d, place.part)?);
+                Some((part, [sheet[0] - group[0], sheet[1] - group[1]]))
+            };
+            let held = plugs::groups_with(d, o.id).into_iter();
+            (o.id, held.filter_map(by).collect())
         })
         .collect();
     for (i, l) in d.loops.iter_mut().enumerate() {
@@ -312,7 +317,7 @@ fn shift(d: &mut ProjectData, moves: &[[f64; 2]]) {
         i.y += y;
     }
     for (op, by) in in_groups {
-        plugs::move_in_group(d, op, by);
+        plugs::move_in_groups(d, op, |k| by.get(&k).copied().unwrap_or(zero));
     }
     if let Some(r) = &mut d.relief {
         r.x += relief_by[0];

@@ -52,8 +52,10 @@ pub(crate) fn name_program(lines: &mut [String], k: usize, name: &str) {
     let Some((l, i)) = found else { return };
     let name = plain(name);
     let space = if name.is_empty() { "" } else { " " };
-    let text = l[i..]
-        .replacen("Stock ", &format!("Sheet {}{space}{name}: ", k + 1), 1)
-        .replacen("of stock", "of the sheet", 1);
+    let text = l[i..].replacen("of stock", "of the sheet", 1).replacen(
+        "Stock ",
+        &format!("Sheet {}{space}{name}: ", k + 1),
+        1,
+    );
     l.replace_range(i.., &text);
 }

@@ -274,6 +274,167 @@ fn a_piece_no_sheet_can_have_is_reported() {
     }
 }
 
+/// The plug of [`unlinked`] in a group, by layer, or both, however its shapes are held: it goes along with its piece, and what it shares
+/// is cut from both boards.
+#[test]
+fn a_plug_in_groups_or_by_layer_keeps_its_board() {
+    for at in [[210.0, 0.0], [0.0, 0.0]] {
+        for case in [
+            "group",
+            "two groups",
+            "part in a group",
+            "layer",
+            "layer in a group",
+            "both layers",
+        ] {
+            let mut d = unlinked(at);
+            let (pocket, plug) = (op(&d, OpKind::Inlay), op(&d, OpKind::Plug));
+            let mut second = d.loops[1].clone();
+            shapes::translate(&mut second, 60.0, 0.0);
+            second.id = ObjectId::from_wire(70);
+            d.loops.push(second);
+            if case == "both layers" {
+                // the pocket too: it cut the plug's outlines from the main stock
+                d.loops[1].add_operation(pocket);
+                d.loops[2].add_operation(pocket);
+            }
+            let p = piece(at[0], at[1]);
+            let (want, _) = cut_before(&d, plug, &p);
+            let main = main_before(&d);
+            let layer = |d: &mut ProjectData| {
+                let l = d.add_layer("Plugs");
+                for s in &mut d.loops[1..] {
+                    s.lay = Some(l);
+                    s.remove_operation(plug);
+                }
+                d.ops[1].p.layers = vec![l];
+                l
+            };
+            let ids: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
+            let group = |d: &mut ProjectData, of: &[ObjectId]| {
+                parts::make_part(d, &of.iter().copied().collect(), "G").unwrap();
+            };
+            match case {
+                "group" => group(&mut d, &ids),
+                "two groups" => {
+                    group(&mut d, &ids[1..2]);
+                    group(&mut d, &ids[2..]);
+                }
+                "part in a group" => group(&mut d, &ids[..2]),
+                "layer" => {
+                    layer(&mut d);
+                }
+                "layer in a group" => {
+                    layer(&mut d);
+                    group(&mut d, &ids);
+                }
+                _ => {
+                    let l = layer(&mut d);
+                    for s in &mut d.loops[1..] {
+                        s.remove_operation(pocket);
+                    }
+                    d.ops[0].p.layers = vec![l];
+                }
+            }
+            let (new, notes) = open(&d, &[p]);
+            let what = format!("{case} {at:?}");
+            // the pocket's share of a plug drawn beside the stock is beside the sheets now, and is said
+            let beside = case == "both layers" && at[0] > 0.0;
+            assert_eq!(notes.len(), usize::from(beside), "{what}: {notes:?}");
+            let got = now(&new);
+            assert_eq!(got.len(), 2, "{what}");
+            let sorted = |v: &[String]| {
+                let mut v = v.to_vec();
+                v.sort();
+                v
+            };
+            assert_eq!(sorted(&got[1].1), sorted(&want), "{what}");
+            if !beside {
+                assert_eq!(sorted(&got[0].1), sorted(&main), "{what}");
+            }
+        }
+    }
+}
+
+/// One shape in a group that both the pocket and the plug cut, with the plug's own holding tab.
+#[test]
+fn a_shape_shared_in_a_group_is_cut_from_both() {
+    let mut d = blank();
+    let sel = pocket_shape(&d);
+    shapes::add_operation(&mut d, &sel, OpKind::Inlay);
+    let plug = op(&d, OpKind::Plug);
+    d.loops.retain(|l| !l.uses_operation(plug));
+    d.loops[0].add_operation(plug);
+    let p = json!({"x": 0.0, "y": 0.0, "w": 180.0, "h": 120.0, "t": 8.0, "zr": "ll"});
+    let (want, _) = cut_before(&d, plug, &p);
+    let main = main_before(&d);
+    parts::make_part(&mut d, &sel, "G").unwrap();
+    let shape = d.parts[0].loops[0].id;
+    d.parts[0].tabs.push(patiocnc_core::model::PartTabPt {
+        op: plug,
+        s: shape,
+        x: 0.0,
+        y: 0.0,
+    });
+    let (new, notes) = open(&d, &[p]);
+    assert_eq!(notes, []);
+    assert_eq!(now(&new), [(1, main), (2, want)]);
+    let [a, b] = new.parts[0].loops.as_slice() else {
+        panic!("the shape and the plug's copy");
+    };
+    assert!(b.uses_operation(plug) && !a.uses_operation(plug));
+    assert_eq!(new.parts[0].tabs[0].s, b.id);
+}
+
+/// A piece that cannot be read is reported by the name of its plug, and the others open as they should.
+#[test]
+fn a_piece_that_cannot_be_read_does_not_take_the_others_along() {
+    let mut d = unlinked([210.0, 0.0]);
+    let sel = pocket_shape(&d);
+    shapes::add_operation(&mut d, &sel, OpKind::Inlay);
+    d.ops[3].name = "Second".into();
+    let good = piece(210.0, 0.0);
+    for bad in [json!({"x": 0.0}), json!(3), {
+        let mut p = good.clone();
+        p["t"] = Value::Null;
+        p
+    }] {
+        let (new, notes) = open(&d, &[good.clone(), bad.clone()]);
+        assert_eq!(new.sheets.len(), 1, "{bad}");
+        assert_eq!(new.ops[1].p.sheet, Some(new.sheets[0].id));
+        assert_eq!(new.ops[3].p.sheet, None);
+        assert!(
+            notes.contains(&Note::LostBlanks(vec!["Second".into()])),
+            "{notes:?}"
+        );
+    }
+    // on an operation that is no plug it never meant anything
+    let mut v: Value = serde_json::from_str(&old_file(&d, &[good])).unwrap();
+    v["data"]["ops"][0]["p"]["piece"] = json!({"x": "?"});
+    let (f, notes) = load_project_with_report(&v.to_string()).unwrap();
+    assert_eq!((f.data.sheets.len(), notes.len()), (1, 0));
+}
+
+/// A linked plug whose piece no sheet can be stays where it was drawn.
+#[test]
+fn a_linked_plug_without_its_piece_stays_where_it_is() {
+    let (doc, _, plug) = inlay();
+    let mut d = doc.data().clone();
+    let was = plug_box(&d);
+    d.sheets.clear();
+    d.ops[1].p.sheet = None;
+    for bad in [json!({"x": 0.0}), {
+        let mut p = piece(250.0, 0.0);
+        p["t"] = 0.0.into();
+        p
+    }] {
+        let (new, notes) = open(&d, &[bad]);
+        assert!(matches!(notes.as_slice(), [Note::LostBlanks(_)]));
+        assert_eq!(plug_box(&new), was);
+        assert_eq!(new.ops.iter().find(|o| o.id == plug).unwrap().p.sheet, None);
+    }
+}
+
 /// A linked plug was placed from the piece's corner, and is from the sheet's.
 #[test]
 fn a_linked_plug_opens_linked_on_its_sheet() {
@@ -379,12 +540,127 @@ fn a_plug_goes_from_sheet_to_sheet() {
         let ids = |d: &ProjectData| d.sheets.iter().map(|s| s.id).collect::<Vec<_>>();
         assert_eq!(ids(doc.data()), [other]);
         put(&mut doc, pocket, plug, &PlugPlace::Sheet(ObjectId::NONE));
-        assert_eq!(ids(doc.data()), []);
         assert_eq!(doc.data().ops[1].p.sheet, Some(ObjectId::NONE));
+        assert_eq!(ids(doc.data()), [other], "not made for a plug, so it stays");
+        cmd::remove(&mut doc, other).unwrap();
         let gone =
             commands::project::put_plug_on_sheet(&mut doc, pocket, plug, &PlugPlace::Sheet(other));
         assert!(gone.is_err(), "that sheet is gone");
     }
+}
+
+/// On its pocket's own sheet a plug goes beside the pocket, on the side with room, and never over it.
+#[test]
+fn a_plug_on_the_sheet_of_its_pocket_keeps_off_the_pocket() {
+    // (where the pocket is, and where the plug goes)
+    for (at, want) in [
+        ([90.0, 70.0], [120.0, 70.0]),
+        ([175.0, 70.0], [145.0, 70.0]),
+    ] {
+        for is_linked in [true, false] {
+            let mut d = blank();
+            shapes::translate(&mut d.loops[0], at[0] - 30.0, at[1] - 40.0);
+            let sel = pocket_shape(&d);
+            let mut doc = doc(d);
+            if is_linked {
+                commands::linked::add_inlay(&mut doc, &sel, None).unwrap();
+            } else {
+                commands::project::add_inlay(&mut doc, &sel).unwrap();
+            }
+            let (pocket, plug) = (op(doc.data(), OpKind::Inlay), op(doc.data(), OpKind::Plug));
+            put(&mut doc, pocket, plug, &PlugPlace::Sheet(ObjectId::NONE));
+            let b = plug_box(doc.data());
+            assert_eq!([b[0], b[1]], want, "{is_linked}");
+            assert_eq!(now(doc.data()).len(), 1);
+        }
+    }
+}
+
+/// A plug fits on a smaller sheet when it is not larger than it: it is moved in from the edge.
+#[test]
+fn a_plug_goes_onto_a_smaller_sheet() {
+    let mut d = blank();
+    shapes::translate(&mut d.loops[0], 100.0, 60.0);
+    let sel = pocket_shape(&d);
+    shapes::add_operation(&mut d, &sel, OpKind::Inlay);
+    let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
+    let mut doc = doc(d);
+    let small = Stock {
+        w: 100.0,
+        h: 80.0,
+        ..plug_stock(&doc.data().stock)
+    };
+    put(&mut doc, pocket, plug, &PlugPlace::New(small));
+    let (b, s) = (plug_box(doc.data()), doc.data().sheets[0].clone());
+    assert_eq!([b[0] - s.x, b[1] - s.y], [80.0, 70.0]);
+    assert_eq!(now(doc.data()).len(), 2);
+}
+
+/// What the Part editor does with sheets is in the project after Done as it was there, also where the drawing has less room.
+#[test]
+fn sheets_changed_in_the_part_editor_stay_changed() {
+    let mut d = unlinked([60.0, 0.0]);
+    let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
+    let all: Selection = d.loops.iter().map(|l| l.id).collect();
+    parts::make_part(&mut d, &all, "G").unwrap();
+    let inst = d.instances[0].id;
+    // where a new sheet would go
+    let mut there = shapes::new_rect([300.0, 20.0], [330.0, 40.0], 0.0, None);
+    there.id = ObjectId::from_wire(70);
+    d.loops.push(there);
+    let edit = |d: &mut ProjectData, f: &dyn Fn(&mut ProjectData)| {
+        let mut sub = parts::edit_session(d, inst).unwrap();
+        f(&mut sub);
+        let want = now(&sub);
+        assert!(parts::commit_session(d, inst, &sub));
+        assert_eq!(now(d), want);
+    };
+    edit(&mut d, &|sub| {
+        let own = plug_stock(&sub.stock);
+        shapes::put_plug_on_sheet(sub, pocket, plug, &PlugPlace::New(own)).unwrap();
+    });
+    assert!(d.sheets[0].x > 330.0, "past the shape outside the group");
+    assert_eq!(now(&d).len(), 2);
+
+    let id = d.sheets[0].id;
+    edit(&mut d, &|sub| {
+        let mut doc = doc(sub.clone());
+        let thin = Stock {
+            t: 6.0,
+            ..sub.sheets[0].stock.clone()
+        };
+        cmd::set_stock(&mut doc, id, thin).unwrap();
+        // the sheets beyond this one and what is on them move along
+        let wide = Stock {
+            w: 500.0,
+            ..sub.stock.clone()
+        };
+        cmd::set_stock(&mut doc, ObjectId::NONE, wide).unwrap();
+        *sub = doc.data().clone();
+    });
+    assert_eq!((d.sheets[0].stock.t, d.stock.w), (6.0, 500.0));
+
+    edit(&mut d, &|sub| {
+        shapes::put_plug_on_sheet(sub, pocket, plug, &PlugPlace::BesidePocket).unwrap();
+    });
+    assert_eq!(d.sheets, []);
+}
+
+/// The setup sheet counts the shapes of an operation on whatever sheet they lie.
+#[test]
+fn the_setup_sheet_counts_the_plugs_shapes() {
+    let (doc, _, _) = inlay();
+    let d = doc.data();
+    let parts = sheets::generate(d, Units::Metric).unwrap();
+    let info = patiocnc_core::setupsheet::SheetInfo {
+        version: "test".into(),
+    };
+    let html = patiocnc_core::setupsheet::html(d, &parts, Units::Metric, &info, "Inlay");
+    let row = html
+        .split("<tr>")
+        .find(|r| r.contains("Inlay plug"))
+        .unwrap();
+    assert!(row.contains("Inlay plug</td><td>1</td>"), "{row}");
 }
 
 #[test]

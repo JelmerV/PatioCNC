@@ -75,8 +75,8 @@ impl std::fmt::Display for Note {
             )),
             Note::LostBlanks(names) => f.write_str(&i18n::tr_nf(
                 names.len() as u64,
-                "The separate piece of a plug has a size or place that a sheet cannot have: {names}. The plug has no sheet now: choose one under 'Cut from' in its operation.",
-                "The separate pieces of {n} plugs have a size or place that a sheet cannot have: {names}. These plugs have no sheet now: choose one under 'Cut from' in their operations.",
+                "The separate piece of a plug cannot be read as a sheet: {names}. The plug has no sheet of its own now and can be cut together with the pocket: choose a sheet under 'Cut from' in its operation first.",
+                "The separate pieces of {n} plugs cannot be read as sheets: {names}. These plugs have no sheets of their own now and can be cut together with the pockets: choose a sheet under 'Cut from' in their operations first.",
                 &[("names", &first_names(names))],
             )),
             Note::PlugsOffSheets(names) => f.write_str(&i18n::tr_nf(

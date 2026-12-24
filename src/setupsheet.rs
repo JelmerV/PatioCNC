@@ -165,6 +165,7 @@ pub fn html(
     project_name: &str,
 ) -> String {
     let project = data;
+    let cut = crate::expand::for_cutting(project);
     let data = parts[0].data.as_ref();
     let main = &parts[0].out;
     let n = data.ops.len();
@@ -327,8 +328,10 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
 
     // the operations
     h += &format!("<h2>{}</h2><table><tr><th>#</th><th>{}</th><th>{}</th><th>{}</th><th class=\"n\">{}</th><th class=\"n\">{}</th><th>{}</th><th class=\"n\">{}</th></tr>", esc(tr("Operations")), esc(tr("Operation")), esc(tr("Shapes")), esc(tr("Tool")), esc(tr("Depth")), esc(tr("Pass")), esc(tr("Notes")), esc(tr("Time")));
-    for (i, o) in data.ops.iter().enumerate() {
-        let shapes_n = data.loops.iter().filter(|l| l.uses_operation(o.id)).count();
+    for (i, o) in project.ops.iter().enumerate() {
+        let shapes_n = (cut.as_ref().loops.iter())
+            .filter(|l| l.uses_operation(o.id))
+            .count();
         let tool = data
             .tools
             .iter()

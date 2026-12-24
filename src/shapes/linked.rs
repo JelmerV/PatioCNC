@@ -363,21 +363,17 @@ pub fn follow_mirror(d: &mut ProjectData, sel: &Selection) {
 }
 
 /// Puts a linked plug on `sheet` or beside its pocket, as `put_plug_on_sheet` does for an unlinked
-/// plug: beside the pocket it sits 10 mm to the right of it (and moves with it from then on); put on a sheet
-/// it is centred there. In a group this is so in the group's own directions. Returns false, changing nothing, when no
+/// plug: beside the pocket it sits 10 mm to the right of it (and moves with it from then on); on a sheet its
+/// centre is `centre` from the sheet's corner. In a group this is so in the group's own directions. Returns false, changing nothing, when no
 /// linked feature, on the drawing or in a group, holds this pocket and plug.
 pub(crate) fn move_plug(
     d: &mut ProjectData,
     pocket_id: OperationId,
     plug_id: OperationId,
     sheet: Option<ObjectId>,
+    centre: Option<[f64; 2]>,
 ) -> bool {
     let this = |f: &Feature| matches!(f, Feature::InlayPlug { pocket, plug, .. } if *pocket == pocket_id && *plug == plug_id);
-    let centre = sheet.and_then(|id| {
-        let k = crate::sheets::index_of(d, id)?;
-        let on = crate::sheets::all(d).get(k)?.stock;
-        Some([on.w / 2.0, on.h / 2.0])
-    });
     let op = d.ops.iter().position(|o| o.id == plug_id);
     let was = op.and_then(|op| d.ops[op].p.sheet);
     if was == sheet {

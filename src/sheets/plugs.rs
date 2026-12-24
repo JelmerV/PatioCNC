@@ -3,10 +3,11 @@
 //! placed from that sheet's corner; what is cut from where is decided by where it lies, as for everything else.
 use super::{all, index_of, layout, Places, SheetError, SheetView};
 use crate::ids::{ObjectId, OperationId};
-use crate::model::{LoopData, Operation, PartInstance, ProjectData, Stock};
+use crate::model::{LoopData, Operation, PartDef, PartInstance, ProjectData, Sheet, Stock};
 use crate::nesting::Defs;
 use crate::opkind::OpKind;
 use crate::{i18n::tr, parts, shapes};
+use std::collections::HashSet;
 
 /// Where an inlay command puts the plug.
 #[derive(Clone, Debug, PartialEq)]
@@ -77,47 +78,95 @@ pub(crate) fn sheet_for(
     }
 }
 
-/// Brings the sheets that the Part editor made for linked plugs into the project (`parts::commit_session`), whose operations and shapes are
-/// in it by now. The editor does not see the rest of the drawing, so a sheet that would touch something there gets another place; the plug
-/// is made on it wherever it is.
-pub(crate) fn from_session(d: &mut ProjectData, sub: &ProjectData) {
-    for s in &sub.sheets {
-        let put = |o: &&Operation| o.p.sheet == Some(s.id);
-        let Some(op) = d.ops.iter().find(put).map(|o| o.id) else {
-            continue;
-        };
-        if index_of(d, s.id).is_some() {
-            continue;
+/// Gives the project's sheets the boards the Part editor left them with (`parts::commit_session`), before the shapes are written back:
+/// what lies on or beyond a sheet that grew moves here as it did there.
+pub(crate) fn boards_from_session(d: &mut ProjectData, sub: &ProjectData) {
+    for s in all(sub) {
+        let Some(k) = index_of(d, s.id) else { continue };
+        if all(d).get(k).is_some_and(|now| now.stock != s.stock) {
+            // one that fitted there and does not here stays as it was
+            let _ = layout::set_stock(d, k, s.stock.clone());
         }
-        let mut sheet = s.clone();
-        if !layout::free(d, op, [s.x, s.y], &s.stock) {
-            match layout::room_for(d, s.stock.w, s.stock.h) {
-                Ok([x, y]) => (sheet.x, sheet.y) = (x, y),
-                Err(_) => {
+    }
+}
+
+/// Brings the sheets that the Part editor made for plugs into the project, whose operations and shapes are in it by now, with the shapes
+/// of the Part, `held` at `at`, that lie on them. The editor does not see the rest of the drawing, so a sheet that would touch something
+/// there gets another place. A sheet that a plug left in the editor goes here too when nothing else is cut from it.
+pub(crate) fn from_session(
+    d: &mut ProjectData,
+    sub: &ProjectData,
+    held: ObjectId,
+    at: &PartInstance,
+) {
+    let places = Places::new(sub);
+    for (k, s) in all(sub).iter().enumerate() {
+        let on: HashSet<ObjectId> = (sub.loops.iter())
+            .filter(|l| shapes::bbox(l).and_then(|b| places.of(b)) == Some(k))
+            .map(|l| l.id)
+            .collect();
+        let to = match index_of(d, s.id).and_then(|k| all(d).get(k).map(|s| [s.x, s.y])) {
+            Some(corner) => corner,
+            None => {
+                let put = |o: &&Operation| o.p.sheet == Some(s.id);
+                let Some(op) = d.ops.iter().find(put).map(|o| o.id) else {
+                    continue;
+                };
+                let mut others = d.clone();
+                for p in others.parts.iter_mut().filter(|p| p.id == held) {
+                    p.loops.retain(|l| !on.contains(&l.id));
+                }
+                let corner = if layout::free(&others, op, [s.x, s.y], s.stock) {
+                    [s.x, s.y]
+                } else if let Ok(room) = layout::room_for(d, s.stock.w, s.stock.h) {
+                    room
+                } else {
                     shapes::linked::leave_sheet(d, op);
                     continue;
-                }
+                };
+                d.sheets.push(Sheet {
+                    id: s.id,
+                    x: corner[0],
+                    y: corner[1],
+                    stock: s.stock.clone(),
+                    clamps: (sub.sheets.iter().find(|x| x.id == s.id))
+                        .and_then(|x| x.clamps.clone()),
+                });
+                corner
             }
+        };
+        let by = [to[0] - s.x, to[1] - s.y];
+        for p in d.parts.iter_mut().filter(|p| p.id == held) {
+            move_placed(p, at, by, |l| on.contains(&l.id));
         }
-        d.sheets.push(sheet);
+    }
+    let gone: Vec<ObjectId> = (d.sheets.iter().map(|s| s.id))
+        .filter(|id| index_of(sub, *id).is_none())
+        .collect();
+    for id in gone {
+        release(d, Some(id), None);
     }
 }
 
 /// Takes away sheet `id`, which plug operation `plug` was put on and has left, once nothing is cut from it: no other plug is put there and
-/// no shape with another operation lies on it. What else lies there stays in the drawing. The first sheet always stays.
-pub(crate) fn release(d: &mut ProjectData, id: Option<ObjectId>, plug: OperationId) {
+/// no shape with another operation lies on it. What else lies there stays in the drawing. The first sheet always stays, and so does one
+/// with a name of its own.
+pub(crate) fn release(d: &mut ProjectData, id: Option<ObjectId>, plug: Option<OperationId>) {
     let Some(k) = id
         .filter(|id| !id.is_none() && !d.ops.iter().any(|o| o.p.sheet == Some(*id)))
         .and_then(|id| index_of(d, id))
     else {
         return;
     };
+    if !(all(d).get(k)).is_some_and(|s| made_for_plug(&s.stock.name)) {
+        return;
+    }
     let places = Places::new(d);
     let cut = crate::expand::for_cutting(d);
     let on = |b: [f64; 4]| places.of(b) == Some(k);
     // a linked plug is drawn where it goes only after this, so its own shapes say nothing
     let used = (cut.as_ref().loops.iter())
-        .filter(|l| (d.ops.iter()).any(|o| o.id != plug && l.uses_operation(o.id)))
+        .filter(|l| (d.ops.iter()).any(|o| Some(o.id) != plug && l.uses_operation(o.id)))
         .any(|l| shapes::bbox(l).is_some_and(on))
         || layout::relief_box(d).is_some_and(on);
     if !used {
@@ -125,36 +174,68 @@ pub(crate) fn release(d: &mut ProjectData, id: Option<ObjectId>, plug: Operation
     }
 }
 
-/// The one group that holds every shape of plug operation `plug`, as an index in the definitions with the instance that places it;
-/// none when one is on the drawing, or they are in several groups.
-pub(crate) fn group_with(d: &ProjectData, plug: OperationId) -> Option<(usize, PartInstance)> {
-    let has = |loops: &[LoopData]| loops.iter().any(|l| l.uses_operation(plug));
-    if has(&d.loops) {
-        return None;
-    }
-    let mut held = (0..d.parts.len()).filter(|&k| has(&d.parts[k].loops));
-    let k = held.next().filter(|_| held.next().is_none())?;
-    let defs = Defs::new(d);
-    let places: Vec<PartInstance> = (d.instances.iter())
-        .flat_map(|top| defs.levels(top))
-        .filter(|l| l.part.id == d.parts[k].id)
-        .map(|l| l.place.into_owned())
-        .collect();
-    let at = places.iter().find(|i| !i.skip).or(places.first())?;
-    Some((k, at.clone()))
+/// Whether a sheet with this name was made for a plug: it has the name such a sheet gets, and not one a person gave it.
+fn made_for_plug(name: &str) -> bool {
+    [tr("Plug"), "Plug"].contains(&name.trim())
 }
 
-/// Moves the shapes of plug operation `plug` that a group holds by `by` mm on the drawing, and leaves the rest of the group.
-pub(crate) fn move_in_group(d: &mut ProjectData, plug: OperationId, by: [f64; 2]) {
+/// The groups that hold shapes of plug operation `plug`: each as an index in the definitions, with the instance that places it.
+pub(crate) fn groups_with(d: &ProjectData, plug: OperationId) -> Vec<(usize, PartInstance)> {
+    let has = |loops: &[LoopData]| loops.iter().any(|l| l.uses_operation(plug));
+    let held: Vec<usize> = (0..d.parts.len())
+        .filter(|&k| has(&d.parts[k].loops))
+        .collect();
+    if held.is_empty() {
+        return vec![];
+    }
+    let defs = Defs::new(d);
+    let levels: Vec<_> = (d.instances.iter())
+        .flat_map(|top| defs.levels(top))
+        .collect();
+    (held.into_iter())
+        .filter_map(|k| {
+            let mut places = levels.iter().filter(|l| l.part.id == d.parts[k].id);
+            let first = places.clone().next()?;
+            let at = places.find(|l| !l.place.skip).unwrap_or(first);
+            Some((k, at.place.clone().into_owned()))
+        })
+        .collect()
+}
+
+/// The one group that holds every shape of plug operation `plug`; none when one is on the drawing, or they are in several groups.
+pub(crate) fn group_with(d: &ProjectData, plug: OperationId) -> Option<(usize, PartInstance)> {
+    if d.loops.iter().any(|l| l.uses_operation(plug)) {
+        return None;
+    }
+    let mut held = groups_with(d, plug).into_iter();
+    held.next().filter(|_| held.next().is_none())
+}
+
+/// Moves the shapes of plug operation `plug` that groups hold on the drawing, by what `by` says for each definition (its place in the
+/// list), and leaves the rest of the groups.
+pub(crate) fn move_in_groups(
+    d: &mut ProjectData,
+    plug: OperationId,
+    by: impl Fn(usize) -> [f64; 2],
+) {
+    for (k, place) in groups_with(d, plug) {
+        move_placed(&mut d.parts[k], &place, by(k), |l| l.uses_operation(plug));
+    }
+}
+
+/// Moves the shapes of `part` that `which` names by `by` mm on the drawing, where `at` places the group.
+fn move_placed(
+    part: &mut PartDef,
+    at: &PartInstance,
+    by: [f64; 2],
+    which: impl Fn(&LoopData) -> bool,
+) {
     if by == [0.0; 2] {
         return;
     }
-    let Some((k, place)) = group_with(d, plug) else {
-        return;
-    };
-    for l in (d.parts[k].loops.iter_mut()).filter(|l| l.uses_operation(plug)) {
-        let mut on = parts::shape_world(&place, l);
+    for l in part.loops.iter_mut().filter(|l| which(l)) {
+        let mut on = parts::shape_world(at, l);
         shapes::translate(&mut on, by[0], by[1]);
-        *l = parts::shape_local(&place, &on);
+        *l = parts::shape_local(at, &on);
     }
 }

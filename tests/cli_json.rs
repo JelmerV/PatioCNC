@@ -74,7 +74,7 @@ fn inspect_lists_shapes_operations_and_tools_that_refer_to_each_other() {
     let before = std::fs::read(&path).unwrap();
     let (code, v) = json(&["inspect", &path]);
     assert_eq!(code, 0);
-    assert_eq!(v["protocol"], 1);
+    assert_eq!(v["protocol"], 2);
     assert_eq!(
         (&v["command"], &v["outcome"]),
         (&"inspect".into(), &"ok".into())

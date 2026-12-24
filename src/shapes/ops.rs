@@ -811,7 +811,7 @@ pub fn remove_operation(d: &mut ProjectData, id: OperationId) -> bool {
         l.remove_operation(id);
     }
     // the sheet its plug was put on goes with it, unless something else is cut from it
-    crate::sheets::plugs::release(d, gone.p.sheet, id);
+    crate::sheets::plugs::release(d, gone.p.sheet, Some(id));
     d.hidden_ops.retain(|&o| o != id);
     if d.act == Some(id) {
         d.act = d.ops.get(index.saturating_sub(1)).map(|o| o.id);

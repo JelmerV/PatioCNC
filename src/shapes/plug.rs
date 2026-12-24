@@ -18,8 +18,8 @@ pub(super) fn pocket_shapes(d: &ProjectData, op: OperationId) -> Vec<LoopData> {
 }
 
 /// Puts an inlay's plug beside its pocket or on a sheet ([`PlugPlace`]). The plug's shapes are made again from the pocket's closed
-/// shapes, mirrored: 10 mm to the right of them, or on the sheet at the place the pocket has on its own. A plug in a group is made
-/// again in that group. The sheet it leaves goes when nothing else is cut from it (`plugs::release`).
+/// shapes, mirrored: 10 mm to the right of them, or on the sheet at the place the pocket has on its own, moved in where the sheet is
+/// smaller. On the pocket's own sheet it goes on the side of the pocket with room. A plug in a group is made again in that group. The sheet it leaves goes when nothing else is cut from it (`plugs::release`).
 /// Shapes are removed and added, so indices of later shapes change; the caller fixes the selection.
 ///
 /// Refused, with nothing changed, when there is no such sheet or no room for a new one.
@@ -32,24 +32,59 @@ pub fn put_plug_on_sheet(
     let from = plugs::of_operation(d, pocket_id);
     let was = (d.ops.iter().find(|o| o.id == plug_id)).and_then(|o| o.p.sheet);
     let sheet = plugs::sheet_for(d, place)?;
-    if !super::linked::move_plug(d, pocket_id, plug_id, sheet) {
-        let corner = |k: Option<usize>| {
-            let all = sheets::all(d);
-            k.and_then(|k| all.get(k)).map_or([0.0; 2], |s| [s.x, s.y])
-        };
-        let by = sheet.map(|id| {
-            let (to, from) = (corner(sheets::index_of(d, id)), corner(Some(from)));
-            [to[0] - from[0], to[1] - from[1]]
-        });
+    let pocket = bbox_many(pocket_shapes(d, pocket_id).iter());
+    let to = sheet.and_then(|id| sheets::index_of(d, id));
+    let own = to == Some(from);
+    let by = to.and_then(|to| on_sheet(d, pocket?, from, to));
+    // a linked plug goes to the middle of a sheet, from its corner, but not over its own pocket
+    let centre = to.and_then(|k| {
+        let on = *sheets::all(d).get(k)?;
+        Some(match (pocket, by) {
+            (Some(b), Some([x, y])) if own => [
+                (b[0] + b[2]) / 2.0 + x - on.x,
+                (b[1] + b[3]) / 2.0 + y - on.y,
+            ],
+            _ => [on.stock.w / 2.0, on.stock.h / 2.0],
+        })
+    });
+    if !super::linked::move_plug(d, pocket_id, plug_id, sheet, centre) {
         make_again(d, pocket_id, plug_id, by);
     }
     if let Some(o) = d.ops.iter_mut().find(|o| o.id == plug_id) {
         o.p.sheet = sheet;
     }
     if was != sheet {
-        plugs::release(d, was, plug_id);
+        plugs::release(d, was, Some(plug_id));
     }
     Ok(())
+}
+
+/// How far a plug on sheet `to` lies from its pocket, with the box `b`, on sheet `from` (places in `sheets::all`).
+fn on_sheet(d: &ProjectData, b: [f64; 4], from: usize, to: usize) -> Option<[f64; 2]> {
+    let all = sheets::all(d);
+    let (from, to) = (all.get(from)?, all.get(to)?);
+    let (w, h) = (b[2] - b[0], b[3] - b[1]);
+    if from.id == to.id {
+        let r = to.rect();
+        let sides = [
+            [w + 10.0, 0.0],
+            [-w - 10.0, 0.0],
+            [0.0, h + 10.0],
+            [0.0, -h - 10.0],
+        ];
+        let fits = |[x, y]: &[f64; 2]| {
+            b[0] + x >= r[0] && b[1] + y >= r[1] && b[2] + x <= r[2] && b[3] + y <= r[3]
+        };
+        return sides.iter().find(|s| fits(s)).or(sides.first()).copied();
+    }
+    let along = |low: f64, side: f64, from: f64, to: f64, size: f64| {
+        let place = (low - from).clamp(0.0, (size - side).max(0.0));
+        ((to + place - low) * super::S).round() / super::S
+    };
+    Some([
+        along(b[0], w, from.x, to.x, to.stock.w),
+        along(b[1], h, from.y, to.y, to.stock.h),
+    ])
 }
 
 /// Makes an unlinked plug again from its pocket, moved `by`, or beside the pocket.

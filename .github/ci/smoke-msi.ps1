@@ -91,8 +91,9 @@ try {
     Write-Host "shortcut target: $($link.TargetPath), icon: $($link.IconLocation)"
     $entry = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
         Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'PatioCNC' }
-    # Windows Installer keeps a copy of ARPPRODUCTICON and names it here
-    $entryIcon = if ($entry) { "$($entry.DisplayIcon)" -replace ',\s*-?\d+$', '' }
+    # Windows Installer keeps a copy of ARPPRODUCTICON and names it in its own product data, not in the entry's DisplayIcon
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $entryIcon = if ($entry) { "$($installer.ProductInfo($entry.PSChildName, 'ProductIcon'))" -replace ',\s*-?\d+$', '' }
     Write-Host "Installed apps: $(@($entry).Count) entry, icon: $entryIcon"
     $wrong = @(
         Test-ShellIcon 'PatioCNC.exe' (Join-Path $appDir 'PatioCNC.exe') 'assets/patiocnc.ico'

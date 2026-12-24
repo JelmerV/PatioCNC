@@ -62,6 +62,7 @@ mod gallery_racks;
 mod generated_records;
 mod golden;
 mod group_commands;
+mod group_edits;
 mod group_order;
 mod hardware_m0;
 mod helix;

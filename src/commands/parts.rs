@@ -13,15 +13,24 @@ use crate::parts;
 use crate::shapes::linked;
 
 /// Make Part: the selection becomes a Part with one instance in its place, which is returned. Nothing happens when a selected shape
-/// belongs to a Part already.
+/// belongs to a Part already. When a live array ended for it, the document's follow note says so.
 pub fn make_part(
     doc: &mut Document,
     sel: &Selection,
 ) -> Result<Outcome<Option<ObjectId>>, EditError> {
-    run(doc, Some(tr("Make Part")), |d| {
-        let loose = crate::why::in_part(d, sel).is_none();
-        loose.then(|| parts::make_part(d, sel, "")).flatten()
-    })
+    let mut ended = false;
+    let out = run(doc, Some(tr("Make Part")), |d| {
+        if crate::why::in_part(d, sel).is_some() {
+            return None;
+        }
+        let (made, flat) = parts::make_part_noting(d, sel, "")?;
+        ended = flat;
+        Some(made)
+    })?;
+    if ended {
+        doc.add_note(tr("The live array is flattened: its copies are shapes of their own now and do not follow the part.").into());
+    }
+    Ok(out)
 }
 
 /// Make unique: the instances `ids` get a copy of their Part of their own. No outline changes ([`kept`]).
@@ -43,26 +52,26 @@ pub fn break_into_shapes(
     doc: &mut Document,
     ids: &Selection,
 ) -> Result<Outcome<Selection>, EditError> {
-    // the shapes are cut once, also those of an instance that was not cut or stood in a live array
-    let once = |d: &mut ProjectData| {
+    // the shapes are cut, also those of an instance that was not
+    let cut = |d: &mut ProjectData| {
         for i in d.instances.iter_mut().filter(|i| ids.contains(&i.id)) {
-            (i.skip, i.arr) = (false, None);
+            i.skip = false;
         }
-        crate::arrays::prune(d);
     };
-    kept(doc, tr("Break into shapes"), once, |d| {
-        let mut made = Selection::new();
-        let mut lost = Vec::new();
-        if crate::why::break_shapes(d, ids).is_none() {
-            let stale = parts::stale(d, &ids.iter().copied().collect::<Vec<_>>());
-            for &i in ids {
-                let (shapes, names) = parts::break_apart(d, i, &stale);
-                made.extend(shapes);
-                lost.extend(names);
-            }
+    let mut ended = false;
+    let out: Outcome<Selection> = kept(doc, tr("Break into shapes"), cut, |d| {
+        if crate::why::break_shapes(d, ids).is_some() {
+            return Default::default();
         }
-        (made, lost)
-    })
+        let ids: Vec<ObjectId> = ids.iter().copied().collect();
+        let broken = parts::break_all(d, &ids);
+        ended = broken.ended;
+        (broken.shapes.into_iter().collect(), broken.lost)
+    })?;
+    if ended && !out.value.is_empty() {
+        doc.add_note(tr("The live array is flattened: as copies of the loose shapes, its copies would be cut a little differently. They are shapes of their own now.").into());
+    }
+    Ok(out)
 }
 
 /// One step by `f`, which also returns the names of the linked features it unlinked, that changes no outline: neither itself nor
@@ -129,7 +138,7 @@ pub fn set_skip(
 
 /// Ends a Part editor session: the Part placed as `instance` becomes the session's drawing `sub`, as one step named after
 /// the Part. The linked features made or changed there that come out otherwise in the Part, as a pattern in a turned one can, are
-/// named in the document's follow note.
+/// named in the document's follow note. So is a live array, which a Part cannot hold: its copies become shapes and groups in the Part.
 pub fn commit_session(
     doc: &mut Document,
     instance: ObjectId,
@@ -138,9 +147,20 @@ pub fn commit_session(
 ) -> Result<Outcome<bool>, EditError> {
     let label = tr_f("Edit part {name}", &[("name", &name)]);
     let opened = parts::edit_session(doc.data(), instance);
+    let mut stock = None;
     let out = run(doc, Some(&label), |d| {
-        parts::commit_session(d, instance, sub)
+        let done = parts::commit_session(d, instance, sub);
+        if done && opened.as_ref().is_some_and(|o| o.stock != sub.stock) {
+            stock = super::project::stock_following(d, sub.stock.clone());
+        }
+        done
     })?;
+    if let Some(note) = stock {
+        doc.add_note(note);
+    }
+    if out.value && !sub.arrays.is_empty() {
+        doc.add_note(tr("A group cannot hold a live array: its copies are shapes and groups of their own now.").into());
+    }
     let now = parts::edit_session(doc.data(), instance);
     let other = match (&opened, &now) {
         (Some(opened), Some(now)) => linked::drawn_otherwise(opened, sub, now),

@@ -186,12 +186,12 @@ fn a_feature_held_by_a_tab_is_not_cut_and_is_named() {
     assert!(check_cutting(doc.data()).is_err());
 }
 
-/// Break into shapes takes the tab away when its operation has none. What it held back is not drawn again for that.
+/// Break into shapes takes the tab away when its operation spaces its tabs itself. What it held back is not drawn again for that.
 #[test]
 fn a_feature_held_by_a_tab_keeps_its_outlines_when_its_part_is_broken_into_shapes() {
-    for tabs in [false, true] {
+    for (tabs, by_hand) in [(false, false), (false, true), (true, true)] {
         let mut raw: ProjectFile = serde_json::from_str(MOVED_LATER).unwrap();
-        (raw.data.ops[0].p.tabs, raw.data.ops[0].p.tab_pts) = (tabs, Some(vec![]));
+        (raw.data.ops[0].p.tabs, raw.data.ops[0].p.tab_pts) = (tabs, by_hand.then(Vec::new));
         let op = raw.data.ops[0].id;
         let part = &mut raw.data.parts[0];
         let result = part.loops.iter().find(|l| l.grp.is_some()).unwrap();
@@ -212,8 +212,8 @@ fn a_feature_held_by_a_tab_keeps_its_outlines_when_its_part_is_broken_into_shape
         assert!(pts(doc.data()) == was, "{tabs}");
         // it is plain shapes now, by name, or still held
         let note = doc.take_follow_note();
-        assert_eq!(note.is_some_and(|n| n.contains("Tile Fill")), !tabs);
-        assert_eq!(check_cutting(doc.data()).is_ok(), !tabs);
+        assert_eq!(note.is_some_and(|n| n.contains("Tile Fill")), !by_hand);
+        assert_eq!(check_cutting(doc.data()).is_ok(), !by_hand);
     }
 }
 

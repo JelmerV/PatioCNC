@@ -18,6 +18,7 @@ M3 S18000
 G4 P2
 (Operation 3: outside, tool 0.25 in)
 G0 X9.5625 Y0.3125
+G0 Z0.6969
 G0 Z0.5197
 G1 Z0.5 F31.5
 (Pass 1)

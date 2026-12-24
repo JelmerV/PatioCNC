@@ -17,6 +17,7 @@ M3 S18000
 G4 P2
 (Operation 3: chamfer, tool 6 mm, 90 deg)
 G0 X90 Y9
+G0 Z5
 G0 Z0.5
 G1 Z0 F600
 (Pass 1)

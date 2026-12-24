@@ -6,7 +6,7 @@
 (Tools:                  T1 Fine pen 0.5 mm. No tool change.)
 (Pauses:                 The program stops 1 time: 'TEST 1 done in the air. Put paper under the)
 (                        pen, set Z0 on it. Resume'. Resume it when you are ready.)
-(Drawing:                Pen down at Z 0 in. 19.2 in of drawing, about 33 s in all.)
+(Drawing:                Pen down at Z 0 in. 19.2 in of drawing, about 32 s in all.)
 (End:                    Lifts to Z 0.1969 in, goes to X0 Y0.)
 (Air cut (!):            Operation 1 runs lifted off the stock: its lowest move stays at least)
 (                        2 mm above it, so nothing is cut.)
@@ -19,8 +19,8 @@ G0 Z0.1969
 T1 M6 (Tool 1: Fine pen 0.5 mm)
 (Pen: the spindle stays off)
 (Operation 1: draw with Fine pen 0.5 mm, pen down at 0 in below the stock top, up at 0.0787 in above it)
-G0 Z0.5906
 G0 X0.5906 Y0.5906
+G0 Z0.5906
 (Pass 1)
 G1 Z0.3937 F11.81
 G1 X1.7717 F59.06

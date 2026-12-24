@@ -15,6 +15,7 @@ M3 S18000
 G4 P2
 (Operation 1: drill, tool 3 mm)
 G0 X10 Y10
+G0 Z5
 G0 Z1
 (Pass 1)
 G1 Z-2 F500

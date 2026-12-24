@@ -16,6 +16,7 @@ M3 S18000
 G4 P2
 (Operation 4: inlay plug, sloped sides, 60 deg V-bit 0.25 in)
 G0 X2.5405 Y2.0927
+G0 Z0.4331
 (Pass 1)
 G1 Z0.2196 F23.62
 G1 F70.87
@@ -337,6 +338,7 @@ M3 S18000
 G4 P2
 (Operation 4: inlay plug, cut out through the stock, flat 0.125 in)
 G0 X1.5122 Y2.6451
+G0 Z0.4331
 G0 Z0.2559
 G1 Z0.2362 F23.62
 (Pass 1)

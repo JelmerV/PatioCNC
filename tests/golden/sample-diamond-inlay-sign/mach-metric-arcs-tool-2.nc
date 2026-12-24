@@ -18,6 +18,7 @@ M3 S18000
 G4 P2
 (Operation 3: inlay pocket, clear the floor, flat 3.175 mm)
 G0 X127.209 Y83.935
+G0 Z17
 G0 Z12.5
 G1 Z12 F600
 (Pass 1)
@@ -939,6 +940,7 @@ M3 S18000
 G4 P2
 (Operation 3: inlay pocket, sloped walls, 60 deg V-bit 6.35 mm)
 G0 X127.626 Y81.204
+G0 Z17
 (Pass 1)
 G1 Z11.48 F600
 G1 F1800

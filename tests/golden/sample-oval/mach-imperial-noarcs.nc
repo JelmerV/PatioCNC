@@ -17,6 +17,7 @@ M3 S18000
 G4 P2
 (Operation 1: vcarve, tool 0.25 in, 60 deg)
 G0 X1.9777 Y2.9663
+G0 Z0.7874
 G0 Z0.6102
 (Pass 1)
 G1 Z0.5906 F23.62
@@ -10963,6 +10964,7 @@ M3 S18000
 G4 P2
 (Operation 2: vcarve, tool 0.125 in, 30 deg)
 G0 X3.3394 Y5.1444
+G0 Z0.7874
 G0 Z0.6102
 (Pass 1)
 G1 Z0.5718 F9.84
@@ -36076,6 +36078,7 @@ M3 S18000
 G4 P2
 (Operation 4: outside, tool 0.125 in)
 G0 X5.1322 Y0.4493
+G0 Z0.7874
 G0 Z0.6102
 G1 Z0.5906 F23.62
 (Pass 1)

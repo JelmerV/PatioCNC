@@ -17,6 +17,7 @@ M3 S18000
 G4 P2
 (Operation 1: relief, roughing in 4 layers, Flat end mill 6.35 mm, leaving 0.3 mm)
 G0 X11.3 Y11.3
+G0 Z17
 G0 Z12.3
 (Pass 1)
 G1 Z10.575 F800
@@ -1677,6 +1678,7 @@ M3 S18000
 G4 P2
 (Operation 1: relief, finishing, Ball nose 6.35 mm, lines 1.2 mm apart)
 G0 X9.3 Y9.3
+G0 Z17
 (Pass 5)
 G1 Z10.013 F600
 G1 X12.473 F2400
@@ -5944,6 +5946,7 @@ M3 S18000
 G4 P2
 (Operation 1: relief, detail, Ball nose 6 mm, lines 2.2 mm apart)
 G0 X15.1 Y15.1
+G0 Z17
 (Pass 66)
 G1 Z6 F600
 G1 X18.3 Z6.009 F2400

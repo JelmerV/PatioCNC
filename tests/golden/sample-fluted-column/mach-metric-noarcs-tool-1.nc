@@ -17,6 +17,7 @@ M3 S18000
 G4 P2
 (Operation 1: flute, tool 6.35 mm)
 G0 X50.35 Y24.143
+G0 Z17
 (Pass 1)
 G1 Z12 F600
 G1 X50.6 Z11.987 F2400

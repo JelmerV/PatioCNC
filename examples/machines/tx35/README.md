@@ -75,8 +75,10 @@ Differences from the VCarve files, all on purpose (checked by `tests/tx35.rs`):
 | `stop_spindle_before_tool_change` | `true` | `M5` before every `M06` while the spindle runs. Off: no `M5` of the program's own before `M06`. The export checks the text either way. |
 | `preselect_next_tool` | `false` | `T#` of the next tool right after `M06`, for a changer that fetches it while the job runs. |
 | `arcs` | `true` | Circles and rounded corners as `G2`/`G3`. Off: short straight moves (trochoidal loops are always arcs). |
-| `park_z` | `29.52` | The park height (mm, work Z): the last move goes up to it before going to X0 Y0, and so does the lift before every tool change (VCarve's home Z). Never lower than the job's safe height; the export notes it when it raises it. |
+| `park_z` | `29.52` | The park height (mm, work Z): the last move goes up to it before going to X0 Y0, and so does the lift before every tool change (VCarve's home Z). Never lower than the job's safe height; the export notes it when it raises it. A *Parking height* set on the machine (Machine tab, mm above the stock) takes its place at the end of the program only. |
 | `start_feed` | `5000` | The feed (mm/min) written on the first line, `G0 G28 G91 F5000`: the controller has a feed set before the first move. |
+| `start_code` | empty | Your own lines after the header, before the first tool. |
+| `end_code` | empty | Your own lines after the park, just before `M30`: the place for the codes that raise the spindle cylinder and the dust cover. They are not known yet, so none are written: do not guess them. |
 
 ## The tool rack: putting your own tools in
 

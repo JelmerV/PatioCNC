@@ -630,6 +630,9 @@ pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("warnings", |a| a.ui.win.checks = true),
         ("before you export", |a| {
+            // the real checks must be in first: they would take this warning's place, and change the window's height, at any moment
+            a.finish_generation();
+            a.finish_checks();
             a.tp.state.checks.set(vec![(
                 0,
                 patiocnc_core::checks::Finding {

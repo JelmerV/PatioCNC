@@ -182,6 +182,7 @@ fn z_top(f: &ProjectFile) -> f64 {
 /// A blank project with one shape and one operation of `kind` on it.
 fn one_op(shape: LoopData, kind: OpKind) -> ProjectFile {
     let mut f = shapes::blank_project();
+    f.data.stock.zm = "top".into(); // the depths below are read from the program as Z
     f.data.loops.push(shape);
     patiocnc_core::ids::normalize(&mut f.data);
     let sel: Selection = [f.data.loops[0].id].into_iter().collect();

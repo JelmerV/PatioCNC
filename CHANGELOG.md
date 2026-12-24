@@ -5,6 +5,18 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ## Unreleased
 
+- **Z0 is on the bed in a new project**, not on the top of the stock, also in the sample projects and the gallery. If you set Z0 on
+  the stock by mistake, the tool now stays in the air instead of cutting into the bed. Depths count from the thickness in Job setup,
+  so measure the stock. *Z zero* in Job setup changes it back. Projects you open keep their own Z zero.
+  An inlay plug's own piece follows when you change *Z zero*, and a warning tells you when the files of a job have different ones.
+  The label over the 3D preview now also counts Z from the work zero, as the G-code does.
+- **The tool no longer creeps down after a tool change.** On a machine that changes its own tools (the Mach3 / LinuxCNC post), a V-bit
+  went down at its plunge rate all the way from the tool changer's height. Every program now moves across first, then goes down at
+  rapid to the safe Z, and only plunges from there. That first move now always gives both X and Y, also when only one of them changes.
+- **Parking height of its own** (*File → Machines…*, below *Safe Z*): how far above the stock the tool goes up at the end of the
+  program, with every post. Moves between cuts stay at the safe Z.
+- **The TX-35 post has *Start code* and *End code***, as the built-in posts do, for lines such as raising the spindle cylinder and the
+  dust cover at the end. Both are empty.
 - **Notes in the tool rack:** each slot of a machine's tool changer has a *Note*, for example for its collet. A slot can also be
   empty: choose *Empty slot* as its tool. Notes are saved with the machine and are never written into the program.
 - **Better suggested depth per pass:** *Suggest for <material>* now gives wide surfacing bits a shallow pass, lowers the depth for long,
@@ -16,6 +28,9 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **Pocket with a *Corners* tool and corner relief:** the Corners tool now cuts the dogbones or T-bones, sized to its own diameter,
   and the main tool only clears the pocket. Before, the main tool cut them and the small tool then went round corners that were
   already open.
+- **A slow or missing network folder no longer freezes the window.** Exporting, saving and opening projects, importing, and exporting
+  or importing machines, tool libraries and the app setup now go on beside the window, which says what it waits for. You can keep
+  working meanwhile: what you change after *Save* counts as unsaved. Closing the window waits for a file that is still being written.
 - **Windows installer:** PatioCNC now shows its own icon in the Start menu and on the taskbar. If you pinned it before, unpin it and
   pin it again.
 

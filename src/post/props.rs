@@ -309,7 +309,9 @@ mod tests {
                 "preselect_next_tool",
                 "arcs",
                 "park_z",
-                "start_feed"
+                "start_feed",
+                "start_code",
+                "end_code"
             ]
         );
         assert_eq!(
@@ -349,7 +351,8 @@ mod tests {
 
     #[test]
     fn switching_the_post_keeps_the_shared_values_and_drops_the_others() {
-        // GRBL's arcs and line numbers on, then the TX-35: arcs is shared (and on is its default, so not stored), line numbers it has not
+        // GRBL's arcs and line numbers on, then the TX-35: arcs is shared (and on is its default, so not stored), so is the start code;
+        // line numbers it has not
         let grbl: BTreeMap<String, PropValue> = [
             (ARCS.to_string(), PropValue::Bool(true)),
             (LINE_NUMBERS.to_string(), PropValue::Bool(true)),
@@ -357,11 +360,11 @@ mod tests {
         ]
         .into();
         let (kept, dropped) = carry_over(&grbl, &tx35());
-        assert!(kept.is_empty(), "{kept:?}");
         assert_eq!(
-            dropped,
-            vec![LINE_NUMBERS.to_string(), START_CODE.to_string()]
+            kept,
+            [(START_CODE.to_string(), PropValue::Text("M8".into()))].into()
         );
+        assert_eq!(dropped, vec![LINE_NUMBERS.to_string()]);
         // the TX-35's values to Mach3: arcs on is kept (Mach3's default is off), its own switches and the park height are dropped
         let tx: BTreeMap<String, PropValue> = [
             (ARCS.to_string(), PropValue::Bool(true)),

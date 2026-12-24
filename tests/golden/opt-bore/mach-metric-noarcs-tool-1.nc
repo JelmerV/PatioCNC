@@ -17,6 +17,7 @@ M3 S18000
 G4 P2
 (Operation 1: bore, tool 4 mm)
 G0 X16.5 Y15
+G0 Z5
 G0 Z0.5
 (Pass 1)
 G1 X16.462 Y15.334 Z0.483 F2200

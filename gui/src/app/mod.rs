@@ -20,6 +20,7 @@ pub use canvas_state::{CanvasState, Overlays, PenDrag, TabRef};
 pub mod chrome;
 pub use chrome::Chrome;
 mod edit;
+pub mod file_work;
 mod files;
 mod generate;
 mod import;
@@ -238,6 +239,8 @@ pub enum DlgKind {
 pub struct Dlg {
     pub kind: DlgKind,
     job: crate::jobs::Job<Result<Option<std::path::PathBuf>, String>>,
+    /// The project it was opened in (`FileWork::project`).
+    project: u64,
 }
 
 /// A separate piece of stock of the job (see `patiocnc_core::pieces`): its own project, in the piece's own frame, and its toolpath.
@@ -357,9 +360,7 @@ impl App {
         a.doc.clear_dirty();
         a.apply_scenes_before_open(scenes);
         if let Some(p) = arg {
-            if !a.dispatch_import(&p) {
-                a.open(&p);
-            }
+            a.open_argument(&p);
         }
         a.apply_scenes_after_open(scenes);
         a

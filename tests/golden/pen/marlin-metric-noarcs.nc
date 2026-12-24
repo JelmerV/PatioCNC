@@ -20,7 +20,7 @@ G21 G90
 G0 Z5
 ; Tool: Fine pen 0.5 mm
 ; Pen: the spindle stays off
-; Operation 1: draw with Fine pen 0.5 mm, pen down at 0 mm below Z0, up at 2 mm above it
+; Operation 1: draw with Fine pen 0.5 mm, pen down at 0 mm below the stock top, up at 2 mm above it
 G0 Z15
 G0 X15 Y15
 ; Pass 1
@@ -298,7 +298,7 @@ G0 Z15
 M0 TEST 1 done in the air . Put paper under the pen, set Z 0 on it . Resume
 G0 Z15
 ; Pen: the spindle stays off
-; Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below Z0, up at 2 mm above it
+; Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below the stock top, up at 2 mm above it
 G0 Z5
 G0 X75 Y33
 ; Pass 1

@@ -6,6 +6,7 @@ use patiocnc_core::{checks, generate, setup, shapes, Units};
 fn project() -> ProjectData {
     let mut f = shapes::blank_project();
     let d = &mut f.data;
+    d.stock.zm = "top".into(); // the depths below are read from the program as Z
     d.stock.w = 100.0;
     d.stock.h = 100.0;
     d.stock.t = 12.0;

@@ -16,6 +16,7 @@ M3 S18000
 G4 P2
 (Operation 1: V-carve, flat floor, tool 3 mm)
 G0 X77.46 Y22.54
+G0 Z5
 G0 Z0.5
 G1 Z0 F500
 (Pass 1)
@@ -189,6 +190,7 @@ M3 S18000
 G4 P2
 (Operation 1: vcarve, tool 12 mm, 90 deg)
 G0 X77.115 Y22.207
+G0 Z5
 G0 Z0.5
 (Pass 1)
 G1 Z-2 F600

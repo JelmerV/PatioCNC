@@ -437,6 +437,7 @@ fn dxf(units: i32, body: &str) -> Vec<u8> {
 
 fn with_loops(loops: Vec<patiocnc_core::model::LoopData>) -> ProjectData {
     let mut d = shapes::blank_project().data;
+    d.stock.zm = "top".into(); // the depths below are read from the program as Z
     d.loops = loops;
     d
 }

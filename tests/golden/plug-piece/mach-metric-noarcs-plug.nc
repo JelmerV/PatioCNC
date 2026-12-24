@@ -16,6 +16,7 @@ M3 S18000
 G4 P2
 (Operation 2: inlay plug, sloped sides, 60 deg V-bit 6.35 mm)
 G0 X48.45 Y41.55
+G0 Z5
 (Pass 1)
 G1 Z-0.402 F600
 G1 F1800
@@ -74,7 +75,8 @@ T2 M6 (Tool 2: 1/8in flat end mill)
 M3 S18000
 G4 P2
 (Operation 2: inlay plug, cut out through the stock, flat 3.175 mm)
-G0 Y38.462
+G0 X49.95 Y38.462
+G0 Z5
 G0 Z0.5
 G1 Z0 F600
 (Pass 1)

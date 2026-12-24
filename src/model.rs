@@ -726,6 +726,10 @@ pub struct Machine {
     /// Safe Z: the height above the stock where the tool travels, in mm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub safe: Option<f64>,
+    /// Parking height: the height above the stock the tool goes up to at the end of the program, before it goes to X0 Y0, in mm.
+    /// `None` = the post's own (`park_z`), or the height of the last lift.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub park: Option<f64>,
     /// Spindle speed limits in rpm: a tool outside them is held to the limit in the G-code (`None` = no limit).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rpm_min: Option<f64>,
@@ -909,6 +913,7 @@ impl Default for Machine {
             post_props: BTreeMap::new(),
             post_package: None,
             safe: Some(5.0),
+            park: None,
             rpm_min: None,
             rpm_max: None,
             feed_max: None,

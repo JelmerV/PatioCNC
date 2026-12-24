@@ -328,6 +328,7 @@ fn project(
     bit: Bit,
 ) -> (ProjectData, f64) {
     let mut d: ProjectData = shapes::blank_project().data;
+    d.stock.zm = "top".into(); // the depths below are read from the program as Z
     d.loops = loops;
     ids::normalize(&mut d);
     let flat = d

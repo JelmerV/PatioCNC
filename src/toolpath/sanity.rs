@@ -13,6 +13,14 @@ pub(super) fn sanity(data: &ProjectData) -> Result<(), String> {
     if !ok(data.job.safe, 1e4) {
         return Err(tr("The safe Z is out of range.").into());
     }
+    if !data
+        .machine
+        .as_ref()
+        .and_then(|m| m.park)
+        .is_none_or(|p| ok(p, 1e4))
+    {
+        return Err(tr("The machine's parking height is out of range.").into());
+    }
     for t in &data.tools {
         if !(ok(t.dia, 1e3)
             && ok(t.pd, 1e4)

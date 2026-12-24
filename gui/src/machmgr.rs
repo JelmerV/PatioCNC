@@ -860,6 +860,10 @@ fn form(ui: &mut Ui, app: &mut App) {
         let mut sz = m.safe.unwrap_or(machs::DEFAULT_SAFE_Z) / k;
         if crate::widgets::num(ui, [fw, 22.0], &mut sz, 0.1 / k, 200.0 / k, 0.5 / k, 3, "").tip(tr("Height above the stock where the tool travels between cuts")).changed() { m.safe = Some((sz * k).clamp(0.1, 200.0)); changed = true; }
         ui.end_row();
+        rlabel(ui, lcol, tr_f("Parking height ({unit})", &[("unit", &uname)]));
+        let mut park = m.park.unwrap_or(0.0) / k;
+        if crate::widgets::num(ui, [fw, 22.0], &mut park, 0.0, m.z / k, 5.0 / k, 3, "").tip(tr("Height above the stock the tool goes up to at the end of the program, before it goes to X0 Y0. Moves between cuts stay at the safe Z. 0 = the post's own park height, or the safe Z when the post has none.")).changed() { m.park = if park > 0.0 { Some((park * k).min(m.z)) } else { None }; changed = true; }
+        ui.end_row();
         rlabel(ui, lcol, tr("Spindle wait (s)"));
         let mut sw = m.spin_up_s();
         if crate::widgets::num(ui, [fw, 22.0], &mut sw, 0.0, 60.0, 0.5, 1, "").tip(tr("How long the program waits after the spindle starts or changes speed before the tool touches anything. 0 = no wait.")).changed() { m.spin_up = Some(sw.clamp(0.0, 60.0)); changed = true; }

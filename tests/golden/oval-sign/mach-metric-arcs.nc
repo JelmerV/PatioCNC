@@ -17,6 +17,7 @@ M3 S12000
 G4 P2
 (Operation 1: vcarve, tool 6.35 mm, 60 deg)
 G0 X50.233 Y75.345
+G0 Z5
 G0 Z0.5
 (Pass 1)
 G1 Z0 F250
@@ -12529,6 +12530,7 @@ M3 S12000
 G4 P2
 (Operation 2: vcarve, tool 3.175 mm, 30 deg)
 G0 X75.07 Y39.95
+G0 Z5
 G0 Z0.5
 (Pass 1)
 G1 Z0 F150
@@ -35067,6 +35069,7 @@ M3 S12000
 G4 P2
 (Operation 4: outside, tool 3 mm)
 G0 X130.356 Y11.5
+G0 Z5
 G0 Z0.5
 G1 Z0 F250
 (Pass 1)

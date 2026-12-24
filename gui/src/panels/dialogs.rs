@@ -116,12 +116,12 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
                 app.save();
                 if app.tabs_awaited() {
                     app.ui.pending = None;
-                    app.when_closed(move |x| {
+                    app.when_closed(Box::new(move |x| {
                         x.save();
                         if !x.doc.dirty() {
                             x.perform(action);
                         }
-                    });
+                    }));
                     return;
                 }
                 // a Part editor that stayed open holds edits that are in no file

@@ -13,6 +13,9 @@ use std::time::{Duration, Instant};
 /// The version of the open group and the cutters that the tabs were looked up for.
 type Key = (u64, Vec<Tool>);
 
+/// What goes on once every group is closed.
+type Then = Box<dyn FnOnce(&mut App)>;
+
 /// Done waits this long before it says why.
 const QUIET: Duration = Duration::from_millis(300);
 
@@ -34,7 +37,7 @@ struct Closing {
     since: Instant,
     said: bool,
     /// What the whole project was needed for.
-    then: Option<Box<dyn FnOnce(&mut App)>>,
+    then: Option<Then>,
 }
 
 impl App {
@@ -115,10 +118,10 @@ impl App {
     }
 
     /// Does `then` when the Done that waits for the tabs has closed every group; nothing when none waits, as after a refused one.
-    pub(crate) fn when_closed(&mut self, then: impl FnOnce(&mut App) + 'static) {
+    pub(crate) fn when_closed(&mut self, then: Then) {
         if let Some(c) = &mut self.canvas.tab_lookup.closing {
             c.depth = 0;
-            c.then = Some(Box::new(then));
+            c.then = Some(then);
         }
     }
 

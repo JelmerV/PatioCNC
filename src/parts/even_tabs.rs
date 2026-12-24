@@ -131,6 +131,8 @@ pub(crate) fn place(
 
 /// One cut placement of a shape: the group's placement and definition, none for a loose shape.
 type Placed = (ObjectId, Option<(PartInstance, ObjectId)>);
+/// The tabs on one of them (mm on the stock).
+type Held = (Placed, Vec<[f64; 2]>);
 
 fn outside(d: &ProjectData, from: &From) -> Outside {
     let op = from.op.id;
@@ -150,7 +152,7 @@ fn outside(d: &ProjectData, from: &From) -> Outside {
         spread: found.is_none(),
         ..Outside::default()
     };
-    let mut by_shape: HashMap<ObjectId, Vec<&(Placed, Vec<[f64; 2]>)>> = HashMap::new();
+    let mut by_shape: HashMap<ObjectId, Vec<&Held>> = HashMap::new();
     for one in found.iter().flatten() {
         by_shape.entry(one.0 .0).or_default().push(one);
     }
@@ -167,7 +169,7 @@ fn outside(d: &ProjectData, from: &From) -> Outside {
         let mut tabs = vec![];
         let mut moved = false;
         for l in p.loops.iter().filter(|l| holds(l)) {
-            let of = |((_, of), at): &(Placed, Vec<[f64; 2]>)| {
+            let of = |((_, of), at): &Held| {
                 let (place, part) = of.as_ref()?;
                 (*part == p.id).then(|| (place.clone(), at.clone()))
             };
@@ -197,7 +199,7 @@ fn outside(d: &ProjectData, from: &From) -> Outside {
 
 /// Where the only operation of `d` leaves its even tabs (mm on the stock), by the shape they are on; the copies of a live array are
 /// left out. None when it has no toolpath, or too large a one to try.
-fn cut(d: &ProjectData, op: OperationId) -> Option<Vec<(Placed, Vec<[f64; 2]>)>> {
+fn cut(d: &ProjectData, op: OperationId) -> Option<Vec<Held>> {
     let e = for_cutting(d);
     let (mut plain, from) = (e.data.into_owned(), e.provenance);
     let used: HashSet<usize> = (plain.loops.iter().enumerate())

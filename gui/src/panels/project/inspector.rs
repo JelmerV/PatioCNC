@@ -9,7 +9,7 @@ use crate::csd::ShowFollowing;
 use crate::fields::{number::len_kind as len, row::Section};
 use eframe::egui::{self, Ui};
 use patiocnc_core::commands::modify::{selection_bar_frame, BarEdit};
-use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_n};
 use patiocnc_core::{objects, parts, selection};
 
 enum BoxChange {
@@ -222,11 +222,11 @@ impl App {
         {
             ui.heading(label);
         } else {
-            let n = [("n", &info.obj_count as &dyn std::fmt::Display)];
+            let n = info.obj_count as u64;
             ui.heading(match info.group_count {
-                0 => tr_f("{n} shapes", &n),
-                g if g == info.obj_count => tr_f("{n} groups", &n),
-                _ => tr_f("{n} objects", &n),
+                0 => tr_n(n, "{n} shape", "{n} shapes"),
+                g if g == info.obj_count => tr_n(n, "{n} group", "{n} groups"),
+                _ => tr_n(n, "{n} object", "{n} objects"),
             });
         }
         let has_instance = data.instances.iter().any(|i| sel.contains(&i.id));

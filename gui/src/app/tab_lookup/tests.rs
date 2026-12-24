@@ -89,7 +89,7 @@ fn what_needs_the_whole_project_goes_on_after_it() {
     a.ui.step = Step::Operations;
     a.part_edit_guard();
     assert_eq!((a.ui.step, a.open_groups().len()), (Step::Design, 2));
-    a.when_closed(|a| a.ui.error = Some("went on".into()));
+    a.when_closed(Box::new(|a| a.say(Level::Error, "went on".into())));
     frames(&mut a);
     assert_eq!(a.open_groups().len(), 0);
     assert_eq!(a.ui.step, Step::Operations);

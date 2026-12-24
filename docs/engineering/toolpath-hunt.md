@@ -29,33 +29,32 @@ computer. Nothing was cut on a machine.
 the short run still finds is listed per seed in `tests/toolpath_hunt/known.txt` with a number from this page. A new line fails the
 run, and so does a line that is no longer found: left in, it would hide the same fault when that comes back.
 
-**Status** below: *fix proposed* = in the second pull request of this hunt, with a regression test; *open* = left alone, because
-an open pull request owns the file or the change is not a plain bug fix; *decided* = a choice that the maintainer has made, for
-the follow-up pull request.
+**Status** below: *fixed by* = the pull request that fixed it, with a test; *open* = left alone, because an open pull request owns the
+file or the change is not a plain bug fix. The descriptions tell what happened before the fix.
 
 ## A. Can break a tool, throw a part or hit something
 
 | No. | What happens | Danger | Status |
 |---|---|---|---|
-| T1 | A relief's finishing ball goes to full depth in solid wood | critical | fix proposed |
-| T2 | After a manual tool change or a pause the tool is not lifted, and X or Y can be missing | critical | fix proposed |
-| T3 | The finishing pass cuts a narrow slot at full depth in one go | high | fix proposed |
-| T4 | Trochoidal clearing with Ramp in cuts the full slot width at the full pass depth | high | fix proposed |
-| T5 | Neighbouring parts cut each other's tabs away | high | decided |
+| T1 | A relief's finishing ball goes to full depth in solid wood | critical | fixed by 316 |
+| T2 | After a manual tool change or a pause the tool is not lifted, and X or Y can be missing | critical | fixed by 316 |
+| T3 | The finishing pass cuts a narrow slot at full depth in one go | high | fixed by 316 |
+| T4 | Trochoidal clearing with Ramp in cuts the full slot width at the full pass depth | high | fixed by 316 |
+| T5 | Neighbouring parts cut each other's tabs away | high | fixed by 326 |
 | T6 | With *Cut through*, the loose-part checks look at the wrong depth | high | fixed by 302 |
-| T7 | Adaptive clearing cuts its first ring in the full tool width | high | decided |
-| T8 | Ramp in with tabs: one pass cuts up to twice the pass depth | medium-high | fix proposed |
-| T9 | Tabs placed by hand on one part silence the warning for all parts | medium-high | fix proposed |
+| T7 | Adaptive clearing cuts its first ring in the full tool width | high | fixed by 326 |
+| T8 | Ramp in with tabs: one pass cuts up to twice the pass depth | medium-high | fixed by 316 |
+| T9 | Tabs placed by hand on one part silence the warning for all parts | medium-high | fixed by 316 |
 | T10 | The last move to X0 Y0 is not checked against clamps | medium-high | open (277) |
 | T11 | The cutting-length check looks only at the main tool | medium-high | open (277) |
-| T12 | "One file per operation" says the same tool is still in when it is not | medium-high | fix proposed |
-| T13 | Tabs on inside corners are narrow or missing | medium | fix proposed |
-| T14 | Marlin takes a pause text as a waiting time and goes on by itself | medium | fix proposed |
+| T12 | "One file per operation" says the same tool is still in when it is not | medium-high | fixed by 316 |
+| T13 | Tabs on inside corners are narrow or missing | medium | fixed by 316 |
+| T14 | Marlin takes a pause text as a waiting time and goes on by itself | medium | fixed by 316 |
 | T15 | A relief as high as the stock cuts the model loose without a warning | medium | open (277) |
 | T16 | Relief roughing goes down through several layers at once | medium, rare | open |
-| T17 | Corner reliefs are cut at full depth in the finishing pass | medium-high | decided |
-| T18 | The holder is checked against clamps, not against the stock | medium to low | decided |
-| T19 | *Climb* and *Conventional* are swapped in profiles, pockets and chamfers | medium | decided |
+| T17 | Corner reliefs are cut at full depth in the finishing pass | medium-high | fixed by 326 |
+| T18 | The holder is checked against clamps, not against the stock | medium to low | fixed by 326 |
+| T19 | *Climb* and *Conventional* are swapped in profiles, pockets and chamfers | medium | fixed by 328 |
 
 ### T1. A relief's finishing ball goes to full depth in solid wood
 
@@ -188,20 +187,20 @@ the follow-up pull request.
 | No. | What happens | Settings | Status |
 |---|---|---|---|
 | W1 | A part nested in the hole of a part of **another** operation is cut on its inside: a 40 x 24 insert comes out 28 mm wide | two Profile outside operations; *Nest* with *Use the holes in parts* (default on) | open: one operation has to know the holes of another, and `checks.rs` (277) draws the same wrong picture |
-| W2 | An outline drawn twice disappears; a copy 0.001 mm off is cut 3 mm **inside** the part | paste on top, or an import with double lines | decided |
-| W3 | Parts no further apart than the tool are not separated, without a word | gap 6.00 mm, 6 mm tool (6.01 is cut) | decided |
-| W4 | Surfacing leaves a strip 52.8 x 2.8 mm uncut | Pocket, *Surface* on, the default 200 x 150 stock, the 1 inch starter bit at 80 % (any stepover over 50 %) | fix proposed |
+| W2 | An outline drawn twice disappears; a copy 0.001 mm off is cut 3 mm **inside** the part | paste on top, or an import with double lines | fixed by 326 |
+| W3 | Parts no further apart than the tool are not separated, without a word | gap 6.00 mm, 6 mm tool (6.01 is cut) | fixed by 326 |
+| W4 | Surfacing leaves a strip 52.8 x 2.8 mm uncut | Pocket, *Surface* on, the default 200 x 150 stock, the 1 inch starter bit at 80 % (any stepover over 50 %) | fixed by 316 |
 | W5 | The floor of a narrow inlay pocket keeps a ridge up to 2.6 mm high; the plug stands proud. The note says the V-bit cuts all of it | strokes 4 to 6.6 mm wide, 60° bit and 1/8 inch mill | open |
 | W6 | An inlay does not close at square corners (0.8 mm proud, 1.3 mm at a triangle), nor where the plug has a hole narrower than the end mill (2.6 mm) | defaults, 60° bit and 1/8 inch mill | open |
 | W7 | Relief finishing cuts about 0.4 mm sideways into steep walls; up to one cell on a coarse model | cells of 0.25 mm; a 5 mm step on 0.8 mm cells is cut 4.8 mm too deep over that cell | open |
 | W8 | An inlay's V-bit ignores the pass depth | 30° bit, pass 0.5 mm: 2.7 mm at once, 0.3 mm wide | open |
 | W9 | Tipped V-bits leave ridges on a flat floor | bundled 20° bit with 0.1 mm tip, stepover 40 %: 0.32 mm of 0.5 mm | open |
-| W10 | V-bits with a flat point are planned as if it were round | bundled SC54: up to 0.5 mm past the line; most others 0.1 mm | decided |
+| W10 | V-bits with a flat point are planned as if it were round | bundled SC54: up to 0.5 mm past the line; most others 0.1 mm | fixed by 326 |
 | W11 | Holes too small for a Chamfer's tip are skipped, or the whole chamfer gets a smaller overrun, without a word | 90° bit, 2 mm hole next to a bigger shape | open |
 | W12 | A drill larger than the drawn circle gives no note | 6 mm drill, 4 mm circle | open |
 | W13 | Slots, necks and grooves that the tool only just does not fit are skipped silently when another shape is cut | slot 6.01 to 6.02 mm, 6 mm tool | open |
-| W14 | Draw: shapes that share an edge lose their fill | *Fill* on, two boxes side by side | fix proposed |
-| W15 | A corner relief at a sharp point cuts 2 to 3 mm outside the drawing | T-bone in a star, 3 mm tool: 2.43 mm past the wall | decided |
+| W14 | Draw: shapes that share an edge lose their fill | *Fill* on, two boxes side by side | fixed by 316 |
+| W15 | A corner relief at a sharp point cuts 2 to 3 mm outside the drawing | T-bone in a star, 3 mm tool: 2.43 mm past the wall | fixed by 326 |
 | W16 | An inside Chamfer leaves places the tip does not fit in without its slope, and says nothing | 60° bit, a shape 2.4 mm wide | open |
 | W17 | A ball nose leaves a ridge up to 0.4 mm high where the last rings of a pocket meet; a relief keeps 0.13 mm on its flat ground | Pocket, 6 mm ball, stepover 30 % | open |
 
@@ -213,14 +212,14 @@ the follow-up pull request.
 | M2 | False "depth exceeds stock thickness" on a V-carve that stays shallow (depth limit 4 mm, 3 mm stock, real cut 1 mm) | open |
 | M3 | "outside the machine's travel" when the stock is thinner than the V-carve | open |
 | M4 | The header of every GRBL program with a manual tool change has nested brackets, `(At a tool change (!): ...)`: GRBL ends the comment at the first `)` | open (277) |
-| M5 | Marlin's header says "No tool change." and "the spindle starts again by itself" for a program that stops for both | open (277) |
+| M5 | Marlin's header says "No tool change." and "the spindle starts again by itself" for a program that stops for both | the first half fixed by 316, the second open (277) |
 | M6 | The simulation behind the rapid and shank checks is too coarse for small tools on sheets of 600 x 400 mm and more | open |
 | M7 | A flute's way down is up to 14 % faster than the plunge rate (146 for 133 mm/min), from rounding very short moves | open, small |
 | M8 | Chords and rounding put some ramps and spirals 2 to 7 % over the plunge rate | open, small |
 
 ## Choices, decided by the maintainer
 
-They go into one follow-up pull request.
+Choices 1 to 12 are built in 326, choice 13 in 328.
 
 1. **T5, tabs between neighbours.** Warn when a cut runs through another part's tab.
 2. **T7, adaptive clearing.** Start each area with an opening that avoids a cut in the full width.
@@ -257,7 +256,7 @@ What the same run found: no lift after a stop in 507 (pause) and 146 (tool chang
 
 - It samples a grid of about 110,000 points with extra points a hair past every drawn line. Smaller errors pass.
 - It judges a relief and a V-carve against its own idea of the ideal surface, within a grid cell.
-- It does not check whether the tool climbs (T19).
+- It does not check whether the tool climbs; `tests/cut_direction.rs` does.
 - It judges the program of one file. Output split by operation or by tool is not judged, nor are the check messages of the app except where
   they concern a cut outside the shape, a loose part or a clamp.
 - Of a post it knows the five it was written for. The TX-35's own post, and posts somebody else wrote, are not judged.

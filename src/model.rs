@@ -120,9 +120,9 @@ pub struct ProjectData {
 pub struct OpenedGroup {
     /// The placement the group was opened at.
     pub at: PartInstance,
-    /// The definitions that the project also places outside the opened group. They have linked copies, though the drawing shows none.
+    /// The definitions that the project also places outside the opened group: they have linked copies.
     pub outside: std::collections::BTreeSet<ObjectId>,
-    /// For tabs outside it
+    /// The tabs of what is outside the group.
     pub tabs: crate::parts::even_tabs::Memo,
 }
 

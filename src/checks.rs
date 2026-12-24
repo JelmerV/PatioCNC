@@ -888,8 +888,8 @@ pub fn drawing(d: &ProjectData) -> Vec<Finding> {
         }
     }
     if d.opened.is_some() {
-        // in an opened group the other operations cut the rest of the drawing
-        findings.retain(|f| !matches!(f.kind, Kind::EmptyOperation));
+        // for the rest
+        findings.retain(|f| f.kind != Kind::EmptyOperation);
     }
     findings
 }

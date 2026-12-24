@@ -3110,6 +3110,7 @@
   "{msg} (and {n} more)": "{msg} (und {n} weitere)",
   "{names} are not drawn in this group as they were while the group was open: that can happen in a group that is turned, mirrored or placed more than once. Check them before cutting; Undo takes the edit back.": "",
   "{names} no longer follow their sources: drawn again, they would not come out exactly as they were. Undo links them again.": "",
+  "{names}: the tabs are placed by hand now and are the same on every linked copy, so on a copy that is turned or mirrored they can be in other places than before.": "",
   "{names}: this copy is a group of its own now, no longer linked to the other copies. As a linked copy its shapes would be cut in another order.": "",
   "{name}  ({n} bits)": "{name}  ({n} Fräser)",
   "{name}  ({n} pens)": "{name}  ({n} Stifte)",

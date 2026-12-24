@@ -645,7 +645,7 @@ pub fn key_text(a: &Action) -> String {
 }
 
 impl App {
-    /// Runs `id`: nothing when it cannot run now; otherwise it switches to the action's step first (`workflow::step_for`).
+    /// Runs `id`: when it cannot run now it only says why; otherwise it switches to its step first (`workflow::step_for`).
     /// Started from a panel or window; [`App::run_action_from`] names another surface.
     pub fn run_action(&mut self, ctx: &egui::Context, id: ActionId) {
         self.run_action_from(ctx, id, Surface::Panel);
@@ -655,11 +655,12 @@ impl App {
     /// the usage recorder keeps which, and whether the action could run.
     pub fn run_action_from(&mut self, ctx: &egui::Context, id: ActionId, surface: Surface) {
         let a = action(id);
-        let refused = (a.why)(self).is_some();
-        crate::usage::action(id, surface, refused);
-        if refused {
-            return;
+        let why = (a.why)(self);
+        crate::usage::action(id, surface, why.is_some());
+        if let Some(why) = why {
+            return self.not_run(id, &why);
         }
+        self.unblocked();
         if let Some(step) = workflow::step_for(a.step, self.ui.step) {
             self.ui.step = step;
         }
@@ -756,6 +757,11 @@ impl App {
             (None, Some(t)) => r.on_hover_text(tr(t)),
             (None, None) => r,
         };
+        if self.tried_action(&r, id, crate::usage::menu_surface()) {
+            // the menu lies over the message
+            ui.close();
+            return false;
+        }
         if r.clicked() {
             ui.close();
             let ctx = ui.ctx().clone();
@@ -785,6 +791,7 @@ impl App {
             .add_enabled(why.is_none(), button)
             .on_disabled_hover_text(why.unwrap_or_default())
             .on_hover_text(tip);
+        self.tried_action(&r, id, Surface::Header);
         if r.clicked() {
             let ctx = ui.ctx().clone();
             self.run_action_from(&ctx, id, Surface::Header);

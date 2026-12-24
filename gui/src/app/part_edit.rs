@@ -160,7 +160,7 @@ impl App {
             return;
         };
         if i.lock {
-            self.ui.note = Some(tr(patiocnc_core::why::LOCKED).into());
+            self.blocked(tr(patiocnc_core::why::LOCKED));
             return;
         }
         let (part, name) = (
@@ -286,9 +286,6 @@ impl App {
     /// Make Part (`Ctrl+Shift+P`): the selected shapes become a Part with one instance in their place, which is then selected.
     pub fn make_part_from_selection(&mut self) {
         let sel = self.doc.selection().clone();
-        if patiocnc_core::why::editable(self.doc.data(), &sel).is_some() {
-            return;
-        }
         let r = patiocnc_core::commands::parts::make_part(&mut self.doc, &sel);
         let inst = self.command(r).flatten();
         if let Some(i) = inst {

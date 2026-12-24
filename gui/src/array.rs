@@ -174,7 +174,9 @@ impl App {
             return Some(tr("Select one or more shapes first.").into());
         }
         // the window stays open while the selection changes, so its menu entry's refusal is not enough
-        if let Some(why) = patiocnc_core::why::group_shape(self.doc.data(), self.doc.selection()) {
+        let a = &self.tools.array;
+        let live = a.virtual_array && !a.along && !a.circular && a.grid().cell_count() > 1;
+        if let Some(why) = patiocnc_core::why::array(self.doc.data(), self.doc.selection(), live) {
             return Some(tr(why).into());
         }
         let a = self.tools.array.clone();

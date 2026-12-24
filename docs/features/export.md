@@ -68,5 +68,5 @@ export does:
 - `--check-post` loads a post (a machine folder with its property values, a folder with `post.toml`, a `post.toml`, or `builtin:grbl`,
   `grblhal`, `fluidnc`, `mach`, `marlin`), prints what it found to stderr and the test program it writes to stdout; a post that does
   not load prints the file, the line and the fix and exits with 1.
-- `inspect` prints the project's shapes, operations, tools and problems as JSON; `validate` also makes and checks every program, and
+- `inspect` prints the project's shapes, Parts, groups (nested ones too), operations, tools and problems as JSON; `validate` also makes and checks every program, and
   exits with 3 when it finds an error. Neither writes a file. The fields and exit codes: [project reports as JSON](../reference/cli-json.md).

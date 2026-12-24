@@ -88,7 +88,10 @@
   the feature makes, point for point. The Part editor shows a Part on the stock but
   stores feature settings in the Part's own coordinates; a result that comes out elsewhere there (a pattern in a turned Part can) is
   named in the follow note. Break into shapes (`parts::breaking`) keeps the outlines that are cut:
-  a feature the drawing does not make just so loses its link and is named in the follow note; an inlay refuses the command instead.
+  a feature the drawing does not make just so loses its link and is named in the follow note. An inlay stays linked at any angle:
+  when its Part is turned or mirrored, the plug beside the pocket gets the optional `turn_deg`, the directions its settings count in
+  (`linked::placed`), and its outlines keep the rounding they had there. The key is written only for such a plug and does not raise
+  the file version.
   Its last step, and that of Make unique, is `linked::keep_outlines`: it compares what is cut before with what is cut after the
   refresh that follows, and unlinks a feature or does nothing, with the reason, when that differs. A result changes
   only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone.

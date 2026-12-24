@@ -217,7 +217,9 @@ impl App {
             }
             ui.add(egui::Label::new(egui::RichText::new(&description).weak()).truncate())
                 .on_hover_text(description);
-        } else if let Some(label) = parts::feature_label(data, &sel) {
+        } else if let Some(label) = parts::feature_label(data, &sel)
+            .filter(|_| info.group_count == 0 && !data.loops.iter().any(|l| sel.contains(&l.id)))
+        {
             ui.heading(label);
         } else {
             let n = [("n", &info.obj_count as &dyn std::fmt::Display)];

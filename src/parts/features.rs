@@ -49,10 +49,10 @@ pub fn feature_instances(d: &ProjectData, shape: ObjectId) -> Option<usize> {
     Some(counts.get(&p.id).copied().unwrap_or(0))
 }
 
-/// What the status bar says of a selection that holds features of placed Parts: "Part feature · 3 instances", or "2 part features ·
-/// 3 instances" (the instances of the Parts they belong to). `None` when the selection holds none.
+/// What the status bar says of a selection that holds features of placed Parts: "Shape in a group · 3 copies", or "2 shapes in a
+/// group · 3 copies"; without the copies when there is one, or for shapes of several groups. `None` when the selection holds none.
 pub fn feature_label(d: &ProjectData, sel: &Selection) -> Option<String> {
-    use crate::i18n::tr_nf;
+    use crate::i18n::{tr_f, tr_nf};
     let picked: Vec<ObjectId> = d
         .parts
         .iter()
@@ -70,17 +70,22 @@ pub fn feature_label(d: &ProjectData, sel: &Selection) -> Option<String> {
         .count();
     let counts = nesting::placed_counts(d, |_| true);
     let n: usize = picked.iter().filter_map(|p| counts.get(p)).sum();
-    Some(if k == 1 {
+    Some(if picked.len() > 1 {
+        tr_f(
+            "{k} shapes in {n} groups",
+            &[("k", &k), ("n", &picked.len())],
+        )
+    } else if k == 1 {
         tr_nf(
             n as u64,
-            "Shape in a group · {n} copy",
+            "Shape in a group",
             "Shape in a group · {n} copies",
             &[],
         )
     } else {
         tr_nf(
             n as u64,
-            "{k} shapes in a group · {n} copy",
+            "{k} shapes in a group",
             "{k} shapes in a group · {n} copies",
             &[("k", &k)],
         )

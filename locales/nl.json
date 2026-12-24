@@ -3066,6 +3066,7 @@
   "{kind}, {mm} wide": "{kind}, {mm} breed",
   "{k} of {n} paths flipped": "{k} van {n} pad omgekeerd|{k} van {n} paden omgekeerd",
   "{k} shapes in a group · {n} copies": "",
+  "{k} shapes in {n} groups": "",
   "{len} {un} of cutting, about {time} in all.": "{len} {un} frezen, in totaal ongeveer {time}.",
   "{len} {un} of drawing, about {time} in all.": "{len} {un} tekenen, in totaal ongeveer {time}.",
   "{list} and {last}": "{list} en {last}",

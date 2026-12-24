@@ -3066,6 +3066,7 @@
   "{kind}, {mm} wide": "{kind}, {mm} breit",
   "{k} of {n} paths flipped": "{k} von {n} Pfad umgekehrt|{k} von {n} Pfaden umgekehrt",
   "{k} shapes in a group · {n} copies": "",
+  "{k} shapes in {n} groups": "",
   "{len} {un} of cutting, about {time} in all.": "{len} {un} Fräsen, insgesamt etwa {time}.",
   "{len} {un} of drawing, about {time} in all.": "{len} {un} Zeichnen, insgesamt etwa {time}.",
   "{list} and {last}": "{list} und {last}",

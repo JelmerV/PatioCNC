@@ -163,7 +163,9 @@ fn p3_delete_selection_matches_the_adapter_with_every_repair() {
             let s = d.selection().clone();
             crate::commands::run(d, None, |p| {
                 shapes::delete_shapes(p, &s);
-                crate::parts::delete_instances(p, &s);
+                p.instances.retain(|i| !s.contains(&i.id));
+                crate::parts::cleanup_orphans(p);
+                crate::arrays::prune(p);
             })
             .unwrap()
             .changed

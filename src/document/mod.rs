@@ -91,6 +91,7 @@ fn linked_changes(data: &ProjectData, memo: &mut shapes::linked::Memo) -> Vec<Ch
     }
     let mut refreshed = data.clone();
     shapes::linked::refresh_with(&mut refreshed, memo);
+    crate::cut_order::keep_rest(data, &mut refreshed);
     derive_changes(data, &refreshed)
 }
 

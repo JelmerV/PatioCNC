@@ -73,7 +73,8 @@ fn other_patiocnc_formats_are_refused_by_name() {
     for bad in [json!(-1), json!("5"), json!(5.5)] {
         let mut v = plain();
         v["v"] = bad;
-        assert!(refused(&v).contains("reads only format 5"));
+        let said = refused(&v);
+        assert!(said.contains("no valid format number") && !said.contains("earlier"));
     }
     let mut other = plain();
     other["app"] = json!("another-program");

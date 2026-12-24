@@ -421,6 +421,8 @@ pub fn record(d: &mut ProjectData, order: Vec<ObjectId>) {
 }
 
 mod keep;
+mod rest;
 pub(crate) use keep::{keep, keep_edited, ranks, Origin, Was};
+pub(crate) use rest::keep_rest;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

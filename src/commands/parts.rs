@@ -10,6 +10,7 @@ use crate::document::Document;
 use crate::i18n::{tr, tr_f, tr_nf};
 use crate::model::ProjectData;
 use crate::parts;
+use crate::parts::same::{same_cut, Differs};
 use crate::shapes::linked;
 
 /// Make Part: the selection becomes a Part with one instance in its place, which is returned. Nothing happens when a selected shape
@@ -33,17 +34,26 @@ pub fn make_part(
     Ok(out)
 }
 
-/// Make unique: the instances `ids` get a copy of their Part of their own. No outline changes ([`kept`]).
+/// Make unique: the instances `ids` get a copy of their Part of their own. No outline changes ([`kept`]), and a note says so when the
+/// cutting order could not stay (`cut_order`, a linked group inside).
 pub fn make_unique(
     doc: &mut Document,
     ids: &Selection,
 ) -> Result<Outcome<Option<ObjectId>>, EditError> {
-    kept(
+    let before = doc.data().clone();
+    let out = kept(
         doc,
         tr("Make unique"),
         |_| {},
         |d| (parts::make_unique(d, ids), vec![]),
-    )
+    )?;
+    if out.value.is_some()
+        && !before.cut_order.is_empty()
+        && matches!(same_cut(&before, doc.data()), Err(Differs::Order))
+    {
+        doc.add_note(tr("The shapes are cut in another order now: a group inside this one is still linked to the other copies.").into());
+    }
+    Ok(out)
 }
 
 /// Break into shapes: each instance in `ids` becomes shapes of its own, which are returned. All of them, or none when

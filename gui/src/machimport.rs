@@ -2,7 +2,7 @@
 //! whether it loads, its settings, its tool rack by tool name), and, when the list has a machine with the same id, whether to replace it
 //! or add the file's as a new machine. Reading and importing are the core's (`machines::preview_import`, `Store::import`,
 //! `Store::import_replacing`); a post that does not load is imported as it is and the machine is marked in the list.
-use crate::app::App;
+use crate::app::{file_work::Access, App};
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::machines::{self as machs, ImportPreview};
@@ -18,10 +18,14 @@ pub struct Pending {
 impl App {
     /// Reads a `.patiomachine` for the import window (nothing is imported yet).
     pub fn read_mach_import(&mut self, path: std::path::PathBuf) {
-        match std::fs::read(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|b| machs::preview_import(&b, &self.libs.machines).map(|p| (b, p)))
-        {
+        self.file_work(&path.clone(), Access::Read, move || {
+            let read = std::fs::read(&path).map_err(|e| e.to_string());
+            Box::new(move |a: &mut App| a.preview_mach_import(path, read))
+        });
+    }
+
+    fn preview_mach_import(&mut self, path: std::path::PathBuf, read: Result<Vec<u8>, String>) {
+        match read.and_then(|b| machs::preview_import(&b, &self.libs.machines).map(|p| (b, p))) {
             Ok((bytes, preview)) => {
                 self.libs.mach_import = Some(Pending {
                     path,

@@ -91,7 +91,7 @@ fn uses(d: &ProjectData, p: &OpParams) -> Vec<Use> {
         // a relief's pass depth is the roughing tool's; the finishing tool has its own, and takes the steps the roughing leaves
         K::Relief if p.r_off => 0.0,
         K::Relief => {
-            let rough = p.tool2.as_deref().map_or(0.0, &pd);
+            let rough = p.tool2.as_deref().map_or(0.0, pd);
             let cut = pos(p.pass_depth).map_or(rough, |s| s.min(rough));
             pd(&p.tool).max(cut + p.r_leave.unwrap_or(0.3).max(0.0))
         }

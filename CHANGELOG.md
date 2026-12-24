@@ -23,33 +23,30 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **Pocket with a *Corners* tool and corner relief:** the Corners tool now cuts the dogbones or T-bones, sized to its own diameter,
   and the main tool only clears the pocket. Before, the main tool cut them and the small tool then went round corners that were
   already open.
+- **A slow or missing network folder no longer freezes the window.** Exporting, saving and opening projects, importing, and exporting
+  or importing machines, tool libraries and the app setup now go on beside the window, which says what it waits for. You can keep
+  working meanwhile: what you change after *Save* counts as unsaved. Closing the window waits for a file that is still being written.
 - **Windows installer:** PatioCNC now shows its own icon in the Start menu and on the taskbar. If you pinned it before, unpin it and
   pin it again.
-- **Inlay V-bit passes:** *V-bit pass* under *Depth* sets how deep the V-bit of an inlay goes per pass, up to the bit's own pass
-  depth. The end mill's setting is now called *Flat pass*.
-- **Inlays spend less time in the air:** the V-bit cuts one outline to its full depth before the next, takes the nearest corner next,
-  stays down between the rings of a floor it clears, and comes down at rapid to 0.5 mm above the wood. Not cut on a machine yet: do an
-  air cut first.
 
 ### Changed: inlays that close
 
-An inlay's plug used to stop above the surface, with open gaps, at every square corner, on narrow strokes and where the plug had a small
-hole. The pocket and the plug are now cut to the same sloped wall everywhere, and the plug wedges on it. Worked out and simulated
-([inlay fit](docs/engineering/inlay-fit.md)), not yet cut in wood: try the scrap test on that page first.
+An inlay's plug used to stop above the surface, with open gaps, at square corners, on narrow strokes and where it had a small hole. The
+pocket and the plug now get the same sloped wall everywhere, and the plug wedges on it. Simulated
+([inlay fit](docs/engineering/inlay-fit.md)), not yet cut in wood: do an air cut and the scrap test on that page first.
 
-- **The plug seats on its walls**, with room under it for glue. *Room under plug* (0.3 mm) replaces the sideways glue gap. The
-  plug's slope runs on 1 mm above the surface: tap it home, and plane or sand its back flush when the glue is dry.
-- **Corners and narrow parts:** the V-bit goes into every inside corner, and along strokes too narrow for the full depth.
-- **Floor the end mill cannot reach** (a narrow stroke, round a post) is cleared by the V-bit. This takes longer; a note says a
-  thinner end mill is faster.
-- **Holes in a plug** are cleared: by the end mill where it fits, by the V-bit elsewhere.
-- **Pass depth:** the V-bit goes down in passes of its own pass depth, and no faster down than its plunge rate.
-- **Rounded tips:** a V-bit with a tip radius no longer cuts the pocket wider than drawn. Where its round point cannot close a sharp
-  corner or a narrow part, a warning gives the place, how far the plug stays up, the gap and the tip radius that would close it.
-- **Two new warnings:** *Plug too close to its pocket*, when a wide end mill or V-bit would cut into the pocket beside the plug, and *Plug
-  does not fit its pocket*, when the two have another V-bit or the plug is set deeper.
-- **Projects with an inlay cut differently now.** A glue gap saved in a project is read as room under the plug; under 0.2 mm it gets a
-  warning. Cut both halves again: a new plug does not fit a pocket cut with 0.9.1.
+- **Projects with an inlay cut differently now.** Cut both halves again: a new plug does not fit a pocket cut with 0.9.1. A glue gap saved
+  in a project is read as room under the plug; under 0.2 mm it gets a warning.
+- **The plug seats on its walls.** *Room under plug* (0.3 mm, for glue) replaces the sideways glue gap. The slope runs on 1 mm above the
+  surface: tap the plug home, and plane or sand its back flush when the glue is dry.
+- **The V-bit** goes into every inside corner and along narrow strokes, and clears floor and holes the end mill cannot reach. That takes
+  longer; a note says a thinner end mill is faster.
+- **V-bit pass** under *Depth* sets how deep the V-bit goes per pass, up to the bit's own pass depth; the end mill's is now called *Flat
+  pass*. The V-bit cuts one outline to its full depth before the next, and lifts less.
+- **Rounded tips** no longer cut the pocket wider than drawn. Where the tip cannot close a corner or a narrow part, a warning gives the
+  place, the gap and the tip radius that would.
+- **Two more warnings:** *Plug too close to its pocket*, when its tools cut into the pocket beside it, and *Plug does not fit its pocket*,
+  when the two have another V-bit or the plug is set deeper.
 
 ## 0.9.1
 

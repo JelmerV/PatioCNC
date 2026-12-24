@@ -64,6 +64,8 @@ pub struct Chrome {
     pub prefs_saved: crate::prefs::Settings,
     /// The saved window state still being applied at start (see `sync_prefs`).
     pub win_restore: Option<session::WinRestore>,
+    /// Which of the recent projects (`prefs.recent`) are gone, for the File menu.
+    pub recent_files: crate::recent::RecentFiles,
     /// The window arrangement of each project (`patiocnc_core::workspace`), what was last written for the open one and since when it differs.
     pub workspaces: patiocnc_core::workspace::Store,
     pub ws_written: Option<patiocnc_core::workspace::Workspace>,
@@ -156,7 +158,9 @@ pub struct Chrome {
     pub pending: Option<Action>,
     /// A file dialog running on its own thread (so the window keeps answering the compositor).
     pub dlg: Option<Dlg>,
-    /// Action to carry on with once a Save As dialog has saved the project.
+    /// The files being read and written on worker threads.
+    pub file_work: super::file_work::FileWork,
+    /// Action to carry on with once the project is saved.
     pub after_save: Option<Action>,
     pub quit_ok: bool,
     pub want_quit: bool,
@@ -190,6 +194,7 @@ impl Chrome {
             prefs: Default::default(),
             prefs_saved: Default::default(),
             win_restore: None,
+            recent_files: Default::default(),
             workspaces: crate::wsui::load(),
             ws_written: None,
             ws_dirty: None,
@@ -244,6 +249,7 @@ impl Chrome {
 
             pending: None,
             dlg: None,
+            file_work: super::file_work::FileWork::new(),
             after_save: None,
             quit_ok: false,
             want_quit: false,
@@ -274,6 +280,11 @@ impl Chrome {
             },
             action: crate::usage::current_action(),
         });
+        if level == Level::Error {
+            self.file_work.stay_open();
+            // nor does it close after the save that is still under way
+            self.after_save.take_if(|a| matches!(a, Action::Quit));
+        }
         self.import_offers = None;
         self.banner_level = Some((level, msg.clone()));
         self.error = Some(msg);

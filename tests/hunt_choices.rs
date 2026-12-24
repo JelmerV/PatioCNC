@@ -90,7 +90,7 @@ fn a_tab_on_a_core_too_small_to_be_thrown_is_no_warning() {
     ] {
         let mut d = job(kind, [80.0, 80.0, 12.0], end_mill(), 12.0, &[]);
         d.loops.push(shapes::new_circle([40.0, 40.0], r, op));
-        (d.ops[0].p.tabs, d.ops[0].p.tab_h) = (true, Some(0.5));
+        (d.ops[0].p.tabs, d.ops[0].p.tab_h) = (true, Some(0.3));
         let f = found(&d, Kind::TabCut);
         assert_eq!(!f.is_empty(), warned, "{kind:?}, radius {r}: {f:?}");
     }

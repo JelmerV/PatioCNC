@@ -5,6 +5,9 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ## Unreleased
 
+- **Holding tabs no longer leave burn marks.** The tool went straight up and straight down at every tab, slowly and without moving
+  along. It now goes up and down on a ramp while it keeps cutting, 3 mm long for each mm of tab height. A tab keeps its full width
+  and gets sloping sides, so there is a little more to cut off by hand.
 - **Z0 is on the bed in a new project**, not on the top of the stock, also in the sample projects and the gallery. If you set Z0 on
   the stock by mistake, the tool now stays in the air instead of cutting into the bed. Depths count from the thickness in Job setup,
   so measure the stock. *Z zero* in Job setup changes it back. Projects you open keep their own Z zero.

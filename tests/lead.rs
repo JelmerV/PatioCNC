@@ -83,13 +83,13 @@ fn lead_is_dropped_when_there_is_no_room() {
     assert!(o.moves.iter().any(|m| m.cut));
 }
 
-/// Whether `m` goes down sideways other than as the ramp beside a tab does: at most one pass of `step` mm, no faster than the plunge feed.
-fn dives(m: &patiocnc_core::toolpath::Move, step: f64, plunge: f64) -> bool {
+/// Whether `m` goes down sideways faster than the plunge feed, which the ramp beside a tab does not.
+fn dives(m: &patiocnc_core::toolpath::Move, plunge: f64) -> bool {
     let along = (m.from[0] - m.to[0]).hypot(m.from[1] - m.to[1]);
     let drop = m.from[2] - m.to[2];
     let down = m.feed * drop / along.hypot(drop);
     // (the text is rounded to 0.001 mm)
-    along > 1e-6 && drop > 1e-6 && (drop > step + 2e-3 || down > plunge * 1.02)
+    along > 1e-6 && drop > 1e-6 && down > plunge * 1.02
 }
 
 /// A lead into a start that lies inside a holding tab runs on top of the tab, so nothing is cut below it. The way back to its start went
@@ -139,7 +139,7 @@ fn a_lead_over_a_tab_never_goes_down_sideways_into_the_stock() {
         let plunge = tool.unwrap().plunge;
         for m in r.moves.iter().filter(|m| m.cut) {
             assert!(
-                !dives(m, 1.5, plunge),
+                !dives(m, plunge),
                 "{kind:?}, leave {leave:?}: from {:?} down to {:?}",
                 m.from,
                 m.to
@@ -201,11 +201,6 @@ fn a_lead_over_an_automatic_tab_never_goes_down_sideways_into_the_stock() {
     let tool = p.data.tools.iter().find(|t| t.id == p.data.ops[0].p.tool);
     let plunge = tool.unwrap().plunge;
     for m in r.moves.iter().filter(|m| m.cut) {
-        assert!(
-            !dives(m, 1.5, plunge),
-            "from {:?} down to {:?}",
-            m.from,
-            m.to
-        );
+        assert!(!dives(m, plunge), "from {:?} down to {:?}", m.from, m.to);
     }
 }

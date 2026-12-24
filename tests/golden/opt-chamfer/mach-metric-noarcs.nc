@@ -2,7 +2,7 @@
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X25 Y25.)
 (Tools:                  T1 6 mm flat end mill, T2 90 V-bit -6 mm-. 1 tool change -M6-.)
-(Cutting:                Down to Z -6.2 mm. 1273 mm of cutting, about 51 s in all.)
+(Cutting:                Down to Z -6.2 mm. 1260 mm of cutting, about 50 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - Mach3 / LinuxCNC)
 (Stock 100 x 60 x 6 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -513,10 +513,10 @@ G1 X90.473 Y7.037
 G1 X90 Y7
 (Pass 3)
 G1 Z-6.2 F800
-G1 X74.396 F3000
-G1 Z-4.2 F800
-G1 X63.396 F3000
-G1 Z-6.2 F800
+G1 X80.396 F3000
+G1 X74.396 Z-4.2
+G1 X63.396
+G1 X57.396 Z-6.2 F2529.8
 G1 X55 F3000
 G1 X54.561 Y7.032
 G1 X54.099 Y7.138
@@ -528,10 +528,10 @@ G1 X52.332 Y8.629
 G1 X52.149 Y9.066
 G1 X52.037 Y9.527
 G1 X52 Y10
-G1 Y28.104
-G1 Z-4.2 F800
-G1 Y39.104 F3000
-G1 Z-6.2 F800
+G1 Y22.104
+G1 Y28.104 Z-4.2
+G1 Y39.104
+G1 Y45.104 Z-6.2 F2529.8
 G1 Y50 F3000
 G1 X52.032 Y50.439
 G1 X52.138 Y50.901
@@ -543,10 +543,10 @@ G1 X53.629 Y52.668
 G1 X54.066 Y52.851
 G1 X54.527 Y52.963
 G1 X55 Y53
-G1 X70.604
-G1 Z-4.2 F800
-G1 X81.604 F3000
-G1 Z-6.2 F800
+G1 X64.604
+G1 X70.604 Z-4.2
+G1 X81.604
+G1 X87.604 Z-6.2 F2529.8
 G1 X90 F3000
 G1 X90.439 Y52.968
 G1 X90.901 Y52.862
@@ -558,10 +558,10 @@ G1 X92.668 Y51.371
 G1 X92.851 Y50.934
 G1 X92.963 Y50.473
 G1 X93 Y50
-G1 Y31.896
-G1 Z-4.2 F800
-G1 Y20.896 F3000
-G1 Z-6.2 F800
+G1 Y37.896
+G1 Y31.896 Z-4.2
+G1 Y20.896
+G1 Y14.896 Z-6.2 F2529.8
 G1 Y10 F3000
 G1 X92.968 Y9.561
 G1 X92.862 Y9.099

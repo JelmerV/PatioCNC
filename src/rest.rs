@@ -12,8 +12,9 @@ fn off(p: &[Path], d_mm: f64) -> Vec<Path> {
     clip::offset(p, d_mm * S, S * 0.01)
 }
 
-/// The material a cutter of radius `rb` (mm) leaves in `region`, as closed paths.
-pub fn leftover(region: &[Path], rb: f64) -> Vec<Path> {
+/// The material a cutter of radius `rb` (mm) leaves in `region`, as closed paths. `opened` is what that cutter clears besides: its corner
+/// reliefs.
+pub fn leftover(region: &[Path], rb: f64, opened: &[Path]) -> Vec<Path> {
     if region.is_empty() {
         return vec![];
     }
@@ -22,6 +23,11 @@ pub fn leftover(region: &[Path], rb: f64) -> Vec<Path> {
         region.to_vec()
     } else {
         clip::boolean(BoolKind::Difference, region, &reached)
+    };
+    let left = if opened.is_empty() {
+        left
+    } else {
+        clip::boolean(BoolKind::Difference, &left, opened)
     };
     // drop slivers: shrink and grow back, which removes everything narrower than twice SLIVER
     let shrunk = off(&left, -SLIVER);
@@ -32,9 +38,9 @@ pub fn leftover(region: &[Path], rb: f64) -> Vec<Path> {
 }
 
 /// The area for the smaller cutter of radius `rs` (mm): the leftover, grown by the cutter's diameter and cut to the pocket, so a pocket
-/// of it with that cutter covers the leftover. Empty when there is nothing to clear.
-pub fn cleanup_region(region: &[Path], rb: f64, rs: f64) -> Vec<Path> {
-    let l = leftover(region, rb);
+/// of it with that cutter covers the leftover. `opened`: see [`leftover`]. Empty when there is nothing to clear.
+pub fn cleanup_region(region: &[Path], rb: f64, rs: f64, opened: &[Path]) -> Vec<Path> {
+    let l = leftover(region, rb, opened);
     if l.is_empty() {
         return vec![];
     }
@@ -64,7 +70,7 @@ mod tests {
     #[test]
     fn a_square_pocket_leaves_the_corners() {
         let r = rect(40.0, 30.0);
-        let l = leftover(&r, 3.0);
+        let l = leftover(&r, 3.0, &[]);
         // four corners, each (1 - pi/4) r^2 of material
         let want = 4.0 * (1.0 - std::f64::consts::FRAC_PI_4) * 9.0;
         let got = area_mm2(&l);
@@ -74,20 +80,20 @@ mod tests {
 
     #[test]
     fn a_cutter_as_small_as_the_pocket_features_leaves_almost_nothing() {
-        assert!(area_mm2(&leftover(&rect(40.0, 30.0), 0.1)) < 0.01);
+        assert!(area_mm2(&leftover(&rect(40.0, 30.0), 0.1, &[])) < 0.01);
     }
 
     #[test]
     fn a_slot_narrower_than_the_cutter_is_all_left() {
         let r = rect(40.0, 4.0);
-        let l = leftover(&r, 3.0);
+        let l = leftover(&r, 3.0, &[]);
         assert!((area_mm2(&l) - 160.0).abs() < 1.0, "{}", area_mm2(&l));
     }
 
     #[test]
     fn the_cleanup_region_stays_inside_the_pocket_and_covers_the_corners() {
         let r = rect(40.0, 30.0);
-        let c = cleanup_region(&r, 3.0, 1.0);
+        let c = cleanup_region(&r, 3.0, 1.0, &[]);
         assert!(!c.is_empty());
         let a = area_mm2(&c);
         assert!(a < area_mm2(&r) / 4.0, "{a}");
@@ -95,7 +101,7 @@ mod tests {
         let out = clip::boolean(BoolKind::Difference, &c, &r);
         assert!(area_mm2(&out) < 1e-6);
         // it holds every corner leftover
-        let l = leftover(&r, 3.0);
+        let l = leftover(&r, 3.0, &[]);
         let miss = clip::boolean(BoolKind::Difference, &l, &c);
         assert!(area_mm2(&miss) < 0.01, "{}", area_mm2(&miss));
     }
@@ -199,6 +205,65 @@ mod tests {
             minx < 22.0 && maxx > 78.0 && miny < 22.0 && maxy > 58.0,
             "{minx} {maxx} {miny} {maxy}"
         );
+    }
+
+    /// The corner reliefs of the big tool open the square corners, so the cleanup tool has nothing to do there.
+    #[test]
+    fn corners_the_reliefs_open_get_no_cleanup() {
+        use crate::{generate, Units};
+        for style in ["dogbone", "tbone"] {
+            for leave in [None, Some(0.3)] {
+                let mut d = pocket_project(true);
+                (d.ops[0].p.corners, d.ops[0].p.w_leave) = (Some(style.into()), leave);
+                let o = generate(&d, Units::Metric).unwrap();
+                assert!(
+                    !o.moves.iter().any(|m| m.role == ToolRole::Second),
+                    "{style} {leave:?}"
+                );
+                assert!(
+                    o.notes.iter().any(|n| n.contains("nothing is left")),
+                    "{style} {leave:?}: {:?}",
+                    o.notes
+                );
+            }
+        }
+    }
+
+    /// A corner too sharp for a relief, and a neck the big tool does not enter, still get the cleanup; the relieved corners do not.
+    #[test]
+    fn what_the_reliefs_do_not_open_still_gets_the_cleanup() {
+        use crate::{generate, Units};
+        // a rectangle with a 4 mm wide slot out of its right side
+        let slot = [
+            [20.0, 20.0],
+            [60.0, 20.0],
+            [60.0, 38.0],
+            [80.0, 38.0],
+            [80.0, 42.0],
+            [60.0, 42.0],
+            [60.0, 60.0],
+            [20.0, 60.0],
+        ];
+        // a right triangle with a corner of 27 degrees at the right
+        let wedge = [[20.0, 20.0], [80.0, 20.0], [20.0, 50.0]];
+        for (pts, from_x) in [(&slot[..], 54.0), (&wedge[..], 50.0)] {
+            let mut d = pocket_project(true);
+            d.ops[0].p.corners = Some("dogbone".into());
+            d.loops =
+                vec![
+                    crate::shapes::new_poly(pts, true, crate::ids::OperationId::from_wire(1))
+                        .unwrap(),
+                ];
+            let o = generate(&d, Units::Metric).unwrap();
+            let xs: Vec<f64> = o
+                .moves
+                .iter()
+                .filter(|m| m.role == ToolRole::Second && m.cut)
+                .map(|m| m.to[0])
+                .collect();
+            assert!(!xs.is_empty(), "{:?}", o.notes);
+            assert!(xs.iter().all(|x| *x > from_x), "{xs:?}");
+        }
     }
 
     #[test]

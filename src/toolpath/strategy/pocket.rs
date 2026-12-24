@@ -1,5 +1,5 @@
 //! Pocket operation: ring clearing, finishing pass and rest machining with a smaller flat cutter.
-use super::super::dressup::corner_slow;
+use super::super::dressup::{corner_relief, corner_slow};
 use super::super::geom::{narrowest_width, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{mk_jobs_cancel, no_toolpath_reason, Job, OpCtx, PlanTool};
@@ -59,13 +59,16 @@ pub(super) enum PocketPrep {
     Ready(Box<PocketReady>),
 }
 
-/// Prepares the rest-machining cleanup pass for a pocket, pushing any skip notes into `notes`.
+/// Prepares the rest-machining cleanup pass for a pocket, pushing any skip notes into `notes`. `opened`: what the main tool clears in
+/// its corner reliefs.
+#[allow(clippy::too_many_arguments)]
 fn prepare_rest(
     input: &PrepInput,
     op: &ResolvedOp,
     rest: &RestTool,
     main: &OpCtx,
     region: &[Path],
+    opened: &[Path],
     notes: &mut Vec<Note>,
     cancel: &Cancel,
 ) -> Result<Option<RestPlan>, GenError> {
@@ -134,7 +137,7 @@ fn prepare_rest(
     if cancel.is_cancelled() {
         return Err(GenError::Cancelled);
     }
-    let area = crate::rest::cleanup_region(region, tool.dia / 2.0, rt.dia / 2.0);
+    let area = crate::rest::cleanup_region(region, tool.dia / 2.0, rt.dia / 2.0, opened);
     if area.is_empty() {
         notes.push(
             Note::of_op(
@@ -218,6 +221,22 @@ fn prepare_rest(
         jobs,
         zs,
     }))
+}
+
+/// What the main tool clears in the corner reliefs of `jobs`: those of the contours that cut the walls to size.
+fn opened_corners<'a>(
+    ctx: &OpCtx,
+    region: &[Path],
+    jobs: impl Iterator<Item = &'a Job>,
+) -> Vec<Path> {
+    let Some(style) = ctx.corners else {
+        return vec![];
+    };
+    let walls: Vec<&Path> = jobs
+        .filter(|j| j.closed && j.relief.as_ref().is_some_and(|r| r.leave <= 0.0))
+        .map(|j| &j.p)
+        .collect();
+    corner_relief::cleared(&walls, region, ctx.dia / 2.0, style)
 }
 
 fn emit_rest(
@@ -373,6 +392,7 @@ impl TypedStrategy for Pocket {
                     rest,
                     &setup.ctx,
                     &setup.region,
+                    &[],
                     &mut notes,
                     cancel,
                 )? {
@@ -411,12 +431,14 @@ impl TypedStrategy for Pocket {
                 if cancel.is_cancelled() {
                     return Err(GenError::Cancelled);
                 }
+                let opened = opened_corners(&setup.ctx, &setup.region, jobs.iter().chain(&fin));
                 prepare_rest(
                     input,
                     op,
                     rest,
                     &setup.ctx,
                     &setup.region,
+                    &opened,
                     &mut notes,
                     cancel,
                 )?

@@ -451,6 +451,30 @@ fn to_size(
     out
 }
 
+/// What a cutter clears in the reliefs of the contours `walls`, which cut `region` (inside it) to size at the cutter's radius `r`.
+pub(in crate::toolpath) fn cleared(
+    walls: &[&Path],
+    region: &[Path],
+    r: f64,
+    style: CornerRelief,
+) -> Vec<Path> {
+    let corners = find_design_corners(region, true);
+    let lines: Vec<Path> = (walls.iter())
+        .flat_map(|p| {
+            let pts = path_f(p, false, true);
+            let cut = to_size(&pts, &corners, r, style).into_iter();
+            cut.map(|(i, _, end)| {
+                [pts[i], end]
+                    .iter()
+                    .map(|q| q.map(|v| (v * S).round() as i64))
+                    .collect()
+            })
+            .collect::<Vec<Path>>()
+        })
+        .collect();
+    clip::stroke(&lines, r * S, S * 0.01)
+}
+
 /// Matches `corners` to the vertices of a closed toolpath `pts` (where `pts.last() == pts.first()`), returning a parallel table: after
 /// arriving at `pts[i]` (`i >= 1`), go each way in `out[i]` out and back, as `MoveKind::Relief` moves.
 pub(in crate::toolpath) fn match_reliefs(

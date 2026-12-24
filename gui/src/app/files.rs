@@ -81,8 +81,9 @@ impl App {
     /// Run an action, asking first if there are unsaved changes.
     pub fn request(&mut self, a: Action) {
         // opening, starting anew or quitting closes the Part editor first, keeping its changes
-        self.finish_part_edit();
-        if self.doc.dirty() {
+        // edits the project refuses stay open: only the answer Discard gives them up
+        let closed = self.finish_part_edit();
+        if !closed || self.doc.dirty() {
             self.ui.pending = Some(a);
         } else {
             self.perform(a);
@@ -286,7 +287,9 @@ impl App {
     }
 
     pub fn save_as_dialog(&mut self) {
-        self.finish_part_edit();
+        if !self.finish_part_edit() {
+            return;
+        }
         let name = self.file_stem("project");
         let dir = if self.doc.path().is_empty() {
             crate::prefs::existing_dir(&self.ui.prefs.dir_project)
@@ -309,7 +312,9 @@ impl App {
     /// Save to the current path, asking for one if the project has none yet.
     pub fn save(&mut self) {
         // the file holds the whole project: an open Part editor is closed (and its changes kept) first
-        self.finish_part_edit();
+        if !self.finish_part_edit() {
+            return;
+        }
         if !save_in_place(self.doc.path()) {
             self.save_as_dialog();
         } else {
@@ -319,26 +324,29 @@ impl App {
     }
 
     /// What an exported drawing is made from. The whole drawing closes an open Part editor (and keeps its changes) first, as Save
-    /// does; a selection is of the drawing on screen, so in the editor it is the selected shapes of the Part.
+    /// does, and is nothing when the editor stays open; a selection is of the drawing on screen, so in the editor it is the selected shapes
+    /// of the Part.
     pub(super) fn drawing_to_export(
         &mut self,
         selection_only: bool,
-    ) -> (
+    ) -> Option<(
         std::sync::Arc<ProjectData>,
         Option<patiocnc_core::selection::Selection>,
-    ) {
-        if !selection_only {
-            self.finish_part_edit();
+    )> {
+        if !selection_only && !self.finish_part_edit() {
+            return None;
         }
         let selection = selection_only.then(|| self.doc.selection().clone());
-        (self.doc.edit_snapshot(), selection)
+        Some((self.doc.edit_snapshot(), selection))
     }
 
     pub fn export_drawing_dialog(&mut self, format: Format, selection_only: bool) {
         if self.ui.dlg.is_some() {
             return;
         }
-        let (project, selection) = self.drawing_to_export(selection_only);
+        let Some((project, selection)) = self.drawing_to_export(selection_only) else {
+            return;
+        };
         let ext = format.extension();
         let filter = match format {
             Format::Svg => tr("SVG drawing"),
@@ -671,7 +679,9 @@ impl App {
 
     pub fn export_gcode_dialog(&mut self) {
         // the program is the whole project's: an open Part editor is closed (and its changes kept) first, as Save does
-        self.finish_part_edit();
+        if !self.finish_part_edit() {
+            return;
+        }
         if let Some(why) = patiocnc_core::why::relief_out_of_date(self.doc.data()) {
             self.say(crate::app::Level::Warning, tr(why).into());
             return;
@@ -704,7 +714,9 @@ impl App {
             return;
         }
         // the sheet is of the whole project: an open Part editor is closed (and its changes kept) first
-        self.finish_part_edit();
+        if !self.finish_part_edit() {
+            return;
+        }
         // If Design is waiting for idle time, start the toolpath now.
         if self.gen_deferred() {
             self.start_generation();
@@ -813,6 +825,10 @@ impl App {
     }
 
     pub(crate) fn write_project(&mut self, path: &str) -> bool {
+        // the file dialog can be answered with a Part opened since
+        if !self.finish_part_edit() {
+            return false;
+        }
         // a value still being typed or dragged is written too: it becomes its undo step first
         self.doc.end_continuous();
         // the name follows the file name, and the file carries only the tools its operations reference (core's save adapter)

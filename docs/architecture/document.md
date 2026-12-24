@@ -39,6 +39,16 @@
 - **Groups inside groups** (`nesting`): `Defs::levels` is the one walk through an instance and the groups nested in it, with the
   placements composed; cutting, display, picking, boxes and Break into shapes use it. `nesting::check` bounds depth and size and
   refuses circles; the loader, every typed edit and generation ask it. A project without nested groups has no such limit.
+- **The Part editor** works on a project of its own (`parts::edit_session`). *Done* (`commands::parts::commit_session`) writes back
+  everything the session changed, as one step: the Part, the groups made in it (they become groups inside the Part), and the rest of
+  the project, field by field (`parts::session::carry_over` names every field, so a new one does not compile until it is decided on).
+  A Part cannot hold a live array: its copies become shapes and groups, with a note. What the project refuses changes nothing and
+  leaves the editor open with the edits, and says why; what was to follow (Save, an export, leaving Design) does not happen.
+- **Make Part on originals of a live array** (`parts::make_part`): the instance is an original in their place when what is cut stays
+  exactly the same; else, or when the selection is not all of one array, the array is flattened first and its copies stay as loose
+  shapes, with a note (`parts::live` decides, for Break into shapes too).
+- **Break into shapes of a live array's original** (`parts::breaking::break_all`): the loose shapes are the array's originals when what
+  is cut stays exactly the same; else the array is flattened and its copies are broken up too, with a note.
 - **The cutting order** is the default (loose shapes, their array copies, instances, their copies) unless `cut_order` names grouped
   shapes among the loose ones (`cut_order` module). A shape in a linked copy has no name of its own there, so an order that would
   need one is refused, and `arrays::flatten` then makes the copies groups of their own.
@@ -71,7 +81,7 @@
   (`linked::scope`). A Part that is only moved has its results made where they are on the stock, so they round as on the drawing. Where
   a definition is placed more than once, its first cut copy counts for that. When another copy counts from then on (delete, Skip
   cutting, turn), the results stay as they are, up to 1/100 mm from what the settings make there (`linked::kept`); one that is
-  further away loses its link and is named in the follow note. The
+  further away, or that cannot be made there at all, loses its link and is named in the follow note. The
   exception to rigid placement is a plug on a blank of its own: it stays on the blank wherever its Part goes, so moving that Part
   writes its definition, and the Part can be cut in one place only. A linked pocket whose plug is cut has
   exactly one plug, which fits it: `check_cutting` refuses anything else, on the drawing too (a project with one opens and keeps its data, but

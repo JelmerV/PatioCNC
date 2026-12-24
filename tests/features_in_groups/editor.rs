@@ -43,8 +43,8 @@ fn document(d: ProjectData) -> Document {
 }
 
 /// A Part with a tile fill whose settings are not those of its outlines any more. A tab on one of them keeps it as it is, so that it is
-/// not cut. The Part's tabs are for its operation, which places its own (`tabs`: whether it does).
-fn held(tabs: bool) -> Document {
+/// not cut. `tabs` is whether the operation places tabs now, and `by_hand` whether it has a list of its own or spaces them itself.
+fn held(tabs: bool, by_hand: bool) -> Document {
     let mut d = drawing();
     let fill = TileFill {
         boundary: id(3),
@@ -74,17 +74,17 @@ fn held(tabs: bool) -> Document {
     let [x, y] = [result.pts[0], result.pts[1]].map(|v| v as f64 / shapes::S);
     let s = result.id;
     part.tabs.push(PartTabPt { op, s, x, y });
-    (d.ops[0].p.tabs, d.ops[0].p.tab_pts) = (tabs, Some(vec![]));
+    (d.ops[0].p.tabs, d.ops[0].p.tab_pts) = (tabs, by_hand.then(Vec::new));
     let doc = document(d);
     assert!(check_cutting(doc.data()).is_err());
     doc
 }
 
-/// Break into shapes keeps the tab when its operation places tabs, and else takes it away. What it held is not drawn again for that.
+/// Break into shapes takes the tab away when its operation spaces its tabs itself. What it held is not drawn again for that.
 #[test]
 fn a_feature_held_by_a_tab_keeps_its_outlines_when_its_part_is_broken_into_shapes() {
-    for tabs in [false, true] {
-        let mut doc = held(tabs);
+    for (tabs, by_hand) in [(false, false), (false, true), (true, true)] {
+        let mut doc = held(tabs, by_hand);
         let pts = |d: &ProjectData| -> Vec<Vec<i64>> {
             let mut all: Vec<_> = sequence(d).into_iter().map(|l| l.pts).collect();
             all.sort();
@@ -98,15 +98,17 @@ fn a_feature_held_by_a_tab_keeps_its_outlines_when_its_part_is_broken_into_shape
         // it is plain shapes now, by name, or still held
         let note = doc.take_follow_note();
         let named = note.is_some_and(|n| n.contains("Tile Fill"));
-        assert_eq!((named, check_cutting(doc.data()).is_ok()), (!tabs, !tabs));
+        assert_eq!(
+            (named, check_cutting(doc.data()).is_ok()),
+            (!by_hand, !by_hand)
+        );
     }
 }
 
 /// The Part editor draws a feature that is refused in the Part, when what held it is not there. Another edit does not bring that back.
 #[test]
 fn an_edit_beside_a_held_feature_leaves_its_outlines() {
-    let mut doc = held(false);
-    scripted::run(&mut doc, None, |d| d.ops[0].p.tab_pts = None).unwrap();
+    let mut doc = held(false, false);
     let tiles = |d: &ProjectData| -> Vec<Vec<i64>> {
         let all = d.parts[0].loops.iter().filter(|l| l.grp.is_some());
         all.map(|l| l.pts.clone()).collect()

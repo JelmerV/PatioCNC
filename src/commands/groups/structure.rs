@@ -289,7 +289,7 @@ fn opened(
         .chain(instances(&own, Some(from)).iter().map(|i| i.id))
         .collect();
     for held in &all {
-        was.entry(*held).or_insert(Origin::of(*held)).out_of = Some(id);
+        was.entry(*held).or_insert(Origin::of(*held)).out_of = vec![id];
     }
     Some((own, all, Some(from)))
 }
@@ -447,8 +447,8 @@ fn brought(
         let rank = ranks(before);
         if let Some(p) = w.parts.iter_mut().find(|p| p.id == to) {
             let of = |id: &ObjectId| {
-                let o = was.get(id).copied().unwrap_or(Origin::of(*id));
-                let own = rank.get(&(o.id, o.out_of));
+                let o = was.get(id).cloned().unwrap_or(Origin::of(*id));
+                let own = rank.get(&(o.id, o.out_of.first().copied()));
                 own.or_else(|| rank.get(&(o.id, None))).copied()
             };
             p.loops.sort_by_key(|l| of(&l.id));

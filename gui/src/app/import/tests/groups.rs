@@ -137,3 +137,22 @@ fn an_import_in_the_part_editor_is_a_group_there_and_after_done() {
     a.do_undo();
     assert!(a.doc.data().parts == before.parts);
 }
+
+#[test]
+fn join_paths_works_on_a_fresh_import() {
+    let mut a = App::new(None);
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60">
+<path fill="none" stroke="#000" d="M10 40 C 20 20 40 35 50 10"/>
+<path fill="none" stroke="#000" d="M90 40 C 80 20 60 35 50 10"/></svg>"##;
+    assert!(a.dispatch_import(&temp_file("halves.svg", svg)));
+    let (g, p) = made(&a);
+    assert_eq!(p.loops.len(), 2);
+    let why = crate::app::actions::action(ActionId::Join).why;
+    assert_eq!(why(&a), None);
+    a.run_action(&eframe::egui::Context::default(), ActionId::Join);
+    let (now, p) = made(&a);
+    assert_eq!((now, p.loops.len()), (g, 1));
+    assert!(p.loops[0].is_native());
+    let said = a.ui.error.clone().unwrap_or_default();
+    assert!(said.starts_with("Joined 1 piece"), "{said}");
+}

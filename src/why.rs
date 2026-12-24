@@ -349,6 +349,15 @@ pub fn join(d: &ProjectData, sel: &Selection, tol: f64) -> Reason {
         })
 }
 
+/// [`join`] with the shapes of groups included.
+pub fn join_in(ctx: &crate::tools::ToolContext, tol: f64) -> Reason {
+    match ctx.lifted() {
+        None => join(ctx.data, ctx.selection, tol),
+        Some(Err(why)) => Some(why),
+        Some(Ok(l)) => join(&l.data, &l.selection, tol),
+    }
+}
+
 /// Fillet and chamfer: an outline with corners.
 pub fn corners(d: &ProjectData, sel: &Selection, has_corners: bool) -> Reason {
     selection(d, sel).or_else(|| {

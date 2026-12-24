@@ -1,6 +1,7 @@
 //! Random drawings with random groups in them, and random tools: each does what it does on the same shapes loose.
 //! `GROUPED_TOOL_SEEDS` sets how many are tried.
 use super::*;
+use patiocnc_core::commands::join::join_paths;
 
 /// A drawing of rectangles, circles, triangles and curves, with start points, tabs and layers.
 fn drawing(rng: &mut Rng, seed: u64) -> ProjectData {
@@ -22,6 +23,16 @@ fn drawing(rng: &mut Rng, seed: u64) -> ProjectData {
         let c = patiocnc_core::curve::Contour::circle_of([b[0] + 9.0, b[1] + 9.0], 8.0);
         d.loops[4].set_native(c.unwrap(), None).unwrap();
         d.loops[4].start = None;
+    }
+    // lines whose ends meet, for Join paths
+    let op = d.ops[0].id;
+    for (a, b) in [
+        ([300.0, 300.0], [320.0, 310.0]),
+        ([340.0, 300.0], [320.0, 310.0]),
+        ([340.0, 300.0], [350.0, 330.0]),
+    ] {
+        d.loops
+            .push(shapes::new_poly(&[a, b], false, Some(op)).unwrap());
     }
     if rng.below(2) == 0 {
         // by layer
@@ -86,8 +97,16 @@ fn pick(rng: &mut Rng, d: &ProjectData) -> (Selection, Selection) {
     (sel, held)
 }
 
-fn run(doc: &mut Document, sel: Selection, t: &(&'static dyn ShapeTool, Values)) -> Option<String> {
+fn run(
+    doc: &mut Document,
+    sel: Selection,
+    t: Option<&(&'static dyn ShapeTool, Values)>,
+) -> Option<String> {
     doc.set_selection(sel);
+    let Some(t) = t else {
+        // (it says which groups are empty, and a drawing without groups has none)
+        return join_paths(doc).err().map(|why| format!("{why:?}"));
+    };
     match t.0.available(&ToolContext::of(doc)) {
         Err(why) => Some(format!("{why:?}")),
         Ok(()) => {
@@ -117,7 +136,7 @@ fn seeds(quick: u64) -> u64 {
 
 #[test]
 fn tools_do_the_same_on_grouped_shapes_as_on_loose_ones() {
-    let (mut worked, mut in_order) = (0, 0);
+    let (mut worked, mut in_order, mut joined) = (0, 0, 0);
     for seed in 0..seeds(40) {
         let mut rng = Rng(seed.wrapping_mul(6151) + 3);
         let mut start = drawing(&mut rng, seed);
@@ -135,8 +154,9 @@ fn tools_do_the_same_on_grouped_shapes_as_on_loose_ones() {
         // a tab that a tool moves off the outline is where it was asked for on the drawing, but on the outline in a group
         for step in 0..if exact { 4 } else { 1 } {
             let t = tool(&mut rng, false);
+            let join = rng.below(5) == 0;
             let (mut sel, mut held) = pick(&mut rng, grouped.data());
-            if t.0.descriptor().id == clean::ID && (sel.is_empty() || rng.below(2) == 0) {
+            if !join && t.0.descriptor().id == clean::ID && (sel.is_empty() || rng.below(2) == 0) {
                 // the whole drawing
                 sel.clear();
                 held = flat(grouped.data()).1.into_iter().collect();
@@ -148,9 +168,17 @@ fn tools_do_the_same_on_grouped_shapes_as_on_loose_ones() {
                 .map(|(id, _)| id)
                 .collect();
             let before = grouped.data().clone();
-            let at = format!("{seed}.{step} {} {sel:?}", t.0.descriptor().title);
-            let (a, b) = (run(&mut loose, there, &t), run(&mut grouped, sel, &t));
+            let title = if join {
+                "Join paths"
+            } else {
+                t.0.descriptor().title
+            };
+            let at = format!("{seed}.{step} {title} {sel:?}");
+            let t = (!join).then_some(t);
+            let a = run(&mut loose, there, t.as_ref());
+            let b = run(&mut grouped, sel, t.as_ref());
             assert_eq!(a, b, "{at}");
+            joined += usize::from(join && a.is_none());
             let (x, y) = (outlines(loose.data()), outlines(grouped.data()));
             if x == y {
                 same_program(loose.data(), grouped.data(), exact, &at);
@@ -171,7 +199,7 @@ fn tools_do_the_same_on_grouped_shapes_as_on_loose_ones() {
                     a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.1)
                 };
                 let twice = |l: &LoopData| y.iter().filter(|o| near(o, l)).count() > 1;
-                let cleaned = t.0.descriptor().id == clean::ID;
+                let cleaned = title == clean::DESCRIPTOR.title;
                 assert!(
                     own.is_empty() && more.iter().all(|l| cleaned && twice(l)),
                     "{at}: {own:?} {more:?}"
@@ -190,7 +218,10 @@ fn tools_do_the_same_on_grouped_shapes_as_on_loose_ones() {
             assert!(untouched(&before) == untouched(grouped.data()), "{at}");
         }
     }
-    assert!(worked > 30 && in_order > 30, "{worked} {in_order}");
+    assert!(
+        worked > 30 && in_order > 30 && joined > 2,
+        "{worked} {in_order} {joined}"
+    );
 }
 
 /// The shapes by where they lie, to a hundredth: one that differs in the last digit is at the same place in both.
@@ -306,7 +337,8 @@ fn tools_do_the_same_in_turned_and_mirrored_groups_to_a_thousandth() {
             .collect();
         let before = grouped.data().clone();
         let at = format!("{seed} {} {sel:?}", t.0.descriptor().title);
-        let (a, b) = (run(&mut loose, there, &t), run(&mut grouped, sel, &t));
+        let a = run(&mut loose, there, Some(&t));
+        let b = run(&mut grouped, sel, Some(&t));
         assert_eq!(a, b, "{at}");
         worked += usize::from(!same(&before, grouped.data()));
         let (mut x, mut y) = (outlines(loose.data()), outlines(grouped.data()));

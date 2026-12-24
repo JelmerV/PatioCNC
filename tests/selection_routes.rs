@@ -539,10 +539,10 @@ fn the_group_commands_refuse_what_they_would_leave_behind() {
     }
 }
 
-/// Join paths joins loose open paths only: with a group or a shape of one in the selection it changes nothing and says why. A joined path
-/// is cut where its first one was, and what was grouped between the two keeps its place.
+/// Join paths joins loose paths with a group or a shape of one in the selection too, and leaves the group as it is. A joined path is cut
+/// where its first one was, and what was grouped between the two keeps its place. A group with a linked copy is refused.
 #[test]
-fn join_paths_changes_no_group_and_moves_none() {
+fn join_paths_joins_beside_a_group_and_moves_none() {
     let line = |x: f64| shapes::new_poly(&[[x, 0.0], [x + 10.0, 5.0]], false, None).unwrap();
     let mut d = shapes::blank_project().data;
     d.loops = vec![line(0.0), line(50.0), line(100.0), line(50.0), line(200.0)];
@@ -558,14 +558,21 @@ fn join_paths_changes_no_group_and_moves_none() {
         e.loops.iter().map(|l| l.pts[0] / 1000).collect()
     };
     assert_eq!(at(&doc), [0, 50, 100, 60, 200]);
+    let before = doc.data().clone();
+    for sel in [vec![], vec![top], vec![id[2]]] {
+        doc.set_selection(sel.into_iter().chain([id[1], id[3]]).collect());
+        commands::join::join_paths(&mut doc).unwrap();
+        assert_eq!(at(&doc), [0, 50, 100, 200]);
+        assert_eq!(doc.data().parts, before.parts);
+        doc.undo(patiocnc_core::history::Scope::All).unwrap();
+        assert_eq!(*doc.data(), before);
+    }
+    groups::duplicate_linked(&mut doc, &[top].into(), [0.0, 90.0]).unwrap();
+    let before = doc.data().clone();
     for other in [top, id[2]] {
-        let before = doc.data().clone();
         doc.set_selection([id[1], id[3], other].into());
         let r = commands::join::join_paths(&mut doc);
         assert!(matches!(r, Err(commands::join::JoinError::Refused(_))));
         assert_eq!(*doc.data(), before);
     }
-    doc.set_selection([id[1], id[3]].into());
-    commands::join::join_paths(&mut doc).unwrap();
-    assert_eq!(at(&doc), [0, 50, 100, 200]);
 }

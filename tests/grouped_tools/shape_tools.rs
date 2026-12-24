@@ -542,3 +542,115 @@ fn a_text_along_a_shape_of_a_group_goes_in_and_follows_it() {
     doc.undo(Scope::All).unwrap();
     assert!(same(&before, doc.data()));
 }
+
+/// The drawing of the next tests: two halves of a curve that meet, a circle and a line between and behind them.
+const CURVES: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60">
+<path fill="none" stroke="#000" d="M10 40 C 20 20 40 35 50 10"/>
+<circle fill="none" stroke="#000" cx="20" cy="50" r="5"/>
+<path fill="none" stroke="#000" d="M90 40 C 80 20 60 35 50 10"/>
+<path fill="none" stroke="#000" d="M70 50 L 95 55"/></svg>"##;
+
+#[test]
+fn join_paths_joins_the_curves_of_a_fresh_import_in_its_group() {
+    use patiocnc_core::commands::join::join_paths;
+    use patiocnc_core::imports::{decode_with, drawing, Options, FORMATS};
+    let bytes = CURVES.as_bytes().to_vec();
+    let imp = decode_with(FORMATS, "a.svg", bytes, &Options { keep_curves: true });
+    let imp = drawing(imp.unwrap()).unwrap();
+    let mut doc = document(grid(OpKind::Online));
+    let g = one(&done(groups::import(
+        &mut doc,
+        imp,
+        "Curves",
+        [20.0, 200.0],
+    )));
+    let op = doc.data().ops[0].id;
+    scripted::run(&mut doc, None, |d| {
+        let shapes = d.parts.iter_mut().flat_map(|p| &mut p.loops);
+        shapes.for_each(|l| l.ops = vec![op]);
+    })
+    .unwrap();
+    let start = doc.data().clone();
+    let was = part(&start, g).loops.clone();
+    assert_eq!(was.len(), 4);
+    assert!(was[0].is_native() && was[2].is_native());
+    assert!(was.iter().all(|l| l.ops == [op]), "{was:?}");
+    // the same shapes loose
+    let mut loose = document(start.clone());
+    done(groups::ungroup(&mut loose, &[g].into()));
+
+    select(&mut doc, &[g]);
+    let steps = doc.history().undo_len();
+    let said = join_paths(&mut doc).unwrap().value;
+    assert_eq!(said.as_deref(), Some("Joined 1 piece."));
+    assert_eq!(doc.history().undo_len(), steps + 1);
+    assert_eq!(*doc.selection(), [g].into());
+    let now = &part(doc.data(), g).loops;
+    assert_eq!(now.len(), 3);
+    assert_eq!(
+        (now[0].id, now[0].native().unwrap().contour().segs.len()),
+        (was[0].id, 2)
+    );
+    // within the grid of the file as read; the loose ones below give the same curve
+    assert!(now[0].native().unwrap().error_bound() < Some(0.001) && now[0].ops == [op]);
+    assert_eq!(now[1..], [was[1].clone(), was[3].clone()]);
+    assert_eq!(doc.data().loops, start.loops);
+    assert!(
+        doc.take_follow_note().is_none(),
+        "nothing became a polyline"
+    );
+    let every: Vec<ObjectId> = was.iter().map(|l| l.id).collect();
+    select(&mut loose, &every);
+    join_paths(&mut loose).unwrap();
+    assert_eq!(
+        differs(&sequence(doc.data()), &sequence(loose.data())),
+        None
+    );
+    assert!(programs(doc.data()) == programs(loose.data()));
+    doc.undo(Scope::All).unwrap();
+    assert!(same(doc.data(), &start));
+
+    // one of the two selected: nothing to join it to
+    select(&mut doc, &[was[0].id]);
+    assert!(join_paths(&mut doc).is_err());
+    // with a linked copy it is refused with the reason
+    link(&mut doc, g);
+    select(&mut doc, &[g]);
+    let before = doc.data().clone();
+    let why = patiocnc_core::why::join_in(&ToolContext::of(&doc), 0.05).unwrap();
+    assert!(why.contains("linked copies"), "{why}");
+    assert!(join_paths(&mut doc).is_err() && same(doc.data(), &before));
+}
+
+#[test]
+fn join_paths_across_groups_goes_into_the_group_around_them() {
+    use patiocnc_core::commands::join::join_paths;
+    let d = drawing(vec![
+        line([0.0, 0.0], [40.0, 0.0], 1),
+        line([40.0, 0.0], [40.0, 30.0], 2),
+        line([90.0, 0.0], [99.0, 9.0], 3),
+        line([90.0, 20.0], [99.0, 29.0], 4),
+        line([90.0, 40.0], [99.0, 49.0], 5),
+    ]);
+    let mut doc = document(d);
+    let a = group(&mut doc, &[n(1), n(3)]);
+    let b = group(&mut doc, &[n(2), n(4)]);
+    let outer = group(&mut doc, &[a, b, n(5)]);
+    select(&mut doc, &[n(1), n(2)]);
+    join_paths(&mut doc).unwrap().value.unwrap();
+    let d = doc.data();
+    assert_eq!(part(d, outer).loops.len(), 2);
+    assert_eq!((part(d, a).loops.len(), part(d, b).loops.len()), (1, 1));
+    // a group that is not cut around one of them: said, and nothing changes
+    doc.undo(Scope::All).unwrap();
+    scripted::run(&mut doc, None, |d| {
+        let all = d.parts.iter_mut().flat_map(|p| &mut p.children);
+        all.filter(|i| i.id == a).for_each(|i| i.skip = true);
+    })
+    .unwrap();
+    select(&mut doc, &[n(1), n(2)]);
+    let before = doc.data().clone();
+    let o = join_paths(&mut doc).unwrap();
+    assert!(!o.changed.any() && same(doc.data(), &before));
+    assert!(o.value.unwrap().contains("not to be cut"));
+}

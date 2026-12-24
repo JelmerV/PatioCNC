@@ -8,8 +8,9 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **Click a toolpath to select its operation** in the Operations step, as a click on its row in the list does.
 - **Windows can be moved by their header again**, such as *Offset* and *Tile Fill*.
 - **Zooming in stops at the stock.** The view no longer goes through the material into a black screen, also when you orbit close to it.
-- **Pocket with a *Corners* tool and corner relief:** the small tool no longer goes round corners that the dogbones or T-bones have
-  already opened.
+- **Pocket with a *Corners* tool and corner relief:** the Corners tool now cuts the dogbones or T-bones, sized to its own diameter,
+  and the main tool only clears the pocket. Before, the main tool cut them and the small tool then went round corners that were
+  already open.
 
 ## 0.9.1
 

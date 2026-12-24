@@ -156,6 +156,11 @@ pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<usize> {
         .rposition(|c| w[0] >= c.x && w[0] <= c.x + c.w && w[1] >= c.y && w[1] <= c.y + c.h)
 }
 
+/// Whether the drawing shows the toolpath, so that it can be clicked.
+pub(crate) fn toolpath_shown(app: &App) -> bool {
+    overlays::TOOLPATH.shown(app)
+}
+
 /// The name of the canvas tool of `m` (its `TOOLS` id), for the usage recorder's sampler.
 pub(crate) fn tool_name(m: Mode) -> &'static str {
     tools::of(m).id

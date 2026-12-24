@@ -852,16 +852,21 @@ fn dialog_header_inner(
             has_header: true,
         },
     );
-    // the header is the handle that moves the dialog
+    // the header is the handle that moves the dialog, where the dialog goes where it is put (`spot`): one that is anchored has no handle
     let key = ui.layer_id();
-    let grab = ui
-        .interact(
+    let moves = ui
+        .ctx()
+        .data(|d| d.get_temp::<egui::Vec2>(shown_key(key)).is_some());
+    let grab = moves.then(|| {
+        ui.interact(
             rect,
             ui.scope_id().with(("dialog_drag", title)),
             Sense::drag(),
         )
-        .on_hover_cursor(egui::CursorIcon::Grab);
-    if grab.dragged() {
+        .on_hover_cursor(egui::CursorIcon::Grab)
+    });
+    if let Some(grab) = grab.filter(|g| g.dragged()) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         // a drag moves the dialog from where it is shown, which can differ from where it was put if the window got too small for that
         let shown = ui
             .ctx()
@@ -979,6 +984,12 @@ pub fn scroll<R>(ui: &mut Ui, reserve: f32, add: impl FnOnce(&mut Ui) -> R) -> R
     .inner
 }
 
+/// The layer egui draws `egui::Window::new(title)` on. egui makes the id from the title's text, which is an `Option` (a title can be
+/// only an icon): the id of the bare title is another one, and what is kept under it is never found again.
+fn window_layer(title: &str) -> egui::LayerId {
+    egui::LayerId::new(egui::Order::Middle, egui::Id::unique(Some(title)))
+}
+
 /// How far the user has moved a dialog from its starting spot: only dragging its header changes it.
 fn dialog_key(layer: egui::LayerId) -> egui::Id {
     egui::Id::unique(("dialog_offset", layer))
@@ -1023,7 +1034,7 @@ pub fn tall_dialog<'a>(
     width: f32,
     default_h: f32,
 ) -> egui::Window<'a> {
-    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique(title));
+    let layer = window_layer(title);
     let frame = dialog_frame(ctx);
     // the frame around the content: margins, the border, and a point to spare for rounding
     let edge = f32::from(frame.inner_margin.top)
@@ -1062,7 +1073,7 @@ pub fn tall_dialog<'a>(
 /// Where a dialog goes: its starting spot plus however far the user has dragged it by the header. The dialog as a whole (its borders,
 /// not its anchor point) stays inside the window below the header, so it can go over the side panels and the 3D half.
 pub fn spot(ctx: &egui::Context, title: &str, base: Pos2) -> Pos2 {
-    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique(title));
+    let layer = window_layer(title);
     let off = ctx
         .data(|d| d.get_temp::<egui::Vec2>(dialog_key(layer)))
         .unwrap_or_default();

@@ -202,6 +202,7 @@ pub fn draw(
         .constrain_to(crate::csd::dialog_bounds(ctx))
         .title_bar(false)
         .collapsible(false)
+        .movable(false)
         .resizable(false)
         .current_pos(crate::csd::spot(ctx, "Tile Fill", anchor))
         .show(ctx, crate::csd::trapped(|ui| {
@@ -342,6 +343,7 @@ fn geometry_dialog(
         .constrain_to(crate::csd::dialog_bounds(ctx))
         .title_bar(false)
         .collapsible(false)
+        .movable(false)
         .resizable(false)
         .current_pos(crate::csd::spot(ctx, "Linked geometry", anchor))
         .show(

@@ -426,3 +426,24 @@ fn a_native_circle_is_a_circle() {
         ("Circle 3", "Circle (2 arcs)", RowKind::Circle)
     );
 }
+
+/// A locked text is unlocked by its row in the list, and one of its shapes alone leaves the others locked.
+#[test]
+fn the_lock_of_a_text_is_its_rows_own() {
+    let mut d = project();
+    make_text(&mut d, &[0, 1]);
+    d.groups[0].locked = true;
+    let ids: Vec<ObjectId> = d.loops[..2].iter().map(|l| l.id).collect();
+    let row = |d: &ProjectData| {
+        let all = rows(d);
+        let row = all.into_iter().find(|r| r.shapes.contains(&ids[0]));
+        row.map(|r| (r.locked, r.layer_locked))
+    };
+    assert_eq!(row(&d), Some((true, false)));
+    let mut one = d.clone();
+    assert!(set_locked(&mut one, &ids[..1], false));
+    assert!(!crate::locks::shape(&one, &one.loops[0]) && crate::locks::shape(&one, &one.loops[1]));
+    assert!(set_locked(&mut d, &ids, false));
+    assert!(d.loops[..2].iter().all(|l| !crate::locks::shape(&d, l)));
+    assert_eq!(row(&d), Some((false, false)));
+}

@@ -49,6 +49,16 @@ impl App {
         });
     }
 
+    /// A menu entry without an action that cannot run, for the reason `why`: greyed out, and it says so when it is clicked.
+    pub fn blocked_entry(&mut self, ui: &mut egui::Ui, text: &str, why: &str) {
+        let r = ui
+            .add_enabled(false, egui::Button::new(text))
+            .on_disabled_hover_text(why);
+        if tried(&r) {
+            self.blocked(why);
+        }
+    }
+
     /// `id` was tried and cannot run, for the reason `why`.
     pub(super) fn not_run(&mut self, id: ActionId, why: &str) {
         if tells(id) {

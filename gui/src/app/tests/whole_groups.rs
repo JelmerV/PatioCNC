@@ -238,7 +238,6 @@ fn copies_exports_and_deletes_of_a_shape_of_a_group_say_why_not() {
     let before = a.doc.data().clone();
     a.doc.set_selection(Selection::from([lone, inner]));
     for id in [
-        ActionId::Duplicate,
         ActionId::Array,
         ActionId::ExportSelectionSvg,
         ActionId::ExportSelectionDxf,
@@ -249,11 +248,15 @@ fn copies_exports_and_deletes_of_a_shape_of_a_group_say_why_not() {
             "{id:?}"
         );
     }
+    assert_eq!(
+        (action(ActionId::Duplicate).why)(&a).as_deref(),
+        why::groups::duplicate_independent(&before, a.doc.selection()),
+    );
     for delete in [App::request_delete, App::delete_selection] {
         a.ui.error = None;
         delete(&mut a);
         let note = a.ui.error.clone().expect("a note");
-        assert!(note.contains("deleted in the part editor"), "{note}");
+        assert!(note.contains("deleted in the group itself"), "{note}");
         assert_eq!(a.doc.data(), &before);
     }
     // with the group itself selected the shape goes with it

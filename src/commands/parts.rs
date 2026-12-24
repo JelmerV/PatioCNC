@@ -3,6 +3,7 @@
 
 use crate::ids::ObjectId;
 use crate::selection::Selection;
+use std::collections::HashSet;
 
 use super::{did_nothing, run, Outcome};
 use crate::document::edit::EditError;
@@ -147,6 +148,7 @@ pub fn commit_session(
 ) -> Result<Outcome<bool>, EditError> {
     let label = tr_f("Edit group {name}", &[("name", &name)]);
     let opened = parts::edit_session(doc.data(), instance);
+    let before: Vec<ObjectId> = doc.data().parts.iter().map(|p| p.id).collect();
     let mut stock = None;
     let out = run(doc, Some(&label), |d| {
         let done = parts::commit_session(d, instance, sub);
@@ -160,6 +162,16 @@ pub fn commit_session(
     }
     if out.value && !sub.arrays.is_empty() {
         doc.add_note(tr("A group cannot hold a live array: its copies are shapes and groups of their own now.").into());
+    }
+    let known = |id| (opened.iter().chain([sub])).any(|d| d.parts.iter().any(|p| p.id == id));
+    let was: HashSet<ObjectId> = before.into_iter().collect();
+    let own: Vec<&str> = (doc.data().parts.iter())
+        .filter(|p| !was.contains(&p.id) && !known(p.id))
+        .map(|p| p.name.as_str())
+        .collect();
+    if !own.is_empty() {
+        let note = tr_f("{names}: this copy is a group of its own now, no longer linked to the other copies. As a linked copy its shapes would be cut in another order.", &[("names", &own.join(", "))]);
+        doc.add_note(note);
     }
     let now = parts::edit_session(doc.data(), instance);
     let other = match (&opened, &now) {

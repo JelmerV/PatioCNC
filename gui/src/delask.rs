@@ -96,10 +96,11 @@ pub fn window(
                 for im in &placed {
                     ui.label(format!("• {}", im.text));
                     let why = tr("The other copies of this group would be taken out too: use Unlink on this one first.");
-                    let button = ui.add_enabled(!im.linked, egui::Button::new(tr("Detach from this operation")));
+                    let button = ui.add_enabled(!im.linked, egui::Button::new(tr("Detach from this operation")))
+                        .on_disabled_hover_text(why)
+                        .on_hover_text(tr("Keep the shapes, but take them out of this operation only; other operations keep them"));
                     if button.clicked() { detach = Some(im.op); }
                     if crate::app::blocked::tried(&button) { blocked = Some(why); }
-                    button.on_disabled_hover_text(why).on_hover_text(tr("Keep the shapes, but take them out of this operation only; other operations keep them"));
                     ui.end_row();
                 }
             });

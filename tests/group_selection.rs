@@ -404,7 +404,7 @@ fn hiding_or_locking_a_layer_holds_grouped_shapes_too() {
     let program = programs(doc.data());
     let six = [id(6)];
     let movable =
-        |doc: &Document, ids: &[ObjectId]| objects::layer_move_sources(doc.data(), ids).is_some();
+        |doc: &Document, ids: &[ObjectId]| objects::layer_move_sources(doc.data(), ids).is_ok();
     assert!(movable(&doc, &six) && movable(&doc, &[id(1), id(4), id(6)]));
     assert!(!movable(&doc, &[outer]), "a group has no layer of its own");
     assert!(!movable(&doc, &[id(999)]) && !movable(&doc, &[id(6), id(999)]));

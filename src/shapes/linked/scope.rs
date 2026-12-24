@@ -14,7 +14,7 @@ use crate::ids::ObjectId;
 use crate::model::{LoopData, Operation, PartDef, PartInstance, ProjectData, ShapeGroup};
 use crate::nesting::Defs;
 use crate::opkind::OpKind;
-use crate::parts::{canonical_rot, shape_world, to_local, to_world};
+use crate::parts::{canonical_rot, shape_local, shape_world, to_local, to_world};
 use crate::selection::Selection;
 use crate::shapes::tile_fill::Pattern;
 use crate::shapes::{bbox, blank_project, to_i, S};
@@ -60,6 +60,9 @@ pub(super) fn outlines(
     d: &ProjectData,
     frame: &Frame,
 ) -> Result<Vec<Vec<Path>>, &'static str> {
+    if matches!(frame, Frame::Drawing) {
+        return Ok(vec![f.contours(d)?]);
+    }
     let Some(place) = frame.moved() else {
         return Ok(vec![f.contours_at(d, frame)?]);
     };
@@ -95,6 +98,35 @@ pub(super) fn outlines(
     Ok(std::iter::once(there).chain(own).collect())
 }
 
+/// The outlines of the tile fill `f` on the group editor's drawing `d` of a group that `at` turns or mirrors: as the group itself makes
+/// them. Its tiles are laid out along the directions of the group, which the settings cannot say in those of the stock.
+pub(super) fn in_opened(
+    f: &Feature,
+    d: &ProjectData,
+    at: &PartInstance,
+) -> Result<Vec<Path>, &'static str> {
+    let sources: HashSet<ObjectId> = f.sources().collect();
+    let from: Vec<LoopData> = (d.loops.iter().filter(|l| sources.contains(&l.id)))
+        .cloned()
+        .collect();
+    let to: Vec<LoopData> = from.iter().map(|l| shape_local(at, l)).collect();
+    let mut own = [ShapeGroup {
+        id: 0,
+        name: String::new(),
+        locked: false,
+        text: None,
+        linked: Some(f.clone()),
+        generated: None,
+    }];
+    carry(&mut own, &[], at, false, &from, &to);
+    let own_drawing = ProjectData {
+        loops: to,
+        ..blank_project().data
+    };
+    let made = (own[0].linked.iter()).try_fold(vec![], |_, f| f.contours(&own_drawing))?;
+    Ok(made.into_iter().map(|p| raised(at, p)).collect())
+}
+
 /// A closed outline (1/1000 mm) on the stock brought into the coordinates of the group `inst` places, as `parts::shape_local` does.
 pub(super) fn lowered(inst: &PartInstance, path: Path) -> Path {
     let mut out: Path = (path.into_iter())
@@ -106,11 +138,15 @@ pub(super) fn lowered(inst: &PartInstance, path: Path) -> Path {
     out
 }
 
-/// A closed outline in the coordinates `inst` places, which does not mirror, on the stock.
+/// A closed outline in the coordinates `inst` places, on the stock.
 pub(super) fn raised(inst: &PartInstance, path: Path) -> Path {
-    (path.into_iter())
+    let mut out: Path = (path.into_iter())
         .map(|[x, y]| to_world(inst, [x as f64 / S, y as f64 / S]).map(to_i))
-        .collect()
+        .collect();
+    if inst.mirror && out.len() > 2 {
+        out.reverse();
+    }
+    out
 }
 
 /// How a definition is placed: see [`Frame::Group`]. `arr` is the live array of a drawing's instance it is cut through.

@@ -331,7 +331,7 @@ fn a_part_edit_that_is_refused_stays_open_and_the_program_is_the_project() {
         assert!(a.part_editing() && a.ui.step == Step::Design, "{name}");
         assert!(*a.doc.data() == drawn, "{name}");
         let said = a.ui.error.clone().unwrap_or_default();
-        assert!(said.contains("The part was not changed"), "{name}: {said}");
+        assert!(said.contains("The group was not changed"), "{name}: {said}");
         assert!(said.contains("Undo the ones that caused this"), "{name}");
         assert!(a.ui.dlg.is_none() && !a.ui.win.export && !a.ui.win.export_warn);
         assert!(a.ui.pending.is_none() && a.ui.after_save.is_none() && !a.ui.want_quit);

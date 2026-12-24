@@ -367,16 +367,20 @@ pub(crate) fn reachable(
     out
 }
 
+/// The definitions of the group editor's drawing that are also placed outside the opened group.
+pub(crate) fn outside(d: &ProjectData) -> impl Iterator<Item = ObjectId> + '_ {
+    d.opened.iter().flat_map(|o| o.outside.iter().copied())
+}
+
 /// The definitions the drawing uses: placed by an instance, or held by one that is. In the group editor also those with copies
 /// outside the opened group, which an edit there reaches.
 pub fn used(d: &ProjectData) -> HashSet<ObjectId> {
-    let outside = d.outside.iter().copied();
-    reachable_from(d, d.instances.iter().map(|i| i.part).chain(outside))
+    reachable_from(d, d.instances.iter().map(|i| i.part).chain(outside(d)))
 }
 
 /// In the drawing of the group editor: the definitions that are also placed outside the opened group, with all they hold now.
 pub fn elsewhere(d: &ProjectData) -> HashSet<ObjectId> {
-    reachable_from(d, d.outside.iter().copied())
+    reachable_from(d, outside(d))
 }
 
 /// For each definition, `own` of it joined with that of everything it holds.

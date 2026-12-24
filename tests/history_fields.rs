@@ -71,7 +71,7 @@ fn one_field_edits() -> Vec<FieldEdit> {
         cut_order: _,
         sid: _,
         // of the group editor's drawing alone, never stored and set by no edit
-        outside: _,
+        opened: _,
     } = &d;
 
     vec![

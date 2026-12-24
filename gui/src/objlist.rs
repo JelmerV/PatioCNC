@@ -905,7 +905,7 @@ impl TreeRows<'_> {
                                 .filter(|r| matches!(r.layer, LayerRef::Mixed(_)))
                                 .flat_map(|r| r.shapes.iter().copied())
                                 .collect();
-                            let movable = objects::layer_move_sources(self.d, &shapes).is_some();
+                            let movable = objects::layer_move_sources(self.d, &shapes).is_ok();
                             for l in &self.all_layers_snapshot {
                                 if ui.add_enabled(movable && objects::layer_accepts_objects(self.d, l.id), egui::Button::new(&l.name))
                                     .on_disabled_hover_text(tr(crate::layers::MOVE_UNAVAILABLE))
@@ -1150,7 +1150,7 @@ impl TreeRows<'_> {
                                         source_layer: row.layer.single(),
                                     }
                                 };
-                                if objects::layer_move_sources(d, &payload.shapes).is_some() && self.all_layers_snapshot.iter().any(|layer| {
+                                if objects::layer_move_sources(d, &payload.shapes).is_ok() && self.all_layers_snapshot.iter().any(|layer| {
                                     payload.source_layer != Some(layer.id) && objects::layer_accepts_objects(d, layer.id)
                                 }) {
                                     self.drag = Some(payload.clone());
@@ -1238,7 +1238,7 @@ impl TreeRows<'_> {
                                         row.shapes.clone()
                                     };
                                     crate::widgets::menu_button(ui, tr("Move to layer"), |ui| {
-                                        let movable = objects::layer_move_sources(d, &move_shapes).is_some();
+                                        let movable = objects::layer_move_sources(d, &move_shapes).is_ok();
                                         for l in &self.all_layers_snapshot {
                                             let here = current_single == Some(l.id);
                                             let can_move = movable && objects::layer_accepts_objects(d, l.id);

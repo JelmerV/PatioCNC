@@ -91,7 +91,7 @@ fn projection(d: &ProjectData, loops: Vec<LoopData>) -> ProjectData {
         hidden_ops,
         sid,
         oid,
-        outside,
+        opened,
     } = d;
     ProjectData {
         loops,
@@ -115,7 +115,7 @@ fn projection(d: &ProjectData, loops: Vec<LoopData>) -> ProjectData {
         hidden_ops: hidden_ops.clone(),
         sid: *sid,
         oid: *oid,
-        outside: outside.clone(),
+        opened: opened.clone(),
     }
 }
 

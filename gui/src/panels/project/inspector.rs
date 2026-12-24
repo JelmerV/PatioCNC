@@ -144,34 +144,37 @@ fn layer_field(
             .and_then(|id| objects.layer_names.get(&id))
             .map_or_else(|| tr("Mixed"), String::as_str);
         let all = data.all_layers();
-        let can_move = all.len() > 1
-            && objects::layer_move_sources(data, &sel.iter().copied().collect::<Vec<_>>())
-                .is_some();
+        let ids: Vec<_> = sel.iter().copied().collect();
+        let why = objects::layer_move_sources(data, &ids).err();
         ui.horizontal(|ui| {
             ui.weak(tr("Layer"));
             let width = ui.available_width() - crate::theme::space::S;
-            if can_move {
+            if all.len() > 1 && why.is_none() {
                 egui::ComboBox::from_id_salt("selection_layer")
                     .width(width)
                     .selected_text(crate::widgets::combo_elide(ui, label, width))
                     .show_ui(ui, |ui| {
                         for layer in all {
-                            let enabled = objects::layer_accepts_objects(data, layer.id);
+                            let why = objects::layer_move_why(data, &ids, layer.id);
                             let button =
                                 egui::Button::selectable(Some(layer.id) == current, layer.name);
-                            if ui
-                                .add_enabled(enabled, button)
-                                .on_disabled_hover_text(tr(crate::layers::MOVE_UNAVAILABLE))
-                                .clicked()
-                                && Some(layer.id) != current
+                            let r = ui
+                                .add_enabled(why.is_none(), button)
+                                .on_disabled_hover_text(why.map_or("", tr));
+                            // a greyed out one says why
+                            if crate::app::blocked::tried(&r)
+                                || r.clicked() && Some(layer.id) != current
                             {
                                 move_to = Some(layer.id);
                             }
                         }
                     });
             } else {
-                ui.add(egui::Label::new(label).truncate())
-                    .on_hover_text(label);
+                let r = ui.add(egui::Label::new(label).truncate());
+                match why.filter(|_| all.len() > 1) {
+                    Some(why) => r.on_hover_text(tr(why)),
+                    None => r.on_hover_text(label),
+                };
             }
         });
     }

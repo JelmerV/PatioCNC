@@ -266,7 +266,7 @@ fn level(rng: &mut Rng, doc: &mut Document, deep: usize, changed: &mut usize) {
 #[test]
 fn what_only_regroups_in_the_editor_keeps_the_program() {
     let mut changed = 0;
-    for seed in 0..60 {
+    for seed in 0..600 {
         let mut rng = Rng(seed + 1);
         let kinds: Vec<OpKind> = shape_kinds()
             .filter(|k| !matches!(k, OpKind::Inlay | OpKind::Plug))

@@ -501,8 +501,8 @@ pub static ACTIONS: &[Action] = &[
     }),
     act!(Group, n_("Group"), Edit, Any, keys: [cmd(Key::G)], palette: Some("join together"), why: |a| some(patiocnc_core::why::groups::group(a.doc.data(), a.doc.selection())), run: |a, _| a.group_selection()),
     act!(Ungroup, n_("Ungroup"), Edit, Any, keys: [cmd_shift(Key::G)], palette: Some("split apart"), why: |a| some(patiocnc_core::why::groups::ungroup(a.doc.data(), a.doc.selection())), run: |a, _| a.ungroup_selection()),
-    act!(EditGroup, n_("Edit group"), Edit, Design, keys: [], palette: Some("part open inside change"), why: App::edit_group_why, run: |a, _| a.edit_group(), tip: n_("Opens the group to change what is in it (double-click a group does the same). Linked copies change with it")),
     act!(Unlink, n_("Unlink"), Edit, Any, keys: [cmd_shift(Key::U)], palette: Some("part detach own make unique"), why: |a| some(patiocnc_core::why::groups::unlink(a.doc.data(), a.doc.selection())), run: |a, _| a.unlink_selection(), tip: n_("The selected copy becomes a group of its own: the other copies stay as they are")),
+    act!(EditGroup, n_("Edit group"), Edit, Design, keys: [], palette: Some("part open inside change"), why: App::edit_group_why, run: |a, _| a.edit_group(), tip: n_("Opens the group to change what is in it (double-click a group does the same). Linked copies change with it")),
     act!(SkipCut, n_("Don't cut this group"), Edit, Any, keys: [], palette: Some("part skip omit exclude"), why: inst_why, run: |a, _| a.toggle_skip_selection(), tip: n_("The group stays in the drawing but no operation cuts it"), checked: |a| a.selection_skipped()),
     // Draw
     act!(ToolSelect, n_("Select / move"), Draw, Design, keys: [plain(Key::V)], palette: Some("tool selection pointer"), why: ok, run: |a, _| a.choose_tool(Mode::Select)),

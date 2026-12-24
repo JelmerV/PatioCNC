@@ -745,9 +745,10 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                         let layers = data.all_layers();
                         let selected: Vec<_> = app.doc.selection().iter().copied().collect();
                         if layers.len() > 1 {
-                            if let Some(unit) =
-                                patiocnc_core::objects::layer_move_sources(data, &selected)
-                            {
+                            let unit = patiocnc_core::objects::layer_move_sources(data, &selected);
+                            if let Err(why) = unit {
+                                app.blocked_entry(ui, tr("Move to layer"), tr(why));
+                            } else if let Ok(unit) = unit {
                                 let current = data
                                     .loops
                                     .iter()

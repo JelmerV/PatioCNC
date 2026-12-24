@@ -102,12 +102,17 @@ impl crate::app::App {
         self.edit_layer(LayerEdit::Move(sel, id));
     }
 
+    /// Moves objects to a layer or deletes one. What cannot move says why, and what changes its layer in linked copies says so.
     pub fn edit_layer(&mut self, edit: LayerEdit) {
         let before = self.doc.data();
-        if before.ops.iter().all(|o| o.p.layers.is_empty()) {
-            if let Some(c) = edit.run(&mut self.doc) {
-                self.after_edit(&c);
+        if let LayerEdit::Move(ids, target) = &edit {
+            if let Some(why) = objects::layer_move_why(before, ids, *target) {
+                self.blocked(tr(why));
+                return;
             }
+        }
+        if before.ops.iter().all(|o| o.p.layers.is_empty()) {
+            self.run_layer_edit(&edit);
             return;
         }
         let mut after = before.clone();
@@ -116,15 +121,28 @@ impl crate::app::App {
         }
         let changes = objects::assignment_changes(before, &after);
         if changes.is_empty() {
-            if let Some(c) = edit.run(&mut self.doc) {
-                self.after_edit(&c);
-            }
+            self.run_layer_edit(&edit);
         } else {
             self.ui.layer_ask = Some(LayerAsk {
                 edit,
                 version: self.doc.edit_ver(),
                 changes,
             });
+        }
+    }
+
+    fn run_layer_edit(&mut self, edit: &LayerEdit) {
+        let Some(c) = edit.run(&mut self.doc) else {
+            return;
+        };
+        self.after_edit(&c);
+        if let LayerEdit::Move(ids, _) = edit {
+            if c.any() && objects::in_linked_copies(self.doc.data(), ids) {
+                self.say(
+                    crate::app::Level::Info,
+                    tr("The shapes changed layer in every linked copy of their group.").into(),
+                );
+            }
         }
     }
 
@@ -159,9 +177,7 @@ impl crate::app::App {
                 }),
             );
         if accept && !cancel {
-            if let Some(c) = ask.edit.run(&mut self.doc) {
-                self.after_edit(&c);
-            }
+            self.run_layer_edit(&ask.edit);
         } else if !cancel {
             self.ui.layer_ask = Some(ask);
         }
@@ -328,6 +344,59 @@ mod tests {
         assert_ne!(a.doc.data().layer_of(&a.doc.data().loops[0]), id);
         a.do_undo();
         assert_eq!(lay(&a), Some(None));
+    }
+
+    /// Move to layer says why it does nothing, and that the linked copies of a group change with it.
+    #[test]
+    fn a_move_to_a_layer_says_what_stays_and_what_goes_along() {
+        let mut a = app();
+        let two = a.edit(None, |d| d.add_layer("Two"));
+        let ids: Vec<_> = a.doc.data().loops.iter().map(|l| l.id).collect();
+        a.doc.set_selection(ids.iter().copied().collect());
+        a.group_selection();
+        let why =
+            |a: &App, ids: &[ObjectId]| objects::layer_move_why(a.doc.data(), ids, two).map(tr);
+        let before = a.doc.data().clone();
+        let group = a.selected_instance().unwrap();
+        a.move_selection_to_layer(two);
+        assert_eq!(a.doc.data(), &before);
+        assert!(a.ui.error.is_some());
+        assert_eq!(a.ui.error.as_deref(), why(&a, &[group]));
+        let layers = |a: &App| -> Vec<_> {
+            let d = patiocnc_core::expand::cutting(a.doc.data());
+            d.loops.iter().map(|l| d.layer_of(l)).collect()
+        };
+        // one copy: nothing to say
+        a.ui.error = None;
+        a.doc.set_selection([ids[0]].into());
+        a.move_selection_to_layer(two);
+        assert_eq!(a.ui.error, None);
+        assert_eq!(layers(&a).iter().filter(|l| **l == two).count(), 1);
+        a.doc.set_selection([group].into());
+        a.duplicate_linked();
+        a.doc.set_selection([ids[1]].into());
+        a.move_selection_to_layer(two);
+        assert!(a
+            .ui
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("linked copy")));
+        assert_eq!(layers(&a), [two; 4]);
+        // a locked layer takes nothing, and a hidden shape stays
+        for hidden in [false, true] {
+            let first = patiocnc_core::ids::LayerId::FIRST;
+            a.edit(None, |d| {
+                let l = d.layer_mut(if hidden { two } else { first }).unwrap();
+                (l.hidden, l.locked) = (hidden, !hidden);
+            });
+            let before = a.doc.data().clone();
+            a.move_selection_to_layer(first);
+            assert_eq!(a.doc.data(), &before);
+            let why = objects::layer_move_why(&before, &[ids[1]], first).map(tr);
+            assert!(why.is_some());
+            assert_eq!(a.ui.error.as_deref(), why);
+            a.do_undo();
+        }
     }
 
     #[test]

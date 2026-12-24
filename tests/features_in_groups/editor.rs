@@ -222,6 +222,24 @@ fn features_made_in_the_part_editor_open_as_they_are() {
                     };
                     !now.loops.iter().any(same)
                 });
+                // and an edit of something else there, which draws the features again, leaves them where they are
+                let mut again = document(now.clone());
+                scripted::run(&mut again, None, |d| {
+                    d.loops
+                        .push(shapes::new_rect([250.0, 250.0], [260.0, 262.0], 0.0, None));
+                    patiocnc_core::ids::normalize(d);
+                })
+                .unwrap();
+                // (a plug goes to its blank for the copy that counts, which is not this one: such an inlay is not cut)
+                let elsewhere = copied && kind == "inlay on a blank";
+                for l in now.loops.iter().filter(|l| !elsewhere || l.grp.is_none()) {
+                    let near = |o: &LoopData| {
+                        let b = [o, l].map(|l| shapes::bbox(l).unwrap());
+                        (0..4).all(|k| (b[0][k] - b[1][k]).abs() < 0.01)
+                    };
+                    let there = again.data().loops.iter().any(near);
+                    assert!(there, "{what}: {:?}", shapes::bbox(l));
+                }
                 let note = doc.take_follow_note();
                 assert_eq!(note.is_some(), moved, "{what}: {note:?}");
                 let on_blank = kind == "inlay on a blank";

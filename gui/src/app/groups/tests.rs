@@ -101,7 +101,10 @@ fn group_and_ungroup_by_their_keys_across_layers() {
     assert_eq!(program(a.doc.data()), program(&before));
     a.do_undo();
     a.do_undo();
-    assert_eq!(a.doc.data(), &before);
+    // the counter of ids does not go back
+    let mut back = a.doc.data().clone();
+    back.sid = before.sid;
+    assert_eq!(back, before);
 }
 
 #[test]

@@ -853,10 +853,10 @@ fn part_label(before: &ProjectData, after: &ProjectData, all: &[Change]) -> Opti
             .unwrap_or_default()
     };
     if tagged("part+") > 0 {
-        return Some(tr("Make Part").to_string());
+        return Some(tr("Group").to_string());
     }
     if tagged("inst-") > 0 && after.loops.len() > before.loops.len() {
-        return Some(tr("Break into shapes").to_string());
+        return Some(tr("Ungroup").to_string());
     }
     if tagged("part~") > 0 && tagged("inst~") == 0 && tagged("inst+") == 0 {
         return Some(tr_f(

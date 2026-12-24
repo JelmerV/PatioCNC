@@ -2,7 +2,7 @@
 //! ([`super::commit_session`]).
 use super::to_local;
 use crate::ids::ObjectId;
-use crate::model::{PartDef, PartInstance, ProjectData};
+use crate::model::{OpenedGroup, PartDef, PartInstance, ProjectData};
 use crate::nesting::{self, compose};
 use crate::parts::canonical_rot;
 use std::collections::{BTreeSet, HashSet};
@@ -25,7 +25,10 @@ pub(super) fn place_children(
         ..compose(inst, c)
     };
     s.instances = p.children.iter().map(placed).collect();
-    s.outside = outside(d, p.id, &held);
+    s.opened = Some(Box::new(OpenedGroup {
+        at: inst.clone(),
+        outside: outside(d, p.id, &held),
+    }));
     if !d.cut_order.is_empty() && !s.instances.is_empty() {
         // the list of shapes stays the Part's own
         let own = s.loops.clone();
@@ -138,7 +141,7 @@ pub(super) fn carry_over(d: &mut ProjectData, opened: &ProjectData, sub: &Projec
         instances: _,
         cut_order: _,
         sid: _,
-        outside: _,
+        opened: _,
     } = sub;
     fn set<T: PartialEq + Clone>(to: &mut T, was: &T, now: &T) {
         if was != now {

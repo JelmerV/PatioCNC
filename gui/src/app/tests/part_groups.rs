@@ -194,7 +194,7 @@ fn ungroup_in_the_editor() {
         a.ungroup_selection();
         a.doc.set_selection([two].into());
         a.ungroup_selection();
-        assert_eq!(a.doc.data().instances.len(), 0);
+        assert_eq!(a.doc.data().instances.len(), 1, "the one that was there");
         // so that there is an edit to write back
         a.edit(None, |d| d.loops[0].name = "Edge".into());
     });
@@ -207,7 +207,8 @@ fn a_locked_group_in_the_editor_stays_locked() {
     let held = done("group with a locked shape", |a, ids| {
         a.edit(None, |d| d.loops[0].lock = true);
         let g = group(a, &ids[..2]);
-        assert!(a.doc.data().instances[0].lock);
+        let locked = |i: &&patiocnc_core::model::PartInstance| i.lock && i.id == g;
+        assert_eq!(a.doc.data().instances.iter().filter(locked).count(), 1);
         assert!(a
             .ui
             .error
@@ -254,10 +255,14 @@ fn a_live_array_and_a_group_in_the_editor_keep_their_copies() {
         }
         assert_eq!(a.doc.data().arrays.len(), 1);
         let shown = cut(a.doc.data());
-        assert_eq!(shown.len(), 5, "two shapes twice, and the third");
+        assert_eq!(
+            shown.len(),
+            2 + 5,
+            "the group that was there, two shapes twice, and the third"
+        );
         assert!(a.finish_part_edit());
         let now = cut(a.doc.data());
-        // the loose shape, and in both copies the nested group and what the editor showed
+        // the loose shape, and in both copies what the editor showed
         assert_eq!(now.len(), 1 + 2 * (2 + 5), "array first: {array_first}");
         for s in &shown {
             let same = |n: &&Cut| (0..4).all(|k| (n.1[k] - s.1[k]).abs() < 0.003);

@@ -504,7 +504,7 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     a.canvas.feature_inst = Some(turned);
     assert_eq!(
         parts::feature_label(a.doc.data(), a.doc.selection()).as_deref(),
-        Some("Part feature · 3 instances")
+        Some("Shape in a group · 3 copies")
     );
     frames(&mut a, &ctx, 2);
     // with Arrange on, the same click picks the whole instance

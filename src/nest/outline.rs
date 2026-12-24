@@ -212,7 +212,8 @@ impl Shop {
     /// or two this takes.
     pub fn place(&self, plan: &Plan, placed: &mut [Spot], work: &mut u64) {
         let mut taken = self.taken.clone();
-        let mut walls = self.walls.clone();
+        // the outlines of the parts, beside those of the shop
+        let mut walls = vec![];
         for (i, s) in placed.iter().enumerate() {
             if let Some((k, at)) = *s {
                 let t = &self.turns_of(i)[k];
@@ -291,7 +292,7 @@ impl Shop {
             let was = at;
             for axis in [1, 0] {
                 let mut free = at[axis];
-                for w in walls {
+                for w in self.walls.iter().chain(walls) {
                     free = slide(t, at, w, axis, free, work);
                 }
                 at[axis] -= free;

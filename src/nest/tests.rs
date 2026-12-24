@@ -592,3 +592,28 @@ fn hundreds_of_parts_that_are_all_too_large_are_turned_down_at_once() {
     let r = fit(&parts, [0.0, 0.0, 600.0, 400.0], 6.0, &[0.0, 90.0], &[]);
     assert!(r.placed.len() == 1 && r.placed[0].item == 250);
 }
+
+/// Parts that would fit on an empty sheet, but not beside the clamp in the middle of it: turned down at once too, however much else is on
+/// the sheet.
+#[test]
+fn parts_without_a_place_beside_what_is_there_are_turned_down_at_once() {
+    let parts = [
+        Part::solid(vec![rect(0.0, 0.0, 1190.0, 590.0)]),
+        Part::solid(vec![rect(0.0, 0.0, 1180.0, 592.0)]),
+    ];
+    let mut blocked = vec![Part::from_box([560.0, 280.0, 600.0, 320.0])];
+    blocked.extend((0..1000).map(|k| {
+        let (x, y) = (15.0 * (k % 78) as f64, 15.0 * (k / 78) as f64);
+        Part::from_box([x, y, x + 5.0, y + 5.0])
+    }));
+    let problem = Problem {
+        parts: &parts,
+        sheet: [0.0, 0.0, 1200.0, 600.0],
+        gap: 6.0,
+        angles: &[0.0, 90.0],
+        blocked: &blocked,
+    };
+    let mut search = Search::new(&problem, Default::default());
+    assert!(search.only_one() && search.round() && search.done());
+    assert_eq!(search.best().left_out, [0, 1]);
+}

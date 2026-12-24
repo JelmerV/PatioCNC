@@ -1352,6 +1352,7 @@
   "No operation uses them any more.": "",
   "No operations yet: add them in Operations.": "",
   "No outside cut: the tool list has only pens.": "",
+  "No parts go into some of the holes: they would be cut on the wrong side of their line, or after the hole has come loose. Cut the holes and the parts with the same outside profile.": "",
   "No preview": "",
   "No project opened yet: the projects you open are listed here": "",
   "No recovery copy: nothing was left unsaved by an earlier session": "",

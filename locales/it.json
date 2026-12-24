@@ -1352,6 +1352,7 @@
   "No operation uses them any more.": "Nessuna lavorazione li usa più.",
   "No operations yet: add them in Operations.": "Ancora nessuna lavorazione: aggiungile in Lavorazioni.",
   "No outside cut: the tool list has only pens.": "",
+  "No parts go into some of the holes: they would be cut on the wrong side of their line, or after the hole has come loose. Cut the holes and the parts with the same outside profile.": "In alcuni fori non vengono messi pezzi: verrebbero tagliati dal lato sbagliato della loro linea, o dopo che il foro si è staccato. Taglia i fori e i pezzi con lo stesso profilo esterno.",
   "No preview": "",
   "No project opened yet: the projects you open are listed here": "Nessun progetto ancora aperto: i progetti che apri sono elencati qui",
   "No recovery copy: nothing was left unsaved by an earlier session": "Nessuna copia di recupero: nessuna sessione precedente ha lasciato lavoro non salvato",

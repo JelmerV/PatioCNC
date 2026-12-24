@@ -326,32 +326,22 @@ impl Side {
     fn new(p: &Problem, stop: Arc<AtomicBool>) -> Side {
         let corner = [p.sheet[0], p.sheet[1]];
         let shop = Shop::new(p, stop);
-        let fits: Vec<usize> = (0..p.parts.len())
-            .filter(|&i| !shop.turns_of(i).is_empty())
-            .collect();
-        let orders = orders(p.parts, &fits);
+        let mut bench = Bench {
+            shop,
+            fits: vec![],
+            gap: p.gap,
+            blocked: (p.blocked.iter())
+                .filter_map(|b| bounds(&b.outline))
+                .map(|b| [0, 1, 2, 3].map(|k| b[k] - corner[k % 2]))
+                .collect(),
+        };
+        bench.fits = bench.with_a_place();
+        let orders = orders(p.parts, &bench.fits);
         let fine = p.angles.iter().any(|a| a % 90.0 != 0.0);
         let mut starts: Vec<_> = (0..).zip(starts(orders.len(), fine)).collect();
         starts.reverse();
         Side {
-            bench: Bench {
-                shop,
-                fits,
-                gap: p.gap,
-                blocked: p
-                    .blocked
-                    .iter()
-                    .filter_map(|b| bounds(&b.outline))
-                    .map(|b| {
-                        [
-                            b[0] - corner[0],
-                            b[1] - corner[1],
-                            b[2] - corner[0],
-                            b[3] - corner[1],
-                        ]
-                    })
-                    .collect(),
-            },
+            bench,
             corner,
             orders,
             starts,
@@ -417,8 +407,8 @@ impl Side {
 /// Makes and scores layouts of one problem.
 struct Bench {
     shop: Shop,
-    /// The parts that fit on the empty sheet. One that is too large in every turn takes no part in the search: that would go on for
-    /// ever over layouts with nothing in them.
+    /// The parts that have a place when they are the only one. The others, too large or with too much on the sheet already, take no part
+    /// in the search: that would go on for ever over layouts with nothing in them.
     fits: Vec<usize>,
     gap: f64,
     /// The boxes of what is on the sheet already.
@@ -426,6 +416,25 @@ struct Bench {
 }
 
 impl Bench {
+    fn with_a_place(&self) -> Vec<usize> {
+        let outline = Packer::Outline {
+            by: By::Centre,
+            quarters: false,
+        };
+        let places = |i: usize| {
+            let alone = |packer| self.layout(packer, &self.plan(packer, &[i]), &mut 0);
+            !self.shop.turns_of(i).is_empty()
+                && [outline, Packer::Boxes(Rule::Low)]
+                    .into_iter()
+                    .any(|packer| alone(packer).score.placed > 0)
+        };
+        // one answer for all equal parts
+        let mut known: Vec<Option<bool>> = vec![None; self.shop.kinds.len()];
+        (0..self.shop.kind.len())
+            .filter(|&i| *known[self.shop.kind[i]].get_or_insert_with(|| places(i)))
+            .collect()
+    }
+
     fn plan(&self, packer: Packer, order: &[usize]) -> Plan {
         let (by, quarters) = match packer {
             Packer::Outline { by, quarters } => (by, quarters),

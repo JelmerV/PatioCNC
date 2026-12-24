@@ -4,7 +4,7 @@
 use patiocnc_core::commands::tools::commit;
 use patiocnc_core::document::Document;
 use patiocnc_core::ids::{ObjectId, OperationId};
-use patiocnc_core::model::{GridArray, LoopData, Operation, ProjectFile};
+use patiocnc_core::model::{GridArray, Hatch, Layer, LoopData, Operation, ProjectFile};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::settings::{FieldContext, FieldValue, Values};
 use patiocnc_core::tools::{nest, ShapeTool, ToolContext};
@@ -278,5 +278,197 @@ fn nesting_a_live_array_says_that_the_copies_are_not_kept_clear() {
         );
         let (_, notes) = nested(f, &[a, b], &[]);
         assert_eq!(notes.iter().any(|n| n == nest::COPIES), says, "{notes:?}");
+    }
+}
+
+/// A plate of 100 by 60 with a hole of 50 by 40 and a part of 20 by 20 that only has room in the hole, all cut by the Outside profile,
+/// changed by `edit`: whether the part goes into the hole, and the notes. A shape that `edit` adds to group 1 belongs to the plate.
+fn goes_into_the_hole(edit: impl FnOnce(&mut ProjectFile)) -> (bool, Vec<String>) {
+    let mut f = stock(106.0, 66.0);
+    add(&mut f, rect([3.0, 3.0, 103.0, 63.0]), OUTSIDE, Some(1));
+    add(&mut f, rect([20.0, 10.0, 70.0, 50.0]), OUTSIDE, Some(1));
+    let small = add(&mut f, rect([200.0, 0.0, 220.0, 20.0]), OUTSIDE, None);
+    edit(&mut f);
+    let sel: Vec<u64> = std::iter::once(small)
+        .chain(
+            (4..=f.data.loops.len() as u64).filter(|&k| f.data.loops[k as usize - 1].ug.is_none()),
+        )
+        .collect();
+    let (d, notes) = nested(f, &sel, &[]);
+    let hole = points(&d, 1);
+    (points(&d, 2).iter().all(|p| inside(*p, &hole)), notes)
+}
+
+/// Adds operation `id`, a copy of the Outside profile that `edit` changes.
+fn operation(f: &mut ProjectFile, id: i64, edit: impl FnOnce(&mut Operation)) {
+    let mut o = f.data.ops[1].clone();
+    o.id = OperationId::from_wire(id).unwrap();
+    edit(&mut o);
+    f.data.ops.push(o);
+    f.data.oid = id;
+}
+
+fn cut_with(l: &mut LoopData, op: i64) {
+    l.ops.extend(OperationId::from_wire(op));
+}
+
+/// What else is cut in a hole, or drawn in it, keeps parts out of it.
+#[test]
+fn a_hole_that_is_not_free_takes_no_part() {
+    assert!(goes_into_the_hole(|_| {}).0);
+    // a pocket in the hole, a pocket in the plate round it, a hole that is bored away
+    for (kind, shape) in [(OpKind::Pocket, 1), (OpKind::Pocket, 0), (OpKind::Bore, 1)] {
+        let (goes, _) = goes_into_the_hole(|f| {
+            operation(f, 3, |o| (o.p.kind, o.p.depth) = (kind, 2.0));
+            cut_with(&mut f.data.loops[shape], 3);
+        });
+        assert!(!goes, "{kind:?} on shape {shape}");
+    }
+    // a pocket in the plate that goes round the hole is no trouble
+    let (goes, _) = goes_into_the_hole(|f| {
+        operation(f, 3, |o| (o.p.kind, o.p.depth) = (OpKind::Pocket, 2.0));
+        cut_with(&mut f.data.loops[0], 3);
+        cut_with(&mut f.data.loops[1], 3);
+    });
+    assert!(goes);
+    // a pen that fills the plate draws over the part as well; one that draws the outline does not
+    for fill in [true, false] {
+        let (goes, _) = goes_into_the_hole(|f| {
+            operation(f, 3, |o| {
+                (o.p.kind, o.p.depth) = (OpKind::Draw, 0.0);
+                o.p.hatch = fill.then_some(Hatch {
+                    angle: 45.0,
+                    gap: Some(1.0),
+                    cross: false,
+                    outline: true,
+                });
+            });
+            cut_with(&mut f.data.loops[0], 3);
+        });
+        assert_eq!(goes, !fill);
+    }
+    // an air cut cuts nothing out
+    assert!(!goes_into_the_hole(|f| f.data.ops[1].p.air = true).0);
+    // a line across the hole, open or there and back, is cut there; one that goes round the hole is not in it
+    let line = |ps: &[[f64; 2]], closed| shapes::new_poly(ps, closed, None).unwrap();
+    let flat = line(&[[21.0, 30.0], [69.0, 30.0], [40.0, 30.0]], true);
+    let open = line(&[[10.0, 30.0], [80.0, 30.0]], false);
+    let round = [[75.0, 5.0], [10.0, 5.0], [10.0, 55.0], [75.0, 55.0]];
+    for (l, free) in [(flat, false), (open, false), (line(&round, false), true)] {
+        let (goes, _) = goes_into_the_hole(|f| {
+            add(f, l, 0, Some(1));
+        });
+        assert_eq!(goes, free);
+    }
+}
+
+/// The operations count that really cut the hole and the parts: those by layer too, and a hole drawn twice as often as it is cut.
+#[test]
+fn a_hole_counts_as_it_is_cut() {
+    // all by layer, and then the hole with its own Inside profile: the part would be cut on its inside
+    for (hole_op, goes_in) in [(None, true), (Some(INSIDE), false)] {
+        let (goes, notes) = goes_into_the_hole(|f| {
+            f.data.ops[1].p.layers = vec![patiocnc_core::ids::LayerId::FIRST];
+            if hole_op.is_some() {
+                let id = patiocnc_core::ids::LayerId::from_wire(2);
+                f.data.layers.push(Layer {
+                    id,
+                    name: "Holes".into(),
+                    color: "#4aa3ff".into(),
+                    hidden: false,
+                    locked: false,
+                });
+                f.data.loops[1].lay = Some(id);
+            }
+            f.data.loops.iter_mut().for_each(|l| l.ops.clear());
+            f.data.loops[1].ops = hole_op
+                .and_then(OperationId::from_wire)
+                .into_iter()
+                .collect();
+        });
+        assert_eq!(goes, goes_in, "{hole_op:?}");
+        let says = notes.iter().any(|n| n == nest::HOLES_NOT_USED);
+        assert_eq!(says, !goes_in, "{notes:?}");
+    }
+    // equal points are cut once; from another corner the two cancel out, and the tool runs through the hole
+    for (from, goes_in) in [(0, true), (1, false)] {
+        let (goes, _) = goes_into_the_hole(|f| {
+            let mut again = f.data.loops[1].clone();
+            again.pts.rotate_left(2 * from);
+            add(f, again, OUTSIDE, Some(1));
+        });
+        assert_eq!(goes, goes_in, "from corner {from}");
+    }
+}
+
+/// Once a hole is cut out without tabs, what lies in it is loose: a part in it has to be cut before that.
+#[test]
+fn a_part_is_not_cut_from_a_piece_that_has_come_loose() {
+    for (first, tabs, goes_in) in [
+        (true, false, false),
+        (true, true, true),
+        (false, false, true),
+    ] {
+        let (goes, notes) = goes_into_the_hole(|f| {
+            operation(f, 3, |_| {});
+            f.data.loops[2].ops = OperationId::from_wire(3).into_iter().collect();
+            f.data.ops[1].p.tabs = tabs;
+            if !first {
+                f.data.ops.swap(1, 2);
+            }
+        });
+        assert_eq!(goes, goes_in, "hole first {first}, tabs {tabs}");
+        let says = notes.iter().any(|n| n == nest::HOLES_NOT_USED);
+        assert_eq!(says, !goes_in, "{notes:?}");
+    }
+}
+
+/// A part that is too large for the hole anyway does not close it for the others.
+#[test]
+fn a_large_part_does_not_close_the_hole_for_a_small_one() {
+    let (goes, notes) = goes_into_the_hole(|f| {
+        f.data.stock.w = 260.0;
+        operation(f, 3, |_| {});
+        add(f, rect([300.0, 0.0, 440.0, 60.0]), 3, None);
+        // the hole by the first operation comes loose before the large part is cut
+        f.data.ops[1].p.tabs = false;
+    });
+    assert!(goes, "{notes:?}");
+}
+
+/// Outlines that cross themselves keep the gap with all of their pieces, also those that go round the other way.
+#[test]
+fn outlines_that_cross_themselves_keep_the_gap() {
+    // two equal lobes (their signed areas cancel out), and a large and a small one
+    for right in [30.0, 80.0] {
+        let bow = |x: f64| {
+            let ps = [
+                [x, 0.0],
+                [x + 30.0 + right, 40.0],
+                [x + 30.0 + right, 0.0],
+                [x, 40.0],
+            ];
+            shapes::new_poly(&ps, true, None).unwrap()
+        };
+        let mut f = stock(260.0, 130.0);
+        let mut sel: Vec<u64> = (0..3)
+            .map(|k| add(&mut f, bow(300.0 + 200.0 * k as f64), 0, None))
+            .collect();
+        for k in 0..10 {
+            let x = 1000.0 + 50.0 * k as f64;
+            sel.push(add(&mut f, rect([x, 0.0, x + 20.0, 20.0]), 0, None));
+        }
+        let (d, notes) = nested(f, &sel, &[]);
+        let on: Vec<_> = (0..sel.len())
+            .map(|k| points(&d, k))
+            .filter(|p| p.iter().all(|q| q[0] < 260.0))
+            .collect();
+        assert!(on.len() >= 8, "{} on the stock, {notes:?}", on.len());
+        for (i, a) in on.iter().enumerate() {
+            for b in &on[..i] {
+                let gap = distance(a, b);
+                assert!(gap > GAP - 0.02, "{gap} mm between two parts, lobe {right}");
+            }
+        }
     }
 }

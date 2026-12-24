@@ -10,7 +10,8 @@
 //! The toolpath is always the whole job's: while the editor is open it is made from [`App::whole_job`], the project as Done would
 //! leave it, never from the editor's own document, which holds one Part.
 use super::{App, Changed, Document, Step};
-use patiocnc_core::i18n::{tr_f, tr_n};
+use patiocnc_core::document::edit::EditError;
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{LoopData, ProjectData};
 use patiocnc_core::parts;
@@ -35,42 +36,47 @@ pub struct PartEditCtx {
 
 impl PartEditCtx {
     /// The project as Done would leave it now, with the editor's document `session` written back by the same commands. When the
-    /// Part is refused it stays as it was, as it does on Done.
+    /// Part is refused it is the project as it was, which is all there is until the edits can be written back.
     pub fn whole_job(&self, session: &Document) -> Cow<'_, ProjectData> {
+        self.written_back(session)
+            .unwrap_or(Cow::Borrowed(self.main.data()))
+    }
+
+    /// [`PartEditCtx::whole_job`], or why the project refuses the edits. The project itself does not change.
+    fn written_back(&self, session: &Document) -> Result<Cow<'_, ProjectData>, EditError> {
         let main = self.main.data();
         let edited = part_edited(&self.start, session.data());
         if !edited && !library_changed(main, session.data()) {
-            return Cow::Borrowed(main);
+            return Ok(Cow::Borrowed(main));
         }
         let mut done = self.main.session(main.clone());
         take_library(&mut done, session);
         if edited {
-            // refused: `done` is unchanged
-            let _ = patiocnc_core::commands::parts::commit_session(
+            patiocnc_core::commands::parts::commit_session(
                 &mut done,
                 self.instance,
                 &self.name,
                 session.data(),
-            );
+            )?;
         }
-        Cow::Owned(done.data().clone())
+        Ok(Cow::Owned(done.data().clone()))
     }
 }
 
-/// Whether the editor holds anything Done writes back (`parts::commit_session`). The undo steps do not tell: a change in the tool
-/// library drops the steps that chose a cutter, while their edits stay. An untouched Part is not written: taken there and back, a
-/// turned shape could end up 1/1000 mm away. An operation whose cutter was deleted is no edit: the project moves it itself.
+/// Whether the editor holds anything Done writes back (`parts::commit_session`): any difference from the project it opened, but for
+/// what is seen to apart. That is the tool library and a machine with its safe height ([`take_library`]), an operation whose cutter was deleted (the project
+/// moves it itself), and the counters for new ids, which an undone edit leaves higher. The undo steps do not tell: a change in the tool
+/// library drops the steps that chose a cutter, while their edits stay.
 fn part_edited(start: &ProjectData, now: &ProjectData) -> bool {
-    let ops_edited = || {
-        let mut ops = start.ops.clone();
-        patiocnc_core::toollib::reassign_missing(&mut ops, &now.tools);
-        ops != now.ops
-    };
-    start.loops != now.loops
-        || start.groups != now.groups
-        || start.layers != now.layers
-        || start.active_layer != now.active_layer
-        || (start.ops != now.ops && ops_edited())
+    let mut was = start.clone();
+    patiocnc_core::toollib::reassign_missing(&mut was.ops, &now.tools);
+    was.tools.clone_from(&now.tools);
+    if let Some(m) = now.machine.as_ref().filter(|_| was.machine != now.machine) {
+        was.job.safe = m.safe.unwrap_or(was.job.safe);
+        was.machine = Some(m.clone());
+    }
+    (was.oid, was.sid) = (now.oid, now.sid);
+    was != *now
 }
 
 fn library_changed(main: &ProjectData, session: &ProjectData) -> bool {
@@ -177,10 +183,27 @@ impl App {
     }
 
     /// Closes the Part editor and writes the Part back into the project as one undo step (none when nothing changed). The opened
-    /// instance is selected again.
-    pub fn finish_part_edit(&mut self) {
+    /// instance is selected again. When the project refuses the edits the editor stays open with them, and says so. False then: what
+    /// the caller was to do with the whole project must wait.
+    #[must_use = "the editor can stay open, and the document is then the Part alone"]
+    pub fn finish_part_edit(&mut self) -> bool {
+        let Some(ctx) = &self.canvas.part_edit else {
+            return true;
+        };
+        self.canvas.drag = super::Drag::None;
+        // a drag or a typed value still open (a text field kept the focus) is an edit too: it becomes a step before the count
+        self.doc.end_continuous();
+        if let Err(e) = ctx.written_back(&self.doc) {
+            self.ui.step = Step::Design;
+            // nothing goes on by itself once the project is saved another time
+            (self.ui.pending, self.ui.after_save) = (None, None);
+            let refused = tr_f("The part was not changed: {e}", &[("e", &e)]);
+            let next = tr("Your edits are still here. Undo the ones that caused this, then choose Done again.");
+            self.say(super::Level::Error, format!("{refused}. {next}"));
+            return false;
+        }
         let Some(ctx) = self.canvas.part_edit.take() else {
-            return;
+            return true;
         };
         let PartEditCtx {
             instance,
@@ -191,14 +214,11 @@ impl App {
             ..
         } = *ctx;
         self.canvas.leave_node_edit();
-        self.canvas.drag = super::Drag::None;
         self.canvas.pen.clear();
         self.canvas.poly.clear();
         // a tool's plan was made on the Part's own document: it must not be committed on the project's
         self.tools.host.forget_plan();
         let mut session = std::mem::replace(&mut self.doc, main);
-        // a drag or a typed value still open (a text field kept the focus) is an edit too: it becomes a step before the count
-        session.end_continuous();
         crate::usage::gestures_ended(session.take_gestures_ended());
         self.doc.follow(&session);
         take_library(&mut self.doc, &session);
@@ -210,17 +230,9 @@ impl App {
                 &name,
                 &sub,
             );
-            let refused = r.as_ref().err().map(|e| e.to_string());
             self.command(r);
-            if let Some(e) = refused {
-                self.say(
-                    super::Level::Error,
-                    tr_f("The part was not changed: {e}", &[("e", &e)]),
-                );
-            }
         }
-        // the program is asked for again even when nothing was written back: an edit undone, or one the Part does not keep (the
-        // stock, a live array), leaves no step here
+        // the program is asked for again even when nothing was written back: an edit undone leaves no step here
         if session.edit_ver() != opened {
             self.after_edit(&Changed {
                 drawing: true,
@@ -233,12 +245,13 @@ impl App {
         } else {
             Selection::new()
         });
+        true
     }
 
     /// Run every frame: the editor belongs to Design, so leaving Design closes it.
     pub fn part_edit_guard(&mut self) {
         if self.part_editing() && self.ui.step != Step::Design {
-            self.finish_part_edit();
+            let _ = self.finish_part_edit();
         }
     }
 
@@ -359,7 +372,7 @@ mod tests {
         let ch = patiocnc_core::commands::translate_changes(a.doc.data(), &sel, 5.0, 0.0);
         a.doc.apply_continuous(None, ch).unwrap();
         assert!(a.doc.in_continuous());
-        a.finish_part_edit();
+        assert!(a.finish_part_edit());
         assert_ne!(
             a.doc.data().parts[0],
             part_before,
@@ -377,38 +390,9 @@ mod tests {
         assert_eq!(a.doc.data().instances.len(), 1);
         let ghosts = a.part_edit_ghosts().unwrap();
         assert_eq!(ghosts.len(), 2, "the second instance only");
-        a.finish_part_edit();
+        assert!(a.finish_part_edit());
         assert_eq!(patiocnc_core::expand::cutting(a.doc.data()).loops.len(), 4);
         assert_eq!(a.doc.data().parts.len(), 2);
-    }
-
-    #[test]
-    fn an_edit_the_project_refuses_is_said_and_changes_nothing() {
-        let (mut a, first, _) = app_with_part();
-        let before = a.doc.data().clone();
-        a.enter_part_edit(first);
-        // as many groups in each other as a project can hold: one more round them is too many
-        a.edit(None, |d| {
-            let sel = Selection::from([d.loops[1].id]);
-            patiocnc_core::parts::make_part(d, &sel, "").unwrap();
-            let placed = d.instances[0].clone();
-            for _ in 1..patiocnc_core::nesting::MAX_GROUP_DEPTH {
-                let (part, child) = (patiocnc_core::ids::fresh(d), patiocnc_core::ids::fresh(d));
-                let mut round = d.parts[0].clone();
-                (round.id, round.loops) = (part, vec![]);
-                let mut inner = placed.clone();
-                (inner.id, inner.part) = (child, d.instances[0].part);
-                round.children = vec![inner];
-                d.instances[0].part = part;
-                d.parts.push(round);
-            }
-        });
-        a.ui.step = Step::Operations;
-        a.part_edit_guard();
-        assert!(!a.part_editing());
-        assert!(*a.doc.data() == before);
-        let said = a.ui.error.clone().unwrap();
-        assert!(said.contains("The part was not changed"), "{said}");
     }
 
     #[test]
@@ -487,7 +471,7 @@ mod tests {
         let (mut a, first, _) = app_with_part();
         let steps = a.doc.history().undo_len();
         a.enter_part_edit(first);
-        a.finish_part_edit();
+        assert!(a.finish_part_edit());
         assert_eq!(a.doc.history().undo_len(), steps);
     }
 

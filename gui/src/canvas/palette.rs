@@ -463,7 +463,7 @@ impl App {
             .on_hover_text(tr("Close the part and keep its changes (Esc)"))
             .clicked()
         {
-            self.finish_part_edit();
+            let _ = self.finish_part_edit();
         }
     }
 

@@ -12,19 +12,18 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   so measure the stock. *Z zero* in Job setup changes it back. Projects you open keep their own Z zero.
   An inlay plug's own piece follows when you change *Z zero*, and a warning tells you when the files of a job have different ones.
   The label over the 3D preview now also counts Z from the work zero, as the G-code does.
-- **The tool no longer creeps down after a tool change.** On a machine that changes its own tools (the Mach3 / LinuxCNC post), a V-bit
-  went down at its plunge rate all the way from the tool changer's height. Every program now moves across first, then goes down at
-  rapid to the safe Z, and only plunges from there. That first move now always gives both X and Y, also when only one of them changes.
+- **The tool no longer creeps down after a tool change.** With the Mach3 / LinuxCNC post a V-bit went down at its plunge rate all the way
+  from the tool changer's height. Every program now moves across first, always giving both X and Y, then goes down at rapid to the safe
+  Z, and only plunges from there.
 - **Parking height of its own** (*File → Machines…*, below *Safe Z*): how far above the stock the tool goes up at the end of the
   program, with every post. Moves between cuts stay at the safe Z.
 - **The TX-35 post has *Start code* and *End code***, as the built-in posts do, for lines such as raising the spindle cylinder and the
   dust cover at the end. Both are empty.
 - **Click a toolpath to select its operation** in the Operations step, as a click on its row in the list does.
 - **Windows can be moved by their header again**, such as *Offset* and *Tile Fill*.
-- **Zooming in stops at the stock.** The view no longer goes through the material into a black screen, also when you orbit close to it.
+- **Zooming in stops at the stock** and no longer goes through it into a black screen, also when you orbit close to it.
 - **Pocket with a *Corners* tool and corner relief:** the Corners tool now cuts the dogbones or T-bones, sized to its own diameter,
-  and the main tool only clears the pocket. Before, the main tool cut them and the small tool then went round corners that were
-  already open.
+  and the main tool only clears the pocket. Before, the main tool cut them.
 - **A slow or missing network folder no longer freezes the window.** Exporting, saving and opening projects, importing, and exporting
   or importing machines, tool libraries and the app setup now go on beside the window, which says what it waits for. You can keep
   working meanwhile: what you change after *Save* counts as unsaved. Closing the window waits for a file that is still being written.
@@ -33,7 +32,7 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ### Changed: inlays that close
 
-An inlay's plug used to stop above the surface, with open gaps, at square corners, on narrow strokes and where it had a small hole. The
+An inlay's plug used to stop above the surface, with open gaps, at square corners, narrow strokes and small holes. The
 pocket and the plug now get the same sloped wall everywhere, and the plug wedges on it. Simulated
 ([inlay fit](docs/engineering/inlay-fit.md)), not yet cut in wood: do an air cut and the scrap test on that page first.
 

@@ -1,6 +1,6 @@
 //! Making Parts out of loose shapes: Make Part ([`make_part`]), and many groups at once for the import of old ones
 //! ([`make_parts`]). Where the shapes come in the cutting order is the caller's (`cut_order`).
-use super::{exact, live};
+use super::{exact, live, shape_world};
 use crate::i18n::tr_f;
 use crate::ids::{Fresh, ObjectId, OperationId};
 use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt};
@@ -20,11 +20,11 @@ pub(crate) struct Gather {
 /// Make Part: moves the shapes `sel` (and the text or import groups they use) into a new Part, places one instance there, and
 /// returns the instance's id. The shapes keep their ids and operations; their manual tabs become the Part's tabs, and a linked
 /// feature or generated set goes along with its sources. The Part's origin is the centre of the shapes' joint bounding box, rounded
-/// to 1/1000 mm so the move is exact, or the drawing's origin when a start point, a tab or a feature's result cannot be kept exactly
+/// to 1/1000 mm so the move is exact, or the drawing's origin when a curve, a start point, a tab or a feature's result cannot be kept exactly
 /// from there: nothing may take it for the centre. Start points and tabs then stay where they were, nearly always to the last bit
 /// (`exact`): one that is right from neither origin, or that the search has no work left for ([`exact::SEARCH_WORK`]), moves by a
 /// rounding error of some 1e-14 mm, which can change the last digit the program writes. Who needs the same program compares it
-/// (`persistence::compat`). Nothing happens when the selection may not be grouped (`why::make_part`).
+/// (`persistence::compat`, `commands::groups`). Nothing happens when the selection may not be grouped (`why::make_part`).
 pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<ObjectId> {
     make_part_noting(d, sel, name).map(|(id, _)| id)
 }
@@ -258,7 +258,7 @@ pub(crate) fn nest_parts(
 }
 
 /// The Part of `taken` and the instance that places it where it was: about the centre, or about the drawing's own origin, which adds
-/// nothing to round, when not every start point, tab and result of a linked feature comes out right from there. `broken` is the
+/// nothing to round, when not every curve, start point, tab and result of a linked feature comes out right from there. `broken` is the
 /// features that were out of date before. A generated set, or a text along a shape, keeps the drawing's origin.
 fn settled(
     d: &ProjectData,
@@ -321,7 +321,12 @@ fn settled(
             linked::invalid_in(&part, &Frame::Group(Some(inst.clone()))).is_subset(broken)
         };
         let linked = part.groups.iter().any(|g| g.linked.is_some());
-        if (!linked || follows()) && exact::settle(&inst, &mut part, &starts, &wanted, true, search)
+        // the contour of a curve is not on a grid (10.000000278 in an SVG file), so it can come back a rounding error away
+        let curves = (part.loops.iter().zip(&whole.loops))
+            .all(|(l, was)| was.native().is_none() || shape_world(&inst, l).cv == was.cv);
+        if curves
+            && (!linked || follows())
+            && exact::settle(&inst, &mut part, &starts, &wanted, true, search)
         {
             return (part, inst);
         }

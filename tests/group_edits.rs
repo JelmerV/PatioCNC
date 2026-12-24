@@ -1,7 +1,7 @@
 //! An edit of a group loses nothing that is not said: taken apart with its tabs switched off or as the original of a live array, and
 //! edited in the Part editor.
 use super::group_order::sequence;
-use patiocnc_core::commands::{parts as commands, scripted};
+use patiocnc_core::commands::{groups, parts as commands, scripted};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{ObjectId, OperationId};
@@ -344,6 +344,52 @@ fn a_group_in_a_live_array_is_taken_apart_with_its_copies() {
             d.undo(Scope::All).unwrap();
             assert!(d.data().instances == before.instances && d.data().arrays == before.arrays);
             assert_eq!(d.data().loops, before.loops);
+        }
+    }
+}
+
+/// What Make Part and Break into shapes leave in a live array is an original of it, which the Array command does not repeat again;
+/// what they take out of one is free, copies included.
+#[test]
+fn array_agrees_on_what_is_still_in_a_live_array() {
+    for grouped in [false, true] {
+        for ends in [false, true] {
+            let mut d = doc(with_tabs(plates(&[[20.0, 20.0], [70.0, 60.0]])));
+            let before: Selection = if grouped {
+                one(group(&mut d, &[0, 1]))
+            } else {
+                d.data().loops.iter().map(|l| l.id).collect()
+            };
+            // half of 1/1000 mm between the copies of a group ends the array, and so does a shape that is not in it
+            let sx = if grouped && ends { 5.0005 } else { 5.0 };
+            let first = d.data().loops.first().map(|l| l.id);
+            let originals = match first {
+                Some(id) if ends => one(id),
+                _ => before.clone(),
+            };
+            let layout = GridArray { sx, ..grid(3, 1) };
+            groups::array(&mut d, &originals, layout.clone()).unwrap();
+            let what = format!("{grouped} {ends}");
+            assert_eq!(
+                cuts(d.data()).len(),
+                if ends && !grouped { 4 } else { 6 },
+                "{what}"
+            );
+            if grouped {
+                commands::break_into_shapes(&mut d, &before).unwrap();
+            } else {
+                commands::make_part(&mut d, &before).unwrap();
+            }
+            assert_eq!(d.data().arrays.is_empty(), ends, "{what}");
+            let shapes = d.data().loops.iter().map(|l| l.id);
+            let groups = d.data().instances.iter().map(|i| i.id);
+            for id in shapes.chain(groups).collect::<Vec<_>>() {
+                let again = groups::array(&mut d, &one(id), layout.clone());
+                assert_eq!(again.is_ok(), ends, "{what}: {again:?}");
+                if ends {
+                    d.undo(Scope::All).unwrap();
+                }
+            }
         }
     }
 }

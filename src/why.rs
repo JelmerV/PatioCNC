@@ -6,6 +6,8 @@ use crate::model::ProjectData;
 use crate::opkind::OpKind;
 use crate::selection::Selection;
 
+pub mod groups;
+
 pub type Reason = Option<&'static str>;
 
 /// The selected shapes: top-level shapes and shapes of Parts (which share the id space).

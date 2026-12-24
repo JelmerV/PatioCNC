@@ -208,7 +208,7 @@ Implement unified nested-group commands, independent `Ctrl+D` vs. linked duplica
 It lands as three PRs:
 
 - **GL4a-1:** features and generated sets in groups (G13), and old groups that hold a whole one convert.
-- **GL4a-2:** the group commands, duplicates, resizing, `fit_to_stock` and arrays of groups.
+- **GL4a-2:** the group commands, duplicates, resizing, `fit_to_stock` and arrays of groups: `commands::groups`, with the reasons in `why::groups` for GL5.
 - **GL4a-3:** the group mark ([G19](groups-and-layers-decisions.md)), recursive box selection, `select_layer`, operation assignment and imports as one group.
 
 ```text

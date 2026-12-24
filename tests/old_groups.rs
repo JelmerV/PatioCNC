@@ -314,6 +314,62 @@ fn random_projects_keep_their_program_and_lose_nothing() {
     );
 }
 
+/// A grouped SVG import keeps its curves, whose coordinates are on no grid: it converts, to the same program.
+#[test]
+fn grouped_svg_imports_convert_with_their_curves() {
+    let crafted = r#"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 170.079 113.386">
+        <rect x="10.1" y="12.3" width="40.7" height="30.9"/><rect x="70.3" y="12.3" width="40.7" height="30.9"/>
+        <path d="M20.3 60.1C40.7 50.3 60.9 100.7 90.1 70.3S130 60 140.7 100.1L30.3 99.9Z"/><circle cx="140.1" cy="30.7" r="11.3"/></svg>"#;
+    let mut files = vec![("crafted".to_string(), crafted.to_string())];
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/brand");
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let name = e.file_name().into_string().unwrap();
+        if name.starts_with("patiocnc-document") && name.ends_with(".svg") {
+            files.push((name, std::fs::read_to_string(e.path()).unwrap()));
+        }
+    }
+    let (mut native, mut stayed) = (0, 0);
+    for (name, svg) in files {
+        for (kind, starts) in [
+            (OpKind::Online, false),
+            (OpKind::Pocket, false),
+            (OpKind::Outside, true),
+        ] {
+            let mut d = grid(kind);
+            let op = d.ops[0].id;
+            let mut made = patiocnc_core::svg::import_with(svg.as_bytes(), true)
+                .unwrap()
+                .loops;
+            for (l, k) in made.iter_mut().zip(20..) {
+                (l.id, l.ug) = (id(k), Some(3));
+                l.set_operation(Some(op));
+                l.start = starts.then_some(0.37);
+            }
+            native += made.iter().filter(|l| l.is_native()).count();
+            d.loops = made;
+            d.sid = 900;
+            validate_and_normalize(&mut d);
+            let (new, notes) = open(&d);
+            let what = format!("{name} {kind:?}");
+            if starts && !notes.is_empty() {
+                // a start point somewhere on a curve cannot always be placed to the last bit: then the group stays as it was
+                assert_eq!(notes, [Note::OldGroups(vec!["Group 1".into()])], "{what}");
+                assert!(new.parts.is_empty(), "{what}");
+                same_program(&d, &new, &what);
+                stayed += 1;
+                continue;
+            }
+            assert_eq!(notes, [], "{what}");
+            assert!(new.loops.is_empty() && new.parts.len() == 1, "{what}");
+            // the fraction of a start may differ in its last bit, the program not
+            assert!(starts || sequence(&new) == sequence(&d), "{what}");
+            same_program(&d, &new, &what);
+        }
+    }
+    println!("{native} curves, {stayed} groups with starts stayed");
+    assert!(native > 10, "{native} curves");
+}
+
 #[test]
 fn a_group_keeps_its_name_eye_and_lock() {
     let mut d = grid(OpKind::Online);

@@ -50,11 +50,17 @@
 - **Break into shapes of a live array's original** (`parts::breaking::break_all`): the loose shapes are the array's originals when what
   is cut stays exactly the same; else the array is flattened and its copies are broken up too, with a note.
 - **The cutting order** is the default (loose shapes, their array copies, instances, their copies) unless `cut_order` names grouped
-  shapes among the loose ones (`cut_order` module). A command that groups or ungroups calls `cut_order::explicit` before and
-  `record` after. `parts::make_part` keeps start points and tabs to the last bit where a value for that exists, so the program
-  nearly always stays the same; who needs certainty compares, as the import of old groups does.
+  shapes among the loose ones (`cut_order` module). A shape in a linked copy has no name of its own there, so an order that would
+  need one is refused, and `arrays::flatten` then makes the copies groups of their own.
+- **Group commands** (`commands::groups`) are worked out on a copy of the project and are all or nothing. `cut_order::keep` puts the
+  shapes back in their order, and `parts::same` compares what is cut before the step is made: the same shapes, order, start points
+  and tabs. When a start point or tab comes out a rounding error away, the program itself is compared. `why::groups` holds the
+  reasons for a refusal. One locked member locks a new group, and a locked group is not opened for editing until it is unlocked
+  (`why::groups::open`). `parts::make_part` alone promises less: start points and tabs stay to the last bit where a value for that
+  exists.
 - **Groups of older versions** (`LoopData::ug`) become Parts on opening ([L-PROJ-05](../legacy.md)). One that cannot keep its program
-  exactly stays loose with its `ug`, and until plan step GL4a Ctrl+G still makes such groups.
+  exactly stays loose with its `ug`. `commands::groups` never writes that mark and turns such a group into a real one only when the program
+  stays the same; until plan step GL5 the window's Ctrl+G still makes such groups.
 - A `LoopData` is either a legacy shape (its points `pts` and drawn-shape hints are its geometry) or a native one (CV2a): its contour (`model::native`) is authoritative and its `pts` are derived from it at 0.005 mm, never saved. An edit that changes the points, the closure or a drawn-shape hint without knowing the contour makes it a legacy shape: `LoopData::native` then answers `None` and a save writes the points (`shapes::make_polygon` drops the contour explicitly). Move, rotate, mirror, scale, array copies and Part placement keep it native (`LoopData::transform_native`; a non-uniform scale turns arcs into cubics, and `ce` becomes the earlier bound times the map's largest stretch plus the new error). Files carry native geometry in within a budget of derived points per load (`native::with_point_budget`); `commands::curves` adds and edits it (add a contour, replace one as one undo step or as a continuous drag, reverse, convert to polyline). An edit that would take the project's native points past `MAX_LOAD_POINTS` is refused (`EditError::TooManyCurvePoints`), so every saved file opens again. An edit that turns a native shape into a polyline is made, and `Document::take_follow_note` names it, saying that Undo brings the curves back (the CVD4 amendment); converting on purpose gives no note.
 - Each `LoopData` has `ops: Vec<OperationId>`: operation IDs referencing the same editable geometry. The scalar JSON `op` number is accepted (0 = none); shared geometry uses an array. Membership edits affect only the chosen operation. Split exports intersect memberships before generation, so a shared outline cannot leak another operation into a file.
 - Two kinds of group exist on a shape (`LoopData`): `grp` (a placed text, an import or a linked feature) and `ug` (made with Edit >

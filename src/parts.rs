@@ -24,6 +24,8 @@ mod exact;
 mod features;
 mod live;
 mod make;
+pub(crate) mod regroup;
+pub(crate) mod same;
 mod session;
 mod together;
 pub use breaking::break_into_shapes;

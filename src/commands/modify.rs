@@ -4,7 +4,7 @@
 use crate::selection::Selection;
 use std::collections::{BTreeSet, HashMap};
 
-use super::{run, run_selecting, Outcome};
+use super::{run, run_selecting, run_selecting_through, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
 use crate::i18n::{tr, tr_f};
@@ -80,9 +80,19 @@ pub fn offset(
         selection: sel,
         revision: doc.edit_ver(),
         points: None,
+        lifts: None,
     };
-    let (edits, skips, kept_native) = match why::in_part(doc.data(), sel) {
-        Some(_) => Default::default(),
+    let lifted = parts::lift::needs(doc.data(), sel).then(|| parts::lift::lift(doc.data(), sel));
+    let (edits, skips, kept_native) = match &lifted {
+        Some(Err(_)) => Default::default(),
+        Some(Ok(l)) => {
+            let ctx = crate::tools::ToolContext {
+                data: &l.data,
+                selection: &l.selection,
+                ..ctx
+            };
+            crate::tools::offset::plan_dist(&ctx, dist, keep)
+        }
         None => crate::tools::offset::plan_dist(&ctx, dist, keep),
     };
     let plan = crate::tools::ToolPlan {
@@ -96,11 +106,13 @@ pub fn offset(
         select: crate::tools::AfterSelect::Results,
         to_polyline: vec![],
         kept_native,
+        lifted: lifted.and_then(Result::ok).map(|_| sel.clone()),
     };
-    let consumed = doc.consumed_curves(&plan.consumed());
-    let o = run_selecting(
+    let consumed = super::tools::consumed(doc, &plan);
+    let o = run_selecting_through(
         doc,
         Some(tr(plan.label)),
+        plan.lifted.is_some(),
         |d| plan.apply_to(d),
         |sel| Some(sel.clone()),
     )?;

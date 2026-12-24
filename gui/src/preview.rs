@@ -1,6 +1,7 @@
 //! Previews for the tools that change the drawing: the tool is run for real on a scratch copy, what it would change is kept as a
 //! "ghost" drawn over the canvas, and everything is put back. Applying then does exactly what the ghost showed.
 use crate::app::App;
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::LoopData;
 use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
@@ -17,6 +18,8 @@ pub struct Ghost {
     pub loops: Vec<LoopData>,
     /// Shapes of the drawing the tool would replace or remove: drawn faded while the ghost shows.
     pub hide: BTreeSet<usize>,
+    /// The same for shapes of placed groups, by id.
+    pub hide_placed: BTreeSet<ObjectId>,
     /// What the tool says about the result (shapes too small, nothing to do...).
     pub note: Option<String>,
 }
@@ -97,7 +100,7 @@ impl App {
         if self.canvas.ghost.owner == owner && self.canvas.ghost.key == key {
             return;
         }
-        if self.doc.data().loops.len() > MAX_SHAPES {
+        if shapes_drawn(self.doc.data()) > MAX_SHAPES {
             self.canvas.ghost = Ghost {
                 owner,
                 key,
@@ -111,12 +114,12 @@ impl App {
             return;
         };
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
-        let orig_len = self.doc.data().loops.len();
-        let before_exp = patiocnc_core::expand::cutting(self.doc.data());
+        let before_exp = patiocnc_core::expand::for_cutting(self.doc.data());
         let after_exp = patiocnc_core::expand::cutting(&after);
         let mut used = vec![false; after_exp.loops.len()];
-        let mut hide = BTreeSet::new();
-        for (i, l) in before_exp.loops.iter().enumerate() {
+        let (mut hide, mut hide_placed) = (BTreeSet::new(), BTreeSet::new());
+        let of = &before_exp.provenance;
+        for (i, l) in before_exp.data.loops.iter().enumerate() {
             match after_exp
                 .loops
                 .iter()
@@ -124,10 +127,17 @@ impl App {
                 .position(|(k, a)| !used[k] && a == l)
             {
                 Some(k) => used[k] = true,
-                None if i < orig_len => {
-                    hide.insert(i);
-                }
-                None => {}
+                // the shapes are in cutting order here: a loose one can come after those of a group
+                None => match of.get(i) {
+                    Some(r) if r.instance.is_some() => {
+                        hide_placed.insert(r.shape);
+                    }
+                    Some(r) if r.cell.is_none() => {
+                        let loose = &self.doc.data().loops;
+                        hide.extend(loose.iter().position(|l| l.id == r.shape));
+                    }
+                    _ => {}
+                },
             }
         }
         let loops: Vec<LoopData> = after_exp
@@ -143,8 +153,17 @@ impl App {
             key,
             loops,
             hide,
+            hide_placed,
             note: msg,
         };
+    }
+}
+
+/// The shapes as they are cut, those of groups and live arrays included, as far as is needed to know there are too many.
+fn shapes_drawn(d: &patiocnc_core::model::ProjectData) -> usize {
+    match d.loops.len() {
+        n if n > MAX_SHAPES || d.instances.is_empty() => n,
+        _ => patiocnc_core::expand::cutting(d).loops.len(),
     }
 }
 

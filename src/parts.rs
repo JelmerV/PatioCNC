@@ -26,6 +26,7 @@ mod breaking;
 pub mod even_tabs;
 mod exact;
 mod features;
+pub mod lift;
 mod live;
 mod make;
 pub(crate) mod regroup;

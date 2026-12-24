@@ -632,12 +632,10 @@ mod tests {
         let guide = d.layers.iter().find(|l| l.name == "Guide").unwrap();
         assert!(guide.hidden, "frozen in the file");
         let guide_id = guide.id;
-        assert_eq!(d.loops.len(), 3);
-        assert_eq!(d.loops.iter().filter(|l| l.lay == Some(cut.id)).count(), 2);
-        assert_eq!(
-            d.loops.iter().filter(|l| l.lay == Some(guide.id)).count(),
-            1
-        );
+        let loops = &d.parts[0].loops;
+        assert_eq!(loops.len(), 3);
+        assert_eq!(loops.iter().filter(|l| l.lay == Some(cut.id)).count(), 2);
+        assert_eq!(loops.iter().filter(|l| l.lay == Some(guide.id)).count(), 1);
         // a second import joins the layers that are there, whatever the user did to them meanwhile
         a.edit(None, |d| {
             d.layer_mut(guide_id).unwrap().hidden = false;
@@ -650,7 +648,7 @@ mod tests {
             !d.layers.iter().find(|l| l.name == "Guide").unwrap().hidden,
             "the layer keeps its own state"
         );
-        assert_eq!(d.loops.len(), 6);
+        assert_eq!(d.parts.iter().map(|p| p.loops.len()).sum::<usize>(), 6);
     }
 
     #[test]

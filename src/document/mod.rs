@@ -18,7 +18,7 @@ use crate::{ids, shapes};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-mod curves;
+pub(crate) mod curves;
 mod derive;
 mod draft;
 pub mod edit;
@@ -138,6 +138,8 @@ pub struct Document {
     saved: Option<ProjectData>,
     /// What the last refresh of the linked features found, so an edit that leaves a feature's inputs alone skips its geometry.
     linked: shapes::linked::Memo,
+    /// The shapes of the selected groups as loose ones, for the tools that ask on every frame.
+    lifts: crate::parts::lift::Memo,
 }
 
 impl Default for Document {
@@ -173,6 +175,7 @@ impl Document {
             modified: false,
             saved: None,
             linked,
+            lifts: Default::default(),
         }
     }
 
@@ -616,6 +619,11 @@ impl Document {
         }
     }
 
+    /// The last lift of the shapes of selected groups ([`crate::parts::lift`]).
+    pub(crate) fn lifts(&self) -> &crate::parts::lift::Memo {
+        &self.lifts
+    }
+
     pub(crate) fn linked_memo(&self) -> &shapes::linked::Memo {
         &self.linked
     }
@@ -708,6 +716,7 @@ impl Document {
             modified: self.modified,
             saved: None,
             linked: self.linked.clone(),
+            lifts: Default::default(),
         };
         std::mem::replace(self, scratch)
     }

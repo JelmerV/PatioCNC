@@ -114,20 +114,21 @@ impl App {
             .ui
             .notes
             .iter()
-            .filter(|(until, _)| match *until {
-                NoteUntil::Fits(g) => {
-                    match shapes::bbox_many(d.loops.iter().filter(|l| l.grp == Some(g))) {
+            .filter(|(until, _)| match until {
+                NoteUntil::Fits(ids) => {
+                    let ids = ids.iter().copied().collect();
+                    let there = patiocnc_core::parts::lift::placed_shapes(d, &ids);
+                    match shapes::bbox_many(there.iter()) {
                         Some(b) => {
                             (b[2] - b[0]) <= d.stock.w + 1e-6 && (b[3] - b[1]) <= d.stock.h + 1e-6
                         }
                         None => true,
                     }
                 }
-                NoteUntil::Closed(g) => !d
-                    .loops
-                    .iter()
-                    .any(|l| l.grp == Some(g) && patiocnc_core::cleanup::is_open_path(l)),
-                NoteUntil::NotText(g) => !d.groups.iter().any(|x| x.id == g && x.text.is_some()),
+                NoteUntil::Closed(ids) => !(d.loops.iter())
+                    .chain(d.parts.iter().flat_map(|p| &p.loops))
+                    .any(|l| ids.contains(&l.id) && patiocnc_core::cleanup::is_open_path(l)),
+                NoteUntil::NotText(g) => !d.groups.iter().any(|x| x.id == *g && x.text.is_some()),
             })
             .map(|(_, s)| s.clone())
             .collect();

@@ -1,6 +1,5 @@
 //! Importing a drawing as one group (`groups::import`).
 use super::*;
-use patiocnc_core::commands::generate::place_import;
 use patiocnc_core::ids::LayerId;
 use patiocnc_core::imports::{decode_with, drawing, Options, FORMATS};
 use patiocnc_core::svg::{ImpLayer, Imported};
@@ -44,6 +43,38 @@ fn pdf() -> Vec<u8> {
         "{xref}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{at}\n%%EOF\n"
     ));
     pdf.into_bytes()
+}
+
+/// The shapes of a drawing added as loose ones, on the project's layers with the names the file has.
+fn place_loose(doc: &mut Document, imp: Imported, by: [f64; 2]) {
+    scripted::run(doc, None, |d| {
+        let layers: Vec<LayerId> = (imp.layers.iter())
+            .map(|il| {
+                let there = d.all_layers().into_iter().find(|l| l.name == il.name);
+                there.map(|l| l.id).unwrap_or_else(|| {
+                    let id = d.add_layer(&il.name);
+                    let l = d.layer_mut(id).unwrap();
+                    (l.hidden, l.locked) = (il.hidden, il.locked);
+                    if let Some(c) = il.color {
+                        l.color = hex_rgb(c);
+                    }
+                    id
+                })
+            })
+            .collect();
+        for mut l in imp.loops {
+            shapes::translate(&mut l, by[0], by[1]);
+            l.set_operation(None);
+            l.lay = l.lay.map(|n| layers[n.get() as usize - 1]);
+            l.id = ObjectId::default();
+            d.loops.push(l);
+            patiocnc_core::ids::normalize(d);
+        }
+    })
+    .unwrap();
+    let new = (doc.data().loops.iter().rev()).take_while(|l| l.ops.is_empty());
+    let new: Selection = new.map(|l| l.id).collect();
+    doc.set_selection(new);
 }
 
 fn read(path: &str, bytes: Vec<u8>) -> Imported {
@@ -178,15 +209,7 @@ fn the_program_is_that_of_loose_shapes() {
             let mut new = document(old.data().clone());
             let far = [200.5004, 60.25];
             let base = programs(old.data());
-            place_import(
-                &mut old,
-                read(path, bytes.clone()),
-                77,
-                "a".into(),
-                far[0],
-                far[1],
-            )
-            .unwrap();
+            place_loose(&mut old, read(path, bytes.clone()), far);
             done(groups::import(&mut new, read(path, bytes), "a", far));
             assert_eq!(sequence(new.data()), sequence(old.data()), "{path}");
             let program = programs(old.data());

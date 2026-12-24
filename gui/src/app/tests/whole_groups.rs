@@ -187,6 +187,7 @@ fn no_action_leaves_a_group_behind() {
             )
     };
     let mut ran = 0;
+    let mut through = std::collections::BTreeSet::new();
     for a in ACTIONS
         .iter()
         .filter(|a| edits.contains(&a.group) && !skipped(a))
@@ -216,17 +217,21 @@ fn no_action_leaves_a_group_behind() {
                     app.run_tool("array", |a| a.array_selection());
                 }
                 if app.tool_window_open(ToolWin::Relief) {
-                    assert!(app.make_relief(&Default::default()).is_err());
+                    assert!(app.make_relief(&Default::default()).is_ok());
                 }
                 ran += 1;
                 let (was, now) = (drawn(&before), drawn(app.doc.data()));
                 let (loose, group) = (was.0 != now.0, (&was.1, &was.2) != (&now.1, &now.2));
                 assert_eq!(loose, group, "{:?} in {step:?}, whole {whole}", a.id);
-                assert!(whole || !loose, "{:?} in {step:?}", a.id);
+                if !whole && loose {
+                    through.insert(format!("{:?}", a.id));
+                }
             }
         }
     }
     assert!(ran > 100, "{ran}");
+    // what changes shapes without moving them works on a shape in a group, and nothing else does
+    assert_eq!(Vec::from_iter(&through), ["Combine", "Corners", "Offset"]);
 }
 
 /// Copying or exporting a selection with a shape of a group in it is refused with the reason; Delete says where that shape goes.

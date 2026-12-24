@@ -17,7 +17,8 @@ use crate::model::{
 };
 use crate::reliefshapes::{self, Params, Profile};
 use crate::settings::{Choice, DefaultValue, FieldKind, FieldSpec, FieldValue, Values, When};
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 
 /// The relief generator.
 pub struct Reliefs;
@@ -224,6 +225,17 @@ fn by_id(loops: &[LoopData]) -> HashMap<ObjectId, &LoopData> {
     m
 }
 
+/// The shapes to look the sources of `r` up in: the drawing's, or when some are in groups the sources where they are on the stock (a
+/// group with linked copies counts where its first copy is).
+pub fn sources<'a>(d: &'a ProjectData, r: &ReliefRecord) -> Cow<'a, [LoopData]> {
+    let ids: HashSet<ObjectId> = r.sources.iter().map(|s| s.shape).collect();
+    let grouped = |p: &crate::model::PartDef| p.loops.iter().any(|l| ids.contains(&l.id));
+    match d.parts.iter().any(grouped) {
+        true => Cow::Owned(crate::parts::lift::placed_shapes(d, &ids)),
+        false => Cow::Borrowed(&d.loops),
+    }
+}
+
 /// The relief of the sources of `r` as they are now, and its record with the new fingerprint.
 pub fn build(
     loops: &[LoopData],
@@ -302,7 +314,7 @@ impl DynGenerator for Reliefs {
             return None;
         }
         let r = d.groups.iter().find(|g| g.id == key).and_then(record_of)?;
-        (inputs(&d.loops, r) != r.inputs).then(|| {
+        (inputs(&sources(d, r), r) != r.inputs).then(|| {
             tr("The shapes it was built from have changed since: rebuild it, or keep it as it is.")
                 .to_string()
         })
@@ -335,7 +347,7 @@ impl DynGenerator for Reliefs {
         if ctx.cancelled() {
             return Err(RegenError::Cancelled);
         }
-        let (relief, rec) = build(ctx.loops(), &r).map_err(|e| {
+        let (relief, rec) = build(&sources(ctx.data, &r), &r).map_err(|e| {
             RegenError::Unfit(tr_f(
                 "The relief cannot be rebuilt: {why} It stays as it was.",
                 &[("why", &e)],

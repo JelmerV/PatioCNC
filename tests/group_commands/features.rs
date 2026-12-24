@@ -98,7 +98,7 @@ fn a_box_and_a_text_along_a_shape_go_in_and_out() {
 }
 
 #[test]
-fn a_relief_goes_with_the_shapes_it_is_made_from() {
+fn a_relief_still_follows_the_shapes_it_is_made_from_in_a_group() {
     let mut d = grid(OpKind::Online);
     let record =
         serde_json::json!({"v": 1, "sources": [{"shape": 4, "height": 3.0, "profile": "flat"}]});
@@ -113,11 +113,11 @@ fn a_relief_goes_with_the_shapes_it_is_made_from() {
         )),
     });
     let mut doc = document(d);
-    let before = doc.data().clone();
-    let why = refused(&mut doc, |d| groups::group(d, &ids(&[4, 5])));
-    assert!(why.to_lowercase().contains("relief"), "{why}");
-    assert!(*doc.data() == before);
-    done(groups::group(&mut doc, &ids(&[1, 5])));
+    let recipe = doc.data().groups.clone();
+    done(groups::group(&mut doc, &ids(&[4, 5])));
+    assert!(doc.data().groups == recipe);
+    done(groups::group(&mut doc, &ids(&[1, 6])));
+    assert!(doc.data().groups == recipe);
 }
 
 /// The grid with curves instead of shapes 2 and 6: one closed, one open, both with an arc's error bound.

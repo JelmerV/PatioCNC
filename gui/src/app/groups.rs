@@ -1,7 +1,7 @@
 //! The group commands of the window: each runs one command of `patiocnc_core::commands::groups` on the selection, tells what the user
 //! has to know about it, and says why when it does nothing.
 use super::{App, Level};
-use patiocnc_core::commands::groups::{self, Answer, Refused};
+use patiocnc_core::commands::groups::{self, Answer, Done, Refused};
 use patiocnc_core::document::Document;
 use patiocnc_core::i18n::tr;
 use patiocnc_core::selection::Selection;
@@ -52,18 +52,21 @@ impl App {
 
     /// The reactions to a group command: what the user has to know about it, or why it did nothing.
     pub(crate) fn group_command(&mut self, r: Answer) {
+        let done = self.group_answer(r);
+        if let Some(done) = done.filter(|d| !d.notices.is_empty()) {
+            self.say(Level::Info, done.notices.join(" "));
+        }
+    }
+
+    /// What a group command did; nothing when it was refused, which is said here.
+    pub(crate) fn group_answer(&mut self, r: Answer) -> Option<Done> {
         match r {
-            Ok(o) => {
-                if let Some(done) = self.command(Ok(o)) {
-                    if !done.notices.is_empty() {
-                        self.say(Level::Info, done.notices.join(" "));
-                    }
-                }
+            Ok(o) => self.command(Ok(o)),
+            Err(Refused::Why(why)) => {
+                self.blocked(&why);
+                None
             }
-            Err(Refused::Why(why)) => self.blocked(&why),
-            Err(Refused::Edit(e)) => {
-                self.command::<()>(Err(e));
-            }
+            Err(Refused::Edit(e)) => self.command(Err(e)),
         }
     }
 

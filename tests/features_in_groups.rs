@@ -2,7 +2,7 @@
 //! there as it is on the drawing, and nothing takes it apart.
 mod editor;
 mod inlays;
-pub(super) mod sets;
+pub(crate) mod sets;
 mod turned;
 
 use super::group_order::{grid, sequence};

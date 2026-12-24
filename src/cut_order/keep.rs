@@ -502,6 +502,102 @@ fn keep_edited_as(
     kept
 }
 
+/// A shape in the cutting order: its id and the instances it is placed through (none for a loose one), and whether it is cut after the
+/// live-array copies.
+type Cut = ((ObjectId, Vec<ObjectId>), bool);
+
+/// The cutting order of `d` without array copies. The shapes `single` are in one place only, and told by their id.
+fn cuts(d: &ProjectData, key: &[ObjectId], single: &HashSet<ObjectId>) -> Vec<Cut> {
+    let defs = Defs::new(d);
+    let order = Order::new(d, &defs, key);
+    let mut slots = slots(d, &defs);
+    slots.retain(|s| s.cell.is_none());
+    (order.sorted(&slots).into_iter())
+        .map(|i| {
+            let s = &slots[i];
+            let path = match single.contains(&s.shape) {
+                true => vec![],
+                false => path(&order, s.place),
+            };
+            (
+                (s.shape, path),
+                order.rank(s).0 == 2 && !d.arrays.is_empty(),
+            )
+        })
+        .collect()
+}
+
+/// Gives the shapes of `out` the cutting order of `after`: the project a tool left when the shapes of some groups were loose, as in
+/// `lifted`, before it ran. `out` is `after` with those shapes back in their groups, and `before` is `lifted` with them there. What a
+/// live array makes the loose shapes cut before is cut where it was, with what is new after the shape before it.
+pub(crate) fn keep_lowered(
+    before: &ProjectData,
+    lifted: &ProjectData,
+    after: &ProjectData,
+    out: &mut ProjectData,
+) {
+    let single: HashSet<ObjectId> = (lifted.loops.iter().chain(&after.loops))
+        .map(|l| l.id)
+        .collect();
+    let was = cuts(before, &before.cut_order, &single);
+    let mut want = cuts(after, &after.cut_order, &single);
+    if was != cuts(lifted, &lifted.cut_order, &single) {
+        let mut follows: HashMap<Option<ObjectId>, Vec<ObjectId>> = HashMap::new();
+        let old: HashSet<&(ObjectId, Vec<ObjectId>)> = was.iter().map(|(k, _)| k).collect();
+        let mut last = None;
+        for (k, _) in &want {
+            match old.contains(k) {
+                true => last = Some(k.0),
+                false => follows.entry(last).or_default().push(k.0),
+            }
+        }
+        let there: HashSet<&(ObjectId, Vec<ObjectId>)> = want.iter().map(|(k, _)| k).collect();
+        let mut merged: Vec<Cut> = vec![];
+        let mut new = |merged: &mut Vec<Cut>, after: Option<ObjectId>, late: bool| {
+            let ids = follows.remove(&after).unwrap_or_default();
+            merged.extend(ids.into_iter().map(|id| ((id, vec![]), late)));
+        };
+        new(&mut merged, None, false);
+        for (k, late) in &was {
+            if there.contains(k) {
+                merged.push((k.clone(), *late));
+            }
+            new(&mut merged, Some(k.0), *late);
+        }
+        want = merged;
+    }
+    out.cut_order.clone_from(&before.cut_order);
+    tidy(out);
+    if cuts(out, &out.cut_order, &single) == want {
+        return;
+    }
+    let ranks: HashMap<&(ObjectId, Vec<ObjectId>), Rank> = (want.iter().enumerate())
+        .map(|(n, (k, late))| (k, (*late, n)))
+        .collect();
+    let none = [];
+    let key = {
+        let defs = Defs::new(out);
+        let order = Order::new(out, &defs, &none);
+        let rank = |s: &Slot| {
+            let path = match single.contains(&s.shape) {
+                true => vec![],
+                false => path(&order, s.place),
+            };
+            let last = (!out.arrays.is_empty(), usize::MAX);
+            ranks.get(&(s.shape, path)).copied().unwrap_or(last)
+        };
+        let mut now: Vec<(Rank, Slot)> = (slots(out, &defs).into_iter())
+            .filter(|s| s.cell.is_none())
+            .map(|s| (rank(&s), s))
+            .collect();
+        now.sort_by_key(|(rank, _)| *rank);
+        // when no key gives this order, the step tells the person (`in_order`)
+        written(out, &order, &now).0
+    };
+    out.cut_order = key;
+    tidy(out);
+}
+
 /// Where each shape comes in the cutting order: by its id and the instance it is directly in, and by its id alone (none for the
 /// instance), which is the first of its places.
 pub(crate) fn ranks(d: &ProjectData) -> HashMap<(ObjectId, Option<ObjectId>), usize> {

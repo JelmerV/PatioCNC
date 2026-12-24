@@ -67,7 +67,7 @@ fn the_program_of_every_kind_stays_through_every_step() {
 }
 
 /// Start points in the middle of edges and tabs, at odd sizes: halfway between two of the program's digits.
-pub(super) fn with_points(kind: OpKind, seed: u64) -> ProjectData {
+pub(crate) fn with_points(kind: OpKind, seed: u64) -> ProjectData {
     let mut d = grid(kind);
     let mut rng = Rng(seed);
     let op = d.ops[0].id;

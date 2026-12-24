@@ -167,6 +167,14 @@ pub(crate) fn keep_rest(before: &ProjectData, after: &mut ProjectData) -> bool {
     kept || wrong == 0
 }
 
+/// Whether the shapes that `after` still has of `before` are cut in the order they were: for a step on the shapes of groups
+/// (`parts::lift`), which has put the order right itself (`keep_lowered`), so that [`keep_rest`] has nothing to move.
+pub(crate) fn in_order(before: &ProjectData, after: &ProjectData) -> bool {
+    let (old, now) = (all_ids(before), all_ids(after));
+    let there = old.intersection(&now).copied().collect();
+    swapped(&Before::new(before, old, there).found(after)) == 0
+}
+
 /// What the person is told when a step could not keep the cutting order.
 pub(crate) fn changed() -> String {
     crate::i18n::tr("The shapes are cut in another order now, because linked copies or a live array are cut between them. Undo takes the step back.").into()

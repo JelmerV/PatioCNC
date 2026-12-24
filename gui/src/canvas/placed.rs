@@ -15,7 +15,7 @@ use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::shapes;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 const DASH: f64 = 5.0;
@@ -34,6 +34,8 @@ struct Key {
     listed_hash: u64,
     /// The live array whose dialog shows its own preview.
     previewed: Option<i64>,
+    /// The shapes a tool's preview replaces.
+    faded: BTreeSet<ObjectId>,
     scale_bits: u32,
     ppp_bits: u32,
     theme: Theme,
@@ -101,6 +103,7 @@ pub(super) fn paint(
         previewed: (app.tools.array.open && app.canvas.ghost.owner == "array")
             .then_some(app.tools.array.editing)
             .flatten(),
+        faded: app.canvas.ghost.hide_placed.clone(),
         scale_bits: view.scale.to_bits(),
         ppp_bits: ctx.pixels_per_point().to_bits(),
         theme: app.ui.theme,
@@ -261,7 +264,9 @@ fn colour(
     };
     let solo = app.canvas.solo_op;
     let faded = solo.is_some_and(|id| cutting(&|o| o == id).is_none());
-    if hot.is_some() || listed {
+    // as the loose shapes a preview replaces
+    let replaced = app.canvas.ghost.hide_placed.contains(&from.shape);
+    if (hot.is_some() || listed) && !replaced {
         return Look {
             colour: base,
             hot: true,
@@ -269,6 +274,7 @@ fn colour(
         };
     }
     let strength = if feature { 1.0 } else { 0.55 };
+    let strength = strength * if replaced { 0.3 } else { 1.0 };
     let strength =
         strength * if faded { 0.12 } else { 1.0 } * if from.skipped { 0.45 } else { 1.0 };
     Look {

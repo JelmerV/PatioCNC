@@ -497,7 +497,7 @@ pub fn import(doc: &mut Document, drawing: Imported, name: &str, by: [f64; 2]) -
             return Err(Refused::Why(drawing.warnings.join(" ")));
         }
         let mut loose = d.clone();
-        let all = super::super::generate::add_drawing(&mut loose, drawing, by, None);
+        let all = super::super::generate::add_drawing(&mut loose, drawing, by);
         let named = !name.trim().is_empty();
         if let [only] = all.iter().copied().collect::<Vec<_>>()[..] {
             let mut shape = loose.loops.iter_mut().filter(|l| l.id == only);

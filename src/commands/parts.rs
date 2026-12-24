@@ -73,6 +73,8 @@ pub fn break_into_shapes(
         }
     };
     let mut ended = false;
+    let mut before = doc.data().clone();
+    cut(&mut before);
     let out: Outcome<Selection> = kept(doc, label, cut, |d| {
         let ids: Vec<ObjectId> = ids.iter().copied().collect();
         let broken = parts::break_all(d, &ids);
@@ -81,6 +83,9 @@ pub fn break_into_shapes(
     })?;
     if ended && !out.value.is_empty() {
         doc.add_note(tr("The live array is flattened: as copies of the loose shapes, its copies would be cut a little differently. They are shapes of their own now.").into());
+    }
+    if !out.value.is_empty() && matches!(same_cut(&before, doc.data()), Err(Differs::Order)) {
+        doc.add_note(tr("The shapes are cut in another order now: those of a broken up group are ordinary shapes, which are cut before groups and live-array copies. Undo takes the step back.").into());
     }
     Ok(out)
 }

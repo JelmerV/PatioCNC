@@ -93,13 +93,17 @@ fn swapped(found: &[(Slot, Option<(bool, usize)>)]) -> usize {
 /// deleted placement named, and the group that followed a deleted loose shape, stay where they were. A loose shape that takes the
 /// place of one that went comes before what followed that one. The list of loose shapes stays as the command left it, and without a
 /// key nothing changes. A command that keeps the order itself (`keep`, `keep_edited`) has left nothing to do here.
-pub(crate) fn keep_rest(before: &ProjectData, after: &mut ProjectData) {
+///
+/// False when no key gives that order: then the person is told ([`changed`]). It cannot happen when something only goes: what is cut
+/// between the shapes of the oldest placement can be named, and the next oldest one was cut whole.
+#[must_use]
+pub(crate) fn keep_rest(before: &ProjectData, after: &mut ProjectData) -> bool {
     if before.cut_order.is_empty() {
-        return;
+        return true;
     }
     let (old, now) = (all_ids(before), all_ids(after));
     if old.iter().all(|id| now.contains(id)) {
-        return;
+        return true;
     }
     let there = old.intersection(&now).copied().collect();
     let was = Before::new(before, old, there);
@@ -112,7 +116,7 @@ pub(crate) fn keep_rest(before: &ProjectData, after: &mut ProjectData) {
     let new = |id: &ObjectId| !was.ids.contains(id);
     let replaced = !gone.is_empty() && after.loops.iter().any(|l| new(&l.id));
     if wrong == 0 && !replaced {
-        return;
+        return true;
     }
     let loose: Vec<(usize, usize)> = (found.iter())
         .filter(|(s, _)| s.place.is_none() && s.cell.is_none())
@@ -148,17 +152,22 @@ pub(crate) fn keep_rest(before: &ProjectData, after: &mut ProjectData) {
         order.push((last, *s));
     }
     order.sort_by_key(|(place, _)| *place);
-    let key = {
+    let (key, kept) = {
         let defs = Defs::new(after);
         let order: Vec<_> = (order.into_iter().enumerate())
             .map(|(n, (place, s))| ((place.0, n), s))
             .collect();
-        keep::written(&Order::new(after, &defs, &[]), &order)
+        keep::written(after, &Order::new(after, &defs, &[]), &order)
     };
     let left = std::mem::replace(&mut after.cut_order, key);
     tidy(after);
-    let better = swapped(&was.found(after));
-    if better > wrong || (better == wrong && !replaced) {
+    if !kept && swapped(&was.found(after)) >= wrong {
         after.cut_order = left;
     }
+    kept || wrong == 0
+}
+
+/// What the person is told when a step could not keep the cutting order.
+pub(crate) fn changed() -> String {
+    crate::i18n::tr("The shapes are cut in another order now, because linked copies or a live array are cut between them. Undo takes the step back.").into()
 }

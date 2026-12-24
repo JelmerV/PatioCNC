@@ -3,7 +3,8 @@
 //! drawn like shapes, lit by the operation under the pointer.
 //!
 //! Placing, dashing and tessellating them takes far longer than a frame has when a group is large, so the triangles are kept, as those
-//! of the loose shapes are (`render::draw_shapes_mesh`), until something they are made from changes: see [`Key`]. Only what is on
+//! of the loose shapes are (`render::draw_shapes_mesh`), until something they are made from changes: see [`Key`]. They are made when a
+//! frame is drawn from the same as the one before; one that is not, as in a zoom or a drag, is drawn directly. Only what is on
 //! screen or near it is made: at a close zoom a large outline has hundreds of thousands of dashes. Panning past that makes them again.
 use super::render::{hash_set, hash_slice};
 use crate::app::{App, View};
@@ -50,6 +51,8 @@ struct Cached {
 #[derive(Default)]
 pub struct Kept {
     now: RefCell<Option<Cached>>,
+    /// What the last frame that had none was drawn from.
+    last: RefCell<Option<Key>>,
     /// How many times they were made.
     #[cfg(test)]
     builds: std::cell::Cell<usize>,
@@ -108,11 +111,28 @@ pub(super) fn paint(
     let mut now = kept.now.borrow_mut();
     // the old ones go before the new ones are made
     now.take_if(|c| c.key != key || !c.region.contains_rect(seen));
+    if now.is_none() && kept.last.replace(Some(key.clone())).as_ref() != Some(&key) {
+        // new in this frame, and while zooming or dragging new in the next one too: keeping would only cost a copy
+        let mut marks = vec![];
+        draw(view, app, shown, &key, hover, screen, |mark| {
+            marks.push(mark);
+            if marks.len() == 256 {
+                painter.extend(marks.drain(..));
+            }
+        });
+        painter.extend(marks);
+        return;
+    }
     let cached = now.get_or_insert_with(|| {
         #[cfg(test)]
         kept.builds.set(kept.builds.get() + 1);
         let region = screen.expand2(screen.size() / 2.0);
-        let mut mesh = build(ctx, view, app, shown, &key, hover, region);
+        let mut mesh = egui::Mesh::default();
+        let options = epaint::TessellationOptions::default();
+        let mut tess = epaint::Tessellator::new(ctx.pixels_per_point(), options, [1, 1], vec![]);
+        draw(view, app, shown, &key, hover, region, |mark| {
+            tess.tessellate_shape(mark, &mut mesh);
+        });
         mesh.vertices.shrink_to_fit();
         mesh.indices.shrink_to_fit();
         Cached {
@@ -133,27 +153,17 @@ pub(super) fn paint(
     painter.add(egui::Shape::Mesh(mesh));
 }
 
-fn build(
-    ctx: &egui::Context,
+/// The lines and marks that show in `region`.
+fn draw(
     view: &View,
     app: &App,
     shown: &DisplayExpanded,
     key: &Key,
     hover: Hover,
     region: Rect,
-) -> egui::Mesh {
+    mut put: impl FnMut(egui::Shape),
+) {
     let d = app.doc.data();
-    let mut tess = epaint::Tessellator::new(
-        ctx.pixels_per_point(),
-        epaint::TessellationOptions {
-            // as the loose shapes: soft edges take twice the triangles
-            feathering: shown.shapes.len() <= 1000,
-            ..Default::default()
-        },
-        [1, 1],
-        vec![],
-    );
-    let mut mesh = egui::Mesh::default();
     for s in &shown.shapes {
         let (shape, from) = (&s.geometry, &s.source);
         if from.cell.is_some_and(|c| key.previewed == Some(c.0)) {
@@ -172,9 +182,9 @@ fn build(
         if shapes::is_point(shape) {
             let c = view.w2s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
             let st = Stroke::new(1.4_f32, col);
-            tess.tessellate_circle(epaint::CircleShape::stroke(c, 4.0, st), &mut mesh);
+            put(egui::Shape::circle_stroke(c, 4.0, st));
             for arm in [Vec2::new(7.0, 0.0), Vec2::new(0.0, 7.0)] {
-                tess.tessellate_line_segment([c - arm, c + arm], st, &mut mesh);
+                put(egui::Shape::line_segment([c - arm, c + arm], st));
             }
             continue;
         }
@@ -187,15 +197,14 @@ fn build(
         }
         if feature && !from.skipped {
             let st = Stroke::new(if hot { 2.4_f32 } else { 1.6_f32 }, col);
-            tess.tessellate_path(&epaint::PathShape::line(pts, st), &mut mesh);
+            put(egui::Shape::line(pts, st));
         } else {
             let st = Stroke::new(1.4_f32, col);
             dashes(&pts, region, |dash| {
-                tess.tessellate_line_segment(dash, st, &mut mesh);
+                put(egui::Shape::line_segment(dash, st));
             });
         }
     }
-    mesh
 }
 
 /// The colour of a shape, and whether an operation that cuts it is under the pointer.

@@ -76,7 +76,8 @@ impl Rig {
         }
     }
 
-    fn paint(&mut self) -> egui::Mesh {
+    /// One frame, as it goes to egui.
+    fn frame(&mut self) -> Vec<egui::epaint::ClippedShape> {
         let shown = self.app.placed_shapes().expect("placed shapes");
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
@@ -91,11 +92,18 @@ impl Rig {
             let (view, app) = (&self.view, &self.app);
             paint(&painter, view, app, &shown, self.features, hover);
         });
-        let meshes = out.shapes.iter().filter_map(|s| match &s.shape {
+        out.shapes
+    }
+
+    /// The kept triangles, once the same is drawn a second time.
+    fn paint(&mut self) -> egui::Mesh {
+        self.frame();
+        let shapes = self.frame();
+        let mut meshes = shapes.iter().rev().filter_map(|s| match &s.shape {
             egui::Shape::Mesh(m) => Some((**m).clone()),
             _ => None,
         });
-        meshes.last().unwrap_or_default()
+        meshes.next().unwrap_or_default()
     }
 
     /// What is drawn when nothing was kept.
@@ -153,7 +161,7 @@ fn the_triangles_are_kept_until_something_they_are_made_from_changes() {
         ("another screen", |r| {
             // the new scale holds from the next frame, the size of the screen from the one after
             r.ctx.set_pixels_per_point(2.0);
-            r.paint();
+            r.frame();
         }),
         ("one operation alone", |r| {
             r.app.canvas.solo_op = Some(r.ops[1])
@@ -181,6 +189,34 @@ fn the_triangles_are_kept_until_something_they_are_made_from_changes() {
         assert_eq!(r.builds(), n + 1, "{what}: made again, once");
         assert_eq!(after, r.fresh(), "{what}");
         assert!(after != before || what == "undone", "{what}: it shows");
+    }
+}
+
+/// While something changes in every frame, as in a zoom or a drag, nothing is made to keep; what is seen is the same.
+#[test]
+fn what_changes_in_every_frame_is_drawn_directly_and_looks_the_same() {
+    for features in [false, true] {
+        let mut r = Rig::new();
+        r.features = features;
+        for _ in 0..5 {
+            r.view.scale *= 1.01;
+            r.frame();
+        }
+        assert_eq!(r.builds(), 0);
+        r.view.scale = 2.0;
+        let mut seen = || {
+            let shapes = r.frame();
+            let shown = r.ctx.tessellate(shapes, r.ctx.pixels_per_point());
+            let meshes = shown.into_iter().map(|p| match p.primitive {
+                egui::epaint::Primitive::Mesh(m) => m,
+                _ => panic!("only lines"),
+            });
+            (meshes.collect::<Vec<_>>(), r.builds())
+        };
+        let (direct, none) = seen();
+        let (kept, one) = seen();
+        assert_eq!((none, one), (0, 1));
+        assert!(!direct.is_empty() && direct == kept);
     }
 }
 
@@ -281,7 +317,8 @@ fn a_moving_pointer_makes_nothing_again() {
         assert!(Arc::ptr_eq(&extra, &snap));
     }
     r.app.edit(None, |d| d.instances[0].x += 5.0);
-    let (now, extra) = run(&mut r, place(12));
+    run(&mut r, place(12));
+    let (now, extra) = run(&mut r, place(13));
     assert_eq!(now, n + 1);
     assert!(!Arc::ptr_eq(&extra, &snap) && extra != snap);
 }
@@ -331,4 +368,18 @@ fn dashes_are_where_egui_puts_them_and_only_those_in_the_region() {
     let mut n = 0;
     dashes(&huge, Rect::from_min_size(Pos2::ZERO, SCREEN), |_| n += 1);
     assert!((90..100).contains(&n), "{n}");
+}
+
+/// Loose shapes lose their soft edges above a thousand of them, because they are made again more often; without them the dashes and
+/// letters of a placed drawing are thinner and dimmer, so it keeps them at any size.
+#[test]
+fn a_large_drawing_keeps_its_soft_edges() {
+    let mut r = Rig::new();
+    let soft = |m: egui::Mesh| m.vertices.iter().any(|v| v.color == Color32::TRANSPARENT);
+    assert!(soft(r.paint()));
+    r.app
+        .edit(None, |d| (d.arrays[0].cols, d.arrays[0].rows) = (40, 30));
+    let shown = r.app.placed_shapes().expect("placed shapes");
+    assert!(shown.shapes.len() > 1000);
+    assert!(soft(r.paint()));
 }

@@ -78,8 +78,7 @@ impl Job {
         d.stock.w = 2.0 * w + 10.0 + 2.0 * room;
         d.stock.h = h + 2.0 * room;
         d.stock.t = 12.0;
-        // the replay of these tests counts its depths from the surface
-        d.stock.zm = "top".into();
+        d.stock.zm = "top".into(); // the replay reads depths from the program as Z
         d.tools = vec![self.vbit.clone(), self.mill.clone()];
         for s in &self.shapes {
             let pts: Vec<P2> = s

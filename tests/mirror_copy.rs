@@ -127,12 +127,14 @@ fn the_mirrored_copy_cuts_the_mirror_image_of_the_original() {
         let (a, b) = (cut_points(&out_a, m), cut_points(&out_b, |p| p));
         assert!(a.len() > 10, "the original cuts ({} points)", a.len());
         // the corner arcs are split into segments from the end the tool starts at, and climb milling runs the copy the other way
-        // round, so their in-between points may sit a few hundredths apart
+        // round, so their in-between points may sit a few hundredths apart (and, on the ramps beside the tabs, a little higher or lower)
         let unmatched = |x: &BTreeSet<[i64; 3]>, y: &BTreeSet<[i64; 3]>| -> Vec<[i64; 3]> {
             x.iter()
                 .filter(|p| {
                     !y.iter().any(|q| {
-                        q[2] == p[2] && (q[0] - p[0]).abs() <= 5 && (q[1] - p[1]).abs() <= 5
+                        (q[2] - p[2]).abs() <= 2
+                            && (q[0] - p[0]).abs() <= 5
+                            && (q[1] - p[1]).abs() <= 5
                     })
                 })
                 .copied()

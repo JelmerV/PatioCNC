@@ -71,6 +71,9 @@ fn tabs_below_the_stock_and_on_a_tight_curve_are_told_apart_from_neighbours() {
     let op = OperationId::from_wire(1);
     d.loops.push(shapes::new_circle([40.0, 40.0], 7.2, op));
     d.ops[0].p.tabs = true;
+    // the ramps beside a tab of 2 mm leave it a foot wide enough to hold; those of a low one do not
+    assert!(found(&d, Kind::TabCut).is_empty());
+    d.ops[0].p.tab_h = Some(0.5);
     let f = found(&d, Kind::TabCut);
     assert!(f[0].msg.contains("of its own cut"), "{}", f[0].msg);
 }
@@ -87,7 +90,7 @@ fn a_tab_on_a_core_too_small_to_be_thrown_is_no_warning() {
     ] {
         let mut d = job(kind, [80.0, 80.0, 12.0], end_mill(), 12.0, &[]);
         d.loops.push(shapes::new_circle([40.0, 40.0], r, op));
-        d.ops[0].p.tabs = true;
+        (d.ops[0].p.tabs, d.ops[0].p.tab_h) = (true, Some(0.5));
         let f = found(&d, Kind::TabCut);
         assert_eq!(!f.is_empty(), warned, "{kind:?}, radius {r}: {f:?}");
     }

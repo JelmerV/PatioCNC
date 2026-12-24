@@ -95,7 +95,7 @@ pub(in crate::toolpath) fn make_lead(
 }
 
 /// Emits the move back to the arc start at `pz`, plunge to `z`, and lead-in arc onto the path. `pz` is the depth the lead itself was cut
-/// at last (0 before the first), which is not the last pass's where the lead ran on top of a tab: below it lies uncut stock.
+/// at last (0 before the first), which is not the last pass's where the lead ran on a tab or its ramp: below it lies uncut stock.
 pub(in crate::toolpath) fn emit_in(
     b: &mut PathBuilder,
     l: &Lead,

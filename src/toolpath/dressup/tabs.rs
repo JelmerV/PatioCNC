@@ -1,6 +1,7 @@
 //! Holding tabs dressup: automatic tab interval computation, manual tab assignment and lifted tab passes.
 use super::super::geom::{inside_eo, nearest_on_ring, path_f, point_at, S};
 use super::super::oppath::{Item, MoveKind, PathBuilder};
+use super::super::plan::descent_feed;
 use super::super::TabMark;
 use super::{DressupSettings, Role};
 use crate::clip::Path;
@@ -198,94 +199,166 @@ fn level(b: &mut PathBuilder, s: &DressupSettings, pts: &[[f64; 2]], reliefs: &[
     }
 }
 
-/// Emits one depth pass at `z` that lifts over each holding tab interval in `iv` (`MoveKind::TabUp` / `TabDown`).
-/// Any corner relief follows the body's Z (cut at `ztab` when the corner falls inside a tab).
-pub(in crate::toolpath) fn emit_pass(
-    b: &mut PathBuilder,
-    s: &DressupSettings,
-    pts: &[[f64; 2]],
-    z: f64,
-    iv: &[[f64; 2]],
-    reliefs: &[Vec<super::Way>],
-) {
-    level(b, s, pts, reliefs);
-    let mut cum = vec![0.0];
-    for i in 1..pts.len() {
-        let l = cum[i - 1] + (pts[i][0] - pts[i - 1][0]).hypot(pts[i][1] - pts[i - 1][1]);
-        cum.push(l);
-    }
-    // a tab over the start of a closed path (an interval from 0, and one to the end): the pass starts and ends on top of it, so the
-    // tool never goes down to `z` inside the tab
-    let total = cum.last().copied().unwrap_or(0.0);
-    let wrapped = starts_in_tab(iv);
-    let mut bps: Vec<(f64, bool)> = Vec::new();
-    for [a, bpt] in iv {
-        if !(wrapped && *a <= 1e-9) {
-            bps.push((*a, true));
+/// How far a tab's ramps run along the path for each mm they climb: with a plunge feed of a third of the cutting feed or more, the tool
+/// keeps its cutting feed on the way down as well.
+const RAMP_RUN: f64 = 3.0;
+
+/// The height of the tool along a closed path that goes over holding tabs. Every tab stands at `ztab` over its whole stretch, and
+/// the ramps up to it and down from it lie outside that stretch, so they only add wood to its foot.
+pub(in crate::toolpath) struct Heights {
+    /// Positions along the path and the height there, going up from 0 to the path's length; straight in between.
+    stops: Vec<[f64; 2]>,
+}
+
+impl Heights {
+    /// For the pass at `z` over a path `total` long, with the tabs `iv` along it. `deepest`: the operation's last depth. The slope
+    /// follows from that one and not from `z`, so each pass goes down along the ramp that the pass above it left.
+    pub(in crate::toolpath) fn new(
+        iv: &[[f64; 2]],
+        total: f64,
+        ztab: f64,
+        z: f64,
+        deepest: f64,
+    ) -> Self {
+        let mut tabs: Vec<[f64; 2]> = Vec::with_capacity(iv.len());
+        let mut sorted: Vec<[f64; 2]> = iv
+            .iter()
+            .map(|v| v.map(|d| d.clamp(0.0, total)))
+            .filter(|v| v[1] - v[0] > 1e-9)
+            .collect();
+        sorted.sort_by(|p, q| p[0].total_cmp(&q[0]));
+        for v in sorted {
+            match tabs.last_mut() {
+                Some(t) if v[0] <= t[1] + STOP => t[1] = t[1].max(v[1]),
+                _ => tabs.push(v),
+            }
         }
-        if !(wrapped && *bpt >= total - 1e-9) {
-            bps.push((*bpt, false));
-        }
-    }
-    let (mut bi, mut cur) = (0usize, wrapped);
-    b.feed(
-        None,
-        None,
-        Some(s.z0 + if cur { s.ztab } else { z }),
-        s.plunge,
-        MoveKind::Plunge,
-    );
-    for i in 1..pts.len() {
-        while bi < bps.len() && bps[bi].0 <= cum[i] + 1e-9 {
-            let (pos, t) = bps[bi];
-            bi += 1;
-            let d = cum[i] - cum[i - 1];
-            let u = if d != 0.0 {
-                (pos - cum[i - 1]) / d
-            } else {
-                0.0
+        let (Some(first), Some(last)) = (tabs.first().copied(), tabs.last().copied()) else {
+            return Heights {
+                stops: vec![[0.0, z], [total, z]],
             };
-            let x = pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * u;
-            let y = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u;
-            b.feed(
-                Some(x),
-                Some(y),
-                Some(s.z0 + if cur { s.ztab } else { z }),
-                s.feed,
-                MoveKind::Cut,
-            );
-            cur = t;
-            b.feed(
-                None,
-                None,
-                Some(s.z0 + if cur { s.ztab } else { z }),
-                s.plunge,
-                if cur {
-                    MoveKind::TabUp
-                } else {
-                    MoveKind::TabDown
-                },
-            );
+        };
+        let part = (ztab - z) / (ztab - deepest.min(z));
+        // the stretch between two tabs, cut at `z` over at least half of its length: with little room the ramps are steeper
+        let gap = |from: f64, to: f64| {
+            let run = (RAMP_RUN * (ztab - deepest.min(z))).min((to - from) / 4.0) * part;
+            [[from, ztab], [from + run, z], [to - run, z], [to, ztab]]
+        };
+        let mut stops: Vec<[f64; 2]> = Vec::with_capacity(4 * tabs.len() + 6);
+        for t in tabs.windows(2) {
+            stops.extend(gap(t[0][1], t[1][0]));
         }
-        let zh = s.z0 + if cur { s.ztab } else { z };
-        b.feed(
-            Some(pts[i][0]),
-            Some(pts[i][1]),
-            Some(zh),
-            s.feed,
-            MoveKind::Cut,
-        );
-        for &way in reliefs.get(i).into_iter().flatten() {
-            // a corner inside a tab (one over the start included: the pass stays on top of it to the end) is relieved at the tab's top
-            super::emit_relief(b, s, pts[i], way, zh);
+        // the stretch over the start of the path: from the last tab to the end, and on from 0 to the first tab
+        if first[0] + total - last[1] > STOP {
+            let over = gap(last[1], first[0] + total);
+            let start = height(&over, total);
+            stops.extend(over.iter().filter(|s| s[0] < total));
+            stops.push([total, start]);
+            stops.push([0.0, start]);
+            stops.extend(
+                over.iter()
+                    .filter(|s| s[0] > total)
+                    .map(|s| [s[0] - total, s[1]]),
+            );
+        } else {
+            stops.extend([[0.0, ztab], [total, ztab]]);
+        }
+        stops.sort_by(|p, q| p[0].total_cmp(&q[0]));
+        Heights { stops }
+    }
+
+    /// The height at the start of the path, which is also the one at its end.
+    pub(in crate::toolpath) fn start(&self) -> f64 {
+        self.stops[0][1]
+    }
+
+    /// How far the tool goes down for each mm along the path at `d` (below 0: up).
+    fn fall(&self, d: f64) -> f64 {
+        let i = self.stops.partition_point(|s| s[0] < d);
+        match (i.checked_sub(1).map(|i| self.stops[i]), self.stops.get(i)) {
+            (Some(a), Some(b)) if b[0] > a[0] => (a[1] - b[1]) / (b[0] - a[0]),
+            _ => 0.0,
+        }
+    }
+
+    fn at(&self, d: f64) -> f64 {
+        // a corner of the path right at a stop has that stop's height, so no sliver of a ramp is left beside it
+        match self.stops.iter().find(|s| (s[0] - d).abs() < STOP) {
+            Some(s) => s[1],
+            None => height(&self.stops, d),
         }
     }
 }
 
-/// Whether the path starts inside a tab (an interval from its first point): the pass then starts on top of the tab, and so does any
-/// lead-in to it.
-pub(in crate::toolpath) fn starts_in_tab(iv: &[[f64; 2]]) -> bool {
-    iv.iter().any(|v| v[0] <= 1e-9 && v[1] > 1e-9)
+/// Two places along a path closer than this (mm) are one.
+const STOP: f64 = 1e-3;
+
+/// The height at `d` along the straight pieces between `stops`.
+fn height(stops: &[[f64; 2]], d: f64) -> f64 {
+    let i = stops.partition_point(|s| s[0] < d);
+    match (i.checked_sub(1).map(|i| stops[i]), stops.get(i)) {
+        (Some(a), Some(b)) if b[0] > a[0] => a[1] + (b[1] - a[1]) * (d - a[0]) / (b[0] - a[0]),
+        (_, Some(b)) => b[1],
+        (Some(a), None) => a[1],
+        (None, None) => 0.0,
+    }
+}
+
+/// The length of the path `pts`.
+pub(in crate::toolpath) fn length(pts: &[[f64; 2]]) -> f64 {
+    pts.windows(2)
+        .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+        .sum()
+}
+
+/// Emits one depth pass that goes over the holding tabs as `heights` says, along the path all the way: up a ramp at the cutting feed
+/// (`MoveKind::TabUp`) and down one no faster than the plunge feed allows (`MoveKind::TabDown`), so the cutter never stands still and
+/// burns the wood. Any corner relief is cut at the height the body has at that corner.
+pub(in crate::toolpath) fn emit_pass(
+    b: &mut PathBuilder,
+    s: &DressupSettings,
+    pts: &[[f64; 2]],
+    heights: &Heights,
+    reliefs: &[Vec<super::Way>],
+) {
+    level(b, s, pts, reliefs);
+    let mut h = heights.start();
+    b.feed(None, None, Some(s.z0 + h), s.plunge, MoveKind::Plunge);
+    let mut cum = 0.0;
+    let mut from = 0.0;
+    for i in 1..pts.len() {
+        let (p, q) = (pts[i - 1], pts[i]);
+        let len = (q[0] - p[0]).hypot(q[1] - p[1]);
+        let end = cum + len;
+        let mut go = |b: &mut PathBuilder, to: [f64; 2], d: f64| {
+            let next = heights.at(d);
+            let drop = h - next;
+            let kind = if drop.abs() < 1e-9 {
+                MoveKind::Cut
+            } else if drop < 0.0 {
+                MoveKind::TabUp
+            } else {
+                MoveKind::TabDown
+            };
+            // from the whole ramp, so all the moves along it have one feed
+            let fall = heights.fall((from + d) / 2.0);
+            let feed = descent_feed(s.feed, s.plunge, fall.hypot(1.0), fall);
+            b.feed(Some(to[0]), Some(to[1]), Some(s.z0 + next), feed, kind);
+            (h, from) = (next, d);
+        };
+        for stop in &heights.stops {
+            if stop[0] > cum + STOP && stop[0] < end - STOP {
+                let u = (stop[0] - cum) / len;
+                let at = [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u];
+                go(b, at, stop[0]);
+            }
+        }
+        go(b, q, end);
+        cum = end;
+        for &way in reliefs.get(i).into_iter().flatten() {
+            super::emit_relief(b, s, q, way, s.z0 + h);
+        }
+    }
 }
 
 /// Manual tabs: put each tab on the closest closed toolpath (within `reach` mm of it) and turn it into a length interval along that path.
@@ -446,7 +519,6 @@ mod tests {
         let iv = [[2.0, 8.0], [20.0, 24.0]];
         let got = rebase(&iv, &SQUARE, [5.0, 0.0]);
         assert_eq!(got, vec![[0.0, 3.0], [15.0, 19.0], [37.0, 40.0]]);
-        assert!(starts_in_tab(&got));
         // a start past the tabs moves each of them back to the end of the path
         assert_eq!(
             rebase(&iv, &SQUARE, [0.0, 5.0]),
@@ -458,6 +530,58 @@ mod tests {
     fn rebase_keeps_the_tabs_when_the_start_did_not_move() {
         let iv = [[2.0, 8.0], [20.0, 24.0]];
         assert_eq!(rebase(&iv, &SQUARE, [0.0, 0.0]), iv.to_vec());
-        assert!(!starts_in_tab(&iv));
+    }
+
+    /// (height, position) where the pass over `iv` on a path 100 mm long changes slope.
+    fn stops(iv: &[[f64; 2]], z: f64) -> Vec<[f64; 2]> {
+        Heights::new(iv, 100.0, -4.0, z, -6.0).stops
+    }
+
+    #[test]
+    fn ramps_lie_outside_the_tab_and_every_pass_follows_one_slope() {
+        let iv = [[20.0, 30.0], [70.0, 80.0]];
+        let deep = [
+            [0.0, -6.0],
+            [14.0, -6.0],
+            [20.0, -4.0],
+            [30.0, -4.0],
+            [36.0, -6.0],
+            [64.0, -6.0],
+            [70.0, -4.0],
+            [80.0, -4.0],
+            [86.0, -6.0],
+            [100.0, -6.0],
+        ];
+        assert_eq!(stops(&iv, -6.0), deep);
+        // the pass above it stops halfway down the same ramps
+        let half = Heights::new(&iv, 100.0, -4.0, -5.0, -6.0);
+        assert_eq!(half.at(17.0), -5.0);
+        assert_eq!(half.at(33.0), -5.0);
+        assert_eq!(half.at(50.0), -5.0);
+    }
+
+    #[test]
+    fn a_path_can_start_on_a_ramp_or_on_a_tab() {
+        // the ramp down from the tab runs over the start: it begins and ends at one height
+        let h = Heights::new(&[[88.0, 98.0]], 100.0, -4.0, -6.0, -6.0);
+        assert!((h.start() + 4.0 + 2.0 / 3.0).abs() < 1e-9);
+        assert_eq!(h.at(100.0), h.start());
+        assert_eq!(h.at(4.0), -6.0);
+        // the tab itself does, split in two by `rebase`
+        let h = Heights::new(&[[0.0, 5.0], [95.0, 100.0]], 100.0, -4.0, -6.0, -6.0);
+        assert_eq!([h.start(), h.at(100.0), h.at(5.0)], [-4.0; 3]);
+        assert_eq!(h.at(50.0), -6.0);
+    }
+
+    #[test]
+    fn between_tabs_close_together_half_is_still_cut_through() {
+        let h = Heights::new(&[[10.0, 20.0], [28.0, 40.0]], 100.0, -4.0, -6.0, -6.0);
+        assert_eq!(
+            [h.at(20.0), h.at(22.0), h.at(26.0), h.at(28.0)],
+            [-4.0, -6.0, -6.0, -4.0]
+        );
+        // tabs that touch or overlap are one
+        let h = Heights::new(&[[10.0, 20.0], [15.0, 30.0]], 100.0, -4.0, -6.0, -6.0);
+        assert_eq!([h.at(18.0), h.at(25.0)], [-4.0; 2]);
     }
 }

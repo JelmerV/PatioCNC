@@ -16,7 +16,8 @@ Machines, posts, tool racks and tool changers, tool libraries and old projects. 
 - The tool rack (File → Machines, the **Tool rack** tab): for a machine with a tool changer, which tool is in which slot (`T`) and its
   length offset register (`H`, empty = the slot's number). A slot two rows share, a tool in two rows, slot 0 or a tool the library does
   not have are shown at the row. Each row has a **Note** for your own words (its collet, a spare holder), and its tool can be **Empty
-  slot**, so a slot without a tool can keep its number and note. Notes are saved with the machine and are not in the program. The program writes the rack's numbers, and the export stops when two tools of one program share a
+  slot**, so a slot without a tool can keep its number and note; no tool of a program gets
+  the number of an empty slot. Notes are saved with the machine and are not in the program. The program writes the rack's numbers, and the export stops when two tools of one program share a
   number or, for a post that requires slots, a tool has none.
 - The TX-35 tool changer: `examples/machines/tx35/` is a ready machine folder with its own post, listed in the machine
   catalogue as TX-35 ATC with an empty tool rack (or File → Import machine… its `.patiomachine`, or copy the folder); its README

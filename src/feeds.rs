@@ -249,8 +249,11 @@ pub fn suggest(
     };
     // to the hundred, but not past the cutter's or the machine's own limit
     let mut rounded_rpm = round_to(rpm, 100.0).max(100.0);
-    let top = machine.and_then(|mc| mc.rpm_max).unwrap_or(f64::MAX);
-    if rounded_rpm > top || (t.dia > 12.0 && t.rpm > 0.0 && rounded_rpm > t.rpm) {
+    let held = |v: f64| {
+        machine
+            .is_none_or(|mc| v >= mc.rpm_min.unwrap_or(0.0) && v <= mc.rpm_max.unwrap_or(f64::MAX))
+    };
+    if !held(rounded_rpm) || (t.dia > 12.0 && t.rpm > 0.0 && rounded_rpm > t.rpm) {
         rounded_rpm = rpm;
     }
     let (pass, pass_notes) = pass_for(m, t, rigid);
@@ -285,7 +288,11 @@ pub fn apply(
         plunge: Some(s.plunge),
         so: Some(s.so),
     };
+    // a second tool that is not in use has no values, or it would come back with those of another material
     let second = second.filter(|_| crate::opkind::two_tools(p));
+    if second.is_none() {
+        (p.custom2, p.flat_pass) = (None, None);
+    }
     let (a, b) = (of(main), of(second));
     if let Some(s) = &a {
         p.custom = Some(feeds(s));
@@ -590,6 +597,11 @@ mod tests {
         let t = tool("flat", 6.0, 2, 18000.0);
         let s = suggest("softwood", &t, Rigidity::Heavy, Some(&m)).unwrap();
         assert_eq!((s.rpm, s.feed, s.plunge), (8050.0, 505.0, 3.0));
+        let mut from = Machine::default();
+        from.rpm_min = Some(12040.0);
+        let t = tool("flat", 6.0, 2, 12000.0);
+        let s = suggest("softwood", &t, Rigidity::Light, Some(&from)).unwrap();
+        assert_eq!(s.rpm, 12040.0);
         // a big cutter the machine cannot turn slowly enough for: said
         let mut quick = Machine::default();
         quick.rpm_min = Some(8000.0);

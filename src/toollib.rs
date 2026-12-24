@@ -553,7 +553,13 @@ pub fn reassign_missing(ops: &mut [Operation], tools: &[Tool]) -> usize {
     let mut n = 0;
     for o in ops.iter_mut() {
         if !tools.iter().any(|t| t.id == o.p.tool) {
-            o.p.tool = first.id.clone();
+            // without what was set for the lost one: its pass can be many times what the first tool takes
+            crate::opkind::edit::pick_tool(
+                &mut o.p,
+                crate::opkind::Setting::Tool,
+                Some(first.id.clone()),
+                tools,
+            );
             n += 1;
         }
     }

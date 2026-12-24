@@ -443,7 +443,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
     p.preset = None;
     // nor does it cut the layers the last one cuts
     p.layers.clear();
-    let base_tool = p.tool.clone();
+    let last = p.clone();
     let base_was_draw = p.kind == OpKind::Draw;
     let base_kind = p.kind;
     p.kind = match kind {
@@ -581,9 +581,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         p.f_dir = None;
         p.custom2 = None;
     }
-    if p.tool != base_tool {
-        crate::opkind::edit::drop_tool_values(&mut p);
-    }
+    crate::opkind::edit::drop_tool_values(&mut p, &last);
     p
 }
 

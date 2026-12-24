@@ -182,12 +182,26 @@ pub fn set(
     })
 }
 
-/// Takes out of a new operation what the last one had set for its tool: another tool starts with its own feeds and passes. (A relief's
-/// pass is that of its roughing mill and has just been set.)
-pub fn drop_tool_values(p: &mut OpParams) {
-    (p.custom, p.custom2) = (None, None);
-    (p.v_pass, p.flat_pass) = (None, None);
-    if p.kind != super::OpKind::Relief {
+/// Takes out of a new operation `p`, a copy of `last` for another kind, what was set for a tool it does not have: each tool's custom
+/// feeds and passes go when that tool is another one, and the depth per pass when another tool cuts with it now or it was, or becomes, a
+/// drill's peck. (A relief's pass has just been set for its roughing mill.)
+pub fn drop_tool_values(p: &mut OpParams, last: &OpParams) {
+    use super::OpKind as K;
+    if p.tool != last.tool {
+        (p.custom, p.v_pass) = (None, None);
+    }
+    if p.tool2 != last.tool2 {
+        (p.custom2, p.flat_pass) = (None, None);
+    }
+    fn cuts(p: &OpParams) -> (bool, Option<&str>) {
+        let tool = if p.kind.pass_from_tool2() {
+            p.tool2.as_deref()
+        } else {
+            Some(p.tool.as_str())
+        };
+        (p.kind == K::Drill, tool)
+    }
+    if p.kind != K::Relief && cuts(p) != cuts(last) {
         p.pass_depth = None;
     }
 }

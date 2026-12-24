@@ -277,3 +277,74 @@ fn another_tool_does_not_take_over_a_suggested_pass_or_feed() {
     pick_tool(&mut pocket, Setting::Tool2, Some("flat".into()), &d.tools);
     assert_eq!(pocket.pass_depth, None);
 }
+
+/// The same for the ways a tool changes without being picked: the last operation's second tool, a drill, a deleted tool.
+#[test]
+fn a_pass_does_not_reach_another_tool_by_a_detour() {
+    use patiocnc_core::opkind::OpKind as K;
+    use patiocnc_core::shapes::new_op_params;
+    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/vcarve_circle.project.json");
+    let mut d = load_project(&std::fs::read_to_string(p).unwrap())
+        .unwrap()
+        .data;
+    let v = d.tools.iter().find(|t| t.id == d.ops[0].p.tool).unwrap();
+    let v = v.clone();
+    let tool = |id: &str, shape: &str, dia: f64, pd: f64| {
+        let mut t = v.clone();
+        (t.id, t.shape) = (id.into(), shape.into());
+        (t.dia, t.pd, t.tip) = (dia, pd, 0.0);
+        t
+    };
+    let (ball, mill) = (
+        tool("ball", "ball", 1.0, 0.3),
+        tool("mill", "flat", 6.0, 3.0),
+    );
+    let first = tool("first", "vbit", 6.0, 2.0);
+    d.tools = vec![first.clone(), v.clone(), ball.clone(), mill.clone()];
+    // a relief roughs with its second tool: that pass is not one for its ball nose
+    let carve = d.ops[0].p.clone();
+    let p = &mut d.ops[0].p;
+    (p.kind, p.tool, p.tool2) = (K::Relief, "ball".into(), Some("mill".into()));
+    p.pass_depth = Some(2.0);
+    p.custom2 = Some(CustomFeeds::default());
+    for kind in [K::Pocket, K::Flute, K::Outside] {
+        let n = new_op_params(&d, kind);
+        assert_eq!((n.tool.as_str(), n.pass_depth), ("ball", None), "{kind:?}");
+    }
+    // a new relief that picks another roughing mill does not take over the feeds of the last one
+    d.ops[0].p.tool2 = Some("first".into());
+    let n = new_op_params(&d, K::Relief);
+    assert_eq!((n.tool2.as_deref(), n.custom2), (Some("mill"), None));
+    // a V-carve with a clearing mill
+    d.ops[0].p = carve;
+    let p = &mut d.ops[0].p;
+    (p.tool2, p.flat) = (Some("mill".into()), Some(2.0));
+    let suggest = |p: &mut patiocnc_core::model::OpParams, mat: &str| {
+        feeds::apply(p, mat, (Some(&v), Some(&mill)), Rigidity::Light, None)
+    };
+    assert!(suggest(p, "aluminium"));
+    let of_mill = (p.custom2.clone(), p.flat_pass);
+    assert!(of_mill.0.is_some() && of_mill.1.is_some());
+    // the next one keeps what belongs to the same mill, although its V-bit is another
+    let n = new_op_params(&d, K::VCarve);
+    assert_eq!((n.tool.as_str(), n.custom.is_none()), ("first", true));
+    assert_eq!(
+        (n.custom2, n.flat_pass, n.pass_depth),
+        (of_mill.0, of_mill.1, None)
+    );
+    // a pass is no peck
+    assert_eq!(new_op_params(&d, K::Drill).pass_depth, None);
+    // without a floor the mill is idle, and keeps nothing of the last material for later
+    let mut idle = d.ops[0].p.clone();
+    idle.flat = None;
+    assert!(suggest(&mut idle, "softwood"));
+    assert_eq!((idle.custom2, idle.flat_pass), (None, None));
+    // a deleted tool leaves nothing to the first one of the list
+    let mut ops = d.ops.clone();
+    ops[0].p.pass_depth = Some(6.0);
+    let n = patiocnc_core::toollib::reassign_missing(&mut ops, &[ball, mill.clone()]);
+    let p = &ops[0].p;
+    assert_eq!((n, p.tool.as_str(), p.pass_depth), (1, "ball", None));
+    assert_eq!(p.custom, Some(CustomFeeds::default()));
+}

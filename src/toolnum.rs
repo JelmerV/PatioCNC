@@ -40,6 +40,8 @@ pub fn resolve(
     machine: &Machine,
     mode: ToolNumbers,
 ) -> Result<Vec<Resolved>, String> {
+    let empty = machine.tool_table.iter().filter(|s| s.is_empty());
+    let empty: std::collections::BTreeSet<u16> = empty.map(|s| s.number).collect();
     // steps 1 and 2
     let fixed: Vec<Option<Resolved>> = used
         .iter()
@@ -51,7 +53,8 @@ pub fn resolve(
                     from: NumberFrom::Rack,
                 });
             }
-            t.number.map(|n| Resolved {
+            // its own number, unless the rack says that slot is empty: a tool changer would fetch nothing there
+            t.number.filter(|n| !empty.contains(n)).map(|n| Resolved {
                 number: n,
                 offset: t.length_offset.unwrap_or(n),
                 from: NumberFrom::Tool,
@@ -70,14 +73,12 @@ pub fn resolve(
                             &[("tools", &missing.join(", "))]));
         }
     }
-    // step 3: order of first use, skipping the numbers taken above
-    // (and those of the slots the rack says are empty: the machine would fetch nothing there)
-    let empty = machine.tool_table.iter().filter(|s| s.is_empty());
+    // step 3: order of first use, skipping the numbers taken above and the empty slots
     let taken: std::collections::BTreeSet<u16> = fixed
         .iter()
         .flatten()
         .map(|r| r.number)
-        .chain(empty.map(|s| s.number))
+        .chain(empty)
         .collect();
     let mut next: u16 = 1;
     let out: Vec<Resolved> = used
@@ -85,7 +86,7 @@ pub fn resolve(
         .zip(fixed)
         .map(|(t, r)| {
             r.unwrap_or_else(|| {
-                while taken.contains(&next) {
+                while next < u16::MAX && taken.contains(&next) {
                     next = next.saturating_add(1);
                 }
                 let n = next;
@@ -426,6 +427,12 @@ mod tests {
         };
         let r = resolve(&[&lib[0]], &empty, ToolNumbers::FirstUse).unwrap();
         assert_eq!(r[0].number, 2);
+        // nor when it is the tool's own number: a post that needs a slot says there is none
+        let mut own = lib[0].clone();
+        own.number = Some(1);
+        let r = resolve(&[&own], &empty, ToolNumbers::FirstUse).unwrap();
+        assert_eq!(r[0].number, 2);
+        assert!(resolve(&[&own], &empty, ToolNumbers::Required).is_err());
         // the rule `resolve` refuses a program by: the two tools of slot 5 used together
         let (a, b) = (&lib[0], &lib[1]);
         let m = Machine {

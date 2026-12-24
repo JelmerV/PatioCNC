@@ -673,3 +673,37 @@ fn the_fluted_column_is_refused_on_a_machine_without_room() {
     let found = crate::checks::run(&d, &o);
     assert!(found.is_empty(), "{found:?}");
 }
+
+/// Every sample has Z0 on the bed, and so have the pieces its plugs are cut from: its notes send nobody to the top of the stock.
+#[test]
+fn the_notes_put_z0_where_the_program_has_it() {
+    use crate::modes::ZZero;
+    for kind in [
+        Kind::NamePlate,
+        Kind::Box,
+        Kind::Relief,
+        Kind::ShapedRelief,
+        Kind::Oval,
+        Kind::DiamondSign,
+        Kind::FlutedColumn,
+    ] {
+        let mut d = project(400.0, 400.0, 80.0, false);
+        fill_kind(&mut d, false, kind).unwrap();
+        let pieces = d.ops.iter().filter_map(|o| o.p.piece.as_ref());
+        assert!(
+            d.stock.z_zero() == ZZero::Height
+                && pieces.clone().all(|p| ZZero::of(&p.zm) == ZZero::Height),
+            "{kind:?}"
+        );
+        assert!(
+            d.notes.contains("on the bed under"),
+            "{kind:?}: {}",
+            d.notes
+        );
+        assert!(
+            !d.notes.contains("on the top of") && !d.notes.contains("on top of each"),
+            "{kind:?}"
+        );
+        assert!(d.notes.contains("thickness"), "{kind:?}");
+    }
+}

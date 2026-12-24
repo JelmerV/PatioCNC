@@ -1,7 +1,7 @@
 //! Every way a selection reaches the project through a command of the core: none changes, copies or deletes the loose shapes of a selection
 //! and leaves a placed group, or a shape of one, behind without saying so. A new command that takes a selection fails
 //! `every_command_that_takes_a_selection_is_listed` until it is put in the list here, with what it does about groups.
-use patiocnc_core::commands::{self, arrays, curves, fit_joints, generate, modify, regen};
+use patiocnc_core::commands::{self, arrays, curves, fit_joints, generate, groups, modify, regen};
 use patiocnc_core::document::Document;
 use patiocnc_core::ids::{LayerId, ObjectId};
 use patiocnc_core::model::*;
@@ -91,6 +91,21 @@ const COMMANDS: &[(&str, Does)] = &[
         }),
     ),
     ("generate::ungroup", Other("ends groups of loose shapes; a placed part is not one")),
+    ("groups::copies::array", All(|d, s| { let _ = groups::array(d, s, grid()); })),
+    ("groups::copies::duplicate_independent", All(|d, s| { let _ = groups::duplicate_independent(d, s, [90.0, 0.0]); })),
+    ("groups::copies::duplicate_linked", Other("one placed group, refused with anything beside it: run below")),
+    ("groups::copies::unlink", Other("the same")),
+    ("groups::resize::fit_to_stock", All(|d, s| { let _ = groups::fit_to_stock(d, s); })),
+    ("groups::resize::resize_drag", All(|d, s| {
+        let start = d.data().clone();
+        let _ = groups::resize_drag(d, &start, s, FROM, TO);
+        d.end_continuous();
+    })),
+    ("groups::resize::resize_unlinked", All(|d, s| { let _ = groups::resize_unlinked(d, s, FROM, TO); })),
+    ("groups::structure::add_to_group", Other("takes the target by its id: run below")),
+    ("groups::structure::group", All(|d, s| { let _ = groups::group(d, s); })),
+    ("groups::structure::remove_from_group", Other("things of one group: run below")),
+    ("groups::structure::ungroup", Other("placed groups; a loose shape beside them has no group to end: run below")),
     (
         "linked::add_inlay",
         All(|d, s| {
@@ -308,6 +323,14 @@ fn drawing(deep: bool) -> (ProjectData, [ObjectId; 2], ObjectId, ObjectId) {
     (d, [ids[0], ids[1]], inner, top)
 }
 
+/// The outlines of the placed groups, at any depth, where they are on the stock.
+fn placed(d: &ProjectData) -> Vec<Vec<i64>> {
+    let mut d = d.clone();
+    d.loops.clear();
+    let cut = patiocnc_core::expand::cutting(&d);
+    cut.loops.iter().map(|l| l.pts.to_vec()).collect()
+}
+
 fn document(d: &ProjectData) -> Document {
     let mut f = shapes::blank_project();
     f.data = d.clone();
@@ -349,7 +372,7 @@ fn a_command_changes_all_of_the_selection_or_none_of_it() {
                 let now = doc.data();
                 let loose =
                     now.loops != d.loops || now.relief != d.relief || now.groups != d.groups;
-                if loose != (now.instances != d.instances) {
+                if loose != (placed(now) != placed(&d)) {
                     wrong.push(format!("{name}, deep {deep}: leaves a whole group behind"));
                 }
             }
@@ -432,5 +455,46 @@ fn a_selection_with_a_group_of_groups_can_be_exported() {
         let sel = Selection::from([top]);
         assert!(can_export(&d, Some(&sel)), "deep {deep}");
         assert!(encode(&d, Some(&sel), Format::Svg).is_some());
+    }
+}
+
+type GroupCommand = fn(&mut Document, &Selection) -> groups::Answer;
+
+/// The group commands that work on something in particular refuse a selection that mixes places or holds more than that.
+#[test]
+fn the_group_commands_refuse_what_they_would_leave_behind() {
+    for deep in [false, true] {
+        let (d, lone, inner, top) = drawing(deep);
+        for sel in [
+            Selection::from([lone[0], inner]),
+            Selection::from([lone[0], inner, top]),
+            Selection::from([lone[0], top]),
+        ] {
+            let runs: [(&str, GroupCommand); 4] = [
+                ("duplicate_linked", |d, s| {
+                    groups::duplicate_linked(d, s, [90.0, 0.0])
+                }),
+                ("unlink", groups::unlink),
+                ("ungroup", groups::ungroup),
+                ("remove_from_group", groups::remove_from_group),
+            ];
+            for (name, run) in runs {
+                if name == "ungroup" && !sel.contains(&inner) {
+                    continue; // the group ends and the shape beside it stays selected: all of it is there
+                }
+                let mut doc = document(&d);
+                let r = run(&mut doc, &sel);
+                assert!(
+                    matches!(r, Err(groups::Refused::Why(_))),
+                    "{name} {sel:?}: {r:?}"
+                );
+                assert_eq!(doc.data(), &d, "{name}");
+            }
+        }
+        // into the group: the loose shape goes, a shape already in a group does not come along unsaid
+        let mut doc = document(&d);
+        let r = groups::add_to_group(&mut doc, &Selection::from([lone[0], inner]), top);
+        assert!(matches!(r, Err(groups::Refused::Why(_))), "{r:?}");
+        assert_eq!(doc.data(), &d);
     }
 }

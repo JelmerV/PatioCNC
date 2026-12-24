@@ -4,7 +4,7 @@
 (                        Y11.063.)
 (Tools:                  T1 1/4in compression bit, T2 1/4in ball nose, T3 6 mm ball nose. 2)
 (                        tool changes -M6-.)
-(Cutting:                Down to Z -6 mm. 12211 mm of cutting, about 9 min 54 s in all.)
+(Cutting:                Down to Z -6 mm. 12248 mm of cutting, about 9 min 56 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - Mach3 / LinuxCNC)
 (Stock 90 x 90 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -179,7 +179,7 @@ G1 Y78.563
 G1 X79.688
 G0 Z1
 G0 X11.063 Y11.063
-G0 Z-1.125
+G0 Z0.3
 (Pass 1)
 G1 Z-1.425 F800
 G1 Y12.188 F3200
@@ -245,7 +245,7 @@ G1 Y78.563
 G1 Y79.688
 G0 Z1
 G0 X79.688 Y11.063
-G0 Z-1.125
+G0 Z0.3
 (Pass 1)
 G1 Z-1.425 F800
 G1 Y12.188 F3200
@@ -311,7 +311,7 @@ G1 Y78.563
 G1 Y79.688
 G0 Z1
 G0 X11.063 Y11.063
-G0 Z-1.125
+G0 Z0.3
 (Pass 2)
 G1 Z-2.85 F800
 G1 X79.688 F3200
@@ -503,7 +503,7 @@ G1 Y78.563
 G1 X79.688
 G0 Z1
 G0 X11.063 Y11.063
-G0 Z-2.55
+G0 Z0.3
 (Pass 2)
 G1 Z-2.85 F800
 G1 Y12.188 F3200
@@ -569,7 +569,7 @@ G1 Y78.563
 G1 Y79.688
 G0 Z1
 G0 X79.688 Y11.063
-G0 Z-2.55
+G0 Z0.3
 (Pass 2)
 G1 Z-2.85 F800
 G1 Y12.188 F3200
@@ -635,7 +635,7 @@ G1 Y78.563
 G1 Y79.688
 G0 Z1
 G0 X11.063 Y11.063
-G0 Z-2.55
+G0 Z0.3
 (Pass 3)
 G1 Z-4.275 F800
 G1 X79.688 F3200
@@ -863,7 +863,7 @@ G1 Y78.563
 G1 X79.688
 G0 Z1
 G0 X11.063 Y11.063
-G0 Z-3.975
+G0 Z0.3
 (Pass 3)
 G1 Z-4.275 F800
 G1 Y12.188 F3200
@@ -929,7 +929,7 @@ G1 Y78.563
 G1 Y79.688
 G0 Z1
 G0 X79.688 Y11.063
-G0 Z-3.975
+G0 Z0.3
 (Pass 3)
 G1 Z-4.275 F800
 G1 Y12.188 F3200
@@ -995,7 +995,7 @@ G1 Y78.563
 G1 Y79.688
 G0 Z1
 G0 X11.063 Y11.063
-G0 Z-3.975
+G0 Z0.3
 (Pass 4)
 G1 Z-5.7 F800
 G1 X79.688 F3200
@@ -1253,7 +1253,7 @@ G1 Y78.563
 G1 X79.688
 G0 Z1
 G0 X11.063 Y11.063
-G0 Z-5.4
+G0 Z0.3
 (Pass 4)
 G1 Z-5.7 F800
 G1 Y12.188 F3200
@@ -1319,7 +1319,7 @@ G1 Y78.563
 G1 Y79.688
 G0 Z1
 G0 X79.688 Y11.063
-G0 Z-5.4
+G0 Z0.3
 (Pass 4)
 G1 Z-5.7 F800
 G1 Y12.188 F3200

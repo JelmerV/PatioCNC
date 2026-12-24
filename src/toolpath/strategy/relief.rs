@@ -294,7 +294,7 @@ impl Strategy for Relief {
                 let dz = range / n as f64;
                 let rstep = ((rt.dia * rm.stepover / 100.0 / rp.gc).round() as usize).max(1);
                 let (rr, rise) = (rt.dia / 2.0, |rho: f64| rg.rise(rho));
-                let mut cleared = Cleared::new(&rp);
+                let mut cleared = Cleared::new(&rp, rr);
                 let mut layers = Vec::with_capacity(n);
                 for li in 0..n {
                     if cancel.is_cancelled() {

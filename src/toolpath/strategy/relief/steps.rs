@@ -112,15 +112,22 @@ impl Stock {
                 if along + half < 0.0 || along - half > l {
                     continue;
                 }
+                let k = j * self.nx + i;
+                self.fresh[k] &= !rough;
+                // nothing to take where the stock is below the lowest the tool gets here already: that saves most of the work, as the
+                // lines lie close together
+                let deep = top - (along + half).clamp(0.0, l) * fall;
+                let was = f64::from(self.top[k]);
+                if was <= deep || was <= deep + (bit.rise)(off.abs().min(bit.r)) {
+                    continue;
+                }
                 let mut low = f64::INFINITY;
                 for part in down {
                     let s = (along + part * half).clamp(0.0, l);
                     let d = off.hypot(s - along).min(bit.r);
                     low = low.min(top - s * fall + (bit.rise)(d));
                 }
-                let k = j * self.nx + i;
                 self.top[k] = self.top[k].min(low as f32);
-                self.fresh[k] &= !rough;
             }
         }
     }

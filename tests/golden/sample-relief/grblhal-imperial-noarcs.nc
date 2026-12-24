@@ -7,7 +7,7 @@
 (                        ball nose, then 0.2362 in: 6 mm ball nose-.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
-(Cutting:                Down to Z -0.25 in. 451.2 in of cutting, about 10 min 54 s in all.)
+(Cutting:                Down to Z -0.25 in. 452.7 in of cutting, about 10 min 56 s in all.)
 (End:                    Lifts to Z 0.1969 in, stops the spindle, goes to X0 Y0.)
 (PatioCNC - grblHAL)
 (Stock 3.5 x 3.5 x 0.5 in; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -174,7 +174,7 @@ G1 Y3.0086
 G1 X3.0508
 G0 Z0.0394
 G0 X0.4773 Y0.4773
-G0 Z-0.0477
+G0 Z0.0118
 (Pass 1)
 G1 Z-0.0595 F31.5
 G1 Y0.5195 F125.98
@@ -240,7 +240,7 @@ G1 Y3.0086
 G1 Y3.0508
 G0 Z0.0394
 G0 X3.0508 Y0.4773
-G0 Z-0.0477
+G0 Z0.0118
 (Pass 1)
 G1 Z-0.0595 F31.5
 G1 Y0.5195 F125.98
@@ -306,7 +306,7 @@ G1 Y3.0086
 G1 Y3.0508
 G0 Z0.0394
 G0 X0.4773 Y0.4773
-G0 Z-0.0477
+G0 Z0.0118
 (Pass 2)
 G1 Z-0.1191 F31.5
 G1 X3.0508 F125.98
@@ -498,7 +498,7 @@ G1 Y3.0086
 G1 X3.0508
 G0 Z0.0394
 G0 X0.4773 Y0.4773
-G0 Z-0.1073
+G0 Z0.0118
 (Pass 2)
 G1 Z-0.1191 F31.5
 G1 Y0.5195 F125.98
@@ -564,7 +564,7 @@ G1 Y3.0086
 G1 Y3.0508
 G0 Z0.0394
 G0 X3.0508 Y0.4773
-G0 Z-0.1073
+G0 Z0.0118
 (Pass 2)
 G1 Z-0.1191 F31.5
 G1 Y0.5195 F125.98
@@ -630,7 +630,7 @@ G1 Y3.0086
 G1 Y3.0508
 G0 Z0.0394
 G0 X0.4773 Y0.4773
-G0 Z-0.1073
+G0 Z0.0118
 (Pass 3)
 G1 Z-0.1786 F31.5
 G1 X3.0508 F125.98
@@ -846,7 +846,7 @@ G1 Y3.0086
 G1 X3.0508
 G0 Z0.0394
 G0 X0.4773 Y0.4773
-G0 Z-0.1668
+G0 Z0.0118
 (Pass 3)
 G1 Z-0.1786 F31.5
 G1 Y0.5195 F125.98
@@ -912,7 +912,7 @@ G1 Y3.0086
 G1 Y3.0508
 G0 Z0.0394
 G0 X3.0508 Y0.4773
-G0 Z-0.1668
+G0 Z0.0118
 (Pass 3)
 G1 Z-0.1786 F31.5
 G1 Y0.5195 F125.98
@@ -978,7 +978,7 @@ G1 Y3.0086
 G1 Y3.0508
 G0 Z0.0394
 G0 X0.4773 Y0.4773
-G0 Z-0.1668
+G0 Z0.0118
 (Pass 4)
 G1 Z-0.2382 F31.5
 G1 X3.0508 F125.98
@@ -1230,7 +1230,7 @@ G1 Y3.0086
 G1 X3.0508
 G0 Z0.0394
 G0 X0.4773 Y0.4773
-G0 Z-0.2264
+G0 Z0.0118
 (Pass 4)
 G1 Z-0.2382 F31.5
 G1 Y0.5195 F125.98
@@ -1296,7 +1296,7 @@ G1 Y3.0086
 G1 Y3.0508
 G0 Z0.0394
 G0 X3.0508 Y0.4773
-G0 Z-0.2264
+G0 Z0.0118
 (Pass 4)
 G1 Z-0.2382 F31.5
 G1 Y0.5195 F125.98

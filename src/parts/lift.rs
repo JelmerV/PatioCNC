@@ -232,6 +232,10 @@ impl Lifted {
         after: ProjectData,
         made: &Made,
     ) -> Result<Lowered, &'static str> {
+        // a shape that went can be the one another group was cut after: the order of the copy is put right first, as every step does for
+        // loose shapes, because it is the order wanted below. Where it cannot be, the step says so (`cut_order::in_order`)
+        let mut after = after;
+        let _ = crate::cut_order::keep_rest(&self.data, &mut after);
         let homes = self.targets(&after, made)?;
         let scope_of_group = self.group_places(&after, &homes)?;
         let mut out = after.clone();
@@ -727,23 +731,47 @@ pub(crate) fn through(
     Ok((ids, low.gone))
 }
 
-/// The last [`lift`] of a document, so that looking whether a tool can run does not lift the shapes again on every frame.
+/// What a document keeps of its present edit, so that looking whether a tool can run, or what Trim would do under the pointer, does not
+/// go through every group again on every frame: the last two [`lift`]s (the selection's and that of the shape under the pointer), and
+/// the shapes of the groups where they are.
 #[derive(Default)]
-pub struct Memo(Mutex<Option<(u64, Selection, Answer)>>);
+pub struct Memo {
+    lifts: Mutex<Vec<(u64, Selection, Answer)>>,
+    view: Mutex<Option<(u64, Arc<Vec<LoopData>>)>>,
+}
 
 type Answer = Result<Arc<Lifted>, &'static str>;
 
 impl Memo {
     /// [`lift`] of `d`, whose edit version is `version`.
     pub(crate) fn lift(&self, d: &ProjectData, version: u64, sel: &Selection) -> Answer {
-        let Ok(mut last) = self.0.lock() else {
+        let Ok(mut last) = self.lifts.lock() else {
             return lift(d, sel).map(Arc::new);
         };
-        if let Some((_, _, made)) = last.as_ref().filter(|(v, s, _)| *v == version && s == sel) {
+        last.retain(|(v, ..)| *v == version);
+        if let Some((_, _, made)) = last.iter().find(|(_, s, _)| s == sel) {
             return made.clone();
         }
         let made = lift(d, sel).map(Arc::new);
-        *last = Some((version, sel.clone(), made.clone()));
+        last.truncate(1);
+        last.insert(0, (version, sel.clone(), made.clone()));
         made
+    }
+
+    /// What `make` gives for the edit version `version`.
+    pub(crate) fn view(
+        &self,
+        version: u64,
+        make: impl FnOnce() -> Vec<LoopData>,
+    ) -> Arc<Vec<LoopData>> {
+        let Ok(mut last) = self.view.lock() else {
+            return Arc::new(make());
+        };
+        if let Some((_, view)) = last.as_ref().filter(|(v, _)| *v == version) {
+            return view.clone();
+        }
+        let view = Arc::new(make());
+        *last = Some((version, view.clone()));
+        view
     }
 }

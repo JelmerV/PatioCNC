@@ -306,7 +306,7 @@ fn a_changed_set_in_a_group_is_fitted_afresh_there() {
 
 /// A click of Trim (or Extend) at `at` on shape `id`, as the canvas does it.
 fn click(doc: &mut Document, id: ObjectId, at: [f64; 2], extend: bool) {
-    let view = trim::in_view(doc.data()).into_owned();
+    let view = trim::in_view(doc).to_vec();
     let t = view.iter().position(|l| l.id == id).unwrap();
     let l = match trim::from_group(doc, id) {
         Some(l) => l.unwrap(),
@@ -350,6 +350,13 @@ fn trim_and_extend_change_only_the_clicked_shape_up_to_shapes_of_other_groups() 
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), 3);
+    // kept while nothing changes, and made again after an edit
+    let kept = |doc: &Document| match trim::in_view(doc) {
+        trim::InView::Placed(all) => all,
+        trim::InView::Loose(_) => panic!("there are groups"),
+    };
+    let first = kept(&doc);
+    assert!(std::sync::Arc::ptr_eq(&first, &kept(&doc)));
     // in a group with a linked copy it is refused, and the copy cuts others where it is
     link(&mut doc, g);
     let why = trim::from_group(&doc, n(1)).unwrap().unwrap_err();
@@ -357,7 +364,8 @@ fn trim_and_extend_change_only_the_clicked_shape_up_to_shapes_of_other_groups() 
     let before = doc.data().clone();
     trim::trim(&mut doc, n(1), vec![]).unwrap();
     assert!(same(&before, doc.data()));
-    assert_eq!(trim::in_view(doc.data()).len(), 8);
+    assert_eq!(trim::in_view(&doc).len(), 8);
+    assert!(!std::sync::Arc::ptr_eq(&first, &kept(&doc)));
 }
 
 #[test]
@@ -653,4 +661,71 @@ fn join_paths_across_groups_goes_into_the_group_around_them() {
     let o = join_paths(&mut doc).unwrap();
     assert!(!o.changed.any() && same(doc.data(), &before));
     assert!(o.value.unwrap().contains("not to be cut"));
+}
+
+/// Six squares, or two lines and four squares, with 2 and 3 in a group and 4 and 5 in another.
+fn two_groups_of_six(lines: bool) -> (Document, Document, ObjectId) {
+    let mut d = squares();
+    d.loops.truncate(6);
+    if lines {
+        d.ops[0].p.kind = OpKind::Online;
+        d.loops[1] = line([60.0, 200.0], [90.0, 220.0], 2);
+        d.loops[2] = line([90.0, 220.0], [120.0, 200.0], 3);
+        let op = d.ops[0].id;
+        d.loops[1..3].iter_mut().for_each(|l| l.ops = vec![op]);
+    }
+    let (loose, mut doc) = (document(d.clone()), document(d));
+    let g = group(&mut doc, &[n(2), n(3)]);
+    group(&mut doc, &[n(4), n(5)]);
+    assert_eq!(cut(doc.data()), [1, 2, 3, 4, 5, 6]);
+    (loose, doc, g)
+}
+
+/// The shapes 1 to 6 as they are cut.
+fn cut(d: &ProjectData) -> Vec<u64> {
+    let e = expand::for_cutting(d);
+    let all = e.provenance.iter().map(|r| r.shape);
+    all.filter(|id| (1..=6).any(|k| *id == n(k)))
+        .map(|id| id.get())
+        .collect()
+}
+
+#[test]
+fn a_tool_on_one_group_leaves_the_order_of_what_is_not_selected() {
+    let same_order = |loose: &mut Document, doc: &mut Document, at: &str| {
+        assert_eq!(cut(doc.data()), cut(loose.data()), "{at}");
+        assert_eq!(doc.take_follow_note(), None, "{at}");
+        let count = |d: &ProjectData| expand::for_cutting(d).data.loops.len();
+        assert_eq!(count(doc.data()), count(loose.data()), "{at}");
+    };
+    for (at, t) in [
+        ("offset", grow(1.0, true, false)),
+        ("offset, keep", grow(1.0, true, true)),
+        ("dogbone", dogbone()),
+        ("combine", combined(combine::UNION, false)),
+        ("combine, keep", combined(combine::UNION, true)),
+    ] {
+        let (mut loose, mut doc, g) = two_groups_of_six(false);
+        select(&mut loose, &[n(2), n(3)]);
+        select(&mut doc, &[g]);
+        apply(&mut loose, &t);
+        apply(&mut doc, &t);
+        same_order(&mut loose, &mut doc, at);
+    }
+    let (mut loose, mut doc, g) = two_groups_of_six(false);
+    commands::modify::offset(&mut loose, &[n(2), n(3)].into(), 1.0, false).unwrap();
+    commands::modify::offset(&mut doc, &[g].into(), 1.0, false).unwrap();
+    same_order(&mut loose, &mut doc, "the offset command");
+    let (mut loose, mut doc, g) = two_groups_of_six(true);
+    select(&mut loose, &[n(2), n(3)]);
+    select(&mut doc, &[g]);
+    patiocnc_core::commands::join::join_paths(&mut loose).unwrap();
+    patiocnc_core::commands::join::join_paths(&mut doc).unwrap();
+    same_order(&mut loose, &mut doc, "join paths");
+    // Trim takes away a shape that nothing crosses
+    let (mut loose, mut doc, _) = two_groups_of_six(true);
+    trim::trim(&mut loose, n(3), vec![]).unwrap();
+    trim::trim(&mut doc, n(3), vec![]).unwrap();
+    assert_eq!(cut(loose.data()), [1, 2, 4, 5, 6]);
+    same_order(&mut loose, &mut doc, "trim");
 }

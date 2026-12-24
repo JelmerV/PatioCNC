@@ -2,6 +2,7 @@
 //! `GROUPED_TOOL_SEEDS` sets how many are tried.
 use super::*;
 use patiocnc_core::commands::join::join_paths;
+use std::collections::{HashMap, HashSet};
 
 /// A drawing of rectangles, circles, triangles and curves, with start points, tabs and layers.
 fn drawing(rng: &mut Rng, seed: u64) -> ProjectData {
@@ -116,6 +117,37 @@ fn run(
     }
 }
 
+/// The shapes of `grouped` by the ids they have in `loose`, where the same are cut in the same order.
+fn same_ids(loose: &ProjectData, grouped: &ProjectData) -> HashMap<ObjectId, ObjectId> {
+    flat(loose).1.into_iter().zip(flat(grouped).1).collect()
+}
+
+/// The shapes that were there before a tool and still are, are cut in the same order in both, and nothing says otherwise. `ids` is
+/// [`same_ids`] before the tool.
+fn old_ones_in_order(
+    ids: &HashMap<ObjectId, ObjectId>,
+    loose: &Document,
+    grouped: &mut Document,
+    at: &str,
+) {
+    let old: HashSet<ObjectId> = ids.values().copied().collect();
+    let mut a: Vec<ObjectId> = (flat(loose.data()).1.iter())
+        .filter_map(|id| ids.get(id).copied())
+        .collect();
+    let mut b = flat(grouped.data()).1;
+    b.retain(|id| old.contains(id));
+    // Clean up can take a shape away in one only
+    let both: HashSet<ObjectId> = a.iter().copied().filter(|id| b.contains(id)).collect();
+    a.retain(|id| both.contains(id));
+    b.retain(|id| both.contains(id));
+    assert_eq!(
+        a, b,
+        "{at}: the shapes that were there are cut in another order"
+    );
+    let note = grouped.take_follow_note().unwrap_or_default();
+    assert!(!note.contains("another order"), "{at}: {note}");
+}
+
 /// `sequence` without what does not reach the program: where a start point is said to be.
 fn outlines(d: &ProjectData) -> Vec<LoopData> {
     let mut all = sequence(d);
@@ -168,6 +200,7 @@ fn tools_do_the_same_on_grouped_shapes_as_on_loose_ones() {
                 .map(|(id, _)| id)
                 .collect();
             let before = grouped.data().clone();
+            let ids = same_ids(loose.data(), grouped.data());
             let title = if join {
                 "Join paths"
             } else {
@@ -179,6 +212,7 @@ fn tools_do_the_same_on_grouped_shapes_as_on_loose_ones() {
             let b = run(&mut grouped, sel, t.as_ref());
             assert_eq!(a, b, "{at}");
             joined += usize::from(join && a.is_none());
+            old_ones_in_order(&ids, &loose, &mut grouped, &at);
             let (x, y) = (outlines(loose.data()), outlines(grouped.data()));
             if x == y {
                 same_program(loose.data(), grouped.data(), exact, &at);
@@ -337,9 +371,11 @@ fn tools_do_the_same_in_turned_and_mirrored_groups_to_a_thousandth() {
             .collect();
         let before = grouped.data().clone();
         let at = format!("{seed} {} {sel:?}", t.0.descriptor().title);
+        let ids = same_ids(loose.data(), &before);
         let a = run(&mut loose, there, Some(&t));
         let b = run(&mut grouped, sel, Some(&t));
         assert_eq!(a, b, "{at}");
+        old_ones_in_order(&ids, &loose, &mut grouped, &at);
         worked += usize::from(!same(&before, grouped.data()));
         let (mut x, mut y) = (outlines(loose.data()), outlines(grouped.data()));
         assert_eq!(x.len(), y.len(), "{at}");

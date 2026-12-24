@@ -222,7 +222,7 @@ fn the_pieces_of_a_trimmed_path_in_a_group_stay_flipped() {
         .unwrap()
         .value
         .unwrap();
-    let view = trim_cmd::in_view(doc.data()).into_owned();
+    let view = trim_cmd::in_view(&doc).to_vec();
     let t = view.iter().position(|l| l.id == id(1)).unwrap();
     let plan = trim::plan_trim(&view, t, [70.0, 20.0]).unwrap();
     let l = trim_cmd::from_group(&doc, id(1)).unwrap().unwrap();

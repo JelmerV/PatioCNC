@@ -20,6 +20,11 @@ impl App {
             .map(|h| h.shape)
     }
 
+    /// Whether a shape of a group is within reach of `p`.
+    pub fn group_shape_at(&self, p: [f64; 2], tol: f64) -> bool {
+        pick::edge_of(self.doc.data(), p, tol, |h| h.instance.is_some()).is_some()
+    }
+
     /// The nearest shape to `p` that a path can be read from: a loose one, or one in a group that is in one place only.
     pub fn pick_path(&self, p: [f64; 2], tol: f64) -> Option<Hit> {
         pick::edge_of(self.doc.data(), p, tol, |h| {

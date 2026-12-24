@@ -100,7 +100,7 @@ fn trim_hover_doc(
     tol: f64,
 ) -> Option<TrimHover> {
     let d = doc.data();
-    let loops = &*patiocnc_core::commands::trim::in_view(d);
+    let loops = &*patiocnc_core::commands::trim::in_view(doc);
     let own = d.loops.len();
     let (t, id) = loops
         .iter()

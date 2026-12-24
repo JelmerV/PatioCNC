@@ -2590,6 +2590,7 @@
   "This recovery copy is already open in another window.": "",
   "This setup backup is from a newer version of PatioCNC.": "",
   "This shape is a polyline, not a curve": "",
+  "This shape is in a group, and its points are edited inside it: choose Select, double-click the group to open it, then edit the points there.": "",
   "This single-line font has no kerning information": "",
   "This single-line font is not available.": "",
   "This tool cannot cut a chamfer this wide: choose a V-bit, or a wider one": "",

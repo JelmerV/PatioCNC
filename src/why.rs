@@ -138,6 +138,11 @@ pub const GROUP_SHAPE: &str = n_(
     "A selected shape belongs to a part: select the whole part in Design to move, copy or export it, or double-click the part there to change the shape",
 );
 
+/// What Edit points says to a click on a shape of a group.
+pub const GROUP_POINTS: &str = n_(
+    "This shape is in a group, and its points are edited inside it: choose Select, double-click the group to open it, then edit the points there.",
+);
+
 /// The selection holds the result of a linked feature without its sources: the result follows them, so it is changed
 /// through them or with Edit Feature, not on its own.
 pub fn linked(d: &ProjectData, sel: &Selection) -> Reason {

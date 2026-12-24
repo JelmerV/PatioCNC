@@ -62,8 +62,9 @@
 - **Design tools on groups** (`parts::lift`): a tool sees the shapes of the selected unlinked groups loose, where they are on the
   stock and with their own ids, and what it leaves goes back into the group it came from, or into the nearest group around all its
   sources. Shapes it did not change are put back to the bit. `ToolContext::lifted` and `lift::through` do this, so a tool sets
-  `TypedTool::THROUGH_GROUPS` and knows nothing of groups. `cut_order::keep_lowered` gives the cutting
-  order that the loose shapes would have, so `keep_rest` is not used after it. A group with linked copies or in a live array is
+  `TypedTool::THROUGH_GROUPS` and knows nothing of groups. The order is
+  repaired with `keep_rest` while the shapes are loose, and `cut_order::keep_lowered` gives it to the groups; `keep_rest` is not used
+  after that. A group with linked copies or in a live array is
   refused with the reason.
 - **Groups of PutiaCNC projects** become groups on opening, by the same code as the command ([L-PROJ-05](../legacy.md)). The model has no
   other kind of user group.

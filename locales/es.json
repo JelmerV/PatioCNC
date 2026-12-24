@@ -2590,6 +2590,7 @@
   "This recovery copy is already open in another window.": "Esta copia de recuperación ya está abierta en otra ventana.",
   "This setup backup is from a newer version of PatioCNC.": "Esta copia de seguridad de la configuración es de una versión más reciente de PatioCNC.",
   "This shape is a polyline, not a curve": "Esta forma es una polilínea, no una curva",
+  "This shape is in a group, and its points are edited inside it: choose Select, double-click the group to open it, then edit the points there.": "",
   "This single-line font has no kerning information": "Esta fuente de una sola línea no tiene información de interletraje",
   "This single-line font is not available.": "Esta fuente de una sola línea no está disponible.",
   "This tool cannot cut a chamfer this wide: choose a V-bit, or a wider one": "Esta herramienta no puede cortar un chaflán tan ancho: elige una fresa en V, o una más ancha",

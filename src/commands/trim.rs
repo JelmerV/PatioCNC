@@ -9,7 +9,7 @@ use crate::document::Document;
 use crate::model::{LoopData, ProjectData};
 use crate::parts::lift;
 use crate::{shapes, why};
-use std::borrow::Cow;
+use std::sync::Arc;
 
 /// Whether shape `id` is on the drawing or in a group.
 fn there(d: &ProjectData, id: ObjectId) -> bool {
@@ -40,20 +40,40 @@ fn through(
     lift::through(d, one, tool, one).map_or_else(|_| one.clone(), |(ids, _)| ids)
 }
 
-/// The shapes a click of Trim or Extend looks at: the loose ones as they are listed, then those of the groups where they are on the
-/// stock, with their own ids. A linked group's shapes come once for each copy.
-pub fn in_view(d: &ProjectData) -> Cow<'_, [LoopData]> {
-    if d.instances.is_empty() {
-        return Cow::Borrowed(&d.loops);
+/// The shapes a click of Trim or Extend looks at ([`in_view`]).
+pub enum InView<'a> {
+    Loose(&'a [LoopData]),
+    Placed(Arc<Vec<LoopData>>),
+}
+
+impl std::ops::Deref for InView<'_> {
+    type Target = [LoopData];
+    fn deref(&self) -> &[LoopData] {
+        match self {
+            InView::Loose(all) => all,
+            InView::Placed(all) => all,
+        }
     }
-    let shown = crate::expand::for_display(d).shapes.into_iter();
-    let placed = shown.filter(|s| s.source.instance.is_some() && s.source.cell.is_none());
-    let mut all = d.loops.clone();
-    all.extend(placed.map(|s| LoopData {
-        id: s.source.shape,
-        ..s.geometry
-    }));
-    Cow::Owned(all)
+}
+
+/// The shapes a click of Trim or Extend looks at: the loose ones as they are listed, then those of the groups where they are on the
+/// stock, with their own ids. A linked group's shapes come once for each copy. Kept until the next edit, for the pointer that moves over
+/// a large drawing.
+pub fn in_view(doc: &Document) -> InView<'_> {
+    let d = doc.data();
+    if d.instances.is_empty() {
+        return InView::Loose(&d.loops);
+    }
+    InView::Placed(doc.lifts().view(doc.edit_ver(), || {
+        let shown = crate::expand::for_display(d).shapes.into_iter();
+        let placed = shown.filter(|s| s.source.instance.is_some() && s.source.cell.is_none());
+        let mut all = d.loops.clone();
+        all.extend(placed.map(|s| LoopData {
+            id: s.source.shape,
+            ..s.geometry
+        }));
+        all
+    }))
 }
 
 /// Shape `id` of a group as a click changes it: loose, where it is on the stock. An error is why it cannot. `None` for a shape that is

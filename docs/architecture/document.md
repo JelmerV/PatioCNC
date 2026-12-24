@@ -129,6 +129,10 @@ tool and machine syncs record no step and discard the steps whose replay would o
 `document::journaled` coordinator combines the same journal with typed gestures and saved identity. The
 [editing plan](../plans/editing.md#migration-sequence-and-pilot) gives the order in which writers move to typed commands.
 
+A command that takes a selection changes all of it or nothing: a placed Part, or a shape of one picked in Operations, is never left
+behind by an edit of the loose shapes. Commands that move, copy or delete ask `why::group_shape`, those that change outlines ask
+`why::in_part`. `tests/selection_routes.rs` lists every command that takes a selection; a new one fails there until it is added.
+
 ### History budget
 
 The headless journal defaults to 60 entries across both stacks. It accepts a byte limit for measurement and policy testing. Eviction removes the farthest undo or redo before dropping any nearer step and retains the newest oversized entry alone. The estimate counts entries, labels, footprint and selection buffers, retained change payloads and their nested allocations. It counts each reachable relief or backdrop blob once across both stacks, including its reference counts. B-tree node storage is approximated. Allocator overhead, spare stack capacity, staging allocations, the pending gesture, saved and in-flight comparison data, and the current project are outside this metric. Run `cargo test --locked --release --test integration history_memory::journal_measurement -- --ignored --nocapture` in separate processes to measure the headless journal.

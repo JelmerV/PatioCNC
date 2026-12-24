@@ -2,6 +2,7 @@
 //! `patiocnc_core::document::Document`; these stay in `gui/` because they use `crate::memo`.
 
 use super::App;
+use patiocnc_core::expand::DisplayExpanded;
 use patiocnc_core::i18n::tr_n;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{LoopData, ProjectData};
@@ -111,6 +112,12 @@ pub type Joints = Arc<Option<patiocnc_core::tools::fit_joints::Found>>;
 pub struct DocMemos {
     pub sel_memo: crate::memo::Memo<SelKey, Arc<SelInfo>>,
     pub obj_count_memo: crate::memo::Memo<u64, usize>,
+    /// `expand::for_display`, keyed by `edit_ver`.
+    pub placed_memo: crate::memo::Memo<u64, Arc<DisplayExpanded>>,
+    /// The triangles made from it on the canvas.
+    pub placed_mesh: crate::canvas::placed::Kept,
+    /// The shapes of placed Parts to snap to, keyed by `edit_ver` and the instances left out.
+    pub snap_memo: crate::memo::Memo<SelKey, Arc<Vec<LoopData>>>,
     /// `checks::drawing`, keyed by `edit_ver`.
     pub drawing_checks_memo: crate::memo::Memo<u64, Arc<Vec<patiocnc_core::checks::Finding>>>,
     /// The loose ends of open contours, keyed by `edit_ver` and the join tolerance's bits.
@@ -271,6 +278,46 @@ impl App {
                 sel: (*s).clone(),
             },
             || Arc::new(sel_info_of(doc.data(), doc.selection())),
+        ))
+    }
+
+    /// The live array copies and the shapes of placed Parts as the canvas draws them, worked out again per edit; none without any.
+    pub fn placed_shapes(&mut self) -> Option<Arc<DisplayExpanded>> {
+        if self.doc.data().arrays.is_empty() && self.doc.data().instances.is_empty() {
+            self.forget_placed();
+            return None;
+        }
+        let (doc, memos) = (&self.doc, &mut self.memos);
+        let d = doc.data();
+        Some(Arc::clone(memos.placed_memo.get(doc.edit_ver(), || {
+            Arc::new(patiocnc_core::expand::for_display(d))
+        })))
+    }
+
+    /// Drops what is kept to draw and to snap to the placed Parts and array copies: with none left, or with the project closed.
+    pub(crate) fn forget_placed(&mut self) {
+        self.memos.placed_memo = Default::default();
+        self.memos.placed_mesh = Default::default();
+        self.memos.snap_memo = Default::default();
+        self.canvas.snap.extra = Default::default();
+    }
+
+    /// The shapes of the visible placed Parts in the drawing's coordinates, leaving out the instances in `skip` (being moved): worked
+    /// out again per edit or `skip`.
+    pub fn instance_snap_shapes(&mut self, skip: &Selection) -> Arc<Vec<LoopData>> {
+        let (doc, memos) = (&self.doc, &mut self.memos);
+        Arc::clone(memos.snap_memo.get_by(
+            &(doc.edit_ver(), skip),
+            |(v, s)| SelKey {
+                edit_ver: *v,
+                sel: (*s).clone(),
+            },
+            || {
+                let placed =
+                    patiocnc_core::parts::placed_shapes(doc.data(), |i| !skip.contains(&i.id));
+                let shown = placed.into_iter().map(|(_, l)| l).filter(|l| !l.hide);
+                Arc::new(shown.collect())
+            },
         ))
     }
 

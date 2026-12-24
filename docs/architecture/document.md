@@ -56,6 +56,8 @@
 - **The cutting order** is the default (loose shapes, their array copies, instances, their copies) unless `cut_order` names grouped
   shapes among the loose ones (`cut_order` module). A shape in a linked copy has no name of its own there, so an order that would
   need one is refused, and `arrays::flatten` then makes the copies groups of their own.
+  When something goes, `cut_order::keep_rest` keeps the order of the rest; a step that cannot, and a Break into shapes that cuts in
+  another order, says so in a note.
 - **Group commands** (`commands::groups`) are worked out on a copy of the project and are all or nothing. `cut_order::keep` puts the
   shapes back in their order, and `parts::same` compares what is cut before the step is made: the same shapes, order, start points
   and tabs. When a start point or tab comes out a rounding error away, the program itself is compared. `why::groups` holds the

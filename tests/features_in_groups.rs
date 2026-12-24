@@ -835,9 +835,7 @@ fn a_group_does_not_come_back_with_an_outdated_plug() {
     let d = inlay(true, true);
     let mut held = doc(&d);
     let top = group(&mut held, &whole(&d));
-    edit(&mut held, |d| {
-        parts::delete_instances(d, &[top].into_iter().collect());
-    });
+    patiocnc_core::commands::delete_selection(&mut held, &[top].into()).unwrap();
     edit(&mut held, |d| d.ops[1].p.layers.clear());
     let before = held.data().clone();
     assert!(held.undo(Scope::Drawing).is_none());

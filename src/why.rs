@@ -135,7 +135,7 @@ pub const LOCKED: &str =
 
 /// What moving or copying a shape of a Part without the Part says.
 pub const GROUP_SHAPE: &str = n_(
-    "A selected shape is in a group: select the whole group in Design to move it, or double-click the group there to move shapes inside it",
+    "A selected shape is in a group: select the whole group in Design to move, copy or export it, or double-click the group there to change the shape",
 );
 
 /// The selection holds the result of a linked feature without its sources: the result follows them, so it is changed
@@ -314,6 +314,30 @@ pub fn combine(d: &ProjectData, sel: &Selection) -> Reason {
     } else {
         Some(n_("Select two or more closed outlines"))
     }
+}
+
+/// Join paths: open paths whose ends meet within `tol` mm, in the same operations. Hidden shapes do not count, as Clean up's
+/// Join leaves them alone.
+pub fn join(d: &ProjectData, sel: &Selection, tol: f64) -> Reason {
+    use crate::cleanup::Meeting;
+    editable(d, sel)
+        .or_else(|| reshape_selection(d, sel))
+        .or_else(|| {
+            let seen: Vec<_> = picked(d, sel).filter(|l| !d.shape_hidden(l)).collect();
+            match crate::cleanup::meeting(d, &seen, tol) {
+                Meeting::Joins => None,
+                Meeting::OtherOperations => Some(n_(
+                    "These paths are in different operations: put them in the same ones to join them",
+                )),
+                Meeting::LiveArray => Some(n_(
+                    "One of these paths has copies in a live array and the other has not: flatten the array to join them",
+                )),
+                Meeting::Apart => Some(n_(
+                    "The ends do not meet: move them onto each other, or join across a gap with Clean up drawing",
+                )),
+                Meeting::NoOpenPath => Some(n_("Select open paths whose ends meet")),
+            }
+        })
 }
 
 /// Fillet and chamfer: an outline with corners.

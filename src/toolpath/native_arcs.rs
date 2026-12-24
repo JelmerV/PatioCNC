@@ -111,13 +111,14 @@ fn any_cut(it: &Item, cur: [f64; 3]) -> Option<([f64; 2], f64, f64, u32, MoveKin
     Some((to, s.z().unwrap_or(cur[2]), s.feed, s.pass, s.kind, s.lap))
 }
 
-/// A feed move that goes nowhere from `cur`: not rapid, and X, Y and Z (where given) where the tool already is.
+/// A feed move that goes nowhere from `cur`: not rapid, and X, Y and Z (where given) where the tool already is, to a nanometre (the
+/// end of a lead-in arc is worked out on its own and can miss the wall's start in the last digit).
 fn still_feed(it: &Item, cur: [f64; 3]) -> bool {
     let Item::Move(s) = it else { return false };
     !s.rapid
-        && s.x().is_none_or(|x| x == cur[0])
-        && s.y().is_none_or(|y| y == cur[1])
-        && s.z().is_none_or(|z| z == cur[2])
+        && s.x().is_none_or(|x| (x - cur[0]).abs() < 1e-6)
+        && s.y().is_none_or(|y| (y - cur[1]).abs() < 1e-6)
+        && s.z().is_none_or(|z| (z - cur[2]).abs() < 1e-6)
 }
 
 /// Where the tool is after `it`, from `cur`.

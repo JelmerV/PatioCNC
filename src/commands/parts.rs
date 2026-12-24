@@ -11,6 +11,7 @@ use crate::document::Document;
 use crate::i18n::{tr, tr_f, tr_nf};
 use crate::model::ProjectData;
 use crate::parts;
+use crate::parts::same::{same_cut, Differs};
 use crate::shapes::linked;
 
 /// Make Part: the selection becomes a Part with one instance in its place, which is returned. Nothing happens, and the follow note
@@ -35,7 +36,8 @@ pub fn make_part(
     Ok(out)
 }
 
-/// Make unique: the instances `ids` get a copy of their Part of their own. No outline changes ([`kept`]).
+/// Make unique: the instances `ids` get a copy of their Part of their own. No outline changes ([`kept`]), and a note says so when the
+/// cutting order could not stay (`cut_order`, a linked group inside).
 pub fn make_unique(
     doc: &mut Document,
     ids: &Selection,
@@ -44,7 +46,15 @@ pub fn make_unique(
     if let Some(why) = crate::why::instances(doc.data(), ids) {
         return Ok(did_nothing(doc, label, why));
     }
-    kept(doc, label, |_| {}, |d| (parts::make_unique(d, ids), vec![]))
+    let before = doc.data().clone();
+    let out = kept(doc, label, |_| {}, |d| (parts::make_unique(d, ids), vec![]))?;
+    if out.value.is_some()
+        && !before.cut_order.is_empty()
+        && matches!(same_cut(&before, doc.data()), Err(Differs::Order))
+    {
+        doc.add_note(tr("The shapes are cut in another order now: a group inside this one is still linked to the other copies.").into());
+    }
+    Ok(out)
 }
 
 /// Break into shapes: each instance in `ids` becomes shapes of its own, which are returned. All of them, or none when
@@ -64,6 +74,8 @@ pub fn break_into_shapes(
         }
     };
     let mut ended = false;
+    let mut before = doc.data().clone();
+    cut(&mut before);
     let out: Outcome<Selection> = kept(doc, label, cut, |d| {
         let ids: Vec<ObjectId> = ids.iter().copied().collect();
         let broken = parts::break_all(d, &ids);
@@ -72,6 +84,9 @@ pub fn break_into_shapes(
     })?;
     if ended && !out.value.is_empty() {
         doc.add_note(tr("The live array is flattened: as copies of the loose shapes, its copies would be cut a little differently. They are shapes of their own now.").into());
+    }
+    if !out.value.is_empty() && matches!(same_cut(&before, doc.data()), Err(Differs::Order)) {
+        doc.add_note(tr("The shapes are cut in another order now: those of a broken up group are ordinary shapes, which are cut before groups and live-array copies. Undo takes the step back.").into());
     }
     Ok(out)
 }

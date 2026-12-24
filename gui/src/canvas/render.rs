@@ -20,6 +20,8 @@ use super::overlays::{self, Layer, OverlayFrame};
 /// of the document version, worked out only for an overlay that is shown.
 pub(crate) struct RenderPrep {
     pub sel_info: Arc<crate::app::doc_memos::SelInfo>,
+    /// The live array copies and the shapes of placed Parts, when there are any.
+    pub placed: Option<Arc<patiocnc_core::expand::DisplayExpanded>>,
     pub part_ghosts: Option<Arc<Vec<patiocnc_core::model::LoopData>>>,
     pub stale_ops: Option<BTreeSet<usize>>,
     pub drawing_findings: Option<Arc<Vec<patiocnc_core::checks::Finding>>>,
@@ -284,6 +286,14 @@ pub(super) fn paint(
         },
     );
     overlays::paint(Layer::Shapes, &of);
+    if let Some(shown) = &prep.placed {
+        let hover = super::placed::Hover {
+            op: hover_op,
+            ops: hover_ops,
+            listed: &listed,
+        };
+        super::placed::paint(painter, &view, app, shown, hover);
+    }
     if let Some(([x0, y0, x1, y1], copies)) = crate::tile_fill::tile_scene(&app.tools.tile_fill, d)
     {
         let cell = Rect::from_two_pos(to_s([x0, y0]), to_s([x1, y1]));

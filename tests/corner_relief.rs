@@ -120,7 +120,7 @@ fn pocket_40x20_dogbone_and_tbone_cut_all_four_corners_while_round_leaves_them_u
 }
 
 #[test]
-fn pocket_with_finishing_pass_relieves_only_the_finishing_pass_and_cuts_corners_to_depth() {
+fn pocket_with_finishing_pass_opens_the_reliefs_in_the_depth_passes() {
     for style in ["dogbone", "tbone"] {
         let mut d = pocket_40x20(Some(style), false);
         d.ops[0].p.w_leave = Some(0.2);
@@ -132,26 +132,193 @@ fn pocket_with_finishing_pass_relieves_only_the_finishing_pass_and_cuts_corners_
                 "{style} finishing pass {tag}: expected -4.0, got z={z}"
             );
         }
-        // Confirm roughing passes (before the finishing pass comment) stay strictly inside the oversize wall
-        let fin_idx = out
-            .lines
-            .iter()
-            .position(|l| l.contains("finishing pass"))
-            .expect("finishing pass comment");
-        let rough_lines = &out.lines[..fin_idx];
-        // The rough wall is offset by r + w_leave = 3.2 mm, so X must stay within [13.15, 46.85]
-        for line in rough_lines.iter().filter(|l| l.starts_with("G1")) {
-            if let Some(x) = line
-                .split_whitespace()
-                .find(|w| w.starts_with('X'))
-                .and_then(|w| w[1..].parse::<f64>().ok())
-            {
-                assert!(
-                    (13.15..=46.85).contains(&x),
-                    "{style} rough pass must not cut relief: `{line}`"
-                );
+        // the first depth pass (Z-2) keeps the 0.2 mm off the walls everywhere, but opens the four reliefs, so the finishing pass meets no
+        // corner standing there in full; a T-bone goes a whole radius into the long wall
+        let pass = |m: &&patiocnc_core::toolpath::Move| m.cut && (m.to[2] + 2.0).abs() < 1e-6;
+        let inside = |v: f64, lo: f64, hi: f64| (lo + 3.15..=hi - 3.15).contains(&v);
+        let mut opened = [false; 4];
+        for m in out.moves.iter().filter(pass) {
+            let [x, y, _] = m.to;
+            if inside(x, 10.0, 50.0) && inside(y, 10.0, 30.0) {
+                continue;
             }
+            let corner = [[13.0, 13.0], [47.0, 13.0], [47.0, 27.0], [13.0, 27.0]]
+                .iter()
+                .position(|c| (x - c[0]).hypot(y - c[1]) < 3.05);
+            let k =
+                corner.unwrap_or_else(|| panic!("{style}: {x}, {y} is in the wall's allowance"));
+            opened[k] = true;
         }
+        assert_eq!(opened, [true; 4], "{style}");
+    }
+}
+
+/// The depth passes open every notch of the finishing pass and make none larger, at any angle, and the checks see nothing wrong.
+#[test]
+fn stock_to_leave_does_not_change_the_reliefs() {
+    use patiocnc_core::opkind::OpKind::{Inside, Outside, Pocket};
+    let slanted = vec![[10.0, 10.0], [40.0, 10.0], [50.0, 27.3], [20.0, 27.3]];
+    // beside a wall shorter than the cutter's radius the finishing pass starts its relief elsewhere, or cuts none
+    let step = |high: f64| {
+        let (y, y1) = (30.0 - high, 30.0);
+        vec![
+            [10.0, 10.0],
+            [50.0, 10.0],
+            [50.0, y],
+            [30.0, y],
+            [30.0, y1],
+            [10.0, y1],
+        ]
+    };
+    let mut jobs = vec![(Pocket, None, 0.5), (Pocket, Some(slanted), 1.0)];
+    for (high, leave) in [(1.0, 0.2), (1.6, 0.2), (2.0, 0.5), (2.5, 1.0), (2.9, 0.2)] {
+        jobs.extend([Pocket, Inside, Outside].map(|kind| (kind, Some(step(high)), leave)));
+    }
+    // a wall that is short for the depth passes only
+    for (high, leave) in [(1.5, 0.5), (2.3, 2.0)] {
+        jobs.extend([Pocket, Inside, Outside].map(|kind| (kind, Some(step(high)), leave)));
+    }
+    // two corners so close together that the paths go round both at one vertex
+    for (wide, leave) in [(4.4, 0.2), (4.4, 1.0), (5.0, 1.0), (5.0, 2.0)] {
+        let quad = vec![
+            [15.0, 3.0],
+            [15.0 + wide, 3.0],
+            [37.426, 33.001],
+            [11.342, 37.808],
+        ];
+        jobs.push((Inside, Some(quad), leave));
+    }
+    for style in ["dogbone", "tbone"] {
+        for (kind, shape, leave) in &jobs {
+            let leave = *leave;
+            let with = |leave: Option<f64>| {
+                let mut d = pocket_40x20(Some(style), false);
+                (d.ops[0].p.kind, d.ops[0].p.w_leave) = (*kind, leave);
+                if let Some(p) = shape {
+                    d.loops[0] = shapes::new_poly(p, true, OperationId::from_wire(1)).unwrap();
+                }
+                let (out, sim) = run_sim(&d);
+                (d, out, sim)
+            };
+            let (plain_d, plain_out, plain) = with(None);
+            let (d, out, sim) = with(Some(leave));
+            let stands = |s: &Sim, x: f64, y: f64| sim_z(s, x, y) > -0.1;
+            for i in 0..600 {
+                for k in 0..400 {
+                    let (x, y) = (f64::from(i) * 0.1, f64::from(k) * 0.1);
+                    let around = [[0.0, 0.0], [0.1, 0.0], [-0.1, 0.0], [0.0, 0.1], [0.0, -0.1]];
+                    // the waste side is the other passes' business
+                    let in_shape = shapes::point_in_loop(&d.loops[0], [x, y]);
+                    if in_shape == (*kind == Outside)
+                        && around.iter().all(|a| stands(&plain, x + a[0], y + a[1]))
+                    {
+                        assert!(
+                            stands(&sim, x, y),
+                            "{style}, {kind:?}, {leave} mm: cut at {x}, {y}"
+                        );
+                    }
+                }
+            }
+            // and they open every relief of the finishing pass, up to the stock they leave
+            let pass = |o: &patiocnc_core::Output| -> Vec<_> {
+                let level = (o.moves.iter()).filter(|m| m.cut && (m.to[2] + 2.0).abs() < 1e-6);
+                level.map(|m| [m.from, m.to]).collect()
+            };
+            let (whole, first) = (pass(&plain_out), pass(&out));
+            let far = |moves: &[[[f64; 3]; 2]], q: [f64; 2]| {
+                let to = |[a, b]: &[[f64; 3]; 2]| {
+                    let v = [b[0] - a[0], b[1] - a[1]];
+                    let l2 = v[0] * v[0] + v[1] * v[1];
+                    let t = ((q[0] - a[0]) * v[0] + (q[1] - a[1]) * v[1]) / l2.max(1e-12);
+                    let t = t.clamp(0.0, 1.0);
+                    (q[0] - a[0] - v[0] * t).hypot(q[1] - a[1] - v[1] * t)
+                };
+                moves.iter().map(to).fold(f64::MAX, f64::min)
+            };
+            for i in 0..600 {
+                for k in 0..400 {
+                    let q = [f64::from(i) * 0.1, f64::from(k) * 0.1];
+                    let in_wall = shapes::point_in_loop(&d.loops[0], q) == (*kind == Outside);
+                    if in_wall && far(&whole, q) < 2.9 {
+                        let left = far(&first, q) - 3.0;
+                        assert!(
+                            left < if style == "tbone" { 0.0 } else { leave },
+                            "{style}, {kind:?}, {leave} mm: {left} mm stands at {q:?}: {shape:?}"
+                        );
+                    }
+                }
+            }
+            let overcut = |d: &ProjectData, out| {
+                let found = patiocnc_core::checks::run(d, out);
+                (found.iter()).any(|f| f.kind == patiocnc_core::checks::Kind::Overcut)
+            };
+            assert_eq!(
+                overcut(&d, &out),
+                overcut(&plain_d, &plain_out),
+                "{style}, {kind:?}, {leave} mm: {shape:?}"
+            );
+        }
+    }
+}
+
+/// More stock to leave than the relief is long: the depth passes stay clear of the part beside the corner.
+#[test]
+fn a_relief_with_much_stock_to_leave_stays_out_of_the_part_next_to_it() {
+    let (mut d, _) = blank_6mm(70.0, 75.0, 12.0);
+    let small = (d.tools.iter().position(|t| t.shape == "flat")).unwrap();
+    d.tools[small].dia = 3.0;
+    let mut p = shapes::default_op_params(&d.tools[small].id);
+    p.kind = patiocnc_core::opkind::OpKind::Outside;
+    (p.depth, p.pass_depth, p.ramp) = (6.0, Some(3.0), false);
+    (p.corners, p.w_leave) = (Some("dogbone".into()), Some(2.0));
+    let op = OperationId::from_wire(1);
+    d.ops.push(Operation {
+        name: String::new(),
+        id: op.unwrap(),
+        p,
+    });
+    (d.oid, d.act) = (1, op);
+    let notched = [
+        [15.0, 30.0],
+        [44.11, 30.0],
+        [44.11, 30.22],
+        [45.0, 30.22],
+        [45.0, 65.0],
+        [15.0, 65.0],
+    ];
+    d.loops.push(shapes::new_poly(&notched, true, op).unwrap());
+    d.loops
+        .push(shapes::new_rect([46.57, 4.22], [55.4, 27.39], 0.0, op));
+    let out = generate(&d, Units::Metric).unwrap();
+    for m in out.moves.iter().filter(|m| m.cut && m.to[2] < 0.0) {
+        for i in 0..=20 {
+            let q = [0, 1].map(|a| m.from[a] + (m.to[a] - m.from[a]) * f64::from(i) / 20.0);
+            let near = |v: f64, lo: f64, hi: f64| (lo - v).max(v - hi).max(0.0);
+            let far = near(q[0], 46.57, 55.4).hypot(near(q[1], 4.22, 27.39));
+            assert!(far > 1.47, "{far} mm from the part at {q:?}");
+        }
+    }
+}
+
+/// An island near a corner has paths of its own there: the relief is opened from one of them only.
+#[test]
+fn a_relief_is_opened_once_in_each_pass() {
+    let mut d = pocket_40x20(Some("tbone"), false);
+    d.ops[0].p.kind = patiocnc_core::opkind::OpKind::Inside;
+    d.ops[0].p.w_leave = Some(1.5);
+    let op = OperationId::from_wire(1);
+    d.loops
+        .push(shapes::new_rect([19.2, 19.2], [40.0, 20.8], 0.0, op));
+    let out = generate(&d, Units::Metric).unwrap();
+    // where the T-bones end that go into the long walls
+    for end in [[13.0, 10.0], [47.0, 10.0], [47.0, 30.0], [13.0, 30.0]] {
+        let there = out.moves.iter().filter(|m| {
+            m.cut
+                && (m.to[2] + 2.0).abs() < 1e-6
+                && (m.to[0] - end[0]).hypot(m.to[1] - end[1]) < 0.02
+        });
+        // by the depth pass, and by the finishing pass at the same height
+        assert_eq!(there.count(), 2, "at {end:?}");
     }
 }
 

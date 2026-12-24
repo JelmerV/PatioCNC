@@ -1,6 +1,6 @@
 //! The translation files match the code: the template lists every text, no translation has a text the code lacks, placeholders agree.
 use patiocnc_core::i18n::{self, tr, tr_f, tr_n};
-use patiocnc_core::i18n_tools::{check, scan, template_json};
+use patiocnc_core::i18n_tools::{check, scan, template_json, uses};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -41,6 +41,23 @@ fn translations_have_no_stale_texts_and_agree_on_placeholders() {
             r.bad_plurals
         );
     }
+}
+
+/// A text with a singular and a plural goes through `tr_n` or `tr_nf` everywhere: `tr` and `tr_f` would show both forms with a bar between.
+#[test]
+fn a_count_text_is_never_shown_with_both_its_forms() {
+    let all = uses(&root(), &["src", "crates/patio-verify/src", "gui/src"]);
+    let mut wrong = Vec::new();
+    for (code, _, json) in i18n::LANGUAGES.iter().skip(1) {
+        let loc: HashMap<String, String> = serde_json::from_str(json).unwrap();
+        let bars = |t: &str| t.matches('|').count();
+        for f in all.iter().filter(|f| f.one.is_none()) {
+            if loc.get(&f.key).is_some_and(|t| bars(t) != bars(&f.key)) {
+                wrong.push(format!("{code} {}:{} {:?}", f.file, f.line, f.key));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// A message that quotes a label ("Clear with", “Other”) must quote the words the window shows in that language, or nobody

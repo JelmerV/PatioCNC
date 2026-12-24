@@ -1,10 +1,7 @@
-//! The outlines of the drawing as one mesh, kept while nothing they depend on changes: the loose shapes, those of the placed groups,
-//! and the live copies of an array. A shape of a group is drawn as a loose one is. A live copy, and a group that is not cut, is dashed
-//! and paler.
+//! The outlines of the loose shapes as one mesh, kept while nothing they depend on changes. Those of groups and live copies: `placed`.
 use crate::app::{App, View};
 use crate::theme::op_color;
 use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
-use patiocnc_core::expand;
 use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::{LoopData, ProjectData};
 use patiocnc_core::selection::Selection;
@@ -23,8 +20,6 @@ struct Key {
     hover_ops_hash: u64,
     listed_hash: u64,
     editing_nodes: Option<ObjectId>,
-    /// The live array whose copies its window shows instead.
-    previewed: Option<i64>,
     scale_bits: u32,
     ppp_bits: u32,
     dark: bool,
@@ -38,7 +33,7 @@ struct Cached {
     mesh: egui::Mesh,
 }
 
-fn hash<'a, T: std::hash::Hash + 'a>(items: impl Iterator<Item = &'a T>) -> u64 {
+pub(super) fn hash<'a, T: std::hash::Hash + 'a>(items: impl Iterator<Item = &'a T>) -> u64 {
     use std::hash::Hasher;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     items.for_each(|x| x.hash(&mut h));
@@ -63,10 +58,6 @@ struct Outline<'a> {
     listed: bool,
     nodes: bool,
     faded: bool,
-    /// A live copy.
-    copy: bool,
-    /// Its group is not cut.
-    skipped: bool,
 }
 
 pub(super) fn draw(
@@ -77,14 +68,13 @@ pub(super) fn draw(
     th: &crate::theme::Theme,
     look: Look,
 ) {
-    if d.loops.is_empty() && d.instances.is_empty() {
+    if d.loops.is_empty() {
         return;
     }
     let preview_dimming = !app.canvas.ghost.hide.is_empty()
         || (app.tools.text.open
             && app.tools.text.edit.is_some()
             && !app.tools.text.preview.is_empty());
-    let array = &app.tools.array;
     let ctx = painter.ctx();
     let ppp = ctx.pixels_per_point();
     let base = view.w2s([0.0, 0.0]);
@@ -98,14 +88,12 @@ pub(super) fn draw(
         hover_ops_hash: hash(look.hover_ops.iter()),
         listed_hash: hash(look.listed.iter()),
         editing_nodes: look.editing_nodes,
-        previewed: (array.editing).filter(|_| array.open && app.canvas.ghost.owner == "array"),
         scale_bits: view.scale.to_bits(),
         ppp_bits: ppp.to_bits(),
         dark: look.dark,
         accent: th.accent(),
     };
-    let previewed = key.previewed;
-    let build = || build(view, app, d, th, look, previewed, ppp);
+    let build = || build(view, app, d, th, look, ppp);
     if preview_dimming {
         let mesh = build();
         if !mesh.is_empty() {
@@ -136,7 +124,7 @@ pub(super) fn draw(
 
 /// The operations, by their place in the list, that cut each shape, also those of the definitions of groups. It is asked of the shape
 /// itself: a placed one no longer says that it is the plug of an inlay, which its pocket leaves alone.
-fn cut_by(d: &ProjectData) -> HashMap<ObjectId, Vec<usize>> {
+pub(super) fn cut_by(d: &ProjectData) -> HashMap<ObjectId, Vec<usize>> {
     let parts = d.parts.iter().flat_map(|p| &p.loops);
     (d.loops.iter().chain(parts))
         .map(|l| {
@@ -152,10 +140,8 @@ fn build(
     d: &ProjectData,
     th: &crate::theme::Theme,
     look: Look,
-    previewed: Option<i64>,
     ppp: f32,
 ) -> egui::Mesh {
-    let shown = expand::for_display(d).shapes;
     let ops = cut_by(d);
     let ops = |id: ObjectId| ops.get(&id).map_or(&[][..], Vec::as_slice);
     let sel: &Selection = app.doc.selection();
@@ -171,29 +157,11 @@ fn build(
         listed: look.listed.contains(&l.id),
         nodes: look.editing_nodes == Some(l.id),
         faded: app.dimmed_by_preview(i),
-        copy: false,
-        skipped: false,
     });
-    let placed = (shown.iter())
-        .filter(|s| previewed.is_none() || s.source.cell.map(|c| c.0) != previewed)
-        .map(|s| {
-            let r = &s.source;
-            Outline {
-                shape: &s.geometry,
-                ops: ops(r.shape),
-                selected: sel.contains(&r.shape) || r.instance.is_some_and(|i| sel.contains(&i)),
-                listed: look.listed.contains(&r.shape)
-                    || r.instance.is_some_and(|i| look.listed.contains(&i)),
-                nodes: false,
-                faded: false,
-                copy: r.cell.is_some(),
-                skipped: r.skipped,
-            }
-        });
     let mut tess = egui::epaint::Tessellator::new(
         ppp,
         egui::epaint::TessellationOptions {
-            feathering: d.loops.len() + shown.len() <= 1000,
+            feathering: d.loops.len() <= 1000,
             ..Default::default()
         },
         [1, 1],
@@ -207,7 +175,7 @@ fn build(
         .chain(look.hover_ops.iter().copied())
         .filter_map(at)
         .collect();
-    for o in own.chain(placed) {
+    for o in own {
         outline(
             &mut tess,
             &mut mesh,
@@ -256,17 +224,11 @@ fn outline(
     };
     let hot_op = hover.iter().find(|k| o.ops.contains(k)).copied();
     let hot = hot_op.is_some() || o.listed;
-    let pale = o.copy || o.skipped;
-    let strength = match (o.skipped, o.copy) {
-        (true, _) => 0.3,
-        (_, true) => 0.55,
-        _ => 1.0,
-    };
     let col = match hot_op {
         Some(k) => op_color(k, dark),
         None if hot => th.accent(),
         None if o.faded => col.gamma_multiply(0.3 * solo_fade),
-        None => col.gamma_multiply(strength * solo_fade),
+        None => col.gamma_multiply(solo_fade),
     };
     if shapes::is_point(l) {
         let Some(b) = shapes::bbox(l) else { return };
@@ -287,17 +249,10 @@ fn outline(
         () if hot || o.nodes => 3.0_f32,
         () if o.faded => 1.2,
         () if o.selected => 2.5,
-        () if pale => 1.4,
         () => 1.8,
     };
     let stroke = Stroke::new(width, if o.nodes { th.accent() } else { col });
-    if pale && !hot {
-        for dash in egui::Shape::dashed_line(&pts, stroke, 5.0, 3.5) {
-            tess.tessellate_shape(dash, mesh);
-        }
-    } else {
-        tess.tessellate_path(&egui::epaint::PathShape::line(pts, stroke), mesh);
-    }
+    tess.tessellate_path(&egui::epaint::PathShape::line(pts, stroke), mesh);
 }
 
 #[cfg(test)]

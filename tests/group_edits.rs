@@ -299,12 +299,21 @@ fn one_of_the_groups_in_a_live_array_is_taken_apart() {
         });
         let before = cuts(d.data());
         assert_eq!(before.len(), if skip { 8 } else { 12 });
+        let places = |d: &ProjectData| -> Vec<_> {
+            let e = patiocnc_core::expand::cutting(d);
+            e.loops.iter().map(patiocnc_core::shapes::bbox).collect()
+        };
+        let order = places(d.data());
         commands::break_into_shapes(&mut d, &one(a)).unwrap();
         assert!(cuts(d.data()) == before);
-        // with an original that is not cut the order would change, so its copies are groups of their own, and that is said
+        // with an original that is not cut its copies are groups of their own
         assert_eq!(d.data().arrays.is_empty(), skip);
         assert_eq!(d.data().instances.len(), if skip { 4 } else { 1 });
-        assert_eq!(d.take_follow_note().is_some(), skip);
+        // what is broken up comes before the copies of the loose shape: that is said, and so is the end of the array
+        let note = d.take_follow_note().unwrap_or_default();
+        assert_eq!(note.contains("The live array is flattened"), skip);
+        assert_eq!(note.contains("another order"), places(d.data()) != order);
+        assert!(skip || places(d.data()) != order);
     }
 }
 
@@ -654,9 +663,7 @@ fn deleting_the_first_copy_leaves_the_other_one_cuttable() {
             let was = cuts(d.data());
             let mine: Vec<_> = was[was.len() / 2..].to_vec();
             d.take_follow_note();
-            edit(&mut d, |d| {
-                parts::delete_instances(d, &one(first));
-            });
+            patiocnc_core::commands::delete_selection(&mut d, &one(first)).unwrap();
             let what = format!("{k} {j}");
             assert_eq!(d.data().instances[0].id, second);
             assert!(cuts(d.data()) == mine, "{what}");

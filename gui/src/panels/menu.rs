@@ -200,6 +200,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 A::LinkedFillet,
                 A::LinkedInlay,
                 A::Combine,
+                A::Join,
             ] {
                 app.menu_item(ui, id);
             }

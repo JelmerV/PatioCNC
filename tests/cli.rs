@@ -96,10 +96,12 @@ fn machine_folder(dir: &Path, project_file: &str, post: &str, files: &[(&str, &s
     let d = patiocnc_core::load_project(&fs::read_to_string(project_file).unwrap())
         .unwrap()
         .data;
-    let m = Machine {
+    let mut m = Machine {
         post: Some(post.into()),
         ..d.machine.unwrap_or_default()
     };
+    // a machine folder without a safe Z is refused
+    m.safe = m.safe.or(Some(d.job.safe));
     fs::write(dir.join(MACHINE_JSON), machine_json(&m)).unwrap();
     for (n, t) in files {
         fs::write(dir.join(n), t).unwrap();

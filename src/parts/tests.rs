@@ -302,7 +302,7 @@ fn moving_turning_deleting_and_picking_instances() {
     );
     assert_eq!(duplicate_instances(&mut d, &both, 0.0, 50.0).len(), 2);
     let all: Selection = d.instances.iter().map(|i| i.id).collect();
-    assert!(delete_instances(&mut d, &all));
+    crate::cut_order::tests::delete(&mut d, &all);
     assert!(d.parts.is_empty(), "the Part goes with its last instance");
 }
 

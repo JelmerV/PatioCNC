@@ -210,7 +210,9 @@ const COMMANDS: &[(&str, Does)] = &[
     ),
 ];
 
-/// The names of the commands in `src/commands` that take a selection, with their module.
+/// The names of the commands in `src/commands` that take a selection, with their module. The shapes named inside a
+/// `commands::panel::Intent` are not found this way: those are the ones a card or a menu of the operations panel was opened for, and
+/// a new kind of intent needs a test of its own (`whole_groups`, and `cards/tests/rows.rs` in the app).
 fn taking_a_selection() -> BTreeSet<String> {
     fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for e in std::fs::read_dir(dir).unwrap() {
@@ -270,21 +272,35 @@ fn every_command_that_takes_a_selection_is_listed() {
 
 /// Two loose curves and a group of two more, the group one or two levels deep: the project, the loose shapes, a shape of the group and
 /// the placed group.
-fn drawing(deep: bool) -> (ProjectData, [ObjectId; 2], ObjectId, ObjectId) {
-    let mut d = shapes::blank_project().data;
-    d.loops = [[10.0, 10.0], [30.0, 10.0], [60.0, 10.0], [60.0, 40.0]]
-        .iter()
+fn drawing(deep: bool) -> (ProjectData, Vec<ObjectId>, ObjectId, ObjectId) {
+    drawing_of(circles(&[[10.0, 10.0], [30.0, 10.0]]), deep)
+}
+
+fn circles(at: &[[f64; 2]]) -> Vec<LoopData> {
+    at.iter()
         .map(|&c| {
             let mut l = LoopData::default();
             let circle = patiocnc_core::curve::Contour::circle_of(c, 8.0).unwrap();
             l.set_native(circle, None).unwrap();
             l
         })
-        .collect();
+        .collect()
+}
+
+/// [`drawing`] with `loose` in place of the two loose curves.
+fn drawing_of(
+    loose: Vec<LoopData>,
+    deep: bool,
+) -> (ProjectData, Vec<ObjectId>, ObjectId, ObjectId) {
+    let mut d = shapes::blank_project().data;
+    let n = loose.len();
+    d.loops = loose;
+    d.loops.extend(circles(&[[60.0, 10.0], [60.0, 40.0]]));
     d.add_layer("Second");
     patiocnc_core::ids::normalize(&mut d);
     let ids: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
-    let mut top = parts::make_part(&mut d, &Selection::from([ids[2], ids[3]]), "Group").unwrap();
+    let mut top =
+        parts::make_part(&mut d, &Selection::from([ids[n], ids[n + 1]]), "Group").unwrap();
     if deep {
         let at = d.instances.iter().position(|i| i.id == top).unwrap();
         let child = d.instances.remove(at);
@@ -303,7 +319,7 @@ fn drawing(deep: bool) -> (ProjectData, [ObjectId; 2], ObjectId, ObjectId) {
         });
     }
     let inner = d.parts.iter().flat_map(|p| &p.loops).next().unwrap().id;
-    (d, [ids[0], ids[1]], inner, top)
+    (d, ids[..n].to_vec(), inner, top)
 }
 
 /// The outlines of the placed groups, at any depth, where they are on the stock.
@@ -324,32 +340,34 @@ fn document(d: &ProjectData) -> Document {
 fn a_command_changes_all_of_the_selection_or_none_of_it() {
     let mut wrong = vec![];
     for deep in [false, true] {
-        let (d, lone, inner, top) = drawing(deep);
         for (name, does) in COMMANDS {
             let All(run) = does else {
                 continue;
             };
+            let (d, lone, inner, top) = if *name == "fit_joints::fit_selection" {
+                // the only one that needs more than two curves: a design with joints
+                drawing_of(crate::fit_joints::imported("box-3mm.svg"), deep)
+            } else {
+                drawing(deep)
+            };
+            let with = |more: &[ObjectId]| lone.iter().chain(more).copied().collect::<Selection>();
             // it does something to loose shapes
             let mut doc = document(&d);
-            run(&mut doc, &Selection::from(lone));
+            run(&mut doc, &with(&[]));
             let works = doc.data() != &d;
-            if !works && *name != "fit_joints::fit_selection" {
-                // two circles have no joint to fit; every other command must be seen to work
+            if !works {
                 wrong.push(format!("{name}: nothing happens to loose shapes"));
             }
             // a shape of the group: nothing
             let mut doc = document(&d);
-            run(&mut doc, &Selection::from([lone[0], lone[1], inner]));
+            run(&mut doc, &with(&[inner]));
             if doc.data() != &d || doc.history().undo_len() != 0 {
                 wrong.push(format!(
                     "{name}, deep {deep}: leaves a shape of a group behind"
                 ));
             }
             // the whole group, also with one of its shapes: the loose shapes and the group, or nothing
-            for sel in [
-                Selection::from([lone[0], lone[1], top]),
-                Selection::from([lone[0], lone[1], top, inner]),
-            ] {
+            for sel in [with(&[top]), with(&[top, inner])] {
                 let mut doc = document(&d);
                 run(&mut doc, &sel);
                 let now = doc.data();
@@ -480,4 +498,35 @@ fn the_group_commands_refuse_what_they_would_leave_behind() {
         assert!(matches!(r, Err(groups::Refused::Why(_))), "{r:?}");
         assert_eq!(doc.data(), &d);
     }
+}
+
+/// Join paths joins loose open paths only: with a group or a shape of one in the selection it changes nothing and says why. A joined path
+/// is cut where its first one was, and what was grouped between the two keeps its place.
+#[test]
+fn join_paths_changes_no_group_and_moves_none() {
+    let line = |x: f64| shapes::new_poly(&[[x, 0.0], [x + 10.0, 5.0]], false, None).unwrap();
+    let mut d = shapes::blank_project().data;
+    d.loops = vec![line(0.0), line(50.0), line(100.0), line(50.0), line(200.0)];
+    // the second and fourth meet
+    d.loops[3].pts = vec![60_000, 5_000, 70_000, 0];
+    patiocnc_core::ids::normalize(&mut d);
+    let id: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
+    let mut doc = document(&d);
+    let grouped = groups::group(&mut doc, &[id[0], id[2]].into()).unwrap();
+    let top = *grouped.value.selection.iter().next().unwrap();
+    let at = |doc: &Document| -> Vec<i64> {
+        let e = patiocnc_core::expand::cutting(doc.data());
+        e.loops.iter().map(|l| l.pts[0] / 1000).collect()
+    };
+    assert_eq!(at(&doc), [0, 50, 100, 60, 200]);
+    for other in [top, id[2]] {
+        let before = doc.data().clone();
+        doc.set_selection([id[1], id[3], other].into());
+        let r = commands::join::join_paths(&mut doc);
+        assert!(matches!(r, Err(commands::join::JoinError::Refused(_))));
+        assert_eq!(*doc.data(), before);
+    }
+    doc.set_selection([id[1], id[3]].into());
+    commands::join::join_paths(&mut doc).unwrap();
+    assert_eq!(at(&doc), [0, 50, 100, 200]);
 }

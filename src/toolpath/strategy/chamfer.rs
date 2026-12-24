@@ -15,7 +15,7 @@
 //! The strategy reads only its `OpInput`, so it does not look at clamps or other shapes (decision C1 of the CAM plan).
 use super::super::dressup::corner_slow;
 use super::super::oppath::{Cancel, GenError, PathBuilder};
-use super::super::plan::{apply_starts, mk_jobs_cancel, start_points, Job, OpCtx};
+use super::super::plan::{apply_starts, mk_jobs_cancel, reversed, start_points, Job, OpCtx};
 use super::super::runs::run_jobs;
 use super::super::{num, to_fixed, ToolGeo};
 use super::{
@@ -25,7 +25,6 @@ use super::{
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::{Tool, Units};
-use crate::modes::CutDir;
 use crate::opkind::{OpKind, Setting, AUTO_OVERRUN};
 use crate::role::ToolRole;
 use crate::toolpath::geom::S;
@@ -308,12 +307,12 @@ impl Strategy for Chamfer {
         } else {
             OpKind::Outside
         };
-        ctx.rev = ch.inside != (cut.dir == CutDir::Conventional);
+        ctx.rev = reversed(cut.dir, !ch.inside);
         ctx.zs = zs.clone();
         ctx.tabs_on = false;
         let mut jobs = mk_jobs_cancel(&ctx, &setup.region, &setup.closed, &[], c.offset, cancel)?;
         let starts = start_points(&input.shapes);
-        apply_starts(&mut jobs, &starts, c.reach + 2.0, ctx.rev);
+        apply_starts(&mut jobs, &starts, c.reach + 2.0);
         if jobs.is_empty() {
             let tool = setup.tool;
             return Ok(Prepared::new(

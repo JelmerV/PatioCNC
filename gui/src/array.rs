@@ -461,7 +461,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.label(tr("Around a circle, Copies includes the original. With 360° the copies are spaced evenly all the way round."));
         }) { close = true; }
         crate::csd::scroll(ui, 96.0, |ui| {
-        ui.label(if n == 0 { tr("Select one or more shapes first.").to_string() } else { tr_n(n as u64, "{n} shape selected.", "{n} shapes selected.") });
+        let a = &app.tools.array;
+        let updating = a.editing.is_some() && !a.circular && !a.along;
+        ui.label(if n == 0 { tr("Select one or more shapes first.").to_string() } else if updating { tr("Update changes this live array, not what is selected now.").to_string() } else { tr_n(n as u64, "{n} shape selected.", "{n} shapes selected.") });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let (c, _) = crate::zoomcard::seg3(ui, [tr("Grid"), tr("Circle"), tr("Path")], [tr("Rows and columns"), tr("Around a centre point"), tr("Along a line or curve")], if app.tools.array.along { 2 } else { app.tools.array.circular as usize });

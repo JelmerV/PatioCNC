@@ -2,7 +2,6 @@
 use super::*;
 use patiocnc_core::document::{GestureFailure, StepFailure, StepRefusal};
 use patiocnc_core::i18n::{tr, tr_f};
-use patiocnc_core::selection::Selection;
 
 impl App {
     /// Test fixtures: the project `f` makes from the current one, loaded as a file is (no undo step, nothing unsaved), then the
@@ -742,16 +741,6 @@ impl App {
             .map(|(_, l)| l)
             .chain(snap.extra.iter())
             .filter(|l| crate::osnap::reaches(l, around, snap.tol_mm))
-            .collect()
-    }
-
-    /// The shapes of the visible placed Parts in the drawing's coordinates, leaving out the instances in `skip` (being moved).
-    pub fn instance_snap_shapes(&self, skip: &Selection) -> Vec<patiocnc_core::model::LoopData> {
-        let d = self.doc.data();
-        patiocnc_core::parts::placed_shapes(d, |i| !skip.contains(&i.id))
-            .into_iter()
-            .map(|(_, l)| l)
-            .filter(|l| !l.hide)
             .collect()
     }
 

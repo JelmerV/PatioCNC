@@ -1,6 +1,6 @@
 //! Drawing cleanup for imported files: join paths that were drawn as separate pieces, drop duplicate
 //! and degenerate shapes, and find the open contours that would stop a pocket from being cut.
-use crate::model::LoopData;
+use crate::model::{LoopData, ProjectData};
 use crate::shapes::S;
 
 mod join;
@@ -80,6 +80,60 @@ pub fn loose_ends(loops: &[LoopData], tol: f64) -> Vec<(usize, bool, P, bool)> {
             (i, last, p, join)
         })
         .collect()
+}
+
+/// Whether Join would do anything with some shapes: what `why::join` asks before the command runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Meeting {
+    /// Two ends meet, so at least one join or closed path comes of it.
+    Joins,
+    /// Ends meet, but only of paths that are not cut alike (`ProjectData::cut_alike`): Join leaves those apart.
+    OtherOperations,
+    /// Ends meet, but one path has copies in a live array that the other has not.
+    LiveArray,
+    /// Open paths, and no two ends within the tolerance.
+    Apart,
+    /// No open path Join may take.
+    NoOpenPath,
+}
+
+/// What Join would find among `loops`, with ends up to `tol` mm apart. Sorted by x and swept, so a large selection stays
+/// cheap enough to ask every frame a menu is open.
+pub fn meeting(d: &ProjectData, loops: &[&LoopData], tol: f64) -> Meeting {
+    let open: Vec<&LoopData> = (loops.iter().copied())
+        .filter(|l| join::joinable(l))
+        .collect();
+    if open.is_empty() {
+        return Meeting::NoOpenPath;
+    }
+    let mut ends: Vec<(P, usize)> = Vec::with_capacity(open.len() * 2);
+    for (i, l) in open.iter().enumerate() {
+        let (head, tail) = join::ends(l);
+        ends.push((head, i));
+        ends.push((tail, i));
+    }
+    ends.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+    let mut found = Meeting::Apart;
+    for (k, &(p, i)) in ends.iter().enumerate() {
+        for &(q, j) in ends[k + 1..].iter().take_while(|e| e.0[0] - p[0] <= tol) {
+            if dist(p, q) > tol {
+                continue;
+            }
+            // a path's own two ends close it, from three points on
+            if i == j && open[i].pts.len() < 6 {
+                continue;
+            }
+            if i == j || open[i].arr == open[j].arr && d.cut_by(open[i]) == d.cut_by(open[j]) {
+                return Meeting::Joins;
+            }
+            found = if open[i].arr == open[j].arr {
+                Meeting::OtherOperations
+            } else {
+                Meeting::LiveArray
+            };
+        }
+    }
+    found
 }
 
 /// Number of open contours among `loops`.
@@ -203,9 +257,27 @@ fn outline_length(l: &LoopData) -> f64 {
 }
 
 /// Cleans the shapes whose indices are in `scope` (all of them when `None`). Returns the new list of shapes and the
-/// indices (in the old list) of the shapes that are gone, for fixing up references such as holding tabs.
+/// indices (in the old list) of the shapes that are gone, for fixing up references such as holding tabs. Two shapes linked to
+/// different operations stay two; in a project with layers or live arrays, use [`clean_alike`].
 pub fn clean(
     loops: &[LoopData],
+    scope: Option<&std::collections::BTreeSet<usize>>,
+    o: Options,
+) -> (Vec<LoopData>, Vec<usize>, Report) {
+    let mut seen = std::collections::HashMap::new();
+    let alike: Vec<usize> = (loops.iter())
+        .map(|l| {
+            let next = seen.len();
+            *seen.entry(&l.ops).or_insert(next)
+        })
+        .collect();
+    clean_alike(loops, &alike, scope, o)
+}
+
+/// [`clean`] in which two shapes only become one when they have the same number in `alike` (`ProjectData::cut_alike`).
+pub fn clean_alike(
+    loops: &[LoopData],
+    alike: &[usize],
     scope: Option<&std::collections::BTreeSet<usize>>,
     o: Options,
 ) -> (Vec<LoopData>, Vec<usize>, Report) {
@@ -255,14 +327,13 @@ pub fn clean(
 
     // the same shape drawn twice: the later copy goes
     if o.duplicates {
-        let mut seen: std::collections::HashSet<(Vec<i64>, Vec<crate::ids::OperationId>)> =
-            std::collections::HashSet::new();
+        let mut seen: std::collections::HashSet<(Vec<i64>, usize)> = Default::default();
         for i in 0..n {
             let Some(l) = out[i].as_ref() else { continue };
             if l.pt.is_some() || l.pts.is_empty() {
                 continue;
             }
-            let k = (key(l), l.ops.clone());
+            let k = (key(l), alike[i]);
             if !seen.insert(k) && in_scope(i) {
                 out[i] = None;
                 report.duplicates += 1;
@@ -275,7 +346,7 @@ pub fn clean(
         let ids: Vec<usize> = (0..n)
             .filter(|&i| in_scope(i) && out[i].as_ref().is_some_and(join::joinable))
             .collect();
-        join::join(loops, &mut out, &ids, o, &mut report);
+        join::join(loops, alike, &mut out, &ids, o, &mut report);
     }
 
     let removed: Vec<usize> = (0..n).filter(|&i| out[i].is_none()).collect();

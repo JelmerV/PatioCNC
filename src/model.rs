@@ -757,6 +757,10 @@ pub struct Machine {
     /// Safe Z: the height above the stock where the tool travels, in mm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub safe: Option<f64>,
+    /// Parking height: the height above the stock the tool goes up to at the end of the program, before it goes to X0 Y0, in mm.
+    /// `None` = the post's own (`park_z`), or the height of the last lift.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub park: Option<f64>,
     /// Spindle speed limits in rpm: a tool outside them is held to the limit in the G-code (`None` = no limit).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rpm_min: Option<f64>,
@@ -940,6 +944,7 @@ impl Default for Machine {
             post_props: BTreeMap::new(),
             post_package: None,
             safe: Some(5.0),
+            park: None,
             rpm_min: None,
             rpm_max: None,
             feed_max: None,
@@ -1050,6 +1055,12 @@ impl OpParams {
             .unwrap_or(tool.pd)
             .min(tool.pd)
     }
+    /// How deep the V-bit of an inlay goes in one pass (mm): the operation's own value, at most the bit's.
+    pub fn inlay_vbit_pass(&self, vbit: &Tool) -> f64 {
+        self.v_pass
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map_or(vbit.pd, |v| v.min(vbit.pd))
+    }
     /// Horizontal stock at the edge of a V-carve floor for the V-bit to finish.
     pub fn vcarve_wall_stock(&self) -> f64 {
         self.flat_stock
@@ -1150,10 +1161,14 @@ pub struct OpParams {
     /// V-carve sharp V-bit: maximum floor cusp height in mm (`None` = default 0.12 mm full / 0.065 mm residual).
     #[serde(default, rename = "flatCusp", skip_serializing_if = "Option::is_none")]
     pub flat_cusp: Option<f64>,
+    /// Inlay pocket and plug: the V-bit's depth per pass in mm, at most the bit's own (`None` = the bit's own).
+    #[serde(default, rename = "vPass", skip_serializing_if = "Option::is_none")]
+    pub v_pass: Option<f64>,
     /// Second tool of an inlay operation: the flat end mill that clears the pocket floor or cuts the plug out.
     #[serde(default, rename = "tool2", skip_serializing_if = "Option::is_none")]
     pub tool2: Option<String>,
-    /// Inlay plug: how much smaller the plug is than the pocket, measured sideways, in mm (the glue gap).
+    /// Inlay plug: the room under it, mm: how far its top stays above the pocket's floor when its sloped walls meet the
+    /// pocket's (for glue, and for what the V-bit leaves on the floor). Default 0.3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<f64>,
     /// Inlay plug: cut from this separate piece of stock instead of the main one (its own G-code file, its own zero).
@@ -1579,70 +1594,4 @@ fn ninety() -> f64 {
 }
 
 #[cfg(test)]
-mod stock_origin_tests {
-    use super::*;
-
-    fn stock(zr: &str, zm: &str, zh: f64) -> Stock {
-        Stock {
-            w: 120.0,
-            h: 80.0,
-            t: 18.0,
-            mat: "wood".into(),
-            cut: String::new(),
-            zr: zr.into(),
-            zm: zm.into(),
-            zh,
-        }
-    }
-
-    #[test]
-    fn work_zero_xy_matches_all_supported_modes_and_fallback() {
-        assert_eq!(stock("ll", "top", 0.0).work_zero_xy(), (0.0, 0.0));
-        assert_eq!(stock("lr", "top", 0.0).work_zero_xy(), (120.0, 0.0));
-        assert_eq!(stock("ul", "top", 0.0).work_zero_xy(), (0.0, 80.0));
-        assert_eq!(stock("ur", "top", 0.0).work_zero_xy(), (120.0, 80.0));
-        assert_eq!(stock("c", "top", 0.0).work_zero_xy(), (60.0, 40.0));
-        assert_eq!(stock("", "top", 0.0).work_zero_xy(), (0.0, 0.0));
-        assert_eq!(stock("unknown", "top", 0.0).work_zero_xy(), (0.0, 0.0));
-    }
-
-    #[test]
-    fn top_z_matches_top_and_height_above_bottom_modes() {
-        assert_eq!(stock("ll", "top", 5.0).top_z(), 0.0);
-        assert_eq!(stock("ll", "h", 0.0).top_z(), 18.0);
-        assert_eq!(stock("ll", "h", 6.5).top_z(), 11.5);
-    }
-
-    #[test]
-    fn work_zero_xy_agrees_with_emitter_zero_offsets() {
-        for zr in ["ll", "lr", "ul", "ur", "c", "", "unknown"] {
-            let st = stock(zr, "top", 0.0);
-            assert_eq!(st.work_zero_xy(), crate::toolpath::zero_offsets(&st));
-        }
-    }
-
-    #[test]
-    fn small_stock_physical_work_zero_xy_is_not_clamped() {
-        let small = |zr: &str, w: f64, h: f64| Stock {
-            w,
-            h,
-            t: 3.0,
-            mat: "wood".into(),
-            cut: String::new(),
-            zr: zr.into(),
-            zm: "top".into(),
-            zh: 0.0,
-        };
-        assert_eq!(small("ll", 0.4, 0.2).work_zero_xy(), (0.0, 0.0));
-        assert_eq!(small("lr", 0.4, 0.2).work_zero_xy(), (0.4, 0.0));
-        assert_eq!(small("ul", 0.4, 0.2).work_zero_xy(), (0.0, 0.2));
-        assert_eq!(small("ur", 0.4, 0.2).work_zero_xy(), (0.4, 0.2));
-        assert_eq!(small("c", 0.4, 0.2).work_zero_xy(), (0.2, 0.1));
-        assert_eq!(small("fallback", 0.4, 0.2).work_zero_xy(), (0.0, 0.0));
-        assert_eq!(small("ur", 0.0, 0.0).work_zero_xy(), (0.0, 0.0));
-        for zr in ["ll", "lr", "ul", "ur", "c", "", "fallback"] {
-            let st = small(zr, 0.4, 0.2);
-            assert_eq!(st.work_zero_xy(), crate::toolpath::zero_offsets(&st));
-        }
-    }
-}
+mod stock_origin_tests;

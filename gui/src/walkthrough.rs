@@ -555,16 +555,14 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     assert!(patiocnc_core::verify::hazards(&out.lines).is_empty());
 
     // 3. a tab placed on the turned instance: the Part holds it, so all four placements get it in the cut
-    // a tab lifts the cutter on the passes through it: count the lifts while cutting
+    // a tab lifts the cutter on the passes through it: count the climbs while cutting, each a ramp of one or more moves
     let lifts = |out: &patiocnc_core::Output| {
+        let climbs = |m: &patiocnc_core::toolpath::Move| {
+            m.op == cut_out && m.cut && m.to[2] > m.from[2] + 1e-6
+        };
         out.moves
-            .iter()
-            .filter(|m| {
-                m.op == cut_out
-                    && m.cut
-                    && m.to[2] > m.from[2] + 1e-6
-                    && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6
-            })
+            .windows(2)
+            .filter(|m| climbs(&m[1]) && !climbs(&m[0]))
             .count()
     };
     let before = lifts(&out);

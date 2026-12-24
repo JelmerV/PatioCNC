@@ -31,6 +31,9 @@ pub struct TabLookup {
     /// Since when the whole project has to wait for the tabs.
     waits: Option<Instant>,
     closing: Option<Closing>,
+    /// No worker starts: one on a small drawing can be done before a test has put a stuck one in its place.
+    #[cfg(test)]
+    held: bool,
 }
 
 struct Running {
@@ -89,6 +92,10 @@ impl App {
             let (edit, cancel) = (edit.copy(), Cancel::new());
             let stop = cancel.clone();
             let work = move || drop(edit.job(&session, Tabs::Find(&stop)));
+            #[cfg(test)]
+            let work = (!lookup.held).then_some(work);
+            #[cfg(test)]
+            let work = move || work.map_or_else(|| std::thread::sleep(2 * LIMIT), |w| w());
             lookup.running = Some(Running {
                 key,
                 job: Job::spawn(&self.ctx, "group tabs", work),
@@ -193,8 +200,8 @@ impl App {
         if self.stop_waiting().is_none() {
             return;
         }
-        // that of a file dialog which is still open is for its answer
-        if self.ui.dlg.is_none() {
+        // that of a file dialog which is still open is for its answer, and that of a file being written for its end
+        if self.ui.dlg.is_none() && !self.ui.file_work.saving() {
             self.ui.after_save = None;
         }
         self.say(Level::Info, tr("The group stays open, because it was edited while the tabs outside it were worked out. Press Esc or Done to close it.").into());

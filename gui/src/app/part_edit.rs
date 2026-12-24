@@ -128,6 +128,27 @@ impl PartEditCtx {
             ghosts: None,
         }
     }
+
+    /// A save begun before the editor opened is done ([`Document::mark_written`]): the project beside the editor is what was
+    /// written, and `session` follows its file name, as does every level between. Whether nothing is left to save, in no level either.
+    pub fn mark_written(
+        &mut self,
+        session: &mut Document,
+        path: &str,
+        data: ProjectData,
+        ver: u64,
+    ) -> bool {
+        let below = match &mut self.above {
+            Some(up) => up.mark_written(&mut self.main, path, data, ver),
+            None => self.main.mark_written(path, data, ver),
+        };
+        let all = below && session.edit_ver() == self.opened;
+        session.set_path(path.to_string());
+        if all {
+            session.clear_dirty();
+        }
+        all
+    }
 }
 
 /// Whether the editor holds anything Done writes back (`parts::commit_session`): any difference from the project it opened, but for

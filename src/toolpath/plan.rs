@@ -664,8 +664,14 @@ pub(super) fn cut(
     let reliefs =
         if let (Some(style), Some(cut_inside)) = (s.corners, corner_relief::cut_side(job.role)) {
             if let (true, Some(relief), false) = (job.closed, &job.relief, region.is_empty()) {
-                let dc = corner_relief::find_design_corners(region, cut_inside);
-                corner_relief::match_reliefs(&pts, &dc, relief, style)
+                let found;
+                let dc = if let Some(only) = &relief.only {
+                    only.as_slice()
+                } else {
+                    found = corner_relief::find_design_corners(region, cut_inside);
+                    &found
+                };
+                corner_relief::match_reliefs(&pts, dc, relief, style)
             } else {
                 Vec::new()
             }
@@ -690,7 +696,7 @@ pub(super) fn cut(
 
     // Per-depth execution (rows 4–7 of the precedence table)
     let mut at_end = false;
-    // how deep the lead's arcs are cut so far: less than `pz` where the lead ran on top of a tab
+    // how deep the lead's arcs are cut so far: less than `pz` where the lead ran on a tab or its ramp
     let mut lead_pz = pz;
     for &z in zl {
         b.pn =
@@ -703,11 +709,12 @@ pub(super) fn cut(
         } else {
             None
         };
-        // a lead into a start that lies inside a tab runs at the tab's top, like the start of the pass
-        let lead_z = match &tiv {
-            Some(v) if d_tabs::starts_in_tab(v) => s.ztab.max(z),
-            _ => z,
-        };
+        let over_tabs = tiv.map(|v| {
+            let deepest = c.zs.iter().copied().fold(z, f64::min);
+            d_tabs::Heights::new(&v, d_tabs::length(&pts), s.ztab, z, deepest)
+        });
+        // a lead runs at the height the pass starts at, on top of a tab or on the ramp beside it
+        let lead_z = over_tabs.as_ref().map_or(z, d_tabs::Heights::start);
         if let Some(l) = &lead {
             d_lead::emit_in(b, l, &s, lead_pz, lead_z);
         }
@@ -717,15 +724,15 @@ pub(super) fn cut(
             pts.len(),
             lead.is_some(),
             helix.is_some(),
-            tiv.is_some(),
+            over_tabs.is_some(),
             c.zs.last() == Some(&z),
             zl.last() == Some(&z),
             &s,
         );
         match depth_entry {
             DepthEntry::Tabs => {
-                if let Some(iv) = &tiv {
-                    d_tabs::emit_pass(b, &s, &pts, z, iv, &reliefs);
+                if let Some(heights) = &over_tabs {
+                    d_tabs::emit_pass(b, &s, &pts, heights, &reliefs);
                 }
             }
             DepthEntry::Helix => {

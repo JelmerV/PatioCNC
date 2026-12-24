@@ -126,7 +126,7 @@ A 204 × 120 mm sign in dark wood, with a light wood inlay that fills the white 
 4. Mirrored logo plugs: the linked plugs update with the pocket. Cut them from the separate 6 mm light wood blank. Export produces a main program and a plug program.
 5. Sign cutout: the flat end mill profiles the outside, leaving four holding tabs.
 
-Set XY zero at the lower-left corner and Z zero on top of each blank. Secure the light blank so both plugs stay held when cut free. Flip and dry-fit the plugs, then glue them into the pocket and sand the inlay flush before freeing the sign from its tabs.").into();
+Measure both blanks and enter their thickness: Job setup has that of the dark one, the plug operation that of the light one. Set XY zero at the lower-left corner of each blank and Z zero on the bed under it. Secure the light blank so both plugs stay held when cut free. Flip and dry-fit the plugs, then glue them into the pocket and sand the inlay flush before freeing the sign from its tabs.").into();
     Ok(())
 }
 

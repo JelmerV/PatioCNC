@@ -134,9 +134,9 @@ fn review(ui: &mut egui::Ui, doc: &crate::app::Document, tp: &mut crate::app::To
         egui::ScrollArea::vertical().id_salt("export_review").max_height(220.0).show(ui,|ui|{
             let d=doc.data();let s=&d.stock;
             ui.label(format!("{}: {} × {} × {}",tr("Stock"),crate::widgets::fmt_len(ui,s.w),crate::widgets::fmt_len(ui,s.h),crate::widgets::fmt_len(ui,s.t)));
-            use patiocnc_core::modes::{XyZero,ZZero};
+            use patiocnc_core::modes::XyZero;
             let xy=match s.xy_zero(){XyZero::LowerRight=>tr("Lower right"),XyZero::UpperLeft=>tr("Upper left"),XyZero::UpperRight=>tr("Upper right"),XyZero::Center=>tr("Centre"),XyZero::LowerLeft=>tr("Lower left")};
-            let z=match s.z_zero(){ZZero::Top=>tr("Stock top").to_string(),ZZero::Height=>crate::widgets::fmt_len(ui,s.zh)};
+            let z=crate::panels::z_zero_label(ui,s);
             ui.label(tr_f("Work zero: {xy} · Z: {z} · {wcs}",&[("xy",&xy),("z",&z),("wcs",&d.wcs_name())]));
             ui.label(tr_f("Operations: {n}",&[("n",&d.ops.len())]));
             let times=tp.total_timing(d.ops.len());

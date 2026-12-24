@@ -202,88 +202,6 @@ fn region_of(data: &ProjectData, op: usize) -> Vec<Path> {
     clip::simplify_even_odd(&closed)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Kind {
-    TooDeep,
-    Spoilboard,
-    OutOfArea,
-    ZTravel,
-    RapidCut,
-    Shank,
-    Clamp,
-    Holder,
-    HolderStock,
-    TooSmall,
-    Overcut,
-    Setting,
-    // the order of the operations and what a Chamfer's tip runs in (`sequence`)
-    CutLoose,
-    LooseOrder,
-    ChamferOrder,
-    ChamferReach,
-    // what stays joined and what no longer holds (`separation`)
-    TooClose,
-    TabCut,
-    // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
-    OutsideStock,
-    StockExceedsMachine,
-    NoOperation,
-    OpenContour,
-    EmptyOperation,
-    AllSkipped,
-}
-
-impl Kind {
-    /// The findings that name clamps (`Finding::clamps`): the cutter or the holder runs into one.
-    pub fn about_clamps(self) -> bool {
-        matches!(self, Kind::Clamp | Kind::Holder)
-    }
-    /// Said for information, not as a warning: something is not cut, which may be what the person wants.
-    pub fn is_info(self) -> bool {
-        matches!(self, Kind::NoOperation | Kind::EmptyOperation)
-    }
-    /// The findings of [`drawing`]: about the drawing, not the toolpath.
-    pub fn about_drawing(self) -> bool {
-        matches!(
-            self,
-            Kind::OutsideStock
-                | Kind::StockExceedsMachine
-                | Kind::NoOperation
-                | Kind::OpenContour
-                | Kind::EmptyOperation
-                | Kind::AllSkipped
-        )
-    }
-    pub fn title(self) -> &'static str {
-        match self {
-            Kind::TooDeep => tr("Deeper than the cutting length"),
-            Kind::Spoilboard => tr("Cuts into the table"),
-            Kind::OutOfArea => tr("Outside the machine"),
-            Kind::ZTravel => tr("Not enough Z travel"),
-            Kind::RapidCut => tr("Rapid move through material"),
-            Kind::Shank => tr("Shank rubbing the walls"),
-            Kind::Clamp => tr("Tool hits a clamp"),
-            Kind::Holder => tr("Tool holder hits a clamp"),
-            Kind::HolderStock => tr("Tool holder hits the stock"),
-            Kind::TooSmall => tr("Shape smaller than the tool"),
-            Kind::Overcut => tr("Tool cuts past the design"),
-            Kind::Setting => tr("Check the settings"),
-            Kind::CutLoose => tr("Part cut loose"),
-            Kind::LooseOrder => tr("Cut in a loose part"),
-            Kind::ChamferOrder => tr("Chamfer out of order"),
-            Kind::ChamferReach => tr("Chamfer cuts past the cleared side"),
-            Kind::TooClose => tr("Parts too close together"),
-            Kind::TabCut => tr("Holding tab cut through"),
-            Kind::OutsideStock => tr("Shapes outside the stock"),
-            Kind::StockExceedsMachine => tr("Stock larger than the machine"),
-            Kind::NoOperation => tr("Shapes without an operation"),
-            Kind::OpenContour => tr("Open shapes in an operation"),
-            Kind::EmptyOperation => tr("Operations without shapes"),
-            Kind::AllSkipped => tr("Groups that are not cut"),
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct Finding {
     pub kind: Kind,
@@ -471,6 +389,14 @@ pub static CHECKS: &[Check] = &[
         id: "separation",
         stage: Stage::Cam(separation::separation),
     },
+    Check {
+        id: "zeros",
+        stage: Stage::Cam(zeros::zeros),
+    },
+    Check {
+        id: "inlay",
+        stage: Stage::Cam(inlay::inlay),
+    },
 ];
 
 pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
@@ -584,12 +510,14 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
                 ),
             });
         }
-        // the highest the program lifts above the stock: the safe height, or an air cut's lift above it
+        // the highest the program lifts above the stock: the safe height, an air cut's lift above it, or the parking height at the
+        // end (not in the move list)
+        let park = mc.park.filter(|_| !out.moves.is_empty()).unwrap_or(0.0);
         let lift = out
             .moves
             .iter()
             .flat_map(|m| [m.from[2], m.to[2]])
-            .fold(data.job.safe, f64::max);
+            .fold(data.job.safe.max(park), f64::max);
         if mc.z > 0.0 && t_stock + lift > mc.z + 1e-6 {
             found.push(Finding { clamps: vec![], kind: Kind::ZTravel, op: None, mv: None, at: [0.0, 0.0, 0.0], count: 1,
                 msg: tr_f("The stock ({t} mm) plus the highest the tool lifts above it ({lift} mm) is more than the machine's Z travel ({z} mm).", &[("t", &format!("{:.1}", t_stock)), ("lift", &format!("{:.1}", lift)), ("z", &format!("{:.1}", mc.z))]) });
@@ -1038,7 +966,11 @@ pub use bounds::{shapes_outside_stock, stock_exceeds_machine};
 mod holder;
 mod loose;
 pub use holder::{holder_of, Holder};
+mod inlay;
+mod kind;
+pub use kind::Kind;
 mod separation;
 mod sequence;
 #[cfg(test)]
 mod tests;
+mod zeros;

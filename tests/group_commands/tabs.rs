@@ -4,7 +4,6 @@ use super::*;
 use patiocnc_core::commands::panel::{apply, Intent};
 use patiocnc_core::commands::parts as part_commands;
 use patiocnc_core::ids::OperationId;
-use patiocnc_core::toolpath::Move;
 use patiocnc_core::{generate, parts};
 
 fn op() -> OperationId {
@@ -78,14 +77,17 @@ fn without(d: &ProjectData, at: ObjectId) -> ProjectData {
     d
 }
 
-/// Where the tool goes up onto a tab or down from one (mm), in the order it does.
+/// Where the ramp up onto a tab ends or the one down from it begins (mm), in the order the tool gets there.
 fn tabs(d: &ProjectData) -> Vec<[f64; 2]> {
+    let on_tab = |p: &[f64; 3]| (p[2] + 0.5).abs() < 1e-6;
     let moves = generate(d, Units::Metric).unwrap().moves;
-    let onto = |m: &&Move| m.cut && m.pass > 0 && m.from[..2] == m.to[..2];
-    let on_tab = |z: f64| (z + 0.5).abs() < 1e-6;
-    (moves.iter().filter(onto))
-        .filter(|m| on_tab(m.from[2]) || on_tab(m.to[2]))
-        .map(|m| [m.to[0], m.to[1]])
+    (moves.iter().filter(|m| m.cut && m.pass > 0))
+        .filter_map(|m| match (on_tab(&m.from), on_tab(&m.to)) {
+            (false, true) => Some(m.to),
+            (true, false) => Some(m.from),
+            _ => None,
+        })
+        .map(|[x, y, _]| [x, y])
         .collect()
 }
 

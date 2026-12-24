@@ -13,12 +13,12 @@ use std::sync::Mutex;
 
 mod broken;
 mod compare;
-mod cutter;
-mod drawing;
-mod field;
-mod gcode;
+pub(crate) mod cutter;
+pub(crate) mod drawing;
+pub(crate) mod field;
+pub(crate) mod gcode;
 mod goal;
-mod jobs;
+pub(crate) mod jobs;
 mod judge;
 mod shrink;
 

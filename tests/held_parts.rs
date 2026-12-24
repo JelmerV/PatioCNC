@@ -11,6 +11,8 @@ use patiocnc_core::{arrays, expand, generate, ids, parts, shapes};
 /// Width of a cell of the model, mm.
 const CELL: f64 = 0.3;
 const THICK: f64 = 12.0;
+/// Wood this thin (mm) at the bottom of a cut holds nothing.
+const SKIN: f64 = 0.1;
 
 type Rect = [f64; 4];
 
@@ -55,15 +57,26 @@ fn repeat(d: &mut ProjectData, what: ObjectId, cols: u32, rows: u32, gap: f64) {
     arrays::create_for(d, &[what].into(), grid);
 }
 
+/// The part of the line from `a`, which is not above `z`, to `b` that is not above `z` either.
+fn below(a: [f64; 3], b: [f64; 3], z: f64) -> Option<([f64; 3], [f64; 3])> {
+    let t = if b[2] <= z {
+        1.0
+    } else {
+        (z - a[2]) / (b[2] - a[2])
+    };
+    (a[2] <= z).then(|| (a, [0, 1, 2].map(|k| a[k] + t * (b[k] - a[k]))))
+}
+
 /// How many pieces with a part in them the moves leave without a connection to the rest of the stock.
 fn left_loose(d: &ProjectData) -> usize {
     let out = generate(d, Units::Metric).unwrap();
     let e = expand::cutting(d);
     let r = checks::tool_of(&e, 0, ToolRole::Main).unwrap().dia / 2.0;
-    let through = |z: f64| z < 0.02 - THICK;
+    // the parts of the moves that leave no more than a skin: the tool ramps up and down over a tab
+    let left = SKIN - THICK;
     let deep: Vec<_> = (out.moves.iter())
-        .filter(|m| m.op == 0 && m.cut && through(m.from[2]) && through(m.to[2]))
-        .map(|m| (m.from, m.to))
+        .filter(|m| m.op == 0 && m.cut)
+        .filter_map(|m| below(m.from, m.to, left).or_else(|| below(m.to, m.from, left)))
         .collect();
     let ends = || deep.iter().flat_map(|(a, b)| [a, b]);
     let edge = r + 3.0;
@@ -170,11 +183,19 @@ fn expect(d: &ProjectData, want: usize, what: &str) {
 #[test]
 fn a_tab_that_the_cut_next_to_it_removes_holds_nothing() {
     // nine plates with four evenly spaced tabs each: 5 mm apart those of the middle one are all cut away
-    for (gap, free) in [(4.0, 1), (5.0, 1), (8.0, 0)] {
+    // with high tabs the slopes at their feet still reach those of the plates beside it
+    for (high, gap, free) in [
+        (0.5, 4.0, 1),
+        (0.5, 5.0, 1),
+        (0.5, 8.0, 0),
+        (2.0, 4.0, 0),
+        (2.0, 5.0, 0),
+    ] {
         let mut d = profile(rects(&[[20.0, 20.0, 60.0, 80.0]]), None);
+        d.ops[0].p.tab_h = Some(high);
         let plate = d.loops[0].id;
         repeat(&mut d, plate, 3, 3, gap);
-        expect(&d, free, &format!("gap {gap}"));
+        expect(&d, free, &format!("tabs {high} high, gap {gap}"));
     }
     // two plates 5 mm apart, the first with one tab, on the side of the second
     let pair = [[20.0, 20.0, 60.0, 80.0], [65.0, 20.0, 105.0, 80.0]];

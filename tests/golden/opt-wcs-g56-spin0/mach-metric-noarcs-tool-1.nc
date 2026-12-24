@@ -15,6 +15,7 @@ T1 M6 (Tool 1: 3 mm flat end mill)
 M3 S18000
 (Operation 1: outside, tool 3 mm)
 G0 X20 Y3.5
+G0 Z5
 G0 Z0.5
 G1 Z0 F500
 (Pass 1)

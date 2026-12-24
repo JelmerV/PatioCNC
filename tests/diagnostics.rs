@@ -213,7 +213,7 @@ fn setting_names_in_diagnostics_are_pinned() {
     assert_eq!(
         names.join(" "),
         "Shapes Layers Preset Dir Tool Ramp Rest Corners WallLeave FinishPass CutThrough Depth PassDepth BoreAngle ChamferSide Overrun Lift Repeat Dwell Join \
-         Hatch HatchLines Tool2 Fit Piece PieceStock Flat FlatPass FlatStock FlatCusp Tabs TabLayout Helix Clearing Adaptive \
+         Hatch HatchLines Tool2 Fit Piece PieceStock Flat FlatPass FlatStock FlatCusp VbitPass Tabs TabLayout Helix Clearing Adaptive \
          Trochoidal CornerSlow Lead Air Pause Custom Custom2 Rough RoughStepover RoughLeave Finish FinishStepover FinishLines \
          DetailStepover FluteProfile FlutePattern"
     );

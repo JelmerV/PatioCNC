@@ -256,10 +256,20 @@ pub fn to_wire(p: &ProjectFile, stem: &str) -> Result<String, String> {
 /// Saves `p` as the project file at `path`: [`to_wire`] with the file's stem (no stem: an empty name), written atomically
 /// (`persist::write_atomic`, so a failed save leaves the old file whole). The error is the text to show after "Save failed: ".
 pub fn save_to(path: &Path, p: &ProjectFile) -> Result<(), String> {
+    save_to_checked(path, p, || true).map(|_| ())
+}
+
+/// [`save_to`], asking `should_commit` right before the old file is replaced (`persist::write_atomic_checked`). `Ok(false)`: it said no
+/// and the file is as it was.
+pub fn save_to_checked(
+    path: &Path,
+    p: &ProjectFile,
+    should_commit: impl FnOnce() -> bool,
+) -> Result<bool, String> {
     let stem = path
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
         .unwrap_or_default();
     let text = to_wire(p, &stem)?;
-    persist::write_atomic(path, text.as_bytes()).map_err(|e| e.to_string())
+    persist::write_atomic_checked(path, text.as_bytes(), should_commit).map_err(|e| e.to_string())
 }

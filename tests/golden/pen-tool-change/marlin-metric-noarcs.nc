@@ -70,7 +70,7 @@ M0 Change tool to the pen Fine pen 0.5 mm, then touch off Z 0 on the paper and r
 ; Tool: Fine pen 0.5 mm
 G0 Z5
 ; Pen: the spindle stays off
-; Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below Z0, up at 2 mm above it
+; Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below the stock top, up at 2 mm above it
 G0 X25 Y5
 ; Pass 1
 G1 Z0 F300

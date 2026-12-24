@@ -24,6 +24,8 @@ preselect_next_tool = { type = "bool", default = false, title = "Pre-select next
 arcs = { type = "bool", default = true, title = "Arcs (G2/G3) for circles and rounded corners" }
 park_z = { type = "number", default = 29.52, title = "Park height at the end (mm, work Z)" }
 start_feed = { type = "number", default = 5000, title = "Feed set on the first line (mm/min): the controller has a feed before the first move" }
+start_code = { type = "text", default = "", title = "Start code: your own lines after the setup, before the first move" }
+end_code = { type = "text", default = "", title = "End code: your own lines just before the program ends" }
 
 [format]                  # trim = false keeps the zeros VCarve writes: X74.232, Z14.280, F2500.0
 xyz  = { decimals = 3, trim = false }

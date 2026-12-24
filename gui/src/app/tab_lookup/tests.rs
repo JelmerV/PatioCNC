@@ -56,7 +56,9 @@ fn wanted(a: &App) -> ProjectData {
 
 /// Has the lookup run on a worker that never ends (while what it returns lives), as if it began `ago`.
 fn stuck(a: &mut App, ago: Duration) -> (std::sync::mpsc::Sender<()>, Cancel) {
+    a.canvas.tab_lookup.held = true;
     assert!(!a.tabs_looked_up());
+    a.canvas.tab_lookup.held = false;
     let (hold, job) = Job::pending();
     let running = a.canvas.tab_lookup.running.as_mut().unwrap();
     let began = Instant::now().checked_sub(ago).unwrap();
@@ -209,7 +211,8 @@ fn a_lost_lookup_ends_in_tabs_along_the_outlines() {
     };
     assert!(a.finish_part_edit());
     a.report_refusal();
-    assert!(a.ui.error.iter().any(|e| e.contains(NOTE)));
+    let said = a.ui.error.clone().unwrap_or_default();
+    assert!(said.contains(NOTE), "{said}");
     assert_eq!(program(&whole), program(a.doc.data()));
 }
 
@@ -418,6 +421,7 @@ fn a_save_waits_no_longer_than_the_limit_whatever_is_edited() {
     a.doc.set_path(path.display().to_string());
     a.enter_part_edit(outer);
     by_hand(&mut a);
+    a.canvas.tab_lookup.held = true;
     a.save();
     a.canvas.tab_lookup.closing.as_mut().unwrap().since -= LIMIT;
     // one that has just begun
@@ -476,4 +480,60 @@ fn a_copy_for_recovery_is_not_written_before_the_tabs_are_known() {
     assert!(a.ui.recovery.writes() && a.part_editing());
     drop(a);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Save in the question before quitting, with the file written beside the window: it waits for the tabs, then for the disk, and quits
+/// with everything in the file.
+#[test]
+fn quitting_waits_for_the_tabs_and_then_for_the_file() {
+    use crate::app::file_work::Access;
+    let dir = temp("worker");
+    let path = dir.join("a.patio");
+    let (mut a, outer, inner) = app();
+    a.ui.file_work.inline = false;
+    a.doc.set_path(path.display().to_string());
+    a.enter_part_edit(outer);
+    a.enter_part_edit(inner);
+    by_hand(&mut a);
+    let (hold, _) = stuck(&mut a, Duration::ZERO);
+    let (disk, wait) = std::sync::mpsc::channel::<()>();
+    a.file_work(&path, Access::Write, move || {
+        let _ = wait.recv();
+        Box::new(|_| {})
+    });
+    a.ui.pending = Some(Action::Quit);
+    answer_save(&mut a);
+    assert!(a.tabs_awaited() && !a.ui.file_work.saving());
+    drop(hold);
+    frames(&mut a);
+    assert!(!a.part_editing() && a.ui.file_work.saving());
+    a.poll_file_work();
+    assert!(!path.exists() && !a.ui.want_quit);
+    drop(disk);
+    let since = Instant::now();
+    while !a.ui.want_quit {
+        a.poll_file_work();
+        assert!(
+            since.elapsed() < Duration::from_secs(60),
+            "{:?}",
+            a.ui.error
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    saved(&a);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A Done taken back by an edit leaves what waits for a save that is under way: that save is not about the group.
+#[test]
+fn an_edit_that_takes_done_back_leaves_what_waits_for_a_save() {
+    let (mut a, outer, _) = app();
+    a.enter_part_edit(outer);
+    by_hand(&mut a);
+    let _ = a.ui.file_work.begin_save("a.patio");
+    a.ui.after_save = Some(Action::New);
+    assert!(!a.finish_part_edit());
+    a.edit(None, |d| shapes::translate(&mut d.loops[0], 1.0, 0.0));
+    a.part_edit_guard();
+    assert!(!a.tabs_awaited() && a.ui.after_save.is_some());
 }

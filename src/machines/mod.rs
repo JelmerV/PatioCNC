@@ -150,6 +150,11 @@ pub fn normalize(m: &mut Machine) {
             5.0
         });
     }
+    // no higher than the machine can go
+    m.park = m
+        .park
+        .filter(|p| p.is_finite() && *p > 0.0)
+        .map(|p| p.min(m.z));
     for l in [
         &mut m.rpm_min,
         &mut m.rpm_max,

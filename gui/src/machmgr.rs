@@ -1,6 +1,6 @@
 //! Machine manager: the list of machines (name, rapid rate, time correction, work area) and the
 //! dialog to edit them, like the browser app's "Machines" dialog.
-use crate::app::App;
+use crate::app::{file_work::Access, App};
 use crate::csd::ShowFollowing;
 use crate::toolmgr::{config_dir, rlabel};
 use crate::widgets::Tip;
@@ -11,12 +11,11 @@ use patiocnc_core::machines::{self as machs, Loaded, Store};
 use patiocnc_core::post::{PropValue, LINE_NUMBERS};
 use patiocnc_core::toollib::SPEED_UNITS;
 
-/// The user's documents folder (`%USERPROFILE%\Documents`, `$HOME/Documents`), when there is one.
+/// The user's documents folder (`%USERPROFILE%\Documents`, `$HOME/Documents`), when the system names one.
 fn dirs_documents() -> Option<std::path::PathBuf> {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(|h| std::path::PathBuf::from(h).join("Documents"))
-        .filter(|d| d.is_dir())
 }
 
 /// The machine list from its folders (`<config dir>/machines/`; the list of a version before 0.8.0 is not read, and a note says so).
@@ -181,20 +180,12 @@ impl App {
     /// Where the machine file dialogs open: the folder machines were last exported to or imported from, else the project's folder, else
     /// the documents folder. Never left to the system: on Windows a dialog without a folder opens in Quick access / Recent, which can take
     /// seconds to list (network drives, cloud folders).
-    pub fn machine_dir(&self) -> Option<std::path::PathBuf> {
-        crate::prefs::existing_dir(&self.ui.prefs.dir_machine)
-            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project))
-            .or_else(|| {
-                (!self.doc.path().is_empty())
-                    .then(|| {
-                        std::path::Path::new(self.doc.path())
-                            .parent()
-                            .map(|d| d.to_path_buf())
-                    })
-                    .flatten()
-                    .filter(|d| d.is_dir())
-            })
-            .or_else(dirs_documents)
+    pub fn machine_dir(&self) -> crate::prefs::StartDir {
+        crate::prefs::StartDir::default()
+            .or(&self.ui.prefs.dir_machine)
+            .or(&self.ui.prefs.dir_project)
+            .or_folder_of(self.doc.path())
+            .or_path(dirs_documents())
     }
 
     /// The save dialog of a machine export, for the selected machine.
@@ -219,7 +210,7 @@ impl App {
             let mut d = rfd::FileDialog::new()
                 .add_filter(tr("Machine"), &[machs::EXTENSION])
                 .set_file_name(fname);
-            if let Some(dir) = dir {
+            if let Some(dir) = dir.find() {
                 d = d.set_directory(dir);
             }
             d.save_file()
@@ -234,7 +225,7 @@ impl App {
                 tr("Machine"),
                 &[machs::EXTENSION, patiocnc_core::legacy::MACHINE_EXTENSION],
             );
-            if let Some(dir) = dir {
+            if let Some(dir) = dir.find() {
                 d = d.set_directory(dir);
             }
             d.pick_file()
@@ -267,16 +258,25 @@ impl App {
         let id = self.libs.mach_sel.clone();
         self.save_machines();
         let name = self.libs.machines.resolve(&id).name.clone();
-        let r = self
+        let bytes = self
             .libs
             .mach_store
             .folder_of(&id)
             .ok_or_else(|| tr("The machine has no folder yet.").to_string())
-            .and_then(|dir| machs::export_folder(&dir))
-            .and_then(|bytes| {
+            .and_then(|dir| machs::export_folder(&dir));
+        self.file_work(&p.clone(), Access::Write, move || {
+            let r = bytes.and_then(|bytes| {
                 patiocnc_core::persist::write_atomic(&p, &bytes).map_err(|e| e.to_string())
             });
+            Box::new(move |a: &mut App| a.say_mach_export(&name, r))
+        });
+    }
+
+    fn say_mach_export(&mut self, name: &str, r: Result<(), String>) {
         let ok = r.is_ok();
+        if !ok {
+            self.ui.file_work.stay_open();
+        }
         self.libs.mach_msg = match r {
             Ok(()) => tr_f("Exported \"{name}\".", &[("name", &name)]),
             Err(e) => tr_f("Could not export: {e}", &[("e", &e)]),
@@ -847,6 +847,10 @@ fn form(ui: &mut Ui, app: &mut App) {
         rlabel(ui, lcol, tr_f("Safe Z ({unit})", &[("unit", &uname)]));
         let mut sz = m.safe.unwrap_or(machs::DEFAULT_SAFE_Z) / k;
         if crate::widgets::num(ui, [fw, 22.0], &mut sz, 0.1 / k, 200.0 / k, 0.5 / k, 3, "").tip(tr("Height above the stock where the tool travels between cuts")).changed() { m.safe = Some((sz * k).clamp(0.1, 200.0)); changed = true; }
+        ui.end_row();
+        rlabel(ui, lcol, tr_f("Parking height ({unit})", &[("unit", &uname)]));
+        let mut park = m.park.unwrap_or(0.0) / k;
+        if crate::widgets::num(ui, [fw, 22.0], &mut park, 0.0, m.z / k, 5.0 / k, 3, "").tip(tr("Height above the stock the tool goes up to at the end of the program, before it goes to X0 Y0. Moves between cuts stay at the safe Z. 0 = the post's own park height, or the safe Z when the post has none.")).changed() { m.park = if park > 0.0 { Some((park * k).min(m.z)) } else { None }; changed = true; }
         ui.end_row();
         rlabel(ui, lcol, tr("Spindle wait (s)"));
         let mut sw = m.spin_up_s();

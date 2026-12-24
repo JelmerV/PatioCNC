@@ -10,7 +10,7 @@ pub fn text() -> String {
 A hanging bird feeder shaped like a robin, about 220 wide, 270 high and {deep:.0} mm deep. Its wings are the roof, its feet are the tenons of the tray and its beak is the end of the beam under the ridge. Six parts from one board, cut from one side. No screws.\n\
 \n\
 You need\n\
-- One board of {w:.0} x {h:.0} x {T:.0} mm, grain along the length: cedar, larch or plywood for outdoors. Measure it and set its thickness in Stock: the cuts that go through the board follow it. The mortises are {T:.0}.3 mm wide. For a thicker board, widen them too, those of the wings on their outer side.\n\
+- One board of {w:.0} x {h:.0} x {T:.0} mm, grain along the length: cedar, larch or plywood for outdoors. Measure it and set its thickness in Job setup: the cuts that go through the board follow it. The mortises are {T:.0}.3 mm wide. For a thicker board, widen them too, those of the wings on their outer side.\n\
 - A 60 degree V-bit and a 6 mm flat end mill that cuts at least 13 mm deep. The tool is changed twice: end mill, V-bit, end mill.\n\
 - Waterproof wood glue (D4), black paint for outdoors, and 1.2 m of 4 mm cord.\n\
 - For the breast: red wood of 180 x 130 x 5 mm (padauk is bright red at first and turns brown in the sun), or red paint.\n\
@@ -40,7 +40,8 @@ Make it yours\n\
 Before cutting for real\n\
 - Designed and simulated, not yet cut in wood. Try the fit first: cut a mortise in the empty corner of the board and push an end of the same board through.\n\
 - PatioCNC uses your own machine for this project. It needs {w:.0} x {h:.0} mm of travel: on a smaller one it makes no G-code and the 3D preview stays an uncut board.\n\
-- Set X0 Y0 at the lower-left corner and Z0 on the top of the board, and the same for the red wood. Hold the board by its edges and in the empty corner, outside the outlines, and the red wood with tape. Tick \"Air cut\" in each operation for a first run.\n\
+- Z0 is on the bed under the board, so every depth counts from the thickness you set. Measure the red wood too and set its thickness in the operation that cuts it.\n\
+- Set X0 Y0 at the lower-left corner and Z0 on the bed, and the same for the red wood. Hold the board by its edges and in the empty corner, outside the outlines, and the red wood with tape. Tick \"Air cut\" in each operation for a first run.\n\
 \n\
 In use\n\
 - Fill the tray from the side, about {litres:.2} litres of seed, level with the rim. The rain runs out through the four gaps in its rim. Clean it often."

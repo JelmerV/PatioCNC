@@ -1,6 +1,8 @@
 //! Dialog audit: every dialog is drawn for real (in millimetres and in inches, on a roomy and on the smallest window) and checked for
 //! the faults that keep coming back: a close button that is not at the right edge of its window, a window that leaves the screen or goes under the program's header,
 //! text that runs out of its window or is cut by it, and texts drawn over each other.
+mod moving;
+
 use crate::app::{App, ToolWin};
 use crate::update::{Release, Status};
 use eframe::egui::{self, Pos2, Rect};
@@ -386,15 +388,12 @@ pub fn tx35_file() -> std::path::PathBuf {
 
 /// A setup backup waiting in the import window: a tool library with a tool, a machine with a rack and a post of its own.
 fn setup_backup_pending() -> crate::backup::Pending {
-    use patiocnc_core::backup::{Bundle, Manifest};
+    use patiocnc_core::backup::{self, Bundle, Manifest};
     let mut b = Bundle::new();
-    b.put(
-        patiocnc_core::backup::MANIFEST,
-        &Manifest::now("0.8.0").to_json(),
-    );
-    b.put(patiocnc_core::backup::SETTINGS, r#"{"update_check":true}"#);
-    b.put(patiocnc_core::backup::TOOL_LIBS, r#"{"app":"patio-cnc-toollibs","v":1,"cur":"l","libs":[{"id":"l","name":"My tools","tools":[{"id":"t","dia":3.0,"rpm":1000,"feed":100,"plunge":50,"so":50,"pd":1}]}]}"#);
-    b.put(patiocnc_core::backup::WORKSPACES, r#"{"projects":{}}"#);
+    b.put(backup::MANIFEST, &Manifest::now("0.8.0").to_json());
+    b.put(backup::SETTINGS, r#"{"update_check":true}"#);
+    b.put(backup::TOOL_LIBS, r#"{"app":"patio-cnc-toollibs","v":1,"cur":"l","libs":[{"id":"l","name":"My tools","tools":[{"id":"t","dia":3.0,"rpm":1000,"feed":100,"plunge":50,"so":50,"pd":1}]}]}"#);
+    b.put(backup::WORKSPACES, r#"{"projects":{}}"#);
     b.put(
         "machines/index.json",
         r#"{"v":2,"def":"shop","order":["shop"]}"#,
@@ -626,6 +625,9 @@ pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("warnings", |a| a.ui.win.checks = true),
         ("before you export", |a| {
+            // the real checks must be in first: they would take this warning's place, and change the window's height, at any moment
+            a.finish_generation();
+            a.finish_checks();
             a.tp.state.checks.set(vec![(
                 0,
                 patiocnc_core::checks::Finding {
@@ -655,7 +657,7 @@ pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("import 3d model", |a| {
             // a pyramid, as an ASCII STL
-            // a file of its own: tests run as threads and as processes at once, and a file another one is writing reads as empty
+            // a file of its own: tests run at once, and a file one is writing reads as empty
             let p = std::env::temp_dir().join(format!(
                 "patiocnc_audit_pyramid_{}_{:?}.stl",
                 std::process::id(),
@@ -955,7 +957,8 @@ fn tool_windows_have_the_agreed_buttons() {
 /// (the language is global), in millimetres and in inches.
 /// A card's status line shows the machining time of its toolpath, so the toolpath of every card is worked out: once for each project
 /// in a process (`cards_in_one_language`). That is why one process draws both units of a language: a process for each unit would work
-/// the slow toolpaths out again.
+/// the slow toolpaths out again. The line and the badges wait for the toolpath's checks, so a card with a toolpath is drawn twice:
+/// while its checks run ("Updating…") and with their result.
 fn cards_fit_the_panel(code: &str) {
     let exe = std::env::current_exe().unwrap();
     let out = std::process::Command::new(&exe)
@@ -1085,54 +1088,105 @@ fn cards_in_one_language() {
                     });
                     a.after_doc_edit();
                     let _ = crate::fuzz::settle(&mut a);
-                    let ctx = egui::Context::default();
-                    let mut last = None;
-                    for i in 0..8 {
-                        let input = egui::RawInput {
-                            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(sw, sh))),
-                            time: Some(0.1 * (i + 1) as f64),
-                            ..Default::default()
-                        };
-                        last = Some(crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui)));
-                    }
-                    let out = last.unwrap();
-                    assert_eq!(
-                        patiocnc_core::i18n::language(),
-                        code,
-                        "the cards were drawn in another language than the one asked for"
-                    );
-                    // the cards: the outlined rectangles in the right panel, as wide as most of it
-                    let cards = card_rects(&out.shapes, sw);
-                    for t in texts(&out.shapes) {
-                        // text in the right panel only (a label on the drawing can be drawn under it, clipped to the drawing)
-                        if t.text.trim().is_empty()
-                            || t.rect.min.x < sw - 470.0
-                            || t.clip.max.x < sw - 30.0
-                            || t.rect.min.y < 70.0
-                            || t.rect.min.y > sh - 40.0
-                        {
-                            continue;
+                    // The checks of a toolpath run on a worker and a frame picks their result up when it is there. Until then the card says
+                    // "Updating…", after it "Up to date · 44 s", with the badges of what the program does; which of the two the frames
+                    // below met was the worker's luck. So both are drawn, each in a window of its own: first with the checks held back
+                    // (a job that never answers stands in for the worker), then with the worker's result in. A card without a toolpath
+                    // has no checks and is drawn once.
+                    // `worker`: the checks that are held back, of the toolpath `held_ver`; `stand_ins`: what keeps the jobs in their
+                    // place from answering (one whose sender is gone reads as a worker that died)
+                    let (mut worker, mut held_ver, mut stand_ins) = (None, None, vec![]);
+                    for checked in [false, true] {
+                        if checked && worker.is_none() {
+                            break;
                         }
-                        let what = if busy {
-                            " with every option"
-                        } else if flat_only {
-                            " with a flat depth and no end mill"
-                        } else if piece {
-                            " cut from a separate piece"
+                        let ctx = egui::Context::default();
+                        let mut last = None;
+                        for i in 0..8 {
+                            // Before every frame, not only the first: a frame can change the project (the Flute card writes the
+                            // settings its operation lacks), the toolpath is then made again and its checks are the ones to hold
+                            // back or to wait for.
+                            let _ = crate::fuzz::settle(&mut a);
+                            if checked {
+                                if let Some(job) = worker.take() {
+                                    a.tp.jobs.checks_job = Some(job);
+                                }
+                                a.finish_checks();
+                            } else if held_ver != Some(a.tp.state.out_ver) {
+                                held_ver = Some(a.tp.state.out_ver);
+                                worker = a.tp.jobs.checks_job.take();
+                                if worker.is_some() {
+                                    let (sender, never) = crate::jobs::Job::pending();
+                                    stand_ins.push(sender);
+                                    a.tp.jobs.checks_job = Some(never);
+                                }
+                            }
+                            let input = egui::RawInput {
+                                screen_rect: Some(Rect::from_min_size(
+                                    Pos2::ZERO,
+                                    egui::vec2(sw, sh),
+                                )),
+                                time: Some(0.1 * (i + 1) as f64),
+                                ..Default::default()
+                            };
+                            last = Some(crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui)));
+                        }
+                        let out = last.unwrap();
+                        assert_eq!(
+                            patiocnc_core::i18n::language(),
+                            code,
+                            "the cards were drawn in another language than the one asked for"
+                        );
+                        // the frames met the checks as meant: still coming for a card with a toolpath, then in
+                        assert_eq!(
+                            (
+                                a.tp.jobs.checks_job.is_some(),
+                                a.tp.state.checks_ver == a.tp.state.out_ver
+                            ),
+                            (worker.is_some(), checked),
+                            "{kind}: the card was drawn in another state of its checks than the one meant"
+                        );
+                        // which of a card's two drawings a problem is in
+                        let when = if worker.is_some() {
+                            ", checks running"
                         } else {
                             ""
                         };
-                        let card = cards
-                            .iter()
-                            .filter(|c| c.contains(t.rect.left_center()))
-                            .min_by(|a, b| a.width().total_cmp(&b.width()));
-                        if let Some(c) = card {
-                            if t.rect.max.x > c.max.x - 1.0 && t.rect.max.x <= t.clip.max.x + 0.75 {
-                                problems.push(format!("{kind}{what} ({}, {sw}x{sh}): \"{}\" runs past the card's border ({:.0} > {:.0})", if inches { "in" } else { "mm" }, t.text.chars().take(50).collect::<String>(), t.rect.max.x, c.max.x - 1.0));
+                        // the cards: the outlined rectangles in the right panel, as wide as most of it
+                        let cards = card_rects(&out.shapes, sw);
+                        for t in texts(&out.shapes) {
+                            // text in the right panel only (a label on the drawing can be drawn under it, clipped to the drawing)
+                            if t.text.trim().is_empty()
+                                || t.rect.min.x < sw - 470.0
+                                || t.clip.max.x < sw - 30.0
+                                || t.rect.min.y < 70.0
+                                || t.rect.min.y > sh - 40.0
+                            {
+                                continue;
                             }
-                        }
-                        if t.rect.max.x > t.clip.max.x + 0.75 || t.rect.max.x > sw - 6.0 {
-                            problems.push(format!("{kind}{what} ({}, {sw}x{sh}): \"{}\" runs out of the panel ({:.0} > {:.0})", if inches { "in" } else { "mm" }, t.text.chars().take(50).collect::<String>(), t.rect.max.x, t.clip.max.x.min(sw - 6.0)));
+                            let what = if busy {
+                                " with every option"
+                            } else if flat_only {
+                                " with a flat depth and no end mill"
+                            } else if piece {
+                                " cut from a separate piece"
+                            } else {
+                                ""
+                            };
+                            let card = cards
+                                .iter()
+                                .filter(|c| c.contains(t.rect.left_center()))
+                                .min_by(|a, b| a.width().total_cmp(&b.width()));
+                            if let Some(c) = card {
+                                if t.rect.max.x > c.max.x - 1.0
+                                    && t.rect.max.x <= t.clip.max.x + 0.75
+                                {
+                                    problems.push(format!("{kind}{what} ({}, {sw}x{sh}{when}): \"{}\" runs past the card's border ({:.0} > {:.0})", if inches { "in" } else { "mm" }, t.text.chars().take(50).collect::<String>(), t.rect.max.x, c.max.x - 1.0));
+                                }
+                            }
+                            if t.rect.max.x > t.clip.max.x + 0.75 || t.rect.max.x > sw - 6.0 {
+                                problems.push(format!("{kind}{what} ({}, {sw}x{sh}{when}): \"{}\" runs out of the panel ({:.0} > {:.0})", if inches { "in" } else { "mm" }, t.text.chars().take(50).collect::<String>(), t.rect.max.x, t.clip.max.x.min(sw - 6.0)));
+                            }
                         }
                     }
                 }

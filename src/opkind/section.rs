@@ -84,6 +84,7 @@ pub const fn section(s: Setting) -> Section {
         | S::PassDepth
         | S::Flat
         | S::FlatPass
+        | S::VbitPass
         | S::Lift
         | S::FinishPass
         | S::Overrun => X::Depth,
@@ -236,6 +237,7 @@ mod tests {
                     S::PassDepth,
                     S::Flat,
                     S::FlatPass,
+                    S::VbitPass,
                     S::Lift,
                     S::FinishPass,
                     S::Overrun,

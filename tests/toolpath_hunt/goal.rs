@@ -83,9 +83,11 @@ fn uses(d: &ProjectData, p: &OpParams) -> Vec<Use> {
     let pd = |id: &str| d.tools.iter().find(|t| t.id == id).map_or(0.0, |t| t.pd);
     let step = pos(p.pass_depth).unwrap_or(0.0);
     let mut v = vec![];
-    // the lines of a photo and the V-bit of an inlay go to their depth at once: the pass depth is not a setting of theirs
+    // the lines of a photo go to their depth at once: the pass depth is not a setting of theirs
     let main = match p.kind {
-        K::Photo | K::Inlay | K::Plug | K::Draw => f64::INFINITY,
+        K::Photo | K::Draw => f64::INFINITY,
+        // the V-bit of an inlay goes down in steps of its own pass depth: the operation's is the end mill's
+        K::Inlay | K::Plug => 0.0,
         // a relief's pass depth is the roughing tool's; the finishing tool has its own, and takes the steps the roughing leaves
         K::Relief if p.r_off => 0.0,
         K::Relief => {
@@ -580,38 +582,64 @@ fn sloped(d: &ProjectData, p: &OpParams, s: &Shapes, g: &Grid, o: &mut Goal) {
     let n = g.len();
     o.deepest = -depth;
     if p.kind == K::Plug {
-        let fit = p.fit.unwrap_or(0.05).max(0.0);
+        // the plug wedges on its walls: `start` under the top of its blank it is as large as the drawing, above that it
+        // narrows at the bit's angle, and the slope goes on `above` under it (docs/engineering/inlay-fit.md)
+        let room = p.fit.unwrap_or(0.3).max(0.0);
+        let start = depth - room;
+        let round = tip * (1.0 - tan.atan().sin());
+        let above = (blunt + round + 0.3).max(1.0).min(full - start + blunt);
+        let foot = start + above - blunt;
         let through = d.stock.t;
-        o.deepest = -through.max(depth);
+        o.deepest = -through.max(foot);
         let sg: Vec<f64> = (0..n)
-            .map(|k| if inside[k] { dist[k] as f64 } else { -(dist[k] as f64) } - fit)
+            .map(|k| {
+                if inside[k] {
+                    dist[k] as f64
+                } else {
+                    -(dist[k] as f64)
+                }
+            })
             .collect();
         for (k, &e) in sg.iter().enumerate() {
-            let boss = |e: f64| -(depth - e.max(0.0) / tan).max(0.0);
+            let boss = |e: f64| -(start - e / tan).clamp(0.0, foot);
             if e >= SIDE {
-                o.floor[k] = if e - SIDE > total {
+                o.floor[k] = if e - SIDE > start * tan {
                     0.0
                 } else {
                     (boss(e - SIDE) - DOWN) as f32
                 };
-            } else if -e < 2.0 * rf + 2.0 * u.cutter.r + 1.0 {
-                o.floor[k] = (-through.max(depth) - DOWN) as f32;
+            } else if e > -above * tan + SIDE {
+                o.floor[k] = (boss(e - SIDE) - DOWN) as f32;
+            } else if -e < above * tan + 2.0 * rf + 2.0 * u.cutter.r + 1.0 {
+                o.floor[k] = (-through.max(foot) - DOWN) as f32;
             }
-            if e > SIDE && e < total - SIDE {
+            if e > SIDE && e < start * tan - SIDE {
+                o.need[k] = (boss(e) + SIDE / tan + DOWN + blunt) as f32;
+            } else if e <= SIDE && e > -above * tan + SIDE + round * tan {
+                // the wall goes on outside the line, to where the tip rounds its foot
                 o.need[k] = (boss(e) + SIDE / tan + DOWN + blunt) as f32;
             }
         }
         if let Some(c) = &mill {
-            let path: Vec<bool> = sg
-                .iter()
-                .map(|e| (0.0..g.cell).contains(&(-e - c.r)))
+            // the end mill goes round the foot of the slope, outside everything that is drawn: a hole is no way through
+            let out = |p: P2| {
+                !s.closed
+                    .iter()
+                    .any(|l| field::holds(std::slice::from_ref(l), p))
+            };
+            let reach = above * tan + c.r;
+            let path: Vec<bool> = (0..n)
+                .map(|k| (0.0..g.cell).contains(&(-sg[k] - reach)) && out(g.at(k)))
                 .collect();
-            let wall: Vec<f32> = sg.iter().map(|e| (-e).max(0.0) as f32).collect();
+            let wall: Vec<f32> = sg
+                .iter()
+                .map(|e| (-e - above * tan).max(0.0) as f32)
+                .collect();
             let mut need = swept(g, &path, c, -through, &wall, &|p| {
-                !field::holds(&s.closed, p) && field::gap(&s.closed, p) > c.r + 0.004 - fit
+                out(p) && field::gap(&s.closed, p) > reach + 0.004
             });
             for k in 0..n {
-                if sg[k] > -SIDE {
+                if sg[k] > -above * tan - SIDE || !out(g.at(k)) {
                     need[k] = FREE;
                 }
             }
@@ -620,8 +648,9 @@ fn sloped(d: &ProjectData, p: &OpParams, s: &Shapes, g: &Grid, o: &mut Goal) {
         return;
     }
     let flat = p.kind == K::Inlay || p.flat.is_some_and(|f| f > 0.0);
+    // the V-bit of an inlay clears what the end mill leaves of the floor in rings, with ridges the room under the plug holds
     let cusp = if p.kind == K::Inlay {
-        0.02
+        0.2 + 0.02
     } else {
         p.flat_cusp.unwrap_or(0.12) + 0.03
     };

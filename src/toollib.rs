@@ -687,6 +687,7 @@ mod tests {
                 flat_pass: None,
                 flat_stock: None,
                 flat_cusp: None,
+                v_pass: None,
                 fit: None,
                 piece: None,
                 d_man: false,

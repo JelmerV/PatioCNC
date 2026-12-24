@@ -8,6 +8,9 @@ version; this version carries its corrections.
 The maintainer approved [SLD1 to SLD8](#decisions-for-the-maintainer) on 24 December 2026, each as proposed, with one
 condition: [a test cut](#the-test-cut) must confirm the short limit before any toolpath changes for it.
 
+Since the measurements the hunt (#313), its fixes (#316) and its follow-up (#326, with T7's opening and T17's notches) have merged,
+so SL1 can start. The numbers below are from before #326; SL1 measures again.
+
 Every number below is a simulation on a grid. Nothing was cut on a machine, and a clean result is not a machine validation.
 
 ## Answer
@@ -308,7 +311,7 @@ Three steps; SL2 is two or three PRs. None changes a file format.
 ```text
 Scope:       The load rule as a CAM contract and as the hunt harness's judge. No product code, no output change.
 Owns:        docs/architecture/cam.md (one section), tests/toolpath_hunt/, docs/engineering/toolpath-hunt.md; overlap: #313 (after it)
-Depends on:  #313 and #316 merged (SLD1, SLD3 and SLD8 are approved)
+Depends on:  nothing open: #313 and #316 have merged (SLD1, SLD3 and SLD8 are approved)
 Plan:        docs/plans/stock-aware-planning.md#sl1-the-rule-written-and-enforced-in-the-harness
 Acceptance:  the tests above; the scan's findings listed in known.txt; golden drift: none
 Verify:      leaf
@@ -319,14 +322,14 @@ Verify:      leaf
 Each PR has a test that fails without it and explains every changed snapshot.
 
 - **Clearing** (`toolpath/plan.rs`, `dressup/`): N1. A neck narrower than the loops or the light rings need is cut as a
-  slot at the tool's own pass depth, with a note. Together with, or after, T7's opening from the hunt's follow-up, and in
+  slot at the tool's own pass depth, with a note. T7's opening is in (#326); in
   turn with the R4.4 extractions that edit `plan.rs`.
 - **Walls** (`strategy/profile.rs`, `plan.rs`): N2 and N3, as far as the rule calls them faults: hold "leave on walls" to a
   share of the tool, or let the finishing pass step down.
 - **Relief** (`strategy/relief/`): the finishing balls the rule still finds; `relief.rs` is near the size limit.
 - **Not before [the test cut](#the-test-cut):** any fix for a case that only the short limit finds. That is the corner
   part of N2 and N3 and the relief's short links.
-- T7 and T17 are decided and belong to the hunt's follow-up PR. W8 and T16 stay with the hunt report.
+- T7 and T17 are fixed in the hunt's follow-up (#326). W8 and T16 stay with the hunt report.
 
 ```text
 Scope:       One area's remaining load findings. Output changes only for the jobs named in the commit.
@@ -357,15 +360,14 @@ Acceptance:  no finding on any golden project; the saved T3 program is found; th
 Verify:      shared contract
 ```
 
-**Serial files:** `toolpath/plan.rs` (SL2, T7's follow-up, R4.4's extractions 1 and 4), `checks.rs` (SL3 and four other
-plans), `docs/architecture/cam.md`. **Parallel:** SL1 with anything in `src/`; SL2's three areas with each other once T7's
-opening is in.
+**Serial files:** `toolpath/plan.rs` (SL2, R4.4's extractions 1 and 4), `checks.rs` (SL3 and four other
+plans), `docs/architecture/cam.md`. **Parallel:** SL1 with anything in `src/`; SL2's three areas with each other.
 
 ### Order relative to R4.2b and R4.4
 
 | Step | Relation |
 |---|---|
-| SL1 | Independent of both: tests and documents. As soon as #313 and #316 are in. It gives R4.2b's later migrations a second net beside the byte-identical goldens |
+| SL1 | Independent of both: tests and documents. Can start: #313 and #316 are in. It gives R4.2b's later migrations a second net beside the byte-identical goldens |
 | SL2, clearing | `plan.rs` is not a strategy file, so R4.2b does not block it; it takes its turn with R4.4's extractions 1 and 4 |
 | SL2, walls and relief | After the R4.2b migration of Profile and of Relief, so that each fix is written once against the typed state. None is severe enough to jump the queue |
 | SL3 | After SL2, and behind the plans that own `checks.rs` |
@@ -436,6 +438,6 @@ V-carve or small tool on a large sheet; nothing measured inside `Sim`; how often
 
 ## Sources
 
-- The toolpath hunt: `docs/engineering/toolpath-hunt.md` and `tests/toolpath_hunt/` in #313; its fixes in #316.
+- The [toolpath hunt](../engineering/toolpath-hunt.md) and its harness in `tests/toolpath_hunt/` (#313); its fixes in #316 and #326.
 - [CAM contracts](../architecture/cam.md), the [CAM plan](cam.md) and the [primitives inventory](cam-primitives.md).
 - The prototype: see [above](#the-prototype).

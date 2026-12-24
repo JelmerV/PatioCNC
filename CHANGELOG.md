@@ -3,7 +3,24 @@
 PatioCNC's releases, newest first. Up to 0.8.0 this fork was called PutiaCNC, after upstream: PutiaCNC is by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)); this
 fork adds machine-bound post processors and tool changer support on top of upstream's 0.7.6. GPL-3.0-or-later.
 
-## Unreleased
+## 0.9.1
+
+**This is a preview of 0.10.0. Before you use it:**
+
+- **Projects may not carry over.** A project saved in 0.9.1 may not open in 0.10.0, so do not keep work in it that you cannot make
+  again. PutiaCNC projects will still open.
+- **Do an air cut first.** The toolpath fixes below, the change of *Climb* included, have not been tested on a machine yet. Run each
+  program above the stock, then in scrap.
+- **Windows and macOS warn about the app**, because it is not signed by a registered developer. Check that the file came from this
+  releases page. On Windows, choose *More info*, then *Run anyway*. On a Mac, try to open the app once, then choose *Open Anyway*
+  under *System Settings → Privacy & Security*.
+
+The first release under the name PatioCNC. Curves are now kept as curves from drawing or import to the cut, the workspace has a
+new layout, and there are two new operations (Bore and Chamfer), Fit joints and PDF import.
+
+PatioCNC's G-code has been used for real cuts by the maintainer. That does not cover every post, machine and operation: where
+a feature below says it has not been cut on a machine, run an air cut and a piece of scrap first, and check any program before
+you trust it on your machine.
 
 ### Fixed: toolpaths that could break a bit or loosen a part
 
@@ -63,24 +80,6 @@ setting too.
   that become an arc lie within 0.03 mm of it, where that was 0.12 mm.
 - **Corner reliefs** are opened by the depth passes too, no longer by the finishing pass alone at full depth. Corners sharper than 45°
   go without, with a note.
-
-### Gallery
-
-- **A tidier gallery**: the smaller projects are now sorted into first cuts, useful things and one card for each technique, each
-  with a picture of the finished piece. New: a honeycomb trivet, a desk tray, a house sign, a sunburst panel and a landscape relief of
-  Crater Lake. The phone stand is a new design that goes together, the finger-joint box is a storage box of 220 × 145 × 75 mm with
-  three compartments, and the cutting board is larger, with a shallow groove and small lettering in the corner. The new designs have
-  not been cut yet. The name plate, the oval sign and the two small reliefs stay under Generate → Sample projects; the pen holder is
-  gone.
-
-## 0.9.1
-
-The first release under the name PatioCNC. Curves are now kept as curves from drawing or import to the cut, the workspace has a
-new layout, and there are two new operations (Bore and Chamfer), Fit joints and PDF import.
-
-PatioCNC's G-code has been used for real cuts by the maintainer. That does not cover every post, machine and operation: where
-a feature below says it has not been cut on a machine, run an air cut and a piece of scrap first, and check any program before
-you trust it on your machine.
 
 ### Curves, exactly
 
@@ -275,6 +274,12 @@ you trust it on your machine.
 
 ### Gallery
 
+- **A tidier gallery**: the smaller projects are now sorted into first cuts, useful things and one card for each technique, each
+  with a picture of the finished piece. New: a honeycomb trivet, a desk tray, a house sign, a sunburst panel and a landscape relief of
+  Crater Lake. The phone stand is a new design that goes together, the finger-joint box is a storage box of 220 × 145 × 75 mm with
+  three compartments, and the cutting board is larger, with a shallow groove and small lettering in the corner. The new designs have
+  not been cut yet. The name plate, the oval sign and the two small reliefs stay under Generate → Sample projects; the pen holder is
+  gone.
 - **A star map of any night, made on the website**: the gallery's new star map page draws the sky over a place at a date and time and
   gives it as a PatioCNC project and an SVG: brass pins for the brightest stars, the Moon as an inlay in its phase, the
   constellations and your own words. The same scripts run on the command line (`website/gallery/star-map/`).
@@ -316,7 +321,7 @@ you trust it on your machine.
 
 - **A project's contents and problems as JSON.** `patio-gcode inspect` prints a project's shapes, operations, tools and problems for
   scripts and agents; `patio-gcode validate` also makes every program in memory, checks it, and exits with 3 when it finds an error.
-  Neither changes the project or writes a file ([fields and exit codes](docs/reference/cli-json.md)).
+  Neither changes the project or writes a file ([fields and exit codes](https://github.com/JelmerV/PatioCNC/blob/main/docs/reference/cli-json.md)).
 
 ### Changed
 

@@ -23,9 +23,8 @@ fn box_fields(
     sel: &selection::Selection,
     b: [f64; 4],
     zero: (f64, f64),
-    has_instance: bool,
-    // a group with linked copies keeps its size
-    rigid: bool,
+    // whether a group is selected, and whether it keeps its size: one with linked copies does
+    (has_instance, rigid): (bool, bool),
     fixed: Option<&'static str>,
 ) -> Option<BoxChange> {
     ui.horizontal_wrapped(|ui| {
@@ -250,8 +249,11 @@ impl App {
                         &sel,
                         b,
                         data.stock.work_zero_xy(),
-                        has_instance,
-                        has_instance && patiocnc_core::why::groups::resize(data, &sel).is_some(),
+                        (
+                            has_instance,
+                            has_instance
+                                && patiocnc_core::why::groups::resize(data, &sel).is_some(),
+                        ),
                         info.fixed,
                     ) {
                         Some(BoxChange::Move(dx, dy)) => instance_delta = Some((dx, dy)),

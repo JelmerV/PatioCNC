@@ -22,6 +22,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 mod breaking;
 mod exact;
 mod features;
+mod live;
 mod make;
 mod session;
 mod together;
@@ -33,7 +34,7 @@ pub(crate) use exact::exact_work;
 pub(crate) use exact::SEARCH_WORK;
 pub use features::*;
 pub use make::make_part;
-pub(crate) use make::{make_parts, nest_parts, tab_place, Gather};
+pub(crate) use make::{make_part_noting, make_parts, nest_parts, tab_place, Gather};
 pub(crate) use together::{arrayed_inlay, split};
 
 fn to_i(v: f64) -> i64 {
@@ -801,17 +802,29 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
             }
         }
     }
+    let left_alone = |op, t: &TabPt| {
+        let of = |l: &&LoopData| l.id == t.s;
+        opened.loops.iter().find(of) == sub.loops.iter().find(of)
+            && (opened.ops.iter().filter(|o| o.id == op))
+                .any(|o| o.p.tab_pts.iter().flatten().any(|p| p == t))
+    };
     let mut tabs = Vec::new();
     for o in &sub.ops {
         for t in o.p.tab_pts.iter().flatten() {
             if let Some((w, _)) = shapes::tab_resolve(&sub.loops, o.id, t) {
                 let q = to_local(&i, w);
-                tabs.push(PartTabPt {
+                let made = PartTabPt {
                     op: o.id,
                     s: t.s,
                     x: q[0],
                     y: q[1],
-                });
+                };
+                // one left as it was keeps its values too: the nearest to where it came back
+                let far = |p: &&PartTabPt| (p.x - made.x).hypot(p.y - made.y);
+                let own = (d.parts[k].tabs.iter())
+                    .filter(|p| p.op == o.id && p.s == t.s && left_alone(o.id, t))
+                    .min_by(|a, b| far(a).total_cmp(&far(b)));
+                tabs.push(own.cloned().unwrap_or(made));
             }
         }
     }

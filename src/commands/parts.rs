@@ -12,12 +12,22 @@ use crate::model::ProjectData;
 use crate::parts;
 use crate::shapes::linked;
 
-/// Make Part: the selection becomes a Part with one instance in its place, which is returned.
+/// Make Part: the selection becomes a Part with one instance in its place, which is returned. When a live array ended for it, the
+/// document's follow note says so.
 pub fn make_part(
     doc: &mut Document,
     sel: &Selection,
 ) -> Result<Outcome<Option<ObjectId>>, EditError> {
-    run(doc, Some(tr("Make Part")), |d| parts::make_part(d, sel, ""))
+    let mut ended = false;
+    let out = run(doc, Some(tr("Make Part")), |d| {
+        let (made, flat) = parts::make_part_noting(d, sel, "")?;
+        ended = flat;
+        Some(made)
+    })?;
+    if ended {
+        doc.add_note(tr("The live array is flattened: its copies are shapes of their own now and do not follow the part.").into());
+    }
+    Ok(out)
 }
 
 /// Make unique: the instances `ids` get a copy of their Part of their own. No outline changes ([`kept`]).

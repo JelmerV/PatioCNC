@@ -247,9 +247,10 @@ fn a_group_in_a_live_array_is_taken_apart_with_its_copies() {
     }
 }
 
-/// A loose inlay in a live array makes no program, so the copies become shapes when they hold one.
+/// An inlay in a live array is refused in a group as on loose shapes: taking the group apart leaves the array and the refusal as they
+/// were, and flattening it then frees the inlay.
 #[test]
-fn an_inlay_in_a_live_array_does_not_become_a_loose_one_in_it() {
+fn an_inlay_in_a_live_array_stays_refused_when_its_group_is_taken_apart() {
     let mut d = plates(&[[20.0, 20.0]]);
     d.ops.clear();
     d.loops[0].ops.clear();
@@ -262,11 +263,18 @@ fn an_inlay_in_a_live_array_does_not_become_a_loose_one_in_it() {
     edit(&mut d, |d| {
         arrays::create_for(d, &one(g), grid(2, 1));
     });
-    let before = program(d.data());
+    let before = d.data().clone();
+    let refused = generate(&before, Units::Metric).unwrap_err();
+    assert!(refused.contains("flatten the array first"), "{refused}");
     commands::break_into_shapes(&mut d, &one(g)).unwrap();
-    assert!(program(d.data()) == before);
-    assert!(d.data().arrays.is_empty());
+    assert!(cuts(d.data()) == cuts(&before));
+    assert_eq!(generate(d.data(), Units::Metric).unwrap_err(), refused);
+    let array = d.data().arrays[0].id;
+    edit(&mut d, |d| {
+        arrays::flatten(d, array);
+    });
     assert_eq!(d.data().loops.len(), 2);
+    program(d.data());
 }
 
 /// The other originals of the array stay in it.
@@ -289,6 +297,60 @@ fn one_of_the_groups_in_a_live_array_is_taken_apart() {
         assert_eq!(d.data().arrays.is_empty(), skip);
         assert_eq!(d.data().instances.len(), if skip { 4 } else { 1 });
         assert_eq!(d.take_follow_note().is_some(), skip);
+    }
+}
+
+/// Make Part on originals of a live array: the copies stay, in the array when the same is cut, else as shapes, and that is said.
+#[test]
+fn shapes_in_a_live_array_become_a_part_with_their_copies() {
+    // which shapes are originals, which go into the Part, and whether the array is still there after it
+    let cases: [(&[usize], &[usize], bool); 6] = [
+        (&[0], &[0], true),
+        (&[0, 1, 2], &[0, 1, 2], true),
+        (&[0, 1, 2], &[2], true),
+        (&[0, 1, 2], &[0], true),
+        (&[0], &[0, 1], false),
+        (&[0, 1], &[1, 2], false),
+    ];
+    for (originals, sel, live) in cases {
+        for mir in [false, true] {
+            let what = format!("{originals:?} {sel:?} {mir}");
+            let mut d = doc(with_tabs(plates(&[
+                [20.0, 20.0],
+                [70.0, 60.0],
+                [20.0, 100.0],
+            ])));
+            edit(&mut d, |d| {
+                let ids: Selection = originals.iter().map(|&k| d.loops[k].id).collect();
+                let grid = GridArray {
+                    mir_col_x: mir,
+                    ..grid(2, 1)
+                };
+                arrays::create_for(d, &ids, grid);
+            });
+            let before = d.data().clone();
+            assert_eq!(cuts(&before).len(), 3 + originals.len(), "{what}");
+            group(&mut d, sel);
+            assert!(cuts(d.data()) == cuts(&before), "{what}");
+            assert_eq!(tabs(d.data()), tabs(&before), "{what}");
+            assert_eq!(d.data().arrays.len(), usize::from(live), "{what}");
+            let loose = if live { 3 } else { 3 + originals.len() } - sel.len();
+            assert_eq!(d.data().loops.len(), loose, "{what}");
+            let note = d.take_follow_note();
+            assert_eq!(
+                note.is_some_and(|n| n.contains("live array")),
+                !live,
+                "{what}"
+            );
+            if originals.len() == 3 && sel.len() == 3 {
+                assert!(sequence(d.data()) == sequence(&before), "{what}");
+            }
+            d.undo(Scope::All).unwrap();
+            assert_eq!(
+                (&d.data().loops, &d.data().arrays),
+                (&before.loops, &before.arrays)
+            );
+        }
     }
 }
 
@@ -542,4 +604,31 @@ fn deleting_the_first_copy_leaves_the_other_one_cuttable() {
         }
     }
     assert!(unlinked > 0 && kept > 0, "{unlinked} {kept}");
+}
+
+/// What the editor left alone keeps its exact values, also in a turned Part with hand-placed tabs: which operation is active is all
+/// that changes here, and it makes no step.
+#[test]
+fn choosing_an_operation_in_the_editor_leaves_a_turned_part_as_it_is() {
+    for (turned, mirror) in [(33.0, false), (147.3, true)] {
+        let mut d = doc(with_tabs(plates(&[[20.0, 20.0], [70.0, 60.0]])));
+        let g = group(&mut d, &[0, 1]);
+        edit(&mut d, |d| {
+            let i = &mut d.instances[0];
+            (i.rot_deg, i.mirror, i.x) = (turned, mirror, 77.31);
+        });
+        let (before, steps) = (d.data().clone(), d.history().undo_len());
+        assert!(!before.parts[0].tabs.is_empty());
+        let mut session = parts::edit_session(d.data(), g).unwrap();
+        session.act = session
+            .ops
+            .last()
+            .map(|o| o.id)
+            .filter(|id| before.act != Some(*id));
+        assert_ne!(session.act, before.act);
+        commands::commit_session(&mut d, g, "", &session).unwrap();
+        assert_eq!(d.data().parts, before.parts);
+        assert_eq!(d.data().act, session.act);
+        assert_eq!(d.history().undo_len(), steps);
+    }
 }

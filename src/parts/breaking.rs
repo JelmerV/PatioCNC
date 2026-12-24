@@ -1,7 +1,7 @@
 //! Break into shapes: what a group holds goes back on the drawing, where it was, and goes on following what it followed.
-use super::{cleanup_orphans, instance, renumber, shape_world, to_world};
+use super::{cleanup_orphans, instance, live, renumber, shape_world, to_world};
 use crate::i18n::n_;
-use crate::ids::{ObjectId, OperationId};
+use crate::ids::ObjectId;
 use crate::model::{LoopData, PartDef, PartInstance, ProjectData, ShapeGroup};
 use crate::nesting::{self, Defs};
 use crate::shapes::{self, linked, linked::Feature};
@@ -67,66 +67,51 @@ pub(crate) fn break_all(d: &mut ProjectData, ids: &[ObjectId]) -> Broken {
         out
     };
     let chosen = |i: &&PartInstance| ids.contains(&i.id);
-    let live = |a: &i64| (d.arrays.iter()).any(|g| g.id == *a && g.cell_count() > 1);
     let arrays: BTreeSet<i64> = (d.instances.iter().filter(chosen))
         .filter_map(|i| i.arr)
-        .filter(live)
+        .filter(|a| live::has_copies(d, *a))
         .collect();
     if arrays.is_empty() {
         return each(d, ids);
     }
-    let mut flat = d.clone();
+    let mut before = d.clone();
     // its shapes are cut, also when it was not
-    for i in flat.instances.iter_mut().filter(|i| ids.contains(&i.id)) {
+    for i in before.instances.iter_mut().filter(|i| ids.contains(&i.id)) {
         i.skip = false;
     }
-    let mut was = cuts(&flat);
-    let conflicts = super::inlay_conflicts(&flat).len();
-    let live = each(d, ids);
-    let mut now = cuts(d);
-    // a loose inlay in a live array makes no program
-    let fine = super::inlay_conflicts(d).len() <= conflicts;
-    if fine && now == was {
-        return live;
-    }
-    let mut all = ids.to_vec();
-    for a in arrays {
-        let first = flat.instances.len();
-        let originals: Vec<ObjectId> = (flat.instances.iter())
-            .filter(|i| i.arr == Some(a))
-            .map(|i| i.id)
-            .collect();
-        crate::arrays::flatten(&mut flat, a);
-        // each cell has a copy of each original, in their order
-        let copies = flat.instances[first..].iter();
-        all.extend(
-            (originals.iter().cycle().zip(copies))
-                .filter(|(from, _)| ids.contains(from))
-                .map(|(_, copy)| copy.id),
-        );
-    }
-    let mut ended = each(&mut flat, &all);
+    let kept = each(d, ids);
+    let mut ended = Broken::default();
+    let flat = live::stays(&before, d, || {
+        let mut flat = before.clone();
+        let mut all = ids.to_vec();
+        for a in arrays {
+            let first = flat.instances.len();
+            let originals: Vec<ObjectId> = (flat.instances.iter())
+                .filter(|i| i.arr == Some(a))
+                .map(|i| i.id)
+                .collect();
+            crate::arrays::flatten(&mut flat, a);
+            // each cell has a copy of each original, in their order
+            let copies = flat.instances[first..].iter();
+            all.extend(
+                (originals.iter().cycle().zip(copies))
+                    .filter(|(from, _)| ids.contains(from))
+                    .map(|(_, copy)| copy.id),
+            );
+        }
+        ended = each(&mut flat, &all);
+        flat
+    });
+    let Err(flat) = flat else {
+        return kept;
+    };
+    *d = flat;
     let mut named = HashSet::new();
     ended.lost.retain(|name| named.insert(name.clone()));
-    let order = cuts(&flat) == was;
-    now.sort();
-    was.sort();
-    // the order of the shapes can change with neither: then the array is worth more
-    if fine && !order && now == was {
-        return live;
-    }
-    *d = flat;
     Broken {
         ended: true,
         ..ended
     }
-}
-
-/// What is cut, in order: the outlines, by which operations, and where they start.
-fn cuts(d: &ProjectData) -> Vec<(Vec<i64>, Vec<OperationId>, Option<u64>)> {
-    (crate::expand::cutting(d).loops.iter())
-        .map(|l| (l.pts.clone(), l.ops.clone(), l.start.map(f64::to_bits)))
-        .collect()
 }
 
 /// The features that are out of date, by the definition that holds them.

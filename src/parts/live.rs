@@ -17,26 +17,23 @@ pub(super) fn has_copies(d: &ProjectData, id: i64) -> bool {
     (d.arrays.iter()).any(|g| g.id == id && g.cell_count() > 1)
 }
 
-/// Whether `live`, `before` after the change with its arrays kept, is the one to take, rather than `flat`, with them flattened first:
-/// when it cuts exactly what `before` does in the same order, or when it cuts the same and the order changes in `flat` as well.
-pub(super) fn stays(
+/// The project `flat` makes, the live arrays flattened before the change, when it is to be taken rather than `live`: `before` after the
+/// change with its arrays kept. None, so `live` it is, when that cuts exactly what `before` does in the same order, or when it cuts
+/// the same and the order changes in `flat` as well.
+pub(super) fn flattened(
     before: &ProjectData,
     live: &ProjectData,
     flat: impl FnOnce() -> ProjectData,
-) -> Result<(), ProjectData> {
+) -> Option<ProjectData> {
     let (mut was, mut now) = (cuts(before), cuts(live));
     if now == was {
-        return Ok(());
+        return None;
     }
     let flat = flat();
     if cuts(&flat) == was {
-        return Err(flat);
+        return Some(flat);
     }
     now.sort();
     was.sort();
-    if now == was {
-        Ok(())
-    } else {
-        Err(flat)
-    }
+    (now != was).then_some(flat)
 }

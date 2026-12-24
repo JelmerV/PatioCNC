@@ -81,7 +81,7 @@ pub(crate) fn break_all(d: &mut ProjectData, ids: &[ObjectId]) -> Broken {
     }
     let kept = each(d, ids);
     let mut ended = Broken::default();
-    let flat = live::stays(&before, d, || {
+    let flat = live::flattened(&before, d, || {
         let mut flat = before.clone();
         let mut all = ids.to_vec();
         for a in arrays {
@@ -102,7 +102,7 @@ pub(crate) fn break_all(d: &mut ProjectData, ids: &[ObjectId]) -> Broken {
         ended = each(&mut flat, &all);
         flat
     });
-    let Err(flat) = flat else {
+    let Some(flat) = flat else {
         return kept;
     };
     *d = flat;

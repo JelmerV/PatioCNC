@@ -31,7 +31,7 @@ pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<Obj
 
 /// [`make_part`], and whether it ended a live array. A Part of originals of one live array is an original in their place, so its
 /// copies go on following it. Where those would be cut otherwise, or the shapes are not all of one array, the array is flattened first
-/// and its copies stay as shapes of their own ([`live::stays`]).
+/// and its copies stay as shapes of their own ([`live::flattened`]).
 pub(crate) fn make_part_noting(
     d: &mut ProjectData,
     sel: &Selection,
@@ -77,9 +77,9 @@ pub(crate) fn make_part_noting(
     let ended = if let Some(a) = all_of {
         let before = d.clone();
         let id = make(d, Some(a))?;
-        match live::stays(&before, d, || flat(&before, &mut made)) {
-            Ok(()) => return Some((id, false)),
-            Err(flat) => flat,
+        match live::flattened(&before, d, || flat(&before, &mut made)) {
+            None => return Some((id, false)),
+            Some(flat) => flat,
         }
     } else {
         flat(d, &mut made)

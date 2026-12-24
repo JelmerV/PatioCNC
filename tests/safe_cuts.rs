@@ -304,7 +304,12 @@ fn a_part_with_a_narrow_place_keeps_its_tabs() {
         [70.0, 50.0],
         [10.0, 50.0],
     ];
-    for kind in [OpKind::Outside, OpKind::Inside] {
+    for (kind, dir) in [
+        (OpKind::Outside, "climb"),
+        (OpKind::Outside, "conv"),
+        (OpKind::Inside, "climb"),
+        (OpKind::Inside, "conv"),
+    ] {
         let mut d = job(
             kind,
             [170.0, 60.0, 12.0],
@@ -333,7 +338,7 @@ fn a_part_with_a_narrow_place_keeps_its_tabs() {
         d.loops
             .push(shapes::new_poly(&first, true, OperationId::from_wire(1)).unwrap());
         let p = &mut d.ops[0].p;
-        (p.tabs, p.w_leave) = (true, Some(0.3));
+        (p.tabs, p.w_leave, p.dir) = (true, Some(0.3), dir.into());
         (p.tab_n, p.tab_w, p.tab_h) = (Some(4.0), Some(5.0), Some(2.0));
         let o = generate(&d, Units::Metric).unwrap();
         assert!(o.notes.iter().any(|n| n.code == NoteCode::WallLeaveNoRoom));
@@ -345,10 +350,14 @@ fn a_part_with_a_narrow_place_keeps_its_tabs() {
                 .collect::<Vec<_>>()
         };
         for tabs in [on(true), on(false)] {
-            assert_eq!(tabs.len(), 4, "{kind:?}");
+            assert_eq!(tabs.len(), 4, "{kind:?} {dir}");
             for t in tabs {
                 let z = wood.at(t.mid[0], t.mid[1]);
-                assert!(z > -10.01, "{kind:?}: the tab at {:?} is cut to {z}", t.mid);
+                assert!(
+                    z > -10.01,
+                    "{kind:?} {dir}: the tab at {:?} is cut to {z}",
+                    t.mid
+                );
             }
         }
     }
@@ -956,6 +965,18 @@ fn a_pause_before_the_first_tool_moves_nothing() {
             .filter(|l| l.contains('Z') && !l.contains("G53") && !l.starts_with('('))
             .collect();
         assert!(early.is_empty(), "air {air}: {early:?}");
+        // on its own in a file, as in a split export, it moves nothing at all, also not to park
+        let files = patiocnc_core::split::generate_files(
+            &d,
+            Units::Metric,
+            patiocnc_core::split::Split::PerOperation,
+        );
+        let files = files.unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(files.len(), d.ops.len());
+        assert!(files[0].out.moves.is_empty());
+        let words = |l: &&String| !l.starts_with('(') && l.contains(['X', 'Y', 'Z']);
+        let moves: Vec<_> = files[0].out.lines.iter().filter(words).collect();
+        assert!(moves.iter().all(|l| l.contains("G53")), "{moves:?}");
     }
 }
 

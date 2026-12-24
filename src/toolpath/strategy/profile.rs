@@ -440,8 +440,8 @@ impl Strategy for Profile {
         // start points the user placed on the shapes: each profile ring begins at the one nearest to it
         let starts = start_points(&input.shapes);
         let reach = setup.rr * 1.5 + ps.start_slack + 2.0;
-        apply_starts(&mut jobs, &starts, reach, setup.ctx.rev);
-        apply_starts(&mut fin, &starts, reach, setup.ctx.rev);
+        apply_starts(&mut jobs, &starts, reach);
+        apply_starts(&mut fin, &starts, reach);
 
         if !by_pass && jobs.is_empty() {
             let bytes = paths_bytes(&setup.region) + paths_bytes(&setup.closed);

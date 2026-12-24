@@ -2,7 +2,7 @@
 use super::super::geom::{inside_eo, nearest_on_ring, ring_from, start_mid_edge};
 use super::super::oppath::{MoveKind, PathBuilder};
 use super::super::plan::descent_feed;
-use super::{DressupSettings, Role};
+use super::{DressupSettings, Loops, Role};
 use crate::clip::Path;
 
 /// A helix to enter a closed toolpath: a circle the tool centre follows, on the waste side and touching the path at its start, so the
@@ -240,13 +240,13 @@ pub(in crate::toolpath) fn emit_helix(
 /// The steepest way down (degrees) round the first of a string of loops, unless the operation has an angle for a helical entry.
 const LOOP_ENTRY_ANGLE: f64 = 3.0;
 
-/// The way down for a ring cut as trochoidal loops of radius `rl`: a spiral round the first loop, so the slot is opened no wider than
+/// The way down for a ring cut as trochoidal `loops`: a spiral round the first loop, so the slot is opened no wider than
 /// the loops do and the tool never goes along the ring in solid material.
 pub(in crate::toolpath) fn emit_loop_entry(
     b: &mut PathBuilder,
     s: &DressupSettings,
     pts: &[[f64; 2]],
-    rl: f64,
+    loops: Loops,
     pz: f64,
     z: f64,
 ) {
@@ -256,14 +256,14 @@ pub(in crate::toolpath) fn emit_loop_entry(
         .find(|q| (q[0] - c[0]).hypot(q[1] - c[1]) > 1e-6)
         .copied()
         .unwrap_or([c[0], c[1] + 1.0]);
-    // where the loop starts and which way it goes (`trochoid`): on the side away from the wall, forward first
-    let side = if s.wall_right { -1.0 } else { 1.0 };
-    let th0 = (ahead[1] - c[1]).atan2(ahead[0] - c[0]) - side * std::f64::consts::FRAC_PI_2;
+    // where the loop starts (`trochoid`): on the right of the path, or on its left for clockwise loops
+    let (rl, sign) = (loops.r, loops.sign());
+    let th0 = (ahead[1] - c[1]).atan2(ahead[0] - c[0]) - sign * std::f64::consts::FRAC_PI_2;
     let h = Helix {
         c,
         r: rl,
         th0,
-        sign: side,
+        sign,
     };
     let start = [c[0] + rl * th0.cos(), c[1] + rl * th0.sin()];
     b.feed(

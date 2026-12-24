@@ -856,6 +856,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
         }
         sim.advance(&out.moves, i + 1);
     }
+    found.extend(loose::loose(data, out, &sim));
     found
 }
 
@@ -1029,6 +1030,7 @@ mod bounds;
 mod corners;
 pub use bounds::{shapes_outside_stock, stock_exceeds_machine};
 mod holder;
+mod loose;
 pub use holder::{holder_of, Holder};
 mod separation;
 mod sequence;

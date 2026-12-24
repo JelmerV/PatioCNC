@@ -1,2 +1,2 @@
 Op 4: the plug is cut free of the stock: hold it down, and it is sanded flush after gluing.
-68 arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.
+70 arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.

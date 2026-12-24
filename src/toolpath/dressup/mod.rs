@@ -34,6 +34,28 @@ pub(in crate::toolpath) enum Role {
     Other,
 }
 
+/// The loops of trochoidal clearing (lengths mm).
+#[derive(Debug, Clone, Copy)]
+pub(in crate::toolpath) struct Loops {
+    /// The radius of a loop.
+    pub(in crate::toolpath) r: f64,
+    /// How far each loop moves on along the path.
+    pub(in crate::toolpath) adv: f64,
+    /// Counter-clockwise: the material lies ahead, outside the loop, so this is the way that climbs.
+    pub(in crate::toolpath) ccw: bool,
+}
+
+impl Loops {
+    /// +1 for counter-clockwise loops, -1 for clockwise ones.
+    pub(in crate::toolpath) fn sign(&self) -> f64 {
+        if self.ccw {
+            1.0
+        } else {
+            -1.0
+        }
+    }
+}
+
 /// Settings consumed by the cut dressup slots (all lengths mm, feeds mm/min, angles deg).
 #[derive(Debug, Clone, Copy)]
 pub(in crate::toolpath) struct DressupSettings {
@@ -52,10 +74,8 @@ pub(in crate::toolpath) struct DressupSettings {
     pub(in crate::toolpath) tab_n: f64,
     /// Lead-in / lead-out arc radius in mm (0 = none).
     pub(in crate::toolpath) lead: f64,
-    /// Trochoidal clearing: loop radius and advance per loop, mm.
-    pub(in crate::toolpath) troch: Option<(f64, f64)>,
-    /// The wall lies on the right of the path (else on the left): the loops step on along the other side.
-    pub(in crate::toolpath) wall_right: bool,
+    /// Trochoidal clearing: how the loops go.
+    pub(in crate::toolpath) troch: Option<Loops>,
     /// Corner relief style (dogbone or T-bone) on wall cuts; `None` = round.
     pub(in crate::toolpath) corners: Option<CornerRelief>,
 }
@@ -196,8 +216,8 @@ pub(in crate::toolpath) fn emit_body(
     reliefs: &[Vec<Way>],
 ) {
     let loops = matches!(role, Role::PocketRing { loops: true, .. });
-    if let (true, Some((rl, adv))) = (loops, s.troch) {
-        let t = trochoid(pts, rl, adv, s.wall_right);
+    if let (true, Some(l)) = (loops, s.troch) {
+        let t = trochoid(pts, l);
         // the emitter computes the trochoidal arc-fitting ranges from contiguous MoveKind::Loop runs
         for q in &t {
             b.feed(
@@ -232,12 +252,13 @@ pub(in crate::toolpath) fn emit_body(
     }
 }
 
-/// A closed path (last point = first) walked as a string of circles: the tool goes once round a circle of radius `rl` centred on the path, steps
-/// on along the path by `adv`, and goes round again, so it stays within `rl` of the path and meets only a thin sliver of material at a time.
-/// Each circle begins on the side away from the wall: on the wall's side the straight step to the next one would cut across a corner that
-/// juts into the pocket. With the wall on the left the circles go round counter-clockwise, on the right clockwise.
+/// A closed path (last point = first) walked as a string of circles: the tool goes once round a circle of radius `r` centred on the path, steps
+/// on along the path by `adv`, and goes round again, so it stays within `r` of the path and meets only a thin sliver of material at a time.
+/// Each circle begins on the side away from the wall (`plan::Job::rev` sees to that): on the wall's side the straight step to the
+/// next one would cut across a corner that juts into the pocket.
 /// The circles are written with plenty of points, so that the arc fitting turns each into G2/G3 arcs.
-fn trochoid(pts: &[[f64; 2]], rl: f64, adv: f64, wall_right: bool) -> Vec<[f64; 2]> {
+fn trochoid(pts: &[[f64; 2]], loops: Loops) -> Vec<[f64; 2]> {
+    let (rl, adv, side) = (loops.r, loops.adv, loops.sign());
     let mut cum = vec![0.0];
     for w in pts.windows(2) {
         cum.push(cum.last().unwrap() + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
@@ -266,11 +287,10 @@ fn trochoid(pts: &[[f64; 2]], rl: f64, adv: f64, wall_right: bool) -> Vec<[f64; 
     // chords within 0.025 mm of the circle, which the arc fitting takes (`crate::arcs`)
     let m = (std::f64::consts::PI / (1.0 - 0.025 / rl.max(0.025)).acos()).ceil() as usize;
     let m = m.max(24);
-    let side = if wall_right { -1.0 } else { 1.0 };
     let mut out = vec![pts[0]];
     for k in 0..n {
         let (c, t) = at(k as f64 * a);
-        // start on the side away from the wall, go round forward first
+        // start on the right of the path and go round counter-clockwise, or on its left and clockwise: forward first either way
         let e1 = [side * t[1], -side * t[0]];
         for j in 0..=m {
             let th = std::f64::consts::TAU * j as f64 / m as f64;
@@ -282,7 +302,7 @@ fn trochoid(pts: &[[f64; 2]], rl: f64, adv: f64, wall_right: bool) -> Vec<[f64; 
     }
     // back to where the first circle began, so that the ring ends where it started
     let (c, t) = at(0.0);
-    out.push([c[0] + rl * side * t[1], c[1] - rl * side * t[0]]);
+    out.push([c[0] + side * rl * t[1], c[1] - side * rl * t[0]]);
     out
 }
 
@@ -306,7 +326,6 @@ mod tests {
             tab_n: 4.0,
             lead: 0.0,
             troch: None,
-            wall_right: false,
             corners: None,
         }
     }

@@ -34,6 +34,16 @@ pub(super) fn through(d: &ProjectData, j: usize) -> bool {
     !d.ops[j].p.air && d.stock.t > 0.0 && depth_of(d, j) >= d.stock.t - 0.01
 }
 
+/// What an outside profile of `region` leaves standing, a cutter of radius `r` going round it: the parts, and the wood between two of them
+/// that the cutter does not get at. A tenth of a millimetre of wood holds nothing. (`r` in clipper units; the outlines come out 0.05 mm
+/// larger, so that the points of the parts lie inside them.)
+pub(super) fn left_standing(region: &[Path], r: f64) -> Vec<Path> {
+    let tip = 0.05 * S;
+    let grown = clip::offset(region, r, S * 0.01);
+    let bare = clip::offset(&grown, -r - tip, S * 0.01);
+    clip::offset(&bare, 2.0 * tip, S * 0.01)
+}
+
 /// Whether operation `j`'s holding tabs hold the part: on, lower than the cut (else the generator skips them), wider than nothing
 /// and, when placed by hand, at least one of them on every separate part.
 fn tabs_hold(d: &ProjectData, j: usize, region: &[Path]) -> bool {
@@ -45,29 +55,42 @@ fn tabs_hold(d: &ProjectData, j: usize, region: &[Path]) -> bool {
             .iter()
             .filter_map(|t| crate::shapes::tab_resolve(&d.loops, o.id, t).map(|(q, _)| q))
             .collect();
-        // parts the cutter does not fit between stay together
+        // a tab holds the piece on whose outer edge it stands: not the frame round a part in its hole, nor one of two parts that stay
+        // together because the cutter does not fit between them when it stands there
         let r = tool_of(d, j, ToolRole::Main).map_or(0.0, |t| t.dia / 2.0) * S;
-        let outer = |p: &&Path| clip::area(p) > 0.0;
-        let held: Vec<&Path> = (region.iter().filter(outer))
-            .filter(|part| at.iter().any(|q| on_outline(part, *q, 0.1)))
-            .collect();
-        let grown = clip::offset(region, r, S * 0.01);
-        let pieces: Vec<&Path> = grown.iter().filter(outer).collect();
-        // a tab holds the innermost piece it stands on: not also the frame round a part that lies in its hole
-        let holds: Vec<Option<usize>> = held
-            .iter()
-            .map(|part| {
-                let q = part[0].map(|v| v as f64 / S);
-                (0..pieces.len())
-                    .filter(|&i| {
-                        crate::toolpath::inside_eo(std::slice::from_ref(pieces[i]), q[0], q[1])
-                    })
-                    .min_by(|&a, &b| clip::area(pieces[a]).total_cmp(&clip::area(pieces[b])))
-            })
-            .collect();
-        !at.is_empty() && (0..pieces.len()).all(|i| holds.contains(&Some(i)))
+        let left = left_standing(region, r);
+        let mut pieces = left.iter().filter(|p| clip::area(p) > 0.0);
+        !at.is_empty() && pieces.all(|p| at.iter().any(|q| on_outline(p, *q, 0.15)))
     });
     p.tabs && h > 0.0 && h < depth_of(d, j) - 1e-6 && p.tab_w.unwrap_or(5.0) > 0.0 && placed
+}
+
+/// Whether shape `l` lies in a part that the outside profile `j` cuts loose. The profile's tabs can hold some of its parts and not others.
+fn in_a_loose_part(d: &ProjectData, j: usize, region: &[Path], l: &crate::model::LoopData) -> bool {
+    let own = l.uses_operation(d.ops[j].id);
+    let Some(q) = l.path().first().map(|q| q.map(|v| v as f64 / S)) else {
+        return false;
+    };
+    if !own && !crate::toolpath::inside_eo(region, q[0], q[1]) {
+        return false;
+    }
+    // the innermost part round it, with those the cutter leaves wood between: they hold each other
+    let r = tool_of(d, j, ToolRole::Main).map_or(0.0, |t| t.dia / 2.0) * S;
+    let left = left_standing(region, r);
+    let home = |q: [f64; 2]| {
+        (0..left.len())
+            .filter(|&i| {
+                clip::area(&left[i]) > 0.0
+                    && crate::toolpath::inside_eo(std::slice::from_ref(&left[i]), q[0], q[1])
+            })
+            .min_by(|&a, &b| clip::area(&left[a]).total_cmp(&clip::area(&left[b])))
+    };
+    let Some(at) = home(q) else { return own };
+    let together: Vec<Path> = (region.iter())
+        .filter(|p| clip::area(p) > 0.0 && home(p[0].map(|v| v as f64 / S)) == Some(at))
+        .cloned()
+        .collect();
+    !tabs_hold(d, j, &together)
 }
 
 /// A point of a part of the outside profile `j` that got no tab, when it places them itself: it leaves them out where they are too wide
@@ -213,17 +236,8 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
             d.ops[j].p.kind == OpKind::Outside
                 && through(d, j)
                 && !tabs_hold(d, j, &regions[j])
-                && !regions[j].is_empty()
-                && d.loops.iter().filter(|l| l.uses_operation(o.id)).any(|l| {
-                    l.uses_operation(d.ops[j].id)
-                        || l.path().first().is_some_and(|q| {
-                            crate::toolpath::inside_eo(
-                                &regions[j],
-                                q[0] as f64 / S,
-                                q[1] as f64 / S,
-                            )
-                        })
-                })
+                && (d.loops.iter().filter(|l| l.uses_operation(o.id)))
+                    .any(|l| in_a_loose_part(d, j, &regions[j], l))
         });
         if let Some(j) = freed {
             found.push(finding(Kind::LooseOrder, c, [0.0; 3], tr_f("{op} cuts in a part that {other} has already cut loose: the part is no longer held and can move. Move {op2} before {other2}, or turn on holding tabs.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("op2", &op_name(d, c)), ("other2", &op_name(d, j))])));
@@ -248,13 +262,7 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
             if !loose(j) {
                 continue;
             }
-            let oid = d.ops[j].id;
-            let frees = mine.iter().any(|l| {
-                l.uses_operation(oid)
-                    || l.path().first().is_some_and(|q| {
-                        crate::toolpath::inside_eo(&regions[j], q[0] as f64 / S, q[1] as f64 / S)
-                    })
-            });
+            let frees = mine.iter().any(|l| in_a_loose_part(d, j, &regions[j], l));
             if frees {
                 found.push(finding(Kind::ChamferOrder, c, [0.0; 3], tr_f("{op} runs after {other}, which cuts its part loose: the part is no longer held when it is chamfered. Move the Chamfer before {other2}.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("other2", &op_name(d, j))])));
                 break;

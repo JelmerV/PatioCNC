@@ -321,7 +321,7 @@ fn run(loops: &[LoopData], cut: Cut, units: Units, arcs: bool, r: &Reference) ->
 
 /// What a variant showed on the parent (main b163d2e, 23 December 2026): the most gouge and excess of its four rows, rounded
 /// up to the next 0.001 mm, and its program's lines in mm with arcs off and on. A row may not exceed them (lines by more than
-/// 3 %).
+/// 3 %). Two gouges are 0.001 mm higher since climb and conventional were put right: the arcs are fitted the other way round.
 struct Limit {
     gouge: f64,
     excess: f64,
@@ -481,7 +481,7 @@ fn rectangle_rounded_rectangle_and_polygon() {
     let limits = [
         lim(0.021, 0.001, [164, 99]),
         lim(0.004, 0.002, [514, 274]),
-        lim(0.007, 0.001, [241, 137]),
+        lim(0.008, 0.001, [241, 137]),
     ];
     report("rounded rectangle outside", Cut::Outside, &v, &r, limits);
     let limits = [
@@ -555,7 +555,7 @@ fn ellipse_profile_and_pocket() {
     ];
     report("ellipse outside", Cut::Outside, &v, &r, limits);
     let limits = [
-        lim(0.006, 0.021, [892, 386]),
+        lim(0.007, 0.021, [892, 386]),
         lim(0.006, 0.004, [1414, 647]),
         lim(0.006, 0.005, [1189, 540]),
     ];

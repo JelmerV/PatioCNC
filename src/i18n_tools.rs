@@ -153,11 +153,19 @@ fn walk(dir: &Path, files: &mut Vec<std::path::PathBuf>) {
 
 /// Every text in the `.rs` files under `dirs`, each once (the first place it is used), in the order of the files.
 pub fn scan(root: &Path, dirs: &[&str]) -> Vec<Found> {
+    let mut found = uses(root, dirs);
+    let mut seen = BTreeSet::new();
+    found.retain(|x| seen.insert(x.key.clone()));
+    found
+}
+
+/// Every call with a text in the `.rs` files under `dirs`.
+pub fn uses(root: &Path, dirs: &[&str]) -> Vec<Found> {
     let mut files = Vec::new();
     for d in dirs {
         walk(&root.join(d), &mut files);
     }
-    let (mut seen, mut out) = (BTreeSet::new(), Vec::new());
+    let mut out = Vec::new();
     for f in files {
         // the module that tests the scanner itself writes example calls
         if f.ends_with("i18n_tools.rs") || f.ends_with("i18n.rs") {
@@ -174,11 +182,7 @@ pub fn scan(root: &Path, dirs: &[&str]) -> Vec<Found> {
             .unwrap_or(&f)
             .to_string_lossy()
             .replace('\\', "/");
-        for x in scan_source(&src, &rel) {
-            if seen.insert(x.key.clone()) {
-                out.push(x);
-            }
-        }
+        out.extend(scan_source(&src, &rel));
     }
     out
 }

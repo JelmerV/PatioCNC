@@ -282,7 +282,9 @@ impl Em {
     /// writes like any other cut. Either way the move list and the time come from those same chords.
     pub(super) fn arc(&mut self, a: &ArcSeg) {
         let from = self.cur;
-        let to = [a.to[0], a.to[1], a.z.unwrap_or(from[2])];
+        // a height that differs only in the last digit (the end of a ramp against the pass's own depth) makes no helix
+        let z = a.z.filter(|z| (z - from[2]).abs() > 1e-6);
+        let to = [a.to[0], a.to[1], z.unwrap_or(from[2])];
         let r = (from[0] - a.center[0]).hypot(from[1] - a.center[1]);
         if !r.is_finite() || r < 1e-6 {
             // no circle to follow: the tool stands on the centre
@@ -292,7 +294,7 @@ impl Em {
             self.settle(from);
         }
         let sweep = arc_sweep([from[0], from[1]], a.center, a.to, a.ccw);
-        let helix = to[2] != from[2];
+        let helix = z.is_some();
         let native = self.arcs.xy && self.known == [true; 2] && (!helix || self.arcs.helical);
         let n = ((sweep.abs() / self.arcs.max_sweep - 1e-9).ceil() as usize).max(1);
         let (o, c) = ([self.ox, self.oy], a.center);

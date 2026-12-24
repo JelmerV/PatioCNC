@@ -78,9 +78,9 @@ fn too_close(d: &ProjectData, out: &Output, j: usize, r: f64) -> Option<Finding>
     if parts.len() < 2 {
         return None;
     }
-    // what the cutter's middle runs round, as the generator makes it: parts exactly its width apart get one line round both
+    // what it leaves standing between its cuts
     let grow = r * S;
-    let around = clip::offset(&region, grow, S * 0.01);
+    let around = super::sequence::left_standing(&region, grow);
     let mut around: Vec<&Path> = around.iter().filter(outer).collect();
     around.sort_by(|a, b| clip::area(a).total_cmp(&clip::area(b)));
     // the smallest that holds a part is its own: a part in the hole of another has one too when the cutter fits round it

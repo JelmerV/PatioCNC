@@ -137,7 +137,12 @@ fn compare(
     zooming: bool,
     n: usize,
 ) -> [Stats; 2] {
-    let mut views = [false, true].map(|grouped| View2d::new(d.clone(), grouped, step));
+    let kinds = match std::env::var("PERF_ONLY").as_deref() {
+        Ok("loose") => [false; 2],
+        Ok("grouped") => [true; 2],
+        _ => [false, true],
+    };
+    let mut views = kinds.map(|grouped| View2d::new(d.clone(), grouped, step));
     if let Some((at, scale)) = look {
         views.iter_mut().for_each(|v| v.look(at, scale));
     }
@@ -154,6 +159,9 @@ fn compare(
 }
 
 /// `cargo test --release -p patiocnc-gui perf::groups -- --ignored --nocapture`
+///
+/// To compare two versions of the program, `PERF_ONLY=loose` or `PERF_ONLY=grouped` draws that kind in both columns: how much memory one
+/// kind asks for changes how long the other takes to get its own.
 #[test]
 #[ignore]
 fn a_grouped_drawing_is_drawn_as_fast_as_a_loose_one() {

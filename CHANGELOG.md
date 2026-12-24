@@ -64,6 +64,15 @@ setting too.
 - **Corner reliefs** are opened by the depth passes too, no longer by the finishing pass alone at full depth. Corners sharper than 45°
   go without, with a note.
 
+### Gallery
+
+- **A tidier gallery**: the smaller projects are now sorted into first cuts, useful things and one card for each technique, each
+  with a picture of the finished piece. New: a honeycomb trivet, a desk tray, a house sign, a sunburst panel and a landscape relief of
+  Crater Lake. The phone stand is a new design that goes together, the finger-joint box is a storage box of 220 × 145 × 75 mm with
+  three compartments, and the cutting board is larger, with a shallow groove and small lettering in the corner. The new designs have
+  not been cut yet. The name plate, the oval sign and the two small reliefs stay under Generate → Sample projects; the pen holder is
+  gone.
+
 ## 0.9.1
 
 The first release under the name PatioCNC. Curves are now kept as curves from drawing or import to the cut, the workspace has a

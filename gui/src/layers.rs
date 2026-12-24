@@ -145,7 +145,11 @@ impl crate::app::App {
             .movable(false)
             .resizable(false)
             .pivot(egui::Align2::CENTER_CENTER)
-            .current_pos(ctx.content_rect().center())
+            .current_pos(crate::csd::spot(
+                ctx,
+                "layer_edit_confirmation",
+                ctx.content_rect().center(),
+            ))
             .show(
                 ctx,
                 crate::csd::trapped(|ui| {

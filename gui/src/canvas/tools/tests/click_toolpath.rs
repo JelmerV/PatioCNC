@@ -1,0 +1,98 @@
+//! A click on a toolpath in Operations selects its operation, as a click on its row does.
+use super::*;
+use patiocnc_core::ids::OperationId;
+
+/// The audits' project (a rectangle and a circle in it, with a profile around them) with its toolpath, seen as [`at`] says.
+fn rig() -> Rig {
+    let mut r = Rig::new();
+    let canvas = std::mem::take(&mut r.app.canvas);
+    r.app = crate::audit::project_for_tests();
+    r.app.canvas = canvas;
+    r.app.canvas.overlays.toolpath = true;
+    none(&mut r);
+    r
+}
+
+fn none(r: &mut Rig) {
+    r.app.doc.set_active_op(None);
+    r.app.ui.op_sel.clear();
+    r.app.doc.set_selection(Selection::new());
+}
+
+/// How far `p` is from the nearest outline.
+fn off(r: &Rig, p: [f64; 2]) -> f64 {
+    let loops = &r.app.doc.data().loops;
+    let d = loops
+        .iter()
+        .map(|l| patiocnc_core::shapes::dist_to_loop(l, p));
+    d.fold(f64::INFINITY, f64::min)
+}
+
+/// A place on a toolpath away from every outline, with the operation a click there means.
+fn on_path(r: &Rig) -> ([f64; 2], OperationId) {
+    let o = r.app.tp.state.output.as_ref().expect("a toolpath");
+    let mid = |m: &patiocnc_core::toolpath::Move| [0, 1].map(|i| (m.from[i] + m.to[i]) / 2.0);
+    let long = |m: &&patiocnc_core::toolpath::Move| {
+        m.cut && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) > 10.0
+    };
+    let p = o
+        .moves
+        .iter()
+        .filter(long)
+        .map(mid)
+        .find(|p| off(r, *p) > 1.0);
+    let p = p.expect("a cut beside the outlines");
+    let (op, _) = patiocnc_core::selection::pick_cut(&o.moves, p, 1.0).expect("a cut");
+    (p, r.app.doc.data().ops[op].id)
+}
+
+#[test]
+fn a_click_on_a_toolpath_selects_its_operation() {
+    let mut r = rig();
+    let (p, id) = on_path(&r);
+    // twice: a click on the row of the selected operation closes it, a click on its toolpath does not
+    for _ in 0..2 {
+        r.click(at(p[0], p[1]));
+        assert_eq!(r.app.doc.data().act, Some(id));
+        assert_eq!(r.app.ui.op_sel.iter().copied().collect::<Vec<_>>(), [id]);
+        let d = r.app.doc.data();
+        let op = d.ops.iter().find(|o| o.id == id).expect("the operation");
+        let cut = d.loops.iter().filter(|l| d.op_cuts(op, l)).map(|l| l.id);
+        assert_eq!(*r.app.doc.selection(), cut.collect::<Selection>());
+    }
+    assert_eq!(r.app.ui.op_reveal, Some(id), "its row is scrolled to");
+}
+
+#[test]
+fn an_outline_beside_the_toolpath_is_still_a_shape() {
+    let mut r = rig();
+    let (_, id) = on_path(&r);
+    let shape = r.app.doc.data().loops[0].id;
+    for open in [None, Some(id)] {
+        none(&mut r);
+        r.app.doc.set_active_op(open);
+        r.click(at(50.0, 10.0));
+        assert_eq!(*r.app.doc.selection(), Selection::from([shape]));
+        assert_eq!(r.app.doc.data().act, open, "the open operation stays");
+    }
+}
+
+#[test]
+fn only_a_toolpath_that_is_shown_in_operations_is_picked() {
+    let mut r = rig();
+    let (p, id) = on_path(&r);
+    let act = |r: &mut Rig| {
+        r.click(at(p[0], p[1]));
+        r.app.doc.data().act
+    };
+    r.app.canvas.overlays.toolpath = false;
+    assert_eq!(act(&mut r), None, "switched off");
+    r.app.canvas.overlays.toolpath = true;
+    r.app.ui.step = Step::Design;
+    assert_eq!(act(&mut r), None, "in Design");
+    r.app.ui.step = Step::Operations;
+    r.app.canvas.solo_op = OperationId::from_wire(99);
+    assert_eq!(act(&mut r), None, "another one is shown alone");
+    r.app.canvas.solo_op = None;
+    assert_eq!(act(&mut r), Some(id));
+}

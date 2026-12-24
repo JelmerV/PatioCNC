@@ -401,8 +401,17 @@ pub fn placed_counts(
     d: &ProjectData,
     keep: impl Fn(&PartInstance) -> bool,
 ) -> HashMap<ObjectId, usize> {
+    placed_counts_from(d, &d.instances, keep)
+}
+
+/// [`placed_counts`] of what the instances `tops` of the drawing place.
+pub(crate) fn placed_counts_from<'a>(
+    d: &ProjectData,
+    tops: impl IntoIterator<Item = &'a PartInstance>,
+    keep: impl Fn(&PartInstance) -> bool,
+) -> HashMap<ObjectId, usize> {
     let mut out: HashMap<ObjectId, usize> = HashMap::new();
-    for i in d.instances.iter().filter(|i| keep(i)) {
+    for i in tops.into_iter().filter(|i| keep(i)) {
         *out.entry(i.part).or_default() += 1;
     }
     if is_nested(d) {

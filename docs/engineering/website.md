@@ -8,7 +8,7 @@ Edit [brand sources](../../assets/brand/README.md) first. Run assets/brand/tools
 
 After interface changes land, make them all again with one command and look at what changed before you publish it: [scripts/site-captures.py](../screenshots.md#pictures-and-videos-of-the-project-page). It covers the screenshots, the showcase and replay videos, the gallery thumbnails, star-map-app.png and docs/images/appstream-2d.png. Then check that the captions and alt texts in index.html, features.html, the [README](../../README.md) and packaging/io.github.jelmerv.patiocnc.metainfo.xml still describe them.
 
-It does not make docs/images/relief-lines.png and website/gallery/photo-portrait.png (toolpaths drawn as they will be cut, put together by hand) or the renders of the star map and the iris box (their own scripts, below; they do not show the interface).
+It does not make docs/images/relief-lines.png and website/gallery/photo-portrait.png (toolpaths drawn as they will be cut, put together by hand) or the renders of the star map, the iris box, the clamp rack and the robin feeder (their own scripts, below; they do not show the interface).
 
 ## Project pages
 
@@ -34,6 +34,25 @@ cargo test --test integration iris_box::                  # PatioCNC opens every
 ```
 
 [scripts/iris-render.py](../../scripts/iris-render.py) makes its pictures (views trio, close and exploded) from the sheets' outlines and depths. The assembly steps on the page are a copy of `STEPS` in project.mjs, which a test compares. Sheet 0 is a fit test on a scrap with three plays; it is not one of `box.parts`.
+
+The clamp rack works the same way from website/gallery/clamp-rack/. Its rack.mjs holds the construction and assembly.mjs puts the parts together for the drawings, the renders and the tests; nest.mjs lays them on the sheets. After a change:
+
+```bash
+node clamp-rack/clamp-rack.mjs --out /tmp/clamp-rack && cp /tmp/clamp-rack/*.patio clamp-rack/example/   # from website/gallery/
+node --test ../../tests/clamp-rack.test.mjs               # joints, room around the clamps, balance, nesting, and that the example is up to date
+cargo test --test integration clamp_rack::                # PatioCNC opens every sheet and cuts it without findings
+```
+
+[scripts/clamp-rack-render.py](../../scripts/clamp-rack-render.py) makes its pictures (views pair, close and exploded). The dogbones are drawn in the outlines for the chosen cutter; the operation setting for them would give an "overcut" warning on every sheet.
+
+The robin feeder has no generator in the browser. Its project, website/gallery/robin-feeder.patio, is written by the core, from the sizes in [design.rs](../../examples/robin_feeder/design.rs). After a change:
+
+```bash
+cargo run --example robin_feeder                         # writes the project again
+cargo test --test integration robin_feeder::             # it is up to date, cuts without findings, and the parts fit in the simulated cut
+```
+
+[scripts/robin-feeder-render.py](../../scripts/robin-feeder-render.py) makes its pictures (views front, painted, back, parts and board) from the simulated cut. The times on the page are typed by hand.
 
 ## Publishing
 

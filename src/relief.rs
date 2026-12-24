@@ -15,8 +15,10 @@ mod rough;
 
 pub(crate) use b64::{b64_decode, b64_encode};
 pub use field::{Field, Footprint};
+pub(crate) use finish::{
+    cut_runs, detail_lines_cancel, finish_lines_cancel, leftover_mask_cancel, simplify, Piece,
+};
 pub use finish::{detail_lines, dilate, finish_lines, leftover_mask};
-pub(crate) use finish::{detail_lines_cancel, finish_lines_cancel, leftover_mask_cancel, simplify};
 pub use mesh::{Mesh, Orient, Up};
 pub use picture::{shrink_picture, PicParams};
 pub use rough::{Cleared, Rough};

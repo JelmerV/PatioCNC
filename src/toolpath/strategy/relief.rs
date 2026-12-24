@@ -10,6 +10,7 @@ use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::{OpKind, Setting};
 use crate::opsettings::Lines;
+use crate::relief::Piece;
 use crate::role::ToolRole;
 use crate::toolpath::note::{Note, NoteCode, Unit};
 
@@ -43,11 +44,17 @@ struct RoughPlan {
     layers: Vec<RoughLayer>,
 }
 
+/// The finishing lines of one direction: how many there are, and the runs that cut (`relief::cut_runs`).
+struct FinishSet {
+    lines: usize,
+    runs: Vec<Vec<Piece>>,
+}
+
 struct FinishPlan {
     tool: Tool,
     shape_label: &'static str,
     step_mm: f64,
-    sets: Vec<Vec<Vec<[f64; 3]>>>,
+    sets: Vec<FinishSet>,
 }
 
 struct DetailPlan {
@@ -83,8 +90,8 @@ impl Strategy for Relief {
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         use crate::relief::{
-            detail_lines_cancel, dilate, finish_lines_cancel, leftover_mask_cancel, Cleared,
-            Footprint, Rough,
+            cut_runs, detail_lines_cancel, dilate, finish_lines_cancel, leftover_mask_cancel,
+            Cleared, Footprint, Rough,
         };
         let k = input.k;
         let pre = format!("Op {}: ", k + 1);
@@ -439,20 +446,45 @@ impl Strategy for Relief {
                 }
                 sets.push(ls);
             }
-            finish_plan = Some(FinishPlan {
-                tool: tool.clone(),
-                shape_label: fgeo.shape.label(),
-                step_mm: step as f64 * g,
-                sets,
-            });
-            if lines == Lines::Both {
+            // a lift costs at least the plunge back down from `hop`: a shorter way along the top is quicker crossed at the cutting feed
+            let gap = hop * tool.feed / tool.plunge;
+            let sets: Vec<FinishSet> = sets
+                .iter()
+                .map(|lines| FinishSet {
+                    lines: lines.len(),
+                    runs: cut_runs(lines, gap),
+                })
+                .collect();
+            let cuts = sets.iter().any(|s| !s.runs.is_empty());
+            if cuts {
+                finish_plan = Some(FinishPlan {
+                    tool: tool.clone(),
+                    shape_label: fgeo.shape.label(),
+                    step_mm: step as f64 * g,
+                    sets,
+                });
+            } else {
+                notes.push(
+                    Note::of_op(
+                        k,
+                        tr_f(
+                            "{pre}nothing to finish: the finishing tool does not reach below the top of the stock.",
+                            &[("pre", &pre)],
+                        ),
+                    )
+                    .code(NoteCode::ReliefNothingToFinish)
+                    .setting(Setting::Finish)
+                    .tool(ToolRole::Main, Some(&tool.id)),
+                );
+            }
+            if cuts && lines == Lines::Both {
                 notes.push(
                     Note::of_op(k, tr_f("{pre}finishing in both directions takes twice as long; the second pass evens out the ridges the first one leaves between its lines.", &[("pre", &pre)]))
                         .code(NoteCode::ReliefBothDirections)
                         .setting(Setting::FinishLines),
                 );
             }
-            if tool.shape == "flat" {
+            if cuts && tool.shape == "flat" {
                 notes.push(
                     Note::of_op(k, tr_f("{pre}a flat end mill as the finishing tool leaves a stepped surface; use a ball nose.", &[("pre", &pre)]))
                         .code(NoteCode::ReliefFlatFinishing)
@@ -545,8 +577,9 @@ impl Strategy for Relief {
         let fbytes: usize = finish_plan.as_ref().map_or(0, |fp| {
             fp.sets
                 .iter()
-                .flat_map(|s| s.iter())
-                .map(|l| 24 + l.len() * std::mem::size_of::<[f64; 3]>())
+                .flat_map(|s| s.runs.iter())
+                .flat_map(|run| run.iter())
+                .map(|p| 32 + p.pts.len() * std::mem::size_of::<[f64; 3]>())
                 .sum()
         });
         let dbytes: usize = detail_plan.as_ref().map_or(0, |dp| {
@@ -582,6 +615,10 @@ impl Strategy for Relief {
                 "internal: wrong prepared state for Relief",
             ));
         };
+        if rp.rough.is_none() && rp.finish.is_none() && rp.detail.is_none() {
+            // the notes of `prepare` say why
+            return Ok(Planned::empty(from));
+        }
         let k = input.k;
         let ku = input.units.factor();
         let imp = input.units == Units::Imperial;
@@ -648,41 +685,12 @@ impl Strategy for Relief {
 
         let mut nlines = 0u32;
         if let Some(fin) = &rp.finish {
-            #[allow(clippy::too_many_arguments)]
-            fn emit_fin(
-                b: &mut PathBuilder,
-                mut iter: impl Iterator<Item = [f64; 3]>,
-                si: usize,
-                li: usize,
-                z0: f64,
-                sz: f64,
-                hop: f64,
-                tool: &Tool,
-            ) {
-                if let Some(a) = iter.next() {
-                    if li == 0 {
-                        // the first line of a direction: up, across to its start, down (the end of the last line is far away)
-                        b.rapid(
-                            None,
-                            None,
-                            Some(if si == 0 { sz } else { z0 + hop }),
-                            MoveKind::Retract,
-                        );
-                        b.rapid(Some(a[0]), Some(a[1]), None, MoveKind::Approach);
-                        b.rapid(None, None, Some(z0 + hop), MoveKind::Approach);
-                        b.feed(None, None, Some(z0 + a[2]), tool.plunge, MoveKind::Plunge);
-                    } else {
-                        follow(b, z0, a, tool, MoveKind::Link);
-                    }
-                    for p in iter {
-                        follow(b, z0, p, tool, MoveKind::Relief);
-                    }
-                }
-            }
             let tool = &fin.tool;
             tools.set(ToolRole::Main, tool.clone(), None);
-            nlines = fin.sets.iter().map(|s| s.len()).sum::<usize>() as u32;
-            let est: usize = fin.sets.iter().flat_map(|s| s.iter()).map(Vec::len).sum();
+            let est: usize = (fin.sets.iter().flat_map(|s| s.runs.iter()))
+                .flat_map(|run| run.iter())
+                .map(|p| p.pts.len())
+                .sum();
             b.items.reserve(est + 8);
             b.tool(ToolRole::Main, sz);
             b.op_comment(format!(
@@ -694,33 +702,37 @@ impl Strategy for Relief {
                 fnum(fin.step_mm),
                 un
             ));
-            let mut count = 0u32;
-            for (si, lines) in fin.sets.iter().enumerate() {
+            let mut first = true;
+            for (si, set) in fin.sets.iter().enumerate() {
                 if si == 1 {
                     b.op_comment(format!(
                         "Operation {}: relief, finishing, second direction",
                         k + 1
                     ));
                 }
-                for (li, line) in lines.iter().enumerate() {
-                    cancel.check_every(li, 64)?;
-                    count += 1;
-                    b.pn = layers + count;
-                    if li % 2 == 1 {
-                        emit_fin(
-                            &mut b,
-                            line.iter().rev().copied(),
-                            si,
-                            li,
-                            z0,
-                            sz,
-                            hop,
-                            tool,
-                        );
-                    } else {
-                        emit_fin(&mut b, line.iter().copied(), si, li, z0, sz, hop, tool);
+                for run in &set.runs {
+                    for (pi, piece) in run.iter().enumerate() {
+                        cancel.check_every(piece.line, 64)?;
+                        b.pn = layers + nlines + piece.line as u32 + 1;
+                        let a = piece.pts[0];
+                        if pi == 0 {
+                            // the start of a run: up, across to it, down
+                            let up = if first { sz } else { z0 + hop };
+                            b.rapid(None, None, Some(up), MoveKind::Retract);
+                            b.rapid(Some(a[0]), Some(a[1]), None, MoveKind::Approach);
+                            b.rapid(None, None, Some(z0 + hop), MoveKind::Approach);
+                            b.feed(None, None, Some(z0 + a[2]), tool.plunge, MoveKind::Plunge);
+                            first = false;
+                        } else {
+                            // on to the next line, or straight across the top, without lifting
+                            follow(&mut b, z0, a, tool, MoveKind::Link);
+                        }
+                        for &p in &piece.pts[1..] {
+                            follow(&mut b, z0, p, tool, MoveKind::Relief);
+                        }
                     }
                 }
+                nlines += set.lines as u32;
             }
             b.rapid(None, None, Some(sz), MoveKind::Retract);
         }

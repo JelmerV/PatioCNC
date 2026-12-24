@@ -380,7 +380,7 @@ impl App {
             return Arc::clone(v);
         }
         let drawing = self.drawing_findings();
-        let stale = self.tp.stale_ops(&self.doc).unwrap_or_default();
+        let stale = self.stale_ops().unwrap_or_default();
         let st = &self.tp.state;
         let now = self.doc.data();
         // the warnings are of the toolpath on screen only once they were worked out for it; a plug piece's job keeps every

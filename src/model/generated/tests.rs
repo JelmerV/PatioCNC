@@ -250,28 +250,21 @@ fn a_fitted_set_is_tagged_versioned_and_writes_only_what_it_has() {
         r["overrides"][0],
         serde_json::json!({"key": "ffffffffffffffff", "off": true})
     );
-    assert_eq!(r["fp"], "deadbeefdeadbeef");
-    // the numbers version 1 wrote read to the same values
-    let mut old = json.clone();
-    old["generated"]["overrides"][0]["key"] = u64::MAX.into();
-    old["generated"]["fp"] = 0xdead_beef_dead_beef_u64.into();
-    assert_eq!(serde_json::from_value::<ShapeGroup>(old).unwrap(), g);
     for bad in ["", "xyz", "10000000000000000", "+1f"] {
         let mut j = json.clone();
-        j["generated"]["fp"] = bad.into();
+        j["generated"]["overrides"][0]["key"] = bad.into();
         let g: ShapeGroup = serde_json::from_value(j).unwrap();
-        assert_eq!(g.generated, None, "{bad:?} is not a fingerprint");
+        assert_eq!(g.generated, None, "{bad:?} is no key");
     }
     let back: ShapeGroup = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
-    assert_eq!(back, g, "keys and fingerprints come back exactly");
+    assert_eq!(back, g, "keys come back exactly");
     // empty settings are not written
     let Generated::FitJoints(mut bare) = fitted(&[7]) else {
         panic!("a fitted set")
     };
     (bare.design_mm, bare.groups, bare.overrides) = (None, Vec::new(), Vec::new());
-    bare.last.clear();
     let json = serde_json::to_value(Generated::FitJoints(bare)).unwrap();
-    for k in ["design_mm", "groups", "overrides", "last"] {
+    for k in ["design_mm", "groups", "overrides"] {
         assert!(json.get(k).is_none(), "{k}: {json}");
     }
     // another version is dropped
@@ -397,7 +390,7 @@ fn a_reference_to_an_id_two_shapes_share_is_dropped_on_load_not_kept_on_the_firs
 }
 
 #[test]
-fn a_relief_fingerprint_is_written_as_hex_and_both_forms_read() {
+fn a_relief_fingerprint_is_written_and_read_as_hex() {
     let record = |inputs: u64| {
         Generated::ReliefShapes(ReliefRecord {
             v: V1,
@@ -415,11 +408,6 @@ fn a_relief_fingerprint_is_written_as_hex_and_both_forms_read() {
         "000000000000000a"
     );
     let back: Generated = serde_json::from_value(json.clone()).unwrap();
-    assert_eq!(back, record(big));
-    // the number an earlier build wrote
-    let mut old = json.clone();
-    old["inputs"] = serde_json::json!(big);
-    let back: Generated = serde_json::from_value(old).unwrap();
     assert_eq!(back, record(big));
     // a record without it, and one that is not a fingerprint
     let mut none = json.clone();

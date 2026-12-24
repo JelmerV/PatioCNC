@@ -18,7 +18,7 @@ use crate::why::groups as reasons;
 use std::collections::HashSet;
 
 /// Duplicate: copies of the selected shapes and groups, `by` (mm on the stock) away, that nothing links to them. What a group holds
-/// more than once stays linked within the copy. A copy of a group of an older version is a real group.
+/// more than once stays linked within the copy.
 pub fn duplicate_independent(doc: &mut Document, sel: &Selection, by: [f64; 2]) -> Answer {
     step(doc, tr("Duplicate"), |d, memo| {
         ask(reasons::duplicate_independent(d, sel))?;

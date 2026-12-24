@@ -466,7 +466,13 @@ fn an_inlay_on_an_array_stays_refused() {
             &refused(&mut doc, |d| groups::array(d, &ids(&[1, 2]), g.clone())),
             "an array cannot repeat it",
         );
+        // the Array window makes none either, but a file can hold one
         commands::arrays::create_for(&mut doc, &ids(&[1, 2]), g.clone(), false).unwrap();
+        assert!(doc.data().arrays.is_empty());
+        scripted::run(&mut doc, None, |d| {
+            patiocnc_core::arrays::create_for(d, &ids(&[1, 2]), g.clone())
+        })
+        .unwrap();
         assert!(program(doc.data(), Units::Metric).is_err());
         has(
             &refused(&mut doc, |d| groups::group(d, &ids(&[1, 2]))),

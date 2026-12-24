@@ -97,7 +97,6 @@ fn a_key_for_a_blocked_action_says_why_once() {
                 repeat: false,
                 modifiers: Modifiers::COMMAND | Modifiers::SHIFT,
             }],
-            modifiers: Modifiers::COMMAND | Modifiers::SHIFT,
             ..Default::default()
         };
         let _ = crate::headless::run_ui(&ctx, input, |ui| a.action_keyboard(ui.ctx()));
@@ -175,7 +174,7 @@ fn a_live_array_of_an_inlay_is_refused_when_it_is_made() {
     let id = a.doc.data().loops[0].id;
     a.doc.set_selection([id].into());
     let before = a.doc.data().clone();
-    (a.tools.array.cols, a.tools.array.rows) = (3, 1);
+    (a.tools.array.cols, a.tools.array.rows) = (3.0, 1.0);
     a.tools.array.virtual_array = true;
     let said = a.array_selection().expect("a reason");
     assert!(said.contains("one plug for one pocket"), "{said}");

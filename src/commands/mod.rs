@@ -689,11 +689,15 @@ pub fn delete_selection(doc: &mut Document, sel: &Selection) -> Result<Outcome<(
     doc.end_continuous();
     let d = doc.data();
     let mut changes = delete_changes(d, sel);
-    let mut note = None;
+    let (mut note, mut label) = (None, None);
     if several(d) && !changes.is_empty() {
+        // the step is named after what was deleted, not after the set that followed
+        let mut w = d.clone();
+        let applied = crate::document::edit::apply(&mut w, changes.clone()).ok();
+        label = applied.map(|a| crate::document::label::of(&w, &a.inverse));
         (changes, note) = remade(&Boards::new(d), d, changes);
     }
-    let changed = doc.apply(None, changes)?;
+    let changed = doc.apply(label.as_deref(), changes)?;
     doc.note_followed(note, false);
     Ok(outcome(doc, (), changed))
 }

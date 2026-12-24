@@ -8,7 +8,7 @@ use patiocnc_core::commands::{self, arrays, sheets as cmd, tools as run};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{self, ObjectId, OperationId};
-use patiocnc_core::model::{Generated, GridArray, Operation, ProjectData, Sheet};
+use patiocnc_core::model::{Generated, GridArray, LoopData, Operation, ProjectData, Sheet};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::FieldValue;
@@ -138,8 +138,13 @@ fn deleting_the_copies_on_one_sheet_makes_the_set_for_the_other() {
     let (mut doc, [thin, thick]) = on_both();
     let before = doc.data().clone();
     assert_eq!(part_depth(&before), 6.0);
-    for (gone, want) in [(thin, 18.0), (thick, 6.0)] {
+    for (gone, want, name) in [(thin, 18.0, "Side #1"), (thick, 6.0, "Side #2")] {
         commands::delete_selection(&mut doc, &[gone].into()).unwrap();
+        let label = doc.history().undo_label(0);
+        assert!(
+            label.starts_with("Delete") && label.contains(name),
+            "{label}"
+        );
         assert_eq!(part_depth(doc.data()), want);
         assert_eq!(doc.data().instances.len(), 1);
         assert_eq!(doc.history().undo_len(), 1, "one step");
@@ -236,6 +241,69 @@ fn a_new_operation_never_goes_deeper_than_the_sheet_under_its_shapes_unasked() {
         commands::add_operation(&mut one, &on_thick, kind).unwrap();
         assert_eq!(new(&on_thick), one.data().ops[1].p.depth);
     }
+}
+
+/// The depth of a new operation of the kind of the last one, for a rectangle on the sheet `on` of `thick` (`None`: no operation yet; else its
+/// depth and the sheets it cuts from).
+fn next_depth(thick: [f64; 2], last: Option<(f64, &[usize])>, kind: OpKind, on: usize) -> f64 {
+    let r = rect(120.0, 20.0, 60.0, 60.0);
+    let mut d = beside_another(board(500.0, 400.0, thick[1]), &[r.clone(), r.clone()]);
+    d.stock.t = thick[0];
+    d.loops.push(LoopData {
+        id: ObjectId::NONE,
+        ..r
+    });
+    ids::normalize(&mut d);
+    // on each sheet one shape for the last operation and one for the new one
+    let (cut, free) = (
+        [d.loops[0].id, d.loops[1].id],
+        [d.loops[3].id, d.loops[2].id],
+    );
+    if let Some((depth, sheets)) = last {
+        let mut p = shapes::default_op_params(&d.tools[0].id);
+        (p.kind, p.depth) = (kind, depth);
+        let id = OperationId::from_wire(1).unwrap();
+        d.ops.push(Operation {
+            id,
+            name: String::new(),
+            p,
+        });
+        d.oid = 1;
+        for l in d.loops.iter_mut() {
+            if sheets.iter().any(|k| cut[*k] == l.id) {
+                l.ops.push(id);
+            }
+        }
+    }
+    let mut doc = doc(d);
+    commands::add_operation(&mut doc, &[free[on]].into(), kind).unwrap();
+    doc.data().ops.last().unwrap().p.depth
+}
+
+#[test]
+fn a_new_operation_is_never_made_deeper_by_the_sheets_of_the_last_one() {
+    use OpKind::{Outside, Pocket, VCarve};
+    // no operation yet: what a board of 18 mm alone gives, however thin the first sheet is
+    for first in [2.0, 3.0] {
+        assert_eq!(next_depth([first, 18.0], None, Outside, 1), 3.0);
+    }
+    // the last one cuts from both: its depth was meant for the thicker one too, and goes through the thin one only if through both
+    for depth in [6.0, 10.0, 18.0, 18.2] {
+        let last = Some((depth, &[0, 1][..]));
+        assert_eq!(next_depth([18.0, 6.0], last, Outside, 0), depth);
+    }
+    for (depth, want) in [(10.0, 3.0), (18.0, 6.0), (18.2, 6.2)] {
+        let last = Some((depth, &[0, 1][..]));
+        assert_eq!(next_depth([18.0, 6.0], last, Outside, 1), want);
+    }
+    // it cuts nothing now, or a thinner sheet
+    for sheets in [&[][..], &[0]] {
+        for kind in [Outside, Pocket, VCarve] {
+            assert_eq!(next_depth([6.0, 18.0], Some((6.0, sheets)), kind, 1), 6.0);
+        }
+    }
+    // a kind that is never a through cut does not become one
+    assert_eq!(next_depth([18.0, 6.0], Some((18.0, &[0])), VCarve, 1), 3.0);
 }
 
 #[test]

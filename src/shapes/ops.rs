@@ -432,8 +432,8 @@ pub fn link_new_operation(
         .collect()
 }
 
-/// The thinnest sheet the last operation cuts from, mm, and the thinnest under the shapes of `sel` that a new operation of `kind` is for
-/// (the relief, for a kind that carves it): the same again when they lie on none.
+/// The thickest sheet the last operation cuts from, mm, and the thinnest under the shapes of `sel` that a new operation of `kind` is for
+/// (the relief, for a kind that carves it); the thinnest the last operation cuts from when they lie on none.
 fn thickness_now(d: &ProjectData, sel: &Selection, kind: OpKind) -> (f64, f64) {
     use crate::sheets::{self, Under};
     if !sheets::several(d) {
@@ -441,7 +441,8 @@ fn thickness_now(d: &ProjectData, sel: &Selection, kind: OpKind) -> (f64, f64) {
     }
     let thinnest = |ts: &[f64]| ts.iter().copied().fold(f64::INFINITY, f64::min);
     let last = d.ops.len().saturating_sub(1);
-    let last_t = thinnest(&sheets::Cuts::new(d).thicknesses(d, last));
+    let last = sheets::Cuts::new(d).thicknesses(d, last);
+    let thickest = last.iter().copied().fold(0.0, f64::max);
     let under = if matches!(kind, OpKind::Relief | OpKind::Photo) {
         sheets::under_relief(d)
     } else {
@@ -453,7 +454,7 @@ fn thickness_now(d: &ProjectData, sel: &Selection, kind: OpKind) -> (f64, f64) {
             Under::Mixed(ts) => Some(thinnest(&ts)),
         }
     };
-    (last_t, under.unwrap_or(last_t))
+    (thickest, under.unwrap_or_else(|| thinnest(&last)))
 }
 
 /// The settings of a new operation of `kind` (not Inlay) for the shapes of `sel`: the last operation's, without what belongs to it alone,
@@ -514,16 +515,16 @@ pub fn new_op_params(d: &ProjectData, sel: &Selection, kind: OpKind) -> OpParams
     // a through-cut is not carried into another kind: a pocket after an outline would cut through the board (U0 audit P0-1)
     let same_family = p.kind == base_kind || (p.kind.is_profile() && base_kind.is_profile());
     let (last_t, t) = thickness_now(d, sel, kind);
-    if same_family && t > 0.0 && (t - last_t).abs() > 1e-9 {
-        // on a sheet of another thickness: through that one if the last operation goes through its own, else not through it
+    if same_family && t > 0.0 && t < last_t - 1e-9 && p.depth >= t - 1e-9 {
+        // a depth for a thicker sheet: through this one if the last operation goes through its own, else not through it. A depth is only
+        // ever made less here
         let over = p.depth - last_t;
-        if over >= -1e-9 {
-            p.depth = ((t + over) * 1e6).round() / 1e6;
-            p.pass_depth = None;
-        } else if p.depth >= t - 1e-9 {
-            p.depth = default_op_params("").depth.min(t / 2.0);
-            p.pass_depth = None;
-        }
+        p.depth = if over >= -1e-9 && crate::opkind::supports_through(p.kind) {
+            ((t + over) * 1e6).round() / 1e6
+        } else {
+            default_op_params("").depth.min(t / 2.0)
+        };
+        p.pass_depth = None;
     }
     if !same_family && (p.through || (t > 0.0 && p.depth >= t - 1e-9)) {
         p.through = false;

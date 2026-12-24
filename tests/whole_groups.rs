@@ -187,10 +187,6 @@ fn a_group_with_a_shape_on_a_locked_layer_is_locked_at_any_depth() {
         assert_eq!(why::editable(&d, &sel), Some(why::LOCKED));
         let before = doc.data().clone();
         for (name, edit) in EDITS.into_iter().filter(|e| e.0 != "duplicate") {
-            if name == "move" || name == "drag" {
-                // these are refused before the command, which moves what is free
-                continue;
-            }
             edit(&mut doc, &sel);
             assert_eq!(doc.data(), &before, "{name} left everything where it was");
         }
@@ -287,14 +283,6 @@ fn an_inlay_on_a_group_has_its_pocket_and_plug_on_every_shape() {
         parts::duplicate_instance(&mut twice, inst, 80.0, 0.0).unwrap();
         assert!(why::add_operation(&twice, &sel, OpKind::Inlay)
             .is_some_and(|w| w.starts_with("An inlay needs one placement")));
-        // and so is one that a live array repeats
-        let mut row = twice;
-        row.instances.truncate(1);
-        row.arrays =
-            vec![serde_json::from_str(r#"{"id":1,"cols":3,"rows":1,"sx":5,"sy":5}"#).unwrap()];
-        row.instances[0].arr = Some(1);
-        assert!(why::add_operation(&row, &sel, OpKind::Inlay)
-            .is_some_and(|w| w.starts_with("An inlay needs one placement")));
     }
 }
 
@@ -336,4 +324,81 @@ fn a_new_operation_takes_the_manual_tabs_of_a_group_along() {
     assert_eq!(copied, [PartTabPt { op: new, ..had }]);
     b.undo(Scope::All);
     assert_eq!(b.data().parts[0].tabs, [had]);
+}
+
+const FROM: [f64; 4] = [10.0, 10.0, 100.0, 95.0];
+const TO: [f64; 4] = [10.0, 10.0, 145.0, 137.5];
+
+/// The commands behind the size fields and the handles, which only loose shapes on their own have or which follow a drag.
+const DRAGS: [(&str, Edit); 3] = [
+    ("size fields", |d, s| {
+        let fit = Some((FROM, TO));
+        let edit = modify::BarEdit {
+            fit,
+            ..Default::default()
+        };
+        modify::selection_bar_frame(d, s, edit).unwrap();
+        d.end_continuous();
+    }),
+    ("resize handles", |d, s| {
+        let shapes = d.data().loops.iter().filter(|l| s.contains(&l.id));
+        let orig: Vec<_> = shapes.map(|l| (l.id, l.clone())).collect();
+        modify::resize_drag(d, s, &orig, FROM, TO).unwrap();
+        d.end_continuous();
+    }),
+    ("rotate handles", |d, s| {
+        let start = modify::TurnStart::of(d.data(), s);
+        modify::rotate_drag(d, s, &start, [55.0, 52.5], 30.0).unwrap();
+        d.end_continuous();
+    }),
+];
+
+/// Whatever moves, turns or resizes the selection refuses it when that would pull a group and the rest apart: a shape of the group is
+/// selected and not the group (as a box does in Operations), or the group is locked.
+#[test]
+fn no_command_pulls_a_group_and_the_rest_apart() {
+    let mut apart = vec![];
+    let edits = || EDITS.iter().chain(&DRAGS).filter(|e| e.0 != "duplicate");
+    for (kind, (g, lone, inst)) in [("group", grouped()), ("nested", nested())] {
+        let mut locked = g.clone();
+        locked.instances[0].lock = true;
+        let inner = g.parts.iter().flat_map(|p| &p.loops).next().unwrap().id;
+        for (what, d, other, reason) in [
+            ("a shape of it", &g, inner, why::GROUP_SHAPE),
+            ("locked", &locked, inst, why::LOCKED),
+        ] {
+            let sel = Selection::from([lone, other]);
+            assert_eq!(why::movable(d, &sel), Some(reason));
+            for (name, edit) in edits() {
+                let mut doc = document(d.clone());
+                let before = doc.data().clone();
+                edit(&mut doc, &sel);
+                if doc.data() != &before || doc.history().undo_len() != 0 {
+                    apart.push(format!("{kind}, {what}: {name}"));
+                    continue;
+                }
+                // the loose shape on its own still follows (a mirrored rectangle is the same one)
+                if name.starts_with("mirror ") {
+                    continue;
+                }
+                edit(&mut doc, &Selection::from([lone]));
+                assert_ne!(
+                    doc.data(),
+                    &before,
+                    "{kind}, {what}: {name} on the loose shape"
+                );
+            }
+        }
+        // a whole group has no size to set, so the loose shape beside it is not resized either
+        let sel = Selection::from([lone, inst]);
+        for (name, edit) in &DRAGS[..2] {
+            let mut doc = document(g.clone());
+            let before = doc.data().clone();
+            edit(&mut doc, &sel);
+            if doc.data() != &before {
+                apart.push(format!("{kind}, the whole group: {name}"));
+            }
+        }
+    }
+    assert!(apart.is_empty(), "{apart:#?}");
 }

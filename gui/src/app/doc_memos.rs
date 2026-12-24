@@ -18,6 +18,8 @@ pub struct SelInfo {
     /// The selection can be turned: the rotate handles apply, also to placed Parts.
     pub turns: bool,
     pub locked: bool,
+    /// Why the selection cannot be moved, turned or resized as a whole (`why::movable`).
+    pub fixed: Option<&'static str>,
     pub hidden: Vec<ObjectId>,
     pub obj_count: usize,
     pub valid_sel_count: usize,
@@ -93,6 +95,8 @@ pub struct DocMemos {
     pub obj_count_memo: crate::memo::Memo<u64, usize>,
     /// `expand::for_display`, keyed by `edit_ver`.
     pub placed_memo: crate::memo::Memo<u64, Arc<DisplayExpanded>>,
+    /// The triangles made from it on the canvas.
+    pub placed_mesh: crate::canvas::placed::Kept,
     /// The shapes of placed Parts to snap to, keyed by `edit_ver` and the instances left out.
     pub snap_memo: crate::memo::Memo<SelKey, Arc<Vec<LoopData>>>,
     /// `checks::drawing`, keyed by `edit_ver`.
@@ -184,8 +188,9 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
     let bbox = patiocnc_core::parts::selection_bbox(data, sel);
     let locked = patiocnc_core::document::sel_locked_in(data, sel);
     let sized = picked.iter().any(|l| !shapes::is_point(l));
-    let handles_apply = !locked && insts.is_empty() && sized;
-    let turns = !locked && (sized || !insts.is_empty());
+    let fixed = patiocnc_core::why::movable(data, sel);
+    let handles_apply = fixed.is_none() && insts.is_empty() && sized;
+    let turns = fixed.is_none() && (sized || !insts.is_empty());
     let hidden: Vec<ObjectId> = picked
         .iter()
         .filter(|l| data.shape_hidden(l))
@@ -219,6 +224,7 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
         handles_apply,
         turns,
         locked,
+        fixed,
         hidden,
         obj_count,
         valid_sel_count,
@@ -254,14 +260,23 @@ impl App {
 
     /// The live array copies and the shapes of placed Parts as the canvas draws them, worked out again per edit; none without any.
     pub fn placed_shapes(&mut self) -> Option<Arc<DisplayExpanded>> {
-        let (doc, memos) = (&self.doc, &mut self.memos);
-        let d = doc.data();
-        if d.arrays.is_empty() && d.instances.is_empty() {
+        if self.doc.data().arrays.is_empty() && self.doc.data().instances.is_empty() {
+            self.forget_placed();
             return None;
         }
+        let (doc, memos) = (&self.doc, &mut self.memos);
+        let d = doc.data();
         Some(Arc::clone(memos.placed_memo.get(doc.edit_ver(), || {
             Arc::new(patiocnc_core::expand::for_display(d))
         })))
+    }
+
+    /// Drops what is kept to draw and to snap to the placed Parts and array copies: with none left, or with the project closed.
+    pub(crate) fn forget_placed(&mut self) {
+        self.memos.placed_memo = Default::default();
+        self.memos.placed_mesh = Default::default();
+        self.memos.snap_memo = Default::default();
+        self.canvas.snap.extra = Default::default();
     }
 
     /// The shapes of the visible placed Parts in the drawing's coordinates, leaving out the instances in `skip` (being moved): worked
@@ -412,7 +427,7 @@ impl App {
             return Arc::clone(v);
         }
         let drawing = self.drawing_findings();
-        let stale = self.tp.stale_ops(&self.doc).unwrap_or_default();
+        let stale = self.stale_ops().unwrap_or_default();
         let st = &self.tp.state;
         let now = self.doc.data();
         // the warnings are of the toolpath on screen only once they were worked out for it; a plug piece's job keeps every

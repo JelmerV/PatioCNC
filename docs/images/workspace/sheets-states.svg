@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" width="1000" height="330" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="The navigator with one sheet and with several, and the export review with several sheets">
+<title>The navigator with one sheet and with several, and the export review with several sheets</title>
+<rect x="0" y="0" width="1000" height="330" fill="#eef1f0"/>
+<text x="12" y="22" font-size="12" fill="#182321" font-weight="600" text-anchor="start">One sheet: as today</text>
+<rect x="12" y="32" width="264" height="286" fill="#f6f8f7" stroke="#c9d1ce" stroke-width="1"/>
+<rect x="20" y="40" width="248" height="74" fill="#e6ebe9" rx="6"/>
+<text x="30" y="56" font-size="11" fill="#182321" font-weight="600" text-anchor="start">Job setup</text>
+<text x="30" y="72" font-size="11" fill="#5d6b67" font-weight="400" text-anchor="start">TX-35</text>
+<text x="30" y="88" font-size="11" fill="#5d6b67" font-weight="400" text-anchor="start">600 × 400 × 18</text>
+<text x="30" y="104" font-size="11" fill="#5d6b67" font-weight="400" text-anchor="start">XY lower left · Z0 Stock top</text>
+<text x="260" y="57" font-size="11" fill="#205c4e" font-weight="600" text-anchor="end">+ Sheet</text>
+<rect x="20" y="124" width="248" height="26" fill="#e6ebe9" rx="6"/>
+<rect x="22" y="126" width="122" height="22" fill="#fbfcfc" rx="5"/>
+<text x="83" y="141" font-size="11" fill="#182321" font-weight="600" text-anchor="middle">Objects</text>
+<text x="206" y="141" font-size="11" fill="#5d6b67" font-weight="400" text-anchor="middle">Operations</text>
+<text x="30" y="170" font-size="11" fill="#182321" font-weight="400" text-anchor="start">▸ Layer 1</text>
+<text x="30" y="192" font-size="11" fill="#182321" font-weight="400" text-anchor="start">   Rectangle 1</text>
+<text x="30" y="214" font-size="11" fill="#182321" font-weight="400" text-anchor="start">   Text “WOOD”</text>
+<text x="30" y="260" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start" font-style="italic">No sheet row, no sheet label, no sheet menu</text>
+<text x="300" y="22" font-size="12" fill="#182321" font-weight="600" text-anchor="start">Two or more: the list appears</text>
+<rect x="300" y="32" width="264" height="286" fill="#f6f8f7" stroke="#c9d1ce" stroke-width="1"/>
+<rect x="308" y="40" width="248" height="34" fill="#e6ebe9" rx="6"/>
+<text x="318" y="54" font-size="11" fill="#182321" font-weight="600" text-anchor="start">Job setup</text>
+<text x="318" y="67" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">TX-35 · G54</text>
+<text x="312" y="94" font-size="11" fill="#182321" font-weight="600" text-anchor="start">Sheets</text>
+<text x="552" y="95" font-size="15" fill="#205c4e" font-weight="600" text-anchor="end">+</text>
+<rect x="308" y="102" width="248" height="42" fill="#dfe9e5" rx="5"/>
+<rect x="308" y="108" width="3" height="30" fill="#205c4e"/>
+<rect x="318" y="112" width="44" height="22" fill="#ecdcbc" stroke="#c9d1ce" stroke-width="1"/>
+<rect x="319.3" y="113.3" width="19.4" height="9.2" fill="none" stroke="#8a4b2a" stroke-width="1"/>
+<rect x="319.3" y="123.7" width="19.4" height="9.2" fill="none" stroke="#8a4b2a" stroke-width="1"/>
+<rect x="340.4" y="113.3" width="13.2" height="9.2" fill="none" stroke="#8a4b2a" stroke-width="1"/>
+<rect x="340.4" y="123.7" width="13.2" height="9.2" fill="none" stroke="#8a4b2a" stroke-width="1"/>
+<rect x="355.4" y="113.3" width="4.8" height="19.6" fill="none" stroke="#8a4b2a" stroke-width="1"/>
+<text x="370" y="120" font-size="12" fill="#182321" font-weight="600" text-anchor="start">1  Carcass</text>
+<text x="370" y="135" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">2440 × 1220 × 18 · Birch</text>
+<text x="548" y="120" font-size="11" fill="#205c4e" font-weight="600" text-anchor="end">✓</text>
+<rect x="318" y="158" width="44" height="22" fill="#ecdcbc" stroke="#c9d1ce" stroke-width="1"/>
+<rect x="319.3" y="159.3" width="27.3" height="4.2" fill="none" stroke="#8a4b2a" stroke-width="1"/>
+<rect x="319.3" y="164.4" width="27.3" height="4.2" fill="none" stroke="#8a4b2a" stroke-width="1"/>
+<rect x="319.3" y="169.4" width="27.3" height="4.2" fill="none" stroke="#8a4b2a" stroke-width="1"/>
+<rect x="319.3" y="174.5" width="27.3" height="4.2" fill="none" stroke="#8a4b2a" stroke-width="1"/>
+<text x="370" y="166" font-size="12" fill="#182321" font-weight="600" text-anchor="start">2  Shelves</text>
+<text x="370" y="181" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">2440 × 1220 × 18 · Birch</text>
+<text x="548" y="166" font-size="11" fill="#205c4e" font-weight="600" text-anchor="end">✓</text>
+<rect x="318" y="204" width="22" height="22" fill="#e2cda4" stroke="#c9d1ce" stroke-width="1"/>
+<rect x="319.8" y="205.8" width="18.5" height="18.5" fill="none" stroke="#8a4b2a" stroke-width="1"/>
+<text x="370" y="212" font-size="12" fill="#182321" font-weight="600" text-anchor="start">3  Back</text>
+<text x="370" y="227" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">1220 × 1220 × 6 · Birch</text>
+<text x="548" y="212" font-size="11" fill="#b45309" font-weight="600" text-anchor="end">⚠ 1</text>
+<line x1="308" y1="246" x2="556" y2="246" stroke="#c9d1ce" stroke-width="1"/>
+<rect x="308" y="254" width="248" height="26" fill="#e6ebe9" rx="6"/>
+<rect x="310" y="256" width="122" height="22" fill="#fbfcfc" rx="5"/>
+<text x="371" y="271" font-size="11" fill="#182321" font-weight="600" text-anchor="middle">Objects</text>
+<text x="494" y="271" font-size="11" fill="#5d6b67" font-weight="400" text-anchor="middle">Operations</text>
+<text x="588" y="22" font-size="12" fill="#182321" font-weight="600" text-anchor="start">Export: which sheets</text>
+<rect x="588" y="32" width="400" height="286" fill="#f6f8f7" stroke="#c9d1ce" stroke-width="1"/>
+<text x="602" y="54" font-size="13" fill="#182321" font-weight="600" text-anchor="start">Export G-code</text>
+<rect x="602" y="74" width="14" height="14" fill="#205c4e" rx="3"/>
+<text x="609" y="85" font-size="10" fill="#fff" font-weight="700" text-anchor="middle">✓</text>
+<text x="626" y="80" font-size="12" fill="#182321" font-weight="600" text-anchor="start">1  Carcass</text>
+<text x="626" y="95" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">cabinet-sheet-1-carcass.nc</text>
+<text x="976" y="80" font-size="11" fill="#182321" font-weight="400" text-anchor="end">1 h 12 min</text>
+<text x="976" y="95" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="end">Ready</text>
+<rect x="602" y="120" width="14" height="14" fill="#205c4e" rx="3"/>
+<text x="609" y="131" font-size="10" fill="#fff" font-weight="700" text-anchor="middle">✓</text>
+<text x="626" y="126" font-size="12" fill="#182321" font-weight="600" text-anchor="start">2  Shelves</text>
+<text x="626" y="141" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">cabinet-sheet-2-shelves.nc</text>
+<text x="976" y="126" font-size="11" fill="#182321" font-weight="400" text-anchor="end">38 min</text>
+<text x="976" y="141" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="end">Ready</text>
+<rect x="602" y="166" width="14" height="14" fill="#205c4e" rx="3"/>
+<text x="609" y="177" font-size="10" fill="#fff" font-weight="700" text-anchor="middle">✓</text>
+<text x="626" y="172" font-size="12" fill="#182321" font-weight="600" text-anchor="start">3  Back</text>
+<text x="626" y="187" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">cabinet-sheet-3-back.nc</text>
+<text x="976" y="172" font-size="11" fill="#182321" font-weight="400" text-anchor="end">9 min</text>
+<text x="976" y="187" font-size="10" fill="#b45309" font-weight="400" text-anchor="end">⚠ 1 warning</text>
+<line x1="602" y1="210" x2="976" y2="210" stroke="#c9d1ce" stroke-width="1"/>
+<text x="602" y="232" font-size="11" fill="#b45309" font-weight="600" text-anchor="start">⚠ 2 parts are not on a sheet and are not cut</text>
+<text x="602" y="254" font-size="11" fill="#5d6b67" font-weight="400" text-anchor="start">Each sheet is a program of its own.</text>
+<text x="602" y="269" font-size="11" fill="#5d6b67" font-weight="400" text-anchor="start">Check X0 Y0 and Z0 after changing the sheet.</text>
+<rect x="602" y="282" width="100" height="26" fill="#e6ebe9" rx="6"/>
+<text x="652" y="299" font-size="11" fill="#182321" font-weight="400" text-anchor="middle">One file  ▾</text>
+<rect x="862" y="282" width="114" height="26" fill="#205c4e" rx="6"/>
+<text x="919" y="299" font-size="11" fill="#fff" font-weight="600" text-anchor="middle">Export 3 files…</text>
+</svg>

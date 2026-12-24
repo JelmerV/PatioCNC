@@ -76,13 +76,13 @@ impl Rig {
         }
     }
 
-    fn paint_in(&mut self, ctx: &egui::Context) -> egui::Mesh {
+    fn paint(&mut self) -> egui::Mesh {
         let shown = self.app.placed_shapes().expect("placed shapes");
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
             ..Default::default()
         };
-        let out = crate::headless::run_ui(ctx, input, |ui| {
+        let out = crate::headless::run_ui(&self.ctx, input, |ui| {
             let hover = Hover {
                 op: self.hover_op,
                 ops: &self.hover_ops,
@@ -98,16 +98,16 @@ impl Rig {
         meshes.last().unwrap_or_default()
     }
 
-    fn paint(&mut self) -> egui::Mesh {
-        let ctx = self.ctx.clone();
-        self.paint_in(&ctx)
-    }
-
     /// What is drawn when nothing was kept.
     fn fresh(&mut self) -> egui::Mesh {
-        let ctx = egui::Context::default();
-        ctx.set_pixels_per_point(self.ctx.pixels_per_point());
-        self.paint_in(&ctx)
+        let kept = std::mem::take(&mut self.app.memos.placed_mesh);
+        let mesh = self.paint();
+        self.app.memos.placed_mesh = kept;
+        mesh
+    }
+
+    fn builds(&self) -> usize {
+        self.app.memos.placed_mesh.builds.get()
     }
 }
 
@@ -173,12 +173,12 @@ fn the_triangles_are_kept_until_something_they_are_made_from_changes() {
         for _ in 0..3 {
             assert_eq!(r.paint(), before);
         }
-        assert_eq!(builds(&r.ctx), 1, "{what}: kept while nothing changes");
+        assert_eq!(r.builds(), 1, "{what}: kept while nothing changes");
         change(&mut r);
-        let n = builds(&r.ctx);
+        let n = r.builds();
         r.paint();
         let after = r.paint();
-        assert_eq!(builds(&r.ctx), n + 1, "{what}: made again, once");
+        assert_eq!(r.builds(), n + 1, "{what}: made again, once");
         assert_eq!(after, r.fresh(), "{what}");
         assert!(after != before || what == "undone", "{what}: it shows");
     }
@@ -200,6 +200,40 @@ fn an_array_being_edited_shows_its_own_preview() {
 }
 
 #[test]
+fn nothing_is_kept_of_a_project_that_was_closed_or_has_nothing_placed() {
+    type Go = fn(&mut App);
+    let ways: [(&str, Go); 3] = [
+        ("a new project", |a| a.new_project()),
+        ("a sample", |a| {
+            a.load_sample(patiocnc_core::sample::Kind::NamePlate)
+        }),
+        ("everything placed deleted", |a| {
+            a.edit(None, |d| {
+                d.instances.clear();
+                d.arrays.clear();
+            })
+        }),
+    ];
+    for (what, go) in ways {
+        let mut r = Rig::new();
+        r.paint();
+        let shown = Arc::downgrade(&r.app.placed_shapes().expect("placed shapes"));
+        let snap = r.app.instance_snap_shapes(&Selection::new());
+        r.app.canvas.snap.extra = Arc::clone(&snap);
+        let snap = Arc::downgrade(&snap);
+        assert!(r.app.memos.placed_mesh.bytes() > 0);
+        go(&mut r.app);
+        // closing drops them at once; a deletion with the next frame
+        if what.starts_with("everything") {
+            assert!(r.app.placed_shapes().is_none());
+        }
+        assert_eq!(r.app.memos.placed_mesh.bytes(), 0, "{what}");
+        assert!(shown.upgrade().is_none(), "{what}: the placed shapes");
+        assert!(snap.upgrade().is_none(), "{what}: the shapes to snap to");
+    }
+}
+
+#[test]
 fn panning_moves_the_kept_triangles_and_makes_more_only_beyond_them() {
     let mut r = Rig::new();
     // so close that the group goes on beyond the screen
@@ -208,14 +242,14 @@ fn panning_moves_the_kept_triangles_and_makes_more_only_beyond_them() {
     let before = r.paint();
     r.view.offset += Vec2::new(150.0, -40.0);
     let moved = r.paint();
-    assert_eq!(builds(&r.ctx), 1);
+    assert_eq!(r.builds(), 1);
     assert_eq!(moved.vertices.len(), before.vertices.len());
     for (a, b) in before.vertices.iter().zip(&moved.vertices) {
         assert_eq!(a.pos + Vec2::new(150.0, -40.0), b.pos);
     }
     r.view.offset += Vec2::new(SCREEN.x, 0.0);
     let far = r.paint();
-    assert_eq!(builds(&r.ctx), 2);
+    assert_eq!(r.builds(), 2);
     assert_eq!(far, r.fresh());
 }
 
@@ -233,7 +267,7 @@ fn a_moving_pointer_makes_nothing_again() {
         crate::headless::run_ui(&r.ctx, input, |ui| {
             egui::CentralPanel::default().show(ui, |ui| crate::canvas::canvas(ui, app));
         });
-        (builds(&r.ctx), Arc::clone(&r.app.canvas.snap.extra))
+        (r.builds(), Arc::clone(&r.app.canvas.snap.extra))
     };
     // beside every shape, so no operation lights up
     let place = |i: usize| Pos2::new(60.0 + i as f32, 560.0);

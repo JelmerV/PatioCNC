@@ -1,27 +1,7 @@
 //! Starting a new project, loading one, and the preferences.
 use super::*;
 use eframe::egui::{self, ViewportCommand};
-use patiocnc_core::model::ProjectFile;
 use std::borrow::Cow;
-
-/// The whole project while a Part is open in the Part editor, for a recovery copy: with the edits made so far written back as Done
-/// writes them, worked out on a copy, so the editor and the waiting project stay as they are. Edits that cannot be written back
-/// leave the project from before the editor.
-fn whole_project<'a>(edit: &'a part_edit::PartEditCtx, session: &Document) -> Cow<'a, ProjectFile> {
-    if session.history().undo_len() != 0 || session.in_continuous() {
-        let mut whole = edit.main.session(edit.main.data().clone());
-        let r = patiocnc_core::commands::parts::commit_session(
-            &mut whole,
-            edit.instance,
-            &edit.name,
-            session.data(),
-        );
-        if r.is_ok_and(|o| o.value) {
-            return Cow::Owned(whole.file().clone());
-        }
-    }
-    Cow::Borrowed(edit.main.file())
-}
 
 /// Where the window is put back at start: the saved place, when it is clearly on a screen
 /// (a monitor may have been unplugged).
@@ -146,6 +126,7 @@ impl App {
         // the document was just replaced (`Document::replace`): ids normalized, history empty, nothing selected
         self.ui.inspector = None;
         self.ui.recovery.clear();
+        self.forget_placed();
         self.doc.sel_mut().clear();
         self.canvas.pick_cycle = None;
         self.canvas.solo_op = None;
@@ -334,7 +315,17 @@ impl App {
         let (doc, edit) = (&self.doc, self.canvas.part_edit.as_deref());
         self.ui.recovery.tick(
             ctx,
-            || edit.map_or(Cow::Borrowed(doc.file()), |e| whole_project(e, doc)),
+            || match edit {
+                None => Cow::Borrowed(doc.file()),
+                // the whole project with the Part as edited so far, worked out on a copy: the editor stays as it is
+                Some(e) => {
+                    let mut file = e.main.file().clone();
+                    if let Cow::Owned(done) = e.whole_job(doc) {
+                        file.data = done;
+                    }
+                    Cow::Owned(file)
+                }
+            },
             doc.path(),
             doc.dirty() || edit.is_some_and(|e| e.main.dirty()),
             self.ui.prefs.autosave_enabled.unwrap_or(true),

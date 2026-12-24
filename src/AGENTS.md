@@ -4,7 +4,7 @@ Everything that decides something lives here, with a test; the GUI only draws an
 
 - **Find the module** in the [module map](../docs/architecture/modules.md), then read its `//!` doc comment. Read [document and geometry](../docs/architecture/document.md) before changing `model`, `ids`, `document`, `history`, `expand`, `parts` or `selection`.
 - **`Document` is the only project writer** (`tests/document_lint.rs` enforces it). No `&mut ProjectData` outside it.
-- **Compatibility happens once, at import** ([policy](../docs/legacy.md)): `legacy.rs` and the loader in `persistence/` (older project shapes in `persistence::compat`). Each rule is marked `compat(<id>)` with its row in `docs/legacy.md` (`tests/legacy_markers.rs`). Nothing writes an old format.
+- **Compatibility happens once, at import** ([policy](../docs/legacy.md)): `legacy.rs` and the loader in `persistence/` (older project shapes in `persistence::compat`). Each rule is marked `compat(<id>)` with its row in `docs/legacy.md` (`tests/legacy_markers.rs`). Nothing writes an old format. No rules for older PatioCNC files, only for PutiaCNC ones.
 - **`verify`, `replay`, `crosscheck` and `moves` never import `toolpath` or `post`** (`tests/independence.rs`). The readers live in `crates/patio-verify`; their core facades follow the same rule. Read the final text instead.
 - No new production `.unwrap()`/`.expect()`, lint allows or dependencies without the [Rust standards](../docs/engineering/rust-standards.md).
 

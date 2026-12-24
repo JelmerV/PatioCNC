@@ -71,10 +71,7 @@ fn press(app: &mut App, f: &ToolFrame) {
     let sel_bb = info
         .bbox
         .filter(|_| info.handles(app.canvas.rotate_mode) && policy.move_shapes);
-    let locked_sel = info.locked;
-    if let (Some(ps), Some(b), false, true) =
-        (f.press_at, sel_bb, locked_sel, app.canvas.rotate_mode)
-    {
+    if let (Some(ps), Some(b), true) = (f.press_at, sel_bb, app.canvas.rotate_mode) {
         let pivot = app
             .canvas
             .rot_pivot
@@ -94,9 +91,7 @@ fn press(app: &mut App, f: &ToolFrame) {
             };
         }
     }
-    if let (Some(ps), Some(b), false, false) =
-        (f.press_at, sel_bb, locked_sel, app.canvas.rotate_mode)
-    {
+    if let (Some(ps), Some(b), false) = (f.press_at, sel_bb, app.canvas.rotate_mode) {
         if let Some(h) = hit_handle(&view, b, ps) {
             let w = view.s2w(ps);
             let hw = handle_world(b, h);
@@ -499,6 +494,9 @@ fn click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
                         } else {
                             None
                         };
+                    } else if policy.move_shapes {
+                        // a selection that stays where it is says why
+                        app.move_refused();
                     }
                 } else {
                     app.doc
@@ -566,7 +564,7 @@ fn cursor(app: &App, f: &ToolFrame) -> Option<egui::CursorIcon> {
     // over a selected shape (its outline, or its inside): the four-way move cursor; unselected shapes keep the arrow
     let w = f.hover?;
     let hit = app.pick_target(w, f.tol)?;
-    let moves = f.policy.move_shapes && !info.locked;
+    let moves = f.policy.move_shapes && info.fixed.is_none();
     (moves && app.doc.selection().contains(&hit.id(f.policy.features)))
         .then_some(egui::CursorIcon::AllScroll)
 }

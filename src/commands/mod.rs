@@ -461,6 +461,14 @@ pub fn translate_changes(d: &ProjectData, sel: &Selection, dx: f64, dy: f64) -> 
     out
 }
 
+/// [`translate_changes`], or nothing when something in the selection stays where it is (`why::stays`): the rest does not move without it.
+fn moved_together(d: &ProjectData, sel: &Selection, dx: f64, dy: f64) -> Vec<Change> {
+    match crate::why::stays(d, sel) {
+        Some(_) => vec![],
+        None => translate_changes(d, sel, dx, dy),
+    }
+}
+
 /// The batch that moves each group of objects by its own offset. An object in several groups moves by the sum of their
 /// offsets, as when the moves are made one after another.
 pub fn translate_each_changes(d: &ProjectData, moves: &[(Selection, f64, f64)]) -> Vec<Change> {
@@ -519,7 +527,7 @@ pub fn translate_selection(
     dy: f64,
 ) -> Result<Outcome<()>, EditError> {
     doc.end_continuous();
-    let (changes, note) = followed(doc.data(), translate_changes(doc.data(), sel, dx, dy));
+    let (changes, note) = followed(doc.data(), moved_together(doc.data(), sel, dx, dy));
     let changed = doc.apply(None, changes)?;
     doc.note_followed(note, false);
     Ok(outcome(doc, (), changed))
@@ -741,7 +749,7 @@ pub fn drag_selection(
     dx: f64,
     dy: f64,
 ) -> Result<Outcome<()>, EditError> {
-    let (changes, note) = followed(doc.data(), translate_changes(doc.data(), sel, dx, dy));
+    let (changes, note) = followed(doc.data(), moved_together(doc.data(), sel, dx, dy));
     let changed = doc.apply_continuous(None, changes)?;
     doc.note_followed(note, true);
     Ok(outcome(doc, (), changed))

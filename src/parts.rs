@@ -9,7 +9,8 @@ use crate::curve::Affine;
 use crate::i18n::tr_f;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{
-    LoopData, Operation, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt,
+    GridArray, LoopData, Operation, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup,
+    TabPt,
 };
 use crate::nesting::{self, Defs};
 use crate::opkind::OpKind;
@@ -238,6 +239,18 @@ fn cut_counts(d: &ProjectData) -> HashMap<ObjectId, usize> {
     nesting::placed_counts(d, |i| !i.skip)
 }
 
+/// The Parts the live array `g` repeats: those its original instances place, nested ones included, as far as they are cut. None when
+/// it has one cell.
+fn repeated_by(d: &ProjectData, g: &GridArray) -> HashSet<ObjectId> {
+    if g.cell_count() <= 1 {
+        return HashSet::new();
+    }
+    let originals = d.instances.iter().filter(|i| i.arr == Some(g.id));
+    nesting::placed_counts_from(d, originals, |i| !i.skip)
+        .into_keys()
+        .collect()
+}
+
 /// The Parts of which at least one placement is cut.
 pub fn cut_parts(d: &ProjectData) -> HashSet<ObjectId> {
     cut_counts(d).into_keys().collect()
@@ -460,12 +473,14 @@ pub fn repair_refs(d: &mut ProjectData, ops: &[OperationId]) {
 }
 
 /// The inlay operations that cannot be cut because their shapes are repeated: an Inlay pocket or plug on a shape of a Part with
-/// more than one instance that is cut, or on an original of a live array with more than one cell. A plug is made for one placement
+/// more than one instance that is cut, or on an original of a live array with more than one cell (a shape, or an instance that places
+/// it at any depth). A plug is made for one placement
 /// of the pocket, so the copies must be made shapes of their own first. One note per operation, naming it and the Part or array.
 pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
     let mut out = Vec::new();
     let cut = cut_counts(d);
     let times = |p: &PartDef| cut.get(&p.id).copied().unwrap_or(0);
+    let repeated: Vec<_> = d.arrays.iter().map(|g| (g, repeated_by(d, g))).collect();
     for o in d
         .ops
         .iter()
@@ -493,10 +508,13 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
             .filter(|l| d.op_cuts(o, l))
             .filter_map(|l| l.arr)
             .collect();
-        if let Some(g) = d
-            .arrays
+        let in_parts = |parts: &HashSet<ObjectId>| {
+            let mut held = d.parts.iter().filter(|p| parts.contains(&p.id));
+            held.any(|p| p.loops.iter().any(|l| d.op_cuts(o, l)))
+        };
+        if let Some((g, _)) = repeated
             .iter()
-            .find(|g| arrays.contains(&g.id) && g.cell_count() > 1)
+            .find(|(g, parts)| g.cell_count() > 1 && (arrays.contains(&g.id) || in_parts(parts)))
         {
             out.push(tr_f("{op}: inlay on a live array ({n} copies): flatten the array first (Array → Flatten).", &[("op", &op), ("n", &g.cell_count())]));
         }
@@ -504,8 +522,8 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
     out
 }
 
-/// Why an inlay cannot be made on the selection `sel` (ids of shapes or Part shapes): a shape of it is repeated by a Part with more
-/// than one cut instance or by a live array with more than one cell.
+/// Why an inlay cannot be made on the selection `sel` (ids of shapes, Part shapes or instances): a shape of it is repeated by a Part
+/// with more than one cut instance or by a live array with more than one cell.
 pub fn inlay_refused(d: &ProjectData, sel: &Selection) -> Option<&'static str> {
     let cut = cut_counts(d);
     let features = feature_ids(d, sel);
@@ -517,21 +535,15 @@ pub fn inlay_refused(d: &ProjectData, sel: &Selection) -> Option<&'static str> {
             "An inlay needs one placement: break the part's instances into shapes first",
         ));
     }
-    // a placed group in a live array, chosen itself or by a shape in it
-    let arrayed = d.instances.iter().filter(|i| !i.skip).filter_map(|i| {
-        let a = i.arr?;
-        let held = nesting::reachable_from(d, [i.part]);
-        let of_it = d.parts.iter().filter(|p| held.contains(&p.id));
-        let mut shapes = of_it.flat_map(|p| p.loops.iter());
-        shapes.any(|l| features.contains(&l.id)).then_some(a)
+    let in_array = d.arrays.iter().filter(|g| g.cell_count() > 1).any(|g| {
+        let mut loose = d.loops.iter().filter(|l| l.arr == Some(g.id));
+        let parts = repeated_by(d, g);
+        let held = d.parts.iter().filter(|p| parts.contains(&p.id));
+        loose.any(|l| sel.contains(&l.id))
+            || held
+                .flat_map(|p| &p.loops)
+                .any(|l| features.contains(&l.id))
     });
-    let in_array = d
-        .loops
-        .iter()
-        .filter(|l| sel.contains(&l.id))
-        .filter_map(|l| l.arr)
-        .chain(arrayed)
-        .any(|a| d.arrays.iter().any(|g| g.id == a && g.cell_count() > 1));
     in_array.then_some(crate::i18n::n_(
         "An inlay needs one placement: flatten the live array first",
     ))

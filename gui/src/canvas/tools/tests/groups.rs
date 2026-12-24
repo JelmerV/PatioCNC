@@ -75,3 +75,39 @@ fn a_locked_group_stays_and_says_why() {
     assert!(!r.app.part_editing(), "it does not open");
     assert_eq!(r.app.ui.note.as_deref(), locked);
 }
+
+/// In Operations a box takes the shapes of a group. With Arrange on, the handles would change the loose shapes only.
+#[test]
+fn a_shape_of_a_group_has_no_handles_to_leave_it_behind_with() {
+    let (mut r, lone, _) = both();
+    let inner = r.app.doc.data().parts[0].loops[0].id;
+    r.app.ui.step = crate::app::Step::Operations;
+    r.app.ui.arrange = true;
+    let before = r.app.doc.data().clone();
+    // the box is round the loose shape alone: its corners are where the handles would be
+    let corners = [at(20.0, 40.0), at(60.0, 40.0), at(60.0, 20.0)];
+    for rotate in [false, true] {
+        r.app.doc.set_selection(Selection::from([lone, inner]));
+        r.frame(vec![]);
+        r.app.canvas.rotate_mode = rotate;
+        let info = r.app.sel_info();
+        assert!(!info.handles(rotate), "no handles, rotate {rotate}");
+        for from in corners {
+            r.app.ui.note = None;
+            r.drag_to(from, from + eframe::egui::vec2(30.0, 25.0));
+            r.release(from + eframe::egui::vec2(30.0, 25.0));
+            assert!(r.app.doc.data() == &before, "rotate {rotate}, {from:?}");
+            r.app.doc.set_selection(Selection::from([lone, inner]));
+        }
+    }
+    // a click on the selection does not bring the rotate handles, and a press on it says why
+    r.app.canvas.rotate_mode = false;
+    r.app.ui.note = None;
+    r.click(at(20.0, 30.0));
+    assert!(!r.app.canvas.rotate_mode);
+    let why = patiocnc_core::i18n::tr(why::GROUP_SHAPE);
+    assert_eq!(r.app.ui.note.as_deref(), Some(why));
+    // the loose shape on its own has them
+    r.app.doc.set_selection(Selection::from([lone]));
+    assert!(r.app.sel_info().handles(false) && r.app.sel_info().handles(true));
+}

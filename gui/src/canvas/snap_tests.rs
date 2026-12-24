@@ -566,6 +566,51 @@ mod cases {
         assert!(r.app.doc.data().loops.is_empty(), "measuring draws nothing");
     }
 
+    /// The Measure tool lands on an edge where no snap point is within reach (here 5 mm), before the grid; the drawing tools do not.
+    #[test]
+    fn measuring_snaps_to_edges_and_drawing_does_not() {
+        use crate::osnap::Kind;
+        let mut r = Rig::new();
+        r.app.canvas.snap.osnap_on = true;
+        // the slanted side runs from (100, 100) to (200, 150): at y = 120 it is at x = 140
+        let tri = [[100.0, 100.0], [200.0, 150.0], [200.0, 100.0]];
+        r.app.edit(None, |d| {
+            d.loops = vec![shapes::new_poly(&tri, true, None).unwrap()]
+        });
+        r.app.canvas.mode = Mode::Measure;
+        let on_side = |p: [f64; 2]| (p[1] - 100.0 - (p[0] - 100.0) / 2.0).abs() < 2e-3;
+        r.click(at(120.4, 111.3), NONE);
+        let p = r.app.canvas.measure[0];
+        assert!(on_side(p) && near(p, [120.4, 110.7], 1.0), "{p:?}");
+        assert_eq!(
+            r.app.canvas.snap_hit.get().map(|h| h.kind),
+            Some(Kind::Edge)
+        );
+        // a corner within reach wins
+        r.click(at(197.4, 102.2), NONE);
+        assert_eq!(r.app.canvas.measure[1], [200.0, 100.0]);
+        // Shift: from the stock's left edge level to where the line crosses the side, not to the nearest point moved onto the line
+        r.click(at(0.8, 120.0), NONE);
+        r.click(at(142.0, 121.4), Modifiers::SHIFT);
+        assert!(near(r.app.canvas.measure[0], [0.0, 120.0], 1e-3));
+        assert!(
+            near(r.app.canvas.measure[1], [140.0, 120.0], 2e-3),
+            "{:?}",
+            r.app.canvas.measure
+        );
+        // Alt measures off the edge, and so does object snap turned off (then the grid)
+        r.click(at(120.4, 111.3), Modifiers::ALT);
+        assert!(near(r.app.canvas.measure[0], [120.4, 111.3], 1e-3));
+        r.app.canvas.snap.osnap_on = false;
+        r.click(at(120.4, 111.3), NONE);
+        assert!(near(r.app.canvas.measure[1], [120.0, 111.0], 1e-3));
+        // the Line tool keeps to the grid there
+        r.app.canvas.snap.osnap_on = true;
+        r.app.canvas.mode = Mode::Line;
+        r.click(at(120.4, 111.3), NONE);
+        assert_eq!(r.app.canvas.poly, vec![[120.0, 111.0]]);
+    }
+
     // P11
     #[test]
     fn typed_values_are_exact_and_empty_fields_follow_the_resolved_pointer() {

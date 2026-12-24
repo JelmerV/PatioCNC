@@ -338,12 +338,20 @@ pub fn reachable_from(
     reachable(&d.parts, from)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many definitions the calls of [`reachable`] went through, for tests that bound it.
+    pub(crate) static REACHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// [`reachable_from`] on the definitions alone.
 pub(crate) fn reachable(
     parts: &[PartDef],
     from: impl IntoIterator<Item = ObjectId>,
 ) -> HashSet<ObjectId> {
     let mut todo: Vec<ObjectId> = from.into_iter().collect();
+    #[cfg(test)]
+    REACHED.set(REACHED.get() + todo.len() + parts.len());
     if !any_children(parts) {
         return todo.into_iter().collect();
     }
@@ -393,8 +401,17 @@ pub fn placed_counts(
     d: &ProjectData,
     keep: impl Fn(&PartInstance) -> bool,
 ) -> HashMap<ObjectId, usize> {
+    placed_counts_from(d, &d.instances, keep)
+}
+
+/// [`placed_counts`] of what the instances `tops` of the drawing place.
+pub(crate) fn placed_counts_from<'a>(
+    d: &ProjectData,
+    tops: impl IntoIterator<Item = &'a PartInstance>,
+    keep: impl Fn(&PartInstance) -> bool,
+) -> HashMap<ObjectId, usize> {
     let mut out: HashMap<ObjectId, usize> = HashMap::new();
-    for i in d.instances.iter().filter(|i| keep(i)) {
+    for i in tops.into_iter().filter(|i| keep(i)) {
         *out.entry(i.part).or_default() += 1;
     }
     if is_nested(d) {

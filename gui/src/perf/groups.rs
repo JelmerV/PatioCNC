@@ -102,7 +102,14 @@ impl View2d {
     }
 }
 
-fn compare(d: &ProjectData, step: Step, look: Option<([f64; 2], f32)>, n: usize) -> [Stats; 2] {
+/// `zooming`: the scale is another one in every frame, so that nothing kept of the frame before is of use.
+fn compare(
+    d: &ProjectData,
+    step: Step,
+    look: Option<([f64; 2], f32)>,
+    zooming: bool,
+    n: usize,
+) -> [Stats; 2] {
     let mut views = [false, true].map(|grouped| View2d::new(d.clone(), grouped, step));
     if let Some((at, scale)) = look {
         views.iter_mut().for_each(|v| v.look(at, scale));
@@ -110,6 +117,9 @@ fn compare(d: &ProjectData, step: Step, look: Option<([f64; 2], f32)>, n: usize)
     let mut ms = [vec![], vec![]];
     for i in 0..n {
         for k in [i % 2, 1 - i % 2] {
+            if zooming {
+                views[k].app.canvas.scale *= if i % 4 < 2 { 1.01 } else { 1.0 / 1.01 };
+            }
             ms[k].push(views[k].frame(i));
         }
     }
@@ -127,17 +137,18 @@ fn a_grouped_drawing_is_drawn_as_fast_as_a_loose_one() {
         let l = &d.loops[d.loops.len() / 2];
         let on = [l.pts[0] as f64 / shapes::S, l.pts[1] as f64 / shapes::S];
         for (step, at) in [(Step::Design, "Design"), (Step::Operations, "Operations")] {
-            for (zoom, look) in [
-                ("at fit", None),
-                ("at 20 px/mm", Some((on, 20.0))),
-                ("at the closest zoom", Some((on, 500.0))),
+            for (zoom, look, zooming) in [
+                ("at fit", None, false),
+                ("at 20 px/mm", Some((on, 20.0)), false),
+                ("at the closest zoom", Some((on, 500.0)), false),
+                ("zooming near fit", None, true),
             ] {
-                let [loose, grouped] = compare(&d, step, look, n);
+                let [loose, grouped] = compare(&d, step, look, zooming, n);
                 eprintln!(
                     "{name}, {at} {zoom}: loose {:.2} ms (p95 {:.2}), grouped {:.2} ms (p95 {:.2}); load {}",
                     loose.median, loose.p95, grouped.median, grouped.p95, load().trim()
                 );
-                if grouped.median > 1.1 * loose.median + 0.5 {
+                if !zooming && grouped.median > 1.1 * loose.median + 0.5 {
                     slow.push(format!("{name}, {at} {zoom}"));
                 }
             }
@@ -145,5 +156,34 @@ fn a_grouped_drawing_is_drawn_as_fast_as_a_loose_one() {
     }
     if !cfg!(debug_assertions) {
         assert!(slow.is_empty(), "slower than loose shapes: {slow:?}");
+    }
+}
+
+/// What the kept triangles of a grouped drawing take, at every zoom from far out to the closest.
+#[test]
+#[ignore]
+fn the_kept_triangles_take_this_much() {
+    for (name, d) in [("star map", star_map()), ("500 outlines", outlines(500))] {
+        let l = &d.loops[d.loops.len() / 2];
+        let on = [l.pts[0] as f64 / shapes::S, l.pts[1] as f64 / shapes::S];
+        for (step, at) in [(Step::Design, "Design"), (Step::Operations, "Operations")] {
+            let mut v = View2d::new(d.clone(), true, step);
+            let kept = |v: &View2d| v.app.memos.placed_mesh.bytes() as f64 / 1e6;
+            let fit = kept(&v);
+            let mut most = (0.0, 0.0);
+            let mut scale = 0.5;
+            while scale <= 500.0 {
+                v.look(on, scale);
+                let mb = kept(&v);
+                if mb > most.0 {
+                    most = (mb, scale);
+                }
+                scale *= 1.5;
+            }
+            eprintln!(
+                "{name}, {at}: {fit:.1} MB at fit, at most {:.1} MB, at {:.1} px/mm",
+                most.0, most.1
+            );
+        }
     }
 }

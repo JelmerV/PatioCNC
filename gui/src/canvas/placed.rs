@@ -13,6 +13,7 @@ use patiocnc_core::expand::{DisplayExpanded, ExpandedShape};
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::shapes;
+use std::cell::RefCell;
 use std::sync::Arc;
 
 const DASH: f64 = 5.0;
@@ -36,7 +37,6 @@ struct Key {
     theme: Theme,
 }
 
-#[derive(Clone)]
 struct Cached {
     key: Key,
     /// Where the drawing's origin was on screen.
@@ -44,20 +44,26 @@ struct Cached {
     /// What was made, seen from there.
     region: Rect,
     mesh: Arc<egui::Mesh>,
-    /// How many times it was made, for the tests.
-    #[cfg_attr(not(test), allow(dead_code))]
-    builds: usize,
 }
 
-fn cache_id() -> egui::Id {
-    egui::Id::unique("placed_mesh_cache")
+/// The triangles kept for the project on screen; dropped with the other memos of what is placed (`App::forget_placed`).
+#[derive(Default)]
+pub struct Kept {
+    now: RefCell<Option<Cached>>,
+    /// How many times they were made.
+    #[cfg(test)]
+    builds: std::cell::Cell<usize>,
 }
 
-/// How many times the triangles were made in this window.
-#[cfg(test)]
-pub(super) fn builds(ctx: &egui::Context) -> usize {
-    ctx.data(|x| x.get_temp::<Arc<Cached>>(cache_id()))
-        .map_or(0, |c| c.builds)
+impl Kept {
+    /// The bytes the triangles take.
+    #[cfg(test)]
+    pub(crate) fn bytes(&self) -> usize {
+        self.now.borrow().as_ref().map_or(0, |c| {
+            let (v, i) = (&c.mesh.vertices, &c.mesh.indices);
+            v.capacity() * size_of::<epaint::Vertex>() + i.capacity() * size_of::<u32>()
+        })
+    }
 }
 
 /// The operations the pointer is over: in the list, and those of the shape under it.
@@ -97,23 +103,25 @@ pub(super) fn paint(
     };
     let base = view.w2s([0.0, 0.0]);
     let screen = painter.clip_rect();
-    let old = ctx.data(|x| x.get_temp::<Arc<Cached>>(cache_id()));
     let seen = screen.translate(-base.to_vec2());
-    let cached = match old {
-        Some(c) if c.key == key && c.region.contains_rect(seen) => c,
-        old => {
-            let region = screen.expand2(screen.size() / 2.0);
-            let c = Arc::new(Cached {
-                mesh: Arc::new(build(ctx, view, app, shown, &key, hover, region)),
-                key,
-                base,
-                region: region.translate(-base.to_vec2()),
-                builds: old.map_or(0, |c| c.builds) + 1,
-            });
-            ctx.data_mut(|x| x.insert_temp(cache_id(), Arc::clone(&c)));
-            c
+    let kept = &app.memos.placed_mesh;
+    let mut now = kept.now.borrow_mut();
+    // the old ones go before the new ones are made
+    now.take_if(|c| c.key != key || !c.region.contains_rect(seen));
+    let cached = now.get_or_insert_with(|| {
+        #[cfg(test)]
+        kept.builds.set(kept.builds.get() + 1);
+        let region = screen.expand2(screen.size() / 2.0);
+        let mut mesh = build(ctx, view, app, shown, &key, hover, region);
+        mesh.vertices.shrink_to_fit();
+        mesh.indices.shrink_to_fit();
+        Cached {
+            mesh: Arc::new(mesh),
+            key,
+            base,
+            region: region.translate(-base.to_vec2()),
         }
-    };
+    });
     if cached.mesh.is_empty() {
         return;
     }

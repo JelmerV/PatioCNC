@@ -12,7 +12,7 @@ mod handles;
 mod hint;
 mod nodes;
 mod palette;
-mod placed;
+pub(crate) mod placed;
 mod rulers;
 mod snap;
 #[cfg(test)]

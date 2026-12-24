@@ -208,6 +208,20 @@ What they say:
 - **Curve pockets are faster to generate**, by about three quarters; profiles cost under a millisecond more.
 - **AD7, text:** outlines taken from the font as curves V-carve 22–37 % slower cold on this fixture (five of six measurements 35–37 %), against the approved 5 % per fixture. Text lifted from today's points stays within it (−10 to +5 %) with the same wall accuracy (0.0104 against 0.0105 mm). The repository's own V-carve fixture (the Oval sign) is set in a single-line font, which has no outlines to convert, so this harness makes its own. **AC5 does not claim the text change until the maintainer has answered:** accept the cost, keep text as lifted points until the native V-carve is faster, or leave text out of AC5.
 
+### Text V-carve after sparse reading
+
+Outlines are read with fewer points (`Contour::lower_sparse` at 0.0007 mm) and the medial axes of separate letters are built side by side. Measured on 24 December 2026 with the same `latency` test, `main` 2679e13 against this change, two rounds each on a 4-core host (release without LTO), mm and inch together:
+
+| Text, as curves from the font | Today's points, `main` ms | Curves, `main` ms | Today's points, now ms | Curves, now ms |
+|---|---|---|---|---|
+| "Patio", 20 mm | 67–87 | 101–121 | 33–37 | 26–29 |
+| "Patio", 6 mm | 17–27 | 34–58 | 12 | 14–16 |
+| A line of 23 characters, 8 mm | 113–129 | 218–254 | 60–64 | 65–73 |
+
+- Curves now take less time than today's points do on `main`, on every fixture. Against points that gain from the side-by-side work too, large text is 15–30 % faster and small text up to 38 % slower (about 4 ms). On one core small text is slower than on `main`: 27–33 ms against 17.
+- AC0's one text fixture hid the worst case: on `main`, small text and longer lines are 91–119 % slower as curves, not 22–37 %.
+- The accuracy limits of `tests/curve_vcarve.rs` and of this harness hold unchanged, and no golden file changes.
+
 ## Rollback risks
 
 - **Format 5 written by an intermediate build.** A file with `n` or `pr` cannot be opened by an earlier build. Accepted (recorded decision); each increment that adds a key lands with its reader and validation in the same PR.

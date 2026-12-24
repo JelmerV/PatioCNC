@@ -10,8 +10,9 @@ use crate::clip::{self, Path};
 use crate::curve::{LowerError, LowerLimits};
 use crate::model::native::MAX_SHAPE_POINTS;
 
-/// How finely a V-carve reads a native shape (mm): below the kernel grid's own rounding.
-pub(super) const READ_MM: f64 = 0.0005;
+/// How finely a V-carve reads a native shape (mm): the kernel grid's own rounding. Building the medial axis is most of a
+/// V-carve's time and grows with the points read, so a finer reading costs time the grid does not give back in accuracy.
+pub(super) const READ_MM: f64 = 0.0007;
 
 /// The half-step of the coarsest standard-or-coarser decimal post that `post_share` (mm) allows (3 decimals in mm, 4 in
 /// inches at default accuracy, stepping up by 10x if a coarser job accuracy admits a 2-decimal mm or 3-decimal inch post).
@@ -69,7 +70,7 @@ pub(in crate::toolpath::strategy) fn region(
         };
         let read = c
             .contour
-            .lower(READ_MM, limits, &|| cancel.is_cancelled())
+            .lower_sparse(READ_MM, limits, &|| cancel.is_cancelled())
             .and_then(|lo| lo.to_kernel());
         let (pts, bound) = match read {
             Ok(v) => v,

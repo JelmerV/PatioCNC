@@ -510,24 +510,32 @@ pub(super) fn graphs(
     cancel: &Cancel,
 ) -> Result<Option<Vec<super::graph::MedialGraph>>, GenError> {
     let floor = Boundary::new(floor_paths);
-    let mut out = Vec::new();
     // Boolean regions list each exterior followed by its holes. Disconnected
     // exteriors cannot supply a closer wall inside another component.
-    // Separate sweeps also bound time spent in the non-interruptible builder.
-    for component in components(region) {
-        if cancel.is_cancelled() {
-            return Err(GenError::Cancelled);
-        }
-        let Some(graph) = component_graph(
-            component,
-            &floor,
-            geo,
-            depth,
-            keep_floor_connections,
-            margin,
-            cancel,
-        )?
-        else {
+    // Separate sweeps also bound time spent in the non-interruptible builder,
+    // and run side by side (the letters of a text); the results keep the region's order.
+    use rayon::prelude::*;
+    let parts: Vec<&[Path]> = components(region).collect();
+    let made: Vec<_> = parts
+        .par_iter()
+        .map(|component| {
+            if cancel.is_cancelled() {
+                return Err(GenError::Cancelled);
+            }
+            component_graph(
+                component,
+                &floor,
+                geo,
+                depth,
+                keep_floor_connections,
+                margin,
+                cancel,
+            )
+        })
+        .collect();
+    let mut out = Vec::new();
+    for graph in made {
+        let Some(graph) = graph? else {
             return Ok(None);
         };
         if !graph.edges.is_empty() {

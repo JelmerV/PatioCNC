@@ -19,7 +19,7 @@ Supported PutiaCNC names map to PatioCNC in [src/legacy.rs](../src/legacy.rs). N
 | L-PUTIA-03 | Tool library export | `"putia-cnc-tools"` | `"patio-cnc-tools"` | `src/toollib.rs` `ToolLibs::import` | `tests/legacy_names.rs` |
 | L-PUTIA-04 | Tool library store | `"putia-cnc-toollibs"` | `"patio-cnc-toollibs"` (written back new) | `src/toollib.rs` `ToolLibs::parse_json` | `tests/legacy_names.rs` |
 | L-PUTIA-05 | Machine file | `*.putiamachine` | the same zip as a `.patiomachine` (offered by Import machine) | `gui/src/machmgr.rs` | the zip reader is extension-blind (`machines::store` tests) |
-| L-PUTIA-06 | Setup backup | `"app": "putiacnc-setup"`, `*.putiabackup` | `"patiocnc-setup"` | `src/backup.rs` `Manifest::parse`; `gui/src/backup.rs` | `tests/legacy_names.rs` |
+| L-PUTIA-06 | Setup backup | `"app": "putiacnc-setup"`, `*.putiabackup` | `"patiocnc-setup"`; a machine whose file is refused, as one without a safe Z, is left out and named | `src/backup.rs` `Manifest::parse`, `Bundle::from_zip`; `gui/src/backup.rs` | `tests/legacy_names.rs`; `backup::tests::a_refused_machine_is_left_out_and_named` |
 | L-PUTIA-07 | Config folder | `~/.config/putiacnc`, `%APPDATA%\PutiaCNC`, `~/Library/Application Support/PutiaCNC` | imported once, on the first start, into PatioCNC's folder; the old folder is never changed. An older `machines/index.json` gets the current version. `machines.json`, and a machine without a safe Z or a post reference, are left out and named | `src/legacy.rs` `import_config_on_first_start`; `gui/src/main.rs` | `legacy::tests::a_putiacnc_config_folder_is_imported_and_left_untouched` |
 
 Not translated: the old binaries (`putiacnc`, `putia-gcode`, `putia-i18n`), the `PUTIACNC_*` and `PUTIA_*` environment

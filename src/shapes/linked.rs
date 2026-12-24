@@ -164,10 +164,12 @@ impl Feature {
                 }
                 if let Some(s) = sheet {
                     let [half_w, half_h] = [(x1 - x0) / 2.0, (y1 - y0) / 2.0];
-                    if cx - half_w < 0.0
-                        || cy - half_h < 0.0
-                        || cx + half_w > s.stock.w
-                        || cy + half_h > s.stock.h
+                    // against the edge of its sheet, its place is a rounding error off
+                    let hair = 1e-6;
+                    if cx - half_w < -hair
+                        || cy - half_h < -hair
+                        || cx + half_w > s.stock.w + hair
+                        || cy + half_h > s.stock.h + hair
                     {
                         return Err(tr("The linked plug no longer fits on its sheet."));
                     }

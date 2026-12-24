@@ -549,13 +549,13 @@ fn a_plug_goes_from_sheet_to_sheet() {
     }
 }
 
-/// On its pocket's own sheet a plug goes beside the pocket, on the side with room, and never over it.
+/// On its pocket's own sheet a plug goes beside the pocket, or to the nearest place with room, and never over it.
 #[test]
 fn a_plug_on_the_sheet_of_its_pocket_keeps_off_the_pocket() {
     // (where the pocket is, and where the plug goes)
     for (at, want) in [
         ([90.0, 70.0], [120.0, 70.0]),
-        ([175.0, 70.0], [145.0, 70.0]),
+        ([175.0, 70.0], [180.0, 50.0]),
     ] {
         for is_linked in [true, false] {
             let mut d = blank();

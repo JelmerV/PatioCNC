@@ -78,13 +78,16 @@ pub fn put_plug_on_sheet(
     Ok(())
 }
 
-/// Room kept to a pocket or another shape on the plug's sheet, mm.
+/// Room kept to what else is cut on the plug's sheet, mm: the plug's cutter goes round it on the outside.
 const APART_MM: f64 = 10.0;
+
+/// A rounding error, mm.
+const HAIR_MM: f64 = 1e-6;
 
 /// The lower-left corner of plug `plug` on sheet `to`, for a pocket with the box `b` on sheet `from` (places in `sheets::all`): in the
 /// middle for a linked plug, else at the place the pocket has on its own sheet, moved in from the edge. On the pocket's own sheet it is
-/// beside the pocket. When something else is cut there, the nearest free place on the sheet; when there is none, it is refused. A `new`
-/// sheet has nothing on it.
+/// beside the pocket. When that is less than [`APART_MM`] from something else that is cut there, the nearest place on the sheet that is
+/// not; when there is none, it is refused. A `new` sheet has nothing on it.
 fn spot(
     d: &ProjectData,
     plug: OperationId,
@@ -112,60 +115,71 @@ fn spot(
     if new {
         return Ok(first);
     }
-    let taken = taken(d, plug, r);
-    let hair = 1e-6;
-    let free = |p: &[f64; 2]| {
-        let q = [p[0], p[1], p[0] + size[0], p[1] + size[1]];
-        let inside = q[0] >= r[0] - hair
-            && q[1] >= r[1] - hair
-            && q[2] <= r[2] + hair
-            && q[3] <= r[3] + hair;
-        inside && !taken.iter().any(|t| meets(&q, t))
-    };
-    // beside the edges of the sheet and of what is there: when there is a free place, one of these is free
-    let along = |i: usize| {
-        let mut v = vec![first[i], r[i]];
-        v.extend(taken.iter().map(|t| t[i + 2] + APART_MM));
-        v.extend(taken.iter().map(|t| t[i] - size[i] - APART_MM));
-        v
-    };
-    let (xs, ys) = (along(0), along(1));
-    let far = |p: &[f64; 2]| (p[0] - first[0]).hypot(p[1] - first[1]);
-    (xs.iter().flat_map(|&x| ys.iter().map(move |&y| [x, y])))
-        .filter(free)
-        .min_by(|a, b| far(a).total_cmp(&far(b)))
-        .ok_or(SheetError::NoRoom)
+    nearest(first, size, r, &taken(d, plug, r)).ok_or(SheetError::NoRoom)
 }
 
-fn meets(a: &[f64; 4], b: &[f64; 4]) -> bool {
-    let hair = 1e-6;
-    a[0] < b[2] - hair && b[0] < a[2] - hair && a[1] < b[3] - hair && b[1] < a[3] - hair
+/// The corner nearest to `first` where a box of `size` lies on `sheet` and over none of `taken`.
+fn nearest(
+    first: [f64; 2],
+    size: [f64; 2],
+    sheet: [f64; 4],
+    taken: &[[f64; 4]],
+) -> Option<[f64; 2]> {
+    let (low, high) = ([sheet[0], sheet[1]], [0, 1].map(|i| sheet[i + 2] - size[i]));
+    let on = |i: usize, v: f64| v >= low[i] - HAIR_MM && v <= high[i] + HAIR_MM;
+    // a box in the nearest place is where it is wanted, or against the edge of the sheet or of something, in x and in y
+    let mut xs = vec![first[0], low[0], high[0]];
+    xs.extend(taken.iter().flat_map(|t| [t[2], t[0] - size[0]]));
+    xs.retain(|x| on(0, *x));
+    let off = |x: f64| (x - first[0]).abs();
+    xs.sort_by(|a, b| off(*a).total_cmp(&off(*b)));
+    xs.dedup();
+    let mut best: Option<([f64; 2], f64)> = None;
+    for x in xs {
+        if best.is_some_and(|(_, far)| off(x) >= far) {
+            break;
+        }
+        // the places in y that what is there leaves none for, from below
+        let mut full: Vec<[f64; 2]> = (taken.iter())
+            .filter(|t| x < t[2] - HAIR_MM && x + size[0] > t[0] + HAIR_MM)
+            .map(|t| [t[1] - size[1], t[3]])
+            .collect();
+        full.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut see = |y: f64| {
+            let far = off(x).hypot(y - first[1]);
+            if on(1, y) && !best.is_some_and(|(_, b)| b <= far) {
+                best = Some(([x, y], far));
+            }
+        };
+        // each gap between them: its place nearest to the wanted one
+        let mut from = low[1];
+        for [start, end] in full.into_iter().chain([[high[1], f64::INFINITY]]) {
+            if start >= from - HAIR_MM {
+                see(first[1].clamp(from, start.max(from)));
+            }
+            from = from.max(end);
+        }
+    }
+    best.map(|(at, _)| at)
 }
 
-/// The boxes of what other operations than `plug` cut on the sheet at `rect`; of many shapes, one for each operation.
+/// The boxes of what other operations than `plug` cut on the sheet at `rect`, [`APART_MM`] larger on each side. What covers the whole
+/// sheet, as surfacing does, takes no place.
 fn taken(d: &ProjectData, plug: OperationId, rect: [f64; 4]) -> Vec<[f64; 4]> {
     let cut = crate::expand::for_cutting(d);
-    let of = |id: OperationId| {
-        (cut.as_ref().loops.iter())
-            .filter(move |l| l.uses_operation(id))
-            .filter_map(super::bbox)
-            .filter(|b| meets(b, &rect))
-    };
-    let others = || d.ops.iter().map(|o| o.id).filter(|id| *id != plug);
-    let mut boxes: Vec<[f64; 4]> = others().flat_map(of).collect();
-    if boxes.len() > 50 {
-        let join = |a: [f64; 4], b: [f64; 4]| {
-            [
-                a[0].min(b[0]),
-                a[1].min(b[1]),
-                a[2].max(b[2]),
-                a[3].max(b[3]),
-            ]
-        };
-        boxes = others().filter_map(|id| of(id).reduce(join)).collect();
-    }
-    boxes.extend(crate::sheets::layout::relief_box(d).filter(|b| meets(b, &rect)));
-    boxes
+    let others: Vec<OperationId> = (d.ops.iter().map(|o| o.id))
+        .filter(|id| *id != plug)
+        .collect();
+    let on = |b: &[f64; 4]| b[0] < rect[2] && rect[0] < b[2] && b[1] < rect[3] && rect[1] < b[3];
+    let covers =
+        |b: &[f64; 4]| b[0] <= rect[0] && b[1] <= rect[1] && b[2] >= rect[2] && b[3] >= rect[3];
+    (cut.as_ref().loops.iter())
+        .filter(|l| others.iter().any(|id| l.uses_operation(*id)))
+        .filter_map(super::bbox)
+        .chain(crate::sheets::layout::relief_box(d))
+        .filter(|b| on(b) && !covers(b))
+        .map(|[x0, y0, x1, y1]| [x0 - APART_MM, y0 - APART_MM, x1 + APART_MM, y1 + APART_MM])
+        .collect()
 }
 
 /// Makes an unlinked plug again from its pocket, moved `by`, or beside the pocket.

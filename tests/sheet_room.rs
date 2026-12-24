@@ -191,16 +191,15 @@ fn two_plugs_on_one_sheet_keep_off_each_other() {
         project::put_plug_on_sheet(&mut doc, pocket, plug, &PlugPlace::Sheet(board)).unwrap();
         let d = doc.data();
         assert_eq!(d.sheets.len(), 1, "the second board goes: nothing is on it");
-        let cut = |op| shapes::bbox_many(d.loops.iter().filter(|l| l.uses_operation(op))).unwrap();
-        let (a, b, on) = (cut(pairs[0].1), cut(plug), sheets::all(d)[1].rect());
+        let (a, b, on) = (
+            cut_box(d, pairs[0].1),
+            cut_box(d, plug),
+            sheets::all(d)[1].rect(),
+        );
         for p in [a, b] {
             assert!(p[0] >= on[0] && p[1] >= on[1] && p[2] <= on[2] && p[3] <= on[3]);
         }
-        let gap = (a[0] - b[2])
-            .max(b[0] - a[2])
-            .max(a[1] - b[3])
-            .max(b[1] - a[3]);
-        assert!(gap > 9.9, "{linked}: {a:?} {b:?}");
+        assert!(gap(a, b) > 9.99, "{linked}: {a:?} {b:?}");
         assert_eq!(programs(d).len(), 2);
     }
 }
@@ -277,4 +276,98 @@ fn a_plug_from_the_part_editor_keeps_its_sheet_when_a_box_is_made_again() {
     let on = (d.ops.iter()).find(|o| o.id == plug).unwrap().p.sheet;
     assert_eq!(on, Some(d.sheets[0].id));
     assert_eq!(programs(d).len(), 2);
+}
+
+/// A 200 × 150 sheet with an inlay of `size` at `at`, linked or not, and the two operations.
+fn with_inlay(linked: bool, at: [f64; 2], size: [f64; 2]) -> (Document, OperationId, OperationId) {
+    let mut d = shapes::blank_project().data;
+    d.loops.clear();
+    d.ops.clear();
+    (d.stock.w, d.stock.h, d.stock.t) = (200.0, 150.0, 12.0);
+    let sel = Selection::from([rect(&mut d, at[0], at[1], size[0], size[1])]);
+    let mut doc = doc(d);
+    if linked {
+        commands::linked::add_inlay(&mut doc, &sel, None).unwrap();
+    } else {
+        project::add_inlay(&mut doc, &sel).unwrap();
+    }
+    let (pocket, plug) = pairs(doc.data())[0];
+    (doc, pocket, plug)
+}
+
+fn cut_box(d: &ProjectData, op: OperationId) -> [f64; 4] {
+    shapes::bbox_many(d.loops.iter().filter(|l| l.uses_operation(op))).unwrap()
+}
+
+/// How far two boxes are apart in x or in y, whichever is more; below zero when they are over each other.
+fn gap(a: [f64; 4], b: [f64; 4]) -> f64 {
+    (a[0] - b[2])
+        .max(b[0] - a[2])
+        .max(a[1] - b[3])
+        .max(b[1] - a[3])
+}
+
+/// The plug's cutter goes round the plug, so the plug stays 10 mm from its pocket: a nearer place that is only free of it will not do.
+#[test]
+fn a_plug_is_put_where_its_cutter_has_room() {
+    for linked in [true, false] {
+        let (mut doc, pocket, plug) = with_inlay(linked, [80.3, 50.0], [80.0, 40.0]);
+        let to = PlugPlace::Sheet(ObjectId::NONE);
+        project::put_plug_on_sheet(&mut doc, pocket, plug, &to).unwrap();
+        let d = doc.data();
+        let (a, b) = (cut_box(d, pocket), cut_box(d, plug));
+        assert!(gap(a, b) > 9.99, "{linked}: {a:?} {b:?}");
+        assert!(b[0] >= 0.0 && b[1] >= 0.0 && b[2] <= 200.0 && b[3] <= 150.0);
+        programs(d);
+    }
+}
+
+/// A linked plug that reaches both edges of its sheet is on it, whatever its width in the computer's arithmetic.
+#[test]
+fn a_linked_plug_fits_on_a_sheet_of_its_own_width() {
+    for tenths in 101..400 {
+        let w = f64::from(tenths) / 10.0;
+        let (mut doc, pocket, plug) = with_inlay(true, [20.0, 20.0], [w, 20.0]);
+        let narrow = Stock {
+            w,
+            h: 60.0,
+            ..doc.data().stock.clone()
+        };
+        let made = cmd::add(&mut doc, ObjectId::NONE).unwrap().value.id;
+        cmd::set_stock(&mut doc, made, narrow).unwrap();
+        project::put_plug_on_sheet(&mut doc, pocket, plug, &PlugPlace::Sheet(made)).unwrap();
+        shapes::linked::check_cutting(doc.data()).unwrap_or_else(|e| panic!("{w} mm wide: {e}"));
+    }
+}
+
+/// Many small shapes along the edges leave the middle of a sheet free, and surfacing the whole of it takes no place.
+#[test]
+fn a_sheet_with_room_is_not_refused() {
+    let (doc, pocket, plug) = with_inlay(false, [80.0, 60.0], [40.0, 30.0]);
+    let made = 60;
+    let mut d = doc.data().clone();
+    d.stock.w = 300.0;
+    let dots: Selection = (0..made)
+        .map(|k| {
+            let y = if k % 2 == 0 { 1.0 } else { 146.0 };
+            rect(&mut d, 2.0 + 5.0 * f64::from(k / 2), y, 3.0, 3.0)
+        })
+        .collect();
+    shapes::add_operation(&mut d, &dots, OpKind::Pocket);
+    let mut doc = self::doc(d);
+    let spec = SurfaceSpec {
+        tool: doc.data().tools[0].id.clone(),
+        depth: 0.5,
+        pass: 0.5,
+        stepover: 60.0,
+        first: true,
+        air: false,
+    };
+    gen::add_surfacing(&mut doc, &spec, false)
+        .unwrap()
+        .value
+        .unwrap();
+    let to = PlugPlace::Sheet(ObjectId::NONE);
+    project::put_plug_on_sheet(&mut doc, pocket, plug, &to).unwrap();
+    assert_eq!(cut_box(doc.data(), plug), [130.0, 60.0, 170.0, 90.0]);
 }

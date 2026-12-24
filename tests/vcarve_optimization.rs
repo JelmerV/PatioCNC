@@ -2188,10 +2188,9 @@ fn phase1_motion_cache_invalidation_keeps_prepare_warm_and_unrelated_cached() {
 
 #[test]
 fn phase1_closed_loop_winding_preserved_in_climb_and_conv() {
-    // `path_f(&p, ctx.rev, true)` reverses CCW interior contours when `dir == "climb"` (`ctx.rev == true`),
-    // so in PutiaCNC stock coordinates (and `replay`, which maps back to stock coordinates):
-    // climb has negative signed area (-1) and conventional has positive signed area (+1).
-    for (dir, expected_sign) in [("climb", -1.0_f64), ("conv", 1.0_f64)] {
+    // The spindle turns clockwise, so climb milling has the material on its right: the pass along the walls has the wall there and goes
+    // counter-clockwise (positive area). A ring further in has its material on the inside and goes the other way round.
+    for (dir, wall_sign) in [("climb", 1.0_f64), ("conv", -1.0_f64)] {
         let mut d = fixture_large_floor(false);
         d.ops[0].p.dir = dir.into();
         let out = generate(&d, Units::Metric).unwrap();
@@ -2212,7 +2211,7 @@ fn phase1_closed_loop_winding_preserved_in_climb_and_conv() {
             }
             entry.push([m.to[0], m.to[1]]);
         }
-        let mut checked_rings = 0usize;
+        let mut walls = 0usize;
         for pts in by_pass.values() {
             // Strip an optional leading stay-down link segment so the loop starts at the ring's closed vertex.
             let closed_slice = if pts.len() >= 5 && pts.first() == pts.last() {
@@ -2228,42 +2227,42 @@ fn phase1_closed_loop_winding_preserved_in_climb_and_conv() {
                 .sum::<f64>()
                 * 0.5;
             if area.abs() > 100.0 {
+                // the pass along the walls is 96 x 96 mm
+                let wall = area.abs() > 9_200.0;
+                let sign = if wall { wall_sign } else { -wall_sign };
                 assert!(
-                    area * expected_sign > 0.0,
-                    "dir={dir}: ring expected sign {expected_sign}, got area {area:.2}"
+                    area * sign > 0.0,
+                    "dir={dir}: ring expected sign {sign}, got area {area:.2}"
                 );
-                checked_rings += 1;
+                walls += usize::from(wall);
             }
         }
-        // WallPerimeter always stays a closed contour with the requested climb/conventional winding;
-        // Phase 5 connected contour-parallel chains interior floor rings into continuous runs whose
-        // cumulative signed area (checked immediately below) preserves the exact same winding.
-        assert!(
-            checked_rings >= 1,
-            "dir={dir}: expected at least 1 closed wall/floor ring, got {checked_rings}"
-        );
+        assert!(walls >= 1, "dir={dir}: no closed pass along the walls");
 
-        // 2. Also verify the replayed G-code floor run carries the same winding sign.
-        let mut replayed_floor_area = 0.0_f64;
-        for run in r.moves.split(|m| !m.cut) {
-            let flat: Vec<[f64; 2]> = run
-                .iter()
-                .filter(|m| (m.from[2] + 2.0).abs() < 0.01 && (m.to[2] + 2.0).abs() < 0.01)
-                .map(|m| [m.to[0], m.to[1]])
-                .collect();
-            if flat.len() >= 40 {
-                replayed_floor_area += flat
-                    .windows(2)
-                    .map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1])
-                    .sum::<f64>()
-                    * 0.5;
-            }
-        }
-        // WallPerimeter (96x96 = 9,216 mm^2) + perimeter cleanup contours preserve exact requested winding
-        // even when Phase 5 selects a boustrophedon raster or connected contour-parallel interior.
+        // 2. The replayed G-code goes the same way along the walls (the outermost square of the floor, from its corner).
+        let flat =
+            |m: &&Move| m.cut && (m.from[2] + 2.0).abs() < 0.01 && (m.to[2] + 2.0).abs() < 0.01;
+        let far = |k: usize, end: fn(f64, f64) -> f64, from: f64| {
+            (r.moves.iter().filter(flat)).fold(from, |v, m| end(v, m.to[k]))
+        };
+        let lo = [0, 1].map(|k| far(k, f64::min, f64::MAX));
+        let hi = [0, 1].map(|k| far(k, f64::max, f64::MIN));
+        let on_wall = |m: &&Move| {
+            [0, 1].into_iter().any(|k| {
+                [lo[k], hi[k]]
+                    .iter()
+                    .any(|w| (m.from[k] - w).abs() < 0.01 && (m.to[k] - w).abs() < 0.01)
+            })
+        };
+        let replayed: f64 = (r.moves.iter().filter(flat).filter(on_wall))
+            .map(|m| {
+                let [a, b] = [m.from, m.to].map(|p| [p[0] - lo[0], p[1] - lo[1]]);
+                (a[0] * b[1] - b[0] * a[1]) * 0.5
+            })
+            .sum();
         assert!(
-            replayed_floor_area * expected_sign > 8_000.0,
-            "dir={dir}: replayed floor/wall contour expected sign {expected_sign}, got area {replayed_floor_area:.2}"
+            replayed * wall_sign > 8_000.0,
+            "dir={dir}: the replayed walls go round an area of {replayed:.2}"
         );
     }
 }

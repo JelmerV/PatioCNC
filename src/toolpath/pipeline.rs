@@ -570,8 +570,9 @@ pub(super) fn finish_program(
         }
         pz.max(last)
     });
+    // a program without a tool, such as the file of one operation that draws nothing, moves nowhere: its heights have no tool length yet
     e.ev.push(Event::ProgramEnd {
-        park: Some(Xyz::new(Some(0.0), Some(0.0), park_z)),
+        park: (!e.used.is_empty()).then(|| Xyz::new(Some(0.0), Some(0.0), park_z)),
     });
     // tool numbers and length offsets: the machine's rack, the tool's own number, or the order of first use (`toolnum`)
     let caps = post.caps();

@@ -32,7 +32,7 @@ pub(in crate::toolpath) fn resolve_intervals(
     let mut others: Option<Vec<[[f64; 2]; 2]>> = None;
     for q in 0..(n as usize) {
         let mut c0 = (q as f64 + 0.5) * lp / n;
-        if stands(pts, c0, len, s.tab_w) < 0.8 * s.tab_w {
+        if stands(pts, c0, len, s.tab_w) < 0.8 * s.tab_w || comes_back(pts, c0, lp, len, s.dia) {
             let others = others.get_or_insert_with(|| other_walls(pts, region, 2.0 * s.dia));
             c0 = off_corner(pts, c0, len, lp / n, s.tab_w, others, region);
         }
@@ -83,8 +83,32 @@ fn other_walls(pts: &[[f64; 2]], region: &[Path], reach: f64) -> Vec<[[f64; 2]; 
         .collect()
 }
 
+/// Whether the path (`lp` long) comes back past the tab of `len` round `at` with less than a cutter between them, as in a slot: the
+/// way back then cuts away what the tab holds on to.
+fn comes_back(pts: &[[f64; 2]], at: f64, lp: f64, len: f64, dia: f64) -> bool {
+    let Some((m, _)) = point_at(pts, at) else {
+        return false;
+    };
+    let mut l = 0.0;
+    pts.windows(2).any(|s| {
+        let d = [s[1][0] - s[0][0], s[1][1] - s[0][1]];
+        let long = d[0].hypot(d[1]);
+        let from = l;
+        l += long;
+        // the point of this stretch nearest to the tab
+        let t = if long > 0.0 {
+            (((m[0] - s[0][0]) * d[0] + (m[1] - s[0][1]) * d[1]) / (long * long)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let along = (from + t * long - at).abs();
+        along.min(lp - along) > len
+            && (s[0][0] + t * d[0] - m[0]).hypot(s[0][1] + t * d[1] - m[1]) < dia
+    })
+}
+
 /// Where a tab of `len` (its width `w` and the cutter's) goes that belongs at `at` along the path but sits in a corner, where less than
-/// 4/5 of it is left standing: along the path to the nearest place, within its own `pitch`, that keeps the whole width. That is where the
+/// 4/5 of it is left standing, or in a slot: along the path to the nearest place, within its own `pitch`, that keeps the whole width. That is where the
 /// path is straight enough and where the tab still holds on to solid waste: neither this path coming back beside it (in a slot, say) nor
 /// the cut along another outline of `region` (`others`: [`other_walls`]) goes through it. Without such a place it stays.
 fn off_corner(

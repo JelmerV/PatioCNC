@@ -2,7 +2,7 @@
 //! fixed dressup slots (`dressup::*`). The order of the cuts is `runs`.
 use super::dressup::{
     self, corner_relief, entry as d_entry, lead as d_lead, tabs as d_tabs, CornerRelief,
-    DepthEntry, DressupSettings, Role,
+    DepthEntry, DressupSettings, Loops, Role,
 };
 use super::geom::{clean_paths, narrowest_width, nearest_on_ring, off_lean, path_f, LEAN_TOL, S};
 use super::note::{Note, NoteCode, Unit};
@@ -11,6 +11,7 @@ use super::{num, to_fixed, tool_label};
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::*;
+use crate::modes::CutDir;
 use crate::opkind::{OpKind, Setting};
 use crate::role::ToolRole;
 
@@ -29,6 +30,88 @@ impl Job {
     pub(super) fn is_guard(&self) -> bool {
         !matches!(self.role, Role::PocketRing { gen, .. } if gen > 0)
     }
+
+    /// Whether the path is cut backwards, for an operation whose walls are (`rev`, [`reversed`]). The rings inside a pocket's
+    /// first go the other way round than its wall: the ring before them took the material on their outside, so all they cut is
+    /// on their inside. The ring of trochoidal loops goes that way too: the loops step on along the side away from the wall.
+    pub(super) fn rev(&self, rev: bool) -> bool {
+        rev != matches!(self.role, Role::PocketRing { gen, skin: false, .. } if gen > 0)
+    }
+}
+
+/// Whether a closed contour is cut backwards. Contours are kept with their area on the left (outlines counter-clockwise, holes
+/// clockwise); `inside`: the material the tool cuts, or in a full slot the wall that has to come out clean, is in that area. With
+/// the spindle turning clockwise (M3), climb milling has the material on the right of the tool, conventional milling on the left.
+/// This is the only place that says so: every strategy that goes round a contour asks it.
+pub(super) fn reversed(dir: CutDir, inside: bool) -> bool {
+    inside == (dir != CutDir::Conventional)
+}
+
+/// Whether `q` (mm) lies inside the closed outline `p`; `None` on the outline itself, within a hundredth of a millimetre.
+fn side_of(p: &Path, q: [f64; 2]) -> Option<bool> {
+    let at = |v: &clip::Pt| [v[0] as f64 / S - q[0], v[1] as f64 / S - q[1]];
+    let mut inside = false;
+    let mut a = at(p.last()?);
+    for v in p {
+        let b = at(v);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l2 = dx * dx + dy * dy;
+        let t = if l2 > 0.0 {
+            (-(a[0] * dx + a[1] * dy) / l2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if (a[0] + t * dx).hypot(a[1] + t * dy) < 0.01 {
+            return None;
+        }
+        inside ^= (a[1] > 0.0) != (b[1] > 0.0) && a[0] - a[1] * dx / dy > 0.0;
+        a = b;
+    }
+    Some(inside)
+}
+
+/// Closed outlines as they were drawn, turned round where that is needed to have the area on their left: every other one of those that
+/// lie in each other is a hole. A turned outline keeps its first point.
+fn area_on_the_left(closed: &[Path], cancel: &Cancel) -> Result<Vec<Path>, GenError> {
+    let sized: Vec<([i64; 4], f64)> = (closed.iter())
+        .map(|p| {
+            let ends = |a: usize| {
+                p.iter()
+                    .fold((i64::MAX, i64::MIN), |(l, h), q| (l.min(q[a]), h.max(q[a])))
+            };
+            let ((x0, x1), (y0, y1)) = (ends(0), ends(1));
+            ([x0, y0, x1, y1], clip::area(p).abs())
+        })
+        .collect();
+    let mut out = Vec::with_capacity(closed.len());
+    for (i, p) in closed.iter().enumerate() {
+        cancel.check()?;
+        let mut p = p.clone();
+        let (b, size) = sized[i];
+        // its points, then the middles of its edges: the first that is not on the other outline tells
+        let middle =
+            |(a, b): (&clip::Pt, &clip::Pt)| [0, 1].map(|k| (a[k] + b[k]) as f64 / 2.0 / S);
+        let first = &closed[i];
+        let points = first.iter().map(|q| q.map(|v| v as f64 / S));
+        let points = points.chain(first.iter().zip(first.iter().cycle().skip(1)).map(middle));
+        let holds = |j: &usize| {
+            let (o, larger) = sized[*j];
+            larger > size
+                && o[0] <= b[0]
+                && o[1] <= b[1]
+                && o[2] >= b[2]
+                && o[3] >= b[3]
+                && (points.clone())
+                    .find_map(|q| side_of(&closed[*j], q))
+                    .unwrap_or(false)
+        };
+        let hole = (0..closed.len()).filter(holds).count() % 2 == 1;
+        if p.len() > 2 && (clip::area(&p) < 0.0) != hole {
+            p[1..].reverse();
+        }
+        out.push(p);
+    }
+    Ok(out)
 }
 
 /// The most rings a pocket is cleared with, from the wall to its middle. An area that needs more is refused, never left half cut.
@@ -68,6 +151,7 @@ pub(super) struct OpCtx {
     pub(super) plunge: f64,
     pub(super) feed: f64,
     pub(super) ramp: bool,
+    /// Whether the walls are cut backwards ([`reversed`]); the rings that clear a pocket: [`Job::rev`].
     pub(super) rev: bool,
     /// Helical entry: the circle's diameter (% of the tool) and the steepest angle (degrees).
     pub(super) helix: Option<(f64, f64)>,
@@ -84,8 +168,8 @@ pub(super) struct OpCtx {
     pub(super) lead: f64,
     /// Feed in tight corners, as a fraction of the normal feed (0 = no slowing).
     pub(super) slow: f64,
-    /// Trochoidal clearing: loop radius and how far each loop moves on, mm.
-    pub(super) troch: Option<(f64, f64)>,
+    /// Trochoidal clearing: how the loops go.
+    pub(super) troch: Option<Loops>,
     /// Corner relief style (dogbone or T-bone) on wall cuts; `None` = round.
     pub(super) corners: Option<CornerRelief>,
     /// The kernel share of the job accuracy (mm) when the operation cuts native shapes (CV3c): a wall's offset joins and
@@ -110,7 +194,6 @@ impl OpCtx {
             tab_n: self.tab_n,
             lead: self.lead,
             troch: self.troch,
-            wall_right: !self.rev,
             corners: self.corners,
         }
     }
@@ -168,9 +251,9 @@ pub(super) fn mk_jobs_cancel(
     let r = rm * S;
     match c.kind {
         OpKind::Online => {
-            for p in closed {
+            for p in area_on_the_left(closed, cancel)? {
                 jb.push(Job {
-                    p: p.clone(),
+                    p,
                     closed: true,
                     role: Role::Line,
                     iv: None,
@@ -195,7 +278,7 @@ pub(super) fn mk_jobs_cancel(
             // trochoidal and adaptive: the ring along the wall is where the tool is buried in the full width of the slot, so that ring is cut as loops (moved in
             // by the loop radius so the loops just reach the wall); the rings inside it are plain, as they only take a light stepover. A plain ring
             // along the wall goes last, for the scallops the loops leave and the corners. A pocket too narrow for the loops is cut with plain rings.
-            if let Some((rl, _)) = c.troch {
+            if let Some(Loops { r: rl, .. }) = c.troch {
                 // the loops reach the wall, so their ring takes the kernel's joins and thinning too (two offsets in a row: in the worst
                 // case a little over the kernel share, within the job accuracy)
                 let first = kern.off_raw(&clip::thin(&cur, LEAN_TOL), -rl * S);
@@ -467,9 +550,9 @@ pub(super) fn start_points(shapes: &[super::input::Contour]) -> Vec<[f64; 2]> {
     shapes.iter().filter_map(|l| l.start_point()).collect()
 }
 
-/// Each closed profile ring nearest to a start point (within `reach` mm of it) begins at the point of its path nearest to that start, in the
-/// direction it is cut (`rev`: the path is cut backwards, so the start goes last). A ring keeps the start nearest to it.
-pub(super) fn apply_starts(jobs: &mut [Job], starts: &[[f64; 2]], reach: f64, rev: bool) {
+/// Each closed profile ring nearest to a start point (within `reach` mm of it) begins at the point of its path nearest to that start. A ring keeps
+/// the start nearest to it.
+pub(super) fn apply_starts(jobs: &mut [Job], starts: &[[f64; 2]], reach: f64) {
     if starts.is_empty() {
         return;
     }
@@ -494,13 +577,13 @@ pub(super) fn apply_starts(jobs: &mut [Job], starts: &[[f64; 2]], reach: f64, re
     for (job, b) in jobs.iter_mut().zip(best) {
         let Some((s, _)) = b else { continue };
         let (q, seg, _) = nearest_on_ring(&path_f(&job.p, false, true), s);
-        job.p = path_from(&job.p, seg, q, rev);
+        job.p = path_from(&job.p, seg, q);
     }
 }
 
 /// A closed path (no repeated last point) made to begin at `q`, a point on its edge `seg` (from point `seg` to the next): `q` is put in as
-/// a point unless it is one already. With `rev` the path is cut backwards from its last point, so `q` goes last instead.
-fn path_from(p: &Path, seg: usize, q: [f64; 2], rev: bool) -> Path {
+/// a point unless it is one already.
+fn path_from(p: &Path, seg: usize, q: [f64; 2]) -> Path {
     let n = p.len();
     let qi = [(q[0] * S).round() as i64, (q[1] * S).round() as i64];
     let near = |a: clip::Pt| (a[0] - qi[0]).abs() <= 1 && (a[1] - qi[1]).abs() <= 1;
@@ -516,9 +599,6 @@ fn path_from(p: &Path, seg: usize, q: [f64; 2], rev: bool) -> Path {
         for k in 1..=n {
             v.push(p[(a + k) % n]);
         }
-    }
-    if rev {
-        v.rotate_left(1);
     }
     v
 }
@@ -538,7 +618,7 @@ pub(super) fn cut(
     cleared: Option<f64>,
 ) {
     let s = c.dressups();
-    let mut pts = path_f(&job.p, c.rev, job.closed);
+    let mut pts = path_f(&job.p, job.rev(c.rev), job.closed);
     // tab intervals given before the cut (manual tabs, the finishing pass's) are measured from the path's first point
     let given = matches!(job.iv, Some(Some(_))).then(|| pts.clone());
     let slots = dressup::choose_cut(job.role, job.closed, pts.len(), zl.len(), b.link_ok, &s);
@@ -656,8 +736,8 @@ pub(super) fn cut(
             }
             // down round the first of the loops: a ramp round the ring would bury the tool in the full width of the slot
             DepthEntry::Ramp { .. } if matches!(job.role, Role::PocketRing { loops: true, .. }) => {
-                if let Some((rl, _)) = s.troch {
-                    d_entry::emit_loop_entry(b, &s, &pts, rl, pz, z);
+                if let Some(l) = s.troch {
+                    d_entry::emit_loop_entry(b, &s, &pts, l, pz, z);
                 }
                 dressup::emit_body(b, &s, job.role, &pts, z, &reliefs);
             }

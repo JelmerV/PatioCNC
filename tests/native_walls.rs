@@ -76,12 +76,15 @@ fn walls_with_a_lead_export_with_arcs() {
     for kind in [OpKind::Outside, OpKind::Inside] {
         for r in [25.0, 6.0] {
             for units in [Units::Metric, Units::Imperial] {
-                let d = job(kind, r, Some(3.0));
-                let o =
-                    generate(&d, units).unwrap_or_else(|e| panic!("{kind:?} r{r} {units:?}: {e}"));
-                assert!(arcs(&o.lines) > 0, "{kind:?} r{r} {units:?}: no arcs");
-                let bad = replay_problems(&d, &o, units);
-                assert!(bad.is_empty(), "{kind:?} r{r} {units:?}: {bad:?}");
+                for dir in ["climb", "conv"] {
+                    let mut d = job(kind, r, Some(3.0));
+                    d.ops[0].p.dir = dir.into();
+                    let what = format!("{kind:?} r{r} {units:?} {dir}");
+                    let o = generate(&d, units).unwrap_or_else(|e| panic!("{what}: {e}"));
+                    assert!(arcs(&o.lines) > 0, "{what}: no arcs");
+                    let bad = replay_problems(&d, &o, units);
+                    assert!(bad.is_empty(), "{what}: {bad:?}");
+                }
             }
         }
     }

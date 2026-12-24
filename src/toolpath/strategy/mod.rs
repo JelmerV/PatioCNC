@@ -1,7 +1,8 @@
 //! Per-operation strategies: each operation kind prepares position-free geometry and plans an `OpPath`.
+use super::dressup::Loops;
 use super::note::{Note, NoteCode, Unit};
 use super::oppath::{Cancel, GenError, OpPath};
-use super::plan::{finish_depths, OpCtx, PlanTool};
+use super::plan::{finish_depths, reversed, OpCtx, PlanTool};
 use super::{no_shapes_note, num, to_fixed, ShapeKind, TabMark, ToolGeo};
 use crate::clip::{self, Path};
 use crate::i18n::{tr_f, tr_nf};
@@ -510,6 +511,13 @@ pub(super) fn prepare_cut_to<'a>(
         Some(Clearing::Adaptive { stepover }) => (true, *stepover),
         _ => (false, so),
     };
+    let loops = |step: f64| {
+        Some(Loops {
+            r: dia * LOOP,
+            adv: dia * step / 100.0,
+            ccw: cut.dir != CutDir::Conventional,
+        })
+    };
     let ctx = OpCtx {
         tool: PlanTool {
             op: k,
@@ -524,8 +532,11 @@ pub(super) fn prepare_cut_to<'a>(
         plunge,
         feed,
         ramp: cut.ramp,
-        rev: (kind == OpKind::Inside || kind == OpKind::Pocket || kind == OpKind::VCarve)
-            != (cut.dir == CutDir::Conventional),
+        // on the line the part is taken to be inside the shape, as for a cut round its outside
+        rev: reversed(
+            cut.dir,
+            !matches!(kind, OpKind::Inside | OpKind::Pocket | OpKind::VCarve),
+        ),
         helix: wall.helix.as_ref().map(|h| (h.dia_pct, h.angle)),
         z0,
         sz,
@@ -537,12 +548,10 @@ pub(super) fn prepare_cut_to<'a>(
         lead,
         slow: wall.slow,
         troch: match clearing {
-            Some(Clearing::Trochoidal { step_pct }) => Some((dia * LOOP, dia * step_pct / 100.0)),
+            Some(Clearing::Trochoidal { step_pct }) => loops(*step_pct),
             // the slot along the wall is opened with loops, each a light stepover further on: with a larger one the cutter would be in the
             // wood over most of its front again
-            Some(Clearing::Adaptive { stepover }) => {
-                Some((dia * LOOP, dia * stepover.min(OPENING_STEP) / 100.0))
-            }
+            Some(Clearing::Adaptive { stepover }) => loops(stepover.min(OPENING_STEP)),
             _ => None,
         },
         corners: wall.corners.map(Into::into),

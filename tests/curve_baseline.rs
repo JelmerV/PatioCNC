@@ -669,14 +669,19 @@ fn trochoidal_pocket_keeps_off_a_native_island() {
             None,
         )
         .expect("a square");
-        let moves = pocket_moves(vec![square, l], |d| d.ops[0].p.troch = true);
-        let nearest = moves
-            .iter()
-            .flatten()
-            .map(|p| (p[0] - 50.0).hypot(p[1] - 50.0))
-            .fold(f64::INFINITY, f64::min);
-        let gouge = r + TOOL_R - nearest;
-        assert!(gouge <= 0.01, "island r {r}: gouge {gouge:.6} mm");
+        for dir in ["climb", "conv"] {
+            let moves = pocket_moves(vec![square.clone(), l.clone()], |d| {
+                d.ops[0].p.troch = true;
+                d.ops[0].p.dir = dir.into();
+            });
+            let nearest = moves
+                .iter()
+                .flatten()
+                .map(|p| (p[0] - 50.0).hypot(p[1] - 50.0))
+                .fold(f64::INFINITY, f64::min);
+            let gouge = r + TOOL_R - nearest;
+            assert!(gouge <= 0.01, "island r {r} {dir}: gouge {gouge:.6} mm");
+        }
     }
 }
 

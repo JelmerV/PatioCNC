@@ -254,7 +254,7 @@ fn narrow_note(
     ku: f64,
     un: &str,
 ) -> Option<Note> {
-    let (rl, _) = c.troch?;
+    let rl = c.troch?.r;
     // where the middle of the tool goes, and what of that the loops reach
     let all = clip::offset(region, -r * S, S * 0.01);
     let open = clip::offset(&all, -rl * S, S * 0.01);

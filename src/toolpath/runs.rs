@@ -117,7 +117,7 @@ pub(super) fn run_stages(
     let mut guards: Vec<Vec<Path>> = Vec::with_capacity(stages.len());
     for s in &mut stages {
         units.push(if pocket {
-            pockets(s, c.rev, cancel)?
+            pockets(s, cancel)?
         } else {
             (0..s.jobs.len())
                 .map(|i| Unit {
@@ -141,7 +141,7 @@ pub(super) fn run_stages(
         let at = u
             .jobs
             .first()
-            .map_or([0.0, 0.0], |&j| entry_pt(&stages[s].jobs[j], c.rev));
+            .map_or([0.0, 0.0], |&j| entry_pt(&stages[s].jobs[j]));
         let j = &stages[s].jobs[u.outline];
         if j.closed {
             Place::contour(&j.p, true, at)
@@ -169,7 +169,7 @@ pub(super) fn run_stages(
                 let u = &units[a.0][a.1];
                 u.jobs
                     .last()
-                    .map_or([0.0, 0.0], |&j| entry_pt(&stages[a.0].jobs[j], c.rev))
+                    .map_or([0.0, 0.0], |&j| entry_pt(&stages[a.0].jobs[j]))
             });
             let ps: Vec<Place> = here.iter().map(place).collect();
             steps.extend(visit_order(&ps, from, cancel)?.into_iter().map(|k| here[k]));
@@ -235,12 +235,12 @@ pub(super) fn run_stages(
 
 /// The pockets of a stage, each with its rings in the order they are cut. A pocket is what the tool can reach without lifting out:
 /// one outermost ring with everything inside it. A shape with a neck narrower than the tool makes two.
-fn pockets(s: &mut Stage, rev: bool, cancel: &Cancel) -> Result<Vec<Unit>, GenError> {
+fn pockets(s: &mut Stage, cancel: &Cancel) -> Result<Vec<Unit>, GenError> {
     let jobs = &mut s.jobs;
     if jobs.is_empty() {
         return Ok(vec![]);
     }
-    let starts: Vec<[f64; 2]> = jobs.iter().map(|j| entry_pt(j, rev)).collect();
+    let starts: Vec<[f64; 2]> = jobs.iter().map(entry_pt).collect();
     // outer outlines run counter-clockwise, those around islands clockwise
     let outer: Vec<(usize, Place, f64)> = (0..jobs.len())
         .filter(|&i| jobs[i].is_guard() && clip::area(&jobs[i].p) > 0.0)
@@ -300,7 +300,7 @@ fn pockets(s: &mut Stage, rev: bool, cancel: &Cancel) -> Result<Vec<Unit>, GenEr
             Ok(Unit {
                 outline: if ringed { home } else { g[0] },
                 jobs: if g.len() > 1 && g.len() <= 2000 {
-                    ring_order(jobs, &g, rev, cancel)?
+                    ring_order(jobs, &g, cancel)?
                 } else {
                     g
                 },
@@ -421,25 +421,16 @@ fn first_pt(p: &Path) -> [f64; 2] {
 }
 
 /// Where a job's cutting starts (mm): the first point of its path, or the last when the path is cut the other way round.
-fn entry_pt(j: &Job, rev: bool) -> [f64; 2] {
-    let q = if rev && j.closed {
-        j.p.last()
-    } else {
-        j.p.first()
-    };
-    q.map(|q| [q[0] as f64 / S, q[1] as f64 / S])
+fn entry_pt(j: &Job) -> [f64; 2] {
+    (j.p.first())
+        .map(|q| [q[0] as f64 / S, q[1] as f64 / S])
         .unwrap_or([0.0, 0.0])
 }
 
 /// The order in which one piece of a pocket's rings are cut: each ring right after the one next to it on the outside (its parent, the ring it
 /// starts beside), so the tool can step on to it at depth. A ring always comes after its parent, which is all the plunging into the
 /// parent's slot needs.
-fn ring_order(
-    jobs: &[Job],
-    all: &[usize],
-    rev: bool,
-    cancel: &Cancel,
-) -> Result<Vec<usize>, GenError> {
+fn ring_order(jobs: &[Job], all: &[usize], cancel: &Cancel) -> Result<Vec<usize>, GenError> {
     let gen_of = |i: usize| match jobs[i].role {
         Role::PocketRing { gen, .. } => gen,
         _ => 0,
@@ -450,7 +441,7 @@ fn ring_order(
     let group: Vec<usize> = all.iter().copied().filter(|&i| !is_skin(i)).collect();
     let group = &group[..];
     let n = group.len();
-    let starts: Vec<[f64; 2]> = group.iter().map(|&i| entry_pt(&jobs[i], rev)).collect();
+    let starts: Vec<[f64; 2]> = group.iter().map(|&i| entry_pt(&jobs[i])).collect();
     let paths: Vec<Vec<[f64; 2]>> = group
         .iter()
         .map(|&i| path_f(&jobs[i].p, false, true))

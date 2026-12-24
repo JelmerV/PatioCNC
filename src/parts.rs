@@ -21,6 +21,7 @@ use crate::shapes::{self, S};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod breaking;
+pub mod even_tabs;
 mod exact;
 mod features;
 mod live;
@@ -738,12 +739,18 @@ pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
 /// coordinates, the groups in it and their definitions, then the operations and layers (the project's own manual tabs kept). The copies of a live array made there become shapes and
 /// groups of the Part. What else the editor changed of the project is changed, but for the stock (`commands::parts::commit_session`). A Part left with no shape and no nested group goes with its instances. False when the instance is gone.
 pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) -> bool {
-    let Some(i) = instance(d, inst).cloned() else {
-        return false;
-    };
-    let Some(k) = d.parts.iter().position(|p| p.id == i.part) else {
-        return false;
-    };
+    write_back(d, inst, sub, true).is_some()
+}
+
+/// [`commit_session`], with whether the shapes are cut in the order they were, none when the instance is gone. Without `tabs` the tabs of what is outside the group are not looked after, for a drawing that shows none.
+pub(crate) fn write_back(
+    d: &mut ProjectData,
+    inst: ObjectId,
+    sub: &ProjectData,
+    tabs: bool,
+) -> Option<bool> {
+    let i = instance(d, inst)?.clone();
+    let k = d.parts.iter().position(|p| p.id == i.part)?;
     // what the session left as it was opened keeps its values in the Part: taken there and back, a turned shape could end up
     // 1/1000 mm away, and no longer be what a feature or a text makes of its source
     let opened = edit_session(d, inst).unwrap_or_else(|| sub.clone());
@@ -752,8 +759,13 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
         session::without_arrays(sub.to_mut());
     }
     let sub = sub.as_ref();
+    let switched = match tabs {
+        true => even_tabs::switched(d, &i, sub),
+        false => vec![],
+    };
     // groups made, changed or taken apart there give the shapes of the Part another order
-    let before = crate::cut_order::regrouped(&opened, sub).then(|| d.clone());
+    let before =
+        crate::cut_order::regrouped(&opened, sub, !d.cut_order.is_empty()).then(|| d.clone());
     session::carry_over(d, &opened, sub);
     let was: HashMap<ObjectId, (&LoopData, &LoopData)> = (opened.loops.iter())
         .zip(&d.parts[k].loops)
@@ -846,6 +858,10 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
         };
     }
     d.ops = ops;
+    for (op, tabs) in &switched {
+        let own = |id| id == i.part || sub.parts.iter().any(|p| p.id == id);
+        even_tabs::place(d, *op, tabs, own);
+    }
     d.oid = d.oid.max(sub.oid);
     d.layers = sub.layers.clone();
     d.active_layer = sub.active_layer;
@@ -856,10 +872,15 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
         nesting::remove_definition(d, i.part);
         crate::arrays::prune(d);
     }
-    if let Some(before) = before {
-        crate::cut_order::keep_edited(&before, d, i.part, &opened, sub);
-    }
-    true
+    Some(match before {
+        Some(before) => {
+            let kept = crate::cut_order::keep_edited(&before, d, i.part, &opened, sub);
+            // an order that changed in the editor was told of there
+            let same = crate::cut_order::same_order;
+            kept && (same(&before, d) || !same(&opened, sub))
+        }
+        None => true,
+    })
 }
 
 /// What the canvas shows around an open Part while instance `inst` is edited as `sub`: the rest of the drawing (the top-level
@@ -867,7 +888,7 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
 /// places itself is `sub`'s own shapes and groups, so it is left out.
 pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> Vec<LoopData> {
     let mut now = main.clone();
-    commit_session(&mut now, inst, sub);
+    let _ = write_back(&mut now, inst, sub, false);
     let shown = crate::expand::for_display(&now);
     // the opened instance and the groups made in the editor, which it shows itself
     let children = sub.parts.iter().flat_map(|p| &p.children);

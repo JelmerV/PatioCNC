@@ -164,9 +164,16 @@ pub fn commit_session(
     let label = tr_f("Edit group {name}", &[("name", &name)]);
     let opened = parts::edit_session(doc.data(), instance);
     let before: Vec<ObjectId> = doc.data().parts.iter().map(|p| p.id).collect();
-    let mut stock = None;
+    let at = parts::instance(doc.data(), instance);
+    let moved: HashSet<ObjectId> = (at.into_iter())
+        .flat_map(|i| parts::even_tabs::switched(doc.data(), i, sub))
+        .flat_map(|(_, tabs)| tabs.moved.clone())
+        .collect();
+    let (mut stock, mut kept) = (None, true);
     let out = run(doc, Some(&label), |d| {
-        let done = parts::commit_session(d, instance, sub);
+        let written = parts::write_back(d, instance, sub, true);
+        let done = written.is_some();
+        kept = written.unwrap_or(true);
         if done && opened.as_ref().is_some_and(|o| o.stock != sub.stock) {
             stock = super::project::stock_following(d, sub.stock.clone());
         }
@@ -175,8 +182,19 @@ pub fn commit_session(
     if let Some(note) = stock {
         doc.add_note(note);
     }
+    if !kept {
+        doc.add_note(crate::cut_order::changed());
+    }
     if out.value && !sub.arrays.is_empty() {
         doc.add_note(tr("A group cannot hold a live array: its copies are shapes and groups of their own now.").into());
+    }
+    let moved: Vec<&str> = (doc.data().parts.iter())
+        .filter(|p| out.value && moved.contains(&p.id))
+        .map(|p| p.name.as_str())
+        .collect();
+    if !moved.is_empty() {
+        let note = tr_f("{names}: the tabs are placed by hand now and are the same on every linked copy, so on a copy that is turned or mirrored they can be in other places than before.", &[("names", &moved.join(", "))]);
+        doc.add_note(note);
     }
     let known = |id| (opened.iter().chain([sub])).any(|d| d.parts.iter().any(|p| p.id == id));
     let was: HashSet<ObjectId> = before.into_iter().collect();

@@ -18,9 +18,11 @@ mod features;
 mod imports;
 mod kept;
 mod mark;
+mod order;
 mod random;
 mod refusals;
 mod structure;
+mod tabs;
 
 pub(super) fn document(data: ProjectData) -> Document {
     let blank = shapes::blank_project();

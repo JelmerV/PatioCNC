@@ -150,10 +150,12 @@ fn sequence(d: &ProjectData) -> Vec<(ObjectId, Path)> {
         .collect()
 }
 
-/// Whether the group editor's drawing `sub`, opened as `opened`, has groups and other shapes in them, or another order.
-pub(crate) fn regrouped(opened: &ProjectData, sub: &ProjectData) -> bool {
+/// Whether the group editor's drawing `sub`, opened as `opened`, has groups and other shapes in them, or another order. Without groups
+/// that counts when the project has a key (`keyed`): it can name shapes that have other ids now, as those of a group made there and
+/// broken up again do.
+pub(crate) fn regrouped(opened: &ProjectData, sub: &ProjectData, keyed: bool) -> bool {
     let grouped = !(opened.instances.is_empty() && sub.instances.is_empty());
-    grouped && sequence(opened) != sequence(sub)
+    (grouped || keyed) && sequence(opened) != sequence(sub)
 }
 
 /// Finds the shapes that got another id in the editor, as those of a group that was unlinked do: one of `now` in `sub` that has no
@@ -176,18 +178,22 @@ fn same_outlines(
             left.entry(*points).or_default().push(k);
         }
     }
-    for (s, from) in now.iter().zip(from).filter(|(_, f)| f.is_none()) {
-        let Some((points, b)) = new.get(s) else {
-            continue;
-        };
-        let same = |k: &usize| {
-            let other = old.get(&was[*k]).map(|(_, o)| o);
-            other.is_some_and(|o| o.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.002))
-        };
-        let Some(left) = left.get_mut(points) else {
-            continue;
-        };
-        *from = left.iter().position(same).map(|n| left.remove(n));
+    // of shapes on top of each other the one with the same id
+    for by_id in [true, false] {
+        for (s, from) in now.iter().zip(from.iter_mut()) {
+            let (None, Some((points, b))) = (&from, new.get(s)) else {
+                continue;
+            };
+            let same = |k: &usize| {
+                let other = old.get(&was[*k]).map(|(_, o)| o);
+                (!by_id || was[*k].0 == s.0)
+                    && other.is_some_and(|o| o.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.002))
+            };
+            let Some(left) = left.get_mut(points) else {
+                continue;
+            };
+            *from = left.iter().position(same).map(|n| left.remove(n));
+        }
     }
 }
 
@@ -213,15 +219,18 @@ fn matched(
     let (was_once, now_once) = (once(&was), once(&now));
     let at: HashMap<&(ObjectId, Path), usize> =
         was.iter().enumerate().map(|(k, s)| (s, k)).collect();
-    let mut from: Vec<Option<usize>> = (now.iter())
-        .map(|s| {
-            let one = |n: &HashMap<ObjectId, (usize, usize)>| {
-                n.get(&s.0).filter(|(n, _)| *n == 1).map(|(_, k)| *k)
-            };
-            (at.get(s).copied()).or_else(|| one(&now_once).and_then(|_| one(&was_once)))
-        })
-        .collect();
+    // one that is where it was goes before one that has its id: a copy made there can be left with the ids, when the group it was made
+    // from is unlinked and gets others
+    let mut from: Vec<Option<usize>> = now.iter().map(|s| at.get(s).copied()).collect();
     same_outlines(opened, &was, sub, &now, &mut from);
+    let mut taken: HashSet<usize> = from.iter().flatten().copied().collect();
+    for (s, from) in now.iter().zip(&mut from).filter(|(_, f)| f.is_none()) {
+        let one = |n: &HashMap<ObjectId, (usize, usize)>| {
+            n.get(&s.0).filter(|(n, _)| *n == 1).map(|(_, k)| *k)
+        };
+        let known = one(&now_once).and_then(|_| one(&was_once));
+        *from = known.filter(|k| taken.insert(*k));
+    }
     (was, now, from)
 }
 
@@ -250,16 +259,18 @@ fn outlines(d: &ProjectData) -> HashMap<(ObjectId, Path), (usize, [f64; 4])> {
 /// cutting order they had. Each placement of the definition is cut in the order of the editor, in the places its shapes had. What is
 /// new in it follows the shape before it there. A name in the key means the oldest place that has it, so a group that came out of a
 /// linked copy may have to be older than its twin in another one: the two change ids then. When both would need their own places in
-/// between, the new one becomes a group of its own, with new ids: nothing else can say the order.
+/// between, the new one becomes a group of its own, with new ids: nothing else can say the order. False when that does not help either:
+/// the person is told then ([`super::changed`]).
+#[must_use]
 pub(crate) fn keep_edited(
     before: &ProjectData,
     after: &mut ProjectData,
     part: ObjectId,
     opened: &ProjectData,
     sub: &ProjectData,
-) {
+) -> bool {
     if keep_edited_as(before, after, part, opened, sub, &[]) {
-        return;
+        return true;
     }
     let made = placements(opened);
     let there = placements(after);
@@ -278,16 +289,36 @@ pub(crate) fn keep_edited(
         }
         if keep_edited_as(before, &mut other, part, opened, &sub, swap) {
             *after = other;
-            return;
+            return true;
         }
     }
     let (mut other, mut sub) = (after.clone(), sub.clone());
     for (id, _) in twins {
         unlink(&mut other, &mut sub, id);
     }
-    if keep_edited_as(before, &mut other, part, opened, &sub, &[]) {
+    let kept = keep_edited_as(before, &mut other, part, opened, &sub, &[]);
+    if kept {
         *after = other;
     }
+    kept
+}
+
+/// Whether the outlines that `before` and `after` both cut are cut in the same order. Shapes have other ids after some edits, but the
+/// ones that stay are where they were.
+pub(crate) fn same_order(before: &ProjectData, after: &ProjectData) -> bool {
+    let (a, b) = (
+        crate::expand::cutting(before),
+        crate::expand::cutting(after),
+    );
+    let common = |of: &ProjectData, other: &ProjectData| -> Vec<Vec<i64>> {
+        let there: HashSet<&[i64]> = other.loops.iter().map(|l| l.pts.as_slice()).collect();
+        let of = of.loops.iter().map(|l| &l.pts);
+        let mut seen = HashSet::new();
+        // of shapes on top of each other the first counts
+        let first = of.filter(|p| there.contains(p.as_slice()) && seen.insert(p.as_slice()));
+        first.cloned().collect()
+    };
+    common(&a, &b) == common(&b, &a)
 }
 
 /// Gives the placed group `id` of the project `d`, which is in the editor's drawing `sub` too, a definition of its own in both.

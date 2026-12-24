@@ -28,6 +28,7 @@ pub(super) fn place_children(
     s.opened = Some(Box::new(OpenedGroup {
         at: inst.clone(),
         outside: outside(d, p.id, &held),
+        tabs: Default::default(),
     }));
     if !d.cut_order.is_empty() && !s.instances.is_empty() {
         // the list of shapes stays the Part's own

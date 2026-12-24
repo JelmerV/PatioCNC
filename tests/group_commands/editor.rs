@@ -249,9 +249,15 @@ fn regroup(rng: &mut Rng, doc: &mut Document) -> bool {
     r.is_ok()
 }
 
+/// What the notes said: how many copies had to become groups of their own, and how often the order could not stay.
+#[derive(Default)]
+struct Told {
+    own: usize,
+    order: usize,
+}
+
 /// A copy that had to become a group of its own for the order is named in the note, and is not linked. True when there is one.
-fn told_of_own_group(doc: &mut Document) -> bool {
-    let note = doc.take_follow_note().unwrap_or_default();
+fn told_of_own_group(doc: &Document, note: &str) -> bool {
     let d = doc.data();
     let counts = patiocnc_core::nesting::placed_counts(d, |_| true);
     let told = note.lines().find(|l| l.contains("no longer linked"));
@@ -265,25 +271,31 @@ fn told_of_own_group(doc: &mut Document) -> bool {
     true
 }
 
-fn level(rng: &mut Rng, doc: &mut Document, deep: usize, changed: &mut usize, own: &mut usize) {
+fn level(rng: &mut Rng, doc: &mut Document, deep: usize, changed: &mut usize, told: &mut Told) {
     let tops: Vec<ObjectId> = doc.data().instances.iter().map(|i| i.id).collect();
     if deep > 0 && !tops.is_empty() {
         let at = tops[rng.below(tops.len())];
         let mut session = open(doc, at);
-        level(rng, &mut session, deep - 1, changed, own);
+        level(rng, &mut session, deep - 1, changed, told);
         close(doc, at, &session);
-        *own += usize::from(told_of_own_group(doc));
+        let note = doc.take_follow_note().unwrap_or_default();
+        told.own += usize::from(told_of_own_group(doc, &note));
+        told.order += usize::from(note.contains("cut in another order now"));
     }
     for _ in 0..2 {
         *changed += usize::from(regroup(rng, doc));
     }
 }
 
-/// Only the groups change, at every depth of the editor, so the program does not.
+/// Only the groups change, at every depth of the editor, so the program does not, or the note says so. `EDITOR_SEEDS` sets how many
+/// drawings, `EDITOR_FROM` the first.
 #[test]
 fn what_only_regroups_in_the_editor_keeps_the_program() {
-    let (mut changed, mut own) = (0, 0);
-    for seed in (0..60).chain([175, 425]) {
+    let set = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
+    let from = set("EDITOR_FROM").unwrap_or(0);
+    let some = from..from + set("EDITOR_SEEDS").unwrap_or(60);
+    let (mut changed, mut told) = (0, Told::default());
+    for seed in some.chain([175, 425, 1588]) {
         let mut rng = Rng(seed + 1);
         let kinds: Vec<OpKind> = shape_kinds()
             .filter(|k| !matches!(k, OpKind::Inlay | OpKind::Plug))
@@ -297,9 +309,29 @@ fn what_only_regroups_in_the_editor_keeps_the_program() {
                 let _ = groups::duplicate_linked(&mut doc, &Selection::from([i]), [7.0, 160.0]);
             }
         }
+        if seed % 5 == 4 {
+            // a live array: its copies are cut after the shapes before it and before those after it
+            let d = doc.data();
+            let all = d.instances.iter().map(|i| i.id);
+            let all: Vec<_> = all.chain(d.loops.iter().map(|l| l.id)).collect();
+            let g = GridArray {
+                cols: 1,
+                rows: 2,
+                sy: 400.0,
+                ..GridArray::default()
+            };
+            let one = Selection::from([all[rng.below(all.len())]]);
+            patiocnc_core::commands::arrays::create_for(&mut doc, &one, g, false).unwrap();
+        }
+        doc.take_follow_note();
         for turn in 0..4 {
             let before = doc.data().clone();
-            level(&mut rng, &mut doc, 3, &mut changed, &mut own);
+            let was = told.order;
+            level(&mut rng, &mut doc, 3, &mut changed, &mut told);
+            if told.order > was {
+                println!("told: seed {seed} turn {turn}");
+                continue;
+            }
             assert!(
                 sequence(&before) == sequence(doc.data()),
                 "seed {seed} turn {turn}: the order"
@@ -311,5 +343,10 @@ fn what_only_regroups_in_the_editor_keeps_the_program() {
             load_project(&save_project(doc.file()).unwrap()).unwrap();
         }
     }
-    assert!(changed > 200 && own > 0, "{changed} {own}");
+    println!(
+        "{changed} changes, {} groups of their own, {} other orders",
+        told.own, told.order
+    );
+    assert!(changed > 200 && told.own > 0, "{changed} {}", told.own);
+    assert!(told.order > 0, "a drawing where no key can give the order");
 }

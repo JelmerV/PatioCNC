@@ -122,6 +122,8 @@ pub struct OpenedGroup {
     pub at: PartInstance,
     /// The definitions that the project also places outside the opened group. They have linked copies, though the drawing shows none.
     pub outside: std::collections::BTreeSet<ObjectId>,
+    /// For tabs outside it
+    pub tabs: crate::parts::even_tabs::Memo,
 }
 
 /// How a grid of copies is laid out (Array and copy → Grid, like LightBurn's Grid Array). Kept in the project as a live array

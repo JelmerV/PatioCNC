@@ -25,6 +25,41 @@ pub fn cut_thickness(o: &Operation, main: &crate::model::Stock) -> f64 {
     }
 }
 
+/// Whether two stocks have their Z0 in the same place: both on the top, or as high above the bottom.
+fn same_z_zero(a: (&str, f64), b: (&str, f64)) -> bool {
+    use crate::modes::ZZero;
+    match (ZZero::of(a.0), ZZero::of(b.0)) {
+        (ZZero::Height, ZZero::Height) => (a.1 - b.1).abs() < 1e-9,
+        (x, y) => x == y,
+    }
+}
+
+/// The operations whose plug is cut from a piece with its Z0 in another place than the main stock's: two files of one job that the
+/// person has to zero differently (`checks` warns about it).
+pub(crate) fn other_z_zero(d: &ProjectData) -> impl Iterator<Item = usize> + '_ {
+    let main = &d.stock;
+    d.ops.iter().enumerate().filter_map(move |(k, o)| {
+        let pc = o.p.piece.as_ref().filter(|_| is_piece_op(o))?;
+        let pc = pc.effective(main);
+        (!same_z_zero((&pc.zm, pc.zh), (&main.zm, main.zh))).then_some(k)
+    })
+}
+
+/// After the main stock changed from `old`: the plug pieces that had their Z0 where the main stock had it follow it, so the files of
+/// a job are zeroed the same way. A piece that was given another Z zero keeps it.
+pub(crate) fn follow_z_zero(d: &mut ProjectData, old: &crate::model::Stock) {
+    let (zm, zh) = (d.stock.zm.clone(), d.stock.zh);
+    if (zm.as_str(), zh) == (old.zm.as_str(), old.zh) {
+        return;
+    }
+    for pc in d.ops.iter_mut().filter_map(|o| o.p.piece.as_mut()) {
+        if pc.same || same_z_zero((&pc.zm, pc.zh), (&old.zm, old.zh)) {
+            pc.zm.clone_from(&zm);
+            pc.zh = zh;
+        }
+    }
+}
+
 /// One separate piece, as a project of its own.
 #[derive(Debug, Clone)]
 pub struct PieceJob {
@@ -285,6 +320,80 @@ mod tests {
         };
         crate::shapes::put_plug_on_piece(d, d.ops[0].id, plug_id, Some(piece));
         f.data
+    }
+
+    /// The Z zero of the main stock and of the plug's piece.
+    fn z_zeros(d: &ProjectData) -> [(String, f64); 2] {
+        let pc = d.ops[1].p.piece.as_ref().unwrap();
+        [(d.stock.zm.clone(), d.stock.zh), (pc.zm.clone(), pc.zh)]
+    }
+
+    fn mismatches(d: &ProjectData) -> Vec<Option<usize>> {
+        let parts = generate_parts(d, Units::Metric).unwrap();
+        let main = split(d).0;
+        let of = |d: &ProjectData, out: &Output| crate::checks::run(d, out);
+        let mut found = of(&main, &parts[0].out);
+        let own = of(&parts[1].piece.as_ref().unwrap().data, &parts[1].out);
+        assert!(own
+            .iter()
+            .all(|f| f.kind != crate::checks::Kind::ZeroMismatch));
+        found.retain(|f| f.kind == crate::checks::Kind::ZeroMismatch);
+        found.iter().map(|f| f.op).collect()
+    }
+
+    /// Zeroed on the bed, a plug file that counts from the piece's top would cut the whole piece's thickness into the bed.
+    #[test]
+    fn a_piece_follows_the_z_zero_of_the_job_and_one_that_differs_is_warned_about() {
+        use crate::commands::panel::{apply, Intent};
+        use crate::document::Document;
+        use crate::history::Scope;
+        let mut f = blank_project();
+        f.data = inlay_with_piece();
+        assert_eq!(mismatches(&f.data), []);
+        let mut doc = Document::new(f, String::new());
+        let before = doc.data().clone();
+        let mut stock = before.stock.clone();
+        (stock.zm, stock.zh) = ("h".into(), 0.0);
+        apply(&mut doc, &Intent::Stock(stock)).unwrap();
+        doc.end_continuous();
+        let bed = ("h".to_string(), 0.0);
+        assert_eq!(z_zeros(doc.data()), [bed.clone(), bed.clone()]);
+        assert_eq!(mismatches(doc.data()), []);
+        let plug = &generate_parts(doc.data(), Units::Metric).unwrap()[1].out;
+        assert!(plug
+            .lines
+            .iter()
+            .any(|l| l.contains("of the piece, Z0 = stock bottom")));
+        // one step
+        assert!(doc.undo(Scope::All).is_some_and(|c| c.any()));
+        assert_eq!(*doc.data(), before);
+
+        // a piece that was given another zero keeps it, as does one in a file made that way, and the job says so
+        let mut d = before;
+        (d.stock.zm, d.stock.zh) = bed.clone();
+        assert_eq!(mismatches(&d), [Some(1)]);
+        let mut f = blank_project();
+        f.data = d.clone();
+        let opened = crate::load_project(&crate::save_project(&f).unwrap()).unwrap();
+        assert_eq!(
+            z_zeros(&opened.data),
+            z_zeros(&d),
+            "opening changes nothing"
+        );
+        let mut doc = Document::new(opened, String::new());
+        let mut stock = d.stock.clone();
+        stock.zh = 2.0;
+        apply(&mut doc, &Intent::Stock(stock)).unwrap();
+        assert_eq!(
+            z_zeros(doc.data()),
+            [("h".into(), 2.0), ("top".into(), 0.0)]
+        );
+        // one in the main stock's place has the main stock's zero
+        d.ops[1].p.piece.as_mut().unwrap().same = true;
+        assert_eq!(mismatches(&d), []);
+        // a new piece starts with it
+        let new = default_piece(&d.stock);
+        assert_eq!((new.zm, new.zh), bed);
     }
 
     #[test]

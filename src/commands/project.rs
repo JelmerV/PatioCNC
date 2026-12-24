@@ -105,7 +105,7 @@ pub fn add_inlay(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, Edi
 }
 
 /// The stock becomes `stock` on `d`, and the generated shapes that read it follow (`crate::generators`: finger joints cut
-/// again for a new thickness), in the same working copy, so one undo puts the stock and the shapes back together. Returns a
+/// again for a new thickness; the plug pieces keep their Z zero with the main one), in the same working copy, so one undo puts the stock and the shapes back together. Returns a
 /// note when a set does not fit the new stock (it keeps its shapes). When the generators refuse the change as a whole, the
 /// stock stays as it was and the note says why: nothing changes. Only the thickness is followed: no registered generator
 /// reads the stock's size, and the stock card sets a new size directly (`panel::Intent::changes`); a generator that reads
@@ -129,7 +129,10 @@ pub(super) fn stock_following(
         &never,
         Limits::default(),
     ) {
-        Ok(done) => done.note(),
+        Ok(done) => {
+            crate::pieces::follow_z_zero(d, &old);
+            done.note()
+        }
         Err(e) => {
             d.stock = old;
             Some(e.to_string())

@@ -8,6 +8,7 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **Z0 is on the bed in a new project**, not on the top of the stock, also in the sample projects and the gallery. If you set Z0 on
   the stock by mistake, the tool now stays in the air instead of cutting into the bed. Depths count from the thickness in Job setup,
   so measure the stock. *Z zero* in Job setup changes it back. Projects you open keep their own Z zero.
+  An inlay plug's own piece follows when you change *Z zero*, and a warning tells you when the files of a job have different ones.
   The label over the 3D preview now also counts Z from the work zero, as the G-code does.
 - **Click a toolpath to select its operation** in the Operations step, as a click on its row in the list does.
 - **Windows can be moved by their header again**, such as *Offset* and *Tile Fill*.

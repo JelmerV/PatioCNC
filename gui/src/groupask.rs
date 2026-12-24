@@ -57,7 +57,11 @@ pub fn window(
         .movable(false)
         .resizable(false)
         .pivot(egui::Align2::CENTER_CENTER)
-        .current_pos(ctx.content_rect().center())
+        .current_pos(crate::csd::spot(
+            ctx,
+            "Group across layers",
+            ctx.content_rect().center(),
+        ))
         .show(ctx, crate::csd::trapped(|ui| {
             ui.set_width(crate::csd::dialog_w(400.0));
             if crate::csd::dialog_header(ui, tr("Group across layers"), true) { cancel = true; }

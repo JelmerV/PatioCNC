@@ -1,6 +1,8 @@
 //! Dialog audit: every dialog is drawn for real (in millimetres and in inches, on a roomy and on the smallest window) and checked for
 //! the faults that keep coming back: a close button that is not at the right edge of its window, a window that leaves the screen or goes under the program's header,
 //! text that runs out of its window or is cut by it, and texts drawn over each other.
+mod moving;
+
 use crate::app::{App, ToolWin};
 use crate::update::{Release, Status};
 use eframe::egui::{self, Pos2, Rect};

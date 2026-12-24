@@ -26,6 +26,7 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **A slow or missing network folder no longer freezes the window.** Exporting, saving and opening projects, importing, and exporting
   or importing machines, tool libraries and the app setup now go on beside the window, which says what it waits for. You can keep
   working meanwhile: what you change after *Save* counts as unsaved. Closing the window waits for a file that is still being written.
+- **V-carving is calculated faster** when the design has several separate shapes, such as the letters of a text, and for imported curves.
 - **Windows installer:** PatioCNC now shows its own icon in the Start menu and on the taskbar. If you pinned it before, unpin it and
   pin it again.
 

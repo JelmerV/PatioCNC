@@ -63,6 +63,7 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 | Date | Decision |
 |---|---|
 | 23 December 2026 | **AD1–AD8 approved as recommended** in the table above, with the instruction to start AC0 and AC1a. AD5 replaces the answer of 20 December 2026 on node types. AD7's text and trace change still waits for AC0's figures, which go back to the maintainer before AC5 is claimed; AD2's question of converting at load stays open until AC6's report. |
+| 24 December 2026 | **AD7: text becomes curves** (AC5), on the condition that the V-carve speed-up of [text V-carve after sparse reading](#text-v-carve-after-sparse-reading) is in `main` first. The latency rule for text is that curves take no longer than text did on `main` 2679e13, on the 4-core host. AC5 itself still waits for its prerequisites, #277 among them. |
 | 23 December 2026 | **The project format may be raised.** No real projects exist yet, so a newer format that older versions refuse is no obstacle. Format 5 holds the keys of this plan ([contract 2](#2-file-format-5)). |
 
 ## Contracts
@@ -160,7 +161,7 @@ All in Design, through `ACTIONS`, the Edit points session and the Path tool's en
 | AC3d | Combine keeps curves | AD6, AC1a, AC3c (shares the recovery) | L |
 | AC4a | Edit points: types, bending, refit, delete segment, break, join, several shapes | AC1b, AC2a | L, may split |
 | AC4b | Path tool: step back, continue, tangent arc | AC4a | S |
-| AC5 | Text outlines, bitmap traces and generators make curve shapes | AD7 with AC0's figures, AC2a, #297 | M |
+| AC5 | Text outlines, bitmap traces and generators make curve shapes | AD7 (answered), the V-carve speed-up, AC2a, #297 | M |
 | AC6 | Closeout: CAM note, documentation, the report on converting at load | all | S |
 
 AC3a–AC3d and AC4a can run side by side once AC2a has merged. AC1b through AC2a reach `main` together with at least one of AC4a's increments, so that a stored node type can also be set.
@@ -206,11 +207,22 @@ What they say:
 - **Accuracy improves everywhere.** A polyline is cut within about 0.02 mm of the drawing (0.01 mm for straight-sided shapes, from the chords of the corner arcs); a curve shape within 0.008 mm, and a lifted polyline within 0.011 mm. A lifted polyline needs no arc recognition to be cut well.
 - **Programs get longer, in the ramp.** A curve shape's ramp into the cut follows its corner arcs in chords at the job accuracy: the rectangle's program is 202 lines against 106 (118 against 70 with arcs on), and the final lap is the same four lines and four arcs either way. A lifted rounded rectangle or ellipse is two to three times as long as today's; drawn as a curve it is 1.4 to 2 times. Arcs in the ramp (helical moves) would remove most of it: a CAM follow-up, not part of this plan.
 - **Curve pockets are faster to generate**, by about three quarters; profiles cost under a millisecond more.
-- **AD7, text:** outlines taken from the font as curves V-carve 22–37 % slower cold on this fixture (five of six measurements 35–37 %), against the approved 5 % per fixture. Text lifted from today's points stays within it (−10 to +5 %) with the same wall accuracy (0.0104 against 0.0105 mm). The repository's own V-carve fixture (the Oval sign) is set in a single-line font, which has no outlines to convert, so this harness makes its own. **AC5 does not claim the text change until the maintainer has answered:** accept the cost, keep text as lifted points until the native V-carve is faster, or leave text out of AC5.
+- **AD7, text:** outlines taken from the font as curves V-carve 22–37 % slower cold on this fixture (five of six measurements 35–37 %), against the approved 5 % per fixture. Text lifted from today's points stays within it (−10 to +5 %) with the same wall accuracy (0.0104 against 0.0105 mm). The repository's own V-carve fixture (the Oval sign) is set in a single-line font, which has no outlines to convert, so this harness makes its own. Answered on 24 December 2026: text becomes curves, after the speed-up [below](#text-v-carve-after-sparse-reading).
 
 ### Text V-carve after sparse reading
 
-Outlines are read with fewer points (`Contour::lower_sparse` at 0.0007 mm) and the medial axes of separate letters are built side by side. Measured on 24 December 2026 with the same `latency` test, `main` 2679e13 against this change, two rounds each on a 4-core host (release without LTO), mm and inch together:
+How it works:
+
+- **Fewer points.** `Contour::lower_sparse` makes each chord of a cubic as long as the tolerance allows, where `lower` halves the curve until every half fits. `vcarve/native.rs` reads V-carve and inlay regions with it at `READ_MM` 0.0007 mm (was 0.0005).
+- **Side by side.** `medial::graphs` builds the medial axis of each separate component (a letter with its holes) in parallel and keeps the region's order, so the program does not depend on the number of cores. Letters that touch are one component.
+
+Tried and left out:
+
+- **Computing a letter once and copying it.** It saved up to about 20 % more on a line with many repeated letters. A copy is rounded to the grid twice, so its margin grows, and the ring was then left 0.0101 mm from its wall in inch, over the approved 0.0095 mm; the 150° bit gouged 0.00102 mm against 0.001 mm.
+- **Reading at 0.001 mm.** Faster, but the ring in inch was 0.0107 mm from its wall.
+- **The 32-bit Voronoi builder.** No faster.
+
+Measured on 24 December 2026 with the same `latency` test, `main` 2679e13 against this change, two rounds each on a 4-core host (release without LTO), mm and inch together:
 
 | Text, as curves from the font | Today's points, `main` ms | Curves, `main` ms | Today's points, now ms | Curves, now ms |
 |---|---|---|---|---|
@@ -219,7 +231,7 @@ Outlines are read with fewer points (`Contour::lower_sparse` at 0.0007 mm) and t
 | A line of 23 characters, 8 mm | 113–129 | 218–254 | 60–64 | 65–73 |
 
 - Curves now take less time than today's points do on `main`, on every fixture. Against points that gain from the side-by-side work too, large text is 15–30 % faster and small text up to 38 % slower (about 4 ms). On one core small text is slower than on `main`: 27–33 ms against 17.
-- AC0's one text fixture hid the worst case: on `main`, small text and longer lines are 91–119 % slower as curves, not 22–37 %.
+- AC0's one text fixture hid the worst case: small text and longer lines were 91–119 % slower.
 - The accuracy limits of `tests/curve_vcarve.rs` and of this harness hold unchanged, and no golden file changes.
 
 ## Rollback risks
@@ -227,7 +239,7 @@ Outlines are read with fewer points (`Contour::lower_sparse` at 0.0007 mm) and t
 - **Format 5 written by an intermediate build.** A file with `n` or `pr` cannot be opened by an earlier build. Accepted (recorded decision); each increment that adds a key lands with its reader and validation in the same PR.
 - **A recovered curve that is wrong but plausible.** Contract 4's check against the kernel ring is the guard; a failed check falls back, it never ships a guess. Each of AC3c and AC3d adds an oracle row with an analytic answer (a slot's offset, two circles' union).
 - **Programs change for new drawings.** A natively drawn rectangle is cut at the job accuracy, not with the polyline tolerances. AC0 states the difference before AD1 takes effect; goldens are unaffected because fixtures and the sample keep the legacy constructors.
-- **Text V-carve gets slower.** AD7 is gated on [AC0's figures](#ac0-figures), which miss the latency rule for outlines taken from the font; AC5 can ship without text.
+- **Text V-carve gets slower.** [Sparse reading](#text-v-carve-after-sparse-reading) removes this on several cores; on one core small text stays slower. If a font shows worse, AC5 can ship without text.
 - **Refit on delete surprises.** The refit is one undo step and the session shows the new curve before commit; the old behaviour (keep the outer handles) stays reachable as "Delete without refit".
 
 ## Work contracts
@@ -349,7 +361,7 @@ Verify:      shared contract if core changes; otherwise leaf plus screenshots
 ```text
 Scope:       Text outlines keep the font's lines and curves (quadratics raised to cubics, exactly); a bitmap trace keeps the cubics it fits; Box, Finger joint and Fit joints output curve shapes (lines, and arcs for dogbones). Single-line text stays lines. Regeneration and the generator records are unchanged.
 Owns:        src/text.rs (or its modules after #297), src/bitmap/fit.rs, src/generators/text.rs, src/generators/boxes.rs, src/generators/fingers.rs, src/tools/fingers.rs, src/tools/boxes.rs. Overlap with open PRs: #297 (resolved by waiting for it).
-Depends on:  AD7 approved on AC0's figures, AC2a, AC3b (dogbone arcs).
+Depends on:  AD7 (answered 24 December 2026: text becomes curves), the V-carve speed-up on main, AC2a, AC3b (dogbone arcs).
 Plan:        docs/plans/all-curves.md#decisions-for-the-maintainer
 Acceptance:  A glyph's contour equals the font's outline exactly; "To outlines" gives editable curve shapes with far fewer nodes than points today (stated in the PR); text V-carve rows of tests/curve_vcarve.rs within their thresholds; latency within the rule AD7 records; generator fixtures that are regenerated on purpose have every changed golden explained. Golden drift: explained in commit, only for regenerated generator and text fixtures.
 Verify:      integration

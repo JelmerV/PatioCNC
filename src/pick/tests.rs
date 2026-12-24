@@ -280,3 +280,16 @@ fn stepping_goes_on_when_something_comes_into_or_out_of_reach() {
     assert_eq!(step(12.0, Some(c.clone())).0, ids[2]);
     assert!(next_in_stack(&d, [50.0, 25.0], 1.0, false, Some(c)).is_none());
 }
+
+/// Two lines on each other: a step farther along them than the reach is a step at another place, though the same lines are there.
+#[test]
+fn stepping_starts_anew_at_another_place() {
+    let line = |x: f64| new_poly(&[[x, 0.0], [x, 50.0]], false, None).unwrap();
+    let (d, ids) = project(vec![line(10.0), line(10.4)]);
+    let (hit, c) = next_in_stack(&d, [10.0, 25.0], 1.0, false, None).unwrap();
+    assert_eq!(hit.shape, ids[0]);
+    let step = |y: f64| next_in_stack(&d, [10.0, y], 1.0, false, Some(c.clone())).unwrap();
+    assert_eq!(step(25.9).0.shape, ids[1]);
+    let (hit, c) = step(26.1);
+    assert_eq!((hit.shape, c.count()), (ids[0], (1, 2)));
+}

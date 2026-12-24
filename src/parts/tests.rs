@@ -277,12 +277,12 @@ fn moving_turning_deleting_and_picking_instances() {
     );
     assert_eq!(pick_instance(&d, [130.0, 50.0], 0.5), None);
     assert_eq!(
-        instances_in_box(&d, [100.0, 0.0, 200.0, 40.0], false),
-        vec![b]
+        crate::pick::in_box(&d, [100.0, 0.0, 200.0, 40.0], false, false),
+        BTreeSet::from([b])
     );
     assert_eq!(
-        instances_in_box(&d, [0.0, 0.0, 38.0, 40.0], true),
-        vec![a],
+        crate::pick::in_box(&d, [0.0, 0.0, 38.0, 40.0], true, false),
+        BTreeSet::from([a]),
         "touching"
     );
     assert!(
@@ -577,12 +577,12 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     assert_eq!(pick_instance(&d, [20.0, 120.0], 0.5), Some(second));
     assert_eq!(feature_instances(&d, a), Some(2));
     assert_eq!(
-        features_in_box(&d, [0.0, 0.0, 60.0, 40.0], false),
-        vec![a, b]
+        crate::pick::in_box(&d, [0.0, 0.0, 60.0, 40.0], false, true),
+        BTreeSet::from([a, b])
     );
     assert_eq!(
-        features_in_box(&d, [25.0, 0.0, 26.0, 40.0], true),
-        vec![a, b],
+        crate::pick::in_box(&d, [25.0, 0.0, 26.0, 40.0], true, true),
+        BTreeSet::from([a, b]),
         "touching"
     );
     assert_eq!(

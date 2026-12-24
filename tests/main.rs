@@ -63,6 +63,7 @@ mod generated_records;
 mod golden;
 mod group_commands;
 mod group_order;
+mod group_selection;
 mod hardware_m0;
 mod helix;
 mod history_fields;

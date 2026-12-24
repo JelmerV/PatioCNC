@@ -15,6 +15,7 @@ use crate::parts::same::{same_cut, Differs};
 use crate::parts::{self, SEARCH_WORK};
 use crate::selection::Selection;
 use crate::shapes::{self, linked::Memo};
+use crate::svg::Imported;
 use crate::why::groups as reasons;
 
 /// Group: the selected shapes and groups, which lie in one place, become one group there. It keeps their layers, operations, names
@@ -75,7 +76,8 @@ fn grouped_at(
     memo: &Memo,
 ) -> Option<Result<Plan, Miss>> {
     let mut w = before.clone();
-    let (id, locked) = gather(&mut w, scope, all, at, &mut { SEARCH_WORK })?;
+    let new = New::group(before);
+    let (id, locked) = gather(&mut w, scope, all, at, new, &mut { SEARCH_WORK })?;
     crate::arrays::prune(&mut w);
     let lost = match only_regrouped(before, &mut w, &Was::new(), memo) {
         Ok(lost) => lost,
@@ -92,6 +94,23 @@ fn grouped_at(
     Some(Ok(Plan { data: w, done }))
 }
 
+/// What a new group is, besides what is in it.
+struct New {
+    name: String,
+    /// [`PartDef::whole`].
+    whole: bool,
+}
+
+impl New {
+    /// One made with the Group command, or by the same rules.
+    fn group(d: &ProjectData) -> Self {
+        Self {
+            name: next_name(d),
+            whole: true,
+        }
+    }
+}
+
 /// Puts `all` in a new group in `scope` with its origin at `at`. Returns its id and whether it is locked; none, with nothing done, when
 /// that is no place for them. `work` is what may be spent on start points and tabs ([`SEARCH_WORK`]).
 fn gather(
@@ -99,9 +118,9 @@ fn gather(
     scope: Scope,
     all: &Selection,
     at: [f64; 2],
+    new: New,
     work: &mut u64,
 ) -> Option<(ObjectId, bool)> {
-    let name = next_name(w);
     let locked = reasons::any_locked(w, scope, all);
     let points = points(w, scope, all);
     let mut inst = PartInstance {
@@ -135,7 +154,8 @@ fn gather(
     let part = crate::ids::fresh(w);
     w.parts.push(PartDef {
         id: part,
-        name,
+        name: new.name,
+        whole: new.whole,
         ..PartDef::default()
     });
     let id = crate::ids::fresh(w);
@@ -169,7 +189,10 @@ pub(crate) fn group_opened(d: &mut ProjectData, all: &[(Scope, Selection)]) -> u
         }
         let locked = reasons::own_lock(&w, *scope, sel);
         let made = (all && reasons::apart(&w, *scope, sel).is_none())
-            .then(|| gather(&mut w, *scope, sel, [0.0; 2], &mut work))
+            .then(|| {
+                let new = New::group(&w);
+                gather(&mut w, *scope, sel, [0.0; 2], new, &mut work)
+            })
             .flatten();
         loose += usize::from(made.is_none());
         // the lock of a layer is one to unlock already
@@ -486,5 +509,67 @@ fn drop_empty(d: &mut ProjectData, id: ObjectId) {
         d.parts
             .iter_mut()
             .for_each(|p| p.children.retain(|c| c.id != id));
+    }
+}
+
+/// Import a drawing: its shapes, moved by `by`, become one group called `name`, across the layers of the file
+/// (`generate::add_drawing`). They are cut where they would be as loose shapes added last. A drawing of one shape stays that shape,
+/// and takes the name; one that cannot be a group comes in as loose shapes, and a notice says why.
+pub fn import(doc: &mut Document, drawing: Imported, name: &str, by: [f64; 2]) -> Answer {
+    let label = tr_f("Import {name}", &[("name", &name)]);
+    step(doc, &label, |d, memo| {
+        if drawing.loops.is_empty() {
+            return Err(Refused::Why(drawing.warnings.join(" ")));
+        }
+        let mut loose = d.clone();
+        let all = super::super::generate::add_drawing(&mut loose, drawing, by, None);
+        let named = !name.trim().is_empty();
+        if let [only] = all.iter().copied().collect::<Vec<_>>()[..] {
+            let mut shape = loose.loops.iter_mut().filter(|l| l.id == only);
+            if let Some(l) = shape.next().filter(|l| named && l.name.is_empty()) {
+                l.name = name.into();
+            }
+            return Ok(selecting(loose, all));
+        }
+        let new = New {
+            name: if named {
+                name.into()
+            } else {
+                next_name(&loose)
+            },
+            whole: false,
+        };
+        let mut w = loose.clone();
+        let made = gather(&mut w, None, &all, [0.0; 2], new, &mut { SEARCH_WORK });
+        let kept = only_regrouped(&loose, &mut w, &Was::new(), memo);
+        Ok(match (made, kept) {
+            (Some((id, _)), Ok(_)) => {
+                // the lock of a layer is one to unlock already
+                if let Some(i) = placed_mut(&mut w, id) {
+                    i.lock = false;
+                }
+                selecting(w, [id].into())
+            }
+            (_, kept) => {
+                let mut plan = selecting(loose, all);
+                let mut notice = tr(
+                    "The drawing came in as loose shapes, because they could not become one group.",
+                )
+                .to_string();
+                if let Err(miss) = kept {
+                    notice = format!("{notice} {}", Refused::from(miss));
+                }
+                plan.done.notices.push(notice);
+                plan
+            }
+        })
+    })
+}
+
+fn selecting(data: ProjectData, selection: Selection) -> Plan {
+    let notices = vec![];
+    Plan {
+        data,
+        done: Done { selection, notices },
     }
 }

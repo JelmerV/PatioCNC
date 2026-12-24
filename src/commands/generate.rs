@@ -109,8 +109,8 @@ pub fn place_text(
     })
 }
 
-/// Import a drawing: its shapes, moved by `(ox, oy)`, become group `gid` named `gname`; the file's layers map onto the
-/// project's by name (a missing one is made, with the file's colour and state). The shapes become the selection.
+/// Import a drawing as the window does until the shape tools work on groups (then `groups::import` replaces it): its shapes, moved by
+/// `(ox, oy)`, become group `gid` named `gname`; the file's layers map onto the project's by name (a missing one is made, with the file's colour and state). The shapes become the selection.
 pub fn place_import(
     doc: &mut Document,
     imp: crate::svg::Imported,
@@ -124,7 +124,6 @@ pub fn place_import(
         doc,
         Some(&label),
         |d| -> Selection {
-            let start = d.loops.len();
             d.groups.push(crate::model::ShapeGroup {
                 id: gid,
                 name: gname,
@@ -133,40 +132,7 @@ pub fn place_import(
                 generated: None,
                 text: None,
             });
-            // the layers of the file: a layer of the project with the same name takes the shapes, otherwise a new one is made
-            // (with the file's colour, and hidden or locked as the file has it); shapes on no layer go on the active one
-            let ids: Vec<LayerId> = imp
-                .layers
-                .iter()
-                .map(|il| {
-                    if let Some(l) = d.all_layers().into_iter().find(|l| l.name == il.name) {
-                        return l.id;
-                    }
-                    let id = d.add_layer(&il.name);
-                    if let Some(l) = d.layer_mut(id) {
-                        if let Some(c) = il.color {
-                            l.color = crate::model::hex_rgb(c);
-                        }
-                        l.hidden = il.hidden;
-                        l.locked = il.locked;
-                    }
-                    id
-                })
-                .collect();
-            let active = crate::document::new_shape_layer_in(d);
-            for mut l in imp.loops {
-                shapes::translate(&mut l, ox, oy);
-                l.set_operation(None);
-                l.grp = Some(gid);
-                l.lay = match l.lay.and_then(|n| ids.get((n.get() - 1) as usize).copied()) {
-                    Some(LayerId::FIRST) => None,
-                    Some(id) => Some(id),
-                    None => active,
-                };
-                l.id = crate::ids::fresh(d);
-                d.loops.push(l);
-            }
-            d.loops[start..].iter().map(|l| l.id).collect()
+            add_drawing(d, imp, [ox, oy], Some(gid))
         },
         |sel: &Selection| Some(sel.clone()),
     )?;
@@ -175,6 +141,51 @@ pub fn place_import(
         changed: o.changed,
         revision: o.revision,
     })
+}
+
+/// Adds the shapes of an imported drawing to `d`, moved by `by` and in no operation, as members of the shape group `grp`. Returns
+/// their ids.
+pub(super) fn add_drawing(
+    d: &mut ProjectData,
+    imp: crate::svg::Imported,
+    by: [f64; 2],
+    grp: Option<i64>,
+) -> Selection {
+    let start = d.loops.len();
+    // the layers of the file: a layer of the project with the same name takes the shapes, otherwise a new one is made
+    // (with the file's colour, and hidden or locked as the file has it); shapes on no layer go on the active one
+    let ids: Vec<LayerId> = imp
+        .layers
+        .iter()
+        .map(|il| {
+            if let Some(l) = d.all_layers().into_iter().find(|l| l.name == il.name) {
+                return l.id;
+            }
+            let id = d.add_layer(&il.name);
+            if let Some(l) = d.layer_mut(id) {
+                if let Some(c) = il.color {
+                    l.color = crate::model::hex_rgb(c);
+                }
+                l.hidden = il.hidden;
+                l.locked = il.locked;
+            }
+            id
+        })
+        .collect();
+    let active = crate::document::new_shape_layer_in(d);
+    for mut l in imp.loops {
+        shapes::translate(&mut l, by[0], by[1]);
+        l.set_operation(None);
+        l.grp = grp;
+        l.lay = match l.lay.and_then(|n| ids.get((n.get() - 1) as usize).copied()) {
+            Some(LayerId::FIRST) => None,
+            Some(id) => Some(id),
+            None => active,
+        };
+        l.id = crate::ids::fresh(d);
+        d.loops.push(l);
+    }
+    d.loops[start..].iter().map(|l| l.id).collect()
 }
 
 /// Finger joints: each shape at position `i` in `made` is replaced by its finger-jointed shapes; they become the selection.

@@ -125,6 +125,7 @@ pub mod opstate;
 
 pub mod changes;
 
+pub mod locks;
 pub mod multiop;
 
 pub mod why;

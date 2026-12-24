@@ -211,6 +211,8 @@ It lands as three PRs:
 - **GL4a-2:** the group commands, duplicates, resizing, `fit_to_stock` and arrays of groups: `commands::groups`, with the reasons in `why::groups` for GL5.
 - **GL4a-3:** the group mark ([G19](groups-and-layers-decisions.md)), recursive box selection, `select_layer`, operation assignment and imports as one group.
 
+`commands::groups::import` makes the group; the window starts using it in GL4b, together with the tools and the import offers that make a grouped import usable. Until then it calls `generate::place_import` as before.
+
 ```text
 Target:      sprint/groups-and-layers
 Base:        <origin/sprint/groups-and-layers SHA>
@@ -227,6 +229,8 @@ Evidence:    <to be filled on completion>
 
 Let the shape tools and the import offers work on unlinked groups in place, through one adapter in core.
 
+GL4b also switches the window's imports (file, drop, paste, trace) to `commands::groups::import` and removes `generate::place_import`: only then can the tools and offers use a grouped import. The messages that name the import's shape group (`NoteUntil`) then follow the new group. Test an import while the Part editor is open: the group it makes must still be there after Done.
+
 ```text
 Target:      sprint/groups-and-layers
 Base:        <origin/sprint/groups-and-layers SHA>
@@ -234,7 +238,7 @@ Scope:       One core adapter that lifts the shapes of unlinked groups to world 
 Owns:        a new module beside src/parts.rs, src/tools/, src/commands/tools.rs, src/commands/trim.rs, src/commands/linked.rs, src/commands/curves.rs, src/commands/fit_joints.rs, src/generators/fit_joints.rs, src/why.rs, gui/src/toolhost.rs, gui/src/app/import.rs; overlap with open PRs: none
 Depends on:  GL4a
 Plan:        docs/plans/groups-and-layers.md#gl4b-design-tools-on-grouped-shapes
-Acceptance:  For every shape tool: the result on a grouped shape equals the result on the same loose shape (rotated, mirrored and nested groups within the 0.001 mm grid, unrotated ones exact) and stays in the group; untouched members bit-identical; mixed group + loose and cross-group selections land in the common parent; linked group refused with its reason; native curves stay native where the tool keeps them; one undo step; Clean up and Fit joints offers work right after an import; golden drift: none
+Acceptance:  For every shape tool: the result on a grouped shape equals the result on the same loose shape (rotated, mirrored and nested groups within the 0.001 mm grid, unrotated ones exact) and stays in the group; untouched members bit-identical; mixed group + loose and cross-group selections land in the common parent; linked group refused with its reason; native curves stay native where the tool keeps them; one undo step; the window imports a drawing as one group, also in the open Part editor; Clean up and Fit joints offers work right after an import; golden drift: none
 Verify:      shared contract
 Evidence:    <to be filled on completion>
 ```

@@ -641,21 +641,6 @@ pub fn placed_shapes(
     out
 }
 
-/// The instances inside (or, with `touch`, touching) the box `r` (mm), hidden and locked ones left out.
-pub fn instances_in_box(d: &ProjectData, r: [f64; 4], touch: bool) -> Vec<ObjectId> {
-    placed_shapes(d, |i| !i.lock)
-        .chunk_by(|a, b| a.0 == b.0)
-        .filter(|placed| {
-            if touch {
-                placed.iter().any(|(_, l)| shapes::touches_box(l, r))
-            } else {
-                placed.iter().all(|(_, l)| shapes::inside_box(l, r))
-            }
-        })
-        .filter_map(|placed| placed.first().map(|(id, _)| *id))
-        .collect()
-}
-
 /// The inverse of [`shape_world`]: a shape placed by `inst` brought back into the Part's own coordinates.
 pub fn shape_local(inst: &PartInstance, l: &LoopData) -> LoopData {
     let (s, c) = inst.rot_deg.to_radians().sin_cos();

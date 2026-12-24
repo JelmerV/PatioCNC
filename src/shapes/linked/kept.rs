@@ -227,8 +227,7 @@ mod tests {
         d
     }
 
-    /// [`tolerance`] in a group is that of the kind, and no more: a change of the source is not taken for rounding. One step is
-    /// between the two places it is compared with.
+    /// [`tolerance`] in a group is that of the kind, and no more: a change of the source is not taken for rounding.
     #[test]
     fn a_result_in_a_group_is_up_to_date_up_to_its_rounding() {
         let offset = |d: &ProjectData| Feature::Offset {
@@ -249,14 +248,17 @@ mod tests {
                 made
             } else {
                 let f = offset(&d);
-                super::super::put(&mut d, None, f, None).unwrap()
+                let made = super::super::put(&mut d, None, f, None).unwrap();
+                let op = d.ops[0].id;
+                crate::shapes::assign_to_op(&mut d.loops, &made, Some(op));
+                made
             };
             super::super::refresh(&mut d);
             let mut all = made.clone();
             all.insert(d.loops[0].id);
             crate::parts::make_part(&mut d, &all, "G").unwrap();
             super::super::refresh(&mut d);
-            for (by, stays) in [(most, true), (most + 2, false)] {
+            for (by, stays) in [(most, true), (most + 1, false)] {
                 let mut d = d.clone();
                 for l in (d.parts[0].loops.iter_mut()).filter(|l| made.contains(&l.id)) {
                     l.pts[0] += by;
@@ -267,6 +269,26 @@ mod tests {
                 assert_eq!(d == was, stays, "{by}");
             }
         }
+    }
+
+    /// Naming, hiding, locking or cutting a source otherwise is no reason to make its results again; another outline is.
+    #[test]
+    fn only_the_geometry_of_a_source_counts() {
+        let d = drawing();
+        let f = Feature::Fillet {
+            source: d.loops[0].id,
+            radius_mm: 1.0,
+            corners: None,
+            point_count: None,
+        };
+        let was = super::super::inputs_hash(&d, &f);
+        let mut e = d.clone();
+        let l = &mut e.loops[0];
+        (l.name, l.hide, l.lock) = ("Named".into(), true, true);
+        l.ops.clear();
+        assert!(e != d && super::super::inputs_hash(&e, &f) == was);
+        e.loops[0].pts[0] += 1;
+        assert_ne!(super::super::inputs_hash(&e, &f), was);
     }
 
     /// The last look at a command does not ask why an outline is another one.

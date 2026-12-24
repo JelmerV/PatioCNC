@@ -613,6 +613,47 @@ fn a_lost_source_leaves_the_result_and_refuses_to_cut() {
     assert_eq!(check_cutting(held.data()), Ok(()));
 }
 
+/// A tab the Part editor puts on a fillet holds it, although its operation has no list of tabs yet. The tile fill that follows the
+/// fillet does not wait for it: the step can be undone and done again.
+#[test]
+fn an_edit_of_what_a_tab_holds_is_done_again() {
+    for by in [[0.5, 0.25], [0.0, 0.0], [3.3, -1.7]] {
+        let mut d = base();
+        d.ops[0].p.tabs = true;
+        let made = add(&mut d, fillet(1, &[0, 1]));
+        add(
+            &mut d,
+            tile(
+                made,
+                Pattern::Preset {
+                    shape: Preset::Diamond,
+                    size_mm: 7.0,
+                    coverage: 0.7,
+                },
+            ),
+        );
+        let mut held = doc(&d);
+        let top = group(&mut held, &whole(&d));
+        edit(&mut held, |d| {
+            let i = &mut d.instances[0];
+            (i.x, i.y, i.rot_deg) = (i.x + 0.1234, i.y + 0.4567, 33.0);
+        });
+        let before = held.data().clone();
+        let mut sub = parts::edit_session(&before, top).unwrap();
+        let source = sub.loops.iter_mut().find(|l| l.id == id(1)).unwrap();
+        shapes::translate(source, by[0], by[1]);
+        let at = shapes::bbox(sub.loops.iter().find(|l| l.id == id(made)).unwrap()).unwrap();
+        let tab = shapes::tab_anchor(&sub.loops, id(made), [at[0], at[1] + 9.0]).unwrap();
+        sub.ops[0].p.tab_pts = Some(vec![tab]);
+        assert!(
+            commands::commit_session(&mut held, top, "Edit", &sub)
+                .unwrap()
+                .value
+        );
+        there_and_back(&mut held, &before);
+    }
+}
+
 /// A session shows the Part as an instance places it; one that changes nothing leaves the Part as it was to the last bit, and a
 /// change reaches the features however the instance is turned.
 #[test]

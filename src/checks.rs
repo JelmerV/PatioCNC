@@ -23,8 +23,8 @@ enum Guard {
     Stay(Zone),
 }
 
-/// Closed paths indexed for the point test, worked out once: the checks test every sample of every cutting move against them, and
-/// going through every point of every path per sample made the checks of a big job take minutes. A grid says which paths' boxes
+/// Closed paths indexed for the point test, worked out once: checks test every sample of every cutting move against them, and
+/// going through every point of every path per sample made a big job take minutes. A grid says which paths' boxes
 /// reach each cell, and each path keeps its edges in horizontal bands, so a test looks at a few edges instead of all of them.
 struct Zone {
     paths: Vec<Ring>,

@@ -224,6 +224,8 @@ pub enum Kind {
     // what stays joined and what no longer holds (`separation`)
     TooClose,
     TabCut,
+    // the files of the job are not zeroed the same way (`zeros`)
+    ZeroMismatch,
     // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
     OutsideStock,
     StockExceedsMachine,
@@ -274,6 +276,7 @@ impl Kind {
             Kind::ChamferReach => tr("Chamfer cuts past the cleared side"),
             Kind::TooClose => tr("Parts too close together"),
             Kind::TabCut => tr("Holding tab cut through"),
+            Kind::ZeroMismatch => tr("Different Z zeros"),
             Kind::OutsideStock => tr("Shapes outside the stock"),
             Kind::StockExceedsMachine => tr("Stock larger than the machine"),
             Kind::NoOperation => tr("Shapes without an operation"),
@@ -470,6 +473,10 @@ pub static CHECKS: &[Check] = &[
     Check {
         id: "separation",
         stage: Stage::Cam(separation::separation),
+    },
+    Check {
+        id: "zeros",
+        stage: Stage::Cam(zeros::zeros),
     },
 ];
 
@@ -1036,3 +1043,4 @@ mod separation;
 mod sequence;
 #[cfg(test)]
 mod tests;
+mod zeros;

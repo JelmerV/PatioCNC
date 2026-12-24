@@ -36,6 +36,12 @@ fn the_published_projects_are_up_to_date() {
         );
         let (_, notes) = persistence::load_project_with_report(&file).unwrap();
         assert!(notes.is_empty(), "{id}: import notes: {notes:?}");
+        let d = project(id);
+        assert!(
+            d.stock.top_z() == d.stock.t && d.notes.contains("on the bed"),
+            "{id}: Z0 is on the bed, in the notes too"
+        );
+        assert!(!d.notes.contains("on top of each blank"), "{id}");
     }
 }
 

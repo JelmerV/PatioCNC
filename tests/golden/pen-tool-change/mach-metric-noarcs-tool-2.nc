@@ -1,7 +1,7 @@
 (Summary, written by PatioCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
-(Spindle:                Stays off: the pen draws. Put the paper under it, set Z0 on the)
-(                        paper's surface, and make sure the pen is held so that it can lift and)
+(Spindle:                Stays off: the pen draws. Put the paper under it, with its surface as)
+(                        the stock top, and make sure the pen is held so that it can lift and)
 (                        lower by Z alone.)
 (Tools:                  T1 Fine pen 0.5 mm. No tool change.)
 (Drawing:                Pen down at Z 0 mm. 45 mm of drawing, about 4 s in all.)
@@ -16,7 +16,7 @@ G54
 G0 Z5
 T1 M6 (Tool 1: Fine pen 0.5 mm)
 (Pen: the spindle stays off)
-(Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below Z0, up at 2 mm above it)
+(Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below the stock top, up at 2 mm above it)
 G0 X25 Y5
 (Pass 1)
 G1 Z0 F300

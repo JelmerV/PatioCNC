@@ -583,6 +583,7 @@ pub(crate) fn zero_text(st: &Stock, units: Units) -> String {
         st.xy_zero().words(),
         match st.z_zero() {
             ZZero::Top => "top surface".to_string(),
+            ZZero::Height if st.zh == 0.0 => "stock bottom".to_string(),
             ZZero::Height => format!("stock bottom + {} {}", num(fl(st.zh)), units.name()),
         }
     )
@@ -675,8 +676,10 @@ pub(super) fn select_pen(e: &mut Em, st: &mut ToolSt, tool: &Tool, sz: f64) {
                 } else {
                     "Change"
                 };
+                // the paper is the stock top: with another Z zero, Z0 is where the job has it
+                let place = if e.zt == 0.0 { " on the paper" } else { "" };
                 e.stop(&format!(
-                    "{first} tool to the pen {tname}, then touch off Z0 on the paper and resume"
+                    "{first} tool to the pen {tname}, then touch off Z0{place} and resume"
                 ));
             }
             e.tool_change(tool, tno, sz);

@@ -20,7 +20,8 @@ The three steps, menus, panels, layers and clamps, preferences, messages and upd
   when you change one dimension. Select several shapes to move or resize them together. **Used by** links the
   selection to its operations.
 - To change stock thickness, click the job card at the top of the navigator. Job setup also contains machine,
-  zero, material, appearance and clamps. Selecting a shape in Design brings its settings back.
+  zero, material, appearance and clamps. A new project has Z0 at the stock bottom, on the bed: depths count from the thickness, so
+  enter the measured one. **Z zero** changes it to the stock top. Selecting a shape in Design brings its settings back.
   From any step, press Ctrl+K and choose **Change stock**. In Export, **Back to summary** returns to the
   export tabs. Review the updated toolpaths after changing the setup.
 - A keyboard shortcuts reference (Help menu or F1).

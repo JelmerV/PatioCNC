@@ -272,6 +272,23 @@ fn a_file_of_another_app_or_without_data_is_refused() {
 }
 
 #[test]
+fn a_new_project_has_z0_on_the_bed_and_an_opened_one_keeps_its_own() {
+    use patiocnc_core::modes::ZZero;
+    // set wrongly to the stock top, this zero leaves the tool in the air; the other way round it cuts into the bed
+    let new = patiocnc_core::shapes::blank_project();
+    assert_eq!(new.data.stock.z_zero(), ZZero::Height);
+    assert_eq!(new.data.stock.top_z(), new.data.stock.t);
+    let back = load_project(&save_project(&new).unwrap()).unwrap();
+    assert_eq!(back.data.stock, new.data.stock);
+    // a file that says nothing, or says the stock top (every upstream project), is still cut from the stock top
+    for zm in ["", r#","zm":"top","zh":0"#] {
+        let text =
+            format!(r#"{{"app":"patio-cnc","data":{{"stock":{{"w":100,"h":50,"t":6{zm}}}}}}}"#);
+        assert_eq!(load_project(&text).unwrap().data.stock.top_z(), 0.0, "{zm}");
+    }
+}
+
+#[test]
 fn a_minimal_file_loads_with_defaults() {
     let text = r#"{"app":"patio-cnc","data":{"stock":{"w":100,"h":50,"t":6}}}"#;
     let f = load_project(text).unwrap();

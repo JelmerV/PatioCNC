@@ -677,6 +677,7 @@ pub fn job(seed: u64) -> Job {
     let mut r = Rng::new(seed);
     let r = &mut r;
     let mut d = shapes::blank_project().data;
+    d.stock.zm = "top".into();
     d.stock.w = r.f(50.0, 130.0, 5.0);
     d.stock.h = r.f(50.0, 110.0, 5.0);
     d.stock.t = r.pick(&[3.0, 6.0, 9.0, 12.0, 18.0]);
@@ -764,6 +765,7 @@ pub fn job(seed: u64) -> Job {
 /// A plain project with one operation on the given shapes, for the examples and the proofs.
 pub fn plain(kind: K, tool: &str, depth: f64, shapes: Vec<LoopData>) -> ProjectData {
     let mut d = shapes::blank_project().data;
+    d.stock.zm = "top".into();
     (d.stock.w, d.stock.h, d.stock.t) = (80.0, 60.0, 12.0);
     d.tools = toolbox();
     d.machine = Some(Machine {

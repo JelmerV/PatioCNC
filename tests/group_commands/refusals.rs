@@ -414,22 +414,20 @@ fn an_inlay_is_never_there_twice() {
     done(groups::ungroup(&mut doc, &[outer].into()));
     done(groups::ungroup(&mut doc, &[g].into()));
     assert!(same(&start, doc.data()));
-    // turned, the plug stays what it is, or the group does
-    let g = one(&done(groups::group(&mut doc, &all)));
-    scripted::run(&mut doc, None, |d| {
-        patiocnc_core::parts::rotate_instances(d, &[g].into(), [100.0, 100.0], 33.0)
-    })
-    .unwrap();
-    let (before, turned) = (programs(doc.data()), doc.data().clone());
-    match groups::ungroup(&mut doc, &[g].into()) {
-        Ok(_) => {
-            let linked = |d: &ProjectData| d.groups.iter().any(|g| g.linked.is_some());
-            assert!(linked(doc.data()) && programs(doc.data()) == before);
-        }
-        Err(e) => {
-            has(&e.to_string(), "another plug");
-            assert!(*doc.data() == turned);
-        }
+    // turned or mirrored, the group comes apart with the plug where it is
+    for (deg, mirror) in [(33.0, false), (90.0, false), (0.0, true)] {
+        let mut doc = document(start.clone());
+        let g = one(&done(groups::group(&mut doc, &all)));
+        scripted::run(&mut doc, None, |d| {
+            d.instances.iter_mut().for_each(|i| i.mirror = mirror);
+            patiocnc_core::parts::rotate_instances(d, &[g].into(), [100.0, 100.0], deg)
+        })
+        .unwrap();
+        let before = programs(doc.data());
+        done(groups::ungroup(&mut doc, &[g].into()));
+        assert!(doc.data().instances.is_empty());
+        assert!(doc.data().groups.iter().any(|g| g.linked.is_some()));
+        assert!(programs(doc.data()) == before, "{deg} {mirror}");
     }
 }
 

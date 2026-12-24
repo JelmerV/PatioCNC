@@ -604,7 +604,7 @@ fn cuts_outside(
         .any(|l| d.op_cuts(o, l))
 }
 
-const OUTSIDE: &str = n_("The pocket of linked inlay {name} also cuts shapes outside its group, which its plug does not follow. Give those shapes an operation of their own before generating.");
+const OUTSIDE: &str = n_("The pocket of linked inlay {name} also cuts shapes outside its group, which its plug does not follow. Give those shapes an operation of their own.");
 
 /// Whether operation `o` cuts a shape on the drawing, or in one of the definitions `cut`, where no linked plug of it is.
 fn cuts_without_plug(d: &ProjectData, cut: &HashSet<ObjectId>, o: &Operation) -> bool {
@@ -669,12 +669,15 @@ fn check_pockets(
             continue;
         };
         if !seen.insert(op.id) {
-            return Err(tr_f("Linked inlay {name} is the second plug of one pocket. Delete one of the two before generating.", &[("name", &g.name)]));
+            return Err(tr_f(
+                "Linked inlay {name} is the second plug of one pocket. Delete one of the two.",
+                &[("name", &g.name)],
+            ));
         }
         if cuts_outside(d, cut, part, op) {
             return Err(match part {
                 Some(_) => tr_f(OUTSIDE, &[("name", &g.name)]),
-                None => tr_f("The pocket of linked inlay {name} also cuts shapes in a group, which its plug does not follow. Give those shapes an operation of their own before generating.", &[("name", &g.name)]),
+                None => tr_f("The pocket of linked inlay {name} also cuts shapes in a group, which its plug does not follow. Give those shapes an operation of their own.", &[("name", &g.name)]),
             });
         }
     }

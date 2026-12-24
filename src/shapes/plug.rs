@@ -163,12 +163,13 @@ fn nearest(
     best.map(|(at, _)| at)
 }
 
-/// The boxes of what other operations than `plug` cut on the sheet at `rect`, [`APART_MM`] larger on each side. What covers the whole
-/// sheet, as surfacing does, takes no place.
+/// The boxes of what other operations than `plug` cut on the sheet at `rect`, [`APART_MM`] larger on each side. Surfacing takes no
+/// place, and neither does what covers the whole sheet.
 fn taken(d: &ProjectData, plug: OperationId, rect: [f64; 4]) -> Vec<[f64; 4]> {
     let cut = crate::expand::for_cutting(d);
-    let others: Vec<OperationId> = (d.ops.iter().map(|o| o.id))
-        .filter(|id| *id != plug)
+    let others: Vec<OperationId> = (d.ops.iter())
+        .filter(|o| o.id != plug && !o.p.surf)
+        .map(|o| o.id)
         .collect();
     let on = |b: &[f64; 4]| b[0] < rect[2] && rect[0] < b[2] && b[1] < rect[3] && rect[1] < b[3];
     let covers =

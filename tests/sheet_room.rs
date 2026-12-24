@@ -340,7 +340,7 @@ fn a_linked_plug_fits_on_a_sheet_of_its_own_width() {
     }
 }
 
-/// Many small shapes along the edges leave the middle of a sheet free, and surfacing the whole of it takes no place.
+/// Many small shapes along the edges leave the middle of a sheet free, and surfacing takes no place, also of a sheet made larger since.
 #[test]
 fn a_sheet_with_room_is_not_refused() {
     let (doc, pocket, plug) = with_inlay(false, [80.0, 60.0], [40.0, 30.0]);
@@ -367,6 +367,11 @@ fn a_sheet_with_room_is_not_refused() {
         .unwrap()
         .value
         .unwrap();
+    let wide = Stock {
+        w: 330.0,
+        ..doc.data().stock.clone()
+    };
+    project::set_stock(&mut doc, wide, false).unwrap();
     let to = PlugPlace::Sheet(ObjectId::NONE);
     project::put_plug_on_sheet(&mut doc, pocket, plug, &to).unwrap();
     assert_eq!(cut_box(doc.data(), plug), [130.0, 60.0, 170.0, 90.0]);

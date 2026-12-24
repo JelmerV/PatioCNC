@@ -218,9 +218,8 @@ fn nothing_is_kept_of_a_project_that_was_closed_or_has_nothing_placed() {
         let mut r = Rig::new();
         r.paint();
         let shown = Arc::downgrade(&r.app.placed_shapes().expect("placed shapes"));
-        let snap = r.app.instance_snap_shapes(&Selection::new());
-        r.app.canvas.snap.extra = Arc::clone(&snap);
-        let snap = Arc::downgrade(&snap);
+        r.app.canvas.snap.extra = r.app.instance_snap_shapes(&Selection::new());
+        let snap = Arc::downgrade(&r.app.canvas.snap.extra);
         assert!(r.app.memos.placed_mesh.bytes() > 0);
         go(&mut r.app);
         // closing drops them at once; a deletion with the next frame

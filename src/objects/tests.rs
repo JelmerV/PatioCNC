@@ -154,9 +154,9 @@ fn copies_in_other_groups_are_counted() {
 fn what_is_in_a_group_is_named_hidden_and_locked_too() {
     let mut d = project();
     make_text(&mut d, &[1, 2]);
-    d.groups[0].locked = true;
     let ids: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
     crate::parts::make_part(&mut d, &ids.iter().copied().collect(), "G").unwrap();
+    d.parts[0].groups[0].locked = true;
     let inside: Vec<ObjectId> = d.parts[0].loops.iter().map(|l| l.id).collect();
     assert!(set_name(&mut d, &inside[..1], "Edge"));
     assert!(set_hidden(&mut d, &inside[..1], true));

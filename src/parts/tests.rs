@@ -591,7 +591,7 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     );
     assert_eq!(
         feature_label(&d, &Selection::from([a, b])).as_deref(),
-        Some("2 part features · 2 instances")
+        Some("2 shapes in a group · 2 copies")
     );
     assert_eq!(feature_label(&d, &BTreeSet::from([first])), None);
 

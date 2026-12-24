@@ -12,8 +12,9 @@
   goes onto each operation (dropping it would cut what was meant as an air cut).
 - Lengths are millimetres; feeds are mm/min. Loop points are integers in 1/1000 mm.
 - `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text, imports, linked features and generated sets), `layers`, `arrays` (live grid
-  arrays: only their originals are shapes in `loops`), `parts` and `instances` (linked Parts: a `PartDef` holds shapes in its own
-  coordinates, each `PartInstance` places it, moved, turned, mirrored, skipped or hidden; a `PartDef` can place others through `children`), `cut_order` (below), `ops` (operations), `tools`, `clamps`, the
+  arrays: only their originals are shapes in `loops`), `parts` and `instances` (groups, called Parts in the code: a `PartDef` holds shapes in its own
+  coordinates, each `PartInstance` places it, moved, turned, mirrored, skipped or hidden; a `PartDef` can place others through `children`;
+  one that is placed more than once is a linked group), `cut_order` (below), `ops` (operations), `tools`, `clamps`, the
   optional `backdrop` picture and 3D `relief`, and the machine.
 - Every shape, Part, Part shape and instance has an id from one id space (`ids`), so the selection is a set of ids and the kind of
   each follows from the id (`selection::SelItem`). Ids at or above `expand::EXPANDED_ID` belong to shapes the expansion makes and are
@@ -36,7 +37,7 @@
   pieces, the setup sheet and the stale-operation test all go through `for_cutting`, so the strategies, the posts and the readers never
   see a Part or an array (`tests/independence.rs` checks this).
 - **Groups inside groups** (`nesting`): `Defs::levels` is the one walk through an instance and the groups nested in it, with the
-  placements composed; cutting, display, picking, boxes and Break into shapes use it. `nesting::check` bounds depth and size and
+  placements composed; cutting, display, picking, boxes and Ungroup use it. `nesting::check` bounds depth and size and
   refuses circles; the loader, every typed edit and generation ask it. A project without nested groups has no such limit.
 - **The group editor** works on a project of its own (`parts::edit_session`), one for each open level. `ProjectData.opened`, which is never
   saved, says where the group was opened and which definitions have copies outside it: those count as linked (`nesting::elsewhere`).
@@ -47,10 +48,10 @@
   leaves the editor open with the edits, and says why; what was to follow (Save, an export, leaving Design) does not happen.
   `cut_order::keep_edited` keeps the cutting order. When `cut_order` cannot name it for a new linked copy, that copy becomes a
   group of its own, with a note.
-- **Make Part on originals of a live array** (`parts::make_part`): the instance is an original in their place when what is cut stays
+- **Grouping originals of a live array** (`parts::make_part`): the instance is an original in their place when what is cut stays
   exactly the same; else, or when the selection is not all of one array, the array is flattened first and its copies stay as loose
-  shapes, with a note (`parts::live` decides, for Break into shapes too).
-- **Break into shapes of a live array's original** (`parts::breaking::break_all`): the loose shapes are the array's originals when what
+  shapes, with a note (`parts::live` decides, for ungrouping too).
+- **Ungrouping a live array's original** (`parts::breaking::break_all`): the loose shapes are the array's originals when what
   is cut stays exactly the same; else the array is flattened and its copies are broken up too, with a note.
 - **The cutting order** is the default (loose shapes, their array copies, instances, their copies) unless `cut_order` names grouped
   shapes among the loose ones (`cut_order` module). A shape in a linked copy has no name of its own there, so an order that would
@@ -64,7 +65,7 @@
 - **Groups of PutiaCNC projects** become groups on opening, by the same code as the command ([L-PROJ-05](../legacy.md)). The model has no
   other kind of user group.
 - **The mark `PartDef::whole`** is set on groups made with the Group command and on PutiaCNC groups, and stays through every group
-  command, the group editor and copies. Make Part and imports do not set it. Only `pick::whole_group` reads it: a click on a shape of
+  command, the group editor and copies. Imports and generators do not set it. Only `pick::whole_group` reads it: a click on a shape of
   a marked group is meant for the whole group in Operations too. It is not written when it is not set.
 - **A layer** is selected with `objects::select_layer`: loose shapes and the shapes of groups at any depth, each by its own id. An id
   of a group's shape stands for that shape in every copy, so an operation or another layer given to it reaches all of them.
@@ -91,12 +92,12 @@
   gives the reason instead of a program until corrected). Loose outlines are what
   the feature makes, point for point. The group editor shows a group on the stock but
   stores feature settings in the group's own coordinates; a tile fill is made in those there too (`linked::scope::in_opened`), so the
-  editor shows what the group makes. Break into shapes (`parts::breaking`) keeps the outlines that are cut:
+  editor shows what the group makes. Ungrouping (`parts::breaking`) keeps the outlines that are cut:
   a feature the drawing does not make just so loses its link and is named in the follow note. An inlay stays linked at any angle:
   when its Part is turned or mirrored, the plug beside the pocket gets the optional `turn_deg`, the directions its settings count in
   (`linked::placed`), and its outlines keep the rounding they had there. The key is written only for such a plug and does not raise
   the file version.
-  Its last step, and that of Make unique, is `linked::keep_outlines`: it compares what is cut before with what is cut after the
+  Its last step, and that of Unlink, is `linked::keep_outlines`: it compares what is cut before with what is cut after the
   refresh that follows, and unlinks a feature or does nothing, with the reason, when that differs. A result changes
   only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone.
   The refresh is journaled: see [editing and saved state](#editing-and-saved-state).

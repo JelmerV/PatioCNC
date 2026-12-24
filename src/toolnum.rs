@@ -71,7 +71,14 @@ pub fn resolve(
         }
     }
     // step 3: order of first use, skipping the numbers taken above
-    let taken: std::collections::BTreeSet<u16> = fixed.iter().flatten().map(|r| r.number).collect();
+    // (and those of the slots the rack says are empty: the machine would fetch nothing there)
+    let empty = machine.tool_table.iter().filter(|s| s.is_empty());
+    let taken: std::collections::BTreeSet<u16> = fixed
+        .iter()
+        .flatten()
+        .map(|r| r.number)
+        .chain(empty.map(|s| s.number))
+        .collect();
     let mut next: u16 = 1;
     let out: Vec<Resolved> = used
         .iter()
@@ -412,6 +419,13 @@ mod tests {
         assert!(p[1].is_empty() && p[2].is_empty(), "{p:?}");
         assert_eq!(p[3], vec![RackProblem::SlotTaken { others: vec![0] }]);
         assert_eq!(free_slot(&gaps), 2);
+        // a tool without a slot does not get the number of an empty one
+        let empty = Machine {
+            tool_table: vec![slot("", 1), slot("zz", 2)],
+            ..Machine::default()
+        };
+        let r = resolve(&[&lib[0]], &empty, ToolNumbers::FirstUse).unwrap();
+        assert_eq!(r[0].number, 2);
         // the rule `resolve` refuses a program by: the two tools of slot 5 used together
         let (a, b) = (&lib[0], &lib[1]);
         let m = Machine {

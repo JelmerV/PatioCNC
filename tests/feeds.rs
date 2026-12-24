@@ -197,7 +197,7 @@ fn every_bundled_cutter_gets_a_suggestion_in_every_material() {
                     assert!(s.pass > 0.0 && s.pass <= 12.7, "{}: {s:?}", t.name);
                     assert!(t.dia <= 12.7 || s.pass <= t.pd, "{}: {s:?}", t.name);
                     // a tapered bit or V-bit is thin at its tip: never past its own Max pass; a big cutter never past its own speed
-                    let thin = matches!(t.shape.as_str(), "taper" | "vbit" | "engrave");
+                    let thin = matches!(t.shape.as_str(), "taper" | "vbit" | "engrave" | "arc");
                     assert!(!thin || s.pass <= t.pd, "{}: {s:?}", t.name);
                     assert!(t.dia <= 12.0 || s.rpm <= t.rpm, "{}: {s:?}", t.name);
                     let fast = s.feed / t.feed;
@@ -213,4 +213,67 @@ fn every_bundled_cutter_gets_a_suggestion_in_every_material() {
         }
     }
     assert!(n > 500, "{n} suggestions checked");
+}
+
+/// What Suggest made for one cutter never reaches another: a 1 mm ball nose took over a V-bit's 6 mm pass, 5 mm deep at once.
+#[test]
+fn another_tool_does_not_take_over_a_suggested_pass_or_feed() {
+    use patiocnc_core::opkind::{edit::pick_tool, OpKind as K, Setting};
+    use patiocnc_core::shapes::new_op_params;
+    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/vcarve_circle.project.json");
+    let mut d = load_project(&std::fs::read_to_string(p).unwrap())
+        .unwrap()
+        .data;
+    let mut v = d
+        .tools
+        .iter()
+        .find(|t| t.id == d.ops[0].p.tool)
+        .unwrap()
+        .clone();
+    v.pd = 6.0;
+    let small = |id: &str, shape: &str| {
+        let mut t = v.clone();
+        (t.id, t.shape) = (id.into(), shape.into());
+        (t.dia, t.pd, t.tip) = (1.0, 0.3, 0.0);
+        t
+    };
+    d.tools = vec![v.clone(), small("ball", "ball"), small("flat", "flat")];
+    let p = &mut d.ops[0].p;
+    assert!(feeds::apply(
+        p,
+        "softwood",
+        (Some(&v), None),
+        Rigidity::Light,
+        None
+    ));
+    assert_eq!(p.pass_depth, Some(6.0));
+    // a new operation with a tool of its own starts with that tool's values; one that keeps the V-bit keeps them
+    for (kind, tool) in [(K::Flute, "ball"), (K::Bore, "flat")] {
+        let n = new_op_params(&d, kind);
+        assert_eq!((n.tool.as_str(), n.pass_depth), (tool, None), "{kind:?}");
+        assert!(n.custom.is_none() && n.flat_pass.is_none());
+    }
+    let mut pocket = new_op_params(&d, K::Pocket);
+    assert_eq!((pocket.tool == v.id, pocket.pass_depth), (true, Some(6.0)));
+    // picking the same tool changes nothing, another one ends what was made for it
+    let same = pocket.clone();
+    pick_tool(&mut pocket, Setting::Tool, Some(v.id.clone()), &d.tools);
+    assert_eq!(pocket, same);
+    pick_tool(&mut pocket, Setting::Tool, Some("flat".into()), &d.tools);
+    assert_eq!((pocket.tool.as_str(), pocket.pass_depth), ("flat", None));
+    assert_eq!(pocket.custom, Some(CustomFeeds::default()));
+    // a pass the new tool can take stays, and so does a drill's peck
+    pocket.pass_depth = Some(0.2);
+    pick_tool(&mut pocket, Setting::Tool, Some("ball".into()), &d.tools);
+    assert_eq!(pocket.pass_depth, Some(0.2));
+    (pocket.kind, pocket.pass_depth) = (K::Drill, Some(5.0));
+    pick_tool(&mut pocket, Setting::Tool, Some("flat".into()), &d.tools);
+    assert_eq!(pocket.pass_depth, Some(5.0));
+    // an inlay's pass is that of its end mill
+    (pocket.kind, pocket.tool2) = (K::Inlay, Some(v.id.clone()));
+    pick_tool(&mut pocket, Setting::Tool, Some("ball".into()), &d.tools);
+    assert_eq!(pocket.pass_depth, Some(5.0));
+    pick_tool(&mut pocket, Setting::Tool2, Some("flat".into()), &d.tools);
+    assert_eq!(pocket.pass_depth, None);
 }

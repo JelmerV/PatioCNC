@@ -54,7 +54,7 @@ pub(in super::super) fn second_tool_rows(
     // (the follow-up, such as a V-carve's flat floor, comes from the core)
     match pk {
         Some(Picked::Tool(t)) => {
-            p.tool2 = Some(t);
+            opkind::edit::pick_tool(p, Setting::Tool2, Some(t), tools);
             opkind::on_change(k, Setting::Tool2, p);
             res.changed = true;
         }

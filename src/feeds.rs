@@ -122,13 +122,13 @@ fn reach(t: &Tool) -> f64 {
 ///   *Max pass*: a surfacing bit skims, it does not dig;
 /// - a cutter longer than [`LONG`] diameters loses depth in proportion;
 /// - a V-bit, an engraving bit or a tapered ball nose has no depth that follows from its width (a tapered carving bit is 6 mm wide at
-///   the top and less than 1 mm at its tip): its own *Max pass* is taken as the value for soft wood and lowered for a harder material.
+///   the top and less than 1 mm at its tip), and neither has a profile bit (a round-over is as deep as its arc is high): its own *Max pass* is taken as the value for soft wood and lowered for a harder material.
 fn pass_for(m: &Material, t: &Tool, rigid: Rigidity) -> (f64, Vec<String>) {
     let mut notes = Vec::new();
     let mut p;
     // the cutting length, and the tool's own Max pass where it is the limit (also after the rounding)
     let mut most = if t.flute > 0.0 { t.flute } else { f64::MAX };
-    if matches!(t.shape.as_str(), "vbit" | "engrave" | "taper") {
+    if matches!(t.shape.as_str(), "vbit" | "engrave" | "taper" | "arc") {
         // (0.5 is the share of soft wood)
         let own = if t.pd > 0.0 { t.pd } else { 1.0 };
         p = own * (m.pass / 0.5).min(1.0);
@@ -225,21 +225,41 @@ pub fn suggest(
             }
         }
     }
-    let feed = round_to(feed, 10.0).max(10.0);
-    let plunge = round_to(plunge, 10.0).clamp(10.0, feed);
+    // a big cutter above its own speed: the machine cannot turn slower
+    if t.dia > 12.0 && t.rpm > 0.0 && rpm > t.rpm + 0.5 {
+        notes.push(tr_f("The machine cannot turn slower than {rpm} rpm, and this cutter is set for {own}: use it only if its maker allows that speed.", &[("rpm", &rpm.round()), ("own", &t.rpm.round())]));
+    }
+    // to the ten, but not past the machine's own limit
+    let most = |v: Option<f64>| v.filter(|v| *v > 0.0).unwrap_or(f64::MAX);
+    let (feed_max, plunge_max) = machine.map_or((f64::MAX, f64::MAX), |mc| {
+        (most(mc.feed_max), most(mc.plunge_max))
+    });
+    let feed = round_to(feed, 10.0).max(10.0).min(feed_max);
+    let plunge = round_to(plunge, 10.0).max(10.0).min(plunge_max).min(feed);
     if feed < 150.0 {
         notes.push(tr("This feed is very slow: the cutter may rub instead of cutting. A smaller cutter, or a faster spindle if it allows it, helps.").into());
     }
     if t.name.to_lowercase().contains("downcut") && matches!(m.id, "aluminium" | "acrylic") {
         notes.push(tr("A downcut bit packs the chips into the slot in this material: an upcut or O-flute cutter clears them better.").into());
     }
+    // a ball or a tapered tip leaves ridges: its own stepover is the finer one, and the material's share of the full width is far too coarse
+    let so = match t.shape.as_str() {
+        "ball" | "taper" if t.so > 0.0 => m.so.min(t.so),
+        _ => m.so,
+    };
+    // to the hundred, but not past the cutter's or the machine's own limit
+    let mut rounded_rpm = round_to(rpm, 100.0).max(100.0);
+    let top = machine.and_then(|mc| mc.rpm_max).unwrap_or(f64::MAX);
+    if rounded_rpm > top || (t.dia > 12.0 && t.rpm > 0.0 && rounded_rpm > t.rpm) {
+        rounded_rpm = rpm;
+    }
     let (pass, pass_notes) = pass_for(m, t, rigid);
     notes.push(starting_point_note().into());
     Some(Suggestion {
-        rpm: round_to(rpm, 100.0).max(100.0),
+        rpm: rounded_rpm,
         feed,
         plunge,
-        so: m.so,
+        so,
         pass,
         pass_notes,
         chip: feed / (rpm * t.flutes as f64),
@@ -265,6 +285,7 @@ pub fn apply(
         plunge: Some(s.plunge),
         so: Some(s.so),
     };
+    let second = second.filter(|_| crate::opkind::two_tools(p));
     let (a, b) = (of(main), of(second));
     if let Some(s) = &a {
         p.custom = Some(feeds(s));
@@ -497,6 +518,16 @@ mod tests {
         let ball = tool("ball", 1.0, 2, 12000.0);
         let ball = suggest("softwood", &ball, Rigidity::Light, None).unwrap();
         assert_eq!((light.feed, light.plunge), (ball.feed, ball.plunge));
+        // a sharp tip is no reason for the feed of the whole width, and the stepover is the bit's own fine one
+        t.tip = 0.0;
+        t.so = 10.0;
+        let sharp = suggest("softwood", &t, Rigidity::Light, None).unwrap();
+        assert!(sharp.feed <= light.feed && sharp.so == 10.0, "{sharp:?}");
+        // a round-over bit goes no deeper than its arc is high
+        let mut arc = tool("arc", 6.35, 2, 12000.0);
+        arc.pd = 1.6;
+        let s = suggest("softwood", &arc, Rigidity::Heavy, None).unwrap();
+        assert_eq!(s.pass, 1.6);
         // a V-groove bit of 96 mm set for 6000 rpm is not sped up to the material's window; a small cutter still is
         for mat in ["softwood", "plywood", "mdf"] {
             let big = suggest(mat, &tool("vbit", 96.0, 2, 6000.0), Rigidity::Light, None);
@@ -554,6 +585,18 @@ mod tests {
             "{:?}",
             s.notes
         );
+        // the rounding stays inside them too
+        (m.rpm_max, m.feed_max, m.plunge_max) = (Some(8050.0), Some(505.0), Some(3.0));
+        let t = tool("flat", 6.0, 2, 18000.0);
+        let s = suggest("softwood", &t, Rigidity::Heavy, Some(&m)).unwrap();
+        assert_eq!((s.rpm, s.feed, s.plunge), (8050.0, 505.0, 3.0));
+        // a big cutter the machine cannot turn slowly enough for: said
+        let mut quick = Machine::default();
+        quick.rpm_min = Some(8000.0);
+        let t = tool("vbit", 96.0, 2, 6000.0);
+        let s = suggest("softwood", &t, Rigidity::Light, Some(&quick)).unwrap();
+        let said = s.notes.iter().any(|n| n.contains("set for 6000"));
+        assert!(s.rpm == 8000.0 && said, "{s:?}");
         // a spindle that cannot go slowly enough for its own limit
         let mut slow = Machine::default();
         slow.rpm_min = Some(8000.0);

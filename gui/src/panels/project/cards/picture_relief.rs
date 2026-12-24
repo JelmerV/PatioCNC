@@ -117,7 +117,7 @@ pub(super) fn picture_tool(
     out.changed |= o.changed;
     match pk {
         Some(Picked::Tool(t)) => {
-            p.tool = t;
+            opkind::edit::pick_tool(p, Setting::Tool, Some(t), tools);
             out.changed = true;
         }
         Some(Picked::Manage) => out.open_tools = true,
@@ -364,7 +364,7 @@ fn rough_step(ui: &mut Ui, id: OperationId, p: &mut OpParams, ctx: &CardCtx<'_>,
     changed |= o.changed;
     let row = |s: Setting| o.rows.iter().find(|r| r.key == egui::Id::unique(s.name()));
     if let Some(t) = got {
-        p.tool2 = Some(t);
+        opkind::edit::pick_tool(p, Setting::Tool2, Some(t), tools);
     }
     match row(Setting::PassDepth) {
         Some(r) if r.reset => p.pass_depth = None,
@@ -477,7 +477,7 @@ fn finish_step(
     changed |= o.changed;
     let row = |key: &str| o.rows.iter().find(|r| r.key == egui::Id::unique(key));
     if let Some(t) = got {
-        p.tool = t;
+        opkind::edit::pick_tool(p, Setting::Tool, Some(t), tools);
     }
     match row(&Setting::FinishStepover.name()) {
         Some(r) if r.reset => p.f_so = None,

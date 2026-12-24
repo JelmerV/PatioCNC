@@ -293,7 +293,7 @@ pub fn chip_load_range(t: &Tool) -> (f64, f64) {
         "vbit" | "engrave" => 0.5,
         _ => 1.0,
     };
-    let width = if t.shape == "taper" && t.tip > 0.0 {
+    let width = if t.shape == "taper" {
         t.dia.min(2.0 * t.tip)
     } else {
         t.dia

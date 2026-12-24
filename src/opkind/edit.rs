@@ -143,8 +143,7 @@ pub fn set(
     let v = check_value(kind, field, v, ctx)?;
     let before = p.clone();
     match (s, v) {
-        (S::Tool, FieldValue::Tool(id)) => p.tool = id.unwrap_or_default(),
-        (S::Tool2, FieldValue::Tool(id)) => p.tool2 = id,
+        (S::Tool | S::Tool2, FieldValue::Tool(id)) => pick_tool(p, s, id, ctx.tools),
         (S::Rest, FieldValue::Tool(id)) => p.rest = id,
         (S::Dir, FieldValue::Choice(c)) => p.dir = c.to_string(),
         (S::Ramp, FieldValue::Bool(b)) => p.ramp = b,
@@ -181,6 +180,51 @@ pub fn set(
     Ok(Change {
         keys: changed_keys(&before, p),
     })
+}
+
+/// Takes out of a new operation what the last one had set for its tool: another tool starts with its own feeds and passes. (A relief's
+/// pass is that of its roughing mill and has just been set.)
+pub fn drop_tool_values(p: &mut OpParams) {
+    (p.custom, p.custom2) = (None, None);
+    (p.v_pass, p.flat_pass) = (None, None);
+    if p.kind != super::OpKind::Relief {
+        p.pass_depth = None;
+    }
+}
+
+/// Gives an operation another tool ([`Setting::Tool`] or [`Setting::Tool2`]), without what was made for the one before: that tool's custom
+/// feeds follow the new tool, and so does a depth per pass deeper than the new tool's own Max pass (a pass set for a 20 mm cutter
+/// breaks a 1 mm one). A shallower pass stays, and so does a drill's peck. Nothing happens when it is the same tool.
+pub fn pick_tool(p: &mut OpParams, s: Setting, id: Option<String>, tools: &[crate::model::Tool]) {
+    let main = s == Setting::Tool;
+    let now = if main {
+        Some(&p.tool)
+    } else {
+        p.tool2.as_ref()
+    };
+    if now.map(String::as_str).unwrap_or("") == id.as_deref().unwrap_or("") {
+        return;
+    }
+    let most = tools
+        .iter()
+        .find(|t| Some(&t.id) == id.as_ref())
+        .map_or(f64::MAX, |t| t.pd);
+    let hold = |v: &mut Option<f64>| *v = v.filter(|v| *v <= most + 1e-9);
+    if main != p.kind.pass_from_tool2() && p.kind != super::OpKind::Drill {
+        hold(&mut p.pass_depth);
+    }
+    let feeds = if main {
+        p.tool = id.unwrap_or_default();
+        hold(&mut p.v_pass);
+        &mut p.custom
+    } else {
+        p.tool2 = id;
+        hold(&mut p.flat_pass);
+        &mut p.custom2
+    };
+    if feeds.is_some() {
+        *feeds = Some(Default::default());
+    }
 }
 
 /// The keys of the project file whose values differ between `a` and `b`.

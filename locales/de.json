@@ -2296,6 +2296,7 @@
   "The linked pocket can only cut closed outlines without a live array.": "Die verknüpfte Tasche kann nur geschlossene Konturen ohne dynamisches Raster fräsen.",
   "The linked pocket has no outlines.": "Die verknüpfte Tasche hat keine Konturen.",
   "The linked pocket operation is missing.": "Die verknüpfte Taschenbearbeitung fehlt.",
+  "The machine cannot turn slower than {rpm} rpm, and this cutter is set for {own}: use it only if its maker allows that speed.": "Die Maschine kann nicht langsamer als {rpm} U/min drehen, und dieser Fräser ist auf {own} eingestellt: Verwenden Sie ihn nur, wenn der Hersteller diese Drehzahl erlaubt.",
   "The machine changes the tools itself and applies each tool's length offset (G43 H). Before you start, check that every tool is in its slot and its length is measured into its offset ({slots}): every depth after a tool change depends on it.": "Die Maschine wechselt die Werkzeuge selbst und wendet den Längenversatz jedes Werkzeugs an (G43 H). Prüfen Sie vor dem Start, dass jedes Werkzeug an seinem Platz ist und seine Länge in seinen Versatz eingemessen wurde ({slots}): Jede Tiefe nach einem Werkzeugwechsel hängt davon ab.",
   "The machine changes the tools itself: check that each tool is in its slot and its length offset (H) is measured before you start.": "Die Maschine wechselt die Werkzeuge selbst: Prüfen Sie vor dem Start, dass jedes Werkzeug an seinem Platz ist und sein Längenversatz (H) gemessen wurde.",
   "The machine has no folder yet.": "Die Maschine hat noch keinen Ordner.",

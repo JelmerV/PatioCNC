@@ -2296,6 +2296,7 @@
   "The linked pocket can only cut closed outlines without a live array.": "",
   "The linked pocket has no outlines.": "",
   "The linked pocket operation is missing.": "",
+  "The machine cannot turn slower than {rpm} rpm, and this cutter is set for {own}: use it only if its maker allows that speed.": "La macchina non può girare a meno di {rpm} rpm e questa fresa è impostata a {own}: usarla solo se il produttore consente quella velocità.",
   "The machine changes the tools itself and applies each tool's length offset (G43 H). Before you start, check that every tool is in its slot and its length is measured into its offset ({slots}): every depth after a tool change depends on it.": "La macchina cambia gli utensili da sola e applica la correzione di lunghezza di ciascuno (G43 H). Prima di iniziare, controlla che ogni utensile sia al suo posto e che la sua lunghezza sia misurata nella sua correzione ({slots}): ogni profondità dopo un cambio utensile dipende da questo.",
   "The machine changes the tools itself: check that each tool is in its slot and its length offset (H) is measured before you start.": "La macchina cambia gli utensili da sola: prima di iniziare controlla che ogni utensile sia al suo posto e che la sua correzione di lunghezza (H) sia misurata.",
   "The machine has no folder yet.": "La macchina non ha ancora una cartella.",

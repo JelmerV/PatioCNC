@@ -2296,6 +2296,7 @@
   "The linked pocket can only cut closed outlines without a live array.": "La poche liée ne peut couper que des contours fermés sans réseau dynamique.",
   "The linked pocket has no outlines.": "La poche liée n'a pas de contours.",
   "The linked pocket operation is missing.": "L'opération de poche liée est manquante.",
+  "The machine cannot turn slower than {rpm} rpm, and this cutter is set for {own}: use it only if its maker allows that speed.": "La machine ne peut pas tourner à moins de {rpm} tr/min, et cette fraise est réglée sur {own} : ne l'utilisez que si son fabricant autorise cette vitesse.",
   "The machine changes the tools itself and applies each tool's length offset (G43 H). Before you start, check that every tool is in its slot and its length is measured into its offset ({slots}): every depth after a tool change depends on it.": "La machine change les outils elle-même et applique la correction de longueur de chaque outil (G43 H). Avant de commencer, vérifiez que chaque outil est dans son emplacement et que sa longueur est mesurée dans sa correction ({slots}) : chaque profondeur après un changement d'outil en dépend.",
   "The machine changes the tools itself: check that each tool is in its slot and its length offset (H) is measured before you start.": "La machine change les outils elle-même : vérifiez que chaque outil est dans son emplacement et que sa correction de longueur (H) est mesurée avant de commencer.",
   "The machine has no folder yet.": "La machine n'a pas encore de dossier.",

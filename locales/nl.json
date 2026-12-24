@@ -2296,6 +2296,7 @@
   "The linked pocket can only cut closed outlines without a live array.": "De gekoppelde uitsparing kan alleen gesloten contouren zonder dynamisch patroon frezen.",
   "The linked pocket has no outlines.": "De gekoppelde uitsparing heeft geen contouren.",
   "The linked pocket operation is missing.": "De gekoppelde uitsparingsbewerking ontbreekt.",
+  "The machine cannot turn slower than {rpm} rpm, and this cutter is set for {own}: use it only if its maker allows that speed.": "De machine kan niet langzamer draaien dan {rpm} rpm, en deze frees is ingesteld op {own}: gebruik hem alleen als de fabrikant dat toerental toestaat.",
   "The machine changes the tools itself and applies each tool's length offset (G43 H). Before you start, check that every tool is in its slot and its length is measured into its offset ({slots}): every depth after a tool change depends on it.": "De machine wisselt het gereedschap zelf en past voor elk gereedschap de lengteverschuiving toe (G43 H). Controleer voor je begint of elk gereedschap op zijn positie zit en of de lengte in de bijbehorende verschuiving is gemeten ({slots}): elke diepte na een gereedschapswissel hangt ervan af.",
   "The machine changes the tools itself: check that each tool is in its slot and its length offset (H) is measured before you start.": "De machine wisselt het gereedschap zelf: controleer voor je begint of elk gereedschap op zijn positie zit en of de lengteverschuiving (H) is gemeten.",
   "The machine has no folder yet.": "De machine heeft nog geen map.",

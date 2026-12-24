@@ -173,6 +173,10 @@ impl App {
         if self.doc.selection().is_empty() {
             return Some(tr("Select one or more shapes first.").into());
         }
+        // the window stays open while the selection changes, so its menu entry's refusal is not enough
+        if let Some(why) = patiocnc_core::why::group_shape(self.doc.data(), self.doc.selection()) {
+            return Some(tr(why).into());
+        }
         let a = self.tools.array.clone();
         let src: Vec<usize> = patiocnc_core::ids::positions(self.doc.data(), self.doc.selection());
         let src_ids: Vec<ObjectId> = self.doc.selection().iter().copied().collect();
@@ -246,7 +250,8 @@ impl App {
                         self.command(r);
                     }
                 } else {
-                    let r = patiocnc_core::commands::arrays::create(&mut self.doc, &src, g);
+                    let r =
+                        patiocnc_core::commands::arrays::create_for(&mut self.doc, &sel, g, false);
                     self.command(r);
                 }
                 return None;
@@ -261,8 +266,7 @@ impl App {
                 self.doc.sel_mut().extend(added);
                 return None;
             }
-            let cps = arrays::place(&self.doc.data().loops, &src_ids, &g);
-            let r = patiocnc_core::commands::arrays::copy_grid(&mut self.doc, cps);
+            let r = patiocnc_core::commands::arrays::copy_grid(&mut self.doc, &sel, &g);
             let r = self.command(r).unwrap_or_default();
             self.doc
                 .set_selection(src_ids.iter().copied().chain(r).collect());
@@ -368,7 +372,7 @@ impl App {
         let (cx, cy) = (a.cx, a.cy);
         let c0 = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
         let r =
-            patiocnc_core::commands::arrays::copy_steps(&mut self.doc, &src, &steps, [cx, cy], c0);
+            patiocnc_core::commands::arrays::copy_steps(&mut self.doc, &sel, &steps, [cx, cy], c0);
         let made = self.command(r).unwrap_or_default();
         self.doc
             .set_selection(src_ids.iter().copied().chain(made).collect());

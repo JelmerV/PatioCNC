@@ -408,17 +408,10 @@ fn rotate_frame_and_rotate_drag_match_rotating_the_selection_with_its_tabs() {
         },
         |d| {
             let s = d.selection().clone();
-            let data = d.data();
-            let tabs0 = shapes::tab_positions(&data.loops, &data.ops, &s);
-            let orig: Vec<(ObjectId, LoopData)> = data
-                .loops
-                .iter()
-                .filter(|l| s.contains(&l.id))
-                .map(|l| (l.id, l.clone()))
-                .collect();
+            let start = modify::TurnStart::of(d.data(), &s);
             let mut c = Changed::default();
             for deg in [10.0, 30.0, 45.0] {
-                let f = modify::rotate_drag(d, &s, &orig, pivot, deg, &tabs0).unwrap();
+                let f = modify::rotate_drag(d, &s, &start, pivot, deg).unwrap();
                 c = any(c, f.changed);
             }
             d.end_continuous();

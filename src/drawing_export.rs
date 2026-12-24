@@ -1,6 +1,5 @@
 //! Export the editor's 2D contours in millimetres.
 use crate::model::{LoopData, ProjectData};
-use crate::parts::part_of;
 use crate::selection::Selection;
 use crate::shapes::{bbox_many, S};
 use std::collections::BTreeSet;
@@ -35,15 +34,16 @@ fn includes(project: &ProjectData, selection: Option<&Selection>, shape: &LoopDa
 }
 
 pub fn can_export(project: &ProjectData, selection: Option<&Selection>) -> bool {
+    let chosen = (project.instances.iter())
+        .filter(|i| !i.hide && selection.is_none_or(|ids| ids.contains(&i.id)));
+    // the Parts nested in a placed one are drawn with it
+    let placed = crate::nesting::reachable_from(project, chosen.map(|i| i.part));
     project
         .loops
         .iter()
         .any(|shape| includes(project, selection, shape))
-        || project
-            .instances
-            .iter()
-            .filter(|i| !i.hide && selection.is_none_or(|ids| ids.contains(&i.id)))
-            .filter_map(|i| part_of(project, i))
+        || (project.parts.iter())
+            .filter(|p| placed.contains(&p.id))
             .flat_map(|part| &part.loops)
             .any(|shape| drawable(shape) && !project.shape_hidden(shape))
 }

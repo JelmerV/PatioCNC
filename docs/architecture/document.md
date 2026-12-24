@@ -87,7 +87,7 @@ Operation references use `Option<OperationId>` in Rust where absent, encoded as 
 
 Shapes, Parts, Part shapes and instances share one `ObjectId` space. The wire value is a bare `u64`. Zero means unassigned on a new shape or absent on a manual tab. `ObjectId::from_wire` preserves the full range so `ids::normalize` can repair zero, duplicate and reserved IDs together and follow unambiguous Part and tab references. The allocation counter `sid` remains a raw integer; the `Document` selection is a `Selection` (`BTreeSet<ObjectId>`), and picks, selection units and object-list rows carry `ObjectId` too. Display expansion carries a `SyntheticId` alongside unassigned geometry and `ShapeRef` provenance. Picks resolve to editable source IDs. The temporary cutting projection encodes the reserved numbers in loop and tab IDs so existing consumers see the same identities.
 
-Use src/persist.rs for atomic replacement. A project save is `persistence::save_to` (core decides the file's name and which tools it carries; the app only picks the path). Project saves, abandoned-session snapshots (gui/src/recovery.rs, separate locks) and [setup restore](../user/recovery.md) have distinct lifetimes. A setup restore replaces local configuration and keeps the previous state. It excludes screen placement, recent projects and the open project’s copies.
+Use src/persist.rs for atomic replacement. A project save is `persistence::save_to` (core decides the file's name and which tools it carries; the app only picks the path). Project saves, abandoned-session snapshots (gui/src/recovery.rs, separate locks) and [setup restore](../user/recovery.md) have distinct lifetimes. A setup restore replaces local configuration and keeps the previous state. It excludes screen placement, recent projects and the open project’s copies. While the Part editor is open, a snapshot holds the whole project with the edits made so far written back on a copy.
 
 Unreadable settings and tool libraries are reported and moved aside by `persist::read_config`; core words the report (`SetAside::note`) and the app only shows it. If both moving and copying fail, the file stays where it is and the note says the next save replaces it with the defaults. Protect the original before retrying.
 
@@ -132,6 +132,10 @@ tool and machine syncs record no step and discard the steps whose replay would o
 (`Document::take_dropped_steps`, decision M16). The headless
 `document::journaled` coordinator combines the same journal with typed gestures and saved identity. The
 [editing plan](../plans/editing.md#migration-sequence-and-pilot) gives the order in which writers move to typed commands.
+
+A command that takes a selection changes all of it or nothing: a placed Part, or a shape of one picked in Operations, is never left
+behind by an edit of the loose shapes. Commands that move, copy or delete ask `why::group_shape`, those that change outlines ask
+`why::in_part`. `tests/selection_routes.rs` lists every command that takes a selection; a new one fails there until it is added.
 
 ### History budget
 

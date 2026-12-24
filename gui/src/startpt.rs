@@ -47,11 +47,11 @@ pub(crate) fn target_with_reason(app: &App) -> Result<ObjectId, &'static str> {
     let id = *app.doc.selection().iter().next().ok_or(pick)?;
     let d = app.doc.data();
     let visible = n_("Choose visible, unlocked drawing objects and a visible, unlocked layer.");
+    if app.loop_locked(id) {
+        return Err(patiocnc_core::why::LOCKED);
+    }
     let l = match d.loops.iter().find(|l| l.id == id) {
         Some(l) => {
-            if app.loop_locked(id) {
-                return Err(n_("The selection is locked: unlock it in the object list, its layer or its imported drawing"));
-            }
             if d.shape_hidden(l) {
                 return Err(visible);
             }

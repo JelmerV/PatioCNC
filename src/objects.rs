@@ -430,6 +430,7 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
         },
         |all, inner| all.extend(inner),
     );
+    let on_locked_layer = crate::locks::by_layer(d);
     for p in &d.parts {
         let Some(insts) = by_part.remove(&p.id) else {
             continue;
@@ -454,7 +455,7 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
             hidden: insts.iter().all(|i| i.hide),
             locked: insts.iter().all(|i| i.lock),
             layer_hidden: false,
-            layer_locked: false,
+            layer_locked: insts.iter().any(|i| on_locked_layer(i)),
             ops: ops.clone(),
             part: Some(p.id),
             instance: false,
@@ -478,7 +479,7 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
                 hidden: i.hide,
                 locked: i.lock,
                 layer_hidden: false,
-                layer_locked: false,
+                layer_locked: on_locked_layer(i),
                 ops: ops.clone(),
                 part: None,
                 instance: true,

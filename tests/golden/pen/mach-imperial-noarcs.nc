@@ -18,7 +18,7 @@ G54
 G0 Z0.1969
 T1 M6 (Tool 1: Fine pen 0.5 mm)
 (Pen: the spindle stays off)
-(Operation 1: draw with Fine pen 0.5 mm, pen down at 0 in below Z0, up at 0.0787 in above it)
+(Operation 1: draw with Fine pen 0.5 mm, pen down at 0 in below the stock top, up at 0.0787 in above it)
 G0 X0.5906 Y0.5906
 G0 Z0.5906
 (Pass 1)
@@ -296,7 +296,7 @@ G0 Z0.5906
 M0 (TEST 1 done in the air. Put paper under the pen, set Z0 on it. Resume)
 G0 Z0.5906
 (Pen: the spindle stays off)
-(Operation 2: draw with Fine pen 0.5 mm, pen down at 0 in below Z0, up at 0.0787 in above it)
+(Operation 2: draw with Fine pen 0.5 mm, pen down at 0 in below the stock top, up at 0.0787 in above it)
 G0 Z0.1969
 G0 X2.9528 Y1.2992
 (Pass 1)

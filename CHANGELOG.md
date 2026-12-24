@@ -8,6 +8,7 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **Z0 is on the bed in a new project**, not on the top of the stock, also in the sample projects and the gallery. If you set Z0 on
   the stock by mistake, the tool now stays in the air instead of cutting into the bed. Depths count from the thickness in Job setup,
   so measure the stock. *Z zero* in Job setup changes it back. Projects you open keep their own Z zero.
+  An inlay plug's own piece follows when you change *Z zero*, and a warning tells you when the files of a job have different ones.
   The label over the 3D preview now also counts Z from the work zero, as the G-code does.
 - **The tool no longer creeps down after a tool change.** On a machine that changes its own tools (the Mach3 / LinuxCNC post), a V-bit
   went down at its plunge rate all the way from the tool changer's height. Every program now moves across first, then goes down at

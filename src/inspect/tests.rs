@@ -59,6 +59,7 @@ fn finding_codes_are_pinned() {
         (Kind::ChamferReach, "check.chamfer-reach"),
         (Kind::TooClose, "check.too-close"),
         (Kind::TabCut, "check.tab-cut"),
+        (Kind::ZeroMismatch, "check.zero-mismatch"),
         (Kind::OutsideStock, "check.outside-stock"),
         (Kind::StockExceedsMachine, "check.stock-exceeds-machine"),
         (Kind::NoOperation, "check.no-operation"),

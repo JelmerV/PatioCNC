@@ -17,7 +17,7 @@ G21 G90
 G0 Z5
 ; Tool: Fine pen 0.5 mm
 ; Pen: the spindle stays off
-; Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below Z0, up at 2 mm above it
+; Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below the stock top, up at 2 mm above it
 G0 X25 Y5
 ; Pass 1
 G1 Z0 F300

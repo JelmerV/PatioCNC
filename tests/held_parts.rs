@@ -196,6 +196,10 @@ fn a_tab_that_the_cut_next_to_it_removes_holds_nothing() {
         let plate = d.loops[0].id;
         repeat(&mut d, plate, 3, 3, gap);
         expect(&d, free, &format!("tabs {high} high, gap {gap}"));
+        if gap < 8.0 {
+            let kinds: Vec<Kind> = warnings(&d).iter().map(|f| f.kind).collect();
+            assert!(kinds.contains(&Kind::TabCut), "tabs {high} high, gap {gap}");
+        }
     }
     // two plates 5 mm apart, the first with one tab, on the side of the second
     let pair = [[20.0, 20.0, 60.0, 80.0], [65.0, 20.0, 105.0, 80.0]];

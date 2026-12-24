@@ -777,3 +777,22 @@ fn a_slow_import_goes_to_the_group_it_was_asked_for() {
     assert_eq!(a.open_groups().len(), 1);
     assert_eq!(a.doc.data().loops.len(), n + 1);
 }
+
+/// Save in the question before leaving, with another file dialog open: no save begins, and a later one does not leave.
+#[test]
+fn a_save_that_does_not_begin_leaves_nothing_waiting() {
+    let mut a = app();
+    let path = temp("no-save").join("job.patio");
+    a.edit(None, |d| d.stock.w = 111.0);
+    let (_os, rx) = channel::<PathBuf>();
+    a.ui.dlg = Some(super::super::Dlg {
+        kind: DlgKind::ExportGcode,
+        job: crate::jobs::Job::spawn(&a.ctx, "file-dialog", move || Ok(rx.recv().ok())),
+        project: a.ui.file_work.project(),
+    });
+    a.save_then(Action::Quit);
+    assert!(!a.ui.file_work.saving() && a.ui.after_save.is_none());
+    a.write_project(path.to_str().unwrap());
+    settle(&mut a);
+    assert!(path.exists() && !a.ui.want_quit);
+}

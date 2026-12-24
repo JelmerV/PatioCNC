@@ -2388,6 +2388,7 @@
   "The plug of a linked inlay is made as the mirror image of its pocket where that lies on the stock. On the drawing it would be another plug than now, because the group is turned, mirrored or moved by part of 1/1000 mm. Turn, mirror or move the group back first.": "",
   "The plug of a linked inlay is made for one pocket, and a copy would be the second one. Copy only the outlines of the pocket: the plug follows them and gets the copies too.": "",
   "The plug of a linked inlay is made for one pocket, and a copy would be the second one. Copy the shape without the plug and make a new inlay there.": "",
+  "The plug of linked inlay {name} does not fit on its blank any more. Turn its group back, make the pocket smaller, or make the blank larger and set Plug center in Edit Feature… to the middle of the blank.": "",
   "The plug placement is out of range.": "",
   "The pocket of a linked inlay on the drawing also cuts shapes in this group, which its plug does not follow. Broken into shapes, they would change the plug. Give them an operation of their own first.": "",
   "The pocket of linked inlay {name} also cuts shapes in a group, which its plug does not follow. Give those shapes an operation of their own.": "",

@@ -182,7 +182,7 @@ impl Feature {
                         || cx + half_w > p.w
                         || cy + half_h > p.h
                     {
-                        return Err(tr("The linked plug no longer fits on its blank."));
+                        return Err(tr(scope::OFF_BLANK));
                     }
                 }
                 // Mirror the same region, including its holes. The existing Plug strategy

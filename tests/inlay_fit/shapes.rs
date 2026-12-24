@@ -406,7 +406,7 @@ pub fn fixed() -> Vec<Job> {
         vec![star([0.0, 0.0], 9.0, 4.0, 5)],
     );
     steep.vbit = vbit(30.0, 6.35, 0.0);
-    steep.vbit.pd = 0.5;
+    steep.vpass = Some(0.5);
     steep.blank = Some(8.0);
     steep.inch = true;
     v.push(steep);

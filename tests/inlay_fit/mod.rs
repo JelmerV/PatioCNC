@@ -9,6 +9,8 @@
 //! `what_a_rounded_tip_cannot_close_is_said` holds the app's warnings to what is measured.
 //! `search` is off by default: `COUNT=300 SEED=0 cargo test --release --test integration inlay_fit::search -- --ignored --nocapture`.
 use pairs::{Hand, Job};
+use patiocnc_core::model::Units;
+use patiocnc_core::pieces;
 use seat::Fit;
 
 mod pairs;
@@ -93,7 +95,7 @@ fn verdict(job: &Job, c: &pairs::Cut, f: &Fit) -> Vec<String> {
             .load()
             .iter()
             .zip(&c.tools)
-            .zip([job.vbit.pd, c.mill_pass])
+            .zip([job.vpass.unwrap_or(job.vbit.pd), c.mill_pass])
         {
             if load.bite > pass + BITE {
                 v.push(format!(
@@ -346,6 +348,64 @@ fn the_fixed_set_closes() {
         }
     }
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// What the V-bit does in the job's program for the pocket: a line of `[x, y, z]` for every time it goes down and stays down.
+fn vbit_lines(job: &Job) -> Vec<Vec<[f64; 3]>> {
+    let part = &pieces::generate_parts(&job.project(), Units::Metric).expect("a program")[0];
+    let mut section = part.out.lines.iter().map(String::as_str);
+    section
+        .find(|l| l.contains("inlay pocket, sloped walls"))
+        .expect("the V-bit's part");
+    let (mut at, mut v, mut down) = ([0.0, 0.0, 9.0], vec![], false);
+    for l in section.take_while(|l| !l.contains("Operation")) {
+        let to = |axis: char| {
+            let word = l.split(' ').find(|w| w.starts_with(axis));
+            word.and_then(|w| w[1..].parse::<f64>().ok())
+        };
+        for (a, axis) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            at[a] = to(axis).unwrap_or(at[a]);
+        }
+        let cuts = ["G1", "G2", "G3"].iter().any(|g| l.starts_with(g));
+        if cuts && !down {
+            v.push(vec![]);
+        }
+        down = cuts || (down && !l.starts_with("G0"));
+        if cuts {
+            v.last_mut().expect("a line").push(at);
+        }
+    }
+    v
+}
+
+/// The V-bit cuts each outline of a shape to its full depth, staying down between the passes, before it goes to the next one.
+#[test]
+fn an_outline_is_finished_before_the_next_one() {
+    let round = |r: f64| shapes::circle([0.0, 0.0], r);
+    let mut job = Job::new("ring", vec![round(15.0), round(4.0)]);
+    job.vpass = Some(1.0);
+    let lines = vbit_lines(&job);
+    assert_eq!(lines.len(), 2, "one line for each outline: {lines:?}");
+    for line in &lines {
+        let mut levels: Vec<f64> = line.iter().map(|p| p[2]).collect();
+        levels.dedup();
+        assert_eq!(levels, [-1.0, -2.0, -3.0]);
+    }
+    // the operation's pass depth only goes down from the bit's own, 2 mm here
+    job.vpass = Some(9.0);
+    let mut levels: Vec<f64> = vbit_lines(&job)[0].iter().map(|p| p[2]).collect();
+    levels.dedup();
+    assert_eq!(levels, [-2.0, -3.0]);
+}
+
+/// Where the V-bit clears a floor the end mill does not fit on, it goes from ring to ring without lifting.
+#[test]
+fn the_v_bit_stays_down_between_the_rings_of_a_floor() {
+    let lines = vbit_lines(&Job::new("stroke", vec![shapes::rect(24.0, 6.6)]));
+    let longest = lines.iter().map(Vec::len).max();
+    println!("{} lines, the longest of {longest:?} points", lines.len());
+    // the wall, the floor and a crease into each of the four corners, which goes down in two passes
+    assert!(lines.len() <= 10, "{} times down", lines.len());
 }
 
 /// The replay says what a tool is asked to take, from a program written by hand: a groove 3 mm deep in one pass after a

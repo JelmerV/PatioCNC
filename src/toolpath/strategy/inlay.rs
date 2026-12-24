@@ -4,8 +4,9 @@
 mod axis;
 mod passes;
 
-use super::super::geom::{component_of, group_by_component, nearest_order};
+use super::super::geom::{component_of, dist2, group_by_component};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
+use super::super::order::{visit_order, Place};
 use super::super::plan::{mk_jobs_cancel, reversed, Job, OpCtx, PlanTool};
 use super::super::runs::run_jobs;
 use super::super::{num, to_fixed, ToolGeo};
@@ -14,12 +15,13 @@ use super::{
     custom_feeds_note, jobs_bytes, prepare_cut, second_tool_passes, OpInput, Planned, Prepared,
     ResolvedTools, Strategy,
 };
+use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::{OpKind, Setting};
 use crate::role::ToolRole;
 use crate::toolpath::note::{Note, NoteCode, Unit};
-use passes::{Cone, Kind, Pass, Refused};
+use passes::{Cone, From, Kind, Pass, Refused};
 
 /// The highest ridge the V-bit leaves between its rings on a pocket's floor (mm): that high where the floor narrows to a
 /// point or the rings close, half of it where they run side by side. The room under the plug has to hold it.
@@ -52,6 +54,8 @@ struct InlayReady {
     passes: Vec<Pass>,
     /// The passes of each shape (indices into `passes`): walls, then floor, then creases.
     groups: Vec<Vec<usize>>,
+    /// The outline round each shape, for the order they are visited in.
+    outlines: Vec<Path>,
     /// Whether a ring is cut backwards: along a wall, and over the floor.
     ring_rev: [bool; 2],
     z0: f64,
@@ -65,8 +69,40 @@ enum InlayPrep {
     Ready(Box<InlayReady>),
 }
 
-/// Cut the V-bit's passes, each at its own depths. A pass that starts where the tool is goes straight down from there; any
-/// other is reached over the surface. A move that goes down is slowed so that it drops no faster than the plunge rate.
+/// The passes of one shape in the order to cut them, from where the tool is (`at`, left where it ends): walls, then floor,
+/// then creases, as they come, and of each kind the nearest line next. A line is cut to its full depth before the next one,
+/// so its passes stay together ([`From`]).
+fn in_reach<'a>(
+    shape: &[&'a Pass],
+    at: &mut [f64; 2],
+    cancel: &Cancel,
+) -> Result<Vec<&'a Pass>, GenError> {
+    let end = |p: Option<&[f64; 3]>| p.map_or([0.0; 2], |q| [q[0], q[1]]);
+    let mut out = Vec::with_capacity(shape.len());
+    for kind in shape.chunk_by(|a, b| a.kind == b.kind) {
+        let mut lines: Vec<&[&Pass]> = kind.chunk_by(|_, b| b.from != From::Anywhere).collect();
+        while !lines.is_empty() {
+            cancel.check()?;
+            let mut next = (f64::MAX, 0);
+            for (i, line) in lines.iter().enumerate() {
+                let far = dist2(end(line[0].pts.first()), *at);
+                if far < next.0 {
+                    next = (far, i);
+                }
+            }
+            let line = lines.remove(next.1);
+            *at = end(line[line.len() - 1].pts.last());
+            out.extend_from_slice(line);
+        }
+    }
+    Ok(out)
+}
+
+/// A rapid down stops this far above the wood (mm).
+const NEAR: f64 = 0.5;
+
+/// Cut the V-bit's passes, each at its own depths. A pass that starts where the tool is goes straight down from there, one
+/// beside it ([`From::Across`]) is reached at its depth, and any other over the surface, at rapid down to just above the wood. A move that goes down is slowed so that it drops no faster than the plunge rate.
 #[allow(clippy::too_many_arguments)] // the heights and feeds of one V-bit
 fn emit(
     b: &mut PathBuilder,
@@ -86,7 +122,9 @@ fn emit(
         let Some(&a) = pts.first() else { continue };
         b.pn = (idx + 1) as u32;
         let here = (b.cur[0] - a[0]).hypot(b.cur[1] - a[1]) < 1e-6 && b.cur[2] <= z0 + 1e-9;
-        if !here {
+        if !here && pass.from == From::Across {
+            b.feed(Some(a[0]), Some(a[1]), None, feed, MoveKind::Cut);
+        } else if !here {
             b.rapid(
                 None,
                 None,
@@ -94,8 +132,19 @@ fn emit(
                 MoveKind::Retract,
             );
             b.rapid(Some(a[0]), Some(a[1]), None, MoveKind::Approach);
+            let cut = if let From::Over(depth) = pass.from {
+                depth
+            } else {
+                0.0
+            };
+            let near = z0 + NEAR - cut;
+            if near < b.cur[2] - 1e-9 {
+                b.rapid(None, None, Some(near), MoveKind::Approach);
+            }
         }
-        b.feed(None, None, Some(z0 - a[2]), plunge, MoveKind::Plunge);
+        if (b.cur[2] - (z0 - a[2])).abs() > 1e-9 {
+            b.feed(None, None, Some(z0 - a[2]), plunge, MoveKind::Plunge);
+        }
         let mut at = a;
         for q in pts.into_iter().skip(1) {
             let len = (q[0] - at[0]).hypot(q[1] - at[1]);
@@ -257,7 +306,7 @@ impl Strategy for Inlay {
         // is inside it
         let ring_rev = [reversed(cut.dir, !female), reversed(cut.dir, true)];
         // the V-bit's own depth per pass (the operation's pass depth is the end mill's)
-        let vpass = if tool.pd > 0.0 { tool.pd } else { pdepth };
+        let vpass = inlay.vbit_pass;
         // what a rounded tip leaves in a crease holds the plug `up`, near `at`: said when it is more than the targets
         let tip_note = |up: f64, at: [f64; 2]| -> Option<Note> {
             let gap = up * tn;
@@ -497,7 +546,7 @@ impl Strategy for Inlay {
             .flat_map(|p| &p.pts)
             .map(|q| q[2])
             .fold(0.0, f64::max);
-        second_tool_passes(k, input.units, tool, Setting::Tool, vpass, deepest)?;
+        second_tool_passes(k, input.units, tool, Setting::VbitPass, vpass, deepest)?;
         if passes.is_empty() {
             notes.push(
                 Note::of_op(
@@ -515,7 +564,17 @@ impl Strategy for Inlay {
 
         // which shape each pass belongs to; walls first, then the floor, then the creases
         let starts: Vec<[f64; 2]> = passes.iter().map(|p| [p.pts[0][0], p.pts[0][1]]).collect();
-        let mut groups = group_by_component(&component_of(&group_region, &starts));
+        let shape_of = component_of(&group_region, &starts);
+        let mut groups = group_by_component(&shape_of);
+        let outlines = groups
+            .iter()
+            .map(|g| {
+                group_region
+                    .get(shape_of[g[0]])
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .collect();
         for g in &mut groups {
             g.sort_by_key(|&i| passes[i].kind);
         }
@@ -529,6 +588,7 @@ impl Strategy for Inlay {
                 ftool: ft,
                 passes,
                 groups,
+                outlines,
                 ring_rev,
                 z0,
                 sz,
@@ -594,9 +654,9 @@ impl Strategy for Inlay {
             }
             Ok(())
         };
-        let vbit = |b: &mut PathBuilder, what: &str| {
+        let vbit = |b: &mut PathBuilder, what: &str| -> Result<(), GenError> {
             if ready.passes.is_empty() {
-                return;
+                return Ok(());
             }
             b.tool(ToolRole::Main, ready.sz);
             b.op_comment(format!(
@@ -606,17 +666,22 @@ impl Strategy for Inlay {
                 what,
                 vtxt
             ));
-            // the passes of one shape after each other, the shapes from the nearest on
-            let starts: Vec<[f64; 2]> = ready
+            // the passes of one shape after each other, the shapes in the order of the end mill's pockets
+            let places: Vec<Place> = ready
                 .groups
                 .iter()
-                .filter_map(|g| g.first())
-                .map(|&i| [ready.passes[i].pts[0][0], ready.passes[i].pts[0][1]])
+                .zip(&ready.outlines)
+                .map(|(g, outline)| {
+                    let p = ready.passes[g[0]].pts[0];
+                    Place::contour(outline, true, [p[0], p[1]])
+                })
                 .collect();
-            let route: Vec<&Pass> = nearest_order(&starts, [b.cur[0], b.cur[1]])
-                .into_iter()
-                .flat_map(|g| ready.groups[g].iter().map(|&i| &ready.passes[i]))
-                .collect();
+            let mut at = [b.cur[0], b.cur[1]];
+            let mut route: Vec<&Pass> = Vec::with_capacity(ready.passes.len());
+            for g in visit_order(&places, at, cancel)? {
+                let shape: Vec<&Pass> = ready.groups[g].iter().map(|&i| &ready.passes[i]).collect();
+                route.extend(in_reach(&shape, &mut at, cancel)?);
+            }
             emit(
                 b,
                 &route,
@@ -627,14 +692,15 @@ impl Strategy for Inlay {
                 ready.vtool.plunge,
                 ready.vtool.feed,
             );
+            Ok(())
         };
         if ready.female {
             // the end mill clears the floor, then the V-bit cuts the walls, the corners and what the end mill left
             mill(&mut b)?;
-            vbit(&mut b, "sloped walls");
+            vbit(&mut b, "sloped walls")?;
         } else {
             // the V-bit cuts the sloped sides, then the end mill clears the holes and cuts the plug out
-            vbit(&mut b, "sloped sides");
+            vbit(&mut b, "sloped sides")?;
             mill(&mut b)?;
         }
         b.pause(input.resolved()?.common.pause.as_deref(), k, ready.sz);

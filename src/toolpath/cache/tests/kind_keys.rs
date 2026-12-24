@@ -108,6 +108,7 @@ fn an_inlay_and_a_plug_are_keyed_by_the_settings_they_use() {
             ),
             ("V-bit feeds", Box::new(|p| p.custom = feeds(321.0))),
             ("pass depth", Box::new(|p| p.pass_depth = Some(0.5))),
+            ("V-bit pass depth", Box::new(|p| p.v_pass = Some(0.4))),
             ("cut direction", Box::new(|p| p.dir = "conv".into())),
             ("ramp", Box::new(|p| p.ramp = !p.ramp)),
             ("depth", Box::new(|p| p.depth += 0.5)),

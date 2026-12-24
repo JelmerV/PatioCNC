@@ -60,7 +60,7 @@ The back of the plug stands above the surface (the blank's thickness less S) and
 
 A cone with its point h deep cuts a wall that reaches the surface h·t away. So both parts are cut by letting the cone's point follow three kinds of line:
 
-1. **The foot of the wall.** In the pocket the drawing shrunk by D·t, at depth D. Round the plug the drawing grown by 1 mm·t, at depth S + 1 mm. Going down in passes of the V-bit's own pass depth.
+1. **The foot of the wall.** In the pocket the drawing shrunk by D·t, at depth D. Round the plug the drawing grown by 1 mm·t, at depth S + 1 mm. Going down in passes of the V-bit's own pass depth, or of the operation's *V-bit pass* when that is less.
 2. **The creases**: where the shape is too narrow for the foot line, the point follows the middle of the shape (the medial axis, from the same code V-carve uses) at the depth where the cone just touches both walls. That is one rule for three cases:
    - an **inside corner** of the pocket (a corner of the drawing that points outwards): the point climbs from the foot's corner to the drawn corner at the surface, and the corner comes out sharp;
    - a **part that closes before the full depth** (narrower than 2·D·t): a V-groove along its middle, as deep as its width allows;
@@ -71,6 +71,8 @@ A cone with its point h deep cuts a wall that reaches the surface h·t away. So 
 Then the end mill cuts the plug out through the blank, round the foot of its slope, last.
 
 Nothing is cut outside the drawn line (the pocket's wall is the cone's flank, never its point) and the end mill stays a hair inside the foot the V-bit cuts. Moves that go down are held to the tool's plunge rate, and every V-bit pass takes at most its pass depth.
+
+Each shape gets its walls, then its floor, then its creases. Of each kind the nearest line comes next, and a line is cut to its full depth before the next one. The rings over one patch of floor follow each other without a lift: every ring keeps a step clear of the edge of what the point may enter, so a way across of up to a step and a half does too.
 
 ### The tip
 

@@ -11,6 +11,8 @@ pub struct InlaySettings {
     /// The flat end mill (`ToolRoles`' [`crate::role::Second::Flat`]); `None` when none is chosen or it is not in the tool list
     /// (the strategy refuses the operation). Whether it is a flat end mill with usable values is the strategy's to say.
     pub mill: Option<InlayMill>,
+    /// The most the V-bit goes down in one pass, mm: the operation's own value, at most the bit's pass depth.
+    pub vbit_pass: f64,
     /// How far above `z0` the V-bit lifts between its rings: the job's safe height, at most 1 mm.
     pub hop: f64,
     /// A plug's own settings; `None` for an inlay pocket.
@@ -39,9 +41,10 @@ pub struct PlugSettings {
     pub through: f64,
 }
 
-/// The settings of an Inlay or a Plug: `p` as authored, `tools` held to `env.limits`.
-pub(super) fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> InlaySettings {
+/// The settings of an Inlay or a Plug: `p` as authored, `vbit` as the operation uses it, `tools` held to `env.limits`.
+pub(super) fn resolve(p: &OpParams, vbit: &Tool, tools: &OpTools, env: &OpEnv) -> InlaySettings {
     InlaySettings {
+        vbit_pass: p.inlay_vbit_pass(vbit),
         mill: p.roles().second.id().and(tools.second.as_ref()).map(|t| {
             let (tool, held) = match &p.custom2 {
                 Some(cf) => custom_feeds(cf, t, &env.limits),
@@ -88,6 +91,7 @@ mod tests {
             inlay_of(&p, None, &e),
             InlaySettings {
                 mill: None,
+                vbit_pass: tool("vbit").pd,
                 hop: 1.0,
                 plug: None
             },
@@ -106,6 +110,7 @@ mod tests {
                     held: String::new(),
                     pass: 1.5,
                 }),
+                vbit_pass: tool("vbit").pd,
                 hop: 0.4,
                 plug: None
             },
@@ -116,7 +121,15 @@ mod tests {
             inlay_of(&p, Some(tool("vbit")), &e).mill.unwrap().tool,
             tool("vbit")
         );
+        // the V-bit's pass depth: the operation's own up to the bit's, whatever the end mill's is
+        let pd = tool("vbit").pd;
+        for (own, want) in [(0.4, 0.4), (pd + 5.0, pd), (0.0, pd)] {
+            p.v_pass = Some(own);
+            assert_eq!(inlay_of(&p, Some(tool("flat")), &e).vbit_pass, want);
+        }
+        p.v_pass = None;
         p.pass_depth = Some(0.7);
+        assert_eq!(inlay_of(&p, Some(tool("flat")), &e).vbit_pass, pd);
         assert_eq!(inlay_of(&p, Some(tool("flat")), &e).mill.unwrap().pass, 0.7);
         p.pass_depth = Some(0.0);
         assert_eq!(inlay_of(&p, Some(tool("flat")), &e).mill.unwrap().pass, 1.5);

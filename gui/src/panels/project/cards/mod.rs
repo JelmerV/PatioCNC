@@ -192,6 +192,7 @@ pub(super) fn show_card_body(
         } else if opkind::shows(k, Setting::PassDepth, p) {
             changed |= rows::depth_rows(ui, id, p, tools, stock_t, l1);
         }
+        changed |= rows::vbit_pass_row(ui, id, p, tools, l1);
         changed |= rows::flat_rows(ui, id, p, tools, l1);
         changed |= rows::finish_steps(ui, id, p, tools, l1);
     }

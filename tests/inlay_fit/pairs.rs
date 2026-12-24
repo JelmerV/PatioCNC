@@ -35,6 +35,8 @@ pub struct Job {
     pub vbit: Tool,
     pub mill: Tool,
     pub depth: f64,
+    /// The V-bit's pass depth typed in the operations; `None` leaves the bit's own.
+    pub vpass: Option<f64>,
     /// The plug's *Room under the plug* as typed; `None` leaves the app's own.
     pub gap: Option<f64>,
     /// The thickness of a separate blank for the plug; `None` cuts it beside the pocket.
@@ -58,6 +60,7 @@ impl Job {
             vbit: vbit(60.0, 6.35, 0.0),
             mill: mill(3.175),
             depth: 3.0,
+            vpass: None,
             gap: None,
             blank: None,
             inch: false,
@@ -91,6 +94,7 @@ impl Job {
             o.p.tool = self.vbit.id.clone();
             o.p.tool2 = Some(self.mill.id.clone());
             o.p.depth = self.depth;
+            o.p.v_pass = self.vpass;
             if o.p.kind == OpKind::Plug && self.gap.is_some() {
                 o.p.fit = self.gap;
             }

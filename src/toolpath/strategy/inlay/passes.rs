@@ -94,6 +94,19 @@ pub(super) struct Pass {
     pub(super) pts: Vec<[f64; 3]>,
     /// A ring: cut either way round.
     pub(super) ring: bool,
+    /// How it is reached from the pass before it.
+    pub(super) from: From,
+}
+
+/// How a pass is reached from the one before it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum From {
+    /// It may follow any other: nothing is known to be cut where it starts.
+    Anywhere,
+    /// It comes right after the pass before it, over the surface: the wood is cut to this depth where it starts.
+    Over(f64),
+    /// It comes right after the pass before it, straight across at the same depth.
+    Across,
 }
 
 impl Pass {
@@ -147,6 +160,7 @@ fn levelled(kind: Kind, ring: bool, pts: &[[f64; 3]], pass: f64, out: &mut Vec<P
     }
     let n = ((deepest / pass) - 1e-9).ceil().max(1.0) as usize;
     let mut pts = pts.to_vec();
+    let mut fresh = true;
     for j in 1..n {
         pts = split_at(&pts, j as f64 * pass);
     }
@@ -172,6 +186,15 @@ fn levelled(kind: Kind, ring: bool, pts: &[[f64; 3]], pass: f64, out: &mut Vec<P
         if pts.len() == 1 && below(&pts[0]) {
             runs.push(pts.clone());
         }
+        let mut from = |lo: f64| {
+            // the first pass of a line stands on its own; every other follows it, over what the level above has cut
+            let first = std::mem::take(&mut fresh);
+            if first {
+                From::Anywhere
+            } else {
+                From::Over(lo)
+            }
+        };
         let whole = runs.len() == 1 && runs[0].len() == pts.len();
         for mut run in runs {
             for p in &mut run {
@@ -184,6 +207,7 @@ fn levelled(kind: Kind, ring: bool, pts: &[[f64; 3]], pass: f64, out: &mut Vec<P
                 kind,
                 pts: run,
                 ring: ring && whole,
+                from: from(lo),
             });
         }
     }
@@ -198,9 +222,39 @@ fn crease(chain: &[[f64; 3]], cone: &Cone, base: f64, cap: f64) -> Vec<[f64; 3]>
         .collect()
 }
 
+/// Turns the closed `line` so that it starts, and ends, at its point nearest to `at`; returns how far that is.
+fn start_near(line: &mut Vec<[f64; 2]>, at: [f64; 2]) -> f64 {
+    let mut best = (f64::MAX, 0, [0.0; 2]);
+    for (i, w) in line.windows(2).enumerate() {
+        let (a, d) = (w[0], [w[1][0] - w[0][0], w[1][1] - w[0][1]]);
+        let len2 = d[0] * d[0] + d[1] * d[1];
+        let t = if len2 > 0.0 {
+            (((at[0] - a[0]) * d[0] + (at[1] - a[1]) * d[1]) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let q = [a[0] + t * d[0], a[1] + t * d[1]];
+        let far = (q[0] - at[0]).hypot(q[1] - at[1]);
+        if far < best.0 {
+            best = (far, i, q);
+        }
+    }
+    let (far, i, q) = best;
+    if far < f64::MAX {
+        // the line repeats its first point at the end
+        line.pop();
+        line.rotate_left(i + 1);
+        line.insert(0, q);
+        line.push(q);
+        line.dedup();
+    }
+    far
+}
+
 /// Rings over `area` at `depth`, `step` apart, from its edge inward; the edge itself is not one of them. The outermost
 /// ring goes down in passes of `pass`: it may be in wood nothing has cut yet. The rings of one part follow each other in
-/// this order: each takes a sliver beside the one before.
+/// this order: each takes a sliver beside the one before, and starts next to where that one ended, so the bit mostly stays
+/// down.
 fn floor_rings(
     area: &[Path],
     depth: f64,
@@ -213,6 +267,7 @@ fn floor_rings(
     for part in components(area) {
         let mut cur = part.to_vec();
         let mut outermost = true;
+        let mut at: Option<[f64; 2]> = None;
         loop {
             cancel.check()?;
             cur = grow(&cur, -step);
@@ -224,17 +279,26 @@ fn floor_rings(
                 if count > MAX_RINGS {
                     return Ok(false);
                 }
-                let pts: Vec<[f64; 3]> = path_f(ring, false, true)
-                    .into_iter()
-                    .map(|p| [p[0], p[1], depth])
-                    .collect();
+                let mut line = path_f(ring, false, true);
+                let away = at.map_or(f64::MAX, |q| start_near(&mut line, q));
+                at = line.first().copied();
+                let pts: Vec<[f64; 3]> = line.into_iter().map(|p| [p[0], p[1], depth]).collect();
                 if outermost {
+                    let first = out.len();
                     levelled(Kind::Floor, true, &pts, pass, out);
+                    // (a part's outermost line may be several rings: they stay together)
+                    if let Some(p) = out.get_mut(first).filter(|_| away < f64::MAX) {
+                        p.from = From::Over(0.0);
+                    }
                 } else {
+                    // Every ring keeps a step clear of the edge of what the bit may enter, so a way across of up to a step
+                    // and a half does too. The wood on it is within a step of a ring already cut: a sliver, as the ring's.
+                    let near = away <= 1.5 * step;
                     out.push(Pass {
                         kind: Kind::Floor,
                         pts,
                         ring: true,
+                        from: if near { From::Across } else { From::Over(0.0) },
                     });
                 }
             }

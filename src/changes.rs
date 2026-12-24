@@ -415,6 +415,7 @@ const SETTINGS: &[(&str, &str, Val)] = &[
     ("fit", n_("room under the plug"), Val::Len),
     ("flat", n_("flat depth"), Val::Len),
     ("flatPass", n_("clearing pass depth"), Val::Len),
+    ("vPass", n_("V-bit pass depth"), Val::Len),
     ("flatStock", n_("wall stock"), Val::Len),
     ("pause", n_("pause afterwards"), Val::Text),
     ("custom", n_("custom feeds and speeds"), Val::Text),

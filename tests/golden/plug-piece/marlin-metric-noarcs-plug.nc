@@ -12,7 +12,7 @@
 ; 18000 rpm, then resume', 'Start the spindle at 18000 rpm, then
 ; resume', 'Stop the spindle, then resume'. Resume it when you are
 ; ready; the spindle starts again by itself.
-; Cutting:                Down to Z -8 mm. 651 mm of cutting, about 31 s in all.
+; Cutting:                Down to Z -8 mm. 647 mm of cutting, about 30 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)
 ; Plug piece 200 x 150 x 8 mm; XY0 = lower-left corner of the piece, Z0 = top surface
@@ -24,6 +24,7 @@ G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 2: inlay plug, sloped sides, 60 deg V-bit 6.35 mm
 G0 X29.423 Y50
+G0 Z0.5
 ; Pass 1
 G1 Z-2 F600
 G1 X29.429 Y50.084 F1800

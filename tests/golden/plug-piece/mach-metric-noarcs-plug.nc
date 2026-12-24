@@ -3,7 +3,7 @@
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X29.423)
 (                        Y50.)
 (Tools:                  T1 60 V-bit -1/4in-, T2 1/8in flat end mill. 1 tool change -M6-.)
-(Cutting:                Down to Z -8 mm. 651 mm of cutting, about 35 s in all.)
+(Cutting:                Down to Z -8 mm. 647 mm of cutting, about 34 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - Mach3 / LinuxCNC)
 (Plug piece 200 x 150 x 8 mm; XY0 = lower-left corner of the piece, Z0 = top surface)
@@ -16,6 +16,7 @@ M3 S18000
 G4 P2
 (Operation 2: inlay plug, sloped sides, 60 deg V-bit 6.35 mm)
 G0 X29.423 Y50
+G0 Z0.5
 (Pass 1)
 G1 Z-2 F600
 G1 X29.429 Y50.084 F1800

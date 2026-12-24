@@ -411,6 +411,8 @@ pub enum Setting {
     FlatStock,
     /// V-carve: maximum floor cusp height for sharp V-bit floor clearing.
     FlatCusp,
+    /// Inlay pocket and plug: the V-bit's pass depth.
+    VbitPass,
     /// Holding tabs.
     Tabs,
     /// The tabs' placement, count, width and height.
@@ -475,7 +477,7 @@ pub enum Setting {
 
 impl Setting {
     /// The rows of a card (every setting but the fields within a row).
-    pub const ROWS: [Setting; 51] = [
+    pub const ROWS: [Setting; 52] = [
         Setting::Shapes,
         Setting::Layers,
         Setting::Preset,
@@ -506,6 +508,7 @@ impl Setting {
         Setting::FlatPass,
         Setting::FlatStock,
         Setting::FlatCusp,
+        Setting::VbitPass,
         Setting::Tabs,
         Setting::TabLayout,
         Setting::Helix,
@@ -604,6 +607,7 @@ pub fn shows(kind: OpKind, s: Setting, p: &OpParams) -> bool {
         S::Flat => kind == K::VCarve,
         S::FlatPass | S::FlatStock => kind == K::VCarve && p.roles().flat_mill().is_some(),
         S::FlatCusp => kind == K::VCarve && p.flat.is_some_and(|v| v > 1e-6),
+        S::VbitPass => matches!(kind, K::Inlay | K::Plug),
         S::Tabs => kind.is_profile(),
         S::TabLayout => kind.is_profile() && p.tabs,
         S::Clearing => kind == K::Pocket,
@@ -636,6 +640,7 @@ pub fn tools_allow(kind: OpKind, s: Setting, p: &OpParams, tools: &[Tool]) -> bo
         S::Rest => main_shape == Some("flat"),
         S::WallLeave | S::FinishPass => matches!(main_shape, Some("flat" | "ball")),
         S::FlatPass | S::FlatStock => clearing_tool(p, tools).is_some(),
+        S::VbitPass => find(&p.tool).is_some_and(|t| t.pd.is_finite() && t.pd > 0.0),
         S::FlatCusp => find(&p.tool).is_some_and(|t| {
             let g = crate::toolpath::ToolGeo::new(t);
             g.cone && g.rt == 0.0
@@ -750,8 +755,8 @@ pub fn advanced_on(p: &OpParams, tools: &[Tool]) -> usize {
     .count()
 }
 
-/// The values a row's field may take, in mm, mm/min, %, degrees, seconds or a count. The V-carve clearing pass is also capped by
-/// the clearing tool's own pass depth.
+/// The values a row's field may take, in mm, mm/min, %, degrees, seconds or a count. The V-carve clearing pass and
+/// the V-bit pass of an inlay are also capped by their tool's own pass depth.
 pub fn range(kind: OpKind, s: Setting) -> (f64, f64) {
     match s {
         S::Depth => match kind {
@@ -763,7 +768,7 @@ pub fn range(kind: OpKind, s: Setting) -> (f64, f64) {
         },
         S::ThroughOffset => (-100.0, 100.0),
         S::PassDepth | S::Flat => (0.01, 1000.0),
-        S::FlatPass => (0.01, f64::INFINITY),
+        S::FlatPass | S::VbitPass => (0.01, f64::INFINITY),
         S::FlatStock => (0.0, 1000.0),
         S::FlatCusp => (0.005, 1.0),
         S::FinishPass => (0.1, 1000.0),
@@ -854,6 +859,7 @@ pub fn label(kind: OpKind, s: Setting) -> Option<&'static str> {
         (S::Tool2, K::VCarve) => n_("Clear with"),
         (S::Tool2, _) => n_("Flat"),
         (S::PassDepth, K::Drill) => n_("Peck"),
+        (S::PassDepth, K::Inlay | K::Plug) => n_("Flat pass"),
         (S::PassDepth, _) => n_("Pass"),
         (S::BoreAngle, _) => n_("Helix angle"),
         (S::Depth, K::Chamfer) => n_("Width"),
@@ -883,6 +889,8 @@ pub fn tip(kind: OpKind, s: Setting) -> Option<&'static str> {
         (S::Overrun, _) => n_("The tip goes this much deeper than the chamfer and the same distance further from the material, so the flank of the bit cuts the edge cleanly. Off: as deep as the bit, the stock and the shape allow, up to 1 mm. The cut that clears that side should run before the Chamfer"),
         (S::BoreAngle, _) => n_("How steeply the tool spirals down into the hole. A lower angle is gentler on the cutter and takes more turns; one turn never goes down more than the pass depth"),
         (S::PassDepth, K::Drill) => n_("Depth of one peck: the drill goes this deep, lifts to clear the chips and goes in again until the full depth is reached"),
+        (S::PassDepth, K::Inlay | K::Plug) => n_("Maximum depth of a single pass of the flat end mill. The V-bit has its own"),
+        (S::VbitPass, _) => n_("Maximum depth of a single pass of the V-bit, up to the pass depth of the bit in the tool list. The flat end mill has its own"),
         (S::PassDepth, _) => n_("Maximum depth of a single pass: the cut goes down in passes of this depth until the full depth is reached"),
         (S::Helix, K::Pocket) => n_("Enters the first ring of the pocket in a spiral down instead of ramping along it or plunging: a smoother entry for an end mill that does not cut at its centre. It takes priority over Ramp in on that ring; Ramp in still applies to the rings inside it, and where the spiral does not fit"),
         (S::Helix, _) => n_("Enters the cut in a spiral down on the waste side, next to the start of the path, instead of ramping along it or plunging. It takes priority over Ramp in (which is used where the spiral does not fit) and leaves a round hole in the waste about two tool diameters wide: lower the Circle size, or untick this and use Ramp in, if that material matters"),

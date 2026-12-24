@@ -458,7 +458,7 @@ fn a_new_operation_of_another_kind_inherits_every_key_but_these() {
     });
     let mut reset: BTreeMap<OpKind, BTreeSet<String>> = BTreeMap::new();
     for kind in OpKind::ALL {
-        let p = shapes::new_op_params(&d, kind);
+        let p = shapes::new_op_params(&d, &Default::default(), kind);
         let mut k = diff(&last, &p);
         k.remove("type");
         reset.insert(kind, k);

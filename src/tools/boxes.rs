@@ -353,8 +353,8 @@ fn origin(ctx: &ToolContext) -> [f64; 2] {
 }
 
 /// The plates of box `p` for the thickness of the active sheet, laid out there to the right of the drawing (in rows no wider than the
-/// sheet), their reliefs for a cutter (`dogbone`: diameter and style), and the outside cut. Plates that would reach another sheet go
-/// beside all of them, where nothing is cut, with a note.
+/// sheet), their reliefs for a cutter (`dogbone`: diameter and style), and the outside cut. With several sheets, when a plate would reach
+/// another one or lie on none, they all go beside the sheets, where nothing is cut, with a note.
 fn edits(ctx: &ToolContext, p: &Params, dogbone: Option<(f64, Relief)>) -> Planned {
     let (d, stock) = (ctx.data, ctx.board().stock);
     let t = stock.t;
@@ -377,7 +377,14 @@ fn edits(ctx: &ToolContext, p: &Params, dogbone: Option<(f64, Relief)>) -> Plann
         plates(&panels, dogbone, &placed)
     };
     let (mut upright, mut dogs) = from(origin(ctx));
-    let beside = sheets::meets_another(d, ctx.board().id, upright.iter().flatten());
+    let board = ctx.board().id;
+    let places = Places::new(d);
+    let off = |l: &LoopData| {
+        sheets::several(d)
+            && shapes::bbox(l).and_then(|b| places.of(b)) != sheets::index_of(d, board)
+    };
+    let beside = sheets::meets_another(d, board, upright.iter().flatten())
+        || upright.iter().flatten().any(off);
     if beside {
         (upright, dogs) = from(sheets::beside_all(d));
     }

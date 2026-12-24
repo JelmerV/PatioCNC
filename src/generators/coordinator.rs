@@ -105,7 +105,7 @@ pub fn follow_edit(
         touched.0.remove(&Dependency::StockThickness);
         request(
             &mut requested,
-            on_other_boards(&index, before, staged, true),
+            on_other_boards(&index, &Boards::new(before), staged, true),
         );
     }
     follow_indexed(
@@ -122,19 +122,19 @@ fn request(requested: &mut Vec<Request>, keys: Vec<InstanceKey>) {
     }
 }
 
-/// With several sheets: the sets of `index` (built from `after`) that lie elsewhere on the sheets than in `before`, or on a sheet that
+/// With several sheets: the sets of `index` (built from `after`) that lie elsewhere on the sheets than they `was`, or on a sheet that
 /// got another thickness (`thicker`). A set made for the sheet it is on already changes nothing when it is made again, so a drag that
 /// ends on a sheet of another thickness always ends with the set made for it.
 fn on_other_boards(
     index: &DependencyIndex,
-    before: &ProjectData,
+    was: &Boards,
     after: &ProjectData,
     thicker: bool,
 ) -> Vec<InstanceKey> {
-    let (was, is) = (Boards::new(before), Boards::new(after));
+    let is = Boards::new(after);
     (index.on_sheets())
         .filter(|(_, members)| {
-            is.moved_since(&was, members) || (thicker && is.under(members) != was.under(members))
+            is.moved_since(was, members) || (thicker && is.under(members) != was.under(members))
         })
         .map(|(key, _)| key)
         .collect()
@@ -170,18 +170,21 @@ pub(crate) fn follow_sheet(
 
 /// [`follow_edit`] for an ordinary edit (Ext 5i: a shape moved, a group or an operation changed): the stock's thickness is
 /// left to the stock commands, which follow it themselves, so a set is never made twice for one edit. With several sheets a set that
-/// moved is made for the sheet it is on now. Nothing to do, and no diff, when no set reads what ordinary edits change.
+/// moved is made for the sheet it is on now, unless `moves` is false: a frame of a drag leaves that to its end ([`follow_moves`]).
+/// Nothing to do, and no diff, when no set reads what ordinary edits change.
 pub fn follow_ordinary_edit(
     registry: &[&dyn DynGenerator],
     before: &ProjectData,
     staged: &mut ProjectData,
+    moves: bool,
     cancel: &AtomicBool,
     limits: Limits,
 ) -> Result<Regenerated, CoordError> {
     let index = DependencyIndex::build(registry, staged);
     let mut moved = Vec::new();
-    if index.reads_thickness() && (sheets::several(before) || sheets::several(staged)) {
-        request(&mut moved, on_other_boards(&index, before, staged, false));
+    if moves && index.reads_thickness() && (sheets::several(before) || sheets::several(staged)) {
+        let was = Boards::new(before);
+        request(&mut moved, on_other_boards(&index, &was, staged, false));
     }
     if !index.reads_edits() && moved.is_empty() {
         return Ok(Regenerated::default());
@@ -189,6 +192,30 @@ pub fn follow_ordinary_edit(
     let mut touched = Touched::between(before, staged, &index);
     touched.0.remove(&Dependency::StockThickness);
     follow_indexed(registry, &index, staged, &touched, &moved, cancel, limits)
+}
+
+/// Regenerates, on `staged`, the sets whose shapes lie elsewhere on the sheets than they `was`, for the sheet they are on now, and nothing
+/// else the edit in between touched.
+pub(crate) fn follow_moves(
+    registry: &[&dyn DynGenerator],
+    was: &Boards,
+    staged: &mut ProjectData,
+) -> Result<Regenerated, CoordError> {
+    let index = DependencyIndex::build(registry, staged);
+    if !index.reads_thickness() {
+        return Ok(Regenerated::default());
+    }
+    let mut moved = Vec::new();
+    request(&mut moved, on_other_boards(&index, was, staged, false));
+    follow_indexed(
+        registry,
+        &index,
+        staged,
+        &Touched::default(),
+        &moved,
+        &AtomicBool::new(false),
+        Limits::default(),
+    )
 }
 
 /// Refuses, before anything runs, settings that do not fit their generator's form (its fields, and each value by the

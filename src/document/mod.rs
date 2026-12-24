@@ -14,6 +14,7 @@ use crate::history::journal::{Gesture, Selection, StepError};
 use crate::history::{History, Scope};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Machine, ProjectData, ProjectFile, Tool};
+use crate::sheets::Boards;
 use crate::{ids, shapes};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -108,6 +109,9 @@ pub struct Document {
     edit_snap: Option<(u64, Arc<ProjectData>)>,
     /// An open typed gesture ([`Document::apply_continuous`]) and whether the project was dirty before it.
     gesture: Option<(Gesture, bool)>,
+    /// Where the shapes lay on the sheets when the open gesture first moved some, and what then makes the sets for the sheet they end on
+    /// ([`Document::follow_moves_at_end`]).
+    moves: Option<(Boards, gesture_end::FollowMoves)>,
     /// Library syncs that arrived during a typed gesture: applied in order when it closes.
     deferred: Vec<LibrarySync>,
     /// Labels of the undo and redo steps library syncs discarded since [`Document::take_dropped_steps`] last asked.
@@ -156,6 +160,7 @@ impl Document {
             edit_ver: 0,
             edit_snap: None,
             gesture: None,
+            moves: None,
             deferred: Vec::new(),
             dropped: Vec::new(),
             refused: None,
@@ -370,6 +375,7 @@ impl Document {
     /// ([`Document::take_gesture_failure`]).
     pub fn cancel_continuous(&mut self) -> Changed {
         let mut changed = Changed::default();
+        self.moves = None;
         if let Some((gesture, before_modified)) = self.gesture.take() {
             self.working = None;
             // what followed is taken back with the gesture: nothing to say about it
@@ -417,6 +423,7 @@ impl Document {
     /// whose net change cannot be recorded is taken back if it can be, and otherwise reported
     /// ([`Document::take_gesture_failure`]).
     fn commit_gesture(&mut self) -> bool {
+        self.follow_moves();
         let Some((gesture, before_modified)) = self.gesture.take() else {
             return false;
         };
@@ -691,6 +698,7 @@ impl Document {
             edit_ver: self.edit_ver | SCRATCH_VER,
             edit_snap: None,
             gesture: None,
+            moves: None,
             deferred: Vec::new(),
             dropped: Vec::new(),
             refused: None,

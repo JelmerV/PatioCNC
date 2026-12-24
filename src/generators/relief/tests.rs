@@ -42,7 +42,7 @@ fn sel(ids: &[ObjectId]) -> Selection {
 /// A 3D relief operation, which carves the relief.
 fn carve(doc: &mut Document) {
     crate::commands::scripted::run(doc, None, |d| {
-        let p = crate::shapes::new_op_params(d, OpKind::Relief);
+        let p = crate::shapes::new_op_params(d, &Default::default(), OpKind::Relief);
         let id = crate::ids::OperationId::from_wire(d.oid + 1);
         d.ops.push(crate::model::Operation {
             id: id.expect("a fresh operation id"),

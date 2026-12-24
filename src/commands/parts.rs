@@ -83,7 +83,7 @@ fn kept<R: Default>(
         let mut wanted = before.clone();
         asked(&mut wanted);
         let kept = linked::keep_outlines(&wanted, d, &memo, |w| {
-            super::follow(&before, w);
+            super::follow(&before, w, false);
             crate::ids::normalize(w);
             crate::shapes::repair_refs(w);
         });

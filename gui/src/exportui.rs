@@ -121,7 +121,12 @@ pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
 }
 
 /// Review the current project and generated result without changing export acknowledgements.
-fn review(ui: &mut egui::Ui, doc: &crate::app::Document, tp: &mut crate::app::Toolpaths) -> bool {
+fn review(
+    ui: &mut egui::Ui,
+    doc: &crate::app::Document,
+    tp: &mut crate::app::Toolpaths,
+    cuts: &patiocnc_core::sheets::Cuts,
+) -> bool {
     let mut fix = false;
     egui::CollapsingHeader::new(tr("Review job"))
         .default_open(true)
@@ -167,7 +172,6 @@ fn review(ui: &mut egui::Ui, doc: &crate::app::Document, tp: &mut crate::app::To
                                 .collect()
                         })
                     });
-                    let cuts = patiocnc_core::sheets::Cuts::new(d);
                     for (i, o) in d.ops.iter().enumerate() {
                         let tool =
                             o.p.roles()
@@ -312,7 +316,8 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         // the window came out 2 points taller than the room below the program's header and its top went under it)
         crate::csd::scroll(ui, 96.0 + 60.0, |ui| {
             ui.add_space(8.0);
-            if review(ui,&app.doc,&mut app.tp){app.ui.win.checks=true;close=true;}
+            let cuts = app.cuts();
+            if review(ui,&app.doc,&mut app.tp,&cuts){app.ui.win.checks=true;close=true;}
             // the post that writes the file, and what to know about it before saving
             let can_split = app.can_split();
             let split = can_split && app.ui.export_split != Split::One;

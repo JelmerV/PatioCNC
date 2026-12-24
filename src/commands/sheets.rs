@@ -270,7 +270,7 @@ pub struct Reboard {
 }
 
 /// Sheet `id` gets the size, thickness, material and zero of `stock` (and its name). Sheets that a larger one would reach move away with
-/// everything on them, so nothing on another sheet is cut differently. The finger joints and boxes that follow the first sheet's
+/// everything on them, so nothing on another sheet is cut differently. The finger joints and boxes on it that follow the
 /// thickness do so in the same step (`commands::project::set_stock`).
 pub fn set_stock(
     doc: &mut Document,

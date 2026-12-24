@@ -176,8 +176,11 @@ impl App {
     fn relief_window(&mut self, ctx: &egui::Context) {
         self.poll_relief_rebuild();
         let anchor = crate::csd::anchor(self);
-        let sheet = self.active_sheet();
-        if let Some(p) = crate::reliefgen::dialog(ctx, &mut self.tools, &self.doc, sheet, anchor) {
+        // where the shapes lie is asked only while the window needs it
+        let ask = self.tools.reliefgen.open && patiocnc_core::sheets::several(self.doc.data());
+        let boards = ask.then(|| self.boards());
+        let on = (self.active_sheet(), boards.as_deref());
+        if let Some(p) = crate::reliefgen::dialog(ctx, &mut self.tools, &self.doc, on, anchor) {
             if self.tools.reliefgen.editing {
                 self.rebuild_relief(Some(p));
                 self.tools.reliefgen.open = false;

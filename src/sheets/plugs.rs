@@ -77,7 +77,7 @@ pub(crate) fn sheet_for(
 }
 
 /// Gives the project's sheets the boards the Part editor left them with (`parts::commit_session`), before the shapes are written back:
-/// what lies on or beyond a sheet that grew moves here as it did there, and what is generated from the first one's thickness follows.
+/// what lies on or beyond a sheet that grew moves here as it did there, and what is made for a sheet's thickness follows.
 /// Returns what the person should know: a set that does not fit it, or why a sheet stays as it was.
 pub(crate) fn boards_from_session(d: &mut ProjectData, sub: &ProjectData) -> Vec<String> {
     let mut notes = vec![];

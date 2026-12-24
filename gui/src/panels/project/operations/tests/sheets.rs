@@ -5,7 +5,7 @@ use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{Operation, ProjectData};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::settings::FieldValue;
-use patiocnc_core::tools::boxes;
+use patiocnc_core::tools::{boxes, fingers};
 use patiocnc_core::{ids, shapes, sheets, surface};
 
 /// A sheet of 400 × 300 × 18 mm softwood and one of 1200 × 600 × 6 mm plywood beside it, and a through cut on both.
@@ -114,4 +114,48 @@ fn the_form_shows_the_depth_in_every_sheet_and_whose_feeds_it_suggests() {
     assert!(!has(&shown, "also cuts"), "{shown:?}");
     assert_eq!(a.cuts().sheets(0), [1]);
     assert_eq!(sheets::all(a.doc.data()).len(), 2);
+}
+
+#[test]
+fn another_project_starts_on_its_first_sheet() {
+    let mut a = app();
+    let kept = a.doc.file().clone();
+    a.canvas.sheet = a.doc.data().sheets[0].id;
+    a.new_project();
+    // the same ids again, as in a copy saved under another name
+    a.doc.replace(kept, String::new());
+    assert_eq!(a.active_sheet(), ObjectId::NONE);
+}
+
+#[test]
+fn an_operation_that_cuts_nothing_is_for_the_active_sheet() {
+    let mut a = app();
+    a.edit(None, |d| d.loops.clear());
+    a.after_doc_edit();
+    assert_eq!(a.cuts().sheets(0), [0]);
+    a.canvas.sheet = a.doc.data().sheets[0].id;
+    let cuts = a.cuts();
+    assert_eq!(cuts.materials(a.doc.data(), 0), ["plywood"]);
+    assert_eq!(cuts.thicknesses(a.doc.data(), 0), [6.0]);
+}
+
+#[test]
+fn a_drag_that_ends_on_another_sheet_asks_for_new_toolpaths() {
+    let mut a = app();
+    let id = a.doc.data().loops[0].id;
+    a.doc.set_selection([id].into());
+    let right = (fingers::RIGHT, FieldValue::Choice(fingers::TABS));
+    let _ = a.try_tool(fingers::ID, &[right]);
+    let depth = |a: &App| {
+        let l = a.doc.data().loops.iter().find_map(|l| l.fj.as_ref());
+        l.map(|f| f.depth)
+    };
+    assert_eq!(depth(&a), Some(18.0));
+    let sel = a.doc.selection().clone();
+    let r = patiocnc_core::commands::drag_selection(&mut a.doc, &sel, 600.0, 100.0);
+    a.command(r);
+    a.tp.state.gen_pending = false;
+    a.end_gesture();
+    assert_eq!(depth(&a), Some(6.0));
+    assert!(a.tp.state.gen_pending);
 }

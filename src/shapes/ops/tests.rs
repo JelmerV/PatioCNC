@@ -385,7 +385,7 @@ fn a_new_operation_of_another_kind_does_not_take_a_through_cut_depth() {
         p: through,
     });
     for kind in [OpKind::Pocket, OpKind::VCarve, OpKind::Drill, OpKind::Flute] {
-        let p = new_op_params(&d, kind);
+        let p = new_op_params(&d, &Default::default(), kind);
         assert!(
             p.depth < d.stock.t,
             "{kind:?} took the through depth {}",
@@ -393,8 +393,11 @@ fn a_new_operation_of_another_kind_does_not_take_a_through_cut_depth() {
         );
     }
     // another profile may cut through like the last one did
-    assert_eq!(new_op_params(&d, OpKind::Inside).depth, 18.0);
+    assert_eq!(
+        new_op_params(&d, &Default::default(), OpKind::Inside).depth,
+        18.0
+    );
     // a through-cut deeper than the stock counts too
     d.ops[0].p.depth = 18.5;
-    assert!(new_op_params(&d, OpKind::Pocket).depth < d.stock.t);
+    assert!(new_op_params(&d, &Default::default(), OpKind::Pocket).depth < d.stock.t);
 }

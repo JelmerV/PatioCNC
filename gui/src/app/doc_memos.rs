@@ -92,8 +92,10 @@ pub struct DocMemos {
     pub joints_memo: crate::memo::Memo<JointsKey, Joints>,
     /// `toolpath::flute_lines`, keyed by `edit_ver`.
     pub flute_paths_memo: crate::memo::Memo<u64, Arc<Vec<patiocnc_core::toolpath::FluteLines>>>,
-    /// The sheets each operation cuts from, keyed by `edit_ver`.
-    pub cuts_memo: crate::memo::Memo<u64, Arc<patiocnc_core::sheets::Cuts>>,
+    /// Which sheets every shape is cut from, keyed by `edit_ver`.
+    pub boards_memo: crate::memo::Memo<u64, Arc<patiocnc_core::sheets::Boards>>,
+    /// The sheets each operation cuts from, keyed by `edit_ver` and the active sheet.
+    pub cuts_memo: crate::memo::Memo<(u64, ObjectId), Arc<patiocnc_core::sheets::Cuts>>,
     /// The state of each operation (`opstate::states`), keyed by what it is made from: [`OpStatesKey`].
     pub op_states_memo: crate::memo::Memo<OpStatesKey, Arc<Vec<patiocnc_core::opstate::OpState>>>,
 }
@@ -333,11 +335,20 @@ impl App {
         ))
     }
 
-    /// The sheets each operation cuts from.
+    /// The sheets each operation cuts from; the active one for an operation that cuts nothing.
     pub fn cuts(&mut self) -> Arc<patiocnc_core::sheets::Cuts> {
+        let sheet = self.active_sheet();
         let (doc, memos) = (&self.doc, &mut self.memos);
-        Arc::clone(memos.cuts_memo.get(doc.edit_ver(), || {
-            Arc::new(patiocnc_core::sheets::Cuts::new(doc.data()))
+        Arc::clone(memos.cuts_memo.get((doc.edit_ver(), sheet), || {
+            Arc::new(patiocnc_core::sheets::Cuts::with_active(doc.data(), sheet))
+        }))
+    }
+
+    /// Which sheets every shape is cut from.
+    pub fn boards(&mut self) -> Arc<patiocnc_core::sheets::Boards> {
+        let (doc, memos) = (&self.doc, &mut self.memos);
+        Arc::clone(memos.boards_memo.get(doc.edit_ver(), || {
+            Arc::new(patiocnc_core::sheets::Boards::new(doc.data()))
         }))
     }
 

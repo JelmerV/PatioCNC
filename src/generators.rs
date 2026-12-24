@@ -49,8 +49,8 @@ pub mod text;
 pub use assets::{
     bundled_font, register_font, set_font_resolver, Assets, FontData, FontResolver, Fonts,
 };
-pub(crate) use coordinator::follow_sheet;
 pub use coordinator::{follow, follow_edit, follow_ordinary_edit, Limits, Regenerated};
+pub(crate) use coordinator::{follow_moves, follow_sheet};
 pub use index::{DependencyIndex, Touched};
 
 /// A generator's stable id: never translated, never reused.
@@ -454,11 +454,11 @@ pub fn stale_sets(registry: &[&dyn DynGenerator], d: &ProjectData) -> Vec<(Insta
 }
 
 /// Whether a set of `d` reads something an ordinary edit may change (a shape, a group, an operation or the stock's size, and with
-/// several sheets the thickness of the one it lies on), so an edit has to be staged for them (`commands`). A new thickness itself is
+/// several sheets, unless `moves` is false, the thickness of the one it lies on), so an edit has to be staged for them (`commands`). A new thickness itself is
 /// followed by the stock commands.
-pub fn reads_edits(registry: &[&dyn DynGenerator], d: &ProjectData) -> bool {
+pub fn reads_edits(registry: &[&dyn DynGenerator], d: &ProjectData, moves: bool) -> bool {
     let index = DependencyIndex::build(registry, d);
-    index.reads_edits() || (index.reads_thickness() && crate::sheets::several(d))
+    index.reads_edits() || (moves && index.reads_thickness() && crate::sheets::several(d))
 }
 
 /// The generators, in order (no runtime discovery).

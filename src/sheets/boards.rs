@@ -147,6 +147,11 @@ pub struct Cuts(Vec<Vec<usize>>);
 impl Cuts {
     /// An operation that cuts nothing has the sheet its plug was put on, or the first.
     pub fn new(d: &ProjectData) -> Self {
+        Self::with_active(d, ObjectId::NONE)
+    }
+
+    /// [`Cuts::new`] with the sheet `active` instead of the first, for a view that has an active sheet.
+    pub fn with_active(d: &ProjectData, active: ObjectId) -> Self {
         if d.sheets.is_empty() {
             return Self(vec![vec![0]; d.ops.len()]);
         }
@@ -156,6 +161,7 @@ impl Cuts {
             .filter_map(|l| Some((l, places.of(shapes::bbox(l)?)?)))
             .collect();
         let relief = layout::relief_box(d).and_then(|b| places.of(b));
+        let active = super::index_of(d, active).unwrap_or(0);
         let of = |o: &crate::model::Operation| {
             let mut ks: Vec<usize> = if super::jobs::reads_relief(o.p.kind) {
                 relief.into_iter().collect()
@@ -168,7 +174,7 @@ impl Cuts {
             ks.dedup();
             if ks.is_empty() {
                 let put = super::of_plug(d, o).and_then(|s| super::index_of(d, s.id));
-                ks.push(put.unwrap_or(0));
+                ks.push(put.unwrap_or(active));
             }
             ks
         };

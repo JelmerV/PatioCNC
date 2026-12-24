@@ -211,7 +211,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
         h += &overview(project, parts, units);
         for p in parts {
             h += &format!(
-                "<div style=\"page-break-before:always\"><h1>{}</h1><div class=\"sub\">{}</div>",
+                "<div style=\"page-break-before:always;margin-top:40px\"><h1>{}</h1><div class=\"sub\">{}</div>",
                 esc(&sheets::numbered(project, p.index)),
                 esc(name)
             );

@@ -18,9 +18,9 @@ use patiocnc_core::tools::{
 use patiocnc_core::{parts, shapes, sheets};
 
 /// The corner of the second sheet.
-const AT: [f64; 2] = [900.0, 40.0];
+pub(crate) const AT: [f64; 2] = [900.0, 40.0];
 
-fn board(w: f64, h: f64, t: f64) -> Stock {
+pub(crate) fn board(w: f64, h: f64, t: f64) -> Stock {
     Stock {
         w,
         h,
@@ -29,7 +29,7 @@ fn board(w: f64, h: f64, t: f64) -> Stock {
     }
 }
 
-fn blank(stock: Stock) -> ProjectData {
+pub(crate) fn blank(stock: Stock) -> ProjectData {
     let mut d = shapes::blank_project().data;
     d.loops.clear();
     d.ops.clear();
@@ -39,7 +39,7 @@ fn blank(stock: Stock) -> ProjectData {
 }
 
 /// Puts `loops` and a second sheet for them with its corner at [`AT`] beside a sheet of 800 × 600 × 18 mm with a drawing of its own.
-fn beside_another(stock: Stock, loops: &[LoopData]) -> ProjectData {
+pub(crate) fn beside_another(stock: Stock, loops: &[LoopData]) -> ProjectData {
     let mut d = blank(board(800.0, 600.0, 18.0));
     d.loops
         .push(shapes::new_rect([20.0, 30.0], [90.0, 130.0], 0.0, None));
@@ -62,17 +62,22 @@ fn beside_another(stock: Stock, loops: &[LoopData]) -> ProjectData {
     d
 }
 
-fn doc(d: ProjectData) -> Document {
+pub(crate) fn doc(d: ProjectData) -> Document {
     let mut f = shapes::blank_project();
     f.data = d;
     Document::new(f, String::new())
 }
 
-fn second(d: &ProjectData) -> ObjectId {
+pub(crate) fn second(d: &ProjectData) -> ObjectId {
     d.sheets[0].id
 }
 
-fn plan(doc: &Document, t: &dyn ShapeTool, set: &[(&str, FieldValue)], on: ObjectId) -> ToolPlan {
+pub(crate) fn plan(
+    doc: &Document,
+    t: &dyn ShapeTool,
+    set: &[(&str, FieldValue)],
+    on: ObjectId,
+) -> ToolPlan {
     let mut v = Values::defaults(t.descriptor().fields);
     for (k, x) in set {
         v.set(k, x.clone(), &FieldContext::default()).unwrap();
@@ -80,12 +85,12 @@ fn plan(doc: &Document, t: &dyn ShapeTool, set: &[(&str, FieldValue)], on: Objec
     t.plan(&ToolContext::of(doc).with_sheet(on), &v).unwrap()
 }
 
-fn fingers_right() -> [(&'static str, FieldValue); 1] {
+pub(crate) fn fingers_right() -> [(&'static str, FieldValue); 1] {
     [(fingers::RIGHT, FieldValue::Choice(fingers::TABS))]
 }
 
 /// Runs the tool on the shapes `sel` of `doc` with sheet `on` active; returns its notes.
-fn work(
+pub(crate) fn work(
     doc: &mut Document,
     t: &dyn ShapeTool,
     set: &[(&str, FieldValue)],
@@ -112,7 +117,7 @@ fn on_second(d: &ProjectData) -> Vec<Seen> {
     d.loops.iter().filter(there).map(|l| seen(l, AT)).collect()
 }
 
-fn rect(x: f64, y: f64, w: f64, h: f64) -> LoopData {
+pub(crate) fn rect(x: f64, y: f64, w: f64, h: f64) -> LoopData {
     shapes::new_rect([x, y], [x + w, y + h], 0.0, None)
 }
 
@@ -139,7 +144,8 @@ type Case = (&'static dyn ShapeTool, Vec<(&'static str, FieldValue)>);
 
 #[test]
 fn every_tool_gives_on_sheet_2_what_it_gives_on_that_board_alone() {
-    let stock = board(500.0, 400.0, 6.0);
+    // with room for the plates of a box: without it they go beside the sheets, where one board alone lets them run off
+    let stock = board(1500.0, 1000.0, 6.0);
     let content: Vec<LoopData> = slotted()
         .into_iter()
         .chain([
@@ -273,7 +279,7 @@ fn surfacing_takes_the_active_sheet_and_can_give_it_the_whole_work_area() {
 }
 
 /// A sheet of 18 mm and one of 6 mm, each with a finger-jointed board and a fitted set, and a box on the second.
-fn made() -> Document {
+pub(crate) fn made() -> Document {
     let mut d = beside_another(board(1400.0, 600.0, 6.0), &[rect(20.0, 20.0, 90.0, 70.0)]);
     for (x, y) in [(150.0, 200.0), (AT[0] + 150.0, AT[1] + 20.0)] {
         for mut l in slotted() {
@@ -309,7 +315,7 @@ fn made() -> Document {
 }
 
 /// How thick what the generators made is made for: the finger cuts in the order of the drawing, the fitted sets, the box.
-fn made_for(d: &ProjectData) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+pub(crate) fn made_for(d: &ProjectData) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let mut cuts: Vec<(f64, f64)> = (d.loops.iter())
         .filter_map(|l| Some((shapes::bbox(l)?[0], l.fj.as_ref()?.depth)))
         .collect();
@@ -390,7 +396,7 @@ fn a_new_thickness_makes_again_only_what_lies_on_that_sheet_in_one_step() {
 }
 
 /// The shapes of `d` with fingers whose left edge is right of `x`, or left of it.
-fn fingered(d: &ProjectData, right: bool, x: f64) -> Selection {
+pub(crate) fn fingered(d: &ProjectData, right: bool, x: f64) -> Selection {
     (d.loops.iter())
         .filter(|l| l.fj.is_some() && (shapes::bbox(l).unwrap()[0] > x) == right)
         .map(|l| l.id)
@@ -591,7 +597,7 @@ fn shapes_on_sheets_of_two_thicknesses_do_not_become_one_set() {
 }
 
 #[test]
-fn a_part_and_a_live_array_are_made_for_the_sheets_their_copies_lie_on() {
+fn a_part_is_made_for_the_sheets_its_copies_lie_on() {
     let d = beside_another(board(700.0, 500.0, 6.0), &[rect(20.0, 20.0, 90.0, 70.0)]);
     let id = d.loops[1].id;
     let mut doc = doc(d);
@@ -689,7 +695,7 @@ fn the_form_knows_the_thickness_and_material_of_every_sheet_an_operation_cuts() 
     // a new operation does not take over a depth that goes through the sheet the last one cuts
     d.ops.pop();
     d.ops[1].p.depth = 6.0;
-    let p = shapes::new_op_params(&d, OpKind::Outside);
+    let p = shapes::new_op_params(&d, &Default::default(), OpKind::Outside);
     assert!(p.depth <= 3.0, "{}", p.depth);
 }
 

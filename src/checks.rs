@@ -269,7 +269,7 @@ impl Kind {
             Kind::NoOperation => tr("Shapes without an operation"),
             Kind::OpenContour => tr("Open shapes in an operation"),
             Kind::EmptyOperation => tr("Operations without shapes"),
-            Kind::AllSkipped => tr("Parts that are not cut"),
+            Kind::AllSkipped => tr("Groups that are not cut"),
         }
     }
 }
@@ -895,7 +895,8 @@ pub fn drawing(d: &ProjectData) -> Vec<Finding> {
 
 fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
     // a Part placed only by skipped instances is not cut at all: said once per Part, before the expansion drops it
-    let (placed, cut) = (crate::nesting::used(d), crate::parts::cut_parts(d));
+    let placed = crate::nesting::reachable_from(d, d.instances.iter().map(|i| i.part));
+    let cut = crate::parts::cut_parts(d);
     let all_skipped: Vec<&str> = d
         .parts
         .iter()
@@ -911,8 +912,8 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
         clamps: vec![],
         msg: tr_nf(
             all_skipped.len() as u64,
-            "Every instance of the part {part} is skipped, so it is not cut.",
-            "Every instance of {n} parts (first {part}) is skipped, so they are not cut.",
+            "The group {part} is set not to be cut, wherever it is, so nothing in it is cut.",
+            "{n} groups (first {part}) are set not to be cut, wherever they are, so nothing in them is cut.",
             &[("part", name)],
         ),
     });

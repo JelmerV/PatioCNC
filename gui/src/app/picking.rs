@@ -23,7 +23,11 @@ impl App {
     /// Whether a group on the drawing is selected, alone or with others.
     pub fn selection_has_group(&self) -> bool {
         let sel = self.doc.selection();
-        self.doc.data().instances.iter().any(|i| sel.contains(&i.id))
+        self.doc
+            .data()
+            .instances
+            .iter()
+            .any(|i| sel.contains(&i.id))
     }
 
     /// What the Select tool takes at `p`: the outline it touches (a selected one when outlines lie on each other), else the selected

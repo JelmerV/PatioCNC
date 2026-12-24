@@ -193,6 +193,40 @@ fn a_group_deleted_there_goes_unless_it_is_somewhere_else() {
     }
 }
 
+/// Taking the last copy of a linked group apart in the opened one leaves the copies outside it as they were edited there.
+#[test]
+fn an_edit_reaches_the_copies_outside_also_when_the_group_is_taken_apart_then() {
+    let mut doc = squares();
+    let inner = group(&mut doc, &ids(&[1, 2]));
+    let sel = Selection::from([inner]);
+    done(groups::duplicate_linked(&mut doc, &sel, [0.0, 40.0]));
+    let mut both = ids(&[5]);
+    both.insert(inner);
+    let outer = group(&mut doc, &both);
+    let mut session = open(&doc, outer);
+    let mut nested = open(&session, inner);
+    patiocnc_core::commands::drag_selection(&mut nested, &ids(&[1]), 3.0, 0.0).unwrap();
+    close(&mut session, inner, &nested);
+    done(groups::ungroup(&mut session, &sel));
+    close(&mut doc, outer, &session);
+    let cut = expand::cutting(doc.data());
+    let corners: Vec<[f64; 2]> = (cut.loops.iter())
+        .filter_map(patiocnc_core::shapes::bbox)
+        .map(|b| [b[0], b[1]])
+        .collect();
+    let was = squares();
+    let b = patiocnc_core::shapes::bbox(&was.data().loops[0]).unwrap();
+    for at in [[b[0] + 3.0, b[1]], [b[0] + 3.0, b[1] + 40.0]] {
+        let there = |c: &[f64; 2]| (c[0] - at[0]).hypot(c[1] - at[1]) < 0.01;
+        assert_eq!(
+            corners.iter().filter(|c| there(c)).count(),
+            1,
+            "{at:?}: {corners:?}"
+        );
+    }
+    assert_eq!(cut.loops.len(), 11);
+}
+
 /// One random change of the groups in the drawing, or none when it is refused.
 fn regroup(rng: &mut Rng, doc: &mut Document) -> bool {
     let d = doc.data();

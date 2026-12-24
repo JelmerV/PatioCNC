@@ -126,11 +126,18 @@ fn a_group_locked_by_its_row_does_not_open() {
     let (mut a, _, inst) = app();
     lock(&mut a, false);
     a.doc.set_selection(Selection::from([inst]));
-    let why_not = (action(ActionId::EditPart).why)(&a);
-    assert_eq!(why_not.as_deref(), Some(tr(why::LOCKED)));
+    let why_not = (action(ActionId::EditGroup).why)(&a);
+    assert_eq!(
+        why_not.as_deref(),
+        why::groups::open(a.doc.data(), inst).map(tr)
+    );
+    assert!(why_not.is_some());
     a.enter_part_edit(inst);
     assert!(!a.part_editing());
-    assert_eq!(a.ui.error.as_deref(), Some(tr(why::LOCKED)));
+    assert_eq!(
+        a.ui.error.as_deref(),
+        why::groups::open(a.doc.data(), inst).map(tr)
+    );
 }
 
 /// In Operations a box takes the shapes of a group, not the group: moving the rest without them would pull the drawing apart.

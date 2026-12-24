@@ -68,14 +68,25 @@ pub fn impact(d: &ProjectData, sel: &Selection) -> Vec<Impact> {
         .collect()
 }
 
-/// What deleting the Part instances `insts` takes from the operations, one sentence per operation that cuts their Part: "Pocket
-/// loses 1 instance (2 remain)", or, for the last instances, that the operation loses the Part (which goes with them).
-pub fn instance_impact(d: &ProjectData, insts: &Selection) -> Vec<String> {
+/// An operation that cuts a group about to be deleted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupImpact {
+    pub op: OperationId,
+    /// The sentence the question shows.
+    pub text: String,
+    /// The group has linked copies that stay: taking it out of the operation would take those out too.
+    pub linked: bool,
+}
+
+/// What deleting the groups `insts` takes from the operations, one sentence per operation and definition it cuts: "Pocket loses 1 group
+/// (2 remain)", or, for the last copies, that the operation loses the group (which goes with them).
+pub fn instance_impact(d: &ProjectData, insts: &Selection) -> Vec<GroupImpact> {
     use crate::i18n::{tr_f, tr_nf};
     let mut out = Vec::new();
     // each place a Part is nested in counts
     let all = crate::nesting::placed_counts(d, |_| true);
     let left = crate::nesting::placed_counts(d, |i| !insts.contains(&i.id));
+    let elsewhere = crate::nesting::elsewhere(d);
     let count = |of: &std::collections::HashMap<ObjectId, usize>, p: &PartDef| {
         of.get(&p.id).copied().unwrap_or(0)
     };
@@ -91,22 +102,48 @@ pub fn instance_impact(d: &ProjectData, insts: &Selection) -> Vec<String> {
                 continue;
             }
             let op = crate::objects::operation_name(o);
-            out.push(if losing >= total {
+            let outside = elsewhere.contains(&p.id);
+            let text = if losing >= total && outside {
                 tr_f(
-                    "{op} loses the part {part}",
+                    "{op} loses the group {part} here; its copies outside this group stay",
+                    &[("op", &op), ("part", &p.name)],
+                )
+            } else if losing >= total {
+                tr_f(
+                    "{op} loses the group {part}",
                     &[("op", &op), ("part", &p.name)],
                 )
             } else {
                 tr_nf(
                     losing as u64,
-                    "{op} loses {n} instance ({k} remain)",
-                    "{op} loses {n} instances ({k} remain)",
+                    "{op} loses {n} group ({k} remain)",
+                    "{op} loses {n} groups ({k} remain)",
                     &[("op", &op), ("k", &(total - losing))],
                 )
+            };
+            out.push(GroupImpact {
+                op: o.id,
+                text,
+                linked: losing < total || outside,
             });
         }
     }
     out
+}
+
+/// The shapes and groups of `sel` that *Detach* may take out of an operation: a group with linked copies that stay is not one, because
+/// they would be taken out too.
+pub fn detachable(d: &ProjectData, sel: &Selection) -> Selection {
+    let left = crate::nesting::placed_counts(d, |i| !sel.contains(&i.id));
+    let elsewhere = crate::nesting::elsewhere(d);
+    let shared = |i: &crate::model::PartInstance| {
+        let held = crate::nesting::reachable_from(d, [i.part]);
+        (held.iter()).any(|p| left.get(p).is_some_and(|&n| n > 0) || elsewhere.contains(p))
+    };
+    let groups = d.instances.iter().filter(|i| !shared(i)).map(|i| i.id);
+    (d.loops.iter().map(|l| l.id).chain(groups))
+        .filter(|id| sel.contains(id))
+        .collect()
 }
 
 /// Takes the shapes of `sel` out of operation `op` only: the shapes stay, and so do the other operations' links to them. True when

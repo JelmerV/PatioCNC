@@ -73,15 +73,15 @@ pub fn feature_label(d: &ProjectData, sel: &Selection) -> Option<String> {
     Some(if k == 1 {
         tr_nf(
             n as u64,
-            "Part feature · {n} instance",
-            "Part feature · {n} instances",
+            "Shape in a group · {n} copy",
+            "Shape in a group · {n} copies",
             &[],
         )
     } else {
         tr_nf(
             n as u64,
-            "{k} part features · {n} instance",
-            "{k} part features · {n} instances",
+            "{k} shapes in a group · {n} copy",
+            "{k} shapes in a group · {n} copies",
             &[("k", &k)],
         )
     })

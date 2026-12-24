@@ -119,9 +119,7 @@ fn press(app: &mut App, f: &ToolFrame) {
                     .filter(|l| app.doc.selection().contains(&l.id))
                     .map(|l| (l.id, l.clone()))
                     .collect(),
-                groups: app
-                    .selection_has_group()
-                    .then(|| app.doc.edit_snapshot()),
+                groups: app.selection_has_group().then(|| app.doc.edit_snapshot()),
             };
         }
     }
@@ -224,7 +222,8 @@ fn follow(app: &mut App, f: &ToolFrame) {
         let (sb, orig) = (*start_bbox, orig.clone());
         let sel = app.doc.selection().clone();
         if let Some(start) = groups.clone() {
-            let r = patiocnc_core::commands::groups::resize_drag(&mut app.doc, &start, &sel, sb, nb);
+            let r =
+                patiocnc_core::commands::groups::resize_drag(&mut app.doc, &start, &sel, sb, nb);
             app.group_command(r);
         } else {
             let r = patiocnc_core::commands::modify::resize_drag(&mut app.doc, &sel, &orig, sb, nb);

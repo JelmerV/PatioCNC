@@ -144,13 +144,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 app.menu_item(ui, id);
             }
             ui.separator();
-            for id in [
-                A::Group,
-                A::Ungroup,
-                A::Unlink,
-                A::EditGroup,
-                A::SkipCut,
-            ] {
+            for id in [A::Group, A::Ungroup, A::Unlink, A::EditGroup, A::SkipCut] {
                 app.menu_item(ui, id);
             }
         });

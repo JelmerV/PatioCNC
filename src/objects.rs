@@ -1056,6 +1056,21 @@ pub fn set_hidden(d: &mut ProjectData, shapes: &[ObjectId], hidden: bool) -> boo
 pub fn set_locked(d: &mut ProjectData, shapes: &[ObjectId], locked: bool) -> bool {
     let set: HashSet<ObjectId> = shapes.iter().copied().collect();
     let mut changed = false;
+    // the lock on a whole text or drawing goes with that of its shapes: what stays locked keeps a lock of its own
+    if !locked {
+        let of = |g: &crate::model::ShapeGroup, l: &LoopData| l.grp == Some(g.id);
+        for g in d.groups.iter_mut().filter(|g| g.locked) {
+            if !d.loops.iter().any(|l| of(g, l) && set.contains(&l.id)) {
+                continue;
+            }
+            g.locked = false;
+            changed = true;
+            let others = d.loops.iter_mut().filter(|l| of(g, l));
+            for l in others.filter(|l| !set.contains(&l.id)) {
+                l.lock = true;
+            }
+        }
+    }
     for l in &mut d.loops {
         if set.contains(&l.id) {
             changed |= l.lock != locked;

@@ -587,6 +587,7 @@ impl App {
             match act {
                 delask::DelAction::Detached => self.after_doc_edit(),
                 delask::DelAction::Delete => self.delete_selection(),
+                delask::DelAction::Blocked(why) => self.blocked(why),
             }
         }
         self.layer_edit_window(ctx);

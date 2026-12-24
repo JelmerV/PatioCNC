@@ -159,7 +159,11 @@ fn build(
     let ops = cut_by(d);
     let ops = |id: ObjectId| ops.get(&id).map_or(&[][..], Vec::as_slice);
     let sel: &Selection = app.doc.selection();
-    let own = d.loops.iter().enumerate().filter(|(_, l)| !d.shape_hidden(l));
+    let own = d
+        .loops
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| !d.shape_hidden(l));
     let own = own.map(|(i, l)| Outline {
         shape: l,
         ops: ops(l.id),
@@ -204,7 +208,16 @@ fn build(
         .filter_map(at)
         .collect();
     for o in own.chain(placed) {
-        outline(&mut tess, &mut mesh, view, d, th, look.dark, (preferred, solo, &hover), &o);
+        outline(
+            &mut tess,
+            &mut mesh,
+            view,
+            d,
+            th,
+            look.dark,
+            (preferred, solo, &hover),
+            &o,
+        );
     }
     mesh
 }
@@ -225,7 +238,9 @@ fn outline(
 ) {
     let l = o.shape;
     let to_s = |p: [f64; 2]| view.w2s(p);
-    let first = preferred.filter(|k| o.ops.contains(k)).or(o.ops.first().copied());
+    let first = preferred
+        .filter(|k| o.ops.contains(k))
+        .or(o.ops.first().copied());
     let layer = || {
         let layer = d.layers.iter().find(|x| x.id == d.layer_of(l))?;
         layer.rgb().map(|c| Color32::from_rgb(c[0], c[1], c[2]))

@@ -43,7 +43,7 @@ pub fn row(ui: &mut egui::Ui, d: &ProjectData, sel: &Selection) -> Outcome {
     ui.strong(tr("Used by"));
     if !features.is_empty() {
         ui.weak(tr(
-            "Changes to machining assignments apply to every instance of the part.",
+            "Changes to machining assignments apply to every linked copy of the group.",
         ));
     }
     if entries.iter().all(|(_, _, n, _)| *n == 0) {

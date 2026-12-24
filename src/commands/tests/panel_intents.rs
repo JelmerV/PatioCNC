@@ -163,8 +163,6 @@ fn every_typed_intent_matches_its_project_helper() {
             ..second
         }),
         Intent::ActivateLayer(layer2()),
-        Intent::LockGroup(7, true),
-        Intent::FitGroup(7, [75.0, 35.0, 85.0, 45.0], [10.0, 10.0, 40.0, 25.0]),
         Intent::Backdrop(backdrop),
         Intent::Relief(relief),
     ] {
@@ -198,8 +196,6 @@ fn asking_for_what_is_there_makes_no_step_and_opens_no_gesture() {
         Intent::Layer(d.layers.last().unwrap().clone()),
         Intent::ActivateLayer(d.active_layer),
         Intent::ActivateLayer(LayerId::from_wire(9)),
-        Intent::LockGroup(7, false),
-        Intent::FitGroup(7, [75.0, 35.0, 85.0, 45.0], [75.0, 35.0, 85.0, 45.0]),
         Intent::Backdrop(d.backdrop.clone().unwrap()),
         Intent::Relief(d.relief.clone().unwrap()),
         Intent::ShiftOperation(op1(), -1),
@@ -297,10 +293,6 @@ fn a_new_thickness_goes_through_the_refit_and_a_structural_intent_through_its_he
         "{:?}",
         d.layers
     );
-
-    // an imported drawing becomes a Part named after its file
-    apply(&mut doc, &Intent::GroupToPart(7)).unwrap();
-    assert!(doc.data().parts.iter().any(|p| p.name == "logo"));
 
     // naming, hiding and locking reach the shapes they name
     let circle = ObjectId::from_wire(3);

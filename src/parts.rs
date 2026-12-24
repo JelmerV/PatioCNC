@@ -505,7 +505,7 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
                     &[("op", &op), ("part", &p.name), ("n", &times(p))]));
                 continue;
             }
-            out.push(tr_f("{op}: inlay on part '{part}' ({n} instances): break the instances into shapes first (right-click → Break into shapes).",
+            out.push(tr_f("{op}: inlay in group '{part}', which is there {n} times, but its plug follows one pocket: ungroup the copies first.",
                 &[("op", &op), ("part", &p.name), ("n", &times(p))]));
             continue;
         }
@@ -539,7 +539,7 @@ pub fn inlay_refused(d: &ProjectData, sel: &Selection) -> Option<&'static str> {
     });
     if in_part {
         return Some(crate::i18n::n_(
-            "An inlay needs one placement: break the part's instances into shapes first",
+            "An inlay needs one place: this group is there more than once. Ungroup the copies first.",
         ));
     }
     let in_array = d.arrays.iter().filter(|g| g.cell_count() > 1).any(|g| {

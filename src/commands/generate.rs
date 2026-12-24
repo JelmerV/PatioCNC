@@ -314,11 +314,6 @@ pub fn text_to_outlines(doc: &mut Document, gid: i64) -> Result<Outcome<()>, Edi
     })
 }
 
-/// Deletes the (now empty) shape group `id`.
-pub fn delete_group(doc: &mut Document, id: i64) -> Result<Outcome<()>, EditError> {
-    run(doc, None, |d| d.groups.retain(|x| x.id != id))
-}
-
 /// One frame of dragging the start of top-level shape `id` to fraction `f` of its outline.
 pub fn drag_start(
     doc: &mut Document,

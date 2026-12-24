@@ -145,7 +145,7 @@ pub fn commit_session(
     name: &str,
     sub: &ProjectData,
 ) -> Result<Outcome<bool>, EditError> {
-    let label = tr_f("Edit part {name}", &[("name", &name)]);
+    let label = tr_f("Edit group {name}", &[("name", &name)]);
     let opened = parts::edit_session(doc.data(), instance);
     let mut stock = None;
     let out = run(doc, Some(&label), |d| {
@@ -169,8 +169,8 @@ pub fn commit_session(
     if !other.is_empty() {
         let note = tr_nf(
             other.len() as u64,
-            "{names} is not drawn in this part as it was in the part editor: that can happen in a part that is turned, mirrored or placed more than once. Check it before cutting; Undo takes the edit back.",
-            "{names} are not drawn in this part as they were in the part editor: that can happen in a part that is turned, mirrored or placed more than once. Check them before cutting; Undo takes the edit back.",
+            "{names} is not drawn in this group as it was while the group was open: that can happen in a group that is turned, mirrored or placed more than once. Check it before cutting; Undo takes the edit back.",
+            "{names} are not drawn in this group as they were while the group was open: that can happen in a group that is turned, mirrored or placed more than once. Check them before cutting; Undo takes the edit back.",
             &[("names", &other.join(", "))],
         );
         doc.add_note(note);

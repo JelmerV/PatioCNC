@@ -6,7 +6,7 @@
 //! rest of its copy: whoever may not change the order compares what is cut (`parts::same_cut`).
 use super::{slots, tidy, Order, Slot, COPIES};
 use crate::ids::ObjectId;
-use crate::model::ProjectData;
+use crate::model::{LoopData, ProjectData};
 use crate::nesting::Defs;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -156,6 +156,62 @@ pub(crate) fn regrouped(opened: &ProjectData, sub: &ProjectData) -> bool {
     grouped && sequence(opened) != sequence(sub)
 }
 
+/// Finds the shapes that got another id in the editor, as those of a group that was unlinked do: one of `now` in `sub` that has no
+/// place in `was` of `opened` yet gets that of the first shape left over there with the same outline on the stock.
+fn same_outlines(
+    opened: &ProjectData,
+    was: &[(ObjectId, Path)],
+    sub: &ProjectData,
+    now: &[(ObjectId, Path)],
+    from: &mut [Option<usize>],
+) {
+    let taken: HashSet<usize> = from.iter().flatten().copied().collect();
+    if taken.len() == was.len() || from.iter().all(Option::is_some) {
+        return;
+    }
+    let (old, new) = (outlines(opened), outlines(sub));
+    let mut left: HashMap<usize, Vec<usize>> = HashMap::new();
+    for k in (0..was.len()).filter(|k| !taken.contains(k)) {
+        if let Some((points, _)) = old.get(&was[k]) {
+            left.entry(*points).or_default().push(k);
+        }
+    }
+    for (s, from) in now.iter().zip(from).filter(|(_, f)| f.is_none()) {
+        let Some((points, b)) = new.get(s) else {
+            continue;
+        };
+        let same = |k: &usize| {
+            let other = old.get(&was[*k]).map(|(_, o)| o);
+            other.is_some_and(|o| o.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.002))
+        };
+        let Some(left) = left.get_mut(points) else {
+            continue;
+        };
+        *from = left.iter().position(same).map(|n| left.remove(n));
+    }
+}
+
+/// How many points each shape of a drawing has and the box around it on the stock (mm), by the instances it is placed through.
+fn outlines(d: &ProjectData) -> HashMap<(ObjectId, Path), (usize, [f64; 4])> {
+    let defs = Defs::new(d);
+    let order = Order::new(d, &defs, &d.cut_order);
+    let outline = |l: &LoopData| Some((l.pts.len(), crate::shapes::bbox(l)?));
+    let mut out: HashMap<_, _> = (d.loops.iter())
+        .filter_map(|l| Some(((l.id, vec![]), outline(l)?)))
+        .collect();
+    let levels = d.instances.iter().flat_map(|i| defs.levels(i));
+    for (at, level) in levels.enumerate() {
+        let path = path(&order, Some(at));
+        for l in &level.part.loops {
+            let placed = crate::parts::shape_world(&level.place, l);
+            if let Some(o) = outline(&placed) {
+                out.insert((l.id, path.clone()), o);
+            }
+        }
+    }
+    out
+}
+
 /// Gives the shapes of `after`, which is `before` with the definition `part` as the editor left it (`sub`, opened as `opened`), the
 /// cutting order they had. Each placement of the definition is cut in the order of the editor, in the places its shapes had. What is
 /// new in it follows the shape before it there.
@@ -183,17 +239,19 @@ pub(crate) fn keep_edited(
     let (was_once, now_once) = (once(&was), once(&now));
     let at: HashMap<&(ObjectId, Path), usize> =
         was.iter().enumerate().map(|(k, s)| (s, k)).collect();
-    let origin = |s: &(ObjectId, Path)| {
-        let one = |n: &HashMap<ObjectId, (usize, usize)>| {
-            n.get(&s.0).filter(|(n, _)| *n == 1).map(|(_, k)| *k)
-        };
-        (at.get(s).copied()).or_else(|| one(&now_once).and_then(|_| one(&was_once)))
-    };
+    let mut from: Vec<Option<usize>> = (now.iter())
+        .map(|s| {
+            let one = |n: &HashMap<ObjectId, (usize, usize)>| {
+                n.get(&s.0).filter(|(n, _)| *n == 1).map(|(_, k)| *k)
+            };
+            (at.get(s).copied()).or_else(|| one(&now_once).and_then(|_| one(&was_once)))
+        })
+        .collect();
+    same_outlines(opened, &was, sub, &now, &mut from);
     // in the editor: how many of the shapes that were there come first, whether it is one of them, and its place
     let mut edited: HashMap<&(ObjectId, Path), (usize, bool, usize)> = HashMap::new();
     let mut stay: Vec<usize> = vec![];
-    for (n, s) in now.iter().enumerate() {
-        let from = origin(s);
+    for ((n, s), from) in now.iter().enumerate().zip(from) {
         edited.insert(s, (stay.len(), from.is_some(), n));
         stay.extend(from);
     }

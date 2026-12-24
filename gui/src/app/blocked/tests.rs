@@ -64,19 +64,19 @@ fn click(
 
 #[test]
 fn a_click_on_a_greyed_out_entry_or_button_says_why() {
-    let entry = |a: &mut App, ui: &mut Ui| _ = a.menu_item(ui, ActionId::MakePart);
+    let entry = |a: &mut App, ui: &mut Ui| _ = a.menu_item(ui, ActionId::Unlink);
     let button = |a: &mut App, ui: &mut Ui| {
-        _ = a.action_button(ui, ActionId::MakePart, egui::Button::new("Make Part"))
+        _ = a.action_button(ui, ActionId::Unlink, egui::Button::new("Unlink"))
     };
     for add in [entry as fn(&mut App, &mut Ui), button] {
         let (mut a, _) = app();
         let before = a.doc.data().clone();
         let ctx = egui::Context::default();
         let out = Pos2::new(400.0, 300.0);
-        let at = click(&mut a, &ctx, out, "Make Part", add).expect("it is drawn");
+        let at = click(&mut a, &ctx, out, "Unlink", add).expect("it is drawn");
         assert_eq!(a.ui.error, None, "a click elsewhere says nothing");
-        click(&mut a, &ctx, at, "Make Part", add);
-        let reason = why::make_part(a.doc.data(), a.doc.selection()).map(tr);
+        click(&mut a, &ctx, at, "Unlink", add);
+        let reason = why::groups::unlink(a.doc.data(), a.doc.selection()).map(tr);
         assert!(reason.is_some());
         assert_eq!(a.ui.error.as_deref(), reason);
         assert_eq!(a.ui.banner_level_now(), Level::Warning);
@@ -91,7 +91,7 @@ fn a_key_for_a_blocked_action_says_why_once() {
     let press = |a: &mut App| {
         let input = RawInput {
             events: vec![Event::Key {
-                key: Key::P,
+                key: Key::U,
                 physical_key: None,
                 pressed: true,
                 repeat: false,
@@ -123,9 +123,9 @@ fn a_key_for_a_blocked_action_says_why_once() {
 fn what_runs_afterwards_takes_the_reason_away() {
     let (mut a, _) = app();
     let ctx = egui::Context::default();
-    a.run_action(&ctx, ActionId::MakePart);
+    a.run_action(&ctx, ActionId::Unlink);
     assert!(a.ui.error.is_some());
-    a.run_action(&ctx, ActionId::BreakShapes);
+    a.run_action(&ctx, ActionId::Ungroup);
     assert_eq!(a.ui.error, None);
     assert!(a.doc.data().instances.is_empty());
 }
@@ -145,10 +145,11 @@ fn the_blocked_actions_of_groups_say_why() {
     let nothing = [
         A::Group,
         A::Ungroup,
-        A::MakePart,
-        A::EditPart,
-        A::MakeUnique,
-        A::BreakShapes,
+        A::Duplicate,
+        A::DuplicateLinked,
+        A::Unlink,
+        A::EditGroup,
+        A::FitToStock,
         A::SkipCut,
         A::LinkedInlay,
     ];

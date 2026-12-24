@@ -444,7 +444,7 @@ mod tests {
         assert!(a.part_editing());
         assert_eq!(
             a.part_edit_title().unwrap(),
-            "Editing part: Part 1 (2 instances)"
+            "Part 1 (changes all 2 linked copies)"
         );
         // the editor's drawing is the Part, placed where the first instance is
         assert_eq!(a.doc.data().loops.len(), 2);
@@ -485,7 +485,7 @@ mod tests {
                 .history()
                 .undo_step(a.doc.history().undo_len().wrapping_sub(1))
                 .map(|s| s.0),
-            Some("Edit part Part 1")
+            Some("Edit group Part 1")
         );
         a.do_undo_drawing();
         assert_eq!(
@@ -506,7 +506,7 @@ mod tests {
     }
 
     #[test]
-    fn skip_unique_and_break_on_the_selected_instance() {
+    fn skip_unlink_and_ungroup_on_the_selected_instance() {
         let (mut a, first, second) = app_with_part();
         a.doc.set_selection(Selection::from([second]));
         a.toggle_skip_selection();
@@ -518,10 +518,10 @@ mod tests {
         );
         a.toggle_skip_selection();
         assert!(!a.selection_skipped());
-        a.make_unique_selection();
+        a.unlink_selection();
         assert_eq!(a.doc.data().parts.len(), 2);
         a.doc.set_selection(Selection::from([first]));
-        a.break_selection();
+        a.ungroup_selection();
         assert_eq!(a.doc.data().loops.len(), 2);
         assert_eq!(a.doc.selection().len(), 2, "the new shapes are selected");
         assert_eq!(
@@ -571,7 +571,7 @@ mod tools_tests {
     #[test]
     fn duplicate_mirror_copy_rotate_and_delete_work_on_instances() {
         let (mut a, i) = app();
-        a.duplicate_selection();
+        a.duplicate_linked();
         assert_eq!(
             a.doc.data().instances.len(),
             2,

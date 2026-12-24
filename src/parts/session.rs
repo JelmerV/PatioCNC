@@ -44,7 +44,7 @@ fn outside(d: &ProjectData, part: ObjectId, held: &HashSet<ObjectId>) -> BTreeSe
     let placed = (d.instances.iter())
         .chain((d.parts.iter().filter(elsewhere)).flat_map(|p| &p.children))
         .map(|i| i.part);
-    let shared = placed.chain(d.outside.iter().copied());
+    let shared = placed.chain(nesting::elsewhere(d));
     nesting::reachable_from(d, shared.filter(|id| held.contains(id)))
         .into_iter()
         .collect()

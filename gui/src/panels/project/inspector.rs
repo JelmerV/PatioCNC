@@ -228,14 +228,10 @@ impl App {
         let selected_text = self.selected_text();
         let mut text_action = None;
         let mut request = None;
-        let actions: Vec<_> = [
-            ActionId::EditGroup,
-            ActionId::Unlink,
-            ActionId::EditFeature,
-        ]
-        .into_iter()
-        .filter(|&id| (action(id).why)(self).is_none())
-        .collect();
+        let actions: Vec<_> = [ActionId::EditGroup, ActionId::Unlink, ActionId::EditFeature]
+            .into_iter()
+            .filter(|&id| (action(id).why)(self).is_none())
+            .collect();
         egui::ScrollArea::vertical()
             .id_salt("shape_properties")
             .auto_shrink([false, false])
@@ -286,13 +282,8 @@ impl App {
         if let Some((old, new)) = edit.fit.filter(|_| has_instance) {
             edit.fit = None;
             let start = self.doc.edit_snapshot();
-            let r = patiocnc_core::commands::groups::resize_drag(
-                &mut self.doc,
-                &start,
-                &sel,
-                old,
-                new,
-            );
+            let r =
+                patiocnc_core::commands::groups::resize_drag(&mut self.doc, &start, &sel, old, new);
             self.group_command(r);
         }
         if edit.fit.is_some() || edit.name.is_some() || edit.link.is_some() {

@@ -78,4 +78,16 @@ impl App {
 }
 
 #[cfg(test)]
+impl App {
+    /// The selection as a group placed once, also of a single shape: what a generator or a PutiaCNC file gives.
+    pub(crate) fn make_part_from_selection(&mut self) {
+        let sel = self.doc.selection().clone();
+        let r = patiocnc_core::commands::parts::make_part(&mut self.doc, &sel);
+        if let Some(i) = self.command(r).flatten() {
+            self.doc.set_selection(Selection::from([i]));
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests;

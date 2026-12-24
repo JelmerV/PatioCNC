@@ -390,7 +390,11 @@ pub(crate) fn shared(d: &ProjectData, top: &PartInstance) -> HashSet<ObjectId> {
         )
         .filter(|i| i.id != top.id && held.contains(&i.part))
         .map(|i| i.part)
-        .chain(d.outside.iter().copied().filter(|p| held.contains(p)))
+        .chain(
+            nesting::elsewhere(d)
+                .into_iter()
+                .filter(|p| held.contains(p)),
+        )
         .collect();
     // what a shared group holds is shared with it
     out = nesting::reachable_from(d, out);

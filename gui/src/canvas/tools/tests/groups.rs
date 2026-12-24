@@ -73,7 +73,9 @@ fn a_locked_group_stays_and_says_why() {
     r.app.doc.set_selection(Selection::from([inst]));
     r.double_click(at(100.0, 40.0));
     assert!(!r.app.part_editing(), "it does not open");
-    assert_eq!(r.app.ui.error.as_deref(), locked);
+    let why = why::groups::open(r.app.doc.data(), inst).map(patiocnc_core::i18n::tr);
+    assert!(why.is_some());
+    assert_eq!(r.app.ui.error.as_deref(), why);
 }
 
 /// In Operations a box takes the shapes of a group. With Arrange on, the handles would change the loose shapes only.
@@ -176,5 +178,92 @@ fn an_open_array_window_does_not_copy_the_loose_shapes_without_the_group() {
         } else if changed {
             assert_eq!((d.loops.len(), d.instances.len()), (2, 2), "{what}");
         }
+    }
+}
+
+/// A double click opens a group, and another one the group inside it.
+#[test]
+fn double_clicks_go_into_the_groups_one_by_one() {
+    let mut r = Rig::new();
+    let [a, b, c] = [20.0, 60.0, 100.0].map(|x| r.rect([x, 20.0], [x + 30.0, 40.0]));
+    let mut group = |sel: Selection| {
+        r.app.doc.set_selection(sel);
+        r.app.group_selection();
+        r.app.selected_instance().expect("a group")
+    };
+    let inner = group([a, b].into());
+    let outer = group([inner, c].into());
+    r.app.canvas.mode = Mode::Select;
+    r.app.doc.sel_mut().clear();
+    // the inner group's edge is the outer one's on the drawing
+    r.double_click(at(20.0, 30.0));
+    assert_eq!(r.app.open_groups().len(), 1);
+    r.click(at(20.0, 30.0));
+    assert_eq!(r.app.doc.selection(), &Selection::from([inner]));
+    r.double_click(at(20.0, 30.0));
+    assert_eq!(r.app.open_groups().len(), 2);
+    r.click(at(20.0, 30.0));
+    assert_eq!(r.app.doc.selection(), &Selection::from([a]));
+    assert!(r.app.close_groups_to(1));
+    assert_eq!(r.app.doc.selection(), &Selection::from([inner]));
+    assert!(r.app.close_groups_to(0));
+    assert_eq!(r.app.doc.selection(), &Selection::from([outer]));
+}
+
+/// The corner handle resizes a group and the loose shapes with it in one undo step. One with linked copies stays, and says why.
+#[test]
+fn the_resize_handles_take_groups_without_linked_copies() {
+    let (mut r, lone, inst) = both();
+    let before = r.app.doc.data().clone();
+    let steps = r.app.doc.history().undo_len();
+    assert!(r.app.sel_info().handles(false));
+    // the box is 20..140 by 20..60: half the size from the corner at 140,60
+    r.drag_to(at(140.0, 60.0), at(80.0, 40.0));
+    r.release(at(80.0, 40.0));
+    let now = boxes(&r);
+    assert_eq!(now, [[20.0, 20.0, 40.0, 30.0], [60.0, 20.0, 80.0, 40.0]]);
+    r.app.doc.end_continuous();
+    assert_eq!(r.app.doc.history().undo_len(), steps + 1);
+    r.app.do_undo();
+    assert_eq!(r.app.doc.data(), &before);
+
+    r.app.doc.set_selection(Selection::from([inst]));
+    r.app.duplicate_linked();
+    r.app.nudge(0.0, 60.0);
+    r.app.doc.end_continuous();
+    let before = r.app.doc.data().clone();
+    r.app.doc.set_selection(Selection::from([inst]));
+    r.app.ui.error = None;
+    r.drag_to(at(140.0, 60.0), at(120.0, 50.0));
+    r.release(at(120.0, 50.0));
+    assert_eq!(r.app.doc.data(), &before);
+    let why = why::groups::resize(&before, r.app.doc.selection()).map(patiocnc_core::i18n::tr);
+    assert!(why.is_some());
+    assert_eq!(r.app.ui.error.as_deref(), why);
+    assert_eq!(r.app.doc.selection(), &Selection::from([inst]));
+    let _ = lone;
+}
+
+/// In Operations a click takes a whole group made with Group, also from a group in it, and one outline of any other.
+#[test]
+fn in_operations_a_click_takes_the_whole_group_made_with_group() {
+    let mut r = Rig::new();
+    let [a, b, c] = [20.0, 60.0, 100.0].map(|x| r.rect([x, 20.0], [x + 30.0, 40.0]));
+    r.app.doc.set_selection([b, c].into());
+    r.app.make_part_from_selection();
+    let part = r.app.selected_instance().unwrap();
+    r.app.ui.step = crate::app::Step::Operations;
+    r.app.canvas.mode = Mode::Select;
+    r.app.doc.sel_mut().clear();
+    r.click(at(60.0, 30.0));
+    assert_eq!(r.app.doc.selection(), &Selection::from([b]));
+    r.app.doc.set_selection([a, part].into());
+    r.app.group_selection();
+    let marked = r.app.selected_instance().unwrap();
+    for x in [20.0, 60.0] {
+        r.app.doc.sel_mut().clear();
+        r.click(at(x, 30.0));
+        assert_eq!(r.app.doc.selection(), &Selection::from([marked]), "{x}");
+        r.app.canvas.rotate_mode = false;
     }
 }

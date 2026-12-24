@@ -433,13 +433,19 @@ fn steps_on_parts_are_named_and_deleting_instances_says_what_it_takes() {
     assert_eq!(changes::label(&d, &b), "Break into shapes");
     let mut p = d.clone();
     p.parts[0].loops[1].pts.iter_mut().for_each(|v| *v += 1000);
-    assert_eq!(changes::label(&d, &p), "Edit part Bracket");
+    assert_eq!(changes::label(&d, &p), "Edit group Bracket");
     let ids: Vec<ObjectId> = d.instances.iter().map(|i| i.id).collect();
     let one = deps::instance_impact(&d, &patiocnc_core::selection::Selection::from([ids[0]]));
     assert_eq!(one.len(), 3, "each operation of the Part: {one:?}");
-    assert!(one[0].contains("loses 1 instance (2 remain)"), "{one:?}");
+    assert!(
+        one[0].text.contains("loses 1 group (2 remain)") && one[0].linked,
+        "{one:?}"
+    );
     let all = deps::instance_impact(&d, &ids.iter().copied().collect());
-    assert!(all[0].contains("loses the part Bracket"), "{all:?}");
+    assert!(
+        all[0].text.contains("loses the group Bracket") && !all[0].linked,
+        "{all:?}"
+    );
     // a fresh Make Part is named so
     let mut f = shapes::blank_project().data;
     f.loops

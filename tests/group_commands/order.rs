@@ -59,7 +59,7 @@ enum Then {
 fn edit(session: &mut Document, inner: &Selection, then: Then) {
     let id = group(session, inner);
     let sel = Selection::from([id]);
-    let mut copy = |s: &mut Document| {
+    let copy = |s: &mut Document| {
         let made = one(&done(groups::duplicate_linked(s, &sel, [0.0, 200.0])));
         Selection::from([made])
     };

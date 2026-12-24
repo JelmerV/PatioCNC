@@ -43,10 +43,13 @@ struct From {
     opened: ObjectId,
 }
 
+/// The tabs and what they were worked out from.
+type Known = (From, Arc<Outside>);
+
 /// The tabs last worked out for an open group, by operation: the project around it does not change while it is open, but it is asked
 /// for after every edit there.
 #[derive(Debug, Clone, Default)]
-pub struct Memo(Arc<Mutex<HashMap<OperationId, (From, Arc<Outside>)>>>);
+pub struct Memo(Arc<Mutex<HashMap<OperationId, Known>>>);
 
 /// It holds nothing that is not worked out from the project.
 impl PartialEq for Memo {

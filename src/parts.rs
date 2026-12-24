@@ -875,9 +875,9 @@ pub(crate) fn write_back(
     Some(match before {
         Some(before) => {
             let kept = crate::cut_order::keep_edited(&before, d, i.part, &opened, sub);
-            // an order that changed in the editor was told of there
+            // what the key cannot say need not have changed anything; an order that changed in the editor was told of there
             let same = crate::cut_order::same_order;
-            kept && (same(&before, d) || !same(&opened, sub))
+            same(&before, d) || (kept && !same(&opened, sub))
         }
         None => true,
     })

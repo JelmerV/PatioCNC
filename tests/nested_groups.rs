@@ -217,7 +217,7 @@ fn a_skipped_group_is_one_part_that_is_not_cut() {
     d.instances.iter_mut().for_each(|i| i.skip = true);
     let (count, msg) = said(&d).expect("a finding");
     assert_eq!(count, 1);
-    let one = "Every instance of the part Group 10 is skipped, so it is not cut.";
+    let one = "The group Group 10 is set not to be cut, wherever it is, so nothing in it is cut.";
     assert_eq!(msg, one);
     // one that is also placed on its own, skipped too, is a second
     let mut both = d.clone();

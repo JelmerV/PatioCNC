@@ -310,15 +310,22 @@ pub(crate) fn same_order(before: &ProjectData, after: &ProjectData) -> bool {
         crate::expand::cutting(before),
         crate::expand::cutting(after),
     );
-    let common = |of: &ProjectData, other: &ProjectData| -> Vec<Vec<i64>> {
-        let there: HashSet<&[i64]> = other.loops.iter().map(|l| l.pts.as_slice()).collect();
-        let of = of.loops.iter().map(|l| &l.pts);
-        let mut seen = HashSet::new();
-        // of shapes on top of each other the first counts
-        let first = of.filter(|p| there.contains(p.as_slice()) && seen.insert(p.as_slice()));
-        first.cloned().collect()
+    let count = |d: &ProjectData| {
+        let mut n: HashMap<Vec<i64>, usize> = HashMap::new();
+        for l in &d.loops {
+            *n.entry(l.pts.clone()).or_default() += 1;
+        }
+        n
     };
-    common(&a, &b) == common(&b, &a)
+    let (was, now) = (count(&a), count(&b));
+    // of shapes on top of each other nobody can say which one went
+    let common = |d: &ProjectData| -> Vec<Vec<i64>> {
+        let all = d.loops.iter().map(|l| &l.pts);
+        all.filter(|p| was.get(*p) == now.get(*p))
+            .cloned()
+            .collect()
+    };
+    common(&a) == common(&b)
 }
 
 /// Gives the placed group `id` of the project `d`, which is in the editor's drawing `sub` too, a definition of its own in both.

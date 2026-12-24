@@ -35,7 +35,7 @@ pub struct Job {
     pub vbit: Tool,
     pub mill: Tool,
     pub depth: f64,
-    /// The plug's *Glue gap* as typed; `None` leaves the app's own.
+    /// The plug's *Room under the plug* as typed; `None` leaves the app's own.
     pub gap: Option<f64>,
     /// The thickness of a separate blank for the plug; `None` cuts it beside the pocket.
     pub blank: Option<f64>,
@@ -109,7 +109,6 @@ impl Job {
 
 /// A job cut by the app, and seated.
 pub struct Cut {
-    pub data: ProjectData,
     pub pocket: Blank,
     /// The plug's own blank; `None` when it is cut from the pocket's.
     pub plug: Option<Blank>,
@@ -119,8 +118,14 @@ pub struct Cut {
     pub seat: f64,
     /// What the app said: code and sentence.
     pub notes: Vec<(NoteCode, String)>,
+    /// How far up and with what gap the app says the plug will stay, when it warns that the tools cannot close it.
+    pub warned: Option<[f64; 2]>,
     /// Minutes of machining, pocket and plug together.
     pub minutes: f64,
+    /// The project's tools: the V-bit, then the end mill.
+    pub tools: Vec<Tool>,
+    /// The end mill's depth per pass (the operation's, or its own).
+    pub mill_pass: f64,
 }
 
 impl Cut {
@@ -138,18 +143,24 @@ impl Cut {
     pub fn fit(&self, cell: f64) -> Fit {
         self.pair(cell).seat()
     }
-    pub fn said(&self, code: NoteCode) -> bool {
-        self.notes.iter().any(|n| n.0 == code)
-    }
 }
 
-/// How far the top of the plug's blank is meant to go below the pocket's surface: what the settings promise, read from the project.
+/// How far the top of the plug's blank is meant to go below the pocket's surface: what the settings promise, read from the
+/// project. The pocket's depth (no deeper than the V-bit is wide enough for) less the room under the plug.
 pub fn designed_seat(d: &ProjectData) -> f64 {
     let p = &d.ops[0].p;
     let v = d.tools.iter().find(|t| t.id == p.tool).expect("the V-bit");
-    let full = v.dia / 2.0 / (v.angle / 2.0).to_radians().tan();
-    p.depth.min(full)
+    let half = (v.angle / 2.0).to_radians();
+    let full = v.tip * (1.0 - half.sin()) + (v.dia / 2.0 - v.tip * half.cos()) / half.tan();
+    let plug = d
+        .ops
+        .iter()
+        .find(|o| o.p.kind == OpKind::Plug)
+        .expect("the plug");
+    p.depth.min(full) - plug.p.fit.unwrap_or(ROOM)
 }
+/// The app's own room under a plug, mm.
+pub const ROOM: f64 = 0.3;
 
 /// Generates the job's programs and replays them. `Err`: the app refuses the job, with its words.
 pub fn cut(job: &Job) -> Result<Cut, String> {
@@ -160,6 +171,18 @@ pub fn cut(job: &Job) -> Result<Cut, String> {
         Units::Metric
     };
     let parts = pieces::generate_parts(&data, units)?;
+    // DUMP=<folder> keeps the programs, to read the line a verdict names
+    if let Ok(dir) = std::env::var("DUMP") {
+        let name: String = job
+            .name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        for (k, part) in parts.iter().enumerate() {
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(format!("{dir}/{name}.{k}.nc"), part.out.lines.join("\n"));
+        }
+    }
     let all = drawing::shapes(&data);
     let (outline, drawn_plug) = (all[0].closed.clone(), all[1].closed.clone());
     let (a, b) = (bounds(&outline), bounds(&drawn_plug));
@@ -195,11 +218,38 @@ pub fn cut(job: &Job) -> Result<Cut, String> {
             .flat_map(|p| &p.out.notes)
             .map(|n| (n.code, n.text.clone()))
             .collect(),
+        warned: {
+            // a crease the rounded tip cannot finish, in the pocket or in the plug: they are in different places and the
+            // highest holds the plug. Too little room under it comes on top (the tip's fillet, the floor's ridges).
+            let said = |name: &str| -> Option<f64> {
+                let (mut crease, mut room): (Option<f64>, Option<f64>) = (None, None);
+                for n in parts.iter().flat_map(|p| &p.out.notes) {
+                    if !matches!(n.code, NoteCode::InlayTipRadius | NoteCode::InlayRoom) {
+                        continue;
+                    }
+                    let values = &n.context().values;
+                    let Some(v) = values.iter().find(|v| v.name == name).map(|v| v.value) else {
+                        continue;
+                    };
+                    if values.iter().any(|v| v.name == "tip") {
+                        crease = Some(crease.map_or(v, |c| c.max(v)));
+                    } else {
+                        room = Some(room.unwrap_or(0.0) + v);
+                    }
+                }
+                match (crease, room) {
+                    (None, None) => None,
+                    (a, b) => Some(a.unwrap_or(0.0) + b.unwrap_or(0.0)),
+                }
+            };
+            said("proud").map(|p| [p, said("gap").unwrap_or(0.0)])
+        },
         minutes: parts.iter().map(|p| p.out.time_min).sum(),
+        mill_pass: data.ops[0].p.pass_depth.unwrap_or(data.tools[1].pd),
+        tools: data.tools.clone(),
         outline,
         pocket,
         plug,
-        data,
     })
 }
 

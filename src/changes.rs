@@ -412,7 +412,7 @@ const SETTINGS: &[(&str, &str, Val)] = &[
     ("adaptive", n_("adaptive clearing"), Val::Flag),
     ("troch", n_("trochoidal clearing"), Val::Flag),
     ("wLeave", n_("stock to leave"), Val::Len),
-    ("fit", n_("fit allowance"), Val::Len),
+    ("fit", n_("room under the plug"), Val::Len),
     ("flat", n_("flat depth"), Val::Len),
     ("flatPass", n_("clearing pass depth"), Val::Len),
     ("flatStock", n_("wall stock"), Val::Len),

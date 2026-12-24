@@ -397,7 +397,7 @@ pub enum Setting {
     HatchLines,
     /// The second tool: an inlay's flat end mill, a V-carve's clearing tool, a relief's roughing tool.
     Tool2,
-    /// Inlay plug: the glue gap.
+    /// Inlay plug: the room under it, between its top and the pocket's floor.
     Fit,
     /// Inlay plug: cut from a separate piece.
     Piece,
@@ -810,7 +810,7 @@ pub fn default(kind: OpKind, s: Setting) -> Option<f64> {
         S::TabWidth => 5.0,
         S::TabHeight => 2.0,
         S::HatchAngle => 45.0,
-        S::Fit => 0.05,
+        S::Fit => 0.3,
         S::RoughLeave => 0.3,
         // with no tool to follow: the pass depth, and the stepovers of a relief's steps
         S::PassDepth => 1.0,

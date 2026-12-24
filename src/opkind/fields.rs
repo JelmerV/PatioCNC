@@ -504,7 +504,7 @@ pub(super) const fn fixed_label(s: Setting, kind: OpKind) -> &'static str {
         S::Repeat => n_("Repeat"),
         S::Join => n_("Join gaps"),
         S::Hatch => n_("Fill closed shapes with lines"),
-        S::Fit => n_("Fit"),
+        S::Fit => n_("Room under plug"),
         S::Flat => n_("Flat depth"),
         S::FlatPass => n_("Clearing pass"),
         S::FlatStock => n_("Wall stock"),

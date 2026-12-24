@@ -1122,7 +1122,8 @@ pub struct OpParams {
     /// Second tool of an inlay operation: the flat end mill that clears the pocket floor or cuts the plug out.
     #[serde(default, rename = "tool2", skip_serializing_if = "Option::is_none")]
     pub tool2: Option<String>,
-    /// Inlay plug: how much smaller the plug is than the pocket, measured sideways, in mm (the glue gap).
+    /// Inlay plug: the room under it, mm: how far its top stays above the pocket's floor when its sloped walls meet the
+    /// pocket's (for glue, and for what the V-bit leaves on the floor). Default 0.3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<f64>,
     /// Inlay plug: cut from this separate piece of stock instead of the main one (its own G-code file, its own zero).

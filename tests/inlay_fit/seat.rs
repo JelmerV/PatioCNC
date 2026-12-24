@@ -62,7 +62,7 @@ impl Pair<'_> {
     /// Pocket surface plus plug height at `p`: the plug's blank top cannot come lower than this here. `None` without plug wood.
     fn meet(&self, p: P2) -> Option<f64> {
         let q = self.plug.top(self.on_plug(p));
-        (q > -self.plug.thick + 1e-6).then(|| self.pocket.top(p) + q)
+        (q > -self.plug.thick + 0.005).then(|| self.pocket.top(p) + q)
     }
 
     /// Lowers the plug and measures.
@@ -80,7 +80,7 @@ impl Pair<'_> {
         let plug: Vec<f64> = (0..nx * ny)
             .map(|k| self.plug.top(self.on_plug(at(k))))
             .collect();
-        let wood = |k: usize| plug[k] > -self.plug.thick + 1e-6;
+        let wood = |k: usize| plug[k] > -self.plug.thick + 0.005;
         let mut body = vec![false; nx * ny];
         let mut queue: VecDeque<usize> = (0..nx * ny)
             .filter(|&k| wood(k) && holds(self.outline, at(k)))
@@ -198,16 +198,17 @@ impl Pair<'_> {
         let open = |p: P2| self.pocket.top(p) < -SKIN;
         let filled = |p: P2| {
             let q = self.plug.top(self.on_plug(p));
-            q > -self.plug.thick + 1e-6 && level - q <= -SKIN
+            q > -self.plug.thick + 0.005 && level - q <= -SKIN
         };
         let mut probe = |p: P2, n: P2| {
             let along = |s: f64| [p[0] + s * n[0], p[1] + s * n[1]];
-            // outside the line nothing may be cut
-            let mut s = -0.6;
-            while s < -1e-9 && !open(along(s)) {
-                s += 0.01;
-            }
-            if s < -1e-9 {
+            // outside the line nothing may be cut: how far the cut runs on from the line (wood that stands again further out is
+            // another wall of the pocket, a thin one)
+            let mut s = -0.002;
+            if open(along(s)) {
+                while s > -0.6 && open(along(s - 0.01)) {
+                    s -= 0.01;
+                }
                 let (mut lo, mut hi) = (s - 0.01, s);
                 while hi - lo > FINE {
                     let m = 0.5 * (lo + hi);
@@ -226,6 +227,14 @@ impl Pair<'_> {
             let mut s = 0.0;
             while s < far && !open(along(s)) {
                 s += step;
+                // out through the other side of the drawing: a sliver thinner than the skin a cut must go under to count,
+                // near a sharp point. The pocket is short of the line there by no more than the sliver is wide.
+                if !holds(self.outline, along(s)) {
+                    if s > fit.short {
+                        (fit.short, fit.short_at) = (s, p);
+                    }
+                    return;
+                }
             }
             if s >= far {
                 if far > fit.short {
@@ -238,8 +247,17 @@ impl Pair<'_> {
             } else {
                 0.0
             };
-            if a > fit.short {
-                (fit.short, fit.short_at) = (a, p);
+            // how far that edge is from the drawn line, whichever line is nearest: along the middle of a sharp point the
+            // pocket opens a long way from the point and still next to both lines
+            let edge = along(a);
+            let from_line = self
+                .outline
+                .iter()
+                .flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()])))
+                .map(|(u, v)| seg_dist(edge, u, v))
+                .fold(a, f64::min);
+            if from_line > fit.short {
+                (fit.short, fit.short_at) = (from_line, p);
             }
             // from that edge to the nearest wood of the plug, whichever way it lies: at a corner the plug's corner is the
             // nearest. A way that leaves the pocket before it meets the plug says nothing, unless they all do: then there is
@@ -332,7 +350,7 @@ impl Pair<'_> {
                 (
                     t * len,
                     self.pocket.top(p),
-                    (q > -self.plug.thick + 1e-6).then(|| fit.level - q),
+                    (q > -self.plug.thick + 0.005).then_some(fit.level - q),
                 )
             })
             .collect()
@@ -364,15 +382,4 @@ pub fn bounds(outline: &[Vec<P2>]) -> [f64; 4] {
         ];
     }
     b
-}
-
-/// Distance from `p` to the drawn lines.
-pub fn to_outline(outline: &[Vec<P2>], p: P2) -> f64 {
-    let mut d = f64::INFINITY;
-    for l in outline {
-        for i in 0..l.len() {
-            d = d.min(seg_dist(p, l[i], l[(i + 1) % l.len()]));
-        }
-    }
-    d
 }

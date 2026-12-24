@@ -609,7 +609,7 @@ pub fn add_inlay(d: &mut ProjectData, sel: &Selection) {
     base.tool2 = flat;
     let mut plug = base.clone();
     plug.kind = OpKind::Plug;
-    plug.fit = Some(0.05);
+    plug.fit = Some(0.3);
     let first = d.new_operation_id();
     let plug_id = d.new_operation_id();
     d.ops.push(Operation {
@@ -1169,7 +1169,7 @@ mod add_operation_tests {
             ("inlay", "plug")
         );
         assert_eq!(d.ops[0].p.depth, 3.0);
-        assert_eq!(d.ops[1].p.fit, Some(0.05));
+        assert_eq!(d.ops[1].p.fit, Some(0.3));
         let vb = d.tools.iter().find(|t| t.id == d.ops[0].p.tool).unwrap();
         assert!(vb.shape == "vbit" && vb.angle == 60.0);
         let fl = d

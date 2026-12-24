@@ -68,7 +68,7 @@ pub(in super::super) fn second_tool_rows(
     res
 }
 
-/// The plug's gap (Path): how much smaller it is than the pocket. Returns whether it changed.
+/// The room under the plug (Path): how far its top stays above the pocket's floor. Returns whether it changed.
 pub(in super::super) fn fit_row(ui: &mut Ui, id: OperationId, p: &mut OpParams, lmin: f32) -> bool {
     let k = p.kind;
     if !opkind::shows(k, Setting::Fit, p) {
@@ -77,14 +77,14 @@ pub(in super::super) fn fit_row(ui: &mut Ui, id: OperationId, p: &mut OpParams, 
     rec(Setting::Fit);
     let mut fit = p.fit.unwrap_or(dflt(k, Setting::Fit));
     let out = card_section("op_fit", id, lmin)
-        .setting(k, Setting::Fit, tr("Gap"), &mut fit)
-        .tip(tr("How much smaller the plug is than the pocket, sideways. 0 is a press fit; add a little for glue."))
+        .setting(k, Setting::Fit, tr("Room under plug"), &mut fit)
+        .tip(tr("How far the plug's top stays above the pocket's floor. The plug wedges on its sloped walls; the room holds the glue and the ridges the V-bit leaves on the floor. Keep it at 0.2 mm or more."))
         .show(ui);
     if out.changed(Setting::Fit.name()) {
         p.fit = Some(fit);
     }
     if widgets::card_notes(ui) {
-        ui.weak(tr("smaller than the pocket, for glue"));
+        ui.weak(tr("above the pocket's floor, for glue"));
     }
     out.changed
 }

@@ -204,7 +204,7 @@ Operations\n\
 Assembly\n\
 1. In Export G-code, choose One file per operation: the star goes in before the coaster is cut out.\n\
 2. Run the file of operation 1 and leave the board clamped. Cut the plug from its blank.\n\
-3. Try the plug, glue it in and let it dry. It stands a little proud on purpose: sand it flush.\n\
+3. Turn the plug over and try it: it stops when its sloped walls bind, with room for glue under it. Glue it in, tap it home and let it dry. Its back stands proud on purpose: plane or sand it flush.\n\
 4. Run the files of operations 3 and 4, with Z0 on the top of the board again.\n\
 \n\
 Make it yours\n\

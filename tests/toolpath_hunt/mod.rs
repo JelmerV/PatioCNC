@@ -18,7 +18,7 @@ pub(crate) mod drawing;
 pub(crate) mod field;
 pub(crate) mod gcode;
 mod goal;
-mod jobs;
+pub(crate) mod jobs;
 mod judge;
 mod shrink;
 

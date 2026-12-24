@@ -38,7 +38,7 @@ export function project(b) {
     const cut = { tool2: small.id };
     const pocket = op('Moon inlay pocket', 'inlay', MOON_DEPTH, TOOLS.vbit, { ...cut, pause: 'Glue in the moon and sand it flush, or export one file per operation' });
     const plug = op('Moon plug (light wood)', 'plug', MOON_DEPTH, TOOLS.vbit, {
-      ...cut, fit: 0.05, piece: { x: b.stock + 10, y: 0, w: side, h: side, t: PLUG_STOCK, mat: 'wood', zr: 'll', zm: 'top', zh: 0 },
+      ...cut, fit: 0.3, piece: { x: b.stock + 10, y: 0, w: side, h: side, t: PLUG_STOCK, mat: 'wood', zr: 'll', zm: 'top', zh: 0 },
     });
     add(pocket, 4, true, b.moon.shape);
     add(plug, 4, true, b.moon.shape.map(([x, y]) => [at[0] - (x - mid[0]), at[1] + y - mid[1]]));

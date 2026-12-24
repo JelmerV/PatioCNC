@@ -1,5 +1,5 @@
 //! Inlay pocket and inlay plug settings ([`InlaySettings`]): the flat end mill that clears the pocket's floor or cuts the plug
-//! out, and the plug's glue gap and cut-out depth. Ported in Ext 7c.
+//! out, and the room under the plug and its cut-out depth. Ported in Ext 7c.
 use super::{custom_feeds, OpEnv, OpTools};
 use crate::model::{OpParams, Tool};
 use crate::opkind::OpKind;
@@ -32,7 +32,8 @@ pub struct InlayMill {
 /// What only a plug has.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PlugSettings {
-    /// The glue gap: how far the plug's outline is set in from the shape, mm (default 0.05, never negative).
+    /// The room under the plug: how far its top stays above the pocket's floor when the walls meet, mm (default 0.3,
+    /// never negative).
     pub fit: f64,
     /// How deep the end mill cuts the plug free: the stock's thickness, mm.
     pub through: f64,
@@ -54,7 +55,7 @@ pub(super) fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> InlaySettin
         }),
         hop: env.safe.min(1.0),
         plug: (p.kind == OpKind::Plug).then(|| PlugSettings {
-            fit: p.fit.unwrap_or(0.05).max(0.0),
+            fit: p.fit.unwrap_or(0.3).max(0.0),
             through: env.stock_t,
         }),
     }
@@ -78,7 +79,7 @@ mod tests {
         op.inlay().unwrap().1.clone()
     }
 
-    /// An inlay's and a plug's flat end mill, with its own feeds and pass depth; the glue gap and the cut-out depth only for a plug.
+    /// An inlay's and a plug's flat end mill, with its own feeds and pass depth; the room under it and the cut-out depth only for a plug.
     #[test]
     fn inlay_and_plug_settings_hold_their_effective_values() {
         let e = env(5.0);
@@ -95,7 +96,7 @@ mod tests {
         // a resolved tool the roles do not name (no `tool2`) is not the end mill
         assert_eq!(inlay_of(&p, Some(tool("flat")), &e).mill, None);
         p.tool2 = Some("t".into());
-        p.fit = Some(0.3);
+        p.fit = Some(0.5);
         let s = inlay_of(&p, Some(tool("flat")), &env(0.4));
         assert_eq!(
             s,
@@ -108,7 +109,7 @@ mod tests {
                 hop: 0.4,
                 plug: None
             },
-            "the end mill's own pass depth; no glue gap in a pocket"
+            "the end mill's own pass depth; no room under a plug in a pocket"
         );
         // not a flat end mill: the strategy says so
         assert_eq!(
@@ -124,12 +125,12 @@ mod tests {
         assert_eq!(
             inlay_of(&p, Some(tool("flat")), &e).plug,
             Some(PlugSettings {
-                fit: 0.3,
+                fit: 0.5,
                 through: 18.0
             })
         );
         p.fit = None;
-        assert_eq!(inlay_of(&p, None, &e).plug.unwrap().fit, 0.05, "default");
+        assert_eq!(inlay_of(&p, None, &e).plug.unwrap().fit, 0.3, "default");
         p.fit = Some(-1.0);
         assert_eq!(inlay_of(&p, None, &e).plug.unwrap().fit, 0.0);
 

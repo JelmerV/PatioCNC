@@ -645,7 +645,7 @@ pub fn key_text(a: &Action) -> String {
 }
 
 impl App {
-    /// Runs `id`: when it cannot run now it only says why (`blocked::tells`); otherwise it switches to the action's step first (`workflow::step_for`).
+    /// Runs `id`: when it cannot run now it only says why; otherwise it switches to its step first (`workflow::step_for`).
     /// Started from a panel or window; [`App::run_action_from`] names another surface.
     pub fn run_action(&mut self, ctx: &egui::Context, id: ActionId) {
         self.run_action_from(ctx, id, Surface::Panel);
@@ -658,10 +658,7 @@ impl App {
         let why = (a.why)(self);
         crate::usage::action(id, surface, why.is_some());
         if let Some(why) = why {
-            if super::blocked::tells(id) {
-                self.blocked(&why);
-            }
-            return;
+            return self.not_run(id, &why);
         }
         self.unblocked();
         if let Some(step) = workflow::step_for(a.step, self.ui.step) {

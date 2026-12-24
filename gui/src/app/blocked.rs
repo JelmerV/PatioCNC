@@ -49,6 +49,13 @@ impl App {
         });
     }
 
+    /// `id` was tried and cannot run, for the reason `why`.
+    pub(super) fn not_run(&mut self, id: ActionId, why: &str) {
+        if tells(id) {
+            self.blocked(why);
+        }
+    }
+
     /// Takes the reason away: something was done since.
     pub(super) fn unblocked(&mut self) {
         if let Some(b) = self.ui.blocked.take() {

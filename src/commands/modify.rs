@@ -4,7 +4,7 @@
 use crate::selection::Selection;
 use std::collections::{BTreeSet, HashMap};
 
-use super::{run, run_selecting, run_selecting_through, Outcome};
+use super::{did_nothing, plug_lost, run, run_selecting, run_selecting_through, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
 use crate::i18n::{tr, tr_f};
@@ -15,6 +15,9 @@ use crate::{flute, parts, shapes, why};
 /// Duplicate: copies of the selected shapes and instances in the same place; the copies become the selection. None when a selected shape
 /// belongs to a Part that is not selected (`why::group_shape`).
 pub fn duplicate(doc: &mut Document, sel: &Selection) -> Result<Outcome<Selection>, EditError> {
+    if let Some(why) = why::second_plug(doc.data(), sel) {
+        return Ok(did_nothing(doc, tr("Duplicate"), why));
+    }
     let o = run_selecting(
         doc,
         Some(tr("Duplicate")),
@@ -163,28 +166,32 @@ pub fn mirror_copy(
     } else {
         tr("Mirror-copy top to bottom")
     };
-    let o = run_selecting(
-        doc,
-        Some(label),
-        |d| {
-            let whole = parts::selection_bbox(d, sel);
-            let Some(b) = whole.filter(|_| why::editable(d, sel).is_none()) else {
-                return vec![];
-            };
-            // one line for the loose shapes and the placed groups: the copy is the mirror image of the whole selection
-            let axis = shapes::mirror_copy_axis(b, left_right, gap);
-            let from: Vec<ObjectId> = ids::positions(d, sel)
-                .into_iter()
-                .map(|i| d.loops[i].id)
-                .collect();
-            let mut f = shapes::mirror_copy_selection_at(d, sel, left_right, axis);
-            let copies: Vec<_> = from.into_iter().zip(f.iter().copied()).collect();
-            flute::copied(&mut d.ops, &copies);
-            f.extend(parts::mirror_copy_instances_at(d, sel, left_right, axis));
-            f
-        },
-        |made| (!made.is_empty()).then(|| made.iter().copied().collect()),
-    )?;
+    if let Some(why) = why::second_plug(doc.data(), sel) {
+        return Ok(did_nothing(doc, label, why));
+    }
+    let copy = |d: &mut ProjectData| {
+        let whole = parts::selection_bbox(d, sel);
+        let Some(b) = whole.filter(|_| why::editable(d, sel).is_none()) else {
+            return vec![];
+        };
+        // one line for the loose shapes and the placed groups: the copy is the mirror image of the whole selection
+        let axis = shapes::mirror_copy_axis(b, left_right, gap);
+        let from: Vec<ObjectId> = ids::positions(d, sel)
+            .into_iter()
+            .map(|i| d.loops[i].id)
+            .collect();
+        let mut f = shapes::mirror_copy_selection_at(d, sel, left_right, axis);
+        let copies: Vec<_> = from.into_iter().zip(f.iter().copied()).collect();
+        flute::copied(&mut d.ops, &copies);
+        f.extend(parts::mirror_copy_instances_at(d, sel, left_right, axis));
+        f
+    };
+    if let Some(why) = plug_lost(doc.data(), copy) {
+        return Ok(did_nothing(doc, label, why));
+    }
+    let o = run_selecting(doc, Some(label), copy, |made| {
+        (!made.is_empty()).then(|| made.iter().copied().collect())
+    })?;
     Ok(Outcome {
         value: (),
         changed: o.changed,

@@ -15,7 +15,7 @@ use crate::document::{Changed, Document};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Operation, ProjectData};
 use crate::opkind::OpKind;
-use crate::shapes;
+use crate::{shapes, why};
 
 /// What a command did: its value, which part of the project changed and the document's edit version afterwards (the
 /// revision a generation or export request carries).
@@ -110,6 +110,43 @@ fn did_nothing<R: Default>(doc: &mut Document, label: &str, why: &'static str) -
         &[("command", &label), ("why", &tr(why))],
     ));
     outcome(doc, R::default(), Changed::default())
+}
+
+/// [`run`] for copies `f` makes of shapes: refused with the reason when the plug of a linked inlay, which follows the copies of its
+/// pocket, could not be made for them. The project could not be cut then.
+fn run_copies<R: Default>(
+    doc: &mut Document,
+    label: &str,
+    f: impl Fn(&mut ProjectData) -> R,
+) -> Result<Outcome<R>, EditError> {
+    match plug_lost(doc.data(), &f) {
+        Some(why) => Ok(did_nothing(doc, label, why)),
+        None => run(doc, Some(label), f),
+    }
+}
+
+/// Why `f` may not make its copies in `d`: the plug of a linked inlay that is right now would not be afterwards.
+fn plug_lost<R>(d: &ProjectData, f: impl Fn(&mut ProjectData) -> R) -> Option<&'static str> {
+    use shapes::linked::{self, Feature, Frame};
+    let inlays = |d: &ProjectData| -> HashSet<i64> {
+        (d.groups.iter())
+            .filter(|g| matches!(g.linked, Some(Feature::InlayPlug { .. })))
+            .map(|g| g.id)
+            .collect()
+    };
+    let there = inlays(d);
+    if there.is_empty() {
+        return None;
+    }
+    let wrong = linked::invalid_in(d, &Frame::Drawing);
+    let mut w = d.clone();
+    f(&mut w);
+    follow(d, &mut w);
+    repair(d, &mut w);
+    linked::refresh(&mut w);
+    let now = linked::invalid_in(&w, &Frame::Drawing);
+    let lost = |g: &i64| now.contains(g) && !wrong.contains(g);
+    (there.iter().any(lost)).then_some(why::groups::PLUG_LOST)
 }
 
 /// Replacements for the top-level shapes whose id is in `ids`, each changed by `f`; shapes `f` leaves equal are left out.

@@ -31,13 +31,6 @@ Open ideas and known limits from the [groups and layers sprint](groups-and-layer
 
 ## Linked inlays
 
-- **Known fault: too many plugs.** *Array and copy* in a grid and *Mirror-copy* accept a whole linked inlay that is not in a group and has its plug on the same stock.
-  - Steps: draw two outlines, make a linked inlay of them with the plug beside the pocket, select the pocket outlines and the plug, then use *Array and copy* with two columns, or *Mirror-copy*.
-  - Result: four pocket outlines and six plug outlines, two too many, and all of them are cut. In the grid the two extra ones lie exactly on two others.
-  - With the operations assigned by layer it is worse: eight plug outlines, the first plug moves, and two of the copied plugs are cut as pockets too.
-  - The program is written without a warning about it; at most a note about a double outline.
-  - *Duplicate*, a live array and a grouped inlay are refused with the reason. Until this is fixed, copy the pocket outlines alone: each copy then gets one plug.
-  - With the plug on a blank of its own the same commands also accept the inlay, but the project is then refused for cutting: the inlay counts as out of date.
 - A plug that came out of a turned group counts as up to date when its points are within 0.004 mm, or its outline within 0.012 mm, of what its settings give, so a smaller change may not draw it again.
 - After half a turn of a group with an inlay whose plug is on the same stock, *Ungroup*, and a change of the pocket, the names of the plug's shapes can be on each other's outlines. The outlines are right.
 

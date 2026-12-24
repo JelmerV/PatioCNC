@@ -42,8 +42,8 @@ pub(super) fn copy_why(a: &App) -> Option<String> {
         a.doc.selection(),
     ))
 }
-pub(super) fn editable_why(a: &App) -> Option<String> {
-    some(patiocnc_core::why::editable(
+pub(super) fn mirror_copy_why(a: &App) -> Option<String> {
+    some(patiocnc_core::why::mirror_copy(
         a.doc.data(),
         a.doc.selection(),
     ))

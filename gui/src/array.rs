@@ -6,6 +6,7 @@ use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{GridArray, ProjectData};
 use patiocnc_core::selection::Selection;
+use patiocnc_core::why::Copies;
 use patiocnc_core::{arrays, shapes};
 
 /// Most copies one array may make (a guard against typing a huge count).
@@ -175,8 +176,21 @@ impl App {
         }
         // the window stays open while the selection changes, so its menu entry's refusal is not enough
         let a = &self.tools.array;
-        let live = a.virtual_array && !a.along && !a.circular && a.grid().cell_count() > 1;
-        if let Some(why) = patiocnc_core::why::array(self.doc.data(), self.doc.selection(), live) {
+        let how = match (a.along || a.circular, a.virtual_array) {
+            (true, _) => Copies::Steps,
+            (false, true) => Copies::Live,
+            (false, false) => Copies::Grid,
+        };
+        // an update is of the live array, not of the selection, and one cell makes no copy
+        let d = self.doc.data();
+        let updates = a
+            .editing
+            .is_some_and(|id| d.arrays.iter().any(|x| x.id == id));
+        let why = match how != Copies::Steps && (updates || a.grid().cell_count() <= 1) {
+            true => patiocnc_core::why::group_shape(d, self.doc.selection()),
+            false => patiocnc_core::why::array(d, self.doc.selection(), how),
+        };
+        if let Some(why) = why {
             return Some(tr(why).into());
         }
         let a = self.tools.array.clone();

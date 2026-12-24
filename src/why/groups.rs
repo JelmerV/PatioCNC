@@ -30,6 +30,11 @@ const NOT_CUT_TARGET: &str = n_("This group is set not to be cut, so what goes i
 const INLAY: &str = n_("An inlay in this group has one plug for one pocket, so the group cannot be there twice. Delete the inlay first, copy the group, and make an inlay in each copy.");
 const PLUG: &str = n_("The plug of a linked inlay is made for one pocket, and a copy would be the second one. Copy the shape without the plug and make a new inlay there.");
 
+/// What the commands that copy next to the original say: there the plug follows copies of its pocket.
+const PLUG_FOLLOWS: &str = n_("The plug of a linked inlay is made for one pocket, and a copy would be the second one. Copy only the outlines of the pocket: the plug follows them and gets the copies too.");
+/// What a command says whose copies of a pocket leave its plug unmade.
+pub(crate) const PLUG_LOST: &str = n_("The plug of a linked inlay follows its pocket, and it cannot be made for these copies: it would not fit on its blank, or it holds tabs placed by hand. Make the blank larger or remove those tabs first, or give the shapes an operation of their own.");
+
 /// The place all of `sel` is in.
 pub(crate) fn scope(d: &ProjectData, sel: &Selection) -> Result<Scope, &'static str> {
     let mut all = sel.iter().filter_map(|&id| scope_of(d, id));
@@ -314,17 +319,39 @@ pub fn duplicate_independent(d: &ProjectData, sel: &Selection) -> Reason {
     if let Some(why) = in_locked(d, scope) {
         return Some(why);
     }
-    if holds_inlay(d, scope, &all) {
+    copied_plug(d, scope, &all, PLUG).or_else(|| repeated(d, scope))
+}
+
+/// A copy of `all` would have the plug of a linked inlay a second time: in a group, or as loose shapes (`loose` says so).
+fn copied_plug(d: &ProjectData, scope: Scope, all: &Selection, loose: &'static str) -> Reason {
+    if holds_inlay(d, scope, all) {
         return Some(INLAY);
     }
     let plug = |l: &LoopData| {
         let own = groups(d, scope).iter().find(|g| Some(g.id) == l.grp);
         own.is_some_and(|g| matches!(g.linked, Some(linked::Feature::InlayPlug { .. })))
     };
-    if chosen(d, scope, &all).any(plug) {
-        return Some(PLUG);
-    }
-    repeated(d, scope)
+    chosen(d, scope, all).any(plug).then_some(loose)
+}
+
+/// Copies of `sel` on the drawing, loose shapes and groups, in a grid or mirrored: not with the plug of a linked inlay, as for
+/// [`duplicate_independent`].
+pub(super) fn copies(d: &ProjectData, sel: &Selection) -> Reason {
+    copied_plug(d, None, &whole(d, None, sel), PLUG_FOLLOWS)
+}
+
+/// Copies round a circle or along a path. They stay in the set of a linked feature, which is made again from its sources: a plug
+/// selected with its pocket comes out right. On its own nothing would be made of it.
+pub(super) fn steps(d: &ProjectData, sel: &Selection) -> Reason {
+    let all = whole(d, None, sel);
+    let lone = |g: &crate::model::ShapeGroup| {
+        matches!(g.linked, Some(linked::Feature::InlayPlug { .. }))
+            && d.loops
+                .iter()
+                .any(|l| l.grp == Some(g.id) && all.contains(&l.id))
+            && !linked::sources_of(d, g.id).iter().any(|s| all.contains(s))
+    };
+    d.groups.iter().any(lone).then_some(PLUG_FOLLOWS)
 }
 
 /// Linked duplicate: another placement of the same group.

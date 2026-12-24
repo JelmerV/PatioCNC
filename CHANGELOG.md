@@ -62,6 +62,8 @@ with such an operation deserves an air cut.
 - **Marlin:** a pause text such as "STEP 2" can no longer be read as a waiting time, and a change to a pen asks to stop a spindle
   that is run by hand. The summary at the top no longer says "No tool change" for a program that stops for one.
 - **One file per operation:** a file no longer says "same tool" when the file before it ended with its *Corners* tool.
+- **Linked inlay:** *Array and copy* in a grid and *Mirror-copy* no longer copy the plug too, which cut too many plugs without a
+  warning. Copy only the outlines of the pocket: the plug follows them.
 - **Draw:** shapes that share an edge keep their fill.
 - **3D relief:** the roughing's rapids stay above wood that its cutter only touches with its side.
 - **Machines with tool length offsets:** an operation that draws nothing no longer blocks *One file per operation*.

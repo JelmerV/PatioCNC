@@ -185,3 +185,43 @@ fn a_live_array_of_an_inlay_is_refused_when_it_is_made() {
     a.array_selection();
     assert_ne!(a.doc.data(), &before);
 }
+
+/// Array and copy and Mirror-copy make no second plug for the pocket of a linked inlay, and say why; its pocket alone is copied.
+#[test]
+fn copies_of_a_linked_inlay_say_why_not() {
+    let (mut a, pocket) = app();
+    a.doc.set_selection([pocket].into());
+    a.add_linked_inlay();
+    let plug = a.doc.selection().clone();
+    assert!(plug
+        .iter()
+        .all(|&p| patiocnc_core::shapes::linked::is_result(
+            a.doc.data(),
+            a.doc.data().loops.iter().find(|l| l.id == p).unwrap()
+        )));
+    a.doc
+        .set_selection(plug.into_iter().chain([pocket]).collect());
+    let before = a.doc.data().clone();
+    (a.tools.array.cols, a.tools.array.rows) = (2.0, 1.0);
+    a.tools.array.virtual_array = false;
+    let said = a.array_selection().expect("a reason");
+    assert!(said.contains("the plug follows them"), "{said}");
+    for id in [ActionId::MirrorCopyX, ActionId::MirrorCopyY] {
+        assert_eq!((action(id).why)(&a).as_ref(), Some(&said));
+        a.run_action(&egui::Context::default(), id);
+        assert_eq!(a.ui.error.as_ref(), Some(&said));
+    }
+    assert_eq!(a.doc.data(), &before);
+    // round a circle the plug is made for each copy
+    a.tools.array.circular = true;
+    a.tools.array.count = 2.0;
+    (a.tools.array.cx, a.tools.array.cy) = (60.0, 60.0);
+    assert_eq!(a.array_selection(), None);
+    assert_ne!(a.doc.data(), &before);
+    // and in a grid the pocket alone takes its plug along
+    a.doc.undo(patiocnc_core::history::Scope::All).unwrap();
+    a.tools.array.circular = false;
+    a.doc.set_selection([pocket].into());
+    assert_eq!(a.array_selection(), None);
+    assert_ne!(a.doc.data(), &before);
+}

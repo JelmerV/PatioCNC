@@ -1,11 +1,13 @@
 //! Pocket operation: ring clearing, finishing pass and rest machining with a smaller flat cutter.
-use super::super::dressup::{corner_relief, corner_slow};
+use super::super::dressup::{corner_relief, corner_slow, CornerRelief};
 use super::super::geom::{narrowest_width, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{mk_jobs_cancel, no_toolpath_reason, Job, OpCtx, PlanTool};
 use super::super::runs::{run_jobs, run_with_finish, Finish};
 use super::super::{num, to_fixed, tool_label, ToolGeo};
-use super::profile::{emit_by_pass, prepare_jobs, wall_dists, WallJobs};
+use super::profile::{
+    emit_by_pass, prepare_jobs, relieve, sharp_corners_note, wall_dists, WallJobs,
+};
 use super::{
     jobs_bytes, op_header_comment, paths_bytes, prepare_cut, second_tool_passes, OpInput, Planned,
     PrepInput, PreparedState, ResolvedTools, TypedStrategy,
@@ -17,6 +19,7 @@ use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{CommonCutSettings, PocketSettings, ResolvedOp, RestTool};
 use crate::role::ToolRole;
 use crate::toolpath::note::{Note, NoteCode, Unit};
+use std::sync::Arc;
 
 pub(in crate::toolpath) struct Pocket;
 
@@ -59,8 +62,8 @@ pub(super) enum PocketPrep {
     Ready(Box<PocketReady>),
 }
 
-/// Prepares the rest-machining cleanup pass for a pocket, pushing any skip notes into `notes`. `opened`: what the main tool clears in
-/// its corner reliefs.
+/// Prepares the rest-machining cleanup pass for a pocket, pushing any skip notes into `notes`. `corners`: the corner relief it cuts in
+/// place of the main tool.
 #[allow(clippy::too_many_arguments)]
 fn prepare_rest(
     input: &PrepInput,
@@ -68,7 +71,7 @@ fn prepare_rest(
     rest: &RestTool,
     main: &OpCtx,
     region: &[Path],
-    opened: &[Path],
+    corners: Option<CornerRelief>,
     notes: &mut Vec<Note>,
     cancel: &Cancel,
 ) -> Result<Option<RestPlan>, GenError> {
@@ -137,7 +140,19 @@ fn prepare_rest(
     if cancel.is_cancelled() {
         return Err(GenError::Cancelled);
     }
-    let area = crate::rest::cleanup_region(region, tool.dia / 2.0, rt.dia / 2.0, opened);
+    let rs = rt.dia / 2.0;
+    let sharp = corners.map(|_| Arc::new(corner_relief::find_design_corners(region, true)));
+    if corners.is_some() {
+        let n = corner_relief::too_sharp(region, true);
+        if n > 0 {
+            notes.push(sharp_corners_note(&pre, n));
+        }
+    }
+    // the tool starts a relief a radius from both walls: the area has to reach that far, and a little on
+    let visit: Vec<([f64; 2], f64)> = (sharp.iter().flat_map(|s| s.iter()))
+        .map(|c| (c.p, corner_relief::dogbone_len(c.theta, rs) + 0.2 * rs))
+        .collect();
+    let area = crate::rest::cleanup_region(region, tool.dia / 2.0, rs, &visit);
     if area.is_empty() {
         notes.push(
             Note::of_op(
@@ -189,11 +204,17 @@ fn prepare_rest(
         lead: 0.0,
         slow: 0.0,
         troch: None,
-        corners: None,
+        corners,
         // where the leftover meets the pocket's wall, the rest tool's ring is that wall: offset as finely as the main tool's
         kern: main.kern,
     };
-    let jobs = mk_jobs_cancel(&rctx, &area, &[], &[], rt.dia / 2.0, cancel)?;
+    let mut jobs = mk_jobs_cancel(&rctx, &area, &[], &[], rs, cancel)?;
+    if sharp.is_some() {
+        relieve(&mut jobs, rs);
+        for r in jobs.iter_mut().filter_map(|j| j.relief.as_mut()) {
+            r.only = sharp.clone();
+        }
+    }
     if jobs.is_empty() {
         notes.push(
             Note::of_op(
@@ -221,22 +242,6 @@ fn prepare_rest(
         jobs,
         zs,
     }))
-}
-
-/// What the main tool clears in the corner reliefs of `jobs`: those of the contours that cut the walls to size.
-fn opened_corners<'a>(
-    ctx: &OpCtx,
-    region: &[Path],
-    jobs: impl Iterator<Item = &'a Job>,
-) -> Vec<Path> {
-    let Some(style) = ctx.corners else {
-        return vec![];
-    };
-    let walls: Vec<&Path> = jobs
-        .filter(|j| j.closed && j.relief.as_ref().is_some_and(|r| r.leave <= 0.0))
-        .map(|j| &j.p)
-        .collect();
-    corner_relief::cleared(&walls, region, ctx.dia / 2.0, style)
 }
 
 fn emit_rest(
@@ -336,7 +341,7 @@ impl TypedStrategy for Pocket {
         let un = input.units.name();
         let imp = input.units == Units::Imperial;
         let mut notes = Vec::new();
-        let Some(setup) = prepare_cut(input, OpKind::Pocket, "", &mut notes)? else {
+        let Some(mut setup) = prepare_cut(input, OpKind::Pocket, "", &mut notes)? else {
             return Ok(PreparedState::new(notes, PocketPrep::Empty, 0));
         };
         let op = input.resolved()?;
@@ -344,6 +349,14 @@ impl TypedStrategy for Pocket {
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
+
+        // a Corners tool cuts the corner reliefs, to its own size: the main tool then only clears the pocket
+        let small_corners = match &ps.rest {
+            Some(RestTool::Tool(rt)) if crate::rest::usable(&setup.tool, rt) => {
+                setup.ctx.corners.take()
+            }
+            _ => None,
+        };
 
         let mut by_pass = false;
         let WallJobs { jobs, fin, .. } = if setup.geo.cone {
@@ -392,7 +405,7 @@ impl TypedStrategy for Pocket {
                     rest,
                     &setup.ctx,
                     &setup.region,
-                    &[],
+                    small_corners,
                     &mut notes,
                     cancel,
                 )? {
@@ -431,14 +444,13 @@ impl TypedStrategy for Pocket {
                 if cancel.is_cancelled() {
                     return Err(GenError::Cancelled);
                 }
-                let opened = opened_corners(&setup.ctx, &setup.region, jobs.iter().chain(&fin));
                 prepare_rest(
                     input,
                     op,
                     rest,
                     &setup.ctx,
                     &setup.region,
-                    &opened,
+                    small_corners,
                     &mut notes,
                     cancel,
                 )?

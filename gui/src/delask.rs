@@ -8,13 +8,15 @@ use patiocnc_core::i18n::{tr, tr_n};
 use patiocnc_core::selection::Selection;
 
 impl App {
-    /// True when the selection holds a shape of a Part that is not selected itself; the status bar then says where to delete it. It belongs
+    /// True when the selection holds a shape of a Part that is not selected itself; the message bar then says where to delete it. It belongs
     /// to every instance, so it is deleted in the Part editor.
     pub(crate) fn delete_refused(&mut self) -> bool {
         let stays =
             patiocnc_core::why::group_shape(self.doc.data(), self.doc.selection()).is_some();
         if stays {
-            self.ui.note = Some(tr("A part's shape is deleted in the part editor: double-click an instance in Design").into());
+            self.blocked(tr(
+                "A part's shape is deleted in the part editor: double-click an instance in Design",
+            ));
         }
         stays
     }

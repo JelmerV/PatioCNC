@@ -464,6 +464,11 @@ pub fn array(d: &ProjectData, sel: &Selection) -> Reason {
     if shapes.any(|a| a.is_some()) || placed.any(|i| i.arr.is_some()) {
         return Some(n_("A live array already repeats something of the selection. Change that array instead, or flatten or remove it first."));
     }
+    repeated_inlay(d, sel)
+}
+
+/// A live array of the selection would repeat an inlay, which has one plug for one pocket.
+pub(super) fn repeated_inlay(d: &ProjectData, sel: &Selection) -> Reason {
     let inlay = |k| matches!(k, OpKind::Inlay | OpKind::Plug);
     (holds_inlay(d, None, sel) || cuts(d, None, sel, inlay)).then_some(n_(
         "An inlay has one plug for one pocket, so an array cannot repeat it. Delete the inlay first, or copy the shapes and make an inlay in each copy.",

@@ -647,6 +647,7 @@ impl App {
         }
         self.report_dropped_steps();
         self.report_refusal();
+        self.check_blocked();
         self.poll_checks();
         self.poll_generation();
         self.poll_export();

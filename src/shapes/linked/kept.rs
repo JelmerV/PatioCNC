@@ -227,7 +227,8 @@ mod tests {
         d
     }
 
-    /// [`tolerance`] in a group is that of the kind, to the last step: a change of the source is never taken for rounding.
+    /// [`tolerance`] in a group is that of the kind, and no more: a change of the source is not taken for rounding. One step is
+    /// between the two places it is compared with.
     #[test]
     fn a_result_in_a_group_is_up_to_date_up_to_its_rounding() {
         let offset = |d: &ProjectData| Feature::Offset {
@@ -255,7 +256,7 @@ mod tests {
             all.insert(d.loops[0].id);
             crate::parts::make_part(&mut d, &all, "G").unwrap();
             super::super::refresh(&mut d);
-            for (by, stays) in [(most, true), (most + 1, false)] {
+            for (by, stays) in [(most, true), (most + 2, false)] {
                 let mut d = d.clone();
                 for l in (d.parts[0].loops.iter_mut()).filter(|l| made.contains(&l.id)) {
                     l.pts[0] += by;

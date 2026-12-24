@@ -81,6 +81,18 @@ fn outcome<T>(doc: &Document, value: T, changed: Changed) -> Outcome<T> {
     }
 }
 
+/// The answer of command `label` when `why` (a message key) is in its way: nothing changes, and the document's follow note says what did
+/// nothing, why, and what to do instead (G17).
+fn did_nothing<R: Default>(doc: &mut Document, label: &str, why: &'static str) -> Outcome<R> {
+    use crate::i18n::{tr, tr_f};
+    doc.end_continuous();
+    doc.add_note(tr_f(
+        "{command} did nothing. {why}",
+        &[("command", &label), ("why", &tr(why))],
+    ));
+    outcome(doc, R::default(), Changed::default())
+}
+
 /// Replacements for the top-level shapes whose id is in `ids`, each changed by `f`; shapes `f` leaves equal are left out.
 pub fn update_shapes(
     d: &ProjectData,

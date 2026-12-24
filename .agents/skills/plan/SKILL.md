@@ -9,6 +9,8 @@ Planning needs no build. Read `ROADMAP.md` from the target integration branch (`
 
 Check the target branch, active branches and PR overlap. Identify existing owners and reuse their plan. State scope, exclusions, contracts, unresolved decisions, serial files, parallel boundaries, ordered increments, acceptance tests and rollback risks. Put complex work in `docs/plans/` and link it from the roadmap. End each increment with a work contract (`docs/engineering/development.md#work-contract`, setting `Target:` when targeting a sprint branch) so it can run in its own worktree; when you coordinate other agents, assign each its contract before it starts. Use Git and CI for progress.
 
+Prefer a few big PRs to many small stacked ones, but put a change to how existing project data is stored and a change to behaviour in separate PRs. A sprint's final PR to `main` may hold both.
+
 ## Completion
 
 Land the substantive plan before implementation in durable history on the target branch. With squash merges, use a separate planning PR so a later deletion cannot erase the only copy.

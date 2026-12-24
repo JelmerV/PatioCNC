@@ -390,7 +390,7 @@ mod tests {
         assert_eq!(units(&a).len(), 1);
         align_selection(&mut a, false, 0);
         let cut = patiocnc_core::expand::cutting(a.doc.data());
-        let [one, two] = [1, 2].map(|k| shapes::bbox(&cut.loops[k]).unwrap());
+        let [one, two] = [0, 1].map(|k| shapes::bbox(&cut.loops[k]).unwrap());
         assert!(
             (two[0] - one[0] - gap).abs() < 1e-6,
             "the group moved as a whole"

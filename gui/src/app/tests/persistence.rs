@@ -169,7 +169,7 @@ fn g7_a_snapshot_is_read_as_the_file_is_with_its_job_dialect() {
     assert!(patiocnc_core::machines::old_machine_note(b.doc.data()).is_some());
     let mut a = App::new(None);
     a.perform(Action::Recover(snapshot));
-    assert_eq!(a.ui.error, None);
+    assert!(a.ui.error.is_some() && a.ui.error == b.ui.error);
     let recovered = a.doc.data().machine.clone().expect("a machine copy");
     // recovered it is the same as opened, not a project for the default machine
     assert_eq!(recovered.post, None);

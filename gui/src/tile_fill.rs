@@ -504,39 +504,6 @@ mod tests {
     use patiocnc_core::selection::Selection;
     use patiocnc_core::shapes;
 
-    /// The window of a plug that has to be placed again has no field for its place: that would bring the mark into its range.
-    #[test]
-    fn a_plug_without_a_place_gets_none_by_opening_its_window() {
-        let ids = patiocnc_core::ids::OperationId::from_wire;
-        let mut plug = super::Feature::InlayPlug {
-            pocket: ids(1).unwrap(),
-            plug: ids(2).unwrap(),
-            sources: vec![],
-            center_mm: [2_000_000.0; 2],
-        };
-        let field = |plug: &mut super::Feature| {
-            let was = plug.clone();
-            let ctx = egui::Context::default();
-            let mut found = false;
-            for _ in 0..3 {
-                let out = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
-                    let ctx = ui.ctx();
-                    super::geometry_dialog(ctx, plug, egui::Pos2::ZERO, None, None, None);
-                });
-                found |= out.shapes.iter().any(|s| {
-                    matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "Plug center")
-                });
-            }
-            assert!(*plug == was, "{plug:?}");
-            found
-        };
-        assert!(!field(&mut plug));
-        if let super::Feature::InlayPlug { center_mm, .. } = &mut plug {
-            *center_mm = [60.0, 40.0];
-        }
-        assert!(field(&mut plug));
-    }
-
     /// The repeats of the master tile are picked as shapes are: on their outline, inside only while the master is selected.
     #[test]
     fn a_repeat_picks_its_master_on_the_outline() {

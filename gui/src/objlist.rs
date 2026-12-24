@@ -50,6 +50,12 @@ fn drag_id() -> egui::Id {
     egui::Id::unique("objects_layer_drag")
 }
 
+/// Whether something is dragged in the lists: Esc then ends that drag and nothing else.
+pub fn dragging(ctx: &egui::Context) -> bool {
+    ctx.data(|x| x.get_temp::<DragPayload>(drag_id()).is_some())
+        && ctx.input(|i| i.pointer.any_down())
+}
+
 /// What the lists ask of the app itself: commands that say why when they are refused, or that open something.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PanelAction {

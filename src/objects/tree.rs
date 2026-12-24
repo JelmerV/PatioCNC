@@ -7,6 +7,7 @@ use super::*;
 use crate::model::{PartDef, PartInstance, ShapeGroup};
 use crate::nesting;
 use crate::selection::{Selection, Units};
+use std::collections::BTreeSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// One row of the object list.
@@ -450,10 +451,42 @@ impl ObjectIndex {
         }
     }
 
+    /// Whether `row` is in a group with linked copies, so what is done to it is done in all of them.
+    pub fn in_linked(&self, row: &Row) -> bool {
+        let of = |part| {
+            self.rows
+                .iter()
+                .filter_map(|r| r.group)
+                .find(|g| g.part == part)
+        };
+        row.scope.and_then(of).is_some_and(GroupRow::linked)
+    }
+
     /// Whether all that a click on `row` selects is in `sel`.
     pub fn selected(&self, row: &Row, sel: &Selection) -> bool {
         let ids = self.selects(row);
         !ids.is_empty() && ids.iter().all(|id| sel.contains(id))
+    }
+
+    /// The selected rows a drag of the selected row `from` takes along, and the place they are in: beside it when all that is selected is
+    /// there, else in the one other place that holds it all, so a group in a group goes as a group. `None` when there is none.
+    pub fn dragged(&self, from: &Row, sel: &Selection) -> Option<(Option<ObjectId>, Vec<&Row>)> {
+        let mut places = vec![from.scope, None];
+        places.extend(
+            self.inside
+                .keys()
+                .map(|&p| Some(p))
+                .collect::<BTreeSet<_>>(),
+        );
+        places.into_iter().find_map(|place| {
+            let rows: Vec<&Row> = (self.of(place).map(|k| &self.rows[k]))
+                .filter(|r| self.selected(r, sel))
+                .collect();
+            let held: HashSet<ObjectId> = rows.iter().flat_map(|r| self.selects(r)).collect();
+            sel.iter()
+                .all(|id| held.contains(id))
+                .then_some((place, rows))
+        })
     }
 
     /// The lines of the list. A search opens the groups with something in them that it finds, and shows only that.

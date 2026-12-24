@@ -58,6 +58,11 @@ impl Panel {
         };
         let a = &mut self.a;
         let out = crate::headless::run_ui(&self.ctx, input, |ui| {
+            // Esc goes to a panel, the drawing and the lists as in the window
+            if a.ui.overlay().is_some() || !crate::canvas::claims_escape(a) {
+                a.ui.dismiss_panel(ui.ctx());
+            }
+            crate::canvas::handle_keys(ui.ctx(), a);
             egui::CentralPanel::default().show(ui, |ui| crate::panels::left_panel(ui, a));
         });
         let text = out.shapes.into_iter().filter_map(|s| match s.shape {
@@ -103,6 +108,25 @@ impl Panel {
         self.frame(vec![egui::Event::PointerMoved(pos)]);
         self.button(pos, true);
         self.button(pos, false);
+    }
+
+    fn escape(&mut self) {
+        self.frame(vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+
+    /// Opens or closes the group whose row starts at `row`, on the drawing itself.
+    fn toggle(&mut self, row: Pos2) {
+        self.click(Pos2::new(8.0 + 11.0, row.y));
+    }
+
+    fn select(&mut self, ids: &[ObjectId]) {
+        self.a.doc.set_selection(ids.iter().copied().collect());
     }
 
     fn drag(&mut self, from: Pos2, to: Pos2) {
@@ -240,4 +264,169 @@ fn any_drags_in_the_list_lose_nothing() {
         assert_eq!(p.a.doc.data().loops, first.loops);
     }
     assert!(done > 25, "{done}");
+}
+
+/// A group in a group and the shape beside it, both selected in the list, go out of the outer group together, as they are.
+#[test]
+fn a_group_in_a_group_and_its_neighbour_are_dragged_out_together() {
+    for from in [1, 2] {
+        let mut p = Panel::new(app());
+        let ids: Vec<ObjectId> = p.a.doc.data().loops.iter().map(|l| l.id).collect();
+        let inner = p.group(&[0, 1]);
+        p.select(&[inner, ids[2], ids[3]]);
+        p.a.group_selection();
+        let want = program(p.a.doc.data());
+        let steps = p.a.doc.history().undo_len();
+        let outer = p.rows()[0].1;
+        p.toggle(outer);
+        let rows = p.rows();
+        assert_eq!(rows.len(), 5, "{rows:?}");
+        // what clicks on both rows select
+        p.select(&ids[..3]);
+        p.drag(rows[from].1, rows[4].1);
+        let d = p.a.doc.data();
+        assert_eq!(p.a.ui.error, None);
+        assert_eq!(p.a.doc.history().undo_len(), steps + 1);
+        assert_eq!((d.loops.len(), d.instances.len()), (2, 2));
+        assert!(d.instances.iter().any(|i| i.id == inner));
+        assert_eq!(program(d), want);
+    }
+}
+
+/// A drag of one of several selected rows takes all of them along, those of a group its shapes only when they are what is dragged.
+#[test]
+fn a_drag_takes_all_the_selected_rows_along() {
+    let mut p = Panel::new(app());
+    let ids: Vec<ObjectId> = p.a.doc.data().loops.iter().map(|l| l.id).collect();
+    p.group(&[0, 1]);
+    let want = program(p.a.doc.data());
+    p.select(&ids[2..4]);
+    let rows = p.rows();
+    let group = p.at("Group");
+    let square = rows.iter().find(|r| r.0.starts_with("Rectangle")).unwrap();
+    p.drag(square.1, group);
+    let d = p.a.doc.data();
+    assert_eq!((d.loops.len(), d.parts[0].loops.len()), (1, 4));
+    assert_eq!(program(d), want);
+    // two of the four again
+    let group = p.at("Group");
+    p.toggle(group);
+    let rows = p.rows();
+    p.select(&ids[..2]);
+    p.drag(rows[1].1, rows[rows.len() - 1].1 + Vec2::new(0.0, ROW_H));
+    let d = p.a.doc.data();
+    assert_eq!((d.loops.len(), d.parts[0].loops.len()), (3, 2));
+    assert_eq!(program(d), want);
+}
+
+/// Esc ends the drag in the list; the group that is open stays open for the next one.
+#[test]
+fn esc_ends_a_drag_in_the_list_and_nothing_else() {
+    let mut p = Panel::new(app());
+    let inner = p.group(&[0, 1]);
+    let third = p.a.doc.data().loops[0].id;
+    p.select(&[inner, third]);
+    p.a.group_selection();
+    let outer = p.a.selected_instance().unwrap();
+    p.a.enter_part_edit(outer);
+    let before = p.a.doc.data().clone();
+    let (from, to) = (p.at("Rectangle"), p.at("Group"));
+    p.t += 1.0;
+    p.frame(vec![egui::Event::PointerMoved(from)]);
+    p.button(from, true);
+    p.frame(vec![egui::Event::PointerMoved(from + Vec2::new(9.0, 3.0))]);
+    p.frame(vec![egui::Event::PointerMoved(to)]);
+    assert!(dragging(&p.ctx));
+    p.escape();
+    assert!(!dragging(&p.ctx));
+    p.button(to, false);
+    assert!(p.a.part_editing());
+    assert_eq!(p.a.doc.data(), &before);
+    p.escape();
+    assert!(!p.a.part_editing());
+}
+
+/// The lock, the scissors and the eye of a group: each does its own thing, and only what is hidden leaves the selection.
+#[test]
+fn the_switches_of_a_row_lock_leave_out_and_hide() {
+    let mut p = Panel::new(app());
+    let group = p.group(&[0, 1]);
+    let row = p.at("Group");
+    let first = p.a.doc.data().clone();
+    let mut seen = std::collections::BTreeSet::new();
+    for x in (180..356).step_by(5) {
+        p.select(&[group]);
+        p.click(Pos2::new(x as f32, row.y));
+        let i = &p.a.doc.data().instances[0];
+        let now = (i.lock, i.skip, i.hide);
+        if now == (false, false, false) {
+            continue;
+        }
+        seen.insert(now);
+        assert_eq!(p.a.doc.selection().is_empty(), i.hide, "{now:?}");
+        // the same switch again takes it back
+        let at = p.at("Group");
+        p.click(Pos2::new(x as f32, at.y));
+        assert_eq!(p.a.doc.data().instances, first.instances, "{now:?}");
+    }
+    let each = [
+        (false, false, true),
+        (false, true, false),
+        (true, false, false),
+    ];
+    assert_eq!(seen.into_iter().collect::<Vec<_>>(), each);
+}
+
+/// The tips of the switches say when they are for every linked copy, and so does what is said of the operations.
+#[test]
+fn a_switch_in_a_linked_group_says_that_it_is_for_every_copy() {
+    for linked in [false, true] {
+        let mut p = Panel::new(app());
+        let group = p.group(&[0, 1]);
+        if linked {
+            let sel = [group].into();
+            commands::groups::duplicate_linked(&mut p.a.doc, &sel, [0.0, 40.0]).unwrap();
+        }
+        let top = p.at("Group");
+        p.toggle(top);
+        let row = p.rows()[1].1;
+        let mut tips = |y: f32| -> Vec<String> {
+            let mut out = vec![];
+            for x in (180..356).step_by(8) {
+                p.frame(vec![egui::Event::PointerMoved(Pos2::new(x as f32, y))]);
+                p.t += 2.0;
+                p.frame(vec![]);
+                out.extend(p.text().into_iter().map(|t| t.0));
+            }
+            out.retain(|t| t.starts_with("Lock this") || t.starts_with("Hide this"));
+            out.sort();
+            out.dedup();
+            out
+        };
+        let (own, inside) = (tips(top.y), tips(row.y));
+        let every = |t: &String| t.contains("in every linked copy");
+        assert_eq!((own.len(), inside.len()), (2, 2), "{own:?} {inside:?}");
+        assert!(!own.iter().any(every), "one placed group alone: {own:?}");
+        assert_eq!(
+            inside.iter().filter(|t| every(t)).count(),
+            if linked { 2 } else { 0 }
+        );
+        // a shape of the group picked in Operations
+        let d = p.a.doc.data();
+        let sel = [d.parts[0].loops[0].id].into();
+        let mut said = vec![];
+        let ctx = egui::Context::default();
+        let out = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
+            crate::usedby::row(ui, d, &sel);
+        });
+        said.extend(out.shapes.into_iter().filter_map(|s| match s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+            _ => None,
+        }));
+        assert_eq!(
+            said.iter().any(|t| t.contains("every linked copy")),
+            linked,
+            "{said:?}"
+        );
+    }
 }

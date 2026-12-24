@@ -113,20 +113,27 @@ fn angles(d: &ProjectData, field: ObjectId) -> Vec<f64> {
         .collect()
 }
 
-/// The same outlines at the same places, whatever their order: in a turned group the tiles are made row by row along the group.
+/// The same outlines at the same places, drawn the same way round, whatever their order: in a turned group the tiles are made row by
+/// row along the group.
 fn same_places(a: &ProjectData, b: &ProjectData, what: &str) {
-    let centres = |d: &ProjectData| -> Vec<([f64; 2], usize)> {
+    let centres = |d: &ProjectData| -> Vec<([f64; 2], (usize, bool))> {
         let e = expand::for_cutting(d);
         let of = |l: &LoopData| {
             let b = shapes::bbox(l).unwrap();
-            ([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], l.pts.len())
+            let p = shapes::points(l);
+            let area = (0..p.len()).map(|k| (p[k], p[(k + 1) % p.len()]));
+            let area: f64 = area.map(|(a, b)| a[0] * b[1] - a[1] * b[0]).sum();
+            let at = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+            (at, (l.pts.len(), area > 0.0))
         };
         e.data.loops.iter().map(of).collect()
     };
     let (a, mut left) = (centres(a), centres(b));
     assert_eq!(a.len(), left.len(), "{what}");
     for (p, n) in a {
-        let near = |(q, m): &([f64; 2], usize)| *m == n && (p[0] - q[0]).hypot(p[1] - q[1]) < 0.005;
+        let near = |(q, m): &([f64; 2], (usize, bool))| {
+            *m == n && (p[0] - q[0]).hypot(p[1] - q[1]) < 0.005
+        };
         let at = left.iter().position(near);
         left.remove(at.unwrap_or_else(|| panic!("{what}: nothing at {p:?}")));
     }
@@ -193,6 +200,7 @@ fn tiles_in_a_turned_group_have_the_direction_asked_for_on_the_stock() {
             .value
             .unwrap();
         asked(session.data(), 20.0, &format!("{what}, in the editor"));
+        same_places(session.data(), loose.data(), &what);
         close(&mut doc, at, &session);
         asked(doc.data(), 20.0, &format!("{what}, after Done"));
         same_places(doc.data(), loose.data(), &what);

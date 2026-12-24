@@ -11,6 +11,7 @@ use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::objects::{self, Line, Row, RowKind};
 use patiocnc_core::why;
+use std::borrow::Cow;
 
 /// How far a row is indented for each group it is in, for as many as fit.
 const STEP: f32 = 14.0;
@@ -258,6 +259,25 @@ impl List<'_> {
         r.on_hover_text(tip);
     }
 
+    /// The tip of a switch that is for what is in a group: with linked copies it is for all of them.
+    fn in_every_copy<'t>(&self, row: &Row, tip: &'t str, works: bool) -> Cow<'t, str> {
+        match works && self.index.in_linked(row) {
+            true => format!(
+                "{tip}\n{}",
+                tr("It does so in every linked copy of the group.")
+            )
+            .into(),
+            false => tip.into(),
+        }
+    }
+
+    fn says_every_copy(&self, row: &Row, r: egui::Response) -> egui::Response {
+        match self.index.in_linked(row) {
+            true => r.on_hover_text(every_copy()),
+            false => r,
+        }
+    }
+
     /// Hides or shows a row; what is hidden leaves the selection.
     fn hide(&mut self, row: &Row) {
         if !row.hidden {
@@ -276,7 +296,8 @@ impl List<'_> {
             true => tr("Unlock this object"),
             false => tr("Lock this object: it cannot be moved or changed"),
         });
-        let lock = row_toggle_button(ui, Icon::Lock, row.locked, above.is_some(), tip);
+        let tip = self.in_every_copy(row, tip, above.is_none());
+        let lock = row_toggle_button(ui, Icon::Lock, row.locked, above.is_some(), &tip);
         if lock.clicked() && above.is_none() {
             self.out
                 .push(Intent::Locked(row.shapes.clone(), !row.locked));
@@ -296,9 +317,10 @@ impl List<'_> {
             true => tr("Show this object"),
             false => tr("Hide this object from the drawing. Operations still cut it."),
         });
+        let tip = self.in_every_copy(row, tip, above.is_none());
         let shown = !row.hidden && above.is_none();
         let icon = if shown { Icon::Eye } else { Icon::EyeOff };
-        let eye = row_toggle_button(ui, icon, row.hidden, above.is_some(), tip);
+        let eye = row_toggle_button(ui, icon, row.hidden, above.is_some(), &tip);
         if eye.clicked() && above.is_none() {
             self.hide(row);
         }
@@ -388,6 +410,14 @@ impl List<'_> {
     /// A drag of a selected row takes along all that is selected.
     fn payload(&self, row: &Row, selected: bool) -> DragPayload {
         if selected && self.sel.len() > self.index.selects(row).len() {
+            if let Some((scope, rows)) = self.index.dragged(row, self.sel) {
+                return DragPayload {
+                    ids: rows.iter().flat_map(|r| r.shapes.clone()).collect(),
+                    label: tr_n(rows.len() as u64, "{n} object", "{n} objects"),
+                    scope,
+                    layer: None,
+                };
+            }
             let n = patiocnc_core::selection::unit_count(self.d, self.sel) as u64;
             return DragPayload {
                 ids: self.sel.iter().copied().collect(),
@@ -501,21 +531,19 @@ impl List<'_> {
         }
         let above = hidden_above(row, line);
         let hide = if row.hidden { tr("Show") } else { tr("Hide") };
-        if ui
+        let r = ui
             .add_enabled(above.is_none(), egui::Button::new(hide))
-            .on_disabled_hover_text(above.unwrap_or_default())
-            .clicked()
-        {
+            .on_disabled_hover_text(above.unwrap_or_default());
+        if self.says_every_copy(row, r).clicked() {
             self.hide(row);
             ui.close();
         }
         let above = lock_above(row, line);
         let lock = if row.locked { tr("Unlock") } else { tr("Lock") };
-        if ui
+        let r = ui
             .add_enabled(above.is_none(), egui::Button::new(lock))
-            .on_disabled_hover_text(above.unwrap_or_default())
-            .clicked()
-        {
+            .on_disabled_hover_text(above.unwrap_or_default());
+        if self.says_every_copy(row, r).clicked() {
             self.out
                 .push(Intent::Locked(row.shapes.clone(), !row.locked));
             ui.close();
@@ -617,6 +645,10 @@ impl List<'_> {
             });
         });
     }
+}
+
+fn every_copy() -> &'static str {
+    tr("It does so in every linked copy of the group.")
 }
 
 fn hidden_above(row: &Row, line: &Line) -> Option<&'static str> {

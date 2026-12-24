@@ -90,6 +90,28 @@ fn evenly(o: &Operation) -> Operation {
 #[derive(Debug, Clone, Default)]
 pub struct Memo(Arc<Mutex<HashMap<OperationId, Known>>>);
 
+impl Memo {
+    /// The tabs to go by for `from`: `found`, or those already known. The first answer stays, whatever a lookup given up on still finds.
+    /// What a lookup finds that was `stopped` is not remembered: the one in its place may be done already, and that is the one asked for.
+    fn keep(
+        &self,
+        op: OperationId,
+        from: From,
+        found: Arc<Outside>,
+        stopped: impl Fn() -> bool,
+    ) -> Arc<Outside> {
+        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, first)) = known.get(&op).filter(|(was, _)| *was == from) {
+            return Arc::clone(first);
+        }
+        // asked with the lock held: it is stopped before the next one starts
+        if !stopped() {
+            known.insert(op, (from, Arc::clone(&found)));
+        }
+        found
+    }
+}
+
 /// It holds nothing that is not worked out from the project.
 impl PartialEq for Memo {
     fn eq(&self, _: &Self) -> bool {
@@ -133,16 +155,8 @@ pub(crate) fn switched(
                 return (o.id, Arc::clone(tabs));
             }
             let found = Arc::new(outside(d, &from, cancel));
-            if found.spread && cancel.is_cancelled() && !matches!(tabs, Tabs::GiveUp) {
-                return (o.id, found);
-            }
-            // the first answer stays, whatever a lookup given up on still finds
-            let mut known = known();
-            if let Some((_, first)) = known.get(&o.id).filter(|(was, _)| *was == from) {
-                return (o.id, Arc::clone(first));
-            }
-            known.insert(o.id, (from, Arc::clone(&found)));
-            (o.id, found)
+            let stopped = || cancel.is_cancelled() && !matches!(tabs, Tabs::GiveUp);
+            (o.id, memo.keep(o.id, from, found, stopped))
         })
         .collect()
 }
@@ -423,4 +437,44 @@ fn beside(l: &LoopData, mid: [f64; 2], dir: [f64; 2]) -> Option<[f64; 2]> {
     }
     let off = best?;
     Some([mid[0] - off * s, mid[1] + off * c])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A lookup that was stopped can still end, after the one that took its place: what that found stays.
+    #[test]
+    fn a_stopped_lookup_does_not_replace_the_answer_of_the_next() {
+        let mut d = shapes::blank_project().data;
+        d.loops = vec![shapes::new_circle([50.0, 50.0], 20.0, None)];
+        let all = [d.loops[0].id].into_iter().collect();
+        shapes::add_operation(&mut d, &all, crate::opkind::OpKind::Outside);
+        let op = |tab_w| {
+            let mut op = d.ops[0].clone();
+            op.p.tab_w = Some(tab_w);
+            op
+        };
+        let from = |op: Operation| From {
+            op,
+            tools: vec![],
+            loops: vec![],
+            parts: vec![],
+            instances: vec![],
+            arrays: vec![],
+            opened: ObjectId::NONE,
+        };
+        let found = |spread| {
+            Arc::new(Outside {
+                spread,
+                ..Outside::default()
+            })
+        };
+        let (memo, id) = (Memo::default(), op(3.0).id);
+        let next = memo.keep(id, from(op(4.0)), found(false), || false);
+        memo.keep(id, from(op(3.0)), found(true), || true);
+        let kept = |w| memo.keep(id, from(op(w)), found(false), || true);
+        assert!(Arc::ptr_eq(&next, &kept(4.0)));
+        assert!(!kept(3.0).spread, "not known itself either");
+    }
 }

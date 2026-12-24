@@ -8,7 +8,7 @@
 //! read the edited shapes make of the edit (a text along a shape that moved, Ext 5i), so one undo takes both back.
 
 use crate::selection::Selection;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::{Changed, Document};
@@ -446,10 +446,11 @@ pub fn set_job_wcs(doc: &mut Document, wcs: u8) -> Result<Outcome<bool>, EditErr
 /// `parts::translate_selection`).
 pub fn translate_changes(d: &ProjectData, sel: &Selection, dx: f64, dy: f64) -> Vec<Change> {
     let mut out = update_shapes(d, sel, |l| shapes::translate(l, dx, dy));
+    let locked = crate::locks::instances(d, sel);
     out.extend(
         d.instances
             .iter()
-            .filter(|i| sel.contains(&i.id) && !i.lock)
+            .filter(|i| sel.contains(&i.id) && !locked.contains(&i.id))
             .filter_map(|i| {
                 let mut v = i.clone();
                 v.x += dx;
@@ -458,6 +459,14 @@ pub fn translate_changes(d: &ProjectData, sel: &Selection, dx: f64, dy: f64) -> 
             }),
     );
     out
+}
+
+/// [`translate_changes`], or nothing when something in the selection stays where it is (`why::stays`): the rest does not move without it.
+fn moved_together(d: &ProjectData, sel: &Selection, dx: f64, dy: f64) -> Vec<Change> {
+    match crate::why::stays(d, sel) {
+        Some(_) => vec![],
+        None => translate_changes(d, sel, dx, dy),
+    }
 }
 
 /// The batch that moves each group of objects by its own offset. An object in several groups moves by the sum of their
@@ -518,7 +527,7 @@ pub fn translate_selection(
     dy: f64,
 ) -> Result<Outcome<()>, EditError> {
     doc.end_continuous();
-    let (changes, note) = followed(doc.data(), translate_changes(doc.data(), sel, dx, dy));
+    let (changes, note) = followed(doc.data(), moved_together(doc.data(), sel, dx, dy));
     let changed = doc.apply(None, changes)?;
     doc.note_followed(note, false);
     Ok(outcome(doc, (), changed))
@@ -647,10 +656,14 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
 }
 
 /// P3: deletes the selected shapes and instances as one step, with their repairs (see [`delete_changes`]). The deleted
-/// objects leave the selection; undo brings them back selected.
+/// objects leave the selection; undo brings them back selected. Nothing goes when a selected shape belongs to a Part that is not
+/// selected (`why::group_shape`): it would stay.
 pub fn delete_selection(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, EditError> {
     doc.end_continuous();
-    let changes = delete_changes(doc.data(), sel);
+    let changes = match crate::why::group_shape(doc.data(), sel) {
+        Some(_) => vec![],
+        None => delete_changes(doc.data(), sel),
+    };
     let changed = doc.apply(None, changes)?;
     Ok(outcome(doc, (), changed))
 }
@@ -699,8 +712,10 @@ pub fn add_operation_changes(
             l.add_operation(id);
         }));
         let features = crate::parts::feature_ids(d, sel);
-        out.extend(d.parts.iter().filter_map(|p| {
+        let tabs: HashMap<_, _> = (crate::parts::tabs_for_new(d, sel, id).into_iter()).collect();
+        out.extend(d.parts.iter().enumerate().filter_map(|(k, p)| {
             let mut v = p.clone();
+            v.tabs.extend(tabs.get(&k).into_iter().flatten().copied());
             for l in v.loops.iter_mut().filter(|l| features.contains(&l.id)) {
                 l.add_operation(id);
             }
@@ -738,7 +753,7 @@ pub fn drag_selection(
     dx: f64,
     dy: f64,
 ) -> Result<Outcome<()>, EditError> {
-    let (changes, note) = followed(doc.data(), translate_changes(doc.data(), sel, dx, dy));
+    let (changes, note) = followed(doc.data(), moved_together(doc.data(), sel, dx, dy));
     let changed = doc.apply_continuous(None, changes)?;
     doc.note_followed(note, true);
     Ok(outcome(doc, (), changed))

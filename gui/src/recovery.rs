@@ -8,6 +8,7 @@ use patiocnc_core::persistence::Note;
 use patiocnc_core::{load_project_with_report, save_project};
 use serde::{Deserialize, Serialize};
 use std::{
+    borrow::Cow,
     fs::{self, File, OpenOptions},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -211,11 +212,12 @@ impl State {
         }
         self.next = Instant::now() + Duration::from_secs(30);
     }
+    /// Writes a copy when one is due; only then is `project` asked for what to write.
     #[allow(clippy::too_many_arguments)] // Periodic recovery tick taking project state and user preferences
-    pub fn tick(
+    pub fn tick<'a>(
         &mut self,
         ctx: &egui::Context,
-        project: &ProjectFile,
+        project: impl FnOnce() -> Cow<'a, ProjectFile>,
         path: &str,
         modified: bool,
         enabled: bool,
@@ -235,7 +237,7 @@ impl State {
             && self.job.is_none()
             && Instant::now() >= self.next
         {
-            self.queue(ctx, project, path);
+            self.queue(ctx, &project(), path);
             self.next = Instant::now() + Duration::from_secs(seconds.clamp(10, 600));
         }
     }
@@ -589,6 +591,104 @@ mod tests {
         fs::write(directory.join("recovery/unfinished.pending-1"), "broken").unwrap();
         assert!(scan(&directory.join("recovery")).is_empty());
         drop(s);
+        fs::remove_dir_all(directory).unwrap();
+    }
+    /// An app whose project has a group (a rectangle and a circle in it) and one more shape, with recovery copies due at once.
+    fn app_with_group(
+        ctx: &egui::Context,
+        directory: &Path,
+    ) -> (App, patiocnc_core::ids::ObjectId) {
+        use patiocnc_core::shapes::{new_circle, new_rect};
+        let mut app = App::new(None);
+        app.ui.recovery = State::start(Some(directory.to_path_buf()), ctx);
+        finish(&mut app.ui.recovery);
+        app.ui.step = patiocnc_core::workflow::Step::Design;
+        app.edit(None, |d| {
+            d.loops = vec![
+                new_rect([10.0, 10.0], [50.0, 30.0], 0.0, None),
+                new_circle([20.0, 20.0], 2.0, None),
+                new_rect([80.0, 10.0], [90.0, 20.0], 0.0, None),
+            ];
+            patiocnc_core::ids::normalize(d);
+        });
+        let ids = |app: &App| -> Vec<_> { app.doc.data().loops.iter().map(|l| l.id).collect() };
+        app.doc
+            .set_selection(ids(&app)[..2].iter().copied().collect());
+        app.make_part_from_selection();
+        let inst = app.selected_instance().expect("the group");
+        (app, inst)
+    }
+    /// The recovery copy the app writes now, as the next session reads it.
+    fn copy_of(app: &mut App, ctx: &egui::Context) -> patiocnc_core::model::ProjectData {
+        app.ui.theme_checked = Instant::now();
+        app.ui.recovery.next = Instant::now();
+        app.housekeeping(ctx);
+        finish(&mut app.ui.recovery);
+        assert!(app.ui.recovery.own.exists(), "a copy was written");
+        read(&app.ui.recovery.own).unwrap().0.project.data
+    }
+    #[test]
+    fn a_copy_is_written_while_a_group_is_open_and_holds_the_edits_so_far() {
+        let ctx = egui::Context::default();
+        let directory = temp();
+        let (mut app, inst) = app_with_group(&ctx, &directory);
+        let before = app.doc.data().clone();
+        app.enter_part_edit(inst);
+        // opened only: the project as it is
+        assert_eq!(copy_of(&mut app, &ctx).parts, before.parts);
+        let hole = app.doc.data().loops[1].id;
+        app.doc.set_selection([hole].into_iter().collect());
+        app.nudge(5.0, 0.0);
+        // and a drag that is still open
+        let sel = app.doc.selection().clone();
+        let r = patiocnc_core::commands::drag_selection(&mut app.doc, &sel, 0.0, 3.0);
+        app.command(r);
+        let (session, ver) = (app.doc.data().clone(), app.doc.edit_ver());
+        let steps = app.doc.history().undo_len();
+        let saved = copy_of(&mut app, &ctx);
+        // the editor is as it was: open, the same drawing, the same steps, the drag still open
+        assert!(app.part_editing() && app.doc.in_continuous());
+        assert_eq!((app.doc.data(), app.doc.edit_ver()), (&session, ver));
+        assert_eq!(app.doc.history().undo_len(), steps);
+        // the session ends without another word
+        let file = app.ui.recovery.own.clone();
+        // what Done would have written, to compare with
+        app.finish_part_edit();
+        let done = app.doc.data().clone();
+        assert_ne!(done.parts, before.parts);
+        assert_eq!(
+            (&saved.parts, &saved.instances),
+            (&done.parts, &done.instances)
+        );
+        drop(app);
+        let mut next = App::new(None);
+        next.ui.recovery = State::start(Some(directory.clone()), &ctx);
+        finish(&mut next.ui.recovery);
+        assert_eq!(next.ui.recovery.candidates.len(), 1, "it is offered");
+        next.perform(Action::Recover(file));
+        let d = next.doc.data();
+        assert_eq!(d.parts, done.parts, "the edit is back");
+        assert_eq!((&d.loops, &d.instances), (&done.loops, &done.instances));
+        assert!(next.doc.dirty());
+        drop(next);
+        fs::remove_dir_all(directory).unwrap();
+    }
+    /// An edit that cannot be written back (here the open group is gone from the project) leaves the project from before the editor.
+    #[test]
+    fn a_copy_of_edits_that_cannot_be_written_back_is_the_project_from_before() {
+        let ctx = egui::Context::default();
+        let directory = temp();
+        let (mut app, inst) = app_with_group(&ctx, &directory);
+        let before = app.doc.data().clone();
+        app.enter_part_edit(inst);
+        let all = app.doc.data().loops.iter().map(|l| l.id).collect();
+        app.doc.set_selection(all);
+        app.nudge(5.0, 0.0);
+        app.canvas.part_edit.as_mut().unwrap().instance = patiocnc_core::ids::ObjectId::NONE;
+        let saved = copy_of(&mut app, &ctx);
+        assert_eq!((&saved.parts, &saved.loops), (&before.parts, &before.loops));
+        assert!(app.part_editing());
+        drop(app);
         fs::remove_dir_all(directory).unwrap();
     }
 }

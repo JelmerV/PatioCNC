@@ -15,6 +15,7 @@ use crate::canvas::handles::{handle_cursor, handle_world, hit_handle, resized_bb
 use crate::canvas::nodes::enter_node_edit;
 use crate::canvas::snap::resolve_translation;
 use eframe::egui;
+use patiocnc_core::commands::modify::TurnStart;
 use patiocnc_core::i18n::tr;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::shapes;
@@ -69,11 +70,8 @@ fn press(app: &mut App, f: &ToolFrame) {
     let info = app.sel_info();
     let sel_bb = info
         .bbox
-        .filter(|_| info.handles_apply && policy.move_shapes);
-    let locked_sel = info.locked;
-    if let (Some(ps), Some(b), false, true) =
-        (f.press_at, sel_bb, locked_sel, app.canvas.rotate_mode)
-    {
+        .filter(|_| info.handles(app.canvas.rotate_mode) && policy.move_shapes);
+    if let (Some(ps), Some(b), true) = (f.press_at, sel_bb, app.canvas.rotate_mode) {
         let pivot = app
             .canvas
             .rot_pivot
@@ -85,30 +83,15 @@ fn press(app: &mut App, f: &ToolFrame) {
                 orig: pivot,
             };
         } else if hit_handle(&view, b, ps).is_some_and(|h| h % 2 == 0) {
-            let orig = app
-                .doc
-                .data()
-                .loops
-                .iter()
-                .filter(|l| app.doc.selection().contains(&l.id))
-                .map(|l| (l.id, l.clone()))
-                .collect();
             app.canvas.drag = Drag::Rotate {
                 pivot,
                 a0: (w[1] - pivot[1]).atan2(w[0] - pivot[0]),
-                orig,
-                tabs0: shapes::tab_positions(
-                    &app.doc.data().loops,
-                    &app.doc.data().ops,
-                    app.doc.selection(),
-                ),
+                orig: TurnStart::of(app.doc.data(), app.doc.selection()),
                 total: 0.0,
             };
         }
     }
-    if let (Some(ps), Some(b), false, false) =
-        (f.press_at, sel_bb, locked_sel, app.canvas.rotate_mode)
-    {
+    if let (Some(ps), Some(b), false) = (f.press_at, sel_bb, app.canvas.rotate_mode) {
         if let Some(h) = hit_handle(&view, b, ps) {
             let w = view.s2w(ps);
             let hw = handle_world(b, h);
@@ -149,7 +132,7 @@ fn press(app: &mut App, f: &ToolFrame) {
                 {
                     // a locked drawing is selected but stays where it is
                     // pick-safe (Operations without Arrange): the press selects and moves nothing
-                    app.canvas.drag = if app.sel_locked() || !policy.move_shapes {
+                    app.canvas.drag = if !policy.move_shapes || app.move_refused() {
                         Drag::None
                     } else {
                         Drag::Move {
@@ -229,16 +212,12 @@ fn follow(app: &mut App, f: &ToolFrame) {
     }
     if let (
         Drag::Rotate {
-            pivot,
-            a0,
-            orig,
-            tabs0,
-            ..
+            pivot, a0, orig, ..
         },
         Some(cur),
     ) = (&app.canvas.drag, f.pointer)
     {
-        let (pivot, a0, orig, tabs0) = (*pivot, *a0, orig.clone(), tabs0.clone());
+        let (pivot, a0, orig) = (*pivot, *a0, orig.clone());
         let mut deg = ((cur[1] - pivot[1]).atan2(cur[0] - pivot[0]) - a0).to_degrees();
         // keep the turn within -180..180 so it does not jump at the half turn
         while deg > 180.0 {
@@ -251,20 +230,12 @@ fn follow(app: &mut App, f: &ToolFrame) {
             deg = patiocnc_core::alignment::snap_angle(deg, 15.0);
         }
         let sel = app.doc.selection().clone();
-        let r = patiocnc_core::commands::modify::rotate_drag(
-            &mut app.doc,
-            &sel,
-            &orig,
-            pivot,
-            deg,
-            &tabs0,
-        );
+        let r = patiocnc_core::commands::modify::rotate_drag(&mut app.doc, &sel, &orig, pivot, deg);
         app.command(r);
         app.canvas.drag = Drag::Rotate {
             pivot,
             a0,
             orig,
-            tabs0,
             total: deg,
         };
     }
@@ -513,22 +484,19 @@ fn click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
                 } else if app.doc.selection().contains(&h) && !cycle_pick {
                     // clicking a selected shape again swaps the resize handles for rotate handles and back
                     // resize handles are for real shapes only: never for a locked drawing, and a selection of
-                    // only drill points has none (a point keeps its size)
-                    let handles = app.sel_info().handles_apply;
-                    if handles && !app.sel_locked() {
+                    // only drill points has none (a point keeps its size); a placed Part is turned, not resized
+                    let info = app.sel_info();
+                    if info.turns {
                         app.canvas.rotate_mode = !app.canvas.rotate_mode;
                         app.canvas.rot_pivot = if app.canvas.rotate_mode {
-                            shapes::bbox_many(
-                                app.doc
-                                    .data()
-                                    .loops
-                                    .iter()
-                                    .filter(|l| app.doc.selection().contains(&l.id)),
-                            )
-                            .map(|b| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0])
+                            info.bbox
+                                .map(|b| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0])
                         } else {
                             None
                         };
+                    } else if policy.move_shapes {
+                        // a selection that stays where it is says why
+                        app.move_refused();
                     }
                 } else {
                     app.doc
@@ -577,7 +545,7 @@ fn cursor(app: &App, f: &ToolFrame) -> Option<egui::CursorIcon> {
     let info = app.sel_info_now();
     let sel_bb = info
         .bbox
-        .filter(|_| info.handles_apply && f.policy.move_shapes);
+        .filter(|_| info.handles(app.canvas.rotate_mode) && f.policy.move_shapes);
     if let (Some(ps), Some(b)) = (f.latest_at, sel_bb) {
         if app.canvas.rotate_mode {
             let pivot = app
@@ -596,7 +564,7 @@ fn cursor(app: &App, f: &ToolFrame) -> Option<egui::CursorIcon> {
     // over a selected shape (its outline, or its inside): the four-way move cursor; unselected shapes keep the arrow
     let w = f.hover?;
     let hit = app.pick_target(w, f.tol)?;
-    let moves = f.policy.move_shapes && !info.locked;
+    let moves = f.policy.move_shapes && info.fixed.is_none();
     (moves && app.doc.selection().contains(&hit.id(f.policy.features)))
         .then_some(egui::CursorIcon::AllScroll)
 }

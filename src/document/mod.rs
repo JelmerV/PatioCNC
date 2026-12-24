@@ -792,19 +792,15 @@ impl Document {
 
     // ----------------------------------------------------------------------------------------------------------- queries
 
-    /// True when a selected shape belongs to a locked imported drawing or is on a locked layer, or the selection holds the result
-    /// of a linked feature without its sources (`why::linked`): moving, resizing or turning it would not stick.
+    /// True when something selected is locked (`crate::locks`), or the selection holds the result of a linked feature without its
+    /// sources (`why::linked`): moving, resizing or turning it would not stick.
     pub fn sel_locked(&self) -> bool {
         sel_locked_in(&self.file.data, &self.sel)
     }
 
-    /// True when shape `id` belongs to a locked imported drawing or is on a locked layer.
+    /// True when shape `id`, loose or in a group, is locked (`locks::by_id`).
     pub fn loop_locked(&self, id: ObjectId) -> bool {
-        let d = &self.file.data;
-        d.loops
-            .iter()
-            .find(|l| l.id == id)
-            .is_some_and(|l| loop_locked_ref_in(d, l))
+        crate::locks::by_id(&self.file.data, id)
     }
 
     /// True when shape `l` belongs to a locked imported drawing or is on a locked layer.
@@ -852,24 +848,14 @@ impl Document {
     }
 }
 
-/// Whether `l` is locked, by its own flag or by its group's.
 /// [`Document::sel_locked`] for selection `sel` of project `d`.
 pub fn sel_locked_in(d: &ProjectData, sel: &Selection) -> bool {
-    if sel.is_empty() {
-        return false;
-    }
-    crate::shapes::linked::held(d, sel)
-        || d.loops
-            .iter()
-            .filter(|l| sel.contains(&l.id))
-            .any(|l| loop_locked_ref_in(d, l))
-        || d.instances.iter().any(|i| sel.contains(&i.id) && i.lock)
+    !sel.is_empty() && (crate::shapes::linked::held(d, sel) || crate::locks::selection(d, sel))
 }
 
+/// Whether the loose shape `l` is locked ([`crate::locks::shape`]).
 pub fn loop_locked_ref_in(d: &ProjectData, l: &LoopData) -> bool {
-    d.shape_locked(l)
-        || l.grp
-            .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
+    crate::locks::shape(d, l)
 }
 
 /// The layer a new shape goes on in `d` (none = the first layer).

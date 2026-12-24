@@ -311,7 +311,7 @@ impl App {
                     && self.ui.canvas_policy().move_shapes
                     && self.canvas.mode == Mode::Select
                     && !self.doc.selection().is_empty()
-                    && !self.sel_info().locked
+                    && self.sel_info().fixed.is_none()
                 {
                     rotate_field(ui, self);
                     // Turning a shape inside a part must not hide the way out of the part.
@@ -707,7 +707,7 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                         }
                     }
                     ui.separator();
-                    if !locked {
+                    if !locked && fits(app, A::MirrorX) {
                         let short = |id| tr(action(id).short.unwrap_or(action(id).label));
                         let mirrors = [A::MirrorX, A::MirrorY, A::MirrorCopyX, A::MirrorCopyY];
                         if let Some(k) =

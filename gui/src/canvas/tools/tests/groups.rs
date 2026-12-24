@@ -1,0 +1,180 @@
+//! A placed group under the Select tool: it turns with the rest of the selection by the rotate handles, about one centre, and a locked
+//! one stays where it is and says why.
+use super::*;
+use patiocnc_core::ids::ObjectId;
+use patiocnc_core::{parts, shapes, why};
+
+/// A loose rectangle and a placed group (a rectangle), both selected.
+fn both() -> (Rig, ObjectId, ObjectId) {
+    let mut r = Rig::new();
+    let lone = r.rect([20.0, 20.0], [60.0, 40.0]);
+    let inner = r.rect([100.0, 20.0], [140.0, 60.0]);
+    let inst = (r.app)
+        .edit(None, |d| {
+            parts::make_part(d, &Selection::from([inner]), "Bracket")
+        })
+        .expect("a group");
+    r.app.doc.set_selection(Selection::from([lone, inst]));
+    r.app.canvas.mode = Mode::Select;
+    (r, lone, inst)
+}
+
+fn boxes(r: &Rig) -> Vec<[f64; 4]> {
+    let d = r.app.doc.data();
+    let placed = parts::placed_shapes(d, |_| true);
+    (d.loops.iter().chain(placed.iter().map(|p| &p.1)))
+        .map(|l| shapes::bbox(l).expect("a box").map(f64::round))
+        .collect()
+}
+
+#[test]
+fn the_rotate_handles_turn_a_group_with_the_loose_shapes() {
+    let (mut r, _, inst) = both();
+    let before = r.app.doc.data().clone();
+    // a click on the selection swaps in the rotate handles
+    r.click(at(20.0, 30.0));
+    assert!(r.app.canvas.rotate_mode);
+    assert_eq!(r.app.canvas.rot_pivot, Some([80.0, 40.0]));
+    let steps = r.app.doc.history().undo_len();
+    // the upper right corner a quarter turn round the common centre
+    r.drag_to(at(140.0, 60.0), at(60.0, 100.0));
+    r.release(at(60.0, 100.0));
+    assert_eq!(
+        boxes(&r),
+        [[80.0, -20.0, 100.0, 20.0], [60.0, 60.0, 100.0, 100.0]]
+    );
+    r.app.doc.end_continuous();
+    assert_eq!(r.app.doc.history().undo_len(), steps + 1);
+    r.app.do_undo();
+    assert_eq!(r.app.doc.data(), &before);
+    // a group on its own too
+    r.app.canvas.rotate_mode = false;
+    r.app.doc.set_selection(Selection::from([inst]));
+    r.click(at(100.0, 40.0));
+    assert!(r.app.canvas.rotate_mode);
+    r.drag_to(at(140.0, 60.0), at(100.0, 60.0));
+    r.release(at(100.0, 60.0));
+    let turned = &r.app.doc.data().instances[0];
+    assert!((turned.rot_deg.abs() - 90.0).abs() < 0.1, "{turned:?}");
+}
+
+#[test]
+fn a_locked_group_stays_and_says_why() {
+    let (mut r, _, inst) = both();
+    r.app.edit(None, |d| d.instances[0].lock = true);
+    let before = r.app.doc.data().clone();
+    r.app.ui.note = None;
+    r.drag_to(at(100.0, 40.0), at(120.0, 60.0));
+    r.release(at(120.0, 60.0));
+    assert_eq!(r.app.doc.data(), &before);
+    let locked = Some(patiocnc_core::i18n::tr(why::LOCKED));
+    assert_eq!(r.app.ui.note.as_deref(), locked);
+    r.app.ui.note = None;
+    r.app.doc.set_selection(Selection::from([inst]));
+    r.double_click(at(100.0, 40.0));
+    assert!(!r.app.part_editing(), "it does not open");
+    assert_eq!(r.app.ui.note.as_deref(), locked);
+}
+
+/// In Operations a box takes the shapes of a group. With Arrange on, the handles would change the loose shapes only.
+#[test]
+fn a_shape_of_a_group_has_no_handles_to_leave_it_behind_with() {
+    let (mut r, lone, _) = both();
+    let inner = r.app.doc.data().parts[0].loops[0].id;
+    r.app.ui.step = crate::app::Step::Operations;
+    r.app.ui.arrange = true;
+    let before = r.app.doc.data().clone();
+    // the box is round the loose shape alone: its corners are where the handles would be
+    let corners = [at(20.0, 40.0), at(60.0, 40.0), at(60.0, 20.0)];
+    for rotate in [false, true] {
+        r.app.doc.set_selection(Selection::from([lone, inner]));
+        r.frame(vec![]);
+        r.app.canvas.rotate_mode = rotate;
+        let info = r.app.sel_info();
+        assert!(!info.handles(rotate), "no handles, rotate {rotate}");
+        for from in corners {
+            r.app.ui.note = None;
+            r.drag_to(from, from + eframe::egui::vec2(30.0, 25.0));
+            r.release(from + eframe::egui::vec2(30.0, 25.0));
+            assert!(r.app.doc.data() == &before, "rotate {rotate}, {from:?}");
+            r.app.doc.set_selection(Selection::from([lone, inner]));
+        }
+    }
+    // a click on the selection does not bring the rotate handles, and a press on it says why
+    r.app.canvas.rotate_mode = false;
+    r.app.ui.note = None;
+    r.click(at(20.0, 30.0));
+    assert!(!r.app.canvas.rotate_mode);
+    let why = patiocnc_core::i18n::tr(why::GROUP_SHAPE);
+    assert_eq!(r.app.ui.note.as_deref(), Some(why));
+    // the loose shape on its own has them
+    r.app.doc.set_selection(Selection::from([lone]));
+    assert!(r.app.sel_info().handles(false) && r.app.sel_info().handles(true));
+}
+
+/// The Array window stays open while the selection changes. A box over a loose shape and a group takes the shapes of the group in
+/// Operations: nothing is copied then, and the preview and Apply both say why.
+#[test]
+fn an_open_array_window_does_not_copy_the_loose_shapes_without_the_group() {
+    for (live, circular, along) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let what = format!("live {live}, circle {circular}, path {along}");
+        let (mut r, lone, inst) = both();
+        let inner = r.app.doc.data().parts[0].loops[0].id;
+        r.app.ui.step = crate::app::Step::Operations;
+        r.app.doc.set_selection(Selection::from([lone]));
+        r.frame(vec![]);
+        let ctx = r.ctx.clone();
+        (r.app).run_action(&ctx, crate::app::actions::ActionId::Array);
+        let a = &mut r.app.tools.array;
+        assert!(a.open);
+        (a.virtual_array, a.circular, a.along) = (live, circular, along);
+        (a.cols, a.rows, a.count, a.pcount, a.path) = (2.0, 1.0, 6.0, 3.0, Some(lone));
+        r.drag_to(at(5.0, 5.0), at(150.0, 70.0));
+        r.release(at(150.0, 70.0));
+        r.frame(vec![]);
+        assert!(r.app.tools.array.open, "{what}: still open");
+        assert_eq!(
+            r.app.doc.selection(),
+            &Selection::from([lone, inner]),
+            "{what}"
+        );
+        let before = r.app.doc.data().clone();
+        let show = |r: &mut Rig| {
+            for _ in 0..3 {
+                crate::headless::run_ui(&r.ctx, egui::RawInput::default(), |ui| {
+                    crate::array::dialog(ui.ctx(), &mut r.app);
+                });
+            }
+        };
+        show(&mut r);
+        assert_eq!(
+            r.app.canvas.ghost.note_of("array"),
+            Some(why::GROUP_SHAPE),
+            "{what}: preview"
+        );
+        assert!(!r.app.run_tool("array", |a| a.array_selection()));
+        let note = r.app.tools.note_for("array").map(String::as_str);
+        assert_eq!(note, Some(why::GROUP_SHAPE), "{what}: Apply");
+        assert_eq!(r.app.doc.data(), &before, "{what}");
+        // the whole group instead: a grid copies it with the loose shape, a circle or a path says what to do first
+        r.app
+            .doc
+            .set_selection(Selection::from([lone, inst, inner]));
+        let changed = r.app.run_tool("array", |a| a.array_selection());
+        let d = r.app.doc.data();
+        assert_eq!(changed, !circular && !along, "{what}");
+        if live {
+            assert!(
+                d.arrays.len() == 1 && d.loops[0].arr == d.instances[0].arr,
+                "{what}"
+            );
+        } else if changed {
+            assert_eq!((d.loops.len(), d.instances.len()), (2, 2), "{what}");
+        }
+    }
+}

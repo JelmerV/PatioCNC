@@ -162,8 +162,7 @@ pub enum Drag {
     Rotate {
         pivot: [f64; 2],
         a0: f64,
-        orig: Vec<(ObjectId, patiocnc_core::model::LoopData)>,
-        tabs0: Vec<(usize, usize, [f64; 2])>,
+        orig: patiocnc_core::commands::modify::TurnStart,
         total: f64,
     },
     /// Dragging the centre of rotation: where the pointer and the centre were at the start.

@@ -984,6 +984,7 @@ fn double_clicking_placed_text_in_operations_enters_design_without_rotate_handle
 
 mod circle;
 mod corners;
+mod groups;
 mod nodes;
 mod path;
 mod path_arcs;

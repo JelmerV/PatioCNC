@@ -27,7 +27,6 @@ pub enum Choice {
 pub fn choices(ui: &mut egui::Ui, app: &App, needle: &str, manage: bool) -> Option<Choice> {
     let mut picked = None;
     let mut first = true;
-    let available = !patiocnc_core::ids::positions(app.doc.data(), app.doc.selection()).is_empty();
     for (i, p) in app.ui.prefs.operation_presets.iter().enumerate() {
         if !p.name.to_lowercase().contains(needle) {
             continue;
@@ -37,15 +36,12 @@ pub fn choices(ui: &mut egui::Ui, app: &App, needle: &str, manage: bool) -> Opti
             first = false;
         }
         let why =
-            patiocnc_core::why::drill_selection(app.doc.data(), app.doc.selection(), p.params.kind);
+            patiocnc_core::why::apply_preset(app.doc.data(), app.doc.selection(), p.params.kind);
         ui.push_id(i, |ui| {
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(
-                        available && why.is_none(),
-                        egui::Button::new(&p.name).truncate(),
-                    )
-                    .on_disabled_hover_text(why.map_or_else(|| tr("Select the shapes first"), tr))
+                    .add_enabled(why.is_none(), egui::Button::new(&p.name).truncate())
+                    .on_disabled_hover_text(why.map_or("", tr))
                     .clicked()
                 {
                     picked = Some(Choice::Apply(i));

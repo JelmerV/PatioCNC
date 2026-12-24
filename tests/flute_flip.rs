@@ -383,7 +383,7 @@ fn a_copied_shape_is_flipped_as_its_original() {
     doc.undo(Scope::All);
 
     let shift = [arrays::Step::Shift(0.0, 70.0)];
-    arrays::copy_steps(&mut doc, &[0, 1], &shift, [0.0; 2], [0.0; 2]).unwrap();
+    arrays::copy_steps(&mut doc, &sel(&[id(1), id(2)]), &shift, [0.0; 2], [0.0; 2]).unwrap();
     assert_eq!(turned(doc.data()), [false, true, false, false, true]);
 }
 

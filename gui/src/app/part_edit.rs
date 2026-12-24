@@ -10,7 +10,7 @@
 //! The toolpath is always the whole job's: while the editor is open it is made from [`App::whole_job`], the project as Done would
 //! leave it, never from the editor's own document, which holds one Part.
 use super::{App, Changed, Document, Step};
-use patiocnc_core::i18n::{tr_f, tr_n};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{LoopData, ProjectData};
 use patiocnc_core::parts;
@@ -148,6 +148,10 @@ impl App {
         let Some(i) = parts::instance(self.doc.data(), inst) else {
             return;
         };
+        if i.lock {
+            self.ui.note = Some(tr(patiocnc_core::why::LOCKED).into());
+            return;
+        }
         let (part, name) = (
             i.part,
             parts::part_of(self.doc.data(), i)

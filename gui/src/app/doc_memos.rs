@@ -2,7 +2,6 @@
 //! `patiocnc_core::document::Document`; these stay in `gui/` because they use `crate::memo`.
 
 use super::App;
-use patiocnc_core::document::loop_locked_ref_in;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{LoopData, ProjectData};
 use patiocnc_core::selection::Selection;
@@ -13,13 +12,29 @@ use std::sync::Arc;
 #[derive(Default, Clone)]
 pub struct SelInfo {
     pub bbox: Option<[f64; 4]>,
+    /// The selection can be resized: the resize handles apply.
     pub handles_apply: bool,
+    /// The selection can be turned: the rotate handles apply, also to placed Parts.
+    pub turns: bool,
     pub locked: bool,
+    /// Why the selection cannot be moved, turned or resized as a whole (`why::movable`).
+    pub fixed: Option<&'static str>,
     pub hidden: Vec<ObjectId>,
     pub obj_count: usize,
     pub valid_sel_count: usize,
     /// When the selection is a single object, its shape ids and fallback display label.
     pub single_unit: Option<(Vec<ObjectId>, String)>,
+}
+
+impl SelInfo {
+    /// Whether the handles shown apply: the rotate handles (`rotate`) or the resize handles.
+    pub fn handles(&self, rotate: bool) -> bool {
+        if rotate {
+            self.turns
+        } else {
+            self.handles_apply
+        }
+    }
 }
 
 /// Key for `sel_memo`: compares `(edit_ver, sel)` by borrowing without allocating on cache hits.
@@ -164,10 +179,11 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
         .count();
     let valid_sel_count = picked.len() + insts.len() + features;
     let bbox = patiocnc_core::parts::selection_bbox(data, sel);
-    let locked = picked.iter().any(|l| loop_locked_ref_in(data, l))
-        || insts.iter().any(|i| i.lock)
-        || patiocnc_core::shapes::linked::held(data, sel);
-    let handles_apply = !locked && insts.is_empty() && picked.iter().any(|l| !shapes::is_point(l));
+    let locked = patiocnc_core::document::sel_locked_in(data, sel);
+    let sized = picked.iter().any(|l| !shapes::is_point(l));
+    let fixed = patiocnc_core::why::movable(data, sel);
+    let handles_apply = fixed.is_none() && insts.is_empty() && sized;
+    let turns = fixed.is_none() && (sized || !insts.is_empty());
     let hidden: Vec<ObjectId> = picked
         .iter()
         .filter(|l| data.shape_hidden(l))
@@ -199,7 +215,9 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
     SelInfo {
         bbox,
         handles_apply,
+        turns,
         locked,
+        fixed,
         hidden,
         obj_count,
         valid_sel_count,

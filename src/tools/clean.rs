@@ -155,7 +155,10 @@ impl TypedTool for Clean {
         if ctx.data.loops.is_empty() {
             return Err(Unavailable::Needs(DESCRIPTOR.needs));
         }
-        Ok(())
+        match crate::why::in_part(ctx.data, ctx.selection) {
+            Some(why) => Err(Unavailable::Refused(why)),
+            None => Ok(()),
+        }
     }
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {

@@ -283,7 +283,7 @@ mod tests {
         assert!(
             a.ui.delete_ask.is_none()
                 && a.ui
-                    .note
+                    .error
                     .as_deref()
                     .is_some_and(|n| n.contains("part editor"))
         );

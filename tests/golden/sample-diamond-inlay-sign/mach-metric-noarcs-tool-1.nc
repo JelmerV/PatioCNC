@@ -17,6 +17,7 @@ M3 S18000
 G4 P2
 (Operation 1: online, tool 6.35 mm, 60 deg)
 G0 X125.115 Y38
+G0 Z5
 G0 Z0.5
 G1 Z0 F600
 (Pass 1)

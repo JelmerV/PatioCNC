@@ -61,9 +61,9 @@ The generator reads the capabilities **before** it generates, so they decide whi
 |---|---|---|
 | `arcs` | `xy`, `helical`, `none` | `none`: no arc fitting at all, and a note ("This post writes no arcs …"). `helical` fits what `xy` fits (XY arcs) for now. |
 | `max_arc_sweep` | `180` | Degrees of the longest fitted arc, more than 0 and at most 180. |
-| `tool_change` | `manual`, `atc` | `manual`: a stop with "Change tool to …, then touch off Z0 and resume" before each change. `atc`: no stop; the machine stands still at the change (the next move starts from rest in the time estimate). |
+| `tool_change` | `manual`, `atc` | `manual`: a stop with "Change tool to …, then touch off Z0 and resume" before each change. `atc`: no stop; the machine stands still at the change (the next move starts from rest in the time estimate), and the first move after it goes across at the height the changer left the tool (X and Y both written), then down at rapid on Z alone to the safe height. |
 | `tool_numbers` | `required` with `atc`, `first_use` with `manual` | How a tool gets the number `{tool.number}` writes when neither the machine's tool rack nor the tool itself gives one (see "Tool numbers" below). `required`: such a tool stops the export, naming it. `first_use`: 1, 2, 3… in order of first use, skipping the numbers numbered tools of the program have. The built-in Mach3 / LinuxCNC is an `atc` post with `first_use`. |
-| `length_offset` | `false`, `true` | The post writes `G43 H{tool.offset}` after every tool change (with `atc`, the default `on_section_tool` adds it). The work Z is then only known once the first tool's `G43` is in, so the program has no lift before its first tool change (lift in machine coordinates in `on_open`, `G53 G0 Z0`), and after every tool change its first move goes across at the height the changer left the tool (X and Y both written), then down on Z alone. The export checks the text for all of it (below). With `atc`, `required` and `false`, the export notes that every tool after the first relies on the controller's own length handling. |
+| `length_offset` | `false`, `true` | The post writes `G43 H{tool.offset}` after every tool change (with `atc`, the default `on_section_tool` adds it). The work Z is then only known once the first tool's `G43` is in, so the program has no lift before its first tool change (lift in machine coordinates in `on_open`, `G53 G0 Z0`), and the first move after a tool change is split as for every `atc` post (above). The export checks the text for all of it (below). With `atc`, `required` and `false`, the export notes that every tool after the first relies on the controller's own length handling. |
 | `spindle` | `controlled`, `manual` | `manual`: no spindle commands and no spin-up wait; the program stops and asks the operator to start the spindle (and to stop it before a pause, a tool change and at the end). |
 | `dwell` | `seconds`, `milliseconds`, `none` | The unit of `{P}`. `milliseconds`: seconds × 1000, for controllers whose `G4` reads `P` as milliseconds (Marlin); give `P` a format with `decimals` (the Marlin built-in has `decimals = 0`), as seconds × 1000 is not always a whole number in floating point. `none`: no spin-up wait, and `{P}` has no value. |
 | `comments` | `paren`, `semicolon`, `none` | How comment lines, the exported summary and split annotations are written (`none` omits them). |
@@ -296,7 +296,7 @@ mistyped name would otherwise leave a setting the person believes is on at its d
 
 Six property names are **well known**: PatioCNC reads them itself, so a package that has one must give it this type. The five
 built-ins have the first four (`line_numbers`, `arcs`, `start_code`, `end_code`, all off or empty by default); the TX-35 package has
-`arcs` (on by default), `stop_spindle_before_tool_change` and `park_z` besides its own `preselect_next_tool`.
+`arcs` (on by default), `start_code`, `end_code`, `stop_spindle_before_tool_change` and `park_z` besides its own `preselect_next_tool`.
 
 | Name | Type | What reads it |
 |---|---|---|
@@ -315,8 +315,9 @@ an `M6` finds the spindle stopped already (a stop written twice); with it off, w
 
 `park_z`: the program's last move goes up to this height, then across to X0 Y0 (`on_close` writes `G0{Z:park}` before
 `G0{X:park}{Y:park}`; the cross-check requires that order), and on an `atc` post every tool change starts with a lift to it (as
-Vectric lifts to its home Z). Never lower than the program's last lift: the export notes when it raises it. A post without it parks at
-the height of its last lift (every built-in).
+Vectric lifts to its home Z). Never lower than the program's last lift: the export notes when it raises it. The machine's own parking height
+(`park` in `machine.json`, mm above the stock) takes its place at the end of the program, not before a tool change. A post without `park_z`
+(every built-in) parks at the height of its last lift, or, with a parking height set, gets one more rapid up to it before `on_close`.
 
 ## Rhai handlers
 

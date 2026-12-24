@@ -15,6 +15,7 @@ M3 S18000
 G4 P2
 (Operation 1: outside, tool 6 mm)
 G0 X58 Y27
+G0 Z5
 G0 Z0.5
 G1 Z0 F800
 (Pass 1)
@@ -456,6 +457,7 @@ M3 S18000
 G4 P2
 (Operation 2: pocket, tool 3 mm)
 G0 X260.5 Y37.5
+G0 Z5
 G0 Z0.5
 G1 Z0 F500
 (Pass 1)

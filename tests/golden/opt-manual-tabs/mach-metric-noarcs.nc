@@ -16,6 +16,7 @@ M3 S12000
 G4 P2
 (Operation 1: outside, tool 3.175 mm)
 G0 X55 Y48.588
+G0 Z5
 G0 Z0.5
 G1 Z0 F250
 (Pass 1)

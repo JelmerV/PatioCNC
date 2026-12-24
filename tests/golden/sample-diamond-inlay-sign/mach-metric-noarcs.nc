@@ -16,6 +16,7 @@ M3 S18000
 G4 P2
 (Operation 1: online, tool 6.35 mm, 60 deg)
 G0 X125.115 Y38
+G0 Z5
 G0 Z0.5
 G1 Z0 F600
 (Pass 1)
@@ -17898,6 +17899,7 @@ M3 S18000
 G4 P2
 (Operation 3: inlay pocket, clear the floor, flat 3.175 mm)
 G0 X127.209 Y83.935
+G0 Z5
 G0 Z0.5
 G1 Z0 F600
 (Pass 1)
@@ -20263,6 +20265,7 @@ M3 S18000
 G4 P2
 (Operation 3: inlay pocket, sloped walls, 60 deg V-bit 6.35 mm)
 G0 X127.626 Y81.204
+G0 Z5
 (Pass 1)
 G1 Z-0.52 F600
 G1 F1800
@@ -21443,6 +21446,7 @@ M3 S18000
 G4 P2
 (Operation 5: outside, tool 3.175 mm)
 G0 X220.024 Y18.412
+G0 Z5
 G0 Z0.5
 G1 Z0 F600
 (Pass 1)

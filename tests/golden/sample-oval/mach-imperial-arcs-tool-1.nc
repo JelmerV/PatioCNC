@@ -17,6 +17,7 @@ M3 S18000
 G4 P2
 (Operation 1: vcarve, tool 0.25 in, 60 deg)
 G0 X1.9777 Y2.9663
+G0 Z0.1969
 G0 Z0.0197
 (Pass 1)
 G1 Z0 F23.62

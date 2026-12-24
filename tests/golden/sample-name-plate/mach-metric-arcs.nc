@@ -17,6 +17,7 @@ M3 S18000
 G4 P2
 (Operation 1: outside, tool 3.175 mm)
 G0 X140.019 Y43.412
+G0 Z5
 G0 Z0.5
 G1 Z0 F600
 (Pass 1)
@@ -594,6 +595,7 @@ M3 S18000
 G4 P2
 (Operation 3: online, tool 3.175 mm, 30 deg)
 G0 X135.877 Y72.347
+G0 Z5
 G0 Z0.5
 G1 Z0 F250
 (Pass 1)

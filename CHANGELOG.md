@@ -5,6 +5,13 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ## Unreleased
 
+- **The tool no longer creeps down after a tool change.** On a machine that changes its own tools (the Mach3 / LinuxCNC post), a V-bit
+  went down at its plunge rate all the way from the tool changer's height. Every program now moves across first, then goes down at
+  rapid to the safe Z, and only plunges from there. That first move now always gives both X and Y, also when only one of them changes.
+- **Parking height of its own** (*File → Machines…*, below *Safe Z*): how far above the stock the tool goes up at the end of the
+  program, with every post. Moves between cuts stay at the safe Z.
+- **The TX-35 post has *Start code* and *End code***, as the built-in posts do, for lines such as raising the spindle cylinder and the
+  dust cover at the end. Both are empty.
 - **Click a toolpath to select its operation** in the Operations step, as a click on its row in the list does.
 - **Windows can be moved by their header again**, such as *Offset* and *Tile Fill*.
 - **Zooming in stops at the stock.** The view no longer goes through the material into a black screen, also when you orbit close to it.

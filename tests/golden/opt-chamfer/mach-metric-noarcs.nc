@@ -15,6 +15,7 @@ M3 S18000
 G4 P2
 (Operation 1: pocket, tool 6 mm)
 G0 X25 Y25
+G0 Z5
 G0 Z0.5
 G1 Z0 F800
 (Pass 1)
@@ -578,7 +579,8 @@ T2 M6 (Tool 2: 90 V-bit -6 mm-)
 M3 S18000
 G4 P2
 (Operation 3: chamfer, tool 6 mm, 90 deg)
-G0 Y9
+G0 X90 Y9
+G0 Z5
 G0 Z0.5
 G1 Z0 F600
 (Pass 1)

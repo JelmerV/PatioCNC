@@ -17,6 +17,7 @@ M3 S18000
 G4 P2
 (Operation 1: flute, tool 0.25 in)
 G0 X1.9375 Y0.9464
+G0 Z0.1969
 (Pass 1)
 G1 Z0 F23.62
 G1 X1.9415 Z-0.0001 F94.49

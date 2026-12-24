@@ -18,6 +18,7 @@ T1 M6 (Tool 1: Fine pen 0.5 mm)
 (Pen: the spindle stays off)
 (Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below Z0, up at 2 mm above it)
 G0 X25 Y5
+G0 Z5
 (Pass 1)
 G1 Z0 F300
 G1 X35 F1500

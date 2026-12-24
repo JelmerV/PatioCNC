@@ -114,7 +114,6 @@ impl App {
             return;
         };
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
-        let orig_len = self.doc.data().loops.len();
         let before_exp = patiocnc_core::expand::for_cutting(self.doc.data());
         let after_exp = patiocnc_core::expand::cutting(&after);
         let mut used = vec![false; after_exp.loops.len()];
@@ -128,13 +127,17 @@ impl App {
                 .position(|(k, a)| !used[k] && a == l)
             {
                 Some(k) => used[k] = true,
-                None if i < orig_len => {
-                    hide.insert(i);
-                }
-                None => {
-                    let of = of.get(i).filter(|r| r.instance.is_some());
-                    hide_placed.extend(of.map(|r| r.shape));
-                }
+                // the shapes are in cutting order here: a loose one can come after those of a group
+                None => match of.get(i) {
+                    Some(r) if r.instance.is_some() => {
+                        hide_placed.insert(r.shape);
+                    }
+                    Some(r) if r.cell.is_none() => {
+                        let loose = &self.doc.data().loops;
+                        hide.extend(loose.iter().position(|l| l.id == r.shape));
+                    }
+                    _ => {}
+                },
             }
         }
         let loops: Vec<LoopData> = after_exp

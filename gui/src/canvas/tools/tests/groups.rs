@@ -187,3 +187,93 @@ fn an_open_array_window_does_not_copy_the_loose_shapes_without_the_group() {
         }
     }
 }
+
+/// Two lines, the second in a group, and the group.
+fn beside_a_group(r: &mut Rig) -> (ObjectId, ObjectId, ObjectId) {
+    let loose = r.line([10.0, 40.0], [90.0, 40.0]);
+    let held = r.line([10.0, 42.0], [90.0, 42.0]);
+    let made = patiocnc_core::commands::parts::make_part(&mut r.app.doc, &[held].into());
+    let g = made.unwrap().value.unwrap();
+    r.app.doc.set_selection(Selection::new());
+    (loose, held, g)
+}
+
+#[test]
+fn trim_works_on_a_shape_of_a_group_and_says_why_it_does_not() {
+    let mut r = Rig::new();
+    let (loose, held, g) = beside_a_group(&mut r);
+    r.line([50.0, 0.0], [50.0, 100.0]);
+    r.app.choose_tool(Mode::Trim);
+    let steps = r.app.doc.history().undo_len();
+    r.click(at(20.0, 42.0));
+    assert_eq!(r.app.doc.history().undo_len(), steps + 1);
+    let part = &r.app.doc.data().parts[0];
+    assert_eq!((part.loops.len(), part.loops[0].id), (1, held));
+    let b = shapes::bbox(&part.loops[0]).unwrap();
+    let i = &r.app.doc.data().instances[0];
+    assert!((b[2] - b[0] - 40.0).abs() < 1e-3 && (b[0] + i.x - 50.0).abs() < 1e-3);
+    assert_eq!(r.app.doc.data().loops[0].id, loose);
+    // with a linked copy it says so, and changes nothing
+    patiocnc_core::commands::groups::duplicate_linked(&mut r.app.doc, &[g].into(), [0.0, 60.0])
+        .unwrap();
+    r.app.ui.error = None;
+    let before = r.app.doc.data().clone();
+    r.click(at(80.0, 42.0));
+    assert_eq!(r.app.doc.data(), &before);
+    let said = r.app.ui.error.clone().unwrap();
+    assert!(said.contains("linked copies"), "{said}");
+}
+
+#[test]
+fn a_pick_takes_the_nearest_shape_its_tool_can_use() {
+    let mut r = Rig::new();
+    let (loose, held, g) = beside_a_group(&mut r);
+    // on the shape of the group: a path can be read from it, points cannot be edited in it
+    let p = [50.0, 42.0];
+    assert_eq!(r.app.pick_shape(p, 4.0), Some(g));
+    assert_eq!(r.app.pick_path(p, 4.0).map(|h| h.shape), Some(held));
+    assert_eq!(r.app.pick_loose(p, 4.0), Some(loose));
+    r.app.tools.array.open = true;
+    r.app.tools.array.picking = true;
+    r.click(at(50.0, 42.0));
+    assert_eq!(r.app.tools.array.path, Some(held));
+    let shown = r.app.shape_in_place(held).unwrap();
+    assert_eq!(shapes::bbox(&shown), Some([10.0, 42.0, 90.0, 42.0]));
+    // with a linked copy the group's shape is in no single place, and the loose one beside it is taken
+    patiocnc_core::commands::groups::duplicate_linked(&mut r.app.doc, &[g].into(), [0.0, 60.0])
+        .unwrap();
+    r.app.doc.set_selection(Selection::new());
+    r.app.tools.array.picking = true;
+    r.click(at(50.0, 42.0));
+    assert_eq!(r.app.tools.array.path, Some(loose));
+}
+
+#[test]
+fn a_new_text_follows_a_shape_of_a_group_and_a_placed_one_only_a_loose_shape() {
+    let mut r = Rig::new();
+    let outer = r.rect([20.0, 20.0], [220.0, 160.0]);
+    let held = r.rect([22.0, 22.0], [218.0, 158.0]);
+    let made = patiocnc_core::commands::parts::make_part(&mut r.app.doc, &[held].into());
+    let g = made.unwrap().value.unwrap();
+    r.app.choose_tool(Mode::Text);
+    r.app.tools.text.open = true;
+    r.app.tools.text.flow = patiocnc_core::text::Flow::Shape;
+    r.click(at(22.0, 90.0));
+    assert_eq!(r.app.tools.text.path_src, Some(held));
+    assert_eq!(*r.app.doc.selection(), [g].into());
+    let far = r
+        .app
+        .tools
+        .text
+        .path
+        .iter()
+        .map(|p| p[0])
+        .fold(0.0, f64::max);
+    assert!(
+        (far - 218.0).abs() < 1e-3,
+        "where it is on the stock: {far}"
+    );
+    r.app.tools.text.edit = Some(1);
+    r.click(at(22.0, 90.0));
+    assert_eq!(r.app.tools.text.path_src, Some(outer));
+}

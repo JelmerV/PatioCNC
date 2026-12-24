@@ -211,7 +211,7 @@ It lands as three PRs:
 - **GL4a-2:** the group commands, duplicates, resizing, `fit_to_stock` and arrays of groups: `commands::groups`, with the reasons in `why::groups` for GL5.
 - **GL4a-3:** the group mark ([G19](groups-and-layers-decisions.md)), recursive box selection, `select_layer`, operation assignment and imports as one group.
 
-`commands::groups::import` makes the group; the window starts using it in GL4b, together with the tools and the import offers that make a grouped import usable. Until then it calls `generate::place_import` as before.
+`commands::groups::import` makes the group; the window uses it since GL4b, together with the tools and the import offers that make a grouped import usable.
 
 ```text
 Target:      sprint/groups-and-layers
@@ -228,6 +228,13 @@ Evidence:    <to be filled on completion>
 ### GL4b: Design tools on grouped shapes
 
 Let the shape tools and the import offers work on unlinked groups in place, through one adapter in core.
+
+How it works is in [document.md](../architecture/document.md). Decided on the way:
+
+- Clean up with nothing selected takes the whole drawing with the shapes in unlinked groups. Groups with linked copies or in a live array stay as they are, and the message says how many shapes were left.
+- Trim and Extend look for crossings with every visible shape, also in other groups, and change only the clicked one.
+- New shapes that lie loose on the drawing are cut before the groups that were not selected, like any new loose shape.
+- In a turned or mirrored group a start point or tab can come out a rounding error away, which can move a tab in the program by 0.001 mm.
 
 GL4b also switches the window's imports (file, drop, paste, trace) to `commands::groups::import` and removes `generate::place_import`: only then can the tools and offers use a grouped import. The messages that name the import's shape group (`NoteUntil`) then follow the new group. Test an import while the Part editor is open: the group it makes must still be there after Done.
 

@@ -490,18 +490,15 @@ fn the_bottom_of_the_shape_reads_left_to_right_facing_the_middle() {
 fn a_closed_shape_can_be_taken_as_the_path_but_a_line_or_a_letter_cannot() {
     let mut a = oval_app();
     let oval = a.doc.data().loops[0].id;
-    assert!(shape_path(a.doc.data(), oval).is_some_and(|p| p.len() > 50));
-    assert!(shape_path(a.doc.data(), ObjectId::from_wire(oval.get() + 5)).is_none());
+    assert!(shape_path(&a, oval).is_some_and(|p| p.len() > 50));
+    assert!(shape_path(&a, ObjectId::from_wire(oval.get() + 5)).is_none());
     let mut ln = a.doc.data().loops[0].clone();
     ln.id = patiocnc_core::ids::ObjectId::NONE;
     ln.c = 0;
     ln.pts = vec![0, 0, 10000, 10000];
     a.edit(None, |d| d.loops.push(ln));
     let line = a.doc.data().loops[1].id;
-    assert!(
-        shape_path(a.doc.data(), line).is_none(),
-        "an open line has no inside"
-    );
+    assert!(shape_path(&a, line).is_none(), "an open line has no inside");
 }
 
 /// The selected shape is found by its id, not by its place in the drawing list: with an open line
@@ -869,7 +866,7 @@ fn a_text_placed_after_its_picked_shape_moved_is_set_along_the_shape_as_it_is_no
     assert_eq!(spec.path_src, Some(oval));
     assert_eq!(
         Some(&spec.path),
-        shape_path(a.doc.data(), oval).as_ref(),
+        shape_path(&a, oval).as_ref(),
         "the outline it follows is the shape's now"
     );
     assert_ne!(spec.path, picked);

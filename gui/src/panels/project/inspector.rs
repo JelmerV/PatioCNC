@@ -471,8 +471,9 @@ mod group_shape_tests {
     use patiocnc_core::selection::Selection;
     use patiocnc_core::shapes;
 
-    /// Presses the arrow of each field with a loose shape and `other` selected, and says which of them changed the drawing.
-    fn dragged(whole: bool) -> Vec<&'static str> {
+    /// Presses the arrow of each field with a loose shape and a group (`whole`) or the shape in it selected, and says which of them
+    /// changed the drawing.
+    fn dragged(whole: bool, linked: bool) -> Vec<&'static str> {
         let mut changed = vec![];
         for key in ["shape_x", "shape_y", "shape_w", "shape_h"] {
             let ctx = egui::Context::default();
@@ -488,6 +489,11 @@ mod group_shape_tests {
                     parts::make_part(d, &Selection::from([ids[1]]), "")
                 })
                 .expect("a group");
+            if linked {
+                let one = Selection::from([inst]);
+                patiocnc_core::commands::groups::duplicate_linked(&mut app.doc, &one, [0.0, 50.0])
+                    .unwrap();
+            }
             let other = if whole { inst } else { ids[1] };
             app.ui.step = crate::app::Step::Operations;
             app.doc.set_selection(Selection::from([ids[0], other]));
@@ -515,8 +521,8 @@ mod group_shape_tests {
                     app.shape_inspector(ui);
                 });
                 if n == 3 {
-                    // a whole group has no size fields
-                    if whole && !matches!(key, "shape_x" | "shape_y") {
+                    // a group with linked copies has no size fields
+                    if linked && !matches!(key, "shape_x" | "shape_y") {
                         break;
                     }
                     let field = field_rect(&ctx, key);
@@ -532,7 +538,9 @@ mod group_shape_tests {
 
     #[test]
     fn the_fields_do_not_leave_a_shape_of_a_group_behind() {
-        assert_eq!(dragged(true), ["shape_x", "shape_y"], "whole groups move");
-        assert!(dragged(false).is_empty());
+        let all = ["shape_x", "shape_y", "shape_w", "shape_h"];
+        assert_eq!(dragged(true, false), all, "a whole group");
+        assert_eq!(dragged(true, true), all[..2], "with a linked copy");
+        assert!(dragged(false, false).is_empty());
     }
 }

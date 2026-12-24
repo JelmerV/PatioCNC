@@ -103,10 +103,7 @@ pub fn trim(
                     // the first piece takes the shape's place, so every other shape keeps its position
                     Some(first) => {
                         d.loops[t] = first;
-                        // fresh ids tell the others apart: in a group each goes back into it
-                        let id = ObjectId::default();
-                        d.loops.extend(it.map(|l| LoopData { id, ..l }));
-                        crate::ids::normalize(d);
+                        d.loops.extend(it);
                     }
                     None => {
                         let gone = d.loops[t].id;

@@ -1,5 +1,6 @@
 use super::*;
 use patiocnc_core::history::Scope;
+mod groups;
 fn temp_file(name: &str, bytes: &[u8]) -> String {
     let dir = std::env::temp_dir().join(format!("patio-gui-import-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

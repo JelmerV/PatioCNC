@@ -314,6 +314,8 @@ pub(super) struct CutSetup<'a> {
 
 /// The radius of the loops that open a slot (trochoidal and adaptive clearing), a share of the tool's diameter.
 const LOOP: f64 = 0.2;
+/// The most a loop steps on where adaptive clearing opens a wall, % of the tool's diameter.
+const OPENING_STEP: f64 = 15.0;
 
 /// Runs the shared shape, tool, contour and depth checks for a cutting operation.
 /// Returns `Ok(None)` when the operation has no shapes after filtering (the note has been pushed).
@@ -536,8 +538,11 @@ pub(super) fn prepare_cut_to<'a>(
         slow: wall.slow,
         troch: match clearing {
             Some(Clearing::Trochoidal { step_pct }) => Some((dia * LOOP, dia * step_pct / 100.0)),
-            // the slot along the wall is opened with loops, each a light stepover further on
-            Some(Clearing::Adaptive { stepover }) => Some((dia * LOOP, dia * stepover / 100.0)),
+            // the slot along the wall is opened with loops, each a light stepover further on: with a larger one the cutter would be in the
+            // wood over most of its front again
+            Some(Clearing::Adaptive { stepover }) => {
+                Some((dia * LOOP, dia * stepover.min(OPENING_STEP) / 100.0))
+            }
             _ => None,
         },
         corners: wall.corners.map(Into::into),

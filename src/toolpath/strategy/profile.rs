@@ -19,6 +19,7 @@ use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{CommonCutSettings, ProfileSettings, ResolvedOp, WallSettings};
 use crate::role::ToolRole;
 use crate::toolpath::note::{Note, NoteCode, Unit};
+use std::sync::Arc;
 
 pub(in crate::toolpath) struct Profile;
 
@@ -157,13 +158,20 @@ fn sharp_corners_note(pre: &str, n: usize) -> Note {
     .value("count", n as f64, Unit::Count)
 }
 
-/// Corner reliefs for the contours along a wall.
-fn relieve(jobs: &mut [Job], r: f64, leave: f64) {
+/// Corner reliefs for the contours along a wall that leave `leave` mm for the contours `fin` (0 and none: they cut it to size).
+fn relieve(jobs: &mut [Job], r: f64, leave: f64, fin: &[Job]) {
+    let fin: Arc<[Path]> = (fin.iter().filter(|j| j.closed))
+        .map(|j| j.p.clone())
+        .collect();
     for j in jobs
         .iter_mut()
         .filter(|j| corner_relief::cut_side(j.role).is_some())
     {
-        j.relief = Some(corner_relief::Relief { r, leave });
+        j.relief = Some(corner_relief::Relief {
+            r,
+            leave,
+            fin: fin.clone(),
+        });
     }
 }
 
@@ -298,7 +306,7 @@ pub(super) fn prepare_jobs(
         }
         // `jobs` are now the contours the depth passes cut to size, `rough` those that leave the stock for `walls`
         if ctx.corners.is_some() {
-            relieve(&mut jobs, rm, 0.0);
+            relieve(&mut jobs, rm, 0.0, &[]);
         }
         if !rough.is_empty() {
             fin = walls;
@@ -323,12 +331,12 @@ pub(super) fn prepare_jobs(
     }
     if ctx.corners.is_some() {
         if fin.is_empty() {
-            relieve(&mut jobs, rm, 0.0);
+            relieve(&mut jobs, rm, 0.0, &[]);
         } else {
             // the depth passes open the reliefs too, less the stock they leave: the finishing pass would cut them at full depth
             let leave = wall.finish.as_ref().map_or(0.0, |f| f.leave);
-            relieve(&mut jobs[sized..], rm, leave);
-            relieve(&mut fin, rm, 0.0);
+            relieve(&mut jobs[sized..], rm, leave, &fin);
+            relieve(&mut fin, rm, 0.0, &[]);
         }
     }
     Ok(WallJobs {
@@ -356,7 +364,7 @@ pub(super) fn emit_by_pass(
         // each pass offsets the shapes again for the tool's width at its depth
         let mut jb = mk_jobs_cancel(ctx, region, closed, open, r, cancel)?;
         if ctx.corners.is_some() {
-            relieve(&mut jb, r, 0.0);
+            relieve(&mut jb, r, 0.0, &[]);
         }
         stages.push(Stage::new(jb, std::slice::from_ref(z), region, r));
     }

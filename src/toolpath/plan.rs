@@ -583,7 +583,7 @@ pub(super) fn cut(
     // Corner relief targets aligned to the finalized `pts` (only on jobs with a `relief`).
     let reliefs =
         if let (Some(style), Some(cut_inside)) = (s.corners, corner_relief::cut_side(job.role)) {
-            if let (true, Some(relief), false) = (job.closed, job.relief, region.is_empty()) {
+            if let (true, Some(relief), false) = (job.closed, &job.relief, region.is_empty()) {
                 let dc = corner_relief::find_design_corners(region, cut_inside);
                 corner_relief::match_reliefs(&pts, &dc, relief, style)
             } else {

@@ -71,8 +71,25 @@ fn tabs_below_the_stock_and_on_a_tight_curve_are_told_apart_from_neighbours() {
     let op = OperationId::from_wire(1);
     d.loops.push(shapes::new_circle([40.0, 40.0], 7.2, op));
     d.ops[0].p.tabs = true;
-    for f in found(&d, Kind::TabCut) {
-        assert!(f.msg.contains("of its own cut"), "{}", f.msg);
+    let f = found(&d, Kind::TabCut);
+    assert!(f[0].msg.contains("of its own cut"), "{}", f[0].msg);
+}
+
+/// What is left in the middle of a small hole can be too small to need a tab, also when the cut goes over the tabs.
+#[test]
+fn a_tab_on_a_core_too_small_to_be_thrown_is_no_warning() {
+    let op = OperationId::from_wire(1);
+    for (kind, r, warned) in [
+        (OpKind::Inside, 6.4, false),
+        (OpKind::Inside, 7.2, true),
+        (OpKind::Online, 3.95, false),
+        (OpKind::Online, 4.2, true),
+    ] {
+        let mut d = job(kind, [80.0, 80.0, 12.0], end_mill(), 12.0, &[]);
+        d.loops.push(shapes::new_circle([40.0, 40.0], r, op));
+        d.ops[0].p.tabs = true;
+        let f = found(&d, Kind::TabCut);
+        assert_eq!(!f.is_empty(), warned, "{kind:?}, radius {r}: {f:?}");
     }
 }
 
@@ -215,10 +232,16 @@ fn adaptive_rings_meet_round_an_island_without_a_slot() {
         &[[5.0, 5.0, 83.0, 89.5], [40.1, 29.6, 49.7, 45.9]],
     );
     (d.ops[0].p.ramp, d.ops[0].p.adaptive) = (true, true);
-    for dir in ["climb", "conv"] {
-        d.ops[0].p.dir = dir.into();
+    // a large stepover is for the rings: the circles that open the walls keep to a light one
+    for (dir, so) in [
+        ("climb", None),
+        ("conv", None),
+        ("climb", Some(25.0)),
+        ("conv", Some(40.0)),
+    ] {
+        (d.ops[0].p.dir, d.ops[0].p.adaptive_so) = (dir.into(), so);
         let slot = slotted(&d, &cut(&d));
-        assert!(slot < 10.0, "{dir}: {slot} mm");
+        assert!(slot < 10.0, "{dir}, {so:?}: {slot} mm");
     }
 }
 
@@ -416,6 +439,21 @@ fn the_holder_is_checked_against_the_stock() {
     d.tools[0].stick = 15.0;
     d.machine.as_mut().unwrap().holder = Some(6.0);
     assert!(found(&d, Kind::HolderStock).is_empty());
+    // the wide holder has that room only where a first pocket is wide enough
+    d.machine.as_mut().unwrap().holder = Some(20.0);
+    d.ops.clear();
+    d.loops.clear();
+    let t = d.tools[0].clone();
+    add(&mut d, 1, OpKind::Pocket, t.clone(), 10.0);
+    add(&mut d, 2, OpKind::Pocket, t, 20.0);
+    let op = OperationId::from_wire;
+    d.loops = vec![
+        shapes::new_rect([10.0, 10.0], [90.0, 70.0], 0.0, op(1)),
+        shapes::new_rect([25.0, 25.0], [75.0, 55.0], 0.0, op(2)),
+    ];
+    assert!(found(&d, Kind::HolderStock).is_empty());
+    d.loops[1] = shapes::new_rect([14.0, 25.0], [75.0, 55.0], 0.0, op(2));
+    assert_eq!(found(&d, Kind::HolderStock).len(), 1);
 }
 
 #[test]

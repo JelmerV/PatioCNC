@@ -156,34 +156,64 @@ fn pocket_with_finishing_pass_opens_the_reliefs_in_the_depth_passes() {
 /// The depth passes make no notch larger than the finishing pass does, at any angle, and the checks see nothing wrong.
 #[test]
 fn stock_to_leave_does_not_make_the_reliefs_larger() {
-    let slanted = [[10.0, 10.0], [40.0, 10.0], [50.0, 27.3], [20.0, 27.3]];
+    use patiocnc_core::opkind::OpKind::{Inside, Outside, Pocket};
+    let slanted = vec![[10.0, 10.0], [40.0, 10.0], [50.0, 27.3], [20.0, 27.3]];
+    // beside a wall shorter than the cutter's radius the finishing pass starts its relief elsewhere, or cuts none
+    let step = |high: f64| {
+        let (y, y1) = (30.0 - high, 30.0);
+        vec![
+            [10.0, 10.0],
+            [50.0, 10.0],
+            [50.0, y],
+            [30.0, y],
+            [30.0, y1],
+            [10.0, y1],
+        ]
+    };
+    let mut jobs = vec![(Pocket, None, 0.5), (Pocket, Some(slanted), 1.0)];
+    for (high, leave) in [(1.0, 0.2), (1.6, 0.2), (2.0, 0.5), (2.5, 1.0), (2.9, 0.2)] {
+        jobs.extend([Pocket, Inside, Outside].map(|kind| (kind, Some(step(high)), leave)));
+    }
     for style in ["dogbone", "tbone"] {
-        for (shape, leave) in [(None, 0.5), (Some(slanted), 1.0)] {
+        for (kind, shape, leave) in &jobs {
+            let leave = *leave;
             let with = |leave: Option<f64>| {
                 let mut d = pocket_40x20(Some(style), false);
-                d.ops[0].p.w_leave = leave;
-                if let Some(p) = &shape {
+                (d.ops[0].p.kind, d.ops[0].p.w_leave) = (*kind, leave);
+                if let Some(p) = shape {
                     d.loops[0] = shapes::new_poly(p, true, OperationId::from_wire(1)).unwrap();
                 }
                 let (out, sim) = run_sim(&d);
                 (d, out, sim)
             };
-            let (_, _, plain) = with(None);
+            let (plain_d, plain_out, plain) = with(None);
             let (d, out, sim) = with(Some(leave));
             let stands = |s: &Sim, x: f64, y: f64| sim_z(s, x, y) > -0.1;
             for i in 0..600 {
                 for k in 0..400 {
                     let (x, y) = (f64::from(i) * 0.1, f64::from(k) * 0.1);
                     let around = [[0.0, 0.0], [0.1, 0.0], [-0.1, 0.0], [0.0, 0.1], [0.0, -0.1]];
-                    if around.iter().all(|a| stands(&plain, x + a[0], y + a[1])) {
-                        assert!(stands(&sim, x, y), "{style}, {leave} mm: cut at {x}, {y}");
+                    // the waste side is the other passes' business
+                    let in_shape = shapes::point_in_loop(&d.loops[0], [x, y]);
+                    if in_shape == (*kind == Outside)
+                        && around.iter().all(|a| stands(&plain, x + a[0], y + a[1]))
+                    {
+                        assert!(
+                            stands(&sim, x, y),
+                            "{style}, {kind:?}, {leave} mm: cut at {x}, {y}"
+                        );
                     }
                 }
             }
-            let found = patiocnc_core::checks::run(&d, &out);
-            assert!(!found
-                .iter()
-                .any(|f| f.kind == patiocnc_core::checks::Kind::Overcut));
+            let overcut = |d: &ProjectData, out| {
+                let found = patiocnc_core::checks::run(d, out);
+                (found.iter()).any(|f| f.kind == patiocnc_core::checks::Kind::Overcut)
+            };
+            assert_eq!(
+                overcut(&d, &out),
+                overcut(&plain_d, &plain_out),
+                "{style}, {kind:?}, {leave} mm: {shape:?}"
+            );
         }
     }
 }

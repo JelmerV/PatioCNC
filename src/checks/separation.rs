@@ -240,6 +240,12 @@ fn loose_piece(d: &ProjectData, out: &Output, j: usize, r: f64) -> Option<Findin
     Some(f)
 }
 
+/// Whether the piece with the outline `p` is nowhere wider than [`CHIP`].
+fn is_chip(p: &Path) -> bool {
+    clip::area(p) <= 0.0
+        || clip::offset(std::slice::from_ref(p), -CHIP / 2.0 * S, S * 0.01).is_empty()
+}
+
 /// Whether operation `j` is set to leave holding tabs that are high and wide enough to be one.
 fn tabbed(d: &ProjectData, j: usize) -> bool {
     let p = &d.ops[j].p;
@@ -386,7 +392,14 @@ fn tabs_cut(d: &ProjectData, out: &Output) -> Vec<Finding> {
     }
     let mut found = Vec::new();
     for j in 0..d.ops.len() {
-        let mine: Vec<&Tab> = tabs.iter().filter(|t| t.op == j).collect();
+        let mut mine: Vec<&Tab> = tabs.iter().filter(|t| t.op == j).collect();
+        let r = radius(d, j).unwrap_or(0.0);
+        if !mine.is_empty() && d.ops[j].p.kind != OpKind::Outside {
+            // a tab on a core too small to be thrown holds nothing that matters
+            let pieces = left_inside(d, j, r).into_iter().flat_map(|(set, _)| set);
+            let pieces: Vec<Path> = pieces.filter(|p| !is_chip(p)).collect();
+            mine.retain(|t| pieces.iter().any(|p| on_outline(p, t.mid, 1.5 * r + 0.1)));
+        }
         // the operation that cut it, for each tab of which not half of the rows still reach from wall to wall
         let gone: Vec<(&Tab, usize)> = mine
             .iter()

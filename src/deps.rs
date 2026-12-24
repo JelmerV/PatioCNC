@@ -210,4 +210,33 @@ mod tests {
             .contains("its only shape"));
         assert!(impact(&d, &Selection::new()).is_empty());
     }
+
+    /// Detach leaves a placed group in the drawing, without this one operation. Not one with linked copies, which would lose it too.
+    #[test]
+    fn a_group_is_detached_unless_it_has_linked_copies() {
+        let mut d = shapes::blank_project().data;
+        d.loops = vec![
+            shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, None),
+            shapes::new_rect([30.0, 0.0], [50.0, 20.0], 0.0, None),
+        ];
+        crate::ids::normalize(&mut d);
+        let all: Selection = d.loops.iter().map(|l| l.id).collect();
+        shapes::add_operation(&mut d, &all, crate::opkind::OpKind::Outside);
+        let first = d.act.unwrap();
+        shapes::add_operation(&mut d, &all, crate::opkind::OpKind::Online);
+        let group = crate::parts::make_part(&mut d, &all, "G").unwrap();
+        let sel = Selection::from([group]);
+        assert_eq!(detachable(&d, &sel), sel);
+        assert!(instance_impact(&d, &sel).iter().all(|i| !i.linked));
+        let mut linked = d.clone();
+        crate::parts::duplicate_instance(&mut linked, group, 0.0, 40.0).unwrap();
+        assert!(detachable(&linked, &sel).is_empty());
+        assert!(instance_impact(&linked, &sel).iter().all(|i| i.linked));
+
+        assert!(detach(&mut d, &sel, first));
+        let cut = crate::expand::cutting(&d);
+        assert_eq!(cut.loops.len(), 2);
+        let kept = d.ops[1].id;
+        assert!(cut.loops.iter().all(|l| l.ops == [kept]));
+    }
 }

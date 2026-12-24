@@ -96,7 +96,7 @@ fn name_field(
     // Row labels are trimmed for display. Keep the actual value while typing,
     // including the space before the next word. An older group may still
     // hold its name on a member other than the first.
-    let mut name = if row.instance {
+    let mut name = if row.group.is_some() {
         data.instances
             .iter()
             .find(|i| sel.contains(&i.id))
@@ -200,13 +200,13 @@ impl App {
             objects
                 .rows
                 .iter()
-                .find(|r| r.part.is_none() && r.shapes == *unit)
+                .find(|r| r.scope.is_none() && r.shapes == *unit)
         });
         if let Some(row) = single {
             ui.add(egui::Label::new(egui::RichText::new(&row.label).heading()).truncate())
                 .on_hover_text(&row.label);
             let mut description = row.kind.clone();
-            if !row.instance {
+            if row.group.is_none() {
                 let name = row
                     .layer
                     .single()

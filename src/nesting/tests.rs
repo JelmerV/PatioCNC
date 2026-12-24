@@ -189,7 +189,7 @@ fn many_nested_groups_in_a_live_array_are_measured_in_one_pass() {
     assert_eq!(b, [0.0, 0.0, (n - 1) as f64 + 10.0, 5.0]);
     assert_eq!(crate::expand::cutting(&d).loops.len(), 4 * n as usize);
     let rows = crate::objects::rows(&d);
-    assert_eq!(rows.len(), 2 * n as usize);
+    assert_eq!(rows.len(), n as usize);
     let took = start.elapsed();
     assert!(took.as_secs() < 5, "{took:?}");
 }

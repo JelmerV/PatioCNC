@@ -258,7 +258,7 @@ pub(crate) fn keep_edited(
     opened: &ProjectData,
     sub: &ProjectData,
 ) {
-    if keep_edited_as(before, after, part, opened, sub) {
+    if keep_edited_as(before, after, part, opened, sub, &[]) {
         return;
     }
     let made = placements(opened);
@@ -276,7 +276,7 @@ pub(crate) fn keep_edited(
         for d in [&mut other, &mut sub] {
             exchange(d, swap);
         }
-        if keep_edited_as(before, &mut other, part, opened, &sub) {
+        if keep_edited_as(before, &mut other, part, opened, &sub, swap) {
             *after = other;
             return;
         }
@@ -285,7 +285,7 @@ pub(crate) fn keep_edited(
     for (id, _) in twins {
         unlink(&mut other, &mut sub, id);
     }
-    if keep_edited_as(before, &mut other, part, opened, &sub) {
+    if keep_edited_as(before, &mut other, part, opened, &sub, &[]) {
         *after = other;
     }
 }
@@ -332,13 +332,14 @@ fn exchange(d: &mut ProjectData, pairs: &[(ObjectId, ObjectId)]) {
     }
 }
 
-/// [`keep_edited`] with the ids as they are. False when the key cannot say the order.
+/// [`keep_edited`] with the ids as they are, those of `swapped` exchanged. False when the key cannot say the order.
 fn keep_edited_as(
     before: &ProjectData,
     after: &mut ProjectData,
     part: ObjectId,
     opened: &ProjectData,
     sub: &ProjectData,
+    swapped: &[(ObjectId, ObjectId)],
 ) -> bool {
     let nested = before.parts.iter().flat_map(|p| &p.children);
     let placing: HashSet<ObjectId> = (before.instances.iter().chain(nested))
@@ -424,7 +425,12 @@ fn keep_edited_as(
     let near = |shape: ObjectId, path: Path| -> Near {
         let Some(at) = split(&path) else {
             let shape = named.get(&shape).copied().unwrap_or(shape);
-            let rank = ranks.get(&(shape, both(path))).copied();
+            let was = |id| {
+                let pair = swapped.iter().find(|(a, b)| id == *a || id == *b);
+                pair.map_or(id, |&(a, b)| if id == a { b } else { a })
+            };
+            let path = both(path.into_iter().map(was).collect());
+            let rank = ranks.get(&(shape, path)).copied();
             return (rank.unwrap_or(last), 0, 0);
         };
         let around = &path[at..];

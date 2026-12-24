@@ -1,4 +1,4 @@
-//! Shared layer helpers and tests. Layer display and interaction now live in the unified Objects panel (`objlist.rs`).
+//! What a layer edit asks and says. The layers themselves are listed in `objlist/layers.rs`.
 //! A layer only organizes the drawing. Hiding one hides its shapes from the canvas (they cannot be picked either), but
 //! operations still cut them; locking one keeps its shapes where they are.
 use eframe::egui;
@@ -12,11 +12,10 @@ pub const HIDDEN_TIP: &str = n_("Hides this layer from the drawing. Operations s
 /// What is on a layer, by layer id: a line of text or a group counts once (matching the unified Objects tree).
 #[cfg(test)]
 pub fn count(d: &ProjectData, id: patiocnc_core::ids::LayerId) -> usize {
-    patiocnc_core::objects::layer_object_count(d, id)
+    let index = objects::ObjectIndex::new(d);
+    let row = index.layers.iter().find(|l| l.layer.id == id);
+    row.map_or(0, |l| l.count)
 }
-
-pub const MOVE_UNAVAILABLE: &str =
-    n_("Choose visible, unlocked drawing objects and a visible, unlocked layer.");
 
 #[derive(Clone)]
 pub enum LayerEdit {

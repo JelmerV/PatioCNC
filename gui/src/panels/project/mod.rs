@@ -367,6 +367,30 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         match act {
             crate::objlist::PanelAction::Group => app.group_selection(),
             crate::objlist::PanelAction::Ungroup => app.ungroup_selection(),
+            crate::objlist::PanelAction::Edit(id) => app.enter_part_edit(id),
+            crate::objlist::PanelAction::IntoGroup(ids, group) => {
+                let sel = ids.into_iter().collect();
+                let r = patiocnc_core::commands::groups::add_to_group(&mut app.doc, &sel, group);
+                app.group_command(r);
+            }
+            crate::objlist::PanelAction::OutOfGroup(ids) => {
+                let sel = ids.into_iter().collect();
+                let r = patiocnc_core::commands::groups::remove_from_group(&mut app.doc, &sel);
+                app.group_command(r);
+            }
+            crate::objlist::PanelAction::Blocked(why) => app.blocked(tr(why)),
+            crate::objlist::PanelAction::AddOperation(layer, kind) => {
+                let had = app.doc.data().ops.len();
+                app.apply_panel_intent(ui, &Intent::AddLayerOperation(layer, kind));
+                if let Some(id) = app
+                    .doc
+                    .data()
+                    .act
+                    .filter(|_| app.doc.data().ops.len() > had)
+                {
+                    app.inspect_operation(ui.ctx(), id);
+                }
+            }
             crate::objlist::PanelAction::Move(ids, target) => {
                 app.edit_layer(crate::layers::LayerEdit::Move(ids, target))
             }

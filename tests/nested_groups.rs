@@ -467,7 +467,7 @@ fn deleting_counting_and_assigning_see_the_groups_inside() {
     assert_eq!(parts::feature_instance(&d, id(31), None), Some(id(2)));
     assert_eq!(patiocnc_core::deps::instance_impact(&d, &top).len(), 3);
     let rows = patiocnc_core::objects::rows(&d);
-    let row = rows.iter().find(|r| r.part == Some(id(10))).unwrap();
+    let row = rows.iter().find(|r| r.shapes == [id(2)]).unwrap();
     assert_eq!(row.ops, [op(1)]);
     // an inlay in a group that is placed twice has no one placement, however deep
     let one: Selection = [id(31)].into_iter().collect();

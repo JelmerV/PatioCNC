@@ -299,3 +299,29 @@ fn outline(
         tess.tessellate_path(&egui::epaint::PathShape::line(pts, stroke), mesh);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The plug of an inlay has the colour of its plug operation in a group too, where the pocket's operation is on it as well.
+    #[test]
+    fn a_grouped_plug_keeps_its_colour() {
+        let mut d = shapes::blank_project().data;
+        d.loops = vec![shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, None)];
+        patiocnc_core::ids::normalize(&mut d);
+        let pocket = Selection::from([d.loops[0].id]);
+        shapes::linked::add_inlay(&mut d, &pocket, None).unwrap();
+        // both on a layer that the pocket cuts whole
+        let first = patiocnc_core::ids::LayerId::FIRST;
+        d.ops[0].p.layers = vec![first];
+        let loose = cut_by(&d);
+        let mut colours: Vec<_> = loose.values().cloned().collect();
+        colours.sort();
+        assert_eq!(colours, [[0], [1]]);
+        let all: Selection = d.loops.iter().map(|l| l.id).collect();
+        patiocnc_core::parts::make_part(&mut d, &all, "G").unwrap();
+        assert!(d.loops.is_empty());
+        assert_eq!(cut_by(&d), loose);
+    }
+}

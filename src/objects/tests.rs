@@ -57,48 +57,47 @@ fn layer_move_refuses_locked_or_hidden_members_of_a_selection_unit() {
 }
 
 #[test]
-fn instance_search_keeps_the_parent_without_matching_sibling_instances() {
+fn a_search_shows_the_groups_around_what_it_finds_and_not_what_is_beside_it() {
     let mut d = project();
-    let selected = [d.loops[0].id].into_iter().collect();
+    let selected = [d.loops[0].id, d.loops[1].id].into_iter().collect();
     let a = crate::parts::make_part(&mut d, &selected, "Bracket").unwrap();
     let b = crate::parts::duplicate_instance(&mut d, a, 120.0, 0.0).unwrap();
     set_name(&mut d, &[b], "Spare");
-    let t = tree(&d, "spare", &HashSet::new());
-    assert_eq!(t.items.len(), 3);
-    assert!(matches!(
-        t.items[0],
-        TreeItem::PartsHeader {
-            count: 1,
-            expanded: true
-        }
-    ));
-    assert!(
-        matches!(t.items[1], TreeItem::Object { row_index } if t.rows[row_index].label == "Bracket")
-    );
-    assert_eq!(t.matched_rows.len(), 1);
+    let shown = |q: &str| {
+        let index = ObjectIndex::new(&d);
+        let t = index.tree(q, &HashSet::new());
+        let name = |l: &Line| (l.depth, index.rows[l.row].label.clone());
+        (t.lines.iter().map(name).collect::<Vec<_>>(), t.found)
+    };
+    let row = |depth: usize, name: &str| (depth, name.to_string());
+    // a copy by its own name: closed, as nothing in it is found
+    assert_eq!(shown("spare"), (vec![row(0, "Spare")], [b].into()));
+    let (lines, found) = shown("rect");
+    let both = [
+        row(0, "Bracket #1"),
+        row(1, "Rectangle 1"),
+        row(0, "Spare"),
+        row(1, "Rectangle 1"),
+    ];
+    assert_eq!(lines, both);
+    assert_eq!(found, [d.parts[0].loops[0].id].into(), "the one shape");
+    assert!(shown("bore").0.is_empty());
 }
 
 #[test]
-fn parts_are_listed_with_their_instances_under_them() {
+fn groups_come_first_and_say_how_many_copies_they_have() {
     let mut d = project();
     let sel = [d.loops[1].id, d.loops[2].id].into_iter().collect();
     let a = crate::parts::make_part(&mut d, &sel, "Holes").unwrap();
+    assert_eq!(rows(&d)[0].kind, "Group");
     let b = crate::parts::duplicate_instance(&mut d, a, 0.0, 30.0).unwrap();
     let r = rows(&d);
     let labels: Vec<&str> = r.iter().map(|r| r.label.as_str()).collect();
-    assert_eq!(
-        labels,
-        ["Rectangle 1", "Point 1", "Holes", "Holes #1", "Holes #2"]
-    );
-    assert_eq!(
-        (r[2].part, r[2].kind.as_str(), r[2].shapes.clone()),
-        (
-            d.parts.first().map(|p| p.id),
-            "Part · 2 instances",
-            vec![a, b]
-        )
-    );
-    assert!(r[3].instance && r[3].depth == 1 && !r[3].skipped);
+    assert_eq!(labels, ["Holes #1", "Holes #2", "Rectangle 1", "Point 1"]);
+    let group = r[0].group.unwrap();
+    assert_eq!((group.part, group.copies), (d.parts[0].id, 2));
+    assert_eq!(r[0].kind, "Linked group · 2 copies");
+    assert_eq!(r[1].shapes, [b]);
     assert!(set_hidden(&mut d, &[b], true) && set_locked(&mut d, &[b], true));
     assert!(crate::parts::set_skip(
         &mut d,
@@ -106,15 +105,103 @@ fn parts_are_listed_with_their_instances_under_them() {
         true
     ));
     let r = rows(&d);
-    assert!(
-        r[4].hidden && r[4].locked && r[4].skipped && !r[2].skipped,
-        "the Part row is skipped only when all are"
-    );
+    assert!(r[1].hidden && r[1].locked && r[1].skipped && !r[0].skipped);
     assert!(set_name(&mut d, &[b], "Spare"));
-    assert_eq!(rows(&d)[4].label, "Spare");
+    assert_eq!(rows(&d)[1].label, "Spare");
     let part = d.parts[0].id;
     assert!(rename_part(&mut d, part, "Bracket") && !rename_part(&mut d, part, " "));
-    assert_eq!(rows(&d)[3].label, "Bracket #1");
+    assert_eq!(rows(&d)[0].label, "Bracket #1");
+}
+
+/// A copy in another group counts too, on the badge and in the number of each.
+#[test]
+fn copies_in_other_groups_are_counted() {
+    let mut d = project();
+    let ids: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
+    let one = crate::parts::make_part(&mut d, &[ids[1]].into(), "Hole").unwrap();
+    let two = crate::parts::duplicate_instance(&mut d, one, 0.0, 30.0).unwrap();
+    let mut doc = crate::document::Document::new(
+        crate::model::ProjectFile {
+            data: d,
+            ..shapes::blank_project()
+        },
+        String::new(),
+    );
+    crate::commands::groups::group(&mut doc, &[two, ids[0]].into()).unwrap();
+    let d = doc.data();
+    let index = ObjectIndex::new(d);
+    let hole = |r: &&Row| r.label.starts_with("Hole");
+    let holes: Vec<&Row> = index.rows.iter().filter(hole).collect();
+    let said: Vec<_> = holes
+        .iter()
+        .map(|r| (r.label.as_str(), r.group.unwrap().copies, r.scope.is_some()))
+        .collect();
+    assert_eq!(said, [("Hole #1", 2, false), ("Hole #2", 2, true)]);
+    let first = d.instances.iter().find(|i| i.id == one).unwrap();
+    assert_eq!(instance_label(d, first), "Hole #1");
+    // the way to the one in the group, for the list to open there
+    let nested = holes[1].shapes[0];
+    let path = index.path(nested).unwrap();
+    let open = path[..1].iter().copied().collect();
+    let lines = index.tree("", &open).lines;
+    let line = lines.iter().find(|l| l.key == path[1]).unwrap();
+    assert_eq!((line.depth, index.rows[line.row].shapes[0]), (1, nested));
+    assert_eq!(index.selects(holes[1]), [ids[1]], "the shape in it");
+}
+
+/// The name, lock and eye of a shape or group in a group, by its own id.
+#[test]
+fn what_is_in_a_group_is_named_hidden_and_locked_too() {
+    let mut d = project();
+    make_text(&mut d, &[1, 2]);
+    d.groups[0].locked = true;
+    let ids: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
+    crate::parts::make_part(&mut d, &ids.iter().copied().collect(), "G").unwrap();
+    let inside: Vec<ObjectId> = d.parts[0].loops.iter().map(|l| l.id).collect();
+    assert!(set_name(&mut d, &inside[..1], "Edge"));
+    assert!(set_hidden(&mut d, &inside[..1], true));
+    let of = |d: &ProjectData| ObjectIndex::new(d).rows[1..].to_vec();
+    let r = of(&d);
+    assert_eq!((r[0].label.as_str(), r[0].hidden), ("Edge", true));
+    assert!(r[1].row_kind == RowKind::Text && r[1].locked, "by its text");
+    assert!(set_locked(&mut d, &r[1].shapes, false));
+    assert!(!of(&d)[1].locked && !d.parts[0].groups[0].locked);
+    assert_eq!(ObjectIndex::new(&d).hidden_objects, 1);
+    let all = everything(&d);
+    assert!(set_hidden(&mut d, &all, false));
+    assert_eq!(ObjectIndex::new(&d).hidden_objects, 0);
+}
+
+/// *+ Op* of a layer: one operation for everything on it, in groups too, and what comes on it later.
+#[test]
+fn an_operation_for_a_layer_cuts_what_is_on_it_now_and_later() {
+    let mut d = project();
+    let lay = d.add_layer("Cut");
+    assert!(
+        layer_operation_why(&d, lay, OpKind::Pocket).is_some(),
+        "empty"
+    );
+    d.loops[0].lay = Some(lay);
+    let ids: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
+    crate::parts::make_part(&mut d, &ids[..2].iter().copied().collect(), "G").unwrap();
+    assert_eq!(select_layer(&d, lay).len(), 1);
+    assert_eq!(
+        layer_operation_why(&d, lay, OpKind::Drill),
+        Some(crate::why::DRILL_POINTS)
+    );
+    assert!(!add_layer_operation(&mut d, lay, OpKind::Drill) && d.ops.is_empty());
+    assert!(add_layer_operation(&mut d, lay, OpKind::Pocket));
+    assert_eq!(d.act, Some(d.ops[0].id));
+    let cut = |d: &ProjectData| {
+        let all = crate::expand::cutting(d);
+        all.loops.iter().filter(|l| !l.ops.is_empty()).count()
+    };
+    assert_eq!(cut(&d), 1);
+    let index = ObjectIndex::new(&d);
+    let row = index.layers.iter().find(|l| l.layer.id == lay).unwrap();
+    assert_eq!((row.count, row.ops.clone()), (1, vec![d.ops[0].id]));
+    d.loops[0].lay = Some(lay);
+    assert_eq!(cut(&d), 2);
 }
 
 fn project() -> ProjectData {
@@ -252,42 +339,35 @@ fn hiding_and_locking_a_row_reach_the_canvas_rules() {
 }
 
 #[test]
-fn tree_groups_objects_by_layer_respects_collapse_and_auto_expands_on_search() {
+fn a_drop_goes_into_the_group_under_it_or_out_of_its_own() {
     let mut d = project();
-    let cut = d.add_layer("Cut");
-    d.active_layer = cut;
-    d.loops[1].lay = Some(cut);
-    d.loops[2].lay = Some(cut);
-
-    let collapsed: HashSet<LayerId> = [LayerId::FIRST].into_iter().collect();
-    let t = tree(&d, "", &collapsed);
-    // Layer 1 (collapsed, 2 shapes), Cut (expanded, active, 2 shapes + 2 object items)
-    assert_eq!(t.items.len(), 4);
-    assert!(
-        matches!(&t.items[0], TreeItem::Layer { layer, total_count: 2, shown_count: 2, expanded: false, active: false, .. } if layer.id == LayerId::FIRST)
+    let ids: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
+    let a = crate::parts::make_part(&mut d, &[ids[0], ids[1]].into(), "A").unwrap();
+    let b = crate::parts::make_part(&mut d, &[ids[2]].into(), "B").unwrap();
+    let index = ObjectIndex::new(&d);
+    let keys: HashSet<u64> = [a, b]
+        .iter()
+        .flat_map(|i| index.path(*i).unwrap())
+        .collect();
+    let lines = index.tree("", &keys).lines;
+    let names: Vec<&str> = (lines.iter())
+        .map(|l| index.rows[l.row].label.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["A", "Rectangle 1", "Circle 1", "B", "Circle 1", "Point 1"]
     );
-    assert!(
-        matches!(&t.items[1], TreeItem::Layer { layer, total_count: 2, shown_count: 2, expanded: true, active: true, .. } if layer.id == cut)
-    );
-    assert!(matches!(t.items[2], TreeItem::Object { row_index: 1 }));
-    assert!(matches!(t.items[3], TreeItem::Object { row_index: 2 }));
-
-    // Searching "rect" hides Cut (0 matches) and auto-expands collapsed Layer 1
-    let s = tree(&d, "rect", &collapsed);
-    assert_eq!(s.items.len(), 2);
-    assert!(
-        matches!(&s.items[0], TreeItem::Layer { layer, total_count: 2, shown_count: 1, expanded: true, .. } if layer.id == LayerId::FIRST)
-    );
-    assert!(matches!(s.items[1], TreeItem::Object { row_index: 0 }));
-    assert_eq!(s.matched_rows, vec![0]);
-
-    // Searching an empty layer by its own name still shows its header
-    let empty = d.add_layer("Guides");
-    let g = tree(&d, "guides", &collapsed);
-    assert_eq!(g.items.len(), 1);
-    assert!(
-        matches!(&g.items[0], TreeItem::Layer { layer, total_count: 0, shown_count: 0, .. } if layer.id == empty)
-    );
+    let in_a = Some(d.parts[0].id);
+    let to = |from, at: usize| index.drop_on(from, lines.get(at));
+    assert_eq!(to(None, 0), Some(Drop::Into(a)));
+    assert_eq!(to(None, 1), Some(Drop::Into(a)), "between what is in it");
+    assert_eq!(to(None, 5), None);
+    assert_eq!(to(None, 9), None);
+    assert_eq!(to(in_a, 0), None, "it is there");
+    assert_eq!(to(in_a, 2), None);
+    assert_eq!(to(in_a, 3), Some(Drop::Into(b)));
+    assert_eq!(to(in_a, 5), Some(Drop::Out));
+    assert_eq!(to(in_a, 9), Some(Drop::Out), "below the list");
 }
 
 #[test]
@@ -305,26 +385,13 @@ fn texts_on_two_layers_are_not_silently_assigned_and_move_whole_unit() {
     );
     assert!(row_matches(&d, &r[1], "Layer 1"));
 
-    let t = tree(&d, "", &HashSet::new());
-    assert!(t.items.iter().any(|i| matches!(
-        i,
-        TreeItem::MixedHeader {
-            count: 1,
-            expanded: true
-        }
-    )));
-
-    // Moving any member moves the whole text onto one layer, removing the mixed bucket
+    // Moving any member moves the whole text onto one layer
     let id1 = d.loops[1].id;
     assert!(move_to_layer(&mut d, &[id1], lay));
     assert_eq!(d.loops[1].lay, Some(lay));
     assert_eq!(d.loops[2].lay, Some(lay));
-    let t2 = tree(&d, "", &HashSet::new());
-    assert!(!t2
-        .items
-        .iter()
-        .any(|i| matches!(i, TreeItem::MixedHeader { .. })));
-    assert_eq!(layer_object_count(&d, lay), 1);
+    let index = ObjectIndex::new(&d);
+    assert_eq!(index.layers[1].count, 1);
 }
 
 #[test]

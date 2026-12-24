@@ -764,11 +764,7 @@ fn shape(d: &ProjectData, l: &LoopData) -> ShapeInfo {
             RowKind::OpenPath => "open-path",
             RowKind::Curve => "curve",
             // the rest are kinds of rows of the object list, not of one shape
-            RowKind::Shape
-            | RowKind::Text
-            | RowKind::Group
-            | RowKind::Part
-            | RowKind::PartInstance => "shape",
+            RowKind::Shape | RowKind::Text | RowKind::Group | RowKind::Feature => "shape",
         },
         closed: l.closed(),
         bounds_mm: shapes::bbox(l),

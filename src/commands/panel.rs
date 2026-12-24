@@ -30,6 +30,8 @@ pub enum Intent {
     Clamps(Vec<Clamp>),
     /// A new operation of this kind for the selection (Inlay adds its pair).
     AddOperation(Selection, OpKind),
+    /// A new operation of this kind for everything on the layer, also what is drawn on it later.
+    AddLayerOperation(LayerId, OpKind),
     /// The operation with this id becomes this value: its card's settings.
     Operation(Box<Operation>),
     /// One shared setting on several operations (the multi-operation card).
@@ -84,6 +86,7 @@ impl Intent {
             | Intent::Backdrop(_)
             | Intent::Relief(_) => true,
             Intent::AddOperation(..)
+            | Intent::AddLayerOperation(..)
             | Intent::ActivateOperation(_)
             | Intent::ReorderOperation(..)
             | Intent::ShiftOperation(..)
@@ -218,6 +221,9 @@ impl Intent {
                     d.active_layer = *id;
                 }
             }
+            Intent::AddLayerOperation(layer, kind) => {
+                crate::objects::add_layer_operation(d, *layer, *kind);
+            }
             Intent::Hidden(ids, hidden) => {
                 crate::objects::set_hidden(d, ids, *hidden);
             }
@@ -329,6 +335,7 @@ impl Intent {
             | Intent::PartTabs(..)
             | Intent::ReapplyPreset(..)
             | Intent::AddLayer
+            | Intent::AddLayerOperation(..)
             | Intent::Hidden(..)
             | Intent::Locked(..)
             | Intent::Skip(..)

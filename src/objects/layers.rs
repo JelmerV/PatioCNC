@@ -1,7 +1,8 @@
 //! What is done with a layer as a whole: selecting what is on it, moving shapes to it, and deleting it.
 use crate::i18n::n_;
 use crate::ids::{LayerId, ObjectId, OperationId};
-use crate::model::{LoopData, ProjectData};
+use crate::model::{LoopData, Operation, ProjectData};
+use crate::opkind::OpKind;
 use crate::selection::Selection;
 use std::collections::{HashMap, HashSet};
 
@@ -66,6 +67,53 @@ pub fn in_linked_copies(d: &ProjectData, shapes: &[ObjectId]) -> bool {
         let linked = counts.get(&p.id).is_some_and(|n| *n > 1) || elsewhere.contains(&p.id);
         linked && p.loops.iter().any(|l| shapes.contains(&l.id))
     })
+}
+
+/// The shapes `ids` stand for: a shape itself, a placed group everything in it.
+pub fn shapes_in(d: &ProjectData, ids: &[ObjectId]) -> Vec<ObjectId> {
+    let ids: HashSet<ObjectId> = ids.iter().copied().collect();
+    let placed = (d.instances.iter()).chain(d.parts.iter().flat_map(|p| &p.children));
+    let of = placed.filter(|i| ids.contains(&i.id)).map(|i| i.part);
+    let held = crate::nesting::reachable_from(d, of);
+    let loose = d.loops.iter().filter(|l| ids.contains(&l.id));
+    let inside = d.parts.iter().flat_map(|p| {
+        let all = held.contains(&p.id);
+        let ids = &ids;
+        (p.loops.iter()).filter(move |l| all || ids.contains(&l.id))
+    });
+    loose.chain(inside).map(|l| l.id).collect()
+}
+
+/// Why an operation of `kind` cannot be added for everything on layer `layer`.
+pub fn layer_operation_why(d: &ProjectData, layer: LayerId, kind: OpKind) -> crate::why::Reason {
+    let used = crate::nesting::used(d);
+    let inside = d.parts.iter().filter(|p| used.contains(&p.id));
+    let all = (d.loops.iter().chain(inside.flat_map(|p| &p.loops)))
+        .filter(|l| d.layer_of(l) == layer)
+        .map(|l| l.id)
+        .collect::<Selection>();
+    if all.is_empty() {
+        return Some(n_("There is nothing on this layer"));
+    }
+    crate::why::add_operation(d, &all, kind)
+}
+
+/// Adds an operation that cuts everything on layer `layer`, also what is drawn on it later. True when it did.
+pub fn add_layer_operation(d: &mut ProjectData, layer: LayerId, kind: OpKind) -> bool {
+    if layer_operation_why(d, layer, kind).is_some() {
+        return false;
+    }
+    let id = d.new_operation_id();
+    let mut p = crate::shapes::new_op_params(d, kind);
+    crate::flute::unflipped(&mut p);
+    p.layers = vec![layer];
+    d.ops.push(Operation {
+        name: String::new(),
+        id,
+        p,
+    });
+    d.act = Some(id);
+    true
 }
 
 /// Moves whole selection units onto an available layer. Returns whether any shape moved.

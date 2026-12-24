@@ -185,14 +185,17 @@ pub struct Cleared {
 }
 
 impl Cleared {
-    pub fn new(rp: &Rough) -> Cleared {
+    /// The roughing grid holds the places of the cutter's axis: the stock reaches a cutter radius `r` further on every side.
+    pub fn new(rp: &Rough, r: f64) -> Cleared {
+        let rim = (r / rp.gc).ceil() as usize + 1;
+        let (nx, ny) = (rp.nx + 2 * rim, rp.ny + 2 * rim);
         Cleared {
-            ox: rp.ox,
-            oy: rp.oy,
+            ox: rp.ox - rim as f64 * rp.gc,
+            oy: rp.oy - rim as f64 * rp.gc,
             gc: rp.gc,
-            nx: rp.nx,
-            ny: rp.ny,
-            z: vec![0.0; rp.nx * rp.ny],
+            nx,
+            ny,
+            z: vec![0.0; nx * ny],
         }
     }
 
@@ -241,7 +244,7 @@ impl Cleared {
     }
 
     /// The height the tip can drop to at `p` without the cutter meeting uncut stock: the highest stock under its footprint,
-    /// less the rise of its edge there. (Beyond the roughing grid the stock is at the top, but nothing is planned there.)
+    /// less the rise of its edge there.
     pub fn tip_height(&self, p: [f64; 2], r: f64, rise: &dyn Fn(f64) -> f64) -> f64 {
         let mut h = f64::NEG_INFINITY;
         self.cells(p, r + 0.5 * self.gc, |ix, rho| {

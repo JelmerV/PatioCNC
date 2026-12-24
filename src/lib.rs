@@ -51,6 +51,7 @@ pub mod moves;
 pub mod nest;
 pub mod nesting;
 pub mod number;
+pub(crate) mod outlines;
 pub mod parts;
 pub mod path_cues;
 pub mod photo;

@@ -9,7 +9,7 @@ The GUI draws, reads input and calls core functions. An `if` that changes the pr
 - What is drawn over the design to inform, not to edit (markers, guides, previews of checks, the toolpath), is an overlay: its module and entry in `OVERLAYS` (`canvas/overlays/`) with its layer, steps, visibility and View menu switch (the toggle action is built from it); not a new block in `canvas/render.rs`. It reads an immutable `OverlayFrame`; what is expensive is a memo prepared in `RenderPrep`, never work per frame.
 - Every user-facing string goes through `tr`/`tr_f`; colours, shapes and sizes come from the theme; a greyed-out control says why (`why` in core). The source lints in `src/lints/` check all three.
 - How a screen must look and behave (neutral surfaces, one place per function, every state designed, both modes): the [interface standards](../docs/engineering/interface.md). Read them before adding or moving a control.
-- GUI tests live next to the code and run as threads of one process: give anything a test writes its own config folder (`toolmgr::config_dir`).
+- GUI tests live next to the code and run as threads of one process: give anything a test writes its own config folder (`toolmgr::config_dir`). The language is global and `App::new` sets it from the preferences: a test in another language runs in a child process and sets the language after every app's start (`audit::cards_in_one_language`).
 
 **Plans.** Layout and interaction changes: the [workspace plan](../docs/plans/workspace.md) (see package status and remaining gates). Writer migration and tool registries: the matching phase of the [editing plan](../docs/plans/editing.md).
 

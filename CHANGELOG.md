@@ -3,6 +3,67 @@
 PatioCNC's releases, newest first. Up to 0.8.0 this fork was called PutiaCNC, after upstream: PutiaCNC is by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)); this
 fork adds machine-bound post processors and tool changer support on top of upstream's 0.7.6. GPL-3.0-or-later.
 
+## Unreleased
+
+### Fixed: toolpaths that could break a bit or loosen a part
+
+Found by a systematic search with an independent replay of the G-code. Nothing here has been cut on a machine: the first program
+with such an operation deserves an air cut.
+
+- **3D relief:** where the roughing did not go, the finishing and detail lines first go down in steps of the tool's own pass depth. A small
+  ball no longer plunges to full depth in solid wood beside the model.
+- **Tool changes and pauses:** after a tool change by hand or a pause the program lifts to the safe height before anything else, and
+  the next move gives both X and Y.
+- **Finishing pass:** a slot or neck that only the finishing pass fits in is cut in the depth passes, no longer at full depth in one go.
+- **Wide stepover** (over half the tool, as *Surface the stock* uses): no strip or corner is left standing between the rings.
+- **Trochoidal clearing with *Ramp in*:** the way down is a spiral round the first loop instead of a ramp in the full width.
+- **Tabs:** the first pass with tabs after a ramp no longer cuts up to twice the pass depth, and a tab that would fall in a corner
+  moves to where its full width stands.
+- **Part cut loose:** tabs placed by hand on one part no longer silence the warning for the other parts of the operation.
+- **Marlin:** a pause text such as "STEP 2" can no longer be read as a waiting time, and a change to a pen asks to stop a spindle
+  that is run by hand. The summary at the top no longer says "No tool change" for a program that stops for one.
+- **One file per operation:** a file no longer says "same tool" when the file before it ended with its *Corners* tool.
+- **Draw:** shapes that share an edge keep their fill.
+- **3D relief:** the roughing's rapids stay above wood that its cutter only touches with its side.
+- **Machines with tool length offsets:** an operation that draws nothing no longer blocks *One file per operation*.
+- **Inches:** a place in a message, such as "at 42.2, 31.1 mm", has both numbers in inches.
+
+### Changed: Climb climbs
+
+***Direction* was the wrong way round** in profiles, along the walls of pockets and V-carves, in chamfers and around inlays: *Climb*, the
+default, cut them conventionally, and *Conventional* climbed. Now *Climb* has the wood on the right of the tool as it goes along, with the
+spindle turning clockwise (M3): clockwise round the outside of a part, counter-clockwise round the inside of a hole or a pocket. *Bore*
+and the rings inside a pocket already did, and stay as they were. The loops of trochoidal clearing always climbed; they now follow the
+setting too.
+
+- **Programs of existing projects turn round.** A project keeps the setting it was saved with, so generate its program again and expect the
+  other direction, with other places where the tool goes down.
+- **Profile on the line** goes round a closed shape as round the outside of a part, whichever way it was drawn. The way it was drawn used
+  to decide.
+- Climb milling leaves a cleaner edge, but it pulls the tool forward into the wood. On a light machine, or one with play in its screws or
+  belts, take the first cut in scrap, or choose *Conventional*, which cuts these the way *Climb* did before.
+
+### Changed: warnings that were missing, and gentler cuts
+
+- **Part cut loose** now also looks at the wood that is left when all cuts are done. It finds the part whose tab a neighbouring cut took
+  away, stands on waste or is thinner than the wood under it, the part in a hole that is only held by scrap, and what stands in a pocket
+  that goes through.
+- **Cut in a loose part** goes by the part that the cut is in: a tab on that part is enough, also when another part of the profile has none.
+- **Adaptive clearing** opens each area along the wall with small circles, so the tool no longer cuts a slot in its full
+  width. That takes longer. A warning says where a pocket is too narrow for it.
+- **Trochoidal clearing with Conventional** no longer cuts across the corners of islands (up to 0.5 mm), and with *Helical entry* it
+  starts with a spiral instead of a straight plunge.
+- **New warnings:** a cut that runs through another part's holding tab, parts too close together to be cut apart, the piece that comes
+  loose inside an *Inside* or *On the line* profile, the tool holder against the stock, and a safe height of 0.
+- **Outlines drawn twice** in the same place are cut once, with a note, also when they start at another point or go the other way round.
+  An outline almost on top of another one gets a warning.
+- **Tool changes** by hand name the tool: "Change tool to 3 mm: Downcut 3 mm, then touch off Z0 and resume".
+- **V-bits with a flat point:** a note says how much wider the walls come out than drawn.
+- **Arcs:** a polygon is never written as a circle, and a straight edge between two gentle bends stays straight. The straight pieces
+  that become an arc lie within 0.03 mm of it, where that was 0.12 mm.
+- **Corner reliefs** are opened by the depth passes too, no longer by the finishing pass alone at full depth. Corners sharper than 45°
+  go without, with a note.
+
 ## 0.9.1
 
 The first release under the name PatioCNC. Curves are now kept as curves from drawing or import to the cut, the workspace has a
@@ -94,6 +155,8 @@ you trust it on your machine.
 
 ### Designing and editing
 
+- **Join paths** (Modify menu): the selected open paths whose ends meet become one path, so an operation cuts them in one go, for
+  example a curve and its mirrored copy as one flute. Curves stay curves. When it cannot join, the greyed-out command says why.
 - **Fit joints** (Modify menu): a flat-pack design drawn for one sheet thickness (a laser box, an egg-crate, tab-and-slot
   furniture) fitted to the sheet you cut it from. Select its closed shapes: the window says what it found ("3 mm design: 24
   finger edges, 4 slots") and fits the finger edges, slots, tabs, notches and mortises to the stock, or to a thickness you
@@ -298,103 +361,8 @@ you trust it on your machine.
   one placement of its pocket, so the copies cannot share it. The same holds for an inlay on a Part placed more than once
   or repeated by a live array, also when the Part is inside another one. The message names the operation and the way out.
 
-## 0.8.0
-
-The G-code is now written by a post processor that belongs to the machine, machines with a tool changer get a tool rack, and
-designing is quicker: shared geometry, named objects, presets and a review before export.
-
-### Upgrading
-
-- **Settings and machine lists of earlier versions are not carried over.** The first start shows the default machine and a note that
-  names the old machine list (`machines.json` in the config folder), which is left as it is. Set your machines up again in
-  File → Machines (the setup assistant and the machine catalogue help).
-- **Old projects open** with their drawing, tools and operations, and a banner asks you to choose their machine again. Until you do,
-  the project cannot be exported: its machine is not converted, and it is never guessed (an old project is not read as GRBL).
-  On the command line, give the machine with `--machine <folder>`.
-- **Back up your config folder** if you want to keep the old one (`~/.config/putiacnc` on Linux, `%APPDATA%\PutiaCNC` on Windows,
-  `~/Library/Application Support/PutiaCNC` on a Mac).
-- Machine files: a machine is now exported and imported as one `.putiamachine` file. The older `.json` machine files do not import.
-- The app id is `io.github.jelmerv.putiacnc` (desktop file, icons, AppStream), so this fork installs beside an upstream PutiaCNC. The
-  update check looks at this repository's releases only.
-
-### Designing and editing
-
-- **Shared geometry**: one outline can be used by several operations (a profile and a pocket on the same shape) without copies;
-  the selection shows the operations that use it, with attach, detach and a jump to each. Deleting a shape first says which
-  operations lose it, with "Detach from this operation" instead.
-- **Names and an object list**: name outlines ("Outer edge", "Lettering"); find, select, hide and lock them in a list.
-- **Operation presets**: save an operation's settings and cutter as a named preset and apply it to other shapes; an operation shows
-  whether it still matches its preset, with reapply and update.
-- **Seeing the cut while designing**: hovering a shape, an operation or a path highlights the others; cutting-direction arrows,
-  start markers and labels from the generated moves; a profile's start point can be dragged along its outline; the operations an
-  edit has made out of date are marked as updating.
-- **Moving and ordering**: alignment guides and clear-gap measurements while moving; operations reordered by dragging; several
-  operations edited at once ("Mixed" where they differ); precision number fields with units and calculations, Escape restores the
-  value.
-- **Finding things and undoing them**: a command palette (Ctrl+K); named undo steps ("Resize rectangle") with a preview of what undo
-  changes; every greyed-out control says why it cannot be used.
-- **Saving and exporting**: projects save as `.putia` (`.putiacnc` and `.json` projects still open) and no longer embed a copy of
-  the G-code (use Export G-code to write `.nc` files; older projects with an embedded `gcode` key still open); a quiet save state
-  and the age of the recovery copy; a comparison with the last saved version; each project reopens with the workspace it was left in;
-  a review of the stock, zero, operations, tools, time and warnings before exporting.
-
-### Post processors per machine
-
-- Each machine picks the post that writes its G-code (File → Machines, the new **Post** tab): one of the built-ins (GRBL, grblHAL,
-  FluidNC, Mach3 / LinuxCNC, Marlin), which are now post packages run by one engine, or a **post of its own**: a `post.toml` in the
-  machine's folder with the controller's capabilities, number formats, words and a template per event
-  ([docs/posts/authoring.md](docs/posts/authoring.md)).
-- **Customise…** copies a built-in into the machine's folder to edit there; **Open folder** and **Reload** follow your edits; a line
-  under the picker says what the post can do.
-- **Properties**: line numbers, arcs, your start and end code, and any setting a post declares are the post's settings, set per
-  machine on the Post tab as a form. A misspelled or wrong-typed setting stops the export with the reason.
-- **Test post** shows the post's test program beside its file, with what the check found.
-- A project carries its machine's post, so it writes the same G-code on any computer. When the project's copy differs from the
-  installed machine's, the app asks which one to use.
-
-### Tool rack
-
-- The new **Tool rack** tab: which tool sits in which slot (`T`) and its length offset register (`H`). The program writes them, and the
-  tool library shows each tool's slot. A slot two tools share, a tool in two slots, slot 0 or a tool missing from the library is shown
-  at its row; two tools on one number, or a tool without a slot on a post that needs one, stops the export.
-
-### The TX-35 tool changer
-
-- `examples/machines/tx35/` is a ready machine folder for the TX-35 with its automatic tool changer: its own post, matching the
-  G-code of its VCarve post, with safer tool changes (`M5` before every `M06`, `G43 H` after it, the first move across and then down,
-  a park height). Import it with File → Import machine…. Its work area and rapid rate are placeholders, and it has not been tried on
-  the machine yet: read its README before the first cut.
-
-### Machines as files
-
-- File → Export machine… writes a machine as a `.putiamachine` file (its folder as a zip, its own post included). File → Import
-  machine… shows what the file holds before anything is imported (the machine, its post and whether it loads, its settings, its rack
-  by tool name) and asks whether to replace a machine with the same id.
-
-### Command line
-
-- `putia-gcode project.json --machine <folder>` writes the project with the machine in that folder instead of its own copy.
-- `putia-gcode --check-post <folder | post.toml | builtin:<name>>` lints a post and prints the test program it writes; a post that
-  does not load prints the file, the line and the fix.
-
-### Checks before export
-
-- The G-code is read back on its own before a file is saved: every move must be the program's (the motion cross-check), and on a tool
-  changer every change must be safe (the spindle stopped by one `M5`, a `G43` with the tool's `H` before the first Z move, X and Y
-  before Z after the change). A failure is an error, and nothing is written.
-
-### Also new
-
-- The G-code tab and the 3D preview point at the same step: click a line and the preview goes there; play the preview and the line
-  follows. It works for every post, also one without comments.
-
-### Fixed
-
-- Marlin: a requested dwell (a pen's rest) is written as `G4 P<milliseconds>`, which is how Marlin reads `P` (it waited a thousandth
-  of the time before).
-- Marlin: the summary at the top of the file and the split files' notes use `;` comments, as the rest of a Marlin file does.
-- Marlin: the plug piece's file names the piece in its header ("Plug piece …"), not "Stock".
-
 ## Earlier versions
+
+0.8.0: [docs/changelog-0.8.md](docs/changelog-0.8.md).
 
 0.7.6 and before are upstream PutiaCNC's releases: see [github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc/releases).

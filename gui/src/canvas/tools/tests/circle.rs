@@ -1,5 +1,5 @@
 //! The Circle tool draws an exact native circle (native curves CV2d, increment 4): two half arcs, no `cr` mark, one undo step,
-//! a "Circle" in the object list, a hole for Drill and Bore, sized exactly in the inspector, saved as a version 3 file.
+//! a "Circle" in the object list, a hole for Drill and Bore, sized exactly in the inspector, saved as a curve.
 use super::*;
 use crate::app::DrawKind;
 use patiocnc_core::commands::curves::contour_of;
@@ -208,7 +208,7 @@ fn the_inspector_sizes_a_drawn_circle_exactly() {
     );
 }
 
-/// A drawn circle saves as a version 3 file with its curve (`cv`, no points) and opens as the same exact circle.
+/// A drawn circle is saved with its curve (`cv`, no points) and opens as the same exact circle.
 #[test]
 fn a_drawn_circle_saves_as_a_curve_and_opens_the_same() {
     let mut r = Rig::circle_tool();

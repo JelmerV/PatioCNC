@@ -1,5 +1,5 @@
-//! What a click or a command on a shape really applies to: a placed text, the outlines of a linked feature and a
-//! user group (Edit > Group) are selected, moved and copied as one unit. Pure functions of the project, so the rules are tested here and the
+//! What a click or a command on a loose shape really applies to: a placed text and the outlines of a linked feature are selected, moved
+//! and copied as one unit (a group is one placed instance, `crate::nesting`). Pure functions of the project, so the rules are tested here and the
 //! window only calls them. Selections are sets of shape ids (`LoopData::id`), not list positions.
 use crate::ids::ObjectId;
 use crate::model::ProjectData;

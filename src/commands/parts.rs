@@ -12,12 +12,16 @@ use crate::model::ProjectData;
 use crate::parts;
 use crate::shapes::linked;
 
-/// Make Part: the selection becomes a Part with one instance in its place, which is returned.
+/// Make Part: the selection becomes a Part with one instance in its place, which is returned. Nothing happens when a selected shape
+/// belongs to a Part already.
 pub fn make_part(
     doc: &mut Document,
     sel: &Selection,
 ) -> Result<Outcome<Option<ObjectId>>, EditError> {
-    run(doc, Some(tr("Make Part")), |d| parts::make_part(d, sel, ""))
+    run(doc, Some(tr("Make Part")), |d| {
+        let loose = crate::why::in_part(d, sel).is_none();
+        loose.then(|| parts::make_part(d, sel, "")).flatten()
+    })
 }
 
 /// Make unique: the instances `ids` get a copy of their Part of their own. No outline changes ([`kept`]).

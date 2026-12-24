@@ -25,7 +25,7 @@ export function project(b, sheet) {
   return {
     app: 'patio-cnc', v: 5, name: `Clamp rack: ${sheet.name}`,
     data: {
-      stock: { w: sheet.w, h: sheet.h, t: sheet.t, mat: 'plywood', zr: 'll', zm: 'top', zh: 0 }, job: { safe: 8, air: false },
+      stock: { w: sheet.w, h: sheet.h, t: sheet.t, mat: 'plywood', zr: 'll', zm: 'top', zh: 0 }, job: { safe: 8 },
       ops, tools: [tool], loops, groups: [], gcode: '', notes: notes(b, sheet), act: 1, oid: ops.length, sid: loops.length, layers: list.map((c, i) => ({ id: i + 1, name: c.name })),
     },
   };

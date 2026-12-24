@@ -480,7 +480,7 @@ fn materialize(d: &mut ProjectData, group: i64, paths: Vec<Path>, layer: Option<
     d.loops.extend(replacement);
     crate::ids::normalize(d);
     // When the operation geometry changes the result IDs remain stable. New members
-    // inherit the operation set and the user group, if they have one.
+    // inherit the operation set.
 }
 
 fn can_replace(d: &ProjectData, id: i64) -> bool {

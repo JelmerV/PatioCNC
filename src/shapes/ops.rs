@@ -388,6 +388,9 @@ pub fn add_operation(
     });
     let from = link_new_operation(d, sel, id, kind);
     if kind != OpKind::Relief && kind != OpKind::Photo {
+        for (part, tabs) in crate::parts::tabs_for_new(d, sel, id) {
+            d.parts[part].tabs.extend(tabs);
+        }
         for i in crate::ids::positions(d, sel) {
             d.loops[i].add_operation(id);
         }
@@ -628,12 +631,14 @@ pub fn add_inlay(d: &mut ProjectData, sel: &Selection) {
     for &i in &picked {
         d.loops[i].add_operation(first);
     }
-    // a shape of a Part (with one instance that is cut: `why::add_operation` refuses more) gets the pocket in the Part
+    // a shape of a Part (with one instance that is cut: `why::add_operation` refuses more) gets the pocket in the Part; a placed
+    // group has it on every shape in it
+    let features = crate::parts::feature_ids(d, sel);
     for l in d
         .parts
         .iter_mut()
         .flat_map(|p| p.loops.iter_mut())
-        .filter(|l| sel.contains(&l.id))
+        .filter(|l| features.contains(&l.id))
     {
         l.add_operation(first);
     }

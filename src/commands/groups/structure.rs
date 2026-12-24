@@ -1,17 +1,15 @@
 //! What is in which group: group, ungroup, put into a group and take out of one. Nothing that is cut changes.
-use super::{
-    ask, lost_notice, only_regrouped, sound, step, why, Answer, Done, Miss, Plan, Refused,
-};
-use crate::cut_order::{self, ranks, Origin, Was};
+use super::{ask, lost_notice, only_regrouped, step, why, Answer, Done, Miss, Plan, Refused};
+use crate::cut_order::{ranks, Origin, Was};
 use crate::document::Document;
 use crate::i18n::{n_, tr, tr_f};
-use crate::ids::ObjectId;
+use crate::ids::{Fresh, ObjectId};
 use crate::model::{PartDef, PartInstance, ProjectData};
 use crate::parts::regroup::{
     copy_definitions, instances, into, loops, old_features, out, path, placed, placed_mut, points,
     put, rebase, scope_of, settle, take, Load, Scope,
 };
-use crate::parts::same::{same_cut, Differs};
+use crate::parts::same::Differs;
 use crate::parts::{self, SEARCH_WORK};
 use crate::selection::Selection;
 use crate::shapes::{self, linked::Memo};
@@ -28,11 +26,15 @@ pub fn group(doc: &mut Document, sel: &Selection) -> Answer {
 /// The name of the next group: "Group" with the first number that is free.
 fn next_name(d: &ProjectData) -> String {
     let taken = crate::objects::part_names(d);
-    let name = |n: usize| tr_f("Group {n}", &[("n", &n)]);
     (1..)
         .map(name)
         .find(|n| !taken.contains(n.as_str()))
         .unwrap_or_default()
+}
+
+/// The name of group number `n`.
+pub(super) fn name(n: usize) -> String {
+    tr_f("Group {n}", &[("n", &n)])
 }
 
 pub(super) fn grouped(before: &ProjectData, sel: &Selection, memo: &Memo) -> Result<Plan, Refused> {
@@ -76,7 +78,7 @@ fn grouped_at(
     memo: &Memo,
 ) -> Option<Result<Plan, Miss>> {
     let mut w = before.clone();
-    let new = New::group(before);
+    let new = New::group(&mut w);
     let (id, locked) = gather(&mut w, scope, all, at, new, &mut { SEARCH_WORK })?;
     crate::arrays::prune(&mut w);
     let lost = match only_regrouped(before, &mut w, &Was::new(), memo) {
@@ -95,25 +97,36 @@ fn grouped_at(
 }
 
 /// What a new group is, besides what is in it.
-struct New {
-    name: String,
+pub(super) struct New {
+    pub name: String,
     /// [`PartDef::whole`].
-    whole: bool,
+    pub whole: bool,
+    /// The ids of its definition and of the group placed.
+    pub part: ObjectId,
+    pub placed: ObjectId,
 }
 
 impl New {
-    /// One made with the Group command, or by the same rules.
-    fn group(d: &ProjectData) -> Self {
+    fn called(d: &mut ProjectData, name: String, whole: bool) -> Self {
+        let mut ids = Fresh::new(d);
         Self {
-            name: next_name(d),
-            whole: true,
+            name,
+            whole,
+            part: ids.next(d),
+            placed: ids.next(d),
         }
+    }
+
+    /// One made with the Group command, or by the same rules.
+    fn group(d: &mut ProjectData) -> Self {
+        let name = next_name(d);
+        Self::called(d, name, true)
     }
 }
 
-/// Puts `all` in a new group in `scope` with its origin at `at`. Returns its id and whether it is locked; none, with nothing done, when
+/// Puts `all` in the group `new` in `scope` with its origin at `at`. Returns its id and whether it is locked; none, with nothing done, when
 /// that is no place for them. `work` is what may be spent on start points and tabs ([`SEARCH_WORK`]).
-fn gather(
+pub(super) fn gather(
     w: &mut ProjectData,
     scope: Scope,
     all: &Selection,
@@ -151,14 +164,13 @@ fn gather(
     for i in &mut load.instances {
         (i.hide, i.lock, i.arr) = (i.hide && !inst.hide, i.lock && !own_lock, None);
     }
-    let part = crate::ids::fresh(w);
+    let (part, id) = (new.part, new.placed);
     w.parts.push(PartDef {
         id: part,
         name: new.name,
         whole: new.whole,
         ..PartDef::default()
     });
-    let id = crate::ids::fresh(w);
     (inst.id, inst.part) = (id, part);
     put(
         w,
@@ -171,43 +183,6 @@ fn gather(
     put(w, Some(part), load);
     settle(w, Some(part), all, &points, work);
     Some((id, locked))
-}
-
-/// Makes a group of each of `all`, shapes of a file that belong together, as [`group`] does. One that cannot be in one group stays loose, and
-/// so does one whose shapes went into another with a text they share. So do all of them when the project would then cut another shape, or could not be cut: they are looked at once, together.
-/// Returns how many stayed loose.
-pub(crate) fn group_opened(d: &mut ProjectData, all: &[(Scope, Selection)]) -> usize {
-    let mut w = d.clone();
-    let mut loose = 0;
-    let mut work = SEARCH_WORK;
-    for (scope, sel) in all {
-        let here = loops(&w, *scope).iter().filter(|l| sel.contains(&l.id));
-        let all = here.count() == sel.len();
-        let sel = &reasons::whole(&w, *scope, sel);
-        if all && reasons::units(&w, *scope, sel) < 2 {
-            continue; // one text is one thing already
-        }
-        let locked = reasons::own_lock(&w, *scope, sel);
-        let made = (all && reasons::apart(&w, *scope, sel).is_none())
-            .then(|| {
-                let new = New::group(&w);
-                gather(&mut w, *scope, sel, [0.0; 2], new, &mut work)
-            })
-            .flatten();
-        loose += usize::from(made.is_none());
-        // the lock of a layer is one to unlock already
-        if let Some(i) = made.and_then(|(id, _)| placed_mut(&mut w, id)) {
-            i.lock = locked;
-        }
-    }
-    crate::arrays::prune(&mut w);
-    cut_order::keep(d, &mut w, &Was::new(), None);
-    let cut = sound(d, &w).is_ok() && !matches!(same_cut(d, &w), Err(Differs::Shape));
-    if !cut {
-        return all.len();
-    }
-    *d = w;
-    loose
 }
 
 /// Ungroup: each selected group comes apart by one level. Its shapes and the groups in it are then where the group was, hidden and
@@ -531,15 +506,12 @@ pub fn import(doc: &mut Document, drawing: Imported, name: &str, by: [f64; 2]) -
             }
             return Ok(selecting(loose, all));
         }
-        let new = New {
-            name: if named {
-                name.into()
-            } else {
-                next_name(&loose)
-            },
-            whole: false,
+        let title = match named {
+            true => name.into(),
+            false => next_name(&loose),
         };
         let mut w = loose.clone();
+        let new = New::called(&mut w, title, false);
         let made = gather(&mut w, None, &all, [0.0; 2], new, &mut { SEARCH_WORK });
         let kept = only_regrouped(&loose, &mut w, &Was::new(), memo);
         Ok(match (made, kept) {

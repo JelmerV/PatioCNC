@@ -1,14 +1,14 @@
 //! The names of things as the user sees them, and the object list of the left panel.
 //!
 //! A shape can carry a name the user gave it ("Outer edge", "Mounting holes", "Lettering"). The object list shows one row per thing a
-//! click picks as one (a shape, a placed text, a user group; `selection::unit_of`), with its name, what it is and the operations that cut
+//! click picks as one (a shape, a placed text, a group; `selection::unit_of`), with its name, what it is and the operations that cut
 //! it, and filters the rows by words typed in its search box. Hiding and locking a row sets the flags on every shape of it.
 use crate::i18n::{n_, tr, tr_dyn, tr_f};
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::{Layer, LoopData, Operation, ProjectData};
 use crate::opkind::OpKind;
 use crate::selection::Selection;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Synthetic layer id used to track collapse state for the Mixed-layers bucket (legacy/hand-edited cross-layer groups).
@@ -430,6 +430,7 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
         },
         |all, inner| all.extend(inner),
     );
+    let on_locked_layer = crate::locks::by_layer(d);
     for p in &d.parts {
         let Some(insts) = by_part.remove(&p.id) else {
             continue;
@@ -454,7 +455,7 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
             hidden: insts.iter().all(|i| i.hide),
             locked: insts.iter().all(|i| i.lock),
             layer_hidden: false,
-            layer_locked: false,
+            layer_locked: insts.iter().any(|i| on_locked_layer(i)),
             ops: ops.clone(),
             part: Some(p.id),
             instance: false,
@@ -478,7 +479,7 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
                 hidden: i.hide,
                 locked: i.lock,
                 layer_hidden: false,
-                layer_locked: false,
+                layer_locked: on_locked_layer(i),
                 ops: ops.clone(),
                 part: None,
                 instance: true,

@@ -33,6 +33,7 @@ Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` 
 | `history`, `fingerprint` | Undo/redo scopes (Drawing / Project / Both) and the inverse journal of typed changes; per-part fingerprints. |
 | `changes` | What changed between two project states, in words: history step names and the comparison with the saved file. |
 | `selection` | Selection units, group and ungroup, `SelItem` from an id. |
+| `locks` | What a lock holds in place: the one rule for loose shapes, placed Parts and the shapes in them, and what Delete leaves. |
 | `pick` | What is under a point of the drawing: the nearest visible outline over loose shapes and placed Parts (`edge`), the inside of what is selected (`target`), everything there (`stack`), stepping through it by unit (`next_in_stack`), what a selection box takes (`in_box`), and the group a click takes whole (`whole_group`). |
 | `expand` | The one expansion of arrays, Parts and layer operations: `for_cutting` for everything that cuts, `for_display` for the canvas. |
 | `shapes/` | Shape construction, queries and hit-testing, edits/transforms/tabs, operation defaults and membership (`add_operation`). |

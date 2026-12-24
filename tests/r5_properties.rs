@@ -489,6 +489,7 @@ fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
         groups: vec![],
         tabs: vec![],
         children: vec![],
+        whole: false,
     });
     d.arrays.push(GridArray {
         id: 1,
@@ -624,6 +625,7 @@ fn project_save_load_roundtrip_preserves_complex_data_and_gcode() {
         groups: vec![],
         tabs: vec![],
         children: vec![],
+        whole: false,
     });
     d.instances.push(PartInstance {
         id: ObjectId::from_wire(200),
@@ -1527,6 +1529,7 @@ fn bracket_part(part_id: u64, first_shape: u64) -> PartDef {
         groups: vec![],
         tabs: vec![],
         children: vec![],
+        whole: false,
     }
 }
 

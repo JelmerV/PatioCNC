@@ -24,7 +24,7 @@ fn box_fields(
     b: [f64; 4],
     zero: (f64, f64),
     has_instance: bool,
-    locked: bool,
+    fixed: Option<&'static str>,
 ) -> Option<BoxChange> {
     ui.horizontal_wrapped(|ui| {
         ui.strong(tr("Position"));
@@ -36,7 +36,7 @@ fn box_fields(
     let (mut x, mut y) = (ax - zero.0, ay - zero.1);
     let (ow, oh) = (b[2] - b[0], b[3] - b[1]);
     let (mut w, mut h) = (ow, oh);
-    let blocked=locked.then(||tr("The selection is locked: unlock it in the object list, its layer or its imported drawing"));
+    let blocked = fixed.map(tr);
     let mut rows = Section::new(("shape_box", &sel))
         .number("shape_x", "X", len(-100000., 100000.), &mut x)
         .off(blocked)
@@ -58,7 +58,7 @@ fn box_fields(
             .off(blocked);
     }
     let changes = rows.show(ui);
-    if !locked
+    if fixed.is_none()
         && ["shape_x", "shape_y", "shape_w", "shape_h"]
             .iter()
             .any(|key| changes.changed(*key))
@@ -248,7 +248,7 @@ impl App {
                         b,
                         data.stock.work_zero_xy(),
                         has_instance,
-                        info.locked,
+                        info.fixed,
                     ) {
                         Some(BoxChange::Move(dx, dy)) => instance_delta = Some((dx, dy)),
                         Some(BoxChange::Fit(old, new)) => edit.fit = Some((old, new)),
@@ -451,5 +451,78 @@ mod numeric_cancel_tests {
             shapes::bbox(&app.doc.data().loops[0]).unwrap(),
             [20.0, 20.0, 80.0, 60.0]
         );
+    }
+}
+
+#[cfg(test)]
+mod group_shape_tests {
+    use super::*;
+    use eframe::egui::{Modifiers, PointerButton, Pos2, Rect, Vec2};
+    use patiocnc_core::selection::Selection;
+    use patiocnc_core::shapes;
+
+    /// Presses the arrow of each field with a loose shape and `other` selected, and says which of them changed the drawing.
+    fn dragged(whole: bool) -> Vec<&'static str> {
+        let mut changed = vec![];
+        for key in ["shape_x", "shape_y", "shape_w", "shape_h"] {
+            let ctx = egui::Context::default();
+            let mut app = App::new(None);
+            app.edit(None, |d| {
+                let rect = |x: f64| shapes::new_rect([x, 20.0], [x + 40.0, 40.0], 0.0, None);
+                d.loops = vec![rect(20.0), rect(100.0)];
+                patiocnc_core::ids::normalize(d);
+            });
+            let ids: Vec<_> = app.doc.data().loops.iter().map(|l| l.id).collect();
+            let inst = app
+                .edit(None, |d| {
+                    parts::make_part(d, &Selection::from([ids[1]]), "")
+                })
+                .expect("a group");
+            let other = if whole { inst } else { ids[1] };
+            app.ui.step = crate::app::Step::Operations;
+            app.doc.set_selection(Selection::from([ids[0], other]));
+            let before = app.doc.data().clone();
+            let mut at: Option<Pos2> = None;
+            for n in 0..6 {
+                let mut events = vec![];
+                if let Some(pos) = at {
+                    events.push(egui::Event::PointerMoved(pos));
+                    events.push(egui::Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed: n == 4,
+                        modifiers: Modifiers::NONE,
+                    });
+                }
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0))),
+                    time: Some(n as f64 * 0.1),
+                    events,
+                    ..Default::default()
+                };
+                let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                    ui.set_width(crate::RIGHT_W - 16.);
+                    app.shape_inspector(ui);
+                });
+                if n == 3 {
+                    // a whole group has no size fields
+                    if whole && !matches!(key, "shape_x" | "shape_y") {
+                        break;
+                    }
+                    let field = field_rect(&ctx, key);
+                    at = Some(egui::pos2(field.right() - 7., field.top() + 5.));
+                }
+            }
+            if app.doc.data() != &before {
+                changed.push(key);
+            }
+        }
+        changed
+    }
+
+    #[test]
+    fn the_fields_do_not_leave_a_shape_of_a_group_behind() {
+        assert_eq!(dragged(true), ["shape_x", "shape_y"], "whole groups move");
+        assert!(dragged(false).is_empty());
     }
 }

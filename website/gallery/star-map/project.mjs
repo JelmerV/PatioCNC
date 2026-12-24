@@ -87,7 +87,7 @@ export function project(b) {
     app: 'patio-cnc', v: 5, name: `Star map ${o.place} ${o.date}`.replace(/\s+/g, ' '),
     data: {
       stock: { w: b.stock, h: b.stock, t: o.thickness, mat: 'darkwood', zr: 'll', zm: 'top', zh: 0 },
-      job: { safe: 5, air: false },
+      job: { safe: 5 },
       ops, tools: Object.values(TOOLS).filter(t => used.has(t.id)), loops, groups, gcode: '', notes: notes(b, ops),
       act: ops[0].id, oid: ops.length, sid: loops.length, layers: LAYERS.map((name, i) => ({ id: i + 1, name })),
     },

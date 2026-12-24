@@ -19,6 +19,29 @@ pub fn feature_ids(d: &ProjectData, sel: &Selection) -> Selection {
         .collect()
 }
 
+/// The manual tabs the Parts hold for the last operation, on the shapes `sel` reaches, for the new operation `op` that starts with its
+/// settings: by the Part's place in the list. None when that operation has no manual tabs.
+pub(crate) fn tabs_for_new(
+    d: &ProjectData,
+    sel: &Selection,
+    op: OperationId,
+) -> Vec<(usize, Vec<PartTabPt>)> {
+    let last = d.ops.iter().rev().find(|o| o.id != op);
+    let Some(last) = last.filter(|o| o.p.tab_pts.is_some()) else {
+        return vec![];
+    };
+    let features = feature_ids(d, sel);
+    let of = |p: &PartDef| -> Vec<PartTabPt> {
+        let mine = p.tabs.iter();
+        mine.filter(|t| t.op == last.id && features.contains(&t.s))
+            .map(|t| PartTabPt { op, ..*t })
+            .collect()
+    };
+    (d.parts.iter().map(of).enumerate())
+        .filter(|(_, tabs)| !tabs.is_empty())
+        .collect()
+}
+
 /// How many placements a feature has: the instances of its Part, nested ones once per place (`None` when `shape` is not a Part shape).
 pub fn feature_instances(d: &ProjectData, shape: ObjectId) -> Option<usize> {
     let p = part_of_shape(d, shape)?;

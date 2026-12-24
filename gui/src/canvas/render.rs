@@ -461,7 +461,7 @@ pub(super) fn paint(
             }
         }
         if app.canvas.mode == Mode::Select
-            && sel_info.handles_apply
+            && sel_info.turns
             && policy.move_shapes
             && app.canvas.rotate_mode
         {
@@ -502,7 +502,10 @@ pub(super) fn paint(
             painter.circle_stroke(pv, 5.0, acc);
             painter.line_segment([pv - Vec2::new(8.0, 0.0), pv + Vec2::new(8.0, 0.0)], acc);
             painter.line_segment([pv - Vec2::new(0.0, 8.0), pv + Vec2::new(0.0, 8.0)], acc);
-        } else if app.canvas.mode == Mode::Select && sel_info.handles_apply && policy.move_shapes {
+        } else if app.canvas.mode == Mode::Select
+            && sel_info.handles(app.canvas.rotate_mode)
+            && policy.move_shapes
+        {
             for h in 0..8 {
                 let hr = Rect::from_center_size(handle_screen(&view, b, h), Vec2::splat(9.0));
                 painter.rect_filled(hr, 2.0, th.view());

@@ -1,6 +1,6 @@
 //! History labels for typed batches. `changes::label` names a step by comparing the project before and after it; a typed step
 //! has only the state after it and its inverse. Rather than rebuilding the whole earlier project, this compares two small
-//! projections: the shapes the step touched, with every shape of the same text or user group (`selection::unit_of` names a
+//! projections: the shapes the step touched, with every shape of the same text or linked feature (`selection::unit_of` names a
 //! shape by its unit), and full copies of the small collections. Shapes the step did not touch are equal on both sides, so
 //! leaving them out of both changes nothing `changes::label` reports.
 

@@ -7,7 +7,7 @@ use super::Probe;
 use crate::ids::ObjectId;
 use crate::model::{LoopData, ProjectData, ShapeGroup};
 use crate::selection::Selection;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Takes out the groups of imported drawings.
 pub(crate) fn import_groups(d: &mut ProjectData) {
@@ -23,10 +23,11 @@ fn ungroup_imports(groups: &mut Vec<ShapeGroup>, loops: &mut [LoopData]) {
         *locked.entry(g.id).or_default() |= g.locked;
     }
     groups.retain(|g| g.text.is_some());
+    let texts: HashSet<i64> = groups.iter().map(|g| g.id).collect();
     for l in loops {
         if let Some((id, lock)) = l.grp.and_then(|g| locked.get_key_value(&g)) {
             l.lock |= lock;
-            if !groups.iter().any(|g| g.id == *id) {
+            if !texts.contains(id) {
                 l.grp = None;
             }
         }
@@ -58,7 +59,8 @@ pub(crate) fn marked(d: &ProjectData, probe: &Probe) -> Vec<(Option<ObjectId>, S
 /// Makes the groups `all`, of [`marked`]. Returns how many could not be made and are loose shapes.
 pub(crate) fn groups(d: &mut ProjectData, mut all: Vec<(Option<ObjectId>, Selection)>) -> usize {
     // a Part that is placed nowhere is gone by now
-    all.retain(|(part, _)| part.is_none_or(|id| d.parts.iter().any(|p| p.id == id)));
+    let there: HashSet<ObjectId> = d.parts.iter().map(|p| p.id).collect();
+    all.retain(|(part, _)| part.is_none_or(|id| there.contains(&id)));
     match all.is_empty() {
         true => 0,
         false => crate::commands::groups::group_opened(d, &all),

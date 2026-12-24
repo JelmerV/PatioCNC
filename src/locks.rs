@@ -127,3 +127,62 @@ pub fn kept_from_delete(d: &ProjectData, sel: &Selection) -> (Selection, usize) 
     }
     (kept, count)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{parts, shapes};
+
+    /// `n` groups of one shape, each placed once, the last one locked and, with `nested`, holding another; and their shapes.
+    fn groups(n: usize, nested: bool) -> (ProjectData, Selection) {
+        let mut d = shapes::blank_project().data;
+        d.loops = (0..n)
+            .map(|i| {
+                let x = 20.0 * i as f64;
+                shapes::new_rect([x, 0.0], [x + 10.0, 10.0], 0.0, None)
+            })
+            .collect();
+        crate::ids::normalize(&mut d);
+        let all: Selection = d.loops.iter().map(|l| l.id).collect();
+        for id in &all {
+            parts::make_part(&mut d, &Selection::from([*id]), "").expect("a group");
+        }
+        if nested {
+            let inner = d.instances.remove(0);
+            let last = d.parts.last_mut().expect("a group");
+            last.children.push(inner);
+        }
+        d.instances.last_mut().expect("a group").lock = true;
+        (d, all)
+    }
+
+    #[test]
+    fn many_groups_with_a_locked_one_are_gone_through_once() {
+        for nested in [false, true] {
+            let n = 300;
+            let (d, all) = groups(n, nested);
+            let held: Selection = (all.iter().copied().filter(|id| by_id(&d, *id))).collect();
+            assert_eq!(held.len(), 1 + usize::from(nested));
+            // the answer is no only after every shape was asked
+            let free: Selection = all.difference(&held).copied().collect();
+            nesting::REACHED.set(0);
+            assert!(!selection(&d, &free));
+            let work = nesting::REACHED.get();
+            assert!(work <= 4 * n, "nested {nested}: {work} for {n} groups");
+            assert!(selection(&d, &all));
+        }
+    }
+
+    #[test]
+    fn a_group_with_a_free_placement_is_not_held() {
+        let (mut d, all) = groups(3, true);
+        let id = *all.iter().next().expect("the nested shape");
+        assert!(by_id(&d, id) && selection(&d, &Selection::from([id])));
+        // the nested one placed on its own as well
+        let part = parts::part_of_shape(&d, id).expect("its group").id;
+        let mut free = d.instances[0].clone();
+        (free.id, free.part, free.lock) = (crate::ids::fresh(&mut d), part, false);
+        d.instances.push(free);
+        assert!(!by_id(&d, id) && !selection(&d, &Selection::from([id])));
+    }
+}

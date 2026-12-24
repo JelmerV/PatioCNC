@@ -79,7 +79,8 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     }
     check_operation_ids(&f.data)?;
     // the shapes only PutiaCNC files have, translated once here (`compat`, each rule a row in docs/legacy.md)
-    let probe = compat::Probe::read(json);
+    let unreadable = |e: compat::Unreadable| e.to_string();
+    let probe = compat::Probe::read(json).map_err(unreadable)?;
     let putia = from == Source::Putia;
     let mut groups = vec![];
     if putia {
@@ -89,12 +90,12 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
                 &[("what", &i18n::tr_dyn(what))],
             ));
         }
-        compat::air_cut_onto_operations(&mut f.data, &probe);
+        compat::air_cut_onto_operations(&mut f.data, &probe).map_err(unreadable)?;
         compat::machine_for_job_dialect(&mut f.data, &probe);
         compat::import_groups(&mut f.data);
         ids::normalize(&mut f.data);
         groups = compat::marked(&f.data, &probe);
-    } else if let Some(key) = compat::foreign(&probe) {
+    } else if let Some(key) = compat::foreign(&probe).map_err(unreadable)? {
         return Err(i18n::tr_f(
             "This project has a setting that PatioCNC project format {v} does not have ({key}), so it could be cut in another way than it says. The file is damaged or was changed by another program.",
             &[("v", &CURRENT_VERSION), ("key", &key)],
@@ -108,7 +109,7 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     crate::nesting::check(&f.data).map_err(|e| e.to_string())?;
     shapes::linked::refresh(&mut f.data);
     if putia {
-        let old_tabs = probe.old_tab_ops();
+        let old_tabs = probe.old_tab_ops().map_err(unreadable)?;
         compat::even_tabs_for_lost_anchors(&mut f.data, &old_tabs);
         if !old_tabs.is_empty() {
             notes.push(Note::OldTabs(

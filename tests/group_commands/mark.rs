@@ -25,7 +25,7 @@ fn the_mark_stays_with_the_group() {
     let mut doc = document(grid(OpKind::Online));
     let a = one(&done(groups::group(&mut doc, &ids(&[1, 2]))));
     assert!(part(doc.data(), a).whole);
-    let made = commands::parts::make_part(&mut doc, &ids(&[3, 4]), "Bracket").unwrap();
+    let made = commands::parts::make_part(&mut doc, &ids(&[3, 4])).unwrap();
     let bracket = made.value.unwrap();
     assert!(!part(doc.data(), bracket).whole, "a Part is no group");
     doc.undo(Scope::All).unwrap();
@@ -122,7 +122,7 @@ fn the_mark_changes_no_program() {
 fn a_click_takes_a_marked_group_whole() {
     let mut doc = document(grid(OpKind::Online));
     let a = one(&done(groups::group(&mut doc, &ids(&[1, 2]))));
-    let made = commands::parts::make_part(&mut doc, &ids(&[3, 4]), "Bracket").unwrap();
+    let made = commands::parts::make_part(&mut doc, &ids(&[3, 4])).unwrap();
     let bracket = made.value.unwrap();
     // what Operations takes at the lower left corner of a shape of the grid
     let click = |doc: &Document, shape: u64| -> (Hit, Option<ObjectId>) {

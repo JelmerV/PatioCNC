@@ -1,7 +1,7 @@
 //! The machine manager's Tool rack tab: one row per slot of the machine's tool changer, with the tool in it (picked from the
-//! tool library, shown by its shape, name and diameter, never by its id), the slot number (`T#`) and an optional length offset register
-//! (`H#`). Rows can be added, removed and sorted by slot; a slot two rows share, a tool in two rows, slot 0 or a tool the library does not
-//! have are shown at the row (`toolnum::rack_problems`, the rule `toolnum::resolve` refuses a program by). The rack is written to the list
+//! tool library, shown by its shape, name and diameter, never by its id), the slot number (`T#`), an optional length offset register
+//! (`H#`) and a note of the person's own. A row can also be an empty slot, which keeps its number and note. Rows can be added, removed
+//! and sorted by slot; a slot two rows share, a tool in two rows, slot 0 or a tool the library does not have are shown at the row (`toolnum::rack_problems`, the rule `toolnum::resolve` refuses a program by). The rack is written to the list
 //! machine and, through `machine_edited` → `machines::apply_to_project`, to the project's copy.
 use crate::app::{Document, Libraries};
 use crate::widgets::Tip;
@@ -10,8 +10,12 @@ use patiocnc_core::i18n::tr;
 use patiocnc_core::model::ToolSlot;
 use patiocnc_core::toolnum;
 
-/// How a rack row names its tool: the tool's line in the picker (name and size), or that it is not in the library.
+/// How a rack row names its tool: the tool's line in the picker (name and size), that the slot is empty, or that the tool is not in the
+/// library.
 fn tool_text(tools: &[patiocnc_core::model::Tool], id: &str) -> String {
+    if id.is_empty() {
+        return tr("Empty slot").into();
+    }
     match tools.iter().find(|t| t.id == id) {
         Some(t) => {
             let (name, dia) = (
@@ -61,13 +65,21 @@ pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &
     let mut remove: Option<usize> = None;
     let mut pick: Option<(usize, String)> = None;
     let err = crate::msg::colour(crate::app::Level::Error, ui.visuals().dark_mode);
-    let tw = (ui.available_width() - 56.0 - 56.0 - 30.0 - 40.0 - 4.0 * 8.0).clamp(160.0, 300.0);
+    // the tool and the note share what the numbers, their headings and the icons leave
+    let numbers_w = [tr("Slot (T)"), tr("Offset (H)")]
+        .iter()
+        .map(|h| crate::panels::tw(ui, h).max(62.0))
+        .sum::<f32>();
+    let room = ui.available_width() - numbers_w - 16.0 - 28.0 - 5.0 * 8.0;
+    let tw = (room * 0.58).clamp(160.0, 300.0);
+    let nw = (room - tw - 12.0).clamp(100.0, 300.0);
     if !m.tool_table.is_empty() {
-        egui::Grid::new("rack_rows").num_columns(5).spacing([8.0, 6.0]).show(ui, |ui| {
+        egui::Grid::new("rack_rows").num_columns(6).min_col_width(16.0).spacing([8.0, 6.0]).show(ui, |ui| {
             ui.weak(tr("Slot (T)"));
             ui.weak(tr("Offset (H)"));
             ui.label("");
             ui.weak(tr("Tool"));
+            ui.weak(tr("Note"));
             ui.label("");
             ui.end_row();
             for (i, s) in m.tool_table.iter_mut().enumerate() {
@@ -83,13 +95,22 @@ pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &
                 if let Some(t) = tools.iter().find(|t| t.id == s.tool_id) {
                     crate::icons::paint_cutter(ui.painter(), ic, &t.shape, t.angle, if t.shape == "pen" { t.dia } else { t.tip / (t.dia / 2.0).max(1e-6) }, (t.arc / (t.dia / 2.0).max(1e-6), t.concave), ui.visuals().text_color());
                 }
-                let (r, got) = crate::toolpick::picker(ui, ("rack_tool", i), tw, tool_text(&tools, &s.tool_id), Some(s.tool_id.as_str()), &[], &used, &tools, |_| true);
-                let _ = r.tip(tr("The tool in this slot, from the tool library"));
+                // a long name is shortened to the column, so the note keeps its room; the full name is in the help
+                let full = tool_text(&tools, &s.tool_id);
+                let short = crate::widgets::combo_elide(ui, &full, tw);
+                let cut = short != full;
+                let none = (tr("Empty slot"), tr("No tool in this slot: the row keeps its number and its note"));
+                let (r, got, emptied) = crate::toolpick::picker_with(ui, ("rack_tool", i), tw, short, Some(s.tool_id.as_str()), &[], &used, &tools, |_| true, Some(none));
+                if emptied { pick = Some((i, String::new())); }
+                let r = r.tip(tr("The tool in this slot, from the tool library"));
+                if cut { crate::fields::full_text(ui, r, &full); }
                 match got {
                     Some(crate::toolpick::Picked::Tool(id)) => pick = Some((i, id)),
                     Some(crate::toolpick::Picked::Manage) => manage = true,
                     None => {}
                 }
+                let note = egui::TextEdit::singleline(&mut s.note).id_salt(("rack_note", i)).desired_width(nw).min_size(egui::vec2(nw, 0.0));
+                if crate::theme::components::field(ui, note).tip(tr("Your own note about this slot, such as its collet. It is saved with the machine and is not in the program.")).changed() { changed = true; }
                 if crate::icons::small_icon_button(ui, crate::icons::Icon::Trash, true, tr("Remove this slot")).clicked() { remove = Some(i); }
                 ui.end_row();
                 if !problems[i].is_empty() {
@@ -135,6 +156,7 @@ pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &
                 tool_id: tool,
                 number: toolnum::free_slot(&m.tool_table),
                 length_offset: None,
+                note: String::new(),
             });
             changed = true;
         }
@@ -158,4 +180,97 @@ pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &
         libs.mach_msg.clear();
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::App;
+    use crate::machmgr::MachTab;
+    use eframe::egui::{self, pos2, Event, Pos2, Rect};
+
+    fn spots(s: &egui::Shape, out: &mut Vec<(Pos2, String)>) {
+        match s {
+            egui::Shape::Text(t) => out.push((
+                t.pos + t.galley.rect.center().to_vec2(),
+                t.galley.text().to_string(),
+            )),
+            egui::Shape::Vec(v) => v.iter().for_each(|x| spots(x, out)),
+            _ => {}
+        }
+    }
+
+    /// One frame with these events; where each text was drawn.
+    fn frame(
+        a: &mut App,
+        ctx: &egui::Context,
+        t: &mut f64,
+        events: Vec<Event>,
+    ) -> Vec<(Pos2, String)> {
+        *t += 0.1;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_max(Pos2::ZERO, pos2(1600.0, 1000.0))),
+            time: Some(*t),
+            events,
+            ..Default::default()
+        };
+        let mut at = vec![];
+        for c in &crate::headless::run_ui(ctx, input, |ui| a.ui_frame(ui)).shapes {
+            spots(&c.shape, &mut at);
+        }
+        at
+    }
+
+    fn click(a: &mut App, ctx: &egui::Context, t: &mut f64, p: Pos2) {
+        let button = |pressed| Event::PointerButton {
+            pos: p,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(a, ctx, t, vec![Event::PointerMoved(p)]);
+        frame(a, ctx, t, vec![button(true)]);
+        frame(a, ctx, t, vec![button(false)]);
+        frame(a, ctx, t, vec![]);
+    }
+
+    #[test]
+    fn a_note_is_typed_and_a_slot_is_emptied_in_the_tab() {
+        let mut a = App::new(None);
+        crate::audit::tx35_project(&mut a);
+        a.ui.show_left = false;
+        a.ui.show_right = false;
+        a.libs.mach_sel = "tx35".into();
+        a.ui.win.machines = true;
+        a.libs.mach_tab = MachTab::Rack;
+        let (ctx, mut t) = (egui::Context::default(), 0.0);
+        let mut at = vec![];
+        for _ in 0..8 {
+            at = frame(&mut a, &ctx, &mut t, vec![]);
+        }
+        let find = |at: &[(Pos2, String)], s: &str| {
+            at.iter()
+                .find(|(_, x)| x.starts_with(s))
+                .unwrap_or_else(|| panic!("{s:?} is not drawn"))
+                .0
+        };
+        // the field under the "Note" heading, on the row of the first tool
+        let tool = find(&at, "6 mm flat");
+        let note = pos2(find(&at, "Note").x, tool.y);
+        click(&mut a, &ctx, &mut t, note);
+        frame(&mut a, &ctx, &mut t, vec![Event::Text("ER32 6 mm".into())]);
+        // "Empty slot" in the row's tool picker
+        click(&mut a, &ctx, &mut t, tool);
+        // (the panel takes its size and place in its first frames)
+        for _ in 0..4 {
+            at = frame(&mut a, &ctx, &mut t, vec![]);
+        }
+        click(&mut a, &ctx, &mut t, find(&at, "Empty slot"));
+        let row = a.libs.machines.get("tx35").unwrap().tool_table[0].clone();
+        assert_eq!(
+            (row.tool_id.as_str(), row.number, row.note.as_str()),
+            ("", 11, "ER32 6 mm")
+        );
+        let copy = a.doc.data().machine.as_ref().unwrap();
+        assert_eq!(copy.tool_table[0], row, "the project's copy follows");
+    }
 }

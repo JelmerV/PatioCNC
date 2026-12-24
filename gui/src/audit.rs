@@ -554,11 +554,13 @@ pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
                 tool_id: t.clone(),
                 number: 11,
                 length_offset: Some(21),
+                note: "a note that is longer than its field is wide".into(),
             });
             m.tool_table.push(patiocnc_core::model::ToolSlot {
                 tool_id: t,
                 number: 0,
                 length_offset: None,
+                note: String::new(),
             });
             a.ui.win.machines = true;
             a.libs.mach_tab = MachTab::Rack;

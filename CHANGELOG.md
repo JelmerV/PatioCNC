@@ -5,6 +5,8 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ## Unreleased
 
+- **Notes in the tool rack:** each slot of a machine's tool changer has a *Note*, for example for its collet. A slot can also be
+  empty: choose *Empty slot* as its tool. Notes are saved with the machine and are never written into the program.
 - **Click a toolpath to select its operation** in the Operations step, as a click on its row in the list does.
 - **Windows can be moved by their header again**, such as *Offset* and *Tile Fill*.
 - **Zooming in stops at the stock.** The view no longer goes through the material into a black screen, also when you orbit close to it.

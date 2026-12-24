@@ -159,7 +159,9 @@ fn map_bytes<K, V>(map: &BTreeMap<K, V>) -> usize {
 fn machine_bytes(machine: &Machine) -> usize {
     strings(&[&machine.id, &machine.name, &machine.notes, &machine.rigid])
         + optional_strings(&[&machine.post])
-        + items_bytes(&machine.tool_table, |slot| slot.tool_id.capacity())
+        + items_bytes(&machine.tool_table, |slot| {
+            strings(&[&slot.tool_id, &slot.note])
+        })
         + map_bytes(&machine.post_props)
         + machine
             .post_props

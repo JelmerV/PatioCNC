@@ -17,8 +17,6 @@ use crate::canvas::snap::resolve_translation;
 use eframe::egui;
 use patiocnc_core::commands::modify::TurnStart;
 use patiocnc_core::i18n::tr;
-use patiocnc_core::ids::ObjectId;
-use patiocnc_core::shapes;
 
 pub(super) const HOOKS: Hooks = Hooks {
     event,

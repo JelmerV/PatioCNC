@@ -42,6 +42,7 @@ pub mod inspect;
 pub mod joints;
 pub mod legacy;
 pub mod linetext;
+pub mod locks;
 pub mod machines;
 pub mod model;
 pub mod modes;
@@ -125,7 +126,6 @@ pub mod opstate;
 
 pub mod changes;
 
-pub mod locks;
 pub mod multiop;
 
 pub mod why;

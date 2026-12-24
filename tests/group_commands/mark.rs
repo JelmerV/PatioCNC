@@ -30,7 +30,7 @@ fn the_mark_stays_with_the_group() {
     assert!(!part(doc.data(), bracket).whole, "a Part is no group");
     doc.undo(Scope::All).unwrap();
     doc.undo(Scope::All).unwrap();
-    assert_eq!(marks(doc.data()), []);
+    assert!(marks(doc.data()).is_empty());
     doc.redo(Scope::All).unwrap();
     doc.redo(Scope::All).unwrap();
     assert_eq!(marks(doc.data()), [true, false]);

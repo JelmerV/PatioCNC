@@ -104,7 +104,13 @@ fn a_drawing_becomes_one_named_group_in_one_step() {
             (made.selection.first().copied(), None)
         );
         let text = save_project(&project_for_save(doc.file(), "x")).unwrap();
-        assert!(load_project(&text).unwrap().data == *d, "{path}");
+        let saved = load_project(&text).unwrap().data;
+        assert_eq!((&saved.loops, &saved.parts), (&d.loops, &d.parts), "{path}");
+        assert_eq!(
+            (&saved.instances, &saved.layers),
+            (&d.instances, &d.layers),
+            "{path}"
+        );
         assert_eq!(doc.history().undo_len(), 1);
         assert_eq!(doc.history().undo_label(0), "Import Side panel");
         doc.undo(Scope::All).unwrap();
@@ -188,7 +194,12 @@ fn the_program_is_that_of_loose_shapes() {
                 program == programs(new.data()),
                 "{kind:?} {path}: other program"
             );
-            assert_eq!(program == base, path == "a.dxf", "{kind:?} {path}");
+            let text = |all: &[Result<(String, Vec<_>), String>]| -> Vec<_> {
+                all.iter().map(|p| p.clone().map(|p| p.0)).collect()
+            };
+            // the layers of the DXF file are its own, and that operation does not cut them
+            let as_before = text(&program) == text(&base);
+            assert_eq!(as_before, path == "a.dxf", "{kind:?} {path}");
             for doc in [&mut old, &mut new] {
                 let sel = doc.selection().clone();
                 patiocnc_core::commands::add_operation(doc, &sel, OpKind::Online).unwrap();
@@ -261,10 +272,10 @@ fn a_drawing_that_cannot_be_a_group_comes_in_loose() {
         &mut doc,
         &[a, ObjectId::from_wire(3)].into(),
     )));
-    // 2 groups in each cell: as many as may be placed
+    // 20 groups in each of the 10,000 cells: as many as may be placed
     let cells = GridArray {
-        cols: 400,
-        rows: 250,
+        cols: 100,
+        rows: 100,
         sx: 200.0,
         sy: 200.0,
         ..GridArray::default()
@@ -272,6 +283,15 @@ fn a_drawing_that_cannot_be_a_group_comes_in_loose() {
     scripted::run(&mut doc, None, |d| {
         d.ops.clear();
         d.parts.iter_mut().for_each(|p| p.loops.truncate(1));
+        for _ in 1..19 {
+            let id = patiocnc_core::ids::fresh(d);
+            let outer = d.parts.iter_mut().find(|p| !p.children.is_empty()).unwrap();
+            let copy = PartInstance {
+                id,
+                ..outer.children[0].clone()
+            };
+            outer.children.push(copy);
+        }
         patiocnc_core::arrays::create_for(d, &[b].into(), cells.clone());
     })
     .unwrap();

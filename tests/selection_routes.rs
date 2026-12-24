@@ -3,7 +3,7 @@
 //! `every_command_that_takes_a_selection_is_listed` until it is put in the list here, with what it does about groups.
 use patiocnc_core::commands::{self, arrays, curves, fit_joints, groups, modify, regen};
 use patiocnc_core::document::Document;
-use patiocnc_core::ids::{LayerId, ObjectId};
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::*;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::tools::{ToolContext, Unavailable, REGISTRY};
@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 enum Does {
     /// Changes everything selected, or nothing: run below.
     All(fn(&mut Document, &Selection)),
-    /// Works on whole placed groups and on shapes of them as on loose shapes: tested where the note says.
+    /// Works on shapes of a group as on loose shapes, and on whole placed groups or not at all: tested where the note says.
     Links(&'static str),
     /// Takes no mixed selection, for the reason given.
     Other(&'static str),
@@ -200,11 +200,7 @@ const COMMANDS: &[(&str, Does)] = &[
     ("parts::set_skip", Other("the same: a loose shape is not cut by taking it out of its operations")),
     ("project::apply_preset", Links("whole_groups::a_preset_applies_to_a_group")),
     ("project::add_inlay", Links("whole_groups::an_inlay_on_a_group_has_its_pocket_and_plug_on_every_shape")),
-    ("project::move_to_layer", All(|d, s| {
-        let layer = d.data().layers.last().map_or(LayerId::FIRST, |l| l.id);
-        let ids: Vec<ObjectId> = s.iter().copied().collect();
-        commands::project::move_to_layer(d, &ids, layer).unwrap();
-    })),
+    ("project::move_to_layer", Links("whole_groups::a_move_to_a_layer_takes_the_shapes_of_a_group_along_or_nothing")),
     ("regen::selected_box", Other("reads: a box is selected only when nothing else is")),
     (
         "regen::build_relief",

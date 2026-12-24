@@ -323,7 +323,10 @@ fn what_is_done_with_a_layer_reaches_every_shape_on_it() {
     let undone = |doc: &mut Document| {
         assert_eq!(doc.history().undo_len(), steps + 1);
         doc.undo(Scope::All).unwrap();
-        assert!(same(doc.data(), &start));
+        // the counter for operation ids does not go back
+        let mut back = doc.data().clone();
+        back.oid = start.oid;
+        assert!(same(&back, &start));
         doc.redo(Scope::All).unwrap();
     };
     let made = commands::add_operation(&mut doc, &sel, OpKind::Outside).unwrap();

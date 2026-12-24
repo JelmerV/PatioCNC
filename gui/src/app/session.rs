@@ -322,7 +322,7 @@ impl App {
                 None => Cow::Borrowed(doc.file()),
                 // the whole project with the Part as edited so far, worked out on a copy: the editor stays as it is
                 Some(e) => {
-                    let mut file = e.main.file().clone();
+                    let mut file = e.project().file().clone();
                     if let Cow::Owned(done) = e.whole_job(doc) {
                         file.data = done;
                     }
@@ -330,7 +330,7 @@ impl App {
                 }
             },
             doc.path(),
-            doc.dirty() || edit.is_some_and(|e| e.main.dirty()),
+            doc.dirty() || edit.is_some_and(|e| e.waiting_dirty()),
             self.ui.prefs.autosave_enabled.unwrap_or(true),
             self.ui.prefs.autosave_seconds.unwrap_or(30),
             busy,

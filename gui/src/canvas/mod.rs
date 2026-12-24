@@ -13,6 +13,7 @@ mod hint;
 mod nodes;
 mod palette;
 mod rulers;
+mod shapes_mesh;
 mod snap;
 #[cfg(test)]
 mod snap_curve_tests;

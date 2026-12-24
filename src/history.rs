@@ -85,6 +85,7 @@ fn parts(d: &ProjectData) -> (Drawing<'_>, Rest<'_>) {
         oid: _,
         hidden_ops: _,
         sid: _,
+        outside: _,
     } = d;
     (
         (
@@ -141,6 +142,7 @@ pub fn part_fingerprints(d: &ProjectData) -> (u64, u64) {
         oid: _,
         hidden_ops: _,
         sid: _,
+        outside: _,
     } = d;
     let mut a = Fp::default();
     a.value(loops);

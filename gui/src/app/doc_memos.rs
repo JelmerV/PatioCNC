@@ -14,7 +14,9 @@ pub struct SelInfo {
     pub bbox: Option<[f64; 4]>,
     /// The selection can be resized: the resize handles apply.
     pub handles_apply: bool,
-    /// The selection can be turned: the rotate handles apply, also to placed Parts.
+    /// Why the groups in the selection keep their size (`why::groups::resize`), which cannot be resized then.
+    pub keeps_size: Option<&'static str>,
+    /// The selection can be turned: the rotate handles apply, also to groups.
     pub turns: bool,
     pub locked: bool,
     /// Why the selection cannot be moved, turned or resized as a whole (`why::movable`).
@@ -164,7 +166,6 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
         return SelInfo::default();
     }
     let picked: Vec<&LoopData> = data.loops.iter().filter(|l| sel.contains(&l.id)).collect();
-    // a placed Part instance moves and turns as a whole, but is not resized (its Part is edited in the Part editor)
     let insts: Vec<&patiocnc_core::model::PartInstance> = data
         .instances
         .iter()
@@ -182,7 +183,10 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
     let locked = patiocnc_core::document::sel_locked_in(data, sel);
     let sized = picked.iter().any(|l| !shapes::is_point(l));
     let fixed = patiocnc_core::why::movable(data, sel);
-    let handles_apply = fixed.is_none() && insts.is_empty() && sized;
+    let keeps_size = (!insts.is_empty())
+        .then(|| patiocnc_core::why::groups::resize(data, sel))
+        .flatten();
+    let handles_apply = fixed.is_none() && keeps_size.is_none() && (sized || !insts.is_empty());
     let turns = fixed.is_none() && (sized || !insts.is_empty());
     let hidden: Vec<ObjectId> = picked
         .iter()
@@ -215,6 +219,7 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
     SelInfo {
         bbox,
         handles_apply,
+        keeps_size,
         turns,
         locked,
         fixed,

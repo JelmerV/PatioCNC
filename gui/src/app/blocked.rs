@@ -22,12 +22,12 @@ pub fn tells(id: ActionId) -> bool {
     action(id).group == Group::Modify
         || matches!(
             id,
-            A::Group
+            A::Duplicate
+                | A::DuplicateLinked
+                | A::Group
                 | A::Ungroup
-                | A::MakePart
-                | A::EditPart
-                | A::MakeUnique
-                | A::BreakShapes
+                | A::Unlink
+                | A::EditGroup
                 | A::SkipCut
         )
 }

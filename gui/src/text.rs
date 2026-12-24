@@ -711,39 +711,6 @@ impl App {
         self.doc.text_siblings(id)
     }
 
-    /// Edit > Group: the selected shapes and groups become one group. They keep their layers.
-    pub fn group_selection(&mut self) {
-        let sel = self.doc.selection().clone();
-        let r = patiocnc_core::commands::groups::group(&mut self.doc, &sel);
-        self.group_command(r);
-    }
-
-    /// Edit > Ungroup: the selected groups fall apart; what was in them is selected.
-    pub fn ungroup_selection(&mut self) {
-        let sel = self.doc.selection().clone();
-        let r = patiocnc_core::commands::groups::ungroup(&mut self.doc, &sel);
-        self.group_command(r);
-    }
-
-    /// The reactions to a group command: what the user has to know about it, or why it did nothing.
-    fn group_command(&mut self, r: patiocnc_core::commands::groups::Answer) {
-        use crate::app::Level;
-        use patiocnc_core::commands::groups::Refused;
-        match r {
-            Ok(o) => {
-                if let Some(done) = self.command(Ok(o)) {
-                    if !done.notices.is_empty() {
-                        self.say(Level::Info, done.notices.join(" "));
-                    }
-                }
-            }
-            Err(Refused::Why(why)) => self.blocked(&why),
-            Err(Refused::Edit(e)) => {
-                self.command::<()>(Err(e));
-            }
-        }
-    }
-
     pub fn expand_text_selection(&mut self) {
         let seed: Vec<ObjectId> = self.doc.selection().iter().copied().collect();
         let all = self.doc.unit_of(&seed);

@@ -425,7 +425,8 @@ fn editing_a_group_keeps_the_groups_in_it() {
     let mut s = parts::edit_session(&d, id(2)).unwrap();
     assert_eq!(s.loops.len(), 1);
     let ghosts = parts::session_ghosts(&d, id(2), &s);
-    assert_eq!(ghosts.len(), 1 + 3, "the nested groups are shown around it");
+    assert_eq!(ghosts.len(), 1, "only the rest of the drawing is around it");
+    assert_eq!(s.instances.len(), d.parts[0].children.len());
     s.loops.clear();
     let children = d.parts[0].children.clone();
     assert!(parts::commit_session(&mut d, id(2), &s));

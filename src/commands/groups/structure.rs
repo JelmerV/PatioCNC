@@ -272,7 +272,7 @@ fn opened(
         .filter(|i| i.part == part)
         .count();
     let mut from = part;
-    if slots > 1 {
+    if slots > 1 || before.outside.contains(&part) {
         // the copies keep the shapes, and these are new ones
         let (of, new) = copy_definitions(&mut own, &[part].into());
         from = of.get(&part).copied().unwrap_or(part);

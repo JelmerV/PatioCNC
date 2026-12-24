@@ -712,8 +712,9 @@ pub fn shape_local(inst: &PartInstance, l: &LoopData) -> LoopData {
 }
 
 /// In-place Part editing: the project the editor works on while instance `inst` is opened. Its shapes are the Part's, placed as
-/// the instance places them and keeping their ids, its groups the Part's, and its manual tabs the Part's tabs on them; the rest of
-/// the drawing, the other Parts, the groups nested in this one and the arrays are left out, while the operations, tools, stock and layers stay. Every tool works on
+/// the instance places them and keeping their ids, its groups the Part's, and its manual tabs the Part's tabs on them. The groups in
+/// it are placed groups there, with their definitions and in their cutting order. The rest of
+/// the drawing, the other Parts and the arrays are left out, while the operations, tools, stock and layers stay. Every tool works on
 /// it as on a drawing of its own; [`commit_session`] writes it back into the Part.
 pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
     let i = instance(d, inst)?.clone();
@@ -743,16 +744,14 @@ pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
             }
         }
     }
-    s.parts.clear();
-    s.instances.clear();
     s.arrays.clear();
     s.cut_order.clear();
+    session::place_children(&mut s, d, &i, &p);
     Some(s)
 }
 
 /// Writes the edited project `sub` (from [`edit_session`] for instance `inst`) back: the Part's shapes, groups and tabs, in its own
-/// coordinates, then the operations and layers (the project's own manual tabs kept). The groups
-/// nested in the Part stay as they are, those made in the editor join them, and the copies of a live array made there become shapes and
+/// coordinates, the groups in it and their definitions, then the operations and layers (the project's own manual tabs kept). The copies of a live array made there become shapes and
 /// groups of the Part. What else the editor changed of the project is changed, but for the stock (`commands::parts::commit_session`). A Part left with no shape and no nested group goes with its instances. False when the instance is gone.
 pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) -> bool {
     let Some(i) = instance(d, inst).cloned() else {
@@ -769,8 +768,8 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
         session::without_arrays(sub.to_mut());
     }
     let sub = sub.as_ref();
-    // a group made there takes its shapes out of the order of the Part
-    let before = (!sub.instances.is_empty()).then(|| d.clone());
+    // groups made, changed or taken apart there give the shapes of the Part another order
+    let before = crate::cut_order::regrouped(&opened, sub).then(|| d.clone());
     session::carry_over(d, &opened, sub);
     let was: HashMap<ObjectId, (&LoopData, &LoopData)> = (opened.loops.iter())
         .zip(&d.parts[k].loops)
@@ -847,10 +846,7 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
     part.loops = loops;
     part.groups = groups;
     part.tabs = tabs;
-    // the groups made there are groups in this one
-    part.children
-        .extend(sub.instances.iter().map(|w| session::inside(&i, w)));
-    d.parts.extend(sub.parts.iter().cloned());
+    session::take_children(d, k, &i, &opened, sub);
     // the operations as the editor left them, each keeping the project's own manual tabs (on shapes outside the Part)
     let mut ops = sub.ops.clone();
     for o in ops.iter_mut() {
@@ -870,20 +866,21 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
     d.layers = sub.layers.clone();
     d.active_layer = sub.active_layer;
     d.sid = d.sid.max(sub.sid);
-    if d.parts[k].loops.is_empty() && d.parts[k].children.is_empty() {
-        let id = d.parts[k].id;
-        nesting::remove_definition(d, id);
+    // found by its id: definitions before it can be gone by now
+    let empty = |p: &PartDef| p.id == i.part && p.loops.is_empty() && p.children.is_empty();
+    if d.parts.iter().any(empty) {
+        nesting::remove_definition(d, i.part);
         crate::arrays::prune(d);
     }
     if let Some(before) = before {
-        crate::cut_order::keep_edited(&before, d, i.part, sub);
+        crate::cut_order::keep_edited(&before, d, i.part, &opened, sub);
     }
     true
 }
 
 /// What the canvas shows around an open Part while instance `inst` is edited as `sub`: the rest of the drawing (the top-level
 /// shapes of `main`) and every other placement, of this Part (live, from `sub`) and of the others. What the edited instance
-/// places itself is `sub`'s own shapes and groups, so it is left out; the groups that were nested in it are shown.
+/// places itself is `sub`'s own shapes and groups, so it is left out.
 pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> Vec<LoopData> {
     let mut now = main.clone();
     commit_session(&mut now, inst, sub);

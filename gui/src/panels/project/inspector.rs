@@ -17,6 +17,7 @@ enum BoxChange {
     Fit([f64; 4], [f64; 4]),
 }
 
+#[allow(clippy::too_many_arguments)] // the selection's box and what may be done with it
 fn box_fields(
     ui: &mut Ui,
     canvas: &mut crate::app::CanvasState,
@@ -25,6 +26,7 @@ fn box_fields(
     zero: (f64, f64),
     has_instance: bool,
     fixed: Option<&'static str>,
+    keeps_size: Option<&'static str>,
 ) -> Option<BoxChange> {
     ui.horizontal_wrapped(|ui| {
         ui.strong(tr("Position"));
@@ -37,33 +39,31 @@ fn box_fields(
     let (ow, oh) = (b[2] - b[0], b[3] - b[1]);
     let (mut w, mut h) = (ow, oh);
     let blocked = fixed.map(tr);
-    let mut rows = Section::new(("shape_box", &sel))
+    let sized = fixed.or(keeps_size).map(tr);
+    let rows = Section::new(("shape_box", &sel))
         .number("shape_x", "X", len(-100000., 100000.), &mut x)
         .off(blocked)
         .number("shape_y", "Y", len(-100000., 100000.), &mut y)
         .beside()
-        .off(blocked);
-    if !has_instance {
-        rows = rows
-            .number("shape_w", tr("Width"), len(0.01, 100000.), &mut w)
-            .off(blocked)
-            .number("shape_h", tr("Height"), len(0.01, 100000.), &mut h)
-            .beside()
-            .off(blocked)
-            .check(
-                "ratio",
-                tr("Keep proportions"),
-                &mut canvas.selection_aspect_lock,
-            )
-            .off(blocked);
-    }
+        .off(blocked)
+        .number("shape_w", tr("Width"), len(0.01, 100000.), &mut w)
+        .off(sized)
+        .number("shape_h", tr("Height"), len(0.01, 100000.), &mut h)
+        .beside()
+        .off(sized)
+        .check(
+            "ratio",
+            tr("Keep proportions"),
+            &mut canvas.selection_aspect_lock,
+        )
+        .off(sized);
     let changes = rows.show(ui);
     if fixed.is_none()
         && ["shape_x", "shape_y", "shape_w", "shape_h"]
             .iter()
             .any(|key| changes.changed(*key))
     {
-        if has_instance {
+        if has_instance && !(changes.changed("shape_w") || changes.changed("shape_h")) {
             return Some(BoxChange::Move(x + zero.0 - ax, y + zero.1 - ay));
         }
         if canvas.selection_aspect_lock {
@@ -229,8 +229,8 @@ impl App {
         let mut text_action = None;
         let mut request = None;
         let actions: Vec<_> = [
-            ActionId::EditPart,
-            ActionId::MakeUnique,
+            ActionId::EditGroup,
+            ActionId::Unlink,
             ActionId::EditFeature,
         ]
         .into_iter()
@@ -249,6 +249,7 @@ impl App {
                         data.stock.work_zero_xy(),
                         has_instance,
                         info.fixed,
+                        info.keeps_size,
                     ) {
                         Some(BoxChange::Move(dx, dy)) => instance_delta = Some((dx, dy)),
                         Some(BoxChange::Fit(old, new)) => edit.fit = Some((old, new)),
@@ -281,6 +282,18 @@ impl App {
         if let Some((dx, dy)) = instance_delta {
             let result = patiocnc_core::commands::drag_selection(&mut self.doc, &sel, dx, dy);
             self.command(result);
+        }
+        if let Some((old, new)) = edit.fit.filter(|_| has_instance) {
+            edit.fit = None;
+            let start = self.doc.edit_snapshot();
+            let r = patiocnc_core::commands::groups::resize_drag(
+                &mut self.doc,
+                &start,
+                &sel,
+                old,
+                new,
+            );
+            self.group_command(r);
         }
         if edit.fit.is_some() || edit.name.is_some() || edit.link.is_some() {
             let result = selection_bar_frame(&mut self.doc, &sel, edit);

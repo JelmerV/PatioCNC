@@ -252,7 +252,7 @@ macro_rules! project_changes {
 
         impl<'a> Staged<'a> {
             fn new(data: &'a mut ProjectData) -> Self {
-                let ProjectData { $( $inplace, )+ $( $drawing, )+ $( $rest, )+ $( $other, )+ } = data;
+                let ProjectData { $( $inplace, )+ $( $drawing, )+ $( $rest, )+ $( $other, )+ outside: _ } = data;
                 Self {
                     $( $inplace: InPlace::new($inplace), )+
                     $( $drawing: Slot::new($drawing), )+

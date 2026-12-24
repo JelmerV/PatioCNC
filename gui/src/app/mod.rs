@@ -24,6 +24,7 @@ mod edit;
 mod files;
 mod generate;
 mod import;
+mod groups;
 pub mod part_edit;
 mod picking;
 pub mod session;
@@ -158,6 +159,8 @@ pub enum Drag {
         start_bbox: [f64; 4],
         grab: [f64; 2],
         orig: Vec<(ObjectId, patiocnc_core::model::LoopData)>,
+        /// The project when the drag began, when groups are resized too.
+        groups: Option<std::sync::Arc<ProjectData>>,
     },
     /// Turning the selection about `pivot`: `a0` is the pointer's angle (radians) when the drag started.
     Rotate {

@@ -82,7 +82,7 @@ impl App {
     pub fn request(&mut self, a: Action) {
         // opening, starting anew or quitting closes the Part editor first, keeping its changes
         // edits the project refuses stay open: only the answer Discard gives them up
-        let closed = self.finish_part_edit();
+        let closed = self.close_part_editor();
         if !closed || self.doc.dirty() {
             self.ui.pending = Some(a);
         } else {
@@ -287,7 +287,7 @@ impl App {
     }
 
     pub fn save_as_dialog(&mut self) {
-        if !self.finish_part_edit() {
+        if !self.close_part_editor() {
             return;
         }
         let name = self.file_stem("project");
@@ -312,7 +312,7 @@ impl App {
     /// Save to the current path, asking for one if the project has none yet.
     pub fn save(&mut self) {
         // the file holds the whole project: an open Part editor is closed (and its changes kept) first
-        if !self.finish_part_edit() {
+        if !self.close_part_editor() {
             return;
         }
         if !save_in_place(self.doc.path()) {
@@ -333,7 +333,7 @@ impl App {
         std::sync::Arc<ProjectData>,
         Option<patiocnc_core::selection::Selection>,
     )> {
-        if !selection_only && !self.finish_part_edit() {
+        if !selection_only && !self.close_part_editor() {
             return None;
         }
         let selection = selection_only.then(|| self.doc.selection().clone());
@@ -679,7 +679,7 @@ impl App {
 
     pub fn export_gcode_dialog(&mut self) {
         // the program is the whole project's: an open Part editor is closed (and its changes kept) first, as Save does
-        if !self.finish_part_edit() {
+        if !self.close_part_editor() {
             return;
         }
         if let Some(why) = patiocnc_core::why::relief_out_of_date(self.doc.data()) {
@@ -714,7 +714,7 @@ impl App {
             return;
         }
         // the sheet is of the whole project: an open Part editor is closed (and its changes kept) first
-        if !self.finish_part_edit() {
+        if !self.close_part_editor() {
             return;
         }
         // If Design is waiting for idle time, start the toolpath now.
@@ -826,7 +826,7 @@ impl App {
 
     pub(crate) fn write_project(&mut self, path: &str) -> bool {
         // the file dialog can be answered with a Part opened since
-        if !self.finish_part_edit() {
+        if !self.close_part_editor() {
             return false;
         }
         // a value still being typed or dragged is written too: it becomes its undo step first

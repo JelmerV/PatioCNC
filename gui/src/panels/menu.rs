@@ -134,19 +134,21 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 app.menu_item(ui, id);
             }
             ui.separator();
-            for id in [A::SelectAll, A::Duplicate, A::PasteArtwork, A::Delete] {
-                app.menu_item(ui, id);
-            }
-            ui.separator();
-            for id in [A::Group, A::Ungroup] {
+            for id in [
+                A::SelectAll,
+                A::Duplicate,
+                A::DuplicateLinked,
+                A::PasteArtwork,
+                A::Delete,
+            ] {
                 app.menu_item(ui, id);
             }
             ui.separator();
             for id in [
-                A::MakePart,
-                A::EditPart,
-                A::MakeUnique,
-                A::BreakShapes,
+                A::Group,
+                A::Ungroup,
+                A::Unlink,
+                A::EditGroup,
                 A::SkipCut,
             ] {
                 app.menu_item(ui, id);

@@ -2,10 +2,10 @@
 //! shape under it, a clamp, the backdrop or the 3D model, else a selection box), the drag moves or resizes it and the release
 //! selects what the box holds. A click selects (Shift adds or removes, Ctrl or Alt cycles overlapping shapes, a selected shape
 //! swaps resize and rotate handles), a double click opens the shape in the editor it belongs to (Edit points, the Text window, the
-//! Part editor) or puts a start marker back to automatic.
+//! group editor) or puts a start marker back to automatic.
 //!
 //! What stays with the canvas: the right-click menu of the selection and the Esc steps (a drag, the rotate handles, the selection,
-//! the Part editor) are the canvas's own, for every tool (`canvas::interact`, `canvas::handle_keys`), and so is the arrow nudge.
+//! the group editor) are the canvas's own, for every tool (`canvas::interact`, `canvas::handle_keys`), and so is the arrow nudge.
 use super::{CanvasEvent, Hooks, ToolFrame};
 use crate::app::{App, Drag, Mode};
 use crate::canvas::backdrop::{backdrop_resize, bd_press};
@@ -69,6 +69,20 @@ fn press(app: &mut App, f: &ToolFrame) {
     let sel_bb = info
         .bbox
         .filter(|_| info.handles(app.canvas.rotate_mode) && policy.move_shapes);
+    // the pale handles of a group that keeps its size
+    if let (Some(ps), Some(b), Some(why), None, false, true) = (
+        f.press_at,
+        info.bbox,
+        info.keeps_size,
+        info.fixed,
+        app.canvas.rotate_mode,
+        policy.move_shapes,
+    ) {
+        if hit_handle(&view, b, ps).is_some() {
+            app.blocked(tr(why));
+            return;
+        }
+    }
     if let (Some(ps), Some(b), true) = (f.press_at, sel_bb, app.canvas.rotate_mode) {
         let pivot = app
             .canvas
@@ -105,6 +119,9 @@ fn press(app: &mut App, f: &ToolFrame) {
                     .filter(|l| app.doc.selection().contains(&l.id))
                     .map(|l| (l.id, l.clone()))
                     .collect(),
+                groups: app
+                    .selection_has_group()
+                    .then(|| app.doc.edit_snapshot()),
             };
         }
     }
@@ -115,7 +132,7 @@ fn press(app: &mut App, f: &ToolFrame) {
             Drag::Resize { .. } | Drag::Rotate { .. } | Drag::Pivot { .. }
         ),
     ) {
-        let hit = app.pick_target(w, tol).map(|h| h.id(policy.features));
+        let hit = app.pick_target(w, tol).map(|h| app.picked_id(&h));
         match hit {
             Some(h) => {
                 if !app.doc.selection().contains(&h) {
@@ -196,6 +213,7 @@ fn follow(app: &mut App, f: &ToolFrame) {
             start_bbox,
             grab,
             orig,
+            groups,
         },
         Some(cur),
     ) = (&app.canvas.drag, f.pointer)
@@ -205,8 +223,13 @@ fn follow(app: &mut App, f: &ToolFrame) {
         app.canvas.snap_hit.set(hit);
         let (sb, orig) = (*start_bbox, orig.clone());
         let sel = app.doc.selection().clone();
-        let r = patiocnc_core::commands::modify::resize_drag(&mut app.doc, &sel, &orig, sb, nb);
-        app.command(r);
+        if let Some(start) = groups.clone() {
+            let r = patiocnc_core::commands::groups::resize_drag(&mut app.doc, &start, &sel, sb, nb);
+            app.group_command(r);
+        } else {
+            let r = patiocnc_core::commands::modify::resize_drag(&mut app.doc, &sel, &orig, sb, nb);
+            app.command(r);
+        }
     }
     if let (
         Drag::Rotate {
@@ -386,13 +409,13 @@ fn double_click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
             .and_then(|w| app.pick_target(w, tol))
             .map(|h| h.id(policy.features))
         {
-            // a placed Part opens in the Part editor (Design)
+            // a group opens in the group editor (Design)
             if app.doc.data().instances.iter().any(|i| i.id == h) {
                 if policy.move_shapes {
                     app.enter_part_edit(h);
                 }
             } else if patiocnc_core::parts::part_of_shape(app.doc.data(), h).is_some() {
-                // a Part's feature in Operations: its shape is edited in the Part editor (Design)
+                // a shape of a group in Operations: it is edited in the group editor (Design)
             } else {
                 // placed text opens in the Text window; everything else in the node editor
                 let text = app
@@ -449,7 +472,7 @@ fn click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
         if let Some(i) = hit.filter(|_| policy.features).and_then(|h| h.instance) {
             app.canvas.feature_inst = Some(i);
         }
-        let hit = hit.map(|h| h.id(policy.features));
+        let hit = hit.map(|h| app.picked_id(&h));
         match hit {
             Some(h) => {
                 if shift {
@@ -545,6 +568,6 @@ fn cursor(app: &App, f: &ToolFrame) -> Option<egui::CursorIcon> {
     let w = f.hover?;
     let hit = app.pick_target(w, f.tol)?;
     let moves = f.policy.move_shapes && info.fixed.is_none();
-    (moves && app.doc.selection().contains(&hit.id(f.policy.features)))
+    (moves && app.doc.selection().contains(&app.picked_id(&hit)))
         .then_some(egui::CursorIcon::AllScroll)
 }

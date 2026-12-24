@@ -12,6 +12,20 @@ impl App {
             .map(|h| h.id(self.ui.canvas_policy().features))
     }
 
+    /// What a click on `hit` selects: a loose shape, in Design the whole group, and in Operations (without Arrange) the shape in it, but
+    /// for a group made with Group, which is one thing there too (`pick::whole_group`).
+    pub fn picked_id(&self, hit: &Hit) -> ObjectId {
+        let features = self.ui.canvas_policy().features;
+        let whole = features.then(|| pick::whole_group(self.doc.data(), hit));
+        whole.flatten().unwrap_or_else(|| hit.id(features))
+    }
+
+    /// Whether a group on the drawing is selected, alone or with others.
+    pub fn selection_has_group(&self) -> bool {
+        let sel = self.doc.selection();
+        self.doc.data().instances.iter().any(|i| sel.contains(&i.id))
+    }
+
     /// What the Select tool takes at `p`: the outline it touches (a selected one when outlines lie on each other), else the selected
     /// shape it is inside.
     pub fn pick_target(&self, p: [f64; 2], tol: f64) -> Option<Hit> {

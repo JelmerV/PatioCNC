@@ -314,13 +314,14 @@ impl App {
                     && self.sel_info().fixed.is_none()
                 {
                     rotate_field(ui, self);
-                    // Turning a shape inside a part must not hide the way out of the part.
+                    // Turning a shape inside a group must not hide the way out of the group.
                     if self.part_edit_title().is_some() {
                         ui.separator();
                         self.part_done(ui);
                     }
                 } else {
                     if let Some(title) = self.part_edit_title() {
+                        self.crumbs(ui);
                         caption(ui, &title, (ui.available_width() * 0.45).min(250.));
                         self.part_done(ui);
                     } else {
@@ -456,11 +457,31 @@ impl App {
         }
     }
 
-    /// Done for the part being edited: closes it and keeps its changes, like Esc.
+    /// The way to the opened group, *Drawing › Outer ›*: a click goes back there, as Done would.
+    fn crumbs(&mut self, ui: &mut Ui) {
+        let mut above: Vec<String> = (self.open_groups().iter()).map(|n| n.to_string()).collect();
+        above.pop();
+        above.insert(0, tr("Drawing").into());
+        let most = (ui.available_width() * 0.3 / above.len() as f32).min(110.);
+        let mut to = None;
+        for (depth, name) in above.iter().enumerate() {
+            let shown = crate::widgets::combo_elide(ui, name, most);
+            let tip = tr("Close the groups inside this one and keep their changes");
+            if ui.link(shown).on_hover_text(tip).clicked() {
+                to = Some(depth);
+            }
+            ui.weak("\u{203a}");
+        }
+        if let Some(depth) = to {
+            let _ = self.close_groups_to(depth);
+        }
+    }
+
+    /// Done for the group being edited: closes it and keeps its changes, like Esc.
     fn part_done(&mut self, ui: &mut Ui) {
         if ui
             .button(tr("Done"))
-            .on_hover_text(tr("Close the part and keep its changes (Esc)"))
+            .on_hover_text(tr("Close the group and keep its changes (Esc)"))
             .clicked()
         {
             let _ = self.finish_part_edit();
@@ -692,14 +713,13 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                     let fits = |app: &App, id| (action(id).why)(app).is_none();
                     for id in [
                         A::Duplicate,
+                        A::DuplicateLinked,
                         A::Delete,
                         A::Rename,
                         A::Group,
                         A::Ungroup,
-                        A::MakePart,
-                        A::EditPart,
-                        A::MakeUnique,
-                        A::BreakShapes,
+                        A::Unlink,
+                        A::EditGroup,
                         A::SkipCut,
                     ] {
                         if fits(app, id) && app.menu_item(ui, id) {

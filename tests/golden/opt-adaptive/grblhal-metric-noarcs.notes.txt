@@ -1,1 +1,1 @@
-Trochoidal loops written as 900 G2/G3 arcs: run an air cut first if this machine has not done arcs before.
+Trochoidal loops written as 1078 G2/G3 arcs: run an air cut first if this machine has not done arcs before.

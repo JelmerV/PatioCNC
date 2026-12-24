@@ -297,6 +297,18 @@ impl ProjectData {
             .map(|o| o.id)
             .collect()
     }
+    /// For each shape of `loops` a number that is the same for shapes cut alike: by the same operations, linked or by layer, and copied
+    /// by the same live array. Only such shapes may become one ([`crate::cleanup`]): one of them stands for all.
+    pub fn cut_alike(&self, loops: &[LoopData]) -> Vec<usize> {
+        let mut seen = std::collections::HashMap::new();
+        loops
+            .iter()
+            .map(|l| {
+                let next = seen.len();
+                *seen.entry((self.cut_by(l), l.arr)).or_insert(next)
+            })
+            .collect()
+    }
     /// The layers operation `id` cuts by (empty when it has none, or is not there).
     pub fn op_layers(&self, id: OperationId) -> &[LayerId] {
         self.ops

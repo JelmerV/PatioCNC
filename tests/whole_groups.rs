@@ -283,6 +283,14 @@ fn an_inlay_on_a_group_has_its_pocket_and_plug_on_every_shape() {
         parts::duplicate_instance(&mut twice, inst, 80.0, 0.0).unwrap();
         assert!(why::add_operation(&twice, &sel, OpKind::Inlay)
             .is_some_and(|w| w.starts_with("An inlay needs one placement")));
+        // and so is a whole group that a live array repeats (`arrayed_inlays` selects the shape in it)
+        let mut row = twice;
+        row.instances.truncate(1);
+        row.arrays =
+            vec![serde_json::from_str(r#"{"id":1,"cols":3,"rows":1,"sx":5,"sy":5}"#).unwrap()];
+        row.instances[0].arr = Some(1);
+        assert!(why::add_operation(&row, &sel, OpKind::Inlay)
+            .is_some_and(|w| w.contains("flatten the live array")));
     }
 }
 

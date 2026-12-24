@@ -238,9 +238,10 @@ pub fn unit_count(d: &ProjectData, sel: &Selection) -> usize {
     n
 }
 
-/// Grouping the selection would do something: two or more units, not already exactly one group.
+/// Grouping the selection would do something: two or more units, not already exactly one group, and all of them loose shapes (a placed
+/// Part would silently stay out of the group).
 pub fn can_group(d: &ProjectData, sel: &Selection) -> bool {
-    unit_count(d, sel) >= 2 && !is_whole_group(d, sel)
+    unit_count(d, sel) >= 2 && !is_whole_group(d, sel) && crate::why::in_part(d, sel).is_none()
 }
 
 /// Distinct layers spanned by the selection (expanded to whole selection units), in sorted order.

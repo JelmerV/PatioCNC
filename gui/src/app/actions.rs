@@ -352,8 +352,11 @@ fn drawing_export_why(a: &App) -> Option<String> {
         .then(|| tr("There are no visible contours to export").into())
 }
 fn selection_export_why(a: &App) -> Option<String> {
-    (!drawing_export::can_export(a.doc.data(), Some(a.doc.selection())))
-        .then(|| tr("Select a shape first").into())
+    let (d, sel) = (a.doc.data(), a.doc.selection());
+    if !drawing_export::can_export(d, Some(sel)) {
+        return Some(tr("Select a shape first").into());
+    }
+    some(patiocnc_core::why::group_shape(d, sel))
 }
 fn sheet_why(a: &App) -> Option<String> {
     if a.setup_sheet_pending() {

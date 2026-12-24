@@ -144,3 +144,114 @@ fn shapes_of_a_group_are_not_left_behind_by_a_move() {
         refuses(&mut a, tr(why::GROUP_SHAPE));
     }
 }
+
+/// What an edit of the drawing changes: the loose outlines, and where the groups are and what they hold.
+type Drawn = (Vec<Vec<i64>>, Vec<[f64; 3]>, Vec<Vec<i64>>);
+fn drawn(d: &ProjectData) -> Drawn {
+    let outline = |l: &patiocnc_core::model::LoopData| l.pts.to_vec();
+    let parts = d.parts.iter().flat_map(|p| &p.loops);
+    (
+        d.loops.iter().map(outline).collect(),
+        d.instances.iter().map(|i| [i.x, i.y, i.rot_deg]).collect(),
+        parts.map(outline).collect(),
+    )
+}
+
+/// Every entry of the menus, the palette and the keys that edits, and the window it opens: none works on the loose shapes of a selection
+/// and leaves a group, or a shape of one, as it was. A new entry is tested without being listed here.
+#[test]
+fn no_action_leaves_a_group_behind() {
+    use crate::app::actions::{Group, ACTIONS};
+    use crate::app::ToolWin;
+    let ctx = egui::Context::default();
+    let edits = [
+        Group::Edit,
+        Group::Modify,
+        Group::Generate,
+        Group::Operations,
+    ];
+    let skipped = |a: &crate::app::actions::Action| {
+        // another project, the clipboard, what was done before, or new shapes that do not come from the selection
+        a.label.is_empty()
+            || format!("{:?}", a.id).starts_with("Sample")
+            || matches!(
+                a.id,
+                ActionId::PasteArtwork | ActionId::Undo | ActionId::Redo | ActionId::GenBox
+            )
+    };
+    let mut ran = 0;
+    for a in ACTIONS
+        .iter()
+        .filter(|a| edits.contains(&a.group) && !skipped(a))
+    {
+        for step in [Step::Design, Step::Operations] {
+            for whole in [false, true] {
+                let (mut app, lone, inst) = app();
+                let inner = app.doc.data().parts[0].loops[0].id;
+                app.ui.step = step;
+                // the entry works for the loose shape, and its window is open when the rest is selected as well
+                app.doc.set_selection(Selection::from([lone]));
+                app.run_action(&ctx, a.id);
+                let before = app.doc.data().clone();
+                if !app.doc.data().loops.iter().any(|l| l.id == lone) {
+                    continue; // deleted, or made into a part
+                }
+                let other = if whole { inst } else { inner };
+                app.doc.set_selection(Selection::from([lone, other]));
+                let open = app.tools.any_open();
+                if !open {
+                    app.run_action(&ctx, a.id);
+                }
+                if let Some(id) = app.tools.host.open {
+                    app.apply_shape_tool(id);
+                }
+                if app.tool_window_open(ToolWin::Array) {
+                    app.run_tool("array", |a| a.array_selection());
+                }
+                if app.tool_window_open(ToolWin::Relief) {
+                    assert!(app.make_relief(&Default::default()).is_err());
+                }
+                ran += 1;
+                let (was, now) = (drawn(&before), drawn(app.doc.data()));
+                let (loose, group) = (was.0 != now.0, (&was.1, &was.2) != (&now.1, &now.2));
+                assert_eq!(loose, group, "{:?} in {step:?}, whole {whole}", a.id);
+                assert!(whole || !loose, "{:?} in {step:?}", a.id);
+            }
+        }
+    }
+    assert!(ran > 100, "{ran}");
+}
+
+/// Copying or exporting a selection with a shape of a group in it is refused with the reason; Delete says where that shape goes.
+#[test]
+fn copies_exports_and_deletes_of_a_shape_of_a_group_say_why_not() {
+    let (mut a, lone, inst) = app();
+    let inner = a.doc.data().parts[0].loops[0].id;
+    a.ui.step = Step::Operations;
+    let before = a.doc.data().clone();
+    a.doc.set_selection(Selection::from([lone, inner]));
+    for id in [
+        ActionId::Duplicate,
+        ActionId::Array,
+        ActionId::ExportSelectionSvg,
+        ActionId::ExportSelectionDxf,
+    ] {
+        assert_eq!(
+            (action(id).why)(&a).as_deref(),
+            Some(why::GROUP_SHAPE),
+            "{id:?}"
+        );
+    }
+    for delete in [App::request_delete, App::delete_selection] {
+        a.ui.note = None;
+        delete(&mut a);
+        let note = a.ui.note.clone().expect("a note");
+        assert!(note.contains("deleted in the part editor"), "{note}");
+        assert_eq!(a.doc.data(), &before);
+    }
+    // with the group itself selected the shape goes with it
+    a.doc.set_selection(Selection::from([lone, inner, inst]));
+    a.request_delete();
+    let d = a.doc.data();
+    assert_eq!((d.loops.len(), d.instances.len(), d.parts.len()), (0, 0, 0));
+}

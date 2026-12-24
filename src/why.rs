@@ -6,6 +6,8 @@ use crate::model::ProjectData;
 use crate::opkind::OpKind;
 use crate::selection::Selection;
 
+pub mod groups;
+
 pub type Reason = Option<&'static str>;
 
 /// The selected shapes: top-level shapes and shapes of Parts (which share the id space).
@@ -102,11 +104,24 @@ pub(crate) fn keeps_size(d: &ProjectData, sel: &Selection) -> bool {
     has_instance(d, sel) || stays(d, sel).is_some()
 }
 
-/// The selection holds a shape of a placed Part (picked in Operations) and not the Part: what moves or copies the selection would
-/// leave that shape behind.
+/// The selection holds a shape of a placed Part (picked in Operations) and no Part it is in: what moves, copies or deletes the
+/// selection would leave that shape behind.
 pub fn group_shape(d: &ProjectData, sel: &Selection) -> Reason {
-    let mut shapes = d.parts.iter().flat_map(|p| p.loops.iter());
-    shapes.any(|l| sel.contains(&l.id)).then_some(GROUP_SHAPE)
+    let mut of = (d.parts.iter())
+        .filter(|p| p.loops.iter().any(|l| sel.contains(&l.id)))
+        .peekable();
+    of.peek()?;
+    let whole = d.instances.iter().filter(|i| sel.contains(&i.id));
+    let whole = crate::nesting::reachable_from(d, whole.map(|i| i.part));
+    of.any(|p| !whole.contains(&p.id)).then_some(GROUP_SHAPE)
+}
+
+/// The selection holds a placed Part or a shape of one: what changes the outlines of the selected shapes changes only loose ones, and
+/// would leave those behind.
+pub fn in_part(d: &ProjectData, sel: &Selection) -> Reason {
+    (has_instance(d, sel) || group_shape(d, sel).is_some()).then_some(n_(
+        "The selection holds a part, and the shapes of a part are changed in the part editor: select only loose shapes, or double-click the part in Design",
+    ))
 }
 
 /// What a locked selection says.
@@ -135,9 +150,10 @@ pub fn nest_turning(d: &ProjectData, sel: &Selection) -> Reason {
 }
 
 /// Fillet, Combine, Offset and Finger joint reshape every selected shape: not when one is the result of a linked feature,
-/// whose outlines come back from its sources at the next refresh (with its sources selected too, as for a move).
+/// whose outlines come back from its sources at the next refresh (with its sources selected too, as for a move), and not when a
+/// placed Part is selected too.
 pub fn reshape_selection(d: &ProjectData, sel: &Selection) -> Reason {
-    picked(d, sel).find_map(|l| reshape(d, l))
+    (picked(d, sel).find_map(|l| reshape(d, l))).or_else(|| in_part(d, sel))
 }
 
 /// Edit points, Trim and Clean up on one shape: not on the result of a linked feature.
@@ -149,7 +165,7 @@ pub fn reshape(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
 
 /// Reverse and Convert to polyline (native curves CV2d): a curved shape in the selection, which can be edited.
 pub fn curves(d: &ProjectData, sel: &Selection) -> Reason {
-    editable(d, sel).or_else(|| {
+    editable(d, sel).or_else(|| in_part(d, sel)).or_else(|| {
         (!picked(d, sel).any(|l| l.is_native())).then_some(n_(
             "Select a curve: this works on curved shapes, not on polylines",
         ))
@@ -319,6 +335,10 @@ pub fn group(d: &ProjectData, sel: &Selection) -> Reason {
         None
     } else if crate::selection::is_whole_group(d, sel) {
         Some(n_("The selection is already one group"))
+    } else if in_part(d, sel).is_some() {
+        Some(n_(
+            "Edit > Group joins loose shapes: a part cannot be in such a group",
+        ))
     } else {
         Some(n_("Select two or more objects to group"))
     }

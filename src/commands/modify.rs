@@ -12,12 +12,16 @@ use crate::ids::{self, ObjectId};
 use crate::model::{LoopData, Operation, PartInstance, ProjectData};
 use crate::{flute, parts, shapes, why};
 
-/// Duplicate: copies of the selected shapes and instances in the same place; the copies become the selection.
+/// Duplicate: copies of the selected shapes and instances in the same place; the copies become the selection. None when a selected shape
+/// belongs to a Part that is not selected (`why::group_shape`).
 pub fn duplicate(doc: &mut Document, sel: &Selection) -> Result<Outcome<Selection>, EditError> {
     let o = run_selecting(
         doc,
         Some(tr("Duplicate")),
         |d| {
+            if why::group_shape(d, sel).is_some() {
+                return Selection::new();
+            }
             let pos = ids::positions(d, sel);
             let mut new = Vec::with_capacity(pos.len());
             let mut gc = shapes::GroupCopies::new(&d.loops);
@@ -51,7 +55,7 @@ pub fn duplicate(doc: &mut Document, sel: &Selection) -> Result<Outcome<Selectio
             flute::copied(&mut d.ops, &copies);
             fresh
         },
-        |fresh| Some(fresh.clone()),
+        |fresh| (!fresh.is_empty()).then(|| fresh.clone()),
     )?;
     Ok(o)
 }
@@ -78,7 +82,10 @@ pub fn offset(
         revision: doc.edit_ver(),
         points: None,
     };
-    let (edits, skips, kept_native) = crate::tools::offset::plan_dist(&ctx, dist, keep);
+    let (edits, skips, kept_native) = match why::in_part(doc.data(), sel) {
+        Some(_) => Default::default(),
+        None => crate::tools::offset::plan_dist(&ctx, dist, keep),
+    };
     let plan = crate::tools::ToolPlan {
         key: ctx.key(
             crate::tools::offset::ID,

@@ -656,10 +656,14 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
 }
 
 /// P3: deletes the selected shapes and instances as one step, with their repairs (see [`delete_changes`]). The deleted
-/// objects leave the selection; undo brings them back selected.
+/// objects leave the selection; undo brings them back selected. Nothing goes when a selected shape belongs to a Part that is not
+/// selected (`why::group_shape`): it would stay.
 pub fn delete_selection(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, EditError> {
     doc.end_continuous();
-    let changes = delete_changes(doc.data(), sel);
+    let changes = match crate::why::group_shape(doc.data(), sel) {
+        Some(_) => vec![],
+        None => delete_changes(doc.data(), sel),
+    };
     let changed = doc.apply(None, changes)?;
     Ok(outcome(doc, (), changed))
 }
@@ -760,6 +764,7 @@ pub mod curves;
 pub mod drawing;
 pub mod fit_joints;
 pub mod generate;
+pub mod groups;
 pub mod linked;
 pub mod modify;
 pub mod panel;

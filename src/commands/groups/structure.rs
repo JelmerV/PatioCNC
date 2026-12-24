@@ -195,22 +195,75 @@ pub fn ungroup(doc: &mut Document, sel: &Selection) -> Answer {
         };
         let shapes = loops(d, scope).iter().map(|l| l.id);
         plan.done.selection = shapes.filter(|id| sel.contains(id)).collect();
-        for i in instances(d, scope).iter().filter(|i| sel.contains(&i.id)) {
-            let one = apart(&plan.data, scope, i.id, memo)?;
-            plan.data = one.data;
-            plan.done.selection.extend(one.done.selection);
-            plan.done.notices.extend(one.done.notices);
-        }
+        let placed = instances(d, scope).iter().map(|i| i.id);
+        let ids: Vec<ObjectId> = placed.filter(|id| sel.contains(id)).collect();
+        come_apart(&mut plan, scope, &ids, memo)?;
         Ok(plan)
     })
 }
 
+/// The groups `ids`, which are in `scope`, taken apart by one level: together with one comparison when that keeps what is cut, and else
+/// half by half down to one at a time, which has more ways to do it and says what is in the way.
+fn come_apart(plan: &mut Plan, scope: Scope, ids: &[ObjectId], memo: &Memo) -> Result<(), Refused> {
+    let next = match ids {
+        [] => return Ok(()),
+        [one] => apart(&plan.data, scope, *one, memo)?,
+        many => match together(&plan.data, scope, many, memo) {
+            Ok(all) => all,
+            Err(_) => {
+                let (a, b) = many.split_at(many.len() / 2);
+                come_apart(plan, scope, a, memo)?;
+                return come_apart(plan, scope, b, memo);
+            }
+        },
+    };
+    plan.data = next.data;
+    plan.done.selection.extend(next.done.selection);
+    plan.done.notices.extend(next.done.notices);
+    Ok(())
+}
+
+/// The groups `ids` taken apart as they lie, compared once.
+fn together(
+    before: &ProjectData,
+    scope: Scope,
+    ids: &[ObjectId],
+    memo: &Memo,
+) -> Result<Plan, Miss> {
+    let mut all = Moved {
+        data: before.clone(),
+        ids: Selection::new(),
+        lost: vec![],
+    };
+    let mut was = Was::new();
+    for id in ids {
+        let Some((own, held, from)) = opened(&all.data, *id, &mut was) else {
+            continue;
+        };
+        let one = brought(before, &own, &was, (&held, from), scope, false)?;
+        all.data = one.data;
+        all.ids.extend(one.ids);
+        all.lost.extend(one.lost);
+    }
+    all.checked(before, &was, memo)
+}
+
 /// Group `id`, which is in `scope`, taken apart by one level.
 fn apart(before: &ProjectData, scope: Scope, id: ObjectId, memo: &Memo) -> Result<Plan, Refused> {
-    let gone = || why(n_("The selection holds no group"));
-    let part = placed(before, id).ok_or_else(gone)?.part;
-    let mut own = before.clone();
     let mut was = Was::new();
+    let (own, all, from) =
+        opened(before, id, &mut was).ok_or_else(|| why(n_("The selection holds no group")))?;
+    moved(before, &own, &was, (&all, from), scope, memo)
+}
+
+/// `before` with what group `id` holds in a definition of its own, what that is and the definition. `was` gets the new ids.
+fn opened(
+    before: &ProjectData,
+    id: ObjectId,
+    was: &mut Was,
+) -> Option<(ProjectData, Selection, Scope)> {
+    let part = placed(before, id)?.part;
+    let mut own = before.clone();
     let slots = (before.instances.iter())
         .chain(before.parts.iter().flat_map(|p| &p.children))
         .filter(|i| i.part == part)
@@ -220,19 +273,19 @@ fn apart(before: &ProjectData, scope: Scope, id: ObjectId, memo: &Memo) -> Resul
         // the copies keep the shapes, and these are new ones
         let (of, new) = copy_definitions(&mut own, &[part].into());
         from = of.get(&part).copied().unwrap_or(part);
-        was = new
-            .into_iter()
-            .map(|(new, old)| (new, (old, None)))
-            .collect();
+        for (new, old) in new {
+            let old = was.get(&old).map_or(old, |w| w.0);
+            was.insert(new, (old, None));
+        }
         if let Some(i) = placed_mut(&mut own, id) {
             i.part = from;
         }
     }
     let shapes = loops(&own, Some(from)).iter().map(|l| l.id);
-    let all: Selection = shapes
+    let all = shapes
         .chain(instances(&own, Some(from)).iter().map(|i| i.id))
         .collect();
-    moved(before, &own, &was, (&all, Some(from)), scope, memo)
+    Some((own, all, Some(from)))
 }
 
 /// Put into a group: the selection goes into group `target` (an instance, top-level or nested), where it lies.
@@ -286,28 +339,55 @@ fn moved(
     to: Scope,
     memo: &Memo,
 ) -> Result<Plan, Refused> {
-    let first = moved_once(before, own, was, (all, from), to, memo, false);
-    let miss = match first {
+    let once = |straight| {
+        brought(before, own, was, (all, from), to, straight)
+            .and_then(|m| m.checked(before, was, memo))
+    };
+    let miss = match once(false) {
         Ok(plan) => return Ok(plan),
         Err(Miss::Cut(differs)) => differs,
         Err(miss) => return Err(miss.into()),
     };
-    match moved_once(before, own, was, (all, from), to, memo, true) {
+    match once(true) {
         Ok(plan) => Ok(plan),
         Err(Miss::Cut(Differs::Shape)) => Err(Miss::Cut(miss).into()),
         Err(other) => Err(other.into()),
     }
 }
 
-fn moved_once(
+/// A project with something moved, not compared yet.
+struct Moved {
+    data: ProjectData,
+    /// What was moved.
+    ids: Selection,
+    /// The names of the features that became plain shapes.
+    lost: Vec<String>,
+}
+
+impl Moved {
+    fn checked(mut self, before: &ProjectData, was: &Was, memo: &Memo) -> Result<Plan, Miss> {
+        (self.lost).extend(only_regrouped(before, &mut self.data, was, memo)?);
+        let mut done = Done {
+            selection: self.ids,
+            ..Done::default()
+        };
+        lost_notice(&self.lost, &mut done.notices);
+        Ok(Plan {
+            data: self.data,
+            done,
+        })
+    }
+}
+
+/// One way to do [`moved`]: with the groups on the way as they lie, or brought `straight` first.
+fn brought(
     before: &ProjectData,
     own: &ProjectData,
     was: &Was,
     (all, from): (&Selection, Scope),
     to: Scope,
-    memo: &Memo,
     straight: bool,
-) -> Result<Plan, Miss> {
+) -> Result<Moved, Miss> {
     let mut w = own.clone();
     let mut work = SEARCH_WORK;
     // the way out and in; that of a group in linked copies is only the step out of it
@@ -370,13 +450,7 @@ fn moved_once(
     }
     parts::cleanup_orphans(&mut w);
     crate::arrays::prune(&mut w);
-    lost.extend(only_regrouped(before, &mut w, was, memo)?);
-    let mut done = Done {
-        selection: ids,
-        ..Done::default()
-    };
-    lost_notice(&lost, &mut done.notices);
-    Ok(Plan { data: w, done })
+    Ok(Moved { data: w, ids, lost })
 }
 
 /// The instance that places `scope`.

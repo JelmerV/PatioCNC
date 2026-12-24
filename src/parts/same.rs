@@ -4,6 +4,7 @@ use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData};
 use crate::opkind::OpKind;
 use crate::shapes;
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// How two projects differ.
@@ -27,16 +28,21 @@ struct Cut {
     flipped: Vec<OperationId>,
 }
 
+/// What `d` cuts, in order. The tabs of an operation count when it places none now ("Holding tabs" off) as well: they come back with
+/// that switch.
 fn sequence(d: &ProjectData) -> Vec<Cut> {
-    let e = expand::cutting(d);
+    let mut d = Cow::Borrowed(d);
+    if d.ops.iter().any(|o| !o.p.tabs && o.p.tab_pts.is_some()) {
+        d.to_mut().ops.iter_mut().for_each(|o| o.p.tabs = true);
+    }
+    let e = expand::cutting(&d);
     let mut tabs: HashMap<ObjectId, Vec<_>> = HashMap::new();
     let at: HashMap<ObjectId, usize> = (e.loops.iter().enumerate())
         .map(|(k, l)| (l.id, k))
         .collect();
     let mut flips: HashMap<ObjectId, Vec<OperationId>> = HashMap::new();
     for o in &e.ops {
-        // those of an operation with its tabs off hold nothing, and are not taken out of the Parts
-        for t in o.p.tab_pts.iter().flatten().filter(|_| o.p.tabs) {
+        for t in o.p.tab_pts.iter().flatten() {
             if let Some(&k) = at.get(&t.s) {
                 let on = shapes::tab_resolve(std::slice::from_ref(&e.loops[k]), o.id, t);
                 // one on no outline holds nothing, and is not among those of a Part

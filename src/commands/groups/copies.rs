@@ -18,7 +18,7 @@ use crate::why::groups as reasons;
 use std::collections::HashSet;
 
 /// Duplicate: copies of the selected shapes and groups, `by` (mm on the stock) away, that nothing links to them. What a group holds
-/// more than once stays linked within the copy.
+/// more than once stays linked within the copy. A copy of something locked is locked too.
 pub fn duplicate_independent(doc: &mut Document, sel: &Selection, by: [f64; 2]) -> Answer {
     step(doc, tr("Duplicate"), |d, memo| {
         ask(reasons::duplicate_independent(d, sel))?;
@@ -81,9 +81,7 @@ fn copied(
     for l in &mut load.loops {
         l.arr = None;
     }
-    for i in &mut load.instances {
-        (i.arr, i.lock) = (None, false);
-    }
+    load.instances.iter_mut().for_each(|i| i.arr = None);
     let [x, y] = step_in(before, scope, by);
     let moved = PartInstance {
         x,

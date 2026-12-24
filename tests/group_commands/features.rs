@@ -293,14 +293,34 @@ fn copied_features_follow_their_own_sources() {
     let n = |d: &ProjectData| d.groups.iter().filter(|g| g.linked.is_some()).count();
     assert_eq!(n(doc.data()), 2 * n(&d));
     linked::check_cutting(doc.data()).unwrap();
-    // only results: they are plain shapes in the copy, and the user is told
-    let source = ObjectId::from_wire(1);
-    all.remove(&source);
-    let copies = groups::duplicate_independent(&mut doc, &all, [90.0, 0.0]);
-    if let Ok(copies) = copies {
-        assert!(!copies.value.selection.contains(&source));
-        linked::check_cutting(doc.data()).unwrap();
-    }
+    // only results: they are plain shapes in the copy, where they were asked
+    all.remove(&ObjectId::from_wire(1));
+    let there = |d: &ProjectData, sel: &Selection| -> Vec<Vec<i64>> {
+        let own = d.loops.iter().filter(|l| sel.contains(&l.id));
+        own.map(|l| l.pts.clone()).collect()
+    };
+    let was = there(doc.data(), &all);
+    let copies = done(groups::duplicate_independent(&mut doc, &all, [90.0, 0.0]));
+    let mut now = there(doc.data(), &copies.selection);
+    (now.iter_mut()).for_each(|p| p.iter_mut().step_by(2).for_each(|x| *x -= 90_000));
+    assert!(now == was);
+    // the one that follows the other is still linked
+    assert_eq!(n(doc.data()), 3 * n(&d) - 1);
+    linked::check_cutting(doc.data()).unwrap();
+}
+
+/// The copy of a generated set is plain shapes: only one set can be made again from its settings.
+#[test]
+fn a_copied_box_is_plain_shapes() {
+    let d = sets::sets();
+    let cut = sets::set(&d, false);
+    let made = |d: &ProjectData| d.groups.iter().filter(|g| g.generated.is_some()).count();
+    let mut doc = document(d.clone());
+    let copies = done(groups::duplicate_independent(&mut doc, &cut, [0.0, 300.0]));
+    assert_eq!(copies.selection.len(), cut.len());
+    assert_eq!(made(doc.data()), made(&d));
+    let own = |l: &&LoopData| copies.selection.contains(&l.id);
+    assert!((doc.data().loops.iter().filter(own)).all(|l| l.grp.is_none()));
 }
 
 /// Resizing a group makes the features in it again before it asks whether they can be cut.

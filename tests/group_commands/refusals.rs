@@ -433,6 +433,27 @@ fn an_inlay_is_never_there_twice() {
     }
 }
 
+/// A second array of what an array repeats would take the first one's copies away.
+#[test]
+fn what_an_array_repeats_gets_no_second_one() {
+    let g = GridArray {
+        cols: 3,
+        sx: 45.0,
+        ..GridArray::default()
+    };
+    let mut doc = document(grid(OpKind::Online));
+    let one = one(&done(groups::group(&mut doc, &ids(&[1, 2]))));
+    let sel: Selection = [one, ObjectId::from_wire(3)].into();
+    done(groups::array(&mut doc, &sel, g.clone()));
+    let other = ObjectId::from_wire(4);
+    for part in [[one].into(), ids(&[3]), sel, [one, other].into()] {
+        let why = refused(&mut doc, |d| groups::array(d, &part, g.clone()));
+        has(&why, "already repeats something of the selection");
+    }
+    done(groups::array(&mut doc, &[other].into(), g));
+    assert_eq!(doc.data().arrays.len(), 2);
+}
+
 /// Loose originals of a live array with an inlay cannot be cut, and do not become so in a group.
 #[test]
 fn an_inlay_on_an_array_stays_refused() {

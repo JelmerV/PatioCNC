@@ -279,10 +279,18 @@ pub(super) fn point_after(
     (r, close)
 }
 
-/// A point of the Measure tool. Shift keeps the second point on the horizontal or the vertical through the first (the larger of the
-/// raw X and Y offsets decides); an object snap point off that line is not used (the free coordinate follows the grid instead).
+/// A point of the Measure tool: a snap point, else the nearest point on an edge ([`edge_snap`]), else the grid. Shift keeps the second
+/// point on the horizontal or the vertical through the first (the larger of the raw X and Y offsets decides); an object snap point off
+/// that line is not used (the free coordinate stops where the line crosses an edge within reach, or else follows the grid).
 pub(super) fn measure_point(app: &App, raw: [f64; 2], keys: Keys) -> Resolved {
     let r = resolve_point(app, raw, keys.free());
+    let on_edge = |p, held| {
+        let hit = (!keys.free()).then(|| edge_snap(app, p, held)).flatten();
+        hit.map(|h| Resolved {
+            p: h.p,
+            hit: Some(h),
+        })
+    };
     let Some(a) = app
         .canvas
         .measure
@@ -290,7 +298,11 @@ pub(super) fn measure_point(app: &App, raw: [f64; 2], keys: Keys) -> Resolved {
         .copied()
         .filter(|_| keys.constrain() && app.canvas.measure.len() == 1)
     else {
-        return r;
+        return if r.hit.is_some() {
+            r
+        } else {
+            on_edge(raw, None).unwrap_or(r)
+        };
     };
     // the coordinate that is held: Y on a horizontal measurement, X on a vertical one
     let held = if (raw[0] - a[0]).abs() >= (raw[1] - a[1]).abs() {
@@ -303,6 +315,13 @@ pub(super) fn measure_point(app: &App, raw: [f64; 2], keys: Keys) -> Resolved {
     } else {
         r
     };
+    if r.hit.is_none() {
+        let mut p = raw;
+        p[held] = a[held];
+        if let Some(r) = on_edge(p, Some(held)) {
+            return r;
+        }
+    }
     let mut p = r.p;
     p[held] = a[held];
     Resolved { p, hit: r.hit }

@@ -14,6 +14,7 @@ use patiocnc_core::{load_project, project_for_save, save_project, shapes};
 
 mod copies;
 mod features;
+mod kept;
 mod random;
 mod refusals;
 mod structure;

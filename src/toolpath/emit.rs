@@ -619,6 +619,7 @@ pub(crate) fn zero_text(st: &Stock, units: Units) -> String {
         st.xy_zero().words(),
         match st.z_zero() {
             ZZero::Top => "top surface".to_string(),
+            ZZero::Height if st.zh == 0.0 => "stock bottom".to_string(),
             ZZero::Height => format!("stock bottom + {} {}", num(fl(st.zh)), units.name()),
         }
     )

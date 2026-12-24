@@ -26,7 +26,8 @@ const CUTTING_LENGTH: [(&str, f64); 2] = [(FLAT_6, 22.0), (BALL_3, 20.0)];
 /// What every project's notes end with.
 pub const BEFORE_CUTTING: &str = "\n\nBefore cutting for real\n\
 - Check the machine and the tools in the project, and change them to yours.\n\
-- Set X0 Y0 at the lower-left corner and Z0 on the top of the stock, and tick \"Air cut\" in each operation for a first run.";
+- Measure the stock and enter its thickness in Job setup. Z0 is on the bed under it, so every depth counts from that thickness.\n\
+- Set X0 Y0 at the lower-left corner and Z0 on the bed, and tick \"Air cut\" in each operation for a first run.";
 
 pub struct Sheet {
     pub d: ProjectData,

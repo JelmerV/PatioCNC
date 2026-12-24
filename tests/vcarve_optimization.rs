@@ -115,6 +115,7 @@ fn base_project(
     mill: Option<Tool>,
 ) -> ProjectData {
     let mut d = shapes::blank_project().data;
+    d.stock.zm = "top".into(); // the depths below are read from the program as Z
     d.stock.w = w;
     d.stock.h = h;
     d.stock.t = t;

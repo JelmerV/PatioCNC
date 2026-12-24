@@ -81,7 +81,7 @@ Operations\n\
 \n\
 Make it yours\n\
 - The phone compartment is 168 x 84 mm. Measure your phone in its case and drag the rectangle to fit. Keep at least 6 mm of wood between two compartments.\n\
-- The tool is changed once, between operations 2 and 3. Set Z0 on the top of the stock again after it.",
+- The tool is changed once, between operations 2 and 3. Set Z0 on the bed again after it, beside the stock.",
     )
 }
 

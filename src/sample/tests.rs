@@ -128,7 +128,7 @@ fn air_cut_never_touches_the_stock() {
                         l.split_whitespace()
                             .filter_map(|w| w.strip_prefix('Z').and_then(|v| v.parse::<f64>().ok()))
                     })
-                    .map(|z| z * f)
+                    .map(|z| z * f - d.stock.top_z())
                     .collect::<Vec<_>>()
             };
             let low = zs(&o.lines).into_iter().fold(f64::MAX, f64::min);

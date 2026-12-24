@@ -5,7 +5,8 @@
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
 ; Tools:                  T1 1/8in flat end mill, T2 30 engraving bit -1/8in-. The program
-; pauses 1 time for you to change the tool -to 3.175 mm-.
+; pauses 1 time for you to change the tool -to 3.175 mm: 30 engraving
+; bit -1/8in --.
 ; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
 ; does not know how long each tool is.
 ; Pauses:                 The program stops 3 times with the spindle off: 'Start the spindle at
@@ -753,7 +754,7 @@ G1 X120.362
 G1 Y74.638
 G1 X79.638
 G0 Z5
-M0 Stop the spindle and change tool to 3.175 mm, then touch off Z 0 and resume
+M0 Stop the spindle and change tool to 3.175 mm: 30 engraving bit -1/8in -, then touch off Z 0 and resume
 ; Tool: 30 engraving bit -1/8in-
 G0 Z5
 M0 Start the spindle at 18000 rpm, then resume

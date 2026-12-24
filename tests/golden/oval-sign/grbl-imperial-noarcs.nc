@@ -4,7 +4,7 @@
 (                        Y2.9663.)
 (Tools:                  T1 60 V-bit -1/4in-, T2 30 engraving bit -1/8in-, T3 3 mm flat end)
 (                        mill. The program pauses 2 times for you to change the tool -to 0.125)
-(                        in, then 0.1181 in-.)
+(                        in: 30 engraving bit -1/8in-, then 0.1181 in: 3 mm flat end mill-.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
 (Cutting:                Down to Z -0.5906 in. 792.6 in of cutting, about 46 min 17 s in all.)
@@ -13975,7 +13975,7 @@ G1 X2.9495 Y3.4545 Z-0.0168
 G1 X2.9556 Y3.4431 Z0
 G0 Z0.1969
 M5
-M0 ; Change tool to 0.125 in, then touch off Z0 and resume
+M0 ; Change tool to 0.125 in: 30 engraving bit -1/8in-, then touch off Z0 and resume
 (Tool: 30 engraving bit -1/8in-)
 G0 Z0.1969
 M3 S12000
@@ -38821,7 +38821,7 @@ G1 X9.2519 Y3.3384
 G1 X9.252 Y3.3465
 G0 Z0.1969
 M5
-M0 ; Change tool to 0.1181 in, then touch off Z0 and resume
+M0 ; Change tool to 0.1181 in: 3 mm flat end mill, then touch off Z0 and resume
 (Tool: 3 mm flat end mill)
 G0 Z0.1969
 M3 S12000

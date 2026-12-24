@@ -951,7 +951,7 @@ mod tests {
             closed: true,
             role: Role::Line,
             iv: None,
-            relief_r: 0.0,
+            relief: None,
         };
         let walls = job(vec![[1500, 1500], [8500, 1500], [8500, 8500], [1500, 8500]]);
         let middle = job(vec![[4000, 4000], [6000, 4000], [6000, 6000], [4000, 6000]]);

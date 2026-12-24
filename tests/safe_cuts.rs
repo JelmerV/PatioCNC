@@ -11,7 +11,13 @@ use patiocnc_core::{generate, shapes, Output, ProjectData, Units};
 use std::collections::HashMap;
 
 /// A stock with one operation of `kind` on what `draw` adds, cut with the first starter tool `tool` of `dia` mm.
-fn job(kind: OpKind, stock: [f64; 3], tool: Tool, depth: f64, rects: &[[f64; 4]]) -> ProjectData {
+pub fn job(
+    kind: OpKind,
+    stock: [f64; 3],
+    tool: Tool,
+    depth: f64,
+    rects: &[[f64; 4]],
+) -> ProjectData {
     let mut d = shapes::blank_project().data;
     [d.stock.w, d.stock.h, d.stock.t] = stock;
     post(&mut d, Dialect::Grbl);
@@ -30,7 +36,7 @@ fn job(kind: OpKind, stock: [f64; 3], tool: Tool, depth: f64, rects: &[[f64; 4]]
     d
 }
 
-fn add(d: &mut ProjectData, id: i64, kind: OpKind, tool: Tool, depth: f64) {
+pub fn add(d: &mut ProjectData, id: i64, kind: OpKind, tool: Tool, depth: f64) {
     let mut p = shapes::default_op_params(&tool.id);
     p.kind = kind;
     p.depth = depth;
@@ -49,7 +55,7 @@ fn add(d: &mut ProjectData, id: i64, kind: OpKind, tool: Tool, depth: f64) {
     d.act = OperationId::from_wire(id);
 }
 
-fn mill(shape: &str, dia: f64, pd: f64, flute: f64) -> Tool {
+pub fn mill(shape: &str, dia: f64, pd: f64, flute: f64) -> Tool {
     let mut t = shapes::blank_project().data.tools[0].clone();
     t.id = format!("{shape}{dia}");
     t.name = format!("{dia} {shape}");
@@ -146,7 +152,7 @@ fn deepest(d: &ProjectData) -> f64 {
     Wood::new(d).cut(d, &o).into_iter().fold(0.0, f64::max)
 }
 
-fn post(d: &mut ProjectData, post: Dialect) {
+pub fn post(d: &mut ProjectData, post: Dialect) {
     d.machine = Some(Machine {
         post: Some(post.post_ref()),
         safe: Some(5.0),

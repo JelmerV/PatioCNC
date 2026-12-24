@@ -25,6 +25,23 @@ with such an operation deserves an air cut.
 - **One file per operation:** a file no longer says "same tool" when the file before it ended with its *Corners* tool.
 - **Draw:** shapes that share an edge keep their fill.
 
+### Changed: warnings that were missing, and gentler cuts
+
+- **Adaptive clearing** opens each area along the wall with small circles, so the tool no longer cuts a slot in its full
+  width. That takes longer. A warning says where a pocket is too narrow for it.
+- **Trochoidal clearing with Conventional** no longer cuts across the corners of islands (up to 0.5 mm), and with *Helical entry* it
+  starts with a spiral instead of a straight plunge.
+- **New warnings:** a cut that runs through another part's holding tab, parts too close together to be cut apart, the piece that comes
+  loose inside an *Inside* or *On the line* profile, the tool holder against the stock, and a safe height of 0.
+- **Outlines drawn twice** in the same place are cut once, with a note, also when they start at another point or go the other way round.
+  An outline almost on top of another one gets a warning.
+- **Tool changes** by hand name the tool: "Change tool to 3 mm: Downcut 3 mm, then touch off Z0 and resume".
+- **V-bits with a flat point:** a note says how much wider the walls come out than drawn.
+- **Arcs:** a polygon is never written as a circle, and a straight edge between two gentle bends stays straight. The straight pieces
+  that become an arc lie within 0.03 mm of it, where that was 0.12 mm.
+- **Corner reliefs** are opened by the depth passes too, no longer by the finishing pass alone at full depth. Corners sharper than 45°
+  go without, with a note.
+
 ## 0.9.1
 
 The first release under the name PatioCNC. Curves are now kept as curves from drawing or import to the cut, the workspace has a

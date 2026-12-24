@@ -10,7 +10,8 @@ pub(in crate::toolpath) mod entry;
 pub(in crate::toolpath) mod lead;
 pub(in crate::toolpath) mod tabs;
 
-pub(in crate::toolpath) use corner_relief::CornerRelief;
+use corner_relief::emit_relief;
+pub(in crate::toolpath) use corner_relief::{CornerRelief, Way};
 
 /// What kind of cut a path represents — the only role information dressups inspect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +54,8 @@ pub(in crate::toolpath) struct DressupSettings {
     pub(in crate::toolpath) lead: f64,
     /// Trochoidal clearing: loop radius and advance per loop, mm.
     pub(in crate::toolpath) troch: Option<(f64, f64)>,
+    /// The wall lies on the right of the path (else on the left): the loops step on along the other side.
+    pub(in crate::toolpath) wall_right: bool,
     /// Corner relief style (dogbone or T-bone) on wall cuts; `None` = round.
     pub(in crate::toolpath) corners: Option<CornerRelief>,
 }
@@ -95,11 +98,12 @@ pub(in crate::toolpath) fn choose_cut(
         Role::Profile { inside } if closed && s.lead > 0.0 => Some(inside),
         _ => None,
     };
-    // 2. Helix: helix on, closed, > 3 points, Profile or pocket's first / trochoidal-entry ring.
+    // 2. Helix: helix on, closed, > 3 points, Profile or pocket's first ring. A ring of loops has its own spiral, round the first loop.
     // Caller only uses this when lead did not fit (or try_lead was None).
     let try_helix = if s.helix.is_some() && closed && n_pts > 3 {
         match role {
             Role::Profile { inside } => Some(inside),
+            Role::PocketRing { loops: true, .. } => None,
             Role::PocketRing { gen, entry, .. } if gen == 0 || entry => Some(true),
             _ => None,
         }
@@ -131,6 +135,11 @@ pub(in crate::toolpath) fn inner_plunge(role: Role, s: &DressupSettings) -> bool
     matches!(role, Role::PocketRing { .. }) && s.ramp && s.so <= 45.0
 }
 
+/// Whether the helical entry of a ring of loops is the spiral round its first loop.
+pub(in crate::toolpath) fn spirals(role: Role, s: &DressupSettings) -> bool {
+    matches!(role, Role::PocketRing { loops: true, .. }) && s.helix.is_some()
+}
+
 /// Rows 4–7 of the precedence table: which entry runs on one depth pass.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::toolpath) fn choose_depth(
@@ -154,7 +163,7 @@ pub(in crate::toolpath) fn choose_depth(
     }
     // 6. Ramp when on, no lead, closed, > 2 points, and not a plunging inner pocket ring.
     let ip = inner_plunge(role, s);
-    let can_ramp = s.ramp
+    let can_ramp = (s.ramp || spirals(role, s))
         && !has_lead
         && closed
         && n_pts > 2
@@ -184,11 +193,11 @@ pub(in crate::toolpath) fn emit_body(
     role: Role,
     pts: &[[f64; 2]],
     z: f64,
-    reliefs: &[Option<[f64; 2]>],
+    reliefs: &[Vec<Way>],
 ) {
     let loops = matches!(role, Role::PocketRing { loops: true, .. });
     if let (true, Some((rl, adv))) = (loops, s.troch) {
-        let t = trochoid(pts, rl, adv);
+        let t = trochoid(pts, rl, adv, s.wall_right);
         // the emitter computes the trochoidal arc-fitting ranges from contiguous MoveKind::Loop runs
         for q in &t {
             b.feed(
@@ -217,29 +226,18 @@ pub(in crate::toolpath) fn emit_body(
             s.feed,
             MoveKind::Cut,
         );
-        if let Some(target) = reliefs.get(i).copied().flatten() {
-            b.feed(
-                Some(target[0]),
-                Some(target[1]),
-                Some(s.z0 + z),
-                s.feed,
-                MoveKind::Relief,
-            );
-            b.feed(
-                Some(q[0]),
-                Some(q[1]),
-                Some(s.z0 + z),
-                s.feed,
-                MoveKind::Relief,
-            );
+        for &way in reliefs.get(i).into_iter().flatten() {
+            emit_relief(b, s, *q, way, s.z0 + z);
         }
     }
 }
 
 /// A closed path (last point = first) walked as a string of circles: the tool goes once round a circle of radius `rl` centred on the path, steps
 /// on along the path by `adv`, and goes round again, so it stays within `rl` of the path and meets only a thin sliver of material at a time.
+/// Each circle begins on the side away from the wall: on the wall's side the straight step to the next one would cut across a corner that
+/// juts into the pocket. With the wall on the left the circles go round counter-clockwise, on the right clockwise.
 /// The circles are written with plenty of points, so that the arc fitting turns each into G2/G3 arcs.
-fn trochoid(pts: &[[f64; 2]], rl: f64, adv: f64) -> Vec<[f64; 2]> {
+fn trochoid(pts: &[[f64; 2]], rl: f64, adv: f64, wall_right: bool) -> Vec<[f64; 2]> {
     let mut cum = vec![0.0];
     for w in pts.windows(2) {
         cum.push(cum.last().unwrap() + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
@@ -265,14 +263,17 @@ fn trochoid(pts: &[[f64; 2]], rl: f64, adv: f64) -> Vec<[f64; 2]> {
     };
     let n = (total / adv).ceil().max(1.0) as usize;
     let a = total / n as f64;
-    const M: usize = 24;
+    // chords within 0.025 mm of the circle, which the arc fitting takes (`crate::arcs`)
+    let m = (std::f64::consts::PI / (1.0 - 0.025 / rl.max(0.025)).acos()).ceil() as usize;
+    let m = m.max(24);
+    let side = if wall_right { -1.0 } else { 1.0 };
     let mut out = vec![pts[0]];
     for k in 0..n {
         let (c, t) = at(k as f64 * a);
-        // start on the right of the path, go round counter-clockwise (forward first)
-        let e1 = [t[1], -t[0]];
-        for j in 0..=M {
-            let th = std::f64::consts::TAU * j as f64 / M as f64;
+        // start on the side away from the wall, go round forward first
+        let e1 = [side * t[1], -side * t[0]];
+        for j in 0..=m {
+            let th = std::f64::consts::TAU * j as f64 / m as f64;
             out.push([
                 c[0] + rl * (th.cos() * e1[0] + th.sin() * t[0]),
                 c[1] + rl * (th.cos() * e1[1] + th.sin() * t[1]),
@@ -281,7 +282,7 @@ fn trochoid(pts: &[[f64; 2]], rl: f64, adv: f64) -> Vec<[f64; 2]> {
     }
     // back to where the first circle began, so that the ring ends where it started
     let (c, t) = at(0.0);
-    out.push([c[0] + rl * t[1], c[1] - rl * t[0]]);
+    out.push([c[0] + rl * side * t[1], c[1] - rl * side * t[0]]);
     out
 }
 
@@ -305,6 +306,7 @@ mod tests {
             tab_n: 4.0,
             lead: 0.0,
             troch: None,
+            wall_right: false,
             corners: None,
         }
     }
@@ -366,12 +368,13 @@ mod tests {
                                     "lead mismatch for {role:?} lead={lead_on}"
                                 );
 
-                                // Row 2: helix on closed Profile or gen==0 / entry PocketRing
+                                // Row 2: helix on closed Profile or gen==0 / entry PocketRing, not on one of loops
+                                let loops = matches!(role, Role::PocketRing { loops: true, .. });
                                 let expect_helix = if helix_on {
                                     match role {
                                         Role::Profile { inside } => Some(inside),
                                         Role::PocketRing { gen, entry, .. }
-                                            if gen == 0 || entry =>
+                                            if !loops && (gen == 0 || entry) =>
                                         {
                                             Some(true)
                                         }
@@ -420,7 +423,7 @@ mod tests {
                                     // Row 6: ramp when on, no lead, not Other, and not inner_plunge pocket ring
                                     let is_pocket = matches!(role, Role::PocketRing { .. });
                                     let ip = is_pocket && ramp_on && so <= 45.0;
-                                    let expect_ramp = ramp_on
+                                    let expect_ramp = (ramp_on || loops && helix_on)
                                         && !has_lead
                                         && !matches!(role, Role::Other)
                                         && match role {

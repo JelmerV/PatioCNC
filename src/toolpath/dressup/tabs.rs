@@ -156,7 +156,7 @@ fn off_corner(
 
 /// Levels the floor of a pass that ramped down round this path and was not levelled since: next to its start it is still a whole pass
 /// higher, and the pass under it would cut both at once.
-fn level(b: &mut PathBuilder, s: &DressupSettings, pts: &[[f64; 2]], reliefs: &[Option<[f64; 2]>]) {
+fn level(b: &mut PathBuilder, s: &DressupSettings, pts: &[[f64; 2]], reliefs: &[Vec<super::Way>]) {
     let ramped = b.items.iter().rev().find_map(|i| match i {
         Item::Move(m) if m.kind == MoveKind::Relief => None,
         Item::Move(m) => Some(m.kind == MoveKind::Ramp),
@@ -182,7 +182,7 @@ pub(in crate::toolpath) fn emit_pass(
     pts: &[[f64; 2]],
     z: f64,
     iv: &[[f64; 2]],
-    reliefs: &[Option<[f64; 2]>],
+    reliefs: &[Vec<super::Way>],
 ) {
     level(b, s, pts, reliefs);
     let mut cum = vec![0.0];
@@ -251,23 +251,9 @@ pub(in crate::toolpath) fn emit_pass(
             s.feed,
             MoveKind::Cut,
         );
-        if let Some(target) = reliefs.get(i).copied().flatten() {
+        for &way in reliefs.get(i).into_iter().flatten() {
             // a corner inside a tab (one over the start included: the pass stays on top of it to the end) is relieved at the tab's top
-            let rz = zh;
-            b.feed(
-                Some(target[0]),
-                Some(target[1]),
-                Some(rz),
-                s.feed,
-                MoveKind::Relief,
-            );
-            b.feed(
-                Some(pts[i][0]),
-                Some(pts[i][1]),
-                Some(rz),
-                s.feed,
-                MoveKind::Relief,
-            );
+            super::emit_relief(b, s, pts[i], way, zh);
         }
     }
 }

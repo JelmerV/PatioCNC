@@ -2,9 +2,9 @@
 use super::note::{Note, NoteCode, Unit};
 use super::oppath::{Cancel, GenError, OpPath};
 use super::plan::{finish_depths, OpCtx, PlanTool};
-use super::{no_shapes_note, num, to_fixed, TabMark, ToolGeo};
+use super::{no_shapes_note, num, to_fixed, ShapeKind, TabMark, ToolGeo};
 use crate::clip::{self, Path};
-use crate::i18n::tr_f;
+use crate::i18n::{tr_f, tr_nf};
 use crate::model::{Tool, Units};
 use crate::modes::CutDir;
 use crate::opkind::{OpKind, Setting};
@@ -312,6 +312,11 @@ pub(super) struct CutSetup<'a> {
     pub(super) ctx: OpCtx,
 }
 
+/// The radius of the loops that open a slot (trochoidal and adaptive clearing), a share of the tool's diameter.
+const LOOP: f64 = 0.2;
+/// The most a loop steps on where adaptive clearing opens a wall, % of the tool's diameter.
+const OPENING_STEP: f64 = 15.0;
+
 /// Runs the shared shape, tool, contour and depth checks for a cutting operation.
 /// Returns `Ok(None)` when the operation has no shapes after filtering (the note has been pushed).
 ///
@@ -371,16 +376,75 @@ pub(super) fn prepare_cut_to<'a>(
     let (dia, so, pd, feed, plunge) = (tool.dia, tool.so, tool.pd, tool.feed, tool.plunge);
     let (depth, z0, sz) = (op.common.depth, cut.z0, cut.safe_z);
     let geo = ToolGeo::new(&tool);
+    if !matches!(kind, OpKind::Drill | OpKind::Bore) {
+        notes.extend(flat_point_note(k, &pre, &geo, &tool, ku));
+    }
     let rr = dia / 2.0;
     // In-place duplicates remain separate editable objects, but an identical closed contour must be cut once.
     // Feeding it twice to the even-odd region would cancel it (and duplicate on-line profile cuts).
     let mut seen_closed = std::collections::HashSet::new();
+    let mut doubles = 0;
     let closed: Vec<Path> = mine
         .iter()
         .filter(|l| l.closed() && l.pts().len() / 2 > 2)
-        .filter(|l| seen_closed.insert(l.pts()))
+        .filter(|l| {
+            let new = seen_closed.insert(crate::outlines::key(l.pts()));
+            doubles += usize::from(!new);
+            new
+        })
         .map(|l| l.path())
         .collect();
+    // Drill and Bore go by each circle's centre and say so themselves
+    if !matches!(kind, OpKind::Drill | OpKind::Bore) {
+        if doubles > 0 {
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_nf(
+                        doubles as u64,
+                        "{pre}{n} outline is drawn twice in the same place: it is cut once.",
+                        "{pre}{n} outlines are drawn twice in the same place: they are cut once.",
+                        &[("pre", &pre)],
+                    ),
+                )
+                .code(NoteCode::DoubleOutline)
+                .setting(Setting::Shapes)
+                .value("count", doubles as f64, Unit::Count),
+            );
+        }
+        let near = crate::outlines::near_doubles(&closed);
+        if let Some(at) = near.first() {
+            let args: [(&str, &dyn std::fmt::Display); 4] = [
+                ("pre", &pre),
+                ("x", &num(fl(at[0]))),
+                ("y", &num(fl(at[1]))),
+                ("un", &un),
+            ];
+            // On the line follows each of them; anything else takes what lies between them for the shape
+            let text = if kind == OpKind::Online {
+                tr_nf(
+                    near.len() as u64,
+                    "⚠ {pre}{n} outline lies almost on top of another one, near {x}, {y} {un}: both are cut. Delete one of them.",
+                    "⚠ {pre}{n} outlines lie almost on top of another one, first near {x}, {y} {un}: all of them are cut. Delete one of each pair.",
+                    &args,
+                )
+            } else {
+                tr_nf(
+                    near.len() as u64,
+                    "⚠ {pre}{n} outline lies almost on top of another one, near {x}, {y} {un}: only the thin ring between the two counts as the shape, so the tool can cut into the part. Delete one of them.",
+                    "⚠ {pre}{n} outlines lie almost on top of another one, first near {x}, {y} {un}: only the thin ring between the two counts as the shape, so the tool can cut into the part. Delete one of each pair.",
+                    &args,
+                )
+            };
+            notes.push(
+                Note::of_op(k, text)
+                    .code(NoteCode::NearDoubleOutline)
+                    .setting(Setting::Shapes)
+                    .at([at[0], at[1], 0.0])
+                    .value("count", near.len() as f64, Unit::Count),
+            );
+        }
+    }
     let open: Vec<Path> = mine
         .iter()
         .filter(|l| !l.closed())
@@ -473,7 +537,12 @@ pub(super) fn prepare_cut_to<'a>(
         lead,
         slow: wall.slow,
         troch: match clearing {
-            Some(Clearing::Trochoidal { step_pct }) => Some((dia * 0.2, dia * step_pct / 100.0)),
+            Some(Clearing::Trochoidal { step_pct }) => Some((dia * LOOP, dia * step_pct / 100.0)),
+            // the slot along the wall is opened with loops, each a light stepover further on: with a larger one the cutter would be in the
+            // wood over most of its front again
+            Some(Clearing::Adaptive { stepover }) => {
+                Some((dia * LOOP, dia * stepover.min(OPENING_STEP) / 100.0))
+            }
             _ => None,
         },
         corners: wall.corners.map(Into::into),
@@ -652,6 +721,36 @@ pub(super) fn cone_walls_note(k: usize, pre: &str, geo: &ToolGeo, tool: &Tool) -
     .code(NoteCode::ConeSlopedWalls)
     .setting(Setting::Tool)
     .tool(ToolRole::Main, Some(&tool.id))
+}
+
+/// The note of a V-bit or engraving bit with a tip radius: the tip counts as round, but such bits are also sold with a flat point of
+/// that half width, which cuts wider. `None` for a sharp tip and for a tapered ball nose, whose tip is a ball.
+fn flat_point_note(k: usize, pre: &str, geo: &ToolGeo, tool: &Tool, ku: f64) -> Option<Note> {
+    if geo.rt <= 0.0 || !matches!(geo.shape, ShapeKind::VBit | ShapeKind::Engrave) {
+        return None;
+    }
+    // the flank of the flat point is this far outside the one that touches the ball
+    let wider = geo.rt * (1.0 + geo.tn - geo.tn.hypot(1.0));
+    // an engraving bit's fine tip makes no difference that shows
+    if geo.rt < 0.1 {
+        return None;
+    }
+    let (un, dec) = if ku == 1.0 { ("mm", 2) } else { ("in", 3) };
+    let fl = |v: f64| num(to_fixed(v / ku, dec));
+    Some(
+        Note::of_op(
+            k,
+            tr_f(
+                "{pre}the tip of this bit counts as round. If it has a flat point, the walls come out {v} {un} wider on each side, and thin lines up to {r} {un}.",
+                &[("pre", &pre), ("v", &fl(wider)), ("r", &fl(geo.rt)), ("un", &un)],
+            ),
+        )
+        .code(NoteCode::FlatPointWider)
+        .setting(Setting::Tool)
+        .tool(ToolRole::Main, Some(&tool.id))
+        .value("wider", wider, Unit::Mm)
+        .value("tip", geo.rt, Unit::Mm),
+    )
 }
 
 /// Standard operation header comment written for profile, pocket, vcarve, drill and bore operations.

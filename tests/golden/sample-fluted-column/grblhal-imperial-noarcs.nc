@@ -3,7 +3,7 @@
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X1.9375)
 (                        Y0.9464.)
 (Tools:                  T1 1/4in ball nose, T2 1/4in compression bit. The program pauses 1)
-(                        time for you to change the tool -to 0.25 in-.)
+(                        time for you to change the tool -to 0.25 in: 1/4in compression bit-.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
 (Cutting:                Down to Z -0.5 in. 236 in of cutting, about 3 min 51 s in all.)
@@ -1404,7 +1404,7 @@ G1 X1.092 Y3.5517
 G1 X1.0625 Y3.5625
 G0 Z0.1969
 M5
-M0 ; Change tool to 0.25 in, then touch off Z0 and resume
+M0 ; Change tool to 0.25 in: 1/4in compression bit, then touch off Z0 and resume
 (Tool: 1/4in compression bit)
 G0 Z0.1969
 M3 S18000

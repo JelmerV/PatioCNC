@@ -305,7 +305,11 @@ pub fn inspect_text_until(
         .iter()
         .filter_map(|x| stop_message(x))
         .filter_map(tool_change)
-        .map(|m| m.split(", then").next().unwrap_or("").to_string())
+        .map(|m| {
+            m.rsplit_once(", then touch off")
+                .map_or(m, |(t, _)| t)
+                .to_string()
+        })
         .collect();
     let m6_changes = r
         .iter()

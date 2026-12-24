@@ -5,8 +5,8 @@
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
 ; Tools:                  T1 1/4in compression bit, T2 1/4in ball nose, T3 6 mm ball nose. The
-; program pauses 2 times for you to change the tool -to 6.35 mm, then 6
-; mm-.
+; program pauses 2 times for you to change the tool -to 6.35 mm: 1/4in
+; ball nose, then 6 mm: 6 mm ball nose-.
 ; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
 ; does not know how long each tool is.
 ; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
@@ -1393,7 +1393,7 @@ G1 Y77.438
 G1 Y78.563
 G1 Y79.688
 G0 Z5
-M0 Stop the spindle and change tool to 6.35 mm, then touch off Z 0 and resume
+M0 Stop the spindle and change tool to 6.35 mm: 1/4in ball nose, then touch off Z 0 and resume
 ; Tool: 1/4in ball nose
 G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
@@ -3598,7 +3598,7 @@ G1 X9.188
 G1 Y80.813
 G1 X80.813
 G0 Z5
-M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
+M0 Stop the spindle and change tool to 6 mm: 6 mm ball nose, then touch off Z 0 and resume
 ; Tool: 6 mm ball nose
 G0 Z5
 M0 Start the spindle at 18000 rpm, then resume

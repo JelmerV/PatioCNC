@@ -5,8 +5,8 @@
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
 ; Tools:                  T1 60 V-bit -1/4in-, T2 1/8in flat end mill. The program pauses 3
-; times for you to change the tool -to 3.175 mm, then 6.35 mm, then
-; 3.175 mm-.
+; times for you to change the tool -to 3.175 mm: 1/8in flat end mill,
+; then 6.35 mm: 60 V -bit -1/4in -, then 3.175 mm: 1/8in flat end mill-.
 ; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
 ; does not know how long each tool is.
 ; Pauses:                 The program stops 5 times with the spindle off: 'Start the spindle at
@@ -17902,7 +17902,7 @@ G1 X86.84 Y118.88 Z0 F1800
 G1 X90.44 Y118.88 Z-5.178 F730.8
 G1 X90.44 Y113.48 Z0 F1800
 G0 Z5
-M0 Stop the spindle and change tool to 3.175 mm, then touch off Z 0 and resume
+M0 Stop the spindle and change tool to 3.175 mm: 1/8in flat end mill, then touch off Z 0 and resume
 ; Tool: 1/8in flat end mill
 G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
@@ -20265,7 +20265,7 @@ G1 X132.347 Y110.716
 G1 X131.759 Y110.586
 G1 X131.173 Y110.393
 G0 Z5
-M0 Stop the spindle and change tool to 6.35 mm, then touch off Z 0 and resume
+M0 Stop the spindle and change tool to 6.35 mm: 60 V -bit -1/4in -, then touch off Z 0 and resume
 ; Tool: 60 V-bit -1/4in-
 G0 Z5
 M0 Start the spindle at 18000 rpm, then resume
@@ -21445,7 +21445,7 @@ G1 X144.821 Y91.05
 G1 X145.165 Y91.016
 G1 X145.421 Y91.045
 G0 Z5
-M0 Stop the spindle and change tool to 3.175 mm, then touch off Z 0 and resume
+M0 Stop the spindle and change tool to 3.175 mm: 1/8in flat end mill, then touch off Z 0 and resume
 ; Tool: 1/8in flat end mill
 G0 Z5
 M0 Start the spindle at 18000 rpm, then resume

@@ -5,6 +5,7 @@
 //!
 //! The rules that read the file's text, not its data (an air cut, a job dialect, tab anchors by shape index, group marks), read it
 //! through one [`Probe`]: the text is read once more, skipping everything but the job, the operations and the marks of the shapes.
+//! What a rule cannot read refuses the file ([`Unreadable`]): read past, it would be a group, an air cut or a tab lost without a word.
 
 mod groups;
 pub(crate) use groups::{groups, import_groups, marked};
@@ -15,11 +16,41 @@ use serde::de::IgnoredAny;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
+/// A part of a project file's text that a rule here cannot read: which, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unreadable(String);
+
+impl std::fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&tr_f(
+            "Part of this project cannot be read: {e}. The file is damaged or was changed by another program.",
+            &[("e", &self.0)],
+        ))
+    }
+}
+
+impl std::error::Error for Unreadable {}
+
+/// Reads `raw`, the value of `key`.
+fn part<'a, T: Deserialize<'a>>(key: &str, raw: &'a RawValue) -> Result<T, Unreadable> {
+    serde_json::from_str(raw.get()).map_err(|e| {
+        // the position is one in `raw`, not in the file
+        let e = e.to_string();
+        let what = e.rsplit_once(" at line ").map_or(&*e, |(what, _)| what);
+        Unreadable(format!("{key}: {what}"))
+    })
+}
+
+/// A whole number or nothing; an error names the key.
+fn group_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+    Option::deserialize(d).map_err(|e| serde::de::Error::custom(format_args!("loops.ug: {e}")))
+}
+
 /// What only a shape of a PutiaCNC file has.
 #[derive(Deserialize, Default)]
 struct Mark {
     /// The group made with its Ctrl+G: shapes with the same number belong together.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "group_number")]
     ug: Option<i64>,
     /// Another name for `op`.
     #[serde(default)]
@@ -32,8 +63,7 @@ struct PartMarks {
     loops: Vec<Mark>,
 }
 
-/// The parts of a project file's text the text rules read. Read once per load, after the file has loaded (so the text is a project:
-/// the probe itself cannot fail then; on other text every part is empty).
+/// The parts of a project file's text the text rules read. Read once per load, after the file has decoded.
 pub struct Probe<'a> {
     job: Option<&'a RawValue>,
     ops: Option<&'a RawValue>,
@@ -43,7 +73,7 @@ pub struct Probe<'a> {
 }
 
 impl<'a> Probe<'a> {
-    pub fn read(json: &'a str) -> Probe<'a> {
+    pub fn read(json: &'a str) -> Result<Probe<'a>, Unreadable> {
         #[derive(Deserialize)]
         struct File<'a> {
             #[serde(default, borrow)]
@@ -60,8 +90,8 @@ impl<'a> Probe<'a> {
             #[serde(default)]
             parts: Vec<PartMarks>,
         }
-        let d = serde_json::from_str::<File>(json).ok().and_then(|f| f.data);
-        match d {
+        let file: File = serde_json::from_str(json).map_err(|e| Unreadable(e.to_string()))?;
+        Ok(match file.data {
             Some(d) => Probe {
                 job: d.job,
                 ops: d.ops,
@@ -74,7 +104,7 @@ impl<'a> Probe<'a> {
                 loops: vec![],
                 parts: vec![],
             },
-        }
+        })
     }
 
     /// Whether the job of the file names a dialect or line numbers (`job.post`, `job.numbered`), as versions before 0.8.0 kept
@@ -104,22 +134,21 @@ impl<'a> Probe<'a> {
             .is_some_and(|j| serde_json::from_str::<Job>(j.get()).map_or(true, |j| j.air.is_some()))
     }
 
-    /// Whether the job of the file sets the old project-wide air-cut switch (`job.air: true`). Parsed from `data.job` alone; a job
-    /// whose `air` is not a flag sets nothing.
-    pub fn job_air(&self) -> bool {
+    /// Whether the job of the file sets the old project-wide air-cut switch (`job.air: true`). Parsed from `data.job` alone. An `air`
+    /// that is not a flag, or is there twice, is unreadable: whether to cut is not to be guessed.
+    pub fn job_air(&self) -> Result<bool, Unreadable> {
         #[derive(Deserialize)]
         struct Job {
             #[serde(default)]
             air: bool,
         }
-        self.job
-            .and_then(|j| serde_json::from_str::<Job>(j.get()).ok())
-            .is_some_and(|j| j.air)
+        let job = self.job.map(|j| part::<Job>("job.air", j)).transpose()?;
+        Ok(job.is_some_and(|j| j.air))
     }
 
-    /// The operations whose manual tabs were anchored by shape index (`tabPts[].l` without `s`), as versions before stable shape
-    /// ids wrote them, as `(index, label)`. Parsed from `data.ops` alone; empty when none did (or the text is not a project).
-    pub fn old_tab_ops(&self) -> Vec<(usize, String)> {
+    /// The operations whose manual tabs were anchored by shape index (`tabPts[].l` without the id `s`), as versions before stable shape
+    /// ids wrote them, as `(index, label)`. Parsed from `data.ops` alone; empty when none did.
+    pub fn old_tab_ops(&self) -> Result<Vec<(usize, String)>, Unreadable> {
         #[derive(Deserialize)]
         struct Op {
             #[serde(default)]
@@ -135,19 +164,14 @@ impl<'a> Probe<'a> {
             #[serde(default, rename = "tabPts")]
             tab_pts: Option<Vec<serde_json::Map<String, serde_json::Value>>>,
         }
-        let Some(ops) = self
-            .ops
-            .and_then(|o| serde_json::from_str::<Vec<Op>>(o.get()).ok())
-        else {
-            return Vec::new();
-        };
+        let ops = self.ops.map(|o| part::<Vec<Op>>("ops", o)).transpose()?;
+        let ops = ops.unwrap_or_default();
         let mut out = Vec::new();
         for (i, o) in ops.iter().enumerate() {
             let Some(pts) = &o.p.tab_pts else { continue };
-            if !pts
-                .iter()
-                .any(|t| t.contains_key("l") && !t.contains_key("s"))
-            {
+            // no shape has the id 0
+            let anchored = |t: &serde_json::Map<_, _>| t.get("s").is_some_and(|s| *s != 0);
+            if !pts.iter().any(|t| t.contains_key("l") && !anchored(t)) {
                 continue;
             }
             let label = if o.name.trim().is_empty() {
@@ -157,25 +181,25 @@ impl<'a> Probe<'a> {
             };
             out.push((i, label));
         }
-        out
+        Ok(out)
     }
 }
 
 /// What a PatioCNC file has that this program never writes, by its key: a key of PutiaCNC's files that would change what is cut if it
 /// were ignored. None in a file this program saved.
-pub(crate) fn foreign(probe: &Probe) -> Option<&'static str> {
+pub(crate) fn foreign(probe: &Probe) -> Result<Option<&'static str>, Unreadable> {
     let marks = || probe.loops.iter().chain(probe.parts.iter().flatten());
-    if probe.job_has_air() {
+    Ok(if probe.job_has_air() {
         Some("job.air")
     } else if probe.job_names_a_dialect() {
         Some("job.post")
-    } else if !probe.old_tab_ops().is_empty() {
+    } else if !probe.old_tab_ops()?.is_empty() {
         Some("tabPts.l")
     } else if marks().any(|m| m.ops.is_some()) {
         Some("loops.ops")
     } else {
         marks().any(|m| m.ug.is_some()).then_some("loops.ug")
-    }
+    })
 }
 
 /// What a PutiaCNC file holds that PutiaCNC never had: curves, groups in groups, linked features, generated sets or a cutting order.
@@ -196,12 +220,16 @@ pub(crate) fn newer_than_putia(d: &ProjectData) -> Option<&'static str> {
 /// compat(L-PROJ-01): see docs/legacy.md. The project-wide air-cut switch of older projects (`job.air`) goes onto each operation:
 /// dropping it would cut what was meant as an air cut (P04). The model has no such switch (C01, slice 8.4): it is read from the
 /// file's text alone, here, before anything reads the operations.
-pub(crate) fn air_cut_onto_operations(d: &mut ProjectData, probe: &Probe) {
-    if probe.job_air() {
+pub(crate) fn air_cut_onto_operations(
+    d: &mut ProjectData,
+    probe: &Probe,
+) -> Result<(), Unreadable> {
+    if probe.job_air()? {
         for o in d.ops.iter_mut() {
             o.p.air = true;
         }
     }
+    Ok(())
 }
 
 /// compat(L-PROJ-02): see docs/legacy.md. A project without a machine copy whose job names a dialect or line numbers
@@ -219,7 +247,9 @@ pub(crate) fn machine_for_job_dialect(d: &mut ProjectData, probe: &Probe) {
 /// The operations of a project file's text whose manual tabs were anchored by shape index, as `(index, label)`
 /// ([`Probe::old_tab_ops`]). Empty when none did (or the text is not a project).
 pub fn old_tab_ops(json: &str) -> Vec<(usize, String)> {
-    Probe::read(json).old_tab_ops()
+    Probe::read(json)
+        .and_then(|p| p.old_tab_ops())
+        .unwrap_or_default()
 }
 
 /// compat(L-PROJ-03): see docs/legacy.md. Manual tabs anchored by shape index (before stable shape ids) cannot be read, and

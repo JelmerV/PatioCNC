@@ -837,12 +837,12 @@ impl Document {
         crate::pick::edge(&self.file.data, p, tol, true, &Selection::new()).map(|h| h.id(true))
     }
 
-    /// Shape ids belonging to the same text or user group as `seed`.
+    /// Shape ids belonging to the same text or linked feature as `seed`.
     pub fn unit_of(&self, seed: &[ObjectId]) -> Vec<ObjectId> {
         crate::selection::unit_of(&self.file.data, seed)
     }
 
-    /// All shapes belonging to the same unit (text or group) as shape `id`.
+    /// All shapes belonging to the same unit (text or linked feature) as shape `id`.
     pub fn text_siblings(&self, id: ObjectId) -> Vec<ObjectId> {
         self.unit_of(&[id])
     }

@@ -1,5 +1,5 @@
 //! The unified Objects panel of the left sidebar: layers as expandable containers holding every shape,
-//! placed text, and user group.
+//! placed text, and group.
 //!
 //! - Layer headers show a subtle active-drawing-layer indicator (left accent bar + small pen icon) that
 //!   is visually distinct from object selection (blue row fill).

@@ -120,7 +120,7 @@ fn spec_style(spec: &crate::model::TextSpec) -> TextStyle {
 ///   the overshoot of round letters, for words without descenders), and they keep the old left edge, middle or right edge as the
 ///   alignment says. Other flows need `old_font`.
 ///
-/// The letters keep the group, the layer, the Edit > Group, the operations and the visibility of the old first letter. When there are as
+/// The letters keep the group, the layer, the operations and the visibility of the old first letter. When there are as
 /// many shapes as before they also keep their ids (and with them any tabs, as "Edit text" does); else the old ones and their tabs go and
 /// the new ones get fresh ids, in the old letters' place in the drawing order. The group's name and its settings (`content`, `font`)
 /// follow. Nothing changes when an error is returned.

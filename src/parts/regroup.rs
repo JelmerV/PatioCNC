@@ -29,7 +29,30 @@ pub(crate) fn scope_of(d: &ProjectData, id: ObjectId) -> Option<Scope> {
     d.parts.iter().find(has).map(|p| Some(p.id))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The shapes and definitions of the places the functions here went to, for tests that count work.
+    pub(crate) static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts a look at `scope`, as going through all its shapes.
+fn looked(d: &ProjectData, scope: Scope) {
+    #[cfg(test)]
+    LOOKED_AT.set(
+        LOOKED_AT.get()
+            + match scope {
+                None => d.loops.len(),
+                Some(id) => {
+                    let p = d.parts.iter().find(|p| p.id == id);
+                    d.parts.len() + p.map_or(0, |p| p.loops.len())
+                }
+            },
+    );
+    let _ = (d, scope);
+}
+
 pub(crate) fn loops(d: &ProjectData, scope: Scope) -> &[LoopData] {
+    looked(d, scope);
     match scope {
         None => &d.loops,
         Some(id) => (d.parts.iter().find(|p| p.id == id)).map_or(&[], |p| &p.loops),
@@ -58,6 +81,7 @@ type Lists<'a> = (
 );
 
 fn lists(d: &mut ProjectData, scope: Scope) -> Option<Lists<'_>> {
+    looked(d, scope);
     match scope {
         None => Some((&mut d.loops, &mut d.groups, &mut d.instances)),
         Some(id) => (d.parts.iter_mut().find(|p| p.id == id))
@@ -126,6 +150,29 @@ pub(crate) fn repeats(d: &ProjectData, arr: Option<i64>) -> bool {
 
 fn at_origin(i: &PartInstance) -> bool {
     i.x == 0.0 && i.y == 0.0 && i.rot_deg == 0.0 && !i.mirror
+}
+
+/// The place on the stock that [`first_place`] finds, for each of `parts` that has one.
+pub(crate) fn first_places(
+    d: &ProjectData,
+    parts: &HashSet<ObjectId>,
+) -> HashMap<ObjectId, PartInstance> {
+    let mut out = HashMap::new();
+    if parts.is_empty() {
+        return out;
+    }
+    let defs = Defs::new(d);
+    for l in d.instances.iter().flat_map(|i| defs.levels(i)) {
+        let part = l.part.id;
+        if parts.contains(&part) {
+            // as an instance of the Part itself, also when that is in another
+            out.entry(part).or_insert_with(|| PartInstance {
+                part,
+                ..l.place.into_owned()
+            });
+        }
+    }
+    out
 }
 
 /// The place `scope` has on the stock: its first, when it has several.
@@ -215,6 +262,45 @@ pub(crate) fn take(d: &mut ProjectData, scope: Scope, ids: &Selection) -> Load {
         .collect();
     groups.retain(|g| !used.contains(&g.id) || still.contains(&g.id));
     out
+}
+
+/// Takes the shapes `gone` out of `scope`, with their tabs and the text and feature groups nothing else there uses.
+pub(crate) fn drop_shapes(d: &mut ProjectData, scope: Scope, gone: &Selection) {
+    match scope {
+        None => {
+            for v in d.ops.iter_mut().filter_map(|o| o.p.tab_pts.as_mut()) {
+                v.retain(|t| !gone.contains(&t.s));
+            }
+        }
+        Some(id) => {
+            if let Some(p) = d.parts.iter_mut().find(|p| p.id == id) {
+                p.tabs.retain(|t| !gone.contains(&t.s));
+            }
+        }
+    }
+    let Some((loops, groups, _)) = lists(d, scope) else {
+        return;
+    };
+    let (mut used, mut still) = (HashSet::new(), HashSet::new());
+    loops.retain(|l| {
+        let goes = gone.contains(&l.id);
+        let set = if goes { &mut used } else { &mut still };
+        set.extend(l.grp);
+        !goes
+    });
+    groups.retain(|g| !used.contains(&g.id) || still.contains(&g.id));
+}
+
+/// Adds the instances `new` to `scope`, at their places by id as [`put`] does.
+pub(crate) fn place_all(d: &mut ProjectData, scope: Scope, new: Vec<PartInstance>) {
+    let Some((_, _, instances)) = lists(d, scope) else {
+        return;
+    };
+    let sorted = instances.is_sorted_by_key(|i| i.id);
+    instances.extend(new);
+    if sorted {
+        instances.sort_by_key(|i| i.id);
+    }
 }
 
 /// Adds `v` to `list` at its place by `id`, when the list is in that order, and else at the end: what goes and comes back is then

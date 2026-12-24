@@ -1,17 +1,15 @@
 //! What is in which group: group, ungroup, put into a group and take out of one. Nothing that is cut changes.
-use super::{
-    ask, lost_notice, only_regrouped, sound, step, why, Answer, Done, Miss, Plan, Refused,
-};
-use crate::cut_order::{self, ranks, Origin, Was};
+use super::{ask, lost_notice, only_regrouped, step, why, Answer, Done, Miss, Plan, Refused};
+use crate::cut_order::{ranks, Origin, Was};
 use crate::document::Document;
 use crate::i18n::{n_, tr, tr_f};
-use crate::ids::ObjectId;
+use crate::ids::{Fresh, ObjectId};
 use crate::model::{PartDef, PartInstance, ProjectData};
 use crate::parts::regroup::{
     copy_definitions, instances, into, loops, old_features, out, path, placed, placed_mut, points,
     put, rebase, scope_of, settle, take, Load, Scope,
 };
-use crate::parts::same::{same_cut, Differs};
+use crate::parts::same::Differs;
 use crate::parts::{self, SEARCH_WORK};
 use crate::selection::Selection;
 use crate::shapes::{self, linked::Memo};
@@ -27,11 +25,15 @@ pub fn group(doc: &mut Document, sel: &Selection) -> Answer {
 /// The name of the next group: "Group" with the first number that is free.
 fn next_name(d: &ProjectData) -> String {
     let taken = crate::objects::part_names(d);
-    let name = |n: usize| tr_f("Group {n}", &[("n", &n)]);
     (1..)
         .map(name)
         .find(|n| !taken.contains(n.as_str()))
         .unwrap_or_default()
+}
+
+/// The name of group number `n`.
+pub(super) fn name(n: usize) -> String {
+    tr_f("Group {n}", &[("n", &n)])
 }
 
 pub(super) fn grouped(before: &ProjectData, sel: &Selection, memo: &Memo) -> Result<Plan, Refused> {
@@ -75,7 +77,13 @@ fn grouped_at(
     memo: &Memo,
 ) -> Option<Result<Plan, Miss>> {
     let mut w = before.clone();
-    let (id, locked) = gather(&mut w, scope, all, at, &mut { SEARCH_WORK })?;
+    let mut ids = Fresh::new(&w);
+    let new = New {
+        name: next_name(&w),
+        part: ids.next(&mut w),
+        placed: ids.next(&mut w),
+    };
+    let (id, locked) = gather(&mut w, scope, all, at, new, &mut { SEARCH_WORK })?;
     crate::arrays::prune(&mut w);
     let lost = match only_regrouped(before, &mut w, &Was::new(), memo) {
         Ok(lost) => lost,
@@ -92,16 +100,23 @@ fn grouped_at(
     Some(Ok(Plan { data: w, done }))
 }
 
-/// Puts `all` in a new group in `scope` with its origin at `at`. Returns its id and whether it is locked; none, with nothing done, when
+/// What a new group is called, and the ids of its definition and of the group placed.
+pub(super) struct New {
+    pub name: String,
+    pub part: ObjectId,
+    pub placed: ObjectId,
+}
+
+/// Puts `all` in the group `new` in `scope` with its origin at `at`. Returns its id and whether it is locked; none, with nothing done, when
 /// that is no place for them. `work` is what may be spent on start points and tabs ([`SEARCH_WORK`]).
-fn gather(
+pub(super) fn gather(
     w: &mut ProjectData,
     scope: Scope,
     all: &Selection,
     at: [f64; 2],
+    new: New,
     work: &mut u64,
 ) -> Option<(ObjectId, bool)> {
-    let name = next_name(w);
     let locked = reasons::any_locked(w, scope, all);
     let points = points(w, scope, all);
     let mut inst = PartInstance {
@@ -132,13 +147,12 @@ fn gather(
     for i in &mut load.instances {
         (i.hide, i.lock, i.arr) = (i.hide && !inst.hide, i.lock && !own_lock, None);
     }
-    let part = crate::ids::fresh(w);
+    let (part, id) = (new.part, new.placed);
     w.parts.push(PartDef {
         id: part,
-        name,
+        name: new.name,
         ..PartDef::default()
     });
-    let id = crate::ids::fresh(w);
     (inst.id, inst.part) = (id, part);
     put(
         w,
@@ -151,40 +165,6 @@ fn gather(
     put(w, Some(part), load);
     settle(w, Some(part), all, &points, work);
     Some((id, locked))
-}
-
-/// Makes a group of each of `all`, shapes of a file that belong together, as [`group`] does. One that cannot be in one group stays loose, and
-/// so does one whose shapes went into another with a text they share. So do all of them when the project would then cut another shape, or could not be cut: they are looked at once, together.
-/// Returns how many stayed loose.
-pub(crate) fn group_opened(d: &mut ProjectData, all: &[(Scope, Selection)]) -> usize {
-    let mut w = d.clone();
-    let mut loose = 0;
-    let mut work = SEARCH_WORK;
-    for (scope, sel) in all {
-        let here = loops(&w, *scope).iter().filter(|l| sel.contains(&l.id));
-        let all = here.count() == sel.len();
-        let sel = &reasons::whole(&w, *scope, sel);
-        if all && reasons::units(&w, *scope, sel) < 2 {
-            continue; // one text is one thing already
-        }
-        let locked = reasons::own_lock(&w, *scope, sel);
-        let made = (all && reasons::apart(&w, *scope, sel).is_none())
-            .then(|| gather(&mut w, *scope, sel, [0.0; 2], &mut work))
-            .flatten();
-        loose += usize::from(made.is_none());
-        // the lock of a layer is one to unlock already
-        if let Some(i) = made.and_then(|(id, _)| placed_mut(&mut w, id)) {
-            i.lock = locked;
-        }
-    }
-    crate::arrays::prune(&mut w);
-    cut_order::keep(d, &mut w, &Was::new(), None);
-    let cut = sound(d, &w).is_ok() && !matches!(same_cut(d, &w), Err(Differs::Shape));
-    if !cut {
-        return all.len();
-    }
-    *d = w;
-    loose
 }
 
 /// Ungroup: each selected group comes apart by one level. Its shapes and the groups in it are then where the group was, hidden and

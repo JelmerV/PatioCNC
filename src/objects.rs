@@ -1,7 +1,7 @@
 //! The names of things as the user sees them, and the object list of the left panel.
 //!
 //! A shape can carry a name the user gave it ("Outer edge", "Mounting holes", "Lettering"). The object list shows one row per thing a
-//! click picks as one (a shape, a placed text, a user group; `selection::unit_of`), with its name, what it is and the operations that cut
+//! click picks as one (a shape, a placed text, a group; `selection::unit_of`), with its name, what it is and the operations that cut
 //! it, and filters the rows by words typed in its search box. Hiding and locking a row sets the flags on every shape of it.
 use crate::i18n::{n_, tr, tr_dyn, tr_f};
 use crate::ids::{LayerId, ObjectId, OperationId};

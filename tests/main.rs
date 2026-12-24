@@ -105,6 +105,7 @@ mod replay;
 mod ring_link;
 mod save_tools;
 mod shared_geometry;
+mod sheet_room;
 mod sheets;
 mod spindle;
 mod split;

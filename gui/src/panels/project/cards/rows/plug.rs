@@ -137,7 +137,7 @@ pub(in super::super) fn sheet_rows(
                         }
                     }
                     if ui.selectable_label(false, new).clicked() {
-                        to = Some(PlugPlace::New(sheets::plug_stock(ctx.main_stock)));
+                        to = Some(PlugPlace::OwnBoard);
                     }
                 })
                 .response

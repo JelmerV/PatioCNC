@@ -11,7 +11,7 @@ use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{OpParams, Stock, Tool};
 use patiocnc_core::opkind::{self, OpKind, PassCount, Setting};
 use patiocnc_core::settings::{FieldContext, FieldKind, FieldValue};
-use patiocnc_core::sheets::{self, PlugPlace};
+use patiocnc_core::sheets::PlugPlace;
 
 use crate::fields::number;
 use crate::fields::row::{seg_width, Reset, Section, GAP};

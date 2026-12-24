@@ -269,6 +269,9 @@ pub fn generate_files_with(
         }
         out.notes
             .retain(|x| x.code != crate::toolpath::NoteCode::NoShapes);
+        if files.is_empty() {
+            crate::sheets::say_beside(&mut out, job.beside);
+        }
 
         let first = &main.ops[g[0]];
         let starting_tool = out

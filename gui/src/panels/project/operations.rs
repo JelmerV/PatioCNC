@@ -341,7 +341,6 @@ pub(super) fn operations_section(
         job_tools: &job_tools,
         machine_now: d.machine.as_ref(),
         cut_mat: &d.stock.cut,
-        main_stock: &d.stock,
         sheets: &sheets,
         stock_t,
         model_h,

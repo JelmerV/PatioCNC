@@ -125,7 +125,6 @@ fn draw_on(
         job_tools: &[],
         machine_now: None,
         cut_mat: "",
-        main_stock: stock,
         sheets: &sheets,
         stock_t: stock.t,
         model_h: None,

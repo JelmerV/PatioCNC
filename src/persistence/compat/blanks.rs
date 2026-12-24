@@ -208,7 +208,7 @@ fn place(d: &mut ProjectData, op: OperationId, blank: &Blank) -> Option<ObjectId
     } else {
         layout::room_for(d, stock.w, stock.h).ok()?
     };
-    let id = layout::add(d, stock, at, blank.clamps(&d.clamps)).ok()?;
+    let id = layout::add(d, plugs::named(d, stock), at, blank.clamps(&d.clamps)).ok()?;
     let by = [at[0] - blank.x, at[1] - blank.y];
     for l in d.loops.iter_mut().filter(|l| l.uses_operation(op)) {
         shapes::translate(l, by[0], by[1]);

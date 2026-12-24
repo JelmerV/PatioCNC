@@ -23,10 +23,11 @@ mod names;
 pub(crate) use names::name_program;
 pub(crate) mod plugs;
 pub use effects::Effects;
+pub(crate) use jobs::{beside_text, say_beside};
 pub use jobs::{
     first_job, generate, generate_cached, generate_job, jobs, prepare, Job, SheetOutput,
 };
-pub(crate) use layout::set_first_stock;
+pub(crate) use layout::{set_first_size, set_first_stock};
 pub use names::{file_suffix, label};
 pub use plugs::{cut_thickness, of_plug, plug_stock, PlugPlace};
 
@@ -50,8 +51,8 @@ pub enum SheetError {
     Missing,
     /// The only sheet cannot be removed.
     Last,
-    /// The plug does not fit beside its pocket on the pocket's own sheet.
-    Pocket,
+    /// The plug does not fit on the sheet with what is cut there.
+    NoRoom,
 }
 
 impl SheetError {
@@ -66,7 +67,7 @@ impl SheetError {
             Self::Overlap => n_("Two sheets lie over each other."),
             Self::Missing => n_("That sheet is no longer in the project."),
             Self::Last => n_("The only sheet of a project cannot be removed."),
-            Self::Pocket => n_("There is no room for the plug beside its pocket on this sheet."),
+            Self::NoRoom => n_("There is no room for the plug on this sheet."),
         })
     }
 }

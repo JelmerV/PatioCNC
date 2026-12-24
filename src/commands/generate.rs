@@ -278,8 +278,13 @@ pub fn add_surfacing(
     let (r, changes) = super::derived(doc.data(), |d| {
         if fill_area {
             if let Some(m) = d.machine.clone() {
-                d.stock.w = m.x;
-                d.stock.h = m.y;
+                let area = crate::model::Stock {
+                    w: m.x,
+                    h: m.y,
+                    ..d.stock.clone()
+                };
+                // other sheets make room
+                crate::sheets::set_first_size(d, area).map_err(|e| e.to_string())?;
             }
         }
         crate::surface::add_surfacing(d, spec).map(|_| ())

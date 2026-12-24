@@ -16,7 +16,9 @@ pub enum PlugPlace {
     BesidePocket,
     /// A sheet of the project (`ObjectId::NONE`: the first).
     Sheet(ObjectId),
-    /// A new sheet of its own, usually made from [`plug_stock`].
+    /// A new sheet of its own, as large and thick as the pocket's, in a contrasting wood ([`plug_stock`]).
+    OwnBoard,
+    /// A new sheet with this board.
     New(Stock),
 }
 
@@ -71,9 +73,10 @@ pub(crate) fn sheet_for(
             index_of(d, *id).ok_or(SheetError::Missing)?;
             Ok(Some(*id))
         }
+        PlugPlace::OwnBoard => sheet_for(d, &PlugPlace::New(plug_stock(&d.stock))),
         PlugPlace::New(stock) => {
             let at = layout::room_for(d, stock.w, stock.h)?;
-            layout::add(d, stock.clone(), at, None).map(Some)
+            layout::add(d, named(d, stock.clone()), at, None).map(Some)
         }
     }
 }
@@ -83,6 +86,8 @@ pub(crate) fn sheet_for(
 /// Returns what the person should know: a set that does not fit it, or why a sheet stays as it was.
 pub(crate) fn boards_from_session(d: &mut ProjectData, sub: &ProjectData) -> Vec<String> {
     let mut notes = vec![];
+    // a set made again here takes new ids, and the session gave out some already
+    d.sid = d.sid.max(sub.sid);
     for s in all(sub) {
         let Some(k) = index_of(d, s.id) else { continue };
         if all(d).get(k).is_some_and(|now| now.stock != s.stock) {
@@ -177,9 +182,21 @@ pub(crate) fn release(d: &mut ProjectData, id: Option<ObjectId>, plug: Option<Op
     }
 }
 
-/// Whether a sheet with this name was made for a plug: it has the name such a sheet gets, and not one a person gave it.
+/// `stock` with a number after its name when a sheet has that name: "Plug", then "Plug 2".
+pub(crate) fn named(d: &ProjectData, mut stock: Stock) -> Stock {
+    let has = |name: &str| all(d).iter().any(|s| s.stock.name.trim() == name);
+    let name = stock.name.trim().to_string();
+    if !name.is_empty() && has(&name) {
+        let free = (2..=super::MAX_SHEETS + 1).map(|n| format!("{name} {n}"));
+        stock.name = free.into_iter().find(|n| !has(n)).unwrap_or(name);
+    }
+    stock
+}
+
+/// Whether a sheet with this name was made for a plug: it has the name such a sheet gets ([`named`]), and not one a person gave it.
 fn made_for_plug(name: &str) -> bool {
-    [tr("Plug"), "Plug"].contains(&name.trim())
+    let number = |s: &str| s.is_empty() || (s.starts_with(' ') && s[1..].parse::<u32>().is_ok());
+    ([tr("Plug"), "Plug"].iter()).any(|p| name.trim().strip_prefix(p).is_some_and(number))
 }
 
 /// The groups that hold shapes of plug operation `plug`: each as an index in the definitions, with the instance that places it.

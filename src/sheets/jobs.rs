@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::{all, names, several, Places};
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_n};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData, Units};
 use crate::opkind::OpKind;
@@ -20,6 +20,8 @@ pub struct Job<'a> {
     pub id: ObjectId,
     /// One sheet at (0, 0) with its clamps and only what lies on it, moved to its corner. Every operation is there under its own number.
     pub data: Cow<'a, ProjectData>,
+    /// How many shapes of the project with an operation lie on no sheet, so that no job has them.
+    pub beside: usize,
 }
 
 fn reads_relief(kind: OpKind) -> bool {
@@ -58,6 +60,7 @@ pub fn jobs(data: &ProjectData) -> Vec<Job<'_>> {
             index: 0,
             id: ObjectId::NONE,
             data: Cow::Borrowed(data),
+            beside: 0,
         }];
     }
     let places = Places::new(data);
@@ -78,9 +81,12 @@ pub fn jobs(data: &ProjectData) -> Vec<Job<'_>> {
         places.of([r.x, r.y, r.x + w, r.y + h])
     });
     let mut on: Vec<Vec<LoopData>> = vec![vec![]; sheets.len()];
+    let mut beside = 0;
     for l in std::mem::take(&mut base.loops) {
-        if let Some(k) = shapes::bbox(&l).and_then(|b| places.of(b)) {
-            on[k].push(l);
+        match shapes::bbox(&l).map(|b| places.of(b)) {
+            Some(Some(k)) => on[k].push(l),
+            Some(None) => beside += usize::from(base.ops.iter().any(|o| l.uses_operation(o.id))),
+            None => {}
         }
     }
     (sheets.iter().zip(on).enumerate())
@@ -107,6 +113,7 @@ pub fn jobs(data: &ProjectData) -> Vec<Job<'_>> {
                 index,
                 id: sheet.id,
                 data: Cow::Owned(d),
+                beside,
             }
         })
         .collect()
@@ -185,9 +192,26 @@ pub fn prepare(data: &ProjectData) -> Result<Vec<Job<'_>>, GenError> {
     Ok(jobs)
 }
 
+/// Puts in a job's first program that `n` shapes of the project are in none of its programs.
+pub(crate) fn say_beside(out: &mut Output, n: usize) {
+    if n > 0 {
+        let note = toolpath::Note::warning(format!("⚠ {}", beside_text(n)));
+        out.notes.insert(0, note.code(NoteCode::BesideSheets));
+    }
+}
+
+/// Says that `n` shapes are not cut because they lie on none of the sheets.
+pub(crate) fn beside_text(n: usize) -> String {
+    tr_n(
+        n as u64,
+        "{n} shape with an operation lies beside the sheets, so it is not cut.",
+        "{n} shapes with an operation lie beside the sheets, so they are not cut.",
+    )
+}
+
 /// The program of `jobs[k]`, so the caller chooses which sheet comes first. `None` for a sheet with nothing to cut, unless it is the only
 /// one: then the generator says why there is no program. "No shapes" is left out for an operation that cuts on another sheet, and said
-/// with the first program for one that cuts on none.
+/// with the first program for one that cuts on none. The first program also says how many shapes lie on no sheet ([`say_beside`]).
 pub fn generate_job(
     jobs: &[Job<'_>],
     k: usize,
@@ -211,6 +235,9 @@ pub fn generate_job(
             };
             job.has(op) || (first && !jobs.iter().any(|j| j.has(op)))
         });
+        if first {
+            say_beside(&mut out, job.beside);
+        }
         names::name_program(&mut out.lines, job.index, &job.data.stock.name);
     }
     // the summary reads the whole program again: it looks at the cancellation as it goes

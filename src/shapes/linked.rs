@@ -362,6 +362,12 @@ pub fn follow_mirror(d: &mut ProjectData, sel: &Selection) {
     }
 }
 
+/// Whether `plug_id` is the linked plug of `pocket_id`, on the drawing or in a group.
+pub(crate) fn is_plug(d: &ProjectData, pocket_id: OperationId, plug_id: OperationId) -> bool {
+    let this = |g: &ShapeGroup| matches!(&g.linked, Some(Feature::InlayPlug { pocket, plug, .. }) if *pocket == pocket_id && *plug == plug_id);
+    d.groups.iter().any(this) || d.parts.iter().any(|p| p.groups.iter().any(this))
+}
+
 /// Puts a linked plug on `sheet` or beside its pocket, as `put_plug_on_sheet` does for an unlinked
 /// plug: beside the pocket it sits 10 mm to the right of it (and moves with it from then on); on a sheet its
 /// centre is `centre` from the sheet's corner. In a group this is so in the group's own directions. Returns false, changing nothing, when no

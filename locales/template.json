@@ -2463,7 +2463,7 @@
   "There is no flat end mill in the tool list, and Bore needs one. Add one in Manage tools, or use Drill or Pocket.": "",
   "There is no flat end mill in the tool list.": "",
   "There is no pen in the tool list. Add one in Manage tools, or switch to a library that has pens (File → Tool library).": "",
-  "There is no room for the plug beside its pocket on this sheet.": "",
+  "There is no room for the plug on this sheet.": "",
   "There is no setting “{key}”.": "",
   "There is no such sheet.": "",
   "There is no toolpath to export": "",

@@ -946,11 +946,7 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
             None,
             mm(&d.loops[first]),
             beside.len(),
-            tr_n(
-                beside.len() as u64,
-                "{n} shape with an operation lies beside the sheets, so it is not cut.",
-                "{n} shapes with an operation lie beside the sheets, so they are not cut.",
-            ),
+            crate::sheets::beside_text(beside.len()),
         ));
     }
     if let Some(&first) = outside.first() {

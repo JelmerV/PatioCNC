@@ -357,6 +357,9 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
     if let Some((pocket, plug, to)) = plug_act {
         let r =
             patiocnc_core::commands::project::put_plug_on_sheet(&mut app.doc, pocket, plug, &to);
+        if let Err(e @ patiocnc_core::document::edit::EditError::Sheets(_)) = &r {
+            app.say(crate::app::Level::Warning, e.to_string());
+        }
         app.command(r);
         app.doc.sel_mut().clear();
     }

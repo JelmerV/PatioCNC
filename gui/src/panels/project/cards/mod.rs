@@ -50,7 +50,6 @@ pub(super) struct CardCtx<'a> {
     pub job_tools: &'a [String],
     pub machine_now: Option<&'a Machine>,
     pub cut_mat: &'a str,
-    pub main_stock: &'a Stock,
     pub sheets: &'a [CardSheet<'a>],
     pub stock_t: f64,
     pub model_h: Option<f64>,

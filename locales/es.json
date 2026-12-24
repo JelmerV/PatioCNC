@@ -2442,7 +2442,7 @@
   "There is no flat end mill in the tool list, and Bore needs one. Add one in Manage tools, or use Drill or Pocket.": "No hay ninguna fresa plana en la lista de herramientas, y Mandrinado helicoidal necesita una. Añade una en Gestionar herramientas, o usa Taladrado o Cajera.",
   "There is no flat end mill in the tool list.": "No hay ninguna fresa plana en la lista de herramientas.",
   "There is no pen in the tool list. Add one in Manage tools, or switch to a library that has pens (File → Tool library).": "No hay ningún bolígrafo en la lista de herramientas. Añade uno en Gestionar herramientas, o cambia a una biblioteca que tenga bolígrafos (Archivo → Biblioteca de herramientas).",
-  "There is no room for the plug beside its pocket on this sheet.": "En este tablero no hay sitio para el tapón junto a su hueco.",
+  "There is no room for the plug on this sheet.": "En este tablero no hay sitio para el tapón.",
   "There is no setting “{key}”.": "No existe el ajuste “{key}”.",
   "There is no such sheet.": "Ese tablero no existe.",
   "There is no toolpath to export": "No hay ninguna trayectoria que exportar",

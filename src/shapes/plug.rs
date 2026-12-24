@@ -18,11 +18,10 @@ pub(super) fn pocket_shapes(d: &ProjectData, op: OperationId) -> Vec<LoopData> {
 }
 
 /// Puts an inlay's plug beside its pocket or on a sheet ([`PlugPlace`]). The plug's shapes are made again from the pocket's closed
-/// shapes, mirrored: 10 mm to the right of them, or on the sheet at the place the pocket has on its own, moved in where the sheet is
-/// smaller. On the pocket's own sheet it goes on the side of the pocket with room. A plug in a group is made again in that group. The sheet it leaves goes when nothing else is cut from it (`plugs::release`).
+/// shapes, mirrored: 10 mm to the right of them, or on the sheet where [`spot`] says. A plug in a group is made again in that group. The sheet it leaves goes when nothing else is cut from it (`plugs::release`).
 /// Shapes are removed and added, so indices of later shapes change; the caller fixes the selection.
 ///
-/// Refused, with nothing changed, when there is no such sheet, no room for a new one, or no room beside the pocket on its own sheet.
+/// Refused, with nothing changed, when there is no such sheet, no room for a new one, or no room on it.
 pub fn put_plug_on_sheet(
     d: &mut ProjectData,
     pocket_id: OperationId,
@@ -31,26 +30,43 @@ pub fn put_plug_on_sheet(
 ) -> Result<(), SheetError> {
     let from = plugs::of_operation(d, pocket_id);
     let was = (d.ops.iter().find(|o| o.id == plug_id)).and_then(|o| o.p.sheet);
-    let sheet = plugs::sheet_for(d, place)?;
+    let place = match place {
+        PlugPlace::OwnBoard => {
+            let all = sheets::all(d);
+            let board = all.get(from).ok_or(SheetError::Missing)?.stock;
+            PlugPlace::New(plugs::plug_stock(board))
+        }
+        other => other.clone(),
+    };
+    let linked = super::linked::is_plug(d, pocket_id, plug_id);
     let pocket = bbox_many(pocket_shapes(d, pocket_id).iter());
-    let to = sheet.and_then(|id| sheets::index_of(d, id));
-    let own = to == Some(from);
-    let by = match (pocket, to) {
-        (Some(b), Some(to)) => Some(on_sheet(d, b, from, to)?),
+    // before a new sheet is added: a place that is refused leaves nothing behind
+    let mut at = match (&place, pocket) {
+        (PlugPlace::Sheet(id), Some(b)) => {
+            let to = sheets::index_of(d, *id).ok_or(SheetError::Missing)?;
+            Some(spot(d, plug_id, linked, b, from, to, false)?)
+        }
         _ => None,
     };
-    // a linked plug goes to the middle of a sheet, from its corner, but not over its own pocket
-    let centre = to.and_then(|k| {
-        let on = *sheets::all(d).get(k)?;
-        Some(match (pocket, by) {
-            (Some(b), Some([x, y])) if own => [
-                (b[0] + b[2]) / 2.0 + x - on.x,
-                (b[1] + b[3]) / 2.0 + y - on.y,
-            ],
-            _ => [on.stock.w / 2.0, on.stock.h / 2.0],
-        })
-    });
-    if !super::linked::move_plug(d, pocket_id, plug_id, sheet, centre) {
+    let sheet = plugs::sheet_for(d, &place)?;
+    let to = sheet.and_then(|id| sheets::index_of(d, id));
+    if let (PlugPlace::New(_), Some(b), Some(to)) = (&place, pocket, to) {
+        at = Some(spot(d, plug_id, linked, b, from, to, true)?);
+    }
+    if linked {
+        let centre = to.and_then(|k| {
+            let on = *sheets::all(d).get(k)?;
+            Some(match (at, pocket) {
+                (Some([x, y]), Some(b)) => {
+                    let (w, h) = (b[2] - b[0], b[3] - b[1]);
+                    [x + w / 2.0 - on.x, y + h / 2.0 - on.y]
+                }
+                _ => [on.stock.w / 2.0, on.stock.h / 2.0],
+            })
+        });
+        super::linked::move_plug(d, pocket_id, plug_id, sheet, centre);
+    } else {
+        let by = at.zip(pocket).map(|([x, y], b)| [x - b[0], y - b[1]]);
         make_again(d, pocket_id, plug_id, by);
     }
     if let Some(o) = d.ops.iter_mut().find(|o| o.id == plug_id) {
@@ -62,33 +78,94 @@ pub fn put_plug_on_sheet(
     Ok(())
 }
 
-/// How far a plug on sheet `to` lies from its pocket, with the box `b`, on sheet `from` (places in `sheets::all`).
-fn on_sheet(d: &ProjectData, b: [f64; 4], from: usize, to: usize) -> Result<[f64; 2], SheetError> {
+/// Room kept to a pocket or another shape on the plug's sheet, mm.
+const APART_MM: f64 = 10.0;
+
+/// The lower-left corner of plug `plug` on sheet `to`, for a pocket with the box `b` on sheet `from` (places in `sheets::all`): in the
+/// middle for a linked plug, else at the place the pocket has on its own sheet, moved in from the edge. On the pocket's own sheet it is
+/// beside the pocket. When something else is cut there, the nearest free place on the sheet; when there is none, it is refused. A `new`
+/// sheet has nothing on it.
+fn spot(
+    d: &ProjectData,
+    plug: OperationId,
+    linked: bool,
+    b: [f64; 4],
+    from: usize,
+    to: usize,
+    new: bool,
+) -> Result<[f64; 2], SheetError> {
     let all = sheets::all(d);
     let sheet = |k: usize| all.get(k).ok_or(SheetError::Missing);
-    let (from, to) = (sheet(from)?, sheet(to)?);
-    let (w, h) = (b[2] - b[0], b[3] - b[1]);
-    if from.id == to.id {
-        let r = to.rect();
-        let sides = [
-            [w + 10.0, 0.0],
-            [-w - 10.0, 0.0],
-            [0.0, h + 10.0],
-            [0.0, -h - 10.0],
-        ];
-        let fits = |[x, y]: &[f64; 2]| {
-            b[0] + x >= r[0] && b[1] + y >= r[1] && b[2] + x <= r[2] && b[3] + y <= r[3]
-        };
-        return (sides.into_iter().find(fits)).ok_or(SheetError::Pocket);
-    }
-    let along = |low: f64, side: f64, from: f64, to: f64, size: f64| {
-        let place = (low - from).clamp(0.0, (size - side).max(0.0));
-        ((to + place - low) * super::S).round() / super::S
+    let (pocket, on) = (sheet(from)?, sheet(to)?);
+    let (r, size) = (on.rect(), [b[2] - b[0], b[3] - b[1]]);
+    let first: [f64; 2] = if from == to {
+        [b[2] + APART_MM, b[1]]
+    } else if linked {
+        [0, 1].map(|i| (r[i] + r[i + 2] - size[i]) / 2.0)
+    } else {
+        let corner = [pocket.x, pocket.y];
+        [0, 1].map(|i| {
+            let place = (b[i] - corner[i]).clamp(0.0, (r[i + 2] - r[i] - size[i]).max(0.0));
+            ((r[i] + place) * super::S).round() / super::S
+        })
     };
-    Ok([
-        along(b[0], w, from.x, to.x, to.stock.w),
-        along(b[1], h, from.y, to.y, to.stock.h),
-    ])
+    if new {
+        return Ok(first);
+    }
+    let taken = taken(d, plug, r);
+    let hair = 1e-6;
+    let free = |p: &[f64; 2]| {
+        let q = [p[0], p[1], p[0] + size[0], p[1] + size[1]];
+        let inside = q[0] >= r[0] - hair
+            && q[1] >= r[1] - hair
+            && q[2] <= r[2] + hair
+            && q[3] <= r[3] + hair;
+        inside && !taken.iter().any(|t| meets(&q, t))
+    };
+    // beside the edges of the sheet and of what is there: when there is a free place, one of these is free
+    let along = |i: usize| {
+        let mut v = vec![first[i], r[i]];
+        v.extend(taken.iter().map(|t| t[i + 2] + APART_MM));
+        v.extend(taken.iter().map(|t| t[i] - size[i] - APART_MM));
+        v
+    };
+    let (xs, ys) = (along(0), along(1));
+    let far = |p: &[f64; 2]| (p[0] - first[0]).hypot(p[1] - first[1]);
+    (xs.iter().flat_map(|&x| ys.iter().map(move |&y| [x, y])))
+        .filter(free)
+        .min_by(|a, b| far(a).total_cmp(&far(b)))
+        .ok_or(SheetError::NoRoom)
+}
+
+fn meets(a: &[f64; 4], b: &[f64; 4]) -> bool {
+    let hair = 1e-6;
+    a[0] < b[2] - hair && b[0] < a[2] - hair && a[1] < b[3] - hair && b[1] < a[3] - hair
+}
+
+/// The boxes of what other operations than `plug` cut on the sheet at `rect`; of many shapes, one for each operation.
+fn taken(d: &ProjectData, plug: OperationId, rect: [f64; 4]) -> Vec<[f64; 4]> {
+    let cut = crate::expand::for_cutting(d);
+    let of = |id: OperationId| {
+        (cut.as_ref().loops.iter())
+            .filter(move |l| l.uses_operation(id))
+            .filter_map(super::bbox)
+            .filter(|b| meets(b, &rect))
+    };
+    let others = || d.ops.iter().map(|o| o.id).filter(|id| *id != plug);
+    let mut boxes: Vec<[f64; 4]> = others().flat_map(of).collect();
+    if boxes.len() > 50 {
+        let join = |a: [f64; 4], b: [f64; 4]| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        };
+        boxes = others().filter_map(|id| of(id).reduce(join)).collect();
+    }
+    boxes.extend(crate::sheets::layout::relief_box(d).filter(|b| meets(b, &rect)));
+    boxes
 }
 
 /// Makes an unlinked plug again from its pocket, moved `by`, or beside the pocket.

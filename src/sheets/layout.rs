@@ -441,6 +441,15 @@ pub(crate) fn restock(
     Ok(note)
 }
 
+/// Gives the first sheet the size of `stock`, which is as thick as it is: other sheets make room ([`set_stock`]).
+pub(crate) fn set_first_size(d: &mut ProjectData, stock: Stock) -> Result<(), SheetError> {
+    if d.sheets.is_empty() {
+        d.stock = stock;
+        return Ok(());
+    }
+    set_stock(d, 0, stock)
+}
+
 /// The first sheet becomes `stock`: with others beside it as [`restock`], so that they make room. Returns what the person should know.
 pub(crate) fn set_first_stock(d: &mut ProjectData, stock: Stock) -> Option<String> {
     if d.sheets.is_empty() {

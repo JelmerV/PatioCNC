@@ -3,6 +3,8 @@
 //! named core command (`commands::curves`); what can run, and why not, is `patiocnc_core::why`.
 use super::{App, Level};
 use patiocnc_core::commands::curves::{self, CurveCommandError};
+use patiocnc_core::commands::join::{self, JoinError};
+use patiocnc_core::commands::tools::CommitError;
 use patiocnc_core::commands::Outcome;
 use patiocnc_core::curve::{Contour, CurveError, SegType};
 use patiocnc_core::i18n::{tr, tr_f, tr_nf};
@@ -261,6 +263,29 @@ impl App {
             && self.canvas.node_edit.is_some_and(|id| sel.contains(&id))
         {
             self.canvas.leave_node_edit();
+        }
+    }
+
+    /// Modify > Join paths: the selected open paths whose ends meet become one (`commands::join`). The points being edited
+    /// are let go: the path they were on may be longer now, or gone.
+    pub fn join_selected_paths(&mut self) {
+        match join::join_paths(&mut self.doc) {
+            Ok(o) => {
+                let changed = o.changed.any();
+                let said = self.command(Ok(o)).flatten();
+                if changed {
+                    self.canvas.node_sel.clear();
+                }
+                if let Some(m) = said {
+                    self.say(Level::Info, m);
+                }
+            }
+            Err(JoinError::Refused(why)) => self.say(Level::Warning, tr(why).into()),
+            Err(JoinError::Commit(CommitError::Edit(e))) => {
+                self.command::<()>(Err(e));
+            }
+            // planned from the current document just before, so never stale
+            Err(JoinError::Commit(CommitError::Stale)) => {}
         }
     }
 }

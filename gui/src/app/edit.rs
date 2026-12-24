@@ -339,9 +339,14 @@ impl App {
     }
 
     pub fn delete_selection(&mut self) {
-        if self.doc.selection().is_empty() {
+        if self.doc.selection().is_empty() || self.delete_refused() {
             return;
         }
+        // a shape picked together with its Part goes, or stays, with it
+        let d = self.doc.data();
+        let own = d.parts.iter().flat_map(|p| p.loops.iter().map(|l| l.id));
+        let own: std::collections::HashSet<ObjectId> = own.collect();
+        self.doc.sel_mut().retain(|id| !own.contains(id));
         // locked shapes and groups stay: say so, and delete the rest of the selection
         let (d, sel) = (self.doc.data(), self.doc.selection());
         let (kept, count) = patiocnc_core::locks::kept_from_delete(d, sel);

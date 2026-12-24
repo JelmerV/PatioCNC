@@ -617,7 +617,7 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
 }
 
 /// The refusals every tool that reshapes the selected shapes shares: a linked result without its sources, a linked result at
-/// all, or a locked shape.
+/// all, a placed Part, or a locked shape.
 pub fn reshape_refusal(d: &ProjectData, sel: &Selection) -> Option<&'static str> {
     crate::why::linked(d, sel)
         .or_else(|| crate::why::reshape_selection(d, sel))

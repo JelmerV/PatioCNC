@@ -105,6 +105,7 @@ mod replay;
 mod ring_link;
 mod robin_feeder;
 mod save_tools;
+mod selection_routes;
 mod shared_geometry;
 mod spindle;
 mod split;

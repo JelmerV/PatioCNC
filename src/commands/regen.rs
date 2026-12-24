@@ -173,6 +173,13 @@ pub fn build_relief(
     p: &crate::reliefshapes::Params,
 ) -> Result<Outcome<Result<(), String>>, EditError> {
     let d = doc.data();
+    if let Some(why) = crate::why::in_part(d, sel) {
+        return Ok(Outcome {
+            value: Err(crate::i18n::tr(why).to_string()),
+            changed: Changed::default(),
+            revision: doc.edit_ver(),
+        });
+    }
     let shapes: Vec<&crate::model::LoopData> = crate::ids::positions(d, sel)
         .into_iter()
         .filter_map(|i| d.loops.get(i))

@@ -111,3 +111,70 @@ fn a_shape_of_a_group_has_no_handles_to_leave_it_behind_with() {
     r.app.doc.set_selection(Selection::from([lone]));
     assert!(r.app.sel_info().handles(false) && r.app.sel_info().handles(true));
 }
+
+/// The Array window stays open while the selection changes. A box over a loose shape and a group takes the shapes of the group in
+/// Operations: nothing is copied then, and the preview and Apply both say why.
+#[test]
+fn an_open_array_window_does_not_copy_the_loose_shapes_without_the_group() {
+    for (live, circular, along) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let what = format!("live {live}, circle {circular}, path {along}");
+        let (mut r, lone, inst) = both();
+        let inner = r.app.doc.data().parts[0].loops[0].id;
+        r.app.ui.step = crate::app::Step::Operations;
+        r.app.doc.set_selection(Selection::from([lone]));
+        r.frame(vec![]);
+        let ctx = r.ctx.clone();
+        (r.app).run_action(&ctx, crate::app::actions::ActionId::Array);
+        let a = &mut r.app.tools.array;
+        assert!(a.open);
+        (a.virtual_array, a.circular, a.along) = (live, circular, along);
+        (a.cols, a.rows, a.count, a.pcount, a.path) = (2.0, 1.0, 6.0, 3.0, Some(lone));
+        r.drag_to(at(5.0, 5.0), at(150.0, 70.0));
+        r.release(at(150.0, 70.0));
+        r.frame(vec![]);
+        assert!(r.app.tools.array.open, "{what}: still open");
+        assert_eq!(
+            r.app.doc.selection(),
+            &Selection::from([lone, inner]),
+            "{what}"
+        );
+        let before = r.app.doc.data().clone();
+        let show = |r: &mut Rig| {
+            for _ in 0..3 {
+                crate::headless::run_ui(&r.ctx, egui::RawInput::default(), |ui| {
+                    crate::array::dialog(ui.ctx(), &mut r.app);
+                });
+            }
+        };
+        show(&mut r);
+        assert_eq!(
+            r.app.canvas.ghost.note_of("array"),
+            Some(why::GROUP_SHAPE),
+            "{what}: preview"
+        );
+        assert!(!r.app.run_tool("array", |a| a.array_selection()));
+        let note = r.app.tools.note_for("array").map(String::as_str);
+        assert_eq!(note, Some(why::GROUP_SHAPE), "{what}: Apply");
+        assert_eq!(r.app.doc.data(), &before, "{what}");
+        // the whole group instead: a grid copies it with the loose shape, a circle or a path says what to do first
+        r.app
+            .doc
+            .set_selection(Selection::from([lone, inst, inner]));
+        let changed = r.app.run_tool("array", |a| a.array_selection());
+        let d = r.app.doc.data();
+        assert_eq!(changed, !circular && !along, "{what}");
+        if live {
+            assert!(
+                d.arrays.len() == 1 && d.loops[0].arr == d.instances[0].arr,
+                "{what}"
+            );
+        } else if changed {
+            assert_eq!((d.loops.len(), d.instances.len()), (2, 2), "{what}");
+        }
+    }
+}

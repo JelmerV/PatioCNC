@@ -1,7 +1,7 @@
 //! The place of a plug that came out of a group (`turn_deg` of [`Feature::InlayPlug`]). The settings of a plug mirror its pocket left to
 //! right on the stock. In a group turned by a quarter the plug is the mirror image top to bottom, and at any other angle its points are
-//! rounded otherwise than the drawing would. So that it can stay linked where the group is broken up, its settings say how it is
-//! turned, and its outlines are up to date when they are what that makes but for the rounding ([`super::kept`]).
+//! rounded otherwise than the drawing would. After half a turn only the order of its outlines is another. So that it can stay linked where the group is broken up, its settings say how it is
+//! turned, and its outlines are up to date when they are what that makes, in any order and but for the rounding ([`super::kept`]).
 use super::Feature;
 use crate::clip::Path;
 use crate::model::PartInstance;
@@ -138,18 +138,13 @@ fn point_for_point(a: &[[i64; 2]], b: &[[i64; 2]]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(near)
 }
 
-/// Which of the outlines `own` each of the outlines `made` is, but for the rounding of a plug that came out of a group. None when they
-/// are not the same outlines.
-pub(super) fn pairs(made: &[Path], own: &[Path]) -> Option<Vec<usize>> {
-    if made.len() != own.len() {
-        return None;
-    }
-    let mut left: Vec<usize> = (0..own.len()).collect();
-    (made.iter())
-        .map(|m| {
-            let k = (left.iter().position(|&k| point_for_point(m, &own[k])))
-                .or_else(|| left.iter().position(|&k| alongside(m, &own[k], ALONG)))?;
-            Some(left.remove(k))
+/// Whether the outlines `own` are the outlines `made`, in any order, but for the rounding of a plug that came out of a group.
+pub(super) fn same_outlines(made: &[Path], own: &[Path]) -> bool {
+    let mut left: Vec<&Path> = own.iter().collect();
+    made.len() == own.len()
+        && made.iter().all(|m| {
+            let at = (left.iter().position(|o| point_for_point(m, o)))
+                .or_else(|| left.iter().position(|o| alongside(m, o, ALONG)));
+            at.map(|k| left.remove(k)).is_some()
         })
-        .collect()
 }

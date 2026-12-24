@@ -389,11 +389,17 @@ mod matrix {
             out.push((format!("{name}.nc"), p.out.gcode()));
             out.push((format!("{name}.notes.txt"), notes(&p.out.notes)));
         }
-        // per tool: the export window's "a file per tool", only where it makes more than one file
-        if groups(&d, Split::PerTool).len() > 1 {
+        // per tool: the export window's "a file per tool", only where it makes more than one file of a sheet
+        if groups(&d, Split::PerTool).len() > parts.len() {
             let files = generate_files(&d, units, Split::PerTool)
                 .unwrap_or_else(|e| panic!("{base} per tool: {e}"));
             for (i, f) in files.iter().enumerate() {
+                if files.iter().filter(|x| x.sheet == f.sheet).count() == 1 && parts.len() > 1 {
+                    // the whole program of its sheet, which is above already
+                    let whole = parts.iter().find(|p| p.index == f.sheet).unwrap();
+                    assert_eq!(f.out.gcode(), whole.out.gcode(), "{base} per tool");
+                    continue;
+                }
                 let name = format!("{base}-tool-{}", i + 1);
                 out.push((format!("{name}.nc"), f.out.gcode()));
                 out.push((format!("{name}.notes.txt"), notes(&f.out.notes)));

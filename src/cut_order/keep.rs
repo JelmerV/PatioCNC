@@ -1,0 +1,269 @@
+//! Keeps the cutting order through a change of the groups: a command changes the project, and [`keep`] then puts every shape that
+//! was there back in its place, in as short a key as says so.
+//!
+//! A shape is found again by its id when it is placed once, and else by the instances it is placed through that are there before
+//! and after. What is new comes last. A place the key cannot name (one shape of a linked copy, between others) stays with the
+//! rest of its copy: whoever may not change the order compares what is cut (`parts::same_cut`).
+use super::{slots, tidy, Order, Slot, COPIES};
+use crate::ids::ObjectId;
+use crate::model::ProjectData;
+use crate::nesting::Defs;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+
+/// A live-array cell as the cutting order has it: the array's index, the row and the column.
+pub(crate) type Cell = (usize, u32, u32);
+
+/// What a new id stands for in the project as it was: the id there, and the live-array cell it was made of.
+pub(crate) type Was = HashMap<ObjectId, (ObjectId, Option<Cell>)>;
+
+/// What a slot is told by: the shape, the instances it is placed through (innermost first) and the cell.
+type Known = (ObjectId, Vec<ObjectId>, Option<Cell>);
+
+/// A place in the order as it was: whether it came after the live-array copies, and how manieth it was.
+type Rank = (bool, usize);
+
+fn path(order: &Order, at: Option<usize>) -> Vec<ObjectId> {
+    at.map_or_else(Vec::new, |at| super::age(&order.places, at))
+}
+
+/// Gives the shapes of `after` the cutting order they had in `before`, in the list of loose shapes and in the key. `was` says which
+/// ids are new and for what. `flat` is the index of a live array of `before` whose copies are things of their own in `after`.
+pub(crate) fn keep(before: &ProjectData, after: &mut ProjectData, was: &Was, flat: Option<usize>) {
+    let old = crate::ids::all_ids(before);
+    let there: HashSet<ObjectId> = (crate::ids::all_ids(after).into_iter())
+        .map(|id| was.get(&id).map_or(id, |w| w.0))
+        .filter(|id| old.contains(id))
+        .collect();
+    let mut by_id: HashMap<(ObjectId, Option<Cell>), Vec<Rank>> = HashMap::new();
+    let mut by_path: HashMap<Known, Rank> = HashMap::new();
+    {
+        let defs = Defs::new(before);
+        let order = Order::new(before, &defs, &before.cut_order);
+        let slots = with_cells(before, slots(before, &defs), &order, flat);
+        for (n, i) in order.sorted(&slots).into_iter().enumerate() {
+            let s = &slots[i];
+            let rank = (order.rank(s).0 == 2, n);
+            by_id.entry((s.shape, s.cell)).or_default().push(rank);
+            let mut path = path(&order, s.place);
+            path.retain(|id| there.contains(id));
+            by_path.entry((s.shape, path, s.cell)).or_insert(rank);
+        }
+    }
+    // the slots of `after` without array copies, and where each was
+    let find = |s: &Slot, path: Vec<ObjectId>| -> Rank {
+        let mut cell = None;
+        let mut then = |id: ObjectId| match was.get(&id) {
+            Some((was, c)) => {
+                cell = cell.or(*c);
+                *was
+            }
+            None => id,
+        };
+        let shape = then(s.shape);
+        let path: Vec<ObjectId> = (path.into_iter().map(&mut then))
+            .filter(|id| there.contains(id))
+            .collect();
+        match by_id.get(&(shape, cell)).map(Vec::as_slice) {
+            Some([one]) => Some(*one),
+            Some(_) => by_path.get(&(shape, path, cell)).copied(),
+            None => None,
+        }
+        .unwrap_or((true, usize::MAX))
+    };
+    let none = [];
+    let ranks: HashMap<ObjectId, usize> = (after.loops.iter().enumerate())
+        .map(|(index, l)| {
+            let s = Slot {
+                shape: l.id,
+                place: None,
+                index,
+                cell: None,
+            };
+            (l.id, find(&s, vec![]).1)
+        })
+        .collect();
+    after.loops.sort_by_key(|l| ranks.get(&l.id).copied());
+    let key = {
+        let defs = Defs::new(after);
+        let order = Order::new(after, &defs, &none);
+        let mut now: Vec<(Rank, Slot)> = (slots(after, &defs).into_iter())
+            .filter(|s| s.cell.is_none())
+            .map(|s| match s.place {
+                // the list of loose shapes has the order already
+                None => ((false, ranks.get(&s.shape).copied().unwrap_or(0)), s),
+                Some(_) => (find(&s, path(&order, s.place)), s),
+            })
+            .collect();
+        if after.arrays.is_empty() {
+            // without copies between them there is no difference
+            now.iter_mut().for_each(|(rank, _)| rank.0 = false);
+        }
+        now.sort_by_key(|(rank, _)| *rank);
+        written(&order, &now)
+    };
+    after.cut_order = key;
+    tidy(after);
+}
+
+/// Where each shape comes in the cutting order, by its id: the first of its places.
+pub(crate) fn ranks(d: &ProjectData) -> HashMap<ObjectId, usize> {
+    let defs = Defs::new(d);
+    let slots = slots(d, &defs);
+    let mut out = HashMap::new();
+    let sorted = Order::new(d, &defs, &d.cut_order).sorted(&slots);
+    for (n, i) in sorted.into_iter().enumerate() {
+        out.entry(slots[i].shape).or_insert(n);
+    }
+    out
+}
+
+/// `slots` of `d`, with every copy of array number `flat` instead of the few that are enough to compare orders.
+fn with_cells(d: &ProjectData, slots: Vec<Slot>, order: &Order, flat: Option<usize>) -> Vec<Slot> {
+    let mut out: Vec<Slot> = (slots.into_iter()).filter(|s| s.cell.is_none()).collect();
+    let Some((a, g)) = flat.and_then(|a| Some((a, d.arrays.get(a)?))) else {
+        return out;
+    };
+    let tops: HashSet<ObjectId> = (d.instances.iter().filter(|i| i.arr == Some(g.id)))
+        .map(|i| i.id)
+        .collect();
+    let originals: Vec<Slot> = (out.iter())
+        .filter(|s| match s.place {
+            None => d.loops[s.index].arr == Some(g.id),
+            Some(at) => {
+                (super::age(&order.places, at).last()).is_some_and(|top| tops.contains(top))
+            }
+        })
+        .copied()
+        .collect();
+    // the size of the cells says nothing about their order
+    for cell in crate::arrays::cells(g, [0.0; 4]) {
+        out.extend(originals.iter().map(|s| Slot {
+            cell: Some((a, cell.row, cell.col)),
+            ..*s
+        }));
+    }
+    out
+}
+
+/// The shortest key found that puts the slots in the order `now` has them. `order` is that of the same project without a key.
+fn written(order: &Order, now: &[(Rank, Slot)]) -> Vec<ObjectId> {
+    let places = &order.places;
+    // the slots of each place with those nested in it: a run of the default order
+    let mut own: Vec<Option<Range<usize>>> = vec![None; places.len()];
+    let mut placed: Vec<(usize, usize)> = (now.iter())
+        .filter_map(|(_, s)| Some((s.place?, s.index)))
+        .collect();
+    placed.sort_unstable();
+    let nth: HashMap<(usize, usize), usize> = (placed.iter().enumerate())
+        .map(|(n, &at)| (at, n))
+        .collect();
+    for (n, &(place, _)) in placed.iter().enumerate() {
+        let mut at = Some(place);
+        while let Some(p) = at {
+            let run = own[p].get_or_insert(n..n + 1);
+            run.end = n + 1;
+            at = places[p].parent;
+        }
+    }
+    // what a name means: the oldest place that has it
+    let mut oldest: HashMap<ObjectId, usize> = HashMap::new();
+    let mut name = |id: ObjectId, at: usize| {
+        let was = oldest.entry(id).or_insert(at);
+        if *was != at && super::age(places, at) < super::age(places, *was) {
+            *was = at;
+        }
+    };
+    for (at, p) in places.iter().enumerate() {
+        name(p.id, at);
+    }
+    for (_, s) in now {
+        if let Some(at) = s.place {
+            name(s.shape, at);
+        }
+    }
+    let means = |id: ObjectId, at: usize| oldest.get(&id) == Some(&at);
+
+    // the names before and after the copies; with each whole top-level instance its place
+    let mut names: [Vec<(ObjectId, Option<usize>)>; 2] = Default::default();
+    let mut mark = None;
+    let mut said: HashSet<ObjectId> = HashSet::new();
+    let mut k = 0;
+    // where the names after the last loose shape begin
+    let mut tail = 0;
+    while let Some((rank, s)) = now.get(k) {
+        k += 1;
+        let Some(place) = s.place else {
+            mark = Some(s.shape);
+            tail = names[0].len();
+            continue;
+        };
+        if !rank.0 {
+            if let Some(mark) = mark.take() {
+                names[0].push((mark, None));
+                tail = names[0].len();
+            }
+        }
+        let first = nth.get(&(place, s.index)).copied().unwrap_or(0);
+        // the largest group that comes whole and in its usual order from here
+        let whole = |p: usize| {
+            let run = own[p].clone().filter(|run| run.start == first)?;
+            let next = now.get(k - 1..k - 1 + run.len())?;
+            let same = |(n, (r, s)): (usize, &(Rank, Slot))| {
+                r.0 == rank.0
+                    && (s.place).is_some_and(|at| nth.get(&(at, s.index)) == Some(&(first + n)))
+            };
+            (means(places[p].id, p) && next.iter().enumerate().all(same)).then_some(run.len())
+        };
+        let around = std::iter::successors(Some(place), |&p| places[p].parent);
+        let mut best = None;
+        let mut near = None;
+        for p in around {
+            if let Some(n) = whole(p) {
+                best = Some((p, n));
+            }
+            near = near.or_else(|| means(places[p].id, p).then_some(p));
+        }
+        let (id, top) = match (best, near) {
+            (Some((p, n)), _) => {
+                k += n - 1;
+                (places[p].id, places[p].parent.is_none().then_some(p))
+            }
+            (None, _) if means(s.shape, place) => (s.shape, None),
+            (None, Some(p)) => (places[p].id, None),
+            (None, None) => continue,
+        };
+        if said.insert(id) {
+            names[usize::from(rank.0)].push((id, top));
+        }
+    }
+    let [mut early, mut late] = names;
+    // instances at the end, in the order of their list, come there without a name
+    let unnamed = |names: &mut Vec<(ObjectId, Option<usize>)>, from: usize| {
+        let mut next = usize::MAX;
+        while names.len() > from {
+            match names.last() {
+                Some((_, Some(at))) if *at < next => next = *at,
+                _ => break,
+            }
+            names.pop();
+        }
+    };
+    unnamed(&mut late, 0);
+    if now.iter().all(|(rank, _)| !rank.0) && late.is_empty() {
+        unnamed(&mut early, tail);
+        // the mark they followed marks nothing now
+        if early.len() == tail && tail > 0 && early[tail - 1].1.is_none() {
+            let loose = |id| now.iter().any(|(_, s)| s.place.is_none() && s.shape == id);
+            if loose(early[tail - 1].0) {
+                early.pop();
+            }
+        }
+    }
+    let mut key: Vec<ObjectId> = early.into_iter().map(|(id, _)| id).collect();
+    if !late.is_empty() {
+        key.push(COPIES);
+        key.extend(late.into_iter().map(|(id, _)| id));
+    }
+    key
+}

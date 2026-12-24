@@ -142,7 +142,18 @@ impl App {
         if self.tools.array.editing == Some(id) {
             self.tools.array.editing = None;
         }
-        self.doc.sel_mut().extend(added);
+        self.flattened(added);
+    }
+
+    /// Selects the copies a flattened array made, and says when those of a group are not linked to it.
+    fn flattened(&mut self, made: Vec<ObjectId>) {
+        if patiocnc_core::arrays::unlinked(self.doc.data(), &made) {
+            self.say(
+                crate::app::Level::Info,
+                tr("The copies of groups are not linked: linked copies cannot keep the cutting order of this array.").into(),
+            );
+        }
+        self.doc.sel_mut().extend(made);
     }
 
     /// Ends a live grid array, keeping only its originals.
@@ -197,7 +208,7 @@ impl App {
                 } else {
                     let r = patiocnc_core::commands::arrays::update(&mut self.doc, id, g, true);
                     let added = self.command(r).unwrap_or_default();
-                    self.doc.sel_mut().extend(added);
+                    self.flattened(added);
                 }
                 return None;
             }
@@ -208,7 +219,7 @@ impl App {
                 // copies of their own: a live grid made and flattened at once
                 let r = patiocnc_core::commands::arrays::create_for(&mut self.doc, &sel, g, true);
                 let added = self.command(r).unwrap_or_default();
-                self.doc.sel_mut().extend(added);
+                self.flattened(added);
             }
             return None;
         }
@@ -629,6 +640,50 @@ mod tests {
         a.flatten_array(id);
         assert!(a.doc.data().arrays.is_empty());
         assert_eq!(a.doc.data().loops.len(), 6);
+    }
+
+    /// Shape 2 is cut between the shapes of the group, in every cell: copies that keep that cannot be linked, and the message says so.
+    #[test]
+    fn copies_of_a_group_that_are_not_linked_are_told() {
+        for between in [true, false] {
+            let mut a = app_with_rect();
+            for x in [20.0, 40.0] {
+                let l = shapes::new_rect([x, 0.0], [x + 10.0, 4.0], 0.0, None);
+                patiocnc_core::commands::modify::add_shape(&mut a.doc, l).unwrap();
+            }
+            let ids: Vec<ObjectId> = a.doc.data().loops.iter().map(|l| l.id).collect();
+            // the order counts within an operation
+            let all: Selection = ids.iter().copied().collect();
+            let draw = patiocnc_core::opkind::OpKind::Draw;
+            patiocnc_core::commands::add_operation(&mut a.doc, &all, draw).unwrap();
+            let grouped = if between {
+                [ids[0], ids[2]]
+            } else {
+                [ids[0], ids[1]]
+            };
+            let sel: Selection = grouped.into_iter().collect();
+            patiocnc_core::commands::groups::group(&mut a.doc, &sel).unwrap();
+            let d = a.doc.data();
+            let all: Selection = (d.loops.iter().map(|l| l.id))
+                .chain(d.instances.iter().map(|i| i.id))
+                .collect();
+            let g = GridArray {
+                cols: 2,
+                rows: 1,
+                sx: 5.0,
+                ..GridArray::default()
+            };
+            patiocnc_core::commands::groups::array(&mut a.doc, &all, g).unwrap();
+            a.ui.error = None;
+            let id = a.doc.data().arrays[0].id;
+            a.flatten_array(id);
+            assert_eq!(a.doc.data().instances.len(), 2);
+            let told =
+                a.ui.error
+                    .as_deref()
+                    .is_some_and(|m| m.contains("not linked"));
+            assert_eq!(told, between, "{:?}", a.ui.error);
+        }
     }
 
     #[test]

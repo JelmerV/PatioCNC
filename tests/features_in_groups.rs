@@ -1,7 +1,7 @@
 //! Linked features and generated sets inside groups (G13): one that is in a group with everything it follows is made, cut and refused
 //! there as it is on the drawing, and nothing takes it apart. Old groups with them: `old_groups`.
 mod inlays;
-mod sets;
+pub(super) mod sets;
 
 use super::group_order::{grid, sequence};
 use patiocnc_core::commands::{modify, parts as commands, scripted};
@@ -182,7 +182,7 @@ fn inlay(blank: bool, by_layer: bool) -> ProjectData {
 }
 
 /// Projects with a feature, and everything that belongs to it.
-fn features() -> Vec<(&'static str, ProjectData)> {
+pub(super) fn features() -> Vec<(&'static str, ProjectData)> {
     let mut all = vec![];
     let mut with = |name, make: &dyn Fn(&mut ProjectData)| {
         let mut d = base();
@@ -223,7 +223,7 @@ fn features() -> Vec<(&'static str, ProjectData)> {
 }
 
 /// The results of the features and every shape they are made from.
-fn whole(d: &ProjectData) -> Selection {
+pub(super) fn whole(d: &ProjectData) -> Selection {
     let linked = d.groups.iter().filter(|g| g.linked.is_some());
     linked
         .flat_map(|g| {

@@ -17,6 +17,19 @@ The maintainer, 24 December 2026: all four packages, one consolidated PR to `mai
 review of each step, no added scope, only bug fixes in from `main`, no reading of older PatioCNC files, the plan's full validation
 and all translations in U5.
 
+## Decisions
+
+Asked with a recommendation and answered "all as recommended" by the maintainer on 24 December 2026.
+
+1. The Checks list hangs from the header button, beside the operation form, and stays open while findings are fixed.
+2. The clamp collision notice goes with the other findings (W8): the header button shows a red count, the clamp stays marked in both
+   views, and *Before you export* still names the collision in words.
+3. Every hosted tool has *Apply* and *Close* at the bottom. A tool that works once (Box) still closes after Apply.
+4. Align keeps its row of buttons under the toolbar.
+5. The coordinator merges reviewed package PRs into `sprint/workspace`, with one shared GitHub login, no branch protection and at
+   most three correction rounds per package, as in the layers sprint. Only the maintainer merges to `main`.
+6. The maintainer walks F1 and F2 on the final PR, just before merging it, with a short checklist.
+
 ## Rules for all four
 
 - In order, one at a time: U4a, U4b, U4c, U5. They share `main.rs`, `csd.rs`, `panels/mod.rs`, the sweep's states and the locales.
@@ -93,7 +106,8 @@ Evidence:    <at the end>
 - **Hidden panel.** Opening a tool shows the inspector, also where it opens over the drawing (text scale 1.5 at 1354 wide). A click on
   the drawing puts that panel away as today and leaves the tool open with its preview; its button stays lit and brings it back.
 - **Esc** ends the tool before it closes a panel or clears a selection; right-click as today.
-- `src/tools/**` only for the word on the button (`ToolDescriptor::apply`), if the footer question is answered that way.
+- **Footer.** *Apply* and *Close* in every hosted tool; `src/tools/**` changes only for that word (`ToolDescriptor::apply`). Which
+  tools close after Apply stays as it is (`Finish`).
 
 ## U5: consistency and closing
 

@@ -222,9 +222,9 @@ pub fn landscape_relief() -> ProjectFile {
         p.d_man = true;
         p.tool2 = Some(rough);
         p.pass_depth = Some(3.0);
-        p.f_so = Some(25.0);
+        p.f_so = Some(20.0);
     });
-    let n = 400;
+    let n = 256;
     s.d.relief = Some(Relief {
         name: "Crater Lake".into(),
         nx: n,

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The heights of the gallery's landscape relief: Crater Lake, Oregon, 12.8 x 12.8 km, as examples/projects/crater-lake.hm
-(400 x 400 heights of 16 bits, little-endian, row by row from the south west).
+(256 x 256 heights of 16 bits, little-endian, row by row from the south west).
 The elevation is the U.S. Geological Survey's 3D Elevation Program (public domain), read from the Terrain Tiles on AWS
 (https://registry.opendata.aws/terrain-tiles/). The lake is a flat surface in it; here it is sunk 3 mm in the relief,
 to be filled with resin. It is not the shape of the lake's bed.
@@ -10,7 +10,7 @@ import io, math, os, urllib.request
 import numpy as np
 from PIL import Image
 
-LAT, LON, SIDE, N, ZOOM = 42.941, -122.108, 12800.0, 400, 13  # the middle of the lake, the side in metres, cells, tile level
+LAT, LON, SIDE, N, ZOOM = 42.941, -122.108, 12800.0, 256, 13  # the middle of the lake, the side in metres, cells, tile level
 LAKE, SCALE, SUNK = 1882.0, 80000 / 1.5, 3.0  # the lake's surface in metres, 1 : SCALE upwards (1.5 times that along the ground), mm
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "projects", "crater-lake.hm")
 

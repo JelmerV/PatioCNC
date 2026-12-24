@@ -86,6 +86,7 @@ pub enum ActionId {
     EditFeature,
     Corners,
     Combine,
+    Join,
     Fingers,
     FitJoints,
     Clean,
@@ -531,6 +532,7 @@ pub static ACTIONS: &[Action] = &[
     act!(EditFeature, n_("Edit Feature…"), Modify, Design, keys: [], palette: Some("linked tile settings"), why: |a| patiocnc_core::shapes::linked::selected(a.doc.data(), a.doc.selection()).is_none().then(|| tr("Select one linked feature.").into()), run: |a, _| a.edit_linked_feature()),
     tool_act!(Corners, patiocnc_core::tools::corners::DESCRIPTOR, Modify),
     tool_act!(Combine, patiocnc_core::tools::combine::DESCRIPTOR, Modify),
+    act!(Join, n_("Join paths"), Modify, Design, keys: [], palette: Some("connect merge weld lines curves ends"), why: |a| some(patiocnc_core::why::join(a.doc.data(), a.doc.selection(), patiocnc_core::commands::join::TOLERANCE)), run: |a, _| a.join_selected_paths(), tip: n_("Open paths whose ends meet become one path, cut in one go; curves stay curves")),
     tool_act!(Fingers, patiocnc_core::tools::fingers::DESCRIPTOR, Modify),
     tool_act!(
         FitJoints,

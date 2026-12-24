@@ -283,7 +283,7 @@ pub(super) fn clearing_rows(
     let mut cslow_on = p.cslow.is_some();
     let mut cslow = p.cslow.unwrap_or_default();
     let names = [tr("Rings"), tr("Adaptive"), tr("Trochoidal")];
-    let tips = [tr("Rings from the wall inwards, a stepover apart"), tr("A light stepover and the corners of the inner rings rounded, so the tool meets about the same amount of material all along the path. Gentler on the tool and the machine, and it can cut at full flute depth with a larger pass depth. More rings, so more moves"), tr("The ring along the wall is cut as a string of small loops, so the tool is never buried in the full width of the slot. For narrow slots, hard material and small bits; the file has many short moves")];
+    let tips = [tr("Rings from the wall inwards, a stepover apart"), tr("Opened along the walls with small circles, then a light stepover and the corners of the inner rings rounded, so the tool meets about the same amount of material all along the path. Gentler on the tool and the machine, and it can cut at full flute depth with a larger pass depth. More moves, so it takes longer"), tr("The ring along the wall is cut as a string of small loops, so the tool is never buried in the full width of the slot. For narrow slots, hard material and small bits; the file has many short moves")];
     let mut s = card_section("op_clearing", id, lmin);
     if has_clearing {
         rec(Setting::Clearing);

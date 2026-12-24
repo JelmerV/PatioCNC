@@ -4,7 +4,7 @@ use patiocnc_core::commands::project::set_stock;
 use patiocnc_core::document::Document;
 use patiocnc_core::model::{Generated, LoopData, Machine, ProjectData};
 use patiocnc_core::toolpath::NoteLevel;
-use patiocnc_core::{checks, persistence, pieces, shapes, Units};
+use patiocnc_core::{checks, generate, persistence, pieces, shapes, Units};
 
 #[path = "../examples/gallery.rs"]
 #[allow(dead_code)]
@@ -230,6 +230,8 @@ fn the_box_follows_the_thickness_of_the_plywood() {
         panic!("no box any more")
     };
     assert_eq!((b.plates.len(), b.t), (7, 5.6));
-    let found: Vec<String> = checks::drawing(d).into_iter().map(|f| f.msg).collect();
+    let cut = generate(d, Units::Metric).unwrap();
+    let found = checks::drawing(d).into_iter().chain(checks::run(d, &cut));
+    let found: Vec<String> = found.map(|f| f.msg).collect();
     assert!(found.is_empty(), "{found:?}");
 }

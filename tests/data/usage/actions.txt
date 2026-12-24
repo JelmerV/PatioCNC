@@ -65,6 +65,7 @@ LinkedInlay
 EditFeature
 Corners
 Combine
+Join
 Fingers
 FitJoints
 Clean

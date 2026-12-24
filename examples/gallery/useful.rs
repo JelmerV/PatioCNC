@@ -3,7 +3,7 @@ use super::draw::*;
 use patiocnc_core::commands::tools::commit;
 use patiocnc_core::document::Document;
 use patiocnc_core::ids::{self, OperationId};
-use patiocnc_core::model::{Generated, ProjectFile};
+use patiocnc_core::model::{Generated, LoopData, ProjectFile};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::settings::{FieldContext, FieldValue, Values};
 use patiocnc_core::shapes;
@@ -116,6 +116,15 @@ pub fn finger_joint_box() -> ProjectFile {
         p.tabs = true;
         p.tab_h = Some(1.5);
     });
+    // the slots of the dividers are too narrow for a holding tab: they are cleared, before the plates come free
+    let slots = s.op("Slots of the dividers", OpKind::Pocket, PLY, FLAT_3);
+    for l in &mut s.d.loops {
+        if made.plates.iter().any(|p| p.holes.contains(&l.id)) {
+            l.ops = LoopData::default().ops;
+            l.add_operation(slots);
+        }
+    }
+    s.d.ops.rotate_right(1);
     ids::normalize(&mut s.d);
     s.done(
         "Finger-joint box",
@@ -123,7 +132,7 @@ pub fn finger_joint_box() -> ProjectFile {
 \n\
 What is on the stock\n\
 - The bottom, the front and the back, two ends and two dividers. The dividers have tabs that go through the front, the back and the bottom.\n\
-- One operation, Profile (outside), cuts all seven out and leaves 4 small holding tabs on each. The round reliefs in the inside corners let the square fingers go all the way in.\n\
+- Pocket clears the slots of the dividers first. Then Profile (outside) cuts all seven plates out and leaves 4 small holding tabs on each. The round reliefs in the inside corners let the square fingers go all the way in.\n\
 \n\
 Assembly\n\
 1. Break the parts off their tabs, sand the tab marks and put the box together dry.\n\

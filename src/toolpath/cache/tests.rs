@@ -81,9 +81,10 @@ fn typed_id_migration_preserves_fixture_fingerprints() {
     // (the value lives in memory only, for continuous edits); Chamfer: two new operation keys, `side` and `overrun`, each hashed
     // as a skipped field; the operation key below is unchanged; native curves CV3a: the job's optional accuracy `acc`, hashed as a
     // skipped field, changes the part holding the job, and the operation key below is unchanged again; Cut through: two new
-    // operation keys, `through` and `throughOff`, each hashed as a skipped field; the optional saved `fillet`; an inlay's `vPass`, hashed
-    // as a skipped field)
-    assert_eq!(fingerprints, (3488297005727600014, 18001379152069915894));
+    // operation keys, `through` and `throughOff`, each hashed as a skipped field; the optional saved `fillet`; the machine's optional
+    // parking height `park`, hashed as a skipped field, changes the part holding the machine; an inlay's `vPass`, hashed as a skipped
+    // field, changes the part holding the operations)
+    assert_eq!(fingerprints, (3488297005727600014, 12732805570264825057));
     // re-pinned when the key's content changes on purpose (Ext 7c: a ported kind is keyed by its resolved settings; slice 8.4:
     // the operation environment has no air-cut switch)
     assert_eq!(

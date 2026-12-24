@@ -16,6 +16,7 @@ M3 S10000
 G4 P2
 (Operation 1: pocket, tool 6 mm)
 G0 X85.8 Y24.2
+G0 Z5
 G0 Z0.5
 G1 Z0 F300
 (Pass 1)

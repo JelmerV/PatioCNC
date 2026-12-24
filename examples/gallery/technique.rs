@@ -205,7 +205,7 @@ Assembly\n\
 1. In Export G-code, choose One file per operation: the star goes in before the coaster is cut out.\n\
 2. Run the file of operation 1 and leave the board clamped. Cut the plug from its blank.\n\
 3. Turn the plug over and try it: it stops when its sloped walls bind, with room for glue under it. Glue it in, tap it home and let it dry. Its back stands proud on purpose: plane or sand it flush.\n\
-4. Run the files of operations 3 and 4, with Z0 on the top of the board again.\n\
+4. Measure the sanded board. If it is thinner now, enter its thickness in Job setup and export operations 3 and 4 again. Run their files, with Z0 on the bed as before.\n\
 \n\
 Make it yours\n\
 - The plug is linked to the star: change the star, or put your own closed shape in its place, and the plug follows.\n\

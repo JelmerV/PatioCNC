@@ -728,7 +728,8 @@ fn check_ids_and_stages_are_stable() {
             ("limits", true),
             ("contacts", true),
             ("sequence", true),
-            ("separation", true)
+            ("separation", true),
+            ("zeros", true)
         ]
     );
 }
@@ -791,4 +792,20 @@ fn z_travel_counts_an_air_cuts_lift() {
         .expect("air lift exceeds the travel");
     let lift = d.job.safe + crate::opsettings::air_lift(3.0);
     assert!(z.msg.contains(&format!("{lift:.1}")), "{}", z.msg);
+}
+
+/// The parking height is within the machine's travel, but the stock is under it: the last lift would run into the end of the axis.
+#[test]
+fn z_travel_counts_the_parking_height() {
+    let mut d = proj("pocket", 3.0);
+    let mut m = d
+        .machine
+        .clone()
+        .unwrap_or_else(|| crate::machines::Machines::default().list[0].clone());
+    m.z = d.stock.t + d.job.safe + 20.0;
+    m.park = Some(d.job.safe + 20.0);
+    d.machine = Some(m);
+    assert!(!kinds(&d).contains(&Kind::ZTravel));
+    d.machine.as_mut().unwrap().park = Some(d.job.safe + 21.0);
+    assert!(kinds(&d).contains(&Kind::ZTravel));
 }

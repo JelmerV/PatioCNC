@@ -179,9 +179,9 @@ fn summary(ui: &Ui, p: &OpParams, ctx: &CardCtx<'_>, section: Section, stock_t: 
                     parts.push(format!("{} {}", tr("Deeper by"), fmt_len(ui, over)));
                 }
             } else if p.kind.is_pen() {
-                parts.push(tr_f("{unit} below Z0", &[("unit", &depth)]));
+                parts.push(tr_f("{unit} below the paper", &[("unit", &depth)]));
                 let lift = fmt_len(ui, p.lift.unwrap_or(super::dflt(p.kind, S::Lift)));
-                parts.push(tr_f("{unit} above Z0", &[("unit", &lift)]));
+                parts.push(tr_f("{unit} above the paper", &[("unit", &lift)]));
             } else if p.through && opkind::supports_through(p.kind) {
                 parts.push(format!("{} ({depth})", tr("Cut through")));
             } else {

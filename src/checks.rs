@@ -224,6 +224,8 @@ pub enum Kind {
     // what stays joined and what no longer holds (`separation`)
     TooClose,
     TabCut,
+    // the files of the job are not zeroed the same way (`zeros`)
+    ZeroMismatch,
     // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
     OutsideStock,
     StockExceedsMachine,
@@ -274,6 +276,7 @@ impl Kind {
             Kind::ChamferReach => tr("Chamfer cuts past the cleared side"),
             Kind::TooClose => tr("Parts too close together"),
             Kind::TabCut => tr("Holding tab cut through"),
+            Kind::ZeroMismatch => tr("Different Z zeros"),
             Kind::OutsideStock => tr("Shapes outside the stock"),
             Kind::StockExceedsMachine => tr("Stock larger than the machine"),
             Kind::NoOperation => tr("Shapes without an operation"),
@@ -471,6 +474,10 @@ pub static CHECKS: &[Check] = &[
         id: "separation",
         stage: Stage::Cam(separation::separation),
     },
+    Check {
+        id: "zeros",
+        stage: Stage::Cam(zeros::zeros),
+    },
 ];
 
 pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
@@ -584,12 +591,14 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
                 ),
             });
         }
-        // the highest the program lifts above the stock: the safe height, or an air cut's lift above it
+        // the highest the program lifts above the stock: the safe height, an air cut's lift above it, or the parking height at the
+        // end (not in the move list)
+        let park = mc.park.filter(|_| !out.moves.is_empty()).unwrap_or(0.0);
         let lift = out
             .moves
             .iter()
             .flat_map(|m| [m.from[2], m.to[2]])
-            .fold(data.job.safe, f64::max);
+            .fold(data.job.safe.max(park), f64::max);
         if mc.z > 0.0 && t_stock + lift > mc.z + 1e-6 {
             found.push(Finding { clamps: vec![], kind: Kind::ZTravel, op: None, mv: None, at: [0.0, 0.0, 0.0], count: 1,
                 msg: tr_f("The stock ({t} mm) plus the highest the tool lifts above it ({lift} mm) is more than the machine's Z travel ({z} mm).", &[("t", &format!("{:.1}", t_stock)), ("lift", &format!("{:.1}", lift)), ("z", &format!("{:.1}", mc.z))]) });
@@ -1036,3 +1045,4 @@ mod separation;
 mod sequence;
 #[cfg(test)]
 mod tests;
+mod zeros;

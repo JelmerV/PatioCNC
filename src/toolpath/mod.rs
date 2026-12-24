@@ -741,6 +741,7 @@ pub(crate) mod tests {
     #[test]
     fn a_profile_finishing_pass_follows_its_depth_setting() {
         let mut d = crate::shapes::blank_project().data;
+        d.stock.zm = "top".into();
         d.loops.clear();
         d.loops.push(crate::shapes::new_rect(
             [20.0, 20.0],
@@ -828,6 +829,7 @@ pub(crate) mod tests {
     }
     fn drill_project(depth: f64, pass: Option<f64>) -> ProjectData {
         let mut d = crate::shapes::blank_project().data;
+        d.stock.zm = "top".into();
         d.loops.clear();
         d.loops.push(crate::shapes::new_circle(
             [100.0, 20.0],

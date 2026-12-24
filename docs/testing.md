@@ -48,6 +48,8 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   program with the five faults those rules were made for (`tests/fixtures/tx35-phase4a/`) refused by the checks; `patio-gcode` and `--check-post` on the folder; the golden
   `tests/golden/tx35/` is in `tests/golden.rs`. After a change to the package: `cargo test --test integration
   tx35::write_the_comparison_project -- --ignored` puts the new post into the comparison project's machine copy.
+- **Tool change and park heights** (`tests/tool_change_descent.rs`): on every built-in post and the TX-35's, in mm and inches, the first Z move after a
+  tool change is a rapid to the safe height, across first; the machine's parking height adds one lift at the end and changes nothing else.
 - **Independence** (`tests/independence.rs`): reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on any path into
   `crate::toolpath` or `crate::post` (a `use` line, an item of a `use crate::{…}` group, a path written out in the code, or a name the crate
   root re-exports from either), naming the file and line; comments and strings are not read as code.

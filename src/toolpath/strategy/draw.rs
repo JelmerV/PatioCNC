@@ -197,7 +197,7 @@ impl Strategy for Draw {
         let dec = if imp { 4 } else { 3 };
         b.tool(ToolRole::Main, sz);
         b.op_comment(format!(
-            "Operation {}: draw with {}, pen down at {} {} below Z0, up at {} {} above it",
+            "Operation {}: draw with {}, pen down at {} {} below the stock top, up at {} {} above it",
             k + 1,
             tool_label(&tool.name),
             num(to_fixed(d.pen_down / ku, dec)),

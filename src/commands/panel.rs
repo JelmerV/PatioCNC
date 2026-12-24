@@ -292,6 +292,13 @@ impl Intent {
         let batch = match self {
             // a new thickness refits the finger joints, which is the helper's to decide
             Intent::Stock(s) if (s.t - d.stock.t).abs() > 1e-12 => return None,
+            // a new Z zero takes the plug pieces along
+            Intent::Stock(s)
+                if (&s.zm, s.zh) != (&d.stock.zm, d.stock.zh)
+                    && d.ops.iter().any(|o| o.p.piece.is_some()) =>
+            {
+                return None
+            }
             Intent::Stock(s) => one(*s != d.stock, Change::SetStock(s.clone())),
             Intent::Clamps(v) => one(*v != d.clamps, Change::SetClamps(v.clone())),
             Intent::AddOperation(sel, kind) => {

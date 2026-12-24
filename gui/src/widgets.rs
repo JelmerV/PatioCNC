@@ -1186,7 +1186,10 @@ impl Tip for Response {
             }
         }
         #[cfg(test)]
-        tiplog::field(&ctx, self.rect, paired, text.text());
+        // (a control without a label that is scrolled out of its window's view cannot be hovered: there is nothing to check)
+        if paired.is_some() || self.interact_rect.contains(self.rect.center()) {
+            tiplog::field(&ctx, self.rect, paired, text.text());
+        }
         let _ = paired;
         // a greyed-out control keeps its help too, as its label does
         if self.enabled() {
@@ -1232,7 +1235,9 @@ pub fn tip_rect(
     #[cfg(test)]
     {
         let t: egui::WidgetText = text.into();
-        tiplog::painted(ui.ctx(), rect, t.text());
+        if r.interact_rect.contains(rect.center()) {
+            tiplog::painted(ui.ctx(), rect, t.text());
+        }
         r.on_hover_text(t)
     }
     #[cfg(not(test))]

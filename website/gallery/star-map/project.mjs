@@ -38,7 +38,7 @@ export function project(b) {
     const cut = { tool2: small.id };
     const pocket = op('Moon inlay pocket', 'inlay', MOON_DEPTH, TOOLS.vbit, { ...cut, pause: 'Glue in the moon and sand it flush, or export one file per operation' });
     const plug = op('Moon plug (light wood)', 'plug', MOON_DEPTH, TOOLS.vbit, {
-      ...cut, fit: 0.3, piece: { x: b.stock + 10, y: 0, w: side, h: side, t: PLUG_STOCK, mat: 'wood', zr: 'll', zm: 'top', zh: 0 },
+      ...cut, fit: 0.3, piece: { x: b.stock + 10, y: 0, w: side, h: side, t: PLUG_STOCK, mat: 'wood', zr: 'll', zm: 'h', zh: 0 },
     });
     add(pocket, 4, true, b.moon.shape);
     add(plug, 4, true, b.moon.shape.map(([x, y]) => [at[0] - (x - mid[0]), at[1] + y - mid[1]]));
@@ -86,7 +86,7 @@ export function project(b) {
   return {
     app: 'patio-cnc', v: 2, name: `Star map ${o.place} ${o.date}`.replace(/\s+/g, ' '),
     data: {
-      stock: { w: b.stock, h: b.stock, t: o.thickness, mat: 'darkwood', zr: 'll', zm: 'top', zh: 0 },
+      stock: { w: b.stock, h: b.stock, t: o.thickness, mat: 'darkwood', zr: 'll', zm: 'h', zh: 0 },
       job: { safe: 5, air: false },
       ops, tools: Object.values(TOOLS).filter(t => used.has(t.id)), loops, groups, gcode: '', notes: notes(b, ops),
       act: ops[0].id, oid: ops.length, sid: loops.length, layers: LAYERS.map((name, i) => ({ id: i + 1, name })),
@@ -111,12 +111,13 @@ function notes(b, ops) {
     ...ops.map(x => `${x.id}. ${x.name}`),
     '',
     'Order of work',
-    ...(inlay ? ['- Export one file per operation. Cut the Moon pocket and its plug, glue the plug in, let it dry and sand it flush. Leave the board clamped, or put it back on the same X0 Y0, and set Z0 on the sanded face again: the small stars are under 1 mm deep.'] : []),
+    ...(inlay ? ['- Export one file per operation. Cut the Moon pocket and its plug, glue the plug in, let it dry and sand it flush. Leave the board clamped, or put it back on the same X0 Y0, measure how thick it is now, enter that in Job setup and export the other operations again: the small stars are under 1 mm deep. Z0 stays on the bed.'] : []),
     '- Test the pin holes on scrap: rod and cutters vary, and the pins should press in. Finish the wood, tap the pins in with a drop of glue, then file or sand them flush.',
     '- Pale wax or filler in the small stars makes them show from across the room.',
     '',
     'Before cutting for real',
     `- PatioCNC uses your own machine for this project. It needs at least ${b.stock} x ${b.stock} mm of travel (File > Machines). Check the tools, feeds and depths too.`,
-    '- Set X0 Y0 at the lower-left corner and Z0 on the top of the stock, and tick "Air cut" in each operation for a first run.',
+    '- Measure the stock and enter its thickness in Job setup. Z0 is on the bed under it, so every depth counts from that thickness.',
+    '- Set X0 Y0 at the lower-left corner and Z0 on the bed, and tick "Air cut" in each operation for a first run.',
   ].join('\n');
 }

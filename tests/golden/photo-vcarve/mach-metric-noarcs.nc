@@ -16,6 +16,7 @@ M3 S18000
 G4 P2
 (Operation 1: photo V-carve, Engraving bit 3.175 mm, lines 0.804 mm apart, up to 1.5 mm deep)
 G0 X21.405 Y30.4
+G0 Z5
 G0 Z0.5
 (Pass 1)
 G1 Z-0.032 F250

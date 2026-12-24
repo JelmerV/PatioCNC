@@ -19,6 +19,7 @@ pub fn job(
     rects: &[[f64; 4]],
 ) -> ProjectData {
     let mut d = shapes::blank_project().data;
+    d.stock.zm = "top".into(); // the depths below are read from the program as Z
     [d.stock.w, d.stock.h, d.stock.t] = stock;
     post(&mut d, Dialect::Grbl);
     d.tools = vec![];
@@ -745,6 +746,7 @@ fn base64(b: &[u8]) -> String {
 #[test]
 fn a_relief_is_finished_in_steps_where_the_roughing_did_not_go() {
     let mut d = shapes::blank_project().data;
+    d.stock.zm = "top".into(); // the depths below are read from the program as Z
     (d.stock.w, d.stock.h, d.stock.t) = (70.0, 70.0, 18.0);
     // a block with a channel 5 mm wide across it, on 0.5 mm cells
     let n = 80usize;
@@ -794,6 +796,7 @@ fn a_relief_is_finished_in_steps_where_the_roughing_did_not_go() {
 #[test]
 fn a_relief_with_steep_sides_is_not_stepped_through_air() {
     let mut d = shapes::blank_project().data;
+    d.stock.zm = "top".into(); // the depths below are read from the program as Z
     (d.stock.w, d.stock.h, d.stock.t) = (70.0, 70.0, 18.0);
     // a block with sides of 75 degrees, on 0.2 mm cells
     let n = 200usize;

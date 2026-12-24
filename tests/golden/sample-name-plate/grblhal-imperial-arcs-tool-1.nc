@@ -3,7 +3,7 @@
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X5.357)
 (                        Y1.6875.)
 (Tools:                  T1 1/8in flat end mill. No tool change.)
-(Cutting:                Down to Z 0 in. 182.6 in of cutting, about 3 min 16 s in all.)
+(Cutting:                Down to Z 0 in. 182 in of cutting, about 3 min 14 s in all.)
 (End:                    Lifts to Z 0.6969 in, stops the spindle, goes to X0 Y0.)
 (File 1 of 2: 1/8in flat end mill operations 1, 2)
 (PatioCNC - grblHAL)
@@ -464,29 +464,29 @@ G1 Y2.143
 G2 X5.357 Y1.6875 I-0.4561 J0.0006
 (Pass 6)
 G1 Z0 F23.62
-G1 X4.0535 Y1.6875 F70.87
-G1 Z0.0787 F23.62
-G1 X3.7316 Y1.6875 F70.87
-G1 Z0 F23.62
-G1 X2.3833 Y1.6876 F70.87
+G1 X4.2897 Y1.6875 F70.87
+G1 X4.0535 Y1.6875 Z0.0787
+G1 X3.7316 Y1.6875
+G1 X3.4954 Y1.6876 Z0
+G1 X2.3833 Y1.6876
 G2 X1.9375 Y2.143 I0.0103 J0.456
-G1 X1.9377 Y2.6965
-G1 Z0.0787 F23.62
-G1 X1.9378 Y3.0183 F70.87
-G1 Z0 F23.62
-G1 X1.938 Y3.6279 F70.87
+G1 X1.9376 Y2.4603
+G1 X1.9377 Y2.6965 Z0.0787
+G1 X1.9378 Y3.0183
+G1 X1.9379 Y3.2546 Z0
+G1 X1.938 Y3.6279
 G2 X2.3721 Y4.062 I0.4557 J-0.0216
-G1 X3.6965 Y4.0622
-G1 Z0.0787 F23.62
-G1 X4.0183 Y4.0622 F70.87
-G1 Z0 F23.62
-G1 X5.3667 Y4.0624 F70.87
+G1 X3.4603 Y4.0622
+G1 X3.6965 Y4.0622 Z0.0787
+G1 X4.0183 Y4.0622
+G1 X4.2546 Y4.0623 Z0
+G1 X5.3667 Y4.0624
 G2 X5.8125 Y3.607 I-0.0104 J-0.4561
-G1 Y3.0535
-G1 Z0.0787 F23.62
-G1 Y2.7317 F70.87
-G1 Z0 F23.62
-G1 Y2.143 F70.87
+G1 Y3.2897
+G1 Y3.0535 Z0.0787
+G1 Y2.7317
+G1 Y2.4954 Z0
+G1 Y2.143
 G2 X5.357 Y1.6875 I-0.4561 J0.0006
 G0 Z0.6969
 (Operation 2: pocket, tool 0.125 in)

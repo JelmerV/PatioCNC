@@ -430,3 +430,65 @@ fn manual_tabs_stay_where_they_are_put_when_the_helix_moves_the_start() {
         }
     }
 }
+
+/// The tool stood still at both ends of every tab while it went straight up or down at the plunge feed, and burnt the wood (seen on a real
+/// cut). It now keeps moving along the path: up at the cutting feed, down no faster than the plunge feed.
+#[test]
+fn the_tool_never_stands_still_beside_a_tab() {
+    use patiocnc_core::opkind::OpKind;
+    for (shape, kind) in [
+        (
+            shapes::new_rect([30.0, 30.0], [90.0, 80.0], 0.0, None),
+            OpKind::Outside,
+        ),
+        (
+            shapes::new_circle([60.0, 60.0], 25.0, None),
+            OpKind::Outside,
+        ),
+        (hexagon(), OpKind::Inside),
+    ] {
+        for leave in [None, Some(0.3)] {
+            let d = tabbed(shape.clone(), kind, 3.0, false, leave);
+            let out = generate(&d, Units::Metric).unwrap();
+            let r = patiocnc_core::replay::replay(&out.lines, &d);
+            let tool = d.tools.iter().find(|t| t.id == d.ops[0].p.tool).unwrap();
+            // the cut is 6 mm deep and the tabs are 2 mm high
+            let (top, bottom) = (-4.0, -6.0);
+            let (mut up, mut down) = (0, 0);
+            for m in r.moves.iter().filter(|m| m.cut) {
+                let along = (m.from[0] - m.to[0]).hypot(m.from[1] - m.to[1]);
+                let rise = m.to[2] - m.from[2];
+                if rise.abs() < 1e-6 || m.from[2].max(m.to[2]) > top + 1e-6 {
+                    continue;
+                }
+                assert!(m.to[2] > bottom - 1e-6);
+                if rise > 0.0 {
+                    up += 1;
+                    assert!(along > 1e-6, "{kind:?}: straight up at {:?}", m.from);
+                    assert!((m.feed - tool.feed).abs() < 0.1, "up at {}", m.feed);
+                } else if along > 1e-6 {
+                    down += 1;
+                    let z = m.feed * -rise / along.hypot(rise);
+                    assert!(z < tool.plunge * 1.02, "{kind:?}: {z} mm/min down");
+                }
+                // no steeper than 1 in 3 with room enough (short moves: the text is rounded to 0.001 mm)
+                assert!(
+                    along < 0.1 || rise.abs() / along < 0.35,
+                    "{:?} {:?}",
+                    m.from,
+                    m.to
+                );
+            }
+            assert!(up > 0 && down > 0, "{kind:?}: {up} up, {down} down");
+            // straight down only where a pass starts, never at each tab
+            let straight = |m: &&patiocnc_core::toolpath::Move| {
+                m.cut && m.from[..2] == m.to[..2] && m.from[2] <= top + 1e-6 && m.to[2] < m.from[2]
+            };
+            let plunges = r.moves.iter().filter(straight).count();
+            assert!(
+                plunges <= 2,
+                "{kind:?}: {plunges} plunges below the tabs' top"
+            );
+        }
+    }
+}

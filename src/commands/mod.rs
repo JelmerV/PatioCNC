@@ -47,12 +47,23 @@ fn follow(before: &ProjectData, w: &mut ProjectData) -> (bool, Option<String>) {
 }
 
 /// The reference repairs of an edit that made `w` from `before`: ids, what names something that is gone, and the flips of the flute
-/// paths it removed; and what is left keeps its cutting order (`cut_order::keep_rest`).
-fn settle(before: &ProjectData, w: &mut ProjectData) {
+/// paths it removed; and what is left keeps its cutting order (`cut_order::keep_rest`). False
+/// when that was not possible.
+#[must_use]
+fn settle(before: &ProjectData, w: &mut ProjectData) -> bool {
     crate::flute::normalize_ids(w);
     shapes::repair_refs(w);
     crate::flute::forget_removed(before, w);
-    crate::cut_order::keep_rest(before, w);
+    crate::cut_order::keep_rest(before, w)
+}
+
+/// `note` with what to say when [`settle`] did not keep the cutting order.
+fn with_order(note: Option<String>, kept: bool) -> Option<String> {
+    let order = (!kept).then(crate::cut_order::changed);
+    match (note, order) {
+        (Some(a), Some(b)) => Some(format!("{a} {b}")),
+        (a, b) => a.or(b),
+    }
 }
 
 /// `changes` with what the generators make of them ([`follow`]), for the commands that build their batch from the project
@@ -70,8 +81,11 @@ fn followed(d: &ProjectData, changes: Vec<Change>) -> (Vec<Change>, Option<Strin
     if !changed {
         return (changes, note);
     }
-    settle(d, &mut w);
-    (crate::document::derive_changes(d, &w), note)
+    let kept = settle(d, &mut w);
+    (
+        crate::document::derive_changes(d, &w),
+        with_order(note, kept),
+    )
 }
 
 fn outcome<T>(doc: &Document, value: T, changed: Changed) -> Outcome<T> {
@@ -140,7 +154,8 @@ fn derived_noting<R>(
     let mut w = d.clone();
     let r = f(&mut w);
     let (_, note) = follow(d, &mut w);
-    settle(d, &mut w);
+    let kept = settle(d, &mut w);
+    let note = with_order(note, kept);
     (r, crate::document::derive_changes(d, &w), note)
 }
 
@@ -167,7 +182,8 @@ fn on_working_copy<R>(
         return Ok(outcome(doc, r, Changed::default()));
     }
     let (_, note) = follow(doc.data(), &mut w);
-    settle(doc.data(), &mut w);
+    let kept = settle(doc.data(), &mut w);
+    let note = with_order(note, kept);
     let changes = crate::document::derive_changes(doc.data(), &w);
     let changed = if continuous {
         doc.apply_continuous(label, changes)?
@@ -661,7 +677,8 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
     if crate::document::edit::apply(&mut w, out.clone()).is_err() {
         return out;
     }
-    settle(d, &mut w);
+    let kept = settle(d, &mut w);
+    debug_assert!(kept, "what only goes leaves an order the key can say");
     crate::document::derive_changes(d, &w)
 }
 

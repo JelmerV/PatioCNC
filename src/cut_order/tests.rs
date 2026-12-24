@@ -559,3 +559,87 @@ fn a_linked_outline_that_goes_moves_no_group() {
     doc.undo(crate::history::Scope::Drawing).unwrap();
     assert_eq!(names(&doc), was);
 }
+
+/// The copies of a live array of a loose shape are cut after the group that is named, so its name cannot be left out.
+#[test]
+fn a_group_before_the_copies_of_a_loose_shape_stays_there() {
+    let mut d = row(5);
+    let grid = GridArray {
+        cols: 1,
+        rows: 2,
+        sy: 100.0,
+        ..Default::default()
+    };
+    crate::arrays::create_for(&mut d, &sel(&[1]), grid);
+    let file = crate::model::ProjectFile {
+        data: d,
+        ..shapes::blank_project()
+    };
+    let mut doc = crate::document::Document::new(file, String::new());
+    // the command writes the shortest key
+    crate::commands::groups::group(&mut doc, &sel(&[3, 4])).unwrap();
+    let d = doc.data().clone();
+    assert_eq!(cut(&d), "1 2 3 4 5 1");
+    for (gone, left) in [
+        (&[&[2, 5][..]][..], "1 3 4 1"),
+        (&[&[5], &[2]], "1 3 4 1"),
+        (&[&[2], &[5]], "1 3 4 1"),
+        (&[&[1]], "2 3 4 5"),
+    ] {
+        let mut d = d.clone();
+        gone.iter().for_each(|ids| delete(&mut d, &sel(ids)));
+        assert_eq!(cut(&d), left, "{gone:?}");
+    }
+}
+
+/// A linked copy is cut in one go, so no key puts a loose shape between its shapes: that is noticed.
+#[test]
+fn an_order_no_key_gives_is_noticed() {
+    let mut d = row(3);
+    let first = group(&mut d, &[1, 2]);
+    parts::duplicate_instance(&mut d, first, 0.0, 50.0).unwrap();
+    d.cut_order.clear();
+    let defs = Defs::new(&d);
+    let order = Order::new(&d, &defs, &[]);
+    let written = |of: [usize; 5]| {
+        let all = slots(&d, &defs);
+        let now: Vec<_> = (of.iter().enumerate())
+            .map(|(n, &i)| ((false, n), all[i]))
+            .collect();
+        keep::written(&d, &order, &now)
+    };
+    // the loose shape, the two of the first placement, the two of its copy
+    assert_eq!(written([0, 1, 2, 3, 4]), (vec![], true));
+    assert!(written([1, 0, 2, 3, 4]).1);
+    assert!(!written([1, 2, 3, 0, 4]).1);
+}
+
+#[test]
+fn break_into_shapes_says_when_the_order_changes() {
+    use crate::commands::{groups, parts::break_into_shapes};
+    // the groups made in turn, the one broken up, and what is cut then
+    for (groups, broken, order) in [
+        (&[&[1, 2][..], &[3, 4]][..], 1, "3 4 1 2"),
+        (&[&[1, 2], &[3, 4]], 0, "1 2 3 4"),
+        (&[&[3, 4]], 0, "1 2 3 4"),
+    ] {
+        let mut d = row(4);
+        let all: Selection = d.loops.iter().map(|l| l.id).collect();
+        shapes::add_operation(&mut d, &all, crate::opkind::OpKind::Online);
+        let file = crate::model::ProjectFile {
+            data: d,
+            ..shapes::blank_project()
+        };
+        let mut doc = crate::document::Document::new(file, String::new());
+        for ids in groups {
+            groups::group(&mut doc, &sel(ids)).unwrap();
+        }
+        assert_eq!(cut(doc.data()), "1 2 3 4");
+        doc.take_follow_note();
+        let top = doc.data().instances[broken].id;
+        break_into_shapes(&mut doc, &Selection::from([top])).unwrap();
+        assert_eq!(cut(doc.data()), order);
+        let note = doc.take_follow_note().unwrap_or_default();
+        assert_eq!(note.contains("another order"), order != "1 2 3 4", "{note}");
+    }
+}

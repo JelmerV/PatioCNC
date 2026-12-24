@@ -133,7 +133,8 @@ fn sound(before: &ProjectData, w: &ProjectData) -> Result<(), Miss> {
 fn afterwards(before: &ProjectData, w: &ProjectData) -> ProjectData {
     let mut now = w.clone();
     follow(before, &mut now);
-    settle(before, &mut now);
+    // the caller compares the order
+    let _ = settle(before, &mut now);
     now
 }
 
@@ -151,7 +152,7 @@ fn only_regrouped(
     if linked::any(before) {
         let after = |w: &mut ProjectData| {
             follow(before, w);
-            settle(before, w);
+            let _ = settle(before, w);
         };
         let kept = linked::keep_outlines(before, w, memo, after);
         lost = kept.map_err(|why| Miss::Why(tr(why).into()))?;

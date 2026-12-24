@@ -121,7 +121,7 @@ core; it decides nothing that changes the project.
 | Managers | `toolmgr` (`toolmgr/`: `config` the config folder and the libraries file, `library` the library row and its actions, `list`, `form`), `machmgr`, `toolpick`, `posttab`, `racktab`, `testpost`, `postask`, `machimport`. |
 | Panels and cues | `objlist`, `histui`, `multiopui`, `startpt`, `layers`, `usedby`, `opdrag`, `presetui`, `hoverlink`, `cutcues`, `checkui`, `osnap`, `dynin`, `commands`. |
 | Files | `app/import` binds catalogue filters, dispatch, placement and preview actions. `backup` (app setup export/import), `clipboard` (pasting artwork and pictures). |
-| Questions | `delask`, `groupask`, `compareui`, `wsui`, `setup`, `tour`, `exportui`, `timeui`, `units`. |
+| Questions | `delask`, `compareui`, `wsui`, `setup`, `tour`, `exportui`, `timeui`, `units`. |
 | Shell | `icons`, `theme`, `widgets`, `csd`, `notices` (the messages and warnings over the top of the views; findings of an older program are marked there, `Toolpaths::checks_current`), `frame` (which panels dock or open on demand, the overlay and its dismissal), `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
 | Tests only | `audit` (every dialog in every size and unit, machine-manager walk-through), `fuzz`, `perf`, `walkthrough`, `tips`, `gallery` (component gallery page). |
 | `lints/` | Source lints run as tests: `app` (`App` architecture, no `.unwrap()`/`.expect()` outside tests), `colour` and `style` (from the theme), `disabled` (a greyed-out control says why), `writers` (who may write a project). |

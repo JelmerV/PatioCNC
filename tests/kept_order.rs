@@ -105,18 +105,24 @@ fn some(rng: &mut Rng, from: &[ObjectId], most: usize) -> Selection {
     (0..n).map(|_| from[rng.below(from.len())]).collect()
 }
 
-fn refs(d: &ProjectData) -> Vec<ShapeRef> {
-    expand::for_cutting(d).provenance
+/// A shape as it is cut. Its id there comes from every instance it is reached through, so it tells apart two copies of a group nested
+/// in two copies of another, whose [`ShapeRef`]s are equal.
+type Cut = (ShapeRef, ObjectId);
+
+fn refs(d: &ProjectData) -> Vec<Cut> {
+    let e = expand::for_cutting(d);
+    let ids = e.data.loops.iter().map(|l| l.id);
+    e.provenance.iter().copied().zip(ids).collect()
 }
 
 /// The shapes of `now` as loose shapes, in the order `was` had them.
-fn plain(now: &ProjectData, was: &[ShapeRef]) -> ProjectData {
+fn plain(now: &ProjectData, was: &[Cut]) -> ProjectData {
     let e = expand::for_cutting(now);
     let mut left: Vec<_> = e.provenance.iter().zip(&e.data.loops).collect();
     let mut d = now.clone();
     d.loops = (was.iter())
         .filter_map(|r| {
-            let at = left.iter().position(|(q, _)| *q == r)?;
+            let at = left.iter().position(|(q, l)| (**q, l.id) == *r)?;
             let mut l = left.remove(at).1.clone();
             (l.id, l.grp, l.arr) = (ObjectId::NONE, None, None);
             Some(l)
@@ -330,8 +336,8 @@ fn what_is_left_keeps_its_order_and_its_program() {
             let have: Vec<_> = now.iter().filter(|r| was.contains(r)).collect();
             // the pieces of a trimmed shape that meet again are one new path, which comes last
             let result = doc.selection().clone();
-            let trimmed = |r: &&ShapeRef| what == "trim" && result.contains(&r.shape);
-            let others = |of: &[&ShapeRef]| -> Vec<ShapeRef> {
+            let trimmed = |r: &&Cut| what == "trim" && result.contains(&r.0.shape);
+            let others = |of: &[&Cut]| -> Vec<Cut> {
                 of.iter().filter(|r| !trimmed(r)).map(|r| **r).collect()
             };
             let count = done.entry(what).or_default();

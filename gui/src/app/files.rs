@@ -83,6 +83,10 @@ impl App {
         // opening, starting anew or quitting closes the Part editor first, keeping its changes
         // edits the project refuses stay open: only the answer Discard gives them up
         let closed = self.close_part_editor();
+        if !closed && self.tabs_awaited() {
+            self.when_closed(move |x| x.request(a));
+            return;
+        }
         if !closed || self.doc.dirty() {
             self.ui.pending = Some(a);
         } else {
@@ -288,6 +292,7 @@ impl App {
 
     pub fn save_as_dialog(&mut self) {
         if !self.close_part_editor() {
+            self.when_closed(App::save_as_dialog);
             return;
         }
         let name = self.file_stem("project");
@@ -313,6 +318,7 @@ impl App {
     pub fn save(&mut self) {
         // the file holds the whole project: an open Part editor is closed (and its changes kept) first
         if !self.close_part_editor() {
+            self.when_closed(App::save);
             return;
         }
         if !save_in_place(self.doc.path()) {
@@ -680,6 +686,7 @@ impl App {
     pub fn export_gcode_dialog(&mut self) {
         // the program is the whole project's: an open Part editor is closed (and its changes kept) first, as Save does
         if !self.close_part_editor() {
+            self.when_closed(App::export_gcode_dialog);
             return;
         }
         if let Some(why) = patiocnc_core::why::relief_out_of_date(self.doc.data()) {
@@ -715,6 +722,7 @@ impl App {
         }
         // the sheet is of the whole project: an open Part editor is closed (and its changes kept) first
         if !self.close_part_editor() {
+            self.when_closed(App::setup_sheet_dialog);
             return;
         }
         // If Design is waiting for idle time, start the toolpath now.
@@ -827,6 +835,10 @@ impl App {
     pub(crate) fn write_project(&mut self, path: &str) -> bool {
         // the file dialog can be answered with a Part opened since
         if !self.close_part_editor() {
+            let path = path.to_owned();
+            self.when_closed(move |x| {
+                let _ = x.write_project(&path);
+            });
             return false;
         }
         // a value still being typed or dragged is written too: it becomes its undo step first

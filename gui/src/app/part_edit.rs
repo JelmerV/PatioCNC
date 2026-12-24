@@ -52,9 +52,19 @@ impl PartEditCtx {
     /// The project as closing every level would leave it now, with the editor's document `session` written back by the same commands.
     /// A level that is refused counts as it was, which is all there is until its edits can be written back.
     pub fn whole_job(&self, session: &Document) -> Cow<'_, ProjectData> {
-        let done = self.written_back(session).ok().flatten();
+        self.job(session, true)
+    }
+
+    /// [`PartEditCtx::whole_job`] without the tabs outside the group that have to be looked up (`tab_lookup`), for a look that does
+    /// not ask for them.
+    pub fn whole_job_but_tabs(&self, session: &Document) -> Cow<'_, ProjectData> {
+        self.job(session, false)
+    }
+
+    fn job(&self, session: &Document, tabs: bool) -> Cow<'_, ProjectData> {
+        let done = self.written_back(session, tabs).ok().flatten();
         match &self.above {
-            Some(up) => up.whole_job(done.as_ref().unwrap_or(&self.main)),
+            Some(up) => up.job(done.as_ref().unwrap_or(&self.main), tabs),
             None => done.map_or(Cow::Borrowed(self.main.data()), |done| {
                 Cow::Owned(done.data().clone())
             }),
@@ -63,7 +73,7 @@ impl PartEditCtx {
 
     /// The document it was opened from with the edits in `session`, none when there are none, or why it refuses them. That document
     /// itself does not change.
-    fn written_back(&self, session: &Document) -> Result<Option<Document>, EditError> {
+    fn written_back(&self, session: &Document, tabs: bool) -> Result<Option<Document>, EditError> {
         let main = self.main.data();
         let edited = part_edited(&self.start, session.data());
         if !edited && !library_changed(main, session.data()) {
@@ -72,12 +82,11 @@ impl PartEditCtx {
         let mut done = self.main.session(main.clone());
         take_library(&mut done, session);
         if edited {
-            patiocnc_core::commands::parts::commit_session(
-                &mut done,
-                self.instance,
-                &self.name,
-                session.data(),
-            )?;
+            let commit = match tabs {
+                true => patiocnc_core::commands::parts::commit_session,
+                false => patiocnc_core::commands::parts::commit_session_without_tabs,
+            };
+            commit(&mut done, self.instance, &self.name, session.data())?;
         }
         Ok(Some(done))
     }
@@ -86,10 +95,24 @@ impl PartEditCtx {
     fn around(&self, session: &Document) -> Vec<LoopData> {
         let mut out = parts::session_ghosts(self.main.data(), self.instance, session.data());
         if let Some(up) = &self.above {
-            let done = self.written_back(session).ok().flatten();
+            let done = self.written_back(session, false).ok().flatten();
             out.extend(up.around(done.as_ref().unwrap_or(&self.main)));
         }
         out
+    }
+
+    /// A copy to work out [`PartEditCtx::whole_job`] with beside the window. What it looks up is known to this one too.
+    pub(super) fn copy(&self) -> PartEditCtx {
+        PartEditCtx {
+            instance: self.instance,
+            name: self.name.clone(),
+            copies: self.copies,
+            main: self.main.session(self.main.data().clone()),
+            above: self.above.as_ref().map(|up| Box::new(up.copy())),
+            opened: self.opened,
+            start: Arc::clone(&self.start),
+            ghosts: None,
+        }
     }
 }
 
@@ -198,7 +221,12 @@ impl App {
         let name = parts::part_of(self.doc.data(), i).map(|p| p.name.clone());
         let name = name.unwrap_or_default();
         let part = i.part;
-        let copies = patiocnc_core::nesting::placed_counts(&self.whole_job(), |_| true);
+        let whole = match &self.canvas.part_edit {
+            Some(c) => c.whole_job_but_tabs(&self.doc),
+            None => Cow::Borrowed(self.doc.data()),
+        };
+        let copies = patiocnc_core::nesting::placed_counts(&whole, |_| true);
+        drop(whole);
         let copies = copies.get(&part).copied().unwrap_or(1);
         self.close_tool_windows();
         // the export window lists the files of the project, not of a Part: opened again, it closes the editor
@@ -234,6 +262,7 @@ impl App {
     pub fn close_groups_to(&mut self, depth: usize) -> bool {
         while self.open_groups().len() > depth {
             if !self.finish_part_edit() {
+                self.close_down_to(depth);
                 return false;
             }
         }
@@ -243,15 +272,23 @@ impl App {
     /// Closes the innermost open group and writes it back into what it was opened from as one undo step (none when nothing changed).
     /// The group is selected again. When the edits are refused the editor stays open with them, and says so. False then: what the
     /// caller was to do with the whole project must wait.
+    /// Also false while the tabs outside the group are looked up (`tab_lookup`): it closes by itself after that.
     #[must_use = "the editor can stay open, and the document is then the Part alone"]
     pub fn finish_part_edit(&mut self) -> bool {
-        let Some(ctx) = &self.canvas.part_edit else {
+        if !self.part_editing() {
             return true;
-        };
+        }
         self.canvas.drag = super::Drag::None;
         // a drag or a typed value still open (a text field kept the focus) is an edit too: it becomes a step before the count
         self.doc.end_continuous();
-        if let Err(e) = ctx.written_back(&self.doc) {
+        if !self.tabs_looked_up() {
+            self.close_when_looked_up();
+            return false;
+        }
+        let Some(ctx) = &self.canvas.part_edit else {
+            return true;
+        };
+        if let Err(e) = ctx.written_back(&self.doc, true) {
             self.ui.step = Step::Design;
             // nothing goes on by itself once the project is saved another time
             (self.ui.pending, self.ui.after_save) = (None, None);
@@ -314,6 +351,7 @@ impl App {
 
     /// Run every frame: the editor belongs to Design, so leaving Design closes it.
     pub fn part_edit_guard(&mut self) {
+        self.close_if_looked_up();
         if self.part_editing() && self.ui.step != Step::Design {
             let _ = self.close_part_editor();
         }

@@ -28,6 +28,7 @@ mod import;
 pub mod part_edit;
 mod picking;
 pub mod session;
+pub mod tab_lookup;
 pub use patiocnc_core::history::Scope;
 
 #[derive(PartialEq, Clone, Copy, Debug)]

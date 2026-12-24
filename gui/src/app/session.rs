@@ -316,6 +316,8 @@ impl App {
         if let Some(error) = self.ui.recovery.pending_error.take() {
             self.say(Level::Warning, error);
         }
+        // a copy for recovery waits for the tabs outside an open group too
+        let busy = !self.tabs_looked_up() || busy;
         let (doc, edit) = (&self.doc, self.canvas.part_edit.as_deref());
         self.ui.recovery.tick(
             ctx,

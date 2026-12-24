@@ -26,6 +26,8 @@ pub(crate) struct Outside {
     parts: Vec<(ObjectId, Vec<PartTabPt>)>,
     /// The definitions with copies on which the tabs were not all in the same places, as on a turned one. They have one set now.
     pub moved: Vec<ObjectId>,
+    /// They could not be looked up, and are spread along the outlines instead.
+    pub spread: bool,
 }
 
 /// A line piece (mm).
@@ -65,11 +67,9 @@ pub(crate) fn switched(
     inst: &PartInstance,
     sub: &ProjectData,
 ) -> Vec<(OperationId, Arc<Outside>)> {
-    let even = |id| !(d.ops.iter()).any(|o: &Operation| o.id == id && o.p.tab_pts.is_some());
-    let by_hand = |o: &&Operation| o.p.tab_pts.is_some() && even(o.id);
     let memo = sub.opened.as_ref().map(|o| o.tabs.clone());
     let memo = memo.unwrap_or_default();
-    (sub.ops.iter().filter(by_hand))
+    by_hand_now(d, sub)
         .map(|o| {
             let mut op = o.clone();
             // only where they are is asked: not whether they are placed now, nor how high they are
@@ -83,15 +83,32 @@ pub(crate) fn switched(
                 arrays: d.arrays.clone(),
                 opened: inst.part,
             };
-            let mut known = memo.0.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some((_, tabs)) = known.get(&o.id).filter(|(was, _)| *was == from) {
+            // not held while it works: the window asks too
+            let known = || memo.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((_, tabs)) = known().get(&o.id).filter(|(was, _)| *was == from) {
                 return (o.id, Arc::clone(tabs));
             }
             let tabs = Arc::new(outside(d, &from));
-            known.insert(o.id, (from, Arc::clone(&tabs)));
+            known().insert(o.id, (from, Arc::clone(&tabs)));
             (o.id, tabs)
         })
         .collect()
+}
+
+/// The operations that place their tabs evenly in `d` and by hand in the group editor's drawing `sub`.
+fn by_hand_now<'a>(
+    d: &'a ProjectData,
+    sub: &'a ProjectData,
+) -> impl Iterator<Item = &'a Operation> {
+    let listed = |o: &&Operation| o.p.tab_pts.is_some();
+    let was = move |id| d.ops.iter().filter(listed).any(|o| o.id == id);
+    sub.ops.iter().filter(listed).filter(move |o| !was(o.id))
+}
+
+/// Whether writing `sub` back into `d` looks up where the even tabs of an operation are, which takes as long as its toolpath: the
+/// window has that done beside it first.
+pub fn asks(d: &ProjectData, sub: &ProjectData) -> bool {
+    by_hand_now(d, sub).next().is_some()
 }
 
 /// Gives `d` the tabs of operation `op` outside the group that was opened. `own`: the definitions that the editor wrote.
@@ -129,12 +146,18 @@ fn outside(d: &ProjectData, from: &From) -> Outside {
         return Outside::default();
     }
     let found = cut(&d, op);
-    let mut out = Outside::default();
+    let mut out = Outside {
+        spread: found.is_none(),
+        ..Outside::default()
+    };
+    let mut by_shape: HashMap<ObjectId, Vec<&(Placed, Vec<[f64; 2]>)>> = HashMap::new();
+    for one in found.iter().flatten() {
+        by_shape.entry(one.0 .0).or_default().push(one);
+    }
+    let of_shape = |id: ObjectId| by_shape.get(&id).into_iter().flatten().copied();
     for l in d.loops.iter().filter(|l| holds(l)) {
-        let at = found.as_ref().and_then(|f| {
-            let own = f.iter().find(|((id, of), _)| *id == l.id && of.is_none());
-            own.map(|(_, at)| at.clone())
-        });
+        let at = of_shape(l.id).find(|((_, of), _)| of.is_none());
+        let at = at.map(|(_, at)| at.clone());
         let one = std::slice::from_ref(l);
         let at = at.unwrap_or_else(|| shapes::auto_tab_points(one, op, n));
         out.loose
@@ -144,11 +167,11 @@ fn outside(d: &ProjectData, from: &From) -> Outside {
         let mut tabs = vec![];
         let mut moved = false;
         for l in p.loops.iter().filter(|l| holds(l)) {
-            let of = |((id, of), at): &(Placed, Vec<[f64; 2]>)| {
+            let of = |((_, of), at): &(Placed, Vec<[f64; 2]>)| {
                 let (place, part) = of.as_ref()?;
-                (*id == l.id && *part == p.id).then(|| (place.clone(), at.clone()))
+                (*part == p.id).then(|| (place.clone(), at.clone()))
             };
-            let mut copies = found.iter().flatten().filter_map(of);
+            let mut copies = of_shape(l.id).filter_map(of);
             let at: Vec<[f64; 2]> = match copies.next() {
                 Some((place, at)) => {
                     let near = |a: &[f64; 2], b: &[f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < SAME;
@@ -194,6 +217,8 @@ fn cut(d: &ProjectData, op: OperationId) -> Option<Vec<(Placed, Vec<[f64; 2]>)>>
         .filter_map(|(k, l)| Some((k, shapes::bbox(l)?)))
         .collect();
     let mut on: HashMap<usize, Vec<[f64; 2]>> = HashMap::new();
+    // the tabs are made in the order of the moves, so the pass of each is looked for from that of the one before
+    let mut from_move = 0;
     for m in &made.tab_marks {
         let mut best: Option<(usize, f64)> = None;
         for (k, b) in &boxes {
@@ -208,7 +233,7 @@ fn cut(d: &ProjectData, op: OperationId) -> Option<Vec<(Placed, Vec<[f64; 2]>)>>
             }
         }
         if let Some((k, _)) = best {
-            let at = held_at(&plain.loops[k], &made.moves, m);
+            let at = held_at(&plain.loops[k], &made.moves, m, &mut from_move);
             on.entry(k).or_default().push(at);
         }
     }
@@ -243,8 +268,8 @@ fn cut(d: &ProjectData, op: OperationId) -> Option<Vec<(Placed, Vec<[f64; 2]>)>>
 
 /// The point of the outline of `l` for a tab placed by hand that the generator cuts at the mark `m`, or as near to it as it goes: it
 /// puts such a tab at the point of the toolpath nearest to it. Straight beside the mark is right but for near a corner of the path.
-fn held_at(l: &LoopData, moves: &[Move], m: &TabMark) -> [f64; 2] {
-    let path = around(moves, m.mid);
+fn held_at(l: &LoopData, moves: &[Move], m: &TabMark, from: &mut usize) -> [f64; 2] {
+    let path = around(moves, m.mid, from);
     let miss = |p: [f64; 2]| {
         let foot = path.iter().map(|e| nearest(e, p));
         let foot = foot.min_by(|(_, a), (_, b)| a.total_cmp(b));
@@ -271,17 +296,19 @@ fn held_at(l: &LoopData, moves: &[Move], m: &TabMark) -> [f64; 2] {
     best
 }
 
-/// The straight moves of a pass from 3 mm before to 3 mm after the point `mid` of it.
-fn around(moves: &[Move], mid: [f64; 2]) -> Vec<Edge> {
+/// The straight moves of a pass from 3 mm before to 3 mm after the point `mid` of it, looked for from the move `from` on, which it
+/// becomes.
+fn around(moves: &[Move], mid: [f64; 2], from: &mut usize) -> Vec<Edge> {
     let edge = |k: usize| -> Option<Edge> {
         let m = moves.get(k).filter(|m| m.cut)?;
         Some([[m.from[0], m.from[1]], [m.to[0], m.to[1]]])
     };
     let long = |e: &Edge| (e[1][0] - e[0][0]).hypot(e[1][1] - e[0][1]);
     let on = |k: &usize| edge(*k).is_some_and(|e| long(&e) > 0.0 && nearest(&e, mid).1 < 0.002);
-    let Some(at) = (0..moves.len()).find(on) else {
+    let Some(at) = (*from..moves.len()).chain(0..*from).find(on) else {
         return vec![];
     };
+    *from = at;
     let walk = |ks: &mut dyn Iterator<Item = usize>| {
         let mut left = 3.0;
         let mut out = vec![];

@@ -76,6 +76,11 @@ impl App {
         if self.scenes.stale_demo.is_some() && self.tp.state.output.is_some() {
             return;
         }
+        if !self.tabs_looked_up() {
+            // it starts when they are
+            self.tp.state.gen_pending = true;
+            return;
+        }
         if let Some(cancel) = self.tp.jobs.gen_cancel.take() {
             cancel.cancel();
         }

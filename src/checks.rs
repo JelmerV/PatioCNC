@@ -305,7 +305,7 @@ pub fn tool_of(d: &ProjectData, op: usize, role: ToolRole) -> Option<&Tool> {
     d.tools.iter().find(|t| t.id == id)
 }
 
-fn op_name(d: &ProjectData, op: usize) -> String {
+pub(crate) fn op_name(d: &ProjectData, op: usize) -> String {
     let kind = d
         .ops
         .get(op)

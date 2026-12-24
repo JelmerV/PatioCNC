@@ -1,7 +1,7 @@
 //! Linked-Part commands (Ext 2b-2): Make Part, Make unique, Break into shapes, Skip cutting and committing a Part editor
 //! session. Each makes one step.
 
-use crate::ids::ObjectId;
+use crate::ids::{ObjectId, OperationId};
 use crate::selection::Selection;
 use std::collections::HashSet;
 
@@ -161,17 +161,44 @@ pub fn commit_session(
     name: &str,
     sub: &ProjectData,
 ) -> Result<Outcome<bool>, EditError> {
+    write_back(doc, instance, name, sub, true)
+}
+
+/// [`commit_session`] for a look at the project that does not ask for the tabs outside the group: an operation that places its tabs
+/// by hand since the group was opened has none there. Never for a program or a file; [`parts::even_tabs::asks`] says when it differs.
+pub fn commit_session_without_tabs(
+    doc: &mut Document,
+    instance: ObjectId,
+    name: &str,
+    sub: &ProjectData,
+) -> Result<Outcome<bool>, EditError> {
+    write_back(doc, instance, name, sub, false)
+}
+
+fn write_back(
+    doc: &mut Document,
+    instance: ObjectId,
+    name: &str,
+    sub: &ProjectData,
+    tabs: bool,
+) -> Result<Outcome<bool>, EditError> {
     let label = tr_f("Edit group {name}", &[("name", &name)]);
     let opened = parts::edit_session(doc.data(), instance);
     let before: Vec<ObjectId> = doc.data().parts.iter().map(|p| p.id).collect();
-    let at = parts::instance(doc.data(), instance);
-    let moved: HashSet<ObjectId> = (at.into_iter())
+    let at = parts::instance(doc.data(), instance).filter(|_| tabs);
+    let switched: Vec<_> = (at.into_iter())
         .flat_map(|i| parts::even_tabs::switched(doc.data(), i, sub))
+        .collect();
+    let moved: HashSet<ObjectId> = (switched.iter())
         .flat_map(|(_, tabs)| tabs.moved.clone())
+        .collect();
+    let spread: Vec<OperationId> = (switched.iter())
+        .filter(|(_, tabs)| tabs.spread)
+        .map(|(op, _)| *op)
         .collect();
     let (mut stock, mut kept) = (None, true);
     let out = run(doc, Some(&label), |d| {
-        let written = parts::write_back(d, instance, sub, true);
+        let written = parts::write_back(d, instance, sub, tabs);
         let done = written.is_some();
         kept = written.unwrap_or(true);
         if done && opened.as_ref().is_some_and(|o| o.stock != sub.stock) {
@@ -194,6 +221,14 @@ pub fn commit_session(
         .collect();
     if !moved.is_empty() {
         let note = tr_f("{names}: the tabs are placed by hand now and are the same on every linked copy, so on a copy that is turned or mirrored they can be in other places than before.", &[("names", &moved.join(", "))]);
+        doc.add_note(note);
+    }
+    let ops: Vec<String> = (doc.data().ops.iter().enumerate())
+        .filter(|(_, o)| out.value && spread.contains(&o.id))
+        .map(|(k, _)| crate::checks::op_name(doc.data(), k))
+        .collect();
+    if !ops.is_empty() {
+        let note = tr_f("{names}: where the even tabs outside the group were cut could not be worked out, so they are spread along the outlines now and can be in other places than before. Check them before cutting; Undo takes the edit back.", &[("names", &ops.join(", "))]);
         doc.add_note(note);
     }
     let known = |id| (opened.iter().chain([sub])).any(|d| d.parts.iter().any(|p| p.id == id));

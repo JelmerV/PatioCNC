@@ -127,10 +127,11 @@ fn when(created: u64) -> String {
 
 impl App {
     /// The folder the setup backup files are written to and read from: the folder machine files were last used in, else the home folder.
-    pub fn setup_dir(&self) -> Option<std::path::PathBuf> {
-        crate::prefs::existing_dir(&self.ui.prefs.dir_machine)
-            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project))
-            .or_else(dirs_home)
+    pub fn setup_dir(&self) -> crate::prefs::StartDir {
+        crate::prefs::StartDir::default()
+            .or(&self.ui.prefs.dir_machine)
+            .or(&self.ui.prefs.dir_project)
+            .or_path(dirs_home())
     }
 
     /// File → Export app setup…: a file dialog for the setup backup.
@@ -140,7 +141,7 @@ impl App {
             let mut d = rfd::FileDialog::new()
                 .add_filter(tr("Setup backup"), &[backup::EXTENSION])
                 .set_file_name(format!("setup.{}", backup::EXTENSION));
-            if let Some(dir) = dir {
+            if let Some(dir) = dir.find() {
                 d = d.set_directory(dir);
             }
             d.save_file()
@@ -155,7 +156,7 @@ impl App {
                 tr("Setup backup"),
                 &[backup::EXTENSION, patiocnc_core::legacy::BACKUP_EXTENSION],
             );
-            if let Some(dir) = dir {
+            if let Some(dir) = dir.find() {
                 d = d.set_directory(dir);
             }
             d.pick_file()
@@ -431,11 +432,9 @@ impl App {
     }
 }
 
-/// The home folder, when there is one.
+/// The home folder, when the system names one.
 fn dirs_home() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_dir())
+    std::env::var_os("HOME").map(std::path::PathBuf::from)
 }
 
 /// The window of File → Import app setup…: what the file holds, and the button that restores it.

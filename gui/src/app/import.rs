@@ -49,11 +49,12 @@ impl App {
         self.pick_import(DlgKind::Bitmap, Kind::Bitmap);
     }
     fn pick_import(&mut self, dialog: DlgKind, kind: Kind) {
-        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
-            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
+        let dir = crate::prefs::StartDir::default()
+            .or(&self.ui.prefs.dir_svg)
+            .or(&self.ui.prefs.dir_project);
         self.spawn_dialog(dialog, move || {
             let mut dlg = import_file_dialog(kind);
-            if let Some(d) = dir {
+            if let Some(d) = dir.find() {
                 dlg = dlg.set_directory(d);
             }
             dlg.pick_file()

@@ -69,6 +69,7 @@ mod prefs;
 mod prefwin;
 mod preview;
 mod racktab;
+mod recent;
 mod recovery;
 mod reliefgen;
 mod scenes;

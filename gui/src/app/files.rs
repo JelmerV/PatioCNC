@@ -1,5 +1,6 @@
 //! Opening, saving and exporting files (importing is in `app/import`).
 use super::*;
+use crate::prefs::StartDir;
 use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::toolpath::GenError;
@@ -268,12 +269,12 @@ impl App {
     }
 
     pub fn open_dialog(&mut self) {
-        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_project);
+        let dir = StartDir::default().or(&self.ui.prefs.dir_project);
         self.spawn_dialog(DlgKind::Open, move || {
             let mut dlg = rfd::FileDialog::new()
                 .add_filter(tr("PatioCNC project"), PROJECT_EXTENSIONS)
                 .add_filter(tr("All files"), &["*"]);
-            if let Some(d) = dir {
+            if let Some(d) = dir.find() {
                 dlg = dlg.set_directory(d);
             }
             dlg.pick_file()
@@ -284,17 +285,15 @@ impl App {
         self.finish_part_edit();
         let name = self.file_stem("project");
         let dir = if self.doc.path().is_empty() {
-            crate::prefs::existing_dir(&self.ui.prefs.dir_project)
+            StartDir::default().or(&self.ui.prefs.dir_project)
         } else {
-            std::path::Path::new(self.doc.path())
-                .parent()
-                .map(|d| d.to_path_buf())
+            StartDir::default().or_folder_of(self.doc.path())
         };
         self.spawn_dialog(DlgKind::SaveAs, move || {
             let mut dlg = rfd::FileDialog::new()
                 .add_filter(tr("PatioCNC project"), &[PROJECT_EXTENSION])
                 .set_file_name(format!("{name}.{PROJECT_EXTENSION}"));
-            if let Some(d) = dir {
+            if let Some(d) = dir.find() {
                 dlg = dlg.set_directory(d);
             }
             dlg.save_file()
@@ -346,19 +345,15 @@ impl App {
         } else {
             format!("{name} - {suffix}.{ext}")
         };
-        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
-            .or_else(|| {
-                std::path::Path::new(self.doc.path())
-                    .parent()
-                    .filter(|p| p.is_dir())
-                    .map(|p| p.to_path_buf())
-            })
-            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
+        let dir = StartDir::default()
+            .or(&self.ui.prefs.dir_svg)
+            .or_folder_of(self.doc.path())
+            .or(&self.ui.prefs.dir_project);
         self.spawn_file_job(DlgKind::ExportDrawing, move || {
             let mut dialog = rfd::FileDialog::new()
                 .add_filter(filter, &[ext])
                 .set_file_name(filename);
-            if let Some(dir) = dir {
+            if let Some(dir) = dir.find() {
                 dialog = dialog.set_directory(dir);
             }
             let Some(mut path) = dialog.save_file() else {
@@ -720,21 +715,12 @@ impl App {
         };
         let name = self.file_stem("job");
         let filename = format!("{name} setup sheet.html");
-        let dir_gcode = self.ui.prefs.dir_gcode.clone();
-        let dir_project = self.ui.prefs.dir_project.clone();
-        let project_path = self.doc.path().to_string();
+        let dir = self.gcode_dir();
         self.spawn_file_job(DlgKind::SetupSheet, move || {
-            let dir = crate::prefs::existing_dir(&dir_gcode)
-                .or_else(|| {
-                    std::path::Path::new(&project_path)
-                        .parent()
-                        .map(|d| d.to_path_buf())
-                })
-                .or_else(|| crate::prefs::existing_dir(&dir_project));
             let mut dlg = rfd::FileDialog::new()
                 .add_filter(tr("Web page"), &["html"])
                 .set_file_name(filename);
-            if let Some(d) = dir {
+            if let Some(d) = dir.find() {
                 dlg = dlg.set_directory(d);
             }
             let Some(mut p) = dlg.save_file() else {
@@ -779,20 +765,19 @@ impl App {
             >= 2
     }
 
+    /// Where the dialogs of the G-code and the setup sheet open: the folder last exported to, else the project's own, else the one
+    /// projects were last opened from.
+    fn gcode_dir(&self) -> StartDir {
+        StartDir::default()
+            .or(&self.ui.prefs.dir_gcode)
+            .or_folder_of(self.doc.path())
+            .or(&self.ui.prefs.dir_project)
+    }
+
     /// The file dialog of an export; the program is written when a name is chosen.
     pub fn choose_export_file(&mut self) {
         let name = self.file_stem("output");
-        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_gcode)
-            .or_else(|| {
-                if self.doc.path().is_empty() {
-                    None
-                } else {
-                    std::path::Path::new(self.doc.path())
-                        .parent()
-                        .map(|d| d.to_path_buf())
-                }
-            })
-            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
+        let dir = self.gcode_dir();
         let ext = crate::exportui::post_extension(self);
         self.spawn_dialog(DlgKind::ExportGcode, move || {
             let mut exts = vec![ext.as_str(), "nc", "gcode", "tap", "gc"];
@@ -800,7 +785,7 @@ impl App {
             let mut dlg = rfd::FileDialog::new()
                 .add_filter("G-code", &exts)
                 .set_file_name(format!("{name}.{ext}"));
-            if let Some(d) = dir {
+            if let Some(d) = dir.find() {
                 dlg = dlg.set_directory(d);
             }
             dlg.save_file()

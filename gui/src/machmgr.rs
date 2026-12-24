@@ -11,12 +11,11 @@ use patiocnc_core::machines::{self as machs, Loaded, Store};
 use patiocnc_core::post::{PropValue, LINE_NUMBERS};
 use patiocnc_core::toollib::SPEED_UNITS;
 
-/// The user's documents folder (`%USERPROFILE%\Documents`, `$HOME/Documents`), when there is one.
+/// The user's documents folder (`%USERPROFILE%\Documents`, `$HOME/Documents`), when the system names one.
 fn dirs_documents() -> Option<std::path::PathBuf> {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(|h| std::path::PathBuf::from(h).join("Documents"))
-        .filter(|d| d.is_dir())
 }
 
 /// The machine list from its folders (`<config dir>/machines/`; the list of a version before 0.8.0 is not read, and a note says so).
@@ -194,20 +193,12 @@ impl App {
     /// Where the machine file dialogs open: the folder machines were last exported to or imported from, else the project's folder, else
     /// the documents folder. Never left to the system: on Windows a dialog without a folder opens in Quick access / Recent, which can take
     /// seconds to list (network drives, cloud folders).
-    pub fn machine_dir(&self) -> Option<std::path::PathBuf> {
-        crate::prefs::existing_dir(&self.ui.prefs.dir_machine)
-            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project))
-            .or_else(|| {
-                (!self.doc.path().is_empty())
-                    .then(|| {
-                        std::path::Path::new(self.doc.path())
-                            .parent()
-                            .map(|d| d.to_path_buf())
-                    })
-                    .flatten()
-                    .filter(|d| d.is_dir())
-            })
-            .or_else(dirs_documents)
+    pub fn machine_dir(&self) -> crate::prefs::StartDir {
+        crate::prefs::StartDir::default()
+            .or(&self.ui.prefs.dir_machine)
+            .or(&self.ui.prefs.dir_project)
+            .or_folder_of(self.doc.path())
+            .or_path(dirs_documents())
     }
 
     /// The save dialog of a machine export, for the selected machine.
@@ -232,7 +223,7 @@ impl App {
             let mut d = rfd::FileDialog::new()
                 .add_filter(tr("Machine"), &[machs::EXTENSION])
                 .set_file_name(fname);
-            if let Some(dir) = dir {
+            if let Some(dir) = dir.find() {
                 d = d.set_directory(dir);
             }
             d.save_file()
@@ -247,7 +238,7 @@ impl App {
                 tr("Machine"),
                 &[machs::EXTENSION, patiocnc_core::legacy::MACHINE_EXTENSION],
             );
-            if let Some(dir) = dir {
+            if let Some(dir) = dir.find() {
                 d = d.set_directory(dir);
             }
             d.pick_file()

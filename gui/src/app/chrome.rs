@@ -64,6 +64,8 @@ pub struct Chrome {
     pub prefs_saved: crate::prefs::Settings,
     /// The saved window state still being applied at start (see `sync_prefs`).
     pub win_restore: Option<session::WinRestore>,
+    /// Which of the recent projects (`prefs.recent`) are gone, for the File menu.
+    pub recent_files: crate::recent::RecentFiles,
     /// The window arrangement of each project (`patiocnc_core::workspace`), what was last written for the open one and since when it differs.
     pub workspaces: patiocnc_core::workspace::Store,
     pub ws_written: Option<patiocnc_core::workspace::Workspace>,
@@ -190,6 +192,7 @@ impl Chrome {
             prefs: Default::default(),
             prefs_saved: Default::default(),
             win_restore: None,
+            recent_files: Default::default(),
             workspaces: crate::wsui::load(),
             ws_written: None,
             ws_dirty: None,

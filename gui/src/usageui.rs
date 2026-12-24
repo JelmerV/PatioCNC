@@ -63,7 +63,7 @@ impl App {
                     &[patiocnc_core::usage::bundle::EXTENSION],
                 )
                 .set_file_name(name);
-            if let Some(dir) = dir {
+            if let Some(dir) = dir.find() {
                 d = d.set_directory(dir);
             }
             d.save_file()

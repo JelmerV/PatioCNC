@@ -365,19 +365,21 @@ fn settle_reads(a: &mut App) {
     }
 }
 
-/// The question for a file name on screen, not answered yet (dropping the sender leaves it on screen for `finish_dialog`).
-fn ask_name(a: &mut App) -> Sender<()> {
-    let (tx, rx) = channel::<()>();
-    a.spawn_dialog(DlgKind::SaveAs, move || {
-        let _ = rx.recv();
-        None
-    });
+/// The question for a file name on screen: what is sent answers it, dropping the sender cancels it.
+fn ask_name(a: &mut App) -> Sender<PathBuf> {
+    let (tx, rx) = channel::<PathBuf>();
+    a.spawn_dialog(DlgKind::SaveAs, move || rx.recv().ok());
     tx
 }
 
-fn answer(a: &mut App, path: &Path) {
-    a.ui.dlg = None;
-    a.finish_dialog(DlgKind::SaveAs, path.to_path_buf());
+fn answer(a: &mut App, os: Sender<PathBuf>, path: &Path) {
+    os.send(path.to_path_buf()).unwrap();
+    let t = Instant::now();
+    while a.ui.dlg.is_some() {
+        assert!(t.elapsed() < Duration::from_secs(60));
+        a.poll_dialog();
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 /// A project that opens while a name is asked for the one on screen waits: the answer names the project the question was about.
@@ -392,10 +394,10 @@ fn a_file_name_goes_to_the_project_it_was_asked_for() {
     a.new_project();
     a.edit(None, |d| d.stock.w = 222.0);
     a.perform(Action::Open(next.display().to_string()));
-    let _os = ask_name(&mut a);
+    let os = ask_name(&mut a);
     settle_reads(&mut a);
     assert_eq!(a.doc.data().stock.w, 222.0, "it has no file yet");
-    answer(&mut a, &mine);
+    answer(&mut a, os, &mine);
     settle(&mut a);
     assert_eq!((width(&next), width(&mine)), (111.0, 222.0));
     assert_eq!(a.doc.path(), next.to_str().unwrap());
@@ -411,18 +413,119 @@ fn what_waits_for_a_save_waits_for_a_file_name_too() {
     a.edit(None, |d| d.stock.w = 111.0);
     a.write_project(path.to_str().unwrap());
     a.request(Action::New);
-    let _os = ask_name(&mut a);
+    let os = ask_name(&mut a);
     drop(disk);
     settle(&mut a);
     assert_eq!(a.doc.data().stock.w, 111.0);
-    answer(&mut a, &copy);
+    answer(&mut a, os, &copy);
     settle(&mut a);
     assert_eq!((width(&path), width(&copy)), (111.0, 111.0));
     assert!(a.doc.path().is_empty(), "then the new project");
-    // a project left with the question still open takes the question with it
-    let _os = ask_name(&mut a);
-    a.perform(Action::New);
-    assert!(a.ui.dlg.is_none());
+    // New waits for the answer; asked again, it does not, and the answer is not about the next project
+    let os = ask_name(&mut a);
+    a.request(Action::New);
+    assert!(matches!(a.ui.after_save, Some(Action::New)));
+    a.request(Action::New);
+    let left = dir.join("left.patio");
+    answer(&mut a, os, &left);
+    settle(&mut a);
+    assert!(!left.exists() && a.ui.error.as_ref().unwrap().contains("not saved"));
+}
+
+/// A name asked for before the changes were given up for a slow project still names the project on screen.
+#[test]
+fn a_file_name_given_after_discard_still_saves() {
+    let mut a = app();
+    let dir = temp("name-discard");
+    let (next, mine) = (dir.join("next.patio"), dir.join("mine.patio"));
+    a.write_project(next.to_str().unwrap());
+    settle(&mut a);
+    a.new_project();
+    a.edit(None, |d| d.stock.w = 222.0);
+    let os = ask_name(&mut a);
+    a.perform(Action::Open(next.display().to_string()));
+    settle_reads(&mut a);
+    assert_eq!(a.doc.data().stock.w, 222.0);
+    answer(&mut a, os, &mine);
+    settle(&mut a);
+    assert_eq!(width(&mine), 222.0);
+    assert_eq!(a.doc.path(), next.to_str().unwrap());
+}
+
+/// What was asked for last wins, and is not left behind for a project that opened since.
+#[test]
+fn new_asked_while_a_project_opens_wins() {
+    let mut a = app();
+    let dir = temp("new-wins");
+    let (next, slow) = (dir.join("next.patio"), dir.join("slow.patio"));
+    a.write_project(next.to_str().unwrap());
+    settle(&mut a);
+    let disk = hang(&mut a, &slow);
+    a.write_project(slow.to_str().unwrap());
+    a.perform(Action::Open(next.display().to_string()));
+    a.request(Action::New);
+    settle_reads(&mut a);
+    drop(disk);
+    settle(&mut a);
+    assert!(a.doc.path().is_empty() && a.ui.after_save.is_none());
+}
+
+/// A second save starts after the first, also while the same file is being read by something that hangs.
+#[test]
+fn a_read_that_hangs_does_not_hold_the_next_save() {
+    let mut a = app();
+    let path = temp("read-hangs").join("job.patio");
+    let (_reader, rx) = channel::<()>();
+    a.file_work(&path, Access::Read, move || {
+        let _ = rx.recv();
+        Box::new(|_| {})
+    });
+    for w in [111.0, 222.0] {
+        a.edit(None, |d| d.stock.w = w);
+        a.write_project(path.to_str().unwrap());
+    }
+    let t = Instant::now();
+    while a.ui.file_work.saving() {
+        assert!(
+            t.elapsed() < Duration::from_secs(20),
+            "it waits for the read"
+        );
+        a.poll_file_work();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(width(&path), 222.0);
+}
+
+/// An export that fails while the project is saved: the save neither wipes the message nor closes the window over it.
+#[test]
+fn a_save_does_not_wipe_the_error_of_another_file() {
+    let mut a = app();
+    let path = temp("two-files").join("job.patio");
+    let disk = hang(&mut a, &path);
+    a.write_project(path.to_str().unwrap());
+    a.ui.after_save = Some(Action::Quit);
+    a.say(Level::Error, "Export failed".into());
+    drop(disk);
+    settle(&mut a);
+    assert!(path.exists() && !a.ui.want_quit);
+    assert_eq!(a.ui.error.as_deref(), Some("Export failed"));
+    a.save();
+    settle(&mut a);
+    assert!(a.ui.error.is_none(), "an older message goes, as before");
+}
+
+/// The newer save comes by between the look of the older one and its end: the older one says so.
+#[test]
+fn an_older_save_that_ends_last_is_noticed() {
+    let landed = Landed::default();
+    let path = temp("overtaken").join("job.patio");
+    let file = patiocnc_core::shapes::blank_project();
+    assert_eq!(landed.save(2, &path, &file), Ok(false));
+    assert_eq!(landed.save(1, &path, &file), Ok(false), "dropped");
+    let real = std::fs::canonicalize(&path).unwrap();
+    let mine = landed.clone();
+    let enter = move || mine.0.lock().unwrap().push((5, real));
+    assert_eq!(landed.save_with(4, &path, &file, enter), Ok(true));
 }
 
 /// The Part editor opened while a name is asked for: the file still holds the whole project.
@@ -434,9 +537,9 @@ fn a_file_name_answered_in_the_part_editor_saves_the_whole_project() {
     a.doc
         .replace(patiocnc_core::load_project(text).unwrap(), String::new());
     let (inst, n) = (a.doc.data().instances[0].id, a.doc.data().instances.len());
-    let _os = ask_name(&mut a);
+    let os = ask_name(&mut a);
     a.enter_part_edit(inst);
-    answer(&mut a, &path);
+    answer(&mut a, os, &path);
     settle(&mut a);
     let saved = patiocnc_core::load_project(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(saved.data.instances.len(), n);

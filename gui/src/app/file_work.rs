@@ -46,6 +46,8 @@ pub struct FileWork {
     /// Counts the projects that were open: what was asked for in one is not done in the next.
     projects: u64,
     landed: Landed,
+    /// Counts the errors shown, and how many there were when the last save began: that save does not wipe a later one.
+    errors: (u64, u64),
     /// The window was closed while a file was being written: quit when it is done.
     quitting: bool,
 }
@@ -61,6 +63,7 @@ impl FileWork {
             saving: None,
             projects: 0,
             landed: Landed::default(),
+            errors: (0, 0),
             quitting: false,
         }
     }
@@ -83,8 +86,14 @@ impl FileWork {
         self.projects
     }
 
+    /// An error was shown since the last save began.
+    pub(super) fn error_since_save(&self) -> bool {
+        self.errors.0 != self.errors.1
+    }
+
     /// Something could not be written, or went wrong otherwise: the window stays open, so that it can be read.
     pub fn stay_open(&mut self) {
+        self.errors.0 += 1;
         self.quitting = false;
     }
 
@@ -100,6 +109,7 @@ impl FileWork {
 
     pub(super) fn begin_save(&mut self, path: &str) -> u64 {
         self.saves += 1;
+        self.errors.1 = self.errors.0;
         self.saving = Some((self.saves, path.to_string()));
         self.saves
     }
@@ -137,26 +147,63 @@ pub(super) struct Landed(Arc<Mutex<Vec<(u64, PathBuf)>>>);
 
 impl Landed {
     /// Writes `file` to `path` as save number `ticket`, unless a later save is there already: a save held up by a disk that did not
-    /// answer never puts its older text back.
+    /// answer never puts its older text back. Whether it did so all the same: a later one came by while the disk was replacing the file.
     pub(super) fn save(
         &self,
         ticket: u64,
         path: &Path,
         file: &patiocnc_core::ProjectFile,
-    ) -> Result<(), String> {
-        let real = || std::fs::canonicalize(path).ok();
-        let saved = patiocnc_core::persistence::save_to_checked(path, file, || {
-            let Some(real) = real() else { return true };
-            let landed = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            !landed.iter().any(|(t, p)| *t > ticket && *p == real)
-        })?;
-        if let Some(real) = real().filter(|_| saved) {
-            let mut landed = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            landed.retain(|(_, p)| *p != real);
-            landed.push((ticket, real));
-        }
-        Ok(())
+    ) -> Result<bool, String> {
+        self.save_with(ticket, path, file, || {})
     }
+
+    /// [`Landed::save`], with `replacing` run between the look and the end.
+    fn save_with(
+        &self,
+        ticket: u64,
+        path: &Path,
+        file: &patiocnc_core::ProjectFile,
+        replacing: impl FnOnce(),
+    ) -> Result<bool, String> {
+        let list = || self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut real = PathBuf::new();
+        let saved = patiocnc_core::persistence::save_to_checked(path, file, || {
+            real = real_path(path);
+            let mut landed = list();
+            let later = landed.iter().any(|(t, p)| *t > ticket && *p == real);
+            if !later {
+                // entered before the file is replaced, so that an older save that looks in between sees it
+                landed.push((ticket, real.clone()));
+            }
+            drop(landed);
+            replacing();
+            !later
+        });
+        let mut landed = list();
+        match saved {
+            Ok(false) => Ok(false),
+            Ok(true) => {
+                let later = landed.iter().any(|(t, p)| *t > ticket && *p == real);
+                landed.retain(|(t, p)| *t >= ticket || *p != real);
+                Ok(later)
+            }
+            Err(e) => {
+                landed.retain(|(t, _)| *t != ticket);
+                Err(e)
+            }
+        }
+    }
+}
+
+/// The path as the disk has it, also for a file that is not there yet. What the disk cannot tell stays as it is written.
+fn real_path(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| {
+        let folder = path.parent().and_then(|d| std::fs::canonicalize(d).ok());
+        match (folder, path.file_name()) {
+            (Some(folder), Some(name)) => folder.join(name),
+            _ => path.to_path_buf(),
+        }
+    })
 }
 
 /// Whether two paths name the same file, as far as that can be told without asking the disk.
@@ -237,7 +284,8 @@ impl App {
             done(self);
             let files = &mut self.ui.file_work;
             let next = |w: &(PathBuf, Access, Work)| same_file(&w.0, &task.path);
-            let busy = files.running.iter().any(|t| same_file(&t.path, &task.path));
+            let busy = |t: &Task| t.access == Access::Write && same_file(&t.path, &task.path);
+            let busy = files.running.iter().any(busy);
             if let Some(n) = files.waiting.iter().position(next).filter(|_| !busy) {
                 let (path, access, work) = files.waiting.remove(n);
                 self.start_file_work(path, access, work);

@@ -282,6 +282,8 @@ impl Chrome {
         });
         if level == Level::Error {
             self.file_work.stay_open();
+            // nor does it close after the save that is still under way
+            self.after_save.take_if(|a| matches!(a, Action::Quit));
         }
         self.import_offers = None;
         self.banner_level = Some((level, msg.clone()));

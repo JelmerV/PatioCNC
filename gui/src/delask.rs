@@ -62,7 +62,7 @@ pub fn window(
     let (mut delete, mut keep) = (enter, esc);
     let n = patiocnc_core::selection::unit_count(doc.data(), &asked);
     egui::Window::new("Delete shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .pivot(egui::Align2::CENTER_CENTER).current_pos(ctx.content_rect().center()).show(ctx, crate::csd::trapped(|ui| {
+        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Delete shapes", ctx.content_rect().center())).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(440.0));
         if crate::csd::dialog_header(ui, &tr_n(n as u64, "Delete {n} object?", "Delete {n} objects?"), true) { keep = true; }
         // what is about to go, by name

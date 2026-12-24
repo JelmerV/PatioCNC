@@ -101,6 +101,8 @@ pub struct Chrome {
     pub collapsed: BTreeSet<OperationId>,
     /// Operations selected together (Ctrl+click on their headers) to edit their shared settings at once (ids; not saved).
     pub op_sel: BTreeSet<OperationId>,
+    /// The operation whose toolpath was clicked: the list shows its row in the next frame.
+    pub op_reveal: Option<OperationId>,
 
     // Banners, status & system info
     pub error: Option<String>,
@@ -211,6 +213,7 @@ impl Chrome {
             v3: Default::default(),
             collapsed: BTreeSet::new(),
             op_sel: BTreeSet::new(),
+            op_reveal: None,
 
             error: None,
             crash_report: crate::toolmgr::config_dir()

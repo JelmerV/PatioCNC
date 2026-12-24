@@ -132,9 +132,10 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         .constrain_to(crate::csd::dialog_bounds(ctx))
         .title_bar(false)
         .collapsible(false)
+        .movable(false)
         .resizable(false)
         .pivot(egui::Align2::RIGHT_TOP)
-        .default_pos(at)
+        .current_pos(crate::csd::spot(ctx, "History", at))
         .show(
             ctx,
             crate::csd::trapped(|ui| {

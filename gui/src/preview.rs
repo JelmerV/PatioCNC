@@ -1,6 +1,7 @@
 //! Previews for the tools that change the drawing: the tool is run for real on a scratch copy, what it would change is kept as a
 //! "ghost" drawn over the canvas, and everything is put back. Applying then does exactly what the ghost showed.
 use crate::app::App;
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::LoopData;
 use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
@@ -17,6 +18,8 @@ pub struct Ghost {
     pub loops: Vec<LoopData>,
     /// Shapes of the drawing the tool would replace or remove: drawn faded while the ghost shows.
     pub hide: BTreeSet<usize>,
+    /// The same for shapes of placed groups, by id.
+    pub hide_placed: BTreeSet<ObjectId>,
     /// What the tool says about the result (shapes too small, nothing to do...).
     pub note: Option<String>,
 }
@@ -112,11 +115,12 @@ impl App {
         };
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
         let orig_len = self.doc.data().loops.len();
-        let before_exp = patiocnc_core::expand::cutting(self.doc.data());
+        let before_exp = patiocnc_core::expand::for_cutting(self.doc.data());
         let after_exp = patiocnc_core::expand::cutting(&after);
         let mut used = vec![false; after_exp.loops.len()];
-        let mut hide = BTreeSet::new();
-        for (i, l) in before_exp.loops.iter().enumerate() {
+        let (mut hide, mut hide_placed) = (BTreeSet::new(), BTreeSet::new());
+        let of = &before_exp.provenance;
+        for (i, l) in before_exp.data.loops.iter().enumerate() {
             match after_exp
                 .loops
                 .iter()
@@ -127,7 +131,10 @@ impl App {
                 None if i < orig_len => {
                     hide.insert(i);
                 }
-                None => {}
+                None => {
+                    let of = of.get(i).filter(|r| r.instance.is_some());
+                    hide_placed.extend(of.map(|r| r.shape));
+                }
             }
         }
         let loops: Vec<LoopData> = after_exp
@@ -143,6 +150,7 @@ impl App {
             key,
             loops,
             hide,
+            hide_placed,
             note: msg,
         };
     }

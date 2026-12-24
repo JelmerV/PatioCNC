@@ -894,8 +894,12 @@ pub fn drawing(d: &ProjectData) -> Vec<Finding> {
 }
 
 fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
-    // a Part placed only by skipped instances is not cut at all: said once per Part, before the expansion drops it
-    let (placed, cut) = (crate::nesting::used(d), crate::parts::cut_parts(d));
+    // a Part placed only by skipped instances is not cut at all: said once per Part, before the expansion drops it. The groups in one
+    // go with it: only what the drawing, or a Part that is cut, places itself counts
+    let cut = crate::parts::cut_parts(d);
+    let held = (d.parts.iter().filter(|p| cut.contains(&p.id))).flat_map(|p| &p.children);
+    let placed: std::collections::HashSet<_> =
+        d.instances.iter().chain(held).map(|i| i.part).collect();
     let all_skipped: Vec<&str> = d
         .parts
         .iter()

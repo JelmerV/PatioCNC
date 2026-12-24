@@ -22,6 +22,8 @@ use super::overlays::{self, Layer, OverlayFrame};
 /// of the document version, worked out only for an overlay that is shown.
 pub(crate) struct RenderPrep {
     pub sel_info: Arc<crate::app::doc_memos::SelInfo>,
+    /// The live array copies and the shapes of placed Parts, when there are any.
+    pub placed: Option<Arc<patiocnc_core::expand::DisplayExpanded>>,
     pub part_ghosts: Option<Arc<Vec<patiocnc_core::model::LoopData>>>,
     pub stale_ops: Option<BTreeSet<usize>>,
     pub drawing_findings: Option<Arc<Vec<patiocnc_core::checks::Finding>>>,
@@ -284,104 +286,12 @@ pub(super) fn paint(
         editing_nodes,
     );
     overlays::paint(Layer::Shapes, &of);
-    // live ("virtual") array copies and the shapes of placed Part instances (`expand::for_display`): drawn dashed and muted,
-    // following every change to their originals; an instance that is not cut is fainter still
-    if !d.arrays.is_empty() || !d.instances.is_empty() {
-        let previewing = app.tools.array.open && app.canvas.ghost.owner == "array";
-        let shown = patiocnc_core::expand::for_display(d);
-        for expanded in &shown.shapes {
-            let shape = &expanded.geometry;
-            let r = &expanded.source;
-            if previewing && r.cell.is_some_and(|c| app.tools.array.editing == Some(c.0)) {
-                continue;
-            }
-            let preferred = app.canvas.solo_op.or(d.act);
-            let opi = d
-                .ops
-                .iter()
-                .position(|o| Some(o.id) == preferred && d.op_cuts(o, shape))
-                .or_else(|| d.ops.iter().position(|o| d.op_cuts(o, shape)));
-            let layer_col = if opi.is_none() {
-                d.layers
-                    .iter()
-                    .find(|x| x.id == d.layer_of(shape))
-                    .and_then(|x| x.rgb())
-                    .map(|c| Color32::from_rgb(c[0], c[1], c[2]))
-            } else {
-                None
-            };
-            let base = if app.doc.selection().contains(&r.shape)
-                || r.instance.is_some_and(|i| app.doc.selection().contains(&i))
-            {
-                th.shape_selected()
-            } else {
-                opi.map(|k| op_color(k, dark))
-                    .or(layer_col)
-                    .unwrap_or(th.shape_idle())
-            };
-            let solo_fade = if app
-                .canvas
-                .solo_op
-                .is_some_and(|id| !d.ops.iter().any(|o| o.id == id && d.op_cuts(o, shape)))
-            {
-                0.12
-            } else {
-                1.0
-            };
-            // in Operations a placed Part's shapes are features to pick: drawn like shapes, lit by the operation under the pointer
-            let feature = policy.features && r.instance.is_some() && r.cell.is_none();
-            let hot_op = hover_op
-                .and_then(|id| d.ops.iter().position(|o| o.id == id && d.op_cuts(o, shape)))
-                .or_else(|| {
-                    d.ops
-                        .iter()
-                        .position(|o| hover_ops.contains(&o.id) && d.op_cuts(o, shape))
-                });
-            let base = hot_op.map_or(base, |k| op_color(k, dark));
-            let strength = if hot_op.is_some() || feature {
-                1.0
-            } else {
-                0.55
-            };
-            let col =
-                base.gamma_multiply(strength * solo_fade * if r.skipped { 0.45 } else { 1.0 });
-            if shapes::is_point(shape) {
-                if let Some(b) = shapes::bbox(shape) {
-                    let s = to_s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
-                    let st = Stroke::new(1.4_f32, col);
-                    painter.circle_stroke(s, 4.0, st);
-                    painter.line_segment([s - Vec2::new(7.0, 0.0), s + Vec2::new(7.0, 0.0)], st);
-                    painter.line_segment([s - Vec2::new(0.0, 7.0), s + Vec2::new(0.0, 7.0)], st);
-                }
-                continue;
-            }
-            let mut pts: Vec<Pos2> = shape
-                .pts
-                .chunks_exact(2)
-                .map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S]))
-                .collect();
-            if shape.closed() {
-                if let Some(f) = pts.first().copied() {
-                    pts.push(f);
-                }
-            }
-            if pts.len() < 2 {
-                continue;
-            }
-            if feature && !r.skipped {
-                painter.add(egui::Shape::line(
-                    pts,
-                    Stroke::new(if hot_op.is_some() { 2.4_f32 } else { 1.6_f32 }, col),
-                ));
-            } else {
-                painter.extend(egui::Shape::dashed_line(
-                    &pts,
-                    Stroke::new(1.4_f32, col),
-                    5.0,
-                    3.5,
-                ));
-            }
-        }
+    if let Some(shown) = &prep.placed {
+        let hover = super::placed::Hover {
+            op: hover_op,
+            ops: hover_ops,
+        };
+        super::placed::paint(painter, &view, app, shown, policy.features, hover);
     }
     if let Some(([x0, y0, x1, y1], copies)) = crate::tile_fill::tile_scene(&app.tools.tile_fill, d)
     {
@@ -659,7 +569,7 @@ struct CachedShapesMesh {
     mesh: egui::Mesh,
 }
 
-fn hash_slice<T: std::hash::Hash>(items: &[T]) -> u64 {
+pub(super) fn hash_slice<T: std::hash::Hash>(items: &[T]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     items.len().hash(&mut h);
@@ -669,7 +579,7 @@ fn hash_slice<T: std::hash::Hash>(items: &[T]) -> u64 {
     h.finish()
 }
 
-fn hash_set(set: &Selection) -> u64 {
+pub(super) fn hash_set(set: &Selection) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     set.len().hash(&mut h);

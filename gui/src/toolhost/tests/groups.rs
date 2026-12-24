@@ -32,6 +32,7 @@ fn the_window_shows_and_changes_the_shapes_of_a_group() {
     assert_eq!(shown(&a), "2 shapes selected.");
     let ghost = a.canvas.ghost.loops.clone();
     assert_eq!(ghost.len(), 2, "one result per shape");
+    assert!(a.canvas.ghost.hide_placed.is_empty(), "both stay");
     let steps = a.doc.history().undo_len();
     let before = a.doc.data().clone();
     assert!(a.apply_shape_tool(offset::ID));
@@ -43,6 +44,16 @@ fn the_window_shows_and_changes_the_shapes_of_a_group() {
     assert_eq!(a.doc.history().undo_len(), steps + 1);
     a.do_undo();
     assert_eq!(a.doc.data().parts, before.parts);
+}
+
+#[test]
+fn a_preview_fades_the_shapes_of_a_group_it_replaces() {
+    let (mut a, _) = grouped(false);
+    set(&mut a, offset::KEEP, FieldValue::Bool(false));
+    frame(&mut a);
+    let source = a.doc.data().parts[0].loops[0].id;
+    assert_eq!(a.canvas.ghost.hide_placed, [source].into());
+    assert!(a.canvas.ghost.hide.is_empty(), "the loose circle stays");
 }
 
 #[test]

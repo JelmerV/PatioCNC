@@ -35,7 +35,7 @@ fn expected(name: &str, key: &str) -> f64 {
 
 /// The imported shapes after the Clean up tool with its defaults: drawn-twice pieces dropped and ends within 0.05 mm joined
 /// (the samples leave gaps of 0.02 and 0.04 mm on purpose).
-fn imported(name: &str) -> Vec<LoopData> {
+pub(crate) fn imported(name: &str) -> Vec<LoopData> {
     let data = fixture(name);
     let loops = if name.ends_with(".svg") {
         patiocnc_core::svg::import(&data).unwrap().loops

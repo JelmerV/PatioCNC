@@ -91,6 +91,23 @@ fn a_tab_on_a_core_too_small_to_be_thrown_is_no_warning() {
         let f = found(&d, Kind::TabCut);
         assert_eq!(!f.is_empty(), warned, "{kind:?}, radius {r}: {f:?}");
     }
+    // a long thin shape that parts the stock: its tabs hold the two halves together, until a groove cuts them
+    for kind in [OpKind::Online, OpKind::Inside] {
+        let mut d = job(kind, [80.0, 80.0, 12.0], end_mill(), 12.0, &[]);
+        patiocnc_core::ids::normalize(&mut d);
+        let thin = shapes::new_rect([-10.0, 36.0], [90.0, 43.5], 0.0, op);
+        d.loops.push(thin);
+        d.ops[0].p.tabs = true;
+        d.ops[0].p.tab_pts = Some(
+            [20.0, 60.0]
+                .map(|x| shapes::tab_anchor(&d.loops, d.loops[0].id, [x, 36.0]).unwrap())
+                .into(),
+        );
+        add(&mut d, 2, OpKind::Pocket, end_mill(), 12.0);
+        let groove = shapes::new_rect([5.0, 30.0], [75.0, 38.5], 0.0, OperationId::from_wire(2));
+        d.loops.push(groove);
+        assert_eq!(found(&d, Kind::TabCut).len(), 1, "{kind:?}");
+    }
 }
 
 #[test]

@@ -160,9 +160,9 @@ fn sharp_corners_note(pre: &str, n: usize) -> Note {
 
 /// Corner reliefs for the contours along a wall that leave `leave` mm for the contours `fin` (0 and none: they cut it to size).
 fn relieve(jobs: &mut [Job], r: f64, leave: f64, fin: &[Job]) {
-    let fin: Arc<[Path]> = (fin.iter().filter(|j| j.closed))
-        .map(|j| j.p.clone())
-        .collect();
+    let fin = Arc::new(corner_relief::Finishing::new(
+        fin.iter().filter(|j| j.closed).map(|j| &j.p),
+    ));
     for j in jobs
         .iter_mut()
         .filter(|j| corner_relief::cut_side(j.role).is_some())

@@ -285,7 +285,7 @@ pub(in crate::toolpath) fn emit_ramp(
     pts: &[[f64; 2]],
     pz: f64,
     z: f64,
-    reliefs: &[Option<super::Way>],
+    reliefs: &[Vec<super::Way>],
 ) {
     let mut lc = vec![0.0];
     let mut t = 0.0;
@@ -299,7 +299,7 @@ pub(in crate::toolpath) fn emit_ramp(
         let zi = s.z0 + pz + (z - pz) * lc[i] / t;
         b.feed(Some(q[0]), Some(q[1]), Some(zi), down, MoveKind::Ramp);
         if i > 0 {
-            if let Some(way) = reliefs.get(i).copied().flatten() {
+            for &way in reliefs.get(i).into_iter().flatten() {
                 super::emit_relief(b, s, *q, way, zi);
             }
         }

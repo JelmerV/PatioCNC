@@ -153,9 +153,9 @@ fn pocket_with_finishing_pass_opens_the_reliefs_in_the_depth_passes() {
     }
 }
 
-/// The depth passes make no notch larger than the finishing pass does, at any angle, and the checks see nothing wrong.
+/// The depth passes open every notch of the finishing pass and make none larger, at any angle, and the checks see nothing wrong.
 #[test]
-fn stock_to_leave_does_not_make_the_reliefs_larger() {
+fn stock_to_leave_does_not_change_the_reliefs() {
     use patiocnc_core::opkind::OpKind::{Inside, Outside, Pocket};
     let slanted = vec![[10.0, 10.0], [40.0, 10.0], [50.0, 27.3], [20.0, 27.3]];
     // beside a wall shorter than the cutter's radius the finishing pass starts its relief elsewhere, or cuts none
@@ -173,6 +173,20 @@ fn stock_to_leave_does_not_make_the_reliefs_larger() {
     let mut jobs = vec![(Pocket, None, 0.5), (Pocket, Some(slanted), 1.0)];
     for (high, leave) in [(1.0, 0.2), (1.6, 0.2), (2.0, 0.5), (2.5, 1.0), (2.9, 0.2)] {
         jobs.extend([Pocket, Inside, Outside].map(|kind| (kind, Some(step(high)), leave)));
+    }
+    // a wall that is short for the depth passes only
+    for (high, leave) in [(1.5, 0.5), (2.3, 2.0)] {
+        jobs.extend([Pocket, Inside, Outside].map(|kind| (kind, Some(step(high)), leave)));
+    }
+    // two corners so close together that the paths go round both at one vertex
+    for (wide, leave) in [(4.4, 0.2), (4.4, 1.0), (5.0, 1.0), (5.0, 2.0)] {
+        let quad = vec![
+            [15.0, 3.0],
+            [15.0 + wide, 3.0],
+            [37.426, 33.001],
+            [11.342, 37.808],
+        ];
+        jobs.push((Inside, Some(quad), leave));
     }
     for style in ["dogbone", "tbone"] {
         for (kind, shape, leave) in &jobs {
@@ -201,6 +215,35 @@ fn stock_to_leave_does_not_make_the_reliefs_larger() {
                         assert!(
                             stands(&sim, x, y),
                             "{style}, {kind:?}, {leave} mm: cut at {x}, {y}"
+                        );
+                    }
+                }
+            }
+            // and they open every relief of the finishing pass, up to the stock they leave
+            let pass = |o: &patiocnc_core::Output| -> Vec<_> {
+                let level = (o.moves.iter()).filter(|m| m.cut && (m.to[2] + 2.0).abs() < 1e-6);
+                level.map(|m| [m.from, m.to]).collect()
+            };
+            let (whole, first) = (pass(&plain_out), pass(&out));
+            let far = |moves: &[[[f64; 3]; 2]], q: [f64; 2]| {
+                let to = |[a, b]: &[[f64; 3]; 2]| {
+                    let v = [b[0] - a[0], b[1] - a[1]];
+                    let l2 = v[0] * v[0] + v[1] * v[1];
+                    let t = ((q[0] - a[0]) * v[0] + (q[1] - a[1]) * v[1]) / l2.max(1e-12);
+                    let t = t.clamp(0.0, 1.0);
+                    (q[0] - a[0] - v[0] * t).hypot(q[1] - a[1] - v[1] * t)
+                };
+                moves.iter().map(to).fold(f64::MAX, f64::min)
+            };
+            for i in 0..600 {
+                for k in 0..400 {
+                    let q = [f64::from(i) * 0.1, f64::from(k) * 0.1];
+                    let in_wall = shapes::point_in_loop(&d.loops[0], q) == (*kind == Outside);
+                    if in_wall && far(&whole, q) < 2.9 {
+                        let left = far(&first, q) - 3.0;
+                        assert!(
+                            left < if style == "tbone" { 0.0 } else { leave },
+                            "{style}, {kind:?}, {leave} mm: {left} mm stands at {q:?}: {shape:?}"
                         );
                     }
                 }

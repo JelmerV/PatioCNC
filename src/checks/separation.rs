@@ -395,10 +395,27 @@ fn tabs_cut(d: &ProjectData, out: &Output) -> Vec<Finding> {
         let mut mine: Vec<&Tab> = tabs.iter().filter(|t| t.op == j).collect();
         let r = radius(d, j).unwrap_or(0.0);
         if !mine.is_empty() && d.ops[j].p.kind != OpKind::Outside {
-            // a tab on a core too small to be thrown holds nothing that matters
+            // a tab on a core too small to be thrown holds nothing that matters. That is only sure in a small shape: a long thin one can
+            // hold what lies outside it, as a cut that parts the stock in two does
+            let dia = 2.0 * r;
             let pieces = left_inside(d, j, r).into_iter().flat_map(|(set, _)| set);
             let pieces: Vec<Path> = pieces.filter(|p| !is_chip(p)).collect();
-            mine.retain(|t| pieces.iter().any(|p| on_outline(p, t.mid, 1.5 * r + 0.1)));
+            let outlines: Vec<Path> = (d.loops.iter())
+                .filter(|l| l.uses_operation(d.ops[j].id) && l.closed())
+                .map(|l| l.path())
+                .collect();
+            let small = |p: &&Path| {
+                let span = |a: usize| {
+                    let v = p.iter().map(|q| q[a]);
+                    v.clone().max().unwrap_or(0) - v.min().unwrap_or(0)
+                };
+                span(0).max(span(1)) as f64 <= (2.0 * dia + CHIP) * S
+            };
+            mine.retain(|t| {
+                let near = |p: &Path| on_outline(p, t.mid, 1.5 * r + 0.1);
+                let mut on = outlines.iter().filter(|p| near(p)).peekable();
+                pieces.iter().any(near) || on.peek().is_none() || !on.all(|p| small(&p))
+            });
         }
         // the operation that cut it, for each tab of which not half of the rows still reach from wall to wall
         let gone: Vec<(&Tab, usize)> = mine

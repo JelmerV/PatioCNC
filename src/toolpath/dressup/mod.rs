@@ -193,7 +193,7 @@ pub(in crate::toolpath) fn emit_body(
     role: Role,
     pts: &[[f64; 2]],
     z: f64,
-    reliefs: &[Option<Way>],
+    reliefs: &[Vec<Way>],
 ) {
     let loops = matches!(role, Role::PocketRing { loops: true, .. });
     if let (true, Some((rl, adv))) = (loops, s.troch) {
@@ -226,7 +226,7 @@ pub(in crate::toolpath) fn emit_body(
             s.feed,
             MoveKind::Cut,
         );
-        if let Some(way) = reliefs.get(i).copied().flatten() {
+        for &way in reliefs.get(i).into_iter().flatten() {
             emit_relief(b, s, *q, way, s.z0 + z);
         }
     }

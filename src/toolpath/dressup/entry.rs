@@ -26,7 +26,7 @@ fn make_helix(
     let t = pts.iter().skip(1).find_map(|q| {
         let (dx, dy) = (q[0] - p0[0], q[1] - p0[1]);
         let l = dx.hypot(dy);
-        (l > 1e-6).then(|| [dx / l, dy / l])
+        (l > 1e-6).then_some([dx / l, dy / l])
     })?;
     let ok = |q: [f64; 2]| inside_eo(guard, q[0], q[1]) == waste_inside;
     let l = [-t[1], t[0]];

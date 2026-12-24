@@ -215,7 +215,7 @@ fn normalise(lines: &[String]) -> (Vec<String>, usize) {
                 feed = None;
                 at = [None, None, None];
             }
-            if !moves(&w) && w.iter().any(|x| matches!(x.0, 'X' | 'Y' | 'Z')) {
+            if !moves(&w) && w.iter().any(|x| matches!(x.0, 'X'..='Z')) {
                 at = [None, None, None];
                 return join(&w);
             }
@@ -252,7 +252,7 @@ fn normalise(lines: &[String]) -> (Vec<String>, usize) {
 
 /// A line moves in work coordinates (axis words, no G53 / G28).
 fn moves(w: &[(char, String)]) -> bool {
-    w.iter().any(|x| matches!(x.0, 'X' | 'Y' | 'Z'))
+    w.iter().any(|x| matches!(x.0, 'X'..='Z'))
         && !w
             .iter()
             .any(|x| x.0 == 'G' && matches!(x.1.as_str(), "53" | "28"))

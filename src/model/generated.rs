@@ -210,9 +210,38 @@ impl Generated {
                     .collect();
                 members == seen && named.iter().all(|id| count(id) == 1)
             }
-            Generated::ReliefShapes(_) => named.iter().all(|id| count(id) == 1),
+            // its shapes may be in other scopes: `drop_recipes` looks at all of them
+            Generated::ReliefShapes(_) => true,
         }
     }
+}
+
+/// Removes the groups among `groups` of relief recipes with a source that is not one shape of the project `d`, loose or in a group: such
+/// a group has no shapes and is nothing without its record.
+fn drop_recipes(groups: &mut Vec<ShapeGroup>, d: &ProjectData) -> bool {
+    let recipe = |g: &ShapeGroup| match &g.generated {
+        Some(r @ Generated::ReliefShapes(_)) => Some(r.shapes()),
+        _ => None,
+    };
+    let mut there: std::collections::HashMap<ObjectId, usize> = Default::default();
+    there.extend(groups.iter().filter_map(recipe).flatten().map(|id| (id, 0)));
+    if there.is_empty() {
+        return false;
+    }
+    for l in d.loops.iter().chain(d.parts.iter().flat_map(|p| &p.loops)) {
+        if let Some(n) = there.get_mut(&l.id) {
+            *n += 1;
+        }
+    }
+    let before = groups.len();
+    groups.retain(|g| {
+        recipe(g).is_none_or(|named| {
+            let mut seen = std::collections::HashSet::new();
+            let one = |id: &ObjectId| id.is_real() && there.get(id) == Some(&1) && seen.insert(*id);
+            named.iter().all(one)
+        })
+    });
+    groups.len() != before
 }
 
 /// Reads a record leniently: one of a kind or a version this build does not know is dropped,
@@ -230,10 +259,12 @@ pub(crate) fn lenient<'de, D: serde::Deserializer<'de>>(
 /// something was dropped.
 pub fn repair(d: &mut ProjectData) -> bool {
     let ops: Vec<OperationId> = d.ops.iter().map(|o| o.id).collect();
-    let mut changed = drop_recipes(&mut d.groups, &d.loops);
+    let mut groups = std::mem::take(&mut d.groups);
+    let mut changed = drop_recipes(&mut groups, d);
+    d.groups = groups;
     changed |= repair_scope(&mut d.groups, &d.loops, &ops);
     for p in &mut d.parts {
-        changed |= drop_recipes(&mut p.groups, &p.loops);
+        // only a recipe on the drawing builds the relief
         changed |= repair_scope(&mut p.groups, &p.loops, &ops);
     }
     changed
@@ -279,15 +310,6 @@ fn forget_repeated(groups: &mut Vec<ShapeGroup>, loops: &[LoopData]) -> bool {
         }
     }
     changed
-}
-
-/// Removes the groups of relief recipes that no longer hold: such a group has no shapes and is nothing without its record.
-fn drop_recipes(groups: &mut Vec<ShapeGroup>, loops: &[LoopData]) -> bool {
-    let before = groups.len();
-    groups.retain(
-        |g| !matches!(&g.generated, Some(r @ Generated::ReliefShapes(_)) if !r.holds(g.id, loops)),
-    );
-    groups.len() != before
 }
 
 fn repair_scope(groups: &mut [ShapeGroup], loops: &[LoopData], ops: &[OperationId]) -> bool {

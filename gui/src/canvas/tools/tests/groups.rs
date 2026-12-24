@@ -1,6 +1,7 @@
 //! A placed group under the Select tool: it turns with the rest of the selection by the rotate handles, about one centre, and a locked
 //! one stays where it is and says why.
 use super::*;
+use patiocnc_core::i18n::tr;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::{parts, shapes, why};
 
@@ -186,4 +187,149 @@ fn an_open_array_window_does_not_copy_the_loose_shapes_without_the_group() {
             assert_eq!((d.loops.len(), d.instances.len()), (2, 2), "{what}");
         }
     }
+}
+
+/// Two lines, the second in a group, and the group.
+fn beside_a_group(r: &mut Rig) -> (ObjectId, ObjectId, ObjectId) {
+    let loose = r.line([10.0, 40.0], [90.0, 40.0]);
+    let held = r.line([10.0, 42.0], [90.0, 42.0]);
+    let made = patiocnc_core::commands::parts::make_part(&mut r.app.doc, &[held].into());
+    let g = made.unwrap().value.unwrap();
+    r.app.doc.set_selection(Selection::new());
+    (loose, held, g)
+}
+
+#[test]
+fn trim_works_on_a_shape_of_a_group_and_says_why_it_does_not() {
+    let mut r = Rig::new();
+    let (loose, held, g) = beside_a_group(&mut r);
+    r.line([50.0, 0.0], [50.0, 100.0]);
+    r.app.choose_tool(Mode::Trim);
+    let steps = r.app.doc.history().undo_len();
+    r.click(at(20.0, 42.0));
+    assert_eq!(r.app.doc.history().undo_len(), steps + 1);
+    let part = &r.app.doc.data().parts[0];
+    assert_eq!((part.loops.len(), part.loops[0].id), (1, held));
+    let b = shapes::bbox(&part.loops[0]).unwrap();
+    let i = &r.app.doc.data().instances[0];
+    assert!((b[2] - b[0] - 40.0).abs() < 1e-3 && (b[0] + i.x - 50.0).abs() < 1e-3);
+    assert_eq!(r.app.doc.data().loops[0].id, loose);
+    // with a linked copy it says so, and changes nothing
+    patiocnc_core::commands::groups::duplicate_linked(&mut r.app.doc, &[g].into(), [0.0, 60.0])
+        .unwrap();
+    r.app.ui.error = None;
+    let before = r.app.doc.data().clone();
+    r.click(at(80.0, 42.0));
+    assert_eq!(r.app.doc.data(), &before);
+    let said = r.app.ui.error.clone().unwrap();
+    assert!(said.contains("linked copies"), "{said}");
+}
+
+#[test]
+fn a_pick_takes_the_nearest_shape_its_tool_can_use() {
+    let mut r = Rig::new();
+    let (loose, held, g) = beside_a_group(&mut r);
+    // on the shape of the group: a path can be read from it, points cannot be edited in it
+    let p = [50.0, 42.0];
+    assert_eq!(r.app.pick_shape(p, 4.0), Some(g));
+    assert_eq!(r.app.pick_path(p, 4.0).map(|h| h.shape), Some(held));
+    assert_eq!(r.app.pick_loose(p, 4.0), Some(loose));
+    r.app.tools.array.open = true;
+    r.app.tools.array.picking = true;
+    r.click(at(50.0, 42.0));
+    assert_eq!(r.app.tools.array.path, Some(held));
+    let shown = r.app.shape_in_place(held).unwrap();
+    assert_eq!(shapes::bbox(&shown), Some([10.0, 42.0, 90.0, 42.0]));
+    // with a linked copy the group's shape is in no single place, and the loose one beside it is taken
+    patiocnc_core::commands::groups::duplicate_linked(&mut r.app.doc, &[g].into(), [0.0, 60.0])
+        .unwrap();
+    r.app.doc.set_selection(Selection::new());
+    r.app.tools.array.picking = true;
+    r.click(at(50.0, 42.0));
+    assert_eq!(r.app.tools.array.path, Some(loose));
+}
+
+#[test]
+fn a_new_text_follows_a_shape_of_a_group_and_a_placed_one_only_a_loose_shape() {
+    let mut r = Rig::new();
+    let outer = r.rect([20.0, 20.0], [220.0, 160.0]);
+    let held = r.rect([22.0, 22.0], [218.0, 158.0]);
+    let made = patiocnc_core::commands::parts::make_part(&mut r.app.doc, &[held].into());
+    let g = made.unwrap().value.unwrap();
+    r.app.choose_tool(Mode::Text);
+    r.app.tools.text.open = true;
+    r.app.tools.text.flow = patiocnc_core::text::Flow::Shape;
+    r.click(at(22.0, 90.0));
+    assert_eq!(r.app.tools.text.path_src, Some(held));
+    assert_eq!(*r.app.doc.selection(), [g].into());
+    let far = r
+        .app
+        .tools
+        .text
+        .path
+        .iter()
+        .map(|p| p[0])
+        .fold(0.0, f64::max);
+    assert!(
+        (far - 218.0).abs() < 1e-3,
+        "where it is on the stock: {far}"
+    );
+    r.app.tools.text.edit = Some(1);
+    r.click(at(22.0, 90.0));
+    assert_eq!(r.app.tools.text.path_src, Some(outer));
+}
+
+#[test]
+fn edit_points_says_that_a_group_is_opened_for_the_points_of_its_shapes() {
+    let mut r = Rig::new();
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60">
+<path fill="none" stroke="#000" d="M10 10 L 90 10 L 90 50 L 10 50 Z"/>
+<path fill="none" stroke="#000" d="M20 20 L 40 20 L 40 40 L 20 40 Z"/></svg>"##;
+    (r.app).place_import(patiocnc_core::svg::import(svg).unwrap(), "two".into());
+    let g = *r.app.doc.selection().iter().next().unwrap();
+    let first = r.app.doc.data().parts[0].loops[0].id;
+    let b = shapes::bbox(&r.app.shape_in_place(first).unwrap()).unwrap();
+    let on = [b[0], (b[1] + b[3]) / 2.0 + 3.0];
+    let away = b[2] + 40.0;
+    let lone = r.rect([away, b[1]], [away + 30.0, b[3]]);
+    let before = r.app.doc.data().clone();
+    let why = tr(why::GROUP_POINTS);
+    r.app.doc.set_selection(Selection::new());
+    r.app.ui.error = None;
+    r.app.choose_tool(Mode::Node);
+    // away from every shape nothing is said
+    r.click(at(b[0] - 9.0, on[1]));
+    assert_eq!(r.app.ui.error, None);
+    r.click(at(on[0], on[1]));
+    assert_eq!(r.app.ui.error.as_deref(), Some(why));
+    assert_eq!(r.app.canvas.node_edit, None);
+    // while the points of another shape are edited too: that one stays, with its selected points
+    r.click(at(away, on[1]));
+    assert_eq!(r.app.canvas.node_edit, Some(lone));
+    r.app.canvas.node_sel = [0].into();
+    r.app.ui.error = None;
+    r.click(at(on[0], on[1]));
+    assert_eq!(r.app.ui.error.as_deref(), Some(why));
+    assert_eq!(r.app.canvas.node_edit, Some(lone));
+    assert_eq!(r.app.canvas.node_sel, [0].into());
+    // and the nodes of a curve
+    let c = patiocnc_core::curve::Contour::circle_of([away + 100.0, on[1]], 8.0).unwrap();
+    let round = r.rect([away + 90.0, 0.0], [away + 99.0, 9.0]);
+    (r.app).edit(None, |d| {
+        let l = d.loops.iter_mut().find(|l| l.id == round).unwrap();
+        l.set_native(c, None).unwrap();
+    });
+    crate::canvas::nodes::enter_node_edit(&mut r.app, round);
+    assert!(r.app.edited_curve().is_some());
+    r.app.ui.error = None;
+    r.click(at(on[0], on[1]));
+    assert_eq!(r.app.ui.error.as_deref(), Some(why));
+    assert_eq!(r.app.canvas.node_edit, Some(round));
+    // what it says works: the group open, its shapes are loose
+    assert_eq!(r.app.doc.data().parts, before.parts);
+    r.app.enter_part_edit(g);
+    r.app.choose_tool(Mode::Node);
+    let on = shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
+    r.click(at(on[0], (on[1] + on[3]) / 2.0 + 3.0));
+    assert_eq!(r.app.canvas.node_edit, Some(first));
 }

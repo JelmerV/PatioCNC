@@ -1,5 +1,6 @@
 use super::*;
 use patiocnc_core::history::Scope;
+mod groups;
 fn temp_file(name: &str, bytes: &[u8]) -> String {
     let dir = std::env::temp_dir().join(format!("patio-gui-import-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -18,6 +19,13 @@ fn png() -> Vec<u8> {
     ]
 }
 
+/// Every shape, loose or in a group.
+fn shapes_in(a: &App) -> Vec<patiocnc_core::model::LoopData> {
+    let d = a.doc.data();
+    let held = d.parts.iter().flat_map(|p| &p.loops);
+    d.loops.iter().chain(held).cloned().collect()
+}
+
 /// The startup argument goes through the catalogue: a picture opens the picture chooser, a model the 3D import window,
 /// a drawing is placed, and anything else is opened as a project.
 #[test]
@@ -26,21 +34,21 @@ fn startup_argument_dispatches_by_kind() {
     assert!(a.tools.pic.is_open() && a.ui.error.is_none());
     let a = App::new(Some(temp_file("start.stl", STL)));
     assert!(a.tools.model3d.open && a.tools.model3d.error.is_none());
-    let before = App::new(None).doc.data().loops.len();
+    let before = shapes_in(&App::new(None)).len();
     let a = App::new(Some(temp_file("start.svg", SVG)));
-    assert!(a.doc.data().loops.len() > before);
+    assert!(shapes_in(&a).len() > before);
     let a = App::new(Some(temp_file("start.unknown", b"not a project")));
     assert!(a.ui.error.is_some());
-    assert_eq!(a.doc.data().loops.len(), before);
+    assert_eq!(shapes_in(&a).len(), before);
 }
 
 /// "All files" in the dialogs: a file whose suffix no importer claims still imports as the kind the dialog was for.
 #[test]
 fn files_without_a_known_suffix_import_as_the_dialogs_kind() {
     let mut a = App::new(None);
-    let before = a.doc.data().loops.len();
+    let before = shapes_in(&a).len();
     a.import_file(&temp_file("drawing-no-suffix", SVG));
-    assert!(a.doc.data().loops.len() > before, "{:?}", a.ui.error);
+    assert!(shapes_in(&a).len() > before, "{:?}", a.ui.error);
     a.import_model(&temp_file("model-no-suffix", STL));
     assert!(a.tools.model3d.open, "{:?}", a.tools.model3d.error);
     a.import_bitmap(&temp_file("picture.jfif", &png()));
@@ -53,14 +61,15 @@ fn files_without_a_known_suffix_import_as_the_dialogs_kind() {
 #[test]
 fn import_open_path_is_one_reversible_group() {
     let mut a = App::new(None);
-    let before = a.doc.data().loops.len();
+    let before = shapes_in(&a).len();
     let drawing=patiocnc_core::svg::import(br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><path stroke="black" d="M0 0 L50 50"/></svg>"#).unwrap();
     a.place_import(drawing, "line".into());
     let d = a.doc.data();
     assert_eq!(d.loops.len(), before + 1);
     let b = shapes::bbox_many(d.loops[before..].iter()).unwrap();
     assert!((b[0] + b[2] - d.stock.w).abs() < 0.01);
-    assert!(d.loops[before].grp.is_some());
+    // a drawing of one shape stays that shape, with the name
+    assert_eq!(d.loops[before].name, "line");
     assert!(a.canvas.overlays.open_ends && a.ui.error.is_some());
     let before_preview = a.doc.edit_ver();
     click_offer(&mut a);
@@ -68,9 +77,9 @@ fn import_open_path_is_one_reversible_group() {
     assert_eq!(a.doc.edit_ver(), before_preview);
     a.tools.host.close();
     assert!(a.doc.undo(Scope::All).is_some());
-    assert_eq!(a.doc.data().loops.len(), before);
+    assert_eq!(shapes_in(&a).len(), before);
     assert!(a.doc.redo(Scope::All).is_some());
-    assert_eq!(a.doc.data().loops.len(), before + 1);
+    assert_eq!(shapes_in(&a).len(), before + 1);
 }
 fn click_offer(a: &mut App) {
     use eframe::egui;
@@ -375,9 +384,9 @@ fn drawings_keep_their_curves_unless_the_setting_is_off() {
         for setting in [None, Some(true), Some(false)] {
             let mut a = App::new(None);
             a.ui.prefs.import_curves = setting;
-            let before = a.doc.data().loops.len();
+            let before = shapes_in(&a).len();
             a.import_file(&path);
-            let new = &a.doc.data().loops[before..];
+            let new = &shapes_in(&a)[before..];
             assert!(!new.is_empty(), "{name}: {:?}", a.ui.error);
             let kept = setting != Some(false);
             assert!(

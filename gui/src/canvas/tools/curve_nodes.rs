@@ -11,7 +11,7 @@
 //! nearest point), Delete removes the selected nodes (`Contour::without_nodes`), the arrows move them.
 use super::{CanvasEvent, CanvasKey, ToolFrame};
 use crate::app::{App, Mode, NodeDrag};
-use crate::canvas::nodes::{enter_node_edit, node_at, set_mode};
+use crate::canvas::nodes::{node_at, set_mode};
 use crate::canvas::snap::{self, resolve_directional, resolve_point};
 use eframe::egui::{self, Rect, Stroke, Vec2};
 use patiocnc_core::curve::{Contour, Handle, Pt, Seg};
@@ -277,9 +277,7 @@ pub(super) fn event(
                         app.canvas.node_sel.insert(seg + 1);
                     }
                 }
-            } else if let Some(h) = app.pick_shape(w, f.tol).filter(|&h| h != id) {
-                enter_node_edit(app, h); // clicking another shape edits that one instead
-            } else if !f.keys.shift {
+            } else if !app.edit_points_at(w, f.tol, Some(id)) && !f.keys.shift {
                 app.canvas.node_sel.clear();
             }
         }

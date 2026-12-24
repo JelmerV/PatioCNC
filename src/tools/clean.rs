@@ -127,6 +127,7 @@ pub static CLEAN: Typed<Clean> = Typed::new();
 
 impl TypedTool for Clean {
     type Params = Params;
+    const THROUGH_GROUPS: bool = true;
 
     fn descriptor() -> &'static ToolDescriptor {
         &DESCRIPTOR
@@ -152,7 +153,7 @@ impl TypedTool for Clean {
     }
 
     fn available(ctx: &ToolContext) -> Result<(), Unavailable> {
-        if ctx.data.loops.is_empty() {
+        if ctx.data.loops.is_empty() && ctx.data.instances.is_empty() {
             return Err(Unavailable::Needs(DESCRIPTOR.needs));
         }
         match crate::why::in_part(ctx.data, ctx.selection) {
@@ -198,6 +199,13 @@ pub fn simplify_scope(d: &ProjectData, scope: &BTreeSet<usize>) -> BTreeSet<usiz
 pub fn edits(ctx: &ToolContext, o: Options, simplify: Option<f64>) -> Planned {
     let d = ctx.data;
     let scope = scope(ctx);
+    if d.loops.is_empty() {
+        // only groups that are left out
+        return Planned::nothing(ToolNote::warning(
+            NOTHING_TO_CLEAN,
+            tr("Nothing to clean up."),
+        ));
+    }
     if scope.is_empty() {
         return Planned::nothing(ToolNote::warning(
             NOTHING_IN_REACH,

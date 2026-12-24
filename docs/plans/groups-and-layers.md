@@ -212,7 +212,7 @@ It lands as four PRs:
 - **GL4a-1b:** turned inlays stay linked (G15), commands make no inlay that is refused (G16), blocked actions say why (G17), and `inspect` lists nested groups.
 - **GL4a-3:** the group mark ([G19](groups-and-layers-decisions.md)), recursive box selection, `select_layer`, operation assignment and imports as one group.
 
-`commands::groups::import` makes the group; the window starts using it in GL4b, together with the tools and the import offers that make a grouped import usable. Until then it calls `generate::place_import` as before.
+`commands::groups::import` makes the group; the window uses it since GL4b, together with the tools and the import offers that make a grouped import usable.
 
 ```text
 Target:      sprint/groups-and-layers
@@ -230,7 +230,9 @@ Evidence:    <to be filled on completion>
 
 Let the shape tools and the import offers work on unlinked groups in place, through one adapter in core.
 
-GL4b also switches the window's imports (file, drop, paste, trace) to `commands::groups::import` and removes `generate::place_import`: only then can the tools and offers use a grouped import. The messages that name the import's shape group (`NoteUntil`) then follow the new group. Test an import while the Part editor is open: the group it makes must still be there after Done.
+How it works: [document.md](../architecture/document.md). Clean up with nothing selected takes the whole drawing with the shapes in unlinked groups, and says how many shapes in linked or arrayed groups it left. Trim looks for crossings in every group and changes only the clicked shape.
+
+GL4b also switches the window's imports (file, drop, paste, trace) to `commands::groups::import` and removes `generate::place_import`. The messages that name the import's shape group (`NoteUntil`) then follow the new group. Test an import while the Part editor is open: the group it makes must still be there after Done.
 
 ```text
 Target:      sprint/groups-and-layers

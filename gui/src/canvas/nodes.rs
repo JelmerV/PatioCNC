@@ -68,6 +68,22 @@ pub(super) fn enter_node_edit(app: &mut App, id: ObjectId) {
     app.doc.sel_mut().insert(id);
 }
 
+impl App {
+    /// A click of Edit points at `w`, beside the points and edges of shape `now`: the shape there is edited instead. One of a group
+    /// says that the group is opened for that, and changes nothing. False when no other shape is there.
+    pub(super) fn edit_points_at(&mut self, w: [f64; 2], tol: f64, now: Option<ObjectId>) -> bool {
+        match self.pick_loose(w, tol) {
+            Some(h) if Some(h) == now => return false,
+            Some(h) => enter_node_edit(self, h),
+            None if self.group_shape_at(w, tol) => {
+                self.blocked(patiocnc_core::i18n::tr(patiocnc_core::why::GROUP_POINTS));
+            }
+            None => return false,
+        }
+        true
+    }
+}
+
 /// Index of the point under the pointer, if any (8 px reach).
 pub(super) fn node_at(app: &App, pts: &[[f64; 2]], w: [f64; 2]) -> Option<usize> {
     let s = app.canvas.scale as f64;

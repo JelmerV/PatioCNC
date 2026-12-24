@@ -23,7 +23,8 @@ fn box_fields(
     sel: &selection::Selection,
     b: [f64; 4],
     zero: (f64, f64),
-    has_instance: bool,
+    // whether a group is selected, and whether it keeps its size: one with linked copies does
+    (has_instance, rigid): (bool, bool),
     fixed: Option<&'static str>,
 ) -> Option<BoxChange> {
     ui.horizontal_wrapped(|ui| {
@@ -43,7 +44,7 @@ fn box_fields(
         .number("shape_y", "Y", len(-100000., 100000.), &mut y)
         .beside()
         .off(blocked);
-    if !has_instance {
+    if !rigid {
         rows = rows
             .number("shape_w", tr("Width"), len(0.01, 100000.), &mut w)
             .off(blocked)
@@ -63,7 +64,8 @@ fn box_fields(
             .iter()
             .any(|key| changes.changed(*key))
     {
-        if has_instance {
+        let sized = changes.changed("shape_w") || changes.changed("shape_h");
+        if has_instance && !sized {
             return Some(BoxChange::Move(x + zero.0 - ax, y + zero.1 - ay));
         }
         if canvas.selection_aspect_lock {
@@ -247,7 +249,11 @@ impl App {
                         &sel,
                         b,
                         data.stock.work_zero_xy(),
-                        has_instance,
+                        (
+                            has_instance,
+                            has_instance
+                                && patiocnc_core::why::groups::resize(data, &sel).is_some(),
+                        ),
                         info.fixed,
                     ) {
                         Some(BoxChange::Move(dx, dy)) => instance_delta = Some((dx, dy)),
@@ -281,6 +287,12 @@ impl App {
         if let Some((dx, dy)) = instance_delta {
             let result = patiocnc_core::commands::drag_selection(&mut self.doc, &sel, dx, dy);
             self.command(result);
+        }
+        if let Some((old, new)) = edit.fit.take_if(|_| has_instance) {
+            let start = self.doc.data().clone();
+            let r =
+                patiocnc_core::commands::groups::resize_drag(&mut self.doc, &start, &sel, old, new);
+            self.group_command(r);
         }
         if edit.fit.is_some() || edit.name.is_some() || edit.link.is_some() {
             let result = selection_bar_frame(&mut self.doc, &sel, edit);
@@ -461,8 +473,9 @@ mod group_shape_tests {
     use patiocnc_core::selection::Selection;
     use patiocnc_core::shapes;
 
-    /// Presses the arrow of each field with a loose shape and `other` selected, and says which of them changed the drawing.
-    fn dragged(whole: bool) -> Vec<&'static str> {
+    /// Presses the arrow of each field with a loose shape and a group (`whole`) or the shape in it selected, and says which of them
+    /// changed the drawing.
+    fn dragged(whole: bool, linked: bool) -> Vec<&'static str> {
         let mut changed = vec![];
         for key in ["shape_x", "shape_y", "shape_w", "shape_h"] {
             let ctx = egui::Context::default();
@@ -478,6 +491,11 @@ mod group_shape_tests {
                     parts::make_part(d, &Selection::from([ids[1]]), "")
                 })
                 .expect("a group");
+            if linked {
+                let one = Selection::from([inst]);
+                patiocnc_core::commands::groups::duplicate_linked(&mut app.doc, &one, [0.0, 50.0])
+                    .unwrap();
+            }
             let other = if whole { inst } else { ids[1] };
             app.ui.step = crate::app::Step::Operations;
             app.doc.set_selection(Selection::from([ids[0], other]));
@@ -505,8 +523,8 @@ mod group_shape_tests {
                     app.shape_inspector(ui);
                 });
                 if n == 3 {
-                    // a whole group has no size fields
-                    if whole && !matches!(key, "shape_x" | "shape_y") {
+                    // a group with linked copies has no size fields
+                    if linked && !matches!(key, "shape_x" | "shape_y") {
                         break;
                     }
                     let field = field_rect(&ctx, key);
@@ -522,7 +540,9 @@ mod group_shape_tests {
 
     #[test]
     fn the_fields_do_not_leave_a_shape_of_a_group_behind() {
-        assert_eq!(dragged(true), ["shape_x", "shape_y"], "whole groups move");
-        assert!(dragged(false).is_empty());
+        let all = ["shape_x", "shape_y", "shape_w", "shape_h"];
+        assert_eq!(dragged(true, false), all, "a whole group");
+        assert_eq!(dragged(true, true), all[..2], "with a linked copy");
+        assert!(dragged(false, false).is_empty());
     }
 }

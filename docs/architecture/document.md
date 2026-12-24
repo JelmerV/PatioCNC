@@ -59,6 +59,13 @@
   reasons for a refusal. One locked member locks a new group, and a locked group is not opened for editing until it is unlocked
   (`why::groups::open`). `parts::make_part` alone promises less: start points and tabs stay to the last bit where a value for that
   exists.
+- **Design tools on groups** (`parts::lift`): a tool sees the shapes of the selected unlinked groups loose, where they are on the
+  stock and with their own ids, and what it leaves goes back into the group it came from, or into the nearest group around all its
+  sources. Shapes it did not change are put back to the bit. `ToolContext::lifted` and `lift::through` do this, so a tool sets
+  `TypedTool::THROUGH_GROUPS` and knows nothing of groups. The order is
+  repaired with `keep_rest` while the shapes are loose, and `cut_order::keep_lowered` gives it to the groups; `keep_rest` is not used
+  after that. A group with linked copies or in a live array is
+  refused with the reason.
 - **Groups of PutiaCNC projects** become groups on opening, by the same code as the command ([L-PROJ-05](../legacy.md)). The model has no
   other kind of user group.
 - **The mark `PartDef::whole`** is set on groups made with the Group command and on PutiaCNC groups, and stays through every group

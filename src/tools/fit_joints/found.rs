@@ -9,15 +9,16 @@
 use std::collections::BTreeMap;
 
 use super::{params, Params};
-use crate::commands::fit_joints::selected_fit_set;
+use crate::commands::fit_joints::{selected_fit_set, through_groups};
 use crate::fit_joints::{segments, Detection, Feature, FeatureKind, Fit, Outcome, Skip, Status};
 use crate::generators::fit_joints::{self as fitted, FitParams, Lost};
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::ids::ObjectId;
-use crate::model::{Generated, LoopData, ProjectData};
+use crate::model::{Generated, LoopData, ProjectData, ShapeGroup};
 use crate::selection::Selection;
 use crate::settings::Values;
 use crate::shapes::S;
+use crate::tools::ToolContext;
 
 /// What fitting does to a feature.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -307,6 +308,17 @@ fn rows(det: &Detection, marks: &[Mark], p: &FitParams) -> Vec<Row> {
         });
     }
     out
+}
+
+/// [`found`] of the selection of `ctx`, which may hold groups.
+pub fn found_at(ctx: &ToolContext, values: Option<&Values>) -> Option<Found> {
+    // a click on a group lifts no shapes while no window is open and nothing was ever fitted in one
+    let fitted = |g: &ShapeGroup| matches!(g.generated, Some(Generated::FitJoints(_)));
+    let any = values.is_some() || ctx.data.parts.iter().flat_map(|p| &p.groups).any(fitted);
+    match any.then(|| through_groups(ctx)).flatten() {
+        Some((l, sel)) => found(&l.data, &sel, values),
+        None => found(ctx.data, ctx.selection, values),
+    }
 }
 
 /// The features of the selection of `d`: of the fitted set it is (with its settings, or the window's `values` while the

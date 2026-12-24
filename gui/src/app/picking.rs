@@ -7,9 +7,53 @@ use patiocnc_core::selection::Selection;
 impl App {
     /// The shape whose outline is nearest to `p`, for picking one that need not be selected (a path to follow, points to edit). In
     /// Operations (without Arrange) a placed Part gives its feature, elsewhere the whole instance.
+    #[cfg(test)]
     pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
         self.pick_edge(p, tol, &Default::default())
             .map(|h| h.id(self.ui.canvas_policy().features))
+    }
+
+    /// The loose shape whose outline is nearest to `p`, for a tool that changes loose shapes only.
+    pub fn pick_loose(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
+        pick::edge_of(self.doc.data(), p, tol, |h| h.instance.is_none())
+            .or_else(|| self.pick_repeat(|repeats| shapes::pick(repeats, p, tol)))
+            .map(|h| h.shape)
+    }
+
+    /// Whether a shape of a group is within reach of `p`.
+    pub fn group_shape_at(&self, p: [f64; 2], tol: f64) -> bool {
+        pick::edge_of(self.doc.data(), p, tol, |h| h.instance.is_some()).is_some()
+    }
+
+    /// The nearest shape to `p` that a path can be read from: a loose one, or one in a group that is in one place only.
+    pub fn pick_path(&self, p: [f64; 2], tol: f64) -> Option<Hit> {
+        pick::edge_of(self.doc.data(), p, tol, |h| {
+            self.shape_in_place(h.shape).is_some()
+        })
+        .or_else(|| self.pick_repeat(|repeats| shapes::pick(repeats, p, tol)))
+    }
+
+    /// Runs `f` on the shapes that shape `id` is among, where they are on the stock: the drawing's, or with those of its group loose.
+    /// None when the shape is gone, or in a group with linked copies or in a live array.
+    pub fn among<R>(
+        &self,
+        id: ObjectId,
+        f: impl FnOnce(&patiocnc_core::ProjectData) -> R,
+    ) -> Option<R> {
+        let one = Selection::from([id]);
+        let ctx = patiocnc_core::tools::ToolContext {
+            selection: &one,
+            ..patiocnc_core::tools::ToolContext::of(&self.doc)
+        };
+        match ctx.lifted() {
+            Some(l) => l.ok().map(|l| f(&l.data)),
+            None => Some(f(self.doc.data())),
+        }
+    }
+
+    /// Shape `id` where it is on the stock ([`App::among`]).
+    pub fn shape_in_place(&self, id: ObjectId) -> Option<LoopData> {
+        self.among(id, |d| d.loops.iter().find(|l| l.id == id).cloned())?
     }
 
     /// What the Select tool takes at `p`: the outline it touches (a selected one when outlines lie on each other), else the selected

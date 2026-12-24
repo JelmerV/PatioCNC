@@ -148,7 +148,7 @@ pub(crate) fn repeats(d: &ProjectData, arr: Option<i64>) -> bool {
     arr.is_some_and(|a| d.arrays.iter().any(|g| g.id == a && g.cell_count() > 1))
 }
 
-fn at_origin(i: &PartInstance) -> bool {
+pub(super) fn at_origin(i: &PartInstance) -> bool {
     i.x == 0.0 && i.y == 0.0 && i.rot_deg == 0.0 && !i.mirror
 }
 

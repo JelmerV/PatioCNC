@@ -288,13 +288,13 @@ pub enum ToolWin {
     Relief,
 }
 
-/// What has to happen to the shapes of a group (by id) for a banner sentence about it to be dropped.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// What has to happen for a banner sentence to be dropped.
+#[derive(Clone, Debug, PartialEq)]
 pub enum NoteUntil {
-    /// the group fits the stock
-    Fits(i64),
-    /// the group has no open contour left
-    Closed(i64),
+    /// these shapes, loose or in a group, fit the stock together
+    Fits(patiocnc_core::selection::Selection),
+    /// none of these shapes is an open contour any more
+    Closed(patiocnc_core::selection::Selection),
     /// the group is no longer a placed text (converted to outlines) or is gone
     NotText(i64),
 }

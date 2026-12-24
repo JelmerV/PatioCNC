@@ -1,7 +1,7 @@
 //! Every way a selection reaches the project through a command of the core: none changes, copies or deletes the loose shapes of a selection
 //! and leaves a placed group, or a shape of one, behind without saying so. A new command that takes a selection fails
 //! `every_command_that_takes_a_selection_is_listed` until it is put in the list here, with what it does about groups.
-use patiocnc_core::commands::{self, arrays, curves, fit_joints, groups, modify, regen};
+use patiocnc_core::commands::{self, arrays, curves, fit_joints, groups, modify};
 use patiocnc_core::document::Document;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::*;
@@ -14,12 +14,14 @@ use std::collections::BTreeSet;
 enum Does {
     /// Changes everything selected, or nothing: run below.
     All(fn(&mut Document, &Selection)),
+    /// Changes the shapes of groups with the loose ones (`parts::lift`): run below. More: `grouped_tools`.
+    Lifts(fn(&mut Document, &Selection)),
     /// Works on shapes of a group as on loose shapes, and on whole placed groups or not at all: tested where the note says.
     Links(&'static str),
     /// Takes no mixed selection, for the reason given.
     Other(&'static str),
 }
-use Does::{All, Links, Other};
+use Does::{All, Lifts, Links, Other};
 
 const FROM: [f64; 4] = [0.0, 0.0, 50.0, 50.0];
 const TO: [f64; 4] = [0.0, 0.0, 70.0, 60.0];
@@ -56,13 +58,13 @@ const COMMANDS: &[(&str, Does)] = &[
     ),
     (
         "curves::reverse_curves",
-        All(|d, s| {
+        Lifts(|d, s| {
             let _ = curves::reverse_curves(d, s);
         }),
     ),
     (
         "curves::convert_to_polylines",
-        All(|d, s| {
+        Lifts(|d, s| {
             let _ = curves::convert_to_polylines(d, s);
         }),
     ),
@@ -134,7 +136,7 @@ const COMMANDS: &[(&str, Does)] = &[
     ),
     (
         "modify::offset",
-        All(|d, s| {
+        Lifts(|d, s| {
             modify::offset(d, s, 2.0, true).unwrap();
         }),
     ),
@@ -202,12 +204,7 @@ const COMMANDS: &[(&str, Does)] = &[
     ("project::add_inlay", Links("whole_groups::an_inlay_on_a_group_has_its_pocket_and_plug_on_every_shape")),
     ("project::move_to_layer", Links("whole_groups::a_move_to_a_layer_takes_the_shapes_of_a_group_along_or_nothing")),
     ("regen::selected_box", Other("reads: a box is selected only when nothing else is")),
-    (
-        "regen::build_relief",
-        All(|d, s| {
-            let _ = regen::build_relief(d, s, &Default::default()).unwrap();
-        }),
-    ),
+    ("regen::build_relief", Other("reads the shapes, those of groups included, or refuses: grouped_tools::shape_tools::a_relief_follows_shapes_in_groups")),
 ];
 
 /// The names of the commands in `src/commands` that take a selection, with their module. The shapes named inside a
@@ -265,7 +262,7 @@ fn every_command_that_takes_a_selection_is_listed() {
                 assert!(tests.contains(&format!("fn {t}()")), "{name}: {t}");
             }
             Other(why) => assert!(!why.is_empty()),
-            All(_) => {}
+            All(_) | Lifts(_) => {}
         }
     }
 }
@@ -382,9 +379,38 @@ fn a_command_changes_all_of_the_selection_or_none_of_it() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// What works on the shapes of groups changes every shape selected, loose or not, in one step, or none when a group is linked.
+#[test]
+fn a_command_on_the_shapes_of_groups_changes_all_of_the_selection() {
+    for deep in [false, true] {
+        let (d, lone, inner, top) = drawing(deep);
+        for (name, does) in COMMANDS {
+            let Lifts(run) = does else { continue };
+            for other in [inner, top] {
+                let sel = Selection::from([lone[0], lone[1], other]);
+                let mut doc = document(&d);
+                run(&mut doc, &sel);
+                let now = doc.data();
+                assert!(now.loops != d.loops && now.parts != d.parts, "{name}");
+                assert_eq!(doc.history().undo_len(), 1, "{name}");
+                // with a linked copy of the group: nothing
+                let mut linked = d.clone();
+                let mut copy = linked.instances[0].clone();
+                copy.id = patiocnc_core::ids::fresh(&mut linked);
+                copy.x += 100.0;
+                linked.instances.push(copy);
+                let mut doc = document(&linked);
+                let linked = doc.data().clone();
+                run(&mut doc, &sel);
+                assert!(*doc.data() == linked, "{name}");
+            }
+        }
+    }
+}
+
 /// The tool windows plan and apply through the registry, so a new tool is tested here without being listed.
 #[test]
-fn no_shape_tool_works_on_the_loose_shapes_of_a_mixed_selection() {
+fn no_shape_tool_leaves_part_of_a_mixed_selection_behind() {
     let (d, lone, inner, top) = drawing(true);
     let values = |t: &dyn patiocnc_core::tools::ShapeTool| {
         patiocnc_core::settings::Values::defaults(t.descriptor().fields)
@@ -396,6 +422,7 @@ fn no_shape_tool_works_on_the_loose_shapes_of_a_mixed_selection() {
             selection: &sel,
             revision: 0,
             points: None,
+            lifts: None,
         };
         for t in REGISTRY {
             let id = t.descriptor().id.0;
@@ -404,6 +431,18 @@ fn no_shape_tool_works_on_the_loose_shapes_of_a_mixed_selection() {
                 (r, "box") => assert_eq!(r, Ok(()), "{id}"),
                 // these move a whole group with the rest
                 (r, "align" | "nest") if other == top => assert_eq!(r, Ok(()), "{id}"),
+                // this works on the shapes of groups with the loose ones; Fillet does too, and needs a corner here (`grouped_tools`)
+                (r, "offset") => {
+                    assert_eq!(r, Ok(()), "{id}");
+                    let mut doc = document(&d);
+                    doc.set_selection(sel.clone());
+                    let plan = t.plan(&ToolContext::of(&doc), &values(*t)).unwrap();
+                    let (after, _) = plan.preview(doc.data());
+                    assert_ne!(after.loops, d.loops, "{id}");
+                    assert_ne!(after.parts, d.parts, "{id}");
+                }
+                // these as well, but there is nothing to do for them on circles
+                (r, "combine" | "clean" | "fit_joints") => assert_eq!(r, Ok(()), "{id}"),
                 (r, _) => {
                     let Err(Unavailable::Refused(why) | Unavailable::Needs(why)) = r else {
                         panic!("{id}: {r:?}");
@@ -500,10 +539,10 @@ fn the_group_commands_refuse_what_they_would_leave_behind() {
     }
 }
 
-/// Join paths joins loose open paths only: with a group or a shape of one in the selection it changes nothing and says why. A joined path
-/// is cut where its first one was, and what was grouped between the two keeps its place.
+/// Join paths joins loose paths with a group or a shape of one in the selection too, and leaves the group as it is. A joined path is cut
+/// where its first one was, and what was grouped between the two keeps its place. A group with a linked copy is refused.
 #[test]
-fn join_paths_changes_no_group_and_moves_none() {
+fn join_paths_joins_beside_a_group_and_moves_none() {
     let line = |x: f64| shapes::new_poly(&[[x, 0.0], [x + 10.0, 5.0]], false, None).unwrap();
     let mut d = shapes::blank_project().data;
     d.loops = vec![line(0.0), line(50.0), line(100.0), line(50.0), line(200.0)];
@@ -519,14 +558,21 @@ fn join_paths_changes_no_group_and_moves_none() {
         e.loops.iter().map(|l| l.pts[0] / 1000).collect()
     };
     assert_eq!(at(&doc), [0, 50, 100, 60, 200]);
+    let before = doc.data().clone();
+    for sel in [vec![], vec![top], vec![id[2]]] {
+        doc.set_selection(sel.into_iter().chain([id[1], id[3]]).collect());
+        commands::join::join_paths(&mut doc).unwrap();
+        assert_eq!(at(&doc), [0, 50, 100, 200]);
+        assert_eq!(doc.data().parts, before.parts);
+        doc.undo(patiocnc_core::history::Scope::All).unwrap();
+        assert_eq!(*doc.data(), before);
+    }
+    groups::duplicate_linked(&mut doc, &[top].into(), [0.0, 90.0]).unwrap();
+    let before = doc.data().clone();
     for other in [top, id[2]] {
-        let before = doc.data().clone();
         doc.set_selection([id[1], id[3], other].into());
         let r = commands::join::join_paths(&mut doc);
         assert!(matches!(r, Err(commands::join::JoinError::Refused(_))));
         assert_eq!(*doc.data(), before);
     }
-    doc.set_selection([id[1], id[3]].into());
-    commands::join::join_paths(&mut doc).unwrap();
-    assert_eq!(at(&doc), [0, 50, 100, 200]);
 }

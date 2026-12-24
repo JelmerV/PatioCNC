@@ -122,7 +122,7 @@ impl Rig {
 #[test]
 fn the_triangles_are_kept_until_something_they_are_made_from_changes() {
     type Change = fn(&mut Rig);
-    let changes: [(&str, Change); 16] = [
+    let changes: [(&str, Change); 17] = [
         ("a group moved", |r| {
             r.app.edit(None, |d| d.instances[0].x += 5.0)
         }),
@@ -173,6 +173,10 @@ fn the_triangles_are_kept_until_something_they_are_made_from_changes() {
             r.hover_ops = vec![r.ops[1]]
         }),
         ("Operations", |r| r.features = true),
+        ("replaced in a tool's preview", |r| {
+            let l = r.app.doc.data().parts[0].loops[0].id;
+            r.app.canvas.ghost.hide_placed.insert(l);
+        }),
     ];
     for (what, change) in changes {
         let mut r = Rig::new();
@@ -190,6 +194,21 @@ fn the_triangles_are_kept_until_something_they_are_made_from_changes() {
         assert_eq!(after, r.fresh(), "{what}");
         assert!(after != before || what == "undone", "{what}: it shows");
     }
+}
+
+/// Making another operation the active one is no edit, and a shape that both cut takes its colour.
+#[test]
+fn a_shape_of_two_operations_has_the_colour_of_the_active_one() {
+    let mut r = Rig::new();
+    let ops = r.ops;
+    r.app.edit(None, |d| d.parts[0].loops[0].ops = ops.to_vec());
+    r.app.doc.set_active_op(Some(ops[0]));
+    let (first, edits) = (r.paint(), r.app.doc.edit_ver());
+    r.app.doc.set_active_op(Some(ops[1]));
+    assert_eq!(r.app.doc.edit_ver(), edits);
+    let second = r.paint();
+    assert_ne!(first, second);
+    assert_eq!(second, r.fresh());
 }
 
 /// While something changes in every frame, as in a zoom or a drag, nothing is made to keep; what is seen is the same.

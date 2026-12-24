@@ -11,10 +11,11 @@ use crate::app::{App, View};
 use crate::theme::{op_color, Theme};
 use eframe::egui::{self, epaint, Color32, Pos2, Rect, Stroke, Vec2};
 use patiocnc_core::expand::{DisplayExpanded, ExpandedShape};
-use patiocnc_core::ids::OperationId;
+use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::shapes;
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 const DASH: f64 = 5.0;
@@ -32,6 +33,8 @@ struct Key {
     hover_ops_hash: u64,
     /// The live array whose dialog shows its own preview.
     previewed: Option<i64>,
+    /// The shapes a tool's preview replaces.
+    faded: BTreeSet<ObjectId>,
     features: bool,
     scale_bits: u32,
     ppp_bits: u32,
@@ -99,6 +102,7 @@ pub(super) fn paint(
         previewed: (app.tools.array.open && app.canvas.ghost.owner == "array")
             .then_some(app.tools.array.editing)
             .flatten(),
+        faded: app.canvas.ghost.hide_placed.clone(),
         features,
         scale_bits: view.scale.to_bits(),
         ppp_bits: ctx.pixels_per_point().to_bits(),
@@ -243,6 +247,9 @@ fn colour(
     let solo = app.canvas.solo_op;
     let faded = solo.is_some_and(|id| cutting(&|o| o == id).is_none());
     let strength = if hot.is_some() || feature { 1.0 } else { 0.55 };
+    // as the loose shapes a preview replaces
+    let replaced = app.canvas.ghost.hide_placed.contains(&from.shape);
+    let strength = strength * if replaced { 0.3 } else { 1.0 };
     let strength =
         strength * if faded { 0.12 } else { 1.0 } * if from.skipped { 0.45 } else { 1.0 };
     (base.gamma_multiply(strength), hot.is_some())

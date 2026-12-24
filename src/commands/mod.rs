@@ -51,10 +51,14 @@ fn follow(before: &ProjectData, w: &mut ProjectData) -> (bool, Option<String>) {
 /// when that was not possible.
 #[must_use]
 fn settle(before: &ProjectData, w: &mut ProjectData) -> bool {
+    repair(before, w);
+    crate::cut_order::keep_rest(before, w)
+}
+
+fn repair(before: &ProjectData, w: &mut ProjectData) {
     crate::flute::normalize_ids(w);
     shapes::repair_refs(w);
     crate::flute::forget_removed(before, w);
-    crate::cut_order::keep_rest(before, w)
 }
 
 /// `note` with what to say when [`settle`] did not keep the cutting order.
@@ -154,19 +158,26 @@ pub(crate) fn derived<R>(
     d: &ProjectData,
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> (R, Vec<Change>) {
-    let (r, changes, _) = derived_noting(d, f);
+    let (r, changes, _) = derived_noting(d, false, f);
     (r, changes)
 }
 
-/// [`derived`] with the note of the sets that followed ([`follow`]).
+/// [`derived`] with the note of the sets that followed ([`follow`]). `lifted`: `f` works through `parts::lift`, which has the cutting
+/// order right already.
 fn derived_noting<R>(
     d: &ProjectData,
+    lifted: bool,
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> (R, Vec<Change>, Option<String>) {
     let mut w = d.clone();
     let r = f(&mut w);
     let (_, note) = follow(d, &mut w);
-    let kept = settle(d, &mut w);
+    let kept = if lifted {
+        repair(d, &mut w);
+        crate::cut_order::in_order(d, &w)
+    } else {
+        settle(d, &mut w)
+    };
     let note = with_order(note, kept);
     (r, crate::document::derive_changes(d, &w), note)
 }
@@ -225,8 +236,19 @@ pub(crate) fn run_selecting<R>(
     f: impl FnOnce(&mut ProjectData) -> R,
     pick: impl FnOnce(&R) -> Option<Selection>,
 ) -> Result<Outcome<R>, EditError> {
+    run_selecting_through(doc, label, false, f, pick)
+}
+
+/// [`run_selecting`] for a tool; `lifted` when it works on shapes of groups, through `parts::lift`.
+pub(crate) fn run_selecting_through<R>(
+    doc: &mut Document,
+    label: Option<&str>,
+    lifted: bool,
+    f: impl FnOnce(&mut ProjectData) -> R,
+    pick: impl FnOnce(&R) -> Option<Selection>,
+) -> Result<Outcome<R>, EditError> {
     doc.end_continuous();
-    let (r, changes, note) = derived_noting(doc.data(), f);
+    let (r, changes, note) = derived_noting(doc.data(), lifted, f);
     let select = pick(&r);
     let changed = if changes.is_empty() {
         if let Some(s) = select {
@@ -595,8 +617,8 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
     let staying = d.instances.iter().filter(|i| !gone_inst.contains(&i.id));
     let used_parts = crate::nesting::reachable_from(d, staying.map(|i| i.part));
     // a Part whose last instance goes takes its shapes along
-    let mut unflip = gone.clone();
-    unflip.extend(
+    let mut with_parts = gone.clone();
+    with_parts.extend(
         d.parts
             .iter()
             .filter(|p| !used_parts.contains(&p.id))
@@ -606,7 +628,7 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
         if let Some(v) = o.p.tab_pts.as_mut() {
             v.retain(|t| !gone.contains(&t.s));
         }
-        crate::flute::dropped(std::slice::from_mut(o), &unflip);
+        crate::flute::dropped(std::slice::from_mut(o), &with_parts);
     }));
     out.extend(
         d.instances
@@ -665,7 +687,7 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
                 let mut v = g.clone();
                 if v.generated
                     .as_ref()
-                    .is_some_and(|r| r.shapes().iter().any(|id| gone.contains(id)))
+                    .is_some_and(|r| r.shapes().iter().any(|id| with_parts.contains(id)))
                 {
                     // a relief's recipe is all its group is (it has no shapes): the group goes with it
                     if matches!(v.generated, Some(crate::model::Generated::ReliefShapes(_))) {

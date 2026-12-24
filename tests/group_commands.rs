@@ -20,6 +20,7 @@ mod mark;
 mod random;
 mod refusals;
 mod structure;
+pub(crate) use structure::with_points;
 
 pub(super) fn document(data: ProjectData) -> Document {
     let blank = shapes::blank_project();

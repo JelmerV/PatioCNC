@@ -6,27 +6,26 @@
 use super::curve_nodes;
 use super::{CanvasEvent, CanvasKey, Hooks, Session, ToolFrame};
 use crate::app::{App, Mode, NodeDrag};
-use crate::canvas::nodes::{enter_node_edit, node_at, set_mode};
+use crate::canvas::nodes::{node_at, set_mode};
 use crate::canvas::snap;
 use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
 use patiocnc_core::i18n::tr;
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes;
 
 /// The Edit points tool, before a shape is picked.
 pub(super) const TOOL: Hooks = Hooks {
     event: |app, f, e| {
-        if let (CanvasEvent::Click { .. }, Some(h)) =
-            (e, f.hover.and_then(|w| app.pick_shape(w, f.tol)))
-        {
-            enter_node_edit(app, h);
+        if let (CanvasEvent::Click { .. }, Some(w)) = (e, f.hover) {
+            app.edit_points_at(w, f.tol, None);
         }
     },
     key: |_, _| {},
     hover: |_, _, _, _| None,
     cursor: |app, f| {
         f.hover
-            .and_then(|w| app.pick_shape(w, f.tol))
+            .and_then(|w| app.pick_loose(w, f.tol))
             .map(|_| egui::CursorIcon::PointingHand)
     },
     cancel: |_| false,
@@ -67,7 +66,7 @@ fn end(app: &mut App) {
 }
 
 /// The shape being edited and its points, while it exists.
-fn edited(app: &App) -> Option<(patiocnc_core::ids::ObjectId, Vec<[f64; 2]>)> {
+fn edited(app: &App) -> Option<(ObjectId, Vec<[f64; 2]>)> {
     let id = app.canvas.node_edit?;
     let l = app.doc.data().loops.iter().find(|l| l.id == id)?;
     Some((id, shapes::points(l)))
@@ -200,9 +199,7 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
                 app.command(r);
                 app.canvas.node_sel.clear();
                 app.canvas.node_sel.insert(k);
-            } else if let Some(h) = app.pick_shape(w, f.tol).filter(|&h| h != id) {
-                enter_node_edit(app, h); // clicking another shape edits that one instead
-            } else if !shift {
+            } else if !app.edit_points_at(w, f.tol, Some(id)) && !shift {
                 app.canvas.node_sel.clear();
             }
         }

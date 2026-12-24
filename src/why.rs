@@ -138,6 +138,11 @@ pub const GROUP_SHAPE: &str = n_(
     "A selected shape belongs to a part: select the whole part in Design to move, copy or export it, or double-click the part there to change the shape",
 );
 
+/// What Edit points says to a click on a shape of a group.
+pub const GROUP_POINTS: &str = n_(
+    "This shape is in a group, and its points are edited inside it: choose Select, double-click the group to open it, then edit the points there.",
+);
+
 /// The selection holds the result of a linked feature without its sources: the result follows them, so it is changed
 /// through them or with Edit Feature, not on its own.
 pub fn linked(d: &ProjectData, sel: &Selection) -> Reason {
@@ -175,6 +180,15 @@ pub fn curves(d: &ProjectData, sel: &Selection) -> Reason {
             "Select a curve: this works on curved shapes, not on polylines",
         ))
     })
+}
+
+/// [`curves`] with the shapes of groups included.
+pub fn curves_in(ctx: &crate::tools::ToolContext) -> Reason {
+    match ctx.lifted() {
+        None => curves(ctx.data, ctx.selection),
+        Some(Err(why)) => Some(why),
+        Some(Ok(l)) => curves(&l.data, &l.selection),
+    }
 }
 
 /// Open or close a curve: one curved shape selected.
@@ -338,6 +352,15 @@ pub fn join(d: &ProjectData, sel: &Selection, tol: f64) -> Reason {
                 Meeting::NoOpenPath => Some(n_("Select open paths whose ends meet")),
             }
         })
+}
+
+/// [`join`] with the shapes of groups included.
+pub fn join_in(ctx: &crate::tools::ToolContext, tol: f64) -> Reason {
+    match ctx.lifted() {
+        None => join(ctx.data, ctx.selection, tol),
+        Some(Err(why)) => Some(why),
+        Some(Ok(l)) => join(&l.data, &l.selection, tol),
+    }
 }
 
 /// Fillet and chamfer: an outline with corners.

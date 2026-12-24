@@ -823,7 +823,7 @@ impl App {
                     .data()
                     .loops
                     .iter()
-                    .find_map(|l| crate::text::shape_path(a.doc.data(), l.id))
+                    .find_map(|l| crate::text::shape_path(a, l.id))
                 {
                     a.tools.text.flow = patiocnc_core::text::Flow::Shape;
                     a.tools.text.path = p;

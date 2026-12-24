@@ -70,6 +70,7 @@ const FLAT: WireKey = k("flat");
 const FLAT_PASS: WireKey = k("flatPass");
 const FLAT_STOCK: WireKey = k("flatStock");
 const FLAT_CUSP: WireKey = k("flatCusp");
+const V_PASS: WireKey = k("vPass");
 const TOOL2: WireKey = k("tool2");
 const FIT: WireKey = k("fit");
 const PIECE: WireKey = project("piece");
@@ -110,7 +111,7 @@ const THROUGH: WireKey = k("through");
 const THROUGH_OFF: WireKey = k("throughOff");
 
 /// Every key of `OpParams` in the project file, in the order of the struct's fields.
-pub const WIRE_KEYS: [WireKey; 56] = [
+pub const WIRE_KEYS: [WireKey; 57] = [
     TYPE,
     DIR,
     DEPTH,
@@ -132,6 +133,7 @@ pub const WIRE_KEYS: [WireKey; 56] = [
     FLAT_PASS,
     FLAT_STOCK,
     FLAT_CUSP,
+    V_PASS,
     TOOL2,
     FIT,
     PIECE,
@@ -183,8 +185,8 @@ pub enum NoSpec {
 
 impl Setting {
     /// Every setting: the rows of a card ([`Setting::ROWS`]), then the fields within a row.
-    pub const ALL: [Setting; 59] = {
-        let mut all = [Setting::Shapes; 59];
+    pub const ALL: [Setting; 60] = {
+        let mut all = [Setting::Shapes; 60];
         let mut i = 0;
         while i < Setting::ROWS.len() {
             all[i] = Setting::ROWS[i];
@@ -243,6 +245,7 @@ impl Setting {
             S::FlatPass => &[FLAT_PASS],
             S::FlatStock => &[FLAT_STOCK],
             S::FlatCusp => &[FLAT_CUSP],
+            S::VbitPass => &[V_PASS],
             S::Tabs => &[TABS],
             S::TabLayout => &[TAB_PTS],
             S::TabCount => &[TAB_N],
@@ -459,6 +462,7 @@ const fn key(s: Setting) -> &'static str {
         S::FlatPass => "flat_pass",
         S::FlatStock => "flat_stock",
         S::FlatCusp => "flat_cusp",
+        S::VbitPass => "vbit_pass",
         S::Tabs => "tabs",
         S::Helix => "helix",
         S::Lead => "lead",
@@ -504,11 +508,12 @@ pub(super) const fn fixed_label(s: Setting, kind: OpKind) -> &'static str {
         S::Repeat => n_("Repeat"),
         S::Join => n_("Join gaps"),
         S::Hatch => n_("Fill closed shapes with lines"),
-        S::Fit => n_("Fit"),
+        S::Fit => n_("Room under plug"),
         S::Flat => n_("Flat depth"),
         S::FlatPass => n_("Clearing pass"),
         S::FlatStock => n_("Wall stock"),
         S::FlatCusp => n_("Floor cusp"),
+        S::VbitPass => n_("V-bit pass"),
         S::Tabs => n_("Holding tabs"),
         S::Helix => n_("Helical entry"),
         S::Lead => n_("Lead-in / out"),

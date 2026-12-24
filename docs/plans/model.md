@@ -73,6 +73,7 @@ Already covered by arch_history, arch_settings, arch_ids and arch_persistence ar
 | M20 | A depth typed on the multi-operation card marks it typed (`dMan`) only on a relief, as the operation card does (`opkind::on_change`): the multi-operation card writes through the card's setter and adds no follow-ups of its own. Pinned by `tests/arch_settings_keys.rs` (re-pinned at Ext 7d). | Ext 7d |
 | M21 | The project-wide air-cut switch is wire-only: the model's `Job` has no `air`, loading reads an old file's `job.air: true` from its text and sets `air` on every operation (L-PROJ-01), saving writes no `job.air`, and an air cut is each operation's own flag everywhere (CAM, summary, setup sheet, cache key). The program starts at the job's safe height. Goldens unchanged. Re-pins `arch_persistence::old_air_cut` (G1(a)–(c)). | Ext 8.4 |
 | M22 | Chamfer adds optional `side` (`"inside"`, none is outside) and `overrun` (mm, none is automatic) and keeps its width in `depth`, which the multi-operation card does not offer. Pinned by `arch_settings_keys`. Approved with [C1 and C2](cam.md#chamfer-a-new-strategy-through-the-registry). | Chamfer |
+| M23 | Plug `fit`: [room](../engineering/inlay-fit.md#decisions) | |
 
 ## R2.1c — Synthetic expansion identity
 

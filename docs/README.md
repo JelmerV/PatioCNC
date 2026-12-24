@@ -14,6 +14,7 @@ See [contributor workflows and skills](../AGENTS.md). Start with the [product](p
 | [`engineering/rust-standards.md`](engineering/rust-standards.md) | Rust engineering standards: formatting, visibility, error handling, safety, dependencies | contributors |
 | [`engineering/testing-and-performance.md`](engineering/testing-and-performance.md) | Verification gates, golden immutability, reproducible benchmarks, PR evidence checklist | contributors |
 | [`engineering/toolpath-hunt.md`](engineering/toolpath-hunt.md) | What a systematic search found in the generated toolpaths, ranked by danger, with the settings that trigger each finding, and the harness that looks for them | contributors, maintainers |
+| [`engineering/inlay-fit.md`](engineering/inlay-fit.md) | Why an inlay did not close, the shape the pocket and the plug get, what the tools cannot do, the targets and the fit test | contributors, maintainers |
 | [`engineering/interface.md`](engineering/interface.md) | Interface standards: the permanent visual, layout, interaction and CAM rules for the desktop app, and where their values live | contributors |
 | [`engineering/usage-reports.md`](engineering/usage-reports.md) | Reading usage bundles people send: `patio-gcode usage`, the reports and what they answer | maintainers |
 | [`engineering/sprint.md`](engineering/sprint.md) | Autonomous sprint integration branches, review record format, `check-sprint.py`, resumability and runtime adapters | contributors, maintainers |

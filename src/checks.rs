@@ -202,91 +202,6 @@ fn region_of(data: &ProjectData, op: usize) -> Vec<Path> {
     clip::simplify_even_odd(&closed)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Kind {
-    TooDeep,
-    Spoilboard,
-    OutOfArea,
-    ZTravel,
-    RapidCut,
-    Shank,
-    Clamp,
-    Holder,
-    HolderStock,
-    TooSmall,
-    Overcut,
-    Setting,
-    // the order of the operations and what a Chamfer's tip runs in (`sequence`)
-    CutLoose,
-    LooseOrder,
-    ChamferOrder,
-    ChamferReach,
-    // what stays joined and what no longer holds (`separation`)
-    TooClose,
-    TabCut,
-    // the files of the job are not zeroed the same way (`zeros`)
-    ZeroMismatch,
-    // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
-    OutsideStock,
-    StockExceedsMachine,
-    NoOperation,
-    OpenContour,
-    EmptyOperation,
-    AllSkipped,
-}
-
-impl Kind {
-    /// The findings that name clamps (`Finding::clamps`): the cutter or the holder runs into one.
-    pub fn about_clamps(self) -> bool {
-        matches!(self, Kind::Clamp | Kind::Holder)
-    }
-    /// Said for information, not as a warning: something is not cut, which may be what the person wants.
-    pub fn is_info(self) -> bool {
-        matches!(self, Kind::NoOperation | Kind::EmptyOperation)
-    }
-    /// The findings of [`drawing`]: about the drawing, not the toolpath.
-    pub fn about_drawing(self) -> bool {
-        matches!(
-            self,
-            Kind::OutsideStock
-                | Kind::StockExceedsMachine
-                | Kind::NoOperation
-                | Kind::OpenContour
-                | Kind::EmptyOperation
-                | Kind::AllSkipped
-        )
-    }
-    pub fn title(self) -> &'static str {
-        match self {
-            Kind::TooDeep => tr("Deeper than the cutting length"),
-            Kind::Spoilboard => tr("Cuts into the table"),
-            Kind::OutOfArea => tr("Outside the machine"),
-            Kind::ZTravel => tr("Not enough Z travel"),
-            Kind::RapidCut => tr("Rapid move through material"),
-            Kind::Shank => tr("Shank rubbing the walls"),
-            Kind::Clamp => tr("Tool hits a clamp"),
-            Kind::Holder => tr("Tool holder hits a clamp"),
-            Kind::HolderStock => tr("Tool holder hits the stock"),
-            Kind::TooSmall => tr("Shape smaller than the tool"),
-            Kind::Overcut => tr("Tool cuts past the design"),
-            Kind::Setting => tr("Check the settings"),
-            Kind::CutLoose => tr("Part cut loose"),
-            Kind::LooseOrder => tr("Cut in a loose part"),
-            Kind::ChamferOrder => tr("Chamfer out of order"),
-            Kind::ChamferReach => tr("Chamfer cuts past the cleared side"),
-            Kind::TooClose => tr("Parts too close together"),
-            Kind::TabCut => tr("Holding tab cut through"),
-            Kind::ZeroMismatch => tr("Different Z zeros"),
-            Kind::OutsideStock => tr("Shapes outside the stock"),
-            Kind::StockExceedsMachine => tr("Stock larger than the machine"),
-            Kind::NoOperation => tr("Shapes without an operation"),
-            Kind::OpenContour => tr("Open shapes in an operation"),
-            Kind::EmptyOperation => tr("Operations without shapes"),
-            Kind::AllSkipped => tr("Parts that are not cut"),
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct Finding {
     pub kind: Kind,
@@ -477,6 +392,10 @@ pub static CHECKS: &[Check] = &[
     Check {
         id: "zeros",
         stage: Stage::Cam(zeros::zeros),
+    },
+    Check {
+        id: "inlay",
+        stage: Stage::Cam(inlay::inlay),
     },
 ];
 
@@ -1041,6 +960,9 @@ pub use bounds::{shapes_outside_stock, stock_exceeds_machine};
 mod holder;
 mod loose;
 pub use holder::{holder_of, Holder};
+mod inlay;
+mod kind;
+pub use kind::Kind;
 mod separation;
 mod sequence;
 #[cfg(test)]

@@ -48,9 +48,17 @@ function Get-ShellIconPixels($path) {
 function Test-ShellIcon($what, $path, $ico) {
     $shown = @(Get-ShellIconPixels $path)
     $wanted = @(Get-ShellIconPixels (Resolve-Path -LiteralPath $ico).Path)
+    $isLink = $path -like '*.lnk'
     $sum = 0
-    for ($i = 0; $i -lt $wanted.Count; $i++) { $sum += [Math]::Abs($shown[$i] - $wanted[$i]) }
-    $difference = $sum / $wanted.Count
+    $count = 0
+    for ($i = 0; $i -lt $wanted.Count; $i++) {
+        # Windows draws its arrow over the lower left quarter of a shortcut's icon
+        $pixel = [Math]::Floor($i / 3)
+        if ($isLink -and $pixel -ge 16 * 32 -and $pixel % 32 -lt 16) { continue }
+        $sum += [Math]::Abs($shown[$i] - $wanted[$i])
+        $count++
+    }
+    $difference = $sum / $count
     Write-Host ('{0}: icon differs from {1} by {2:N1} of 255' -f $what, $ico, $difference)
     if ($difference -gt 8) { "$what does not show $ico" }
 }
@@ -83,10 +91,17 @@ try {
     Write-Host "shortcut target: $($link.TargetPath), icon: $($link.IconLocation)"
     $entry = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
         Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'PatioCNC' }
+    # Windows Installer keeps a copy of ARPPRODUCTICON and names it here
+    $entryIcon = if ($entry) { "$($entry.DisplayIcon)" -replace ',\s*-?\d+$', '' }
+    Write-Host "Installed apps: $(@($entry).Count) entry, icon: $entryIcon"
     $wrong = @(
         Test-ShellIcon 'PatioCNC.exe' (Join-Path $appDir 'PatioCNC.exe') 'assets/patiocnc.ico'
         Test-ShellIcon 'The Start menu shortcut' $shortcut 'assets/patiocnc.ico'
-        Test-ShellIcon 'Installed apps' $entry.DisplayIcon 'assets/patiocnc.ico'
+        if (-not $entryIcon -or -not (Test-Path -LiteralPath $entryIcon -PathType Leaf)) {
+            "Installed apps has no icon file: '$entryIcon'"
+        } elseif ((Get-FileHash -LiteralPath $entryIcon).Hash -ne (Get-FileHash -LiteralPath 'assets/patiocnc.ico').Hash) {
+            "Installed apps shows another icon: $entryIcon"
+        }
         Test-ShellIcon 'A .patio file' $project 'assets/patiocnc-document.ico'
     )
     if ($wrong) { throw ($wrong -join '; ') }

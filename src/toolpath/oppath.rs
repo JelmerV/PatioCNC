@@ -528,7 +528,10 @@ impl PathBuilder {
                 .chars()
                 .take(80)
                 .collect();
-            self.rapid(None, None, Some(safe_z), MoveKind::Retract);
+            // an operation that has cut nothing has nothing to lift out of, and before the first tool change no height may be used
+            if !self.items.is_empty() {
+                self.rapid(None, None, Some(safe_z), MoveKind::Retract);
+            }
             let message = if msg.is_empty() {
                 format!("Operation {} done: resume when ready", k + 1)
             } else {

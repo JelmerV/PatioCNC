@@ -409,6 +409,17 @@ note_codes! {
     /// A curve too coarse or fine for it.
     CurveAccuracy => "geometry.curve-accuracy", Geometry;
 
+    /// Outlines drawn twice in the same place: cut once.
+    DoubleOutline => "geometry.double-outline", Geometry;
+    /// An outline almost on top of another one: the shape is the thin ring between them.
+    NearDoubleOutline => "geometry.near-double-outline", Geometry;
+    /// Corners too sharp for a corner relief: they go without one.
+    CornerReliefTooSharp => "geometry.corner-relief-too-sharp", Geometry;
+    /// A V-bit or engraving bit with a tip radius: with a flat point the walls come out wider.
+    FlatPointWider => "tool.flat-point-wider", Tool;
+    /// Parts of an adaptive pocket too narrow for an opening of loops: cut in the full width of the tool.
+    AdaptiveNarrow => "geometry.adaptive-narrow", Geometry;
+
     /// A fault in the generator (an `internal:` message): report it with the project.
     Internal => "internal.fault", Internal;
 }

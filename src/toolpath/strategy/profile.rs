@@ -1,6 +1,6 @@
 //! Profile (outside, inside, on line) and shared wall-finishing job construction and emission.
 use super::super::dressup::{corner_relief, corner_slow, Role};
-use super::super::geom::S;
+use super::super::geom::{component_of, Kernel, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{
     apply_starts, assign_manual_tabs, mk_jobs_cancel, no_toolpath_reason, start_points,
@@ -12,13 +12,14 @@ use super::{
     jobs_bytes, no_toolpath_note, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned,
     Prepared, ResolvedTools, Strategy,
 };
-use crate::clip::Path;
-use crate::i18n::tr_f;
+use crate::clip::{self, BoolKind, Path};
+use crate::i18n::{tr_f, tr_nf};
 use crate::model::*;
 use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{CommonCutSettings, ProfileSettings, ResolvedOp, WallSettings};
 use crate::role::ToolRole;
 use crate::toolpath::note::{Note, NoteCode, Unit};
+use std::sync::Arc;
 
 pub(in crate::toolpath) struct Profile;
 
@@ -29,7 +30,11 @@ struct ProfileReady {
     ctx: OpCtx,
     by_pass: bool,
     jobs: Vec<Job>,
+    /// How many of `jobs`, the first ones, cut to size themselves.
+    sized: usize,
     fin: Vec<Job>,
+    /// Every contour of the walls, where `fin` leaves some out: a lead has to know the hole it is in from the part beside it.
+    whole: Vec<Path>,
     region: Vec<Path>,
     closed: Vec<Path>,
     open: Vec<Path>,
@@ -61,6 +66,135 @@ fn wall_r(geo: &ToolGeo, rr: f64, depth: f64) -> f64 {
     }
 }
 
+/// The parts of an operation that are too narrow for the depth passes to stay `leave` mm off the walls: a slot, a neck or a deep
+/// notch only the finishing pass would enter, at its full depth and in solid material. What lies in such a part is cut to size in
+/// the depth passes instead.
+struct Narrow {
+    /// The separate parts of the area the cutter's axis may go in, or, for an outside profile, what it goes round and the holes in that.
+    parts: Vec<Path>,
+    /// Of each of them, whether it is too narrow somewhere.
+    narrow: Vec<bool>,
+}
+
+impl Narrow {
+    /// `rm`: the cutter's radius at the wall.
+    fn find(ctx: &OpCtx, region: &[Path], outside: bool, rm: f64, leave: f64) -> Self {
+        let kern = Kernel::of(ctx.kern);
+        // the depth passes open what is within `near` of their path: the corners of a wall lie somewhat further off than `leave`,
+        // and there the finishing pass takes little more than the stock left for it
+        let near = leave + leave.max(ctx.dia / 5.0);
+        let (parts, shut) = if outside {
+            let sized = kern.off_raw(region, rm * S);
+            let far = kern.off_raw(region, (rm + leave) * S);
+            let shut = clip::boolean(BoolKind::Difference, &kern.off_raw(&far, -near * S), &sized);
+            // each hole by itself, with what stands in it: the way round the outside does not depend on it
+            let mut parts = kern.off_raw(&far, 0.05 * S);
+            parts.retain(|p| clip::area(p) > 0.0);
+            let mut holes = kern.off_raw(&sized, -0.05 * S);
+            holes.retain(|p| clip::area(p) < 0.0);
+            parts.append(&mut holes);
+            (parts, shut)
+        } else {
+            let axis = kern.off_raw(region, -rm * S);
+            let far = kern.off_raw(region, -(rm + leave) * S);
+            let shut = clip::boolean(BoolKind::Difference, &axis, &kern.off_raw(&far, near * S));
+            (kern.off_raw(&axis, 0.05 * S), shut)
+        };
+        let shut: Vec<[f64; 2]> = shut
+            .iter()
+            .filter(|p| clip::area(p).abs() > 0.002 * S * S)
+            .filter_map(|p| p.first())
+            .map(|q| [q[0] as f64 / S, q[1] as f64 / S])
+            .collect();
+        let mut narrow = vec![false; parts.len()];
+        for c in component_of(&parts, &shut) {
+            if let Some(n) = narrow.get_mut(c) {
+                *n = true;
+            }
+        }
+        Narrow { parts, narrow }
+    }
+    fn any(&self) -> bool {
+        self.narrow.contains(&true)
+    }
+    /// Also too narrow: a part one of `jobs` lies in, but none of `rough` (a hole hardly wider than the cutter).
+    fn shut(&mut self, jobs: &[Job], rough: &[Job]) {
+        let open: std::collections::HashSet<usize> = self.part_of(rough).into_iter().collect();
+        for c in self.part_of(jobs) {
+            if let Some(n) = self.narrow.get_mut(c).filter(|_| !open.contains(&c)) {
+                *n = true;
+            }
+        }
+    }
+    /// Whether each of `jobs` lies in a part that is too narrow.
+    fn hold(&self, jobs: &[Job]) -> Vec<bool> {
+        (self.part_of(jobs).into_iter())
+            .map(|c| self.narrow.get(c).copied().unwrap_or(false))
+            .collect()
+    }
+    /// The part each of `jobs` lies in.
+    fn part_of(&self, jobs: &[Job]) -> Vec<usize> {
+        let at: Vec<[f64; 2]> = jobs
+            .iter()
+            .map(|j| {
+                j.p.first()
+                    .map_or([f64::NAN; 2], |q| [q[0] as f64 / S, q[1] as f64 / S])
+            })
+            .collect();
+        component_of(&self.parts, &at)
+    }
+}
+
+/// The note that `n` corners are too sharp for a corner relief and go without one.
+fn sharp_corners_note(pre: &str, n: usize) -> Note {
+    Note::signed(tr_nf(
+        n as u64,
+        "{pre}{n} corner is sharper than {deg}° and gets no corner relief: it would cut far into the walls beside it.",
+        "{pre}{n} corners are sharper than {deg}° and get no corner relief: it would cut far into the walls beside them.",
+        &[("pre", &pre), ("deg", &num(corner_relief::MIN_ANGLE).as_str())],
+    ))
+    .code(NoteCode::CornerReliefTooSharp)
+    .setting(Setting::Corners)
+    .value("count", n as f64, Unit::Count)
+}
+
+/// Corner reliefs for the contours along a wall that cut it to size.
+fn relieve(jobs: &mut [Job], r: f64) {
+    relieve_for(jobs, r, 0.0, corner_relief::Finishing::default());
+}
+
+/// Corner reliefs for the contours along a wall that leave `leave` mm for the finishing pass `fin`.
+fn relieve_for(jobs: &mut [Job], r: f64, leave: f64, fin: corner_relief::Finishing) {
+    let fin = Arc::new(fin);
+    for j in jobs
+        .iter_mut()
+        .filter(|j| corner_relief::cut_side(j.role).is_some())
+    {
+        j.relief = Some(corner_relief::Relief {
+            r,
+            leave,
+            fin: fin.clone(),
+        });
+    }
+}
+
+/// The closed contours along a wall of `jobs`.
+fn walls_of(jobs: &[Job]) -> Vec<&Path> {
+    jobs.iter()
+        .filter(|j| j.closed && corner_relief::cut_side(j.role).is_some())
+        .map(|j| &j.p)
+        .collect()
+}
+
+/// The jobs that do not lie in a narrow part (`narrow`: a flag for each).
+fn wide(jobs: Vec<Job>, narrow: &[bool]) -> Vec<Job> {
+    jobs.into_iter()
+        .zip(narrow)
+        .filter(|(_, n)| !**n)
+        .map(|(j, _)| j)
+        .collect()
+}
+
 /// The distances (mm) a Profile or Pocket offsets its shapes by for its walls, for [`native_arcs::apply_walls`]: the tool's
 /// radius at each depth when the walls follow a tapered tool pass by pass (`by_pass`; no finishing stock applies then), else
 /// the wall radius and, with stock left on the walls, that plus the stock.
@@ -79,6 +213,18 @@ pub(super) fn wall_dists(
     let mut v = vec![rm];
     v.extend(wall.finish.as_ref().map(|f| rm + f.leave));
     v
+}
+
+/// The contours and rings of a Profile or Pocket ([`prepare_jobs`]).
+#[derive(Default)]
+pub(super) struct WallJobs {
+    pub(super) jobs: Vec<Job>,
+    /// How many of `jobs`, the first ones, cut to size themselves.
+    sized: usize,
+    /// The finishing pass of the walls.
+    pub(super) fin: Vec<Job>,
+    /// Every contour of the walls, where `fin` leaves some out; else empty.
+    whole: Vec<Path>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -100,7 +246,7 @@ pub(super) fn prepare_jobs(
     pre: &str,
     notes: &mut Vec<Note>,
     cancel: &Cancel,
-) -> Result<(Vec<Job>, Vec<Job>), GenError> {
+) -> Result<WallJobs, GenError> {
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
     let rm = wall_r(geo, rr, depth);
     if rm < rr - 1e-6 && kind != OpKind::Online {
@@ -115,12 +261,38 @@ pub(super) fn prepare_jobs(
             .value("width", rm * 2.0, Unit::Mm),
         );
     }
+    if ctx.corners.is_some() && kind != OpKind::Online {
+        let n = corner_relief::too_sharp(region, kind != OpKind::Outside);
+        if n > 0 {
+            notes.push(sharp_corners_note(pre, n));
+        }
+    }
     let mut jobs = mk_jobs_cancel(ctx, region, closed, open, rm, cancel)?;
     let mut fin: Vec<Job> = Vec::new();
+    let mut sized = jobs.len();
+    let mut whole = Vec::new();
     // stock to leave: the depth passes keep `wl` away from the walls, and a finishing pass cuts them to size
     if let Some(wl) = wall.finish.as_ref().map(|f| f.leave) {
-        let rough = mk_jobs_cancel(ctx, region, closed, open, rm + wl, cancel)?;
-        if rough.is_empty() {
+        let mut rough = mk_jobs_cancel(ctx, region, closed, open, rm + wl, cancel)?;
+        let mut walls = if kind == OpKind::Pocket {
+            Kernel::of(ctx.kern)
+                .off(region, -rm * S)
+                .into_iter()
+                .map(|p| Job {
+                    p,
+                    closed: true,
+                    role: Role::Finish,
+                    iv: None,
+                    relief: None,
+                })
+                .collect()
+        } else {
+            jobs.clone()
+        };
+        let mut narrow = Narrow::find(ctx, region, kind == OpKind::Outside, rm, wl);
+        cancel.check()?;
+        narrow.shut(&jobs, &rough);
+        if rough.is_empty() || narrow.any() {
             notes.push(
                 Note::signed(tr_f(
                     "{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.",
@@ -130,23 +302,27 @@ pub(super) fn prepare_jobs(
                 .setting(Setting::WallLeave)
                 .value("leave", wl, Unit::Mm),
             );
-        } else {
-            fin = if kind == OpKind::Pocket {
-                super::super::geom::Kernel::of(ctx.kern)
-                    .off(region, -rm * S)
-                    .into_iter()
-                    .map(|p| Job {
-                        p,
-                        closed: true,
-                        role: Role::Finish,
-                        iv: None,
-                        relief_r: 0.0,
-                    })
-                    .collect()
-            } else {
-                std::mem::take(&mut jobs)
-            };
-            jobs = rough;
+        }
+        if narrow.any() {
+            let (s, r, w) = (narrow.hold(&jobs), narrow.hold(&rough), narrow.hold(&walls));
+            rough = wide(rough, &r);
+            whole = walls.iter().map(|j| j.p.clone()).collect();
+            walls = wide(walls, &w);
+            if !rough.is_empty() {
+                let mut flags = s.into_iter();
+                jobs.retain(|_| flags.next().unwrap_or(false));
+            }
+        } else if !rough.is_empty() {
+            jobs.clear();
+        }
+        // `jobs` are now the contours the depth passes cut to size, `rough` those that leave the stock for `walls`
+        if ctx.corners.is_some() {
+            relieve(&mut jobs, rm);
+        }
+        if !rough.is_empty() {
+            fin = walls;
+            sized = jobs.len();
+            jobs.append(&mut rough);
             notes.push(
                 Note::signed(tr_f("{pre}the walls are cut {v} {un} oversize in the depth passes, then to size in a finishing pass.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]))
                     .code(NoteCode::WallFinishPass)
@@ -165,14 +341,24 @@ pub(super) fn prepare_jobs(
         }
     }
     if ctx.corners.is_some() {
-        let wall_jobs = if !fin.is_empty() { &mut fin } else { &mut jobs };
-        for j in wall_jobs.iter_mut() {
-            if corner_relief::cut_side(j.role).is_some() {
-                j.relief_r = rm;
-            }
+        if fin.is_empty() {
+            relieve(&mut jobs, rm);
+        } else {
+            // the depth passes open the reliefs too, less the stock they leave: the finishing pass would cut them at full depth
+            let leave = wall.finish.as_ref().map_or(0.0, |f| f.leave);
+            let (narrow, rough) = jobs.split_at(sized);
+            let finishing =
+                corner_relief::Finishing::new(&walls_of(&fin), &walls_of(rough), &walls_of(narrow));
+            relieve_for(&mut jobs[sized..], rm, leave, finishing);
+            relieve(&mut fin, rm);
         }
     }
-    Ok((jobs, fin))
+    Ok(WallJobs {
+        jobs,
+        sized,
+        fin,
+        whole,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -192,11 +378,7 @@ pub(super) fn emit_by_pass(
         // each pass offsets the shapes again for the tool's width at its depth
         let mut jb = mk_jobs_cancel(ctx, region, closed, open, r, cancel)?;
         if ctx.corners.is_some() {
-            for j in &mut jb {
-                if corner_relief::cut_side(j.role).is_some() {
-                    j.relief_r = r;
-                }
-            }
+            relieve(&mut jb, r);
         }
         stages.push(Stage::new(jb, std::slice::from_ref(z), region, r));
     }
@@ -224,10 +406,15 @@ impl Strategy for Profile {
         }
 
         let mut by_pass = false;
-        let (mut jobs, mut fin) = if setup.geo.cone && kind != OpKind::Online {
+        let WallJobs {
+            mut jobs,
+            sized,
+            mut fin,
+            whole,
+        } = if setup.geo.cone && kind != OpKind::Online {
             by_pass = true;
             notes.push(super::cone_walls_note(k, &pre, &setup.geo, &setup.tool));
-            (Vec::new(), Vec::new())
+            WallJobs::default()
         } else {
             prepare_jobs(
                 &ps.wall,
@@ -253,8 +440,8 @@ impl Strategy for Profile {
         // start points the user placed on the shapes: each profile ring begins at the one nearest to it
         let starts = start_points(&input.shapes);
         let reach = setup.rr * 1.5 + ps.start_slack + 2.0;
-        apply_starts(&mut jobs, &starts, reach, setup.ctx.rev);
-        apply_starts(&mut fin, &starts, reach, setup.ctx.rev);
+        apply_starts(&mut jobs, &starts, reach);
+        apply_starts(&mut fin, &starts, reach);
 
         if !by_pass && jobs.is_empty() {
             let bytes = paths_bytes(&setup.region) + paths_bytes(&setup.closed);
@@ -287,13 +474,16 @@ impl Strategy for Profile {
         }
         if setup.tabs_on {
             if let Some(pts) = &input.manual_tabs {
-                assign_manual_tabs(&setup.ctx, &mut jobs, pts, &mut notes, &pre);
-                assign_manual_tabs(&setup.ctx, &mut fin, pts, &mut Vec::new(), &pre);
+                let leave = ps.wall.finish.as_ref().map_or(0.0, |f| f.leave);
+                let off = |i: usize| if i < sized { 0.0 } else { leave };
+                assign_manual_tabs(&setup.ctx, &mut jobs, off, pts, &mut notes, &pre);
+                assign_manual_tabs(&setup.ctx, &mut fin, |_| 0.0, pts, &mut Vec::new(), &pre);
             }
         }
 
         let bytes = jobs_bytes(&jobs)
             + jobs_bytes(&fin)
+            + paths_bytes(&whole)
             + paths_bytes(&setup.region)
             + paths_bytes(&setup.closed)
             + paths_bytes(&setup.open);
@@ -314,7 +504,9 @@ impl Strategy for Profile {
                 ctx: setup.ctx,
                 by_pass,
                 jobs,
+                sized,
                 fin,
+                whole,
                 region: setup.region,
                 closed: setup.closed,
                 open: setup.open,
@@ -385,7 +577,14 @@ impl Strategy for Profile {
         } else {
             let mut jobs = ready.jobs.clone();
             let mut fin = ready.fin.clone();
-            tabs_on_size(&mut b, &ready.ctx, &mut jobs, &mut fin);
+            tabs_on_size(
+                &mut b,
+                &ready.ctx,
+                &ready.region,
+                &mut jobs,
+                ready.sized,
+                &mut fin,
+            );
             let finish = ps.wall.finish.as_ref();
             run_with_finish(
                 &mut b,
@@ -395,6 +594,7 @@ impl Strategy for Profile {
                 &ready.region,
                 Finish {
                     jobs: fin,
+                    whole: &ready.whole,
                     leave: finish.map_or(0.0, |f| f.leave),
                     depths: &ready.fz,
                     own: finish.is_some_and(|f| f.step.is_some()),

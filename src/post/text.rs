@@ -91,18 +91,29 @@ pub fn comment_text(s: &str) -> String {
 }
 
 /// The `plain` filter: a message for a controller that reads everything after `M0` (Marlin). Plain ASCII without control characters,
-/// no `;`, `(` or `)`, a space between a letter and a number that follows it (a reader would take "Z0" for a move), trimmed.
+/// no `;`, `(` or `)`, a space between a letter and a number that follows it (a reader would take "Z0" for a move), trimmed. A P or
+/// an S before a number gets a `#` as well ("STEP #2"): Marlin skips the space and takes `P2` or `S2` after `M0` as the time to wait,
+/// and then goes on by itself.
 pub fn plain_text(s: &str) -> String {
     let mut t = String::with_capacity(s.len() + 4);
     let mut prev_alpha = false;
+    // the last character that is no space
+    let mut before = ' ';
     for c in s
         .chars()
         .filter(|c| c.is_ascii() && !c.is_ascii_control() && !matches!(c, ';' | '(' | ')'))
     {
-        if prev_alpha && (c.is_ascii_digit() || c == '.' || c == '-') {
+        let number = c.is_ascii_digit() || matches!(c, '.' | '-');
+        if prev_alpha && number {
             t.push(' ');
         }
+        if (number || c == '+') && matches!(before, 'P' | 'p' | 'S' | 's') {
+            t.push('#');
+        }
         prev_alpha = c.is_ascii_alphabetic();
+        if c != ' ' {
+            before = c;
+        }
         t.push(c);
     }
     t.trim().to_string()

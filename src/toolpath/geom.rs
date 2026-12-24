@@ -126,13 +126,15 @@ pub(super) fn group_by_component(comp: &[usize]) -> Vec<Vec<usize>> {
     groups.into_iter().map(|g| g.1).collect()
 }
 
+/// The points (mm) a path is cut along, a closed one back to its first point. `rev`: a closed path the other way round, from the same
+/// first point (where the wall starts, or the start point someone placed).
 pub(super) fn path_f(p: &Path, rev: bool, closed: bool) -> Vec<[f64; 2]> {
     let mut v: Vec<[f64; 2]> = p
         .iter()
         .map(|q| [q[0] as f64 / S, q[1] as f64 / S])
         .collect();
     if rev && closed {
-        v.reverse();
+        v[1..].reverse();
     }
     if closed {
         let a = v[0];

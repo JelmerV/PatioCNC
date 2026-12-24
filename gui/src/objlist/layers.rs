@@ -195,8 +195,14 @@ impl List<'_> {
                 .horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
                     let colour = icon_col(ui, why.is_some(), false);
-                    let size = crate::theme::icon::INLINE;
-                    paint_icon(ui.painter(), icon, rect.center(), colour, size);
+
+                    paint_icon(
+                        ui.painter(),
+                        icon,
+                        rect.center(),
+                        colour,
+                        crate::theme::icon::INLINE,
+                    );
                     ui.add_enabled(why.is_none(), button)
                         .on_disabled_hover_text(why.map_or("", tr))
                 })

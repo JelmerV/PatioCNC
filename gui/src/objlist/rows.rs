@@ -173,13 +173,13 @@ impl List<'_> {
             let dimmed = row.hidden || row.layer_hidden || line.hidden || row.skipped;
             let (icon, _) = ui.allocate_exact_size(Vec2::new(16.0, ROW_H), Sense::hover());
             let colour = icon_col(ui, dimmed, selected);
-            let size = crate::theme::icon::INLINE;
+
             paint_icon(
                 ui.painter(),
                 row_kind_icon(row.row_kind),
                 icon.center(),
                 colour,
-                size,
+                crate::theme::icon::INLINE,
             );
             for id in row.layer.ids().iter().take(3) {
                 let layer = self.index.layers.iter().find(|l| l.layer.id == *id);

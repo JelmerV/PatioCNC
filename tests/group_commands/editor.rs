@@ -249,13 +249,30 @@ fn regroup(rng: &mut Rng, doc: &mut Document) -> bool {
     r.is_ok()
 }
 
-fn level(rng: &mut Rng, doc: &mut Document, deep: usize, changed: &mut usize) {
+/// A copy that had to become a group of its own for the order is named in the note, and is not linked. True when there is one.
+fn told_of_own_group(doc: &mut Document) -> bool {
+    let note = doc.take_follow_note().unwrap_or_default();
+    let d = doc.data();
+    let counts = patiocnc_core::nesting::placed_counts(d, |_| true);
+    let told = note.lines().find(|l| l.contains("no longer linked"));
+    let Some((names, _)) = told.and_then(|l| l.split_once(": this copy")) else {
+        return false;
+    };
+    for name in names.split(", ") {
+        let own = |p: &PartDef| p.name == name && counts.get(&p.id) == Some(&1);
+        assert!(d.parts.iter().any(own), "{note}");
+    }
+    true
+}
+
+fn level(rng: &mut Rng, doc: &mut Document, deep: usize, changed: &mut usize, own: &mut usize) {
     let tops: Vec<ObjectId> = doc.data().instances.iter().map(|i| i.id).collect();
     if deep > 0 && !tops.is_empty() {
         let at = tops[rng.below(tops.len())];
         let mut session = open(doc, at);
-        level(rng, &mut session, deep - 1, changed);
+        level(rng, &mut session, deep - 1, changed, own);
         close(doc, at, &session);
+        *own += usize::from(told_of_own_group(doc));
     }
     for _ in 0..2 {
         *changed += usize::from(regroup(rng, doc));
@@ -265,7 +282,7 @@ fn level(rng: &mut Rng, doc: &mut Document, deep: usize, changed: &mut usize) {
 /// Only the groups change, at every depth of the editor, so the program does not.
 #[test]
 fn what_only_regroups_in_the_editor_keeps_the_program() {
-    let mut changed = 0;
+    let (mut changed, mut own) = (0, 0);
     for seed in (0..60).chain([175, 425]) {
         let mut rng = Rng(seed + 1);
         let kinds: Vec<OpKind> = shape_kinds()
@@ -282,7 +299,7 @@ fn what_only_regroups_in_the_editor_keeps_the_program() {
         }
         for turn in 0..4 {
             let before = doc.data().clone();
-            level(&mut rng, &mut doc, 3, &mut changed);
+            level(&mut rng, &mut doc, 3, &mut changed, &mut own);
             assert!(
                 sequence(&before) == sequence(doc.data()),
                 "seed {seed} turn {turn}: the order"
@@ -294,5 +311,5 @@ fn what_only_regroups_in_the_editor_keeps_the_program() {
             load_project(&save_project(doc.file()).unwrap()).unwrap();
         }
     }
-    assert!(changed > 200, "{changed}");
+    assert!(changed > 200 && own > 0, "{changed} {own}");
 }

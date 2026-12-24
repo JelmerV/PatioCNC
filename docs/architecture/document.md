@@ -38,11 +38,15 @@
 - **Groups inside groups** (`nesting`): `Defs::levels` is the one walk through an instance and the groups nested in it, with the
   placements composed; cutting, display, picking, boxes and Break into shapes use it. `nesting::check` bounds depth and size and
   refuses circles; the loader, every typed edit and generation ask it. A project without nested groups has no such limit.
-- **The Part editor** works on a project of its own (`parts::edit_session`). *Done* (`commands::parts::commit_session`) writes back
+- **The group editor** works on a project of its own (`parts::edit_session`), one for each open level. `ProjectData.opened`, which is never
+  saved, says where the group was opened and which definitions have copies outside it: those count as linked (`nesting::elsewhere`).
+  *Done* (`commands::parts::commit_session`) writes back
   everything the session changed, as one step: the Part, the groups made in it (they become groups inside the Part), and the rest of
   the project, field by field (`parts::session::carry_over` names every field, so a new one does not compile until it is decided on).
   A Part cannot hold a live array: its copies become shapes and groups, with a note. What the project refuses changes nothing and
   leaves the editor open with the edits, and says why; what was to follow (Save, an export, leaving Design) does not happen.
+  `cut_order::keep_edited` keeps the cutting order. When `cut_order` cannot name it for a new linked copy, that copy becomes a
+  group of its own, with a note.
 - **Make Part on originals of a live array** (`parts::make_part`): the instance is an original in their place when what is cut stays
   exactly the same; else, or when the selection is not all of one array, the array is flattened first and its copies stay as loose
   shapes, with a note (`parts::live` decides, for Break into shapes too).
@@ -60,7 +64,7 @@
 - **Groups of PutiaCNC projects** become groups on opening, by the same code as the command ([L-PROJ-05](../legacy.md)). The model has no
   other kind of user group.
 - **The mark `PartDef::whole`** is set on groups made with the Group command and on PutiaCNC groups, and stays through every group
-  command, the Part editor and copies. Make Part and imports do not set it. Only `pick::whole_group` reads it: a click on a shape of
+  command, the group editor and copies. Make Part and imports do not set it. Only `pick::whole_group` reads it: a click on a shape of
   a marked group is meant for the whole group in Operations too. It is not written when it is not set.
 - **A layer** is selected with `objects::select_layer`: loose shapes and the shapes of groups at any depth, each by its own id. An id
   of a group's shape stands for that shape in every copy, so an operation or another layer given to it reaches all of them.
@@ -85,9 +89,9 @@
   writes its definition, and the Part can be cut in one place only. A linked pocket whose plug is cut has
   exactly one plug, which fits it: `check_cutting` refuses anything else, on the drawing too (a project with one opens and keeps its data, but
   gives the reason instead of a program until corrected). Loose outlines are what
-  the feature makes, point for point. The Part editor shows a Part on the stock but
-  stores feature settings in the Part's own coordinates; a result that comes out elsewhere there (a pattern in a turned Part can) is
-  named in the follow note. Break into shapes (`parts::breaking`) keeps the outlines that are cut:
+  the feature makes, point for point. The group editor shows a group on the stock but
+  stores feature settings in the group's own coordinates; a tile fill is made in those there too (`linked::scope::in_opened`), so the
+  editor shows what the group makes. Break into shapes (`parts::breaking`) keeps the outlines that are cut:
   a feature the drawing does not make just so loses its link and is named in the follow note. An inlay stays linked at any angle:
   when its Part is turned or mirrored, the plug beside the pocket gets the optional `turn_deg`, the directions its settings count in
   (`linked::placed`), and its outlines keep the rounding they had there. The key is written only for such a plug and does not raise

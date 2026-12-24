@@ -116,14 +116,14 @@ The maintainer decided these on 2026-12-24; they are not open questions.
 | Room that leaves less than 0.2 mm of plug in the pocket | Refused. |
 | Depth beyond the bit's cutting edge | The depth is limited, with a note (as before). |
 | Blank thinner than the plug is tall, or than the inlay is deep | Warning that the V-bit cuts into the table, with the height; the spoilboard check reports the cut below the blank. |
+| Plug beside its pocket | The Inlay button puts the mirrored plug 10 mm from the pocket, and its cutting reaches 1 mm·t plus the end mill's diameter beyond its drawing (3.8 mm with a 1/8 inch end mill and a 60° bit). Where a wide end mill or V-bit takes wood from the pocket, *Plug too close to its pocket* says so (`src/checks/inlay.rs`). |
+| Two halves that do not match | *Plug does not fit its pocket*, when no pocket of the job has the plug's V-bit angle and tip, or none is deep enough for it. A pocket that is deeper than the plug asks for only has more room. |
 | A shape the creases or rings cannot be worked out for | Refused with a message, never cut wrong. |
 
 ### What it does not say
 
 Found by the independent review, and left as they are:
 
-- **The plug beside its pocket.** The Inlay button puts the mirrored plug 10 mm from the pocket. The plug's cutting reaches 1 mm·t plus the end mill's diameter beyond its drawing, so an end mill of 9 mm or more, or a very wide V-bit at a great depth, cuts into the pocket's wood, and nothing says so. With a 1/8 inch end mill and a 60° bit the reach is 3.8 mm. The placement belongs to `src/shapes/linked`; the check belongs with it.
-- **Two halves that no longer match.** Pocket and plug are two operations. Change the depth or the V-bit of one only and the pair does not fit (depth 2 against 3: a gap of 0.65 mm), without a note.
 - **A point sharper than about 10°** keeps a gap of up to 0.03 mm over its last tenth of a millimetre with a sharp bit: the crease starts 0.001 mm under the surface, the least a program can say, and the point's sharpness multiplies it.
 - **A flat point**, as above, and the cutting length of the tools.
 

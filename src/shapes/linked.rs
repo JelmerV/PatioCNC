@@ -126,7 +126,7 @@ impl Feature {
                     }
                 }
                 // Mirror the same region, including its holes. The existing Plug strategy
-                // applies Gap once at the plug base, its reference contour at full cutting depth.
+                // cuts it to that outline where the plug meets the pocket's surface.
                 let paths: Vec<_> = outlines
                     .iter()
                     .map(|l| {

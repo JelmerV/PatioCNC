@@ -46,8 +46,10 @@ hole. The pocket and the plug are now cut to the same sloped wall everywhere, an
 - **Pass depth:** the V-bit goes down in passes of its own pass depth, and no faster down than its plunge rate.
 - **Rounded tips:** a V-bit with a tip radius no longer cuts the pocket wider than drawn. Where its round point cannot close a sharp
   corner or a narrow part, a warning gives the place, how far the plug stays up, the gap and the tip radius that would close it.
+- **Two new warnings:** *Plug too close to its pocket*, when a wide end mill or V-bit would cut into the pocket beside the plug, and *Plug
+  does not fit its pocket*, when the two have another V-bit or the plug is set deeper.
 - **Projects with an inlay cut differently now.** A glue gap saved in a project is read as room under the plug; under 0.2 mm it gets a
-  warning.
+  warning. Cut both halves again: a new plug does not fit a pocket cut with 0.9.1.
 
 ## 0.9.1
 

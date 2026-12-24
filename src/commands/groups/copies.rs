@@ -18,7 +18,7 @@ use crate::why::groups as reasons;
 use std::collections::{BTreeMap, HashSet};
 
 /// Duplicate: copies of the selected shapes and groups, `by` (mm on the stock) away, that nothing links to them. What a group holds
-/// more than once stays linked within the copy. A copy of a group of an older version is a real group.
+/// more than once stays linked within the copy. A copy of something locked is locked too. A copy of a group of an older version is a real group.
 pub fn duplicate_independent(doc: &mut Document, sel: &Selection, by: [f64; 2]) -> Answer {
     step(doc, tr("Duplicate"), |d, memo| {
         ask(reasons::duplicate_independent(d, sel))?;
@@ -85,9 +85,7 @@ fn copied(
             marked.entry(mark).or_default().insert(l.id);
         }
     }
-    for i in &mut load.instances {
-        (i.arr, i.lock) = (None, false);
-    }
+    load.instances.iter_mut().for_each(|i| i.arr = None);
     let [x, y] = step_in(before, scope, by);
     let moved = PartInstance {
         x,

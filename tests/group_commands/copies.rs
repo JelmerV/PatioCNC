@@ -60,6 +60,29 @@ fn a_copy_of_its_own_changes_nothing_else() {
     refused(&mut doc, |d| groups::unlink(d, &[b].into()));
 }
 
+/// A copy is locked as what it is a copy of, a group as much as a shape.
+#[test]
+fn a_copy_of_something_locked_is_locked() {
+    let mut doc = document(grid(OpKind::Online));
+    let a = one(&done(groups::group(&mut doc, &ids(&[1, 2]))));
+    let lock = |d: &mut ProjectData| (d.instances[0].lock, d.loops[0].lock) = (true, true);
+    scripted::run(&mut doc, None, lock).unwrap();
+    let shape = doc.data().loops[0].id;
+    let copies = done(groups::duplicate_independent(
+        &mut doc,
+        &[a, shape].into(),
+        [0.0, 22.0],
+    ));
+    let linked = done(groups::duplicate_linked(&mut doc, &[a].into(), [0.0, 44.0]));
+    let d = doc.data();
+    let locked = |id: &ObjectId| {
+        d.instances.iter().any(|i| i.id == *id && i.lock)
+            || d.loops.iter().any(|l| l.id == *id && l.lock)
+    };
+    assert_eq!((copies.selection.len(), linked.selection.len()), (2, 1));
+    assert!(copies.selection.iter().chain(&linked.selection).all(locked));
+}
+
 /// Two that are selected together each become their own; what they hold twice stays linked in each.
 #[test]
 fn unlink_keeps_the_links_inside() {

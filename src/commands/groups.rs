@@ -10,6 +10,8 @@
 mod copies;
 mod resize;
 mod structure;
+#[cfg(test)]
+mod tests;
 
 pub use copies::{array, duplicate_independent, duplicate_linked, unlink};
 pub use resize::{fit_to_stock, resize_drag, resize_unlinked};

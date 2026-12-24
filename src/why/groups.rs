@@ -450,6 +450,11 @@ pub fn array(d: &ProjectData, sel: &Selection) -> Reason {
     if any_locked(d, None, sel) {
         return Some(LOCKED);
     }
+    let mut shapes = chosen(d, None, sel).map(|l| l.arr);
+    let mut placed = d.instances.iter().filter(|i| sel.contains(&i.id));
+    if shapes.any(|a| a.is_some()) || placed.any(|i| i.arr.is_some()) {
+        return Some(n_("A live array already repeats something of the selection. Change that array instead, or flatten or remove it first."));
+    }
     let inlay = |k| matches!(k, OpKind::Inlay | OpKind::Plug);
     (holds_inlay(d, None, sel) || cuts(d, None, sel, inlay)).then_some(n_(
         "An inlay has one plug for one pocket, so an array cannot repeat it. Delete the inlay first, or copy the shapes and make an inlay in each copy.",

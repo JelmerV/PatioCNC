@@ -490,8 +490,8 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
         let sel_n = app.sel_info().obj_count;
         let mut text = patiocnc_core::i18n::tr_nf(
             n as u64,
-            "{n} shape, {sel} selected",
-            "{n} shapes, {sel} selected",
+            "{n} object, {sel} selected",
+            "{n} objects, {sel} selected",
             &[("sel", &sel_n)],
         );
         // a Part's feature is picked on every instance at once: the bar says on how many

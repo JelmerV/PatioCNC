@@ -220,7 +220,12 @@ impl App {
         } else if let Some(label) = parts::feature_label(data, &sel) {
             ui.heading(label);
         } else {
-            ui.heading(tr_f("{n} shapes", &[("n", &info.obj_count)]));
+            let n = [("n", &info.obj_count as &dyn std::fmt::Display)];
+            ui.heading(match info.group_count {
+                0 => tr_f("{n} shapes", &n),
+                g if g == info.obj_count => tr_f("{n} groups", &n),
+                _ => tr_f("{n} objects", &n),
+            });
         }
         let has_instance = data.instances.iter().any(|i| sel.contains(&i.id));
         let mut edit = BarEdit::default();

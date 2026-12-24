@@ -890,6 +890,10 @@ pub fn drawing(d: &ProjectData) -> Vec<Finding> {
             findings.extend(run(d));
         }
     }
+    if d.opened.is_some() {
+        // in an opened group the other operations cut the rest of the drawing
+        findings.retain(|f| !matches!(f.kind, Kind::EmptyOperation));
+    }
     findings
 }
 

@@ -325,13 +325,9 @@ impl App {
                         caption(ui, &title, (ui.available_width() * 0.45).min(250.));
                         self.part_done(ui);
                     } else {
-                        let n = self.sel_info().obj_count;
-                        let title = if self.canvas.mode == Mode::Select && n > 0 {
-                            patiocnc_core::i18n::tr_n(
-                                n as u64,
-                                "{n} shape selected.",
-                                "{n} shapes selected.",
-                            )
+                        let info = self.sel_info();
+                        let title = if self.canvas.mode == Mode::Select && info.obj_count > 0 {
+                            info.counted()
                         } else {
                             tr(action(tools::of(self.canvas.mode).action).label).to_owned()
                         };

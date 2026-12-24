@@ -145,19 +145,49 @@ impl List<'_> {
                     self.hide_layer(id, !layer.hidden);
                 }
                 self.pen(ui, row, hovered);
-                let plus = crate::widgets::menu_button(
-                    ui,
-                    egui::RichText::new(tr("+ Op")).small(),
-                    |ui| self.add_operation(ui, id),
-                );
-                plus.response.on_hover_text(tr(
-                    "Add an operation that cuts every shape on this layer, also the ones drawn on it later",
-                ));
+                ui.scope(|ui| {
+                    ui.spacing_mut().interact_size.y = ROW_H - 5.0;
+                    ui.spacing_mut().button_padding = Vec2::new(4.0, 1.0);
+                    let text = egui::RichText::new(tr("+ Op")).small();
+                    let plus = crate::widgets::menu_button(ui, text, |ui| {
+                        self.add_operation(ui, id);
+                    });
+                    plus.response.on_hover_text(tr(
+                        "Add an operation that cuts every shape on this layer, also the ones drawn on it later",
+                    ));
+                });
                 ui.label(egui::RichText::new(row.count.to_string()).weak().small())
                     .on_hover_text(tr("How many shapes, texts and features are on this layer, in groups too"));
+                if let Some(cut_by) = &cut_by {
+                    self.cut_badges(ui, row, cut_by);
+                }
                 self.layer_name(ui, row, cut_by.as_deref());
             });
         });
+    }
+
+    /// The numbers of the operations that cut the layer, in their colours as on the drawing; as many as fit.
+    fn cut_badges(&self, ui: &mut Ui, row: &LayerRow, cut_by: &str) {
+        const MOST: usize = 3;
+        let numbers = (self.d.ops.iter().enumerate()).filter(|(_, o)| row.ops.contains(&o.id));
+        let shown: Vec<usize> = numbers.map(|(k, _)| k).take(MOST).collect();
+        let size = Vec2::new(17.0, ROW_H);
+        if row.ops.len() > MOST {
+            ui.label(egui::RichText::new("…").weak().small());
+        }
+        for k in shown.into_iter().rev() {
+            let (rect, r) = ui.allocate_exact_size(size, Sense::hover());
+            let colour = crate::theme::op_color(k, ui.visuals().dark_mode);
+            ui.painter().circle_filled(rect.center(), 7.0, colour);
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                k + 1,
+                egui::FontId::proportional(10.0),
+                crate::theme::best_ink(colour),
+            );
+            r.on_hover_text(cut_by);
+        }
     }
 
     /// The pen: filled for the layer new shapes go on, faint on the others while the pointer is over the row.
@@ -236,13 +266,7 @@ impl List<'_> {
             true => ui.visuals().weak_text_color(),
             false => ui.visuals().strong_text_color(),
         };
-        let weak = ui.visuals().weak_text_color();
-        text_line(
-            ui,
-            r.rect,
-            (&layer.name, colour, false),
-            (cut_by.unwrap_or(""), weak),
-        );
+        text_line(ui, r.rect, (&layer.name, colour, false), ("", colour));
         if r.double_clicked() {
             self.rename = Some(RenameTarget::Layer(id, layer.name.clone()));
         } else if r.clicked() {

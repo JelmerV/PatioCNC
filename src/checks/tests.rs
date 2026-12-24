@@ -791,3 +791,34 @@ fn z_travel_counts_an_air_cuts_lift() {
     let lift = d.job.safe + crate::opsettings::air_lift(3.0);
     assert!(z.msg.contains(&format!("{lift:.1}")), "{}", z.msg);
 }
+
+/// In an opened group the operations of the rest of the drawing have no shapes, which is nothing to warn about.
+#[test]
+fn an_opened_group_does_not_report_the_operations_of_the_rest() {
+    let mut d = crate::shapes::blank_project().data;
+    d.ops.clear();
+    d.loops = (0..2)
+        .map(|k| {
+            let x = 40.0 * f64::from(k);
+            crate::shapes::new_rect([x, 0.0], [x + 20.0, 20.0], 0.0, None)
+        })
+        .collect();
+    crate::ids::normalize(&mut d);
+    for k in 0..2 {
+        let one = [d.loops[k].id].into();
+        crate::shapes::add_operation(&mut d, &one, OpKind::Pocket);
+    }
+    let sel = [d.loops[0].id].into();
+    let at = crate::parts::make_part(&mut d, &sel, "G").unwrap();
+    let empty = |d: &ProjectData| {
+        drawing(d)
+            .iter()
+            .filter(|f| matches!(f.kind, Kind::EmptyOperation))
+            .count()
+    };
+    assert_eq!(empty(&d), 0);
+    let mut opened = crate::parts::edit_session(&d, at).unwrap();
+    assert_eq!(empty(&opened), 0);
+    opened.opened = None;
+    assert_eq!(empty(&opened), 1);
+}

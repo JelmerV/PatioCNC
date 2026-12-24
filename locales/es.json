@@ -3218,7 +3218,7 @@
   "{path} was not imported: another project is open now.": "{path} no se ha importado: ahora hay otro proyecto abierto.",
   "{path} was not saved: another project is open now.": "{path} no se ha guardado: ahora hay otro proyecto abierto.",
   "{plug} and {pocket} are cut with V-bits of another angle or tip: their walls will not meet. Give both the same V-bit.": "{plug} y {pocket} se cortan con fresas en V de distinto ángulo o punta: sus paredes no ajustarán. Usa la misma fresa en V en las dos.",
-  "{plug} cuts into {pocket}: they are too close together for its tools. Choose a thinner end mill, move the plug away, or cut it from a separate piece.": "{plug} corta dentro de {pocket}: están demasiado cerca para sus herramientas. Elige una fresa más fina, aleja el tapón o córtalo de una pieza aparte.",
+  "{plug} cuts away the wood beside {pocket}: they are too close together for its tools. Choose a thinner end mill, move the plug away, or cut it from a separate piece.": "{plug} se lleva la madera junto a {pocket}: están demasiado cerca para sus herramientas. Elige una fresa más fina, aleja el tapón o córtalo de una pieza aparte.",
   "{plug} is set deeper than {pocket}: the plug will stand on the pocket's floor before its walls meet, with a gap all round. Give both the same depth.": "{plug} tiene más profundidad que {pocket}: el tapón tocará el fondo de la cajera antes de que ajusten las paredes, con una holgura alrededor. Da a las dos la misma profundidad.",
   "{post} (choose a post)": "{post} (elige un posprocesador)",
   "{pre}\"Clear with\" needs a flat end mill with its values set: the V-bit clears the floor.": "{pre}\"Vaciar con\" necesita una fresa plana con sus valores definidos: la fresa en V vacía el fondo.",

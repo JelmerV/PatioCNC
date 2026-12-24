@@ -7,8 +7,8 @@ use crate::role::ToolRole;
 use crate::shapes::S;
 use crate::toolpath::{Output, ToolGeo, FLOOR_RIDGE};
 
-/// How far (mm) the plug's cut may come over the pocket's line before it is said.
-const TOUCH: f64 = 0.05;
+/// The wood (mm) that has to stay between the pocket and the plug's cut: a thinner wall breaks off, and the pocket's edge with it.
+const WALL: f64 = 0.5;
 /// The moves are looked at every so many mm.
 const STEP: f64 = 0.5;
 
@@ -33,7 +33,7 @@ pub(super) fn inlay(d: &ProjectData, out: &Output) -> Vec<Finding> {
     found
 }
 
-/// The first move of plug `k` that takes wood from the finished pocket `p`.
+/// The first move of plug `k` that takes the wood beside the finished pocket `p`, or from inside it.
 fn reach(d: &ProjectData, out: &Output, k: usize, p: usize) -> Option<Finding> {
     let region = region_of(d, p);
     let mut found: Option<Finding> = None;
@@ -53,7 +53,7 @@ fn reach(d: &ProjectData, out: &Output, k: usize, p: usize) -> Option<Finding> {
             continue;
         }
         // every line the tool follows, it follows at its deepest too
-        let r = geo.r_at(-deepest) - TOUCH;
+        let r = geo.r_at(-deepest) + WALL;
         let near = Zone::new(crate::clip::offset(&region, r * S, 0.01 * S));
         for (i, m) in out.moves.iter().enumerate().filter(|(_, m)| mine(m)) {
             if m.from[2].min(m.to[2]) > deepest + 0.01 {
@@ -72,7 +72,7 @@ fn reach(d: &ProjectData, out: &Output, k: usize, p: usize) -> Option<Finding> {
                 count: 0,
                 clamps: vec![],
                 msg: tr_f(
-                    "{plug} cuts into {pocket}: they are too close together for its tools. Choose a thinner end mill, move the plug away, or cut it from a separate piece.",
+                    "{plug} cuts away the wood beside {pocket}: they are too close together for its tools. Choose a thinner end mill, move the plug away, or cut it from a separate piece.",
                     &[("plug", &op_name(d, k)), ("pocket", &op_name(d, p))],
                 ),
             }).count += 1;
@@ -161,13 +161,18 @@ mod tests {
             .collect()
     }
 
-    /// The plug is 10 mm from the pocket: a 6 mm end mill goes round it there, a 12 mm one cuts the pocket's edge away.
+    /// The plug is 10 mm from the pocket, and a 60 degree V-bit's seat runs 0.58 mm beyond it: an 8 mm end mill leaves a wall of 1.4 mm, a
+    /// 9 mm one 0.42 mm, and a 12 mm one cuts the pocket's edge away.
     #[test]
     fn a_plug_that_is_cut_through_its_pocket_is_said() {
         let mut d = job();
         assert_eq!(found(&d), []);
         let mill = d.ops[1].p.tool2.clone().unwrap();
-        for (dia, want) in [(6.0, vec![]), (12.0, vec![(Kind::PlugReach, Some(1))])] {
+        for (dia, want) in [
+            (8.0, vec![]),
+            (9.0, vec![(Kind::PlugReach, Some(1))]),
+            (12.0, vec![(Kind::PlugReach, Some(1))]),
+        ] {
             d.tools.iter_mut().find(|t| t.id == mill).unwrap().dia = dia;
             assert_eq!(found(&d), want, "{dia} mm");
         }

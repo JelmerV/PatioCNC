@@ -69,10 +69,11 @@ fn apply(doc: &mut Document, (t, v): &(&'static dyn ShapeTool, Values)) -> Vec<S
     let (shown, sel) = plan.preview(doc.data());
     let steps = doc.history().undo_len();
     commands::tools::commit(doc, &plan).unwrap();
-    assert_eq!(
-        sequence(&shown),
-        sequence(doc.data()),
-        "the preview shows the result"
+    let (a, b) = (sequence(&shown), sequence(doc.data()));
+    let other = a.iter().zip(&b).find(|(a, b)| a != b);
+    assert!(
+        a.len() == b.len() && other.is_none(),
+        "the preview shows the result: {other:#?}"
     );
     assert_eq!(*doc.selection(), sel);
     assert!(doc.history().undo_len() <= steps + 1, "one step");
@@ -168,17 +169,22 @@ fn a_shape_changed_in_a_group_stays_there_and_the_others_keep_every_bit() {
 #[test]
 fn features_texts_and_sets_keep_every_bit() {
     let mut tried = 0;
-    for (name, d) in features() {
+    // on a layer that an inlay cuts, an offset is one more pocket: the plug follows, as it does on loose shapes
+    let all = features()
+        .into_iter()
+        .filter(|(name, _)| !name.contains("by layer"));
+    let sets = super::features_in_groups::sets::sets();
+    for (name, d) in all.chain([("text and box", sets)]) {
         let mut doc = document(d);
-        for p in doc.data().parts.clone() {
-            let result = |l: &LoopData| shapes::linked::is_result(doc.data(), l);
-            let Some(l) = p.loops.iter().find(|l| l.closed() && !result(l)) else {
-                continue;
-            };
+        let all: Vec<ObjectId> = doc.data().loops.iter().map(|l| l.id).collect();
+        let g = group(&mut doc, &all);
+        place(&mut doc, g, ([12.0, 13.0], 90.0, true));
+        for l in part(doc.data(), g).loops.clone() {
             let before = doc.data().clone();
             select(&mut doc, &[l.id]);
             let t = grow(0.5, false, true);
-            if t.0.available(&ToolContext::of(&doc)).is_err() {
+            if let Err(why) = t.0.available(&ToolContext::of(&doc)) {
+                assert!(matches!(why, Unavailable::Refused(_)), "{name}: {why:?}");
                 continue;
             }
             apply(&mut doc, &t);
@@ -196,7 +202,7 @@ fn features_texts_and_sets_keep_every_bit() {
             doc.undo(Scope::All).unwrap();
         }
     }
-    assert!(tried > 3, "{tried}");
+    assert!(tried > 9, "{tried}");
 }
 
 #[test]
@@ -408,7 +414,7 @@ fn a_linked_offset_lies_beside_its_source_and_follows_it() {
     // Fillet does not change a result by itself, in a group either
     let result = part(doc.data(), g).loops[2].id;
     select(&mut doc, &[result]);
-    assert!(refusal(&doc, &fillet(1.0)).contains("linked result"));
+    assert!(refusal(&doc, &grow(1.0, false, true)).contains("linked result"));
 }
 
 #[test]

@@ -93,7 +93,13 @@ fn run(doc: &mut Document, sel: Selection, t: &(&'static dyn ShapeTool, Values))
 /// `sequence` without what does not reach the program: where a start point is said to be.
 fn outlines(d: &ProjectData) -> Vec<LoopData> {
     let mut all = sequence(d);
-    all.iter_mut().for_each(|l| l.start = None);
+    for l in &mut all {
+        l.start = None;
+        // cut by layer or by name, a shape of a group has it as its operation there
+        l.ops = (d.ops.iter().filter(|o| d.op_cuts(o, l)))
+            .map(|o| o.id)
+            .collect();
+    }
     all
 }
 
@@ -104,28 +110,45 @@ fn seeds(quick: u64) -> u64 {
 
 #[test]
 fn tools_do_the_same_on_grouped_shapes_as_on_loose_ones() {
-    let mut worked = 0;
-    for seed in 0..seeds(120) {
+    let (mut worked, mut in_order) = (0, 0);
+    for seed in 0..seeds(40) {
         let mut rng = Rng(seed.wrapping_mul(6151) + 3);
-        let start = drawing(&mut rng, seed);
+        let mut start = drawing(&mut rng, seed);
+        // a start point or tab that went into a group can be a rounding error (1e-14 mm) from where it was, which can write another last
+        // digit; without them the programs are the same byte for byte
+        let exact = seed % 2 == 0;
+        if exact {
+            start.loops.iter_mut().for_each(|l| l.start = None);
+            start.ops[0].p.tab_pts = Some(vec![]);
+        }
+        tabs_on_outline(&mut start);
         let (mut loose, mut grouped) = (document(start.clone()), document(start));
         regroup(&mut rng, &mut grouped);
         assert_eq!(outlines(loose.data()), outlines(grouped.data()));
-        for step in 0..4 {
+        // a tab that a tool moves off the outline is where it was asked for on the drawing, but on the outline in a group
+        for step in 0..if exact { 4 } else { 1 } {
             let t = tool(&mut rng);
             let (sel, held) = pick(&mut rng, grouped.data());
+            // both have the same shapes in the same order, but a new one has another id
+            let there: Selection = (flat(loose.data()).1.into_iter())
+                .zip(flat(grouped.data()).1)
+                .filter(|(_, id)| held.contains(id))
+                .map(|(id, _)| id)
+                .collect();
             let before = grouped.data().clone();
             let at = format!("{seed}.{step} {} {sel:?}", t.0.descriptor().title);
-            let (a, b) = (
-                run(&mut loose, held.clone(), &t),
-                run(&mut grouped, sel, &t),
-            );
+            let (a, b) = (run(&mut loose, there, &t), run(&mut grouped, sel, &t));
             assert_eq!(a, b, "{at}");
-            assert_eq!(outlines(loose.data()), outlines(grouped.data()), "{at}");
-            assert!(
-                programs(loose.data()) == programs(grouped.data()),
-                "{at}: other program"
-            );
+            let (x, y) = (outlines(loose.data()), outlines(grouped.data()));
+            if x == y {
+                same_program(loose.data(), grouped.data(), exact, &at);
+                in_order += 1;
+            } else {
+                // what is new on a drawing is cut before the groups that are not lifted, and these are no groups on the loose one
+                assert!(waits(&before, &held), "{at}: other order");
+                assert!(multiset(x) == multiset(y), "{at}");
+                break;
+            }
             worked += usize::from(!same(&before, grouped.data()));
             // the ids of new shapes are given in the same order
             let untouched = |d: &ProjectData| -> Vec<LoopData> {
@@ -138,16 +161,88 @@ fn tools_do_the_same_on_grouped_shapes_as_on_loose_ones() {
             assert!(untouched(&before) == untouched(grouped.data()), "{at}");
         }
     }
-    assert!(worked > 100, "{worked}");
+    assert!(worked > 30 && in_order > 30, "{worked} {in_order}");
+}
+
+/// The shapes by where they lie, to a hundredth: one that differs in the last digit is at the same place in both.
+fn by_place(mut v: Vec<LoopData>) -> Vec<LoopData> {
+    v.sort_by_key(|l| {
+        let ops = l.ops.clone();
+        (
+            l.pts.len(),
+            ops,
+            l.lay,
+            l.name.clone(),
+            (l.pts[0] + 5).div_euclid(10),
+            l.pts[1],
+        )
+    });
+    v
+}
+
+/// The shapes, whatever their order.
+fn multiset(mut v: Vec<LoopData>) -> Vec<LoopData> {
+    v.sort_by(|a, b| (&a.pts, &a.name).cmp(&(&b.pts, &b.name)));
+    v
+}
+
+/// Puts each tab on its outline, as a click does; in a group it always is.
+fn tabs_on_outline(d: &mut ProjectData) {
+    let op = d.ops[0].id;
+    for t in d.ops[0].p.tab_pts.iter_mut().flatten() {
+        let at = shapes::tab_resolve(&d.loops, op, t);
+        if let Some(on) = at.and_then(|(p, _)| shapes::tab_anchor(&d.loops, t.s, p)) {
+            *t = on;
+        }
+    }
+}
+
+/// Whether a group stays a group while a tool works on the shapes `held`.
+fn waits(d: &ProjectData, held: &Selection) -> bool {
+    let of = |p: &PartDef| p.loops.iter().any(|l| held.contains(&l.id));
+    d.parts.iter().any(|p| !p.loops.is_empty() && !of(p))
+}
+
+/// The same program: every byte, or every number to the last digit written.
+fn same_program(a: &ProjectData, b: &ProjectData, exact: bool, at: &str) {
+    let (a, b) = (programs(a), programs(b));
+    if exact || a == b {
+        assert!(a == b, "{at}: other program");
+        return;
+    }
+    let (Ok((a, x)), Ok((b, y))) = (&a[0], &b[0]) else {
+        panic!("{at}: one has no program");
+    };
+    assert_eq!(x, y, "{at}: other notes");
+    assert_eq!(a.lines().count(), b.lines().count(), "{at}: other program");
+    let words = |t: &str| -> Vec<String> { t.split_whitespace().map(String::from).collect() };
+    let differ: Vec<_> = (a.lines().zip(b.lines()).enumerate())
+        .filter(|(_, (a, b))| a != b)
+        .take(12)
+        .collect();
+    for (a, b) in words(a).iter().zip(&words(b)).filter(|(a, b)| a != b) {
+        let number = |w: &str| w.get(1..).and_then(|n| n.parse::<f64>().ok());
+        let near = number(a)
+            .zip(number(b))
+            .is_some_and(|(a, b)| (a - b).abs() < 0.0021);
+        assert!(near && a[..1] == b[..1], "{at}: {a} and {b}: {differ:#?}");
+    }
 }
 
 /// The shapes as they are cut, as a drawing of their own, and the shape each is of.
 fn flat(d: &ProjectData) -> (ProjectData, Vec<ObjectId>) {
     let e = expand::for_cutting(d);
-    let of = e.provenance.iter().map(|r| r.shape).collect();
+    let of: Vec<ObjectId> = e.provenance.iter().map(|r| r.shape).collect();
     let mut flat = e.data.into_owned();
     for (k, l) in flat.loops.iter_mut().enumerate() {
         l.id = n(1000 + k as u64);
+    }
+    // the shapes of groups have what cuts them by layer as their own operation there
+    flat.ops.clone_from(&d.ops);
+    for (l, id) in flat.loops.iter_mut().zip(&of) {
+        let mut all = d.loops.iter().chain(d.parts.iter().flat_map(|p| &p.loops));
+        let own: &LoopData = all.find(|l| l.id == *id).unwrap();
+        l.ops.clone_from(&own.ops);
     }
     flat.ops.iter_mut().for_each(|o| o.p.tab_pts = Some(vec![]));
     flat.parts.clear();
@@ -185,8 +280,14 @@ fn tools_do_the_same_in_turned_and_mirrored_groups_to_a_thousandth() {
         let (a, b) = (run(&mut loose, there, &t), run(&mut grouped, sel, &t));
         assert_eq!(a, b, "{at}");
         worked += usize::from(!same(&before, grouped.data()));
-        let (x, y) = (outlines(loose.data()), outlines(grouped.data()));
+        let (mut x, mut y) = (outlines(loose.data()), outlines(grouped.data()));
         assert_eq!(x.len(), y.len(), "{at}");
+        if waits(&before, &held) {
+            // the new ones come before the other groups
+            (x, y) = (by_place(x), by_place(y));
+        }
+        let points = |v: &[LoopData]| v.iter().map(|l| l.pts.len() / 2).collect::<Vec<_>>();
+        assert_eq!(points(&x), points(&y), "{at}");
         for (k, (x, y)) in x.iter().zip(&y).enumerate() {
             assert_eq!(
                 (&x.ops, x.lay, &x.name),

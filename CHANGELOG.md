@@ -46,7 +46,7 @@ pocket and the plug now get the same sloped wall everywhere, and the plug wedges
 - **Rounded tips** no longer cut the pocket wider than drawn. Where the tip cannot close a corner or a narrow part, a warning gives the
   place, the gap and the tip radius that would.
 - **Two more warnings:** *Plug too close to its pocket*, when its tools cut away the wood beside it, and *Plug does not fit its pocket*,
-  when the two have another V-bit or the plug is set deeper.
+  when their V-bits differ in angle or the plug is cut deeper.
 
 ## 0.9.1
 

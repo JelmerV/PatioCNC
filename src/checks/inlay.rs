@@ -1,7 +1,8 @@
 //! The two halves of an inlay: the plug's cutting must stay off the pocket beside it, and the pocket must be cut for the plug.
 use super::{op_name, region_of, tool_of, Finding, Kind, Zone};
+use crate::clip::Path;
 use crate::i18n::tr_f;
-use crate::model::{ProjectData, Tool};
+use crate::model::ProjectData;
 use crate::opkind::OpKind;
 use crate::role::ToolRole;
 use crate::shapes::S;
@@ -12,98 +13,171 @@ const WALL: f64 = 0.5;
 /// The moves are looked at every so many mm.
 const STEP: f64 = 0.5;
 
+/// Two outlines are each other's mirror image when their areas and lengths differ by no more than this part.
+const ALIKE: f64 = 1e-3;
+
+/// An operation's region with what is asked of it more than once.
+struct Shape {
+    op: usize,
+    region: Vec<Path>,
+    /// x0, y0, x1, y1 (mm)
+    bounds: [f64; 4],
+    area: f64,
+    length: f64,
+}
+
+impl Shape {
+    fn new(d: &ProjectData, op: usize) -> Option<Self> {
+        let region = region_of(d, op);
+        let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        let mut length = 0.0;
+        for path in &region {
+            for (i, p) in path.iter().enumerate() {
+                let q = path[(i + 1) % path.len()];
+                length += ((q[0] - p[0]) as f64).hypot((q[1] - p[1]) as f64) / S;
+                grow(&mut b, p[0] as f64 / S, p[1] as f64 / S);
+            }
+        }
+        (!region.is_empty()).then(|| Shape {
+            op,
+            bounds: b,
+            area: region
+                .iter()
+                .map(|p| crate::clip::area(p))
+                .sum::<f64>()
+                .abs()
+                / (S * S),
+            length,
+            region,
+        })
+    }
+
+    /// The same shape, also when it is mirrored or turned.
+    fn alike(&self, o: &Shape) -> bool {
+        let near = |a: f64, b: f64| (a - b).abs() <= ALIKE * a.max(b);
+        near(self.area, o.area) && near(self.length, o.length)
+    }
+}
+
+fn grow(b: &mut [f64; 4], x: f64, y: f64) {
+    *b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+}
+
 pub(super) fn inlay(d: &ProjectData, out: &Output) -> Vec<Finding> {
+    if !d.ops.iter().any(|o| o.p.kind == OpKind::Plug) {
+        return vec![];
+    }
     // (in the job of a plug's own piece the pocket has no shapes: there is nothing to say there)
-    let pockets: Vec<usize> = (0..d.ops.len())
-        .filter(|&k| d.ops[k].p.kind == OpKind::Inlay && !region_of(d, k).is_empty())
+    let pockets: Vec<Shape> = (0..d.ops.len())
+        .filter(|&k| d.ops[k].p.kind == OpKind::Inlay)
+        .filter_map(|k| Shape::new(d, k))
         .collect();
     let mut found = Vec::new();
     for (k, o) in d.ops.iter().enumerate() {
         if o.p.kind != OpKind::Plug || pockets.is_empty() {
             continue;
         }
-        let here = !region_of(d, k).is_empty();
-        if here {
-            found.extend(pockets.iter().filter_map(|&p| reach(d, out, k, p)));
-        }
-        if here || crate::pieces::is_piece_op(o) {
-            found.extend(mismatch(d, k, &pockets));
+        if let Some(plug) = Shape::new(d, k) {
+            found.extend(reach(d, out, k, &pockets));
+            let own: Vec<usize> = pockets
+                .iter()
+                .filter(|p| p.alike(&plug))
+                .map(|p| p.op)
+                .collect();
+            found.extend(mismatch(d, k, &own));
+        } else if crate::pieces::is_piece_op(o) {
+            // its shapes are in the piece's job, so any of the pockets may be its own
+            let all: Vec<usize> = pockets.iter().map(|p| p.op).collect();
+            found.extend(mismatch(d, k, &all));
         }
     }
     found
 }
 
-/// The first move of plug `k` that takes the wood beside the finished pocket `p`, or from inside it.
-fn reach(d: &ProjectData, out: &Output, k: usize, p: usize) -> Option<Finding> {
-    let region = region_of(d, p);
-    let mut found: Option<Finding> = None;
+/// For every pocket the first move of plug `k` that takes the wood beside it, or from inside it.
+fn reach(d: &ProjectData, out: &Output, k: usize, pockets: &[Shape]) -> Vec<Finding> {
+    // per tool its moves in the wood, their box, and how far from its line it leaves no wall
+    let mut cuts = Vec::new();
     for role in [ToolRole::Main, ToolRole::Second] {
         let Some(tool) = tool_of(d, k, role) else {
             continue;
         };
-        let geo = ToolGeo::new(tool);
-        let mine = |m: &&crate::toolpath::Move| m.op == k && m.cut && m.role == role;
-        let deepest = out
+        let low = |m: &crate::toolpath::Move| m.from[2].min(m.to[2]);
+        let mut moves: Vec<_> = out
             .moves
             .iter()
-            .filter(mine)
-            .map(|m| m.from[2].min(m.to[2]))
-            .fold(0.0, f64::min);
-        if deepest > -0.01 {
-            continue;
+            .enumerate()
+            .filter(|(_, m)| m.op == k && m.cut && m.role == role && low(m) < -0.01)
+            .collect();
+        let deepest = moves.iter().map(|(_, m)| low(m)).fold(0.0, f64::min);
+        if role == ToolRole::Main {
+            // the V-bit is widest at its deepest, and follows the plug's outside there. The end mill is as wide at every depth, and
+            // may clear a hole deeper than it cuts the plug out
+            moves.retain(|(_, m)| low(m) <= deepest + 0.01);
         }
-        // every line the tool follows, it follows at its deepest too
-        let r = geo.r_at(-deepest) + WALL;
-        let near = Zone::new(crate::clip::offset(&region, r * S, 0.01 * S));
-        for (i, m) in out.moves.iter().enumerate().filter(|(_, m)| mine(m)) {
-            if m.from[2].min(m.to[2]) > deepest + 0.01 {
-                continue;
-            }
-            let n = ((m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) / STEP).ceil();
-            let at = |j: usize, a: usize| m.from[a] + (m.to[a] - m.from[a]) * j as f64 / n.max(1.0);
-            if !(0..=n as usize).any(|j| near.contains(at(j, 0), at(j, 1))) {
-                continue;
-            }
-            found.get_or_insert_with(|| Finding {
-                kind: Kind::PlugReach,
-                op: Some(k),
-                mv: Some(i),
-                at: m.to,
-                count: 0,
-                clamps: vec![],
-                msg: tr_f(
-                    "{plug} cuts away the wood beside {pocket}: they are too close together for its tools. Choose a thinner end mill, move the plug away, or cut it from a separate piece.",
-                    &[("plug", &op_name(d, k)), ("pocket", &op_name(d, p))],
-                ),
-            }).count += 1;
+        let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for (_, m) in &moves {
+            grow(&mut b, m.from[0], m.from[1]);
+            grow(&mut b, m.to[0], m.to[1]);
         }
+        cuts.push((moves, b, ToolGeo::new(tool).r_at(-deepest) + WALL));
     }
-    found
+    let mut all = Vec::new();
+    for p in pockets {
+        let mut found: Option<Finding> = None;
+        for (moves, b, r) in &cuts {
+            let c = &p.bounds;
+            if b[0] > c[2] + r || b[2] < c[0] - r || b[1] > c[3] + r || b[3] < c[1] - r {
+                continue;
+            }
+            let near = Zone::new(crate::clip::offset(&p.region, r * S, 0.01 * S));
+            for &(i, m) in moves {
+                let n = ((m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) / STEP).ceil();
+                let at =
+                    |j: usize, a: usize| m.from[a] + (m.to[a] - m.from[a]) * j as f64 / n.max(1.0);
+                if !(0..=n as usize).any(|j| near.contains(at(j, 0), at(j, 1))) {
+                    continue;
+                }
+                found.get_or_insert_with(|| Finding {
+                    kind: Kind::PlugReach,
+                    op: Some(k),
+                    mv: Some(i),
+                    at: m.to,
+                    count: 0,
+                    clamps: vec![],
+                    msg: tr_f(
+                        "{plug} cuts away the wood beside {pocket}: they are too close together for its tools. Move the plug away or cut it from a separate piece. A thinner end mill may also be enough.",
+                        &[("plug", &op_name(d, k)), ("pocket", &op_name(d, p.op))],
+                    ),
+                }).count += 1;
+            }
+        }
+        all.extend(found);
+    }
+    all
 }
 
 /// How deep an inlay's V-bit goes: the operation's depth, no deeper than the bit is wide enough for.
-fn depth(d: &ProjectData, k: usize, bit: &Tool) -> f64 {
-    d.ops[k].p.depth.min(ToolGeo::new(bit).z_full)
+fn depth(d: &ProjectData, k: usize, bit: &ToolGeo) -> f64 {
+    d.ops[k].p.depth.min(bit.z_full)
 }
 
-/// Plug `k` when none of the job's pockets is cut for it: with the same V-bit, and deep enough that the walls meet before the plug
-/// stands on the floor. (A pocket deeper than the plug asks for only has more room under it.)
+/// Plug `k` when none of `pockets` (those that can be its own) is cut for it: with a V-bit of the same slope, and deep enough that the
+/// walls meet before the plug stands on the floor. A pocket deeper than the plug asks for only has more room under it, and another tip
+/// radius is worked into each half's own path.
 fn mismatch(d: &ProjectData, k: usize, pockets: &[usize]) -> Option<Finding> {
-    let bit = tool_of(d, k, ToolRole::Main)?;
-    let same_bit = |p: usize| {
-        tool_of(d, p, ToolRole::Main)
-            .is_none_or(|b| (b.angle - bit.angle).abs() < 0.01 && (b.tip - bit.tip).abs() < 0.005)
-    };
+    let geo = |op: usize| tool_of(d, op, ToolRole::Main).map(ToolGeo::new);
+    let bit = geo(k)?;
+    let same_slope = |p: usize| geo(p).is_none_or(|b| (b.tn - bit.tn).abs() < 1e-3);
     // the room that has to stay under it for the ridges on the pocket's floor, or what the operation asks when that is less
     let fit = d.ops[k].p.fit.unwrap_or(0.3).max(0.0);
-    let deepest = depth(d, k, bit) - (fit - FLOOR_RIDGE).max(0.0);
-    let deep =
-        |p: usize| tool_of(d, p, ToolRole::Main).is_none_or(|b| depth(d, p, b) >= deepest - 1e-6);
-    if pockets.iter().any(|&p| same_bit(p) && deep(p)) {
+    let deepest = depth(d, k, &bit) - (fit - FLOOR_RIDGE).max(0.0);
+    let deep = |p: usize| geo(p).is_none_or(|b| depth(d, p, &b) >= deepest - 1e-6);
+    if pockets.iter().any(|&p| same_slope(p) && deep(p)) {
         return None;
     }
-    // the pocket it was made with: the Inlay button puts the plug after it
-    let p = *pockets.iter().rfind(|&&p| p < k).unwrap_or(&pockets[0]);
+    // the Inlay button puts the plug after its pocket
+    let p = *pockets.iter().rfind(|&&p| p < k).or(pockets.first())?;
     let values = [
         ("plug", &op_name(d, k) as &dyn std::fmt::Display),
         ("pocket", &op_name(d, p)),
@@ -115,14 +189,14 @@ fn mismatch(d: &ProjectData, k: usize, pockets: &[usize]) -> Option<Finding> {
         at: [0.0; 3],
         count: 1,
         clamps: vec![],
-        msg: if same_bit(p) {
+        msg: if same_slope(p) {
             tr_f(
-                "{plug} is set deeper than {pocket}: the plug will stand on the pocket's floor before its walls meet, with a gap all round. Give both the same depth.",
+                "{plug} is cut deeper than {pocket}: the plug may stand on the pocket's floor before its walls meet, with a gap all round. Give both the same depth and V-bit.",
                 &values,
             )
         } else {
             tr_f(
-                "{plug} and {pocket} are cut with V-bits of another angle or tip: their walls will not meet. Give both the same V-bit.",
+                "{plug} and {pocket} are cut with V-bits of another angle: their walls will not meet. Give both the same V-bit.",
                 &values,
             )
         },
@@ -215,5 +289,78 @@ mod tests {
             d.ops[0].p.tool = "other".into();
             assert_eq!(found(&d), no);
         }
+    }
+
+    /// The end mill clears a hole of the plug to another depth than it cuts the plug out: both count.
+    #[test]
+    fn a_pocket_inside_the_hole_of_a_plug_is_said() {
+        let mut f = shapes::blank_project();
+        let d = &mut f.data;
+        (d.stock.w, d.stock.h, d.stock.t) = (260.0, 90.0, 12.0);
+        for (a, b) in [([20.0, 20.0], [80.0, 60.0]), ([28.0, 28.0], [72.0, 52.0])] {
+            d.loops.push(shapes::new_rect(a, b, 0.0, None));
+        }
+        crate::ids::normalize(d);
+        let sel = d.loops.iter().map(|l| l.id).collect();
+        assert!(shapes::add_operation(d, &sel, OpKind::Inlay).is_none());
+        assert_eq!(found(d), []);
+        // a second pocket in the middle of the plug's hole
+        let plug = d.ops[1].id;
+        let k = d.ops.iter().position(|o| o.id == plug).unwrap();
+        let b = Shape::new(d, k).unwrap().bounds;
+        let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+        let mut other = d.ops[0].clone();
+        other.id = d.new_operation_id();
+        let mut l = shapes::new_rect(
+            [c[0] - 5.0, c[1] - 5.0],
+            [c[0] + 5.0, c[1] + 5.0],
+            0.0,
+            None,
+        );
+        l.add_operation(other.id);
+        d.loops.push(l);
+        d.ops.insert(0, other);
+        crate::ids::normalize(d);
+        assert_eq!(found(d), [(Kind::PlugReach, Some(2))]);
+    }
+
+    /// Two inlays of other sizes and depths: each plug is held to its own pocket, wherever it stands in the list.
+    #[test]
+    fn a_plug_is_held_to_the_pocket_of_its_own_shape() {
+        let mut f = shapes::blank_project();
+        let d = &mut f.data;
+        (d.stock.w, d.stock.h, d.stock.t) = (200.0, 120.0, 12.0);
+        for (a, b) in [([20.0, 15.0], [50.0, 35.0]), ([20.0, 70.0], [60.0, 90.0])] {
+            d.loops.push(shapes::new_rect(a, b, 0.0, None));
+            crate::ids::normalize(d);
+            let sel = [d.loops.last().unwrap().id].into_iter().collect();
+            assert!(shapes::add_operation(d, &sel, OpKind::Inlay).is_none());
+        }
+        // pocket, pocket, plug, plug
+        d.ops.swap(1, 2);
+        assert_eq!(found(d), []);
+        d.ops[0].p.depth = 2.0;
+        assert_eq!(found(d), [(Kind::PlugMismatch, Some(2))]);
+        let msg = &super::super::run(d, &crate::generate(d, Units::Metric).unwrap())
+            .into_iter()
+            .find(|f| f.kind == Kind::PlugMismatch)
+            .unwrap()
+            .msg;
+        assert!(msg.contains(&op_name(d, 0)), "{msg}");
+        // without its own pocket there is nothing to hold it to
+        let own = d.ops[0].id;
+        d.loops.retain(|l| !l.uses_operation(own));
+        assert_eq!(found(d), []);
+    }
+
+    /// Each half's path is worked out for its own tip, so the walls meet all the same.
+    #[test]
+    fn another_tip_radius_is_no_mismatch() {
+        let mut d = job();
+        let mut bit = tool_of(&d, 0, ToolRole::Main).unwrap().clone();
+        (bit.id, bit.tip) = ("other".into(), 0.1);
+        d.tools.push(bit);
+        d.ops[0].p.tool = "other".into();
+        assert_eq!(found(&d), []);
     }
 }

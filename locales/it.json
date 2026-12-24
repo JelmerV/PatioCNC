@@ -2390,6 +2390,7 @@
   "The project changed while this was being worked out. Nothing changed: try again.": "",
   "The project has no cutter yet: using {d} mm.": "",
   "The project now uses another machine.": "Il progetto ora usa un'altra macchina.",
+  "The project was not saved: another file dialog is open. Close that one and save again.": "",
   "The radius must be at least half the distance between the arc's ends": "Il raggio deve essere almeno la metà della distanza tra le estremità dell'arco",
   "The radius of the bit's rounded edge": "Il raggio del bordo arrotondato della fresa",
   "The radius of the rounded tip; 0 for a sharp point": "Il raggio della punta arrotondata; 0 per una punta viva",

@@ -108,32 +108,12 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
     }
     match choice {
         1 => {
-            if app.doc.path().trim().is_empty() {
-                app.ui.after_save = Some(action);
-                app.ui.pending = None;
-                app.save_as_dialog();
-            } else {
-                app.save();
-                if app.tabs_awaited() {
-                    app.ui.pending = None;
-                    // after the save, which waits as well
-                    app.when_closed(Box::new(move |x| {
-                        if !x.doc.dirty() {
-                            x.perform(action);
-                        }
-                    }));
-                    return;
-                }
-                // a Part editor that stayed open holds edits that are in no file
-                if !app.part_editing() && !app.doc.dirty() {
-                    app.perform(action);
-                }
-            }
+            app.ui.pending = None;
+            app.save_then(action);
         }
         2 => app.perform(action),
         3 => {
-            app.ui.pending = None;
-            app.ui.quit_ok = false;
+            app.stay();
         }
         _ => {}
     }

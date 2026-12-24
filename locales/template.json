@@ -2390,6 +2390,7 @@
   "The project changed while this was being worked out. Nothing changed: try again.": "",
   "The project has no cutter yet: using {d} mm.": "",
   "The project now uses another machine.": "",
+  "The project was not saved: another file dialog is open. Close that one and save again.": "",
   "The radius must be at least half the distance between the arc's ends": "",
   "The radius of the bit's rounded edge": "",
   "The radius of the rounded tip; 0 for a sharp point": "",

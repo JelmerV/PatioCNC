@@ -31,6 +31,23 @@ pub struct TabLookup {
     /// Since when the whole project has to wait for the tabs.
     waits: Option<Instant>,
     closing: Option<Closing>,
+    /// A test that answers the lookups itself: none starts on a worker then.
+    #[cfg(test)]
+    held: Option<tests::Held>,
+}
+
+impl TabLookup {
+    fn start(
+        &mut self,
+        ctx: &eframe::egui::Context,
+        work: impl FnOnce() + Send + 'static,
+    ) -> Job<()> {
+        #[cfg(test)]
+        if let Some(held) = &mut self.held {
+            return held.job(work);
+        }
+        Job::spawn(ctx, "group tabs", work)
+    }
 }
 
 struct Running {
@@ -58,7 +75,13 @@ pub(super) struct Closing {
     said: bool,
     /// What the whole project was needed for, in the order it was asked for. An edit does not stop it: it goes on with what the project
     /// holds then.
-    then: Vec<Then>,
+    then: Vec<Waits>,
+}
+
+struct Waits {
+    go: Then,
+    /// It leaves the project, to quit or open another: Cancel in the question about unsaved changes takes it back ([`App::stay`]).
+    leaves: bool,
 }
 
 /// Said while Done waits; gone as soon as it does not.
@@ -91,7 +114,7 @@ impl App {
             let work = move || drop(edit.job(&session, Tabs::Find(&stop)));
             lookup.running = Some(Running {
                 key,
-                job: Job::spawn(&self.ctx, "group tabs", work),
+                job: lookup.start(&self.ctx, work),
                 cancel,
                 since: Instant::now(),
             });
@@ -173,9 +196,27 @@ impl App {
     /// Does `then` when the Done that waits for the tabs has closed every group, whatever is edited until then; nothing when none waits,
     /// as after a refused one.
     pub(crate) fn when_closed(&mut self, then: Then) {
+        self.queue(then, false);
+    }
+
+    /// [`App::when_closed`] for what leaves the project.
+    pub(crate) fn leave_when_closed(&mut self, then: Then) {
+        self.queue(then, true);
+    }
+
+    fn queue(&mut self, go: Then, leaves: bool) {
         if let Some(c) = &mut self.canvas.tab_lookup.closing {
             c.depth = 0;
-            c.then.push(then);
+            c.then.push(Waits { go, leaves });
+        }
+    }
+
+    /// Cancel in the question about unsaved changes: the project stays. What waits to quit or to open another one ends too; a Save that
+    /// waits goes on.
+    pub(crate) fn stay(&mut self) {
+        (self.ui.pending, self.ui.after_save, self.ui.quit_ok) = (None, None, false);
+        if let Some(c) = &mut self.canvas.tab_lookup.closing {
+            c.then.retain(|then| !then.leaves);
         }
     }
 
@@ -209,7 +250,7 @@ impl App {
         if self.canvas.part_edit.is_none() {
             // closed another way meanwhile
             for then in self.stop_waiting().into_iter().flat_map(|c| c.then) {
-                then(self);
+                (then.go)(self);
             }
             return;
         }
@@ -226,7 +267,7 @@ impl App {
             if self.close_groups_to(c.depth) {
                 self.ui.step = c.step;
                 for then in c.then {
-                    then(self);
+                    (then.go)(self);
                 }
             } else if let Some(next) = &mut self.canvas.tab_lookup.closing {
                 // the group around it is asked about as well

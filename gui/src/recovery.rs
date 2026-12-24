@@ -138,12 +138,15 @@ fn scan(dir: &Path) -> Vec<Candidate> {
 }
 #[cfg(test)]
 impl State {
-    /// Has a copy due now. Then whether the last tick wrote one.
+    /// Has a copy due now.
     pub(crate) fn due(&mut self) {
         self.next = Instant::now();
     }
-    pub(crate) fn writes(&self) -> bool {
-        self.job.is_some() || self.own.exists()
+    /// Whether the last tick wrote one. No worker uses the folder after this.
+    pub(crate) fn writes(&mut self) -> bool {
+        drop(self.scan.take().map(Job::wait));
+        let written = self.job.take().and_then(Job::wait);
+        written.is_some_and(|w| w.is_ok()) && self.own.exists()
     }
 }
 impl State {

@@ -2390,6 +2390,7 @@
   "The project changed while this was being worked out. Nothing changed: try again.": "Le projet a changé pendant le calcul. Rien n'a changé : réessayez.",
   "The project has no cutter yet: using {d} mm.": "Le projet n'a pas encore de fraise : {d} mm est utilisé.",
   "The project now uses another machine.": "Le projet utilise maintenant une autre machine.",
+  "The project was not saved: another file dialog is open. Close that one and save again.": "",
   "The radius must be at least half the distance between the arc's ends": "Le rayon doit valoir au moins la moitié de la distance entre les extrémités de l'arc",
   "The radius of the bit's rounded edge": "Le rayon du bord arrondi de la fraise",
   "The radius of the rounded tip; 0 for a sharp point": "Le rayon de la pointe arrondie ; 0 pour une pointe vive",

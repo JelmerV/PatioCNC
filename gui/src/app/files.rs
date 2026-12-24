@@ -84,7 +84,7 @@ impl App {
         // edits the project refuses stay open: only the answer Discard gives them up
         let closed = self.close_part_editor();
         if !closed && self.tabs_awaited() {
-            self.when_closed(Box::new(move |x| x.request(a)));
+            self.leave_when_closed(Box::new(move |x| x.request(a)));
             return;
         }
         if !closed || self.doc.dirty() {
@@ -149,6 +149,9 @@ impl App {
         f: impl FnOnce() -> Result<Option<std::path::PathBuf>, String> + Send + 'static,
     ) {
         if self.ui.dlg.is_some() {
+            if kind == DlgKind::SaveAs {
+                self.say(Level::Warning, tr("The project was not saved: another file dialog is open. Close that one and save again.").into());
+            }
             return;
         }
         // a test gets no window of the desktop
@@ -337,6 +340,30 @@ impl App {
         } else {
             let path = self.doc.path().to_owned();
             self.write_project(&path);
+        }
+    }
+
+    /// Saves and then goes on with `action`, also when the save waits for the tabs outside an open group. When no save begins (another
+    /// file dialog is open, a group stays open) or it fails, a later one does not go on with it.
+    pub(crate) fn save_then(&mut self, action: Action) {
+        self.ui.after_save = Some(action);
+        self.save();
+        let next = |x: &mut App| {
+            // the answer to the question for a file name goes on with it
+            let asked = (x.ui.dlg.as_ref()).is_some_and(|d| d.kind == DlgKind::SaveAs);
+            if asked && !save_in_place(x.doc.path()) {
+                return;
+            }
+            // a group that stayed open holds edits that are in no file
+            let action = x.ui.after_save.take();
+            if let Some(action) = action.filter(|_| !x.part_editing() && !x.doc.dirty()) {
+                x.perform(action);
+            }
+        };
+        if self.tabs_awaited() {
+            self.when_closed(Box::new(next));
+        } else {
+            next(self);
         }
     }
 

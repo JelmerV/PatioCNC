@@ -130,6 +130,7 @@ impl App {
             self.ui.error = None;
         }
         self.ui.recovery.clear();
+        self.forget_placed();
         self.doc.sel_mut().clear();
         self.canvas.pick_cycle = None;
         self.canvas.solo_op = None;

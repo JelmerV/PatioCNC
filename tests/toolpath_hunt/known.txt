@@ -1,0 +1,11 @@
+# What the short run finds on the current generator: seed, what, where  # the finding in docs/engineering/toolpath-hunt.md
+# A line that is no longer found fails the run too: take it out, or it hides the fault when that comes back.
+8 Uncut Inlay  # W5/W6
+10 Gouge Relief  # W7
+10 Uncut Relief  # W17
+10 Missed Gouge  # W7
+22 Uncut Inlay  # W5/W6
+24 Gouge Relief  # W7
+36 Uncut Inlay  # W5/W6
+40 Uncut Pocket  # W17
+40 Uncut Chamfer  # W16

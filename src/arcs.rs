@@ -5,14 +5,16 @@
 //! gives. The post engine builds the items from the program's events (`crate::post`), so any post format gets arcs. Only runs of cuts are
 //! looked at; everything else
 //! (rapids, plunges, ramps, spindle and comment lines) passes through unchanged. A run becomes an arc only when its points sit on
-//! one circle within a very small tolerance AND each straight piece is already a fine approximation of that circle, so a coarse
-//! polygon (a hexagon, say) is never turned into a circle.
+//! one circle within a very small tolerance AND each straight piece is already a fine approximation of that circle (0.03 mm), so a
+//! polygon is never turned into a circle and a straight edge never gets a bow.
 
 /// Points must lie this close to the fitted circle (mm). Shared with the independent motion cross-check (`crosscheck::ON_CIRCLE`).
 pub const ON_CIRCLE: f64 = crate::crosscheck::ON_CIRCLE;
-/// Largest gap between a straight piece and the circle it stands for (mm): the app draws circles with short chords, so this lets a
-/// drawn circle become an arc while a deliberate polygon stays straight.
-const MAX_SAGITTA: f64 = 0.12;
+/// Largest gap between a straight piece and the circle it stands for (mm). A curve offset for the tool has chords this fine (joins to
+/// 0.01 mm, thinned to 0.02 mm), so it becomes arcs; a longer straight piece is a straight edge and stays one, also between gentle bends.
+const MAX_SAGITTA: f64 = 0.03;
+/// The largest turn round the circle in one straight piece: a polygon of up to 14 sides stays one however small it is.
+const MAX_TURN: f64 = 25.0 * std::f64::consts::PI / 180.0;
 /// What a Grbl-type controller accepts for the difference between the start and end radius (mm); we stay well inside it.
 const MAX_RADIUS_GAP: f64 = 0.004;
 const MIN_RADIUS: f64 = 0.05;
@@ -102,7 +104,7 @@ fn fit(p: &[[f64; 2]], k: f64, max_sweep: f64) -> Option<([f64; 2], bool)> {
             while da < -std::f64::consts::PI {
                 da += 2.0 * std::f64::consts::PI;
             }
-            if da == 0.0 {
+            if da == 0.0 || da.abs() > MAX_TURN {
                 return None;
             }
             if sign == 0.0 {
@@ -561,6 +563,34 @@ mod tests {
         rev.push("G1 X10 Y0".into());
         let (o, _) = fit_arcs(&rev, 3, 1.0);
         assert!(o.iter().any(|l| l.starts_with("G2 ")) && !o.iter().any(|l| l.starts_with("G3 ")));
+    }
+
+    #[test]
+    fn a_small_polygon_and_an_edge_between_gentle_bends_stay_straight() {
+        // a hexagon whose sides lie 0.08 mm inside its circle, down to one too small to see
+        for (sides, r) in [
+            (6, 0.58),
+            (6, 0.08),
+            (8, 1.5),
+            (10, 0.2),
+            (12, 3.0),
+            (24, 5.0),
+        ] {
+            let (_, n) = fit_arcs(&circle_lines(0.0, 0.0, r, sides), 4, 1.0);
+            assert_eq!(n, 0, "{sides} sides, radius {r}");
+        }
+        // points on one large circle, one of the pieces 13 mm long: it would get a bow of 0.1 mm
+        let r = 200.0;
+        let at = |s: f64| (r * (s / r).sin(), r * (1.0 - (s / r).cos()));
+        let mut l = vec!["G0 X0 Y0".to_string(), "G1 Z-1 F200".into()];
+        for s in [1.0, 2.0, 3.0, 4.0, 17.0, 18.0, 19.0, 20.0, 21.0] {
+            let (x, y) = at(s);
+            l.push(format!("G1 X{} Y{}", txt(fixed(x, 3)), txt(fixed(y, 3))));
+        }
+        let (o, _) = fit_arcs(&l, 3, 1.0);
+        let (x, y) = at(17.0);
+        let long = format!("G1 X{} Y{}", txt(fixed(x, 3)), txt(fixed(y, 3)));
+        assert!(o.contains(&long), "{o:?}");
     }
 
     #[test]

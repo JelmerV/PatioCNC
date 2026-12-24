@@ -611,7 +611,11 @@ mod tools_tests {
             "a circle of placed parts is refused with a note"
         );
         a.tools.array.circular = false;
-        assert!(a.try_tool(patiocnc_core::tools::nest::ID, &[]).is_none());
+        let said = a.try_tool(patiocnc_core::tools::nest::ID, &[]);
+        assert!(
+            said.is_some_and(|m| m.starts_with("The copies of a live array")),
+            "the copies come along and are not kept clear"
+        );
         assert_eq!(
             a.doc.data().instances.len(),
             1,

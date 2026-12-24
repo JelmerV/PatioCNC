@@ -775,6 +775,7 @@ pub mod drawing;
 pub mod fit_joints;
 pub mod generate;
 pub mod groups;
+pub mod join;
 pub mod linked;
 pub mod modify;
 pub mod panel;

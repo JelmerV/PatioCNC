@@ -12,6 +12,7 @@ mod handles;
 mod hint;
 mod nodes;
 mod palette;
+pub(crate) mod placed;
 mod rulers;
 mod snap;
 #[cfg(test)]
@@ -366,7 +367,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
             .collect(),
         _ => Vec::new(),
     };
-    // the placed Parts are snap targets too (not the ones being moved): worked out once per frame
+    // the placed Parts are snap targets too (not the ones being moved)
     app.canvas.snap.extra = if app.canvas.snap.osnap_on && !app.doc.data().instances.is_empty() {
         let skip = if moving_sel {
             app.doc.selection().clone()
@@ -375,7 +376,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         };
         app.instance_snap_shapes(&skip)
     } else {
-        Vec::new()
+        Default::default()
     };
 
     let frame = CanvasFrame {
@@ -403,6 +404,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     sync_textures(&ctx, &app.doc, &mut app.canvas);
     let prep = RenderPrep {
         sel_info: app.sel_info(),
+        placed: app.placed_shapes(),
         part_ghosts: app.part_edit_ghosts(),
         stale_ops: app.stale_ops(),
         drawing_findings: overlays::CHECKS.shown(app).then(|| app.drawing_findings()),

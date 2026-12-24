@@ -13,6 +13,7 @@
 //! host window (`gui/src/toolhost.rs`) draws every registered tool, so a new tool adds a module here and a registry entry, not
 //! fields to `App` or branches to the frame. Tools write the typed vocabulary of [`crate::settings`]; [`TypedTool`] turns a
 //! tool with typed parameters into the object-safe contract.
+pub use improve::{Improve, PlanSearch, StopFlag};
 use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
@@ -34,6 +35,7 @@ pub mod combine;
 pub mod corners;
 pub mod fingers;
 pub mod fit_joints;
+pub mod improve;
 pub mod nest;
 pub mod offset;
 
@@ -345,6 +347,18 @@ pub struct ToolPlan {
 }
 
 impl ToolPlan {
+    fn of(key: PlanKey, d: &'static ToolDescriptor, p: Planned) -> ToolPlan {
+        ToolPlan {
+            key,
+            label: p.label.unwrap_or(d.title),
+            edits: p.edits,
+            notes: p.notes,
+            select: p.select,
+            to_polyline: p.to_polyline,
+            kept_native: p.kept_native,
+        }
+    }
+
     /// The shapes the plan removes while it adds shapes that are not curves: what Combine and an Offset that splits a shape
     /// make their polyline results from (native curves CV4a), and its [`ToolPlan::to_polyline`]. Empty when it adds none
     /// and has none.
@@ -514,6 +528,10 @@ pub trait ShapeTool: Sync {
     fn available(&self, ctx: &ToolContext) -> Result<(), Unavailable>;
     /// The plan for `values` (which must be of this tool's form). Pure: the same context and values give the same plan.
     fn plan(&self, ctx: &ToolContext, values: &Values) -> Result<ToolPlan, ToolError>;
+    /// The search that goes on from [`ShapeTool::plan`] until `stop` is set; `None` when the tool has one answer only.
+    fn search(&self, _ctx: &ToolContext, _values: &Values, _stop: &StopFlag) -> Option<PlanSearch> {
+        None
+    }
 }
 
 /// A tool with typed parameters; [`Typed`] adapts it to [`ShapeTool`].
@@ -525,6 +543,14 @@ pub trait TypedTool: Sync {
     fn available(ctx: &ToolContext) -> Result<(), Unavailable>;
     /// The edits and notes for `params`; called only when [`TypedTool::available`] said yes.
     fn edits(ctx: &ToolContext, params: &Self::Params) -> Planned;
+    /// For a tool that finds a better plan the longer it looks: what looks for it. Cheap; the work is in its rounds.
+    fn search(
+        _ctx: &ToolContext,
+        _params: &Self::Params,
+        _stop: &StopFlag,
+    ) -> Option<Box<dyn Improve>> {
+        None
+    }
 }
 
 /// What [`TypedTool::edits`] returns: the edits, the notes, the undo label and what to select after.
@@ -603,16 +629,19 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
             .map_err(ToolError::Field)?;
         let params = T::params(values).map_err(ToolError::Field)?;
         T::available(ctx).map_err(ToolError::Unavailable)?;
-        let p = T::edits(ctx, &params);
-        Ok(ToolPlan {
-            key: ctx.key(d.id, values),
-            label: p.label.unwrap_or(d.title),
-            edits: p.edits,
-            notes: p.notes,
-            select: p.select,
-            to_polyline: p.to_polyline,
-            kept_native: p.kept_native,
-        })
+        Ok(ToolPlan::of(
+            ctx.key(d.id, values),
+            d,
+            T::edits(ctx, &params),
+        ))
+    }
+    fn search(&self, ctx: &ToolContext, values: &Values, stop: &StopFlag) -> Option<PlanSearch> {
+        let d = T::descriptor();
+        if !same_form(values.form(), d.fields) || T::available(ctx).is_err() {
+            return None;
+        }
+        let inner = T::search(ctx, &T::params(values).ok()?, stop)?;
+        Some(PlanSearch::new(ctx.key(d.id, values), d, inner))
     }
 }
 

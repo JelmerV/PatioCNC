@@ -91,14 +91,16 @@ fn a_copy_of_a_locked_text_or_box_is_locked() {
         let mut d = sets::sets();
         let set = sets::set(&d, text);
         d.groups.iter_mut().for_each(|g| g.locked = true);
+        let locked = |d: &ProjectData, sel: &Selection| {
+            let by = |l: &LoopData| d.groups.iter().any(|g| Some(g.id) == l.grp && g.locked);
+            let own = d.loops.iter().filter(|l| sel.contains(&l.id));
+            own.filter(|l| l.lock || by(l)).count()
+        };
+        let was = locked(&d, &set);
+        assert!(was > 1, "{text}");
         let mut doc = document(d);
         let copies = done(groups::duplicate_independent(&mut doc, &set, [0.0, 300.0]));
-        let d = doc.data();
-        let own = |l: &&LoopData| copies.selection.contains(&l.id);
-        let by_group = |l: &LoopData| d.groups.iter().any(|g| Some(g.id) == l.grp && g.locked);
-        let mut made = d.loops.iter().filter(own).peekable();
-        assert!(made.peek().is_some());
-        assert!(made.all(|l| l.lock || by_group(l)), "{text}");
+        assert_eq!(locked(doc.data(), &copies.selection), was, "{text}");
     }
 }
 

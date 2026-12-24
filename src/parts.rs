@@ -23,6 +23,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 mod breaking;
 mod exact;
 mod features;
+pub mod lift;
 mod live;
 mod make;
 pub(crate) mod regroup;

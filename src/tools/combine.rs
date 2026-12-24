@@ -200,7 +200,10 @@ pub fn edits(
     let edits = gone
         .into_iter()
         .map(|id| PlanEdit::Remove { id })
-        .chain(result.into_iter().map(|shape| PlanEdit::Add { shape }))
+        .chain(result.into_iter().map(|shape| PlanEdit::Add {
+            shape,
+            from: vec![],
+        }))
         .collect();
     let notes = if open > 0 {
         vec![ToolNote::warning(

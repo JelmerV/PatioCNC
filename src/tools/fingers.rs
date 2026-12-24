@@ -333,7 +333,10 @@ pub fn edits(d: &ProjectData, sel: &Selection, p: &Params, dog: Option<f64>) -> 
         edits.push(PlanEdit::Remove { id: l.id });
         edits.extend(made.into_iter().map(|mut shape| {
             shape.ops = l.ops.clone();
-            PlanEdit::Add { shape }
+            PlanEdit::Add {
+                shape,
+                from: vec![],
+            }
         }));
     }
     let made = if dogs > 0 {

@@ -15,11 +15,13 @@
 //! tool with typed parameters into the object-safe contract.
 use std::collections::BTreeSet;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use crate::document::Document;
-use crate::i18n::{n_, tr};
+use crate::i18n::{n_, tr, tr_f};
 use crate::ids::{self, ObjectId};
 use crate::model::{LoopData, ProjectData};
+use crate::parts::lift::{self, Lifted};
 use crate::selection::Selection;
 use crate::settings::{
     check_form, same_form, FieldContext, FieldError, FieldSpec, FormError, Values,
@@ -118,6 +120,8 @@ pub struct ToolContext<'a> {
     pub selection: &'a Selection,
     pub revision: u64,
     pub points: Option<Points<'a>>,
+    /// The document's last lift of the shapes of groups, if there is a document.
+    pub lifts: Option<&'a lift::Memo>,
 }
 
 impl<'a> ToolContext<'a> {
@@ -127,6 +131,26 @@ impl<'a> ToolContext<'a> {
             selection: doc.selection(),
             revision: doc.edit_ver(),
             points: None,
+            lifts: Some(doc.lifts()),
+        }
+    }
+
+    /// The shapes of the selected groups as loose ones; none when the selection holds no group or a shape's points are edited.
+    fn lifted(&self) -> Option<Result<Arc<Lifted>, &'static str>> {
+        if self.points.is_some() || !lift::needs(self.data, self.selection) {
+            return None;
+        }
+        Some(match self.lifts {
+            Some(memo) => memo.lift(self.data, self.revision, self.selection),
+            None => lift::lift(self.data, self.selection).map(Arc::new),
+        })
+    }
+
+    /// The shapes the selection holds, those of groups included.
+    pub fn shape_count(&self) -> usize {
+        match self.lifted() {
+            Some(Ok(l)) => l.selection.len(),
+            _ => self.selection.len(),
         }
     }
 
@@ -152,6 +176,7 @@ impl<'a> ToolContext<'a> {
         // the selected shapes themselves, too: a scratch or Part-edit document can share an edit version with another one
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.data.loops.len().hash(&mut h);
+        self.hash_groups(&mut h);
         for l in self
             .data
             .loops
@@ -170,6 +195,29 @@ impl<'a> ToolContext<'a> {
             revision: self.revision,
             selection: self.selection.clone(),
             shapes: h.finish(),
+        }
+    }
+
+    /// The groups in the selection, and those with a selected shape: where they are and what is in them.
+    fn hash_groups(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        if !lift::needs(self.data, self.selection) {
+            return;
+        }
+        let place = |i: &crate::model::PartInstance, h: &mut _| {
+            (i.id, i.part, i.mirror).hash(h);
+            [i.x, i.y, i.rot_deg].map(f64::to_bits).hash(h);
+        };
+        let tops = (self.data.instances.iter()).filter(|i| self.selection.contains(&i.id));
+        let held = crate::nesting::reachable_from(self.data, tops.clone().map(|i| i.part));
+        tops.for_each(|i| place(i, h));
+        for p in &self.data.parts {
+            if held.contains(&p.id) || p.loops.iter().any(|l| self.selection.contains(&l.id)) {
+                p.children.iter().for_each(|i| place(i, h));
+                for l in &p.loops {
+                    (l.id, &l.pts, l.c).hash(h);
+                }
+            }
         }
     }
 
@@ -285,8 +333,12 @@ pub enum PlanEdit {
     Replace { id: ObjectId, shape: LoopData },
     /// Shape `id` goes, with its manual tabs.
     Remove { id: ObjectId },
-    /// `shape` is added at the end; its id is a local handle, made a fresh document id when the plan is applied.
-    Add { shape: LoopData },
+    /// `shape` is added at the end; its id is a local handle, made a fresh document id when the plan is applied. It was made from the
+    /// shapes `from`, whose group it goes into (none: from the whole selection).
+    Add {
+        shape: LoopData,
+        from: Vec<ObjectId>,
+    },
     /// The objects `ids` (shapes and Part instances) move by `(dx, dy)` mm, as `commands::translate_each` moves them.
     Move { ids: Selection, dx: f64, dy: f64 },
     /// The placed text of group `group` becomes plain outlines: its shapes leave the group and the group goes.
@@ -342,9 +394,19 @@ pub struct ToolPlan {
     /// Native shapes removed only because native results replaced them (e.g. a circle offset into concentric circles): not
     /// converted to polylines.
     pub kept_native: Vec<ObjectId>,
+    /// The edits are to the shapes of groups as loose ones ([`crate::parts::lift`]).
+    pub lifted: bool,
 }
 
 impl ToolPlan {
+    /// The shapes the plan turns from a curve into a polyline, in place.
+    pub(crate) fn straightened(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.edits.iter().filter_map(|e| match e {
+            PlanEdit::Replace { id, shape } if !shape.is_native() => Some(*id),
+            _ => None,
+        })
+    }
+
     /// The shapes the plan removes while it adds shapes that are not curves: what Combine and an Offset that splits a shape
     /// make their polyline results from (native curves CV4a), and its [`ToolPlan::to_polyline`]. Empty when it adds none
     /// and has none.
@@ -352,7 +414,7 @@ impl ToolPlan {
         let adds_polyline = self
             .edits
             .iter()
-            .any(|e| matches!(e, PlanEdit::Add { shape } if !shape.is_native()));
+            .any(|e| matches!(e, PlanEdit::Add { shape, .. } if !shape.is_native()));
         let removed = self.edits.iter().filter_map(|e| match e {
             PlanEdit::Remove { id } if adds_polyline && !self.kept_native.contains(id) => Some(*id),
             _ => None,
@@ -403,6 +465,32 @@ impl ToolPlan {
     /// Writes the plan into `d` (a working copy) and returns the new selection ([`AfterSelect`]). Shared by
     /// [`ToolPlan::preview`] and the commit, so a preview shows exactly what Apply writes.
     pub(crate) fn apply_to(&self, d: &mut ProjectData) -> Selection {
+        let sel = &self.key.doc.selection;
+        if !self.lifted {
+            return self.write(d).0;
+        }
+        // that it works was seen when the plan was made
+        self.write_lifted(d)
+            .map_or_else(|_| sel.clone(), |(s, _)| s)
+    }
+
+    /// [`ToolPlan::apply_to`] through the groups in the selection. Returns the names of the groups that are gone as well, and does
+    /// nothing when the result has no place, for the reason given.
+    fn write_lifted(&self, d: &mut ProjectData) -> Result<(Selection, Vec<String>), &'static str> {
+        let sel = &self.key.doc.selection;
+        let (ids, gone) = lift::through(d, sel, |d, _| Ok(self.write(d)), sel)?;
+        if self.select == AfterSelect::Results {
+            return Ok((ids, gone));
+        }
+        // what was selected stays so, a shape in a group or the group
+        let mut there = crate::ids::all_ids(d);
+        there.retain(|id| sel.contains(id));
+        Ok((there.into_iter().collect(), gone))
+    }
+
+    /// Writes the edits into `d`: the new selection, and what the new shapes were made from.
+    fn write(&self, d: &mut ProjectData) -> (Selection, lift::Made) {
+        let mut from: Vec<&[ObjectId]> = vec![];
         let mut replaced: Vec<ObjectId> = vec![];
         let mut removed: Vec<ObjectId> = vec![];
         let mut added: Vec<LoopData> = vec![];
@@ -422,7 +510,10 @@ impl ToolPlan {
                     }
                 }
                 PlanEdit::Remove { id } => removed.push(*id),
-                PlanEdit::Add { shape } => added.push(shape.clone()),
+                PlanEdit::Add { shape, from: f } => {
+                    added.push(shape.clone());
+                    from.push(f);
+                }
                 PlanEdit::Move { ids, dx, dy } => moves.push((ids.clone(), *dx, *dy)),
                 PlanEdit::PlainText { group } => texts.push(*group),
                 PlanEdit::Place(p) => places.push(p.clone()),
@@ -439,7 +530,7 @@ impl ToolPlan {
             let changes = crate::commands::translate_each_changes(d, &moves);
             // moves of objects that exist are always valid; a refused batch leaves the copy as it was
             if crate::document::edit::apply(d, changes).is_err() {
-                return self.key.doc.selection.clone();
+                return (self.key.doc.selection.clone(), lift::Made::new());
             }
         }
         crate::commands::modify::place(d, &places);
@@ -488,7 +579,9 @@ impl ToolPlan {
         if let Some((members, name, r)) = regroup {
             crate::commands::fit_joints::regroup(d, members, name, r);
         }
-        match self.select {
+        let new = d.loops[start..].iter().map(|l| l.id);
+        let made = new.zip(from.into_iter().map(<[_]>::to_vec)).collect();
+        let select = match self.select {
             AfterSelect::Results => replaced
                 .into_iter()
                 .chain(d.loops[start..].iter().map(|l| l.id))
@@ -503,7 +596,8 @@ impl ToolPlan {
                     d.loops.iter().any(|l| l.id == *id) || d.instances.iter().any(|i| i.id == *id)
                 })
                 .collect(),
-        }
+        };
+        (select, made)
     }
 }
 
@@ -519,6 +613,9 @@ pub trait ShapeTool: Sync {
 /// A tool with typed parameters; [`Typed`] adapts it to [`ShapeTool`].
 pub trait TypedTool: Sync {
     type Params;
+    /// It works on the shapes of the selected groups, as if they were loose: `ctx` has them so. False for a tool that takes a group as
+    /// a whole.
+    const THROUGH_GROUPS: bool = false;
     fn descriptor() -> &'static ToolDescriptor;
     /// The typed parameters from validated values of the tool's form.
     fn params(values: &Values) -> Result<Self::Params, FieldError>;
@@ -588,7 +685,11 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
         T::descriptor()
     }
     fn available(&self, ctx: &ToolContext) -> Result<(), Unavailable> {
-        T::available(ctx)
+        match ctx.lifted().filter(|_| T::THROUGH_GROUPS) {
+            None => T::available(ctx),
+            Some(Err(why)) => Err(Unavailable::Refused(why)),
+            Some(Ok(l)) => T::available(&within(ctx, &l)),
+        }
     }
     fn plan(&self, ctx: &ToolContext, values: &Values) -> Result<ToolPlan, ToolError> {
         let d = T::descriptor();
@@ -602,9 +703,16 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
             })
             .map_err(ToolError::Field)?;
         let params = T::params(values).map_err(ToolError::Field)?;
-        T::available(ctx).map_err(ToolError::Unavailable)?;
-        let p = T::edits(ctx, &params);
-        Ok(ToolPlan {
+        self.available(ctx).map_err(ToolError::Unavailable)?;
+        let lifted = match ctx.lifted().filter(|_| T::THROUGH_GROUPS) {
+            Some(Ok(l)) => Some(l),
+            _ => None,
+        };
+        let p = match &lifted {
+            Some(l) => T::edits(&within(ctx, l), &params),
+            None => T::edits(ctx, &params),
+        };
+        let mut plan = ToolPlan {
             key: ctx.key(d.id, values),
             label: p.label.unwrap_or(d.title),
             edits: p.edits,
@@ -612,7 +720,35 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
             select: p.select,
             to_polyline: p.to_polyline,
             kept_native: p.kept_native,
-        })
+            lifted: lifted.is_some(),
+        };
+        if plan.lifted && !plan.edits.is_empty() {
+            match plan.write_lifted(&mut ctx.data.clone()) {
+                Ok((_, gone)) => plan.notes.extend(gone.iter().map(|name| {
+                    let text = tr_f("{name} is empty now, so it is gone.", &[("name", name)]);
+                    ToolNote::info(EMPTY_GROUP, text)
+                })),
+                Err(why) => {
+                    plan.edits.clear();
+                    plan.notes = vec![ToolNote::warning(NO_PLACE, tr(why))];
+                }
+            }
+        }
+        Ok(plan)
+    }
+}
+
+/// A group is gone, because the tool left nothing in it.
+pub const EMPTY_GROUP: &str = "groups.empty";
+/// The result has no place among the groups the shapes are in, so nothing was done.
+pub const NO_PLACE: &str = "groups.no_place";
+
+/// `ctx` with the shapes of the groups loose.
+fn within<'a>(ctx: &ToolContext<'a>, l: &'a Lifted) -> ToolContext<'a> {
+    ToolContext {
+        data: &l.data,
+        selection: &l.selection,
+        ..*ctx
     }
 }
 

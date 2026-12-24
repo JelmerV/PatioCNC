@@ -80,9 +80,19 @@ pub fn offset(
         selection: sel,
         revision: doc.edit_ver(),
         points: None,
+        lifts: None,
     };
-    let (edits, skips, kept_native) = match why::in_part(doc.data(), sel) {
-        Some(_) => Default::default(),
+    let lifted = parts::lift::needs(doc.data(), sel).then(|| parts::lift::lift(doc.data(), sel));
+    let (edits, skips, kept_native) = match &lifted {
+        Some(Err(_)) => Default::default(),
+        Some(Ok(l)) => {
+            let ctx = crate::tools::ToolContext {
+                data: &l.data,
+                selection: &l.selection,
+                ..ctx
+            };
+            crate::tools::offset::plan_dist(&ctx, dist, keep)
+        }
         None => crate::tools::offset::plan_dist(&ctx, dist, keep),
     };
     let plan = crate::tools::ToolPlan {
@@ -96,8 +106,9 @@ pub fn offset(
         select: crate::tools::AfterSelect::Results,
         to_polyline: vec![],
         kept_native,
+        lifted: matches!(lifted, Some(Ok(_))),
     };
-    let consumed = doc.consumed_curves(&plan.consumed());
+    let consumed = super::tools::consumed(doc, &plan);
     let o = run_selecting(
         doc,
         Some(tr(plan.label)),

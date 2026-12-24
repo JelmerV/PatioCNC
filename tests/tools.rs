@@ -443,7 +443,7 @@ fn offset_corner_styles_control_outer_corners() {
             .unwrap();
         let p = plan(&d, &v);
         match &p.edits[0] {
-            PlanEdit::Add { shape } => shape.pts.len() / 2,
+            PlanEdit::Add { shape, .. } => shape.pts.len() / 2,
             other => panic!("expected Add, got {other:?}"),
         }
     };

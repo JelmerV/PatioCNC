@@ -6,6 +6,7 @@ use super::{derived, outcome, Outcome};
 use crate::document::edit::EditError;
 use crate::document::{Changed, Document};
 use crate::ids::LayerId;
+use crate::parts::lift;
 use crate::selection::Selection;
 use crate::shapes::linked::{self, Feature};
 
@@ -28,7 +29,8 @@ fn place(
 }
 
 /// Adds linked feature `feature` (`editing` none), with new outlines on `layer`, or changes the settings and sources of
-/// the feature of group `editing`; its outlines become the selection.
+/// the feature of group `editing`; its outlines become the selection. A feature of a shape in a group without linked copies goes into
+/// that group; all its sources have to be in it.
 pub fn put(
     doc: &mut Document,
     editing: Option<i64>,
@@ -36,6 +38,19 @@ pub fn put(
     layer: Option<LayerId>,
 ) -> Result<Outcome<Placed>, EditError> {
     let label = feature.label();
+    let sources: Selection = feature.sources().collect();
+    // sources in a group: the feature is made beside them, and the group stays selected when it was
+    if editing.is_none() && lift::needs(doc.data(), &sources) {
+        let selected = doc.selection().clone();
+        return place(doc, label, |d| {
+            let made = |d: &mut crate::model::ProjectData, _: &Selection| {
+                let ids = linked::put(d, None, feature, layer)?;
+                let from = |id| (id, sources.iter().copied().collect());
+                Ok((ids.clone(), ids.into_iter().map(from).collect()))
+            };
+            lift::through(d, &sources, made, &selected).map(|(ids, _)| ids)
+        });
+    }
     place(doc, label, |d| linked::put(d, editing, feature, layer))
 }
 

@@ -27,6 +27,18 @@ pub fn is_current(doc: &Document, plan: &ToolPlan, points: Option<Points>) -> bo
     ToolContext::of(doc).with_points(points).state() == plan.key.doc
 }
 
+/// The curved shapes `plan` makes polylines of, to name them after its step. The document finds those it replaces on the drawing
+/// itself, but not those in groups.
+pub(crate) fn consumed(doc: &Document, plan: &ToolPlan) -> Vec<crate::document::curves::Lost> {
+    let mut out = doc.consumed_curves(&plan.consumed());
+    if plan.lifted {
+        let straight: Vec<_> = plan.straightened().collect();
+        let of = doc.consumed_curves(&straight).into_iter();
+        out.extend(of.map(|(id, name, _)| (id, name, false)));
+    }
+    out
+}
+
 /// Writes `plan` as one step and selects what its [`crate::tools::AfterSelect`] says. Its notes are the caller's to show.
 pub fn commit(doc: &mut Document, plan: &ToolPlan) -> Result<Outcome<Selection>, CommitError> {
     commit_at(doc, plan, None)
@@ -41,7 +53,7 @@ pub fn commit_at(
     if !is_current(doc, plan, points) {
         return Err(CommitError::Stale);
     }
-    let consumed = doc.consumed_curves(&plan.consumed());
+    let consumed = consumed(doc, plan);
     let o = run_selecting(
         doc,
         Some(tr(plan.label)),

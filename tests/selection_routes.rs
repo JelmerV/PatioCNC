@@ -378,6 +378,7 @@ fn no_shape_tool_works_on_the_loose_shapes_of_a_mixed_selection() {
             selection: &sel,
             revision: 0,
             points: None,
+            lifts: None,
         };
         for t in REGISTRY {
             let id = t.descriptor().id.0;

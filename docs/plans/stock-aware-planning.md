@@ -5,6 +5,9 @@ Nothing here is implemented. The maintainer asked for this study on 23 December 
 it is not worth it. Written against `main` at `6c8760d`. An [independent review](#independent-review) attacked the first
 version; this version carries its corrections.
 
+The maintainer approved [SLD1 to SLD8](#decisions-for-the-maintainer) on 24 December 2026, each as proposed, with one
+condition: [a test cut](#the-test-cut) must confirm the short limit before any toolpath changes for it.
+
 Every number below is a simulation on a grid. Nothing was cut on a machine, and a clean result is not a machine validation.
 
 ## Answer
@@ -16,8 +19,8 @@ Every number below is a simulation on a grid. Nothing was cut on a machine, and 
    It would buy shorter programs where operations overlap. The reviewer looked for a counter-example and found none.
 2. **What is missing is a written load rule.** The app does not define what a pass may take. After the hunt's fixes (#316)
    8, 36 or 38 of 1,211 tools still overload in 676 random jobs, depending only on how "overload" is measured. A default
-   finishing pass reads ×1.0 or ×1.4 of a full slot, one with 1 mm on the walls ×1.2 or ×4.6. Until that is decided, no check
-   and no fix has a target.
+   finishing pass reads ×1.0 or ×1.4 of a full slot, one with 1 mm on the walls ×1.2 or ×4.6. SLD1 now sets it, and a test cut
+   has to confirm its short limit.
 3. **Enforce the rule in the hunt's harness first.** It judges the final G-code, it is independent of the generator, and
    it costs users nothing. Then close what it finds, each fix in its own strategy.
 4. **A load check in the product is a later go or no-go.** It would warn about the user's own job, which no test sample
@@ -137,7 +140,7 @@ What the measures disagree about:
 
 The corner figures are real geometry: where a full-depth finishing pass meets the next wall, it faces that wall's strip over
 its whole width for as long as the strip is thick. Whether 1 mm of that is an overload is a machining judgement that a
-simulation cannot make. That is [SLD1](#decisions-for-the-maintainer), and everything else waits for it.
+simulation cannot make. [SLD1](#decisions-for-the-maintainer) sets the limit and [a test cut](#the-test-cut) has to confirm it.
 
 ### Cases the hunt did not list
 
@@ -305,7 +308,7 @@ Three steps; SL2 is two or three PRs. None changes a file format.
 ```text
 Scope:       The load rule as a CAM contract and as the hunt harness's judge. No product code, no output change.
 Owns:        docs/architecture/cam.md (one section), tests/toolpath_hunt/, docs/engineering/toolpath-hunt.md; overlap: #313 (after it)
-Depends on:  SLD1, SLD3 and SLD8 answered; #313 and #316 merged
+Depends on:  #313 and #316 merged (SLD1, SLD3 and SLD8 are approved)
 Plan:        docs/plans/stock-aware-planning.md#sl1-the-rule-written-and-enforced-in-the-harness
 Acceptance:  the tests above; the scan's findings listed in known.txt; golden drift: none
 Verify:      leaf
@@ -321,13 +324,15 @@ Each PR has a test that fails without it and explains every changed snapshot.
 - **Walls** (`strategy/profile.rs`, `plan.rs`): N2 and N3, as far as the rule calls them faults: hold "leave on walls" to a
   share of the tool, or let the finishing pass step down.
 - **Relief** (`strategy/relief/`): the finishing balls the rule still finds; `relief.rs` is near the size limit.
+- **Not before [the test cut](#the-test-cut):** any fix for a case that only the short limit finds. That is the corner
+  part of N2 and N3 and the relief's short links.
 - T7 and T17 are decided and belong to the hunt's follow-up PR. W8 and T16 stay with the hunt report.
 
 ```text
 Scope:       One area's remaining load findings. Output changes only for the jobs named in the commit.
 Owns:        one of: src/toolpath/plan.rs + dressup/ (clearing); strategy/profile.rs (walls); strategy/relief/ (relief);
              overlap: R4.2b and R4.4 edit the same files, one PR at a time per file
-Depends on:  SL1; the R4.2b migration of the strategy touched
+Depends on:  SL1; the R4.2b migration of the strategy touched; the test cut, for a case that only the short limit finds
 Plan:        docs/plans/stock-aware-planning.md#sl2-close-what-the-rule-finds
 Acceptance:  a failing-first test per case; known.txt shrinks; golden drift: explained per snapshot
 Verify:      shared contract
@@ -369,9 +374,11 @@ opening is in.
 
 ### Decisions for the maintainer
 
-| | Decision | Recommendation |
+All eight were approved as proposed by the maintainer on 24 December 2026, with the condition in SLD1.
+
+| | Decision | Approved |
 |---|---|---|
-| **SLD1** | **What may one pass take, and over what length?** The reference (a full-width slot at the pass depth, or the tool's own groove), the factor, and the length of path it is averaged over. A short length finds the corner of every finishing pass (×1.4 at the default 0.2 mm) | A full-width slot; ×1.5 over one tool diameter of path and ×3 over 1 mm; straight down, no deeper than the pass depth into more than a rim. That passes the default finishing pass and finds N2 and the 1 mm strip. It is a proposal from geometry: a cut on a machine should confirm the short limit before SL2 changes any output for it |
+| **SLD1** | **What may one pass take, and over what length?** The reference (a full-width slot at the pass depth, or the tool's own groove), the factor, and the length of path it is averaged over. A short length finds the corner of every finishing pass (×1.4 at the default 0.2 mm) | A full-width slot; ×1.5 over one tool diameter of path and ×3 over 1 mm; straight down, no deeper than the pass depth into more than a rim. That passes the default finishing pass and finds N2 and the 1 mm strip. **Condition:** the short limit comes from geometry, so [a test cut](#the-test-cut) must confirm it before any toolpath changes for it |
 | **SLD2** | **A load check in the product?** | Not yet. Decide with SL3's measurement, after SL1 and SL2. If yes: warn, at export |
 | **SLD3** | **Cones, and tools without a pass depth.** A slot is lenient for a V-bit (a 90° bit of 12.7 mm may take 6 mm at once at a pass of 2: ×1.4), equal passes take 1 : 3 : 5 (N4), and the inlay's V-bit has no pass depth at all (W8) | For SL1: judge cones by the depth of the tip per pass, and list Inlay, Plug, Photo and Drill as not judged. Equal-section passes for V-bits change every multi-pass V-bit program: decide on its own |
 | **SLD4** | **The budget of a product check**, if SLD2 says go | At export only; no more than the generation itself or 1 s, whichever is larger; 64 MB. Otherwise the smallest tools are not judged, and the check says so |
@@ -380,10 +387,24 @@ opening is in.
 | **SLD7** | **A line of information about air cutting (N5)** | Only with SL3 |
 | **SLD8** | **Hold trochoidal and adaptive clearing to their promise?** The section rule cannot: the raised pass depth is what was asked | Yes, in the harness: a flat tool engaged over more than 150° for longer than its diameter at a pass depth above the tool's own. After #316 a plain trochoidal pocket still has 27 mm of that, so it starts on `known.txt` until T7's opening and N1 are in |
 
+### The test cut
+
+The maintainer's condition on SLD1. The **short limit** is ×3 of a full-width slot over 1 mm of path.
+
+- **What waits for it:** every change to a toolpath that is made because of the short limit alone.
+- **What does not:** SL1, which changes no toolpath. The harness measures the short limit from the start and lists what
+  only it finds in `known.txt` as waiting for the cut. Fixes for what the long limit (×1.5 over a tool diameter), the
+  rule for going straight down or SLD8 finds do not wait either: N1, and N2 at its averaged ×3.1.
+- **What to cut** is the maintainer's choice. The cases where only the short limit speaks are the inside corner of a
+  full-depth finishing pass (×1.4 with 0.2 mm on an 18 mm wall, ×4.6 with 1.0 mm, 6 mm end mill) and the 1 mm links at the
+  bottom of a relief (×3.7, 6 mm ball).
+- **The result** is recorded here and in the rule's section of the CAM contracts, with the machine, the tool and the
+  material. If the cut moves the limit, SL1's judge and `known.txt` follow before any fix does.
+
 ## Risks
 
 - **The rule is set by geometry, not by broken tools.** The short limit of SLD1 decides whether N2, N3 and the relief links
-  are faults. A wrong guess makes SL2 change output for nothing, or leaves real overloads.
+  are faults. The test cut is the guard: no output changes for that limit before it.
 - **The harness's sample is not the users' jobs.** It overstates rare settings and overlaps operations only by chance.
   That is the argument for SL3 and why it stays on the list.
 - **A check that depends on a grid can flip near its limit.** SL1 tests a shifted job; findings report rounded values, and

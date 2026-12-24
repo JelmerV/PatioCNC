@@ -311,6 +311,26 @@ mod tests {
         );
     }
 
+    /// A plug that may come out otherwise, as its group was cut twice, hides no other change.
+    #[test]
+    fn a_plug_that_does_not_count_hides_no_other_change() {
+        let mut d = drawing();
+        d.loops[0].ops.clear();
+        let pocket: Selection = [d.loops[0].id].into_iter().collect();
+        let mut all = super::super::add_inlay(&mut d, &pocket, None).unwrap();
+        for l in d.loops.iter_mut().filter(|l| l.grp.is_some()) {
+            translate(l, 1.0, 0.0);
+        }
+        all.extend(&pocket);
+        let one = crate::parts::make_part(&mut d, &all, "G").unwrap();
+        crate::parts::duplicate_instance(&mut d, one, 0.0, 90.0).unwrap();
+        let settled = |w: &mut ProjectData| settle(&d, w, &Memo::default(), |_| {});
+        assert_eq!(settled(&mut d.clone()), Ok(vec![]));
+        let mut w = d.clone();
+        translate(&mut w.loops[0], 0.001, 0.0);
+        assert_eq!(settled(&mut w), Err(OTHER));
+    }
+
     #[test]
     fn a_feature_that_the_refresh_would_change_is_unlinked_and_an_inlay_refused() {
         let mut d = drawing();

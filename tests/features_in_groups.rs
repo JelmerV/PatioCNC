@@ -613,44 +613,41 @@ fn a_lost_source_leaves_the_result_and_refuses_to_cut() {
     assert_eq!(check_cutting(held.data()), Ok(()));
 }
 
-/// A tab the Part editor puts on a fillet holds it, although its operation has no list of tabs yet. The tile fill that follows the
-/// fillet does not wait for it: the step can be undone and done again.
+/// A Part can hold a tab for an operation without a list of tabs. Its session does not show that tab, and moves the outline it is on:
+/// that step too can be undone and done again, with a tile fill that follows the outline.
 #[test]
-fn an_edit_of_what_a_tab_holds_is_done_again() {
-    for by in [[0.5, 0.25], [0.0, 0.0], [3.3, -1.7]] {
-        let mut d = base();
-        d.ops[0].p.tabs = true;
-        let made = add(&mut d, fillet(1, &[0, 1]));
-        add(
-            &mut d,
-            tile(
-                made,
-                Pattern::Preset {
-                    shape: Preset::Diamond,
-                    size_mm: 7.0,
-                    coverage: 0.7,
-                },
-            ),
-        );
+fn an_edit_of_what_a_hidden_tab_holds_is_done_again() {
+    let mut d = base();
+    d.ops[0].p.tabs = true;
+    let made = add(&mut d, fillet(1, &[0, 1]));
+    let diamonds = Pattern::Preset {
+        shape: Preset::Diamond,
+        size_mm: 7.0,
+        coverage: 0.7,
+    };
+    add(&mut d, tile(made, diamonds));
+    for rot_deg in [0.0, 33.0] {
         let mut held = doc(&d);
         let top = group(&mut held, &whole(&d));
         edit(&mut held, |d| {
             let i = &mut d.instances[0];
-            (i.x, i.y, i.rot_deg) = (i.x + 0.1234, i.y + 0.4567, 33.0);
+            (i.x, i.y, i.rot_deg) = (i.x + 0.1234, i.y + 0.4567, rot_deg);
+            let l = d.parts[0].loops.iter().find(|l| l.id == id(made)).unwrap();
+            let [x, y] = [l.pts[0], l.pts[1]].map(|v| v as f64 / shapes::S);
+            let (op, s) = (d.ops[0].id, id(made));
+            d.parts[0].tabs.push(PartTabPt { op, s, x, y });
         });
-        let before = held.data().clone();
-        let mut sub = parts::edit_session(&before, top).unwrap();
-        let source = sub.loops.iter_mut().find(|l| l.id == id(1)).unwrap();
-        shapes::translate(source, by[0], by[1]);
-        let at = shapes::bbox(sub.loops.iter().find(|l| l.id == id(made)).unwrap()).unwrap();
-        let tab = shapes::tab_anchor(&sub.loops, id(made), [at[0], at[1] + 9.0]).unwrap();
-        sub.ops[0].p.tab_pts = Some(vec![tab]);
-        assert!(
-            commands::commit_session(&mut held, top, "Edit", &sub)
-                .unwrap()
-                .value
-        );
-        there_and_back(&mut held, &before);
+        for by in [[0.5, 0.25], [0.003, 0.0], [3.3, -1.7]] {
+            let before = held.data().clone();
+            let mut inner = held.session(parts::edit_session(&before, top).unwrap());
+            edit(&mut inner, |d| {
+                let source = d.loops.iter_mut().find(|l| l.id == id(1)).unwrap();
+                shapes::translate(source, by[0], by[1]);
+            });
+            let done = commands::commit_session(&mut held, top, "Edit", inner.data()).unwrap();
+            assert!(done.value, "{rot_deg} {by:?}");
+            there_and_back(&mut held, &before);
+        }
     }
 }
 

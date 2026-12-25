@@ -36,8 +36,9 @@ which is not changed. PutiaCNC projects still open.
 - **Corner relief with a *Corners* tool:** that tool now cuts the dogbones or T-bones, sized to its own diameter.
 - **A slow or missing network folder no longer freezes the window.**
 - **Click a toolpath** to select its operation.
-- **Fixed:** windows can be moved by their header again, zooming in stops at the stock, Windows shows the PatioCNC icon (unpin and pin it
-  again), and copying an inlay no longer cuts too many plugs.
+- **Fixed:** a new operation no longer misses its holding tabs after one with tabs placed by hand, *Save as* no longer replaces another
+  project without asking, `Ctrl+S` works while you type in a field, windows can be moved by their header again, zooming in stops at the
+  stock, Windows shows the PatioCNC icon (unpin and pin it again), and copying an inlay no longer cuts too many plugs.
 
 ## 0.9.1
 

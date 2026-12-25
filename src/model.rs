@@ -122,6 +122,8 @@ pub struct OpenedGroup {
     pub at: PartInstance,
     /// The definitions that the project also places outside the opened group: they have linked copies.
     pub outside: std::collections::BTreeSet<ObjectId>,
+    /// The operations that cut something outside the opened group.
+    pub ops: std::collections::BTreeSet<OperationId>,
     /// The tabs of what is outside the group.
     pub tabs: crate::parts::even_tabs::Memo,
 }

@@ -14,7 +14,7 @@ Supported PutiaCNC names map to PatioCNC in [src/legacy.rs](../src/legacy.rs). N
 
 | id | Family | Old name | Read as | Where | Test |
 |---|---|---|---|---|---|
-| L-PUTIA-01 | Project | `"app": "putia-cnc"`; `.putia`, `.putiacnc` | `"patio-cnc"`; Save asks for a new `.patio` name and never overwrites the old file | `src/persistence/mod.rs` `load_project_with_report`; `gui/src/app/files.rs` | `tests/legacy_names.rs`; `files::saved_project_tests::a_putiacnc_project_opens_and_save_does_not_overwrite_it` |
+| L-PUTIA-01 | Project | `"app": "putia-cnc"`; `.putia`, `.putiacnc`, `.json` | `"patio-cnc"`; Save asks for a new `.patio` name and never overwrites the old file | `src/persistence/mod.rs` `load_project_with_report`; `gui/src/app/files.rs` | `tests/legacy_names.rs`; `files::saved_project_tests::a_putiacnc_project_opens_and_save_does_not_overwrite_it`, `a_putiacnc_project_named_json_is_not_overwritten_either` |
 | L-PUTIA-02 | Recovery snapshot | `"putia-recovery-v1"`, `*.putia-recovery` | `"patio-recovery-v1"` | `gui/src/recovery.rs` | `recovery::tests::a_putiacnc_recovery_snapshot_is_offered` |
 | L-PUTIA-03 | Tool library export | `"putia-cnc-tools"` | `"patio-cnc-tools"` | `src/toollib.rs` `ToolLibs::import` | `tests/legacy_names.rs` |
 | L-PUTIA-04 | Tool library store | `"putia-cnc-toollibs"` | `"patio-cnc-toollibs"` (written back new) | `src/toollib.rs` `ToolLibs::parse_json` | `tests/legacy_names.rs` |
@@ -25,7 +25,9 @@ Supported PutiaCNC names map to PatioCNC in [src/legacy.rs](../src/legacy.rs). N
 Not translated: the old binaries (`putiacnc`, `putia-gcode`, `putia-i18n`), the `PUTIACNC_*` and `PUTIA_*` environment
 variables, the old desktop id and the old MIME type (PatioCNC lists it in its `.desktop` file without defining it).
 
-A recovery copy is read as a file of its project is, by the same rules. One of another format is listed with the reason and not deleted.
+A recovery copy is read as a file of its project is, by the same rules. One of another format is listed with the reason
+and not deleted; *Do not show again* renames it to `*.refused`. Copies written now say `"patio-recovery-v2"`: earlier versions check only
+that tag, and would restore a project format they do not know with parts missing. They leave such a copy alone.
 
 ## Project format at import
 

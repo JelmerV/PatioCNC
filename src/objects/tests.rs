@@ -1,4 +1,5 @@
 use super::*;
+use crate::selection::Selection;
 use crate::shapes;
 
 #[test]
@@ -89,7 +90,7 @@ fn groups_come_first_and_say_how_many_copies_they_have() {
     let mut d = project();
     let sel = [d.loops[1].id, d.loops[2].id].into_iter().collect();
     let a = crate::parts::make_part(&mut d, &sel, "Holes").unwrap();
-    assert_eq!(rows(&d)[0].kind, "Group");
+    assert_eq!(rows(&d)[0].kind, "Independent group");
     let b = crate::parts::duplicate_instance(&mut d, a, 0.0, 30.0).unwrap();
     let r = rows(&d);
     let labels: Vec<&str> = r.iter().map(|r| r.label.as_str()).collect();
@@ -513,4 +514,48 @@ fn the_lock_of_a_text_is_its_rows_own() {
     assert!(set_locked(&mut d, &ids, false));
     assert!(d.loops[..2].iter().all(|l| !crate::locks::shape(&d, l)));
     assert_eq!(row(&d), Some((false, false)));
+}
+
+#[test]
+fn many_names_at_once_are_the_same_as_one_by_one() {
+    let mut d = project();
+    for k in 0..12 {
+        let at = 10.0 * k as f64;
+        d.loops
+            .push(shapes::new_rect([at, 0.0], [at + 5.0, 5.0], 0.0, None));
+    }
+    crate::ids::normalize(&mut d);
+    let labels = ShapeLabels::new(&d);
+    for l in &d.loops {
+        assert_eq!(labels.of(l.id), shape_label(&d, l.id));
+    }
+}
+
+/// What does not show is not selected with everything else, and its row says so: it could be moved or deleted unseen.
+#[test]
+fn a_group_with_only_hidden_layers_is_hidden() {
+    let mut d = project();
+    let all: Selection = d.loops.iter().map(|l| l.id).collect();
+    let other = d.add_layer("Marks");
+    let one: Selection = all.iter().copied().take(2).collect();
+    for l in d.loops.iter_mut().filter(|l| one.contains(&l.id)) {
+        l.lay = Some(other);
+    }
+    let mut both = one.clone();
+    let first = both.pop_first().unwrap();
+    both.insert(crate::parts::make_part(&mut d, &Selection::from([first]), "Marks").unwrap());
+    let mut file = shapes::blank_project();
+    file.data = d;
+    let mut doc = crate::document::Document::new(file, String::new());
+    // a group in a group: what shows is asked at every level
+    let _ = crate::commands::groups::group(&mut doc, &both).unwrap();
+    let mut d = doc.data().clone();
+    assert!(crate::nesting::is_nested(&d));
+    let g = d.instances[0].id;
+    assert!(crate::selection::all_shown(&d).contains(&g));
+    d.layers.iter_mut().find(|l| l.id == other).unwrap().hidden = true;
+    let shown = crate::selection::all_shown(&d);
+    assert!(!shown.contains(&g) && shown.len() == d.loops.len());
+    let row = rows(&d).into_iter().find(|r| r.shapes == [g]).unwrap();
+    assert!(row.layer_hidden && !row.hidden);
 }

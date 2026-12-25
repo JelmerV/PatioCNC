@@ -118,6 +118,38 @@ pub fn shape_label(d: &ProjectData, id: ObjectId) -> String {
         .unwrap_or_default()
 }
 
+/// [`shape_label`] for many shapes of one project: the first few one by one, then all of them at once, as each one looks through the
+/// whole drawing.
+pub struct ShapeLabels<'a> {
+    d: &'a ProjectData,
+    asked: std::cell::Cell<usize>,
+    all: std::cell::OnceCell<HashMap<ObjectId, String>>,
+}
+
+impl<'a> ShapeLabels<'a> {
+    pub fn new(d: &'a ProjectData) -> Self {
+        Self {
+            d,
+            asked: Default::default(),
+            all: Default::default(),
+        }
+    }
+
+    pub fn of(&self, id: ObjectId) -> String {
+        self.asked.set(self.asked.get() + 1);
+        if self.asked.get() <= 4 {
+            return shape_label(self.d, id);
+        }
+        let all = self.all.get_or_init(|| {
+            let rows = Facts::new(self.d).scope(&self.d.loops, &self.d.groups, None);
+            (rows.iter())
+                .flat_map(|r| r.shapes.iter().map(|id| (*id, r.label.clone())))
+                .collect()
+        });
+        all.get(&id).cloned().unwrap_or_default()
+    }
+}
+
 /// The rows of the drawing itself: the placed groups, then one per unit in drawing order.
 pub fn rows(d: &ProjectData) -> Vec<Row> {
     let facts = Facts::new(d);
@@ -275,6 +307,7 @@ impl<'a> Facts<'a> {
         let names: HashMap<ObjectId, &str> =
             d.parts.iter().map(|p| (p.id, p.name.as_str())).collect();
         let by_layer = crate::locks::by_layer(d);
+        let shown = nesting::shown(d);
         let row = |i: &PartInstance| {
             let name = names.get(&i.part).copied().unwrap_or_default();
             let group = GroupRow {
@@ -288,7 +321,7 @@ impl<'a> Facts<'a> {
                 label: label(i, name, numbers.get(&i.id).copied()),
                 named: !i.name.trim().is_empty(),
                 kind: match (group.linked(), group.copies) {
-                    (false, _) => tr("Group").to_string(),
+                    (false, _) => tr("Independent group").to_string(),
                     (true, 1) => tr("Linked group").to_string(),
                     (true, n) => tr_f("Linked group · {n} copies", &[("n", &n)]),
                 },
@@ -296,7 +329,7 @@ impl<'a> Facts<'a> {
                 layer: LayerRef::Mixed(vec![]),
                 hidden: i.hide,
                 locked: i.lock,
-                layer_hidden: false,
+                layer_hidden: !shown.contains(&i.part),
                 layer_locked: by_layer(i),
                 ops: (d.ops.iter().enumerate())
                     .filter(|(k, _)| cut.is_some_and(|c| c.contains(k)))

@@ -108,6 +108,8 @@ pub fn add_layer_operation(d: &mut ProjectData, layer: LayerId, kind: OpKind) ->
     let mut p = crate::shapes::new_op_params(d, kind);
     crate::flute::unflipped(&mut p);
     p.layers = vec![layer];
+    // tabs placed by hand on what the last operation cuts are none for this one: it starts with even ones
+    p.tab_pts = None;
     d.ops.push(Operation {
         name: String::new(),
         id,

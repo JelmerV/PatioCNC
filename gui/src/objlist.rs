@@ -340,7 +340,7 @@ impl List<'_> {
         let hidden = self.index.hidden_objects;
         if hidden > 0 {
             ui.add_space(2.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.weak(tr_n(
                     hidden as u64,
                     "{n} hidden object",

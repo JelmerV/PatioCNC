@@ -173,6 +173,7 @@ impl App {
                 )
             })
             .filter(|o| !geometry.clone().any(|l| d.op_cuts(o, l)))
+            .filter(|o| !(d.opened.as_ref()).is_some_and(|g| g.ops.contains(&o.id)))
             .map(|o| o.id)
             .collect();
         let fresh: Vec<patiocnc_core::ids::OperationId> = empty

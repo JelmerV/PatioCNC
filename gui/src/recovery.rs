@@ -83,6 +83,9 @@ fn now() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
+/// The tag of the copies written now. Earlier versions check nothing else, and would restore a project format they do not know
+/// without what they do not know in it: they leave a copy with this tag alone.
+const FORMAT: &str = "patio-recovery-v2";
 fn lock_path(path: &Path) -> PathBuf {
     path.with_extension("lock")
 }
@@ -101,7 +104,9 @@ fn read(path: &Path) -> Result<Kept, String> {
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let kept: Kept = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     // compat(L-PUTIA-02): a PutiaCNC recovery snapshot restores like one of PatioCNC's
-    if patiocnc_core::legacy::current_tag(&kept.format) != "patio-recovery-v1" {
+    let tag = patiocnc_core::legacy::current_tag(&kept.format);
+    // the first tag is read to say why a copy of an earlier version is refused
+    if tag != FORMAT && tag != "patio-recovery-v1" {
         return Err("Unknown recovery format".into());
     }
     Ok(kept)
@@ -276,7 +281,7 @@ impl State {
         let mut project = project.clone();
         project.v = CURRENT_VERSION;
         let snapshot = Snapshot {
-            format: "patio-recovery-v1".into(),
+            format: FORMAT.into(),
             saved: now(),
             original: path.into(),
             project,
@@ -328,6 +333,19 @@ impl State {
         self.next = Instant::now();
         Ok(restored)
     }
+    /// Stops offering the copy at `path`, which this version cannot restore. The file stays, under the name returned.
+    pub fn set_aside(&mut self, path: &Path) -> Result<PathBuf, String> {
+        let guard = lock(path)
+            .map_err(|_| tr("This recovery copy is already open in another window.").to_string())?;
+        let mut name = path.as_os_str().to_owned();
+        name.push(".refused");
+        let to = PathBuf::from(name);
+        fs::rename(path, &to).map_err(|e| e.to_string())?;
+        drop(guard);
+        let _ = fs::remove_file(lock_path(path));
+        self.candidates.retain(|c| c.file != path);
+        Ok(to)
+    }
     pub fn status(&self, modified: bool, path: &str, enabled: bool) -> String {
         if !modified {
             return tr(if path.is_empty() {
@@ -365,6 +383,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         return;
     }
     let mut restore = None;
+    let mut aside = None;
     let mut later = false;
     egui::Area::new(egui::Id::unique("recovery_shield"))
         .movable(false)
@@ -391,7 +410,13 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     ui.add(egui::Label::new(egui::RichText::new(name).strong()).truncate()).on_hover_text(&candidate.original);
                     ui.weak(tr_f("Recovery saved {minutes} minutes ago",&[("minutes",&(now().saturating_sub(candidate.saved)/60))]));
                     match &candidate.refused {
-                        Some(why) => { ui.label(why); }
+                        Some(why) => {
+                            ui.label(why);
+                            ui.weak(candidate.file.display().to_string());
+                            if ui.button(tr("Do not show again")).on_hover_text(tr("Keeps the recovery copy in its folder, but no longer offers it")).clicked() {
+                                aside = Some(candidate.file.clone());
+                            }
+                        }
                         None => if ui.button(tr("Restore copy")).clicked(){restore=Some(candidate.file.clone());}
                     }
                 });
@@ -407,6 +432,11 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     }
     if later {
         app.ui.recovery.open = false;
+    }
+    if let Some(path) = aside {
+        if let Err(e) = app.ui.recovery.set_aside(&path) {
+            app.say(crate::app::Level::Error, e);
+        }
     }
     if let Some(path) = restore {
         app.ui.recovery.open = false;
@@ -491,6 +521,26 @@ mod tests {
         let project = read(&file).unwrap().load().unwrap().0;
         assert_eq!(project.name, "From PutiaCNC");
         assert_eq!(project.app, "patio-cnc");
+        fs::remove_dir_all(directory).unwrap();
+    }
+    /// A copy this version cannot restore was offered at every start, without a way to end that. The file itself stays.
+    #[test]
+    fn a_refused_copy_can_be_set_aside() {
+        let directory = temp();
+        let folder = directory.join("recovery");
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("1-2.patio-recovery");
+        let project = serde_json::json!({"app": "patio-cnc", "v": 3, "name": "x", "data": {}});
+        let text = serde_json::json!({"format": "patio-recovery-v1", "saved": 1, "original": "", "project": project}).to_string();
+        fs::write(&file, &text).unwrap();
+        let mut state = State {
+            candidates: scan(&folder),
+            ..State::default()
+        };
+        assert!(state.candidates[0].refused.is_some());
+        let kept = state.set_aside(&file).unwrap();
+        assert!(state.candidates.is_empty() && scan(&folder).is_empty());
+        assert_eq!(fs::read_to_string(kept).unwrap(), text);
         fs::remove_dir_all(directory).unwrap();
     }
     fn snapshot_of(project: serde_json::Value) -> String {

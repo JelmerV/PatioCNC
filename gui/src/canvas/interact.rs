@@ -111,7 +111,7 @@ impl App {
             // one that is selected by its own id, as by a click on its layer, stays selected, also in a group in Design
             hover_w.and_then(|w| {
                 (app.pick_selected(w, tol).map(|h| h.shape))
-                    .or_else(|| (app.pick_target(w, tol)).map(|h| h.id(frame.policy.features)))
+                    .or_else(|| (app.pick_target(w, tol)).map(|h| app.picked_id(&h)))
             })
         } else {
             None

@@ -29,12 +29,14 @@ pub(in super::super) fn tab_rows(
         p.tab_h.unwrap_or(dflt(k, Setting::TabHeight)),
     );
     let names = [tr("Automatic"), tr("Manual")];
+    let why = patiocnc_core::why::manual_tabs(p).map(tr);
     let mut s = card_section("op_tabs", id, lmin).check("tabs", tr("Holding tabs"), &mut p.tabs);
     if layout {
         rec(Setting::TabLayout);
         s = s
             .custom("placement", tr("Placement"), seg_width(ui, &names), |ui, _| {
-                let (c, r) = crate::zoomcard::seg2(ui, names, ["", tr("Starts from the evenly spaced tabs, which you can then move, add or remove")], place);
+                let tips = ["", tr("Starts from the evenly spaced tabs, which you can then move, add or remove")];
+                let (c, r) = crate::widgets::why_ui(ui.add_enabled_ui(why.is_none(), |ui| crate::zoomcard::seg2(ui, names, tips, place)), why).inner;
                 let ch = c.is_some_and(|i| i != place);
                 if let Some(i) = c {
                     place = i;

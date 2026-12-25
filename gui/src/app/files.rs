@@ -16,20 +16,22 @@ const PROJECT_EXTENSIONS: &[&str] = &[
     patiocnc_core::legacy::PROJECT_EXTENSIONS[1],
 ];
 
-/// Whether Save writes to `path` itself. Not when there is no file yet, and not when it is a PutiaCNC project (compat(L-PUTIA-01)):
-/// that file is never overwritten in the new format, so Save asks for a name, with `.patio` suggested beside it.
-fn save_in_place(path: &str) -> bool {
-    !path.is_empty() && !patiocnc_core::legacy::is_project_path(Path::new(path))
-}
-
 impl App {
+    /// Whether Save writes to `path` itself. Not when there is no file yet, and not when it is a PutiaCNC project (compat(L-PUTIA-01)),
+    /// whatever its name: that file is never overwritten in the new format, so Save asks for a name, with `.patio` suggested beside it.
+    fn save_in_place(&self, path: &str) -> bool {
+        !path.is_empty()
+            && !patiocnc_core::legacy::is_project_path(Path::new(path))
+            && self.ui.putia_file.as_deref() != Some(path)
+    }
+
     /// The file named on the command line (a double-clicked project).
     pub fn open_argument(&mut self, path: &str) {
         if !self.dispatch_import(path) {
             // what the start had to say stays
-            let said = self.ui.error.take();
+            let said = self.take_message();
             self.open(path);
-            self.ui.error = said.or(self.ui.error.take());
+            self.say_first(said);
         }
     }
 
@@ -47,6 +49,8 @@ impl App {
             let t = std::time::Instant::now();
             let text = std::fs::read_to_string(&path);
             let bytes = text.as_ref().map_or(0, |s| s.len() as u64);
+            let putia = (text.as_ref()).is_ok_and(|s| patiocnc_core::persistence::is_putia(s));
+            let gone = (text.as_ref()).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
             let loaded = text
                 .map_err(|e| ("read", e.to_string()))
                 .and_then(|s| patiocnc_core::load_project_with_report(&s).map_err(|e| ("load", e)));
@@ -79,7 +83,13 @@ impl App {
                     a.request(Action::Open(path));
                     return;
                 }
-                a.apply_opened(&path, loaded.map_err(|e| e.1));
+                if gone {
+                    a.ui.prefs.recent.retain(|r| *r != path);
+                }
+                if loaded.is_ok() {
+                    a.ui.putia_file = putia.then(|| path.clone());
+                }
+                a.apply_opened(&path, loaded.map_err(|e| e.1), putia);
             })
         });
     }
@@ -94,31 +104,29 @@ impl App {
             ),
             String,
         >,
+        putia: bool,
     ) {
         match loaded {
             Ok((p, notes)) => {
                 self.ui.file_work.forget_project();
                 self.doc.replace(p, path.to_string());
+                // what the start had to say stays
+                let said = self.take_message();
                 self.reset_after_load();
+                self.say_first(said);
                 self.say_load_notes(notes);
-                if patiocnc_core::legacy::is_project_path(Path::new(path)) {
-                    let note = tr("This project was saved by PutiaCNC. It is open as a PatioCNC project; Save writes it as a new .patio file and leaves this file as it is.");
-                    let msg = match &self.ui.error {
-                        Some(prev) => format!("{prev} {note}"),
-                        None => note.to_string(),
-                    };
-                    self.say(crate::app::Level::Info, msg);
+                if putia {
+                    self.say_too(Level::Info, tr("This project was saved by PutiaCNC. It is open as a PatioCNC project; Save writes it as a new .patio file and leaves this file as it is."));
                 }
                 crate::prefs::push_recent(&mut self.ui.prefs.recent, path);
                 self.restore_workspace(path);
                 self.doc.capture_saved_data();
             }
             Err(e) => {
-                self.say(
-                    crate::app::Level::Error,
-                    tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)]),
+                self.say_too(
+                    Level::Error,
+                    &tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)]),
                 );
-                self.ui.prefs.recent.retain(|r| r != path);
             }
         }
     }
@@ -166,13 +174,37 @@ impl App {
     /// Says what loading changed in an older file (core's load report), each as a warning.
     fn say_load_notes(&mut self, notes: Vec<patiocnc_core::persistence::Note>) {
         for note in notes {
-            let note = note.to_string();
-            let msg = match &self.ui.error {
-                Some(prev) => format!("{prev} {note}"),
-                None => note,
-            };
-            self.say(crate::app::Level::Warning, msg);
+            self.say_too(Level::Warning, &note.to_string());
         }
+    }
+
+    /// Takes what the message bar says out of it.
+    fn take_message(&mut self) -> Option<(Level, String)> {
+        let level = self.ui.banner_level_now();
+        self.ui.error.take().map(|msg| (level, msg))
+    }
+
+    /// Puts what was said earlier before what the message bar says now.
+    fn say_first(&mut self, said: Option<(Level, String)>) {
+        let Some((level, msg)) = said else { return };
+        let now = self.take_message();
+        self.say(level, msg);
+        if let Some((level, msg)) = now {
+            self.say_too(level, &msg);
+        }
+    }
+
+    /// Says `msg` after what the message bar says now, which stays; the bar has the more serious of the two levels.
+    pub(crate) fn say_too(&mut self, level: Level, msg: &str) {
+        let Some(prev) = self.ui.error.clone() else {
+            return self.say(level, msg.to_owned());
+        };
+        let level = match (self.ui.banner_level_now(), level) {
+            (Level::Error, _) | (_, Level::Error) => Level::Error,
+            (Level::Warning, _) | (_, Level::Warning) => Level::Warning,
+            _ => Level::Info,
+        };
+        self.say(level, format!("{prev} {msg}"));
     }
 
     /// The question for this project's file name is on screen.
@@ -286,6 +318,10 @@ impl App {
                         if kind == DlgKind::ExportGcode {
                             self.tp.export.export_snap = None;
                         }
+                    }
+                    Err(e) if kind == DlgKind::SaveAs => {
+                        self.ui.after_save.take_if(|_| !spare);
+                        self.say(Level::Error, tr_f("Save failed: {e}", &[("e", &e)]));
                     }
                     Err(e) if kind == DlgKind::SetupSheet => {
                         self.say(
@@ -420,14 +456,14 @@ impl App {
         } else {
             StartDir::default().or_folder_of(self.doc.path())
         };
-        self.spawn_dialog(DlgKind::SaveAs, move || {
+        self.spawn_file_job(DlgKind::SaveAs, move || {
             let mut dlg = rfd::FileDialog::new()
                 .add_filter(tr("PatioCNC project"), &[PROJECT_EXTENSION])
                 .set_file_name(format!("{name}.{PROJECT_EXTENSION}"));
             if let Some(d) = dir.find() {
                 dlg = dlg.set_directory(d);
             }
-            dlg.save_file()
+            dlg.save_file().map(confirmed_save_path).transpose()
         });
     }
 
@@ -444,7 +480,7 @@ impl App {
             return;
         }
         let path = self.save_path();
-        if !save_in_place(path) {
+        if !self.save_in_place(path) {
             self.save_as_dialog();
         } else {
             let path = path.to_owned();
@@ -457,7 +493,7 @@ impl App {
     /// for a *Save as* dialog that happens to be open.
     pub(crate) fn save_then(&mut self, action: Action) {
         self.ui.after_save = Some(action);
-        if self.save_as_is_open() && save_in_place(self.save_path()) {
+        if self.save_as_is_open() && self.save_in_place(self.save_path()) {
             self.ui.dlg.iter_mut().for_each(|d| d.spare = true);
         }
         self.save();
@@ -1032,6 +1068,8 @@ impl App {
             );
             return;
         }
+        // it was saved over by name: it is a PatioCNC project now
+        self.ui.putia_file.take_if(|p| p == path);
         let all = match &mut self.canvas.part_edit {
             Some(part) => part.mark_written(&mut self.doc, path, data, ver),
             None => self.doc.mark_written(path, data, ver),
@@ -1071,7 +1109,7 @@ fn project_format(path: &str) -> &'static str {
 }
 
 /// New saves use a recognizable project extension. Projects saved as `.json` still open, and Save keeps their path; PutiaCNC's
-/// `.putia` and `.putiacnc` open too, but Save asks for a new name (`save_in_place`).
+/// `.putia` and `.putiacnc` open too, but Save asks for a new name (`App::save_in_place`).
 fn project_save_path(mut path: std::path::PathBuf) -> std::path::PathBuf {
     if !path
         .extension()
@@ -1080,6 +1118,18 @@ fn project_save_path(mut path: std::path::PathBuf) -> std::path::PathBuf {
         path.set_extension(PROJECT_EXTENSION);
     }
     path
+}
+
+/// The file to save as for the answer of the dialog. It asked before replacing that file, not one the added extension names.
+fn confirmed_save_path(answer: std::path::PathBuf) -> Result<std::path::PathBuf, String> {
+    let path = project_save_path(answer.clone());
+    if path != answer && path.try_exists().map_err(|e| e.to_string())? {
+        return Err(tr_f(
+            "Choose {path} in the save dialog to confirm replacing it.",
+            &[("path", &path.display())],
+        ));
+    }
+    Ok(path)
 }
 
 #[cfg(test)]

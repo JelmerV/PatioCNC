@@ -29,7 +29,11 @@ fn g1e_opening_an_old_air_cut_project_makes_every_operation_an_air_cut() {
     let path = repo("tests/fixtures/old-project/air_cut_job.project.json");
     let mut a = App::new(None);
     a.open(&path.display().to_string());
-    assert_eq!(a.ui.error, None, "it opens without a note");
+    let said = a.ui.error.clone().unwrap_or_default();
+    assert!(
+        said.starts_with("This project was saved by PutiaCNC."),
+        "nothing else to say: {said}"
+    );
     let d = a.doc.data();
     assert!(!d.ops.is_empty() && d.ops.iter().all(|o| o.p.air));
     // the conversion happened in the loader, before the document took the project: opening is not an edit
@@ -169,7 +173,12 @@ fn g7_a_snapshot_is_read_as_the_file_is_with_its_job_dialect() {
     assert!(patiocnc_core::machines::old_machine_note(b.doc.data()).is_some());
     let mut a = App::new(None);
     a.perform(Action::Recover(snapshot));
-    assert!(a.ui.error.is_some() && a.ui.error == b.ui.error);
+    // the file also says whose it is, as Save does not write into it
+    let (copy, file) = (a.ui.error.clone().unwrap(), b.ui.error.clone().unwrap());
+    assert_eq!(
+        file.split(" This project was saved by").next(),
+        Some(copy.as_str())
+    );
     let recovered = a.doc.data().machine.clone().expect("a machine copy");
     // recovered it is the same as opened, not a project for the default machine
     assert_eq!(recovered.post, None);

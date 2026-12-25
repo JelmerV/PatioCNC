@@ -2385,8 +2385,11 @@ impl egui::Plugin for WhyTooltip {
 /// egui releases text focus at the beginning of Escape's frame. The canvas must still
 /// leave that key to the numeric editor that was active in the preceding frame.
 pub fn numeric_escape(ctx: &egui::Context) -> bool {
-    ctx.input(|i| i.key_pressed(egui::Key::Escape))
-        && ctx
-            .data(|d| d.get_temp::<u64>(egui::Id::unique("numeric_editor_frame")))
-            .is_some_and(|frame| ctx.cumulative_frame_nr().saturating_sub(frame) <= 1)
+    ctx.input(|i| i.key_pressed(egui::Key::Escape)) && numeric_editing(ctx)
+}
+
+/// Whether a number was being typed in this frame or the one before it.
+pub fn numeric_editing(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<u64>(egui::Id::unique("numeric_editor_frame")))
+        .is_some_and(|frame| ctx.cumulative_frame_nr().saturating_sub(frame) <= 1)
 }

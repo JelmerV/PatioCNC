@@ -13,12 +13,14 @@ pub struct Impact {
     /// How many of its objects (a placed text or a group counts once) are among the shapes, and how many it has in all.
     pub losing: usize,
     pub total: usize,
+    /// In the group editor: it also cuts something outside the opened group, which is not counted.
+    pub outside: bool,
 }
 
 impl Impact {
     /// It would be left with nothing to cut.
     pub fn emptied(&self) -> bool {
-        self.losing >= self.total
+        self.losing >= self.total && !self.outside
     }
     /// The sentence the question shows.
     pub fn text(&self) -> String {
@@ -35,6 +37,13 @@ impl Impact {
                     &[("op", &self.name), ("n", &self.total)],
                 )
             }
+        } else if self.outside {
+            tr_nf(
+                self.losing as u64,
+                "{op} loses {n} shape in this group",
+                "{op} loses {n} shapes in this group",
+                &[("op", &self.name)],
+            )
         } else {
             tr_nf(
                 self.total as u64,
@@ -46,8 +55,18 @@ impl Impact {
     }
 }
 
-/// The operations that would lose shapes if `sel` were deleted, in the order of the operation list.
+/// The operations that would lose shapes if `sel` were deleted, in the order of the operation list. The shapes of the groups that stay
+/// count too, once each.
 pub fn impact(d: &ProjectData, sel: &Selection) -> Vec<Impact> {
+    let left = crate::nesting::placed_counts(d, |i| !sel.contains(&i.id));
+    let grouped = |o| {
+        let stay = d
+            .parts
+            .iter()
+            .filter(|p| left.get(&p.id).is_some_and(|&n| n > 0));
+        stay.map(|p| d.unit_count_of(p.loops.iter().filter(|l| d.op_cuts(o, l))))
+            .sum::<usize>()
+    };
     d.ops
         .iter()
         .filter_map(|o| {
@@ -62,7 +81,8 @@ pub fn impact(d: &ProjectData, sel: &Selection) -> Vec<Impact> {
                 op: o.id,
                 name: crate::objects::operation_name(o),
                 losing,
-                total,
+                total: total + grouped(o),
+                outside: d.opened.as_ref().is_some_and(|g| g.ops.contains(&o.id)),
             })
         })
         .collect()
@@ -209,6 +229,53 @@ mod tests {
             .text()
             .contains("its only shape"));
         assert!(impact(&d, &Selection::new()).is_empty());
+    }
+
+    /// An operation that also cuts a group has something left.
+    #[test]
+    fn a_group_that_stays_is_something_to_cut() {
+        let mut d = shapes::blank_project().data;
+        d.loops = vec![
+            shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, None),
+            shapes::new_rect([30.0, 0.0], [50.0, 20.0], 0.0, None),
+        ];
+        crate::ids::normalize(&mut d);
+        let [a, b] = [d.loops[0].id, d.loops[1].id];
+        shapes::add_operation(&mut d, &[a, b].into(), crate::opkind::OpKind::Outside);
+        let group = crate::parts::make_part(&mut d, &[b].into(), "G").unwrap();
+        let im = impact(&d, &[a].into());
+        assert!(!im[0].emptied() && im[0].text().contains("loses 1 of its 2 shapes"));
+        assert!(impact(&d, &[a, group].into())[0].emptied(), "it goes too");
+    }
+
+    /// The group editor's drawing holds one group: an operation that also cuts something outside it is not left without shapes.
+    #[test]
+    fn in_the_group_editor_an_operation_keeps_what_it_cuts_outside() {
+        let mut d = shapes::blank_project().data;
+        d.loops = vec![
+            shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, None),
+            shapes::new_rect([30.0, 0.0], [50.0, 20.0], 0.0, None),
+        ];
+        crate::ids::normalize(&mut d);
+        let [a, b] = [d.loops[0].id, d.loops[1].id];
+        shapes::add_operation(
+            &mut d,
+            &[a, b].into_iter().collect(),
+            crate::opkind::OpKind::Outside,
+        );
+        shapes::add_operation(
+            &mut d,
+            &[b].into_iter().collect(),
+            crate::opkind::OpKind::Online,
+        );
+        let group = crate::parts::make_part(&mut d, &[b].into_iter().collect(), "G").unwrap();
+        let s = crate::parts::edit_session(&d, group).unwrap();
+        let im = impact(&s, &s.loops.iter().map(|l| l.id).collect());
+        assert_eq!(
+            im.iter().map(Impact::emptied).collect::<Vec<_>>(),
+            [false, true]
+        );
+        assert!(im[0].text().contains("in this group"), "{}", im[0].text());
     }
 
     /// Detach leaves a placed group in the drawing, without this one operation. Not one with linked copies, which would lose it too.

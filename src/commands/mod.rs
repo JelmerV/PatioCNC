@@ -785,10 +785,7 @@ pub fn add_operation_changes(
     }
     let mut p = shapes::new_op_params(d, kind);
     let members = kind != OpKind::Relief && kind != OpKind::Photo;
-    // manual tabs copied from the last operation stay only on shapes the new one cuts (the reference repair of an edit)
-    if let Some(v) = p.tab_pts.as_mut() {
-        v.retain(|t| members && sel.contains(&t.s) && d.loops.iter().any(|l| l.id == t.s));
-    }
+    shapes::keep_new_tabs(d, sel, members, &mut p);
     // nor are the last operation's flipped paths flipped in the new one
     crate::flute::unflipped(&mut p);
     let highest = d.ops.iter().map(|o| o.id.get()).max().unwrap_or(0);

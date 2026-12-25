@@ -215,6 +215,15 @@ pub fn join_linked(d: &ProjectData, units: Vec<Vec<ObjectId>>) -> Vec<Vec<Object
     joined
 }
 
+/// Everything that shows, as *Select all* takes it: the loose shapes and the placed groups, but not what is hidden by its own eye or by
+/// its layers.
+pub fn all_shown(d: &ProjectData) -> Selection {
+    let shown = crate::nesting::shown(d);
+    let loose = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id);
+    let groups = (d.instances.iter()).filter(|i| !i.hide && shown.contains(&i.part));
+    loose.chain(groups.map(|i| i.id)).collect()
+}
+
 /// How many separate things the selection holds: a placed text counts once, however many shapes it has.
 pub fn unit_count(d: &ProjectData, sel: &Selection) -> usize {
     let mut n = 0;

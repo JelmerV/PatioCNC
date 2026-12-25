@@ -1,8 +1,8 @@
 //! What the group editor's drawing holds beside the shapes of its Part, and where that goes when the Part is written back
 //! ([`super::commit_session`]).
 use super::to_local;
-use crate::ids::ObjectId;
-use crate::model::{OpenedGroup, PartDef, PartInstance, ProjectData};
+use crate::ids::{ObjectId, OperationId};
+use crate::model::{OpenedGroup, Operation, PartDef, PartInstance, ProjectData};
 use crate::nesting::{self, compose};
 use crate::parts::canonical_rot;
 use std::collections::{BTreeSet, HashSet};
@@ -28,6 +28,7 @@ pub(super) fn place_children(
     s.opened = Some(Box::new(OpenedGroup {
         at: inst.clone(),
         outside: outside(d, p.id, &held),
+        ops: ops_outside(d, p.id),
         tabs: Default::default(),
     }));
     if !d.cut_order.is_empty() && !s.instances.is_empty() {
@@ -36,6 +37,19 @@ pub(super) fn place_children(
         crate::cut_order::keep(d, s, &Default::default(), None);
         s.loops = own;
     }
+}
+
+/// The operations that cut something of `d` outside the group `part`.
+fn ops_outside(d: &ProjectData, part: ObjectId) -> BTreeSet<OperationId> {
+    let others = d.instances.iter().filter(|i| i.part != part);
+    let placed = nesting::reachable_from(d, others.map(|i| i.part));
+    let parts = (d.parts.iter()).filter(|p| p.id != part && placed.contains(&p.id));
+    let shapes: Vec<_> = d.loops.iter().chain(parts.flat_map(|p| &p.loops)).collect();
+    let cuts = |o: &&Operation| shapes.iter().any(|l| d.op_cuts(o, l));
+    let above = d.opened.iter().flat_map(|o| o.ops.iter().copied());
+    (d.ops.iter().filter(cuts).map(|o| o.id))
+        .chain(above)
+        .collect()
 }
 
 /// The definitions `held` in the group `part` that `d` places outside it as well, with all they hold.

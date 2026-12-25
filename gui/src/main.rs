@@ -201,11 +201,11 @@ fn main() -> eframe::Result<()> {
             // settings or tool libraries that could not be read were set aside on the way here: say where they went
             let notes = prefs::take_notes();
             if !notes.is_empty() {
-                app.say(app::Level::Warning, notes.join(" "));
+                app.say_too(app::Level::Warning, &notes.join(" "));
             }
             if let Some(r) = &imported {
                 let (level, msg) = toolmgr::legacy_import_message(r);
-                app.say(level, msg);
+                app.say_too(level, &msg);
             }
             if let Some(q) = &scenes.obj_query {
                 objlist::set_query(&app.ctx, q.clone());
@@ -231,9 +231,9 @@ fn main() -> eframe::Result<()> {
             theme::apply_style(&cc.egui_ctx, &app.ui.theme);
             app.ui.recovery = recovery::State::start(toolmgr::config_dir(), &app.ctx);
             if let Some(path) = recovered {
-                app.say(
+                app.say_too(
                     app::Level::Warning,
-                    patiocnc_core::i18n::tr_f(
+                    &patiocnc_core::i18n::tr_f(
                         "An interrupted setup restore was rolled back. Recovery files: {folder}",
                         &[("folder", &path.display())],
                     ),

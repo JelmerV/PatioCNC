@@ -125,6 +125,9 @@ pub struct Chrome {
     pub empty_ops: Vec<OperationId>,
     /// Set by a right-click on the drawing; the next frame treats it as the Esc key.
     pub esc_request: bool,
+    /// *Save* asked for from a field, for the next frame, and the text field that gets the keyboard back then
+    /// (`App::save_from_field`).
+    pub after_field: Option<(super::actions::ActionId, Option<egui::Id>)>,
     pub last_title: String,
     /// The OpenGL renderer and version, read once from the first frame (for Help > About > Copy system info).
     pub gl_info: String,
@@ -162,6 +165,8 @@ pub struct Chrome {
     pub dlg: Option<Dlg>,
     /// The files being read and written on worker threads.
     pub file_work: super::file_work::FileWork,
+    /// The project file that was opened, when PutiaCNC saved it.
+    pub putia_file: Option<String>,
     /// Action to carry on with once the project is saved.
     pub after_save: Option<Action>,
     pub quit_ok: bool,
@@ -230,6 +235,7 @@ impl Chrome {
             notes: Vec::new(),
             empty_ops: Vec::new(),
             esc_request: false,
+            after_field: None,
             last_title: String::new(),
             gl_info: String::new(),
             usage_info: None,
@@ -252,6 +258,7 @@ impl Chrome {
             blocked: None,
             dlg: None,
             file_work: super::file_work::FileWork::new(),
+            putia_file: None,
             after_save: None,
             quit_ok: false,
             want_quit: false,

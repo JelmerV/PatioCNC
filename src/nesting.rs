@@ -372,6 +372,21 @@ pub(crate) fn outside(d: &ProjectData) -> impl Iterator<Item = ObjectId> + '_ {
     d.opened.iter().flat_map(|o| o.outside.iter().copied())
 }
 
+/// The definitions in which something shows: a shape that is not hidden, itself or by its layer, also in a group in it.
+pub fn shown(d: &ProjectData) -> HashSet<ObjectId> {
+    let order = outer_first(&d.parts, &index(&d.parts)).unwrap_or_default();
+    let mut out = HashSet::new();
+    for i in order.into_iter().rev() {
+        let p = &d.parts[i];
+        if p.loops.iter().any(|l| !d.shape_hidden(l))
+            || (p.children.iter()).any(|c| !c.hide && out.contains(&c.part))
+        {
+            out.insert(p.id);
+        }
+    }
+    out
+}
+
 /// The definitions the drawing uses: placed by an instance, or held by one that is. In the group editor also those with copies
 /// outside the opened group, which an edit there reaches.
 pub fn used(d: &ProjectData) -> HashSet<ObjectId> {
@@ -516,8 +531,8 @@ pub fn repair(d: &mut ProjectData) -> usize {
     cut + closing.len()
 }
 
-/// After [`repair`] took references out of a loaded file: places every group that nothing places any more, so its shapes are not
-/// dropped with it. Such a group stands in the middle of the stock and is not cut (`skip`), since nobody asked for it to be.
+/// After [`repair`] took references out of a loaded file: places every group that nothing places, so its shapes are not dropped
+/// with it. Such a group stands in the middle of the stock and is not cut (`skip`), since nobody asked for it to be.
 /// Returns their names. The new instances have no id yet: `ids::normalize` gives them one.
 pub fn place_lost(d: &mut ProjectData) -> Vec<String> {
     let used = used(d);

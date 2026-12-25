@@ -79,17 +79,36 @@ pub fn repair_refs(d: &mut ProjectData) {
         v.retain(|t| t.s.is_real() && live.get(&t.s).is_some_and(|l| l.uses_operation(o.id)));
     }
     crate::parts::repair_refs(d, &ids);
+    repair_shape_groups(d);
+    // of arrays with one id the first stays: what is on it is repeated once
+    let mut seen = std::collections::HashSet::new();
+    d.arrays.retain(|a| seen.insert(a.id));
     crate::arrays::prune(d);
     repair_layer_refs(d);
     crate::model::generated::repair(d);
     crate::cut_order::tidy(d);
 }
 
-/// Layer references point at layers that exist: a shape (top-level or in a Part) on a layer that is gone is on the first layer, an
+/// A shape's import or text group is one that exists, and each has an id of its own: the first keeps it, as it is the one that
+/// counted. An edit is refused while a reference dangles, so a file with one could be opened but not changed.
+fn repair_shape_groups(d: &mut ProjectData) {
+    let parts = (d.parts.iter_mut()).map(|p| (&mut p.loops, &mut p.groups));
+    for (loops, groups) in std::iter::once((&mut d.loops, &mut d.groups)).chain(parts) {
+        let mut seen = std::collections::HashSet::new();
+        groups.retain(|g| seen.insert(g.id));
+        for l in loops.iter_mut() {
+            l.grp.take_if(|g| !seen.contains(g));
+        }
+    }
+}
+
+/// Layer references point at layers that exist, of which each has an id of its own (the first keeps it): a shape (top-level or in a Part) on a layer that is gone is on the first layer, an
 /// operation stops cutting a layer that is gone, and the active layer falls back to the first one. A shape on a missing layer already
 /// counted as on the first layer; without this a later layer that got the same id (`add_layer` takes the highest id + 1) would take
 /// those shapes and be cut by those operations.
 fn repair_layer_refs(d: &mut ProjectData) {
+    let mut seen = std::collections::HashSet::new();
+    d.layers.retain(|l| seen.insert(l.id));
     let live: Vec<LayerId> = std::iter::once(LayerId::FIRST)
         .chain(d.layers.iter().map(|l| l.id))
         .collect();
@@ -192,6 +211,18 @@ pub fn tabs_drop(ops: &mut [Operation], gone: &[ObjectId]) {
         if let Some(v) = o.p.tab_pts.as_mut() {
             v.retain(|t| !gone.contains(&t.s));
         }
+    }
+}
+
+/// Of the manual tabs a new operation for `sel` takes over from the last one, `p` keeps those on the shapes it cuts (`members`: it
+/// cuts the selection). When there are none, here or in a group, it starts with even tabs: an empty list would cut its parts loose.
+pub(crate) fn keep_new_tabs(d: &ProjectData, sel: &Selection, members: bool, p: &mut OpParams) {
+    let Some(v) = p.tab_pts.as_mut() else { return };
+    v.retain(|t| members && sel.contains(&t.s) && d.loops.iter().any(|l| l.id == t.s));
+    // no operation has this id yet
+    let new = OperationId::allocated(i64::MAX);
+    if v.is_empty() && !(members && !crate::parts::tabs_for_new(d, sel, new).is_empty()) {
+        p.tab_pts = None;
     }
 }
 
@@ -380,7 +411,9 @@ pub fn add_operation(
         add_inlay(d, sel);
         return None;
     }
-    let p = new_op_params(d, kind);
+    let mut p = new_op_params(d, kind);
+    let members = kind != OpKind::Relief && kind != OpKind::Photo;
+    keep_new_tabs(d, sel, members, &mut p);
     let id = d.new_operation_id();
     d.ops.push(Operation {
         name: String::new(),
@@ -388,7 +421,7 @@ pub fn add_operation(
         p,
     });
     let from = link_new_operation(d, sel, id, kind);
-    if kind != OpKind::Relief && kind != OpKind::Photo {
+    if members {
         for (part, tabs) in crate::parts::tabs_for_new(d, sel, id) {
             d.parts[part].tabs.extend(tabs);
         }

@@ -427,6 +427,9 @@ impl App {
                 .add_enabled(why.is_none(), button.selected(open))
                 .on_disabled_hover_text(why.unwrap_or_default())
                 .on_hover_text(tip);
+            if crate::app::blocked::tried(&r) {
+                self.run_action(ui.ctx(), id); // says why not
+            }
             if r.clicked() {
                 if open {
                     self.close_tool_windows();

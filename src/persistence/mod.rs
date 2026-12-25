@@ -19,9 +19,9 @@ pub enum Note {
     /// The manual tabs of these operations (their labels, in file order) were anchored by shape index, as versions before stable
     /// shape ids wrote them. Those anchors cannot be read: an operation left without a manual tab gets evenly spaced tabs instead.
     OldTabs(Vec<String>),
-    /// This many groups inside groups led back into themselves or to a group that is not in the file, and were taken out.
+    /// This many placed groups led back into themselves or to a group that is not in the file, and were taken out.
     BrokenGroups(usize),
-    /// These groups were only reached through such a reference. They were put on the drawing, not cut, so nothing is lost.
+    /// These groups are in the file but nothing places them. They were put on the drawing, not cut, so nothing is lost.
     LostGroups(Vec<String>),
     /// This many groups of a PutiaCNC project could not be made here. Their shapes are loose.
     LooseGroups(usize),
@@ -33,8 +33,8 @@ impl std::fmt::Display for Note {
             Note::OldTabs(ops) => f.write_str(&compat::old_tab_text(ops)),
             Note::BrokenGroups(n) => f.write_str(&i18n::tr_n(
                 *n as u64,
-                "{n} group inside another could not be placed and was taken out: it held itself or was missing from the file.",
-                "{n} groups inside others could not be placed and were taken out: they held themselves or were missing from the file.",
+                "{n} group could not be placed and was taken out: it held itself or was missing from the file.",
+                "{n} groups could not be placed and were taken out: they held themselves or were missing from the file.",
             )),
             Note::LostGroups(names) => f.write_str(&i18n::tr_nf(
                 names.len() as u64,
@@ -103,7 +103,7 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     }
     f.app = "patio-cnc".into();
     f.v = CURRENT_VERSION;
-    let mut notes = repair_groups(&mut f.data);
+    let mut notes = repair_groups(&mut f.data, putia);
     crate::flute::keep_named(&mut f.data);
     validate_and_normalize(&mut f.data);
     crate::nesting::check(&f.data).map_err(|e| e.to_string())?;
@@ -175,19 +175,25 @@ fn source(json: &str) -> Result<Source, String> {
     }
 }
 
-/// Takes the references out of a loaded file's nested groups that cannot be followed, and says so. The current-format stage would
-/// do it too, but silently, and would drop what only they reached.
-fn repair_groups(d: &mut ProjectData) -> Vec<Note> {
-    if !crate::nesting::is_nested(d) {
+/// Takes the placed groups out of a loaded file that cannot be followed, puts the groups nothing places on the drawing, and says so.
+/// The current-format stage would do it too, but silently, and would drop what only they reached: one damaged number took a whole
+/// tree of groups away. A PutiaCNC file can hold a Part that nothing places (it is not on its drawing either): that one is dropped.
+fn repair_groups(d: &mut ProjectData, putia: bool) -> Vec<Note> {
+    if d.parts.is_empty() && d.instances.is_empty() {
         return vec![];
     }
     // first, so that a reference means the same Part before and after ids are made unique
     ids::normalize(d);
-    let cut = crate::nesting::repair(d);
-    if cut == 0 {
-        return vec![];
+    let there: std::collections::HashSet<_> = d.parts.iter().map(|p| p.id).collect();
+    let placed = d.instances.len();
+    d.instances.retain(|i| there.contains(&i.part));
+    let cut = placed - d.instances.len() + crate::nesting::repair(d);
+    let mut notes = vec![];
+    if cut > 0 {
+        notes.push(Note::BrokenGroups(cut));
+    } else if putia {
+        return notes;
     }
-    let mut notes = vec![Note::BrokenGroups(cut)];
     let lost = crate::nesting::place_lost(d);
     if !lost.is_empty() {
         notes.push(Note::LostGroups(lost));
@@ -212,6 +218,11 @@ pub const CURRENT_VERSION: u32 = 5;
 
 /// The latest format number PutiaCNC wrote. A file of its first versions has none.
 const PUTIA_VERSION: u64 = 2;
+
+/// Whether the project file `json` is one PutiaCNC saved, whatever its name (compat(L-PUTIA-01)): Save does not write into it.
+pub fn is_putia(json: &str) -> bool {
+    matches!(source(json), Ok(Source::Putia))
+}
 
 /// Refuses a project whose operations do not each have their own id: an id of 0 links no shape, and two operations with one id
 /// would both cut every shape linked to it. Operation ids are not renumbered on load (a shape names its operations by id, so

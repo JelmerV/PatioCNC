@@ -51,9 +51,24 @@ pub fn claims_escape(app: &App) -> bool {
         || (app.canvas.mode != Mode::Select && app.ui.canvas_policy().draw)
 }
 
+/// Whether this frame's Esc ended the typing in a text field, the search box or a name: egui has let go of the field already. Called
+/// every frame, as it remembers when a field had the keyboard.
+fn left_text_field(ctx: &egui::Context) -> bool {
+    let (id, frame) = (
+        egui::Id::unique("text_field_frame"),
+        ctx.cumulative_frame_nr(),
+    );
+    if ctx.text_edit_focused() {
+        ctx.data_mut(|d| d.insert_temp(id, frame));
+    }
+    ctx.input(|i| i.key_pressed(Key::Escape))
+        && (ctx.data(|d| d.get_temp::<u64>(id))).is_some_and(|f| frame.saturating_sub(f) <= 1)
+}
+
 pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // a right-click on the drawing counts as Esc: it is fed in as the key, so every place that listens for Esc answers it
-    if std::mem::take(&mut app.ui.esc_request) {
+    let clicked = std::mem::take(&mut app.ui.esc_request);
+    if clicked {
         ctx.input_mut(|i| {
             i.events.push(egui::Event::Key {
                 key: Key::Escape,
@@ -66,8 +81,10 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     }
     // egui releases focus at the start of Escape's frame. A menu still owns
     // that key until its contents are drawn, including a row's command menu.
-    if ctx.egui_wants_keyboard_input()
-        || crate::widgets::numeric_escape(ctx)
+    // A right-click is for the drawing, also when it took the keyboard from a field.
+    let left_field = left_text_field(ctx) || crate::widgets::numeric_escape(ctx);
+    if (left_field && !clicked)
+        || ctx.egui_wants_keyboard_input()
         || (ctx.input(|i| i.key_pressed(Key::Escape)) && crate::widgets::any_popup_open(ctx))
     {
         return;

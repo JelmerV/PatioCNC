@@ -405,8 +405,7 @@ pub static ACTIONS: &[Action] = &[
     act!(Redo, n_("Redo"), Edit, Any, keys: [cmd_shift(Key::Z), cmd(Key::Y)], palette: Some("edit again"), why: |a| some(patiocnc_core::why::redo(a.doc.history().can_redo(Scope::All))), run: |a, _| a.do_redo()),
     act!(History, n_("History…"), Edit, Any, keys: [cmd(Key::H)], palette: Some("undo redo steps changes"), why: ok, run: |a, _| a.ui.win.history = !a.ui.win.history),
     act!(SelectAll, n_("Select all"), Edit, Any, keys: [cmd(Key::A)], palette: Some("everything"), why: ok, run: |a, _| {
-        let d = a.doc.data();
-        let all = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).chain(d.instances.iter().filter(|i| !i.hide).map(|i| i.id)).collect();
+        let all = patiocnc_core::selection::all_shown(a.doc.data());
         a.doc.set_selection(all);
     }),
     act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: |a| some(patiocnc_core::why::groups::duplicate_independent(a.doc.data(), a.doc.selection())), run: |a, _| a.duplicate_selection()),
@@ -587,6 +586,25 @@ impl App {
         (a.run)(self, ctx);
     }
 
+    /// *Save* and *Save as* also work while a number or text field has the keyboard. The field takes what was typed first: it lets go in
+    /// this frame, and the project is saved at the start of the next. A text field then has the keyboard again: what is typed on would
+    /// be shortcuts, and Backspace would delete what is selected. A number is done, as after Enter.
+    fn save_from_field(&mut self, ctx: &egui::Context) {
+        // Ctrl+Shift+S first: `consume_key` ignores an extra Shift
+        for id in [ActionId::SaveAs, ActionId::Save] {
+            if ctx.input_mut(|i| action(id).shortcuts().any(|k| i.consume_key(k.mods, k.key))) {
+                let field = ctx.memory(|m| m.focused());
+                if let Some(field) = field {
+                    ctx.memory_mut(|m| m.surrender_focus(field));
+                }
+                let back = field.filter(|_| !crate::widgets::numeric_editing(ctx));
+                self.ui.after_field = Some((id, back));
+                ctx.request_repaint();
+                return;
+            }
+        }
+    }
+
     /// Ctrl+K always works. Focused workspace controls also allow help.
     /// Tab placement and point editing reserve plain letters. Try more modifiers first
     /// because egui's `consume_key` ignores an extra Shift.
@@ -598,7 +616,16 @@ impl App {
         {
             self.run_action_from(ctx, ActionId::Palette, Surface::Shortcut);
         }
+        if let Some((id, field)) = self.ui.after_field.take() {
+            self.run_action_from(ctx, id, Surface::Shortcut);
+            if let Some(field) = field {
+                ctx.memory_mut(|m| m.request_focus(field));
+            }
+        }
         let focused = ctx.egui_wants_keyboard_input();
+        if ctx.text_edit_focused() && !self.ui.commands.open && self.ui.delete_ask.is_none() {
+            self.save_from_field(ctx);
+        }
         if self.ui.commands.open
             || self.ui.delete_ask.is_some()
             || (focused && !crate::shortcuts::workspace_focus(ctx))

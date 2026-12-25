@@ -7,7 +7,7 @@
 use crate::i18n::{n_, tr, tr_dyn, tr_f, tr_n};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData};
-use crate::objects;
+use crate::objects::{self, ShapeLabels};
 
 /// Which part of the project a change is about (the comparison groups its list by it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -166,6 +166,7 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
         before.loops.iter().map(|l| (l.id, l)).collect();
     let after_by_id: std::collections::HashMap<ObjectId, &LoopData> =
         after.loops.iter().map(|l| (l.id, l)).collect();
+    let (before_labels, after_labels) = (ShapeLabels::new(before), ShapeLabels::new(after));
     for (bi, ai) in match_shapes(&before.loops, &after.loops) {
         let mut push = |edit: ShapeEdit, text: String| {
             out.push(Change {
@@ -181,17 +182,11 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
         match (bi, ai) {
             (None, Some(j)) => push(
                 ShapeEdit::Added,
-                tr_f(
-                    "{shape} added",
-                    &[("shape", &objects::shape_label(after, j))],
-                ),
+                tr_f("{shape} added", &[("shape", &after_labels.of(j))]),
             ),
             (Some(i), None) => push(
                 ShapeEdit::Removed,
-                tr_f(
-                    "{shape} removed",
-                    &[("shape", &objects::shape_label(before, i))],
-                ),
+                tr_f("{shape} removed", &[("shape", &before_labels.of(i))]),
             ),
             (Some(i), Some(j)) => {
                 let (Some(&b), Some(&a)) = (before_by_id.get(&i), after_by_id.get(&j)) else {
@@ -200,7 +195,7 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                 if b == a {
                     continue;
                 }
-                let name = objects::shape_label(after, j);
+                let name = after_labels.of(j);
                 if b.pts != a.pts || b.c != a.c {
                     if let Some([dx, dy]) = translation(b, a).filter(|_| b.c == a.c) {
                         let (dx, dy) = (dx as f64 / 1000.0, dy as f64 / 1000.0);
@@ -257,7 +252,7 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                 }
                 if b.name.trim() != a.name.trim() {
                     let old = if b.name.trim().is_empty() {
-                        objects::shape_label(before, i)
+                        before_labels.of(i)
                     } else {
                         b.name.trim().to_string()
                     };

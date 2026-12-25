@@ -406,6 +406,12 @@ pub fn closed_outline(d: &ProjectData, sel: &Selection) -> Reason {
     }
 }
 
+/// Placing the tabs of an operation by hand: a tab is held by a shape linked to it. What it cuts because of its layer would have none.
+pub fn manual_tabs(p: &crate::model::OpParams) -> Reason {
+    let by_layer = !p.layers.is_empty() && p.tab_pts.is_none();
+    by_layer.then_some(n_("Not for an operation that cuts whole layers: add its shapes to it, and take the layers off"))
+}
+
 /// Undo and redo.
 pub fn undo(can: bool) -> Reason {
     (!can).then_some(n_("Nothing to undo yet"))

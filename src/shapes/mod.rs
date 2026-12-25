@@ -29,6 +29,7 @@ pub use edit::{
 };
 pub use linked_offset::{LinkedOffset, LinkedOffsetError, OffsetSide};
 pub use offset::{offset_loop, offset_loop_with_join};
+pub(crate) use ops::keep_new_tabs;
 pub use ops::{
     add_inlay, add_operation, as_copy, assign_to_op, auto_tab_points, auto_tabs, copy_text_group,
     default_op_params, delete_shapes, edit_operation_shapes, link_new_operation, new_op_params,

@@ -368,6 +368,34 @@ fn hostile_files_are_repaired_with_a_note_or_refused() {
     assert!(notes.is_empty());
     assert_eq!(again.data.parts, f.data.parts);
     assert_eq!(again.data.instances, f.data.instances);
+    // the one placement on the drawing leads nowhere: the whole tree under it is still there, and said to be
+    let mut d = data();
+    let tree = d.instances[0].part;
+    let name = (d.parts.iter().find(|p| p.id == tree).unwrap())
+        .name
+        .clone();
+    for i in d.instances.iter_mut().filter(|i| i.part == tree) {
+        i.part = id(77);
+    }
+    let gone = d.instances.iter().filter(|i| i.part == id(77)).count();
+    let (f, notes) = load(d).unwrap();
+    assert_eq!(
+        notes,
+        [
+            Note::BrokenGroups(gone),
+            Note::LostGroups(vec![name.clone()])
+        ]
+    );
+    assert_eq!(f.data.parts, data().parts);
+    // without groups in groups too, and when nothing places the group at all
+    let mut d = data();
+    d.parts.retain(|p| p.children.is_empty());
+    d.parts.truncate(1);
+    d.instances.clear();
+    let lost = d.parts[0].name.clone();
+    let (f, notes) = load(d).unwrap();
+    assert_eq!(notes, [Note::LostGroups(vec![lost])]);
+    assert_eq!((f.data.parts.len(), f.data.instances.len()), (1, 1));
     // ids shared by nested and top-level instances, zero and reserved ones
     let mut d = data();
     d.parts[0].children[0].id = id(2);

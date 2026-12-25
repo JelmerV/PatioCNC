@@ -97,24 +97,20 @@ impl Contour {
                 Seg::Cubic { c1, c2, .. } => Seg::Cubic { c1: c2, c2: c1, to },
             });
         }
-        let nodes = if self.closed {
+        let nodes: Vec<usize> = if self.closed {
             (0..n).map(|k| (n - k) % n).collect()
         } else {
             (0..=n).map(|k| n - k).collect()
         };
-        (
-            Contour {
-                start: self.end(),
-                segs,
-                closed: self.closed,
-            },
-            Remap { nodes },
-        )
+        let mut out = Contour::of(self.end(), segs, self.closed);
+        self.carry_types(&mut out, nodes.iter().copied().enumerate());
+        (out, Remap { nodes })
     }
 
     /// Split segment `i` at parameter `t` (0 < t < 1) into two of the same kind. The new node is
     /// `i + 1`; later nodes move up by one. The geometry is unchanged (de Casteljau for cubics,
-    /// the same circle for arcs).
+    /// the same circle for arcs). The handles beside a split get shorter, so a symmetric node there
+    /// is a smooth one afterwards.
     pub fn split(&self, i: usize, t: f64) -> Result<(Contour, Remap), CurveError> {
         self.validate()?;
         let seg = *self.segs.get(i).ok_or(CurveError::NoSuchSeg)?;
@@ -125,14 +121,11 @@ impl Contour {
         let mut segs = self.segs.clone();
         segs[i] = s0;
         segs.insert(i + 1, s1);
-        let nodes = (0..self.node_count())
+        let nodes: Vec<usize> = (0..self.node_count())
             .map(|k| if k <= i { k } else { k + 1 })
             .collect();
-        let out = Contour {
-            start: self.start,
-            segs,
-            closed: self.closed,
-        };
+        let mut out = Contour::of(self.start, segs, self.closed);
+        self.carry_types(&mut out, nodes.iter().copied().enumerate());
         // A split too near an end leaves a degenerate piece: refused, not returned invalid.
         out.validate()?;
         Ok((out, Remap { nodes }))
@@ -204,11 +197,7 @@ impl Contour {
             }
             nodes.push(segs.len());
         }
-        let mut contour = Contour {
-            start: m.apply(self.start),
-            segs,
-            closed: self.closed,
-        };
+        let mut contour = Contour::of(m.apply(self.start), segs, self.closed);
         if contour.closed {
             // Keep closure bitwise: the image of the same point is the same point, but guard it.
             let start = contour.start;
@@ -217,6 +206,9 @@ impl Contour {
             }
             nodes.pop();
         }
+        // any affine map keeps handles collinear and their lengths' ratio, so smooth and symmetric
+        // nodes stay so; where rounding or a strong stretch says otherwise, the geometry decides
+        self.carry_types(&mut contour, nodes.iter().copied().enumerate());
         // A large scale can leave the range; refused rather than returned invalid.
         contour.validate()?;
         Ok((

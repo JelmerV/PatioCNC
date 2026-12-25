@@ -789,8 +789,11 @@ struct Seen {
     by: Option<u64>,
 }
 
-/// What a feature reads of a source outline: not its name, whether it is hidden or locked, what cuts it or what it is grouped with.
+/// What a feature reads of a source outline: not its name, whether it is hidden or locked, what cuts it, what it is grouped with or
+/// the types of its nodes.
 fn geometry(l: &LoopData) -> LoopData {
+    let mut l = l.clone();
+    l.drop_node_types();
     LoopData {
         ops: vec![],
         grp: None,
@@ -800,7 +803,7 @@ fn geometry(l: &LoopData) -> LoopData {
         lock: false,
         start: None,
         arr: None,
-        ..l.clone()
+        ..l
     }
 }
 

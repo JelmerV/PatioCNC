@@ -124,7 +124,10 @@ pub struct WallSettings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Corners {
     Dogbone,
+    /// Into the longer of the two walls.
     TBone,
+    /// Into the shorter of the two walls: beside a tenon that is the tenon itself, so the part it goes through hides the relief.
+    TBoneShort,
 }
 
 impl Corners {
@@ -133,6 +136,7 @@ impl Corners {
         match s {
             Some("dogbone") => Some(Self::Dogbone),
             Some("tbone") => Some(Self::TBone),
+            Some("tbone-short") => Some(Self::TBoneShort),
             _ => None,
         }
     }

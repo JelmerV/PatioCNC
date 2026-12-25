@@ -50,27 +50,11 @@ fn follow(before: &ProjectData, w: &mut ProjectData, continuous: bool) -> (bool,
 }
 
 /// The reference repairs of an edit that made `w` from `before`: ids, what names something that is gone, and the flips of the flute
-/// paths it removed; and what is left keeps its cutting order (`cut_order::keep_rest`). False
-/// when that was not possible.
-#[must_use]
-fn settle(before: &ProjectData, w: &mut ProjectData) -> bool {
-    repair(before, w);
-    crate::cut_order::keep_rest(before, w)
-}
-
+/// paths it removed.
 fn repair(before: &ProjectData, w: &mut ProjectData) {
     crate::flute::normalize_ids(w);
     shapes::repair_refs(w);
     crate::flute::forget_removed(before, w);
-}
-
-/// `note` with what to say when [`settle`] did not keep the cutting order.
-fn with_order(note: Option<String>, kept: bool) -> Option<String> {
-    let order = (!kept).then(crate::cut_order::changed);
-    match (note, order) {
-        (Some(a), Some(b)) => Some(format!("{a} {b}")),
-        (a, b) => a.or(b),
-    }
 }
 
 /// `changes` with what the generators make of them ([`follow`]), for the commands that build their batch from the project
@@ -93,11 +77,8 @@ fn followed(
     if !changed {
         return (changes, note);
     }
-    let kept = settle(d, &mut w);
-    (
-        crate::document::derive_changes(d, &w),
-        with_order(note, kept),
-    )
+    repair(d, &mut w);
+    (crate::document::derive_changes(d, &w), note)
 }
 
 /// What a drag that is over makes of the sets it moved over the sheets (`Document::follow_moves_at_end`): `was` is where every shape lay
@@ -115,9 +96,8 @@ fn remade(was: &Boards, d: &ProjectData, changes: Vec<Change>) -> (Vec<Change>, 
     match crate::generators::follow_moves(crate::generators::REGISTRY, was, &mut w) {
         Ok(r) if r.changed.is_empty() => (changes, r.note()),
         Ok(r) => {
-            let kept = settle(d, &mut w);
-            let note = with_order(r.note(), kept);
-            (crate::document::derive_changes(d, &w), note)
+            repair(d, &mut w);
+            (crate::document::derive_changes(d, &w), r.note())
         }
         Err(e) => (changes, Some(e.to_string())),
     }
@@ -226,27 +206,19 @@ pub(crate) fn derived<R>(
     d: &ProjectData,
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> (R, Vec<Change>) {
-    let (r, changes, _) = derived_noting(d, false, f);
+    let (r, changes, _) = derived_noting(d, f);
     (r, changes)
 }
 
-/// [`derived`] with the note of the sets that followed ([`follow`]). `lifted`: `f` works through `parts::lift`, which has the cutting
-/// order right already.
+/// [`derived`] with the note of the sets that followed ([`follow`]).
 fn derived_noting<R>(
     d: &ProjectData,
-    lifted: bool,
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> (R, Vec<Change>, Option<String>) {
     let mut w = d.clone();
     let r = f(&mut w);
     let (_, note) = follow(d, &mut w, false);
-    let kept = if lifted {
-        repair(d, &mut w);
-        crate::cut_order::in_order(d, &w)
-    } else {
-        settle(d, &mut w)
-    };
-    let note = with_order(note, kept);
+    repair(d, &mut w);
     (r, crate::document::derive_changes(d, &w), note)
 }
 
@@ -273,8 +245,7 @@ fn on_working_copy<R>(
         return Ok(outcome(doc, r, Changed::default()));
     }
     let (_, note) = follow(doc.data(), &mut w, continuous);
-    let kept = settle(doc.data(), &mut w);
-    let note = with_order(note, kept);
+    repair(doc.data(), &mut w);
     let changes = crate::document::derive_changes(doc.data(), &w);
     let changed = if continuous {
         doc.follow_moves_at_end(moved);
@@ -305,19 +276,8 @@ pub(crate) fn run_selecting<R>(
     f: impl FnOnce(&mut ProjectData) -> R,
     pick: impl FnOnce(&R) -> Option<Selection>,
 ) -> Result<Outcome<R>, EditError> {
-    run_selecting_through(doc, label, false, f, pick)
-}
-
-/// [`run_selecting`] for a tool; `lifted` when it works on shapes of groups, through `parts::lift`.
-pub(crate) fn run_selecting_through<R>(
-    doc: &mut Document,
-    label: Option<&str>,
-    lifted: bool,
-    f: impl FnOnce(&mut ProjectData) -> R,
-    pick: impl FnOnce(&R) -> Option<Selection>,
-) -> Result<Outcome<R>, EditError> {
     doc.end_continuous();
-    let (r, changes, note) = derived_noting(doc.data(), lifted, f);
+    let (r, changes, note) = derived_noting(doc.data(), f);
     let select = pick(&r);
     let changed = if changes.is_empty() {
         if let Some(s) = select {
@@ -658,7 +618,7 @@ pub fn translate_selection(
 
 /// The batch that deletes the selected top-level shapes and Part instances with the repairs the deletion needs: manual tabs on
 /// a deleted shape, a Part left without instances, a live array left without its original and a group left without shapes go too (as
-/// `shapes::delete_shapes` with the reference repair of an edit). What is left is cut in the order it was ([`settle`]).
+/// `shapes::delete_shapes` with the reference repair of an edit).
 pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
     let gone: HashSet<ObjectId> = d
         .loops
@@ -774,17 +734,7 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
                 (v != *g).then_some(Change::Group(ListEdit::Replace { id: v.id, value: v }))
             }),
     );
-    if d.cut_order.is_empty() {
-        return out;
-    }
-    // the key may name what goes: the same repair as after every other command
-    let mut w = d.clone();
-    if crate::document::edit::apply(&mut w, out.clone()).is_err() {
-        return out;
-    }
-    let kept = settle(d, &mut w);
-    debug_assert!(kept, "what only goes leaves an order the key can say");
-    crate::document::derive_changes(d, &w)
+    out
 }
 
 /// P3: deletes the selected shapes and instances as one step, with their repairs (see [`delete_changes`]). The deleted

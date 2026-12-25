@@ -173,15 +173,6 @@ impl<'a> ToolContext<'a> {
         })
     }
 
-    /// [`ToolContext::lifted`] for looking whether a tool can run: the shapes may be in another cutting order.
-    fn laid_out(&self) -> Option<Result<Arc<Lifted>, &'static str>> {
-        match self.lifts {
-            Some(_) if self.points.is_some() || !lift::needs(self.data, self.selection) => None,
-            Some(memo) => Some(memo.laid_out(self.data, self.revision, self.selection)),
-            None => self.lifted(),
-        }
-    }
-
     /// What a tool of scope `scope` that works through groups has loose: [`ToolContext::lifted`], or with nothing selected the shapes of
     /// the whole drawing. Also how many shapes of that are left out, because their groups have linked copies.
     pub fn reach(&self, scope: Scope) -> (Option<Arc<Lifted>>, usize) {
@@ -211,7 +202,7 @@ impl<'a> ToolContext<'a> {
 
     /// The shapes the selection holds, those of groups included.
     pub fn shape_count(&self) -> usize {
-        match self.laid_out() {
+        match self.lifted() {
             Some(Ok(l)) => l.selection.len(),
             _ => self.selection.len(),
         }
@@ -794,7 +785,7 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
         T::descriptor()
     }
     fn available(&self, ctx: &ToolContext) -> Result<(), Unavailable> {
-        Self::available_on(ctx, T::THROUGH_GROUPS.then(|| ctx.laid_out()).flatten())
+        Self::available_on(ctx, T::THROUGH_GROUPS.then(|| ctx.lifted()).flatten())
     }
     fn plan(&self, ctx: &ToolContext, values: &Values) -> Result<ToolPlan, ToolError> {
         let d = T::descriptor();

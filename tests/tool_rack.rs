@@ -118,6 +118,7 @@ fn the_new_fields_are_saved_under_their_names_and_load_back() {
         tool_id: "x".into(),
         number: 9,
         length_offset: Some(19),
+        note: String::new(),
     });
     let mut f = load_project(
         &fs::read_to_string(root().join("tests/data/rack_two_tools.project.json")).unwrap(),
@@ -134,6 +135,42 @@ fn the_new_fields_are_saved_under_their_names_and_load_back() {
     let back: patiocnc_core::model::Machine =
         serde_json::from_str(&patiocnc_core::machines::machine_json(&m)).unwrap();
     assert_eq!(back.tool_table, m.tool_table);
+}
+
+#[test]
+fn a_slots_note_and_an_empty_slot_are_saved_and_never_reach_the_program() {
+    let plain = rack();
+    let mut d = plain.clone();
+    let m = d.machine.as_mut().unwrap();
+    m.tool_table[0].note = "collet 6 mm, holder \"B\"".into();
+    m.tool_table.push(ToolSlot {
+        tool_id: String::new(),
+        number: 3,
+        length_offset: None,
+        note: "empty, 3-4 mm collet".into(),
+    });
+    // the machine's folder, a machine file and the project keep both
+    let m = m.clone();
+    let json = patiocnc_core::machines::machine_json(&m);
+    let back: patiocnc_core::model::Machine = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.tool_table, m.tool_table);
+    assert!(back.tool_table[2].is_empty() && !back.tool_table[0].is_empty());
+    let mut f = load_project(
+        &fs::read_to_string(root().join("tests/data/rack_two_tools.project.json")).unwrap(),
+    )
+    .unwrap();
+    f.data = d.clone();
+    let saved = save_project(&f).unwrap();
+    assert_eq!(load_project(&saved).unwrap().data, d);
+    // a rack without notes is written as before
+    f.data = plain.clone();
+    assert!(!save_project(&f).unwrap().contains("\"note\""));
+    // the same program, byte for byte
+    let (a, b) = (
+        generate(&plain, Units::Metric).unwrap(),
+        generate(&d, Units::Metric).unwrap(),
+    );
+    assert_eq!(a.lines, b.lines);
 }
 
 // ---------- numbers in the built-in posts ----------

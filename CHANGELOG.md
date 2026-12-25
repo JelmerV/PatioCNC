@@ -11,6 +11,7 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 which is not changed. PutiaCNC projects still open.
 
 - **Groups can hold groups, on any layers.** *Group* (`Ctrl+G`) keeps the layers, operations and tabs of the shapes.
+  Grouping can change the order in which shapes are cut; what is inside an outline is still cut first.
 - **Double-click a group to open it.** `Esc` goes one level up.
 - **Linked copies replace parts:** *Linked duplicate* (`Ctrl+Shift+D`) makes a copy that changes along, *Unlink* (`Ctrl+Shift+U`) makes one
   independent. `Ctrl+D` now makes an independent copy.
@@ -28,12 +29,18 @@ which is not changed. PutiaCNC projects still open.
 - **Inlays close now.** The plug wedges on the walls of its pocket, also in corners and narrow parts. Cut both halves again: a new plug
   does not fit a pocket cut with 0.9.1. *Room under plug* replaces the glue gap.
 - **Inlays cut faster**, with fewer lifts and a *V-bit pass* depth of their own.
+- **V-carving calculates faster**, for text most of all.
 - **New inlay warnings:** a plug that does not fit its pocket, one that is too close to it, and a rounded tip that leaves a gap.
 - **Holding tabs no longer leave burn marks.** The tool ramps over them instead of stopping. Tabs keep their width and get sloping sides.
 - **No more creeping down after a tool change:** the tool goes down at rapid to the safe Z.
 - **Parking height:** set how high the tool goes at the end of a program, in *File → Machines…*.
 - **TX-35:** your own *Start code* and *End code*.
+- **Tool rack:** each slot can have a *Note*, for example for its collet, and can be an *Empty slot*.
+- **Safer *Suggest for <material>*:** shallower passes with wide, long, tapered and profile cutters, lower feeds for fine tapered bits,
+  and never a higher spindle speed than a large cutter's own. It now also sets the pass of V-bits.
+- **Changing the tool** of an operation resets its custom feeds, and a pass that is too deep for the new tool.
 - **Corner relief with a *Corners* tool:** that tool now cuts the dogbones or T-bones, sized to its own diameter.
+- **Hidden corner relief:** *T-bone, short wall* cuts the notch into the side of a tenon, so the joint hides it.
 - **A slow or missing network folder no longer freezes the window.**
 - **Click a toolpath** to select its operation.
 - **Fixed:** a new operation no longer misses its holding tabs after one with tabs placed by hand, *Save as* no longer replaces another

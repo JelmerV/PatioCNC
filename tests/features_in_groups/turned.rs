@@ -1,5 +1,5 @@
 //! The place of a plug that came out of a turned group (G15): it stays where it is, linked.
-use super::super::group_order::Rng;
+use super::super::group_cuts::Rng;
 use super::*;
 use patiocnc_core::commands::project::put_plug_on_sheet;
 use patiocnc_core::commands::{groups, modify};
@@ -50,7 +50,7 @@ fn plug(d: &ProjectData) -> &Feature {
 
 /// What is cut, with the outlines in any order and from any point.
 fn outlines(d: &ProjectData) -> Vec<Vec<[i64; 2]>> {
-    let mut all: Vec<_> = sequence(d)
+    let mut all: Vec<_> = shapes_cut(d)
         .into_iter()
         .map(|l| {
             let mut p: Vec<[i64; 2]> = l.pts.chunks(2).map(|p| [p[0], p[1]]).collect();
@@ -213,8 +213,8 @@ fn turn_of(d: &ProjectData) -> Option<f64> {
     }
 }
 
-/// Half a turn puts the outlines of the plug in another order than its settings make them. Every command keeps it linked, as it is, in
-/// its cutting order and with the same program.
+/// Half a turn puts the outlines of the plug in another order than its settings make them. Every command keeps it linked, as it is,
+/// with the same program.
 #[test]
 fn an_inlay_of_several_outlines_stays_linked_after_half_a_turn() {
     type Turn = fn(&mut Document, &Selection);
@@ -235,16 +235,16 @@ fn an_inlay_of_several_outlines_stays_linked_after_half_a_turn() {
             let (mut held, top) = row(n);
             turn(&mut held, &top);
             let before = held.data().clone();
-            let was = (sequence(&before).len(), programs(&before));
+            let was = (shapes_cut(&before).len(), programs(&before));
             let places =
-                |d: &ProjectData| -> Vec<_> { sequence(d).iter().map(shapes::bbox).collect() };
+                |d: &ProjectData| -> Vec<_> { shapes_cut(d).iter().map(shapes::bbox).collect() };
             let same = |held: &Document, what: &str| {
                 let d = held.data();
                 assert_eq!(check_cutting(d), Ok(()), "{at}: {what}");
                 assert!(places(d) == places(&before), "{at}: {what}, order");
                 assert!(outlines(d) == outlines(&before), "{at}: {what}, outlines");
                 assert!(
-                    (sequence(d).len(), programs(d)) == was,
+                    (shapes_cut(d).len(), programs(d)) == was,
                     "{at}: {what}, program"
                 );
                 plug(d);

@@ -5,10 +5,9 @@
 //!
 //! What the tool left alone gets back the exact values it had: nothing is measured or rounded there and back. A shape it made goes
 //! into the group of the shapes it was made from; from several groups, into the nearest group around all of them, or on the drawing.
-//! The cutting order is the one the tool left on the copy, so a tool changes the program as it does on loose shapes.
 //!
 //! A group with linked copies (outside an opened group too), or one a live array repeats, is refused: the change would reach every copy.
-use super::regroup::{self, at_origin, repeats};
+use super::regroup::{self, at_origin, by_age, repeats};
 use super::{set_along, shape_local, shape_world, tab_on, tab_place, to_local, to_world};
 use crate::i18n::n_;
 use crate::ids::{ObjectId, OperationId};
@@ -77,26 +76,6 @@ pub fn needs(d: &ProjectData, sel: &Selection) -> bool {
 /// The project with the shapes of the groups in `sel` loose, and those of the groups that shapes in `sel` are in. An error is why a
 /// group cannot be changed.
 pub fn lift(d: &ProjectData, sel: &Selection) -> Result<Lifted, &'static str> {
-    let mut out = laid_out(d, sel)?;
-    #[cfg(test)]
-    ORDERED.set(ORDERED.get() + 1);
-    crate::cut_order::keep(d, &mut out.data, &Default::default(), None);
-    Ok(out)
-}
-
-#[cfg(test)]
-thread_local! {
-    /// How many lifts got their cutting order, which is most of the work of one, for tests that count work.
-    pub(crate) static ORDERED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Why the shapes of the groups in `sel` cannot be [`lift`]ed; none when they can.
-pub(crate) fn refused(d: &ProjectData, sel: &Selection) -> Option<&'static str> {
-    laid_out(d, sel).err()
-}
-
-/// [`lift`] without the cutting order: enough to say whether a tool can run, not to run it.
-fn laid_out(d: &ProjectData, sel: &Selection) -> Result<Lifted, &'static str> {
     let direct: HashSet<ObjectId> = (d.parts.iter())
         .filter(|p| p.loops.iter().any(|l| sel.contains(&l.id)))
         .map(|p| p.id)
@@ -222,7 +201,7 @@ impl Lifted {
                 list.extend(tab_on(at, t, l));
             }
         }
-        w.loops.append(&mut loops);
+        w.loops = by_age(std::mem::take(&mut w.loops), loops);
         w.groups.append(&mut groups);
     }
 
@@ -254,10 +233,6 @@ impl Lifted {
         after: ProjectData,
         made: &Made,
     ) -> Result<Lowered, &'static str> {
-        // a shape that went can be the one another group was cut after: the order of the copy is put right first, as every step does for
-        // loose shapes, because it is the order wanted below. Where it cannot be, the step says so (`cut_order::in_order`)
-        let mut after = after;
-        let _ = crate::cut_order::keep_rest(&self.data, &mut after);
         let homes = self.targets(&after, made)?;
         let scope_of_group = self.group_places(&after, &homes)?;
         let mut out = after.clone();
@@ -297,7 +272,6 @@ impl Lifted {
             }
         }
         let gone = self.drop_empty(before, &mut out);
-        crate::cut_order::keep_lowered(before, &self.data, &after, &mut out);
         Ok(Lowered {
             data: out,
             homes,
@@ -756,7 +730,6 @@ pub(crate) fn through(
 #[derive(Default)]
 pub struct Memo {
     lifts: Mutex<Vec<(u64, Selection, Answer)>>,
-    laid_out: Mutex<Option<(u64, Selection, Answer)>>,
     view: Mutex<Option<(u64, Arc<Vec<LoopData>>)>>,
 }
 
@@ -775,26 +748,6 @@ impl Memo {
         let made = lift(d, sel).map(Arc::new);
         last.truncate(1);
         last.insert(0, (version, sel.clone(), made.clone()));
-        made
-    }
-
-    /// The answer of [`Memo::lift`] for a question that does not depend on the cutting order: while there is no lift yet, one without
-    /// that order, which is most of the work.
-    pub(crate) fn laid_out(&self, d: &ProjectData, version: u64, sel: &Selection) -> Answer {
-        let same = |(v, s, _): &&(u64, Selection, Answer)| *v == version && s == sel;
-        if let Some((_, _, made)) =
-            (self.lifts.lock().ok()).and_then(|l| l.iter().find(same).cloned())
-        {
-            return made;
-        }
-        let Ok(mut last) = self.laid_out.lock() else {
-            return laid_out(d, sel).map(Arc::new);
-        };
-        if let Some((_, _, made)) = last.as_ref().filter(same) {
-            return made.clone();
-        }
-        let made = laid_out(d, sel).map(Arc::new);
-        *last = Some((version, sel.clone(), made.clone()));
         made
     }
 

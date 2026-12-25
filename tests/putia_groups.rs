@@ -1,7 +1,7 @@
 //! compat(L-PROJ-05): the groups of a PutiaCNC project (`ug`, made with its Ctrl+G) become groups when it opens (decision G22). No
 //! shape, operation, tab or lock is lost and what is cut stays the same; a group that cannot be made comes in as loose shapes, with
 //! one note for the file.
-use super::group_order::{grid, program, sequence, shape_kinds, Rng};
+use super::group_cuts::{grid, keeps_program, program, shape_kinds, shapes_cut, Rng};
 use patiocnc_core::commands::{groups, scripted};
 use patiocnc_core::document::Document;
 use patiocnc_core::ids::{LayerId, ObjectId};
@@ -140,9 +140,9 @@ fn every_operation_kind_keeps_its_program() {
             let (new, loose) = open(&d, &marks(groups));
             assert_eq!((loose, new.parts.len()), (0, groups.len()), "{kind:?}");
             assert!(new.parts.iter().all(|p| p.whole), "marked as a group");
-            assert_eq!(sequence(&new), sequence(&d), "{kind:?} {groups:?}");
+            assert_eq!(shapes_cut(&new), shapes_cut(&d), "{kind:?} {groups:?}");
             nothing_lost(&d, &new, "grid");
-            same_program(&d, &new, &format!("{kind:?} {groups:?}"));
+            assert!(keeps_program(&d, &new), "{kind:?} {groups:?}");
         }
     }
 }
@@ -354,7 +354,7 @@ fn a_group_that_cannot_be_made_is_loose_shapes() {
     // whole, both go into their group
     let (new, loose) = open(&own, &marks(&[&[1, 5]]));
     assert_eq!((loose, new.instances[0].arr), (0, Some(6)));
-    assert_eq!(sequence(&new), sequence(&own));
+    assert_eq!(shapes_cut(&new), shapes_cut(&own));
     assert_eq!(
         Note::LooseGroups(2).to_string(),
         "2 groups of this PutiaCNC project could not be made here, so their shapes are loose now. They are cut as before."
@@ -386,7 +386,7 @@ fn a_group_in_a_part_is_a_group_in_it() {
     // placed once, in between the others; and all of the Part, which is a group already
     let (new, loose) = open(&d, &marks(&[&[2, 4]]));
     assert_eq!((loose, new.parts[0].children.len()), (0, 1));
-    assert_eq!(sequence(&new), sequence(&d));
+    assert_eq!(shapes_cut(&new), shapes_cut(&d));
     let (new, loose) = open(&d, &marks(&[&[1, 2, 3, 4, 5, 6]]));
     assert_eq!((loose, new.parts.len()), (0, 1));
     // a lock on the Part does not leave the shapes loose

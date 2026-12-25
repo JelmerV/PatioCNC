@@ -21,7 +21,6 @@ pub mod clip;
 pub mod commands;
 pub mod crosscheck;
 pub mod curve;
-pub mod cut_order;
 pub mod document;
 pub mod drawing_export;
 pub mod dxf;

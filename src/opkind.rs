@@ -219,11 +219,12 @@ impl OpKind {
         }
     }
 
-    /// A material suggestion for custom feeds also sets the depth per pass (not for a V-bit, a drill or an inlay's V-bit).
+    /// A material suggestion also sets the depth per pass (not a drill's peck, an inlay's, which is its second tool's, or a photo's:
+    /// it has none).
     pub const fn suggestion_sets_pass(self) -> bool {
         !matches!(
             self,
-            OpKind::Drill | OpKind::VCarve | OpKind::Inlay | OpKind::Plug
+            OpKind::Drill | OpKind::Inlay | OpKind::Plug | OpKind::Photo
         )
     }
 

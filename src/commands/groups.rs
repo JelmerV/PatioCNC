@@ -5,7 +5,7 @@
 //! there. One that cannot be done leaves the project as it was and says why ([`Refused`]): `why::groups` knows most reasons before
 //! it is tried, and the comparison finds the rest. [`Done::notices`] is what the user has to know about one that was done.
 //!
-//! Commands that only change what is in which group cut every shape as before, in the same order, with the same start points and
+//! Commands that only change what is in which group cut every shape as before, with the same start points and
 //! manual tabs (`parts::same`). Where one of those comes out a rounding error away, the program is made and compared. Those that copy or resize leave every other outline alone.
 mod copies;
 mod opened;
@@ -19,18 +19,15 @@ pub(crate) use opened::group_opened;
 pub use resize::{fit_to_stock, resize_drag, resize_unlinked};
 pub use structure::{add_to_group, group, import, remove_from_group, ungroup};
 
-use super::{follow, run_selecting, settle, Outcome};
-use crate::cut_order::{self, Was};
+use super::{follow, repair, run_selecting, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::i18n::{n_, tr};
-use crate::ids::OperationId;
 use crate::model::{LoopData, ProjectData, ShapeGroup, Units};
-use crate::parts::same::{same_cut, Differs};
+use crate::parts::same::{same_cut, Same};
 use crate::selection::Selection;
 use crate::shapes::linked::{self, Memo};
 use crate::{expand, nesting, parts};
-use std::collections::BTreeSet;
 
 /// What a group command did.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -100,7 +97,7 @@ fn step(
 #[derive(Debug)]
 enum Miss {
     /// Something is cut differently: another try may do better.
-    Cut(Differs),
+    Cut,
     /// A reason that no other try changes.
     Why(String),
 }
@@ -108,8 +105,7 @@ enum Miss {
 impl From<Miss> for Refused {
     fn from(m: Miss) -> Self {
         match m {
-            Miss::Cut(Differs::Order) => why(n_("The shapes would be cut in another order than now, because linked copies or a live array are cut between them. Unlink the copies, or flatten or remove the array first.")),
-            Miss::Cut(Differs::Shape) => why(n_("A shape, start point or holding tab would not stay exactly where it is, which can change the program. Move or turn the group back to where it was made, or set the start point or tab again, then try again.")),
+            Miss::Cut => why(n_("A shape, start point or holding tab would not stay exactly where it is, which can change the program. Move or turn the group back to where it was made, or set the start point or tab again, then try again.")),
             Miss::Why(text) => Refused::Why(text),
         }
     }
@@ -132,34 +128,31 @@ fn sound(before: &ProjectData, w: &ProjectData) -> Result<(), Miss> {
 fn afterwards(before: &ProjectData, w: &ProjectData) -> ProjectData {
     let mut now = w.clone();
     follow(before, &mut now, false);
-    // the caller compares the order
-    let _ = settle(before, &mut now);
+    repair(before, &mut now);
     now
 }
 
-/// The last look at a command that changes no more than what is in which group: keeps the cutting order and compares what is cut.
+/// The last look at a command that changes no more than what is in which group: compares what is cut.
 /// Returns the names of the linked features that no longer follow their sources.
 fn only_regrouped(
     before: &ProjectData,
     w: &mut ProjectData,
-    was: &Was,
     memo: &Memo,
 ) -> Result<Vec<String>, Miss> {
-    cut_order::keep(before, w, was, None);
     sound(before, w)?;
     let mut lost = vec![];
     if linked::any(before) {
         let after = |w: &mut ProjectData| {
             follow(before, w, false);
-            let _ = settle(before, w);
+            repair(before, w);
         };
         let kept = linked::keep_outlines(before, w, memo, after);
         lost = kept.map_err(|why| Miss::Why(tr(why).into()))?;
     }
     let now = afterwards(before, w);
-    let rounded = same_cut(before, &now).map_err(Miss::Cut)?;
-    if !rounded.is_empty() && !same_program(before, &now, &rounded) {
-        return Err(Miss::Cut(Differs::Shape));
+    let same = same_cut(before, &now).ok_or(Miss::Cut)?;
+    if !same.rounded.is_empty() && !same_program(before, &now, &same) {
+        return Err(Miss::Cut);
     }
     Ok(lost)
 }
@@ -167,18 +160,25 @@ fn only_regrouped(
 /// Most points of the shapes operations may have together for [`same_program`] to try them.
 const MAX_TRIED_POINTS: usize = 200_000;
 
-/// Whether the operations `ops` have the same program in `a` and in `b`, in both units, to the last byte.
-fn same_program(before: &ProjectData, now: &ProjectData, ops: &BTreeSet<OperationId>) -> bool {
+/// Whether the operations that `same` names have the same program in `before` and in `now`, in both units, to the last byte, when the
+/// shapes come in the same order.
+fn same_program(before: &ProjectData, now: &ProjectData, same: &Same) -> bool {
+    let was = expand::cutting(before).into_owned();
+    let mut is = expand::cutting(now).into_owned();
+    is.loops = (same.at.iter())
+        .filter_map(|&k| is.loops.get(k).cloned())
+        .collect();
     let of = |d: &ProjectData| {
-        let mut d = expand::cutting(d).into_owned();
-        d.ops.retain(|o| ops.contains(&o.id));
-        d.loops.retain(|l| ops.iter().any(|o| l.uses_operation(*o)));
+        let mut d = d.clone();
+        d.ops.retain(|o| same.rounded.contains(&o.id));
+        d.loops
+            .retain(|l| same.rounded.iter().any(|o| l.uses_operation(*o)));
         // what they are made from is not asked here
         d.loops.iter_mut().for_each(|l| l.grp = None);
         d.groups.clear();
         d
     };
-    let (a, b) = (of(before), of(now));
+    let (a, b) = (of(&was), of(&is));
     if a.loops.iter().map(|l| l.pts.len() / 2).sum::<usize>() > MAX_TRIED_POINTS {
         return false;
     }
@@ -190,7 +190,7 @@ fn same_program(before: &ProjectData, now: &ProjectData, ops: &BTreeSet<Operatio
         .into_iter()
         .all(|u| match program(&a, u) {
             // no program without the rest of the project
-            Err(_) => program(before, u) == program(now, u),
+            Err(_) => program(&was, u) == program(&is, u),
             cut => cut == program(&b, u),
         })
 }

@@ -3,7 +3,7 @@
 //! the group editor in between, then broken into shapes, deleted,
 //! set not to be cut, made unique, turned, mirrored or moved,
 //! or something else is drawn in it.
-use super::group_order::{grid, sequence, Rng};
+use super::group_cuts::{grid, shapes_cut, Rng};
 use patiocnc_core::commands::{delete_selection, parts as commands, scripted};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
@@ -37,7 +37,7 @@ fn outlines(d: &ProjectData) -> Vec<(Vec<OperationId>, Vec<i64>)> {
     let plugs: Vec<OperationId> = (d.ops.iter().filter(|o| o.p.kind == OpKind::Plug))
         .map(|o| o.id)
         .collect();
-    let mut all: Vec<_> = (sequence(d).into_iter())
+    let mut all: Vec<_> = (shapes_cut(d).into_iter())
         .filter(|l| !l.ops.is_empty())
         .map(|l| {
             let mut p: Vec<[i64; 2]> = l.pts.chunks(2).map(|p| [p[0], p[1]]).collect();
@@ -447,12 +447,12 @@ fn run(seed: u64, seen: &mut Seen) {
             check_cutting(&after).is_ok() || twice || hidden,
             "{seed} {what}"
         );
-        // copies of the same shapes can change places in the cutting order, when one that is not the first is broken
-        let order = |d: &ProjectData| -> Vec<Vec<i64>> {
-            let cut = sequence(d).into_iter().filter(|l| !l.ops.is_empty());
+        // the same outlines, but for a rounding error
+        let outlines = |d: &ProjectData| -> Vec<Vec<i64>> {
+            let cut = shapes_cut(d).into_iter().filter(|l| !l.ops.is_empty());
             cut.map(|l| l.pts).collect()
         };
-        if check_cutting(&after).is_ok() && order(&wanted) == order(&after) {
+        if check_cutting(&after).is_ok() && outlines(&wanted) == outlines(&after) {
             assert!(
                 programs(&plain(&wanted)) == programs(&after),
                 "{seed} {what}: another program"

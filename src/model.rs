@@ -108,10 +108,6 @@ pub struct ProjectData {
     pub parts: Vec<PartDef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instances: Vec<PartInstance>,
-    /// Where grouped shapes are cut among the loose ones (`cut_order`), when that is not after them; empty = the default order.
-    /// `loops` alone decides the order of the loose shapes.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub cut_order: Vec<ObjectId>,
     /// The last shape id handed out (`ids::fresh`); it only grows, like `oid` for operations. Undo never lowers it, and ids are
     /// never reused. Never reaches `ids::EXPANDED_ID`, which expansion reserves for synthetic shapes.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
@@ -850,13 +846,23 @@ impl PostPackage {
 /// One slot of a machine's tool rack (`Machine.tool_table`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ToolSlot {
-    /// The tool's id (`Tool.id`).
+    /// The tool's id (`Tool.id`); empty = no tool in this slot ([`ToolSlot::is_empty`]).
     pub tool_id: String,
     /// The slot: the tool number the program writes (`T#`).
     pub number: u16,
     /// The length offset register (`H#`) of this slot; `None` = the slot number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length_offset: Option<u16>,
+    /// The person's own words about the slot (its collet, a spare holder); never in the program.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+impl ToolSlot {
+    /// The slot holds no tool: the row only keeps its number and note.
+    pub fn is_empty(&self) -> bool {
+        self.tool_id.is_empty()
+    }
 }
 
 impl Machine {
@@ -1146,7 +1152,8 @@ pub struct OpParams {
         skip_serializing_if = "Option::is_none"
     )]
     pub cslow: Option<f64>,
-    /// Corner relief on inside corners of Profile (inside/outside) and Pocket cuts: `"dogbone"` or `"tbone"` (`None` = round, default).
+    /// Corner relief on inside corners of Profile (inside/outside) and Pocket cuts: `"dogbone"`, `"tbone"` (into the longer wall) or
+    /// `"tbone-short"` (into the shorter one); `None` = round, default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corners: Option<String>,
     #[serde(default, rename = "tabN", skip_serializing_if = "Option::is_none")]

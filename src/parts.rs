@@ -6,7 +6,6 @@
 //! make, copy, mirror, detach and break Parts; a Part can hold others (`nesting`). What the Operations step does with a Part's shapes
 //! is in `features`. Every edit is a pure function of the project, run through `Document::edit`.
 use crate::curve::Affine;
-use crate::cut_order::Origin;
 use crate::i18n::tr_f;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{
@@ -366,7 +365,7 @@ pub fn mirror_copy_instances_at(
 }
 
 /// A copy of the Part of the instances `ids` (new ids for it and its shapes, named "<name> (copy)"), which those
-/// instances then place. Groups nested in it stay linked copies of theirs. Operations and the cutting order stay. Returns the new Part's id; nothing happens when the instances place different
+/// instances then place. Groups nested in it stay linked copies of theirs. Operations stay. Returns the new Part's id; nothing happens when the instances place different
 /// Parts or none.
 pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
     let parts: BTreeSet<ObjectId> = d
@@ -379,8 +378,6 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
         return None;
     }
     let old = *parts.iter().next()?;
-    let before = (!d.cut_order.is_empty()).then(|| d.clone());
-    let mut was = crate::cut_order::Was::new();
     let mut p = d.parts.iter().find(|p| p.id == old)?.clone();
     p.name = tr_f("{name} (copy)", &[("name", &p.name)]);
     p.id = ObjectId::NONE;
@@ -400,7 +397,6 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
             p.loops[k].id = new;
         }
         map.insert(old_shape, new);
-        was.insert(new, Origin::of(old_shape));
     }
     if let Some(p) = d.parts.last_mut() {
         for t in p.tabs.iter_mut() {
@@ -410,32 +406,20 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
         }
         renumber(&mut p.groups, &map);
     }
-    // the nested instances get ids of their own in the copy, or in the old Part when the oldest placement gets the copy: the cutting
-    // order can name what is in the oldest one only
-    let nested = d.parts.iter().flat_map(|p| &p.children);
-    let all = d.instances.iter().chain(nested);
-    let oldest = all.filter(|i| i.part == old).map(|i| i.id).min();
-    let renew = match oldest.is_some_and(|i| ids.contains(&i)) {
-        true => old,
-        false => id,
-    };
-    for k in (0..d.parts.len())
-        .filter(|&k| d.parts[k].id == renew)
-        .collect::<Vec<_>>()
-    {
-        for c in 0..d.parts[k].children.len() {
-            let was_id = std::mem::replace(&mut d.parts[k].children[c].id, ObjectId::NONE);
-            let new = crate::ids::fresh(d);
-            d.parts[k].children[c].id = new;
-            was.insert(new, Origin::of(was_id));
+    // the nested instances get ids of their own in the copy
+    let nested = d.parts.last().map_or(0, |p| p.children.len());
+    for c in 0..nested {
+        if let Some(p) = d.parts.last_mut() {
+            p.children[c].id = ObjectId::NONE;
+        }
+        let new = crate::ids::fresh(d);
+        if let Some(p) = d.parts.last_mut() {
+            p.children[c].id = new;
         }
     }
     crate::flute::copied_by(&mut d.ops, &map);
     for i in d.instances.iter_mut().filter(|i| ids.contains(&i.id)) {
         i.part = id;
-    }
-    if let Some(before) = before {
-        crate::cut_order::keep(&before, d, &was, None);
     }
     Some(id)
 }
@@ -720,7 +704,7 @@ pub fn shape_local(inst: &PartInstance, l: &LoopData) -> LoopData {
 
 /// In-place Part editing: the project the editor works on while instance `inst` is opened. Its shapes are the Part's, placed as
 /// the instance places them and keeping their ids, its groups the Part's, and its manual tabs the Part's tabs on them. The groups in
-/// it are placed groups there, with their definitions and in their cutting order. The rest of
+/// it are placed groups there, with their definitions. The rest of
 /// the drawing, the other Parts and the arrays are left out, while the operations, tools, stock and layers stay. Every tool works on
 /// it as on a drawing of its own; [`commit_session`] writes it back into the Part.
 pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
@@ -752,7 +736,6 @@ pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
         }
     }
     s.arrays.clear();
-    s.cut_order.clear();
     session::place_children(&mut s, d, &i, &p);
     Some(s)
 }
@@ -768,13 +751,13 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
     write_back(d, inst, sub, Tabs::Find(&Cancel::never())).is_some()
 }
 
-/// [`commit_session`] without the stock of the sheets (`sheets::plugs::boards_from_session`), with whether the shapes are cut in the order they were, none when the instance is gone. `tabs`: those of what is outside the group.
+/// [`commit_session`] without the stock of the sheets (`sheets::plugs::boards_from_session`). `tabs`: those of what is outside the group.
 pub(crate) fn write_back(
     d: &mut ProjectData,
     inst: ObjectId,
     sub: &ProjectData,
     tabs: Tabs,
-) -> Option<bool> {
+) -> Option<()> {
     let i = instance(d, inst)?.clone();
     let k = d.parts.iter().position(|p| p.id == i.part)?;
     // what the session left as it was opened keeps its values in the Part: taken there and back, a turned shape could end up
@@ -786,9 +769,6 @@ pub(crate) fn write_back(
     }
     let sub = sub.as_ref();
     let switched = even_tabs::switched(d, &i, sub, tabs);
-    // groups made, changed or taken apart there give the shapes of the Part another order
-    let before =
-        crate::cut_order::regrouped(&opened, sub, !d.cut_order.is_empty()).then(|| d.clone());
     session::carry_over(d, &opened, sub);
     let was: HashMap<ObjectId, (&LoopData, &LoopData)> = (opened.loops.iter())
         .zip(&d.parts[k].loops)
@@ -896,15 +876,7 @@ pub(crate) fn write_back(
         nesting::remove_definition(d, i.part);
         crate::arrays::prune(d);
     }
-    Some(match before {
-        Some(before) => {
-            let kept = crate::cut_order::keep_edited(&before, d, i.part, &opened, sub);
-            // what the key cannot say need not have changed anything; an order that changed in the editor was told of there
-            let same = crate::cut_order::same_order;
-            same(&before, d) || (kept && !same(&opened, sub))
-        }
-        None => true,
-    })
+    Some(())
 }
 
 /// What the canvas shows around an open Part while instance `inst` is edited as `sub`: the rest of the drawing (the top-level

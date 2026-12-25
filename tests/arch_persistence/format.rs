@@ -3,7 +3,6 @@
 use super::{from_putia, root, value};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::persistence::CURRENT_VERSION;
-use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes::linked::{self, Feature};
 use patiocnc_core::shapes::{LinkedOffset, OffsetSide};
 use patiocnc_core::{load_project, parts, project_for_save, save_project, shapes, ProjectData};
@@ -173,13 +172,6 @@ fn a_putiacnc_file_with_what_it_never_had_is_refused() {
         };
         linked::put(d, None, Feature::Offset { offset }, None).unwrap();
     });
-    let ordered = file(&|d| {
-        let sel: Selection = [id(1), id(3)].into();
-        let order = patiocnc_core::cut_order::explicit(d);
-        parts::make_part(d, &sel, "").unwrap();
-        patiocnc_core::cut_order::record(d, order);
-        assert!(!d.cut_order.is_empty());
-    });
     let sheets = file(&|d| {
         let mut board = d.stock.clone();
         board.name = "Oak".into();
@@ -196,7 +188,6 @@ fn a_putiacnc_file_with_what_it_never_had_is_refused() {
         ("several sheets", sheets),
         ("groups in groups", nested),
         ("linked or generated shapes", linked),
-        ("a cutting order", ordered),
     ] {
         let e = refused(&v);
         assert!(e.contains(&format!("but it has {what}, which")), "{e}");

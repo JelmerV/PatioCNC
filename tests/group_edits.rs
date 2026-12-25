@@ -1,6 +1,6 @@
 //! An edit of a group loses nothing that is not said: taken apart with its tabs switched off or as the original of a live array, and
 //! edited in the group editor.
-use super::group_order::sequence;
+use super::group_cuts::shapes_cut;
 use patiocnc_core::commands::{groups, parts as commands, scripted};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
@@ -10,9 +10,7 @@ use patiocnc_core::opkind::OpKind;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes;
 use patiocnc_core::shapes::linked::{self, Feature};
-use patiocnc_core::{
-    arrays, cut_order, expand, generate, load_project_with_report, parts, save_project,
-};
+use patiocnc_core::{arrays, expand, generate, load_project_with_report, parts, save_project};
 
 const PROFILE: u64 = 1;
 
@@ -67,7 +65,9 @@ fn one(id: ObjectId) -> Selection {
 
 /// What is cut: each outline with its operations, in any order.
 fn cuts(d: &ProjectData) -> Vec<(Vec<i64>, Vec<OperationId>)> {
-    let mut all: Vec<_> = (sequence(d).into_iter()).map(|l| (l.pts, l.ops)).collect();
+    let mut all: Vec<_> = (shapes_cut(d).into_iter())
+        .map(|l| (l.pts, l.ops))
+        .collect();
     all.sort();
     all
 }
@@ -299,21 +299,11 @@ fn one_of_the_groups_in_a_live_array_is_taken_apart() {
         });
         let before = cuts(d.data());
         assert_eq!(before.len(), if skip { 8 } else { 12 });
-        let places = |d: &ProjectData| -> Vec<_> {
-            let e = patiocnc_core::expand::cutting(d);
-            e.loops.iter().map(patiocnc_core::shapes::bbox).collect()
-        };
-        let order = places(d.data());
         commands::break_into_shapes(&mut d, &one(a)).unwrap();
         assert!(cuts(d.data()) == before);
-        // with an original that is not cut its copies are groups of their own
-        assert_eq!(d.data().arrays.is_empty(), skip);
-        assert_eq!(d.data().instances.len(), if skip { 4 } else { 1 });
-        // what is broken up comes before the copies of the loose shape: that is said, and so is the end of the array
-        let note = d.take_follow_note().unwrap_or_default();
-        assert_eq!(note.contains("The live array is flattened"), skip);
-        assert_eq!(note.contains("another order"), places(d.data()) != order);
-        assert!(skip || places(d.data()) != order);
+        assert_eq!((d.data().arrays.len(), d.data().instances.len()), (1, 1));
+        // the array goes on, so there is nothing to say
+        assert_eq!(d.take_follow_note(), None);
     }
 }
 
@@ -360,7 +350,7 @@ fn shapes_in_a_live_array_become_a_part_with_their_copies() {
                 "{what}"
             );
             if originals.len() == 3 && sel.len() == 3 {
-                assert!(sequence(d.data()) == sequence(&before), "{what}");
+                assert!(shapes_cut(d.data()) == shapes_cut(&before), "{what}");
             }
             d.undo(Scope::All).unwrap();
             assert_eq!(
@@ -431,7 +421,10 @@ fn a_group_made_in_the_part_editor_is_a_group_in_the_group() {
             assert_eq!(nested.len(), if all { 1 } else { 2 }, "{what}");
             assert!(all || nested[1].skip && nested[1].name == "Spare", "{what}");
             assert_eq!(tabs(d.data()), 8, "{what}");
-            assert!(sequence(d.data()) == sequence(&before), "{what}: the order");
+            assert!(
+                shapes_cut(d.data()) == shapes_cut(&before),
+                "{what}: what is cut"
+            );
             // one step
             d.undo(Scope::All).unwrap();
             assert_eq!(
@@ -443,7 +436,7 @@ fn a_group_made_in_the_part_editor_is_a_group_in_the_group() {
             // saved and opened
             let text = save_project(d.file()).unwrap();
             let again = load_project_with_report(&text).unwrap().0;
-            assert!(sequence(&again.data) == sequence(d.data()), "{what}");
+            assert!(shapes_cut(&again.data) == shapes_cut(d.data()), "{what}");
             // edited again, the groups in it stay
             in_editor(&mut d, g, |s| {
                 edit(s, |d| d.notes = "again".into());
@@ -459,10 +452,10 @@ fn grouped(doc: &mut Document, positions: &[usize]) {
     patiocnc_core::commands::groups::group(doc, &sel).unwrap();
 }
 
-/// Group in the editor leaves the cutting order of every placement as it was, whichever of them was opened: loose shapes cut between
-/// those of the first one, copies on the drawing and one inside another group included.
+/// Group in the editor leaves what every placement cuts as it was, whichever of them was opened: copies on the drawing and one inside
+/// another group included.
 #[test]
-fn a_group_made_in_the_part_editor_keeps_the_order_of_every_placement() {
+fn a_group_made_in_the_part_editor_keeps_what_every_placement_cuts() {
     let sets: [&[usize]; 5] = [&[0, 1], &[0, 2], &[1, 2], &[0, 1, 2], &[2, 1]];
     for (between, held) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut d = doc(with_tabs(plates(&[
@@ -485,7 +478,7 @@ fn a_group_made_in_the_part_editor_keeps_the_order_of_every_placement() {
             opened.remove(0);
         }
         let before = d.data().clone();
-        let was = sequence(&before);
+        let was = shapes_cut(&before);
         assert_eq!(was.len(), 10);
         for at in &opened {
             for set in sets {
@@ -494,7 +487,7 @@ fn a_group_made_in_the_part_editor_keeps_the_order_of_every_placement() {
                 in_editor(&mut d, *at, |s| {
                     grouped(s, set);
                 });
-                assert!(sequence(d.data()) == was, "{what}");
+                assert!(shapes_cut(d.data()) == was, "{what}");
                 assert_eq!(tabs(d.data()), 20, "{what}");
                 // and opened again, on another one
                 in_editor(&mut d, opened[0], |s| {
@@ -504,10 +497,10 @@ fn a_group_made_in_the_part_editor_keeps_the_order_of_every_placement() {
                         edit(s, |d| d.notes = "again".into());
                     }
                 });
-                assert!(sequence(d.data()) == was, "{what}, again");
+                assert!(shapes_cut(d.data()) == was, "{what}, again");
                 let text = save_project(d.file()).unwrap();
                 let again = load_project_with_report(&text).unwrap().0;
-                assert!(sequence(&again.data) == was, "{what}, opened again");
+                assert!(shapes_cut(&again.data) == was, "{what}, opened again");
             }
         }
     }
@@ -524,23 +517,19 @@ fn a_group_made_in_a_turned_part_moves_nothing() {
             let two = parts::duplicate_instance(d, g, 0.0, 90.0).unwrap();
             parts::rotate_instances(d, &one(two), [100.0, 100.0], 17.0);
         });
-        let before = sequence(d.data());
+        let before = shapes_cut(d.data());
         in_editor(&mut d, g, |s| {
-            // in the order they were cut, which the project then keeps
             edit(s, |d| {
-                let order = cut_order::explicit(d);
                 let sel: Selection = [d.loops[0].id, d.loops[2].id].into();
                 parts::make_part(d, &sel, "").unwrap();
-                cut_order::record(d, order);
             });
         });
-        let after = sequence(d.data());
+        let after = shapes_cut(d.data());
         assert_eq!(before.len(), after.len());
         let same = |a: &LoopData, b: &LoopData| {
             let near = |(p, q): (&i64, &i64)| p.abs_diff(*q) <= 2;
             (a.pts.len(), &a.ops) == (b.pts.len(), &b.ops) && a.pts.iter().zip(&b.pts).all(near)
         };
-        // in the order they were
         for (a, b) in before.iter().zip(&after) {
             assert!(same(a, b), "{k}");
         }

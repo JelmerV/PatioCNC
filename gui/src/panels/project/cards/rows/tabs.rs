@@ -1,5 +1,6 @@
 //! Holding tabs.
 use super::*;
+use crate::fields::row::seg_width;
 /// What the tab rows asked for besides their own values.
 #[derive(Default)]
 pub(in super::super) struct TabsOut {

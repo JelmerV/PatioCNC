@@ -423,6 +423,8 @@ note_codes! {
     NearDoubleOutline => "geometry.near-double-outline", Geometry;
     /// Corners too sharp for a corner relief: they go without one.
     CornerReliefTooSharp => "geometry.corner-relief-too-sharp", Geometry;
+    /// Corners beside a wall too short or too thin for a T-bone in it: they go without one.
+    CornerReliefNoRoom => "geometry.corner-relief-no-room", Geometry;
     /// A V-bit or engraving bit with a tip radius: with a flat point the walls come out wider.
     FlatPointWider => "tool.flat-point-wider", Tool;
     /// Parts of an adaptive pocket too narrow for an opening of loops: cut in the full width of the tool.

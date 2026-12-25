@@ -360,7 +360,6 @@ project_changes! {
     drawing {
         groups: Vec<ShapeGroup>, layers: Vec<Layer>, active_layer: LayerId,
         arrays: Vec<GridArray>, parts: Vec<PartDef>, instances: Vec<PartInstance>,
-        cut_order: Vec<ObjectId>,
         backdrop: Option<Backdrop>, relief: Option<Relief>,
     }
     rest {
@@ -376,7 +375,6 @@ project_changes! {
         Array(ListEdit<i64, GridArray>) => arrays, |array| array.id, |_| true;
         Part(ListEdit<ObjectId, PartDef>) => parts, |part| part.id, ObjectId::is_real;
         Instance(ListEdit<ObjectId, PartInstance>) => instances, |instance| instance.id, ObjectId::is_real;
-        SetCutOrder(Vec<ObjectId>) => cut_order;
         SetBackdrop(Option<Backdrop>) => backdrop;
         SetRelief(Option<Relief>) => relief;
         SetStock(Stock) => stock;

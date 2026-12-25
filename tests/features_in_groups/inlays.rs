@@ -1,6 +1,6 @@
 //! The plug of a linked inlay fits its pocket, whatever is done to the group they are in: a command keeps the two together or is
 //! refused, and a project whose plug would not fit makes no program.
-use super::super::group_order::Rng;
+use super::super::group_cuts::Rng;
 use super::*;
 use patiocnc_core::commands::project::put_plug_on_sheet;
 use patiocnc_core::nesting;
@@ -185,7 +185,7 @@ fn the_plug_goes_to_a_sheet_and_back_in_a_group_as_on_the_drawing() {
                     put_plug_on_sheet(doc, pocket, plug, &plug_place(&d, on)).unwrap();
                 }
                 assert!(held.data().loops.len() + whole(&d).len() == d.loops.len());
-                assert!(sequence(held.data()) == sequence(loose.data()));
+                assert!(shapes_cut(held.data()) == shapes_cut(loose.data()));
                 assert!(programs(held.data()) == programs(loose.data()));
                 assert!(check(held.data(), "moved"));
                 if *held.data() != before {
@@ -414,7 +414,7 @@ fn a_chosen_corner_stays_the_same_corner_after_breaking_a_turned_group() {
                 });
             }
             let points = |d: &ProjectData| -> Vec<[i64; 2]> {
-                let all = sequence(d).into_iter().flat_map(|l| l.pts);
+                let all = shapes_cut(d).into_iter().flat_map(|l| l.pts);
                 let all: Vec<i64> = all.collect();
                 all.chunks(2).map(|p| [p[0], p[1]]).collect()
             };

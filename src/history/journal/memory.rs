@@ -163,7 +163,9 @@ fn map_bytes<K, V>(map: &BTreeMap<K, V>) -> usize {
 fn machine_bytes(machine: &Machine) -> usize {
     strings(&[&machine.id, &machine.name, &machine.notes, &machine.rigid])
         + optional_strings(&[&machine.post])
-        + items_bytes(&machine.tool_table, |slot| slot.tool_id.capacity())
+        + items_bytes(&machine.tool_table, |slot| {
+            strings(&[&slot.tool_id, &slot.note])
+        })
         + map_bytes(&machine.post_props)
         + machine
             .post_props
@@ -213,7 +215,6 @@ fn change_bytes(change: &Change, blobs: &mut HashSet<*const u8>) -> usize {
                 + optional_strings(&[&tool.color])
         }),
         Change::SetClamps(clamps) => buffer_bytes(clamps),
-        Change::SetCutOrder(order) => buffer_bytes(order),
         Change::SetNotes(notes) => notes.capacity(),
         Change::SetHiddenOperations(ops) => buffer_bytes(ops),
         Change::Array(_)

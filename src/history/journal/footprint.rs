@@ -29,7 +29,6 @@ enum Key {
     ArrayUsers(i64),
     Order(Collection),
     ActiveLayer,
-    CutOrder,
     Backdrop,
     Relief,
     Stock,
@@ -156,7 +155,6 @@ impl Footprint {
                 self.reads.push(Key::LayerExists(*id));
             }
             // the ids in it may name what is gone, so it reads nothing
-            Change::SetCutOrder(_) => self.writes.push(Key::CutOrder),
             Change::SetBackdrop(_) => self.writes.push(Key::Backdrop),
             Change::SetRelief(_) => self.writes.push(Key::Relief),
             Change::SetStock(_) => self.writes.push(Key::Stock),

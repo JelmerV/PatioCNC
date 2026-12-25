@@ -4,7 +4,7 @@
 use crate::selection::Selection;
 use std::collections::{BTreeSet, HashMap};
 
-use super::{did_nothing, plug_lost, run, run_selecting, run_selecting_through, Outcome};
+use super::{did_nothing, plug_lost, run, run_selecting, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
 use crate::i18n::{tr, tr_f};
@@ -126,10 +126,9 @@ pub fn offset(
         lifted: lifted.and_then(Result::ok).map(|_| sel.clone()),
     };
     let consumed = super::tools::consumed(doc, &plan);
-    let o = run_selecting_through(
+    let o = run_selecting(
         doc,
         Some(tr(plan.label)),
-        plan.lifted.is_some(),
         |d| plan.apply_to(d),
         |sel| Some(sel.clone()),
     )?;

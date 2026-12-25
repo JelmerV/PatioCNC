@@ -208,8 +208,6 @@ fn ids_for_allocation(d: &ProjectData) -> HashSet<ObjectId> {
 /// text's source that name a repeated shape id are dropped, not kept on the first (`model::generated::drop_ambiguous`).
 /// Deterministic, and a second call changes nothing.
 pub fn normalize(d: &mut ProjectData) {
-    // the cutting order names what is there: a mark of something gone must not pass to a shape that gets its id now
-    crate::cut_order::forget_missing(d);
     // what names an id two shapes share is dropped while both still have it: once one is renumbered the other would pass for
     // the shape that was meant
     crate::model::generated::drop_ambiguous(d);

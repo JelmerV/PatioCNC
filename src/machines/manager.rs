@@ -712,6 +712,7 @@ mod tests_4c {
             tool_id: "a".into(),
             number: 3,
             length_offset: None,
+            note: String::new(),
         }];
         inst.safe = Some(12.0);
         apply_keeping_post(&mut proj, &inst, &copy);

@@ -556,8 +556,7 @@ fn the_group_commands_refuse_what_they_would_leave_behind() {
     }
 }
 
-/// Join paths joins loose paths with a group or a shape of one in the selection too, and leaves the group as it is. A joined path is cut
-/// where its first one was, and what was grouped between the two keeps its place. A group with a linked copy is refused.
+/// Join paths joins loose paths with a group or a shape of one in the selection too, and leaves the group as it is. A group with a linked copy is refused.
 #[test]
 fn join_paths_joins_beside_a_group_and_moves_none() {
     let line = |x: f64| shapes::new_poly(&[[x, 0.0], [x + 10.0, 5.0]], false, None).unwrap();
@@ -574,12 +573,12 @@ fn join_paths_joins_beside_a_group_and_moves_none() {
         let e = patiocnc_core::expand::cutting(doc.data());
         e.loops.iter().map(|l| l.pts[0] / 1000).collect()
     };
-    assert_eq!(at(&doc), [0, 50, 100, 60, 200]);
+    assert_eq!(at(&doc), [50, 60, 200, 0, 100]);
     let before = doc.data().clone();
     for sel in [vec![], vec![top], vec![id[2]]] {
         doc.set_selection(sel.into_iter().chain([id[1], id[3]]).collect());
         commands::join::join_paths(&mut doc).unwrap();
-        assert_eq!(at(&doc), [0, 50, 100, 200]);
+        assert_eq!(at(&doc), [50, 200, 0, 100]);
         assert_eq!(doc.data().parts, before.parts);
         doc.undo(patiocnc_core::history::Scope::All).unwrap();
         assert_eq!(*doc.data(), before);

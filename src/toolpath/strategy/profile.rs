@@ -1,5 +1,5 @@
 //! Profile (outside, inside, on line) and shared wall-finishing job construction and emission.
-use super::super::dressup::{corner_relief, corner_slow, Role};
+use super::super::dressup::{corner_relief, corner_slow, CornerRelief, Role};
 use super::super::geom::{component_of, Kernel, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{
@@ -145,8 +145,36 @@ impl Narrow {
     }
 }
 
+/// What to say about the corners of `region` that go without the relief they were to get from a cutter of radius `r`.
+pub(super) fn relief_notes(
+    pre: &str,
+    region: &[Path],
+    cut_inside: bool,
+    style: CornerRelief,
+    r: f64,
+) -> Vec<Note> {
+    let sharp = corner_relief::too_sharp(region, cut_inside);
+    let tight = corner_relief::no_room(region, cut_inside, style, r);
+    let sharp = (sharp > 0).then(|| sharp_corners_note(pre, sharp));
+    let tight = (tight > 0).then(|| no_room_note(pre, tight));
+    sharp.into_iter().chain(tight).collect()
+}
+
+/// The note that `n` corners have no room for a T-bone in their shorter wall and stay round.
+fn no_room_note(pre: &str, n: usize) -> Note {
+    Note::signed(tr_nf(
+        n as u64,
+        "{pre}{n} corner stays round: its shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.",
+        "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.",
+        &[("pre", &pre)],
+    ))
+    .code(NoteCode::CornerReliefNoRoom)
+    .setting(Setting::Corners)
+    .value("count", n as f64, Unit::Count)
+}
+
 /// The note that `n` corners are too sharp for a corner relief and go without one.
-pub(super) fn sharp_corners_note(pre: &str, n: usize) -> Note {
+fn sharp_corners_note(pre: &str, n: usize) -> Note {
     Note::signed(tr_nf(
         n as u64,
         "{pre}{n} corner is sharper than {deg}° and gets no corner relief: it would cut far into the walls beside it.",
@@ -262,11 +290,14 @@ pub(super) fn prepare_jobs(
             .value("width", rm * 2.0, Unit::Mm),
         );
     }
-    if ctx.corners.is_some() && kind != OpKind::Online {
-        let n = corner_relief::too_sharp(region, kind != OpKind::Outside);
-        if n > 0 {
-            notes.push(sharp_corners_note(pre, n));
-        }
+    if let (Some(style), true) = (ctx.corners, kind != OpKind::Online) {
+        notes.extend(relief_notes(
+            pre,
+            region,
+            kind != OpKind::Outside,
+            style,
+            rm,
+        ));
     }
     let mut jobs = mk_jobs_cancel(ctx, region, closed, open, rm, cancel)?;
     let mut fin: Vec<Job> = Vec::new();

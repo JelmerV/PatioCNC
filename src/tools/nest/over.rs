@@ -89,11 +89,6 @@ impl Nested {
         self.moves.is_empty()
     }
 
-    /// Whether it moves shapes inside groups.
-    pub(crate) fn takes_apart(&self) -> bool {
-        !self.apart.is_empty()
-    }
-
     /// With what it does to what is cut in `d`, which it was made for. `None` when it cannot be done.
     fn with_effects(mut self, d: &ProjectData) -> Option<Nested> {
         if self.is_empty() {
@@ -232,7 +227,7 @@ fn to_take_apart(
         if !whole::several(d, &shapes, t, stop)? {
             continue;
         }
-        if lift::refused(d, &Selection::from([i.id])).is_some() {
+        if lift::lift(d, &Selection::from([i.id])).is_err() {
             refused = true;
         } else {
             out.insert(i.id);

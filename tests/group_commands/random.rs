@@ -25,7 +25,9 @@ fn sources(d: &ProjectData) -> Vec<ObjectId> {
 }
 
 fn sorted(d: &ProjectData) -> Vec<(Vec<patiocnc_core::ids::OperationId>, Vec<i64>)> {
-    let mut v: Vec<_> = (sequence(d).into_iter()).map(|l| (l.ops, l.pts)).collect();
+    let mut v: Vec<_> = (shapes_cut(d).into_iter())
+        .map(|l| (l.ops, l.pts))
+        .collect();
     v.sort();
     v
 }
@@ -349,7 +351,7 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
                 let back = load_project(&text).unwrap();
                 assert_eq!(back.v, CURRENT_VERSION, "{at}: format");
                 assert!(
-                    sequence(&back.data) == sequence(&before),
+                    shapes_cut(&back.data) == shapes_cut(&before),
                     "{at}: opened otherwise"
                 );
                 None
@@ -392,15 +394,10 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
                     history.pop();
                 }
                 doc = document(before.clone());
-                // opening leaves out what the stored order does not need, no more
-                let tidied = ProjectData {
-                    cut_order: before.cut_order.clone(),
-                    ..doc.data().clone()
-                };
-                assert!(same(&tidied, &before), "{at}: opened otherwise");
+                assert!(same(doc.data(), &before), "{at}: opened otherwise");
                 assert!(
-                    sequence(doc.data()) == sequence(&before),
-                    "{at}: other order"
+                    shapes_cut(doc.data()) == shapes_cut(&before),
+                    "{at}: other cuts"
                 );
                 history = vec![doc.data().clone()];
                 continue;
@@ -444,14 +441,14 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
             }
         }
         assert!(patiocnc_core::nesting::check(&after).is_ok(), "{at}");
-        let curves = |d: &ProjectData| sequence(d).iter().filter(|l| l.is_native()).count();
+        let curves = |d: &ProjectData| shapes_cut(d).iter().filter(|l| l.is_native()).count();
         if !["skip", "delete", "copy", "linked"].contains(&what) {
             assert_eq!(curves(&before), curves(&after), "{at}: a curve is lost");
         }
         if exact {
             assert!(sorted(&before) == sorted(&after), "{at}: other shapes");
             if slow {
-                assert!(programs(&before) == programs(&after), "{at}: other program");
+                assert!(keeps_program(&before, &after), "{at}: other program");
             }
         } else if off < i64::MAX {
             let now = flat(&after);

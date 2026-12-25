@@ -115,6 +115,8 @@ fn a_copy_for_recovery_leaves_an_error_in_the_banner() {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert!(a.ui.error.iter().any(|e| e.contains(NOTE)));
+        // the folder is removed only when the last copy is written
+        assert!(a.ui.recovery.writes());
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

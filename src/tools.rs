@@ -148,6 +148,15 @@ impl<'a> ToolContext<'a> {
         })
     }
 
+    /// [`ToolContext::lifted`] for looking whether a tool can run: the shapes may be in another cutting order.
+    fn laid_out(&self) -> Option<Result<Arc<Lifted>, &'static str>> {
+        match self.lifts {
+            Some(_) if self.points.is_some() || !lift::needs(self.data, self.selection) => None,
+            Some(memo) => Some(memo.laid_out(self.data, self.revision, self.selection)),
+            None => self.lifted(),
+        }
+    }
+
     /// What a tool of scope `scope` that works through groups has loose: [`ToolContext::lifted`], or with nothing selected the shapes of
     /// the whole drawing. Also how many shapes of that are left out, because their groups have linked copies.
     pub fn reach(&self, scope: Scope) -> (Option<Arc<Lifted>>, usize) {
@@ -177,7 +186,7 @@ impl<'a> ToolContext<'a> {
 
     /// The shapes the selection holds, those of groups included.
     pub fn shape_count(&self) -> usize {
-        match self.lifted() {
+        match self.laid_out() {
             Some(Ok(l)) => l.selection.len(),
             _ => self.selection.len(),
         }
@@ -732,6 +741,20 @@ impl<T> Typed<T> {
     }
 }
 
+impl<T: TypedTool> Typed<T> {
+    /// Whether the tool can run, with the shapes of the selected groups loose in `lifted`.
+    fn available_on(
+        ctx: &ToolContext,
+        lifted: Option<Result<Arc<Lifted>, &'static str>>,
+    ) -> Result<(), Unavailable> {
+        match lifted {
+            None => T::available(ctx),
+            Some(Err(why)) => Err(Unavailable::Refused(why)),
+            Some(Ok(l)) => T::available(&ctx.within(&l)),
+        }
+    }
+}
+
 impl<T> Default for Typed<T> {
     fn default() -> Self {
         Self::new()
@@ -743,11 +766,7 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
         T::descriptor()
     }
     fn available(&self, ctx: &ToolContext) -> Result<(), Unavailable> {
-        match ctx.lifted().filter(|_| T::THROUGH_GROUPS) {
-            None => T::available(ctx),
-            Some(Err(why)) => Err(Unavailable::Refused(why)),
-            Some(Ok(l)) => T::available(&ctx.within(&l)),
-        }
+        Self::available_on(ctx, T::THROUGH_GROUPS.then(|| ctx.laid_out()).flatten())
     }
     fn plan(&self, ctx: &ToolContext, values: &Values) -> Result<ToolPlan, ToolError> {
         let d = T::descriptor();
@@ -761,7 +780,8 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
             })
             .map_err(ToolError::Field)?;
         let params = T::params(values).map_err(ToolError::Field)?;
-        self.available(ctx).map_err(ToolError::Unavailable)?;
+        let lifted = T::THROUGH_GROUPS.then(|| ctx.lifted()).flatten();
+        Self::available_on(ctx, lifted).map_err(ToolError::Unavailable)?;
         let (lifted, left) = match T::THROUGH_GROUPS {
             true => ctx.reach(d.scope),
             false => (None, 0),

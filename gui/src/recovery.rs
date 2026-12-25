@@ -199,6 +199,7 @@ impl State {
                     self.hash = Some(hash);
                     self.saved_at = fs::metadata(&self.own).and_then(|m| m.modified()).ok();
                     self.failed = false;
+                    self.pending_error = None;
                     self.job = None;
                 }
                 Poll::Ready(Err(e)) => {
@@ -227,6 +228,7 @@ impl State {
         *generation += 1; // invalidates any in-flight snapshot before it can commit
         self.saved_at = None;
         self.failed = false;
+        self.pending_error = None;
         self.job = None;
         self.hash = None;
         self.armed = false;

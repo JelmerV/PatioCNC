@@ -380,8 +380,9 @@ pub(crate) fn forget_missing(d: &mut ProjectData) {
 }
 
 /// The present cutting order with everything named: the loose shapes, what the key places among and after them, and the instances
-/// it does not name. A command that groups, nests, moves between groups or ungroups takes this first and gives it to [`record`]
-/// when it is done: shapes and instances that keep their ids then keep their place.
+/// it does not name. No command uses it: it is for tests, also those outside the crate, which compare orders or
+/// give one to [`record`].
+#[doc(hidden)]
 pub fn explicit(d: &ProjectData) -> Vec<ObjectId> {
     let loose: HashSet<ObjectId> = d.loops.iter().map(|l| l.id).collect();
     let defs = Defs::new(d);
@@ -414,7 +415,9 @@ pub fn explicit(d: &ProjectData) -> Vec<ObjectId> {
     out
 }
 
-/// Makes `order` (from [`explicit`], before the change) the cutting order, as far as it differs from the default.
+/// Makes `order` (from [`explicit`], before the change) the cutting order, as far as it differs from the default. For
+/// tests, like [`explicit`].
+#[doc(hidden)]
 pub fn record(d: &mut ProjectData, order: Vec<ObjectId>) {
     d.cut_order = order;
     tidy(d);

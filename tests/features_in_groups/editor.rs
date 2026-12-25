@@ -1,4 +1,4 @@
-//! Linked features made in the Part editor, features held where they are by a tab, and Parts with inlays that are broken up.
+//! Linked features made in the group editor, features held where they are by a tab, and Parts with inlays that are broken up.
 use super::{id, ids, programs};
 use crate::group_order::{grid, sequence};
 use patiocnc_core::commands::{parts as commands, scripted};
@@ -80,7 +80,7 @@ fn held(tabs: bool, by_hand: bool) -> Document {
     doc
 }
 
-/// Break into shapes takes the tab away when its operation spaces its tabs itself. What it held is not drawn again for that.
+/// `break_into_shapes` takes the tab away when its operation spaces its tabs itself. What it held is not drawn again for that.
 #[test]
 fn a_feature_held_by_a_tab_keeps_its_outlines_when_its_part_is_broken_into_shapes() {
     for (tabs, by_hand) in [(false, false), (false, true), (true, true)] {
@@ -105,7 +105,7 @@ fn a_feature_held_by_a_tab_keeps_its_outlines_when_its_part_is_broken_into_shape
     }
 }
 
-/// The Part editor draws a feature that is refused in the Part, when what held it is not there. Another edit does not bring that back.
+/// The group editor draws a feature that is refused in the Part, when what held it is not there. Another edit does not bring that back.
 #[test]
 fn an_edit_beside_a_held_feature_leaves_its_outlines() {
     let mut doc = held(false, false);
@@ -125,7 +125,7 @@ fn an_edit_beside_a_held_feature_leaves_its_outlines() {
     assert!(tiles(doc.data()) == was);
 }
 
-/// The Part editor stores what the Part itself needs: what it drew stays where it was, and nothing
+/// The group editor stores what the Part itself needs: what it drew stays where it was, and nothing
 /// is changed or named when the project is opened again.
 #[test]
 fn features_made_in_the_part_editor_open_as_they_are() {

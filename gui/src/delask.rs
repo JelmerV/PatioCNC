@@ -9,7 +9,7 @@ use patiocnc_core::selection::Selection;
 
 impl App {
     /// True when the selection holds a shape of a Part that is not selected itself; the message bar then says where to delete it. It belongs
-    /// to every instance, so it is deleted in the Part editor.
+    /// to every instance, so it is deleted in the group editor.
     pub(crate) fn delete_refused(&mut self) -> bool {
         let stays =
             patiocnc_core::why::group_shape(self.doc.data(), self.doc.selection()).is_some();

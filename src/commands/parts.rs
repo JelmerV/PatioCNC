@@ -1,4 +1,4 @@
-//! Linked-Part commands (Ext 2b-2): Make Part, Make unique, Break into shapes, Skip cutting and committing a Part editor
+//! Linked-Part commands (Ext 2b-2): `make_part`, `make_unique`, `break_into_shapes`, Skip cutting and committing a group editor
 //! session. Each makes one step.
 
 use crate::ids::{ObjectId, OperationId};
@@ -16,7 +16,7 @@ use crate::parts::same::{same_cut, Differs};
 use crate::shapes::linked;
 use crate::toolpath::Cancel;
 
-/// Make Part: the selection becomes a Part with one instance in its place, which is returned. Nothing happens, and the follow note
+/// The selection becomes a Part with one instance in its place, which is returned. Nothing happens, and the follow note
 /// says why, when `why::make_part` has a reason. When a live array ended for it, the follow note says so.
 pub fn make_part(
     doc: &mut Document,
@@ -38,7 +38,7 @@ pub fn make_part(
     Ok(out)
 }
 
-/// Make unique: the instances `ids` get a copy of their Part of their own. No outline changes ([`kept`]), and a note says so when the
+/// The instances `ids` get a copy of their Part of their own. No outline changes ([`kept`]), and a note says so when the
 /// cutting order could not stay (`cut_order`, a linked group inside).
 pub fn make_unique(
     doc: &mut Document,
@@ -59,7 +59,7 @@ pub fn make_unique(
     Ok(out)
 }
 
-/// Break into shapes: each instance in `ids` becomes shapes of its own, which are returned. All of them, or none when
+/// Each instance in `ids` becomes shapes of its own, which are returned. All of them, or none when
 /// `why::break_shapes` has a reason. No outline changes ([`kept`]).
 pub fn break_into_shapes(
     doc: &mut Document,
@@ -154,7 +154,7 @@ pub fn set_skip(
     run(doc, None, |d| parts::set_skip(d, ids, skip))
 }
 
-/// Ends a Part editor session: the Part placed as `instance` becomes the session's drawing `sub`, as one step named after
+/// Ends a group editor session: the Part placed as `instance` becomes the session's drawing `sub`, as one step named after
 /// the Part. The linked features made or changed there that come out otherwise in the Part, as a pattern in a turned one can, are
 /// named in the document's follow note. So is a live array, which a Part cannot hold: its copies become shapes and groups in the Part.
 pub fn commit_session(

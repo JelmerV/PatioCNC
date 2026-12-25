@@ -87,7 +87,7 @@ pub(crate) fn settle(
     }
 }
 
-/// The Part editor's drawing `sub` with the features that nobody touched there as the Part has them (`opened`, the session before its
+/// The group editor's drawing `sub` with the features that nobody touched there as the Part has them (`opened`, the session before its
 /// document drew it). That document draws each feature where the Part is placed, and rounds it there, or cannot hold back one that is
 /// refused in the Part: neither is an edit.
 pub(crate) fn as_opened<'a>(opened: &ProjectData, sub: &'a ProjectData) -> Cow<'a, ProjectData> {

@@ -151,7 +151,7 @@ pub(super) fn paint(
         Stroke::new(1.5_f32, mat.stroke),
         egui::StrokeKind::Middle,
     );
-    // the Part editor: the rest of the drawing, the other instances of the Part among it, dimmed under the Part being edited
+    // the group editor: the rest of the drawing, the other instances of the Part among it, dimmed under the Part being edited
     if let Some(g) = &part_ghosts {
         painter.rect_filled(sr, 0.0, th.view().gamma_multiply(0.35));
         let col = th.shape_idle().gamma_multiply(0.4);

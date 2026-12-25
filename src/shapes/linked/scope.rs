@@ -33,6 +33,11 @@ impl Frame {
         matches!(self, Frame::Group(Some(i)) if i.arr.is_some())
     }
 
+    /// The group stands turned on the stock.
+    fn turned(&self) -> bool {
+        matches!(self, Frame::Group(Some(i)) if canonical_rot(i.rot_deg) != 0.0)
+    }
+
     /// The placement to make outlines at, when it is not in the definition's own coordinates: any with `fixed`, for what stays in
     /// its place on the stock, and else [`Frame::moved`].
     pub(super) fn place(&self, fixed: bool) -> Option<&PartInstance> {
@@ -356,7 +361,7 @@ pub(crate) fn sets(d: &ProjectData) -> Vec<Selection> {
         .collect()
 }
 
-/// The features that a Part editor session `sub` made or changed, itself or a source, since it was `opened`, and whose outlines are
+/// The features that a group editor session `sub` made or changed, itself or a source, since it was `opened`, and whose outlines are
 /// somewhere else in the Part as it is `now` (as a session shows it, too): by name. The Part makes them in its own coordinates, and
 /// a pattern or a plug that was laid out along the stock cannot always be told in those of a turned or mirrored one.
 pub(crate) fn drawn_otherwise(
@@ -728,7 +733,12 @@ fn check_scope(d: &ProjectData, frame: &Frame) -> Result<(), String> {
         f.is_some_and(|f| outlines(f, d, frame).is_err_and(|e| e == tr(OFF_BLANK)))
     };
     if let Some(g) = wrong().find(off_blank) {
-        return Err(tr_f("The plug of linked inlay {name} does not fit on its blank any more. Turn its group back, make the pocket smaller, or make the blank larger and set Plug center in Edit Feature… to the middle of the blank.", &[("name", &g.name)]));
+        let name = [("name", &g.name as &dyn std::fmt::Display)];
+        return Err(if frame.turned() {
+            tr_f("The plug of linked inlay {name} does not fit on its blank any more. Turn its group back, make the pocket smaller, or make the blank larger and set Plug center in Edit Feature… to the middle of the blank.", &name)
+        } else {
+            tr_f("The plug of linked inlay {name} does not fit on its blank any more. Make the pocket smaller, or make the blank larger and set Plug center in Edit Feature… to the middle of the blank.", &name)
+        });
     }
     if let Some(g) = wrong().next() {
         return Err(tr_f("Linked feature {name} has invalid or outdated geometry. Edit its sources or settings before generating.", &[("name", &g.name)]));

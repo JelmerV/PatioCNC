@@ -19,7 +19,7 @@ A passing report is a check of the program, not of the machine, the workholding 
 | Status | Meaning | stdout |
 |---:|---|---|
 | 0 | `inspect`: the project was read, whatever its problems. `validate`: it was read and has no problem of level `error` (warnings are possible: read them) | the report, `outcome` `ok` |
-| 1 | The project or the machine folder cannot be read (missing, not a project, from a newer version) | the report, `outcome` `unreadable`, with the reason in `problems` |
+| 1 | The project or the machine folder cannot be read (missing, not a project, or saved in another PatioCNC format, older or newer) | the report, `outcome` `unreadable`, with the reason in `problems` |
 | 2 | Wrong command line | nothing; the usage is on stderr |
 | 3 | `validate` found a problem of level `error` | the report, `outcome` `errors` |
 

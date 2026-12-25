@@ -1,5 +1,5 @@
 //! An edit of a group loses nothing that is not said: taken apart with its tabs switched off or as the original of a live array, and
-//! edited in the Part editor.
+//! edited in the group editor.
 use super::group_order::sequence;
 use patiocnc_core::commands::{groups, parts as commands, scripted};
 use patiocnc_core::document::Document;
@@ -180,7 +180,7 @@ fn a_group_in_a_live_array_is_taken_apart_with_its_copies() {
     }
 }
 
-/// What Make Part and Break into shapes leave in a live array is an original of it, which the Array command does not repeat again;
+/// What `make_part` and `break_into_shapes` leave in a live array is an original of it, which the Array command does not repeat again;
 /// what they take out of one is free, copies included.
 #[test]
 fn array_agrees_on_what_is_still_in_a_live_array() {
@@ -317,7 +317,7 @@ fn one_of_the_groups_in_a_live_array_is_taken_apart() {
     }
 }
 
-/// Make Part on originals of a live array: the copies stay, in the array when the same is cut, else as shapes, and that is said.
+/// `make_part` on originals of a live array: the copies stay, in the array when the same is cut, else as shapes, and that is said.
 #[test]
 fn shapes_in_a_live_array_become_a_part_with_their_copies() {
     // which shapes are originals, which go into the Part, and whether the array is still there after it
@@ -371,7 +371,7 @@ fn shapes_in_a_live_array_become_a_part_with_their_copies() {
     }
 }
 
-/// Opens group `g` as the Part editor does, runs `f` on it and presses Done.
+/// Opens group `g` as the group editor does, runs `f` on it and presses Done.
 fn in_editor(d: &mut Document, g: ObjectId, f: impl FnOnce(&mut Document)) -> ProjectData {
     let mut session = d.session(parts::edit_session(d.data(), g).unwrap());
     f(&mut session);

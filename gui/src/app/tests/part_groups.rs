@@ -1,4 +1,4 @@
-//! Group, Ungroup and Make Part in the open Part editor, then Done: every shape is still there and cut as before, in each copy of the
+//! Group, Ungroup and `make_part` in the open group editor, then Done: every shape is still there and cut as before, in each copy of the
 //! open group, and what was grouped is a group in it.
 use crate::app::{App, Step};
 use patiocnc_core::ids::ObjectId;

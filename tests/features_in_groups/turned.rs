@@ -194,7 +194,7 @@ fn row(n: usize) -> (Document, Selection) {
     (held, top)
 }
 
-/// The Part editor's document, which draws the features again as it opens.
+/// The group editor's document, which draws the features again as it opens.
 fn session(held: &Document, id: ObjectId) -> Document {
     let mut f = shapes::blank_project();
     f.data = patiocnc_core::parts::edit_session(held.data(), id).unwrap();
@@ -368,6 +368,7 @@ fn a_plug_that_turned_off_its_blank_is_said_to() {
     (d.stock.w, d.stock.h) = (200.0, 200.0);
     let piece = |d: &ProjectData| d.ops[1].p.piece.clone().unwrap();
     assert_eq!((piece(d).w, piece(d).h), (91.0, 91.0));
+    let mut loose = Document::new(f.clone(), String::new());
     let mut doc = Document::new(f, String::new());
     let all = doc.data().loops.iter().map(|l| l.id).collect();
     let top = group(&mut doc, &all);
@@ -379,7 +380,24 @@ fn a_plug_that_turned_off_its_blank_is_said_to() {
         })
     };
     assert_eq!(refused(&doc), None);
+    // too large a pocket, loose and in a group that is not turned: there is nothing to turn back
+    let enlarge = |loops: &mut Vec<LoopData>| {
+        let l = loops.iter_mut().find(|l| l.grp.is_none()).unwrap();
+        let large = shapes::new_rect([8.0, 8.0], [108.0, 108.0], 0.0, None);
+        (l.pts, l.rc) = (large.pts, large.rc);
+    };
+    let off = |doc: &Document| {
+        let said = refused(doc).expect("a refusal");
+        assert!(said.contains("does not fit on its blank"), "{said}");
+        said.contains("Turn its group back")
+    };
+    edit(&mut loose, |d| enlarge(&mut d.loops));
+    assert!(!off(&loose));
+    edit(&mut doc, |d| enlarge(&mut d.parts[0].loops));
+    assert!(!off(&doc));
+    doc.undo(Scope::All).unwrap();
     turn(&mut doc, 30.0);
+    assert!(off(&doc));
     let said = refused(&doc).expect("a refusal");
     assert!(said.contains("does not fit on its blank"), "{said}");
     // the ways out that it gives: the group back, a smaller pocket, or a larger blank with the plug in its middle

@@ -133,9 +133,8 @@ fn layer_field(
     objects: &objects::ObjectIndex,
 ) -> Option<patiocnc_core::ids::LayerId> {
     let mut move_to = None;
-    let mut layers = data
-        .loops
-        .iter()
+    let mut layers = (data.loops.iter())
+        .chain(data.parts.iter().flat_map(|p| &p.loops))
         .filter(|l| sel.contains(&l.id))
         .map(|l| data.layer_of(l));
     if let Some(first) = layers.next() {

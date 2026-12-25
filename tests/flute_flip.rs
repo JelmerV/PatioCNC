@@ -469,7 +469,7 @@ fn a_flip_follows_its_path_into_a_part_and_out_again() {
     part_cmds::break_into_shapes(&mut doc, &second).unwrap();
     assert_eq!(turned(doc.data()), five);
 
-    // edited in place: a flip made on another drawing's path in the Part editor stays, and so does one outside the Part
+    // edited in place: a flip made on another drawing's path in the group editor stays, and so does one outside the Part
     flip(&mut doc, &[id(3)]);
     let sub = parts::edit_session(doc.data(), inst).unwrap();
     let mut session = doc.session(sub);

@@ -3,16 +3,16 @@
 use super::{Reason, LOCKED};
 use crate::i18n::n_;
 use crate::ids::ObjectId;
-use crate::model::{LoopData, PartInstance, ProjectData};
+use crate::model::{LoopData, PartDef, PartInstance, ProjectData};
 use crate::nesting;
 use crate::opkind::OpKind;
 use crate::parts::regroup::{
-    groups, inside, instances, loops, path, placed, repeats, scope_of, Repeated, Scope,
+    groups, inside, instances, loops, path, placed, repeats, scope_of, Paths, Repeated, Scope,
 };
 use crate::parts::{self, part_of};
 use crate::selection::Selection;
 use crate::shapes::linked;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const NOTHING: &str = n_("Select one or more shapes or groups first");
 const SCOPES: &str = n_("These do not lie in the same group: select things that are all on the drawing, or all in one group.");
@@ -96,30 +96,38 @@ pub(crate) fn own_lock(d: &ProjectData, scope: Scope, sel: &Selection) -> bool {
     chosen(d, scope, sel).any(|l| l.lock || text_locked(d, scope, l))
 }
 
-/// Why the placed group `i` is locked: it is itself, or a shape or group in it is, at any depth, by its own lock, its layer or its text.
-pub(crate) fn group_locked(d: &ProjectData, i: &PartInstance) -> Reason {
-    if i.lock {
-        return Some(GROUP_LOCKED);
-    }
-    let held = nesting::reachable_from(d, [i.part]);
-    let locked = |p: &crate::model::PartDef| {
+/// Why the first locked one of the placed groups `tops` is locked: it is itself, or a shape or group in it is, at any depth, by its own
+/// lock, its layer or its text. What they hold is gone through once.
+fn first_locked<'a>(d: &ProjectData, tops: impl IntoIterator<Item = &'a PartInstance>) -> Reason {
+    let tops: Vec<&PartInstance> = tops.into_iter().collect();
+    let held = nesting::reachable_from(d, tops.iter().map(|i| i.part));
+    let locked = |p: &PartDef| {
         let scope = Some(p.id);
         p.children.iter().any(|c| c.lock) || p.loops.iter().any(|l| shape_locked(d, scope, l))
     };
-    (d.parts.iter())
-        .any(|p| held.contains(&p.id) && locked(p))
-        .then_some(HOLDS_LOCKED)
+    let own: HashSet<ObjectId> = (d.parts.iter())
+        .filter(|p| held.contains(&p.id) && locked(p))
+        .map(|p| p.id)
+        .collect();
+    let holds = match own.is_empty() {
+        true => HashMap::new(),
+        false => nesting::gathered(d, |p| own.contains(&p.id), |all, inner| *all |= inner),
+    };
+    tops.iter().find_map(|i| {
+        let inside = holds.get(&i.part).copied().unwrap_or(false);
+        (i.lock.then_some(GROUP_LOCKED)).or(inside.then_some(HOLDS_LOCKED))
+    })
 }
 
 /// Something of `sel` is locked.
 pub(crate) fn any_locked(d: &ProjectData, scope: Scope, sel: &Selection) -> bool {
     chosen(d, scope, sel).any(|l| shape_locked(d, scope, l))
-        || chosen_groups(d, scope, sel).any(|i| group_locked(d, i).is_some())
+        || locked_group(d, scope, sel).is_some()
 }
 
 /// Why a group of `sel` is locked.
 fn locked_group(d: &ProjectData, scope: Scope, sel: &Selection) -> Reason {
-    chosen_groups(d, scope, sel).find_map(|i| group_locked(d, i))
+    first_locked(d, chosen_groups(d, scope, sel))
 }
 
 /// Every placed group that is, or holds, the place `scope`.
@@ -129,9 +137,9 @@ fn around(d: &ProjectData, scope: Scope) -> impl Iterator<Item = &PartInstance> 
         .filter(move |i| scope.is_some_and(|part| nesting::holds(d, i.part, part)))
 }
 
-/// `scope` is in a group that is locked ([`group_locked`]), so nothing in it is changed.
+/// `scope` is in a group that is locked ([`first_locked`]), so nothing in it is changed.
 fn in_locked(d: &ProjectData, scope: Scope) -> Reason {
-    around(d, scope).find_map(|i| group_locked(d, i))
+    first_locked(d, around(d, scope))
 }
 
 /// What has to be one of a kind is not.
@@ -392,17 +400,33 @@ pub fn unlink(d: &ProjectData, sel: &Selection) -> Reason {
     if let Some(why) = repeated(d, scope) {
         return Some(why);
     }
-    let shared: Vec<HashSet<ObjectId>> = tops.iter().map(|i| shared(d, i)).collect();
-    if shared.iter().all(HashSet::is_empty) {
+    let more = placed_again(d);
+    let tops_shared = || {
+        let again = |i: &&&PartInstance| more.get(&i.part).copied().unwrap_or(false);
+        tops.iter().filter(again).map(|i| shared(d, i))
+    };
+    if tops_shared().all(|s| s.is_empty()) {
         return Some(match tops.iter().any(|i| repeats(d, i.arr)) {
             true => n_("Only a live array repeats this group: flatten the array first, then unlink a copy."),
             false => n_("This group has no linked copies"),
         });
     }
-    let inlay = |p: &&crate::model::PartDef| linked::has_inlay(p);
-    (d.parts.iter().filter(inlay))
-        .any(|p| shared.iter().any(|s| s.contains(&p.id)))
+    let inlays = d.parts.iter().filter(|p| linked::has_inlay(p));
+    let inlays: Vec<ObjectId> = inlays.map(|p| p.id).collect();
+    (!inlays.is_empty() && tops_shared().any(|s| inlays.iter().any(|p| s.contains(p))))
         .then_some(n_("The plug of a linked inlay in this group follows one pocket, and an unlinked copy would have a second one. Delete the inlay first, and make a new one in each group."))
+}
+
+/// For each definition whether it, or one it holds, is named by more than one instance or is placed outside the opened group. Where
+/// not, [`shared`] is empty, and need not be asked of every group.
+fn placed_again(d: &ProjectData) -> HashMap<ObjectId, bool> {
+    let mut named: HashMap<ObjectId, usize> = HashMap::new();
+    for i in (d.instances.iter()).chain(d.parts.iter().flat_map(|p| &p.children)) {
+        *named.entry(i.part).or_default() += 1;
+    }
+    let outside = nesting::elsewhere(d);
+    let own = |p: &PartDef| named.get(&p.id).is_some_and(|n| *n > 1) || outside.contains(&p.id);
+    nesting::gathered(d, own, |all, inner| *all |= inner)
 }
 
 /// The definitions in the group `top` that are used outside it as well.
@@ -450,11 +474,12 @@ pub fn resize(d: &ProjectData, sel: &Selection) -> Reason {
     if let Some(why) = repeated(d, scope) {
         return Some(why);
     }
+    let paths = Paths::new(d);
     for id in inside(d, &tops) {
         let Some(part) = placed(d, id).map(|i| Some(i.part)) else {
             continue;
         };
-        if let Err(r) = path(d, part) {
+        if let Err(r) = paths.of(part) {
             return Some(match r {
                 Repeated::Linked => n_("A group with linked copies keeps its size, also inside another group: use Unlink on it first."),
                 Repeated::Array => ARRAYED,
@@ -517,3 +542,6 @@ pub fn open(d: &ProjectData, group: ObjectId) -> Reason {
         .any(|i| i.lock)
         .then_some(GROUP_LOCKED)
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,6 @@
 //! A command on one copy of a group changes no other outline, and names each linked feature that it takes from its source: random Parts
 //! with linked features, placed once to four times (moved by parts of an inch, turned, mirrored, nested, some not cut) and edited in
-//! the Part editor in between, then broken into shapes, deleted,
+//! the group editor in between, then broken into shapes, deleted,
 //! set not to be cut, made unique, turned, mirrored or moved,
 //! or something else is drawn in it.
 use super::group_order::{grid, sequence, Rng};
@@ -195,7 +195,7 @@ fn place(rng: &mut Rng, d: &mut ProjectData) {
     }
 }
 
-/// A Part editor session: more features, or a source moved.
+/// A group editor session: more features, or a source moved.
 fn session(rng: &mut Rng, doc: &mut Document, inlays: bool, named: &mut usize) {
     let at = doc.data().instances[rng.below(doc.data().instances.len())].id;
     let mut session = document(parts::edit_session(doc.data(), at).unwrap());
@@ -299,7 +299,7 @@ fn run(seed: u64, seen: &mut Seen) {
             session(&mut rng, &mut doc, inlays, &mut named);
         }
     }
-    // a feature held by a tab on it, which goes with Break into shapes when its operation has no tabs
+    // a feature held by a tab on it, which goes with `break_into_shapes` when its operation has no tabs
     if rng.below(6) == 0 {
         let _ = scripted::run(&mut doc, None, |d| {
             let op = d.ops[0].id;
@@ -354,7 +354,7 @@ fn run(seed: u64, seen: &mut Seen) {
             commands::set_skip(&mut doc, &one, !chosen.skip).unwrap();
         }
         "edit" => {
-            // a shape that nothing follows or cuts, drawn in the Part editor
+            // a shape that nothing follows or cuts, drawn in the group editor
             let mut session = document(parts::edit_session(&before, chosen.id).unwrap());
             let new = shapes::new_rect([5.0, 5.0], [9.0, 8.0], 0.0, None);
             scripted::run(&mut session, None, |d| d.loops.push(new)).unwrap();

@@ -92,6 +92,13 @@ impl App {
             })
     }
 
+    /// The shape that a click at `p` finds selected by its own id, also one in a group where a click takes the whole group: the outline
+    /// it touches, else the one it is inside.
+    pub fn pick_selected(&self, p: [f64; 2], tol: f64) -> Option<Hit> {
+        let sel = self.doc.selection();
+        pick::target(self.doc.data(), p, tol, true, sel).filter(|h| sel.contains(&h.shape))
+    }
+
     fn pick_edge(&self, p: [f64; 2], tol: f64, sel: &Selection) -> Option<Hit> {
         let features = self.ui.canvas_policy().features;
         pick::edge(self.doc.data(), p, tol, features, sel)

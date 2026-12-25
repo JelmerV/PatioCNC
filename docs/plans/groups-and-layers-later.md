@@ -38,6 +38,7 @@ Open ideas and known limits from the [groups and layers sprint](groups-and-layer
 
 ## Window
 
+- The selection box also counts a hidden group inside a group that is selected whole, when a shape of another group is selected too (`parts::highlighted_bbox`). It is only drawn: no command works on that box.
 - *Fit* can leave shapes under a warning in a small window (1024 × 640).
 - The card on an empty drawing can lie over a warning, and the pointer over a warning keeps the shape of the drawing under it.
 - When a program is refused, list the shapes it is about. The reason in the status bar is cut short.
@@ -48,6 +49,7 @@ Open ideas and known limits from the [groups and layers sprint](groups-and-layer
 
 All times here were measured during the sprint and not repeated.
 
+- Keep the object list between edits that only move things. It is worked out again on every frame of a drag, which is part of the 25 ms a frame takes with 500 groups of 10 squares selected (20 ms on main).
 - Opening a project with 200 detailed grouped outlines with start points takes about 1 s longer than with loose ones.
 - Ungrouping 500 groups among 2,500 loose shapes takes 1.9 s, against 0.5 s before the sprint.
 - 500 grouped outlines in Operations, fitted to the view, draw 8 % slower than before the chosen operation was part of the cache; still faster than loose ones.

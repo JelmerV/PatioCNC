@@ -433,7 +433,7 @@ impl App {
                 canvas::handle_keys(ctx, self);
             }
         }
-        // the Part editor belongs to Design: a step switch made by a key, a menu or a button closes it
+        // the group editor belongs to Design: a step switch made by a key, a menu or a button closes it
         self.part_edit_guard();
 
         let width = root.available_width();

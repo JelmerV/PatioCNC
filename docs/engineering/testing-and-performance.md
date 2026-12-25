@@ -12,7 +12,7 @@ commands, the commit SHA, the test counts and anything skipped.
 | Read-only audit, review, planning | nothing: no `cargo`, no setup script | read code and docs; build only to reproduce a specific finding | — | no |
 | Markdown only: `docs/`, `.agents/`, any `AGENTS.md`/`CLAUDE.md`, `README.md`, `ROADMAP.md`, `CHANGELOG.md` | nothing | `python3 .github/ci/check-docs.py`, `python3 .github/ci/check-sizes.py` | the Linux jobs and the docs job; native jobs skipped | no |
 | CI scripts and workflows (`.github/`) | nothing for Python | the two checks above and `python3 -m unittest discover -s .github/ci -p 'test_*.py'` | everything | no |
-| Leaf change: one GUI window, one importer, one example, tests only | [setup](development.md#the-agent-loop) | focused tests of the module (counts above zero), Clippy on what you built, `cargo fmt --all -- --check` | every job below | only when it touches process-wide state (statics, environment variables, the i18n language, config or temp paths) |
+| Leaf change: one GUI window, one importer, one example, translations (`locales/`), tests only | [setup](development.md#the-agent-loop) | focused tests of the module (counts above zero), Clippy on what you built, `cargo fmt --all -- --check` | every job below | only when it touches process-wide state (statics, environment variables, the i18n language, config or temp paths) |
 | Shared contracts (`model`, `ids`, `document`, `history`, `expand`, `opkind`), persistence (`persistence/` loading, `legacy`, `persist`, `backup`, `machines`), CAM (`toolpath`, `post`, `program`, `toolnum`, `verify`, `replay`, `crosscheck`, `moves`, `motion`), `Cargo.toml`/`Cargo.lock`, source lints and test harness | setup | focused tests while editing, then the [full gate](#full-integration-gate-on-the-exact-candidate-commit) once on the final SHA | every job below | yes, part of the full gate |
 | Integrating a PR | — | nothing new for an unchanged head: cite the recorded results; after a rebase or conflict resolution, the full gate once on the new SHA | every job below | yes |
 
@@ -34,6 +34,27 @@ Rules:
   `cargo nextest run --no-tests=fail <filter>`, as CI does.
 - **Docs-only PRs** are classified by `.github/ci/docs-only.py` (tested in `test_ci_scripts.py`); a mixed change, a renamed
   source file or the `.claude/skills` link runs every job.
+
+## Review depth
+
+The matrix says what to test; this says how much review a change gets, in a sprint or on its own. The author names the depth
+in the PR and the reviewer confirms it first.
+
+| Depth | Changes | After a blocking finding |
+|---|---|---|
+| **Strict** | anything that can change G-code, cutting depth or what is cut; saved files (projects, machines, tools, settings, backups), undo and recovery; the checks that guard them (verifier, Checks findings, the export gate); the CI and sprint scripts | fix, the matrix row again on the new SHA, and a fresh complete review; at most three correction rounds |
+| **Light** | windows and their layout, texts and translations, docs, tests that only add coverage | fix, the matrix row again on the new SHA (often only focused tests, with CI running the rest), and a check of the fix alone |
+
+- **Strict wins.** In doubt, or when one part of a PR is strict, the whole PR is. A form or canvas tool that sets a cutting
+  value or edits geometry is strict. A light PR whose fix reaches strict ground becomes strict and gets a complete review.
+- **Checking the fix alone.** The reviewer, the same one if still available but never the author, reads
+  `git diff <reviewed SHA> <new SHA>`, confirms each blocking finding is solved and the fix breaks nothing around it, and
+  gives a verdict on the new SHA. The rest of the PR is not reviewed again. After a merge of the target branch, the check
+  covers the conflict resolutions.
+- **What blocks a light change:** a crash, lost work, a wrong or misleading statement about the job, a missed acceptance test,
+  a broken rule of the source lints or CI. Everything else is a leftover.
+- **Leftovers never hold up a merge.** Put them on the [leftovers list](sprint.md#leftovers-and-translations) in a sprint, or
+  under "Leftovers" in the PR description of standalone work.
 
 ## 1. Local development vs integration gates
 

@@ -169,11 +169,31 @@ fn farthest_from_chord(from: Pt, s: &Seg) -> Option<Pt> {
     (o > 1e-3).then_some(p)
 }
 
+/// How far `p` is at least from the cubic `s`: from the box of its points. 0 for a line or an arc, which cost little to measure.
+fn box_distance(from: Pt, s: &Seg, p: Pt) -> f64 {
+    let Seg::Cubic { c1, c2, to } = *s else {
+        return 0.0;
+    };
+    let out = |k: usize| {
+        let v = [from[k], c1[k], c2[k], to[k]];
+        let low = v.iter().copied().fold(f64::INFINITY, f64::min);
+        let high = v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        (low - p[k]).max(p[k] - high).max(0.0)
+    };
+    out(0).hypot(out(1))
+}
+
 impl Contour {
     /// The point of the contour nearest `p` (`None` for a contour with no segments). On a tie the earlier segment wins.
     pub fn nearest(&self, p: Pt) -> Option<Nearest> {
         let mut best: Option<Nearest> = None;
+        // a cubic lies in the box of its four points: in a long contour most are farther than the nearest node
+        let nodes = self.segs.iter().map(|s| dist(s.to(), p));
+        let node = nodes.fold(f64::INFINITY, f64::min) + 1e-9;
         for (i, s) in self.segs.iter().enumerate() {
+            if box_distance(self.seg_from(i), s, p) > node {
+                continue;
+            }
             let (t, point) = nearest_on(self.seg_from(i), s, p);
             let d = dist(point, p);
             if best.is_none_or(|b| d < b.dist) {

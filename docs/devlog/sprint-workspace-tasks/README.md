@@ -36,7 +36,10 @@ Asked with a recommendation and answered "all as recommended" by the maintainer 
 - Branches `sprint-workspace/<package>`, PRs to `sprint/workspace`.
 - `git diff -- tests/data tests/golden` is empty; the project format does not change.
 - New code goes in its own modules; `gui/src/csd.rs` and `cards/mod.rs` do not grow.
-- A new text is translated in the package that adds it, so U5 has only the older gaps left.
+- From U4c on the rules of #359 hold: packages write English only and [one PR translates everything](../../engineering/sprint.md#leftovers-and-translations);
+  non-blocking findings go on the Leftovers list of the consolidated draft. [Review depth](../../engineering/testing-and-performance.md#review-depth):
+  U4c is strict, since its tools edit geometry; U5 is light unless its diff reaches strict ground.
+- `main` came in between U4b and U4c, because #359 changed these rules, and comes in again before the final gate if it moved.
 - #319 and #324 (several sheets) edit many of the same files. They wait until after the release, so they take this work in, not the
   other way round.
 

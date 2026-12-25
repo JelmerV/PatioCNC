@@ -2413,6 +2413,7 @@
   "The project as it is": "Das Projekt im jetzigen Zustand",
   "The project changed while this was being worked out. Nothing changed: try again.": "Das Projekt hat sich während der Berechnung geändert. Nichts wurde geändert: Versuchen Sie es erneut.",
   "The project has no cutter yet: using {d} mm.": "Das Projekt hat noch keinen Fräser: {d} mm werden verwendet.",
+  "The project is not saved yet: the dialog that asks for its file name is open already. Answer that one.": "Das Projekt ist noch nicht gespeichert: Der Dialog, der nach dem Dateinamen fragt, ist bereits geöffnet. Beantworten Sie diesen.",
   "The project now uses another machine.": "Das Projekt verwendet jetzt eine andere Maschine.",
   "The project was not saved: another file dialog is open. Close that one and save again.": "Das Projekt wurde nicht gespeichert: Ein anderer Dateidialog ist geöffnet. Schließen Sie ihn und speichern Sie erneut.",
   "The radius must be at least half the distance between the arc's ends": "Der Radius muss mindestens die Hälfte des Abstands zwischen den Bogenenden betragen",

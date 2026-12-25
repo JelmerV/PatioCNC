@@ -320,6 +320,7 @@ impl App {
         // a copy for recovery waits for the tabs outside an open group too, for a while
         let busy = self.recovery_waits() || busy;
         let (doc, edit) = (&self.doc, self.canvas.part_edit.as_deref());
+        let mut notes = None;
         self.ui.recovery.tick(
             ctx,
             || match edit {
@@ -327,9 +328,11 @@ impl App {
                 // the whole project with the Part as edited so far, worked out on a copy: the editor stays as it is
                 Some(e) => {
                     let mut file = e.project().file().clone();
-                    if let Cow::Owned(done) = e.whole_job(doc) {
+                    let (job, told) = e.whole_job_told(doc);
+                    if let Cow::Owned(done) = job {
                         file.data = done;
                     }
+                    notes = Some(told);
                     Cow::Owned(file)
                 }
             },
@@ -339,6 +342,9 @@ impl App {
             self.ui.prefs.autosave_seconds.unwrap_or(30),
             busy,
         );
+        if let Some(notes) = notes {
+            self.say_tabs_outside(notes);
+        }
         // Idle tick: wakes desktop theme poll, recovery autosave/age, and workspace persistence.
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         ctx.request_repaint_after(std::time::Duration::from_secs(if focused { 3 } else { 30 }));

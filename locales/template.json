@@ -2413,6 +2413,7 @@
   "The project as it is": "",
   "The project changed while this was being worked out. Nothing changed: try again.": "",
   "The project has no cutter yet: using {d} mm.": "",
+  "The project is not saved yet: the dialog that asks for its file name is open already. Answer that one.": "",
   "The project now uses another machine.": "",
   "The project was not saved: another file dialog is open. Close that one and save again.": "",
   "The radius must be at least half the distance between the arc's ends": "",

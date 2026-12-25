@@ -302,7 +302,7 @@ fn a_part_edit_that_is_refused_stays_open_and_the_program_is_the_project() {
     settle(&mut a);
     assert_eq!(cut_by(&a), [true, true]);
     type Leave = fn(&mut App);
-    let ways: [(&str, Leave); 9] = [
+    let ways: [(&str, Leave); 10] = [
         ("Done", |a| assert!(!a.finish_part_edit())),
         ("leaving Design", |a| {
             a.ui.step = Step::Operations;
@@ -318,6 +318,9 @@ fn a_part_edit_that_is_refused_stays_open_and_the_program_is_the_project() {
         ("the setup sheet", |a| a.setup_sheet_dialog()),
         ("Export drawing", |a| {
             a.export_drawing_dialog(patiocnc_core::drawing_export::Format::Dxf, false)
+        }),
+        ("Save in the question before quitting", |a| {
+            a.save_then(Action::Quit)
         }),
         ("Save and quit", |a| {
             a.request(Action::Quit);

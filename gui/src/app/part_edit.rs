@@ -11,14 +11,14 @@
 //! The toolpath is always the whole job's: while the editor is open it is made from [`App::whole_job`], the project as Done would
 //! leave it, never from the editor's own document, which holds one group.
 use super::{App, Changed, Document, Step};
-use patiocnc_core::commands::parts::commit_session_with;
+use patiocnc_core::commands::parts::{commit_session_with, TabsOutside};
 use patiocnc_core::document::edit::EditError;
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{LoopData, ProjectData};
 use patiocnc_core::parts::{
     self,
-    even_tabs::{self, Tabs},
+    even_tabs::{self, Memo, Tabs},
 };
 use patiocnc_core::selection::Selection;
 use std::borrow::Cow;
@@ -66,9 +66,37 @@ impl PartEditCtx {
     }
 
     pub(super) fn job(&self, session: &Document, tabs: Tabs) -> Cow<'_, ProjectData> {
+        self.job_with(session, tabs, &mut |_, _, _| {})
+    }
+
+    /// [`PartEditCtx::whole_job`] for a program or a file, with what is to be said about tabs outside the group that are not where they
+    /// were.
+    pub(super) fn whole_job_told(&self, session: &Document) -> (Cow<'_, ProjectData>, Vec<String>) {
+        let mut notes: Vec<String> = vec![];
+        let job = self.job_with(session, Tabs::Known, &mut |level, sub, done| {
+            let tabs = TabsOutside::of(level.main.data(), level.instance, sub, Tabs::Known);
+            for note in tabs.notes(done) {
+                if !notes.contains(&note) {
+                    notes.push(note);
+                }
+            }
+        });
+        (job, notes)
+    }
+
+    /// `each`: called for every level that is written back, with the group's drawing and what it was written back to.
+    fn job_with(
+        &self,
+        session: &Document,
+        tabs: Tabs,
+        each: &mut dyn FnMut(&PartEditCtx, &ProjectData, &ProjectData),
+    ) -> Cow<'_, ProjectData> {
         let done = self.written_back(session, tabs).ok().flatten();
+        if let Some(done) = &done {
+            each(self, session.data(), done.data());
+        }
         match &self.above {
-            Some(up) => up.job(done.as_ref().unwrap_or(&self.main), tabs),
+            Some(up) => up.job_with(done.as_ref().unwrap_or(&self.main), tabs, each),
             None => done.map_or(Cow::Borrowed(self.main.data()), |done| {
                 Cow::Owned(done.data().clone())
             }),
@@ -113,6 +141,33 @@ impl PartEditCtx {
         let mut out = self.above.as_ref().map_or(vec![], |up| up.opened());
         out.push((self.instance, self.opened));
         out
+    }
+
+    /// What is remembered of the tabs outside each group that is open, outermost first. A group that is opened again starts anew.
+    pub(super) fn tab_memos(&self, session: &Document) -> Vec<Memo> {
+        let mut out = (self.above.as_ref()).map_or(vec![], |up| up.tab_memos(&self.main));
+        out.extend(session.data().opened.as_ref().map(|o| o.tabs.clone()));
+        out
+    }
+
+    /// The project as closing every level has to leave it: worked out without a limit and without anything that is remembered.
+    #[cfg(test)]
+    pub(super) fn afresh(&self, session: &Document) -> ProjectData {
+        let mut done = self.main.session(self.main.data().clone());
+        take_library(&mut done, session);
+        let mut sub = session.data().clone();
+        if let Some(opened) = &mut sub.opened {
+            opened.tabs = Memo::default();
+        }
+        if part_edited(&self.start, session.data()) {
+            let find = Tabs::Find(&patiocnc_core::toolpath::Cancel::never());
+            let (at, name) = (self.instance, &self.name);
+            assert!(commit_session_with(&mut done, at, name, &sub, find).is_ok());
+        }
+        match &self.above {
+            Some(up) => up.afresh(&done),
+            None => done.data().clone(),
+        }
     }
 
     /// A copy to work out [`PartEditCtx::whole_job`] with beside the window. What it looks up is known to this one too.

@@ -3,16 +3,41 @@
 //! toolpath of the operation: seconds in a large drawing. So before the whole project is worked out for a program, a recovery copy
 //! or Done, a worker does it once on a copy; what it found is remembered by the open group, and the same is quick then. A new toolpath
 //! waits for it, and so does Done, which then closes the group by itself. It has a time limit.
-use super::{App, Level, Step};
+use super::part_edit::PartEditCtx;
+use super::{App, Document, Level, Step};
 use crate::jobs::{Job, Poll};
 use patiocnc_core::i18n::tr;
-use patiocnc_core::ids::ObjectId;
-use patiocnc_core::parts::even_tabs::{self, Tabs};
+use patiocnc_core::model::ProjectData;
+use patiocnc_core::parts::even_tabs::{self, Memo, Tabs};
 use patiocnc_core::toolpath::Cancel;
 use std::time::{Duration, Instant};
 
-/// The open groups and what the tabs were looked up for.
-type Key = (Vec<(ObjectId, u64)>, even_tabs::Asked);
+/// What the tabs were looked up for, and where the open groups remember them.
+struct Key {
+    memos: Vec<Memo>,
+    asked: even_tabs::Asked,
+}
+
+impl PartialEq for Key {
+    fn eq(&self, other: &Self) -> bool {
+        let mut both = self.memos.iter().zip(&other.memos);
+        self.asked == other.asked
+            && self.memos.len() == other.memos.len()
+            && both.all(|(a, b)| a.is(b))
+    }
+}
+
+/// What the open groups remember of the tabs outside them. They remember one answer for each operation, so this is one state and not
+/// two: `Ready` says that what they remember is for its key, and a lookup, which writes there, can only start by taking its place. One
+/// that is replaced is stopped before the next starts, and writes nothing after that. So `Ready` always is true; a project worked out at any other time can have
+/// tabs that are only spread along the outlines, and whoever makes a program or a file of it says so ([`App::say_tabs_outside`]).
+#[derive(Default)]
+enum State {
+    #[default]
+    Unknown,
+    Running(Running),
+    Ready(Key),
+}
 
 /// A lookup may take this long. After it the tabs are spread along the outlines and Done says so: saving, quitting and the copy for
 /// recovery must not wait for a toolpath that takes minutes.
@@ -26,8 +51,9 @@ const QUIET: Duration = Duration::from_millis(300);
 
 #[derive(Default)]
 pub struct TabLookup {
-    ready: Option<Key>,
-    running: Option<Running>,
+    state: State,
+    /// What was asked for when the user was told last that tabs are in other places, and in which words.
+    told: Option<(Key, String)>,
     /// Since when the whole project has to wait for the tabs.
     waits: Option<Instant>,
     closing: Option<Closing>,
@@ -89,51 +115,63 @@ fn waiting() -> &'static str {
     tr("Working out where the tabs outside this group are cut. The group closes by itself when that is done.")
 }
 
+fn asked_for(edit: &PartEditCtx, session: &Document) -> Key {
+    Key {
+        memos: edit.tab_memos(session),
+        asked: even_tabs::asked(session.data()),
+    }
+}
+
 impl App {
     /// Whether the whole project can be worked out now without a wait. If not, a worker is on it, for [`LIMIT`] at most, and the window is
     /// drawn again when it is done or that is over.
     pub fn tabs_looked_up(&mut self) -> bool {
         let lookup = &mut self.canvas.tab_lookup;
         let edit = self.canvas.part_edit.as_deref();
+        let state = std::mem::take(&mut lookup.state);
         let Some(edit) = edit.filter(|e| e.asks(&self.doc)) else {
-            (lookup.running, lookup.waits) = (None, None);
-            return true;
-        };
-        let key = (edit.opened(), even_tabs::asked(self.doc.data()));
-        if lookup.ready.as_ref() == Some(&key) {
             lookup.waits = None;
             return true;
-        }
-        lookup.waits.get_or_insert_with(Instant::now);
-        // one for what the group was before is of no use
-        let running = lookup.running.take().filter(|r| r.key == key);
-        let Some(running) = running else {
-            let session = self.doc.session(self.doc.data().clone());
-            let (edit, cancel) = (edit.copy(), Cancel::new());
-            let stop = cancel.clone();
-            let work = move || drop(edit.job(&session, Tabs::Find(&stop)));
-            lookup.running = Some(Running {
-                key,
-                job: lookup.start(&self.ctx, work),
-                cancel,
-                since: Instant::now(),
-            });
-            // the worker wakes the window when it is done
-            self.ctx.request_repaint_after(LIMIT);
-            return false;
+        };
+        let key = asked_for(edit, &self.doc);
+        let running = match state {
+            State::Ready(known) if known == key => {
+                lookup.state = State::Ready(known);
+                lookup.waits = None;
+                return true;
+            }
+            State::Running(running) if running.key == key => running,
+            replaced => {
+                // one for what the group was before stops here, before the next starts: that can be done at once
+                drop(replaced);
+                lookup.waits.get_or_insert_with(Instant::now);
+                let session = self.doc.session(self.doc.data().clone());
+                let (edit, cancel) = (edit.copy(), Cancel::new());
+                let stop = cancel.clone();
+                let work = move || drop(edit.job(&session, Tabs::Find(&stop)));
+                lookup.state = State::Running(Running {
+                    key,
+                    job: lookup.start(&self.ctx, work),
+                    cancel,
+                    since: Instant::now(),
+                });
+                // the worker wakes the window when it is done
+                self.ctx.request_repaint_after(LIMIT);
+                return false;
+            }
         };
         let left = LIMIT.saturating_sub(running.since.elapsed());
         match running.job.poll() {
             Poll::Running if !left.is_zero() => {
                 self.ctx.request_repaint_after(left);
-                lookup.running = Some(running);
+                lookup.state = State::Running(running);
                 return false;
             }
             Poll::Ready(()) => {}
-            // too long, or its worker is gone: never here, but without it, which Done tells of
+            // too long, or its worker is gone: never here, but without it, which the toolpath and Done tell of
             Poll::Running | Poll::Lost => drop(edit.job(&self.doc, Tabs::GiveUp)),
         }
-        lookup.ready = Some(running.key.clone());
+        lookup.state = State::Ready(key);
         lookup.waits = None;
         true
     }
@@ -141,12 +179,43 @@ impl App {
     /// Goes on without the lookup that is on: the tabs are spread along the outlines, which Done tells of.
     fn give_up(&mut self) -> bool {
         let lookup = &mut self.canvas.tab_lookup;
-        if let (Some(running), Some(edit)) = (lookup.running.take(), &self.canvas.part_edit) {
+        if let Some(edit) = self.canvas.part_edit.as_deref() {
             drop(edit.job(&self.doc, Tabs::GiveUp));
-            lookup.ready = Some(running.key.clone());
+            lookup.state = State::Ready(asked_for(edit, &self.doc));
         }
         lookup.waits = None;
         true
+    }
+
+    /// [`App::whole_job`] for a program: says it when tabs outside an open group are not where they were.
+    pub(super) fn whole_job_told(&mut self) -> ProjectData {
+        let Some(edit) = self.canvas.part_edit.as_deref() else {
+            return self.doc.data().clone();
+        };
+        let (job, notes) = edit.whole_job_told(&self.doc);
+        let job = job.into_owned();
+        self.say_tabs_outside(notes);
+        job
+    }
+
+    /// Says `notes`, about tabs outside an open group that are not where they were in a program or a copy for recovery: once for what
+    /// was asked for, and no longer when they are again.
+    pub(super) fn say_tabs_outside(&mut self, notes: Vec<String>) {
+        let Some(edit) = self.canvas.part_edit.as_deref() else {
+            return;
+        };
+        let key = asked_for(edit, &self.doc);
+        let told = &mut self.canvas.tab_lookup.told;
+        if notes.is_empty() {
+            let over = told.take().map(|(_, text)| text);
+            if over.is_some() && self.ui.error == over {
+                self.ui.error = None;
+            }
+        } else if told.as_ref().is_none_or(|(was, _)| *was != key) {
+            let text = notes.join(" ");
+            *told = Some((key, text.clone()));
+            self.say(Level::Warning, text);
+        }
     }
 
     /// Whether a copy for recovery has to wait for the tabs. Not longer than [`LIMIT`], however often the lookup starts anew: it then

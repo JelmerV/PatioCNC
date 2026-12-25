@@ -2,7 +2,7 @@
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
-use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{GridArray, ProjectData};
 use patiocnc_core::selection::Selection;
@@ -452,7 +452,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         .note_of("array")
         .filter(|_| !app.doc.selection().is_empty())
         .map(String::from);
-    let n = app.doc.selection().len();
+    let (n, selected) = (app.doc.selection().len(), app.sel_info().counted());
     let path = (app.tools.array.path).and_then(|pid| app.shape_in_place(pid));
     let (mut apply, mut close, mut flatten, mut remove_id) = (false, false, None, None);
     egui::Window::new("Array and copy").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -470,7 +470,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         crate::csd::scroll(ui, 96.0, |ui| {
         let a = &app.tools.array;
         let updating = a.editing.is_some() && !a.circular && !a.along;
-        ui.label(if n == 0 { tr("Select one or more shapes first.").to_string() } else if updating { tr("Update changes this live array, not what is selected now.").to_string() } else { tr_n(n as u64, "{n} shape selected.", "{n} shapes selected.") });
+        ui.label(if n == 0 { tr("Select one or more shapes first.").to_string() } else if updating { tr("Update changes this live array, not what is selected now.").to_string() } else { selected.clone() });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let (c, _) = crate::zoomcard::seg3(ui, [tr("Grid"), tr("Circle"), tr("Path")], [tr("Rows and columns"), tr("Around a centre point"), tr("Along a line or curve")], if app.tools.array.along { 2 } else { app.tools.array.circular as usize });
@@ -652,6 +652,30 @@ mod tests {
         a.flatten_array(id);
         assert!(a.doc.data().arrays.is_empty());
         assert_eq!(a.doc.data().loops.len(), 6);
+    }
+
+    /// The window counts a group as a group, as the bar over the drawing does.
+    #[test]
+    fn a_selected_group_is_called_a_group() {
+        let mut a = app_with_rect();
+        let l = shapes::new_rect([20.0, 0.0], [30.0, 4.0], 0.0, None);
+        patiocnc_core::commands::modify::add_shape(&mut a.doc, l).unwrap();
+        let both: Selection = a.doc.data().loops.iter().map(|l| l.id).collect();
+        patiocnc_core::commands::groups::group(&mut a.doc, &both).unwrap();
+        a.doc
+            .set_selection([a.doc.data().instances[0].id].into_iter().collect());
+        let ctx = egui::Context::default();
+        a.tools.array.open = true;
+        let mut said = String::new();
+        // the window measures itself first
+        for _ in 0..3 {
+            let out = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
+                dialog(ui.ctx(), &mut a);
+            });
+            said = format!("{:?}", out.shapes);
+        }
+        assert!(said.contains("1 group selected."), "{said}");
+        assert!(!said.contains("1 shape selected."), "{said}");
     }
 
     /// Shape 2 is cut between the shapes of the group, in every cell: copies that keep that cannot be linked, and the message says so.

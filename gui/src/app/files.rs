@@ -149,7 +149,7 @@ impl App {
         // edits the project refuses stay open: only the answer Discard gives them up
         let closed = self.close_part_editor();
         if !closed && self.tabs_awaited() {
-            self.when_closed(Box::new(move |x| x.request(a)));
+            self.leave_when_closed(Box::new(move |x| x.request(a)));
             return;
         }
         let busy = self.ui.file_work.saving() || self.save_as_is_open();
@@ -179,6 +179,11 @@ impl App {
     pub(crate) fn save_as_is_open(&self) -> bool {
         let (dlg, now) = (self.ui.dlg.as_ref(), self.ui.file_work.project());
         dlg.is_some_and(|d| d.kind == DlgKind::SaveAs && d.project == now)
+    }
+
+    /// The same, and what waits for a save waits for that name.
+    fn name_awaited(&self) -> bool {
+        self.save_as_is_open() && self.ui.dlg.as_ref().is_some_and(|d| !d.spare)
     }
 
     pub fn perform(&mut self, a: Action) {
@@ -231,6 +236,9 @@ impl App {
         f: impl FnOnce() -> Result<Option<std::path::PathBuf>, String> + Send + 'static,
     ) {
         if self.ui.dlg.is_some() {
+            if kind == DlgKind::SaveAs {
+                self.say(Level::Warning, tr("The project was not saved: another file dialog is open. Close that one and save again.").into());
+            }
             return;
         }
         // a test gets no window of the desktop
@@ -241,7 +249,12 @@ impl App {
         };
         let job = crate::jobs::Job::spawn(&self.ctx, "file-dialog", f);
         let project = self.ui.file_work.project();
-        self.ui.dlg = Some(Dlg { kind, job, project });
+        self.ui.dlg = Some(Dlg {
+            kind,
+            job,
+            project,
+            spare: false,
+        });
     }
 
     /// Called every frame: finish a dialog that has been answered. The worker wakes the window when it closes.
@@ -250,6 +263,7 @@ impl App {
         let kind = d.kind;
         // a file name asked for a project that is gone is not the next one's
         let left = kind == DlgKind::SaveAs && !self.save_as_is_open();
+        let spare = d.spare;
         match d.job.poll() {
             crate::jobs::Poll::Ready(res) => {
                 self.ui.dlg = None;
@@ -263,7 +277,7 @@ impl App {
                     ),
                     Ok(Some(p)) => self.finish_dialog(kind, p),
                     Ok(None) => {
-                        self.ui.after_save = None;
+                        self.ui.after_save.take_if(|_| !spare);
                         if kind == DlgKind::ExportGcode {
                             self.tp.export.export_snap = None;
                         }
@@ -412,6 +426,11 @@ impl App {
         });
     }
 
+    /// The project's file: during a slow *Save as* it already belongs to the new one.
+    fn save_path(&self) -> &str {
+        self.ui.file_work.saving_to().unwrap_or(self.doc.path())
+    }
+
     /// Save to the current path, asking for one if the project has none yet.
     pub fn save(&mut self) {
         // the file holds the whole project: an open Part editor is closed (and its changes kept) first
@@ -419,8 +438,7 @@ impl App {
             self.when_closed(Box::new(App::save));
             return;
         }
-        // during a slow Save as the project already belongs to the new file
-        let path = self.ui.file_work.saving_to().unwrap_or(self.doc.path());
+        let path = self.save_path();
         if !save_in_place(path) {
             self.save_as_dialog();
         } else {
@@ -430,12 +448,16 @@ impl App {
     }
 
     /// Saves and then goes on with `action`, also when the save waits for the tabs outside an open group. When no save begins (another
-    /// file dialog is open, a group stays open), a later one does not go on with it.
+    /// file dialog is open, a group stays open) or it fails, a later one does not go on with it. A project that has a file does not wait
+    /// for a *Save as* dialog that happens to be open.
     pub(crate) fn save_then(&mut self, action: Action) {
         self.ui.after_save = Some(action);
+        if self.save_as_is_open() && save_in_place(self.save_path()) {
+            self.ui.dlg.iter_mut().for_each(|d| d.spare = true);
+        }
         self.save();
         let begun = |x: &mut App| {
-            if !x.ui.file_work.saving() && !x.save_as_is_open() {
+            if !x.ui.file_work.saving() && !x.name_awaited() {
                 x.ui.after_save = None;
             }
         };
@@ -996,7 +1018,7 @@ impl App {
     /// The project as it was at edit version `ver` (`data`) was written to `path`, or could not be.
     fn apply_saved(&mut self, path: &str, saved: Result<(), String>, data: ProjectData, ver: u64) {
         // with a name being asked for, what waits goes on after the save under that name
-        let naming = saved.is_ok() && self.save_as_is_open();
+        let naming = saved.is_ok() && self.name_awaited();
         let after = self.ui.after_save.take_if(|_| !naming);
         if let Err(e) = saved {
             self.say(
@@ -1019,7 +1041,13 @@ impl App {
         self.remember_workspace(true);
         // edits made while the file was written are asked about first
         if let Some(action) = after {
-            self.request(action);
+            let spare = !matches!(action, Action::Quit) && self.save_as_is_open();
+            if spare && !self.part_editing() && !self.doc.dirty() {
+                // nor does the action itself wait for a dialog the save did not need
+                self.perform(action);
+            } else {
+                self.request(action);
+            }
         }
     }
 }

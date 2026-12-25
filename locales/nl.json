@@ -2414,6 +2414,7 @@
   "The project changed while this was being worked out. Nothing changed: try again.": "Het project is gewijzigd terwijl dit werd berekend. Er is niets gewijzigd: probeer het opnieuw.",
   "The project has no cutter yet: using {d} mm.": "Het project heeft nog geen frees: {d} mm wordt gebruikt.",
   "The project now uses another machine.": "Het project gebruikt nu een andere machine.",
+  "The project was not saved: another file dialog is open. Close that one and save again.": "Het project is niet opgeslagen: er is een ander bestandsvenster open. Sluit dat en sla opnieuw op.",
   "The radius must be at least half the distance between the arc's ends": "De straal moet minstens de helft zijn van de afstand tussen de uiteinden van de boog",
   "The radius of the bit's rounded edge": "De straal van de afgeronde rand van de frees",
   "The radius of the rounded tip; 0 for a sharp point": "De straal van de afgeronde punt; 0 voor een scherpe punt",

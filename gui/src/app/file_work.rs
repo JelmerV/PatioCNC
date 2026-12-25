@@ -97,6 +97,11 @@ impl FileWork {
         self.quitting = false;
     }
 
+    /// The window does not close after what is being written.
+    pub(super) fn stay(&mut self) {
+        self.quitting = false;
+    }
+
     /// The file the project is being saved to.
     pub(super) fn saving_to(&self) -> Option<&str> {
         self.saving.as_ref().map(|(_, path)| path.as_str())

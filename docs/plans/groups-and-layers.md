@@ -151,7 +151,7 @@ A selection containing a linked group is refused ("Open the group first: this ch
 
 ## Ordered increments
 
-State on 24 December 2026; merged means into the sprint branch.
+State on 25 December 2026; merged means into the sprint branch.
 
 | Step | What | Depends on | State |
 |---|---|---|---|
@@ -159,11 +159,11 @@ State on 24 December 2026; merged means into the sprint branch.
 | **GL2** | Stop clearing checks on `apply_generated` and render warning/message bars as non-resizing canvas overlays | #226 | merged, #283 |
 | **GL3** | `PartDef.children`, transform composition, cycle/depth guards, recursive `expand`, `ids::normalize`, journal footprint, the one format (G21), the groups of PutiaCNC (G22) and the stored cutting order (G14) | GL1 | merged: GL3a #287, GL3b #288, GL3c #327 |
 | **GL4a** | Unified Group commands (`group`, `ungroup`, `duplicate_independent`, `duplicate_linked`, `unlink`, `add_to_group`, `remove_from_group`, `resize_unlinked`, `fit_to_stock`), recursive picking/boxing, layer-wide selection across nested groups, vector import as named cross-layer group, features with their sources (G13) | GL3 | merged: #289, #318, #322, #338 |
-| **GL4b** | Design tools and import offers on unlinked groups through one core adapter (G12) | GL4a | in review, #345 |
-| **GL5** | GUI actions/shortcuts (`Ctrl+G`, `Ctrl+Shift+G`, `Ctrl+D`, `Ctrl+Shift+D`, `Ctrl+Shift+U`, `FitToStock`), recursive group-editor stack with breadcrumb, unlinked resize handles, remove `groupask.rs` and vector/text import cards | GL4b | built; one PR with GL6, after GL4b |
-| **GL6** | Split Layers & Objects hierarchy tree (click layer = select all shapes on layer, drag reparenting, remove *Mixed layers* and separate *Parts* section), docs, tour, walkthrough, screenshots | GL5 | built; with GL5 |
+| **GL4b** | Design tools and import offers on unlinked groups through one core adapter (G12) | GL4a | merged, #345 |
+| **GL5** | GUI actions/shortcuts (`Ctrl+G`, `Ctrl+Shift+G`, `Ctrl+D`, `Ctrl+Shift+D`, `Ctrl+Shift+U`, `FitToStock`), recursive group-editor stack with breadcrumb, unlinked resize handles, remove `groupask.rs` and vector/text import cards | GL4b | merged with GL6, #348 |
+| **GL6** | Split Layers & Objects hierarchy tree (click layer = select all shapes on layer, drag reparenting, remove *Mixed layers* and separate *Parts* section), docs, tour, walkthrough, screenshots | GL5 | merged with GL5, #348 |
 
-Beside the steps, the findings of the test report of the sprint branch were fixed in #312, #321 and #329, and `main` came in with #331. It comes in once more, right before #277 is ready.
+Beside the steps, the findings of the test report of the sprint branch were fixed in #312, #321 and #329, and `main` came in with #331. It came in once more after GL4b, with the last checks of the sprint, right before #277 is ready.
 
 ## Rollback risks
 
@@ -218,48 +218,18 @@ How it works: [document.md](../architecture/document.md). Clean up with nothing 
 
 GL4b also switches the window's imports (file, drop, paste, trace) to `commands::groups::import` and removes `generate::place_import`. The messages that name the import's shape group (`NoteUntil`) then follow the new group. Test an import while the Part editor is open: the group it makes must still be there after Done.
 
-```text
-Target:      sprint/groups-and-layers
-Base:        <origin/sprint/groups-and-layers SHA>
-Scope:       One core adapter that lifts the shapes of unlinked groups to world coordinates, runs the existing tool or command and lowers the result into the right group; used by the shape tools in src/tools/, Trim and Clean up, the curve commands and the import offers. No change to what a tool computes.
-Owns:        a new module beside src/parts.rs, src/tools/, src/commands/tools.rs, src/commands/trim.rs, src/commands/linked.rs, src/commands/curves.rs, src/commands/fit_joints.rs, src/generators/fit_joints.rs, src/why.rs, gui/src/toolhost.rs, gui/src/app/import.rs; overlap with open PRs: none
-Depends on:  GL4a
-Plan:        docs/plans/groups-and-layers.md#gl4b-design-tools-on-grouped-shapes
-Acceptance:  For every shape tool: the result on a grouped shape equals the result on the same loose shape (rotated, mirrored and nested groups within the 0.001 mm grid, unrotated ones exact) and stays in the group; untouched members bit-identical; mixed group + loose and cross-group selections land in the common parent; linked group refused with its reason; native curves stay native where the tool keeps them; one undo step; the window imports a drawing as one group, also in the open Part editor; Clean up and Fit joints offers work right after an import; golden drift: none
-Verify:      shared contract
-Evidence:    in the PR
-```
+Merged into the sprint branch; the PR holds the contract and evidence.
 
 ### GL5: Unified Group UI, recursive group editor and import bucket removal
 
 Wire the unified Group shortcuts and actions in the GUI, upgrade the Part editor into a recursive breadcrumb stack, enable resize handles for unlinked groups, and delete `groupask.rs` plus vector/text cards from `imports.rs`.
 
-Move to layer (GL4a-3) changes a shape of a group in every linked copy, and moves nothing when the selection has a whole group, or something locked or hidden, in it. The window says neither yet: the menu is only off. GL5 says both in the message bar ([G17](groups-and-layers-decisions.md)).
+Move to layer (GL4a-3) changes a shape of a group in every linked copy, and moves nothing when the selection has a whole group, or something locked or hidden, in it. The window says both ([G17](groups-and-layers-decisions.md)).
 
-```text
-Target:      sprint/groups-and-layers
-Base:        <origin/sprint/groups-and-layers SHA>
-Scope:       Wire Ctrl+G (Group), Ctrl+Shift+G (Ungroup), Ctrl+D (Duplicate independent), Ctrl+Shift+D (Duplicate linked), Ctrl+Shift+U (Unlink), FitToStock in ACTIONS and menus; remove ActionId::MakePart and gui/src/groupask.rs; upgrade part_edit.rs to a recursive stack with breadcrumb and live ghosts; enable resize handles on unlinked groups; remove vector/text cards from imports.rs while keeping Backdrop and 3D model controls.
-Owns:        gui/src/app/actions.rs, gui/src/app/part_edit.rs, gui/src/app/edit.rs, gui/src/app/import.rs, gui/src/groupask.rs, gui/src/panels/menu.rs, gui/src/panels/project/imports.rs, gui/src/panels/project/mod.rs, gui/src/canvas/tools/select.rs, gui/src/canvas/handles.rs, gui/src/canvas/palette.rs, gui/src/app/chrome.rs, gui/src/text.rs, gui/src/main.rs, gui/src/align.rs, gui/src/canvas/render.rs; overlap with open PRs: none
-Depends on:  GL4b
-Plan:        docs/plans/groups-and-layers.md#gl5-unified-group-ui-recursive-group-editor-and-import-bucket-removal
-Acceptance:  GUI tests for cross-layer Ctrl+G without modal, 2-level nested double-click edit + Esc breadcrumb unwind, Ctrl+D independent vs Ctrl+Shift+D linked + Ctrl+Shift+U unlink, SVG/DXF/PDF import landing as a selectable named group with no Imported vector card, FitToStock on any selection; screenshots via scripts/shot.sh; golden drift: none
-Verify:      integration
-Evidence:    in the PR
-```
+Merged into the sprint branch with GL6; the PR holds the contracts and evidence.
 
 ### GL6: Split Layers and Objects hierarchy tree and documentation
 
 Split the left navigator into independent **Layers** (left-click selects every visible shape on that layer, loose or nested) and **Objects** (hierarchical Group tree with link badges, layer colour dots, and drag-and-drop reparenting), retire the *Mixed layers* bucket and separate *Parts* section, and update docs and translations.
 
-```text
-Target:      sprint/groups-and-layers
-Base:        <origin/sprint/groups-and-layers SHA>
-Scope:       Replace layer-nested Objects tree with orthogonal Layers section (left-click selects all visible shapes on layer; pen icon sets active layer; operation badges + quick add) and hierarchical Objects tree (nested groups, link count badges, per-shape layer dots, drag reparenting into/out of groups and onto layers); remove Mixed layers bucket and separate Parts section; update docs, tour, walkthrough, locales and scenes.
-Owns:        gui/src/objlist.rs, gui/src/panels/project/navigator.rs, gui/src/layers.rs, gui/src/scenes.rs, gui/src/tour.rs, gui/src/walkthrough.rs, docs/architecture/document.md, docs/features/interface.md, docs/features/text-and-import.md, locales/; overlap with open PRs: none
-Depends on:  GL5
-Plan:        docs/plans/groups-and-layers.md#gl6-split-layers-and-objects-hierarchy-tree-and-documentation
-Acceptance:  GUI tests for click-layer selecting loose + nested shapes and assigning an operation, nested tree expand/collapse/search, drag-drop into/out of group and onto layer, link badge rendering, walkthrough::, lints::; light/dark screenshots via scripts/shot.sh; check-docs.py and check-sizes.py clean; golden drift: none
-Verify:      integration
-Evidence:    in the PR
-```
+Merged into the sprint branch with GL5; the PR holds the contracts and evidence.

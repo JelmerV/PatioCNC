@@ -45,6 +45,13 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
 
 pub(super) fn enter_node_edit(app: &mut App, id: ObjectId) {
     let Some(l) = app.doc.data().loops.iter().find(|l| l.id == id) else {
+        let in_groups = app.doc.data().parts.iter().flat_map(|p| &p.loops);
+        if in_groups
+            .into_iter()
+            .any(|l| l.id == id && !shapes::is_point(l))
+        {
+            app.blocked(patiocnc_core::i18n::tr(patiocnc_core::why::GROUP_POINTS));
+        }
         return;
     };
     if shapes::is_point(l) {

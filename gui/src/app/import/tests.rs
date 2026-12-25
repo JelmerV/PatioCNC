@@ -189,6 +189,7 @@ fn cancelled_pickers_and_pending_pictures_are_read_only() {
             project: 0,
             kind,
             job: d.job.finished(),
+            spare: false,
         });
         a.poll_dialog();
         assert!(a.ui.dlg.is_none());

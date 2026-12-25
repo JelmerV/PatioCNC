@@ -374,6 +374,7 @@ fn ask_name(a: &mut App) -> Sender<PathBuf> {
         kind: DlgKind::SaveAs,
         job: crate::jobs::Job::spawn(&a.ctx, "file-dialog", move || Ok(rx.recv().ok())),
         project: a.ui.file_work.project(),
+        spare: false,
     });
     tx
 }
@@ -789,10 +790,61 @@ fn a_save_that_does_not_begin_leaves_nothing_waiting() {
         kind: DlgKind::ExportGcode,
         job: crate::jobs::Job::spawn(&a.ctx, "file-dialog", move || Ok(rx.recv().ok())),
         project: a.ui.file_work.project(),
+        spare: false,
     });
     a.save_then(Action::Quit);
     assert!(!a.ui.file_work.saving() && a.ui.after_save.is_none());
     a.write_project(path.to_str().unwrap());
     settle(&mut a);
     assert!(path.exists() && !a.ui.want_quit);
+}
+
+/// Save in the question of a project that has a file, while a *Save as* dialog is open: it goes on after that save, however slow, and
+/// whether the dialog is closed meanwhile or not. A dialog opened during the save is waited for, and Cancel ends all of it.
+#[test]
+fn a_slow_save_goes_on_without_a_dialog_it_does_not_need() {
+    for then in [Action::Quit, Action::New] {
+        for (k, (before, closed, cancelled)) in [
+            (true, false, false),
+            (true, true, false),
+            (false, false, false),
+            (true, false, true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let quit = matches!(then, Action::Quit);
+            let mut a = app();
+            let path = temp(&format!("spare-{quit}-{k}")).join("job.patio");
+            a.write_project(path.to_str().unwrap());
+            settle(&mut a);
+            a.edit(None, |d| d.stock.w = 111.0);
+            let disk = hang(&mut a, &path);
+            let first = before.then(|| ask_name(&mut a));
+            a.save_then(then.clone());
+            let os = first.unwrap_or_else(|| ask_name(&mut a));
+            if cancelled {
+                a.stay();
+            }
+            let os = if closed {
+                drop(os);
+                let t = Instant::now();
+                while a.ui.dlg.is_some() {
+                    assert!(t.elapsed() < Duration::from_secs(60));
+                    a.poll_dialog();
+                }
+                None
+            } else {
+                Some(os)
+            };
+            assert!(a.ui.file_work.saving() && !a.ui.want_quit);
+            drop(disk);
+            settle(&mut a);
+            assert_eq!(width(&path), 111.0);
+            let left = a.ui.want_quit || a.doc.path().is_empty();
+            assert_eq!(left, before && !cancelled, "quit {quit}, case {k}");
+            assert_eq!(a.ui.after_save.is_some(), !before);
+            drop(os);
+        }
+    }
 }

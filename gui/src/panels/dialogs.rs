@@ -113,8 +113,7 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
         }
         2 => app.perform(action),
         3 => {
-            app.ui.pending = None;
-            app.ui.quit_ok = false;
+            app.stay();
         }
         _ => {}
     }

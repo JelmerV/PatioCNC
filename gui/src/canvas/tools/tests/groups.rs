@@ -453,6 +453,14 @@ fn edit_points_says_that_a_group_is_opened_for_the_points_of_its_shapes() {
     r.click(at(on[0], on[1]));
     assert_eq!(r.app.ui.error.as_deref(), Some(why));
     assert_eq!(r.app.canvas.node_edit, None);
+    // at once when the shape is selected already
+    r.app.choose_tool(Mode::Select);
+    r.app.doc.set_selection([first].into());
+    r.app.ui.error = None;
+    r.app.choose_tool(Mode::Node);
+    assert_eq!(r.app.ui.error.as_deref(), Some(why));
+    assert_eq!(r.app.canvas.node_edit, None);
+    r.app.doc.set_selection(Selection::new());
     // while the points of another shape are edited too: that one stays, with its selected points
     r.click(at(away, on[1]));
     assert_eq!(r.app.canvas.node_edit, Some(lone));

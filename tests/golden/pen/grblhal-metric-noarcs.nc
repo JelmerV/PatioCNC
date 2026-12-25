@@ -8,7 +8,7 @@
 (                        pen, set Z0 on it. Resume'. Resume it when you are ready.)
 (Drawing:                Pen down at Z 0 mm. 488 mm of drawing, about 33 s in all.)
 (End:                    Lifts to Z 5 mm, goes to X0 Y0.)
-(Air cut (!):            Operation 1 runs lifted off the stock: its lowest move stays at least)
+(AIR CUT:                Operation 1 runs lifted off the stock: its lowest move stays at least)
 (                        2 mm above it, so nothing is cut.)
 (PatioCNC - grblHAL)
 (Stock 100 x 80 x 1 mm; XY0 = lower-left corner of stock, Z0 = top surface)

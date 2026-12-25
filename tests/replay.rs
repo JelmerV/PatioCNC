@@ -274,6 +274,24 @@ fn the_summary_at_the_top_is_comments_only_and_changes_nothing_else() {
             "header: {:?}",
             &l[..n]
         );
+        // one pair of brackets a line (GRBL ends a comment at the first `)`), and never its feed hold character
+        for x in &l[..n] {
+            let b = body(x);
+            assert!(
+                b.ends_with(')')
+                    && b.matches('(').count() == 1
+                    && b.matches(')').count() == 1
+                    && !b.contains('!'),
+                "{x}"
+            );
+        }
+        assert!(
+            l[..n]
+                .iter()
+                .any(|x| body(x).starts_with("(AT A TOOL CHANGE:")),
+            "a warning stands out: {:?}",
+            &l[..n]
+        );
         if numbered {
             assert!(l[0].starts_with("N10 ") && l[1].starts_with("N20 "));
         }

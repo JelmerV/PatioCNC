@@ -172,8 +172,11 @@ pub(crate) enum Became {
     Pieces(Vec<ObjectId>),
     /// Its segments went to these shapes, as the moves say (their pieces are the shapes here).
     Moved(Vec<ObjectId>, Moves),
-    /// It was joined into this shape, or was the same outline.
+    /// It was joined into this shape.
     Into(ObjectId),
+    /// It was the same outline as this shape. The edit does not change that one, which may be locked or not selected: it takes the tabs
+    /// of the operations it is linked to, which are kept in the operation, and nothing else.
+    CopyOf(ObjectId),
     /// Nothing, or new shapes that do not take its tabs and start over.
     Gone,
 }
@@ -238,25 +241,17 @@ impl Succession {
     }
 
     fn starts(&self, loops: &mut [LoopData], at: &HashMap<ObjectId, usize>) {
-        // the shapes that go on first: one that takes in another keeps its own start
         for (old, became) in &self.0 {
             let ids = match became {
                 Became::Itself => std::slice::from_ref(&old.id),
                 Became::Pieces(ids) | Became::Moved(ids, _) => ids,
-                Became::Into(_) | Became::Gone => continue,
+                // a joined path was open and had none, and the other of two copies stays as it is
+                Became::Into(_) | Became::CopyOf(_) | Became::Gone => continue,
             };
             for i in ids.iter().filter_map(|id| at.get(id)) {
                 loops[*i].start = None;
             }
             start_to(loops, at, old, became);
-        }
-        for (old, became) in &self.0 {
-            if let Became::Into(id) = became {
-                let own = at.get(id).and_then(|&i| loops[i].start);
-                if own.is_none() {
-                    start_to(loops, at, old, became);
-                }
-            }
         }
     }
 }
@@ -308,7 +303,7 @@ fn successor(
     };
     match became {
         Became::Itself => Some((find(&old.id)?, None)),
-        Became::Into(id) => Some((find(id).filter(may)?, None)),
+        Became::Into(id) | Became::CopyOf(id) => Some((find(id).filter(may)?, None)),
         Became::Pieces(ids) => Some((piece(ids, REACH_MM)?, None)),
         Became::Moved(ids, moves) => {
             let was = old.native()?.contour().nearest(p)?;
@@ -341,9 +336,11 @@ fn tab_to(
         return Some((i, moved.unwrap_or(*t)));
     }
     let old = old?;
-    let (i, moved) = successor(&d.loops, at, old.l, became, old.point(t), |l| {
-        d.op_cuts(o, l)
-    })?;
+    let takes = |l: &LoopData| match became {
+        Became::CopyOf(_) => l.uses_operation(o.id),
+        _ => d.op_cuts(o, l),
+    };
+    let (i, moved) = successor(&d.loops, at, old.l, became, old.point(t), takes)?;
     let new = Boxed::of(&d.loops[i])?;
     let t = match moved {
         Some(q) => anchor(new.l.id, new.b, q),

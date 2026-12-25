@@ -124,21 +124,62 @@ fn a_shape_drawn_twice_leaves_one_with_the_tabs_of_both_each_once() {
     edit_shapes(&mut d, None, &Selection::from([b]), false, start).expect("a start");
     d.set_selection(Selection::from([a, b]));
     let plan = run_tool(&mut d, &clean::CLEAN, &clean_all()).expect("runs");
-    let to = Removed::Into(a);
+    let to = Removed::CopyOf(a);
     assert_eq!(plan.edits, vec![PlanEdit::Remove { id: b, to }]);
     let after = tab_places(&d, 0, a);
     assert_eq!(after.len(), 2, "{after:?}");
     assert!(apart(after[0], [250.0, 25.0]) < 1e-9 && apart(after[1], [210.0, 50.0]) < 1e-9);
     assert_eq!(
         shape(&d, a).start,
-        Some(0.125),
-        "the start of the one that went"
+        None,
+        "not the start of the one that went"
     );
     assert_eq!(
         tab_places(&d, 0, ObjectId::from_wire(1)).len(),
         1,
         "the tab elsewhere"
     );
+}
+
+#[test]
+fn a_duplicate_that_goes_writes_nothing_on_the_shape_that_stays() {
+    // locked itself, on a locked layer or only not selected; operation 2 cuts it by its layer and the copy by a link
+    for how in ["locked", "on a locked layer", "not selected"] {
+        let mut d = doc();
+        let c = rect([200.0, 0.0], [250.0, 50.0]);
+        let (a, b) = (cut(&mut d, c.clone()), cut(&mut d, c));
+        crate::commands::run(&mut d, None, |d| {
+            let mut five = layer(5);
+            five.locked = how == "on a locked layer";
+            d.layers.push(five);
+            let mut o = d.ops[0].clone();
+            (o.id, o.p.tab_pts) = (op(2), None);
+            o.p.layers = vec![LayerId::from_wire(5)];
+            d.ops.push(o);
+            d.oid = 2;
+            for l in &mut d.loops {
+                if l.id == a {
+                    (l.lay, l.lock) = (Some(LayerId::from_wire(5)), how == "locked");
+                }
+                if l.id == b {
+                    (l.ops, l.start) = (vec![op1(), op(2)], Some(0.125));
+                }
+            }
+        })
+        .expect("sets up");
+        put_tabs(&mut d, 0, b, &[[250.0, 25.0]]);
+        put_tabs(&mut d, 1, b, &[[210.0, 50.0]]);
+        d.set_selection(Selection::from([b]));
+        let text = |d: &Document| serde_json::to_string(shape(d, a)).expect("saves");
+        let (was, before) = (shape(&d, a).clone(), text(&d));
+        assert_eq!(d.data().cut_by(&was), vec![op1(), op(2)]);
+        run_tool(&mut d, &clean::CLEAN, &clean_all()).expect("runs");
+        assert!(d.data().loops.iter().all(|l| l.id != b), "{how}");
+        assert!(*shape(&d, a) == was && text(&d) == before, "{how}");
+        let after = tab_places(&d, 0, a);
+        assert!(after.len() == 1 && apart(after[0], [250.0, 25.0]) < 1e-9);
+        assert_eq!(tab_places(&d, 1, a), Vec::<Pt>::new(), "{how}: no link");
+    }
 }
 
 #[test]

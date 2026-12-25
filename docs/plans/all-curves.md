@@ -116,13 +116,14 @@ So the kernel decides what exists and the curve math decides where it is. The re
 
 A manual tab and a chosen start are places on one shape's outline. As built in AC1b (`shapes::keep`, `commands::reshape`); AC3a to AC4b build on it.
 
-1. **The edit says what became of each shape.** Every edit that replaces outlines states for each old shape: itself, these pieces, joined into that shape, or gone. The edit knows this. It is never guessed from distances.
+1. **The edit says what became of each shape.** Every edit that replaces outlines states for each old shape: itself, these pieces, joined into that shape, a copy of that shape, or gone. The edit knows this. It is never guessed from distances.
 2. **A tab goes only to what its own shape became.** It never goes to another shape, however near.
 3. **The place on it** is the same segment and parameter where the segments are the same ones, the place the edit's own moves give (`Moves`, `Remap`), and otherwise the nearest place. A shape that lives on under its id keeps all its tabs.
 4. **Distance only chooses among the pieces of the tab's own shape**, or shows that the part with the tab was cut away (Trim, Delete segment). Then the tab goes.
 5. **Two tabs of one operation at one place of one shape are one tab.**
-6. **The tab's operation cuts the shape the tab goes to**, linked or by layer. Only a linked shape can hold a tab, so a shape cut by its layer is linked to the operation when it takes one over. What is cut stays the same.
-7. **The chosen start follows the same rules.** An outline that is opened loses it, and gets none when it is closed again. A shape that takes in another keeps its own start, if it has one.
+6. **The tab's operation cuts the shape the tab goes to**, linked or by layer. Only a linked shape can hold a tab, so a joined path that is cut by its layer is linked to the operation when it takes one over. What is cut stays the same.
+7. **The chosen start follows the same rules.** An outline that is opened loses it, and gets none when it is closed again.
+8. **Removing a duplicate changes nothing on the shape that stays**, which may be locked, in a locked layer or not selected. It takes the tabs of the operations it is linked to, because tabs are kept in the operation. It does not take the start, and it is not linked to an operation: a tab of an operation that cuts it only by its layer goes.
 
 In a drag every frame counts from the shape as it was when the drag began.
 

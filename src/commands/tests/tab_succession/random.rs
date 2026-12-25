@@ -134,10 +134,10 @@ fn tabs(d: &ProjectData, k: usize) -> Tabs {
     d.ops[k].p.tab_pts.iter().flatten().map(at).collect()
 }
 
-/// What one edit should have done: the shapes that old shape `x` became, and whether the place of a tab on it was cut away.
+/// What one edit should have done: the shapes that old shape `x` became, and whether a tab on it goes, with its operation and place.
 struct Says<'a> {
     became: &'a dyn Fn(&LoopData) -> Vec<ObjectId>,
-    cut_away: &'a dyn Fn(&LoopData, Pt) -> bool,
+    goes: &'a dyn Fn(&LoopData, OperationId, Pt) -> bool,
 }
 
 /// Contract 6 for one edit. Returns how many tabs went to another shape.
@@ -149,7 +149,7 @@ fn check(before: &ProjectData, after: &ProjectData, says: &Says, what: &str) -> 
     let mut moved = 0;
     for k in 0..before.ops.len() {
         let mut olds = tabs(before, k);
-        olds.retain(|(x, p)| !(says.cut_away)(old(*x), *p));
+        olds.retain(|(x, p)| !(says.goes)(old(*x), before.ops[k].id, *p));
         let news = tabs(after, k);
         let from = |(x, p): &(ObjectId, Pt), (y, q): &(ObjectId, Pt)| {
             (says.became)(old(*x)).contains(y) && there(*y, *p, *q)
@@ -225,7 +225,7 @@ fn some(r: &mut Rng, ids: &[ObjectId]) -> Selection {
 
 #[test]
 fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
-    let never = |_: &LoopData, _: Pt| false;
+    let never = |_: &LoopData, _: OperationId, _: Pt| false;
     let mut done: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     for seed in 1..=300u64 {
         let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
@@ -262,32 +262,50 @@ fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
                 }
                 let says = Says {
                     became: &itself,
-                    cut_away: &never,
+                    goes: &never,
                 };
                 check(&before, d.data(), &says, &label)
             }
             "clean" => {
                 let plan = run_tool(&mut d, &clean::CLEAN, &clean_all()).expect("runs");
-                let became = |x: &LoopData| {
-                    let to = plan.edits.iter().find_map(|e| match e {
+                let after = d.data();
+                let removed = |x: &LoopData| {
+                    plan.edits.iter().find_map(|e| match e {
                         PlanEdit::Remove { id, to } if *id == x.id => Some(*to),
                         _ => None,
-                    });
-                    match to {
-                        None => vec![x.id],
-                        Some(Removed::Into(id)) => {
-                            let own = taken_by(&before, d.data(), x);
-                            assert!(own.contains(&id), "{label}: {} into {id:?}", x.id.get());
-                            vec![id]
-                        }
-                        Some(to) => panic!("{label}: {to:?}"),
+                    })
+                };
+                let became = |x: &LoopData| match removed(x) {
+                    None => vec![x.id],
+                    Some(Removed::Into(id) | Removed::CopyOf(id)) => {
+                        let own = taken_by(&before, after, x);
+                        assert!(own.contains(&id), "{label}: {} into {id:?}", x.id.get());
+                        vec![id]
                     }
+                    Some(to) => panic!("{label}: {to:?}"),
+                };
+                // the copy that stays is not linked to another operation
+                let goes = |x: &LoopData, o: OperationId, _: Pt| match removed(x) {
+                    Some(Removed::CopyOf(id)) => {
+                        let first = before.loops.iter().find(|l| l.id == id);
+                        let first = first.expect("the shape that stays");
+                        !first.uses_operation(o)
+                    }
+                    _ => false,
                 };
                 let says = Says {
                     became: &became,
-                    cut_away: &never,
+                    goes: &goes,
                 };
-                check(&before, d.data(), &says, &label)
+                let edited = |id| {
+                    let of =
+                        |e: &PlanEdit| matches!(e, PlanEdit::Replace { id: x, .. } if *x == id);
+                    plan.edits.iter().any(of)
+                };
+                for l in after.loops.iter().filter(|l| !edited(l.id)) {
+                    assert!(before.loops.contains(l), "{label}: {:?} changed", l.id);
+                }
+                check(&before, after, &says, &label)
             }
             "join" => {
                 if join::join_paths(&mut d).is_err() {
@@ -296,7 +314,7 @@ fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
                 let became = |x: &LoopData| taken_by(&before, d.data(), x);
                 let says = Says {
                     became: &became,
-                    cut_away: &never,
+                    goes: &never,
                 };
                 check(&before, d.data(), &says, &label)
             }
@@ -306,7 +324,7 @@ fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
                 }
                 let says = Says {
                     became: &itself,
-                    cut_away: &never,
+                    goes: &never,
                 };
                 check(&before, d.data(), &says, &label)
             }
@@ -337,12 +355,12 @@ fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
                     let to = to.filter(|l| pieces.iter().any(|p| holds(l, p)));
                     to.map(|l| l.id).collect()
                 };
-                let cut_away = |x: &LoopData, p: Pt| {
+                let cut_away = |x: &LoopData, _: OperationId, p: Pt| {
                     x.id == one && pieces.iter().all(|l| apart(on(l, p), p) > 0.1)
                 };
                 let says = Says {
                     became: &became,
-                    cut_away: &cut_away,
+                    goes: &cut_away,
                 };
                 check(&before, after, &says, &label)
             }
@@ -380,12 +398,12 @@ fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
                         to.collect()
                     }
                 };
-                let cut_away = |x: &LoopData, p: Pt| {
+                let cut_away = |x: &LoopData, _: OperationId, p: Pt| {
                     edit == 1 && x.id == one && pieces.iter().all(|l| apart(on(l, p), p) > 0.01)
                 };
                 let says = Says {
                     became: &became,
-                    cut_away: &cut_away,
+                    goes: &cut_away,
                 };
                 check(&before, after, &says, &label)
             }
@@ -469,7 +487,7 @@ fn every_tool_says_what_became_of_the_shapes_it_changes() {
                             assert!(same || moves || of.is_some(), "{id:?}: {:?}", l.id);
                         }
                         (None, Some(PlanEdit::Remove { to, .. })) => match to {
-                            Removed::Into(to) => {
+                            Removed::Into(to) | Removed::CopyOf(to) => {
                                 let to = after.loops.iter().find(|x| x.id == *to);
                                 assert!(to.is_some_and(|to| holds(to, l)), "{id:?}: {:?}", l.id);
                                 into += 1;

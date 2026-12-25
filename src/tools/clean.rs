@@ -234,13 +234,12 @@ pub fn edits(ctx: &ToolContext, o: Options, simplify: Option<f64>) -> Planned {
             shape: new.clone(),
         })
         .collect();
-    let into: BTreeMap<usize, usize> = rep.into.iter().copied().collect();
+    let mut to: BTreeMap<usize, Removed> = BTreeMap::new();
+    to.extend((rep.into.iter()).map(|(i, j)| (*i, Removed::Into(d.loops[*j].id))));
+    to.extend((rep.copies.iter()).map(|(i, j)| (*i, Removed::CopyOf(d.loops[*j].id))));
     edits.extend(removed.iter().map(|i| PlanEdit::Remove {
         id: d.loops[*i].id,
-        to: match into.get(i) {
-            Some(&j) => Removed::Into(d.loops[j].id),
-            None => Removed::Gone,
-        },
+        to: to.get(i).copied().unwrap_or(Removed::Gone),
     }));
     if edits.is_empty() && simplified == 0 && rep.closed == 0 && rep.joined == 0 {
         return Planned::nothing(ToolNote::warning(

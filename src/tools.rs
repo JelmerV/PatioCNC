@@ -397,8 +397,10 @@ pub enum PlanEdit {
 /// What became of a shape a plan takes away: where its manual tabs and chosen start go (`shapes::keep`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Removed {
-    /// It was joined into this shape, or was the same outline: they go there.
+    /// It was joined into this shape: the tabs go there.
     Into(ObjectId),
+    /// It was the same outline as this shape, which stays as it is: the tabs go there if it is linked to their operation.
+    CopyOf(ObjectId),
     /// New shapes were made of it, which do not take them over: they are lost.
     Remade,
     /// Nothing is left of it.
@@ -589,6 +591,7 @@ impl ToolPlan {
         for l in d.loops.iter().filter(|l| gone.contains_key(&l.id)) {
             let to = match gone[&l.id] {
                 Removed::Into(id) => Became::Into(id),
+                Removed::CopyOf(id) => Became::CopyOf(id),
                 Removed::Remade | Removed::Gone => Became::Gone,
             };
             became.say(l.clone(), to);

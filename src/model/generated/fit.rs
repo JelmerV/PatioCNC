@@ -3,9 +3,8 @@
 //! to recognise the shapes it last made. The enums mirror `fit_joints::{Fit, WidthAnchor, DepthAnchor}` with names of their
 //! own, so the file format does not follow a rename in the algorithm.
 //!
-//! Version 2 (approved by the maintainer, 2026-12-17) adds `last`: the shapes as last fitted, so finding where a set stands
-//! never depends on a later build fitting the old design to the same points. A version 1 record (no `last`) is still read;
-//! the first refit that finds its set writes it as version 2.
+//! `last` holds the shapes as last fitted, so finding where a set stands never depends on a later build fitting the old design to
+//! the same points.
 use serde::{Deserialize, Serialize};
 
 use super::{hex64, v1};
@@ -34,13 +33,8 @@ pub struct FitRecord {
     /// The stock's thickness (mm) the set was last fitted at: what the groups that follow the stock were fitted to.
     #[serde(default)]
     pub t: f64,
-    /// A fingerprint of the shapes the set was last fitted to, in the design's frame (their points, in order): it tells a
-    /// set made by another version of the fit from a set changed by hand. Saved as hex digits ([`hex64`]).
-    #[serde(default, with = "hex64")]
-    pub fp: u64,
-    /// The shapes as last fitted, in the design's frame, one for each drawn shape in the design's order (since version 2;
-    /// empty in a version 1 record).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The shapes as last fitted, in the design's frame, one for each drawn shape in the design's order.
+    #[serde(default)]
     pub last: Vec<FittedShape>,
 }
 

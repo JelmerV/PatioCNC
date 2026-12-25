@@ -110,6 +110,7 @@ mod tests {
 
     fn project() -> ProjectData {
         let mut f = shapes::blank_project();
+        f.data.stock.zm = "top".into(); // the depth is read from the program as Z
         f.data.machine = Some(crate::model::Machine::default());
         f.data.tools = crate::setup::starter_tools(crate::setup::ToolChoice {
             surfacing: true,

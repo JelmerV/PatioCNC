@@ -418,7 +418,8 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
         }
         OpKind::Inlay | OpKind::Plug => {
             let c = cut(p, tools, env, depth, z0)?;
-            KindSettings::Inlay(Box::new(c), Box::new(inlay::resolve(p, tools, env)))
+            let inlay = inlay::resolve(p, &c.tool, tools, env);
+            KindSettings::Inlay(Box::new(c), Box::new(inlay))
         }
         OpKind::Bore => KindSettings::Bore(
             Box::new(cut(p, tools, env, depth, z0)?),

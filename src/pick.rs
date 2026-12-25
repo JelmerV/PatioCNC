@@ -5,6 +5,8 @@
 //! - [`selected_inside`] is the exception for what is already selected: its inside counts too, so it can be dragged from there. Ask
 //!   it only when [`edge`] finds nothing ([`target`] does both).
 //! - [`stack`] is everything there, for stepping through overlapping things.
+//! - [`in_box`] is what a selection box takes.
+//! - [`whole_group`] is the group a click takes as a whole where it otherwise takes one shape.
 //!
 //! Hidden shapes, layers and instances are never found. A live-array copy of an instance stands for its original.
 use crate::ids::ObjectId;
@@ -15,6 +17,9 @@ use crate::selection::{unit_of, Selection};
 use crate::shapes::{self, within_reach};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
+
+mod area;
+pub use area::in_box;
 
 /// Two outlines this close (mm) are equally near. A placed shape's points are rounded to 1/1000 mm, so outlines that lie on each
 /// other can differ by that much.
@@ -38,6 +43,15 @@ impl Hit {
     pub fn id(&self, features: bool) -> ObjectId {
         self.instance.filter(|_| !features).unwrap_or(self.shape)
     }
+}
+
+/// The top-level group that a click on `hit` selects as a whole, also where a step picks single shapes: one made with *Group* or from
+/// a PutiaCNC project ([`PartDef::whole`]), whatever groups the shape is nested in there. None for a loose shape, and for a shape of a
+/// Part or an imported drawing, which is picked by itself.
+pub fn whole_group(d: &ProjectData, hit: &Hit) -> Option<ObjectId> {
+    let top = d.instances.iter().find(|i| Some(i.id) == hit.instance)?;
+    let part = d.parts.iter().find(|p| p.id == top.part)?;
+    part.whole.then_some(top.id)
 }
 
 /// The nearest hit so far, and the nearest among what is selected.
@@ -164,12 +178,8 @@ pub fn target(
     edge(d, p, tol, features, selection).or_else(|| selected_inside(d, p, features, selection))
 }
 
-/// Every selectable thing at `p`, once each (a text or a user group is one): first those whose outline is within `tol`, nearest
-/// first, then the closed ones around the point, smallest first. Equal ones go front to back.
-pub fn stack(d: &ProjectData, p: [f64; 2], tol: f64, features: bool) -> Vec<Hit> {
-    if !pickable(p, tol) {
-        return vec![];
-    }
+/// Every visible outline within `tol` of `p`, with its distance.
+fn edges(d: &ProjectData, p: [f64; 2], tol: f64) -> Vec<(Hit, f64)> {
     let mut edges: Vec<(Hit, f64)> = Vec::new();
     for l in d.loops.iter().filter(|l| !d.shape_hidden(l)) {
         if shapes::bbox(l).is_some_and(|b| within_reach(p, b, tol)) {
@@ -194,6 +204,32 @@ pub fn stack(d: &ProjectData, p: [f64; 2], tol: f64, features: bool) -> Vec<Hit>
         }
     }
     edges.retain(|(_, dist)| *dist <= tol);
+    edges
+}
+
+/// The nearest visible outline within `tol` mm of `p` that `ok` accepts, for a tool that cannot use every shape: one it cannot use does
+/// not hide another beside it.
+pub fn edge_of(
+    d: &ProjectData,
+    p: [f64; 2],
+    tol: f64,
+    mut ok: impl FnMut(&Hit) -> bool,
+) -> Option<Hit> {
+    if !pickable(p, tol) {
+        return None;
+    }
+    let mut near = edges(d, p, tol);
+    near.sort_by(|a, b| a.1.total_cmp(&b.1));
+    near.into_iter().map(|(hit, _)| hit).find(|hit| ok(hit))
+}
+
+/// Every selectable thing at `p`, once each (a text or a linked feature is one): first those whose outline is within `tol`, nearest
+/// first, then the closed ones around the point, smallest first. Equal ones go front to back.
+pub fn stack(d: &ProjectData, p: [f64; 2], tol: f64, features: bool) -> Vec<Hit> {
+    if !pickable(p, tol) {
+        return vec![];
+    }
+    let mut edges = edges(d, p, tol);
     let mut inner = insides(d, p, features, |_| true);
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();

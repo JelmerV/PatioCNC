@@ -54,7 +54,8 @@ script after `cargo build --release -p patiocnc-gui` and attaches the result to 
 
 The release workflow silently installs and uninstalls the MSI on its Windows
 runner. It checks the installed executable, documentation, Start menu shortcut and `.patio` file type
-(extension, document icon, Open command), then checks that uninstall removes all of them.
+(extension, document icon, Open command), and compares the icons Windows shows for the program, the shortcut,
+*Installed apps* and a `.patio` file with the ones in `assets/`. Then it checks that uninstall removes all of them.
 
 To verify a pushed branch and download its MSI and Windows Installer logs from
 Actions, dispatch the release workflow in MSI-only mode.

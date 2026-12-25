@@ -1236,8 +1236,10 @@ mod matrix {
     }
 
     /// A new project with the bundled tools, their ids pinned (the real ones come from the clock).
+    /// Z0 stays on the stock top here: these cases freeze that zero, the samples the default one on the bed.
     fn blank() -> ProjectData {
         let mut d = shapes::blank_project().data;
+        d.stock.zm = "top".into();
         for (i, t) in d.tools.iter_mut().enumerate() {
             t.id = format!("t{:02}", i + 1);
         }

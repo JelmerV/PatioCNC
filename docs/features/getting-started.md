@@ -40,6 +40,10 @@ window in 8 short steps: tools, left panel, operations panel, view tabs, time an
 G-code, and what to do next. The rest of the window is dimmed and the part being explained
 is outlined. Next/Back, Enter/arrow keys, Esc or "Skip tour" to leave.
 
+## Which projects open
+
+PatioCNC opens projects saved by this version and projects of PutiaCNC. A project of another PatioCNC version is refused, with a message that names its format; the file is not changed. In a PutiaCNC project, groups come in as groups. If one cannot be made, its shapes come in loose and are cut as before, and a note says so. An old PutiaCNC project may ask you to choose its machine again before you export. Details: [compatibility](../legacy.md).
+
 ## Sample projects
 
 Open **Diamond inlay sign** from Generate → Sample projects to see a framed field of recessed, V-carved diamonds around a light wood inlay that fills the white areas of the PatioCNC mark. The 204 × 120 mm sign uses a V-bit, a flat end mill up to 6 mm, and a 250 × 160 mm work area. Linked offsets set the borders of the Tile Fill, and the mirrored inlay follows the circular pocket. The Notes tab walks through the operations, separate plug export and assembly.

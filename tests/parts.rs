@@ -1,7 +1,7 @@
 //! Linked Parts (three-step workflow, phase 7): the fixture `tests/data/parts.project.json` (a Part with a profile, a pocket and two
 //! holes; three instances, normal, turned 90° and mirrored; a live grid of the first) is cut exactly as its instances broken into
 //! shapes; the mirrored instance cuts the mirror image of the normal one; unrelated operations keep their cache when instances change;
-//! Make Part and Break into shapes undo and redo as one step under both scopes; reserved ids load clean; inlays need one placement.
+//! `make_part` and `break_into_shapes` undo and redo as one step under both scopes; reserved ids load clean; inlays need one placement.
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::ObjectId;
@@ -228,7 +228,7 @@ fn changing_part_a_keeps_the_cache_of_an_operation_on_part_b() {
     assert_eq!(x.ops[k2].p.tab_pts.as_ref().unwrap().len(), 2);
 }
 
-/// The undo steps of Make Part and Break into shapes on shapes with manual tabs: one step each, under both scopes, with no tab lost,
+/// The undo steps of `make_part` and `break_into_shapes` on shapes with manual tabs: one step each, under both scopes, with no tab lost,
 /// no orphan Part and no doubled shape.
 #[test]
 fn make_part_and_break_into_shapes_undo_and_redo_as_one_step() {
@@ -395,10 +395,12 @@ fn an_inlay_on_a_one_instance_part_makes_its_plug_beside_it_and_on_a_sheet() {
         OpKind::Inlay
     )
     .is_some());
-    let Err(e) = patiocnc_core::sheets::generate(&d, Units::Metric) else {
-        panic!("refused");
-    };
-    assert!(e.contains("'Triangle' (2 instances)"), "{e}");
+    let e = patiocnc_core::sheets::generate(&d, Units::Metric).unwrap_err();
+    assert!(
+        e.contains("group 'Triangle', which is there 2 times"),
+        "{e}"
+    );
+    assert!(patiocnc_core::sheets::generate(&d, Units::Metric).is_err());
 }
 
 #[test]
@@ -416,17 +418,23 @@ fn steps_on_parts_are_named_and_deleting_instances_says_what_it_takes() {
     assert_eq!(changes::label(&d, &m), "Move Bracket #1");
     let mut b = d.clone();
     parts::break_into_shapes(&mut b, i);
-    assert_eq!(changes::label(&d, &b), "Break into shapes");
+    assert_eq!(changes::label(&d, &b), "Ungroup");
     let mut p = d.clone();
     p.parts[0].loops[1].pts.iter_mut().for_each(|v| *v += 1000);
-    assert_eq!(changes::label(&d, &p), "Edit part Bracket");
+    assert_eq!(changes::label(&d, &p), "Edit group Bracket");
     let ids: Vec<ObjectId> = d.instances.iter().map(|i| i.id).collect();
     let one = deps::instance_impact(&d, &patiocnc_core::selection::Selection::from([ids[0]]));
     assert_eq!(one.len(), 3, "each operation of the Part: {one:?}");
-    assert!(one[0].contains("loses 1 instance (2 remain)"), "{one:?}");
+    assert!(
+        one[0].text.contains("loses 1 group (2 remain)") && one[0].linked,
+        "{one:?}"
+    );
     let all = deps::instance_impact(&d, &ids.iter().copied().collect());
-    assert!(all[0].contains("loses the part Bracket"), "{all:?}");
-    // a fresh Make Part is named so
+    assert!(
+        all[0].text.contains("loses the group Bracket") && !all[0].linked,
+        "{all:?}"
+    );
+    // a group just made is named so
     let mut f = shapes::blank_project().data;
     f.loops
         .push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None));
@@ -434,7 +442,7 @@ fn steps_on_parts_are_named_and_deleting_instances_says_what_it_takes() {
     let g0 = f.clone();
     let sel = BTreeSet::from([f.loops[0].id]);
     parts::make_part(&mut f, &sel, "");
-    assert_eq!(changes::label(&g0, &f), "Make Part");
+    assert_eq!(changes::label(&g0, &f), "Group");
     let _ = (
         PartInstance::default(),
         TabPt {

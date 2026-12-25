@@ -1,5 +1,5 @@
-//! The plug of an inlay on a sheet ([plan](../docs/plans/sheets.md)): where the commands put it, and compat(L-PROJ-07), how the piece of
-//! stock that older versions gave a plug operation opens as a sheet. What a piece cut is worked out here without the core's code for it.
+//! The plug of an inlay on a sheet ([plan](../docs/plans/sheets.md)): where the commands put it, and compat(L-PROJ-06), how the piece of
+//! stock that PutiaCNC gave a plug operation opens as a sheet. What a piece cut is worked out here without the core's code for it.
 use patiocnc_core::commands::{self, scripted, sheets as cmd};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
@@ -8,7 +8,7 @@ use patiocnc_core::model::{Clamp, FingerSpec, ProjectData, ProjectFile, Stock};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::persistence::Note;
 use patiocnc_core::selection::Selection;
-use patiocnc_core::shapes::linked::{self, Feature};
+use patiocnc_core::shapes::linked;
 use patiocnc_core::sheets::{self, plug_stock, PlugPlace};
 use patiocnc_core::{joints, load_project_with_report, parts, save_project, shapes, Units};
 use serde_json::{json, Value};
@@ -66,7 +66,7 @@ fn piece(x: f64, y: f64) -> Value {
     json!({"x": x, "y": y, "w": 180.0, "h": 120.0, "t": 8.0, "mat": "darkwood", "zr": "c", "zm": "top", "zh": 0.0})
 }
 
-/// The file of `d` as an older version wrote it, with `piece` on its plug operations in turn.
+/// The file of `d` as PutiaCNC wrote it, with `piece` on its plug operations in turn.
 fn old_file(d: &ProjectData, pieces: &[Value]) -> String {
     assert!(d.sheets.is_empty());
     let file = ProjectFile {
@@ -74,6 +74,7 @@ fn old_file(d: &ProjectData, pieces: &[Value]) -> String {
         ..shapes::blank_project()
     };
     let mut v: Value = serde_json::from_str(&save_project(&file).unwrap()).unwrap();
+    (v["app"], v["v"]) = (json!("putia-cnc"), json!(2));
     let ops = v["data"]["ops"].as_array_mut().unwrap();
     let plugs = ops.iter_mut().filter(|o| o["p"]["type"] == "plug");
     for (o, p) in plugs.zip(pieces) {
@@ -97,7 +98,7 @@ fn motion(lines: &[String]) -> Vec<String> {
     lines.iter().filter(moves).cloned().collect()
 }
 
-/// What older versions cut from the piece `p` of operation `plug`: a project with that stock and only the plug's shapes.
+/// What PutiaCNC cut from the piece `p` of operation `plug`: a project with that stock and only the plug's shapes.
 fn cut_before(d: &ProjectData, plug: OperationId, p: &Value) -> (Vec<String>, Vec<Clamp>) {
     let n = |k: &str| p[k].as_f64().unwrap();
     let same = p["same"] == true;
@@ -114,6 +115,8 @@ fn cut_before(d: &ProjectData, plug: OperationId, p: &Value) -> (Vec<String>, Ve
     if !same {
         (one.stock.w, one.stock.h) = (n("w"), n("h"));
         one.stock.zr = p["zr"].as_str().unwrap().into();
+        one.stock.zm = p["zm"].as_str().unwrap_or("top").into();
+        one.stock.zh = p["zh"].as_f64().unwrap_or(0.0);
         for c in &mut one.clamps {
             (c.x, c.y) = (c.x - n("x"), c.y - n("y"));
         }
@@ -122,7 +125,7 @@ fn cut_before(d: &ProjectData, plug: OperationId, p: &Value) -> (Vec<String>, Ve
     (motion(&lines), one.clamps)
 }
 
-/// What older versions cut from the main stock: everything but the plugs.
+/// What PutiaCNC cut from the main stock: everything but the plugs.
 fn main_before(d: &ProjectData) -> Vec<String> {
     let mut one = d.clone();
     let plug = |id: &OperationId| {
@@ -148,7 +151,7 @@ fn now(d: &ProjectData) -> Vec<(usize, Vec<String>)> {
         .collect()
 }
 
-// ---------- compat(L-PROJ-07) ----------
+// ---------- compat(L-PROJ-06) ----------
 
 #[test]
 fn a_piece_opens_as_a_sheet_and_cuts_the_same() {
@@ -386,89 +389,22 @@ fn a_shape_shared_in_a_group_is_cut_from_both() {
     assert_eq!(new.parts[0].tabs[0].s, b.id);
 }
 
-/// A piece that cannot be read is reported by the name of its plug, and the others open as they should.
+/// A piece that cannot be read says nothing about what is cut from it: the file is refused, as with any other part of it.
 #[test]
-fn a_piece_that_cannot_be_read_does_not_take_the_others_along() {
-    let mut d = unlinked([210.0, 0.0]);
-    let sel = pocket_shape(&d);
-    shapes::add_operation(&mut d, &sel, OpKind::Inlay);
-    d.ops[3].name = "Second".into();
+fn a_piece_that_cannot_be_read_refuses_the_file() {
+    let d = unlinked([210.0, 0.0]);
     let good = piece(210.0, 0.0);
-    for bad in [json!({"x": 0.0}), json!(3), {
-        let mut p = good.clone();
-        p["t"] = Value::Null;
-        p
-    }] {
-        let (new, notes) = open(&d, &[good.clone(), bad.clone()]);
-        assert_eq!(new.sheets.len(), 1, "{bad}");
-        assert_eq!(new.ops[1].p.sheet, Some(new.sheets[0].id));
-        assert_eq!(new.ops[3].p.sheet, None);
-        assert!(
-            notes.contains(&Note::LostBlanks(vec!["Second".into()])),
-            "{notes:?}"
-        );
+    let mut no_thickness = good.clone();
+    no_thickness["t"] = Value::Null;
+    for bad in [json!({"x": 0.0}), json!(3), no_thickness] {
+        let e = load_project_with_report(&old_file(&d, &[bad])).unwrap_err();
+        assert!(e.contains("piece:"), "{e}");
     }
     // on an operation that is no plug it never meant anything
     let mut v: Value = serde_json::from_str(&old_file(&d, &[good])).unwrap();
     v["data"]["ops"][0]["p"]["piece"] = json!({"x": "?"});
     let (f, notes) = load_project_with_report(&v.to_string()).unwrap();
     assert_eq!((f.data.sheets.len(), notes.len()), (1, 0));
-}
-
-/// A linked plug whose piece no sheet can be stays where it was drawn.
-#[test]
-fn a_linked_plug_without_its_piece_stays_where_it_is() {
-    let (doc, _, plug) = inlay();
-    let mut d = doc.data().clone();
-    let was = plug_box(&d);
-    d.sheets.clear();
-    d.ops[1].p.sheet = None;
-    for bad in [json!({"x": 0.0}), {
-        let mut p = piece(250.0, 0.0);
-        p["t"] = 0.0.into();
-        p
-    }] {
-        let (new, notes) = open(&d, &[bad]);
-        assert!(matches!(notes.as_slice(), [Note::LostBlanks(_)]));
-        assert_eq!(plug_box(&new), was);
-        assert_eq!(new.ops.iter().find(|o| o.id == plug).unwrap().p.sheet, None);
-    }
-}
-
-/// A linked plug was placed from the piece's corner, and is from the sheet's.
-#[test]
-fn a_linked_plug_opens_linked_on_its_sheet() {
-    for grouped in [false, true] {
-        for at in [[210.0, 0.0], [210.5, 10.25]] {
-            let mut session = doc(blank());
-            let sel = pocket_shape(session.data());
-            commands::linked::add_inlay(&mut session, &sel, None).unwrap();
-            let mut d = session.data().clone();
-            let s = d.sheets[0].clone();
-            let plug = d.ops[1].id;
-            move_plug(&mut d, plug, at[0] - s.x, at[1] - s.y);
-            for g in &mut d.groups {
-                if let Some(Feature::InlayPlug { center_mm, .. }) = &mut g.linked {
-                    *center_mm = [100.0, 75.0];
-                }
-            }
-            let mut p = piece(at[0], at[1]);
-            (p["w"], p["h"]) = (200.0.into(), 150.0.into());
-            let (want, _) = cut_before(&d, plug, &p);
-            if grouped {
-                // while the plug has a sheet, so that its place stays measured from that corner, as it was from the piece's
-                (d.sheets[0].x, d.sheets[0].y) = (at[0], at[1]);
-                let all: Selection = d.loops.iter().map(|l| l.id).collect();
-                parts::make_part(&mut d, &all, "Inlay").unwrap();
-            }
-            d.sheets.clear();
-            d.ops[1].p.sheet = None;
-            let (new, notes) = open(&d, &[p]);
-            assert_eq!(notes, [], "{grouped} {at:?}");
-            assert_eq!(linked::check_cutting(&new), Ok(()), "{grouped} {at:?}");
-            assert_eq!(now(&new)[1], (2, want), "{grouped} {at:?}");
-        }
-    }
 }
 
 // ---------- where the plug goes ----------

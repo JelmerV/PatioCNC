@@ -1,7 +1,10 @@
 //! Linked features and generated sets inside groups (G13): one that is in a group with everything it follows is made, cut and refused
-//! there as it is on the drawing, and nothing takes it apart. Old groups with them: `old_groups`.
+//! there as it is on the drawing, and nothing takes it apart.
+mod copies;
+mod editor;
 mod inlays;
-mod sets;
+pub(crate) mod sets;
+mod turned;
 
 use super::group_order::{grid, sequence};
 use patiocnc_core::commands::{modify, parts as commands, scripted};
@@ -14,7 +17,7 @@ use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes::linked::{self, check_cutting, Feature};
 use patiocnc_core::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
 use patiocnc_core::shapes::{self, LinkedOffset, OffsetSide};
-use patiocnc_core::sheets;
+use patiocnc_core::sheets::{self, PlugPlace};
 use patiocnc_core::{cut_order, load_project_with_report, parts, save_project, why};
 
 fn id(n: u64) -> ObjectId {
@@ -188,7 +191,7 @@ fn inlay(blank: bool, by_layer: bool) -> ProjectData {
 }
 
 /// Projects with a feature, and everything that belongs to it.
-fn features() -> Vec<(&'static str, ProjectData)> {
+pub(super) fn features() -> Vec<(&'static str, ProjectData)> {
     let mut all = vec![];
     let mut with = |name, make: &dyn Fn(&mut ProjectData)| {
         let mut d = base();
@@ -229,7 +232,7 @@ fn features() -> Vec<(&'static str, ProjectData)> {
 }
 
 /// The results of the features and every shape they are made from.
-fn whole(d: &ProjectData) -> Selection {
+pub(super) fn whole(d: &ProjectData) -> Selection {
     let linked = d.groups.iter().filter(|g| g.linked.is_some());
     linked
         .flat_map(|g| {
@@ -304,58 +307,6 @@ fn a_feature_in_a_group_is_cut_and_changed_as_on_the_drawing() {
             assert_eq!(check_cutting(held.data()), Ok(()), "{name}");
         }
     }
-}
-
-/// Groups of older versions with everything a feature follows convert like any other (L-PROJ-05), to the same program.
-#[test]
-fn an_old_group_with_a_whole_feature_converts_and_part_of_one_stays() {
-    let old = |d: &ProjectData, sel: &Selection| {
-        let mut f = shapes::blank_project();
-        f.data = d.clone();
-        for l in f.data.loops.iter_mut().filter(|l| sel.contains(&l.id)) {
-            l.ug = Some(1);
-        }
-        load_project_with_report(&save_project(&f).unwrap()).unwrap()
-    };
-    for (name, d) in features() {
-        let all = whole(&d);
-        let (f, notes) = old(&d, &all);
-        assert!(notes.is_empty(), "{name}: {notes:?}");
-        assert_eq!(f.data.parts[0].loops.len(), all.len(), "{name}");
-        cut_the_same(&f.data, &d, name);
-        let mut held = doc(&f.data);
-        let source = d.groups[0]
-            .linked
-            .as_ref()
-            .unwrap()
-            .sources()
-            .next()
-            .unwrap();
-        let mut loose = doc(&d);
-        edit(&mut held, |d| change_source(d, source));
-        edit(&mut loose, |d| change_source(d, source));
-        cut_the_same(held.data(), loose.data(), name);
-        for left_out in &all {
-            let mut sel = all.clone();
-            sel.remove(left_out);
-            let (f, notes) = old(&d, &sel);
-            assert_eq!(notes.len(), 1, "{name}");
-            assert!(f.data.parts.is_empty(), "{name}");
-            cut_the_same(&f.data, &d, name);
-        }
-    }
-    // the pocket also cuts a shape of another group, so nothing is cut until that is put right: the group waits for it
-    let mut held = doc(&inlay(true, false));
-    let pocket = held.data().ops[1].id;
-    group(&mut held, &ids(&[9]));
-    edit(&mut held, |d| {
-        d.parts[0].loops[0].set_operation(Some(pocket))
-    });
-    let d = held.data().clone();
-    let (f, notes) = old(&d, &whole(&d));
-    assert_eq!((notes.len(), f.data.parts.len()), (1, 1));
-    assert!(sequence(&f.data) == sequence(&d));
-    assert_eq!(check_cutting(&f.data), check_cutting(&d));
 }
 
 /// A tile's corner halfway between two steps of the grid goes the same way in a group, whose own origin adds a rounding error.
@@ -669,6 +620,44 @@ fn a_lost_source_leaves_the_result_and_refuses_to_cut() {
     assert_eq!(check_cutting(held.data()), Ok(()));
 }
 
+/// A Part can hold a tab for an operation without a list of tabs. Its session does not show that tab, and moves the outline it is on:
+/// that step too can be undone and done again, with a tile fill that follows the outline.
+#[test]
+fn an_edit_of_what_a_hidden_tab_holds_is_done_again() {
+    let mut d = base();
+    d.ops[0].p.tabs = true;
+    let made = add(&mut d, fillet(1, &[0, 1]));
+    let diamonds = Pattern::Preset {
+        shape: Preset::Diamond,
+        size_mm: 7.0,
+        coverage: 0.7,
+    };
+    add(&mut d, tile(made, diamonds));
+    for rot_deg in [0.0, 33.0] {
+        let mut held = doc(&d);
+        let top = group(&mut held, &whole(&d));
+        edit(&mut held, |d| {
+            let i = &mut d.instances[0];
+            (i.x, i.y, i.rot_deg) = (i.x + 0.1234, i.y + 0.4567, rot_deg);
+            let l = d.parts[0].loops.iter().find(|l| l.id == id(made)).unwrap();
+            let [x, y] = [l.pts[0], l.pts[1]].map(|v| v as f64 / shapes::S);
+            let (op, s) = (d.ops[0].id, id(made));
+            d.parts[0].tabs.push(PartTabPt { op, s, x, y });
+        });
+        for by in [[0.5, 0.25], [0.003, 0.0], [3.3, -1.7]] {
+            let before = held.data().clone();
+            let mut inner = held.session(parts::edit_session(&before, top).unwrap());
+            edit(&mut inner, |d| {
+                let source = d.loops.iter_mut().find(|l| l.id == id(1)).unwrap();
+                shapes::translate(source, by[0], by[1]);
+            });
+            let done = commands::commit_session(&mut held, top, "Edit", inner.data()).unwrap();
+            assert!(done.value, "{rot_deg} {by:?}");
+            there_and_back(&mut held, &before);
+        }
+    }
+}
+
 /// A session shows the Part as an instance places it; one that changes nothing leaves the Part as it was to the last bit, and a
 /// change reaches the features however the instance is turned.
 #[test]
@@ -707,10 +696,10 @@ fn features_are_edited_in_a_turned_group() {
 }
 
 /// A turned or mirrored group taken apart leaves the shapes and the program as they were. A feature that the drawing makes just so stays
-/// linked, and an inlay always: its group stays whole when it cannot.
+/// linked, and an inlay always (G15).
 #[test]
 fn breaking_a_turned_group_changes_no_program() {
-    let (mut linked, mut refused) = (0, 0);
+    let mut linked = 0;
     for (name, d) in features() {
         for (rot_deg, mirror) in [(0.0, true), (90.0, false), (180.0, true), (33.0, false)] {
             let mut held = doc(&d);
@@ -721,11 +710,7 @@ fn breaking_a_turned_group_changes_no_program() {
             let before = held.data().clone();
             commands::break_into_shapes(&mut held, &[top].into_iter().collect()).unwrap();
             let what = format!("{name} {rot_deg} {mirror}");
-            if *held.data() == before {
-                assert!(name.starts_with("inlay"), "{what}");
-                refused += 1;
-                continue;
-            }
+            assert!(held.data().instances.is_empty(), "{what}");
             let still = held.data().groups.iter().any(|g| g.linked.is_some());
             assert!(still || !name.starts_with("inlay"), "{what}");
             linked += usize::from(still);
@@ -753,7 +738,7 @@ fn breaking_a_turned_group_changes_no_program() {
         }
     }
     // the other 14 lose their link
-    assert_eq!((linked, refused), (18, 4), "of 36");
+    assert_eq!(linked, 22, "of 36");
 }
 
 /// The shapes of a plug are listed as the drawing makes them only when nothing but the plug operation cuts them: a profile starts at
@@ -857,9 +842,7 @@ fn a_group_does_not_come_back_with_an_outdated_plug() {
     let d = inlay(true, true);
     let mut held = doc(&d);
     let top = group(&mut held, &whole(&d));
-    edit(&mut held, |d| {
-        parts::delete_instances(d, &[top].into_iter().collect());
-    });
+    patiocnc_core::commands::delete_selection(&mut held, &[top].into()).unwrap();
     edit(&mut held, |d| d.ops[1].p.layers.clear());
     let before = held.data().clone();
     assert!(held.undo(Scope::Drawing).is_none());

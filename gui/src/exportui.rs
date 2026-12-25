@@ -144,7 +144,7 @@ fn review(
                         crate::widgets::fmt_len(ui, s.h),
                         crate::widgets::fmt_len(ui, s.t)
                     ));
-                    use patiocnc_core::modes::{XyZero, ZZero};
+                    use patiocnc_core::modes::XyZero;
                     let xy = match s.xy_zero() {
                         XyZero::LowerRight => tr("Lower right"),
                         XyZero::UpperLeft => tr("Upper left"),
@@ -152,10 +152,7 @@ fn review(
                         XyZero::Center => tr("Centre"),
                         XyZero::LowerLeft => tr("Lower left"),
                     };
-                    let z = match s.z_zero() {
-                        ZZero::Top => tr("Stock top").to_string(),
-                        ZZero::Height => crate::widgets::fmt_len(ui, s.zh),
-                    };
+                    let z = crate::panels::z_zero_label(ui, s);
                     ui.label(tr_f(
                         "Work zero: {xy} · Z: {z} · {wcs}",
                         &[("xy", &xy), ("z", &z), ("wcs", &d.wcs_name())],

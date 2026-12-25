@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::{PartDef, ProjectFile};
+use crate::model::ProjectFile;
 use crate::{load_project, persistence, save_project, shapes};
 use serde_json::{json, Value};
 
@@ -29,9 +29,8 @@ fn json_of(f: &ProjectFile) -> Value {
 }
 
 /// The saved project with its one shape's wire form replaced by `shape` (merged over the native shape's fields).
-fn file_with_shape(v: u32, shape: Value) -> String {
+fn file_with_shape(shape: Value) -> String {
     let mut j = json_of(&with_native(slot_like()));
-    j["v"] = json!(v);
     j["data"]["loops"][0] = shape;
     j.to_string()
 }
@@ -41,10 +40,9 @@ fn native_shape() -> Value {
 }
 
 #[test]
-fn a_native_shape_is_saved_as_its_contour_in_format_3_and_read_back_the_same() {
+fn a_native_shape_is_saved_as_its_contour_and_read_back_the_same() {
     let f = with_native(slot_like());
     let j = json_of(&f);
-    assert_eq!(j["v"], json!(3));
     let shape = &j["data"]["loops"][0];
     assert!(
         shape.get("pts").is_none(),
@@ -89,48 +87,28 @@ fn derived_points_follow_the_contour_within_the_tolerance() {
 }
 
 #[test]
-fn a_plain_project_stays_format_2_and_byte_identical() {
+fn a_plain_project_is_saved_without_curves_and_byte_identical() {
     let mut f = shapes::blank_project();
     f.data
         .loops
         .push(shapes::new_circle([50.0, 50.0], 20.0, None));
     crate::persistence::validate_and_normalize(&mut f.data);
     let text = save_project(&f).expect("saves");
-    assert_eq!(json_of(&f)["v"], json!(2));
     assert!(!text.contains("\"cv\""));
-    assert_eq!(persistence::project_for_save(&f, "x").v, 2);
     let back = load_project(&text).expect("loads");
     assert_eq!(save_project(&back).expect("saves"), text);
 }
 
 #[test]
-fn every_writer_stamps_format_3_for_native_geometry() {
+fn every_writer_stamps_the_format() {
     let mut f = with_native(slot_like());
-    // a project still stamped 2 in memory (as a recovery snapshot holds it) is written as 3
+    // whatever number the project has in memory
     f.v = 2;
-    assert_eq!(json_of(&f)["v"], json!(3));
-    assert_eq!(persistence::project_for_save(&f, "x").v, 3);
+    assert_eq!(json_of(&f)["v"], json!(persistence::CURRENT_VERSION));
     // the recovery path: the snapshot's project goes through save_project and load_project
     let raw = serde_json::to_string(&f).expect("raw");
     let snap: ProjectFile = serde_json::from_str(&raw).expect("snapshot decodes");
     assert!(load_project(&save_project(&snap).expect("saves")).is_ok());
-    // a native shape in a Part counts too
-    let mut g = shapes::blank_project();
-    let mut l = LoopData::default();
-    l.set_native(slot_like(), None).expect("valid");
-    g.data.parts.push(PartDef {
-        loops: vec![l],
-        ..Default::default()
-    });
-    assert_eq!(format_version(&g.data), 3);
-    assert_eq!(json_of(&g)["v"], json!(3));
-}
-
-#[test]
-fn native_geometry_in_an_older_format_file_is_refused() {
-    let e = load_project(&file_with_shape(2, native_shape())).unwrap_err();
-    assert!(e.contains("format 2"), "{e}");
-    assert!(load_project(&file_with_shape(3, native_shape())).is_ok());
 }
 
 #[test]
@@ -138,7 +116,7 @@ fn conflicting_or_malformed_native_shapes_are_refused() {
     let bad = |edit: &dyn Fn(&mut Value)| {
         let mut s = native_shape();
         edit(&mut s);
-        load_project(&file_with_shape(3, s)).unwrap_err()
+        load_project(&file_with_shape(s)).unwrap_err()
     };
     for hint in ["cr", "el", "rc", "pt"] {
         let e = bad(&|s| s[hint] = json!(1.0));
@@ -168,7 +146,7 @@ fn conflicting_or_malformed_native_shapes_are_refused() {
     .contains("curved shape is not valid"));
     // too small to keep on the 1/1000 mm grid
     let tiny = json!({"id": 1, "c": 1, "op": 0, "cv": {"s": [0.0, 0.0], "g": [["L", 0.0001, 0.0], ["L", 0.0001, 0.0001], ["L", 0.0, 0.0]]}});
-    assert!(load_project(&file_with_shape(3, tiny))
+    assert!(load_project(&file_with_shape(tiny))
         .unwrap_err()
         .contains("curved shape is not valid"));
     // an error bound without native geometry
@@ -176,7 +154,7 @@ fn conflicting_or_malformed_native_shapes_are_refused() {
     legacy["cv"] = Value::Null;
     legacy["pts"] = json!([0, 0, 1000, 0, 0, 1000]);
     legacy["ce"] = json!(0.001);
-    assert!(load_project(&file_with_shape(3, legacy))
+    assert!(load_project(&file_with_shape(legacy))
         .unwrap_err()
         .contains("approximation bound"));
 }
@@ -206,9 +184,7 @@ fn a_shape_edited_as_points_is_no_longer_native_and_saves_its_points() {
     f.data.loops[0].pts[0] += 1000;
     let l = &f.data.loops[0];
     assert!(l.native().is_none(), "a stale contour is never current");
-    assert!(!format_version(&f.data).eq(&3));
     let j = json_of(&f);
-    assert_eq!(j["v"], json!(2));
     let shape = &j["data"]["loops"][0];
     assert!(shape.get("cv").is_none());
     assert_eq!(shape["pts"][0], json!(l.pts[0]));
@@ -251,13 +227,13 @@ fn coil(r: f64, turns: usize) -> Value {
 
 #[test]
 fn a_shape_needing_too_many_points_is_refused() {
-    let err = load_project(&file_with_shape(3, coil(100_000.0, 30))).expect_err("refused");
+    let err = load_project(&file_with_shape(coil(100_000.0, 30))).expect_err("refused");
     assert!(
         err.contains(&NativeError::TooManyPoints.to_string()),
         "{err}"
     );
     // just under the cap it loads
-    let f = load_project(&file_with_shape(3, coil(100_000.0, 20))).expect("loads");
+    let f = load_project(&file_with_shape(coil(100_000.0, 20))).expect("loads");
     assert!(f.data.loops[0].pts.len() / 2 <= MAX_SHAPE_POINTS);
 }
 
@@ -396,7 +372,6 @@ fn a_shape_the_reader_would_refuse_is_written_as_its_points() {
     for f in [hinted, reopened] {
         assert!(!f.data.loops[0].is_native());
         let j = json_of(&f);
-        assert_eq!(j["v"], json!(2));
         assert!(j["data"]["loops"][0].get("cv").is_none());
         let back = load_project(&j.to_string()).expect("loads");
         assert_eq!(back.data.loops[0].pts, f.data.loops[0].pts);

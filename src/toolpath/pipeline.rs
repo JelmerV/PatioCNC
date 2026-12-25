@@ -548,8 +548,8 @@ pub(super) fn finish_program(
         // say why, operation by operation, when we know; the general advice only when nothing more specific is known
         let why: Vec<&str> = notes
             .iter()
-            .filter(|n| n.starts_with("Op "))
             .map(|n| n.text.as_str())
+            .filter(|t| t.trim_start_matches("⚠ ").starts_with("Op "))
             .collect();
         let all: Vec<&str> = notes.iter().map(|n| n.text.as_str()).collect();
         return Err(GenError::failed(
@@ -566,22 +566,9 @@ pub(super) fn finish_program(
     } else if emitted.ts.spun {
         e.ev.push(Event::SpindleOff);
     }
-    // the park: X0 Y0, at the post's park height when it has one (`park_z`, work coordinates), never below the last lift
-    let park_z = crate::post::number_prop(post, props, crate::post::PARK_Z).map(|pz| {
-        let last = e.cur[2] + e.zt;
-        if pz < last - 1e-9 {
-            notes.push(
-                Note::info(tr_f("The post's park height (park_z = {z} mm) is below the last lift of the program: it parks at {last} mm instead.", &[("z", &num(pz)), ("last", &num(to_fixed(last, 3)))]))
-                    .code(NoteCode::ParkRaised)
-                    .value("park_z", pz, Unit::Mm)
-                    .value("last_lift", last, Unit::Mm),
-            );
-        }
-        pz.max(last)
-    });
-    e.ev.push(Event::ProgramEnd {
-        park: Some(Xyz::new(Some(0.0), Some(0.0), park_z)),
-    });
+    // the park: X0 Y0, at the machine's parking height or else the post's
+    let post_park = crate::post::number_prop(post, props, crate::post::PARK_Z);
+    notes.extend(e.park(machine.park, post_park));
     // tool numbers and length offsets: the machine's rack, the tool's own number, or the order of first use (`toolnum`)
     let caps = post.caps();
     let used: Vec<&Tool> = e.used.iter().collect();

@@ -14,8 +14,9 @@
 //!   comes before the instances the key does not name.
 //!
 //! A shape or nested instance that a linked copy places more than once is named only where it was first: under the oldest instance
-//! (the one with the lowest id). The other places, like everything the key does not name, stay in the default order. So making a
-//! linked copy or an array never moves what was there, and ids that keep their owner through nesting keep the order too.
+//! (the one with the lowest id). The other places, like everything the key does not name, come where the default order has them. So
+//! making a linked copy or an array never moves what was there, and ids that keep their owner through nesting keep the order too.
+//! Within such a place its shapes are cut in the order they have in the oldest one: linked copies are cut alike.
 //!
 //! The order holds places, not geometry: nothing here reads a point. [`tidy`] runs wherever references are repaired.
 use crate::ids::ObjectId;
@@ -31,6 +32,9 @@ struct Place {
     id: ObjectId,
     /// Its place in the list this one is nested in.
     parent: Option<usize>,
+    part: ObjectId,
+    /// Its own shapes.
+    shapes: Vec<ObjectId>,
 }
 
 /// A shape of the project as it is cut, to be ordered: a loose one, a shape of a placed definition, or the live-array copy of one.
@@ -47,7 +51,7 @@ pub(crate) struct Slot {
 }
 
 /// Where an original is cut: the region (0 among the loose shapes, 2 after the copies), then within it.
-type Rank = (u8, usize, usize, usize, usize);
+type Rank = (u8, usize, usize, (usize, usize, usize));
 
 /// Orders places by age: by the instance's id, then those around it.
 fn age(places: &[Place], mut at: usize) -> Vec<ObjectId> {
@@ -59,14 +63,8 @@ fn age(places: &[Place], mut at: usize) -> Vec<ObjectId> {
     ids
 }
 
-/// The instance (top-level or nested) of the oldest placement of a definition: the one the key's names in it mean.
-pub(crate) fn oldest_placement(d: &ProjectData, part: ObjectId) -> Option<ObjectId> {
-    let nested = d.parts.iter().flat_map(|p| &p.children);
-    (d.instances.iter().chain(nested))
-        .filter(|i| i.part == part)
-        .map(|i| i.id)
-        .min()
-}
+/// Where each shape of a placed definition comes among them: by its place, counted from the definition's own, and its index there.
+type Inner = HashMap<(usize, usize), usize>;
 
 /// The key read for one expansion.
 pub(crate) struct Order<'a> {
@@ -74,8 +72,10 @@ pub(crate) struct Order<'a> {
     places: Vec<Place>,
     /// The entry that names a shape at a place, by its id.
     shapes: HashMap<(usize, ObjectId), usize>,
-    /// The entry that names what is at a place, the place itself or the nearest around it.
-    blocks: HashMap<usize, usize>,
+    /// The entry that names what is at a place, the place itself or the nearest around it, and the place it names.
+    blocks: HashMap<usize, (usize, usize)>,
+    /// How the shapes of each definition are cut, where that is not the usual order.
+    inner: HashMap<ObjectId, Inner>,
     /// For each entry, how many loose shapes come before it.
     anchor: Vec<usize>,
     /// The entry the live-array copies are at.
@@ -100,6 +100,8 @@ impl<'a> Order<'a> {
                 places.push(Place {
                     id,
                     parent: level.parent.map(|p| base + p),
+                    part: level.part.id,
+                    shapes: level.part.loops.iter().map(|l| l.id).collect(),
                 });
                 for id in level.part.loops.iter().map(|l| l.id).chain([id]) {
                     if entry.contains_key(&id) {
@@ -109,7 +111,7 @@ impl<'a> Order<'a> {
             }
         }
         let mut shapes = HashMap::new();
-        let mut blocks: HashMap<usize, usize> = HashMap::new();
+        let mut blocks: HashMap<usize, (usize, usize)> = HashMap::new();
         for (id, at) in &named {
             let oldest = match at.as_slice() {
                 [one] => Some(*one),
@@ -117,7 +119,7 @@ impl<'a> Order<'a> {
             };
             if let (Some(at), Some(&p)) = (oldest, entry.get(id)) {
                 if places[at].id == *id {
-                    blocks.insert(at, p);
+                    blocks.insert(at, (p, at));
                 } else {
                     shapes.insert((at, *id), p);
                 }
@@ -149,34 +151,118 @@ impl<'a> Order<'a> {
                 last
             })
             .collect();
-        Self {
+        let mut order = Self {
             key,
             places,
             shapes,
             blocks,
+            inner: HashMap::new(),
             anchor,
             copies: entry.get(&COPIES).copied().unwrap_or(key.len()),
-        }
+        };
+        order.inner = order.inner_orders();
+        order
     }
 
-    /// The entry of the key that names the original of `s`, if one does.
-    fn entry(&self, s: &Slot) -> Option<usize> {
-        let at = s.place?;
-        self.shapes
-            .get(&(at, s.shape))
-            .or_else(|| self.blocks.get(&at))
-            .copied()
+    /// The order within each definition that the names in its oldest place give it.
+    fn inner_orders(&self) -> HashMap<ObjectId, Inner> {
+        let named = |at: usize| {
+            self.places[at].parent.is_some() && self.blocks.get(&at).is_some_and(|b| b.1 == at)
+        };
+        if self.shapes.is_empty() && !(0..self.places.len()).any(named) {
+            return HashMap::new();
+        }
+        // how many places are nested in each, itself counted, and which hold a name
+        let mut size = vec![1; self.places.len()];
+        let mut holds = vec![false; self.places.len()];
+        self.shapes.keys().for_each(|(at, _)| holds[*at] = true);
+        let mut within: Vec<Vec<usize>> = vec![vec![]; self.places.len()];
+        for at in (0..self.places.len()).rev() {
+            if let Some(p) = self.places[at].parent {
+                size[p] += size[at];
+                holds[p] |= holds[at] || named(at);
+                within[p].push(at);
+            }
+        }
+        // a definition after those it holds: its oldest place has no more places in it than any of theirs around it
+        let mut oldest: Vec<usize> = self.oldest_places().into_values().collect();
+        oldest.sort_unstable_by_key(|&at| (size[at], at));
+        let mut out: HashMap<ObjectId, Inner> = HashMap::new();
+        for top in oldest {
+            let children = || within[top].iter().rev().copied();
+            if !holds[top] && !children().any(|c| out.contains_key(&self.places[c].part)) {
+                // one further in is in the order of its child
+                continue;
+            }
+            let mut all: Vec<(usize, usize)> = (0..self.places[top].shapes.len())
+                .map(|i| (top, i))
+                .collect();
+            for c in children() {
+                let from = all.len();
+                let usual = (c..c + size[c])
+                    .flat_map(|at| (0..self.places[at].shapes.len()).map(move |i| (at, i)));
+                all.extend(usual);
+                if let Some(inner) = out.get(&self.places[c].part) {
+                    all[from..].sort_by_key(|(at, i)| inner.get(&(at - c, *i)));
+                }
+            }
+            all.sort_by_cached_key(|&(at, index)| {
+                let shape = self.places[at].shapes.get(index).copied();
+                self.region(self.entry_of(at, shape.unwrap_or(COPIES)))
+            });
+            if all.windows(2).any(|w| w[0] > w[1]) {
+                let nth = all.into_iter().enumerate();
+                let inner = nth.map(|(n, (at, i))| ((at - top, i), n)).collect();
+                out.insert(self.places[top].part, inner);
+            }
+        }
+        out
+    }
+
+    /// The oldest place of each definition: the one the names in it mean.
+    fn oldest_places(&self) -> HashMap<ObjectId, usize> {
+        let mut out: HashMap<ObjectId, usize> = HashMap::new();
+        for (at, p) in self.places.iter().enumerate() {
+            let was = out.entry(p.part).or_insert(at);
+            if *was != at && age(&self.places, at) < age(&self.places, *was) {
+                *was = at;
+            }
+        }
+        out
+    }
+
+    /// The entry of the key that names the shape `id` at a place, if one does.
+    fn entry_of(&self, at: usize, id: ObjectId) -> Option<usize> {
+        let own = self.shapes.get(&(at, id)).copied();
+        own.or_else(|| self.blocks.get(&at).map(|b| b.0))
+    }
+
+    /// Where what an entry names is cut, and what no entry names.
+    fn region(&self, entry: Option<usize>) -> (u8, usize, usize) {
+        match entry {
+            Some(p) if p < self.copies => (0, self.anchor[p], p + 1),
+            Some(p) => (2, 0, p),
+            None => (2, 1, 0),
+        }
     }
 
     fn rank(&self, s: &Slot) -> Rank {
         let Some(at) = s.place else {
-            return (0, s.index + 1, 0, 0, 0);
+            return (0, s.index + 1, 0, (0, 0, 0));
         };
-        match self.entry(s) {
-            Some(p) if p < self.copies => (0, self.anchor[p], p + 1, at, s.index),
-            Some(p) => (2, 0, p, at, s.index),
-            None => (2, 1, 0, at, s.index),
-        }
+        let (region, anchor, entry) = self.region(self.entry_of(at, s.shape));
+        // the place that is cut as a whole there: the one named, or the instance on the drawing
+        let root = self.blocks.get(&at).map_or_else(
+            || {
+                let up = std::iter::successors(Some(at), |&p| self.places[p].parent);
+                up.last().unwrap_or(at)
+            },
+            |b| b.1,
+        );
+        let nth = (self.inner.get(&self.places[root].part))
+            .and_then(|inner| inner.get(&(at - root, s.index)));
+        let within = nth.map_or((root, at, s.index), |n| (root, *n, 0));
+        (region, anchor, entry, within)
     }
 
     /// The slots in cutting order, as indices.
@@ -294,8 +380,9 @@ pub(crate) fn forget_missing(d: &mut ProjectData) {
 }
 
 /// The present cutting order with everything named: the loose shapes, what the key places among and after them, and the instances
-/// it does not name. A command that groups, nests, moves between groups or ungroups takes this first and gives it to [`record`]
-/// when it is done: shapes and instances that keep their ids then keep their place.
+/// it does not name. No command uses it: it is for tests, also those outside the crate, which compare orders or
+/// give one to [`record`].
+#[doc(hidden)]
 pub fn explicit(d: &ProjectData) -> Vec<ObjectId> {
     let loose: HashSet<ObjectId> = d.loops.iter().map(|l| l.id).collect();
     let defs = Defs::new(d);
@@ -328,87 +415,17 @@ pub fn explicit(d: &ProjectData) -> Vec<ObjectId> {
     out
 }
 
-/// Makes `order` (from [`explicit`], before the change) the cutting order, as far as it differs from the default.
+/// Makes `order` (from [`explicit`], before the change) the cutting order, as far as it differs from the default. For
+/// tests, like [`explicit`].
+#[doc(hidden)]
 pub fn record(d: &mut ProjectData, order: Vec<ObjectId>) {
     d.cut_order = order;
     tidy(d);
 }
 
-/// The place in the cutting order of an instance that is about to be broken into shapes, so they can take it. Made before the
-/// change, applied after it; none when the project has no key, and the new shapes then stay where they are, after the loose ones.
-pub(crate) struct Breaking {
-    /// Every loose shape and every shape of the instance, in cutting order, with the entry that names it.
-    order: Vec<(Broken, Option<usize>)>,
-}
-
-/// A shape in [`Breaking`]: a loose one by id, or one of the instance by its level (`Defs::levels`) and its index there.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Broken {
-    Loose(ObjectId),
-    Placed(usize, usize),
-}
-
-impl Breaking {
-    pub fn before(d: &ProjectData, top: ObjectId) -> Option<Self> {
-        if d.cut_order.is_empty() {
-            return None;
-        }
-        let defs = Defs::new(d);
-        let order = Order::new(d, &defs, &d.cut_order);
-        let slots = slots(d, &defs);
-        let first = order
-            .places
-            .iter()
-            .position(|p| p.parent.is_none() && p.id == top)?;
-        let count = 1 + order.places[first + 1..]
-            .iter()
-            .take_while(|p| p.parent.is_some())
-            .count();
-        let own = first..first + count;
-        let order = order
-            .sorted(&slots)
-            .into_iter()
-            .map(|i| &slots[i])
-            .filter(|s| s.cell.is_none())
-            .filter_map(|s| match s.place {
-                None => Some((Broken::Loose(s.shape), None)),
-                Some(at) if own.contains(&at) => {
-                    Some((Broken::Placed(at - first, s.index), order.entry(s)))
-                }
-                Some(_) => None,
-            })
-            .collect();
-        Some(Self { order })
-    }
-
-    /// Puts the shapes made (`made`: by level and index, the new loose shape, or the instance that was kept whole) in their place in
-    /// `loops`, and names them in the key where the broken ones were.
-    pub fn apply(self, d: &mut ProjectData, made: &HashMap<(usize, usize), ObjectId>) {
-        let now = |b: &Broken| match b {
-            Broken::Loose(id) => Some(*id),
-            Broken::Placed(level, index) => made.get(&(*level, *index)).copied(),
-        };
-        let mut rank: HashMap<ObjectId, usize> = HashMap::new();
-        let mut instead: HashMap<usize, Vec<ObjectId>> = HashMap::new();
-        for (k, (b, entry)) in self.order.iter().enumerate() {
-            let Some(id) = now(b) else { continue };
-            rank.entry(id).or_insert(k);
-            if let Some(p) = entry {
-                instead.entry(*p).or_default().push(id);
-            }
-        }
-        d.loops
-            .sort_by_key(|l| rank.get(&l.id).copied().unwrap_or(usize::MAX));
-        let key = std::mem::take(&mut d.cut_order);
-        for (p, id) in key.into_iter().enumerate() {
-            match instead.remove(&p) {
-                Some(ids) => d.cut_order.extend(ids),
-                None => d.cut_order.push(id),
-            }
-        }
-        tidy(d);
-    }
-}
-
+mod keep;
+mod rest;
+pub(crate) use keep::{keep, keep_edited, keep_lowered, ranks, regrouped, same_order, Origin, Was};
+pub(crate) use rest::{changed, in_order, keep_rest};
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

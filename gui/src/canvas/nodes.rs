@@ -45,6 +45,13 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
 
 pub(super) fn enter_node_edit(app: &mut App, id: ObjectId) {
     let Some(l) = app.doc.data().loops.iter().find(|l| l.id == id) else {
+        let in_groups = app.doc.data().parts.iter().flat_map(|p| &p.loops);
+        if in_groups
+            .into_iter()
+            .any(|l| l.id == id && !shapes::is_point(l))
+        {
+            app.blocked(patiocnc_core::i18n::tr(patiocnc_core::why::GROUP_POINTS));
+        }
         return;
     };
     if shapes::is_point(l) {
@@ -66,6 +73,22 @@ pub(super) fn enter_node_edit(app: &mut App, id: ObjectId) {
     app.canvas.tab_edit = None;
     app.doc.sel_mut().clear();
     app.doc.sel_mut().insert(id);
+}
+
+impl App {
+    /// A click of Edit points at `w`, beside the points and edges of shape `now`: the shape there is edited instead. One of a group
+    /// says that the group is opened for that, and changes nothing. False when no other shape is there.
+    pub(super) fn edit_points_at(&mut self, w: [f64; 2], tol: f64, now: Option<ObjectId>) -> bool {
+        match self.pick_loose(w, tol) {
+            Some(h) if Some(h) == now => return false,
+            Some(h) => enter_node_edit(self, h),
+            None if self.group_shape_at(w, tol) => {
+                self.blocked(patiocnc_core::i18n::tr(patiocnc_core::why::GROUP_POINTS));
+            }
+            None => return false,
+        }
+        true
+    }
 }
 
 /// Index of the point under the pointer, if any (8 px reach).

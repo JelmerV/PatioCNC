@@ -176,10 +176,8 @@ impl Preset {
         Some(p)
     }
     pub fn apply(&self, d: &mut ProjectData, sel: &Selection) -> Option<OperationId> {
-        let picked = crate::ids::positions(d, sel);
         if !supported(self.params.kind)
-            || picked.is_empty()
-            || crate::why::drill_selection(d, sel, self.params.kind).is_some()
+            || crate::why::apply_preset(d, sel, self.params.kind).is_some()
         {
             return None;
         }
@@ -190,8 +188,11 @@ impl Preset {
             name: self.name.clone(),
             p,
         });
-        for i in picked {
-            d.loops[i].add_operation(id);
+        let features = crate::parts::feature_ids(d, sel);
+        let loose = d.loops.iter_mut().filter(|l| sel.contains(&l.id));
+        let of_parts = d.parts.iter_mut().flat_map(|p| p.loops.iter_mut());
+        for l in loose.chain(of_parts.filter(|l| features.contains(&l.id))) {
+            l.add_operation(id);
         }
         d.act = Some(id);
         Some(id)

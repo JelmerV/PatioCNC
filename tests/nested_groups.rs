@@ -1,5 +1,5 @@
 //! Groups inside groups (G11): one placement rule for cutting, drawing, picking and breaking up; what the instances say holds for
-//! everything in them; files are written in format 4 and hostile ones are refused or repaired, never followed for ever.
+//! everything in them; hostile files are refused or repaired, never followed for ever.
 use patiocnc_core::commands::{self, scripted};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
@@ -13,7 +13,7 @@ use patiocnc_core::{
     expand, generate, load_project, load_project_with_report, parts, pick, project_for_save,
     save_project, shapes,
 };
-use serde_json::{json, Value};
+use serde_json::Value;
 
 fn id(n: u64) -> ObjectId {
     ObjectId::from_wire(n)
@@ -203,6 +203,40 @@ fn skip_and_hide_hold_for_what_is_inside() {
 }
 
 #[test]
+fn a_skipped_group_is_one_part_that_is_not_cut() {
+    use patiocnc_core::checks::{self, Kind};
+    // how many Parts the drawing's findings say are not cut, and what they say
+    let said = |d: &ProjectData| {
+        let found = checks::drawing(d);
+        let f = found.into_iter().find(|f| f.kind == Kind::AllSkipped);
+        f.map(|f| (f.count, f.msg))
+    };
+    let mut d = data();
+    assert_eq!(said(&d), None);
+    // the groups inside the skipped one go with it: it is one Part
+    d.instances.iter_mut().for_each(|i| i.skip = true);
+    let (count, msg) = said(&d).expect("a finding");
+    assert_eq!(count, 1);
+    let one = "The group Group 10 is set not to be cut, wherever it is, so nothing in it is cut.";
+    assert_eq!(msg, one);
+    // one that is also placed on its own, skipped too, is a second
+    let mut both = d.clone();
+    let mut lone = place(900, 30, [0.0, 0.0], 0.0, false);
+    lone.skip = true;
+    both.instances.push(lone);
+    assert_eq!(said(&both).expect("a finding").0, 2);
+    // cut in that other place, it is not one
+    both.instances.last_mut().expect("the lone one").skip = false;
+    assert_eq!(said(&both).expect("a finding").0, 1);
+    // skipped inside a group that is cut: only that one, not what it holds
+    let mut inner = data();
+    let outer = inner.parts.iter_mut().find(|p| p.id == id(10));
+    outer.expect("the outer group").children[0].skip = true;
+    let (count, msg) = said(&inner).expect("a finding");
+    assert_eq!((count, msg.contains("Group 20")), (1, true), "{msg}");
+}
+
+#[test]
 fn tabs_and_layer_operations_work_at_every_level() {
     let mut d = data();
     d.ops[0].p.tabs = true;
@@ -253,7 +287,7 @@ fn native_curves_stay_curves() {
     }
     let text = save_project(&project_for_save(&f, "x")).unwrap();
     let mut back = load_project(&text).unwrap();
-    assert_eq!((back.v, &back.data.parts), (4, &f.data.parts));
+    assert_eq!(&back.data.parts, &f.data.parts);
     let new = parts::break_into_shapes(&mut back.data, id(2));
     let native = |i: &ObjectId| back.data.loops.iter().any(|l| l.id == *i && l.is_native());
     assert_eq!(new.iter().filter(|i| native(i)).count(), 2);
@@ -269,24 +303,8 @@ fn a_shape_directly_in_an_instance_keeps_its_expanded_id() {
 }
 
 #[test]
-fn only_nested_groups_are_written_in_format_4() {
+fn nested_groups_are_saved_and_plain_projects_have_no_new_key() {
     let mut f = project();
-    f.v = 2;
-    let value =
-        |f: &ProjectFile| -> Value { serde_json::from_str(&save_project(f).unwrap()).unwrap() };
-    assert_eq!(value(&f)["v"], json!(4), "also without `project_for_save`");
-    assert_eq!(project_for_save(&f, "x").v, 4);
-    for version in [0, 1, 2, 3, 6] {
-        let mut v = value(&f);
-        v["v"] = json!(version);
-        let e = load_project(&v.to_string()).unwrap_err();
-        let want = if version < 4 {
-            "groups inside groups"
-        } else {
-            "newer version"
-        };
-        assert!(e.contains(want), "{version}: {e}");
-    }
     let text = save_project(&project_for_save(&f, "x")).unwrap();
     let back = load_project(&text).unwrap();
     assert_eq!(back.data.parts, f.data.parts);
@@ -295,20 +313,15 @@ fn only_nested_groups_are_written_in_format_4() {
         expand::cutting(&back.data).loops,
         expand::cutting(&f.data).loops
     );
-    // without the nested groups the project is a version 2 file again, and has no new key
-    f.v = 4;
     f.data.parts.truncate(1);
     f.data.parts[0].children.clear();
-    let plain = value(&project_for_save(&f, "x"));
-    assert_eq!(plain["v"], json!(2));
+    let plain: Value = serde_json::from_str(&save_project(&f).unwrap()).unwrap();
     assert!(plain["data"].get("cut_order").is_none());
     assert!(plain["data"]["parts"][0].get("children").is_none());
-    assert_eq!(value(&f)["v"], json!(2));
 }
 
 fn load(d: ProjectData) -> Result<(ProjectFile, Vec<Note>), String> {
     let mut f = project();
-    f.v = 4;
     f.data = d;
     load_project_with_report(&serde_json::to_string(&f).unwrap())
 }
@@ -355,6 +368,34 @@ fn hostile_files_are_repaired_with_a_note_or_refused() {
     assert!(notes.is_empty());
     assert_eq!(again.data.parts, f.data.parts);
     assert_eq!(again.data.instances, f.data.instances);
+    // the one placement on the drawing leads nowhere: the whole tree under it is still there, and said to be
+    let mut d = data();
+    let tree = d.instances[0].part;
+    let name = (d.parts.iter().find(|p| p.id == tree).unwrap())
+        .name
+        .clone();
+    for i in d.instances.iter_mut().filter(|i| i.part == tree) {
+        i.part = id(77);
+    }
+    let gone = d.instances.iter().filter(|i| i.part == id(77)).count();
+    let (f, notes) = load(d).unwrap();
+    assert_eq!(
+        notes,
+        [
+            Note::BrokenGroups(gone),
+            Note::LostGroups(vec![name.clone()])
+        ]
+    );
+    assert_eq!(f.data.parts, data().parts);
+    // without groups in groups too, and when nothing places the group at all
+    let mut d = data();
+    d.parts.retain(|p| p.children.is_empty());
+    d.parts.truncate(1);
+    d.instances.clear();
+    let lost = d.parts[0].name.clone();
+    let (f, notes) = load(d).unwrap();
+    assert_eq!(notes, [Note::LostGroups(vec![lost])]);
+    assert_eq!((f.data.parts.len(), f.data.instances.len()), (1, 1));
     // ids shared by nested and top-level instances, zero and reserved ones
     let mut d = data();
     d.parts[0].children[0].id = id(2);
@@ -446,7 +487,8 @@ fn editing_a_group_keeps_the_groups_in_it() {
     let mut s = parts::edit_session(&d, id(2)).unwrap();
     assert_eq!(s.loops.len(), 1);
     let ghosts = parts::session_ghosts(&d, id(2), &s);
-    assert_eq!(ghosts.len(), 1 + 3, "the nested groups are shown around it");
+    assert_eq!(ghosts.len(), 1, "only the rest of the drawing is around it");
+    assert_eq!(s.instances.len(), d.parts[0].children.len());
     s.loops.clear();
     let children = d.parts[0].children.clone();
     assert!(parts::commit_session(&mut d, id(2), &s));
@@ -487,7 +529,7 @@ fn deleting_counting_and_assigning_see_the_groups_inside() {
     assert_eq!(parts::feature_instance(&d, id(31), None), Some(id(2)));
     assert_eq!(patiocnc_core::deps::instance_impact(&d, &top).len(), 3);
     let rows = patiocnc_core::objects::rows(&d);
-    let row = rows.iter().find(|r| r.part == Some(id(10))).unwrap();
+    let row = rows.iter().find(|r| r.shapes == [id(2)]).unwrap();
     assert_eq!(row.ops, [op(1)]);
     // an inlay in a group that is placed twice has no one placement, however deep
     let one: Selection = [id(31)].into_iter().collect();
@@ -559,7 +601,8 @@ fn random_nested_projects_survive_edits_saving_and_undo() {
                     patiocnc_core::cut_order::record(d, order);
                 }
                 _ => {
-                    parts::delete_instances(d, &one);
+                    let gone = commands::delete_changes(d, &one);
+                    patiocnc_core::document::edit::apply(d, gone).unwrap();
                 }
             })
             .unwrap_or_else(|e| panic!("seed {seed}, {what}: {e}"));

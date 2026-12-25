@@ -2,7 +2,8 @@
 //! `patiocnc_core::document::Document`; these stay in `gui/` because they use `crate::memo`.
 
 use super::App;
-use patiocnc_core::document::loop_locked_ref_in;
+use patiocnc_core::expand::DisplayExpanded;
+use patiocnc_core::i18n::tr_n;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{LoopData, ProjectData};
 use patiocnc_core::selection::Selection;
@@ -12,14 +13,52 @@ use std::sync::Arc;
 /// Cached summary of the current selection, keyed by `(edit_ver, sel)`.
 #[derive(Default, Clone)]
 pub struct SelInfo {
+    /// The box the handles and the commands work on: loose shapes and placed groups.
     pub bbox: Option<[f64; 4]>,
+    /// The box that is shown: round every shape drawn as selected, those in groups included. The same as `bbox` while the
+    /// selection can be moved.
+    pub shown_bbox: Option<[f64; 4]>,
+    /// The selection can be resized: the resize handles apply.
     pub handles_apply: bool,
+    /// Why the groups in the selection keep their size (`why::groups::resize`), which cannot be resized then.
+    pub keeps_size: Option<&'static str>,
+    /// The selection can be turned: the rotate handles apply, also to groups.
+    pub turns: bool,
     pub locked: bool,
+    /// Why the selection cannot be moved, turned or resized as a whole (`why::movable`).
+    pub fixed: Option<&'static str>,
     pub hidden: Vec<ObjectId>,
     pub obj_count: usize,
+    /// How many of these are placed groups.
+    pub group_count: usize,
     pub valid_sel_count: usize,
     /// When the selection is a single object, its shape ids and fallback display label.
     pub single_unit: Option<(Vec<ObjectId>, String)>,
+}
+
+impl SelInfo {
+    /// What is selected, counted: shapes, groups, or objects when there are both.
+    pub fn counted(&self) -> String {
+        let n = self.obj_count as u64;
+        if self.group_count == 0 {
+            tr_n(n, "{n} shape selected.", "{n} shapes selected.")
+        } else if self.group_count == self.obj_count {
+            tr_n(n, "{n} group selected.", "{n} groups selected.")
+        } else {
+            tr_n(n, "{n} object selected.", "{n} objects selected.")
+        }
+    }
+}
+
+impl SelInfo {
+    /// Whether the handles shown apply: the rotate handles (`rotate`) or the resize handles.
+    pub fn handles(&self, rotate: bool) -> bool {
+        if rotate {
+            self.turns
+        } else {
+            self.handles_apply
+        }
+    }
 }
 
 /// Key for `sel_memo`: compares `(edit_ver, sel)` by borrowing without allocating on cache hits.
@@ -82,6 +121,12 @@ pub type Joints = Arc<Option<patiocnc_core::tools::fit_joints::Found>>;
 pub struct DocMemos {
     pub sel_memo: crate::memo::Memo<SelKey, Arc<SelInfo>>,
     pub obj_count_memo: crate::memo::Memo<u64, usize>,
+    /// `expand::for_display`, keyed by `edit_ver`.
+    pub placed_memo: crate::memo::Memo<u64, Arc<DisplayExpanded>>,
+    /// The triangles made from it on the canvas.
+    pub placed_mesh: crate::canvas::placed::Kept,
+    /// The shapes of placed Parts to snap to, keyed by `edit_ver` and the instances left out.
+    pub snap_memo: crate::memo::Memo<SelKey, Arc<Vec<LoopData>>>,
     /// `checks::drawing`, keyed by `edit_ver`.
     pub drawing_checks_memo: crate::memo::Memo<u64, Arc<Vec<patiocnc_core::checks::Finding>>>,
     /// The loose ends of open contours, keyed by `edit_ver` and the join tolerance's bits.
@@ -121,18 +166,31 @@ const MAX_SIMPLIFY_POINTS: usize = 60_000;
 /// Flute paths that would take more points than this in all are not drawn before their toolpath.
 const MAX_FLUTE_POINTS: usize = 60_000;
 
-fn loose_ends_of(data: &ProjectData, tol: f64) -> Vec<Mark> {
-    patiocnc_core::cleanup::loose_ends(&data.loops, tol)
-        .into_iter()
+fn loose_ends_of(doc: &patiocnc_core::document::Document, tol: f64) -> Vec<Mark> {
+    // of the whole drawing, whatever is selected
+    let none = Selection::new();
+    let ctx = patiocnc_core::tools::ToolContext {
+        selection: &none,
+        ..patiocnc_core::tools::ToolContext::of(doc)
+    };
+    let ends = crate::cleanup::reach(&ctx, |c| {
+        patiocnc_core::cleanup::loose_ends(&c.data.loops, tol)
+    });
+    ends.into_iter()
         .take(MAX_LOOSE_ENDS)
         .map(|(_, _, p, joinable)| (p, joinable))
         .collect()
 }
 
 fn simplify_marks_of(doc: &patiocnc_core::document::Document, tol: f64) -> Vec<Mark> {
-    use patiocnc_core::tools::{clean, ToolContext};
-    let data = doc.data();
-    let scope = clean::simplify_scope(data, &clean::scope(&ToolContext::of(doc)));
+    let ctx = patiocnc_core::tools::ToolContext::of(doc);
+    crate::cleanup::reach(&ctx, |ctx| simplify_marks_in(ctx, tol))
+}
+
+fn simplify_marks_in(ctx: &patiocnc_core::tools::ToolContext, tol: f64) -> Vec<Mark> {
+    use patiocnc_core::tools::clean;
+    let data = ctx.data;
+    let scope = clean::simplify_scope(data, &clean::scope(ctx));
     let total: usize = scope.iter().map(|&i| data.loops[i].pts.len() / 2).sum();
     if total > MAX_SIMPLIFY_POINTS {
         return Vec::new();
@@ -158,13 +216,12 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
         return SelInfo::default();
     }
     let picked: Vec<&LoopData> = data.loops.iter().filter(|l| sel.contains(&l.id)).collect();
-    // a placed Part instance moves and turns as a whole, but is not resized (its Part is edited in the Part editor)
     let insts: Vec<&patiocnc_core::model::PartInstance> = data
         .instances
         .iter()
         .filter(|i| sel.contains(&i.id))
         .collect();
-    // the features of Parts (picked in Operations): selected, but they have no box of their own, and are not moved here
+    // the shapes in groups (picked in Operations, or by their layer): selected, but not moved here
     let features = data
         .parts
         .iter()
@@ -173,10 +230,18 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
         .count();
     let valid_sel_count = picked.len() + insts.len() + features;
     let bbox = patiocnc_core::parts::selection_bbox(data, sel);
-    let locked = picked.iter().any(|l| loop_locked_ref_in(data, l))
-        || insts.iter().any(|i| i.lock)
-        || patiocnc_core::shapes::linked::held(data, sel);
-    let handles_apply = !locked && insts.is_empty() && picked.iter().any(|l| !shapes::is_point(l));
+    let locked = patiocnc_core::document::sel_locked_in(data, sel);
+    let sized = picked.iter().any(|l| !shapes::is_point(l));
+    let fixed = patiocnc_core::why::movable(data, sel);
+    let shown_bbox = match features > 0 && fixed.is_some() {
+        true => patiocnc_core::parts::highlighted_bbox(data, sel),
+        false => bbox,
+    };
+    let keeps_size = (!insts.is_empty())
+        .then(|| patiocnc_core::why::groups::resize(data, sel))
+        .flatten();
+    let handles_apply = fixed.is_none() && keeps_size.is_none() && (sized || !insts.is_empty());
+    let turns = fixed.is_none() && (sized || !insts.is_empty());
     let hidden: Vec<ObjectId> = picked
         .iter()
         .filter(|l| data.shape_hidden(l))
@@ -207,10 +272,15 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
     };
     SelInfo {
         bbox,
+        shown_bbox,
         handles_apply,
+        keeps_size,
+        turns,
         locked,
+        fixed,
         hidden,
         obj_count,
+        group_count: insts.len(),
         valid_sel_count,
         single_unit,
     }
@@ -242,6 +312,46 @@ impl App {
         ))
     }
 
+    /// The live array copies and the shapes of placed Parts as the canvas draws them, worked out again per edit; none without any.
+    pub fn placed_shapes(&mut self) -> Option<Arc<DisplayExpanded>> {
+        if self.doc.data().arrays.is_empty() && self.doc.data().instances.is_empty() {
+            self.forget_placed();
+            return None;
+        }
+        let (doc, memos) = (&self.doc, &mut self.memos);
+        let d = doc.data();
+        Some(Arc::clone(memos.placed_memo.get(doc.edit_ver(), || {
+            Arc::new(patiocnc_core::expand::for_display(d))
+        })))
+    }
+
+    /// Drops what is kept to draw and to snap to the placed Parts and array copies: with none left, or with the project closed.
+    pub(crate) fn forget_placed(&mut self) {
+        self.memos.placed_memo = Default::default();
+        self.memos.placed_mesh = Default::default();
+        self.memos.snap_memo = Default::default();
+        self.canvas.snap.extra = Default::default();
+    }
+
+    /// The shapes of the visible placed Parts in the drawing's coordinates, leaving out the instances in `skip` (being moved): worked
+    /// out again per edit or `skip`.
+    pub fn instance_snap_shapes(&mut self, skip: &Selection) -> Arc<Vec<LoopData>> {
+        let (doc, memos) = (&self.doc, &mut self.memos);
+        Arc::clone(memos.snap_memo.get_by(
+            &(doc.edit_ver(), skip),
+            |(v, s)| SelKey {
+                edit_ver: *v,
+                sel: (*s).clone(),
+            },
+            || {
+                let placed =
+                    patiocnc_core::parts::placed_shapes(doc.data(), |i| !skip.contains(&i.id));
+                let shown = placed.into_iter().map(|(_, l)| l).filter(|l| !l.hide);
+                Arc::new(shown.collect())
+            },
+        ))
+    }
+
     /// Cached total number of objects in the drawing, keyed by `edit_ver`.
     pub fn total_object_count(&mut self) -> usize {
         let (doc, memos) = (&self.doc, &mut self.memos);
@@ -258,7 +368,7 @@ impl App {
             memos
                 .loose_ends_memo
                 .get((doc.edit_ver(), tol.to_bits()), || {
-                    Arc::new(loose_ends_of(doc.data(), tol))
+                    Arc::new(loose_ends_of(doc, tol))
                 }),
         )
     }
@@ -302,8 +412,8 @@ impl App {
         use patiocnc_core::tools::fit_joints;
         // on a selection too large to preview the window's settings are not tried out: a fitted set shows its own, and
         // loose shapes show nothing until OK (`toolhost::plans_on_apply_only`)
-        let large = crate::toolhost::plans_on_apply_only(self, &fit_joints::DESCRIPTOR);
-        let values = if self.tools.host.is_open(fit_joints::ID) && !large {
+        let large = || crate::toolhost::plans_on_apply_only(self, &fit_joints::DESCRIPTOR);
+        let values = if self.tools.host.is_open(fit_joints::ID) && !large() {
             self.tools.host.values_of(fit_joints::ID)
         } else {
             None
@@ -325,12 +435,8 @@ impl App {
                 sheet: *on,
             },
             || {
-                Arc::new(fit_joints::found_on(
-                    doc.data(),
-                    doc.selection(),
-                    values.as_ref(),
-                    sheet,
-                ))
+                let ctx = patiocnc_core::tools::ToolContext::of(doc).with_sheet(sheet);
+                Arc::new(fit_joints::found_at(&ctx, values.as_ref()))
             },
         ))
     }
@@ -392,7 +498,7 @@ impl App {
             return Arc::clone(v);
         }
         let drawing = self.drawing_findings();
-        let stale = self.tp.stale_ops(&self.doc).unwrap_or_default();
+        let stale = self.stale_ops().unwrap_or_default();
         let st = &self.tp.state;
         let now = self.doc.data();
         // the warnings are of the toolpath on screen only once they were worked out for it; the job of every sheet keeps each
@@ -433,6 +539,36 @@ impl App {
 #[cfg(test)]
 mod tests {
     use crate::app::App;
+
+    /// The bar and the inspector count groups as groups, not as shapes.
+    #[test]
+    fn selected_groups_are_counted_as_groups() {
+        let mut a = App::new(None);
+        a.open(&format!(
+            "{}/../tests/data/parts.project.json",
+            env!("CARGO_MANIFEST_DIR")
+        ));
+        a.edit(None, |d| {
+            d.loops.push(patiocnc_core::shapes::new_rect(
+                [1.0, 1.0],
+                [5.0, 5.0],
+                0.0,
+                None,
+            ));
+            patiocnc_core::ids::normalize(d);
+        });
+        let d = a.doc.data();
+        let (first, shape) = (d.instances[0].id, d.loops[0].id);
+        let groups = d.instances.iter().map(|i| i.id).collect();
+        let mut said = |sel| {
+            a.doc.set_selection(sel);
+            a.sel_info().counted()
+        };
+        assert_eq!(said([first].into()), "1 group selected.");
+        assert_eq!(said(groups), "3 groups selected.");
+        assert_eq!(said([first, shape].into()), "2 objects selected.");
+        assert_eq!(said([shape].into()), "1 shape selected.");
+    }
 
     /// The selection/timing/stale memos are plain fields (no `RefCell`); the caching behaviour must be unchanged.
     #[test]

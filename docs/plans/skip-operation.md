@@ -48,7 +48,7 @@ Checked against `main` at `29a40fe`.
 | Tool numbers come from the rack, the tool, or the order of first use in the program | `toolnum::resolve`, end of `pipeline::finish_program` |
 | A save keeps every tool an operation names, whether it cuts or not | `persistence::project_for_save` |
 | A preset leaves out what belongs to one operation (manual tabs, piece, pause, layers) and keeps the operation's own when it is applied again | `op_presets.rs` |
-| The loader ignores keys it does not know and refuses a file whose `v` is above `CURRENT_VERSION` (3 on `main`). Format 4 is nested groups ([G11](groups-and-layers.md#approved-decisions), on the sprint branch), format 5 is claimed by the curves plan in #300 | `persistence/mod.rs`, `model::native::format_version` |
+| The loader ignores keys it does not know and refuses a file whose `v` is not `CURRENT_VERSION` (5, [G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)) | `persistence/mod.rs` |
 | The time of an operation is the sum of its moves, so an operation without moves shows 0:00 | `Output::timing`, `gui/src/exportui.rs` `review` |
 
 ## Design
@@ -99,14 +99,9 @@ skipped operation is saved byte for byte as before.
 - **Tools.** A tool only a skipped operation uses stays in the saved file and counts as used in the tool list.
 
 **Older versions.** A build without this plan ignores the key: it would cut the operation and drop the key at the next save.
-That is a program with more cutting than the project says, so such builds must refuse the file (SD2): a file with
-at least one skipped operation is written in a newer format, by every writer of a project file. A file without one keeps
-the lowest version that holds it, as [M14](model.md#maintainer-decisions) and G11 say. A file that has `skip` set but states an
-older format was not written by PatioCNC and is refused on load, like nested groups below format 4.
-
-The number is the next free one when SK1 merges: 6 as the plans stand (4 is G11, 5 is the curves plan). Formats are one rising
-number, so a build that reads the skip format reads every earlier one, and SK1 merges after the increments that own the lower
-numbers or takes the lower number itself; the plan that merges second corrects its number.
+That is a program with more cutting than the project says, so such builds must refuse the file (SD2). SK1 raises the one project
+format number ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)) and saves the samples and
+fixtures again; the plan that merges second takes the next number.
 
 ### What the outputs say
 
@@ -211,11 +206,11 @@ No app control sets the switch before SK3. SK1 alone is safe: the flag never exi
 
 ```text
 Base:        <origin/main SHA, with #277 merged>
-Scope:       OpParams.skip and its wire key; the skip format in format_version and CURRENT_VERSION, with the refusal of a skip below it; the command that sets it for a list of operations (one undo step); presets, duplicate, new operation and kind change as the plan says; one core function for "does this operation write anything", used by the generator, summary::runs (the only change to summary.rs), split::groups and pieces::split; the M14 row of the model plan; the refusal when nothing is left to cut. No change to what is shown or checked, no app control.
+Scope:       OpParams.skip and its wire key; CURRENT_VERSION raised, with the samples and fixtures saved again; the command that sets it for a list of operations (one undo step); presets, duplicate, new operation and kind change as the plan says; one core function for "does this operation write anything", used by the generator, summary::runs (the only change to summary.rs), split::groups and pieces::split; the M14 row of the model plan; the refusal when nothing is left to cut. No change to what is shown or checked, no app control.
 Owns:        src/model.rs, src/model/native.rs, src/persistence/mod.rs, src/shapes/ops.rs, src/op_presets.rs, src/commands/project.rs, src/toolpath/pipeline.rs, src/toolpath/input.rs, src/toolpath/accuracy.rs, src/split.rs, src/pieces.rs, src/summary.rs, docs/legacy.md, docs/plans/model.md, tests/arch_persistence/, tests/skip_operation.rs, tests/main.rs
 Depends on:  #277 merged
 Plan:        docs/plans/skip-operation.md#sk1-the-switch-and-the-program
-Acceptance:  for every golden project with two or more operations and every operation k, the events with k skipped equal the events with k deleted after renumbering (contract 3), for one file, per tool and per operation, and for the plug pieces; a relief and a photo are covered; skip then cut again gives the first program and the first saved file byte for byte; cold, warm and PATIOCNC_NO_CACHE=1 agree; a skipped operation with a missing tool does not stop the program; all skipped is refused with its own text; a file with a skip is written in the new format and refused by a loader held to the old number; a skip in a file of an older format is refused; a file without a skip is saved byte for byte as before; undo and redo restore the switch; a preset and a new operation never carry it; golden drift: none
+Acceptance:  for every golden project with two or more operations and every operation k, the events with k skipped equal the events with k deleted after renumbering (contract 3), for one file, per tool and per operation, and for the plug pieces; a relief and a photo are covered; skip then cut again gives the first program and the first saved file byte for byte; cold, warm and PATIOCNC_NO_CACHE=1 agree; a skipped operation with a missing tool does not stop the program; all skipped is refused with its own text; a file is refused by a loader held to the old number; a file without a skip is saved as before but for the number; undo and redo restore the switch; a preset and a new operation never carry it; golden drift: none
 Verify:      shared contract
 Evidence:
 ```

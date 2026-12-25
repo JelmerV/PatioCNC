@@ -54,7 +54,7 @@ def exercise(root):
     print("Organizer: resize, clearance, revision and no-overwrite checks passed")
 
     gallery = Path(__file__).resolve().parents[2] / "website/gallery"
-    for name, op_id, step in [("oval-sign", 4, 1.5), ("finger-joint-box", 1, 0.5)]:
+    for name, op_id, step in [("house-sign", 5, 1.5), ("finger-joint-box", 1, 0.75)]:
         path = gallery / f"{name}.project.json"
         digest = sha256(path.read_bytes()).hexdigest()
         before = preview(path, root / f"{name}-initial")[0]

@@ -289,22 +289,6 @@ fn alt_clicks_step_through_a_text_as_one_thing_under_a_shaking_pointer() {
 }
 
 #[test]
-fn alt_clicks_step_through_a_group_as_one_thing_under_a_shaking_pointer() {
-    let mut r = Rig::new();
-    let a = r.rect([60.0, 60.0], [100.0, 90.0]);
-    let b = r.rect([61.0, 60.0], [100.0, 90.0]);
-    let loose = Selection::from([r.rect([62.0, 60.0], [100.0, 90.0])]);
-    let group = Selection::from([a, b]);
-    (r.app)
-        .edit(None, |d| patiocnc_core::selection::group(d, &group))
-        .expect("a group");
-    assert_eq!(
-        jittered_alt_clicks(&mut r, [60.5, 75.0]),
-        [group.clone(), loose.clone(), group, loose]
-    );
-}
-
-#[test]
 fn alt_clicks_step_through_a_linked_feature_as_one_thing_under_a_shaking_pointer() {
     use shapes::linked::{put, Feature};
     let mut r = Rig::new();
@@ -346,4 +330,97 @@ fn alt_clicks_step_through_a_part_and_its_features_under_a_shaking_pointer() {
         jittered_alt_clicks(&mut r, [60.5, 75.0]),
         [a.clone(), b, loose, a]
     );
+}
+
+/// A group made with *Group* is one thing in Operations too, for the menu as for a click (G18): its shape was taken alone, and Duplicate
+/// then put a second outline on the first, in the group.
+#[test]
+fn a_right_click_in_operations_takes_the_group_as_a_click_does() {
+    let mut r = Rig::new();
+    let a = r.rect([60.0, 60.0], [100.0, 90.0]);
+    let b = r.rect([120.0, 60.0], [150.0, 90.0]);
+    r.app.doc.set_selection(Selection::from([a, b]));
+    r.app.group_selection();
+    let group = r.app.doc.selection().clone();
+    assert_eq!(r.app.doc.data().instances.len(), 1);
+    r.app.canvas.mode = Mode::Select;
+    r.app.ui.step = Step::Operations;
+    for selected in [Selection::new(), group.clone()] {
+        r.app.doc.set_selection(selected);
+        r.right_click(at(60.0, 75.0));
+        assert_eq!(r.app.doc.selection(), &group);
+        r.app.canvas.ctx_menu = None;
+    }
+}
+
+/// Esc in a search box or a name ends the typing there, and leaves the selection and the open group alone.
+#[test]
+fn esc_in_a_text_field_leaves_the_drawing_alone() {
+    let (mut r, outer, _, _) = nested();
+    r.app.doc.set_selection(Selection::from([outer]));
+    let field = egui::Id::unique("a text field");
+    let frame = |r: &mut Rig, events: Vec<Event>, text: &mut String| {
+        r.t += 0.1;
+        let input = egui::RawInput {
+            time: Some(r.t),
+            events,
+            ..Default::default()
+        };
+        let _ = crate::headless::run_ui(&r.ctx, input, |ui| {
+            handle_keys(ui.ctx(), &mut r.app);
+            ui.add(egui::TextEdit::singleline(text).id(field));
+        });
+    };
+    let esc = || Event::Key {
+        key: Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    let mut text = String::from("bracket");
+    frame(&mut r, vec![], &mut text);
+    r.ctx.memory_mut(|m| m.request_focus(field));
+    frame(&mut r, vec![], &mut text);
+    frame(&mut r, vec![], &mut text);
+    frame(&mut r, vec![esc()], &mut text);
+    assert!(!r.ctx.text_edit_focused(), "the typing ended");
+    assert_eq!(r.app.doc.selection(), &Selection::from([outer]));
+    frame(&mut r, vec![], &mut text);
+    frame(&mut r, vec![esc()], &mut text);
+    assert!(
+        r.app.doc.selection().is_empty(),
+        "the next one is for the drawing"
+    );
+}
+
+/// A right-click on the drawing counts as Esc for the drawing, also when it takes the keyboard from a field: it did nothing then.
+#[test]
+fn a_right_click_beside_the_shapes_after_typing_deselects() {
+    let (mut r, outer, _, _) = nested();
+    r.app.doc.set_selection(Selection::from([outer]));
+    let frame = |r: &mut Rig, typing: bool| {
+        r.t += 0.1;
+        let input = egui::RawInput {
+            time: Some(r.t),
+            ..Default::default()
+        };
+        let mut text = String::new();
+        let _ = crate::headless::run_ui(&r.ctx, input, |ui| {
+            handle_keys(ui.ctx(), &mut r.app);
+            let field = ui.add(egui::TextEdit::singleline(&mut text).id(egui::Id::unique("name")));
+            if typing {
+                field.request_focus();
+            } else {
+                field.surrender_focus();
+            }
+        });
+    };
+    frame(&mut r, true);
+    frame(&mut r, true);
+    frame(&mut r, false);
+    // what the drawing asks for on such a click
+    r.app.ui.esc_request = true;
+    frame(&mut r, false);
+    assert!(r.app.doc.selection().is_empty());
 }

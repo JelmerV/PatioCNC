@@ -227,13 +227,22 @@ fn the_stack_has_parts_and_goes_from_edges_to_what_is_around() {
 }
 
 #[test]
-fn the_stack_skips_hidden_shapes_and_has_a_group_once() {
+fn the_stack_skips_hidden_shapes_and_has_a_text_once() {
     let mut d = blank_project().data;
     d.loops = (0..4)
         .map(|_| new_circle([20.0, 20.0], 10.0, None))
         .collect();
-    d.loops[0].ug = Some(1);
-    d.loops[1].ug = Some(1);
+    let spec = r#"{"content":"ab","font":"Hack","size":10.0,"spacing":0.0,"align":"Left"}"#;
+    d.groups = vec![crate::model::ShapeGroup {
+        id: 1,
+        name: "Text: ab".into(),
+        locked: false,
+        linked: None,
+        generated: None,
+        text: Some(serde_json::from_str(spec).unwrap()),
+    }];
+    d.loops[0].grp = Some(1);
+    d.loops[1].grp = Some(1);
     ids::normalize(&mut d);
     let (one, two, three) = (d.loops[1].id, d.loops[2].id, d.loops[3].id);
     let at = |d: &ProjectData, p| -> Vec<ObjectId> {
@@ -269,5 +278,20 @@ fn stepping_goes_on_when_something_comes_into_or_out_of_reach() {
     assert_eq!((again, c.count()), (ids[0], (1, 2)));
     // another place starts anew, and nothing there is nothing
     assert_eq!(step(12.0, Some(c.clone())).0, ids[2]);
+    let there = next_in_stack(&d, [10.0, 45.0], 1.0, false, Some(c.clone()));
+    assert_eq!(there.unwrap().0.shape, ids[0], "not the next one");
     assert!(next_in_stack(&d, [50.0, 25.0], 1.0, false, Some(c)).is_none());
+}
+
+/// Two lines on each other: a step farther along them than the reach is a step at another place, though the same lines are there.
+#[test]
+fn stepping_starts_anew_at_another_place() {
+    let line = |x: f64| new_poly(&[[x, 0.0], [x, 50.0]], false, None).unwrap();
+    let (d, ids) = project(vec![line(10.0), line(10.4)]);
+    let (hit, c) = next_in_stack(&d, [10.0, 25.0], 1.0, false, None).unwrap();
+    assert_eq!(hit.shape, ids[0]);
+    let step = |y: f64| next_in_stack(&d, [10.0, y], 1.0, false, Some(c.clone())).unwrap();
+    assert_eq!(step(25.9).0.shape, ids[1]);
+    let (hit, c) = step(26.1);
+    assert_eq!((hit.shape, c.count()), (ids[0], (1, 2)));
 }

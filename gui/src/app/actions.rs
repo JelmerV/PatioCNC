@@ -6,11 +6,14 @@ use super::{Action as Request, App, Mode, Scope, Step, ToolWin};
 use crate::frame::Side;
 use eframe::egui::{self, Key, Modifiers, Ui};
 use patiocnc_core::curve::SegType;
-use patiocnc_core::drawing_export::{self, Format};
+use patiocnc_core::drawing_export::Format;
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::tools::{Chord, ToolDescriptor};
 use patiocnc_core::usage::Surface;
 use patiocnc_core::workflow::{self, StepOf};
+
+mod reasons;
+use reasons::*;
 
 /// One action. The order of the variants is the order of [`ACTIONS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -45,15 +48,14 @@ pub enum ActionId {
     History,
     SelectAll,
     Duplicate,
+    DuplicateLinked,
     PasteArtwork,
     Delete,
     Rename,
     Group,
     Ungroup,
-    MakePart,
-    EditPart,
-    MakeUnique,
-    BreakShapes,
+    Unlink,
+    EditGroup,
     SkipCut,
     // Draw
     ToolSelect,
@@ -77,6 +79,7 @@ pub enum ActionId {
     RotateAny,
     Align,
     Array,
+    FitToStock,
     Nest,
     Offset,
     TileFill,
@@ -86,6 +89,7 @@ pub enum ActionId {
     EditFeature,
     Corners,
     Combine,
+    Join,
     Fingers,
     FitJoints,
     Clean,
@@ -287,81 +291,6 @@ pub(crate) fn chord(c: Chord) -> Option<Shortcut> {
     })
 }
 
-fn ok(_: &App) -> Option<String> {
-    None
-}
-fn some(r: Option<&'static str>) -> Option<String> {
-    r.map(|k| tr(k).to_string())
-}
-fn sel_why(a: &App) -> Option<String> {
-    // a placed Part instance counts as something selected too
-    let d = a.doc.data();
-    if d.instances
-        .iter()
-        .any(|i| a.doc.selection().contains(&i.id))
-    {
-        return None;
-    }
-    some(patiocnc_core::why::selection(d, a.doc.selection()))
-}
-fn inst_why(a: &App) -> Option<String> {
-    some(patiocnc_core::why::instances(
-        a.doc.data(),
-        a.doc.selection(),
-    ))
-}
-fn free_why(a: &App) -> Option<String> {
-    if a.doc.selection().is_empty() {
-        return Some(tr("Select a shape first").into());
-    }
-    some(patiocnc_core::why::linked(a.doc.data(), a.doc.selection())).or_else(|| {
-        a.sel_locked()
-            .then(|| tr(patiocnc_core::why::LOCKED).into())
-    })
-}
-fn editable_why(a: &App) -> Option<String> {
-    some(patiocnc_core::why::editable(
-        a.doc.data(),
-        a.doc.selection(),
-    ))
-}
-fn export_why(a: &App) -> Option<String> {
-    let can = a.tp.state.output.is_some() || (!a.doc.data().ops.is_empty() && a.gen_stale());
-    some(patiocnc_core::why::toolpath(
-        can,
-        false,
-        a.tp.state.gen_error.as_deref(),
-    ))
-    .or_else(|| {
-        some(crate::reliefgen::out_of_date(
-            &a.ctx,
-            a.doc.edit_ver(),
-            a.doc.data(),
-        ))
-    })
-}
-fn drawing_export_why(a: &App) -> Option<String> {
-    (!drawing_export::can_export(a.doc.data(), None))
-        .then(|| tr("There are no visible contours to export").into())
-}
-fn selection_export_why(a: &App) -> Option<String> {
-    (!drawing_export::can_export(a.doc.data(), Some(a.doc.selection())))
-        .then(|| tr("Select a shape first").into())
-}
-fn sheet_why(a: &App) -> Option<String> {
-    if a.setup_sheet_pending() {
-        return Some(tr("Preparing setup sheet…").into());
-    }
-    // The click can start generation before the idle delay in Design.
-    if a.gen_deferred() && !a.doc.data().ops.is_empty() {
-        return None;
-    }
-    some(patiocnc_core::why::toolpath(
-        a.tp.state.output.is_some(),
-        a.gen_stale(),
-        a.tp.state.gen_error.as_deref(),
-    ))
-}
 impl App {
     /// Adds an operation of `kind` for the selection and shows it (the palette's Add pocket / Add profile).
     fn add_operation_for_selection(&mut self, kind: patiocnc_core::opkind::OpKind) {
@@ -476,11 +405,11 @@ pub static ACTIONS: &[Action] = &[
     act!(Redo, n_("Redo"), Edit, Any, keys: [cmd_shift(Key::Z), cmd(Key::Y)], palette: Some("edit again"), why: |a| some(patiocnc_core::why::redo(a.doc.history().can_redo(Scope::All))), run: |a, _| a.do_redo()),
     act!(History, n_("History…"), Edit, Any, keys: [cmd(Key::H)], palette: Some("undo redo steps changes"), why: ok, run: |a, _| a.ui.win.history = !a.ui.win.history),
     act!(SelectAll, n_("Select all"), Edit, Any, keys: [cmd(Key::A)], palette: Some("everything"), why: ok, run: |a, _| {
-        let d = a.doc.data();
-        let all = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).chain(d.instances.iter().filter(|i| !i.hide).map(|i| i.id)).collect();
+        let all = patiocnc_core::selection::all_shown(a.doc.data());
         a.doc.set_selection(all);
     }),
-    act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: sel_why, run: |a, _| a.duplicate_selection()),
+    act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: |a| some(patiocnc_core::why::groups::duplicate_independent(a.doc.data(), a.doc.selection())), run: |a, _| a.duplicate_selection()),
+    act!(DuplicateLinked, n_("Duplicate as linked copy"), Edit, Any, keys: [cmd_shift(Key::D)], palette: Some("part block symbol instance reuse"), why: |a| some(patiocnc_core::why::groups::duplicate_linked(a.doc.data(), a.doc.selection())), run: |a, _| a.duplicate_linked(), tip: n_("The same group once more: a change inside one copy changes them all")),
     act!(PasteArtwork, n_("Paste SVG or picture"), Edit, Design, keys: [cmd(Key::V)], palette: Some("clipboard svg image bitmap"), why: |a| a.tools.pic.is_open().then(|| tr("Choose how to import the current picture first.").into()), run: |a, _| a.paste_artwork()),
     act!(Delete, n_("Delete"), Edit, Any, keys: [plain(Key::Delete), plain(Key::Backspace)], palette: Some("remove erase"), why: sel_why, run: |a, _| a.request_delete()),
     act!(Rename, n_("Rename…"), Edit, Any, keys: [plain(Key::F2)], palette: Some("name object"), why: |a| (patiocnc_core::selection::unit_count(a.doc.data(), a.doc.selection()) != 1).then(|| tr("Select one object").into()), run: |a, ctx| {
@@ -488,13 +417,11 @@ pub static ACTIONS: &[Action] = &[
         if a.ui.step == Step::Export { a.ui.step = Step::Design; }
         if let Some(&id) = a.doc.selection().iter().next() { a.ui.reveal_panel(Side::Left); crate::panels::show_objects(ctx, a.ui.step); crate::objlist::start_rename(ctx, id); }
     }),
-    act!(Group, n_("Group"), Edit, Any, keys: [cmd(Key::G)], palette: Some("join together"), why: |a| some(patiocnc_core::why::group(a.doc.data(), a.doc.selection())), run: |a, _| a.group_selection()),
-    act!(Ungroup, n_("Ungroup"), Edit, Any, keys: [cmd_shift(Key::G)], palette: Some("split apart"), why: |a| if a.sel_in_group() { None } else { some(patiocnc_core::why::ungroup(a.doc.data(), a.doc.selection())).or_else(|| Some(tr("Select a group").into())) }, run: |a, _| a.ungroup_selection()),
-    act!(MakePart, n_("Make Part"), Edit, Design, keys: [cmd_shift(Key::P)], palette: Some("part component block symbol reuse linked instance"), why: |a| some(patiocnc_core::why::make_part(a.doc.data(), a.doc.selection())), run: |a, _| a.make_part_from_selection(), tip: n_("The selected shapes become a part: copies of it (instances) all change when the part is edited")),
-    act!(EditPart, n_("Edit part"), Edit, Design, keys: [], palette: Some("part open inside instance change"), why: |a| some(patiocnc_core::why::edit_part(a.doc.data(), a.doc.selection())), run: |a, _| { if let Some(i) = a.selected_instance() { a.enter_part_edit(i) } }, tip: n_("Change the part in place: every instance follows (double-click an instance does the same)")),
-    act!(MakeUnique, n_("Make unique"), Edit, Design, keys: [], palette: Some("part detach copy own"), why: inst_why, run: |a, _| a.make_unique_selection(), tip: n_("The selected instances get a copy of their part of their own, so editing it leaves the others alone")),
-    act!(BreakShapes, n_("Break into shapes"), Edit, Design, keys: [], palette: Some("part explode unlink instance"), why: |a| some(patiocnc_core::why::break_shapes(a.doc.data(), a.doc.selection())), run: |a, _| a.break_selection(), tip: n_("The selected instances become ordinary shapes, no longer linked to their part. Linked features and texts go on following their sources; you are told when one cannot")),
-    act!(SkipCut, n_("Don't cut this instance"), Edit, Any, keys: [], palette: Some("part skip omit exclude instance"), why: inst_why, run: |a, _| a.toggle_skip_selection(), tip: n_("The instance stays in the drawing but no operation cuts it"), checked: |a| a.selection_skipped()),
+    act!(Group, n_("Group"), Edit, Any, keys: [cmd(Key::G)], palette: Some("join together"), why: |a| some(patiocnc_core::why::groups::group(a.doc.data(), a.doc.selection())), run: |a, _| a.group_selection()),
+    act!(Ungroup, n_("Ungroup"), Edit, Any, keys: [cmd_shift(Key::G)], palette: Some("split apart"), why: |a| some(patiocnc_core::why::groups::ungroup(a.doc.data(), a.doc.selection())), run: |a, _| a.ungroup_selection()),
+    act!(Unlink, n_("Unlink"), Edit, Any, keys: [cmd_shift(Key::U)], palette: Some("part detach own make unique"), why: |a| some(patiocnc_core::why::groups::unlink(a.doc.data(), a.doc.selection())), run: |a, _| a.unlink_selection(), tip: n_("The selected copy becomes a group of its own: the other copies stay as they are")),
+    act!(EditGroup, n_("Edit group"), Edit, Design, keys: [], palette: Some("part open inside change"), why: App::edit_group_why, run: |a, _| a.edit_group(), tip: n_("Opens the group to change what is in it (double-click a group does the same). Linked copies change with it")),
+    act!(SkipCut, n_("Don't cut this group"), Edit, Any, keys: [], palette: Some("part skip omit exclude"), why: inst_why, run: |a, _| a.toggle_skip_selection(), tip: n_("The group stays in the drawing but no operation cuts it"), checked: |a| a.selection_skipped()),
     // Draw
     act!(ToolSelect, n_("Select / move"), Draw, Design, keys: [plain(Key::V)], palette: Some("tool selection pointer"), why: ok, run: |a, _| a.choose_tool(Mode::Select)),
     act!(ToolNode, n_("Edit points"), Draw, Design, keys: [plain(Key::N)], palette: Some("tool node vertex"), why: ok, run: |a, _| a.choose_tool(Mode::Node)),
@@ -515,22 +442,24 @@ pub static ACTIONS: &[Action] = &[
     // Modify
     act!(MirrorX, n_("Mirror horizontally"), Modify, Any, keys: [], palette: Some("flip horizontal x"), why: free_why, run: |a, _| a.mirror_selection(true), short: n_("Left to right")),
     act!(MirrorY, n_("Mirror vertically"), Modify, Any, keys: [], palette: Some("flip vertical y"), why: free_why, run: |a, _| a.mirror_selection(false), short: n_("Top to bottom")),
-    act!(MirrorCopyX, n_("Mirror-copy horizontally"), Modify, Any, keys: [], palette: Some("flip copy duplicate horizontal x symmetric"), why: editable_why, run: |a, _| a.mirror_copy_selection(true), short: n_("Copy left to right"), tip: n_("A mirrored copy beside the selection, at the Array tool's spacing")),
-    act!(MirrorCopyY, n_("Mirror-copy vertically"), Modify, Any, keys: [], palette: Some("flip copy duplicate vertical y symmetric"), why: editable_why, run: |a, _| a.mirror_copy_selection(false), short: n_("Copy top to bottom"), tip: n_("A mirrored copy above the selection, at the Array tool's spacing")),
+    act!(MirrorCopyX, n_("Mirror-copy horizontally"), Modify, Any, keys: [], palette: Some("flip copy duplicate horizontal x symmetric"), why: mirror_copy_why, run: |a, _| a.mirror_copy_selection(true), short: n_("Copy left to right"), tip: n_("A mirrored copy beside the selection, at the Array tool's spacing")),
+    act!(MirrorCopyY, n_("Mirror-copy vertically"), Modify, Any, keys: [], palette: Some("flip copy duplicate vertical y symmetric"), why: mirror_copy_why, run: |a, _| a.mirror_copy_selection(false), short: n_("Copy top to bottom"), tip: n_("A mirrored copy above the selection, at the Array tool's spacing")),
     act!(RotateCcw, n_("Rotate 90° counter-clockwise"), Modify, Any, keys: [], palette: Some("turn left"), why: free_why, run: |a, _| a.rotate_selection_by(90.0), short: n_("90° counter-clockwise")),
     act!(RotateCw, n_("Rotate 90° clockwise"), Modify, Any, keys: [], palette: Some("turn right"), why: free_why, run: |a, _| a.rotate_selection_by(-90.0), short: n_("90° clockwise")),
     act!(RotateAny, n_("Rotate by any angle…"), Modify, Any, keys: [], palette: Some("turn angle"), why: free_why, run: |a, _| a.start_rotate(), short: n_("Any angle…")),
     tool_act!(Align, patiocnc_core::tools::align::DESCRIPTOR, Modify),
-    act!(Array, n_("Array and copy…"), Modify, Any, keys: [], palette: Some("grid copies repeat"), why: |a| a.doc.selection().is_empty().then(|| tr("Select a shape first").into()), run: |a, _| a.open_tool_window(ToolWin::Array)),
+    act!(Array, n_("Array and copy…"), Modify, Any, keys: [], palette: Some("grid copies repeat"), why: copy_why, run: |a, _| a.open_tool_window(ToolWin::Array)),
+    act!(FitToStock, n_("Fit to stock"), Modify, Design, keys: [], palette: Some("center centre scale shrink size"), why: |a| some(patiocnc_core::why::groups::fit_to_stock(a.doc.data(), a.doc.selection())), run: |a, _| a.fit_selection_to_stock(), tip: n_("Puts the selection in the middle of the stock, and makes it smaller when it is larger than the stock")),
     tool_act!(Nest, patiocnc_core::tools::nest::DESCRIPTOR, Modify),
     tool_act!(Offset, patiocnc_core::tools::offset::DESCRIPTOR, Modify),
     act!(TileFill, n_("Tile Fill…"), Modify, Design, keys: [], palette: Some("repeat pattern tile boundary"), why: ok, run: |a, _| a.open_tool_window(ToolWin::TileFill)),
-    act!(LinkedOffset, n_("Linked Offset…"), Modify, Design, keys: [], palette: Some("parametric inset border"), why: |a| a.linked_outline_source().is_none().then(|| tr("Select one closed outline.").into()), run: |a, _| a.open_linked_outline(false)),
-    act!(LinkedFillet, n_("Linked Fillet…"), Modify, Design, keys: [], palette: Some("parametric round corner"), why: |a| a.linked_outline_source().is_none().then(|| tr("Select one closed outline.").into()), run: |a, _| a.open_linked_outline(true)),
+    act!(LinkedOffset, n_("Linked Offset…"), Modify, Design, keys: [], palette: Some("parametric inset border"), why: |a| a.linked_outline_source().err().map(|w| tr(w).into()), run: |a, _| a.open_linked_outline(false)),
+    act!(LinkedFillet, n_("Linked Fillet…"), Modify, Design, keys: [], palette: Some("parametric round corner"), why: |a| a.linked_outline_source().err().map(|w| tr(w).into()), run: |a, _| a.open_linked_outline(true)),
     act!(LinkedInlay, n_("Linked Inlay"), Modify, Design, keys: [], palette: Some("mirror pocket plug separate blank"), why: |a| a.doc.selection().is_empty().then(|| tr("Select closed outlines for the linked pocket.").into()), run: |a, _| a.add_linked_inlay()),
     act!(EditFeature, n_("Edit Feature…"), Modify, Design, keys: [], palette: Some("linked tile settings"), why: |a| patiocnc_core::shapes::linked::selected(a.doc.data(), a.doc.selection()).is_none().then(|| tr("Select one linked feature.").into()), run: |a, _| a.edit_linked_feature()),
     tool_act!(Corners, patiocnc_core::tools::corners::DESCRIPTOR, Modify),
     tool_act!(Combine, patiocnc_core::tools::combine::DESCRIPTOR, Modify),
+    act!(Join, n_("Join paths"), Modify, Design, keys: [], palette: Some("connect merge weld lines curves ends"), why: |a| some(patiocnc_core::why::join_in(&patiocnc_core::tools::ToolContext::of(&a.doc), patiocnc_core::commands::join::TOLERANCE)), run: |a, _| a.join_selected_paths(), tip: n_("Open paths whose ends meet become one path, cut in one go; curves stay curves")),
     tool_act!(Fingers, patiocnc_core::tools::fingers::DESCRIPTOR, Modify),
     tool_act!(
         FitJoints,
@@ -543,9 +472,9 @@ pub static ACTIONS: &[Action] = &[
     act!(CurveCubics, n_("Segments to curves"), Modify, Design, keys: [], palette: Some("curve node segment bezier cubic handles"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Cubic), tip: n_("The segments at the selected nodes of the curve become curves with handles. An arc becomes curves within a quarter of the job accuracy of it."), tip_with: |a| a.curve_cubics_tip()),
     act!(CurveCorner, n_("Make corner"), Modify, Design, keys: [], palette: Some("curve node corner cusp break handle"), why: |a| a.curve_corner_why(), run: |a, _| a.make_curve_corner(), tip: n_("The next drag of a handle of the selected smooth nodes moves that handle alone")),
     act!(CurveSmooth, n_("Make smooth"), Modify, Design, keys: [], palette: Some("curve node smooth tangent align handle"), why: |a| a.curve_smooth_why(), run: |a, _| a.make_curve_smooth(), tip: n_("The handles of the selected nodes line up through the node, each keeping its length")),
-    act!(CurveReverse, n_("Reverse curve"), Modify, Design, keys: [], palette: Some("curve direction flip"), why: |a| some(patiocnc_core::why::curves(a.doc.data(), a.doc.selection())), run: |a, _| a.reverse_selected_curves()),
+    act!(CurveReverse, n_("Reverse curve"), Modify, Design, keys: [], palette: Some("curve direction flip"), why: |a| some(patiocnc_core::why::curves_in(&patiocnc_core::tools::ToolContext::of(&a.doc))), run: |a, _| a.reverse_selected_curves()),
     act!(CurveOpenClose, n_("Open or close curve"), Modify, Design, keys: [], palette: Some("curve closed open join"), why: |a| a.curve_close_why(), run: |a, _| a.toggle_curve_closed()),
-    act!(CurveToPolyline, n_("Convert to polyline"), Modify, Design, keys: [], palette: Some("curve points flatten"), why: |a| some(patiocnc_core::why::curves(a.doc.data(), a.doc.selection())), run: |a, _| a.selected_curves_to_polylines(), tip: n_("The selected curves become polylines of their points; Undo brings the curves back")),
+    act!(CurveToPolyline, n_("Convert to polyline"), Modify, Design, keys: [], palette: Some("curve points flatten"), why: |a| some(patiocnc_core::why::curves_in(&patiocnc_core::tools::ToolContext::of(&a.doc))), run: |a, _| a.selected_curves_to_polylines(), tip: n_("The selected curves become polylines of their points; Undo brings the curves back")),
     // Generate
     tool_act!(GenBox, patiocnc_core::tools::boxes::DESCRIPTOR, Generate),
     act!(GenRelief, n_("Relief from shapes…"), Generate, Design, keys: [], palette: Some("3d height raise"), why: |a| (a.closed_selection() == 0).then(|| tr("Select one or more closed shapes").into()), run: |a, _| a.open_tool_window(ToolWin::Relief)),
@@ -635,7 +564,7 @@ pub fn key_text(a: &Action) -> String {
 }
 
 impl App {
-    /// Runs `id`: nothing when it cannot run now; otherwise it switches to the action's step first (`workflow::step_for`).
+    /// Runs `id`: when it cannot run now it only says why; otherwise it switches to its step first (`workflow::step_for`).
     /// Started from a panel or window; [`App::run_action_from`] names another surface.
     pub fn run_action(&mut self, ctx: &egui::Context, id: ActionId) {
         self.run_action_from(ctx, id, Surface::Panel);
@@ -645,15 +574,35 @@ impl App {
     /// the usage recorder keeps which, and whether the action could run.
     pub fn run_action_from(&mut self, ctx: &egui::Context, id: ActionId, surface: Surface) {
         let a = action(id);
-        let refused = (a.why)(self).is_some();
-        crate::usage::action(id, surface, refused);
-        if refused {
-            return;
+        let why = (a.why)(self);
+        crate::usage::action(id, surface, why.is_some());
+        if let Some(why) = why {
+            return self.not_run(id, &why);
         }
+        self.unblocked();
         if let Some(step) = workflow::step_for(a.step, self.ui.step) {
             self.ui.step = step;
         }
         (a.run)(self, ctx);
+    }
+
+    /// *Save* and *Save as* also work while a number or text field has the keyboard. The field takes what was typed first: it lets go in
+    /// this frame, and the project is saved at the start of the next. A text field then has the keyboard again: what is typed on would
+    /// be shortcuts, and Backspace would delete what is selected. A number is done, as after Enter.
+    fn save_from_field(&mut self, ctx: &egui::Context) {
+        // Ctrl+Shift+S first: `consume_key` ignores an extra Shift
+        for id in [ActionId::SaveAs, ActionId::Save] {
+            if ctx.input_mut(|i| action(id).shortcuts().any(|k| i.consume_key(k.mods, k.key))) {
+                let field = ctx.memory(|m| m.focused());
+                if let Some(field) = field {
+                    ctx.memory_mut(|m| m.surrender_focus(field));
+                }
+                let back = field.filter(|_| !crate::widgets::numeric_editing(ctx));
+                self.ui.after_field = Some((id, back));
+                ctx.request_repaint();
+                return;
+            }
+        }
     }
 
     /// Ctrl+K always works. Focused workspace controls also allow help.
@@ -667,10 +616,18 @@ impl App {
         {
             self.run_action_from(ctx, ActionId::Palette, Surface::Shortcut);
         }
+        if let Some((id, field)) = self.ui.after_field.take() {
+            self.run_action_from(ctx, id, Surface::Shortcut);
+            if let Some(field) = field {
+                ctx.memory_mut(|m| m.request_focus(field));
+            }
+        }
         let focused = ctx.egui_wants_keyboard_input();
+        if ctx.text_edit_focused() && !self.ui.commands.open && self.ui.delete_ask.is_none() {
+            self.save_from_field(ctx);
+        }
         if self.ui.commands.open
             || self.ui.delete_ask.is_some()
-            || self.ui.group_ask.is_some()
             || (focused && !crate::shortcuts::workspace_focus(ctx))
             || crate::widgets::numeric_escape(ctx)
         {
@@ -747,6 +704,11 @@ impl App {
             (None, Some(t)) => r.on_hover_text(tr(t)),
             (None, None) => r,
         };
+        if self.tried_action(&r, id, crate::usage::menu_surface()) {
+            // the menu lies over the message
+            ui.close();
+            return false;
+        }
         if r.clicked() {
             ui.close();
             let ctx = ui.ctx().clone();
@@ -776,6 +738,7 @@ impl App {
             .add_enabled(why.is_none(), button)
             .on_disabled_hover_text(why.unwrap_or_default())
             .on_hover_text(tip);
+        self.tried_action(&r, id, Surface::Header);
         if r.clicked() {
             let ctx = ui.ctx().clone();
             self.run_action_from(&ctx, id, Surface::Header);

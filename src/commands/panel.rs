@@ -19,7 +19,7 @@ use crate::opkind::OpKind;
 use crate::selection::Selection;
 use crate::shapes::{self, Membership};
 
-use super::{outcome, run_continuous, update_operations, update_shapes, Outcome};
+use super::{outcome, run_continuous, update_operations, Outcome};
 
 /// What a card of the project panel asks for.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,6 +32,8 @@ pub enum Intent {
     Clamps(Vec<Clamp>),
     /// A new operation of this kind for the selection (Inlay adds its pair).
     AddOperation(Selection, OpKind),
+    /// A new operation of this kind for everything on the layer, also what is drawn on it later.
+    AddLayerOperation(LayerId, OpKind),
     /// The operation with this id becomes this value: its card's settings.
     Operation(Box<Operation>),
     /// One shared setting on several operations (the multi-operation card).
@@ -65,12 +67,6 @@ pub enum Intent {
     /// Name the object made of these shapes.
     Name(Vec<ObjectId>, String),
     RenamePart(ObjectId, String),
-    /// Lock (or unlock) an imported drawing or a text.
-    LockGroup(i64, bool),
-    /// An imported drawing becomes a Part named after its file, with one instance where it is.
-    GroupToPart(i64),
-    /// Fit the shapes of an imported drawing from their box (first) to a new box (second).
-    FitGroup(i64, [f64; 4], [f64; 4]),
     /// The backdrop picture becomes this (its place, size, opacity, lock and eye).
     Backdrop(Backdrop),
     /// The 3D model or picture becomes this (its place and size).
@@ -90,10 +86,10 @@ impl Intent {
             | Intent::Layer(_)
             | Intent::Name(..)
             | Intent::RenamePart(..)
-            | Intent::FitGroup(..)
             | Intent::Backdrop(_)
             | Intent::Relief(_) => true,
             Intent::AddOperation(..)
+            | Intent::AddLayerOperation(..)
             | Intent::ActivateOperation(_)
             | Intent::ReorderOperation(..)
             | Intent::ShiftOperation(..)
@@ -106,9 +102,7 @@ impl Intent {
             | Intent::ActivateLayer(_)
             | Intent::Hidden(..)
             | Intent::Locked(..)
-            | Intent::Skip(..)
-            | Intent::LockGroup(..)
-            | Intent::GroupToPart(_) => false,
+            | Intent::Skip(..) => false,
         }
     }
 }
@@ -123,15 +117,6 @@ pub enum Note {
     Sheet(String),
     /// The new operation reuses geometry other operations cut; they keep their links.
     GeometryReused,
-}
-
-/// The ids of the top-level shapes in group `gid`.
-fn group_shapes(d: &ProjectData, gid: i64) -> Selection {
-    d.loops
-        .iter()
-        .filter(|l| l.grp == Some(gid))
-        .map(|l| l.id)
-        .collect()
 }
 
 /// Whether `id` names a layer: the first one always exists.
@@ -247,6 +232,9 @@ impl Intent {
                     d.active_layer = *id;
                 }
             }
+            Intent::AddLayerOperation(layer, kind) => {
+                crate::objects::add_layer_operation(d, *layer, *kind);
+            }
             Intent::Hidden(ids, hidden) => {
                 crate::objects::set_hidden(d, ids, *hidden);
             }
@@ -261,25 +249,6 @@ impl Intent {
             }
             Intent::RenamePart(id, name) => {
                 crate::objects::rename_part(d, *id, name);
-            }
-            Intent::LockGroup(gid, locked) => {
-                if let Some(g) = d.groups.iter_mut().find(|g| g.id == *gid) {
-                    g.locked = *locked;
-                }
-            }
-            Intent::GroupToPart(gid) => {
-                if let Some(g) = d.groups.iter().find(|g| g.id == *gid) {
-                    let name = std::path::Path::new(&g.name)
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| g.name.clone());
-                    let sel = group_shapes(d, *gid);
-                    crate::parts::make_part(d, &sel, &name);
-                }
-            }
-            Intent::FitGroup(gid, old, new) => {
-                let mut refs: Vec<_> = d.loops.iter_mut().filter(|l| l.grp == Some(*gid)).collect();
-                shapes::fit_to_bbox(&mut refs, *old, *new);
             }
             Intent::Backdrop(b) => {
                 if d.backdrop.is_some() {
@@ -301,7 +270,7 @@ impl Intent {
     pub fn changes(&self, d: &ProjectData) -> Option<(Vec<Change>, Option<Note>)> {
         let one = |differs: bool, change: Change| if differs { vec![change] } else { vec![] };
         let batch = match self {
-            // a new thickness refits the finger joints, and other sheets may have to make room: both are the helper's to decide
+            // a new thickness refits the finger joints, and other sheets may have to make room or take the new Z zero: the helper decides
             Intent::Stock(s) if *s != d.stock && !d.sheets.is_empty() => return None,
             Intent::Stock(s) if (s.t - d.stock.t).abs() > 1e-12 => return None,
             Intent::Stock(s) => one(*s != d.stock, Change::SetStock(s.clone())),
@@ -373,19 +342,6 @@ impl Intent {
                 layer_exists(d, *id) && d.active_layer != *id,
                 Change::SetActiveLayer(*id),
             ),
-            Intent::LockGroup(gid, locked) => d
-                .groups
-                .iter()
-                .filter(|g| g.id == *gid && g.locked != *locked)
-                .map(|g| {
-                    let mut value = g.clone();
-                    value.locked = *locked;
-                    Change::Group(ListEdit::Replace { id: g.id, value })
-                })
-                .collect(),
-            Intent::FitGroup(gid, old, new) => update_shapes(d, &group_shapes(d, *gid), |l| {
-                shapes::fit_to_bbox(&mut [l], *old, *new);
-            }),
             Intent::Backdrop(b) => one(
                 d.backdrop.as_ref().is_some_and(|x| x != b),
                 Change::SetBackdrop(Some(b.clone())),
@@ -401,12 +357,12 @@ impl Intent {
             | Intent::PartTabs(..)
             | Intent::ReapplyPreset(..)
             | Intent::AddLayer
+            | Intent::AddLayerOperation(..)
             | Intent::Hidden(..)
             | Intent::Locked(..)
             | Intent::Skip(..)
             | Intent::Name(..)
-            | Intent::RenamePart(..)
-            | Intent::GroupToPart(_) => return None,
+            | Intent::RenamePart(..) => return None,
         };
         Some((batch, None))
     }

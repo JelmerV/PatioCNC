@@ -215,7 +215,7 @@ fn normalise(lines: &[String]) -> (Vec<String>, usize) {
                 feed = None;
                 at = [None, None, None];
             }
-            if !moves(&w) && w.iter().any(|x| matches!(x.0, 'X' | 'Y' | 'Z')) {
+            if !moves(&w) && w.iter().any(|x| matches!(x.0, 'X'..='Z')) {
                 at = [None, None, None];
                 return join(&w);
             }
@@ -252,7 +252,7 @@ fn normalise(lines: &[String]) -> (Vec<String>, usize) {
 
 /// A line moves in work coordinates (axis words, no G53 / G28).
 fn moves(w: &[(char, String)]) -> bool {
-    w.iter().any(|x| matches!(x.0, 'X' | 'Y' | 'Z'))
+    w.iter().any(|x| matches!(x.0, 'X'..='Z'))
         && !w
             .iter()
             .any(|x| x.0 == 'G' && matches!(x.1.as_str(), "53" | "28"))
@@ -898,7 +898,7 @@ fn an_air_cut_first_operation_goes_straight_to_its_start_after_the_first_tool() 
             "M06T11",
             "G43H11",
             "S14000M03",
-            "G0X23.000Y23.000",
+            "G0X77.000Y23.000",
             "G0Z24.280"
         ],
         "{:?}",
@@ -948,7 +948,7 @@ fn the_summary_names_both_tools_their_slots_and_speeds() {
     );
     assert_eq!(
         get("Start"),
-        "Starts the spindle at 14000 rpm, then moves to X23.000 Y23.000."
+        "Starts the spindle at 14000 rpm, then moves to X77.000 Y23.000."
     );
     assert_eq!(get("Tools"), "T11 6 mm flat end mill at 14000 rpm, then T10 3 mm flat end mill at 18000 rpm. 1 tool change (M6).");
     assert!(get("Tool rack").contains("T11/H11, T10/H10"));

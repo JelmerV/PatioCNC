@@ -1,7 +1,5 @@
-//! The last few detections and fits, kept so that the same design with the same settings is worked out once: a fitted set
-//! is located by making the shapes of its last fit again, so each frame of a stock-thickness drag would otherwise fit it
-//! twice (once at the thickness it has, once at the new one), and the Fit joints window and the joints overlay ask for the
-//! same fit as the plan they show.
+//! The last few detections and fits, kept so that the same design with the same settings is worked out once: the Fit joints
+//! window and the joints overlay ask for the same fit as the plan they show.
 //!
 //! Detection and fitting are deterministic, so a kept result is the one a new run would give, bit for bit. An entry is
 //! found by comparing everything the run read (every shape of the design whole, the settings, the thickness), never by a

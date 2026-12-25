@@ -6,32 +6,40 @@
 //! make, copy, mirror, detach and break Parts; a Part can hold others (`nesting`). What the Operations step does with a Part's shapes
 //! is in `features`. Every edit is a pure function of the project, run through `Document::edit`.
 use crate::curve::Affine;
+use crate::cut_order::Origin;
 use crate::i18n::tr_f;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{
-    LoopData, Operation, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt,
+    GridArray, LoopData, Operation, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup,
+    TabPt,
 };
 use crate::nesting::{self, Defs};
 use crate::opkind::OpKind;
 pub use crate::pick::{pick_feature, pick_instance};
 use crate::selection::Selection;
 use crate::shapes::{self, S};
+use crate::toolpath::Cancel;
+use even_tabs::Tabs;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod breaking;
+pub mod even_tabs;
 mod exact;
 mod features;
+pub mod lift;
+mod live;
 mod make;
+pub(crate) mod regroup;
+pub(crate) mod same;
+mod session;
 mod together;
 pub use breaking::break_into_shapes;
 use breaking::set_along;
-pub(crate) use breaking::{break_all_refused, break_apart, stale};
-#[cfg(test)]
-pub(crate) use exact::exact_work;
+pub(crate) use breaking::{break_all, break_all_refused};
 pub(crate) use exact::SEARCH_WORK;
 pub use features::*;
 pub use make::make_part;
-pub(crate) use make::{make_parts, nest_parts, tab_place, Gather};
+pub(crate) use make::{make_part_noting, tab_place};
 pub(crate) use together::{arrayed_inlay, split};
 
 fn to_i(v: f64) -> i64 {
@@ -238,6 +246,18 @@ fn cut_counts(d: &ProjectData) -> HashMap<ObjectId, usize> {
     nesting::placed_counts(d, |i| !i.skip)
 }
 
+/// The Parts the live array `g` repeats: those its original instances place, nested ones included, as far as they are cut. None when
+/// it has one cell.
+fn repeated_by(d: &ProjectData, g: &GridArray) -> HashSet<ObjectId> {
+    if g.cell_count() <= 1 {
+        return HashSet::new();
+    }
+    let originals = d.instances.iter().filter(|i| i.arr == Some(g.id));
+    nesting::placed_counts_from(d, originals, |i| !i.skip)
+        .into_keys()
+        .collect()
+}
+
 /// The Parts of which at least one placement is cut.
 pub fn cut_parts(d: &ProjectData) -> HashSet<ObjectId> {
     cut_counts(d).into_keys().collect()
@@ -266,18 +286,32 @@ pub fn mirror_instances(d: &mut ProjectData, ids: &Selection, left_right: bool) 
     let Some(b) = bbox_of_instances(d, ids) else {
         return false;
     };
-    let c = if left_right {
-        (b[0] + b[2]) / 2.0
-    } else {
-        (b[1] + b[3]) / 2.0
-    };
+    let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+    mirror_instances_about(d, ids, left_right, c)
+}
+
+/// [`mirror_instances`] about `c`, for instances that are mirrored together with loose shapes.
+pub fn mirror_instances_about(
+    d: &mut ProjectData,
+    ids: &Selection,
+    left_right: bool,
+    c: [f64; 2],
+) -> bool {
+    let at = if left_right { c[0] } else { c[1] };
+    change_unlocked(d, ids, |i| mirror_placement(i, left_right, at))
+}
+
+/// Changes the instances `ids`, leaving the locked ones. True when there was one to change.
+fn change_unlocked(
+    d: &mut ProjectData,
+    ids: &Selection,
+    mut f: impl FnMut(&mut PartInstance),
+) -> bool {
+    let locked = crate::locks::instances(d, ids);
+    let free = |i: &&mut PartInstance| ids.contains(&i.id) && !locked.contains(&i.id);
     let mut changed = false;
-    for i in d
-        .instances
-        .iter_mut()
-        .filter(|i| ids.contains(&i.id) && !i.lock)
-    {
-        mirror_placement(i, left_right, c);
+    for i in d.instances.iter_mut().filter(free) {
+        f(i);
         changed = true;
     }
     changed
@@ -294,12 +328,21 @@ pub fn mirror_copy_instances(
     let Some(b) = bbox_of_instances(d, ids) else {
         return vec![];
     };
-    let gap = if gap.is_finite() { gap.max(0.0) } else { 0.0 };
-    let axis = if left_right {
-        b[2] + gap / 2.0
-    } else {
-        b[3] + gap / 2.0
-    };
+    mirror_copy_instances_at(
+        d,
+        ids,
+        left_right,
+        shapes::mirror_copy_axis(b, left_right, gap),
+    )
+}
+
+/// [`mirror_copy_instances`] about the line `axis`, for instances that are copied together with loose shapes.
+pub fn mirror_copy_instances_at(
+    d: &mut ProjectData,
+    ids: &Selection,
+    left_right: bool,
+    axis: f64,
+) -> Vec<ObjectId> {
     let copies: Vec<PartInstance> = d
         .instances
         .iter()
@@ -322,7 +365,7 @@ pub fn mirror_copy_instances(
     out
 }
 
-/// Make unique: a copy of the Part of the instances `ids` (new ids for it and its shapes, named "<name> (copy)"), which those
+/// A copy of the Part of the instances `ids` (new ids for it and its shapes, named "<name> (copy)"), which those
 /// instances then place. Groups nested in it stay linked copies of theirs. Operations and the cutting order stay. Returns the new Part's id; nothing happens when the instances place different
 /// Parts or none.
 pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
@@ -336,9 +379,8 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
         return None;
     }
     let old = *parts.iter().next()?;
-    // the cutting order names what the oldest placement cuts: when that one gets the copy, the names go along
-    let named = !d.cut_order.is_empty()
-        && crate::cut_order::oldest_placement(d, old).is_some_and(|i| ids.contains(&i));
+    let before = (!d.cut_order.is_empty()).then(|| d.clone());
+    let mut was = crate::cut_order::Was::new();
     let mut p = d.parts.iter().find(|p| p.id == old)?.clone();
     p.name = tr_f("{name} (copy)", &[("name", &p.name)]);
     p.id = ObjectId::NONE;
@@ -358,6 +400,7 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
             p.loops[k].id = new;
         }
         map.insert(old_shape, new);
+        was.insert(new, Origin::of(old_shape));
     }
     if let Some(p) = d.parts.last_mut() {
         for t in p.tabs.iter_mut() {
@@ -367,28 +410,32 @@ pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {
         }
         renumber(&mut p.groups, &map);
     }
-    if named {
-        for entry in &mut d.cut_order {
-            if let Some(new) = map.get(entry) {
-                *entry = *new;
-            }
-        }
-    }
-    // the nested instances get ids of their own in the copy, or in the old Part when the copy keeps the cutting order's names
-    let renew = if named { old } else { id };
-    for k in 0..d.parts.len() {
-        if d.parts[k].id != renew {
-            continue;
-        }
+    // the nested instances get ids of their own in the copy, or in the old Part when the oldest placement gets the copy: the cutting
+    // order can name what is in the oldest one only
+    let nested = d.parts.iter().flat_map(|p| &p.children);
+    let all = d.instances.iter().chain(nested);
+    let oldest = all.filter(|i| i.part == old).map(|i| i.id).min();
+    let renew = match oldest.is_some_and(|i| ids.contains(&i)) {
+        true => old,
+        false => id,
+    };
+    for k in (0..d.parts.len())
+        .filter(|&k| d.parts[k].id == renew)
+        .collect::<Vec<_>>()
+    {
         for c in 0..d.parts[k].children.len() {
-            d.parts[k].children[c].id = ObjectId::NONE;
+            let was_id = std::mem::replace(&mut d.parts[k].children[c].id, ObjectId::NONE);
             let new = crate::ids::fresh(d);
             d.parts[k].children[c].id = new;
+            was.insert(new, Origin::of(was_id));
         }
     }
     crate::flute::copied_by(&mut d.ops, &map);
     for i in d.instances.iter_mut().filter(|i| ids.contains(&i.id)) {
         i.part = id;
+    }
+    if let Some(before) = before {
+        crate::cut_order::keep(&before, d, &was, None);
     }
     Some(id)
 }
@@ -456,12 +503,14 @@ pub(crate) fn holding(d: &ProjectData, f: impl Fn(&LoopData) -> bool) -> HashSet
 }
 
 /// The inlay operations that cannot be cut because their shapes are repeated: an Inlay pocket or plug on a shape of a Part with
-/// more than one instance that is cut, or on an original of a live array with more than one cell. A plug is made for one placement
+/// more than one instance that is cut, or on an original of a live array with more than one cell (a shape, or an instance that places
+/// it at any depth). A plug is made for one placement
 /// of the pocket, so the copies must be made shapes of their own first. One note per operation, naming it and the Part or array.
 pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
     let mut out = Vec::new();
     let cut = cut_counts(d);
     let times = |p: &PartDef| cut.get(&p.id).copied().unwrap_or(0);
+    let repeated: Vec<_> = d.arrays.iter().map(|g| (g, repeated_by(d, g))).collect();
     for o in d
         .ops
         .iter()
@@ -479,7 +528,7 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
                     &[("op", &op), ("part", &p.name), ("n", &times(p))]));
                 continue;
             }
-            out.push(tr_f("{op}: inlay on part '{part}' ({n} instances): break the instances into shapes first (right-click → Break into shapes).",
+            out.push(tr_f("{op}: inlay in group '{part}', which is there {n} times, but its plug follows one pocket: ungroup the copies first.",
                 &[("op", &op), ("part", &p.name), ("n", &times(p))]));
             continue;
         }
@@ -489,10 +538,13 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
             .filter(|l| d.op_cuts(o, l))
             .filter_map(|l| l.arr)
             .collect();
-        if let Some(g) = d
-            .arrays
+        let in_parts = |parts: &HashSet<ObjectId>| {
+            let mut held = d.parts.iter().filter(|p| parts.contains(&p.id));
+            held.any(|p| p.loops.iter().any(|l| d.op_cuts(o, l)))
+        };
+        if let Some((g, _)) = repeated
             .iter()
-            .find(|g| arrays.contains(&g.id) && g.cell_count() > 1)
+            .find(|(g, parts)| g.cell_count() > 1 && (arrays.contains(&g.id) || in_parts(parts)))
         {
             out.push(tr_f("{op}: inlay on a live array ({n} copies): flatten the array first (Array → Flatten).", &[("op", &op), ("n", &g.cell_count())]));
         }
@@ -500,24 +552,28 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
     out
 }
 
-/// Why an inlay cannot be made on the selection `sel` (ids of shapes or Part shapes): a shape of it is repeated by a Part with more
-/// than one cut instance or by a live array with more than one cell.
+/// Why an inlay cannot be made on the selection `sel` (ids of shapes, Part shapes or instances): a shape of it is repeated by a Part
+/// with more than one cut instance or by a live array with more than one cell.
 pub fn inlay_refused(d: &ProjectData, sel: &Selection) -> Option<&'static str> {
     let cut = cut_counts(d);
+    let features = feature_ids(d, sel);
     let in_part = d.parts.iter().any(|p| {
-        p.loops.iter().any(|l| sel.contains(&l.id)) && cut.get(&p.id).is_some_and(|&n| n > 1)
+        p.loops.iter().any(|l| features.contains(&l.id)) && cut.get(&p.id).is_some_and(|&n| n > 1)
     });
     if in_part {
         return Some(crate::i18n::n_(
-            "An inlay needs one placement: break the part's instances into shapes first",
+            "An inlay needs one place: this group is there more than once. Ungroup the copies first.",
         ));
     }
-    let in_array = d
-        .loops
-        .iter()
-        .filter(|l| sel.contains(&l.id))
-        .filter_map(|l| l.arr)
-        .any(|a| d.arrays.iter().any(|g| g.id == a && g.cell_count() > 1));
+    let in_array = d.arrays.iter().filter(|g| g.cell_count() > 1).any(|g| {
+        let mut loose = d.loops.iter().filter(|l| l.arr == Some(g.id));
+        let parts = repeated_by(d, g);
+        let held = d.parts.iter().filter(|p| parts.contains(&p.id));
+        loose.any(|l| sel.contains(&l.id))
+            || held
+                .flat_map(|p| &p.loops)
+                .any(|l| features.contains(&l.id))
+    });
     in_array.then_some(crate::i18n::n_(
         "An inlay needs one placement: flatten the live array first",
     ))
@@ -554,44 +610,24 @@ pub fn translate_selection(d: &mut ProjectData, sel: &Selection, dx: f64, dy: f6
     for l in d.loops.iter_mut().filter(|l| sel.contains(&l.id)) {
         shapes::translate(l, dx, dy);
     }
-    for i in d
-        .instances
-        .iter_mut()
-        .filter(|i| sel.contains(&i.id) && !i.lock)
-    {
+    change_unlocked(d, sel, |i| {
         i.x += dx;
         i.y += dy;
-    }
+    });
 }
 
-/// Turns the unlocked instances `ids` by `deg` degrees (counter-clockwise) about `c`: the origin goes round, the rotation adds up.
-pub fn rotate_instances(d: &mut ProjectData, ids: &Selection, c: [f64; 2], deg: f64) -> bool {
+/// Turns one placement by `deg` degrees (counter-clockwise) about `c`: the origin goes round, the rotation adds up.
+pub fn turn(i: &mut PartInstance, c: [f64; 2], deg: f64) {
     let (s, k) = deg.to_radians().sin_cos();
-    let mut changed = false;
-    for i in d
-        .instances
-        .iter_mut()
-        .filter(|i| ids.contains(&i.id) && !i.lock)
-    {
-        let (x, y) = (i.x - c[0], i.y - c[1]);
-        i.x = c[0] + x * k - y * s;
-        i.y = c[1] + x * s + y * k;
-        i.rot_deg = canonical_rot(i.rot_deg + deg);
-        changed = true;
-    }
-    changed
+    let (x, y) = (i.x - c[0], i.y - c[1]);
+    i.x = c[0] + x * k - y * s;
+    i.y = c[1] + x * s + y * k;
+    i.rot_deg = canonical_rot(i.rot_deg + deg);
 }
 
-/// Deletes the instances `ids` (locked ones too: the caller asks first); a Part left without instances goes with them.
-pub fn delete_instances(d: &mut ProjectData, ids: &Selection) -> bool {
-    let before = d.instances.len();
-    d.instances.retain(|i| !ids.contains(&i.id));
-    if d.instances.len() == before {
-        return false;
-    }
-    cleanup_orphans(d);
-    crate::arrays::prune(d);
-    true
+/// [`turn`]s the unlocked instances `ids` about `c`. True when there was one.
+pub fn rotate_instances(d: &mut ProjectData, ids: &Selection, c: [f64; 2], deg: f64) -> bool {
+    change_unlocked(d, ids, |i| turn(i, c, deg))
 }
 
 /// Duplicates of the instances `ids`, moved by `(dx, dy)` mm; returns their ids.
@@ -636,21 +672,6 @@ pub fn placed_shapes(
         }
     }
     out
-}
-
-/// The instances inside (or, with `touch`, touching) the box `r` (mm), hidden and locked ones left out.
-pub fn instances_in_box(d: &ProjectData, r: [f64; 4], touch: bool) -> Vec<ObjectId> {
-    placed_shapes(d, |i| !i.lock)
-        .chunk_by(|a, b| a.0 == b.0)
-        .filter(|placed| {
-            if touch {
-                placed.iter().any(|(_, l)| shapes::touches_box(l, r))
-            } else {
-                placed.iter().all(|(_, l)| shapes::inside_box(l, r))
-            }
-        })
-        .filter_map(|placed| placed.first().map(|(id, _)| *id))
-        .collect()
 }
 
 /// The inverse of [`shape_world`]: a shape placed by `inst` brought back into the Part's own coordinates.
@@ -698,8 +719,9 @@ pub fn shape_local(inst: &PartInstance, l: &LoopData) -> LoopData {
 }
 
 /// In-place Part editing: the project the editor works on while instance `inst` is opened. Its shapes are the Part's, placed as
-/// the instance places them and keeping their ids, its groups the Part's, and its manual tabs the Part's tabs on them; the rest of
-/// the drawing, the other Parts, the groups nested in this one and the arrays are left out, while the operations, tools, stock and layers stay. Every tool works on
+/// the instance places them and keeping their ids, its groups the Part's, and its manual tabs the Part's tabs on them. The groups in
+/// it are placed groups there, with their definitions and in their cutting order. The rest of
+/// the drawing, the other Parts and the arrays are left out, while the operations, tools, stock and layers stay. Every tool works on
 /// it as on a drawing of its own; [`commit_session`] writes it back into the Part.
 pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
     let i = instance(d, inst)?.clone();
@@ -729,31 +751,45 @@ pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
             }
         }
     }
-    s.parts.clear();
-    s.instances.clear();
     s.arrays.clear();
     s.cut_order.clear();
+    session::place_children(&mut s, d, &i, &p);
     Some(s)
 }
 
 /// Writes the edited project `sub` (from [`edit_session`] for instance `inst`) back: the Part's shapes, groups and tabs, in its own
-/// coordinates, then the operations and layers (the project's own manual tabs kept) and the sheets. The groups
-/// nested in the Part stay as they are. A Part left with no shape and no nested group goes with its instances. False when the instance is gone.
+/// coordinates, the groups in it and their definitions, then the operations and layers (the project's own manual tabs kept) and the sheets. The copies of a live array made there become shapes and
+/// groups of the Part. What else the editor changed of the project is changed. A Part left with no shape and no nested group goes with its instances. False when the instance is gone.
 pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) -> bool {
     if instance(d, inst).is_none() {
         return false;
     }
     crate::sheets::plugs::boards_from_session(d, sub);
-    let Some(i) = instance(d, inst).cloned() else {
-        return false;
-    };
-    let Some(k) = d.parts.iter().position(|p| p.id == i.part) else {
-        return false;
-    };
+    write_back(d, inst, sub, Tabs::Find(&Cancel::never())).is_some()
+}
+
+/// [`commit_session`] without the stock of the sheets (`sheets::plugs::boards_from_session`), with whether the shapes are cut in the order they were, none when the instance is gone. `tabs`: those of what is outside the group.
+pub(crate) fn write_back(
+    d: &mut ProjectData,
+    inst: ObjectId,
+    sub: &ProjectData,
+    tabs: Tabs,
+) -> Option<bool> {
+    let i = instance(d, inst)?.clone();
+    let k = d.parts.iter().position(|p| p.id == i.part)?;
     // what the session left as it was opened keeps its values in the Part: taken there and back, a turned shape could end up
     // 1/1000 mm away, and no longer be what a feature or a text makes of its source
     let opened = edit_session(d, inst).unwrap_or_else(|| sub.clone());
-    let sub = &shapes::linked::as_opened(&opened, sub);
+    let mut sub = shapes::linked::as_opened(&opened, sub);
+    if !sub.arrays.is_empty() {
+        session::without_arrays(sub.to_mut());
+    }
+    let sub = sub.as_ref();
+    let switched = even_tabs::switched(d, &i, sub, tabs);
+    // groups made, changed or taken apart there give the shapes of the Part another order
+    let before =
+        crate::cut_order::regrouped(&opened, sub, !d.cut_order.is_empty()).then(|| d.clone());
+    session::carry_over(d, &opened, sub);
     let was: HashMap<ObjectId, (&LoopData, &LoopData)> = (opened.loops.iter())
         .zip(&d.parts[k].loops)
         .map(|(placed, own)| (own.id, (placed, own)))
@@ -794,17 +830,29 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
             }
         }
     }
+    let left_alone = |op, t: &TabPt| {
+        let of = |l: &&LoopData| l.id == t.s;
+        opened.loops.iter().find(of) == sub.loops.iter().find(of)
+            && (opened.ops.iter().filter(|o| o.id == op))
+                .any(|o| o.p.tab_pts.iter().flatten().any(|p| p == t))
+    };
     let mut tabs = Vec::new();
     for o in &sub.ops {
         for t in o.p.tab_pts.iter().flatten() {
             if let Some((w, _)) = shapes::tab_resolve(&sub.loops, o.id, t) {
                 let q = to_local(&i, w);
-                tabs.push(PartTabPt {
+                let made = PartTabPt {
                     op: o.id,
                     s: t.s,
                     x: q[0],
                     y: q[1],
-                });
+                };
+                // one left as it was keeps its values too: the nearest to where it came back
+                let far = |p: &&PartTabPt| (p.x - made.x).hypot(p.y - made.y);
+                let own = (d.parts[k].tabs.iter())
+                    .filter(|p| p.op == o.id && p.s == t.s && left_alone(o.id, t))
+                    .min_by(|a, b| far(a).total_cmp(&far(b)));
+                tabs.push(own.cloned().unwrap_or(made));
             }
         }
     }
@@ -817,6 +865,7 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
     part.loops = loops;
     part.groups = groups;
     part.tabs = tabs;
+    session::take_children(d, k, &i, &opened, sub);
     // the operations as the editor left them, each keeping the project's own manual tabs (on shapes outside the Part)
     let mut ops = sub.ops.clone();
     for o in ops.iter_mut() {
@@ -832,26 +881,48 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
         };
     }
     d.ops = ops;
+    for (op, tabs) in &switched {
+        let own = |id| id == i.part || sub.parts.iter().any(|p| p.id == id);
+        even_tabs::place(d, *op, tabs, own);
+    }
     d.oid = d.oid.max(sub.oid);
     d.layers = sub.layers.clone();
     d.active_layer = sub.active_layer;
     d.sid = d.sid.max(sub.sid);
     crate::sheets::plugs::from_session(d, sub, i.part, &i);
-    if d.parts[k].loops.is_empty() && d.parts[k].children.is_empty() {
-        let id = d.parts[k].id;
-        nesting::remove_definition(d, id);
+    // found by its id: definitions before it can be gone by now
+    let empty = |p: &PartDef| p.id == i.part && p.loops.is_empty() && p.children.is_empty();
+    if d.parts.iter().any(empty) {
+        nesting::remove_definition(d, i.part);
         crate::arrays::prune(d);
     }
-    true
+    Some(match before {
+        Some(before) => {
+            let kept = crate::cut_order::keep_edited(&before, d, i.part, &opened, sub);
+            // what the key cannot say need not have changed anything; an order that changed in the editor was told of there
+            let same = crate::cut_order::same_order;
+            same(&before, d) || (kept && !same(&opened, sub))
+        }
+        None => true,
+    })
 }
 
 /// What the canvas shows around an open Part while instance `inst` is edited as `sub`: the rest of the drawing (the top-level
 /// shapes of `main`) and every other placement, of this Part (live, from `sub`) and of the others. What the edited instance
-/// places itself is `sub`'s own shapes, so it is left out; the groups nested in it are shown.
+/// places itself is `sub`'s own shapes and groups, so it is left out.
 pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> Vec<LoopData> {
     let mut now = main.clone();
-    commit_session(&mut now, inst, sub);
+    let _ = write_back(&mut now, inst, sub, Tabs::Leave);
     let shown = crate::expand::for_display(&now);
+    // the opened instance and the groups made in the editor, which it shows itself
+    let children = sub.parts.iter().flat_map(|p| &p.children);
+    let own: HashSet<ObjectId> = (sub.instances.iter().chain(children))
+        .map(|i| i.id)
+        .chain([inst])
+        .collect();
+    let edited = |s: &crate::expand::ShapeRef| {
+        s.instance == Some(inst) && s.cell.is_none() && s.within.is_some_and(|w| own.contains(&w))
+    };
     let mut out: Vec<LoopData> = now
         .loops
         .iter()
@@ -862,7 +933,7 @@ pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> 
         shown
             .shapes
             .into_iter()
-            .filter(|s| !(s.source.within == Some(inst) && s.source.cell.is_none()))
+            .filter(|s| !edited(&s.source))
             .map(|s| s.geometry),
     );
     out

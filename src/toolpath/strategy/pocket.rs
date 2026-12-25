@@ -1,22 +1,25 @@
 //! Pocket operation: ring clearing, finishing pass and rest machining with a smaller flat cutter.
-use super::super::dressup::corner_slow;
-use super::super::geom::narrowest_width;
+use super::super::dressup::{corner_relief, corner_slow, CornerRelief};
+use super::super::geom::{narrowest_width, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{mk_jobs_cancel, no_toolpath_reason, Job, OpCtx, PlanTool};
 use super::super::runs::{run_jobs, run_with_finish, Finish};
 use super::super::{num, to_fixed, tool_label, ToolGeo};
-use super::profile::{emit_by_pass, prepare_jobs, wall_dists};
+use super::profile::{
+    emit_by_pass, prepare_jobs, relieve, sharp_corners_note, wall_dists, WallJobs,
+};
 use super::{
     jobs_bytes, op_header_comment, paths_bytes, prepare_cut, second_tool_passes, OpInput, Planned,
     PrepInput, PreparedState, ResolvedTools, TypedStrategy,
 };
-use crate::clip::Path;
+use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{CommonCutSettings, PocketSettings, ResolvedOp, RestTool};
 use crate::role::ToolRole;
 use crate::toolpath::note::{Note, NoteCode, Unit};
+use std::sync::Arc;
 
 pub(in crate::toolpath) struct Pocket;
 
@@ -59,13 +62,16 @@ pub(super) enum PocketPrep {
     Ready(Box<PocketReady>),
 }
 
-/// Prepares the rest-machining cleanup pass for a pocket, pushing any skip notes into `notes`.
+/// Prepares the rest-machining cleanup pass for a pocket, pushing any skip notes into `notes`. `corners`: the corner relief it cuts in
+/// place of the main tool.
+#[allow(clippy::too_many_arguments)]
 fn prepare_rest(
     input: &PrepInput,
     op: &ResolvedOp,
     rest: &RestTool,
     main: &OpCtx,
     region: &[Path],
+    corners: Option<CornerRelief>,
     notes: &mut Vec<Note>,
     cancel: &Cancel,
 ) -> Result<Option<RestPlan>, GenError> {
@@ -134,7 +140,19 @@ fn prepare_rest(
     if cancel.is_cancelled() {
         return Err(GenError::Cancelled);
     }
-    let area = crate::rest::cleanup_region(region, tool.dia / 2.0, rt.dia / 2.0);
+    let rs = rt.dia / 2.0;
+    let sharp = corners.map(|_| Arc::new(corner_relief::find_design_corners(region, true)));
+    if corners.is_some() {
+        let n = corner_relief::too_sharp(region, true);
+        if n > 0 {
+            notes.push(sharp_corners_note(&pre, n));
+        }
+    }
+    // the tool starts a relief a radius from both walls: the area has to reach that far, and a little on
+    let visit: Vec<([f64; 2], f64)> = (sharp.iter().flat_map(|s| s.iter()))
+        .map(|c| (c.p, corner_relief::dogbone_len(c.theta, rs) + 0.2 * rs))
+        .collect();
+    let area = crate::rest::cleanup_region(region, tool.dia / 2.0, rs, &visit);
     if area.is_empty() {
         notes.push(
             Note::of_op(
@@ -186,11 +204,17 @@ fn prepare_rest(
         lead: 0.0,
         slow: 0.0,
         troch: None,
-        corners: None,
+        corners,
         // where the leftover meets the pocket's wall, the rest tool's ring is that wall: offset as finely as the main tool's
         kern: main.kern,
     };
-    let jobs = mk_jobs_cancel(&rctx, &area, &[], &[], rt.dia / 2.0, cancel)?;
+    let mut jobs = mk_jobs_cancel(&rctx, &area, &[], &[], rs, cancel)?;
+    if sharp.is_some() {
+        relieve(&mut jobs, rs);
+        for r in jobs.iter_mut().filter_map(|j| j.relief.as_mut()) {
+            r.only = sharp.clone();
+        }
+    }
     if jobs.is_empty() {
         notes.push(
             Note::of_op(
@@ -243,6 +267,62 @@ fn emit_rest(
     run_jobs(b, &rp.ctx, rp.jobs.clone(), &rp.area, &rp.zs, cancel)
 }
 
+/// The warning that part of an adaptive pocket is too narrow for the loops that open it: a plain ring cuts it in the tool's full
+/// width.
+fn narrow_note(
+    k: usize,
+    pre: &str,
+    c: &OpCtx,
+    region: &[Path],
+    r: f64,
+    ku: f64,
+    un: &str,
+) -> Option<Note> {
+    let rl = c.troch?.r;
+    // where the middle of the tool goes, and what of that the loops reach
+    let all = clip::offset(region, -r * S, S * 0.01);
+    let open = clip::offset(&all, -rl * S, S * 0.01);
+    let open = clip::offset(&open, rl * S, S * 0.01);
+    let left = clip::boolean(clip::BoolKind::Difference, &all, &open);
+    // less the hair the round joins leave along a curved wall
+    let left = clip::offset(&left, -0.02 * S, S * 0.01);
+    // the corners of an open place are short: what counts is as long as the tool is wide, or has no circles beside it at all
+    let long = |p: &&Path| {
+        let span = |a: usize| {
+            let v = p.iter().map(|q| q[a]);
+            v.clone().max().unwrap_or(0) - v.min().unwrap_or(0)
+        };
+        span(0).max(span(1)) as f64 > c.dia * S
+    };
+    let alone = |p: &&Path| {
+        let round = clip::offset(std::slice::from_ref(*p), 0.1 * S, S * 0.01);
+        clip::boolean(clip::BoolKind::Intersect, &round, &open).is_empty()
+    };
+    let counts = |p: &&Path| clip::area(p) > 0.0 && (long(p) || alone(p));
+    let at = left.iter().find(counts)?.first()?.map(|v| v as f64 / S);
+    let fl = |v: f64| num(to_fixed(v / ku, if ku == 1.0 { 1 } else { 3 }));
+    let wide = 2.0 * (r + rl);
+    Some(
+        Note::of_op(
+            k,
+            tr_f(
+                "⚠ {pre}part of the pocket is narrower than {w} {un}, near {x}, {y} {un}: the opening circles do not fit there, so the tool cuts in its full width. Use a smaller tool, or lower the pass depth.",
+                &[
+                    ("pre", &pre),
+                    ("w", &fl(wide)),
+                    ("x", &fl(at[0])),
+                    ("y", &fl(at[1])),
+                    ("un", &un),
+                ],
+            ),
+        )
+        .code(NoteCode::AdaptiveNarrow)
+        .setting(Setting::Adaptive)
+        .at([at[0], at[1], 0.0])
+        .value("width", wide, Unit::Mm),
+    )
+}
+
 impl TypedStrategy for Pocket {
     type Prepared = PocketPrep;
 
@@ -261,7 +341,7 @@ impl TypedStrategy for Pocket {
         let un = input.units.name();
         let imp = input.units == Units::Imperial;
         let mut notes = Vec::new();
-        let Some(setup) = prepare_cut(input, OpKind::Pocket, "", &mut notes)? else {
+        let Some(mut setup) = prepare_cut(input, OpKind::Pocket, "", &mut notes)? else {
             return Ok(PreparedState::new(notes, PocketPrep::Empty, 0));
         };
         let op = input.resolved()?;
@@ -270,8 +350,16 @@ impl TypedStrategy for Pocket {
             return Err(GenError::Cancelled);
         }
 
+        // a Corners tool cuts the corner reliefs, to its own size: the main tool then only clears the pocket
+        let small_corners = match &ps.rest {
+            Some(RestTool::Tool(rt)) if crate::rest::usable(&setup.tool, rt) => {
+                setup.ctx.corners.take()
+            }
+            _ => None,
+        };
+
         let mut by_pass = false;
-        let (jobs, fin) = if setup.geo.cone {
+        let WallJobs { jobs, fin, .. } = if setup.geo.cone {
             by_pass = true;
             notes.push(super::cone_walls_note(k, &pre, &setup.geo, &setup.tool));
             notes.push(
@@ -280,7 +368,7 @@ impl TypedStrategy for Pocket {
                     .setting(Setting::Tool)
                     .tool(ToolRole::Main, Some(&setup.tool.id)),
             );
-            (Vec::new(), Vec::new())
+            WallJobs::default()
         } else {
             prepare_jobs(
                 &ps.wall,
@@ -303,6 +391,11 @@ impl TypedStrategy for Pocket {
             )?
         };
 
+        if setup.ctx.adapt && !by_pass && !jobs.is_empty() {
+            let r = setup.rr + ps.wall.finish.as_ref().map_or(0.0, |f| f.leave);
+            notes.extend(narrow_note(k, &pre, &setup.ctx, &setup.region, r, ku, un));
+        }
+
         if !by_pass && jobs.is_empty() {
             // a pocket the main tool is too wide for is cut whole by its Corners tool, when it has one
             if let Some(rest) = &ps.rest {
@@ -312,6 +405,7 @@ impl TypedStrategy for Pocket {
                     rest,
                     &setup.ctx,
                     &setup.region,
+                    small_corners,
                     &mut notes,
                     cancel,
                 )? {
@@ -356,6 +450,7 @@ impl TypedStrategy for Pocket {
                     rest,
                     &setup.ctx,
                     &setup.region,
+                    small_corners,
                     &mut notes,
                     cancel,
                 )?
@@ -506,6 +601,7 @@ impl TypedStrategy for Pocket {
                         &ready.region,
                         Finish {
                             jobs: ready.fin.clone(),
+                            whole: &[],
                             leave,
                             depths: &ready.fz,
                             own: own_step,

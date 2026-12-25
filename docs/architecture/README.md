@@ -19,5 +19,5 @@ Follow a change through [document and geometry](document.md), [planning and inde
 
 1. A core command (`patiocnc_core::commands`) builds a typed batch and applies it through the `Document`, which validates it, records its inverse in the journal, bumps the edit version and returns drawing/rest `Changed` flags; `App::command` runs the GUI's reactions.
 2. `App::after_edit` marks the toolpath stale when those flags report a change. `generate.rs` cancels any running worker (`Cancel`), shares the toolpath state's `Cache` (disabled with `PATIOCNC_NO_CACHE=1`), and starts `sheets::generate_cached` on a shared document snapshot so only edited operations are prepared again.
-3. When the result arrives, `checks::run` is started in another thread on the same data.
+3. When the result arrives, `checks::run_sheet` is started for each sheet in another thread on the same data.
 4. The G-code panel, the 3D preview and Export all use that `Output`. Saving or exporting never uses an old one.

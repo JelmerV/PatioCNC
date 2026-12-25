@@ -147,6 +147,7 @@ fn diagram(data: &ProjectData) -> String {
 /// the top surface and any other value, unknown ones included, is `zh` above the bottom.
 fn z_zero(st: &Stock, units: Units) -> String {
     match st.z_zero() {
+        ZZero::Height if st.zh == 0.0 => tr("the bottom of the stock (the bed it lies on)").into(),
         ZZero::Height => tr_f(
             "{h} above the bottom of the stock",
             &[("h", &len(st.zh, units))],
@@ -562,6 +563,12 @@ mod tests {
                 "{zm:?}: the sheet must say what the G-code does"
             );
         }
+        // a new project: the bed itself, not "0 mm above" it
+        let st = shapes::blank_project().data.stock;
+        assert_eq!(
+            z_zero(&st, Units::Metric),
+            "the bottom of the stock (the bed it lies on)"
+        );
     }
 
     fn sheet(units: Units, inch: bool) -> String {

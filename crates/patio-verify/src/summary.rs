@@ -66,7 +66,7 @@ impl Read<'_> {
     fn xyz(&self) -> String {
         self.w
             .iter()
-            .filter(|x| matches!(x.0, 'X' | 'Y' | 'Z'))
+            .filter(|x| matches!(x.0, 'X'..='Z'))
             .map(|x| x.1)
             .collect::<Vec<_>>()
             .join(" ")
@@ -92,7 +92,7 @@ fn read<'a>(lines: &'a [String], stop: &dyn Fn() -> bool) -> Option<Vec<Read<'a>
                     mode = Some(x.2 as u8);
                 }
             }
-            let axes = w.iter().any(|x| matches!(x.0, 'X' | 'Y' | 'Z'));
+            let axes = w.iter().any(|x| matches!(x.0, 'X'..='Z'));
             // machine coordinates and moves home are not work moves
             let other = w
                 .iter()
@@ -135,6 +135,12 @@ pub fn stop_message(line: &str) -> Option<&str> {
         return Some(m.strip_suffix(')').unwrap_or(m));
     }
     line.strip_prefix("M0 ").filter(|m| !m.is_empty())
+}
+
+/// The tool a stop's message asks for, with or without the spindle to stop first (one the operator runs).
+fn tool_change(m: &str) -> Option<&str> {
+    m.strip_prefix("Change tool to ")
+        .or_else(|| m.strip_prefix("Stop the spindle and change tool to "))
 }
 
 /// "2 min 8 s", "45 s", "1 h 05 min".
@@ -298,8 +304,12 @@ pub fn inspect_text_until(
     let stop_tool_changes: Vec<String> = l
         .iter()
         .filter_map(|x| stop_message(x))
-        .filter_map(|m| m.strip_prefix("Change tool to "))
-        .map(|m| m.split(", then").next().unwrap_or("").to_string())
+        .filter_map(tool_change)
+        .map(|m| {
+            m.rsplit_once(", then touch off")
+                .map_or(m, |(t, _)| t)
+                .to_string()
+        })
         .collect();
     let m6_changes = r
         .iter()
@@ -314,7 +324,7 @@ pub fn inspect_text_until(
     let mut pauses: Vec<Option<String>> = l
         .iter()
         .filter_map(|x| stop_message(x))
-        .filter(|m| !m.starts_with("Change tool to "))
+        .filter(|m| tool_change(m).is_none())
         .map(|m| Some(m.to_string()))
         .collect();
     for _ in l

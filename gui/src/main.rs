@@ -40,7 +40,6 @@ mod frame;
 #[cfg(test)]
 mod fuzz;
 mod gallery;
-mod groupask;
 #[cfg(test)]
 mod headless;
 mod histui;
@@ -70,6 +69,7 @@ mod prefs;
 mod prefwin;
 mod preview;
 mod racktab;
+mod recent;
 mod recovery;
 mod reliefgen;
 mod scenes;
@@ -192,16 +192,20 @@ fn main() -> eframe::Result<()> {
         "PatioCNC",
         opts,
         Box::new(move |cc| {
-            let mut app = App::with(arg, &scenes);
+            // a real window reads and writes files beside itself; a screenshot scene needs the file named on the command line at once
+            let real = scenes.win.is_none() && !scenes.skip_setup;
+            let (at_once, later) = if real { (None, arg) } else { (arg, None) };
+            let mut app = App::with(at_once, &scenes);
             app.ctx = cc.egui_ctx.clone();
+            app.ui.file_work.inline = !real;
             // settings or tool libraries that could not be read were set aside on the way here: say where they went
             let notes = prefs::take_notes();
             if !notes.is_empty() {
-                app.say(app::Level::Warning, notes.join(" "));
+                app.say_too(app::Level::Warning, &notes.join(" "));
             }
             if let Some(r) = &imported {
                 let (level, msg) = toolmgr::legacy_import_message(r);
-                app.say(level, msg);
+                app.say_too(level, &msg);
             }
             if let Some(q) = &scenes.obj_query {
                 objlist::set_query(&app.ctx, q.clone());
@@ -209,12 +213,12 @@ fn main() -> eframe::Result<()> {
             if scenes.win.is_none() {
                 app.ui.win_restore = saved_restore.map(app::session::WinRestore::new);
             }
-            // first run: no settings file yet (or an assistant that was never finished); PATIOCNC_SKIP_SETUP keeps tests and screenshots clean
+            // first run: an assistant that was never finished or skipped; PATIOCNC_SKIP_SETUP keeps tests and screenshots clean
             // usage recording: the real window of a release build only, never a screenshot or scene run (`PATIOCNC_WIN`)
-            if scenes.win.is_none() && !scenes.skip_setup {
+            if real {
                 usage::start(toolmgr::config_dir(), !app.ui.prefs.usage_off);
             }
-            let first_run = !prefs::exists() || prefs::load().setup_done == Some(false);
+            let first_run = prefs::load().setup_done != Some(true);
             if scenes.show_setup.is_none() && first_run && !scenes.skip_setup {
                 app.ui.setup.start(true);
             }
@@ -227,13 +231,16 @@ fn main() -> eframe::Result<()> {
             theme::apply_style(&cc.egui_ctx, &app.ui.theme);
             app.ui.recovery = recovery::State::start(toolmgr::config_dir(), &app.ctx);
             if let Some(path) = recovered {
-                app.say(
+                app.say_too(
                     app::Level::Warning,
-                    patiocnc_core::i18n::tr_f(
+                    &patiocnc_core::i18n::tr_f(
                         "An interrupted setup restore was rolled back. Recovery files: {folder}",
                         &[("folder", &path.display())],
                     ),
                 );
+            }
+            if let Some(path) = later {
+                app.open_argument(&path);
             }
             Ok(Box::new(app))
         }),
@@ -407,13 +414,13 @@ impl App {
         if ctx.input(|i| i.viewport().close_requested()) {
             self.remember_workspace(true);
         }
-        if ctx.input(|i| i.viewport().close_requested()) && self.doc.dirty() && !self.ui.quit_ok {
+        if ctx.input(|i| i.viewport().close_requested()) && self.hold_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.ui.pending = Some(app::Action::Quit);
         }
 
         self.housekeeping(ctx);
         self.poll_dialog();
+        self.poll_file_work();
         if self.ui.pending.is_none() && !self.ui.recovery.prompt() {
             // the shortcuts of the action list first, then the keys of the canvas's modes and drags
             // a floating panel over the drawing closes first; a docked inspector waits for the drawing's own Esc
@@ -421,15 +428,12 @@ impl App {
                 self.ui.dismiss_panel(ctx);
             }
             self.action_keyboard(ctx);
-            if !self.ui.commands.open
-                && self.ui.delete_ask.is_none()
-                && self.ui.group_ask.is_none()
-                && self.ui.layer_ask.is_none()
+            if !self.ui.commands.open && self.ui.delete_ask.is_none() && self.ui.layer_ask.is_none()
             {
                 canvas::handle_keys(ctx, self);
             }
         }
-        // the Part editor belongs to Design: a step switch made by a key, a menu or a button closes it
+        // the group editor belongs to Design: a step switch made by a key, a menu or a button closes it
         self.part_edit_guard();
 
         let width = root.available_width();
@@ -591,11 +595,8 @@ impl App {
             match act {
                 delask::DelAction::Detached => self.after_doc_edit(),
                 delask::DelAction::Delete => self.delete_selection(),
+                delask::DelAction::Blocked(why) => self.blocked(why),
             }
-        }
-        if let Some(grouped) = groupask::window(ctx, &mut self.doc, &mut self.ui.group_ask) {
-            self.doc.set_selection(grouped);
-            self.after_doc_edit();
         }
         self.layer_edit_window(ctx);
         compareui::window(ctx, self);
@@ -603,6 +604,7 @@ impl App {
         // draw. Capture that choice before the next frame restores preferences.
         self.sync_prefs(ctx);
         exportui::window(ctx, self);
+        self.file_work_card(ctx);
         editpoints::curve_dialog(ctx, self);
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =
@@ -655,6 +657,7 @@ impl App {
         }
         self.report_dropped_steps();
         self.report_refusal();
+        self.check_blocked();
         self.poll_checks();
         self.poll_generation();
         self.poll_export();

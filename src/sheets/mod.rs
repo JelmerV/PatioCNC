@@ -23,6 +23,7 @@ pub(crate) mod layout;
 mod names;
 pub(crate) use names::name_program;
 pub(crate) mod plugs;
+mod zero;
 pub(crate) use boards::mixed_note;
 pub use boards::{list as thickness_list, under, under_relief, Boards, Cuts, Under};
 pub use effects::Effects;
@@ -33,6 +34,7 @@ pub use jobs::{
 pub(crate) use layout::{beside_all, meets_another, set_first_stock};
 pub use names::{file_suffix, label, numbered};
 pub use plugs::{of_plug, plug_stock, PlugPlace};
+pub(crate) use zero::{follow_z_zero, same_z_zero};
 
 /// Most sheets a project may have, the first included.
 pub const MAX_SHEETS: usize = 200;
@@ -256,10 +258,16 @@ pub fn of_shape(d: &ProjectData, id: ObjectId) -> Option<usize> {
     Places::new(d).of(bbox?)
 }
 
+/// The sheet that holds the box `bbox` (mm); the first when none does.
+pub fn at(d: &ProjectData, bbox: [f64; 4]) -> SheetView<'_> {
+    let sheets = all(d);
+    let k = Places::new(d).of(bbox).filter(|k| *k < sheets.len());
+    sheets[k.unwrap_or(0)]
+}
+
 /// The thickness of the sheet that holds the box `bbox` (mm); the first sheet's when none does.
 pub fn thickness_at(d: &ProjectData, bbox: [f64; 4]) -> f64 {
-    let k = Places::new(d).of(bbox).unwrap_or(0);
-    all(d).get(k).map_or(d.stock.t, |s| s.stock.t)
+    at(d, bbox).stock.t
 }
 
 #[cfg(test)]

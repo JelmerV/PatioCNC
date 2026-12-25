@@ -11,6 +11,7 @@ use patiocnc_core::ids::ObjectId;
 use patiocnc_core::reliefshapes::{self, Params, Profile};
 use patiocnc_core::selection::Selection;
 use patiocnc_core::sheets::Boards;
+use patiocnc_core::tools::ToolContext;
 
 /// A rebuild being worked out off the GUI thread, and the switch that cancels it.
 type Rebuild = (
@@ -52,10 +53,14 @@ impl ReliefTool {
 }
 
 impl App {
-    /// The closed shapes of the selection.
+    /// How many closed shapes the selection holds, those of groups included.
     pub fn closed_selection(&self) -> usize {
-        let d = self.doc.data();
-        patiocnc_core::ids::positions(d, self.doc.selection())
+        let lifted = ToolContext::of(&self.doc).lifted().and_then(Result::ok);
+        let (d, sel) = match &lifted {
+            Some(l) => (&l.data, &l.selection),
+            None => (self.doc.data(), self.doc.selection()),
+        };
+        patiocnc_core::ids::positions(d, sel)
             .into_iter()
             .filter(|&i| {
                 d.loops

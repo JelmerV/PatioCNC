@@ -29,6 +29,9 @@ fn a_drawing_never_starts_the_spindle() {
         l.iter().any(|x| x.starts_with("(Pen:")),
         "the program says it is a pen"
     );
+    assert!(l
+        .iter()
+        .any(|x| x.contains("below the stock top, up at 2 mm above it")));
     assert!(verify::hazards(&l).is_empty(), "{:?}", verify::hazards(&l));
     // the same text read with its pen marker removed is a cutting program with the spindle off, which the checker has to find
     let bare: Vec<String> = l
@@ -62,10 +65,13 @@ fn the_pen_goes_down_at_z0_and_up_by_the_lift_between_strokes() {
         downs.iter().all(|z| z.abs() < 1e-9),
         "pen down at Z0: {downs:?}"
     );
+    // after the pause the pen first goes back up to where the operation above the paper ended
+    assert_eq!(z_of(&real[1]), Some(15.0));
     let ups: Vec<f64> = real
         .iter()
         .filter(|x| x.starts_with("G0 Z"))
         .filter_map(|x| z_of(x))
+        .skip(1)
         .collect();
     assert!(
         ups.iter()
@@ -249,6 +255,12 @@ fn a_cutting_job_followed_by_a_drawing_stops_the_spindle_and_asks_for_the_pen() 
         .iter()
         .position(|x| x.starts_with("M0 ; Change tool to the pen"))
         .expect("a stop to change to the pen");
+    // Z0 is on the paper only when the job has it on the stock top; a new project has it on the bed
+    assert!(l[stop].ends_with("then touch off Z0 on the paper and resume"));
+    f.data.stock.zm = "h".into();
+    let bed = generate(&f.data, Units::Metric).unwrap().lines;
+    assert!(bed[stop].ends_with("then touch off Z0 and resume"));
+    f.data.stock.zm = "top".into();
     assert_eq!(l[stop - 1], "M5", "{:?}", &l[stop - 3..=stop]);
     assert!(
         l[stop..].iter().all(|x| !x.starts_with("M3")),

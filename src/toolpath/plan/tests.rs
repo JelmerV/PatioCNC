@@ -40,7 +40,11 @@ fn ctx(dia: f64, so: f64, mode: Mode) -> OpCtx {
         tab_n: 4.0,
         lead: 0.0,
         slow: 0.0,
-        troch: (mode == Mode::Trochoidal).then_some((dia * 0.2, dia * 0.2)),
+        troch: (mode == Mode::Trochoidal).then_some(Loops {
+            r: dia * 0.2,
+            adv: dia * 0.2,
+            ccw: true,
+        }),
         corners: None,
         kern: None,
     }
@@ -74,7 +78,7 @@ fn worst_intrusion(region: &[Path], dia: f64, so: f64, mode: Mode) -> (f64, usiz
         };
         gens = gens.max(gen + 1);
         let keep = match c.troch {
-            Some((rl, _)) if gen > 0 => (rm + rl) * S + (gen - 1) as f64 * st2,
+            Some(Loops { r: rl, .. }) if gen > 0 => (rm + rl) * S + (gen - 1) as f64 * st2,
             _ => rm * S + gen as f64 * st2,
         };
         let n = j.p.len();

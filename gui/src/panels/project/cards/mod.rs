@@ -43,6 +43,8 @@ pub(super) struct CardCtx<'a> {
     pub prev_id: Option<OperationId>,
     pub loops: &'a [LoopData],
     pub features: &'a [&'a LoopData],
+    /// The selected shapes, with every shape of a selected placed Part.
+    pub picked: &'a Selection,
     pub by_layer: &'a [patiocnc_core::ids::ObjectId],
     pub layer_names: &'a [(patiocnc_core::ids::LayerId, String)],
     pub tools: &'a [Tool],
@@ -211,6 +213,7 @@ pub(super) fn show_card_body(
         } else if opkind::shows(k, Setting::PassDepth, p) {
             changed |= rows::depth_rows(ui, id, p, tools, boards, l1);
         }
+        changed |= rows::vbit_pass_row(ui, id, p, tools, l1);
         changed |= rows::flat_rows(ui, id, p, tools, l1);
         changed |= rows::finish_steps(ui, id, p, tools, l1);
     }

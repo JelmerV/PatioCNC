@@ -28,7 +28,7 @@ use crate::settings::{
 use crate::workflow::StepOf;
 
 pub use crate::generators::fit_joints::Lost;
-pub use found::{found, found_on, kind_name, Found, Len, Mark, Row, State};
+pub use found::{found, found_at, found_on, kind_name, Found, Len, Mark, Row, State};
 
 pub const ID: ToolId = ToolId("fit_joints");
 
@@ -624,6 +624,7 @@ pub(crate) fn mixed_text(ts: &[f64]) -> String {
 
 impl TypedTool for FitJoints {
     type Params = Params;
+    const THROUGH_GROUPS: bool = true;
 
     fn descriptor() -> &'static ToolDescriptor {
         &DESCRIPTOR

@@ -10,6 +10,7 @@ use crate::document::Document;
 use crate::i18n::tr;
 use crate::ids::LayerId;
 use crate::model::{LoopData, ProjectData, TextSpec};
+use crate::parts::lift;
 use crate::{parts, shapes};
 
 /// Place text: the letters `loops` (with `spec` and `name`) become a new placed text on `layer`, or with `edit` the text group
@@ -22,6 +23,10 @@ pub fn place_text(
     edit: Option<i64>,
     layer: Option<LayerId>,
 ) -> Result<Outcome<()>, EditError> {
+    let along: Selection = spec.path_src.into_iter().collect();
+    if edit.is_none() && lift::needs(doc.data(), &along) {
+        return text_in_group(doc, loops, spec, name, layer, &along);
+    }
     let edit_gid = edit;
     let o = run_selecting(
         doc,
@@ -79,25 +84,7 @@ pub fn place_text(
                 }
                 sel
             } else {
-                let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
-                d.groups.push(crate::model::ShapeGroup {
-                    id: gid,
-                    name,
-                    locked: false,
-                    linked: None,
-                    generated: None,
-                    text: Some(spec),
-                });
-                for l in &mut loops {
-                    l.set_operation(None);
-                    l.grp = Some(gid);
-                    l.lay = layer;
-                }
-                let start = d.loops.len();
-                shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
-                (start..d.loops.len())
-                    .filter_map(|i| d.loops.get(i).map(|l| l.id))
-                    .collect()
+                new_text(d, loops, spec, name, layer)
             }
         },
         |sel: &Selection| Some(sel.clone()),
@@ -109,64 +96,61 @@ pub fn place_text(
     })
 }
 
-/// Import a drawing: its shapes, moved by `(ox, oy)`, become group `gid` named `gname`; the file's layers map onto the
-/// project's by name (a missing one is made, with the file's colour and state). The shapes become the selection.
-pub fn place_import(
+/// Adds the letters `loops` of a new text to `d`. Returns their ids.
+fn new_text(
+    d: &mut ProjectData,
+    mut loops: Vec<LoopData>,
+    spec: TextSpec,
+    name: String,
+    layer: Option<LayerId>,
+) -> Selection {
+    let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
+    d.groups.push(crate::model::ShapeGroup {
+        id: gid,
+        name,
+        locked: false,
+        linked: None,
+        generated: None,
+        text: Some(spec),
+    });
+    for l in &mut loops {
+        l.set_operation(None);
+        l.grp = Some(gid);
+        l.lay = layer;
+    }
+    let start = d.loops.len();
+    shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
+    d.loops[start..].iter().map(|l| l.id).collect()
+}
+
+/// [`place_text`] for a new text along shape `along` of a group: the letters go beside the shape into the group, so that the text
+/// follows it there. Nothing changes when the group cannot be changed from outside.
+fn text_in_group(
     doc: &mut Document,
-    imp: crate::svg::Imported,
-    gid: i64,
-    gname: String,
-    ox: f64,
-    oy: f64,
+    loops: Vec<LoopData>,
+    spec: TextSpec,
+    name: String,
+    layer: Option<LayerId>,
+    along: &Selection,
 ) -> Result<Outcome<()>, EditError> {
-    let label = crate::i18n::tr_f("Import {name}", &[("name", &gname)]);
+    let selected = doc.selection().clone();
+    let mut working = doc.data().clone();
+    let tool = |d: &mut ProjectData, along: &Selection| {
+        let ids = new_text(d, loops, spec, name, layer);
+        let from = |id: &ObjectId| (*id, along.iter().copied().collect());
+        let made = ids.iter().map(from).collect();
+        Ok((ids, made))
+    };
+    let ids = match lift::through(&mut working, along, tool, &selected) {
+        Ok((ids, _)) => ids,
+        Err(_) => return run(doc, None, |_| ()),
+    };
     let o = run_selecting(
         doc,
-        Some(&label),
-        |d| -> Selection {
-            let start = d.loops.len();
-            d.groups.push(crate::model::ShapeGroup {
-                id: gid,
-                name: gname,
-                locked: false,
-                linked: None,
-                generated: None,
-                text: None,
-            });
-            // the layers of the file: a layer of the project with the same name takes the shapes, otherwise a new one is made
-            // (with the file's colour, and hidden or locked as the file has it); shapes on no layer go on the active one
-            let ids: Vec<LayerId> = imp
-                .layers
-                .iter()
-                .map(|il| {
-                    if let Some(l) = d.all_layers().into_iter().find(|l| l.name == il.name) {
-                        return l.id;
-                    }
-                    let id = d.add_layer(&il.name);
-                    if let Some(l) = d.layer_mut(id) {
-                        if let Some(c) = il.color {
-                            l.color = crate::model::hex_rgb(c);
-                        }
-                        l.hidden = il.hidden;
-                        l.locked = il.locked;
-                    }
-                    id
-                })
-                .collect();
-            let active = crate::document::new_shape_layer_in(d);
-            for mut l in imp.loops {
-                shapes::translate(&mut l, ox, oy);
-                l.set_operation(None);
-                l.grp = Some(gid);
-                l.lay = match l.lay.and_then(|n| ids.get((n.get() - 1) as usize).copied()) {
-                    Some(LayerId::FIRST) => None,
-                    Some(id) => Some(id),
-                    None => active,
-                };
-                l.id = crate::ids::fresh(d);
-                d.loops.push(l);
-            }
-            d.loops[start..].iter().map(|l| l.id).collect()
+        Some(tr("Place text")),
+        |d| {
+            *d = working;
+            ids
         },
         |sel: &Selection| Some(sel.clone()),
     )?;
@@ -175,6 +159,50 @@ pub fn place_import(
         changed: o.changed,
         revision: o.revision,
     })
+}
+
+/// Adds the shapes of an imported drawing to `d`, moved by `by` and in no operation. Returns
+/// their ids.
+pub(super) fn add_drawing(
+    d: &mut ProjectData,
+    imp: crate::svg::Imported,
+    by: [f64; 2],
+) -> Selection {
+    let start = d.loops.len();
+    // the layers of the file: a layer of the project with the same name takes the shapes, otherwise a new one is made
+    // (with the file's colour, and hidden or locked as the file has it); shapes on no layer go on the active one
+    let ids: Vec<LayerId> = imp
+        .layers
+        .iter()
+        .map(|il| {
+            if let Some(l) = d.all_layers().into_iter().find(|l| l.name == il.name) {
+                return l.id;
+            }
+            let id = d.add_layer(&il.name);
+            if let Some(l) = d.layer_mut(id) {
+                if let Some(c) = il.color {
+                    l.color = crate::model::hex_rgb(c);
+                }
+                l.hidden = il.hidden;
+                l.locked = il.locked;
+            }
+            id
+        })
+        .collect();
+    let active = crate::document::new_shape_layer_in(d);
+    for mut l in imp.loops {
+        shapes::translate(&mut l, by[0], by[1]);
+        l.set_operation(None);
+        l.grp = None;
+        l.lay = match l.lay.and_then(|n| ids.get((n.get() - 1) as usize).copied()) {
+            Some(LayerId::FIRST) => None,
+            Some(id) => Some(id),
+            None => active,
+        };
+        l.id = crate::ids::fresh(d);
+        d.loops.push(l);
+    }
+    d.loops[start..].iter().map(|l| l.id).collect()
 }
 
 /// Finger joints: each shape at position `i` in `made` is replaced by its finger-jointed shapes; they become the selection.
@@ -302,26 +330,6 @@ pub fn text_to_outlines(doc: &mut Document, gid: i64) -> Result<Outcome<()>, Edi
         }
         d.groups.retain(|g| g.id != gid);
     })
-}
-
-/// Edit > Group: the selected objects become one group, which becomes the selection.
-pub fn group(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, EditError> {
-    let o = run_selecting(doc, None, |d| crate::selection::group(d, sel), Clone::clone)?;
-    Ok(Outcome {
-        value: (),
-        changed: o.changed,
-        revision: o.revision,
-    })
-}
-
-/// Edit > Ungroup: the groups in the selection fall apart.
-pub fn ungroup(doc: &mut Document, sel: &Selection) -> Result<Outcome<bool>, EditError> {
-    run(doc, None, |d| crate::selection::ungroup(d, sel))
-}
-
-/// Deletes the (now empty) shape group `id`.
-pub fn delete_group(doc: &mut Document, id: i64) -> Result<Outcome<()>, EditError> {
-    run(doc, None, |d| d.groups.retain(|x| x.id != id))
 }
 
 /// One frame of dragging the start of top-level shape `id` to fraction `f` of its outline.

@@ -233,6 +233,7 @@ enum Cut {
 /// The project: the shapes with one operation on all of them. Returns the flat cutter's radius.
 fn project(loops: Vec<LoopData>, cut: Cut, arcs: bool) -> (ProjectData, f64) {
     let mut d: ProjectData = shapes::blank_project().data;
+    d.stock.zm = "top".into(); // the depths below are read from the program as Z
     d.loops = loops;
     ids::normalize(&mut d);
     let sel: patiocnc_core::selection::Selection = d.loops.iter().map(|l| l.id).collect();
@@ -321,7 +322,7 @@ fn run(loops: &[LoopData], cut: Cut, units: Units, arcs: bool, r: &Reference) ->
 
 /// What a variant showed on the parent (main b163d2e, 23 December 2026): the most gouge and excess of its four rows, rounded
 /// up to the next 0.001 mm, and its program's lines in mm with arcs off and on. A row may not exceed them (lines by more than
-/// 3 %).
+/// 3 %). Two gouges are 0.001 mm higher since climb and conventional were put right: the arcs are fitted the other way round.
 struct Limit {
     gouge: f64,
     excess: f64,
@@ -481,12 +482,13 @@ fn rectangle_rounded_rectangle_and_polygon() {
     let limits = [
         lim(0.021, 0.001, [164, 99]),
         lim(0.004, 0.002, [514, 274]),
-        lim(0.007, 0.001, [241, 137]),
+        lim(0.008, 0.001, [241, 137]),
     ];
     report("rounded rectangle outside", Cut::Outside, &v, &r, limits);
     let limits = [
-        lim(0.002, 0.021, [225, 134]),
-        lim(0.002, 0.004, [405, 224]),
+        // the innermost rings turn sharply in chords of more than 25 degrees, which are not made into arcs
+        lim(0.002, 0.021, [225, 143]),
+        lim(0.002, 0.004, [405, 233]),
         lim(0.001, 0.008, [302, 208]),
     ];
     report("rounded rectangle pocket", Cut::Pocket, &v, &r, limits);
@@ -554,7 +556,7 @@ fn ellipse_profile_and_pocket() {
     ];
     report("ellipse outside", Cut::Outside, &v, &r, limits);
     let limits = [
-        lim(0.006, 0.021, [892, 386]),
+        lim(0.007, 0.021, [892, 386]),
         lim(0.006, 0.004, [1414, 647]),
         lim(0.006, 0.005, [1189, 540]),
     ];

@@ -104,7 +104,7 @@ fn describe_until(
     // a pen plotter: nothing spins
     let plotter = ts.plotter;
     if plotter {
-        rows.push(row(tr("Spindle"), tr("Stays off: the pen draws. Put the paper under it, set Z0 on the paper's surface, and make sure the pen is held so that it can lift and lower by Z alone.").to_string(), false));
+        rows.push(row(tr("Spindle"), tr("Stays off: the pen draws. Put the paper under it, with its surface as the stock top, and make sure the pen is held so that it can lift and lower by Z alone.").to_string(), false));
     }
 
     // Use this file's actual changes, including split files, secondary cutters and rack assignments.

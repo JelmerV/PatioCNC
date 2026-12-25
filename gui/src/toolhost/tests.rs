@@ -2,7 +2,9 @@
 //! result, Apply never writes a stale plan, and the window keeps its values.
 use super::*;
 
+mod groups;
 mod layout;
+mod search;
 use crate::app::actions::{action, ActionId, ACTIONS};
 use crate::app::ToolWin;
 use eframe::egui::{Pos2, Rect};

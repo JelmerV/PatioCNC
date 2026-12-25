@@ -112,9 +112,9 @@ pub const WIDTH: f64 = 244.0;
 pub const SHELF: f64 = 70.0;
 const GROOVE: f64 = 6.0;
 const BACK: f64 = 94.0;
-/// The lower left corners of the shelf and the back board on the stock.
+/// The lower left corners of the shelf and the back board on the stock: two cutters apart, so neither cut runs through the other's tabs.
 const SHELF_AT: [f64; 2] = [12.0, 8.0];
-const BACK_AT: [f64; 2] = [12.0, 94.0];
+const BACK_AT: [f64; 2] = [12.0, 96.5];
 /// First and last hole of a row; a label takes `LABEL` left of the first hole of its group.
 const FIRST: f64 = 38.0;
 const LAST: f64 = 226.0;
@@ -361,7 +361,7 @@ pub fn build(d: &mut ProjectData, rack: &Rack) -> Result<(), String> {
     const LARGE: &str = "6 mm flat end mill";
     const SMALL: &str = "1/8″ flat end mill";
     const VBIT: &str = "60° V-bit (1/4″)";
-    (d.stock.w, d.stock.h, d.stock.t) = (268.0, 196.0, THICK);
+    (d.stock.w, d.stock.h, d.stock.t) = (268.0, 198.0, THICK);
     d.notes = rack.notes.into();
 
     let groove = op(d, "Groove for the shelf", OpKind::Pocket, GROOVE, LARGE);
@@ -463,7 +463,8 @@ Assembly\n\
 Before cutting for real\n\
 - The groove is made for an 18 mm board with 0.15 mm of play: measure yours and change the groove to match.\n\
 - The 1/8″ end mill goes 14 mm deep in the bit holes, and to the bottom of the board in the slots and the screw holes, which the pockets have already lowered by 10 and 6 mm. Set its cutting length in the tool library so the program can check it.\n\
-- Set X0 Y0 at the lower-left corner and Z0 on the top of the stock, clamp the board at its left and right ends, and tick \"Air cut\" in each operation for a first run.";
+- Measure the stock and enter its thickness in Job setup. Z0 is on the bed under it, so every depth counts from that thickness.\n\
+- Set X0 Y0 at the lower-left corner and Z0 on the bed, clamp the board at its left and right ends, and tick \"Air cut\" in each operation for a first run.";
 const COLLET_NOTES: &str = "COLLET HOLDER\n\
 A rack for 19 ER collets, 244 mm wide, cut from one 18 mm board. It stands on the bench, or hangs on two screws on a tool wall.\n\
 \n\
@@ -490,4 +491,5 @@ Assembly\n\
 Before cutting for real\n\
 - The groove is made for an 18 mm board with 0.15 mm of play: measure yours and change the groove to match.\n\
 - The 1/8″ end mill goes 14 mm deep in the collet holes, and to the bottom of the board in the slots and the screw holes, which the pockets have already lowered by 10 and 6 mm. Set its cutting length in the tool library so the program can check it.\n\
-- Set X0 Y0 at the lower-left corner and Z0 on the top of the stock, clamp the board at its left and right ends, and tick \"Air cut\" in each operation for a first run.";
+- Measure the stock and enter its thickness in Job setup. Z0 is on the bed under it, so every depth counts from that thickness.\n\
+- Set X0 Y0 at the lower-left corner and Z0 on the bed, clamp the board at its left and right ends, and tick \"Air cut\" in each operation for a first run.";

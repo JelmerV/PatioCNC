@@ -1,4 +1,6 @@
-//! What does not fit: shapes beyond their stock, and stock beyond the machine.
+//! What does not fit: shapes beyond their stock, stock beyond the machine, and a safe height that is not above the stock.
+use super::{Finding, Kind};
+use crate::i18n::tr_f;
 use crate::model::{ProjectData, Stock};
 use crate::shapes::S;
 use crate::sheets;
@@ -79,4 +81,21 @@ pub fn shapes_beside_sheets(d: &ProjectData) -> Vec<usize> {
 /// The stock is larger than the machine's work area in any direction: the generator's own test.
 pub fn stock_exceeds_machine(st: &Stock, m: &crate::model::Machine) -> bool {
     st.w > m.x + 1e-6 || st.h > m.y + 1e-6 || st.t > m.z + 1e-6
+}
+
+/// A safe height on the stock's surface or below it.
+pub(super) fn safe_height(d: &ProjectData) -> Option<Finding> {
+    (d.job.safe <= 0.0).then(|| Finding {
+        sheet: None,
+        clamps: vec![],
+        kind: Kind::Setting,
+        op: None,
+        mv: None,
+        at: [0.0; 3],
+        count: 1,
+        msg: tr_f(
+            "The safe height is {v} mm: between cuts the tool moves at full speed on the stock's surface or below it, and drags over it or hits a clamp. Set it to a few millimetres.",
+            &[("v", &crate::toolpath::num(crate::toolpath::to_fixed(d.job.safe, 2)))],
+        ),
+    })
 }

@@ -170,8 +170,8 @@ fn mach_dialect_has_its_own_header_tool_changes_and_end() {
     );
     assert!(i6 < i3);
     assert_eq!(o.lines.last().unwrap(), "M30");
-    // the same moves as the GRBL output
-    assert_eq!(o.moves.len(), grbl.moves.len());
+    // the same moves as the GRBL output, but for its lift after the change by hand and the way down from the changer after both M6
+    assert_eq!(o.moves.len() + 1, grbl.moves.len() + 2);
     let j = serde_json::to_string(&d).unwrap();
     assert_eq!(
         serde_json::from_str::<ProjectData>(&j).unwrap().post_name(),

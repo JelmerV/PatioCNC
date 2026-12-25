@@ -3,11 +3,9 @@
 //! `overlays::OVERLAYS` painted between them at fixed places, one `overlays::Layer` at a time.
 
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::ids::OperationId;
-use patiocnc_core::selection::Selection;
 use std::sync::Arc;
 
-use crate::app::{App, CanvasState, Document, Drag, Mode, View};
+use crate::app::{App, CanvasState, Document, Drag, Mode};
 use crate::theme::op_color;
 use eframe::egui::{self, Color32, Pos2, Rect, Response, Stroke, Ui, Vec2};
 use patiocnc_core::shapes;
@@ -21,6 +19,8 @@ use super::overlays::{self, Layer, OverlayFrame};
 /// of the document version, worked out only for an overlay that is shown.
 pub(crate) struct RenderPrep {
     pub sel_info: Arc<crate::app::doc_memos::SelInfo>,
+    /// The live array copies and the shapes of placed Parts, when there are any.
+    pub placed: Option<Arc<patiocnc_core::expand::DisplayExpanded>>,
     pub part_ghosts: Option<Arc<Vec<patiocnc_core::model::LoopData>>>,
     pub stale: Option<patiocnc_core::stale::Stale>,
     pub drawing_findings: Option<Arc<Vec<patiocnc_core::checks::Finding>>>,
@@ -150,7 +150,7 @@ pub(super) fn paint(
         Stroke::new(1.5_f32, mat.stroke),
         egui::StrokeKind::Middle,
     );
-    // the Part editor: the rest of the drawing, the other instances of the Part among it, dimmed under the Part being edited
+    // the group editor: the rest of the drawing, the other instances of the Part among it, dimmed under the Part being edited
     if let Some(g) = &part_ghosts {
         painter.rect_filled(sr, 0.0, th.view().gamma_multiply(0.35));
         let col = th.shape_idle().gamma_multiply(0.4);
@@ -257,117 +257,28 @@ pub(super) fn paint(
     );
 
     let act_idx = d.ops.iter().position(|o| Some(o.id) == d.act);
-    draw_shapes_mesh(
+    super::shapes_mesh::draw(
         painter,
         &view,
         app,
         d,
         &th,
-        dark,
-        hover_op,
-        hover_ops,
-        &listed,
-        editing_nodes,
+        super::shapes_mesh::Look {
+            dark,
+            hover_op,
+            hover_ops,
+            listed: &listed,
+            editing_nodes,
+        },
     );
     overlays::paint(Layer::Shapes, &of);
-    // live ("virtual") array copies and the shapes of placed Part instances (`expand::for_display`): drawn dashed and muted,
-    // following every change to their originals; an instance that is not cut is fainter still
-    if !d.arrays.is_empty() || !d.instances.is_empty() {
-        let previewing = app.tools.array.open && app.canvas.ghost.owner == "array";
-        let shown = patiocnc_core::expand::for_display(d);
-        for expanded in &shown.shapes {
-            let shape = &expanded.geometry;
-            let r = &expanded.source;
-            if previewing && r.cell.is_some_and(|c| app.tools.array.editing == Some(c.0)) {
-                continue;
-            }
-            let preferred = app.canvas.solo_op.or(d.act);
-            let opi = d
-                .ops
-                .iter()
-                .position(|o| Some(o.id) == preferred && d.op_cuts(o, shape))
-                .or_else(|| d.ops.iter().position(|o| d.op_cuts(o, shape)));
-            let layer_col = if opi.is_none() {
-                d.layers
-                    .iter()
-                    .find(|x| x.id == d.layer_of(shape))
-                    .and_then(|x| x.rgb())
-                    .map(|c| Color32::from_rgb(c[0], c[1], c[2]))
-            } else {
-                None
-            };
-            let base = if app.doc.selection().contains(&r.shape)
-                || r.instance.is_some_and(|i| app.doc.selection().contains(&i))
-            {
-                th.shape_selected()
-            } else {
-                opi.map(|k| op_color(k, dark))
-                    .or(layer_col)
-                    .unwrap_or(th.shape_idle())
-            };
-            let solo_fade = if app
-                .canvas
-                .solo_op
-                .is_some_and(|id| !d.ops.iter().any(|o| o.id == id && d.op_cuts(o, shape)))
-            {
-                0.12
-            } else {
-                1.0
-            };
-            // in Operations a placed Part's shapes are features to pick: drawn like shapes, lit by the operation under the pointer
-            let feature = policy.features && r.instance.is_some() && r.cell.is_none();
-            let hot_op = hover_op
-                .and_then(|id| d.ops.iter().position(|o| o.id == id && d.op_cuts(o, shape)))
-                .or_else(|| {
-                    d.ops
-                        .iter()
-                        .position(|o| hover_ops.contains(&o.id) && d.op_cuts(o, shape))
-                });
-            let base = hot_op.map_or(base, |k| op_color(k, dark));
-            let strength = if hot_op.is_some() || feature {
-                1.0
-            } else {
-                0.55
-            };
-            let col =
-                base.gamma_multiply(strength * solo_fade * if r.skipped { 0.45 } else { 1.0 });
-            if shapes::is_point(shape) {
-                if let Some(b) = shapes::bbox(shape) {
-                    let s = to_s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
-                    let st = Stroke::new(1.4_f32, col);
-                    painter.circle_stroke(s, 4.0, st);
-                    painter.line_segment([s - Vec2::new(7.0, 0.0), s + Vec2::new(7.0, 0.0)], st);
-                    painter.line_segment([s - Vec2::new(0.0, 7.0), s + Vec2::new(0.0, 7.0)], st);
-                }
-                continue;
-            }
-            let mut pts: Vec<Pos2> = shape
-                .pts
-                .chunks_exact(2)
-                .map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S]))
-                .collect();
-            if shape.closed() {
-                if let Some(f) = pts.first().copied() {
-                    pts.push(f);
-                }
-            }
-            if pts.len() < 2 {
-                continue;
-            }
-            if feature && !r.skipped {
-                painter.add(egui::Shape::line(
-                    pts,
-                    Stroke::new(if hot_op.is_some() { 2.4_f32 } else { 1.6_f32 }, col),
-                ));
-            } else {
-                painter.extend(egui::Shape::dashed_line(
-                    &pts,
-                    Stroke::new(1.4_f32, col),
-                    5.0,
-                    3.5,
-                ));
-            }
-        }
+    if let Some(shown) = &prep.placed {
+        let hover = super::placed::Hover {
+            op: hover_op,
+            ops: hover_ops,
+            listed: &listed,
+        };
+        super::placed::paint(painter, &view, app, shown, hover);
     }
     if let Some(([x0, y0, x1, y1], copies)) = crate::tile_fill::tile_scene(&app.tools.tile_fill, d)
     {
@@ -408,37 +319,7 @@ pub(super) fn paint(
         }
         painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, th.accent())));
     }
-    // a dashed box round each selected group, so it is plain which shapes belong together (when the group is the whole selection, the selection box says it)
-    if editing_nodes.is_none() && !app.doc.selection().is_empty() && !app.group_is_whole_selection()
-    {
-        let mut ids: Vec<i64> = d
-            .loops
-            .iter()
-            .filter(|l| app.doc.selection().contains(&l.id))
-            .filter_map(|l| l.ug)
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        for g in ids {
-            if let Some(b) = shapes::bbox_many(d.loops.iter().filter(|l| l.ug == Some(g))) {
-                let r = Rect::from_two_pos(to_s([b[0], b[1]]), to_s([b[2], b[3]])).expand(2.0);
-                let pts = [
-                    r.left_top(),
-                    r.right_top(),
-                    r.right_bottom(),
-                    r.left_bottom(),
-                    r.left_top(),
-                ];
-                painter.extend(egui::Shape::dashed_line(
-                    &pts,
-                    Stroke::new(1.0_f32, th.shape_selected().gamma_multiply(0.7)),
-                    5.0,
-                    4.0,
-                ));
-            }
-        }
-    }
-    if let Some(b) = sel_info.bbox.filter(|_| editing_nodes.is_none()) {
+    if let Some(b) = (sel_info.shown_bbox).filter(|_| editing_nodes.is_none()) {
         let r = Rect::from_two_pos(to_s([b[0], b[1]]), to_s([b[2], b[3]])).expand(4.0);
         // a selected shape on a hidden layer is not drawn: its outline is only suggested, dashed, and the box says the same
         if sel_info.hidden.is_empty() {
@@ -477,7 +358,7 @@ pub(super) fn paint(
             }
         }
         if app.canvas.mode == Mode::Select
-            && sel_info.handles_apply
+            && sel_info.turns
             && policy.move_shapes
             && app.canvas.rotate_mode
         {
@@ -518,14 +399,24 @@ pub(super) fn paint(
             painter.circle_stroke(pv, 5.0, acc);
             painter.line_segment([pv - Vec2::new(8.0, 0.0), pv + Vec2::new(8.0, 0.0)], acc);
             painter.line_segment([pv - Vec2::new(0.0, 8.0), pv + Vec2::new(0.0, 8.0)], acc);
-        } else if app.canvas.mode == Mode::Select && sel_info.handles_apply && policy.move_shapes {
+        } else if app.canvas.mode == Mode::Select
+            && !app.canvas.rotate_mode
+            && (sel_info.handles_apply || sel_info.keeps_size.is_some())
+            && sel_info.fixed.is_none()
+            && policy.move_shapes
+        {
+            // a group that keeps its size has pale ones, which say why
+            let edge = match sel_info.keeps_size {
+                Some(_) => th.accent().gamma_multiply(0.35),
+                None => th.accent(),
+            };
             for h in 0..8 {
                 let hr = Rect::from_center_size(handle_screen(&view, b, h), Vec2::splat(9.0));
                 painter.rect_filled(hr, 2.0, th.view());
                 painter.rect_stroke(
                     hr,
                     2.0,
-                    Stroke::new(1.5_f32, th.accent()),
+                    Stroke::new(1.5_f32, edge),
                     egui::StrokeKind::Middle,
                 );
             }
@@ -646,241 +537,4 @@ pub(super) fn paint(
         crate::panels::status::pointer_at(ui.ctx(), Some([c[0] - zero.0, c[1] - zero.1]));
     }
     overlays::paint(Layer::Frame, &of);
-}
-
-#[derive(Clone, PartialEq, Eq)]
-struct ShapesMeshKey {
-    edit_ver: u64,
-    sel_hash: u64,
-    sel_len: usize,
-    solo_op: Option<OperationId>,
-    act_op: Option<OperationId>,
-    hover_op: Option<OperationId>,
-    hover_ops_hash: u64,
-    listed_hash: u64,
-    editing_nodes: Option<ObjectId>,
-    scale_bits: u32,
-    ppp_bits: u32,
-    dark: bool,
-    accent: Color32,
-}
-
-#[derive(Clone)]
-struct CachedShapesMesh {
-    key: ShapesMeshKey,
-    base: Pos2,
-    mesh: egui::Mesh,
-}
-
-fn hash_slice<T: std::hash::Hash>(items: &[T]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    items.len().hash(&mut h);
-    for x in items {
-        x.hash(&mut h);
-    }
-    h.finish()
-}
-
-fn hash_set(set: &Selection) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    set.len().hash(&mut h);
-    for &x in set {
-        x.hash(&mut h);
-    }
-    h.finish()
-}
-
-#[allow(clippy::too_many_arguments)] // Per-frame 2D shape mesh cache helper taking view, theme, and hover state
-fn draw_shapes_mesh(
-    painter: &egui::Painter,
-    view: &View,
-    app: &App,
-    d: &patiocnc_core::model::ProjectData,
-    th: &crate::theme::Theme,
-    dark: bool,
-    hover_op: Option<OperationId>,
-    hover_ops: &[OperationId],
-    listed: &[ObjectId],
-    editing_nodes: Option<ObjectId>,
-) {
-    if d.loops.is_empty() {
-        return;
-    }
-    let preview_dimming = !app.canvas.ghost.hide.is_empty()
-        || (app.tools.text.open
-            && app.tools.text.edit.is_some()
-            && !app.tools.text.preview.is_empty());
-    let ctx = painter.ctx();
-    let ppp = ctx.pixels_per_point();
-    let base = view.w2s([0.0, 0.0]);
-    let key = ShapesMeshKey {
-        edit_ver: app.doc.edit_ver(),
-        sel_hash: hash_set(app.doc.selection()),
-        sel_len: app.doc.selection().len(),
-        solo_op: app.canvas.solo_op,
-        act_op: d.act,
-        hover_op,
-        hover_ops_hash: hash_slice(hover_ops),
-        listed_hash: hash_slice(listed),
-        editing_nodes,
-        scale_bits: view.scale.to_bits(),
-        ppp_bits: ppp.to_bits(),
-        dark,
-        accent: th.accent(),
-    };
-    let cache_id = egui::Id::unique("shapes_mesh_cache");
-    let build = || {
-        let mut tess = egui::epaint::Tessellator::new(
-            ppp,
-            egui::epaint::TessellationOptions {
-                feathering: d.loops.len() <= 1000,
-                ..Default::default()
-            },
-            [1, 1],
-            vec![],
-        );
-        let mut mesh = egui::Mesh::default();
-        let preferred = app.canvas.solo_op.or(d.act);
-        let to_s = |p: [f64; 2]| view.w2s(p);
-        for (i, l) in d.loops.iter().enumerate() {
-            if d.shape_hidden(l) {
-                continue;
-            }
-            let opi = d
-                .ops
-                .iter()
-                .position(|o| Some(o.id) == preferred && d.op_cuts(o, l))
-                .or_else(|| d.ops.iter().position(|o| d.op_cuts(o, l)));
-            let selected = app.doc.selection().contains(&l.id);
-            let layer_col = if opi.is_none() {
-                d.layers
-                    .iter()
-                    .find(|x| x.id == d.layer_of(l))
-                    .and_then(|x| x.rgb())
-                    .map(|c| Color32::from_rgb(c[0], c[1], c[2]))
-            } else {
-                None
-            };
-            let col = if selected {
-                th.shape_selected()
-            } else {
-                opi.map(|k| op_color(k, dark))
-                    .or(layer_col)
-                    .unwrap_or(th.shape_idle())
-            };
-            let faded = preview_dimming && app.dimmed_by_preview(i);
-            let solo_fade = if app
-                .canvas
-                .solo_op
-                .is_some_and(|id| !d.ops.iter().any(|o| o.id == id && d.op_cuts(o, l)))
-            {
-                0.12
-            } else {
-                1.0
-            };
-            let hot_op = hover_op
-                .and_then(|id| d.ops.iter().position(|o| o.id == id && d.op_cuts(o, l)))
-                .or_else(|| {
-                    d.ops
-                        .iter()
-                        .position(|o| hover_ops.contains(&o.id) && d.op_cuts(o, l))
-                });
-            let hot = hot_op.is_some() || listed.contains(&l.id);
-            let col = if let Some(k) = hot_op {
-                op_color(k, dark)
-            } else if hot {
-                th.accent()
-            } else if faded {
-                col.gamma_multiply(0.3 * solo_fade)
-            } else {
-                col.gamma_multiply(solo_fade)
-            };
-            if shapes::is_point(l) {
-                if let Some(b) = shapes::bbox(l) {
-                    let s = to_s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
-                    let st = Stroke::new(if selected { 2.5_f32 } else { 1.8_f32 }, col);
-                    tess.tessellate_circle(
-                        egui::epaint::CircleShape::stroke(s, 4.0, st),
-                        &mut mesh,
-                    );
-                    tess.tessellate_path(
-                        &egui::epaint::PathShape::line(
-                            vec![s - Vec2::new(8.0, 0.0), s + Vec2::new(8.0, 0.0)],
-                            st,
-                        ),
-                        &mut mesh,
-                    );
-                    tess.tessellate_path(
-                        &egui::epaint::PathShape::line(
-                            vec![s - Vec2::new(0.0, 8.0), s + Vec2::new(0.0, 8.0)],
-                            st,
-                        ),
-                        &mut mesh,
-                    );
-                }
-                continue;
-            }
-            let mut pts: Vec<Pos2> = l
-                .pts
-                .chunks_exact(2)
-                .map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S]))
-                .collect();
-            if l.closed() {
-                if let Some(f) = pts.first().copied() {
-                    pts.push(f);
-                }
-            }
-            let stroke = Stroke::new(
-                if hot {
-                    3.0_f32
-                } else if faded {
-                    1.2_f32
-                } else if editing_nodes == Some(l.id) {
-                    3.0_f32
-                } else if selected {
-                    2.5_f32
-                } else {
-                    1.8_f32
-                },
-                if editing_nodes == Some(l.id) {
-                    th.accent()
-                } else {
-                    col
-                },
-            );
-            tess.tessellate_path(&egui::epaint::PathShape::line(pts, stroke), &mut mesh);
-        }
-        mesh
-    };
-    if preview_dimming {
-        let mesh = build();
-        if !mesh.is_empty() {
-            painter.add(egui::Shape::mesh(mesh));
-        }
-        return;
-    }
-    let cached: std::sync::Arc<CachedShapesMesh> =
-        match ctx.data(|x| x.get_temp::<std::sync::Arc<CachedShapesMesh>>(cache_id)) {
-            Some(c) if c.key == key => c,
-            _ => {
-                let arc = std::sync::Arc::new(CachedShapesMesh {
-                    key,
-                    base,
-                    mesh: build(),
-                });
-                ctx.data_mut(|x| x.insert_temp(cache_id, std::sync::Arc::clone(&arc)));
-                arc
-            }
-        };
-    if cached.mesh.is_empty() {
-        return;
-    }
-    let mut mesh = cached.mesh.clone();
-    let delta = base - cached.base;
-    if delta != Vec2::ZERO {
-        mesh.translate(delta);
-    }
-    painter.add(egui::Shape::mesh(mesh));
 }

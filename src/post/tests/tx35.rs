@@ -38,8 +38,10 @@ fn shipped_tx35_manifest_has_expected_settings() {
             .collect::<Vec<_>>(),
         vec![
             ("arcs", PropValue::Bool(true)),
+            ("end_code", PropValue::Text(String::new())),
             ("park_z", PropValue::Number(29.52)),
             ("preselect_next_tool", PropValue::Bool(false)),
+            ("start_code", PropValue::Text(String::new())),
             ("start_feed", PropValue::Number(5000.0)),
             ("stop_spindle_before_tool_change", PropValue::Bool(true))
         ]

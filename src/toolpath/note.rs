@@ -290,13 +290,19 @@ note_codes! {
     ToolValues => "tool.check-values", Tool;
     /// An inlay without closed shapes.
     InlayNoClosedShapes => "operation.inlay-no-closed-shapes", Operation;
-    /// An inlay with a V-bit tip radius: the plug will not fit exactly.
+    /// An inlay whose V-bit has a tip too round to close: where, how far the plug stays up and which tip radius closes it.
     InlayTipRadius => "tool.inlay-tip-radius", Tool;
+    /// An inlay plug's room under it: more than the depth, or less than the V-bit leaves on the pocket's floor.
+    InlayRoom => "operation.inlay-room", Operation;
+    /// An inlay plug cut deeper than its blank is thick.
+    InlayPlugTooTall => "operation.inlay-plug-too-tall", Operation;
+    /// An inlay whose shapes the V-bit's passes could not be worked out for.
+    InlayShapeRefused => "geometry.inlay-shape-refused", Geometry;
     /// An inlay's depth limited by the V-bit's diameter.
     InlayDepthLimited => "tool.inlay-depth-limited", Tool;
     /// An inlay's shapes are too thin for the V-bit at this depth.
     InlayNoVbitPath => "geometry.inlay-no-vbit-toolpath", Geometry;
-    /// An inlay's floor is too narrow for the flat end mill.
+    /// An inlay's floor is too narrow for the flat end mill: the V-bit clears it.
     InlayFloorTooNarrow => "geometry.inlay-floor-too-narrow", Geometry;
     /// An inlay plug with nothing to cut out.
     InlayNothingToCutOut => "geometry.inlay-nothing-to-cut-out", Geometry;
@@ -410,6 +416,17 @@ note_codes! {
     JobAccuracy => "general.job-accuracy", General;
     /// A curve too coarse or fine for it.
     CurveAccuracy => "geometry.curve-accuracy", Geometry;
+
+    /// Outlines drawn twice in the same place: cut once.
+    DoubleOutline => "geometry.double-outline", Geometry;
+    /// An outline almost on top of another one: the shape is the thin ring between them.
+    NearDoubleOutline => "geometry.near-double-outline", Geometry;
+    /// Corners too sharp for a corner relief: they go without one.
+    CornerReliefTooSharp => "geometry.corner-relief-too-sharp", Geometry;
+    /// A V-bit or engraving bit with a tip radius: with a flat point the walls come out wider.
+    FlatPointWider => "tool.flat-point-wider", Tool;
+    /// Parts of an adaptive pocket too narrow for an opening of loops: cut in the full width of the tool.
+    AdaptiveNarrow => "geometry.adaptive-narrow", Geometry;
 
     /// A fault in the generator (an `internal:` message): report it with the project.
     Internal => "internal.fault", Internal;

@@ -2,7 +2,6 @@
 use super::*;
 use patiocnc_core::document::{GestureFailure, StepFailure, StepRefusal};
 use patiocnc_core::i18n::{tr, tr_f};
-use patiocnc_core::selection::Selection;
 
 impl App {
     /// Test fixtures: the project `f` makes from the current one, loaded as a file is (no undo step, nothing unsaved), then the
@@ -123,20 +122,21 @@ impl App {
             .ui
             .notes
             .iter()
-            .filter(|(until, _)| match *until {
-                NoteUntil::Fits(g) => {
-                    match shapes::bbox_many(d.loops.iter().filter(|l| l.grp == Some(g))) {
+            .filter(|(until, _)| match until {
+                NoteUntil::Fits(ids) => {
+                    let ids = ids.iter().copied().collect();
+                    let there = patiocnc_core::parts::lift::placed_shapes(d, &ids);
+                    match shapes::bbox_many(there.iter()) {
                         Some(b) => {
                             (b[2] - b[0]) <= d.stock.w + 1e-6 && (b[3] - b[1]) <= d.stock.h + 1e-6
                         }
                         None => true,
                     }
                 }
-                NoteUntil::Closed(g) => !d
-                    .loops
-                    .iter()
-                    .any(|l| l.grp == Some(g) && patiocnc_core::cleanup::is_open_path(l)),
-                NoteUntil::NotText(g) => !d.groups.iter().any(|x| x.id == g && x.text.is_some()),
+                NoteUntil::Closed(ids) => !(d.loops.iter())
+                    .chain(d.parts.iter().flat_map(|p| &p.loops))
+                    .any(|l| ids.contains(&l.id) && patiocnc_core::cleanup::is_open_path(l)),
+                NoteUntil::NotText(g) => !d.groups.iter().any(|x| x.id == *g && x.text.is_some()),
             })
             .map(|(_, s)| s.clone())
             .collect();
@@ -181,6 +181,7 @@ impl App {
                 )
             })
             .filter(|o| !geometry.clone().any(|l| d.op_cuts(o, l)))
+            .filter(|o| !(d.opened.as_ref()).is_some_and(|g| g.ops.contains(&o.id)))
             .map(|o| o.id)
             .collect();
         let fresh: Vec<patiocnc_core::ids::OperationId> = empty
@@ -233,7 +234,6 @@ impl App {
         let is_text =
             |d: &ProjectData, g: i64| d.groups.iter().any(|x| x.id == g && x.text.is_some());
         let mut texts: Vec<i64> = Vec::new();
-        let mut ugs: Vec<i64> = Vec::new();
         let mut group_selected: std::collections::HashSet<ObjectId> =
             std::collections::HashSet::new();
         for l in &before.loops {
@@ -246,17 +246,12 @@ impl App {
                     texts.push(g);
                 }
             }
-            if let Some(g) = l.ug {
-                ugs.push(g);
-            }
-            if in_text || l.ug.is_some() {
+            if in_text {
                 group_selected.insert(l.id);
             }
         }
         texts.sort_unstable();
         texts.dedup();
-        ugs.sort_unstable();
-        ugs.dedup();
         let stepped = if undo {
             self.doc.try_undo(s)
         } else {
@@ -300,9 +295,7 @@ impl App {
         let add: Vec<ObjectId> = d
             .loops
             .iter()
-            .filter(|l| {
-                l.grp.is_some_and(|g| texts.contains(&g)) || l.ug.is_some_and(|g| ugs.contains(&g))
-            })
+            .filter(|l| l.grp.is_some_and(|g| texts.contains(&g)))
             .map(|l| l.id)
             .collect();
         self.doc.sel_mut().extend(add);
@@ -347,29 +340,29 @@ impl App {
     }
 
     pub fn delete_selection(&mut self) {
-        if self.doc.selection().is_empty() {
+        if self.doc.selection().is_empty() || self.delete_refused() {
             return;
         }
-        // shapes on a locked layer stay: say so, and delete the rest of the selection
+        // a shape picked together with its Part goes, or stays, with it
         let d = self.doc.data();
-        let kept: Vec<ObjectId> = d
-            .loops
-            .iter()
-            .filter(|l| self.doc.selection().contains(&l.id) && d.shape_locked(l))
-            .map(|l| l.id)
-            .collect();
+        let own = d.parts.iter().flat_map(|p| p.loops.iter().map(|l| l.id));
+        let own: std::collections::HashSet<ObjectId> = own.collect();
+        self.doc.sel_mut().retain(|id| !own.contains(id));
+        // locked shapes and groups stay: say so, and delete the rest of the selection
+        let (d, sel) = (self.doc.data(), self.doc.selection());
+        let (kept, count) = patiocnc_core::locks::kept_from_delete(d, sel);
         if !kept.is_empty() {
             self.doc.sel_mut().retain(|id| !kept.contains(id));
             self.say(
                 Level::Info,
                 patiocnc_core::i18n::tr_n(
-                    kept.len() as u64,
+                    count as u64,
                     "{n} shape on a locked layer was not deleted.",
                     "{n} shapes on a locked layer were not deleted.",
                 ),
             );
             if self.doc.selection().is_empty() {
-                self.doc.set_selection(kept.into_iter().collect());
+                self.doc.set_selection(kept);
                 return;
             }
         }
@@ -551,15 +544,6 @@ impl App {
         changed
     }
 
-    pub fn duplicate_selection(&mut self) {
-        if self.doc.selection().is_empty() {
-            return;
-        }
-        let sel = self.doc.selection().clone();
-        let r = patiocnc_core::commands::modify::duplicate(&mut self.doc, &sel);
-        self.command(r);
-    }
-
     /// Grows (or shrinks) the selected closed shapes by `dist` mm. With `keep` the originals stay and the
     /// results are added; otherwise a result replaces its original. Returns a note when something was skipped. For tests and the
     /// action fuzz: the Offset window applies through the tool host (`toolhost`), with the same plan and commit.
@@ -574,7 +558,16 @@ impl App {
         patiocnc_core::tools::offset::note(skips, dist).map(|n| n.text)
     }
 
-    /// True when a selected shape belongs to a locked imported drawing or is on a locked layer.
+    /// True when the selection cannot be moved or turned as a whole; the message bar then says why.
+    pub fn move_refused(&mut self) -> bool {
+        let why = patiocnc_core::why::movable(self.doc.data(), self.doc.selection());
+        if let Some(why) = why {
+            self.blocked(tr(why));
+        }
+        why.is_some()
+    }
+
+    /// True when something selected is locked (`patiocnc_core::locks`).
     pub fn sel_locked(&self) -> bool {
         self.doc.sel_locked()
     }
@@ -586,14 +579,14 @@ impl App {
             .load_from(self.doc.data(), self.doc.selection());
     }
 
-    /// True when this shape belongs to a locked imported drawing or is on a locked layer.
+    /// True when this shape, loose or in a group, is locked.
     pub fn loop_locked(&self, id: ObjectId) -> bool {
         self.doc.loop_locked(id)
     }
 
     /// Mirrors the selection about its own centre, left to right or top to bottom (Modify menu).
     pub fn mirror_selection(&mut self, left_right: bool) {
-        if self.doc.selection().is_empty() || self.sel_locked() {
+        if self.doc.selection().is_empty() || self.move_refused() {
             return;
         }
         self.canvas.rotate_mode = false;
@@ -606,7 +599,7 @@ impl App {
     /// spacing; the copy becomes the selection (Modify menu, right-click menu, palette).
     pub fn mirror_copy_selection(&mut self, left_right: bool) {
         let sel = self.doc.selection().clone();
-        if patiocnc_core::why::editable(self.doc.data(), &sel).is_some() {
+        if patiocnc_core::why::mirror_copy(self.doc.data(), &sel).is_some() {
             return;
         }
         self.canvas.rotate_mode = false;
@@ -621,7 +614,7 @@ impl App {
 
     /// Turns the selection by `deg` degrees (counter-clockwise is positive) about the centre of its box (Modify menu).
     pub fn rotate_selection_by(&mut self, deg: f64) {
-        if self.doc.selection().is_empty() || self.sel_locked() {
+        if self.doc.selection().is_empty() || self.move_refused() {
             return;
         }
         let d = self.doc.data();
@@ -638,7 +631,7 @@ impl App {
 
     /// Shows the rotate handles and the angle field for the selection, like a double click on it (Modify menu).
     pub fn start_rotate(&mut self) {
-        if self.doc.selection().is_empty() || self.sel_locked() {
+        if self.doc.selection().is_empty() || self.move_refused() {
             return;
         }
         self.canvas.mode = Mode::Select;
@@ -648,7 +641,7 @@ impl App {
     }
 
     pub fn nudge(&mut self, dx: f64, dy: f64) {
-        if self.doc.selection().is_empty() || self.sel_locked() {
+        if self.doc.selection().is_empty() || self.move_refused() {
             return;
         }
         self.canvas.rotate_mode = false;
@@ -758,16 +751,6 @@ impl App {
             .map(|(_, l)| l)
             .chain(snap.extra.iter())
             .filter(|l| crate::osnap::reaches(l, around, snap.tol_mm))
-            .collect()
-    }
-
-    /// The shapes of the visible placed Parts in the drawing's coordinates, leaving out the instances in `skip` (being moved).
-    pub fn instance_snap_shapes(&self, skip: &Selection) -> Vec<patiocnc_core::model::LoopData> {
-        let d = self.doc.data();
-        patiocnc_core::parts::placed_shapes(d, |i| !skip.contains(&i.id))
-            .into_iter()
-            .map(|(_, l)| l)
-            .filter(|l| !l.hide)
             .collect()
     }
 

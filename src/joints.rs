@@ -228,7 +228,6 @@ pub fn reliefs_with_undercut(
             el: None,
             pt: None,
             grp: None,
-            ug: None,
             lay: None,
             fj: None,
             pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(),
@@ -466,7 +465,6 @@ pub fn refit(group: &[&LoopData], depth: f64) -> Refit {
         Some((mut ls, _)) => {
             for (l, g) in ls.iter_mut().zip(group.iter()) {
                 l.grp = g.grp;
-                l.ug = g.ug;
                 l.lay = g.lay;
                 l.ops = g.ops.clone();
             }

@@ -1,6 +1,6 @@
 //! Machine manager: the list of machines (name, rapid rate, time correction, work area) and the
 //! dialog to edit them, like the browser app's "Machines" dialog.
-use crate::app::App;
+use crate::app::{file_work::Access, App};
 use crate::csd::ShowFollowing;
 use crate::toolmgr::{config_dir, rlabel};
 use crate::widgets::Tip;
@@ -11,12 +11,11 @@ use patiocnc_core::machines::{self as machs, Loaded, Store};
 use patiocnc_core::post::{PropValue, LINE_NUMBERS};
 use patiocnc_core::toollib::SPEED_UNITS;
 
-/// The user's documents folder (`%USERPROFILE%\Documents`, `$HOME/Documents`), when there is one.
+/// The user's documents folder (`%USERPROFILE%\Documents`, `$HOME/Documents`), when the system names one.
 fn dirs_documents() -> Option<std::path::PathBuf> {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(|h| std::path::PathBuf::from(h).join("Documents"))
-        .filter(|d| d.is_dir())
 }
 
 /// The machine list from its folders (`<config dir>/machines/`; the list of a version before 0.8.0 is not read, and a note says so).
@@ -85,7 +84,6 @@ impl App {
             .map(|m| m.id.clone())
             .filter(|id| self.libs.machines.get(id).is_some())
             .unwrap_or_else(|| self.libs.machines.def.clone());
-        self.fill_machine_from_job(&id);
         let kept = self.libs.kept_post.clone().filter(|k| k.id == id);
         let m = self.libs.machines.resolve(&id).clone();
         match kept {
@@ -157,7 +155,6 @@ impl App {
         self.libs.keep_project_machine = false;
         self.libs.kept_post = None;
         self.libs.machines.def = id.to_string();
-        self.fill_machine_from_job(id);
         // the person's choice for this project: an undoable edit
         let m = self.libs.machines.resolve(id).clone();
         let r = patiocnc_core::commands::project::set_machine(&mut self.doc, &m);
@@ -165,17 +162,6 @@ impl App {
         self.apply_machine_units();
         self.tp.state.gen_pending = true;
         self.libs.machines_dirty = true;
-    }
-
-    /// A machine saved before the units moved onto it takes them from the session. (Not the safe Z: a machine of the list always has one,
-    /// `machines::DEFAULT_SAFE_Z` when it was saved without, never the open project's.)
-    fn fill_machine_from_job(&mut self, id: &str) {
-        let imperial = self.ui.imperial;
-        if let Some(m) = self.libs.machines.list.iter_mut().find(|m| m.id == id) {
-            if m.inches.is_none() {
-                m.inches = Some(imperial);
-            }
-        }
     }
 
     /// The machine's G-code units become the current choice (the G-code tab can still change it for the session).
@@ -194,20 +180,12 @@ impl App {
     /// Where the machine file dialogs open: the folder machines were last exported to or imported from, else the project's folder, else
     /// the documents folder. Never left to the system: on Windows a dialog without a folder opens in Quick access / Recent, which can take
     /// seconds to list (network drives, cloud folders).
-    pub fn machine_dir(&self) -> Option<std::path::PathBuf> {
-        crate::prefs::existing_dir(&self.ui.prefs.dir_machine)
-            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project))
-            .or_else(|| {
-                (!self.doc.path().is_empty())
-                    .then(|| {
-                        std::path::Path::new(self.doc.path())
-                            .parent()
-                            .map(|d| d.to_path_buf())
-                    })
-                    .flatten()
-                    .filter(|d| d.is_dir())
-            })
-            .or_else(dirs_documents)
+    pub fn machine_dir(&self) -> crate::prefs::StartDir {
+        crate::prefs::StartDir::default()
+            .or(&self.ui.prefs.dir_machine)
+            .or(&self.ui.prefs.dir_project)
+            .or_folder_of(self.doc.path())
+            .or_path(dirs_documents())
     }
 
     /// The save dialog of a machine export, for the selected machine.
@@ -232,7 +210,7 @@ impl App {
             let mut d = rfd::FileDialog::new()
                 .add_filter(tr("Machine"), &[machs::EXTENSION])
                 .set_file_name(fname);
-            if let Some(dir) = dir {
+            if let Some(dir) = dir.find() {
                 d = d.set_directory(dir);
             }
             d.save_file()
@@ -247,7 +225,7 @@ impl App {
                 tr("Machine"),
                 &[machs::EXTENSION, patiocnc_core::legacy::MACHINE_EXTENSION],
             );
-            if let Some(dir) = dir {
+            if let Some(dir) = dir.find() {
                 d = d.set_directory(dir);
             }
             d.pick_file()
@@ -280,16 +258,25 @@ impl App {
         let id = self.libs.mach_sel.clone();
         self.save_machines();
         let name = self.libs.machines.resolve(&id).name.clone();
-        let r = self
+        let bytes = self
             .libs
             .mach_store
             .folder_of(&id)
             .ok_or_else(|| tr("The machine has no folder yet.").to_string())
-            .and_then(|dir| machs::export_folder(&dir))
-            .and_then(|bytes| {
+            .and_then(|dir| machs::export_folder(&dir));
+        self.file_work(&p.clone(), Access::Write, move || {
+            let r = bytes.and_then(|bytes| {
                 patiocnc_core::persist::write_atomic(&p, &bytes).map_err(|e| e.to_string())
             });
+            Box::new(move |a: &mut App| a.say_mach_export(&name, r))
+        });
+    }
+
+    fn say_mach_export(&mut self, name: &str, r: Result<(), String>) {
         let ok = r.is_ok();
+        if !ok {
+            self.ui.file_work.stay_open();
+        }
         self.libs.mach_msg = match r {
             Ok(()) => tr_f("Exported \"{name}\".", &[("name", &name)]),
             Err(e) => tr_f("Could not export: {e}", &[("e", &e)]),
@@ -849,16 +836,21 @@ fn form(ui: &mut Ui, app: &mut App) {
     egui::Grid::new("mach_gcode").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
         // the post, its line numbers, arcs and the machine's own start and end code are on the Post tab (its properties)
         rlabel(ui, lcol, tr("G-code units"));
-        let in_now = m.inches.unwrap_or(false);
-        let (c, combo_resp) = crate::zoomcard::seg2(ui, ["mm", tr("inches")], ["", tr("A project that uses this machine writes its G-code in inches")], in_now as usize);
+        // none lit when the machine does not say
+        let in_now = m.inches;
+        let (c, combo_resp) = crate::zoomcard::seg2(ui, ["mm", tr("inches")], ["", tr("A project that uses this machine writes its G-code in inches")], in_now.map_or(2, usize::from));
         if let Some(i) = c { m.inches = Some(i == 1); changed = true; }
         // the code sits after the switch without taking any room from the grid, so the columns never move
         ui.painter().text(egui::pos2(combo_resp.rect.right() + 6.0, combo_resp.rect.center().y), egui::Align2::LEFT_CENTER,
-            if in_now { "(G20)" } else { "(G21)" }, egui::TextStyle::Small.resolve(ui.style()), ui.visuals().weak_text_color());
+            in_now.map_or("", |i| if i { "(G20)" } else { "(G21)" }), egui::TextStyle::Small.resolve(ui.style()), ui.visuals().weak_text_color());
         ui.end_row();
         rlabel(ui, lcol, tr_f("Safe Z ({unit})", &[("unit", &uname)]));
         let mut sz = m.safe.unwrap_or(machs::DEFAULT_SAFE_Z) / k;
         if crate::widgets::num(ui, [fw, 22.0], &mut sz, 0.1 / k, 200.0 / k, 0.5 / k, 3, "").tip(tr("Height above the stock where the tool travels between cuts")).changed() { m.safe = Some((sz * k).clamp(0.1, 200.0)); changed = true; }
+        ui.end_row();
+        rlabel(ui, lcol, tr_f("Parking height ({unit})", &[("unit", &uname)]));
+        let mut park = m.park.unwrap_or(0.0) / k;
+        if crate::widgets::num(ui, [fw, 22.0], &mut park, 0.0, m.z / k, 5.0 / k, 3, "").tip(tr("Height above the stock the tool goes up to at the end of the program, before it goes to X0 Y0. Moves between cuts stay at the safe Z. 0 = the post's own park height, or the safe Z when the post has none.")).changed() { m.park = if park > 0.0 { Some((park * k).min(m.z)) } else { None }; changed = true; }
         ui.end_row();
         rlabel(ui, lcol, tr("Spindle wait (s)"));
         let mut sw = m.spin_up_s();
@@ -1076,32 +1068,19 @@ mod tests {
             .is_some_and(|e| e.contains("another version of the post of \"Shop\"")));
     }
 
-    /// A list machine without a safe Z (saved before it moved onto the machine) has the documented default, not the open project's.
+    /// A machine that does not say its units keeps the current choice, and is not given one.
     #[test]
-    fn a_machine_without_a_safe_z_does_not_take_the_open_projects() {
-        let tmp = std::env::temp_dir().join(format!("patiocnc-safez-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(tmp.join("machines/old")).unwrap();
-        std::fs::write(tmp.join("machines/old/machine.json"), r#"{"id":"old","name":"Old","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"post":"builtin:grbl"}"#).unwrap();
-        let mut a = App::new(None);
-        a.edit(None, |d| {
-            d.job.safe = 9.0;
-        });
-        let l = Store::load(&tmp);
-        a.libs.machines = l.machines;
-        a.libs.mach_store = l.store;
-        a.libs.machines.def = "old".into();
-        a.sync_machine();
-        assert_eq!(
-            a.libs.machines.get("old").unwrap().safe,
-            Some(machs::DEFAULT_SAFE_Z)
-        );
-        assert_eq!(
-            a.doc.data().job.safe,
-            machs::DEFAULT_SAFE_Z,
-            "the machine decides the project's safe Z"
-        );
-        let _ = std::fs::remove_dir_all(&tmp);
+    fn a_machine_without_units_gets_none_made_up() {
+        for inches in [false, true] {
+            let mut a = App::new(None);
+            a.ui.imperial = inches;
+            let id = a.libs.machines.def.clone();
+            a.libs.machines.get_mut(&id).unwrap().inches = None;
+            a.set_machine(&id);
+            a.sync_machine();
+            assert_eq!(a.libs.machines.get(&id).unwrap().inches, None);
+            assert_eq!(a.ui.imperial, inches);
+        }
     }
 
     /// "Keep the project's post": the project keeps its copy of the post while the rest of the machine follows the list; changing the

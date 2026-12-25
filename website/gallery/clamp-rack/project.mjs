@@ -23,9 +23,9 @@ export function project(b, sheet) {
     return { id: i + 1, name: c.name, p };
   });
   return {
-    app: 'patio-cnc', v: 2, name: `Clamp rack: ${sheet.name}`,
+    app: 'patio-cnc', v: 6, name: `Clamp rack: ${sheet.name}`,
     data: {
-      stock: { w: sheet.w, h: sheet.h, t: sheet.t, mat: 'plywood', zr: 'll', zm: 'top', zh: 0 }, job: { safe: 8, air: false },
+      stock: { w: sheet.w, h: sheet.h, t: sheet.t, mat: 'plywood', zr: 'll', zm: 'h', zh: 0 }, job: { safe: 8 },
       ops, tools: [tool], loops, groups: [], gcode: '', notes: notes(b, sheet), act: 1, oid: ops.length, sid: loops.length, layers: list.map((c, i) => ({ id: i + 1, name: c.name })),
     },
   };
@@ -76,7 +76,7 @@ function notes(b, s) {
     '', 'Before cutting for real',
     `- Measure the sheet at several places. The joints are made for ${s.t} mm: with another thickness make the files again, do not only change the stock.`,
     `- PatioCNC uses your own machine for this project. It needs at least ${s.w} x ${s.h} mm of travel (File > Machines). The speeds, feeds and passes are a careful start for a stiff router: check them against your cutter and machine.`,
-    `- Hold the sheet down with vacuum or with screws in the waste, away from the paths. Set X0 Y0 at the lower-left corner and Z0 on the top of the sheet, and tick "Air cut" in each operation for a first run.`,
+    `- Hold the sheet down with vacuum or with screws in the waste, away from the paths. Set X0 Y0 at the lower-left corner and Z0 on the bed under the sheet, and tick "Air cut" in each operation for a first run.`,
     `- Calculated, not tested: with one side full and the other empty the rack can lean ${Math.floor(b.tilt)} degrees before it tips. The masses of the clamps are estimates. Do not let children climb on it.`,
   ].join('\n');
 }

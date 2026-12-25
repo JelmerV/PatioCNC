@@ -1,8 +1,8 @@
 //! Checks on a finished toolpath: things that would hurt the machine, the tool or the work. Some read the
 //! moves and the settings alone (too deep for the tool, outside the machine); the others replay the moves on
 //! the height-field simulation and look at what the tool touches (a rapid through material, a shank rubbing
-//! the walls, a clamp in the way). [`CHECKS`] registers them in order by stage: [`drawing`] runs the drawing stage on the
-//! document, [`run`] the CAM stages (limits, then contacts) on the expanded cutting view and the generated output.
+//! the walls, a clamp in the way), and `separation` and `sequence` look at what comes loose. [`CHECKS`] registers them in
+//! order by stage: [`drawing`] runs the drawing stage on the document, [`run`] the CAM stages (limits, then contacts) on the expanded cutting view and the generated output.
 use crate::clip::{self, Path};
 use crate::i18n::{tr, tr_f};
 use crate::model::{ProjectData, Tool};
@@ -23,8 +23,8 @@ enum Guard {
     Stay(Zone),
 }
 
-/// Closed paths indexed for the point test, worked out once: the checks test every sample of every cutting move against them, and
-/// going through every point of every path per sample made the checks of a big job take minutes. A grid says which paths' boxes
+/// Closed paths indexed for the point test, worked out once: checks test every sample of every cutting move against them, and
+/// going through every point of every path per sample made a big job take minutes. A grid says which paths' boxes
 /// reach each cell, and each path keeps its edges in horizontal bands, so a test looks at a few edges instead of all of them.
 struct Zone {
     paths: Vec<Ring>,
@@ -185,6 +185,8 @@ fn region_of(data: &ProjectData, op: usize) -> Vec<Path> {
     let Some(o) = data.ops.get(op) else {
         return vec![];
     };
+    // an outline drawn twice is cut once, as the generator does
+    let mut seen = std::collections::HashSet::new();
     let closed: Vec<Path> = data
         .loops
         .iter()
@@ -193,91 +195,11 @@ fn region_of(data: &ProjectData, op: usize) -> Vec<Path> {
                 && l.closed()
                 && l.pts.len() / 2 > 2
                 && !crate::shapes::is_point(l)
+                && seen.insert(crate::outlines::key(&l.pts))
         })
         .map(|l| l.path())
         .collect();
     clip::simplify_even_odd(&closed)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Kind {
-    TooDeep,
-    Spoilboard,
-    OutOfArea,
-    ZTravel,
-    RapidCut,
-    Shank,
-    Clamp,
-    Holder,
-    TooSmall,
-    Overcut,
-    Setting,
-    // the order of the operations and what a Chamfer's tip runs in (`sequence`)
-    CutLoose,
-    LooseOrder,
-    ChamferOrder,
-    ChamferReach,
-    // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
-    OutsideStock,
-    BesideSheets,
-    OnTwoSheets,
-    StockExceedsMachine,
-    NoOperation,
-    OpenContour,
-    EmptyOperation,
-    AllSkipped,
-}
-
-impl Kind {
-    /// The findings that name clamps (`Finding::clamps`): the cutter or the holder runs into one.
-    pub fn about_clamps(self) -> bool {
-        matches!(self, Kind::Clamp | Kind::Holder)
-    }
-    /// Said for information, not as a warning: something is not cut, which may be what the person wants.
-    pub fn is_info(self) -> bool {
-        matches!(self, Kind::NoOperation | Kind::EmptyOperation)
-    }
-    /// The findings of [`drawing`]: about the drawing, not the toolpath.
-    pub fn about_drawing(self) -> bool {
-        matches!(
-            self,
-            Kind::OutsideStock
-                | Kind::BesideSheets
-                | Kind::OnTwoSheets
-                | Kind::StockExceedsMachine
-                | Kind::NoOperation
-                | Kind::OpenContour
-                | Kind::EmptyOperation
-                | Kind::AllSkipped
-        )
-    }
-    pub fn title(self) -> &'static str {
-        match self {
-            Kind::TooDeep => tr("Deeper than the cutting length"),
-            Kind::Spoilboard => tr("Cuts into the table"),
-            Kind::OutOfArea => tr("Outside the machine"),
-            Kind::ZTravel => tr("Not enough Z travel"),
-            Kind::RapidCut => tr("Rapid move through material"),
-            Kind::Shank => tr("Shank rubbing the walls"),
-            Kind::Clamp => tr("Tool hits a clamp"),
-            Kind::Holder => tr("Tool holder hits a clamp"),
-            Kind::TooSmall => tr("Shape smaller than the tool"),
-            Kind::Overcut => tr("Tool cuts past the design"),
-            Kind::Setting => tr("Check the settings"),
-            Kind::CutLoose => tr("Part cut loose"),
-            Kind::LooseOrder => tr("Cut in a loose part"),
-            Kind::ChamferOrder => tr("Chamfer out of order"),
-            Kind::ChamferReach => tr("Chamfer cuts past the cleared side"),
-            Kind::OutsideStock => tr("Shapes outside the stock"),
-            Kind::BesideSheets => tr("Shapes beside the sheets"),
-            Kind::OnTwoSheets => tr("Shapes on two sheets"),
-            Kind::StockExceedsMachine => tr("Stock larger than the machine"),
-            Kind::NoOperation => tr("Shapes without an operation"),
-            Kind::OpenContour => tr("Open shapes in an operation"),
-            Kind::EmptyOperation => tr("Operations without shapes"),
-            Kind::AllSkipped => tr("Parts that are not cut"),
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -305,7 +227,7 @@ pub fn tool_of(d: &ProjectData, op: usize, role: ToolRole) -> Option<&Tool> {
     d.tools.iter().find(|t| t.id == id)
 }
 
-fn op_name(d: &ProjectData, op: usize) -> String {
+pub(crate) fn op_name(d: &ProjectData, op: usize) -> String {
     let kind = d
         .ops
         .get(op)
@@ -330,29 +252,6 @@ fn op_name(d: &ProjectData, op: usize) -> String {
         "Operation {n} ({kind})",
         &[("n", &(op + 1)), ("kind", &kind)],
     )
-}
-
-/// The tool holder as far as it is known: its radius and how far the tool tip sticks out below it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Holder {
-    pub r: f64,
-    pub stick: f64,
-}
-
-/// The holder of the tool that plays `role` in an operation, when both the machine's holder diameter and the tool's stick-out are
-/// known.
-pub fn holder_of(d: &ProjectData, op: usize, role: ToolRole) -> Option<Holder> {
-    let m = d.machine.as_ref().filter(|m| m.holder_on)?;
-    let dia = m.holder.filter(|v| *v > 0.0)?;
-    let stick = tool_of(d, op, role)?.stick;
-    if stick > 0.0 {
-        Some(Holder {
-            r: dia / 2.0,
-            stick,
-        })
-    } else {
-        None
-    }
 }
 
 /// What of the tool is in a clamp's way.
@@ -465,6 +364,9 @@ pub enum Stage {
     Drawing(fn(&ProjectData) -> Vec<Finding>),
     /// On the expanded cutting view and the generated output: [`run`].
     Cam(fn(&ProjectData, &Output) -> Vec<Finding>),
+    /// On a project with several sheets, with the place of one of them in `sheets::all` and the project it is cut as: what the job of a
+    /// sheet does not show by itself ([`run_sheet`]).
+    Sheets(fn(&ProjectData, usize, &ProjectData) -> Vec<Finding>),
 }
 /// One registered check.
 pub struct Check {
@@ -490,6 +392,22 @@ pub static CHECKS: &[Check] = &[
         id: "sequence",
         stage: Stage::Cam(sequence::sequence),
     },
+    Check {
+        id: "separation",
+        stage: Stage::Cam(separation::separation),
+    },
+    Check {
+        id: "zeros",
+        stage: Stage::Sheets(zeros::zeros),
+    },
+    Check {
+        id: "inlay",
+        stage: Stage::Cam(inlay::inlay),
+    },
+    Check {
+        id: "inlay-sheets",
+        stage: Stage::Sheets(inlay::on_two_sheets),
+    },
 ];
 
 pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
@@ -498,6 +416,20 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
     for check in CHECKS {
         if let Stage::Cam(run) = check.stage {
             findings.extend(run(expanded.as_ref(), out));
+        }
+    }
+    findings
+}
+
+/// The CAM checks of the program `out` of sheet `k` of `whole` (its place in `sheets::all`), made from `job`: those of [`run`], and with
+/// several sheets what shows only in the whole project.
+pub fn run_sheet(whole: &ProjectData, k: usize, job: &ProjectData, out: &Output) -> Vec<Finding> {
+    let mut findings = run(job, out);
+    if crate::sheets::several(whole) {
+        for check in CHECKS {
+            if let Stage::Sheets(run) = check.stage {
+                findings.extend(run(whole, k, job));
+            }
         }
     }
     findings
@@ -512,6 +444,7 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
     let t_stock = data.stock.t;
 
     // ---- from the settings and the moves alone ----
+    found.extend(bounds::safe_height(data));
     // how deep each operation goes with its cutting moves
     let mut deepest: Vec<Option<(f64, usize)>> = vec![None; data.ops.len()];
     let mut lowest: Option<(f64, usize)> = None;
@@ -603,12 +536,14 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
                 ),
             });
         }
-        // the highest the program lifts above the stock: the safe height, or an air cut's lift above it
+        // the highest the program lifts above the stock: the safe height, an air cut's lift above it, or the parking height at the
+        // end (not in the move list)
+        let park = mc.park.filter(|_| !out.moves.is_empty()).unwrap_or(0.0);
         let lift = out
             .moves
             .iter()
             .flat_map(|m| [m.from[2], m.to[2]])
-            .fold(data.job.safe, f64::max);
+            .fold(data.job.safe.max(park), f64::max);
         if mc.z > 0.0 && t_stock + lift > mc.z + 1e-6 {
             found.push(Finding { sheet: None, clamps: vec![], kind: Kind::ZTravel, op: None, mv: None, at: [0.0, 0.0, 0.0], count: 1,
                 msg: tr_f("The stock ({t} mm) plus the highest the tool lifts above it ({lift} mm) is more than the machine's Z travel ({z} mm).", &[("t", &format!("{:.1}", t_stock)), ("lift", &format!("{:.1}", lift)), ("z", &format!("{:.1}", mc.z))]) });
@@ -718,6 +653,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
         g.as_ref().is_some_and(|g| g.violates(x, y))
     };
     let mut over_done = vec![false; n_ops];
+    let mut watch = holder::Watch::default();
     // the corner reliefs each operation asks for: they leave the shape on purpose
     let reliefs: Vec<_> = (0..n_ops)
         .map(|op| corners::asked(data, op, &regions))
@@ -786,6 +722,9 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
                 Some(Part::Holder) => note(&mut found, Kind::Holder, i, clamp_first_contact(c, m.from, m.to, r, holder), tr_f("{op}: the tool holder runs into a clamp at {x}, {y} mm ({stick} mm of the tool shows below it, the clamp stands {height} mm above the stock).", &[("op", &op_name(data, m.op)), ("x", &format!("{:.0}", c.x)), ("y", &format!("{:.0}", c.y)), ("stick", &format!("{:.0}", holder.map_or(0.0, |h| h.stick))), ("height", &format!("{:.0}", c.height))]), Some(ci)),
                 None => {}
             }
+        }
+        if let Some(h) = holder {
+            found.extend(watch.look(data, &sim, &out.moves, i, h, r));
         }
         if m.cut
             && m.role == ToolRole::Main
@@ -872,6 +811,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
         }
         sim.advance(&out.moves, i + 1);
     }
+    found.extend(loose::loose(data, out, &sim));
     found
 }
 
@@ -902,6 +842,10 @@ pub fn drawing(d: &ProjectData) -> Vec<Finding> {
             findings.extend(run(d));
         }
     }
+    if d.opened.is_some() {
+        // for the rest
+        findings.retain(|f| f.kind != Kind::EmptyOperation);
+    }
     findings
 }
 
@@ -912,6 +856,14 @@ pub use bounds::{
     shapes_beside_sheets, shapes_on_two_sheets, shapes_outside_stock, shapes_outside_stock_on,
     stock_exceeds_machine,
 };
+mod holder;
+mod loose;
+pub use holder::{holder_of, Holder};
+mod inlay;
+mod kind;
+pub use kind::Kind;
+mod separation;
 mod sequence;
 #[cfg(test)]
 mod tests;
+mod zeros;

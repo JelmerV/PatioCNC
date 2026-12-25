@@ -88,7 +88,7 @@ pub struct SnapGrid {
     pub skip: Vec<usize>,
     /// The shapes of the visible placed Parts, in the drawing's coordinates, as further snap targets (set every frame; the instances
     /// being moved are left out).
-    pub extra: Vec<patiocnc_core::model::LoopData>,
+    pub extra: std::sync::Arc<Vec<patiocnc_core::model::LoopData>>,
 }
 
 impl Default for SnapGrid {
@@ -100,7 +100,7 @@ impl Default for SnapGrid {
             osnap_on: true,
             tol_mm: 0.5,
             skip: Vec::new(),
-            extra: Vec::new(),
+            extra: Default::default(),
         }
     }
 }
@@ -354,8 +354,9 @@ pub struct CanvasState {
     pub relief_tex: Option<(String, eframe::egui::TextureHandle)>,
     /// The backdrop as a texture (keyed by the picture it was made from).
     pub backdrop_tex: Option<(usize, eframe::egui::TextureHandle)>,
-    /// The in-place Part editor, when it is open (`app::part_edit`).
+    /// The in-place group editor, when it is open (`app::part_edit`).
     pub part_edit: Option<Box<super::part_edit::PartEditCtx>>,
+    pub tab_lookup: super::tab_lookup::TabLookup,
     /// The instance a Part feature was last picked on in Operations: its start marker and tabs are dragged there.
     pub feature_inst: Option<ObjectId>,
 }
@@ -416,6 +417,7 @@ impl Default for CanvasState {
             overlay_step: crate::app::Step::Design,
             relief_tex: None,
             part_edit: None,
+            tab_lookup: Default::default(),
             feature_inst: None,
             backdrop_tex: None,
         }

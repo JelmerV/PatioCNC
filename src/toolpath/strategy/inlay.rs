@@ -1,10 +1,16 @@
-//! Inlay pocket and inlay plug operations: V-bit sloped walls paired with a flat end mill clearing / cutout pass.
-use super::super::geom::{component_of, group_by_component, path_f, Kernel, S};
+//! Inlay pocket and inlay plug operations: a V-bit cuts the same sloped wall on both, so the plug wedges on its walls with
+//! room under it; a flat end mill clears the pocket's floor, the plug's holes and cuts the plug out. The geometry is worked
+//! out in docs/engineering/inlay-fit.md.
+mod axis;
+mod passes;
+
+use super::super::geom::{component_of, dist2, group_by_component};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::order::{visit_order, Place};
-use super::super::plan::{mk_jobs_cancel, Job, OpCtx, PlanTool};
+use super::super::plan::{mk_jobs_cancel, reversed, Job, OpCtx, PlanTool};
 use super::super::runs::run_jobs;
 use super::super::{num, to_fixed, ToolGeo};
+use super::vcarve::remaining_floor;
 use super::{
     custom_feeds_note, jobs_bytes, prepare_cut, second_tool_passes, OpInput, Planned, Prepared,
     ResolvedTools, Strategy,
@@ -12,27 +18,50 @@ use super::{
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
-use crate::modes::CutDir;
 use crate::opkind::{OpKind, Setting};
 use crate::role::ToolRole;
 use crate::toolpath::note::{Note, NoteCode, Unit};
+use passes::{Cone, From, Kind, Pass, Refused};
+
+/// The highest ridge the V-bit leaves between its rings on a pocket's floor (mm): that high where the floor narrows to a
+/// point or the rings close, half of it where they run side by side. The room under the plug has to hold it.
+pub(crate) const FLOOR_RIDGE: f64 = 0.2;
+/// How far a plug's slope goes on above the pocket's surface (mm of height): what a pocket cut a little too wide, or a plug
+/// a little too small, may sink before the walls stop meeting. It is sanded off with the back of the plug.
+const ABOVE: f64 = 1.0;
+/// The V-bit's rings over a floor are never closer than this (mm): a bit of 10 degrees still keeps to [`FLOOR_RIDGE`].
+const LEAST_STEP: f64 = 0.02;
+/// The least of a plug that must go into the pocket (mm).
+const LEAST_PLUG: f64 = 0.2;
+/// A plug the tools cannot seat closer than this is said so: the gap at the surface and how far it stays up (mm).
+pub(crate) const GAP_TARGET: f64 = 0.05;
+pub(crate) const PROUD_TARGET: f64 = 0.1;
 
 pub(in crate::toolpath) struct Inlay;
+
+/// One job of the flat end mill, with what the program says before it.
+struct Flat {
+    what: &'static str,
+    ctx: OpCtx,
+    zs: Vec<f64>,
+    jobs: Vec<Job>,
+}
 
 struct InlayReady {
     female: bool,
     vtool: Tool,
     ftool: Tool,
-    rings: Vec<(Path, f64)>,
-    /// The rings of each shape (indices into `rings`), in the order they were made.
-    ring_groups: Vec<Vec<usize>>,
-    ring_rev: bool,
+    passes: Vec<Pass>,
+    /// The passes of each shape (indices into `passes`): walls, then floor, then creases.
+    groups: Vec<Vec<usize>>,
+    /// The outline round each shape, for the order they are visited in.
+    outlines: Vec<Path>,
+    /// Whether a ring is cut backwards: along a wall, and over the floor.
+    ring_rev: [bool; 2],
     z0: f64,
     sz: f64,
     hop: f64,
-    flat_ctx: OpCtx,
-    flat_zs: Vec<f64>,
-    flat_jobs: Vec<Job>,
+    flats: Vec<Flat>,
 }
 
 enum InlayPrep {
@@ -40,32 +69,97 @@ enum InlayPrep {
     Ready(Box<InlayReady>),
 }
 
-/// Trace closed rings with a V-bit, each at its own depth (the tip's Z).
-#[allow(clippy::too_many_arguments)] // Ring emitter taking depth and feed parameters for V-bit inlay
-fn emit_rings(
+/// The passes of one shape in the order to cut them, from where the tool is (`at`, left where it ends): walls, then floor,
+/// then creases, as they come, and of each kind the nearest line next. A line is cut to its full depth before the next one,
+/// so its passes stay together ([`From`]).
+fn in_reach<'a>(
+    shape: &[&'a Pass],
+    at: &mut [f64; 2],
+    cancel: &Cancel,
+) -> Result<Vec<&'a Pass>, GenError> {
+    let end = |p: Option<&[f64; 3]>| p.map_or([0.0; 2], |q| [q[0], q[1]]);
+    let mut out = Vec::with_capacity(shape.len());
+    for kind in shape.chunk_by(|a, b| a.kind == b.kind) {
+        let mut lines: Vec<&[&Pass]> = kind.chunk_by(|_, b| b.from != From::Anywhere).collect();
+        while !lines.is_empty() {
+            cancel.check()?;
+            let mut next = (f64::MAX, 0);
+            for (i, line) in lines.iter().enumerate() {
+                let far = dist2(end(line[0].pts.first()), *at);
+                if far < next.0 {
+                    next = (far, i);
+                }
+            }
+            let line = lines.remove(next.1);
+            *at = end(line[line.len() - 1].pts.last());
+            out.extend_from_slice(line);
+        }
+    }
+    Ok(out)
+}
+
+/// A rapid down stops this far above the wood (mm).
+const NEAR: f64 = 0.5;
+
+/// Cut the V-bit's passes, each at its own depths. A pass that starts where the tool is goes straight down from there, one
+/// beside it ([`From::Across`]) is reached at its depth, and any other over the surface, at rapid down to just above the wood. A move that goes down is slowed so that it drops no faster than the plunge rate.
+#[allow(clippy::too_many_arguments)] // the heights and feeds of one V-bit
+fn emit(
     b: &mut PathBuilder,
-    rings: &[&(Path, f64)],
-    rev: bool,
+    passes: &[&Pass],
+    rev: [bool; 2],
     z0: f64,
     sz: f64,
     hop: f64,
     plunge: f64,
     feed: f64,
 ) {
-    for (idx, (p, z)) in rings.iter().enumerate() {
-        let pts = path_f(p, rev, true);
-        let a = pts[0];
+    for (idx, pass) in passes.iter().enumerate() {
+        let mut pts = pass.pts.clone();
+        if pass.ring && rev[usize::from(pass.kind == Kind::Floor)] {
+            pts.reverse();
+        }
+        let Some(&a) = pts.first() else { continue };
         b.pn = (idx + 1) as u32;
-        b.rapid(
-            None,
-            None,
-            Some(if idx > 0 { z0 + hop } else { sz }),
-            MoveKind::Retract,
-        );
-        b.rapid(Some(a[0]), Some(a[1]), None, MoveKind::Approach);
-        b.feed(None, None, Some(z0 + z), plunge, MoveKind::Plunge);
-        for q in pts {
-            b.feed(Some(q[0]), Some(q[1]), Some(z0 + z), feed, MoveKind::Cut);
+        let here = (b.cur[0] - a[0]).hypot(b.cur[1] - a[1]) < 1e-6 && b.cur[2] <= z0 + 1e-9;
+        if !here && pass.from == From::Across {
+            b.feed(Some(a[0]), Some(a[1]), None, feed, MoveKind::Cut);
+        } else if !here {
+            b.rapid(
+                None,
+                None,
+                Some(if idx > 0 { z0 + hop } else { sz }),
+                MoveKind::Retract,
+            );
+            b.rapid(Some(a[0]), Some(a[1]), None, MoveKind::Approach);
+            let cut = if let From::Over(depth) = pass.from {
+                depth
+            } else {
+                0.0
+            };
+            let near = z0 + NEAR - cut;
+            if near < b.cur[2] - 1e-9 {
+                b.rapid(None, None, Some(near), MoveKind::Approach);
+            }
+        }
+        if (b.cur[2] - (z0 - a[2])).abs() > 1e-9 {
+            b.feed(None, None, Some(z0 - a[2]), plunge, MoveKind::Plunge);
+        }
+        let mut at = a;
+        for q in pts.into_iter().skip(1) {
+            let len = (q[0] - at[0]).hypot(q[1] - at[1]);
+            let drop = q[2] - at[2];
+            if len < 1e-9 && drop.abs() < 1e-9 {
+                continue;
+            }
+            // (the program's numbers are rounded to a thousandth: a short move may come out that much steeper)
+            let f = if drop > 1e-9 {
+                feed.min((plunge * (len.hypot(drop) - 0.0015) / (drop + 0.001)).max(plunge))
+            } else {
+                feed
+            };
+            b.feed(Some(q[0]), Some(q[1]), Some(z0 - q[2]), f, MoveKind::Cut);
+            at = q;
         }
     }
     b.rapid(None, None, Some(sz), MoveKind::Retract);
@@ -96,11 +190,9 @@ impl Strategy for Inlay {
         // native shapes are read again finer, as a V-carve reads them (CV3d): the pocket and the plug follow the drawn curves
         let native = super::vcarve::native_region(&input.shapes, cancel)?;
         let region = native.as_ref().map_or(&setup.region, |(r, _)| r);
-        // and offset at the kernel share of the job accuracy, as a native Profile or Pocket is (CV3c); legacy shapes as always
+        // the end mill's paths are offset at the kernel share of the job accuracy, as a native Profile or Pocket is (CV3c)
         let kern = native.as_ref().and(setup.ctx.kern);
-        let kk = Kernel::of(kern);
         let (depth, z0, sz) = (setup.depth, setup.z0, setup.sz);
-        let (dia, so) = (tool.dia, tool.so);
 
         if !geo.cone {
             return Err(Note::error(NoteCode::InlayNeedsVbit, tr_f("Operation {n}: an inlay needs a V-bit, engraving or tapered tool; choose one in Manage…", &[("n", &(k + 1))]))
@@ -156,14 +248,7 @@ impl Strategy for Inlay {
             );
             return Ok(Prepared::new(notes, InlayPrep::Empty, 0));
         }
-        if geo.rt > 1e-9 {
-            notes.push(
-                Note::of_op(k, tr_f("{pre}the inlay assumes a sharp V-bit tip; with a tip radius the plug will not fit exactly.", &[("pre", &pre)]))
-                    .code(NoteCode::InlayTipRadius)
-                    .setting(Setting::Tool)
-                    .tool(ToolRole::Main, Some(&tool.id)),
-            );
-        }
+        let cone = Cone::of(geo);
         let tn = geo.tn;
         let pdepth = depth.min(geo.z_full);
         if depth > geo.z_full + 1e-6 {
@@ -181,18 +266,9 @@ impl Strategy for Inlay {
                 .value("depth", pdepth, Unit::Mm),
             );
         }
-        // how far the walls slope sideways over the whole depth
-        let total = pdepth * tn;
-        // a plug's glue gap and cut-out depth (an inlay pocket has neither)
-        let (fit, through) = inlay
-            .plug
-            .as_ref()
-            .map_or((0.0, 0.0), |p| (p.fit, p.through));
         let rf = ft.dia / 2.0;
         let hop = inlay.hop;
-        let sv = (dia * so / 100.0 * 0.25).min(0.3).max(0.05);
         let fpd = mill.pass;
-        let conv = cut.dir == CutDir::Conventional;
         let mkzs = |d: f64| -> Result<Vec<f64>, GenError> {
             let n = second_tool_passes(k, input.units, &ft, Setting::PassDepth, fpd, d)?;
             Ok((0..n).map(|i| -(d / n as f64) * (i as f64 + 1.0)).collect())
@@ -226,71 +302,252 @@ impl Strategy for Inlay {
             corners: None,
             kern,
         };
-        let ring_rev = !conv;
-
-        // V-bit rings: tip depth and the sideways position of the tool go together along the slope
-        let mut rings: Vec<(Path, f64)> = Vec::new();
-        if female {
-            // the tool at offset d inside the outline has its tip d / tn deep, so the wall slopes at the cone's angle
-            let mut cur = region.to_vec();
-            let mut d = 0.0;
-            loop {
-                if cancel.is_cancelled() {
-                    return Err(GenError::Cancelled);
-                }
-                let next = (d + sv).min(total);
-                if next - d < 1e-9 {
-                    break;
-                }
-                cur = kk.off_raw(&cur, -(next - d) * S);
-                d = next;
-                let q = kk.clean(&cur);
-                if q.is_empty() {
-                    break;
-                }
-                let z = (d / tn).min(pdepth);
-                for p in q {
-                    rings.push((p, -z));
-                }
-                if d >= total - 1e-9 {
-                    break;
-                }
+        // along a wall the wood is outside the ring in a pocket and inside it round a plug; a ring over the floor takes what
+        // is inside it
+        let ring_rev = [reversed(cut.dir, !female), reversed(cut.dir, true)];
+        // the V-bit's own depth per pass (the operation's pass depth is the end mill's)
+        let vpass = inlay.vbit_pass;
+        // what a rounded tip leaves in a crease holds the plug `up`, near `at`: said when it is more than the targets
+        let tip_note = |up: f64, at: [f64; 2]| -> Option<Note> {
+            let gap = up * tn;
+            if gap <= GAP_TARGET && up <= PROUD_TARGET {
+                return None;
             }
-        } else {
-            // plug: the V-bit runs along the wall of the boss, deepest at the base of the boss
-            let base = if fit > 0.0 {
-                kk.off(region, -fit * S)
-            } else {
-                region.to_vec()
+            let most = cone.tip * (GAP_TARGET / gap).min(PROUD_TARGET / up);
+            Some(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "⚠ {pre}the V-bit's rounded tip cannot cut the corners and narrow parts to the bottom: near X {x} Y {y} the plug stays about {up} {un} up, with a gap of about {gap} {un}. A V-bit with a tip radius of {most} {un} or less closes it.",
+                        &[
+                            ("pre", &pre),
+                            ("x", &num(fl(at[0]))),
+                            ("y", &num(fl(at[1]))),
+                            ("up", &num(fl(up))),
+                            ("gap", &num(fl(gap))),
+                            ("most", &num(fl(most))),
+                            ("un", &un),
+                        ],
+                    ),
+                )
+                .code(NoteCode::InlayTipRadius)
+                .setting(Setting::Tool)
+                .tool(ToolRole::Main, Some(&tool.id))
+                .at([at[0], at[1], z0])
+                .value("proud", up, Unit::Mm)
+                .value("gap", gap, Unit::Mm)
+                .value("tip", most, Unit::Mm),
+            )
+        };
+        let refused = |why: Refused| -> GenError {
+            let text = match why {
+                Refused::Axis => tr_f(
+                    "Operation {n}: the corners of these shapes could not be worked out for the V-bit; simplify the outline (Modify > Clean up drawing) and try again",
+                    &[("n", &(k + 1))],
+                ),
+                Refused::Rings => tr_f(
+                    "Operation {n}: the V-bit would need too many passes to clear what the flat end mill cannot reach; choose a thinner end mill",
+                    &[("n", &(k + 1))],
+                ),
             };
-            let mut cur = base;
-            let mut d = 0.0;
-            loop {
-                if cancel.is_cancelled() {
-                    return Err(GenError::Cancelled);
-                }
-                let z = pdepth - d / tn;
-                if z < 0.02 || cur.is_empty() {
-                    break;
-                }
-                let q = kk.clean(&cur);
-                if q.is_empty() {
-                    break;
-                }
-                for p in q {
-                    rings.push((p, -z));
-                }
-                let step = sv.min(total - d);
-                if step < 1e-6 {
-                    break;
-                }
-                cur = kk.off_raw(&cur, -step * S);
-                d += step;
+            Note::error(NoteCode::InlayShapeRefused, text)
+                .setting(Setting::Shapes)
+                .into()
+        };
+
+        let mut flats: Vec<Flat> = Vec::new();
+        let (passes, group_region) = if female {
+            // the end mill clears the floor up to where the wall begins; the V-bit takes what it leaves
+            let floor = passes::grow(region, -pdepth * tn);
+            let zsf = mkzs(pdepth)?;
+            let c = fctx(OpKind::Pocket, zsf.clone(), reversed(cut.dir, false));
+            let jobs = mk_jobs_cancel(&c, &floor, &[], &[], rf, cancel)?;
+            let left = remaining_floor(&floor, &jobs, rf, cancel)?;
+            if jobs.is_empty() && !floor.is_empty() {
+                notes.push(
+                    Note::of_op(k, tr_f("{pre}the floor is too narrow for the flat end mill: the V-bit clears it, which takes longer. A thinner end mill is faster.", &[("pre", &pre)]))
+                        .code(NoteCode::InlayFloorTooNarrow)
+                        .setting(Setting::Tool2)
+                        .tool(ToolRole::Second, Some(&ft.id))
+                        .value("diameter", ft.dia, Unit::Mm),
+                );
             }
-            // shallow rings first
-            rings.reverse();
-        }
-        if rings.is_empty() {
+            // rings no further apart than leaves the ridge, nor than lets a ring's flank take more than a pass (a rounded
+            // tip is wider at the ridge's height than its flank's slope says)
+            let step = geo
+                .r_at(FLOOR_RIDGE.min(vpass))
+                .min(vpass * tn)
+                .max(LEAST_STEP);
+            let job = passes::Job {
+                cone,
+                pass: vpass,
+                step,
+                cancel,
+            };
+            let (passes, flattest) = match passes::pocket(&job, region, pdepth, &left)? {
+                Ok(v) => v,
+                Err(why) => return Err(refused(why)),
+            };
+            // a rounded tip cannot cut a crease to its bottom: the plug's sharp edge rides on what is left
+            if let Some((slope, at)) = flattest.filter(|_| cone.tip > 1e-9) {
+                notes.extend(tip_note(cone.held_up(slope), at));
+            }
+            if !jobs.is_empty() {
+                flats.push(Flat {
+                    what: "clear the floor",
+                    ctx: c,
+                    zs: zsf,
+                    jobs,
+                });
+            }
+            (passes, passes::grow(region, 0.01))
+        } else {
+            let room = inlay.plug.as_ref().map_or(0.0, |p| p.fit);
+            let through = inlay.plug.as_ref().map_or(0.0, |p| p.through);
+            // how deep under the top of the blank the plug is as large as the drawing: what goes into the pocket
+            let start = pdepth - room;
+            if start < LEAST_PLUG {
+                return Err(Note::error(
+                    NoteCode::InlayRoom,
+                    tr_f(
+                        "Operation {n}: the room under the plug ({room} {un}) leaves no plug at a depth of {v} {un}; make the room smaller or the inlay deeper",
+                        &[("n", &(k + 1)), ("room", &num(fl(room))), ("v", &num(fl(pdepth))), ("un", &un)],
+                    ),
+                )
+                .setting(Setting::Fit)
+                .value("room", room, Unit::Mm)
+                .value("depth", pdepth, Unit::Mm)
+                .into());
+            }
+            if room < FLOOR_RIDGE - 1e-9 {
+                notes.push(
+                    Note::of_op(
+                        k,
+                        tr_f(
+                            "⚠ {pre}the room under the plug ({room} {un}) is less than the ridges the V-bit leaves on the pocket's floor: the plug may stay up to {up} {un} up. Give it {v} {un} or more.",
+                            &[
+                                ("pre", &pre),
+                                ("room", &num(fl(room))),
+                                ("up", &num(fl(FLOOR_RIDGE - room))),
+                                ("v", &num(fl(FLOOR_RIDGE))),
+                                ("un", &un),
+                            ],
+                        ),
+                    )
+                    .code(NoteCode::InlayRoom)
+                    .setting(Setting::Fit)
+                    .value("room", room, Unit::Mm)
+                    .value("proud", FLOOR_RIDGE - room, Unit::Mm)
+                    .value("gap", (FLOOR_RIDGE - room) * tn, Unit::Mm),
+                );
+            }
+            // a rounded tip leaves a fillet at the foot of the pocket's wall, which the plug's top edge must stay clear of
+            if cone.round > room + 1e-9 {
+                notes.push(
+                    Note::of_op(
+                        k,
+                        tr_f(
+                            "⚠ {pre}the V-bit's rounded tip leaves a fillet {v} {un} high at the foot of the pocket's wall, more than the room under the plug: the plug stays about {up} {un} up. Give it {v} {un} of room or more.",
+                            &[
+                                ("pre", &pre),
+                                ("v", &num(fl(cone.round))),
+                                ("up", &num(fl(cone.round - room))),
+                                ("un", &un),
+                            ],
+                        ),
+                    )
+                    .code(NoteCode::InlayTipRadius)
+                    .setting(Setting::Fit)
+                    .tool(ToolRole::Main, Some(&tool.id))
+                    .value("room", cone.round, Unit::Mm)
+                    .value("proud", cone.round - room, Unit::Mm)
+                    .value("gap", (cone.round - room) * tn, Unit::Mm),
+                );
+            }
+            // the slope goes on above the pocket's surface, as far as the bit is wide enough for
+            let above = ABOVE
+                .max(cone.under + cone.round + 0.3)
+                .min(geo.z_full - start + cone.under);
+            let deep = start + above - cone.under;
+            if deep > through + 1e-9 {
+                notes.push(
+                    Note::of_op(
+                        k,
+                        tr_f(
+                            "⚠ {pre}the plug is cut {v} {un} deep, more than its blank is thick ({t} {un}): the V-bit cuts into the table. Use a thicker blank or a shallower inlay.",
+                            &[("pre", &pre), ("v", &num(fl(deep))), ("t", &num(fl(through))), ("un", &un)],
+                        ),
+                    )
+                    .code(NoteCode::InlayPlugTooTall)
+                    .setting(Setting::Depth)
+                    .value("depth", deep, Unit::Mm)
+                    .value("thickness", through, Unit::Mm),
+                );
+            }
+            let shape = passes::plug_shape(region, &cone, above, rf);
+            // the holes of the plug, and what is between its parts: cleared to the foot of the wall, so nothing comes loose
+            let zsw = mkzs(deep)?;
+            let cw = fctx(OpKind::Pocket, zsw.clone(), reversed(cut.dir, false));
+            let holes = mk_jobs_cancel(&cw, &shape.waste, &[], &[], rf, cancel)?;
+            let left = remaining_floor(&shape.waste, &holes, rf, cancel)?;
+            let ridge = ((above - cone.under) / 2.0).max(0.05).min(vpass);
+            let job = passes::Job {
+                cone,
+                pass: vpass,
+                step: geo.r_at(ridge).min(vpass * tn).max(LEAST_STEP),
+                cancel,
+            };
+            let (passes, worst) = match passes::plug(&job, region, &shape, start, above, &left)? {
+                Ok(v) => v,
+                Err(why) => return Err(refused(why)),
+            };
+            // a rounded tip leaves wood between the plug's own walls, which sits on the pocket's sharp top there
+            if let Some((up, at)) = worst {
+                notes.extend(tip_note(up, at));
+            }
+            if !holes.is_empty() {
+                flats.push(Flat {
+                    what: "clear the holes",
+                    ctx: cw,
+                    zs: zsw,
+                    jobs: holes,
+                });
+            }
+            let zso = mkzs(through)?;
+            let c = fctx(OpKind::Outside, zso.clone(), reversed(cut.dir, true));
+            let jobs = mk_jobs_cancel(&c, &shape.outer, &[], &[], rf, cancel)?;
+            if jobs.is_empty() {
+                notes.push(
+                    Note::of_op(k, tr_f("{pre}nothing to cut out.", &[("pre", &pre)]))
+                        .code(NoteCode::InlayNothingToCutOut)
+                        .setting(Setting::Tool2)
+                        .tool(ToolRole::Second, Some(&ft.id)),
+                );
+            } else {
+                notes.push(
+                    Note::of_op(k, tr_f("{pre}the plug is cut free of the stock: hold it down. Glue it in upside down, tap it home until its walls bind, and plane or sand its back flush when the glue is dry.", &[("pre", &pre)]))
+                        .code(NoteCode::InlayPlugCutFree)
+                        .setting(Setting::Sheet)
+                        .tool(ToolRole::Second, Some(&ft.id)),
+                );
+                flats.push(Flat {
+                    what: "cut out through the stock",
+                    ctx: c,
+                    zs: zso,
+                    jobs,
+                });
+            }
+            // the waste in a bay of the plug belongs to it: its rings follow each other, the levelled one first
+            (passes, passes::grow(&shape.body, 0.1))
+        };
+        // every pass is cut in steps of the V-bit's own pass depth; refuse a depth that needs more steps than a program may hold
+        let deepest = passes
+            .iter()
+            .flat_map(|p| &p.pts)
+            .map(|q| q[2])
+            .fold(0.0, f64::max);
+        second_tool_passes(k, input.units, tool, Setting::VbitPass, vpass, deepest)?;
+        if passes.is_empty() {
             notes.push(
                 Note::of_op(
                     k,
@@ -305,75 +562,38 @@ impl Strategy for Inlay {
             );
         }
 
-        let (flat_ctx, flat_zs, flat_jobs) = if female {
-            let floor = kk.off(region, -total * S);
-            let zsf = mkzs(pdepth)?;
-            let c = fctx(OpKind::Pocket, zsf.clone(), !conv);
-            let jobs = mk_jobs_cancel(&c, &floor, &[], &[], rf, cancel)?;
-            if jobs.is_empty() {
-                notes.push(
-                    Note::of_op(k, tr_f("{pre}the floor is too narrow for the flat end mill; the V-bit cuts all of it.", &[("pre", &pre)]))
-                        .code(NoteCode::InlayFloorTooNarrow)
-                        .setting(Setting::Tool2)
-                        .tool(ToolRole::Second, Some(&ft.id))
-                        .value("diameter", ft.dia, Unit::Mm),
-                );
-            }
-            (c, zsf, jobs)
-        } else {
-            let base = if fit > 0.0 {
-                kk.off(region, -fit * S)
-            } else {
-                region.to_vec()
-            };
-            let zso = mkzs(through)?;
-            let c = fctx(OpKind::Outside, zso.clone(), conv);
-            let jobs = mk_jobs_cancel(&c, &base, &[], &[], rf, cancel)?;
-            if jobs.is_empty() {
-                notes.push(
-                    Note::of_op(k, tr_f("{pre}nothing to cut out.", &[("pre", &pre)]))
-                        .code(NoteCode::InlayNothingToCutOut)
-                        .setting(Setting::Tool2)
-                        .tool(ToolRole::Second, Some(&ft.id)),
-                );
-            } else {
-                notes.push(
-                    Note::of_op(k, tr_f("{pre}the plug is cut free of the stock: hold it down, and it is sanded flush after gluing.", &[("pre", &pre)]))
-                        .code(NoteCode::InlayPlugCutFree)
-                        .setting(Setting::Sheet)
-                        .tool(ToolRole::Second, Some(&ft.id)),
-                );
-            }
-            (c, zso, jobs)
-        };
-
-        // which shape each ring belongs to; a hair wider, as the first ring can run on the outline itself
-        let ring_starts: Vec<[f64; 2]> = rings
+        // which shape each pass belongs to; walls first, then the floor, then the creases
+        let starts: Vec<[f64; 2]> = passes.iter().map(|p| [p.pts[0][0], p.pts[0][1]]).collect();
+        let shape_of = component_of(&group_region, &starts);
+        let mut groups = group_by_component(&shape_of);
+        let outlines = groups
             .iter()
-            .map(|(p, _)| path_f(p, false, true)[0])
+            .map(|g| {
+                group_region
+                    .get(shape_of[g[0]])
+                    .cloned()
+                    .unwrap_or_default()
+            })
             .collect();
-        let ring_groups =
-            group_by_component(&component_of(&kk.off_raw(region, 0.01 * S), &ring_starts));
-        let ring_bytes: usize = rings
-            .iter()
-            .map(|(p, _)| 32 + p.len() * std::mem::size_of::<[i64; 2]>())
-            .sum();
-        let bytes = ring_bytes + jobs_bytes(&flat_jobs);
+        for g in &mut groups {
+            g.sort_by_key(|&i| passes[i].kind);
+        }
+        let bytes = passes.iter().map(Pass::bytes).sum::<usize>()
+            + flats.iter().map(|f| jobs_bytes(&f.jobs)).sum::<usize>();
         Ok(Prepared::new(
             notes,
             InlayPrep::Ready(Box::new(InlayReady {
                 female,
                 vtool: setup.tool,
                 ftool: ft,
-                rings,
-                ring_groups,
+                passes,
+                groups,
+                outlines,
                 ring_rev,
                 z0,
                 sz,
                 hop,
-                flat_ctx,
-                flat_zs,
-                flat_jobs,
+                flats,
             })),
             bytes,
         ))
@@ -418,86 +638,70 @@ impl Strategy for Inlay {
         let ftxt = format!("flat {} {}", fdia, un);
 
         let mut b = PathBuilder::new(k, from);
-        // the rings of one shape after each other, each shape in the depth order they were made in
-        let ring_route = |at: [f64; 3]| -> Result<Vec<&(Path, f64)>, GenError> {
+        let mill = |b: &mut PathBuilder| -> Result<(), GenError> {
+            for (i, flat) in ready.flats.iter().enumerate() {
+                if i == 0 {
+                    b.tool(ToolRole::Second, ready.sz);
+                }
+                b.op_comment(format!(
+                    "Operation {}: {}, {}, {}",
+                    k + 1,
+                    label,
+                    flat.what,
+                    ftxt
+                ));
+                run_jobs(b, &flat.ctx, flat.jobs.clone(), &[], &flat.zs, cancel)?;
+            }
+            Ok(())
+        };
+        let vbit = |b: &mut PathBuilder, what: &str| -> Result<(), GenError> {
+            if ready.passes.is_empty() {
+                return Ok(());
+            }
+            b.tool(ToolRole::Main, ready.sz);
+            b.op_comment(format!(
+                "Operation {}: {}, {}, {}",
+                k + 1,
+                label,
+                what,
+                vtxt
+            ));
+            // the passes of one shape after each other, the shapes in the order of the end mill's pockets
             let places: Vec<Place> = ready
-                .ring_groups
+                .groups
                 .iter()
-                .filter_map(|g| g.first())
-                .map(|&i| {
-                    let p = &ready.rings[i].0;
-                    Place::contour(p, true, path_f(p, ready.ring_rev, true)[0])
+                .zip(&ready.outlines)
+                .map(|(g, outline)| {
+                    let p = ready.passes[g[0]].pts[0];
+                    Place::contour(outline, true, [p[0], p[1]])
                 })
                 .collect();
-            Ok(visit_order(&places, [at[0], at[1]], cancel)?
-                .into_iter()
-                .flat_map(|g| ready.ring_groups[g].iter().map(|&i| &ready.rings[i]))
-                .collect())
+            let mut at = [b.cur[0], b.cur[1]];
+            let mut route: Vec<&Pass> = Vec::with_capacity(ready.passes.len());
+            for g in visit_order(&places, at, cancel)? {
+                let shape: Vec<&Pass> = ready.groups[g].iter().map(|&i| &ready.passes[i]).collect();
+                route.extend(in_reach(&shape, &mut at, cancel)?);
+            }
+            emit(
+                b,
+                &route,
+                ready.ring_rev,
+                ready.z0,
+                ready.sz,
+                ready.hop,
+                ready.vtool.plunge,
+                ready.vtool.feed,
+            );
+            Ok(())
         };
         if ready.female {
-            // 1. flat end mill clears the floor, up to where the walls begin
-            if !ready.flat_jobs.is_empty() {
-                let jobs = ready.flat_jobs.clone();
-                b.tool(ToolRole::Second, ready.sz);
-                b.op_comment(format!(
-                    "Operation {}: {}, clear the floor, {}",
-                    k + 1,
-                    label,
-                    ftxt
-                ));
-                run_jobs(&mut b, &ready.flat_ctx, jobs, &[], &ready.flat_zs, cancel)?;
-            }
-            // 2. V-bit cuts the sloped walls
-            b.tool(ToolRole::Main, ready.sz);
-            b.op_comment(format!(
-                "Operation {}: {}, sloped walls, {}",
-                k + 1,
-                label,
-                vtxt
-            ));
-            let rings = ring_route(b.cur)?;
-            emit_rings(
-                &mut b,
-                &rings,
-                ready.ring_rev,
-                ready.z0,
-                ready.sz,
-                ready.hop,
-                ready.vtool.plunge,
-                ready.vtool.feed,
-            );
+            // the end mill clears the floor, then the V-bit cuts the walls, the corners and what the end mill left
+            mill(&mut b)?;
+            vbit(&mut b, "sloped walls")?;
         } else {
-            // 1. V-bit carves the sloped sides of the plug
-            b.tool(ToolRole::Main, ready.sz);
-            b.op_comment(format!(
-                "Operation {}: {}, sloped sides, {}",
-                k + 1,
-                label,
-                vtxt
-            ));
-            let rings = ring_route(b.cur)?;
-            emit_rings(
-                &mut b,
-                &rings,
-                ready.ring_rev,
-                ready.z0,
-                ready.sz,
-                ready.hop,
-                ready.vtool.plunge,
-                ready.vtool.feed,
-            );
-            // 2. flat end mill cuts the plug out, through the stock
-            if !ready.flat_jobs.is_empty() {
-                let jobs = ready.flat_jobs.clone();
-                b.tool(ToolRole::Second, ready.sz);
-                b.op_comment(format!(
-                    "Operation {}: {}, cut out through the stock, {}",
-                    k + 1,
-                    label,
-                    ftxt
-                ));
-                run_jobs(&mut b, &ready.flat_ctx, jobs, &[], &ready.flat_zs, cancel)?;
-            }
+            // the V-bit cuts the sloped sides, then the end mill clears the holes and cuts the plug out
+            vbit(&mut b, "sloped sides")?;
+            mill(&mut b)?;
         }
         b.pause(input.resolved()?.common.pause.as_deref(), k, ready.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();

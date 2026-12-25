@@ -36,6 +36,7 @@ pub use note::{Category, Context, Note, NoteCode, NoteLevel, PostRef, Remedy, Un
 pub use oppath::{Cancel, GenError};
 pub use plan::finish_depths;
 pub use strategy::chamfer::{chamfer_cut, chamfer_preview, ChamferCut};
+pub(crate) use strategy::inlay::FLOOR_RIDGE;
 pub use strategy::STRATEGIES;
 
 /// A tool's name as the G-code writes it in a comment: plain ASCII, no brackets (the posts' `comment` filter).
@@ -741,6 +742,7 @@ pub(crate) mod tests {
     #[test]
     fn a_profile_finishing_pass_follows_its_depth_setting() {
         let mut d = crate::shapes::blank_project().data;
+        d.stock.zm = "top".into();
         d.loops.clear();
         d.loops.push(crate::shapes::new_rect(
             [20.0, 20.0],
@@ -828,6 +830,7 @@ pub(crate) mod tests {
     }
     fn drill_project(depth: f64, pass: Option<f64>) -> ProjectData {
         let mut d = crate::shapes::blank_project().data;
+        d.stock.zm = "top".into();
         d.loops.clear();
         d.loops.push(crate::shapes::new_circle(
             [100.0, 20.0],

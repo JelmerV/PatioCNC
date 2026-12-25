@@ -1,6 +1,6 @@
 //! History labels for typed batches. `changes::label` names a step by comparing the project before and after it; a typed step
 //! has only the state after it and its inverse. Rather than rebuilding the whole earlier project, this compares two small
-//! projections: the shapes the step touched, with every shape of the same text or user group (`selection::unit_of` names a
+//! projections: the shapes the step touched, with every shape of the same text or linked feature (`selection::unit_of` names a
 //! shape by its unit), and full copies of the small collections. Shapes the step did not touch are equal on both sides, so
 //! leaving them out of both changes nothing `changes::label` reports.
 
@@ -33,10 +33,9 @@ pub(crate) fn of(after: &ProjectData, inverse: &[Change]) -> String {
             }
         }
     }
-    let (mut grp, mut ug) = (BTreeSet::new(), BTreeSet::new());
+    let mut grp = BTreeSet::new();
     let mut note = |l: &LoopData| {
         grp.extend(l.grp);
-        ug.extend(l.ug);
     };
     for l in after.loops.iter().filter(|l| touched.contains(&l.id)) {
         note(l);
@@ -44,11 +43,7 @@ pub(crate) fn of(after: &ProjectData, inverse: &[Change]) -> String {
     for l in before.values().flatten() {
         note(l);
     }
-    let keep = |l: &&LoopData| {
-        touched.contains(&l.id)
-            || l.grp.is_some_and(|g| grp.contains(&g))
-            || l.ug.is_some_and(|g| ug.contains(&g))
-    };
+    let keep = |l: &&LoopData| touched.contains(&l.id) || l.grp.is_some_and(|g| grp.contains(&g));
     let a = projection(after, after.loops.iter().filter(keep).cloned().collect());
     let mut b = a.clone();
     for (id, value) in before {
@@ -97,6 +92,7 @@ fn projection(d: &ProjectData, loops: Vec<LoopData>) -> ProjectData {
         hidden_ops,
         sid,
         oid,
+        opened,
     } = d;
     ProjectData {
         loops,
@@ -121,6 +117,7 @@ fn projection(d: &ProjectData, loops: Vec<LoopData>) -> ProjectData {
         hidden_ops: hidden_ops.clone(),
         sid: *sid,
         oid: *oid,
+        opened: opened.clone(),
     }
 }
 
@@ -136,7 +133,7 @@ mod tests {
             .map(|i| {
                 let mut l = shapes::new_circle([i as f64 * 20.0, 0.0], 5.0, None);
                 l.id = ObjectId::from_wire(i);
-                l.ug = (i <= 2).then_some(7);
+                l.grp = (i <= 2).then_some(7);
                 l
             })
             .collect();

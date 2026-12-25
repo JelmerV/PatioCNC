@@ -321,7 +321,7 @@ fn try_frame(
     for ((mut l, a), &(j, o, back)) in cut.into_iter().zip(&tool).zip(&m) {
         l.pts = put(&f, a, o, back, &points(&l));
         let g = group[j];
-        (l.grp, l.ug, l.lay, l.ops) = (g.grp, g.ug, g.lay, g.ops.clone());
+        (l.grp, l.lay, l.ops) = (g.grp, g.lay, g.ops.clone());
         out[j] = Some(l);
     }
     Some(Refit::Done(out.into_iter().collect::<Option<Vec<_>>>()?))

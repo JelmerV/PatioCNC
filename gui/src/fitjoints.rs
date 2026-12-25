@@ -5,6 +5,7 @@
 //! out once per document version, selection and setting (`App::joint_marks`), as the joints overlay does.
 use crate::app::App;
 use eframe::egui;
+use patiocnc_core::commands::fit_joints::SetAt;
 use patiocnc_core::fit_joints::Fit;
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::settings::{FieldContext, FieldValue};
@@ -70,7 +71,7 @@ impl App {
             return;
         };
         // a set that cannot be fitted again from its drawing: why, and the way out
-        if let (Some(lost), Some(key)) = (f.lost, f.set) {
+        if let (Some(lost), Some(at)) = (f.lost, self.tools.host.editing_at()) {
             crate::msg::line(ui, crate::app::Level::Warning, lost.text());
             if ui
                 .button(tr("Fit afresh from the shapes as they are"))
@@ -79,7 +80,7 @@ impl App {
                 ))
                 .clicked()
             {
-                self.fit_joints_afresh(key);
+                self.fit_joints_afresh(at);
                 return;
             }
         }
@@ -168,9 +169,8 @@ impl App {
     /// The window on a selection it was not open on before: the choices for single joints made on other shapes go, and
     /// those of the fitted sets these shapes were in come (`commands::fit_joints::carried_overrides`).
     pub(crate) fn fit_joints_fresh(&mut self) {
-        let carried = patiocnc_core::commands::fit_joints::carried_overrides(
-            self.doc.data(),
-            self.doc.selection(),
+        let carried = patiocnc_core::commands::fit_joints::carried_overrides_at(
+            &patiocnc_core::tools::ToolContext::of(&self.doc),
         );
         self.tools.host.set(
             fj::ID,
@@ -180,14 +180,14 @@ impl App {
         );
     }
 
-    /// "Fit afresh from the shapes as they are" for the fitted set of group `key`: one step; the window closes when it
+    /// "Fit afresh from the shapes as they are" for the fitted set `at`: one step; the window closes when it
     /// changed something, and says why when it did not.
-    pub(crate) fn fit_joints_afresh(&mut self, key: i64) -> bool {
+    pub(crate) fn fit_joints_afresh(&mut self, at: impl Into<SetAt>) -> bool {
         let Some(values) = self.tools.host.values_of(fj::ID) else {
             return false;
         };
         let ver = self.doc.edit_ver();
-        let done = patiocnc_core::commands::fit_joints::afresh_fit_set(&mut self.doc, key, &values);
+        let done = patiocnc_core::commands::fit_joints::afresh_fit_set(&mut self.doc, at, &values);
         let note = self.command(done).flatten();
         let changed = self.doc.edit_ver() != ver;
         if let Some(m) = note {

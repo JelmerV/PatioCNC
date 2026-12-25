@@ -279,8 +279,8 @@ pub fn generate_files_with(
             if cancel.is_cancelled() {
                 return Err(GenError::Cancelled);
             }
-            let first = files.is_empty();
-            files.push(s.file(gi, first, mode, units, cache, cancel)?);
+            let made = s.file(gi, files.last(), mode, units, cache, cancel)?;
+            files.push(made);
         }
     }
     if cancel.is_cancelled() {
@@ -291,11 +291,11 @@ pub fn generate_files_with(
 }
 
 impl Sheet<'_> {
-    /// Makes file `gi`. `first`: it is the first of the whole project.
+    /// Makes file `gi`. `before`: the one made before it, which may be another sheet's.
     fn file(
         &self,
         gi: usize,
-        first: bool,
+        before: Option<&SplitFile>,
         mode: Split,
         units: Units,
         cache: &Cache,
@@ -334,7 +334,7 @@ impl Sheet<'_> {
         }
         out.notes
             .retain(|x| x.code != crate::toolpath::NoteCode::NoShapes);
-        if first {
+        if before.is_none() {
             crate::sheets::say_beside(&mut out, self.job.beside);
         }
 
@@ -362,8 +362,8 @@ impl Sheet<'_> {
                 comment_text(&label)
             ));
             if gi > 0 {
-                let same =
-                    self.tool_after(gi - 1) == Some(starting_tool.as_str()) && !two_tools(begins);
+                let left = before.and_then(|f| self.tool_after(gi - 1, f));
+                let same = left == Some(starting_tool.as_str()) && !two_tools(begins);
                 if same {
                     top.push("(Before you start: the same tool as the previous file; keep the same zero.)".into());
                 } else {
@@ -406,10 +406,19 @@ impl Sheet<'_> {
         })
     }
 
-    /// The tool in the holder after file `gi`; `None` when it took two.
-    fn tool_after(&self, gi: usize) -> Option<&str> {
+    /// The tool in the spindle after file `gi`, made as `file`: a pocket's Corners tool, say, not the tool the operation started with.
+    /// `None` when its last operation takes two.
+    fn tool_after<'f>(&'f self, gi: usize, file: &'f SplitFile) -> Option<&'f str> {
         let last = self.groups[gi].last().map(|&k| &self.main.ops[k])?;
-        (!two_tools(last)).then_some(last.p.tool.as_str())
+        if two_tools(last) {
+            return None;
+        }
+        let mut events = file.out.program.events.iter().rev();
+        let last_change = events.find_map(|e| match e {
+            crate::program::Event::ToolChange { tool } => Some(tool.id.as_str()),
+            _ => None,
+        });
+        Some(last_change.unwrap_or(&last.p.tool))
     }
 }
 

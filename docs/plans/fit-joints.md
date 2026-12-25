@@ -118,7 +118,7 @@ new settings. A member changed by hand since (other than moved, turned or mirror
 the set with a note, or with "Fit joints…" again detects afresh from the shapes as they are.
 
 Done in J4 (`src/model/generated/fit.rs`, `src/generators/fit_joints.rs`, `src/commands/fit_joints.rs`). The record
-(`{"kind": "fit_joints", "v": 1, ...}`) keeps the drawn design (id, points, and `rc`/`cr`/`el` where drawn), the typed
+(`{"kind": "fit_joints", "v": 2, ...}`) keeps the drawn design (id, points, and `rc`/`cr`/`el` where drawn), the typed
 design thickness, one settings entry per thickness group (no `target_mm` means the stock), overrides by feature key, the
 thickness it was last fitted at (`t`) and a fingerprint of that output. Detected features are not saved: they are detected
 again from the drawn design, which is deterministic. The set's frame is found by a point-by-point least-squares fit of the
@@ -130,11 +130,9 @@ settings directly, not through a form. Copies are loose (as the box); a Part mad
 Record version 2 (maintainer decisions, 2026-12-17). The record also keeps the shapes as last fitted (`last`: id and
 points of each member, in the design's frame). A refit lays those onto the members to find the set, then fits the stored
 design at the new thickness and stores the new output, so a later build whose fit moves a point differently still finds
-the sets an earlier one made; the "fitted by another version" dead end is left only for version 1 records, which keep no
-last shapes: their last fit is made again once, the old way, and the first refit that finds the set writes version 2. The
-fingerprint `fp` and the override keys are written as 16 hex digits (`model::generated::hex64`; the numbers version 1
-wrote are still read). An older build drops a record of a version it does not know, and with it the drawn design: accepted
-([compatibility policy](../legacy.md)).
+the sets an earlier one made. The fingerprint `fp` and the override keys are written as 16 hex digits
+(`model::generated::hex64`). Version 1 is not read any more: a build drops a record of a version it does not know, and with it
+the drawn design ([compatibility policy](../legacy.md)).
 
 Follow-ups done after J5 (`src/generators/fit_joints/{memo,seed}.rs`). The last detections and fits are kept per thread
 and found by comparing the whole design, the settings and the thickness, so the plan, the window and the overlay share

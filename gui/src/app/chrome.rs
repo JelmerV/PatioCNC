@@ -64,6 +64,8 @@ pub struct Chrome {
     pub prefs_saved: crate::prefs::Settings,
     /// The saved window state still being applied at start (see `sync_prefs`).
     pub win_restore: Option<session::WinRestore>,
+    /// Which of the recent projects (`prefs.recent`) are gone, for the File menu.
+    pub recent_files: crate::recent::RecentFiles,
     /// The window arrangement of each project (`patiocnc_core::workspace`), what was last written for the open one and since when it differs.
     pub workspaces: patiocnc_core::workspace::Store,
     pub ws_written: Option<patiocnc_core::workspace::Workspace>,
@@ -101,6 +103,8 @@ pub struct Chrome {
     pub collapsed: BTreeSet<OperationId>,
     /// Operations selected together (Ctrl+click on their headers) to edit their shared settings at once (ids; not saved).
     pub op_sel: BTreeSet<OperationId>,
+    /// The operation whose toolpath was clicked: the list shows its row in the next frame.
+    pub op_reveal: Option<OperationId>,
 
     // Banners, status & system info
     pub error: Option<String>,
@@ -108,6 +112,8 @@ pub struct Chrome {
     pub crash_report: Option<std::path::PathBuf>,
     /// The level of the banner message; it counts only while `error` still holds exactly that text, otherwise the message is an error.
     pub banner_level: Option<(Level, String)>,
+    /// The banner says why an action was blocked, for as long as this holds.
+    pub blocked: Option<crate::app::blocked::Blocked>,
     /// A message for the status bar, taken (and shown for a few seconds) the next time it is drawn.
     pub note: Option<String>,
     /// Preview actions are valid only for the revision and selection just imported.
@@ -119,6 +125,9 @@ pub struct Chrome {
     pub empty_ops: Vec<OperationId>,
     /// Set by a right-click on the drawing; the next frame treats it as the Esc key.
     pub esc_request: bool,
+    /// *Save* asked for from a field, for the next frame, and the text field that gets the keyboard back then
+    /// (`App::save_from_field`).
+    pub after_field: Option<(super::actions::ActionId, Option<egui::Id>)>,
     pub last_title: String,
     /// The OpenGL renderer and version, read once from the first frame (for Help > About > Copy system info).
     pub gl_info: String,
@@ -154,7 +163,11 @@ pub struct Chrome {
     pub pending: Option<Action>,
     /// A file dialog running on its own thread (so the window keeps answering the compositor).
     pub dlg: Option<Dlg>,
-    /// Action to carry on with once a Save As dialog has saved the project.
+    /// The files being read and written on worker threads.
+    pub file_work: super::file_work::FileWork,
+    /// The project file that was opened, when PutiaCNC saved it.
+    pub putia_file: Option<String>,
+    /// Action to carry on with once the project is saved.
     pub after_save: Option<Action>,
     pub quit_ok: bool,
     pub want_quit: bool,
@@ -168,9 +181,8 @@ pub struct Chrome {
     pub check_sel: Option<usize>,
     /// The question before deleting shapes that operations cut (the selection it is about), see `delask.rs`.
     pub delete_ask: Option<Selection>,
-    /// The question before grouping shapes across multiple layers (see `groupask.rs`).
+    /// The question before moving shapes to a layer whose operations would cut them (see `layers.rs`).
     pub layer_ask: Option<crate::layers::LayerAsk>,
-    pub group_ask: Option<crate::groupask::GroupAsk>,
     pub commands: crate::commands::State,
     pub setup: crate::setup::Wizard,
     pub tour: crate::tour::Tour,
@@ -188,6 +200,7 @@ impl Chrome {
             prefs: Default::default(),
             prefs_saved: Default::default(),
             win_restore: None,
+            recent_files: Default::default(),
             workspaces: crate::wsui::load(),
             ws_written: None,
             ws_dirty: None,
@@ -211,6 +224,7 @@ impl Chrome {
             v3: Default::default(),
             collapsed: BTreeSet::new(),
             op_sel: BTreeSet::new(),
+            op_reveal: None,
 
             error: None,
             crash_report: crate::toolmgr::config_dir()
@@ -221,6 +235,7 @@ impl Chrome {
             notes: Vec::new(),
             empty_ops: Vec::new(),
             esc_request: false,
+            after_field: None,
             last_title: String::new(),
             gl_info: String::new(),
             usage_info: None,
@@ -240,7 +255,10 @@ impl Chrome {
             tool_speed_in: 3,
 
             pending: None,
+            blocked: None,
             dlg: None,
+            file_work: super::file_work::FileWork::new(),
+            putia_file: None,
             after_save: None,
             quit_ok: false,
             want_quit: false,
@@ -249,7 +267,6 @@ impl Chrome {
             export_ack: 0,
             check_sel: None,
             delete_ask: None,
-            group_ask: None,
             layer_ask: None,
             commands: Default::default(),
             setup: Default::default(),
@@ -271,6 +288,11 @@ impl Chrome {
             },
             action: crate::usage::current_action(),
         });
+        if level == Level::Error {
+            self.file_work.stay_open();
+            // nor does it close after the save that is still under way
+            self.after_save.take_if(|a| matches!(a, Action::Quit));
+        }
         self.import_offers = None;
         self.banner_level = Some((level, msg.clone()));
         self.error = Some(msg);

@@ -5,8 +5,7 @@ use patiocnc_core::model::ProjectData;
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::{expand, generate, load_project, shapes, Units};
 
-#[path = "../examples/gallery/tool_rack.rs"]
-mod rack;
+use crate::gallery::projects::tool_rack as rack;
 use rack::{Rack, BITS, COLLETS, HOLE_DEPTH, RIM};
 
 fn built(r: &Rack) -> ProjectData {

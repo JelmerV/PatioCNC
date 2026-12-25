@@ -411,7 +411,8 @@ fn shift_all(d: &mut ProjectData, by: [f64; 2]) {
 
 /// Gives sheet `k` (its place in `sheets::all`) the stock `stock`. A sheet that would come nearer than [`GAP_MM`] to the grown edge moves
 /// away with everything on it, and so does all that lies beyond the old edge, so nothing changes its place on a sheet. What lies loose
-/// beyond it moves too. Sheet 1 stays at (0, 0): when it is on the far side, the rest moves the other way.
+/// beyond it moves too. Sheet 1 stays at (0, 0): when it is on the far side, the rest moves the other way. Sheets with their Z0 where
+/// sheet 1 has it follow a new one there ([`super::follow_z_zero`]).
 ///
 /// Nothing is changed when the result is refused.
 pub(crate) fn set_stock(d: &mut ProjectData, k: usize, stock: Stock) -> Result<(), SheetError> {
@@ -438,7 +439,10 @@ pub(crate) fn set_stock(d: &mut ProjectData, k: usize, stock: Stock) -> Result<(
     }
     check(boards.0, &sheets)?;
     match boards.1 {
-        None => w.stock = stock,
+        None => {
+            let was = std::mem::replace(&mut w.stock, stock);
+            super::follow_z_zero(&mut w, &was);
+        }
         Some(_) => w.sheets = sheets,
     }
     *d = w;

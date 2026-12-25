@@ -21,6 +21,7 @@ pub(super) const GUI_TEST_ONLY: &[&str] = &[
     "lints/usage.rs",
     "lints/writers.rs",
     "perf.rs",
+    "perf/groups.rs",
     "tips.rs",
     "usage_perf.rs",
     "walkthrough.rs",
@@ -726,6 +727,7 @@ fn every_part_constructor_sets_the_fields_it_names() {
     const ALLOWED_DEFAULT: &[&str] = &[
         "prefs",        // no preferences loaded yet
         "prefs_saved",  // the on-disk copy, filled by apply_prefs
+        "recent_files", // which recent projects are gone, looked up when the File menu opens
         "v3",           // the 3D view state, default until the tab is shown
         "export_split", // the split choice, set from preferences
         "commands",     // the command palette, closed

@@ -7,6 +7,7 @@ mod floor;
 mod graph;
 mod medial;
 mod native;
+mod rings;
 mod route;
 mod simplify;
 mod sliver;
@@ -17,13 +18,15 @@ use audit::stickout_check;
 #[cfg(test)]
 use audit::validate_emitted_move_segments;
 pub(in crate::toolpath) use audit::validate_emitted_moves;
+pub(super) use clearing::{components, remaining_floor};
+pub(super) use medial::{voronoi_curves, Boundary, Curve};
 pub(super) use native::region as native_region;
 use std::sync::Arc;
 
-use super::super::geom::{clean_paths, off_raw, path_f, Kernel, S};
+use super::super::geom::{path_f, Kernel};
 use super::super::input::PlanEnv;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
-use super::super::plan::{OpCtx, PlanTool};
+use super::super::plan::{reversed, OpCtx, PlanTool};
 use super::super::runs::{run_stages, Stage};
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{
@@ -33,7 +36,6 @@ use super::{
 use crate::clip::{self, Path};
 use crate::i18n::{tr, tr_f};
 use crate::model::{Tool, Units};
-use crate::modes::CutDir;
 use crate::moves::Move;
 use crate::opkind::{OpKind, Setting};
 use crate::opsettings::FlatClearing;
@@ -41,12 +43,11 @@ use crate::role::ToolRole;
 use crate::toolpath::accuracy::Budget;
 use crate::toolpath::note::{Note, NoteCode, Unit};
 use clearing::{
-    clear_layer, components, deepest_layer, floor_area, floor_mill_fit, remaining_floor,
-    split_untouched_floors, ClearLayer,
+    clear_layer, deepest_layer, floor_area, floor_mill_fit, split_untouched_floors, ClearLayer,
 };
 use floor::FloorStrategies;
 use graph::MedialGraph;
-use medial::Boundary;
+use rings::{floor_rings_cancel, offset_paths};
 use route::{PathRole, VPath};
 
 pub(in crate::toolpath) struct VCarve;
@@ -137,202 +138,6 @@ fn plan_env<'a>(input: &'a OpInput) -> Result<&'a PlanEnv, GenError> {
 enum VCarvePrep {
     Empty,
     Ready(Box<VCarveReady>),
-}
-
-/// The parts of `cur` (a V-carve ring region at offset `d`) that are gone from `next` (the region `step` further in): thin parts of the shape that
-/// died out between the two rings. Their middle is carved with finer steps, as rings at the depth that goes with their distance from the edge
-/// (never deeper than the true distance, so it cannot cut too far). Parts too small for a 0.04 mm step are left to the V-bit's own width.
-#[allow(clippy::too_many_arguments)]
-fn lost_parts(
-    cur: &[Path],
-    next: &[Path],
-    step: f64,
-    d: f64,
-    geo: &ToolGeo,
-    zmax: f64,
-    dmax: f64,
-    kk: Kernel,
-    cancel: &Cancel,
-) -> Vec<(Path, f64)> {
-    let grown = if next.is_empty() {
-        Vec::new()
-    } else {
-        kk.off_raw(next, step * S)
-    };
-    let mut c = clip::boolean(
-        clip::BoolKind::Difference,
-        &clip::simplify_even_odd(cur),
-        &grown,
-    );
-    let mut out = Vec::new();
-    let (mut s, mut st) = (0.0, step / 2.0);
-    for _ in 0..40 {
-        if cancel.is_cancelled() {
-            return Vec::new();
-        }
-        if st < 0.04 || d + s + st > dmax {
-            break;
-        }
-        let n = kk.off_raw(&c, -st * S);
-        let q = kk.clean(&n);
-        if q.is_empty() {
-            st /= 2.0;
-            continue;
-        }
-        c = n;
-        s += st;
-        let z = -geo.rise(d + s).min(zmax);
-        for p in q {
-            out.push((p, z));
-        }
-    }
-    out
-}
-
-/// Contours that fill a flat patch at the requested cusp spacing.
-fn floor_rings_cancel(
-    piece: &[Path],
-    step: f64,
-    z: f64,
-    op_index: usize,
-    cancel: &Cancel,
-) -> Result<Vec<(Path, f64)>, GenError> {
-    let mut out: Vec<(Path, f64)> = clean_paths(piece).into_iter().map(|p| (p, z)).collect();
-    let (mut cur, mut st) = (piece.to_vec(), step);
-    let mut rings = 0;
-    loop {
-        if cancel.is_cancelled() {
-            return Err(GenError::Cancelled);
-        }
-        let next = off_raw(&cur, -st * S);
-        let q = clean_paths(&next);
-        if q.is_empty() {
-            st /= 2.0;
-            if st < 0.02 {
-                return Ok(out);
-            }
-            continue;
-        }
-        // The skeleton does not clear a broad flat floor. Exhausting this
-        // budget must refuse generation rather than export a partial floor.
-        if rings == 4000 {
-            return Err(floor::too_many_rings(
-                tr_f("Operation {n}: the V-carve floor needs more than {limit} clearing rings. Choose a flat clearing tool or a wider-angle V-bit.", &[("n", &(op_index + 1)), ("limit", &4000)]),
-                4000,
-            ));
-        }
-        cur = next;
-        out.extend(q.into_iter().map(|p| (p, z)));
-        rings += 1;
-    }
-}
-
-/// The most rings [`offset_paths`] carves from the wall to the middle of a shape.
-const MAX_OFFSET_RINGS: usize = 4000;
-
-/// Rings of the region `kk` offsets and thins: a ring's cone meets the wall at the stock top, so their error is the wall's.
-/// They go no deeper than `zmax` and no further in than `dmax`, mm.
-fn offset_paths(
-    region: &[Path],
-    geo: &ToolGeo,
-    sv: f64,
-    (zmax, dmax): (f64, f64),
-    kk: Kernel,
-    op_index: usize,
-    cancel: &Cancel,
-) -> Result<Vec<(Path, f64)>, GenError> {
-    let mut vr = Vec::new();
-    // every ring region once, the shape itself first; check `i` reads ring `i` and the next
-    let mut regions = vec![region.to_vec()];
-    let mut d = 0.0;
-    // parts of the shape that die out between a ring and the next (a thin stroke, a narrow arm) would be left with a ridge up to the
-    // step wide along their middle: carve their middle with finer steps. Each ring's check only needs that ring and the next, so the
-    // checks are collected here and run side by side afterwards; their results go in front of the ring they belong to, as before.
-    let mut checks: Vec<(usize, f64, f64)> = Vec::new();
-    loop {
-        if cancel.is_cancelled() {
-            return Err(GenError::Cancelled);
-        }
-        let step = sv.min(dmax - d);
-        if step < 1e-6 {
-            break;
-        }
-        let next = kk.off_raw(&regions[checks.len()], -step * S);
-        let q = kk.clean(&next);
-        if q.is_empty() {
-            break;
-        }
-        // as for the floor's rings: refuse, never leave the middle of a wide shape uncut
-        if checks.len() == MAX_OFFSET_RINGS {
-            return Err(floor::too_many_rings(
-                tr_f("Operation {n}: the V-carve needs more than {limit} rings to reach the middle of a shape. Set a flat depth, or raise the tool's stepover.", &[("n", &(op_index + 1)), ("limit", &MAX_OFFSET_RINGS)]),
-                MAX_OFFSET_RINGS,
-            ));
-        }
-        checks.push((vr.len(), step, d));
-        regions.push(next);
-        d += step;
-        let z = -geo.rise(d).min(zmax);
-        if d < dmax - 1e-6 {
-            for p in q {
-                vr.push((p, z));
-            }
-        }
-    }
-    if cancel.is_cancelled() {
-        return Err(GenError::Cancelled);
-    }
-    {
-        use rayon::prelude::*;
-        let found: Vec<Vec<(Path, f64)>> = checks
-            .par_iter()
-            .zip(regions.par_windows(2))
-            .map(|((_, st, dd), pair)| {
-                if cancel.is_cancelled() {
-                    Vec::new()
-                } else {
-                    lost_parts(&pair[0], &pair[1], *st, *dd, geo, zmax, dmax, kk, cancel)
-                }
-            })
-            .collect();
-        if cancel.is_cancelled() {
-            return Err(GenError::Cancelled);
-        }
-        // from the back, so the insert positions of the earlier rings stay right
-        for ((at, ..), parts) in checks.iter().zip(found).rev() {
-            vr.splice(*at..*at, parts);
-        }
-    }
-    // the last full step overshoots the centre line: finish with smaller steps so that narrow parts
-    // are carved right to their middle, not left with a ridge
-    let mut cur = regions.pop().unwrap_or_default();
-    drop(regions);
-    let mut step = sv;
-    for _ in 0..40 {
-        if cancel.is_cancelled() {
-            return Err(GenError::Cancelled);
-        }
-        if d >= dmax - 1e-6 {
-            break;
-        }
-        step /= 2.0;
-        if step < 0.01 {
-            break;
-        }
-        let next = kk.off_raw(&cur, -step * S);
-        let q = kk.clean(&next);
-        if q.is_empty() {
-            continue;
-        }
-        cur = next;
-        d += step;
-        let z = -geo.rise(d).min(zmax);
-        for p in q {
-            vr.push((p, z));
-        }
-        step *= 2.0; // it fitted: try the same step again
-    }
-    Ok(vr)
 }
 
 /// `{pre}An end mill of {v} {un} or less reaches the floor of every shape.` (`shown` is `fit` in output units, rounded).
@@ -467,7 +272,7 @@ impl Strategy for VCarve {
                                 .into());
                         }
                         let zs: Vec<f64> = (1..=nz).map(|i| -zmax * (i as f64 / nz as f64)).collect();
-                        let mut rctx = OpCtx { tool: PlanTool { op: k, role: ToolRole::Second, id: rt.id.clone(), setting: Setting::Tool2 }, kind: OpKind::Pocket, dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: cut.dir != CutDir::Conventional, helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: Vec::new(),
+                        let mut rctx = OpCtx { tool: PlanTool { op: k, role: ToolRole::Second, id: rt.id.clone(), setting: Setting::Tool2 }, kind: OpKind::Pocket, dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: reversed(cut.dir, false), helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: Vec::new(),
                             tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None, corners: None, kern: None };
                         let radius = rt.dia / 2.0;
                         let wall_stock = mill.wall_stock;
@@ -643,7 +448,8 @@ impl Strategy for VCarve {
                     geo,
                     &setup.tool,
                     zmax,
-                    ctx.rev,
+                    // from the walls inwards, so what they cut is on their inside
+                    !ctx.rev,
                     k,
                     cancel,
                 )
@@ -684,19 +490,21 @@ impl Strategy for VCarve {
             } else {
                 f64::INFINITY
             };
-            let mut rings = offset_paths(region, geo, sv, (zmax, dmax), kk, k, cancel)?;
-            if floor_clear.is_some() {
-                rings.extend(perimeter.into_iter().map(|p| (p, -zmax)));
-                rings.extend(floor_rings_cancel(&left, sv, -zmax, k, cancel)?);
-            }
-            let paths = rings
-                .into_iter()
-                .filter_map(|(p, z)| {
+            let mut paths = Vec::new();
+            let mut add = |rings: Vec<(Path, f64)>, rev: bool| {
+                paths.extend(rings.into_iter().filter_map(|(p, z)| {
                     boundary
-                        .constant_path(&path_f(&p, ctx.rev, true), geo, -z)
+                        .constant_path(&path_f(&p, rev, true), geo, -z)
                         .map(|cp| VPath::with_role(cp, PathRole::OffsetFallback, false))
-                })
-                .collect();
+                }));
+            };
+            // the rings go inwards, so what each cuts is on its inside: the other way round than along the foot of the walls
+            let rings = offset_paths(region, geo, sv, (zmax, dmax), kk, k, cancel)?;
+            add(rings, !ctx.rev);
+            if floor_clear.is_some() {
+                add(perimeter.into_iter().map(|p| (p, -zmax)).collect(), ctx.rev);
+                add(floor_rings_cancel(&left, sv, -zmax, k, cancel)?, !ctx.rev);
+            }
             (Vec::new(), paths, FloorStrategies::empty())
         };
         if !left.is_empty() {
@@ -951,7 +759,7 @@ mod tests {
             closed: true,
             role: Role::Line,
             iv: None,
-            relief_r: 0.0,
+            relief: None,
         };
         let walls = job(vec![[1500, 1500], [8500, 1500], [8500, 8500], [1500, 8500]]);
         let middle = job(vec![[4000, 4000], [6000, 4000], [6000, 6000], [4000, 6000]]);

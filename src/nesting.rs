@@ -338,12 +338,20 @@ pub fn reachable_from(
     reachable(&d.parts, from)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many definitions the calls of [`reachable`] went through, for tests that bound it.
+    pub(crate) static REACHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// [`reachable_from`] on the definitions alone.
 pub(crate) fn reachable(
     parts: &[PartDef],
     from: impl IntoIterator<Item = ObjectId>,
 ) -> HashSet<ObjectId> {
     let mut todo: Vec<ObjectId> = from.into_iter().collect();
+    #[cfg(test)]
+    REACHED.set(REACHED.get() + todo.len() + parts.len());
     if !any_children(parts) {
         return todo.into_iter().collect();
     }
@@ -359,9 +367,35 @@ pub(crate) fn reachable(
     out
 }
 
-/// The definitions the drawing uses: placed by an instance, or held by one that is.
+/// The definitions of the group editor's drawing that are also placed outside the opened group.
+pub(crate) fn outside(d: &ProjectData) -> impl Iterator<Item = ObjectId> + '_ {
+    d.opened.iter().flat_map(|o| o.outside.iter().copied())
+}
+
+/// The definitions in which something shows: a shape that is not hidden, itself or by its layer, also in a group in it.
+pub fn shown(d: &ProjectData) -> HashSet<ObjectId> {
+    let order = outer_first(&d.parts, &index(&d.parts)).unwrap_or_default();
+    let mut out = HashSet::new();
+    for i in order.into_iter().rev() {
+        let p = &d.parts[i];
+        if p.loops.iter().any(|l| !d.shape_hidden(l))
+            || (p.children.iter()).any(|c| !c.hide && out.contains(&c.part))
+        {
+            out.insert(p.id);
+        }
+    }
+    out
+}
+
+/// The definitions the drawing uses: placed by an instance, or held by one that is. In the group editor also those with copies
+/// outside the opened group, which an edit there reaches.
 pub fn used(d: &ProjectData) -> HashSet<ObjectId> {
-    reachable_from(d, d.instances.iter().map(|i| i.part))
+    reachable_from(d, d.instances.iter().map(|i| i.part).chain(outside(d)))
+}
+
+/// In the drawing of the group editor: the definitions that are also placed outside the opened group, with all they hold now.
+pub fn elsewhere(d: &ProjectData) -> HashSet<ObjectId> {
+    reachable_from(d, outside(d))
 }
 
 /// For each definition, `own` of it joined with that of everything it holds.
@@ -393,8 +427,17 @@ pub fn placed_counts(
     d: &ProjectData,
     keep: impl Fn(&PartInstance) -> bool,
 ) -> HashMap<ObjectId, usize> {
+    placed_counts_from(d, &d.instances, keep)
+}
+
+/// [`placed_counts`] of what the instances `tops` of the drawing place.
+pub(crate) fn placed_counts_from<'a>(
+    d: &ProjectData,
+    tops: impl IntoIterator<Item = &'a PartInstance>,
+    keep: impl Fn(&PartInstance) -> bool,
+) -> HashMap<ObjectId, usize> {
     let mut out: HashMap<ObjectId, usize> = HashMap::new();
-    for i in d.instances.iter().filter(|i| keep(i)) {
+    for i in tops.into_iter().filter(|i| keep(i)) {
         *out.entry(i.part).or_default() += 1;
     }
     if is_nested(d) {
@@ -488,8 +531,8 @@ pub fn repair(d: &mut ProjectData) -> usize {
     cut + closing.len()
 }
 
-/// After [`repair`] took references out of a loaded file: places every group that nothing places any more, so its shapes are not
-/// dropped with it. Such a group stands in the middle of the stock and is not cut (`skip`), since nobody asked for it to be.
+/// After [`repair`] took references out of a loaded file: places every group that nothing places, so its shapes are not dropped
+/// with it. Such a group stands in the middle of the stock and is not cut (`skip`), since nobody asked for it to be.
 /// Returns their names. The new instances have no id yet: `ids::normalize` gives them one.
 pub fn place_lost(d: &mut ProjectData) -> Vec<String> {
     let used = used(d);

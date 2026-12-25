@@ -128,7 +128,7 @@ fn air_cut_never_touches_the_stock() {
                         l.split_whitespace()
                             .filter_map(|w| w.strip_prefix('Z').and_then(|v| v.parse::<f64>().ok()))
                     })
-                    .map(|z| z * f)
+                    .map(|z| z * f - d.stock.top_z())
                     .collect::<Vec<_>>()
             };
             let low = zs(&o.lines).into_iter().fold(f64::MAX, f64::min);
@@ -675,4 +675,37 @@ fn the_fluted_column_is_refused_on_a_machine_without_room() {
     let o = generate(&d, Units::Metric).unwrap();
     let found = crate::checks::run(&d, &o);
     assert!(found.is_empty(), "{found:?}");
+}
+
+/// Every sample has Z0 on the bed, and so have the sheets its plugs are cut from: its notes send nobody to the top of the stock.
+#[test]
+fn the_notes_put_z0_where_the_program_has_it() {
+    use crate::modes::ZZero;
+    for kind in [
+        Kind::NamePlate,
+        Kind::Box,
+        Kind::Relief,
+        Kind::ShapedRelief,
+        Kind::Oval,
+        Kind::DiamondSign,
+        Kind::FlutedColumn,
+    ] {
+        let mut d = project(400.0, 400.0, 80.0, false);
+        fill_kind(&mut d, false, kind).unwrap();
+        let mut sheets = crate::sheets::all(&d).into_iter();
+        assert!(
+            sheets.all(|s| ZZero::of(&s.stock.zm) == ZZero::Height),
+            "{kind:?}"
+        );
+        assert!(
+            d.notes.contains("on the bed under"),
+            "{kind:?}: {}",
+            d.notes
+        );
+        assert!(
+            !d.notes.contains("on the top of") && !d.notes.contains("on top of each"),
+            "{kind:?}"
+        );
+        assert!(d.notes.contains("thickness"), "{kind:?}");
+    }
 }

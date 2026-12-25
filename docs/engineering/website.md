@@ -2,13 +2,26 @@
 
 Serve the repository root with `python3 -m http.server 8000 --bind 127.0.0.1` and inspect /website/, /website/gallery.html and /website/features.html. Check relative media, fonts, downloads and both banner themes. Verify canonical and social URLs and sitemap against https://jelmerv.github.io/PatioCNC/ including case. Keep the site self-contained and analytics-free. features.html summarizes [docs/features](../features.md) for visitors: update it when a claim there changes.
 
-Edit [brand sources](../../assets/brand/README.md) first. Run assets/brand/tools/export_rasters.py for icons and banners and export_webfonts.py for licensed fonts and CSS from the repository root. Gallery projects come from examples/gallery.rs and thumbnails from scripts/site-captures.py (below). The assembled pictures of the two holders come from scripts/gallery-assembled/render.cjs (its first lines say how): run it again after a change to those projects.
+Edit [brand sources](../../assets/brand/README.md) first. Run assets/brand/tools/export_rasters.py for icons and banners and export_webfonts.py for licensed fonts and CSS from the repository root. The gallery page (website/gallery.html) is the portfolio a newcomer sees: showpieces, first cuts, useful things, one card for each technique, and a table of operations. Give a new project a use or a technique that no card shows yet.
+
+Its projects come from [examples/gallery.rs](../../examples/gallery.rs). After a change to one:
+
+```bash
+cargo run --example gallery                               # writes website/gallery/*.project.json (--only <id> for one)
+cargo build --example heightmap && scripts/gallery-cards.py <id>    # the card's picture: a render of the finished piece (needs Blender as a module)
+cargo test --test integration gallery::                   # up to date, on the page, cuts without findings, the stand and the box fit
+```
+
+- `<id>.jpg` is that render, `<id>.png` the 3D preview on the stock under "How it is cut" (scripts/site-captures.py, below). Put any 765 × 420 `<id>.png` in the folder first to get one for a new project.
+- The assembled pictures of the two holders come from scripts/gallery-assembled/render.cjs instead (its first lines say how).
+- The times and sizes on the cards are typed by hand; the example prints the times.
+- The heights of the landscape relief come from [scripts/crater-lake-data.py](../../scripts/crater-lake-data.py).
 
 ## Pictures and videos of the app
 
 After interface changes land, make them all again with one command and look at what changed before you publish it: [scripts/site-captures.py](../screenshots.md#pictures-and-videos-of-the-project-page). It covers the screenshots, the showcase and replay videos, the gallery thumbnails, star-map-app.png and docs/images/appstream-2d.png. Then check that the captions and alt texts in index.html, features.html, the [README](../../README.md) and packaging/io.github.jelmerv.patiocnc.metainfo.xml still describe them.
 
-It does not make docs/images/relief-lines.png and website/gallery/photo-portrait.png (toolpaths drawn as they will be cut, put together by hand) or the renders of the star map and the iris box (their own scripts, below; they do not show the interface).
+It does not make docs/images/relief-lines.png and website/gallery/photo-portrait.png (toolpaths drawn as they will be cut, put together by hand), the renders on the gallery's cards or the renders of the star map, the iris box, the clamp rack and the robin feeder (their own scripts, below; they do not show the interface).
 
 ## Project pages
 
@@ -44,6 +57,15 @@ cargo test --test integration clamp_rack::                # PatioCNC opens every
 ```
 
 [scripts/clamp-rack-render.py](../../scripts/clamp-rack-render.py) makes its pictures (views pair, close and exploded). The dogbones are drawn in the outlines for the chosen cutter; the operation setting for them would give an "overcut" warning on every sheet.
+
+The robin feeder has no generator in the browser. Its project, website/gallery/robin-feeder.patio, is written by the core, from the sizes in [design.rs](../../examples/robin_feeder/design.rs). After a change:
+
+```bash
+cargo run --example robin_feeder                         # writes the project again
+cargo test --test integration robin_feeder::             # it is up to date, cuts without findings, and the parts fit in the simulated cut
+```
+
+[scripts/robin-feeder-render.py](../../scripts/robin-feeder-render.py) makes its pictures (views front, painted, back, parts and board) from the simulated cut. The times on the page are typed by hand.
 
 ## Publishing
 

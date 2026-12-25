@@ -513,14 +513,13 @@ fn a_new_operation_inherits_the_last_ones_settings_but_not_its_project_links() {
         (o.p.depth, o.p.tool.clone(), o.p.tabs),
         (last.p.depth, last.p.tool.clone(), last.p.tabs)
     );
-    // characterization: current behaviour, see `shapes::add_operation`, which clears pause, preset, layers and the plug's sheet only: the
-    // inherited manual tabs name shapes the new operation does not cut, so the next fix-up empties them, and the
-    // surfacing flag comes along.
-    assert_eq!(o.p.tab_pts, last.p.tab_pts);
+    // the last operation's manual tabs are on a shape the new one does not cut: it starts with even tabs, not with an empty list
+    assert_eq!((last.p.tab_pts.is_some(), &o.p.tab_pts), (true, &None));
+    // characterization: current behaviour, see `shapes::add_operation`: the surfacing flag comes along; the plug's sheet does not
     assert_eq!(o.p.surf, last.p.surf);
     assert_eq!((o.p.sheet, last.p.sheet.is_some()), (None, true));
     shapes::repair_refs(&mut d);
-    assert_eq!(d.ops.last().unwrap().p.tab_pts.as_deref(), Some(&[][..]));
+    assert_eq!(d.ops.last().unwrap().p.tab_pts, None);
     // the operations that already cut the selection are reported
     let had: Vec<OperationId> = fixture("two_ops_toolchange.project.json").data.loops[1]
         .ops

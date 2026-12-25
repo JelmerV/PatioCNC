@@ -3,27 +3,6 @@
 //! once, and then the placement nearest to the pointer counts.
 use super::*;
 
-/// The features (Part shape ids) placed inside (or, with `touch`, touching) the box `r` on any shown instance.
-pub fn features_in_box(d: &ProjectData, r: [f64; 4], touch: bool) -> Vec<ObjectId> {
-    let mut out = BTreeSet::new();
-    let defs = Defs::new(d);
-    for i in d.instances.iter().filter(|i| !i.hide) {
-        for level in defs.levels(i).iter().filter(|l| !l.place.hide) {
-            for l in level.part.loops.iter().filter(|l| !d.shape_hidden(l)) {
-                let w = shape_world(&level.place, l);
-                if if touch {
-                    shapes::touches_box(&w, r)
-                } else {
-                    shapes::inside_box(&w, r)
-                } {
-                    out.insert(l.id);
-                }
-            }
-        }
-    }
-    out.into_iter().collect()
-}
-
 /// The Part shapes an operation edit reaches: the Part shapes in `sel`, and every shape of the Part of an instance in `sel`,
 /// those of the groups nested in it included.
 pub fn feature_ids(d: &ProjectData, sel: &Selection) -> Selection {
@@ -40,6 +19,29 @@ pub fn feature_ids(d: &ProjectData, sel: &Selection) -> Selection {
         .collect()
 }
 
+/// The manual tabs the Parts hold for the last operation, on the shapes `sel` reaches, for the new operation `op` that starts with its
+/// settings: by the Part's place in the list. None when that operation has no manual tabs.
+pub(crate) fn tabs_for_new(
+    d: &ProjectData,
+    sel: &Selection,
+    op: OperationId,
+) -> Vec<(usize, Vec<PartTabPt>)> {
+    let last = d.ops.iter().rev().find(|o| o.id != op);
+    let Some(last) = last.filter(|o| o.p.tab_pts.is_some()) else {
+        return vec![];
+    };
+    let features = feature_ids(d, sel);
+    let of = |p: &PartDef| -> Vec<PartTabPt> {
+        let mine = p.tabs.iter();
+        mine.filter(|t| t.op == last.id && features.contains(&t.s))
+            .map(|t| PartTabPt { op, ..*t })
+            .collect()
+    };
+    (d.parts.iter().map(of).enumerate())
+        .filter(|(_, tabs)| !tabs.is_empty())
+        .collect()
+}
+
 /// How many placements a feature has: the instances of its Part, nested ones once per place (`None` when `shape` is not a Part shape).
 pub fn feature_instances(d: &ProjectData, shape: ObjectId) -> Option<usize> {
     let p = part_of_shape(d, shape)?;
@@ -47,10 +49,24 @@ pub fn feature_instances(d: &ProjectData, shape: ObjectId) -> Option<usize> {
     Some(counts.get(&p.id).copied().unwrap_or(0))
 }
 
-/// What the status bar says of a selection that holds features of placed Parts: "Part feature · 3 instances", or "2 part features ·
-/// 3 instances" (the instances of the Parts they belong to). `None` when the selection holds none.
+/// The box (mm) round everything that is drawn as selected: the loose shapes and groups of the selection, and its shapes in groups
+/// on every copy that shows them. Only to show: what a command moves or resizes is [`super::selection_bbox`].
+pub fn highlighted_bbox(d: &ProjectData, sel: &Selection) -> Option<[f64; 4]> {
+    let shown = crate::expand::for_display(d);
+    let marked = shown.shapes.iter().filter(|s| {
+        sel.contains(&s.source.shape) || s.source.instance.is_some_and(|i| sel.contains(&i))
+    });
+    let copies = crate::shapes::bbox_many(marked.map(|s| &s.geometry));
+    match (super::selection_bbox(d, sel), copies) {
+        (Some(a), Some(b)) => Some(super::join(a, b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// What the status bar says of a selection that holds features of placed Parts: "Shape in a group · 3 copies", or "2 shapes in a
+/// group · 3 copies"; without the copies when there is one, or for shapes of several groups. `None` when the selection holds none.
 pub fn feature_label(d: &ProjectData, sel: &Selection) -> Option<String> {
-    use crate::i18n::tr_nf;
+    use crate::i18n::{tr_f, tr_nf};
     let picked: Vec<ObjectId> = d
         .parts
         .iter()
@@ -68,18 +84,23 @@ pub fn feature_label(d: &ProjectData, sel: &Selection) -> Option<String> {
         .count();
     let counts = nesting::placed_counts(d, |_| true);
     let n: usize = picked.iter().filter_map(|p| counts.get(p)).sum();
-    Some(if k == 1 {
+    Some(if picked.len() > 1 {
+        tr_f(
+            "{k} shapes in {n} groups",
+            &[("k", &k), ("n", &picked.len())],
+        )
+    } else if k == 1 {
         tr_nf(
             n as u64,
-            "Part feature · {n} instance",
-            "Part feature · {n} instances",
+            "Shape in a group",
+            "Shape in a group · {n} copies",
             &[],
         )
     } else {
         tr_nf(
             n as u64,
-            "{k} part features · {n} instance",
-            "{k} part features · {n} instances",
+            "{k} shapes in a group",
+            "{k} shapes in a group · {n} copies",
             &[("k", &k)],
         )
     })

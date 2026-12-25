@@ -251,16 +251,19 @@ macro_rules! project_changes {
             $( $drawing: Slot<'a, $drawing_ty>, )+
             $( $rest: Slot<'a, $rest_ty>, )+
             $( $other: Slot<'a, $other_ty>, )+
+            /// The definitions of the group editor's drawing that the project has elsewhere too: no edit changes them.
+            outside: Vec<ObjectId>,
         }
 
         impl<'a> Staged<'a> {
             fn new(data: &'a mut ProjectData) -> Self {
-                let ProjectData { $( $inplace, )+ $( $drawing, )+ $( $rest, )+ $( $other, )+ } = data;
+                let ProjectData { $( $inplace, )+ $( $drawing, )+ $( $rest, )+ $( $other, )+ opened } = data;
                 Self {
                     $( $inplace: InPlace::new($inplace), )+
                     $( $drawing: Slot::new($drawing), )+
                     $( $rest: Slot::new($rest), )+
                     $( $other: Slot::new($other), )+
+                    outside: opened.iter().flat_map(|o| o.outside.iter().copied()).collect(),
                 }
             }
 

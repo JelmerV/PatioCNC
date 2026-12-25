@@ -331,7 +331,7 @@ pub fn remove(doc: &mut Document, id: ObjectId) -> Result<Outcome<Effects>, Edit
 }
 
 /// Moves the selection onto sheet `id`, as a drag would: to the place it has on its own sheet, or to the corner when it is on none, and
-/// inside the sheet when it fits. Locked groups stay, as in a drag.
+/// inside the sheet when it fits. When something selected has to stay where it is, nothing moves and the document's follow note says why.
 pub fn move_to_sheet(
     doc: &mut Document,
     sel: &Selection,
@@ -341,6 +341,9 @@ pub fn move_to_sheet(
     let d = doc.data();
     let was = Standings::of(d);
     let k = index(d, id).map_err(EditError::Sheets)?;
+    if let Some(why) = crate::why::stays(d, sel) {
+        return Ok(super::did_nothing(doc, tr("Move to sheet"), why));
+    }
     let sheets = all(d);
     let changes = match (parts::selection_bbox(d, sel), sheets.get(k)) {
         (Some(b), Some(to)) => {

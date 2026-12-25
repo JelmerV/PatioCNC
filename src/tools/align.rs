@@ -170,7 +170,10 @@ impl TypedTool for Align {
         if crate::document::sel_locked_in(ctx.data, ctx.selection) {
             return Err(Unavailable::Needs(crate::why::LOCKED));
         }
-        Ok(())
+        match crate::why::group_shape(ctx.data, ctx.selection) {
+            Some(why) => Err(Unavailable::Needs(why)),
+            None => Ok(()),
+        }
     }
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {

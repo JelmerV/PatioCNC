@@ -13,15 +13,17 @@
 //! Fit joints uses all three of its own kind: [`lead`] puts what it found after the window's first line, [`extras`] lists the
 //! joints one by one, and [`reopen`] edits a fitted set (`commands::fit_joints::edit_fit_set`). A fourth, [`fresh`], starts
 //! its choices for single joints again when the window meets another selection.
+//!
+//! A tool that finds a better plan the longer it looks (Nest) is planned in the background while its window is open ([`search`]).
+mod search;
 use crate::app::{App, Level};
 use crate::widgets::Tip;
 use eframe::egui;
-use patiocnc_core::commands::Outcome;
+use patiocnc_core::commands::{fit_joints::SetAt, Outcome};
 use patiocnc_core::document::edit::EditError;
 use patiocnc_core::document::Document;
 use patiocnc_core::i18n::{n_, tr, tr_n};
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::model::ProjectData;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::{FieldContext, FieldValue, Values};
 use patiocnc_core::tools::{
@@ -35,10 +37,13 @@ pub struct ToolHost {
     pub open: Option<ToolId>,
     values: Vec<(ToolId, Values)>,
     plan: Option<ToolPlan>,
+    /// The search for a better plan, and the round of an earlier one that has not ended yet.
+    search: Option<search::Running>,
+    leaving: Option<crate::jobs::Job<search::Round>>,
     /// Where the palette button of the open tool is: Align's buttons hang under it.
     pub anchor: Option<egui::Rect>,
-    /// What the open tool is editing ([`reopen`]): the set's key, and the person's own values to give back afterwards.
-    editing: Option<(i64, Values)>,
+    /// What the open tool is editing ([`reopen`]): where the set is, and the person's own values to give back afterwards.
+    editing: Option<(SetAt, Values)>,
     /// The selection a tool's own values were last made ready for ([`fresh`]).
     readied: std::collections::HashMap<ToolId, Selection>,
 }
@@ -86,7 +91,7 @@ impl ToolHost {
         self.open = None;
         // On reopen, restore the applied radius even if the last preview was cancelled.
         self.readied.remove(&tools::corners::ID);
-        self.plan = None;
+        self.forget_plan();
     }
 
     /// Tool `id` no longer edits what it made: the person's own values come back.
@@ -97,12 +102,19 @@ impl ToolHost {
     }
 
     /// The set tool `id` is editing, if any.
-    pub fn editing(&self) -> Option<i64> {
+    pub fn editing_at(&self) -> Option<SetAt> {
         self.editing.as_ref().map(|(k, _)| *k)
+    }
+
+    /// The key of that set.
+    #[cfg(test)]
+    pub fn editing(&self) -> Option<i64> {
+        self.editing_at().map(|at| at.key)
     }
 
     /// Drops the kept plan: the document it was made on is no longer the one in the window.
     pub fn forget_plan(&mut self) {
+        self.end_search();
         self.plan = None;
     }
 }
@@ -169,12 +181,12 @@ fn fresh(id: ToolId) -> Option<fn(&mut App)> {
 }
 
 /// A command that makes set `key` again with new values, as one step; it returns its note.
-type Remake = fn(&mut Document, i64, &Values) -> Result<Outcome<Option<String>>, EditError>;
+type Remake = fn(&mut Document, SetAt, &Values) -> Result<Outcome<Option<String>>, EditError>;
 
 /// How a tool edits what it made: the set the selection is, with the values it was made with; the command its OK runs then;
 /// the window's first line while it does.
 struct Reopen {
-    find: fn(&ProjectData, &Selection) -> Option<(i64, Values)>,
+    find: fn(&ToolContext) -> Option<(SetAt, Values)>,
     commit: Remake,
     line: &'static str,
     /// Why there is no ghost preview while it edits (the Preview switch gives way to these words' tip).
@@ -186,14 +198,14 @@ fn reopen(id: ToolId) -> Option<Reopen> {
     use patiocnc_core::commands::regen;
     match id {
         tools::boxes::ID => Some(Reopen {
-            find: regen::selected_box,
-            commit: regen::edit_box,
+            find: regen::selected_box_at,
+            commit: |doc, at, v| regen::edit_box(doc, at, v),
             line: n_("Editing the selected box: OK makes it again with these settings, where its plates stand."),
             no_preview: n_("The selected box is made again where its plates stand when you press OK: nothing is shown before."),
         }),
         tools::fit_joints::ID => Some(Reopen {
-            find: patiocnc_core::commands::fit_joints::selected_fit_values,
-            commit: patiocnc_core::commands::fit_joints::edit_fit_set,
+            find: patiocnc_core::commands::fit_joints::selected_fit_values_at,
+            commit: |doc, at, v| patiocnc_core::commands::fit_joints::edit_fit_set(doc, at, v),
             line: n_("Editing the selected fitted shapes: OK fits their joints again with these settings, from the design as drawn."),
             no_preview: n_("While you change fitted shapes, the joints drawn on them say what each becomes: hover one (View > Joints of fitted shapes)."),
         }),
@@ -311,6 +323,12 @@ impl App {
             Err(_) => return false,
         }
         let changed = self.doc.edit_ver() != ver;
+        if changed && self.tools.host.searching().is_some() {
+            self.tools.host.end_search();
+            let values = self.tool_values(t);
+            let key = self.tool_ctx(d).key(d.id, &values);
+            self.tools.host.search = Some(search::Running::applied(key));
+        }
         // a curve that became a polyline has points in place of its nodes, so their numbers changed as well
         if changed && (shape.is_some() || (curve && self.edited_curve().is_none())) {
             self.canvas.node_sel.clear();
@@ -334,9 +352,9 @@ impl App {
     fn follow_reopen(&mut self, t: &'static dyn ShapeTool) -> Option<Reopen> {
         let id = t.descriptor().id;
         let r = reopen(id)?;
-        match (r.find)(self.doc.data(), self.doc.selection()) {
+        match (r.find)(&ToolContext::of(&self.doc)) {
             Some((key, values)) => {
-                if self.tools.host.editing() != Some(key) {
+                if self.tools.host.editing_at() != Some(key) {
                     self.tools.host.stop_editing(id);
                     let own = std::mem::replace(self.tools.host.values(t), values);
                     self.tools.host.editing = Some((key, own));
@@ -354,7 +372,7 @@ impl App {
     /// OK while tool `t` edits what it made: its command with the window's values, as one step. Its note goes to the banner;
     /// the window closes once something changed. True when the drawing changed.
     fn apply_reopen(&mut self, t: &'static dyn ShapeTool, r: &Reopen) -> bool {
-        let Some(key) = self.tools.host.editing() else {
+        let Some(key) = self.tools.host.editing_at() else {
             return false;
         };
         let owner = t.descriptor().id.0;
@@ -395,6 +413,9 @@ impl App {
             self.canvas.ghost.clear_if(owner);
             return;
         }
+        if self.ghost_waits() {
+            return;
+        }
         let key = {
             use std::hash::{Hash, Hasher};
             let values = self.tool_values(t);
@@ -405,7 +426,7 @@ impl App {
             h.finish()
         };
         self.ghost_for(owner, key, |a| {
-            let p = a.shape_tool_plan(t)?;
+            let p = a.shown_plan(t)?;
             let (after, _) = p.preview(a.doc.data());
             Some((after, p.message()))
         });
@@ -443,7 +464,7 @@ fn status(app: &App, d: &ToolDescriptor, avail: &Result<(), Unavailable>) -> Str
             tr_n(k as u64, "{n} point selected.", "{n} points selected.")
         };
     }
-    let n = app.doc.selection().len();
+    let n = app.tool_ctx(d).shape_count();
     match (avail, d.scope) {
         (_, Scope::Adds) => tr("Adds new shapes to the drawing.").into(),
         (Err(Unavailable::Needs(why)), _) if n > 0 => tr(why).into(),
@@ -470,8 +491,11 @@ fn heavy(id: ToolId) -> bool {
 /// [`heavy`] tool on a selection that large.
 pub(crate) fn plans_on_apply_only(app: &App, d: &ToolDescriptor) -> bool {
     let n = match d.scope {
-        Scope::SelectionOrAll => app.doc.data().loops.len(),
-        Scope::Selection if heavy(d.id) => app.doc.selection().len(),
+        Scope::SelectionOrAll => {
+            let d = app.doc.data();
+            d.loops.len() + d.parts.iter().map(|p| p.loops.len()).sum::<usize>()
+        }
+        Scope::Selection if heavy(d.id) => app.tool_ctx(d).shape_count(),
         _ => 0,
     };
     n > crate::preview::MAX_SHAPES
@@ -516,6 +540,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         // the ghost would be a new box beside the drawing: OK makes the selected one again instead
         app.canvas.ghost.clear_if(owner);
     } else {
+        let ready = t.available(&app.tool_ctx(d)).is_ok();
+        app.follow_search(t, ready);
         app.shape_tool_preview(t);
     }
     let avail = t.available(&app.tool_ctx(d));
@@ -535,7 +561,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         Ok(()) if plans_on_apply_only(app, d) || edit.is_some() => None,
         // only what the plan warns of: a note that tells what the tool did is true after Apply, and goes to the banner then
         Ok(()) => app
-            .shape_tool_plan(t)
+            .shown_plan(t)
             .and_then(|p| p.warning().map(|m| (Level::Warning, m))),
     }
     .or_else(|| {
@@ -544,6 +570,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             .map(|m| (Level::Warning, m.clone()))
     });
     let ready = avail.is_ok();
+    let wait = app.tools.host.search_why();
     let (cancel, apply_tip) = match d.finish {
         Finish::Repeat => (
             tr("Close"),
@@ -584,14 +611,17 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     if let Some(f) = extras(d.id) {
                         f(ui, app);
                     }
+                    if ready {
+                        search::line(ui, &mut app.tools.host);
+                    }
                     if let Some((level, n)) = &note {
                         crate::msg::line(ui, *level, n);
                     }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui
-                            .add_enabled(ready, egui::Button::new(tr(d.apply)))
-                            .on_disabled_hover_text(tr(d.needs))
+                            .add_enabled(ready && wait.is_none(), egui::Button::new(tr(d.apply)))
+                            .on_disabled_hover_text(wait.unwrap_or(tr(d.needs)))
                             .on_hover_text(apply_tip)
                             .clicked()
                         {

@@ -1,14 +1,13 @@
-//! compat(L-PROJ-07): see docs/legacy.md. The piece of stock a plug operation had of its own, read as a sheet.
+//! compat(L-PROJ-06): see docs/legacy.md. The piece of stock a plug operation had of its own, read as a sheet.
 //!
-//! Up to project format 4 the piece belonged to the operation (`ops[].p.piece`) and only that plug was cut from it, wherever the plug
-//! lay. As a sheet it takes what lies on it, so the plug has to be there and nothing else may be: the sheet goes where the piece was
+//! In a PutiaCNC project the piece belongs to the operation (`ops[].p.piece`) and only that plug is cut from it, wherever the plug
+//! lies. As a sheet it takes what lies on it, so the plug has to be there and nothing else may be: the sheet goes where the piece was
 //! when that place is free, else to a new one, and the plug moves with it. What the plug cuts on its board does not change.
 use super::super::Note;
-use super::Probe;
+use super::{part, Probe, Unreadable};
 use crate::ids::{Fresh, ObjectId, OperationId};
-use crate::model::{Clamp, LoopData, Operation, ProjectData, ShapeGroup, Stock};
+use crate::model::{Clamp, LoopData, Operation, ProjectData, Stock};
 use crate::opkind::OpKind;
-use crate::shapes::linked::Feature;
 use crate::sheets::{self, layout, plugs, Places};
 use crate::{expand, i18n::tr, objects, shapes};
 use serde::Deserialize;
@@ -87,9 +86,8 @@ impl Blank {
 }
 
 impl Probe<'_> {
-    /// The pieces of the file's operations, by the operation's place in the list, each read by itself: `None` for one that cannot be
-    /// read. Parsed from `data.ops` alone.
-    fn blanks(&self) -> Vec<(usize, Option<Blank>)> {
+    /// The pieces of the file's operations, by the operation's place in the list, as they are written. Parsed from `data.ops` alone.
+    fn blanks(&self) -> Result<Vec<(usize, &RawValue)>, Unreadable> {
         #[derive(Deserialize)]
         struct Op<'a> {
             #[serde(borrow, default)]
@@ -100,34 +98,35 @@ impl Probe<'_> {
             #[serde(borrow, default)]
             piece: Option<&'a RawValue>,
         }
-        (self.ops)
-            .and_then(|o| serde_json::from_str::<Vec<&RawValue>>(o.get()).ok())
-            .into_iter()
-            .flatten()
-            .enumerate()
-            .filter_map(|(k, o)| {
-                let piece = serde_json::from_str::<Op>(o.get()).ok()?.p.piece?;
-                Some((k, serde_json::from_str(piece.get()).ok()))
-            })
-            .collect()
+        let ops = self.ops.map(|o| part::<Vec<Op>>("ops", o)).transpose()?;
+        let ops = ops.unwrap_or_default().into_iter().enumerate();
+        Ok(ops.filter_map(|(k, o)| Some((k, o.p.piece?))).collect())
+    }
+
+    /// Whether an operation of the file has a piece of stock of its own.
+    pub(super) fn has_blanks(&self) -> Result<bool, Unreadable> {
+        self.blanks().map(|b| !b.is_empty())
     }
 }
 
 /// Reads the pieces as sheets, and says what is cut otherwise than before.
-pub(crate) fn blanks_as_sheets(d: &mut ProjectData, probe: &Probe) -> Vec<Note> {
-    let blanks: Vec<(OperationId, Option<Blank>)> = (probe.blanks().into_iter())
-        .filter_map(|(k, b)| Some((d.ops.get(k)?, b)))
-        .filter(|(o, _)| o.p.kind == OpKind::Plug && o.p.sheet.is_none())
-        .map(|(o, b)| (o.id, b))
-        .collect();
+pub(crate) fn blanks_as_sheets(
+    d: &mut ProjectData,
+    probe: &Probe,
+) -> Result<Vec<Note>, Unreadable> {
+    let mut blanks: Vec<(OperationId, Blank)> = vec![];
+    for (k, piece) in probe.blanks()? {
+        // another kind of operation can still have the one it had as a plug, which nothing reads
+        if let Some(o) = d.ops.get(k).filter(|o| o.p.kind == OpKind::Plug) {
+            blanks.push((o.id, part("piece", piece)?));
+        }
+    }
     if blanks.is_empty() {
-        return vec![];
+        return Ok(vec![]);
     }
     let mut unplaced = vec![];
     for (op, blank) in &blanks {
-        if (blank.as_ref().and_then(|b| place(d, *op, b))).is_none() {
-            // a linked plug was placed from the piece's corner: from now on by its distance from the pocket
-            shapes::linked::leave_sheet(d, *op);
+        if place(d, *op, blank).is_none() {
             unplaced.push(name(d, *op));
         }
     }
@@ -136,7 +135,7 @@ pub(crate) fn blanks_as_sheets(d: &mut ProjectData, probe: &Probe) -> Vec<Note> 
         notes.push(Note::LostBlanks(unplaced));
     }
     if !sheets::several(d) {
-        return notes;
+        return Ok(notes);
     }
     let plugs: Vec<OperationId> = blanks.iter().map(|b| b.0).collect();
     let all = sheets::all(d);
@@ -183,7 +182,7 @@ pub(crate) fn blanks_as_sheets(d: &mut ProjectData, probe: &Probe) -> Vec<Note> 
     if !beside.is_empty() {
         notes.push(Note::BesideSheets(beside));
     }
-    notes
+    Ok(notes)
 }
 
 fn name(d: &ProjectData, op: OperationId) -> String {
@@ -255,8 +254,7 @@ fn own_shapes(d: &mut ProjectData, op: OperationId) {
     }
     let mut ids = Fresh::new(d);
     let mut loops = std::mem::take(&mut d.loops);
-    let groups = d.groups.clone();
-    let copied = split_shared(&mut loops, &groups, op, || ids.next(d));
+    let copied = split_shared(&mut loops, op, || ids.next(d));
     d.loops = loops;
     let tabs = d.ops.iter_mut().filter(|o| o.id == op);
     for t in tabs.flat_map(|o| o.p.tab_pts.iter_mut().flatten()) {
@@ -264,8 +262,7 @@ fn own_shapes(d: &mut ProjectData, op: OperationId) {
     }
     for k in 0..d.parts.len() {
         let mut loops = std::mem::take(&mut d.parts[k].loops);
-        let groups = d.parts[k].groups.clone();
-        let copied = split_shared(&mut loops, &groups, op, || ids.next(d));
+        let copied = split_shared(&mut loops, op, || ids.next(d));
         d.parts[k].loops = loops;
         for t in d.parts[k].tabs.iter_mut().filter(|t| t.op == op) {
             t.s = copied.get(&t.s).copied().unwrap_or(t.s);
@@ -273,34 +270,19 @@ fn own_shapes(d: &mut ProjectData, op: OperationId) {
     }
 }
 
-/// Gives plug operation `op` copies of the shapes of `loops` that it shares, and takes it off those. Returns the ids of the copies. A
-/// copy of what a linked feature makes is no part of that feature.
+/// Gives plug operation `op` copies of the shapes of `loops` that it shares, and takes it off those. Returns the ids of the copies.
 fn split_shared(
     loops: &mut Vec<LoopData>,
-    groups: &[ShapeGroup],
     op: OperationId,
     mut id: impl FnMut() -> ObjectId,
 ) -> HashMap<ObjectId, ObjectId> {
-    let linked = |l: &LoopData| {
-        let g = groups.iter().find(|g| Some(g.id) == l.grp)?;
-        g.linked.as_ref()
-    };
     let (mut copies, mut copied) = (vec![], HashMap::new());
     for l in (loops.iter_mut()).filter(|l| l.uses_operation(op) && l.ops.len() > 1) {
         let mut copy = l.clone();
         copy.id = id();
-        if linked(l).is_some() {
-            copy.grp = None;
-        }
-        if matches!(linked(l), Some(Feature::InlayPlug { plug, .. }) if *plug == op) {
-            // the plug's own outline stays its own: the copy is for the others
-            copy.remove_operation(op);
-            l.set_operation(Some(op));
-        } else {
-            copied.insert(l.id, copy.id);
-            copy.set_operation(Some(op));
-            l.remove_operation(op);
-        }
+        copied.insert(l.id, copy.id);
+        copy.set_operation(Some(op));
+        l.remove_operation(op);
         copies.push(copy);
     }
     loops.extend(copies);

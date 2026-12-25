@@ -308,7 +308,7 @@ pub fn seed_tools() -> Vec<Tool> {
 pub fn blank_project() -> ProjectFile {
     ProjectFile {
         app: "patio-cnc".into(),
-        v: crate::model::native::PLAIN_VERSION,
+        v: crate::persistence::CURRENT_VERSION,
         name: "Untitled".into(),
         data: ProjectData {
             stock: Stock {
@@ -318,7 +318,8 @@ pub fn blank_project() -> ProjectFile {
                 mat: "wood".into(),
                 cut: String::new(),
                 zr: "ll".into(),
-                zm: "top".into(),
+                // the bed: a wrong Z zero then leaves the tool in the air above the stock, not in it
+                zm: crate::modes::ZZero::Height.wire().into(),
                 zh: 0.0,
                 name: String::new(),
             },
@@ -346,6 +347,7 @@ pub fn blank_project() -> ProjectFile {
             instances: vec![],
             cut_order: vec![],
             sid: 0,
+            opened: None,
         },
     }
 }

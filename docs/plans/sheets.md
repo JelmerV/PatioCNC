@@ -22,7 +22,7 @@ the general case.
 | Only `split.rs`' main job can be split per tool; a blank is always one file | Every sheet can |
 | Every new blank starts at the same place, 10 mm right of the stock (`pieces::default_piece`), so two of them overlap in the drawing | Sheets never overlap |
 | Boxes, finger joints, Fit joints, Surface and Align read the one `stock` | They read the sheet they work on |
-| *Nest on the stock* fills one stock, avoids only the clamps, and leaves the rest where it was | It avoids what is already there and goes on to the next sheet |
+| *Nest on the stock* fills one stock; what does not fit stays, or goes beside the stock | It goes on to the next sheet |
 | Preview and the G-code tab each have a *Main / Plug piece* switch | One active sheet, chosen in one place |
 
 **What other programs do.** Vectric's programs tie a toolpath to the sheet it was made on ([Toolpath Tree](https://docs.vectric.com/docs/V12.5/Aspire/ENU/Help/form/toolpath-list/index.html)),
@@ -99,12 +99,12 @@ pub struct Sheet {
 }
 ```
 
-- Sheet 1 stays `stock`, so a project with one sheet is saved byte for byte as before. All other code goes through one accessor in a new
+- Sheet 1 stays `stock`, so a project with one sheet is saved as before but for the format number. All other code goes through one accessor in a new
   core module `sheets` (`sheets::all`, `sheets::of_shape`, `sheets::thickness_at`); a source test keeps new direct
   readers of `data.stock` out.
 - A name is never part of a cache key.
-- A file with sheets is written in a **newer format**: an older build would drop the key and cut every shape from sheet 1. The number is the
-  next free one when MS1 lands: 5 today (4 is nested groups). The [curves](all-curves.md) and [skip](skip-operation.md) plans had meant to take 5 and 6; whichever of them lands later takes the next. `sheets` in a file of a lower format is refused.
+- PatioCNC has one project format, so sheets raised its number to 6 for every file (an older build would drop the key and cut every shape from
+  sheet 1). The approved text said: a newer format only for files with sheets; that ended with decision G21 of [groups and layers](groups-and-layers.md).
 - On load: at most 200 sheets, finite sizes and positions, no two overlapping. Anything else is refused.
 - **Layout is automatic.** A new sheet goes right of the last in rows of five, clear of every sheet and every drawn shape, at least 50 mm
   away. It can therefore never adopt a shape by accident. When a resized sheet would reach its neighbour, the sheets beyond it move by whole millimetres
@@ -174,14 +174,14 @@ keeps `cabinet.nc`. The CLI gets `--sheet N`; the JSON report gets the sheets an
 - **What moves together.** A part is an outermost closed outline with everything inside it. Today loose outlines and their loose
   holes are separate units (`tools::align::units`), so nesting can pull them apart. A group with one outline moves whole; a group with several, such as an imported drawing, is nested part by part
   unless *Keep groups together* is ticked. A linked copy always moves whole.
-- **What is in the way.** Clamps, as today, and also every part on the sheet that is not being nested.
+- **What is in the way.** Clamps and every part on the sheet that is not being nested, as today.
 - **Where to.** *This sheet*, *All sheets*, or *All sheets, and add more when needed*. An added sheet copies the active one.
 - **Material.** A part stays on sheets of the thickness and material it is on now. A part that is on no sheet goes to those of the active sheet.
-- **Grain.** *Turning* gets a "180° only" choice.
+- **Grain.** *Turning* has a "180°" choice already: half turns only.
 - A **locked sheet** is never touched.
-- **Method.** Largest first, each part on the first sheet with room, with today's outline packer (`nest::nest_shapes`): the same result every time.
-  It runs in the background and can be cancelled. The preview shows the new sheets before *Apply*, which is one undo step, with "3 sheets, 74 % used, 2 parts did not fit".
-- **Later (NS3).** Try several orders within a time limit and keep the one with the fewest sheets, then the largest free rest. Measured against NS1 on fixed sets first.
+- **Method.** Largest first, each part on the first sheet with room, with today's packer (`nest::pack`): the same result every time.
+  It runs in the background and can be stopped, as on one sheet today (`nest::Search`, `tools::improve`). The preview shows the new sheets before *Apply*, which is one undo step, with "3 sheets, 74 % used, 2 parts did not fit".
+- **Later (NS3).** On one sheet `nest::Search` tries several orders already and goes on from each until it finds little more. Over sheets: keep the one with the fewest sheets, then the largest free rest. Measured against NS1 on fixed sets first.
 
 ## Decisions
 
@@ -295,7 +295,7 @@ Acceptance:  property tests: no two parts closer than the gap, none over a margi
 ### NS2: the tool
 
 ```text
-Scope:       The form, the preview with new sheets, the result line, "Add sheets for them", "180° only", locking a sheet, Nest this sheet.
+Scope:       The form, the preview with new sheets, the result line, "Add sheets for them", locking a sheet, Nest this sheet.
 Owns:        src/tools/nest.rs, gui/src/toolhost.rs, gui/src/panels/project/ (sheet menu), gui/src/canvas/overlays/, docs/features/drawing.md, locales/
 Depends on:  NS1, MS6
 Plan:        docs/plans/sheets.md#6-nesting-over-sheets

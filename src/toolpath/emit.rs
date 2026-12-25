@@ -1,6 +1,8 @@
 //! The emitter (`Em`), tool selection (`select_tool`, `select_pen`), operator pauses and work-zero formatting.
+use super::note::{Note, NoteCode, Unit};
 use super::oppath::{arc_point, arc_points_within, arc_sweep, ArcSeg};
 use super::{num, to_fixed, tool_label, Move};
+use crate::i18n::tr_f;
 use crate::model::*;
 use crate::modes::ZZero;
 use crate::post::{ArcSupport, Post, PropValue};
@@ -112,9 +114,10 @@ pub(super) struct Em {
     /// `caps.tool_change = atc`: the controller changes the tool itself (no stop for the operator), and the machine stands still there.
     pub(super) atc: bool,
     /// `caps.length_offset`: the post writes `G43 H#` after every tool change, so the work Z is only known once the first tool is in
-    /// (no first lift), and after every tool change the first move goes across at the changer's height, then down (`rearm`).
+    /// (no first lift).
     pub(super) length_offset: bool,
-    /// A tool change with length offsets happened and no move since: the next move is split (`go`).
+    /// The controller changed the tool (`atc`, or a post with length offsets) and nothing moved since: the tool stands at the changer's
+    /// height, so the next move is split (`go`): across at that height, then down at rapid to the safe height.
     pub(super) rearm: bool,
     /// The post's well-known `stop_spindle_before_tool_change` property, when it has one (`None`: it has not).
     pub(super) stop_prop: Option<bool>,
@@ -123,8 +126,8 @@ pub(super) struct Em {
     pub(super) change_z: Option<f64>,
     /// The tools the program changes to, in order of first use (each once): their numbers are resolved after the walk (`toolnum`).
     pub(super) used: Vec<Tool>,
-    /// X and Y have been written: until then the machine's position on that axis is not known (`cur` only assumes the work origin, for
-    /// the time estimate), so a move that gives the axis writes it even when it is where `cur` says.
+    /// X and Y have been written since the program started, or since the operator last had the machine (`lift_after_stop`): until then the
+    /// machine's position on that axis is not known (`cur` only assumes it, for the time estimate), so the next sideways move writes it even when it is where `cur` says.
     pub(super) known: [bool; 2],
     /// How the post may write a planned arc.
     pub(super) arcs: ArcOut,
@@ -147,21 +150,24 @@ impl Em {
     /// A move to (x, y, z) (an axis left out stays where it is): a cut at `fd` mm/min, or a rapid. Only the axes that change are
     /// written, and the feed only when it changed; a move that writes nothing is no move.
     ///
-    /// The first move after a tool change on a post with length offsets (`rearm`) is split, so that every post writes it safely: the
+    /// The first move after a tool change the controller makes (`rearm`) is split, so that every post writes it safely: the
     /// changer left the tool at its own height (in machine terms, the work Z is not known), so the tool first goes across at that height
-    /// (X and Y both given, wherever they were), then down on Z alone. A rapid is done by those two; a cut (never the first move of an
+    /// (X and Y both given, wherever they were), then down on Z alone at rapid, so that no plunge rate runs from the changer's height
+    /// down to the safe height. A rapid is done by those two; a cut (never the first move of an
     /// operation) is preceded by both, over the point the tool is at and down to the height it was at.
     fn go(&mut self, is_cut: bool, x: Option<f64>, y: Option<f64>, z: Option<f64>, fd: f64) {
-        let (gx, gy) = (x.is_some(), y.is_some());
+        // a move that gives one of X and Y gives the other too while the machine's place on it is not known: a strategy leaves out an
+        // axis that is where `cur` says
+        let sideways = x.is_some() || y.is_some();
         let x = x.unwrap_or(self.cur[0]);
         let y = y.unwrap_or(self.cur[1]);
         let z = z.unwrap_or(self.cur[2]);
         // in work coordinates: the renderer converts to the output units and rounds
         let mut to = Xyz::NONE;
-        if x != self.cur[0] || (gx && !self.known[0]) {
+        if x != self.cur[0] || (sideways && !self.known[0]) {
             to.put(0, x - self.ox);
         }
-        if y != self.cur[1] || (gy && !self.known[1]) {
+        if y != self.cur[1] || (sideways && !self.known[1]) {
             to.put(1, y - self.oy);
         }
         if z != self.cur[2] {
@@ -182,7 +188,7 @@ impl Em {
         }
         self.put(is_cut, to, [x, y, z], fd, write_feed);
     }
-    /// After a tool change with length offsets (`rearm`): across at the changer's height to X and Y of `[ax, ay, az]`, then down on Z
+    /// After a tool change the controller made (`rearm`): across at the changer's height to X and Y of `[ax, ay, az]`, then down on Z
     /// alone to its height.
     fn settle(&mut self, [ax, ay, az]: [f64; 3]) {
         self.rearm = false;
@@ -280,7 +286,9 @@ impl Em {
     /// writes like any other cut. Either way the move list and the time come from those same chords.
     pub(super) fn arc(&mut self, a: &ArcSeg) {
         let from = self.cur;
-        let to = [a.to[0], a.to[1], a.z.unwrap_or(from[2])];
+        // a height that differs only in the last digit (the end of a ramp against the pass's own depth) makes no helix
+        let z = a.z.filter(|z| (z - from[2]).abs() > 1e-6);
+        let to = [a.to[0], a.to[1], z.unwrap_or(from[2])];
         let r = (from[0] - a.center[0]).hypot(from[1] - a.center[1]);
         if !r.is_finite() || r < 1e-6 {
             // no circle to follow: the tool stands on the centre
@@ -290,7 +298,7 @@ impl Em {
             self.settle(from);
         }
         let sweep = arc_sweep([from[0], from[1]], a.center, a.to, a.ccw);
-        let helix = to[2] != from[2];
+        let helix = z.is_some();
         let native = self.arcs.xy && self.known == [true; 2] && (!helix || self.arcs.helical);
         let n = ((sweep.abs() / self.arcs.max_sweep - 1e-9).ceil() as usize).max(1);
         let (o, c) = ([self.ox, self.oy], a.center);
@@ -344,6 +352,20 @@ impl Em {
             message: msg.to_string(),
             optional: false,
         });
+    }
+    /// After a stop at which the operator may have moved the machine (a tool change with its touch-off, a pause): the program's idea of
+    /// where the tool is no longer holds. The tool goes up to `safe` first, written even when the program had it there already (it
+    /// stands on the touched-off surface), before the spindle starts; the next move then gives both X and Y.
+    fn lift_after_stop(&mut self, safe: f64) {
+        self.rearm = false;
+        self.known = [false; 2];
+        self.put(
+            false,
+            Xyz::new(None, None, Some(safe + self.zt)),
+            [self.cur[0], self.cur[1], safe],
+            0.0,
+            false,
+        );
     }
     /// The spindle starts at `rpm`, or, when the operator runs the spindle (`caps.spindle = manual`), a stop that asks them to.
     pub(super) fn spindle_on(&mut self, rpm: f64) {
@@ -409,9 +431,9 @@ impl Em {
                 shape: tool.shape.clone(),
             }),
         });
-        // with length offsets the changer leaves the tool at its own height: the next move goes across first, then down (`go`) to the
-        // operation's safe height, which is where the program has the tool from here (not a park height it went up to before the change)
-        if self.length_offset {
+        // the changer leaves the tool at its own height: the next move goes across first, then down (`go`) to the operation's safe
+        // height, which is where the program has the tool from here (not a park height it went up to before the change)
+        if self.atc || self.length_offset {
             self.rearm = true;
             self.cur[2] = sz;
         }
@@ -429,13 +451,59 @@ impl Em {
         }
     }
     /// Before a tool change the controller makes, up from the safe height `sz` to the park height (`change_z`, never lower), and the
-    /// spindle stop (`stop_for_change`). With length offsets the tool comes back down to the safe height after the change (`go`).
+    /// spindle stop (`stop_for_change`). The tool comes back down to the safe height after the change (`go`).
     pub(super) fn leave_for_change(&mut self, sz: f64, running: bool, ran: bool) {
-        self.rapid(None, None, Some(sz));
-        if let Some(pz) = self.change_z {
-            self.rapid(None, None, Some(pz.max(sz)));
+        let park = self.change_z.map(|pz| pz.max(sz));
+        // right after a pause the way up to a higher park height is the lift (`lift_after_stop`): one line, not two
+        let lift = self.last_ev.checked_sub(1).filter(|i| {
+            park.is_some_and(|pz| pz > self.cur[2].max(sz))
+                && i.checked_sub(1)
+                    .is_some_and(|stop| matches!(self.ev[stop], Event::Stop { .. }))
+        });
+        if let Some(i) = lift {
+            self.ev.remove(i);
+            // the pause is looked at again: the way up starts from rest
+            self.last_ev = i - 1;
+            self.moves.pop();
+        } else {
+            self.rapid(None, None, Some(sz));
+        }
+        if let Some(pz) = park {
+            self.rapid(None, None, Some(pz));
         }
         self.stop_for_change(running, ran);
+    }
+    /// The end of the program: up to the parking height, then across to X0 Y0. The height is the machine's (`machine`, above the stock)
+    /// or else the post's (`post`: its `park_z`, work coordinates), never below the last lift; the note says when that raised it.
+    pub(super) fn park(&mut self, machine: Option<f64>, post: Option<f64>) -> Option<Note> {
+        let last = self.cur[2] + self.zt;
+        let asked = machine.map(|above| above + self.zt).or(post);
+        let note = asked.filter(|pz| *pz < last - 1e-9).map(|pz| {
+            let (z, up) = (num(to_fixed(pz, 3)), num(to_fixed(last, 3)));
+            let args: [(&str, &dyn std::fmt::Display); 2] = [("z", &z), ("last", &up)];
+            Note::info(if machine.is_some() {
+                tr_f("The machine's parking height (Z {z} mm) is below the last lift of the program: it parks at {last} mm instead.", &args)
+            } else {
+                tr_f("The post's park height (park_z = {z} mm) is below the last lift of the program: it parks at {last} mm instead.", &args)
+            })
+            .code(NoteCode::ParkRaised)
+            .value("park_z", pz, Unit::Mm)
+            .value("last_lift", last, Unit::Mm)
+        });
+        let height = asked.map(|pz| pz.max(last));
+        // a program without a tool, such as the file of one operation that draws nothing, moves nowhere: its heights have no tool length yet
+        let moves = !self.used.is_empty();
+        // a post without `park_z` writes no height in its park: the lift is a move of its own before it (like the program's first lift,
+        // it is not in the move list)
+        if let Some(pz) = height.filter(|pz| moves && post.is_none() && *pz > last + 1e-9) {
+            self.ev.push(Event::Rapid {
+                to: Xyz::new(None, None, Some(pz)),
+            });
+        }
+        self.ev.push(Event::ProgramEnd {
+            park: moves.then(|| Xyz::new(Some(0.0), Some(0.0), height.filter(|_| post.is_some()))),
+        });
+        note
     }
     /// Emits one operation's `OpPath` into events and moves, applying every modal rule, tool change,
     /// trochoidal loop range (`MoveKind::Loop`) and operator stop. Checks `cancel` every [`EMIT_CHECK_EVERY`] items: a cancelled
@@ -513,6 +581,10 @@ impl Em {
                         message.clone()
                     };
                     self.stop(&msg);
+                    // with length offsets no height of the work may be used before the first tool change has set the length
+                    if !self.length_offset || ts.t.is_some() {
+                        self.lift_after_stop(self.cur[2]);
+                    }
                     ts.r = None;
                     self.lf = None;
                 }
@@ -547,6 +619,7 @@ pub(crate) fn zero_text(st: &Stock, units: Units) -> String {
         st.xy_zero().words(),
         match st.z_zero() {
             ZZero::Top => "top surface".to_string(),
+            ZZero::Height if st.zh == 0.0 => "stock bottom".to_string(),
             ZZero::Height => format!("stock bottom + {} {}", num(fl(st.zh)), units.name()),
         }
     )
@@ -588,20 +661,23 @@ pub(super) fn select_tool(
             e.leave_for_change(sz, st.r.is_some(), true);
             // a controller with a tool changer changes the tool itself (caps.tool_change = atc); else the program stops for the operator
             if !e.atc {
-                let m = if e.manual_spindle {
-                    format!(
-                        "Stop the spindle and change tool to {} {}, then touch off Z0 and resume",
-                        dia_txt, un
-                    )
-                } else {
-                    format!(
-                        "Change tool to {} {}, then touch off Z0 and resume",
-                        dia_txt, un
-                    )
+                // the name last: it may hold commas, and the summary reads up to ", then"
+                let name = match super::tool_label(&tool.name).trim() {
+                    "" => String::new(),
+                    n => format!(": {n}"),
                 };
+                let what = if e.manual_spindle {
+                    "Stop the spindle and change tool to"
+                } else {
+                    "Change tool to"
+                };
+                let m = format!("{what} {dia_txt} {un}{name}, then touch off Z0 and resume");
                 e.stop(&m);
             }
             e.tool_change(tool, tno, sz);
+            if !e.atc {
+                e.lift_after_stop(sz);
+            }
             e.spindle_on(rpm);
             e.spin_wait();
         }
@@ -630,12 +706,22 @@ pub(super) fn select_pen(e: &mut Em, st: &mut ToolSt, tool: &Tool, sz: f64) {
         Some(t) if *t != tool.id => {
             e.leave_for_change(sz, st.r.is_some(), st.spun);
             if !e.atc {
+                // an operator who runs the spindle has to be told to stop it, unless a pause just did
+                let first = if e.manual_spindle && st.r.is_some() {
+                    "Stop the spindle and change"
+                } else {
+                    "Change"
+                };
+                // the paper is the stock top: with another Z zero, Z0 is where the job has it
+                let place = if e.zt == 0.0 { " on the paper" } else { "" };
                 e.stop(&format!(
-                    "Change tool to the pen {}, then touch off Z0 on the paper and resume",
-                    tname
+                    "{first} tool to the pen {tname}, then touch off Z0{place} and resume"
                 ));
             }
             e.tool_change(tool, tno, sz);
+            if !e.atc {
+                e.lift_after_stop(sz);
+            }
         }
         _ => {}
     }

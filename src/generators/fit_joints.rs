@@ -5,19 +5,14 @@
 //!
 //! A refit detects the joints of the drawn design with the saved detection settings (`fit_joints::detect`), fits them to
 //! the targets (the stock's thickness, or a fixed one) with the saved fits, anchors and per-feature overrides
-//! (`fit_joints::adjust`) and puts the result where the set stands now: the shapes it made last time are made again from
-//! the record and laid onto the members (each member's points against the same shape's, in order or, after a mirror,
+//! (`fit_joints::adjust`) and puts the result where the set stands now: the shapes it made last time, which the record
+//! keeps, are laid onto the members (each member's points against the same shape's, in order or, after a mirror,
 //! reversed), which finds a move, a turn by any angle and a mirror of the whole set. Every member keeps its id, operations,
 //! layer and tabs. A set that is not where its last shapes would be after such a move was changed by hand: it is detached
-//! (its group forgets the record, the shapes stay as they are) and the note says so. The record keeps the shapes of the
-//! last fit (version 2), so this never depends on fitting the old way again; only a version 1 record, which keeps none,
-//! has them made again, and when that gives other shapes (another version of the fit) the set keeps its shapes and its
-//! record, and says why. The first refit that finds such a set writes its record as version 2. Features whose fit is
-//! refused keep their drawn shape (`fit_joints::Outcome::Refused`); the note counts them.
+//! (its group forgets the record, the shapes stay as they are) and the note says so. Features whose fit is refused keep their drawn shape (`fit_joints::Outcome::Refused`); the note counts them.
 //!
 //! The commands that make a fitted set and fit it again with new settings are in `commands::fit_joints`; they share
-//! [`fit`], [`refit`] and [`FitParams`] with the generator. Fits are kept between calls ([`memo`]): a refit makes the shapes
-//! of the last fit again to find the set, and those are the shapes the fit before made.
+//! [`fit`], [`refit`] and [`FitParams`] with the generator. Fits are kept between calls ([`memo`]).
 pub mod memo;
 mod seed;
 
@@ -278,14 +273,16 @@ pub fn design_of(rec: &FitRecord) -> Vec<LoopData> {
         .collect()
 }
 
-/// Whether the record's design can be read as closed shapes: every drawn shape has whole points, three or more. A record
-/// that fails this (a damaged or hand-written file) is never given to detection.
+/// Whether the record can be read: every drawn shape is a closed shape with whole points, three or more, and the shapes of the last
+/// fit are one for each of them. A record that fails this (a damaged or hand-written file) is never given to detection.
 pub fn sound(rec: &FitRecord) -> bool {
     !rec.design.is_empty()
         && rec
             .design
             .iter()
             .all(|s| s.pts.len() >= 6 && s.pts.len() % 2 == 0)
+        && rec.last.len() == rec.design.len()
+        && rec.last.iter().zip(&rec.design).all(|(a, b)| a.id == b.id)
 }
 
 /// A drawn shape as the record keeps it.
@@ -310,27 +307,15 @@ fn kept(loops: &[LoopData]) -> Vec<FittedShape> {
         .collect()
 }
 
-/// The shapes the record says the set was last fitted to, in the design's frame; `None` when it keeps none (a version 1
-/// record) or they are not one for each drawn shape.
-fn kept_last(rec: &FitRecord) -> Option<Vec<LoopData>> {
-    let same = rec.last.len() == rec.design.len()
-        && rec.last.iter().zip(&rec.design).all(|(a, b)| a.id == b.id);
-    (same && !rec.last.is_empty()).then(|| {
-        rec.last
-            .iter()
-            .map(|s| LoopData {
-                id: s.id,
-                c: 1,
-                pts: s.pts.clone(),
-                ..LoopData::default()
-            })
-            .collect()
-    })
-}
-
-/// The fingerprint of fitted shapes: their points, in order.
-fn fingerprint(loops: &[LoopData]) -> u64 {
-    crate::fingerprint::of(&loops.iter().map(|l| &l.pts).collect::<Vec<_>>())
+/// The shapes the set was last fitted to, in the design's frame.
+fn last_of(rec: &FitRecord) -> Vec<LoopData> {
+    let shape = |s: &FittedShape| LoopData {
+        id: s.id,
+        c: 1,
+        pts: s.pts.clone(),
+        ..LoopData::default()
+    };
+    rec.last.iter().map(shape).collect()
 }
 
 /// The design `design` detected with `p`'s settings and fitted with them for a stock `stock_t` mm thick, worked out
@@ -374,7 +359,6 @@ pub fn make(
         groups: Vec::new(),
         overrides: Vec::new(),
         t: stock_t,
-        fp: fingerprint(&out.loops),
         last: kept(&out.loops),
     };
     let rec = with_params(&empty, &p);
@@ -528,9 +512,8 @@ pub enum Lost {
     /// A member is not where the shapes of the last fit would be after a move, a turn or a mirror of the whole set: it was
     /// changed since.
     Changed,
-    /// A record without its last shapes (version 1) whose last fit this build does not make the same way, or that does not
-    /// say what thickness it was fitted to; or a record whose design cannot be read ([`sound`]).
-    Unknown,
+    /// The record cannot be read ([`sound`]).
+    Unreadable,
 }
 
 impl Lost {
@@ -538,15 +521,13 @@ impl Lost {
     pub fn text(self) -> &'static str {
         match self {
             Lost::Changed => tr("These shapes were changed since their joints were fitted, so they cannot be fitted again from the design as drawn."),
-            Lost::Unknown => tr("These joints were fitted by another version, and the record does not say how the shapes were left: they cannot be fitted again from the design as drawn."),
+            Lost::Unreadable => tr("The record of these fitted joints cannot be read, so they cannot be fitted again from the design as drawn."),
         }
     }
 }
 
 /// Where set `g` (record `rec`, members among `loops`) stands: its members in the design's order and the frame that lays
-/// the shapes of its last fit onto them. The last shapes are the record's (version 2); a version 1 record keeps none, so
-/// they are made again from the design at the thickness it was fitted to, and count only when their fingerprint is the
-/// record's.
+/// the shapes of its last fit onto them.
 fn stand<'a>(
     loops: &'a [LoopData],
     g: &ShapeGroup,
@@ -558,22 +539,10 @@ fn stand<'a>(
         .map(|s| loops.iter().find(|l| l.id == s.id && l.grp == Some(g.id)))
         .collect();
     if !sound(rec) {
-        return Err(Lost::Unknown);
+        return Err(Lost::Unreadable);
     }
-    let found = |last: &[LoopData]| now.and_then(|now| locate(last, &now).map(|f| (now, f)));
-    if let Some(last) = kept_last(rec) {
-        return found(&last).ok_or(Lost::Changed);
-    }
-    if !(rec.t > 0.0) {
-        return Err(Lost::Unknown);
-    }
-    let last = memo::fitted(&design_of(rec), &params_of(rec), rec.t);
-    let last = &last.fitted.loops;
-    found(last).ok_or(if fingerprint(last) == rec.fp {
-        Lost::Changed
-    } else {
-        Lost::Unknown
-    })
+    now.and_then(|now| locate(&last_of(rec), &now).map(|f| (now, f)))
+        .ok_or(Lost::Changed)
 }
 
 /// Whether the members of set `g` (record `rec`, among `loops`) run the other way round from the shapes the set made last
@@ -608,23 +577,13 @@ pub(crate) fn refit(
     stock_t: f64,
     new: Option<&FitParams>,
 ) -> Result<RegenPlan, RegenError> {
-    if !sound(rec) {
-        return Err(unfit(tr(
-            "The fitted joints cannot be fitted again: their record of the design as drawn cannot be read. They stay as they were.",
-        )));
-    }
     let design = design_of(rec);
     let old = params_of(rec);
     let (now, frame) = match stand(loops, g, rec) {
         Ok(found) => found,
-        Err(Lost::Unknown) if !(rec.t > 0.0) => {
+        Err(Lost::Unreadable) => {
             return Err(unfit(tr(
-                "The fitted joints cannot be fitted again: their record does not say what thickness they were fitted to. They stay as they were.",
-            )));
-        }
-        Err(Lost::Unknown) => {
-            return Err(unfit(tr(
-                "The fitted joints cannot be recognised (they were fitted by another version): they stay as they were.",
+                "The fitted joints cannot be fitted again: their record of the design as drawn cannot be read. They stay as they were.",
             )));
         }
         // changed since: the set is detached and its shapes stay as they are
@@ -671,7 +630,6 @@ pub(crate) fn refit(
     let record = FitRecord {
         v: FIT_VERSION,
         t: stock_t,
-        fp: fingerprint(&out.loops),
         last: kept(&out.loops),
         ..with_params(rec, &p)
     };

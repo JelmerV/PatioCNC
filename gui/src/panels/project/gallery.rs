@@ -101,7 +101,10 @@ impl App {
                     ui.close();
                 }
             });
-        if let Some(kind) = pick {
+        if let Some(Err(why)) = pick {
+            self.blocked(why);
+        }
+        if let Some(Ok(kind)) = pick {
             let intent = Intent::AddOperation(self.doc.selection().clone(), kind);
             let before = self.doc.data().ops.len();
             self.apply_panel_intent(ui, &intent);
@@ -113,7 +116,8 @@ impl App {
         }
     }
 
-    fn gallery_items(&self, ui: &mut Ui, needle: &str) -> Option<OpKind> {
+    /// The kind that was chosen, or why the one that was clicked cannot be added.
+    fn gallery_items(&self, ui: &mut Ui, needle: &str) -> Option<Result<OpKind, &'static str>> {
         let labels = [
             tr("Profile"),
             tr("Pocket"),
@@ -182,7 +186,9 @@ impl App {
                 )
                 .inner;
                 if r.clicked() {
-                    result = Some(kind);
+                    result = Some(Ok(kind));
+                } else if let Some(why) = why.filter(|_| crate::app::blocked::tried(&r)) {
+                    result = Some(Err(why));
                 }
             }
         }

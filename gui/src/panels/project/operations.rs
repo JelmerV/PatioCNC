@@ -290,6 +290,8 @@ pub(super) fn operations_section(
     // the shapes of Parts: features that operations attach to like shapes
     let features: Vec<&patiocnc_core::model::LoopData> =
         d.parts.iter().flat_map(|p| p.loops.iter()).collect();
+    let mut picked = patiocnc_core::parts::feature_ids(d, sel);
+    picked.extend(sel.iter().copied());
     let held_tabs = patiocnc_core::parts::part_tab_count(d, id);
     let boards = ctx.cuts.thicknesses(d, i);
     // the feeds are for the active sheet's material, when it is cut from that one
@@ -345,6 +347,7 @@ pub(super) fn operations_section(
         prev_id,
         loops,
         features: &features,
+        picked: &picked,
         by_layer: &by_layer,
         layer_names: &layer_names,
         tools: &d.tools,

@@ -38,16 +38,8 @@
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="APPLICATIONFOLDER" Name="PatioCNC">
           <Component Id="MainExecutableComponent" Guid="*" Win64="yes">
-            <File Id="MainExecutable" Source="$(var.SourceDir)\PatioCNC.exe" KeyPath="yes">
-              <Shortcut Id="StartMenuShortcut"
-                        Directory="ProgramMenuShortcutFolder"
-                        Name="PatioCNC"
-                        Description="Design and CAM software for CNC routers"
-                        Advertise="yes"
-                        WorkingDirectory="APPLICATIONFOLDER" />
-            </File>
+            <File Id="MainExecutable" Source="$(var.SourceDir)\PatioCNC.exe" KeyPath="yes" />
             <RegistryValue Root="HKLM" Key="Software\PatioCNC" Name="InstallDir" Type="string" Value="[APPLICATIONFOLDER]" />
-            <RemoveFolder Id="RemoveProgramMenuShortcutFolder" Directory="ProgramMenuShortcutFolder" On="uninstall" />
           </Component>
           <!-- .patio projects: a ProgId with the document icon, the extension pointing at it, and an Open verb that starts
                PatioCNC with the file (the app opens its first argument). Not advertised, so the registry values are written
@@ -73,12 +65,26 @@
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
-        <Directory Id="ProgramMenuShortcutFolder" Name="PatioCNC" />
+        <Directory Id="ProgramMenuShortcutFolder" Name="PatioCNC">
+          <!-- A plain shortcut to the exe, so the Start menu and a taskbar pin show the exe's own icon. An advertised shortcut
+               shows a blank icon unless it names one, and then that icon's path changes with every version, which breaks pins.
+               A plain shortcut needs an HKCU value as its component's key path (ICE43), so it has its own component. -->
+          <Component Id="StartMenuShortcutComponent" Guid="*">
+            <Shortcut Id="StartMenuShortcut"
+                      Name="PatioCNC"
+                      Description="Design and CAM software for CNC routers"
+                      Target="[#MainExecutable]"
+                      WorkingDirectory="APPLICATIONFOLDER" />
+            <RemoveFolder Id="RemoveProgramMenuShortcutFolder" On="uninstall" />
+            <RegistryValue Root="HKCU" Key="Software\PatioCNC" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
       </Directory>
     </Directory>
 
     <Feature Id="Complete" Title="PatioCNC" Level="1" Display="expand" ConfigurableDirectory="APPLICATIONFOLDER">
       <ComponentRef Id="MainExecutableComponent" />
+      <ComponentRef Id="StartMenuShortcutComponent" />
       <ComponentRef Id="ProjectFileTypeComponent" />
       <ComponentRef Id="ReadmeComponent" />
       <ComponentRef Id="LicenseComponent" />

@@ -37,6 +37,8 @@ pub(crate) fn changes(before: &ProjectData, after: &ProjectData) -> Vec<Change> 
         hidden_ops,
         sid,
         oid,
+        // set when the drawing is made, and by no edit
+        opened: _,
     } = after;
     let b = before;
     let mut out = Vec::new();

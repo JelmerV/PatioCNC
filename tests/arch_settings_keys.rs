@@ -65,6 +65,7 @@ fn full(kind: OpKind, tools: &[String; 3]) -> OpParams {
         flat_pass: Some(0.5),
         flat_stock: Some(0.2),
         flat_cusp: Some(0.05),
+        v_pass: Some(0.7),
         tool2: Some(tools[1].clone()),
         fit: Some(0.1),
         sheet: Some(patiocnc_core::ids::ObjectId::NONE),
@@ -139,7 +140,7 @@ fn every_serde_key_is_in_the_table_once() {
     let (_, t) = project();
     let serde: Vec<String> = json(&full(OpKind::Pocket, &t)).keys().cloned().collect();
     let table: Vec<&str> = WIRE_KEYS.iter().map(|w| w.key).collect();
-    assert_eq!(table.len(), 56);
+    assert_eq!(table.len(), 57);
     let unique: BTreeSet<&str> = table.iter().copied().collect();
     assert_eq!(unique.len(), table.len(), "a key is listed twice");
     assert_eq!(
@@ -165,7 +166,13 @@ fn listed(s: Setting) -> bool {
         }
         S::WallLeave | S::FinishPass | S::Depth | S::PassDepth | S::BoreAngle | S::Lift => true,
         S::Repeat | S::Dwell | S::Join | S::Hatch | S::HatchLines | S::Tool2 | S::Fit => true,
-        S::Sheet | S::SheetStock | S::Flat | S::FlatPass | S::FlatStock | S::FlatCusp => true,
+        S::Sheet
+        | S::SheetStock
+        | S::Flat
+        | S::FlatPass
+        | S::FlatStock
+        | S::FlatCusp
+        | S::VbitPass => true,
         S::Tabs | S::TabLayout | S::Helix | S::Clearing | S::Adaptive | S::Trochoidal => true,
         S::CornerSlow | S::Lead | S::Air | S::Pause | S::Custom | S::Custom2 | S::Rough => true,
         S::RoughStepover | S::RoughLeave | S::Finish | S::FinishStepover | S::FinishLines => true,
@@ -542,6 +549,7 @@ fn a_new_operation_of_another_kind_inherits_every_key_but_these() {
                 "throughOff",
                 "tool",
                 "tool2",
+                "vPass",
             ]),
         ),
         (
@@ -650,6 +658,7 @@ fn a_spec_follows_the_table() {
         (S::FlutePattern, N::Composite),
         (S::DetailStepover, N::NoConstantDefault),
         (S::FlatPass, N::Unbounded),
+        (S::VbitPass, N::Unbounded),
         (S::Depth, N::NoConstantDefault),
         (S::FinishPass, N::NoConstantDefault),
         (S::Flat, N::NoConstantDefault),

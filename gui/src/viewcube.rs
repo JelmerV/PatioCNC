@@ -283,12 +283,12 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
         });
     match act {
         Some(crate::zoomcard::Act::By(f)) => {
-            app.ui.v3.anim = None;
-            app.ui.v3.dist = (app.ui.v3.dist / f).clamp(5.0, 20000.0);
+            let to = (app.ui.v3.dist / f).clamp(5.0, 20000.0);
+            crate::view3d::zoom_at(&mut app.ui.v3, rect, rect.center(), to, &stk);
         }
         Some(crate::zoomcard::Act::To(t)) => {
-            app.ui.v3.anim = None;
-            app.ui.v3.dist = (fit / t.max(1e-3)).clamp(5.0, 20000.0);
+            let to = (fit / t.max(1e-3)).clamp(5.0, 20000.0);
+            crate::view3d::zoom_at(&mut app.ui.v3, rect, rect.center(), to, &stk);
         }
         Some(crate::zoomcard::Act::Fit) => {
             let tgt = [

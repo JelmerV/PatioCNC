@@ -81,17 +81,3 @@ fn deleting_an_outer_group_takes_the_flips_in_it_along_only_with_its_last_copy()
     assert!(doc.data().parts.is_empty());
     assert!(flips(&doc).is_empty());
 }
-
-#[test]
-fn a_group_of_an_older_project_keeps_its_flips_when_it_is_opened() {
-    let mut f = project();
-    flute_mut(&mut f.data).flip = vec![id(2)];
-    let before = generate(&f.data, Units::Metric).unwrap().lines.clone();
-    for l in &mut f.data.loops[1..] {
-        l.ug = Some(1);
-    }
-    let back = load_project(&save_project(&f).unwrap()).unwrap();
-    assert_eq!(back.data.parts.len(), 1);
-    assert_eq!(turned(&back.data), [false, true, false]);
-    assert_eq!(generate(&back.data, Units::Metric).unwrap().lines, before);
-}

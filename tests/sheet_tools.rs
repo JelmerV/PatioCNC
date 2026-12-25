@@ -705,10 +705,11 @@ const READS_THE_FIRST_STOCK: [(&str, &[&str]); 8] = [
     ("`sheets` itself, and what changes the first sheet or checks and saves a project's own stock", &[
         "src/commands/panel.rs", "src/commands/sheets.rs", "src/document/edit/validate.rs", "src/persistence/compat/blanks.rs",
         "src/persistence/mod.rs", "src/sheets/boards.rs", "src/sheets/jobs.rs", "src/sheets/layout.rs", "src/sheets/mod.rs",
-        "src/sheets/plugs.rs",
+        "src/sheets/plugs.rs", "src/sheets/zero.rs",
     ]),
     ("one sheet's job (`sheets::jobs`): its data has that sheet as its only stock", &[
-        "gui/src/view3d.rs", "gui/src/viewcube.rs", "src/checks.rs", "src/checks/corners.rs", "src/checks/sequence.rs",
+        "gui/src/view3d.rs", "gui/src/viewcube.rs", "src/checks.rs", "src/checks/corners.rs", "src/checks/loose.rs",
+        "src/checks/separation.rs", "src/checks/sequence.rs",
         "src/replay.rs", "src/setupsheet.rs", "src/sim.rs", "src/split.rs", "src/stale.rs", "src/summary.rs",
         "src/toolpath/input.rs", "src/toolpath/pipeline.rs", "src/toolpath/sanity.rs",
     ]),
@@ -722,7 +723,7 @@ const READS_THE_FIRST_STOCK: [(&str, &[&str]); 8] = [
         "src/inspect.rs", "src/shapes/linked/scope.rs",
     ]),
     ("nesting over sheets (NS1): until then the first sheet", &[
-        "src/nesting.rs", "src/tools/nest.rs",
+        "src/nesting.rs", "src/tools/nest.rs", "src/tools/nest/unit.rs",
     ]),
     ("drawing, importing and the panels on the active sheet (MS5)", &[
         "gui/src/app/edit.rs", "gui/src/app/import.rs", "gui/src/array.rs", "gui/src/canvas/mod.rs", "gui/src/canvas/render.rs",
@@ -731,7 +732,8 @@ const READS_THE_FIRST_STOCK: [(&str, &[&str]); 8] = [
         "gui/src/panels/stock.rs", "gui/src/text.rs",
     ]),
     ("test support: projects made for a test, a measurement or a picture", &[
-        "gui/src/audit.rs", "gui/src/fitjoints.rs", "gui/src/fuzz.rs", "gui/src/perf.rs", "gui/src/scenes.rs",
+        "gui/src/audit.rs", "gui/src/fitjoints.rs", "gui/src/fuzz.rs", "gui/src/perf.rs", "gui/src/perf/groups.rs",
+        "gui/src/scenes.rs",
     ]),
 ];
 

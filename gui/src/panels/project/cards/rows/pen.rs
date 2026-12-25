@@ -16,11 +16,11 @@ pub(in super::super) fn pen_depth_rows(
     rec(Setting::Lift);
     let out = card_section("op_pen_z", id, lmin)
         .setting(k, Setting::Depth, tr("Pen down"), &mut p.depth)
-        .tip(tr("How far below Z0 the pen goes. 0 puts the tip on the paper; a spring-loaded pen holder can go a little lower to press"))
-        .unit(tr_f("{unit} below Z0", &[("unit", &unit)]))
+        .tip(tr("How far below the stock top the pen goes. 0 puts the tip on the paper; a spring-loaded pen holder can go a little lower to press"))
+        .unit(tr_f("{unit} below the paper", &[("unit", &unit)]))
         .setting(k, Setting::Lift, tr("Pen up"), &mut lift)
         .tip(tr("How high the pen lifts between strokes. A small lift saves time; it must clear the paper and anything on it"))
-        .unit(tr_f("{unit} above Z0", &[("unit", &unit)]))
+        .unit(tr_f("{unit} above the paper", &[("unit", &unit)]))
         .reset(dflt(k, Setting::Lift))
         .overridden(lift_set)
         .reset_tip(tr("Back to 2 mm"))
@@ -156,7 +156,7 @@ pub(in super::super) fn pen_rows(
         ui.weak(if p.hatch.is_some() {
             tr("Open lines are drawn as they are. The lines of the fill are joined into a zigzag.")
         } else {
-            tr("Draws every outline once (an edge two shapes share too). Set Z0 on the surface of the paper.")
+            tr("Draws every outline once (an edge two shapes share too). The paper's surface is the stock top: with Z0 at the stock bottom, set the thickness to that of the paper and what lies under it.")
         });
     }
     changed

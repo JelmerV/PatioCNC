@@ -47,14 +47,10 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             open(ui, 200.0);
             app.menu_item(ui, A::New);
             app.menu_item(ui, A::Open);
-            let recent: Vec<String> = app
-                .ui
-                .prefs
-                .recent
-                .iter()
-                .filter(|p| std::path::Path::new(p.as_str()).is_file())
-                .cloned()
-                .collect();
+            let recent =
+                app.ui
+                    .recent_files
+                    .shown(ui.ctx(), &app.ui.prefs.recent, std::path::Path::is_file);
             let none = recent.is_empty().then(|| {
                 tr("No project opened yet: the projects you open are listed here").to_string()
             });
@@ -134,21 +130,17 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 app.menu_item(ui, id);
             }
             ui.separator();
-            for id in [A::SelectAll, A::Duplicate, A::PasteArtwork, A::Delete] {
-                app.menu_item(ui, id);
-            }
-            ui.separator();
-            for id in [A::Group, A::Ungroup] {
-                app.menu_item(ui, id);
-            }
-            ui.separator();
             for id in [
-                A::MakePart,
-                A::EditPart,
-                A::MakeUnique,
-                A::BreakShapes,
-                A::SkipCut,
+                A::SelectAll,
+                A::Duplicate,
+                A::DuplicateLinked,
+                A::PasteArtwork,
+                A::Delete,
             ] {
+                app.menu_item(ui, id);
+            }
+            ui.separator();
+            for id in [A::Group, A::Ungroup, A::Unlink, A::EditGroup, A::SkipCut] {
                 app.menu_item(ui, id);
             }
         });
@@ -204,6 +196,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 A::LinkedFillet,
                 A::LinkedInlay,
                 A::Combine,
+                A::Join,
             ] {
                 app.menu_item(ui, id);
             }

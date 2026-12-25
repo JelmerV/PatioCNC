@@ -48,9 +48,10 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         .constrain_to(crate::csd::dialog_bounds(ctx))
         .title_bar(false)
         .collapsible(false)
+        .movable(false)
         .resizable(false)
         .pivot(egui::Align2::LEFT_TOP)
-        .default_pos(at)
+        .current_pos(crate::csd::spot(ctx, "Compare with saved", at))
         .show(
             ctx,
             crate::csd::trapped(|ui| {
@@ -165,14 +166,15 @@ pub fn status_label(
         let r = ui
             .add(egui::Label::new(egui::RichText::new(short).weak()).sense(egui::Sense::click()))
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        let n = changes(doc).len();
-        let r = r.on_hover_text(format!(
-            "{status}\n{}",
-            tr_f(
+        // counted only for the tip: with thousands of changed shapes it takes too long for every frame
+        let r = r.on_hover_ui(|ui| {
+            let n = changes(doc).len();
+            let tip = tr_f(
                 "{n} changes since the last save: click to compare",
-                &[("n", &n)]
-            )
-        ));
+                &[("n", &n)],
+            );
+            ui.label(format!("{status}\n{tip}"));
+        });
         if r.clicked() {
             *compare_open = true;
         }

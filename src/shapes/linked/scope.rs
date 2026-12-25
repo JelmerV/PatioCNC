@@ -14,7 +14,7 @@ use crate::ids::ObjectId;
 use crate::model::{LoopData, Operation, PartDef, PartInstance, ProjectData, ShapeGroup};
 use crate::nesting::Defs;
 use crate::opkind::OpKind;
-use crate::parts::{canonical_rot, shape_world, to_local, to_world};
+use crate::parts::{canonical_rot, shape_local, shape_world, to_local, to_world};
 use crate::selection::Selection;
 use crate::shapes::tile_fill::Pattern;
 use crate::shapes::{bbox, blank_project, to_i, S};
@@ -31,6 +31,11 @@ impl Frame {
     /// The group is an original of a live array: an inlay in it is refused, as it is on the originals of one.
     pub(super) fn repeated(&self) -> bool {
         matches!(self, Frame::Group(Some(i)) if i.arr.is_some())
+    }
+
+    /// The group stands turned on the stock.
+    fn turned(&self) -> bool {
+        matches!(self, Frame::Group(Some(i)) if canonical_rot(i.rot_deg) != 0.0)
     }
 
     /// The placement to make outlines at, when it is not in the definition's own coordinates: any with `fixed`, for what stays in
@@ -60,6 +65,9 @@ pub(super) fn outlines(
     d: &ProjectData,
     frame: &Frame,
 ) -> Result<Vec<Vec<Path>>, &'static str> {
+    if matches!(frame, Frame::Drawing) {
+        return Ok(vec![f.contours(d)?]);
+    }
     let Some(place) = frame.moved() else {
         return Ok(vec![f.contours_at(d, frame)?]);
     };
@@ -95,10 +103,50 @@ pub(super) fn outlines(
     Ok(std::iter::once(there).chain(own).collect())
 }
 
+/// The outlines of the tile fill `f` on the group editor's drawing `d` of a group that `at` turns or mirrors: as the group itself makes
+/// them. Its tiles are laid out along the directions of the group, which the settings cannot say in those of the stock.
+pub(super) fn in_opened(
+    f: &Feature,
+    d: &ProjectData,
+    at: &PartInstance,
+) -> Result<Vec<Path>, &'static str> {
+    let sources: HashSet<ObjectId> = f.sources().collect();
+    let from: Vec<LoopData> = (d.loops.iter().filter(|l| sources.contains(&l.id)))
+        .cloned()
+        .collect();
+    let to: Vec<LoopData> = from.iter().map(|l| shape_local(at, l)).collect();
+    let mut own = [ShapeGroup {
+        id: 0,
+        name: String::new(),
+        locked: false,
+        text: None,
+        linked: Some(f.clone()),
+        generated: None,
+    }];
+    carry(&mut own, &[], at, false, &from, &to);
+    let own_drawing = ProjectData {
+        loops: to,
+        ..blank_project().data
+    };
+    let made = (own[0].linked.iter()).try_fold(vec![], |_, f| f.contours(&own_drawing))?;
+    Ok(made.into_iter().map(|p| raised(at, p)).collect())
+}
+
 /// A closed outline (1/1000 mm) on the stock brought into the coordinates of the group `inst` places, as `parts::shape_local` does.
 pub(super) fn lowered(inst: &PartInstance, path: Path) -> Path {
     let mut out: Path = (path.into_iter())
         .map(|[x, y]| to_local(inst, [x as f64 / S, y as f64 / S]).map(to_i))
+        .collect();
+    if inst.mirror && out.len() > 2 {
+        out.reverse();
+    }
+    out
+}
+
+/// A closed outline in the coordinates `inst` places, on the stock.
+pub(super) fn raised(inst: &PartInstance, path: Path) -> Path {
+    let mut out: Path = (path.into_iter())
+        .map(|[x, y]| to_world(inst, [x as f64 / S, y as f64 / S]).map(to_i))
         .collect();
     if inst.mirror && out.len() > 2 {
         out.reverse();
@@ -314,7 +362,7 @@ pub(crate) fn sets(d: &ProjectData) -> Vec<Selection> {
         .collect()
 }
 
-/// The features that a Part editor session `sub` made or changed, itself or a source, since it was `opened`, and whose outlines are
+/// The features that a group editor session `sub` made or changed, itself or a source, since it was `opened`, and whose outlines are
 /// somewhere else in the Part as it is `now` (as a session shows it, too): by name. The Part makes them in its own coordinates, and
 /// a pattern or a plug that was laid out along the stock cannot always be told in those of a turned or mirrored one.
 pub(crate) fn drawn_otherwise(
@@ -357,10 +405,6 @@ pub(crate) fn carry(
         true => to_world(inst, p),
         false => to_local(inst, p),
     };
-    let vector = |v: [f64; 2]| {
-        let (o, p) = (point([0.0; 2]), point(v));
-        [p[0] - o[0], p[1] - o[1]]
-    };
     let turned = inst.mirror || inst.rot_deg != 0.0;
     let shape = |loops: &[LoopData], id| loops.iter().position(|l| l.id == id);
     let centre = |loops: &[LoopData], id| {
@@ -387,12 +431,11 @@ pub(crate) fn carry(
                     fill.offset_mm = [at[0] - b[0], at[1] - b[1]];
                 }
             }
-            Feature::InlayPlug {
-                plug, center_mm, ..
-            } => {
-                let on_sheet = (ops.iter()).any(|o| o.id == *plug && o.p.sheet.is_some());
-                if turned && !on_sheet {
-                    *center_mm = vector(*center_mm);
+            // one put on a sheet stays there
+            Feature::InlayPlug { plug, .. } => {
+                let plug = *plug;
+                if turned && !(ops.iter()).any(|o| o.id == plug && o.p.sheet.is_some()) {
+                    super::placed::carry(f, inst, out);
                 }
             }
             // a mirrored closed outline lists its points the other way round
@@ -418,7 +461,9 @@ pub(crate) fn carry(
 
 /// Makes the features of `groups`, whose outlines are among `shapes` and just came out of a group, right for the drawing without
 /// changing what is cut. A feature stays linked when its outlines are, number for number, what the settings make there. A plug may be
-/// numbered or listed differently: its operation works on the area inside, so its shapes are put in the order the settings make them.
+/// numbered differently: its operation works on the area inside, so its points are numbered as the settings make them. When they make its
+/// outlines in another order, as after half a turn, its shapes stay as they are, in their cutting order, and its settings say that it
+/// came out of a group ([`super::placed`]).
 /// The other features lose their link, and are returned: name, and whether it is an inlay. Those in `broken` were out of date before
 /// and stay as they are.
 pub(crate) fn settle(
@@ -441,11 +486,23 @@ pub(crate) fn settle(
         else {
             break;
         };
+        let (id, f) = (*id, f.clone());
         let inlay = matches!(f, Feature::InlayPlug { .. });
-        if inlay && tried.insert(*id) && renumber_plug(&mut v, *id, f) {
+        if inlay && tried.insert((id, false)) && renumber_plug(&mut v, id, &f) {
             continue;
         }
-        let Some(g) = v.groups.iter_mut().find(|g| g.id == *id) else {
+        // rounded at another place, or listed otherwise: its settings say so from now on
+        if inlay && tried.insert((id, true)) {
+            let mut f = f;
+            super::placed::mark(&mut f);
+            if renumber_plug(&mut v, id, &f) {
+                if let Some(g) = v.groups.iter_mut().find(|g| g.id == id) {
+                    g.linked = Some(f);
+                }
+                continue;
+            }
+        }
+        let Some(g) = v.groups.iter_mut().find(|g| g.id == id) else {
             break;
         };
         g.linked = None;
@@ -456,8 +513,9 @@ pub(crate) fn settle(
     lost
 }
 
-/// Lists the outlines of plug `id`, and the points of each, as `f` makes them. False, with nothing changed, when they are not the same
-/// outlines, or something other than a plug operation cuts them: that can go by the first point.
+/// Lists the points of each outline of plug `id` as `f` makes them. False when they are not the same outlines in the same order. Nothing
+/// is changed when something other than a plug operation cuts them, as that can go by the first point. A plug with a place of its own
+/// ([`super::placed`]) is right as it is, in any order.
 fn renumber_plug(d: &mut ProjectData, id: i64, f: &Feature) -> bool {
     let Ok(made) = f.contours(d) else {
         return false;
@@ -465,32 +523,34 @@ fn renumber_plug(d: &mut ProjectData, id: i64, f: &Feature) -> bool {
     let slots: Vec<usize> = (0..d.loops.len())
         .filter(|&k| d.loops[k].grp == Some(id))
         .collect();
-    let plug_only = slots.iter().map(|&k| &d.loops[k]).all(|l| {
+    let own: Vec<&LoopData> = slots.iter().map(|&k| &d.loops[k]).collect();
+    let paths: Vec<Path> = own.iter().map(|l| l.path()).collect();
+    if super::placed::is_placed(f) {
+        return super::placed::same_outlines(&made, &paths);
+    }
+    let plug_only = own.iter().all(|l| {
         let mut cut = d.ops.iter().filter(|o| d.op_cuts(o, l));
         cut.all(|o| o.p.kind == OpKind::Plug)
     });
-    if !plug_only || made.len() != slots.len() {
+    if !plug_only || made.len() != own.len() {
         return false;
     }
-    let mut own: Vec<LoopData> = slots.iter().map(|&k| d.loops[k].clone()).collect();
-    let mut new = Vec::with_capacity(made.len());
-    for path in made {
-        let Some(k) = own.iter().position(|l| same_outline(&l.path(), &path)) else {
-            return false;
-        };
-        let mut l = own.swap_remove(k);
-        l.pts = path.into_iter().flatten().collect();
-        new.push(l);
-    }
-    for (k, l) in slots.into_iter().zip(new) {
-        d.loops[k] = l;
+    let firsts: Option<Vec<usize>> = (paths.iter().zip(&made))
+        .map(|(a, b)| same_outline(a, b))
+        .collect();
+    let Some(firsts) = firsts else {
+        return false;
+    };
+    for (slot, first) in slots.into_iter().zip(firsts) {
+        d.loops[slot].pts.rotate_left(2 * first);
     }
     true
 }
 
-/// Whether two closed outlines have the same points, wherever each starts.
-fn same_outline(a: &[[i64; 2]], b: &[[i64; 2]]) -> bool {
-    a.len() == b.len() && (0..b.len()).any(|k| a.iter().eq(b[k..].iter().chain(&b[..k])))
+/// The point of the closed outline `a` that `b` starts at, when both have the same points.
+fn same_outline(a: &[[i64; 2]], b: &[[i64; 2]]) -> Option<usize> {
+    let same = |k: &usize| a[*k..].iter().chain(&a[..*k]).eq(b);
+    (0..a.len()).find(|k| a.len() == b.len() && same(k))
 }
 
 /// Whether a linked inlay that comes out when instance `top` is broken up is also cut somewhere else: the definition through another
@@ -578,7 +638,7 @@ fn cuts_outside(
         .any(|l| d.op_cuts(o, l))
 }
 
-const OUTSIDE: &str = n_("The pocket of linked inlay {name} also cuts shapes outside its group, which its plug does not follow. Give those shapes an operation of their own before generating.");
+const OUTSIDE: &str = n_("The pocket of linked inlay {name} also cuts shapes outside its group, which its plug does not follow. Give those shapes an operation of their own.");
 
 /// Whether operation `o` cuts a shape on the drawing, or in one of the definitions `cut`, where no linked plug of it is.
 fn cuts_without_plug(d: &ProjectData, cut: &HashSet<ObjectId>, o: &Operation) -> bool {
@@ -643,26 +703,45 @@ fn check_pockets(
             continue;
         };
         if !seen.insert(op.id) {
-            return Err(tr_f("Linked inlay {name} is the second plug of one pocket. Delete one of the two before generating.", &[("name", &g.name)]));
+            return Err(tr_f(
+                "Linked inlay {name} is the second plug of one pocket. Delete one of the two.",
+                &[("name", &g.name)],
+            ));
         }
         if cuts_outside(d, cut, part, op) {
             return Err(match part {
                 Some(_) => tr_f(OUTSIDE, &[("name", &g.name)]),
-                None => tr_f("The pocket of linked inlay {name} also cuts shapes in a group, which its plug does not follow. Give those shapes an operation of their own before generating.", &[("name", &g.name)]),
+                None => tr_f("The pocket of linked inlay {name} also cuts shapes in a group, which its plug does not follow. Give those shapes an operation of their own.", &[("name", &g.name)]),
             });
         }
     }
     Ok(())
 }
 
+/// Why a plug on a sheet of its own is not made.
+pub(super) const OFF_SHEET: &str = n_("The linked plug no longer fits on its sheet.");
+
 fn check_scope(d: &ProjectData, frame: &Frame) -> Result<(), String> {
     let invalid = invalid_in(d, frame);
-    if let Some(g) = d.groups.iter().find(|g| {
-        invalid.contains(&g.id) && members(d, g.id).any(|l| d.ops.iter().any(|op| d.op_cuts(op, l)))
-    }) {
-        if g.linked.as_ref().is_some_and(super::old::placeless) {
-            return Err(tr_f("The plug of linked inlay {name} was placed by an older version and its settings do not give that place. Choose another place under 'Cut from' in its plug operation: that places the plug again.", &[("name", &g.name)]));
-        }
+    let wrong = || {
+        (d.groups.iter()).filter(|g| {
+            invalid.contains(&g.id)
+                && members(d, g.id).any(|l| d.ops.iter().any(|op| d.op_cuts(op, l)))
+        })
+    };
+    let off_sheet = |g: &&ShapeGroup| {
+        let f = g.linked.as_ref().filter(|f| super::kept::on_sheet(f, d));
+        f.is_some_and(|f| outlines(f, d, frame).is_err_and(|e| e == tr(OFF_SHEET)))
+    };
+    if let Some(g) = wrong().find(off_sheet) {
+        let name = [("name", &g.name as &dyn std::fmt::Display)];
+        return Err(if frame.turned() {
+            tr_f("The plug of linked inlay {name} does not fit on its sheet any more. Turn its group back, make the pocket smaller, or make the sheet larger and set Plug center in Edit Feature… to the middle of the sheet.", &name)
+        } else {
+            tr_f("The plug of linked inlay {name} does not fit on its sheet any more. Make the pocket smaller, or make the sheet larger and set Plug center in Edit Feature… to the middle of the sheet.", &name)
+        });
+    }
+    if let Some(g) = wrong().next() {
         return Err(tr_f("Linked feature {name} has invalid or outdated geometry. Edit its sources or settings before generating.", &[("name", &g.name)]));
     }
     Ok(())

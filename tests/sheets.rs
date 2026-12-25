@@ -639,20 +639,15 @@ fn wire(d: &ProjectData) -> String {
 }
 
 #[test]
-fn only_a_second_sheet_raises_the_format() {
+fn sheets_are_written_only_when_there_are_some() {
     let mut d = blank();
     let one: Value = serde_json::from_str(&wire(&d)).unwrap();
     assert!(one["data"].get("sheets").is_none() && one["data"]["stock"].get("name").is_none());
     sheet(&mut d, 250.0, 0.0);
     let two: Value = serde_json::from_str(&wire(&d)).unwrap();
-    assert!(two["v"].as_u64() > one["v"].as_u64());
+    assert_eq!(two["v"], one["v"]);
     let back = load_project(&two.to_string()).unwrap().data;
     assert_eq!(back.sheets, d.sheets);
-    // an older version would cut sheet 1 only
-    let mut old = two.clone();
-    old["v"] = one["v"].clone();
-    let e = load_project(&old.to_string()).unwrap_err();
-    assert!(e.contains("several sheets"), "{e}");
 }
 
 #[test]

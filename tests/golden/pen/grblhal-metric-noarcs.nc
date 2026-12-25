@@ -1,7 +1,7 @@
 (Summary, written by PatioCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
-(Spindle:                Stays off: the pen draws. Put the paper under it, set Z0 on the)
-(                        paper's surface, and make sure the pen is held so that it can lift and)
+(Spindle:                Stays off: the pen draws. Put the paper under it, with its surface as)
+(                        the stock top, and make sure the pen is held so that it can lift and)
 (                        lower by Z alone.)
 (Tools:                  T1 Fine pen 0.5 mm. No tool change.)
 (Pauses:                 The program stops 1 time: 'TEST 1 done in the air. Put paper under the)
@@ -16,7 +16,7 @@ G21 G90 G17 G94 G54
 G0 Z5
 (Tool: Fine pen 0.5 mm)
 (Pen: the spindle stays off)
-(Operation 1: draw with Fine pen 0.5 mm, pen down at 0 mm below Z0, up at 2 mm above it)
+(Operation 1: draw with Fine pen 0.5 mm, pen down at 0 mm below the stock top, up at 2 mm above it)
 G0 Z15
 G0 X15 Y15
 (Pass 1)
@@ -292,9 +292,11 @@ G1 X75 Y33
 G0 Z12
 G0 Z15
 M0 ; TEST 1 done in the air. Put paper under the pen, set Z0 on it. Resume
+G0 Z15
 (Pen: the spindle stays off)
-(Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below Z0, up at 2 mm above it)
+(Operation 2: draw with Fine pen 0.5 mm, pen down at 0 mm below the stock top, up at 2 mm above it)
 G0 Z5
+G0 X75 Y33
 (Pass 1)
 G1 Z0 F300
 G4 P0.13

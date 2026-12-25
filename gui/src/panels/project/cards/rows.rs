@@ -28,7 +28,7 @@ mod plug;
 mod tabs;
 pub(super) use pen::{pen_depth_rows, pen_rows};
 pub(in crate::panels::project) use plug::SheetOut;
-pub(super) use plug::{fit_row, second_tool_rows, sheet_rows};
+pub(super) use plug::{fit_row, second_tool_rows, sheet_rows, vbit_pass_row};
 pub(super) use tabs::tab_rows;
 
 fn scale(ui: &Ui) -> f32 {

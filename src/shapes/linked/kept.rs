@@ -19,7 +19,8 @@ const PLUG: i64 = 2;
 const RESULT: i64 = 10;
 
 /// How far the outlines of `f` may be from what its settings make now, in 1/1000 mm. Nothing on the drawing. In a group they may have
-/// been made where another copy is, or was. A plug put on a sheet has one place.
+/// been made where another copy is, or was. A plug put on a sheet has one place. For a plug that came out of a
+/// turned group [`super::up_to_date`] has another measure, wherever it is.
 pub(super) fn tolerance(f: &Feature, d: &ProjectData, frame: &Frame) -> i64 {
     match frame {
         Frame::Drawing => 0,
@@ -35,7 +36,7 @@ pub(super) fn on_sheet(f: &Feature, d: &ProjectData) -> bool {
 }
 
 /// Why a command that would change a linked inlay does nothing.
-const INLAY: &str = n_("The plug of a linked inlay in this group, or in another copy of it, would be made again in another place or shape than it has now. Correct the inlay first.");
+pub(crate) const INLAY: &str = n_("The plug of a linked inlay in this group, or in another copy of it, would be made again in another place or shape than it has now. Correct the inlay first.");
 /// Why a command does nothing that would change something else.
 const OTHER: &str =
     n_("It would change shapes that are cut now, and that could not be put down to one linked feature.");
@@ -58,7 +59,9 @@ pub(crate) fn settle(
         refresh_with(&mut then, &mut memo.clone());
         let (redrawn, free) = redrawn(before, &now, &then);
         if redrawn.is_empty() {
-            return match free || cut_outlines(before) == cut_outlines(&then) {
+            // nothing else than such a plug, and what follows it, comes out of the refresh otherwise
+            let after = if free { &now } else { &then };
+            return match cut_outlines(before) == cut_outlines(after) {
                 true => Ok(lost),
                 false => Err(OTHER),
             };
@@ -84,7 +87,7 @@ pub(crate) fn settle(
     }
 }
 
-/// The Part editor's drawing `sub` with the features that nobody touched there as the Part has them (`opened`, the session before its
+/// The group editor's drawing `sub` with the features that nobody touched there as the Part has them (`opened`, the session before its
 /// document drew it). That document draws each feature where the Part is placed, and rounds it there, or cannot hold back one that is
 /// refused in the Part: neither is an edit.
 pub(crate) fn as_opened<'a>(opened: &ProjectData, sub: &'a ProjectData) -> Cow<'a, ProjectData> {
@@ -93,11 +96,18 @@ pub(crate) fn as_opened<'a>(opened: &ProjectData, sub: &'a ProjectData) -> Cow<'
     }
     let mut drawn = opened.clone();
     refresh_with(&mut drawn, &mut Memo::default());
+    // the document can have given what it drew other ids
+    let same = |a: &[LoopData], b: &[LoopData]| {
+        let id = ObjectId::NONE;
+        a.len() == b.len()
+            && (a.iter().zip(b))
+                .all(|(a, b)| LoopData { id, ..a.clone() } == LoopData { id, ..b.clone() })
+    };
     let mut out = Cow::Borrowed(sub);
     for g in opened.groups.iter().filter(|g| g.linked.is_some()) {
         let of = |d: &ProjectData| -> Vec<LoopData> { members(d, g.id).cloned().collect() };
         let (was, made) = (of(opened), of(&drawn));
-        if was == made || !sub.groups.contains(g) || of(sub) != made {
+        if was == made || !sub.groups.contains(g) || !same(&of(sub), &made) {
             continue;
         }
         let loops = &mut out.to_mut().loops;
@@ -224,6 +234,76 @@ mod tests {
         d
     }
 
+    /// [`tolerance`] in a group is that of the kind, and no more: a change of the source is not taken for rounding.
+    #[test]
+    fn a_result_in_a_group_is_up_to_date_up_to_its_rounding() {
+        let offset = |d: &ProjectData| Feature::Offset {
+            offset: LinkedOffset {
+                source: d.loops[0].id,
+                distance_mm: 2.0,
+                side: OffsetSide::Outside,
+            },
+        };
+        for (inlay, most) in [(true, 2), (false, 10)] {
+            let mut d = drawing();
+            let made = if inlay {
+                let pocket: Selection = [d.loops[0].id].into_iter().collect();
+                d.loops[0].ops.clear();
+                let made = super::super::add_inlay(&mut d, &pocket, None).unwrap();
+                let (pocket, plug) = (d.ops[1].id, d.ops[2].id);
+                crate::shapes::put_plug_on_sheet(
+                    &mut d,
+                    pocket,
+                    plug,
+                    &crate::sheets::PlugPlace::BesidePocket,
+                )
+                .unwrap();
+                made
+            } else {
+                let f = offset(&d);
+                let made = super::super::put(&mut d, None, f, None).unwrap();
+                let op = d.ops[0].id;
+                crate::shapes::assign_to_op(&mut d.loops, &made, Some(op));
+                made
+            };
+            super::super::refresh(&mut d);
+            let mut all = made.clone();
+            all.insert(d.loops[0].id);
+            crate::parts::make_part(&mut d, &all, "G").unwrap();
+            super::super::refresh(&mut d);
+            for (by, stays) in [(most, true), (most + 1, false)] {
+                let mut d = d.clone();
+                for l in (d.parts[0].loops.iter_mut()).filter(|l| made.contains(&l.id)) {
+                    l.pts[0] += by;
+                }
+                let was = d.clone();
+                assert_eq!(super::super::check_cutting(&d).is_ok(), stays, "{by}");
+                super::super::refresh(&mut d);
+                assert_eq!(d == was, stays, "{by}");
+            }
+        }
+    }
+
+    /// Naming, hiding, locking or cutting a source otherwise is no reason to make its results again; another outline is.
+    #[test]
+    fn only_the_geometry_of_a_source_counts() {
+        let d = drawing();
+        let f = Feature::Fillet {
+            source: d.loops[0].id,
+            radius_mm: 1.0,
+            corners: None,
+            point_count: None,
+        };
+        let was = super::super::inputs_hash(&d, &f);
+        let mut e = d.clone();
+        let l = &mut e.loops[0];
+        (l.name, l.hide, l.lock) = ("Named".into(), true, true);
+        l.ops.clear();
+        assert!(e != d && super::super::inputs_hash(&e, &f) == was);
+        e.loops[0].pts[0] += 1;
+        assert_ne!(super::super::inputs_hash(&e, &f), was);
+    }
+
     /// The last look at a command does not ask why an outline is another one.
     #[test]
     fn a_command_that_changes_what_is_cut_is_refused() {
@@ -242,6 +322,26 @@ mod tests {
             settle(&before, &mut before.clone(), &memo, after),
             Err(OTHER)
         );
+    }
+
+    /// A plug that may come out otherwise, as its group was cut twice, hides no other change.
+    #[test]
+    fn a_plug_that_does_not_count_hides_no_other_change() {
+        let mut d = drawing();
+        d.loops[0].ops.clear();
+        let pocket: Selection = [d.loops[0].id].into_iter().collect();
+        let mut all = super::super::add_inlay(&mut d, &pocket, None).unwrap();
+        for l in d.loops.iter_mut().filter(|l| l.grp.is_some()) {
+            translate(l, 1.0, 0.0);
+        }
+        all.extend(&pocket);
+        let one = crate::parts::make_part(&mut d, &all, "G").unwrap();
+        crate::parts::duplicate_instance(&mut d, one, 0.0, 90.0).unwrap();
+        let settled = |w: &mut ProjectData| settle(&d, w, &Memo::default(), |_| {});
+        assert_eq!(settled(&mut d.clone()), Ok(vec![]));
+        let mut w = d.clone();
+        translate(&mut w.loops[0], 0.001, 0.0);
+        assert_eq!(settled(&mut w), Err(OTHER));
     }
 
     #[test]

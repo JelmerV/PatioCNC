@@ -64,14 +64,15 @@ impl App {
 
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
     /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
-    #[cfg(test)]
     pub fn stale_ops(&mut self) -> Option<std::collections::BTreeSet<usize>> {
-        self.tp.stale_ops(&self.doc)
+        self.tp
+            .stale_ops(&self.doc, self.canvas.part_edit.as_deref())
     }
 
     /// [`Self::stale_ops`] for each sheet.
     pub fn stale(&mut self) -> Option<patiocnc_core::stale::Stale> {
-        self.tp.stale(&self.doc).cloned()
+        let part = self.canvas.part_edit.as_deref();
+        self.tp.stale(&self.doc, part).cloned()
     }
 
     /// Starts working out the toolpath on a worker thread, so the window keeps answering while a big job is generated.
@@ -79,6 +80,11 @@ impl App {
     pub fn start_generation(&mut self) {
         // Scene hook (`PATIOCNC_STALE_DEMO`): once the first toolpath is in, keep the next generation stalled so the updating state stays visible.
         if self.scenes.stale_demo.is_some() && self.tp.state.output.is_some() {
+            return;
+        }
+        if !self.tabs_looked_up() {
+            // it starts when they are
+            self.tp.state.gen_pending = true;
             return;
         }
         if let Some(cancel) = self.tp.jobs.gen_cancel.take() {
@@ -90,7 +96,7 @@ impl App {
         } else {
             Units::Metric
         };
-        let data = std::sync::Arc::new(self.doc.data().clone());
+        let data = std::sync::Arc::new(self.whole_job_told());
         self.tp.state.gen_from = Some(std::sync::Arc::clone(&data));
         let cache = self.tp.state.gen_cache.clone();
         let cancel = patiocnc_core::toolpath::Cancel::new();
@@ -238,7 +244,7 @@ impl App {
         } else {
             Units::Metric
         };
-        let data = std::sync::Arc::new(self.doc.data().clone());
+        let data = std::sync::Arc::new(self.whole_job().into_owned());
         self.tp.state.gen_from = Some(std::sync::Arc::clone(&data));
         let t = std::time::Instant::now();
         let r = patiocnc_core::sheets::generate_cached(
@@ -354,12 +360,18 @@ impl App {
             // each sheet is checked on its own, in its own coordinates
             let st = &self.tp.state;
             let parts: Vec<SheetPart> = st.first.iter().chain(&st.others).cloned().collect();
+            let whole = st.out_from.clone();
             let debug_checks = self.scenes.debug_checks;
             self.tp.jobs.checks_job =
                 Some(crate::jobs::Job::spawn(&self.ctx, "checks", move || {
                     let mut all: Vec<(usize, patiocnc_core::checks::Finding)> = vec![];
                     for (i, p) in parts.iter().enumerate() {
-                        let found = patiocnc_core::checks::run(&p.data, &p.output);
+                        let found = match &whole {
+                            Some(d) => {
+                                patiocnc_core::checks::run_sheet(d, p.index, &p.data, &p.output)
+                            }
+                            None => patiocnc_core::checks::run(&p.data, &p.output),
+                        };
                         if debug_checks {
                             eprintln!(
                                 "checks: {} findings, tool0 flute {:?}",

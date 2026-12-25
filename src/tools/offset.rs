@@ -160,6 +160,7 @@ pub static OFFSET: Typed<Offset> = Typed::new();
 
 impl TypedTool for Offset {
     type Params = Params;
+    const THROUGH_GROUPS: bool = true;
 
     fn descriptor() -> &'static ToolDescriptor {
         &DESCRIPTOR
@@ -330,7 +331,10 @@ fn plan_with(
             }
             out.push(PlanEdit::Remove { id: l.id });
         }
-        out.extend(res.into_iter().map(|shape| PlanEdit::Add { shape }));
+        out.extend(res.into_iter().map(|shape| PlanEdit::Add {
+            shape,
+            from: vec![l.id],
+        }));
     }
     (out, OffsetSkips { open, vanished }, kept_native)
 }

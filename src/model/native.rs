@@ -30,20 +30,6 @@ pub const DERIVE_TOL_MM: f64 = 0.005;
 /// into cubics. The error made is added to the shape's bound `ce`.
 pub const TRANSFORM_TOL_MM: f64 = 0.001;
 
-/// The project format version a file holding native geometry is written in; a file without any stays version 2.
-pub const NATIVE_VERSION: u32 = 3;
-
-/// The project format version a file holding groups inside groups (`PartDef::children`) is written in, with or without native
-/// geometry: an older build would drop them on its next save, so it must refuse the file.
-pub const NESTED_VERSION: u32 = 4;
-
-/// The project format version a file with more than one sheet (`ProjectData::sheets`) is written in: an older build would drop the
-/// other sheets and cut everything from the first.
-pub const SHEETS_VERSION: u32 = 5;
-
-/// The format version without native geometry and nested groups.
-pub const PLAIN_VERSION: u32 = 2;
-
 /// Most points derived for one native shape. At [`DERIVE_TOL_MM`] a full circle of 10 m radius takes a few thousand points, so
 /// this only refuses shapes no machine could cut; it bounds the work a few bytes of `cv` can ask for.
 pub const MAX_SHAPE_POINTS: usize = 250_000;
@@ -462,8 +448,6 @@ pub(super) struct LoopWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     grp: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    ug: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     lay: Option<LayerId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fj: Option<FingerSpec>,
@@ -507,8 +491,6 @@ struct LoopWireRef<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     grp: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    ug: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     lay: Option<LayerId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     fj: Option<&'a FingerSpec>,
@@ -546,7 +528,6 @@ impl Serialize for LoopData {
             el,
             pt,
             grp,
-            ug,
             lay,
             fj,
             fillet,
@@ -567,7 +548,6 @@ impl Serialize for LoopData {
             el: *el,
             pt: *pt,
             grp: *grp,
-            ug: *ug,
             lay: *lay,
             fj: fj.as_ref(),
             fillet: fillet.as_deref(),
@@ -599,7 +579,6 @@ impl TryFrom<LoopWire> for LoopData {
             el: w.el,
             pt: w.pt,
             grp: w.grp,
-            ug: w.ug,
             lay: w.lay,
             fj: w.fj,
             fillet: w.fillet,
@@ -653,18 +632,6 @@ impl TryFrom<LoopWire> for LoopData {
     }
 }
 
-/// The format version a file holding `d` is written in when it was read as (or last stamped) `v`: the lowest that holds it
-/// ([`format_version`]) when `v` is lower than that or stands for something it no longer holds, otherwise `v` unchanged. Every
-/// writer (save, recovery, export) stamps the file with this.
-pub fn written_version(d: &super::ProjectData, v: u32) -> u32 {
-    let needed = format_version(d);
-    if v >= NATIVE_VERSION || needed >= NATIVE_VERSION {
-        needed
-    } else {
-        v
-    }
-}
-
 /// What the current native shapes of `d` (the drawing and its Parts) cost against a load's budget: a project above
 /// [`MAX_LOAD_POINTS`] could be saved but not opened again.
 pub fn points_cost(d: &super::ProjectData) -> usize {
@@ -682,20 +649,6 @@ pub fn has_native(d: &super::ProjectData) -> bool {
         .iter()
         .chain(d.parts.iter().flat_map(|p| p.loops.iter()))
         .any(LoopData::is_native)
-}
-
-/// The lowest format version that holds `d`: [`SHEETS_VERSION`] with a second sheet, else [`NESTED_VERSION`] with groups inside groups, else [`NATIVE_VERSION`] with native
-/// geometry, else [`PLAIN_VERSION`].
-pub fn format_version(d: &super::ProjectData) -> u32 {
-    if !d.sheets.is_empty() {
-        SHEETS_VERSION
-    } else if crate::nesting::is_nested(d) {
-        NESTED_VERSION
-    } else if has_native(d) {
-        NATIVE_VERSION
-    } else {
-        PLAIN_VERSION
-    }
 }
 
 #[cfg(test)]

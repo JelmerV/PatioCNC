@@ -121,7 +121,9 @@ pub(super) fn project(d: &Staged<'_>, view: bool) -> Result<(), EditError> {
     }
 
     crate::nesting::check_parts(parts, instances, d.arrays.get()).map_err(EditError::Nesting)?;
-    let used_parts = crate::nesting::reachable(parts, instances.iter().map(|i| i.part));
+    // those of the group editor also when their last copy there goes: the project has others
+    let placed = instances.iter().map(|i| i.part);
+    let used_parts = crate::nesting::reachable(parts, placed.chain(d.outside.iter().copied()));
     reference(
         parts.len() == used_parts.len() && parts.iter().all(|p| used_parts.contains(&p.id)),
         "Part instance",

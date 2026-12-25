@@ -118,6 +118,7 @@ fn draw_on(
         prev_id: None,
         loops: &[],
         features: &[],
+        picked: &Default::default(),
         by_layer: &[],
         layer_names: &[],
         tools,

@@ -26,15 +26,14 @@ Redo
 History
 SelectAll
 Duplicate
+DuplicateLinked
 PasteArtwork
 Delete
 Rename
 Group
 Ungroup
-MakePart
-EditPart
-MakeUnique
-BreakShapes
+Unlink
+EditGroup
 SkipCut
 ToolSelect
 ToolNode
@@ -56,6 +55,7 @@ RotateCw
 RotateAny
 Align
 Array
+FitToStock
 Nest
 Offset
 TileFill

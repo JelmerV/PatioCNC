@@ -337,8 +337,79 @@ fn pictures() {
 /// The app's inlays close: the short set, each pair cut by the app and seated.
 #[test]
 fn the_fixed_set_closes() {
+    close(shapes::fixed());
+}
+
+/// An inlay in a group closes as on the drawing: turned, mirrored, with its plug beside it or on a blank of its own, and nothing
+/// is said about it.
+#[test]
+fn an_inlay_in_a_turned_or_mirrored_group_closes() {
+    // no mirror image of itself, however it is turned
+    let odd = || {
+        vec![vec![
+            [0.0, 0.0],
+            [16.0, 0.0],
+            [16.0, 5.0],
+            [6.0, 7.0],
+            [5.0, 13.0],
+            [0.0, 11.0],
+        ]]
+    };
+    let places = [
+        (30.0, false, None),
+        (90.0, true, None),
+        (197.3, true, Some(8.0)),
+    ];
+    let jobs = places.map(|(turn, mirror, blank)| {
+        let mut j = Job::new(
+            &format!("group turned {turn}, mirrored {mirror}, blank {blank:?}"),
+            odd(),
+        );
+        (j.grouped, j.blank) = (Some((turn, mirror)), blank);
+        let d = j.project();
+        let mut found = patiocnc_core::checks::drawing(&d);
+        for part in pieces::generate_parts(&d, Units::Metric).unwrap() {
+            let d = part.piece.as_ref().map_or(&d, |p| &p.data);
+            found.extend(patiocnc_core::checks::run(d, &part.out));
+        }
+        let said: Vec<_> = found.iter().map(|f| &f.msg).collect();
+        assert!(said.is_empty(), "{}: {said:?}", j.name);
+        j
+    });
+    close(jobs.into());
+}
+
+/// The glue gap of a PutiaCNC project (sideways, 0.05 mm) opens as it was saved. It is read as the room under the plug, which is too
+/// little, and the program says so.
+#[test]
+fn the_glue_gap_of_a_putiacnc_project_is_warned_about() {
+    let mut job = Job::new("PutiaCNC", vec![shapes::rect(24.0, 12.0)]);
+    let room = |job: &Job| {
+        let mut file = patiocnc_core::shapes::blank_project();
+        file.data = job.project();
+        let text = patiocnc_core::save_project(&file).unwrap();
+        let old = text.replacen(
+            r#""app":"patio-cnc","v":5"#,
+            r#""app":"putia-cnc","v":2"#,
+            1,
+        );
+        assert_ne!(text, old);
+        let d = patiocnc_core::load_project(&old).unwrap().data;
+        assert_eq!(d.ops[1].p.fit, Some(job.gap.unwrap_or(pairs::ROOM)));
+        let out = patiocnc_core::generate(&d, Units::Metric).unwrap();
+        let said = |n: &&patiocnc_core::toolpath::Note| {
+            n.code == patiocnc_core::toolpath::NoteCode::InlayRoom
+        };
+        out.notes.iter().filter(said).count()
+    };
+    assert_eq!(room(&job), 0);
+    job.gap = Some(0.05);
+    assert_eq!(room(&job), 1);
+}
+
+fn close(jobs: Vec<Job>) {
     let mut bad = vec![];
-    for job in shapes::fixed() {
+    for job in jobs {
         let c = pairs::cut(&job).unwrap_or_else(|e| panic!("{}: refused: {e}", job.name));
         let f = c.fit(0.05);
         println!("{}  [{:.1} min]", line(&job.name, &f), c.minutes);

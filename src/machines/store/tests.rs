@@ -33,44 +33,42 @@ fn snapshot(d: &Path) -> BTreeMap<String, Vec<u8>> {
 }
 const GRBL: &str = include_str!("../../post/builtin/grbl/post.toml");
 
+/// An index of another version, or one that is no index, is kept next to where it was, with a note, before a save writes a new one. The
+/// machines are read, as folders the index does not list. Looking at the installed machines changes nothing.
 #[test]
-fn an_old_machine_list_is_ignored_with_one_note_and_left_untouched() {
-    let cfg = temp("old-list");
-    let old = r#"{"v":1,"def":"m1","list":[{"id":"m1","name":"Router","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"post":"mach","numbered":true}]}"#;
-    std::fs::write(cfg.join(OLD_LIST), old).unwrap();
-    let mut l = Store::load(&cfg);
-    // the default machine, not the old list's
-    assert_eq!(l.machines.list.len(), 1);
-    assert_eq!(
-        (
-            l.machines.list[0].name.as_str(),
-            l.machines.list[0].post.as_deref()
-        ),
-        ("My CNC machine", Some("builtin:grbl"))
-    );
-    assert!(l.machines.get("m1").is_none());
-    assert_eq!(l.notes.len(), 1, "{:?}", l.notes);
-    assert!(
-        l.notes[0].contains(&cfg.join(OLD_LIST).display().to_string())
-            && l.notes[0].contains("is not read"),
-        "{:?}",
-        l.notes
-    );
-    // saved: the folders are written, the old file is not touched, and the note is not said again
-    l.store.save(&mut l.machines).unwrap();
-    assert_eq!(std::fs::read_to_string(cfg.join(OLD_LIST)).unwrap(), old);
-    let files = snapshot(&cfg);
-    assert!(
-        files
-            .keys()
-            .all(|k| k == OLD_LIST || k.starts_with("machines/"))
-            && !files.keys().any(|k| k.contains(".bak")),
-        "{:?}",
-        files.keys()
-    );
-    let l2 = Store::load(&cfg);
-    assert!(l2.notes.is_empty(), "{:?}", l2.notes);
-    assert_eq!(l2.machines.list, l.machines.list);
+fn an_index_of_another_version_is_set_aside_with_a_note() {
+    let cfg = temp("old-index");
+    let root = cfg.join(MACHINES_DIR);
+    for id in ["a", "b"] {
+        let m = Machine {
+            id: id.into(),
+            name: id.into(),
+            ..Machine::default()
+        };
+        std::fs::create_dir_all(root.join(id)).unwrap();
+        std::fs::write(root.join(id).join(MACHINE_JSON), machine_json(&m)).unwrap();
+    }
+    for old in [
+        r#"{"v":1,"def":"b","order":["b","a"]}"#,
+        r#"{"v":3,"def":"b","order":["b","a"]}"#,
+        r#"{"def":"b"}"#,
+        "nothing",
+    ] {
+        std::fs::write(root.join(INDEX), old).unwrap();
+        let before = snapshot(&cfg);
+        assert_eq!(installed(&cfg).unwrap().list.len(), 2);
+        assert_eq!(snapshot(&cfg), before);
+        let mut l = Store::load(&cfg);
+        assert_eq!(l.machines.list.len(), 2, "{old}");
+        assert_eq!(l.machines.def, "a", "{old}");
+        let kept = root.join(format!("{INDEX}.unreadable"));
+        assert_eq!(l.notes.len(), 1, "{:?}", l.notes);
+        assert!(l.notes[0].contains(&kept.display().to_string()));
+        l.store.save(&mut l.machines).unwrap();
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), old);
+        std::fs::remove_file(&kept).unwrap();
+        assert!(Store::load(&cfg).notes.is_empty());
+    }
     let _ = std::fs::remove_dir_all(&cfg);
 }
 

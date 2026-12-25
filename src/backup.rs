@@ -95,14 +95,14 @@ impl Manifest {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Bundle {
     pub files: BTreeMap<String, String>,
+    /// The machines that are not in it because their files are refused, each with the reason.
+    pub left_out: Vec<String>,
 }
 
 impl Bundle {
     /// An empty bundle.
     pub fn new() -> Bundle {
-        Bundle {
-            files: BTreeMap::new(),
-        }
+        Bundle::default()
     }
 
     /// Adds a file (the path is checked against the rules of a setup).
@@ -184,7 +184,15 @@ impl Bundle {
             total += size;
             files.insert(name, text);
         }
-        let bundle = Bundle { files };
+        let mut bundle = Bundle {
+            files,
+            left_out: vec![],
+        };
+        // compat(L-PUTIA-06): PutiaCNC kept a machine without a safe Z, and a backup of it holds the rest of the setup too
+        let app = (bundle.get(MANIFEST)).and_then(|t| serde_json::from_str::<Manifest>(t).ok());
+        if app.is_some_and(|m| m.app != APP && crate::legacy::current_tag(&m.app) == APP) {
+            bundle.leave_out_refused_machines();
+        }
         bundle.validate()?;
         Ok(bundle)
     }
@@ -305,35 +313,79 @@ impl Bundle {
         Ok(installed)
     }
 
+    /// The machine in the folder `machines/<folder>`, read as [`crate::machines::Store::load`] does.
+    fn machine(&self, folder: &str) -> Result<crate::model::Machine, String> {
+        use crate::machines;
+        let label = format!("{MACHINES}/{folder}");
+        let json = self
+            .get(&format!("{label}/{}", machines::MACHINE_JSON))
+            .ok_or_else(|| format!("{label}: missing {}", machines::MACHINE_JSON))?;
+        let posts = machines::POST_FILES
+            .into_iter()
+            .filter_map(|file| {
+                self.get(&format!("{label}/{file}"))
+                    .map(|text| (file.to_string(), text.to_string()))
+            })
+            .collect();
+        Ok(machines::parse_folder(json, folder, &label, posts)?.0)
+    }
+
+    fn machine_folders(&self) -> BTreeSet<String> {
+        (self.files.keys())
+            .filter_map(|path| path.strip_prefix("machines/")?.split_once('/'))
+            .map(|(folder, _)| folder.to_string())
+            .collect()
+    }
+
+    /// Takes out the machine folders whose `machine.json` is refused, which the app does not list either, and says so in
+    /// [`Bundle::left_out`]: one of them does not hold back the rest of the setup.
+    pub fn leave_out_refused_machines(&mut self) {
+        let mut kept = vec![];
+        for folder in self.machine_folders() {
+            let folder_path = format!("{MACHINES}/{folder}/");
+            match self.machine(&folder) {
+                Ok(machine) => kept.push((folder, machine.id)),
+                Err(e) if self.has(&format!("{folder_path}{}", crate::machines::MACHINE_JSON)) => {
+                    self.files.retain(|name, _| !name.starts_with(&folder_path));
+                    self.left_out
+                        .push(tr_f("Machine folder left out: {e}", &[("e", &e)]));
+                }
+                // not a machine at all: `validate` says so
+                Err(_) => return,
+            }
+        }
+        if self.left_out.is_empty() {
+            return;
+        }
+        if kept.is_empty() {
+            // no machine is no list to put back
+            self.files.remove(MACHINE_INDEX);
+            return;
+        }
+        let index = (self.get(MACHINE_INDEX))
+            .and_then(|text| serde_json::from_str::<crate::machines::Index>(text).ok());
+        if let Some(mut index) = index {
+            index.order.retain(|f| kept.iter().any(|(k, _)| k == f));
+            if !kept.iter().any(|(_, id)| *id == index.def) {
+                index.def.clear();
+            }
+            if let Ok(text) = serde_json::to_string_pretty(&index) {
+                self.put(MACHINE_INDEX, &text);
+            }
+        }
+    }
+
     fn validate_machines(&self) -> Result<(), String> {
         use crate::{machines, post::machine as post};
         let index = self
             .get(MACHINE_INDEX)
             .map(|text| parse_json::<machines::Index>(MACHINE_INDEX, text))
             .transpose()?;
-        let mut folders = BTreeSet::new();
-        for path in self.files.keys() {
-            if let Some((folder, _)) = path
-                .strip_prefix("machines/")
-                .and_then(|path| path.split_once('/'))
-            {
-                folders.insert(folder);
-            }
-        }
+        let folders = self.machine_folders();
         let mut ids = BTreeSet::new();
         for folder in &folders {
             let label = format!("{MACHINES}/{folder}");
-            let json = self
-                .get(&format!("{label}/{}", machines::MACHINE_JSON))
-                .ok_or_else(|| format!("{label}: missing {}", machines::MACHINE_JSON))?;
-            let posts = machines::POST_FILES
-                .into_iter()
-                .filter_map(|file| {
-                    self.get(&format!("{label}/{file}"))
-                        .map(|text| (file.to_string(), text.to_string()))
-                })
-                .collect();
-            let (machine, _) = machines::parse_folder(json, folder, &label, posts)?;
+            let machine = self.machine(folder)?;
             post::for_machine(&machine)?;
             if let Some(package) = machine
                 .post_package
@@ -347,8 +399,8 @@ impl Bundle {
             }
         }
         if let Some(index) = index {
-            let order: BTreeSet<&str> = index.order.iter().map(String::as_str).collect();
-            if index.v != 2
+            let order: BTreeSet<String> = index.order.iter().cloned().collect();
+            if index.v != machines::Index::V
                 || order.len() != index.order.len()
                 || !order.is_subset(&folders)
                 || (!index.def.is_empty() && !ids.contains(&index.def))

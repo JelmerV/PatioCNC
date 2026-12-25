@@ -14,12 +14,9 @@ pub fn chip(ui: &mut egui::Ui, tp: &crate::app::Toolpaths) {
     }
 }
 
-/// The findings the bar under the view tabs speaks for: all but those about clamps, which have a bar of their own.
-pub fn bar_findings(app: &App) -> Vec<usize> {
-    bar_findings_tp(&app.tp)
-}
-
-pub fn bar_findings_tp(tp: &crate::app::Toolpaths) -> Vec<usize> {
+/// The findings the toolpath warnings' notice speaks for: all but those about clamps, which have a notice of their own. They may be of
+/// an older program ([`crate::app::Toolpaths::checks_current`]).
+pub fn bar_findings(tp: &crate::app::Toolpaths) -> Vec<usize> {
     if tp.state.output.is_none() {
         return vec![];
     }
@@ -33,11 +30,12 @@ pub fn bar_findings_tp(tp: &crate::app::Toolpaths) -> Vec<usize> {
         .collect()
 }
 
-/// The bar under the view tabs for the toolpath warnings: the first one in words, how many more there are, and the way to the list
-/// and to the place in the 3D preview. It cannot be dismissed; it is there while the warnings are.
+/// The notice of the toolpath warnings (`crate::notices`): the first one in words, how many more there are, and the way to the list
+/// and to the place in the 3D preview. It cannot be dismissed; it is there while the warnings are. While the program is made or checked
+/// again it keeps the last warnings, says so, and leads to no place.
 pub fn bar(ui: &mut egui::Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome) {
     let col = crate::msg::colour(crate::app::Level::Warning, chrome.theme.dark);
-    let ids = bar_findings_tp(tp);
+    let ids = bar_findings(tp);
     let Some(&first) = ids.first() else { return };
     let n = tp.state.checks.len();
     let Some(f) = tp.state.checks.get(first) else {
@@ -51,9 +49,10 @@ pub fn bar(ui: &mut egui::Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
             &[("msg", &f.msg), ("n", &(ids.len() - 1))],
         )
     };
-    let go = f.mv.is_some();
+    let outdated = unavailable(tp);
+    let go = f.mv.is_some() && outdated.is_none();
     let (mut show, mut list) = (false, false);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    crate::notices::line(ui, |ui| {
         if ui
             .button(tr_f("List ({n})", &[("n", &n)]))
             .on_hover_text(tr("All the warnings about the toolpath"))
@@ -63,11 +62,16 @@ pub fn bar(ui: &mut egui::Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
         }
         if ui
             .add_enabled(go, egui::Button::new(tr("Show in 3D")))
-            .on_disabled_hover_text(tr("This warning is not tied to one move of the toolpath"))
+            .on_disabled_hover_text(
+                outdated.unwrap_or(tr("This warning is not tied to one move of the toolpath")),
+            )
             .on_hover_text(tr("Jump the 3D preview to the move"))
             .clicked()
         {
             show = true;
+        }
+        if let Some(word) = crate::notices::outdated(tp) {
+            ui.weak(word);
         }
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.add_space(2.0);
@@ -155,7 +159,11 @@ pub fn marker_sized(painter: &egui::Painter, at: Pos2, selected: bool, what: &st
     }
 }
 
+/// Goes to the move of warning `i` in the 3D preview; nothing happens when the warnings are of an older program, whose moves are gone.
 pub fn show_in_3d(tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome, i: usize) {
+    if !tp.checks_current() {
+        return;
+    }
     let Some(mv) = tp.state.checks.get(i).and_then(|f| f.mv) else {
         return;
     };
@@ -274,16 +282,18 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
     if !app.ui.win.export_warn {
         return;
     }
+    // the program can change behind the question: warnings of the one before are neither shown nor accepted for this one
+    let waiting = unavailable(&app.tp);
     let (mut close, mut review, mut go) = (false, false, false);
     egui::Window::new("Before you export").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Before you export", ctx.content_rect().center())).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Before you export"), true) { close = true; }
         ui.add_space(8.0);
-        let n = app.tp.state.checks.len();
-        ui.add(egui::Label::new(if n == 1 { tr("The toolpath has a warning:").to_string() } else { tr_f("The toolpath has {n} warnings:", &[("n", &n)]) }).wrap());
+        let n = if waiting.is_some() { 0 } else { app.tp.state.checks.len() };
+        ui.add(egui::Label::new(if let Some(reason) = waiting { reason.to_string() } else if n == 0 { tr("No unresolved toolpath warnings").to_string() } else if n == 1 { tr("The toolpath has a warning:").to_string() } else { tr_f("The toolpath has {n} warnings:", &[("n", &n)]) }).wrap());
         ui.add_space(6.0);
-        for f in app.tp.state.checks.findings().take(4) {
+        for f in app.tp.state.checks.findings().take(n.min(4)) {
             ui.horizontal_top(|ui| {
                 crate::msg::sign(ui, if f.kind.about_clamps() { crate::app::Level::Error } else { crate::app::Level::Warning });
                 ui.vertical(|ui| {
@@ -301,7 +311,7 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // looking at the warnings is the action this window is for; writing the file without is the other way on
                 if ui.add(crate::theme::components::primary(ui, tr("Review warnings"))).clicked() { review = true; }
-                if ui.button(tr("Export anyway")).clicked() { go = true; }
+                if ui.add_enabled(waiting.is_none(), egui::Button::new(tr("Export anyway"))).on_disabled_hover_text(waiting.unwrap_or_default()).clicked() { go = true; }
                 if ui.button(tr("Cancel")).clicked() { close = true; }
             });
         });

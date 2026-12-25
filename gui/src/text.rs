@@ -561,16 +561,26 @@ impl TextTool {
 
 /// The one selected shape and its path, when exactly one shape is selected and `shape_path` takes it.
 fn selected_shape(app: &App) -> Option<(ObjectId, Vec<[f64; 2]>)> {
-    let mut it = app.doc.selection().iter();
+    let lifted = match patiocnc_core::tools::ToolContext::of(&app.doc).lifted() {
+        // a placed text can follow only a loose shape: it stays where it is
+        Some(l) if app.tools.text.edit.is_none() => Some(l.ok()?),
+        Some(_) => return None,
+        None => None,
+    };
+    let sel = (lifted.as_ref()).map_or(app.doc.selection(), |l| &l.selection);
+    let mut it = sel.iter();
     match (it.next(), it.next()) {
-        (Some(&id), None) => shape_path(app.doc.data(), id).map(|p| (id, p)),
+        (Some(&id), None) => shape_path(app, id).map(|p| (id, p)),
         _ => None,
     }
 }
 
-/// The outline of the shape with id `id` as a path to set text along: one closed outline that is not a point or a letter.
-pub fn shape_path(d: &patiocnc_core::ProjectData, id: ObjectId) -> Option<Vec<[f64; 2]>> {
-    patiocnc_core::text::shape_path(&d.loops, &d.groups, id)
+/// The outline of the shape with id `id` as a path to set text along: one closed outline that is not a point or a letter, also in
+/// a group.
+pub fn shape_path(app: &App, id: ObjectId) -> Option<Vec<[f64; 2]>> {
+    app.among(id, |d| {
+        patiocnc_core::text::shape_path(&d.loops, &d.groups, id)
+    })?
 }
 
 /// Adds the previewed text to the drawing, in no operation, and selects it. The shapes form a group that
@@ -580,7 +590,7 @@ pub fn place(app: &mut App) {
     // outline the text follows from then on. A shape that is gone leaves the text along the outline it had, on its own
     if app.tools.text.flow == Flow::Shape {
         if let Some(id) = app.tools.text.path_src {
-            match shape_path(app.doc.data(), id) {
+            match shape_path(app, id) {
                 Some(path) => app.tools.text.path = path,
                 None => app.tools.text.path_src = None,
             }
@@ -629,7 +639,7 @@ pub fn place(app: &mut App) {
         path_src: t
             .path_src
             .filter(|_| t.flow == Flow::Shape)
-            .filter(|id| shape_path(app.doc.data(), *id).is_some()),
+            .filter(|id| shape_path(app, *id).is_some()),
     };
     let first = t
         .content
@@ -706,57 +716,9 @@ impl App {
         self.command(r);
     }
 
-    /// Everything that is selected together with the shape with id `i`: all the letters of a placed text, and all the shapes of a group
-    /// made with Edit > Group (and so on, when a text is part of a group or a group holds a text). Just `i` for any other shape.
+    /// Everything that is selected together with the shape with id `i`: all the letters of a placed text. Just `i` for any other shape.
     pub fn text_siblings(&self, id: ObjectId) -> Vec<ObjectId> {
         self.doc.text_siblings(id)
-    }
-
-    /// Edit > Group: the selected shapes (a placed text counts as one) become one group.
-    /// When the selection spans multiple layers, opens the destination-layer prompt rather than silently moving shapes.
-    pub fn group_selection(&mut self) {
-        if !patiocnc_core::selection::can_group(self.doc.data(), self.doc.selection()) {
-            return;
-        }
-        let sel = self.doc.selection().clone();
-        let layers = patiocnc_core::selection::group_layers(self.doc.data(), &sel);
-        if layers.len() > 1 {
-            let active = self.doc.data().active_layer;
-            let target = if layers.contains(&active) {
-                active
-            } else {
-                layers
-                    .first()
-                    .copied()
-                    .unwrap_or(patiocnc_core::ids::LayerId::FIRST)
-            };
-            self.ui.group_ask = Some(crate::groupask::GroupAsk {
-                shapes: sel,
-                target,
-            });
-            return;
-        }
-        let r = patiocnc_core::commands::generate::group(&mut self.doc, &sel);
-        self.command(r);
-    }
-
-    /// Edit > Ungroup: the groups in the selection fall apart; the shapes stay selected.
-    pub fn ungroup_selection(&mut self) {
-        if !self.sel_in_group() {
-            return;
-        }
-        let sel = self.doc.selection().clone();
-        let r = patiocnc_core::commands::generate::ungroup(&mut self.doc, &sel);
-        self.command(r);
-    }
-
-    /// The selection is exactly one group already, so grouping it again would change nothing.
-    pub fn group_is_whole_selection(&self) -> bool {
-        patiocnc_core::selection::is_whole_group(self.doc.data(), self.doc.selection())
-    }
-
-    pub fn sel_in_group(&self) -> bool {
-        patiocnc_core::selection::in_group(self.doc.data(), self.doc.selection())
     }
 
     pub fn expand_text_selection(&mut self) {

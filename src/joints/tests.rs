@@ -694,7 +694,6 @@ fn a_turned_and_mirrored_set_with_dogbones_is_refitted_in_its_frame() {
     place(&mut set);
     for l in &mut set {
         l.lay = Some(crate::ids::LayerId::from_wire(3));
-        l.ug = Some(7);
     }
     let refs: Vec<&LoopData> = set.iter().collect();
     let Refit::Done(got) = refit(&refs, 9.0) else {
@@ -712,10 +711,7 @@ fn a_turned_and_mirrored_set_with_dogbones_is_refitted_in_its_frame() {
     place(&mut want);
     assert_eq!(got.len(), want.len());
     for (g, w) in got.iter().zip(&want) {
-        assert_eq!(
-            (g.lay, g.ug),
-            (Some(crate::ids::LayerId::from_wire(3)), Some(7))
-        );
+        assert_eq!(g.lay, Some(crate::ids::LayerId::from_wire(3)));
         assert_eq!(g.fj.as_ref().map(|s| s.depth), Some(9.0));
         assert_eq!(g.pts.len(), w.pts.len());
         let off = g.pts.iter().zip(&w.pts).map(|(a, b)| (a - b).abs()).max();

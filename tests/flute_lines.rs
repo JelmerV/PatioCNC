@@ -206,6 +206,33 @@ fn the_pieces_of_a_trimmed_path_stay_flipped() {
     assert_eq!(ends(&doc), [120.0]);
 }
 
+/// The same in a group: both pieces stay in it, flipped.
+#[test]
+fn the_pieces_of_a_trimmed_path_in_a_group_stay_flipped() {
+    let mut f = project();
+    f.data.loops.truncate(1);
+    for x in [60.0, 80.0] {
+        let bar = shapes::new_poly(&[[x, 0.0], [x, 40.0]], false, None).unwrap();
+        f.data.loops.push(bar);
+    }
+    flute_mut(&mut f.data).flip = vec![id(1)];
+    let f = load_project(&save_project(&f).unwrap()).unwrap();
+    let mut doc = Document::new(f, String::new());
+    parts::make_part(&mut doc, &sel(&[id(1)]))
+        .unwrap()
+        .value
+        .unwrap();
+    let view = trim_cmd::in_view(&doc).to_vec();
+    let t = view.iter().position(|l| l.id == id(1)).unwrap();
+    let plan = trim::plan_trim(&view, t, [70.0, 20.0]).unwrap();
+    let l = trim_cmd::from_group(&doc, id(1)).unwrap().unwrap();
+    trim_cmd::trim(&mut doc, id(1), trim::trimmed_shapes(&l, &plan)).unwrap();
+    assert_eq!(doc.data().parts[0].loops.len(), 2);
+    let l = flute_lines(doc.data(), ALL);
+    let ends: Vec<f64> = l.iter().flat_map(|l| &l.ins).map(|(p, _)| p[0]).collect();
+    assert_eq!(ends, [60.0, 120.0]);
+}
+
 /// A wave length no file should have: the drawing leaves the path out, the toolpath says why.
 #[test]
 fn a_hopelessly_short_wave_is_left_out_and_refused() {

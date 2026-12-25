@@ -185,6 +185,7 @@ pub fn inlay_coaster() -> ProjectFile {
         plug,
         sources: vec![star],
         center_mm,
+        turn_deg: None,
     };
     let group = s.d.groups[0].id;
     linked::put(&mut s.d, Some(group), feature, None).expect("the blank holds it");

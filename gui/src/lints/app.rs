@@ -21,6 +21,7 @@ pub(super) const GUI_TEST_ONLY: &[&str] = &[
     "lints/usage.rs",
     "lints/writers.rs",
     "perf.rs",
+    "perf/groups.rs",
     "tips.rs",
     "usage_perf.rs",
     "walkthrough.rs",
@@ -774,6 +775,7 @@ fn the_toolpath_groups_are_built_field_by_field() {
                 "checks",
                 "checks_ver",
                 "clamp_hits",
+                "clamps_checked",
             ],
         ),
         (

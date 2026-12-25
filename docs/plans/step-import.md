@@ -39,7 +39,7 @@ The common case is steps 1 and 5. Everything the import decided is visible befor
 | Linked Parts and instances | `parts`, [document and geometry](../architecture/document.md#data) | A panel that occurs four times is one Part with four instances; its shapes carry their operations. |
 | Operations, their defaults and corner relief | `shapes::add_operation`, `opkind` | Suggested operations are ordinary operations. |
 | Rows of boxes on the stock | `nest::nest` | First placement; Modify → Nest by outline stays the user's next step. |
-| Placing an import as one undo step | `commands::generate::place_import` | Pattern for `place_panels`. |
+| Placing an import as one undo step | `commands::groups::import` | Pattern for `place_panels`. |
 | Hostile-input limits | [reliability R5.2](reliability.md#r52--property-and-hostile-input-coverage), `tests/hostile.rs` | The reader gets the same treatment as the other parsers. |
 
 ## Contracts

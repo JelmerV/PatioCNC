@@ -560,7 +560,6 @@ fn to_loop(px: Vec<[f64; 2]>, k: f64, hmm: f64, closed: bool) -> Option<LoopData
         el: None,
         pt: None,
         grp: None,
-        ug: None,
         lay: None,
         fj: None,
         pts: pts.iter().flat_map(|p| [p[0], p[1]]).collect(),

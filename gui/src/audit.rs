@@ -388,15 +388,12 @@ pub fn tx35_file() -> std::path::PathBuf {
 
 /// A setup backup waiting in the import window: a tool library with a tool, a machine with a rack and a post of its own.
 fn setup_backup_pending() -> crate::backup::Pending {
-    use patiocnc_core::backup::{Bundle, Manifest};
+    use patiocnc_core::backup::{self, Bundle, Manifest};
     let mut b = Bundle::new();
-    b.put(
-        patiocnc_core::backup::MANIFEST,
-        &Manifest::now("0.8.0").to_json(),
-    );
-    b.put(patiocnc_core::backup::SETTINGS, r#"{"update_check":true}"#);
-    b.put(patiocnc_core::backup::TOOL_LIBS, r#"{"app":"patio-cnc-toollibs","v":1,"cur":"l","libs":[{"id":"l","name":"My tools","tools":[{"id":"t","dia":3.0,"rpm":1000,"feed":100,"plunge":50,"so":50,"pd":1}]}]}"#);
-    b.put(patiocnc_core::backup::WORKSPACES, r#"{"projects":{}}"#);
+    b.put(backup::MANIFEST, &Manifest::now("0.8.0").to_json());
+    b.put(backup::SETTINGS, r#"{"update_check":true}"#);
+    b.put(backup::TOOL_LIBS, r#"{"app":"patio-cnc-toollibs","v":1,"cur":"l","libs":[{"id":"l","name":"My tools","tools":[{"id":"t","dia":3.0,"rpm":1000,"feed":100,"plunge":50,"so":50,"pd":1}]}]}"#);
+    b.put(backup::WORKSPACES, r#"{"projects":{}}"#);
     b.put(
         "machines/index.json",
         r#"{"v":2,"def":"shop","order":["shop"]}"#,
@@ -662,7 +659,12 @@ pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("import 3d model", |a| {
             // a pyramid, as an ASCII STL
-            let p = std::env::temp_dir().join("patiocnc_audit_pyramid.stl");
+            // a file of its own: tests run at once, and a file one is writing reads as empty
+            let p = std::env::temp_dir().join(format!(
+                "patiocnc_audit_pyramid_{}_{:?}.stl",
+                std::process::id(),
+                std::thread::current().id()
+            ));
             let tri = |a: [f32; 3], b: [f32; 3], c: [f32; 3]| {
                 format!("facet normal 0 0 1\nouter loop\nvertex {} {} {}\nvertex {} {} {}\nvertex {} {} {}\nendloop\nendfacet\n", a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2])
             };
@@ -684,6 +686,7 @@ pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
             );
             std::fs::write(&p, s).unwrap();
             a.import_model(p.to_str().unwrap());
+            let _ = std::fs::remove_file(&p);
         }),
         ("ready-made library", |a| {
             a.ui.win.tools = true;

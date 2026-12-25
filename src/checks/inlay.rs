@@ -363,4 +363,52 @@ mod tests {
         d.ops[0].p.tool = "other".into();
         assert_eq!(found(&d), []);
     }
+
+    /// `d` with everything in a group, in another group, turned and mirrored.
+    fn grouped(d: &ProjectData, turn: f64, mirror: bool) -> ProjectData {
+        let mut f = shapes::blank_project();
+        f.data = d.clone();
+        for place in [Some((turn, mirror)), None] {
+            let mut doc = crate::document::Document::new(f.clone(), String::new());
+            let d = doc.data();
+            let all = d.loops.iter().map(|l| l.id);
+            let all = all.chain(d.instances.iter().map(|i| i.id)).collect();
+            crate::commands::groups::group(&mut doc, &all).unwrap();
+            f.data = doc.data().clone();
+            if let Some((turn, mirror)) = place {
+                (f.data.instances[0].rot_deg, f.data.instances[0].mirror) = (turn, mirror);
+                // a group holds two objects or more: one that nothing cuts
+                let other = shapes::new_rect([0.0, 0.0], [2.0, 2.0], 0.0, None);
+                f.data.loops.push(other);
+            }
+        }
+        assert!(f.data.loops.is_empty() && f.data.parts.len() == 2);
+        f.data
+    }
+
+    /// In turned and mirrored groups the same is said as on the drawing: too close, cut for another pocket, or nothing.
+    #[test]
+    fn an_inlay_in_a_group_is_looked_at_like_one_on_the_drawing() {
+        let good = job();
+        let (mut near, mut shallow) = (good.clone(), good.clone());
+        let mill = near.ops[1].p.tool2.clone().unwrap();
+        near.tools.iter_mut().find(|t| t.id == mill).unwrap().dia = 12.0;
+        shallow.ops[0].p.depth = 2.0;
+        let mut own = shallow.clone();
+        let piece = crate::pieces::default_piece(&own.stock);
+        let (pocket, plug) = (own.ops[0].id, own.ops[1].id);
+        shapes::put_plug_on_piece(&mut own, pocket, plug, Some(piece));
+        for (d, want) in [
+            (good, vec![]),
+            (near, vec![(Kind::PlugReach, Some(1))]),
+            (shallow, vec![(Kind::PlugMismatch, Some(1))]),
+            (own, vec![(Kind::PlugMismatch, Some(1))]),
+        ] {
+            assert_eq!(found(&d), want);
+            for (turn, mirror) in [(0.0, false), (33.0, false), (90.0, true), (201.7, true)] {
+                let g = grouped(&d, turn, mirror);
+                assert_eq!(found(&g), want, "turned {turn}, mirrored {mirror}");
+            }
+        }
+    }
 }

@@ -23,20 +23,32 @@ pub fn tolerances(app: &App) -> (f64, Option<f64>) {
     (tol, simp)
 }
 
-/// The shapes Simplify may change (list positions).
-pub fn simplify_scope(app: &App) -> std::collections::BTreeSet<usize> {
-    let ctx = ToolContext::of(&app.doc);
-    clean::simplify_scope(app.doc.data(), &clean::scope(&ctx))
+/// Runs `f` on what the tool works on in `ctx`: the shapes of groups loose, with nothing selected those of the whole drawing.
+pub fn reach<R>(ctx: &ToolContext, f: impl FnOnce(&ToolContext) -> R) -> R {
+    match ctx.reach(clean::DESCRIPTOR.scope).0 {
+        Some(l) => f(&ctx.within(&l)),
+        None => f(ctx),
+    }
 }
 
 /// The lines under the Clean up form.
 pub fn extras(ui: &mut egui::Ui, app: &mut App) {
     let (tol, simp) = tolerances(app);
-    let ctx = ToolContext::of(&app.doc);
-    let owned: Vec<patiocnc_core::model::LoopData> = clean::scope(&ctx)
-        .into_iter()
-        .filter_map(|i| app.doc.data().loops.get(i).cloned())
-        .collect();
+    let (owned, stay) = reach(&ToolContext::of(&app.doc), |ctx| {
+        let scope = clean::scope(ctx);
+        let owned: Vec<patiocnc_core::model::LoopData> = scope
+            .iter()
+            .filter_map(|&i| ctx.data.loops.get(i).cloned())
+            .collect();
+        let stay = simp.map(|t| {
+            let mut copy = ctx.data.loops.clone();
+            let scope = clean::simplify_scope(ctx.data, &scope);
+            let total: usize = scope.iter().map(|&i| copy[i].pts.len() / 2).sum();
+            let gone = cleanup::simplify(&mut copy, &scope, t.max(1e-4));
+            (total - gone, total)
+        });
+        (owned, stay)
+    });
     let open = cleanup::open_count(&owned);
     let ends = cleanup::loose_ends(&owned, tol);
     let joinable = ends.iter().filter(|e| e.3).count();
@@ -63,14 +75,10 @@ pub fn extras(ui: &mut egui::Ui, app: &mut App) {
             ),
         );
     }
-    if let Some(t) = simp {
-        let mut copy: Vec<patiocnc_core::model::LoopData> = app.doc.data().loops.clone();
-        let scope = simplify_scope(app);
-        let total: usize = scope.iter().map(|&i| copy[i].pts.len() / 2).sum();
-        let gone = cleanup::simplify(&mut copy, &scope, t.max(1e-4));
+    if let Some((stay, total)) = stay {
         ui.weak(tr_f(
             "{stay} of {total} points would stay (green on the drawing; red ones go).",
-            &[("stay", &(total - gone)), ("total", &total)],
+            &[("stay", &stay), ("total", &total)],
         ));
     }
     crate::widgets::check(

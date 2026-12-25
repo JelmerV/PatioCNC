@@ -507,7 +507,7 @@ pub fn fmt_num(v: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// Dismissible message bar under the view tabs (import warnings, save errors...). Wraps at any width.
+/// Dismissible message over the top of the view (import warnings, save errors...). Wraps at any width.
 pub fn message_bar(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
     let Some(msg) = chrome.error.clone() else {
         return;
@@ -589,17 +589,26 @@ pub fn clamp_bar(ui: &mut Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
         .findings()
         .position(|f| f.kind.about_clamps() && f.mv.is_some());
     let mut show = false;
-    // the button at the right, the sign and the text in what is left; everything centred on the row's middle
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    // a hit of an older program stays in words, but its move is not one of the program on hand
+    let outdated = crate::checkui::unavailable(tp);
+    crate::notices::line(ui, |ui| {
         if ui
-            .add_enabled(first.is_some(), egui::Button::new(tr("Show in 3D")))
-            .on_disabled_hover_text(tr("No move of the toolpath hits this clamp"))
+            .add_enabled(
+                first.is_some() && outdated.is_none(),
+                egui::Button::new(tr("Show in 3D")),
+            )
+            .on_disabled_hover_text(
+                outdated.unwrap_or(tr("No move of the toolpath hits this clamp")),
+            )
             .on_hover_text(tr(
                 "Jump the 3D preview to the first move that hits the clamp",
             ))
             .clicked()
         {
             show = true;
+        }
+        if let Some(word) = crate::notices::outdated(tp) {
+            ui.weak(word);
         }
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.add_space(2.0);

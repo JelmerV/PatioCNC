@@ -22,10 +22,11 @@ pub(super) fn show(
         let shared = all()
             .filter(|l| l.uses_operation(id) && l.ops.len() > 1)
             .count();
-        let to_add = all().any(|l| sel.contains(&l.id) && !l.uses_operation(id));
-        let drill_reason =
-            patiocnc_core::why::drill_members(p.kind, all().filter(|l| sel.contains(&l.id)));
-        let to_remove = all().any(|l| sel.contains(&l.id) && l.uses_operation(id));
+        // a placed group stands for every shape in it
+        let picked = || all().filter(|l| ctx.picked.contains(&l.id));
+        let to_add = picked().any(|l| !l.uses_operation(id));
+        let drill_reason = patiocnc_core::why::drill_members(p.kind, picked());
+        let to_remove = picked().any(|l| l.uses_operation(id));
         if mine == 0 {
             ui.label(tr("This operation has no shapes yet"));
             ui.weak(format!(

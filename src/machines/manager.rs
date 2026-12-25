@@ -12,18 +12,8 @@ use super::store::{
 };
 use super::{apply_to_project, normalize, Machines};
 
-/// The safe Z of a machine that has none (mm). A machine in the list always has one (in the app the machine decides the projects' safe
-/// Z): a machine loaded without one gets this, never the safe Z of whatever project happens to be open.
+/// The safe Z a new machine starts with (mm). Never given to a machine that was saved without one: that is refused (`store::no_safe_z`).
 pub const DEFAULT_SAFE_Z: f64 = 5.0;
-
-/// The settings every machine of the list has: a safe Z ([`DEFAULT_SAFE_Z`]).
-pub(super) fn fill_list_defaults(ms: &mut Machines) {
-    for m in ms.list.iter_mut() {
-        if m.safe.is_none() {
-            m.safe = Some(DEFAULT_SAFE_Z);
-        }
-    }
-}
 
 /// Changes a machine's post (`"builtin:<name>"` or `"local"`) and keeps the property values the new post shares (of a kind it accepts,
 /// and not its default, which is not stored); the others are dropped, and their names returned. When the new post does not load (a broken
@@ -470,27 +460,37 @@ mod tests_4c {
     }
     const GRBL: &str = include_str!("../post/builtin/grbl/post.toml");
 
+    /// No height is made up for a machine: its folder is left alone and its file imports nothing.
     #[test]
-    fn a_machine_without_a_safe_z_gets_the_default_not_the_open_projects() {
+    fn a_machine_without_a_safe_z_is_refused() {
         let cfg = temp("safe");
         let dir = cfg.join("machines/old");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(MACHINE_JSON), r#"{"id":"old","name":"Old","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"post":"builtin:grbl"}"#).unwrap();
-        let l = Store::load(&cfg);
-        assert_eq!(l.machines.get("old").unwrap().safe, Some(DEFAULT_SAFE_Z));
-        // a list filled in, an import: the same
-        let mut ms = Machines::default();
-        ms.list[0].safe = None;
-        fill_list_defaults(&mut ms);
-        assert_eq!(ms.list[0].safe, Some(DEFAULT_SAFE_Z));
-        let zip = zip_files(&BTreeMap::from([(
-            MACHINE_JSON.to_string(),
-            r#"{"name":"X","rapid":1,"tsc":1,"x":1,"y":1,"z":1,"post":"builtin:grbl"}"#.to_string(),
-        )]))
-        .unwrap();
-        let id = Store::none().import(&mut ms, &zip, "x").unwrap().id;
-        assert_eq!(ms.get(&id).unwrap().safe, Some(DEFAULT_SAFE_Z));
+        for safe in ["", r#","safe":0"#, r#","safe":-4"#] {
+            let old = format!(
+                r#"{{"id":"old","name":"Old","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"post":"builtin:grbl"{safe}}}"#
+            );
+            std::fs::write(dir.join(MACHINE_JSON), &old).unwrap();
+            let mut l = Store::load(&cfg);
+            assert!(l.machines.get("old").is_none());
+            assert_eq!(l.notes.len(), 1, "{:?}", l.notes);
+            assert!(l.notes[0].contains("machines/old") && l.notes[0].contains("no safe Z"));
+            // what is saved then does not touch it
+            l.store.save(&mut l.machines).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(dir.join(MACHINE_JSON)).unwrap(),
+                old
+            );
+            let files = BTreeMap::from([(MACHINE_JSON.to_string(), old)]);
+            let zip = zip_files(&files).unwrap();
+            let mut ms = Machines::default();
+            let e = Store::none().import(&mut ms, &zip, "x").unwrap_err();
+            assert!(e.contains("no safe Z") && ms.list.len() == 1, "{e}");
+            let _ = std::fs::remove_dir_all(&cfg);
+            std::fs::create_dir_all(&dir).unwrap();
+        }
         // a project's own machine without one keeps that project's safe Z (the project it came with)
+        let mut ms = Machines::default();
         let mut d = crate::shapes::blank_project().data;
         d.job.safe = 9.0;
         d.machine = Some(Machine {

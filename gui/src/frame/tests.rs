@@ -208,7 +208,9 @@ fn part_done_cannot_be_seen_or_pressed_through_the_navigator() {
     let instance = rig.app.doc.data().instances[0].id;
     rig.app.enter_part_edit(instance);
     rig.settle();
-    let done = rig.label("Done").expect("Part editor has a Done button");
+    let done = rig
+        .label("Done")
+        .expect("the group editor has a Done button");
     // A 264-point navigator no longer reaches Done. The inspector still
     // covers it, so exercise both overlay placements and the original click.
     rig.click(rig.header().left.unwrap().center());
@@ -298,10 +300,9 @@ fn inspector_keeps_spaces_between_words_typed_in_different_frames() {
         let sel = match kind {
             "instance" => [d.instances[0].id].into_iter().collect(),
             "group" => {
-                for l in &mut d.loops {
-                    l.ug = Some(1);
-                }
-                d.loops.iter().map(|l| l.id).collect()
+                let all = d.loops.iter().map(|l| l.id).collect();
+                let id = patiocnc_core::parts::make_part(d, &all, "Group 1").unwrap();
+                [id].into_iter().collect()
             }
             _ => [d.loops[0].id].into_iter().collect(),
         };
@@ -314,7 +315,7 @@ fn inspector_keeps_spaces_between_words_typed_in_different_frames() {
             rig.settle();
         }
         let d = rig.app.doc.data();
-        let name = if kind == "instance" {
+        let name = if kind != "shape" {
             &d.instances[0].name
         } else {
             &d.loops[0].name
@@ -747,7 +748,7 @@ fn hiding_the_layer_picker_owner_releases_escape_and_tab() {
     let first = rig.app.doc.data().loops[0].id;
     rig.app.doc.set_selection([first].into_iter().collect());
     rig.settle();
-    let swatch = egui::pos2(40., rig.label("Layer 1").unwrap().y);
+    let swatch = egui::pos2(24., rig.label("Layer 1").unwrap().y);
     rig.click(swatch);
     assert!(crate::widgets::any_popup_open(&rig.ctx));
     rig.escape();

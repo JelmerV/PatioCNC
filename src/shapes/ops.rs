@@ -79,16 +79,36 @@ pub fn repair_refs(d: &mut ProjectData) {
         v.retain(|t| t.s.is_real() && live.get(&t.s).is_some_and(|l| l.uses_operation(o.id)));
     }
     crate::parts::repair_refs(d, &ids);
+    repair_shape_groups(d);
+    // of arrays with one id the first stays: what is on it is repeated once
+    let mut seen = std::collections::HashSet::new();
+    d.arrays.retain(|a| seen.insert(a.id));
     crate::arrays::prune(d);
     repair_layer_refs(d);
     crate::model::generated::repair(d);
+    crate::cut_order::tidy(d);
 }
 
-/// Layer references point at layers that exist: a shape (top-level or in a Part) on a layer that is gone is on the first layer, an
+/// A shape's import or text group is one that exists, and each has an id of its own: the first keeps it, as it is the one that
+/// counted. An edit is refused while a reference dangles, so a file with one could be opened but not changed.
+fn repair_shape_groups(d: &mut ProjectData) {
+    let parts = (d.parts.iter_mut()).map(|p| (&mut p.loops, &mut p.groups));
+    for (loops, groups) in std::iter::once((&mut d.loops, &mut d.groups)).chain(parts) {
+        let mut seen = std::collections::HashSet::new();
+        groups.retain(|g| seen.insert(g.id));
+        for l in loops.iter_mut() {
+            l.grp.take_if(|g| !seen.contains(g));
+        }
+    }
+}
+
+/// Layer references point at layers that exist, of which each has an id of its own (the first keeps it): a shape (top-level or in a Part) on a layer that is gone is on the first layer, an
 /// operation stops cutting a layer that is gone, and the active layer falls back to the first one. A shape on a missing layer already
 /// counted as on the first layer; without this a later layer that got the same id (`add_layer` takes the highest id + 1) would take
 /// those shapes and be cut by those operations.
 fn repair_layer_refs(d: &mut ProjectData) {
+    let mut seen = std::collections::HashSet::new();
+    d.layers.retain(|l| seen.insert(l.id));
     let live: Vec<LayerId> = std::iter::once(LayerId::FIRST)
         .chain(d.layers.iter().map(|l| l.id))
         .collect();
@@ -191,6 +211,18 @@ pub fn tabs_drop(ops: &mut [Operation], gone: &[ObjectId]) {
         if let Some(v) = o.p.tab_pts.as_mut() {
             v.retain(|t| !gone.contains(&t.s));
         }
+    }
+}
+
+/// Of the manual tabs a new operation for `sel` takes over from the last one, `p` keeps those on the shapes it cuts (`members`: it
+/// cuts the selection). When there are none, here or in a group, it starts with even tabs: an empty list would cut its parts loose.
+pub(crate) fn keep_new_tabs(d: &ProjectData, sel: &Selection, members: bool, p: &mut OpParams) {
+    let Some(v) = p.tab_pts.as_mut() else { return };
+    v.retain(|t| members && sel.contains(&t.s) && d.loops.iter().any(|l| l.id == t.s));
+    // no operation has this id yet
+    let new = OperationId::allocated(i64::MAX);
+    if v.is_empty() && !(members && !crate::parts::tabs_for_new(d, sel, new).is_empty()) {
+        p.tab_pts = None;
     }
 }
 
@@ -379,7 +411,9 @@ pub fn add_operation(
         add_inlay(d, sel);
         return None;
     }
-    let p = new_op_params(d, kind);
+    let mut p = new_op_params(d, kind);
+    let members = kind != OpKind::Relief && kind != OpKind::Photo;
+    keep_new_tabs(d, sel, members, &mut p);
     let id = d.new_operation_id();
     d.ops.push(Operation {
         name: String::new(),
@@ -387,7 +421,10 @@ pub fn add_operation(
         p,
     });
     let from = link_new_operation(d, sel, id, kind);
-    if kind != OpKind::Relief && kind != OpKind::Photo {
+    if members {
+        for (part, tabs) in crate::parts::tabs_for_new(d, sel, id) {
+            d.parts[part].tabs.extend(tabs);
+        }
         for i in crate::ids::positions(d, sel) {
             d.loops[i].add_operation(id);
         }
@@ -627,16 +664,18 @@ pub fn add_inlay(d: &mut ProjectData, sel: &Selection) {
     for &i in &picked {
         d.loops[i].add_operation(first);
     }
-    // a shape of a Part (with one instance that is cut: `why::add_operation` refuses more) gets the pocket in the Part
+    // a shape of a Part (with one instance that is cut: `why::add_operation` refuses more) gets the pocket in the Part; a placed
+    // group has it on every shape in it
+    let features = crate::parts::feature_ids(d, sel);
     for l in d
         .parts
         .iter_mut()
         .flat_map(|p| p.loops.iter_mut())
-        .filter(|l| sel.contains(&l.id))
+        .filter(|l| features.contains(&l.id))
     {
         l.add_operation(first);
     }
-    let pocket = pocket_shapes(d, first);
+    let pocket = super::plug::pocket_shapes(d, first);
     if let Some(b) = bbox_many(pocket.iter()) {
         let (cx, w) = ((b[0] + b[2]) / 2.0, b[2] - b[0]);
         let copies: Vec<LoopData> = pocket
@@ -650,77 +689,6 @@ pub fn add_inlay(d: &mut ProjectData, sel: &Selection) {
             })
             .collect();
         with_fresh_ids(d, |d| d.loops.extend(copies));
-    }
-}
-
-/// The shapes of operation `op` as they are cut (`expand::for_cutting`), in drawing order: the top-level ones and those of the Part
-/// instances that are cut, but not the copies of live arrays (an inlay has one placement).
-fn pocket_shapes(d: &ProjectData, op: OperationId) -> Vec<LoopData> {
-    let e = crate::expand::for_cutting(d);
-    e.as_ref()
-        .loops
-        .iter()
-        .zip(&e.provenance)
-        .filter(|(l, r)| r.cell.is_none() && l.uses_operation(op))
-        .map(|(l, _)| l.clone())
-        .collect()
-}
-
-/// Moves an inlay's plug between "beside the pocket on the main stock" (`piece` = None) and "on a separate piece of stock".
-/// The plug's shapes are made again from the pocket's closed shapes, mirrored: beside the selection (10 mm to the right) on the
-/// main stock, or at the pocket's own place on the piece. The plug operation gets or loses its piece.
-/// Shapes are removed and added, so indices of later shapes change; the caller fixes the selection.
-pub fn put_plug_on_piece(
-    d: &mut ProjectData,
-    pocket_id: OperationId,
-    plug_id: OperationId,
-    piece: Option<crate::model::PlugPiece>,
-) {
-    if super::linked::move_plug(d, pocket_id, plug_id, &piece) {
-        return;
-    }
-    // by place in the list: shapes made in code can still share id 0, and an unrelated shape must not go with them
-    let gone_pos: Vec<usize> = d
-        .loops
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| l.uses_operation(plug_id) && l.ops.len() == 1)
-        .map(|(i, _)| i)
-        .collect();
-    let gone: Vec<u64> = gone_pos.iter().map(|&i| d.loops[i].id.get()).collect();
-    for l in &mut d.loops {
-        l.remove_operation(plug_id);
-    }
-    for &i in gone_pos.iter().rev() {
-        d.loops.remove(i);
-    }
-    for o in &mut d.ops {
-        if let Some(v) = o.p.tab_pts.as_mut() {
-            v.retain(|t| !gone.contains(&t.s.get()));
-        }
-    }
-    // the pocket as it is cut: its top-level shapes, or those of the one Part instance that is cut
-    let pocket = pocket_shapes(d, pocket_id);
-    if let Some(b) = bbox_many(pocket.iter()) {
-        let (cx, w) = ((b[0] + b[2]) / 2.0, b[2] - b[0]);
-        let (dx, dy) = match &piece {
-            Some(pc) => (pc.x, pc.y),
-            None => (w + 10.0, 0.0),
-        };
-        let copies: Vec<LoopData> = pocket
-            .into_iter()
-            .filter(|l| l.closed())
-            .map(|mut l| {
-                mirror_x(&mut l, cx);
-                translate(&mut l, dx, dy);
-                l.set_operation(Some(plug_id));
-                l
-            })
-            .collect();
-        with_fresh_ids(d, |d| d.loops.extend(copies));
-    }
-    if let Some(o) = d.ops.iter_mut().find(|o| o.id == plug_id) {
-        o.p.piece = piece;
     }
 }
 
@@ -745,43 +713,10 @@ pub fn assign_to_op(loops: &mut [LoopData], sel: &Selection, op: Option<Operatio
     n
 }
 
-/// Hands out group numbers for copies of grouped shapes: all copies made from one group in one go share a new group,
-/// so a copy of a group is a group of its own and never joins the original.
-pub struct GroupCopies {
-    next: i64,
-    map: std::collections::HashMap<i64, i64>,
-}
-
-impl GroupCopies {
-    pub fn new(loops: &[LoopData]) -> Self {
-        GroupCopies {
-            next: loops.iter().filter_map(|l| l.ug).max().unwrap_or(0) + 1,
-            map: Default::default(),
-        }
-    }
-    /// A group number nobody uses yet.
-    pub fn fresh(&mut self) -> i64 {
-        let n = self.next;
-        self.next += 1;
-        n
-    }
-    /// Call before each batch of copies (each step of an array).
-    pub fn next_batch(&mut self) {
-        self.map.clear();
-    }
-    pub fn apply(&mut self, l: &mut LoopData) {
-        // a copy gets a fresh id of its own and is not an original of its original's live array
-        l.id = ObjectId::NONE;
-        l.arr = None;
-        if let Some(g) = l.ug {
-            let next = &mut self.next;
-            l.ug = Some(*self.map.entry(g).or_insert_with(|| {
-                let n = *next;
-                *next += 1;
-                n
-            }));
-        }
-    }
+/// Makes `l` a copy: it gets a fresh id of its own, and is not an original of its original's live array.
+pub fn as_copy(l: &mut LoopData) {
+    l.id = ObjectId::NONE;
+    l.arr = None;
 }
 
 /// A copy of a placed text's group, for the copy of its letters: same words and settings, a new number, not locked.
@@ -1005,34 +940,6 @@ mod group_copy_tests {
             "an imported drawing is not a text"
         );
         assert!(copy_text_group(&mut f.data, 99).is_none());
-    }
-
-    #[test]
-    fn copies_of_a_group_make_a_new_group_each_time() {
-        let mut a = new_rect([0.0, 0.0], [5.0, 5.0], 0.0, None);
-        a.ug = Some(3);
-        let mut b = new_rect([10.0, 0.0], [5.0, 5.0], 0.0, None);
-        b.ug = Some(3);
-        let loose = new_rect([20.0, 0.0], [5.0, 5.0], 0.0, None);
-        let all = vec![a.clone(), b.clone(), loose.clone()];
-        let mut gc = GroupCopies::new(&all);
-        let (mut a1, mut b1, mut l1) = (a.clone(), b.clone(), loose.clone());
-        gc.apply(&mut a1);
-        gc.apply(&mut b1);
-        gc.apply(&mut l1);
-        assert_eq!(a1.ug, b1.ug);
-        assert!(
-            a1.ug.is_some() && a1.ug != Some(3),
-            "the copy is a group of its own"
-        );
-        assert!(l1.ug.is_none());
-        gc.next_batch();
-        let mut a2 = a.clone();
-        gc.apply(&mut a2);
-        assert!(
-            a2.ug != a1.ug && a2.ug != Some(3),
-            "the next copy is another group"
-        );
     }
 }
 

@@ -40,7 +40,6 @@ mod frame;
 #[cfg(test)]
 mod fuzz;
 mod gallery;
-mod groupask;
 #[cfg(test)]
 mod headless;
 mod histui;
@@ -57,6 +56,7 @@ mod memo;
 mod model3d;
 mod msg;
 mod multiopui;
+mod notices;
 mod objlist;
 mod osnap;
 mod panels;
@@ -201,11 +201,11 @@ fn main() -> eframe::Result<()> {
             // settings or tool libraries that could not be read were set aside on the way here: say where they went
             let notes = prefs::take_notes();
             if !notes.is_empty() {
-                app.say(app::Level::Warning, notes.join(" "));
+                app.say_too(app::Level::Warning, &notes.join(" "));
             }
             if let Some(r) = &imported {
                 let (level, msg) = toolmgr::legacy_import_message(r);
-                app.say(level, msg);
+                app.say_too(level, &msg);
             }
             if let Some(q) = &scenes.obj_query {
                 objlist::set_query(&app.ctx, q.clone());
@@ -213,12 +213,12 @@ fn main() -> eframe::Result<()> {
             if scenes.win.is_none() {
                 app.ui.win_restore = saved_restore.map(app::session::WinRestore::new);
             }
-            // first run: no settings file yet (or an assistant that was never finished); PATIOCNC_SKIP_SETUP keeps tests and screenshots clean
+            // first run: an assistant that was never finished or skipped; PATIOCNC_SKIP_SETUP keeps tests and screenshots clean
             // usage recording: the real window of a release build only, never a screenshot or scene run (`PATIOCNC_WIN`)
             if real {
                 usage::start(toolmgr::config_dir(), !app.ui.prefs.usage_off);
             }
-            let first_run = !prefs::exists() || prefs::load().setup_done == Some(false);
+            let first_run = prefs::load().setup_done != Some(true);
             if scenes.show_setup.is_none() && first_run && !scenes.skip_setup {
                 app.ui.setup.start(true);
             }
@@ -231,9 +231,9 @@ fn main() -> eframe::Result<()> {
             theme::apply_style(&cc.egui_ctx, &app.ui.theme);
             app.ui.recovery = recovery::State::start(toolmgr::config_dir(), &app.ctx);
             if let Some(path) = recovered {
-                app.say(
+                app.say_too(
                     app::Level::Warning,
-                    patiocnc_core::i18n::tr_f(
+                    &patiocnc_core::i18n::tr_f(
                         "An interrupted setup restore was rolled back. Recovery files: {folder}",
                         &[("folder", &path.display())],
                     ),
@@ -428,15 +428,12 @@ impl App {
                 self.ui.dismiss_panel(ctx);
             }
             self.action_keyboard(ctx);
-            if !self.ui.commands.open
-                && self.ui.delete_ask.is_none()
-                && self.ui.group_ask.is_none()
-                && self.ui.layer_ask.is_none()
+            if !self.ui.commands.open && self.ui.delete_ask.is_none() && self.ui.layer_ask.is_none()
             {
                 canvas::handle_keys(ctx, self);
             }
         }
-        // the Part editor belongs to Design: a step switch made by a key, a menu or a button closes it
+        // the group editor belongs to Design: a step switch made by a key, a menu or a button closes it
         self.part_edit_guard();
 
         let width = root.available_width();
@@ -485,44 +482,6 @@ impl App {
             });
         areas.toolbar = Some(r.response.rect);
         let preview = self.ui.only_3d();
-        if self.ui.crash_report.is_some() {
-            egui::Panel::top("crashbar")
-                .frame(
-                    bar_frame(ctx, self.ui.theme.header())
-                        .inner_margin(egui::Margin::symmetric(9, 5)),
-                )
-                .show(root, |ui| {
-                    crash::bar(ui, &mut self.ui.crash_report, self.ui.theme.dark)
-                });
-        }
-        if self.ui.error.is_some() {
-            egui::Panel::top("msgbar")
-                .frame(
-                    bar_frame(ctx, self.ui.theme.header())
-                        .inner_margin(egui::Margin::symmetric(9, 5)),
-                )
-                .show(root, |ui| {
-                    panels::message_bar(ui, &mut self.ui);
-                    self.import_buttons(ui);
-                });
-        }
-        // a clamp the toolpath runs into is the most serious warning: it has a bar of its own for as long as it is so
-        if !self.tp.state.clamp_hits.is_empty() && self.tp.state.output.is_some() {
-            egui::Panel::top("clampbar")
-                .frame(
-                    bar_frame(ctx, self.ui.theme.header())
-                        .inner_margin(egui::Margin::symmetric(9, 5)),
-                )
-                .show(root, |ui| panels::clamp_bar(ui, &self.tp, &mut self.ui));
-        }
-        if !checkui::bar_findings(self).is_empty() && !self.ui.v3.hide_checks {
-            egui::Panel::top("checksbar")
-                .frame(
-                    bar_frame(ctx, self.ui.theme.header())
-                        .inner_margin(egui::Margin::symmetric(9, 5)),
-                )
-                .show(root, |ui| checkui::bar(ui, &self.tp, &mut self.ui));
-        }
         // dialogs may go anywhere in what the panels and bars leave, over the 3D half of the split view as well
         if !preview {
             let (row, rail) = self.drawing_docks(root);
@@ -531,6 +490,8 @@ impl App {
         } else {
             self.clear_simplify();
         }
+        let views = root.available_rect_before_wrap();
+        self.show_notices(ctx, views);
         let split = self.ui.split_3d();
         self.canvas.split_rect = None;
         if split && self.ui.prefs.split_vertical {
@@ -634,11 +595,8 @@ impl App {
             match act {
                 delask::DelAction::Detached => self.after_doc_edit(),
                 delask::DelAction::Delete => self.delete_selection(),
+                delask::DelAction::Blocked(why) => self.blocked(why),
             }
-        }
-        if let Some(grouped) = groupask::window(ctx, &mut self.doc, &mut self.ui.group_ask) {
-            self.doc.set_selection(grouped);
-            self.after_doc_edit();
         }
         self.layer_edit_window(ctx);
         compareui::window(ctx, self);
@@ -699,6 +657,7 @@ impl App {
         }
         self.report_dropped_steps();
         self.report_refusal();
+        self.check_blocked();
         self.poll_checks();
         self.poll_generation();
         self.poll_export();

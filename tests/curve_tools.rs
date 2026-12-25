@@ -267,7 +267,6 @@ fn transforms_keep_curves() {
 
     // a grid array's copies and its flattening, a Part made and broken again
     let (mut d, ids) = doc_with(vec![slot()]);
-    let pos = vec![0];
     let g = patiocnc_core::model::GridArray {
         cols: 3,
         rows: 2,
@@ -275,7 +274,7 @@ fn transforms_keep_curves() {
         sy: 5.0,
         ..Default::default()
     };
-    commands::arrays::create(&mut d, &pos, g).expect("an array");
+    commands::arrays::create_for(&mut d, &sel(&ids), g, false).expect("an array");
     let arr = d.data().arrays[0].id;
     let copies = commands::arrays::flatten(&mut d, arr)
         .expect("flattens")

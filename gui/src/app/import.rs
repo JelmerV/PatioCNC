@@ -7,6 +7,7 @@ use crate::imagechoice::{Pick, Picture};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::imports::passes::{self, Finding, Preview};
 use patiocnc_core::imports::{self, Artifact, Kind};
+use patiocnc_core::selection::Selection;
 use std::path::Path;
 /// The picker's first filter: the kind's name (a plural noun, translated) and every extension the catalogue holds for it.
 fn filter_label(kind: Kind) -> String {
@@ -231,28 +232,62 @@ impl App {
         let options = crate::prefs::import_options(&self.ui.prefs);
         let path = path.to_string();
         let project = self.ui.file_work.project();
-        let part = self.canvas.part_edit.as_ref().map(|p| p.instance);
+        let asked = (self.canvas.part_edit.as_ref()).map_or(vec![], |p| p.opened());
         self.file_work(Path::new(&path.clone()), Access::Read, move || {
             let drawing =
                 imports::load_with(&path, Kind::Drawing, &options).and_then(imports::drawing);
             Box::new(move |a: &mut App| {
                 if a.ui.file_work.project() != project {
-                    a.say(
-                        crate::app::Level::Warning,
-                        tr_f(
-                            "{path} was not imported: another project is open now.",
-                            &[("path", &path)],
-                        ),
-                    );
+                    a.say_not_imported(&path);
                     return;
                 }
-                // asked for in the project (or in another Part), it does not go into the Part opened since
-                if a.canvas.part_edit.as_ref().map(|p| p.instance) != part {
-                    a.finish_part_edit();
-                }
-                a.place_import_file(&path, drawing)
+                a.place_where_asked(asked, path, drawing)
             })
         });
+    }
+
+    pub(super) fn say_not_imported(&mut self, path: &str) {
+        self.say(
+            crate::app::Level::Warning,
+            tr_f(
+                "{path} was not imported: another project is open now.",
+                &[("path", &path)],
+            ),
+        );
+    }
+
+    /// Places a drawing asked for with the groups `asked` open: in the innermost of them, or in the project when they are not open any
+    /// more. A group opened since closes first, and gets the drawing only when it refuses to.
+    fn place_where_asked(
+        &mut self,
+        asked: Vec<(patiocnc_core::ids::ObjectId, u64)>,
+        path: String,
+        drawing: Result<patiocnc_core::svg::Imported, String>,
+    ) {
+        let now = (self.canvas.part_edit.as_ref()).map_or(vec![], |p| p.opened());
+        let depth = if now.starts_with(&asked) {
+            asked.len()
+        } else {
+            0
+        };
+        if self.close_groups_to(depth) {
+            self.place_import_file(&path, drawing);
+        } else if self.tabs_awaited() {
+            let file = path.clone();
+            let then = move |x: &mut App| x.place_where_asked(asked, path, drawing);
+            self.import_when_closed(depth, file, Box::new(then));
+        } else {
+            let refused = self.ui.error.take();
+            self.place_import_file(&path, drawing);
+            // why the group stays open is still true: after what the import says, for Done to find it (`finish_part_edit`)
+            if let Some(refused) = refused {
+                let offers = self.ui.import_offers.take();
+                let note = self.ui.error.take().map(|n| n + " ");
+                let both = note.unwrap_or_default() + refused.as_str();
+                self.say(crate::app::Level::Error, both);
+                self.ui.import_offers = offers;
+            }
+        }
     }
 
     fn place_import_file(
@@ -280,7 +315,7 @@ impl App {
         self.place_import(imp, gname);
     }
 
-    /// Put imported shapes on the stock as one drawing: centred when it fits, otherwise its lower-left corner
+    /// Put imported shapes on the stock as one group (a drawing of one shape stays that shape): centred when it fits, otherwise its lower-left corner
     /// at the stock origin. The shapes are in no operation and become the selection.
     pub fn place_import(&mut self, imp: patiocnc_core::svg::Imported, gname: String) {
         if imp.loops.is_empty() {
@@ -300,16 +335,8 @@ impl App {
             (-b[0], -b[1])
         };
         let mut note = imp.warnings.clone();
-        let mut sentences: Vec<(super::NoteUntil, String)> = Vec::new();
-        let gid = self
-            .doc
-            .data()
-            .groups
-            .iter()
-            .map(|g| g.id)
-            .max()
-            .unwrap_or(0)
-            + 1;
+        type Until = fn(Selection) -> super::NoteUntil;
+        let mut sentences: Vec<(Until, String)> = Vec::new();
         let mut offers = Vec::new();
         let mut informational = Vec::new();
         for report in passes::inspect(passes::PASSES, &imp) {
@@ -318,7 +345,7 @@ impl App {
                 Finding::OpenContours(open) => {
                     note.push(patiocnc_core::i18n::tr_n(open as u64, "{n} open contour (loose ends are marked): Modify > Clean up drawing can join it.", "{n} open contours (loose ends are marked): Modify > Clean up drawing can join them."));
                     sentences.push((
-                        super::NoteUntil::Closed(gid),
+                        super::NoteUntil::Closed,
                         note.last().cloned().unwrap_or_default(),
                     ));
                     self.canvas.overlays.open_ends = true;
@@ -345,14 +372,27 @@ impl App {
         if bw > st.w || bh > st.h {
             note.push(tr_f("The drawing ({w} × {h} mm) is larger than the stock; resize it with Width/Height in the Selection panel.", &[("w", &format!("{:.1}", bw)), ("h", &format!("{:.1}", bh))]));
             sentences.push((
-                super::NoteUntil::Fits(gid),
+                super::NoteUntil::Fits,
                 note.last().cloned().unwrap_or_default(),
             ));
         }
-        let r =
-            patiocnc_core::commands::generate::place_import(&mut self.doc, imp, gid, gname, ox, oy);
-        if self.command(r).is_none() {
+        let done = patiocnc_core::commands::groups::import(&mut self.doc, imp, &gname, [ox, oy]);
+        let Some(done) = self.group_answer(done) else {
             return;
+        };
+        note.extend(done.notices);
+        let d = self.doc.data();
+        let mut placed = d
+            .instances
+            .iter()
+            .filter(|i| done.selection.contains(&i.id));
+        let mut shapes: Selection = (placed.next())
+            .and_then(|i| d.parts.iter().find(|p| p.id == i.part))
+            .into_iter()
+            .flat_map(|p| p.loops.iter().map(|l| l.id))
+            .collect();
+        if shapes.is_empty() {
+            shapes = done.selection;
         }
         self.canvas.mode = Mode::Select;
         if note.is_empty() {
@@ -367,7 +407,9 @@ impl App {
             };
             self.say(level, note.join(" "));
         }
-        self.ui.notes = sentences;
+        self.ui.notes = (sentences.into_iter())
+            .map(|(until, text)| (until(shapes.clone()), text))
+            .collect();
         self.ui.import_offers = (!offers.is_empty())
             .then(|| (self.doc.edit_ver(), self.doc.selection().clone(), offers));
     }

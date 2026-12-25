@@ -324,8 +324,9 @@ fn picking() {
         new_rect([40.0, 40.0], [60.0, 60.0], 0.0, None),
     ];
     assert_eq!(pick(&ls, [0.2, 50.0], 1.0), Some(0)); // on the outer edge
-    assert_eq!(pick(&ls, [50.0, 50.0], 1.0), Some(1)); // inside both -> smallest
-    assert_eq!(pick(&ls, [20.0, 20.0], 1.0), Some(0));
+    assert_eq!(pick(&ls, [40.5, 50.0], 1.0), Some(1)); // on the inner edge
+    assert_eq!(pick(&ls, [50.0, 50.0], 1.0), None); // inside both
+    assert_eq!(pick(&ls, [20.0, 20.0], 1.0), None);
     assert_eq!(pick(&ls, [200.0, 200.0], 1.0), None);
 }
 
@@ -396,4 +397,46 @@ fn a_new_operation_of_another_kind_does_not_take_a_through_cut_depth() {
     // a through-cut deeper than the stock counts too
     d.ops[0].p.depth = 18.5;
     assert!(new_op_params(&d, OpKind::Pocket).depth < d.stock.t);
+}
+
+/// A file whose shapes name an import group that is not there, or whose groups, layers or arrays share an id, opened, and then every
+/// edit was refused.
+#[test]
+fn a_file_with_dangling_or_shared_ids_can_be_edited() {
+    let mut d = blank_project().data;
+    let mut shape = |grp, arr| {
+        let mut l = new_rect([0.0, 0.0], [5.0, 5.0], 0.0, None);
+        (l.grp, l.arr) = (grp, arr);
+        d.loops.push(l);
+    };
+    shape(Some(9), None);
+    shape(Some(1), Some(4));
+    let group = |name: &str| ShapeGroup {
+        id: 1,
+        name: name.into(),
+        locked: false,
+        text: None,
+        linked: None,
+        generated: None,
+    };
+    d.groups = vec![group("first"), group("second")];
+    let layer = d.add_layer("Cut");
+    d.layers.push(d.layers.last().unwrap().clone());
+    let array = crate::model::GridArray {
+        id: 4,
+        ..Default::default()
+    };
+    d.arrays = vec![array.clone(), array];
+    crate::persistence::validate_and_normalize(&mut d);
+    assert_eq!((d.loops[0].grp, d.loops[1].grp), (None, Some(1)));
+    assert_eq!((d.groups.len(), d.groups[0].name.as_str()), (1, "first"));
+    assert_eq!(d.layers.iter().filter(|l| l.id == layer).count(), 1);
+    assert_eq!(d.arrays.len(), 1);
+    let mut file = blank_project();
+    file.data = d;
+    let mut doc = crate::document::Document::new(file, String::new());
+    let mut w = doc.data().clone();
+    w.stock.w += 10.0;
+    let changes = crate::document::derive_changes(doc.data(), &w);
+    assert!(doc.apply(None, changes).unwrap().any());
 }

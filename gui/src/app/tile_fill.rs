@@ -1,8 +1,10 @@
 //! Connects the Tile Fill controls to selection, preview, and document edits.
 
 use eframe::egui;
+use patiocnc_core::i18n::n_;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::shapes::linked::{self, Feature};
+use patiocnc_core::tools::ToolContext;
 
 use super::App;
 use crate::tile_fill;
@@ -12,31 +14,31 @@ const TOOL: &str = "tile_fill";
 impl App {
     pub fn open_tile_fill(&mut self) {
         let boundary = selected_outlines(self)
+            .ok()
+            .flatten()
             .filter(|ids| ids.len() == 1)
             .map_or(ObjectId::NONE, |ids| ids[0]);
         self.tools.tile_fill.open(boundary);
     }
 
-    pub fn linked_outline_source(&self) -> Option<ObjectId> {
-        let source = if let Some(id) = self.canvas.node_edit {
-            id
-        } else {
-            let ids = selected_outlines(self)?;
-            let [source] = ids.as_slice() else {
-                return None;
+    /// The outline a Linked Offset or Fillet is made from: the selected one, also when it is the one shape of a selected group. The
+    /// error is why there is none, to be translated.
+    pub fn linked_outline_source(&self) -> Result<ObjectId, &'static str> {
+        const ONE: &str = n_("Select one closed outline.");
+        let Some(source) = self.canvas.node_edit else {
+            return match selected_outlines(self)?.as_deref() {
+                Some([one]) => Ok(*one),
+                _ => Err(ONE),
             };
-            *source
         };
-        self.doc
-            .data()
-            .loops
-            .iter()
-            .any(|l| l.id == source && l.closed() && l.pt.is_none())
+        let mut all = self.doc.data().loops.iter();
+        all.any(|l| l.id == source && l.closed() && l.pt.is_none())
             .then_some(source)
+            .ok_or(ONE)
     }
 
     pub fn open_linked_outline(&mut self, fillet: bool) {
-        let Some(source) = self.linked_outline_source() else {
+        let Ok(source) = self.linked_outline_source() else {
             return;
         };
         let feature = if fillet {
@@ -99,7 +101,7 @@ impl App {
             app.canvas.ghost.clear_if(TOOL);
             return;
         }
-        let selected = selected_outlines(app);
+        let selected = selected_outlines(app).ok().flatten();
         let selected_bounds = patiocnc_core::shapes::bbox_many(
             app.doc
                 .data()
@@ -193,17 +195,20 @@ impl App {
     }
 }
 
-fn selected_outlines(app: &App) -> Option<Vec<ObjectId>> {
-    let selection = app.doc.selection();
-    let outlines: Vec<_> = app
-        .doc
-        .data()
-        .loops
-        .iter()
+/// The selected shapes, those of groups included, when all of them are closed outlines. An error is why a selected group cannot be
+/// changed.
+fn selected_outlines(app: &App) -> Result<Option<Vec<ObjectId>>, &'static str> {
+    let ctx = ToolContext::of(&app.doc);
+    let lifted = ctx.lifted().transpose()?;
+    let (data, selection) = match &lifted {
+        Some(l) => (&l.data, &l.selection),
+        None => (ctx.data, ctx.selection),
+    };
+    let outlines: Vec<_> = (data.loops.iter())
         .filter(|l| selection.contains(&l.id) && l.closed() && l.pt.is_none())
         .map(|l| l.id)
         .collect();
-    (outlines.len() == selection.len()).then_some(outlines)
+    Ok((outlines.len() == selection.len()).then_some(outlines))
 }
 
 #[cfg(test)]

@@ -10,6 +10,7 @@
 //! stale or cancelled plan changes nothing.
 use std::sync::atomic::AtomicBool;
 
+use super::fit_joints::SetAt;
 use super::Outcome;
 use crate::document::edit::{Change, EditError};
 use crate::document::{Changed, Document};
@@ -17,6 +18,8 @@ use crate::generators::{
     follow_edit, CoordError, DynGenerator, Limits, Regenerated, Request, REGISTRY,
 };
 use crate::model::ProjectData;
+use crate::parts::lift;
+use crate::tools::ToolContext;
 
 /// What an edit followed by regeneration returns: the edit's own value and what was regenerated, or why nothing changed.
 pub type Followed<R> = Outcome<Result<(R, Regenerated), CoordError>>;
@@ -63,13 +66,16 @@ pub(crate) fn run_following<R>(
             revision: doc.edit_ver(),
         });
     }
-    super::settle(doc.data(), &mut w);
+    let kept = super::settle(doc.data(), &mut w);
     let changes = crate::document::derive_changes(doc.data(), &w);
     let changed = if continuous {
         doc.apply_continuous(label, changes)?
     } else {
         doc.apply(label, changes)?
     };
+    if !kept {
+        doc.note_followed(super::with_order(None, false), continuous);
+    }
     doc.keep_working_copy(w);
     Ok(Outcome {
         value: Ok((r, report)),
@@ -123,19 +129,26 @@ pub fn selected_box(
     Some((g.id, v))
 }
 
-/// Edit box: the box of group `key` made again with the Box form's `values`, which it keeps from then on; one undo step.
+/// [`selected_box`] with the box also in a group.
+pub fn selected_box_at(ctx: &ToolContext) -> Option<(SetAt, crate::settings::Values)> {
+    super::fit_joints::set_at(ctx, selected_box)
+}
+
+/// Edit box: the box `at` made again with the Box form's `values`, which it keeps from then on; one undo step.
 /// Its plates stay where they are (each one found where it stands now); a plate changed by hand leaves the box. Returns the
 /// note: what could not be made again, or why nothing changed.
 pub fn edit_box(
     doc: &mut Document,
-    key: i64,
+    at: impl Into<SetAt>,
     values: &crate::settings::Values,
 ) -> Result<Outcome<Option<String>>, EditError> {
+    let SetAt { scope, key } = at.into();
     let request = Request {
-        key: crate::generators::InstanceKey::drawing(
-            crate::generators::boxes::BOXES.descriptor().id,
+        key: crate::generators::InstanceKey {
+            generator: crate::generators::boxes::BOXES.descriptor().id,
+            scope,
             key,
-        ),
+        },
         params: Some(values.clone()),
     };
     let o = regenerate(doc, Some(crate::i18n::tr("Edit box")), &[request])?;
@@ -173,6 +186,18 @@ pub fn build_relief(
     p: &crate::reliefshapes::Params,
 ) -> Result<Outcome<Result<(), String>>, EditError> {
     let d = doc.data();
+    let lifted = lift::needs(d, sel).then(|| lift::lift(d, sel));
+    let (d, sel) = match &lifted {
+        Some(Err(why)) => {
+            return Ok(Outcome {
+                value: Err(crate::i18n::tr(why).to_string()),
+                changed: Changed::default(),
+                revision: doc.edit_ver(),
+            })
+        }
+        Some(Ok(l)) => (&l.data, &l.selection),
+        None => (d, sel),
+    };
     let shapes: Vec<&crate::model::LoopData> = crate::ids::positions(d, sel)
         .into_iter()
         .filter_map(|i| d.loops.get(i))
@@ -259,12 +284,14 @@ pub fn plan_relief_rebuild(
 /// (its fingerprint is taken again). One step; nothing when it is up to date.
 pub fn keep_relief_as_built(doc: &mut Document) -> Result<Outcome<()>, EditError> {
     super::run(doc, Some(crate::i18n::tr("Keep relief as built")), |d| {
-        let loops = d.loops.clone();
-        for g in &mut d.groups {
+        use crate::generators::relief::{inputs, sources};
+        let mut groups = d.groups.clone();
+        for g in &mut groups {
             if let Some(crate::model::Generated::ReliefShapes(r)) = &mut g.generated {
-                r.inputs = crate::generators::relief::inputs(&loops, r);
+                r.inputs = inputs(&sources(d, r), r);
             }
         }
+        d.groups = groups;
     })
 }
 
@@ -273,6 +300,8 @@ pub fn keep_relief_as_built(doc: &mut Document) -> Result<Outcome<()>, EditError
 pub struct StagedPlan {
     pub revision: u64,
     changes: Vec<Change>,
+    /// Whether the cutting order stays (`settle`).
+    kept_order: bool,
     pub report: Regenerated,
 }
 
@@ -321,9 +350,10 @@ pub(crate) fn plan_edit_with(
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
         return Err(CoordError::Cancelled);
     }
-    super::settle(snapshot, &mut w);
+    let kept_order = super::settle(snapshot, &mut w);
     Ok(StagedPlan {
         revision,
+        kept_order,
         changes: crate::document::derive_changes(snapshot, &w),
         report,
     })
@@ -350,6 +380,9 @@ pub fn commit_plan(
         });
     }
     let changed = doc.apply(label, plan.changes)?;
+    if !plan.kept_order {
+        doc.note_followed(super::with_order(None, false), false);
+    }
     Ok(Outcome {
         value: Ok(plan.report),
         changed,

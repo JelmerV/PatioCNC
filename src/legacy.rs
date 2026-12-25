@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::i18n::tr_f;
-use crate::machines::{read_folder, INDEX, MACHINES_DIR, MACHINE_JSON, OLD_LIST, POST_FILES};
+use crate::machines::{read_folder, Index, INDEX, MACHINES_DIR, MACHINE_JSON, POST_FILES};
 use crate::persist::write_atomic;
 
 /// Old format tags and the current tags they are read as.
@@ -43,6 +43,9 @@ pub fn is_project_path(path: &Path) -> bool {
         .and_then(|e| e.to_str())
         .is_some_and(|e| PROJECT_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
+
+/// The machine list of a PutiaCNC before 0.8.0, in its config folder. It is not read.
+const OLD_LIST: &str = "machines.json";
 
 /// PutiaCNC's config folder on this system (compat(L-PUTIA-07)): `$XDG_CONFIG_HOME/putiacnc`, `~/.config/putiacnc`,
 /// `%APPDATA%\PutiaCNC` or `~/Library/Application Support/PutiaCNC`. It may not exist.
@@ -186,8 +189,19 @@ fn stage_config(old: &Path, stage: &Path, left_out: &mut Vec<String>) -> Result<
             Err(e) => left_out.push(tr_f("Machine folder left out: {e}", &[("e", &e)])),
         }
     }
-    if let Ok(bytes) = std::fs::read(machines.join(INDEX)) {
-        write(&stage.join(MACHINES_DIR).join(INDEX), &bytes)?;
+    // compat(L-PUTIA-07): the order of the machines and the default one, in the version PatioCNC writes
+    if let Ok(text) = std::fs::read_to_string(machines.join(INDEX)) {
+        let index = serde_json::from_str::<Index>(&text).map(|mut index| {
+            index.v = index.v.max(Index::V);
+            index
+        });
+        match index.and_then(|index| serde_json::to_string_pretty(&index)) {
+            Ok(text) => write(&stage.join(MACHINES_DIR).join(INDEX), text.as_bytes())?,
+            Err(e) => left_out.push(tr_f(
+                "{file} could not be read ({e}).",
+                &[("file", &INDEX), ("e", &e)],
+            )),
+        }
     }
     if old.join(OLD_LIST).is_file() {
         left_out.push(tr_f(
@@ -309,6 +323,18 @@ mod tests {
         )
         .unwrap();
         std::fs::write(old.join(OLD_LIST), r#"{"v":1,"list":[]}"#).unwrap();
+        // an index of version 1, with the default machine second
+        let first = &l.machines.list[0];
+        let second = crate::model::Machine {
+            id: "second".into(),
+            name: "Second".into(),
+            ..first.clone()
+        };
+        std::fs::create_dir_all(old.join("machines/second")).unwrap();
+        let json = crate::machines::machine_json(&second);
+        std::fs::write(old.join("machines/second/machine.json"), json).unwrap();
+        let index = r#"{"v":1,"def":"second","order":["second"]}"#;
+        std::fs::write(old.join("machines/index.json"), index).unwrap();
         std::fs::create_dir_all(old.join("recovery")).unwrap();
         std::fs::write(
             old.join("recovery/1-2.putia-recovery"),
@@ -349,6 +375,9 @@ mod tests {
         // the imported folder loads cleanly
         let loaded = crate::machines::Store::load(&new);
         assert!(loaded.notes.is_empty(), "{:?}", loaded.notes);
+        assert_eq!(loaded.machines.def, "second");
+        assert_eq!(loaded.machines.list[0].id, "second");
+        assert_eq!(loaded.machines.list.len(), 2);
         // no staging folder is left behind, and a second import refuses to overwrite
         assert_eq!(std::fs::read_dir(&base).unwrap().count(), 2);
         assert!(import_config(&old, &new).is_err());

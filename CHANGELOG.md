@@ -7,8 +7,24 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 **Not cut on a machine yet:** do an air cut first, then scrap.
 
+**What no longer opens:** projects of 0.9.1 and earlier PatioCNC versions, and machines saved without a safe Z. A message names the file,
+which is not changed. PutiaCNC projects still open.
+
+- **Groups can hold groups, on any layers.** *Group* (`Ctrl+G`) keeps the layers, operations and tabs of the shapes.
+- **Double-click a group to open it.** `Esc` goes one level up.
+- **Linked copies replace parts:** *Linked duplicate* (`Ctrl+Shift+D`) makes a copy that changes along, *Unlink* (`Ctrl+Shift+U`) makes one
+  independent. `Ctrl+D` now makes an independent copy.
+- **An imported drawing is one group.** Double-click it before you edit its points.
+- **Resize a group** with its handles or its width and height, unless it has linked copies.
+- **The design tools work on groups** without opening them, such as Offset, Fillet, Combine and Tile Fill.
+- **Linked offsets, fillets, tile fills and inlays stay linked in a group.** An inlay whose pocket would need more than one plug is
+  refused, with the reason.
+- **Layers and Objects are two lists.** Click a layer to select what is on it; drag in Objects to move shapes into or out of a group.
+- **A click takes the outline you touch**, no longer the empty inside of a shape. In Operations it takes the whole group, but one shape of an
+  imported drawing.
+- **Warnings no longer move the drawing**, and a blocked action says why.
 - **Z0 is on the bed in a new project**, no longer on top of the stock. If you set Z0 on the stock by mistake, the tool stays in the air
-  instead of cutting into the bed. Existing projects keep their own Z zero.
+  instead of cutting into the bed. Projects you open keep their own Z zero.
 - **Inlays close now.** The plug wedges on the walls of its pocket, also in corners and narrow parts. Cut both halves again: a new plug
   does not fit a pocket cut with 0.9.1. *Room under plug* replaces the glue gap.
 - **Inlays cut faster**, with fewer lifts and a *V-bit pass* depth of their own.
@@ -24,8 +40,9 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **Corner relief with a *Corners* tool:** that tool now cuts the dogbones or T-bones, sized to its own diameter.
 - **A slow or missing network folder no longer freezes the window.**
 - **Click a toolpath** to select its operation.
-- **Fixed:** windows can be moved by their header again, zooming in stops at the stock, and Windows shows the PatioCNC icon (unpin and pin
-  it again).
+- **Fixed:** a new operation no longer misses its holding tabs after one with tabs placed by hand, *Save as* no longer replaces another
+  project without asking, `Ctrl+S` works while you type in a field, windows can be moved by their header again, zooming in stops at the
+  stock, Windows shows the PatioCNC icon (unpin and pin it again), and copying an inlay no longer cuts too many plugs.
 
 ## 0.9.1
 

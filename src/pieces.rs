@@ -684,18 +684,18 @@ mod tests {
     }
 
     #[test]
-    fn the_piece_is_saved_and_old_projects_load_without_one() {
+    fn the_piece_is_saved_only_where_there_is_one() {
         let d = inlay_with_piece();
         let f = crate::model::ProjectFile {
             app: "patio-cnc".into(),
-            v: 1,
+            v: crate::persistence::CURRENT_VERSION,
             name: "x".into(),
             data: d.clone(),
         };
         let back = crate::load_project(&crate::save_project(&f).unwrap()).unwrap();
         assert_eq!(back.data.ops[1].p.piece, d.ops[1].p.piece);
         assert!(back.data.ops[1].p.piece.is_some());
-        // a project saved before pieces existed has no `piece` key at all
+        // a project without pieces has no `piece` key at all
         let j = crate::save_project(&crate::shapes::blank_project()).unwrap();
         assert!(!j.contains("piece"));
     }

@@ -86,8 +86,8 @@ impl App {
         // the Array window is waiting for a click on the shape the copies should follow
         let picking_path = app.tools.array.open && app.tools.array.picking;
         if picking_path && resp.clicked_by(prim) {
-            if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) {
-                app.tools.array.path = Some(h);
+            if let Some(h) = hover_w.and_then(|w| app.pick_path(w, tol)) {
+                app.tools.array.path = Some(h.shape);
                 app.tools.array.picking = false;
             }
         }
@@ -108,7 +108,11 @@ impl App {
             && session.is_none()
             && matches!(app.canvas.drag, Drag::None)
         {
-            hover_w.and_then(|w| app.pick_shape(w, tol))
+            // one that is selected by its own id, as by a click on its layer, stays selected, also in a group in Design
+            hover_w.and_then(|w| {
+                (app.pick_selected(w, tol).map(|h| h.shape))
+                    .or_else(|| (app.pick_target(w, tol)).map(|h| app.picked_id(&h)))
+            })
         } else {
             None
         };

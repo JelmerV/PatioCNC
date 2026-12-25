@@ -20,10 +20,10 @@ export function project(box, part) {
   });
   const used = new Set(part.cuts.map(c => c.tool));
   return {
-    app: 'patio-cnc', v: 2, name: `Iris box: ${part.name}`,
+    app: 'patio-cnc', v: 5, name: `Iris box: ${part.name}`,
     data: {
       stock: { w: part.w, h: part.h, t: part.t, mat: part.wood === 'dark' ? 'darkwood' : 'wood', zr: 'll', zm: 'h', zh: 0 },
-      job: { safe: 5, air: false },
+      job: { safe: 5 },
       ops, tools: Object.keys(TOOLS).filter(k => used.has(k)).map(k => TOOLS[k]), loops, groups: [], gcode: '', notes: notes(box, part),
       act: 1, oid: ops.length, sid: loops.length, layers: part.cuts.map((c, i) => ({ id: i + 1, name: c.name })),
     },

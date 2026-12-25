@@ -668,7 +668,7 @@ pub(super) fn cut(
                 let dc = if let Some(only) = &relief.only {
                     only.as_slice()
                 } else {
-                    found = corner_relief::find_design_corners(region, cut_inside);
+                    found = corner_relief::relieved(region, cut_inside, style, relief.r);
                     &found
                 };
                 corner_relief::match_reliefs(&pts, dc, relief, style)

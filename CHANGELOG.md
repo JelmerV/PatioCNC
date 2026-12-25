@@ -38,6 +38,7 @@ which is not changed. PutiaCNC projects still open.
   and never a higher spindle speed than a large cutter's own. It now also sets the pass of V-bits.
 - **Changing the tool** of an operation resets its custom feeds, and a pass that is too deep for the new tool.
 - **Corner relief with a *Corners* tool:** that tool now cuts the dogbones or T-bones, sized to its own diameter.
+- **Hidden corner relief:** *T-bone, short wall* cuts the notch into the side of a tenon, so the joint hides it.
 - **A slow or missing network folder no longer freezes the window.**
 - **Click a toolpath** to select its operation.
 - **Fixed:** a new operation no longer misses its holding tabs after one with tabs placed by hand, *Save as* no longer replaces another

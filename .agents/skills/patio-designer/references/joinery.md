@@ -14,7 +14,7 @@ See [Fit joints, Finger joint, Box and Dogbone](../../../../docs/features/drawin
 
 Record whether a fitted set or box follows stock thickness, uses an explicit value or has been detached. Plain contours need explicit edits. Check actual depths, tabs and membership again after refitting. Do not scale the entire product to change stock thickness.
 
-A round cutter leaves internal radii. For a square mate choose a dogbone, a T-bone if the wall it cuts can spare the material, or a relieved mate. Check the retained side, the cutter's entry into the relief and the remaining web. Avoid applying both drawn and operation relief at one corner. Recreate fixed reliefs when the cutter changes.
+A round cutter leaves internal radii. For a square mate choose a dogbone, a T-bone if the wall it cuts can spare the material, or a relieved mate. Round a tenon, the operation's *T-bone, short wall* puts the notch in the tenon, where the joint hides it. Check the retained side, the cutter's entry into the relief and the remaining web. Avoid applying both drawn and operation relief at one corner. Recreate fixed reliefs when the cutter changes.
 
 ## Check the machined opening
 

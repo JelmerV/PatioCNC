@@ -407,7 +407,7 @@ fn offset_both_creates_outward_and_inward_in_one_step() {
     d.set_selection([rect_id].into_iter().collect());
     let before_count = d.data().loops.len();
     let p = plan(&d, &values_dir(1.5, offset::BOTH, false));
-    assert!(matches!(p.edits[0], PlanEdit::Remove { id } if id == rect_id));
+    assert!(matches!(p.edits[0], PlanEdit::Remove { id, .. } if id == rect_id));
     let o = commit(&mut d, &p).unwrap();
     assert_eq!(o.value.len(), 2);
     assert_eq!(d.data().loops.len(), before_count + 1);

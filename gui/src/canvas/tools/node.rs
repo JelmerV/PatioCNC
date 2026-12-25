@@ -9,9 +9,9 @@ use crate::app::{App, Mode, NodeDrag};
 use crate::canvas::nodes::{node_at, set_mode};
 use crate::canvas::snap;
 use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
+use patiocnc_core::commands::drawing;
 use patiocnc_core::i18n::tr;
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes;
 
 /// The Edit points tool, before a shape is picked.
@@ -143,8 +143,7 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
             let step = [desired[0] - applied[0], desired[1] - applied[1]];
             if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {
                 let nodes = app.canvas.node_sel.clone();
-                let ids = Selection::from([id]);
-                let r = patiocnc_core::commands::edit_shapes(&mut app.doc, None, &ids, true, |l| {
+                let r = drawing::edit_points(&mut app.doc, id, true, |l| {
                     shapes::move_points(l, &nodes, step[0], step[1]);
                 });
                 app.command(r);
@@ -191,11 +190,7 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
                 return;
             };
             if let Some(k) = shapes::insert_point(&mut l, w, f.tol) {
-                let ids = Selection::from([id]);
-                let r =
-                    patiocnc_core::commands::edit_shapes(&mut app.doc, None, &ids, false, |s| {
-                        *s = l.clone()
-                    });
+                let r = drawing::edit_points(&mut app.doc, id, false, |s| *s = l);
                 app.command(r);
                 app.canvas.node_sel.clear();
                 app.canvas.node_sel.insert(k);
@@ -220,11 +215,7 @@ fn key(app: &mut App, k: CanvasKey) {
                 return;
             };
             if shapes::delete_points(&mut probe, &app.canvas.node_sel) {
-                let ids = Selection::from([id]);
-                let r =
-                    patiocnc_core::commands::edit_shapes(&mut app.doc, None, &ids, false, |l| {
-                        *l = probe.clone()
-                    });
+                let r = drawing::edit_points(&mut app.doc, id, false, |l| *l = probe);
                 app.command(r);
                 app.canvas.node_sel.clear();
             }
@@ -232,8 +223,7 @@ fn key(app: &mut App, k: CanvasKey) {
         CanvasKey::Arrows { x, y, shift } if !app.canvas.node_sel.is_empty() => {
             let [dx, dy] = crate::canvas::arrow_step(app, x, y, shift);
             let nodes = app.canvas.node_sel.clone();
-            let ids = Selection::from([id]);
-            let r = patiocnc_core::commands::edit_shapes(&mut app.doc, None, &ids, false, |l| {
+            let r = drawing::edit_points(&mut app.doc, id, false, |l| {
                 shapes::move_points(l, &nodes, dx, dy)
             });
             app.command(r);

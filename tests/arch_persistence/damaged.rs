@@ -17,7 +17,7 @@ fn air_cut() -> Value {
 
 fn patio() -> Value {
     let mut v = air_cut();
-    (v["app"], v["v"]) = (json!("patio-cnc"), json!(5));
+    (v["app"], v["v"]) = (json!("patio-cnc"), json!(6));
     v["data"]["job"].as_object_mut().unwrap().remove("air");
     v
 }

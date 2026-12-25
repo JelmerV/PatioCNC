@@ -279,7 +279,7 @@ fn a_drawn_path_saves_as_a_curve_and_opens_with_the_same_segments() {
     assert!(r.app.write_project(&path));
     let text = std::fs::read_to_string(&file).expect("written");
     let json: serde_json::Value = serde_json::from_str(&text).expect("json");
-    assert_eq!(json["v"], 5);
+    assert_eq!(json["v"], patiocnc_core::persistence::CURRENT_VERSION);
     let shape = &json["data"]["loops"][0];
     assert!(
         shape.get("cv").is_some() && shape.get("pts").is_none(),

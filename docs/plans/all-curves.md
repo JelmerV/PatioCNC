@@ -75,12 +75,12 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 - Decisions stay in core with tests; the GUI draws the core's answer. Every write is a named command through `Document`, one undo step per gesture.
 - The CVD4 amendment stays: a tool that still cannot keep a curve runs, a notice names the shapes that became polylines and Undo restores them. Each increment of AC3 shortens that list and updates the tool's help text and `tests/curve_tools.rs`.
 - The point budget stays: an edit that would take the project past `MAX_LOAD_POINTS` is refused.
-- A shape that is in an operation keeps its operations, layer, name, start point and manual tabs through every edit here. Tabs and the start are remapped by measured arc length, as the native curves plan requires; an edit that splits a shape gives both pieces the operations of the source.
+- A shape that is in an operation keeps its operations, layer, name, start point and manual tabs through every edit here ([contract 6](#6-manual-tabs-and-the-chosen-start)); an edit that splits a shape gives both pieces the operations of the source. A join takes the first curve's flute flip.
 
 ### 2. File format
 
 - Two optional keys, both only on a curve shape: `n` inside `cv` (node types, one letter per node: `c`, `s`, `y`) and `pr` beside it (the primitive record).
-- There is one project format, now 5 ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): `CURRENT_VERSION` is raised by one for these keys, and the samples and fixtures are saved again.
+- There is one project format, now 6 ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): AC1b raised `CURRENT_VERSION` once for both keys, and the samples and fixtures were saved again.
 - Validation is central, in `model::native`: a `pr` whose contour is not the one its record builds is refused, never repaired silently; `n` of the wrong length is refused; unknown letters are refused.
 - `docs/legacy.md` gets no new import rule: nothing old is rewritten.
 
@@ -109,7 +109,27 @@ So the kernel decides what exists and the curve math decides where it is. The re
 - Corner: the handles are free. Smooth: the handles stay collinear through the node, each keeping its length. Symmetric: collinear and equal in length. Beside a line or an arc, a smooth node's one handle follows that segment's tangent (as `with_node_smooth` does now); symmetric is refused there, with the reason.
 - The rules are core functions on `Contour` (`curve::nodes`); a drag in the GUI calls them every frame and commits the same contour.
 - Setting a type moves handles only as far as the type needs: smooth turns them collinear about their mean direction, symmetric also gives them their mean length. Setting corner moves nothing.
+- A contour stores a type for all its nodes or for none; an end of an open contour, and a node where no curve meets, is always a corner. As built in AC1b (`curve::nodes`): a node stored smooth beside a line or an arc keeps its handle on that segment's tangent, also when a node move or a new radius turns the segment; a handle dragged alone makes its node a corner; a symmetric node whose handles an edit made unequal (a split beside it) is smooth afterwards.
 - Reverse, split, node deletion, join and transforms carry the types with their nodes (`Remap`). A segment turned into a line or an arc makes its two nodes whatever the geometry then says.
+
+### 6. Manual tabs and the chosen start
+
+A manual tab and a chosen start are places on one shape's outline. As built in AC1b (`shapes::keep`, `commands::reshape`); AC3a to AC4b build on it.
+
+1. **The edit says what became of each shape.** Every edit that replaces outlines states for each old shape: itself, these pieces, joined into that shape, a copy of that shape, or gone. The edit knows this. It is never guessed from distances.
+2. **A tab goes only to what its own shape became.** It never goes to another shape, however near.
+3. **The place on it** is the same segment and parameter where the segments are the same ones, the place the edit's own moves give (`Moves`, `Remap`), and otherwise the nearest place. A shape that lives on under its id keeps all its tabs.
+4. **Distance only chooses among the pieces of the tab's own shape**, or shows that the part with the tab was cut away (Trim, Delete segment). Then the tab goes.
+5. **Two tabs of one operation at one place of one shape are one tab.**
+6. **The tab's operation cuts the shape the tab goes to**, linked or by layer. Only a linked shape can hold a tab, so a joined path that is cut by its layer is linked to the operation when it takes one over. What is cut stays the same.
+7. **The chosen start follows the same rules.** An outline that is opened loses it, and gets none when it is closed again.
+8. **Removing a duplicate changes nothing on the shape that stays**, which may be locked, in a locked layer or not selected. It takes the tabs of the operations it is linked to, because tabs are kept in the operation. It does not take the start, and it is not linked to an operation: a tab of an operation that cuts it only by its layer goes.
+
+In a drag every frame counts from the shape as it was when the drag began.
+
+**Tools that still replace a shape by new ones**, and lose its tabs and start as before: Combine, Offset without the originals, Dogbones, Finger joints, a text whose number of letters changes, and an inlay plug that is made again. AC3b (Dogbones), AC3c (Offset) and AC3d (Combine) state their successors when they make curves.
+
+**Outlines made again from their source or settings** keep their id, and every tab stays on its shape: box plates, fingers and fitted joints for another thickness or with other settings, the letters of a text, linked outlines. The source may have moved or have another size, and a set made there and back must be as it was. So there a tab keeps its place in the shape's box and the start its part of the way round, as before.
 
 ## Interaction
 
@@ -169,7 +189,7 @@ AC3a–AC3d and AC4a can run side by side once AC2a has merged. AC1b through AC2
 
 ## Rollback risks
 
-- **Format 5 written by an intermediate build.** A file with `n` or `pr` cannot be opened by an earlier build. Accepted (recorded decision); each increment that adds a key lands with its reader and validation in the same PR.
+- **Format 6 written by an intermediate build.** A file with `n` or `pr` cannot be opened by an earlier build. Accepted (recorded decision); each increment that adds a key lands with its reader and validation in the same PR.
 - **A recovered curve that is wrong but plausible.** Contract 4's check against the kernel ring is the guard; a failed check falls back, it never ships a guess. Each of AC3c and AC3d adds an oracle row with an analytic answer (a slot's offset, two circles' union).
 - **Programs change for new drawings.** A natively drawn rectangle is cut at the job accuracy, not with the polyline tolerances. AC0 states the difference before AD1 takes effect; goldens are unaffected because fixtures and the sample keep the legacy constructors.
 - **Text V-carve gets slower.** [Sparse reading](all-curves-figures.md#text-v-carve-after-sparse-reading) removes this on several cores; on one core small text stays slower. If a font shows worse, AC5 can ship without text.

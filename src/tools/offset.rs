@@ -2,8 +2,8 @@
 //! *Keep the original shapes* the results are added; otherwise a result replaces its original. Open shapes are skipped, and a
 //! shape that vanishes when shrunk is left alone; both are reported in one [`ToolNote`] ([`note`]). The geometry is `shapes::offset_loop`.
 use super::{
-    reshape_refusal, Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId,
-    ToolNote, Typed, TypedTool, Unavailable,
+    reshape_refusal, Finish, PlanEdit, Planned, Removed, Scope, ToolContext, ToolDescriptor,
+    ToolId, ToolNote, Typed, TypedTool, Unavailable,
 };
 use crate::commands::modify::OffsetSkips;
 use crate::i18n::{n_, tr_n, tr_nf};
@@ -329,7 +329,10 @@ fn plan_with(
             if l.is_native() && res.iter().all(|s| s.is_native()) {
                 kept_native.push(l.id);
             }
-            out.push(PlanEdit::Remove { id: l.id });
+            out.push(PlanEdit::Remove {
+                id: l.id,
+                to: Removed::Remade,
+            });
         }
         out.extend(res.into_iter().map(|shape| PlanEdit::Add {
             shape,

@@ -511,7 +511,7 @@ mod tests {
             project,
         })
         .unwrap()
-        .replace(r#""app":"patio-cnc","v":5"#, r#""app":"putia-cnc","v":2"#);
+        .replace(r#""app":"patio-cnc","v":6"#, r#""app":"putia-cnc","v":2"#);
         assert!(text.contains(r#""app":"putia-cnc""#));
         let file = directory.join("recovery/1-2.putia-recovery");
         fs::write(&file, text).unwrap();
@@ -603,12 +603,25 @@ mod tests {
             .unwrap();
         l.set_native(c, None).unwrap();
         project.data.loops.push(l);
+        // and the types of their nodes
+        use patiocnc_core::curve::NodeType::{Corner, Smooth, Symmetric};
+        let c = patiocnc_core::curve::Contour::new([0.0, 30.0])
+            .cubic([5.0, 40.0], [10.0, 30.0], [20.0, 30.0])
+            .cubic([30.0, 30.0], [40.0, 30.0], [40.0, 40.0])
+            .cubic([40.0, 45.0], [45.0, 50.0], [50.0, 60.0])
+            .with_types(vec![Corner, Symmetric, Smooth, Corner])
+            .unwrap();
+        let mut l = patiocnc_core::model::LoopData::default();
+        l.set_native(c.clone(), None).unwrap();
+        project.data.loops.push(l);
         s.queue(&ctx, &project, "");
         finish(&mut s);
         let written: serde_json::Value =
             serde_json::from_slice(&fs::read(&s.own).unwrap()).unwrap();
         assert_eq!(written["project"]["v"], CURRENT_VERSION);
-        assert!(read(&s.own).unwrap().load().unwrap().0.data.loops[0].is_native());
+        let back = read(&s.own).unwrap().load().unwrap().0.data.loops;
+        assert!(back[0].is_native());
+        assert_eq!(back[1].native().unwrap().contour(), &c);
         fs::remove_dir_all(directory).unwrap();
     }
 

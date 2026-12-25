@@ -1,6 +1,6 @@
 //! Commands on native curve shapes (native curves CV2a, increment 3): add a contour, set a shape's contour (the commit of a
-//! node or handle drag, a split, a change of segment kind, open or close), reverse, and the deliberate conversion to a
-//! polyline. Each is one undo step, or with `continuous` a frame of the open gesture; the shape's undo record is the whole
+//! node or handle drag, a split, a change of segment kind, open or close), the node edits ([`nodes`]), reverse, and the
+//! deliberate conversion to a polyline. Each is one undo step, or with `continuous` a frame of the open gesture; the shape's undo record is the whole
 //! shape, contour included, so Undo and Redo bring back the exact curve. A shape that is locked, linked, generated or placed
 //! by a Part instance is refused with its reason (`why::editable`). A batch that would take the project past the points a
 //! file can be opened with is refused by the document (`EditError::TooManyCurvePoints`).
@@ -12,12 +12,18 @@ use crate::model::native::NativeError;
 use crate::model::{LoopData, ProjectData};
 use crate::parts::lift;
 use crate::selection::Selection;
-use crate::shapes;
+use crate::shapes::keep::{Kept, Succession};
 use crate::toolpath::accuracy::Budget;
 use crate::{i18n, why};
 use std::collections::BTreeSet;
 
+use super::reshape::reshape;
 use super::Outcome;
+
+mod nodes;
+pub use nodes::{
+    break_at_node, delete_nodes, delete_segment, join_nodes, set_node_types, TypesSet,
+};
 
 /// Why a curve command did nothing.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,7 +81,7 @@ fn editable(doc: &Document, sel: &Selection) -> Result<(), CurveCommandError> {
 }
 
 /// Changes each shape of `sel`, those of groups included, with `f`, as one step called `label`; the value is how many `f` changed.
-/// Nothing changes when one of them cannot.
+/// Nothing changes when one of them cannot. Manual tabs stay at their places on the outlines.
 fn in_groups(
     doc: &mut Document,
     sel: &Selection,
@@ -96,11 +102,13 @@ fn in_groups(
     let n = done.len();
     let mut working = doc.data().clone();
     let tool = |d: &mut ProjectData, _: &Selection| {
+        let mut became = Succession::default();
         for l in &mut d.loops {
             if let Some(new) = done.remove(&l.id) {
-                *l = new;
+                became.replace(l, new);
             }
         }
+        became.carry(d);
         Ok((Selection::new(), lift::Made::new()))
     };
     lift::through(&mut working, sel, tool, sel).map_err(CurveCommandError::NotEditable)?;
@@ -143,9 +151,10 @@ pub fn add_circle(
 }
 
 /// Sets the shape `id`'s contour to `c`, keeping its bound already spent: the commit of a node, handle or segment edit
-/// (`Contour::with_node`, `with_handle`, `with_kind`, `with_closed`, `split`). Its chosen start stays at the nearest point to
-/// where it was; manual tabs keep their place in the shape's box, as for every shape. With `continuous`, a frame of the open
-/// gesture (a drag), which `Document::end_continuous` records as one step.
+/// (`Contour::with_node`, `with_handle`, `with_kind`, `with_closed`, `split`). Its manual tabs and chosen start keep their
+/// place on the outline (`shapes::keep`): on a segment that is as it was they do not move, on one that changed they stay at
+/// the same parameter, and where the segments are others they go to the nearest place. An opened curve has no chosen start.
+/// With `continuous`, a frame of the open gesture (a drag), which `Document::end_continuous` records as one step.
 pub fn set_contour(
     doc: &mut Document,
     id: ObjectId,
@@ -154,32 +163,27 @@ pub fn set_contour(
 ) -> Result<Outcome<()>, CurveCommandError> {
     let sel: Selection = [id].into_iter().collect();
     editable(doc, &sel)?;
-    let old = doc
-        .data()
-        .loops
-        .iter()
-        .find(|l| l.id == id)
-        .ok_or(CurveCommandError::NotCurved)?;
-    let ce = old
-        .native()
-        .ok_or(CurveCommandError::NotCurved)?
-        .error_bound();
-    let start = old.start.and_then(|f| shapes::point_at_fraction(old, f));
-    let mut new = old.clone();
-    let is_closed = c.closed;
+    put_contour(doc, id, c, i18n::tr("Edit curve"), continuous)
+}
+
+/// [`set_contour`] of a curve that may be edited, as the step called `label`.
+fn put_contour(
+    doc: &mut Document,
+    id: ObjectId,
+    c: Contour,
+    label: &str,
+    continuous: bool,
+) -> Result<Outcome<()>, CurveCommandError> {
+    let old = doc.data().loops.iter().find(|l| l.id == id);
+    let mut new = old.ok_or(CurveCommandError::NotCurved)?.clone();
+    let ce = (new.native().ok_or(CurveCommandError::NotCurved)?).error_bound();
     new.set_native(c, ce)?;
-    if !is_closed {
-        new.start = None;
-    } else if let Some(p) = start {
-        new.start = shapes::fraction_at(&new, p).map(|(f, _)| f).or(new.start);
-    }
-    let label = i18n::tr("Edit curve");
-    Ok(super::edit_shapes(
+    Ok(reshape(
         doc,
         Some(label),
-        &sel,
+        vec![new],
+        Kept::Along,
         continuous,
-        |l| *l = new.clone(),
     )?)
 }
 
@@ -293,21 +297,17 @@ pub fn reverse_curves(
     }
     editable(doc, sel)?;
     // every reversed shape is made first, so a failure changes nothing
-    let mut done = std::collections::HashMap::new();
+    let mut done = vec![];
     for l in doc.data().loops.iter().filter(|l| sel.contains(&l.id)) {
         let Some(nat) = l.native() else { continue };
         let mut r = l.clone();
         r.set_native(nat.contour().reversed().0, nat.error_bound())?;
         r.start = r.start.map(|f| if f > 0.0 { 1.0 - f } else { 0.0 });
-        done.insert(l.id, r);
+        done.push(r);
     }
     let n = done.len();
     let label = i18n::tr("Reverse curve");
-    let o = super::edit_shapes(doc, Some(label), sel, false, |l| {
-        if let Some(r) = done.get(&l.id) {
-            *l = r.clone();
-        }
-    })?;
+    let o = reshape(doc, Some(label), done, Kept::Nearest, false)?;
     Ok(Outcome {
         value: n,
         changed: o.changed,
@@ -329,14 +329,12 @@ pub fn convert_to_polylines(
         });
     }
     editable(doc, sel)?;
-    let mut n = 0;
+    let curves = (doc.data().loops.iter()).filter(|l| sel.contains(&l.id) && l.is_native());
+    let mut done: Vec<LoopData> = curves.cloned().collect();
+    done.iter_mut().for_each(LoopData::drop_native);
+    let n = done.len();
     let label = i18n::tr("Convert to polyline");
-    let o = super::edit_shapes(doc, Some(label), sel, false, |l| {
-        if l.is_native() {
-            l.drop_native();
-            n += 1;
-        }
-    })?;
+    let o = reshape(doc, Some(label), done, Kept::Nearest, false)?;
     // the person asked for it: no note that curves became polylines
     doc.forget_lost_curves(sel);
     Ok(Outcome {

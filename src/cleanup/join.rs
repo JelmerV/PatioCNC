@@ -148,6 +148,8 @@ pub(super) fn join(
         let Some(l) = out[i].as_ref().filter(|_| c.links.len() > 1 || close) else {
             continue;
         };
+        let others = c.links.iter().map(|&(j, _)| j).filter(|&j| j != i);
+        report.into.extend(others.map(|j| (j, i)));
         if c.links.iter().all(|&(j, _)| loops[j].is_native()) {
             if let Some(r) = curve(out, l, &c, close) {
                 made.push((i, Some(r)));

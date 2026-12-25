@@ -829,15 +829,7 @@ fn every_meeting_of_random_segments_lies_on_both_and_none_is_missed() {
     let (mut pairs, mut found) = (0, 0);
     while pairs < 400 {
         let ((af, a), (bf, b)) = (rng.seg(), rng.seg());
-        let ok = |from: Pt, s: &Seg| {
-            Contour {
-                start: from,
-                segs: vec![*s],
-                closed: false,
-            }
-            .validate()
-            .is_ok()
-        };
+        let ok = |from: Pt, s: &Seg| Contour::of(from, vec![*s], false).validate().is_ok();
         if !ok(af, &a) || !ok(bf, &b) {
             continue;
         }
@@ -882,15 +874,7 @@ fn soak_of_random_segments() {
     let (mut pairs, mut found, mut errors) = (0, 0, 0);
     while pairs < 30_000 {
         let ((af, a), (bf, b)) = (rng.seg(), rng.seg());
-        let ok = |from: Pt, s: &Seg| {
-            Contour {
-                start: from,
-                segs: vec![*s],
-                closed: false,
-            }
-            .validate()
-            .is_ok()
-        };
+        let ok = |from: Pt, s: &Seg| Contour::of(from, vec![*s], false).validate().is_ok();
         if !ok(af, &a) || !ok(bf, &b) {
             continue;
         }

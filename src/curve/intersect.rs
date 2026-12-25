@@ -479,12 +479,7 @@ fn public(h: &Raw, origin: Pt) -> Hit {
 }
 
 fn check_seg(from: Pt, s: &Seg) -> Result<(), CurveError> {
-    Contour {
-        start: from,
-        segs: vec![*s],
-        closed: false,
-    }
-    .validate()
+    Contour::of(from, vec![*s], false).validate()
 }
 
 /// Every meeting of the segment `a` from `a_from` with the segment `b` from `b_from`, sorted along `a` (see the module

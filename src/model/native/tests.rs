@@ -3,6 +3,7 @@ use crate::model::ProjectFile;
 use crate::{load_project, persistence, save_project, shapes};
 use serde_json::{json, Value};
 
+mod node_types;
 mod transform;
 
 /// A closed contour of a line, a half-circle arc and a cubic back to the start.

@@ -3,12 +3,15 @@
 use crate::ids::ObjectId;
 use crate::selection::Selection;
 
+use super::reshape::reshape;
 use super::{run, run_selecting, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::model::{LoopData, ProjectData};
 use crate::parts::lift;
+use crate::shapes::keep::{Became, Kept, Succession};
 use crate::{shapes, why};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Whether shape `id` is on the drawing or in a group.
@@ -94,7 +97,8 @@ pub fn from_group(doc: &Document, id: ObjectId) -> Option<Result<LoopData, &'sta
 }
 
 /// Trim: shape `id` is replaced by `pieces` (none: it goes, with its manual tabs); pieces whose ends meet other open shapes'
-/// ends join them. The result becomes the selection.
+/// ends join them. A manual tab goes to the piece with its place, and one on a part that was cut away goes. The result becomes
+/// the selection.
 pub fn trim(
     doc: &mut Document,
     id: ObjectId,
@@ -119,18 +123,20 @@ pub fn trim(
                 };
                 let n_before = d.loops.len();
                 let mut it = pieces.into_iter();
+                let mut became = Succession::default();
                 match it.next() {
                     // the first piece takes the shape's place, so every other shape keeps its position
                     Some(first) => {
-                        d.loops[t] = first;
+                        let old = std::mem::replace(&mut d.loops[t], first);
                         d.loops.extend(it);
+                        crate::flute::normalize_ids(d);
+                        let made = std::iter::once(&d.loops[t]).chain(&d.loops[n_before..]);
+                        let ids = made.map(|l| l.id).collect();
+                        became.say(old, Became::Pieces(ids));
                     }
-                    None => {
-                        let gone = d.loops[t].id;
-                        d.loops.remove(t);
-                        shapes::tabs_drop(&mut d.ops, &[gone]);
-                    }
+                    None => became.say(d.loops.remove(t), Became::Gone),
                 }
+                became.carry(d);
                 join_after_trim(d, t, n_before)
             })
         },
@@ -144,27 +150,31 @@ pub fn trim(
     })
 }
 
-/// Extend: shape `id` is replaced by its extended version `r`; the selection is cleared.
+/// Extend: shape `id` is replaced by its extended version `r`; the selection is cleared. Its manual tabs, which wait for the
+/// shape to be closed, keep their places.
 pub fn extend(doc: &mut Document, id: ObjectId, r: LoopData) -> Result<Outcome<()>, EditError> {
     let one = Selection::from([id]);
     let o = if lift::needs(doc.data(), &one) {
         run(doc, None, |d| {
             through(d, &one, |d| {
-                for l in d.loops.iter_mut().filter(|l| l.id == id) {
-                    *l = LoopData { id, ..r.clone() };
+                let mut became = Succession::default();
+                if let Some(l) = d.loops.iter_mut().find(|l| l.id == id) {
+                    became.replace(l, r);
                 }
+                became.carry(d);
                 Selection::new()
             });
         })?
     } else {
-        super::edit_shapes(doc, None, &one, false, |l| *l = r.clone())?
+        reshape(doc, None, vec![LoopData { id, ..r }], Kept::Nearest, false)?
     };
     doc.sel_mut().clear();
     Ok(o)
 }
 
 /// After a trim, the pieces whose ends meet (the cut points of two shapes trimmed against each other)
-/// become one path, closed when it comes round, and the result is selected, so what you see is what you get.
+/// become one path, closed when it comes round, and the result is selected, so what you see is what you get. The tabs of all of
+/// them go to the path.
 fn join_after_trim(d: &mut crate::model::ProjectData, t: usize, n_before: usize) -> Selection {
     let n = d.loops.len();
     // the pieces made now: the one in the shape's place (if the shape is still there) and the appended ones
@@ -210,26 +220,25 @@ fn join_after_trim(d: &mut crate::model::ProjectData, t: usize, n_before: usize)
         tiny: false,
         tol,
     };
-    let (res, removed, _) =
+    let (mut res, removed, rep) =
         crate::cleanup::clean_alike(&d.loops, &d.cut_alike(&d.loops), Some(&scope), opts);
     let remap = |i: usize| i - removed.iter().filter(|&&r| r < i).count();
-    // the pieces that are new get their ids when the edit normalizes them; the selection is worked out after that by position
-    let sel_pos: Vec<usize> = made
-        .iter()
-        .filter(|i| !removed.contains(i))
-        .map(|&i| remap(i))
-        .collect();
     if res != d.loops {
-        let gone: Vec<ObjectId> = removed
-            .iter()
-            .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-            .collect();
-        shapes::tabs_drop(&mut d.ops, &gone);
-        d.loops = res;
+        let mut became = Succession::default();
+        let into: HashMap<usize, usize> = rep.into.iter().copied().collect();
+        for (i, old) in std::mem::take(&mut d.loops).into_iter().enumerate() {
+            match into.get(&i) {
+                Some(&j) => became.say(old, Became::Into(res[remap(j)].id)),
+                None if removed.contains(&i) => became.say(old, Became::Gone),
+                None if res[remap(i)] != old => became.say(old, Became::Itself),
+                None => {}
+            }
+        }
+        d.loops = std::mem::take(&mut res);
+        became.carry(d);
     }
-    crate::flute::normalize_ids(d);
-    sel_pos
-        .iter()
-        .filter_map(|&i| d.loops.get(i).map(|l| l.id))
+    made.iter()
+        .filter(|i| !removed.contains(i))
+        .filter_map(|&i| d.loops.get(remap(i)).map(|l| l.id))
         .collect()
 }

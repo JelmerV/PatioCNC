@@ -108,9 +108,11 @@ impl App {
             && session.is_none()
             && matches!(app.canvas.drag, Drag::None)
         {
-            hover_w
-                .and_then(|w| app.pick_target(w, tol))
-                .map(|h| h.id(frame.policy.features))
+            // one that is selected by its own id, as by a click on its layer, stays selected, also in a group in Design
+            hover_w.and_then(|w| {
+                (app.pick_selected(w, tol).map(|h| h.shape))
+                    .or_else(|| (app.pick_target(w, tol)).map(|h| h.id(frame.policy.features)))
+            })
         } else {
             None
         };

@@ -277,10 +277,16 @@ impl App {
             let then = move |x: &mut App| x.place_where_asked(asked, path, drawing);
             self.import_when_closed(depth, file, Box::new(then));
         } else {
-            let refused = self.ui.error.clone();
+            let refused = self.ui.error.take();
             self.place_import_file(&path, drawing);
-            // why the group stays open is still true
-            self.ui.error = self.ui.error.take().or(refused);
+            // why the group stays open is still true: after what the import says, for Done to find it (`finish_part_edit`)
+            if let Some(refused) = refused {
+                let offers = self.ui.import_offers.take();
+                let note = self.ui.error.take().map(|n| n + " ");
+                let both = note.unwrap_or_default() + refused.as_str();
+                self.say(crate::app::Level::Error, both);
+                self.ui.import_offers = offers;
+            }
         }
     }
 

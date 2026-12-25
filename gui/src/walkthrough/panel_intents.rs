@@ -179,19 +179,22 @@ fn comparison_and_check_links_focus_only_the_requested_operation() {
             a.start_generation();
             a.finish_generation();
             a.finish_checks();
-            a.tp.state.checks.set(vec![(
-                0,
-                Finding {
-                    remedy: None,
-                    kind: Kind::OutOfArea,
-                    op: Some(0),
-                    mv: Some(0),
-                    at: [0.; 3],
-                    count: 1,
-                    msg: "Outside machine".into(),
-                    clamps: vec![],
-                },
-            )]);
+            a.tp.state.checks.set(
+                vec![(
+                    0,
+                    Finding {
+                        remedy: None,
+                        kind: Kind::OutOfArea,
+                        op: Some(0),
+                        mv: Some(0),
+                        at: [0.; 3],
+                        count: 1,
+                        msg: "Outside machine".into(),
+                        clamps: vec![],
+                    },
+                )],
+                a.doc.data(),
+            );
             a.ui.win.checks = true;
         }
         let ctx = egui::Context::default();

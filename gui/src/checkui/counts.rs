@@ -1,5 +1,6 @@
 //! How many findings there are, by severity: the header's Checks button, the Export panel and the export review show the same
 //! counts, and none of them prints a finding.
+use super::Drawn;
 use crate::app::{actions::ActionId, App, Level, Toolpaths};
 use crate::panels::opstate::{paint_sign, Sign};
 use crate::theme::{self, space};
@@ -7,40 +8,30 @@ use eframe::egui::{self, Ui};
 use patiocnc_core::checks::Finding;
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
 
-/// A collision with a clamp is an error; every other finding warns.
+/// The sign a finding has wherever it is shown.
 pub fn level(f: &Finding) -> Level {
-    if f.kind.about_clamps() {
+    if f.kind.is_error() {
         Level::Error
     } else {
         Level::Warning
     }
 }
 
-/// The findings on hand by severity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Counts {
+/// How many findings of each severity.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
     pub errors: usize,
     pub warnings: usize,
-    /// They are of the program on hand. When not, they are the last ones known and must look it.
-    pub current: bool,
 }
 
-impl Counts {
-    /// `None` when nothing is known: no program, or none that was ever checked.
-    pub fn of(tp: &Toolpaths) -> Option<Self> {
-        let current = super::unavailable(tp).is_none();
-        let on_its_way = tp.gen_stale() || tp.jobs.checks_job.is_some();
-        let known = current || !tp.state.checks.is_empty() || (on_its_way && tp.checked_before());
-        if tp.state.output.is_none() || !known {
-            return None;
-        }
-        let errors = (tp.state.checks.findings())
-            .filter(|f| level(f) == Level::Error)
-            .count();
-        Some(Self {
-            errors,
-            warnings: tp.state.checks.len() - errors,
-            current,
+impl Tally {
+    fn of<'a>(found: impl Iterator<Item = &'a Finding>) -> Self {
+        found.fold(Self::default(), |mut t, f| {
+            match level(f) {
+                Level::Error => t.errors += 1,
+                _ => t.warnings += 1,
+            }
+            t
         })
     }
 
@@ -70,24 +61,79 @@ impl Counts {
     }
 }
 
+/// The findings on hand by severity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Counts {
+    /// Those of the toolpath checks. `None` when nothing is known: no program, or none that was ever checked.
+    pub toolpath: Option<Tally>,
+    /// Those of the drawing, which are always of the project as it is now.
+    pub drawing: Tally,
+    /// The toolpath's are of the program on hand. When not, they are the last ones known and must look it.
+    pub current: bool,
+}
+
+impl Counts {
+    /// `None` when there is nothing to count and nothing to say that there is none.
+    pub fn of(tp: &Toolpaths, drawn: &Drawn) -> Option<Self> {
+        let current = super::unavailable(tp).is_none();
+        let on_its_way = tp.gen_stale() || tp.jobs.checks_job.is_some();
+        let known = current || !tp.state.checks.is_empty() || (on_its_way && tp.checked_before());
+        let known = known && tp.state.output.is_some();
+        let drawing = Tally::of(drawn.iter().map(|(_, f)| f));
+        (known || drawing.total() > 0).then(|| Self {
+            toolpath: known.then(|| Tally::of(tp.state.checks.findings())),
+            drawing,
+            current,
+        })
+    }
+
+    /// Both together.
+    pub fn all(self) -> Tally {
+        let t = self.toolpath.unwrap_or_default();
+        Tally {
+            errors: t.errors + self.drawing.errors,
+            warnings: t.warnings + self.drawing.warnings,
+        }
+    }
+
+    /// The counts with their signs, and whether all that each counts is known to hold now.
+    fn signs(self) -> impl Iterator<Item = (Level, usize, bool)> {
+        let old = self.toolpath.filter(|_| !self.current).unwrap_or_default();
+        self.all().signs().map(move |(level, n)| {
+            let old = match level {
+                Level::Error => old.errors,
+                _ => old.warnings,
+            };
+            (level, n, old == 0)
+        })
+    }
+}
+
 /// One line with the counts and, when there is something to look at, the way to the list. True when the way was taken.
-pub fn line(ui: &mut Ui, tp: &Toolpaths) -> bool {
-    let waiting = super::unavailable(tp);
-    let Some(c) = Counts::of(tp).filter(|_| waiting.is_none()) else {
-        ui.add(egui::Label::new(egui::RichText::new(waiting.unwrap_or_default()).weak()).wrap());
-        return false;
+pub fn line(ui: &mut Ui, tp: &Toolpaths, drawn: &Drawn) -> bool {
+    let counts = Counts::of(tp, drawn);
+    // while the toolpath is not checked, only what the drawing says is known
+    let known = match super::unavailable(tp) {
+        None => counts.map(Counts::all).unwrap_or_default(),
+        Some(why) => {
+            ui.add(egui::Label::new(egui::RichText::new(why).weak()).wrap());
+            let drawing = counts.map(|c| c.drawing).unwrap_or_default();
+            if drawing.total() == 0 {
+                return false;
+            }
+            drawing
+        }
     };
-    let dark = ui.visuals().dark_mode;
-    if c.total() == 0 {
+    if known.total() == 0 {
         ui.colored_label(
-            theme::status(dark).success,
+            theme::status(ui.visuals().dark_mode).success,
             tr("✔ No warnings: nothing too deep, outside the machine or in a clamp's way."),
         );
         return false;
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = space::XS;
-        for (level, n) in c.signs() {
+        for (level, n) in known.signs() {
             crate::msg::sign(ui, level);
             ui.label(match level {
                 Level::Error => tr_n(n as u64, "{n} error", "{n} errors"),
@@ -132,12 +178,13 @@ pub fn button_widths(ui: &Ui) -> [f32; 3] {
 
 impl App {
     /// The header's Checks button: the word, and at its right the errors and then the warnings, each a sign and a number. Counts that
-    /// do not fit beside the word take its place. While a newer result is worked out the last counts stay, grey. A tick means a
-    /// checked program without findings.
+    /// do not fit beside the word take its place. While a newer result is worked out the last counts stay, grey where they hold a
+    /// finding of the older program. A tick means a checked program without findings.
     pub(crate) fn checks_button(&mut self, ui: &mut Ui, w: f32) {
-        let counts = Counts::of(&self.tp);
+        let drawn = self.drawing_checks();
+        let counts = Counts::of(&self.tp, &drawn);
         let list: Vec<_> = counts.map_or(vec![], |c| c.signs().collect());
-        let mut need: f32 = list.iter().map(|(_, n)| count_w(ui, *n)).sum();
+        let mut need: f32 = list.iter().map(|(_, n, _)| count_w(ui, *n)).sum();
         need += match list.len() {
             0 => 2. * sign_r(ui),
             n => between(ui) * (n - 1) as f32,
@@ -158,17 +205,23 @@ impl App {
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Checks")));
         let r = r.on_hover_ui(|ui| {
             let waiting = super::unavailable(&self.tp);
-            match (counts, waiting) {
-                (Some(c), None) => ui.label(c.words()),
-                (Some(c), Some(why)) => {
-                    ui.label(why);
+            let Some(why) = waiting else {
+                ui.label(counts.map(Counts::all).unwrap_or_default().words());
+                ui.weak(tr("All the warnings about the toolpath"));
+                return;
+            };
+            ui.label(why);
+            if let Some(c) = counts {
+                if c.drawing.total() > 0 {
+                    ui.label(c.drawing.words());
+                }
+                if let Some(old) = c.toolpath {
                     ui.weak(tr_f(
                         "Before the last change: {counts}",
-                        &[("counts", &c.words())],
-                    ))
+                        &[("counts", &old.words())],
+                    ));
                 }
-                (None, why) => ui.label(why.unwrap_or_default()),
-            };
+            }
             ui.weak(tr("All the warnings about the toolpath"));
         });
         if let Some(c) = counts {
@@ -192,7 +245,7 @@ impl App {
 }
 
 /// The counts, or a tick when there are none, against the right end of `at`.
-fn paint(ui: &Ui, at: egui::Rect, current: bool, list: &[(Level, usize)]) {
+fn paint(ui: &Ui, at: egui::Rect, current: bool, list: &[(Level, usize, bool)]) {
     let r = sign_r(ui);
     let dark = ui.visuals().dark_mode;
     let weak = ui.visuals().weak_text_color();
@@ -209,8 +262,8 @@ fn paint(ui: &Ui, at: egui::Rect, current: bool, list: &[(Level, usize)]) {
         return;
     }
     let font = egui::TextStyle::Button.resolve(ui.style());
-    for &(level, n) in list.iter().rev() {
-        let (sign, text) = if current {
+    for &(level, n, holds) in list.iter().rev() {
+        let (sign, text) = if holds {
             (crate::msg::colour(level, dark), ui.visuals().text_color())
         } else {
             (weak, weak)

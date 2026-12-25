@@ -1,12 +1,14 @@
 //! The Checks list: every finding about the toolpath, in words, in one place. It hangs from the header's Checks button over the
 //! drawing, beside the inspector, and blocks nothing: it stays open while the drawing and the operation are changed.
 use super::counts::{level, Counts};
+use super::Drawn;
 use crate::app::{App, Level, Step};
 use crate::csd::ShowFollowing;
 use crate::frame::Side;
 use crate::icons::Icon;
 use crate::theme::{radius, space};
 use eframe::egui::{self, Rect, RichText, Ui};
+use patiocnc_core::checks::Finding;
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::toolpath::note::Remedy;
@@ -46,21 +48,35 @@ pub fn on_screen(ctx: &egui::Context) -> bool {
         .is_some_and(|at| ctx.cumulative_frame_nr() <= at + 1)
 }
 
+/// A finding of the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Row {
+    /// By its place in `ToolpathState::checks`.
+    Toolpath(usize),
+    /// By its place among the findings about the drawing.
+    Drawing(usize),
+}
+
 /// What a finding offers.
 enum Act {
     Show(usize),
-    Operation(usize),
-    Setup(usize),
-    Machines(usize),
+    Operation(Row),
+    Setup(Row),
+    Machines(Row),
 }
 
-/// The order of the rows: the errors, then the findings about the job as a whole, then operation by operation.
-fn order(tp: &crate::app::Toolpaths) -> Vec<usize> {
-    let mut rows: Vec<_> = (tp.state.checks.findings().enumerate())
-        .map(|(i, f)| (level(f) != Level::Error, f.op, i))
-        .collect();
+/// The order of the rows: the errors, then the findings about the job as a whole, then operation by operation. Findings of an older
+/// program (`old`) come after all that is known to hold.
+fn order(tp: &crate::app::Toolpaths, drawn: &Drawn, old: bool) -> Vec<Row> {
+    let toolpath = (tp.state.checks.findings().enumerate())
+        .filter(|_| tp.state.output.is_some())
+        .map(|(i, f)| (old, level(f) != Level::Error, f.op, Row::Toolpath(i)));
+    let drawing = drawn
+        .iter()
+        .map(|(i, f)| (false, level(f) != Level::Error, f.op, Row::Drawing(i)));
+    let mut rows: Vec<_> = toolpath.chain(drawing).collect();
     rows.sort_unstable();
-    rows.into_iter().map(|(_, _, i)| i).collect()
+    rows.into_iter().map(|r| r.3).collect()
 }
 
 impl App {
@@ -77,13 +93,32 @@ impl App {
         }
     }
 
-    /// The operation a finding is about, by its place in the project the checked program was made from. `None` once it is gone.
-    pub(super) fn found_in(&self, i: usize) -> Option<OperationId> {
-        let op = self.tp.state.checks.get(i)?.op?;
-        let now = self.doc.data();
-        let made = self.tp.state.out_from.as_deref().unwrap_or(now);
-        let id = made.ops.get(op)?.id;
-        now.ops.iter().any(|o| o.id == id).then_some(id)
+    /// The operation a finding is about. `None` once it is gone.
+    pub(super) fn found_in(&self, drawn: &Drawn, row: Row) -> Option<OperationId> {
+        let ops = &self.doc.data().ops;
+        match row {
+            Row::Toolpath(i) => {
+                let id = self.tp.state.checks.operation(i)?;
+                ops.iter().any(|o| o.id == id).then_some(id)
+            }
+            Row::Drawing(i) => Some(ops.get(drawn.0.get(i)?.op?)?.id),
+        }
+    }
+
+    /// A finding numbers the clamps as they were when the program was checked: not once one was added or removed.
+    fn clamps_as_checked(&self) -> bool {
+        self.tp.state.clamps_checked == self.doc.data().clamps.len()
+    }
+
+    /// What became of the operation that the finding of an older program numbers, when that number is not its own now.
+    fn moved(&self, i: usize) -> Option<String> {
+        let then = self.tp.state.checks.get(i)?.op?;
+        let id = self.tp.state.checks.operation(i)?;
+        match self.doc.data().ops.iter().position(|o| o.id == id) {
+            None => Some(tr("operation removed").to_string()),
+            Some(now) if now != then => Some(tr_f("now operation {n}", &[("n", &(now + 1))])),
+            Some(_) => None,
+        }
     }
 
     /// Draws the list when it is open. `views`: the drawing and the 3D view. `left` and `right`: the side panels on screen.
@@ -97,6 +132,7 @@ impl App {
         if !self.ui.win.checks {
             return;
         }
+        let drawn = self.drawing_checks();
         let scale = crate::theme::text_scale(ctx);
         let button = ctx
             .data(|d| d.get_temp::<crate::csd::HeaderLayout>(egui::Id::unique("header_layout")))
@@ -153,13 +189,13 @@ impl App {
                     ui.spacing_mut().item_spacing.y = 0.;
                     crate::csd::allow_tab_in(ctx, ui.layer_id());
                     let focus = ctx.data_mut(|d| d.remove_temp::<bool>(focus_key()).is_some());
-                    close = self.list_head(ui, focus && self.tp.state.checks.is_empty());
+                    close = self.list_head(ui, &drawn, focus);
                     let room = (free.bottom() - ui.min_rect().bottom()).max(80.);
                     egui::ScrollArea::vertical()
                         .max_height(room)
                         .min_scrolled_height(0.)
                         .auto_shrink([false, true])
-                        .show_following(ui, |ui| act = self.list_rows(ui, focus));
+                        .show_following(ui, |ui| act = self.list_rows(ui, &drawn, focus));
                 });
             });
         let now = ctx.cumulative_frame_nr();
@@ -180,21 +216,44 @@ impl App {
         }
         match act {
             Some(Act::Show(i)) => super::show_in_3d(&self.tp, &mut self.ui, i),
-            Some(Act::Operation(i)) => self.go_to_finding(ctx, i),
-            Some(Act::Setup(i)) => {
-                self.ui.check_sel = Some(i);
+            Some(Act::Operation(row)) => self.go_to_finding(ctx, &drawn, row),
+            Some(Act::Setup(row)) => {
+                let clamp = self
+                    .pick(&drawn, row)
+                    .and_then(|f| f.clamps.iter().copied().min());
+                let clamp = clamp.filter(|_| self.clamps_as_checked());
                 self.open_job_setup(ctx);
+                if let Some(i) = clamp {
+                    crate::panels::show_clamp(ctx, i);
+                }
             }
-            Some(Act::Machines(i)) => {
-                self.ui.check_sel = Some(i);
+            Some(Act::Machines(row)) => {
+                self.pick(&drawn, row);
                 self.ui.win.machines = true;
             }
             None => {}
         }
     }
 
-    /// The title, what is known about the program on hand, and the close button. True when that was pressed.
-    fn list_head(&self, ui: &mut Ui, focus: bool) -> bool {
+    /// Marks the row that is followed, and its place in the 3D view when it has one.
+    pub(super) fn pick(&mut self, drawn: &Drawn, row: Row) -> Option<Finding> {
+        match row {
+            Row::Toolpath(i) => {
+                self.ui.check_sel = Some(i);
+                self.tp.state.checks.get(i).cloned()
+            }
+            Row::Drawing(i) => {
+                self.ui.check_sel = None;
+                drawn.0.get(i).cloned()
+            }
+        }
+    }
+
+    /// The title, what is known about the program on hand, and the close button, which takes the `focus` when there is no row for it.
+    /// True when that was pressed.
+    fn list_head(&self, ui: &mut Ui, drawn: &Drawn, focus: bool) -> bool {
+        let counts = Counts::of(&self.tp, drawn).map(Counts::all);
+        let known = counts.filter(|c| c.total() > 0);
         let margin = egui::Margin::symmetric(space::L as i8, space::M as i8);
         let mut close = false;
         egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
@@ -203,13 +262,12 @@ impl App {
                 ui.strong(tr("Checks"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let r = crate::icons::small_icon_button(ui, Icon::Close, true, tr("Close"));
-                    if focus {
+                    if focus && known.is_none() {
                         r.request_focus();
                         crate::csd::show_focus(ui.ctx());
                     }
                     close = r.clicked();
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let known = Counts::of(&self.tp).filter(|c| c.total() > 0);
                         if let Some(word) = crate::notices::outdated(&self.tp) {
                             if self.tp.state.output.is_some() {
                                 ui.weak(word);
@@ -224,15 +282,16 @@ impl App {
         close
     }
 
-    fn list_rows(&self, ui: &mut Ui, mut focus: bool) -> Option<Act> {
+    fn list_rows(&self, ui: &mut Ui, drawn: &Drawn, mut focus: bool) -> Option<Act> {
         let tp = &self.tp;
         let waiting = super::unavailable(tp);
         let mut act = None;
-        let note = |ui: &mut Ui, text: &str| {
+        let rows = order(tp, drawn, waiting.is_some());
+        let note = |ui: &mut Ui, text: &str, top: i8| {
             let margin = egui::Margin {
                 left: space::L as i8,
                 right: space::L as i8,
-                top: 0,
+                top,
                 bottom: space::L as i8,
             };
             egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
@@ -240,24 +299,36 @@ impl App {
                 ui.add(egui::Label::new(RichText::new(text).weak()).wrap());
             });
         };
-        if tp.state.output.is_none() || tp.state.checks.is_empty() {
+        if rows.is_empty() {
             note(
                 ui,
                 waiting.unwrap_or(tr("Nothing found: no move goes deeper than the cutting length, through the stock at rapid speed, outside the machine or into a clamp.")),
+                0,
             );
             return None;
         }
-        if let Some(why) = waiting {
-            note(ui, why);
-        }
-        for i in order(tp) {
+        let line = |ui: &mut Ui| {
             let line = ui.visuals().widgets.noninteractive.bg_stroke;
-            let (r, _) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), line.width),
-                egui::Sense::hover(),
-            );
+            let size = egui::vec2(ui.available_width(), line.width);
+            let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
             ui.painter().hline(r.x_range(), r.center().y, line);
-            act = self.row(ui, i, waiting, &mut focus).or(act);
+        };
+        // why the rows below it may no longer hold; what the drawing says now stands above it
+        let holds = rows.iter().filter(|r| matches!(r, Row::Drawing(_)));
+        let mut why = waiting.map(|why| (why, holds.count()));
+        for (at, &row) in rows.iter().enumerate() {
+            if let Some((text, _)) = why.take_if(|(_, holds)| *holds == at) {
+                if at > 0 {
+                    line(ui);
+                }
+                note(ui, text, if at > 0 { space::M as i8 } else { 0 });
+            }
+            line(ui);
+            act = self.row(ui, drawn, row, waiting, &mut focus).or(act);
+        }
+        if let Some((text, _)) = why {
+            line(ui);
+            note(ui, text, space::M as i8);
         }
         act
     }
@@ -265,13 +336,20 @@ impl App {
     fn row(
         &self,
         ui: &mut Ui,
-        i: usize,
+        drawn: &Drawn,
+        row: Row,
         waiting: Option<&'static str>,
         focus: &mut bool,
     ) -> Option<Act> {
-        let f = self.tp.state.checks.get(i)?;
+        let checks = &self.tp.state.checks;
+        let (i, f) = match row {
+            Row::Toolpath(i) => (Some(i), checks.get(i)?),
+            Row::Drawing(i) => (None, drawn.0.get(i)?),
+        };
+        // the drawing's findings are of the project as it is now
+        let waiting = waiting.filter(|_| i.is_some());
         let mut act = None;
-        let picked = self.ui.check_sel == Some(i);
+        let picked = i.is_some() && self.ui.check_sel == i;
         let fill = if picked {
             ui.visuals().widgets.noninteractive.weak_bg_fill
         } else {
@@ -311,13 +389,25 @@ impl App {
                 ui.vertical(|ui| {
                     // one line of text high, so that the title stands beside its sign
                     let tall = std::mem::replace(&mut ui.spacing_mut().interact_size.y, h);
+                    // on a line of its own when it does not fit beside the title
+                    let tag = |ui: &mut Ui, text: String| {
+                        ui.add(egui::Label::new(RichText::new(text).weak()).extend());
+                    };
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(f.kind.title()).strong().color(text));
-                        if f.count > 1 {
-                            ui.weak(tr_f("({count} moves)", &[("count", &f.count)]));
+                        let title = if self.clamps_as_checked() {
+                            f.title()
+                        } else {
+                            f.kind.title().into()
+                        };
+                        ui.label(RichText::new(title).strong().color(text));
+                        if f.count > 1 && f.mv.is_some() {
+                            tag(ui, tr_f("({count} moves)", &[("count", &f.count)]));
                         }
-                        if self.tp.state.checks.part(i).is_some_and(|p| p > 0) {
-                            ui.weak(tr("plug piece"));
+                        if i.and_then(|i| checks.part(i)).is_some_and(|p| p > 0) {
+                            tag(ui, tr("plug piece").into());
+                        }
+                        if let Some(now) = i.and_then(|i| self.moved(i)) {
+                            tag(ui, now);
                         }
                     });
                     ui.spacing_mut().interact_size.y = tall;
@@ -325,19 +415,19 @@ impl App {
                     ui.add(egui::Label::new(msg).wrap());
                     ui.add_space(space::XXS);
                     ui.horizontal_wrapped(|ui| {
-                        if self.found_in(i).is_some() {
-                            offer(ui, true, tr("Go to operation"), Act::Operation(i));
+                        if self.found_in(drawn, row).is_some() {
+                            offer(ui, true, tr("Go to operation"), Act::Operation(row));
                         }
                         match f.leads_to() {
                             Remedy::Stock => {
-                                offer(ui, true, tr("Job setup"), Act::Setup(i));
+                                offer(ui, true, tr("Job setup"), Act::Setup(row));
                             }
                             Remedy::Machine | Remedy::Post => {
-                                offer(ui, true, tr("Machines…"), Act::Machines(i));
+                                offer(ui, true, tr("Machines…"), Act::Machines(row));
                             }
                             _ => {}
                         }
-                        if f.mv.is_some() {
+                        if let Some(i) = i.filter(|_| f.mv.is_some()) {
                             offer(ui, waiting.is_none(), tr("Show in 3D"), Act::Show(i))
                                 .on_hover_text(tr(
                                     "Jump the preview to the first move that does it",

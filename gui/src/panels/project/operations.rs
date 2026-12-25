@@ -346,7 +346,7 @@ pub(super) fn operations_section(
         op_notes: ctx.op_notes,
     };
 
-    crate::fields::row::focus::begin(ui.ctx(), id);
+    crate::fields::row::focus::begin(ui.ctx(), egui::Id::unique(id));
     let res = ui
         .push_id(id, |ui| {
             show_card_body(ui, &mut edited, sel, tab_edit, &card_ctx)

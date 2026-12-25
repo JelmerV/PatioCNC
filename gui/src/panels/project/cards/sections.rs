@@ -60,6 +60,9 @@ fn rows_of(s: Setting) -> Vec<String> {
         S::FinishLines => &["lines"],
         S::Join => &["join"],
         S::Custom => &["custom"],
+        S::Custom2 => &["custom2"],
+        S::Rough => &["rough"],
+        S::Finish => &["finish"],
         S::Air => &["air"],
         S::Pause => &["pause"],
         S::FluteProfile => &["shape"],
@@ -86,7 +89,8 @@ pub fn show_setting(
         chrome.show_op_advanced = true;
     }
     ctx.data_mut(|d| d.insert_temp(key(o.id, drawn_in(&o.p, s)), false));
-    crate::fields::row::focus::want(ctx, o.id, &rows_of(s));
+    let rows = rows_of(s).iter().map(egui::Id::unique).collect();
+    crate::fields::row::focus::want(ctx, egui::Id::unique(o.id), rows);
 }
 
 pub(in crate::panels::project) fn fold_all(

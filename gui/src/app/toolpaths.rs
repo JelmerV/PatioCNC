@@ -4,6 +4,7 @@ use super::part_edit::PartEditCtx;
 use super::{Document, ExportDone, ExportSnapshot, PiecePart};
 use crate::jobs::Job;
 use crate::memo::Memo;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::toolpath::{OpTime, Output, Timing};
 use std::collections::BTreeSet;
@@ -29,11 +30,15 @@ pub type StaleMemo = Memo<(u64, u64), Option<BTreeSet<usize>>>;
 #[derive(Debug, Default, Clone)]
 pub struct Findings {
     rows: Vec<(usize, patiocnc_core::checks::Finding)>,
+    /// The operations of the project the checked program was made from. A finding names its operation by the place in it, which can
+    /// be another operation's place in every later project.
+    ops: Vec<OperationId>,
 }
 
 impl Findings {
     pub fn clear(&mut self) {
         self.rows.clear();
+        self.ops.clear();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -64,13 +69,20 @@ impl Findings {
         self.rows.get(i).map(|(_, f)| f)
     }
 
+    /// The operation the warning at `i` is about, if it is about one.
+    pub fn operation(&self, i: usize) -> Option<OperationId> {
+        self.ops.get(self.get(i)?.op?).copied()
+    }
+
+    /// Adds a warning about the program the others are about.
     pub fn push(&mut self, part: usize, finding: patiocnc_core::checks::Finding) {
         self.rows.push((part, finding));
     }
 
-    /// Replaces every warning at once, from the list the check job produced.
-    pub fn set(&mut self, rows: Vec<(usize, patiocnc_core::checks::Finding)>) {
+    /// Replaces every warning at once, from the list the check job produced for the program made from `made`.
+    pub fn set(&mut self, rows: Vec<(usize, patiocnc_core::checks::Finding)>, made: &ProjectData) {
         self.rows = rows;
+        self.ops = made.ops.iter().map(|o| o.id).collect();
     }
 }
 
@@ -500,19 +512,22 @@ mod memo_key_tests {
         assert_eq!(f.part(4), None);
         assert!(f.get(4).is_none());
         // `set` replaces the whole list, so the old pairing cannot survive it
-        f.set(vec![(
-            1,
-            patiocnc_core::checks::Finding {
-                remedy: None,
-                kind: patiocnc_core::checks::Kind::Spoilboard,
-                op: None,
-                mv: None,
-                at: [0.0; 3],
-                count: 1,
-                msg: "only one".into(),
-                clamps: vec![],
-            },
-        )]);
+        f.set(
+            vec![(
+                1,
+                patiocnc_core::checks::Finding {
+                    remedy: None,
+                    kind: patiocnc_core::checks::Kind::Spoilboard,
+                    op: None,
+                    mv: None,
+                    at: [0.0; 3],
+                    count: 1,
+                    msg: "only one".into(),
+                    clamps: vec![],
+                },
+            )],
+            &patiocnc_core::shapes::blank_project().data,
+        );
         assert_eq!(f.rows().map(|(p, _)| p).collect::<Vec<_>>(), [1]);
         f.clear();
         assert!(f.is_empty() && f.part(0).is_none());

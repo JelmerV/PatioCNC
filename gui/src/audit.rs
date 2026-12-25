@@ -158,7 +158,7 @@ fn audit(label: &str, a: &mut App, screen: egui::Vec2) -> Vec<String> {
     let scr = Rect::from_min_size(Pos2::ZERO, screen);
     let all = texts(&out.shapes);
     for n in &notes {
-        // a text another window is over (the ready-made library over the library) is not this window's
+        // a text another window is over (the ready-made library over the tool library) is not this window's
         let over = |t: &T| {
             ctx.layer_id_at(t.rect.center())
                 .is_some_and(|l| l.id != n.layer)
@@ -625,23 +625,12 @@ pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("checks", |a| a.ui.win.checks = true),
         ("before you export", |a| {
-            use patiocnc_core::checks::{Finding, Kind};
             // the real checks must be in first: they would take this warning's place at any moment
             a.finish_generation();
             a.finish_checks();
-            a.tp.state.checks.set(vec![(
-                0,
-                Finding {
-                    remedy: None,
-                    kind: Kind::OutOfArea,
-                    op: Some(0),
-                    mv: Some(0),
-                    at: [0.0; 3],
-                    count: 3,
-                    msg: "The toolpath goes past the edge of the machine by 12 mm in X.".into(),
-                    clamps: vec![],
-                },
-            )]);
+            let msg = "The toolpath goes past the edge of the machine by 12 mm in X.";
+            let warning = crate::checkui::tests::found(patiocnc_core::checks::Kind::OutOfArea, msg);
+            a.tp.state.checks.set(vec![(0, warning)], a.doc.data());
             a.tp.state.checks_ver = a.tp.state.out_ver;
             a.ui.win.export_warn = true;
         }),

@@ -54,11 +54,14 @@ impl Rig {
             msg: msg.into(),
             clamps,
         };
-        rig.app.tp.state.checks.set(vec![
-            (0, finding(Kind::TooDeep, Some(1), DEEP, vec![])),
-            (0, finding(Kind::Clamp, Some(0), CLAMP, vec![0])),
-            (0, finding(Kind::OutOfArea, None, AREA, vec![])),
-        ]);
+        rig.app.tp.state.checks.set(
+            vec![
+                (0, finding(Kind::TooDeep, Some(1), DEEP, vec![])),
+                (0, finding(Kind::Clamp, Some(0), CLAMP, vec![0])),
+                (0, finding(Kind::OutOfArea, None, AREA, vec![])),
+            ],
+            rig.app.doc.data(),
+        );
         rig.app.tp.state.clamp_hits = vec![(0, vec![0])];
         rig.app.tp.state.checks_ver = rig.app.tp.state.out_ver;
         rig.settle();
@@ -245,19 +248,22 @@ fn a_finding_opens_its_operation_beside_the_list() {
 #[test]
 fn the_header_counts_a_clamp_collision() {
     let mut rig = Rig::with_findings();
-    rig.app.tp.state.checks.set(vec![(
-        0,
-        Finding {
-            remedy: None,
-            kind: Kind::Clamp,
-            op: Some(0),
-            mv: Some(0),
-            at: [0.0; 3],
-            count: 1,
-            msg: CLAMP.into(),
-            clamps: vec![0],
-        },
-    )]);
+    rig.app.tp.state.checks.set(
+        vec![(
+            0,
+            Finding {
+                remedy: None,
+                kind: Kind::Clamp,
+                op: Some(0),
+                mv: Some(0),
+                at: [0.0; 3],
+                count: 1,
+                msg: CLAMP.into(),
+                clamps: vec![0],
+            },
+        )],
+        rig.app.doc.data(),
+    );
     rig.settle();
     let header: crate::csd::HeaderLayout = rig
         .ctx

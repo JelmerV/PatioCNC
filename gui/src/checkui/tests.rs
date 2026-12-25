@@ -1,7 +1,9 @@
 use super::*;
 use patiocnc_core::checks::{Finding, Kind};
 
+mod agree;
 mod list;
+pub use list::found;
 
 fn app() -> App {
     let mut a = App::new(None);
@@ -39,9 +41,10 @@ fn the_export_question_leads_to_the_list() {
         }
     }
     let mut a = app();
-    a.tp.state
-        .checks
-        .set(vec![(0, finding(0, "Goes past the edge of the machine."))]);
+    a.tp.state.checks.set(
+        vec![(0, finding(0, "Goes past the edge of the machine."))],
+        a.doc.data(),
+    );
     a.tp.state.checks_ver = a.tp.state.out_ver;
     a.ui.win.export_warn = true;
     let ctx = egui::Context::default();
@@ -93,9 +96,10 @@ fn exporting_asks_only_while_there_are_warnings_and_only_once_for_the_same_ones(
     assert!(!a.ui.win.export_warn);
     a.ui.win.export = false;
     // a warning: the question comes first and nothing is exported yet
-    a.tp.state
-        .checks
-        .set(vec![(0, finding(0, "Goes past the edge of the machine."))]);
+    a.tp.state.checks.set(
+        vec![(0, finding(0, "Goes past the edge of the machine."))],
+        a.doc.data(),
+    );
     a.tp.state.checks_ver = a.tp.state.out_ver;
     a.export_gcode_dialog();
     assert!(a.ui.win.export_warn && !a.ui.win.export);
@@ -106,10 +110,13 @@ fn exporting_asks_only_while_there_are_warnings_and_only_once_for_the_same_ones(
     assert!(!a.ui.win.export_warn);
     a.ui.win.export = false;
     // a different warning asks again
-    a.tp.state.checks.set(vec![
-        (0, finding(0, "Goes past the edge of the machine.")),
-        (0, finding(0, "Another one.")),
-    ]);
+    a.tp.state.checks.set(
+        vec![
+            (0, finding(0, "Goes past the edge of the machine.")),
+            (0, finding(0, "Another one.")),
+        ],
+        a.doc.data(),
+    );
     a.export_gcode_dialog();
     assert!(a.ui.win.export_warn);
     // warnings from an older toolpath do not count
@@ -191,6 +198,10 @@ fn the_generators_warnings_join_the_list_and_a_repeat_of_a_check_is_left_out() {
         panic!("the shapes beyond the stock are in the list")
     };
     assert!(s.msg.contains("beyond the stock"), "{}", s.msg);
+    let out = a.tp.state.output.as_ref().unwrap();
+    let note = (out.notes.iter()).find(|n| s.msg.contains(n.plain()));
+    let named = note.expect("it is the generator's note").remedy();
+    assert_eq!(s.remedy, Some(named), "what the note named is kept");
     assert!(a.tp.state.checks.rows().all(|(p, _)| p == 0));
 }
 

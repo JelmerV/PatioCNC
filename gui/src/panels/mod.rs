@@ -22,6 +22,7 @@ pub use self::dialogs::*;
 pub use self::menu::*;
 pub use self::project::*;
 pub use self::status::status_bar;
+pub use self::stock::show_clamp;
 use self::stock::*;
 
 /// User names are project metadata; operation types still determine machining behavior.
@@ -167,6 +168,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     let mut sheet = false;
     let mut export_ops = ExportOps::default();
     let mut open_checks = false;
+    let drawn = app.drawing_checks();
     match (&app.tp.state.output, tab) {
         (Some(main), ExportTab::Gcode | ExportTab::Export) => {
             let o = std::sync::Arc::clone(
@@ -196,7 +198,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                                 export_ops.show(ui, &app.doc, &mut app.tp, app.canvas.solo_op);
                             });
                         ui.add_space(crate::theme::space::S);
-                        open_checks = crate::checkui::counts::line(ui, &app.tp);
+                        open_checks = crate::checkui::counts::line(ui, &app.tp, &drawn);
                         ui.add_space(crate::theme::space::S);
                         egui::CollapsingHeader::new(
                             egui::RichText::new(tr("What this will do")).strong(),

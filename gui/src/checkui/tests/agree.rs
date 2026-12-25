@@ -1,0 +1,410 @@
+//! Every place that counts, names or follows a finding says the same: also once the project is not the one that was checked, and for
+//! the findings that need no toolpath.
+use super::list::{counts, found, Rig, DEEP, WINDOW};
+use crate::app::{App, ExportTab, Step};
+use crate::checkui::list::Row;
+use crate::checkui::{counts::Tally, unavailable};
+use eframe::egui::{self, vec2};
+use patiocnc_core::checks::{Finding, Kind};
+use patiocnc_core::i18n::tr;
+use patiocnc_core::ids::OperationId;
+use patiocnc_core::opkind::{OpKind, Setting};
+use patiocnc_core::opstate::OpState;
+
+fn load(name: &str) -> App {
+    let mut a = App::new(None);
+    a.open(&format!(
+        "{}/../tests/data/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ));
+    a.regenerate();
+    a.finish_checks();
+    a
+}
+
+impl Rig {
+    fn with(mut a: App) -> Self {
+        let mut rig = Self::new(WINDOW, 1.);
+        a.ctx = rig.ctx.clone();
+        a.ui.step = Step::Operations;
+        (a.ui.show_left, a.ui.show_right) = (true, true);
+        rig.app = a;
+        rig.settle();
+        rig
+    }
+    /// The new program is there and its checks are not.
+    fn made_not_checked(&mut self) {
+        self.app.regenerate();
+        let (tx, pending) = crate::jobs::Job::pending();
+        std::mem::forget(tx);
+        self.app.tp.jobs.checks_job = Some(pending);
+        self.settle();
+        assert!(unavailable(&self.app.tp).is_some());
+    }
+    fn leads_to(&mut self) -> Option<OperationId> {
+        let drawn = self.app.drawing_checks();
+        self.app.found_in(&drawn, Row::Toolpath(0))
+    }
+}
+
+/// Two operations, a finding about the first of them, and the list open.
+fn two_operations() -> (Rig, OperationId, OperationId) {
+    let mut rig = Rig::with(load("two_ops_toolchange.project.json"));
+    let ops = &rig.app.doc.data().ops;
+    let (first, second) = (ops[0].id, ops[1].id);
+    rig.plant(vec![found(Kind::TooDeep, DEEP)]);
+    rig.open();
+    assert_eq!(rig.leads_to(), Some(first));
+    (rig, first, second)
+}
+
+#[test]
+fn a_finding_follows_its_operation_when_the_order_changes() {
+    let (mut rig, first, second) = two_operations();
+    assert!(rig.text("now operation").is_none());
+    rig.app.edit(None, |d| d.ops.swap(0, 1));
+    assert_eq!(rig.leads_to(), Some(first), "not made yet");
+    rig.made_not_checked();
+    assert_eq!(rig.app.doc.data().ops[0].id, second);
+    assert!(rig.text("now operation 2").is_some());
+    rig.go();
+    assert_eq!(rig.app.doc.data().act, Some(first));
+    // back in the order that was checked
+    let ctx = rig.ctx.clone();
+    (rig.app).run_action(&ctx, crate::app::actions::ActionId::Undo);
+    rig.made_not_checked();
+    assert_eq!(rig.leads_to(), Some(first));
+    assert!(rig.text("now operation").is_none());
+}
+
+#[test]
+fn a_finding_of_a_deleted_operation_leads_nowhere_until_it_is_back() {
+    let (mut rig, first, second) = two_operations();
+    rig.app.edit(None, |d| {
+        patiocnc_core::shapes::remove_operation(d, first);
+    });
+    rig.app.regenerate();
+    rig.app.tp.jobs.checks_job = Some(crate::jobs::Job::lost());
+    rig.settle();
+    assert_eq!(rig.app.doc.data().ops[0].id, second);
+    assert_eq!(rig.leads_to(), None);
+    assert!(rig.text(DEEP).is_some(), "still said, as not checked again");
+    assert!(rig.text(tr("operation removed")).is_some());
+    assert!(rig.text(tr("Go to operation")).is_none());
+    let ctx = rig.ctx.clone();
+    (rig.app).run_action(&ctx, crate::app::actions::ActionId::Undo);
+    rig.made_not_checked();
+    assert_eq!(rig.leads_to(), Some(first));
+    rig.go();
+    assert_eq!(rig.app.doc.data().act, Some(first));
+}
+
+#[test]
+fn another_project_takes_no_finding_over() {
+    let (mut rig, first, _) = two_operations();
+    // the same project again: its operations have the same ids
+    rig.app.open(&format!(
+        "{}/../tests/data/two_ops_toolchange.project.json",
+        env!("CARGO_MANIFEST_DIR")
+    ));
+    assert_eq!(rig.app.doc.data().ops[0].id, first);
+    assert_eq!(rig.leads_to(), None);
+    rig.made_not_checked();
+    assert_eq!(rig.leads_to(), None);
+    assert!(rig.text(DEEP).is_none());
+}
+
+/// A finding picked in the list is no longer picked once other findings took its place.
+#[test]
+fn new_findings_are_not_picked_for_the_old() {
+    let mut rig = Rig::new(WINDOW, 1.);
+    rig.open();
+    rig.app.edit(None, |d| d.ops[0].p.depth = 15.0);
+    rig.app.regenerate();
+    let (_tx, pending) = crate::jobs::Job::pending();
+    let real = rig.app.tp.jobs.checks_job.replace(pending);
+    rig.settle();
+    rig.go();
+    assert!(rig.app.ui.check_sel.is_some());
+    rig.app.tp.jobs.checks_job = real;
+    rig.app.finish_checks();
+    assert_eq!(rig.app.ui.check_sel, None);
+}
+
+/// Two open lines on an operation that cuts closed shapes, beside the closed ones.
+fn with_open_lines() -> App {
+    let mut a = load("outside_holes.project.json");
+    let op = a.doc.data().ops[0].id;
+    a.edit(None, |d| {
+        for y in [90., 100.] {
+            let line = patiocnc_core::shapes::new_poly(&[[10., y], [40., y]], false, Some(op));
+            d.loops.push(line.unwrap());
+        }
+        patiocnc_core::ids::normalize(d);
+    });
+    a.regenerate();
+    a.finish_checks();
+    a
+}
+
+/// The number of warnings each place says: the operation's row, the header, the Export panel, the review before the file is written.
+fn agree(rig: &mut Rig, n: usize) {
+    let warnings = Tally {
+        errors: 0,
+        warnings: n,
+    };
+    assert_eq!(rig.app.op_states()[0], OpState::Warning { count: n });
+    assert_eq!(counts(&mut rig.app).unwrap().all(), warnings);
+    let header: Vec<_> = rig.counted().into_iter().map(|c| c.0).collect();
+    assert_eq!(header, [n.to_string()]);
+    assert_eq!(rig.texts(tr("Go to operation")).len(), n);
+    assert!(rig.text(tr(super::NOTHING_FOUND)).is_none());
+    let words = warnings.words();
+    let list = rig.at();
+    let outside = |rig: &Rig| {
+        let said = rig.texts(&words);
+        said.iter().any(|(r, _)| !list.contains_rect(*r))
+    };
+    rig.app.ui.show_export_tab(ExportTab::Export);
+    rig.settle();
+    assert!(outside(rig), "the Export panel");
+    rig.app.ui.step = Step::Operations;
+    rig.app.ui.win.export = true;
+    rig.settle();
+    assert!(outside(rig), "the review");
+    rig.app.ui.win.export = false;
+    rig.settle();
+}
+
+#[test]
+fn skipped_open_shapes_are_said_alike_everywhere() {
+    let mut rig = Rig::with(with_open_lines());
+    assert!(rig.app.tp.state.checks.is_empty(), "the drawing's alone");
+    rig.open();
+    agree(&mut rig, 1);
+    let weak = rig.ctx.global_style().visuals.weak_text_color();
+    let said = "2 open shapes are skipped";
+    assert_ne!(rig.texts(said)[0].1, weak);
+    assert!(rig.text("moves)").is_none(), "it counts shapes");
+    // it is known at once: while the toolpath is checked it is neither grey nor counted again
+    let (_tx, pending) = crate::jobs::Job::pending();
+    rig.app.tp.jobs.checks_job = Some(pending);
+    rig.app.tp.state.checks_ver = rig.app.tp.state.out_ver.wrapping_sub(1);
+    rig.settle();
+    assert!(rig.text(tr("checking…")).is_some());
+    agree(&mut rig, 1);
+    assert_ne!(rig.texts(said)[0].1, weak);
+    assert_ne!(rig.counted()[0].1, weak);
+    // a finding of the older program beside it is grey, and so is the number that has it in it
+    let old = (0, found(Kind::TooDeep, DEEP));
+    (rig.app.tp.state.checks).set(vec![old], rig.app.doc.data());
+    rig.settle();
+    assert_eq!(rig.texts(DEEP)[0].1, weak);
+    assert_ne!(rig.texts(said)[0].1, weak);
+    assert_eq!(rig.counted()[0], ("2".to_owned(), weak));
+    rig.plant(vec![found(Kind::TooDeep, DEEP)]);
+    agree(&mut rig, 2);
+    // it leads to the shapes of its operation
+    rig.plant(vec![]);
+    rig.go();
+    let (_, at) = rig.focus().expect("the button has the focus");
+    assert!(at.contains_rect(rig.text(tr("Edit shapes…")).unwrap()));
+}
+
+/// Without a program the drawing's findings are still known, and none of them passes for a finished check.
+#[test]
+fn skipped_open_shapes_are_said_without_a_program() {
+    let mut rig = Rig::with(with_open_lines());
+    rig.app.apply_generated(Err("refused".into()), 0.0);
+    rig.open();
+    let c = counts(&mut rig.app).unwrap();
+    assert_eq!(
+        (c.toolpath, c.drawing.warnings, c.current),
+        (None, 1, false)
+    );
+    assert_eq!(rig.counted().len(), 1);
+    assert!(rig.text("2 open shapes are skipped").is_some());
+    assert!(rig.text(unavailable(&rig.app.tp).unwrap()).is_some());
+}
+
+/// The question before an export is about the toolpath's findings: the drawing's neither ask it nor are remembered with the answer.
+#[test]
+fn skipped_open_shapes_do_not_change_when_the_export_asks() {
+    let mut rig = Rig::with(with_open_lines());
+    let nothing = App::new(None).checks_key();
+    assert_eq!(rig.app.checks_key(), nothing);
+    rig.app.export_gcode_dialog();
+    assert!(!rig.app.ui.win.export_warn && rig.app.ui.win.export);
+    rig.app.ui.win.export = false;
+    rig.plant(vec![found(Kind::TooDeep, DEEP)]);
+    rig.app.export_gcode_dialog();
+    assert!(rig.app.ui.win.export_warn);
+    rig.settle();
+    assert!(rig.text("2 warnings").is_some(), "the number of the header");
+    rig.click(rig.text(tr("Export anyway")).unwrap().center());
+    rig.app.ui.win.export = false;
+    // the lines go: the same toolpath findings are not asked about again
+    rig.app.edit(None, |d| {
+        d.loops.truncate(d.loops.len() - 2);
+    });
+    rig.app.regenerate();
+    rig.plant(vec![found(Kind::TooDeep, DEEP)]);
+    rig.app.export_gcode_dialog();
+    assert!(!rig.app.ui.win.export_warn && rig.app.ui.win.export);
+}
+
+/// On every project of the tests the list has as many findings about an operation as its state counts, and the header has them all.
+#[test]
+fn the_list_and_the_operation_states_agree_on_real_projects() {
+    let mut compared = 0;
+    for name in [
+        "holder_clamp.json",
+        "outside_holes.project.json",
+        "parts.project.json",
+        "two_ops_toolchange.project.json",
+    ] {
+        for depth in [3., 16.] {
+            let mut a = load(name);
+            a.edit(None, |d| {
+                let op = d.ops[0].id;
+                let points = [[10., 10.], [40., 30.]];
+                let line = patiocnc_core::shapes::new_poly(&points, false, Some(op));
+                d.loops.push(line.unwrap());
+                d.ops.iter_mut().for_each(|o| o.p.depth = depth);
+                patiocnc_core::ids::normalize(d);
+            });
+            a.regenerate();
+            a.finish_checks();
+            if a.tp.state.output.is_none() {
+                continue;
+            }
+            let drawn = a.drawing_checks();
+            let checks = a.tp.state.checks.clone();
+            let all: Vec<_> = (checks.findings())
+                .chain(drawn.iter().map(|(_, f)| f))
+                .collect();
+            for (k, state) in a.op_states().iter().enumerate() {
+                let mine = all.iter().copied().filter(|f| f.op == Some(k));
+                let (errors, warnings): (Vec<_>, Vec<_>) = mine.partition(|f| f.kind.is_error());
+                match state {
+                    OpState::Error { count } => assert_eq!(*count, errors.len(), "{name} {k}"),
+                    OpState::Warning { count } => {
+                        assert_eq!((errors.len(), *count), (0, warnings.len()), "{name} {k}");
+                    }
+                    _ => assert_eq!(errors.len() + warnings.len(), 0, "{name} {k}"),
+                }
+                compared += 1;
+            }
+            assert_eq!(counts(&mut a).unwrap().all().total(), all.len(), "{name}");
+        }
+    }
+    assert!(compared > 6, "{compared}");
+}
+
+/// Every clamp an operation runs into is named, in the list and in the question before an export.
+#[test]
+fn a_collision_names_all_its_clamps() {
+    let mut rig = Rig::new(vec2(1354., 800.), 1.);
+    let hits = |kind, clamps| Finding {
+        clamps,
+        ..found(kind, "Runs into a clamp.")
+    };
+    let all = [
+        hits(Kind::Holder, vec![0]),
+        hits(Kind::Clamp, vec![2, 0]),
+        hits(Kind::Clamp, vec![1, 0, 2]),
+    ];
+    let titles = [
+        "Tool holder hits clamp 1",
+        "Tool hits clamps 1 and 3",
+        "Tool hits clamps 1, 2 and 3",
+    ];
+    rig.plant(all.to_vec());
+    rig.open();
+    for t in titles {
+        assert!(rig.text(t).is_some(), "{t} in the list");
+    }
+    rig.app.ui.win.checks = false;
+    rig.app.export_gcode_dialog();
+    rig.settle();
+    for t in titles {
+        assert!(rig.text(t).is_some(), "{t} in the question");
+    }
+    // the numbers are of the clamps that were checked
+    rig.app.ui.win.export_warn = false;
+    rig.open();
+    rig.app.edit(None, |d| d.clamps.clear());
+    rig.frame(vec![]);
+    assert!(rig.text(titles[0]).is_none());
+    assert!(rig.text(Kind::Holder.title()).is_some());
+}
+
+/// The job setup opens at the clamp of the finding, unfolded and in sight.
+#[test]
+fn a_collision_leads_to_its_clamp_in_the_job_setup() {
+    let mut rig = Rig::new(WINDOW, 1.);
+    let mut far = rig.app.doc.data().clamps[0].clone();
+    far.x = 170.0;
+    rig.app.edit(None, |d| d.clamps.extend([far.clone(), far]));
+    rig.app.regenerate();
+    rig.app.finish_checks();
+    let folded = egui::Id::unique("clamp_folded");
+    rig.ctx.data_mut(|d| d.insert_temp(folded, vec![true; 3]));
+    crate::widgets::set_sidebar_collapsed(&rig.ctx, vec!["clamps".into()]);
+    rig.plant(vec![Finding {
+        clamps: vec![2, 1],
+        ..found(Kind::Clamp, DEEP)
+    }]);
+    rig.open();
+    let list = rig.at();
+    let buttons = rig.texts(tr("Job setup"));
+    let button = buttons.iter().find(|(r, _)| list.contains_rect(*r));
+    rig.click(button.unwrap().0.center());
+    rig.settle();
+    let title = rig.text("Clamp 2").expect("the clamp is in sight");
+    let field = rig.control(("clamp", 1usize));
+    let (_, at) = rig.focus().expect("its first number has the focus");
+    assert!(field.expand(2.).contains_rect(at), "{field} {at}");
+    assert!(title.bottom() <= field.top() && field.bottom() < WINDOW.y - 40.);
+}
+
+#[test]
+fn a_finding_of_a_plug_piece_says_so() {
+    let mut rig = Rig::new(WINDOW, 1.);
+    rig.plant(vec![found(Kind::TooDeep, DEEP)]);
+    rig.open();
+    assert!(rig.text(tr("plug piece")).is_none());
+    let row = (1, found(Kind::TooSmall, "Too small."));
+    (rig.app.tp.state.checks).push(row.0, row.1);
+    rig.settle();
+    let tag = rig.texts(tr("plug piece"));
+    let title = rig.text(Kind::TooSmall.title()).unwrap();
+    assert_eq!(tag.len(), 1);
+    assert!((tag[0].0.center().y - title.center().y).abs() < 2.);
+}
+
+/// A relief's two steps and the feeds of each are settings with a tick box of their own.
+#[test]
+fn a_note_about_a_step_of_a_relief_leads_to_it() {
+    let mut rig = Rig::new(vec2(1354., 900.), 1.);
+    let ctx = rig.ctx.clone();
+    for (setting, row) in [
+        (Setting::Custom, "custom"),
+        (Setting::Custom2, "custom2"),
+        (Setting::Rough, "rough"),
+        (Setting::Finish, "finish"),
+    ] {
+        rig.app.edit(None, |d| d.ops[0].p.kind = OpKind::Relief);
+        let op = rig.app.doc.data().ops[0].clone();
+        rig.app.inspect_operation(&ctx, op.id);
+        let tools = rig.app.doc.data().tools.clone();
+        crate::panels::show_setting(&ctx, &mut rig.app.ui, &op, &tools, setting);
+        for _ in 0..16 {
+            // a relief without a model has no toolpath to wait for
+            rig.app.tp.state.gen_pending = false;
+            rig.frame(vec![]);
+        }
+        let (_, at) = rig.focus().expect("a tick box has the focus");
+        assert!(rig.control(row).expand(2.).intersects(at), "{setting:?}");
+    }
+}

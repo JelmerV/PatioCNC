@@ -1,14 +1,13 @@
 //! Taking the keyboard focus to a row by its key, from outside the form: the row may be on a form that is only drawn in the next
 //! frames (another step, a panel that opens, a section that unfolds).
 use eframe::egui::{self, Id, Rect, Response, Ui};
-use patiocnc_core::ids::OperationId;
 
 /// How many frames the wish waits for its row before it is dropped: a panel, a section and egui's sizing passes take a few.
 const PATIENCE: u64 = 12;
 
 #[derive(Clone)]
 struct Want {
-    owner: OperationId,
+    owner: Id,
     /// The rows that will do, the best first.
     rows: Vec<Id>,
     until: u64,
@@ -24,11 +23,11 @@ fn key() -> Id {
     Id::unique("focus_a_row")
 }
 
-/// Asks for the focus on the first of the rows made with these keys that the form of `owner` draws.
-pub fn want(ctx: &egui::Context, owner: OperationId, rows: &[String]) {
+/// Asks for the focus on the first of the rows with these keys (`Id::unique` of the key given to the row) that the form `owner` draws.
+pub fn want(ctx: &egui::Context, owner: Id, rows: Vec<Id>) {
     let want = Want {
         owner,
-        rows: rows.iter().map(Id::unique).collect(),
+        rows,
         until: ctx.cumulative_frame_nr() + PATIENCE,
         here: false,
         found: None,
@@ -38,8 +37,8 @@ pub fn want(ctx: &egui::Context, owner: OperationId, rows: &[String]) {
     ctx.request_repaint();
 }
 
-/// Call before the form of `owner` is drawn: moves the focus to the row that was found when it was last drawn.
-pub fn begin(ctx: &egui::Context, owner: OperationId) {
+/// Call before the form `owner` is drawn: moves the focus to the row that was found when it was last drawn.
+pub fn begin(ctx: &egui::Context, owner: Id) {
     let Some(mut w) = ctx.data(|d| d.get_temp::<Want>(key())) else {
         return;
     };

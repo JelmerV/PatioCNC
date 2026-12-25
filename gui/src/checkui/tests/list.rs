@@ -10,9 +10,9 @@ use patiocnc_core::opkind::{OpKind, Setting};
 use patiocnc_core::opstate::OpState;
 use patiocnc_core::toolpath::note::Remedy;
 
-struct Rig {
-    app: App,
-    ctx: egui::Context,
+pub(super) struct Rig {
+    pub app: App,
+    pub ctx: egui::Context,
     size: Vec2,
     time: f64,
     shapes: Vec<(egui::Shape, Rect)>,
@@ -25,7 +25,7 @@ fn flat(s: egui::Shape, clip: Rect, out: &mut Vec<(egui::Shape, Rect)>) {
     }
 }
 
-fn found(kind: Kind, msg: &str) -> Finding {
+pub fn found(kind: Kind, msg: &str) -> Finding {
     Finding {
         remedy: None,
         kind,
@@ -38,11 +38,16 @@ fn found(kind: Kind, msg: &str) -> Finding {
     }
 }
 
-const DEEP: &str = "Cuts deeper than the cutter is long.";
+pub(super) fn counts(a: &mut App) -> Option<Counts> {
+    let drawn = a.drawing_checks();
+    Counts::of(&a.tp, &drawn)
+}
+
+pub(super) const DEEP: &str = "Cuts deeper than the cutter is long.";
 
 impl Rig {
     /// A project whose toolpath runs into a clamp and cuts too deep, with its toolpath made and checked.
-    fn new(size: Vec2, scale: f32) -> Self {
+    pub fn new(size: Vec2, scale: f32) -> Self {
         let mut app = App::new(None);
         app.doc.replace(
             patiocnc_core::load_project(include_str!("../../../../tests/data/holder_clamp.json"))
@@ -69,14 +74,14 @@ impl Rig {
         rig
     }
     /// The findings of the program on hand are these.
-    fn plant(&mut self, found: Vec<Finding>) {
+    pub fn plant(&mut self, found: Vec<Finding>) {
         let rows = found.into_iter().map(|f| (0, f)).collect();
-        self.app.tp.state.checks.set(rows);
+        self.app.tp.state.checks.set(rows, self.app.doc.data());
         self.app.tp.state.checks_ver = self.app.tp.state.out_ver;
         self.app.tp.jobs.checks_job = None;
         self.settle();
     }
-    fn frame(&mut self, events: Vec<Event>) {
+    pub fn frame(&mut self, events: Vec<Event>) {
         self.time += 0.1;
         let mut input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
@@ -91,12 +96,12 @@ impl Rig {
             flat(s.shape, s.clip_rect, &mut self.shapes);
         }
     }
-    fn settle(&mut self) {
+    pub fn settle(&mut self) {
         for _ in 0..5 {
             self.frame(vec![]);
         }
     }
-    fn key(&mut self, key: Key, modifiers: Modifiers) {
+    pub fn key(&mut self, key: Key, modifiers: Modifiers) {
         self.frame(vec![Event::Key {
             key,
             physical_key: None,
@@ -106,10 +111,10 @@ impl Rig {
         }]);
         self.settle();
     }
-    fn escape(&mut self) {
+    pub fn escape(&mut self) {
         self.key(Key::Escape, Modifiers::NONE);
     }
-    fn click(&mut self, pos: Pos2) {
+    pub fn click(&mut self, pos: Pos2) {
         self.frame(vec![Event::PointerMoved(pos)]);
         for pressed in [true, false] {
             self.frame(vec![Event::PointerButton {
@@ -122,7 +127,7 @@ impl Rig {
         self.settle();
     }
     /// The texts with `what` in them that can be seen: where, and in which colour.
-    fn texts(&self, what: &str) -> Vec<(Rect, egui::Color32)> {
+    pub fn texts(&self, what: &str) -> Vec<(Rect, egui::Color32)> {
         let seen = |(s, clip): &(egui::Shape, Rect)| match s {
             egui::Shape::Text(t) if t.galley.text().contains(what) => {
                 let r = t.galley.rect.translate(t.pos.to_vec2()).intersect(*clip);
@@ -135,16 +140,16 @@ impl Rig {
         };
         self.shapes.iter().filter_map(seen).collect()
     }
-    fn text(&self, what: &str) -> Option<Rect> {
+    pub fn text(&self, what: &str) -> Option<Rect> {
         self.texts(what).first().map(|t| t.0)
     }
-    fn header(&self) -> crate::csd::HeaderLayout {
+    pub fn header(&self) -> crate::csd::HeaderLayout {
         self.ctx
             .data(|d| d.get_temp(egui::Id::unique("header_layout")))
             .unwrap()
     }
     /// The numbers on the header's Checks button, from the left, and their colours.
-    fn counted(&self) -> Vec<(String, egui::Color32)> {
+    pub fn counted(&self) -> Vec<(String, egui::Color32)> {
         let button = self.header().checks;
         let mut out = vec![];
         for (s, _) in &self.shapes {
@@ -160,33 +165,33 @@ impl Rig {
         out.sort_by(|a, b| a.0.total_cmp(&b.0));
         out.into_iter().map(|(_, s, c)| (s, c)).collect()
     }
-    fn at(&self) -> Rect {
+    pub fn at(&self) -> Rect {
         assert!(list::on_screen(&self.ctx), "the list is open");
         self.ctx.memory(|m| m.area_rect(list::id())).unwrap()
     }
-    fn open(&mut self) {
+    pub fn open(&mut self) {
         self.click(self.header().checks.center());
         assert!(self.app.ui.win.checks);
     }
     /// The layer of the control that has the keyboard focus.
-    fn focus(&self) -> Option<(egui::LayerId, Rect)> {
+    pub fn focus(&self) -> Option<(egui::LayerId, Rect)> {
         let id = self.ctx.memory(|m| m.focused())?;
         self.ctx.read_response(id).map(|r| (r.layer_id, r.rect))
     }
     /// Where the row made with `key` drew its control.
-    fn control(&self, key: &str) -> Rect {
-        let row = egui::Id::unique(key).with("focus");
+    pub fn control(&self, key: impl std::hash::Hash + std::fmt::Debug) -> Rect {
+        let row = egui::Id::unique(&key).with("focus");
         let at = self.ctx.data(|d| d.get_temp::<Rect>(row));
         at.unwrap_or_else(|| panic!("{key:?} is drawn"))
     }
     /// Follows the first finding and waits until the form has scrolled to where it leads.
-    fn go(&mut self) {
+    pub fn go(&mut self) {
         self.click(self.text(tr("Go to operation")).unwrap().center());
         self.settle();
         self.settle();
     }
     /// Presses Tab and waits for the focus to arrive: it passes the controls that Tab does not stop at one by one.
-    fn tab(&mut self, modifiers: Modifiers) {
+    pub fn tab(&mut self, modifiers: Modifiers) {
         self.key(Key::Tab, modifiers);
         let mut still = 0;
         for _ in 0..200 {
@@ -202,7 +207,7 @@ impl Rig {
     }
 }
 
-const WINDOW: Vec2 = vec2(1354., 640.);
+pub(super) const WINDOW: Vec2 = vec2(1354., 640.);
 
 /// The findings of the program before stay in the list while the new one is made and checked, and are treated as nothing more.
 #[test]
@@ -251,7 +256,7 @@ fn findings_stay_until_the_new_check_replaces_them_and_never_count_as_current() 
     let numbers = |c: &[(String, egui::Color32)]| c.iter().map(|c| c.0.clone()).collect::<Vec<_>>();
     assert_eq!(numbers(&now), numbers(&counted));
     assert!(now.iter().all(|c| c.1 == weak) && counted.iter().all(|c| c.1 != weak));
-    assert!(!Counts::of(&rig.app.tp).unwrap().current);
+    assert!(!counts(&mut rig.app).unwrap().current);
     assert!(rig.text(tr("checking…")).is_some(), "and the list says so");
     let show = rig.text(tr("Show in 3D")).unwrap().center();
     rig.click(show);
@@ -270,15 +275,15 @@ fn findings_stay_until_the_new_check_replaces_them_and_never_count_as_current() 
 /// Without a program there is nothing the findings could be about, and another project never shows those of the one before.
 #[test]
 fn findings_go_when_there_is_no_program_and_with_the_project() {
-    let gone = |a: &App| {
+    let gone = |a: &mut App| {
         assert!(a.tp.state.checks.is_empty() && a.tp.state.clamp_hits.is_empty());
         assert_eq!(a.tp.clamp_hit_by(0, 1), &[] as &[usize]);
         assert!(a.tp.jobs.checks_job.is_none() && !a.tp.checks_current());
-        assert_eq!(Counts::of(&a.tp), None);
+        assert_eq!(counts(a), None);
     };
     let mut rig = Rig::new(WINDOW, 1.);
     rig.app.apply_generated(Err("refused".into()), 0.0);
-    gone(&rig.app);
+    gone(&mut rig.app);
     rig.open();
     assert_eq!(rig.counted(), []);
     let why = unavailable(&rig.app.tp).unwrap();
@@ -289,10 +294,10 @@ fn findings_go_when_there_is_no_program_and_with_the_project() {
         "{}/../tests/data/outside_holes.project.json",
         env!("CARGO_MANIFEST_DIR")
     ));
-    gone(&rig.app);
+    gone(&mut rig.app);
     let mut rig = Rig::new(WINDOW, 1.);
     rig.app.new_project();
-    gone(&rig.app);
+    gone(&mut rig.app);
 }
 
 /// A check that could not run leaves the last findings up, marked as not checked again rather than as being checked.
@@ -342,7 +347,7 @@ fn a_clamp_that_took_the_place_of_a_hit_one_is_not_marked() {
 #[test]
 fn the_export_question_waits_for_the_check_of_a_changed_program() {
     let mut rig = Rig::new(vec2(1354., 800.), 1.);
-    let hit = Kind::Holder.title();
+    let hit = "Tool holder hits clamp 1";
     rig.app.export_gcode_dialog();
     assert!(rig.app.ui.win.export_warn);
     rig.settle();
@@ -427,9 +432,10 @@ fn every_finding_is_counted_by_severity() {
         found(Kind::Setting, "c"),
         found(Kind::Shank, "d"),
     ]);
-    let c = Counts::of(&rig.app.tp).unwrap();
-    assert_eq!((c.errors, c.warnings, c.current), (2, 3, true));
-    assert_eq!(c.words(), "2 errors · 3 warnings");
+    let c = counts(&mut rig.app).unwrap();
+    let all = c.all();
+    assert_eq!((all.errors, all.warnings, c.current), (2, 3, true));
+    assert_eq!(all.words(), "2 errors · 3 warnings");
     let numbers: Vec<_> = rig.counted().into_iter().map(|c| c.0).collect();
     assert_eq!(numbers, ["2", "3"]);
     rig.app.ui.show_export_tab(ExportTab::Export);
@@ -466,13 +472,11 @@ fn the_header_keeps_its_layout_whatever_is_counted() {
         let h = rig.header();
         assert!(h.checks.right() <= h.export.left());
         assert!(h.steps.right() <= h.checks.left(), "{h:?}");
-        // the counts take the place of the word where the header is short of room, and never the button
-        let word = rig.text(tr("Checks"));
-        assert!(word.is_some_and(|r| h.checks.contains_rect(r)) || !rig.counted().is_empty());
-        assert!(
-            word.is_some() || width < 1354. || scale > 1.,
-            "one count fits beside it"
-        );
+        // the counts take the place of the word where the header is short of room, and never the button; one count fits beside it
+        let words = rig.texts(tr("Checks"));
+        let word = words.iter().any(|(r, _)| h.checks.contains_rect(*r));
+        assert!(!rig.counted().is_empty());
+        assert!(word || width < 1354. || scale > 1., "{h:?}");
     }
 }
 
@@ -676,7 +680,8 @@ fn a_narrow_window_shows_the_field_instead_of_the_list() {
     assert!(rig.control("Depth").expand(2.).contains_rect(at));
 }
 
-/// Every setting a check or a note of the generator names leads to a control that takes the focus, an advanced one included.
+/// The settings that checks and the generator's notes name lead to a control that takes the focus, an advanced one included (a
+/// relief's own are in `agree`).
 #[test]
 fn the_other_remedies_reach_their_rows() {
     use Setting as S;
@@ -765,7 +770,7 @@ fn a_finding_about_the_shapes_or_the_job_leads_there() {
         rig.app.ui.win.checks,
         "the clamps are changed beside the list"
     );
-    assert!(rig.text(tr("Thickness")).is_some());
+    assert!(rig.text("Clamp 1").is_some());
     rig.plant(vec![Finding {
         op: None,
         mv: None,
@@ -780,19 +785,19 @@ fn a_finding_about_the_shapes_or_the_job_leads_there() {
 fn the_checks_list_opens_whatever_the_state_and_counts_only_a_finished_check_as_current() {
     let mut rig = Rig::new(vec2(680., 640.), 1.);
     let action = crate::app::actions::action(crate::app::actions::ActionId::Checks);
-    let current = |rig: &Rig| Counts::of(&rig.app.tp).map(|c| c.current);
+    let current = |rig: &mut Rig| counts(&mut rig.app).map(|c| c.current);
     assert_eq!((action.why)(&rig.app), None);
-    assert_eq!(current(&rig), Some(true));
+    assert_eq!(current(&mut rig), Some(true));
     rig.app.tp.state.gen_pending = true;
     assert_eq!((action.why)(&rig.app), None);
-    assert_eq!(current(&rig), Some(false));
+    assert_eq!(current(&mut rig), Some(false));
     rig.app.tp.state.gen_pending = false;
     rig.app.tp.state.out_ver += 1;
     assert_eq!((action.why)(&rig.app), None);
-    assert_eq!(current(&rig), Some(false), "of the program before");
+    assert_eq!(current(&mut rig), Some(false), "of the program before");
     rig.app.tp.state.checks.clear();
     assert_eq!(
-        current(&rig),
+        current(&mut rig),
         None,
         "checks that did not run found nothing out"
     );

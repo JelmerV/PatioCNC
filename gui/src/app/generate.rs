@@ -401,11 +401,13 @@ impl App {
         };
         match job.poll() {
             crate::jobs::Poll::Ready((v, f)) => {
-                if v == self.tp.state.out_ver {
+                let made = self.tp.state.out_from.clone();
+                if let Some(made) = made.filter(|_| v == self.tp.state.out_ver) {
                     self.tp.state.clamp_hits = patiocnc_core::checks::clamp_hits(&f);
-                    let checked = self.tp.state.out_from.as_ref();
-                    self.tp.state.clamps_checked = checked.map_or(0, |d| d.clamps.len());
-                    self.tp.state.checks.set(f);
+                    self.tp.state.clamps_checked = made.clamps.len();
+                    self.tp.state.checks.set(f, &made);
+                    // the finding that was picked was one of the list before
+                    self.ui.check_sel = None;
                     self.tp.state.checks_ver = v;
                     self.tp.add_setting_warnings();
                 }

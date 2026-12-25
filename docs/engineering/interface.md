@@ -69,7 +69,8 @@ A new value is a change to the scale, reviewed as one, not a literal at the plac
    An empty state says what to do next.
 6. **Sizes.** Every screen works at 1354 × 640 and at a 1.5 text scale, in the pseudo-locale, in millimetres and fractional
    inches, without clipped text or a horizontal scroll bar. Below that the window degrades in a stated order down to
-   680 × 360.
+   680 × 360. The one word that goes at 1354: the header's Checks button shows errors and warnings together in the
+   place of its word (one of them fits beside it). Its accessible name and tooltip stay.
 
 ## Interaction rules
 

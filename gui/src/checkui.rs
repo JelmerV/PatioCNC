@@ -3,11 +3,24 @@
 //! about the program on hand, their markers in the drawing and the 3D view, and the question before an export.
 use crate::app::{App, Level};
 use eframe::egui::{self, Color32, Pos2, Stroke};
+use patiocnc_core::checks::Finding;
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
 
 pub mod counts;
 mod follow;
 pub mod list;
+
+/// The findings about the drawing that the Checks list has ([`App::drawing_checks`]).
+#[derive(Clone)]
+pub struct Drawn(pub std::sync::Arc<Vec<Finding>>);
+
+impl Drawn {
+    /// Each with its place among all the drawing's findings.
+    pub fn iter(&self) -> impl Iterator<Item = (usize, &Finding)> {
+        let all = self.0.iter().enumerate();
+        all.filter(|(_, f)| patiocnc_core::opstate::counts_for_operation(f))
+    }
+}
 
 pub const RED: Color32 = Color32::from_rgb(0xe0, 0x1b, 0x24);
 
@@ -134,8 +147,14 @@ pub fn warn_line(ui: &mut egui::Ui, col: Color32, text: &str) -> egui::Response 
 const GATE_ROWS: usize = 3;
 
 /// What "Before you export" is about: the collisions with a clamp in words, the other findings as a number.
-fn gate_findings(ui: &mut egui::Ui, tp: &crate::app::Toolpaths, waiting: Option<&str>) {
-    let found = counts::Counts::of(tp).filter(|_| waiting.is_none());
+fn gate_findings(
+    ui: &mut egui::Ui,
+    tp: &crate::app::Toolpaths,
+    drawn: &Drawn,
+    waiting: Option<&str>,
+) {
+    let found = counts::Counts::of(tp, drawn).filter(|_| waiting.is_none());
+    let found = found.map(counts::Counts::all);
     let Some(found) = found.filter(|c| c.total() > 0) else {
         let why = waiting.unwrap_or(tr("No unresolved toolpath warnings"));
         ui.add(egui::Label::new(why).wrap());
@@ -155,7 +174,7 @@ fn gate_findings(ui: &mut egui::Ui, tp: &crate::app::Toolpaths, waiting: Option<
         .filter(|f| counts::level(f) == Level::Error);
     for f in errors.take(GATE_ROWS) {
         row(ui, Level::Error, &mut |ui| {
-            ui.strong(f.kind.title());
+            ui.strong(f.title());
             ui.add(egui::Label::new(crate::widgets::localize(ui, &f.msg)).wrap());
         });
     }
@@ -178,13 +197,14 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
     }
     // the program can change behind the question: warnings of the one before are neither shown nor accepted for this one
     let waiting = unavailable(&app.tp);
+    let drawn = app.drawing_checks();
     let (mut close, mut review, mut go) = (false, false, false);
     egui::Window::new("Before you export").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Before you export", ctx.content_rect().center())).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Before you export"), true) { close = true; }
         ui.add_space(8.0);
-        gate_findings(ui, &app.tp, waiting);
+        gate_findings(ui, &app.tp, &drawn, waiting);
         ui.add_space(6.0);
         ui.add(egui::Label::new(egui::RichText::new(tr("The G-code can still be written. You will not be asked again until the warnings change.")).weak()).wrap());
         ui.add_space(10.0);
@@ -211,4 +231,4 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

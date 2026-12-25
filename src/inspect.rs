@@ -386,7 +386,7 @@ impl Problem {
                 f.kind,
                 Kind::OutsideStock | Kind::NoOperation | Kind::OpenContour
             );
-        let level = if f.kind.about_clamps() {
+        let level = if f.kind.is_error() {
             NoteLevel::Error
         } else if f.kind.is_info() {
             NoteLevel::Info

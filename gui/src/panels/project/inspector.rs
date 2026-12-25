@@ -246,7 +246,7 @@ impl App {
             .id_salt("shape_properties")
             .auto_shrink([false, false])
             .show_following(ui, |ui| {
-                if let Some(b) = info.bbox {
+                if let Some(b) = info.shown_bbox {
                     match box_fields(
                         ui,
                         &mut self.canvas,

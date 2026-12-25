@@ -13,7 +13,11 @@ use std::sync::Arc;
 /// Cached summary of the current selection, keyed by `(edit_ver, sel)`.
 #[derive(Default, Clone)]
 pub struct SelInfo {
+    /// The box the handles and the commands work on: loose shapes and placed groups.
     pub bbox: Option<[f64; 4]>,
+    /// The box that is shown: round every shape drawn as selected, those in groups included. The same as `bbox` while the
+    /// selection can be moved.
+    pub shown_bbox: Option<[f64; 4]>,
     /// The selection can be resized: the resize handles apply.
     pub handles_apply: bool,
     /// Why the groups in the selection keep their size (`why::groups::resize`), which cannot be resized then.
@@ -208,7 +212,7 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
         .iter()
         .filter(|i| sel.contains(&i.id))
         .collect();
-    // the features of Parts (picked in Operations): selected, but they have no box of their own, and are not moved here
+    // the shapes in groups (picked in Operations, or by their layer): selected, but not moved here
     let features = data
         .parts
         .iter()
@@ -220,6 +224,10 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
     let locked = patiocnc_core::document::sel_locked_in(data, sel);
     let sized = picked.iter().any(|l| !shapes::is_point(l));
     let fixed = patiocnc_core::why::movable(data, sel);
+    let shown_bbox = match features > 0 && fixed.is_some() {
+        true => patiocnc_core::parts::highlighted_bbox(data, sel),
+        false => bbox,
+    };
     let keeps_size = (!insts.is_empty())
         .then(|| patiocnc_core::why::groups::resize(data, sel))
         .flatten();
@@ -255,6 +263,7 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
     };
     SelInfo {
         bbox,
+        shown_bbox,
         handles_apply,
         keeps_size,
         turns,

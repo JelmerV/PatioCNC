@@ -49,6 +49,20 @@ pub fn feature_instances(d: &ProjectData, shape: ObjectId) -> Option<usize> {
     Some(counts.get(&p.id).copied().unwrap_or(0))
 }
 
+/// The box (mm) round everything that is drawn as selected: the loose shapes and groups of the selection, and its shapes in groups
+/// on every copy that shows them. Only to show: what a command moves or resizes is [`super::selection_bbox`].
+pub fn highlighted_bbox(d: &ProjectData, sel: &Selection) -> Option<[f64; 4]> {
+    let shown = crate::expand::for_display(d);
+    let marked = shown.shapes.iter().filter(|s| {
+        sel.contains(&s.source.shape) || s.source.instance.is_some_and(|i| sel.contains(&i))
+    });
+    let copies = crate::shapes::bbox_many(marked.map(|s| &s.geometry));
+    match (super::selection_bbox(d, sel), copies) {
+        (Some(a), Some(b)) => Some(super::join(a, b)),
+        (a, b) => a.or(b),
+    }
+}
+
 /// What the status bar says of a selection that holds features of placed Parts: "Shape in a group · 3 copies", or "2 shapes in a
 /// group · 3 copies"; without the copies when there is one, or for shapes of several groups. `None` when the selection holds none.
 pub fn feature_label(d: &ProjectData, sel: &Selection) -> Option<String> {

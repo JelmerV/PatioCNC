@@ -432,7 +432,7 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
         let font = TextStyle::Body.resolve(ui.style());
         let mut job = egui::text::LayoutJob::simple(text, font, color, ui.available_width());
         job.wrap.max_rows = z.lines;
-        ui.add(egui::Label::new(job).wrap());
+        ui.add(egui::Label::new(job).wrap())
     };
     // a Part's feature is picked on every instance at once: the bar says on how many (in the left zone after the hint while the
     // middle one reads the pointer, since the feature is picked by clicking in the drawing)
@@ -488,18 +488,32 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
     } else {
         let n = app.total_object_count();
         let sel_n = app.sel_info().obj_count;
-        let mut text = patiocnc_core::i18n::tr_nf(
+        let count = patiocnc_core::i18n::tr_nf(
             n as u64,
             "{n} object, {sel} selected",
             "{n} objects, {sel} selected",
             &[("sel", &sel_n)],
         );
         // a Part's feature is picked on every instance at once: the bar says on how many
-        if let Some(f) = feature {
-            text = format!("{text}  \u{b7}  {f}");
-        }
+        // (on hover when the zone does not hold it whole)
+        let whole = feature.map(|f| format!("{count}  \u{b7}  {f}"));
+        let fits = whole.as_ref().is_none_or(|text| {
+            let font = TextStyle::Body.resolve(ui.style());
+            let mut job = egui::text::LayoutJob::simple(
+                text.clone(),
+                font,
+                egui::Color32::PLACEHOLDER,
+                ui.available_width(),
+            );
+            job.wrap.max_rows = z.lines;
+            !ui.fonts_mut(|f| f.layout_job(job)).elided
+        });
         let ink = ui.visuals().text_color();
-        lines(&mut ui, text, ink);
+        match whole {
+            Some(text) if fits => lines(&mut ui, text, ink),
+            Some(text) => lines(&mut ui, count, ink).on_hover_text(text),
+            None => lines(&mut ui, count, ink),
+        };
     }
 }
 

@@ -622,3 +622,14 @@ fn the_backdrop_has_a_row_with_its_eye() {
     w.click(Pos2::new(305.0, at.y));
     assert!(!w.d.backdrop.as_ref().unwrap().visible);
 }
+
+/// The number that stays when a name is cut, as each language writes the number of a copy.
+#[test]
+fn the_number_at_the_end_of_a_name_is_found() {
+    for mark in [" #", " n.\u{ba} ", " n\u{b0} ", " n. "] {
+        let copy = |n: &str| format!("{mark}{n}");
+        assert_eq!(number_in(&format!("Slot{mark}12"), copy), copy("12"));
+        assert_eq!(number_in("Plate 3", copy), "3");
+        assert_eq!(number_in("Plate", copy), "");
+    }
+}

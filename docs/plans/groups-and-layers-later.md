@@ -39,6 +39,7 @@ Open ideas and known limits from the [groups and layers sprint](groups-and-layer
 - *Fit* can leave shapes under a warning in a small window (1024 × 640).
 - The card on an empty drawing can lie over a warning, and the pointer over a warning keeps the shape of the drawing under it.
 - When a program is refused, list the shapes it is about. The reason in the status bar is cut short.
+- The preview of *Array and copy* and of the other tools leaves out drill points (as before the sprint).
 - *Array and copy* says that *Update* changes the live array and not the selection, also when the selection is that array.
 
 ## Speed

@@ -441,7 +441,7 @@ fn text_line(ui: &Ui, rect: Rect, name: (&str, Color32, bool), detail: (&str, Co
         job.append(&format!("  {}", detail.0), 0.0, format);
     }
     job.wrap = egui::text::TextWrapping {
-        max_width: (rect.width() - 6.0).max(20.0),
+        max_width: line_w(rect),
         max_rows: 1,
         break_anywhere: true,
         overflow_character: Some('…'),
@@ -451,6 +451,46 @@ fn text_line(ui: &Ui, rect: Rect, name: (&str, Color32, bool), detail: (&str, Co
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
         .galley(at, galley, name.1);
+}
+
+/// How wide the text of a row can be.
+fn line_w(rect: Rect) -> f32 {
+    (rect.width() - 6.0).max(20.0)
+}
+
+/// The number at the end of `label` with what `copy` writes before one (" #3", " n.º 3"), or the digits alone, or nothing.
+fn number_in(label: &str, copy: impl Fn(&str) -> String) -> &str {
+    let head = label.trim_end_matches(|c: char| c.is_ascii_digit());
+    let number = &label[head.len()..];
+    let copy = copy(number);
+    match label.strip_suffix(copy.as_str()) {
+        Some(name) if !number.is_empty() => &label[name.len()..],
+        _ => number,
+    }
+}
+
+/// `label` as it fits a row: its number at the end, by which linked copies differ, stays, and the name before it is cut. False when
+/// the row has no room for a detail after it (`detail`: there is one).
+fn label_in(ui: &Ui, rect: Rect, label: &str, detail: bool) -> (String, bool) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let w = |t: &str| {
+        let galley = (ui.painter()).layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE);
+        galley.size().x
+    };
+    let room = line_w(rect);
+    if w(label) <= room {
+        return (label.into(), !detail || w(&format!("{label}  …")) <= room);
+    }
+    let copy = |n: &str| patiocnc_core::i18n::tr_f("{part} #{n}", &[("part", &""), ("n", &n)]);
+    let tail = number_in(label, copy);
+    let mut name = label[..label.len() - tail.len()].to_string();
+    while name.pop().is_some() {
+        let short = format!("{}…{tail}", name.trim_end());
+        if w(&short) <= room {
+            return (short, false);
+        }
+    }
+    (label.into(), false)
 }
 
 /// The field of a row being renamed. True when the name is entered, false when it is given up.

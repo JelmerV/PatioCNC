@@ -1,6 +1,6 @@
 //! Linked features made in the group editor, features held where they are by a tab, and Parts with inlays that are broken up.
 use super::{id, ids, programs};
-use crate::group_order::{grid, sequence};
+use crate::group_cuts::{grid, shapes_cut};
 use patiocnc_core::commands::{parts as commands, scripted};
 use patiocnc_core::document::Document;
 use patiocnc_core::ids::OperationId;
@@ -86,7 +86,7 @@ fn a_feature_held_by_a_tab_keeps_its_outlines_when_its_part_is_broken_into_shape
     for (tabs, by_hand) in [(false, false), (false, true), (true, true)] {
         let mut doc = held(tabs, by_hand);
         let pts = |d: &ProjectData| -> Vec<Vec<i64>> {
-            let mut all: Vec<_> = sequence(d).into_iter().map(|l| l.pts).collect();
+            let mut all: Vec<_> = shapes_cut(d).into_iter().map(|l| l.pts).collect();
             all.sort();
             all
         };

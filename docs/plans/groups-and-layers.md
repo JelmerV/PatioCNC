@@ -1,6 +1,6 @@
 # LightBurn-style layers, unified nested groups and canvas interaction
 
-Approved design direction (maintainer decisions G1–G8 recorded 2026-12-18, G9–G14 on 2026-12-22, [G15–G22](groups-and-layers-decisions.md) on 2026-12-23, G23 on 2026-12-24). The sprint is [authorized](#before-the-sprint-starts) on `sprint/groups-and-layers` (22 December 2026); [state per step](#ordered-increments). Open ideas are in [Later](groups-and-layers-later.md).
+Approved design direction (maintainer decisions G1–G8 recorded 2026-12-18, G9–G14 on 2026-12-22, [G15–G22](groups-and-layers-decisions.md) on 2026-12-23, G23 and G24 on 2026-12-24). The sprint is [authorized](#before-the-sprint-starts) on `sprint/groups-and-layers` (22 December 2026); [state per step](#ordered-increments). Open ideas are in [Later](groups-and-layers-later.md).
 
 PatioCNC currently splits geometry grouping across three overlapping mechanisms — single-layer User Groups (`LoopData.ug`), multi-layer linked Parts (`PartDef`/`PartInstance`), and ungrouped vector import buckets (`ShapeGroup` in the *Imported* sidebar section) — while the Objects list nests shapes inside layer folders. That forces cross-layer grouping through a modal that moves shapes onto one layer, prevents adding loose shapes into a Part, blocks picking a Part surrounded by a loose closed outline, and leaves imported vectors in a separate sidebar bucket. In addition, top warning panels mount and unmount during edits, resizing the canvas vertically.
 
@@ -28,7 +28,7 @@ This plan unifies Groups, Parts and vector imports into **one multi-level nested
 | G11 | **Project format 4, only for nested groups** | GL3 | Replaced by [G21](groups-and-layers-decisions.md). Format 3 belongs to native curves (#226). A file is written as `v = 4` only when a `PartDef.children` is not empty; otherwise it keeps the lowest version that holds it (3 with native curves, else 2). A #226 build reads up to 3 and ignores unknown keys, so it would drop nested groups on save; `v = 4` makes it refuse the file instead. |
 | G12 | **Design tools work through unlinked groups** | GL4b, GL5 | Offset, Fillet, Combine, Trim, Clean up, Fit joints and the other shape tools act on the shapes of a selected unlinked group without opening it, and the result stays in the group ([contract](#7-design-tools-on-grouped-shapes)). A linked group must be opened first, because the edit changes every copy. |
 | G13 | **Linked features inside groups** | GL4a | A feature that follows sources (Linked Offset/Fillet/Inlay, Tile Fill) can be in a group only together with all its sources, and a generated set (Box, Fit joints, Text) only as a whole. Any command that would separate them is refused, with the reason. This replaces today's blanket refusal in `why::make_part`. |
-| G14 | **Cutting order of grouped shapes is stored** | GL3, GL4a | The project gets one optional key with the cutting order of grouped shapes, written only when that order differs from the default (loose shapes, then groups). File versions stay as in G11: the key alone never raises the version. An older build ignores the key, cuts the same shapes in the default order and drops the key when it saves. Existing Parts keep their order. |
+| G14 | **Cutting order of grouped shapes is stored** | GL3, GL4a | Built, and taken out again after the sprint: replaced by [G24](groups-and-layers-decisions.md). |
 
 ## Scope
 
@@ -58,7 +58,7 @@ GL3 to GL5 reach `main` together, with #277: with GL3 alone `Ctrl+G` and PutiaCN
 Checked against `origin/main` (`01a5ea8`, which holds #226) on 2026-12-22: every file named under `Owns` exists. Open PRs that touch files or facts of this plan; take `main` into the sprint branch when one merges:
 
 - **#279 (usage recorder)**, merged: its edit count hangs on gestures, so a new gesture path must close through `Document::end_continuous` or `cancel_continuous`.
-- **#281 (cut order)**, merged: operations visit shapes by their place on the sheet. Measured again on the merged code (2026-12-23): of the kinds that cut shapes only Draw still depends on project order in the grids, rings, rows and scattered shapes tried. The key of G14 stays: grouped shapes come to every strategy in the order they had, so nothing rests on how ties fall.
+- **#281 (cut order)**, merged: operations visit shapes by their place on the sheet. Measured again on the merged code (2026-12-23): of the kinds that cut shapes only Draw still depends on project order in the grids, rings, rows and scattered shapes tried. That is why the stored order of G14 could go ([G24](groups-and-layers-decisions.md)).
 - **#278 (0.9.1)**, merged: Dutch and German are complete, so the sprint ends with a translation of its new texts.
 
 - **Workspace U2a, U2b and U3c (#224, #241, #252)** are merged, so nothing here waits for them. GL6 builds on their navigator; the *Make Part* entries GL5 removes are now also in `gui/src/canvas/palette.rs`.
@@ -92,18 +92,13 @@ Placements are composed in f64 from the outside in, and `parts::shape_world` rou
 
 Expanded ids: a shape directly in a top-level instance keeps the id it always had; deeper, the instance id in the formula is replaced by a key of the path of instances. `ShapeRef.instance` is the top-level instance, `ShapeRef.within` the innermost.
 
-**Cutting order (G14).** `ProjectData.cut_order`, omitted when empty, is a list of ids: a loose shape is a mark, and the grouped shapes and instances named after it are cut after it; `0` marks where array copies are cut. Unnamed things, and linked and array copies, come where the default order has them; without the key everything is in the default order. With it, the shapes *within* a linked or array copy are cut in the order of the oldest placement of the group, the one the key names shapes by (changed in GL3c, so that Group in the group editor keeps the order of every placement; not where the list of shapes in the group has another order than the one they are cut in: Done then follows the editor). A copy made later comes last. Deleting, ungrouping, breaking up or unlinking the oldest placement writes the key again, so the others keep their place and order; so does every other step that removes something the key names (`cut_order::keep_rest`, run with the reference repairs of a step). One limit: *Make unique* leaves the groups in the group linked, so where the shapes of such a group are cut between others, only the oldest of the two placements can keep that; the command then says so. Full rules: `src/cut_order.rs`; `cut_order::keep` does it for the commands that change the groups.
+**Order of the shapes ([G24](groups-and-layers-decisions.md)).** The order of the expansion: loose shapes, their array copies, instances, their array copies. Nothing stores another one.
 
-The order is not enough for an identical program: start points and tabs are measured again on a placed shape, and an error of 1e-14 mm can flip a last digit. `parts::make_part` stores the values that come out exactly (`parts::exact`).
+Start points and tabs are measured again on a placed shape, and an error of 1e-14 mm can flip a last digit. `parts::make_part` stores the values that come out exactly (`parts::exact`).
 
 ### 3. Legacy compatibility (`docs/legacy.md`, `src/persistence/`)
 
 Replaced on 23 December 2026 by [G20 to G22](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions): only PutiaCNC projects are converted, by one simple rule, and there is one project format. The exact conversion that GL3b built (`compat(L-PROJ-05)`, compared to the last bit) and `compat(L-PROJ-06)` were removed in GL3c. `ug` is read for PutiaCNC only, and `Ctrl+G` calls `commands::groups`.
-
-- **Cutting order (G14)** still holds for groups made in this version: `expand` appends instance shapes after the loose ones, and Draw reads project order (measured before #281; only Draw after it, see [open PRs](#active-branches-pr-overlap-and-existing-owners)), so `Ctrl+G` records the shapes' place in the order (contract 2).
-  - The key survives deleting, adding and reordering other shapes, is repaired on load (unknown and duplicate ids dropped) and takes part in undo, change detection and memory accounting.
-  - Ungrouping puts the shapes back at that place in `d.loops`, so group then ungroup is the original project order.
-  - GL4a compares programs byte for byte before and after grouping, nesting, reparenting and ungrouping, on tie-prone grids for every operation kind. If a program differs, stop and return to the maintainer.
 
 ### 4. Selection within a closed loop (`src/shapes/query.rs`, `src/document/mod.rs`, `src/parts.rs`, `src/selection.rs`, `gui/src/canvas/tools/select.rs`)
 
@@ -157,7 +152,7 @@ State on 25 December 2026; merged means into the sprint branch.
 |---|---|---|---|
 | **GL1** | Selection within a closed loop: unified edge-only picking for unselected outlines across loose shapes and Parts/Groups (`pick_shape`, `pick_feature`, `pick_stack`, `select::press`) | #226 | merged, #282 |
 | **GL2** | Stop clearing checks on `apply_generated` and render warning/message bars as non-resizing canvas overlays | #226 | merged, #283 |
-| **GL3** | `PartDef.children`, transform composition, cycle/depth guards, recursive `expand`, `ids::normalize`, journal footprint, the one format (G21), the groups of PutiaCNC (G22) and the stored cutting order (G14) | GL1 | merged: GL3a #287, GL3b #288, GL3c #327 |
+| **GL3** | `PartDef.children`, transform composition, cycle/depth guards, recursive `expand`, `ids::normalize`, journal footprint, the one format (G21) and the groups of PutiaCNC (G22) | GL1 | merged: GL3a #287, GL3b #288, GL3c #327 |
 | **GL4a** | Unified Group commands (`group`, `ungroup`, `duplicate_independent`, `duplicate_linked`, `unlink`, `add_to_group`, `remove_from_group`, `resize_unlinked`, `fit_to_stock`), recursive picking/boxing, layer-wide selection across nested groups, vector import as named cross-layer group, features with their sources (G13) | GL3 | merged: #289, #318, #322, #338 |
 | **GL4b** | Design tools and import offers on unlinked groups through one core adapter (G12) | GL4a | merged, #345 |
 | **GL5** | GUI actions/shortcuts (`Ctrl+G`, `Ctrl+Shift+G`, `Ctrl+D`, `Ctrl+Shift+D`, `Ctrl+Shift+U`, `FitToStock`), recursive group-editor stack with breadcrumb, unlinked resize handles, remove `groupask.rs` and vector/text import cards | GL4b | merged with GL6, #348 |

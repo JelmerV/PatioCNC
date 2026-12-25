@@ -64,17 +64,20 @@ impl App {
         }
     }
 
-    /// Before the panels are placed: shows the inspector for a tool that was opened or asked for, ends one whose step was left, and
-    /// puts the inspector back when the tool has ended, unless something else asked for it since.
+    /// Before the panels are placed: shows the inspector for a tool that was opened or asked for, and ends one whose step was left
+    /// or whose place something else asked for (Job setup, an operation). Puts the inspector back when the tool has ended, unless
+    /// something else asked for it since.
     pub fn settle_tool(&mut self) {
         let step = self.ui.step;
-        let was = self.tools.host.stay.tool;
-        if was.is_some_and(|(id, at)| at != step && self.tools.host.is_open(id)) {
-            self.tools.host.close();
+        let asked = self.ui.inspector_asked();
+        let host = &mut self.tools.host;
+        let was = host.stay.tool;
+        let left = |at| at != step || asked && !host.stay.call;
+        if was.is_some_and(|(id, at)| left(at) && host.is_open(id)) {
+            host.close();
         }
         let now = task(self).map(|t| t.descriptor().id);
         let over = self.ui.overlay() == Some((step, Side::Right));
-        let asked = self.ui.inspector_asked();
         let stay = &mut self.tools.host.stay;
         let call = std::mem::take(&mut stay.call);
         stay.tool = now.map(|id| (id, step));

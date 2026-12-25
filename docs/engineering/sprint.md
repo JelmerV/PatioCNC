@@ -53,10 +53,32 @@ close its PR. An acknowledgement in `Owns` is descriptive. Overlapping globs and
 serialize. Glob components support `*`, `?`, bracket classes and a whole-component `**` for zero or more
 directories. Ambiguous intersections are treated as conflicts.
 
+## Leftovers and translations
+
+Both are done once, not in every task, so they neither block a merge nor cause conflicts. Do them at the end of the sprint,
+or in a PR of their own while the next step is already being built, when no open task owns the same files.
+
+**Leftovers.** The coordinator keeps one list, `## Leftovers`, in the consolidated draft's description. Each non-blocking
+finding gets a line with its PR, file and what is wrong. Fix them together in one or a few PRs. Before closeout every line is
+fixed, or marked as not done with the reason, for the maintainer.
+
+**Translations.** A task that adds or changes a text writes the English only and runs `patio-i18n extract`, so
+`locales/template.json` matches the code. It does not translate. Only when it removed or changed an existing text does it
+also run `patio-i18n sync` for each language, because `tests/i18n.rs` refuses texts that the code no longer has; the new
+entries stay empty and show in English. One PR then translates everything new ([how](../translating.md#when-the-english-changes)).
+The sprint is not ready for `main` until `patio-i18n check` counts nothing missing for Dutch, German, French and Spanish.
+
+A conflict in `locales/*.json` is never merged by hand: take the target branch's files, then run `extract` and `sync` again.
+The translation PR is the exception: it keeps its own files and runs the same two commands. That is why the validator does not
+count `locales/*.json` as an ownership overlap. The files still belong in `Owns`.
+
 ## Review record format
 
 A fresh reviewer works in a clean checkout and returns a verdict bound to the exact candidate. Keep
-implementation and review contexts distinct. Use one of these authentication paths:
+implementation and review contexts distinct. For a [light](testing-and-performance.md#review-depth) change, the check of a
+fix is a new record on the new SHA, by the same reviewer if possible, with the line
+`Review-Scope: fix since <reviewed SHA>`. The coordinator accepts that line only on a light change, and only after a
+complete review of the named SHA. Use one of these authentication paths:
 
 - A separate, preapproved GitHub reviewer login submits a native approval or request for changes. The
   adapter checks the authenticated author, GitHub's review state and commit, and the structured verdict.

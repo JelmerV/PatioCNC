@@ -7,13 +7,13 @@ use crate::shapes;
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-/// How two projects differ.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Differs {
-    /// The same shapes are cut, but in another order.
-    Order,
-    /// A shape, start point or tab is another one, or is cut by something else.
-    Shape,
+/// How two projects that cut the same shapes match up.
+pub(crate) struct Same {
+    /// The operations that cut a shape whose start point or tab is a rounding error away: measured again on a shape in a group, not
+    /// every number comes out as it was. Nearly always that does not reach the program, but only the program can tell.
+    pub rounded: BTreeSet<OperationId>,
+    /// For each shape the first one cuts, which of the shapes the second cuts it is.
+    pub at: Vec<usize>,
 }
 
 /// Where a tab is and the direction of the outline there; none for one that is on no outline.
@@ -28,7 +28,7 @@ struct Cut {
     flipped: Vec<OperationId>,
 }
 
-/// What `d` cuts, in order. The tabs of an operation count when it places none now ("Holding tabs" off) as well: they come back with
+/// What `d` cuts, in the order of `expand::cutting`. The tabs of an operation count when it places none now ("Holding tabs" off) as well: they come back with
 /// that switch.
 fn sequence(d: &ProjectData) -> Vec<Cut> {
     let mut d = Cow::Borrowed(d);
@@ -101,14 +101,17 @@ impl Cut {
                     (a, b) => a == b,
                 }
         };
+        self.alike(other) && start && tabs.into_iter().all(tab)
+    }
+
+    /// The same outline, wherever it starts and its tabs are.
+    fn alike(&self, other: &Self) -> bool {
         (&self.shape, &self.flipped) == (&other.shape, &other.flipped)
-            && start
             && self.tabs.len() == other.tabs.len()
-            && tabs.into_iter().all(tab)
     }
 }
 
-/// The words for each, sorted: for a comparison without order, which is only made when the one with it fails.
+/// The words for each, sorted: for a comparison of what is not cut, where start points and tabs do not matter.
 fn sorted(all: &[Cut]) -> Vec<String> {
     let words = |c: &Cut| format!("{:?} {:?} {}", c.shape, c.flipped, c.tabs.len());
     let mut out: Vec<String> = all.iter().map(words).collect();
@@ -116,44 +119,62 @@ fn sorted(all: &[Cut]) -> Vec<String> {
     out
 }
 
-/// Whether `a` and `b` cut the same: each operation the same shapes in the same order, with the same start points and tabs; and
-/// whether they hold the same shapes, those that are not cut included. Returns the operations that cut a shape whose start point or
-/// tab is a rounding error away: measured again on a shape in a group, not every number comes out as it was. Nearly always that does
-/// not reach the program, but only the program can tell.
-pub(crate) fn same_cut(a: &ProjectData, b: &ProjectData) -> Result<BTreeSet<OperationId>, Differs> {
-    let (x, y) = (sequence(a), sequence(b));
-    let mut rounded = BTreeSet::new();
-    if x != y {
-        if sorted(&x) != sorted(&y) {
-            return Err(Differs::Shape);
+/// Finds each of `x` among `y`, wherever it comes there. None when they are not the same shapes.
+fn matched(x: &[Cut], y: &[Cut], area: &HashSet<OperationId>) -> Option<Same> {
+    let mut out = Same {
+        rounded: BTreeSet::new(),
+        at: vec![0; x.len()],
+    };
+    if x.len() != y.len() {
+        return None;
+    }
+    let sorted = |all: &[Cut]| {
+        let mut by: Vec<usize> = (0..all.len()).collect();
+        by.sort_by_key(|&k| (&all[k].shape.pts, &all[k].shape.ops));
+        by
+    };
+    let (mine, theirs) = (sorted(x), sorted(y));
+    let outline = |a: &usize, b: &usize| {
+        (&x[*a].shape.pts, &x[*a].shape.ops) == (&x[*b].shape.pts, &x[*b].shape.ops)
+    };
+    let mut from = 0;
+    // outlines that lie on each other are told apart by the rest of what they say, those that are exactly the same first
+    for own in mine.chunk_by(outline) {
+        let mut left = theirs[from..from + own.len()].to_vec();
+        from += own.len();
+        let mut take = |k: usize, same: &dyn Fn(&Cut, &Cut) -> bool| {
+            let n = left.iter().position(|&l| same(&x[k], &y[l]))?;
+            Some(left.swap_remove(n))
+        };
+        let mut rest = vec![];
+        for &k in own {
+            match take(k, &|a, b| a == b) {
+                Some(l) => out.at[k] = l,
+                None => rest.push(k),
+            }
         }
-        // the order counts within an operation; one that clears the area of a plug takes its outlines all at once
-        for o in a.ops.iter().filter(|o| o.p.kind != OpKind::Plug) {
-            let of = |v: &[Cut]| -> Vec<Cut> {
-                let own = v.iter().filter(|c| c.shape.uses_operation(o.id));
-                own.cloned().collect()
+        for k in rest {
+            let by = x[k].shape.ops.iter().filter(|o| !area.contains(o));
+            let by: Vec<OperationId> = by.copied().collect();
+            out.at[k] = match by.is_empty() {
+                // not cut, or only cleared around: it does not matter where it starts
+                true => take(k, &Cut::alike)?,
+                false => take(k, &Cut::near)?,
             };
-            let (x, y) = (of(&x), of(&y));
-            if x == y {
-                continue;
-            }
-            if x.iter().zip(&y).any(|(x, y)| x.shape != y.shape) {
-                return Err(Differs::Order);
-            }
-            if !x.iter().zip(&y).all(|(x, y)| x.near(y)) {
-                // equal shapes in another order, or another point on one
-                let mut left = y;
-                for c in &x {
-                    match left.iter().position(|l| c.near(l)) {
-                        Some(k) => drop(left.swap_remove(k)),
-                        None => return Err(Differs::Shape),
-                    }
-                }
-                return Err(Differs::Order);
-            }
-            rounded.insert(o.id);
+            out.rounded.extend(by);
         }
     }
+    Some(out)
+}
+
+/// Whether `a` and `b` cut the same: each operation the same shapes, in any order, with the same start points and tabs; and whether
+/// they hold the same shapes, those that are not cut included. None when they do not.
+pub(crate) fn same_cut(a: &ProjectData, b: &ProjectData) -> Option<Same> {
+    // a plug operation clears the area around its outlines, wherever they start
+    let area: HashSet<OperationId> = (a.ops.iter().filter(|o| o.p.kind == OpKind::Plug))
+        .map(|o| o.id)
+        .collect();
+    let same = matched(&sequence(a), &sequence(b), &area)?;
     let skips = |d: &ProjectData| {
         let nested = d.parts.iter().flat_map(|p| &p.children);
         d.instances.iter().chain(nested).any(|i| i.skip)
@@ -166,10 +187,10 @@ pub(crate) fn same_cut(a: &ProjectData, b: &ProjectData) -> Result<BTreeSet<Oper
             sorted(&sequence(&d))
         };
         if all(a) != all(b) {
-            return Err(Differs::Shape);
+            return None;
         }
     }
-    Ok(rounded)
+    Some(same)
 }
 
 /// Whether everything `a` cuts is cut the same by `b`, which may cut more: a copy leaves what was there alone.

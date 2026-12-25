@@ -40,6 +40,8 @@ pub fn resolve(
     machine: &Machine,
     mode: ToolNumbers,
 ) -> Result<Vec<Resolved>, String> {
+    let empty = machine.tool_table.iter().filter(|s| s.is_empty());
+    let empty: std::collections::BTreeSet<u16> = empty.map(|s| s.number).collect();
     // steps 1 and 2
     let fixed: Vec<Option<Resolved>> = used
         .iter()
@@ -51,7 +53,8 @@ pub fn resolve(
                     from: NumberFrom::Rack,
                 });
             }
-            t.number.map(|n| Resolved {
+            // its own number, unless the rack says that slot is empty: a tool changer would fetch nothing there
+            t.number.filter(|n| !empty.contains(n)).map(|n| Resolved {
                 number: n,
                 offset: t.length_offset.unwrap_or(n),
                 from: NumberFrom::Tool,
@@ -70,15 +73,20 @@ pub fn resolve(
                             &[("tools", &missing.join(", "))]));
         }
     }
-    // step 3: order of first use, skipping the numbers taken above
-    let taken: std::collections::BTreeSet<u16> = fixed.iter().flatten().map(|r| r.number).collect();
+    // step 3: order of first use, skipping the numbers taken above and the empty slots
+    let taken: std::collections::BTreeSet<u16> = fixed
+        .iter()
+        .flatten()
+        .map(|r| r.number)
+        .chain(empty)
+        .collect();
     let mut next: u16 = 1;
     let out: Vec<Resolved> = used
         .iter()
         .zip(fixed)
         .map(|(t, r)| {
             r.unwrap_or_else(|| {
-                while taken.contains(&next) {
+                while next < u16::MAX && taken.contains(&next) {
                     next = next.saturating_add(1);
                 }
                 let n = next;
@@ -162,7 +170,7 @@ impl RackProblem {
 }
 
 /// The problems of each row of a tool rack (an empty list for a good row): two rows on one slot, one tool in two rows, slot 0, a tool
-/// `tools` (the library) does not have.
+/// `tools` (the library) does not have. An empty slot is a good row, also when there are several.
 pub fn rack_problems(table: &[ToolSlot], tools: &[Tool]) -> Vec<Vec<RackProblem>> {
     let mut out: Vec<Vec<RackProblem>> = table
         .iter()
@@ -171,7 +179,7 @@ pub fn rack_problems(table: &[ToolSlot], tools: &[Tool]) -> Vec<Vec<RackProblem>
             if s.number == 0 {
                 v.push(RackProblem::SlotZero);
             }
-            if !tools.iter().any(|t| t.id == s.tool_id) {
+            if !s.is_empty() && !tools.iter().any(|t| t.id == s.tool_id) {
                 v.push(RackProblem::UnknownTool);
             }
             v
@@ -186,7 +194,8 @@ pub fn rack_problems(table: &[ToolSlot], tools: &[Tool]) -> Vec<Vec<RackProblem>
         }
     }
     let ids: Vec<&str> = table.iter().map(|s| s.tool_id.as_str()).collect();
-    for g in same(&ids) {
+    // empty slots share the empty id, which is no tool
+    for g in same(&ids).into_iter().filter(|g| !ids[g[0]].is_empty()) {
         for &i in &g {
             out[i].push(RackProblem::ToolTwice {
                 others: g.iter().copied().filter(|&j| j != i).collect(),
@@ -236,6 +245,7 @@ mod tests {
                     tool_id: id.into(),
                     number: n,
                     length_offset: h,
+                    note: String::new(),
                 })
                 .collect(),
             ..Machine::default()
@@ -376,6 +386,7 @@ mod tests {
             tool_id: id.into(),
             number: n,
             length_offset: None,
+            note: String::new(),
         };
         // a good rack
         let good = vec![slot("a", 11), slot("b", 10)];
@@ -403,6 +414,25 @@ mod tests {
         let n = |i: usize| bad[i].number;
         assert!(p[1][0].message(n).contains("slot 5"));
         assert!(p[2][0].message(n).contains("(T5)"));
+        // empty slots are good rows, however many: they share an id that is no tool. Their number still counts
+        let gaps = vec![slot("a", 1), slot("", 3), slot("", 4), slot("", 1)];
+        let p = rack_problems(&gaps, &lib);
+        assert!(p[1].is_empty() && p[2].is_empty(), "{p:?}");
+        assert_eq!(p[3], vec![RackProblem::SlotTaken { others: vec![0] }]);
+        assert_eq!(free_slot(&gaps), 2);
+        // a tool without a slot does not get the number of an empty one
+        let empty = Machine {
+            tool_table: vec![slot("", 1), slot("zz", 2)],
+            ..Machine::default()
+        };
+        let r = resolve(&[&lib[0]], &empty, ToolNumbers::FirstUse).unwrap();
+        assert_eq!(r[0].number, 2);
+        // nor when it is the tool's own number: a post that needs a slot says there is none
+        let mut own = lib[0].clone();
+        own.number = Some(1);
+        let r = resolve(&[&own], &empty, ToolNumbers::FirstUse).unwrap();
+        assert_eq!(r[0].number, 2);
+        assert!(resolve(&[&own], &empty, ToolNumbers::Required).is_err());
         // the rule `resolve` refuses a program by: the two tools of slot 5 used together
         let (a, b) = (&lib[0], &lib[1]);
         let m = Machine {

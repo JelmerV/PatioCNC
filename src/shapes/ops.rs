@@ -86,7 +86,6 @@ pub fn repair_refs(d: &mut ProjectData) {
     crate::arrays::prune(d);
     repair_layer_refs(d);
     crate::model::generated::repair(d);
-    crate::cut_order::tidy(d);
 }
 
 /// A shape's import or text group is one that exists, and each has an id of its own: the first keeps it, as it is the one that
@@ -480,6 +479,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
     p.preset = None;
     // nor does it cut the layers the last one cuts
     p.layers.clear();
+    let last = p.clone();
     let base_was_draw = p.kind == OpKind::Draw;
     let base_kind = p.kind;
     p.kind = match kind {
@@ -500,7 +500,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
             }
         }
     };
-    // a pen only draws and a cutter only cuts: the new operation starts with the right kind of tool, and without what belongs to the other
+    // a pen only draws and a cutter only cuts: start with the right kind of tool, and without what belongs to the other
     let is_pen = |id: &str| d.tools.iter().any(|t| t.id == id && t.shape == "pen");
     if kind == OpKind::Draw {
         if !is_pen(&p.tool) {
@@ -553,11 +553,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         p.lead = None;
     }
     if kind == OpKind::VCarve {
-        if let Some(t) = d
-            .tools
-            .iter()
-            .find(|t| ["vbit", "engrave", "taper"].contains(&t.shape.as_str()))
-        {
+        if let Some(t) = d.tools.iter().find(|t| crate::toollib::has_angle(&t.shape)) {
             p.tool = t.id.clone();
         }
     }
@@ -580,11 +576,11 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
     }
     if kind == OpKind::Flute {
         // a V-bit or a ball nose shapes a flute; the default flute tapers in and out smoothly
-        let pick = d.tools.iter().find(|t| t.shape == "ball").or_else(|| {
-            d.tools
-                .iter()
-                .find(|t| ["vbit", "engrave", "taper"].contains(&t.shape.as_str()))
-        });
+        let pick = d
+            .tools
+            .iter()
+            .find(|t| t.shape == "ball")
+            .or_else(|| d.tools.iter().find(|t| crate::toollib::has_angle(&t.shape)));
         if let Some(t) = pick {
             p.tool = t.id.clone();
         }
@@ -621,6 +617,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         p.f_dir = None;
         p.custom2 = None;
     }
+    crate::opkind::edit::drop_tool_values(&mut p, &last);
     p
 }
 

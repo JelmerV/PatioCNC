@@ -195,12 +195,31 @@ fn another_subject_that_is_asked_for_ends_the_tool() {
     rig.app.doc.set_selection([other].into());
     rig.settle();
     assert!(rig.parts().is_some(), "the tool follows the selection");
-    let id = rig.app.doc.data().ops[1].id;
-    let ctx = rig.ctx.clone();
-    rig.app.inspect_operation(&ctx, id);
-    rig.settle();
-    assert_eq!(rig.parts(), None);
-    assert!(rig.has(tr("Save as preset…")));
+    type Ask = fn(&mut App, &egui::Context);
+    let asks: [(&str, Ask, &str); 3] = [
+        (
+            "its card",
+            |a, ctx| a.inspect_operation(ctx, a.doc.data().ops[1].id),
+            "Save as preset…",
+        ),
+        (
+            "the operations",
+            |a, _| a.ui.show_operations(),
+            "Save as preset…",
+        ),
+        ("Job setup", |a, ctx| a.open_job_setup(ctx), "Job setup"),
+    ];
+    for (what, ask, shows) in asks {
+        rig.app.open_tool_window(nest);
+        rig.settle();
+        assert!(rig.parts().is_some(), "{what}");
+        let ctx = rig.ctx.clone();
+        ask(&mut rig.app, &ctx);
+        rig.settle();
+        assert_eq!(rig.app.tools.host.open, None, "{what}");
+        assert!(rig.app.ui.panel_visible(Side::Right), "{what}");
+        assert!(rig.has(tr(shows)), "{what}");
+    }
 }
 
 /// An undo that takes away the shapes of the tool ends it; any other undo leaves it open on the project as it is then.

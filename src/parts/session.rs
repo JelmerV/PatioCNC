@@ -7,8 +7,8 @@ use crate::nesting::{self, compose};
 use crate::parts::canonical_rot;
 use std::collections::{BTreeSet, HashSet};
 
-/// The groups in `p`, which `inst` places in `d`, as placed groups of the editor's drawing `s`, with their definitions, the order they
-/// are cut in, and which of them the project also has elsewhere.
+/// The groups in `p`, which `inst` places in `d`, as placed groups of the editor's drawing `s`, with their definitions, and
+/// which of them the project also has elsewhere.
 pub(super) fn place_children(
     s: &mut ProjectData,
     d: &ProjectData,
@@ -31,12 +31,6 @@ pub(super) fn place_children(
         ops: ops_outside(d, p.id),
         tabs: Default::default(),
     }));
-    if !d.cut_order.is_empty() && !s.instances.is_empty() {
-        // the list of shapes stays the Part's own
-        let own = s.loops.clone();
-        crate::cut_order::keep(d, s, &Default::default(), None);
-        s.loops = own;
-    }
 }
 
 /// The operations that cut something of `d` outside the group `part`.
@@ -154,7 +148,6 @@ pub(super) fn carry_over(d: &mut ProjectData, opened: &ProjectData, sub: &Projec
         arrays: _,
         parts: _,
         instances: _,
-        cut_order: _,
         sid: _,
         opened: _,
     } = sub;

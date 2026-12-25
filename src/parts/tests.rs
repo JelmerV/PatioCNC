@@ -302,7 +302,7 @@ fn moving_turning_deleting_and_picking_instances() {
     );
     assert_eq!(duplicate_instances(&mut d, &both, 0.0, 50.0).len(), 2);
     let all: Selection = d.instances.iter().map(|i| i.id).collect();
-    crate::cut_order::tests::delete(&mut d, &all);
+    delete(&mut d, &all);
     assert!(d.parts.is_empty(), "the Part goes with its last instance");
 }
 
@@ -757,4 +757,20 @@ fn an_instance_box_reads_a_native_shape_by_its_curve() {
         b.iter().zip(s).all(|(x, y)| (x - y).abs() <= 0.0005),
         "{b:?} {s:?}"
     );
+}
+
+/// Delete, as in the window.
+fn delete(d: &mut ProjectData, ids: &Selection) {
+    let file = crate::model::ProjectFile {
+        data: d.clone(),
+        ..shapes::blank_project()
+    };
+    let mut doc = crate::document::Document::new(file, String::new());
+    let steps = doc.history().undo_len();
+    crate::commands::delete_selection(&mut doc, ids).unwrap();
+    assert_eq!(doc.history().undo_len(), steps + 1);
+    *d = doc.data().clone();
+    doc.undo(crate::history::Scope::Drawing).unwrap();
+    doc.redo(crate::history::Scope::Drawing).unwrap();
+    assert_eq!(doc.data(), d);
 }

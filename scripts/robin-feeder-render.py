@@ -27,8 +27,11 @@ root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 random.seed(4)
 
 # the feeder, as in examples/robin_feeder/design.rs and build.rs
-T, LONG, APEX, TRAY_TOP, TOE, BEAM, BEAK, CORD, POCKET = 12.0, 190.0, 205.0, 44.0, 12.0, 180.7, 26.0, 258.0, 2.5
+T, LONG, APEX, TRAY_TOP, TOE, BEAM, BEAK, CORD, POCKET, EAVE_AT = 12.0, 190.0, 240.0, 38.0, 15.0, 215.7, 26.0, 286.0, 2.5, 116.0
 R2 = math.sqrt(2)
+EAVE = APEX / R2 - EAVE_AT * R2
+TRAY_AT, RING_AT, BEAM_AT = (16, 308), (277, 308), (16, 606)  # where the frame of the feeder lies on the board
+FRONT_AT, BACK_AT = (16, 109), (333, 109)
 file = a.project or os.path.join(root, "website", "gallery", "robin-feeder.patio")
 with open(file, encoding="utf-8") as f:
     project = json.load(f)
@@ -67,9 +70,14 @@ def surface():
             z = np.frombuffer(f.read(), "<f4").reshape(h["ny"], h["nx"])
 
     def at(x, y):
-        i = np.clip(((x - h["ox"]) / h["cell"]).astype(int), 0, h["nx"] - 1)
-        j = np.clip(((y - h["oy"]) / h["cell"]).astype(int), 0, h["ny"] - 1)
-        return z[j, i]
+        # between the four heights around the point, so carved slopes are smooth; at a straight wall the nearest one
+        u, v = np.clip((x - h["ox"]) / h["cell"], 0, h["nx"] - 1.001), np.clip((y - h["oy"]) / h["cell"], 0, h["ny"] - 1.001)
+        i, j = u.astype(int), v.astype(int)
+        q = np.stack([z[j, i], z[j, i + 1], z[j + 1, i], z[j + 1, i + 1]])
+        u, v = u - i, v - j
+        near = np.where(v < 0.5, np.where(u < 0.5, q[0], q[1]), np.where(u < 0.5, q[2], q[3]))
+        mean = (q[0] * (1 - u) + q[1] * u) * (1 - v) + (q[2] * (1 - u) + q[3] * u) * v
+        return np.where(np.ptp(q, axis=0) > 1, near, mean)
 
     return at
 
@@ -206,7 +214,8 @@ def wing(name, side, material):
     out = 62 if apart else 0
 
     def at(x, y, z):
-        u, b, h = x - x0 - T, y - y0, APEX / R2 + T + z
+        u, b, h = x - x0 - T, y - y0 + EAVE, APEX / R2 + T + z
+        b = np.minimum(b, h)  # the maker saws 45° off the underside at the ridge
         return side * ((h - b) / R2 + out), (u if side > 0 else LONG - u), (h + b) / R2 + out
 
     board(name, shape, cut, flat, at, [material])
@@ -218,15 +227,16 @@ if sheet:
     board("board", whole, cut, flat, lambda x, y, z: (x - W / 2, y - H / 2, z), [board_wood], step=0.4)
 else:
     gap, drop = (95, 60) if apart else (0, 0)
-    out = lambda far: lambda x, y, z: (101 - y, -T - z - far, x - 14)
+    out = lambda far: lambda x, y, z: (FRONT_AT[1] - y, -T - z - far, x - FRONT_AT[0])
     board("front", outline("Robin, front"), level if a.view in ("front", "back") else cut, flat, out(gap), [front_wood, paint if a.view == "painted" else red, black], face)
     if apart:
         board("breast", breast, lambda x, y: np.zeros(np.shape(x)), lambda x, y: np.full(np.shape(x), -POCKET), out(gap + 55), [red])
-    board("back", outline("Robin, back"), cut, flat, lambda x, y, z: (y - 299, LONG + T + z + gap, x - 14), [back_wood])
+    board("back", outline("Robin, back"), cut, flat, lambda x, y, z: (y - BACK_AT[1], LONG + T + z + gap, x - BACK_AT[0]), [back_wood])
     wing("Right wing", 1, right_wood)
     wing("Left wing", -1, left_wood)
-    board("tray", outline("Tray"), cut, flat, lambda x, y, z: (102 - y, x - 536 - T - TOE, TRAY_TOP + z - drop), [tray_wood])
-    board("beam", outline("Beam with the beak"), cut, flat, lambda x, y, z: (z + T / 2, x - 536 - BEAK - T, BEAM + y - 208), [horn])
+    board("tray", outline("Tray"), cut, flat, lambda x, y, z: (TRAY_AT[1] - y, x - TRAY_AT[0] - T - TOE, TRAY_TOP + z - drop), [tray_wood])
+    board("ring", outline("Ring").difference(outline("Ring, inside")), cut, flat, lambda x, y, z: (RING_AT[1] - y, x - RING_AT[0], TRAY_TOP + T + z - drop * 0.45), [tray_wood])
+    board("beam", outline("Beam with the beak"), cut, flat, lambda x, y, z: (z + T / 2, x - BEAM_AT[0] - BEAK - T, BEAM + y - BEAM_AT[1]), [horn])
 
 
 def cord(points, r=1.3):
@@ -275,16 +285,16 @@ if not (apart or sheet):
         o.matrix_world = Matrix.Translation((x, y, z)) @ Matrix.Rotation(random.uniform(-tip, tip), 4, "X") @ Matrix.Rotation(random.uniform(0, 6.3), 4, "Z") @ Matrix.Rotation(random.uniform(-tip, tip), 4, "Y")
         link(o)
 
-    for _ in range(5200):
+    for _ in range(7500):
         x, y = random.uniform(-76, 76), random.uniform(12, LONG - 12)
-        heap = 15 * (1 - (x / 80) ** 2) * (1 - (2 * y / LONG - 1) ** 4)
-        seed(x, y, 40.5 + heap * random.random() ** 0.4, True)
+        heap = 20 * (1 - (x / 80) ** 2) * (1 - (2 * y / LONG - 1) ** 4)
+        seed(x, y, 33.5 + heap * random.random() ** 0.4, True)
 
 # ---- the picture ----
-aim = {"front": (4, 82, 144), "painted": (2, 0, 168), "back": (0, 108, 144), "parts": (0, LONG / 2 - 25, 114), "board": (0, 0, 0)}[a.view]
+aim = {"front": (4, 82, 156), "painted": (2, 0, 172), "back": (0, 108, 156), "parts": (0, LONG / 2 - 25, 122), "board": (0, 0, 0)}[a.view]
 eye = {"front": (560, -900, 330), "painted": (420, -900, 330), "back": (-520, 1100, 300), "parts": (900, -1000, 560), "board": (0, -560, 1500)}[a.view]
 aim, eye = Vector(aim), Vector(eye)
-lens, ratio = {"front": (84, 0.8), "painted": (140, 0.8), "back": (84, 0.8), "parts": (84, 0.8), "board": (66, 0.56)}[a.view]
+lens, ratio = {"front": (78, 0.8), "painted": (116, 0.8), "back": (78, 0.8), "parts": (76, 0.8), "board": (74, 0.96)}[a.view]
 toward = (aim - eye).normalized()
 
 leaves = bpy.data.materials.new("garden")

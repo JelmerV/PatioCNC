@@ -251,8 +251,6 @@ fn check_operation_ids(d: &ProjectData) -> Result<(), String> {
 pub fn project_for_save(p: &ProjectFile, stem: &str) -> ProjectFile {
     let mut out = p.clone();
     out.name = stem.to_string();
-    // a typed edit can leave a cutting order that no longer says anything: such a project is written without the key
-    crate::cut_order::tidy(&mut out.data);
     let used: std::collections::BTreeSet<&str> =
         p.data.ops.iter().flat_map(|o| o.p.tool_refs()).collect();
     out.data.tools.retain(|t| used.contains(t.id.as_str()));

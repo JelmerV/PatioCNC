@@ -16,6 +16,9 @@ pub(in crate::toolpath) enum CornerRelief {
     /// Out and back parallel to the shorter wall (cutting into the longer wall) by the smallest
     /// `t > 0` with `|v + t * d - P| = r`.
     TBone,
+    /// The same into the shorter wall. Of a tenon that is its side, which goes into the other part: the notch is out of sight there,
+    /// but it takes wood from the tenon, so it is only cut where enough is left ([`has_room`]).
+    TBoneShort,
 }
 
 impl From<Corners> for CornerRelief {
@@ -23,6 +26,7 @@ impl From<Corners> for CornerRelief {
         match c {
             Corners::Dogbone => Self::Dogbone,
             Corners::TBone => Self::TBone,
+            Corners::TBoneShort => Self::TBoneShort,
         }
     }
 }
@@ -79,9 +83,9 @@ pub(in crate::toolpath) fn dogbone_len(theta: f64, r: f64) -> f64 {
 }
 
 /// Unit direction of a T-bone move from the offset vertex: parallel to the shorter wall so the
-/// relief notch enters the longer wall and leaves the shorter wall untouched.
-pub(in crate::toolpath) fn tbone_dir(c: &DesignCorner) -> [f64; 2] {
-    if c.da >= c.db {
+/// relief notch enters the longer wall and leaves the shorter wall untouched, or the other way round (`short`).
+pub(in crate::toolpath) fn tbone_dir(c: &DesignCorner, short: bool) -> [f64; 2] {
+    if (c.da >= c.db) != short {
         [-c.ub[0], -c.ub[1]]
     } else {
         [-c.ua[0], -c.ua[1]]
@@ -110,6 +114,77 @@ pub(in crate::toolpath) fn find_design_corners(
     cut_inside: bool,
 ) -> Vec<DesignCorner> {
     corners_between(region, cut_inside, MIN_ANGLE..=MAX_ANGLE)
+}
+
+/// The corners of `region` that a cutter of radius `r` relieves.
+pub(in crate::toolpath) fn relieved(
+    region: &[Path],
+    cut_inside: bool,
+    style: CornerRelief,
+    r: f64,
+) -> Vec<DesignCorner> {
+    let mut corners = find_design_corners(region, cut_inside);
+    if style == CornerRelief::TBoneShort {
+        corners.retain(|c| has_room(region, c, r));
+    }
+    corners
+}
+
+/// How many corners of `region` go without a relief because the wall it would go into has no room for it ([`has_room`]).
+pub(in crate::toolpath) fn no_room(
+    region: &[Path],
+    cut_inside: bool,
+    style: CornerRelief,
+    r: f64,
+) -> usize {
+    find_design_corners(region, cut_inside).len() - relieved(region, cut_inside, style, r).len()
+}
+
+/// Whether a T-bone may go into the shorter wall of corner `c`: the wall is as long as the cutter is wide, so its far end stays, and
+/// what lies behind it is twice as wide as the cutter, so half of a tenon with a notch in both sides is left.
+fn has_room(region: &[Path], c: &DesignCorner, r: f64) -> bool {
+    const HAIR: f64 = 1e-3;
+    let (wall, len) = if c.da >= c.db {
+        (c.ub, c.db)
+    } else {
+        (c.ua, c.da)
+    };
+    if len < 2.0 * r - HAIR {
+        return false;
+    }
+    // nothing of the outline may lie behind the whole width of the notch: along the wall 0..2r from the corner, and 0..4r into it
+    let d = tbone_dir(c, true);
+    let det = wall[0] * d[1] - wall[1] * d[0];
+    let on = |q: &[i64; 2]| {
+        let v = [q[0] as f64 / S - c.p[0], q[1] as f64 / S - c.p[1]];
+        [
+            (v[0] * d[1] - v[1] * d[0]) / det,
+            (wall[0] * v[1] - wall[1] * v[0]) / det,
+        ]
+    };
+    let size = [2.0 * r - HAIR, 4.0 * r - HAIR];
+    !region.iter().any(|path| {
+        let ends = path.iter().zip(path.iter().cycle().skip(1));
+        ends.map(|(a, b)| (on(a), on(b)))
+            .any(|(a, b)| crosses(a, b, HAIR, size))
+    })
+}
+
+/// Whether the line from `a` to `b` comes inside the box from `lo` to `hi`.
+fn crosses(a: [f64; 2], b: [f64; 2], lo: f64, hi: [f64; 2]) -> bool {
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    for k in 0..2 {
+        let v = b[k] - a[k];
+        if v.abs() < 1e-12 {
+            if a[k] <= lo || a[k] >= hi[k] {
+                return false;
+            }
+            continue;
+        }
+        let (p, q) = ((lo - a[k]) / v, (hi[k] - a[k]) / v);
+        (t0, t1) = (t0.max(p.min(q)), t1.min(p.max(q)));
+    }
+    t0 < t1
 }
 
 /// How many corners of `region` go without a relief because they are too sharp (`MIN_ANGLE`).
@@ -354,7 +429,7 @@ pub(in crate::toolpath) type Way = [[f64; 2]; 2];
 /// but along its own relief, so that it cuts nothing the finishing pass does not. A T-bone goes to that vertex first and then all the way.
 /// A dogbone stays the stock to leave short of where the finishing pass ends, straight from a vertex in the middle of the corner.
 fn way(f: &Finished, v: [f64; 2], leave: f64, style: CornerRelief) -> Way {
-    if style == CornerRelief::TBone {
+    if style != CornerRelief::Dogbone {
         return [f.from, f.end];
     }
     let u = f.c.u;
@@ -397,8 +472,8 @@ fn target(c: &DesignCorner, v: [f64; 2], r: f64, style: CornerRelief) -> [f64; 2
             let l = dogbone_len(c.theta, r);
             [v[0] - c.u[0] * l, v[1] - c.u[1] * l]
         }
-        CornerRelief::TBone => {
-            let d = tbone_dir(c);
+        CornerRelief::TBone | CornerRelief::TBoneShort => {
+            let d = tbone_dir(c, style == CornerRelief::TBoneShort);
             let t = tbone_len(v, c.p, d, r);
             [v[0] + d[0] * t, v[1] + d[1] * t]
         }
@@ -413,7 +488,7 @@ pub(crate) fn relief_lines(
     style: Corners,
     r: f64,
 ) -> Vec<([f64; 2], [[f64; 2]; 2])> {
-    find_design_corners(region, cut_inside)
+    relieved(region, cut_inside, style.into(), r)
         .iter()
         .map(|c| {
             let v = vertex(c, r);
@@ -529,7 +604,7 @@ mod tests {
                 theta,
                 u,
             };
-            let d = tbone_dir(&corner);
+            let d = tbone_dir(&corner, false);
             // Notch goes into the longer wall A, so the cutter backs along -ub (parallel to shorter wall B)
             assert!((d[0] + ub[0]).abs() < 1e-12 && (d[1] + ub[1]).abs() < 1e-12);
             let t = tbone_len(v, p, d, r);
@@ -556,7 +631,14 @@ mod tests {
             theta: std::f64::consts::FRAC_PI_2,
             u: [std::f64::consts::FRAC_1_SQRT_2; 2],
         };
-        assert_eq!(tbone_dir(&corner_b), [-1.0, 0.0]);
+        assert_eq!(tbone_dir(&corner_b, false), [-1.0, 0.0]);
+        // and the notch in the shorter wall is always the other one, also between walls of one length
+        assert_eq!(tbone_dir(&corner_b, true), [0.0, -1.0]);
+        let even = DesignCorner {
+            da: 40.0,
+            ..corner_b
+        };
+        assert_ne!(tbone_dir(&even, true), tbone_dir(&even, false));
     }
 
     #[test]

@@ -13,6 +13,8 @@ With other agents active, start only once your contract is allocated or posted i
 
 **After a blocking finding.** Before fixing it, name the rule it breaks and list in the PR every command or path that could break the same rule. Fix and test them together, not only the reported case.
 
+**Translations and leftovers.** In a sprint, write the English texts only and leave non-blocking findings for later: [how both are handled](../../../docs/engineering/sprint.md#leftovers-and-translations). Standalone work translates its own texts.
+
 ## Completion
 
 Run the matrix row for the change on the exact candidate, once; a filtered run with 0 tests is a failure. Review every snapshot diff, justify intentional changes in the commit and fill the contract's Evidence line with commands, SHA, results and skips. Then apply "Closing a task" in `AGENTS.md`.

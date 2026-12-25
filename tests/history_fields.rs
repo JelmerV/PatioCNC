@@ -68,7 +68,6 @@ fn one_field_edits() -> Vec<FieldEdit> {
         arrays: _,
         parts: _,
         instances: _,
-        cut_order: _,
         sid: _,
         // of the group editor's drawing alone, never stored and set by no edit
         opened: _,
@@ -109,11 +108,6 @@ fn one_field_edits() -> Vec<FieldEdit> {
         // both, with its own ids, so the two compose in the restore test below
         ("parts", Kind::Drawing, |d| part_with_instance(d, 100)),
         ("instances", Kind::Drawing, |d| part_with_instance(d, 200)),
-        ("cut_order", Kind::Drawing, |d| {
-            // it is kept only while it moves a grouped shape (`cut_order::tidy`): this one is cut first
-            part_with_instance(d, 300);
-            d.cut_order.push(ObjectId::from_wire(302))
-        }),
         ("backdrop", Kind::Drawing, |d| {
             d.backdrop = Some(Backdrop {
                 name: "photo.png".into(),
@@ -204,7 +198,7 @@ fn doc() -> Document {
 #[test]
 fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_part() {
     let covered: Vec<&str> = one_field_edits().iter().map(|(n, _, _)| *n).collect();
-    assert_eq!(covered.len(), 17, "one edit per compared field: loops, groups, layers, active_layer, arrays, parts, instances, cut_order, backdrop, relief, stock, job, machine, ops, tools, clamps, notes");
+    assert_eq!(covered.len(), 16, "one edit per compared field: loops, groups, layers, active_layer, arrays, parts, instances, backdrop, relief, stock, job, machine, ops, tools, clamps, notes");
     assert_eq!(
         view_edits().len(),
         4,

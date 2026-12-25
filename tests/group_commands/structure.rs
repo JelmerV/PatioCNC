@@ -6,10 +6,11 @@ fn walk(mut d: ProjectData, what: &str) {
     patiocnc_core::persistence::validate_and_normalize(&mut d);
     let mut doc = document(d);
     let start = doc.data().clone();
-    let (cut, order) = (programs(&start), sequence(&start));
+    let shapes = shapes_cut(&start);
     let check = |doc: &Document, step: &str| {
-        assert!(sequence(doc.data()) == order, "{what} {step}: other order");
-        assert!(programs(doc.data()) == cut, "{what} {step}: other program");
+        let d = doc.data();
+        assert!(shapes_cut(d) == shapes, "{what} {step}: other shapes");
+        assert!(keeps_program(&start, d), "{what} {step}: other program");
     };
     let a = one(&done(groups::group(&mut doc, &ids(&[2, 6]))));
     check(&doc, "group");
@@ -28,7 +29,7 @@ fn walk(mut d: ProjectData, what: &str) {
     let back = load_project(&text).unwrap();
     assert_eq!(back.v, 5);
     assert!(
-        programs(&back.data) == cut,
+        keeps_program(&start, &back.data),
         "{what}: other program when opened"
     );
     let inner = one(&done(groups::group(&mut doc, &ids(&[1, 9]))));

@@ -75,7 +75,6 @@ impl App {
     }
 
     pub(crate) fn open_job_setup(&mut self, ctx: &egui::Context) {
-        self.leave_tool();
         self.canvas.tab_edit = None;
         if self.ui.step != Step::Export {
             self.doc.sel_mut().clear();
@@ -91,7 +90,6 @@ impl App {
     }
 
     pub(crate) fn inspect_operation(&mut self, ctx: &egui::Context, id: OperationId) {
-        self.leave_tool();
         self.canvas.tab_edit = None;
         self.ui.focus_operation(ctx, &mut self.doc, id);
     }

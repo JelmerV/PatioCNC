@@ -62,6 +62,7 @@ The robin feeder has no generator in the browser. Its project, website/gallery/r
 
 ```bash
 cargo run --example robin_feeder                         # writes the project again
+cargo run --example robin_feeder -- new.patio mine.patio # a copy with the machine, tools and pass depths of your own project
 cargo test --test integration robin_feeder::             # it is up to date, cuts without findings, and the parts fit in the simulated cut
 ```
 

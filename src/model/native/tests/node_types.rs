@@ -1,6 +1,7 @@
 //! Curves everywhere AC1b: the node types on the wire, and that they are part of the shape but not of its geometry.
 use super::*;
 use crate::curve::NodeType::{self, Corner, Smooth, Symmetric};
+use crate::curve::Seg;
 
 /// Closed, four nodes: a line, a cubic that leaves it along its tangent, a cubic with equal handles in line, a cubic.
 fn shape_with(n: Value) -> Value {
@@ -129,4 +130,19 @@ fn a_shape_keeps_its_types_through_moves_and_mirrors() {
     let mut m = l;
     m.drop_native();
     assert!(m.native().is_none());
+}
+
+#[test]
+fn a_contour_set_on_a_shape_stores_only_types_its_outline_allows() {
+    let l = loaded(json!("csyc"));
+    let mut c = l.native().expect("native").contour().clone();
+    // a handle moved without a word to the types: the outline has a corner at node 2 now
+    let Seg::Cubic { c1, .. } = &mut c.segs[2] else {
+        panic!("{c:?}")
+    };
+    *c1 = [70.0, 25.0];
+    assert_eq!(c.types(), [Corner, Smooth, Symmetric, Corner]);
+    let mut l = LoopData::default();
+    l.set_native(c, None).expect("sets");
+    assert_eq!(types(&l), [Corner, Smooth, Corner, Corner]);
 }

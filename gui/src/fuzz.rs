@@ -606,7 +606,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             settle(&mut a).map_err(|e| format!("{e}\n  after: {}", log.join(" | ")))?;
         }
     }
-    // an open Part editor holds a history of its own: close it (one step in the project) before going back through the project's
+    // an open group editor holds a history of its own: close it (one step in the project) before going back through the project's
     assert!(a.finish_part_edit());
     settle(&mut a).map_err(|e| format!("{e}\n  after: {}", log.join(" | ")))?;
     // undo everything, then redo everything

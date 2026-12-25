@@ -1,4 +1,4 @@
-//! Break into shapes: what a group holds goes back on the drawing, where it was, and goes on following what it followed.
+//! What a group holds goes back on the drawing, where it was, and goes on following what it followed.
 use super::{cleanup_orphans, instance, live, renumber, shape_world, to_world};
 use crate::cut_order::{Origin, Was};
 use crate::i18n::n_;
@@ -29,7 +29,7 @@ pub(super) fn set_along(groups: &mut [ShapeGroup], from: &PartDef, to: &[LoopDat
     }
 }
 
-/// Break into shapes: replaces instance `id` with its placed shapes, those of the groups nested in it included, as top-level shapes
+/// Replaces instance `id` with its placed shapes, those of the groups nested in it included, as top-level shapes
 /// of their own (fresh ids), turns the manual tabs into tabs on them, and copies the groups with fresh ids (a text on a
 /// mirrored instance becomes plain outlines, since its letters read backwards; on an unmirrored one its path moves with it). The
 /// shapes take the instance's place in the cutting order. A nested group that is not cut (`skip`) stays one, placed on its own: a

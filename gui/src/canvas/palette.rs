@@ -749,7 +749,8 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                         }
                     }
                     ui.separator();
-                    if !locked && fits(app, A::MirrorX) {
+                    let whole = !locked && fits(app, A::MirrorX);
+                    if whole {
                         let short = |id| tr(action(id).short.unwrap_or(action(id).label));
                         let mirrors = [A::MirrorX, A::MirrorY, A::MirrorCopyX, A::MirrorCopyY];
                         if let Some(k) =
@@ -762,47 +763,43 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                             );
                             close = true;
                         }
-                        // with more than one layer: move the selection to one of them
-                        let data = app.doc.data();
-                        let layers = data.all_layers();
-                        let selected: Vec<_> = app.doc.selection().iter().copied().collect();
-                        if layers.len() > 1 {
-                            let unit = patiocnc_core::objects::layer_move_sources(data, &selected);
-                            if let Err(why) = unit {
-                                app.blocked_entry(ui, tr("Move to layer"), tr(why));
-                            } else if let Ok(unit) = unit {
-                                let current = data
-                                    .loops
-                                    .iter()
-                                    .filter(|l| unit.contains(&l.id))
-                                    .map(|l| data.layer_of(l));
-                                let mut current = current.peekable();
-                                let first = current.peek().copied();
-                                let single = first.filter(|id| current.all(|other| other == *id));
-                                let choices: Vec<_> = layers
-                                    .iter()
-                                    .filter(|l| {
-                                        Some(l.id) != single
-                                            && patiocnc_core::objects::layer_accepts_objects(
-                                                data, l.id,
-                                            )
-                                    })
-                                    .collect();
-                                let names: Vec<_> =
-                                    choices.iter().map(|l| l.name.as_str()).collect();
-                                if !names.is_empty() {
-                                    if let Some(k) =
-                                        submenu(ctx, ui, "layer", tr("Move to layer"), &names)
-                                    {
-                                        app.move_selection_to_layer(choices[k].id);
-                                        close = true;
-                                    }
+                    }
+                    // with more than one layer: move the selection to one of them, shapes in groups too
+                    let data = app.doc.data();
+                    let layers = data.all_layers();
+                    let selected: Vec<_> = app.doc.selection().iter().copied().collect();
+                    if layers.len() > 1 {
+                        let unit = patiocnc_core::objects::layer_move_sources(data, &selected);
+                        if let Err(why) = unit {
+                            app.blocked_entry(ui, tr("Move to layer"), tr(why));
+                        } else if let Ok(unit) = unit {
+                            let current = (data.loops.iter())
+                                .chain(data.parts.iter().flat_map(|p| &p.loops))
+                                .filter(|l| unit.contains(&l.id))
+                                .map(|l| data.layer_of(l));
+                            let mut current = current.peekable();
+                            let first = current.peek().copied();
+                            let single = first.filter(|id| current.all(|other| other == *id));
+                            let choices: Vec<_> = layers
+                                .iter()
+                                .filter(|l| {
+                                    Some(l.id) != single
+                                        && patiocnc_core::objects::layer_accepts_objects(data, l.id)
+                                })
+                                .collect();
+                            let names: Vec<_> = choices.iter().map(|l| l.name.as_str()).collect();
+                            if !names.is_empty() {
+                                if let Some(k) =
+                                    submenu(ctx, ui, "layer", tr("Move to layer"), &names)
+                                {
+                                    app.move_selection_to_layer(choices[k].id);
+                                    close = true;
                                 }
                             }
                         }
-                        if app.menu_item(ui, A::Align) {
-                            close = true;
-                        }
+                    }
+                    if whole && app.menu_item(ui, A::Align) {
+                        close = true;
                     }
                     if let Some(arr_id) =
                         patiocnc_core::arrays::array_of(app.doc.data(), app.doc.selection())

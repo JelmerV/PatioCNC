@@ -711,11 +711,6 @@ pub fn placed_shapes(d: &ProjectData, ids: &HashSet<ObjectId>) -> Vec<LoopData> 
     out
 }
 
-/// [`placed_shapes`] for one.
-pub fn placed_shape(d: &ProjectData, id: ObjectId) -> Option<LoopData> {
-    placed_shapes(d, &HashSet::from([id])).pop()
-}
-
 /// Runs `tool` on `d` with the shapes that `sel` holds, those of groups lifted, and puts the result back into the groups. `tool` gets
 /// the selection to work on and returns the shapes to select and what the new ones were made from. An error leaves `d` as it was.
 pub(crate) fn through(

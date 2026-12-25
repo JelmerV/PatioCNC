@@ -1,4 +1,4 @@
-//! Random sequences of every group command with moves, turns, skips, Part editor sessions, saving and opening, undo and redo. After each
+//! Random sequences of every group command with moves, turns, skips, group editor sessions, saving and opening, undo and redo. After each
 //! step the project is compared with the same edit on loose shapes: the shapes as they were cut, taken apart, with the edit done on
 //! those it is about. `GROUP_COMMAND_SEEDS` sets how many sequences are run (the default is a quick version).
 use super::super::features_in_groups::{features, sets};

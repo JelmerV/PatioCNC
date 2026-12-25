@@ -365,7 +365,7 @@ pub fn mirror_copy_instances_at(
     out
 }
 
-/// Make unique: a copy of the Part of the instances `ids` (new ids for it and its shapes, named "<name> (copy)"), which those
+/// A copy of the Part of the instances `ids` (new ids for it and its shapes, named "<name> (copy)"), which those
 /// instances then place. Groups nested in it stay linked copies of theirs. Operations and the cutting order stay. Returns the new Part's id; nothing happens when the instances place different
 /// Parts or none.
 pub fn make_unique(d: &mut ProjectData, ids: &Selection) -> Option<ObjectId> {

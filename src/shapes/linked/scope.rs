@@ -361,7 +361,7 @@ pub(crate) fn sets(d: &ProjectData) -> Vec<Selection> {
         .collect()
 }
 
-/// The features that a Part editor session `sub` made or changed, itself or a source, since it was `opened`, and whose outlines are
+/// The features that a group editor session `sub` made or changed, itself or a source, since it was `opened`, and whose outlines are
 /// somewhere else in the Part as it is `now` (as a session shows it, too): by name. The Part makes them in its own coordinates, and
 /// a pattern or a plug that was laid out along the stock cannot always be told in those of a turned or mirrored one.
 pub(crate) fn drawn_otherwise(

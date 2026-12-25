@@ -140,7 +140,7 @@ impl App {
 
     /// Run an action, asking first if there are unsaved changes.
     pub fn request(&mut self, a: Action) {
-        // opening, starting anew or quitting closes the Part editor first, keeping its changes
+        // opening, starting anew or quitting closes the group editor first, keeping its changes
         // a file that is still being written comes first
         let quit = matches!(a, Action::Quit);
         if quit && self.quit_waits() {
@@ -438,7 +438,7 @@ impl App {
 
     /// Save to the current path, asking for one if the project has none yet.
     pub fn save(&mut self) {
-        // the file holds the whole project: an open Part editor is closed (and its changes kept) first
+        // the file holds the whole project: an open group editor is closed (and its changes kept) first
         if !self.close_part_editor() {
             self.when_closed(Box::new(App::save));
             return;
@@ -473,7 +473,7 @@ impl App {
         }
     }
 
-    /// What an exported drawing is made from. The whole drawing closes an open Part editor (and keeps its changes) first, as Save
+    /// What an exported drawing is made from. The whole drawing closes an open group editor (and keeps its changes) first, as Save
     /// does, and is nothing when the editor stays open; a selection is of the drawing on screen, so in the editor it is the selected shapes
     /// of the Part.
     pub(super) fn drawing_to_export(
@@ -827,7 +827,7 @@ impl App {
     }
 
     pub fn export_gcode_dialog(&mut self) {
-        // the program is the whole project's: an open Part editor is closed (and its changes kept) first, as Save does
+        // the program is the whole project's: an open group editor is closed (and its changes kept) first, as Save does
         if !self.close_part_editor() {
             self.when_closed(Box::new(App::export_gcode_dialog));
             return;
@@ -863,7 +863,7 @@ impl App {
         if self.ui.dlg.is_some() {
             return;
         }
-        // the sheet is of the whole project: an open Part editor is closed (and its changes kept) first
+        // the sheet is of the whole project: an open group editor is closed (and its changes kept) first
         if !self.close_part_editor() {
             self.when_closed(Box::new(App::setup_sheet_dialog));
             return;

@@ -4,7 +4,7 @@ use eframe::egui::{Pos2, Rect, Shape};
 
 /// Three linked copies of "Bracket slot" (two squares, the second on the layer "Other") in "Shelf board", with a square of its own,
 /// and three loose squares, the first on "Other". Returns the outer group and the copies in it.
-fn shelf() -> (App, ObjectId, Vec<ObjectId>) {
+pub(super) fn shelf() -> (App, ObjectId, Vec<ObjectId>) {
     let mut a = app();
     let all = ids(&a);
     let mut slots = vec![group(&mut a, &all[..2])];

@@ -1,4 +1,4 @@
-//! Every way a job leaves the app holds the whole job, whatever the Part editor is doing: findings 1 and 2 of the test of the
+//! Every way a job leaves the app holds the whole job, whatever the group editor is doing: findings 1 and 2 of the test of the
 //! groups and layers sprint (PR 277), which `main` had for Parts.
 //!
 //! The project is the report's: a loose square with an outside profile, and two rectangles with a pocket, made into a Part.

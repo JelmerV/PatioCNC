@@ -194,7 +194,7 @@ fn row(n: usize) -> (Document, Selection) {
     (held, top)
 }
 
-/// The Part editor's document, which draws the features again as it opens.
+/// The group editor's document, which draws the features again as it opens.
 fn session(held: &Document, id: ObjectId) -> Document {
     let mut f = shapes::blank_project();
     f.data = patiocnc_core::parts::edit_session(held.data(), id).unwrap();

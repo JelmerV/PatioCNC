@@ -351,7 +351,7 @@ pub struct CanvasState {
     pub relief_tex: Option<(String, eframe::egui::TextureHandle)>,
     /// The backdrop as a texture (keyed by the picture it was made from).
     pub backdrop_tex: Option<(usize, eframe::egui::TextureHandle)>,
-    /// The in-place Part editor, when it is open (`app::part_edit`).
+    /// The in-place group editor, when it is open (`app::part_edit`).
     pub part_edit: Option<Box<super::part_edit::PartEditCtx>>,
     pub tab_lookup: super::tab_lookup::TabLookup,
     /// The instance a Part feature was last picked on in Operations: its start marker and tabs are dragged there.

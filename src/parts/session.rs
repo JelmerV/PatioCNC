@@ -1,4 +1,4 @@
-//! What the Part editor's drawing holds beside the shapes of its Part, and where that goes when the Part is written back
+//! What the group editor's drawing holds beside the shapes of its Part, and where that goes when the Part is written back
 //! ([`super::commit_session`]).
 use super::to_local;
 use crate::ids::ObjectId;

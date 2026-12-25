@@ -470,7 +470,7 @@ fn what_is_left_keeps_its_order_whatever_goes() {
     assert!(keyed > 200 && nested > 50, "{keyed} {nested}");
 }
 
-/// Make unique leaves a group inside linked, and the key can name its shapes in one place only: the note says that the order changed.
+/// `make_unique` leaves a group inside linked, and the key can name its shapes in one place only: the note says that the order changed.
 /// Without it, there is no note.
 #[test]
 fn make_unique_says_when_the_order_changes() {

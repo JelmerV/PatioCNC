@@ -10,6 +10,7 @@ use patiocnc_core::toolpath::generate;
 use patiocnc_core::{expand, shapes};
 
 mod shown;
+mod to_layer;
 
 /// Six squares of 10 mm in a pocket operation, side by side; the second and the fourth on a layer of their own.
 fn app() -> App {

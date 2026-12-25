@@ -1,7 +1,7 @@
 //! Linked Parts (three-step workflow, phase 7): the fixture `tests/data/parts.project.json` (a Part with a profile, a pocket and two
 //! holes; three instances, normal, turned 90° and mirrored; a live grid of the first) is cut exactly as its instances broken into
 //! shapes; the mirrored instance cuts the mirror image of the normal one; unrelated operations keep their cache when instances change;
-//! Make Part and Break into shapes undo and redo as one step under both scopes; reserved ids load clean; inlays need one placement.
+//! `make_part` and `break_into_shapes` undo and redo as one step under both scopes; reserved ids load clean; inlays need one placement.
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::ObjectId;
@@ -228,7 +228,7 @@ fn changing_part_a_keeps_the_cache_of_an_operation_on_part_b() {
     assert_eq!(x.ops[k2].p.tab_pts.as_ref().unwrap().len(), 2);
 }
 
-/// The undo steps of Make Part and Break into shapes on shapes with manual tabs: one step each, under both scopes, with no tab lost,
+/// The undo steps of `make_part` and `break_into_shapes` on shapes with manual tabs: one step each, under both scopes, with no tab lost,
 /// no orphan Part and no doubled shape.
 #[test]
 fn make_part_and_break_into_shapes_undo_and_redo_as_one_step() {

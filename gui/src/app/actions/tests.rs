@@ -19,7 +19,7 @@ fn no_two_actions_share_a_key() {
             }
         }
     }
-    // the steps are on Ctrl+1/2/3, Make Part on Ctrl+Shift+P
+    // the steps are on Ctrl+1/2/3
     assert_eq!(key_text(action(ActionId::StepDesign)), "Ctrl+1");
     assert_eq!(key_text(action(ActionId::StepExport)), "Ctrl+3");
     for (key, id) in [

@@ -39,12 +39,12 @@ fn has_instance(d: &ProjectData, sel: &Selection) -> bool {
     d.instances.iter().any(|i| sel.contains(&i.id))
 }
 
-/// The selection holds a placed Part instance (Make unique, Break into shapes, Skip cutting).
+/// The selection holds a placed Part instance (`make_unique`, `break_into_shapes`, Skip cutting).
 pub fn instances(d: &ProjectData, sel: &Selection) -> Reason {
     (!has_instance(d, sel)).then_some(n_("Select a group first"))
 }
 
-/// Break into shapes: placed Parts, none with a linked inlay whose plug would not go on fitting its pocket.
+/// Placed Parts, none with a linked inlay whose plug would not go on fitting its pocket.
 pub fn break_shapes(d: &ProjectData, sel: &Selection) -> Reason {
     instances(d, sel).or_else(|| {
         let chosen = d.instances.iter().filter(|i| sel.contains(&i.id));
@@ -62,7 +62,7 @@ pub fn edit_part(d: &ProjectData, sel: &Selection) -> Reason {
         })
 }
 
-/// Make Part: shapes, and no instance among them (a Part holds shapes, not other Parts), and nothing that belongs together only in
+/// Shapes, and no instance among them (a Part holds shapes, not other Parts), and nothing that belongs together only in
 /// part (G13).
 pub fn make_part(d: &ProjectData, sel: &Selection) -> Reason {
     if has_instance(d, sel) {

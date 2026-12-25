@@ -316,7 +316,7 @@ fn cancel_takes_back_a_window_close_that_waits_for_the_file() {
     }
 }
 
-/// The Part editor can be opened while a save runs; what is changed in it is not in the file.
+/// The group editor can be opened while a save runs; what is changed in it is not in the file.
 #[test]
 fn a_part_edited_during_a_save_stays_unsaved() {
     let mut a = app();
@@ -345,7 +345,7 @@ fn a_part_edited_during_a_save_stays_unsaved() {
     assert!(!a.doc.dirty());
 }
 
-/// Opened and closed without a change during a save, the Part editor leaves the project saved, under its new name.
+/// Opened and closed without a change during a save, the group editor leaves the project saved, under its new name.
 #[test]
 fn a_part_only_looked_at_during_a_save_is_saved() {
     let mut a = app();
@@ -552,7 +552,7 @@ fn an_older_save_that_ends_last_is_noticed() {
     assert_eq!(landed.save_with(4, &path, &file, enter), Ok(true));
 }
 
-/// The Part editor opened while a name is asked for: the file still holds the whole project.
+/// The group editor opened while a name is asked for: the file still holds the whole project.
 #[test]
 fn a_file_name_answered_in_the_part_editor_saves_the_whole_project() {
     let mut a = app();

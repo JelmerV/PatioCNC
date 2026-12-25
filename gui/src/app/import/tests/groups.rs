@@ -1,4 +1,4 @@
-//! An import is one group: its notes and offers follow it, and one made in the Part editor is still there after Done.
+//! An import is one group: its notes and offers follow it, and one made in the group editor is still there after Done.
 use super::*;
 use patiocnc_core::commands::groups;
 use patiocnc_core::tools::{clean, fit_joints as fj, ToolContext};

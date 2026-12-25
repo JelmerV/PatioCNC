@@ -231,7 +231,7 @@ fn library_changed(main: &ProjectData, session: &ProjectData) -> bool {
     main.tools != session.tools || main.machine != session.machine
 }
 
-/// The tool library and the machine list write to the document on screen. With the Part editor open that is `session`, so the
+/// The tool library and the machine list write to the document on screen. With the group editor open that is `session`, so the
 /// project takes its cutters and machine over: before the Part, whose operations may use a cutter the project does not have yet.
 fn take_library(project: &mut Document, session: &Document) {
     let (to, from) = (project.data(), session.data());
@@ -249,7 +249,7 @@ fn take_library(project: &mut Document, session: &Document) {
 }
 
 impl App {
-    /// The project every program, check and time is made from: the document, or with the Part editor open the whole project
+    /// The project every program, check and time is made from: the document, or with the group editor open the whole project
     /// with the Part as edited so far.
     pub fn whole_job(&self) -> Cow<'_, ProjectData> {
         match &self.canvas.part_edit {
@@ -258,7 +258,7 @@ impl App {
         }
     }
 
-    /// The in-place Part editor is open.
+    /// The in-place group editor is open.
     pub fn part_editing(&self) -> bool {
         self.canvas.part_edit.is_some()
     }

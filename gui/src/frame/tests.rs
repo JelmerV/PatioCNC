@@ -208,7 +208,9 @@ fn part_done_cannot_be_seen_or_pressed_through_the_navigator() {
     let instance = rig.app.doc.data().instances[0].id;
     rig.app.enter_part_edit(instance);
     rig.settle();
-    let done = rig.label("Done").expect("Part editor has a Done button");
+    let done = rig
+        .label("Done")
+        .expect("the group editor has a Done button");
     // A 264-point navigator no longer reaches Done. The inspector still
     // covers it, so exercise both overlay placements and the original click.
     rig.click(rig.header().left.unwrap().center());

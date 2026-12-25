@@ -8,7 +8,7 @@ use crate::shapes::linked::{self, Frame};
 use crate::shapes::{self, S};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-/// Make Part: moves the shapes `sel` (and the text or import groups they use) into a new Part, places one instance there, and
+/// Moves the shapes `sel` (and the text or import groups they use) into a new Part, places one instance there, and
 /// returns the instance's id. The shapes keep their ids and operations; their manual tabs become the Part's tabs, and a linked
 /// feature or generated set goes along with its sources. The Part's origin is the centre of the shapes' joint bounding box, rounded
 /// to 1/1000 mm so the move is exact, or the drawing's origin when a curve, a start point, a tab or a feature's result cannot be kept exactly

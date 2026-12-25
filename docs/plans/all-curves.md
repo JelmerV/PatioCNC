@@ -1,6 +1,6 @@
 # Curves everywhere: one geometry model, curve-keeping tools and node editing
 
-**Status:** approved by the maintainer on 23 December 2026: decisions AD1–AD8 as recommended ([recorded decisions](#recorded-decisions)). AC0 and AC1a have started; the other increments wait for the groups, layers and selection sprint (AD8). This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
+**Status:** approved by the maintainer on 23 December 2026: decisions AD1–AD8 as recommended ([recorded decisions](#recorded-decisions)). AC0 and AC1a are on `main` (#300). AC1b to AC6 are the sprint on `sprint/all-curves`, authorized on 25 December 2026. This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
 
 ## Outcomes and scope
 
@@ -63,7 +63,8 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 | Date | Decision |
 |---|---|
 | 23 December 2026 | **AD1–AD8 approved as recommended** in the table above, with the instruction to start AC0 and AC1a. AD5 replaces the answer of 20 December 2026 on node types. AD7's text and trace change still waits for AC0's figures, which go back to the maintainer before AC5 is claimed; AD2's question of converting at load stays open until AC6's report. |
-| 24 December 2026 | **AD7: text becomes curves** (AC5), on the condition that the V-carve speed-up of [text V-carve after sparse reading](#text-v-carve-after-sparse-reading) is in `main` first. The latency rule for text is that curves take no longer than text did on `main` 2679e13, on the 4-core host. AC5 itself still waits for its other prerequisites. |
+| 24 December 2026 | **AD7: text becomes curves** (AC5), on the condition that the V-carve speed-up of [text V-carve after sparse reading](all-curves-figures.md#text-v-carve-after-sparse-reading) is in `main` first. The latency rule for text is that curves take no longer than text did on `main` 2679e13, on the 4-core host. AC5 itself still waits for its other prerequisites. |
+| 25 December 2026 | **The sprint is authorized:** AC1b to AC6 in this plan's order on `sprint/all-curves`, without waiting for the [workspace sprint](workspace.md) (#353). Each task has a PR from `sprint-all-curves/<task>`, a fresh review and green CI before the coordinator merges it into the sprint branch, with at most three correction rounds. Only the maintainer merges to `main`. |
 | 23 December 2026 | **The project format may be raised.** No real projects exist yet, so a newer format that older versions refuse is no obstacle. A new format number holds the keys of this plan ([contract 2](#2-file-format)). |
 
 ## Contracts
@@ -145,13 +146,13 @@ All in Design, through `ACTIONS`, the Edit points session and the Path tool's en
 
 - **One open contract at a time:** `src/model.rs`, `src/model/native.rs` and `src/persistence/` (AC1b, then AC2a; both after GL3 is on `main`); `gui/src/app/actions.rs` and the locale files (one GUI increment at a time); `gui/src/canvas/` (AC4a, then AC4b).
 - **Parallel leaves:** `src/curve/intersect.rs` (AC1a); `src/trim.rs` (AC3a); `src/shapes/fillet.rs` (AC3b); `src/shapes/offset.rs` and `src/shapes/linked_offset.rs` (AC3c); `src/tools/combine.rs` (AC3d). AC3a to AC3d each add rows to `tests/curve_tools.rs`: serialize those edits or give each increment its own test file.
-- **Overlap with open PRs,** checked on 23 December 2026: #277 and #289 (groups and layers: model, persistence, tools, Trim, curve commands, canvas picking) come first for everything but AC0 and AC1a. #297 splits `src/text.rs` into modules: AC5 starts after it. #290 and #295 (toolpath preparation) do not touch these files. Verify again at each claim.
+- **Overlap with open PRs,** checked on 25 December 2026. #277, #297 and #349 are on `main`. #353 (workspace) changes the window code, `src/tools/` and the translations: the sprint takes `main` in when it merges and resolves the conflicts. #324 (several sheets) changes `src/model.rs`, `src/persistence/`, `src/shapes/` and `src/tools/`, and raises the format to 6 as well: whichever reaches `main` second takes the next number. Verify again at each claim.
 
 ## Ordered increments
 
 | Step | What | Depends on | Size |
 |---|---|---|---|
-| AC0 | Baseline: what converting costs in program length, accuracy and time | AD8 | S |
+| AC0 | [Baseline](all-curves-figures.md): what converting costs in program length, accuracy and time | AD8 | S |
 | AC1a | Curve intersection | AD8 | M |
 | AC1b | Node types in the contour, a new format number, the core node edits | AD5, #277 on `main` | M |
 | AC2a | Primitive records, native drawing tools, Convert to curve | AD1–AD4, AC1b | L, may split by tool |
@@ -166,85 +167,17 @@ All in Design, through `ACTIONS`, the Edit points session and the Path tool's en
 
 AC3a–AC3d and AC4a can run side by side once AC2a has merged. AC1b through AC2a reach `main` together with at least one of AC4a's increments, so that a stored node type can also be set.
 
-## AC0 figures
-
-Measured on `main` b163d2e by `tests/all_curves_baseline.rs`, which holds every row to these figures; every row is the same on `main` 29a40fe. Each drawing is built three ways: **polyline** (what the tools make today), **lifted** (the same points as a curve shape of lines, AD2) and **curve** (what AD1, AD4 and AD7 will make). Gouge and excess are read from the final GRBL text against the analytic drawing, the worst of mm and inch, arcs off and on; lines are the program's length in mm. The V-carve's wall is measured 0.1 mm clear of sharp corners, which no cone reaches exactly.
-
-| Fixture | Shape | Nodes | Gouge mm | Excess mm | Lines, arcs off | Lines, arcs on |
-|---|---|---|---|---|---|---|
-| Rectangle 80 × 50, outside | polyline | 4 | 0.0103 | 0.0004 | 106 | 70 |
-| | lifted, curve | 4 | 0.0032 | 0.0004 | 202 | 118 |
-| Rounded rectangle r 8, outside | polyline | 256 | 0.0204 | 0.0004 | 164 | 99 |
-| | lifted | 256 | 0.0033 | 0.0014 | 514 | 274 |
-| | curve | 8 | 0.0063 | 0.0004 | 241 | 137 |
-| Rounded rectangle r 8, pocket | polyline | 256 | 0.0015 | 0.0199 | 225 | 134 |
-| | lifted | 256 | 0.0018 | 0.0035 | 405 | 224 |
-| | curve | 8 | 0.0006 | 0.0073 | 302 | 208 |
-| Hexagon r 30, outside | polyline | 6 | 0.0106 | 0.0020 | 114 | 80 |
-| | lifted, curve | 6 | 0.0029 | 0.0020 | 211 | 128 |
-| Ellipse 80 × 50, outside | polyline | 1035 | 0.0203 | 0.0012 | 272 | 170 |
-| | lifted | 1035 | 0.0051 | 0.0019 | 798 | 432 |
-| | curve | 8 | 0.0056 | 0.0015 | 550 | 309 |
-| Ellipse 80 × 50, pocket | polyline | 1035 | 0.0058 | 0.0198 | 892 | 386 |
-| | lifted | 1035 | 0.0051 | 0.0037 | 1414 | 647 |
-| | curve | 8 | 0.0051 | 0.0042 | 1189 | 540 |
-| "Patio", Inter SemiBold 20 mm, V-carve | polyline | 1775 | 0.0015 | 0.0171 | 539 | 539 |
-| | lifted | 1775 | 0.0014 | 0.0104 | 999 (inch 640) | 999 (inch 640) |
-| | curve | 110 | 0.0021 | 0.0105 | 878 (inch 754) | 878 (inch 754) |
-
-Cold generation, the median of nine paired runs in release (the ignored test `latency`, three rounds on one host, the last on `main` 29a40fe):
-
-| Fixture | Polyline ms | Lifted | Curve |
-|---|---|---|---|
-| Rounded rectangle, outside | 0.35–0.59 | +140 to +158 % | −3 to +4 % |
-| Rounded rectangle, pocket | 31–46 | −1 to +6 % | −76 to −78 % |
-| Ellipse, outside | 0.9–1.6 | +49 to +55 % | −32 to −35 % |
-| Ellipse, pocket | 50–69 | −1 to +4 % | −72 to −75 % |
-| Text V-carve | 91–99 | −10 to +5 % | +22 to +37 % |
-
-What they say:
-
-- **Accuracy improves everywhere.** A polyline is cut within about 0.02 mm of the drawing (0.01 mm for straight-sided shapes, from the chords of the corner arcs); a curve shape within 0.008 mm, and a lifted polyline within 0.011 mm. A lifted polyline needs no arc recognition to be cut well.
-- **Programs get longer, in the ramp.** A curve shape's ramp into the cut follows its corner arcs in chords at the job accuracy: the rectangle's program is 202 lines against 106 (118 against 70 with arcs on), and the final lap is the same four lines and four arcs either way. A lifted rounded rectangle or ellipse is two to three times as long as today's; drawn as a curve it is 1.4 to 2 times. Arcs in the ramp (helical moves) would remove most of it: a CAM follow-up, not part of this plan.
-- **Curve pockets are faster to generate**, by about three quarters; profiles cost under a millisecond more.
-- **AD7, text:** outlines taken from the font as curves V-carve 22–37 % slower cold on this fixture (five of six measurements 35–37 %), against the approved 5 % per fixture. Text lifted from today's points stays within it (−10 to +5 %) with the same wall accuracy (0.0104 against 0.0105 mm). The repository's own V-carve fixture (the Oval sign) is set in a single-line font, which has no outlines to convert, so this harness makes its own. Answered on 24 December 2026: text becomes curves, after the speed-up [below](#text-v-carve-after-sparse-reading).
-
-### Text V-carve after sparse reading
-
-How it works:
-
-- **Fewer points.** `Contour::lower_sparse` makes each chord of a cubic as long as the tolerance allows, where `lower` halves the curve until every half fits. `vcarve/native.rs` reads V-carve and inlay regions with it at `READ_MM` 0.0007 mm (was 0.0005).
-- **Side by side.** `medial::graphs` builds the medial axis of each separate component (a letter with its holes) in parallel and keeps the region's order, so the program does not depend on the number of cores. Letters that touch are one component.
-
-Tried and left out:
-
-- **Computing a letter once and copying it.** It saved up to about 20 % more on a line with many repeated letters. A copy is rounded to the grid twice, so its margin grows, and the ring was then left 0.0101 mm from its wall in inch, over the approved 0.0095 mm; the 150° bit gouged 0.00102 mm against 0.001 mm.
-- **Reading at 0.001 mm.** Faster, but the ring in inch was 0.0107 mm from its wall.
-- **The 32-bit Voronoi builder.** No faster.
-
-Measured on 24 December 2026 with the same `latency` test, `main` 2679e13 against this change, two rounds each on a 4-core host (release without LTO), mm and inch together:
-
-| Text, as curves from the font | Today's points, `main` ms | Curves, `main` ms | Today's points, now ms | Curves, now ms |
-|---|---|---|---|---|
-| "Patio", 20 mm | 67–87 | 101–121 | 33–37 | 26–29 |
-| "Patio", 6 mm | 17–27 | 34–58 | 12 | 14–16 |
-| A line of 23 characters, 8 mm | 113–129 | 218–254 | 60–64 | 65–73 |
-
-- Curves now take less time than today's points do on `main`, on every fixture. Against points that gain from the side-by-side work too, large text is 15–30 % faster and small text up to 38 % slower (about 4 ms). On one core small text is slower than on `main`: 27–33 ms against 17.
-- AC0's one text fixture hid the worst case: small text and longer lines were 91–119 % slower.
-- The accuracy limits of `tests/curve_vcarve.rs` and of this harness hold unchanged, and no golden file changes.
-
 ## Rollback risks
 
 - **Format 5 written by an intermediate build.** A file with `n` or `pr` cannot be opened by an earlier build. Accepted (recorded decision); each increment that adds a key lands with its reader and validation in the same PR.
 - **A recovered curve that is wrong but plausible.** Contract 4's check against the kernel ring is the guard; a failed check falls back, it never ships a guess. Each of AC3c and AC3d adds an oracle row with an analytic answer (a slot's offset, two circles' union).
 - **Programs change for new drawings.** A natively drawn rectangle is cut at the job accuracy, not with the polyline tolerances. AC0 states the difference before AD1 takes effect; goldens are unaffected because fixtures and the sample keep the legacy constructors.
-- **Text V-carve gets slower.** [Sparse reading](#text-v-carve-after-sparse-reading) removes this on several cores; on one core small text stays slower. If a font shows worse, AC5 can ship without text.
+- **Text V-carve gets slower.** [Sparse reading](all-curves-figures.md#text-v-carve-after-sparse-reading) removes this on several cores; on one core small text stays slower. If a font shows worse, AC5 can ship without text.
 - **Refit on delete surprises.** The refit is one undo step and the session shows the new curve before commit; the old behaviour (keep the outer handles) stays reachable as "Delete without refit".
 
 ## Work contracts
 
-Copy the block into the PR description ([work contract](../engineering/development.md#work-contract)). `Target:` is `main` unless a sprint is authorized for this plan; `Base:` and `Evidence:` are filled in at claim and at the end.
+Copy the block into the PR description ([work contract](../engineering/development.md#work-contract)). `Target:` is `sprint/all-curves`; `Base:` and `Evidence:` are filled in at claim and at the end.
 
 ### AC0: Baseline
 

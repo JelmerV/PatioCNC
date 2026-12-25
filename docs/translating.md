@@ -91,7 +91,7 @@ cargo run -p patiocnc-core --bin patio-i18n -- sync fr
 cargo run -p patiocnc-core --bin patio-i18n -- sync es
 ```
 
-Dutch, German, French and Spanish are complete: translate the new texts `sync` adds (they are the empty entries) in the same change, so they stay complete. `check <code>` counts what is missing.
+Dutch, German, French and Spanish are complete: translate the new texts `sync` adds (they are the empty entries) in the same change, so they stay complete. In a sprint they are translated [once, for the whole sprint](engineering/sprint.md#leftovers-and-translations). `check <code>` counts what is missing.
 
 `extract` writes `locales/template.json` anew. `sync` keeps what is translated, adds the new texts empty and drops the ones no longer in the code. A changed English text is a new text: its old translation is dropped and it is shown in English until someone translates it. The test `tests/i18n.rs` fails when the template is out of date, when a translation has texts the code no longer has, or when braces or count forms are wrong.
 

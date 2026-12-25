@@ -272,10 +272,6 @@ pub fn is_circle(l: &LoopData) -> bool {
     l.cr.is_some_and(|v| v != 0.0) || l.native().is_some_and(|n| n.contour().circle().is_some())
 }
 
-pub fn is_rect(l: &LoopData) -> bool {
-    l.rc.is_some()
-}
-
 /// Rectangle/ellipse corners from a pointer drag. Shift makes equal axes; Alt mirrors about the start.
 pub fn drag_corners(
     a: [f64; 2],

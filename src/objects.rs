@@ -7,6 +7,7 @@ use crate::i18n::{n_, tr, tr_dyn, tr_f};
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::{Layer, LoopData, Operation, ProjectData};
 use crate::opkind::OpKind;
+use crate::shapes::{self, DrawnAs};
 use std::collections::{HashMap, HashSet};
 
 /// The name of a stored operation kind, translated ("pocket" → "Pocket"); a string that names no kind as it is written.
@@ -36,6 +37,10 @@ pub enum RowKind {
     Circle,
     Ellipse,
     Rect,
+    /// A native shape that still is the polygon it was drawn as.
+    Polygon,
+    /// The same of a star.
+    Star,
     Line,
     OpenPath,
     Shape,
@@ -81,6 +86,8 @@ fn row_kind_name(rk: RowKind) -> &'static str {
         RowKind::Circle => n_("Circle"),
         RowKind::Ellipse => n_("Ellipse"),
         RowKind::Rect => n_("Rectangle"),
+        RowKind::Polygon => n_("Polygon"),
+        RowKind::Star => n_("Star"),
         RowKind::Line => n_("Line"),
         RowKind::OpenPath => n_("Open path"),
         RowKind::Curve => n_("Curve"),
@@ -129,12 +136,17 @@ pub fn curve_makeup(c: &crate::curve::Contour) -> String {
 }
 
 fn shape_row_kind_with(l: &LoopData, native: Option<&crate::model::native::Native>) -> RowKind {
-    if let Some(n) = native {
-        // the Circle tool's exact circle is a circle, as a drawn one is
-        if n.contour().circle().is_some() {
-            RowKind::Circle
-        } else {
-            RowKind::Curve
+    if native.is_some() {
+        // one that is what it was drawn as is called that, as a legacy one is
+        match shapes::drawn_as(l) {
+            Some(DrawnAs::Rect { .. }) => RowKind::Rect,
+            Some(DrawnAs::Circle) => RowKind::Circle,
+            Some(DrawnAs::Ellipse) => RowKind::Ellipse,
+            Some(DrawnAs::Polygon { ratio, .. }) => match ratio {
+                None => RowKind::Polygon,
+                Some(_) => RowKind::Star,
+            },
+            None => RowKind::Curve,
         }
     } else if l.pt.is_some() {
         RowKind::Point

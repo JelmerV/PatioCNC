@@ -10,6 +10,7 @@ mod delete;
 mod parts;
 mod types;
 
+pub(super) use delete::{handle_lengths, nearer};
 pub use parts::{Edited, JoinEnds, Joined, Moves};
 pub use types::{NodeType, SMOOTH_TOL};
 

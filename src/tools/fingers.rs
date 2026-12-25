@@ -284,7 +284,7 @@ impl TypedTool for Fingers {
 pub fn has_rect(d: &ProjectData, sel: &Selection) -> bool {
     d.loops
         .iter()
-        .any(|l| sel.contains(&l.id) && l.rc.is_some() && l.closed())
+        .any(|l| sel.contains(&l.id) && shapes::is_rect(l) && l.closed())
 }
 
 /// The fingers of `p` cut into every selected rectangle, the dogbones (if any) for a cutter of `dog` mm.
@@ -292,7 +292,7 @@ pub fn edits(d: &ProjectData, sel: &Selection, p: &Params, dog: Option<f64>) -> 
     let depth = d.stock.t;
     let rects: Vec<usize> = ids::positions(d, sel)
         .into_iter()
-        .filter(|&i| d.loops[i].rc.is_some() && d.loops[i].closed())
+        .filter(|&i| shapes::is_rect(&d.loops[i]) && d.loops[i].closed())
         .collect();
     if p.edges.iter().all(|e| *e == Edge::Flat) {
         return Planned::nothing(ToolNote::warning(

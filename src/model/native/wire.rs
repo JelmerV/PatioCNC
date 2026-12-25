@@ -1,6 +1,7 @@
 //! A shape as a project file and a recovery copy hold it: every read and write of a [`LoopData`] goes through here, so the
 //! checks are made in one place. What each field means: the [module above](super).
 use super::super::{is_false, operation_ids, Fillet, FingerSpec, LoopData};
+use super::record::WireRecord;
 use super::{Native, NativeError};
 use crate::curve::{Contour, NodeType, Seg};
 use crate::ids::{LayerId, ObjectId, OperationId};
@@ -192,11 +193,13 @@ pub(in crate::model) struct LoopWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ce: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pr: Option<WireRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pts: Option<Vec<i64>>,
 }
 
 /// `LoopData` as it is written, borrowed: [`LoopWire`]'s fields in its order. (A serializer that marks skipped fields,
-/// `fingerprint::Fp`, sees the two new optional ones: its in-memory values changed with CV2a.)
+/// `fingerprint::Fp`, sees the optional ones too: its in-memory values change when one is added.)
 #[derive(Serialize)]
 struct LoopWireRef<'a> {
     #[serde(skip_serializing_if = "ObjectId::is_none")]
@@ -234,6 +237,8 @@ struct LoopWireRef<'a> {
     cv: Option<WireContourRef<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ce: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pr: Option<WireRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pts: Option<&'a [i64]>,
 }
@@ -282,6 +287,7 @@ impl Serialize for LoopData {
             arr: *arr,
             cv: native.map(|n| WireContourRef::of(n.contour())),
             ce: native.and_then(Native::error_bound),
+            pr: native.and_then(Native::primitive).map(WireRecord::of),
             pts: native.is_none().then_some(pts.as_slice()),
         }
         .serialize(s)
@@ -314,6 +320,9 @@ impl TryFrom<LoopWire> for LoopData {
         let Some(cv) = w.cv else {
             if w.ce.is_some() {
                 return Err(NativeError::BadErrorBound);
+            }
+            if w.pr.is_some() {
+                return Err(NativeError::BadRecord);
             }
             l.pts = w.pts.ok_or(NativeError::NoGeometry)?;
             return Ok(l);
@@ -355,6 +364,9 @@ impl TryFrom<LoopWire> for LoopData {
                 .ok_or(NativeError::NodeTypes)?;
         }
         l.set_native(contour, w.ce)?;
+        if let Some(pr) = w.pr {
+            l.attach_primitive(pr.read()?)?;
+        }
         Ok(l)
     }
 }

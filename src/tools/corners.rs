@@ -491,10 +491,10 @@ pub fn corners(ctx: &ToolContext, kind: CornerKind, size: f64) -> Planned {
     for idx in ids::positions(d, ctx.selection) {
         let l = &d.loops[idx];
         // a plain rectangle keeps being a rectangle: only its corner radius changes
-        if kind == CornerKind::Fillet && l.rc.is_some() {
+        if kind == CornerKind::Fillet && shapes::corner_radius(l).is_some() {
             let mut r = l.clone();
             shapes::set_corner_radius(&mut r, size);
-            if r.rc.is_some_and(|v| v < size - 1e-9) {
+            if shapes::corner_radius(&r).is_some_and(|v| v < size - 1e-9) {
                 limited += 4;
             }
             changed.push((idx, r));

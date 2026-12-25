@@ -790,10 +790,10 @@ struct Seen {
 }
 
 /// What a feature reads of a source outline: not its name, whether it is hidden or locked, what cuts it, what it is grouped with or
-/// the types of its nodes.
+/// the types of its nodes and its primitive record.
 fn geometry(l: &LoopData) -> LoopData {
     let mut l = l.clone();
-    l.drop_node_types();
+    l.keep_geometry_only();
     LoopData {
         ops: vec![],
         grp: None,

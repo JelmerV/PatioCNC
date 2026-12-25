@@ -63,6 +63,12 @@ fn on_segment(l: &LoopData, p: P) -> Option<(usize, f64, P)> {
 
 /// The place on `new` that the place of `old` nearest to `p` became, and that place on `old`.
 fn follow(old: &LoopData, new: &LoopData, p: P, how: Kept) -> Option<(P, P)> {
+    if how == Kept::Along && !old.is_native() && new.is_native() {
+        // the edit lifted the polyline first: its segments are those of the curve it became
+        if let Ok(lifted) = old.lifted() {
+            return follow(&lifted, new, p, how);
+        }
+    }
     if how == Kept::Along && old.closed() == new.closed() {
         match (old.native(), new.native()) {
             (Some(a), Some(b)) if a.contour().segs.len() == b.contour().segs.len() => {

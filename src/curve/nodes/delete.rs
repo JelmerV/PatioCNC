@@ -178,6 +178,7 @@ fn fit_cubic(run: &[(Pt, Seg)], d0: Pt, d3: Pt) -> Seg {
         lengths.push(l.max(MIN_LEN_MM));
     }
     points.pop(); // the end itself
+    let places: Vec<Pt> = points.iter().map(|p| p.2).collect();
     let total: f64 = lengths.iter().sum();
     let cubic = |a: f64, b: f64| Seg::Cubic {
         c1: add(p0, scale(d0, a)),
@@ -206,7 +207,7 @@ fn fit_cubic(run: &[(Pt, Seg)], d0: Pt, d3: Pt) -> Seg {
             .map(|&(i, t, _)| (starts[i] + widths[i] * t) / whole)
             .collect();
         for _ in 0..ROUNDS {
-            let (a, b) = handle_lengths(p0, p3, d0, d3, least, &points, &us);
+            let (a, b) = handle_lengths([p0, p3], [d0, d3], least, &places, &us);
             let s = cubic(a, b);
             for (u, &(_, _, p)) in us.iter_mut().zip(&points) {
                 *u = nearer(p0, &s, p, *u);
@@ -232,17 +233,15 @@ fn speed(from: Pt, s: &Seg, t: f64) -> f64 {
 
 /// The lengths of the two handles along `d0` and against `d3`, neither below `least`, that bring the cubic at the parameters
 /// `us` nearest to `points` (least squares).
-fn handle_lengths(
-    p0: Pt,
-    p3: Pt,
-    d0: Pt,
-    d3: Pt,
+pub(in crate::curve) fn handle_lengths(
+    [p0, p3]: [Pt; 2],
+    [d0, d3]: [Pt; 2],
     least: f64,
-    points: &[(usize, f64, Pt)],
+    points: &[Pt],
     us: &[f64],
 ) -> (f64, f64) {
     let (mut aa, mut ab, mut bb, mut ra, mut rb) = (0.0, 0.0, 0.0, 0.0, 0.0);
-    for (&u, &(_, _, p)) in us.iter().zip(points) {
+    for (&u, &p) in us.iter().zip(points) {
         let v = 1.0 - u;
         let (b0, b1, b2, b3) = (v * v * v, 3.0 * v * v * u, 3.0 * v * u * u, u * u * u);
         let fixed = add(scale(p0, b0 + b1), scale(p3, b2 + b3));
@@ -271,7 +270,7 @@ fn handle_lengths(
 }
 
 /// One Newton step from `u` towards the parameter of the cubic `s` nearest to `p`, kept in [0, 1].
-fn nearer(from: Pt, s: &Seg, p: Pt, u: f64) -> f64 {
+pub(in crate::curve) fn nearer(from: Pt, s: &Seg, p: Pt, u: f64) -> f64 {
     let Seg::Cubic { c1, c2, to } = *s else {
         return u;
     };

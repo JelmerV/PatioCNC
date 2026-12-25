@@ -71,6 +71,19 @@ fn points_of(l: &LoopData, p: [f64; 2], tol: f64, out: &mut Vec<Hit>) {
                     },
                 }),
         );
+        if let Some(p) = n.primitive() {
+            // the middle of a rectangle and the corners its sides would meet in, as a legacy one gives them
+            out.extend(p.outer_corners().into_iter().map(|p| Hit {
+                p,
+                kind: Kind::Corner,
+            }));
+            if n.contour().circle().is_none() {
+                out.push(Hit {
+                    p: p.centre(),
+                    kind: Kind::Centre,
+                });
+            }
+        }
         return;
     }
     let Some(b) = shapes::bbox(l) else { return };

@@ -83,8 +83,10 @@ fn typed_id_migration_preserves_fixture_fingerprints() {
     // skipped field, changes the part holding the job, and the operation key below is unchanged again; Cut through: two new
     // operation keys, `through` and `throughOff`, each hashed as a skipped field; the optional saved `fillet`; the machine's optional
     // parking height `park`, hashed as a skipped field, changes the part holding the machine; an inlay's `vPass`, hashed as a skipped
-    // field, changes the part holding the operations; one project format: a shape has no `ug`, whose skip mark is gone)
-    assert_eq!(fingerprints, (8155881005740646782, 12304734549136075653));
+    // field, changes the part holding the operations; one project format: a shape has no `ug`, whose skip mark is gone; curves everywhere AC2a: a
+    // shape's optional primitive record `pr`, hashed as a skipped field, changes the part holding the shapes, and the operation key
+    // below is unchanged)
+    assert_eq!(fingerprints, (13350326858604077934, 12304734549136075653));
     // re-pinned when the key's content changes on purpose (Ext 7c: a ported kind is keyed by its resolved settings; slice 8.4:
     // the operation environment has no air-cut switch)
     assert_eq!(

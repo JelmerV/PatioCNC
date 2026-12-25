@@ -14,8 +14,10 @@
 //! The commands that make a fitted set and fit it again with new settings are in `commands::fit_joints`; they share
 //! [`fit`], [`refit`] and [`FitParams`] with the generator. Fits are kept between calls ([`memo`]).
 pub mod memo;
+mod outline;
 mod seed;
 
+pub(crate) use outline::point_on;
 pub use seed::{seed, Seed};
 
 use std::collections::BTreeMap;
@@ -351,7 +353,11 @@ pub fn make(
         .len();
     let p = p.complete(groups);
     let done = memo::fitted(&design, &p, stock_t);
-    let out = &done.fitted;
+    let shapes: Vec<LoopData> = design
+        .iter()
+        .zip(&done.fitted.loops)
+        .map(|(l, o)| outline::with_outline(l, o))
+        .collect();
     let empty = FitRecord {
         v: FIT_VERSION,
         design: design.iter().map(drawn).collect(),
@@ -359,21 +365,9 @@ pub fn make(
         groups: Vec::new(),
         overrides: Vec::new(),
         t: stock_t,
-        last: kept(&out.loops),
+        last: kept(&shapes),
     };
-    let rec = with_params(&empty, &p);
-    let shapes = design
-        .iter()
-        .zip(&out.loops)
-        .map(|(l, o)| LoopData {
-            pts: o.pts.clone(),
-            rc: o.rc,
-            cr: o.cr,
-            el: o.el,
-            ..l.clone()
-        })
-        .collect();
-    (rec, shapes, done)
+    (with_params(&empty, &p), shapes, done)
 }
 
 /// How a set stands: the turn, mirror and shift that lay the shapes it made last time onto its members, and whether each
@@ -440,7 +434,7 @@ fn pairs(
         }
         let n = a.pts.len() / 2;
         for k in 0..n {
-            let j = if reversed { n - 1 - k } else { k };
+            let j = outline::point_on(b, reversed, n, k);
             out.push((
                 [a.pts[2 * k] as f64, a.pts[2 * k + 1] as f64],
                 [b.pts[2 * j] as f64, b.pts[2 * j + 1] as f64],
@@ -616,21 +610,24 @@ pub(crate) fn refit(
     let out = memo::fitted(&design, &p, stock_t);
     let out = &out.fitted;
     let mut plan = RegenPlan::default();
-    for (member, o) in now.iter().zip(&out.loops) {
-        let square = frame.square();
-        plan.members.push(Member::Replace(LoopData {
-            pts: frame.put(o),
-            rc: o.rc.filter(|_| square),
-            el: o.el.filter(|_| square),
-            cr: o.cr,
-            fj: None,
-            ..(*member).clone()
-        }));
+    let mut shapes = Vec::with_capacity(now.len());
+    for ((member, o), was) in now.iter().zip(&out.loops).zip(&rec.last) {
+        let shape = outline::with_outline(member, o);
+        // a curve the fit leaves as it was is exactly where it stands
+        let stays = member.is_native() && shape.pts == was.pts;
+        let mut laid = if stays {
+            (*member).clone()
+        } else {
+            frame.lay(shape.clone())
+        };
+        laid.fj = None;
+        plan.members.push(Member::Replace(laid));
+        shapes.push(shape);
     }
     let record = FitRecord {
         v: FIT_VERSION,
         t: stock_t,
-        last: kept(&out.loops),
+        last: kept(&shapes),
         ..with_params(rec, &p)
     };
     plan.group = Some(ShapeGroup {

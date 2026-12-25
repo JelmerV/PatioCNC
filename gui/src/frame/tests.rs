@@ -1,4 +1,7 @@
 use super::*;
+mod preview;
+mod summary;
+
 #[test]
 fn inspector_docks_first_at_each_width_and_scale() {
     for scale in [1.0, 1.5] {
@@ -512,24 +515,26 @@ fn narrow_header_opens_the_checks_list_and_export_review() {
     }
 }
 
-/// A panel toggle run from a step without that panel (View menu, palette) goes to the step that has it and opens it,
-/// rather than flipping a preference nobody can see.
+/// Every step has both panels, so a panel toggle (header, View menu, palette) keeps the step; where they float, one takes the
+/// place of the other.
 #[test]
-fn panel_toggles_switch_to_the_step_that_has_the_panel() {
+fn panel_toggles_keep_the_step() {
+    use crate::app::actions::ActionId;
     let mut rig = Rig::new(680., 1.);
-    rig.app.ui.step = Step::Export;
-    rig.settle();
-    rig.app
-        .run_action(&rig.ctx, crate::app::actions::ActionId::ShowLeft);
-    rig.settle();
-    assert_eq!(rig.app.ui.step, Step::Design);
-    assert_eq!(rig.visible(), (true, false));
-    rig.app
-        .run_action(&rig.ctx, crate::app::actions::ActionId::ShowRight);
-    rig.settle();
-    // Design has its own inspector. Opening it replaces the floating navigator in place.
-    assert_eq!(rig.app.ui.step, Step::Design);
-    assert_eq!(rig.visible(), (false, true));
+    for step in [Step::Design, Step::Operations, Step::Export] {
+        rig.app.ui.step = step;
+        rig.settle();
+        for (id, visible) in [
+            (ActionId::ShowLeft, (true, false)),
+            (ActionId::ShowRight, (false, true)),
+            (ActionId::ShowRight, (false, false)),
+        ] {
+            rig.app.run_action(&rig.ctx, id);
+            rig.settle();
+            assert_eq!(rig.app.ui.step, step);
+            assert_eq!(rig.visible(), visible, "{step:?}");
+        }
+    }
 }
 
 #[test]

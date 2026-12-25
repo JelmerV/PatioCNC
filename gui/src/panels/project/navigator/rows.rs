@@ -34,6 +34,7 @@ enum Gesture {
     Pick(bool),
     Eye(bool),
     Solo,
+    Edit,
     Move(i32),
     Duplicate,
     Delete,
@@ -83,7 +84,11 @@ impl App {
             crate::panels::project::cards::fold_all(ui.ctx(), ids.into_iter(), true);
         }
         if self.doc.data().ops.is_empty() {
-            ui.weak(tr("Select the shapes, then add an operation for them."));
+            ui.weak(if self.ui.step == Step::Export {
+                tr("No operations yet: add them in Operations.")
+            } else {
+                tr("Select the shapes, then add an operation for them.")
+            });
             return;
         }
         let states = self.op_states();
@@ -92,6 +97,8 @@ impl App {
         } else {
             crate::timeui::total_timing(&mut self.tp, &self.doc)
         };
+        let preview = self.ui.step == Step::Export;
+        let at = self.replayed().filter(|_| preview);
         let d = self.doc.data();
         let linked = linked_ops(ui, d, self.doc.edit_ver(), self.doc.selection());
         let scroll = ui.data_mut(|x| {
@@ -116,7 +123,12 @@ impl App {
                         .map(|t| t.total());
                     let (rect, gesture) = ui
                         .push_id(op.id, |ui| {
-                            self.operation_row(ui, i, states[i], time, linked.contains(&op.id))
+                            let marked = if preview {
+                                at == Some(op.id)
+                            } else {
+                                linked.contains(&op.id)
+                            };
+                            self.operation_row(ui, i, states[i], time, marked)
                         })
                         .inner;
                     rows.push((op.id, rect));
@@ -127,7 +139,7 @@ impl App {
                         pending = Some((op.id, action));
                     }
                 }
-                if let Some((id, slot)) = crate::opdrag::finish(ui, &rows) {
+                if let Some((id, slot)) = crate::opdrag::finish(ui, &rows).filter(|_| !preview) {
                     pending = Some((id, Gesture::Drop(slot)));
                 }
                 #[cfg(test)]
@@ -165,7 +177,9 @@ impl App {
 
     fn apply_row_action(&mut self, ctx: &egui::Context, id: OperationId, action: Gesture) {
         match action {
+            Gesture::Pick(_) if self.ui.step == Step::Export => self.ui.v3.go_to_operation(id),
             Gesture::Pick(add) => self.pick_operation(id, add),
+            Gesture::Edit => self.inspect_operation(ctx, id),
             Gesture::Eye(only) => self.operation_eye(id, only),
             Gesture::Solo => self.canvas.solo_op = (self.canvas.solo_op != Some(id)).then_some(id),
             Gesture::Move(by) => self.order_operation(ctx, id, by),
@@ -184,9 +198,21 @@ impl App {
         ctx.request_repaint();
     }
 
-    pub(super) fn selected_operation_menu(&mut self, ui: &mut Ui) {
+    /// The operation the replay is at. The steps of the replay can still be of the program before the one on hand: then none.
+    pub(super) fn replayed(&self) -> Option<OperationId> {
+        let current = self.ui.v3.ver == self.tp.state.out_ver;
+        self.ui.v3.operation().filter(|_| current)
+    }
+
+    /// The commands of the operation the list marks: the one being edited, in Preview the one being replayed.
+    pub(super) fn marked_operation_menu(&mut self, ui: &mut Ui) {
         let d = self.doc.data();
-        let Some(index) = d.ops.iter().position(|op| Some(op.id) == d.act) else {
+        let marked = if self.ui.step == Step::Export {
+            self.replayed()
+        } else {
+            d.act
+        };
+        let Some(index) = d.ops.iter().position(|op| Some(op.id) == marked) else {
             return;
         };
         let id = d.ops[index].id;
@@ -217,6 +243,16 @@ impl App {
         let d = self.doc.data();
         let op = &d.ops[index];
         let mut chosen = None;
+        if self.ui.step == Step::Export {
+            let edit = ui.button(tr("Edit in Operations"));
+            #[cfg(test)]
+            ui.data_mut(|data| data.insert_temp(egui::Id::unique("test_operation_edit"), edit.id));
+            if edit.clicked() {
+                ui.close();
+                chosen = Some(Gesture::Edit);
+            }
+            return self.solo_entry(ui, op.id).or(chosen);
+        }
         for (up, label, key) in [
             (true, tr("Move up (runs earlier)"), "Alt+↑"),
             (false, tr("Move down (runs later)"), "Alt+↓"),
@@ -257,15 +293,7 @@ impl App {
         if let Some(p) = crate::presetui::save_menu(ui, op, d) {
             chosen = Some(Gesture::Save(Box::new(p)));
         }
-        let solo = self.canvas.solo_op == Some(op.id);
-        let label = if solo {
-            tr("Exit Solo")
-        } else {
-            tr("Solo this operation in 2D and 3D; click again to show all")
-        };
-        if ui.button(label).clicked() {
-            chosen = Some(Gesture::Solo);
-        }
+        chosen = self.solo_entry(ui, op.id).or(chosen);
         ui.separator();
         let delete = ui.button(tr("Delete operation"));
         #[cfg(test)]
@@ -279,13 +307,25 @@ impl App {
         chosen
     }
 
+    fn solo_entry(&self, ui: &mut Ui, id: OperationId) -> Option<Gesture> {
+        let label = if self.canvas.solo_op == Some(id) {
+            tr("Exit Solo")
+        } else {
+            tr("Solo this operation in 2D and 3D; click again to show all")
+        };
+        ui.button(label).clicked().then(|| {
+            ui.close();
+            Gesture::Solo
+        })
+    }
+
     fn operation_row(
         &self,
         ui: &mut Ui,
         i: usize,
         state: OpState,
         minutes: Option<f64>,
-        linked: bool,
+        marked: bool,
     ) -> (Rect, Option<Gesture>) {
         let d = self.doc.data();
         let o = &d.ops[i];
@@ -312,7 +352,7 @@ impl App {
         };
         let p = ui.painter_at(r);
         p.rect_filled(r, theme::radius::S, fill);
-        if active || linked || crate::hoverlink::active(ui.ctx(), id) {
+        if active || marked || crate::hoverlink::active(ui.ctx(), id) {
             let stroke = if active {
                 egui::Stroke::new(theme::stroke::FOCUS, k.focus)
             } else {
@@ -328,7 +368,9 @@ impl App {
             );
         }
         let grip = Rect::from_min_size(r.min, vec2(button::SMALL, h));
-        crate::opdrag::handle(ui, grip, id);
+        if self.ui.step != Step::Export {
+            crate::opdrag::handle(ui, grip, id);
+        }
         let y1 = r.center().y - h2 / 2.;
         let y2 = r.center().y + h1 / 2.;
         p.circle_filled(
@@ -455,13 +497,17 @@ impl App {
             "{title} · {}\n{tool} · {depth} · {time}\n{tip}",
             o.p.kind.label()
         );
-        let help = tr("Click to open or close this operation and select its shapes in the drawing. Ctrl+click or Shift+click more operations to edit their shared settings together.");
-        let toggle = if active {
-            tr("Hide the settings")
+        let help = if self.ui.step == Step::Export {
+            tr("Click to move the replay to where this operation starts.").to_owned()
         } else {
-            tr("Show the settings")
+            let toggle = if active {
+                tr("Hide the settings")
+            } else {
+                tr("Show the settings")
+            };
+            format!("{toggle} · {}", tr("Click to open or close this operation and select its shapes in the drawing. Ctrl+click or Shift+click more operations to edit their shared settings together."))
         };
-        let response = response.on_hover_text(format!("{details}\n\n{toggle} · {help}"));
+        let response = response.on_hover_text(format!("{details}\n\n{help}"));
         crate::widgets::context_menu(&response, |ui| {
             if let Some(a) = self.row_menu(ui, i) {
                 action = Some(a);

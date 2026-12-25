@@ -94,6 +94,11 @@ impl App {
         self.ui.focus_operation(ctx, &mut self.doc, id);
     }
 
+    /// Whether the left panel lists the operations of the job in Preview: to look at, not to change.
+    pub(crate) fn lists_operations(&self) -> bool {
+        self.ui.step == Step::Export && !showing_objects(&self.ctx, self.ui.step)
+    }
+
     pub(crate) fn open_operation_gallery(&mut self, ctx: &egui::Context) {
         self.ui.step = Step::Operations;
         choose(ctx, self.ui.step, false);
@@ -142,7 +147,7 @@ impl App {
         }
     }
 
-    /// Returns true for the object tree. Only Design and Operations have a navigator.
+    /// Returns true for the object tree.
     pub(super) fn navigator(&mut self, ui: &mut Ui) -> bool {
         self.reconcile_operation_focus();
         // Leave a complete operation row below the switches and gallery, even
@@ -169,17 +174,20 @@ impl App {
                     choose(ui.ctx(), step, show);
                 }
             }
-            if !objects && step == Step::Operations && self.ui.op_sel.len() <= 1 {
-                self.selected_operation_menu(ui);
+            let one = step == Step::Export || step == Step::Operations && self.ui.op_sel.len() <= 1;
+            if !objects && one {
+                self.marked_operation_menu(ui);
             }
         });
         if objects {
-            if !self.ui.prefs.operation_presets.is_empty() {
+            if step != Step::Export && !self.ui.prefs.operation_presets.is_empty() {
                 crate::presetui::panel(ui, self, tr("Apply preset"));
             }
             return true;
         }
-        self.operation_gallery(ui);
+        if step != Step::Export {
+            self.operation_gallery(ui);
+        }
         self.operation_rows(ui);
         false
     }
@@ -293,7 +301,7 @@ impl App {
         });
         // each separate piece's toolpath is drawn where the piece sits
         let pieces = tp.pieces.iter().filter_map(|pp| {
-            let op = d.ops.get(pp.job.op_index)?;
+            let op = d.ops.iter().find(|op| op.id == pp.job.op_id)?;
             let at = op.p.piece.as_ref()?;
             let q = [p[0] - at.x, p[1] - at.y];
             let (_, dist) = patiocnc_core::selection::pick_cut(&pp.output.moves, q, tol)?;

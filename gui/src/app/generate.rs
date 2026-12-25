@@ -92,6 +92,7 @@ impl App {
         };
         let data = std::sync::Arc::new(self.whole_job_told());
         self.tp.state.gen_from = Some(std::sync::Arc::clone(&data));
+        self.tp.state.gen_units = Some(units);
         let cache = self.tp.state.gen_cache.clone();
         let cancel = patiocnc_core::toolpath::Cancel::new();
         let worker_cancel = cancel.clone();
@@ -103,45 +104,6 @@ impl App {
         }));
         self.tp.jobs.gen_cancel = Some(cancel);
         self.tp.jobs.gen_started = Some(std::time::Instant::now());
-    }
-
-    /// Whether the "What this will do" lines (`tp.state.summary`) are those of `out`, the program of output version and piece `key`. If
-    /// not, they are read from it on a worker thread (it reads every line: seconds for a big program, which froze the window) and this
-    /// says false until they are in.
-    pub fn summary_for(&mut self, key: (u64, usize), out: &std::sync::Arc<Output>) -> bool {
-        if self.tp.state.summary.as_ref().is_some_and(|s| s.0 == key) {
-            return true;
-        }
-        if let Some((k, job)) = &self.tp.jobs.summary_job {
-            if *k == key {
-                let rows = match job.poll() {
-                    crate::jobs::Poll::Running => return false,
-                    crate::jobs::Poll::Ready(rows) => rows,
-                    crate::jobs::Poll::Lost => Vec::new(),
-                };
-                self.tp.jobs.summary_job = None;
-                self.tp.state.summary = Some((key, rows));
-                return true;
-            }
-        }
-        let units = if self.ui.imperial {
-            Units::Imperial
-        } else {
-            Units::Metric
-        };
-        let data = self
-            .tp
-            .state
-            .out_from
-            .clone()
-            .unwrap_or_else(|| std::sync::Arc::new(self.doc.data().clone()));
-        let out = std::sync::Arc::clone(out);
-        let piece = key.1 > 0;
-        let job = crate::jobs::Job::spawn(&self.ctx, "summary", move || {
-            patiocnc_core::summary::describe(&data, &out, units, piece)
-        });
-        self.tp.jobs.summary_job = Some((key, job));
-        false
     }
 
     /// Picks up a finished toolpath; true while one is still being worked out.
@@ -217,6 +179,17 @@ impl App {
         }
     }
 
+    /// Blocks until the lines of *What this will do* are read (tests only).
+    #[cfg(test)]
+    pub fn finish_summary(&mut self) {
+        while self.tp.state.output.is_some() {
+            if (self.tp).read_summary(&self.ctx, &self.doc) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
     /// No background work is running or waiting to start: the toolpath and its checks match the drawing (tests only).
     #[cfg(test)]
     pub fn background_idle(&self) -> bool {
@@ -242,6 +215,7 @@ impl App {
         };
         let data = std::sync::Arc::new(self.whole_job().into_owned());
         self.tp.state.gen_from = Some(std::sync::Arc::clone(&data));
+        self.tp.state.gen_units = Some(units);
         let t = std::time::Instant::now();
         let r = patiocnc_core::pieces::generate_parts_cached(
             &data,
@@ -295,7 +269,10 @@ impl App {
             std::mem::take(&mut self.tp.state.pieces),
             self.tp.state.out_from.take(),
         );
+        let were: Vec<_> = old.1.iter().map(|pp| pp.job.op_id).collect();
         if old.0.is_some() {
+            // a line picked was of the program before
+            self.ui.v3.goto_line = None;
             // nothing waits for it: the job is let go at once
             drop(crate::jobs::Job::spawn(
                 &self.ctx,
@@ -306,6 +283,7 @@ impl App {
         match r {
             Ok(parts) => {
                 self.tp.state.out_from = self.tp.state.gen_from.take();
+                self.tp.state.out_units = self.tp.state.gen_units;
                 if let Some(k) = self.scenes.stale_demo {
                     if let Some(id) = self.doc.data().ops.get(k).map(|o| o.id) {
                         let r = patiocnc_core::commands::edit_operation(
@@ -336,6 +314,17 @@ impl App {
                 self.tp.state.gen_error = Some(e);
             }
         }
+        // the pieces are picked by their place in the list: the pick stays with the piece, or goes to the main one when it is gone
+        let pieces = &self.tp.state.pieces;
+        let now = |part: usize| match part.checked_sub(1).and_then(|i| were.get(i)) {
+            Some(id) => (pieces.iter())
+                .position(|pp| pp.job.op_id == *id)
+                .map_or(0, |i| i + 1),
+            None => part,
+        };
+        self.tp.state.gcode_part = now(self.tp.state.gcode_part);
+        let v3 = &mut self.ui.v3;
+        (v3.part, v3.built_part) = (now(v3.part), now(v3.built_part));
         self.tp.state.gen_ms = ms;
         self.record_generation(ms, false);
         // the warnings are worked out beside the UI: they replay the whole program. The ones of the program before stay until the

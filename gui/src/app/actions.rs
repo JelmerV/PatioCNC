@@ -389,7 +389,7 @@ pub static ACTIONS: &[Action] = &[
     act!(ExportDrawingDxf, n_("Export drawing as DXF…"), File, Any, keys: [], palette: Some("save drawing vector dxf cad"), why: drawing_export_why, run: |a, _| a.export_drawing_dialog(Format::Dxf, false), short: n_("DXF…")),
     act!(ExportSelectionSvg, n_("Export selection as SVG…"), File, Any, keys: [], palette: Some("save selection vector svg"), why: selection_export_why, run: |a, _| a.export_drawing_dialog(Format::Svg, true), short: n_("SVG…")),
     act!(ExportSelectionDxf, n_("Export selection as DXF…"), File, Any, keys: [], palette: Some("save selection vector dxf cad"), why: selection_export_why, run: |a, _| a.export_drawing_dialog(Format::Dxf, true), short: n_("DXF…")),
-    act!(Export, n_("Export G-code…"), File, Any, keys: [cmd(Key::E)], palette: Some("nc save machine"), why: export_why, run: |a, _| a.export_gcode_dialog()),
+    act!(Export, n_("Export G-code…"), File, Export, keys: [cmd(Key::E)], palette: Some("nc save machine"), why: export_why, run: |a, _| a.export_gcode_dialog(), tip_with: export_tip),
     act!(SetupSheet, n_("Setup sheet…"), File, Any, keys: [], palette: Some("print paper job"), why: sheet_why, run: |a, _| a.setup_sheet_dialog()),
     act!(ToolLibrary, n_("Tool library…"), File, Any, keys: [], palette: Some("cutters bits"), why: ok, run: |a, _| a.ui.win.tools = true),
     act!(Machines, n_("Machines…"), File, Any, keys: [], palette: Some("post processor router"), why: ok, run: |a, _| a.ui.win.machines = true),
@@ -411,10 +411,8 @@ pub static ACTIONS: &[Action] = &[
     act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: |a| some(patiocnc_core::why::groups::duplicate_independent(a.doc.data(), a.doc.selection())), run: |a, _| a.duplicate_selection()),
     act!(DuplicateLinked, n_("Duplicate as linked copy"), Edit, Any, keys: [cmd_shift(Key::D)], palette: Some("part block symbol instance reuse"), why: |a| some(patiocnc_core::why::groups::duplicate_linked(a.doc.data(), a.doc.selection())), run: |a, _| a.duplicate_linked(), tip: n_("The same group once more: a change inside one copy changes them all")),
     act!(PasteArtwork, n_("Paste SVG or picture"), Edit, Design, keys: [cmd(Key::V)], palette: Some("clipboard svg image bitmap"), why: |a| a.tools.pic.is_open().then(|| tr("Choose how to import the current picture first.").into()), run: |a, _| a.paste_artwork()),
-    act!(Delete, n_("Delete"), Edit, Any, keys: [plain(Key::Delete), plain(Key::Backspace)], palette: Some("remove erase"), why: sel_why, run: |a, _| a.request_delete()),
+    act!(Delete, n_("Delete"), Edit, Any, keys: [plain(Key::Delete), plain(Key::Backspace)], palette: Some("remove erase"), why: delete_why, run: |a, _| a.request_delete()),
     act!(Rename, n_("Rename…"), Edit, Any, keys: [plain(Key::F2)], palette: Some("name object"), why: |a| (patiocnc_core::selection::unit_count(a.doc.data(), a.doc.selection()) != 1).then(|| tr("Select one object").into()), run: |a, ctx| {
-        // the object list is in the left panel, which `Export` does not have
-        if a.ui.step == Step::Export { a.ui.step = Step::Design; }
         if let Some(&id) = a.doc.selection().iter().next() { a.ui.reveal_panel(Side::Left); crate::panels::show_objects(ctx, a.ui.step); crate::objlist::start_rename(ctx, id); }
     }),
     act!(Group, n_("Group"), Edit, Any, keys: [cmd(Key::G)], palette: Some("join together"), why: |a| some(patiocnc_core::why::groups::group(a.doc.data(), a.doc.selection())), run: |a, _| a.group_selection()),
@@ -525,7 +523,7 @@ pub static ACTIONS: &[Action] = &[
     // Steps
     act!(StepDesign, n_("Design"), Steps, Design, keys: [cmd(Key::Num1)], palette: Some("step drawing draw"), why: ok, run: |_, _| {}, tip: n_("Draw and set up the job: machine, stock, shapes")),
     act!(StepOperations, n_("Operations"), Steps, Operations, keys: [cmd(Key::Num2)], palette: Some("step toolpaths cuts"), why: ok, run: |_, _| {}, tip: n_("Add operations, tabs, start points and clamps")),
-    act!(StepExport, n_("Export"), Steps, Export, keys: [cmd(Key::Num3)], palette: Some("step 3d preview simulation gcode"), why: ok, run: |_, _| {}, tip: n_("Check the 3D simulation and the warnings, and export the G-code")),
+    act!(StepExport, n_("Preview"), Steps, Export, keys: [cmd(Key::Num3)], palette: Some("step 3d simulation gcode export"), why: ok, run: |_, _| {}, tip: n_("Replay the G-code in 3D and check the job before you export it")),
     // Help
     act!(Palette, n_("Command palette"), Help, Any, keys: [cmd(Key::K)], palette: None, why: ok, run: |a, _| { let c = &mut a.ui.commands; c.toggle(); }),
     act!(Tour, n_("Quick tour"), Help, Any, keys: [], palette: Some("help introduction"), why: ok, run: |a, _| a.ui.tour.start(), tip: n_("A two-minute look at where things are")),
@@ -747,12 +745,14 @@ impl App {
         false
     }
 
-    /// An icon button for `id` (the header's Undo/Redo), with the action's label as its tip ("Undo Resize rectangle (Ctrl+Z)").
+    /// An icon button for `id` (the header's Undo/Redo), with the action's label as its tip ("Undo Resize rectangle (Ctrl+Z)"),
+    /// filled when it is the `primary` one of the step.
     pub fn action_icon_button(
         &mut self,
         ui: &mut Ui,
         id: ActionId,
         icon: crate::icons::Icon,
+        primary: bool,
     ) -> bool {
         let a = action(id);
         let why = (a.why)(self);
@@ -762,7 +762,8 @@ impl App {
         } else {
             format!("{} ({k})", label(self, a))
         };
-        let r = crate::icons::icon_button_why(ui, icon, false, why.as_deref(), &tip);
+        let r =
+            crate::icons::icon_button_why(ui, icon, primary && why.is_none(), why.as_deref(), &tip);
         if r.clicked() && why.is_none() {
             let ctx = ui.ctx().clone();
             self.run_action_from(&ctx, id, Surface::Header);

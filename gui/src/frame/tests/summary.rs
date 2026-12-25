@@ -1,0 +1,232 @@
+//! *What this will do* says whose lines it shows. They are read beside the window, which takes seconds for a big program: until then
+//! the lines there are can be of the program before or in another language, and never of another project or piece.
+use super::*;
+use crate::app::actions::ActionId;
+use patiocnc_core::{shapes, summary::Row};
+
+const READING: &str = "Reading the program…";
+/// What only the program of the first project says.
+const FIRST: &str = "T2 6 mm flat end mill";
+
+impl Rig {
+    fn summary() -> Self {
+        let mut rig = Self::new(1354., 1.);
+        rig.app.ui.step = Step::Export;
+        rig.app.finish_summary();
+        rig.settle();
+        rig
+    }
+    /// Shows the summary while its lines are still being read.
+    fn reading(&mut self) -> std::sync::mpsc::Sender<Vec<Row>> {
+        let app = &mut self.app;
+        assert!(!(app.tp).read_summary(&app.ctx, &app.doc));
+        let (tx, held) = crate::jobs::Job::pending();
+        app.tp.jobs.summary_job.as_mut().unwrap().1 = held;
+        self.settle();
+        tx
+    }
+    fn read(&mut self) {
+        self.app.tp.jobs.summary_job = None;
+        self.app.finish_summary();
+        self.settle();
+    }
+    fn made(&mut self) {
+        self.app.regenerate();
+        self.app.finish_checks();
+    }
+    fn has(&self, text: &str) -> bool {
+        self.labels.iter().any(|(t, _)| t.contains(text))
+    }
+    /// Whether the word is beside the title, over lines that stay, and not in place of them.
+    fn title_says(&self, word: &str) -> bool {
+        let at = |text: &str| self.labels.iter().find(|(t, _)| t.contains(text));
+        let title = at("What this will do").unwrap().1;
+        (self.labels.iter()).any(|(t, p)| t == word && (p.y - title.y).abs() < 6.)
+    }
+    fn open_file(&mut self, name: &str) {
+        let dir = env!("CARGO_MANIFEST_DIR");
+        self.app.open(&format!("{dir}/../tests/data/{name}"));
+        assert!(!self.app.doc.data().ops.is_empty());
+        self.app.ui.step = Step::Export;
+        self.app.ui.export_tab = crate::app::ExportTab::Export;
+    }
+}
+
+#[test]
+fn another_project_never_shows_the_lines_of_the_one_before() {
+    let mut rig = Rig::summary();
+    assert!(rig.has(FIRST));
+    rig.open_file("outside_holes.project.json");
+    rig.made();
+    let _held = rig.reading();
+    assert!(!rig.app.gen_stale());
+    assert!(!rig.has(FIRST) && rig.has(READING));
+    rig.read();
+    assert!(!rig.has(FIRST) && !rig.has(READING) && rig.has("Starts the spindle"));
+}
+
+/// A reader of the project before that ends late has nobody to tell.
+#[test]
+fn a_late_reader_does_not_land_in_the_next_project() {
+    let mut rig = Rig::summary();
+    let (_, lines) = rig.app.tp.state.summary.clone().unwrap();
+    rig.app.edit(None, |d| d.ops[0].p.depth += 0.5);
+    rig.made();
+    let late = rig.reading();
+    rig.open_file("outside_holes.project.json");
+    assert!(rig.app.tp.state.summary.is_none());
+    assert!(late.send(lines).is_err(), "nothing listens");
+    rig.made();
+    rig.settle();
+    assert!(!rig.has(FIRST));
+}
+
+#[test]
+fn a_rebuilt_program_says_that_its_lines_are_still_read() {
+    let mut rig = Rig::summary();
+    assert!(rig.has("Down to Z -3 mm") && !rig.has(READING));
+    rig.app.edit(None, |d| {
+        d.ops.iter_mut().for_each(|o| o.p.depth = 4.);
+    });
+    rig.made();
+    let _held = rig.reading();
+    assert!(!rig.app.gen_stale());
+    assert!(rig.has("Down to Z -3 mm") && rig.title_says(READING));
+    rig.read();
+    assert!(rig.has("Down to Z -4 mm") && !rig.has("Down to Z -3 mm"));
+    assert!(!rig.has(READING));
+    // back to the first project, but not to the first program
+    let ctx = rig.ctx.clone();
+    rig.app.run_action(&ctx, ActionId::Undo);
+    rig.made();
+    let _held = rig.reading();
+    assert!(rig.has("Down to Z -4 mm") && rig.title_says(READING));
+    rig.read();
+    assert!(rig.has("Down to Z -3 mm") && !rig.has(READING));
+}
+
+/// A program is read in the units it was written in, whatever the next one will be in.
+#[test]
+fn other_units_are_read_from_their_own_program() {
+    let mut rig = Rig::summary();
+    rig.app.ui.imperial = true;
+    rig.app.tp.state.summary = None;
+    rig.read();
+    assert!(rig.has("Down to Z -3 mm"));
+    rig.made();
+    let _held = rig.reading();
+    assert!(rig.has("Down to Z -3 mm") && rig.title_says(READING));
+    rig.read();
+    assert!(!rig.has("Down to Z -3 mm") && rig.has("Down to Z -0.1181 in"));
+    assert!(!rig.has(READING));
+}
+
+/// Two inlays, each with its plug on a piece of its own.
+fn plugs(rig: &mut Rig) -> [patiocnc_core::ids::OperationId; 2] {
+    let mut plugs = vec![];
+    rig.app.edit(None, |d| {
+        let mut tool = d.tools[0].clone();
+        (tool.id, tool.shape, tool.angle) = ("v".into(), "vbit".into(), 60.);
+        d.tools.push(tool);
+        for x in [40., 120.] {
+            d.loops.push(shapes::new_circle([x, 60.], 15., None));
+            patiocnc_core::ids::normalize(d);
+            let shape = d.loops.last().unwrap().id;
+            shapes::add_inlay(d, &[shape].into_iter().collect());
+            let n = d.ops.len();
+            let (pocket, plug) = (d.ops[n - 2].id, d.ops[n - 1].id);
+            let piece = patiocnc_core::pieces::default_piece(&d.stock);
+            shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+            plugs.push(plug);
+        }
+    });
+    rig.made();
+    assert_eq!(
+        rig.app.tp.state.pieces.len(),
+        2,
+        "{:?}",
+        rig.app.tp.state.gen_error
+    );
+    [plugs[0], plugs[1]]
+}
+
+#[test]
+fn a_piece_never_shows_the_lines_of_another() {
+    let mut rig = Rig::summary();
+    plugs(&mut rig);
+    rig.read();
+    let main = |rig: &Rig| rig.has(FIRST);
+    assert!(main(&rig));
+    rig.app.tp.state.gcode_part = 1;
+    let _held = rig.reading();
+    assert!(!main(&rig) && rig.has(READING) && !rig.title_says(READING));
+    rig.read();
+    assert!(!main(&rig) && !rig.has(READING) && rig.has("Starts the spindle"));
+}
+
+/// The piece picked is the same one after its place in the list changed, in the summary, the G-code and the 3D view.
+#[test]
+fn the_piece_picked_stays_when_one_before_it_goes() {
+    let mut rig = Rig::summary();
+    let [first, second] = plugs(&mut rig);
+    rig.app.tp.state.gcode_part = 2;
+    rig.app.ui.v3.part = 2;
+    rig.settle();
+    for (gone, part) in [(first, 1), (second, 0)] {
+        rig.app.edit(None, |d| {
+            shapes::remove_operation(d, gone);
+        });
+        rig.made();
+        rig.settle();
+        assert_eq!(
+            (rig.app.tp.state.gcode_part, rig.app.ui.v3.part),
+            (part, part)
+        );
+    }
+}
+
+#[test]
+fn another_project_starts_at_its_main_piece() {
+    let mut rig = Rig::summary();
+    plugs(&mut rig);
+    rig.app.tp.state.gcode_part = 1;
+    rig.app.ui.v3.part = 1;
+    rig.app.ui.v3.goto_line = Some(5);
+    rig.open_file("outside_holes.project.json");
+    let v3 = &rig.app.ui.v3;
+    assert_eq!(
+        (rig.app.tp.state.gcode_part, v3.part, v3.goto_line),
+        (0, 0, None)
+    );
+}
+
+/// The language is the whole program's, so this runs in a process of its own.
+#[test]
+fn another_language_is_read_again() {
+    const CHILD: &str = "PATIOCNC_SUMMARY_LANG";
+    if std::env::var(CHILD).is_err() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "frame::tests::summary::another_language_is_read_again",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&out.stdout);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success() && log.contains("1 passed"),
+            "{log}{err}"
+        );
+        return;
+    }
+    let mut rig = Rig::summary();
+    assert!(rig.has("Starts the spindle"));
+    patiocnc_core::i18n::set_language("de");
+    let _held = rig.reading();
+    assert!(rig.has("Starts the spindle") && rig.has("Programm wird gelesen…"));
+    rig.read();
+    assert!(!rig.has("Starts the spindle") && rig.has("Startet die Spindel"));
+}

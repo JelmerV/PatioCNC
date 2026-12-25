@@ -47,7 +47,7 @@ pub enum Mode {
     Measure,
 }
 
-/// The tabs of `Export`'s panel.
+/// The tabs of the Job summary. `Export` is *Summary*, under the key it always had.
 #[derive(PartialEq, Clone, Copy, Debug)]
 pub enum ExportTab {
     Export,
@@ -1284,12 +1284,6 @@ impl App {
 }
 
 impl App {
-    /// Shows the 3D preview: stays where it is when it is already on screen (`Export`, or `Operations` with the split), and
-    /// otherwise switches to `Export`.
-    pub fn show_in_3d(&mut self) {
-        self.ui.show_in_3d();
-    }
-
     /// Frames the stock in the views on screen (the drawing, the 3D preview, or both side by side).
     pub fn fit_view(&mut self) {
         if self.ui.shows_3d() {

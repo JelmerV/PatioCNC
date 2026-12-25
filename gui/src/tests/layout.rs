@@ -131,7 +131,7 @@ fn run_language(code: &str) {
                 app.ui.step = app::Step::Design;
                 app.doc.sel_mut().clear();
                 check(&ctx, &mut app, &format!("{what}, job setup"));
-                // every operation in turn, with all the shapes selected, in each step and on each tab of `Export`'s panel (the
+                // every operation in turn, with all the shapes selected, in each step and on each tab of the Job summary (the
                 // panels are drawn in every step here, so each one is measured with every content it can have)
                 let ops: Vec<patiocnc_core::ids::OperationId> =
                     app.doc.data().ops.iter().map(|o| o.id).collect();

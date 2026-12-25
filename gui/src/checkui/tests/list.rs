@@ -420,7 +420,7 @@ fn old_findings_have_no_marks_in_3d() {
     assert!(!rig.counted().is_empty() && rig.counted().iter().all(|c| c.1 == weak));
 }
 
-/// Audit P1-5: every finding is counted, a collision as an error, the rest as warnings, on the button, in the Export panel and in
+/// Audit P1-5: every finding is counted, a collision as an error, the rest as warnings, on the button, in the Job summary and in
 /// the words of the tooltip.
 #[test]
 fn every_finding_is_counted_by_severity() {

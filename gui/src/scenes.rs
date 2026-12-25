@@ -51,11 +51,11 @@ pub struct Scenes {
     pub show_checks: bool,
     /// `PATIOCNC_SHOW_TIME`: open the Estimated time window.
     pub show_time: bool,
-    /// `PATIOCNC_TAB_GCODE`: select the G-code tab of `Export`'s panel (in `Export`, unless `PATIOCNC_STEP` says otherwise).
+    /// `PATIOCNC_TAB_GCODE`: select the G-code tab of the Job summary (in Preview, unless `PATIOCNC_STEP` says otherwise).
     pub tab_gcode: bool,
-    /// `PATIOCNC_TAB_NOTES`: select the Notes tab of `Export`'s panel (in `Export`, unless `PATIOCNC_STEP` says otherwise).
+    /// `PATIOCNC_TAB_NOTES`: select the Notes tab of the Job summary (in Preview, unless `PATIOCNC_STEP` says otherwise).
     pub tab_notes: bool,
-    /// `PATIOCNC_SHOW_EXPORT`: open the Export G-code window.
+    /// `PATIOCNC_SHOW_EXPORT`: open the Export G-code window (in Preview, unless `PATIOCNC_STEP` says otherwise).
     pub show_export: bool,
     /// `PATIOCNC_EXPORT_SPLIT=tool|operation`: initial split choice in the Export window.
     pub export_split: Option<String>,
@@ -428,6 +428,7 @@ impl App {
             a.ui.show_export_tab(ExportTab::Notes);
         }
         if s.show_export {
+            a.ui.step = Step::Export;
             a.ui.win.export = true;
         }
         if let Some(v) = &s.export_split {

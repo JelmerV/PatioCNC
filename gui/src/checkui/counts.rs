@@ -1,4 +1,4 @@
-//! How many findings there are, by severity: the header's Checks button, the Export panel and the export review show the same
+//! How many findings there are, by severity: the header's Checks button, the Job summary and the export review show the same
 //! counts, and none of them prints a finding.
 use super::Drawn;
 use crate::app::{actions::ActionId, App, Level, Toolpaths};

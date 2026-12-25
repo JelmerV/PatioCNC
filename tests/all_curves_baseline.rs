@@ -203,7 +203,8 @@ fn native(c: Contour, ce: Option<f64>, like: Option<&LoopData>) -> LoopData {
     l
 }
 
-/// A polyline's own points as a curve shape of line segments (AD2).
+/// A polyline's own points as a curve shape of line segments (AD2): what `lift_native` makes of it without the hint of what it was
+/// drawn as, which would give it back as that.
 fn lifted(l: &LoopData) -> LoopData {
     let mut p: Vec<Pt> = l
         .pts
@@ -215,11 +216,12 @@ fn lifted(l: &LoopData) -> LoopData {
     for q in &p[1..] {
         c = c.line(*q);
     }
-    native(
-        c.line(p[0]).close().expect("a closed contour"),
-        None,
-        Some(l),
-    )
+    let c = c.line(p[0]).close().expect("a closed contour");
+    let mut made = l.clone();
+    (made.rc, made.cr, made.el) = (None, None, None);
+    made.lift_native().expect("lifts");
+    assert_eq!(made.native().map(|n| n.contour()), Some(&c));
+    made
 }
 
 /// What a fixture cuts and with what.

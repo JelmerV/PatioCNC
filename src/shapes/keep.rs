@@ -200,11 +200,30 @@ impl Succession {
 
     /// Puts `new` in the place of the shape in `slot`, which goes on under its id.
     pub(crate) fn replace(&mut self, slot: &mut LoopData, new: LoopData) {
+        self.replace_as(slot, new, Kept::Nearest);
+    }
+
+    /// [`Succession::replace`] whose places stay on the segments they were on ([`Kept::Along`]), or go to the nearest place.
+    pub(crate) fn replace_as(&mut self, slot: &mut LoopData, new: LoopData, how: Kept) {
         let id = slot.id;
-        self.say(
-            std::mem::replace(slot, LoopData { id, ..new }),
-            Became::Itself,
-        );
+        let mut old = std::mem::replace(slot, LoopData { id, ..new });
+        if how == Kept::Along && slot.is_native() {
+            // as in `follow`: the edit lifted a polyline first
+            old = old.lifted().unwrap_or(old);
+        }
+        let count = |l: &LoopData| l.native().map(|n| (l.closed(), n.contour().segs.len()));
+        match count(&old).filter(|n| how == Kept::Along && count(slot) == Some(*n)) {
+            Some((_, n)) => {
+                let same = |n: usize| (0..n).map(|i| Some((0, i))).collect();
+                let moves = Moves {
+                    nodes: same(n + usize::from(!old.closed())),
+                    segs: same(n),
+                    reversed: false,
+                };
+                self.say(old, Became::Moved(vec![id], moves));
+            }
+            None => self.say(old, Became::Itself),
+        }
     }
 
     /// Puts the manual tabs and chosen starts of the old shapes on what became of them. `d` holds the new shapes with their

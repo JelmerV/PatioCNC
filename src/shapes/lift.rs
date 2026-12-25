@@ -5,7 +5,7 @@
 //! points then lie on it, and between them it is the curve they were taken from.
 use super::construct::{fit_circle, is_circle};
 use super::drawn::lines;
-use super::query::{iter_points, nearest_on_loop};
+use super::query::{fraction_at, iter_points, nearest_on_loop, point_at_fraction};
 use super::{bbox, fillet_radius};
 use crate::curve::primitive::{Form, Place, Primitive};
 use crate::curve::{dist, Contour, Pt};
@@ -86,7 +86,12 @@ impl LoopData {
             return Err(LiftError::Fillet);
         }
         if let Some(p) = drawn_primitive(self) {
+            // it has other points and may start at another place, and the chosen start is counted from there
+            let start = self.start.and_then(|f| point_at_fraction(self, f));
             if self.set_primitive(p).is_ok() {
+                if let Some(at) = start {
+                    self.start = fraction_at(self, at).map(|(f, _)| f);
+                }
                 return Ok(());
             }
         }

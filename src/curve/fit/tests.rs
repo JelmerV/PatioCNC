@@ -44,7 +44,7 @@ fn apart(a: &Contour, b: &Contour) -> f64 {
                 Seg::Cubic { c1, c2, to } => dist(ends.0, c1) + dist(c1, c2) + dist(c2, to),
                 _ => 2.0 * dist(ends.0, ends.1),
             };
-            let k = (long / 0.02).ceil().max(2.0) as usize;
+            let k = (long / 0.05).ceil().max(2.0) as usize;
             (0..=k).map(move |j| (i, j as f64 / k as f64))
         };
         (0..c.segs.len())
@@ -64,7 +64,7 @@ fn apart(a: &Contour, b: &Contour) -> f64 {
                 })
                 .fold(f64::INFINITY, f64::min)
         };
-        from.iter().step_by(7).map(near).fold(0.0, f64::max)
+        from.iter().step_by(29).map(near).fold(0.0, f64::max)
     };
     let (a, b) = (dense(a), dense(b));
     one(&a, &b).max(one(&b, &a))

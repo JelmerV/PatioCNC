@@ -209,10 +209,56 @@ pub fn curves(d: &ProjectData, sel: &Selection) -> Reason {
 
 /// [`curves`] with the shapes of groups included.
 pub fn curves_in(ctx: &crate::tools::ToolContext) -> Reason {
+    in_groups(ctx, curves)
+}
+
+/// The shape `l` is one of a text, a box or another set that is made from its settings: changing its geometry by itself would be undone,
+/// or end the set, the next time it is made.
+pub fn made_from_settings(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
+    let g = l.grp?;
+    let set = d.groups.iter().find(|x| x.id == g)?;
+    (set.text.is_some() || set.generated.is_some()).then_some(n_(
+        "It is made from the settings of a text, a box or fitted joints: ungroup that, or make outlines of the text, first",
+    ))
+}
+
+/// Convert to curve: a shape in the selection, those of groups included, that is no curve yet or is one of straight lines alone.
+pub fn to_curve(ctx: &crate::tools::ToolContext) -> Reason {
+    in_groups(ctx, |d, sel| {
+        editable(d, sel).or_else(|| in_part(d, sel)).or_else(|| {
+            (!picked(d, sel).any(|l| crate::commands::curves::can_become_curve(d, l)))
+                .then_some(n_(
+                "Select a polyline: the selected shapes are curves already, or cannot become one",
+            ))
+        })
+    })
+}
+
+/// Convert to path: a shape in the selection, those of groups included, that keeps the values it was drawn or filleted with.
+pub fn to_path(ctx: &crate::tools::ToolContext) -> Reason {
+    in_groups(ctx, |d, sel| {
+        editable(d, sel).or_else(|| in_part(d, sel)).or_else(|| {
+            let keeps = |l: &crate::model::LoopData| {
+                l.primitive().is_some()
+                    || !l.is_native()
+                        && (crate::shapes::drawn_as(l).is_some() || l.fillet.is_some())
+            };
+            (!picked(d, sel).any(keeps)).then_some(n_(
+                "Select a rectangle, ellipse, polygon or star: the selected shapes are plain paths already",
+            ))
+        })
+    })
+}
+
+/// `ask` for the selection with the shapes of groups included.
+fn in_groups(
+    ctx: &crate::tools::ToolContext,
+    ask: impl Fn(&ProjectData, &Selection) -> Reason,
+) -> Reason {
     match ctx.lifted() {
-        None => curves(ctx.data, ctx.selection),
+        None => ask(ctx.data, ctx.selection),
         Some(Err(why)) => Some(why),
-        Some(Ok(l)) => curves(&l.data, &l.selection),
+        Some(Ok(l)) => ask(&l.data, &l.selection),
     }
 }
 

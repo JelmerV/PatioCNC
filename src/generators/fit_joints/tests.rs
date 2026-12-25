@@ -424,3 +424,79 @@ fn a_record_with_a_design_that_cannot_be_read_is_never_fitted_and_nothing_panics
         let _ = reversed(&d.loops, &g, &r);
     }
 }
+
+/// A fitted set of curve shapes (curves everywhere AC2a) is what the same set of polylines is, and its shapes stay curves.
+#[test]
+fn a_set_of_curves_is_fitted_as_the_same_polylines_are() {
+    let mut docs = [box_doc(), box_doc()];
+    for doc in &mut docs {
+        // plates with a mortise, one of them with round corners, among the plates of the box
+        for (x, r) in [(300.0, 0.0), (500.0, 7.0)] {
+            for (a, b, r) in [
+                ([x, 0.0], [x + 100.0, 60.0], r),
+                ([x + 30.0, 30.0], [x + 50.0, 36.0], 0.0),
+            ] {
+                let l = crate::shapes::new_rect(a, b, r, None);
+                crate::commands::modify::add_shape(doc, l).unwrap();
+            }
+        }
+        let n = doc.data().loops.len();
+        crate::commands::run(doc, None, |d| d.loops.swap(12 % n, n - 1)).unwrap();
+    }
+    let all: Selection = docs[1].data().loops.iter().map(|l| l.id).collect();
+    crate::commands::run(&mut docs[1], None, |d| {
+        d.groups.clear();
+        for l in &mut d.loops {
+            l.grp = None;
+            l.lift_native().unwrap();
+        }
+    })
+    .unwrap();
+    let p = FitParams::default();
+    let keys = docs
+        .each_mut()
+        .map(|doc| fit_selection(doc, &all, &p).unwrap().value.unwrap());
+    assert_eq!(keys[0].features, keys[1].features);
+    let round = |l: &LoopData| crate::shapes::corner_radius(l).is_some_and(|r| r > 0.0);
+    let same = |docs: &[Document; 2], what: &str| {
+        let [old, new] = docs.each_ref().map(|d| &d.data().loops);
+        for (o, n) in old.iter().zip(new) {
+            assert!(n.is_native(), "{what}: {} is a polyline", n.id);
+            assert_eq!(
+                crate::shapes::drawn_as(o),
+                crate::shapes::drawn_as(n),
+                "{what}"
+            );
+            if !round(o) {
+                assert_eq!(o.pts, n.pts, "{what}: shape {}", o.id);
+            }
+        }
+    };
+    same(&docs, "fitted");
+    for doc in &mut docs {
+        assert_eq!(thickness(doc, 9.0), None);
+    }
+    same(&docs, "thicker");
+    for doc in &mut docs {
+        crate::commands::scripted::run(doc, None, |d| {
+            crate::shapes::mirror_selection(&mut d.loops, &mut d.ops, &all, true, &[]);
+        })
+        .unwrap();
+        assert_eq!(thickness(doc, 6.0), None);
+    }
+    // the mirrored ones run the same way, a curve from its first node and a polyline from its last point
+    let sorted = |l: &LoopData| {
+        let mut v: Vec<_> = l.pts.chunks_exact(2).map(<[i64]>::to_vec).collect();
+        v.sort_unstable();
+        v
+    };
+    let [old, new] = docs.each_ref().map(|d| &d.data().loops);
+    for (o, n) in old.iter().zip(new) {
+        assert!(n.is_native());
+        if !round(o) {
+            assert_eq!(sorted(o), sorted(n), "mirrored: shape {}", o.id);
+        }
+    }
+    let kept = docs[1].data().groups.iter().any(|g| g.generated.is_some());
+    assert!(kept, "the set is still one");
+}

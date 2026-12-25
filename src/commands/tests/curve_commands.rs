@@ -94,14 +94,17 @@ fn a_node_drag_is_one_step_and_undo_brings_the_exact_curve_back() {
 }
 
 #[test]
-fn a_locked_shape_or_a_polyline_is_refused() {
+fn a_locked_shape_or_one_that_is_not_there_is_refused() {
     let (mut d, id) = with_curve();
-    curves::convert_to_polylines(&mut d, &[id].into_iter().collect()).expect("converts");
     let c = slot().with_node(1, [41.0, 0.0]).expect("moves");
-    assert_eq!(
-        curves::set_contour(&mut d, id, c.clone(), false),
-        Err(curves::CurveCommandError::NotCurved)
-    );
+    assert!(matches!(
+        curves::set_contour(&mut d, ObjectId::from_wire(999), c.clone(), false),
+        Err(curves::CurveCommandError::NotEditable(_))
+    ));
+    // a polyline becomes the curve it is given (decision AD2)
+    curves::convert_to_polylines(&mut d, &[id].into_iter().collect()).expect("converts");
+    curves::set_contour(&mut d, id, c.clone(), false).expect("lifts");
+    assert_eq!(curves::contour_of(&d, id), Some(&c));
     let (mut d, id) = with_curve();
     edit_shapes(&mut d, None, &[id].into_iter().collect(), false, |l| {
         l.lock = true

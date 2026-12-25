@@ -11,7 +11,9 @@
 //!   nearest place. A tab on a deleted segment goes with it.
 //!   Tabs on an open path do nothing, and are there again when it is closed.
 //! - **The chosen start** keeps its place on the outline too. Opening a curve drops it: it is for a closed outline.
-use super::{contour_of, editable, put_contour, set_contour, CurveCommandError};
+use super::{
+    contour_to_edit, editable, put_contour, set_contour, shape_to_edit, CurveCommandError,
+};
 use crate::commands::{outcome, run_selecting, Outcome};
 use crate::curve::{Contour, CurveError, Edited, JoinEnds, Moves, NodeType};
 use crate::document::{Changed, Document};
@@ -54,7 +56,7 @@ pub fn set_node_types(
     if let (0, Some((_, e))) = (set, refused.first()) {
         return Err(CurveCommandError::Curve(*e));
     }
-    let changed = if m == *c {
+    let changed = if m == c {
         Changed::default()
     } else {
         set_contour(doc, id, m, false)?.changed
@@ -122,11 +124,14 @@ pub fn join_nodes(
         let o = take_apart(doc, first.0, a.with_ends_joined(how), label)?;
         return Ok(outcome(doc, first.0, o.changed));
     }
-    let (sa, sb) = (shape(doc, first.0)?, shape(doc, second.0)?);
+    let (sa, sb) = (
+        &shape_to_edit(doc, first.0)?,
+        &shape_to_edit(doc, second.0)?,
+    );
     if sa.arr != sb.arr {
         return Err(CurveCommandError::NotEditable(why::ONE_ARRAY));
     }
-    let j = (a.joined_to(first.1, b, second.1, how)).map_err(CurveCommandError::Curve)?;
+    let j = (a.joined_to(first.1, &b, second.1, how)).map_err(CurveCommandError::Curve)?;
     let bounds = [sa, sb].map(|l| l.native().and_then(|n| n.error_bound()));
     let mut new = sa.clone();
     new.set_native(
@@ -157,19 +162,14 @@ pub fn join_nodes(
     Ok(outcome(doc, first.0, o.changed))
 }
 
-/// The contour of the loose curve `id`, which may be edited; else why not.
-fn curve_to_edit(doc: &Document, id: ObjectId) -> Result<&Contour, CurveCommandError> {
+/// The contour of the loose shape `id`, which may be edited; else why not.
+fn curve_to_edit(doc: &Document, id: ObjectId) -> Result<Contour, CurveCommandError> {
     let sel = Selection::from([id]);
     editable(doc, &sel)?;
     if let Some(why) = why::reshape_selection(doc.data(), &sel) {
         return Err(CurveCommandError::NotEditable(why));
     }
-    contour_of(doc, id).ok_or(CurveCommandError::NotCurved)
-}
-
-fn shape(doc: &Document, id: ObjectId) -> Result<&LoopData, CurveCommandError> {
-    let l = doc.data().loops.iter().find(|l| l.id == id);
-    l.ok_or(CurveCommandError::NotCurved)
+    contour_to_edit(doc, id)
 }
 
 /// Puts the pieces of `edited`, made from the curve `id`, in its place as one step called `label`, and selects them.
@@ -180,7 +180,7 @@ fn take_apart(
     label: &str,
 ) -> Result<Outcome<Vec<ObjectId>>, CurveCommandError> {
     let Edited { pieces, moves } = edited.map_err(CurveCommandError::Curve)?;
-    let old = shape(doc, id)?.clone();
+    let old = shape_to_edit(doc, id)?;
     let ce = old.native().and_then(|n| n.error_bound());
     let mut made = Vec::with_capacity(pieces.len());
     for c in pieces {

@@ -375,6 +375,20 @@ impl LoopData {
         self.set_native(c, ce).is_ok()
     }
 
+    /// Turn the way a native shape runs round, from the same first node; a primitive stays one. Nothing happens to another shape.
+    pub fn reverse_native(&mut self) -> Result<(), NativeError> {
+        let Some(n) = self.native() else {
+            return Ok(());
+        };
+        match n.pr {
+            Some(p) => self.set_primitive(p.turned_round()),
+            None => {
+                let (c, ce) = (n.contour.reversed().0, n.ce);
+                self.set_native(c, ce)
+            }
+        }
+    }
+
     /// Forget what a native shape keeps besides its geometry: the types of its nodes and its primitive record.
     pub(crate) fn keep_geometry_only(&mut self) {
         if let Some(n) = &mut self.cv {

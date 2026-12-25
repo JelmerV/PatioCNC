@@ -109,6 +109,7 @@ So the kernel decides what exists and the curve math decides where it is. The re
 - Corner: the handles are free. Smooth: the handles stay collinear through the node, each keeping its length. Symmetric: collinear and equal in length. Beside a line or an arc, a smooth node's one handle follows that segment's tangent (as `with_node_smooth` does now); symmetric is refused there, with the reason.
 - The rules are core functions on `Contour` (`curve::nodes`); a drag in the GUI calls them every frame and commits the same contour.
 - Setting a type moves handles only as far as the type needs: smooth turns them collinear about their mean direction, symmetric also gives them their mean length. Setting corner moves nothing.
+- A contour stores a type for all its nodes or for none; an end of an open contour, and a node where no curve meets, is always a corner. As built in AC1b (`curve::nodes`): a node stored smooth beside a line or an arc keeps its handle on that segment's tangent, also when a node move or a new radius turns the segment; a handle dragged alone makes its node a corner; a symmetric node whose handles an edit made unequal (a split beside it) is smooth afterwards.
 - Reverse, split, node deletion, join and transforms carry the types with their nodes (`Remap`). A segment turned into a line or an arc makes its two nodes whatever the geometry then says.
 
 ## Interaction

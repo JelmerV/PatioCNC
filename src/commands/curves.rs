@@ -1,5 +1,5 @@
 //! Commands on native curve shapes (native curves CV2a, increment 3): add a contour, set a shape's contour (the commit of a
-//! node or handle drag, a split, a change of segment kind, open or close), reverse, and the deliberate conversion to a
+//! node or handle drag, a split, a change of segment kind, open or close), the node edits ([`nodes`]), reverse, and the deliberate conversion to a
 //! polyline. Each is one undo step, or with `continuous` a frame of the open gesture; the shape's undo record is the whole
 //! shape, contour included, so Undo and Redo bring back the exact curve. A shape that is locked, linked, generated or placed
 //! by a Part instance is refused with its reason (`why::editable`). A batch that would take the project past the points a
@@ -18,6 +18,11 @@ use crate::{i18n, why};
 use std::collections::BTreeSet;
 
 use super::Outcome;
+
+mod nodes;
+pub use nodes::{
+    break_at_node, delete_nodes, delete_segment, join_nodes, set_node_types, TypesSet,
+};
 
 /// Why a curve command did nothing.
 #[derive(Clone, Debug, PartialEq)]
@@ -160,6 +165,20 @@ pub fn set_contour(
         .iter()
         .find(|l| l.id == id)
         .ok_or(CurveCommandError::NotCurved)?;
+    let new = with_contour(old, c)?;
+    let label = i18n::tr("Edit curve");
+    Ok(super::edit_shapes(
+        doc,
+        Some(label),
+        &sel,
+        continuous,
+        |l| *l = new.clone(),
+    )?)
+}
+
+/// The curve shape `old` with the contour `c`: its bound already spent stays, and its chosen start is at the nearest point to
+/// where it was (none on an open curve).
+fn with_contour(old: &LoopData, c: Contour) -> Result<LoopData, CurveCommandError> {
     let ce = old
         .native()
         .ok_or(CurveCommandError::NotCurved)?
@@ -173,14 +192,7 @@ pub fn set_contour(
     } else if let Some(p) = start {
         new.start = shapes::fraction_at(&new, p).map(|(f, _)| f).or(new.start);
     }
-    let label = i18n::tr("Edit curve");
-    Ok(super::edit_shapes(
-        doc,
-        Some(label),
-        &sel,
-        continuous,
-        |l| *l = new.clone(),
-    )?)
+    Ok(new)
 }
 
 /// Makes the nodes `nodes` of the curve `id` smooth, as one step: each that can be gets its handles aligned

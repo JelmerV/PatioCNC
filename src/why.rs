@@ -327,6 +327,11 @@ pub fn curve_edit(e: &crate::curve::CurveError) -> &'static str {
         E::NoDirection => {
             n_("The direction through this node is not defined: drag a handle out first")
         }
+        E::OneHandle => n_(
+            "A symmetric node needs a curve on both sides: make the line or arc beside it a curve first",
+        ),
+        E::AlreadyEnd => n_("This node is an end of the curve already: there is nothing to break"),
+        E::NotAnEnd => n_("Only the ends of open curves can be joined: select two of them"),
         _ => n_("The curve would not be valid: the edit was not made"),
     }
 }
@@ -355,6 +360,11 @@ pub fn combine(d: &ProjectData, sel: &Selection) -> Reason {
     }
 }
 
+/// What joining says of two paths that are not copied by the same live array.
+pub(crate) const ONE_ARRAY: &str = n_(
+    "One of these paths has copies in a live array and the other has not: flatten the array to join them",
+);
+
 /// Join paths: open paths whose ends meet within `tol` mm, in the same operations. Hidden shapes do not count, as Clean up's
 /// Join leaves them alone.
 pub fn join(d: &ProjectData, sel: &Selection, tol: f64) -> Reason {
@@ -368,9 +378,7 @@ pub fn join(d: &ProjectData, sel: &Selection, tol: f64) -> Reason {
                 Meeting::OtherOperations => Some(n_(
                     "These paths are in different operations: put them in the same ones to join them",
                 )),
-                Meeting::LiveArray => Some(n_(
-                    "One of these paths has copies in a live array and the other has not: flatten the array to join them",
-                )),
+                Meeting::LiveArray => Some(ONE_ARRAY),
                 Meeting::Apart => Some(n_(
                     "The ends do not meet: move them onto each other, or join across a gap with Clean up drawing",
                 )),

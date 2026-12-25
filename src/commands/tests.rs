@@ -9,6 +9,7 @@ use crate::history::Scope;
 use crate::model::{GridArray, PartDef, PartInstance, TabPt};
 
 mod curve_commands;
+mod curve_nodes;
 mod panel_intents;
 mod regen;
 

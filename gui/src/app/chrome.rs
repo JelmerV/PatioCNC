@@ -96,7 +96,7 @@ pub struct Chrome {
     pub step: Step,
     /// The 3D preview beside or below the drawing in `Operations`.
     pub ops_split: bool,
-    /// The tab of `Export`'s panel.
+    /// The tab of the Job summary.
     pub export_tab: ExportTab,
     pub v3: crate::view3d::State,
     /// Operations to fold in the inspector, from a restored workspace or a screenshot scene: the navigator folds their
@@ -351,7 +351,7 @@ impl Chrome {
         self.step = Step::Operations;
         self.reveal_panel(crate::frame::Side::Right);
     }
-    /// Shows a tab of `Export`'s panel: switches to `Export` with its panel open.
+    /// Shows a tab of the Job summary: switches to `Export` with that panel open.
     pub fn show_export_tab(&mut self, tab: ExportTab) {
         self.inspector = None;
         self.step = Step::Export;

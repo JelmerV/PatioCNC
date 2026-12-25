@@ -234,6 +234,51 @@ impl Toolpaths {
         self.state.gen_pending || self.jobs.gen_job.is_some()
     }
 
+    /// Whether the "What this will do" lines (`state.summary`) are those of `out`, the program of output version and piece `key`. If
+    /// not, they are read from it on a worker thread (it reads every line: seconds for a big program, which froze the window) and this
+    /// says false until they are in.
+    pub fn summary_for(
+        &mut self,
+        ctx: &egui::Context,
+        doc: &Document,
+        imperial: bool,
+        key: (u64, usize),
+        out: &Arc<Output>,
+    ) -> bool {
+        if self.state.summary.as_ref().is_some_and(|s| s.0 == key) {
+            return true;
+        }
+        if let Some((k, job)) = &self.jobs.summary_job {
+            if *k == key {
+                let rows = match job.poll() {
+                    crate::jobs::Poll::Running => return false,
+                    crate::jobs::Poll::Ready(rows) => rows,
+                    crate::jobs::Poll::Lost => Vec::new(),
+                };
+                self.jobs.summary_job = None;
+                self.state.summary = Some((key, rows));
+                return true;
+            }
+        }
+        let units = if imperial {
+            patiocnc_core::Units::Imperial
+        } else {
+            patiocnc_core::Units::Metric
+        };
+        let data = self
+            .state
+            .out_from
+            .clone()
+            .unwrap_or_else(|| Arc::new(doc.data().clone()));
+        let out = Arc::clone(out);
+        let piece = key.1 > 0;
+        let job = crate::jobs::Job::spawn(ctx, "summary", move || {
+            patiocnc_core::summary::describe(&data, &out, units, piece)
+        });
+        self.jobs.summary_job = Some((key, job));
+        false
+    }
+
     /// True when the findings on hand are about the toolpath on hand. False while its checks run, when they could not run, and when
     /// there is no toolpath: the findings (or their absence) then say nothing about it.
     pub fn checks_current(&self) -> bool {

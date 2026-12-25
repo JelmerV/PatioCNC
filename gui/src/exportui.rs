@@ -4,7 +4,8 @@ use eframe::egui;
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::split::{self, Split};
 
-const OPTIONS: [(Split, &str, &str); 3] = [
+/// The ways to split the program, each with its name and what it means.
+pub const OPTIONS: [(Split, &str, &str); 3] = [
     (Split::One, n_("One file"), n_("The whole program, as it is shown in the G-code tab.")),
     (Split::PerTool, n_("One file per tool"), n_("A file for each run of operations with the same tool: change the tool between files, not in the middle.")),
     (Split::PerOperation, n_("One file per operation"), n_("Run each operation on its own, check the result, then start the next.")),
@@ -94,37 +95,20 @@ pub fn file_list(
     v
 }
 
-/// The work coordinate system the program runs in (G54 to G59): the drop-down at the top of the G-code tab, a setting of the job. Returns `true` when changed.
-pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
-    const TIP: &str = n_("The work coordinate system the program runs in: the one where you set the zero on the machine (G54 is the first, G55 the second, and so on). The G-code starts with it, so a job whose zero is in G55 cannot run in G54 by mistake. PatioCNC does not set the zero: do that on the machine or in your sender (for G55, `G10 L20 P2 X0 Y0 Z0` at the point the stock's zero corner sits).");
-    // a controller with one fixed system (Marlin) has nothing to choose
-    let (n, cur) = (doc.data().wcs_count(), doc.data().wcs_name());
-    if n <= 1 {
-        return false;
-    }
-    let mut pick: Option<usize> = None;
-    ui.horizontal(|ui| {
-        let label = ui.add(egui::Label::new(tr("Work coordinates")).sense(egui::Sense::hover()));
-        crate::widgets::wait_for_field(ui.ctx(), &label, tr("Work coordinates"));
-        let r = egui::ComboBox::from_id_salt("wcs_pick")
-            .width(70.0)
-            .selected_text(cur)
-            .show_ui(ui, |ui| {
-                for (i, name) in patiocnc_core::model::WCS.iter().enumerate().take(n) {
-                    if ui.selectable_label(*name == cur, *name).clicked() {
-                        pick = Some(i);
-                    }
-                }
-            });
-        {
-            use crate::widgets::Tip;
-            r.response.tip(tr(TIP));
+/// What the work coordinate system of the job (G54 to G59) is.
+pub const WCS_TIP: &str = n_("The work coordinate system the program runs in: the one where you set the zero on the machine (G54 is the first, G55 the second, and so on). The G-code starts with it, so a job whose zero is in G55 cannot run in G54 by mistake. PatioCNC does not set the zero: do that on the machine or in your sender (for G55, `G10 L20 P2 X0 Y0 Z0` at the point the stock's zero corner sits).");
+
+/// Whether there is more than one file to make ([`App::can_split`]), worked out once per change of the project.
+pub fn can_split(ctx: &egui::Context, app: &App) -> bool {
+    let (id, ver) = (egui::Id::unique("can_split"), app.doc.edit_ver());
+    if let Some((of, can)) = ctx.data(|d| d.get_temp::<(u64, bool)>(id)) {
+        if of == ver {
+            return can;
         }
-    });
-    if let Some(i) = pick.filter(|&i| i != doc.data().job.wcs as usize) {
-        return patiocnc_core::commands::set_job_wcs(doc, i as u8).is_ok_and(|o| o.value);
     }
-    false
+    let can = app.can_split();
+    ctx.data_mut(|d| d.insert_temp(id, (ver, can)));
+    can
 }
 
 /// Review the current project and generated result without changing export acknowledgements.

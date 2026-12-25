@@ -502,7 +502,7 @@ pub struct Areas {
     pub modes: Option<Rect>,
     pub left: Option<Rect>,
     pub right: Option<Rect>,
-    /// The 3D view: the split's half, or the whole middle in Export.
+    /// The 3D view: the split's half, or the whole middle in Preview.
     pub view3d: Option<Rect>,
     pub canvas: Option<Rect>,
 }

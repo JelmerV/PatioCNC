@@ -125,8 +125,10 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             app.canvas.rotate_mode = false;
             app.canvas.rot_pivot = None;
         }
-        // leaves rotate handles, keeps the selection
-        else if !app.doc.selection().is_empty() || !app.ui.op_sel.is_empty() {
+        // leaves rotate handles, keeps the selection; Preview's list of operations does not show it, so it is kept there too
+        else if !app.lists_operations()
+            && (!app.doc.selection().is_empty() || !app.ui.op_sel.is_empty())
+        {
             app.doc.sel_mut().clear();
             app.ui.op_sel.clear();
         } else if app.part_editing() && app.canvas.mode == Mode::Select {

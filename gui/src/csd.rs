@@ -199,12 +199,8 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
             }
             ui.add_space(10.0);
             if has_r {
-                let tip = if app.ui.step == Step::Export {
-                    tr("Show / hide the export panel")
-                } else {
-                    tr("Show / hide the inspector")
-                };
-                let response = panel_toggle(ui, false, app.ui.panel_visible(Side::Right), tip);
+                let on = app.ui.panel_visible(Side::Right);
+                let response = panel_toggle(ui, false, on, tr("Show / hide the inspector"));
                 out.right = Some(response.rect);
                 if response.clicked() {
                     app.run_action_from(
@@ -371,8 +367,8 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.spacing_mut().interact_size.y = 28.0;
-                app.action_icon_button(ui, ActionId::Undo, Icon::Undo);
-                app.action_icon_button(ui, ActionId::Redo, Icon::Redo);
+                app.action_icon_button(ui, ActionId::Undo, Icon::Undo, false);
+                app.action_icon_button(ui, ActionId::Redo, Icon::Redo, false);
             })
         });
         out.undo = Some(r);
@@ -489,15 +485,14 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
         edge -= GAP + w;
         let r = Rect::from_min_size(Pos2::new(edge, rect.min.y), egui::vec2(w, HEADER_H));
         ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
+            let primary = match app.ui.step {
+                Step::Export => ActionId::Export,
+                _ => ActionId::Generate,
+            };
             if id == ActionId::Export && export_icon {
-                app.action_icon_button(ui, id, Icon::Export);
+                app.action_icon_button(ui, id, Icon::Export, id == primary);
             } else {
                 let label = tr(actions::action(id).label);
-                let primary = if app.ui.step == Step::Export {
-                    ActionId::Export
-                } else {
-                    ActionId::Generate
-                };
                 let button = if id == primary {
                     crate::theme::components::primary(ui, label)
                 } else {

@@ -1,6 +1,8 @@
 use super::*;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect};
 
+mod preview;
+
 struct List {
     app: App,
     ctx: egui::Context,
@@ -571,59 +573,4 @@ fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu()
         assert_eq!(now.pts, was.pts);
         assert_eq!(now.uses_operation(copy), was.uses_operation(ids[1]));
     }
-}
-
-#[test]
-fn export_reserves_time_and_edit_space_before_truncating_the_name() {
-    let mut list = List::new();
-    list.app.edit(None, |d| {
-        d.ops[0].name = "Recess for the top mounting plate before the finishing pass".into();
-    });
-    list.app.regenerate();
-    list.click(0, Modifiers::NONE);
-    list.click(1, Modifiers::CTRL);
-    assert_eq!(list.app.ui.op_sel.len(), 2);
-    let id = list.app.doc.data().ops[0].id;
-    list.app.ui.step = Step::Export;
-    list.settle();
-    let (name, time, edit) = list
-        .ctx
-        .data(|d| d.get_temp::<(Rect, Rect, Rect)>(egui::Id::unique(("test_export_edit", id))))
-        .expect("export row with timing");
-    assert!(
-        name.width() > 0. && name.right() < time.left(),
-        "{name:?} {time:?}"
-    );
-    assert!(
-        time.width() > 0. && time.right() < edit.left(),
-        "{time:?} {edit:?}"
-    );
-    assert!(edit.right() <= list.size.x);
-    list.click_at(edit.center(), Modifiers::NONE);
-    assert_eq!(list.app.ui.step, Step::Operations);
-    assert_eq!(list.app.doc.data().act, Some(id));
-    assert_eq!(list.app.ui.op_sel, [id].into_iter().collect());
-}
-
-#[test]
-fn export_edit_replaces_multi_selection_and_reveals_the_hidden_inspector() {
-    let mut list = List::new();
-    list.click(0, Modifiers::NONE);
-    list.click(1, Modifiers::CTRL);
-    assert_eq!(list.app.ui.op_sel.len(), 2);
-    list.app.ui.step = Step::Export;
-    list.app.ui.show_right = false;
-    let history = list.app.doc.history().undo_len();
-    let id = list.app.doc.data().ops[0].id;
-    let action = crate::panels::ExportOps {
-        edit: Some(id),
-        ..Default::default()
-    };
-    list.app.apply_export_ops(&list.ctx, &action);
-    list.settle();
-    assert_eq!(list.app.ui.step, Step::Operations);
-    assert!(list.app.ui.panel_visible(crate::frame::Side::Right));
-    assert_eq!(list.app.doc.data().act, Some(id));
-    assert_eq!(list.app.ui.op_sel, [id].into_iter().collect());
-    assert_eq!(list.app.doc.history().undo_len(), history);
 }

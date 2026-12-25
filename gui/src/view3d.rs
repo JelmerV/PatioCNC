@@ -4,6 +4,7 @@ use crate::app::App;
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use eframe::glow::{self, HasContext};
 use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{ProjectData, Stock};
 use patiocnc_core::replay::{Kind, Replay};
 use patiocnc_core::sim::{GridLimits, Sim};
@@ -72,6 +73,13 @@ pub struct State {
     /// A line of the G-code the person clicked: the preview goes to where the machine is when it reaches that line's event
     /// (`gcodelink::step_for_line`).
     pub goto_line: Option<usize>,
+    /// An operation picked in the list of Preview: the replay goes to where it starts, in the part it is cut in. It is of the project as it
+    /// is now, so it waits for the program of that project.
+    pub goto_op: Option<OperationId>,
+    /// The operation gone to last, and when it starts: the replay is at that one until it moves, also when it takes no time.
+    went: Option<(OperationId, f64)>,
+    /// The operations of the project `rp` was made from: `Move::op` is a place in this list, not in the project's of now.
+    ops: Vec<OperationId>,
     /// The line of the G-code each step comes from (`rp.info`), for the link between the G-code tab and the steps (`gcodelink`).
     pub step_lines: Vec<usize>,
     /// Where the program stops for the operator (time, message), from operations that are shown.
@@ -212,6 +220,9 @@ impl Default for State {
             goto_mv: None,
             rp: Default::default(),
             goto_line: None,
+            goto_op: None,
+            went: None,
+            ops: vec![],
             step_lines: vec![],
             stops: vec![],
             spindle: vec![],
@@ -247,6 +258,25 @@ impl Default for State {
 }
 
 impl State {
+    /// Takes the replay to where operation `id` starts, as soon as the program of the project as it is now is there.
+    pub fn go_to_operation(&mut self, id: OperationId) {
+        self.goto_op = Some(id);
+        (self.goto_mv, self.goto_line) = (None, None);
+    }
+
+    /// The operation the replay is at. `None` before the start and once the program is over.
+    pub fn operation(&self) -> Option<OperationId> {
+        if let Some((id, _)) = self.went.filter(|&(_, t)| t == self.t && !self.playing) {
+            return Some(id);
+        }
+        if self.t <= 0.0 {
+            return None;
+        }
+        let step = self.cum.partition_point(|&c| c <= self.t + 1e-12);
+        let m = self.rp.moves.get(step)?;
+        self.ops.get(m.op).copied()
+    }
+
     /// Where the perspective camera is.
     fn eye(&self) -> V3 {
         let (cy, sy) = (self.yaw.cos(), self.yaw.sin());
@@ -347,35 +377,33 @@ pub(crate) fn zoom_at(st: &mut State, rect: Rect, pointer: Pos2, distance: f32, 
     st.dist -= by;
 }
 
-impl App {
+impl State {
     /// The lines of the G-code the preview is at, for the G-code tab to highlight: every line of the event that wrote the line of the step
     /// in progress (through the source map, `gcodelink::lines_for_step`, whatever the post writes); `None` while the preview is not in step
     /// with this program.
-    pub fn current_gcode_lines(&self) -> Option<std::ops::Range<usize>> {
-        let st = &self.ui.v3;
-        if self.gen_stale()
-            || st.ver != self.tp.state.out_ver
-            || st.built_part != st.part
-            || st.rp.moves.is_empty()
+    pub fn gcode_lines(&self, tp: &crate::app::Toolpaths) -> Option<std::ops::Range<usize>> {
+        if tp.gen_stale()
+            || self.ver != tp.state.out_ver
+            || self.built_part != self.part
+            || self.rp.moves.is_empty()
         {
             return None;
         }
-        let i = st
+        let i = self
             .cum
-            .partition_point(|&c| c <= st.t + 1e-12)
-            .min(st.rp.moves.len() - 1);
-        patiocnc_core::gcodelink::lines_for_step(self.gcode_source(st.part), &st.step_lines, i)
-    }
-
-    /// The source map of the program of a part (0 = the main stock, n = the n-th plug piece): `Output.source`, empty when there is none.
-    pub fn gcode_source(&self, part: usize) -> &[Option<usize>] {
-        let o = match part.checked_sub(1) {
-            Some(i) => self.tp.state.pieces.get(i).map(|pp| &pp.output),
-            None => self.tp.state.output.as_ref(),
+            .partition_point(|&c| c <= self.t + 1e-12)
+            .min(self.rp.moves.len() - 1);
+        // 0 = the main stock, n = the n-th plug piece
+        let program = match self.part.checked_sub(1) {
+            Some(i) => tp.state.pieces.get(i).map(|pp| &pp.output),
+            None => tp.state.output.as_ref(),
         };
-        o.map_or(&[][..], |o| o.source.as_slice())
+        let source = program.map_or(&[][..], |o| o.source.as_slice());
+        patiocnc_core::gcodelink::lines_for_step(source, &self.step_lines, i)
     }
+}
 
+impl App {
     /// The job the 3D view shows: the project itself, or one separate piece of stock (its stock and its shapes, in its own frame).
     pub fn v3_data(&self) -> &patiocnc_core::ProjectData {
         match self
@@ -536,6 +564,16 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         app.ui.v3.part = 0;
     }
     let hid = hidden(app);
+    let st = &mut app.ui.v3;
+    // a warning's move or a line of the G-code picked since
+    if st.goto_mv.is_some() || st.goto_line.is_some() {
+        st.goto_op = None;
+    }
+    if let Some(id) = st.goto_op {
+        let mut pieces = app.tp.state.pieces.iter();
+        let piece = pieces.position(|pp| pp.job.op_id == id);
+        st.part = piece.map_or(0, |i| i + 1);
+    }
     let st = &app.ui.v3;
     let same_output =
         st.sim.is_some() && st.ver == app.tp.state.out_ver && st.built_part == st.part;
@@ -590,6 +628,10 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         st.sim = Some(sim);
         st.hid = hid;
         st.gen += 1;
+        st.went = None;
+        let made = app.tp.state.out_from.as_ref().filter(|_| st.part == 0);
+        let made = made.map_or(&data.ops, |from| &from.ops);
+        st.ops = made.iter().map(|o| o.id).collect();
         // the old program's toolpath mesh can never be shown again (its key holds the old `gen`): free it now, not at the next draw
         drop_toolpath_mesh(ctx);
         st.rp = rp;
@@ -677,6 +719,20 @@ fn sync(app: &mut App, ctx: &egui::Context) {
             st.playing = false;
         }
     }
+    let mut nothing = false;
+    if let Some(id) = st.goto_op.take().filter(|_| out.is_some()) {
+        let op = st.ops.iter().position(|o| *o == id);
+        let step = op.and_then(|op| moves.iter().position(|m| m.op == op));
+        if let Some(step) = step {
+            st.t = step
+                .checked_sub(1)
+                .and_then(|before| st.cum.get(before).copied())
+                .unwrap_or(0.0);
+            st.playing = false;
+            st.went = Some((id, st.t));
+        }
+        nothing = op.is_some() && step.is_none();
+    }
     if st.playing {
         let dt = ctx.input(|i| i.stable_dt).min(0.1) as f64;
         let next = st.t + dt * SPEEDS[st.speed_idx].0 / 60.0;
@@ -728,6 +784,11 @@ fn sync(app: &mut App, ctx: &egui::Context) {
             ctx.request_repaint();
         }
     }
+    if nothing {
+        app.blocked(tr(
+            "This operation cuts nothing, so there is nothing to replay.",
+        ));
+    }
 }
 
 pub(crate) fn frame(st: &mut State, stock: &patiocnc_core::model::Stock) {
@@ -749,87 +810,12 @@ pub(crate) fn frame(st: &mut State, stock: &patiocnc_core::model::Stock) {
     st.framed = true;
 }
 
-/// An underlined tab row (`Export`'s panel), with a small amber count after the label of any tab whose number is not zero (warnings
-/// waiting there).
-pub fn tabs_badged<T: PartialEq + Copy>(
-    ui: &mut Ui,
-    theme: &crate::theme::Theme,
-    cur: &mut T,
-    items: &[(T, &str, usize)],
-) {
-    let (accent, strong) = (theme.accent(), theme.text());
-    let weak = ui.visuals().weak_text_color();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for (tab, label, badge) in items {
-            let sel = *cur == *tab;
-            let font = egui::TextStyle::Body.resolve(ui.style());
-            let galley = ui.painter().layout_no_wrap(
-                label.to_string(),
-                font,
-                if sel { strong } else { weak },
-            );
-            let badge_w = if *badge > 0 { 22.0 } else { 0.0 };
-            let (rect, resp) = ui.allocate_exact_size(
-                Vec2::new(galley.size().x + 28.0 + badge_w, 26.0),
-                Sense::click(),
-            );
-            let resp = if *badge > 0 {
-                resp.on_hover_text(patiocnc_core::i18n::tr_n(
-                    *badge as u64,
-                    "{n} warning in this tab",
-                    "{n} warnings in this tab",
-                ))
-            } else {
-                resp
-            };
-            if resp.hovered() && !sel {
-                ui.painter().rect_filled(
-                    rect.shrink2(Vec2::new(0.0, 3.0)),
-                    6.0,
-                    ui.visuals().widgets.hovered.weak_bg_fill,
-                );
-            }
-            let col = if sel || resp.hovered() { strong } else { weak };
-            let gw = galley.size().x;
-            let lx = rect.center().x - (gw + badge_w) / 2.0;
-            ui.painter().galley(
-                Pos2::new(lx, rect.center().y - galley.size().y / 2.0),
-                galley,
-                col,
-            );
-            if *badge > 0 {
-                let amber = crate::msg::colour(crate::app::Level::Warning, theme.dark);
-                let c = Pos2::new(lx + gw + 4.0 + 9.0, rect.center().y);
-                ui.painter().circle_filled(c, 9.0, amber);
-                let t = if *badge > 9 {
-                    "9+".to_string()
-                } else {
-                    badge.to_string()
-                };
-                ui.painter().text(
-                    c,
-                    egui::Align2::CENTER_CENTER,
-                    t,
-                    egui::FontId::proportional(11.0),
-                    Color32::from_rgb(30, 20, 0),
-                );
-            }
-            if sel {
-                ui.painter().rect_filled(
-                    Rect::from_min_max(
-                        Pos2::new(rect.left() + 8.0, rect.bottom() - 2.0),
-                        Pos2::new(rect.right() - 8.0, rect.bottom()),
-                    ),
-                    1.0,
-                    accent,
-                );
-            }
-            if resp.clicked() {
-                *cur = *tab;
-            }
-        }
-    });
+/// What a separate piece is called where one is picked.
+pub fn piece_name(pp: &crate::app::PiecePart) -> String {
+    tr_f(
+        "Plug piece (operation {n})",
+        &[("n", &(pp.job.op_index + 1))],
+    )
 }
 
 /// Painted play / pause / restart glyphs.
@@ -1045,18 +1031,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
 
     // a job with plugs on separate pieces of stock: which piece the preview shows
     if !app.tp.state.pieces.is_empty() {
-        let names: Vec<String> = app
-            .tp
-            .state
-            .pieces
-            .iter()
-            .map(|pp| {
-                tr_f(
-                    "Plug piece (operation {n})",
-                    &[("n", &(pp.job.op_index + 1))],
-                )
-            })
-            .collect();
+        let names: Vec<String> = app.tp.state.pieces.iter().map(piece_name).collect();
         let mut part = app.ui.v3.part;
         egui::Area::new(egui::Id::unique("v3_part")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_bottom - 8.0)).show(&ctx, |ui| {
             // the two tabs, or a list when there are more pieces or the view is too narrow for both tabs (a 2D + 3D view in Italian)
@@ -1337,7 +1312,12 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             painter.add(Shape::mesh(Arc::clone(&cached.above)));
         }
         // the steps of the G-code lines highlighted in the G-code tab (the event in progress, or the one clicked): drawn over the toolpath
-        if let Some(r) = app.current_gcode_lines().filter(|_| !app.ui.v3.hide_step) {
+        if let Some(r) = app
+            .ui
+            .v3
+            .gcode_lines(&app.tp)
+            .filter(|_| !app.ui.v3.hide_step)
+        {
             let st = &app.ui.v3;
             let (a, b) = (
                 st.step_lines.partition_point(|&l| l < r.start),
@@ -2868,7 +2848,7 @@ mod toolpath_mesh_tests {
             + m.indices.len() * std::mem::size_of::<u32>()
     }
 
-    /// An app on the Export step with `project` generated, and a frame function at a screen size and DPI of the test's choosing.
+    /// An app in Preview with `project` generated, and a frame function at a screen size and DPI of the test's choosing.
     struct Rig {
         app: App,
         ctx: egui::Context,

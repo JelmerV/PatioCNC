@@ -142,28 +142,19 @@ impl Chrome {
     }
 
     pub fn toggle_panel(&mut self, side: Side) {
-        let (l, r) = panels(self.step);
-        match side {
-            Side::Left if !l => self.step = Step::Design,
-            Side::Right if !r => self.step = Step::Operations,
-            _ => {
-                let overlay = match side {
-                    Side::Left => self.placement.on_demand.0,
-                    Side::Right => self.placement.on_demand.1,
-                };
-                if overlay {
-                    self.placement.open = (!self.panel_visible(side)).then_some((self.step, side));
-                } else {
-                    self.placement.open = None;
-                    match side {
-                        Side::Left => self.show_left = !self.show_left,
-                        Side::Right => self.show_right = !self.show_right,
-                    }
-                }
-                return;
-            }
+        let overlay = match side {
+            Side::Left => self.placement.on_demand.0,
+            Side::Right => self.placement.on_demand.1,
+        };
+        if overlay {
+            self.placement.open = (!self.panel_visible(side)).then_some((self.step, side));
+            return;
         }
-        self.reveal_panel(side);
+        self.placement.open = None;
+        match side {
+            Side::Left => self.show_left = !self.show_left,
+            Side::Right => self.show_right = !self.show_right,
+        }
     }
 
     pub fn panel_width_scaled(&self, side: Side, scale: f32) -> f32 {

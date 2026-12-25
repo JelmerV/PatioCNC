@@ -34,7 +34,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     (
         "view3d.rs",
-        20,
+        19,
         "the 3D preview's functional colours: cuts, rapids, the tool, markers and their white outlines",
     ),
     (

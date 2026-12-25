@@ -35,7 +35,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "the measuring tape's label on the drawing",
     ),
     ("canvas/draw.rs", 1, "a mark on the drawing"),
-    ("view3d.rs", 8, "labels and markers in the 3D preview"),
+    ("view3d.rs", 7, "labels and markers in the 3D preview"),
     ("startpt.rs", 1, "a start point's label on the drawing"),
     (
         "cutcues.rs",

@@ -281,7 +281,6 @@ fn the_header_counts_a_clamp_collision() {
 
 /// S6: the export action has one control on screen in every stage, and it is the header's.
 #[test]
-#[ignore = "U4b"]
 fn export_has_one_control_in_every_stage() {
     let mut rig = Rig::new();
     for step in STEPS {
@@ -307,7 +306,6 @@ fn a_layout_saved_before_preview_opens_in_the_same_stage() {
 
 /// The operations are in the navigator in Preview, once, and nowhere else.
 #[test]
-#[ignore = "U4b"]
 fn preview_has_the_operation_list_on_the_left_only() {
     let mut rig = Rig::new();
     rig.step(Step::Export);
@@ -321,7 +319,6 @@ fn preview_has_the_operation_list_on_the_left_only() {
 
 /// F6: Job setup opens over the summary and goes back to it without leaving Preview.
 #[test]
-#[ignore = "U4b"]
 fn job_setup_opens_and_returns_in_preview() {
     let mut rig = Rig::new();
     rig.step(Step::Export);

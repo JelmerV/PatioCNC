@@ -786,7 +786,7 @@ fn long_names_do_not_run_out_of_the_panels() {
     let mut problems = vec![];
     for (tab, tname) in [
         (crate::app::ExportTab::Export, "ops"),
-        (crate::app::ExportTab::Export, "export"),
+        (crate::app::ExportTab::Export, "summary"),
         (crate::app::ExportTab::Gcode, "gcode"),
         (crate::app::ExportTab::Notes, "notes"),
     ] {
@@ -836,9 +836,7 @@ fn long_names_do_not_run_out_of_the_panels() {
             let out = last.unwrap();
             // a long name used to push text out of the left panel (the panel itself has a fixed width, so the text ran over the drawing)
             for t in texts(&out.shapes) {
-                // (Export has no left panel)
-                if tname == "ops"
-                    && t.rect.min.y >= 70.0
+                if t.rect.min.y >= 70.0
                     && t.rect.min.x < crate::LEFT_W - 4.0
                     && t.rect.max.x > crate::LEFT_W + 2.0
                     && t.rect.min.y < sh - 60.0

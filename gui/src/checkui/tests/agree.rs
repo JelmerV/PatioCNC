@@ -41,6 +41,16 @@ impl Rig {
         self.settle();
         assert!(unavailable(&self.app.tp).is_some());
     }
+    /// Changes the project, and the new program stays on its way.
+    pub fn edit_not_made(&mut self, change: impl FnOnce(&mut patiocnc_core::ProjectData)) {
+        self.app.edit(None, change);
+        let (tx, pending) = crate::jobs::Job::pending();
+        std::mem::forget(tx);
+        self.app.tp.jobs.gen_job = Some(pending);
+        self.app.tp.state.gen_pending = false;
+        self.settle();
+        assert!(self.app.gen_stale());
+    }
     pub fn leads_to(&mut self) -> Option<OperationId> {
         let drawn = self.app.drawing_checks();
         self.app.found_in(&drawn, Row::Toolpath(0))
@@ -147,7 +157,7 @@ fn with_open_lines() -> App {
     a
 }
 
-/// The number of warnings each place says: the operation's row, the header, the Export panel, the review before the file is written.
+/// The number of warnings each place says: the operation's row, the header, the Job summary, the review before the file is written.
 fn agree(rig: &mut Rig, n: usize) {
     let warnings = Tally {
         errors: 0,
@@ -167,7 +177,7 @@ fn agree(rig: &mut Rig, n: usize) {
     };
     rig.app.ui.show_export_tab(ExportTab::Export);
     rig.settle();
-    assert!(outside(rig), "the Export panel");
+    assert!(outside(rig), "the Job summary");
     rig.app.ui.step = Step::Operations;
     rig.app.ui.win.export = true;
     rig.settle();
@@ -386,13 +396,13 @@ fn a_clamp_in_the_drawing_names_the_operations_of_now() {
     };
     show(&mut rig, hits.clone());
     assert!(tip(&mut rig, "Operation 1 runs into this clamp"));
-    rig.app.edit(None, |d| d.ops.swap(0, 1));
+    rig.edit_not_made(|d| d.ops.swap(0, 1));
     assert!(tip(&mut rig, "Operation 2 runs into this clamp"));
     let both = vec![hit(Some(0), Kind::Clamp), hit(Some(1), Kind::Clamp)];
     show(&mut rig, both);
     assert!(tip(&mut rig, "Operations 1 and 2 run into this clamp"));
     let first = rig.app.doc.data().ops[0].id;
-    rig.app.edit(None, |d| {
+    rig.edit_not_made(|d| {
         patiocnc_core::shapes::remove_operation(d, first);
     });
     assert!(tip(&mut rig, "Operation 1 runs into this clamp"));

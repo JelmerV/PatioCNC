@@ -15,7 +15,7 @@ use patiocnc_core::shapes;
 use patiocnc_core::sheets::PlugPlace;
 use patiocnc_core::tools::nest::over::{plan, Over, BESIDE, STAYS};
 use patiocnc_core::tools::nest::{BORDER, LEFT_OUT, NEST, NONE_FITS, SHARED};
-use patiocnc_core::tools::StopFlag;
+use patiocnc_core::tools::{StopFlag, ToolNote};
 
 /// A project of one large sheet with a Pocket (3), 5 mm deep, besides the two profiles.
 fn with_pocket() -> ProjectData {
@@ -340,10 +340,11 @@ fn a_pocket_over_several_parts_holds_none_and_that_is_said() {
     assert_eq!((made.parts, made.left_out), (0, 1));
 }
 
-/// A groove across two plates can go with one only, so that is said. One across a plate and the hole in it is of that plate.
+/// A groove across two plates can go with one only, so that is said. One across a plate and the hole in it is of that plate, and a line
+/// that nothing cuts is worked into none.
 #[test]
 fn a_groove_across_two_parts_is_pointed_out() {
-    for line in [false, true] {
+    for (line, op) in [(false, 3), (true, 3), (true, 0)] {
         for two in [false, true] {
             let mut d = with_pocket();
             add(&mut d, rect(1000.0, 1000.0, 100.0, 80.0), 2);
@@ -351,18 +352,88 @@ fn a_groove_across_two_parts_is_pointed_out() {
             if two {
                 add(&mut d, rect(1110.0, 1000.0, 100.0, 80.0), 2);
             }
-            match line {
-                true => add(
-                    &mut d,
-                    poly([990.0, 1040.0], &[[0.0, 0.0], [230.0, 0.0]], false),
-                    0,
-                ),
-                false => add(&mut d, rect(990.0, 1035.0, 230.0, 10.0), 3),
+            let groove = match line {
+                true => poly([990.0, 1040.0], &[[0.0, 0.0], [230.0, 0.0]], false),
+                false => rect(990.0, 1035.0, 230.0, 10.0),
             };
+            if line {
+                d.ops[2].p.kind = OpKind::Online;
+            }
+            add(&mut d, groove, op);
             let (made, _) = nested(&d, &everything(&d), &params(), &all(&d));
             assert_eq!(made.parts, 1 + usize::from(two));
-            assert_eq!(made.notes.iter().any(|n| n.id == SHARED), two);
+            let said = |notes: &[ToolNote]| notes.iter().any(|n| n.id == SHARED);
+            assert_eq!(said(&made.notes), two && op != 0);
+            if two {
+                // the way out that the note gives
+                let mut doc = document(d.clone());
+                groups::group(&mut doc, &everything(&d)).unwrap();
+                let over = Over {
+                    keep_groups: true,
+                    ..all(&d)
+                };
+                let (made, _) = nested(doc.data(), &everything(doc.data()), &params(), &over);
+                assert_eq!((made.parts, said(&made.notes)), (1, false));
+            }
         }
+    }
+}
+
+/// Plates drawn edge to edge: a line or a dado up to the common edge is of the plate it lies in, and not of its neighbour.
+#[test]
+fn a_line_up_to_a_common_edge_stays_in_its_plate() {
+    for (op, line) in [(3, true), (0, true), (3, false)] {
+        for at in 0..3 {
+            for turned in [0.0, 30.0] {
+                let mut d = with_pocket();
+                d.ops[2].p.kind = if line { OpKind::Online } else { OpKind::Pocket };
+                let plates = [0.0, 100.0, 200.0]
+                    .map(|x| add(&mut d, rect(1000.0 + x, 1000.0, 100.0, 80.0), 2));
+                let own = 1000.0 + 100.0 * at as f64;
+                let mark = match line {
+                    true => poly([own, 1040.0], &[[0.0, 0.0], [100.0, 0.0]], false),
+                    false => rect(own, 1035.0, 100.0, 10.0),
+                };
+                let mark = add(&mut d, mark, op);
+                for l in &mut d.loops {
+                    shapes::rotate_about(l, 1100.0, 1040.0, turned);
+                }
+                let (made, doc) = nested(&d, &everything(&d), &params(), &all(&d));
+                assert_eq!((made.parts, made.notes.len()), (3, 0), "{:?}", made.notes);
+                let mut one = document(d.clone());
+                one.set_selection(everything(&d));
+                let planned = tool_plan(&one, &NEST, &[], FIRST);
+                assert!(!planned.note_ids().contains(&SHARED));
+                commit(&mut one, &planned).unwrap();
+                for doc in [doc, one] {
+                    let (was, now) = (placed(&d), placed(doc.data()));
+                    let (a, b) = (was[&plates[at]][0], now[&plates[at]][0]);
+                    for (x, y) in form(&was[&mark], a).iter().zip(form(&now[&mark], b)) {
+                        assert!((x - y).abs() < 0.005, "plate {at}: by {}", x - y);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A frame whose edge is worked too, as with a chamfer, has parts put in its hole. They are no part of that, so nothing is said the next
+/// time, but for a pocket that takes away all that is in it.
+#[test]
+fn what_goes_round_a_hole_is_not_worked_into_the_parts_in_it() {
+    for kind in [OpKind::Online, OpKind::Pocket] {
+        let mut d = with_pocket();
+        d.ops[2].p.kind = kind;
+        add(&mut d, rect(1000.0, 1000.0, 300.0, 200.0), 2);
+        add(&mut d, rect(1030.0, 1030.0, 240.0, 140.0), 2);
+        add(&mut d, rect(1000.0, 1000.0, 300.0, 200.0), 3);
+        for x in [1050.0, 1150.0] {
+            add(&mut d, rect(x, 1050.0, 70.0, 60.0), 2);
+        }
+        let (made, _) = nested(&d, &everything(&d), &params(), &all(&d));
+        assert_eq!(made.parts, 3);
+        let said = made.notes.iter().any(|n| n.id == SHARED);
+        assert_eq!(said, kind == OpKind::Pocket);
     }
 }
 

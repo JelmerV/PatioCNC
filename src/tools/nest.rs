@@ -478,7 +478,7 @@ fn room(
     stop: &StopFlag,
 ) -> Result<Room, ToolNote> {
     let units = &parts.units;
-    let shared = parts.shared;
+    let shared = parts.shared.len();
     let Some(boxes) = boxes(d, units) else {
         return Err(nothing());
     };

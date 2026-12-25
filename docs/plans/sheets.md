@@ -299,7 +299,7 @@ Scope:       The form, the preview with new sheets, the result line, "Add sheets
 Owns:        src/tools/nest.rs, gui/src/toolhost.rs, gui/src/panels/project/ (sheet menu), gui/src/canvas/overlays/, docs/features/drawing.md, locales/
 Depends on:  NS1, MS6
 Plan:        docs/plans/sheets.md#6-nesting-over-sheets
-Acceptance:  the applied result equals the preview; one undo step removes the added sheets too; in an opened group no sheets are added, as closing it keeps only those that a plug lies on; what is no longer cut because of the second sheet is said before Apply (Nested.effects); with one sheet and parts that fit, the window has no new field; pictures of nothing selected, running, partial fit, new sheets
+Acceptance:  the applied result equals the preview; one undo step removes the added sheets too; the page on drawing says that parts nested over sheets stay together as a group only with *Keep groups together*, which the note on shapes worked into several parts names; in an opened group no sheets are added, as closing it keeps only those that a plug lies on; what is no longer cut because of the second sheet is said before Apply (Nested.effects); with one sheet and parts that fit, the window has no new field; pictures of nothing selected, running, partial fit, new sheets
 ```
 
 ## Risks

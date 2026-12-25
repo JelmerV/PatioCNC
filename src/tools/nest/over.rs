@@ -10,7 +10,7 @@ use super::{
     aside, boxes, centred, clamps, inside_margin, nothing, others, unit_shapes, Guests, Params, Put,
 };
 use super::{
-    border_note, copies_follow, shared_note, COPIES, HOLES_NOT_USED, LEFT_OUT, NONE_FITS, PUT_ASIDE,
+    border_note, copies_follow, COPIES, HOLES_NOT_USED, LEFT_OUT, NONE_FITS, PUT_ASIDE, SHARED,
 };
 use crate::commands::modify::{place, Placement};
 use crate::i18n::{tr, tr_n};
@@ -419,7 +419,17 @@ fn planned(
         ));
         return Some(out);
     }
-    out.notes.extend(shared_note(shared));
+    let shared = shared
+        .iter()
+        .filter(|id| units.iter().any(|u| u.contains(id)));
+    match shared.count() as u64 {
+        0 => {}
+        n => out.notes.push(ToolNote::warning(SHARED, tr_n(
+            n,
+            "{n} shape is worked into several parts, such as a groove across two or a pocket around them. It goes with one of them at most: to keep those parts together, group them and use “Keep groups together”.",
+            "{n} shapes are worked into several parts, such as a groove across two or a pocket around them. Each goes with one of them at most: to keep those parts together, group them and use “Keep groups together”.",
+        ))),
+    }
     if copies_follow(d, &units, &drawn) {
         out.notes
             .push(ToolNote::warning(COPIES, super::copies_note()));

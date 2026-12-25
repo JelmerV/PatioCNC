@@ -58,7 +58,7 @@ fn by_area(o: &Operation) -> bool {
 }
 
 /// Whether it takes away (or draws over) all of that area, and not only its edge.
-fn clears(o: &Operation) -> bool {
+pub(super) fn clears(o: &Operation) -> bool {
     by_area(o) && !matches!(o.p.kind, OpKind::Outside | OpKind::Inside | OpKind::Chamfer)
 }
 
@@ -75,6 +75,8 @@ pub(super) struct Shape {
     wider: OnceCell<Vec<clip::Path>>,
     /// That in mm.
     wider_mm: OnceCell<Vec<nest::Poly>>,
+    /// `region` a hair narrower, and that in mm.
+    narrower: OnceCell<(Vec<clip::Path>, Vec<nest::Poly>)>,
     /// The points of each time it was drawn, with the operations that cut it. An operation cuts equal points once; a copy that begins
     /// elsewhere, or lies a hair off, cancels the first one out.
     copies: Vec<(Vec<i64>, Ops)>,
@@ -111,6 +113,7 @@ impl Shape {
             region,
             wider: OnceCell::new(),
             wider_mm: OnceCell::new(),
+            narrower: OnceCell::new(),
             copies: vec![(l.pts.clone(), cut_by(d, l).collect())],
         }
     }
@@ -163,14 +166,38 @@ impl Shape {
         if !self.is_near(line) {
             return false;
         }
-        let mm = |p: &clip::Path| p.iter().map(|q| q.map(|v| v as f64 / 1000.0)).collect();
-        let edge = (self.wider_mm).get_or_init(|| self.wider().iter().map(mm).collect());
+        let edge = (self.wider_mm).get_or_init(|| in_mm(self.wider()));
         let sides = |p: [f64; 2]| edge.iter().filter(|q| encircles(q, p)).count();
         line.first().is_some_and(|p| sides(*p) % 2 == 1) && !edge.iter().any(|q| crosses(q, line))
     }
 
+    /// The shape a hair narrower, so that what only touches its edge is not in it.
+    fn narrower(&self) -> &(Vec<clip::Path>, Vec<nest::Poly>) {
+        self.narrower.get_or_init(|| {
+            let region = clip::offset(&self.region, -HAIR as f64, 1.0);
+            let mm = in_mm(&region);
+            (region, mm)
+        })
+    }
+
+    /// Whether some of `o` lies in it, and more than its edge.
+    pub(super) fn has_some_of(&self, o: &Shape) -> bool {
+        self.meets(o)
+            && !clip::boolean(clip::BoolKind::Intersect, &self.narrower().0, &o.region).is_empty()
+    }
+
+    /// Whether some of a line lies in it, and more than its edge.
+    pub(super) fn has_some_of_line(&self, line: &[[f64; 2]]) -> bool {
+        self.is_near(line) && {
+            let edge = &self.narrower().1;
+            let sides = |p: [f64; 2]| edge.iter().filter(|q| encircles(q, p)).count();
+            line.first().is_some_and(|p| sides(*p) % 2 == 1)
+                || edge.iter().any(|q| crosses(q, line))
+        }
+    }
+
     /// Whether the two have some area in common.
-    pub(super) fn meets(&self, o: &Shape) -> bool {
+    fn meets(&self, o: &Shape) -> bool {
         let (a, b) = (self.bbox, o.bbox);
         b[0] < a[2] && a[0] < b[2] && b[1] < a[3] && a[1] < b[3] && {
             !clip::boolean(clip::BoolKind::Intersect, &self.region, &o.region).is_empty()
@@ -192,6 +219,11 @@ impl Shape {
             line.iter().any(|p| p[i] <= to) && line.iter().any(|p| p[i] >= from)
         })
     }
+}
+
+fn in_mm(region: &[clip::Path]) -> Vec<nest::Poly> {
+    let mm = |p: &clip::Path| p.iter().map(|q| q.map(|v| v as f64 / 1000.0)).collect();
+    region.iter().map(mm).collect()
 }
 
 /// Whether point `p` is inside the outline `q`.

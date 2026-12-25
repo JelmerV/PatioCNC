@@ -26,6 +26,7 @@ pub(super) const GUI_TEST_ONLY: &[&str] = &[
     "usage_perf.rs",
     "walkthrough.rs",
     "walkthrough/panel_intents.rs",
+    "workspace_gates.rs",
 ];
 
 pub(super) const CORE_TEST_ONLY: &[&str] = &[];

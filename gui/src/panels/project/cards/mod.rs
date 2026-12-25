@@ -22,6 +22,7 @@ mod membership;
 mod picture_relief;
 mod rows;
 mod sections;
+pub use sections::show_setting;
 pub(super) use sections::{all_folded, fold_all};
 #[cfg(test)]
 mod tests;

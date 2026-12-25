@@ -241,7 +241,8 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     let mark_w =
         crate::theme::space::L + crate::theme::mark_width(mark_h) + crate::theme::space::XS;
     let button_w = |id| text_w(ui, tr(actions::action(id).label)) + 2. * HEADER_PAD;
-    let checks_w = button_w(ActionId::Checks);
+    let checks = crate::checkui::counts::button_widths(ui);
+    let mut checks_w = checks[0];
     let full_export_w = button_w(ActionId::Export);
     let generate_w = button_w(ActionId::Generate);
     let undo_w = crate::theme::button::LARGE * 2. + 4.;
@@ -288,6 +289,12 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
             + if cc_on { ICON_W + GAP } else { 0. }
             + if generate_on { generate_w + GAP } else { 0. };
         let latest = ctl.min.x - right_need - steps_w;
+        // Checks narrows first, and not as Generate comes and goes
+        let spare = if generate_on { 0. } else { generate_w + GAP };
+        if menus_on && checks_w > checks[1] && left + GAP + spare > latest {
+            checks_w = checks[1];
+            continue;
+        }
         if left + GAP <= latest || compact {
             break (
                 (rect.center().x - steps_w / 2.0)
@@ -299,6 +306,7 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
         }
         if menus_on {
             menus_on = false;
+            checks_w = checks[0];
         } else if name_on {
             name_on = false;
         } else if undo_on {
@@ -309,6 +317,8 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
             numbered = true;
         } else if generate_on {
             generate_on = false;
+        } else if let Some(&w) = checks.iter().find(|w| **w < checks_w) {
+            checks_w = w;
         } else if cc_on {
             cc_on = false;
         } else {
@@ -403,12 +413,6 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     }
 
     // centre: the step tabs, then the command palette button
-    // the count is of the program on hand: findings kept from an older one are not counted as its own
-    let warnings = if app.tp.checks_current() {
-        crate::checkui::bar_findings(&app.tp).len()
-    } else {
-        0
-    };
     let has_ops = !app.doc.data().ops.is_empty();
     let badge = if has_ops && app.gen_running() {
         OpsBadge::Updating
@@ -452,7 +456,7 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
                 }
             });
         });
-    } else if let Some(id) = step_tabs(ui, steps, app.ui.step, badge, warnings, numbered) {
+    } else if let Some(id) = step_tabs(ui, steps, app.ui.step, badge, numbered) {
         app.run_action_from(&ctx, id, patiocnc_core::usage::Surface::Header);
     }
     crate::tour::note(&ctx, "steps", steps);
@@ -502,6 +506,9 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
                 ui.spacing_mut().button_padding.x = HEADER_PAD;
                 ui.spacing_mut().interact_size.y = crate::theme::CONTROL_HEIGHT;
                 ui.horizontal_centered(|ui| {
+                    if id == ActionId::Checks {
+                        return app.checks_button(ui, w);
+                    }
                     app.action_button(
                         ui,
                         id,
@@ -530,16 +537,8 @@ enum OpsBadge {
     Updating,
 }
 
-/// The segmented control of the three steps, with the `Operations` badge and the count of warnings on `Export`. Returns the action
-/// of the step clicked (`Ctrl+1/2/3`).
-fn step_tabs(
-    ui: &mut Ui,
-    r: Rect,
-    now: Step,
-    badge: OpsBadge,
-    warnings: usize,
-    numbered: bool,
-) -> Option<ActionId> {
+/// The segmented control of the three steps. Returns the action of the step clicked (`Ctrl+1/2/3`).
+fn step_tabs(ui: &mut Ui, r: Rect, now: Step, badge: OpsBadge, numbered: bool) -> Option<ActionId> {
     let vis = ui.visuals().clone();
     ui.painter()
         .rect_filled(r, crate::theme::radius::M, vis.widgets.inactive.bg_fill);
@@ -609,17 +608,6 @@ fn step_tabs(
                 Stroke::new(1.5_f32, col),
             ));
             ui.ctx().request_repaint();
-        }
-        if step == Step::Export && warnings > 0 {
-            let amber = crate::theme::status(vis.dark_mode).attention;
-            ui.painter().circle_filled(corner, 6.0, amber);
-            ui.painter().text(
-                corner,
-                egui::Align2::CENTER_CENTER,
-                warnings.min(99).to_string(),
-                crate::theme::font(ui.ctx(), crate::theme::type_scale::MICRO),
-                crate::theme::ink_on(amber),
-            );
         }
         if resp.clicked() {
             clicked = Some(id);
@@ -1236,6 +1224,18 @@ pub fn allow_tab(ctx: &egui::Context, r: Rect) {
         d.insert_temp(egui::Id::unique(TAB_REGIONS), v);
     });
 }
+pub fn allow_tab_in(ctx: &egui::Context, layer: egui::LayerId) {
+    ctx.data_mut(|d| {
+        if let Some(mut v) = d.get_temp::<Vec<egui::LayerId>>(egui::Id::unique(TAB_DIALOGS)) {
+            v.push(layer);
+            d.insert_temp(egui::Id::unique(TAB_DIALOGS), v);
+        }
+    });
+}
+/// Rings the control that just got the focus, as Tab does.
+pub fn show_focus(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(KEYBOARD_FOCUS), true));
+}
 /// Frontmost dialog from the last pass, before this pass clears the layer list.
 /// A floating side panel has its own Escape handling.
 pub fn top_dialog(ctx: &egui::Context) -> Option<egui::Id> {
@@ -1448,15 +1448,8 @@ pub fn trapped<R>(f: impl FnOnce(&mut Ui) -> R) -> impl FnOnce(&mut Ui) -> R {
                 .and_then(|id| ctx.read_response(id))
                 .is_some_and(|r| r.layer_id == ui.layer_id());
             let now = ctx.cumulative_frame_nr();
-            let layer = ui.layer_id();
-            ctx.data_mut(|d| {
-                d.insert_temp(egui::Id::unique(OPEN_DIALOG), (now, a, inside));
-                if let Some(mut v) = d.get_temp::<Vec<egui::LayerId>>(egui::Id::unique(TAB_DIALOGS))
-                {
-                    v.push(layer);
-                    d.insert_temp(egui::Id::unique(TAB_DIALOGS), v);
-                }
-            });
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OPEN_DIALOG), (now, a, inside)));
+            allow_tab_in(ctx, ui.layer_id());
         }
         if start.gained_focus() || end.gained_focus() {
             tab_wrap(ui.ctx(), a, b);

@@ -56,8 +56,8 @@ pub fn of_state(s: OpState, job_failed: bool) -> Badge {
             format!("{} {count}", s.label()),
             tr_n(
                 count as u64,
-                "{n} error about this operation: the cutter or its holder runs into a clamp. The list of warnings says where",
-                "{n} errors about this operation: the cutter or its holder runs into a clamp. The list of warnings says where",
+                "{n} error about this operation: the cutter or its holder runs into a clamp. The Checks list says where",
+                "{n} errors about this operation: the cutter or its holder runs into a clamp. The Checks list says where",
             ),
         ),
         OpState::Warning { count } => (
@@ -65,8 +65,8 @@ pub fn of_state(s: OpState, job_failed: bool) -> Badge {
             format!("{} {count}", s.label()),
             tr_n(
                 count as u64,
-                "{n} warning about this operation's toolpath or shapes. The list of warnings says what and where",
-                "{n} warnings about this operation's toolpath or shapes. The list of warnings says what and where",
+                "{n} warning about this operation's toolpath or shapes. The Checks list says what and where",
+                "{n} warnings about this operation's toolpath or shapes. The Checks list says what and where",
             ),
         ),
         OpState::NothingToCut { reason } => (

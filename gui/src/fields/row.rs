@@ -30,6 +30,7 @@ pub use plan::seg_width;
 use plan::{Group, Plan};
 
 mod draw;
+pub mod focus;
 mod plan;
 
 /// Between a label and its control, before scaling with the text.

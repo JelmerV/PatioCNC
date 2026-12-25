@@ -39,15 +39,16 @@ impl Windows {
     pub fn dismiss_info(&mut self, ctx: &eframe::egui::Context, id: eframe::egui::Id) {
         use eframe::egui;
         // Window::new hashes the optional text of its title atoms.
-        for (title, open) in [
-            ("Keyboard shortcuts", &mut self.shortcuts),
-            ("Toolpath warnings", &mut self.checks),
-            ("Compare with saved", &mut self.compare),
-            ("About PatioCNC", &mut self.about),
-            ("Estimated time", &mut self.time),
+        let window = |title: &str| egui::Id::unique(Some(title));
+        for (its, open) in [
+            (window("Keyboard shortcuts"), &mut self.shortcuts),
+            (crate::checkui::list::id(), &mut self.checks),
+            (window("Compare with saved"), &mut self.compare),
+            (window("About PatioCNC"), &mut self.about),
+            (window("Estimated time"), &mut self.time),
         ] {
             if *open
-                && id == egui::Id::unique(Some(title))
+                && id == its
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
             {
                 *open = false;

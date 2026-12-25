@@ -1576,12 +1576,13 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             _ => None,
         };
         if let Some((a, b, amber)) = msg {
+            let free = crate::checkui::list::clear_of(ui.ctx(), rect);
             let font = FontId::proportional(13.0);
             let g1 = painter.layout(
                 a,
                 font.clone(),
                 Color32::WHITE,
-                (rect.width() - 80.0).max(120.0),
+                (free.width() - 80.0).max(120.0),
             );
             let g2 = (!b.is_empty()).then(|| {
                 painter.layout_no_wrap(
@@ -1594,7 +1595,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             let h = g1.size().y + g2.as_ref().map_or(0.0, |g| g.size().y + 2.0) + 14.0;
             let r = Rect::from_center_size(
                 Pos2::new(
-                    rect.center().x,
+                    free.center().x,
                     rect.bottom().min(above_bottom + 34.0) - 70.0 - h / 2.0,
                 ),
                 Vec2::new(w, h),

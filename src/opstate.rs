@@ -116,11 +116,11 @@ impl OpSignals {
     }
 
     /// Counts a finding in: an operation without shapes cuts nothing (that is its state, not a warning; [`signals`] tells whether its
-    /// shapes are all skipped); any other finding is an error when `error`, else a warning.
-    pub fn add_finding(&mut self, f: &Finding, error: bool) {
+    /// shapes are all skipped); any other finding is an error or a warning ([`Kind::is_error`]).
+    pub fn add_finding(&mut self, f: &Finding) {
         self.add(match f.kind {
             Kind::EmptyOperation => Weight::Nothing(Nothing::NoShapes),
-            _ if error => Weight::Error,
+            k if k.is_error() => Weight::Error,
             _ => Weight::Warning,
         });
     }
@@ -168,6 +168,13 @@ pub struct Made<'a> {
     pub findings: &'a [Finding],
 }
 
+/// Whether a finding about the drawing (`checks::drawing`) is an error or a warning of the operation it names. The state of the
+/// operation counts it then, and the Checks list has it and counts it too, so that they always say the same. One about the drawing as
+/// a whole is said with the drawing, and an operation without shapes is a state of its own ([`Nothing::NoShapes`]).
+pub fn counts_for_operation(f: &Finding) -> bool {
+    f.op.is_some() && !f.kind.is_info()
+}
+
 /// The signals of each operation of `now` (in its order) from what core has today.
 ///
 /// - `drawing`: `checks::drawing(now)`, indexed by `now`'s operations.
@@ -179,15 +186,8 @@ pub struct Made<'a> {
 /// findings of separately cut pieces (`pieces`, parts after the first) belong in `Made::findings` too: every part keeps every
 /// operation in the same order, so their indices name the same operations.
 ///
-/// `is_error` says which findings are errors rather than warnings. The GUI signs a collision with a clamp (`Kind::about_clamps`)
-/// as an error in the warnings list, the status bar and the export dialog, and passes the same rule, so a finding has one sign
-/// everywhere. No finding stops the export: the dialog asks about them once. What generation refused or left empty the caller adds afterwards (`refused`, [`Nothing::NoToolpath`]).
-pub fn signals(
-    now: &ProjectData,
-    drawing: &[Finding],
-    toolpath: Toolpath<'_>,
-    is_error: impl Fn(&Finding) -> bool,
-) -> Vec<OpSignals> {
+/// What generation refused or left empty the caller adds afterwards (`refused`, [`Nothing::NoToolpath`]).
+pub fn signals(now: &ProjectData, drawing: &[Finding], toolpath: Toolpath<'_>) -> Vec<OpSignals> {
     let made = match toolpath {
         Toolpath::Made(m) => Some(m),
         Toolpath::Pending | Toolpath::Failed => None,
@@ -213,7 +213,7 @@ pub fn signals(
         for f in m.findings {
             let Some(j) = f.op else { continue };
             if let Some(k) = current.iter().position(|&c| c == Some(j)) {
-                out[k].add_finding(f, is_error(f));
+                out[k].add_finding(f);
             }
         }
     }
@@ -222,15 +222,15 @@ pub fn signals(
         let Some((k, s)) = f.op.and_then(|k| Some((k, out.get_mut(k)?))) else {
             continue;
         };
-        if f.kind == Kind::EmptyOperation {
+        if counts_for_operation(f) {
+            s.add_finding(f);
+        } else if f.kind == Kind::EmptyOperation {
             let all = skipped.get_or_insert_with(|| all_skipped(now));
             s.add(Weight::Nothing(if all.contains(&k) {
                 Nothing::AllSkipped
             } else {
                 Nothing::NoShapes
             }));
-        } else {
-            s.add_finding(f, is_error(f));
         }
     }
     if failed {
@@ -242,13 +242,8 @@ pub fn signals(
 }
 
 /// The state of each operation of `now`: [`signals`] then [`OpSignals::state`].
-pub fn states(
-    now: &ProjectData,
-    drawing: &[Finding],
-    toolpath: Toolpath<'_>,
-    is_error: impl Fn(&Finding) -> bool,
-) -> Vec<OpState> {
-    signals(now, drawing, toolpath, is_error)
+pub fn states(now: &ProjectData, drawing: &[Finding], toolpath: Toolpath<'_>) -> Vec<OpState> {
+    signals(now, drawing, toolpath)
         .iter()
         .map(OpSignals::state)
         .collect()
@@ -285,6 +280,7 @@ mod tests {
 
     fn finding(kind: Kind, op: Option<usize>) -> Finding {
         Finding {
+            remedy: None,
             kind,
             op,
             mv: None,
@@ -436,13 +432,12 @@ mod tests {
             finding(Kind::AllSkipped, None),
             finding(Kind::TooDeep, Some(9)),
         ];
-        let blocks = |f: &Finding| f.kind.about_clamps();
         let made = Made {
             data: &now,
             stale: &BTreeSet::from([3, 7]),
             findings: &cam,
         };
-        let got = states(&now, &drawing, Toolpath::Made(made), blocks);
+        let got = states(&now, &drawing, Toolpath::Made(made));
         assert_eq!(
             got,
             [
@@ -455,7 +450,7 @@ mod tests {
                 OpState::UpToDate,
             ]
         );
-        let sig = signals(&now, &drawing, Toolpath::Made(made), blocks);
+        let sig = signals(&now, &drawing, Toolpath::Made(made));
         assert_eq!((sig[0].errors, sig[0].warnings), (1, 1));
         assert_eq!(sig[2].warnings, 0, "an empty operation is not a warning");
         assert_eq!(
@@ -463,21 +458,8 @@ mod tests {
             (0, 0),
             "nothing counted for an operation that is out of date"
         );
-        // with no rule that blocks, every finding warns
         assert_eq!(
-            states(
-                &now,
-                &[],
-                Toolpath::Made(Made {
-                    findings: &cam[..1],
-                    ..made
-                }),
-                |_| false
-            )[0],
-            OpState::Warning { count: 1 }
-        );
-        assert_eq!(
-            states(&then, &[], Toolpath::Pending, |_| false),
+            states(&then, &[], Toolpath::Pending),
             [OpState::Updating; 2],
             "no toolpath yet"
         );
@@ -494,14 +476,14 @@ mod tests {
         };
         let none = BTreeSet::new();
         assert_eq!(
-            states(&then, &[], Toolpath::Made(made(&none)), |_| false),
+            states(&then, &[], Toolpath::Made(made(&none))),
             [OpState::UpToDate, OpState::Warning { count: 1 }]
         );
         // an operation added at the end has no toolpath yet; stale_ops names none (it lists only the old project's operations)
         let now = with_new_op(&then, 2);
         assert!(crate::stale::stale_ops(&then, &now).is_empty());
         assert_eq!(
-            states(&now, &[], Toolpath::Made(made(&none)), |_| false),
+            states(&now, &[], Toolpath::Made(made(&none))),
             [
                 OpState::UpToDate,
                 OpState::Warning { count: 1 },
@@ -513,7 +495,7 @@ mod tests {
         let stale = crate::stale::stale_ops(&then, &now);
         assert_eq!(stale, BTreeSet::from([0, 1]));
         assert_eq!(
-            states(&now, &[], Toolpath::Made(made(&stale)), |_| false),
+            states(&now, &[], Toolpath::Made(made(&stale))),
             [OpState::Updating; 3]
         );
         // with the same toolpath current for the moved operations (as after the new one alone was generated), findings follow ids
@@ -529,7 +511,7 @@ mod tests {
             d
         };
         assert_eq!(
-            states(&moved, &[], Toolpath::Made(made_now), |_| false),
+            states(&moved, &[], Toolpath::Made(made_now)),
             [
                 OpState::UpToDate,
                 OpState::UpToDate,
@@ -559,7 +541,7 @@ mod tests {
             findings: &[],
         };
         assert_eq!(
-            states(&d, &drawing, Toolpath::Made(made), |_| false)[0],
+            states(&d, &drawing, Toolpath::Made(made))[0],
             OpState::NothingToCut {
                 reason: Nothing::AllSkipped
             }
@@ -577,7 +559,6 @@ mod tests {
                 &e,
                 &crate::checks::drawing(&e),
                 Toolpath::Made(Made { data: &e, ..made }),
-                |_| false
             )[last],
             OpState::NothingToCut {
                 reason: Nothing::NoShapes
@@ -596,7 +577,7 @@ mod tests {
         assert!(drawing
             .iter()
             .any(|f| f.kind == Kind::EmptyOperation && f.op == Some(2)));
-        let got = states(&e, &drawing, Toolpath::Failed, |_| false);
+        let got = states(&e, &drawing, Toolpath::Failed);
         assert_eq!(
             got,
             [
@@ -643,7 +624,7 @@ mod tests {
             findings: &cam,
         };
         assert_eq!(
-            states(&d, &[], Toolpath::Made(made), |_| false)[k],
+            states(&d, &[], Toolpath::Made(made))[k],
             OpState::Warning { count: 1 }
         );
     }
@@ -656,7 +637,7 @@ mod tests {
             stale: &BTreeSet::new(),
             findings: &[],
         };
-        let mut sig = signals(&d, &[], Toolpath::Made(made), |_| false);
+        let mut sig = signals(&d, &[], Toolpath::Made(made));
         assert_eq!(
             sig.iter().map(OpSignals::state).collect::<Vec<_>>(),
             up_to_date(2)

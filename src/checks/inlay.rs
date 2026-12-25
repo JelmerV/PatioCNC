@@ -138,7 +138,7 @@ fn reach(d: &ProjectData, out: &Output, k: usize, pockets: &[Shape]) -> Vec<Find
                 if !(0..=n as usize).any(|j| near.contains(at(j, 0), at(j, 1))) {
                     continue;
                 }
-                found.get_or_insert_with(|| Finding {
+                found.get_or_insert_with(|| Finding { remedy: None,
                     kind: Kind::PlugReach,
                     op: Some(k),
                     mv: Some(i),
@@ -183,6 +183,11 @@ fn mismatch(d: &ProjectData, k: usize, pockets: &[usize]) -> Option<Finding> {
         ("pocket", &op_name(d, p)),
     ];
     Some(Finding {
+        // walls of another angle need the same V-bit; the depth is right
+        remedy: (!same_slope(p)).then_some(crate::toolpath::note::Remedy::Tool {
+            op: Some(k),
+            role: crate::role::ToolRole::Main,
+        }),
         kind: Kind::PlugMismatch,
         op: Some(k),
         mv: None,

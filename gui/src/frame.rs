@@ -83,6 +83,11 @@ pub(crate) fn enter_navigator(ctx: &egui::Context, raw: &mut egui::RawInput) -> 
         return false;
     }
     raw.events.remove(index);
+    // the open Checks list lies over the drawing: it is nearer than the navigator, which comes after it
+    if crate::checkui::list::on_screen(ctx) {
+        crate::checkui::list::take_focus(ctx);
+        return true;
+    }
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique("enter_navigator"), true));
     true
 }

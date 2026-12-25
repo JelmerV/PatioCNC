@@ -1,5 +1,6 @@
 //! What the checks find, and its title in the warnings list.
-use crate::i18n::tr;
+use super::Finding;
+use crate::i18n::{tr, tr_f, tr_nf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -41,6 +42,10 @@ impl Kind {
     /// The findings that name clamps (`Finding::clamps`): the cutter or the holder runs into one.
     pub fn about_clamps(self) -> bool {
         matches!(self, Kind::Clamp | Kind::Holder)
+    }
+    /// An error rather than a warning, wherever it is shown or counted: a collision with a clamp. No finding stops an export.
+    pub fn is_error(self) -> bool {
+        self.about_clamps()
     }
     /// Said for information, not as a warning: something is not cut, which may be what the person wants.
     pub fn is_info(self) -> bool {
@@ -87,6 +92,45 @@ impl Kind {
             Kind::OpenContour => tr("Open shapes in an operation"),
             Kind::EmptyOperation => tr("Operations without shapes"),
             Kind::AllSkipped => tr("Groups that are not cut"),
+        }
+    }
+}
+
+/// Clamps or operations by their numbers, which count from 1: "1", "1 and 2", "1, 2 and 3".
+pub fn numbers(places: &[usize]) -> String {
+    let named: Vec<String> = places.iter().map(|i| (i + 1).to_string()).collect();
+    match named.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => tr_f(
+            "{list} and {last}",
+            &[("list", &rest.join(", ")), ("last", last)],
+        ),
+    }
+}
+
+impl Finding {
+    /// Its title, with every clamp it is about by number, as the drawing and the job setup number them.
+    pub fn title(&self) -> String {
+        let mut clamps = self.clamps.clone();
+        clamps.sort_unstable();
+        let (n, list) = (clamps.len() as u64, numbers(&clamps));
+        let clamps = [("clamps", &list as &dyn std::fmt::Display)];
+        match self.kind {
+            _ if n == 0 => self.kind.title().to_string(),
+            Kind::Clamp => tr_nf(
+                n,
+                "Tool hits clamp {clamps}",
+                "Tool hits clamps {clamps}",
+                &clamps,
+            ),
+            Kind::Holder => tr_nf(
+                n,
+                "Tool holder hits clamp {clamps}",
+                "Tool holder hits clamps {clamps}",
+                &clamps,
+            ),
+            _ => self.kind.title().to_string(),
         }
     }
 }

@@ -500,7 +500,7 @@ fn header_overflow_changes_step_and_keeps_checks_and_export_visible() {
 }
 
 #[test]
-fn narrow_header_opens_the_existing_warnings_and_export_review() {
+fn narrow_header_opens_the_checks_list_and_export_review() {
     for scale in [1., 1.5] {
         let mut rig = Rig::new(680., scale);
         rig.click(rig.header().checks.center());
@@ -556,18 +556,6 @@ fn opening_a_header_menu_keeps_the_overlay() {
         .expect("the menus or their ☰ button are in the header");
     rig.click(menu.center());
     assert_eq!(rig.visible(), (true, false));
-}
-
-#[test]
-fn checks_require_the_current_generation_and_completed_checks() {
-    let mut rig = Rig::new(680., 1.);
-    let action = crate::app::actions::action(crate::app::actions::ActionId::Checks);
-    assert_eq!((action.why)(&rig.app), None);
-    rig.app.tp.state.gen_pending = true;
-    assert!((action.why)(&rig.app).is_some());
-    rig.app.tp.state.gen_pending = false;
-    rig.app.tp.state.out_ver += 1;
-    assert!((action.why)(&rig.app).is_some());
 }
 
 #[test]

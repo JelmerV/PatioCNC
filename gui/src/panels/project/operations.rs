@@ -346,11 +346,13 @@ pub(super) fn operations_section(
         op_notes: ctx.op_notes,
     };
 
+    crate::fields::row::focus::begin(ui.ctx(), egui::Id::unique(id));
     let res = ui
         .push_id(id, |ui| {
             show_card_body(ui, &mut edited, sel, tab_edit, &card_ctx)
         })
         .inner;
+    crate::fields::row::focus::finish(ui);
     crate::csd::card_end(ui, trap);
     result.open_tools = res.open_tools;
     result.piece_act = res.piece_act;

@@ -5,7 +5,7 @@ use super::App;
 use patiocnc_core::expand::DisplayExpanded;
 use patiocnc_core::i18n::tr_n;
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::model::{LoopData, ProjectData};
+use patiocnc_core::model::{LoopData, Operation, ProjectData};
 use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes;
 use std::sync::Arc;
@@ -124,6 +124,9 @@ pub struct DocMemos {
     pub snap_memo: crate::memo::Memo<SelKey, Arc<Vec<LoopData>>>,
     /// `checks::drawing`, keyed by `edit_ver`.
     pub drawing_checks_memo: crate::memo::Memo<u64, Arc<Vec<patiocnc_core::checks::Finding>>>,
+    /// With a group open, keyed by the group's `edit_ver`: the whole job, and `checks::drawing` of it.
+    pub open_job_memo: crate::memo::Memo<u64, Arc<ProjectData>>,
+    pub open_job_checks_memo: crate::memo::Memo<u64, Arc<Vec<patiocnc_core::checks::Finding>>>,
     /// The loose ends of open contours, keyed by `edit_ver` and the join tolerance's bits.
     pub loose_ends_memo: crate::memo::Memo<(u64, u64), Arc<Vec<Mark>>>,
     /// Simplify's preview: every point of the shapes it may change, and whether it stays.
@@ -436,17 +439,39 @@ impl App {
             Arc::new(patiocnc_core::checks::drawing(doc.data()))
         }))
     }
-}
 
-/// Which findings are errors, for `opstate::signals`: a collision with a clamp, as the warnings list, the status bar and the
-/// export dialog sign it (maintainer decision on #217), so one finding has one sign everywhere. The rest are warnings.
-fn is_error(f: &patiocnc_core::checks::Finding) -> bool {
-    f.kind.about_clamps()
+    /// With a group open, the whole job as closing it would leave it now (all but tabs that would have to be looked up), worked out
+    /// again per edit. None otherwise: the document is the whole job.
+    pub fn open_job(&mut self) -> Option<Arc<ProjectData>> {
+        let (doc, memos) = (&self.doc, &mut self.memos);
+        let Some(edit) = self.canvas.part_edit.as_deref() else {
+            memos.open_job_memo = Default::default();
+            return None;
+        };
+        let job = (memos.open_job_memo).get(doc.edit_ver(), || {
+            Arc::new(edit.whole_job_but_tabs(doc).into_owned())
+        });
+        Some(Arc::clone(job))
+    }
+
+    /// The findings about the drawing for the Checks: of the whole job as it is now, whatever the toolpath is of.
+    pub fn drawing_checks(&mut self) -> crate::checkui::Drawn {
+        let job = self.open_job();
+        let findings = match &job {
+            None => self.drawing_findings(),
+            Some(job) => Arc::clone(
+                (self.memos.open_job_checks_memo).get(self.doc.edit_ver(), || {
+                    Arc::new(patiocnc_core::checks::drawing(job))
+                }),
+            ),
+        };
+        crate::checkui::Drawn { findings, job }
+    }
 }
 
 impl App {
     /// The state of each operation of the project, in its order, worked out once per document edit and toolpath version, not per
-    /// frame. From the drawing's findings, the toolpath on screen (the project it was made from, its stale operations and its
+    /// frame. From the findings about the drawing of the whole job, the toolpath on screen (the project it was made from, its stale operations and its
     /// warnings, once they are worked out for it) and whether making the toolpath failed: then there is no toolpath, and every
     /// operation that has something to cut is an error (the failure names no operation yet, see [`App::job_failed`]), not out of
     /// date. While the warnings of the toolpath on screen are still being worked out, an operation that would be up to date is
@@ -468,10 +493,10 @@ impl App {
         if let Some(v) = self.memos.op_states_memo.peek_by(&key) {
             return Arc::clone(v);
         }
-        let drawing = self.drawing_findings();
+        let drawn = self.drawing_checks();
         let stale = self.stale_ops().unwrap_or_default();
         let st = &self.tp.state;
-        let now = self.doc.data();
+        let now = drawn.job(&self.doc);
         // the warnings are of the toolpath on screen only once they were worked out for it; a plug piece's job keeps every
         // operation in its place (`pieces::split`), so its warnings name the same operations as the main job's
         let findings: Vec<patiocnc_core::checks::Finding> = if st.checks_ver == st.out_ver {
@@ -489,14 +514,20 @@ impl App {
             None if key.failed && !pending => Toolpath::Failed,
             None => Toolpath::Pending,
         };
-        let mut signals = patiocnc_core::opstate::signals(now, &drawing, toolpath, is_error);
+        let mut signals = patiocnc_core::opstate::signals(now, &drawn.findings, toolpath);
         for s in signals
             .iter_mut()
             .filter(|s| key.checking && s.state() == patiocnc_core::opstate::OpState::UpToDate)
         {
             s.stale = true;
         }
-        let states = Arc::new(signals.iter().map(|s| s.state()).collect::<Vec<_>>());
+        // an operation that is not in the job yet (the open group cannot be put back as it is) waits for its toolpath
+        let in_job = |o: &Operation| now.ops.iter().position(|x| x.id == o.id);
+        let state = |k: usize| signals[k].state();
+        let states = (self.doc.data().ops.iter())
+            .map(|o| in_job(o).map_or(patiocnc_core::opstate::OpState::Updating, state))
+            .collect::<Vec<_>>();
+        let states = Arc::new(states);
         Arc::clone(self.memos.op_states_memo.get(key, || states))
     }
 

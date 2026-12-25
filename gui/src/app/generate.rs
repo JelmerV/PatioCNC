@@ -65,8 +65,8 @@ impl App {
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
     /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
     pub fn stale_ops(&mut self) -> Option<std::collections::BTreeSet<usize>> {
-        self.tp
-            .stale_ops(&self.doc, self.canvas.part_edit.as_deref())
+        let open = self.tp.gen_stale().then(|| self.open_job()).flatten();
+        self.tp.stale_ops(&self.doc, open.as_deref())
     }
 
     /// Starts working out the toolpath on a worker thread, so the window keeps answering while a big job is generated.
@@ -351,11 +351,9 @@ impl App {
         if self.tp.state.gen_pending {
             return;
         }
-        if let Some(o) = self.tp.state.output.as_ref().map(std::sync::Arc::clone) {
-            let (data, ver) = (
-                patiocnc_core::pieces::split(&self.whole_job()).0,
-                self.tp.state.out_ver,
-            );
+        let (out, made) = (&self.tp.state.output, &self.tp.state.out_from);
+        if let (Some(o), Some(made)) = (out.clone(), made) {
+            let (data, ver) = (patiocnc_core::pieces::split(made).0, self.tp.state.out_ver);
             // each plug piece is checked on its own, in its own coordinates
             let pieces: Vec<(
                 patiocnc_core::model::ProjectData,
@@ -401,11 +399,13 @@ impl App {
         };
         match job.poll() {
             crate::jobs::Poll::Ready((v, f)) => {
-                if v == self.tp.state.out_ver {
+                let made = self.tp.state.out_from.clone();
+                if let Some(made) = made.filter(|_| v == self.tp.state.out_ver) {
                     self.tp.state.clamp_hits = patiocnc_core::checks::clamp_hits(&f);
-                    let checked = self.tp.state.out_from.as_ref();
-                    self.tp.state.clamps_checked = checked.map_or(0, |d| d.clamps.len());
-                    self.tp.state.checks.set(f);
+                    self.tp.state.clamps_checked = made.clamps.len();
+                    self.tp.state.checks.set(f, &made);
+                    // the finding that was picked was one of the list before
+                    self.ui.check_sel = None;
                     self.tp.state.checks_ver = v;
                     self.tp.add_setting_warnings();
                 }

@@ -392,7 +392,7 @@ fn state_label(ui: &mut Ui, app: &App, slow: bool) {
             ));
             return;
         }
-        // the toolpath checks are worked out after the toolpath ("checking…"); their list opens from the bar under the header
+        // the toolpath checks are worked out after the toolpath ("checking…"); their list opens from the header
         crate::checkui::chip(ui, &app.tp);
         if app.tp.state.output.is_some() {
             return;

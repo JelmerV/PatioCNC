@@ -1,9 +1,9 @@
 //! Toolpath generation, plug pieces, background check findings, timing memos, and export jobs.
 
-use super::part_edit::PartEditCtx;
 use super::{Document, ExportDone, ExportSnapshot, PiecePart};
 use crate::jobs::Job;
 use crate::memo::Memo;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::toolpath::{OpTime, Output, Timing};
 use std::collections::BTreeSet;
@@ -29,11 +29,15 @@ pub type StaleMemo = Memo<(u64, u64), Option<BTreeSet<usize>>>;
 #[derive(Debug, Default, Clone)]
 pub struct Findings {
     rows: Vec<(usize, patiocnc_core::checks::Finding)>,
+    /// The operations of the project the checked program was made from. A finding names its operation by the place in it, which can
+    /// be another operation's place in every later project.
+    ops: Vec<OperationId>,
 }
 
 impl Findings {
     pub fn clear(&mut self) {
         self.rows.clear();
+        self.ops.clear();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -64,13 +68,25 @@ impl Findings {
         self.rows.get(i).map(|(_, f)| f)
     }
 
+    /// The operation the warning at `i` is about, if it is about one.
+    pub fn operation(&self, i: usize) -> Option<OperationId> {
+        self.made_of(self.get(i)?.op?)
+    }
+
+    /// Operation `op` of the project the checked program was made from.
+    pub fn made_of(&self, op: usize) -> Option<OperationId> {
+        self.ops.get(op).copied()
+    }
+
+    /// Adds a warning about the program the others are about.
     pub fn push(&mut self, part: usize, finding: patiocnc_core::checks::Finding) {
         self.rows.push((part, finding));
     }
 
-    /// Replaces every warning at once, from the list the check job produced.
-    pub fn set(&mut self, rows: Vec<(usize, patiocnc_core::checks::Finding)>) {
+    /// Replaces every warning at once, from the list the check job produced for the program made from `made`.
+    pub fn set(&mut self, rows: Vec<(usize, patiocnc_core::checks::Finding)>, made: &ProjectData) {
         self.rows = rows;
+        self.ops = made.ops.iter().map(|o| o.id).collect();
     }
 }
 
@@ -229,26 +245,37 @@ impl Toolpaths {
         self.state.checks.clear();
         self.state.clamp_hits.clear();
         self.state.clamps_checked = 0;
+        self.state.checks_ver = 0;
         self.jobs.checks_job = None;
     }
 
-    /// The operations that run into clamp `i` of the `count` there are now, by the last finished check. None when a clamp was added
-    /// or removed since: the check's positions may then name other clamps.
-    pub fn clamp_hit_by(&self, i: usize, count: usize) -> &[usize] {
-        if self.state.clamps_checked != count {
-            return &[];
+    /// Whether the checks have finished for this project before, for the program on hand or an older one.
+    pub fn checked_before(&self) -> bool {
+        self.state.checks_ver != 0
+    }
+
+    /// The operations of the whole job `now`, by their place in it, that run into clamp `i` by the last finished check. None when a
+    /// clamp was added or removed since: the check's positions may then name other clamps.
+    pub fn clamp_hit_by(&self, i: usize, now: &ProjectData) -> BTreeSet<usize> {
+        if self.state.clamps_checked != now.clamps.len() {
+            return BTreeSet::new();
         }
-        let hit = self.state.clamp_hits.iter().find(|h| h.0 == i);
-        hit.map_or(&[], |h| h.1.as_slice())
+        let hit = self.state.clamp_hits.iter().filter(|h| h.0 == i);
+        hit.flat_map(|h| &h.1)
+            .filter_map(|&op| {
+                let id = self.state.checks.made_of(op)?;
+                now.ops.iter().position(|o| o.id == id)
+            })
+            .collect()
     }
 
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
     /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
-    /// (`part`: the open group editor, whose document `doc` then is.)
+    /// (`open`: with a group open, whose document `doc` then is, the whole job.)
     pub fn stale_ops(
         &mut self,
         doc: &Document,
-        part: Option<&PartEditCtx>,
+        open: Option<&ProjectData>,
     ) -> Option<BTreeSet<usize>> {
         // both checks below already returned `None`, so past this point the answer is always "there is a stale set";
         // keying the memo on that fact (as it once did) would only make the key look like it carried information.
@@ -258,10 +285,8 @@ impl Toolpaths {
         self.stale_memo
             .get((self.state.out_ver, doc.edit_ver()), || {
                 let from = self.state.out_from.as_ref()?;
-                Some(match part {
-                    Some(c) => patiocnc_core::stale::stale_ops(from, &c.whole_job_but_tabs(doc)),
-                    None => patiocnc_core::stale::stale_ops(from, doc.data()),
-                })
+                let now = open.unwrap_or(doc.data());
+                Some(patiocnc_core::stale::stale_ops(from, now))
             })
             .clone()
     }
@@ -294,14 +319,14 @@ impl Toolpaths {
         let Some(out) = &self.state.output else {
             return;
         };
-        use patiocnc_core::toolpath::{NoteCode, NoteLevel};
-        let notes: Vec<(Option<usize>, NoteCode, String)> = out
+        use patiocnc_core::toolpath::note::{NoteCode, NoteLevel, Remedy};
+        let notes: Vec<(Option<usize>, NoteCode, String, Remedy)> = out
             .notes
             .iter()
             .filter(|n| n.level == NoteLevel::Warning)
-            .map(|n| (n.op, n.code, n.plain().to_string()))
+            .map(|n| (n.op, n.code, n.plain().to_string(), n.remedy()))
             .collect();
-        for (op, code, text) in notes {
+        for (op, code, text, remedy) in notes {
             // the toolpath checks say "too deep" themselves (with a place to show)
             let same_as_check = code == NoteCode::DepthExceedsStock
                 && self.state.checks.rows().any(|(p, f)| {
@@ -326,6 +351,7 @@ impl Toolpaths {
             self.state.checks.push(
                 0,
                 patiocnc_core::checks::Finding {
+                    remedy: Some(remedy),
                     kind: patiocnc_core::checks::Kind::Setting,
                     op,
                     mv: None,
@@ -450,6 +476,7 @@ mod memo_key_tests {
             f.push(
                 part,
                 patiocnc_core::checks::Finding {
+                    remedy: None,
                     kind: patiocnc_core::checks::Kind::Spoilboard,
                     op: Some(i),
                     mv: None,
@@ -492,18 +519,22 @@ mod memo_key_tests {
         assert_eq!(f.part(4), None);
         assert!(f.get(4).is_none());
         // `set` replaces the whole list, so the old pairing cannot survive it
-        f.set(vec![(
-            1,
-            patiocnc_core::checks::Finding {
-                kind: patiocnc_core::checks::Kind::Spoilboard,
-                op: None,
-                mv: None,
-                at: [0.0; 3],
-                count: 1,
-                msg: "only one".into(),
-                clamps: vec![],
-            },
-        )]);
+        f.set(
+            vec![(
+                1,
+                patiocnc_core::checks::Finding {
+                    remedy: None,
+                    kind: patiocnc_core::checks::Kind::Spoilboard,
+                    op: None,
+                    mv: None,
+                    at: [0.0; 3],
+                    count: 1,
+                    msg: "only one".into(),
+                    clamps: vec![],
+                },
+            )],
+            &patiocnc_core::shapes::blank_project().data,
+        );
         assert_eq!(f.rows().map(|(p, _)| p).collect::<Vec<_>>(), [1]);
         f.clear();
         assert!(f.is_empty() && f.part(0).is_none());

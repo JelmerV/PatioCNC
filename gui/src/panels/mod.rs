@@ -12,6 +12,7 @@ mod menu;
 pub mod opstate;
 mod project;
 pub(crate) use project::folded_operations;
+pub use project::show_setting;
 pub mod status;
 mod stock;
 #[cfg(test)]
@@ -21,6 +22,7 @@ pub use self::dialogs::*;
 pub use self::menu::*;
 pub use self::project::*;
 pub use self::status::status_bar;
+pub use self::stock::show_clamp;
 use self::stock::*;
 
 /// User names are project metadata; operation types still determine machining behavior.
@@ -165,7 +167,8 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     let mut clicked = None;
     let mut sheet = false;
     let mut export_ops = ExportOps::default();
-    let mut show_check = None;
+    let mut open_checks = false;
+    let drawn = app.drawing_checks();
     match (&app.tp.state.output, tab) {
         (Some(main), ExportTab::Gcode | ExportTab::Export) => {
             let o = std::sync::Arc::clone(
@@ -194,14 +197,9 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                             .show(ui, |ui| {
                                 export_ops.show(ui, &app.doc, &mut app.tp, app.canvas.solo_op);
                             });
-                        egui::CollapsingHeader::new(
-                            egui::RichText::new(tr("Checks and warnings")).strong(),
-                        )
-                        .id_salt("export_checks")
-                        .default_open(true)
-                        .show(ui, |ui| {
-                            show_check = export_checks(ui, &app.tp, app.gen_stale());
-                        });
+                        ui.add_space(crate::theme::space::S);
+                        open_checks = crate::checkui::counts::line(ui, &app.tp, &drawn);
+                        ui.add_space(crate::theme::space::S);
                         egui::CollapsingHeader::new(
                             egui::RichText::new(tr("What this will do")).strong(),
                         )
@@ -351,8 +349,8 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
         ui.ctx().copy_text(t);
     }
     app.apply_export_ops(ui.ctx(), &export_ops);
-    if let Some(i) = show_check {
-        crate::checkui::show_in_3d(&app.tp, &mut app.ui, i);
+    if open_checks {
+        app.ui.open_checks();
     }
     if export {
         app.export_gcode_dialog();
@@ -538,91 +536,6 @@ pub fn message_bar(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
     }
 }
 
-/// The bar for clamp collisions: which operations run into which clamps, and a way to see where. It cannot be dismissed; it is there
-/// while the toolpath hits a clamp. (The warnings bar's count and list still include these.)
-pub fn clamp_bar(ui: &mut Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome) {
-    let col = crate::msg::colour(Level::Error, chrome.theme.dark);
-    let mut ops: Vec<usize> = tp
-        .state
-        .clamp_hits
-        .iter()
-        .flat_map(|h| h.1.iter().copied())
-        .collect();
-    ops.sort_unstable();
-    ops.dedup();
-    let mut clamps: Vec<usize> = tp.state.clamp_hits.iter().map(|h| h.0).collect();
-    clamps.sort_unstable();
-    clamps.dedup();
-    let list = |v: &[usize]| -> String {
-        let n: Vec<String> = v.iter().map(|x| (x + 1).to_string()).collect();
-        match n.split_last() {
-            None => String::new(),
-            Some((last, [])) => last.clone(),
-            Some((last, rest)) => tr_f(
-                "{list} and {last}",
-                &[("list", &rest.join(", ")), ("last", last)],
-            ),
-        }
-    };
-    let text = match (ops.len() == 1, clamps.len() == 1) {
-        (true, true) => tr_f(
-            "Operation {ops} runs into clamp {clamps}. Move the clamp or change the drawing.",
-            &[("ops", &list(&ops)), ("clamps", &list(&clamps))],
-        ),
-        (true, false) => tr_f(
-            "Operation {ops} runs into clamps {clamps}. Move the clamp or change the drawing.",
-            &[("ops", &list(&ops)), ("clamps", &list(&clamps))],
-        ),
-        (false, true) => tr_f(
-            "Operations {ops} run into clamp {clamps}. Move the clamp or change the drawing.",
-            &[("ops", &list(&ops)), ("clamps", &list(&clamps))],
-        ),
-        (false, false) => tr_f(
-            "Operations {ops} run into clamps {clamps}. Move the clamp or change the drawing.",
-            &[("ops", &list(&ops)), ("clamps", &list(&clamps))],
-        ),
-    };
-    // the first finding about a clamp, once the checks have listed them
-    let first = tp
-        .state
-        .checks
-        .findings()
-        .position(|f| f.kind.about_clamps() && f.mv.is_some());
-    let mut show = false;
-    // a hit of an older program stays in words, but its move is not one of the program on hand
-    let outdated = crate::checkui::unavailable(tp);
-    crate::notices::line(ui, |ui| {
-        if ui
-            .add_enabled(
-                first.is_some() && outdated.is_none(),
-                egui::Button::new(tr("Show in 3D")),
-            )
-            .on_disabled_hover_text(
-                outdated.unwrap_or(tr("No move of the toolpath hits this clamp")),
-            )
-            .on_hover_text(tr(
-                "Jump the 3D preview to the first move that hits the clamp",
-            ))
-            .clicked()
-        {
-            show = true;
-        }
-        if let Some(word) = crate::notices::outdated(tp) {
-            ui.weak(word);
-        }
-        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.add_space(2.0);
-            crate::msg::sign(ui, Level::Error);
-            ui.add(egui::Label::new(egui::RichText::new(&text).color(col)).wrap());
-        });
-    });
-    if show {
-        if let Some(i) = first {
-            crate::checkui::show_in_3d(tp, chrome, i);
-        }
-    }
-}
-
 pub(super) fn icon_close(ui: &mut Ui) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(
         egui::Vec2::splat(crate::theme::button::SMALL),
@@ -773,40 +686,4 @@ impl ExportOps {
             });
         }
     }
-}
-
-/// The `Export` tab's checks: the warnings inline with *Show in 3D*, or a green line when there are none.
-fn export_checks(ui: &mut Ui, tp: &crate::app::Toolpaths, stale: bool) -> Option<usize> {
-    let st = &tp.state;
-    if stale || st.output.is_none() || st.checks_ver != st.out_ver {
-        ui.weak(tr("Checking the toolpath…"));
-        return None;
-    }
-    if st.checks.is_empty() {
-        let green = crate::theme::status(ui.visuals().dark_mode).success;
-        ui.label(
-            egui::RichText::new(tr(
-                "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.",
-            ))
-            .color(green),
-        );
-        return None;
-    }
-    let mut show = None;
-    for (i, (_, finding)) in st.checks.rows().enumerate() {
-        let level = if finding.kind.about_clamps() {
-            Level::Error
-        } else {
-            Level::Warning
-        };
-        let r = crate::msg::line(ui, level, &crate::widgets::localize(ui, &finding.msg));
-        if finding.mv.is_some()
-            && r.interact(egui::Sense::click())
-                .on_hover_text(tr("Show in 3D"))
-                .clicked()
-        {
-            show = Some(i);
-        }
-    }
-    show
 }

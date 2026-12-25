@@ -80,7 +80,7 @@ impl Watch {
             // the first touch is shallow: what the tool needs is the deepest the operation takes it
             let same = moves.iter().filter(|n| (n.op, n.role) == (m.op, m.role));
             let deep = same.map(|n| -n.to[2]).fold(-p[2], f64::max);
-            return Some(Finding {
+            return Some(Finding { remedy: None,
                 kind: Kind::HolderStock,
                 op: Some(m.op),
                 mv: Some(i),

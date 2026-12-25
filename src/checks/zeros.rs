@@ -7,7 +7,7 @@ use crate::toolpath::Output;
 /// The plug pieces with their Z0 in another place than the main stock's (a piece's own job has no pieces, so only the main one says it).
 pub(super) fn zeros(d: &ProjectData, _: &Output) -> Vec<Finding> {
     crate::pieces::other_z_zero(d)
-        .map(|k| Finding {
+        .map(|k| Finding { remedy: None,
             kind: Kind::ZeroMismatch,
             op: Some(k),
             mv: None,

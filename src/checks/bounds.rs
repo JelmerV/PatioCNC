@@ -51,7 +51,7 @@ pub fn stock_exceeds_machine(st: &Stock, m: &crate::model::Machine) -> bool {
 
 /// A safe height on the stock's surface or below it.
 pub(super) fn safe_height(d: &ProjectData) -> Option<Finding> {
-    (d.job.safe <= 0.0).then(|| Finding {
+    (d.job.safe <= 0.0).then(|| Finding { remedy: Some(crate::toolpath::note::Remedy::Machine),
         clamps: vec![],
         kind: Kind::Setting,
         op: None,

@@ -102,6 +102,8 @@ mod viewcube;
 mod walkthrough;
 mod widgets;
 mod wmstate;
+#[cfg(test)]
+mod workspace_gates;
 mod wsui;
 mod zoomcard;
 
@@ -392,7 +394,10 @@ impl App {
             && !widgets::any_popup_open(ctx)
             && !widgets::numeric_escape(ctx)
         {
-            if let Some(id) = csd::top_dialog(ctx) {
+            // the Checks list lies beside the work: what is going on in the drawing or in a text field ends first
+            let busy = canvas::claims_escape(self) || canvas::left_text_field(ctx);
+            if let Some(id) = csd::top_dialog(ctx).filter(|id| !busy || *id != checkui::list::id())
+            {
                 self.ui.win.dismiss_info(ctx, id);
             }
         }
@@ -554,6 +559,7 @@ impl App {
                 None => {}
             }
         }
+        self.checks_list(ctx, views, areas.left, areas.right);
         // the status bar's hint and pointer position, now that the views have answered this frame's input
         panels::status::fill(ctx, self);
         csd::edges(ctx);
@@ -581,7 +587,6 @@ impl App {
         setup::window(ctx, self);
         tour::window(ctx, &mut self.ui);
         gallery::window(ctx);
-        checkui::window(ctx, &mut self.doc, &self.tp, &mut self.ui);
         checkui::export_gate(ctx, self);
         timeui::window(
             ctx,

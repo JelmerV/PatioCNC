@@ -1,6 +1,6 @@
 # Curves everywhere: one geometry model, curve-keeping tools and node editing
 
-**Status:** approved by the maintainer on 23 December 2026: decisions AD1–AD8 as recommended ([recorded decisions](#recorded-decisions)). AC0 and AC1a are on `main` (#300). AC1b to AC6 are the sprint on `sprint/all-curves`, authorized on 25 December 2026. This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
+**Status:** approved by the maintainer on 23 December 2026: decisions AD1–AD8 as recommended ([recorded decisions](#recorded-decisions)). AC0 and AC1a are on `main` (#300). AC1b to AC6 are a sprint, authorized on 25 December 2026 and [delivered in parts](#delivery-in-parts). AC1b is on `sprint/all-curves` (#357). This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
 
 ## Outcomes and scope
 
@@ -64,7 +64,8 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 |---|---|
 | 23 December 2026 | **AD1–AD8 approved as recommended** in the table above, with the instruction to start AC0 and AC1a. AD5 replaces the answer of 20 December 2026 on node types. AD7's text and trace change still waits for AC0's figures, which go back to the maintainer before AC5 is claimed; AD2's question of converting at load stays open until AC6's report. |
 | 24 December 2026 | **AD7: text becomes curves** (AC5), on the condition that the V-carve speed-up of [text V-carve after sparse reading](all-curves-figures.md#text-v-carve-after-sparse-reading) is in `main` first. The latency rule for text is that curves take no longer than text did on `main` 2679e13, on the 4-core host. AC5 itself still waits for its other prerequisites. |
-| 25 December 2026 | **The sprint is authorized:** AC1b to AC6 in this plan's order on `sprint/all-curves`, without waiting for the [workspace sprint](workspace.md) (#353). Each task has a PR from `sprint-all-curves/<task>`, a fresh review and green CI before the coordinator merges it into the sprint branch, with at most three correction rounds. Only the maintainer merges to `main`. |
+| 25 December 2026 | **The sprint is authorized:** AC1b to AC6 on `sprint/all-curves`, without waiting for the [workspace sprint](workspace.md) (#353). Each task has a PR from `sprint-all-curves/<task>`, a fresh review and green CI before the coordinator merges it into the sprint branch, with at most three correction rounds. Only the maintainer merges to `main`, in the [parts](#delivery-in-parts) divided the same day. |
+| 25 December 2026 | **Projects saved with 0.10.0 don't need to keep opening:** format 6 gets no conversion from format 5. |
 | 23 December 2026 | **The project format may be raised.** No real projects exist yet, so a newer format that older versions refuse is no obstacle. A new format number holds the keys of this plan ([contract 2](#2-file-format)). |
 
 ## Contracts
@@ -123,7 +124,7 @@ A manual tab and a chosen start are places on one shape's outline. As built in A
 5. **Two tabs of one operation at one place of one shape are one tab.**
 6. **The tab's operation cuts the shape the tab goes to**, linked or by layer. Only a linked shape can hold a tab, so a joined path that is cut by its layer is linked to the operation when it takes one over. What is cut stays the same.
 7. **The chosen start follows the same rules.** An outline that is opened loses it, and gets none when it is closed again.
-8. **Removing a duplicate changes nothing on the shape that stays**, which may be locked, in a locked layer or not selected. It takes the tabs of the operations it is linked to, because tabs are kept in the operation. It does not take the start, and it is not linked to an operation: a tab of an operation that cuts it only by its layer goes.
+8. **Removing a duplicate changes nothing on the shape that stays**, which may be locked, in a locked layer or not selected. It takes the tabs of the operations it is linked to, because tabs are kept in the operation (for a shape in a group: in the group, which can then gain a tab). It does not take the start, and it is not linked to an operation: a tab of an operation that cuts it only by its layer goes.
 
 In a drag every frame counts from the shape as it was when the drag began.
 
@@ -180,12 +181,22 @@ All in Design, through `ACTIONS`, the Edit points session and the Path tool's en
 | AC3b | Fillet, Chamfer, Dogbone and Linked Fillet make arcs | AC2a | M |
 | AC3c | Offset and Linked Offset keep curves | AD6, AC1a, AC2a | L |
 | AC3d | Combine keeps curves | AD6, AC1a, AC3c (shares the recovery) | L |
-| AC4a | Edit points: types, bending, refit, delete segment, break, join, several shapes | AC1b, AC2a | L, may split |
+| AC4a | Edit points: first types, handles and bending; then refit, delete segment, break, join, several shapes | AC1b, AC2a | L, two increments |
 | AC4b | Path tool: step back, continue, tangent arc | AC4a | S |
 | AC5 | Text outlines, bitmap traces and generators make curve shapes | AD7 (answered), the V-carve speed-up, AC2a, #297 | M |
 | AC6 | Closeout: CAM note, documentation, the report on converting at load | all | S |
 
-AC3a–AC3d and AC4a can run side by side once AC2a has merged. AC1b through AC2a reach `main` together with at least one of AC4a's increments, so that a stored node type can also be set.
+AC3a–AC3d and the rest of AC4a can run side by side once AC2a has merged.
+
+### Delivery in parts
+
+Each part gets its own closeout (leftovers and translations included), final review and PR to `main`. The next part is built while the maintainer reviews the previous one.
+
+| Part | Steps | Branch | When |
+|---|---|---|---|
+| 1 | AC1b, AC2a and AC4a's first increment (node types, handles, bending a segment), so that a stored node type can also be set | `sprint/all-curves` (#356) | the maintainer merges it after the 0.10.0 release |
+| 2 | AC3a–AC3d, the rest of AC4a (refit on delete, delete segment, break, join, several shapes), AC4b | its own, started from the finished part 1 | after part 1 |
+| 3 | AC5 and AC6, together with part 2 if that stays manageable | with part 2, or its own | last |
 
 ## Rollback risks
 
@@ -290,7 +301,7 @@ Verify:      shared contract
 ### AC4a: Edit points
 
 ```text
-Scope:       The Edit points interaction of this plan: type buttons and actions, Alt-drag and Shift-drag, bending a segment, refit on delete, delete segment, break, join, several shapes at once, own-node snapping, typed handle values. Core decides; the session draws and commits. May split into a types-and-handles PR and a topology PR.
+Scope:       The Edit points interaction of this plan: type buttons and actions, Alt-drag and Shift-drag, bending a segment, refit on delete, delete segment, break, join, several shapes at once, own-node snapping, typed handle values. Core decides; the session draws and commits. Two PRs: types, handles, typed handle values, own-node snapping and bending (part 1), then the topology edits and several shapes at once (part 2).
 Owns:        gui/src/canvas/tools/node.rs and curve_nodes.rs, gui/src/editpoints.rs, gui/src/app/curve_edit.rs, gui/src/canvas/palette.rs, actions and locales; core queries it needs in src/curve/nodes.rs. Overlap with open PRs: verify at claim.
 Depends on:  AC1b, AC2a.
 Plan:        docs/plans/all-curves.md#interaction

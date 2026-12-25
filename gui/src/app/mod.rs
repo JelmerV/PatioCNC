@@ -23,10 +23,12 @@ pub use chrome::Chrome;
 mod edit;
 mod files;
 mod generate;
+mod groups;
 mod import;
 pub mod part_edit;
 mod picking;
 pub mod session;
+pub mod tab_lookup;
 pub use patiocnc_core::history::Scope;
 
 #[derive(PartialEq, Clone, Copy, Debug)]
@@ -158,6 +160,8 @@ pub enum Drag {
         start_bbox: [f64; 4],
         grab: [f64; 2],
         orig: Vec<(ObjectId, patiocnc_core::model::LoopData)>,
+        /// The project when the drag began, when groups are resized too.
+        groups: Option<std::sync::Arc<ProjectData>>,
     },
     /// Turning the selection about `pivot`: `a0` is the pointer's angle (radians) when the drag started.
     Rotate {

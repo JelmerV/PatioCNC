@@ -259,7 +259,7 @@ impl Toolpaths {
             .get((self.state.out_ver, doc.edit_ver()), || {
                 let from = self.state.out_from.as_ref()?;
                 Some(match part {
-                    Some(c) => patiocnc_core::stale::stale_ops(from, &c.whole_job(doc)),
+                    Some(c) => patiocnc_core::stale::stale_ops(from, &c.whole_job_but_tabs(doc)),
                     None => patiocnc_core::stale::stale_ops(from, doc.data()),
                 })
             })

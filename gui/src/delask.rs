@@ -15,7 +15,7 @@ impl App {
             patiocnc_core::why::group_shape(self.doc.data(), self.doc.selection()).is_some();
         if stays {
             self.blocked(tr(
-                "A part's shape is deleted in the part editor: double-click an instance in Design",
+                "A shape in a group is deleted in the group itself: double-click the group in Design",
             ));
         }
         stays
@@ -43,6 +43,8 @@ impl App {
 pub enum DelAction {
     Detached,
     Delete,
+    /// What was clicked cannot be done, for this reason (translated).
+    Blocked(&'static str),
 }
 
 pub fn window(
@@ -57,7 +59,7 @@ pub fn window(
         return None;
     }
     let impacts = deps::impact(doc.data(), &asked);
-    // placed Parts: what each operation keeps of the Part's instances (a Part's shapes stay in the Part, so there is no detach here)
+    // groups: what each operation keeps of their copies
     let placed = deps::instance_impact(doc.data(), &asked);
     let (enter, esc) = ctx.input_mut(|i| {
         (
@@ -66,6 +68,7 @@ pub fn window(
         )
     });
     let mut detach: Option<patiocnc_core::ids::OperationId> = None;
+    let mut blocked = None;
     let (mut delete, mut keep) = (enter, esc);
     let n = patiocnc_core::selection::unit_count(doc.data(), &asked);
     egui::Window::new("Delete shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -90,8 +93,14 @@ pub fn window(
                     if ui.button(tr("Detach from this operation")).on_hover_text(tr("Keep the shapes, but take them out of this operation only; other operations keep them")).clicked() { detach = Some(im.op); }
                     ui.end_row();
                 }
-                for text in &placed {
-                    ui.label(format!("• {text}"));
+                for im in &placed {
+                    ui.label(format!("• {}", im.text));
+                    let why = tr("The other copies of this group would be taken out too: use Unlink on this one first.");
+                    let button = ui.add_enabled(!im.linked, egui::Button::new(tr("Detach from this operation")))
+                        .on_disabled_hover_text(why)
+                        .on_hover_text(tr("Keep the shapes, but take them out of this operation only; other operations keep them"));
+                    if button.clicked() { detach = Some(im.op); }
+                    if crate::app::blocked::tried(&button) { blocked = Some(why); }
                     ui.end_row();
                 }
             });
@@ -103,14 +112,9 @@ pub fn window(
             if ui.button(if impacts.is_empty() { tr("Keep them") } else { tr("Cancel") }).on_hover_text(tr("Delete nothing (Esc)")).clicked() { keep = true; }
         });
     }));
-    let mut act = None;
+    let mut act = blocked.map(DelAction::Blocked);
     if let Some(op) = detach {
-        // only the top-level shapes: detaching an instance would take the shape out of its Part, on every instance
-        let shapes: Selection = asked
-            .iter()
-            .copied()
-            .filter(|id| doc.data().loops.iter().any(|l| l.id == *id))
-            .collect();
+        let shapes = deps::detachable(doc.data(), &asked);
         let r = patiocnc_core::commands::drawing::detach(doc, &shapes, op);
         if r.is_ok_and(|o| o.value && o.changed.any()) {
             act = Some(DelAction::Detached);
@@ -262,7 +266,7 @@ mod tests {
         a.doc.set_selection(all);
         a.make_part_from_selection();
         let first = a.selected_instance().unwrap();
-        a.duplicate_selection();
+        a.duplicate_linked();
         let second = a.selected_instance().unwrap();
         a.doc.set_selection([second].into_iter().collect());
         a.request_delete();
@@ -273,7 +277,11 @@ mod tests {
         );
         assert_eq!(
             deps::instance_impact(a.doc.data(), a.doc.selection()),
-            vec!["Profile outside loses 1 instance (1 remain)".to_string()]
+            vec![deps::GroupImpact {
+                op: a.doc.data().ops[0].id,
+                text: "Profile outside loses 1 group (1 remain)".to_string(),
+                linked: true,
+            }]
         );
         a.ui.delete_ask = None;
         // a feature of the Part (picked in Operations) is not deleted: the note says where
@@ -285,7 +293,7 @@ mod tests {
                 && a.ui
                     .error
                     .as_deref()
-                    .is_some_and(|n| n.contains("part editor"))
+                    .is_some_and(|n| n.contains("in the group itself"))
         );
         assert_eq!(a.doc.data().parts[0].loops.len(), 2);
         let _ = first;

@@ -615,7 +615,8 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
         _ => None,
     });
     let staying = d.instances.iter().filter(|i| !gone_inst.contains(&i.id));
-    let used_parts = crate::nesting::reachable_from(d, staying.map(|i| i.part));
+    let staying = staying.map(|i| i.part).chain(crate::nesting::outside(d));
+    let used_parts = crate::nesting::reachable_from(d, staying);
     // a Part whose last instance goes takes its shapes along
     let mut with_parts = gone.clone();
     with_parts.extend(

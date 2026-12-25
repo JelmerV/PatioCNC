@@ -17,15 +17,16 @@ enum BoxChange {
     Fit([f64; 4], [f64; 4]),
 }
 
+#[allow(clippy::too_many_arguments)] // the selection's box and what may be done with it
 fn box_fields(
     ui: &mut Ui,
     canvas: &mut crate::app::CanvasState,
     sel: &selection::Selection,
     b: [f64; 4],
     zero: (f64, f64),
-    // whether a group is selected, and whether it keeps its size: one with linked copies does
-    (has_instance, rigid): (bool, bool),
+    has_instance: bool,
     fixed: Option<&'static str>,
+    keeps_size: Option<&'static str>,
 ) -> Option<BoxChange> {
     ui.horizontal_wrapped(|ui| {
         ui.strong(tr("Position"));
@@ -38,34 +39,31 @@ fn box_fields(
     let (ow, oh) = (b[2] - b[0], b[3] - b[1]);
     let (mut w, mut h) = (ow, oh);
     let blocked = fixed.map(tr);
-    let mut rows = Section::new(("shape_box", &sel))
+    let sized = fixed.or(keeps_size).map(tr);
+    let rows = Section::new(("shape_box", &sel))
         .number("shape_x", "X", len(-100000., 100000.), &mut x)
         .off(blocked)
         .number("shape_y", "Y", len(-100000., 100000.), &mut y)
         .beside()
-        .off(blocked);
-    if !rigid {
-        rows = rows
-            .number("shape_w", tr("Width"), len(0.01, 100000.), &mut w)
-            .off(blocked)
-            .number("shape_h", tr("Height"), len(0.01, 100000.), &mut h)
-            .beside()
-            .off(blocked)
-            .check(
-                "ratio",
-                tr("Keep proportions"),
-                &mut canvas.selection_aspect_lock,
-            )
-            .off(blocked);
-    }
+        .off(blocked)
+        .number("shape_w", tr("Width"), len(0.01, 100000.), &mut w)
+        .off(sized)
+        .number("shape_h", tr("Height"), len(0.01, 100000.), &mut h)
+        .beside()
+        .off(sized)
+        .check(
+            "ratio",
+            tr("Keep proportions"),
+            &mut canvas.selection_aspect_lock,
+        )
+        .off(sized);
     let changes = rows.show(ui);
     if fixed.is_none()
         && ["shape_x", "shape_y", "shape_w", "shape_h"]
             .iter()
             .any(|key| changes.changed(*key))
     {
-        let sized = changes.changed("shape_w") || changes.changed("shape_h");
-        if has_instance && !sized {
+        if has_instance && !(changes.changed("shape_w") || changes.changed("shape_h")) {
             return Some(BoxChange::Move(x + zero.0 - ax, y + zero.1 - ay));
         }
         if canvas.selection_aspect_lock {
@@ -98,7 +96,7 @@ fn name_field(
     // Row labels are trimmed for display. Keep the actual value while typing,
     // including the space before the next word. An older group may still
     // hold its name on a member other than the first.
-    let mut name = if row.instance {
+    let mut name = if row.group.is_some() {
         data.instances
             .iter()
             .find(|i| sel.contains(&i.id))
@@ -146,34 +144,37 @@ fn layer_field(
             .and_then(|id| objects.layer_names.get(&id))
             .map_or_else(|| tr("Mixed"), String::as_str);
         let all = data.all_layers();
-        let can_move = all.len() > 1
-            && objects::layer_move_sources(data, &sel.iter().copied().collect::<Vec<_>>())
-                .is_some();
+        let ids: Vec<_> = sel.iter().copied().collect();
+        let why = objects::layer_move_sources(data, &ids).err();
         ui.horizontal(|ui| {
             ui.weak(tr("Layer"));
             let width = ui.available_width() - crate::theme::space::S;
-            if can_move {
+            if all.len() > 1 && why.is_none() {
                 egui::ComboBox::from_id_salt("selection_layer")
                     .width(width)
                     .selected_text(crate::widgets::combo_elide(ui, label, width))
                     .show_ui(ui, |ui| {
                         for layer in all {
-                            let enabled = objects::layer_accepts_objects(data, layer.id);
+                            let why = objects::layer_move_why(data, &ids, layer.id);
                             let button =
                                 egui::Button::selectable(Some(layer.id) == current, layer.name);
-                            if ui
-                                .add_enabled(enabled, button)
-                                .on_disabled_hover_text(tr(crate::layers::MOVE_UNAVAILABLE))
-                                .clicked()
-                                && Some(layer.id) != current
+                            let r = ui
+                                .add_enabled(why.is_none(), button)
+                                .on_disabled_hover_text(why.map_or("", tr));
+                            // a greyed out one says why
+                            if crate::app::blocked::tried(&r)
+                                || r.clicked() && Some(layer.id) != current
                             {
                                 move_to = Some(layer.id);
                             }
                         }
                     });
             } else {
-                ui.add(egui::Label::new(label).truncate())
-                    .on_hover_text(label);
+                let r = ui.add(egui::Label::new(label).truncate());
+                match why.filter(|_| all.len() > 1) {
+                    Some(why) => r.on_hover_text(tr(why)),
+                    None => r.on_hover_text(label),
+                };
             }
         });
     }
@@ -199,13 +200,13 @@ impl App {
             objects
                 .rows
                 .iter()
-                .find(|r| r.part.is_none() && r.shapes == *unit)
+                .find(|r| r.scope.is_none() && r.shapes == *unit)
         });
         if let Some(row) = single {
             ui.add(egui::Label::new(egui::RichText::new(&row.label).heading()).truncate())
                 .on_hover_text(&row.label);
             let mut description = row.kind.clone();
-            if !row.instance {
+            if row.group.is_none() {
                 let name = row
                     .layer
                     .single()
@@ -216,10 +217,17 @@ impl App {
             }
             ui.add(egui::Label::new(egui::RichText::new(&description).weak()).truncate())
                 .on_hover_text(description);
-        } else if let Some(label) = parts::feature_label(data, &sel) {
+        } else if let Some(label) = parts::feature_label(data, &sel)
+            .filter(|_| info.group_count == 0 && !data.loops.iter().any(|l| sel.contains(&l.id)))
+        {
             ui.heading(label);
         } else {
-            ui.heading(tr_n(info.obj_count as u64, "{n} shape", "{n} shapes"));
+            let n = info.obj_count as u64;
+            ui.heading(match info.group_count {
+                0 => tr_n(n, "{n} shape", "{n} shapes"),
+                g if g == info.obj_count => tr_n(n, "{n} group", "{n} groups"),
+                _ => tr_n(n, "{n} object", "{n} objects"),
+            });
         }
         let has_instance = data.instances.iter().any(|i| sel.contains(&i.id));
         let mut edit = BarEdit::default();
@@ -230,14 +238,10 @@ impl App {
         let selected_text = self.selected_text();
         let mut text_action = None;
         let mut request = None;
-        let actions: Vec<_> = [
-            ActionId::EditPart,
-            ActionId::MakeUnique,
-            ActionId::EditFeature,
-        ]
-        .into_iter()
-        .filter(|&id| (action(id).why)(self).is_none())
-        .collect();
+        let actions: Vec<_> = [ActionId::EditGroup, ActionId::Unlink, ActionId::EditFeature]
+            .into_iter()
+            .filter(|&id| (action(id).why)(self).is_none())
+            .collect();
         egui::ScrollArea::vertical()
             .id_salt("shape_properties")
             .auto_shrink([false, false])
@@ -249,12 +253,9 @@ impl App {
                         &sel,
                         b,
                         data.stock.work_zero_xy(),
-                        (
-                            has_instance,
-                            has_instance
-                                && patiocnc_core::why::groups::resize(data, &sel).is_some(),
-                        ),
+                        has_instance,
                         info.fixed,
+                        info.keeps_size,
                     ) {
                         Some(BoxChange::Move(dx, dy)) => instance_delta = Some((dx, dy)),
                         Some(BoxChange::Fit(old, new)) => edit.fit = Some((old, new)),
@@ -289,7 +290,7 @@ impl App {
             self.command(result);
         }
         if let Some((old, new)) = edit.fit.take_if(|_| has_instance) {
-            let start = self.doc.data().clone();
+            let start = self.doc.edit_snapshot();
             let r =
                 patiocnc_core::commands::groups::resize_drag(&mut self.doc, &start, &sel, old, new);
             self.group_command(r);

@@ -18,9 +18,12 @@ use crate::opkind::OpKind;
 pub use crate::pick::{pick_feature, pick_instance};
 use crate::selection::Selection;
 use crate::shapes::{self, S};
+use crate::toolpath::Cancel;
+use even_tabs::Tabs;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod breaking;
+pub mod even_tabs;
 mod exact;
 mod features;
 pub mod lift;
@@ -506,7 +509,7 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
                     &[("op", &op), ("part", &p.name), ("n", &times(p))]));
                 continue;
             }
-            out.push(tr_f("{op}: inlay on part '{part}' ({n} instances): break the instances into shapes first (right-click → Break into shapes).",
+            out.push(tr_f("{op}: inlay in group '{part}', which is there {n} times, but its plug follows one pocket: ungroup the copies first.",
                 &[("op", &op), ("part", &p.name), ("n", &times(p))]));
             continue;
         }
@@ -540,7 +543,7 @@ pub fn inlay_refused(d: &ProjectData, sel: &Selection) -> Option<&'static str> {
     });
     if in_part {
         return Some(crate::i18n::n_(
-            "An inlay needs one placement: break the part's instances into shapes first",
+            "An inlay needs one place: this group is there more than once. Ungroup the copies first.",
         ));
     }
     let in_array = d.arrays.iter().filter(|g| g.cell_count() > 1).any(|g| {
@@ -697,8 +700,9 @@ pub fn shape_local(inst: &PartInstance, l: &LoopData) -> LoopData {
 }
 
 /// In-place Part editing: the project the editor works on while instance `inst` is opened. Its shapes are the Part's, placed as
-/// the instance places them and keeping their ids, its groups the Part's, and its manual tabs the Part's tabs on them; the rest of
-/// the drawing, the other Parts, the groups nested in this one and the arrays are left out, while the operations, tools, stock and layers stay. Every tool works on
+/// the instance places them and keeping their ids, its groups the Part's, and its manual tabs the Part's tabs on them. The groups in
+/// it are placed groups there, with their definitions and in their cutting order. The rest of
+/// the drawing, the other Parts and the arrays are left out, while the operations, tools, stock and layers stay. Every tool works on
 /// it as on a drawing of its own; [`commit_session`] writes it back into the Part.
 pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
     let i = instance(d, inst)?.clone();
@@ -728,24 +732,28 @@ pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
             }
         }
     }
-    s.parts.clear();
-    s.instances.clear();
     s.arrays.clear();
     s.cut_order.clear();
+    session::place_children(&mut s, d, &i, &p);
     Some(s)
 }
 
 /// Writes the edited project `sub` (from [`edit_session`] for instance `inst`) back: the Part's shapes, groups and tabs, in its own
-/// coordinates, then the operations and layers (the project's own manual tabs kept). The groups
-/// nested in the Part stay as they are, those made in the editor join them, and the copies of a live array made there become shapes and
+/// coordinates, the groups in it and their definitions, then the operations and layers (the project's own manual tabs kept). The copies of a live array made there become shapes and
 /// groups of the Part. What else the editor changed of the project is changed, but for the stock (`commands::parts::commit_session`). A Part left with no shape and no nested group goes with its instances. False when the instance is gone.
 pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) -> bool {
-    let Some(i) = instance(d, inst).cloned() else {
-        return false;
-    };
-    let Some(k) = d.parts.iter().position(|p| p.id == i.part) else {
-        return false;
-    };
+    write_back(d, inst, sub, Tabs::Find(&Cancel::never())).is_some()
+}
+
+/// [`commit_session`], with whether the shapes are cut in the order they were, none when the instance is gone. `tabs`: those of what is outside the group.
+pub(crate) fn write_back(
+    d: &mut ProjectData,
+    inst: ObjectId,
+    sub: &ProjectData,
+    tabs: Tabs,
+) -> Option<bool> {
+    let i = instance(d, inst)?.clone();
+    let k = d.parts.iter().position(|p| p.id == i.part)?;
     // what the session left as it was opened keeps its values in the Part: taken there and back, a turned shape could end up
     // 1/1000 mm away, and no longer be what a feature or a text makes of its source
     let opened = edit_session(d, inst).unwrap_or_else(|| sub.clone());
@@ -754,8 +762,10 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
         session::without_arrays(sub.to_mut());
     }
     let sub = sub.as_ref();
-    // a group made there takes its shapes out of the order of the Part
-    let before = (!sub.instances.is_empty()).then(|| d.clone());
+    let switched = even_tabs::switched(d, &i, sub, tabs);
+    // groups made, changed or taken apart there give the shapes of the Part another order
+    let before =
+        crate::cut_order::regrouped(&opened, sub, !d.cut_order.is_empty()).then(|| d.clone());
     session::carry_over(d, &opened, sub);
     let was: HashMap<ObjectId, (&LoopData, &LoopData)> = (opened.loops.iter())
         .zip(&d.parts[k].loops)
@@ -832,10 +842,7 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
     part.loops = loops;
     part.groups = groups;
     part.tabs = tabs;
-    // the groups made there are groups in this one
-    part.children
-        .extend(sub.instances.iter().map(|w| session::inside(&i, w)));
-    d.parts.extend(sub.parts.iter().cloned());
+    session::take_children(d, k, &i, &opened, sub);
     // the operations as the editor left them, each keeping the project's own manual tabs (on shapes outside the Part)
     let mut ops = sub.ops.clone();
     for o in ops.iter_mut() {
@@ -851,27 +858,37 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
         };
     }
     d.ops = ops;
+    for (op, tabs) in &switched {
+        let own = |id| id == i.part || sub.parts.iter().any(|p| p.id == id);
+        even_tabs::place(d, *op, tabs, own);
+    }
     d.oid = d.oid.max(sub.oid);
     d.layers = sub.layers.clone();
     d.active_layer = sub.active_layer;
     d.sid = d.sid.max(sub.sid);
-    if d.parts[k].loops.is_empty() && d.parts[k].children.is_empty() {
-        let id = d.parts[k].id;
-        nesting::remove_definition(d, id);
+    // found by its id: definitions before it can be gone by now
+    let empty = |p: &PartDef| p.id == i.part && p.loops.is_empty() && p.children.is_empty();
+    if d.parts.iter().any(empty) {
+        nesting::remove_definition(d, i.part);
         crate::arrays::prune(d);
     }
-    if let Some(before) = before {
-        crate::cut_order::keep_edited(&before, d, i.part, sub);
-    }
-    true
+    Some(match before {
+        Some(before) => {
+            let kept = crate::cut_order::keep_edited(&before, d, i.part, &opened, sub);
+            // what the key cannot say need not have changed anything; an order that changed in the editor was told of there
+            let same = crate::cut_order::same_order;
+            same(&before, d) || (kept && !same(&opened, sub))
+        }
+        None => true,
+    })
 }
 
 /// What the canvas shows around an open Part while instance `inst` is edited as `sub`: the rest of the drawing (the top-level
 /// shapes of `main`) and every other placement, of this Part (live, from `sub`) and of the others. What the edited instance
-/// places itself is `sub`'s own shapes and groups, so it is left out; the groups that were nested in it are shown.
+/// places itself is `sub`'s own shapes and groups, so it is left out.
 pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> Vec<LoopData> {
     let mut now = main.clone();
-    commit_session(&mut now, inst, sub);
+    let _ = write_back(&mut now, inst, sub, Tabs::Leave);
     let shown = crate::expand::for_display(&now);
     // the opened instance and the groups made in the editor, which it shows itself
     let children = sub.parts.iter().flat_map(|p| &p.children);

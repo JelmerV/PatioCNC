@@ -30,9 +30,8 @@ pub fn row_kind_icon(k: patiocnc_core::objects::RowKind) -> Icon {
         K::Shape => Icon::Polygon,
         K::Curve => Icon::Path,
         K::Text => Icon::Text,
+        K::Feature => Icon::Offset,
         K::Group => Icon::Group,
-        K::Part => Icon::Fit,
-        K::PartInstance => Icon::Group,
     }
 }
 
@@ -101,6 +100,7 @@ pub enum Icon {
     Array,
     Scissors,
     Flute,
+    Link,
 }
 
 /// Paint an icon centred on `c`. `s` scales it: 1.0 fits a 36 px button.
@@ -114,6 +114,15 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
         painter.add(egui::Shape::closed_line(pts, st));
     };
     match icon {
+        // two links of a chain
+        Icon::Link => {
+            let ring = |x: f32| {
+                let at = Rect::from_center_size(p(x, 0.0), Vec2::new(12.0 * s, 8.0 * s));
+                painter.rect_stroke(at, 4.0 * s, st, egui::StrokeKind::Middle);
+            };
+            ring(-4.0);
+            ring(4.0);
+        }
         Icon::Solo => {
             painter.circle_stroke(c, 8.0 * s, st);
             painter.circle_filled(c, 3.0 * s, fg);

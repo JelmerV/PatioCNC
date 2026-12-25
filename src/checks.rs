@@ -23,8 +23,8 @@ enum Guard {
     Stay(Zone),
 }
 
-/// Closed paths indexed for the point test, worked out once: the checks test every sample of every cutting move against them, and
-/// going through every point of every path per sample made the checks of a big job take minutes. A grid says which paths' boxes
+/// Closed paths indexed for the point test, worked out once: checks test every sample of every cutting move against them, and
+/// going through every point of every path per sample made a big job take minutes. A grid says which paths' boxes
 /// reach each cell, and each path keeps its edges in horizontal bands, so a test looks at a few edges instead of all of them.
 struct Zone {
     paths: Vec<Ring>,
@@ -279,7 +279,7 @@ impl Kind {
             Kind::NoOperation => tr("Shapes without an operation"),
             Kind::OpenContour => tr("Open shapes in an operation"),
             Kind::EmptyOperation => tr("Operations without shapes"),
-            Kind::AllSkipped => tr("Parts that are not cut"),
+            Kind::AllSkipped => tr("Groups that are not cut"),
         }
     }
 }
@@ -305,7 +305,7 @@ pub fn tool_of(d: &ProjectData, op: usize, role: ToolRole) -> Option<&Tool> {
     d.tools.iter().find(|t| t.id == id)
 }
 
-fn op_name(d: &ProjectData, op: usize) -> String {
+pub(crate) fn op_name(d: &ProjectData, op: usize) -> String {
     let kind = d
         .ops
         .get(op)
@@ -887,6 +887,10 @@ pub fn drawing(d: &ProjectData) -> Vec<Finding> {
             findings.extend(run(d));
         }
     }
+    if d.opened.is_some() {
+        // for the rest
+        findings.retain(|f| f.kind != Kind::EmptyOperation);
+    }
     findings
 }
 
@@ -912,8 +916,8 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
         clamps: vec![],
         msg: tr_nf(
             all_skipped.len() as u64,
-            "Every instance of the part {part} is skipped, so it is not cut.",
-            "Every instance of {n} parts (first {part}) is skipped, so they are not cut.",
+            "The group {part} is set not to be cut, wherever it is, so nothing in it is cut.",
+            "{n} groups (first {part}) are set not to be cut, wherever they are, so nothing in them is cut.",
             &[("part", name)],
         ),
     });

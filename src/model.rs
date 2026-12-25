@@ -110,6 +110,20 @@ pub struct ProjectData {
     /// never reused. Never reaches `ids::EXPANDED_ID`, which expansion reserves for synthetic shapes.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub sid: u64,
+    /// Only in the group editor's drawing (`parts::edit_session`), never stored: what the drawing is of the project.
+    #[serde(skip)]
+    pub opened: Option<Box<OpenedGroup>>,
+}
+
+/// What the drawing of the group editor is of the project (`ProjectData::opened`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OpenedGroup {
+    /// The placement the group was opened at.
+    pub at: PartInstance,
+    /// The definitions that the project also places outside the opened group: they have linked copies.
+    pub outside: std::collections::BTreeSet<ObjectId>,
+    /// The tabs of what is outside the group.
+    pub tabs: crate::parts::even_tabs::Memo,
 }
 
 /// How a grid of copies is laid out (Array and copy → Grid, like LightBurn's Grid Array). Kept in the project as a live array

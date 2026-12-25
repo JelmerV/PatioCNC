@@ -14,6 +14,7 @@ mod nodes;
 mod palette;
 pub(crate) mod placed;
 mod rulers;
+mod shapes_mesh;
 mod snap;
 #[cfg(test)]
 mod snap_curve_tests;
@@ -74,7 +75,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // the shortcuts of the action list (`app::actions`, run by `App::action_keyboard`) are taken before this; what is left here
     // are the keys that mean something only inside a mode or a drag: Esc, Enter and C while drawing a line, the arrows.
     // While a session runs the action list's plain keys are off, and the session has the keys to itself.
-    let esc = ctx.input(|i| i.key_pressed(Key::Escape));
+    let esc = ctx.input(|i| i.key_pressed(Key::Escape)) && !crate::objlist::dragging(ctx);
     let keys = tools::keys(ctx);
     // a session (placing tabs, editing points) has the keys to itself: Esc goes one step back in it
     if let Some(s) = tools::session(app) {

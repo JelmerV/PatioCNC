@@ -526,7 +526,7 @@ fn inlays_need_one_placement() {
     let i1 = duplicate_instance(&mut d, i0, 40.0, 0.0).unwrap();
     let c = inlay_conflicts(&d);
     assert_eq!(c.len(), 1);
-    assert!(c[0].contains("'Star' (2 instances)"), "{c:?}");
+    assert!(c[0].contains("'Star', which is there 2 times"), "{c:?}");
     assert!(inlay_refused(&d, &Selection::from([s])).is_some());
     // a skipped instance is not cut, so one placement is left
     d.instances.iter_mut().find(|i| i.id == i1).unwrap().skip = true;
@@ -587,13 +587,23 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     );
     assert_eq!(
         feature_label(&d, &Selection::from([a])).as_deref(),
-        Some("Part feature · 2 instances")
+        Some("Shape in a group · 2 copies")
     );
     assert_eq!(
         feature_label(&d, &Selection::from([a, b])).as_deref(),
-        Some("2 part features · 2 instances")
+        Some("2 shapes in a group · 2 copies")
     );
     assert_eq!(feature_label(&d, &BTreeSet::from([first])), None);
+    // of a group that is there once, and of two groups
+    let mut two = d.clone();
+    let lone = two.loops.first().unwrap().id;
+    make_part(&mut two, &Selection::from([lone]), "Other").unwrap();
+    let label = |sel| feature_label(&two, &sel);
+    assert_eq!(label([lone].into()).as_deref(), Some("Shape in a group"));
+    assert_eq!(
+        label([a, lone].into()).as_deref(),
+        Some("2 shapes in 2 groups")
+    );
 
     // attaching and detaching a feature edits the Part, so every instance follows
     assert!(shapes::edit_operation_shapes(

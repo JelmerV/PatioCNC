@@ -22,7 +22,15 @@ fn no_two_actions_share_a_key() {
     // the steps are on Ctrl+1/2/3, Make Part on Ctrl+Shift+P
     assert_eq!(key_text(action(ActionId::StepDesign)), "Ctrl+1");
     assert_eq!(key_text(action(ActionId::StepExport)), "Ctrl+3");
-    assert_eq!(seen.get("Ctrl+Shift+P"), Some(&ActionId::MakePart));
+    for (key, id) in [
+        ("Ctrl+D", ActionId::Duplicate),
+        ("Ctrl+Shift+D", ActionId::DuplicateLinked),
+        ("Ctrl+G", ActionId::Group),
+        ("Ctrl+Shift+G", ActionId::Ungroup),
+        ("Ctrl+Shift+U", ActionId::Unlink),
+    ] {
+        assert_eq!(seen.get(key), Some(&id), "{key}");
+    }
 }
 
 #[test]

@@ -2204,6 +2204,12 @@ pub fn sidebar_collapsed(ctx: &egui::Context) -> Vec<String> {
     ctx.data(|d| d.get_temp(egui::Id::unique("sidebar_collapsed")))
         .unwrap_or_default()
 }
+/// Opens a section of the left panel that is folded.
+pub fn unfold_section(ctx: &egui::Context, key: &str) {
+    let mut folded = sidebar_collapsed(ctx);
+    folded.retain(|s| s != key);
+    set_sidebar_collapsed(ctx, folded);
+}
 pub fn sidebar_header(ui: &mut Ui, key: &str, title: &str) -> bool {
     let mut collapsed = sidebar_collapsed(ui.ctx());
     let mut open = !collapsed.iter().any(|s| s == key);

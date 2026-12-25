@@ -105,7 +105,11 @@ impl Feature {
 
     /// The outlines the feature has now, from the sources on the drawing of `d`.
     pub fn contours(&self, d: &ProjectData) -> Result<Vec<Path>, &'static str> {
-        self.contours_at(d, &Frame::Drawing)
+        let opened = d.opened.as_ref().map(|o| &o.at);
+        match (self, opened.filter(|i| i.mirror || i.rot_deg != 0.0)) {
+            (Self::Tile { .. }, Some(at)) => scope::in_opened(self, d, at),
+            _ => self.contours_at(d, &Frame::Drawing),
+        }
     }
 
     /// [`Feature::contours`] with where the drawing of `d` is placed: a plug on a blank of its own stays on that blank

@@ -1,11 +1,10 @@
-//! Imported drawings, placed text, backdrop pictures, and 3D model cards in the Design sidebar.
+//! The cards of the backdrop picture and the 3D model in the Design sidebar, and the buttons of a selected text.
 
 use crate::icons::{small_icon_button, small_toggle_button, Icon};
 use crate::widgets::Tip;
 use eframe::egui::{self, Ui};
 use patiocnc_core::commands::panel::Intent;
 use patiocnc_core::i18n::{tr, tr_f};
-use patiocnc_core::shapes;
 
 use super::long_name_r;
 use super::placement::placement_fields;
@@ -22,93 +21,33 @@ pub(super) enum GroupAct {
     EditRelief,
 }
 
-/// The imported files (drawings and the 3D model) with their position and size, and what can be done with them. What
-/// changes the project is asked for in `out`; `act` is what the app does itself (a dialog, a tool, a delete).
+/// Which card asked.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Card {
+    Backdrop,
+    Relief,
+}
+
+/// The backdrop picture and the 3D model with their position and size, and what can be done with them. What changes the project is
+/// asked for in `out`; `act` is what the app does itself (a dialog, a tool, a delete). An imported drawing and a text are in the object
+/// list.
 pub(super) fn imports_section(
     ui: &mut Ui,
     d: &patiocnc_core::model::ProjectData,
     edit_ver: u64,
     rebuilding: bool,
-    act: &mut Option<(Option<i64>, GroupAct)>,
+    act: &mut Option<(Card, GroupAct)>,
     out: &mut Vec<Intent>,
 ) {
-    // a drawing whose shapes are all gone is not listed; the step that removed the last one forgot it (`delete_changes`)
-    let used: std::collections::HashSet<i64> = d.loops.iter().filter_map(|l| l.grp).collect();
-    // a linked feature is not an import: it is changed through its sources and Edit Feature. Nor is a box: it is changed
-    // with Edit box, and sizing it as a drawing would take every plate out of it
-    let boxed = |g: &patiocnc_core::model::ShapeGroup| {
-        matches!(g.generated, Some(patiocnc_core::model::Generated::Box(_)))
-    };
-    let shown: Vec<_> = d
-        .groups
-        .iter()
-        .filter(|g| used.contains(&g.id) && g.linked.is_none() && !boxed(g))
-        .cloned()
-        .collect();
-    if shown.is_empty() && d.relief.is_none() && d.backdrop.is_none() {
+    if d.relief.is_none() && d.backdrop.is_none() {
         return;
     }
     ui.separator();
-    // a 3D model counts as imported (with only a model and no drawings, "all groups are text" would be true of nothing and say Text)
-    let has_text = shown.iter().any(|g| g.text.is_some());
-    let has_import =
-        d.relief.is_some() || d.backdrop.is_some() || shown.iter().any(|g| g.text.is_none());
-    if !crate::widgets::sidebar_header(
-        ui,
-        "imports",
-        match (has_text, has_import) {
-            (true, false) => tr("Text"),
-            (true, true) => tr("Imported and text"),
-            _ => tr("Imported"),
-        },
-    ) {
+    if !crate::widgets::sidebar_header(ui, "imports", tr("Imported")) {
         return;
     }
     let (sw, sh) = (d.stock.w, d.stock.h);
     let zero = d.stock.work_zero_xy();
-    for g in shown {
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.set_width(ui.available_width() - 4.0);
-            let mut lock_now = g.locked;
-            let mut fit = false;
-            ui.horizontal(|ui| {
-                long_name_r(ui, &g.name, if g.text.is_some() { 64.0 } else { 94.0 });
-                // from the right: delete, lock, then fit to stock (not for a text, whose size is in the inspector)
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if small_icon_button(ui, Icon::Trash, true, if g.text.is_some() { tr("Delete this text") } else { tr("Delete this drawing (all its shapes)") }).clicked() { *act = Some((Some(g.id), GroupAct::Delete)); }
-                    if small_toggle_button(ui, Icon::Lock, g.locked, if g.locked { tr("Unlock this drawing") } else { tr("Lock this drawing: it cannot be moved, resized, rotated or flipped by accident") }).clicked() { lock_now = !g.locked; }
-                    if g.text.is_none() && crate::icons::small_icon_button_why(ui, Icon::Fit, g.locked.then(|| tr("The drawing is locked: unlock it first")), tr("Fit to stock: scale it down to the stock if it is bigger, and centre it")).clicked() { fit = true; }
-                });
-            });
-            if lock_now != g.locked {
-                out.push(Intent::LockGroup(g.id, lock_now));
-            }
-            if g.text.is_some() {
-                // a placed text: its place and size are in the inspector, turning is the rotate handles; only what is not
-                // available elsewhere is here
-                if let Some(action)=text_actions(ui,lock_now) {*act=Some((Some(g.id),action));}
-                return;
-            }
-            let Some(b) = shapes::bbox_many(d.loops.iter().filter(|l| l.grp == Some(g.id))) else { return };
-            // Convert to Part: the drawing becomes a Part named after its file, with one instance where it is
-            ui.horizontal(|ui| {
-                ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
-                if ui.add_enabled(!lock_now, egui::Button::new(tr("Convert to Part"))).on_disabled_hover_text(tr("The drawing is locked: unlock it first"))
-                    .tip(tr("The drawing becomes a part: duplicate or mirror it, and every copy changes when the part is edited")).clicked() {
-                    out.push(Intent::GroupToPart(g.id));
-                }
-            });
-            if let Some(nb) = placement_fields(ui, egui::Id::unique(("grp", g.id)), b, zero, false, lock_now) {
-                out.push(Intent::FitGroup(g.id, b, [nb[0], nb[1], nb[0] + nb[2], nb[1] + nb[3]]));
-            }
-            if fit && !lock_now {
-                let (w, h) = (b[2] - b[0], b[3] - b[1]);
-                let k = (sw / w).min(sh / h).min(1.0);
-                let (nw, nh) = (w * k, h * k);
-                out.push(Intent::FitGroup(g.id, b, [(sw - nw) / 2.0, (sh - nh) / 2.0, (sw + nw) / 2.0, (sh + nh) / 2.0]));
-            }
-        });
-    }
     if let Some(mut bd) = d.backdrop.clone() {
         let bd = &mut bd;
         egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -118,10 +57,10 @@ pub(super) fn imports_section(
                 long_name_r(ui, &tr_f("Backdrop: {name}", &[("name", &bd.name)]), 164.0);
                 // from the right: remove, lock, show, set the scale, fit to stock
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if small_icon_button(ui, Icon::Trash, true, tr("Remove the backdrop")).clicked() { *act = Some((Some(-1), GroupAct::Delete)); }
+                    if small_icon_button(ui, Icon::Trash, true, tr("Remove the backdrop")).clicked() { *act = Some((Card::Backdrop, GroupAct::Delete)); }
                     if small_toggle_button(ui, Icon::Lock, bd.locked, if bd.locked { tr("Unlock the picture: then you can drag it to move it and its corners to resize it") } else { tr("Lock the picture so a drag does not move it") }).clicked() { bd.locked = !bd.locked; }
                     if small_toggle_button(ui, if bd.visible { Icon::Eye } else { Icon::EyeOff }, !bd.visible, if bd.visible { tr("Hide the picture without removing it") } else { tr("Show the picture") }).clicked() { bd.visible = !bd.visible; }
-                    if small_icon_button(ui, Icon::Measure, true, tr("Set the scale: click two points on the picture whose real distance you know, then type that distance")).clicked() { *act = Some((Some(-1), GroupAct::SetScale)); }
+                    if small_icon_button(ui, Icon::Measure, true, tr("Set the scale: click two points on the picture whose real distance you know, then type that distance")).clicked() { *act = Some((Card::Backdrop, GroupAct::SetScale)); }
                     if small_icon_button(ui, Icon::Fit, true, tr("Fit to stock: as large as fits, centred")).clicked() { fit = true; }
                 });
             });
@@ -161,7 +100,7 @@ pub(super) fn imports_section(
             ui.horizontal(|ui| {
                 long_name_r(ui, &if is_picture { tr_f("Picture: {name}", &[("name", &rel.name)]) } else { tr_f("3D model: {name}", &[("name", &rel.name)]) }, 64.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if small_icon_button(ui, Icon::Trash, true, if is_picture { tr("Remove the picture (its Photo V-carve operations stop working)") } else { tr("Remove the 3D model (its relief operations stop working)") }).clicked() { *act = Some((None, GroupAct::Delete)); }
+                    if small_icon_button(ui, Icon::Trash, true, if is_picture { tr("Remove the picture (its Photo V-carve operations stop working)") } else { tr("Remove the 3D model (its relief operations stop working)") }).clicked() { *act = Some((Card::Relief, GroupAct::Delete)); }
                     if small_icon_button(ui, Icon::Fit, true, tr("Fit to stock: as large as fits, centred")).clicked() { fit = true; }
                 });
             });
@@ -180,10 +119,10 @@ pub(super) fn imports_section(
                     crate::msg::line(ui, crate::app::Level::Warning, &format!("{} {}", tr("Out of date."), why));
                 }
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!rebuilding, egui::Button::new(tr("Edit…"))).on_disabled_hover_text(tr("The relief is being rebuilt")).tip(tr("Open the Relief from shapes window with the settings it was built with")).clicked() { *act = Some((None, GroupAct::EditRelief)); }
+                    if ui.add_enabled(!rebuilding, egui::Button::new(tr("Edit…"))).on_disabled_hover_text(tr("The relief is being rebuilt")).tip(tr("Open the Relief from shapes window with the settings it was built with")).clicked() { *act = Some((Card::Relief, GroupAct::EditRelief)); }
                     if stale.is_some() {
-                        if ui.add_enabled(!rebuilding, egui::Button::new(tr("Rebuild"))).on_disabled_hover_text(tr("The relief is being rebuilt")).tip(tr("Build the relief again from its shapes as they are now")).clicked() { *act = Some((None, GroupAct::RebuildRelief)); }
-                        if ui.add_enabled(!rebuilding, egui::Button::new(tr("Keep as is"))).on_disabled_hover_text(tr("The relief is being rebuilt")).tip(tr("Keep the relief as it was built: it counts as up to date with its shapes as they are now")).clicked() { *act = Some((None, GroupAct::KeepRelief)); }
+                        if ui.add_enabled(!rebuilding, egui::Button::new(tr("Rebuild"))).on_disabled_hover_text(tr("The relief is being rebuilt")).tip(tr("Build the relief again from its shapes as they are now")).clicked() { *act = Some((Card::Relief, GroupAct::RebuildRelief)); }
+                        if ui.add_enabled(!rebuilding, egui::Button::new(tr("Keep as is"))).on_disabled_hover_text(tr("The relief is being rebuilt")).tip(tr("Keep the relief as it was built: it counts as up to date with its shapes as they are now")).clicked() { *act = Some((Card::Relief, GroupAct::KeepRelief)); }
                     }
                 });
             }

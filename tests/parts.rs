@@ -411,7 +411,10 @@ fn an_inlay_on_a_one_instance_part_makes_its_plug_beside_it_and_on_a_piece() {
     )
     .is_some());
     let e = generate(&d, Units::Metric).unwrap_err();
-    assert!(e.contains("'Triangle' (2 instances)"), "{e}");
+    assert!(
+        e.contains("group 'Triangle', which is there 2 times"),
+        "{e}"
+    );
     assert!(patiocnc_core::pieces::generate_parts(&d, Units::Metric).is_err());
 }
 
@@ -430,17 +433,23 @@ fn steps_on_parts_are_named_and_deleting_instances_says_what_it_takes() {
     assert_eq!(changes::label(&d, &m), "Move Bracket #1");
     let mut b = d.clone();
     parts::break_into_shapes(&mut b, i);
-    assert_eq!(changes::label(&d, &b), "Break into shapes");
+    assert_eq!(changes::label(&d, &b), "Ungroup");
     let mut p = d.clone();
     p.parts[0].loops[1].pts.iter_mut().for_each(|v| *v += 1000);
-    assert_eq!(changes::label(&d, &p), "Edit part Bracket");
+    assert_eq!(changes::label(&d, &p), "Edit group Bracket");
     let ids: Vec<ObjectId> = d.instances.iter().map(|i| i.id).collect();
     let one = deps::instance_impact(&d, &patiocnc_core::selection::Selection::from([ids[0]]));
     assert_eq!(one.len(), 3, "each operation of the Part: {one:?}");
-    assert!(one[0].contains("loses 1 instance (2 remain)"), "{one:?}");
+    assert!(
+        one[0].text.contains("loses 1 group (2 remain)") && one[0].linked,
+        "{one:?}"
+    );
     let all = deps::instance_impact(&d, &ids.iter().copied().collect());
-    assert!(all[0].contains("loses the part Bracket"), "{all:?}");
-    // a fresh Make Part is named so
+    assert!(
+        all[0].text.contains("loses the group Bracket") && !all[0].linked,
+        "{all:?}"
+    );
+    // a group just made is named so
     let mut f = shapes::blank_project().data;
     f.loops
         .push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None));
@@ -448,7 +457,7 @@ fn steps_on_parts_are_named_and_deleting_instances_says_what_it_takes() {
     let g0 = f.clone();
     let sel = BTreeSet::from([f.loops[0].id]);
     parts::make_part(&mut f, &sel, "");
-    assert_eq!(changes::label(&g0, &f), "Make Part");
+    assert_eq!(changes::label(&g0, &f), "Group");
     let _ = (
         PartInstance::default(),
         TabPt {

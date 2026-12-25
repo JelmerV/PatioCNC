@@ -119,6 +119,7 @@ pub(crate) fn path(d: &ProjectData, scope: Scope) -> Result<Vec<ObjectId>, Repea
     if nesting::placed_counts(d, |_| true)
         .get(&scope.unwrap_or_default())
         .is_some_and(|&n| n > 1)
+        || scope.is_some_and(|part| nesting::elsewhere(d).contains(&part))
     {
         return Err(Repeated::Linked);
     }

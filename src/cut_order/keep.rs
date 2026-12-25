@@ -6,7 +6,7 @@
 //! rest of its copy: whoever may not change the order compares what is cut (`parts::same_cut`).
 use super::{slots, tidy, Order, Slot, COPIES};
 use crate::ids::ObjectId;
-use crate::model::{PartInstance, ProjectData};
+use crate::model::{LoopData, PartInstance, ProjectData};
 use crate::nesting::Defs;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -135,48 +135,303 @@ pub(crate) fn keep(before: &ProjectData, after: &mut ProjectData, was: &Was, fla
 /// in the order of the editor.
 type Near = (Rank, i8, usize);
 
-/// Gives the shapes of `after`, which is `before` with the definition `part` as the editor left it (`sub`), the cutting order they had.
-/// Each placement of the definition is cut in the order of the editor, in the places its shapes had. What is new in it follows the shape
-/// before it there.
+/// The instances a shape is placed through, innermost first.
+type Path = Vec<ObjectId>;
+
+/// The shapes of a drawing without its live-array copies, in cutting order, each with the instances it is placed through.
+fn sequence(d: &ProjectData) -> Vec<(ObjectId, Path)> {
+    let defs = Defs::new(d);
+    let order = Order::new(d, &defs, &d.cut_order);
+    let slots = slots(d, &defs);
+    (order.sorted(&slots).into_iter())
+        .map(|i| &slots[i])
+        .filter(|s| s.cell.is_none())
+        .map(|s| (s.shape, path(&order, s.place)))
+        .collect()
+}
+
+/// Whether the group editor's drawing `sub`, opened as `opened`, has groups and other shapes in them, or another order. Without groups
+/// that counts when the project has a key (`keyed`): it can name shapes that have other ids now, as those of a group made there and
+/// broken up again do.
+pub(crate) fn regrouped(opened: &ProjectData, sub: &ProjectData, keyed: bool) -> bool {
+    let grouped = !(opened.instances.is_empty() && sub.instances.is_empty());
+    (grouped || keyed) && sequence(opened) != sequence(sub)
+}
+
+/// Finds the shapes that got another id in the editor, as those of a group that was unlinked do: one of `now` in `sub` that has no
+/// place in `was` of `opened` yet gets that of the first shape left over there with the same outline on the stock.
+fn same_outlines(
+    opened: &ProjectData,
+    was: &[(ObjectId, Path)],
+    sub: &ProjectData,
+    now: &[(ObjectId, Path)],
+    from: &mut [Option<usize>],
+) {
+    let taken: HashSet<usize> = from.iter().flatten().copied().collect();
+    if taken.len() == was.len() || from.iter().all(Option::is_some) {
+        return;
+    }
+    let (old, new) = (outlines(opened), outlines(sub));
+    let mut left: HashMap<usize, Vec<usize>> = HashMap::new();
+    for k in (0..was.len()).filter(|k| !taken.contains(k)) {
+        if let Some((points, _)) = old.get(&was[k]) {
+            left.entry(*points).or_default().push(k);
+        }
+    }
+    // of shapes on top of each other the one with the same id
+    for by_id in [true, false] {
+        for (s, from) in now.iter().zip(from.iter_mut()) {
+            let (None, Some((points, b))) = (&from, new.get(s)) else {
+                continue;
+            };
+            let same = |k: &usize| {
+                let other = old.get(&was[*k]).map(|(_, o)| o);
+                (!by_id || was[*k].0 == s.0)
+                    && other.is_some_and(|o| o.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.002))
+            };
+            let Some(left) = left.get_mut(points) else {
+                continue;
+            };
+            *from = left.iter().position(same).map(|n| left.remove(n));
+        }
+    }
+}
+
+/// The shapes of `opened` and those of `sub` in cutting order, and for each of these its place among the first when it was there.
+#[allow(clippy::type_complexity)] // three lists that belong together
+fn matched(
+    opened: &ProjectData,
+    sub: &ProjectData,
+) -> (
+    Vec<(ObjectId, Path)>,
+    Vec<(ObjectId, Path)>,
+    Vec<Option<usize>>,
+) {
+    let (was, now) = (sequence(opened), sequence(sub));
+    // a shape that went into or out of a group in the editor is the one with its id, when there is no doubt
+    let once = |all: &[(ObjectId, Path)]| {
+        let mut n: HashMap<ObjectId, (usize, usize)> = HashMap::new();
+        for (k, (id, _)) in all.iter().enumerate() {
+            n.entry(*id).or_insert((0, k)).0 += 1;
+        }
+        n
+    };
+    let (was_once, now_once) = (once(&was), once(&now));
+    let at: HashMap<&(ObjectId, Path), usize> =
+        was.iter().enumerate().map(|(k, s)| (s, k)).collect();
+    // one that is where it was goes before one that has its id: a copy made there can be left with the ids, when the group it was made
+    // from is unlinked and gets others
+    let mut from: Vec<Option<usize>> = now.iter().map(|s| at.get(s).copied()).collect();
+    same_outlines(opened, &was, sub, &now, &mut from);
+    let mut taken: HashSet<usize> = from.iter().flatten().copied().collect();
+    for (s, from) in now.iter().zip(&mut from).filter(|(_, f)| f.is_none()) {
+        let one = |n: &HashMap<ObjectId, (usize, usize)>| {
+            n.get(&s.0).filter(|(n, _)| *n == 1).map(|(_, k)| *k)
+        };
+        let known = one(&now_once).and_then(|_| one(&was_once));
+        *from = known.filter(|k| taken.insert(*k));
+    }
+    (was, now, from)
+}
+
+/// How many points each shape of a drawing has and the box around it on the stock (mm), by the instances it is placed through.
+fn outlines(d: &ProjectData) -> HashMap<(ObjectId, Path), (usize, [f64; 4])> {
+    let defs = Defs::new(d);
+    let order = Order::new(d, &defs, &d.cut_order);
+    let outline = |l: &LoopData| Some((l.pts.len(), crate::shapes::bbox(l)?));
+    let mut out: HashMap<_, _> = (d.loops.iter())
+        .filter_map(|l| Some(((l.id, vec![]), outline(l)?)))
+        .collect();
+    let levels = d.instances.iter().flat_map(|i| defs.levels(i));
+    for (at, level) in levels.enumerate() {
+        let path = path(&order, Some(at));
+        for l in &level.part.loops {
+            let placed = crate::parts::shape_world(&level.place, l);
+            if let Some(o) = outline(&placed) {
+                out.insert((l.id, path.clone()), o);
+            }
+        }
+    }
+    out
+}
+
+/// Gives the shapes of `after`, which is `before` with the definition `part` as the editor left it (`sub`, opened as `opened`), the
+/// cutting order they had. Each placement of the definition is cut in the order of the editor, in the places its shapes had. What is
+/// new in it follows the shape before it there. A name in the key means the oldest place that has it, so a group that came out of a
+/// linked copy may have to be older than its twin in another one: the two change ids then. When both would need their own places in
+/// between, the new one becomes a group of its own, with new ids: nothing else can say the order. False when that does not help either:
+/// the person is told then ([`super::changed`]).
+#[must_use]
 pub(crate) fn keep_edited(
     before: &ProjectData,
     after: &mut ProjectData,
     part: ObjectId,
+    opened: &ProjectData,
     sub: &ProjectData,
-) {
-    let there = |i: &&PartInstance| i.part == part;
-    let nested = before.parts.iter().flat_map(|p| &p.children);
-    let opened: HashSet<ObjectId> = (before.instances.iter().chain(nested))
-        .filter(there)
-        .map(|i| i.id)
+) -> bool {
+    if keep_edited_as(before, after, part, opened, sub, &[]) {
+        return true;
+    }
+    let made = placements(opened);
+    let there = placements(after);
+    let new = placements(sub).into_iter().filter(|i| !made.contains(i));
+    let twins: Vec<(ObjectId, ObjectId)> = new
+        .filter_map(|(id, part)| {
+            let twin = |(i, p): &&(ObjectId, ObjectId)| *p == part && *i < id;
+            Some((id, there.iter().filter(twin).min()?.0))
+        })
         .collect();
-    let old: HashSet<ObjectId> = (before.parts.iter().filter(|p| p.id == part))
-        .flat_map(|p| p.loops.iter().map(|l| l.id))
-        .collect();
-    type Path = Vec<ObjectId>;
-    // in the editor: how many of the shapes that were there come first, whether it is one of them, and its place
-    let mut edited: HashMap<(ObjectId, Path), (usize, bool, usize)> = HashMap::new();
-    let mut stay: Vec<ObjectId> = vec![];
-    {
-        let defs = Defs::new(sub);
-        let order = Order::new(sub, &defs, &sub.cut_order);
-        let slots = slots(sub, &defs);
-        for (n, i) in order.sorted(&slots).into_iter().enumerate() {
-            let s = &slots[i];
-            let was = s.cell.is_none() && old.contains(&s.shape) && !stay.contains(&s.shape);
-            edited.insert((s.shape, path(&order, s.place)), (stay.len(), was, n));
-            if was {
-                stay.push(s.shape);
+    let one = twins.iter().map(std::slice::from_ref);
+    for swap in std::iter::once(&twins[..]).chain(one) {
+        let (mut other, mut sub) = (after.clone(), sub.clone());
+        for d in [&mut other, &mut sub] {
+            exchange(d, swap);
+        }
+        if keep_edited_as(before, &mut other, part, opened, &sub, swap) {
+            *after = other;
+            return true;
+        }
+    }
+    let (mut other, mut sub) = (after.clone(), sub.clone());
+    for (id, _) in twins {
+        unlink(&mut other, &mut sub, id);
+    }
+    let kept = keep_edited_as(before, &mut other, part, opened, &sub, &[]);
+    if kept {
+        *after = other;
+    }
+    kept
+}
+
+/// Whether the outlines that `before` and `after` both cut are cut in the same order. Shapes have other ids after some edits, but the
+/// ones that stay are where they were.
+pub(crate) fn same_order(before: &ProjectData, after: &ProjectData) -> bool {
+    let (a, b) = (
+        crate::expand::cutting(before),
+        crate::expand::cutting(after),
+    );
+    let count = |d: &ProjectData| {
+        let mut n: HashMap<Vec<i64>, usize> = HashMap::new();
+        for l in &d.loops {
+            *n.entry(l.pts.clone()).or_default() += 1;
+        }
+        n
+    };
+    let (was, now) = (count(&a), count(&b));
+    // of shapes on top of each other nobody can say which one went
+    let common = |d: &ProjectData| -> Vec<Vec<i64>> {
+        let all = d.loops.iter().map(|l| &l.pts);
+        all.filter(|p| was.get(*p) == now.get(*p))
+            .cloned()
+            .collect()
+    };
+    common(&a) == common(&b)
+}
+
+/// Gives the placed group `id` of the project `d`, which is in the editor's drawing `sub` too, a definition of its own in both.
+fn unlink(d: &mut ProjectData, sub: &mut ProjectData, id: ObjectId) {
+    let Some(&(_, part)) = placements(d).iter().find(|(i, _)| *i == id) else {
+        return;
+    };
+    let held = crate::nesting::reachable_from(d, [part]);
+    let opened = sub.clone();
+    let (of, was) = crate::parts::regroup::copy_definitions(d, &held);
+    let made = d.parts.iter().filter(|p| of.values().any(|c| *c == p.id));
+    sub.parts.extend(made.cloned());
+    for d in [d, &mut *sub] {
+        let nested = d.parts.iter_mut().flat_map(|p| &mut p.children);
+        for i in d.instances.iter_mut().chain(nested).filter(|i| i.id == id) {
+            i.part = of.get(&part).copied().unwrap_or(part);
+        }
+    }
+    let was = was.into_iter().map(|(id, of)| (id, Origin::of(of)));
+    keep(&opened, sub, &was.collect(), None);
+}
+
+/// Every placed group with its definition, those in groups too.
+fn placements(d: &ProjectData) -> Vec<(ObjectId, ObjectId)> {
+    let nested = d.parts.iter().flat_map(|p| &p.children);
+    (d.instances.iter().chain(nested))
+        .map(|i| (i.id, i.part))
+        .collect()
+}
+
+/// Gives the two placed groups of each pair the id of the other.
+fn exchange(d: &mut ProjectData, pairs: &[(ObjectId, ObjectId)]) {
+    let nested = d.parts.iter_mut().flat_map(|p| &mut p.children);
+    for i in d.instances.iter_mut().chain(nested) {
+        for &(a, b) in pairs {
+            if i.id == a {
+                i.id = b;
+            } else if i.id == b {
+                i.id = a;
             }
         }
     }
+}
+
+/// [`keep_edited`] with the ids as they are, those of `swapped` exchanged. False when the key cannot say the order.
+fn keep_edited_as(
+    before: &ProjectData,
+    after: &mut ProjectData,
+    part: ObjectId,
+    opened: &ProjectData,
+    sub: &ProjectData,
+    swapped: &[(ObjectId, ObjectId)],
+) -> bool {
+    let nested = before.parts.iter().flat_map(|p| &p.children);
+    let placing: HashSet<ObjectId> = (before.instances.iter().chain(nested))
+        .filter(|i| i.part == part)
+        .map(|i| i.id)
+        .collect();
+    let (was, now, from) = matched(opened, sub);
+    // what each shape was called before, also for the copies outside the opened group of a definition that the editor changed
+    let mut named: HashMap<ObjectId, ObjectId> = HashMap::new();
+    let mut name = |was: &[(ObjectId, Path)], now: &[(ObjectId, Path)], from: &[Option<usize>]| {
+        let known = |(s, from): (&(ObjectId, Path), &Option<usize>)| Some((s.0, was[(*from)?].0));
+        for (now, was) in now.iter().zip(from).filter_map(known) {
+            named.entry(now).or_insert(was);
+        }
+    };
+    name(&was, &now, &from);
+    for part in crate::nesting::outside(sub) {
+        let of = |d: &ProjectData| ProjectData {
+            loops: vec![],
+            instances: vec![PartInstance {
+                part,
+                ..PartInstance::default()
+            }],
+            cut_order: vec![],
+            ..d.clone()
+        };
+        let (opened, sub) = (of(opened), of(sub));
+        if opened.parts != sub.parts {
+            let (was, now, from) = matched(&opened, &sub);
+            name(&was, &now, &from);
+        }
+    }
+    // in the editor: how many of the shapes that were there come first, whether it is one of them, and its place
+    let mut edited: HashMap<&(ObjectId, Path), (usize, bool, usize)> = HashMap::new();
+    let mut stay: Vec<usize> = vec![];
+    for ((n, s), from) in now.iter().enumerate().zip(from) {
+        edited.insert(s, (stay.len(), from.is_some(), n));
+        stay.extend(from);
+    }
+    // the places are those of the shapes that stay, in the order the editor opened them
+    stay.sort_unstable();
     // before: where each shape was, and for each placement of the definition where those that stay were
     let mut ranks: HashMap<(ObjectId, Path), Rank> = HashMap::new();
-    let mut places: HashMap<Path, Vec<Rank>> = HashMap::new();
+    // outside the definition a shape is told by the instances around it that are there before and after: one in a linked copy of a
+    // group that was regrouped in the editor is regrouped too
+    let (then, there) = (crate::ids::all_ids(before), crate::ids::all_ids(after));
+    let both = |mut path: Path| {
+        path.retain(|id| then.contains(id) && there.contains(id));
+        path
+    };
+    let mut inner: HashMap<Path, HashMap<(ObjectId, Path), Rank>> = HashMap::new();
     let mut first: HashMap<Path, Rank> = HashMap::new();
-    let split = |path: &[ObjectId]| path.iter().position(|id| opened.contains(id));
+    let split = |path: &[ObjectId]| path.iter().position(|id| placing.contains(id));
     {
-        let staying: HashSet<ObjectId> = stay.iter().copied().collect();
         let defs = Defs::new(before);
         let order = Order::new(before, &defs, &before.cut_order);
         let slots = slots(before, &defs);
@@ -187,30 +442,39 @@ pub(crate) fn keep_edited(
             }
             let rank = (order.rank(s).0 == 2 && !before.arrays.is_empty(), n);
             let path = path(&order, s.place);
-            if let Some(at) = split(&path) {
-                first.entry(path[at..].to_vec()).or_insert(rank);
-                if at == 0 && staying.contains(&s.shape) {
-                    places.entry(path.clone()).or_default().push(rank);
+            match split(&path) {
+                Some(at) => {
+                    let around = path[at..].to_vec();
+                    first.entry(around.clone()).or_insert(rank);
+                    let own = inner.entry(around).or_default();
+                    own.entry((s.shape, path[..at].to_vec())).or_insert(rank);
                 }
+                None => drop(ranks.entry((s.shape, both(path))).or_insert(rank)),
             }
-            ranks.entry((s.shape, path)).or_insert(rank);
         }
     }
     let last = (!before.arrays.is_empty(), usize::MAX);
+    let places: HashMap<Path, Vec<Rank>> = (inner.into_iter())
+        .map(|(around, own)| {
+            let rank = |k: &usize| own.get(&was[*k]).copied().unwrap_or(last);
+            (around, stay.iter().map(rank).collect())
+        })
+        .collect();
     let near = |shape: ObjectId, path: Path| -> Near {
-        if let Some(&rank) = ranks.get(&(shape, path.clone())) {
-            let own = split(&path) == Some(0);
-            if !own {
-                return (rank, 0, 0);
-            }
-        }
         let Some(at) = split(&path) else {
-            return (last, 0, 0);
+            let shape = named.get(&shape).copied().unwrap_or(shape);
+            let was = |id| {
+                let pair = swapped.iter().find(|(a, b)| id == *a || id == *b);
+                pair.map_or(id, |&(a, b)| if id == a { b } else { a })
+            };
+            let path = both(path.into_iter().map(was).collect());
+            let rank = ranks.get(&(shape, path)).copied();
+            return (rank.unwrap_or(last), 0, 0);
         };
+        let around = &path[at..];
         let Some(&(nth, was, n)) = edited.get(&(shape, path[..at].to_vec())) else {
             return (last, 0, 0);
         };
-        let around = &path[at..];
         let there = places.get(around).map_or(&[][..], Vec::as_slice);
         match (was, nth.checked_sub(1)) {
             (true, _) => (there.get(nth).copied().unwrap_or(last), 0, 0),
@@ -222,7 +486,7 @@ pub(crate) fn keep_edited(
         }
     };
     let none = [];
-    let key = {
+    let (key, kept) = {
         let defs = Defs::new(after);
         let order = Order::new(after, &defs, &none);
         let mut now: Vec<(Near, Slot)> = (slots(after, &defs).into_iter())
@@ -231,10 +495,11 @@ pub(crate) fn keep_edited(
             .collect();
         now.sort_by_key(|(near, _)| *near);
         let now: Vec<(Rank, Slot)> = now.into_iter().map(|(n, s)| (n.0, s)).collect();
-        written(after, &order, &now).0
+        written(after, &order, &now)
     };
     after.cut_order = key;
     tidy(after);
+    kept
 }
 
 /// A shape in the cutting order: its id and the instances it is placed through (none for a loose one), and whether it is cut after the

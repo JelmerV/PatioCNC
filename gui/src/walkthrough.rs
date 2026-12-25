@@ -377,22 +377,22 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     frames(&mut a, &ctx, 2);
     let shapes = a.doc.data().loops.len();
 
-    // 1. select everything and Make part (Ctrl+Shift+P): one instance, selected, where the shapes were
+    // 1. select everything and Group (Ctrl+G): one group, selected, where the shapes were
     let all: Selection = a.doc.data().loops.iter().map(|l| l.id).collect();
     a.doc.set_selection(all);
-    a.make_part_from_selection();
-    let first = a.selected_instance().expect("the new instance is selected");
+    a.group_selection();
+    let first = a.selected_instance().expect("the new group is selected");
     assert!(a.doc.data().loops.is_empty() && a.doc.data().parts.len() == 1);
     frames(&mut a, &ctx, 2);
 
-    // 2. Duplicate: a second instance, which the object list shows under the Part
-    a.duplicate_selection();
+    // 2. Duplicate as linked copy (Ctrl+Shift+D): a second one
+    a.duplicate_linked();
     let second = a.selected_instance().expect("the copy is selected");
     assert_ne!(first, second);
     assert_eq!(a.doc.data().instances.len(), 2);
     frames(&mut a, &ctx, 2);
 
-    // 3. double-click the first: the Part opens in place; nudge a shape 1 mm; Done
+    // 3. double-click the first: the group opens in place; nudge a shape 1 mm; Done
     a.enter_part_edit(first);
     assert!(a.part_editing());
     frames(&mut a, &ctx, 3);
@@ -407,7 +407,7 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
             .history()
             .undo_step(a.doc.history().undo_len().wrapping_sub(1))
             .map(|s| s.0.to_string()),
-        Some(format!("Edit part {}", a.doc.data().parts[0].name))
+        Some(format!("Edit group {}", a.doc.data().parts[0].name))
     );
     frames(&mut a, &ctx, 2);
 
@@ -432,14 +432,14 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     );
     assert_eq!(b.doc.data().parts, a.doc.data().parts);
 
-    // 6. the exported G-code is, byte for byte, the G-code of the same instances broken into plain shapes
+    // 6. the exported G-code is, byte for byte, the G-code of the same instances ungrouped into plain shapes
     a.ui.step = Step::Export;
     frames(&mut a, &ctx, 2);
     let with_parts = export_bytes(&mut a, &tmp.join("parts.nc"));
     a.ui.step = Step::Design;
     for i in [first, second] {
         a.doc.set_selection(Selection::from([i]));
-        a.break_selection();
+        a.ungroup_selection();
     }
     assert!(a.doc.data().parts.is_empty() && a.doc.data().loops.len() == 2 * shapes);
     a.ui.step = Step::Export;
@@ -504,7 +504,7 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     a.canvas.feature_inst = Some(turned);
     assert_eq!(
         parts::feature_label(a.doc.data(), a.doc.selection()).as_deref(),
-        Some("Part feature · 3 instances")
+        Some("Shape in a group · 3 copies")
     );
     frames(&mut a, &ctx, 2);
     // with Arrange on, the same click picks the whole instance

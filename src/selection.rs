@@ -2,7 +2,7 @@
 //! and copied as one unit (a group is one placed instance, `crate::nesting`). Pure functions of the project, so the rules are tested here and the
 //! window only calls them. Selections are sets of shape ids (`LoopData::id`), not list positions.
 use crate::ids::ObjectId;
-use crate::model::ProjectData;
+use crate::model::{LoopData, ProjectData, ShapeGroup};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// The selected objects: shapes, Part shapes and Part instances, by id (`ids::all_ids`). Never an expanded (synthetic) id.
@@ -65,8 +65,12 @@ pub(crate) struct Units {
 
 impl Units {
     pub(crate) fn new(d: &ProjectData) -> Self {
-        let texts: HashSet<_> = d
-            .groups
+        Self::of(&d.loops, &d.groups)
+    }
+
+    /// The units among `loops`, whose texts and linked features are in `groups`: those of the drawing, or of one group.
+    pub(crate) fn of(loops: &[LoopData], groups: &[ShapeGroup]) -> Self {
+        let texts: HashSet<_> = groups
             .iter()
             .filter(|g| g.text.is_some() || g.linked.is_some())
             .map(|g| g.id)
@@ -75,7 +79,7 @@ impl Units {
             memberships: HashMap::new(),
             members: HashMap::new(),
         };
-        for l in &d.loops {
+        for l in loops {
             let text = l.grp.filter(|g| texts.contains(g)).map(Membership::Text);
             if let Some(membership) = text {
                 units.memberships.entry(l.id).or_default().push(membership);

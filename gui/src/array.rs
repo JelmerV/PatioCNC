@@ -189,7 +189,7 @@ impl App {
         };
         // placed Parts are copied as placements of their Part, in a grid; a circle or a path needs shapes
         if !insts.is_empty() && (a.along || a.circular) {
-            return Some(tr("Placed parts are copied in a grid: break them into shapes to copy them round a circle or along a path.").into());
+            return Some(tr("Groups are copied in a grid: ungroup them to copy the shapes round a circle or along a path.").into());
         }
         if !insts.is_empty() && !a.along && !a.circular {
             let g = a.grid();

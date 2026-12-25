@@ -344,6 +344,7 @@ pub fn blank_project() -> ProjectFile {
             instances: vec![],
             cut_order: vec![],
             sid: 0,
+            opened: None,
         },
     }
 }

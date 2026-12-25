@@ -1,6 +1,6 @@
 //! The kept triangles are what would be made now, whatever changed since, and are made once for all the frames in which nothing did.
 use super::*;
-use patiocnc_core::ids::{LayerId, ObjectId};
+use patiocnc_core::ids::LayerId;
 use patiocnc_core::model::{GridArray, Layer};
 use patiocnc_core::selection::Selection;
 
@@ -10,7 +10,7 @@ struct Rig {
     app: App,
     ctx: egui::Context,
     view: View,
-    features: bool,
+    listed: Vec<ObjectId>,
     hover_op: Option<OperationId>,
     hover_ops: Vec<OperationId>,
     /// The operations that cut the group's outline and its hole.
@@ -69,7 +69,7 @@ impl Rig {
                 offset: Vec2::new(10.0, 500.0),
                 origin: Pos2::ZERO,
             },
-            features: false,
+            listed: vec![],
             hover_op: None,
             hover_ops: vec![],
             ops,
@@ -87,10 +87,11 @@ impl Rig {
             let hover = Hover {
                 op: self.hover_op,
                 ops: &self.hover_ops,
+                listed: &self.listed,
             };
             let painter = ui.ctx().layer_painter(egui::LayerId::background());
             let (view, app) = (&self.view, &self.app);
-            paint(&painter, view, app, &shown, self.features, hover);
+            paint(&painter, view, app, &shown, hover);
         });
         out.shapes
     }
@@ -172,7 +173,9 @@ fn the_triangles_are_kept_until_something_they_are_made_from_changes() {
         ("a shape under the pointer", |r| {
             r.hover_ops = vec![r.ops[1]]
         }),
-        ("Operations", |r| r.features = true),
+        ("a group under the pointer in the list", |r| {
+            r.listed = vec![r.app.doc.data().instances[1].id]
+        }),
         ("replaced in a tool's preview", |r| {
             let l = r.app.doc.data().parts[0].loops[0].id;
             r.app.canvas.ghost.hide_placed.insert(l);
@@ -214,9 +217,11 @@ fn a_shape_of_two_operations_has_the_colour_of_the_active_one() {
 /// While something changes in every frame, as in a zoom or a drag, nothing is made to keep; what is seen is the same.
 #[test]
 fn what_changes_in_every_frame_is_drawn_directly_and_looks_the_same() {
-    for features in [false, true] {
+    for listed in [false, true] {
         let mut r = Rig::new();
-        r.features = features;
+        if listed {
+            r.listed = vec![r.app.doc.data().instances[0].id];
+        }
         for _ in 0..5 {
             r.view.scale *= 1.01;
             r.frame();

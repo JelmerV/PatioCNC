@@ -136,6 +136,19 @@ fn scan(dir: &Path) -> Vec<Candidate> {
     entries.sort_by_key(|a| std::cmp::Reverse(a.saved));
     entries
 }
+#[cfg(test)]
+impl State {
+    /// Has a copy due now.
+    pub(crate) fn due(&mut self) {
+        self.next = Instant::now();
+    }
+    /// Whether the last tick wrote one. No worker uses the folder after this.
+    pub(crate) fn writes(&mut self) -> bool {
+        drop(self.scan.take().map(Job::wait));
+        let written = self.job.take().and_then(Job::wait);
+        written.is_some_and(|w| w.is_ok()) && self.own.exists()
+    }
+}
 impl State {
     pub fn start(dir: Option<PathBuf>, ctx: &egui::Context) -> Self {
         let mut s = Self::default();

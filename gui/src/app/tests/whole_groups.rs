@@ -126,11 +126,18 @@ fn a_group_locked_by_its_row_does_not_open() {
     let (mut a, _, inst) = app();
     lock(&mut a, false);
     a.doc.set_selection(Selection::from([inst]));
-    let why_not = (action(ActionId::EditPart).why)(&a);
-    assert_eq!(why_not.as_deref(), Some(tr(why::LOCKED)));
+    let why_not = (action(ActionId::EditGroup).why)(&a);
+    assert_eq!(
+        why_not.as_deref(),
+        why::groups::open(a.doc.data(), inst).map(tr)
+    );
+    assert!(why_not.is_some());
     a.enter_part_edit(inst);
     assert!(!a.part_editing());
-    assert_eq!(a.ui.error.as_deref(), Some(tr(why::LOCKED)));
+    assert_eq!(
+        a.ui.error.as_deref(),
+        why::groups::open(a.doc.data(), inst).map(tr)
+    );
 }
 
 /// In Operations a box takes the shapes of a group, not the group: moving the rest without them would pull the drawing apart.
@@ -236,7 +243,6 @@ fn copies_exports_and_deletes_of_a_shape_of_a_group_say_why_not() {
     let before = a.doc.data().clone();
     a.doc.set_selection(Selection::from([lone, inner]));
     for id in [
-        ActionId::Duplicate,
         ActionId::Array,
         ActionId::ExportSelectionSvg,
         ActionId::ExportSelectionDxf,
@@ -247,11 +253,15 @@ fn copies_exports_and_deletes_of_a_shape_of_a_group_say_why_not() {
             "{id:?}"
         );
     }
+    assert_eq!(
+        (action(ActionId::Duplicate).why)(&a).as_deref(),
+        why::groups::duplicate_independent(&before, a.doc.selection()),
+    );
     for delete in [App::request_delete, App::delete_selection] {
         a.ui.error = None;
         delete(&mut a);
         let note = a.ui.error.clone().expect("a note");
-        assert!(note.contains("deleted in the part editor"), "{note}");
+        assert!(note.contains("deleted in the group itself"), "{note}");
         assert_eq!(a.doc.data(), &before);
     }
     // with the group itself selected the shape goes with it

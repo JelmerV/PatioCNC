@@ -82,7 +82,11 @@ impl App {
     pub fn request(&mut self, a: Action) {
         // opening, starting anew or quitting closes the Part editor first, keeping its changes
         // edits the project refuses stay open: only the answer Discard gives them up
-        let closed = self.finish_part_edit();
+        let closed = self.close_part_editor();
+        if !closed && self.tabs_awaited() {
+            self.leave_when_closed(Box::new(move |x| x.request(a)));
+            return;
+        }
         if !closed || self.doc.dirty() {
             self.ui.pending = Some(a);
         } else {
@@ -145,8 +149,22 @@ impl App {
         f: impl FnOnce() -> Result<Option<std::path::PathBuf>, String> + Send + 'static,
     ) {
         if self.ui.dlg.is_some() {
+            if kind == DlgKind::SaveAs {
+                let asks = self.ui.dlg.as_ref().is_some_and(|d| d.kind == kind);
+                self.say(Level::Warning, if asks {
+                    tr("The project is not saved yet: the dialog that asks for its file name is open already. Answer that one.")
+                } else {
+                    tr("The project was not saved: another file dialog is open. Close that one and save again.")
+                }.into());
+            }
             return;
         }
+        // a test gets no window of the desktop
+        #[cfg(test)]
+        let f = move || {
+            drop(f);
+            Ok(None)
+        };
         let job = crate::jobs::Job::spawn(&self.ctx, "file-dialog", f);
         self.ui.dlg = Some(Dlg { kind, job });
     }
@@ -218,6 +236,11 @@ impl App {
             DlgKind::DirProject | DlgKind::DirImport | DlgKind::DirGcode => {}
             DlgKind::Open => self.request(Action::Open(p.display().to_string())),
             DlgKind::SaveAs => {
+                // answered with a group opened since: what comes after the save waits with it
+                if !self.close_part_editor() {
+                    self.when_closed(Box::new(move |x| x.finish_dialog(kind, p)));
+                    return;
+                }
                 let path = project_save_path(p).display().to_string();
                 let saved = self.write_project(&path);
                 if let Some(action) = self.ui.after_save.take().filter(|_| saved) {
@@ -287,7 +310,8 @@ impl App {
     }
 
     pub fn save_as_dialog(&mut self) {
-        if !self.finish_part_edit() {
+        if !self.close_part_editor() {
+            self.when_closed(Box::new(App::save_as_dialog));
             return;
         }
         let name = self.file_stem("project");
@@ -312,7 +336,8 @@ impl App {
     /// Save to the current path, asking for one if the project has none yet.
     pub fn save(&mut self) {
         // the file holds the whole project: an open Part editor is closed (and its changes kept) first
-        if !self.finish_part_edit() {
+        if !self.close_part_editor() {
+            self.when_closed(Box::new(App::save));
             return;
         }
         if !save_in_place(self.doc.path()) {
@@ -320,6 +345,30 @@ impl App {
         } else {
             let path = self.doc.path().to_owned();
             self.write_project(&path);
+        }
+    }
+
+    /// Saves and then goes on with `action`, also when the save waits for the tabs outside an open group. When no save begins (another
+    /// file dialog is open, a group stays open) or it fails, a later one does not go on with it.
+    pub(crate) fn save_then(&mut self, action: Action) {
+        self.ui.after_save = Some(action);
+        self.save();
+        let next = |x: &mut App| {
+            // the answer to the question for a file name goes on with it
+            let asked = (x.ui.dlg.as_ref()).is_some_and(|d| d.kind == DlgKind::SaveAs);
+            if asked && !save_in_place(x.doc.path()) {
+                return;
+            }
+            // a group that stayed open holds edits that are in no file
+            let action = x.ui.after_save.take();
+            if let Some(action) = action.filter(|_| !x.part_editing() && !x.doc.dirty()) {
+                x.perform(action);
+            }
+        };
+        if self.tabs_awaited() {
+            self.when_closed(Box::new(next));
+        } else {
+            next(self);
         }
     }
 
@@ -333,7 +382,7 @@ impl App {
         std::sync::Arc<ProjectData>,
         Option<patiocnc_core::selection::Selection>,
     )> {
-        if !selection_only && !self.finish_part_edit() {
+        if !selection_only && !self.close_part_editor() {
             return None;
         }
         let selection = selection_only.then(|| self.doc.selection().clone());
@@ -345,6 +394,9 @@ impl App {
             return;
         }
         let Some((project, selection)) = self.drawing_to_export(selection_only) else {
+            self.when_closed(Box::new(move |x| {
+                x.export_drawing_dialog(format, selection_only)
+            }));
             return;
         };
         let ext = format.extension();
@@ -679,7 +731,8 @@ impl App {
 
     pub fn export_gcode_dialog(&mut self) {
         // the program is the whole project's: an open Part editor is closed (and its changes kept) first, as Save does
-        if !self.finish_part_edit() {
+        if !self.close_part_editor() {
+            self.when_closed(Box::new(App::export_gcode_dialog));
             return;
         }
         if let Some(why) = patiocnc_core::why::relief_out_of_date(self.doc.data()) {
@@ -714,7 +767,8 @@ impl App {
             return;
         }
         // the sheet is of the whole project: an open Part editor is closed (and its changes kept) first
-        if !self.finish_part_edit() {
+        if !self.close_part_editor() {
+            self.when_closed(Box::new(App::setup_sheet_dialog));
             return;
         }
         // If Design is waiting for idle time, start the toolpath now.
@@ -826,7 +880,11 @@ impl App {
 
     pub(crate) fn write_project(&mut self, path: &str) -> bool {
         // the file dialog can be answered with a Part opened since
-        if !self.finish_part_edit() {
+        if !self.close_part_editor() {
+            let path = path.to_owned();
+            self.when_closed(Box::new(move |x| {
+                let _ = x.write_project(&path);
+            }));
             return false;
         }
         // a value still being typed or dragged is written too: it becomes its undo step first

@@ -6,13 +6,13 @@ use patiocnc_core::generators::SetScope;
 use patiocnc_core::shapes::point_in_loop;
 use patiocnc_core::tools::{fingers, fit_joints as fj};
 
-fn line(a: [f64; 2], b: [f64; 2], id: u64) -> LoopData {
+pub(super) fn line(a: [f64; 2], b: [f64; 2], id: u64) -> LoopData {
     let mut l = shapes::new_poly(&[a, b], false, None).unwrap();
     l.id = n(id);
     l
 }
 
-fn drawing(loops: Vec<LoopData>) -> ProjectData {
+pub(super) fn drawing(loops: Vec<LoopData>) -> ProjectData {
     let mut d = grid(OpKind::Online);
     let op = d.ops[0].id;
     d.loops = loops;
@@ -22,20 +22,23 @@ fn drawing(loops: Vec<LoopData>) -> ProjectData {
 }
 
 /// The first shape that is another one, if any.
-fn differs(a: &[LoopData], b: &[LoopData]) -> Option<(Option<LoopData>, Option<LoopData>)> {
+pub(super) fn differs(
+    a: &[LoopData],
+    b: &[LoopData],
+) -> Option<(Option<LoopData>, Option<LoopData>)> {
     let k = (0..a.len().max(b.len())).find(|&k| a.get(k) != b.get(k))?;
     Some((a.get(k).cloned(), b.get(k).cloned()))
 }
 
 /// Every shape with its place, whatever group it is in.
-fn all(d: &ProjectData) -> Vec<LoopData> {
+pub(super) fn all(d: &ProjectData) -> Vec<LoopData> {
     let mut v = sequence(d);
     v.sort_by(|a, b| a.pts.cmp(&b.pts));
     v
 }
 
 /// Puts a linked copy of group `id` beside it.
-fn link(doc: &mut Document, id: ObjectId) -> ObjectId {
+pub(super) fn link(doc: &mut Document, id: ObjectId) -> ObjectId {
     one(&done(groups::duplicate_linked(
         doc,
         &[id].into(),
@@ -728,4 +731,64 @@ fn a_tool_on_one_group_leaves_the_order_of_what_is_not_selected() {
     trim::trim(&mut doc, n(3), vec![]).unwrap();
     assert_eq!(cut(loose.data()), [1, 2, 4, 5, 6]);
     same_order(&mut loose, &mut doc, "trim");
+}
+
+/// A live array of a loose shape is cut before two groups that came after it, and no order is stored. The shapes of a group are cut
+/// before the array while they are loose for a tool: what the tool leaves is cut where it was after it, and no note says otherwise.
+#[test]
+fn a_tool_on_groups_that_are_cut_after_a_live_array_leaves_them_there() {
+    let tools = [
+        ("offset", grow(1.0, true, true)),
+        ("fillet", fillet(2.0)),
+        ("clean up", cleaned(true)),
+    ];
+    for (name, t) in &tools {
+        for pick in 0..4 {
+            let mut d = squares();
+            (d.stock.w, d.stock.h) = (1500.0, 1500.0);
+            d.loops.truncate(3);
+            let op = d.ops[0].id;
+            let mut doc = document(d);
+            let row = GridArray {
+                cols: 3,
+                rows: 1,
+                sx: 250.0,
+                sy: 0.0,
+                ..GridArray::default()
+            };
+            done(groups::array(&mut doc, &[n(1)].into(), row));
+            let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60"><path fill="none" stroke="black" d="M10 10 L 90 10 L 90 50 L 10 50 Z"/><path fill="none" stroke="black" d="M20 20 L 40 20 L 40 40 L 20 40 Z"/></svg>"#;
+            let made = [300.0, 400.0].map(|y| {
+                let drawing = patiocnc_core::svg::import(svg).unwrap();
+                one(&done(groups::import(&mut doc, drawing, "i", [100.0, y])))
+            });
+            scripted::run(&mut doc, None, |d| {
+                let all = d.parts.iter_mut().flat_map(|p| &mut p.loops);
+                all.for_each(|l| l.ops = vec![op]);
+                d.cut_order.clear();
+            })
+            .unwrap();
+            doc.take_follow_note();
+            let sel = match pick {
+                0 => vec![made[0]],
+                1 => vec![made[1]],
+                2 => made.to_vec(),
+                _ => vec![n(2), made[1]],
+            };
+            select(&mut doc, &sel);
+            let order = |d: &ProjectData| -> Vec<(ObjectId, String)> {
+                let cut = expand::for_cutting(d).provenance;
+                let of = |r: &expand::ShapeRef| (r.shape, format!("{:?}", r.cell));
+                cut.iter().map(of).collect()
+            };
+            let before = order(doc.data());
+            let shapes: Vec<u64> = before.iter().map(|k| k.0.get()).collect();
+            assert_eq!(shapes[..5], [1, 2, 3, 1, 1], "the array comes first");
+            apply(&mut doc, t);
+            let mut after = order(doc.data());
+            after.retain(|k| before.contains(k));
+            assert_eq!(after, before, "{name} {pick}");
+            assert_eq!(doc.take_follow_note(), None, "{name} {pick}");
+        }
+    }
 }

@@ -746,7 +746,7 @@ fn hiding_the_layer_picker_owner_releases_escape_and_tab() {
     let first = rig.app.doc.data().loops[0].id;
     rig.app.doc.set_selection([first].into_iter().collect());
     rig.settle();
-    let swatch = egui::pos2(40., rig.label("Layer 1").unwrap().y);
+    let swatch = egui::pos2(24., rig.label("Layer 1").unwrap().y);
     rig.click(swatch);
     assert!(crate::widgets::any_popup_open(&rig.ctx));
     rig.escape();

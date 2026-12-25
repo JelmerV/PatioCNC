@@ -1,32 +1,40 @@
-//! Linked Parts in the Design step: Make Part, Make unique, Break into shapes, Skip cutting, and the in-place Part editor.
+//! The group editor of the Design step, and Skip cutting.
 //!
-//! The editor works on a document of its own: `parts::edit_session` gives the opened instance's Part as a drawing (its shapes placed
-//! where the instance puts them), and that document takes the place of the project while the editor is open, so every drawing,
-//! selection, node, offset, combine and delete tool works on the Part unchanged. The project waits in [`PartEditCtx`] and the rest
-//! of the drawing, the other instances of the Part included, is drawn dimmed around it from `parts::session_ghosts`, so the siblings
-//! follow every change. *Done* (or Esc, or leaving Design, saving, exporting, opening) writes the Part back as one undo step,
-//! "Edit part <name>".
+//! The editor works on a document of its own: `parts::edit_session` gives the opened group as a drawing (its shapes and the groups
+//! in it, placed where they are on the stock), and that document takes the place of the project while the editor is open, so every
+//! drawing, selection, node, offset, combine and delete tool works on the group unchanged. The project waits in [`PartEditCtx`] and
+//! the rest of the drawing, the other copies of the group included, is drawn dimmed around it from `parts::session_ghosts`, so
+//! linked copies follow every change. A group in the opened one is opened the same way from there: each level waits in the one
+//! opened from it. *Done* (or Esc) closes one level and writes it back as one undo step, "Edit group <name>"; leaving Design,
+//! saving, exporting and opening close them all.
 //!
 //! The toolpath is always the whole job's: while the editor is open it is made from [`App::whole_job`], the project as Done would
-//! leave it, never from the editor's own document, which holds one Part.
+//! leave it, never from the editor's own document, which holds one group.
 use super::{App, Changed, Document, Step};
+use patiocnc_core::commands::parts::{commit_session_with, TabsOutside};
 use patiocnc_core::document::edit::EditError;
-use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{LoopData, ProjectData};
-use patiocnc_core::parts;
+use patiocnc_core::parts::{
+    self,
+    even_tabs::{self, Memo, Tabs},
+};
 use patiocnc_core::selection::Selection;
 use std::borrow::Cow;
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
-/// The open Part editor: which instance of which Part, the project waiting beside it, and the drawing around it (worked out once
-/// per edit of the Part).
+/// An open level of the group editor: which group, what it was opened from, waiting beside it, and the drawing around it (worked out
+/// once per edit of the group).
 pub struct PartEditCtx {
-    pub part: ObjectId,
     pub instance: ObjectId,
     pub name: String,
-    pub main: Document,
+    /// How many times the whole project had this group when it was opened: all of them change.
+    copies: usize,
+    /// The document it was opened from: the project, or the group `above` works on.
+    main: Document,
+    /// The level it was opened from, when that is a group too.
+    above: Option<Box<PartEditCtx>>,
     /// The edit version the editor's document started with: at any other the Part has been edited (or edited and undone).
     opened: u64,
     /// The Part as the editor opened it, to see what Done has to write back.
@@ -35,31 +43,138 @@ pub struct PartEditCtx {
 }
 
 impl PartEditCtx {
-    /// The project as Done would leave it now, with the editor's document `session` written back by the same commands. When the
-    /// Part is refused it is the project as it was, which is all there is until the edits can be written back.
-    pub fn whole_job(&self, session: &Document) -> Cow<'_, ProjectData> {
-        self.written_back(session)
-            .unwrap_or(Cow::Borrowed(self.main.data()))
+    /// The project itself, under all levels, as it was when the first group was opened.
+    pub fn project(&self) -> &Document {
+        self.above.as_ref().map_or(&self.main, |up| up.project())
     }
 
-    /// [`PartEditCtx::whole_job`], or why the project refuses the edits. The project itself does not change.
-    fn written_back(&self, session: &Document) -> Result<Cow<'_, ProjectData>, EditError> {
+    /// Whether the project, or a group under this one, has changes that are in no file.
+    pub fn waiting_dirty(&self) -> bool {
+        self.main.dirty() || self.above.as_ref().is_some_and(|up| up.waiting_dirty())
+    }
+
+    /// The project as closing every level would leave it now, with the editor's document `session` written back by the same commands.
+    /// A level that is refused counts as it was, which is all there is until its edits can be written back.
+    pub fn whole_job(&self, session: &Document) -> Cow<'_, ProjectData> {
+        self.job(session, Tabs::Known)
+    }
+
+    /// [`PartEditCtx::whole_job`] without the tabs outside the group that have to be looked up (`tab_lookup`), for a look that does
+    /// not ask for them.
+    pub fn whole_job_but_tabs(&self, session: &Document) -> Cow<'_, ProjectData> {
+        self.job(session, Tabs::Leave)
+    }
+
+    pub(super) fn job(&self, session: &Document, tabs: Tabs) -> Cow<'_, ProjectData> {
+        self.job_with(session, tabs, &mut |_, _, _| {})
+    }
+
+    /// [`PartEditCtx::whole_job`] for a program or a file, with what is to be said about tabs outside the group that are not where they
+    /// were.
+    pub(super) fn whole_job_told(&self, session: &Document) -> (Cow<'_, ProjectData>, Vec<String>) {
+        let mut notes: Vec<String> = vec![];
+        let job = self.job_with(session, Tabs::Known, &mut |level, sub, done| {
+            let tabs = TabsOutside::of(level.main.data(), level.instance, sub, Tabs::Known);
+            for note in tabs.notes(done) {
+                if !notes.contains(&note) {
+                    notes.push(note);
+                }
+            }
+        });
+        (job, notes)
+    }
+
+    /// `each`: called for every level that is written back, with the group's drawing and what it was written back to.
+    fn job_with(
+        &self,
+        session: &Document,
+        tabs: Tabs,
+        each: &mut dyn FnMut(&PartEditCtx, &ProjectData, &ProjectData),
+    ) -> Cow<'_, ProjectData> {
+        let done = self.written_back(session, tabs).ok().flatten();
+        if let Some(done) = &done {
+            each(self, session.data(), done.data());
+        }
+        match &self.above {
+            Some(up) => up.job_with(done.as_ref().unwrap_or(&self.main), tabs, each),
+            None => done.map_or(Cow::Borrowed(self.main.data()), |done| {
+                Cow::Owned(done.data().clone())
+            }),
+        }
+    }
+
+    /// The document it was opened from with the edits in `session`, none when there are none, or why it refuses them. That document
+    /// itself does not change.
+    fn written_back(&self, session: &Document, tabs: Tabs) -> Result<Option<Document>, EditError> {
         let main = self.main.data();
         let edited = part_edited(&self.start, session.data());
         if !edited && !library_changed(main, session.data()) {
-            return Ok(Cow::Borrowed(main));
+            return Ok(None);
         }
         let mut done = self.main.session(main.clone());
         take_library(&mut done, session);
         if edited {
-            patiocnc_core::commands::parts::commit_session(
-                &mut done,
-                self.instance,
-                &self.name,
-                session.data(),
-            )?;
+            let (at, name, sub) = (self.instance, &self.name, session.data());
+            commit_session_with(&mut done, at, name, sub, tabs)?;
         }
-        Ok(Cow::Owned(done.data().clone()))
+        Ok(Some(done))
+    }
+
+    /// What is drawn around the opened group: the rest of every level, as closing this one would leave it.
+    fn around(&self, session: &Document) -> Vec<LoopData> {
+        let mut out = parts::session_ghosts(self.main.data(), self.instance, session.data());
+        if let Some(up) = &self.above {
+            let done = self.written_back(session, Tabs::Leave).ok().flatten();
+            out.extend(up.around(done.as_ref().unwrap_or(&self.main)));
+        }
+        out
+    }
+
+    /// Whether tabs outside a group that is open have to be looked up for the whole project.
+    pub(super) fn asks(&self, session: &Document) -> bool {
+        even_tabs::asks(self.main.data(), session.data())
+            || self.above.as_ref().is_some_and(|up| up.asks(&self.main))
+    }
+
+    /// What is remembered of the tabs outside each group that is open, outermost first. A group that is opened again starts anew.
+    pub(super) fn tab_memos(&self, session: &Document) -> Vec<Memo> {
+        let mut out = (self.above.as_ref()).map_or(vec![], |up| up.tab_memos(&self.main));
+        out.extend(session.data().opened.as_ref().map(|o| o.tabs.clone()));
+        out
+    }
+
+    /// The project as closing every level has to leave it: worked out without a limit and without anything that is remembered.
+    #[cfg(test)]
+    pub(super) fn afresh(&self, session: &Document) -> ProjectData {
+        let mut done = self.main.session(self.main.data().clone());
+        take_library(&mut done, session);
+        let mut sub = session.data().clone();
+        if let Some(opened) = &mut sub.opened {
+            opened.tabs = Memo::default();
+        }
+        if part_edited(&self.start, session.data()) {
+            let find = Tabs::Find(&patiocnc_core::toolpath::Cancel::never());
+            let (at, name) = (self.instance, &self.name);
+            assert!(commit_session_with(&mut done, at, name, &sub, find).is_ok());
+        }
+        match &self.above {
+            Some(up) => up.afresh(&done),
+            None => done.data().clone(),
+        }
+    }
+
+    /// A copy to work out [`PartEditCtx::whole_job`] with beside the window. What it looks up is known to this one too.
+    pub(super) fn copy(&self) -> PartEditCtx {
+        PartEditCtx {
+            instance: self.instance,
+            name: self.name.clone(),
+            copies: self.copies,
+            main: self.main.session(self.main.data().clone()),
+            above: self.above.as_ref().map(|up| Box::new(up.copy())),
+            opened: self.opened,
+            start: Arc::clone(&self.start),
+            ghosts: None,
+        }
     }
 }
 
@@ -120,22 +235,27 @@ impl App {
         self.canvas.part_edit.is_some()
     }
 
-    /// The edit bar's text: "Editing part: Side panel (3 instances)".
+    /// The opened groups, outermost first.
+    pub fn open_groups(&self) -> Vec<&str> {
+        let mut out = vec![];
+        let mut at = self.canvas.part_edit.as_deref();
+        while let Some(c) = at {
+            out.push(c.name.as_str());
+            at = c.above.as_deref();
+        }
+        out.reverse();
+        out
+    }
+
+    /// The opened group for the edit bar, with how many copies change with it.
     pub fn part_edit_title(&self) -> Option<String> {
         let c = self.canvas.part_edit.as_ref()?;
-        let n = c
-            .main
-            .data()
-            .instances
-            .iter()
-            .filter(|i| i.part == c.part)
-            .count();
+        if c.copies < 2 {
+            return Some(c.name.clone());
+        }
         Some(tr_f(
-            "Editing part: {name} ({count})",
-            &[
-                ("name", &c.name),
-                ("count", &tr_n(n as u64, "{n} instance", "{n} instances")),
-            ],
+            "{name} (changes all {n} linked copies)",
+            &[("name", &c.name), ("n", &c.copies)],
         ))
     }
 
@@ -148,27 +268,28 @@ impl App {
             .flatten()
     }
 
-    /// Opens instance `inst` in the Part editor (double click, Edit part, Enter). Design only; nothing happens while it is open.
+    /// Opens group `inst` in the group editor (double click, Edit group, Enter), also one in the group that is open. Design only.
     pub fn enter_part_edit(&mut self, inst: ObjectId) {
-        if self.part_editing() {
-            return;
-        }
         let Some(sub) = parts::edit_session(self.doc.data(), inst) else {
             return;
         };
+        if let Some(why) = patiocnc_core::why::groups::open(self.doc.data(), inst) {
+            self.blocked(tr(why));
+            return;
+        }
         let Some(i) = parts::instance(self.doc.data(), inst) else {
             return;
         };
-        if i.lock {
-            self.blocked(tr(patiocnc_core::why::LOCKED));
-            return;
-        }
-        let (part, name) = (
-            i.part,
-            parts::part_of(self.doc.data(), i)
-                .map(|p| p.name.clone())
-                .unwrap_or_default(),
-        );
+        let name = parts::part_of(self.doc.data(), i).map(|p| p.name.clone());
+        let name = name.unwrap_or_default();
+        let part = i.part;
+        let whole = match &self.canvas.part_edit {
+            Some(c) => c.whole_job_but_tabs(&self.doc),
+            None => Cow::Borrowed(self.doc.data()),
+        };
+        let copies = patiocnc_core::nesting::placed_counts(&whole, |_| true);
+        drop(whole);
+        let copies = copies.get(&part).copied().unwrap_or(1);
         self.close_tool_windows();
         // the export window lists the files of the project, not of a Part: opened again, it closes the editor
         self.ui.win.export = false;
@@ -180,33 +301,60 @@ impl App {
         self.ui.step = Step::Design;
         let session = self.doc.session(sub);
         let main = std::mem::replace(&mut self.doc, session);
+        let above = self.canvas.part_edit.take();
         self.canvas.part_edit = Some(Box::new(PartEditCtx {
-            part,
             instance: inst,
             name,
+            copies,
             main,
+            above,
             opened: self.doc.edit_ver(),
             start: self.doc.edit_snapshot(),
             ghosts: None,
         }));
     }
 
-    /// Closes the Part editor and writes the Part back into the project as one undo step (none when nothing changed). The opened
-    /// instance is selected again. When the project refuses the edits the editor stays open with them, and says so. False then: what
-    /// the caller was to do with the whole project must wait.
+    /// Closes every open level ([`App::finish_part_edit`]), for what needs the whole project.
+    #[must_use = "the editor can stay open, and the document is then one group alone"]
+    pub fn close_part_editor(&mut self) -> bool {
+        self.close_groups_to(0)
+    }
+
+    /// Closes the innermost groups until `depth` are open.
+    pub fn close_groups_to(&mut self, depth: usize) -> bool {
+        while self.open_groups().len() > depth {
+            if !self.finish_part_edit() {
+                self.close_down_to(depth);
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Closes the innermost open group and writes it back into what it was opened from as one undo step (none when nothing changed).
+    /// The group is selected again. When the edits are refused the editor stays open with them, and says so. False then: what the
+    /// caller was to do with the whole project must wait.
+    /// Also false while the tabs outside the group are looked up (`tab_lookup`): it closes by itself after that.
     #[must_use = "the editor can stay open, and the document is then the Part alone"]
     pub fn finish_part_edit(&mut self) -> bool {
-        let Some(ctx) = &self.canvas.part_edit else {
+        if !self.part_editing() {
             return true;
-        };
+        }
         self.canvas.drag = super::Drag::None;
         // a drag or a typed value still open (a text field kept the focus) is an edit too: it becomes a step before the count
         self.doc.end_continuous();
-        if let Err(e) = ctx.written_back(&self.doc) {
+        if !self.tabs_looked_up() {
+            self.close_when_looked_up();
+            return false;
+        }
+        let Some(ctx) = &self.canvas.part_edit else {
+            return true;
+        };
+        if let Err(e) = ctx.written_back(&self.doc, Tabs::Known) {
             self.ui.step = Step::Design;
             // nothing goes on by itself once the project is saved another time
             (self.ui.pending, self.ui.after_save) = (None, None);
-            let refused = tr_f("The part was not changed: {e}", &[("e", &e)]);
+            let refused = tr_f("The group was not changed: {e}", &[("e", &e)]);
             self.say(super::Level::Error, format!("{refused}. {}", still_here()));
             return false;
         }
@@ -224,8 +372,10 @@ impl App {
             main,
             opened,
             start,
+            above,
             ..
         } = *ctx;
+        self.canvas.part_edit = above;
         self.canvas.leave_node_edit();
         self.canvas.pen.clear();
         self.canvas.poly.clear();
@@ -237,12 +387,8 @@ impl App {
         take_library(&mut self.doc, &session);
         if part_edited(&start, session.data()) {
             let sub = session.data().clone();
-            let r = patiocnc_core::commands::parts::commit_session(
-                &mut self.doc,
-                instance,
-                &name,
-                &sub,
-            );
+            // looked up by now, never here: that can take minutes
+            let r = commit_session_with(&mut self.doc, instance, &name, &sub, Tabs::Known);
             self.command(r);
         }
         // the program is asked for again even when nothing was written back: an edit undone leaves no step here
@@ -263,55 +409,25 @@ impl App {
 
     /// Run every frame: the editor belongs to Design, so leaving Design closes it.
     pub fn part_edit_guard(&mut self) {
+        self.close_if_looked_up();
         if self.part_editing() && self.ui.step != Step::Design {
-            let _ = self.finish_part_edit();
+            let _ = self.close_part_editor();
         }
     }
 
-    /// The drawing around the open Part (dimmed on the canvas): the rest of the project and every other placement, live.
+    /// The drawing around the open group (dimmed on the canvas): the rest of the project and every linked copy, live.
     pub fn part_edit_ghosts(&mut self) -> Option<Arc<Vec<LoopData>>> {
         let ver = self.doc.edit_ver();
-        let sub = self.doc.data();
+        let doc = &self.doc;
         let c = self.canvas.part_edit.as_mut()?;
         if let Some((v, g)) = &c.ghosts {
             if *v == ver {
                 return Some(Arc::clone(g));
             }
         }
-        let g = Arc::new(parts::session_ghosts(c.main.data(), c.instance, sub));
+        let g = Arc::new(c.around(doc));
         c.ghosts = Some((ver, Arc::clone(&g)));
         Some(g)
-    }
-
-    /// Make Part (`Ctrl+Shift+P`): the selected shapes become a Part with one instance in their place, which is then selected.
-    pub fn make_part_from_selection(&mut self) {
-        let sel = self.doc.selection().clone();
-        let r = patiocnc_core::commands::parts::make_part(&mut self.doc, &sel);
-        let inst = self.command(r).flatten();
-        if let Some(i) = inst {
-            self.doc.set_selection(BTreeSet::from([i]));
-        }
-    }
-
-    /// Make unique: the selected instances get a copy of their Part of their own.
-    pub fn make_unique_selection(&mut self) {
-        let ids = parts::selected_instances(self.doc.data(), self.doc.selection());
-        if ids.is_empty() {
-            return;
-        }
-        let r = patiocnc_core::commands::parts::make_unique(&mut self.doc, &ids);
-        self.command(r);
-    }
-
-    /// Break into shapes: each selected instance becomes shapes of its own, which are then selected.
-    pub fn break_selection(&mut self) {
-        let ids = parts::selected_instances(self.doc.data(), self.doc.selection());
-        if ids.is_empty() {
-            return;
-        }
-        let r = patiocnc_core::commands::parts::break_into_shapes(&mut self.doc, &ids);
-        let fresh: Selection = self.command(r).unwrap_or_default();
-        self.doc.set_selection(fresh);
     }
 
     /// Skip cutting: the selected instances are drawn but not cut, or cut again when they all were skipped.
@@ -424,7 +540,7 @@ mod tests {
         assert!(a.part_editing());
         assert_eq!(
             a.part_edit_title().unwrap(),
-            "Editing part: Part 1 (2 instances)"
+            "Part 1 (changes all 2 linked copies)"
         );
         // the editor's drawing is the Part, placed where the first instance is
         assert_eq!(a.doc.data().loops.len(), 2);
@@ -465,7 +581,7 @@ mod tests {
                 .history()
                 .undo_step(a.doc.history().undo_len().wrapping_sub(1))
                 .map(|s| s.0),
-            Some("Edit part Part 1")
+            Some("Edit group Part 1")
         );
         a.do_undo_drawing();
         assert_eq!(
@@ -486,7 +602,7 @@ mod tests {
     }
 
     #[test]
-    fn skip_unique_and_break_on_the_selected_instance() {
+    fn skip_unlink_and_ungroup_on_the_selected_instance() {
         let (mut a, first, second) = app_with_part();
         a.doc.set_selection(Selection::from([second]));
         a.toggle_skip_selection();
@@ -498,10 +614,10 @@ mod tests {
         );
         a.toggle_skip_selection();
         assert!(!a.selection_skipped());
-        a.make_unique_selection();
+        a.unlink_selection();
         assert_eq!(a.doc.data().parts.len(), 2);
         a.doc.set_selection(Selection::from([first]));
-        a.break_selection();
+        a.ungroup_selection();
         assert_eq!(a.doc.data().loops.len(), 2);
         assert_eq!(a.doc.selection().len(), 2, "the new shapes are selected");
         assert_eq!(
@@ -551,7 +667,7 @@ mod tools_tests {
     #[test]
     fn duplicate_mirror_copy_rotate_and_delete_work_on_instances() {
         let (mut a, i) = app();
-        a.duplicate_selection();
+        a.duplicate_linked();
         assert_eq!(
             a.doc.data().instances.len(),
             2,

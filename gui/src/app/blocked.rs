@@ -22,12 +22,12 @@ pub fn tells(id: ActionId) -> bool {
     action(id).group == Group::Modify
         || matches!(
             id,
-            A::Group
+            A::Duplicate
+                | A::DuplicateLinked
+                | A::Group
                 | A::Ungroup
-                | A::MakePart
-                | A::EditPart
-                | A::MakeUnique
-                | A::BreakShapes
+                | A::Unlink
+                | A::EditGroup
                 | A::SkipCut
         )
 }
@@ -47,6 +47,16 @@ impl App {
             why: why.to_owned(),
             selection: self.doc.selection().clone(),
         });
+    }
+
+    /// A menu entry without an action that cannot run, for the reason `why`: greyed out, and it says so when it is clicked.
+    pub fn blocked_entry(&mut self, ui: &mut egui::Ui, text: &str, why: &str) {
+        let r = ui
+            .add_enabled(false, egui::Button::new(text))
+            .on_disabled_hover_text(why);
+        if tried(&r) {
+            self.blocked(why);
+        }
     }
 
     /// `id` was tried and cannot run, for the reason `why`.

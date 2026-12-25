@@ -769,13 +769,16 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
         match before.parts.iter().find(|q| q.id == p.id) {
             None => out.push(Change {
                 setting: Some("part+"),
-                ..Change::new(Area::Shapes, tr_f("Part {name} made", &[("name", &p.name)]))
+                ..Change::new(
+                    Area::Shapes,
+                    tr_f("Group {name} made", &[("name", &p.name)]),
+                )
             }),
             Some(q) if q != p => out.push(Change {
                 setting: Some("part~"),
                 ..Change::new(
                     Area::Shapes,
-                    tr_f("Part {name} edited", &[("name", &p.name)]),
+                    tr_f("Group {name} edited", &[("name", &p.name)]),
                 )
             }),
             Some(_) => {}
@@ -790,7 +793,7 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
             setting: Some("part-"),
             ..Change::new(
                 Area::Shapes,
-                tr_f("Part {name} removed", &[("name", &q.name)]),
+                tr_f("Group {name} removed", &[("name", &q.name)]),
             )
         });
     }
@@ -850,14 +853,14 @@ fn part_label(before: &ProjectData, after: &ProjectData, all: &[Change]) -> Opti
             .unwrap_or_default()
     };
     if tagged("part+") > 0 {
-        return Some(tr("Make Part").to_string());
+        return Some(tr("Group").to_string());
     }
     if tagged("inst-") > 0 && after.loops.len() > before.loops.len() {
-        return Some(tr("Break into shapes").to_string());
+        return Some(tr("Ungroup").to_string());
     }
     if tagged("part~") > 0 && tagged("inst~") == 0 && tagged("inst+") == 0 {
         return Some(tr_f(
-            "Edit part {name}",
+            "Edit group {name}",
             &[(
                 "name",
                 &after
@@ -893,7 +896,7 @@ fn part_label(before: &ProjectData, after: &ProjectData, all: &[Change]) -> Opti
         return Some(if n == 1 {
             tr_f("Place {name}", &[("name", &inst_name("inst+", after))])
         } else {
-            tr_f("Place {n} instances", &[("n", &n)])
+            tr_f("Place {n} groups", &[("n", &n)])
         });
     }
     if tagged("inst-") > 0 {
@@ -901,7 +904,7 @@ fn part_label(before: &ProjectData, after: &ProjectData, all: &[Change]) -> Opti
         return Some(if n == 1 {
             tr_f("Delete {name}", &[("name", &inst_name("inst-", before))])
         } else {
-            tr_f("Delete {n} instances", &[("n", &n)])
+            tr_f("Delete {n} groups", &[("n", &n)])
         });
     }
     if tagged("inst~") > 0 {
@@ -915,7 +918,7 @@ fn part_label(before: &ProjectData, after: &ProjectData, all: &[Change]) -> Opti
         return Some(if n == 1 {
             tr_f("Move {name}", &[("name", &name)])
         } else {
-            tr_f("Move {n} instances", &[("n", &n)])
+            tr_f("Move {n} groups", &[("n", &n)])
         });
     }
     None

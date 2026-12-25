@@ -217,7 +217,7 @@ fn a_skipped_group_is_one_part_that_is_not_cut() {
     d.instances.iter_mut().for_each(|i| i.skip = true);
     let (count, msg) = said(&d).expect("a finding");
     assert_eq!(count, 1);
-    let one = "Every instance of the part Group 10 is skipped, so it is not cut.";
+    let one = "The group Group 10 is set not to be cut, wherever it is, so nothing in it is cut.";
     assert_eq!(msg, one);
     // one that is also placed on its own, skipped too, is a second
     let mut both = d.clone();
@@ -459,7 +459,8 @@ fn editing_a_group_keeps_the_groups_in_it() {
     let mut s = parts::edit_session(&d, id(2)).unwrap();
     assert_eq!(s.loops.len(), 1);
     let ghosts = parts::session_ghosts(&d, id(2), &s);
-    assert_eq!(ghosts.len(), 1 + 3, "the nested groups are shown around it");
+    assert_eq!(ghosts.len(), 1, "only the rest of the drawing is around it");
+    assert_eq!(s.instances.len(), d.parts[0].children.len());
     s.loops.clear();
     let children = d.parts[0].children.clone();
     assert!(parts::commit_session(&mut d, id(2), &s));
@@ -500,7 +501,7 @@ fn deleting_counting_and_assigning_see_the_groups_inside() {
     assert_eq!(parts::feature_instance(&d, id(31), None), Some(id(2)));
     assert_eq!(patiocnc_core::deps::instance_impact(&d, &top).len(), 3);
     let rows = patiocnc_core::objects::rows(&d);
-    let row = rows.iter().find(|r| r.part == Some(id(10))).unwrap();
+    let row = rows.iter().find(|r| r.shapes == [id(2)]).unwrap();
     assert_eq!(row.ops, [op(1)]);
     // an inlay in a group that is placed twice has no one placement, however deep
     let one: Selection = [id(31)].into_iter().collect();

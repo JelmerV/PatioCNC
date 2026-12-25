@@ -1,12 +1,12 @@
-//! The live array copies and the shapes of placed Parts on the canvas (`expand::for_display`), drawn dashed and muted, following every
-//! change to their originals; an instance that is not cut is fainter still. In Operations a placed Part's shapes are features to pick:
-//! drawn like shapes, lit by the operation under the pointer.
+//! The shapes of placed groups and the live array copies on the canvas (`expand::for_display`), following every change to their
+//! originals. A shape of a group is drawn as a loose one is, lit by the operation under the pointer. A live copy is dashed and muted,
+//! and so is a group that is not cut, fainter still.
 //!
 //! Placing, dashing and tessellating them takes far longer than a frame has when a group is large, so the triangles are kept, as those
-//! of the loose shapes are (`render::draw_shapes_mesh`), until something they are made from changes: see [`Key`]. They are made when a
+//! of the loose shapes are (`shapes_mesh`), until something they are made from changes: see [`Key`]. They are made when a
 //! frame is drawn from the same as the one before; one that is not, as in a zoom or a drag, is drawn directly. Only what is on
 //! screen or near it is made: at a close zoom a large outline has hundreds of thousands of dashes. Panning past that makes them again.
-use super::render::{hash_set, hash_slice};
+use super::shapes_mesh::{cut_by, hash};
 use crate::app::{App, View};
 use crate::theme::{op_color, Theme};
 use eframe::egui::{self, epaint, Color32, Pos2, Rect, Stroke, Vec2};
@@ -15,7 +15,7 @@ use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::shapes;
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 const DASH: f64 = 5.0;
@@ -31,11 +31,11 @@ struct Key {
     act_op: Option<OperationId>,
     hover_op: Option<OperationId>,
     hover_ops_hash: u64,
+    listed_hash: u64,
     /// The live array whose dialog shows its own preview.
     previewed: Option<i64>,
     /// The shapes a tool's preview replaces.
     faded: BTreeSet<ObjectId>,
-    features: bool,
     scale_bits: u32,
     ppp_bits: u32,
     theme: Theme,
@@ -72,11 +72,12 @@ impl Kept {
     }
 }
 
-/// The operations the pointer is over: in the list, and those of the shape under it.
+/// The operations the pointer is over, in the list and those of the shape under it, and the objects it is over in the list.
 #[derive(Clone, Copy)]
 pub(super) struct Hover<'a> {
     pub op: Option<OperationId>,
     pub ops: &'a [OperationId],
+    pub listed: &'a [ObjectId],
 }
 
 pub(super) fn paint(
@@ -84,7 +85,6 @@ pub(super) fn paint(
     view: &View,
     app: &App,
     shown: &DisplayExpanded,
-    features: bool,
     hover: Hover,
 ) {
     if shown.shapes.is_empty() {
@@ -94,16 +94,16 @@ pub(super) fn paint(
     let d = app.doc.data();
     let key = Key {
         edit_ver: app.doc.edit_ver(),
-        sel_hash: hash_set(app.doc.selection()),
+        sel_hash: hash(app.doc.selection().iter()),
         solo_op: app.canvas.solo_op,
         act_op: d.act,
         hover_op: hover.op,
-        hover_ops_hash: hash_slice(hover.ops),
+        hover_ops_hash: hash(hover.ops.iter()),
+        listed_hash: hash(hover.listed.iter()),
         previewed: (app.tools.array.open && app.canvas.ghost.owner == "array")
             .then_some(app.tools.array.editing)
             .flatten(),
         faded: app.canvas.ghost.hide_placed.clone(),
-        features,
         scale_bits: view.scale.to_bits(),
         ppp_bits: ctx.pixels_per_point().to_bits(),
         theme: app.ui.theme,
@@ -168,6 +168,7 @@ fn draw(
     mut put: impl FnMut(egui::Shape),
 ) {
     let d = app.doc.data();
+    let ops = cut_by(d);
     for s in &shown.shapes {
         let (shape, from) = (&s.geometry, &s.source);
         if from.cell.is_some_and(|c| key.previewed == Some(c.0)) {
@@ -181,13 +182,13 @@ fn draw(
         if !region.intersects(on_screen.expand(10.0)) {
             continue;
         }
-        let feature = key.features && from.instance.is_some() && from.cell.is_none();
-        let (col, hot) = colour(app, d, s, feature, hover);
+        let feature = from.instance.is_some() && from.cell.is_none();
+        let look = colour(app, d, s, &ops, feature, hover);
         if shapes::is_point(shape) {
             let c = view.w2s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
-            let st = Stroke::new(1.4_f32, col);
+            let st = Stroke::new(if look.selected { 2.5_f32 } else { 1.8_f32 }, look.colour);
             put(egui::Shape::circle_stroke(c, 4.0, st));
-            for arm in [Vec2::new(7.0, 0.0), Vec2::new(0.0, 7.0)] {
+            for arm in [Vec2::new(8.0, 0.0), Vec2::new(0.0, 8.0)] {
                 put(egui::Shape::line_segment([c - arm, c + arm], st));
             }
             continue;
@@ -199,11 +200,16 @@ fn draw(
         if pts.len() < 2 {
             continue;
         }
-        if feature && !from.skipped {
-            let st = Stroke::new(if hot { 2.4_f32 } else { 1.6_f32 }, col);
+        if look.hot || (feature && !from.skipped) {
+            let width = match () {
+                () if look.hot => 3.0_f32,
+                () if look.selected => 2.5,
+                () => 1.8,
+            };
+            let st = Stroke::new(width, look.colour);
             put(egui::Shape::line(pts, st));
         } else {
-            let st = Stroke::new(1.4_f32, col);
+            let st = Stroke::new(if look.selected { 2.5_f32 } else { 1.4_f32 }, look.colour);
             dashes(&pts, region, |dash| {
                 put(egui::Shape::line_segment(dash, st));
             });
@@ -211,26 +217,38 @@ fn draw(
     }
 }
 
-/// The colour of a shape, and whether an operation that cuts it is under the pointer.
+/// How a shape is drawn: its colour, whether it or an operation that cuts it is under the pointer, and whether it is selected.
+struct Look {
+    colour: Color32,
+    hot: bool,
+    selected: bool,
+}
+
 fn colour(
     app: &App,
     d: &ProjectData,
     s: &ExpandedShape,
+    ops: &HashMap<ObjectId, Vec<usize>>,
     feature: bool,
     hover: Hover,
-) -> (Color32, bool) {
+) -> Look {
     let (shape, from) = (&s.geometry, &s.source);
     let th = app.ui.theme;
     let cutting = |ok: &dyn Fn(OperationId) -> bool| {
-        d.ops.iter().position(|o| ok(o.id) && d.op_cuts(o, shape))
+        let mut ops = ops.get(&from.shape).into_iter().flatten().copied();
+        ops.find(|&k| d.ops.get(k).is_some_and(|o| ok(o.id)))
     };
     let hot = (hover.op)
         .and_then(|id| cutting(&|o| o == id))
         .or_else(|| cutting(&|o| hover.ops.contains(&o)));
+    let listed = hover.listed.contains(&from.shape)
+        || (from.instance).is_some_and(|i| hover.listed.contains(&i));
     let selected = app.doc.selection().contains(&from.shape)
         || (from.instance).is_some_and(|i| app.doc.selection().contains(&i));
     let base = if let Some(k) = hot {
         op_color(k, th.dark)
+    } else if listed {
+        th.accent()
     } else if selected {
         th.shape_selected()
     } else {
@@ -246,13 +264,24 @@ fn colour(
     };
     let solo = app.canvas.solo_op;
     let faded = solo.is_some_and(|id| cutting(&|o| o == id).is_none());
-    let strength = if hot.is_some() || feature { 1.0 } else { 0.55 };
     // as the loose shapes a preview replaces
     let replaced = app.canvas.ghost.hide_placed.contains(&from.shape);
+    if (hot.is_some() || listed) && !replaced {
+        return Look {
+            colour: base,
+            hot: true,
+            selected,
+        };
+    }
+    let strength = if feature { 1.0 } else { 0.55 };
     let strength = strength * if replaced { 0.3 } else { 1.0 };
     let strength =
         strength * if faded { 0.12 } else { 1.0 } * if from.skipped { 0.45 } else { 1.0 };
-    (base.gamma_multiply(strength), hot.is_some())
+    Look {
+        colour: base.gamma_multiply(strength),
+        hot: false,
+        selected,
+    }
 }
 
 /// The dashes of a line that show in `region`, each where it is in the whole line, so that moving the region moves none of them.

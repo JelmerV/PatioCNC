@@ -41,7 +41,7 @@ fn has_instance(d: &ProjectData, sel: &Selection) -> bool {
 
 /// The selection holds a placed Part instance (Make unique, Break into shapes, Skip cutting).
 pub fn instances(d: &ProjectData, sel: &Selection) -> Reason {
-    (!has_instance(d, sel)).then_some(n_("Select a placed part first"))
+    (!has_instance(d, sel)).then_some(n_("Select a group first"))
 }
 
 /// Break into shapes: placed Parts, none with a linked inlay whose plug would not go on fitting its pocket.
@@ -55,7 +55,7 @@ pub fn break_shapes(d: &ProjectData, sel: &Selection) -> Reason {
 /// Edit part: exactly one instance, and not one locked in the object list (on a locked layer only the shapes there are fixed).
 pub fn edit_part(d: &ProjectData, sel: &Selection) -> Reason {
     instances(d, sel)
-        .or_else(|| (sel.len() != 1).then_some(n_("Select one placed part")))
+        .or_else(|| (sel.len() != 1).then_some(n_("Select one group first")))
         .or_else(|| {
             let locked = d.instances.iter().any(|i| i.lock && sel.contains(&i.id));
             locked.then_some(LOCKED)
@@ -125,7 +125,7 @@ pub fn array(d: &ProjectData, sel: &Selection, live: bool) -> Reason {
 /// would leave those behind.
 pub fn in_part(d: &ProjectData, sel: &Selection) -> Reason {
     (has_instance(d, sel) || group_shape(d, sel).is_some()).then_some(n_(
-        "The selection holds a part, and the shapes of a part are changed in the part editor: select only loose shapes, or double-click the part in Design",
+        "The selection holds a group, and shapes in a group are changed in the group itself: select only loose shapes, or double-click the group in Design",
     ))
 }
 
@@ -135,7 +135,7 @@ pub const LOCKED: &str =
 
 /// What moving or copying a shape of a Part without the Part says.
 pub const GROUP_SHAPE: &str = n_(
-    "A selected shape belongs to a part: select the whole part in Design to move, copy or export it, or double-click the part there to change the shape",
+    "A selected shape is in a group: select the whole group in Design to move, copy or export it, or double-click the group there to change the shape",
 );
 
 /// What Edit points says to a click on a shape of a group.

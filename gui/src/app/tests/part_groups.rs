@@ -194,7 +194,7 @@ fn ungroup_in_the_editor() {
         a.ungroup_selection();
         a.doc.set_selection([two].into());
         a.ungroup_selection();
-        assert_eq!(a.doc.data().instances.len(), 0);
+        assert_eq!(a.doc.data().instances.len(), 1, "the one that was there");
         // so that there is an edit to write back
         a.edit(None, |d| d.loops[0].name = "Edge".into());
     });
@@ -207,7 +207,8 @@ fn a_locked_group_in_the_editor_stays_locked() {
     let held = done("group with a locked shape", |a, ids| {
         a.edit(None, |d| d.loops[0].lock = true);
         let g = group(a, &ids[..2]);
-        assert!(a.doc.data().instances[0].lock);
+        let locked = |i: &&patiocnc_core::model::PartInstance| i.lock && i.id == g;
+        assert_eq!(a.doc.data().instances.iter().filter(locked).count(), 1);
         assert!(a
             .ui
             .error
@@ -254,10 +255,14 @@ fn a_live_array_and_a_group_in_the_editor_keep_their_copies() {
         }
         assert_eq!(a.doc.data().arrays.len(), 1);
         let shown = cut(a.doc.data());
-        assert_eq!(shown.len(), 5, "two shapes twice, and the third");
+        assert_eq!(
+            shown.len(),
+            2 + 5,
+            "the group that was there, two shapes twice, and the third"
+        );
         assert!(a.finish_part_edit());
         let now = cut(a.doc.data());
-        // the loose shape, and in both copies the nested group and what the editor showed
+        // the loose shape, and in both copies what the editor showed
         assert_eq!(now.len(), 1 + 2 * (2 + 5), "array first: {array_first}");
         for s in &shown {
             let same = |n: &&Cut| (0..4).all(|k| (n.1[k] - s.1[k]).abs() < 0.003);
@@ -268,4 +273,70 @@ fn a_live_array_and_a_group_in_the_editor_keep_their_copies() {
         let said = a.ui.error.unwrap_or_default();
         assert!(said.contains("cannot hold a live array"), "{said}");
     }
+}
+
+/// Done says so when what was changed in the group gives the drawing another cutting order. Here nine squares in rows, a group of six
+/// of them with a linked copy, and in that copy the link of an inner group is taken off: its shapes are then cut after the others.
+#[test]
+fn done_says_that_the_cutting_order_is_another_one() {
+    let mut a = App::new(None);
+    a.ui.step = Step::Design;
+    a.edit(None, |d| {
+        (d.stock.w, d.stock.h) = (400.0, 500.0);
+        d.ops.clear();
+        d.loops = (0..9)
+            .map(|k| {
+                let (x, y) = (30.0 + (k % 3) as f64 * 50.0, 30.0 + (k / 3) as f64 * 50.0);
+                shapes::new_rect([x, y], [x + 20.0, y + 20.0], 0.0, None)
+            })
+            .collect();
+        patiocnc_core::ids::normalize(d);
+        let all = d.loops.iter().map(|l| l.id).collect();
+        shapes::add_operation(d, &all, OpKind::Outside);
+    });
+    let ids: Vec<ObjectId> = a.doc.data().loops.iter().map(|l| l.id).collect();
+    let n = |k: usize| ids[k - 1];
+    let group = |a: &mut App, of: &[ObjectId]| {
+        a.doc.set_selection(of.iter().copied().collect());
+        a.group_selection();
+        a.selected_instance().unwrap()
+    };
+    let first = group(&mut a, &[n(1), n(3), n(4), n(7), n(8), n(9)]);
+    let sel = Selection::from([first]);
+    let by = [7.0, 160.0];
+    let r = patiocnc_core::commands::groups::duplicate_linked(&mut a.doc, &sel, by);
+    a.group_command(r);
+    let copy = a.doc.data().instances.iter().find(|i| i.id != first);
+    let copy = copy.unwrap().id;
+    a.enter_part_edit(first);
+    let four = group(&mut a, &[n(3), n(4), n(8), n(9)]);
+    let held = group(&mut a, &[n(1), four]);
+    assert!(a.close_part_editor());
+    let around = group(&mut a, &[n(2), n(6), copy]);
+    let outer = group(&mut a, &[n(5), around]);
+    let order = |a: &App| -> Vec<Vec<i64>> {
+        let cut = patiocnc_core::expand::cutting(a.doc.data());
+        cut.loops.iter().map(|l| l.pts.clone()).collect()
+    };
+    let was = order(&a);
+    let says = |a: &mut App| {
+        a.report_refusal();
+        (a.ui.error.iter()).any(|e| e.contains("cut in another order now"))
+    };
+    assert!(!says(&mut a), "{:?}", a.ui.error);
+    for id in [outer, around, copy] {
+        a.enter_part_edit(id);
+    }
+    a.doc.set_selection([held].into());
+    a.unlink_selection();
+    assert!(!says(&mut a), "{:?}", a.ui.error);
+    assert!(a.close_part_editor());
+    let now = order(&a);
+    assert_ne!(was, now);
+    let sorted = |mut v: Vec<Vec<i64>>| {
+        v.sort();
+        v
+    };
+    assert_eq!(sorted(was), sorted(now), "the same shapes");
+    assert!(says(&mut a), "{:?}", a.ui.error);
 }

@@ -353,6 +353,7 @@ pub struct CanvasState {
     pub backdrop_tex: Option<(usize, eframe::egui::TextureHandle)>,
     /// The in-place Part editor, when it is open (`app::part_edit`).
     pub part_edit: Option<Box<super::part_edit::PartEditCtx>>,
+    pub tab_lookup: super::tab_lookup::TabLookup,
     /// The instance a Part feature was last picked on in Operations: its start marker and tabs are dragged there.
     pub feature_inst: Option<ObjectId>,
 }
@@ -412,6 +413,7 @@ impl Default for CanvasState {
             overlay_step: crate::app::Step::Design,
             relief_tex: None,
             part_edit: None,
+            tab_lookup: Default::default(),
             feature_inst: None,
             backdrop_tex: None,
         }

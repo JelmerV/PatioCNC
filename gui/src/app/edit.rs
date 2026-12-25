@@ -535,15 +535,6 @@ impl App {
         changed
     }
 
-    pub fn duplicate_selection(&mut self) {
-        if self.doc.selection().is_empty() {
-            return;
-        }
-        let sel = self.doc.selection().clone();
-        let r = patiocnc_core::commands::modify::duplicate(&mut self.doc, &sel);
-        self.command(r);
-    }
-
     /// Grows (or shrinks) the selected closed shapes by `dist` mm. With `keep` the originals stay and the
     /// results are added; otherwise a result replaces its original. Returns a note when something was skipped. For tests and the
     /// action fuzz: the Offset window applies through the tool host (`toolhost`), with the same plan and commit.

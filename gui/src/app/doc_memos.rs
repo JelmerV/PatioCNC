@@ -3,6 +3,7 @@
 
 use super::App;
 use patiocnc_core::expand::DisplayExpanded;
+use patiocnc_core::i18n::tr_n;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{LoopData, ProjectData};
 use patiocnc_core::selection::Selection;
@@ -15,16 +16,34 @@ pub struct SelInfo {
     pub bbox: Option<[f64; 4]>,
     /// The selection can be resized: the resize handles apply.
     pub handles_apply: bool,
-    /// The selection can be turned: the rotate handles apply, also to placed Parts.
+    /// Why the groups in the selection keep their size (`why::groups::resize`), which cannot be resized then.
+    pub keeps_size: Option<&'static str>,
+    /// The selection can be turned: the rotate handles apply, also to groups.
     pub turns: bool,
     pub locked: bool,
     /// Why the selection cannot be moved, turned or resized as a whole (`why::movable`).
     pub fixed: Option<&'static str>,
     pub hidden: Vec<ObjectId>,
     pub obj_count: usize,
+    /// How many of these are placed groups.
+    pub group_count: usize,
     pub valid_sel_count: usize,
     /// When the selection is a single object, its shape ids and fallback display label.
     pub single_unit: Option<(Vec<ObjectId>, String)>,
+}
+
+impl SelInfo {
+    /// What is selected, counted: shapes, groups, or objects when there are both.
+    pub fn counted(&self) -> String {
+        let n = self.obj_count as u64;
+        if self.group_count == 0 {
+            tr_n(n, "{n} shape selected.", "{n} shapes selected.")
+        } else if self.group_count == self.obj_count {
+            tr_n(n, "{n} group selected.", "{n} groups selected.")
+        } else {
+            tr_n(n, "{n} object selected.", "{n} objects selected.")
+        }
+    }
 }
 
 impl SelInfo {
@@ -184,7 +203,6 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
         return SelInfo::default();
     }
     let picked: Vec<&LoopData> = data.loops.iter().filter(|l| sel.contains(&l.id)).collect();
-    // a placed Part instance moves and turns as a whole, but is not resized (its Part is edited in the Part editor)
     let insts: Vec<&patiocnc_core::model::PartInstance> = data
         .instances
         .iter()
@@ -202,7 +220,10 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
     let locked = patiocnc_core::document::sel_locked_in(data, sel);
     let sized = picked.iter().any(|l| !shapes::is_point(l));
     let fixed = patiocnc_core::why::movable(data, sel);
-    let handles_apply = fixed.is_none() && insts.is_empty() && sized;
+    let keeps_size = (!insts.is_empty())
+        .then(|| patiocnc_core::why::groups::resize(data, sel))
+        .flatten();
+    let handles_apply = fixed.is_none() && keeps_size.is_none() && (sized || !insts.is_empty());
     let turns = fixed.is_none() && (sized || !insts.is_empty());
     let hidden: Vec<ObjectId> = picked
         .iter()
@@ -235,11 +256,13 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
     SelInfo {
         bbox,
         handles_apply,
+        keeps_size,
         turns,
         locked,
         fixed,
         hidden,
         obj_count,
+        group_count: insts.len(),
         valid_sel_count,
         single_unit,
     }
@@ -478,6 +501,36 @@ impl App {
 #[cfg(test)]
 mod tests {
     use crate::app::App;
+
+    /// The bar and the inspector count groups as groups, not as shapes.
+    #[test]
+    fn selected_groups_are_counted_as_groups() {
+        let mut a = App::new(None);
+        a.open(&format!(
+            "{}/../tests/data/parts.project.json",
+            env!("CARGO_MANIFEST_DIR")
+        ));
+        a.edit(None, |d| {
+            d.loops.push(patiocnc_core::shapes::new_rect(
+                [1.0, 1.0],
+                [5.0, 5.0],
+                0.0,
+                None,
+            ));
+            patiocnc_core::ids::normalize(d);
+        });
+        let d = a.doc.data();
+        let (first, shape) = (d.instances[0].id, d.loops[0].id);
+        let groups = d.instances.iter().map(|i| i.id).collect();
+        let mut said = |sel| {
+            a.doc.set_selection(sel);
+            a.sel_info().counted()
+        };
+        assert_eq!(said([first].into()), "1 group selected.");
+        assert_eq!(said(groups), "3 groups selected.");
+        assert_eq!(said([first, shape].into()), "2 objects selected.");
+        assert_eq!(said([shape].into()), "1 shape selected.");
+    }
 
     /// The selection/timing/stale memos are plain fields (no `RefCell`); the caching behaviour must be unchanged.
     #[test]

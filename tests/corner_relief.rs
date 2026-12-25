@@ -239,6 +239,34 @@ fn a_tenon_too_small_for_the_notches_keeps_its_wood() {
     }
 }
 
+/// The room is measured over the whole notch: beside a step or a shoulder higher up, the line through its middle runs through solid wood.
+#[test]
+fn a_notch_leaves_wood_beside_a_shoulder_at_another_height() {
+    use patiocnc_core::toolpath::NoteCode;
+    // a tenon 6 mm wide between shoulders 3.6 mm apart: a notch from the right would leave 3 mm of it
+    for step in [3.6, 5.0] {
+        let mut d = tenon(6.0, 16.0, "tbone-short");
+        let part = [
+            [8.0, 8.0],
+            [52.0, 8.0],
+            [52.0, 18.0],
+            [33.0, 18.0],
+            [33.0, 34.0],
+            [27.0, 34.0],
+            [27.0, 18.0 + step],
+            [8.0, 18.0 + step],
+        ];
+        d.loops[0] = shapes::new_poly(&part, true, OperationId::from_wire(1)).unwrap();
+        let (out, sim) = run_sim(&d);
+        for y in 0..28 {
+            let y = 18.5 + f64::from(y) * 0.5;
+            assert!(sim_z(&sim, 32.8, y) > -0.1, "step {step}, y {y}");
+        }
+        let n = (out.notes.iter()).find(|n| n.code == NoteCode::CornerReliefNoRoom);
+        assert!(n.unwrap().text.contains("2 corners stay round"));
+    }
+}
+
 /// The depth passes open every notch of the finishing pass and make none larger, at any angle, and the checks see nothing wrong.
 #[test]
 fn stock_to_leave_does_not_change_the_reliefs() {

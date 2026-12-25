@@ -152,24 +152,39 @@ fn has_room(region: &[Path], c: &DesignCorner, r: f64) -> bool {
     if len < 2.0 * r - HAIR {
         return false;
     }
-    // from the middle of the notch straight through to the first wall on the other side
+    // nothing of the outline may lie behind the whole width of the notch: along the wall 0..2r from the corner, and 0..4r into it
     let d = tbone_dir(c, true);
-    let from = [0, 1].map(|k| c.p[k] + wall[k] * r);
-    let side = |q: &[i64; 2]| {
-        let v = [q[0] as f64 / S - from[0], q[1] as f64 / S - from[1]];
-        (v[0] * d[1] - v[1] * d[0], v[0] * d[0] + v[1] * d[1])
+    let det = wall[0] * d[1] - wall[1] * d[0];
+    let on = |q: &[i64; 2]| {
+        let v = [q[0] as f64 / S - c.p[0], q[1] as f64 / S - c.p[1]];
+        [
+            (v[0] * d[1] - v[1] * d[0]) / det,
+            (wall[0] * v[1] - wall[1] * v[0]) / det,
+        ]
     };
-    let clear = 4.0 * r - HAIR;
+    let size = [2.0 * r - HAIR, 4.0 * r - HAIR];
     !region.iter().any(|path| {
         let ends = path.iter().zip(path.iter().cycle().skip(1));
-        ends.map(|(a, b)| (side(a), side(b)))
-            .any(|((sa, ta), (sb, tb))| {
-                (sa > 0.0) != (sb > 0.0) && {
-                    let t = ta + (tb - ta) * sa / (sa - sb);
-                    t > HAIR && t < clear
-                }
-            })
+        ends.map(|(a, b)| (on(a), on(b)))
+            .any(|(a, b)| crosses(a, b, HAIR, size))
     })
+}
+
+/// Whether the line from `a` to `b` comes inside the box from `lo` to `hi`.
+fn crosses(a: [f64; 2], b: [f64; 2], lo: f64, hi: [f64; 2]) -> bool {
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    for k in 0..2 {
+        let v = b[k] - a[k];
+        if v.abs() < 1e-12 {
+            if a[k] <= lo || a[k] >= hi[k] {
+                return false;
+            }
+            continue;
+        }
+        let (p, q) = ((lo - a[k]) / v, (hi[k] - a[k]) / v);
+        (t0, t1) = (t0.max(p.min(q)), t1.min(p.max(q)));
+    }
+    t0 < t1
 }
 
 /// How many corners of `region` go without a relief because they are too sharp (`MIN_ANGLE`).

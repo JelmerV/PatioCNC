@@ -40,16 +40,6 @@ pub(super) fn same(a: &ProjectData, b: &ProjectData) -> bool {
     a == *b
 }
 
-/// [`same`], but for the order of the loose shapes: those that come out of a group go to the end.
-pub(super) fn same_shapes(a: &ProjectData, b: &ProjectData) -> bool {
-    let sorted = |d: &ProjectData| {
-        let mut d = d.clone();
-        d.loops.sort_by_key(|l| l.id);
-        d
-    };
-    same(&sorted(a), &sorted(b))
-}
-
 pub(super) fn programs(
     d: &ProjectData,
 ) -> Vec<Result<(String, Vec<patiocnc_core::toolpath::Note>), String>> {

@@ -338,7 +338,23 @@ fn insert_by<T, K: Ord>(list: &mut Vec<T>, v: T, id: impl Fn(&T) -> K) {
     list.insert(k, v);
 }
 
-/// Lays `load` down in `scope`, whose coordinates it has. Its text and feature groups get another number when theirs is taken there.
+/// The shapes of `a` and `b`, the ones drawn first in front (ids go up as shapes are drawn), and otherwise in the order they have in
+/// each: Subtract takes the first shape as its base, and Clean up keeps the first of two that are the same.
+pub(super) fn by_age(a: Vec<LoopData>, b: Vec<LoopData>) -> Vec<LoopData> {
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    let mut b = b.into_iter().peekable();
+    for l in a {
+        while let Some(older) = b.next_if(|o| o.id < l.id) {
+            out.push(older);
+        }
+        out.push(l);
+    }
+    out.extend(b);
+    out
+}
+
+/// Lays `load` down in `scope`, whose coordinates it has. Its shapes go among the others in the order they were drawn, so group and
+/// ungroup give the drawing back. Its text and feature groups get another number when theirs is taken there.
 pub(crate) fn put(d: &mut ProjectData, scope: Scope, mut load: Load) {
     let Some((loops, groups, instances)) = lists(d, scope) else {
         return;
@@ -357,7 +373,7 @@ pub(crate) fn put(d: &mut ProjectData, scope: Scope, mut load: Load) {
     for i in load.instances {
         insert_by(instances, i, |i| i.id);
     }
-    loops.append(&mut load.loops);
+    *loops = by_age(std::mem::take(loops), load.loops);
     match scope {
         None => {
             let own: HashMap<ObjectId, &LoopData> = d.loops.iter().map(|l| (l.id, l)).collect();

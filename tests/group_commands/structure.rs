@@ -48,7 +48,7 @@ fn walk(mut d: ProjectData, what: &str) {
     done(groups::ungroup(&mut doc, &[a, b].into()));
     check(&doc, "ungroup all");
     assert!(
-        same_shapes(&start, doc.data()),
+        same(&start, doc.data()),
         "{what}: the project is not given back"
     );
     let mut steps = 0;

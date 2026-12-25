@@ -52,7 +52,8 @@
 - **Ungrouping a live array's original** (`parts::breaking::break_all`): the loose shapes are the array's originals when what
   is cut stays exactly the same; else the array is flattened and its copies are broken up too, with a note.
 - **The order of the shapes** within an operation is that of the expansion: loose shapes, their array copies, instances, their copies.
-  Nothing stores another one, so grouping can change it. It matters little: `toolpath::order` visits shapes by where they lie, what is
+  Each list keeps its shapes as they were drawn, also those that go into a group or come out of one (`parts::regroup::put`).
+  Nothing stores another order, so grouping can change it. It matters little: `toolpath::order` visits shapes by where they lie, what is
   inside an outline before it, and only Draw and equally long ways go by it. `tests/any_order.rs` holds groups to what their shapes
   cut loose.
 - **Group commands** (`commands::groups`) are worked out on a copy of the project and are all or nothing.

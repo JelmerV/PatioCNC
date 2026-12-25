@@ -101,6 +101,65 @@ fn clean_up_of_the_whole_drawing_leaves_linked_groups_and_says_so() {
     assert!(refusal(&doc, &cleaned(false)).contains("linked copies"));
 }
 
+/// Subtract cuts the other shapes out of the one drawn first, also when shapes went into a group or came out of one before.
+#[test]
+fn subtract_starts_from_the_shape_drawn_first_after_regrouping() {
+    let plate = || {
+        let mut d = squares();
+        let op = d.ops[0].id;
+        d.loops.truncate(3);
+        let boxes = [
+            [20.0, 20.0, 120.0, 90.0],
+            [30.0, 30.0, 50.0, 50.0],
+            [60.0, 30.0, 80.0, 50.0],
+        ];
+        for (l, b) in d.loops.iter_mut().zip(boxes) {
+            let id = l.id;
+            *l = shapes::new_rect([b[0], b[1]], [b[2], b[3]], 0.0, Some(op));
+            l.id = id;
+        }
+        document(d)
+    };
+    let cut = combined(combine::SUBTRACT, false);
+    let all = [n(1), n(2), n(3)];
+    let mut loose = plate();
+    select(&mut loose, &all);
+    apply(&mut loose, &cut);
+    let want = shapes_cut(loose.data());
+    assert_eq!(want.len(), 3, "a plate with two holes");
+    type Regroup = fn(&mut Document) -> Vec<ObjectId>;
+    let ways: [(&str, Regroup); 4] = [
+        ("ungrouped", |doc| {
+            let g = group(doc, &[n(1), n(2)]);
+            done(groups::ungroup(doc, &[g].into()));
+            vec![n(1), n(2), n(3)]
+        }),
+        ("added to a group", |doc| {
+            let g = group(doc, &[n(2), n(3)]);
+            done(groups::add_to_group(doc, &[n(1)].into(), g));
+            vec![g]
+        }),
+        ("taken out of a group", |doc| {
+            let g = group(doc, &[n(1), n(2), n(3)]);
+            done(groups::remove_from_group(doc, &[n(1)].into()));
+            vec![n(1), g]
+        }),
+        ("in a group taken apart in another", |doc| {
+            let inner = group(doc, &[n(1), n(3)]);
+            let outer = group(doc, &[inner, n(2)]);
+            done(groups::ungroup(doc, &[inner].into()));
+            vec![outer]
+        }),
+    ];
+    for (what, regroup) in ways {
+        let mut doc = plate();
+        let sel = regroup(&mut doc);
+        select(&mut doc, &sel);
+        apply(&mut doc, &cut);
+        assert_eq!(differs(&shapes_cut(doc.data()), &want), None, "{what}");
+    }
+}
+
 #[test]
 fn combine_puts_one_shape_in_the_group_around_its_sources() {
     let mut d = squares();

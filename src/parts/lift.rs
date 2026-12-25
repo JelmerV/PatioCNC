@@ -7,7 +7,7 @@
 //! into the group of the shapes it was made from; from several groups, into the nearest group around all of them, or on the drawing.
 //!
 //! A group with linked copies (outside an opened group too), or one a live array repeats, is refused: the change would reach every copy.
-use super::regroup::{self, at_origin, repeats};
+use super::regroup::{self, at_origin, by_age, repeats};
 use super::{set_along, shape_local, shape_world, tab_on, tab_place, to_local, to_world};
 use crate::i18n::n_;
 use crate::ids::{ObjectId, OperationId};
@@ -143,21 +143,6 @@ pub fn lift(d: &ProjectData, sel: &Selection) -> Result<Lifted, &'static str> {
         .map(|l| l.id)
         .collect();
     Ok(out)
-}
-
-/// The shapes of `a` and `b`, the ones drawn first in front (ids go up as shapes are drawn), and otherwise in the order they have in
-/// each: Subtract takes the first shape as its base, and Clean up keeps the first of two that are the same.
-fn by_age(a: Vec<LoopData>, b: Vec<LoopData>) -> Vec<LoopData> {
-    let mut out = Vec::with_capacity(a.len() + b.len());
-    let mut b = b.into_iter().peekable();
-    for l in a {
-        while let Some(older) = b.next_if(|o| o.id < l.id) {
-            out.push(older);
-        }
-        out.push(l);
-    }
-    out.extend(b);
-    out
 }
 
 impl Lifted {

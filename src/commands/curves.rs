@@ -1,6 +1,6 @@
 //! Commands on native curve shapes (native curves CV2a, increment 3): add a contour, set a shape's contour (the commit of a
-//! node or handle drag, a split, a change of segment kind, open or close), the node edits ([`nodes`]), reverse, and the deliberate conversion to a
-//! polyline. Each is one undo step, or with `continuous` a frame of the open gesture; the shape's undo record is the whole
+//! node or handle drag, a split, a change of segment kind, open or close), the node edits ([`nodes`]), reverse, and the
+//! deliberate conversion to a polyline. Each is one undo step, or with `continuous` a frame of the open gesture; the shape's undo record is the whole
 //! shape, contour included, so Undo and Redo bring back the exact curve. A shape that is locked, linked, generated or placed
 //! by a Part instance is refused with its reason (`why::editable`). A batch that would take the project past the points a
 //! file can be opened with is refused by the document (`EditError::TooManyCurvePoints`).

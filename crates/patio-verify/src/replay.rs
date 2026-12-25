@@ -240,13 +240,15 @@ fn work_zero(st: &StockFrame) -> (f64, f64) {
 }
 
 /// A tool's name as a comment in the text carries it, to know the tool a `(Tool: …)` comment names: an inch mark (`"` or `″`)
-/// becomes `in`, a bracket `-` (it would end the comment), and only plain ASCII without control characters is left.
+/// becomes `in`, a bracket `-` (it would end the comment), `!` and `~` go (GRBL acts on them even in a comment), and only plain ASCII
+/// without control characters is left.
 fn name_in_comment(name: &str) -> String {
     let mut s = String::with_capacity(name.len());
     for c in name.chars() {
         match c {
             '"' | '″' => s.push_str("in"),
             '(' | ')' => s.push('-'),
+            '!' | '~' => {}
             c if c.is_ascii() && !c.is_ascii_control() => s.push(c),
             _ => {}
         }
@@ -612,6 +614,7 @@ mod tests {
         assert_eq!(name_in_comment("6 mm flat end mill"), "6 mm flat end mill");
         assert_eq!(name_in_comment("1/4\" V-bit (60°)"), "1/4in V-bit -60-");
         assert_eq!(name_in_comment("3″ ball\tnose é"), "3in ballnose ");
+        assert_eq!(name_in_comment("New! ~6 mm"), "New 6 mm");
     }
 
     #[test]

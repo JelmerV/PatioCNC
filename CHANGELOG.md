@@ -43,7 +43,7 @@ which is not changed. PutiaCNC projects still open.
 - **A slow or missing network folder no longer freezes the window.**
 - **Click a toolpath** to select its operation.
 - **Fixed for GRBL:** the notes at the top of a program with a tool change could stop it with an error or a feed hold. Warnings there are now
-  in capitals.
+  in capitals, and `!` and `~` are left out of what you type in pause messages, tool names and comments.
 - **Fixed:** a new operation no longer misses its holding tabs after one with tabs placed by hand, *Save as* no longer replaces another
   project without asking, `Ctrl+S` works while you type in a field, windows can be moved by their header again, zooming in stops at the
   stock, Windows shows the PatioCNC icon (unpin and pin it again), and copying an inlay no longer cuts too many plugs.

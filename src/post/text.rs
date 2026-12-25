@@ -81,17 +81,23 @@ pub fn push_num(out: &mut String, v: f64) {
 }
 
 /// The `comment` filter: text that is safe inside a comment. Plain ASCII without control characters, `(` and `)` as `-`, `″` and `"`
-/// as `in` (Mach3 and some LinuxCNC setups choke on more). What tool names in comments always were (`toolpath::tool_label`).
+/// as `in` (Mach3 and some LinuxCNC setups choke on more), without `!` and `~` ([`is_live`]). What tool names in comments always were
+/// (`toolpath::tool_label`).
 pub fn comment_text(s: &str) -> String {
     s.replace(['″', '"'], "in")
         .replace(['(', ')'], "-")
         .chars()
-        .filter(|c| c.is_ascii() && !c.is_ascii_control())
+        .filter(|c| c.is_ascii() && !c.is_ascii_control() && !is_live(*c))
         .collect()
 }
 
+/// `!` and `~`: GRBL takes them out of the stream wherever they stand, comments included, and holds the feed or resumes at once.
+fn is_live(c: char) -> bool {
+    matches!(c, '!' | '~')
+}
+
 /// The `plain` filter: a message for a controller that reads everything after `M0` (Marlin). Plain ASCII without control characters,
-/// no `;`, `(` or `)`, a space between a letter and a number that follows it (a reader would take "Z0" for a move), trimmed. A P or
+/// no `;`, `(`, `)`, `!` or `~`, a space between a letter and a number that follows it (a reader would take "Z0" for a move), trimmed. A P or
 /// an S before a number gets a `#` as well ("STEP #2"): Marlin skips the space and takes `P2` or `S2` after `M0` as the time to wait,
 /// and then goes on by itself.
 pub fn plain_text(s: &str) -> String {
@@ -102,6 +108,7 @@ pub fn plain_text(s: &str) -> String {
     for c in s
         .chars()
         .filter(|c| c.is_ascii() && !c.is_ascii_control() && !matches!(c, ';' | '(' | ')'))
+        .filter(|c| !is_live(*c))
     {
         let number = c.is_ascii_digit() || matches!(c, '.' | '-');
         if prev_alpha && number {
@@ -129,12 +136,26 @@ pub fn comment_line(style: CommentStyle, inner: &str) -> Option<String> {
 }
 
 /// A line of the machine's own start or end code in a comment style: a whole-line `(…)` is a comment (written as
-/// [`comment_line`]); any other line stays as it is.
+/// [`comment_line`]); any other line stays as it is. Its comments lose `!` and `~` ([`is_live`]); outside a comment they are the
+/// machine's own code.
 pub fn machine_line(style: CommentStyle, line: &str) -> Option<String> {
+    let (mut depth, mut rest) = (0u32, false);
+    let line: String = line
+        .chars()
+        .filter(|&c| {
+            match c {
+                '(' if !rest => depth += 1,
+                ')' if !rest => depth = depth.saturating_sub(1),
+                ';' if depth == 0 => rest = true,
+                _ => {}
+            }
+            !((depth > 0 || rest) && is_live(c))
+        })
+        .collect();
     let t = line.trim();
     match t.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
         Some(inner) => comment_line(style, inner),
-        None => Some(line.to_string()),
+        None => Some(line),
     }
 }
 
@@ -266,6 +287,9 @@ mod tests {
             "1/8in flat -end- mill"
         );
         assert_eq!(comment_text("6 mm \"bit\" é\t"), "6 mm inbitin ");
+        // GRBL would hold the feed at a `!` and resume at a `~`
+        assert_eq!(comment_text("New! 6 mm ~ long"), "New 6 mm  long");
+        assert_eq!(plain_text("Flip it! ~"), "Flip it");
         assert_eq!(plain_text("Set Z0 (here); then go"), "Set Z 0 here then go");
         assert_eq!(plain_text("  move X-1.5 now  "), "move X -1.5 now");
         assert_eq!(plain_text(";;;"), "");
@@ -303,5 +327,17 @@ mod tests {
             machine_line(CommentStyle::Paren, "(kept)"),
             Some("(kept)".into())
         );
+        for (line, want) in [
+            ("(Vacuum on!)", "(Vacuum on)"),
+            ("(Vacuum (both) on!)", "(Vacuum (both) on)"),
+            ("M8 (air! ~) M7 ; go!", "M8 (air ) M7 ; go"),
+            ("M117 Hello!", "M117 Hello!"),
+        ] {
+            assert_eq!(
+                machine_line(CommentStyle::Paren, line),
+                Some(want.into()),
+                "only in comments"
+            );
+        }
     }
 }

@@ -256,3 +256,106 @@ fn a_relief_stops_after_itself_when_asked() {
     );
     assert!(super::common::replay_problems(&d, &o, Units::Metric).is_empty());
 }
+
+/// GRBL takes `!` (feed hold) and `~` (resume) out of the stream wherever they stand. Whatever is typed in a pause message, a tool
+/// name or a comment of the start and end code, neither reaches the program, in any built-in post, in one file or several; and
+/// only the text differs from the program of the same project with plain text.
+#[test]
+fn typed_text_never_holds_or_resumes_the_machine() {
+    use patiocnc_core::post::{Dialect, PropValue};
+    use patiocnc_core::split::{generate_files, Split};
+
+    // the program without its comments and stop messages
+    fn code(lines: &[String]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|l| {
+                let l = l.split(['(', ';']).next().unwrap_or("").trim();
+                if l.starts_with("M0 ") { "M0" } else { l }.to_string()
+            })
+            .filter(|l| !l.is_empty())
+            .collect()
+    }
+    let bits = [
+        "!", "~", "!", "~", "Flip it", " ", "6 mm", "(", ")", ";", "é",
+    ];
+    let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut typed = move || -> String {
+        (0..6)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                bits[(seed % bits.len() as u64) as usize]
+            })
+            .collect()
+    };
+    for round in 0..12 {
+        for dialect in Dialect::ALL {
+            let make = |text: &mut dyn FnMut() -> String| {
+                let mut d = project().data;
+                // a tool change by hand as well as the pause
+                d.ops[1].p.tool =
+                    load_project(include_str!("data/two_ops_toolchange.project.json"))
+                        .unwrap()
+                        .data
+                        .ops[1]
+                        .p
+                        .tool
+                        .clone();
+                for t in d.tools.iter_mut() {
+                    t.name = text();
+                }
+                for o in d.ops.iter_mut() {
+                    o.p.pause = Some(text());
+                }
+                let m = d.machine.get_or_insert_with(Default::default);
+                m.post = Some(dialect.post_ref());
+                for key in ["start_code", "end_code"] {
+                    // a comment of its own and one after code: brackets in balance, as the machine's owner writes them
+                    let t = text().replace(['(', ')'], "");
+                    patiocnc_core::machines::set_prop(
+                        m,
+                        key,
+                        PropValue::Text(format!("({t})\nM8 ; {t}")),
+                    );
+                }
+                let mut files = vec![{
+                    let mut o = generate(&d, Units::Metric).unwrap();
+                    summary::add_header(&mut o, &d, Units::Metric, false);
+                    o.lines
+                }];
+                let split = generate_files(&d, Units::Metric, Split::PerOperation).unwrap();
+                files.extend(split.into_iter().map(|f| f.out.lines));
+                files
+            };
+            let (hostile, plain) = (make(&mut typed), make(&mut || "x".to_string()));
+            assert!(plain.len() == 3 && plain[0].iter().any(|l| l.starts_with("M0")));
+            assert_eq!(hostile.len(), plain.len());
+            for (h, p) in hostile.iter().zip(&plain) {
+                let bad = h.iter().find(|l| l.contains(['!', '~']));
+                assert!(bad.is_none(), "round {round}, {dialect:?}: {bad:?}");
+                assert_eq!(code(h), code(p), "round {round}, {dialect:?}");
+            }
+        }
+    }
+}
+
+/// A message of which nothing is left is an empty one, in one file and between split files.
+#[test]
+fn a_message_of_only_live_characters_gets_the_standard_one() {
+    use patiocnc_core::split::{generate_files, Split};
+    let mut f = project();
+    f.data.ops[0].p.pause = Some("!!~".into());
+    let o = generate(&f.data, Units::Metric).unwrap();
+    assert!(o
+        .lines
+        .iter()
+        .any(|l| l == "M0 ; Operation 1 done: resume when ready"));
+    let files = generate_files(&f.data, Units::Metric, Split::PerOperation).unwrap();
+    assert!(files[0]
+        .out
+        .lines
+        .iter()
+        .any(|l| l == "(After this file: Operation 1 done: resume when ready)"));
+}

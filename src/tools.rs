@@ -28,6 +28,7 @@ use crate::settings::{
     check_form, same_form, FieldContext, FieldError, FieldSpec, FormError, Values,
 };
 use crate::shapes;
+use crate::shapes::keep::{start_after, tabs_across, Kept};
 use crate::workflow::StepOf;
 
 pub mod align;
@@ -538,6 +539,7 @@ impl ToolPlan {
     fn write(&self, d: &mut ProjectData) -> (Selection, lift::Made) {
         let mut from: Vec<&[ObjectId]> = vec![];
         let mut replaced: Vec<ObjectId> = vec![];
+        let mut olds: Vec<LoopData> = vec![];
         let mut removed: Vec<ObjectId> = vec![];
         let mut added: Vec<LoopData> = vec![];
         let mut texts: Vec<i64> = vec![];
@@ -550,8 +552,10 @@ impl ToolPlan {
             match e {
                 PlanEdit::Replace { id, shape } => {
                     if let Some(slot) = d.loops.iter_mut().find(|l| l.id == *id) {
-                        *slot = shape.clone();
-                        slot.id = *id;
+                        let mut new = shape.clone();
+                        new.id = *id;
+                        new.start = start_after(slot, &new, Kept::Nearest);
+                        olds.push(std::mem::replace(slot, new));
                         replaced.push(*id);
                     }
                 }
@@ -571,6 +575,15 @@ impl ToolPlan {
                     record: r,
                 } => regroup = Some((members, name.clone(), r.clone())),
             }
+        }
+        // the manual tabs stay at their places on what the shapes became; a joined path takes those of all its pieces
+        if !replaced.is_empty() {
+            let there = |ids: &[ObjectId]| -> Vec<&LoopData> {
+                let ids: BTreeSet<&ObjectId> = ids.iter().collect();
+                d.loops.iter().filter(|l| ids.contains(&l.id)).collect()
+            };
+            olds.extend(there(&removed).into_iter().cloned());
+            tabs_across(&mut d.ops, &olds, &there(&replaced), false);
         }
         if !moves.is_empty() {
             let changes = crate::commands::translate_each_changes(d, &moves);

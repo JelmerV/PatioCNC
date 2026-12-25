@@ -3,12 +3,15 @@
 use crate::ids::ObjectId;
 use crate::selection::Selection;
 
+use super::reshape::reshape;
 use super::{run, run_selecting, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
-use crate::model::{LoopData, ProjectData};
+use crate::model::{LoopData, ProjectData, TabPt};
 use crate::parts::lift;
+use crate::shapes::keep::{start_after, tabs_across, tabs_after, Kept};
 use crate::{shapes, why};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Whether shape `id` is on the drawing or in a group.
@@ -93,8 +96,48 @@ pub fn from_group(doc: &Document, id: ObjectId) -> Option<Result<LoopData, &'sta
     Some(why.map_or_else(|| Ok(shape.clone()), Err))
 }
 
+/// The shapes and manual tabs before an edit that takes shapes apart and joins them.
+struct Was {
+    loops: Vec<LoopData>,
+    tabs: Vec<Option<Vec<TabPt>>>,
+}
+
+impl Was {
+    fn of(d: &ProjectData) -> Self {
+        Self {
+            loops: d.loops.clone(),
+            tabs: d.ops.iter().map(|o| o.p.tab_pts.clone()).collect(),
+        }
+    }
+
+    /// Puts the tabs of the shapes that changed on what became of them. The operations are the ones there were.
+    fn put_back(self, d: &mut ProjectData) {
+        let was: HashMap<ObjectId, &LoopData> = self.loops.iter().map(|l| (l.id, l)).collect();
+        let mut news = vec![];
+        for l in &mut d.loops {
+            let old = was.get(&l.id);
+            if old.is_none_or(|old| *old != l) {
+                l.start = old.and_then(|old| start_after(old, l, Kept::Nearest));
+                news.push(l.id);
+            }
+        }
+        let there: HashMap<ObjectId, &LoopData> = d.loops.iter().map(|l| (l.id, l)).collect();
+        let changed = |l: &&LoopData| there.get(&l.id).is_none_or(|new| *new != *l);
+        let olds: Vec<LoopData> = self.loops.iter().filter(changed).cloned().collect();
+        for (o, tabs) in d.ops.iter_mut().zip(self.tabs) {
+            o.p.tab_pts = tabs;
+        }
+        let news: Vec<&LoopData> = news
+            .iter()
+            .filter_map(|id| there.get(id).copied())
+            .collect();
+        tabs_across(&mut d.ops, &olds, &news, true);
+    }
+}
+
 /// Trim: shape `id` is replaced by `pieces` (none: it goes, with its manual tabs); pieces whose ends meet other open shapes'
-/// ends join them. The result becomes the selection.
+/// ends join them. A manual tab goes to the piece with its place, and one on a part that was cut away goes. The result becomes
+/// the selection.
 pub fn trim(
     doc: &mut Document,
     id: ObjectId,
@@ -117,6 +160,7 @@ pub fn trim(
                 let Some(t) = d.loops.iter().position(|l| l.id == id) else {
                     return Selection::new();
                 };
+                let was = Was::of(d);
                 let n_before = d.loops.len();
                 let mut it = pieces.into_iter();
                 match it.next() {
@@ -131,7 +175,9 @@ pub fn trim(
                         shapes::tabs_drop(&mut d.ops, &[gone]);
                     }
                 }
-                join_after_trim(d, t, n_before)
+                let sel = join_after_trim(d, t, n_before);
+                was.put_back(d);
+                sel
             })
         },
         |sel| Some(sel.clone()),
@@ -144,20 +190,24 @@ pub fn trim(
     })
 }
 
-/// Extend: shape `id` is replaced by its extended version `r`; the selection is cleared.
+/// Extend: shape `id` is replaced by its extended version `r`; the selection is cleared. Its manual tabs, which wait for the
+/// shape to be closed, keep their places.
 pub fn extend(doc: &mut Document, id: ObjectId, r: LoopData) -> Result<Outcome<()>, EditError> {
     let one = Selection::from([id]);
     let o = if lift::needs(doc.data(), &one) {
         run(doc, None, |d| {
             through(d, &one, |d| {
-                for l in d.loops.iter_mut().filter(|l| l.id == id) {
-                    *l = LoopData { id, ..r.clone() };
+                if let Some(l) = d.loops.iter_mut().find(|l| l.id == id) {
+                    let old = std::mem::replace(l, LoopData { id, ..r });
+                    for tabs in d.ops.iter_mut().filter_map(|o| o.p.tab_pts.as_mut()) {
+                        *tabs = tabs_after(tabs, &old, l, Kept::Nearest);
+                    }
                 }
                 Selection::new()
             });
         })?
     } else {
-        super::edit_shapes(doc, None, &one, false, |l| *l = r.clone())?
+        reshape(doc, None, vec![LoopData { id, ..r }], Kept::Nearest, false)?
     };
     doc.sel_mut().clear();
     Ok(o)

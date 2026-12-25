@@ -75,7 +75,8 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 - Decisions stay in core with tests; the GUI draws the core's answer. Every write is a named command through `Document`, one undo step per gesture.
 - The CVD4 amendment stays: a tool that still cannot keep a curve runs, a notice names the shapes that became polylines and Undo restores them. Each increment of AC3 shortens that list and updates the tool's help text and `tests/curve_tools.rs`.
 - The point budget stays: an edit that would take the project past `MAX_LOAD_POINTS` is refused.
-- A shape that is in an operation keeps its operations, layer, name, start point and manual tabs through every edit here. Tabs and the start are remapped by measured arc length, as the native curves plan requires; an edit that splits a shape gives both pieces the operations of the source.
+- A shape that is in an operation keeps its operations, layer, name, start point and manual tabs through every edit here. Tabs and the start are remapped by measured arc length, as the native curves plan requires; an edit that splits a shape gives both pieces the operations of the source. As built in AC1b (`shapes::keep`, `commands::reshape`): on a segment an edit left alone they do not move, on one it changed they stay at the same segment and parameter, and where the segments are others they go to the nearest place.
+- Opening a curve drops its chosen start, which is for a closed outline. A join takes the first curve's flute flip.
 
 ### 2. File format
 

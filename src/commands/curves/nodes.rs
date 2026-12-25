@@ -3,14 +3,16 @@
 //! operations, layer, name, tabs and place in the list go along. Each is one undo step or nothing, refused with its reason.
 //!
 //! - **Two shapes from one:** the first piece keeps the shape's id and place, the second is a copy of the shape with a new id at
-//!   the end of the list, as Trim's pieces are. Neither has a chosen start: that is for a closed outline.
+//!   the end of the list, as Trim's pieces are.
 //! - **One shape from two:** the first shape keeps its id, place, layer, name and direction, and is cut by the operations of
-//!   both. Shapes that are not copied by the same live array are refused, as Join paths refuses them.
+//!   both. A flute on it runs the way it did on the first: the join takes the first curve's flip, not the second's. Shapes that
+//!   are not copied by the same live array are refused, as Join paths refuses them.
 //! - **Manual tabs** keep their place on the outline, on the piece that place went to; where a refit changed the outline, the
 //!   nearest place. A tab on a deleted segment goes with it.
 //!   Tabs on an open path do nothing, and are there again when it is closed.
-use super::{contour_of, editable, set_contour, with_contour, CurveCommandError};
-use crate::commands::{outcome, run, run_selecting, Outcome};
+//! - **The chosen start** keeps its place on the outline too. Opening a curve drops it: it is for a closed outline.
+use super::{contour_of, editable, put_contour, set_contour, CurveCommandError};
+use crate::commands::{outcome, run_selecting, Outcome};
 use crate::curve::{Contour, CurveError, Edited, JoinEnds, Moves, NodeType, Pt};
 use crate::document::{Changed, Document};
 use crate::ids::ObjectId;
@@ -73,17 +75,8 @@ pub fn delete_nodes(
     } else {
         c.without_nodes(nodes)
     };
-    let old = shape(doc, id)?.clone();
-    let new = with_contour(&old, c.map_err(CurveCommandError::Curve)?)?;
-    Ok(run(doc, Some(i18n::tr("Delete nodes")), |d| {
-        carry_tabs(&mut d.ops, &old, |p| {
-            let near = new.native()?.contour().nearest(p)?;
-            shapes::tab_anchor(std::slice::from_ref(&new), id, near.point)
-        });
-        if let Some(l) = d.loops.iter_mut().find(|l| l.id == id) {
-            *l = new;
-        }
-    })?)
+    let c = c.map_err(CurveCommandError::Curve)?;
+    put_contour(doc, id, c, i18n::tr("Delete nodes"), false)
 }
 
 /// Deletes segment `seg` of the curve `id` ([`Contour::without_seg`]): a closed curve opens there, an open one becomes the pieces

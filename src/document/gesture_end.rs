@@ -1,6 +1,10 @@
-//! How an open gesture (`Document::apply_continuous`) ended, for the app to report and count.
+//! How an open gesture (`Document::apply_continuous`) began, for the commands that work each frame out from there, and how it
+//! ended, for the app to report and count.
 use super::edit::EditError;
 use super::Document;
+use crate::history::journal::Gesture;
+use crate::ids::{ObjectId, OperationId};
+use crate::model::{LoopData, Operation};
 
 /// An open gesture that could not be closed the way it was asked to ([`Document::take_gesture_failure`]). Not expected:
 /// its net change, or the replay that takes it back, failed validation against the project, which only a project changed
@@ -30,6 +34,20 @@ pub struct GesturesEnded {
 }
 
 impl Document {
+    fn open_gesture(&self) -> Option<&Gesture> {
+        self.gesture.as_ref().map(|(g, _)| g)
+    }
+
+    /// Shape `id` as it was when the open gesture began, when the gesture changed it.
+    pub(crate) fn shape_before_gesture(&self, id: ObjectId) -> Option<&LoopData> {
+        self.open_gesture()?.shape_before(id)
+    }
+
+    /// Operation `id` as it was when the open gesture began, when the gesture changed it.
+    pub(crate) fn operation_before_gesture(&self, id: OperationId) -> Option<&Operation> {
+        self.open_gesture()?.operation_before(id)
+    }
+
     /// The last gesture that could not be closed as asked since the last call, if any ([`GestureFailure`]): the app tells
     /// the person, and treats the project as changed. Empties it.
     pub fn take_gesture_failure(&mut self) -> Option<GestureFailure> {

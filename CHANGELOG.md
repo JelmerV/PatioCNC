@@ -24,6 +24,7 @@ which is not changed. PutiaCNC projects still open.
 - **A click takes the outline you touch**, no longer the empty inside of a shape. In Operations it takes the whole group, but one shape of an
   imported drawing.
 - **Warnings no longer move the drawing**, and a blocked action says why.
+- **Manual tabs and the start point stay where you put them** when you edit a curve, round corners, trim or join paths.
 - **Z0 is on the bed in a new project**, no longer on top of the stock. If you set Z0 on the stock by mistake, the tool stays in the air
   instead of cutting into the bed. Projects you open keep their own Z zero.
 - **Inlays close now.** The plug wedges on the walls of its pocket, also in corners and narrow parts. Cut both halves again: a new plug

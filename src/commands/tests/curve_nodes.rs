@@ -7,7 +7,7 @@ use crate::ids::LayerId;
 use crate::model::Layer;
 use std::collections::BTreeSet;
 
-fn op(n: i64) -> OperationId {
+pub(super) fn op(n: i64) -> OperationId {
     OperationId::from_wire(n).expect("non-zero")
 }
 
@@ -48,16 +48,16 @@ fn with(c: Contour) -> (Document, ObjectId) {
     (d, id)
 }
 
-fn shape(d: &Document, id: ObjectId) -> &LoopData {
+pub(super) fn shape(d: &Document, id: ObjectId) -> &LoopData {
     d.data().loops.iter().find(|l| l.id == id).expect("there")
 }
 
-fn contour(d: &Document, id: ObjectId) -> Contour {
+pub(super) fn contour(d: &Document, id: ObjectId) -> Contour {
     curves::contour_of(d, id).expect("a curve").clone()
 }
 
 /// Puts manual tabs at `at` on shape `id` in the operation at `k`.
-fn put_tabs(d: &mut Document, k: usize, id: ObjectId, at: &[[f64; 2]]) {
+pub(super) fn put_tabs(d: &mut Document, k: usize, id: ObjectId, at: &[[f64; 2]]) {
     crate::commands::run(d, None, |d| {
         let tabs = (at.iter()).map(|p| shapes::tab_anchor(&d.loops, id, *p).expect("anchors"));
         let tabs: Vec<_> = tabs.collect();
@@ -67,7 +67,7 @@ fn put_tabs(d: &mut Document, k: usize, id: ObjectId, at: &[[f64; 2]]) {
 }
 
 /// Where the tabs on shape `id` are, by the box of the shape.
-fn tab_places(d: &Document, k: usize, id: ObjectId) -> Vec<[f64; 2]> {
+pub(super) fn tab_places(d: &Document, k: usize, id: ObjectId) -> Vec<[f64; 2]> {
     let b = shapes::bbox(shape(d, id)).expect("a box");
     let tabs = d.data().ops[k].p.tab_pts.iter().flatten();
     tabs.filter(|t| t.s == id)
@@ -386,4 +386,53 @@ fn a_change_of_type_alone_is_named_and_recorded() {
     let all = crate::changes::diff(&before, d.data());
     assert_eq!(all.len(), 1, "{all:?}");
     assert!(all[0].text.ends_with("reshaped"), "{all:?}");
+}
+
+#[test]
+fn both_pieces_keep_the_flip_of_a_flute_and_the_bound_of_an_approximate_curve() {
+    let c = wave(0.0);
+    let (mut d, id) = with(c.clone());
+    crate::commands::run(&mut d, None, |d| {
+        d.ops[0].p.flute = Some(crate::flute::Flute {
+            flip: vec![id],
+            ..Default::default()
+        });
+        let l = d.loops.iter_mut().find(|l| l.id == id).expect("there");
+        l.set_native(c, Some(0.003)).expect("sets");
+    })
+    .expect("sets up");
+    let flips = |d: &Document| d.data().ops[0].p.flute.clone().expect("a flute").flip;
+    let r = one_step(&mut d, |d| curves::break_at_node(d, id, 1).expect("breaks"));
+    let second = r.value[1];
+    assert_eq!(flips(&d), [id, second]);
+    for id in [id, second] {
+        let bound = shape(&d, id).native().and_then(|n| n.error_bound());
+        assert_eq!(bound, Some(0.003));
+    }
+    // joined, the path runs with the first curve's flip: here one that is not flipped takes in one that is
+    let plain = curves::add_contour(&mut d, wave(60.0)).expect("adds").value;
+    edit_shapes(&mut d, None, &Selection::from([plain]), false, |l| {
+        l.ops = vec![op1()]
+    })
+    .expect("cut");
+    one_step(&mut d, |d| {
+        curves::join_nodes(d, (plain, 0), (second, 1), JoinEnds::Line).expect("joins")
+    });
+    assert_eq!(flips(&d), [id]);
+}
+
+#[test]
+fn opening_a_curve_drops_its_chosen_start() {
+    for delete in [true, false] {
+        let (mut d, id) = with(outline());
+        edit_shapes(&mut d, None, &Selection::from([id]), false, |l| {
+            l.start = Some(0.4)
+        })
+        .expect("start");
+        one_step(&mut d, |d| match delete {
+            true => curves::delete_segment(d, id, 2).expect("deletes"),
+            false => curves::break_at_node(d, id, 2).expect("breaks"),
+        });
+        assert_eq!(shape(&d, id).start, None);
+    }
 }

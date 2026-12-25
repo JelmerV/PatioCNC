@@ -7,7 +7,7 @@ use crate::ids::ObjectId;
 use crate::selection::Selection;
 use std::collections::HashMap;
 
-use super::{did_nothing, run, Outcome};
+use super::{did_nothing, run, run_copies, Outcome};
 use crate::arrays;
 use crate::document::edit::EditError;
 use crate::document::Document;
@@ -66,12 +66,21 @@ pub fn create_for(
     } else {
         tr("Grid array")
     };
-    let live = !flatten && g.cell_count() > 1;
-    if let Some(why) = why::array(doc.data(), sel, live) {
+    // one cell is no copy
+    let how = match (flatten, g.cell_count() > 1) {
+        (false, true) => Some(why::Copies::Live),
+        (true, true) => Some(why::Copies::Grid),
+        (_, false) => None,
+    };
+    let why = match how {
+        Some(how) => why::array(doc.data(), sel, how),
+        None => why::group_shape(doc.data(), sel),
+    };
+    if let Some(why) = why {
         return Ok(did_nothing(doc, label, why));
     }
-    run(doc, Some(label), |d| {
-        let id = arrays::create_for(d, sel, g);
+    run_copies(doc, label, |d| {
+        let id = arrays::create_for(d, sel, g.clone());
         if flatten {
             arrays::flatten(d, id)
         } else {
@@ -88,10 +97,12 @@ pub fn copy_grid(
     g: &GridArray,
 ) -> Result<Outcome<Vec<ObjectId>>, EditError> {
     let label = tr("Array and copy");
-    if let Some(why) = why::in_part(doc.data(), sel) {
+    let why =
+        why::in_part(doc.data(), sel).or_else(|| why::array(doc.data(), sel, why::Copies::Grid));
+    if let Some(why) = why {
         return Ok(did_nothing(doc, label, why));
     }
-    run(doc, Some(label), |d| {
+    run_copies(doc, label, |d| {
         let src: Vec<ObjectId> = sel.iter().copied().collect();
         let mut cps = arrays::place(&d.loops, &src, g);
         let mut texts: HashMap<i64, Option<i64>> = HashMap::new();
@@ -133,10 +144,12 @@ pub fn copy_steps(
     c0: [f64; 2],
 ) -> Result<Outcome<Vec<ObjectId>>, EditError> {
     let label = tr("Array and copy");
-    if let Some(why) = why::in_part(doc.data(), sel) {
+    let why =
+        why::in_part(doc.data(), sel).or_else(|| why::array(doc.data(), sel, why::Copies::Steps));
+    if let Some(why) = why {
         return Ok(did_nothing(doc, label, why));
     }
-    run(doc, Some(label), |d| {
+    run_copies(doc, label, |d| {
         let src = crate::ids::positions(d, sel);
         let first_new = d.loops.len();
         // a copy of a generated set's shape is a loose shape, as a duplicate of it is: in the set's group it would end the set

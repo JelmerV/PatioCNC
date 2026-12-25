@@ -789,6 +789,17 @@ impl Document {
         self.modified = false;
         self.capture_saved_data();
     }
+    /// The project as it was at edit version `ver`, with this `data`, was written to `path` while editing could go on. Without a
+    /// change since, it is saved ([`Document::mark_saved`]) and this says so. Otherwise the later changes stay unsaved.
+    pub fn mark_written(&mut self, path: &str, data: ProjectData, ver: u64) -> bool {
+        if self.edit_ver == ver {
+            self.mark_saved(path);
+            return true;
+        }
+        self.path = path.to_string();
+        self.saved = Some(data);
+        false
+    }
     pub fn path(&self) -> &str {
         &self.path
     }

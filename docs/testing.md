@@ -48,10 +48,17 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   program with the five faults those rules were made for (`tests/fixtures/tx35-phase4a/`) refused by the checks; `patio-gcode` and `--check-post` on the folder; the golden
   `tests/golden/tx35/` is in `tests/golden.rs`. After a change to the package: `cargo test --test integration
   tx35::write_the_comparison_project -- --ignored` puts the new post into the comparison project's machine copy.
+- **Tool change and park heights** (`tests/tool_change_descent.rs`): on every built-in post and the TX-35's, in mm and inches, the first Z move after a
+  tool change is a rapid to the safe height, across first; the machine's parking height adds one lift at the end and changes nothing else.
 - **Independence** (`tests/independence.rs`): reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on any path into
   `crate::toolpath` or `crate::post` (a `use` line, an item of a `use crate::{…}` group, a path written out in the code, or a name the crate
   root re-exports from either), naming the file and line; comments and strings are not read as code.
 - **Replay** (`tests/replay.rs`, `tests/common`): the G-code text is played back the way the 3D preview does it (steps with their line, arcs cut into short pieces, stops, waits, tools) and held to what the generator says: cutting length, time, end point, the passes and their lowest Z, the second tool, the levelling lap. Every random project goes through the same check.
+- **Inlay fit** (`tests/inlay_fit/`): the finished programs of an inlay's pocket and plug are replayed into the wood each leaves, the
+  plug is turned over and lowered until wood meets wood, and the test reports how far it stays above its seat, the gap at the surface, the
+  room under it and any cut outside the line. The same replay says how much each tool takes at once and how fast it goes down into
+  wood. A short fixed set and three inlays the app must warn about run with the normal tests; a seeded search, the hunt's cases and
+  cross-section pictures are ignored tests. What it holds the generator to, and the commands: [inlay fit](engineering/inlay-fit.md#targets-and-the-tests).
 - **Random projects** (`tests/random_projects.rs`): projects built from a seed (stock, tools, one to three operations
   of every kind including inlay, shapes with holes, a random machine) go through the generator and the independent
   checker, in mm and inches, with arcs on and off. A project must not panic, must pass the checker, must agree with the

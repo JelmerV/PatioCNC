@@ -4,7 +4,7 @@ use crate::app::App;
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use eframe::glow::{self, HasContext};
 use patiocnc_core::i18n::{tr, tr_f};
-use patiocnc_core::model::ProjectData;
+use patiocnc_core::model::{ProjectData, Stock};
 use patiocnc_core::replay::{Kind, Replay};
 use patiocnc_core::sim::{GridLimits, Sim};
 use patiocnc_core::toolpath::{Cancel, Move, Output};
@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod cutter;
+mod keep_out;
 mod play_mesh;
 mod run_line;
 mod skip_tiles;
@@ -245,6 +246,19 @@ impl Default for State {
     }
 }
 
+impl State {
+    /// Where the perspective camera is.
+    fn eye(&self) -> V3 {
+        let (cy, sy) = (self.yaw.cos(), self.yaw.sin());
+        let (cp, sp) = (self.pitch.cos(), self.pitch.sin());
+        [
+            self.target[0] + self.dist * cp * cy,
+            self.target[1] + self.dist * cp * sy,
+            self.target[2] + self.dist * sp,
+        ]
+    }
+}
+
 struct Cam {
     eye: V3,
     f: V3,
@@ -261,13 +275,7 @@ struct Cam {
 
 impl Cam {
     fn new(s: &State, rect: Rect) -> Cam {
-        let (cy, sy) = (s.yaw.cos(), s.yaw.sin());
-        let (cp, sp) = (s.pitch.cos(), s.pitch.sin());
-        let eye = [
-            s.target[0] + s.dist * cp * cy,
-            s.target[1] + s.dist * cp * sy,
-            s.target[2] + s.dist * sp,
-        ];
+        let eye = s.eye();
         let f = norm(sub(s.target, eye));
         let r = norm(cross(f, [0.0, 0.0, 1.0]));
         let u = cross(r, f);
@@ -317,7 +325,8 @@ impl Cam {
     }
 }
 
-fn zoom_at(st: &mut State, rect: Rect, pointer: Pos2, distance: f32) {
+/// Zooms to `distance` from the target with what is at `pointer` staying there, no further than the stock.
+pub(crate) fn zoom_at(st: &mut State, rect: Rect, pointer: Pos2, distance: f32, stock: &Stock) {
     st.anim = None;
     if distance == st.dist || rect.height() <= 0.0 {
         return;
@@ -325,11 +334,17 @@ fn zoom_at(st: &mut State, rect: Rect, pointer: Pos2, distance: f32) {
     let cam = Cam::new(st, rect);
     // Move the perspective eye along the cursor ray. In orthographic mode the
     // same sideways shift compensates for the change in scale.
-    let offset = (pointer - cam.c) * ((st.dist - distance) / cam.focal);
+    let aim = (pointer - cam.c) / cam.focal;
+    let mut by = st.dist - distance;
+    if !st.ortho && by > 0.0 {
+        let way = [0, 1, 2].map(|i| (cam.f[i] + cam.r[i] * aim.x - cam.u[i] * aim.y) * by);
+        by *= keep_out::free_part(cam.eye, way, stock);
+    }
+    let offset = aim * by;
     for (i, target) in st.target.iter_mut().enumerate() {
         *target += cam.r[i] * offset.x - cam.u[i] * offset.y;
     }
-    st.dist = distance;
+    st.dist -= by;
 }
 
 impl App {
@@ -373,6 +388,17 @@ impl App {
             Some(pp) => &pp.job.data,
             None => self.doc.data(),
         }
+    }
+}
+
+/// A Z of the preview (mm from the stock top) as the program writes it, with the stock top at `top` in work coordinates.
+fn program_z(z: f64, top: f64, inches: bool) -> String {
+    use patiocnc_core::toolpath::to_fixed;
+    // (adding 0 turns a rounded -0 into 0)
+    if inches {
+        format!("{:.4} in", to_fixed((z + top) / 25.4, 4) + 0.0)
+    } else {
+        format!("{:.3} mm", to_fixed(z + top, 3) + 0.0)
     }
 }
 
@@ -987,12 +1013,14 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                     rect,
                     pointer,
                     (st.dist * (-s * 0.0015).exp()).clamp(5.0, 20000.0),
+                    &stock,
                 );
             }
             // a pinch on a trackpad, or Ctrl and the wheel
             let z = crate::zoomcard::pinch(&ctx);
             if (z - 1.0).abs() > 1e-4 {
-                zoom_at(st, rect, pointer, (st.dist / z).clamp(5.0, 20000.0));
+                let to = (st.dist / z).clamp(5.0, 20000.0);
+                zoom_at(st, rect, pointer, to, &stock);
             }
         }
         if resp.double_clicked() {
@@ -1005,6 +1033,9 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
 
     // the view cube, top right
     crate::viewcube::show(&ctx, app, rect);
+    // whatever moved the camera, it is not in the stock when the picture is made
+    let stock = app.v3_data().stock.clone();
+    keep_out::push_out(&mut app.ui.v3, &stock);
     // The preview is still being prepared.
     if app.ui.v3.prep_failed {
         status_card(ui, rect, tr("Could not prepare the 3D preview"), false);
@@ -1384,14 +1415,8 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 .map(crate::panels::operation_name)
                 .unwrap_or_default();
             // the Z the pass cuts down to, as the G-code writes it (a ramp reaches it by the end of the pass)
-            let imp = app.ui.imperial;
-            let zfmt = |z: f64| {
-                if imp {
-                    format!("{:.4} in", z / 25.4)
-                } else {
-                    format!("{:.3} mm", z)
-                }
-            };
+            let (imp, top) = (app.ui.imperial, app.v3_data().stock.top_z());
+            let zfmt = |z: f64| program_z(z, top, imp);
             // lowest Z of each pass of this operation, worked out once per output
             let cid = egui::Id::unique(("v3_pass_z", m.op, app.ui.v3.gen));
             let lows: std::sync::Arc<Vec<f64>> =
@@ -1462,9 +1487,10 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             }
             ui.data_mut(|d| d.insert_temp(hid, (shown, since)));
             let widest = {
-                let low = (1..=passes)
+                let widest_z = (1..=passes)
                     .filter_map(|p| zof(m.op, p))
-                    .fold(f64::INFINITY, f64::min);
+                    .map(&zfmt)
+                    .max_by_key(String::len);
                 // the widest text this operation can show: every digit as an 8
                 let what = tr_f(
                     "Pass {pass} of {passes}",
@@ -1473,14 +1499,14 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                         ("passes", &passes),
                     ],
                 );
-                if low.is_finite() {
+                if let Some(z) = widest_z {
                     tr_f(
                         "Operation {n} · {name}  ·  {what}  ·  to Z {z}",
                         &[
                             ("n", &(m.op + 1)),
                             ("name", &name),
                             ("what", &what),
-                            ("z", &zfmt(low).replace(|c: char| c.is_ascii_digit(), "8")),
+                            ("z", &z.replace(|c: char| c.is_ascii_digit(), "8")),
                         ],
                     )
                 } else {
@@ -2487,6 +2513,7 @@ mod camera_tests {
     fn zoom_keeps_the_projected_point_under_the_cursor() {
         let rect = Rect::from_min_size(Pos2::new(700.0, 40.0), Vec2::new(520.0, 680.0));
         let point = [40.0, 25.0, -6.0];
+        let stock = crate::audit::project_for_tests().doc.data().stock.clone();
         for ortho in [false, true] {
             let mut st = State {
                 ortho,
@@ -2495,8 +2522,8 @@ mod camera_tests {
             let cursor = Cam::new(&st, rect).p(point).unwrap();
             assert!(rect.contains(cursor) && cursor.distance(rect.center()) > 10.0);
             for distance in [210.0, 400.0] {
-                zoom_at(&mut st, rect, cursor, distance);
-                assert_eq!(st.dist, distance);
+                zoom_at(&mut st, rect, cursor, distance, &stock);
+                assert!((st.dist - distance).abs() < 1e-3);
                 let projected = Cam::new(&st, rect).p(point).unwrap();
                 assert!(
                     projected.distance(cursor) < 0.01,
@@ -2815,6 +2842,16 @@ mod scrub_tests {
 #[cfg(test)]
 mod toolpath_mesh_tests {
     use super::*;
+
+    /// The label over the preview names the Z that the G-code has, wherever Z0 is.
+    #[test]
+    fn the_pass_label_counts_z_from_the_work_zero() {
+        assert_eq!(program_z(-18.0, 0.0, false), "-18.000 mm");
+        assert_eq!(program_z(-18.0, 18.0, false), "0.000 mm");
+        assert_eq!(program_z(-18.0 - 1e-9, 18.0, false), "0.000 mm");
+        assert_eq!(program_z(-2.0, 18.0, false), "16.000 mm");
+        assert_eq!(program_z(-25.4, 0.0, true), "-1.0000 in");
+    }
 
     fn cached(ctx: &egui::Context) -> Option<Arc<Cached3dToolpathMesh>> {
         ctx.data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(toolpath_mesh_id()))

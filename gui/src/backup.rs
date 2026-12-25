@@ -3,7 +3,7 @@
 //!
 //! The format and the rules that keep it safe are the core's (`patiocnc_core::backup`); this is the app's side: the file dialogs, the
 //! window that says what a file holds before anything is written, and the restore that puts the setup back into the running app.
-use crate::app::App;
+use crate::app::{file_work::Access, App};
 use eframe::egui;
 use patiocnc_core::backup::{self, Bundle, Manifest};
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
@@ -127,10 +127,11 @@ fn when(created: u64) -> String {
 
 impl App {
     /// The folder the setup backup files are written to and read from: the folder machine files were last used in, else the home folder.
-    pub fn setup_dir(&self) -> Option<std::path::PathBuf> {
-        crate::prefs::existing_dir(&self.ui.prefs.dir_machine)
-            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project))
-            .or_else(dirs_home)
+    pub fn setup_dir(&self) -> crate::prefs::StartDir {
+        crate::prefs::StartDir::default()
+            .or(&self.ui.prefs.dir_machine)
+            .or(&self.ui.prefs.dir_project)
+            .or_path(dirs_home())
     }
 
     /// File → Export app setup…: a file dialog for the setup backup.
@@ -140,7 +141,7 @@ impl App {
             let mut d = rfd::FileDialog::new()
                 .add_filter(tr("Setup backup"), &[backup::EXTENSION])
                 .set_file_name(format!("setup.{}", backup::EXTENSION));
-            if let Some(dir) = dir {
+            if let Some(dir) = dir.find() {
                 d = d.set_directory(dir);
             }
             d.save_file()
@@ -155,7 +156,7 @@ impl App {
                 tr("Setup backup"),
                 &[backup::EXTENSION, patiocnc_core::legacy::BACKUP_EXTENSION],
             );
-            if let Some(dir) = dir {
+            if let Some(dir) = dir.find() {
                 d = d.set_directory(dir);
             }
             d.pick_file()
@@ -167,9 +168,16 @@ impl App {
         if p.extension().is_none() {
             p.set_extension(backup::EXTENSION);
         }
-        let r = crate::toolmgr::config_dir()
+        let bytes = crate::toolmgr::config_dir()
             .ok_or_else(|| tr("There is no config folder to export.").to_string())
-            .and_then(|config| self.export_setup_to(&config, &p));
+            .and_then(|config| self.setup_bytes(&config));
+        self.file_work(&p.clone(), Access::Write, move || {
+            let r = bytes.and_then(|(bytes, left_out)| write_setup(&p, &bytes).map(|()| left_out));
+            Box::new(move |a: &mut App| a.say_setup_export(&p, r))
+        });
+    }
+
+    fn say_setup_export(&mut self, p: &Path, r: Result<Vec<String>, String>) {
         match r {
             Ok(left_out) => {
                 let said = tr_f(
@@ -189,8 +197,16 @@ impl App {
         }
     }
 
-    /// Returns what is left out of the file: machines whose files are refused, so the app does not have them either.
+    #[cfg(test)]
     fn export_setup_to(&mut self, config: &Path, output: &Path) -> Result<Vec<String>, String> {
+        let (bytes, left_out) = self.setup_bytes(config)?;
+        write_setup(output, &bytes)?;
+        Ok(left_out)
+    }
+
+    /// The whole setup as the bytes of a backup file, and what is left out of it: machines whose files are refused, so the app does not
+    /// have them either.
+    fn setup_bytes(&mut self, config: &Path) -> Result<(Vec<u8>, Vec<String>), String> {
         backup::ensure_ready(config)?;
         let mut bundle = backup::collect(config)?;
         if self.libs.machines_dirty || !bundle.includes(backup::MACHINES) {
@@ -218,9 +234,7 @@ impl App {
             &Manifest::now(env!("CARGO_PKG_VERSION")).to_json(),
         );
         settings(&bundle)?;
-        let bytes = bundle.to_zip()?;
-        patiocnc_core::persist::write_atomic(output, &bytes).map_err(|e| e.to_string())?;
-        Ok(bundle.left_out)
+        Ok((bundle.to_zip()?, bundle.left_out))
     }
 
     fn workspace_snapshot(&self) -> patiocnc_core::workspace::Store {
@@ -235,14 +249,20 @@ impl App {
     /// Reads and validates a setup backup once for the confirmation window.
     pub fn read_setup_import(&mut self, path: PathBuf) {
         self.ui.setup_import = None;
-        let result = Bundle::read_zip(&path).and_then(|bundle| {
-            settings(&bundle)?;
-            let manifest = bundle
-                .manifest()
-                .ok_or_else(|| tr("This is not a PatioCNC setup backup.").to_string())?;
-            let summary = Summary::of(&bundle, &manifest);
-            Ok((bundle, summary))
+        self.file_work(&path.clone(), Access::Read, move || {
+            let result = Bundle::read_zip(&path).and_then(|bundle| {
+                settings(&bundle)?;
+                let manifest = bundle
+                    .manifest()
+                    .ok_or_else(|| tr("This is not a PatioCNC setup backup.").to_string())?;
+                let summary = Summary::of(&bundle, &manifest);
+                Ok((bundle, summary))
+            });
+            Box::new(move |a: &mut App| a.show_setup_import(path, result))
         });
+    }
+
+    fn show_setup_import(&mut self, path: PathBuf, result: Result<(Bundle, Summary), String>) {
         match result {
             Ok((bundle, summary)) => {
                 self.ui.setup_import = Some(Pending {
@@ -438,11 +458,13 @@ impl App {
     }
 }
 
-/// The home folder, when there is one.
+fn write_setup(output: &Path, bytes: &[u8]) -> Result<(), String> {
+    patiocnc_core::persist::write_atomic(output, bytes).map_err(|e| e.to_string())
+}
+
+/// The home folder, when the system names one.
 fn dirs_home() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_dir())
+    std::env::var_os("HOME").map(std::path::PathBuf::from)
 }
 
 /// The window of File → Import app setup…: what the file holds, and the button that restores it.

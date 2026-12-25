@@ -377,13 +377,15 @@ impl List<'_> {
         }
         let (text, weak) = (ui.visuals().text_color(), ui.visuals().weak_text_color());
         let plain = !row.named && row.group.is_none() && row.row_kind != RowKind::Text;
-        let name = (row.label.as_str(), if dimmed { weak } else { text }, plain);
+        let (label, whole) = super::label_in(ui, r.rect, &row.label, !detail.is_empty());
+        let name = (label.as_str(), if dimmed { weak } else { text }, plain);
         let faint = if selected {
             text.gamma_multiply(0.75)
         } else {
             weak
         };
-        text_line(ui, r.rect, name, (&detail, faint));
+        let shown = if whole { detail.as_str() } else { "" };
+        text_line(ui, r.rect, name, (shown, faint));
 
         if r.drag_started() {
             let payload = self.payload(row, selected);

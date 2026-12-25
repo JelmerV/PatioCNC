@@ -297,6 +297,7 @@ fn with_operation(d: &ProjectData, ids: &[ObjectId], kind: OpKind) -> ProjectDat
     let sel: Selection = ids.iter().copied().collect();
     commands::add_operation(&mut doc, &sel, kind).expect("adds");
     let mut d = doc.data().clone();
+    d.stock.zm = "top".into(); // the depths below are read from the program as Z
     let vbit = with_vbit(&mut d);
     let flat = d
         .tools

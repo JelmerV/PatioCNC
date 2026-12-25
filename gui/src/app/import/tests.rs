@@ -186,8 +186,10 @@ fn cancelled_pickers_and_pending_pictures_are_read_only() {
         a.spawn_dialog(kind, || None);
         let d = a.ui.dlg.take().unwrap();
         a.ui.dlg = Some(Dlg {
+            project: 0,
             kind,
             job: d.job.finished(),
+            spare: false,
         });
         a.poll_dialog();
         assert!(a.ui.dlg.is_none());

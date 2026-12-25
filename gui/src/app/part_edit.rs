@@ -136,6 +136,13 @@ impl PartEditCtx {
             || self.above.as_ref().is_some_and(|up| up.asks(&self.main))
     }
 
+    /// The groups that are open: each one's place and what it was opened as.
+    pub(super) fn opened(&self) -> Vec<(ObjectId, u64)> {
+        let mut out = self.above.as_ref().map_or(vec![], |up| up.opened());
+        out.push((self.instance, self.opened));
+        out
+    }
+
     /// What is remembered of the tabs outside each group that is open, outermost first. A group that is opened again starts anew.
     pub(super) fn tab_memos(&self, session: &Document) -> Vec<Memo> {
         let mut out = (self.above.as_ref()).map_or(vec![], |up| up.tab_memos(&self.main));
@@ -175,6 +182,27 @@ impl PartEditCtx {
             start: Arc::clone(&self.start),
             ghosts: None,
         }
+    }
+
+    /// A save begun before the editor opened is done ([`Document::mark_written`]): the project beside the editor is what was
+    /// written, and `session` follows its file name, as does every level between. Whether nothing is left to save, in no level either.
+    pub fn mark_written(
+        &mut self,
+        session: &mut Document,
+        path: &str,
+        data: ProjectData,
+        ver: u64,
+    ) -> bool {
+        let below = match &mut self.above {
+            Some(up) => up.mark_written(&mut self.main, path, data, ver),
+            None => self.main.mark_written(path, data, ver),
+        };
+        let all = below && session.edit_ver() == self.opened;
+        session.set_path(path.to_string());
+        if all {
+            session.clear_dirty();
+        }
+        all
     }
 }
 
@@ -376,6 +404,9 @@ impl App {
             ..
         } = *ctx;
         self.canvas.part_edit = above;
+        if !self.part_editing() {
+            self.tabs_outside_told();
+        }
         self.canvas.leave_node_edit();
         self.canvas.pen.clear();
         self.canvas.poly.clear();

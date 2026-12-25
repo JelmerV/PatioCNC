@@ -182,11 +182,11 @@ impl Feature {
                         || cx + half_w > p.w
                         || cy + half_h > p.h
                     {
-                        return Err(tr("The linked plug no longer fits on its blank."));
+                        return Err(tr(scope::OFF_BLANK));
                     }
                 }
                 // Mirror the same region, including its holes. The existing Plug strategy
-                // applies Gap once at the plug base, its reference contour at full cutting depth.
+                // cuts it to that outline where the plug meets the pocket's surface.
                 let paths: Vec<_> = outlines
                     .iter()
                     .map(|l| {

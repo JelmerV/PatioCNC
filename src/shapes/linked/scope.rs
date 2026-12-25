@@ -712,11 +712,25 @@ fn check_pockets(
     Ok(())
 }
 
+/// Why a plug on a blank of its own is not made.
+pub(super) const OFF_BLANK: &str = n_("The linked plug no longer fits on its blank.");
+
 fn check_scope(d: &ProjectData, frame: &Frame) -> Result<(), String> {
     let invalid = invalid_in(d, frame);
-    if let Some(g) = d.groups.iter().find(|g| {
-        invalid.contains(&g.id) && members(d, g.id).any(|l| d.ops.iter().any(|op| d.op_cuts(op, l)))
-    }) {
+    let wrong = || {
+        (d.groups.iter()).filter(|g| {
+            invalid.contains(&g.id)
+                && members(d, g.id).any(|l| d.ops.iter().any(|op| d.op_cuts(op, l)))
+        })
+    };
+    let off_blank = |g: &&ShapeGroup| {
+        let f = g.linked.as_ref().filter(|f| super::kept::on_blank(f, d));
+        f.is_some_and(|f| outlines(f, d, frame).is_err_and(|e| e == tr(OFF_BLANK)))
+    };
+    if let Some(g) = wrong().find(off_blank) {
+        return Err(tr_f("The plug of linked inlay {name} does not fit on its blank any more. Turn its group back, make the pocket smaller, or make the blank larger and set Plug center in Edit Feature… to the middle of the blank.", &[("name", &g.name)]));
+    }
+    if let Some(g) = wrong().next() {
         return Err(tr_f("Linked feature {name} has invalid or outdated geometry. Edit its sources or settings before generating.", &[("name", &g.name)]));
     }
     Ok(())

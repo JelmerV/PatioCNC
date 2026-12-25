@@ -590,7 +590,7 @@ impl App {
     /// spacing; the copy becomes the selection (Modify menu, right-click menu, palette).
     pub fn mirror_copy_selection(&mut self, left_right: bool) {
         let sel = self.doc.selection().clone();
-        if patiocnc_core::why::editable(self.doc.data(), &sel).is_some() {
+        if patiocnc_core::why::mirror_copy(self.doc.data(), &sel).is_some() {
             return;
         }
         self.canvas.rotate_mode = false;

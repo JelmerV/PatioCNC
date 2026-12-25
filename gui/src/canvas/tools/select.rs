@@ -446,9 +446,14 @@ fn double_click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
     }
 }
 
-/// A click: picks the shape under the pointer.
+/// A click: picks the shape or the toolpath under the pointer.
 fn click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
     let (policy, tol, shift) = (f.policy, f.tol, f.keys.shift);
+    // in Operations a click on a toolpath takes its operation
+    if !cycle_pick && f.hover.is_some_and(|w| app.pick_toolpath(w, tol, shift)) {
+        app.canvas.pick_cycle = None;
+        return;
+    }
     if let Some(w) = f.hover {
         let hit = if cycle_pick {
             let last = app.canvas.pick_cycle.take();

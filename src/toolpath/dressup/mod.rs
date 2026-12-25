@@ -94,7 +94,7 @@ pub(in crate::toolpath) struct CutSlots {
 /// Per-depth entry decision (rows 4–7 of the precedence table).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::toolpath) enum DepthEntry {
-    /// Row 4: plunge straight and lift over each holding tab (inside lead arcs if present).
+    /// Row 4: plunge straight and ramp over each holding tab (inside lead arcs if present).
     Tabs,
     /// Row 5: spiral down from the previous depth, one flat turn, then the cut body.
     Helix,

@@ -116,11 +116,7 @@ impl App {
             fmt_len(ui, st.h),
             fmt_len(ui, st.t)
         );
-        let z = if st.z_zero() == patiocnc_core::modes::ZZero::Height {
-            fmt_len(ui, st.zh)
-        } else {
-            tr("Stock top").to_owned()
-        };
+        let z = super::z_zero_label(ui, st);
         let zero = format!("XY {} · Z0 {z}", super::label_of(super::ZEROS, &st.zr));
         let w = ui.available_width();
         let name = super::elide(ui, name, w - ui.spacing().button_padding.x * 2.);
@@ -213,7 +209,7 @@ fn remembered_navigator_views_are_independent_and_preserve_folded_sections() {
 
 impl App {
     /// Explicit row selection follows the geometry of the chosen operations.
-    /// Picking geometry itself never calls this or changes the inspector subject.
+    /// Picking geometry itself never calls this or changes the inspector subject; clicking a toolpath does ([`App::pick_toolpath`]).
     fn pick_operation(&mut self, id: OperationId, add: bool) {
         self.canvas.tab_edit = None;
         let d = self.doc.data();
@@ -249,6 +245,66 @@ impl App {
         self.ui.show_operations();
     }
 
+    /// A click at `p` on a toolpath in Operations selects its operation as its row does, and shows the row. False when the click is
+    /// not on a toolpath that is shown, is on a shape's outline (`selection::shape_or_cut`), or adds to shapes that are being picked.
+    pub(crate) fn pick_toolpath(&mut self, p: [f64; 2], tol: f64, add: bool) -> bool {
+        if self.ui.step != Step::Operations || !crate::canvas::toolpath_shown(self) {
+            return false;
+        }
+        let open = self.doc.data().act.is_some() || !self.ui.op_sel.is_empty();
+        // Shift adds to the shapes that are being picked: an operation would take their place
+        if add && !open && !self.doc.selection().is_empty() {
+            return false;
+        }
+        let Some((id, cut)) = self.cut_at(p, tol) else {
+            return false;
+        };
+        let placed = self.instance_snap_shapes(&Default::default());
+        let d = self.doc.data();
+        let outline = d
+            .loops
+            .iter()
+            .filter(|l| !d.shape_hidden(l))
+            .chain(placed.iter())
+            .map(|l| patiocnc_core::shapes::dist_to_loop(l, p))
+            .fold(f64::INFINITY, f64::min);
+        // a sixth of the pick distance is a pixel
+        let pick = patiocnc_core::selection::shape_or_cut(outline, cut, tol / 6.0, open);
+        if pick == patiocnc_core::selection::ShapeOrCut::Shape {
+            return false;
+        }
+        // a click on the row of the one selected operation closes it; a click on its toolpath keeps it
+        if add || d.act != Some(id) || self.ui.op_sel.len() > 1 {
+            self.pick_operation(id, add);
+        }
+        self.ui.op_reveal = Some(id);
+        true
+    }
+
+    /// The operation of the toolpath at `p` on the drawing, and how far its cut is. Only the one shown alone, if there is one.
+    fn cut_at(&self, p: [f64; 2], tol: f64) -> Option<(OperationId, f64)> {
+        let tp = &self.tp.state;
+        let d = self.doc.data();
+        // the operations as they were when the toolpath was made: the list may have changed since
+        let made = tp.out_from.as_ref().map_or(&d.ops, |from| &from.ops);
+        let main = tp.output.iter().filter_map(|o| {
+            let (op, dist) = patiocnc_core::selection::pick_cut(&o.moves, p, tol)?;
+            Some((made.get(op)?.id, dist))
+        });
+        // each separate piece's toolpath is drawn where the piece sits
+        let pieces = tp.pieces.iter().filter_map(|pp| {
+            let op = d.ops.get(pp.job.op_index)?;
+            let at = op.p.piece.as_ref()?;
+            let q = [p[0] - at.x, p[1] - at.y];
+            let (_, dist) = patiocnc_core::selection::pick_cut(&pp.output.moves, q, tol)?;
+            Some((op.id, dist))
+        });
+        main.chain(pieces)
+            .filter(|(id, _)| d.ops.iter().any(|o| o.id == *id))
+            .filter(|(id, _)| self.canvas.solo_op.is_none_or(|solo| solo == *id))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
     pub(crate) fn save_operation_preset(
         &mut self,
         id: OperationId,
@@ -267,6 +323,11 @@ impl App {
     /// Apply a panel shortcut exactly once, including when the navigator is hidden.
     pub(crate) fn operation_shortcuts(&mut self, ctx: &egui::Context) {
         self.reconcile_operation_focus();
+        if let Some(id) = self.ui.op_reveal.take() {
+            choose(ctx, Step::Operations, false);
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("op_scroll_target"), id));
+            ctx.request_repaint();
+        }
         let active = self.doc.data().act;
         let in_ops = self.ui.step == Step::Operations;
         let Some(key) = self

@@ -207,14 +207,19 @@ impl App {
         let key = asked_for(edit, &self.doc);
         let told = &mut self.canvas.tab_lookup.told;
         if notes.is_empty() {
-            let over = told.take().map(|(_, text)| text);
-            if over.is_some() && self.ui.error == over {
-                self.ui.error = None;
-            }
+            self.tabs_outside_told();
         } else if told.as_ref().is_none_or(|(was, _)| *was != key) {
             let text = notes.join(" ");
             *told = Some((key, text.clone()));
             self.say(Level::Warning, text);
+        }
+    }
+
+    /// What was said of the tabs outside the open group is over: they are where they were, or the group is closed and Done says it.
+    pub(super) fn tabs_outside_told(&mut self) {
+        let over = self.canvas.tab_lookup.told.take().map(|(_, text)| text);
+        if over.is_some() && self.ui.error == over {
+            self.ui.error = None;
         }
     }
 
@@ -284,6 +289,7 @@ impl App {
     /// waits goes on.
     pub(crate) fn stay(&mut self) {
         (self.ui.pending, self.ui.after_save, self.ui.quit_ok) = (None, None, false);
+        self.ui.file_work.stay();
         if let Some(c) = &mut self.canvas.tab_lookup.closing {
             c.then.retain(|then| !then.leaves);
         }
@@ -303,8 +309,8 @@ impl App {
         if self.stop_waiting().is_none() {
             return;
         }
-        // that of a file dialog which is still open is for its answer
-        if self.ui.dlg.is_none() {
+        // that of a file dialog which is still open is for its answer, and that of a file being written for its end
+        if self.ui.dlg.is_none() && !self.ui.file_work.saving() {
             self.ui.after_save = None;
         }
         self.say(Level::Info, tr("The group stays open, because it was edited while the tabs outside it were worked out. Press Esc or Done to close it.").into());

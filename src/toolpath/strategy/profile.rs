@@ -146,7 +146,7 @@ impl Narrow {
 }
 
 /// The note that `n` corners are too sharp for a corner relief and go without one.
-fn sharp_corners_note(pre: &str, n: usize) -> Note {
+pub(super) fn sharp_corners_note(pre: &str, n: usize) -> Note {
     Note::signed(tr_nf(
         n as u64,
         "{pre}{n} corner is sharper than {deg}° and gets no corner relief: it would cut far into the walls beside it.",
@@ -159,7 +159,7 @@ fn sharp_corners_note(pre: &str, n: usize) -> Note {
 }
 
 /// Corner reliefs for the contours along a wall that cut it to size.
-fn relieve(jobs: &mut [Job], r: f64) {
+pub(super) fn relieve(jobs: &mut [Job], r: f64) {
     relieve_for(jobs, r, 0.0, corner_relief::Finishing::default());
 }
 
@@ -174,6 +174,7 @@ fn relieve_for(jobs: &mut [Job], r: f64, leave: f64, fin: corner_relief::Finishi
             r,
             leave,
             fin: fin.clone(),
+            only: None,
         });
     }
 }

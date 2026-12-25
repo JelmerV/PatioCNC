@@ -333,7 +333,7 @@ pub(super) fn paint(
         }
         painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, th.accent())));
     }
-    if let Some(b) = sel_info.bbox.filter(|_| editing_nodes.is_none()) {
+    if let Some(b) = (sel_info.shown_bbox).filter(|_| editing_nodes.is_none()) {
         let r = Rect::from_two_pos(to_s([b[0], b[1]]), to_s([b[2], b[3]])).expand(4.0);
         // a selected shape on a hidden layer is not drawn: its outline is only suggested, dashed, and the box says the same
         if sel_info.hidden.is_empty() {

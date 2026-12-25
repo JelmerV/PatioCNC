@@ -68,7 +68,46 @@ pub(in super::super) fn second_tool_rows(
     res
 }
 
-/// The plug's gap (Path): how much smaller it is than the pocket. Returns whether it changed.
+/// The V-bit's depth per pass (Depth) of an inlay pocket or a plug. Returns whether it changed.
+pub(in super::super) fn vbit_pass_row(
+    ui: &mut Ui,
+    id: OperationId,
+    p: &mut OpParams,
+    tools: &[Tool],
+    lmin: f32,
+) -> bool {
+    let k = p.kind;
+    if !opkind::visible(k, Setting::VbitPass, p, tools) {
+        return false;
+    }
+    let Some(bit) = tools.iter().find(|t| t.id == p.tool) else {
+        return false;
+    };
+    rec(Setting::VbitPass);
+    let mut pass = p.inlay_vbit_pass(bit);
+    let (lo, hi) = opkind::range(k, Setting::VbitPass);
+    let kind = FieldKind::Length {
+        min: bit.pd.min(lo),
+        max: hi.min(bit.pd),
+        speed: 0.25,
+        decimals: 2,
+    };
+    let out = card_section("op_vbit_pass", id, lmin)
+        .number("vbit_pass", tr("V-bit pass"), kind, &mut pass)
+        .tip(tip_of(k, Setting::VbitPass))
+        .reset(bit.pd)
+        .overridden(p.v_pass.is_some())
+        .reset_tip(tr("Use the tool's pass depth"))
+        .show(ui);
+    if out.reset("vbit_pass") {
+        p.v_pass = None;
+    } else if out.changed("vbit_pass") {
+        p.v_pass = ((pass - bit.pd).abs() > 1e-9).then_some(pass);
+    }
+    out.changed
+}
+
+/// The room under the plug (Path): how far its top stays above the pocket's floor. Returns whether it changed.
 pub(in super::super) fn fit_row(ui: &mut Ui, id: OperationId, p: &mut OpParams, lmin: f32) -> bool {
     let k = p.kind;
     if !opkind::shows(k, Setting::Fit, p) {
@@ -77,14 +116,14 @@ pub(in super::super) fn fit_row(ui: &mut Ui, id: OperationId, p: &mut OpParams, 
     rec(Setting::Fit);
     let mut fit = p.fit.unwrap_or(dflt(k, Setting::Fit));
     let out = card_section("op_fit", id, lmin)
-        .setting(k, Setting::Fit, tr("Gap"), &mut fit)
-        .tip(tr("How much smaller the plug is than the pocket, sideways. 0 is a press fit; add a little for glue."))
+        .setting(k, Setting::Fit, tr("Room under plug"), &mut fit)
+        .tip(tr("How far the plug's top stays above the pocket's floor. The plug wedges on its sloped walls; the room holds the glue and the ridges the V-bit leaves on the floor. Keep it at 0.2 mm or more."))
         .show(ui);
     if out.changed(Setting::Fit.name()) {
         p.fit = Some(fit);
     }
     if widgets::card_notes(ui) {
-        ui.weak(tr("smaller than the pocket, for glue"));
+        ui.weak(tr("above the pocket's floor, for glue"));
     }
     out.changed
 }

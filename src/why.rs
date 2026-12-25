@@ -116,9 +116,34 @@ pub fn group_shape(d: &ProjectData, sel: &Selection) -> Reason {
     of.any(|p| !whole.contains(&p.id)).then_some(GROUP_SHAPE)
 }
 
-/// Copies of the selection in a grid: with every Part whole, and in a live array of more than one copy (`live`) without an inlay.
-pub fn array(d: &ProjectData, sel: &Selection, live: bool) -> Reason {
-    group_shape(d, sel).or_else(|| live.then(|| groups::repeated_inlay(d, sel)).flatten())
+/// How Array and copy repeats the selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Copies {
+    /// A live array of more than one copy.
+    Live,
+    /// Copies of their own in a grid.
+    Grid,
+    /// Copies of their own round a circle or along a path.
+    Steps,
+}
+
+/// Array and copy: with every Part whole, without an inlay in a live array, and without a second plug for the pocket of a linked inlay.
+pub fn array(d: &ProjectData, sel: &Selection, how: Copies) -> Reason {
+    group_shape(d, sel).or_else(|| match how {
+        Copies::Live => groups::repeated_inlay(d, sel),
+        Copies::Grid => groups::copies(d, sel),
+        Copies::Steps => groups::steps(d, sel),
+    })
+}
+
+/// Mirror-copy: what can be edited, without a second plug for the pocket of a linked inlay.
+pub fn mirror_copy(d: &ProjectData, sel: &Selection) -> Reason {
+    second_plug(d, sel).or_else(|| editable(d, sel))
+}
+
+/// Copies of the selection would hold a second plug for the pocket of a linked inlay.
+pub(crate) fn second_plug(d: &ProjectData, sel: &Selection) -> Reason {
+    groups::copies(d, sel)
 }
 
 /// The selection holds a placed Part or a shape of one: what changes the outlines of the selected shapes changes only loose ones, and

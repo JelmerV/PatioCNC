@@ -107,7 +107,10 @@ fn cached_matches_uncached_when_each_inlay_and_plug_setting_changes() {
                 "pass depth",
                 Box::new(move |d| d.ops[k].p.pass_depth = Some(0.5)),
             ),
-            ("glue gap", Box::new(move |d| d.ops[k].p.fit = Some(0.2))),
+            (
+                "room under the plug",
+                Box::new(move |d| d.ops[k].p.fit = Some(0.2)),
+            ),
             (
                 "direction",
                 Box::new(move |d| d.ops[k].p.dir = "conv".into()),

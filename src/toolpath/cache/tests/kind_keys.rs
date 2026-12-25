@@ -64,7 +64,7 @@ fn feeds(feed: f64) -> Option<CustomFeeds> {
     })
 }
 
-/// An inlay pocket and a plug are keyed by their resolved settings: the glue gap only for a plug, the flat end mill's feeds and
+/// An inlay pocket and a plug are keyed by their resolved settings: the room under the plug only for a plug, the flat end mill's feeds and
 /// pass depth for both.
 #[test]
 fn an_inlay_and_a_plug_are_keyed_by_the_settings_they_use() {
@@ -108,6 +108,7 @@ fn an_inlay_and_a_plug_are_keyed_by_the_settings_they_use() {
             ),
             ("V-bit feeds", Box::new(|p| p.custom = feeds(321.0))),
             ("pass depth", Box::new(|p| p.pass_depth = Some(0.5))),
+            ("V-bit pass depth", Box::new(|p| p.v_pass = Some(0.4))),
             ("cut direction", Box::new(|p| p.dir = "conv".into())),
             ("ramp", Box::new(|p| p.ramp = !p.ramp)),
             ("depth", Box::new(|p| p.depth += 0.5)),
@@ -122,7 +123,7 @@ fn an_inlay_and_a_plug_are_keyed_by_the_settings_they_use() {
                 }),
             ),
         ];
-        let fit: (&str, Edit) = ("glue gap", Box::new(|p| p.fit = Some(0.3)));
+        let fit: (&str, Edit) = ("room under the plug", Box::new(|p| p.fit = Some(0.5)));
         if kind == OpKind::Plug {
             used.push(fit);
         } else {
@@ -160,9 +161,9 @@ fn a_relief_is_keyed_by_the_settings_it_uses() {
         ),
         ("pocket clearing", Box::new(|p| p.adaptive = true)),
         (
-            "glue gap and flat depth",
+            "room under the plug and flat depth",
             Box::new(|p| {
-                p.fit = Some(0.3);
+                p.fit = Some(0.5);
                 p.flat = Some(1.0);
             }),
         ),

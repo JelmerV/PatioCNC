@@ -170,16 +170,51 @@ pub fn modify(f: impl FnOnce(&mut Settings)) {
     save(&s);
 }
 
-/// The folder of a file path, if it still exists.
+/// The folder of a file path. Whether it is still there is looked up when a dialog opens in it ([`StartDir`]).
 pub fn dir_of(p: &std::path::Path) -> Option<String> {
     p.parent()
-        .filter(|d| d.is_dir())
+        .filter(|d| !d.as_os_str().is_empty())
         .map(|d| d.display().to_string())
 }
 
-/// A remembered folder, only if it still exists.
-pub fn existing_dir(d: &Option<String>) -> Option<PathBuf> {
-    d.as_ref().map(PathBuf::from).filter(|p| p.is_dir())
+/// The name of the worker thread a file dialog runs on (`App::spawn_dialog`).
+pub const DIALOG_THREAD: &str = "file-dialog";
+
+/// The folders a file dialog may open in, best first. Looking whether a folder still exists can take many seconds when it is on
+/// a network share or drive that does not answer, so the list is made on the UI thread and only looked up by the dialog's worker.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StartDir(Vec<PathBuf>);
+
+impl StartDir {
+    /// Next best: a remembered folder, when there is one.
+    pub fn or(mut self, d: &Option<String>) -> Self {
+        self.0.extend(d.as_ref().map(PathBuf::from));
+        self
+    }
+
+    /// Next best: a folder known by its path.
+    pub fn or_path(mut self, d: Option<PathBuf>) -> Self {
+        self.0.extend(d);
+        self
+    }
+
+    /// Next best: the folder `file` is in (none for a project that was never saved).
+    pub fn or_folder_of(self, file: &str) -> Self {
+        let dir = std::path::Path::new(file)
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty());
+        self.or_path(dir.map(std::path::Path::to_path_buf))
+    }
+
+    /// The first folder that exists. Only for the dialog's worker thread: it may block.
+    pub fn find(self) -> Option<PathBuf> {
+        debug_assert_eq!(
+            std::thread::current().name(),
+            Some(DIALOG_THREAD),
+            "looking for a folder may block for seconds: do it on the dialog's worker"
+        );
+        self.0.into_iter().find(|p| p.is_dir())
+    }
 }
 
 /// Whether imported drawings keep their curves: on unless the person turned it off.
@@ -196,9 +231,8 @@ pub fn import_options(s: &Settings) -> patiocnc_core::imports::Options {
 
 /// Puts `path` first in the recent list (no duplicates, at most `MAX_RECENT`).
 pub fn push_recent(list: &mut Vec<String>, path: &str) {
-    let abs = std::fs::canonicalize(path)
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| path.to_string());
+    // the full path is worked out without the disk: it may not answer
+    let abs = patiocnc_core::workspace::key(path);
     list.retain(|p| *p != abs);
     list.insert(0, abs);
     list.truncate(MAX_RECENT);
@@ -207,6 +241,36 @@ pub fn push_recent(list: &mut Vec<String>, path: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The folders are only looked up on the dialog's worker: the first that exists wins, and gone ones are passed over.
+    #[test]
+    fn a_dialog_opens_in_the_first_folder_that_exists() {
+        let there = std::env::temp_dir();
+        let dir = StartDir::default()
+            .or(&None)
+            .or(&Some("/no/such/share".into()))
+            .or_folder_of("")
+            .or_folder_of(&there.join("a.patio").display().to_string());
+        let look = |dir: StartDir| {
+            crate::jobs::Job::spawn(
+                &eframe::egui::Context::default(),
+                DIALOG_THREAD,
+                move || dir.find(),
+            )
+            .wait()
+            .expect("the worker answers")
+        };
+        assert_eq!(look(dir), Some(there));
+        assert_eq!(look(StartDir::default().or_folder_of("")), None);
+    }
+
+    /// Looking a folder up on the UI thread froze the window for as long as a network drive took to answer.
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "do it on the dialog's worker")]
+    fn a_folder_is_never_looked_up_on_the_ui_thread() {
+        StartDir::default().find();
+    }
 
     #[test]
     fn old_and_partial_files_still_load() {

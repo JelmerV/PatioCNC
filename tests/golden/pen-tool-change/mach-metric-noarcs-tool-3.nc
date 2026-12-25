@@ -17,6 +17,7 @@ M3 S18000
 G4 P2
 (Operation 3: inside, tool 6 mm)
 G0 X45 Y20
+G0 Z5
 G0 Z0.5
 G1 Z0 F800
 (Pass 1)

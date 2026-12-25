@@ -9,6 +9,8 @@ use patiocnc_core::selection::Selection;
 use patiocnc_core::toolpath::generate;
 use patiocnc_core::{expand, shapes};
 
+mod shown;
+
 /// Six squares of 10 mm in a pocket operation, side by side; the second and the fourth on a layer of their own.
 fn app() -> App {
     let mut a = App::new(None);

@@ -321,8 +321,7 @@ impl App {
                     }
                 } else {
                     if let Some(title) = self.part_edit_title() {
-                        self.crumbs(ui);
-                        caption(ui, &title, (ui.available_width() * 0.45).min(250.));
+                        self.path_to_group(ui, &title);
                         self.part_done(ui);
                     } else {
                         let info = self.sel_info();
@@ -453,21 +452,33 @@ impl App {
         }
     }
 
-    /// The way to the opened group, *Drawing › Outer ›*: a click goes back there, as Done would.
-    fn crumbs(&mut self, ui: &mut Ui) {
+    /// The way to the opened group, *Drawing › Outer › Inner*: a click on one above it goes back there, as Done would. A name is cut
+    /// only when the row has no room for all of them beside Done and the button for the actions that do not fit.
+    fn path_to_group(&mut self, ui: &mut Ui, title: &str) {
         let mut above: Vec<String> = (self.open_groups().iter()).map(|n| n.to_string()).collect();
         above.pop();
         above.insert(0, tr("Drawing").into());
-        let most = (ui.available_width() * 0.3 / above.len() as f32).min(110.);
+        let gap = ui.spacing().item_spacing.x;
+        let done = crate::csd::text_w(ui, tr("Done")).ceil() + 2. * ui.spacing().button_padding.x;
+        let kept = done + 2. * gap + crate::theme::button::LARGE;
+        let marks = above.len() as f32 * (crate::csd::text_w(ui, "\u{203a}").ceil() + 2. * gap);
+        let room = (ui.available_width() - kept - marks).max(0.);
+        let wanted = crate::csd::text_w(ui, title).ceil() + 2.;
+        let widths: Vec<f32> = (above.iter())
+            .map(|n| crate::csd::text_w(ui, n).ceil())
+            .collect();
+        let most = longest(&widths, (room - wanted).max(room * 0.4));
         let mut to = None;
         for (depth, name) in above.iter().enumerate() {
-            let shown = crate::widgets::combo_elide(ui, name, most);
+            let shown = crate::widgets::elide_text(ui, name, most);
             let tip = tr("Close the groups inside this one and keep their changes");
             if ui.link(shown).on_hover_text(tip).clicked() {
                 to = Some(depth);
             }
             ui.weak("\u{203a}");
         }
+        let left = (ui.available_width() - kept).max(0.);
+        caption(ui, title, wanted.min(left));
         if let Some(depth) = to {
             let _ = self.close_groups_to(depth);
         }
@@ -548,6 +559,21 @@ fn caption(ui: &mut Ui, title: &str, width: f32) {
         egui::Label::new(title).truncate(),
     )
     .on_hover_text(title);
+}
+
+/// The width that names may have at most, so that together they take no more than `room`: the short ones keep theirs.
+fn longest(widths: &[f32], room: f32) -> f32 {
+    let mut sorted = widths.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let mut room = room;
+    for (i, w) in sorted.iter().enumerate() {
+        let share = room / (sorted.len() - i) as f32;
+        if *w > share {
+            return share;
+        }
+        room -= w;
+    }
+    f32::INFINITY
 }
 
 /// Keep the longest prefix that fits, reserving room for overflow only if needed.

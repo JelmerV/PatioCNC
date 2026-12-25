@@ -6,7 +6,7 @@
 (Pauses:                 The program stops 1 time with the spindle off: 'TEST 1: spindle off,)
 (                        tool up. Press Resume'. Resume it when you are ready; the spindle)
 (                        starts again by itself.)
-(Cutting:                Down to Z 7 mm. 1423 mm of cutting, about 2 min 22 s in all.)
+(Cutting:                Down to Z 7 mm. 1423 mm of cutting, about 2 min 21 s in all.)
 (End:                    Lifts to Z 15 mm, stops the spindle, goes to X0 Y0.)
 (Air cut (!):            Operations 1, 2, 3 run lifted off the stock: their lowest moves stay)
 (                        at least 2 mm above it, so nothing is cut.)
@@ -20,8 +20,8 @@ T1 M6 (Tool 1: 1/8in flat end mill)
 M3 S12000
 G4 P2
 (Operation 1: outside, tool 3.175 mm)
-G0 Z15
 G0 X45 Y13.412
+G0 Z15
 G0 Z10.5
 G1 Z10 F250
 (Pass 1)
@@ -1112,6 +1112,7 @@ M3 S12000
 G4 P2
 (Operation 3: outside, tool 6 mm)
 G0 X45 Y47
+G0 Z15
 G0 Z10.5
 G1 Z10 F250
 (Pass 1)

@@ -190,11 +190,11 @@ file or the change is not a plain bug fix. The descriptions tell what happened b
 | W2 | An outline drawn twice disappears; a copy 0.001 mm off is cut 3 mm **inside** the part | paste on top, or an import with double lines | fixed by 326 |
 | W3 | Parts no further apart than the tool are not separated, without a word | gap 6.00 mm, 6 mm tool (6.01 is cut) | fixed by 326 |
 | W4 | Surfacing leaves a strip 52.8 x 2.8 mm uncut | Pocket, *Surface* on, the default 200 x 150 stock, the 1 inch starter bit at 80 % (any stepover over 50 %) | fixed by 316 |
-| W5 | The floor of a narrow inlay pocket keeps a ridge up to 2.6 mm high; the plug stands proud. The note says the V-bit cuts all of it | strokes 4 to 6.6 mm wide, 60° bit and 1/8 inch mill | open |
-| W6 | An inlay does not close at square corners (0.8 mm proud, 1.3 mm at a triangle), nor where the plug has a hole narrower than the end mill (2.6 mm) | defaults, 60° bit and 1/8 inch mill | open |
+| W5 | The floor of a narrow inlay pocket keeps a ridge up to 2.6 mm high; the plug stands proud. The note says the V-bit cuts all of it | strokes 4 to 6.6 mm wide, 60° bit and 1/8 inch mill | fixed: the V-bit clears what the end mill cannot reach, and the plug wedges on its walls with room under it ([inlay fit](inlay-fit.md)) |
+| W6 | An inlay does not close at square corners (0.8 mm proud, 1.3 mm at a triangle), nor where the plug has a hole narrower than the end mill (2.6 mm) | defaults, 60° bit and 1/8 inch mill | fixed: corner passes, and the plug's holes are cleared ([inlay fit](inlay-fit.md)) |
 | W7 | Relief finishing cuts about 0.4 mm sideways into steep walls; up to one cell on a coarse model | cells of 0.25 mm; a 5 mm step on 0.8 mm cells is cut 4.8 mm too deep over that cell | open |
-| W8 | An inlay's V-bit ignores the pass depth | 30° bit, pass 0.5 mm: 2.7 mm at once, 0.3 mm wide | open |
-| W9 | Tipped V-bits leave ridges on a flat floor | bundled 20° bit with 0.1 mm tip, stepover 40 %: 0.32 mm of 0.5 mm | open |
+| W8 | An inlay's V-bit ignores the pass depth | 30° bit, pass 0.5 mm: 2.7 mm at once, 0.3 mm wide | fixed: it goes down in passes of the V-bit's own pass depth ([inlay fit](inlay-fit.md)) |
+| W9 | Tipped V-bits leave ridges on a flat floor | bundled 20° bit with 0.1 mm tip, stepover 40 %: 0.32 mm of 0.5 mm | open for V-carve's flat floor; an inlay's floor rings are spaced by the bit's real profile ([inlay fit](inlay-fit.md)) |
 | W10 | V-bits with a flat point are planned as if it were round | bundled SC54: up to 0.5 mm past the line; most others 0.1 mm | fixed by 326 |
 | W11 | Holes too small for a Chamfer's tip are skipped, or the whole chamfer gets a smaller overrun, without a word | 90° bit, 2 mm hole next to a bigger shape | open |
 | W12 | A drill larger than the drawn circle gives no note | 6 mm drill, 4 mm circle | open |

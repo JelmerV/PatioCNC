@@ -3,7 +3,7 @@
 (Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X55)
 (                        Y48.588.)
 (Tools:                  T1 1/8in flat end mill. No tool change.)
-(Cutting:                Down to Z -3 mm. 1017 mm of cutting, about 1 min 44 s in all.)
+(Cutting:                Down to Z -3 mm. 1007 mm of cutting, about 1 min 41 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - Mach3 / LinuxCNC)
 (Stock 200 x 150 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -16,6 +16,7 @@ M3 S12000
 G4 P2
 (Operation 1: outside, tool 3.175 mm)
 G0 X55 Y48.588
+G0 Z5
 G0 Z0.5
 G1 Z0 F250
 (Pass 1)
@@ -369,10 +370,10 @@ G1 X110.347 Y28.45
 G1 X110 Y28.412
 (Pass 2)
 G1 Z-2 F250
-G1 X74.588 F800
-G1 Z-1 F250
-G1 X65.412 F800
-G1 Z-2 F250
+G1 X77.587 F800
+G1 X74.587 Z-1
+G1 X65.412
+G1 X62.413 Z-2 F790.6
 G1 X30 F800
 G1 X29.611 Y28.46
 G1 X29.284 Y28.583
@@ -397,10 +398,10 @@ G1 X111.253 Y80.976
 G1 X111.436 Y80.678
 G1 X111.55 Y80.347
 G1 X111.588 Y80
-G1 Y59.588
-G1 Z-1 F250
-G1 Y50.412 F800
-G1 Z-2 F250
+G1 Y62.588
+G1 Y59.588 Z-1
+G1 Y50.412
+G1 Y47.412 Z-2 F790.6
 G1 Y30 F800
 G1 X111.54 Y29.611
 G1 X111.417 Y29.284
@@ -411,10 +412,10 @@ G1 X110.347 Y28.45
 G1 X110 Y28.412
 (Pass 3)
 G1 Z-3 F250
-G1 X74.588 F800
-G1 Z-1 F250
-G1 X65.412 F800
-G1 Z-3 F250
+G1 X80.587 F800
+G1 X74.587 Z-1
+G1 X65.412
+G1 X59.413 Z-3 F790.6
 G1 X30 F800
 G1 X29.611 Y28.46
 G1 X29.284 Y28.583
@@ -439,10 +440,10 @@ G1 X111.253 Y80.976
 G1 X111.436 Y80.678
 G1 X111.55 Y80.347
 G1 X111.588 Y80
-G1 Y59.588
-G1 Z-1 F250
-G1 Y50.412 F800
-G1 Z-3 F250
+G1 Y65.588
+G1 Y59.588 Z-1
+G1 Y50.412
+G1 Y44.412 Z-3 F790.6
 G1 Y30 F800
 G1 X111.54 Y29.611
 G1 X111.417 Y29.284

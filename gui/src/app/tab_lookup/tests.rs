@@ -598,7 +598,12 @@ fn a_save_dialog_that_cannot_open_says_so_and_leaves_no_quit_behind() {
     for kind in [DlgKind::Import, DlgKind::SaveAs] {
         let (mut a, _, _) = app();
         let (_hold, job) = Job::pending();
-        a.ui.dlg = Some(crate::app::Dlg { kind, job });
+        a.ui.dlg = Some(crate::app::Dlg {
+            kind,
+            job,
+            project: a.ui.file_work.project(),
+            spare: false,
+        });
         a.ui.pending = Some(Action::Quit);
         answer(&mut a, "Save");
         let said = a.ui.error.clone().unwrap_or_default();
@@ -632,6 +637,8 @@ fn quitting_does_not_wait_for_a_dialog_the_save_does_not_need() {
     a.ui.dlg = Some(crate::app::Dlg {
         kind: DlgKind::SaveAs,
         job,
+        project: a.ui.file_work.project(),
+        spare: false,
     });
     a.ui.pending = Some(Action::Quit);
     answer(&mut a, "Save");
@@ -711,6 +718,115 @@ fn cancel_takes_back_a_request_that_waits() {
         assert_eq!(a.ui.want_quit, !cancel);
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Save in the question before quitting, with the file written beside the window: it waits for the tabs, then for the disk, and quits
+/// with everything in the file.
+#[test]
+fn quitting_waits_for_the_tabs_and_then_for_the_file() {
+    use crate::app::file_work::Access;
+    let dir = temp("worker");
+    let path = dir.join("a.patio");
+    let (mut a, outer, inner) = app();
+    a.ui.file_work.inline = false;
+    a.doc.set_path(path.display().to_string());
+    a.enter_part_edit(outer);
+    a.enter_part_edit(inner);
+    by_hand(&mut a);
+    let (disk, wait) = std::sync::mpsc::channel::<()>();
+    a.file_work(&path, Access::Write, move || {
+        let _ = wait.recv();
+        Box::new(|_| {})
+    });
+    a.ui.pending = Some(Action::Quit);
+    answer(&mut a, "Save");
+    assert!(a.tabs_awaited() && !a.ui.file_work.saving());
+    frames(&mut a);
+    assert!(!a.part_editing() && a.ui.file_work.saving());
+    a.poll_file_work();
+    assert!(!path.exists() && !a.ui.want_quit);
+    drop(disk);
+    let since = Instant::now();
+    while !a.ui.want_quit {
+        a.poll_file_work();
+        assert!(
+            since.elapsed() < Duration::from_secs(60),
+            "{:?}",
+            a.ui.error
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    saved(&a);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Frames without a lookup's answer, until the files are read and written.
+fn files_end(a: &mut App) {
+    let since = Instant::now();
+    while a.writing_files() || a.ui.file_work.saving() || a.doc.path().is_empty() {
+        a.poll_file_work();
+        a.part_edit_guard();
+        assert!(since.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// A slow save that ends while a lookup runs leaves the lookup and its group alone; a project that is opened then stops it, and a
+/// group of that one starts anew.
+#[test]
+fn files_that_end_while_a_lookup_runs() {
+    let dir = temp("files");
+    let path = dir.join("a.patio");
+    let (mut a, outer, _) = app();
+    a.ui.file_work.inline = false;
+    a.write_project(&path.display().to_string());
+    a.enter_part_edit(outer);
+    by_hand(&mut a);
+    let first = stuck(&mut a, Duration::ZERO);
+    files_end(&mut a);
+    assert!(!first.is_cancelled() && a.part_editing());
+    assert!(matches!(a.canvas.tab_lookup.state, State::Running(_)));
+    let want = program(&wanted(&a));
+    look_up(&mut a);
+    assert!(a.tabs_looked_up());
+    assert_eq!(program(&a.whole_job()), want);
+
+    tab_w(&mut a, 0, 9.0);
+    let second = stuck(&mut a, Duration::ZERO);
+    a.perform(Action::Open(path.display().to_string()));
+    let since = Instant::now();
+    while a.part_editing() {
+        assert!(since.elapsed() < Duration::from_secs(60));
+        a.poll_file_work();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // opened again before a frame has seen that the first group is gone
+    a.enter_part_edit(outer);
+    by_hand(&mut a);
+    assert!(!a.tabs_looked_up());
+    assert!(second.is_cancelled());
+    late(&mut a);
+    assert!(!a.tabs_looked_up());
+    let want = program(&wanted(&a));
+    look_up(&mut a);
+    assert!(a.finish_part_edit());
+    assert_eq!(program(a.doc.data()), want);
+    assert!(a.ui.error.is_none(), "{:?}", a.ui.error);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A Done taken back by an edit leaves what waits for a save that is under way: that save is not about the group.
+#[test]
+fn an_edit_that_takes_done_back_leaves_what_waits_for_a_save() {
+    let (mut a, outer, _) = app();
+    a.enter_part_edit(outer);
+    by_hand(&mut a);
+    let _ = a.ui.file_work.begin_save("a.patio");
+    a.ui.after_save = Some(Action::New);
+    assert!(!a.finish_part_edit());
+    a.edit(None, |d| shapes::translate(&mut d.loops[0], 1.0, 0.0));
+    a.part_edit_guard();
+    assert!(!a.tabs_awaited() && a.ui.after_save.is_some());
 }
 
 fn tab_w(a: &mut App, op: usize, w: f64) {
@@ -807,57 +923,6 @@ fn the_toolpath_after_an_undo_is_the_one_before() {
     assert!(a.ui.error.is_none());
 }
 
-/// Tabs that are spread along the outlines are told of in the toolpath of the open group: once for a state of the operation, and no
-/// longer when they are where they were.
-#[test]
-fn an_open_group_tells_of_tabs_that_were_not_found() {
-    let (mut a, outer, _) = app();
-    a.enter_part_edit(outer);
-    by_hand(&mut a);
-    let told = |a: &App| a.ui.error.iter().any(|e| e.contains(NOTE));
-    a.start_generation();
-    lose(&mut a);
-    a.start_generation();
-    assert!(told(&a) && a.tp.jobs.gen_job.is_some());
-    a.ui.error = None;
-    a.start_generation();
-    assert!(!told(&a), "once");
-    tab_w(&mut a, 0, 9.0);
-    a.start_generation();
-    running(&mut a).since -= LIMIT;
-    a.start_generation();
-    assert!(told(&a), "another state");
-    a.do_undo();
-    a.start_generation();
-    look_up(&mut a);
-    a.start_generation();
-    assert_eq!(
-        program(&a.tp.state.gen_from.clone().unwrap()),
-        program(&wanted(&a))
-    );
-    assert!(!told(&a), "found now");
-}
-
-/// A copy for recovery that did not wait any longer tells of it too.
-#[test]
-fn a_copy_for_recovery_tells_of_tabs_that_were_not_found() {
-    let dir = temp("told");
-    let (mut a, outer, _) = app();
-    let ctx = a.ctx.clone();
-    a.ui.recovery = crate::recovery::State::start(Some(dir.clone()), &ctx);
-    a.enter_part_edit(outer);
-    by_hand(&mut a);
-    a.ui.theme_checked = Instant::now();
-    a.ui.recovery.due();
-    a.housekeeping(&ctx);
-    a.canvas.tab_lookup.waits = Instant::now().checked_sub(LIMIT);
-    a.housekeeping(&ctx);
-    assert!(a.ui.recovery.writes());
-    assert!(a.ui.error.iter().any(|e| e.contains(NOTE)));
-    drop(a);
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
 /// What was known for a group is not taken for it when it is opened again, nor for the same one in another project.
 #[test]
 fn a_group_that_is_opened_again_starts_anew() {
@@ -903,11 +968,13 @@ fn random_orders_leave_the_tabs_or_say_so() {
     random_orders(1..200);
 }
 
-/// More of them, by hand: about two minutes.
+/// More of them, by hand: about two minutes. Others in every run; a failure names its seed.
 #[test]
 #[ignore = "long"]
 fn many_random_orders_leave_the_tabs_or_say_so() {
-    random_orders(1_000..11_000);
+    let from = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    println!("from seed {from}");
+    random_orders(from..from + 10_000);
 }
 
 fn random_orders(seeds: std::ops::Range<u64>) {
@@ -1002,3 +1069,5 @@ fn gone(a: &mut App, slow: bool) -> bool {
     let _ = a.tabs_looked_up();
     true
 }
+
+mod told;

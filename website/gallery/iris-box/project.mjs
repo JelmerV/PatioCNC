@@ -22,7 +22,7 @@ export function project(box, part) {
   return {
     app: 'patio-cnc', v: 5, name: `Iris box: ${part.name}`,
     data: {
-      stock: { w: part.w, h: part.h, t: part.t, mat: part.wood === 'dark' ? 'darkwood' : 'wood', zr: 'll', zm: 'top', zh: 0 },
+      stock: { w: part.w, h: part.h, t: part.t, mat: part.wood === 'dark' ? 'darkwood' : 'wood', zr: 'll', zm: 'h', zh: 0 },
       job: { safe: 5 },
       ops, tools: Object.keys(TOOLS).filter(k => used.has(k)).map(k => TOOLS[k]), loops, groups: [], gcode: '', notes: notes(box, part),
       act: 1, oid: ops.length, sid: loops.length, layers: part.cuts.map((c, i) => ({ id: i + 1, name: c.name })),
@@ -69,7 +69,8 @@ function notes(b, part) {
     '', 'Putting it together', ...STEPS(b).map((l, i) => `${i + 1}. ${l}`),
     '', 'Before cutting for real',
     `- PatioCNC uses your own machine for this project. It needs at least ${part.w} x ${part.h} mm of travel (File > Machines). Check the tools, feeds and depths too.`,
-    '- Set X0 Y0 at the lower-left corner and Z0 on the top of the stock, and tick "Air cut" in each operation for a first run.',
+    '- Measure the stock and enter its thickness in Job setup. Z0 is on the bed under it, so every depth counts from that thickness.',
+    '- Set X0 Y0 at the lower-left corner and Z0 on the bed, and tick "Air cut" in each operation for a first run.',
   ].join('\n');
 }
 
@@ -90,6 +91,7 @@ function fitNotes(b) {
     '- The grooves of the box are cut in the body wood. If that is much softer or harder than the thin wood, cut this sheet in it too.',
     '', 'Before cutting for real',
     '- PatioCNC uses your own machine for this project (File > Machines). Check the tools, feeds and depths.',
-    '- Set X0 Y0 at the lower-left corner and Z0 on the top of the stock, and tick "Air cut" in each operation for a first run.',
+    '- Measure the stock and enter its thickness in Job setup. Z0 is on the bed under it, so every depth counts from that thickness.',
+    '- Set X0 Y0 at the lower-left corner and Z0 on the bed, and tick "Air cut" in each operation for a first run.',
   ].join('\n');
 }

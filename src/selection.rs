@@ -52,6 +52,44 @@ pub fn items(d: &ProjectData, sel: &Selection) -> Vec<SelItem> {
     sel.iter().filter_map(|&id| item(d, id)).collect()
 }
 
+/// The operation (its index, `Move::op`) whose cut passes nearest to `p` seen from above, within `tol` mm, with the distance. Of cuts
+/// that lie on each other the last operation's, which is drawn over the others. Rapids and straight plunges are not looked at.
+pub fn pick_cut(moves: &[crate::moves::Move], p: [f64; 2], tol: f64) -> Option<(usize, f64)> {
+    let mut best: Option<(usize, f64)> = None;
+    for m in moves.iter().filter(|m| m.cut) {
+        let reach = best.map_or(tol, |(_, d)| d) + 1e-6;
+        let (a, b) = ([m.from[0], m.from[1]], [m.to[0], m.to[1]]);
+        // a program has up to millions of moves: most are nowhere near, which the box tells without a distance
+        let far = |i: usize| p[i] < a[i].min(b[i]) - reach || p[i] > a[i].max(b[i]) + reach;
+        if a == b || far(0) || far(1) {
+            continue;
+        }
+        let d = crate::shapes::seg_dist(p, a, b);
+        if d <= reach && d <= tol {
+            // nearly as near is on top of it, so a later operation takes over and the distance stays the smaller one
+            best = Some((m.op, best.map_or(d, |(_, was)| d.min(was))));
+        }
+    }
+    best
+}
+
+/// What a click on the drawing takes when an outline and a cut are both near it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShapeOrCut {
+    Shape,
+    Cut,
+}
+
+/// The nearer of an outline at `shape` mm and a cut at `cut` mm from a click, where less than `same` mm is no difference: a cut that
+/// runs on its outline (an engraving). The click then means the operation, unless one is `open`: its shapes are being picked.
+pub fn shape_or_cut(shape: f64, cut: f64, same: f64, open: bool) -> ShapeOrCut {
+    if cut + same < shape || (!open && cut <= shape + same) {
+        ShapeOrCut::Cut
+    } else {
+        ShapeOrCut::Shape
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Membership {
     Text(i64),
@@ -329,5 +367,63 @@ mod sel_item_tests {
             .collect::<Vec<_>>(),
             vec![a, b, inst]
         );
+    }
+
+    fn cut(op: usize, from: [f64; 3], to: [f64; 3]) -> crate::moves::Move {
+        crate::moves::Move {
+            from,
+            to,
+            cut: true,
+            dt: 0.0,
+            feed: 1000.0,
+            stop: false,
+            pass: 1,
+            op,
+            role: Default::default(),
+            lap: false,
+        }
+    }
+
+    #[test]
+    fn the_nearest_cut_is_picked() {
+        let rapid = crate::moves::Move {
+            cut: false,
+            ..cut(3, [0.0, 5.0, 5.0], [100.0, 5.0, 5.0])
+        };
+        let moves = [
+            cut(0, [0.0, 0.0, -1.0], [100.0, 0.0, -1.0]),
+            cut(1, [0.0, 8.0, -1.0], [100.0, 8.0, -1.0]),
+            rapid,
+            cut(2, [50.0, 4.0, 5.0], [50.0, 4.0, -5.0]),
+        ];
+        let pick = |p, tol| pick_cut(&moves, p, tol);
+        assert_eq!(pick([20.0, 1.0], 3.0), Some((0, 1.0)));
+        assert_eq!(pick([20.0, 6.0], 3.0), Some((1, 2.0)));
+        // a rapid, a plunge, past the end of a cut, nowhere near
+        assert_eq!(pick([20.0, 4.0], 3.0), None);
+        assert_eq!(pick([50.0, 4.0], 3.0), None);
+        assert_eq!(pick([104.0, 0.0], 3.0), None);
+        assert_eq!(pick([20.0, 50.0], 3.0), None);
+        assert_eq!(pick_cut(&[], [0.0, 0.0], 3.0), None);
+        // two operations along the same line: the one drawn on top, whatever comes after it elsewhere
+        let twice = [
+            cut(0, [0.0, 0.0, -1.0], [100.0, 0.0, -1.0]),
+            cut(1, [100.0, 0.0, -1.0], [0.0, 0.0, -1.0]),
+            cut(1, [0.0, 0.0, -1.0], [0.0, 90.0, -1.0]),
+        ];
+        assert_eq!(pick_cut(&twice, [50.0, 1.0], 3.0), Some((1, 1.0)));
+    }
+
+    #[test]
+    fn the_nearer_of_an_outline_and_a_cut_is_taken() {
+        let take = |shape, cut, open| shape_or_cut(shape, cut, 0.5, open);
+        for open in [false, true] {
+            assert_eq!(take(3.0, 1.0, open), ShapeOrCut::Cut);
+            assert_eq!(take(1.0, 3.0, open), ShapeOrCut::Shape);
+            assert_eq!(take(f64::INFINITY, 1.0, open), ShapeOrCut::Cut);
+        }
+        // on each other
+        assert_eq!(take(1.0, 1.0, false), ShapeOrCut::Cut);
+        assert_eq!(take(1.0, 1.0, true), ShapeOrCut::Shape);
     }
 }

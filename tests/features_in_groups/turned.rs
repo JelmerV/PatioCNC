@@ -354,3 +354,61 @@ fn a_turned_plug_comes_out_of_a_mirrored_group_in_its_place() {
         }
     }
 }
+
+/// A plug that turned with its group until it does not fit on its blank: the refusal names that, and what it says to do helps.
+#[test]
+fn a_plug_that_turned_off_its_blank_is_said_to() {
+    let mut f = shapes::blank_project();
+    let d = &mut f.data;
+    (d.stock.w, d.stock.h) = (91.0, 91.0);
+    d.loops = vec![shapes::new_rect([8.0, 8.0], [83.0, 83.0], 0.0, None)];
+    patiocnc_core::ids::normalize(d);
+    let square = Selection::from([d.loops[0].id]);
+    linked::add_inlay(d, &square, None).unwrap();
+    (d.stock.w, d.stock.h) = (200.0, 200.0);
+    let piece = |d: &ProjectData| d.ops[1].p.piece.clone().unwrap();
+    assert_eq!((piece(d).w, piece(d).h), (91.0, 91.0));
+    let mut doc = Document::new(f, String::new());
+    let all = doc.data().loops.iter().map(|l| l.id).collect();
+    let top = group(&mut doc, &all);
+    let refused = |doc: &Document| generate_parts(doc.data(), Units::Metric).err();
+    let turn = |doc: &mut Document, deg: f64| {
+        edit(doc, |d| {
+            let i = d.instances.iter_mut().find(|i| i.id == top);
+            i.unwrap().rot_deg = deg;
+        })
+    };
+    assert_eq!(refused(&doc), None);
+    turn(&mut doc, 30.0);
+    let said = refused(&doc).expect("a refusal");
+    assert!(said.contains("does not fit on its blank"), "{said}");
+    // the ways out that it gives: the group back, a smaller pocket, or a larger blank with the plug in its middle
+    turn(&mut doc, 0.0);
+    assert_eq!(refused(&doc), None);
+    turn(&mut doc, 30.0);
+    edit(&mut doc, |d| {
+        let l = d.parts[0].loops.iter_mut().find(|l| l.grp.is_none());
+        let l = l.unwrap();
+        let c = shapes::bbox(l).unwrap();
+        let c = [(c[0] + c[2]) / 2.0, (c[1] + c[3]) / 2.0];
+        let small = shapes::new_rect(c.map(|v| v - 25.0), c.map(|v| v + 25.0), 0.0, None);
+        (l.pts, l.rc) = (small.pts, small.rc);
+    });
+    assert_eq!(refused(&doc), None);
+    doc.undo(Scope::All).unwrap();
+    assert_eq!(refused(&doc).as_ref(), Some(&said));
+    let (pocket, op) = (doc.data().ops[0].id, doc.data().ops[1].id);
+    let larger = PlugPiece {
+        w: 120.0,
+        h: 120.0,
+        ..piece(doc.data())
+    };
+    put_plug_on_piece(&mut doc, pocket, op, Some(larger)).unwrap();
+    assert_eq!(refused(&doc), Some(said), "the plug keeps its place");
+    edit(&mut doc, |d| {
+        let mut all = d.parts[0].groups.iter_mut();
+        let f = all.find_map(|g| g.linked.as_mut()).unwrap();
+        f.set_plug_center([60.0; 2]);
+    });
+    assert_eq!(refused(&doc), None);
+}

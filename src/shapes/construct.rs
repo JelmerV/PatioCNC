@@ -318,7 +318,8 @@ pub fn blank_project() -> ProjectFile {
                 mat: "wood".into(),
                 cut: String::new(),
                 zr: "ll".into(),
-                zm: "top".into(),
+                // the bed: a wrong Z zero then leaves the tool in the air above the stock, not in it
+                zm: crate::modes::ZZero::Height.wire().into(),
                 zh: 0.0,
             },
             job: Job {

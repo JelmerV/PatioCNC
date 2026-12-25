@@ -30,7 +30,7 @@ fn every_type_comes_back_from_a_save() {
     crate::persistence::validate_and_normalize(&mut f.data);
     let j = json_of(&f);
     assert_eq!(j["data"]["loops"][0]["cv"]["n"], json!("csyc"));
-    assert_eq!(j["v"], json!(6));
+    assert_eq!(j["v"], json!(persistence::CURRENT_VERSION));
     let text = save_project(&f).expect("saves");
     let back = load_project(&text).expect("loads");
     assert_eq!(back.data.loops, f.data.loops);

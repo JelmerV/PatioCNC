@@ -909,7 +909,11 @@ pub(crate) fn relief_from_a_circle() -> (
         .value
         .unwrap();
     scripted::run(&mut doc, None, |d| {
-        let p = patiocnc_core::shapes::new_op_params(d, patiocnc_core::opkind::OpKind::Relief);
+        let p = patiocnc_core::shapes::new_op_params(
+            d,
+            &Default::default(),
+            patiocnc_core::opkind::OpKind::Relief,
+        );
         let id = patiocnc_core::ids::OperationId::from_wire(d.oid + 1).unwrap();
         d.ops.push(patiocnc_core::model::Operation {
             id,

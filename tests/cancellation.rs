@@ -1,6 +1,6 @@
 //! Cancellation (R4.1b): a generation cancelled at any check it makes returns `Cancelled` and leaves nothing behind. Every
 //! attempt below shares one cache; whatever a cancelled attempt computed, the next complete generation is the same as a cold one.
-use patiocnc_core::pieces::{generate_parts_cached, PartOutput};
+use patiocnc_core::sheets::{self, SheetOutput};
 use patiocnc_core::toolpath::{Cache, Cancel, GenError};
 use patiocnc_core::{load_project, ProjectData, Units};
 use std::path::PathBuf;
@@ -15,7 +15,7 @@ fn project(name: &str) -> ProjectData {
 }
 
 /// What a generation publishes: each part's text, notes and times.
-fn published(parts: &[PartOutput]) -> Vec<String> {
+fn published(parts: &[SheetOutput]) -> Vec<String> {
     parts
         .iter()
         .map(|p| {
@@ -32,7 +32,7 @@ fn published(parts: &[PartOutput]) -> Vec<String> {
 }
 
 fn cold(d: &ProjectData) -> Vec<String> {
-    published(&generate_parts_cached(d, Units::Metric, &Cache::new(), &Cancel::never()).unwrap())
+    published(&sheets::generate_cached(d, Units::Metric, &Cache::new(), &Cancel::never()).unwrap())
 }
 
 /// Cancels generations of `d` on `cache` at ever later checks (`step`) until one runs through, which must publish `cold`; `each`
@@ -48,7 +48,7 @@ fn sweep(
     let mut n = 1;
     let mut cancelled = 0;
     loop {
-        match generate_parts_cached(d, Units::Metric, cache, &Cancel::after_checks(n)) {
+        match sheets::generate_cached(d, Units::Metric, cache, &Cancel::after_checks(n)) {
             Err(GenError::Cancelled) => {
                 cancelled += 1;
                 each(cache);
@@ -81,7 +81,7 @@ fn cancel_everywhere_in(name: &str, d: &ProjectData, step: impl Fn(u64) -> u64) 
     assert!(cancelled > 0, "{name}");
     // and once more from the same cache, without cancellation: nothing left to prepare
     let before = cache.stats().prepare_runs;
-    let warm = generate_parts_cached(d, Units::Metric, &cache, &Cancel::never()).unwrap();
+    let warm = sheets::generate_cached(d, Units::Metric, &cache, &Cancel::never()).unwrap();
     same(&published(&warm), &cold, name);
     assert_eq!(
         cache.stats().prepare_runs,
@@ -157,8 +157,8 @@ fn a_cancelled_profile_and_pocket_job_leaves_nothing_behind() {
     }
 }
 
-/// A pocket and its plug cut from a piece of its own: two parts, the piece's after the main one.
-fn plug_on_a_piece() -> ProjectData {
+/// A pocket and its plug on a sheet of its own: a program for each sheet.
+fn plug_on_a_sheet() -> ProjectData {
     use patiocnc_core::shapes;
     let mut f = shapes::blank_project();
     let d = &mut f.data;
@@ -168,8 +168,14 @@ fn plug_on_a_piece() -> ProjectData {
     let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-    let piece = patiocnc_core::pieces::default_piece(&d.stock);
-    shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+    let board = patiocnc_core::sheets::plug_stock(&d.stock);
+    shapes::put_plug_on_sheet(
+        d,
+        pocket,
+        plug,
+        &patiocnc_core::sheets::PlugPlace::New(board),
+    )
+    .unwrap();
     f.data
 }
 
@@ -179,11 +185,12 @@ fn a_cancelled_job_with_parts_leaves_nothing_behind() {
 }
 
 #[test]
-fn a_cancelled_job_with_a_separate_piece_leaves_nothing_behind() {
-    let d = plug_on_a_piece();
-    let parts = generate_parts_cached(&d, Units::Metric, &Cache::new(), &Cancel::never()).unwrap();
-    assert_eq!(parts.len(), 2, "the main part and the piece's");
-    cancel_everywhere_in("plug on a piece", &d, each);
+fn a_cancelled_job_with_two_sheets_leaves_nothing_behind() {
+    let d = plug_on_a_sheet();
+    let parts =
+        sheets::generate_cached(&d, Units::Metric, &Cache::new(), &Cancel::never()).unwrap();
+    assert_eq!(parts.len(), 2, "one per sheet");
+    cancel_everywhere_in("plug on a sheet", &d, each);
 }
 
 /// A split export cancelled at any check returns `Cancelled` and writes no file; the next complete one is the cold one.
@@ -308,7 +315,7 @@ fn a_cancelled_relief_and_flute_leave_nothing_behind() {
 #[test]
 fn a_flag_set_before_the_start_does_nothing_at_all() {
     let cache = Cache::new();
-    let r = generate_parts_cached(
+    let r = sheets::generate_cached(
         &project("two_ops_toolchange"),
         Units::Metric,
         &cache,
@@ -336,7 +343,7 @@ fn a_cancelled_plan_of_prepared_operations_leaves_nothing_behind() {
         let d = project(name);
         let cold = cold(&d);
         let prepared = Cache::with_budget(256 << 20, 0);
-        generate_parts_cached(&d, Units::Metric, &prepared, &Cancel::never()).unwrap();
+        sheets::generate_cached(&d, Units::Metric, &prepared, &Cancel::never()).unwrap();
         prepared.reset_counts();
         let (cancelled, planning) = sweep(name, &d, &prepared, &cold, each, |c| {
             let s = c.stats();
@@ -348,7 +355,7 @@ fn a_cancelled_plan_of_prepared_operations_leaves_nothing_behind() {
         assert!(s.plan_runs > 0, "{name}: {s:?}");
         // the same with the plans memoised: none of the planning's checks
         let warm = Cache::new();
-        generate_parts_cached(&d, Units::Metric, &warm, &Cancel::never()).unwrap();
+        sheets::generate_cached(&d, Units::Metric, &warm, &Cancel::never()).unwrap();
         let (_, memoised) = sweep(name, &d, &warm, &cold, each, |_| {});
         assert!(
             planning > memoised,
@@ -374,10 +381,10 @@ fn a_cancelled_generation_keeps_no_partial_plan() {
         let mut kept = 0;
         loop {
             let cache = Cache::new();
-            match generate_parts_cached(&d, Units::Metric, &cache, &Cancel::after_checks(n)) {
+            match sheets::generate_cached(&d, Units::Metric, &cache, &Cancel::after_checks(n)) {
                 Err(GenError::Cancelled) => {
                     kept += cache.stats().plan_entries;
-                    let next = generate_parts_cached(&d, Units::Metric, &cache, &Cancel::never());
+                    let next = sheets::generate_cached(&d, Units::Metric, &cache, &Cancel::never());
                     same(
                         &published(&next.unwrap()),
                         &cold,

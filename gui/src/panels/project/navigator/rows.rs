@@ -87,6 +87,7 @@ impl App {
             return;
         }
         let states = self.op_states();
+        let cuts = self.cuts();
         let timing = if self.gen_stale() || self.job_failed() {
             None
         } else {
@@ -116,7 +117,14 @@ impl App {
                         .map(|t| t.total());
                     let (rect, gesture) = ui
                         .push_id(op.id, |ui| {
-                            self.operation_row(ui, i, states[i], time, linked.contains(&op.id))
+                            self.operation_row(
+                                ui,
+                                i,
+                                states[i],
+                                time,
+                                linked.contains(&op.id),
+                                &cuts,
+                            )
                         })
                         .inner;
                     rows.push((op.id, rect));
@@ -286,6 +294,7 @@ impl App {
         state: OpState,
         minutes: Option<f64>,
         linked: bool,
+        cuts: &patiocnc_core::sheets::Cuts,
     ) -> (Rect, Option<Gesture>) {
         let d = self.doc.data();
         let o = &d.ops[i];
@@ -399,11 +408,17 @@ impl App {
         let short = tool
             .map(|t| format!("Ø{}", patiocnc_core::toollib::fmt_dia(t.dia, &t.sys, true)))
             .unwrap_or_else(|| tr("no tool").into());
-        let stock_t = patiocnc_core::pieces::cut_thickness(o, &d.stock);
-        let depth = match row_depth(d, &o.p, tool, stock_t) {
-            Some(depth) => fmt_len(ui, depth),
-            None => format!("{} {}", tr("Width"), fmt_len(ui, o.p.depth)),
-        };
+        let mut depths: Vec<String> = Vec::new();
+        for t in cuts.thicknesses(d, i) {
+            let text = match row_depth(d, &o.p, tool, t) {
+                Some(depth) => fmt_len(ui, depth),
+                None => format!("{} {}", tr("Width"), fmt_len(ui, o.p.depth)),
+            };
+            if !depths.contains(&text) {
+                depths.push(text);
+            }
+        }
+        let depth = depths.join(", ");
         let summary = format!("{short} · {depth}");
         let measure = |b: &opstate::Badge| opstate::width(ui, std::slice::from_ref(b), &small, 1);
         let sub = ui.visuals().weak_text_color();

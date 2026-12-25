@@ -408,7 +408,7 @@ const SETTINGS: &[(&str, &str, Val)] = &[
     ("hatch", n_("hatching"), Val::Text),
     ("repeat", n_("repeats"), Val::Num),
     ("dwell", n_("dwell"), Val::Num),
-    ("piece", n_("plug piece"), Val::Text),
+    ("sheet", n_("sheet of the plug"), Val::Text),
     ("start", n_("start point"), Val::Text),
     ("preset", n_("preset"), Val::Text),
     ("side", n_("chamfer side"), Val::Text),
@@ -661,7 +661,47 @@ fn tool_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
     }
 }
 
+/// The sheets added, removed, renamed or changed. Sheet 1's own board is told apart by [`other_changes`].
+fn sheet_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>) {
+    let mut say = |text: String| {
+        out.push(Change {
+            setting: Some("sheet"),
+            ..Change::new(Area::Stock, text)
+        })
+    };
+    let had = |s: &&crate::model::Sheet, d: &ProjectData| d.sheets.iter().any(|o| o.id == s.id);
+    let added = after.sheets.iter().filter(|s| !had(s, before)).count();
+    let removed = before.sheets.iter().filter(|s| !had(s, after)).count();
+    if added > 0 {
+        say(tr_n(added as u64, "{n} sheet added", "{n} sheets added"));
+    }
+    if removed > 0 {
+        say(tr_n(
+            removed as u64,
+            "{n} sheet removed",
+            "{n} sheets removed",
+        ));
+    }
+    let kept = || {
+        (before.sheets.iter())
+            .filter_map(|b| Some((b, after.sheets.iter().find(|a| a.id == b.id)?)))
+    };
+    if before.stock.name != after.stock.name || kept().any(|(b, a)| b.stock.name != a.stock.name) {
+        say(tr("Sheet renamed").to_string());
+    }
+    let changed = |b: &crate::model::Sheet, a: &crate::model::Sheet| {
+        crate::sheets::unnamed(&b.stock) != crate::sheets::unnamed(&a.stock) || b.clamps != a.clamps
+    };
+    let n = kept().filter(|(b, a)| changed(b, a)).count();
+    if n > 0 {
+        say(tr_n(n as u64, "{n} sheet changed", "{n} sheets changed"));
+    } else if kept().any(|(b, a)| (b.x, b.y) != (a.x, a.y)) {
+        say(tr("Sheets moved").to_string());
+    }
+}
+
 fn other_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>) {
+    sheet_changes(before, after, out);
     let (s0, s1) = (&before.stock, &after.stock);
     if s0.w != s1.w || s0.h != s1.h {
         out.push(Change {
@@ -1205,6 +1245,7 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
             Some("thickness") => tr("Change stock thickness"),
             Some("zero") => tr("Move work zero"),
             Some("material") => tr("Change stock material"),
+            Some("sheet") => &c.text,
             _ => tr("Change job settings"),
         }
         .to_string();

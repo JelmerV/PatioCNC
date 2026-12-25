@@ -147,7 +147,7 @@ fn next_free(from: u64, used: &HashSet<ObjectId>) -> u64 {
 }
 
 /// Every id slot of the project that draws from the shape-id counter, in a fixed order: the top-level shapes, then each Part's id
-/// and its shapes, then the instances, then the instances nested in Parts. Shapes, Parts and instances share one id space,
+/// and its shapes, then the instances, then the instances nested in Parts, then the sheets. They all share one id space,
 /// so a selection can carry a plain id.
 fn id_slots(d: &mut ProjectData) -> Vec<&mut ObjectId> {
     let mut v: Vec<&mut ObjectId> = d.loops.iter_mut().map(|l| &mut l.id).collect();
@@ -159,10 +159,11 @@ fn id_slots(d: &mut ProjectData) -> Vec<&mut ObjectId> {
     }
     v.extend(d.instances.iter_mut().map(|i| &mut i.id));
     v.extend(nested);
+    v.extend(d.sheets.iter_mut().map(|s| &mut s.id));
     v
 }
 
-/// Every valid id in use: shapes, Parts, Part shapes and instances, nested ones included.
+/// Every valid id in use: shapes, Parts, Part shapes and instances, nested ones included, and sheets.
 pub fn all_ids(d: &ProjectData) -> HashSet<ObjectId> {
     let shapes = d.loops.iter().map(|l| l.id);
     let parts = d
@@ -177,6 +178,7 @@ pub fn all_ids(d: &ProjectData) -> HashSet<ObjectId> {
     shapes
         .chain(parts)
         .chain(insts)
+        .chain(d.sheets.iter().map(|s| s.id))
         .filter(|&id| id.is_real())
         .collect()
 }
@@ -198,10 +200,11 @@ fn ids_for_allocation(d: &ProjectData) -> HashSet<ObjectId> {
 
 /// Gives every shape in `d.loops` (and every Part, Part shape and instance, which share the id space) a valid, unique id: one
 /// that is 0, `>= EXPANDED_ID`, or a repeat of an id an earlier slot already has is given the next free id, in slot order (shapes,
-/// then Parts with their shapes, then instances, then nested ones); the first slot with a given valid id keeps it. Then `sid`
+/// then Parts with their shapes, then instances, then nested ones, then sheets); the first slot with a given valid id keeps it. Then `sid`
 /// is kept below
 /// `EXPANDED_ID` and at least as large as every id in use, so [`fresh`] never hands one out again. The instances of a renumbered
-/// Part and the manual tabs on a renumbered Part shape follow it ([`follow_renumbered_parts`]); a generated set's record and a
+/// Part and the manual tabs on a renumbered Part shape follow it ([`follow_renumbered_parts`]), and so do the plugs put on a
+/// renumbered sheet; a generated set's record and a
 /// text's source that name a repeated shape id are dropped, not kept on the first (`model::generated::drop_ambiguous`).
 /// Deterministic, and a second call changes nothing.
 pub fn normalize(d: &mut ProjectData) {
@@ -209,6 +212,7 @@ pub fn normalize(d: &mut ProjectData) {
     // the shape that was meant
     crate::model::generated::drop_ambiguous(d);
     let before = part_ids(d);
+    let sheets: Vec<ObjectId> = d.sheets.iter().map(|s| s.id).collect();
     let mut used = ids_for_allocation(d);
     // Hand out ids above everything already in the file (and above a valid `sid`), never from 1, so a repeated run sees
     // exactly the ids it made and cannot shuffle them. A corrupt `sid >= EXPANDED_ID` is discarded so the counter stays clean.
@@ -236,6 +240,21 @@ pub fn normalize(d: &mut ProjectData) {
         .unwrap_or(0)
         .max(base_sid);
     follow_renumbered_parts(d, &before);
+    follow_renumbered_sheets(d, &sheets);
+}
+
+/// Points a plug's sheet at the id [`normalize`] gave that sheet; `before` are the ids of the sheets until then. An id that two sheets
+/// shared stays with the one that kept it, or the first.
+fn follow_renumbered_sheets(d: &mut ProjectData, before: &[ObjectId]) {
+    let now: Vec<ObjectId> = d.sheets.iter().map(|s| s.id).collect();
+    for o in &mut d.ops {
+        let Some(old) = o.p.sheet.filter(|id| id.is_real() && !now.contains(id)) else {
+            continue;
+        };
+        if let Some(new) = (before.iter().position(|id| *id == old)).and_then(|k| now.get(k)) {
+            o.p.sheet = Some(*new);
+        }
+    }
 }
 
 /// The ids of every Part and of its shapes, in Part order, before [`normalize`] hands out new ones.
@@ -278,7 +297,7 @@ fn follow_renumbered_parts(d: &mut ProjectData, before: &[(ObjectId, Vec<ObjectI
     }
 }
 
-/// Hands out one id no shape, Part or instance uses, below `EXPANDED_ID`, and records it in `d.sid`.
+/// Hands out one id no shape, Part, instance or sheet uses, below `EXPANDED_ID`, and records it in `d.sid`.
 pub fn fresh(d: &mut ProjectData) -> ObjectId {
     Fresh::new(d).next(d)
 }
@@ -459,6 +478,35 @@ mod tests {
         assert!(got
             .iter()
             .all(|&id| id > ObjectId::NONE && id < ObjectId::from_wire(EXPANDED_ID)));
+    }
+
+    #[test]
+    fn a_plug_follows_its_renumbered_sheet() {
+        let mut blank = crate::shapes::blank_project().data;
+        blank.loops = loops(&[1]).loops;
+        let all = blank.loops.iter().map(|l| l.id).collect();
+        crate::shapes::add_operation(&mut blank, &all, crate::opkind::OpKind::Online);
+        let sheet = |id: u64| crate::model::Sheet {
+            id: ObjectId::from_wire(id),
+            x: 0.0,
+            y: 0.0,
+            stock: blank.stock.clone(),
+            clamps: None,
+        };
+        let on = |id: u64| {
+            let mut o = blank.ops[0].clone();
+            o.p.sheet = Some(ObjectId::from_wire(id));
+            o
+        };
+        // a shape has the id of the second sheet
+        let mut d = loops(&[5]);
+        d.sheets = vec![sheet(4), sheet(5)];
+        d.ops = vec![on(4), on(5), on(9), on(0)];
+        normalize(&mut d);
+        assert_ne!(d.sheets[1].id.get(), 5);
+        let now: Vec<_> = d.ops.iter().map(|o| o.p.sheet).collect();
+        let was = |id| Some(ObjectId::from_wire(id));
+        assert_eq!(now, [was(4), Some(d.sheets[1].id), was(9), was(0)]);
     }
 
     #[test]

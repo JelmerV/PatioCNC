@@ -245,7 +245,7 @@ pub(super) fn relief_depth(
         tr("typed in").to_string()
     } else {
         match ctx.model_h {
-            Some(h) if h > ctx.stock_t + 1e-6 => crate::widgets::localize(
+            Some(h) if ctx.boards.iter().any(|t| h > t + 1e-6) => crate::widgets::localize(
                 ui,
                 &tr_f(
                     "model is {h} mm: capped by stock",

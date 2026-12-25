@@ -10,11 +10,11 @@ use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::*;
 use patiocnc_core::opkind::OpKind;
-use patiocnc_core::pieces::generate_parts;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes::linked::{self, check_cutting, Feature};
 use patiocnc_core::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
 use patiocnc_core::shapes::{self, LinkedOffset, OffsetSide};
+use patiocnc_core::sheets;
 use patiocnc_core::{load_project_with_report, parts, save_project, why};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,7 +26,7 @@ fn document(data: ProjectData) -> Document {
 fn programs(d: &ProjectData) -> Vec<Result<Vec<String>, String>> {
     ([Units::Metric, Units::Imperial].into_iter())
         .map(|u| {
-            let parts = generate_parts(d, u)?;
+            let parts = sheets::generate(d, u)?;
             Ok(parts.iter().map(|p| p.out.lines.join("\n")).collect())
         })
         .collect()
@@ -133,7 +133,13 @@ fn put(rng: &mut Rng, d: &mut ProjectData, inlays: bool, named: &mut usize) {
             if linked::add_inlay(d, &[source].into_iter().collect(), None).is_ok() {
                 if rng.below(2) == 0 {
                     let (pocket, plug) = (d.ops[was].id, d.ops[was + 1].id);
-                    shapes::put_plug_on_piece(d, pocket, plug, None);
+                    shapes::put_plug_on_sheet(
+                        d,
+                        pocket,
+                        plug,
+                        &patiocnc_core::sheets::PlugPlace::BesidePocket,
+                    )
+                    .unwrap();
                 }
                 name(d, named);
             }

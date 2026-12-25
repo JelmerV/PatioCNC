@@ -26,6 +26,8 @@ use super::{outcome, run_continuous, update_operations, Outcome};
 pub enum Intent {
     /// The stock becomes this; finger joints follow a new thickness in the same step.
     Stock(Stock),
+    /// The board of the sheet with this id becomes this (`commands::sheets::set_stock`).
+    Sheet(ObjectId, Stock),
     /// The clamp list becomes this.
     Clamps(Vec<Clamp>),
     /// A new operation of this kind for the selection (Inlay adds its pair).
@@ -77,6 +79,7 @@ impl Intent {
     pub fn is_gesture(&self) -> bool {
         match self {
             Intent::Stock(_)
+            | Intent::Sheet(..)
             | Intent::Clamps(_)
             | Intent::Operation(_)
             | Intent::Operations(..)
@@ -110,6 +113,8 @@ pub enum Note {
     /// The finger joints (or other generated shapes) do not fit the new stock, or could not follow it at all: the sentence
     /// that says so.
     Fingers(String),
+    /// Why the sheet stays as it was.
+    Sheet(String),
     /// The new operation reuses geometry other operations cut; they keep their links.
     GeometryReused,
 }
@@ -144,7 +149,13 @@ impl Intent {
     pub fn apply_to(&self, d: &mut ProjectData) -> Option<Note> {
         match self {
             Intent::Stock(s) => {
-                return super::project::stock_following(d, s.clone()).map(Note::Fingers)
+                return crate::sheets::set_first_stock(d, s.clone()).map(Note::Fingers)
+            }
+            Intent::Sheet(id, s) => {
+                return match super::sheets::restock(d, *id, s.clone()) {
+                    Ok(note) => note.map(Note::Fingers),
+                    Err(e) => Some(Note::Sheet(e.to_string())),
+                }
             }
             Intent::Clamps(v) => d.clamps = v.clone(),
             Intent::AddOperation(sel, kind) => {
@@ -259,16 +270,20 @@ impl Intent {
     pub fn changes(&self, d: &ProjectData) -> Option<(Vec<Change>, Option<Note>)> {
         let one = |differs: bool, change: Change| if differs { vec![change] } else { vec![] };
         let batch = match self {
-            // a new thickness refits the finger joints, which is the helper's to decide
+            // a new thickness refits the finger joints, and other sheets may have to make room or take the new Z zero: the helper decides
+            Intent::Stock(s) if *s != d.stock && !d.sheets.is_empty() => return None,
             Intent::Stock(s) if (s.t - d.stock.t).abs() > 1e-12 => return None,
-            // a new Z zero takes the plug pieces along
-            Intent::Stock(s)
-                if (&s.zm, s.zh) != (&d.stock.zm, d.stock.zh)
-                    && d.ops.iter().any(|o| o.p.piece.is_some()) =>
-            {
-                return None
-            }
             Intent::Stock(s) => one(*s != d.stock, Change::SetStock(s.clone())),
+            Intent::Sheet(id, s) => {
+                let k = crate::sheets::index_of(d, *id);
+                let same = k.is_some_and(|k| *crate::sheets::all(d)[k].stock == *s);
+                if same {
+                    vec![]
+                } else {
+                    // the other sheets may have to make room
+                    return None;
+                }
+            }
             Intent::Clamps(v) => one(*v != d.clamps, Change::SetClamps(v.clone())),
             Intent::AddOperation(sel, kind) => {
                 if shapes::tool_missing(d, *kind).is_some() {

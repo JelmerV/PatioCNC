@@ -59,7 +59,7 @@ pub(super) struct Job<'a> {
     pub notes: Vec<Note>,
 }
 
-/// Stage 1: refuses an inlay without one placement, expands the project, refuses numbers no machine could use and inches on a post
+/// Stage 1: refuses several sheets in one program and an inlay without one placement, expands the project, refuses numbers no machine could use and inches on a post
 /// that writes none, and words which used tools the machine's limits hold.
 pub(super) fn resolve_job<'a>(
     data: &'a ProjectData,
@@ -67,6 +67,15 @@ pub(super) fn resolve_job<'a>(
     post: &dyn Post,
     cancel: &Cancel,
 ) -> Result<Job<'a>, GenError> {
+    // one program is cut from one stock: `sheets::jobs` makes a project per sheet, and nothing else may cut them all from the first
+    if crate::sheets::several(data) {
+        return Err(GenError::failed(
+            NoteCode::Other,
+            crate::i18n::tr(
+                "This project has several sheets, which this version cannot export yet.",
+            ),
+        ));
+    }
     // an inlay on a repeated Part or live array has no one placement: refused before anything is expanded
     if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() {
         return Err(GenError::failed(NoteCode::InlayPlacement, e));

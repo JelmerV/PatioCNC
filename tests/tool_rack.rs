@@ -200,9 +200,9 @@ fn rack_slots_are_the_t_numbers_of_the_mach3_text() {
 fn export_summary_and_header_show_the_resolved_atc_numbers() {
     let d = rack();
     let mut out = generate(&d, Units::Metric).unwrap();
-    let rows = patiocnc_core::summary::describe(&d, &out, Units::Metric, false);
+    let rows = patiocnc_core::summary::describe(&d, &out, Units::Metric);
     let tools = &rows.iter().find(|r| r.label == "Tools").unwrap().text;
-    patiocnc_core::summary::add_header(&mut out, &d, Units::Metric, false);
+    patiocnc_core::summary::add_header(&mut out, &d, Units::Metric);
     let header = out.lines.iter().find(|l| l.contains("Tools:")).unwrap();
     for label in [format!("T5 {EIGHTH}"), format!("T7 {SIX}")] {
         assert!(tools.contains(&label), "{tools}");
@@ -674,7 +674,7 @@ fn the_spindle_stop_property_comes_from_the_machine() {
     assert!(o.lines.contains(&"M06T5".to_string()) && o.lines.contains(&"G43H5".to_string()));
     // and the whole program, its split files and its plug pieces all write with it
     assert!(
-        patiocnc_core::pieces::generate_parts(&d, Units::Metric).unwrap()[0]
+        patiocnc_core::sheets::generate(&d, Units::Metric).unwrap()[0]
             .out
             .lines
             .contains(&"M06T5".to_string())

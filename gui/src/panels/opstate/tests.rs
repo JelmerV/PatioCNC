@@ -122,6 +122,7 @@ fn the_states_follow_the_toolpath_and_are_worked_out_once_per_version() {
     a.tp.state.checks.push(
         0,
         Finding {
+            sheet: None,
             kind: Kind::TooDeep,
             op: Some(0),
             mv: None,
@@ -167,12 +168,13 @@ fn an_operation_is_updating_until_the_warnings_of_its_toolpath_are_in() {
 }
 
 #[test]
-fn a_warning_about_a_plug_piece_counts_on_its_operation() {
+fn a_warning_on_another_sheet_counts_on_its_operation() {
     let mut a = settled();
-    // a plug cut from its own piece of stock: its job keeps every operation in its place (`pieces::split`)
+    // the job of every sheet keeps each operation in its place (`sheets::jobs`)
     a.tp.state.checks.push(
         1,
         Finding {
+            sheet: None,
             kind: Kind::TooDeep,
             op: Some(0),
             mv: None,
@@ -189,6 +191,7 @@ fn a_warning_about_a_plug_piece_counts_on_its_operation() {
 fn a_collision_with_a_clamp_is_an_error_as_in_the_warnings_list() {
     let mut a = settled();
     let finding = |kind| Finding {
+        sheet: None,
         kind,
         op: Some(0),
         mv: None,

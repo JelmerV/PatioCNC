@@ -2,8 +2,8 @@
 use patiocnc_core::{
     generate, load_project,
     model::PostPackage,
-    pieces,
     post::{Dialect, PropValue},
+    sheets,
     split::{generate_files, Split},
     Units,
 };
@@ -73,7 +73,7 @@ fn whole_and_split_exports_obey_the_posts_annotation_style() {
         for numbered in [false, true] {
             let d = project(style, numbered);
             let raw = generate(&d, Units::Metric).unwrap();
-            let whole = pieces::generate_parts(&d, Units::Metric).unwrap();
+            let whole = sheets::generate(&d, Units::Metric).unwrap();
             check(&whole[0].out, style, numbered);
             // Added comments never change the moves the final text describes.
             let before = patiocnc_core::verify::trace(&raw.lines);
@@ -122,9 +122,15 @@ fn whole_and_split_exports_obey_the_posts_annotation_style() {
                 patiocnc_core::opkind::OpKind::Inlay,
             );
             let (pocket, plug) = (inlay.ops[0].id, inlay.ops[1].id);
-            let piece = pieces::default_piece(&inlay.stock);
-            patiocnc_core::shapes::put_plug_on_piece(&mut inlay, pocket, plug, Some(piece));
-            let parts = pieces::generate_parts(&inlay, Units::Metric).unwrap();
+            let board = patiocnc_core::sheets::plug_stock(&inlay.stock);
+            patiocnc_core::shapes::put_plug_on_sheet(
+                &mut inlay,
+                pocket,
+                plug,
+                &patiocnc_core::sheets::PlugPlace::New(board),
+            )
+            .unwrap();
+            let parts = sheets::generate(&inlay, Units::Metric).unwrap();
             assert_eq!(parts.len(), 2);
             for p in &parts {
                 check(&p.out, style, numbered);

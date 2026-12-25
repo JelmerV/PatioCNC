@@ -4,7 +4,7 @@ use patiocnc_core::curve::{Contour, Seg};
 use patiocnc_core::model::{Machine, ProjectData};
 use patiocnc_core::sim::{GridLimits, Sim};
 use patiocnc_core::toolpath::NoteLevel;
-use patiocnc_core::{checks, persistence, pieces, replay, Units};
+use patiocnc_core::{checks, persistence, replay, sheets, Units};
 use std::sync::OnceLock;
 
 #[path = "../examples/robin_feeder/main.rs"]
@@ -40,32 +40,35 @@ fn the_published_project_is_current() {
     assert!(notes.is_empty(), "import notes: {notes:?}");
 }
 
-/// One board from one side, and the red wood on a blank of its own, in under an hour.
+/// One board from one side, and the red wood on a sheet of its own, in under an hour.
 #[test]
 fn the_board_cuts_without_findings() {
     let d = on_a_machine();
-    let parts = pieces::generate_parts(&d, Units::Metric).unwrap();
+    let parts = sheets::generate(&d, Units::Metric).unwrap();
     assert_eq!(parts.len(), 2, "the board and the red wood");
-    let main = pieces::split(&d).0;
     for part in &parts {
         let notes = part.out.notes.iter();
         let bad: Vec<_> = notes.filter(|n| n.level != NoteLevel::Info).collect();
         assert!(bad.is_empty(), "{bad:?}");
-        let data = part.piece.as_ref().map_or(&main, |p| &p.data);
-        let found = checks::run(data, &part.out).into_iter();
+        let found = checks::run_sheet(&d, part.index, &part.data, &part.out).into_iter();
         let found: Vec<_> = found.map(|f| f.msg).collect();
         assert!(found.is_empty(), "{found:?}");
         // the program stops to change the tool, never for glue to dry
         let stops = part.out.lines.iter().filter(|l| l.starts_with("M0"));
-        assert_eq!(stops.count(), if part.piece.is_some() { 1 } else { 3 });
+        assert_eq!(stops.count(), if part.index == 0 { 3 } else { 1 });
     }
     let time: f64 = parts.iter().map(|p| p.out.time_min).sum();
     assert!(time < 60.0, "{time:.1} min");
 }
 
+/// What is cut from the board itself.
+fn board(d: &ProjectData) -> ProjectData {
+    sheets::jobs(d).swap_remove(0).data.into_owned()
+}
+
 /// The board after some of its operations, on a grid of at most 11 million cells.
 fn cut(d: &ProjectData) -> Sim {
-    let d = &pieces::split(d).0;
+    let d = &board(d);
     let out = patiocnc_core::generate(d, Units::Metric).unwrap();
     let played = replay::replay(&out.lines, d);
     assert!(played.unknown.is_empty());
@@ -338,7 +341,7 @@ fn the_tray_holds_what_the_page_says() {
 fn the_through_cuts_follow_the_thickness_of_the_board() {
     let mut d = on_a_machine();
     d.stock.t = 12.6;
-    let out = patiocnc_core::generate(&pieces::split(&d).0, Units::Metric).unwrap();
+    let out = patiocnc_core::generate(&board(&d), Units::Metric).unwrap();
     let deepest = |name: &str| {
         let op = d.ops.iter().position(|o| o.name == name).unwrap();
         let moves = out.moves.iter().filter(|m| m.op == op);

@@ -7,7 +7,9 @@
 //! through one [`Probe`]: the text is read once more, skipping everything but the job, the operations and the marks of the shapes.
 //! What a rule cannot read refuses the file ([`Unreadable`]): read past, it would be a group, an air cut or a tab lost without a word.
 
+mod blanks;
 mod groups;
+pub(crate) use blanks::blanks_as_sheets;
 pub(crate) use groups::{groups, import_groups, marked};
 
 use crate::i18n::{n_, tr_f};
@@ -195,6 +197,8 @@ pub(crate) fn foreign(probe: &Probe) -> Result<Option<&'static str>, Unreadable>
         Some("job.post")
     } else if !probe.old_tab_ops()?.is_empty() {
         Some("tabPts.l")
+    } else if probe.has_blanks()? {
+        Some("piece")
     } else if marks().any(|m| m.ops.is_some()) {
         Some("loops.ops")
     } else {
@@ -202,7 +206,8 @@ pub(crate) fn foreign(probe: &Probe) -> Result<Option<&'static str>, Unreadable>
     })
 }
 
-/// What a PutiaCNC file holds that PutiaCNC never had: curves, groups in groups, linked features or generated sets.
+/// What a PutiaCNC file holds that PutiaCNC never had: curves, groups in groups, linked features, generated sets or more than one
+/// sheet.
 /// Such a file was not written by it.
 pub(crate) fn newer_than_putia(d: &ProjectData) -> Option<&'static str> {
     let mut groups = (d.groups.iter()).chain(d.parts.iter().flat_map(|p| &p.groups));
@@ -210,9 +215,10 @@ pub(crate) fn newer_than_putia(d: &ProjectData) -> Option<&'static str> {
         Some(n_("curves"))
     } else if crate::nesting::is_nested(d) {
         Some(n_("groups in groups"))
+    } else if groups.any(|g| g.linked.is_some() || g.generated.is_some()) {
+        Some(n_("linked or generated shapes"))
     } else {
-        (groups.any(|g| g.linked.is_some() || g.generated.is_some()))
-            .then_some(n_("linked or generated shapes"))
+        (!d.sheets.is_empty()).then_some(n_("several sheets"))
     }
 }
 

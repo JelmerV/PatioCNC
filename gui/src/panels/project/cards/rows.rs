@@ -1,5 +1,5 @@
 //! The main rows of an operation card on the shared form rows ([`crate::fields::row`]): the type and cut direction, the
-//! tools, the pen's rows, the second tool and the plug's piece, depth and pass, the flat floor and the holding tabs. Each group
+//! tools, the pen's rows, the second tool and the plug's sheet, depth and pass, the flat floor and the holding tabs. Each group
 //! is a [`Section`]; the sections of a card share a label column at least `lmin` wide, so their controls line up.
 //!
 //! Every row still records itself (`rec`, `rec_off`) for the card-row tests, and the values keep their meaning: an override
@@ -8,14 +8,15 @@
 use eframe::egui::{self, Response, Ui};
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::ids::OperationId;
-use patiocnc_core::model::{OpParams, PlugPiece, Tool};
+use patiocnc_core::model::{OpParams, Stock, Tool};
 use patiocnc_core::opkind::{self, OpKind, PassCount, Setting};
 use patiocnc_core::settings::{FieldContext, FieldKind, FieldValue};
+use patiocnc_core::sheets::PlugPlace;
 
 use crate::fields::number;
 use crate::fields::row::{Reset, Section, GAP};
 use crate::fields::{combo, combo_width};
-use crate::panels::{clean, tool_pd_of, xy_picker, MATERIALS, PIECE_ZMODES};
+use crate::panels::{clean, tool_pd_of, xy_picker, MATERIALS, SHEET_ZMODES};
 use crate::toolpick::Picked;
 use crate::widgets::{self, len_unit, Tip};
 
@@ -26,7 +27,8 @@ mod pen;
 mod plug;
 mod tabs;
 pub(super) use pen::{pen_depth_rows, pen_rows};
-pub(super) use plug::{fit_row, piece_rows, second_tool_rows, vbit_pass_row};
+pub(in crate::panels::project) use plug::SheetOut;
+pub(super) use plug::{fit_row, second_tool_rows, sheet_rows, vbit_pass_row};
 pub(super) use tabs::tab_rows;
 
 fn scale(ui: &Ui) -> f32 {
@@ -396,14 +398,14 @@ pub(super) fn finish_steps(
 }
 
 /// Depth (or Cut through + optional offset), the pass depth (no override: the tool's own) and the pass count.
-/// When Cut through is checked, depth follows the stock thickness `thick` plus the optional offset instead of being
-/// measured from stock top.
+/// When Cut through is checked, depth follows the thickness of each sheet it cuts from (`boards`) plus the optional offset instead of
+/// being measured from stock top.
 pub(super) fn depth_rows(
     ui: &mut Ui,
     id: OperationId,
     p: &mut OpParams,
     tools: &[Tool],
-    thick: f64,
+    boards: &[f64],
     lmin: f32,
 ) -> bool {
     let k = p.kind;
@@ -423,7 +425,12 @@ pub(super) fn depth_rows(
     let mut through = p.through;
     let mut offset = p.through_offset.unwrap_or(0.0);
     let off_set = p.through_offset.is_some();
-    let eff_now = p.effective_depth(thick);
+    let thick = boards.iter().copied().fold(f64::MIN, f64::max);
+    let eff_now = boards
+        .iter()
+        .map(|t| p.effective_depth(*t))
+        .fold(f64::INFINITY, f64::min);
+    let now = super::depths(ui, p, boards);
     let show_depth = opkind::shows(k, Setting::Depth, p);
     let pass_tip = tip_of(k, Setting::PassDepth);
 
@@ -446,7 +453,7 @@ pub(super) fn depth_rows(
             .note(from);
     } else {
         let note = if eff_now > 0.0 {
-            tr_f("= {d}", &[("d", &widgets::fmt_len(ui, eff_now))])
+            tr_f("= {d}", &[("d", &now)])
         } else {
             tr("depth must be above 0").to_string()
         };

@@ -9,7 +9,7 @@ impl App {
     pub(super) fn apply_panel_intent(&mut self, ui: &mut Ui, intent: &Intent) {
         let r = patiocnc_core::commands::panel::apply(&mut self.doc, intent);
         match self.command(r).flatten() {
-            Some(Note::Fingers(m)) => {
+            Some(Note::Fingers(m) | Note::Sheet(m)) => {
                 if self.ui.error.is_none() {
                     self.say(crate::app::Level::Warning, m);
                 }

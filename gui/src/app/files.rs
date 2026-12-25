@@ -588,30 +588,17 @@ impl App {
         });
     }
 
-    /// The G-code files an export writes: the main piece to `path`, then one per plug piece next to it ("name-plug.nc").
+    /// The G-code files an export writes: with one sheet `path`, with several one per sheet next to it ("name-sheet-2-plug.nc").
     #[cfg(test)]
     pub fn gcode_files(&self, path: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
-        let Some(o) = &self.tp.state.output else {
+        let st = &self.tp.state;
+        let Some(d) = &st.out_from else {
             return vec![];
         };
-        let mut v = vec![(path.to_path_buf(), o.program_text())];
-        for pp in &self.tp.state.pieces {
-            let suffix = if self.tp.state.pieces.len() == 1 {
-                "-plug".to_string()
-            } else {
-                format!("-plug-{}", pp.job.op_index + 1)
-            };
-            let stem = path
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let name = match path.extension() {
-                Some(e) => format!("{stem}{suffix}.{}", e.to_string_lossy()),
-                None => format!("{stem}{suffix}"),
-            };
-            v.push((path.with_file_name(name), pp.output.program_text()));
-        }
-        v
+        let parts: Vec<SheetPart> = st.first.iter().chain(&st.others).cloned().collect();
+        (Self::sheet_files(d, &parts, path).into_iter())
+            .map(|(p, out)| (p, out.program_text()))
+            .collect()
     }
 
     /// Export G-code: with two or more operations that can stand alone the export window asks how to split the program first.
@@ -648,13 +635,14 @@ impl App {
             .or_else(|| self.tp.state.gen_error.clone())
     }
 
-    /// Freezes the current toolpath, plug pieces and project snapshot before the save dialog opens.
+    /// Freezes the current toolpaths and project snapshot before the save dialog opens.
     fn capture_output_snapshot(&self) -> Option<ExportSnapshot> {
         patiocnc_core::shapes::linked::check_cutting(self.doc.data()).ok()?;
         if patiocnc_core::why::relief_out_of_date(self.doc.data()).is_some() {
             return None;
         }
-        let output = self.tp.state.output.as_ref().map(std::sync::Arc::clone)?;
+        let first = self.tp.state.first.clone()?;
+        let parts = std::iter::once(first).chain(self.tp.state.others.iter().cloned());
         let data = self
             .tp
             .state
@@ -668,8 +656,7 @@ impl App {
             Units::Metric
         };
         Some(ExportSnapshot {
-            output,
-            pieces: self.tp.state.pieces.clone(),
+            parts: parts.collect(),
             data,
             units,
             split: patiocnc_core::split::Split::One,
@@ -677,23 +664,21 @@ impl App {
         })
     }
 
-    fn plug_files(
-        pieces: &[PiecePart],
+    /// The files of `parts`, the programs of sheets of `d`.
+    fn sheet_files(
+        d: &patiocnc_core::ProjectData,
+        parts: &[SheetPart],
         path: &std::path::Path,
     ) -> Vec<(std::path::PathBuf, std::sync::Arc<Output>)> {
-        let mut v = Vec::with_capacity(pieces.len());
-        for pp in pieces {
-            let suffix = if pieces.len() == 1 {
-                "-plug".to_string()
-            } else {
-                format!("-plug-{}", pp.job.op_index + 1)
-            };
-            v.push((
-                Self::split_path(path, &suffix),
-                std::sync::Arc::clone(&pp.output),
-            ));
-        }
-        v
+        (parts.iter())
+            .map(|p| {
+                let suffix = patiocnc_core::sheets::file_suffix(d, p.index);
+                (
+                    Self::split_path(path, &suffix),
+                    std::sync::Arc::clone(&p.output),
+                )
+            })
+            .collect()
     }
 
     /// Makes and writes the files on a worker thread. A split export makes each file's toolpath again, from the cache the toolpath
@@ -732,7 +717,7 @@ impl App {
         wake: &dyn Fn(),
     ) -> Result<ExportDone, GenError> {
         let split = snap.split != patiocnc_core::split::Split::One;
-        let mut out: Vec<(std::path::PathBuf, std::sync::Arc<Output>)> = if split {
+        let out: Vec<(std::path::PathBuf, std::sync::Arc<Output>)> = if split {
             let files = patiocnc_core::split::generate_files_with(
                 &snap.data,
                 snap.units,
@@ -754,9 +739,8 @@ impl App {
                 })
                 .collect()
         } else {
-            vec![(path.to_path_buf(), std::sync::Arc::clone(&snap.output))]
+            Self::sheet_files(&snap.data, &snap.parts, path)
         };
-        out.extend(Self::plug_files(&snap.pieces, path));
         if !progress.begin_writing(cancel, out.len()) {
             return Err(GenError::Cancelled);
         }
@@ -842,7 +826,7 @@ impl App {
                 self.say(
                     Level::Info,
                     tr_f(
-                        "Saved {n} files: {names}. Each piece has its own work zero.",
+                        "Saved {n} files: {names}. Each sheet has its own work zero.",
                         &[("n", &done.names.len()), ("names", &done.names.join(", "))],
                     ),
                 );
@@ -938,18 +922,17 @@ impl App {
             if p.extension().is_none() {
                 p.set_extension("html");
             }
-            let mut parts = vec![patiocnc_core::pieces::PartOutput {
-                piece: None,
-                out: (*snap.output).clone(),
-            }];
-            parts.extend(
-                snap.pieces
-                    .into_iter()
-                    .map(|pp| patiocnc_core::pieces::PartOutput {
-                        piece: Some(pp.job),
-                        out: (*pp.output).clone(),
-                    }),
-            );
+            let sheets = patiocnc_core::sheets::all(&snap.data);
+            let parts: Vec<patiocnc_core::sheets::SheetOutput> = (snap.parts.iter())
+                .filter_map(|p| {
+                    Some(patiocnc_core::sheets::SheetOutput {
+                        index: p.index,
+                        id: sheets.get(p.index)?.id,
+                        data: std::sync::Arc::clone(&p.data),
+                        out: (*p.output).clone(),
+                    })
+                })
+                .collect();
             let info = patiocnc_core::setupsheet::SheetInfo {
                 version: env!("CARGO_PKG_VERSION").into(),
             };
@@ -969,9 +952,7 @@ impl App {
     }
 
     pub fn can_split(&self) -> bool {
-        patiocnc_core::split::groups(self.doc.data(), patiocnc_core::split::Split::PerOperation)
-            .len()
-            >= 2
+        patiocnc_core::split::can_split(self.doc.data())
     }
 
     /// Where the dialogs of the G-code and the setup sheet open: the folder last exported to, else the project's own, else the one

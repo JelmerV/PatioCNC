@@ -32,8 +32,8 @@ pub enum Feature {
         pocket: OperationId,
         plug: OperationId,
         sources: Vec<ObjectId>,
-        /// On its own blank: the plug's centre relative to the blank's lower-left corner. On the main stock (no
-        /// blank): the offset of the plug's centre from the pocket's, so the plug moves with its pocket.
+        /// Put on a sheet: the plug's centre from the sheet's lower-left corner. Beside its pocket (no
+        /// sheet): the offset of the plug's centre from the pocket's, so the plug moves with its pocket.
         center_mm: [f64; 2],
         /// For a plug that came out of a turned or moved group ([`placed`]): the directions in which the pocket is mirrored left to
         /// right, counter-clockwise from those of the drawing, 0 up to 180 degrees. `center_mm` is in those directions.
@@ -112,7 +112,7 @@ impl Feature {
         }
     }
 
-    /// [`Feature::contours`] with where the drawing of `d` is placed: a plug on a blank of its own stays on that blank
+    /// [`Feature::contours`] with where the drawing of `d` is placed: a plug put on a sheet stays in its place there,
     /// however its group is placed.
     fn contours_at(&self, d: &ProjectData, frame: &Frame) -> Result<Vec<Path>, &'static str> {
         let paths = match self {
@@ -124,14 +124,15 @@ impl Feature {
                 ..
             } => {
                 let turned = turn_deg.filter(|t| *t != 0.0).map(placed::turned);
-                let piece = d
-                    .ops
-                    .iter()
+                let op = (d.ops.iter())
                     .find(|op| op.id == *plug && op.p.kind == crate::opkind::OpKind::Plug)
-                    .ok_or_else(|| tr("The linked plug operation is missing."))?
-                    .p
-                    .piece
-                    .as_ref();
+                    .ok_or_else(|| tr("The linked plug operation is missing."))?;
+                let sheet = crate::sheets::plugs::of_plug(d, op);
+                if op.p.sheet.is_some() && sheet.is_none() {
+                    return Err(tr(
+                        "The sheet of the linked plug is no longer in the project.",
+                    ));
+                }
                 // The plug follows the pocket as it is cut now: added or removed islands included.
                 let outlines = pocket_outlines(d, *pocket)?;
                 if frame.repeated() || outlines.iter().any(|l| !l.closed() || l.arr.is_some()) {
@@ -139,10 +140,10 @@ impl Feature {
                         "The linked pocket can only cut closed outlines without a live array.",
                     ));
                 }
-                if piece.is_some() && matches!(frame, Frame::Group(None)) {
+                if sheet.is_some() && matches!(frame, Frame::Group(None)) {
                     return Err(tr("The plug placement is out of range."));
                 }
-                let place = frame.place(piece.is_some());
+                let place = frame.place(sheet.is_some());
                 let outlines: Vec<Cow<LoopData>> = (outlines.into_iter())
                     .map(|l| match place {
                         Some(i) => Cow::Owned(crate::parts::shape_world(i, l)),
@@ -155,9 +156,8 @@ impl Feature {
                     .collect();
                 let [x0, y0, x1, y1] = super::bbox_many(outlines.iter().map(Cow::as_ref))
                     .ok_or_else(|| tr("The linked pocket has no outlines."))?;
-                let piece = piece.map(|p| p.effective(&d.stock));
                 let center = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
-                let [cx, cy] = match piece {
+                let [cx, cy] = match sheet {
                     Some(_) => *center_mm,
                     None => [center[0] + center_mm[0], center[1] + center_mm[1]],
                 };
@@ -168,21 +168,23 @@ impl Feature {
                 {
                     return Err(tr("The plug placement is out of range."));
                 }
-                let [px, py] = piece.as_ref().map_or([0.0, 0.0], |p| [p.x, p.y]);
+                let [px, py] = sheet.map_or([0.0, 0.0], |s| [s.x, s.y]);
                 if ![px, py, x0, y0, x1, y1]
                     .into_iter()
                     .all(|v| v.is_finite() && v.abs() <= 1_000_000.0)
                 {
                     return Err(tr("The plug placement is out of range."));
                 }
-                if let Some(p) = &piece {
+                if let Some(s) = sheet {
                     let [half_w, half_h] = [(x1 - x0) / 2.0, (y1 - y0) / 2.0];
-                    if cx - half_w < 0.0
-                        || cy - half_h < 0.0
-                        || cx + half_w > p.w
-                        || cy + half_h > p.h
+                    // against the edge of its sheet, its place is a rounding error off
+                    let hair = 1e-6;
+                    if cx - half_w < -hair
+                        || cy - half_h < -hair
+                        || cx + half_w > s.stock.w + hair
+                        || cy + half_h > s.stock.h + hair
                     {
-                        return Err(tr(scope::OFF_BLANK));
+                        return Err(tr(scope::OFF_SHEET));
                     }
                 }
                 // Mirror the same region, including its holes. The existing Plug strategy
@@ -378,34 +380,41 @@ pub fn follow_mirror(d: &mut ProjectData, sel: &Selection) {
     }
 }
 
-/// Moves a linked plug between its blank and the main stock, as `put_plug_on_piece` does for an unlinked
-/// plug: off the blank it sits 10 mm to the right of the pocket (and moves with it from then on); onto a blank
-/// it is centred on it. In a group this is so in the group's own directions. Returns false, changing nothing, when no
+/// Whether `plug_id` is the linked plug of `pocket_id`, on the drawing or in a group.
+pub(crate) fn is_plug(d: &ProjectData, pocket_id: OperationId, plug_id: OperationId) -> bool {
+    let this = |g: &ShapeGroup| matches!(&g.linked, Some(Feature::InlayPlug { pocket, plug, .. }) if *pocket == pocket_id && *plug == plug_id);
+    d.groups.iter().any(this) || d.parts.iter().any(|p| p.groups.iter().any(this))
+}
+
+/// Puts a linked plug on `sheet` or beside its pocket, as `put_plug_on_sheet` does for an unlinked
+/// plug: beside the pocket it sits 10 mm to the right of it (and moves with it from then on); on a sheet its
+/// centre is `centre` from the sheet's corner. In a group this is so in the group's own directions. Returns false, changing nothing, when no
 /// linked feature, on the drawing or in a group, holds this pocket and plug.
 pub(crate) fn move_plug(
     d: &mut ProjectData,
     pocket_id: OperationId,
     plug_id: OperationId,
-    piece: &Option<crate::model::PlugPiece>,
+    sheet: Option<ObjectId>,
+    centre: Option<[f64; 2]>,
 ) -> bool {
     let this = |f: &Feature| matches!(f, Feature::InlayPlug { pocket, plug, .. } if *pocket == pocket_id && *plug == plug_id);
-    let on_blank = piece.as_ref().map(|p| {
-        let p = p.effective(&d.stock);
-        [p.w / 2.0, p.h / 2.0]
-    });
     let op = d.ops.iter().position(|o| o.id == plug_id);
-    let was_on_blank = op.is_some_and(|op| d.ops[op].p.piece.is_some());
+    let was = op.and_then(|op| d.ops[op].p.sheet);
+    if was == sheet {
+        return d.groups.iter().any(|g| g.linked.as_ref().is_some_and(this))
+            || (d.parts.iter())
+                .any(|p| p.groups.iter().any(|g| g.linked.as_ref().is_some_and(this)));
+    }
     let mut found = false;
     scope::each_with(d, this, |d| {
         found = true;
-        let to = match (was_on_blank, on_blank) {
+        let to = match centre {
             // the offset from the pocket's centre to the plug's, as the unlinked plug is mirrored and moved by its width + 10 mm
-            (true, None) => pocket_outlines(d, pocket_id)
+            None => pocket_outlines(d, pocket_id)
                 .ok()
                 .and_then(super::bbox_many)
                 .map_or([0.0, 0.0], |[x0, _, x1, _]| [(x1 - x0) + 10.0, 0.0]),
-            (false, Some(centre)) => centre,
-            _ => return,
+            Some(centre) => centre,
         };
         if op.is_none() {
             return;
@@ -421,9 +430,35 @@ pub(crate) fn move_plug(
         }
     });
     if let (true, Some(op)) = (found, op) {
-        d.ops[op].p.piece.clone_from(piece);
+        d.ops[op].p.sheet = sheet;
     }
     found
+}
+
+/// The sheet plug operation `plug` was put on goes: the plug stays where it is drawn, from now on at its distance from the pocket.
+pub(crate) fn leave_sheet(d: &mut ProjectData, plug: OperationId) {
+    let this = |f: &Feature| matches!(f, Feature::InlayPlug { plug: p, .. } if *p == plug);
+    scope::each_with(d, this, |d| {
+        let centre = |b: [f64; 4]| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+        let found = d.groups.iter().find_map(|g| match &g.linked {
+            Some(f @ Feature::InlayPlug { pocket, .. }) if this(f) => Some((g.id, *pocket)),
+            _ => None,
+        });
+        let Some((group, pocket)) = found else { return };
+        let from = (pocket_outlines(d, pocket).ok()).and_then(super::bbox_many);
+        let now = super::bbox_many(members(d, group));
+        let (Some(from), Some(now)) = (from.map(centre), now.map(centre)) else {
+            return;
+        };
+        for g in d.groups.iter_mut().filter(|g| g.id == group) {
+            if let Some(Feature::InlayPlug { center_mm, .. }) = &mut g.linked {
+                *center_mm = [now[0] - from[0], now[1] - from[1]];
+            }
+        }
+    });
+    for o in d.ops.iter_mut().filter(|o| o.id == plug) {
+        o.p.sheet = None;
+    }
 }
 
 /// The outlines linked feature `group` is made from, as it reads them now.
@@ -620,9 +655,16 @@ pub fn add_inlay(
     let pocket = next.ops[first].id;
     let plug = next.ops[first + 1].id;
     next.loops.truncate(start);
-    let piece = crate::pieces::default_piece(&next.stock);
-    let center_mm = [piece.w / 2.0, piece.h / 2.0];
-    next.ops[first + 1].p.piece = Some(piece);
+    // a board of its own, as large as the one the pocket is in
+    let on = crate::sheets::plugs::of_operation(&next, pocket);
+    let stock = crate::sheets::all(&next)
+        .get(on)
+        .map_or_else(|| next.stock.clone(), |s| s.stock.clone());
+    let stock = crate::sheets::plug_stock(&stock);
+    let center_mm = [stock.w / 2.0, stock.h / 2.0];
+    let place = crate::sheets::PlugPlace::New(stock);
+    let sheet = crate::sheets::plugs::sheet_for(&mut next, &place).map_err(|e| e.text())?;
+    next.ops[first + 1].p.sheet = sheet;
     let feature = Feature::InlayPlug {
         pocket,
         plug,
@@ -804,17 +846,19 @@ fn geometry(l: &LoopData) -> LoopData {
     }
 }
 
-/// The settings and source outlines a feature's geometry depends on, for an inlay the blank of its plug too.
+/// The settings and source outlines a feature's geometry depends on, for an inlay its plug's sheet too.
 fn inputs_hash(d: &ProjectData, feature: &Feature) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(feature).ok()?.hash(&mut h);
     if let Feature::InlayPlug { plug, .. } = feature {
         for o in d.ops.iter().filter(|o| o.id == *plug) {
-            let piece = o.p.piece.as_ref().map(|p| p.effective(&d.stock));
-            piece
-                .map(|p| [p.x, p.y, p.w, p.h].map(f64::to_bits))
-                .hash(&mut h);
+            o.p.sheet.hash(&mut h);
+            if let Some(s) = crate::sheets::plugs::of_plug(d, o) {
+                [s.x, s.y, s.stock.w, s.stock.h]
+                    .map(f64::to_bits)
+                    .hash(&mut h);
+            }
         }
     }
     for source in feature.sources() {

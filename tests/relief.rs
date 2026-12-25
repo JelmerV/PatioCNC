@@ -467,7 +467,7 @@ fn every_tool_role_is_marked_read_back_and_names_its_tool() {
 
 #[test]
 fn the_setup_sheet_and_export_warning_include_the_relief_detail_tool() {
-    use patiocnc_core::{pieces, post::describe::export_info, setupsheet};
+    use patiocnc_core::{post::describe::export_info, setupsheet, sheets};
 
     let mut d = with_detail(6.0, 1.5);
     let rough = d
@@ -504,7 +504,7 @@ fn the_setup_sheet_and_export_warning_include_the_relief_detail_tool() {
         id: OperationId::from_wire(3).unwrap(),
         p: shapes::default_op_params(&unused.id),
     });
-    let parts = pieces::generate_parts(&d, Units::Metric).unwrap();
+    let parts = sheets::generate(&d, Units::Metric).unwrap();
     let out = &parts[0].out;
     assert!(out
         .moves

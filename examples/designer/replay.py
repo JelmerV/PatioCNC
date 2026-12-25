@@ -24,16 +24,16 @@ def preview(source, dest):
     report = run("preview", source, dest)
     assert report["sha256"] == sha256(source.read_bytes()).hexdigest()
     assert report == json.loads((dest / "report.json").read_text(encoding="utf-8"))
-    pieces = report["pieces"]
-    assert run("verify", source, dest)["matching_preview_pieces"] == len(pieces)
-    for piece in pieces:
-        views = piece["views"]
+    sheets = report["sheets"]
+    assert run("verify", source, dest)["matching_preview_sheets"] == len(sheets)
+    for sheet in sheets:
+        views = sheet["views"]
         for key in ("layout", "paths"):
             svg = ET.parse(dest / views[key]["file"])
             assert svg.findall(".//{http://www.w3.org/2000/svg}path")
         assert (dest / views["stock"]["file"]).read_bytes().startswith(b"\x89PNG")
-        assert all(op["cut_moves"] for op in piece["operations"])
-    return pieces
+        assert all(op["cut_moves"] for op in sheet["operations"])
+    return sheets
 
 
 def exercise(root):

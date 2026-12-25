@@ -11,12 +11,12 @@
   but its machine copy names no post reference, so it cannot export until its machine is chosen again (`machines::old_machine_note`). Another migration handles the project-wide air-cut switch, which
   goes onto each operation (dropping it would cut what was meant as an air cut).
 - Lengths are millimetres; feeds are mm/min. Loop points are integers in 1/1000 mm.
-- `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text, imports, linked features and generated sets), `layers`, `arrays` (live grid
+- `ProjectData` holds the stock, `sheets` (the second and further [sheets](#sheets)), `loops` (every drawn shape), `groups` (placed text, imports, linked features and generated sets), `layers`, `arrays` (live grid
   arrays: only their originals are shapes in `loops`), `parts` and `instances` (groups, called Parts in the code: a `PartDef` holds shapes in its own
   coordinates, each `PartInstance` places it, moved, turned, mirrored, skipped or hidden; a `PartDef` can place others through `children`;
   one that is placed more than once is a linked group), `ops` (operations), `tools`, `clamps`, the
   optional `backdrop` picture and 3D `relief`, and the machine.
-- Every shape, Part, Part shape and instance has an id from one id space (`ids`), so the selection is a set of ids and the kind of
+- Every shape, Part, Part shape, instance and further sheet has an id from one id space (`ids`), so the selection is a set of ids and the kind of
   each follows from the id (`selection::SelItem`). Ids at or above `expand::EXPANDED_ID` belong to shapes the expansion makes and are
   never saved.
 - A shape group may carry the **saved record of a generated set** (`ShapeGroup::generated`, `model::generated`): what it takes
@@ -34,7 +34,7 @@
   there to every shape on them, once, so the generator only ever reads links; `ProjectData::cut_by` and `op_cuts` answer "which
   operations cut this shape" the same way for the window. `expand::for_display` gives the synthetic shapes the canvas draws and
   picks, each with its provenance (`ShapeRef`: the source shape, the instance, the array cell, skipped). Generation, the checks, the
-  pieces, the setup sheet and the stale-operation test all go through `for_cutting`, so the strategies, the posts and the readers never
+  sheets, the setup sheet and the stale-operation test all go through `for_cutting`, so the strategies, the posts and the readers never
   see a Part or an array (`tests/independence.rs` checks this).
 - **Groups inside groups** (`nesting`): `Defs::levels` is the one walk through an instance and the groups nested in it, with the
   placements composed; cutting, display, picking, boxes and Ungroup use it. `nesting::check` bounds depth and size and
@@ -91,7 +91,7 @@
   a definition is placed more than once, its first cut copy counts for that. When another copy counts from then on (delete, Skip
   cutting, turn), the results stay as they are, up to 1/100 mm from what the settings make there (`linked::kept`); one that is
   further away, or that cannot be made there at all, loses its link and is named in the follow note. The
-  exception to rigid placement is a plug on a blank of its own: it stays on the blank wherever its Part goes, so moving that Part
+  exception to rigid placement is a plug put on a sheet: it stays in its place there wherever its Part goes, so moving that Part
   writes its definition, and the Part can be cut in one place only. A linked pocket whose plug is cut has
   exactly one plug, which fits it: `check_cutting` refuses anything else, on the drawing too (a project with one opens and keeps its data, but
   gives the reason instead of a program until corrected). Loose outlines are what
@@ -108,6 +108,36 @@
   only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone.
   The refresh is journaled: see [editing and saved state](#editing-and-saved-state).
 
+
+## Sheets
+
+A project can have several sheets of material ([plan](../plans/sheets.md)), side by side in the one drawing. In the app
+only an inlay's plug makes a second one so far. The generator itself takes one sheet: it refuses such a project as a whole
+(`pipeline::resolve_job`), so programs come from `sheets::generate_cached`.
+
+- Sheet 1 is `ProjectData::stock` with `clamps`, its corner at (0, 0); its id is `ObjectId::NONE`. The others are `ProjectData::sheets`. Read them through `sheets::all`.
+- A shape is cut from the sheet that covers most of its bounding box (`sheets::Places`), decided on the expanded shapes and never stored. With one
+  sheet everything is on it. With several, what touches none is not cut.
+- `sheets::jobs` gives one ordinary one-sheet project per sheet, with every operation under its own number; `sheets::generate_cached` runs
+  the ordinary generator on each.
+- An inlay's plug is beside its pocket or was put on a sheet: `OpParams::sheet` (`Some(NONE)` is the first). It says where the plug is made;
+  what cuts it, and what its depths are measured against, is still the sheet it lies on. `shapes::put_plug_on_sheet`
+  is the one way to change it. A sheet made for a plug goes when the plug leaves it and nothing else is cut from it (`sheets::plugs::release`).
+  When a plug's sheet is removed, the plug stays where it is drawn, beside its pocket from then on.
+- Nothing asks `data.stock` how thick the stock is: `sheets::under` says it for shapes (nothing, one thickness, or several), `sheets::Cuts` which
+  sheets, thicknesses and materials each operation cuts, `sheets::or_first` which sheet an id means. `tests/sheet_tools.rs` lists the files that
+  may read the first sheet themselves, each with its reason. The app's active sheet is `CanvasState::sheet`, read with `App::active_sheet`; a tool gets
+  it in `ToolContext::sheet`.
+- A generated set (fingers, a box, fitted joints) is made for the thickness it lies on. A new thickness makes again only the sets on that sheet, and a
+  set moved to another thickness is made for it in the same step. A drag does that once, as its last frame
+  (`Document::follow_moves_at_end`), so passing over a sheet changes nothing. Over two thicknesses it stays as it was, with a note; beside the sheets it keeps
+  the thickness it was made for.
+- A sheet with the Z zero of the first one keeps it when that changes (`sheets::zero`). Each sheet has its own checks (`checks::run_sheet`): most read the
+  sheet's one-sheet project, a `Stage::Sheets` check reads the whole project too (another Z zero, a plug on another sheet than its pocket).
+- `sheets::check` (at most 200, whole-millimetre places, no two over each other) is applied by the loader and by every edit.
+- `commands::sheets` changes them, one step each. `sheets::layout` finds room for a new sheet and moves the others, with everything on them,
+  when one grows. The copies of a live array follow their originals. The returned `Effects` name what is no longer cut, or is cut from elsewhere. *Duplicate* leaves out an inlay, whose plug follows
+  one pocket, and names it.
 
 ## Identity and durable state
 

@@ -4,13 +4,13 @@
 //! docs/reference/cli-json.md) and write no file. `patio-gcode usage` reads usage bundles people sent (see docs/engineering/usage-reports.md).
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 use patiocnc_core::inspect::{self, Command};
-use patiocnc_core::pieces::{file_suffix, generate_parts};
+use patiocnc_core::sheets::{self, file_suffix};
 use patiocnc_core::{load_project_with_report, machines, Units};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const USAGE: &str = "\
-Usage: patio-gcode <project.json> [--machine <folder>] [--imperial] [-o <out>]
+Usage: patio-gcode <project.json> [--machine <folder>] [--imperial] [--sheet <n>] [-o <out>]
        patio-gcode --check-post <folder | post.toml | builtin:<name>> [--imperial]
        patio-gcode inspect <project.json> [--machine <folder>]
        patio-gcode validate <project.json> [--machine <folder>] [--imperial]
@@ -19,7 +19,7 @@ Usage: patio-gcode <project.json> [--machine <folder>] [--imperial] [-o <out>]
 Writes a PatioCNC project (or a PutiaCNC one) as G-code with its machine's post: the built-in the project's machine names, or the machine's own post
 (carried in the project). --machine uses the machine in that folder (machine.json, and post.toml for a post of its own) instead of
 the project's. -o out.nc writes the file (without an extension, the post's: out -> out.nc); without -o the G-code goes to stdout.
-A project with inlay plugs on a separate piece writes one file per piece (out.nc, out-plug.nc).
+A project with several sheets writes one file per sheet (out-sheet-1.nc, out-sheet-2-plug.nc); --sheet 2 makes only that one.
 
 --check-post loads a post (a machine folder, a folder with post.toml, a post.toml, or builtin:grbl, grblhal, fluidnc, mach,
 marlin), prints what it found to stderr and the test program it writes to stdout; a post that does not load prints the file, the
@@ -62,6 +62,7 @@ fn main() {
         Option<String>,
         Option<String>,
     ) = (None, None, None, None);
+    let mut sheet: Option<usize> = None;
     let mut i = 0;
     while i < args.len() {
         let value = |i: usize| {
@@ -79,6 +80,13 @@ fn main() {
                 machine = Some(value(i));
                 i += 1;
             }
+            "--sheet" => {
+                let n = value(i).parse().ok().filter(|n| *n > 0);
+                sheet = Some(n.unwrap_or_else(|| {
+                    fail(&format!("--sheet needs a number from 1\n\n{USAGE}"), 2)
+                }));
+                i += 1;
+            }
             "--check-post" => {
                 check = Some(value(i));
                 i += 1;
@@ -93,7 +101,7 @@ fn main() {
     }
 
     if let Some(target) = check {
-        if input.is_some() || machine.is_some() || out_path.is_some() {
+        if input.is_some() || machine.is_some() || out_path.is_some() || sheet.is_some() {
             fail(
                 &format!("--check-post takes only a post (and --imperial)\n\n{USAGE}"),
                 2,
@@ -151,15 +159,34 @@ fn main() {
     if let Some(why) = patiocnc_core::why::relief_out_of_date(&proj.data) {
         fail(&format!("error: {}", patiocnc_core::i18n::tr(why)), 1);
     }
-    let parts =
-        generate_parts(&proj.data, units).unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
+    let parts = match sheet {
+        None => {
+            sheets::generate(&proj.data, units).unwrap_or_else(|e| fail(&format!("error: {e}"), 1))
+        }
+        Some(n) => {
+            let count = sheets::all(&proj.data).len();
+            if n > count {
+                fail(
+                    &format!("error: there is no sheet {n}: this project has {count}"),
+                    2,
+                );
+            }
+            let made = sheets::generate_sheet(&proj.data, n - 1, units)
+                .unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
+            vec![made.unwrap_or_else(|| fail(&format!("error: nothing is cut from sheet {n}"), 1))]
+        }
+    };
     if parts.len() > 1 && out_path.is_none() {
-        fail(&format!("error: this project has inlay plugs on a separate piece of stock, so it makes {} files; give -o out.nc (the others get -plug before the extension)", parts.len()), 2);
+        fail(&format!("error: this project has several sheets, so it makes {} files; give -o out.nc (each gets its sheet before the extension, as in out-sheet-2.nc), or one of them with --sheet", parts.len()), 2);
     }
     // every file's name and text first: nothing is written unless all of them are ready
     let mut files: Vec<(PathBuf, String)> = vec![];
-    for (i, part) in parts.iter().enumerate() {
+    for part in &parts {
         let o = &part.out;
+        // which of several sheets the lines below are about
+        if sheets::several(&proj.data) {
+            eprintln!("{}:", sheets::numbered(&proj.data, part.index));
+        }
         for n in &o.notes {
             eprintln!("note: {n}");
         }
@@ -176,8 +203,12 @@ fn main() {
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let name = match p.extension() {
-                Some(e) => format!("{stem}{}.{}", file_suffix(&parts, i), e.to_string_lossy()),
-                None => format!("{stem}{}", file_suffix(&parts, i)),
+                Some(e) => format!(
+                    "{stem}{}.{}",
+                    file_suffix(&proj.data, part.index),
+                    e.to_string_lossy()
+                ),
+                None => format!("{stem}{}", file_suffix(&proj.data, part.index)),
             };
             files.push((p.with_file_name(name), o.program_text()));
         }

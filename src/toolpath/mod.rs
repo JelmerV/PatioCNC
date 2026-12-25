@@ -57,12 +57,12 @@ pub struct TabMark {
     pub dir: [f64; 2],
 }
 
-/// The note for an operation without shapes, and whether a note is one (in the language in use: `pieces` and `split` drop them).
+/// The note for an operation without shapes, and whether a note is one (in the language in use: `sheets` and `split` drop them).
 pub use note::no_shapes_note;
 
 #[derive(Debug, Clone)]
 pub struct Output {
-    /// The G-code text: the program as the job's post writes it. `summary::add_header`, `split` and `pieces` edit these lines
+    /// The G-code text: the program as the job's post writes it. `summary::add_header`, `split` and `sheets` edit these lines
     /// afterwards (a header, file comments), so for their outputs the lines hold more than `program` renders.
     pub lines: Vec<String>,
     /// The source map, one entry per line of `lines`: the index of the event in `program` that wrote the line (`Rendered.source`), `None`

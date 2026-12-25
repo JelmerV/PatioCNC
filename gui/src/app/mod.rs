@@ -250,10 +250,12 @@ pub struct Dlg {
     spare: bool,
 }
 
-/// A separate piece of stock of the job (see `patiocnc_core::pieces`): its own project, in the piece's own frame, and its toolpath.
+/// What is cut from one sheet (`patiocnc_core::sheets::SheetOutput`): a project in the sheet's own coordinates, and its toolpath.
 #[derive(Clone)]
-pub struct PiecePart {
-    pub job: patiocnc_core::pieces::PieceJob,
+pub struct SheetPart {
+    /// The sheet's place in `sheets::all` of the project the toolpath was made from.
+    pub index: usize,
+    pub data: std::sync::Arc<ProjectData>,
     pub output: std::sync::Arc<Output>,
 }
 
@@ -261,8 +263,8 @@ pub struct PiecePart {
 /// while the file dialog is open never alter what gets written.
 #[derive(Clone)]
 pub struct ExportSnapshot {
-    pub output: std::sync::Arc<Output>,
-    pub pieces: Vec<PiecePart>,
+    /// Every sheet's program, in sheet order; there is always one.
+    pub parts: Vec<SheetPart>,
     pub data: std::sync::Arc<patiocnc_core::model::ProjectData>,
     pub units: Units,
     pub split: patiocnc_core::split::Split,
@@ -315,7 +317,7 @@ pub struct App {
     pub doc: Document,
     /// GUI memos keyed by the document's edit version and selection.
     pub memos: DocMemos,
-    /// Toolpath outputs, plug pieces, background generation/check/export jobs, and check results.
+    /// Toolpath outputs per sheet, background generation/check/export jobs, and check results.
     pub tp: Toolpaths,
     /// Tool libraries, machines, and their stores.
     pub libs: Libraries,
@@ -947,8 +949,20 @@ mod gen_tests {
         assert!(a.ui.note.is_some());
     }
 
+    use patiocnc_core::sheets::{plug_stock, PlugPlace};
+
+    fn put_plug(
+        a: &mut App,
+        pocket: patiocnc_core::ids::OperationId,
+        plug: patiocnc_core::ids::OperationId,
+        to: PlugPlace,
+    ) {
+        let r = patiocnc_core::commands::project::put_plug_on_sheet(&mut a.doc, pocket, plug, &to);
+        assert!(r.is_ok());
+    }
+
     #[test]
-    fn a_plug_on_a_separate_piece_gives_two_files_and_old_projects_give_one() {
+    fn a_plug_on_a_sheet_of_its_own_gives_two_files_and_one_sheet_gives_one() {
         let mut a = app_with_job();
         let shape = a.doc.data().loops[0].id;
         a.edit(None, |d| {
@@ -956,48 +970,44 @@ mod gen_tests {
         });
         a.after_doc_edit();
         settle(&mut a);
-        assert!(a.tp.state.pieces.is_empty());
+        assert!(a.tp.state.others.is_empty());
         assert_eq!(
             a.gcode_files(std::path::Path::new("/x/job.nc")).len(),
             1,
-            "no piece, one file"
+            "one sheet, one file"
         );
         let (pocket, plug) = {
             let o = &a.doc.data().ops;
             (o[o.len() - 2].id, o[o.len() - 1].id)
         };
-        let pc = patiocnc_core::pieces::default_piece(&a.doc.data().stock);
-        a.edit(None, |d| {
-            shapes::put_plug_on_piece(d, pocket, plug, Some(pc));
-        });
+        let board = plug_stock(&a.doc.data().stock);
+        put_plug(&mut a, pocket, plug, PlugPlace::New(board));
         a.after_doc_edit();
         settle(&mut a);
-        assert_eq!(a.tp.state.pieces.len(), 1);
+        assert_eq!(a.tp.state.others.len(), 1);
         let files = a.gcode_files(std::path::Path::new("/x/job.nc"));
-        // paths, not their text: on Windows the joined name is `/x\job-plug.nc`
+        // paths, not their text: on Windows the joined name is `/x\job-sheet-1.nc`
         let paths: Vec<&std::path::Path> = files.iter().map(|(p, _)| p.as_path()).collect();
         assert_eq!(
             paths,
             [
-                std::path::Path::new("/x/job.nc"),
-                std::path::Path::new("/x/job-plug.nc")
+                std::path::Path::new("/x/job-sheet-1.nc"),
+                std::path::Path::new("/x/job-sheet-2-plug.nc")
             ]
         );
         assert!(
-            files[1].1.contains("Plug piece"),
-            "the piece's file says what it is"
+            files[1].1.contains("(Sheet 2 Plug: "),
+            "the file says which sheet it is for"
         );
-        // and back onto the main stock: one file again
-        a.edit(None, |d| {
-            shapes::put_plug_on_piece(d, pocket, plug, None);
-        });
+        // and back beside the pocket: one sheet, one file again
+        put_plug(&mut a, pocket, plug, PlugPlace::BesidePocket);
         a.after_doc_edit();
         settle(&mut a);
-        assert!(a.tp.state.pieces.is_empty());
+        assert!(a.tp.state.others.is_empty());
     }
 
     #[test]
-    fn a_plug_piece_is_checked_on_its_own() {
+    fn a_plugs_sheet_is_checked_on_its_own() {
         let mut a = app_with_job();
         let shape = a.doc.data().loops[0].id;
         a.edit(None, |d| {
@@ -1007,12 +1017,10 @@ mod gen_tests {
             let o = &a.doc.data().ops;
             (o[o.len() - 2].id, o[o.len() - 1].id)
         };
-        // a piece thinner than the plug is deep: the plug cuts into the table, the main stock is fine
-        let mut pc = patiocnc_core::pieces::default_piece(&a.doc.data().stock);
-        pc.t = 1.0;
-        a.edit(None, |d| {
-            shapes::put_plug_on_piece(d, pocket, plug, Some(pc));
-        });
+        // a sheet thinner than the plug is deep: the plug cuts into the table, the first sheet is fine
+        let mut board = plug_stock(&a.doc.data().stock);
+        board.t = 1.0;
+        put_plug(&mut a, pocket, plug, PlugPlace::New(board));
         a.after_doc_edit();
         settle(&mut a);
         for _ in 0..3000 {
@@ -1035,12 +1043,13 @@ mod gen_tests {
         );
         assert!(
             a.tp.state.checks.rows().all(|(p, _)| p == 1),
-            "the main stock has nothing to report"
+            "the first sheet has nothing to report"
         );
+        assert!(a.tp.state.warning_text(0).starts_with("Plug: "));
     }
 
     #[test]
-    fn the_time_by_operation_adds_up_to_the_status_bar_total_with_a_plug_piece() {
+    fn the_time_by_operation_adds_up_to_the_status_bar_total_with_two_sheets() {
         let mut a = app_with_job();
         let shape = a.doc.data().loops[0].id;
         a.edit(None, |d| {
@@ -1050,25 +1059,23 @@ mod gen_tests {
             let o = &a.doc.data().ops;
             (o[o.len() - 2].id, o[o.len() - 1].id)
         };
-        let pc = patiocnc_core::pieces::default_piece(&a.doc.data().stock);
-        a.edit(None, |d| {
-            shapes::put_plug_on_piece(d, pocket, plug, Some(pc));
-        });
+        let board = plug_stock(&a.doc.data().stock);
+        put_plug(&mut a, pocket, plug, PlugPlace::New(board));
         a.after_doc_edit();
         settle(&mut a);
-        assert!(!a.tp.state.pieces.is_empty(), "the plug has its own piece");
+        assert!(!a.tp.state.others.is_empty(), "the plug has its own sheet");
         let t = crate::timeui::total_timing(&mut a.tp, &a.doc).expect("there is an output");
         let o = a.tp.state.output.as_ref().unwrap();
         let total = o.time_min
             + a.tp
                 .state
-                .pieces
+                .others
                 .iter()
                 .map(|p| p.output.time_min)
                 .sum::<f64>();
         let sum = t.ops.iter().map(|x| x.total()).sum::<f64>() + t.waits;
         assert!((sum - total).abs() < 1e-9, "{sum} against {total}");
-        // the plug is cut on the piece: its operation has time even though the main program has none of it
+        // the plug is cut from the second sheet: its operation has time even though the first program has none of it
         let plug_idx = a
             .doc
             .data()
@@ -1082,12 +1089,12 @@ mod gen_tests {
                 .ops
                 .get(plug_idx)
                 .is_none_or(|x| x.cut == 0.0),
-            "the main program does not cut the plug"
+            "the first program does not cut the plug"
         );
     }
 
     #[test]
-    fn a_clamp_under_a_plug_piece_beside_the_stock_is_hit_by_the_piece_only() {
+    fn a_clamp_of_one_sheet_is_hit_on_that_sheet_only() {
         let mut a = app_with_job();
         let shape = a.doc.data().loops[0].id;
         a.edit(None, |d| {
@@ -1097,20 +1104,19 @@ mod gen_tests {
             let o = &a.doc.data().ops;
             (o[o.len() - 2].id, o[o.len() - 1].id)
         };
-        let pc = patiocnc_core::pieces::default_piece(&a.doc.data().stock);
-        let x = pc.x;
+        let board = plug_stock(&a.doc.data().stock);
+        put_plug(&mut a, pocket, plug, PlugPlace::New(board));
+        // the plug's sheet has a clamp of its own, at the corner of the plug's outline (10, 10); the first has one out of the way
+        let clamp = |x: f64| patiocnc_core::model::Clamp {
+            x,
+            y: 8.0,
+            w: 6.0,
+            h: 6.0,
+            height: 20.0,
+        };
         a.edit(None, |d| {
-            shapes::put_plug_on_piece(d, pocket, plug, Some(pc));
-        });
-        // a clamp on the table where the piece is drawn, at the corner of the plug's outline (10, 10) on the piece
-        a.edit(None, |d| {
-            d.clamps.push(patiocnc_core::model::Clamp {
-                x: x + 8.0,
-                y: 8.0,
-                w: 6.0,
-                h: 6.0,
-                height: 20.0,
-            });
+            d.clamps.push(clamp(-100.0));
+            d.sheets[0].clamps = Some(vec![clamp(8.0)]);
         });
         a.after_doc_edit();
         settle(&mut a);
@@ -1130,7 +1136,7 @@ mod gen_tests {
         assert_eq!(
             hits,
             [1],
-            "only the piece runs into it: {:?}",
+            "only that sheet runs into it: {:?}",
             a.tp.state
                 .checks
                 .findings()
@@ -1138,6 +1144,10 @@ mod gen_tests {
                 .collect::<Vec<_>>()
         );
         assert!(!a.tp.state.clamp_hits.is_empty());
+        assert!(
+            a.tp.clamp_hit_by(0, 1).is_empty(),
+            "the first clamp of the drawing is another one"
+        );
     }
 
     #[test]

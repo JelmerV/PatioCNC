@@ -349,7 +349,7 @@ fn run(seed: u64, steps: usize, seen: &mut Seen) {
             "file" => {
                 let text = save_project(&project_for_save(doc.file(), "x")).unwrap();
                 let back = load_project(&text).unwrap();
-                assert_eq!(back.v, 5, "{at}: format");
+                assert_eq!(back.v, CURRENT_VERSION, "{at}: format");
                 assert!(
                     shapes_cut(&back.data) == shapes_cut(&before),
                     "{at}: opened otherwise"

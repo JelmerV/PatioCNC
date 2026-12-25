@@ -527,7 +527,7 @@ impl Strategy for Inlay {
                 notes.push(
                     Note::of_op(k, tr_f("{pre}the plug is cut free of the stock: hold it down. Glue it in upside down, tap it home until its walls bind, and plane or sand its back flush when the glue is dry.", &[("pre", &pre)]))
                         .code(NoteCode::InlayPlugCutFree)
-                        .setting(Setting::Piece)
+                        .setting(Setting::Sheet)
                         .tool(ToolRole::Second, Some(&ft.id)),
                 );
                 flats.push(Flat {

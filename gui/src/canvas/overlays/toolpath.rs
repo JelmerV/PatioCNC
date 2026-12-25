@@ -1,10 +1,11 @@
 //! The toolpath on the drawing: every operation's cuts in its colour (a pen's lines as wide as the pen), the rapid moves
-//! when they are on, and each separate piece's toolpath where the piece sits. One mesh per toolpath version, style, zoom and
+//! when they are on, of each sheet where that sheet lies. One mesh per toolpath version, style, zoom and
 //! scale, moved on pan ([`draw_toolpath_runs`]). While a new toolpath is worked out, a badge says what is updating.
 use super::OverlayFrame;
 use crate::app::{Toolpaths, View};
 use crate::theme::op_color;
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use patiocnc_core::stale::Stale;
 use std::collections::BTreeSet;
 
 pub(super) fn paint(f: &OverlayFrame) {
@@ -14,7 +15,7 @@ pub(super) fn paint(f: &OverlayFrame) {
     let hover_ops = &f.frame.hover_ops;
     // the toolpath on hand stays drawn while a new one is worked out, so it does not blink off with every change; the operations the
     // changes since have made out of date are drawn grey and thin, so they are never taken for the result (the others are still exact)
-    let stale = prep.stale_ops.as_ref();
+    let stale = prep.stale.as_ref();
     let opacity = app.ui.prefs.toolpath_opacity.unwrap_or(0.4).clamp(0.1, 1.0);
     let fade = opacity;
     // the operations of the toolpath by id, as they were when it was made (the list may have changed since)
@@ -48,17 +49,15 @@ pub(super) fn paint(f: &OverlayFrame) {
                     })
             })
             .collect();
+        let others = &app.tp.state.others;
+        let moves = (o.moves.iter()).chain(others.iter().flat_map(|p| &p.output.moves));
         let n_ops = made_ops
             .len()
             .max(pens.len())
-            .max(o.moves.iter().map(|m| m.op + 1).max().unwrap_or(0));
+            .max((moves.map(|m| m.op + 1)).max().unwrap_or(0));
         let stale_stroke = Stroke::new(1.0_f32, th.rapid().gamma_multiply(0.45 * opacity.max(0.6)));
         let mut op_styles: Vec<OpStyle> = Vec::with_capacity(n_ops);
         for op in 0..n_ops {
-            if stale.is_some_and(|s| s.contains(&op)) {
-                op_styles.push((stale_stroke, stale_stroke, None));
-                continue;
-            }
             let op_fade = if app
                 .canvas
                 .solo_op
@@ -88,61 +87,36 @@ pub(super) fn paint(f: &OverlayFrame) {
                 op_styles.push((cut, rapid, None));
             }
         }
-        draw_toolpath_runs(
-            painter,
-            &view,
-            app.tp.state.out_ver,
-            0,
-            &o.moves,
-            [0.0, 0.0],
-            app.canvas.overlays.rapids,
-            &op_styles,
-        );
-    }
-    // the toolpath of each separate piece, in the piece's own frame: drawn where the piece sits in the drawing
-    for (pi, pp) in app.tp.state.pieces.iter().enumerate() {
-        let Some(pc) = app
-            .doc
-            .data()
-            .ops
-            .get(pp.job.op_index)
-            .and_then(|o| o.p.piece.as_ref())
-        else {
-            continue;
+        // each sheet's toolpath, in the sheet's own coordinates: drawn where that sheet lies now, because a sheet moves with everything
+        // on it. One of a sheet that is gone is not drawn
+        let made = (app.tp.state.out_from.as_deref()).map_or(vec![], patiocnc_core::sheets::all);
+        let now = patiocnc_core::sheets::all(app.doc.data());
+        let corner = |sheet: usize| {
+            let id = made.get(sheet)?.id;
+            now.iter().find(|s| s.id == id).map(|s| [s.x, s.y])
         };
-        let f = fade
-            * if app.canvas.solo_op.is_some_and(|id| {
-                app.doc
-                    .data()
-                    .ops
-                    .get(pp.job.op_index)
-                    .is_none_or(|o| o.id != id)
-            }) {
-                0.12
-            } else {
-                1.0
-            };
-        let n_ops = pp.output.moves.iter().map(|m| m.op + 1).max().unwrap_or(0);
-        let rapid = Stroke::new(1.0_f32, th.rapid().gamma_multiply(f));
-        let op_styles: Vec<OpStyle> = (0..n_ops)
-            .map(|op| {
-                (
-                    Stroke::new(1.0_f32, op_color(op, dark).gamma_multiply(0.85 * f)),
-                    rapid,
-                    None,
-                )
-            })
-            .collect();
-        draw_toolpath_runs(
-            painter,
-            &view,
-            app.tp.state.out_ver,
-            pi + 1,
-            &pp.output.moves,
-            [pc.x, pc.y],
-            app.canvas.overlays.rapids,
-            &op_styles,
-        );
+        let first = app.tp.state.first.as_ref().map_or(0, |p| p.index);
+        let mut parts = vec![(first, o)];
+        parts.extend(others.iter().map(|p| (p.index, &p.output)));
+        for (k, (sheet, out)) in parts.into_iter().enumerate() {
+            let Some(at) = corner(sheet) else { continue };
+            let mut op_styles = op_styles.clone();
+            for (op, style) in op_styles.iter_mut().enumerate() {
+                if stale.is_some_and(|s| s.has(sheet, op)) {
+                    *style = (stale_stroke, stale_stroke, None);
+                }
+            }
+            draw_toolpath_runs(
+                painter,
+                &view,
+                app.tp.state.out_ver,
+                k,
+                &out.moves,
+                at,
+                app.canvas.overlays.rapids,
+                &op_styles,
+            );
+        }
     }
 }
 
@@ -151,7 +125,7 @@ pub(super) fn updating(f: &OverlayFrame) {
     updating_badge(
         f.painter,
         &f.app.tp,
-        f.prep.stale_ops.as_ref(),
+        f.prep.stale.as_ref().map(Stale::all).as_ref(),
         f.frame.rect,
         f.app.ui.theme.accent(),
     );

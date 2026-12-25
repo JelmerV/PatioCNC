@@ -1,7 +1,7 @@
 //! The clamp rack generator of the website (`website/gallery/clamp-rack/`, JavaScript) writes project files itself: every sheet of
 //! its published example must load and cut without findings. `tests/clamp-rack.test.mjs` checks the construction.
 use patiocnc_core::toolpath::NoteLevel;
-use patiocnc_core::{checks, pieces, Units};
+use patiocnc_core::{checks, sheets, Units};
 
 #[test]
 fn every_sheet_cuts_without_findings() {
@@ -23,7 +23,7 @@ fn every_sheet_cuts_without_findings() {
             y: 1200.0,
             ..Default::default()
         });
-        let parts = pieces::generate_parts(&f.data, Units::Metric).unwrap();
+        let parts = sheets::generate(&f.data, Units::Metric).unwrap();
         assert_eq!(parts.len(), 1, "{name}");
         let out = &parts[0].out;
         let bad: Vec<_> = out

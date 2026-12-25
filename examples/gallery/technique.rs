@@ -3,10 +3,13 @@ use super::draw::*;
 use patiocnc_core::curve::Contour;
 use patiocnc_core::flute::{Curve, Flute, Profile};
 use patiocnc_core::ids::OperationId;
-use patiocnc_core::model::{LoopData, PlugPiece, ProjectFile, Relief};
+use patiocnc_core::model::{LoopData, ProjectFile, Relief, Stock};
 use patiocnc_core::opkind::OpKind;
-use patiocnc_core::pieces;
-use patiocnc_core::shapes::linked::{self, Feature};
+use patiocnc_core::shapes::{
+    self,
+    linked::{self, Feature},
+};
+use patiocnc_core::sheets::{plug_stock, PlugPlace};
 use std::f64::consts::{FRAC_PI_2, PI};
 
 /// A leaf from its root to its tip: two curves, widest nearer the root.
@@ -170,16 +173,16 @@ pub fn inlay_coaster() -> ProjectFile {
             p.tool2 = Some(flat.clone());
         });
     }
-    let piece = PlugPiece {
+    let board = Stock {
         w: 100.0,
         h: 100.0,
         t: 6.0,
         mat: "wood".into(),
-        same: false,
-        ..pieces::default_piece(&s.d.stock)
+        ..plug_stock(&s.d.stock)
     };
-    let center_mm = [piece.w / 2.0, piece.h / 2.0];
-    s.set(plug, |p| p.piece = Some(piece));
+    let center_mm = [board.w / 2.0, board.h / 2.0];
+    shapes::put_plug_on_sheet(&mut s.d, pocket, plug, &PlugPlace::New(board))
+        .expect("there is room");
     let feature = Feature::InlayPlug {
         pocket,
         plug,
@@ -188,7 +191,7 @@ pub fn inlay_coaster() -> ProjectFile {
         turn_deg: None,
     };
     let group = s.d.groups[0].id;
-    linked::put(&mut s.d, Some(group), feature, None).expect("the blank holds it");
+    linked::put(&mut s.d, Some(group), feature, None).expect("the sheet holds it");
     let out = s.op("Cut out", OpKind::Outside, 9.0, FLAT_3);
     let edge = s.chamfer("Edge of the coaster", 1.2, "outside");
     s.add("Coaster", circle(c, 48.0), &[out, edge]);

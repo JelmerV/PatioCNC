@@ -3,8 +3,8 @@
 use patiocnc_core::ids::{LayerId, ObjectId};
 use patiocnc_core::model::*;
 use patiocnc_core::opkind::OpKind;
-use patiocnc_core::pieces::generate_parts;
 use patiocnc_core::selection::Selection;
+use patiocnc_core::sheets;
 use patiocnc_core::{
     arrays, generate, inspect, load_project_with_report, nesting, parts, save_project, shapes, why,
 };
@@ -78,7 +78,7 @@ fn said(d: &ProjectData, shape: &Selection) -> Option<(&'static str, Vec<String>
     for units in [Units::Metric, Units::Imperial] {
         let first = project.first().cloned();
         assert_eq!(generate(&with, units).err(), first);
-        assert_eq!(generate_parts(&with, units).err(), first);
+        assert_eq!(sheets::generate(&with, units).err(), first);
     }
     picker.map(|p| (p, project))
 }

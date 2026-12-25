@@ -57,6 +57,19 @@ impl Shape {
         let near = |a: f64, b: f64| (a - b).abs() <= ALIKE * a.max(b);
         near(self.area, o.area) && near(self.length, o.length)
     }
+
+    /// Whether every outline of it is one of `o` too: some of the plugs of an operation can be on another sheet.
+    fn is_of(&self, o: &Shape) -> bool {
+        let size = |path: &Path| {
+            let sides = (0..path.len()).map(|i| (path[i], path[(i + 1) % path.len()]));
+            let length = sides.map(|(p, q)| ((q[0] - p[0]) as f64).hypot((q[1] - p[1]) as f64));
+            (crate::clip::area(path).abs(), length.sum::<f64>())
+        };
+        let near = |a: f64, b: f64| (a - b).abs() <= ALIKE * a.max(b);
+        let all: Vec<(f64, f64)> = o.region.iter().map(size).collect();
+        (self.region.iter().map(size))
+            .all(|(a, l)| all.iter().any(|(b, m)| near(a, *b) && near(l, *m)))
+    }
 }
 
 fn grow(b: &mut [f64; 4], x: f64, y: f64) {
@@ -67,7 +80,7 @@ pub(super) fn inlay(d: &ProjectData, out: &Output) -> Vec<Finding> {
     if !d.ops.iter().any(|o| o.p.kind == OpKind::Plug) {
         return vec![];
     }
-    // (in the job of a plug's own piece the pocket has no shapes: there is nothing to say there)
+    // (on another sheet than the plug the pocket has no shapes: see `on_two_sheets`)
     let pockets: Vec<Shape> = (0..d.ops.len())
         .filter(|&k| d.ops[k].p.kind == OpKind::Inlay)
         .filter_map(|k| Shape::new(d, k))
@@ -85,13 +98,34 @@ pub(super) fn inlay(d: &ProjectData, out: &Output) -> Vec<Finding> {
                 .map(|p| p.op)
                 .collect();
             found.extend(mismatch(d, k, &own));
-        } else if crate::pieces::is_piece_op(o) {
-            // its shapes are in the piece's job, so any of the pockets may be its own
-            let all: Vec<usize> = pockets.iter().map(|p| p.op).collect();
-            found.extend(mismatch(d, k, &all));
         }
     }
     found
+}
+
+/// The plugs on a sheet that has no pocket of their shape, held to the pockets of their shape on the other sheets. `job`: what is cut
+/// from that sheet.
+pub(super) fn on_two_sheets(whole: &ProjectData, _: usize, job: &ProjectData) -> Vec<Finding> {
+    let of = |d: &ProjectData, kind: OpKind| -> Vec<Shape> {
+        (0..d.ops.len())
+            .filter(|&k| d.ops[k].p.kind == kind)
+            .filter_map(|k| Shape::new(d, k))
+            .collect()
+    };
+    let mut plugs = of(job, OpKind::Plug);
+    if plugs.is_empty() {
+        return vec![];
+    }
+    let here = of(job, OpKind::Inlay);
+    plugs.retain(|plug| !here.iter().any(|p| plug.is_of(p)));
+    let cut = crate::expand::cutting(whole);
+    let pockets = of(cut.as_ref(), OpKind::Inlay);
+    (plugs.iter())
+        .filter_map(|plug| {
+            let own = pockets.iter().filter(|p| plug.is_of(p));
+            mismatch(job, plug.op, &own.map(|p| p.op).collect::<Vec<_>>())
+        })
+        .collect()
 }
 
 /// For every pocket the first move of plug `k` that takes the wood beside it, or from inside it.
@@ -139,6 +173,7 @@ fn reach(d: &ProjectData, out: &Output, k: usize, pockets: &[Shape]) -> Vec<Find
                     continue;
                 }
                 found.get_or_insert_with(|| Finding {
+                    sheet: None,
                     kind: Kind::PlugReach,
                     op: Some(k),
                     mv: Some(i),
@@ -146,7 +181,7 @@ fn reach(d: &ProjectData, out: &Output, k: usize, pockets: &[Shape]) -> Vec<Find
                     count: 0,
                     clamps: vec![],
                     msg: tr_f(
-                        "{plug} cuts away the wood beside {pocket}: they are too close together for its tools. Move the plug away or cut it from a separate piece. A thinner end mill may also be enough.",
+                        "{plug} cuts away the wood beside {pocket}: they are too close together for its tools. Move the plug away or cut it from a sheet of its own. A thinner end mill may also be enough.",
                         &[("plug", &op_name(d, k)), ("pocket", &op_name(d, p.op))],
                     ),
                 }).count += 1;
@@ -183,6 +218,7 @@ fn mismatch(d: &ProjectData, k: usize, pockets: &[usize]) -> Option<Finding> {
         ("pocket", &op_name(d, p)),
     ];
     Some(Finding {
+        sheet: None,
         kind: Kind::PlugMismatch,
         op: Some(k),
         mv: None,
@@ -208,6 +244,7 @@ mod tests {
     use super::*;
     use crate::model::Units;
     use crate::shapes;
+    use crate::sheets::PlugPlace;
 
     /// The Inlay button on a rectangle.
     fn job() -> ProjectData {
@@ -222,14 +259,17 @@ mod tests {
         f.data
     }
 
+    /// The plug on a sheet of its own.
+    fn apart(d: &mut ProjectData) {
+        let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
+        shapes::put_plug_on_sheet(d, pocket, plug, &PlugPlace::OwnBoard).unwrap();
+    }
+
     fn found(d: &ProjectData) -> Vec<(Kind, Option<usize>)> {
-        crate::pieces::generate_parts(d, Units::Metric)
+        crate::sheets::generate(d, Units::Metric)
             .unwrap()
             .iter()
-            .flat_map(|part| {
-                let own = part.piece.as_ref().map(|p| p.data.clone());
-                super::super::run(&own.unwrap_or_else(|| crate::pieces::split(d).0), &part.out)
-            })
+            .flat_map(|s| super::super::run_sheet(d, s.index, &s.data, &s.out))
             .filter(|f| matches!(f.kind, Kind::PlugReach | Kind::PlugMismatch))
             .map(|f| (f.kind, f.op))
             .collect()
@@ -250,22 +290,18 @@ mod tests {
             d.tools.iter_mut().find(|t| t.id == mill).unwrap().dia = dia;
             assert_eq!(found(&d), want, "{dia} mm");
         }
-        // on a piece of its own it cannot
-        let piece = crate::pieces::default_piece(&d.stock);
-        let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-        shapes::put_plug_on_piece(&mut d, pocket, plug, Some(piece));
+        // on a sheet of its own it cannot
+        apart(&mut d);
         assert_eq!(found(&d), []);
     }
 
     #[test]
     fn a_plug_cut_for_another_pocket_is_said() {
         let no = [(Kind::PlugMismatch, Some(1))];
-        for piece in [false, true] {
+        for board in [false, true] {
             let mut d = job();
-            if piece {
-                let pc = crate::pieces::default_piece(&d.stock);
-                let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-                shapes::put_plug_on_piece(&mut d, pocket, plug, Some(pc));
+            if board {
+                apart(&mut d);
             }
             // a deeper pocket leaves more room, a shallower one stops the plug on its floor
             d.ops[0].p.depth = 3.5;
@@ -289,6 +325,35 @@ mod tests {
             d.ops[0].p.tool = "other".into();
             assert_eq!(found(&d), no);
         }
+    }
+
+    /// One operation cuts the plugs of two pockets, each on a sheet of its own: both are held to their pockets.
+    #[test]
+    fn a_plug_apart_from_the_others_of_its_operation_is_held_to_its_pocket() {
+        let mut f = shapes::blank_project();
+        let d = &mut f.data;
+        (d.stock.w, d.stock.h, d.stock.t) = (300.0, 90.0, 12.0);
+        for (a, b) in [([20.0, 20.0], [60.0, 50.0]), ([80.0, 20.0], [105.0, 60.0])] {
+            d.loops.push(shapes::new_rect(a, b, 0.0, None));
+        }
+        crate::ids::normalize(d);
+        let sel = d.loops.iter().map(|l| l.id).collect();
+        assert!(shapes::add_operation(d, &sel, OpKind::Inlay).is_none());
+        apart(d);
+        let mut third = d.sheets[0].clone();
+        (third.id, third.y) = (crate::ids::ObjectId::NONE, 500.0);
+        d.sheets.push(third);
+        crate::ids::normalize(d);
+        let plug = d.ops[1].id;
+        let one = d
+            .loops
+            .iter_mut()
+            .rfind(|l| l.uses_operation(plug))
+            .unwrap();
+        shapes::translate(one, 0.0, 500.0);
+        assert_eq!(found(d), []);
+        d.ops[0].p.depth = 2.0;
+        assert_eq!(found(d), [(Kind::PlugMismatch, Some(1)); 2]);
     }
 
     /// The end mill clears a hole of the plug to another depth than it cuts the plug out: both count.
@@ -383,6 +448,12 @@ mod tests {
             }
         }
         assert!(f.data.loops.is_empty() && f.data.parts.len() == 2);
+        // the plug's own sheet goes to where the plug lies now
+        let cut = crate::expand::cutting(&f.data);
+        let b = Shape::new(cut.as_ref(), 1).unwrap().bounds;
+        for sheet in &mut f.data.sheets {
+            (sheet.x, sheet.y) = (b[0].floor() - 5.0, b[1].floor() - 5.0);
+        }
         f.data
     }
 
@@ -395,9 +466,7 @@ mod tests {
         near.tools.iter_mut().find(|t| t.id == mill).unwrap().dia = 12.0;
         shallow.ops[0].p.depth = 2.0;
         let mut own = shallow.clone();
-        let piece = crate::pieces::default_piece(&own.stock);
-        let (pocket, plug) = (own.ops[0].id, own.ops[1].id);
-        shapes::put_plug_on_piece(&mut own, pocket, plug, Some(piece));
+        apart(&mut own);
         for (d, want) in [
             (good, vec![]),
             (near, vec![(Kind::PlugReach, Some(1))]),

@@ -63,6 +63,8 @@ fn finding_codes_are_pinned() {
         (Kind::PlugReach, "check.plug-reach"),
         (Kind::PlugMismatch, "check.plug-mismatch"),
         (Kind::OutsideStock, "check.outside-stock"),
+        (Kind::BesideSheets, "check.beside-sheets"),
+        (Kind::OnTwoSheets, "check.on-two-sheets"),
         (Kind::StockExceedsMachine, "check.stock-exceeds-machine"),
         (Kind::NoOperation, "check.no-operation"),
         (Kind::OpenContour, "check.open-contour"),
@@ -110,11 +112,13 @@ fn findings_have_the_level_the_app_signs_them_with() {
         (Kind::NoOperation, "info"),
         (Kind::EmptyOperation, "info"),
         (Kind::OutsideStock, "warning"),
+        (Kind::BesideSheets, "warning"),
         (Kind::TooDeep, "warning"),
         (Kind::Clamp, "error"),
         (Kind::Holder, "error"),
     ] {
         let f = Finding {
+            sheet: None,
             kind,
             op: None,
             mv: None,

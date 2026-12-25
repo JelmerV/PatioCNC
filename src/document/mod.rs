@@ -14,6 +14,7 @@ use crate::history::journal::{Gesture, Selection, StepError};
 use crate::history::{History, Scope};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Machine, ProjectData, ProjectFile, Tool};
+use crate::sheets::Boards;
 use crate::{ids, shapes};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -108,6 +109,9 @@ pub struct Document {
     edit_snap: Option<(u64, Arc<ProjectData>)>,
     /// An open typed gesture ([`Document::apply_continuous`]) and whether the project was dirty before it.
     gesture: Option<(Gesture, bool)>,
+    /// Where the shapes lay when the open gesture first moved some, and what makes the sets for the sheet they end on
+    /// ([`Document::follow_moves_at_end`]).
+    moves: Option<(Boards, gesture_end::FollowMoves)>,
     /// Library syncs that arrived during a typed gesture: applied in order when it closes.
     deferred: Vec<LibrarySync>,
     /// Labels of the undo and redo steps library syncs discarded since [`Document::take_dropped_steps`] last asked.
@@ -158,6 +162,7 @@ impl Document {
             edit_ver: 0,
             edit_snap: None,
             gesture: None,
+            moves: None,
             deferred: Vec::new(),
             dropped: Vec::new(),
             refused: None,
@@ -373,6 +378,7 @@ impl Document {
     /// ([`Document::take_gesture_failure`]).
     pub fn cancel_continuous(&mut self) -> Changed {
         let mut changed = Changed::default();
+        self.moves = None;
         if let Some((gesture, before_modified)) = self.gesture.take() {
             self.working = None;
             // what followed is taken back with the gesture: nothing to say about it
@@ -420,6 +426,7 @@ impl Document {
     /// whose net change cannot be recorded is taken back if it can be, and otherwise reported
     /// ([`Document::take_gesture_failure`]).
     fn commit_gesture(&mut self) -> bool {
+        self.follow_moves();
         let Some((gesture, before_modified)) = self.gesture.take() else {
             return false;
         };
@@ -699,6 +706,7 @@ impl Document {
             edit_ver: self.edit_ver | SCRATCH_VER,
             edit_snap: None,
             gesture: None,
+            moves: None,
             deferred: Vec::new(),
             dropped: Vec::new(),
             refused: None,
@@ -812,8 +820,8 @@ impl Document {
 
     // ----------------------------------------------------------------------------------------------------------- queries
 
-    /// True when something selected is locked (`crate::locks`), or the selection holds the result of a linked feature without its
-    /// sources (`why::linked`): moving, resizing or turning it would not stick.
+    /// True when something selected is locked (`crate::locks`), or is the result of a linked feature without its sources
+    /// (`why::linked`): moving, resizing or turning it would not stick.
     pub fn sel_locked(&self) -> bool {
         sel_locked_in(&self.file.data, &self.sel)
     }
@@ -847,7 +855,7 @@ impl Document {
         stamp_layer_in(&self.file.data, ls)
     }
 
-    /// The shape or placed Part whose visible outline is nearest to a point of the drawing, within `tol`.
+    /// The shape or placed Part whose visible outline is nearest to a point, within `tol`.
     pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
         crate::pick::edge(&self.file.data, p, tol, false, &Selection::new()).map(|h| h.id(false))
     }
@@ -862,7 +870,7 @@ impl Document {
         crate::selection::unit_of(&self.file.data, seed)
     }
 
-    /// All shapes belonging to the same unit (text or linked feature) as shape `id`.
+    /// [`Document::unit_of`] shape `id`.
     pub fn text_siblings(&self, id: ObjectId) -> Vec<ObjectId> {
         self.unit_of(&[id])
     }
@@ -873,18 +881,18 @@ pub fn sel_locked_in(d: &ProjectData, sel: &Selection) -> bool {
     !sel.is_empty() && (crate::shapes::linked::held(d, sel) || crate::locks::selection(d, sel))
 }
 
-/// Whether the loose shape `l` is locked ([`crate::locks::shape`]).
+/// [`Document::loop_locked_ref`] in `d`.
 pub fn loop_locked_ref_in(d: &ProjectData, l: &LoopData) -> bool {
     crate::locks::shape(d, l)
 }
 
-/// The layer a new shape goes on in `d` (none = the first layer).
+/// [`Document::new_shape_layer`] in `d`.
 pub fn new_shape_layer_in(d: &ProjectData) -> Option<ids::LayerId> {
     let active = d.active_layer;
     (active != ids::LayerId::FIRST && d.layers.iter().any(|l| l.id == active)).then_some(active)
 }
 
-/// Puts new shapes on the layer new shapes go on in `d`: for use inside an edit, where only the data is at hand.
+/// [`Document::stamp_layer`] for use inside an edit, where only the data is at hand.
 pub fn stamp_layer_in(d: &ProjectData, ls: &mut [LoopData]) {
     let lay = new_shape_layer_in(d);
     for l in ls {

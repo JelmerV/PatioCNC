@@ -23,6 +23,8 @@ pub const ALL_FLAT: &str = "fingers.all_flat";
 pub const NO_FIT: &str = "fingers.no_fit";
 pub const NO_CUTTER: &str = "fingers.no_cutter";
 pub const MADE: &str = "fingers.made";
+/// A rectangle whose copies lie on sheets of different thickness.
+pub const MIXED: &str = "fingers.mixed";
 
 /// Field keys of the form: the four edges, then the fingers and the dogbones (the cutter keys are Fillet and chamfer's).
 pub const BOTTOM: &str = "bottom";
@@ -274,7 +276,7 @@ impl TypedTool for Fingers {
             }
             None => (None, vec![]),
         };
-        let mut planned = edits(ctx.data, ctx.selection, p, dog);
+        let mut planned = edits(ctx, p, dog);
         planned.notes.extend(notes);
         planned
     }
@@ -287,10 +289,11 @@ pub fn has_rect(d: &ProjectData, sel: &Selection) -> bool {
         .any(|l| sel.contains(&l.id) && l.rc.is_some() && l.closed())
 }
 
-/// The fingers of `p` cut into every selected rectangle, the dogbones (if any) for a cutter of `dog` mm.
-pub fn edits(d: &ProjectData, sel: &Selection, p: &Params, dog: Option<f64>) -> Planned {
-    let depth = d.stock.t;
-    let rects: Vec<usize> = ids::positions(d, sel)
+/// The fingers of `p` cut into every selected rectangle, as deep as the sheet it lies on is thick, the dogbones (if any) for a cutter of
+/// `dog` mm.
+fn edits(ctx: &ToolContext, p: &Params, dog: Option<f64>) -> Planned {
+    let d = ctx.data;
+    let rects: Vec<usize> = ids::positions(d, ctx.selection)
         .into_iter()
         .filter(|&i| d.loops[i].rc.is_some() && d.loops[i].closed())
         .collect();
@@ -308,8 +311,22 @@ pub fn edits(d: &ProjectData, sel: &Selection, p: &Params, dog: Option<f64>) -> 
         .unwrap_or(0);
     let mut edits = vec![];
     let mut dogs = 0;
+    let mut depths: Vec<f64> = vec![];
     for i in rects {
         let l = &d.loops[i];
+        let depth = match ctx.thickness(&[l.id]) {
+            Ok(t) => t,
+            // a live array with copies on sheets of another thickness
+            Err(ts) => {
+                return Planned::nothing(ToolNote::warning(
+                    MIXED,
+                    crate::sheets::mixed_note(tr(DESCRIPTOR.title), &ts),
+                ))
+            }
+        };
+        if !depths.contains(&depth) {
+            depths.push(depth);
+        }
         let Some(bx) = shapes::bbox(l) else { continue };
         next += 1;
         let spec = FingerSpec {
@@ -340,6 +357,7 @@ pub fn edits(d: &ProjectData, sel: &Selection, p: &Params, dog: Option<f64>) -> 
             }
         }));
     }
+    let depth = crate::sheets::thickness_list(&depths);
     let made = if dogs > 0 {
         tr_nf(
             dogs as u64,

@@ -549,7 +549,10 @@ fn diamond_sign_keeps_linked_offsets_tile_and_circular_plug_editable() {
     let plug_bounds = |d: &ProjectData| {
         shapes::bbox_many(d.loops.iter().filter(|l| l.grp == Some(plug_group))).unwrap()
     };
-    close(plug_bounds(d), [278.0, 12.0, 356.0, 90.0]);
+    // in the middle of their own sheet
+    let on = [d.sheets[0].x + 57.0, d.sheets[0].y + 51.0];
+    let about = |r: f64| [on[0] - r, on[1] - r, on[0] + r, on[1] + r];
+    close(plug_bounds(d), about(39.0));
     let original_tile = tile.resolve(d).unwrap();
 
     let mut source = d.loops.iter().find(|l| l.id == medallion).unwrap().clone();
@@ -564,7 +567,7 @@ fn diamond_sign_keeps_linked_offsets_tile_and_circular_plug_editable() {
     .unwrap();
     let d = doc.data();
     close(bounds(d, tile.keep_outs[0]), [79.0, 34.0, 171.0, 126.0]);
-    close(plug_bounds(d), [277.0, 11.0, 357.0, 91.0]);
+    close(plug_bounds(d), about(40.0));
     assert_ne!(tile.resolve(d).unwrap(), original_tile);
     assert!(d
         .loops
@@ -674,7 +677,7 @@ fn the_fluted_column_is_refused_on_a_machine_without_room() {
     assert!(found.is_empty(), "{found:?}");
 }
 
-/// Every sample has Z0 on the bed, and so have the pieces its plugs are cut from: its notes send nobody to the top of the stock.
+/// Every sample has Z0 on the bed, and so have the sheets its plugs are cut from: its notes send nobody to the top of the stock.
 #[test]
 fn the_notes_put_z0_where_the_program_has_it() {
     use crate::modes::ZZero;
@@ -689,10 +692,9 @@ fn the_notes_put_z0_where_the_program_has_it() {
     ] {
         let mut d = project(400.0, 400.0, 80.0, false);
         fill_kind(&mut d, false, kind).unwrap();
-        let pieces = d.ops.iter().filter_map(|o| o.p.piece.as_ref());
+        let mut sheets = crate::sheets::all(&d).into_iter();
         assert!(
-            d.stock.z_zero() == ZZero::Height
-                && pieces.clone().all(|p| ZZero::of(&p.zm) == ZZero::Height),
+            sheets.all(|s| ZZero::of(&s.stock.zm) == ZZero::Height),
             "{kind:?}"
         );
         assert!(

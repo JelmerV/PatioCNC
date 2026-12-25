@@ -31,7 +31,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_STEP=design\|operations\|export` | The step of the workflow (`export` shows the 3D preview). `PATIOCNC_OPS_SPLIT` opens `Operations` with the 2D + 3D split. |
 | `PATIOCNC_PLAY=0..1` (or `-n`: at the n-th stop for the operator), `PATIOCNC_SPEED=n` | Playback position, speed index. |
 | `PATIOCNC_SHOWCASE=script.json`, `PATIOCNC_SHOWCASE_OUT=folder` | Plays a [script of clicks](#pictures-and-videos-of-the-project-page) and leaves its pictures, frames and captions in the folder; the app ends when the script does. |
-| `PATIOCNC_PART=n`, `PATIOCNC_GCODE_PART=n` | The 3D view or the G-code tab shows plug piece n (1 = the first; 0 = the main stock). |
+| `PATIOCNC_PART=n`, `PATIOCNC_GCODE_PART=n` | The 3D view or the G-code tab shows program n of a project with several sheets (0 = the first that is cut). |
 | `PATIOCNC_ZOOM=f` | Scales the 3D camera distance. |
 | `PATIOCNC_PANEL=left\|right` | Opens the requested panel in the chosen step, over the drawing when it cannot dock. |
 | `PATIOCNC_HIDE=left,right,machine,toolpaths,step,checks` | Hides the side panels, the machine area outline, the toolpath lines, the highlight of the step the 3D preview is at, or the bar and markers of the toolpath checks (any mix). |

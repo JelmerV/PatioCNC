@@ -3,9 +3,9 @@
 use crate::common::vcarve_clamps;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::inspect::{run as report, Command as Ask, Request, Stage};
-use patiocnc_core::model::{LoopData, PartDef, PartInstance, PlugPiece, ProjectFile};
+use patiocnc_core::model::{LoopData, PartDef, PartInstance, ProjectFile};
 use patiocnc_core::opkind::OpKind;
-use patiocnc_core::{load_project, pieces, save_project, shapes, Units};
+use patiocnc_core::{load_project, save_project, shapes, sheets, Units};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -75,7 +75,7 @@ fn inspect_lists_shapes_operations_and_tools_that_refer_to_each_other() {
     let before = std::fs::read(&path).unwrap();
     let (code, v) = json(&["inspect", &path]);
     assert_eq!(code, 0);
-    assert_eq!(v["protocol"], 1);
+    assert_eq!(v["protocol"], 2);
     assert_eq!(
         (&v["command"], &v["outcome"]),
         (&"inspect".into(), &"ok".into())
@@ -287,8 +287,8 @@ fn the_machine_folder_replaces_the_projects_machine() {
     );
 }
 
-/// An inlay pocket whose plug is cut from a piece of its own, 8 mm thick.
-fn inlay_with_piece() -> ProjectFile {
+/// An inlay pocket whose plug is cut from a sheet of its own, 8 mm thick.
+fn inlay_on_two_sheets() -> ProjectFile {
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     d.loops
@@ -297,33 +297,51 @@ fn inlay_with_piece() -> ProjectFile {
     let sel = [d.loops[0].id].into_iter().collect();
     shapes::add_operation(d, &sel, OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-    let piece = PlugPiece {
+    let board = patiocnc_core::model::Stock {
         t: 8.0,
-        ..pieces::default_piece(&d.stock)
+        ..patiocnc_core::sheets::plug_stock(&d.stock)
     };
-    shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+    shapes::put_plug_on_sheet(
+        d,
+        pocket,
+        plug,
+        &patiocnc_core::sheets::PlugPlace::New(board),
+    )
+    .unwrap();
     f
 }
 
-/// A plug on its own piece is a program of its own, and the problems say which program they are about.
+/// Each sheet is a program of its own, and the problems say which program they are about.
 #[test]
-fn a_separate_piece_is_its_own_program() {
-    let f = inlay_with_piece();
+fn each_sheet_is_its_own_program() {
+    let f = inlay_on_two_sheets();
     let plug = f.data.ops[1].id;
-    let (_, v) = json(&["validate", &save(&f, &temp("piece"))]);
+    let (_, v) = json(&["validate", &save(&f, &temp("sheets"))]);
     let programs = v["programs"].as_array().unwrap();
     assert_eq!(programs.len(), 2, "{v:#}");
-    assert!(programs[0]["piece"].is_null());
-    assert_eq!(programs[1]["piece"], plug.get());
-    assert_eq!(programs[1]["file_suffix"], "-plug");
+    assert_eq!(
+        (&programs[0]["sheet"], &programs[1]["sheet"]),
+        (&1.into(), &2.into())
+    );
+    assert_eq!(programs[0]["file_suffix"], "-sheet-1");
+    assert_eq!(programs[1]["file_suffix"], "-sheet-2-plug");
     let ops = &v["project"]["operations"];
-    assert!(ops[0]["piece_stock"].is_null());
-    assert_eq!(ops[1]["piece_stock"]["thickness_mm"], 8.0);
-    for p in v["problems"].as_array().unwrap() {
-        if p["piece"] == plug.get() && !p["operation"].is_null() {
-            assert_eq!(p["operation"], plug.get());
-        }
-    }
+    assert!(ops[0]["sheet"].is_null());
+    assert_eq!(ops[1]["sheet"], 2);
+    let sheets = &v["project"]["sheets"];
+    assert_eq!(sheets[0]["stock"], v["project"]["stock"]);
+    assert_eq!(
+        (&sheets[1]["sheet"], &sheets[1]["name"]),
+        (&2.into(), &"Plug".into())
+    );
+    assert_eq!(sheets[1]["stock"]["thickness_mm"], 8.0);
+    let about: Vec<_> = (v["problems"].as_array().unwrap().iter())
+        .filter(|p| p["sheet"] == 2 && !p["operation"].is_null())
+        .collect();
+    assert!(
+        about.iter().all(|p| p["operation"] == plug.get()),
+        "{about:#?}"
+    );
 }
 
 /// On every project in the repository: a program is there exactly when the export makes one, and nothing the setup stage calls an
@@ -352,7 +370,7 @@ fn validate_agrees_with_the_export_on_every_project() {
             let text = std::fs::read_to_string(&path).unwrap();
             let made = load_project(&text).is_ok_and(|f| {
                 patiocnc_core::why::relief_out_of_date(&f.data).is_none()
-                    && pieces::generate_parts(&f.data, Units::Metric).is_ok()
+                    && sheets::generate(&f.data, Units::Metric).is_ok()
             });
             assert_eq!(r.programs.is_some(), made, "{path}: {:#?}", r.problems);
             let mut problems = r.problems.iter();
@@ -467,7 +485,7 @@ fn the_field_names_are_pinned() {
     });
     f.data.parts.push(inner);
     let mut got = BTreeSet::new();
-    for f in [f, inlay_with_piece()] {
+    for f in [f, inlay_on_two_sheets()] {
         let (_, v) = json(&["validate", &save(&f, &temp("fields"))]);
         walk(&v, "", &mut got);
     }

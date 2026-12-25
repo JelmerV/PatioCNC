@@ -71,11 +71,11 @@ fn saved_feature_chain_updates_in_one_undo_step_and_refuses_a_lost_source() {
     assert!(check_cutting(doc.data())
         .unwrap_err()
         .contains("Linked Offset"));
-    assert!(crate::pieces::generate_parts(doc.data(), crate::Units::Metric).is_err());
+    assert!(crate::sheets::generate(doc.data(), crate::Units::Metric).is_err());
 }
 
 #[test]
-fn inlay_keeps_the_plug_center_on_its_blank_and_applies_gap_in_cam_only() {
+fn inlay_keeps_the_plug_center_on_its_sheet_and_applies_gap_in_cam_only() {
     let mut file = blank_project();
     let data = &mut file.data;
     let mut boundary = new_rect([10.0, 10.0], [40.0, 30.0], 0.0, None);
@@ -106,11 +106,11 @@ fn inlay_keeps_the_plug_center_on_its_blank_and_applies_gap_in_cam_only() {
             .collect::<Vec<_>>()
     );
 
-    let (main, pieces) = crate::pieces::split_for_generation(doc.data()).unwrap();
-    assert_eq!(main.loops.len(), 2);
-    assert_eq!(pieces.len(), 1);
-    assert_eq!(pieces[0].data.loops.len(), 2);
-    let [x0, y0, x1, y1] = super::super::bbox_many(pieces[0].data.loops.iter()).unwrap();
+    let jobs = crate::sheets::prepare(doc.data()).unwrap();
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(jobs[0].data.loops.len(), 2);
+    assert_eq!(jobs[1].data.loops.len(), 2);
+    let [x0, y0, x1, y1] = super::super::bbox_many(jobs[1].data.loops.iter()).unwrap();
     assert_eq!([(x0 + x1) / 2.0, (y0 + y1) / 2.0], [100.0, 75.0]);
 }
 
@@ -173,36 +173,35 @@ fn bounds(d: &ProjectData, group: i64) -> [f64; 4] {
 }
 
 #[test]
-fn a_linked_plug_off_its_blank_goes_beside_the_pocket_and_back_on_is_centred() {
+fn a_linked_plug_off_its_sheet_goes_beside_the_pocket_and_back_on_is_centred() {
     let (mut doc, ids) = doc_with(&[([10.0, 10.0], [40.0, 30.0])]);
     let output = edit(&mut doc, |d| add_inlay(d, &wire(&ids), None)).unwrap();
     let (group, _) = selected(doc.data(), &output).unwrap();
     let (pocket, plug) = (doc.data().ops[0].id, doc.data().ops[1].id);
     edit(&mut doc, |d| {
-        shapes::put_plug_on_piece(d, pocket, plug, None)
+        shapes::put_plug_on_sheet(d, pocket, plug, &crate::sheets::PlugPlace::BesidePocket).unwrap()
     });
-    // as an unlinked plug: mirrored 10 mm to the right of the pocket, on the main stock
+    // as an unlinked plug: mirrored 10 mm to the right of the pocket, on the pocket's sheet; the plug's went with it
     assert_eq!(bounds(doc.data(), group), [50.0, 10.0, 80.0, 30.0]);
-    assert!(doc.data().ops[1].p.piece.is_none());
-    let generated = crate::pieces::generate_parts(doc.data(), crate::Units::Metric).unwrap();
+    assert!(doc.data().ops[1].p.sheet.is_none());
+    assert!(doc.data().sheets.is_empty());
+    let generated = crate::sheets::generate(doc.data(), crate::Units::Metric).unwrap();
     assert!(generated[0]
         .out
         .notes
         .iter()
         .all(|n| n.code != crate::toolpath::NoteCode::OutsideStock));
 
-    // a blank the size of the stock, its size read from the stock
-    let mut piece = crate::pieces::default_piece(&doc.data().stock);
-    piece.same = true;
-    piece.w = 1.0;
+    let mut board = crate::sheets::plug_stock(&doc.data().stock);
+    (board.w, board.h) = (90.0, 70.0);
     edit(&mut doc, |d| {
-        shapes::put_plug_on_piece(d, pocket, plug, Some(piece.clone()))
+        shapes::put_plug_on_sheet(d, pocket, plug, &crate::sheets::PlugPlace::New(board)).unwrap()
     });
     let [x0, y0, x1, y1] = bounds(doc.data(), group);
-    let stock = &doc.data().stock;
+    let on = &doc.data().sheets[0];
     assert_eq!(
         [(x0 + x1) / 2.0, (y0 + y1) / 2.0],
-        [piece.x + stock.w / 2.0, piece.y + stock.h / 2.0]
+        [on.x + 45.0, on.y + 35.0]
     );
     assert!(check_cutting(doc.data()).is_ok());
 }
@@ -335,13 +334,13 @@ fn refresh_skips_an_unchanged_fill_but_never_keeps_a_stale_one() {
 }
 
 #[test]
-fn a_plug_on_the_main_stock_moves_with_its_pocket() {
+fn a_plug_beside_its_pocket_moves_with_it() {
     let (mut doc, ids) = doc_with(&[([10.0, 10.0], [40.0, 30.0])]);
     let output = edit(&mut doc, |d| add_inlay(d, &wire(&ids), None)).unwrap();
     let (group, _) = selected(doc.data(), &output).unwrap();
     let (pocket, plug) = (doc.data().ops[0].id, doc.data().ops[1].id);
     edit(&mut doc, |d| {
-        shapes::put_plug_on_piece(d, pocket, plug, None)
+        shapes::put_plug_on_sheet(d, pocket, plug, &crate::sheets::PlugPlace::BesidePocket).unwrap()
     });
     let mut both = output.clone();
     both.insert(ids[0]);
@@ -351,16 +350,16 @@ fn a_plug_on_the_main_stock_moves_with_its_pocket() {
     });
     // the plug keeps its place beside the pocket: 10 mm to its right
     assert_eq!(bounds(doc.data(), group), [55.0, 12.0, 85.0, 32.0]);
-    // on its own blank it stays on the blank wherever the pocket goes
-    let piece = crate::pieces::default_piece(&doc.data().stock);
+    // on a sheet it stays in its place there wherever the pocket goes
+    let board = crate::sheets::plug_stock(&doc.data().stock);
     edit(&mut doc, |d| {
-        shapes::put_plug_on_piece(d, pocket, plug, Some(piece.clone()))
+        shapes::put_plug_on_sheet(d, pocket, plug, &crate::sheets::PlugPlace::New(board)).unwrap()
     });
-    let on_blank = bounds(doc.data(), group);
+    let on_sheet = bounds(doc.data(), group);
     edit(&mut doc, |d| {
         crate::parts::translate_selection(d, &both, 5.0, 0.0)
     });
-    assert_eq!(bounds(doc.data(), group), on_blank);
+    assert_eq!(bounds(doc.data(), group), on_sheet);
 }
 
 #[test]

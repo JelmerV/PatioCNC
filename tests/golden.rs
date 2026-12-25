@@ -215,15 +215,17 @@ fn the_first_rapid_starts_from_the_xy_zero() {
 // built-in sample, in every built-in dialect, both unit systems, arcs off and on, as one file and split per tool.
 // Files live in tests/golden/<project>/; tests/golden/README.md explains them. `UPDATE_GOLDEN=1` rewrites them.
 // ================================================================================================================
+#[path = "sheets"]
 mod matrix {
+    /// `tests/sheets/fixtures.rs`: the same projects on one of several sheets.
+    mod fixtures;
+
     use patiocnc_core::ids::{LayerId, OperationId};
-    use patiocnc_core::model::{
-        CustomFeeds, GridArray, Machine, Operation, PlugPiece, ProjectData, Relief,
-    };
-    use patiocnc_core::pieces::{default_piece, file_suffix, generate_parts};
+    use patiocnc_core::model::{CustomFeeds, GridArray, Machine, Operation, ProjectData, Relief};
     use patiocnc_core::post::Dialect;
     use patiocnc_core::post::PropValue;
     use patiocnc_core::sample::{fill_kind, Kind};
+    use patiocnc_core::sheets;
     use patiocnc_core::split::{generate_files, groups, Split};
     use patiocnc_core::{load_project, setup, shapes, Units};
     use std::collections::BTreeMap;
@@ -380,18 +382,24 @@ mod matrix {
                 .collect::<String>()
         };
         let mut out = vec![];
-        // one file: what `patio-gcode -o` and File → Export G-code write (the main job, then one file per plug piece)
-        let parts = generate_parts(&d, units).unwrap_or_else(|e| panic!("{base}: {e}"));
-        for (i, p) in parts.iter().enumerate() {
-            let name = format!("{base}{}", file_suffix(&parts, i));
+        // one file: what `patio-gcode -o` and File → Export G-code write (a file per sheet)
+        let parts = sheets::generate(&d, units).unwrap_or_else(|e| panic!("{base}: {e}"));
+        for p in &parts {
+            let name = format!("{base}{}", sheets::file_suffix(&d, p.index));
             out.push((format!("{name}.nc"), p.out.gcode()));
             out.push((format!("{name}.notes.txt"), notes(&p.out.notes)));
         }
-        // per tool: the export window's "a file per tool", only where it makes more than one file
-        if groups(&d, Split::PerTool).len() > 1 {
+        // per tool: the export window's "a file per tool", only where it makes more than one file of a sheet
+        if groups(&d, Split::PerTool).len() > parts.len() {
             let files = generate_files(&d, units, Split::PerTool)
                 .unwrap_or_else(|e| panic!("{base} per tool: {e}"));
             for (i, f) in files.iter().enumerate() {
+                if files.iter().filter(|x| x.sheet == f.sheet).count() == 1 && parts.len() > 1 {
+                    // the whole program of its sheet, which is above already
+                    let whole = parts.iter().find(|p| p.index == f.sheet).unwrap();
+                    assert_eq!(f.out.gcode(), whole.out.gcode(), "{base} per tool");
+                    continue;
+                }
                 let name = format!("{base}-tool-{}", i + 1);
                 out.push((format!("{name}.nc"), f.out.gcode()));
                 out.push((format!("{name}.notes.txt"), notes(&f.out.notes)));
@@ -1217,7 +1225,7 @@ mod matrix {
             );
             let mut d = load("tx35_two_tools");
             patiocnc_core::machines::apply_to_project(&mut d, &m);
-            let parts = generate_parts(&d, Units::Metric).unwrap_or_else(|e| panic!("tx35: {e}"));
+            let parts = sheets::generate(&d, Units::Metric).unwrap_or_else(|e| panic!("tx35: {e}"));
             assert_eq!(parts.len(), 1);
             let name = format!("tx35-stop-{}", if on { "on" } else { "off" });
             out.push((format!("{name}.nc"), parts[0].out.program_text()));
@@ -1490,7 +1498,7 @@ mod matrix {
         d
     }
 
-    /// An inlay whose plug is cut from a separate 8 mm piece, as the tests in src/pieces.rs make it: a `-plug` file.
+    /// An inlay whose plug is cut from a second sheet, 8 mm thick: a file per sheet.
     fn plug_piece(_: Units) -> ProjectData {
         let mut d = blank();
         d.loops
@@ -1501,12 +1509,18 @@ mod matrix {
             shapes::add_operation(&mut d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none()
         );
         let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-        let piece = PlugPiece {
+        let board = patiocnc_core::model::Stock {
             t: 8.0,
             mat: "darkwood".into(),
-            ..default_piece(&d.stock)
+            ..patiocnc_core::sheets::plug_stock(&d.stock)
         };
-        shapes::put_plug_on_piece(&mut d, pocket, plug, Some(piece));
+        shapes::put_plug_on_sheet(
+            &mut d,
+            pocket,
+            plug,
+            &patiocnc_core::sheets::PlugPlace::New(board),
+        )
+        .unwrap();
         d
     }
 

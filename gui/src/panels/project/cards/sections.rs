@@ -110,7 +110,6 @@ pub(super) fn heading(
     ctx: &CardCtx<'_>,
     adv: bool,
     x: Section,
-    stock_t: f64,
 ) -> bool {
     if !has(p, ctx.tools, adv, x) {
         return false;
@@ -130,12 +129,12 @@ pub(super) fn heading(
     let values = if open {
         String::new()
     } else {
-        summary(ui, p, ctx, x, stock_t)
+        summary(ui, p, ctx, x)
     };
     disclosure(ui, key, open, x.label(), &values)
 }
 
-fn summary(ui: &Ui, p: &OpParams, ctx: &CardCtx<'_>, section: Section, stock_t: f64) -> String {
+fn summary(ui: &Ui, p: &OpParams, ctx: &CardCtx<'_>, section: Section) -> String {
     use Setting as S;
     let shows = |s| opkind::shows(p.kind, s, p);
     let mut parts = Vec::new();
@@ -170,8 +169,9 @@ fn summary(ui: &Ui, p: &OpParams, ctx: &CardCtx<'_>, section: Section, stock_t: 
             }
         }
         Section::Depth => {
-            let eff_depth = p.effective_depth(stock_t);
-            let depth = fmt_len(ui, eff_depth);
+            let thick = ctx.boards.iter().copied().fold(f64::MIN, f64::max);
+            let eff_depth = p.effective_depth(thick);
+            let depth = super::depths(ui, p, ctx.boards);
             if shows(S::Overrun) {
                 // For Chamfer the depth parameter means width, never penetration.
                 parts.push(format!("{} {depth}", tr("Width")));
@@ -185,7 +185,7 @@ fn summary(ui: &Ui, p: &OpParams, ctx: &CardCtx<'_>, section: Section, stock_t: 
             } else if p.through && opkind::supports_through(p.kind) {
                 parts.push(format!("{} ({depth})", tr("Cut through")));
             } else {
-                let from = if eff_depth >= stock_t - 1e-9 {
+                let from = if eff_depth >= thick - 1e-9 {
                     tr("from stock top, cuts through")
                 } else {
                     tr("from stock top")

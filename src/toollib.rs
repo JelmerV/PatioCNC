@@ -701,7 +701,7 @@ mod tests {
                 flat_cusp: None,
                 v_pass: None,
                 fit: None,
-                piece: None,
+                sheet: None,
                 d_man: false,
                 r_off: false,
                 f_off: false,

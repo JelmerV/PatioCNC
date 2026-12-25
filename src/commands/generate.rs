@@ -296,7 +296,7 @@ pub(crate) fn outside_cut(d: &mut ProjectData, sel: &Selection, depth: f64) -> B
     BoxCut::Added
 }
 
-/// Surface the stock: a surfacing operation as `spec` asks; with `fill_area` the stock first takes the machine's whole area.
+/// Surface the stock, or the sheet `spec` names: a surfacing operation as `spec` asks; with `fill_area` it first takes the machine's whole area.
 /// Nothing changes when it cannot be added (the reason comes back).
 pub fn add_surfacing(
     doc: &mut Document,
@@ -306,8 +306,9 @@ pub fn add_surfacing(
     let (r, changes) = super::derived(doc.data(), |d| {
         if fill_area {
             if let Some(m) = d.machine.clone() {
-                d.stock.w = m.x;
-                d.stock.h = m.y;
+                // other sheets make room
+                crate::sheets::layout::set_size(d, spec.sheet, m.x, m.y)
+                    .map_err(|e| e.to_string())?;
             }
         }
         crate::surface::add_surfacing(d, spec).map(|_| ())

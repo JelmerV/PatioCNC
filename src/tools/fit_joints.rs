@@ -18,7 +18,8 @@ use super::{
 };
 use crate::fit_joints::{self as joints, DepthAnchor, Fit, Override, Settings, WidthAnchor};
 use crate::generators::fit_joints::{self as fitted, FitParams, SetGroup, Target};
-use crate::i18n::{n_, tr, tr_n, tr_nf};
+use crate::i18n::{n_, tr, tr_f, tr_n, tr_nf};
+use crate::ids::ObjectId;
 use crate::model::{Generated, LoopData, ProjectData};
 use crate::selection::Selection;
 use crate::settings::{
@@ -27,13 +28,15 @@ use crate::settings::{
 use crate::workflow::StepOf;
 
 pub use crate::generators::fit_joints::Lost;
-pub use found::{found, found_at, kind_name, Found, Len, Mark, Row, State};
+pub use found::{found, found_at, found_on, kind_name, Found, Len, Mark, Row, State};
 
 pub const ID: ToolId = ToolId("fit_joints");
 
 /// Note ids: no joints in the shapes, what was fitted, features whose fit was refused.
 pub const NONE: &str = "fit_joints.none";
 pub const FITTED: &str = "fit_joints.fitted";
+/// The shapes lie on sheets of different thickness.
+pub const MIXED: &str = "fit_joints.mixed";
 pub const REFUSED: &str = "fit_joints.refused";
 /// Shapes of a fitted set changed since it was fitted, taken as they are.
 pub const CHANGED: &str = "fit_joints.changed";
@@ -611,6 +614,14 @@ pub(crate) fn refusal(
     ))
 }
 
+/// Why shapes on sheets of the thicknesses `ts` do not become one fitted set.
+pub(crate) fn mixed_text(ts: &[f64]) -> String {
+    tr_f(
+        "These shapes lie on sheets of different thickness ({list} mm). Fit the joints of each sheet by itself.",
+        &[("list", &crate::sheets::thickness_list(ts))],
+    )
+}
+
 impl TypedTool for FitJoints {
     type Params = Params;
     const THROUGH_GROUPS: bool = true;
@@ -639,9 +650,15 @@ impl TypedTool for FitJoints {
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
         let d = ctx.data;
-        let seed = fitted::seed(&d.loops, &d.groups, &closed(ctx));
+        let shapes = closed(ctx);
+        let ids: Vec<ObjectId> = shapes.iter().map(|l| l.id).collect();
+        let stock_t = match ctx.thickness(&ids) {
+            Ok(t) => t,
+            Err(ts) => return Planned::nothing(ToolNote::warning(MIXED, mixed_text(&ts))),
+        };
+        let seed = fitted::seed(&d.loops, &d.groups, &shapes);
         let fp = p.for_design(&seed.design);
-        let (rec, made, done) = fitted::make(&seed.design, &fp, d.stock.t);
+        let (rec, made, done) = fitted::make(&seed.design, &fp, stock_t);
         let (det, out) = (&done.detection, &done.fitted);
         if det.features.is_empty() {
             return Planned::nothing(ToolNote::warning(

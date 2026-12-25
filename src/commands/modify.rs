@@ -12,54 +12,70 @@ use crate::ids::{self, ObjectId};
 use crate::model::{LoopData, Operation, PartInstance, ProjectData};
 use crate::{flute, parts, shapes, why};
 
+/// What [`copy_things`] made.
+pub(super) struct Copies {
+    /// Each copied shape or instance with its copy.
+    pub pairs: Vec<(ObjectId, ObjectId)>,
+    /// The placed texts made for copied letters.
+    pub texts: Vec<i64>,
+}
+
+/// Copies the shapes and instances `sel` in the same place. A copy is not an original of its original's live array.
+pub(super) fn copy_things(d: &mut ProjectData, sel: &Selection) -> Copies {
+    let pos = ids::positions(d, sel);
+    let mut new = Vec::with_capacity(pos.len());
+    let mut text_copies: HashMap<i64, Option<i64>> = HashMap::new();
+    for i in pos {
+        let orig = d.loops[i].id;
+        let mut l = d.loops[i].clone();
+        shapes::as_copy(&mut l);
+        // a copy of a placed text is a text of its own (listed in the panel, editable); a copy of an imported drawing's
+        // shape is loose
+        l.grp = l.grp.and_then(|g| {
+            *text_copies
+                .entry(g)
+                .or_insert_with(|| shapes::copy_text_group(d, g))
+        });
+        new.push((orig, l));
+    }
+    // a duplicated instance is a new placement of the same Part, in the same place, as a duplicated shape is
+    let placed: Vec<ObjectId> = (d.instances.iter().map(|i| i.id))
+        .filter(|id| sel.contains(id))
+        .collect();
+    let mut instances = Vec::with_capacity(placed.len());
+    for id in placed {
+        instances.extend(parts::duplicate_instance(d, id, 0.0, 0.0).map(|to| (id, to)));
+    }
+    let mut pairs = Vec::with_capacity(new.len() + instances.len());
+    for (orig, mut l) in new {
+        let to = ids::fresh(d);
+        l.id = to;
+        d.loops.push(l);
+        shapes::tabs_copy(&mut d.ops, orig, to);
+        pairs.push((orig, to));
+    }
+    flute::copied(&mut d.ops, &pairs);
+    pairs.extend(instances);
+    let mut texts: Vec<i64> = text_copies.into_values().flatten().collect();
+    texts.sort_unstable();
+    Copies { pairs, texts }
+}
+
 /// Duplicate: copies of the selected shapes and instances in the same place; the copies become the selection. None when a selected shape
 /// belongs to a Part that is not selected (`why::group_shape`).
 pub fn duplicate(doc: &mut Document, sel: &Selection) -> Result<Outcome<Selection>, EditError> {
     if let Some(why) = why::second_plug(doc.data(), sel) {
         return Ok(did_nothing(doc, tr("Duplicate"), why));
     }
-    let o = run_selecting(
+    run_selecting(
         doc,
         Some(tr("Duplicate")),
-        |d| {
-            if why::group_shape(d, sel).is_some() {
-                return Selection::new();
-            }
-            let pos = ids::positions(d, sel);
-            let mut new = Vec::with_capacity(pos.len());
-            let mut text_copies: HashMap<i64, Option<i64>> = HashMap::new();
-            for i in pos {
-                let orig = d.loops[i].id;
-                let mut l = d.loops[i].clone();
-                shapes::as_copy(&mut l);
-                // a copy of a placed text is a text of its own (listed in the panel, editable); a copy of an imported drawing's
-                // shape is loose
-                l.grp = l.grp.and_then(|g| {
-                    *text_copies
-                        .entry(g)
-                        .or_insert_with(|| shapes::copy_text_group(d, g))
-                });
-                new.push((orig, l));
-            }
-            // a duplicated instance is a new placement of the same Part, in the same place, as a duplicated shape is
-            let mut copies = Vec::with_capacity(new.len());
-            let mut fresh: Selection = parts::duplicate_instances(d, sel, 0.0, 0.0)
-                .into_iter()
-                .collect();
-            for (orig, mut l) in new {
-                let to = ids::fresh(d);
-                l.id = to;
-                d.loops.push(l);
-                shapes::tabs_copy(&mut d.ops, orig, to);
-                copies.push((orig, to));
-                fresh.insert(to);
-            }
-            flute::copied(&mut d.ops, &copies);
-            fresh
+        |d| match why::group_shape(d, sel) {
+            Some(_) => Selection::new(),
+            None => copy_things(d, sel).pairs.into_iter().map(|p| p.1).collect(),
         },
         |fresh| (!fresh.is_empty()).then(|| fresh.clone()),
-    )?;
-    Ok(o)
+    )
 }
 
 /// What [`offset`] did besides its step: shapes left out because they are open, and ones too small to shrink.
@@ -79,11 +95,9 @@ pub fn offset(
     keep: bool,
 ) -> Result<Outcome<OffsetSkips>, EditError> {
     let ctx = crate::tools::ToolContext {
-        data: doc.data(),
         selection: sel,
-        revision: doc.edit_ver(),
-        points: None,
         lifts: None,
+        ..crate::tools::ToolContext::of(doc)
     };
     let lifted = parts::lift::needs(doc.data(), sel).then(|| parts::lift::lift(doc.data(), sel));
     let (edits, skips, kept_native) = match &lifted {

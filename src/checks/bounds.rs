@@ -3,25 +3,30 @@ use super::{Finding, Kind};
 use crate::i18n::tr_f;
 use crate::model::{ProjectData, Stock};
 use crate::shapes::S;
+use crate::sheets;
 
 /// The shapes that reach beyond the stock (indices into `loops`): the generator's own test, which leaves out the shapes that only
-/// surface operations use (they may run off the stock on purpose). An inlay plug on a separate piece is held to that piece, which is
-/// drawn beside the stock. Positions are in µm, as the loops store them.
+/// surface operations use (they may run off the stock on purpose). With several sheets a shape is held to the one it lies on (one on
+/// none: [`shapes_beside_sheets`]). Positions are in µm, as the loops store them.
 pub fn shapes_outside_stock(d: &ProjectData) -> Vec<usize> {
-    let s = S;
-    let main = [0.0, 0.0, d.stock.w * s, d.stock.h * s];
-    // what each operation cuts from, as `[x0, y0, x1, y1]`; `None`: anywhere
-    let from: Vec<_> = d
-        .ops
-        .iter()
-        .map(|o| {
-            let piece = o.p.piece.as_ref().filter(|_| crate::pieces::is_piece_op(o));
-            let of = piece.map(|p| p.effective(&d.stock)).map_or(main, |p| {
-                [p.x * s, p.y * s, (p.x + p.w) * s, (p.y + p.h) * s]
-            });
-            (o.id, (!o.p.surf).then_some(of))
-        })
+    shapes_outside_stock_on(d, None)
+}
+
+/// [`shapes_outside_stock`] of one sheet (its place in `sheets::all`); `None`: of all.
+pub fn shapes_outside_stock_on(d: &ProjectData, sheet: Option<usize>) -> Vec<usize> {
+    (beyond_their_sheet(d).into_iter())
+        .filter(|(_, on)| sheet.is_none_or(|k| k == *on))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// [`shapes_outside_stock`], each with the sheet it is held to (its place in `sheets::all`).
+pub(super) fn beyond_their_sheet(d: &ProjectData) -> Vec<(usize, usize)> {
+    let rects: Vec<[f64; 4]> = (sheets::all(d).iter())
+        .map(|s| s.rect().map(|v| v * S))
         .collect();
+    let places = sheets::Places::new(d);
+    let surfacing: Vec<_> = d.ops.iter().filter(|o| o.p.surf).map(|o| o.id).collect();
     let beyond = |l: &crate::model::LoopData, [x0, y0, x1, y1]: [f64; 4]| {
         l.pts.chunks_exact(2).any(|p| {
             let (x, y) = (p[0] as f64, p[1] as f64);
@@ -31,15 +36,44 @@ pub fn shapes_outside_stock(d: &ProjectData) -> Vec<usize> {
     d.loops
         .iter()
         .enumerate()
-        .filter(|(_, l)| {
-            // a shape without an operation, or of one that is gone, is held to the stock
-            let of = |id| from.iter().find(|f| f.0 == id).map_or(Some(main), |f| f.1);
-            if l.ops.is_empty() {
-                beyond(l, main)
-            } else {
-                l.ops.iter().filter_map(|id| of(*id)).any(|r| beyond(l, r))
+        .filter_map(|(i, l)| {
+            // a shape without an operation, or of one that is gone, is held to its sheet
+            if !l.ops.is_empty() && l.ops.iter().all(|id| surfacing.contains(id)) {
+                return None;
             }
+            let on = crate::shapes::bbox(l).and_then(|b| places.of(b))?;
+            rects.get(on).filter(|r| beyond(l, **r)).map(|_| (i, on))
         })
+        .collect()
+}
+
+/// The shapes with an operation that lie on more than one sheet (indices into `loops`): each is cut from one only. One that only surface
+/// operations use reaches beyond its sheet on purpose.
+pub fn shapes_on_two_sheets(d: &ProjectData) -> Vec<usize> {
+    if !sheets::several(d) {
+        return vec![];
+    }
+    let places = sheets::Places::new(d);
+    let cut =
+        |l: &crate::model::LoopData| (d.ops.iter()).any(|o| !o.p.surf && l.uses_operation(o.id));
+    (d.loops.iter().enumerate())
+        .filter(|(_, l)| cut(l))
+        .filter(|(_, l)| crate::shapes::bbox(l).is_some_and(|b| places.touched(b) > 1))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The shapes with an operation that are not cut because they lie on none of several sheets (indices into `loops`). One without an
+/// operation may wait there.
+pub fn shapes_beside_sheets(d: &ProjectData) -> Vec<usize> {
+    if !sheets::several(d) {
+        return vec![];
+    }
+    let places = sheets::Places::new(d);
+    let cut = |l: &crate::model::LoopData| d.ops.iter().any(|o| l.uses_operation(o.id));
+    (d.loops.iter().enumerate())
+        .filter(|(_, l)| cut(l))
+        .filter(|(_, l)| crate::shapes::bbox(l).is_some_and(|b| places.of(b).is_none()))
         .map(|(i, _)| i)
         .collect()
 }
@@ -52,6 +86,7 @@ pub fn stock_exceeds_machine(st: &Stock, m: &crate::model::Machine) -> bool {
 /// A safe height on the stock's surface or below it.
 pub(super) fn safe_height(d: &ProjectData) -> Option<Finding> {
     (d.job.safe <= 0.0).then(|| Finding {
+        sheet: None,
         clamps: vec![],
         kind: Kind::Setting,
         op: None,

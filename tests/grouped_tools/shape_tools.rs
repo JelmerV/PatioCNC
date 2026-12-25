@@ -486,8 +486,11 @@ fn a_linked_inlay_of_shapes_in_a_group_keeps_its_plug_there() {
             .collect::<Vec<_>>()
     };
     assert_eq!(outlines(doc.data()), outlines(loose.data()));
-    let text =
-        |d: &ProjectData| -> Vec<_> { programs(d).into_iter().map(|p| p.unwrap().0).collect() };
+    let text = |d: &ProjectData| -> Vec<_> {
+        let units = [Units::Metric, Units::Imperial];
+        let sheets = units.map(|u| patiocnc_core::sheets::generate(d, u).unwrap());
+        sheets.into_iter().flatten().map(|s| s.out.lines).collect()
+    };
     let (a, b) = (text(doc.data()), text(loose.data()));
     assert_eq!(a.len(), b.len());
     // with a linked copy: refused, and nothing changes

@@ -29,7 +29,7 @@ Status 1 without a report on stdout means that the report could not be written; 
 
 ## Conventions
 
-- One JSON object, UTF-8. `protocol` is `1`. New fields and new codes can appear without a new number, so ignore what you do not know. Removing, renaming or redefining a field raises it.
+- One JSON object, UTF-8. `protocol` is `2` (`1` had `piece_stock` on an operation and `piece` on a program or problem in place of `sheet`). New fields and new codes can appear without a new number, so ignore what you do not know. Removing, renaming or redefining a field raises it.
 - Lengths are millimetres whatever the units of the project or program; the unit is in the field's name (`_mm`, `_deg`, `_mm_min`, `_percent`). X and Y start at the lower-left corner of the stock and Z at its top, not at the work zero. Bounds are `[x0, y0, x1, y1]`.
 - Shapes, Parts and instances share one id space. Operations, layers, groups and arrays each have their own. Ids survive edits and reordering; `op` is an operation's place in the list, from 1. Refer to things by `id`.
 - `null` means not set, not known or not applicable. Every field is always written. Lists keep the project's order, and operations are in cutting order.
@@ -53,18 +53,19 @@ Status 1 without a report on stdout means that the report could not be written; 
 |---|---|
 | `name`, `format` | The saved name and the file's format version |
 | `stock` | Size, `xy_zero` (`ll`, `lr`, `ul`, `ur` or `c`: the corner or centre of X0 Y0) and `z_zero_mm`, the height of Z0 above the bottom of the stock |
+| `sheets` | Every sheet in order, the first included: its number `sheet` from 1, its `name` (empty when it has none), `corner_mm` (where its lower-left corner is in the drawing) and its `stock`. The top-level `stock` is the first sheet's |
 | `safe_height_mm`, `clamps` | The safe height, and the clamps' bounds and height, above the top of the stock |
 | `machine` | Name, post and travel. `default` is true when the project names no machine and these are the default machine's values |
 | `layers`, `groups`, `arrays` | `groups` holds placed texts (`text`) and imported drawings; `linked` marks shapes that follow others. An array's copies are not listed |
 | `shapes` | The shapes of the drawing: `kind` (`point`, `circle`, `ellipse`, `rectangle`, `line`, `open-path`, `curve` or `shape`), `closed`, `bounds_mm`, layer, group and array, and the `operations` that cut it, directly or through its layer |
 | `parts`, `instances` | Each Part or group with its shapes in its own coordinates, and where it is placed. The `instances` of a Part are the groups in it, placed in its coordinates. `skipped` instances are drawn but not cut |
 | `relief` | The name of the height map that relief and photo operations carve |
-| `operations` | `kind`, `depth_mm` (follows the stock for a through cut; for a `chamfer` it is the chamfer's width), `pass_depth_mm` (`null`: the tool's), `tools` by `role` with `missing` when the project lacks that tool, the `shapes` and `layers` it cuts, and `piece_stock`, the piece of stock an inlay plug is cut from |
+| `operations` | `kind`, `depth_mm` (follows the stock for a through cut, the thickest of the sheets it cuts from; for a `chamfer` it is the chamfer's width), `pass_depth_mm` (`null`: the tool's), `tools` by `role` with `missing` when the project lacks that tool, the `shapes` and `layers` it cuts, and `sheet`, the number of the sheet an inlay's plug was put on (`null` beside its pocket, and for every other kind) |
 | `tools` | Geometry, speeds and the `operations` that use each |
 
 ### `programs`
 
-`piece` is `null` for the main stock, or the id of the plug operation cut from its own piece. An export names the file with `file_suffix` before the `extension`. `lines`, `cut_mm` and `minutes` are what the export prints.
+One program per sheet that has something to cut. `sheet` is its number, as in `sheets`. An export names the file with `file_suffix` before the `extension`. `lines`, `cut_mm` and `minutes` are what the export prints.
 
 ### `problems`
 
@@ -72,11 +73,11 @@ Status 1 without a report on stdout means that the report could not be written; 
 |---|---|
 | `load` | The file or machine folder could not be read, or was converted on reading |
 | `setup` | What an export would refuse, as far as it shows without a toolpath: the post, a linked shape, an out-of-date relief, and every operation whose main tool is missing or has values that cannot cut. A `generate` problem of level `error` is the first refusal of the generator; there can be more behind it |
-| `drawing` | The drawing's checks: shapes beyond the stock, without an operation (`info`), open where a closed shape is needed |
+| `drawing` | The drawing's checks: shapes beyond the stock, beside the sheets, on two sheets, without an operation (`info`), open where a closed shape is needed |
 | `generate` | The generator's, the post's and the read-back's diagnostics, or the one that stopped them |
 | `toolpath` | The checks on the finished toolpath: clamps, cutting length, work area, overcuts, parts cut loose |
 
-Each problem has its `stage`, the `piece` it is about (as in `programs`), how many shapes, moves or Parts it covers (`count`), and the fields of a [serialized diagnostic](../architecture/diagnostics.md#contract-for-consumers): `code`, `category`, `level` (`info`, `warning`, `error`), `op`, `operation`, `setting`, `role`, `tool`, `shapes`, `at`, `line`, `event`, `values`, `post_file`, `post_line` and `text`. `shapes` holds the ids of the drawn shapes; a copy or a placed Part's shape is reported as the shape it was made from. For a separate piece, `at` is measured on that piece.
+Each problem has its `stage`, the `sheet` it is about (as in `programs`; `null` when it is about the project, and for the drawing's checks of a project with one sheet), how many shapes, moves or Parts it covers (`count`), and the fields of a [serialized diagnostic](../architecture/diagnostics.md#contract-for-consumers): `code`, `category`, `level` (`info`, `warning`, `error`), `op`, `operation`, `setting`, `role`, `tool`, `shapes`, `at`, `line`, `event`, `values`, `post_file`, `post_line` and `text`. `shapes` holds the ids of the drawn shapes; a copy or a placed Part's shape is reported as the shape it was made from. In a problem with a `sheet`, `at` is measured from that sheet's lower-left corner.
 
 The codes are the generator's (`NoteCode`), `check.<kind>` for the findings of `checks` (such as `check.clamp` and `check.cut-loose`), and `project.unreadable`, `project.refused`, `project.converted`, `machine.unreadable`, `machine.folder` and `geometry.relief-out-of-date`. Two stages can report the same fact, such as shapes beyond the stock, under codes of their own.
 

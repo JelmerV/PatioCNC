@@ -5,9 +5,9 @@
 //! `gui/src/app/tests/persistence.rs`.
 use super::{root, value};
 use patiocnc_core::model::ProjectFile;
-use patiocnc_core::pieces::generate_parts;
 use patiocnc_core::replay::replay;
 use patiocnc_core::setupsheet::{html, SheetInfo};
+use patiocnc_core::sheets;
 use patiocnc_core::toolpath::{generate_cached, Cache, Cancel};
 use patiocnc_core::{generate, load_project, save_project, Units};
 use serde_json::json;
@@ -87,7 +87,7 @@ fn g1b_the_program_is_the_one_of_per_operation_air_cut() {
     // the program starts at the job's own safe height: the operations, not the job, lift into the air (slice 8.4 removed the
     // in-memory project switch that started it at Z15)
     assert_eq!(a.lines().find(|l| l.starts_with("G0 Z")), Some("G0 Z5"));
-    let parts = generate_parts(&old.data, Units::Metric).unwrap();
+    let parts = sheets::generate(&old.data, Units::Metric).unwrap();
     let export = parts[0].out.gcode();
     assert!(
         export.contains("Air cut"),

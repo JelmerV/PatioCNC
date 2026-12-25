@@ -330,6 +330,27 @@ fn fit_to_stock_makes_it_smaller_or_only_moves_it() {
     assert_eq!(parts::selection_bbox(doc.data(), &[a].into()), first);
 }
 
+/// With several sheets it is the one the selection lies on.
+#[test]
+fn fit_to_stock_takes_the_sheet_under_the_selection() {
+    let mut doc = document(grid(OpKind::Online));
+    let sheet = patiocnc_core::commands::sheets::add(&mut doc, ObjectId::NONE);
+    let sheet = sheet.unwrap().value.id;
+    let sel = ids(&[1, 2]);
+    for w in [doc.data().stock.w, 30.0] {
+        scripted::run(&mut doc, None, |d| d.sheets[0].stock.w = w).unwrap();
+        patiocnc_core::commands::sheets::move_to_sheet(&mut doc, &sel, sheet).unwrap();
+        done(groups::fit_to_stock(&mut doc, &sel));
+        let b = parts::selection_bbox(doc.data(), &sel).unwrap();
+        let s = &doc.data().sheets[0];
+        let middle = [s.x + s.stock.w / 2.0, s.y + s.stock.h / 2.0];
+        for a in 0..2 {
+            assert!(((b[a] + b[a + 2]) / 2.0 - middle[a]).abs() < 2e-3, "{w}");
+        }
+        assert!(b[2] - b[0] <= w + 2e-3);
+    }
+}
+
 /// A group whose cells would be placed otherwise as a whole than each shape on its own: refused, not changed without a word.
 #[test]
 fn shapes_on_and_off_an_array_are_not_grouped() {

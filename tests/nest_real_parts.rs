@@ -88,7 +88,7 @@ fn points(d: &Document, k: usize) -> Vec<[f64; 2]> {
     shapes::points(all.find(|l| l.id == id).unwrap())
 }
 
-fn inside(p: [f64; 2], q: &[[f64; 2]]) -> bool {
+pub(crate) fn inside(p: [f64; 2], q: &[[f64; 2]]) -> bool {
     let mut c = false;
     for i in 0..q.len() {
         let (a, b) = (q[i], q[(i + 1) % q.len()]);
@@ -102,7 +102,7 @@ fn inside(p: [f64; 2], q: &[[f64; 2]]) -> bool {
 }
 
 /// The distance between two filled shapes (0 when they overlap), edges sampled every 0.25 mm.
-fn distance(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
+pub(crate) fn distance(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
     let one_way = |a: &[[f64; 2]], b: &[[f64; 2]]| {
         let mut least = f64::INFINITY;
         for i in 0..a.len() {

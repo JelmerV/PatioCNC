@@ -1,4 +1,4 @@
-//! Orthographic views of the piece, including hidden geometry that still cuts.
+//! Orthographic views of a sheet, including hidden geometry that still cuts.
 //! The simulation uses the independent replay of the post's text.
 use super::Result;
 use image::{Rgb, RgbImage};
@@ -94,7 +94,7 @@ pub fn render(dir: &Path, index: usize, d: &ProjectData, out: &Output) -> Result
     let replay = replay::replay(&out.lines, d);
     if !replay.unknown.is_empty() {
         return Err(format!(
-            "piece {index}: replay cannot place {} lines",
+            "sheet {index}: replay cannot place {} lines",
             replay.unknown.len()
         ));
     }
@@ -120,30 +120,27 @@ pub fn render(dir: &Path, index: usize, d: &ProjectData, out: &Output) -> Result
 
 fn filename(index: usize, kind: &str) -> String {
     let ext = if kind == "stock" { "png" } else { "svg" };
-    format!("piece-{index}-{kind}.{ext}")
+    format!("sheet-{index}-{kind}.{ext}")
 }
 
 /// Reject stale or incomplete views before using them. Never open a path supplied by a report.
 pub fn verify(dir: &Path, source: &str, d: &ProjectData) -> Result<Value> {
     let bytes = std::fs::read(dir.join("report.json")).map_err(|e| e.to_string())?;
     let report: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    let pieces = report["pieces"].as_array().ok_or("missing piece list")?;
-    let expected = std::iter::once("main".to_owned()).chain(
-        d.ops
-            .iter()
-            .filter(|op| patiocnc_core::pieces::is_piece_op(op))
-            .map(|op| format!("plug-{}", op.id.get())),
-    );
+    let sheets = report["sheets"].as_array().ok_or("missing sheet list")?;
+    // the sheets that something is cut from; the only one of a project always
+    let jobs = patiocnc_core::sheets::jobs(d);
+    let expected = (jobs.iter())
+        .filter(|j| jobs.len() == 1 || j.cuts())
+        .map(|j| (j.index + 1) as u64);
     if report["sha256"] != source
-        || !expected.eq(pieces
-            .iter()
-            .map(|p| p["piece"].as_str().unwrap_or_default()))
+        || !expected.eq(sheets.iter().map(|p| p["sheet"].as_u64().unwrap_or(0)))
     {
-        return Err("wrong project revision or stock pieces".into());
+        return Err("wrong project revision or sheets".into());
     }
-    for (index, piece) in pieces.iter().enumerate() {
+    for (index, sheet) in sheets.iter().enumerate() {
         for kind in ["layout", "paths", "stock"] {
-            let item = &piece["views"][kind];
+            let item = &sheet["views"][kind];
             let name = filename(index, kind);
             let path = dir.join(&name);
             if item["file"] != name || !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
@@ -155,7 +152,7 @@ pub fn verify(dir: &Path, source: &str, d: &ProjectData) -> Result<Value> {
             }
         }
     }
-    Ok(json!({"sha256":source,"matching_preview_pieces":pieces.len()}))
+    Ok(json!({"sha256":source,"matching_preview_sheets":sheets.len()}))
 }
 
 #[cfg(test)]

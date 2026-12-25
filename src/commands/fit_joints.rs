@@ -17,6 +17,7 @@ use crate::model::{Generated, LoopData, ProjectData, ShapeGroup};
 use crate::parts::lift::{self, Lifted};
 use crate::selection::Selection;
 use crate::settings::Values;
+use crate::sheets::{self, Under};
 use crate::tools::ToolContext;
 
 pub use crate::generators::fit_joints::{FitParams, SetGroup, Target};
@@ -103,7 +104,10 @@ pub fn fit_selection(
     sel: &Selection,
     p: &FitParams,
 ) -> Result<Outcome<Result<FitReport, String>>, EditError> {
-    super::run(doc, Some(tr("Fit joints")), |w| fit_shapes(w, sel, p, true))
+    super::run(doc, Some(tr("Fit joints")), |w| {
+        let first = sheets::or_first(w, ObjectId::NONE).stock.t;
+        fit_shapes(w, sel, p, true, first)
+    })
 }
 
 /// Fit afresh from the shapes as they are: the way out for a fitted set that can no longer be fitted again from its drawing
@@ -118,18 +122,23 @@ pub fn fit_afresh(
 ) -> Result<Outcome<Result<FitReport, String>>, EditError> {
     let SetAt { scope, key } = at.into();
     super::run(doc, Some(tr("Fit joints afresh")), |w| {
-        let set = (scope.groups(w).into_iter().flatten())
-            .any(|g| g.id == key && matches!(g.generated, Some(Generated::FitJoints(_))));
-        if !set {
+        let set = scope.groups(w).into_iter().flatten();
+        let Some(made_for) = (set.filter(|g| g.id == key))
+            .filter_map(|g| match &g.generated {
+                Some(Generated::FitJoints(rec)) => Some(rec.t),
+                _ => None,
+            })
+            .next()
+        else {
             return Err(tr("These shapes are not a fitted set.").to_string());
-        }
+        };
         let sel: Selection = members(w, scope, key).map(|l| l.id).collect();
         if scope == SetScope::Drawing {
-            return fit_shapes(w, &sel, p, false);
+            return fit_shapes(w, &sel, p, false, made_for);
         }
         let mut made = Err(String::new());
         let fit = |w: &mut ProjectData, sel: &Selection| {
-            made = fit_shapes(w, sel, p, false);
+            made = fit_shapes(w, sel, p, false, made_for);
             Ok((sel.clone(), lift::Made::new()))
         };
         lift::through(w, &sel, fit, &sel)?;
@@ -145,12 +154,14 @@ fn members(d: &ProjectData, scope: SetScope, key: i64) -> impl Iterator<Item = &
 }
 
 /// The closed shapes of `sel` made a fitted set with `p`; `drawn`: members of fitted sets start from their drawing
-/// (`generators::fit_joints::seed`), otherwise every shape is taken as it is.
+/// (`generators::fit_joints::seed`), otherwise every shape is taken as it is. They are fitted for the sheet they lie on; `beside`: for a
+/// sheet this thick when they lie on none.
 fn fit_shapes(
     w: &mut ProjectData,
     sel: &Selection,
     p: &FitParams,
     drawn: bool,
+    beside: f64,
 ) -> Result<FitReport, String> {
     let shapes: Vec<&LoopData> = crate::ids::positions(w, sel)
         .into_iter()
@@ -160,12 +171,18 @@ fn fit_shapes(
     if let Some(why) = refuse(w, sel, &shapes) {
         return Err(why.to_string());
     }
+    let ids: Vec<ObjectId> = shapes.iter().map(|l| l.id).collect();
+    let stock_t = match sheets::under(w, &ids) {
+        Under::One(t) => t,
+        Under::Nothing => beside,
+        Under::Mixed(ts) => return Err(crate::tools::fit_joints::mixed_text(&ts)),
+    };
     let design = if drawn {
         fitted::seed(&w.loops, &w.groups, &shapes).design
     } else {
         shapes.into_iter().cloned().collect()
     };
-    let (rec, made, done) = fitted::make(&design, p, w.stock.t);
+    let (rec, made, done) = fitted::make(&design, p, stock_t);
     let (det, out) = (&done.detection, &done.fitted);
     if det.features.is_empty() {
         return Err(tr("No joints were found in these shapes.").to_string());
@@ -354,7 +371,13 @@ pub fn refit_set(
         }) else {
             return Some(tr("These shapes are not a fitted set.").to_string());
         };
-        let plan = fitted::refit(scope.loops(w).unwrap_or(&[]), &g, &rec, w.stock.t, Some(p));
+        let loops = scope.loops(w).unwrap_or(&[]);
+        let members: Vec<ObjectId> = (loops.iter().filter(|l| l.grp == Some(key)))
+            .map(|l| l.id)
+            .collect();
+        // on no sheet, or on sheets of different thickness, it keeps the thickness it was made for
+        let stock_t = sheets::under(w, &members).one().unwrap_or(rec.t);
+        let plan = fitted::refit(loops, &g, &rec, stock_t, Some(p));
         match plan {
             Ok(plan) => {
                 let note = (!plan.notes.is_empty()).then(|| plan.notes.join(" "));

@@ -58,7 +58,7 @@ mod tests {
     }
 
     /// The output's source map against the post's own: as many entries as lines, the lines that have an event are exactly the lines the
-    /// post wrote for it (numbering aside), in order, and every line the summary, a split or a plug piece added has none.
+    /// post wrote for it (numbering aside), in order, and every line the summary, a split or a sheet's name added has none.
     fn check_map(out: &Output, data: &ProjectData, _units: Units) {
         assert_eq!(out.source.len(), out.lines.len(), "one entry per line");
         let post = crate::post::for_machine(&data.machine_or_default()).unwrap();
@@ -101,8 +101,8 @@ mod tests {
         // the post's lines are the output's, in order, with the same events; the output has only lines without an event besides them
         let mut j = 0;
         for (l, s) in &mine {
-            // (a plug piece's file renames its stock comment in place: the same line of the same event, other words)
-            let renamed = |post: &str| post.contains("Stock ") && l.contains("Plug piece ");
+            // (a file of one of several sheets renames its stock comment in place: the same line of the same event, other words)
+            let renamed = |post: &str| post.contains("Stock ") && l.contains("Sheet ");
             if j < theirs.len() && *s == theirs[j].1 && (*l == theirs[j].0 || renamed(&theirs[j].0))
             {
                 j += 1;
@@ -114,7 +114,7 @@ mod tests {
     }
 
     #[test]
-    fn the_source_map_follows_the_lines_after_the_header_a_split_and_a_plug_piece() {
+    fn the_source_map_follows_the_lines_after_the_header_a_split_and_a_second_sheet() {
         // numbered (the summary numbers its header and the program again)
         let mut d = project("tests/data/two_ops_toolchange.project.json");
         d.machine.as_mut().unwrap().post_props.insert(
@@ -122,7 +122,7 @@ mod tests {
             crate::post::PropValue::Bool(true),
         );
         for units in [Units::Metric, Units::Imperial] {
-            let parts = crate::pieces::generate_parts(&d, units).unwrap();
+            let parts = crate::sheets::generate(&d, units).unwrap();
             let out = &parts[0].out;
             assert!(
                 out.numbered && out.lines[0].starts_with("N10 (Summary"),
@@ -162,7 +162,7 @@ mod tests {
                     || mode == crate::split::Split::PerTool
             );
         }
-        // a plug on a separate piece: its file renames the stock comment in place (no shift) and has its own header
+        // a plug on a second sheet: both files rename the stock comment in place (no shift) and have their own header
         let mut f = crate::shapes::blank_project();
         let d = &mut f.data;
         d.loops.push(crate::shapes::new_rect(
@@ -175,13 +175,14 @@ mod tests {
         let sel: crate::selection::Selection = [d.loops[0].id].into_iter().collect();
         assert!(crate::shapes::add_operation(d, &sel, crate::opkind::OpKind::Inlay).is_none());
         let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-        let piece = crate::model::PlugPiece {
+        let board = crate::model::Stock {
             t: 8.0,
             mat: "darkwood".into(),
-            ..crate::pieces::default_piece(&d.stock)
+            ..crate::sheets::plug_stock(&d.stock)
         };
-        crate::shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
-        let parts = crate::pieces::generate_parts(d, Units::Metric).unwrap();
+        crate::shapes::put_plug_on_sheet(d, pocket, plug, &crate::sheets::PlugPlace::New(board))
+            .unwrap();
+        let parts = crate::sheets::generate(d, Units::Metric).unwrap();
         assert_eq!(parts.len(), 2);
         for p in &parts {
             check_map(&p.out, d, Units::Metric);
@@ -191,13 +192,13 @@ mod tests {
             .lines
             .iter()
             .zip(&parts[1].out.source)
-            .any(|(l, s)| l.contains("Plug piece") && s.is_some()));
+            .any(|(l, s)| l.contains("Sheet 2") && s.is_some()));
     }
 
     #[test]
     fn the_tx35_program_links_its_lines_and_steps_through_the_source_map() {
         let d = project("tests/data/tx35_two_tools.project.json");
-        let parts = crate::pieces::generate_parts(&d, Units::Metric).unwrap();
+        let parts = crate::sheets::generate(&d, Units::Metric).unwrap();
         let out = &parts[0].out;
         check_map(out, &d, Units::Metric);
         // no comments, no spaces, modal moves: the text the preview plays

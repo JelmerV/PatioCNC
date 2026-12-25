@@ -1,9 +1,11 @@
-//! Nest on the stock: packs the selected objects onto the stock to use less material, starting from the lower left corner. A
-//! group, a placed text, a linked feature and a placed Part move as one part ([`super::align::units`]). By their outlines
-//! (a part may go beside or inside another, and into a hole cut right through a part), or in rows of boxes. Parts keep the
-//! gap's distance from each other, from the clamps and from the shapes that are not selected. A part that
-//! does not fit stays where it is, or goes beside the stock when a nested part takes that place; a note says so. By outlines the
-//! tool looks for a tighter layout for as long as it is let ([`Layouts`]). The window stays open after Apply, to go again.
+//! Nest on the stock: packs the selected objects onto the active sheet to use less material, starting from the lower left corner. A
+//! closed outline moves with everything inside it, and a group, a placed text and a linked feature are one thing ([`whole`]). By
+//! their outlines (a part may go beside or inside another, and into a hole cut right through a part), or in rows of boxes. Parts
+//! keep the gap's distance from each other, from the clamps and from the shapes that are not selected. A part that does not fit
+//! stays where it is, or goes beside the sheets when a nested part takes that place; a note says so. By outlines the tool looks for
+//! a tighter layout for as long as it is let ([`Layouts`]). The window stays open after Apply, to go again.
+//!
+//! [`over`] nests over several sheets.
 use super::{
     Finish, Improve, PlanEdit, Planned, Scope, StopFlag, ToolContext, ToolDescriptor, ToolId,
     ToolNote, Typed, TypedTool, Unavailable,
@@ -15,12 +17,17 @@ use crate::model::{LoopData, ProjectData};
 use crate::nesting::Defs;
 use crate::selection::Selection;
 use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Values, When};
+use crate::sheets::{self, SheetView};
 use crate::workflow::StepOf;
 use crate::{expand, nest, parts, shapes};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::Ordering;
 use unit::{part_of_unit, Guests};
 
+pub mod over;
 mod unit;
+mod whole;
+use whole::Parts;
 
 pub const ID: ToolId = ToolId("nest");
 
@@ -33,6 +40,10 @@ pub const LEFT_OUT: &str = "nest.left_out";
 pub const PUT_ASIDE: &str = "nest.put_aside";
 /// The copies of a live array move along with a nested shape, wherever that puts them.
 pub const COPIES: &str = "nest.copies";
+/// A part that did not fit holds others, so its outline may be only a border drawn around them.
+pub const BORDER: &str = "nest.border";
+/// Something is worked into several parts, and goes with one of them at most.
+pub const SHARED: &str = "nest.shared";
 /// Holes that are cut out took no part, as it would be cut on the wrong side of its line or after the hole has come loose.
 pub const HOLES_NOT_USED: &str = "nest.holes_not_used";
 
@@ -174,7 +185,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     name: n_("Nest on the stock…"),
     title: n_("Nest on the stock"),
     help: n_(
-        "Packs the selected shapes onto the stock to use less material, starting from the lower left corner: by their outlines (a part may go into the space beside or inside another), or in rows of boxes, tallest first. A group or a placed text moves as one part: group a part with its holes first. Leave a gap at least as wide as the cutter. Parts keep the gap's distance from the clamps and from shapes that are not selected. Parts that do not fit stay where they are, or go beside the stock when their place is taken. Holes cut right through a part (a profile as deep as the stock) can take other parts.",
+        "Packs the selected shapes onto the stock to use less material, starting from the lower left corner: by their outlines (a part may go into the space beside or inside another), or in rows of boxes, tallest first. A part moves with everything selected inside its outline; a group or a placed text moves as one part. Leave a gap at least as wide as the cutter. Parts keep the gap's distance from the clamps and from shapes that are not selected. Parts that do not fit stay where they are, or go beside the stock when their place is taken. Holes cut right through a part (a profile as deep as the stock) can take other parts.",
     ),
     needs: n_("Select the shapes to nest first"),
     palette: "pack layout",
@@ -266,7 +277,11 @@ impl TypedTool for Nest {
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
         match no_turning(ctx, p) {
             Some(why) => why,
-            None => edits(ctx.data, &super::align::units(ctx.data, ctx.selection), p),
+            None => {
+                let (d, on) = (ctx.data, ctx.board());
+                let parts = whole::parts(d, ctx.selection, |_| on.stock.t, &StopFlag::default());
+                edits(d, &on, &parts.unwrap_or_default(), p)
+            }
         }
     }
 
@@ -276,7 +291,9 @@ impl TypedTool for Nest {
         }
         Some(Box::new(Layouts {
             data: ctx.data.clone(),
-            units: super::align::units(ctx.data, ctx.selection),
+            sheet: ctx.sheet,
+            selection: ctx.selection.clone(),
+            units: vec![],
             params: p.clone(),
             stop: stop.clone(),
             step: Step::Start,
@@ -340,11 +357,14 @@ fn centred(part: nest::Part, b: [f64; 4]) -> nest::Part {
 }
 
 /// What is on the stock besides `units`, as it is cut: the other shapes, grouped as they move, and the copies of live arrays and
-/// the shapes of placed Parts among them. The copies of a nested shape are left out, as they go where it goes.
+/// the shapes of placed Parts among them. The copies of a nested shape are left out, as they go where it goes. `t`: the thickness of
+/// the sheet. Only some of them once `stop` is set.
 fn others(
     d: &ProjectData,
+    t: f64,
     units: &[Vec<ObjectId>],
     guests: Option<&Guests>,
+    stop: &StopFlag,
 ) -> Vec<(nest::Part, bool)> {
     let nested: Selection = units.iter().flatten().copied().collect();
     let rest: Selection = d
@@ -368,11 +388,12 @@ fn others(
     }
     found
         .into_values()
-        .map(|ls| part_of_unit(d, &ls, guests, None))
+        .take_while(|_| !stop.load(Ordering::Relaxed))
+        .map(|ls| part_of_unit(d, t, &ls, guests, None))
         .collect()
 }
 
-/// Where the units `left_out` go that are in the way of the nested ones (`taken`, boxes): in a row to the right of the stock and
+/// Where the units `left_out` go that are in the way of the nested ones (`taken`, boxes): in a row to the right of the sheets and
 /// of everything there. The others stay where they are.
 fn aside(
     d: &ProjectData,
@@ -386,8 +407,9 @@ fn aside(
     };
     let gap = gap.max(ASIDE_GAP);
     let all = expand::for_cutting(d);
-    let mut x =
-        shapes::bbox_many(all.data.loops.iter()).map_or(d.stock.w, |b| b[2].max(d.stock.w)) + gap;
+    let sheets = sheets::all(d).into_iter().map(|s| s.rect()[2]);
+    let drawn = shapes::bbox_many(all.data.loops.iter()).map(|b| b[2]);
+    let mut x = sheets.chain(drawn).fold(0.0, f64::max) + gap;
     left_out
         .iter()
         .copied()
@@ -406,6 +428,8 @@ type Put = (usize, f64, [f64; 2]);
 /// The units as they are drawn with their boxes, and the room for them.
 struct Room {
     drawn: Vec<Vec<LoopData>>,
+    /// How many shapes are worked into several units ([`SHARED`]).
+    shared: usize,
     /// The units as the outline nester sees them (none for rows of boxes).
     parts: Vec<nest::Part>,
     /// Whether a hole is cut out but not used ([`HOLES_NOT_USED`]).
@@ -417,42 +441,74 @@ struct Room {
     others: Vec<nest::Part>,
 }
 
-/// The room for `units` on the stock of `d`, or why there is none.
-fn room(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Result<Room, ToolNote> {
-    let boxes: Vec<[f64; 4]> = units
-        .iter()
-        .filter_map(|u| parts::selection_bbox(d, &u.iter().copied().collect()))
-        .collect();
-    if units.is_empty() || boxes.len() != units.len() {
-        return Err(ToolNote::warning(NOTHING, tr("Nothing to nest.")));
-    }
+/// The box around each of `units`; none when there is nothing to nest.
+fn boxes(d: &ProjectData, units: &[Vec<ObjectId>]) -> Option<Vec<[f64; 4]>> {
+    let of = |u: &Vec<ObjectId>| parts::selection_bbox(d, &u.iter().copied().collect());
+    let boxes: Option<Vec<[f64; 4]>> = units.iter().map(of).collect();
+    boxes.filter(|b| !b.is_empty())
+}
+
+fn nothing() -> ToolNote {
+    ToolNote::warning(NOTHING, tr("Nothing to nest."))
+}
+
+/// What of `sheet` is inside the margin, if there is any.
+fn inside_margin(sheet: &SheetView, p: &Params) -> Option<[f64; 4]> {
     let m = p.margin.max(0.0);
-    let sheet = [m, m, d.stock.w - m, d.stock.h - m];
-    if sheet[2] <= sheet[0] || sheet[3] <= sheet[1] {
+    let [x0, y0, x1, y1] = sheet.rect();
+    let b = [x0 + m, y0 + m, x1 - m, y1 - m];
+    (b[2] > b[0] && b[3] > b[1]).then_some(b)
+}
+
+/// The clamps on `sheet`, where they are in the drawing.
+fn clamps(sheet: &SheetView) -> Vec<nest::Part> {
+    let (x, y) = (sheet.x, sheet.y);
+    (sheet.clamps.iter())
+        .map(|c| [x + c.x, y + c.y, x + c.x + c.w, y + c.y + c.h])
+        .map(nest::Part::from_box)
+        .collect()
+}
+
+/// The room for `units` on `on`, or why there is none.
+fn room(
+    d: &ProjectData,
+    on: &SheetView,
+    parts: &Parts,
+    p: &Params,
+    stop: &StopFlag,
+) -> Result<Room, ToolNote> {
+    let units = &parts.units;
+    let shared = parts.shared.len();
+    let Some(boxes) = boxes(d, units) else {
+        return Err(nothing());
+    };
+    let Some(sheet) = inside_margin(on, p) else {
         return Err(ToolNote::warning(
             NO_ROOM,
             tr("The margin leaves no room on the stock."),
         ));
-    }
+    };
+    let t = on.stock.t;
     let drawn: Vec<Vec<LoopData>> = units.iter().map(|u| unit_shapes(d, u)).collect();
-    let clamps = d.clamps.iter().map(|c| [c.x, c.y, c.x + c.w, c.y + c.h]);
     let guests = p.holes.then(|| Guests::new(d, &drawn, &boxes));
     let parts: Vec<(nest::Part, bool)> = (drawn.iter().enumerate())
         .filter(|_| p.outlines)
-        .map(|(k, ls)| part_of_unit(d, ls, guests.as_ref(), Some(k)))
+        .take_while(|_| !stop.load(Ordering::Relaxed))
+        .map(|(k, ls)| part_of_unit(d, t, ls, guests.as_ref(), Some(k)))
         .collect();
     let others = if p.clear {
-        others(d, units, guests.as_ref())
+        others(d, t, units, guests.as_ref(), stop)
     } else {
         vec![]
     };
     let refused = parts.iter().chain(&others).any(|(_, refused)| *refused);
     Ok(Room {
-        clamps: clamps.map(nest::Part::from_box).collect(),
+        clamps: clamps(on),
         others: others.into_iter().map(|(part, _)| part).collect(),
         parts: parts.into_iter().map(|(part, _)| part).collect(),
         refused,
         drawn,
+        shared,
         boxes,
         sheet,
     })
@@ -474,9 +530,10 @@ impl Room {
     }
 }
 
-/// The placements that nest `units` on the stock of `d`, and what to say about them. By outlines: the first of [`Layouts`].
-pub fn edits(d: &ProjectData, units: &[Vec<ObjectId>], p: &Params) -> Planned {
-    let room = match room(d, units, p) {
+/// The placements that nest `units` on sheet `on` of `d`, and what to say about them. By outlines: the first of [`Layouts`].
+fn edits(d: &ProjectData, on: &SheetView, parts: &Parts, p: &Params) -> Planned {
+    let units = &parts.units;
+    let room = match room(d, on, parts, p, &StopFlag::default()) {
         Ok(r) => r,
         Err(note) => return Planned::nothing(note),
     };
@@ -537,6 +594,10 @@ fn fitted(
 /// The search for a tighter layout by outlines, as the window runs it: on a copy of the project, all of the work in its rounds.
 struct Layouts {
     data: ProjectData,
+    /// The sheet to nest on.
+    sheet: ObjectId,
+    selection: Selection,
+    /// The parts of the selection, from the first round on.
     units: Vec<Vec<ObjectId>>,
     params: Params,
     stop: StopFlag,
@@ -553,8 +614,19 @@ enum Step {
 impl Improve for Layouts {
     fn round(&mut self) -> bool {
         if matches!(self.step, Step::Start) {
-            let (d, units, p) = (&self.data, &self.units, &self.params);
-            self.step = match room(d, units, p) {
+            let (d, p) = (&self.data, &self.params);
+            let sheet = sheets::or_first(d, self.sheet);
+            let Some(parts) = whole::parts(d, &self.selection, |_| sheet.stock.t, &self.stop)
+            else {
+                return true;
+            };
+            let room = room(d, &sheet, &parts, p, &self.stop);
+            if self.stop.load(Ordering::Relaxed) {
+                // it may have only some of them
+                return true;
+            }
+            self.units = parts.units;
+            self.step = match room {
                 Ok(room) => {
                     let search = Box::new(layouts(p, &room, &self.stop));
                     Step::Search(room, search)
@@ -605,6 +677,56 @@ impl Improve for Layouts {
     }
 }
 
+/// Whether a live array repeats something of `units`, whose shapes are `drawn`.
+fn copies_follow(d: &ProjectData, units: &[Vec<ObjectId>], drawn: &[Vec<LoopData>]) -> bool {
+    d.arrays.iter().any(|a| {
+        a.cols.saturating_mul(a.rows) > 1
+            && (drawn.iter().flatten().any(|l| l.arr == Some(a.id))
+                || (d.instances.iter())
+                    .any(|i| i.arr == Some(a.id) && units.iter().any(|u| u.contains(&i.id))))
+    })
+}
+
+fn copies_note() -> &'static str {
+    tr("The copies of a live array move along with their shape and are not kept clear of anything: flatten the array first to nest them too.")
+}
+
+fn holes_not_used() -> &'static str {
+    tr("No parts go into some of the holes: they would be cut on the wrong side of their line, or after the hole has come loose. Cut the holes and the parts with the same outside profile.")
+}
+
+/// What to do when one of the parts that did not fit, `left_out`, holds others.
+fn border_note<'a>(
+    d: &ProjectData,
+    left_out: impl IntoIterator<Item = &'a Vec<LoopData>>,
+) -> Option<ToolNote> {
+    let mut parts = left_out.into_iter();
+    let border = parts.any(|ls| whole::has_border(d, ls));
+    border.then(|| ToolNote::info(
+        BORDER,
+        tr("An outline takes everything inside it along as one part, and one like that did not fit. If it is only a border around the parts, leave it out of the selection."),
+    ))
+}
+
+fn shared_note(n: usize) -> Option<ToolNote> {
+    let text = || {
+        tr_n(
+            n as u64,
+            "{n} shape is worked into several parts, such as a groove across two or a pocket around them. It goes with one of them at most: to keep those parts together, nest them as one group.",
+            "{n} shapes are worked into several parts, such as a groove across two or a pocket around them. Each goes with one of them at most: to keep those parts together, nest them as one group.",
+        )
+    };
+    (n > 0).then(|| ToolNote::warning(SHARED, text()))
+}
+
+fn left_note(n: u64) -> String {
+    tr_n(
+        n,
+        "{n} shape did not fit and was left where it was: allow turning, or use a smaller gap or margin.",
+        "{n} shapes did not fit and were left where they were: allow turning, or use a smaller gap or margin.",
+    )
+}
+
 /// The plan that puts the units where `puts` says, with what to say about those `left_out`.
 fn placed(
     d: &ProjectData,
@@ -615,12 +737,7 @@ fn placed(
     left_out: &[usize],
 ) -> Planned {
     let boxes = &room.boxes;
-    let holes_note = room.refused.then(|| {
-        ToolNote::warning(
-            HOLES_NOT_USED,
-            tr("No parts go into some of the holes: they would be cut on the wrong side of their line, or after the hole has come loose. Cut the holes and the parts with the same outside profile."),
-        )
-    });
+    let holes_note = (room.refused).then(|| ToolNote::warning(HOLES_NOT_USED, holes_not_used()));
     if puts.is_empty() {
         let why = if room.is_shared() {
             tr("None of the shapes fits beside what is on the stock already. Turn off “Keep clear of the other shapes” to ignore the shapes that are not selected, or try a smaller gap or margin.")
@@ -629,6 +746,8 @@ fn placed(
         };
         let mut none = Planned::nothing(ToolNote::warning(NONE_FITS, why));
         none.notes.extend(holes_note);
+        none.notes
+            .extend(border_note(d, left_out.iter().map(|k| &room.drawn[*k])));
         return none;
     }
     let place = |item: usize, angle: f64, at: [f64; 2]| Placement {
@@ -642,19 +761,12 @@ fn placed(
         .map(|(item, angle, at)| place(item, angle, at))
         .collect();
     let mut notes = vec![];
-    let copied = d.arrays.iter().any(|a| {
-        a.cols.saturating_mul(a.rows) > 1
-            && (room.drawn.iter().flatten().any(|l| l.arr == Some(a.id))
-                || (d.instances.iter())
-                    .any(|i| i.arr == Some(a.id) && units.iter().any(|u| u.contains(&i.id))))
-    });
-    if copied {
-        notes.push(ToolNote::warning(
-            COPIES,
-            tr("The copies of a live array move along with their shape and are not kept clear of anything: flatten the array first to nest them too."),
-        ));
+    if copies_follow(d, units, &room.drawn) {
+        notes.push(ToolNote::warning(COPIES, copies_note()));
     }
     notes.extend(holes_note);
+    notes.extend(shared_note(room.shared));
+    notes.extend(border_note(d, left_out.iter().map(|k| &room.drawn[*k])));
     if !left_out.is_empty() {
         let mut nested = d.clone();
         crate::commands::modify::place(&mut nested, &moves);
@@ -666,14 +778,7 @@ fn placed(
         let (put, stay) = (aside.len() as u64, (left_out.len() - aside.len()) as u64);
         moves.extend(aside.into_iter().map(|(i, at)| place(i, 0.0, at)));
         if stay > 0 {
-            notes.push(ToolNote::warning(
-                LEFT_OUT,
-                tr_n(
-                    stay,
-                    "{n} shape did not fit and was left where it was: allow turning, or use a smaller gap or margin.",
-                    "{n} shapes did not fit and were left where they were: allow turning, or use a smaller gap or margin.",
-                ),
-            ));
+            notes.push(ToolNote::warning(LEFT_OUT, left_note(stay)));
         }
         if put > 0 {
             notes.push(ToolNote::warning(

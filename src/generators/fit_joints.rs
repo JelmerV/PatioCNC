@@ -697,10 +697,10 @@ impl DynGenerator for FitJoints {
     ) -> Result<RegenPlan, RegenError> {
         #[cfg(test)]
         RUNS.with(|n| n.set(n.get() + 1));
-        let t = ctx.data.stock.t;
         let Some((g, rec)) = records(ctx.groups()).find(|(g, _)| g.id == key) else {
             return Ok(RegenPlan::default());
         };
+        let t = ctx.thickness(rec.t);
         // only the groups that follow the stock change with it: fitted for this thickness already, or none follows
         let follows = rec.groups.iter().any(|g| g.target_mm.is_none());
         if !follows || (rec.t - t).abs() <= 1e-9 {

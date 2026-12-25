@@ -135,6 +135,7 @@ impl App {
         self.doc.sel_mut().clear();
         self.canvas.pick_cycle = None;
         self.canvas.solo_op = None;
+        self.canvas.sheet = patiocnc_core::ids::ObjectId::NONE;
         self.canvas.drag = Drag::None;
         self.canvas.poly.clear();
         self.canvas.pen.clear();

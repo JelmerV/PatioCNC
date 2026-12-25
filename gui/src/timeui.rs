@@ -4,7 +4,7 @@ use eframe::egui::{self, Color32, Sense, Vec2};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::toolpath::Timing;
 
-/// The time of the main program and of the plug pieces together, per operation (the pieces keep the project's operation numbers).
+/// The time of every sheet's program together, per operation (they all keep the project's operation numbers).
 pub fn total_timing(tp: &mut Toolpaths, doc: &Document) -> Option<Timing> {
     tp.total_timing(doc.data().ops.len())
 }
@@ -72,7 +72,7 @@ pub fn window(
                 ui.end_row();
             });
             ui.add_space(6.0);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Solid: cutting. Faded: moving between cuts (rapids, plunges, retracts). Pauses for you (M0) and tool changes by hand take no time here. Includes the machine's time correction, and the plug pieces.")).small().weak()).wrap());
+            ui.add(egui::Label::new(egui::RichText::new(tr("Solid: cutting. Faded: moving between cuts (rapids, plunges, retracts). Pauses for you (M0) and tool changes by hand take no time here. Includes the machine's time correction, and every sheet.")).small().weak()).wrap());
             ui.add_space(6.0);
         });
     }));

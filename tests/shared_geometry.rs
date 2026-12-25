@@ -302,32 +302,13 @@ fn offsets_start_unassigned_combinations_keep_references_and_repair_drops_missin
 }
 
 #[test]
-fn separate_stock_and_plug_regeneration_preserve_main_operation_references() {
+fn plug_regeneration_preserves_the_pockets_operation_references() {
+    use patiocnc_core::sheets::PlugPlace;
     let mut p = project();
     p.data.ops[1].p.kind = patiocnc_core::opkind::OpKind::Plug;
-    p.data.ops[1].p.piece = Some(patiocnc_core::model::PlugPiece {
-        x: 0.0,
-        y: 0.0,
-        ..patiocnc_core::pieces::default_piece(&p.data.stock)
-    });
-    let (main, pieces) = patiocnc_core::pieces::split(&p.data);
-    assert_eq!(main.loops.len(), 1);
-    assert_eq!(
-        main.loops[0].ops,
-        [1].map(|n| OperationId::from_wire(n).unwrap())
-    );
-    assert_eq!(pieces.len(), 1);
-    assert_eq!(
-        pieces[0].data.loops[0].ops,
-        [2].map(|n| OperationId::from_wire(n).unwrap())
-    );
-    assert!(pieces[0].data.ops.iter().all(|o| o.p.tab_pts.is_none()));
-    shapes::put_plug_on_piece(
-        &mut p.data,
-        OperationId::from_wire(1).unwrap(),
-        OperationId::from_wire(2).unwrap(),
-        None,
-    );
+    // one shape that both cut: making the plug again takes only the plug off it
+    let [pocket, plug] = [1, 2].map(|n| OperationId::from_wire(n).unwrap());
+    shapes::put_plug_on_sheet(&mut p.data, pocket, plug, &PlugPlace::BesidePocket).unwrap();
     assert_eq!(p.data.loops.len(), 2);
     assert_eq!(
         p.data.loops[0].ops,

@@ -1,5 +1,5 @@
 ; Summary, written by PatioCNC
-; Zero:                   XY0 = lower-left corner of stock, Z0 = stock bottom
+; Zero:                   XY0 = lower-left corner of the sheet, Z0 = stock bottom
 ; Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
@@ -12,7 +12,7 @@
 ; End:                    Lifts to Z 17 mm, goes to X0 Y0.
 ; File 1 of 3: 60 V-bit 1/4in operations 1, 2
 ; PatioCNC - Marlin (no spindle control)
-; Stock 250 x 160 x 12 mm; XY0 = lower-left corner of stock, Z0 = stock bottom
+; Sheet 1: 250 x 160 x 12 mm; XY0 = lower-left corner of the sheet, Z0 = stock bottom
 G21 G90
 ; Marlin: jog the tool to the zero of the job and set it there with G92 X0 Y0 Z0 before you run this file
 ; Spindle: by hand. The program stops to ask you to start and stop it

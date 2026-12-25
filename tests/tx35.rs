@@ -52,7 +52,7 @@ fn project(stop: Option<bool>) -> ProjectData {
 /// The program as `patio-gcode -o` writes it: one part, no plug piece.
 fn output(d: &ProjectData) -> Output {
     let mut parts =
-        patiocnc_core::pieces::generate_parts(d, Units::Metric).unwrap_or_else(|e| panic!("{e}"));
+        patiocnc_core::sheets::generate(d, Units::Metric).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(parts.len(), 1);
     parts.remove(0).out
 }
@@ -935,7 +935,7 @@ fn split_files_are_each_safe_on_their_own() {
 #[test]
 fn the_summary_names_both_tools_their_slots_and_speeds() {
     let d = project(None);
-    let rows = patiocnc_core::summary::describe(&d, &output(&d), Units::Metric, false);
+    let rows = patiocnc_core::summary::describe(&d, &output(&d), Units::Metric);
     let get = |l: &str| {
         rows.iter()
             .find(|r| r.label == l)
@@ -967,7 +967,7 @@ fn the_summary_names_both_tools_their_slots_and_speeds() {
     // a pause the post writes as a bare M0
     let mut d = project(None);
     d.ops[0].p.pause = Some("Check the clamps".into());
-    let rows = patiocnc_core::summary::describe(&d, &output(&d), Units::Metric, false);
+    let rows = patiocnc_core::summary::describe(&d, &output(&d), Units::Metric);
     assert!(
         rows.iter().any(|r| r.label == "Pauses"
             && r.text.contains("stops 1 time")

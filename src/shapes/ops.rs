@@ -320,7 +320,7 @@ pub fn default_op_params(tool: &str) -> OpParams {
         flat_cusp: None,
         v_pass: None,
         fit: None,
-        piece: None,
+        sheet: None,
         d_man: false,
         r_off: false,
         f_off: false,
@@ -410,7 +410,7 @@ pub fn add_operation(
         add_inlay(d, sel);
         return None;
     }
-    let mut p = new_op_params(d, kind);
+    let mut p = new_op_params(d, sel, kind);
     let members = kind != OpKind::Relief && kind != OpKind::Photo;
     keep_new_tabs(d, sel, members, &mut p);
     let id = d.new_operation_id();
@@ -468,17 +468,43 @@ pub fn link_new_operation(
         .collect()
 }
 
-/// The settings of a new operation of `kind` (not Inlay): the last operation's, without what belongs to it alone, with a
-/// tool and depth that suit the kind.
-pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
+/// The thickest sheet the last operation cuts from, mm, and the thinnest under the shapes of `sel` that a new operation of `kind` is for
+/// (the relief, for a kind that carves it); the thinnest the last operation cuts from when they lie on none.
+fn thickness_now(d: &ProjectData, sel: &Selection, kind: OpKind) -> (f64, f64) {
+    use crate::sheets::{self, Under};
+    if !sheets::several(d) {
+        return (d.stock.t, d.stock.t);
+    }
+    let thinnest = |ts: &[f64]| ts.iter().copied().fold(f64::INFINITY, f64::min);
+    let last = d.ops.len().saturating_sub(1);
+    let last = sheets::Cuts::new(d).thicknesses(d, last);
+    let thickest = last.iter().copied().fold(0.0, f64::max);
+    let under = if matches!(kind, OpKind::Relief | OpKind::Photo) {
+        sheets::under_relief(d)
+    } else {
+        let features = crate::parts::feature_ids(d, sel);
+        let ids: Vec<ObjectId> = sel.iter().chain(&features).copied().collect();
+        match sheets::under(d, &ids) {
+            Under::Nothing => None,
+            Under::One(t) => Some(t),
+            Under::Mixed(ts) => Some(thinnest(&ts)),
+        }
+    };
+    (thickest, under.unwrap_or_else(|| thinnest(&last)))
+}
+
+/// The settings of a new operation of `kind` (not Inlay) for the shapes of `sel`: the last operation's, without what belongs to it alone,
+/// with a tool and depth that suit the kind and the sheet the shapes lie on.
+pub fn new_op_params(d: &ProjectData, sel: &Selection, kind: OpKind) -> OpParams {
     let base = d.ops.last().map(|o| o.p.clone());
     let mut p = base
         .unwrap_or_else(|| default_op_params(d.tools.first().map(|t| t.id.as_str()).unwrap_or("")));
     p.pause = None;
     // a new operation is not the preset the last one came from
     p.preset = None;
-    // nor does it cut the layers the last one cuts
+    // nor does it cut the layers the last one cuts, or go to the sheet its plug is on
     p.layers.clear();
+    p.sheet = None;
     let last = p.clone();
     let base_was_draw = p.kind == OpKind::Draw;
     let base_kind = p.kind;
@@ -525,11 +551,23 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
     }
     // a through-cut is not carried into another kind: a pocket after an outline would cut through the board (U0 audit P0-1)
     let same_family = p.kind == base_kind || (p.kind.is_profile() && base_kind.is_profile());
-    if !same_family && (p.through || (d.stock.t > 0.0 && p.depth >= d.stock.t - 1e-9)) {
+    let (last_t, t) = thickness_now(d, sel, kind);
+    if same_family && t > 0.0 && t < last_t - 1e-9 && p.depth >= t - 1e-9 {
+        // a depth for a thicker sheet: through this one if the last operation goes through its own, else not through it. A depth is only
+        // ever made less here
+        let over = p.depth - last_t;
+        p.depth = if over >= -1e-9 && crate::opkind::supports_through(p.kind) {
+            ((t + over) * 1e6).round() / 1e6
+        } else {
+            default_op_params("").depth.min(t / 2.0)
+        };
+        p.pass_depth = None;
+    }
+    if !same_family && (p.through || (t > 0.0 && p.depth >= t - 1e-9)) {
         p.through = false;
         p.through_offset = None;
-        if d.stock.t > 0.0 && p.depth >= d.stock.t - 1e-9 {
-            p.depth = default_op_params("").depth.min(d.stock.t / 2.0);
+        if t > 0.0 && p.depth >= t - 1e-9 {
+            p.depth = default_op_params("").depth.min(t / 2.0);
         }
         p.pass_depth = None;
     }
@@ -809,10 +847,12 @@ pub fn remove_operation(d: &mut ProjectData, id: OperationId) -> bool {
     let Some(index) = d.ops.iter().position(|o| o.id == id) else {
         return false;
     };
-    d.ops.remove(index);
+    let gone = d.ops.remove(index);
     for l in &mut d.loops {
         l.remove_operation(id);
     }
+    // the sheet its plug was put on goes with it, unless something else is cut from it
+    crate::sheets::plugs::release(d, gone.p.sheet, Some(id));
     d.hidden_ops.retain(|&o| o != id);
     if d.act == Some(id) {
         d.act = d.ops.get(index.saturating_sub(1)).map(|o| o.id);

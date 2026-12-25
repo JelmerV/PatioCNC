@@ -10,6 +10,7 @@ fn stock(zr: &str, zm: &str, zh: f64) -> Stock {
         zr: zr.into(),
         zm: zm.into(),
         zh,
+        name: String::new(),
     }
 }
 
@@ -50,6 +51,7 @@ fn small_stock_physical_work_zero_xy_is_not_clamped() {
         zr: zr.into(),
         zm: "top".into(),
         zh: 0.0,
+        name: String::new(),
     };
     assert_eq!(small("ll", 0.4, 0.2).work_zero_xy(), (0.0, 0.0));
     assert_eq!(small("lr", 0.4, 0.2).work_zero_xy(), (0.4, 0.0));

@@ -25,6 +25,12 @@ pub enum Note {
     LostGroups(Vec<String>),
     /// This many groups of a PutiaCNC project could not be made here. Their shapes are loose.
     LooseGroups(usize),
+    /// The plugs of these operations had a piece of stock of their own that no project can have as a sheet.
+    LostBlanks(Vec<String>),
+    /// The plugs of these operations do not lie wholly on the sheet that was their piece of stock.
+    PlugsOffSheets(Vec<String>),
+    /// These operations have shapes beside the stock of a project whose plugs now have sheets: they are no longer cut from it.
+    BesideSheets(Vec<String>),
 }
 
 impl std::fmt::Display for Note {
@@ -46,6 +52,24 @@ impl std::fmt::Display for Note {
                 *n as u64,
                 "{n} group of this PutiaCNC project could not be made here, so its shapes are loose now. They are cut as before.",
                 "{n} groups of this PutiaCNC project could not be made here, so their shapes are loose now. They are cut as before.",
+            )),
+            Note::LostBlanks(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "The separate piece of a plug cannot be read as a sheet: {names}. The plug has no sheet of its own now and can be cut together with the pocket: choose a sheet under 'Cut from' in its operation first.",
+                "The separate pieces of {n} plugs cannot be read as sheets: {names}. These plugs have no sheets of their own now and can be cut together with the pockets: choose a sheet under 'Cut from' in their operations first.",
+                &[("names", &names.join(", "))],
+            )),
+            Note::PlugsOffSheets(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "A plug does not lie wholly on its sheet: {names}. Move it onto the sheet before you cut it.",
+                "{n} plugs do not lie wholly on their sheets: {names}. Move them onto the sheets before you cut them.",
+                &[("names", &names.join(", "))],
+            )),
+            Note::BesideSheets(names) => f.write_str(&i18n::tr_nf(
+                names.len() as u64,
+                "The separate piece of the plug is now a sheet. In a project with several sheets, what lies beside them is not cut, and an operation has shapes there: {names}. Move them onto a sheet to cut them.",
+                "The separate piece of the plug is now a sheet. In a project with several sheets, what lies beside them is not cut, and {n} operations have shapes there: {names}. Move them onto a sheet to cut them.",
+                &[("names", &names.join(", "))],
             )),
         }
     }
@@ -74,6 +98,7 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
         ),
         None => i18n::tr_f("Not a valid project file: {e}", &[("e", &e)]),
     })?;
+    crate::sheets::check(&f.data.stock, &f.data.sheets).map_err(|e| e.to_string())?;
     if let Some(n) = opkind::first_missing_type(json) {
         return Err(i18n::tr_f("Operation {n} has no type.", &[("n", &n)]));
     }
@@ -107,6 +132,9 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     crate::flute::keep_named(&mut f.data);
     validate_and_normalize(&mut f.data);
     crate::nesting::check(&f.data).map_err(|e| e.to_string())?;
+    if putia {
+        notes.extend(compat::blanks_as_sheets(&mut f.data, &probe).map_err(unreadable)?);
+    }
     shapes::linked::refresh(&mut f.data);
     if putia {
         let old_tabs = probe.old_tab_ops().map_err(unreadable)?;
@@ -214,7 +242,7 @@ pub fn validate_and_normalize(d: &mut ProjectData) {
 
 /// The one project format this PatioCNC reads and writes (`ProjectFile::v`, decision G21). Raise it with every change of format, and
 /// save the samples and fixtures again: there is no release yet whose files must still open ([policy](../../docs/legacy.md)).
-pub const CURRENT_VERSION: u32 = 5;
+pub const CURRENT_VERSION: u32 = 6;
 
 /// The latest format number PutiaCNC wrote. A file of its first versions has none.
 const PUTIA_VERSION: u64 = 2;

@@ -41,12 +41,13 @@ pub fn bar(ui: &mut egui::Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
     let Some(f) = tp.state.checks.get(first) else {
         return;
     };
+    let msg = tp.state.warning_text(first);
     let text = if ids.len() == 1 {
-        f.msg.clone()
+        msg
     } else {
         tr_f(
             "{msg} (and {n} more)",
-            &[("msg", &f.msg), ("n", &(ids.len() - 1))],
+            &[("msg", &msg), ("n", &(ids.len() - 1))],
         )
     };
     let outdated = unavailable(tp);
@@ -220,6 +221,7 @@ pub fn window(
             ui.add(egui::Label::new(egui::RichText::new(tr("The G-code is still written. These are things to look at before cutting; the cutting length and shank of each tool are in the tool manager, clamps are under Stock.")).weak()).wrap());
             ui.add_space(6.0);
             egui::ScrollArea::vertical().max_height(360.0).auto_shrink([false, true]).show_following(ui, |ui| {
+                let names = tp.state.part_names();
                 for (i, (_, f)) in tp.state.checks.rows().enumerate() {
                     let sel = chrome.check_sel == Some(i);
                     egui::Frame::NONE.fill(if sel { ui.visuals().selection.bg_fill.gamma_multiply(0.4) } else { Color32::TRANSPARENT })
@@ -229,7 +231,7 @@ pub fn window(
                             // a collision with a clamp is an error, as in its bar; the other findings are warnings
                             crate::msg::sign(ui, if f.kind.about_clamps() { crate::app::Level::Error } else { crate::app::Level::Warning });
                             ui.label(egui::RichText::new(f.kind.title()).strong().size(19.0));
-                            if tp.state.checks.part(i).is_some_and(|p| p > 0) { ui.weak(tr("plug piece")); }
+                            if let Some(name) = names.get(tp.state.checks.part(i).unwrap_or(0)).filter(|_| tp.state.of_several()) { ui.weak(name); }
                             if f.count > 1 { ui.weak(tr_f("({count} moves)", &[("count", &f.count)])); }
                         });
                         ui.add_space(2.0);
@@ -293,12 +295,12 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
         let n = if waiting.is_some() { 0 } else { app.tp.state.checks.len() };
         ui.add(egui::Label::new(if let Some(reason) = waiting { reason.to_string() } else if n == 0 { tr("No unresolved toolpath warnings").to_string() } else if n == 1 { tr("The toolpath has a warning:").to_string() } else { tr_f("The toolpath has {n} warnings:", &[("n", &n)]) }).wrap());
         ui.add_space(6.0);
-        for f in app.tp.state.checks.findings().take(n.min(4)) {
+        for (i, f) in app.tp.state.checks.findings().take(n.min(4)).enumerate() {
             ui.horizontal_top(|ui| {
                 crate::msg::sign(ui, if f.kind.about_clamps() { crate::app::Level::Error } else { crate::app::Level::Warning });
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new(f.kind.title()).strong());
-                    ui.add(egui::Label::new(egui::RichText::new(crate::widgets::localize(ui, &f.msg)).weak()).wrap());
+                    ui.add(egui::Label::new(egui::RichText::new(crate::widgets::localize(ui, &app.tp.state.warning_text(i))).weak()).wrap());
                 });
             });
             ui.add_space(4.0);
@@ -349,6 +351,7 @@ mod tests {
 
     fn finding(op: usize, msg: &str) -> Finding {
         Finding {
+            sheet: None,
             kind: Kind::OutOfArea,
             op: Some(op),
             mv: Some(0),

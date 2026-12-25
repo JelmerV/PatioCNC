@@ -3,8 +3,8 @@
 //! [`refresh_with`] puts a definition's shapes and groups in the drawing's place for as long as it takes, so a feature reads and
 //! writes only the definition that holds it, and [`check_cutting`] looks at a [`view`] of it.
 //!
-//! A group places its features as they are, like everything else in it. One thing does not go along: a plug on a blank of its own
-//! stays in its place on that blank, wherever its group is ([`Frame::Group`]). So such an inlay needs to be placed once.
+//! A group places its features as they are, like everything else in it. One thing does not go along: a plug put on a sheet
+//! stays in its place there, wherever its group is ([`Frame::Group`]). So such an inlay needs to be placed once.
 use std::collections::{HashMap, HashSet};
 
 use super::{current, has_linked, links, members, owners, refresh_pass, scan, Feature, Memo};
@@ -96,7 +96,7 @@ pub(super) fn outlines(
             made.into_iter().map(|p| lowered(place, p)).collect()
         }
     };
-    if super::kept::on_blank(f, d) {
+    if super::kept::on_sheet(f, d) {
         return Ok(vec![there]);
     }
     let own = f.contours_at(d, &Frame::Drawing);
@@ -308,13 +308,14 @@ fn passes(
     }
 }
 
-/// A drawing of `loops` and `groups` alone, with the operations, stock and layers of `d`: what a feature reads.
+/// A drawing of `loops` and `groups` alone, with the operations, sheets and layers of `d`: what a feature reads.
 pub(crate) fn view(d: &ProjectData, loops: &[LoopData], groups: &[ShapeGroup]) -> ProjectData {
     ProjectData {
         loops: loops.to_vec(),
         groups: groups.to_vec(),
         ops: d.ops.clone(),
         stock: d.stock.clone(),
+        sheets: d.sheets.clone(),
         layers: d.layers.clone(),
         ..blank_project().data
     }
@@ -430,10 +431,10 @@ pub(crate) fn carry(
                     fill.offset_mm = [at[0] - b[0], at[1] - b[1]];
                 }
             }
-            // one on a blank of its own stays there
+            // one put on a sheet stays there
             Feature::InlayPlug { plug, .. } => {
                 let plug = *plug;
-                if turned && !(ops.iter()).any(|o| o.id == plug && o.p.piece.is_some()) {
+                if turned && !(ops.iter()).any(|o| o.id == plug && o.p.sheet.is_some()) {
                     super::placed::carry(f, inst, out);
                 }
             }
@@ -717,8 +718,8 @@ fn check_pockets(
     Ok(())
 }
 
-/// Why a plug on a blank of its own is not made.
-pub(super) const OFF_BLANK: &str = n_("The linked plug no longer fits on its blank.");
+/// Why a plug on a sheet of its own is not made.
+pub(super) const OFF_SHEET: &str = n_("The linked plug no longer fits on its sheet.");
 
 fn check_scope(d: &ProjectData, frame: &Frame) -> Result<(), String> {
     let invalid = invalid_in(d, frame);
@@ -728,16 +729,16 @@ fn check_scope(d: &ProjectData, frame: &Frame) -> Result<(), String> {
                 && members(d, g.id).any(|l| d.ops.iter().any(|op| d.op_cuts(op, l)))
         })
     };
-    let off_blank = |g: &&ShapeGroup| {
-        let f = g.linked.as_ref().filter(|f| super::kept::on_blank(f, d));
-        f.is_some_and(|f| outlines(f, d, frame).is_err_and(|e| e == tr(OFF_BLANK)))
+    let off_sheet = |g: &&ShapeGroup| {
+        let f = g.linked.as_ref().filter(|f| super::kept::on_sheet(f, d));
+        f.is_some_and(|f| outlines(f, d, frame).is_err_and(|e| e == tr(OFF_SHEET)))
     };
-    if let Some(g) = wrong().find(off_blank) {
+    if let Some(g) = wrong().find(off_sheet) {
         let name = [("name", &g.name as &dyn std::fmt::Display)];
         return Err(if frame.turned() {
-            tr_f("The plug of linked inlay {name} does not fit on its blank any more. Turn its group back, make the pocket smaller, or make the blank larger and set Plug center in Edit Feature… to the middle of the blank.", &name)
+            tr_f("The plug of linked inlay {name} does not fit on its sheet any more. Turn its group back, make the pocket smaller, or make the sheet larger and set Plug center in Edit Feature… to the middle of the sheet.", &name)
         } else {
-            tr_f("The plug of linked inlay {name} does not fit on its blank any more. Make the pocket smaller, or make the blank larger and set Plug center in Edit Feature… to the middle of the blank.", &name)
+            tr_f("The plug of linked inlay {name} does not fit on its sheet any more. Make the pocket smaller, or make the sheet larger and set Plug center in Edit Feature… to the middle of the sheet.", &name)
         });
     }
     if let Some(g) = wrong().next() {

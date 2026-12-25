@@ -421,7 +421,7 @@ fn geometry_dialog(
                             lengths(ui, tr("Plug center"), &mut center, -10000.0);
                             feature.set_plug_center(center);
                         }
-                        ui.weak(tr("On its own blank: from the blank's lower-left corner. On the main stock: from the pocket's centre."));
+                        ui.weak(tr("On a sheet: from the sheet's lower-left corner. Beside the pocket: from the pocket's centre."));
                         ui.label(tr(
                             "Adjust the fit clearance under Gap on the plug operation.",
                         ));

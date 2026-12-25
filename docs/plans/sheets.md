@@ -1,6 +1,8 @@
 # Several sheets in one project
 
-Nothing here is implemented. The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
+**MS1 to MS4 and NS1 are implemented**: the core has sheets, each with its own program, checks, setup page and files, an inlay's plug can go on one, and the
+tools and generated sets read the sheet they lie on. The core can nest over several sheets (`tools::nest::over`), which no window offers before NS2. No other control makes a second sheet yet. The rest is not built; MS5 also takes over the places in
+the app that still read the first sheet (the table in `tests/sheet_tools.rs` names them). The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
 OrcaSlicer has several build plates, without getting in the way of a simple job, and as the base for nesting over sheets.
 The maintainer approved [MSD1 to MSD9](#decisions) the same day, each as recommended.
 
@@ -41,7 +43,7 @@ which is the model for [nesting](#6-nesting-over-sheets).
 - **Settings of an operation per sheet.** *Cut through* already follows each sheet's thickness. For another depth or feed, use another operation.
 - **Two sheets on the table at once** (a program over G54 and G55). Each sheet is mounted in turn and is a program of its own.
 - **Both sides of a sheet.** Stays with [double-sided work](product.md#deferred-interaction-and-design-ideas); a sheet leaves room for it.
-- Irregular offcuts, a stock inventory, costs, common-line cutting, "cut this sheet 5 times", reordering sheets.
+- Irregular offcuts ([a separate proposal](sheet-outlines.md)), a stock inventory, costs, common-line cutting, "cut this sheet 5 times", reordering sheets.
 - A second relief model: the project keeps one, cut on the sheet it lies on.
 
 ## How it works for the user
@@ -97,12 +99,12 @@ pub struct Sheet {
 }
 ```
 
-- Sheet 1 stays `stock`, so a project with one sheet is saved byte for byte as before. All other code goes through one accessor in a new
+- Sheet 1 stays `stock`, so a project with one sheet is saved as before but for the format number. All other code goes through one accessor in a new
   core module `sheets` (`sheets::all`, `sheets::of_shape`, `sheets::thickness_at`); a source test keeps new direct
   readers of `data.stock` out.
 - A name is never part of a cache key.
-- A file with sheets is written in a **newer format**: an older build would drop the key and cut every shape from sheet 1. The number is the
-  next free one when MS1 lands: 7 as the plans stand (4 nested groups, 5 curves, 6 skip). `sheets` in a file of a lower format is refused.
+- PatioCNC has one project format, so sheets raised its number to 6 for every file (an older build would drop the key and cut every shape from
+  sheet 1). The approved text said: a newer format only for files with sheets; that ended with decision G21 of [groups and layers](groups-and-layers.md).
 - On load: at most 200 sheets, finite sizes and positions, no two overlapping. Anything else is refused.
 - **Layout is automatic.** A new sheet goes right of the last in rows of five, clear of every sheet and every drawn shape, at least 50 mm
   away. It can therefore never adopt a shape by accident. When a resized sheet would reach its neighbour, the sheets beyond it move by whole millimetres
@@ -169,15 +171,15 @@ keeps `cabinet.nc`. The CLI gets `--sheet N`; the JSON report gets the sheets an
 
 *Nest on the stock* becomes *Nest on sheets* when there is more than one sheet or a part does not fit. With one sheet and parts that fit it looks as it does now.
 
-- **What moves together.** A part is an outermost closed outline with everything inside it. Today loose outlines and their loose
-  holes are separate units (`tools::align::units`), so nesting can pull them apart. A group with one outline moves whole; a group with several, such as an imported drawing, is nested part by part
-  unless *Keep groups together* is ticked. A linked copy always moves whole.
+- **What moves together.** A part is an outermost closed outline with everything inside it. An open line goes with
+  the outline it runs over, and so does a shape that is worked into a part (a pocket, not an outside profile) and crosses its edge. That comes first, also for a part in a hole of another. An outline that nothing cuts does not hold parts with an outside profile together, and neither does a pocket or an engraving that is worked into several; a note names what is worked into several parts, as it goes with one at most. What lies in a hole that is cut right out is a part of its own. A group with one outline moves whole; a group with several, such as an imported drawing, is nested part by part
+  and stays one group, unless *Keep groups together* is ticked. A group with linked copies, or that a live array repeats, always moves whole. A plug that was put on a sheet stays there.
 - **What is in the way.** Clamps and every part on the sheet that is not being nested, as today.
-- **Where to.** *This sheet*, *All sheets*, or *All sheets, and add more when needed*. An added sheet copies the active one.
+- **Where to.** *This sheet*, *All sheets*, or *All sheets, and add more when needed*. An added sheet copies the active one with its clamps; for parts of another thickness or material it copies the first sheet of those.
 - **Material.** A part stays on sheets of the thickness and material it is on now. A part that is on no sheet goes to those of the active sheet.
 - **Grain.** *Turning* has a "180°" choice already: half turns only.
-- A **locked sheet** is never touched.
-- **Method.** Largest first, each part on the first sheet with room, with today's packer (`nest::pack`): the same result every time.
+- A **locked sheet** is never touched. With one, what a live array repeats stays where it is, as its copies could lie on that sheet or come onto it.
+- **Method.** A sheet that takes all that is left gets it. Otherwise each sheet is filled before the next, with as much area of parts as goes on it (one round of `nest::Search`), so large parts are not left for later: the same result every time.
   It runs in the background and can be stopped, as on one sheet today (`nest::Search`, `tools::improve`). The preview shows the new sheets before *Apply*, which is one undo step, with "3 sheets, 74 % used, 2 parts did not fit".
 - **Later (NS3).** On one sheet `nest::Search` tries several orders already and goes on from each until it finds little more. Over sheets: keep the one with the fewest sheets, then the largest free rest. Measured against NS1 on fixed sets first.
 
@@ -247,7 +249,7 @@ Scope:       Findings with their sheet; "not on a sheet" and "on two sheets"; st
 Owns:        src/checks.rs, src/checks/, src/stale.rs, src/opstate.rs, src/setupsheet.rs, src/summary.rs, src/split.rs, src/inspect.rs, src/bin/patio-gcode.rs, docs/reference/cli-json.md, docs/features/export.md, tests/sheets.rs, tests/cli.rs, tests/cli_json.rs
 Depends on:  MS2
 Plan:        docs/plans/sheets.md#5-everything-that-reads-the-stock
-Acceptance:  a part moved between sheets makes its operations stale on both and on no other; every output names shapes that are not cut; per-tool and per-operation files of a sheet equal those of its one-sheet project; two sheets with one name give two files; time and warnings add up over sheets; one-sheet output unchanged; golden drift: none
+Acceptance:  a part moved between sheets makes its operations stale on both and on no other; every output names shapes that are not cut; per-tool and per-operation files of a sheet equal those of its one-sheet project; two sheets with one name give two files; a first sheet with nothing but a plug's blank still gives that file its own name (`pieces::file_suffix` expects the main program first); time and warnings add up over sheets; one-sheet output unchanged; golden drift: none
 ```
 
 ### MS4: tools on the right sheet
@@ -297,7 +299,7 @@ Scope:       The form, the preview with new sheets, the result line, "Add sheets
 Owns:        src/tools/nest.rs, gui/src/toolhost.rs, gui/src/panels/project/ (sheet menu), gui/src/canvas/overlays/, docs/features/drawing.md, locales/
 Depends on:  NS1, MS6
 Plan:        docs/plans/sheets.md#6-nesting-over-sheets
-Acceptance:  the applied result equals the preview; one undo step removes the added sheets too; with one sheet and parts that fit, the window has no new field; pictures of nothing selected, running, partial fit, new sheets
+Acceptance:  the applied result equals the preview; one undo step removes the added sheets too; the page on drawing says that parts nested over sheets stay together as a group only with *Keep groups together*, which the note on shapes worked into several parts names; in an opened group no sheets are added, as closing it keeps only those that a plug lies on; what is no longer cut because of the second sheet is said before Apply (Nested.effects); with one sheet and parts that fit, the window has no new field; pictures of nothing selected, running, partial fit, new sheets
 ```
 
 ## Risks

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::app::Step;
+use patiocnc_core::shapes;
 
 /// One frame of the whole window with these events; the text it drew, with where each piece is.
 fn frame(
@@ -182,6 +183,7 @@ fn comparison_and_check_links_focus_only_the_requested_operation() {
             a.tp.state.checks.set(vec![(
                 0,
                 Finding {
+                    sheet: None,
                     kind: Kind::OutOfArea,
                     op: Some(0),
                     mv: Some(0),
@@ -268,4 +270,45 @@ fn applying_a_preset_exits_multi_edit_and_keeps_the_selected_geometry() {
     assert!(d.loops[0].uses_operation(id));
     assert_eq!(a.doc.selection(), &Selection::from([shape]));
     assert_eq!(a.doc.history().undo_len(), before + 1);
+}
+
+/// "Cut from" on the plug's card puts the plug on a sheet of its own and back beside its pocket, one undo step each.
+#[test]
+fn the_plug_card_puts_the_plug_on_a_sheet_and_back() {
+    let ctx = egui::Context::default();
+    let mut a = App::new(None);
+    a.edit(None, |d| {
+        d.loops.clear();
+        d.ops.clear();
+        d.loops
+            .push(shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, None));
+    });
+    let shape = a.doc.data().loops[0].id;
+    a.edit(None, |d| shapes::add_inlay(d, &[shape].into()));
+    let plug = a.doc.data().ops[1].id;
+    a.edit(None, |d| d.act = Some(plug));
+    a.ui.step = Step::Operations;
+    a.ui.op_sel = [plug].into_iter().collect();
+    let mut t = 0.0;
+    for _ in 0..4 {
+        frame(&mut a, &ctx, vec![], &mut t);
+    }
+    let on = |a: &App| (a.doc.data().sheets.len(), a.doc.data().ops[1].p.sheet);
+    assert_eq!(on(&a), (0, None));
+    let before = a.doc.data().clone();
+    click(&mut a, &ctx, "Beside the pocket", &mut t);
+    click(&mut a, &ctx, "New sheet", &mut t);
+    frame(&mut a, &ctx, vec![], &mut t);
+    let made = a.doc.data().sheets[0].id;
+    assert_eq!(on(&a), (1, Some(made)));
+    // the card shows the sheet by its name, and the way back
+    click(&mut a, &ctx, "Plug", &mut t);
+    click(&mut a, &ctx, "Beside the pocket", &mut t);
+    frame(&mut a, &ctx, vec![], &mut t);
+    assert_eq!(on(&a), (0, None));
+    for _ in 0..2 {
+        a.doc.undo(crate::app::Scope::All);
+    }
+    assert_eq!(a.doc.data().loops, before.loops);
+    assert_eq!(a.doc.data().sheets, before.sheets);
 }

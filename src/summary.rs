@@ -41,8 +41,8 @@ fn runs(data: &ProjectData, o: &crate::model::Operation) -> bool {
     }
 }
 
-pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> Vec<Row> {
-    describe_until(data, out, units, piece, &|| false).unwrap_or_default()
+pub fn describe(data: &ProjectData, out: &Output, units: Units) -> Vec<Row> {
+    describe_until(data, out, units, &|| false).unwrap_or_default()
 }
 
 /// [`describe`] that gives up when `stop` says so (the generator's cancellation): `None` then. It reads the whole program, so it
@@ -51,7 +51,6 @@ fn describe_until(
     data: &ProjectData,
     out: &Output,
     units: Units,
-    piece: bool,
     stop: &dyn Fn() -> bool,
 ) -> Option<Vec<Row>> {
     let un = units.name();
@@ -59,9 +58,9 @@ fn describe_until(
     let ts = inspect_text_until(&out.lines, &out.program, wcs, stop)?;
     let mut rows = Vec::new();
 
-    // zero: the header comment says it, for the main piece and for a plug piece alike; a post that writes no comments: the project
+    // zero: the header comment says it; a post that writes no comments: the project
     let zero = ts.zero_comment.or_else(|| {
-        (out.comments == crate::post::CommentStyle::None && !piece)
+        (out.comments == crate::post::CommentStyle::None)
             .then(|| crate::toolpath::zero_text(&data.stock, units))
     });
     if let Some(z) = zero {
@@ -267,39 +266,35 @@ fn describe_until(
     }
 
     // air cut: nothing is cut
-    if !piece {
-        let air: Vec<String> = data
-            .ops
-            .iter()
-            .enumerate()
-            .filter(|(_, o)| runs(data, o) && o.p.air)
-            .map(|(i, _)| (i + 1).to_string())
-            .collect();
-        if !air.is_empty() {
-            rows.push(row(
-                tr("Air cut"),
-                crate::i18n::tr_nf(
-                    air.len() as u64,
-                    "Operation {ops} runs lifted off the stock: its lowest move stays at least 2 mm above it, so nothing is cut.",
-                    "Operations {ops} run lifted off the stock: their lowest moves stay at least 2 mm above it, so nothing is cut.",
-                    &[("ops", &air.join(", "))],
-                ),
-                true,
-            ));
-        }
+    let air: Vec<String> = data
+        .ops
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| runs(data, o) && o.p.air)
+        .map(|(i, _)| (i + 1).to_string())
+        .collect();
+    if !air.is_empty() {
+        rows.push(row(
+            tr("Air cut"),
+            crate::i18n::tr_nf(
+                air.len() as u64,
+                "Operation {ops} runs lifted off the stock: its lowest move stays at least 2 mm above it, so nothing is cut.",
+                "Operations {ops} run lifted off the stock: their lowest moves stay at least 2 mm above it, so nothing is cut.",
+                &[("ops", &air.join(", "))],
+            ),
+            true,
+        ));
     }
-
     // Visibility is carried onto the copies and placed instances that actually cut.
-    if !piece
-        && (data.layers.iter().any(|l| l.hidden)
-            || (data.instances.iter())
-                .chain(data.parts.iter().flat_map(|p| &p.children))
-                .any(|i| i.hide)
-            || data
-                .loops
-                .iter()
-                .chain(data.parts.iter().flat_map(|p| &p.loops))
-                .any(|l| l.hide))
+    if data.layers.iter().any(|l| l.hidden)
+        || (data.instances.iter())
+            .chain(data.parts.iter().flat_map(|p| &p.children))
+            .any(|i| i.hide)
+        || data
+            .loops
+            .iter()
+            .chain(data.parts.iter().flat_map(|p| &p.loops))
+            .any(|l| l.hide)
     {
         let data = crate::expand::cutting(data);
         if data.layers.iter().any(|l| l.hidden) {
@@ -344,8 +339,8 @@ fn describe_until(
 /// Writes the summary at the top of the program as comments, so whoever opens the file at the machine reads what it will do. The rows
 /// are the ones of the "What this will do" box, in plain ASCII without brackets and wrapped to short lines. Nothing else in the
 /// program changes (the comments are ignored by every sender and by the 3D replay).
-pub fn add_header(out: &mut Output, data: &ProjectData, units: Units, piece: bool) {
-    add_header_until(out, data, units, piece, &|| false);
+pub fn add_header(out: &mut Output, data: &ProjectData, units: Units) {
+    add_header_until(out, data, units, &|| false);
 }
 
 /// [`add_header`] that gives up when `stop` says so (the generator's cancellation), leaving `out` as it was: false then.
@@ -353,14 +348,13 @@ pub(crate) fn add_header_until(
     out: &mut Output,
     data: &ProjectData,
     units: Units,
-    piece: bool,
     stop: &dyn Fn() -> bool,
 ) -> bool {
     if out.comments == crate::post::CommentStyle::None {
         return true;
     }
     // always in English: the file may be read at a machine set to any language, and a G-code comment is plain ASCII
-    let Some(rows) = crate::i18n::english(|| describe_until(data, out, units, piece, stop)) else {
+    let Some(rows) = crate::i18n::english(|| describe_until(data, out, units, stop)) else {
         return false;
     };
     let mut head = vec!["(Summary, written by PatioCNC)".to_string()];
@@ -430,7 +424,7 @@ mod tests {
             .join(format!("tests/data/{name}.project.json"));
         let f = load_project(&std::fs::read_to_string(p).unwrap()).unwrap();
         let out = generate(&f.data, units).unwrap();
-        describe(&f.data, &out, units, false)
+        describe(&f.data, &out, units)
     }
     fn get<'a>(r: &'a [Row], l: &str) -> Option<&'a Row> {
         r.iter().find(|x| x.label == l)
@@ -446,19 +440,13 @@ mod tests {
         .data;
         let out = generate(&d, Units::Metric).unwrap();
         let mut whole = out.clone();
-        add_header(&mut whole, &d, Units::Metric, false);
+        add_header(&mut whole, &d, Units::Metric);
         let mut never = out.clone();
         let total = std::cell::Cell::new(0);
-        assert!(add_header_until(
-            &mut never,
-            &d,
-            Units::Metric,
-            false,
-            &|| {
-                total.set(total.get() + 1);
-                false
-            }
-        ));
+        assert!(add_header_until(&mut never, &d, Units::Metric, &|| {
+            total.set(total.get() + 1);
+            false
+        }));
         assert_eq!(never.lines, whole.lines);
         assert_eq!(never.source, whole.source);
         assert!(total.get() > 1, "the header never looks at the flag");
@@ -470,13 +458,7 @@ mod tests {
                 looks.set(looks.get() + 1);
                 looks.get() > after
             };
-            assert!(!add_header_until(
-                &mut part,
-                &d,
-                Units::Metric,
-                false,
-                &stop
-            ));
+            assert!(!add_header_until(&mut part, &d, Units::Metric, &stop));
             assert_eq!(part.lines, out.lines, "stopped after {after} looks");
             assert_eq!(part.source, out.source);
         }
@@ -497,7 +479,7 @@ mod tests {
         d.loops[0].hide = true;
         let check = |d: &ProjectData, warning| {
             let out = generate(d, Units::Metric).unwrap();
-            assert!(get(&describe(d, &out, Units::Metric, false), warning).is_some());
+            assert!(get(&describe(d, &out, Units::Metric), warning).is_some());
         };
         check(&d, "Hidden objects");
         d.layer_mut(layer).unwrap().hidden = true;
@@ -508,7 +490,7 @@ mod tests {
         crate::parts::make_part(&mut d, &sel, "Bracket").unwrap();
         d.instances[0].hide = true;
         check(&d, "Hidden objects");
-        let out = crate::pieces::generate_parts(&d, Units::Metric).unwrap();
+        let out = crate::sheets::generate(&d, Units::Metric).unwrap();
         assert!(out[0]
             .out
             .lines
@@ -556,7 +538,7 @@ mod tests {
             .position(|x| x.starts_with("G0 Z"))
             .unwrap();
         out.lines.remove(at);
-        let r = describe(&f.data, &out, Units::Metric, false);
+        let r = describe(&f.data, &out, Units::Metric);
         assert!(get(&r, "Before you start").unwrap().warn);
     }
 
@@ -588,7 +570,7 @@ mod tests {
             .unwrap()
             .set_operation(crate::ids::OperationId::from_wire(99));
         let mut out = generate(&f.data, Units::Metric).unwrap();
-        let t = describe(&f.data, &out, Units::Metric, false)
+        let t = describe(&f.data, &out, Units::Metric)
             .into_iter()
             .find(|x| x.label == "Tools")
             .unwrap()
@@ -597,7 +579,7 @@ mod tests {
             t.contains("T1 ") && t.contains("T2 6 mm flat end mill"),
             "{t}"
         );
-        add_header(&mut out, &f.data, Units::Metric, false);
+        add_header(&mut out, &f.data, Units::Metric);
         assert!(out.gcode().contains("T2 6 mm flat end mill"));
         assert!(
             t.contains("pauses 1 time") && t.contains("change the tool"),
@@ -612,7 +594,7 @@ mod tests {
         let mut f = load_project(&std::fs::read_to_string(p).unwrap()).unwrap();
         f.data.ops[0].p.air = true;
         let out = generate(&f.data, Units::Imperial).unwrap();
-        let r = describe(&f.data, &out, Units::Imperial, false);
+        let r = describe(&f.data, &out, Units::Imperial);
         let air = get(&r, "Air cut").unwrap();
         assert!(air.warn && air.text.contains("Operation 1 runs"));
         assert!(get(&r, "Cutting").unwrap().text.contains(" in of cutting"));
@@ -628,7 +610,7 @@ mod tests {
         f.data.ops[0].p.air = true;
         f.data.ops[0].p.depth = 12.0;
         let out = generate(&f.data, Units::Metric).unwrap();
-        let text = get(&describe(&f.data, &out, Units::Metric, false), "Air cut")
+        let text = get(&describe(&f.data, &out, Units::Metric), "Air cut")
             .unwrap()
             .text
             .clone();

@@ -184,6 +184,20 @@ impl DependencyIndex {
         w.size || w.shapes || w.groups || w.operations
     }
 
+    /// Whether a set reads the thickness of the sheet it lies on.
+    pub fn reads_thickness(&self) -> bool {
+        self.watched.thickness
+    }
+
+    /// The automatic sets that read the thickness of the sheet they lie on, with the shapes they made.
+    pub(crate) fn on_sheets(&self) -> impl Iterator<Item = (InstanceKey, &[ObjectId])> {
+        (self.sets.iter())
+            .filter(|(_, _, mode, i)| {
+                *mode == Mode::Automatic && i.dependencies.contains(&Dependency::StockThickness)
+            })
+            .map(|(key, _, _, i)| (*key, &i.members[..]))
+    }
+
     /// The set `key` as the index found it.
     pub fn instance(&self, key: &InstanceKey) -> Option<&Instance> {
         self.position(key).map(|n| &self.sets[n].3)

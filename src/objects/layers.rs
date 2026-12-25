@@ -85,14 +85,19 @@ pub fn shapes_in(d: &ProjectData, ids: &[ObjectId]) -> Vec<ObjectId> {
     loose.chain(inside).map(|l| l.id).collect()
 }
 
-/// Why an operation of `kind` cannot be added for everything on layer `layer`.
-pub fn layer_operation_why(d: &ProjectData, layer: LayerId, kind: OpKind) -> crate::why::Reason {
+/// Everything on layer `layer`, in placed groups too.
+fn on_layer(d: &ProjectData, layer: LayerId) -> Selection {
     let used = crate::nesting::used(d);
     let inside = d.parts.iter().filter(|p| used.contains(&p.id));
-    let all = (d.loops.iter().chain(inside.flat_map(|p| &p.loops)))
+    (d.loops.iter().chain(inside.flat_map(|p| &p.loops)))
         .filter(|l| d.layer_of(l) == layer)
         .map(|l| l.id)
-        .collect::<Selection>();
+        .collect()
+}
+
+/// Why an operation of `kind` cannot be added for everything on layer `layer`.
+pub fn layer_operation_why(d: &ProjectData, layer: LayerId, kind: OpKind) -> crate::why::Reason {
+    let all = on_layer(d, layer);
     if all.is_empty() {
         return Some(n_("There is nothing on this layer"));
     }
@@ -105,7 +110,7 @@ pub fn add_layer_operation(d: &mut ProjectData, layer: LayerId, kind: OpKind) ->
         return false;
     }
     let id = d.new_operation_id();
-    let mut p = crate::shapes::new_op_params(d, kind);
+    let mut p = crate::shapes::new_op_params(d, &on_layer(d, layer), kind);
     crate::flute::unflipped(&mut p);
     p.layers = vec![layer];
     // tabs placed by hand on what the last operation cuts are none for this one: it starts with even ones

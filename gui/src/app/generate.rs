@@ -69,6 +69,12 @@ impl App {
             .stale_ops(&self.doc, self.canvas.part_edit.as_deref())
     }
 
+    /// [`Self::stale_ops`] for each sheet.
+    pub fn stale(&mut self) -> Option<patiocnc_core::stale::Stale> {
+        let part = self.canvas.part_edit.as_deref();
+        self.tp.stale(&self.doc, part).cloned()
+    }
+
     /// Starts working out the toolpath on a worker thread, so the window keeps answering while a big job is generated.
     /// If an older job is still running, sets its cancellation flag and starts the newer request at once.
     pub fn start_generation(&mut self) {
@@ -97,15 +103,14 @@ impl App {
         let worker_cancel = cancel.clone();
         self.tp.jobs.gen_job = Some(crate::jobs::Job::spawn(&self.ctx, "toolpath", move || {
             let t = std::time::Instant::now();
-            let r =
-                patiocnc_core::pieces::generate_parts_cached(&data, units, &cache, &worker_cancel);
+            let r = patiocnc_core::sheets::generate_cached(&data, units, &cache, &worker_cancel);
             (r, t.elapsed().as_secs_f64() * 1000.0)
         }));
         self.tp.jobs.gen_cancel = Some(cancel);
         self.tp.jobs.gen_started = Some(std::time::Instant::now());
     }
 
-    /// Whether the "What this will do" lines (`tp.state.summary`) are those of `out`, the program of output version and piece `key`. If
+    /// Whether the "What this will do" lines (`tp.state.summary`) are those of `out`, the program of output version and part `key`. If
     /// not, they are read from it on a worker thread (it reads every line: seconds for a big program, which froze the window) and this
     /// says false until they are in.
     pub fn summary_for(&mut self, key: (u64, usize), out: &std::sync::Arc<Output>) -> bool {
@@ -129,16 +134,15 @@ impl App {
         } else {
             Units::Metric
         };
-        let data = self
-            .tp
-            .state
-            .out_from
-            .clone()
+        // of one sheet the project itself, of several what is cut from this one
+        let st = &self.tp.state;
+        let whole = (st.out_from.clone()).filter(|d| !patiocnc_core::sheets::several(d));
+        let data = whole
+            .or_else(|| Some(std::sync::Arc::clone(&st.part(key.1)?.data)))
             .unwrap_or_else(|| std::sync::Arc::new(self.doc.data().clone()));
         let out = std::sync::Arc::clone(out);
-        let piece = key.1 > 0;
         let job = crate::jobs::Job::spawn(&self.ctx, "summary", move || {
-            patiocnc_core::summary::describe(&data, &out, units, piece)
+            patiocnc_core::summary::describe(&data, &out, units)
         });
         self.tp.jobs.summary_job = Some((key, job));
         false
@@ -243,7 +247,7 @@ impl App {
         let data = std::sync::Arc::new(self.whole_job().into_owned());
         self.tp.state.gen_from = Some(std::sync::Arc::clone(&data));
         let t = std::time::Instant::now();
-        let r = patiocnc_core::pieces::generate_parts_cached(
+        let r = patiocnc_core::sheets::generate_cached(
             &data,
             units,
             &self.tp.state.gen_cache,
@@ -285,14 +289,15 @@ impl App {
 
     pub(crate) fn apply_generated(
         &mut self,
-        r: Result<Vec<patiocnc_core::pieces::PartOutput>, String>,
+        r: Result<Vec<patiocnc_core::sheets::SheetOutput>, String>,
         ms: f64,
     ) {
         self.tp.state.out_ver += 1;
         // the program this one replaces is freed beside the window: a big one is millions of lines, and freeing them took a frame
         let old = (
             self.tp.state.output.take(),
-            std::mem::take(&mut self.tp.state.pieces),
+            std::mem::take(&mut self.tp.state.others),
+            self.tp.state.first.take(),
             self.tp.state.out_from.take(),
         );
         if old.0.is_some() {
@@ -318,16 +323,15 @@ impl App {
                         self.command(r);
                     }
                 }
-                let mut parts = parts.into_iter();
-                self.tp.state.output = parts.next().map(|p| std::sync::Arc::new(p.out));
-                self.tp.state.pieces = parts
-                    .filter_map(|p| {
-                        p.piece.map(|job| PiecePart {
-                            job,
-                            output: std::sync::Arc::new(p.out),
-                        })
-                    })
-                    .collect();
+                let mut parts = parts.into_iter().map(|p| SheetPart {
+                    index: p.index,
+                    data: p.data,
+                    output: std::sync::Arc::new(p.out),
+                });
+                self.tp.state.first = parts.next();
+                self.tp.state.others = parts.collect();
+                let first = self.tp.state.first.as_ref();
+                self.tp.state.output = first.map(|p| std::sync::Arc::clone(&p.output));
                 self.tp.state.gen_error = None;
             }
             Err(e) => {
@@ -351,43 +355,31 @@ impl App {
         if self.tp.state.gen_pending {
             return;
         }
-        if let Some(o) = self.tp.state.output.as_ref().map(std::sync::Arc::clone) {
-            let (data, ver) = (
-                patiocnc_core::pieces::split(&self.whole_job()).0,
-                self.tp.state.out_ver,
-            );
-            // each plug piece is checked on its own, in its own coordinates
-            let pieces: Vec<(
-                patiocnc_core::model::ProjectData,
-                std::sync::Arc<patiocnc_core::toolpath::Output>,
-            )> = self
-                .tp
-                .state
-                .pieces
-                .iter()
-                .map(|p| (p.job.data.clone(), std::sync::Arc::clone(&p.output)))
-                .collect();
+        if self.tp.state.output.is_some() {
+            let ver = self.tp.state.out_ver;
+            // each sheet is checked on its own, in its own coordinates
+            let st = &self.tp.state;
+            let parts: Vec<SheetPart> = st.first.iter().chain(&st.others).cloned().collect();
+            let whole = st.out_from.clone();
             let debug_checks = self.scenes.debug_checks;
             self.tp.jobs.checks_job =
                 Some(crate::jobs::Job::spawn(&self.ctx, "checks", move || {
-                    let mut all: Vec<(usize, patiocnc_core::checks::Finding)> =
-                        patiocnc_core::checks::run(&data, &o)
-                            .into_iter()
-                            .map(|f| (0, f))
-                            .collect();
-                    if debug_checks {
-                        eprintln!(
-                            "checks: {} findings, tool0 flute {:?}",
-                            all.len(),
-                            data.tools.first().map(|t| (t.flute, t.shank))
-                        );
-                    }
-                    for (i, (d, out)) in pieces.iter().enumerate() {
-                        all.extend(
-                            patiocnc_core::checks::run(d, out)
-                                .into_iter()
-                                .map(|f| (i + 1, f)),
-                        );
+                    let mut all: Vec<(usize, patiocnc_core::checks::Finding)> = vec![];
+                    for (i, p) in parts.iter().enumerate() {
+                        let found = match &whole {
+                            Some(d) => {
+                                patiocnc_core::checks::run_sheet(d, p.index, &p.data, &p.output)
+                            }
+                            None => patiocnc_core::checks::run(&p.data, &p.output),
+                        };
+                        if debug_checks {
+                            eprintln!(
+                                "checks: {} findings, tool0 flute {:?}",
+                                found.len(),
+                                p.data.tools.first().map(|t| (t.flute, t.shank))
+                            );
+                        }
+                        all.extend(found.into_iter().map(|f| (i, f)));
                     }
                     (ver, all)
                 }));
@@ -403,8 +395,18 @@ impl App {
             crate::jobs::Poll::Ready((v, f)) => {
                 if v == self.tp.state.out_ver {
                     self.tp.state.clamp_hits = patiocnc_core::checks::clamp_hits(&f);
-                    let checked = self.tp.state.out_from.as_ref();
-                    self.tp.state.clamps_checked = checked.map_or(0, |d| d.clamps.len());
+                    let st = &self.tp.state;
+                    let checked = st.out_from.as_ref();
+                    // the drawing shows the clamps every sheet shares: a hit on a sheet with clamps of its own marks none of them
+                    let elsewhere = f.iter().any(|(part, f)| {
+                        let of = st.part(*part).and_then(|p| p.index.checked_sub(1));
+                        let sheet = of.and_then(|k| checked?.sheets.get(k));
+                        f.kind.about_clamps() && sheet.is_some_and(|s| s.clamps.is_some())
+                    });
+                    self.tp.state.clamps_checked = match checked {
+                        Some(d) if !elsewhere => d.clamps.len(),
+                        _ => 0,
+                    };
                     self.tp.state.checks.set(f);
                     self.tp.state.checks_ver = v;
                     self.tp.add_setting_warnings();

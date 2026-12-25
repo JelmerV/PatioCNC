@@ -3,7 +3,6 @@
 //! `overlays::OVERLAYS` painted between them at fixed places, one `overlays::Layer` at a time.
 
 use patiocnc_core::ids::ObjectId;
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::app::{App, CanvasState, Document, Drag, Mode};
@@ -23,7 +22,7 @@ pub(crate) struct RenderPrep {
     /// The live array copies and the shapes of placed Parts, when there are any.
     pub placed: Option<Arc<patiocnc_core::expand::DisplayExpanded>>,
     pub part_ghosts: Option<Arc<Vec<patiocnc_core::model::LoopData>>>,
-    pub stale_ops: Option<BTreeSet<usize>>,
+    pub stale: Option<patiocnc_core::stale::Stale>,
     pub drawing_findings: Option<Arc<Vec<patiocnc_core::checks::Finding>>>,
     /// The loose ends, when their overlay is shown.
     pub loose_ends: Option<Arc<Vec<crate::app::doc_memos::Mark>>>,
@@ -200,39 +199,26 @@ pub(super) fn paint(
             }
         }
     }
-    // separate pieces of stock (inlay plugs), beside the main one
-    for (k, o) in d.ops.iter().enumerate() {
-        let Some(pc) =
-            o.p.piece
-                .as_ref()
-                .filter(|_| o.p.kind == patiocnc_core::opkind::OpKind::Plug)
-                .map(|p| p.effective(&d.stock))
-        else {
-            continue;
-        };
-        let pm = th.material(&pc.mat);
-        let r = Rect::from_two_pos(to_s([pc.x, pc.y]), to_s([pc.x + pc.w, pc.y + pc.h]));
-        painter.rect_filled(r, 0.0, pm.fill);
+    // the other sheets, beside the first
+    for (k, sheet) in patiocnc_core::sheets::all(d).iter().enumerate().skip(1) {
+        let (m, [x0, y0, x1, y1]) = (th.material(&sheet.stock.mat), sheet.rect());
+        let r = Rect::from_two_pos(to_s([x0, y0]), to_s([x1, y1]));
+        painter.rect_filled(r, 0.0, m.fill);
         painter.rect_stroke(
             r,
             0.0,
-            Stroke::new(1.5_f32, pm.stroke),
+            Stroke::new(1.5_f32, m.stroke),
             egui::StrokeKind::Middle,
         );
+        let size =
+            [sheet.stock.w, sheet.stock.h, sheet.stock.t].map(|v| crate::widgets::fmt_len(ui, v));
         painter.text(
             r.left_top() + egui::vec2(0.0, -3.0),
             egui::Align2::LEFT_BOTTOM,
             format!(
-                "Plug piece, operation {}: {} × {} × {}{}",
-                k + 1,
-                crate::widgets::fmt_len(ui, pc.w),
-                crate::widgets::fmt_len(ui, pc.h),
-                crate::widgets::fmt_len(ui, pc.t),
-                if pc.same {
-                    ", takes the place of the main stock"
-                } else {
-                    ""
-                }
+                "{}: {}",
+                patiocnc_core::sheets::label(d, k),
+                size.join(" × ")
             ),
             egui::TextStyle::Small.resolve(ui.style()),
             th.shape_idle(),

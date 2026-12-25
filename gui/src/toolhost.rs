@@ -234,9 +234,14 @@ impl App {
             .filter(|_| self.edited_curve().is_none())
     }
 
-    /// What tool `d` reads: the document, and the picked points when it works on them.
+    /// The active sheet, by id: the first when the one that was active is gone.
+    pub fn active_sheet(&self) -> ObjectId {
+        patiocnc_core::sheets::or_first(self.doc.data(), self.canvas.sheet).id
+    }
+
+    /// What tool `d` reads: the document, the active sheet, and the picked points when it works on them.
     pub fn tool_ctx(&self, d: &ToolDescriptor) -> ToolContext<'_> {
-        let ctx = ToolContext::of(&self.doc);
+        let ctx = ToolContext::of(&self.doc).with_sheet(self.active_sheet());
         match self.tool_points(d) {
             Some(shape) => ctx.with_points(Some(Points {
                 shape,

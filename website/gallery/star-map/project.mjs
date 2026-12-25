@@ -15,7 +15,7 @@ const PIN_DEPTH = 8, MOON_DEPTH = 3, PLUG_STOCK = 6;
 
 export function project(b) {
   const o = b.options, small = o.pinDia > 3 || !o.pinDia ? TOOLS.pin8 : TOOLS.pin3;
-  const ops = [], loops = [], groups = [];
+  const ops = [], loops = [], groups = [], sheets = [];
   const op = (name, type, depth, tool, extra = {}) => {
     ops.push({ id: ops.length + 1, name, p: { type, dir: 'climb', depth: Math.round(depth * 1000) / 1000, ramp: true, tool: tool.id, tabs: false, tabN: 4, tabW: 5, tabH: 2, ...extra } });
     return ops.length;
@@ -38,8 +38,9 @@ export function project(b) {
     const cut = { tool2: small.id };
     const pocket = op('Moon inlay pocket', 'inlay', MOON_DEPTH, TOOLS.vbit, { ...cut, pause: 'Glue in the moon and sand it flush, or export one file per operation' });
     const plug = op('Moon plug (light wood)', 'plug', MOON_DEPTH, TOOLS.vbit, {
-      ...cut, fit: 0.3, piece: { x: b.stock + 10, y: 0, w: side, h: side, t: PLUG_STOCK, mat: 'wood', zr: 'll', zm: 'h', zh: 0 },
+      ...cut, fit: 0.3,
     });
+    sheets.push({ x: b.stock + 10, y: 0, stock: { w: side, h: side, t: PLUG_STOCK, mat: 'wood', zr: 'll', zm: 'h', zh: 0, name: 'Moon' } });
     add(pocket, 4, true, b.moon.shape);
     add(plug, 4, true, b.moon.shape.map(([x, y]) => [at[0] - (x - mid[0]), at[1] + y - mid[1]]));
   }
@@ -81,20 +82,25 @@ export function project(b) {
   const out = op('Cut out the board', 'outside', o.thickness, TOOLS.flat, { tabs: true, tabH: 3, tabW: 8 });
   round(out, 0, b.centre, b.centre, b.size / 2);
 
+  // sheets have their ids in the row of the shapes'
+  let sid = loops.length;
+  sheets.forEach(s => { s.id = ++sid; });
+  if (sheets.length) ops.find(x => x.p.type === 'plug').p.sheet = sheets[0].id;
+
   // no machine: PatioCNC then uses the one the person has set up, and refuses a board beyond its travel
   const used = new Set(ops.flatMap(x => [x.p.tool, x.p.tool2]));
   return {
-    app: 'patio-cnc', v: 5, name: `Star map ${o.place} ${o.date}`.replace(/\s+/g, ' '),
+    app: 'patio-cnc', v: 6, name: `Star map ${o.place} ${o.date}`.replace(/\s+/g, ' '),
     data: {
       stock: { w: b.stock, h: b.stock, t: o.thickness, mat: 'darkwood', zr: 'll', zm: 'h', zh: 0 },
       job: { safe: 5 },
-      ops, tools: Object.values(TOOLS).filter(t => used.has(t.id)), loops, groups, gcode: '', notes: notes(b, ops),
-      act: ops[0].id, oid: ops.length, sid: loops.length, layers: LAYERS.map((name, i) => ({ id: i + 1, name })),
+      ops, tools: Object.values(TOOLS).filter(t => used.has(t.id)), loops, groups, gcode: '', notes: notes(b, ops, sheets),
+      act: ops[0].id, oid: ops.length, sid, ...(sheets.length ? { sheets } : {}), layers: LAYERS.map((name, i) => ({ id: i + 1, name })),
     },
   };
 }
 
-function notes(b, ops) {
+function notes(b, ops, sheets) {
   const o = b.options, inlay = b.moon?.inlay;
   return [
     'STAR MAP',
@@ -103,7 +109,7 @@ function notes(b, ops) {
     '',
     'What you need',
     `- A dark board of ${b.stock} x ${b.stock} x ${o.thickness} mm; the finished board is ${b.size} mm across.`,
-    ...(inlay ? [`- A piece of light wood ${ops[1].p.piece.w} x ${ops[1].p.piece.h} x ${PLUG_STOCK} mm for the Moon.`] : []),
+    ...(inlay ? [`- A piece of light wood ${sheets[0].stock.w} x ${sheets[0].stock.h} x ${PLUG_STOCK} mm for the Moon.`] : []),
     ...(o.pinDia ? [`- ${b.pins.length} pins of ${o.pinDia === 3 ? '3 mm' : '1/8 inch (3.175 mm)'} brass rod, ${PIN_DEPTH + 1} mm long.`] : []),
     `- ${b.planets.length ? `Planets have a ring around them: ${b.planets.map(p => p.name).join(', ')}.` : 'None of the four bright planets is on the board.'}`,
     '',

@@ -38,7 +38,7 @@ mod toolpath;
 pub(crate) enum Layer {
     /// Under the stock: the grid and the machine's work area.
     Table,
-    /// On the stock and its pieces, under the relief, the work zero and the shapes: clamps.
+    /// On the sheets, under the relief, the work zero and the shapes: clamps.
     Stock,
     /// Over the shapes, under array copies, tool previews and the selection: what the lists point at, operation badges.
     Shapes,
@@ -242,7 +242,7 @@ pub(crate) const FLUTE: Overlay = Overlay {
     paint: flute::paint,
 };
 
-/// The toolpath, the rapid moves when they are on, and the toolpaths of separate pieces.
+/// The toolpath, the rapid moves when they are on, of every sheet.
 pub(crate) const TOOLPATH: Overlay = Overlay {
     id: "toolpath",
     layer: Layer::Marks,

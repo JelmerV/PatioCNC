@@ -83,9 +83,9 @@ fn an_operation_that_cuts_a_model_is_not_reported_empty() {
     }
 }
 
-/// A plug on a separate piece is drawn beside the stock on purpose; it is held to its own piece.
+/// A plug on another sheet is held to that sheet.
 #[test]
-fn a_plug_on_its_own_piece_is_held_to_that_piece() {
+fn a_plug_on_another_sheet_is_held_to_that_sheet() {
     let mut d = crate::shapes::blank_project().data;
     d.loops.push(crate::shapes::new_rect(
         [30.0, 40.0],
@@ -97,18 +97,25 @@ fn a_plug_on_its_own_piece_is_held_to_that_piece() {
     let sel = [d.loops[0].id].into_iter().collect();
     crate::shapes::add_operation(&mut d, &sel, OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-    let piece = crate::pieces::default_piece(&d.stock);
-    crate::shapes::put_plug_on_piece(&mut d, pocket, plug, Some(piece));
+    let board = crate::sheets::plug_stock(&d.stock);
+    crate::shapes::put_plug_on_sheet(&mut d, pocket, plug, &crate::sheets::PlugPlace::New(board))
+        .unwrap();
     let k = d.loops.iter().position(|l| l.uses_operation(plug)).unwrap();
     assert!(d.loops[k].pts[0] as f64 > d.stock.w * S, "beside the stock");
     assert_eq!(kinds(&d), []);
 
-    // off its piece, it is reported; so is a shape there that is not the plug
+    // over the edge of the sheet it is reported; another shape on the sheet is cut from it, so it is not
     let mut off = d.clone();
+    crate::shapes::translate(&mut off.loops[k], 0.0, -45.0);
+    assert_eq!(kinds(&off), [Kind::OutsideStock]);
+    // beside the sheets it is no longer cut, and that is what is said; without an operation it only waits there
     crate::shapes::translate(&mut off.loops[k], 0.0, -200.0);
-    assert_eq!(shapes_outside_stock(&off), [k]);
+    assert_eq!(kinds(&off), [Kind::BesideSheets]);
+    assert!(drawing(&off)[0].msg.contains("not cut"));
+    off.loops[k].set_operation(None);
+    assert!(!kinds(&off).contains(&Kind::BesideSheets));
     d.loops[k].set_operation(Some(pocket));
-    assert_eq!(shapes_outside_stock(&d), [k]);
+    assert_eq!(shapes_outside_stock(&d), [0; 0]);
 }
 
 /// A flute and a pen follow an open line, so the drawing check does not call it skipped (it said a fluted open line was);

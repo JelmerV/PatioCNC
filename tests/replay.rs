@@ -256,7 +256,7 @@ fn the_summary_at_the_top_is_comments_only_and_changes_nothing_else() {
             "line_numbers",
             patiocnc_core::post::PropValue::Bool(numbered),
         );
-        let parts = patiocnc_core::pieces::generate_parts(&d, Units::Metric).unwrap();
+        let parts = patiocnc_core::sheets::generate(&d, Units::Metric).unwrap();
         let l = &parts[0].out.lines;
         let body = |x: &String| {
             x.split_once(' ')

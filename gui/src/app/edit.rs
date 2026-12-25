@@ -72,7 +72,15 @@ impl App {
     /// The pointer is up and no field has the keyboard: a drag or a typed value ends. Its frames become one undo step (or
     /// none, when it ended where it began) and one edit in the usage record.
     pub fn end_gesture(&mut self) {
+        let ver = self.doc.edit_ver();
         self.doc.end_continuous();
+        // what the drag moved to another sheet was made for it only now
+        if self.doc.edit_ver() != ver {
+            self.after_edit(&Changed {
+                drawing: true,
+                rest: true,
+            });
+        }
         self.record_gestures();
         crate::usage::edits_settled();
     }

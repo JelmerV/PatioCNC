@@ -9,6 +9,7 @@ use patiocnc_core::history::Scope;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::*;
 use patiocnc_core::opkind::OpKind;
+use patiocnc_core::persistence::CURRENT_VERSION;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::{load_project, project_for_save, save_project, shapes};
 

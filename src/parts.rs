@@ -467,6 +467,25 @@ pub fn repair_refs(d: &mut ProjectData, ops: &[OperationId]) {
     cleanup_orphans(d);
 }
 
+/// The groups that hold a shape for which `f` is true, themselves or in a group inside them.
+pub(crate) fn holding(d: &ProjectData, f: impl Fn(&LoopData) -> bool) -> HashSet<ObjectId> {
+    let mut out: HashSet<ObjectId> = (d.parts.iter())
+        .filter(|p| p.loops.iter().any(&f))
+        .map(|p| p.id)
+        .collect();
+    // from the inside outwards, until a round finds no more
+    let mut before = 0;
+    while !out.is_empty() && out.len() != before {
+        before = out.len();
+        let more: Vec<ObjectId> = (d.parts.iter())
+            .filter(|p| p.children.iter().any(|c| out.contains(&c.part)))
+            .map(|p| p.id)
+            .collect();
+        out.extend(more);
+    }
+    out
+}
+
 /// The inlay operations that cannot be cut because their shapes are repeated: an Inlay pocket or plug on a shape of a Part with
 /// more than one instance that is cut, or on an original of a live array with more than one cell (a shape, or an instance that places
 /// it at any depth). A plug is made for one placement
@@ -722,13 +741,17 @@ pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
 }
 
 /// Writes the edited project `sub` (from [`edit_session`] for instance `inst`) back: the Part's shapes, groups and tabs, in its own
-/// coordinates, the groups in it and their definitions, then the operations and layers (the project's own manual tabs kept). The copies of a live array made there become shapes and
-/// groups of the Part. What else the editor changed of the project is changed, but for the stock (`commands::parts::commit_session`). A Part left with no shape and no nested group goes with its instances. False when the instance is gone.
+/// coordinates, the groups in it and their definitions, then the operations and layers (the project's own manual tabs kept) and the sheets. The copies of a live array made there become shapes and
+/// groups of the Part. What else the editor changed of the project is changed. A Part left with no shape and no nested group goes with its instances. False when the instance is gone.
 pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) -> bool {
+    if instance(d, inst).is_none() {
+        return false;
+    }
+    crate::sheets::plugs::boards_from_session(d, sub);
     write_back(d, inst, sub, Tabs::Find(&Cancel::never())).is_some()
 }
 
-/// [`commit_session`]. `tabs`: those of what is outside the group.
+/// [`commit_session`] without the stock of the sheets (`sheets::plugs::boards_from_session`). `tabs`: those of what is outside the group.
 pub(crate) fn write_back(
     d: &mut ProjectData,
     inst: ObjectId,
@@ -846,6 +869,7 @@ pub(crate) fn write_back(
     d.layers = sub.layers.clone();
     d.active_layer = sub.active_layer;
     d.sid = d.sid.max(sub.sid);
+    crate::sheets::plugs::from_session(d, sub, i.part, &i);
     // found by its id: definitions before it can be gone by now
     let empty = |p: &PartDef| p.id == i.part && p.loops.is_empty() && p.children.is_empty();
     if d.parts.iter().any(empty) {
@@ -860,6 +884,7 @@ pub(crate) fn write_back(
 /// places itself is `sub`'s own shapes and groups, so it is left out.
 pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> Vec<LoopData> {
     let mut now = main.clone();
+    let _ = crate::sheets::plugs::boards_from_session(&mut now, sub);
     let _ = write_back(&mut now, inst, sub, Tabs::Leave);
     let shown = crate::expand::for_display(&now);
     // the opened instance and the groups made in the editor, which it shows itself

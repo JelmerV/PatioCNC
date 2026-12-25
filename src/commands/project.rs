@@ -104,50 +104,15 @@ pub fn add_inlay(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, Edi
     })
 }
 
-/// The stock becomes `stock` on `d`, and the generated shapes that read it follow (`crate::generators`: finger joints cut
-/// again for a new thickness; the plug pieces keep their Z zero with the main one), in the same working copy, so one undo puts the stock and the shapes back together. Returns a
-/// note when a set does not fit the new stock (it keeps its shapes). When the generators refuse the change as a whole, the
-/// stock stays as it was and the note says why: nothing changes. Only the thickness is followed: no registered generator
-/// reads the stock's size, and the stock card sets a new size directly (`panel::Intent::changes`); a generator that reads
-/// it needs both to follow it.
-pub(super) fn stock_following(
-    d: &mut crate::model::ProjectData,
-    stock: crate::model::Stock,
-) -> Option<String> {
-    use crate::generators::{follow, Dependency, Limits, Touched, REGISTRY};
-    let old = std::mem::replace(&mut d.stock, stock);
-    let mut touched = Vec::new();
-    if (d.stock.t - old.t).abs() > 1e-12 {
-        touched.push(Dependency::StockThickness);
-    }
-    let never = std::sync::atomic::AtomicBool::new(false);
-    match follow(
-        REGISTRY,
-        d,
-        &Touched::of(touched),
-        &[],
-        &never,
-        Limits::default(),
-    ) {
-        Ok(done) => {
-            crate::pieces::follow_z_zero(d, &old);
-            done.note()
-        }
-        Err(e) => {
-            d.stock = old;
-            Some(e.to_string())
-        }
-    }
-}
-
 /// The stock becomes `stock`, as one step or (`continuous`) a frame of the open gesture; finger joints follow a new
-/// thickness in the same step. Returns a note when the fingers do not fit it.
+/// thickness in the same step, and other sheets make room for a larger one. Returns a note when the fingers do not fit it, or why
+/// the stock stays as it is.
 pub fn set_stock(
     doc: &mut Document,
     stock: crate::model::Stock,
     continuous: bool,
 ) -> Result<Outcome<Option<String>>, EditError> {
-    let f = |d: &mut crate::model::ProjectData| stock_following(d, stock);
+    let f = |d: &mut crate::model::ProjectData| crate::sheets::set_first_stock(d, stock);
     if continuous {
         super::run_continuous(doc, None, f)
     } else {
@@ -164,15 +129,20 @@ pub fn link_preset(
     super::edit_operation(doc, None, id, false, |o| o.p.preset = Some(name.clone()))
 }
 
-/// Puts the plug of inlay `pocket`/`plug` on piece `pc` (`shapes::put_plug_on_piece`).
-pub fn put_plug_on_piece(
+/// Puts the plug of inlay `pocket`/`plug` beside its pocket or on a sheet (`shapes::put_plug_on_sheet`).
+pub fn put_plug_on_sheet(
     doc: &mut Document,
     pocket: OperationId,
     plug: OperationId,
-    pc: Option<crate::model::PlugPiece>,
+    place: &crate::sheets::PlugPlace,
 ) -> Result<Outcome<()>, EditError> {
-    run(doc, None, |d| {
-        crate::shapes::put_plug_on_piece(d, pocket, plug, pc);
+    let o = run(doc, None, |d| {
+        crate::shapes::put_plug_on_sheet(d, pocket, plug, place)
+    })?;
+    Ok(Outcome {
+        value: o.value.map_err(EditError::Sheets)?,
+        changed: o.changed,
+        revision: o.revision,
     })
 }
 

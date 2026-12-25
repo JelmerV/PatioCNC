@@ -13,11 +13,11 @@ use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{LayerId, ObjectId, OperationId};
 use patiocnc_core::model::*;
 use patiocnc_core::opkind::OpKind;
-use patiocnc_core::pieces::generate_parts;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes::linked::{self, check_cutting, Feature};
 use patiocnc_core::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
 use patiocnc_core::shapes::{self, LinkedOffset, OffsetSide};
+use patiocnc_core::sheets::{self, PlugPlace};
 use patiocnc_core::{load_project_with_report, parts, save_project, why};
 
 fn id(n: u64) -> ObjectId {
@@ -40,7 +40,7 @@ fn doc(d: &ProjectData) -> Document {
 fn programs(d: &ProjectData) -> Vec<Result<Vec<String>, String>> {
     ([Units::Metric, Units::Imperial].into_iter())
         .map(|u| {
-            let parts = generate_parts(d, u)?;
+            let parts = sheets::generate(d, u)?;
             Ok(parts.iter().map(|p| p.out.lines.join("\n")).collect())
         })
         .collect()
@@ -162,7 +162,13 @@ fn inlay(blank: bool, by_layer: bool) -> ProjectData {
         assert!(d.loops.iter().any(|l| plug.contains(&l.id) && l.lay == lay));
     }
     if !blank {
-        shapes::put_plug_on_piece(&mut d, pocket, op, None);
+        shapes::put_plug_on_sheet(
+            &mut d,
+            pocket,
+            op,
+            &patiocnc_core::sheets::PlugPlace::BesidePocket,
+        )
+        .unwrap();
         // out of the way of the grid
         for g in &mut d.groups {
             if let Some(Feature::InlayPlug { center_mm, .. }) = &mut g.linked {
@@ -391,7 +397,7 @@ fn features_follow_in_nested_and_turned_groups() {
 }
 
 #[test]
-fn a_plug_stays_on_its_blank_wherever_its_group_goes() {
+fn a_plug_stays_on_its_sheet_wherever_its_group_goes() {
     let d = inlay(true, false);
     let mut held = doc(&d);
     let top = group(&mut held, &whole(&d));
@@ -421,10 +427,10 @@ fn a_plug_stays_on_its_blank_wherever_its_group_goes() {
         parts::mirror_instances(d, &sel, true);
     });
     assert_eq!(check_cutting(held.data()), Ok(()));
-    let blank = patiocnc_core::pieces::split(held.data()).1.remove(0).data;
-    let b = shapes::bbox_many(&blank.loops).unwrap();
+    let jobs = sheets::jobs(held.data());
+    let b = shapes::bbox_many(&jobs[1].data.loops).unwrap();
     let centre = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-    let p = d.ops[2].p.piece.as_ref().unwrap().effective(&d.stock);
+    let p = &d.sheets[0].stock;
     assert!((centre[0] - p.w / 2.0).abs() < 0.002, "{centre:?}");
     assert!((centre[1] - p.h / 2.0).abs() < 0.002, "{centre:?}");
 }

@@ -84,6 +84,15 @@ const COMMANDS: &[(&str, Does)] = &[
     ("groups::copies::duplicate_independent", All(|d, s| { let _ = groups::duplicate_independent(d, s, [90.0, 0.0]); })),
     ("groups::copies::duplicate_linked", Other("one placed group, refused with anything beside it: run below")),
     ("groups::copies::unlink", Other("the same")),
+    (
+        "sheets::move_to_sheet",
+        All(|d, s| {
+            let to = commands::sheets::add(d, ObjectId::NONE).unwrap().value.id;
+            if !commands::sheets::move_to_sheet(d, s, to).unwrap().changed.any() {
+                d.undo(patiocnc_core::history::Scope::All);
+            }
+        }),
+    ),
     ("groups::resize::fit_to_stock", All(|d, s| { let _ = groups::fit_to_stock(d, s); })),
     ("groups::resize::resize_drag", All(|d, s| {
         let start = d.data().clone();
@@ -358,7 +367,14 @@ fn a_command_changes_all_of_the_selection_or_none_of_it() {
             // a shape of the group: nothing
             let mut doc = document(&d);
             run(&mut doc, &with(&[inner]));
-            if doc.data() != &d || doc.history().undo_len() != 0 {
+            let now = doc.data();
+            // an id that was handed out is not given again, also after an undo
+            let same = now.sid >= d.sid && {
+                let mut now = now.clone();
+                now.sid = d.sid;
+                now == d
+            };
+            if !same || doc.history().undo_len() != 0 {
                 wrong.push(format!(
                     "{name}, deep {deep}: leaves a shape of a group behind"
                 ));
@@ -422,6 +438,7 @@ fn no_shape_tool_leaves_part_of_a_mixed_selection_behind() {
             selection: &sel,
             revision: 0,
             points: None,
+            sheet: ObjectId::NONE,
             lifts: None,
         };
         for t in REGISTRY {

@@ -5,6 +5,9 @@ use crate::{clip, nest, shapes};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Whole micrometres: a hair of rounding does not make a shape stick out.
+const HAIR: i64 = 10;
+
 /// The operations that cut something, by their place in the operation list: they run in that order.
 type Ops = BTreeSet<usize>;
 
@@ -55,12 +58,12 @@ fn by_area(o: &Operation) -> bool {
 }
 
 /// Whether it takes away (or draws over) all of that area, and not only its edge.
-fn clears(o: &Operation) -> bool {
+pub(super) fn clears(o: &Operation) -> bool {
     by_area(o) && !matches!(o.p.kind, OpKind::Outside | OpKind::Inside | OpKind::Chamfer)
 }
 
 /// A closed shape of a unit.
-struct Shape {
+pub(super) struct Shape {
     /// Its points, mm.
     poly: nest::Poly,
     /// The area it encloses, and the box around that, in the drawing's units. Empty for a line there and back.
@@ -70,12 +73,27 @@ struct Shape {
     simple: bool,
     /// `region` a hair wider.
     wider: OnceCell<Vec<clip::Path>>,
+    /// That in mm.
+    wider_mm: OnceCell<Vec<nest::Poly>>,
+    /// `region` a hair narrower, and that in mm.
+    narrower: OnceCell<(Vec<clip::Path>, Vec<nest::Poly>)>,
     /// The points of each time it was drawn, with the operations that cut it. An operation cuts equal points once; a copy that begins
     /// elsewhere, or lies a hair off, cancels the first one out.
     copies: Vec<(Vec<i64>, Ops)>,
 }
 
 impl Shape {
+    /// Shape `l`; `None` for an open one, or one that encloses nothing.
+    pub(super) fn closed(d: &ProjectData, l: &LoopData) -> Option<Shape> {
+        let s = (l.closed() && l.pts.len() >= 6).then(|| Shape::new(d, l));
+        s.filter(|s| !s.region.is_empty())
+    }
+
+    /// The area it encloses, square units of the drawing.
+    pub(super) fn area(&self) -> f64 {
+        self.region.iter().map(|p| clip::area(p)).sum::<f64>().abs()
+    }
+
     fn new(d: &ProjectData, l: &LoopData) -> Shape {
         let path = l.path();
         let region = clip::simplify_even_odd(std::slice::from_ref(&path));
@@ -94,6 +112,8 @@ impl Shape {
             simple: matches!(&region[..], [r] if (clip::area(r) - whole).abs() <= 1e-3 * whole),
             region,
             wider: OnceCell::new(),
+            wider_mm: OnceCell::new(),
+            narrower: OnceCell::new(),
             copies: vec![(l.pts.clone(), cut_by(d, l).collect())],
         }
     }
@@ -108,7 +128,7 @@ impl Shape {
         outer.map(mm).collect()
     }
 
-    fn draw_again(&mut self, other: Shape) {
+    pub(super) fn draw_again(&mut self, other: Shape) {
         for (points, ops) in other.copies {
             match self.copies.iter_mut().find(|(q, _)| *q == points) {
                 Some((_, all)) => all.extend(ops),
@@ -125,21 +145,55 @@ impl Shape {
             .count()
     }
 
+    /// The shape a hair wider, so that what lies on its edge is in it.
+    fn wider(&self) -> &[clip::Path] {
+        self.wider
+            .get_or_init(|| clip::offset(&self.region, HAIR as f64, 1.0))
+    }
+
     /// Whether all of `o` lies in (or on) this shape.
-    fn encloses(&self, o: &Shape) -> bool {
-        // whole micrometres: a hair of rounding does not make a shape stick out
-        const HAIR: i64 = 10;
+    pub(super) fn encloses(&self, o: &Shape) -> bool {
         let (a, b) = (self.bbox, o.bbox);
         b[0] >= a[0] - HAIR
             && b[1] >= a[1] - HAIR
             && b[2] <= a[2] + HAIR
             && b[3] <= a[3] + HAIR
-            && {
-                let wider = self
-                    .wider
-                    .get_or_init(|| clip::offset(&self.region, HAIR as f64, 1.0));
-                clip::boolean(clip::BoolKind::Difference, &o.region, wider).is_empty()
-            }
+            && clip::boolean(clip::BoolKind::Difference, &o.region, self.wider()).is_empty()
+    }
+
+    /// Whether all of an open line lies in (or on) this shape.
+    pub(super) fn holds(&self, line: &[[f64; 2]]) -> bool {
+        if !self.is_near(line) {
+            return false;
+        }
+        let edge = (self.wider_mm).get_or_init(|| in_mm(self.wider()));
+        let sides = |p: [f64; 2]| edge.iter().filter(|q| encircles(q, p)).count();
+        line.first().is_some_and(|p| sides(*p) % 2 == 1) && !edge.iter().any(|q| crosses(q, line))
+    }
+
+    /// The shape a hair narrower, so that what only touches its edge is not in it.
+    fn narrower(&self) -> &(Vec<clip::Path>, Vec<nest::Poly>) {
+        self.narrower.get_or_init(|| {
+            let region = clip::offset(&self.region, -HAIR as f64, 1.0);
+            let mm = in_mm(&region);
+            (region, mm)
+        })
+    }
+
+    /// Whether some of `o` lies in it, and more than its edge.
+    pub(super) fn has_some_of(&self, o: &Shape) -> bool {
+        self.meets(o)
+            && !clip::boolean(clip::BoolKind::Intersect, &self.narrower().0, &o.region).is_empty()
+    }
+
+    /// Whether some of a line lies in it, and more than its edge.
+    pub(super) fn has_some_of_line(&self, line: &[[f64; 2]]) -> bool {
+        self.is_near(line) && {
+            let edge = &self.narrower().1;
+            let sides = |p: [f64; 2]| edge.iter().filter(|q| encircles(q, p)).count();
+            line.first().is_some_and(|p| sides(*p) % 2 == 1)
+                || edge.iter().any(|q| crosses(q, line))
+        }
     }
 
     /// Whether the two have some area in common.
@@ -151,31 +205,53 @@ impl Shape {
     }
 
     /// Whether a line comes inside it, or on its edge.
-    fn is_entered_by(&self, line: &[[f64; 2]]) -> bool {
-        let q = &self.poly;
-        let side = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
-            (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-        };
-        let edges = || (0..q.len()).map(|i| (q[i], q[(i + 1) % q.len()]));
-        let inside = |p: [f64; 2]| {
-            let over = |(a, b): &([f64; 2], [f64; 2])| {
-                (a[1] > p[1]) != (b[1] > p[1])
-                    && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
-            };
-            edges().filter(over).count() % 2 == 1
-        };
-        let apart = |a: [f64; 2], b: [f64; 2], c: [f64; 2], e: [f64; 2]| {
-            (0..2).any(|k| a[k].max(b[k]) < c[k].min(e[k]) || c[k].max(e[k]) < a[k].min(b[k]))
-        };
-        line.first().is_some_and(|p| inside(*p))
-            || line.windows(2).any(|s| {
-                edges().any(|(c, e)| {
-                    !apart(s[0], s[1], c, e)
-                        && side(s[0], s[1], c) * side(s[0], s[1], e) <= 0.0
-                        && side(c, e, s[0]) * side(c, e, s[1]) <= 0.0
-                })
-            })
+    pub(super) fn is_entered_by(&self, line: &[[f64; 2]]) -> bool {
+        self.is_near(line)
+            && (line.first().is_some_and(|p| encircles(&self.poly, *p))
+                || crosses(&self.poly, line))
     }
+
+    /// Whether the box around a line and the one around this shape meet. Most do not, and that is soon seen.
+    fn is_near(&self, line: &[[f64; 2]]) -> bool {
+        (0..2).all(|i| {
+            let (from, to) = (self.bbox[i] - HAIR, self.bbox[i + 2] + HAIR);
+            let (from, to) = (from as f64 / 1000.0, to as f64 / 1000.0);
+            line.iter().any(|p| p[i] <= to) && line.iter().any(|p| p[i] >= from)
+        })
+    }
+}
+
+fn in_mm(region: &[clip::Path]) -> Vec<nest::Poly> {
+    let mm = |p: &clip::Path| p.iter().map(|q| q.map(|v| v as f64 / 1000.0)).collect();
+    region.iter().map(mm).collect()
+}
+
+/// Whether point `p` is inside the outline `q`.
+fn encircles(q: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let over = |i: &usize| {
+        let (a, b) = (q[*i], q[(*i + 1) % q.len()]);
+        (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+    };
+    (0..q.len()).filter(over).count() % 2 == 1
+}
+
+/// Whether a line touches or crosses the outline `q`.
+fn crosses(q: &[[f64; 2]], line: &[[f64; 2]]) -> bool {
+    let side = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
+        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    };
+    let apart = |a: [f64; 2], b: [f64; 2], c: [f64; 2], e: [f64; 2]| {
+        (0..2).any(|k| a[k].max(b[k]) < c[k].min(e[k]) || c[k].max(e[k]) < a[k].min(b[k]))
+    };
+    line.windows(2).any(|s| {
+        (0..q.len()).any(|i| {
+            let (c, e) = (q[i], q[(i + 1) % q.len()]);
+            !apart(s[0], s[1], c, e)
+                && side(s[0], s[1], c) * side(s[0], s[1], e) <= 0.0
+                && side(c, e, s[0]) * side(c, e, s[1]) <= 0.0
+        })
+    })
 }
 
 /// The convex outline around points: it turns with them, where a box would not.
@@ -214,9 +290,38 @@ enum Room {
     NotForThese,
 }
 
+/// How many of the shapes `around` shape `k` of `closed`, and that one itself, operation `o` cuts.
+fn rings(closed: &[Shape], around: &[usize], k: usize, o: usize) -> usize {
+    let around = around.iter().chain([&k]);
+    around.map(|&j| closed[j].times(o)).sum()
+}
+
+/// The operations that cut shape `k` of `closed`, a hole inside the shapes `around`, right out of a sheet `t` mm thick.
+pub(super) fn cut_out_by(
+    d: &ProjectData,
+    closed: &[Shape],
+    around: &[usize],
+    k: usize,
+    t: f64,
+) -> Vec<usize> {
+    let cuts_out = |(n, o): &(usize, &Operation)| {
+        !o.p.air
+            && o.p.effective_depth(t) >= t - 1e-6
+            && closed[k].times(*n) % 2 == 1
+            && match o.p.kind {
+                OpKind::Inside => true,
+                OpKind::Outside => rings(closed, around, k, *n).is_multiple_of(2),
+                _ => false,
+            }
+    };
+    let cutting = d.ops.iter().enumerate().filter(cuts_out);
+    cutting.map(|(n, _)| n).collect()
+}
+
 /// Whether there is room in shape `k` of `closed`, a hole inside the shapes `around`.
 fn room(
     d: &ProjectData,
+    t: f64,
     closed: &[Shape],
     around: &[usize],
     k: usize,
@@ -225,30 +330,17 @@ fn room(
 ) -> Room {
     let hole = &closed[k];
     // how many of the shapes an operation cuts have the room in this hole inside them
-    let rings = |o: usize| {
-        let around = around.iter().chain([&k]);
-        around.map(|&j| closed[j].times(o)).sum::<usize>()
-    };
-    let cuts_out = |(n, o): &(usize, &Operation)| {
-        !o.p.air
-            && o.p.effective_depth(d.stock.t) >= d.stock.t - 1e-6
-            && hole.times(*n) % 2 == 1
-            && match o.p.kind {
-                OpKind::Inside => true,
-                OpKind::Outside => rings(*n) % 2 == 0,
-                _ => false,
-            }
-    };
+    let rings = |o: usize| rings(closed, around, k, o);
     let cleared = d.ops.iter().enumerate().any(|(n, o)| match o.p.kind {
         OpKind::Bore => rings(n) > 0,
         _ => clears(o) && rings(n) % 2 == 1,
     });
-    let through: Vec<(usize, &Operation)> = d.ops.iter().enumerate().filter(cuts_out).collect();
+    let through = cut_out_by(d, closed, around, k, t);
     if !hole.simple || cleared || through.is_empty() {
         return Room::No;
     }
     // without tabs what is in the hole lies loose from here on
-    let loose = through.iter().find(|(_, o)| !o.p.tabs).map(|(n, _)| *n);
+    let loose = through.iter().copied().find(|&n| !d.ops[n].p.tabs);
     let mm = hole.bbox.map(|v| v as f64 / 1000.0);
     let wrong = guests
         .that_fit(mm, unit)
@@ -267,9 +359,11 @@ fn room(
 /// Inside profile, or an Outside one that cuts the outline around the hole as well (it cuts what lies inside a shape as its hole).
 /// An operation cuts all its shapes as one drawing, so a part in a hole would be cut on the wrong side of its line when that operation
 /// also cuts an odd number of the shapes around the hole. An open shape, or one that encloses nothing, stands in as the convex outline
-/// around it. `guests`: the parts that could go into a hole (`None`: none may); `unit`: which of those this one is itself.
+/// around it. `t`: the thickness of the sheet. `guests`: the parts that could go into a hole (`None`: none may); `unit`: which of those
+/// this one is itself.
 pub(super) fn part_of_unit(
     d: &ProjectData,
+    t: f64,
     ls: &[LoopData],
     guests: Option<&Guests>,
     unit: Option<usize>,
@@ -279,8 +373,7 @@ pub(super) fn part_of_unit(
     let mut closed: Vec<Shape> = vec![];
     let mut open: Vec<nest::Poly> = vec![];
     for l in ls {
-        let s = (l.closed() && l.pts.len() >= 6).then(|| Shape::new(d, l));
-        let Some(s) = s.filter(|s| !s.region.is_empty()) else {
+        let Some(s) = Shape::closed(d, l) else {
             open.push(shapes::points(l));
             continue;
         };
@@ -299,7 +392,7 @@ pub(super) fn part_of_unit(
         let Some(guests) = guests.filter(|_| around.len() % 2 == 1) else {
             continue;
         };
-        match room(d, &closed, &around, k, guests, unit) {
+        match room(d, t, &closed, &around, k, guests, unit) {
             Room::Free => {}
             Room::No => continue,
             Room::NotForThese => {

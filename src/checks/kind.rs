@@ -30,6 +30,8 @@ pub enum Kind {
     PlugMismatch,
     // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
     OutsideStock,
+    BesideSheets,
+    OnTwoSheets,
     StockExceedsMachine,
     NoOperation,
     OpenContour,
@@ -51,6 +53,8 @@ impl Kind {
         matches!(
             self,
             Kind::OutsideStock
+                | Kind::BesideSheets
+                | Kind::OnTwoSheets
                 | Kind::StockExceedsMachine
                 | Kind::NoOperation
                 | Kind::OpenContour
@@ -82,6 +86,8 @@ impl Kind {
             Kind::PlugReach => tr("Plug too close to its pocket"),
             Kind::PlugMismatch => tr("Plug does not fit its pocket"),
             Kind::OutsideStock => tr("Shapes outside the stock"),
+            Kind::BesideSheets => tr("Shapes beside the sheets"),
+            Kind::OnTwoSheets => tr("Shapes on two sheets"),
             Kind::StockExceedsMachine => tr("Stock larger than the machine"),
             Kind::NoOperation => tr("Shapes without an operation"),
             Kind::OpenContour => tr("Open shapes in an operation"),

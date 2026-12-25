@@ -1,9 +1,9 @@
 //! Phase 4 verification tests: per-operation cache byte-equivalence, prepare/plan reuse counters,
 //! `stale_ops` agreement with `OpKey` across random edits, bounded LRU budgets, and cancellation.
 use patiocnc_core::ids::OperationId;
-use patiocnc_core::model::{LoopData, Machine, Operation, PlugPiece, ProjectData, Tool, Units};
-use patiocnc_core::pieces::{default_piece, generate_parts, generate_parts_cached};
+use patiocnc_core::model::{LoopData, Machine, Operation, ProjectData, Tool, Units};
 use patiocnc_core::sample::{fill_kind, Kind};
+use patiocnc_core::sheets;
 use patiocnc_core::toolpath::{generate_cached, op_key, Cache, Cancel, GenError};
 use patiocnc_core::{generate, load_project, machines, shapes, stale};
 use std::path::PathBuf;
@@ -155,7 +155,7 @@ fn cached_matches_uncached_across_samples_and_projects() {
         assert_outputs_identical(&format!("{name} warm"), &plain, &warm);
     }
 
-    // Separate plug piece through generate_parts_cached.
+    // A plug on a sheet of its own.
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     d.loops
@@ -164,16 +164,22 @@ fn cached_matches_uncached_across_samples_and_projects() {
     let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
     let plug_id = d.ops[1].id;
-    let piece = PlugPiece {
+    let board = patiocnc_core::model::Stock {
         t: 8.0,
         mat: "darkwood".into(),
-        ..default_piece(&d.stock)
+        ..patiocnc_core::sheets::plug_stock(&d.stock)
     };
-    shapes::put_plug_on_piece(d, d.ops[0].id, plug_id, Some(piece));
+    shapes::put_plug_on_sheet(
+        d,
+        d.ops[0].id,
+        plug_id,
+        &patiocnc_core::sheets::PlugPlace::New(board),
+    )
+    .unwrap();
 
-    let plain_parts = generate_parts(d, Units::Metric).unwrap();
-    let cold_parts = generate_parts_cached(d, Units::Metric, &cache, &never).unwrap();
-    let warm_parts = generate_parts_cached(d, Units::Metric, &cache, &never).unwrap();
+    let plain_parts = sheets::generate(d, Units::Metric).unwrap();
+    let cold_parts = sheets::generate_cached(d, Units::Metric, &cache, &never).unwrap();
+    let warm_parts = sheets::generate_cached(d, Units::Metric, &cache, &never).unwrap();
     assert_eq!(plain_parts.len(), 2);
     for i in 0..plain_parts.len() {
         assert_outputs_identical(
@@ -269,7 +275,7 @@ fn only_the_edited_operation_is_prepared_again() {
         assert_eq!(s.plan_runs, 0, "{label} non-cutting edit: 0 plans");
     }
 
-    // Plug-piece project: editing the pocket does not re-prepare the plug piece.
+    // A plug on its own sheet: editing the pocket does not prepare the plug again.
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     d.loops
@@ -278,19 +284,25 @@ fn only_the_edited_operation_is_prepared_again() {
     let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
     let plug_id = d.ops[1].id;
-    let piece = PlugPiece {
+    let board = patiocnc_core::model::Stock {
         t: 8.0,
         mat: "darkwood".into(),
-        ..default_piece(&d.stock)
+        ..patiocnc_core::sheets::plug_stock(&d.stock)
     };
-    shapes::put_plug_on_piece(d, d.ops[0].id, plug_id, Some(piece));
+    shapes::put_plug_on_sheet(
+        d,
+        d.ops[0].id,
+        plug_id,
+        &patiocnc_core::sheets::PlugPlace::New(board),
+    )
+    .unwrap();
 
     let cache = Cache::with_budget(256 * 1024 * 1024, 128 * 1024 * 1024);
-    let _ = generate_parts_cached(d, Units::Metric, &cache, &never).unwrap();
+    let _ = sheets::generate_cached(d, Units::Metric, &cache, &never).unwrap();
     cache.reset_counts();
     d.ops[0].p.depth += 0.5;
-    let cached = generate_parts_cached(d, Units::Metric, &cache, &never).unwrap();
-    let plain = generate_parts(d, Units::Metric).unwrap();
+    let cached = sheets::generate_cached(d, Units::Metric, &cache, &never).unwrap();
+    let plain = sheets::generate(d, Units::Metric).unwrap();
     for i in 0..plain.len() {
         assert_outputs_identical(
             &format!("plug edit part {i}"),

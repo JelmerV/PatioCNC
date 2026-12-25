@@ -285,22 +285,17 @@ impl App {
     fn cut_at(&self, p: [f64; 2], tol: f64) -> Option<(OperationId, f64)> {
         let tp = &self.tp.state;
         let d = self.doc.data();
-        // the operations as they were when the toolpath was made: the list may have changed since
-        let made = tp.out_from.as_ref().map_or(&d.ops, |from| &from.ops);
-        let main = tp.output.iter().filter_map(|o| {
-            let (op, dist) = patiocnc_core::selection::pick_cut(&o.moves, p, tol)?;
-            Some((made.get(op)?.id, dist))
-        });
-        // each separate piece's toolpath is drawn where the piece sits
-        let pieces = tp.pieces.iter().filter_map(|pp| {
-            let op = d.ops.get(pp.job.op_index)?;
-            let at = op.p.piece.as_ref()?;
+        // the project as it was when the toolpath was made: it may have changed since
+        let from = tp.out_from.as_deref().unwrap_or(d);
+        let sheets = patiocnc_core::sheets::all(from);
+        // each sheet's toolpath is drawn where the sheet lies
+        let near = tp.first.iter().chain(&tp.others).filter_map(|part| {
+            let at = sheets.get(part.index)?;
             let q = [p[0] - at.x, p[1] - at.y];
-            let (_, dist) = patiocnc_core::selection::pick_cut(&pp.output.moves, q, tol)?;
-            Some((op.id, dist))
+            let (op, dist) = patiocnc_core::selection::pick_cut(&part.output.moves, q, tol)?;
+            Some((from.ops.get(op)?.id, dist))
         });
-        main.chain(pieces)
-            .filter(|(id, _)| d.ops.iter().any(|o| o.id == *id))
+        near.filter(|(id, _)| d.ops.iter().any(|o| o.id == *id))
             .filter(|(id, _)| self.canvas.solo_op.is_none_or(|solo| solo == *id))
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }

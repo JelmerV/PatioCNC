@@ -10,7 +10,7 @@
 //! `search` is off by default: `COUNT=300 SEED=0 cargo test --release --test integration inlay_fit::search -- --ignored --nocapture`.
 use pairs::{Hand, Job};
 use patiocnc_core::model::Units;
-use patiocnc_core::pieces;
+use patiocnc_core::sheets;
 use seat::Fit;
 
 mod pairs;
@@ -368,9 +368,9 @@ fn an_inlay_in_a_turned_or_mirrored_group_closes() {
         (j.grouped, j.blank) = (Some((turn, mirror)), blank);
         let d = j.project();
         let mut found = patiocnc_core::checks::drawing(&d);
-        for part in pieces::generate_parts(&d, Units::Metric).unwrap() {
-            let d = part.piece.as_ref().map_or(&d, |p| &p.data);
-            found.extend(patiocnc_core::checks::run(d, &part.out));
+        for s in sheets::generate(&d, Units::Metric).unwrap() {
+            let of_sheet = patiocnc_core::checks::run_sheet(&d, s.index, &s.data, &s.out);
+            found.extend(of_sheet);
         }
         let said: Vec<_> = found.iter().map(|f| &f.msg).collect();
         assert!(said.is_empty(), "{}: {said:?}", j.name);
@@ -389,7 +389,7 @@ fn the_glue_gap_of_a_putiacnc_project_is_warned_about() {
         file.data = job.project();
         let text = patiocnc_core::save_project(&file).unwrap();
         let old = text.replacen(
-            r#""app":"patio-cnc","v":5"#,
+            r#""app":"patio-cnc","v":6"#,
             r#""app":"putia-cnc","v":2"#,
             1,
         );
@@ -423,7 +423,7 @@ fn close(jobs: Vec<Job>) {
 
 /// What the V-bit does in the job's program for the pocket: a line of `[x, y, z]` for every time it goes down and stays down.
 fn vbit_lines(job: &Job) -> Vec<Vec<[f64; 3]>> {
-    let part = &pieces::generate_parts(&job.project(), Units::Metric).expect("a program")[0];
+    let part = &sheets::generate(&job.project(), Units::Metric).expect("a program")[0];
     let mut section = part.out.lines.iter().map(String::as_str);
     section
         .find(|l| l.contains("inlay pocket, sloped walls"))

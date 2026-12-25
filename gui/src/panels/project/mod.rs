@@ -118,6 +118,10 @@ impl App {
     /// either the operation cards or those tabs without navigating away.
     pub(super) fn inspect_project(&mut self, ui: &mut Ui) -> bool {
         self.reconcile_operation_focus();
+        // an open tool comes first, in every step; which subject is under it stays as it is
+        if self.show_tool(ui) {
+            return true;
+        }
         let selected = !self.doc.selection().is_empty();
         if !selected && matches!(self.ui.inspector, Some((_, Subject::Shapes))) {
             self.ui.inspector = None;

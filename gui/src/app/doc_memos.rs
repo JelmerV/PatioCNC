@@ -93,7 +93,7 @@ impl PartialEq<(u64, &Selection, u64)> for SimplifyKey {
     }
 }
 
-/// Key for `joints_memo`: the document version, the selection, and the Fit joints window's values (their fingerprint)
+/// Key for `joints_memo`: the document version, the selection, and the Fit joints tool's values (their fingerprint)
 /// while it is open.
 #[derive(Clone, PartialEq, Eq)]
 pub struct JointsKey {
@@ -108,7 +108,7 @@ impl PartialEq<(u64, &Selection, Option<u64>)> for JointsKey {
     }
 }
 
-/// The features of the selection (`tools::fit_joints::found`), for the joints overlay and the Fit joints window.
+/// The features of the selection (`tools::fit_joints::found`), for the joints overlay and the Fit joints tool.
 pub type Joints = Arc<Option<patiocnc_core::tools::fit_joints::Found>>;
 
 /// The memos themselves.
@@ -131,7 +131,7 @@ pub struct DocMemos {
     pub loose_ends_memo: crate::memo::Memo<(u64, u64), Arc<Vec<Mark>>>,
     /// Simplify's preview: every point of the shapes it may change, and whether it stays.
     pub simplify_memo: crate::memo::Memo<SimplifyKey, Arc<Vec<Mark>>>,
-    /// The joints of the selection: found again per edit, selection or change in the Fit joints window.
+    /// The joints of the selection: found again per edit, selection or change in the Fit joints tool.
     pub joints_memo: crate::memo::Memo<JointsKey, Joints>,
     /// `toolpath::flute_lines`, keyed by `edit_ver`.
     pub flute_paths_memo: crate::memo::Memo<u64, Arc<Vec<patiocnc_core::toolpath::FluteLines>>>,
@@ -397,15 +397,15 @@ impl App {
         ))
     }
 
-    /// The joints of the selection, for the joints overlay and the Fit joints window: those of the fitted set it is, or,
-    /// while the window is open, of its shapes with the window's settings. Found again per edit, selection or setting, never
+    /// The joints of the selection, for the joints overlay and the Fit joints tool: those of the fitted set it is, or,
+    /// while the tool is open, of its shapes with the tool's settings. Found again per edit, selection or setting, never
     /// per frame; and an edit that leaves the design and the settings alone (the set moved, turned or nudged, another
     /// shape changed) only places the marks again: core keeps the last detections and fits
     /// (`generators::fit_joints::memo`), so a drag of the selected set detects and fits nothing.
     pub fn joint_marks(&mut self) -> Joints {
         use patiocnc_core::tools::fit_joints;
-        // on a selection too large to preview the window's settings are not tried out: a fitted set shows its own, and
-        // loose shapes show nothing until OK (`toolhost::plans_on_apply_only`)
+        // on a selection too large to preview the tool's settings are not tried out: a fitted set shows its own, and
+        // loose shapes show nothing until Apply (`toolhost::plans_on_apply_only`)
         let large = || crate::toolhost::plans_on_apply_only(self, &fit_joints::DESCRIPTOR);
         let values = if self.tools.host.is_open(fit_joints::ID) && !large() {
             self.tools.host.values_of(fit_joints::ID)

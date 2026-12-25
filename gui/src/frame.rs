@@ -45,6 +45,8 @@ pub struct Placement {
     operation_key: Option<egui::Key>,
     /// Temporary and specific to the current step. This never goes to preferences.
     open: Option<(Step, Side)>,
+    /// Something asked for the inspector since this was last read ([`Chrome::inspector_asked`]).
+    asked: bool,
     /// Active primary-button resize drag: which side and pointer-to-edge offset at press.
     resize_grab: Option<(Side, f32)>,
 }
@@ -57,6 +59,7 @@ impl Placement {
             operation_active: false,
             operation_key: None,
             open: None,
+            asked: false,
             resize_grab: None,
         }
     }
@@ -66,7 +69,7 @@ pub(crate) fn overlay_id() -> egui::Id {
     egui::Id::unique("panel_overlay")
 }
 
-/// A bare Tab from the canvas enters the first visible navigator control.
+/// A bare Tab from the canvas enters the open tool, the Checks list or the first visible navigator control.
 /// Leave popup, text and modal traversal to egui and the dialog trap.
 pub(crate) fn enter_navigator(ctx: &egui::Context, raw: &mut egui::RawInput) -> bool {
     let Some(index) = raw.events.iter().position(|event| {
@@ -83,6 +86,9 @@ pub(crate) fn enter_navigator(ctx: &egui::Context, raw: &mut egui::RawInput) -> 
         return false;
     }
     raw.events.remove(index);
+    if crate::toolhost::panel::take_focus(ctx) {
+        return true;
+    }
     // the open Checks list lies over the drawing: it is nearer than the navigator, which comes after it
     if crate::checkui::list::on_screen(ctx) {
         crate::checkui::list::take_focus(ctx);
@@ -136,9 +142,14 @@ impl Chrome {
     pub fn reveal_panel(&mut self, side: Side) {
         match side {
             Side::Left => self.show_left = true,
-            Side::Right => self.show_right = true,
+            Side::Right => (self.show_right, self.placement.asked) = (true, true),
         }
         self.placement.open = Some((self.step, side));
+    }
+
+    /// Whether [`Chrome::reveal_panel`] was called for the inspector since the last time this was read.
+    pub fn inspector_asked(&mut self) -> bool {
+        std::mem::take(&mut self.placement.asked)
     }
 
     pub fn toggle_panel(&mut self, side: Side) {

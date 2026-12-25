@@ -1,4 +1,4 @@
-//! The joints of the selected fitted set, or of the shapes the Fit joints window is fitting (`tools::fit_joints::found`,
+//! The joints of the selected fitted set, or of the shapes the Fit joints tool is fitting (`tools::fit_joints::found`,
 //! worked out once per document version, selection and setting before painting: `App::joint_marks`). Each feature is drawn
 //! along its segments in its kind's colour, dimmed and dashed when it is left as drawn, red with a sign when it cannot be fitted; the
 //! one under the pointer is drawn wider with what it joins, and a tooltip tells its measure, what fitting does to it and its

@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 pub(super) const GUI_TEST_ONLY: &[&str] = &[
     "app/shared_geometry_tests.rs",
     "audit.rs",
+    "audit/tasks.rs",
     "fuzz.rs",
     "lints/app.rs",
     "lints/disabled.rs",
@@ -517,7 +518,7 @@ fn mut_app_functions_allowlist() {
         ("text.rs", "begin_edit"),
         ("text.rs", "dialog"),
         ("text.rs", "place"),
-        ("toolhost.rs", "dialog"),
+        ("toolhost.rs", "follow"),
         ("toolmgr.rs", "body"),
         ("toolmgr.rs", "tool_manager"),
         ("toolmgr/form.rs", "tool_form"),

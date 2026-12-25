@@ -325,7 +325,7 @@ macro_rules! act {
 }
 
 /// The action of a registered shape tool: label, palette words, step and key come from its descriptor (`patiocnc_core::tools`),
-/// so no metadata is written twice; it opens the tool's window in the tool host.
+/// so no metadata is written twice; it opens the tool in the inspector.
 macro_rules! tool_act {
     ($id:ident, $desc:path, $group:ident) => {
         Action {

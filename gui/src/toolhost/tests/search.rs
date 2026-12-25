@@ -3,7 +3,7 @@ use super::super::search::Running;
 use super::*;
 use patiocnc_core::tools::nest;
 
-/// Six different plates in a heap on stock 200 × 120, all selected, and the Nest window open.
+/// Six different plates in a heap on stock 200 × 120, all selected, and Nest open.
 fn app() -> App {
     let mut a = App::new(None);
     a.set_up(|d| {
@@ -45,7 +45,7 @@ fn found(a: &App) -> bool {
 }
 
 #[test]
-fn the_window_shows_what_the_search_finds_and_apply_writes_that() {
+fn the_tool_shows_what_the_search_finds_and_apply_writes_that() {
     let mut a = app();
     frame(&mut a);
     assert!(a.tools.host.searching().is_some());
@@ -115,7 +115,7 @@ fn another_value_starts_again_and_the_old_result_is_never_applied_for_it() {
     assert!(!ghost.is_empty());
     gap(&mut a, 9.0);
     let ctx = egui::Context::default();
-    let _ = crate::headless::run_pass(&ctx, egui::RawInput::default(), |ctx| dialog(ctx, &mut a));
+    let _ = crate::headless::run_pass(&ctx, egui::RawInput::default(), |ctx| follow(ctx, &mut a));
     if !found(&a) {
         assert_eq!(a.canvas.ghost.loops, ghost, "no flicker while it looks");
     }

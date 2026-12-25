@@ -97,7 +97,7 @@ pub struct Scenes {
     pub test_post: bool,
     /// `PATIOCNC_IMPORT_MACHINE=path`: open the Import machine window for that `.patiomachine` file.
     pub import_machine: Option<String>,
-    /// `PATIOCNC_SHOW_NEST`: open the Nesting tool window.
+    /// `PATIOCNC_SHOW_NEST`: open the Nesting tool with all shapes selected.
     pub show_nest: bool,
     /// `PATIOCNC_SHOW_UPDATE`: open the Check for updates window.
     pub show_update: bool,
@@ -145,25 +145,25 @@ pub struct Scenes {
     pub show_array: bool,
     /// `PATIOCNC_ARRAY_PATH=i`: set Array-along-path mode using shape `i` as the path and shape 0 selected.
     pub array_path: Option<usize>,
-    /// `PATIOCNC_SHOW_CORNERS`: open the Corners tool window with all shapes selected.
+    /// `PATIOCNC_SHOW_CORNERS`: open the Corners tool with all shapes selected.
     pub show_corners: bool,
     /// `PATIOCNC_SHOW_BOX[=dogbone]`: open the Box generator window (`=dogbone` enables dogbones).
     pub show_box: Option<String>,
     /// `PATIOCNC_SHOW_FINGERS`: open the Finger joints window with all shapes selected.
     pub show_fingers: bool,
-    /// `PATIOCNC_SHOW_COMBINE`: open the Combine tool window with all shapes selected.
+    /// `PATIOCNC_SHOW_COMBINE`: open the Combine tool with all shapes selected.
     pub show_combine: bool,
-    /// `PATIOCNC_SHOW_CLEAN`: open the Clean up tool window.
+    /// `PATIOCNC_SHOW_CLEAN`: open the Clean up tool.
     pub show_clean: bool,
     /// `PATIOCNC_SHOW_ALIGN`: open the Align tool window with all shapes selected.
     pub show_align: bool,
     /// `PATIOCNC_SHOW_RELIEFGEN`: open the Relief generator window with all shapes selected.
     pub show_reliefgen: bool,
-    /// `PATIOCNC_SHOW_OFFSET`: open the Offset tool window with all shapes selected.
+    /// `PATIOCNC_SHOW_OFFSET`: open the Offset tool with all shapes selected.
     pub show_offset: bool,
-    /// `PATIOCNC_SHOW_FITJOINTS`: open the Fit joints window with all shapes selected.
+    /// `PATIOCNC_SHOW_FITJOINTS`: open the Fit joints tool with all shapes selected.
     pub show_fitjoints: bool,
-    /// `PATIOCNC_DESELECT`: clear the selection after opening any tool window above.
+    /// `PATIOCNC_DESELECT`: clear the selection after opening any tool above.
     pub deselect: bool,
     /// `PATIOCNC_APPLY_NOTHING=array|combine|corners`: open a tool on a no-op case and run Apply once.
     pub apply_nothing: Option<String>,
@@ -504,9 +504,6 @@ impl App {
         if let Some(p) = &s.import_machine {
             a.read_mach_import(std::path::PathBuf::from(p));
         }
-        if s.show_nest {
-            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::nest::ID));
-        }
         if s.show_update {
             a.ui.updater.open = true;
         }
@@ -693,6 +690,7 @@ impl App {
         for (on, id) in [
             (s.show_offset, patiocnc_core::tools::offset::ID),
             (s.show_fitjoints, patiocnc_core::tools::fit_joints::ID),
+            (s.show_nest, patiocnc_core::tools::nest::ID),
         ] {
             if on {
                 a.open_tool_window(ToolWin::Shape(id));

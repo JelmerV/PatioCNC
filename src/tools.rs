@@ -10,7 +10,7 @@
 //!
 //! [`REGISTRY`] is an explicit ordered list (no runtime discovery); [`check_registry`] rejects duplicate ids, clashing
 //! shortcuts and malformed forms. The GUI's action list reads its labels, palette words and keys from the descriptors, and one
-//! host window (`gui/src/toolhost.rs`) draws every registered tool, so a new tool adds a module here and a registry entry, not
+//! host (`gui/src/toolhost.rs`) draws every registered tool in the inspector, so a new tool adds a module here and a registry entry, not
 //! fields to `App` or branches to the frame. Tools write the typed vocabulary of [`crate::settings`]; [`TypedTool`] turns a
 //! tool with typed parameters into the object-safe contract.
 pub use improve::{Improve, PlanSearch, StopFlag};
@@ -57,11 +57,11 @@ pub struct Chord {
 #[derive(Clone, Copy, Debug)]
 pub struct ToolDescriptor {
     pub id: ToolId,
-    /// Menu and palette label (a translation key, with "…" when it opens a window).
+    /// Menu and palette label (a translation key, with "…" when it asks for values).
     pub name: &'static str,
-    /// Window title and undo step label (a translation key).
+    /// Title and undo step label (a translation key).
     pub title: &'static str,
-    /// What the window's help button says (a translation key).
+    /// What its help mark says (a translation key).
     pub help: &'static str,
     /// What the Apply button says on hover while nothing is selected (a translation key).
     pub needs: &'static str,
@@ -74,10 +74,8 @@ pub struct ToolDescriptor {
     pub shortcut: Option<Chord>,
     /// The settings form, in screen order.
     pub fields: &'static [FieldSpec],
-    /// Whether the window stays open after a change ([`Finish::Repeat`]) or closes ([`Finish::Once`]).
+    /// Whether the tool stays open after a change ([`Finish::Repeat`]) or ends ([`Finish::Once`]).
     pub finish: Finish,
-    /// What the button that commits says (a translation key): "Apply", "OK", "Clean up"...
-    pub apply: &'static str,
     /// What the tool works on.
     pub scope: Scope,
     /// True when it works on the picked points while a shape's points are edited ([`ToolContext::points`]).
@@ -86,12 +84,12 @@ pub struct ToolDescriptor {
     pub button: Option<&'static str>,
 }
 
-/// The window's lifecycle after a commit.
+/// What a tool does once Apply has changed something. The buttons are the same for all: Apply and Close.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Finish {
-    /// Apply and Close: the window stays open, to go again.
+    /// It stays open, to go again.
     Repeat,
-    /// OK and Cancel: the window closes once the tool changed something (it stays open with the note when nothing changed).
+    /// It ends (it stays open with the note when nothing changed).
     Once,
 }
 
@@ -291,10 +289,10 @@ pub struct PlanKey {
 pub enum Unavailable {
     /// Nothing is selected.
     NoSelection,
-    /// The selection holds a linked result, or is locked: the reason is a translation key. The window opens and says it.
+    /// The selection holds a linked result, or is locked: the reason is a translation key. The tool opens and says it.
     Refused(&'static str),
     /// The selection lacks what the tool works on (two closed outlines, a corner...): the reason is a translation key. Like
-    /// [`Unavailable::NoSelection`], it keeps the window shut and greys out the action.
+    /// [`Unavailable::NoSelection`], it keeps the tool shut and greys out the action.
     Needs(&'static str),
 }
 
@@ -328,7 +326,7 @@ impl ToolError {
     }
 }
 
-/// How a note reads in the window: a warning tells what went wrong or was left out, an info what the tool does.
+/// How a note reads: a warning tells what went wrong or was left out, an info what the tool does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoteLevel {
     Info,
@@ -484,7 +482,7 @@ impl ToolPlan {
         Some(texts.join(" "))
     }
 
-    /// The warnings as one text: what a window says about a plan before it is applied (an info note tells what the tool did,
+    /// The warnings as one text: what the tool says about a plan before it is applied (an info note tells what the tool did,
     /// which is only true afterwards). `None` when there are none.
     pub fn warning(&self) -> Option<String> {
         let texts: Vec<&str> = self

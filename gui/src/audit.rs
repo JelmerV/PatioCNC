@@ -2,6 +2,7 @@
 //! the faults that keep coming back: a close button that is not at the right edge of its window, a window that leaves the screen or goes under the program's header,
 //! text that runs out of its window or is cut by it, and texts drawn over each other.
 mod moving;
+pub(crate) mod tasks;
 
 use crate::app::{App, ToolWin};
 use crate::update::{Release, Status};
@@ -418,15 +419,6 @@ pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
         a.doc
             .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
     }
-    // point editing is a Design tool (`workflow::canvas_policy`)
-    fn first_shape(a: &mut App) {
-        a.ui.step = crate::app::Step::Design;
-        let id = a.doc.data().loops[0].id;
-        a.doc.set_selection([id].into_iter().collect());
-        a.canvas.mode = crate::app::Mode::Node;
-        a.canvas.node_edit = Some(id);
-        a.canvas.node_sel = [0, 1].into_iter().collect();
-    }
     use crate::machmgr::MachTab;
     vec![
         ("about", |a| a.ui.win.about = true),
@@ -440,10 +432,6 @@ pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
             a.open_tool_window(ToolWin::Array);
             a.tools.array.circular = true;
         }),
-        ("box", |a| {
-            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::boxes::ID))
-        }),
-        ("fit joints", crate::fitjoints::open_on_fitted_sample),
         ("surface", |a| a.open_tool_window(ToolWin::Surface)),
         ("relief from shapes", |a| {
             all_sel(a);
@@ -453,33 +441,7 @@ pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
             a.open_tool_window(ToolWin::Surface);
             a.tools.surface.spoil = true;
         }),
-        ("box dogbones", |a| {
-            use patiocnc_core::tools::boxes;
-            a.open_tool_window(ToolWin::Shape(boxes::ID));
-            let fctx = patiocnc_core::settings::FieldContext::default();
-            let on = patiocnc_core::settings::FieldValue::Bool(true);
-            a.tools.host.set(boxes::ID, boxes::DOGBONE, on, &fctx);
-        }),
-        ("combine", |a| {
-            all_sel(a);
-            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::combine::ID));
-        }),
-        ("clean up", |a| {
-            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::clean::ID))
-        }),
-        ("fillet", |a| {
-            all_sel(a);
-            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::corners::ID));
-        }),
-        ("fillet on points", |a| {
-            first_shape(a);
-            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::corners::ID));
-        }),
         ("export", |a| a.ui.win.export = true),
-        ("fingers", |a| {
-            all_sel(a);
-            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::fingers::ID));
-        }),
         ("machines", |a| a.ui.win.machines = true),
         // the machine manager's posts: the Post tab (a built-in with its settings, the TX-35's own post, a post that does not load), Test post, the Tool rack
         // tab (empty, filled, with a slot twice), the question about the project's post, the export window of a tool changer, the import
@@ -608,10 +570,6 @@ pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("import app setup", |a| {
             a.ui.setup_import = Some(setup_backup_pending());
-        }),
-        ("offset", |a| {
-            all_sel(a);
-            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::offset::ID));
         }),
         ("shortcuts", |a| a.ui.win.shortcuts = true),
         ("time", |a| a.ui.win.time = true),
@@ -863,21 +821,14 @@ fn long_names_do_not_run_out_of_the_panels() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
-/// The buttons of the tool windows follow one rule: a window that does its job once has OK and Cancel; one that is used again and again
-/// has Apply (does it, stays open) and Close. They sit in one row, the first label first.
+/// The buttons of the tools with a window follow one rule: one that does its job once has OK and Cancel; one that is used again and again
+/// has Apply (does it, stays open) and Close, as every tool in the inspector has (`toolhost::panel`). They sit in one row, the first label first.
 #[test]
 fn tool_windows_have_the_agreed_buttons() {
     let rule: &[(&str, &[&str])] = &[
-        ("box", &["OK", "Cancel"]),
         ("surface", &["OK", "Cancel"]),
         ("surface spoilboard", &["OK", "Cancel"]),
-        ("fingers", &["OK", "Cancel"]),
-        ("combine", &["OK", "Cancel"]),
-        ("fit joints", &["OK", "Cancel"]),
-        ("offset", &["Apply", "Close"]),
         ("array", &["Apply", "Close"]),
-        ("fillet", &["Apply", "Close"]),
-        ("fillet on points", &["Apply", "Close"]),
     ];
     let mut problems = vec![];
     for (name, setup) in dialogs() {
@@ -926,12 +877,8 @@ fn tool_windows_have_the_agreed_buttons() {
                 ));
             }
         }
-        for other in ["Apply", "OK", "Cancel", "Close", "Add box"] {
-            if !want.contains(&other)
-                && find(other)
-                    .is_some_and(|t| t.rect.min.y > 150.0 && name != "box" || other == "Add box")
-                && other != "Close"
-            {
+        for other in ["Apply", "OK", "Cancel"] {
+            if !want.contains(&other) && find(other).is_some() {
                 problems.push(format!("{name}: has a \"{other}\" button it should not"));
             }
         }

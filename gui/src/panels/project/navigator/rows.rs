@@ -178,7 +178,10 @@ impl App {
     fn apply_row_action(&mut self, ctx: &egui::Context, id: OperationId, action: Gesture) {
         match action {
             Gesture::Pick(_) if self.ui.step == Step::Export => self.ui.v3.go_to_operation(id),
-            Gesture::Pick(add) => self.pick_operation(id, add),
+            Gesture::Pick(add) => {
+                self.leave_tool();
+                self.pick_operation(id, add)
+            }
             Gesture::Edit => self.inspect_operation(ctx, id),
             Gesture::Eye(only) => self.operation_eye(id, only),
             Gesture::Solo => self.canvas.solo_op = (self.canvas.solo_op != Some(id)).then_some(id),

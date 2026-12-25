@@ -21,6 +21,7 @@ use crate::sheets::{self, SheetView};
 use crate::workflow::StepOf;
 use crate::{expand, nest, parts, shapes};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::Ordering;
 use unit::{part_of_unit, Guests};
 
 pub mod over;
@@ -38,6 +39,8 @@ pub const LEFT_OUT: &str = "nest.left_out";
 pub const PUT_ASIDE: &str = "nest.put_aside";
 /// The copies of a live array move along with a nested shape, wherever that puts them.
 pub const COPIES: &str = "nest.copies";
+/// A part that did not fit holds others, so its outline may be only a border drawn around them.
+pub const BORDER: &str = "nest.border";
 /// Holes that are cut out took no part, as it would be cut on the wrong side of its line or after the hole has come loose.
 pub const HOLES_NOT_USED: &str = "nest.holes_not_used";
 
@@ -271,7 +274,11 @@ impl TypedTool for Nest {
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
         match no_turning(ctx, p) {
             Some(why) => why,
-            None => edits(ctx.data, &ctx.board(), &units(ctx), p),
+            None => {
+                let (d, on) = (ctx.data, ctx.board());
+                let units = whole::parts(d, ctx.selection, |_| on.stock.t, &StopFlag::default());
+                edits(d, &on, &units.unwrap_or_default(), p)
+            }
         }
     }
 
@@ -282,18 +289,13 @@ impl TypedTool for Nest {
         Some(Box::new(Layouts {
             data: ctx.data.clone(),
             sheet: ctx.sheet,
-            units: units(ctx),
+            selection: ctx.selection.clone(),
+            units: vec![],
             params: p.clone(),
             stop: stop.clone(),
             step: Step::Start,
         }))
     }
-}
-
-/// The parts of the selection, for the active sheet.
-fn units(ctx: &ToolContext) -> Vec<Vec<ObjectId>> {
-    let t = ctx.board().stock.t;
-    whole::parts(ctx.data, ctx.selection, |_| t)
 }
 
 /// A tile fill or a linked inlay plug is made again from its turned sources without turning itself.
@@ -353,12 +355,13 @@ fn centred(part: nest::Part, b: [f64; 4]) -> nest::Part {
 
 /// What is on the stock besides `units`, as it is cut: the other shapes, grouped as they move, and the copies of live arrays and
 /// the shapes of placed Parts among them. The copies of a nested shape are left out, as they go where it goes. `t`: the thickness of
-/// the sheet.
+/// the sheet. Only some of them once `stop` is set.
 fn others(
     d: &ProjectData,
     t: f64,
     units: &[Vec<ObjectId>],
     guests: Option<&Guests>,
+    stop: &StopFlag,
 ) -> Vec<(nest::Part, bool)> {
     let nested: Selection = units.iter().flatten().copied().collect();
     let rest: Selection = d
@@ -382,6 +385,7 @@ fn others(
     }
     found
         .into_values()
+        .take_while(|_| !stop.load(Ordering::Relaxed))
         .map(|ls| part_of_unit(d, t, &ls, guests, None))
         .collect()
 }
@@ -466,6 +470,7 @@ fn room(
     on: &SheetView,
     units: &[Vec<ObjectId>],
     p: &Params,
+    stop: &StopFlag,
 ) -> Result<Room, ToolNote> {
     let Some(boxes) = boxes(d, units) else {
         return Err(nothing());
@@ -481,10 +486,11 @@ fn room(
     let guests = p.holes.then(|| Guests::new(d, &drawn, &boxes));
     let parts: Vec<(nest::Part, bool)> = (drawn.iter().enumerate())
         .filter(|_| p.outlines)
+        .take_while(|_| !stop.load(Ordering::Relaxed))
         .map(|(k, ls)| part_of_unit(d, t, ls, guests.as_ref(), Some(k)))
         .collect();
     let others = if p.clear {
-        others(d, t, units, guests.as_ref())
+        others(d, t, units, guests.as_ref(), stop)
     } else {
         vec![]
     };
@@ -518,7 +524,7 @@ impl Room {
 
 /// The placements that nest `units` on sheet `on` of `d`, and what to say about them. By outlines: the first of [`Layouts`].
 fn edits(d: &ProjectData, on: &SheetView, units: &[Vec<ObjectId>], p: &Params) -> Planned {
-    let room = match room(d, on, units, p) {
+    let room = match room(d, on, units, p, &StopFlag::default()) {
         Ok(r) => r,
         Err(note) => return Planned::nothing(note),
     };
@@ -581,6 +587,8 @@ struct Layouts {
     data: ProjectData,
     /// The sheet to nest on.
     sheet: ObjectId,
+    selection: Selection,
+    /// The parts of the selection, from the first round on.
     units: Vec<Vec<ObjectId>>,
     params: Params,
     stop: StopFlag,
@@ -597,9 +605,19 @@ enum Step {
 impl Improve for Layouts {
     fn round(&mut self) -> bool {
         if matches!(self.step, Step::Start) {
-            let (d, units, p) = (&self.data, &self.units, &self.params);
+            let (d, p) = (&self.data, &self.params);
             let sheet = sheets::or_first(d, self.sheet);
-            self.step = match room(d, &sheet, units, p) {
+            let Some(units) = whole::parts(d, &self.selection, |_| sheet.stock.t, &self.stop)
+            else {
+                return true;
+            };
+            let room = room(d, &sheet, &units, p, &self.stop);
+            if self.stop.load(Ordering::Relaxed) {
+                // it may have only some of them
+                return true;
+            }
+            self.units = units;
+            self.step = match room {
                 Ok(room) => {
                     let search = Box::new(layouts(p, &room, &self.stop));
                     Step::Search(room, search)
@@ -668,6 +686,19 @@ fn holes_not_used() -> &'static str {
     tr("No parts go into some of the holes: they would be cut on the wrong side of their line, or after the hole has come loose. Cut the holes and the parts with the same outside profile.")
 }
 
+/// What to do when one of the parts that did not fit, `left_out`, holds others.
+fn border_note<'a>(
+    d: &ProjectData,
+    left_out: impl IntoIterator<Item = &'a Vec<LoopData>>,
+) -> Option<ToolNote> {
+    let mut parts = left_out.into_iter();
+    let border = parts.any(|ls| whole::has_border(d, ls));
+    border.then(|| ToolNote::info(
+        BORDER,
+        tr("An outline takes everything inside it along as one part, and one like that did not fit. If it is only a border around the parts, leave it out of the selection."),
+    ))
+}
+
 fn left_note(n: u64) -> String {
     tr_n(
         n,
@@ -695,6 +726,8 @@ fn placed(
         };
         let mut none = Planned::nothing(ToolNote::warning(NONE_FITS, why));
         none.notes.extend(holes_note);
+        none.notes
+            .extend(border_note(d, left_out.iter().map(|k| &room.drawn[*k])));
         return none;
     }
     let place = |item: usize, angle: f64, at: [f64; 2]| Placement {
@@ -712,6 +745,7 @@ fn placed(
         notes.push(ToolNote::warning(COPIES, copies_note()));
     }
     notes.extend(holes_note);
+    notes.extend(border_note(d, left_out.iter().map(|k| &room.drawn[*k])));
     if !left_out.is_empty() {
         let mut nested = d.clone();
         crate::commands::modify::place(&mut nested, &moves);

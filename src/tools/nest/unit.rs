@@ -165,7 +165,7 @@ impl Shape {
     }
 
     /// Whether the two have some area in common.
-    fn meets(&self, o: &Shape) -> bool {
+    pub(super) fn meets(&self, o: &Shape) -> bool {
         let (a, b) = (self.bbox, o.bbox);
         b[0] < a[2] && a[0] < b[2] && b[1] < a[3] && a[1] < b[3] && {
             !clip::boolean(clip::BoolKind::Intersect, &self.region, &o.region).is_empty()

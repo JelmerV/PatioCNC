@@ -6,6 +6,7 @@ use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::i18n::tr;
 use crate::selection::Selection;
+use crate::sheets::Effects;
 use crate::tools::{Points, ToolContext, ToolPlan};
 
 /// Why a plan was not committed.
@@ -45,7 +46,7 @@ pub fn nest_over(
     doc: &mut Document,
     plan: &crate::tools::nest::over::Nested,
     made_for: u64,
-) -> Result<Outcome<()>, CommitError> {
+) -> Result<Outcome<Effects>, CommitError> {
     if doc.edit_ver() != made_for {
         return Err(CommitError::Stale);
     }
@@ -55,6 +56,7 @@ pub fn nest_over(
         if plan.apply(&mut after).is_ok() {
             *d = after;
         }
+        plan.effects.clone()
     };
     let label = Some(tr("Nest shapes"));
     Ok(run_selecting_through(
@@ -62,7 +64,7 @@ pub fn nest_over(
         label,
         plan.takes_apart(),
         write,
-        |()| None,
+        |_| None,
     )?)
 }
 

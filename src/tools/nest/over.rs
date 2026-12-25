@@ -9,7 +9,7 @@ use super::whole;
 use super::{
     aside, boxes, centred, clamps, inside_margin, nothing, others, unit_shapes, Guests, Params, Put,
 };
-use super::{COPIES, HOLES_NOT_USED, LEFT_OUT, NONE_FITS, PUT_ASIDE};
+use super::{border_note, copies_follow, COPIES, HOLES_NOT_USED, LEFT_OUT, NONE_FITS, PUT_ASIDE};
 use crate::commands::modify::{place, Placement};
 use crate::i18n::{tr, tr_n};
 use crate::ids::ObjectId;
@@ -17,7 +17,8 @@ use crate::model::{Clamp, LoopData, ProjectData, Stock};
 use crate::parts::lift;
 use crate::selection::Selection;
 use crate::shapes::linked::Feature;
-use crate::sheets::{self, layout, plugs, Places, SheetView, MAX_SHEETS};
+use crate::sheets::effects::Standings;
+use crate::sheets::{self, layout, plugs, Effects, Places, SheetView, MAX_SHEETS};
 use crate::tools::{StopFlag, ToolNote};
 use crate::{nest, parts, shapes};
 use std::borrow::Cow;
@@ -30,6 +31,9 @@ pub const GROUPS_WHOLE: &str = "nest.groups_whole";
 pub const STAYS: &str = "nest.stays";
 /// Nothing of the selection can be nested.
 pub const REFUSED: &str = "nest.refused";
+
+/// Something with an operation is no longer cut, because from the second sheet on that takes lying on one.
+pub const BESIDE: &str = "nest.beside";
 
 /// Which sheets to use.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -67,6 +71,8 @@ pub struct Nested {
     /// How many parts are nested, and how many found no place.
     pub parts: usize,
     pub left_out: usize,
+    /// What it does to what is cut.
+    pub effects: Effects,
     pub notes: Vec<ToolNote>,
 }
 
@@ -84,6 +90,22 @@ impl Nested {
     /// Whether it moves shapes inside groups.
     pub(crate) fn takes_apart(&self) -> bool {
         !self.apart.is_empty()
+    }
+
+    /// With what it does to what is cut in `d`, which it was made for. `None` when it cannot be done.
+    fn with_effects(mut self, d: &ProjectData) -> Option<Nested> {
+        if self.is_empty() {
+            return Some(self);
+        }
+        let mut after = d.clone();
+        self.apply(&mut after).ok()?;
+        self.effects = Standings::of(d).effects(&Standings::of(&after), Some);
+        let stopped = self.effects.stopped.len() + usize::from(self.effects.relief_stopped);
+        if stopped > 0 {
+            self.notes
+                .push(ToolNote::warning(BESIDE, sheets::beside_text(stopped)));
+        }
+        Some(self)
     }
 
     fn saying(note: ToolNote) -> Nested {
@@ -136,8 +158,7 @@ pub fn plan(
     if let Some(why) = why_not(d, sel, p) {
         return Some(Nested::saying(why));
     }
-    let nested = planned(d, sel, p, over, stop)?;
-    if nested.apart.is_empty() || nested.apply(&mut d.clone()).is_ok() {
+    if let Some(nested) = planned(d, sel, p, over, stop)?.with_effects(d) {
         return Some(nested);
     }
     // the parts of a group have no way back into it
@@ -147,7 +168,7 @@ pub fn plan(
     };
     let mut nested = planned(d, sel, p, &whole, stop)?;
     nested.notes.push(groups_whole());
-    Some(nested)
+    Some(nested.with_effects(d).unwrap_or_default())
 }
 
 /// Why nothing of the selection is nested.
@@ -195,11 +216,18 @@ fn held_by(d: &ProjectData, groups: &Selection) -> Vec<(ObjectId, Selection)> {
 }
 
 /// The groups of `sel` that hold several parts and can be taken apart, and whether there is one that cannot.
-fn to_take_apart(d: &ProjectData, sel: &Selection) -> (Selection, bool) {
+fn to_take_apart(
+    d: &ProjectData,
+    sel: &Selection,
+    thickness: impl Fn([f64; 4]) -> f64,
+    stop: &StopFlag,
+) -> Option<(Selection, bool)> {
     let mut refused = false;
     let mut out = Selection::new();
     for i in d.instances.iter().filter(|i| sel.contains(&i.id)) {
-        if whole::outlines(d, &unit_shapes(d, &[i.id])) < 2 {
+        let shapes = unit_shapes(d, &[i.id]);
+        let t = shapes::bbox_many(shapes.iter()).map_or(0.0, &thickness);
+        if !whole::several(d, &shapes, t, stop)? {
             continue;
         }
         if lift::refused(d, &Selection::from([i.id])).is_some() {
@@ -208,7 +236,19 @@ fn to_take_apart(d: &ProjectData, sel: &Selection) -> (Selection, bool) {
             out.insert(i.id);
         }
     }
-    (out, refused)
+    Some((out, refused))
+}
+
+/// The sheet that something with this box lies on, or the one whose board it takes when it lies on none.
+fn board_of<'a>(d: &'a ProjectData, over: &Over) -> impl Fn([f64; 4]) -> SheetView<'a> {
+    let places = Places::new(d);
+    let all = sheets::all(d);
+    let several = sheets::several(d);
+    let first = sheets::or_first(d, over.active);
+    move |b| {
+        let k = places.of(b).filter(|_| several);
+        k.and_then(|k| all.get(k)).copied().unwrap_or(first)
+    }
 }
 
 /// The parts of one kind of board.
@@ -231,7 +271,8 @@ fn planned(
     let mut held = vec![];
     let mut on: Cow<ProjectData> = Cow::Borrowed(d);
     if !over.keep_groups {
-        let (apart, refused) = to_take_apart(d, &sel);
+        let on_board = board_of(d, over);
+        let (apart, refused) = to_take_apart(d, &sel, |b| on_board(b).stock.t, stop)?;
         // that they can be is known by now
         if let Some(lifted) = (!apart.is_empty())
             .then(|| lift::lift(d, &apart).ok())
@@ -251,11 +292,8 @@ fn planned(
     let places = Places::new(d);
     let all = sheets::all(d);
     let first = sheets::or_first(d, over.active);
-    let lies_on = |b: [f64; 4]| {
-        let k = places.of(b).filter(|_| sheets::several(d));
-        k.and_then(|k| all.get(k)).copied().unwrap_or(first)
-    };
-    let mut units = whole::parts(d, &sel, |b| lies_on(b).stock.t);
+    let lies_on = board_of(d, over);
+    let mut units = whole::parts(d, &sel, |b| lies_on(b).stock.t, stop)?;
     if !over.locked.is_empty() {
         let locked = |l: &LoopData| {
             let on = shapes::bbox(l).and_then(|b| places.of(b));
@@ -263,13 +301,18 @@ fn planned(
                 .is_some_and(|s| over.locked.contains(&s.id))
         };
         let parts = units.len();
-        units.retain(|u| !unit_shapes(d, u).iter().any(locked));
+        units.retain(|u| {
+            let drawn = unit_shapes(d, u);
+            // the copies of a live array go where their shape goes, so to a locked sheet or away from it
+            !drawn.iter().any(locked)
+                && !copies_follow(d, std::slice::from_ref(u), std::slice::from_ref(&drawn))
+        });
         stays |= units.len() < parts;
     }
     if stays {
         out.notes.push(ToolNote::info(
             STAYS,
-            tr("What lies on a locked sheet stays where it is, and so does an inlay’s plug that was put on a sheet."),
+            tr("What lies on a locked sheet stays where it is, and so does an inlay’s plug that was put on a sheet. When a sheet is locked, live arrays stay too."),
         ));
     }
     let Some(boxes) = boxes(d, &units) else {
@@ -360,6 +403,8 @@ fn planned(
     } else {
         0.0
     };
+    out.notes
+        .extend(border_note(d, left_out.iter().map(|k| &drawn[*k])));
     if refused {
         out.notes
             .push(ToolNote::warning(HOLES_NOT_USED, super::holes_not_used()));
@@ -372,7 +417,7 @@ fn planned(
         ));
         return Some(out);
     }
-    if super::copies_follow(d, &units, &drawn) {
+    if copies_follow(d, &units, &drawn) {
         out.notes
             .push(ToolNote::warning(COPIES, super::copies_note()));
     }
@@ -468,14 +513,20 @@ impl Shop<'_> {
         let mut refused = false;
         let mut parts: HashMap<usize, nest::Part> = HashMap::new();
         for (n, &k) in kind.units.iter().enumerate() {
+            if self.stop.load(Ordering::Relaxed) {
+                return None;
+            }
             let (part, no) = super::part_of_unit(d, t, &drawn[n], guests.as_ref(), Some(n));
             refused |= no;
             parts.insert(k, centred(part, boxes[n]));
         }
         let others = match p.clear {
-            true => others(d, t, self.units, guests.as_ref()),
+            true => others(d, t, self.units, guests.as_ref(), self.stop),
             false => vec![],
         };
+        if self.stop.load(Ordering::Relaxed) {
+            return None;
+        }
         let bed = |sheet: &SheetView| {
             let area = inside_margin(sheet, p)?;
             let near = |b: [f64; 4]| {

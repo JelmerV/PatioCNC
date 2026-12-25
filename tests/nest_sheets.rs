@@ -17,11 +17,11 @@ use patiocnc_core::{parts, shapes, sheets};
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 
-const FIRST: ObjectId = ObjectId::NONE;
+pub(crate) const FIRST: ObjectId = ObjectId::NONE;
 const GAP: f64 = 6.0;
 const MARGIN: f64 = 4.0;
 
-fn params() -> Params {
+pub(crate) fn params() -> Params {
     Params {
         gap: GAP,
         margin: MARGIN,
@@ -32,7 +32,7 @@ fn params() -> Params {
     }
 }
 
-fn board(w: f64, h: f64, t: f64) -> Stock {
+pub(crate) fn board(w: f64, h: f64, t: f64) -> Stock {
     Stock {
         w,
         h,
@@ -42,7 +42,7 @@ fn board(w: f64, h: f64, t: f64) -> Stock {
 }
 
 /// A project of these sheets, 100 mm apart, with an Inside (1) and an Outside (2) profile as deep as `depth`.
-fn project(boards: &[Stock], depth: f64) -> ProjectData {
+pub(crate) fn project(boards: &[Stock], depth: f64) -> ProjectData {
     let mut d = shapes::blank_project().data;
     d.loops.clear();
     d.clamps.clear();
@@ -74,7 +74,7 @@ fn project(boards: &[Stock], depth: f64) -> ProjectData {
 }
 
 /// Adds a shape cut by operation `op` (0: none).
-fn add(d: &mut ProjectData, mut l: LoopData, op: i64) -> ObjectId {
+pub(crate) fn add(d: &mut ProjectData, mut l: LoopData, op: i64) -> ObjectId {
     let id = ObjectId::from_wire(d.loops.len() as u64 + 1);
     l.id = id;
     l.ops = OperationId::from_wire(op).into_iter().collect();
@@ -82,11 +82,11 @@ fn add(d: &mut ProjectData, mut l: LoopData, op: i64) -> ObjectId {
     id
 }
 
-fn rect(x: f64, y: f64, w: f64, h: f64) -> LoopData {
+pub(crate) fn rect(x: f64, y: f64, w: f64, h: f64) -> LoopData {
     shapes::new_rect([x, y], [x + w, y + h], 0.0, None)
 }
 
-fn poly(at: [f64; 2], ps: &[[f64; 2]], closed: bool) -> LoopData {
+pub(crate) fn poly(at: [f64; 2], ps: &[[f64; 2]], closed: bool) -> LoopData {
     let ps: Vec<[f64; 2]> = ps.iter().map(|p| [at[0] + p[0], at[1] + p[1]]).collect();
     shapes::new_poly(&ps, closed, None).unwrap()
 }
@@ -101,19 +101,19 @@ fn clamp(x: f64, w: f64, h: f64) -> Clamp {
     }
 }
 
-fn document(d: ProjectData) -> Document {
+pub(crate) fn document(d: ProjectData) -> Document {
     let mut f = shapes::blank_project();
     f.data = d;
     Document::new(f, String::new())
 }
 
-fn everything(d: &ProjectData) -> Selection {
+pub(crate) fn everything(d: &ProjectData) -> Selection {
     let groups = d.instances.iter().map(|i| i.id);
     d.loops.iter().map(|l| l.id).chain(groups).collect()
 }
 
 /// All sheets of `d`, with adding on.
-fn all(d: &ProjectData) -> Over {
+pub(crate) fn all(d: &ProjectData) -> Over {
     Over {
         sheets: sheets::all(d).iter().map(|s| s.id).collect(),
         add: true,
@@ -122,7 +122,12 @@ fn all(d: &ProjectData) -> Over {
 }
 
 /// Nests `sel` and gives the plan and the project after it. One step, that undoes to what was there.
-fn nested(d: &ProjectData, sel: &Selection, p: &Params, over: &Over) -> (Nested, Document) {
+pub(crate) fn nested(
+    d: &ProjectData,
+    sel: &Selection,
+    p: &Params,
+    over: &Over,
+) -> (Nested, Document) {
     let mut doc = document(d.clone());
     let before = doc.data().clone();
     let made = plan(doc.data(), sel, p, over, &StopFlag::default()).unwrap();
@@ -146,7 +151,7 @@ fn nested(d: &ProjectData, sel: &Selection, p: &Params, over: &Over) -> (Nested,
 }
 
 /// The points of every shape where it lies in the drawing, those of groups too.
-fn placed(d: &ProjectData) -> BTreeMap<ObjectId, Vec<[f64; 2]>> {
+pub(crate) fn placed(d: &ProjectData) -> BTreeMap<ObjectId, Vec<[f64; 2]>> {
     let grouped = parts::placed_shapes(d, |_| true);
     let mut out = BTreeMap::new();
     for l in d.loops.iter().chain(grouped.iter().map(|(_, l)| l)) {
@@ -158,7 +163,7 @@ fn placed(d: &ProjectData) -> BTreeMap<ObjectId, Vec<[f64; 2]>> {
     out
 }
 
-fn bbox(ps: &[[f64; 2]]) -> [f64; 4] {
+pub(crate) fn bbox(ps: &[[f64; 2]]) -> [f64; 4] {
     let far = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
     ps.iter().fold(far, |b, p| {
         [
@@ -171,7 +176,7 @@ fn bbox(ps: &[[f64; 2]]) -> [f64; 4] {
 }
 
 /// The sheet these points lie on, whole and inside the margin. `None`: on no sheet at all.
-fn sheet_of(d: &ProjectData, ps: &[[f64; 2]]) -> Option<usize> {
+pub(crate) fn sheet_of(d: &ProjectData, ps: &[[f64; 2]]) -> Option<usize> {
     let b = bbox(ps);
     let on = sheets::all(d).iter().position(|s| {
         let r = s.rect();
@@ -247,6 +252,37 @@ struct Scene {
     locked: ObjectId,
 }
 
+/// A plate far from everything else.
+fn add_far(doc: &mut Document) -> ObjectId {
+    let mut d = doc.data().clone();
+    let far = rect(0.0, 1500.0, 60.0, 50.0);
+    let id = ObjectId::from_wire(5000);
+    d.loops.push(LoopData {
+        id,
+        ops: vec![OperationId::from_wire(2).unwrap()],
+        ..far
+    });
+    d.sid = 5000;
+    *doc = document(d);
+    id
+}
+
+/// How far each tab placed by hand is from the first point of its shape, in order.
+fn tabs(d: &ProjectData) -> Vec<f64> {
+    let cut = patiocnc_core::expand::cutting(d);
+    let o = &cut.ops[1];
+    let mut out: Vec<f64> = (o.p.tab_pts.iter().flatten())
+        .map(|t| {
+            let l = cut.loops.iter().find(|l| l.id == t.s).unwrap();
+            let (at, _) = shapes::tab_resolve(&cut.loops, o.id, t).unwrap();
+            let first = shapes::points(l)[0];
+            (at[0] - first[0]).hypot(at[1] - first[1])
+        })
+        .collect();
+    out.sort_by(f64::total_cmp);
+    out
+}
+
 fn scene(seed: u64) -> Scene {
     let r = &mut Rng(seed);
     let mut boards: Vec<Stock> = (0..3 + r.below(2))
@@ -306,10 +342,39 @@ fn scene(seed: u64) -> Scene {
         }
         drawn.push(Drawn { outline, content });
     }
+    if seed % 5 < 2 {
+        // tabs placed by hand, on every other outline
+        let tabs = drawn.iter().step_by(2).filter_map(|q| {
+            let l = d.loops.iter().find(|l| l.id == q.outline)?;
+            shapes::tab_anchor(std::slice::from_ref(l), l.id, shapes::points(l)[2])
+        });
+        d.ops[1].p.tab_pts = Some(tabs.collect());
+    }
     let mut doc = document(d);
     if !together.is_empty() {
-        let group = part_cmd::make_part(&mut doc, &together).unwrap().value;
-        sel.insert(group.unwrap());
+        let mut group = part_cmd::make_part(&mut doc, &together)
+            .unwrap()
+            .value
+            .unwrap();
+        if seed % 3 == 1 {
+            // in a group in a group, that is mirrored and turned, off the sheets
+            let first = add_far(&mut doc);
+            drawn.push(Drawn {
+                outline: first,
+                content: vec![],
+            });
+            groups::group(&mut doc, &[group, first].into()).unwrap();
+            group = *doc.selection().iter().next().unwrap();
+            let mut d = doc.data().clone();
+            let i = d.instances.iter_mut().find(|i| i.id == group).unwrap();
+            (i.mirror, i.rot_deg) = (
+                seed.is_multiple_of(2),
+                [90.0, 37.3][(seed % 4 / 2) as usize],
+            );
+            (i.x, i.y) = (0.0, 6000.0);
+            doc = document(d);
+        }
+        sel.insert(group);
     }
     Scene {
         d: doc.data().clone(),
@@ -342,6 +407,12 @@ fn nested_parts_keep_their_distance_their_board_and_what_is_drawn_in_them() {
         let old = sheets::all(&s.d);
         let new = sheets::all(d);
         assert_eq!(new.len(), old.len() + made.added(), "{seed}");
+        let (a, b) = (tabs(&s.d), tabs(d));
+        assert_eq!(a.len(), b.len(), "{seed}: tabs");
+        assert!(
+            a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 0.03),
+            "{seed}: tabs"
+        );
         let mut beside = 0;
         let mut on: Vec<Vec<&Drawn>> = vec![vec![]; new.len()];
         for q in &s.drawn {
@@ -768,4 +839,12 @@ fn two_hundred_parts_are_nested_and_can_be_stopped() {
     assert!(made.used > 0.5, "{}", made.used);
     stop.store(true, Ordering::Relaxed);
     assert_eq!(plan(&d, &sel, &params(), &all(&d), &stop), None);
+    // halfway too, and soon
+    let half = StopFlag::default();
+    std::thread::scope(|s| {
+        let work = s.spawn(|| plan(&d, &sel, &params(), &all(&d), &half));
+        std::thread::sleep(start.elapsed() / 10);
+        half.store(true, Ordering::Relaxed);
+        assert_eq!(work.join().unwrap(), None);
+    });
 }

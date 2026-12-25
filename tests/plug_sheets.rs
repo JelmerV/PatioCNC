@@ -470,6 +470,16 @@ fn a_plug_goes_from_sheet_to_sheet() {
         doc.redo(Scope::All).unwrap();
         assert_eq!(doc.data().sheets, std::slice::from_ref(&first));
 
+        // to a new one again: it takes the place of the first, by the same name
+        let own = plug_stock(&alone.stock);
+        put(&mut doc, pocket, plug, &PlugPlace::New(own));
+        let [again] = &doc.data().sheets[..] else {
+            panic!("one sheet for the plug");
+        };
+        assert_ne!(again.id, first.id);
+        assert_eq!(again.stock.name, first.stock.name);
+        doc.undo(Scope::All).unwrap();
+
         // to another: the first goes, unless something is cut from it
         let other = cmd::add(&mut doc, ObjectId::NONE).unwrap().value.id;
         put(&mut doc, pocket, plug, &PlugPlace::Sheet(other));

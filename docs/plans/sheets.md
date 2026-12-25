@@ -172,13 +172,13 @@ keeps `cabinet.nc`. The CLI gets `--sheet N`; the JSON report gets the sheets an
 *Nest on the stock* becomes *Nest on sheets* when there is more than one sheet or a part does not fit. With one sheet and parts that fit it looks as it does now.
 
 - **What moves together.** A part is an outermost closed outline with everything inside it. An open line goes with
-  the outline it runs over; what lies in a hole that is cut right out is a part of its own. A group with one outline moves whole; a group with several, such as an imported drawing, is nested part by part
+  the outline it runs over, and so does a shape that is worked into a part (a pocket, not an outside profile) and crosses its edge. An outline that nothing cuts does not hold parts with an outside profile together. What lies in a hole that is cut right out is a part of its own. A group with one outline moves whole; a group with several, such as an imported drawing, is nested part by part
   and stays one group, unless *Keep groups together* is ticked. A group with linked copies, or that a live array repeats, always moves whole. A plug that was put on a sheet stays there.
 - **What is in the way.** Clamps and every part on the sheet that is not being nested, as today.
 - **Where to.** *This sheet*, *All sheets*, or *All sheets, and add more when needed*. An added sheet copies the active one with its clamps; for parts of another thickness or material it copies the first sheet of those.
 - **Material.** A part stays on sheets of the thickness and material it is on now. A part that is on no sheet goes to those of the active sheet.
 - **Grain.** *Turning* has a "180°" choice already: half turns only.
-- A **locked sheet** is never touched.
+- A **locked sheet** is never touched. With one, what a live array repeats stays where it is, as its copies could lie on that sheet or come onto it.
 - **Method.** A sheet that takes all that is left gets it. Otherwise each sheet is filled before the next, with as much area of parts as goes on it (one round of `nest::Search`), so large parts are not left for later: the same result every time.
   It runs in the background and can be stopped, as on one sheet today (`nest::Search`, `tools::improve`). The preview shows the new sheets before *Apply*, which is one undo step, with "3 sheets, 74 % used, 2 parts did not fit".
 - **Later (NS3).** On one sheet `nest::Search` tries several orders already and goes on from each until it finds little more. Over sheets: keep the one with the fewest sheets, then the largest free rest. Measured against NS1 on fixed sets first.
@@ -299,7 +299,7 @@ Scope:       The form, the preview with new sheets, the result line, "Add sheets
 Owns:        src/tools/nest.rs, gui/src/toolhost.rs, gui/src/panels/project/ (sheet menu), gui/src/canvas/overlays/, docs/features/drawing.md, locales/
 Depends on:  NS1, MS6
 Plan:        docs/plans/sheets.md#6-nesting-over-sheets
-Acceptance:  the applied result equals the preview; one undo step removes the added sheets too; with one sheet and parts that fit, the window has no new field; pictures of nothing selected, running, partial fit, new sheets
+Acceptance:  the applied result equals the preview; one undo step removes the added sheets too; in an opened group no sheets are added, as closing it keeps only those that a plug lies on; what is no longer cut because of the second sheet is said before Apply (Nested.effects); with one sheet and parts that fit, the window has no new field; pictures of nothing selected, running, partial fit, new sheets
 ```
 
 ## Risks

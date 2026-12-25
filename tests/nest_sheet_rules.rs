@@ -1,0 +1,267 @@
+//! What goes together, where it may go and what is said about it when nesting over sheets ([plan](../docs/plans/sheets.md)): a small
+//! drawing for each rule. The rules of distance are tested on random drawings in `nest_sheets`.
+use crate::nest_sheets::{
+    add, all, bbox, board, document, everything, nested, params, placed, poly, project, rect,
+    sheet_of, FIRST,
+};
+use crate::sheet_tools::plan as tool_plan;
+use patiocnc_core::commands::groups;
+use patiocnc_core::commands::tools::commit;
+use patiocnc_core::ids::{ObjectId, OperationId};
+use patiocnc_core::model::{GridArray, ProjectData};
+use patiocnc_core::opkind::OpKind;
+use patiocnc_core::selection::Selection;
+use patiocnc_core::shapes;
+use patiocnc_core::sheets::PlugPlace;
+use patiocnc_core::tools::nest::over::{plan, Over, BESIDE, STAYS};
+use patiocnc_core::tools::nest::{BORDER, LEFT_OUT, NEST, NONE_FITS};
+use patiocnc_core::tools::StopFlag;
+
+/// A project of one large sheet with a Pocket (3), 5 mm deep, besides the two profiles.
+fn with_pocket() -> ProjectData {
+    let mut d = project(&[board(400.0, 300.0, 18.0)], 18.0);
+    let mut pocket = d.ops[1].clone();
+    pocket.id = OperationId::from_wire(3).unwrap();
+    (pocket.p.kind, pocket.p.depth, pocket.p.tabs) = (OpKind::Pocket, 5.0, false);
+    d.ops.push(pocket);
+    d.oid = 3;
+    d
+}
+
+/// Where the shapes lie from the lower left corner of the first, when nothing turns.
+fn from_first(d: &ProjectData) -> Vec<[f64; 2]> {
+    let at: Vec<[f64; 4]> = placed(d).values().map(|p| bbox(p)).collect();
+    let first = at[0];
+    at.iter()
+        .map(|b| [b[0] - first[0], b[1] - first[1]].map(|v| (v * 100.0).round() / 100.0))
+        .collect()
+}
+
+/// Nests everything with both tools without turning; how many parts the one over sheets found.
+fn both_keep_together(d: &ProjectData) -> usize {
+    let mut p = params();
+    p.angles = vec![0.0];
+    let (made, doc) = nested(d, &everything(d), &p, &all(d));
+    assert_eq!(from_first(doc.data()), from_first(d));
+    let mut doc = document(d.clone());
+    doc.set_selection(everything(d));
+    let still = [(
+        patiocnc_core::tools::nest::STEP,
+        patiocnc_core::settings::FieldValue::Choice(patiocnc_core::tools::nest::STEP_NONE),
+    )];
+    let one = tool_plan(&doc, &NEST, &still, FIRST);
+    commit(&mut doc, &one).unwrap();
+    assert_ne!(placed(doc.data()), placed(d), "they moved");
+    assert_eq!(from_first(doc.data()), from_first(d));
+    made.parts
+}
+
+/// A rabbet is drawn over the edge of its plate. It stays with the plate, loose and in a group, and so does a second shape along the
+/// plate's own edge and whatever is worked in a hole that is cut out.
+#[test]
+fn what_is_worked_into_a_part_goes_with_it_over_its_edge_too() {
+    let mut d = with_pocket();
+    let at = [1000.0, 1000.0];
+    add(&mut d, rect(at[0], at[1], 200.0, 100.0), 2);
+    add(&mut d, rect(at[0] - 10.0, at[1] - 10.0, 20.0, 120.0), 3);
+    add(&mut d, rect(at[0], at[1], 200.0, 100.0), 3);
+    add(&mut d, rect(at[0] + 80.0, at[1] + 40.0, 20.0, 20.0), 1);
+    add(&mut d, rect(at[0] + 88.0, at[1] + 48.0, 4.0, 4.0), 3);
+    // a second pocket that meets only the first one
+    add(&mut d, rect(at[0] - 15.0, at[1] + 20.0, 8.0, 8.0), 3);
+    // the drawing order does not matter
+    let mut other_way = d.clone();
+    other_way.loops[1..].reverse();
+    for d in [d, other_way] {
+        assert_eq!(both_keep_together(&d), 1);
+        let mut doc = document(d.clone());
+        groups::group(&mut doc, &everything(&d)).unwrap();
+        assert_eq!(both_keep_together(doc.data()), 1);
+    }
+}
+
+/// A group of holes only has no edge of a part in it, so it stays as it was drawn.
+#[test]
+fn a_group_of_holes_stays_whole() {
+    let mut d = with_pocket();
+    for k in 0..4 {
+        add(
+            &mut d,
+            rect(1000.0 + 30.0 * f64::from(k), 900.0, 10.0, 10.0),
+            3,
+        );
+    }
+    let mut doc = document(d.clone());
+    groups::group(&mut doc, &everything(&d)).unwrap();
+    assert_eq!(both_keep_together(doc.data()), 1);
+}
+
+/// A border that nothing cuts, drawn around parts that are, does not hold them together. Lines go with the part and not with the border.
+#[test]
+fn a_border_around_the_parts_leaves_them_to_be_nested() {
+    let mut d = with_pocket();
+    let border = add(&mut d, rect(1000.0, 1000.0, 400.0, 300.0), 0);
+    for k in 0..4 {
+        let at = [1010.0 + 95.0 * f64::from(k), 1050.0];
+        add(&mut d, rect(at[0], at[1], 80.0, 60.0), 2);
+        add(&mut d, poly(at, &[[10.0, 10.0], [90.0, 20.0]], false), 0);
+        add(&mut d, rect(at[0] + 20.0, at[1] - 5.0, 10.0, 20.0), 3);
+    }
+    for grouped in [false, true] {
+        let mut doc = document(d.clone());
+        if grouped {
+            groups::group(&mut doc, &everything(&d)).unwrap();
+        }
+        let d = doc.data().clone();
+        let (made, doc) = nested(&d, &everything(&d), &params(), &all(&d));
+        assert_eq!((made.parts, made.sheets, made.left_out), (4, 1, 1));
+        assert_eq!(placed(doc.data())[&border], placed(&d)[&border]);
+        for (id, ps) in placed(doc.data()) {
+            assert!(id == border || sheet_of(&d, &ps) == Some(0), "{id:?}");
+        }
+    }
+    let mut doc = document(d.clone());
+    doc.set_selection(everything(&d));
+    let one = tool_plan(&doc, &NEST, &[], FIRST);
+    assert_eq!(one.note_ids(), [LEFT_OUT]);
+}
+
+/// Without operations nothing tells a border from a plate with holes: it all moves as one, and when that does not fit it is said why.
+#[test]
+fn a_border_around_shapes_without_operations_is_pointed_out() {
+    let mut d = with_pocket();
+    add(&mut d, rect(1000.0, 1000.0, 400.0, 300.0), 0);
+    add(&mut d, rect(1010.0, 1010.0, 80.0, 60.0), 0);
+    let sel = everything(&d);
+    let (one_hole, _) = nested(&d, &sel, &params(), &all(&d));
+    assert!(!one_hole.notes.iter().any(|n| n.id == BORDER));
+    add(&mut d, rect(1110.0, 1010.0, 80.0, 60.0), 0);
+    let mut doc = document(d.clone());
+    doc.set_selection(everything(&d));
+    let one = tool_plan(&doc, &NEST, &[], FIRST);
+    assert_eq!(one.note_ids(), [NONE_FITS, BORDER]);
+    let (over, _) = nested(&d, &everything(&d), &params(), &all(&d));
+    let ids: Vec<_> = over.notes.iter().map(|n| n.id).collect();
+    assert_eq!(ids, [BORDER, NONE_FITS]);
+}
+
+/// From the second sheet on a shape beside the sheets is not cut. The step that adds that sheet says so, and which.
+#[test]
+fn a_second_sheet_says_what_is_no_longer_cut() {
+    let mut d = project(&[board(300.0, 200.0, 18.0)], 18.0);
+    let parts: Selection = (0..3)
+        .map(|k| add(&mut d, rect(300.0 * f64::from(k), 1000.0, 250.0, 150.0), 2))
+        .collect();
+    let beside = [0.0, 100.0].map(|x| add(&mut d, rect(x, 2000.0, 50.0, 50.0), 2));
+    let too_large = add(&mut d, rect(0.0, 3000.0, 900.0, 900.0), 2);
+    let mut sel = parts.clone();
+    sel.insert(too_large);
+    let (made, doc) = nested(&d, &sel, &params(), &all(&d));
+    assert_eq!((made.added(), made.left_out), (2, 1));
+    let want: Selection = beside.into_iter().chain([too_large]).collect();
+    assert_eq!(made.effects.stopped, want);
+    assert_eq!(made.effects.shifted, parts);
+    let note = made.notes.iter().find(|n| n.id == BESIDE).unwrap();
+    assert!(note.text.starts_with("3 shapes"), "{}", note.text);
+    // the same again on what has several sheets by now: nothing new is lost
+    let now = doc.data();
+    let made = plan(now, &sel, &params(), &all(now), &StopFlag::default()).unwrap();
+    assert_eq!(made.effects.stopped, Selection::new());
+    // and on one sheet nothing is
+    let one = Selection::from([*parts.iter().next().unwrap()]);
+    let (made, _) = nested(&d, &one, &params(), &all(&d));
+    assert_eq!((made.added(), made.effects.stopped.len()), (0, 0));
+    assert!(made.notes.is_empty());
+}
+
+/// The copies of a live array go where their shape goes. With a locked sheet that could be onto it or off it, so they stay.
+#[test]
+fn a_live_array_leaves_a_locked_sheet_alone() {
+    let boards = [board(400.0, 300.0, 18.0), board(400.0, 300.0, 18.0)];
+    for x in [200.0, 700.0] {
+        let mut d = project(&boards, 18.0);
+        let shape = add(&mut d, rect(x, 100.0, 50.0, 50.0), 2);
+        let other = add(&mut d, rect(100.0, 100.0, 50.0, 50.0), 2);
+        d.arrays.push(GridArray {
+            id: 1,
+            cols: 2,
+            rows: 1,
+            sx: 450.0,
+            sy: 0.0,
+            ..GridArray::default()
+        });
+        d.loops[0].arr = Some(1);
+        let over = Over {
+            locked: vec![d.sheets[0].id],
+            ..all(&d)
+        };
+        let (made, doc) = nested(&d, &everything(&d), &params(), &over);
+        assert!(made.notes.iter().any(|n| n.id == STAYS));
+        assert_eq!(made.parts, 1);
+        let (was, now) = (placed(&d), placed(doc.data()));
+        assert_eq!(was[&shape], now[&shape]);
+        assert_ne!(was[&other], now[&other]);
+    }
+}
+
+/// A part keeps to sheets of its own thickness, material and cut, also when another sheet has all the room.
+#[test]
+fn a_part_keeps_to_its_material() {
+    let own = board(300.0, 200.0, 18.0);
+    let (mut birch, mut sent) = (own.clone(), own.clone());
+    birch.mat = "birch-ply".into();
+    sent.cut = "acrylic".into();
+    for other in [birch, sent, board(300.0, 200.0, 12.0)] {
+        assert_ne!(other, own);
+        let mut d = project(&[own.clone(), other.clone()], 18.0);
+        // two that need a sheet each, one on each sheet and one more on the second
+        add(&mut d, rect(10.0, 10.0, 200.0, 150.0), 2);
+        add(&mut d, rect(410.0, 10.0, 200.0, 150.0), 2);
+        add(&mut d, rect(420.0, 20.0, 200.0, 150.0), 2);
+        let (made, doc) = nested(&d, &everything(&d), &params(), &all(&d));
+        assert_eq!((made.parts, made.added()), (3, 1));
+        let d = doc.data();
+        let on = |id: u64| sheet_of(d, &placed(d)[&ObjectId::from_wire(id)]).unwrap();
+        let mut second = [on(2), on(3)];
+        second.sort_unstable();
+        assert_eq!((on(1), second), (0, [1, 2]));
+        let added = &d.sheets[1].stock;
+        assert_eq!(
+            (&added.mat, &added.cut, added.t),
+            (&other.mat, &other.cut, other.t)
+        );
+    }
+}
+
+/// What lies on no sheet takes the board of the sheet that is open.
+#[test]
+fn a_part_on_no_sheet_goes_on_the_board_that_is_open() {
+    let mut d = project(&[board(300.0, 200.0, 18.0), board(300.0, 200.0, 6.0)], 18.0);
+    add(&mut d, rect(0.0, 1000.0, 100.0, 100.0), 2);
+    for (active, want) in [(FIRST, 0), (d.sheets[0].id, 1)] {
+        let over = Over { active, ..all(&d) };
+        let (_, doc) = nested(&d, &everything(&d), &params(), &over);
+        let now = placed(doc.data());
+        assert_eq!(sheet_of(&d, now.values().next().unwrap()), Some(want));
+    }
+}
+
+/// An inlay's plug that was put on a sheet has its place there.
+#[test]
+fn a_plug_on_a_sheet_stays() {
+    let mut d = project(&[board(400.0, 300.0, 18.0)], 18.0);
+    let pocket = add(&mut d, rect(100.0, 100.0, 60.0, 40.0), 0);
+    assert!(shapes::add_operation(&mut d, &[pocket].into(), OpKind::Inlay).is_none());
+    let [.., cut, plug] = &d.ops[..] else {
+        panic!("a pocket and a plug");
+    };
+    let (cut, plug) = (cut.id, plug.id);
+    shapes::put_plug_on_sheet(&mut d, cut, plug, &PlugPlace::OwnBoard).unwrap();
+    let (made, doc) = nested(&d, &everything(&d), &params(), &all(&d));
+    assert!(made.notes.iter().any(|n| n.id == STAYS));
+    let (was, now) = (placed(&d), placed(doc.data()));
+    assert_ne!(was[&pocket], now[&pocket]);
+    let plugs: Vec<_> = d.loops.iter().filter(|l| l.uses_operation(plug)).collect();
+    assert!(!plugs.is_empty());
+    assert!(plugs.iter().all(|l| was[&l.id] == now[&l.id]));
+}

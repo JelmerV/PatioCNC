@@ -642,3 +642,63 @@ mod setting_warning_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use patiocnc_core::ids::{ObjectId, OperationId};
+    use patiocnc_core::model::Sheet;
+    use patiocnc_core::shapes;
+
+    /// The tabs of a shape on the second sheet are marked on that shape, whichever sheet is the first with a program.
+    #[test]
+    fn tabs_are_marked_where_they_are_on_every_sheet() {
+        for first_too in [true, false] {
+            let mut d = shapes::blank_project().data;
+            d.loops.clear();
+            let on_second = [d.stock.w + 100.0, 30.0];
+            let mut on = vec![on_second];
+            if first_too {
+                on.insert(0, [0.0, 0.0]);
+            }
+            for [x, y] in &on {
+                let (a, b) = ([x + 40.0, y + 40.0], [x + 100.0, y + 90.0]);
+                d.loops.push(shapes::new_rect(a, b, 0.0, None));
+            }
+            d.sheets.push(Sheet {
+                id: ObjectId::NONE,
+                x: on_second[0],
+                y: on_second[1],
+                stock: d.stock.clone(),
+                clamps: None,
+            });
+            let mut p = shapes::default_op_params(&d.tools[0].id);
+            (p.tabs, p.depth) = (true, d.stock.t);
+            let id = OperationId::from_wire(1).unwrap();
+            let name = String::new();
+            d.ops = vec![patiocnc_core::model::Operation { id, name, p }];
+            d.oid = 1;
+            d.loops.iter_mut().for_each(|l| l.ops = vec![id]);
+            patiocnc_core::ids::normalize(&mut d);
+            let made = patiocnc_core::sheets::generate(&d, patiocnc_core::Units::Metric).unwrap();
+            let mut parts = made.into_iter().map(|s| SheetPart {
+                index: s.index,
+                data: s.data,
+                output: Arc::new(s.out),
+            });
+            let state = ToolpathState {
+                first: parts.next(),
+                others: parts.collect(),
+                ..ToolpathState::new()
+            };
+            let marks = state.tab_marks(&d, 0);
+            for l in &d.loops {
+                let near = |m: &&[f64; 2]| {
+                    shapes::nearest_on_loop(l, **m).is_some_and(|(_, by, _)| by < 10.0)
+                };
+                assert_eq!(marks.iter().filter(near).count(), 4, "{marks:?}");
+            }
+            assert_eq!(marks.len(), 4 * d.loops.len());
+        }
+    }
+}

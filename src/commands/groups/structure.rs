@@ -1,6 +1,5 @@
 //! What is in which group: group, ungroup, put into a group and take out of one. Nothing that is cut changes.
 use super::{ask, lost_notice, only_regrouped, step, why, Answer, Done, Miss, Plan, Refused};
-use crate::cut_order::{ranks, Origin, Was};
 use crate::document::Document;
 use crate::i18n::{n_, tr, tr_f};
 use crate::ids::{Fresh, ObjectId};
@@ -9,7 +8,6 @@ use crate::parts::regroup::{
     copy_definitions, instances, into, loops, old_features, out, path, placed, placed_mut, points,
     put, rebase, scope_of, settle, take, Load, Scope,
 };
-use crate::parts::same::Differs;
 use crate::parts::{self, SEARCH_WORK};
 use crate::selection::Selection;
 use crate::shapes::{self, linked::Memo};
@@ -41,17 +39,16 @@ pub(super) fn grouped(before: &ProjectData, sel: &Selection, memo: &Memo) -> Res
     ask(reasons::group(before, sel))?;
     let scope = reasons::scope(before, sel).map_err(why)?;
     let all = reasons::whole(before, scope, sel);
-    let mut missed = None;
     for origin in origins(before, scope, &all) {
         match grouped_at(before, scope, &all, origin, memo) {
             Some(Ok(plan)) => return Ok(plan),
             // from another origin the start points and tabs may come out right
-            Some(Err(Miss::Cut(Differs::Shape))) => missed = Some(Miss::Cut(Differs::Shape)),
+            Some(Err(Miss::Cut)) => {}
             Some(Err(miss)) => return Err(miss.into()),
             None => {}
         }
     }
-    Err(missed.unwrap_or(Miss::Cut(Differs::Shape)).into())
+    Err(Miss::Cut.into())
 }
 
 /// The places to try for the new group's own origin: the one it lies in, where nothing has to be measured again but the start points
@@ -81,7 +78,7 @@ fn grouped_at(
     let new = New::group(&mut w);
     let (id, locked) = gather(&mut w, scope, all, at, new, &mut { SEARCH_WORK })?;
     crate::arrays::prune(&mut w);
-    let lost = match only_regrouped(before, &mut w, &Was::new(), memo) {
+    let lost = match only_regrouped(before, &mut w, memo) {
         Ok(lost) => lost,
         Err(miss) => return Some(Err(miss)),
     };
@@ -238,33 +235,27 @@ pub(super) fn together(
         ids: Selection::new(),
         lost: vec![],
     };
-    let mut was = Was::new();
     for id in ids {
-        let Some((own, held, from)) = opened(&all.data, *id, &mut was) else {
+        let Some((own, held, from)) = opened(&all.data, *id) else {
             continue;
         };
-        let one = brought(before, &own, &was, (&held, from), scope, false)?;
+        let one = brought(&own, (&held, from), scope, false)?;
         all.data = one.data;
         all.ids.extend(one.ids);
         all.lost.extend(one.lost);
     }
-    all.checked(before, &was, memo)
+    all.checked(before, memo)
 }
 
 /// Group `id`, which is in `scope`, taken apart by one level.
 fn apart(before: &ProjectData, scope: Scope, id: ObjectId, memo: &Memo) -> Result<Plan, Refused> {
-    let mut was = Was::new();
     let (own, all, from) =
-        opened(before, id, &mut was).ok_or_else(|| why(n_("The selection holds no group")))?;
-    moved(before, &own, &was, (&all, from), scope, memo)
+        opened(before, id).ok_or_else(|| why(n_("The selection holds no group")))?;
+    moved(before, &own, (&all, from), scope, memo)
 }
 
-/// `before` with what group `id` holds in a definition of its own, what that is and the definition. `was` gets the new ids.
-fn opened(
-    before: &ProjectData,
-    id: ObjectId,
-    was: &mut Was,
-) -> Option<(ProjectData, Selection, Scope)> {
+/// `before` with what group `id` holds in a definition of its own, what that is and the definition.
+fn opened(before: &ProjectData, id: ObjectId) -> Option<(ProjectData, Selection, Scope)> {
     let part = placed(before, id)?.part;
     let mut own = before.clone();
     let slots = (before.instances.iter())
@@ -274,12 +265,8 @@ fn opened(
     let mut from = part;
     if slots > 1 || crate::nesting::elsewhere(before).contains(&part) {
         // the copies keep the shapes, and these are new ones
-        let (of, new) = copy_definitions(&mut own, &[part].into());
+        let of = copy_definitions(&mut own, &[part].into());
         from = of.get(&part).copied().unwrap_or(part);
-        for (new, old) in new {
-            let old = was.get(&old).map_or(old, |w| w.id);
-            was.insert(new, Origin::of(old));
-        }
         if let Some(i) = placed_mut(&mut own, id) {
             i.part = from;
         }
@@ -288,9 +275,6 @@ fn opened(
     let all: Selection = shapes
         .chain(instances(&own, Some(from)).iter().map(|i| i.id))
         .collect();
-    for held in &all {
-        was.entry(*held).or_insert(Origin::of(*held)).out_of = vec![id];
-    }
     Some((own, all, Some(from)))
 }
 
@@ -324,7 +308,7 @@ fn reparented(
     to: Scope,
     memo: &Memo,
 ) -> Result<Plan, Refused> {
-    let mut plan = moved(d, d, &Was::new(), (all, from), to, memo)?;
+    let mut plan = moved(d, d, (all, from), to, memo)?;
     for p in &d.parts {
         if !plan.data.parts.iter().any(|q| q.id == p.id) {
             let text = tr_f("{name} is empty now, so it is gone.", &[("name", &p.name)]);
@@ -334,30 +318,20 @@ fn reparented(
     Ok(plan)
 }
 
-/// Moves `what` (shapes and groups, and where they are in `own`) to `to`. `own` cuts what `before` does; `was` says of its new ids what
-/// they stand for there. First as the groups lie, and when that would change what is cut, with every group on the way brought to the
+/// Moves `what` (shapes and groups, and where they are in `own`) to `to`. `own` cuts what `before` does. First as the groups lie, and when that would change what is cut, with every group on the way brought to the
 /// drawing's coordinates.
 fn moved(
     before: &ProjectData,
     own: &ProjectData,
-    was: &Was,
     (all, from): (&Selection, Scope),
     to: Scope,
     memo: &Memo,
 ) -> Result<Plan, Refused> {
-    let once = |straight| {
-        brought(before, own, was, (all, from), to, straight)
-            .and_then(|m| m.checked(before, was, memo))
-    };
-    let miss = match once(false) {
-        Ok(plan) => return Ok(plan),
-        Err(Miss::Cut(differs)) => differs,
-        Err(miss) => return Err(miss.into()),
-    };
-    match once(true) {
-        Ok(plan) => Ok(plan),
-        Err(Miss::Cut(Differs::Shape)) => Err(Miss::Cut(miss).into()),
-        Err(other) => Err(other.into()),
+    let once =
+        |straight| brought(own, (all, from), to, straight).and_then(|m| m.checked(before, memo));
+    match once(false) {
+        Err(Miss::Cut) => Ok(once(true)?),
+        done => Ok(done?),
     }
 }
 
@@ -371,8 +345,8 @@ struct Moved {
 }
 
 impl Moved {
-    fn checked(mut self, before: &ProjectData, was: &Was, memo: &Memo) -> Result<Plan, Miss> {
-        (self.lost).extend(only_regrouped(before, &mut self.data, was, memo)?);
+    fn checked(mut self, before: &ProjectData, memo: &Memo) -> Result<Plan, Miss> {
+        (self.lost).extend(only_regrouped(before, &mut self.data, memo)?);
         let mut done = Done {
             selection: self.ids,
             ..Done::default()
@@ -387,9 +361,7 @@ impl Moved {
 
 /// One way to do [`moved`]: with the groups on the way as they lie, or brought `straight` first.
 fn brought(
-    before: &ProjectData,
     own: &ProjectData,
-    was: &Was,
     (all, from): (&Selection, Scope),
     to: Scope,
     straight: bool,
@@ -399,7 +371,7 @@ fn brought(
     // the way out and in; that of a group in linked copies is only the step out of it
     let (up, down) = match (path(&w, from), path(&w, to)) {
         (Ok(up), Ok(down)) => (up, down),
-        _ if straight => return Err(Miss::Cut(Differs::Shape)),
+        _ if straight => return Err(Miss::Cut),
         _ => (last_step(&w, from), vec![]),
     };
     if straight {
@@ -421,7 +393,7 @@ fn brought(
         let gone = out(&w, &mut load, &inst, &old);
         // only one step onto the drawing says for sure what cannot follow there
         if !gone.is_empty() && (n > 0 || up.len() > 1) {
-            return Err(Miss::Cut(Differs::Shape));
+            return Err(Miss::Cut);
         }
         if gone.iter().any(|(_, inlay)| *inlay) {
             return Err(Miss::Why(tr("The plug of a linked inlay is made as the mirror image of its pocket where that lies on the stock. On the drawing it would be another plug than now, because the group is turned, mirrored or moved by part of 1/1000 mm. Turn, mirror or move the group back first.").into()));
@@ -436,24 +408,13 @@ fn brought(
     for id in &down[same..] {
         let inst = placed(&w, *id).cloned().unwrap_or_default();
         if !into(&mut load, &inst) {
-            return Err(Miss::Cut(Differs::Shape));
+            return Err(Miss::Cut);
         }
         load.loops.iter_mut().for_each(|l| l.arr = None);
         load.instances.iter_mut().for_each(|i| i.arr = None);
     }
     let ids = load.ids();
     put(&mut w, to, load);
-    if let (Some(to), Ok(_)) = (to, path(&w, to)) {
-        let rank = ranks(before);
-        if let Some(p) = w.parts.iter_mut().find(|p| p.id == to) {
-            let of = |id: &ObjectId| {
-                let o = was.get(id).cloned().unwrap_or(Origin::of(*id));
-                let own = rank.get(&(o.id, o.out_of.first().copied()));
-                own.or_else(|| rank.get(&(o.id, None))).copied()
-            };
-            p.loops.sort_by_key(|l| of(&l.id));
-        }
-    }
     settle(&mut w, to, all, &points, &mut work);
     for id in up.iter().rev() {
         drop_empty(&mut w, *id);
@@ -513,7 +474,7 @@ pub fn import(doc: &mut Document, drawing: Imported, name: &str, by: [f64; 2]) -
         let mut w = loose.clone();
         let new = New::called(&mut w, title, false);
         let made = gather(&mut w, None, &all, [0.0; 2], new, &mut { SEARCH_WORK });
-        let kept = only_regrouped(&loose, &mut w, &Was::new(), memo);
+        let kept = only_regrouped(&loose, &mut w, memo);
         Ok(match (made, kept) {
             (Some((id, _)), Ok(_)) => {
                 // the lock of a layer is one to unlock already

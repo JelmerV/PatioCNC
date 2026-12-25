@@ -482,18 +482,28 @@ fn a_new_operation_of_another_kind_inherits_every_key_but_these() {
     // characterization: current behaviour, see shapes::new_op_params (M13): besides those links, a new operation takes
     // every key of the last one (a pocket here) except what its kind resets; its kind's own keys and other kinds' keys come
     // along. The blank project has no pen, so Draw keeps the cutter; the roughing tool a relief picks is the one it had.
+    // Another tool, or another or no second tool, also drops the feeds and passes that were set for the last one's: a 1 mm
+    // ball nose took over the pass suggested for a V-bit.
     use OpKind as K;
+    let other_tool = |extra: &[&str]| {
+        let mut s = with(extra);
+        let own = ["custom", "passD", "tool", "vPass"];
+        s.extend(own.map(String::from));
+        s
+    };
     let want: BTreeMap<OpKind, BTreeSet<String>> = [
         (K::Outside, with(&["passD", "through", "throughOff"])),
         (K::Inside, with(&["passD", "through", "throughOff"])),
         (K::Online, with(&["passD", "through", "throughOff"])),
         (K::Pocket, with(&[])),
-        (K::VCarve, with(&["passD", "through", "throughOff", "tool"])),
+        (K::VCarve, other_tool(&["through", "throughOff"])),
         (K::Drill, with(&["passD", "through", "throughOff"])),
         (
             K::Bore,
             with(&[
+                "custom2",
                 "flat",
+                "flatPass",
                 "helix",
                 "leadR",
                 "passD",
@@ -506,20 +516,20 @@ fn a_new_operation_of_another_kind_inherits_every_key_but_these() {
         ),
         (
             K::Chamfer,
-            with(&[
+            other_tool(&[
                 "corners",
                 "depth",
+                "custom2",
                 "flat",
+                "flatPass",
                 "helix",
                 "leadR",
                 "overrun",
-                "passD",
                 "rest",
                 "side",
                 "tabs",
                 "through",
                 "throughOff",
-                "tool",
                 "tool2",
                 "wLeave",
             ]),
@@ -528,31 +538,28 @@ fn a_new_operation_of_another_kind_inherits_every_key_but_these() {
         (K::Plug, with(&["passD", "through", "throughOff"])),
         (
             K::Relief,
-            with(&["leadR", "passD", "tabs", "through", "throughOff", "tool"]),
+            other_tool(&["leadR", "tabs", "through", "throughOff"]),
         ),
         (
             K::Photo,
-            with(&[
-                "custom2",
+            other_tool(&[
                 "dMan",
                 "depth",
                 "fDir",
                 "fOff",
                 "fSo",
+                "custom2",
                 "flat",
-                "flatCusp",
                 "flatPass",
+                "flatCusp",
                 "flatStock",
                 "leadR",
-                "passD",
                 "rOff",
                 "rest",
                 "tabs",
                 "through",
                 "throughOff",
-                "tool",
                 "tool2",
-                "vPass",
             ]),
         ),
         (
@@ -562,6 +569,7 @@ fn a_new_operation_of_another_kind_inherits_every_key_but_these() {
                 "custom",
                 "custom2",
                 "depth",
+                "flatPass",
                 "leadR",
                 "passD",
                 "tabs",
@@ -572,16 +580,16 @@ fn a_new_operation_of_another_kind_inherits_every_key_but_these() {
         ),
         (
             K::Flute,
-            with(&[
+            other_tool(&[
+                "custom2",
                 "flat",
+                "flatPass",
                 "helix",
                 "leadR",
-                "passD",
                 "rest",
                 "tabs",
                 "through",
                 "throughOff",
-                "tool",
                 "tool2",
             ]),
         ),

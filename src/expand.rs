@@ -7,7 +7,7 @@
 //!   copy of one, makes no shape and no tab; a hidden instance, shape or layer is cut as usual. A project with no live array, no
 //!   instance, no Part and no operation by layer comes back borrowed and unchanged, and the result has none left (a shape on an
 //!   operation's layers is linked to it, and the operation's `layers` emptied), so expanding twice is expanding once. The shapes
-//!   come in the cutting order (`cut_order`).
+//!   come in a fixed order: the loose ones, their array copies, those of the instances, and the array copies of these.
 //!   A project with flipped flute paths comes back as a copy too, with the flips resolved to its shapes (`flute::project`).
 //! - [`for_display`] (the 2D canvas): the synthetic shapes only, a skipped instance included and marked (`ShapeRef::skipped`), a
 //!   hidden instance, shape or layer left out.
@@ -18,7 +18,6 @@
 //! The canvas carries these as `SyntheticId` alongside geometry and provenance. Only the temporary cutting projection
 //! encodes them in loop and tab IDs for existing consumers.
 use crate::arrays::{self, Cell};
-use crate::cut_order::{Order, Slot};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{GridArray, LoopData, PartInstance, ProjectData};
 use crate::nesting::{Defs, Level};
@@ -241,41 +240,6 @@ fn level_shapes(
         .collect()
 }
 
-/// What [`cut`] needs to put the shapes it makes in the cutting order: one slot per shape, in the order they are made.
-struct Ordering {
-    slots: Vec<Slot>,
-    /// Each array's index, by id.
-    arrays: HashMap<i64, usize>,
-    /// Each instance's first place, by id, and the number of places so far.
-    places: HashMap<ObjectId, usize>,
-    count: usize,
-}
-
-impl Ordering {
-    /// None when the project has no key: the shapes are made in the default order.
-    fn new(d: &ProjectData) -> Option<Self> {
-        (!d.cut_order.is_empty()).then(|| Self {
-            slots: (d.loops.iter().enumerate())
-                .map(|(index, l)| Slot {
-                    shape: l.id,
-                    place: None,
-                    index,
-                    cell: None,
-                })
-                .collect(),
-            arrays: (d.arrays.iter().enumerate().rev())
-                .map(|(i, g)| (g.id, i))
-                .collect(),
-            places: HashMap::new(),
-            count: 0,
-        })
-    }
-
-    fn cell(&self, (array, col, row): CellId) -> (usize, u32, u32) {
-        (self.arrays.get(&array).copied().unwrap_or(0), row, col)
-    }
-}
-
 fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef>) {
     let own = |d: &ProjectData| {
         if provenance {
@@ -299,22 +263,7 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
     let mut e = d.clone();
     let mut prov = own(d);
     let mut seen = HashSet::new();
-    let mut ordering = Ordering::new(d);
-    let at: HashMap<ObjectId, usize> = match &ordering {
-        Some(_) => (d.loops.iter().enumerate().rev())
-            .map(|(i, l)| (l.id, i))
-            .collect(),
-        None => HashMap::new(),
-    };
     for cp in shape_copies(d) {
-        if let Some(o) = &mut ordering {
-            o.slots.push(Slot {
-                shape: cp.src,
-                place: None,
-                index: at.get(&cp.src).copied().unwrap_or(0),
-                cell: Some(o.cell((cp.array, cp.cell.col, cp.cell.row))),
-            });
-        }
         let r = ShapeRef {
             shape: cp.src,
             instance: None,
@@ -336,14 +285,7 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
     let mut plugs: HashMap<ObjectId, OperationId> = HashMap::new();
     for (inst, cell) in placements_in(d, &defs) {
         let levels = defs.levels(&inst);
-        let base = ordering.as_mut().map_or(0, |o| {
-            let base = *o.places.entry(inst.id).or_insert(o.count);
-            if cell.is_none() {
-                o.count += levels.len();
-            }
-            base
-        });
-        for (k, level) in levels.iter().enumerate() {
+        for level in &levels {
             // made before the skip test, so the ids handed out follow the same order as in `for_display`
             let mut made = level_shapes(level, inst.id, cell, &mut seen);
             if level.place.skip {
@@ -378,29 +320,12 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
                     }
                 }
             }
-            for (index, shape) in made.into_iter().enumerate() {
-                if let Some(o) = &mut ordering {
-                    o.slots.push(Slot {
-                        shape: shape.source.shape,
-                        place: Some(base + k),
-                        index,
-                        cell: cell.map(|c| o.cell(c)),
-                    });
-                }
+            for shape in made {
                 e.loops.push(shape.geometry);
                 if provenance {
                     prov.push(shape.source);
                 }
             }
-        }
-    }
-    debug_assert!(ordering.iter().all(|o| o.slots.len() == e.loops.len()));
-    if let Some(o) = ordering.filter(|o| o.slots.len() == e.loops.len()) {
-        let order = Order::new(d, &defs, &d.cut_order).sorted(&o.slots);
-        let mut loops: Vec<Option<LoopData>> = e.loops.drain(..).map(Some).collect();
-        e.loops = order.iter().filter_map(|&i| loops[i].take()).collect();
-        if provenance {
-            prov = order.iter().map(|&i| prov[i]).collect();
         }
     }
     // operations by layer: each shape on an operation's layers (array copies and Part shapes included, hidden layers too) is cut by
@@ -427,7 +352,6 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
     e.arrays.clear();
     e.parts.clear();
     e.instances.clear();
-    e.cut_order.clear();
     (Cow::Owned(e), prov)
 }
 

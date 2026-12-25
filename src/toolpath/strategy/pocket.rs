@@ -5,9 +5,7 @@ use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{mk_jobs_cancel, no_toolpath_reason, Job, OpCtx, PlanTool};
 use super::super::runs::{run_jobs, run_with_finish, Finish};
 use super::super::{num, to_fixed, tool_label, ToolGeo};
-use super::profile::{
-    emit_by_pass, prepare_jobs, relieve, sharp_corners_note, wall_dists, WallJobs,
-};
+use super::profile::{emit_by_pass, prepare_jobs, relief_notes, relieve, wall_dists, WallJobs};
 use super::{
     jobs_bytes, op_header_comment, paths_bytes, prepare_cut, second_tool_passes, OpInput, Planned,
     PrepInput, PreparedState, ResolvedTools, TypedStrategy,
@@ -141,12 +139,9 @@ fn prepare_rest(
         return Err(GenError::Cancelled);
     }
     let rs = rt.dia / 2.0;
-    let sharp = corners.map(|_| Arc::new(corner_relief::find_design_corners(region, true)));
-    if corners.is_some() {
-        let n = corner_relief::too_sharp(region, true);
-        if n > 0 {
-            notes.push(sharp_corners_note(&pre, n));
-        }
+    let sharp = corners.map(|style| Arc::new(corner_relief::relieved(region, true, style, rs)));
+    if let Some(style) = corners {
+        notes.extend(relief_notes(&pre, region, true, style, rs));
     }
     // the tool starts a relief a radius from both walls: the area has to reach that far, and a little on
     let visit: Vec<([f64; 2], f64)> = (sharp.iter().flat_map(|s| s.iter()))

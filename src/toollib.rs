@@ -285,14 +285,20 @@ pub fn chip_load(t: &Tool) -> Option<f64> {
 }
 
 /// A typical chip-load range (mm per tooth) for wood, MDF and plastics on a light machine. It grows with the
-/// diameter; ball and V-shaped bits take less because only part of their edge is cutting.
+/// diameter; ball and V-shaped bits take less because only part of their edge is cutting. A tapered ball nose cuts with its ball, which
+/// can be a tenth of its diameter: the ball counts.
 pub fn chip_load_range(t: &Tool) -> (f64, f64) {
     let k = match t.shape.as_str() {
         "ball" | "bull" | "taper" | "arc" => 0.8,
         "vbit" | "engrave" => 0.5,
         _ => 1.0,
     };
-    let mid = (0.012 * t.dia * k).clamp(0.004, 0.12);
+    let width = if t.shape == "taper" {
+        t.dia.min(2.0 * t.tip)
+    } else {
+        t.dia
+    };
+    let mid = (0.012 * width * k).clamp(0.004, 0.12);
     (0.45 * mid, 1.5 * mid)
 }
 
@@ -547,7 +553,13 @@ pub fn reassign_missing(ops: &mut [Operation], tools: &[Tool]) -> usize {
     let mut n = 0;
     for o in ops.iter_mut() {
         if !tools.iter().any(|t| t.id == o.p.tool) {
-            o.p.tool = first.id.clone();
+            // without what was set for the lost one: its pass can be many times what the first tool takes
+            crate::opkind::edit::pick_tool(
+                &mut o.p,
+                crate::opkind::Setting::Tool,
+                Some(first.id.clone()),
+                tools,
+            );
             n += 1;
         }
     }

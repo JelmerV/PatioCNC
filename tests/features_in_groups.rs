@@ -6,7 +6,7 @@ mod inlays;
 pub(crate) mod sets;
 mod turned;
 
-use super::group_order::{grid, sequence};
+use super::group_cuts::{grid, shapes_cut};
 use patiocnc_core::commands::{modify, parts as commands, scripted};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
@@ -18,7 +18,7 @@ use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes::linked::{self, check_cutting, Feature};
 use patiocnc_core::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
 use patiocnc_core::shapes::{self, LinkedOffset, OffsetSide};
-use patiocnc_core::{cut_order, load_project_with_report, parts, save_project, why};
+use patiocnc_core::{load_project_with_report, parts, save_project, why};
 
 fn id(n: u64) -> ObjectId {
     ObjectId::from_wire(n)
@@ -47,7 +47,7 @@ fn programs(d: &ProjectData) -> Vec<Result<Vec<String>, String>> {
 }
 
 fn cut_the_same(a: &ProjectData, b: &ProjectData, what: &str) {
-    assert!(sequence(a) == sequence(b), "{what}: other shapes");
+    assert!(shapes_cut(a) == shapes_cut(b), "{what}: other shapes");
     let (a, b) = (programs(a), programs(b));
     assert!(
         a.iter().all(Result::is_ok),
@@ -61,15 +61,10 @@ fn edit<R>(doc: &mut Document, f: impl FnOnce(&mut ProjectData) -> R) -> R {
     scripted::run(doc, None, f).expect("a valid batch").value
 }
 
-/// Makes a group of `sel` that keeps the cutting order.
+/// Makes a group of `sel`.
 fn group(doc: &mut Document, sel: &Selection) -> ObjectId {
     assert_eq!(why::make_part(doc.data(), sel), None);
-    edit(doc, |d| {
-        let order = cut_order::explicit(d);
-        let made = parts::make_part(d, sel, "Group");
-        cut_order::record(d, order);
-        made.unwrap()
-    })
+    edit(doc, |d| parts::make_part(d, sel, "Group").unwrap())
 }
 
 /// Undo takes the last step back exactly, and redo brings it again.
@@ -279,7 +274,7 @@ fn a_feature_in_a_group_is_cut_and_changed_as_on_the_drawing() {
             let before = held.data().clone();
             edit(&mut loose, |d| change_source(d, source));
             edit(&mut held, |d| change_source(d, source));
-            assert_ne!(sequence(loose.data()), sequence(&d));
+            assert_ne!(shapes_cut(loose.data()), shapes_cut(&d));
             cut_the_same(held.data(), loose.data(), &format!("{name}, changed"));
             there_and_back(&mut held, &before);
 
@@ -294,8 +289,8 @@ fn a_feature_in_a_group_is_cut_and_changed_as_on_the_drawing() {
             let before = held.data().clone();
             edit(&mut held, |d| change_source(d, source));
             assert_ne!(
-                sequence(held.data()),
-                sequence(&before),
+                shapes_cut(held.data()),
+                shapes_cut(&before),
                 "{name}: it follows"
             );
             assert_eq!(check_cutting(held.data()), Ok(()), "{name}");
@@ -326,7 +321,7 @@ fn a_tile_origin_on_half_a_step_rounds_as_on_the_drawing() {
         add(&mut d, f);
         let mut held = doc(&d);
         group(&mut held, &whole(&d));
-        assert!(sequence(held.data()) == sequence(&d), "{k}");
+        assert!(shapes_cut(held.data()) == shapes_cut(&d), "{k}");
         assert_eq!(check_cutting(held.data()), Ok(()));
     }
 }
@@ -406,7 +401,11 @@ fn a_plug_stays_on_its_blank_wherever_its_group_goes() {
     edit(&mut held, |d| {
         parts::translate_selection(d, &[top].into_iter().collect(), 7.25, 3.5);
     });
-    assert_ne!(sequence(held.data()), sequence(&before), "the pocket moved");
+    assert_ne!(
+        shapes_cut(held.data()),
+        shapes_cut(&before),
+        "the pocket moved"
+    );
     assert!(plug(held.data()) == was, "the plug did not");
     // as on the drawing, to the last digit
     let mut loose = doc(&d);

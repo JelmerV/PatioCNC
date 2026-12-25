@@ -238,7 +238,7 @@ mod tests {
     #[test]
     fn the_cleanup_tool_cuts_the_reliefs() {
         use crate::{generate, Units};
-        for style in ["dogbone", "tbone"] {
+        for style in ["dogbone", "tbone", "tbone-short"] {
             for leave in [None, Some(0.3)] {
                 let mut d = pocket_project(true);
                 (d.ops[0].p.corners, d.ops[0].p.w_leave) = (Some(style.into()), leave);

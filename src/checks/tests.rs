@@ -544,7 +544,7 @@ fn notched(corners: Option<&str>) -> ProjectData {
 /// The corner relief an operation asks for leaves its shape on purpose. It was reported as cutting past the design at every corner.
 #[test]
 fn a_corner_relief_that_was_asked_for_is_no_overcut() {
-    for corners in ["dogbone", "tbone"] {
+    for corners in ["dogbone", "tbone", "tbone-short"] {
         for kind in ["pocket", "inside"] {
             let mut d = proj(kind, 3.0);
             d.machine = None;

@@ -85,7 +85,7 @@ Differences from the VCarve files, all on purpose (checked by `tests/tx35.rs`):
 Every tool a job uses needs its slot: the export stops and names every tool without one. Set the slots in the app: File → Machines…,
 the TX-35, the **Tool rack** tab. One row per slot: pick the tool from your tool library (by its name and size), type the slot number (`T`)
 and, only when the offset register is not the slot number, the length offset (`H`). A slot two rows share, a tool in two slots, slot 0 or a
-tool the library does not have is shown in red at its row. The rack is saved in this folder's `machine.json` (`toolTable`) and goes into
+tool the library does not have is shown in red at its row. A row can carry a note, such as the slot's collet, and can be an empty slot. The rack is saved in this folder's `machine.json` (`toolTable`) and goes into
 every project that uses the machine; the tool library window shows each tool's slot on the project's machine.
 
 The settings of the post (`post_props` below) are on the **Post** tab of the same window, with **Test post** (the test program as this post

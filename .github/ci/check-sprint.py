@@ -43,6 +43,18 @@ SHARED_CONTRACT_FAMILIES = {
     "post": ("src/post",),
 }
 
+# Written by `patio-i18n` or by the sprint's one translation PR, and regenerated on a conflict, so never an ownership overlap
+# (docs/engineering/sprint.md#leftovers-and-translations).
+REGENERATED = "locales/"
+
+# GUI code that only shows things: a leaf change. Everything else in gui/ keeps the shared-contract floor, and so do the
+# operation cards and Job setup, which set what is cut.
+GUI_LEAF = tuple(f"gui/src/{name}" for name in (
+    "panels/", "widgets/", "widgets.rs", "fields/", "fields.rs", "theme/", "notices/", "notices.rs", "canvas/overlays/",
+    "view3d/", "view3d.rs", "about.rs", "tips.rs", "tour.rs", "viewcube.rs", "zoomcard.rs",
+))
+GUI_NOT_LEAF = ("gui/src/panels/project/cards/", "gui/src/panels/stock.rs")
+
 MAX_CORRECTION_CYCLES = 3
 
 KEY_LINE = re.compile(
@@ -330,7 +342,8 @@ def ownership_conflicts(mine, other):
     theirs = ownership_paths(other)
     number = other.get("number")
     problems = []
-    overlap = next(((a, b) for a in mine for b in theirs if patterns_overlap(a, b)), None)
+    claims = [[p for p in paths if not normalize_path(p).startswith(REGENERATED)] for paths in (mine, theirs)]
+    overlap = next(((a, b) for a in claims[0] for b in claims[1] if patterns_overlap(a, b)), None)
     if overlap:
         problems.append(f"ownership: {overlap[0]!r} overlaps open PR #{number} ({overlap[1]!r}); serialize or transfer the claim")
     families = sorted(shared_families_for(mine) & shared_families_for(theirs))
@@ -347,7 +360,9 @@ def verification_rows(paths, declared):
             rows.add("docs")
         elif path.startswith(".github/"):
             rows.add("ci")
-        elif path.startswith(("tests/", "examples/", "src/import/", "gui/src/windows/")) and path.endswith(".rs"):
+        elif path.startswith(REGENERATED):
+            rows.add("leaf")
+        elif path.startswith(("tests/", "examples/", "src/import/") + GUI_LEAF) and path.endswith(".rs")                 and not path.startswith(GUI_NOT_LEAF):
             if Path(path).name in {"main.rs", "mod.rs", "lib.rs"} or path.startswith("tests/support/"):
                 rows.add("shared contract")
             else:

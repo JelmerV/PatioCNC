@@ -108,6 +108,26 @@ pub fn picker(
     tools: &[Tool],
     only: impl Fn(&Tool) -> bool,
 ) -> (egui::Response, Option<Picked>) {
+    let (r, picked, _) = picker_with(ui, id, width, shown, current, rack, used, tools, only, None);
+    (r, picked)
+}
+
+/// [`picker`] with one more choice that is no tool, `none` (its text and tip), above the list. The last value is true when it was
+/// chosen; it is marked as the choice in use while `current` is empty.
+#[allow(clippy::too_many_arguments)]
+pub fn picker_with(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    width: f32,
+    shown: String,
+    current: Option<&str>,
+    rack: &[(String, u16)],
+    used: &[String],
+    tools: &[Tool],
+    only: impl Fn(&Tool) -> bool,
+    none: Option<(&str, &str)>,
+) -> (egui::Response, Option<Picked>, bool) {
+    let mut none_picked = false;
     let cid = egui::Id::unique(id);
     let (qid, oid) = (cid.with("q"), cid.with("opened"));
     let mut picked: Option<Picked> = None;
@@ -124,7 +144,14 @@ pub fn picker(
         if te.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             if let Some(t) = list.first() { picked = Some(Picked::Tool(t.id.clone())); }
         }
-        egui::ScrollArea::vertical().max_height(340.0).auto_shrink([false, true]).show_following(ui, |ui| {
+        // above the list, so it needs no scrolling; the list gives up that room, or the last row would fall outside the panel
+        let mut list_h = 340.0;
+        if let Some((text, tip)) = none {
+            none_picked = ui.selectable_label(current == Some(""), text).on_hover_text(tip).clicked();
+            ui.add_space(4.0);
+            list_h -= 60.0;
+        }
+        egui::ScrollArea::vertical().max_height(list_h).auto_shrink([false, true]).show_following(ui, |ui| {
             if list.is_empty() { ui.weak(tr("No tool matches.")); }
             let mut job_shown = false;
             // the tools in the machine's rack come first (they are loaded already), then the others this job uses: most jobs need only
@@ -183,11 +210,11 @@ pub fn picker(
         });
         ui.separator();
         if ui.selectable_label(false, tr("Manage tools…")).on_hover_text(tr("Open the tool library")).clicked() { picked = Some(Picked::Manage); }
-        if picked.is_some() { ui.close(); }
+        if picked.is_some() || none_picked { ui.close(); }
         ui.data_mut(|d| d.insert_temp(qid, q));
         // egui closes a combo popup on any click inside it; a click on a group header or the search box should leave it open
         let inside = ui.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| ui.min_rect().expand(8.0).contains(p)));
-        if inside && picked.is_none() { keep = true; }
+        if inside && picked.is_none() && !none_picked { keep = true; }
     });
     if keep {
         crate::widgets::reopen_combo(ui, cid);
@@ -198,7 +225,7 @@ pub fn picker(
             d.remove::<bool>(oid);
         });
     }
-    (out.response, picked)
+    (out.response, picked, none_picked)
 }
 
 #[cfg(test)]

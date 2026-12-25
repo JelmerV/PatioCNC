@@ -1,8 +1,8 @@
-//! What is left keeps its place in the cutting order (G14), whatever goes and by whichever command: random drawings with groups in
-//! groups, linked copies, live arrays of shapes and of groups, linked offsets, a text, flutes and start points. After each step that
-//! removes something the order and the program are compared with those of the same shapes without any group or array, in the order
-//! they had. `KEPT_ORDER_SEEDS` sets how many drawings, `KEPT_ORDER_FROM` the first.
-use super::group_order::{program, sequence, Rng};
+//! What is left is cut as it was, whatever goes and by whichever command: random drawings with groups in groups, linked copies, live
+//! arrays of shapes and of groups, linked offsets, a text, flutes and start points. After each step that removes something the shapes
+//! and the cuts are compared with those of the same shapes without any group or array. `WHAT_IS_LEFT_SEEDS` sets how many drawings,
+//! `WHAT_IS_LEFT_FROM` the first.
+use super::group_cuts::{same_work, Rng};
 use patiocnc_core::commands::{self, arrays, delete_selection, groups, join, linked, parts as pc};
 use patiocnc_core::document::Document;
 use patiocnc_core::expand::{self, ShapeRef};
@@ -130,7 +130,7 @@ fn plain(now: &ProjectData, was: &[Cut]) -> ProjectData {
         .collect();
     assert!(left.is_empty());
     (d.instances, d.parts, d.arrays) = Default::default();
-    (d.groups, d.cut_order) = Default::default();
+    d.groups.clear();
     patiocnc_core::ids::normalize(&mut d);
     d
 }
@@ -144,17 +144,6 @@ fn source_lost(d: &ProjectData) -> bool {
         .collect();
     let groups = (d.groups.iter()).chain(d.parts.iter().flat_map(|p| &p.groups));
     (groups.filter_map(|g| g.linked.as_ref())).any(|f| f.sources().any(|id| !shapes.contains(&id)))
-}
-
-/// Whether `a` and `b` cut the same shapes in another order.
-fn reordered(a: &ProjectData, b: &ProjectData) -> bool {
-    let of = |d| -> Vec<_> { sequence(d).into_iter().map(|l| (l.ops, l.pts)).collect() };
-    let (a, b) = (of(a), of(b));
-    let (mut x, mut y) = (a.clone(), b.clone());
-    x.sort();
-    y.sort();
-    // an array spaced by gaps comes out otherwise when what it repeats changes
-    x == y && a != b
 }
 
 /// One step that makes something. False when it is none of those.
@@ -195,17 +184,11 @@ fn build(rng: &mut Rng, doc: &mut Document, step: usize) -> bool {
             }
         }
         9 => {
-            let before = doc.data().clone();
-            doc.take_follow_note();
             pc::make_unique(doc, &some(rng, &tops, 1)).unwrap();
-            told(&before, doc, "make unique");
         }
         10 => {
             let gone = some(rng, &tops, 1);
-            let before = doc.data().clone();
-            doc.take_follow_note();
             pc::break_into_shapes(doc, &gone).unwrap();
-            told(&before, doc, "break");
         }
         11 => {
             if let Some(a) = d.arrays.first() {
@@ -215,16 +198,6 @@ fn build(rng: &mut Rng, doc: &mut Document, step: usize) -> bool {
         _ => {}
     }
     true
-}
-
-/// The note says that the order changed when it did, and only then.
-fn told(before: &ProjectData, doc: &mut Document, what: &str) {
-    let note = doc.take_follow_note().unwrap_or_default();
-    assert_eq!(
-        note.matches("another order").count(),
-        usize::from(reordered(before, doc.data())),
-        "{what}: {note}"
-    );
 }
 
 /// One step that removes something, by its name.
@@ -304,12 +277,12 @@ fn remove(rng: &mut Rng, doc: &mut Document) -> &'static str {
 }
 
 #[test]
-fn what_is_left_keeps_its_order_and_its_program() {
+fn what_is_left_is_cut_as_it_was() {
     let from_env = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
-    let from = from_env("KEPT_ORDER_FROM").unwrap_or(1200);
-    let seeds = from_env("KEPT_ORDER_SEEDS").unwrap_or(60);
-    // by step: how often, of those with a key, with a live array of loose shapes besides, and with a program to compare
-    let mut done: BTreeMap<&str, [usize; 4]> = BTreeMap::new();
+    let from = from_env("WHAT_IS_LEFT_FROM").unwrap_or(1200);
+    let seeds = from_env("WHAT_IS_LEFT_SEEDS").unwrap_or(60);
+    // by step: how often, and how often with something left to compare
+    let mut done: BTreeMap<&str, [usize; 2]> = BTreeMap::new();
     let mut failed = vec![];
     for seed in from..from + seeds {
         let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
@@ -323,7 +296,6 @@ fn what_is_left_keeps_its_order_and_its_program() {
                 build(&mut rng, &mut doc, step);
                 continue;
             }
-            doc.take_follow_note();
             let before = doc.data().clone();
             let steps = doc.history().undo_len();
             let what = remove(&mut rng, &mut doc);
@@ -332,57 +304,31 @@ fn what_is_left_keeps_its_order_and_its_program() {
                 continue;
             }
             let (was, now) = (refs(&before), refs(&after));
-            let want: Vec<_> = was.iter().filter(|r| now.contains(r)).collect();
-            let have: Vec<_> = now.iter().filter(|r| was.contains(r)).collect();
-            // the pieces of a trimmed shape that meet again are one new path, which comes last
-            let result = doc.selection().clone();
-            let trimmed = |r: &&Cut| what == "trim" && result.contains(&r.0.shape);
-            let others = |of: &[&Cut]| -> Vec<Cut> {
-                of.iter().filter(|r| !trimmed(r)).map(|r| **r).collect()
-            };
+            // of what was there, all that the project still has
+            let left = |r: &&Cut| now.contains(r);
+            let mut want: Vec<ObjectId> = was.iter().filter(left).map(|r| r.1).collect();
+            let mut have: Vec<ObjectId> = now.iter().map(|r| r.1).collect();
             let count = done.entry(what).or_default();
             count[0] += 1;
-            if !before.cut_order.is_empty() {
+            want.sort_unstable();
+            have.sort_unstable();
+            if want == have && !now.is_empty() {
                 count[1] += 1;
-                count[2] += usize::from(before.loops.iter().any(|l| l.arr.is_some()));
-            }
-            let note = doc.take_follow_note().unwrap_or_default();
-            if others(&want) != others(&have) || note.contains("another order") {
-                failed.push(format!("{seed}.{step} {what}: {want:?}\n{have:?}\n{note}"));
-                continue;
-            }
-            if want == have && now.len() == have.len() && !now.is_empty() {
                 let loose = plain(&after, &was);
-                for units in [Units::Metric, Units::Imperial] {
-                    let (a, b) = (program(&after, units), program(&loose, units));
-                    if let (Ok(a), Ok(b)) = (&a, &b) {
-                        count[3] += 1;
-                        if a.0 != b.0 {
-                            failed.push(format!("{seed}.{step} {what}: another program"));
-                        }
-                    }
-                    if a.is_ok() != b.is_ok() && !source_lost(&after) {
-                        let why = [a.err(), b.err()];
-                        failed.push(format!(
-                            "{seed}.{step} {what}: only one is refused: {why:?}"
-                        ));
-                    }
+                if !same_work(&after, &loose) && !source_lost(&after) {
+                    failed.push(format!("{seed}.{step} {what}: another cut"));
                 }
             }
             // one step, there and back
             assert_eq!(doc.history().undo_len(), steps + 1, "{seed}.{step} {what}");
             doc.undo(Scope::All).unwrap();
-            assert_eq!(doc.data().cut_order, before.cut_order);
             assert_eq!(doc.data().loops, before.loops);
             doc.redo(Scope::All).unwrap();
             assert_eq!(*doc.data(), after, "{seed}.{step} {what}");
         }
     }
-    eprintln!("steps, with a key, with an array of loose shapes too, programs: {done:#?}");
+    eprintln!("steps, with something to compare: {done:#?}");
     assert!(failed.is_empty(), "{}: {}", failed.len(), failed.join("\n"));
-    if seeds >= 60 {
-        let keyed: usize = done.values().map(|c| c[1]).sum();
-        let arrays: usize = done.values().map(|c| c[2]).sum();
-        assert!(keyed > 40 && arrays > 4, "{done:?}");
-    }
+    let compared: usize = done.values().map(|c| c[1]).sum();
+    assert!(seeds < 60 || compared > 40, "{done:?}");
 }

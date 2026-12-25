@@ -153,6 +153,31 @@ fn every_fixture_is_within_its_bound_both_ways() {
 }
 
 #[test]
+fn a_sparse_reading_keeps_the_tolerance_with_fewer_points() {
+    for (name, c) in fixtures() {
+        for tol in [0.05, 0.005, 0.0005] {
+            let l = c.lower_sparse(tol, LowerLimits::default(), NONE).unwrap();
+            assert!(l.max_err_mm <= tol, "{name} {tol}: bound {}", l.max_err_mm);
+            let (a, b) = hausdorff(&c, &l, 4000);
+            assert!(a <= l.max_err_mm + 1e-9, "{name} {tol}: curve->poly {a}");
+            assert!(b <= l.max_err_mm + 1e-9, "{name} {tol}: poly->curve {b}");
+            for (i, &k) in l.seg_start.iter().enumerate() {
+                assert_eq!(l.pts[k], c.node(i).unwrap(), "{name} {tol}: node {i}");
+            }
+            let halved = lower(&c, tol).pts.len();
+            assert!(l.pts.len() <= halved, "{name} {tol}: {}", l.pts.len());
+        }
+    }
+    // a smooth curve: at least a fifth fewer than halving it gives
+    let s = &fixtures()[0].1;
+    let sparse = s
+        .lower_sparse(0.0007, LowerLimits::default(), NONE)
+        .unwrap();
+    let (n, halved) = (sparse.pts.len(), lower(s, 0.0007).pts.len());
+    assert!(n * 5 <= halved * 4, "{n} of {halved}");
+}
+
+#[test]
 fn subdivision_follows_curvature_not_a_fixed_density() {
     let straightish = &fixtures()[4].1;
     let tight = &fixtures()[1].1;

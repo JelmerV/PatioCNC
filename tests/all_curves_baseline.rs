@@ -631,9 +631,14 @@ fn contour_of(ring: &[Piece]) -> Contour {
     c.close().expect("a closed outline")
 }
 
-/// "Patio" in Inter SemiBold, capitals 20 mm high, from (20, 40): the font's outlines, and the three shapes of each.
+/// "Patio", capitals 20 mm high.
 fn word() -> (Vec<Vec<Piece>>, [Vec<LoopData>; 3]) {
-    let (text, size, origin) = ("Patio", 20.0, [20.0, 40.0]);
+    set("Patio", 20.0)
+}
+
+/// `text` in Inter SemiBold, capitals `size` mm high, from (20, 40): the font's outlines, and the three shapes of each.
+fn set(text: &str, size: f64) -> (Vec<Vec<Piece>>, [Vec<LoopData>; 3]) {
+    let origin = [20.0, 40.0];
     let poly = text_loops(
         INTER,
         0,
@@ -696,6 +701,9 @@ fn text_vcarve() {
 fn latency() {
     let (_, e) = ellipse();
     let (_, w) = word();
+    // small letters hold as many curves in fewer of today's points, and a line of text many letters
+    let (_, small) = set("Patio", 6.0);
+    let (_, line) = set("Robin feeder since 2026", 8.0);
     let (_, rr) = rect(8.0);
     let poly = shapes::new_rect([20.0, 20.0], [100.0, 70.0], 8.0, None);
     let rounded = [
@@ -710,6 +718,8 @@ fn latency() {
         ("ellipse outside", Cut::Outside, &e),
         ("ellipse pocket", Cut::Pocket, &e),
         ("text V-carve", Cut::VCarve, &w),
+        ("text V-carve, 6 mm", Cut::VCarve, &small),
+        ("text V-carve, a line, 8 mm", Cut::VCarve, &line),
     ] {
         for units in [Units::Metric, Units::Imperial] {
             let projects: Vec<ProjectData> =

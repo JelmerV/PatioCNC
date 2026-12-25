@@ -720,3 +720,21 @@ fn an_operation_that_cuts_a_layer_keeps_its_even_tabs() {
         assert_eq!(a.doc.data().ops[0].p.tab_pts.is_none(), by_layer);
     }
 }
+
+/// A row as wide as four switches side by side put every label of the card above its field.
+#[test]
+fn the_card_keeps_its_labels_beside_the_fields() {
+    for kind in [OpKind::Outside, OpKind::Pocket] {
+        let (ctx, mut a, mut t) = card_app(|d| {
+            let f = tool_of(d, "flat");
+            let p = &mut d.ops[0].p;
+            (p.kind, p.tool) = (kind, f);
+            p.corners = Some("tbone-short".into());
+        });
+        crate::fields::row::seen::take(&ctx);
+        run(&ctx, &mut a, &mut t, vec![]);
+        let seen = crate::fields::row::seen::take(&ctx);
+        assert!(!seen.is_empty(), "{kind:?}: the card was drawn");
+        assert!(seen.iter().all(|s| !s.stacked), "{kind:?}: {seen:?}");
+    }
+}

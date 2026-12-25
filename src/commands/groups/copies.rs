@@ -2,7 +2,6 @@
 use super::{
     ask, lost_notice, only_regrouped, sound, step, why, Answer, Done, Miss, Plan, Refused,
 };
-use crate::cut_order::{Origin, Was};
 use crate::document::Document;
 use crate::i18n::{n_, tr, tr_f};
 use crate::ids::ObjectId;
@@ -120,7 +119,6 @@ fn name_copies(d: &mut ProjectData, parts: &[ObjectId]) {
 /// The last look at a command that adds copies to `before`: what was there is cut as it was, and the copies are not drawn again by the
 /// refresh that follows. Returns the names of the copied features that are linked no more.
 fn checked(before: &ProjectData, w: &mut ProjectData, memo: &Memo) -> Result<Vec<String>, Miss> {
-    crate::cut_order::tidy(w);
     let mut now = super::afterwards(before, w);
     linked::refresh_with(&mut now, &mut memo.clone());
     if !still_cut(before, &now) {
@@ -145,32 +143,26 @@ pub fn unlink(doc: &mut Document, sel: &Selection) -> Answer {
     step(doc, tr("Unlink"), |d, memo| {
         ask(reasons::unlink(d, sel))?;
         let scope = reasons::scope(d, sel).map_err(why)?;
-        let (data, was) = unlinked(d, scope, sel);
-        let mut data = data;
+        let mut data = unlinked(d, scope, sel);
         let mut done = Done {
             selection: sel.clone(),
             ..Done::default()
         };
-        let lost = only_regrouped(d, &mut data, &was, memo)?;
+        let lost = only_regrouped(d, &mut data, memo)?;
         lost_notice(d, &mut data, &lost, &mut done.notices);
         Ok(Plan { data, done })
     })
 }
 
-fn unlinked(d: &ProjectData, scope: Scope, sel: &Selection) -> (ProjectData, Was) {
+fn unlinked(d: &ProjectData, scope: Scope, sel: &Selection) -> ProjectData {
     let mut w = d.clone();
-    let mut was = Was::new();
     for i in instances(d, scope).iter().filter(|i| sel.contains(&i.id)) {
         let Some(top) = placed(&w, i.id).cloned() else {
             continue;
         };
         let shared = reasons::shared(&w, &top);
         let held = crate::nesting::reachable_from(&w, [top.part]);
-        let (of, new) = copy_definitions(&mut w, &shared);
-        for (new, old) in new {
-            let old = was.get(&old).map_or(old, |w| w.id);
-            was.insert(new, Origin::of(old));
-        }
+        let of = copy_definitions(&mut w, &shared);
         let own = |p: &ObjectId| held.contains(p) && !shared.contains(p);
         for p in w.parts.iter_mut().filter(|p| own(&p.id)) {
             for c in &mut p.children {
@@ -182,7 +174,7 @@ fn unlinked(d: &ProjectData, scope: Scope, sel: &Selection) -> (ProjectData, Was
             name_copies(&mut w, &[new]);
         }
     }
-    (w, was)
+    w
 }
 
 /// A live array of the selected shapes and groups, laid out as `g`.

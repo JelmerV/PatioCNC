@@ -15,7 +15,7 @@ fn cells(cols: u32, rows: u32) -> GridArray {
 
 /// Every shape as it is cut, and its place.
 fn cut(d: &ProjectData) -> BTreeSet<Vec<i64>> {
-    sequence(d).into_iter().map(|l| l.pts).collect()
+    shapes_cut(d).into_iter().map(|l| l.pts).collect()
 }
 
 #[test]
@@ -182,10 +182,10 @@ fn a_live_array_of_groups() {
         let a = one(&done(groups::group(&mut doc, &ids(&[1, 5]))));
         done(groups::array(&mut doc, &[a].into(), cells(3, 2)));
         assert_eq!(expand::cutting(doc.data()).loops.len(), 9 + 5 * 2);
-        let (before, order) = (programs(doc.data()), sequence(doc.data()));
+        let (before, order) = (programs(doc.data()), shapes_cut(doc.data()));
         // apart, its shapes are the originals
         done(groups::ungroup(&mut doc, &[a].into()));
-        assert!(programs(doc.data()) == before && sequence(doc.data()) == order);
+        assert!(programs(doc.data()) == before && shapes_cut(doc.data()) == order);
         assert_eq!(
             doc.data().loops.iter().filter(|l| l.arr.is_some()).count(),
             2
@@ -212,22 +212,21 @@ fn a_live_array_of_groups() {
         )));
         assert_eq!(expand::cutting(doc.data()).loops.len(), 9 + 5 * 2 + 2);
         commands::delete_selection(&mut doc, &[copy].into()).unwrap();
-        // flattened, the cells are linked copies, and it is cut in the same order
-        let order = sequence(doc.data());
+        // flattened, the cells are linked copies, and the same is cut
+        let was = shapes_cut(doc.data());
         let id = doc.data().arrays[0].id;
         commands::arrays::flatten(&mut doc, id).unwrap();
         assert_eq!(doc.data().instances.len(), 6);
         assert!(
-            sequence(doc.data()) == order,
-            "{kind:?}: another order when flattened"
+            shapes_cut(doc.data()) == was,
+            "{kind:?}: something else when flattened"
         );
     }
 }
 
-/// An array of loose shapes and a group, with a stored order: flattened it is cut as before.
+/// An array of loose shapes and a group: flattened it cuts what it did.
 #[test]
-fn a_mixed_array_is_flattened_in_its_order() {
-    let (mut own, mut all) = (0, 0);
+fn a_mixed_array_is_flattened_to_what_it_cut() {
     for (seed, kind) in [OpKind::Draw, OpKind::Online, OpKind::Pocket, OpKind::Draw]
         .into_iter()
         .enumerate()
@@ -250,22 +249,17 @@ fn a_mixed_array_is_flattened_in_its_order() {
                     .filter(|i| doc.data().loops.iter().any(|l| l.id == *i)),
             );
             done(groups::array(&mut doc, &sel, cells(2, 2)));
-            let (order, cut) = (sequence(doc.data()), programs(doc.data()));
+            let before = doc.data().clone();
             let id = doc.data().arrays[0].id;
-            let made = commands::arrays::flatten(&mut doc, id).unwrap().value;
-            own += usize::from(patiocnc_core::arrays::unlinked(doc.data(), &made));
-            all += 1;
+            commands::arrays::flatten(&mut doc, id).unwrap();
             assert!(doc.data().arrays.is_empty());
             assert!(
-                sequence(doc.data()) == order,
-                "{kind:?} {a} {b} {sel:?}: another order"
+                shapes_cut(doc.data()) == shapes_cut(&before),
+                "{kind:?} {a} {b} {sel:?}"
             );
-            assert!(programs(doc.data()) == cut, "{kind:?}: another program");
+            assert!(same_work(&before, doc.data()), "{kind:?}: another cut");
         }
     }
-    // linked where the order allows it
-    println!("{own} of {all} not linked");
-    assert!(own > 0 && own < all, "{own} of {all}");
 }
 
 #[test]

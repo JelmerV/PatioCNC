@@ -2,7 +2,7 @@
 //! result stays in the groups. What it leaves alone keeps every bit.
 use super::features_in_groups::features;
 use super::group_commands::{document, done, ids, one, programs, same};
-use super::group_order::{grid, sequence, Rng};
+use super::group_cuts::{grid, same_work, shapes_cut, Rng};
 use patiocnc_core::commands::{self, groups, scripted};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
@@ -84,9 +84,9 @@ fn apply(doc: &mut Document, (t, v): &(&'static dyn ShapeTool, Values)) -> Vec<S
     let (shown, sel) = plan.preview(doc.data());
     let steps = doc.history().undo_len();
     commands::tools::commit(doc, &plan).unwrap();
-    // in any order: a preview shows none, and the step puts what replaces a loose shape where that was cut (`cut_order::keep_rest`)
+    // in any order: a preview shows none
     let drawn = |d: &ProjectData| {
-        let mut v = sequence(d);
+        let mut v = shapes_cut(d);
         v.sort_by(|a, b| (&a.pts, &a.name).cmp(&(&b.pts, &b.name)));
         v
     };
@@ -360,7 +360,7 @@ fn a_group_that_is_not_cut_stays_so() {
     select(&mut doc, &[g]);
     apply(&mut doc, &grow(2.0, false, true));
     assert!(doc.data().instances[0].skip);
-    assert_eq!(sequence(doc.data()).len(), 7);
+    assert_eq!(shapes_cut(doc.data()).len(), 7);
 }
 
 #[test]

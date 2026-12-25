@@ -3,7 +3,7 @@
 use crate::ids::ObjectId;
 use crate::selection::Selection;
 
-use super::{run, run_selecting_through, Outcome};
+use super::{run, run_selecting, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::model::{LoopData, ProjectData};
@@ -109,11 +109,9 @@ pub fn trim(
     } else {
         doc.consumed_curves(&[id])
     };
-    let lifted = lift::needs(doc.data(), &one);
-    let o = run_selecting_through(
+    let o = run_selecting(
         doc,
         None,
-        lifted,
         |d| {
             through(d, &one, |d| {
                 let Some(t) = d.loops.iter().position(|l| l.id == id) else {

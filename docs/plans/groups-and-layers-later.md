@@ -15,14 +15,6 @@ Open ideas and known limits from the [groups and layers sprint](groups-and-layer
 - The design tools are refused more often than needed two levels deep, when a nested group is also placed directly on the drawing (`src/parts/session.rs`).
 - Closing a turned group can move its outlines by up to 0.003 mm, also when only a lock was changed (measured during the sprint).
 
-## Cutting order
-
-- Flattening live arrays of loose shapes when the project has two of them can change the order without a note.
-- A command built on `commands::derived` drops the note that the order changed; `commands::derived_noting` returns it.
-- *Unlink* on a group with linked groups in it can change the order when shapes are cut between those of the inner group. It says so; the stored order cannot name one copy of a group inside a group.
-- The stored order is not always the shortest list that gives the same order.
-- `cut_order::keep_rest` finds the place of what is left again after every step that removes something: make its search faster.
-
 ## Tabs
 
 - Tabs near other walls of a curved outline: `other_walls` compares every segment with every segment.

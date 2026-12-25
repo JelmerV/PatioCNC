@@ -21,15 +21,18 @@ Keep four roles distinct and spawn fresh worker contexts wherever the host runti
 - **Independent Reviewer** ([independent-review](../independent-review/SKILL.md)): runs in a fresh context on a clean checkout, never edits code or implements its own fixes, and returns a structured review bound to the exact candidate head SHA using an [authenticated review path](../../../docs/engineering/sprint.md#review-record-format) separating concrete blocking findings from optional suggestions.
 - **Integrator** ([integrate](../integrate/SKILL.md)): checks eligibility on the exact candidate head SHA, merges approved task PRs into `sprint/<slug>` and rechecks the resulting sprint head.
 
+Leave translations and non-blocking leftovers out of the tasks: they are done [once, at the end or beside the next step](../../../docs/engineering/sprint.md#leftovers-and-translations).
+
 Dependent tasks wait until every prerequisite merge commit in `Depends on` is proven in the target ancestry, then branch from the updated `origin/sprint/<slug>` head. Independent tasks with disjoint `Owns` (and no shared-contract conflict) may run concurrently in separate worktrees.
 
 ## Review-fix-reverify loop
 
 1. After the complete CI suite is green and structured `Evidence` passes for the exact candidate SHA, invoke a fresh Independent Reviewer.
-2. Require concrete blocking findings (`path`, `line`, `reproduction`, `impact`) for `REQUEST_CHANGES`. Optional improvements never block integration or consume a correction cycle.
-3. Route blocking findings back to the Implementer, which produces a new commit, reruns required verification on the new SHA, waits for green CI and returns to a fresh Independent Reviewer.
-4. Limit correction cycles to three (`<= 3` fix passes). Any new commit, rebase or conflict resolution invalidates earlier approval and verification evidence; reverify and re-review on the new SHA.
+2. Require concrete blocking findings (`path`, `line`, `reproduction`, `impact`) for `REQUEST_CHANGES`. Optional improvements never block integration or consume a correction cycle; add them to the sprint's leftovers list.
+3. Route blocking findings back to the Implementer, which produces a new commit, reruns required verification on the new SHA, waits for green CI and returns for review. The [review depth](../../../docs/engineering/testing-and-performance.md#review-depth) decides what follows: a strict change (G-code, cutting depth, saved files) gets a fresh complete review, a light one (windows, texts, docs) only a check of the fix.
+4. Limit correction cycles to three (`<= 3` fix passes). Any new commit, rebase or conflict resolution invalidates earlier approval and verification evidence; reverify and re-review on the new SHA, to the same review depth.
 5. If a later review finds the same kind of problem again (the same rule broken, even by another command), stop patching, also when correction cycles are left. Revise the design through [plan](../plan/SKILL.md) before the next fix; the cycles already used still count. Escalate if the new design needs maintainer approval.
+6. When one strict requirement causes a second correction round, ask the maintainer whether it is really needed before starting that round. Say what the requirement is, what it has cost, and what a user would notice without it. Keep it until the maintainer drops it, and work on other tasks meanwhile.
 
 ## Autonomous integration into the sprint branch
 
@@ -52,7 +55,8 @@ Continue unrelated independent sprint tasks where possible and report all escala
 
 When all authorized tasks are integrated (or explicitly escalated/deferred):
 
-1. Update `sprint/<slug>` against `origin/main` if needed and update living docs via [document](../document/SKILL.md) where relevant.
-2. Run the [full integration gate](../../../docs/engineering/testing-and-performance.md#full-integration-gate-on-the-exact-candidate-commit) (or the highest matrix row touched by the cumulative diff) once on the exact final sprint head SHA.
-3. Run a fresh [independent review](../independent-review/SKILL.md) over the entire cumulative diff `origin/main...sprint/<slug>`, resolving any blocking findings through the same bounded loop.
-4. Update the existing consolidated draft PR (`--base main --head sprint/<slug>`) for maintainer merge, listing task-level traceability (task PR numbers, merge SHAs, scopes and review SHAs), completed work, escalated/deferred items, outstanding risks and final-SHA verification evidence.
+1. Finish the [leftovers and translations](../../../docs/engineering/sprint.md#leftovers-and-translations) that did not already land beside a later step.
+2. Update `sprint/<slug>` against `origin/main` if needed and update living docs via [document](../document/SKILL.md) where relevant.
+3. Run the [full integration gate](../../../docs/engineering/testing-and-performance.md#full-integration-gate-on-the-exact-candidate-commit) (or the highest matrix row touched by the cumulative diff) once on the exact final sprint head SHA.
+4. Run a fresh [independent review](../independent-review/SKILL.md) over the entire cumulative diff `origin/main...sprint/<slug>`, resolving any blocking findings through the same bounded loop.
+5. Update the existing consolidated draft PR (`--base main --head sprint/<slug>`) for maintainer merge, listing task-level traceability (task PR numbers, merge SHAs, scopes and review SHAs), completed work, escalated/deferred items, leftovers not done, outstanding risks and final-SHA verification evidence.

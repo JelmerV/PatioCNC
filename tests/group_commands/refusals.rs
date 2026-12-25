@@ -293,12 +293,12 @@ fn a_group_that_is_not_cut_stays_so() {
         "not to be cut",
     );
     // in a group of its own it keeps that
-    let before = sequence(doc.data());
+    let before = shapes_cut(doc.data());
     let outer = one(&done(groups::group(
         &mut doc,
         &[a, ObjectId::from_wire(3)].into(),
     )));
-    assert!(sequence(doc.data()) == before);
+    assert!(shapes_cut(doc.data()) == before);
     done(groups::ungroup(&mut doc, &[outer].into()));
     assert!(doc.data().instances.iter().any(|i| i.id == a && i.skip));
     scripted::run(&mut doc, None, |d| {

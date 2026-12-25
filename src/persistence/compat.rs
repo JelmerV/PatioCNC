@@ -202,7 +202,7 @@ pub(crate) fn foreign(probe: &Probe) -> Result<Option<&'static str>, Unreadable>
     })
 }
 
-/// What a PutiaCNC file holds that PutiaCNC never had: curves, groups in groups, linked features, generated sets or a cutting order.
+/// What a PutiaCNC file holds that PutiaCNC never had: curves, groups in groups, linked features or generated sets.
 /// Such a file was not written by it.
 pub(crate) fn newer_than_putia(d: &ProjectData) -> Option<&'static str> {
     let mut groups = (d.groups.iter()).chain(d.parts.iter().flat_map(|p| &p.groups));
@@ -210,10 +210,9 @@ pub(crate) fn newer_than_putia(d: &ProjectData) -> Option<&'static str> {
         Some(n_("curves"))
     } else if crate::nesting::is_nested(d) {
         Some(n_("groups in groups"))
-    } else if groups.any(|g| g.linked.is_some() || g.generated.is_some()) {
-        Some(n_("linked or generated shapes"))
     } else {
-        (!d.cut_order.is_empty()).then_some(n_("a cutting order"))
+        (groups.any(|g| g.linked.is_some() || g.generated.is_some()))
+            .then_some(n_("linked or generated shapes"))
     }
 }
 

@@ -138,6 +138,18 @@ class ContractTests(unittest.TestCase):
         )
         self.assertTrue(any("src/lib.rs" in p and "outside contract Owns" in p for p in out_of_scope), out_of_scope)
 
+    def test_locale_files_never_serialize_two_tasks(self):
+        other = {"number": 7, "body": make_contract(owns="gui/src/tour.rs, locales/"), "files": ["locales/nl.json"]}
+        self.assertEqual(sprint.ownership_conflicts(["gui/src/about.rs", "locales/", "locales/nl.json"], other), [])
+        self.assertTrue(sprint.ownership_conflicts(["gui/src/tour.rs", "locales/"], other))
+
+    def test_only_display_code_and_translations_get_the_leaf_floor(self):
+        for path in ("locales/nl.json", "gui/src/panels/status.rs", "gui/src/theme/style.rs", "gui/src/tour.rs"):
+            self.assertEqual(sprint.verification_rows([path], ""), {"leaf"}, path)
+        for path in ("gui/src/panels/project/cards/rows.rs", "gui/src/panels/stock.rs", "gui/src/app/files.rs",
+                     "gui/src/exportui.rs", "gui/src/canvas/tools/node.rs", "gui/src/main.rs", "src/toolpath/tabs.rs"):
+            self.assertEqual(sprint.verification_rows([path], ""), {"shared contract"}, path)
+
     def test_overlap_and_shared_contract_conflicts_against_open_prs(self):
         open_prs = [
             {

@@ -44,6 +44,7 @@ Open the linked SKILL.md directly if your tool does not discover repository skil
 - [Design or revise a PatioCNC project](.agents/skills/patio-designer/SKILL.md) from a brief, an idea, a drawing or an existing file, moving parts and generators included.
 - [Plan](.agents/skills/plan/SKILL.md) a complex or multi-PR change. Small fixes can go straight to [implementation and testing](.agents/skills/implement/SKILL.md).
 - [Review independently](.agents/skills/independent-review/SKILL.md) or [integrate a PR](.agents/skills/integrate/SKILL.md).
+- Match the review to the risk ([review depth](docs/engineering/testing-and-performance.md#review-depth)): strict for G-code, cutting depth and saved files; one review plus a check of the fix for windows, texts and docs.
 - [Run an autonomous sprint](.agents/skills/sprint/SKILL.md) across a bounded set of tasks on a sprint integration branch.
 - [Maintain documentation](.agents/skills/document/SKILL.md) or [prepare a release](.agents/skills/release/SKILL.md).
 

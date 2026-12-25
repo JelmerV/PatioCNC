@@ -211,7 +211,7 @@ fn the_program_is_that_of_loose_shapes() {
             let base = programs(old.data());
             place_loose(&mut old, read(path, bytes.clone()), far);
             done(groups::import(&mut new, read(path, bytes), "a", far));
-            assert_eq!(sequence(new.data()), sequence(old.data()), "{path}");
+            assert_eq!(shapes_cut(new.data()), shapes_cut(old.data()), "{path}");
             let program = programs(old.data());
             assert!(
                 program == programs(new.data()),

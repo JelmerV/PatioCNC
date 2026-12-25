@@ -1,7 +1,7 @@
 //! Selecting across groups: the selection box, everything on a layer, and what is then done with it. The shapes of a group, at any
 //! depth, are selected as they are seen, and an operation or a layer reaches every one of them in one undo step.
 use super::group_commands::{document, done, ids, one, programs, same};
-use super::group_order::grid;
+use super::group_cuts::grid;
 use patiocnc_core::commands::panel::{self, Intent};
 use patiocnc_core::commands::{self, groups, project, scripted};
 use patiocnc_core::document::Document;

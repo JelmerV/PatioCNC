@@ -69,7 +69,7 @@ fn group(a: &mut App, sel: &[ObjectId]) -> ObjectId {
         .unwrap_or_else(|| panic!("no group: {:?}", a.ui.error))
 }
 
-/// Where the left edges of what is cut are, in the cutting order.
+/// Where the left edges of what is cut are.
 fn lefts(d: &ProjectData) -> Vec<f64> {
     (expand::cutting(d).loops.iter())
         .map(|l| (shapes::bbox(l).unwrap()[0] * 100.0).round() / 100.0)
@@ -91,9 +91,12 @@ fn group_and_ungroup_by_their_keys_across_layers() {
     let d = a.doc.data();
     assert_eq!((d.loops.len(), d.instances.len()), (3, 1));
     let layers = |d: &ProjectData| -> Vec<_> {
-        (expand::cutting(d).loops.iter())
-            .map(|l| d.layer_of(l))
-            .collect()
+        let e = expand::cutting(d);
+        let mut all: Vec<_> = (e.loops.iter())
+            .map(|l| (l.pts.clone(), d.layer_of(l)))
+            .collect();
+        all.sort();
+        all
     };
     assert_eq!(layers(d), layers(&before));
     assert_eq!(program(d), program(&before));
@@ -270,7 +273,7 @@ fn fit_to_stock_takes_any_selection() {
     assert!(a.ui.error.is_some());
 }
 
-/// Group, ungroup and open and close groups in any order: what is cut stays, in its order, and undo brings the first project back.
+/// Group, ungroup and open and close groups in any order: the program stays, and undo brings the first project back.
 #[test]
 fn only_regrouping_in_the_window_keeps_the_program() {
     let mut done = 0;

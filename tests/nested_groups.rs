@@ -316,7 +316,6 @@ fn nested_groups_are_saved_and_plain_projects_have_no_new_key() {
     f.data.parts.truncate(1);
     f.data.parts[0].children.clear();
     let plain: Value = serde_json::from_str(&save_project(&f).unwrap()).unwrap();
-    assert!(plain["data"].get("cut_order").is_none());
     assert!(plain["data"]["parts"][0].get("children").is_none());
 }
 
@@ -595,10 +594,8 @@ fn random_nested_projects_survive_edits_saving_and_undo() {
                     parts::mirror_instances(d, &one, true);
                 }
                 4 => {
-                    let order = patiocnc_core::cut_order::explicit(d);
                     let all: Selection = d.loops.iter().map(|l| l.id).take(2).collect();
                     parts::make_part(d, &all, "");
-                    patiocnc_core::cut_order::record(d, order);
                 }
                 _ => {
                     let gone = commands::delete_changes(d, &one);
@@ -609,7 +606,7 @@ fn random_nested_projects_survive_edits_saving_and_undo() {
             steps += usize::from(*doc.data() != before);
             let d = doc.data();
             nesting::check(d).unwrap();
-            if matches!(what, 0 | 1 | 4) && before.cut_order.is_empty() && what != 0 {
+            if matches!(what, 1 | 4) {
                 assert_eq!(
                     expand::cutting(d).loops.len(),
                     expand::cutting(&before).loops.len()
@@ -621,7 +618,6 @@ fn random_nested_projects_survive_edits_saving_and_undo() {
             assert!(notes.is_empty(), "seed {seed}: {notes:?}");
             assert_eq!(back.data.parts, d.parts, "seed {seed}");
             assert_eq!(back.data.instances, d.instances, "seed {seed}");
-            assert_eq!(back.data.cut_order, d.cut_order, "seed {seed}");
             assert_eq!(
                 expand::cutting(&back.data).loops,
                 expand::cutting(d).loops,
@@ -634,13 +630,7 @@ fn random_nested_projects_survive_edits_saving_and_undo() {
         }
         let content = |d: &ProjectData| {
             let (l, p) = (d.loops.clone(), d.parts.clone());
-            (
-                l,
-                p,
-                d.instances.clone(),
-                d.cut_order.clone(),
-                d.groups.clone(),
-            )
+            (l, p, d.instances.clone(), d.groups.clone())
         };
         assert_eq!(content(doc.data()), content(&start), "seed {seed}: undone");
         for _ in 0..steps {

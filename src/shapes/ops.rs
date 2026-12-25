@@ -86,7 +86,6 @@ pub fn repair_refs(d: &mut ProjectData) {
     crate::arrays::prune(d);
     repair_layer_refs(d);
     crate::model::generated::repair(d);
-    crate::cut_order::tidy(d);
 }
 
 /// A shape's import or text group is one that exists, and each has an id of its own: the first keeps it, as it is the one that

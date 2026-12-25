@@ -94,7 +94,7 @@ fn clean_up_and_join_paths_in_an_opened_group_do_as_on_loose_shapes() {
             None,
             "{what}"
         );
-        assert!(programs(doc.data()) == programs(loose.data()), "{what}");
+        assert!(same_work(doc.data(), loose.data()), "{what}");
         assert_eq!(doc.data().loops.len(), 2, "{what}: the others are loose");
     }
 }

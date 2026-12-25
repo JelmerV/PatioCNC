@@ -209,7 +209,6 @@ fn change_bytes(change: &Change, blobs: &mut HashSet<*const u8>) -> usize {
                 + optional_strings(&[&tool.color])
         }),
         Change::SetClamps(clamps) => buffer_bytes(clamps),
-        Change::SetCutOrder(order) => buffer_bytes(order),
         Change::SetNotes(notes) => notes.capacity(),
         Change::SetHiddenOperations(ops) => buffer_bytes(ops),
         Change::Array(_)

@@ -88,7 +88,7 @@ pub struct SnapGrid {
     pub skip: Vec<usize>,
     /// The shapes of the visible placed Parts, in the drawing's coordinates, as further snap targets (set every frame; the instances
     /// being moved are left out).
-    pub extra: Vec<patiocnc_core::model::LoopData>,
+    pub extra: std::sync::Arc<Vec<patiocnc_core::model::LoopData>>,
 }
 
 impl Default for SnapGrid {
@@ -100,7 +100,7 @@ impl Default for SnapGrid {
             osnap_on: true,
             tol_mm: 0.5,
             skip: Vec::new(),
-            extra: Vec::new(),
+            extra: Default::default(),
         }
     }
 }
@@ -287,6 +287,8 @@ pub struct CanvasState {
     pub canvas_right: f32,
     /// Top of the unobstructed drawing, where tool dialogs open.
     pub bars_bottom: f32,
+    /// Where the notices lie over the views this frame (`crate::notices`); None when there are none.
+    pub notices: Option<eframe::egui::Rect>,
     /// What the zoom card asked for this frame, applied by the drawing or the 3D view.
     pub zoom_act: Option<crate::zoomcard::Act>,
 
@@ -318,7 +320,8 @@ pub struct CanvasState {
     pub node_corners: BTreeSet<usize>,
     pub node_drag: NodeDrag,
     pub node_tol: f64,
-    pub pick_cycle: Option<([f64; 2], Vec<ObjectId>, usize)>,
+    /// Where Alt-click has got to in what lies under the pointer.
+    pub pick_cycle: Option<patiocnc_core::pick::Cycle>,
     pub solo_op: Option<OperationId>,
     /// The preview of the tool whose dialog is open, and whether previews are wanted.
     pub ghost: crate::preview::Ghost,
@@ -348,8 +351,9 @@ pub struct CanvasState {
     pub relief_tex: Option<(String, eframe::egui::TextureHandle)>,
     /// The backdrop as a texture (keyed by the picture it was made from).
     pub backdrop_tex: Option<(usize, eframe::egui::TextureHandle)>,
-    /// The in-place Part editor, when it is open (`app::part_edit`).
+    /// The in-place group editor, when it is open (`app::part_edit`).
     pub part_edit: Option<Box<super::part_edit::PartEditCtx>>,
+    pub tab_lookup: super::tab_lookup::TabLookup,
     /// The instance a Part feature was last picked on in Operations: its start marker and tabs are dragged there.
     pub feature_inst: Option<ObjectId>,
 }
@@ -368,6 +372,7 @@ impl Default for CanvasState {
             view_origin: eframe::egui::Pos2::ZERO,
             canvas_right: 0.0,
             bars_bottom: 0.0,
+            notices: None,
             zoom_act: None,
 
             mode: Mode::Select,
@@ -408,6 +413,7 @@ impl Default for CanvasState {
             overlay_step: crate::app::Step::Design,
             relief_tex: None,
             part_edit: None,
+            tab_lookup: Default::default(),
             feature_inst: None,
             backdrop_tex: None,
         }

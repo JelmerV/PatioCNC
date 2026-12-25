@@ -18,7 +18,7 @@ use crate::{ids, shapes};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-mod curves;
+pub(crate) mod curves;
 mod derive;
 mod draft;
 pub mod edit;
@@ -91,6 +91,11 @@ fn linked_changes(data: &ProjectData, memo: &mut shapes::linked::Memo) -> Vec<Ch
     }
     let mut refreshed = data.clone();
     shapes::linked::refresh_with(&mut refreshed, memo);
+    let kept = crate::cut_order::keep_rest(data, &mut refreshed);
+    debug_assert!(
+        kept,
+        "outlines are loose shapes, which the key can always name"
+    );
     derive_changes(data, &refreshed)
 }
 
@@ -133,6 +138,8 @@ pub struct Document {
     saved: Option<ProjectData>,
     /// What the last refresh of the linked features found, so an edit that leaves a feature's inputs alone skips its geometry.
     linked: shapes::linked::Memo,
+    /// The shapes of the selected groups as loose ones, for the tools that ask on every frame.
+    lifts: crate::parts::lift::Memo,
 }
 
 impl Default for Document {
@@ -168,6 +175,7 @@ impl Document {
             modified: false,
             saved: None,
             linked,
+            lifts: Default::default(),
         }
     }
 
@@ -317,7 +325,7 @@ impl Document {
                 return true;
             }
             let mut refreshed = after.clone();
-            shapes::linked::refresh_with(&mut refreshed, memo);
+            memo.looking(|memo| shapes::linked::refresh_with(&mut refreshed, memo));
             refreshed == *after
         })
     }
@@ -611,6 +619,23 @@ impl Document {
         }
     }
 
+    /// The last lift of the shapes of selected groups ([`crate::parts::lift`]).
+    pub(crate) fn lifts(&self) -> &crate::parts::lift::Memo {
+        &self.lifts
+    }
+
+    pub(crate) fn linked_memo(&self) -> &shapes::linked::Memo {
+        &self.linked
+    }
+
+    /// Adds what the step just made has to say itself to what [`Document::note_followed`] kept.
+    pub(crate) fn add_note(&mut self, note: String) {
+        self.followed = Some(match self.followed.take() {
+            Some(first) => format!("{first}\n{note}"),
+            None => note,
+        });
+    }
+
     /// Names the curved shapes `ids` (those of them that are curves now) as having become polylines when the next step
     /// removes them: for a shape tool whose results, made from them, are polylines (`commands::tools::commit_at`). Call
     /// [`Document::note_consumed_curves`] with the answer once the step is applied.
@@ -640,10 +665,10 @@ impl Document {
             &self.file.data,
             std::mem::take(&mut self.lost),
         ));
-        match (self.followed.take(), lost) {
-            (Some(a), Some(b)) => Some(format!("{a}\n{b}")),
-            (a, b) => a.or(b),
-        }
+        let unlinked = self.linked.unlinked_note(&self.file.data);
+        let all = [self.followed.take(), lost, unlinked];
+        let all: Vec<String> = all.into_iter().flatten().collect();
+        (!all.is_empty()).then(|| all.join("\n"))
     }
 
     fn apply_sync(&mut self, sync: LibrarySync) -> journaled::SyncReport {
@@ -691,6 +716,7 @@ impl Document {
             modified: self.modified,
             saved: None,
             linked: self.linked.clone(),
+            lifts: Default::default(),
         };
         std::mem::replace(self, scratch)
     }
@@ -791,19 +817,15 @@ impl Document {
 
     // ----------------------------------------------------------------------------------------------------------- queries
 
-    /// True when a selected shape belongs to a locked imported drawing or is on a locked layer, or the selection holds the result
-    /// of a linked feature without its sources (`why::linked`): moving, resizing or turning it would not stick.
+    /// True when something selected is locked (`crate::locks`), or the selection holds the result of a linked feature without its
+    /// sources (`why::linked`): moving, resizing or turning it would not stick.
     pub fn sel_locked(&self) -> bool {
         sel_locked_in(&self.file.data, &self.sel)
     }
 
-    /// True when shape `id` belongs to a locked imported drawing or is on a locked layer.
+    /// True when shape `id`, loose or in a group, is locked (`locks::by_id`).
     pub fn loop_locked(&self, id: ObjectId) -> bool {
-        let d = &self.file.data;
-        d.loops
-            .iter()
-            .find(|l| l.id == id)
-            .is_some_and(|l| loop_locked_ref_in(d, l))
+        crate::locks::by_id(&self.file.data, id)
     }
 
     /// True when shape `l` belongs to a locked imported drawing or is on a locked layer.
@@ -830,53 +852,35 @@ impl Document {
         stamp_layer_in(&self.file.data, ls)
     }
 
-    /// The shape under a point of the drawing, hidden layers left out; else the placed Part instance there.
+    /// The shape or placed Part whose visible outline is nearest to a point of the drawing, within `tol`.
     pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
-        let d = &self.file.data;
-        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
-            .and_then(|i| d.loops.get(i))
-            .map(|l| l.id)
-            .or_else(|| crate::parts::pick_instance(d, p, tol))
+        crate::pick::edge(&self.file.data, p, tol, false, &Selection::new()).map(|h| h.id(false))
     }
 
-    /// The shape under `p` in Operations: a top-level shape, else a feature of a placed Part (its Part shape's id).
+    /// Like [`Document::pick_shape`] in Operations: a placed Part gives the feature touched (its Part shape's id).
     pub fn pick_feature(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
-        let d = &self.file.data;
-        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
-            .and_then(|i| d.loops.get(i))
-            .map(|l| l.id)
-            .or_else(|| crate::parts::pick_feature(d, p, tol).map(|(s, _)| s))
+        crate::pick::edge(&self.file.data, p, tol, true, &Selection::new()).map(|h| h.id(true))
     }
 
-    /// Shape ids belonging to the same text or user group as `seed`.
+    /// Shape ids belonging to the same text or linked feature as `seed`.
     pub fn unit_of(&self, seed: &[ObjectId]) -> Vec<ObjectId> {
         crate::selection::unit_of(&self.file.data, seed)
     }
 
-    /// All shapes belonging to the same unit (text or group) as shape `id`.
+    /// All shapes belonging to the same unit (text or linked feature) as shape `id`.
     pub fn text_siblings(&self, id: ObjectId) -> Vec<ObjectId> {
         self.unit_of(&[id])
     }
 }
 
-/// Whether `l` is locked, by its own flag or by its group's.
 /// [`Document::sel_locked`] for selection `sel` of project `d`.
 pub fn sel_locked_in(d: &ProjectData, sel: &Selection) -> bool {
-    if sel.is_empty() {
-        return false;
-    }
-    crate::shapes::linked::held(d, sel)
-        || d.loops
-            .iter()
-            .filter(|l| sel.contains(&l.id))
-            .any(|l| loop_locked_ref_in(d, l))
-        || d.instances.iter().any(|i| sel.contains(&i.id) && i.lock)
+    !sel.is_empty() && (crate::shapes::linked::held(d, sel) || crate::locks::selection(d, sel))
 }
 
+/// Whether the loose shape `l` is locked ([`crate::locks::shape`]).
 pub fn loop_locked_ref_in(d: &ProjectData, l: &LoopData) -> bool {
-    d.shape_locked(l)
-        || l.grp
-            .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
+    crate::locks::shape(d, l)
 }
 
 /// The layer a new shape goes on in `d` (none = the first layer).

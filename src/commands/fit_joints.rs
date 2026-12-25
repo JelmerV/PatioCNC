@@ -3,6 +3,7 @@
 //! that read the fitted ones follow in the same step. The generator that fits a set again when the stock's thickness
 //! changes is `generators::fit_joints`.
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use super::Outcome;
 use crate::document::edit::EditError;
@@ -13,10 +14,54 @@ use crate::generators::{Member, RegenError, RegenPlan, SetScope, REGISTRY};
 use crate::i18n::{tr, tr_f};
 use crate::ids::ObjectId;
 use crate::model::{Generated, LoopData, ProjectData, ShapeGroup};
+use crate::parts::lift::{self, Lifted};
 use crate::selection::Selection;
 use crate::settings::Values;
+use crate::tools::ToolContext;
 
 pub use crate::generators::fit_joints::{FitParams, SetGroup, Target};
+
+/// Where a generated set is, for the commands that make it again: its scope and its key there. A key alone is one in the drawing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SetAt {
+    pub scope: SetScope,
+    pub key: i64,
+}
+
+impl From<i64> for SetAt {
+    fn from(key: i64) -> Self {
+        let scope = SetScope::Drawing;
+        Self { scope, key }
+    }
+}
+
+/// The selection as a set is looked for in it: with the shapes of its groups loose, and of those the closed ones. `None` when it
+/// holds none of a group, or one that cannot be changed from outside.
+pub(crate) fn through_groups(ctx: &ToolContext) -> Option<(Arc<Lifted>, Selection)> {
+    let l = ctx.lifted()?.ok()?;
+    let closed = |s: &&LoopData| s.closed() && s.pt.is_none() && l.selection.contains(&s.id);
+    let sel = l.data.loops.iter().filter(closed).map(|s| s.id).collect();
+    Some((l, sel))
+}
+
+/// The set that `find` sees in the selection of `ctx`, also when it is in a group: the whole group selected, or shapes in it.
+pub(crate) fn set_at<T>(
+    ctx: &ToolContext,
+    find: impl Fn(&ProjectData, &Selection) -> Option<(i64, T)>,
+) -> Option<(SetAt, T)> {
+    let Some((l, sel)) = through_groups(ctx) else {
+        return find(ctx.data, ctx.selection).map(|(k, v)| (k.into(), v));
+    };
+    let (key, v) = find(&l.data, &sel)?;
+    let at = match l.own_group(key) {
+        Some((part, key)) => SetAt {
+            scope: SetScope::Part(part),
+            key,
+        },
+        None => key.into(),
+    };
+    Some((at, v))
+}
 
 /// What making a fitted set did: its group, and what became of its features.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,25 +113,35 @@ pub fn fit_selection(
 /// why nothing was made, if so.
 pub fn fit_afresh(
     doc: &mut Document,
-    key: i64,
+    at: impl Into<SetAt>,
     p: &FitParams,
 ) -> Result<Outcome<Result<FitReport, String>>, EditError> {
+    let SetAt { scope, key } = at.into();
     super::run(doc, Some(tr("Fit joints afresh")), |w| {
-        let set = w
-            .groups
-            .iter()
+        let set = (scope.groups(w).into_iter().flatten())
             .any(|g| g.id == key && matches!(g.generated, Some(Generated::FitJoints(_))));
         if !set {
             return Err(tr("These shapes are not a fitted set.").to_string());
         }
-        let sel: Selection = w
-            .loops
-            .iter()
-            .filter(|l| l.grp == Some(key))
-            .map(|l| l.id)
-            .collect();
-        fit_shapes(w, &sel, p, false)
+        let sel: Selection = members(w, scope, key).map(|l| l.id).collect();
+        if scope == SetScope::Drawing {
+            return fit_shapes(w, &sel, p, false);
+        }
+        let mut made = Err(String::new());
+        let fit = |w: &mut ProjectData, sel: &Selection| {
+            made = fit_shapes(w, sel, p, false);
+            Ok((sel.clone(), lift::Made::new()))
+        };
+        lift::through(w, &sel, fit, &sel)?;
+        // it was fitted where the group stands, under another number
+        made.map(|r| FitReport { key, ..r })
     })
+}
+
+/// The shapes of set `key` in `scope`.
+fn members(d: &ProjectData, scope: SetScope, key: i64) -> impl Iterator<Item = &LoopData> {
+    let all = scope.loops(d).into_iter().flatten();
+    all.filter(move |l| l.grp == Some(key))
 }
 
 /// The closed shapes of `sel` made a fitted set with `p`; `drawn`: members of fitted sets start from their drawing
@@ -329,14 +384,15 @@ pub fn selected_fit_values(d: &ProjectData, sel: &Selection) -> Option<(i64, Val
     selected_fit_set(d, sel).map(|(key, p)| (key, crate::tools::fit_joints::values_of(&p)))
 }
 
-/// The Fit joints tool's OK on a fitted set: the set of group `key` in the drawing fitted again from its drawn design with
+/// The Fit joints tool's OK on a fitted set: the set `at` fitted again from its drawn design with
 /// the form's `values` (the same settings for every thickness group its design has), which it keeps from then on, as
 /// [`refit_set`]. One undo step. Returns the note: what could not be fitted, or why nothing changed.
 pub fn edit_fit_set(
     doc: &mut Document,
-    key: i64,
+    at: impl Into<SetAt>,
     values: &Values,
 ) -> Result<Outcome<Option<String>>, EditError> {
+    let SetAt { scope, key } = at.into();
     let tp = match crate::tools::fit_joints::params(values) {
         Ok(tp) => tp,
         Err(e) => {
@@ -347,27 +403,25 @@ pub fn edit_fit_set(
             })
         }
     };
-    let p = doc
-        .data()
-        .groups
-        .iter()
+    let p = (scope.groups(doc.data()).into_iter().flatten())
         .find(|g| g.id == key)
         .and_then(|g| match &g.generated {
             Some(Generated::FitJoints(rec)) => Some(tp.for_design(&fitted::design_of(rec))),
             _ => None,
         })
         .unwrap_or_else(|| tp.fit_params(1));
-    refit_set(doc, SetScope::Drawing, key, &p)
+    refit_set(doc, scope, key, &p)
 }
 
-/// The Fit joints window's way out for a set it cannot fit again from its drawing: [`fit_afresh`] for the set of group `key`
+/// The Fit joints window's way out for a set it cannot fit again from its drawing: [`fit_afresh`] for the set `at`
 /// with the form's `values` (the same settings for every thickness group its shapes have). One undo step. Returns the
 /// note: why nothing was made.
 pub fn afresh_fit_set(
     doc: &mut Document,
-    key: i64,
+    at: impl Into<SetAt>,
     values: &Values,
 ) -> Result<Outcome<Option<String>>, EditError> {
+    let at = at.into();
     let tp = match crate::tools::fit_joints::params(values) {
         Ok(tp) => tp,
         Err(e) => {
@@ -378,18 +432,27 @@ pub fn afresh_fit_set(
             })
         }
     };
-    let shapes: Vec<LoopData> = doc
-        .data()
-        .loops
-        .iter()
-        .filter(|l| l.grp == Some(key))
-        .cloned()
-        .collect();
+    let shapes: Vec<LoopData> = members(doc.data(), at.scope, at.key).cloned().collect();
     let p = tp.for_design(&shapes);
-    let o = fit_afresh(doc, key, &p)?;
+    let o = fit_afresh(doc, at, &p)?;
     Ok(Outcome {
         value: o.value.err(),
         changed: o.changed,
         revision: o.revision,
     })
+}
+
+/// [`selected_fit_values`] with the set also in a group.
+pub fn selected_fit_values_at(ctx: &ToolContext) -> Option<(SetAt, Values)> {
+    set_at(ctx, selected_fit_values)
+}
+
+/// [`carried_overrides`] of a selection that may hold groups.
+pub fn carried_overrides_at(
+    ctx: &ToolContext,
+) -> std::collections::BTreeMap<u64, crate::fit_joints::Override> {
+    match through_groups(ctx) {
+        Some((l, sel)) => carried_overrides(&l.data, &sel),
+        None => carried_overrides(ctx.data, ctx.selection),
+    }
 }

@@ -133,14 +133,14 @@ fn a_part_made_from_the_whole_set_keeps_its_record() {
 }
 
 #[test]
-fn a_part_made_from_some_plates_detaches_the_set() {
+fn some_plates_of_a_set_do_not_become_a_part() {
     let mut doc = Document::new(file(), String::new());
-    let first = plates(doc.data())[0];
-    parts::make_part(&mut doc, &Selection::from([first])).unwrap();
-    let d = doc.data();
-    assert_eq!(plates(d).len(), 2);
-    assert_eq!(record(d), None, "the drawing's set lost a plate");
-    assert!(d.parts[0].groups.iter().all(|g| g.generated.is_none()));
+    let before = doc.data().clone();
+    let first = Selection::from([plates(doc.data())[0]]);
+    assert!(patiocnc_core::why::make_part(doc.data(), &first).is_some());
+    let made = parts::make_part(&mut doc, &first).unwrap().value;
+    assert_eq!(made, None, "the set stays whole (G13)");
+    assert_eq!(*doc.data(), before);
 }
 
 #[test]

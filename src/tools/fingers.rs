@@ -211,6 +211,7 @@ pub static FINGERS: Typed<Fingers> = Typed::new();
 
 impl TypedTool for Fingers {
     type Params = Params;
+    const THROUGH_GROUPS: bool = true;
 
     fn descriptor() -> &'static ToolDescriptor {
         &DESCRIPTOR
@@ -299,9 +300,9 @@ pub fn edits(d: &ProjectData, sel: &Selection, p: &Params, dog: Option<f64>) -> 
             tr("Choose Tabs or Slots for at least one edge."),
         ));
     }
-    let mut next = d
-        .loops
-        .iter()
+    // over the groups as well, so that ungrouping mixes up no two
+    let in_groups = d.parts.iter().flat_map(|p| &p.loops);
+    let mut next = (d.loops.iter().chain(in_groups))
         .filter_map(|l| l.fj.as_ref().map(|s| s.id))
         .max()
         .unwrap_or(0);
@@ -333,7 +334,10 @@ pub fn edits(d: &ProjectData, sel: &Selection, p: &Params, dog: Option<f64>) -> 
         edits.push(PlanEdit::Remove { id: l.id });
         edits.extend(made.into_iter().map(|mut shape| {
             shape.ops = l.ops.clone();
-            PlanEdit::Add { shape }
+            PlanEdit::Add {
+                shape,
+                from: vec![l.id],
+            }
         }));
     }
     let made = if dogs > 0 {

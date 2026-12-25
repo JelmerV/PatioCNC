@@ -29,7 +29,11 @@ fn g1e_opening_an_old_air_cut_project_makes_every_operation_an_air_cut() {
     let path = repo("tests/fixtures/old-project/air_cut_job.project.json");
     let mut a = App::new(None);
     a.open(&path.display().to_string());
-    assert_eq!(a.ui.error, None, "it opens without a note");
+    let said = a.ui.error.clone().unwrap_or_default();
+    assert!(
+        said.starts_with("This project was saved by PutiaCNC."),
+        "nothing else to say: {said}"
+    );
     let d = a.doc.data();
     assert!(!d.ops.is_empty() && d.ops.iter().all(|o| o.p.air));
     // the conversion happened in the loader, before the document took the project: opening is not an edit
@@ -137,12 +141,13 @@ fn g7_recovering_an_old_project_keeps_its_machine_and_its_note() {
 }
 
 #[test]
-fn g7_a_snapshot_loses_the_job_dialect_and_gets_the_default_machine() {
+fn g7_a_snapshot_is_read_as_the_file_is_with_its_job_dialect() {
     // the current project without its machine copy, with the dialect in the job as versions before 0.8.0 wrote it (P05)
     let mut raw: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(repo("tests/data/two_ops_toolchange.project.json")).unwrap(),
     )
     .unwrap();
+    (raw["app"], raw["v"]) = ("putia-cnc".into(), 2.into());
     raw["data"].as_object_mut().unwrap().remove("machine");
     raw["data"]["job"]["post"] = serde_json::json!("mach");
     let opened = load_project(&raw.to_string()).unwrap();
@@ -168,15 +173,16 @@ fn g7_a_snapshot_loses_the_job_dialect_and_gets_the_default_machine() {
     assert!(patiocnc_core::machines::old_machine_note(b.doc.data()).is_some());
     let mut a = App::new(None);
     a.perform(Action::Recover(snapshot));
-    assert_eq!(a.ui.error, None);
+    // the file also says whose it is, as Save does not write into it
+    let (copy, file) = (a.ui.error.clone().unwrap(), b.ui.error.clone().unwrap());
+    assert_eq!(
+        file.split(" This project was saved by").next(),
+        Some(copy.as_str())
+    );
     let recovered = a.doc.data().machine.clone().expect("a machine copy");
-    // characterization: current behaviour, see `recovery::read`, which reads the embedded project as a `ProjectFile` and loads its
-    // re-serialized text: the old `job.post` is gone before `load_project` looks for it (P05), the project arrives without a
-    // machine, and `reset_after_load` gives it the default machine (GRBL here), with no note. Opened as a file, the same project
-    // cannot export until a machine is chosen; recovered, it exports as GRBL. Snapshots this version writes hold loaded projects,
-    // so only a hand-made snapshot or one written by a version that kept `job.post` in memory reaches this.
-    assert_eq!(recovered.post.as_deref(), Some("builtin:grbl"));
-    assert!(patiocnc_core::machines::old_machine_note(a.doc.data()).is_none());
+    // recovered it is the same as opened, not a project for the default machine
+    assert_eq!(recovered.post, None);
+    assert!(patiocnc_core::machines::old_machine_note(a.doc.data()).is_some());
     a.ui.recovery.clear();
     drop(a);
     let _ = std::fs::remove_dir_all(dir);

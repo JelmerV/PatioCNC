@@ -1,5 +1,5 @@
 //! The Circle tool draws an exact native circle (native curves CV2d, increment 4): two half arcs, no `cr` mark, one undo step,
-//! a "Circle" in the object list, a hole for Drill and Bore, sized exactly in the inspector, saved as a version 3 file.
+//! a "Circle" in the object list, a hole for Drill and Bore, sized exactly in the inspector, saved as a curve.
 use super::*;
 use crate::app::DrawKind;
 use patiocnc_core::commands::curves::contour_of;
@@ -208,7 +208,7 @@ fn the_inspector_sizes_a_drawn_circle_exactly() {
     );
 }
 
-/// A drawn circle saves as a version 3 file with its curve (`cv`, no points) and opens as the same exact circle.
+/// A drawn circle is saved with its curve (`cv`, no points) and opens as the same exact circle.
 #[test]
 fn a_drawn_circle_saves_as_a_curve_and_opens_the_same() {
     let mut r = Rig::circle_tool();
@@ -227,7 +227,7 @@ fn a_drawn_circle_saves_as_a_curve_and_opens_the_same() {
     assert!(r.app.write_project(&path));
     let json: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&file).expect("written")).expect("json");
-    assert_eq!(json["v"], 3);
+    assert_eq!(json["v"], 5);
     let shape = &json["data"]["loops"][0];
     assert!(
         shape.get("cv").is_some() && shape.get("pts").is_none() && shape.get("cr").is_none(),

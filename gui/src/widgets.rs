@@ -2209,6 +2209,12 @@ pub fn sidebar_collapsed(ctx: &egui::Context) -> Vec<String> {
     ctx.data(|d| d.get_temp(egui::Id::unique("sidebar_collapsed")))
         .unwrap_or_default()
 }
+/// Opens a section of the left panel that is folded.
+pub fn unfold_section(ctx: &egui::Context, key: &str) {
+    let mut folded = sidebar_collapsed(ctx);
+    folded.retain(|s| s != key);
+    set_sidebar_collapsed(ctx, folded);
+}
 pub fn sidebar_header(ui: &mut Ui, key: &str, title: &str) -> bool {
     let mut collapsed = sidebar_collapsed(ui.ctx());
     let mut open = !collapsed.iter().any(|s| s == key);
@@ -2379,8 +2385,11 @@ impl egui::Plugin for WhyTooltip {
 /// egui releases text focus at the beginning of Escape's frame. The canvas must still
 /// leave that key to the numeric editor that was active in the preceding frame.
 pub fn numeric_escape(ctx: &egui::Context) -> bool {
-    ctx.input(|i| i.key_pressed(egui::Key::Escape))
-        && ctx
-            .data(|d| d.get_temp::<u64>(egui::Id::unique("numeric_editor_frame")))
-            .is_some_and(|frame| ctx.cumulative_frame_nr().saturating_sub(frame) <= 1)
+    ctx.input(|i| i.key_pressed(egui::Key::Escape)) && numeric_editing(ctx)
+}
+
+/// Whether a number was being typed in this frame or the one before it.
+pub fn numeric_editing(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<u64>(egui::Id::unique("numeric_editor_frame")))
+        .is_some_and(|frame| ctx.cumulative_frame_nr().saturating_sub(frame) <= 1)
 }

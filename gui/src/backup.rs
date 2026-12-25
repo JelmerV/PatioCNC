@@ -172,20 +172,24 @@ impl App {
             .ok_or_else(|| tr("There is no config folder to export.").to_string())
             .and_then(|config| self.setup_bytes(&config));
         self.file_work(&p.clone(), Access::Write, move || {
-            let r = bytes.and_then(|bytes| write_setup(&p, &bytes));
+            let r = bytes.and_then(|(bytes, left_out)| write_setup(&p, &bytes).map(|()| left_out));
             Box::new(move |a: &mut App| a.say_setup_export(&p, r))
         });
     }
 
-    fn say_setup_export(&mut self, p: &Path, r: Result<(), String>) {
+    fn say_setup_export(&mut self, p: &Path, r: Result<Vec<String>, String>) {
         match r {
-            Ok(()) => self.say(
-                crate::app::Level::Info,
-                tr_f(
+            Ok(left_out) => {
+                let said = tr_f(
                     "Exported your setup to {file}.",
                     &[("file", &p.display().to_string())],
-                ),
-            ),
+                );
+                let level = match left_out.is_empty() {
+                    true => crate::app::Level::Info,
+                    false => crate::app::Level::Warning,
+                };
+                self.say(level, [vec![said], left_out].concat().join(" "));
+            }
             Err(e) => self.say(
                 crate::app::Level::Error,
                 tr_f("Could not export your setup: {e}", &[("e", &e)]),
@@ -194,18 +198,22 @@ impl App {
     }
 
     #[cfg(test)]
-    fn export_setup_to(&mut self, config: &Path, output: &Path) -> Result<(), String> {
-        write_setup(output, &self.setup_bytes(config)?)
+    fn export_setup_to(&mut self, config: &Path, output: &Path) -> Result<Vec<String>, String> {
+        let (bytes, left_out) = self.setup_bytes(config)?;
+        write_setup(output, &bytes)?;
+        Ok(left_out)
     }
 
-    /// The whole setup as the bytes of a backup file.
-    fn setup_bytes(&mut self, config: &Path) -> Result<Vec<u8>, String> {
+    /// The whole setup as the bytes of a backup file, and what is left out of it: machines whose files are refused, so the app does not
+    /// have them either.
+    fn setup_bytes(&mut self, config: &Path) -> Result<(Vec<u8>, Vec<String>), String> {
         backup::ensure_ready(config)?;
         let mut bundle = backup::collect(config)?;
         if self.libs.machines_dirty || !bundle.includes(backup::MACHINES) {
             self.try_save_machines()?;
             bundle = backup::collect(config)?;
         }
+        bundle.leave_out_refused_machines();
         let mut libs = self.libs.tool_libs.clone();
         libs.repair();
         for (name, json) in [
@@ -226,7 +234,7 @@ impl App {
             &Manifest::now(env!("CARGO_PKG_VERSION")).to_json(),
         );
         settings(&bundle)?;
-        bundle.to_zip()
+        Ok((bundle.to_zip()?, bundle.left_out))
     }
 
     fn workspace_snapshot(&self) -> patiocnc_core::workspace::Store {
@@ -371,7 +379,7 @@ impl App {
                 ))
             })?;
 
-        let mut notes = Vec::new();
+        let mut notes = bundle.left_out.clone();
         if let Some(prefs) = prefs {
             crate::widgets::set_sidebar_collapsed(&self.ctx, prefs.sidebar_collapsed.clone());
             self.tools.trace.remember = prefs.trace.clone();
@@ -739,6 +747,26 @@ mod tests {
         assert!(app.restore_setup_from(&config, bundle, &summary).is_err());
         assert_eq!(app.ui.prefs, old);
         assert_eq!(std::fs::read_to_string(path).unwrap(), "{}");
+        std::fs::remove_dir_all(config).unwrap();
+    }
+
+    #[test]
+    fn a_refused_machine_folder_does_not_hold_back_the_export() {
+        let config = test_config("refused-machine");
+        let mut app = App::new(None);
+        app.libs.mach_store = patiocnc_core::machines::Store::load(&config).store;
+        app.libs.machines_dirty = true;
+        app.try_save_machines().unwrap();
+        let old = config.join("machines/old/machine.json");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, r#"{"id":"old","name":"Old"}"#).unwrap();
+        let output = config.join("setup.patiobackup");
+        let left_out = app.export_setup_to(&config, &output).unwrap();
+        assert!(left_out.len() == 1 && left_out[0].contains("machines/old"));
+        assert!(old.is_file());
+        app.read_setup_import(output);
+        let read = app.ui.setup_import.take().unwrap();
+        assert_eq!(read.summary.machines.len(), app.libs.machines.list.len());
         std::fs::remove_dir_all(config).unwrap();
     }
 

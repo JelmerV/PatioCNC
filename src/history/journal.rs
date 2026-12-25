@@ -305,15 +305,15 @@ impl Journal {
         true
     }
 
-    /// True when the next step of `scope` writes the shape groups: the only way a step can bring a linked feature
-    /// (`shapes::linked`) into a project that has none.
+    /// True when the next step of `scope` writes shape groups, on the drawing or in a definition: the only way a step can
+    /// bring a linked feature (`shapes::linked`) into a project that has none.
     pub(crate) fn next_writes_groups(&self, scope: Scope, undo: bool) -> bool {
         let from = if undo { &self.undo } else { &self.redo };
         self.next(scope, undo).ok().flatten().is_some_and(|index| {
             from[index]
                 .changes
                 .iter()
-                .any(|change| matches!(change, Change::Group(_)))
+                .any(|change| matches!(change, Change::Group(_) | Change::Part(_)))
         })
     }
 
@@ -561,6 +561,10 @@ pub(crate) fn prune_selection(data: &ProjectData, selection: &mut Selection) {
         let mut live = crate::ids::all_ids(data);
         for part in &data.parts {
             live.remove(&part.id);
+            // an instance nested in a Part is selected with the one on the drawing
+            part.children.iter().for_each(|c| {
+                live.remove(&c.id);
+            });
         }
         selection.retain(|id| live.contains(id));
     }

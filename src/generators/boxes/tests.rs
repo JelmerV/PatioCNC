@@ -419,7 +419,7 @@ fn a_cut_depth_set_by_hand_is_left_alone() {
 #[test]
 fn copies_round_a_circle_or_along_a_path_are_loose_shapes_and_the_box_still_follows() {
     let (mut doc, key) = doc();
-    let src: Vec<usize> = (0..doc.data().loops.len()).collect();
+    let src: crate::selection::Selection = doc.data().loops.iter().map(|l| l.id).collect();
     let copies = crate::commands::arrays::copy_steps(
         &mut doc,
         &src,

@@ -1,4 +1,4 @@
-//! Shared layer helpers and tests. Layer display and interaction now live in the unified Objects panel (`objlist.rs`).
+//! What a layer edit asks and says. The layers themselves are listed in `objlist/layers.rs`.
 //! A layer only organizes the drawing. Hiding one hides its shapes from the canvas (they cannot be picked either), but
 //! operations still cut them; locking one keeps its shapes where they are.
 use eframe::egui;
@@ -12,11 +12,10 @@ pub const HIDDEN_TIP: &str = n_("Hides this layer from the drawing. Operations s
 /// What is on a layer, by layer id: a line of text or a group counts once (matching the unified Objects tree).
 #[cfg(test)]
 pub fn count(d: &ProjectData, id: patiocnc_core::ids::LayerId) -> usize {
-    patiocnc_core::objects::layer_object_count(d, id)
+    let index = objects::ObjectIndex::new(d);
+    let row = index.layers.iter().find(|l| l.layer.id == id);
+    row.map_or(0, |l| l.count)
 }
-
-pub const MOVE_UNAVAILABLE: &str =
-    n_("Choose visible, unlocked drawing objects and a visible, unlocked layer.");
 
 #[derive(Clone)]
 pub enum LayerEdit {
@@ -102,12 +101,17 @@ impl crate::app::App {
         self.edit_layer(LayerEdit::Move(sel, id));
     }
 
+    /// Moves objects to a layer or deletes one. What cannot move says why, and what changes its layer in linked copies says so.
     pub fn edit_layer(&mut self, edit: LayerEdit) {
         let before = self.doc.data();
-        if before.ops.iter().all(|o| o.p.layers.is_empty()) {
-            if let Some(c) = edit.run(&mut self.doc) {
-                self.after_edit(&c);
+        if let LayerEdit::Move(ids, target) = &edit {
+            if let Some(why) = objects::layer_move_why(before, ids, *target) {
+                self.blocked(tr(why));
+                return;
             }
+        }
+        if before.ops.iter().all(|o| o.p.layers.is_empty()) {
+            self.run_layer_edit(&edit);
             return;
         }
         let mut after = before.clone();
@@ -116,15 +120,28 @@ impl crate::app::App {
         }
         let changes = objects::assignment_changes(before, &after);
         if changes.is_empty() {
-            if let Some(c) = edit.run(&mut self.doc) {
-                self.after_edit(&c);
-            }
+            self.run_layer_edit(&edit);
         } else {
             self.ui.layer_ask = Some(LayerAsk {
                 edit,
                 version: self.doc.edit_ver(),
                 changes,
             });
+        }
+    }
+
+    fn run_layer_edit(&mut self, edit: &LayerEdit) {
+        let Some(c) = edit.run(&mut self.doc) else {
+            return;
+        };
+        self.after_edit(&c);
+        if let LayerEdit::Move(ids, _) = edit {
+            if c.any() && objects::in_linked_copies(self.doc.data(), ids) {
+                self.say(
+                    crate::app::Level::Info,
+                    tr("The shapes changed layer in every linked copy of their group.").into(),
+                );
+            }
         }
     }
 
@@ -163,9 +180,7 @@ impl crate::app::App {
                 }),
             );
         if accept && !cancel {
-            if let Some(c) = ask.edit.run(&mut self.doc) {
-                self.after_edit(&c);
-            }
+            self.run_layer_edit(&ask.edit);
         } else if !cancel {
             self.ui.layer_ask = Some(ask);
         }
@@ -292,7 +307,7 @@ mod tests {
             "not picked while hidden"
         );
         assert_eq!(
-            a.pick_shape([20.0, 20.0], 1.0),
+            a.pick_shape([10.0, 20.0], 1.0),
             Some(a.doc.data().loops[0].id),
             "the other layer still is"
         );
@@ -332,6 +347,59 @@ mod tests {
         assert_ne!(a.doc.data().layer_of(&a.doc.data().loops[0]), id);
         a.do_undo();
         assert_eq!(lay(&a), Some(None));
+    }
+
+    /// Move to layer says why it does nothing, and that the linked copies of a group change with it.
+    #[test]
+    fn a_move_to_a_layer_says_what_stays_and_what_goes_along() {
+        let mut a = app();
+        let two = a.edit(None, |d| d.add_layer("Two"));
+        let ids: Vec<_> = a.doc.data().loops.iter().map(|l| l.id).collect();
+        a.doc.set_selection(ids.iter().copied().collect());
+        a.group_selection();
+        let why =
+            |a: &App, ids: &[ObjectId]| objects::layer_move_why(a.doc.data(), ids, two).map(tr);
+        let before = a.doc.data().clone();
+        let group = a.selected_instance().unwrap();
+        a.move_selection_to_layer(two);
+        assert_eq!(a.doc.data(), &before);
+        assert!(a.ui.error.is_some());
+        assert_eq!(a.ui.error.as_deref(), why(&a, &[group]));
+        let layers = |a: &App| -> Vec<_> {
+            let d = patiocnc_core::expand::cutting(a.doc.data());
+            d.loops.iter().map(|l| d.layer_of(l)).collect()
+        };
+        // one copy: nothing to say
+        a.ui.error = None;
+        a.doc.set_selection([ids[0]].into());
+        a.move_selection_to_layer(two);
+        assert_eq!(a.ui.error, None);
+        assert_eq!(layers(&a).iter().filter(|l| **l == two).count(), 1);
+        a.doc.set_selection([group].into());
+        a.duplicate_linked();
+        a.doc.set_selection([ids[1]].into());
+        a.move_selection_to_layer(two);
+        assert!(a
+            .ui
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("linked copy")));
+        assert_eq!(layers(&a), [two; 4]);
+        // a locked layer takes nothing, and a hidden shape stays
+        for hidden in [false, true] {
+            let first = patiocnc_core::ids::LayerId::FIRST;
+            a.edit(None, |d| {
+                let l = d.layer_mut(if hidden { two } else { first }).unwrap();
+                (l.hidden, l.locked) = (hidden, !hidden);
+            });
+            let before = a.doc.data().clone();
+            a.move_selection_to_layer(first);
+            assert_eq!(a.doc.data(), &before);
+            let why = objects::layer_move_why(&before, &[ids[1]], first).map(tr);
+            assert!(why.is_some());
+            assert_eq!(a.ui.error.as_deref(), why);
+            a.do_undo();
+        }
     }
 
     #[test]
@@ -568,12 +636,10 @@ mod tests {
         let guide = d.layers.iter().find(|l| l.name == "Guide").unwrap();
         assert!(guide.hidden, "frozen in the file");
         let guide_id = guide.id;
-        assert_eq!(d.loops.len(), 3);
-        assert_eq!(d.loops.iter().filter(|l| l.lay == Some(cut.id)).count(), 2);
-        assert_eq!(
-            d.loops.iter().filter(|l| l.lay == Some(guide.id)).count(),
-            1
-        );
+        let loops = &d.parts[0].loops;
+        assert_eq!(loops.len(), 3);
+        assert_eq!(loops.iter().filter(|l| l.lay == Some(cut.id)).count(), 2);
+        assert_eq!(loops.iter().filter(|l| l.lay == Some(guide.id)).count(), 1);
         // a second import joins the layers that are there, whatever the user did to them meanwhile
         a.edit(None, |d| {
             d.layer_mut(guide_id).unwrap().hidden = false;
@@ -586,7 +652,7 @@ mod tests {
             !d.layers.iter().find(|l| l.name == "Guide").unwrap().hidden,
             "the layer keeps its own state"
         );
-        assert_eq!(d.loops.len(), 6);
+        assert_eq!(d.parts.iter().map(|p| p.loops.len()).sum::<usize>(), 6);
     }
 
     #[test]

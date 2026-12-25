@@ -248,6 +248,7 @@ fn inlay(s: &mut Sheet, lay: LayerId, face: Vec<ObjectId>) {
         plug,
         sources: face,
         center_mm,
+        turn_deg: None,
     };
     let group = s.d.groups[0].id;
     linked::put(&mut s.d, Some(group), feature, Some(lay)).expect("the blank holds it");

@@ -10,6 +10,7 @@ use crate::i18n::{n_, tr, tr_f, tr_n};
 use crate::ids;
 use crate::joints::{self, Cut, Relief};
 use crate::model::{LoopData, ProjectData};
+use crate::parts::lift::made_from;
 use crate::selection::Selection;
 use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Values, When};
 use crate::shapes::{self, CornerKind};
@@ -288,6 +289,7 @@ pub static CORNERS_TOOL: Typed<Corners> = Typed::new();
 
 impl TypedTool for Corners {
     type Params = Params;
+    const THROUGH_GROUPS: bool = true;
 
     fn descriptor() -> &'static ToolDescriptor {
         &DESCRIPTOR
@@ -611,7 +613,10 @@ pub fn dogbones(ctx: &ToolContext, dia: f64, cut: Cut, relief: Relief, undercut:
         .iter()
         .map(|&i| PlanEdit::Remove { id: d.loops[i].id })
         .chain(plain)
-        .chain(result.into_iter().map(|shape| PlanEdit::Add { shape }))
+        .chain(result.into_iter().map(|shape| PlanEdit::Add {
+            from: made_from(&shape, &refs),
+            shape,
+        }))
         .collect();
     Planned {
         edits,

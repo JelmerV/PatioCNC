@@ -115,7 +115,7 @@ pub struct Scenes {
     pub show_compare: bool,
     /// `PATIOCNC_SELECT_ALL`: select every shape.
     pub select_all: bool,
-    /// `PATIOCNC_EDIT_PART=1`: open the first Part instance in the Part editor (Design).
+    /// `PATIOCNC_EDIT_PART=1`: open the first Part instance in the group editor (Design).
     pub edit_part: bool,
     /// `PATIOCNC_FEATURE=id`: select the Part shape with this id in `Operations`, picked on every instance.
     pub feature: Option<ObjectId>,
@@ -823,7 +823,7 @@ impl App {
                     .data()
                     .loops
                     .iter()
-                    .find_map(|l| crate::text::shape_path(a.doc.data(), l.id))
+                    .find_map(|l| crate::text::shape_path(a, l.id))
                 {
                     a.tools.text.flow = patiocnc_core::text::Flow::Shape;
                     a.tools.text.path = p;

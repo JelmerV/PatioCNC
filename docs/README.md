@@ -19,6 +19,7 @@ See [contributor workflows and skills](../AGENTS.md). Start with the [product](p
 | [`engineering/usage-reports.md`](engineering/usage-reports.md) | Reading usage bundles people send: `patio-gcode usage`, the reports and what they answer | maintainers |
 | [`engineering/sprint.md`](engineering/sprint.md) | Autonomous sprint integration branches, review record format, `check-sprint.py`, resumability and runtime adapters | contributors, maintainers |
 | [`engineering/lessons.md`](engineering/lessons.md), [`engineering/lessons-native-curves.md`](engineering/lessons-native-curves.md) | What the sprints taught that the code and plans do not say: pitfalls, measurements, open items, process | contributors |
+| [`plans/groups-and-layers.md`](plans/groups-and-layers.md), [`plans/groups-and-layers-later.md`](plans/groups-and-layers-later.md) | Groups in groups, layers and selection: decisions and contracts, and the open ideas and known limits | contributors |
 | [`translating.md`](translating.md) | Adding or fixing a language | translators |
 | [`flatpak.md`](flatpak.md) | The Flatpak: what it contains, the sandbox, how to build it by hand | users, maintainers |
 | [`arm64.md`](arm64.md) | Running on a 64-bit Raspberry Pi: what was tried, what is unknown, the options for shipping an ARM64 build | contributors, maintainers |

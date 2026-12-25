@@ -127,12 +127,16 @@ pub(crate) fn lost_curves(d: &ProjectData, changes: &[Change]) -> Vec<Lost> {
         .collect()
 }
 
+/// The shapes on the drawing and in groups.
+fn all_shapes(d: &ProjectData) -> impl Iterator<Item = &LoopData> {
+    d.loops.iter().chain(d.parts.iter().flat_map(|p| &p.loops))
+}
+
 /// The curved shapes among `ids` in `d`, as removed: for a shape tool whose plan removes them to add polyline results
 /// made from them (Combine, an Offset that splits a shape; native curves CV4a), named after the step like a shape replaced
 /// by a polyline.
 pub(crate) fn consumed(d: &ProjectData, ids: &[ObjectId]) -> Vec<Lost> {
-    d.loops
-        .iter()
+    all_shapes(d)
         .filter(|l| l.is_native() && ids.contains(&l.id))
         .map(|l| (l.id, l.name.clone(), true))
         .collect()
@@ -146,7 +150,7 @@ pub(crate) fn still_lost(d: &ProjectData, lost: Vec<Lost>) -> Vec<String> {
     lost.into_iter()
         .filter(|(id, _, _)| seen.insert(*id))
         .filter(
-            |(id, _, removed)| match d.loops.iter().find(|l| l.id == *id) {
+            |(id, _, removed)| match all_shapes(d).find(|l| l.id == *id) {
                 Some(l) => !l.is_native(),
                 None => *removed,
             },

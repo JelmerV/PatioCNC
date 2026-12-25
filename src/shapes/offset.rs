@@ -57,7 +57,6 @@ pub fn offset_loop_with_join(l: &LoopData, delta_mm: f64, join: OffsetJoin) -> V
             el: None,
             pt: None,
             grp: None,
-            ug: None,
             lay: l.lay,
             fj: None,
             pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(),

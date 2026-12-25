@@ -257,7 +257,7 @@ fn shift_keeps_nodes_and_handles_to_eight_directions_and_alt_leaves_the_grid() {
     assert!(n.out.is_some_and(|h| near(h, [97.0, 80.4])), "{n:?}");
 }
 
-/// A drawn native shape saves as a format 3 file with its curve (`cv`, no points) and opens again with the same segments.
+/// A drawn native shape saves with its curve (`cv`, no points) and opens again with the same segments.
 #[test]
 fn a_drawn_path_saves_as_a_curve_and_opens_with_the_same_segments() {
     let mut r = Rig::path();
@@ -279,7 +279,7 @@ fn a_drawn_path_saves_as_a_curve_and_opens_with_the_same_segments() {
     assert!(r.app.write_project(&path));
     let text = std::fs::read_to_string(&file).expect("written");
     let json: serde_json::Value = serde_json::from_str(&text).expect("json");
-    assert_eq!(json["v"], 3);
+    assert_eq!(json["v"], 5);
     let shape = &json["data"]["loops"][0];
     assert!(
         shape.get("cv").is_some() && shape.get("pts").is_none(),

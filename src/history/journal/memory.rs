@@ -136,6 +136,7 @@ fn part_bytes(part: &PartDef) -> usize {
         + items_bytes(&part.loops, shape_bytes)
         + items_bytes(&part.groups, group_bytes)
         + buffer_bytes(&part.tabs)
+        + items_bytes(&part.children, |child| child.name.capacity())
 }
 
 fn operation_bytes(op: &Operation) -> usize {
@@ -206,6 +207,7 @@ fn change_bytes(change: &Change, blobs: &mut HashSet<*const u8>) -> usize {
                 + optional_strings(&[&tool.color])
         }),
         Change::SetClamps(clamps) => buffer_bytes(clamps),
+        Change::SetCutOrder(order) => buffer_bytes(order),
         Change::SetNotes(notes) => notes.capacity(),
         Change::SetHiddenOperations(ops) => buffer_bytes(ops),
         Change::Array(_)

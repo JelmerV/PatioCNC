@@ -311,26 +311,22 @@ impl App {
                     && self.ui.canvas_policy().move_shapes
                     && self.canvas.mode == Mode::Select
                     && !self.doc.selection().is_empty()
-                    && !self.sel_info().locked
+                    && self.sel_info().fixed.is_none()
                 {
                     rotate_field(ui, self);
-                    // Turning a shape inside a part must not hide the way out of the part.
+                    // Turning a shape inside a group must not hide the way out of the group.
                     if self.part_edit_title().is_some() {
                         ui.separator();
                         self.part_done(ui);
                     }
                 } else {
                     if let Some(title) = self.part_edit_title() {
-                        caption(ui, &title, (ui.available_width() * 0.45).min(250.));
+                        self.path_to_group(ui, &title);
                         self.part_done(ui);
                     } else {
-                        let n = self.sel_info().obj_count;
-                        let title = if self.canvas.mode == Mode::Select && n > 0 {
-                            patiocnc_core::i18n::tr_n(
-                                n as u64,
-                                "{n} shape selected.",
-                                "{n} shapes selected.",
-                            )
+                        let info = self.sel_info();
+                        let title = if self.canvas.mode == Mode::Select && info.obj_count > 0 {
+                            info.counted()
                         } else {
                             tr(action(tools::of(self.canvas.mode).action).label).to_owned()
                         };
@@ -431,6 +427,9 @@ impl App {
                 .add_enabled(why.is_none(), button.selected(open))
                 .on_disabled_hover_text(why.unwrap_or_default())
                 .on_hover_text(tip);
+            if crate::app::blocked::tried(&r) {
+                self.run_action(ui.ctx(), id); // says why not
+            }
             if r.clicked() {
                 if open {
                     self.close_tool_windows();
@@ -456,14 +455,46 @@ impl App {
         }
     }
 
-    /// Done for the part being edited: closes it and keeps its changes, like Esc.
+    /// The way to the opened group, *Drawing › Outer › Inner*: a click on one above it goes back there, as Done would. A name is cut
+    /// only when the row has no room for all of them beside Done and the button for the actions that do not fit.
+    fn path_to_group(&mut self, ui: &mut Ui, title: &str) {
+        let mut above: Vec<String> = (self.open_groups().iter()).map(|n| n.to_string()).collect();
+        above.pop();
+        above.insert(0, tr("Drawing").into());
+        let gap = ui.spacing().item_spacing.x;
+        let done = crate::csd::text_w(ui, tr("Done")).ceil() + 2. * ui.spacing().button_padding.x;
+        let kept = done + 2. * gap + crate::theme::button::LARGE;
+        let marks = above.len() as f32 * (crate::csd::text_w(ui, "\u{203a}").ceil() + 2. * gap);
+        let room = (ui.available_width() - kept - marks).max(0.);
+        let wanted = crate::csd::text_w(ui, title).ceil() + 2.;
+        let widths: Vec<f32> = (above.iter())
+            .map(|n| crate::csd::text_w(ui, n).ceil())
+            .collect();
+        let most = longest(&widths, (room - wanted).max(room * 0.4));
+        let mut to = None;
+        for (depth, name) in above.iter().enumerate() {
+            let shown = crate::widgets::elide_text(ui, name, most);
+            let tip = tr("Close the groups inside this one and keep their changes");
+            if ui.link(shown).on_hover_text(tip).clicked() {
+                to = Some(depth);
+            }
+            ui.weak("\u{203a}");
+        }
+        let left = (ui.available_width() - kept).max(0.);
+        caption(ui, title, wanted.min(left));
+        if let Some(depth) = to {
+            let _ = self.close_groups_to(depth);
+        }
+    }
+
+    /// Done for the group being edited: closes it and keeps its changes, like Esc.
     fn part_done(&mut self, ui: &mut Ui) {
         if ui
             .button(tr("Done"))
-            .on_hover_text(tr("Close the part and keep its changes (Esc)"))
+            .on_hover_text(tr("Close the group and keep its changes (Esc)"))
             .clicked()
         {
-            self.finish_part_edit();
+            let _ = self.finish_part_edit();
         }
     }
 
@@ -531,6 +562,21 @@ fn caption(ui: &mut Ui, title: &str, width: f32) {
         egui::Label::new(title).truncate(),
     )
     .on_hover_text(title);
+}
+
+/// The width that names may have at most, so that together they take no more than `room`: the short ones keep theirs.
+fn longest(widths: &[f32], room: f32) -> f32 {
+    let mut sorted = widths.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let mut room = room;
+    for (i, w) in sorted.iter().enumerate() {
+        let share = room / (sorted.len() - i) as f32;
+        if *w > share {
+            return share;
+        }
+        room -= w;
+    }
+    f32::INFINITY
 }
 
 /// Keep the longest prefix that fits, reserving room for overflow only if needed.
@@ -692,14 +738,13 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                     let fits = |app: &App, id| (action(id).why)(app).is_none();
                     for id in [
                         A::Duplicate,
+                        A::DuplicateLinked,
                         A::Delete,
                         A::Rename,
                         A::Group,
                         A::Ungroup,
-                        A::MakePart,
-                        A::EditPart,
-                        A::MakeUnique,
-                        A::BreakShapes,
+                        A::Unlink,
+                        A::EditGroup,
                         A::SkipCut,
                     ] {
                         if fits(app, id) && app.menu_item(ui, id) {
@@ -707,7 +752,8 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                         }
                     }
                     ui.separator();
-                    if !locked {
+                    let whole = !locked && fits(app, A::MirrorX);
+                    if whole {
                         let short = |id| tr(action(id).short.unwrap_or(action(id).label));
                         let mirrors = [A::MirrorX, A::MirrorY, A::MirrorCopyX, A::MirrorCopyY];
                         if let Some(k) =
@@ -720,46 +766,43 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                             );
                             close = true;
                         }
-                        // with more than one layer: move the selection to one of them
-                        let data = app.doc.data();
-                        let layers = data.all_layers();
-                        let selected: Vec<_> = app.doc.selection().iter().copied().collect();
-                        if layers.len() > 1 {
-                            if let Some(unit) =
-                                patiocnc_core::objects::layer_move_sources(data, &selected)
-                            {
-                                let current = data
-                                    .loops
-                                    .iter()
-                                    .filter(|l| unit.contains(&l.id))
-                                    .map(|l| data.layer_of(l));
-                                let mut current = current.peekable();
-                                let first = current.peek().copied();
-                                let single = first.filter(|id| current.all(|other| other == *id));
-                                let choices: Vec<_> = layers
-                                    .iter()
-                                    .filter(|l| {
-                                        Some(l.id) != single
-                                            && patiocnc_core::objects::layer_accepts_objects(
-                                                data, l.id,
-                                            )
-                                    })
-                                    .collect();
-                                let names: Vec<_> =
-                                    choices.iter().map(|l| l.name.as_str()).collect();
-                                if !names.is_empty() {
-                                    if let Some(k) =
-                                        submenu(ctx, ui, "layer", tr("Move to layer"), &names)
-                                    {
-                                        app.move_selection_to_layer(choices[k].id);
-                                        close = true;
-                                    }
+                    }
+                    // with more than one layer: move the selection to one of them, shapes in groups too
+                    let data = app.doc.data();
+                    let layers = data.all_layers();
+                    let selected: Vec<_> = app.doc.selection().iter().copied().collect();
+                    if layers.len() > 1 {
+                        let unit = patiocnc_core::objects::layer_move_sources(data, &selected);
+                        if let Err(why) = unit {
+                            app.blocked_entry(ui, tr("Move to layer"), tr(why));
+                        } else if let Ok(unit) = unit {
+                            let current = (data.loops.iter())
+                                .chain(data.parts.iter().flat_map(|p| &p.loops))
+                                .filter(|l| unit.contains(&l.id))
+                                .map(|l| data.layer_of(l));
+                            let mut current = current.peekable();
+                            let first = current.peek().copied();
+                            let single = first.filter(|id| current.all(|other| other == *id));
+                            let choices: Vec<_> = layers
+                                .iter()
+                                .filter(|l| {
+                                    Some(l.id) != single
+                                        && patiocnc_core::objects::layer_accepts_objects(data, l.id)
+                                })
+                                .collect();
+                            let names: Vec<_> = choices.iter().map(|l| l.name.as_str()).collect();
+                            if !names.is_empty() {
+                                if let Some(k) =
+                                    submenu(ctx, ui, "layer", tr("Move to layer"), &names)
+                                {
+                                    app.move_selection_to_layer(choices[k].id);
+                                    close = true;
                                 }
                             }
                         }
-                        if app.menu_item(ui, A::Align) {
-                            close = true;
-                        }
+                    }
+                    if whole && app.menu_item(ui, A::Align) {
+                        close = true;
                     }
                     if let Some(arr_id) =
                         patiocnc_core::arrays::array_of(app.doc.data(), app.doc.selection())

@@ -257,7 +257,8 @@ pub fn states(
 /// The operations (indices into `d.ops`) that cut no shape only because every shape they would cut is on a skipped Part instance:
 /// none in the cutting view (`expand::cutting`), some once no instance is skipped.
 pub fn all_skipped(d: &ProjectData) -> BTreeSet<usize> {
-    if !d.instances.iter().any(|i| i.skip) {
+    let nested = d.parts.iter().flat_map(|p| &p.children);
+    if !d.instances.iter().chain(nested).any(|i| i.skip) {
         return BTreeSet::new();
     }
     let cuts = |p: &ProjectData| -> Vec<bool> {
@@ -268,7 +269,8 @@ pub fn all_skipped(d: &ProjectData) -> BTreeSet<usize> {
             .collect()
     };
     let mut unskipped = d.clone();
-    for i in &mut unskipped.instances {
+    let nested = unskipped.parts.iter_mut().flat_map(|p| &mut p.children);
+    for i in unskipped.instances.iter_mut().chain(nested) {
         i.skip = false;
     }
     let (now, without) = (cuts(d), cuts(&unskipped));

@@ -15,7 +15,7 @@ use serde::Serialize;
 use crate::checks::{self, Finding, Kind};
 use crate::expand::{self, Expanded};
 use crate::ids::{LayerId, ObjectId, OperationId};
-use crate::model::{LoopData, Operation, ProjectData, Stock, Tool};
+use crate::model::{LoopData, Operation, PartInstance, ProjectData, Stock, Tool};
 use crate::objects::RowKind;
 use crate::opkind::OpKind;
 use crate::toolpath::{accuracy::Budget, input, GenError, Note, NoteCode, NoteLevel};
@@ -192,6 +192,8 @@ pub struct PartInfo {
     pub id: ObjectId,
     pub name: String,
     pub shapes: Vec<ShapeInfo>,
+    /// The groups in it, placed in the Part's own coordinates.
+    pub instances: Vec<InstanceInfo>,
 }
 
 #[derive(Debug, Serialize)]
@@ -724,25 +726,10 @@ fn describe(name: &str, format: u32, d: &ProjectData) -> Project {
                 id: p.id,
                 name: p.name.clone(),
                 shapes: p.loops.iter().map(|l| shape(d, l)).collect(),
+                instances: p.children.iter().map(|i| instance(d, i)).collect(),
             })
             .collect(),
-        instances: d
-            .instances
-            .iter()
-            .map(|i| InstanceInfo {
-                id: i.id,
-                part: i.part,
-                name: objects::instance_label(d, i),
-                x_mm: i.x,
-                y_mm: i.y,
-                rotation_deg: i.rot_deg,
-                mirrored: i.mirror,
-                array: i.arr,
-                skipped: i.skip,
-                hidden: i.hide,
-                locked: i.lock,
-            })
-            .collect(),
+        instances: d.instances.iter().map(|i| instance(d, i)).collect(),
         relief: d.relief.as_ref().map(|r| r.name.clone()),
         operations: d
             .ops
@@ -777,11 +764,7 @@ fn shape(d: &ProjectData, l: &LoopData) -> ShapeInfo {
             RowKind::OpenPath => "open-path",
             RowKind::Curve => "curve",
             // the rest are kinds of rows of the object list, not of one shape
-            RowKind::Shape
-            | RowKind::Text
-            | RowKind::Group
-            | RowKind::Part
-            | RowKind::PartInstance => "shape",
+            RowKind::Shape | RowKind::Text | RowKind::Group | RowKind::Feature => "shape",
         },
         closed: l.closed(),
         bounds_mm: shapes::bbox(l),
@@ -796,6 +779,29 @@ fn shape(d: &ProjectData, l: &LoopData) -> ShapeInfo {
             .filter(|o| d.op_cuts(o, l))
             .map(|o| o.id)
             .collect(),
+    }
+}
+
+fn instance(d: &ProjectData, i: &PartInstance) -> InstanceInfo {
+    let on_drawing = d.instances.iter().any(|top| top.id == i.id);
+    let own = (d.parts.iter().find(|p| p.id == i.part)).map_or("", |p| &p.name);
+    InstanceInfo {
+        id: i.id,
+        part: i.part,
+        name: match i.name.trim() {
+            // the number tells the copies on the drawing apart
+            "" if on_drawing => objects::instance_label(d, i),
+            "" => own.to_owned(),
+            name => name.to_owned(),
+        },
+        x_mm: i.x,
+        y_mm: i.y,
+        rotation_deg: i.rot_deg,
+        mirrored: i.mirror,
+        array: i.arr,
+        skipped: i.skip,
+        hidden: i.hide,
+        locked: i.lock,
     }
 }
 

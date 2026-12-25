@@ -49,7 +49,7 @@ pub(super) fn rulers(f: &OverlayFrame) {
         f.app.canvas.scale,
         fr.zero,
         fr.hover_w,
-        f.prep.sel_info.bbox,
+        f.prep.sel_info.shown_bbox,
         f.app.ui.theme.accent(),
         f.ui,
     );

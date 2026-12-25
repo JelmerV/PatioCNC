@@ -582,3 +582,43 @@ fn restore_and_recover_respect_the_restore_lock() {
     assert!(restore(&bundle(), &dir).is_ok());
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// A machine whose file is refused does not hold back the rest of the setup: it is left out and named, by an export and from a
+/// PutiaCNC backup, which may hold a machine without a safe Z.
+#[test]
+fn a_refused_machine_is_left_out_and_named() {
+    let old = r#"{"id":"m2","name":"Old","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"post":"builtin:grbl"}"#;
+    let mut b = bundle();
+    b.put("machines/old/machine.json", old);
+    b.put("machines/old/post.toml", "a post of its own");
+    b.put(
+        "machines/index.json",
+        r#"{"v":2,"def":"m2","order":["old","shop"]}"#,
+    );
+    // as this version makes it: refused as a whole
+    let e = Bundle::from_zip(&b.encode_zip().unwrap()).unwrap_err();
+    assert!(e.contains("machines/old") && e.contains("no safe Z"), "{e}");
+    let mut own = b.clone();
+    own.leave_out_refused_machines();
+    let putia = b.get(MANIFEST).unwrap().replace(APP, "putiacnc-setup");
+    b.put(MANIFEST, &putia);
+    let read = Bundle::from_zip(&b.encode_zip().unwrap()).unwrap();
+    for (tag, b) in [("own", own), ("putia", read)] {
+        assert_eq!(b.left_out.len(), 1, "{:?}", b.left_out);
+        assert!(b.left_out[0].contains("machines/old") && b.left_out[0].contains("no safe Z"));
+        assert!(!b.files.keys().any(|name| name.starts_with("machines/old")));
+        let dir = temp(&format!("refused-{tag}"));
+        restore(&b, &dir).unwrap();
+        let loaded = crate::machines::Store::load(&dir);
+        assert!(loaded.notes.is_empty(), "{:?}", loaded.notes);
+        let ids: Vec<&str> = (loaded.machines.list.iter())
+            .map(|m| m.id.as_str())
+            .collect();
+        assert_eq!((ids, loaded.machines.def.as_str()), (vec!["m1"], "m1"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    // nothing left of the list: it is not put back
+    b.files.retain(|name, _| !name.starts_with("machines/shop"));
+    let b = Bundle::from_zip(&b.encode_zip().unwrap()).unwrap();
+    assert!(b.left_out.len() == 1 && !b.includes(MACHINES) && b.has(SETTINGS));
+}

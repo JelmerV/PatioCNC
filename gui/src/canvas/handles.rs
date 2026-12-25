@@ -11,7 +11,7 @@ pub(super) fn rotate_field(ui: &mut Ui, app: &mut App) {
         return;
     }
     let info = app.sel_info();
-    if info.locked {
+    if info.fixed.is_some() {
         return;
     }
     let Some(b) = info.bbox else { return };
@@ -565,5 +565,42 @@ mod tests {
             false,
         );
         assert!(close(n, [0.0, 10.0, 150.0, 10.0]), "{n:?}"); // a horizontal line keeps its height
+    }
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    use patiocnc_core::{parts, selection::Selection};
+
+    /// The angle field is there for what it turns as a whole, and not when a shape of a group would stay behind.
+    #[test]
+    fn the_angle_field_is_not_offered_for_a_shape_of_a_group() {
+        let mut app = App::new(None);
+        app.edit(None, |d| {
+            let rect = |x: f64| shapes::new_rect([x, 20.0], [x + 40.0, 40.0], 0.0, None);
+            d.loops = vec![rect(20.0), rect(100.0)];
+            patiocnc_core::ids::normalize(d);
+        });
+        let ids: Vec<ObjectId> = app.doc.data().loops.iter().map(|l| l.id).collect();
+        let inst = app
+            .edit(None, |d| {
+                parts::make_part(d, &Selection::from([ids[1]]), "")
+            })
+            .expect("a group");
+        for (other, offered) in [(inst, true), (ids[1], false)] {
+            app.doc.set_selection(Selection::from([ids[0], other]));
+            app.canvas.rotate_mode = true;
+            let mut width = 0.0;
+            let ctx = egui::Context::default();
+            let _ = crate::headless::run_ui(&ctx, Default::default(), |ui| {
+                width = ui
+                    .horizontal(|ui| rotate_field(ui, &mut app))
+                    .response
+                    .rect
+                    .width();
+            });
+            assert_eq!(width > 0.0, offered, "{width}");
+        }
     }
 }

@@ -400,7 +400,10 @@ pub fn edits(d: &ProjectData, p: &Params, dogbone: Option<(f64, Relief)>) -> Pla
     let mut notes = vec![ToolNote::info(PLATES, plates)];
     let mut edits: Vec<PlanEdit> = made
         .into_iter()
-        .map(|shape| PlanEdit::Add { shape })
+        .map(|shape| PlanEdit::Add {
+            shape,
+            from: vec![],
+        })
         .collect();
     edits.push(PlanEdit::Record {
         name: tr("Box").to_string(),

@@ -18,7 +18,7 @@ mod operations;
 pub use navigator::show_objects;
 mod placement;
 
-use imports::{imports_section, GroupAct};
+use imports::{imports_section, Card, GroupAct};
 use operations::{operations_section, OpListCtx, OpListState};
 
 // The rows a card drew in this frame (tests only): `card_rows_follow_the_core_table` checks them against `tests/data/op_card_rows.json`.
@@ -226,7 +226,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
     let mut open_machines = false;
     let design = app.ui.step == Step::Design;
     let drawing_warnings = (subject == Subject::Objects && design).then(|| app.drawing_findings());
-    let mut group_act: Option<(Option<i64>, GroupAct)> = None;
+    let mut group_act: Option<(Card, GroupAct)> = None;
     let mut obj_action: Option<crate::objlist::PanelAction> = None;
     let mut piece_act: Option<(
         patiocnc_core::ids::OperationId,
@@ -367,6 +367,30 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         match act {
             crate::objlist::PanelAction::Group => app.group_selection(),
             crate::objlist::PanelAction::Ungroup => app.ungroup_selection(),
+            crate::objlist::PanelAction::Edit(id) => app.enter_part_edit(id),
+            crate::objlist::PanelAction::IntoGroup(ids, group) => {
+                let sel = ids.into_iter().collect();
+                let r = patiocnc_core::commands::groups::add_to_group(&mut app.doc, &sel, group);
+                app.group_command(r);
+            }
+            crate::objlist::PanelAction::OutOfGroup(ids) => {
+                let sel = ids.into_iter().collect();
+                let r = patiocnc_core::commands::groups::remove_from_group(&mut app.doc, &sel);
+                app.group_command(r);
+            }
+            crate::objlist::PanelAction::Blocked(why) => app.blocked(tr(why)),
+            crate::objlist::PanelAction::AddOperation(layer, kind) => {
+                let had = app.doc.data().ops.len();
+                app.apply_panel_intent(ui, &Intent::AddLayerOperation(layer, kind));
+                if let Some(id) = app
+                    .doc
+                    .data()
+                    .act
+                    .filter(|_| app.doc.data().ops.len() > had)
+                {
+                    app.inspect_operation(ui.ctx(), id);
+                }
+            }
             crate::objlist::PanelAction::Move(ids, target) => {
                 app.edit_layer(crate::layers::LayerEdit::Move(ids, target))
             }
@@ -377,12 +401,12 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
     }
     if let Some((g, act)) = group_act {
         match (g, act) {
-            (Some(-1), GroupAct::SetScale) => {
+            (Card::Backdrop, GroupAct::SetScale) => {
                 app.canvas.measure.clear();
                 app.canvas.bd_scale = Some(0.0);
                 app.choose_tool(crate::app::Mode::Measure);
             }
-            (Some(-1), GroupAct::Delete) => {
+            (Card::Backdrop, GroupAct::Delete) => {
                 let r = patiocnc_core::commands::set_backdrop(
                     &mut app.doc,
                     Some(tr("Delete backdrop")),
@@ -391,41 +415,16 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
                 app.command(r);
                 app.canvas.backdrop_tex = None;
             }
-            (Some(id), GroupAct::Delete) => {
-                app.doc.set_selection(
-                    app.doc
-                        .data()
-                        .loops
-                        .iter()
-                        .filter(|l| l.grp == Some(id))
-                        .map(|l| l.id)
-                        .collect(),
-                );
-                app.delete_selection();
-                if app.doc.data().groups.iter().any(|x| x.id == id) {
-                    let r = patiocnc_core::commands::generate::delete_group(&mut app.doc, id);
-                    app.command(r);
-                }
-            }
-            (Some(id), GroupAct::EditText) => app.edit_text(id),
-            (Some(id), GroupAct::ToOutlines) => app.text_to_outlines(id),
-            (
-                Some(_),
-                GroupAct::SetScale
-                | GroupAct::RebuildRelief
-                | GroupAct::KeepRelief
-                | GroupAct::EditRelief,
-            ) => {}
-            (None, GroupAct::RebuildRelief) => app.rebuild_relief(None),
-            (None, GroupAct::KeepRelief) => {
+            (Card::Relief, GroupAct::RebuildRelief) => app.rebuild_relief(None),
+            (Card::Relief, GroupAct::KeepRelief) => {
                 let r = patiocnc_core::commands::regen::keep_relief_as_built(&mut app.doc);
                 app.command(r);
             }
-            (None, GroupAct::EditRelief) => {
+            (Card::Relief, GroupAct::EditRelief) => {
                 app.doc.set_selection(Default::default());
                 app.open_tool_window(crate::app::ToolWin::Relief);
             }
-            (None, GroupAct::Delete) => {
+            (Card::Relief, GroupAct::Delete) => {
                 let r = patiocnc_core::commands::set_relief(
                     &mut app.doc,
                     Some(tr("Delete 3D model")),
@@ -433,7 +432,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
                 );
                 app.command(r);
             }
-            (None, _) => {}
+            _ => {}
         }
     }
     if open_tools {

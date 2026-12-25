@@ -27,9 +27,14 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
         return;
     }
     if along_shape(app) {
-        if let Some(h) = f.hover.and_then(|w| app.pick_shape(w, f.tol)) {
-            if let Some(p) = crate::text::shape_path(app.doc.data(), h) {
-                app.doc.set_selection([h].into_iter().collect());
+        // a text that is placed stays where it is: it can follow only a shape beside it
+        let hit = f.hover.and_then(|w| match app.tools.text.edit {
+            Some(_) => app.pick_loose(w, f.tol).map(|id| (id, id)),
+            None => app.pick_path(w, f.tol).map(|h| (h.shape, h.id(false))),
+        });
+        if let Some((h, select)) = hit {
+            if let Some(p) = crate::text::shape_path(app, h) {
+                app.doc.set_selection([select].into_iter().collect());
                 app.tools.text.path = p;
                 app.tools.text.path_src = Some(h);
             }

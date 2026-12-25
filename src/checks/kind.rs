@@ -86,7 +86,7 @@ impl Kind {
             Kind::NoOperation => tr("Shapes without an operation"),
             Kind::OpenContour => tr("Open shapes in an operation"),
             Kind::EmptyOperation => tr("Operations without shapes"),
-            Kind::AllSkipped => tr("Parts that are not cut"),
+            Kind::AllSkipped => tr("Groups that are not cut"),
         }
     }
 }

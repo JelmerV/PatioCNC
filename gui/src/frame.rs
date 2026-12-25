@@ -339,6 +339,9 @@ impl Chrome {
             }
             return;
         }
+        if crate::objlist::dragging(ctx) {
+            return;
+        }
         let panel = self.placement.open.is_some() || self.inspector.is_some();
         let operation = self.step == Step::Operations && self.placement.operation_active;
         if (panel || operation)

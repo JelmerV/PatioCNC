@@ -12,6 +12,7 @@ use crate::commands::modify::Placement;
 use crate::i18n::{n_, tr, tr_f, tr_n};
 use crate::ids::ObjectId;
 use crate::model::{LoopData, ProjectData};
+use crate::nesting::Defs;
 use crate::selection::Selection;
 use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Values, When};
 use crate::workflow::StepOf;
@@ -255,6 +256,7 @@ impl TypedTool for Nest {
                 "Some of the selected shapes are locked (their layer or drawing): unlock them first.",
             ))
         });
+        let why = why.or_else(|| crate::why::group_shape(ctx.data, ctx.selection));
         match why {
             Some(why) => Err(Unavailable::Refused(why)),
             None => Ok(()),
@@ -301,19 +303,17 @@ pub fn turns(step: f64) -> Vec<f64> {
 
 /// The shapes of unit `u`: its own shapes, and the shapes of its placed Parts where they are placed.
 fn unit_shapes(d: &ProjectData, u: &[ObjectId]) -> Vec<LoopData> {
+    let defs = Defs::new(d);
     let placed = d
         .instances
         .iter()
         .filter(|i| u.contains(&i.id))
-        .flat_map(|i| {
-            parts::part_of(d, i)
-                .map(|p| {
-                    p.loops
-                        .iter()
-                        .map(|l| parts::shape_world(i, l))
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default()
+        .flat_map(|i| defs.levels(i))
+        .flat_map(|level| {
+            let shapes = level.part.loops.iter();
+            shapes
+                .map(|l| parts::shape_world(&level.place, l))
+                .collect::<Vec<_>>()
         });
     d.loops
         .iter()

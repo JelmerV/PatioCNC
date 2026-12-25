@@ -667,7 +667,7 @@ fn a_safe_height_of_zero_is_warned_about() {
 /// The notch of a corner relief is opened pass by pass as well, not by the finishing pass alone.
 #[test]
 fn a_corner_relief_is_cut_in_the_depth_passes_too() {
-    for corners in ["tbone", "dogbone"] {
+    for corners in ["tbone", "tbone-short", "dogbone"] {
         let mut d = job(
             OpKind::Inside,
             [80.0, 60.0, 18.0],

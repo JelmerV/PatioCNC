@@ -158,6 +158,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
             tool_id: id_of(name),
             number: n,
             length_offset: None,
+            note: String::new(),
         });
         m.tool_table.last_mut().unwrap().number = slot;
         a.machine_edited();

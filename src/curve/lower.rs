@@ -183,6 +183,27 @@ impl Contour {
         limits: LowerLimits,
         cancel: &dyn Fn() -> bool,
     ) -> Result<Lowered, LowerError> {
+        self.lower_with(tol_mm, limits, cancel, lower_cubic_halving)
+    }
+
+    /// As [`Contour::lower`], within the same tolerance, but with chords of a cubic as long as the tolerance allows instead of
+    /// halving it: about a third fewer points on a letter's outline. For a reader whose own work grows with the points.
+    pub(crate) fn lower_sparse(
+        &self,
+        tol_mm: f64,
+        limits: LowerLimits,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Lowered, LowerError> {
+        self.lower_with(tol_mm, limits, cancel, lower_cubic_sparse)
+    }
+
+    fn lower_with(
+        &self,
+        tol_mm: f64,
+        limits: LowerLimits,
+        cancel: &dyn Fn() -> bool,
+        cubic: fn(&mut Writer, [Pt; 4], f64) -> Result<(), LowerError>,
+    ) -> Result<Lowered, LowerError> {
         if !(tol_mm.is_finite() && tol_mm > 0.0) {
             return Err(CurveError::BadTolerance.into());
         }
@@ -224,7 +245,7 @@ impl Contour {
                 Seg::Line { to } => w.push(to)?,
                 Seg::Arc { to, bulge } => lower_arc(&mut w, from, to, bulge, geo_tol)?,
                 Seg::Cubic { c1, c2, to } => {
-                    lower_cubic(&mut w, [from, c1, c2, to], geo_tol, 0)?;
+                    cubic(&mut w, [from, c1, c2, to], geo_tol)?;
                 }
             }
         }
@@ -311,6 +332,69 @@ pub(crate) fn seg_dist(p: Pt, a: Pt, b: Pt) -> f64 {
 /// Bound on the Hausdorff distance between a cubic and its chord segment (proven, before rounding).
 pub(crate) fn cubic_flatness(p: [Pt; 4]) -> f64 {
     seg_dist(p[1], p[0], p[3]).max(seg_dist(p[2], p[0], p[3]))
+}
+
+fn lower_cubic_halving(w: &mut Writer, p: [Pt; 4], tol: f64) -> Result<(), LowerError> {
+    lower_cubic(w, p, tol, 0)
+}
+
+/// The parts of a cubic before and after `t`.
+fn split_cubic(p: [Pt; 4], t: f64) -> ([Pt; 4], [Pt; 4]) {
+    let (p01, p12, p23) = (
+        lerp(p[0], p[1], t),
+        lerp(p[1], p[2], t),
+        lerp(p[2], p[3], t),
+    );
+    let (a, b) = (lerp(p01, p12, t), lerp(p12, p23, t));
+    let m = lerp(a, b, t);
+    ([p[0], p01, a, m], [m, b, p23, p[3]])
+}
+
+/// Bound on the Hausdorff distance between a cubic and its chord, as [`cubic_flatness`] but closer when both handles stand over
+/// the chord: the curve then stays over it too, and its height is `3t(1-t)²` of the first handle's plus `3t²(1-t)` of the
+/// second's, so at most `3t(1-t) <= 3/4` of the higher one's.
+fn cubic_height(p: [Pt; 4]) -> f64 {
+    let flat = cubic_flatness(p);
+    let chord = sub(p[3], p[0]);
+    let l2 = chord[0] * chord[0] + chord[1] * chord[1];
+    let over = |q: Pt| {
+        let d = sub(q, p[0]);
+        (0.0..=l2).contains(&(d[0] * chord[0] + d[1] * chord[1]))
+    };
+    if l2 > 0.0 && over(p[1]) && over(p[2]) {
+        0.75 * flat
+    } else {
+        flat
+    }
+}
+
+/// Chords from the start, each as long as `tol` allows (to 1/4096 of what is left of the curve).
+fn lower_cubic_sparse(w: &mut Writer, p: [Pt; 4], tol: f64) -> Result<(), LowerError> {
+    let mut rest = p;
+    loop {
+        let height = cubic_height(rest);
+        if height <= tol {
+            w.max_err = w.max_err.max(height);
+            return w.push(p[3]);
+        }
+        let (mut lo, mut hi) = (0.0, 1.0);
+        for _ in 0..12 {
+            let t = (lo + hi) / 2.0;
+            if cubic_height(split_cubic(rest, t).0) <= tol {
+                lo = t;
+            } else {
+                hi = t;
+            }
+        }
+        if lo == 0.0 {
+            // a chord shorter than the search can find: halve what is left
+            return lower_cubic(w, rest, tol, 0);
+        }
+        let (chord, after) = split_cubic(rest, lo);
+        w.max_err = w.max_err.max(cubic_height(chord));
+        w.push(chord[3])?;
+        rest = after;
+    }
 }
 
 fn lower_cubic(w: &mut Writer, p: [Pt; 4], tol: f64, depth: u32) -> Result<(), LowerError> {

@@ -127,9 +127,10 @@ pub fn window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option<b
                     ui.vertical(|ui| {
                         for s in &v.rack {
                             // tools by name from the library, never by id
-                            let name = tools.iter().find(|t| t.id == s.tool_id).map(|t| t.name.replace('″', "\"")).unwrap_or_else(|| tr("a tool not in your library").into());
+                            let name = if s.is_empty() { tr("empty").into() } else { tools.iter().find(|t| t.id == s.tool_id).map(|t| t.name.replace('″', "\"")).unwrap_or_else(|| tr("a tool not in your library").into()) };
+                            let note = if s.note.trim().is_empty() { String::new() } else { format!("  ({})", s.note.trim()) };
                             let h = s.length_offset.map(|h| format!(" H{h}")).unwrap_or_default();
-                            ui.add(egui::Label::new(format!("T{}{h}  {name}", s.number)).wrap());
+                            ui.add(egui::Label::new(format!("T{}{h}  {name}{note}", s.number)).wrap());
                         }
                     });
                 }

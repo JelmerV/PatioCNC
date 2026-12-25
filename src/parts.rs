@@ -912,6 +912,7 @@ pub(crate) fn write_back(
 /// places itself is `sub`'s own shapes and groups, so it is left out.
 pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> Vec<LoopData> {
     let mut now = main.clone();
+    let _ = crate::sheets::plugs::boards_from_session(&mut now, sub);
     let _ = write_back(&mut now, inst, sub, Tabs::Leave);
     let shown = crate::expand::for_display(&now);
     // the opened instance and the groups made in the editor, which it shows itself

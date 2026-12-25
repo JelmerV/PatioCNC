@@ -56,6 +56,26 @@ fn report_separates_the_plug_and_keeps_operation_ids() {
         .all(|op| op["id"] != 4));
 }
 
+/// What shows only in the whole project, as the zero of one sheet against another's and a plug against its pocket, is in the report.
+#[test]
+fn report_has_the_checks_over_all_sheets() {
+    let (file, hash, notes) = load("website/gallery/inlay-coaster.project.json", None).unwrap();
+    let mut d = file.data;
+    d.sheets[0].stock.zm = "top".into();
+    d.stock.zm = "bed".into();
+    let pocket =
+        |o: &&mut patiocnc_core::model::Operation| o.p.kind == patiocnc_core::opkind::OpKind::Inlay;
+    d.ops.iter_mut().find(pocket).unwrap().p.depth = 1.0;
+    let report = report::inspect(&d, &hash, &notes, None).unwrap();
+    let kinds: Vec<&str> = (report["sheets"].as_array().unwrap().iter())
+        .flat_map(|s| s["findings"].as_array().unwrap())
+        .filter_map(|f| f["kind"].as_str())
+        .collect();
+    for kind in ["ZeroMismatch", "PlugMismatch"] {
+        assert!(kinds.contains(&kind), "{kind}: {kinds:?}");
+    }
+}
+
 #[test]
 fn missing_tool_and_no_cut_are_distinct() {
     let doc = tray::create(240).unwrap();

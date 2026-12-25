@@ -9,7 +9,8 @@ use crate::model::{
 use crate::moves::Move;
 use crate::nesting::{self, Defs};
 use crate::shapes;
-use crate::toolpath::{generate_cached, Cache, Cancel, TabMark};
+use crate::sheets;
+use crate::toolpath::{Cache, Cancel, TabMark};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -274,8 +275,11 @@ fn cut(d: &ProjectData, op: OperationId, cancel: &Cancel) -> Option<Vec<Held>> {
     cancel.check().ok()?;
     let e = for_cutting(d);
     let (mut plain, from) = (e.data.into_owned(), e.provenance);
+    // what lies beside several sheets is not cut
+    let places = sheets::Places::new(d);
+    let lies_on = |l: &LoopData| places.of(shapes::bbox(l)?);
     let used: HashSet<usize> = (plain.loops.iter().enumerate())
-        .filter(|(_, l)| l.uses_operation(op))
+        .filter(|(_, l)| l.uses_operation(op) && lies_on(l).is_some())
         .map(|(k, _)| k)
         .collect();
     let points: usize = used.iter().map(|&k| plain.loops[k].pts.len() / 2).sum();
@@ -285,31 +289,41 @@ fn cut(d: &ProjectData, op: OperationId, cancel: &Cancel) -> Option<Vec<Held>> {
     // what they are made from is not asked here
     plain.loops.iter_mut().for_each(|l| l.grp = None);
     plain.groups.clear();
-    let made = generate_cached(&plain, crate::model::Units::Metric, &Cache::new(), cancel).ok()?;
+    let units = crate::model::Units::Metric;
+    let made = sheets::generate_cached(&plain, units, &Cache::new(), cancel).ok()?;
     let boxes: Vec<(usize, [f64; 4])> = (plain.loops.iter().enumerate())
         .filter(|(k, l)| used.contains(k) && l.closed())
         .filter_map(|(k, l)| Some((k, shapes::bbox(l)?)))
         .collect();
     let mut on: HashMap<usize, Vec<[f64; 2]>> = HashMap::new();
-    // the tabs are made in the order of the moves, so the pass of each is looked for from that of the one before
-    let mut from_move = 0;
-    for m in &made.tab_marks {
-        cancel.check().ok()?;
-        let mut best: Option<(usize, f64)> = None;
-        for (k, b) in &boxes {
-            let gap = |i: usize| (b[i] - m.mid[i]).max(m.mid[i] - b[i + 2]).max(0.0);
-            if best.is_some_and(|(_, d)| gap(0).hypot(gap(1)) >= d) {
-                continue;
-            }
-            if let Some((_, d, _)) = shapes::nearest_on_loop(&plain.loops[*k], m.mid) {
-                if best.is_none_or(|(_, was)| d < was) {
-                    best = Some((*k, d));
+    for sheet in &made {
+        // its program counts from its own corner
+        let corner = sheets::all(d).get(sheet.index).map(|s| [s.x, s.y])?;
+        // the tabs are made in the order of the moves, so the pass of each is looked for from that of the one before
+        let mut from_move = 0;
+        for m in &sheet.out.tab_marks {
+            cancel.check().ok()?;
+            let mid = [m.mid[0] + corner[0], m.mid[1] + corner[1]];
+            let mut best: Option<(usize, f64)> = None;
+            for (k, b) in &boxes {
+                let gap = |i: usize| (b[i] - mid[i]).max(mid[i] - b[i + 2]).max(0.0);
+                if best.is_some_and(|(_, d)| gap(0).hypot(gap(1)) >= d) {
+                    continue;
+                }
+                if let Some((_, d, _)) = shapes::nearest_on_loop(&plain.loops[*k], mid) {
+                    if best.is_none_or(|(_, was)| d < was) {
+                        best = Some((*k, d));
+                    }
                 }
             }
-        }
-        if let Some((k, _)) = best {
-            let at = held_at(&plain.loops[k], &made.moves, m, &mut from_move);
-            on.entry(k).or_default().push(at);
+            if let Some((k, _)) = best {
+                let mut there = plain.loops[k].clone();
+                shapes::translate(&mut there, -corner[0], -corner[1]);
+                let [x, y] = held_at(&there, &sheet.out.moves, m, &mut from_move);
+                on.entry(k)
+                    .or_default()
+                    .push([x + corner[0], y + corner[1]]);
+            }
         }
     }
     let defs = Defs::new(d);

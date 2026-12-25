@@ -341,7 +341,7 @@ pub fn move_to_sheet(
     let d = doc.data();
     let was = Standings::of(d);
     let k = index(d, id).map_err(EditError::Sheets)?;
-    if let Some(why) = crate::why::stays(d, sel) {
+    if let Some(why) = crate::why::movable(d, sel) {
         return Ok(super::did_nothing(doc, tr("Move to sheet"), why));
     }
     let sheets = all(d);

@@ -188,6 +188,15 @@ pub(crate) fn named(d: &ProjectData, mut stock: Stock) -> Stock {
     stock
 }
 
+/// Gives sheet `id`, made as `stock`, the name it gets among the sheets there are now.
+pub(crate) fn name_again(d: &mut ProjectData, id: ObjectId, stock: &Stock) {
+    let Some(k) = d.sheets.iter().position(|s| s.id == id) else {
+        return;
+    };
+    d.sheets[k].stock.name.clear();
+    d.sheets[k].stock.name = named(d, stock.clone()).name;
+}
+
 /// Whether a sheet with this name was made for a plug: it has the name such a sheet gets ([`named`]), and not one a person gave it.
 fn made_for_plug(name: &str) -> bool {
     let number = |s: &str| s.is_empty() || (s.starts_with(' ') && s[1..].parse::<u32>().is_ok());

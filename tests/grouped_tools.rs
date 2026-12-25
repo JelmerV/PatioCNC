@@ -397,7 +397,7 @@ fn a_curve_in_a_group_stays_a_curve_or_is_named() {
     assert!(note.contains("Leaf"), "{note}");
 }
 
-fn linked_offset(source: ObjectId) -> Feature {
+pub(crate) fn linked_offset(source: ObjectId) -> Feature {
     Feature::Offset {
         offset: LinkedOffset {
             source,

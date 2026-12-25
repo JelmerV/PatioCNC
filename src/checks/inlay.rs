@@ -57,6 +57,19 @@ impl Shape {
         let near = |a: f64, b: f64| (a - b).abs() <= ALIKE * a.max(b);
         near(self.area, o.area) && near(self.length, o.length)
     }
+
+    /// Whether every outline of it is one of `o` too: some of the plugs of an operation can be on another sheet.
+    fn is_of(&self, o: &Shape) -> bool {
+        let size = |path: &Path| {
+            let sides = (0..path.len()).map(|i| (path[i], path[(i + 1) % path.len()]));
+            let length = sides.map(|(p, q)| ((q[0] - p[0]) as f64).hypot((q[1] - p[1]) as f64));
+            (crate::clip::area(path).abs(), length.sum::<f64>())
+        };
+        let near = |a: f64, b: f64| (a - b).abs() <= ALIKE * a.max(b);
+        let all: Vec<(f64, f64)> = o.region.iter().map(size).collect();
+        (self.region.iter().map(size))
+            .all(|(a, l)| all.iter().any(|(b, m)| near(a, *b) && near(l, *m)))
+    }
 }
 
 fn grow(b: &mut [f64; 4], x: f64, y: f64) {
@@ -104,12 +117,12 @@ pub(super) fn on_two_sheets(whole: &ProjectData, _: usize, job: &ProjectData) ->
         return vec![];
     }
     let here = of(job, OpKind::Inlay);
-    plugs.retain(|plug| !here.iter().any(|p| p.alike(plug)));
+    plugs.retain(|plug| !here.iter().any(|p| plug.is_of(p)));
     let cut = crate::expand::cutting(whole);
     let pockets = of(cut.as_ref(), OpKind::Inlay);
     (plugs.iter())
         .filter_map(|plug| {
-            let own = pockets.iter().filter(|p| p.alike(plug));
+            let own = pockets.iter().filter(|p| plug.is_of(p));
             mismatch(job, plug.op, &own.map(|p| p.op).collect::<Vec<_>>())
         })
         .collect()
@@ -312,6 +325,35 @@ mod tests {
             d.ops[0].p.tool = "other".into();
             assert_eq!(found(&d), no);
         }
+    }
+
+    /// One operation cuts the plugs of two pockets, each on a sheet of its own: both are held to their pockets.
+    #[test]
+    fn a_plug_apart_from_the_others_of_its_operation_is_held_to_its_pocket() {
+        let mut f = shapes::blank_project();
+        let d = &mut f.data;
+        (d.stock.w, d.stock.h, d.stock.t) = (300.0, 90.0, 12.0);
+        for (a, b) in [([20.0, 20.0], [60.0, 50.0]), ([80.0, 20.0], [105.0, 60.0])] {
+            d.loops.push(shapes::new_rect(a, b, 0.0, None));
+        }
+        crate::ids::normalize(d);
+        let sel = d.loops.iter().map(|l| l.id).collect();
+        assert!(shapes::add_operation(d, &sel, OpKind::Inlay).is_none());
+        apart(d);
+        let mut third = d.sheets[0].clone();
+        (third.id, third.y) = (crate::ids::ObjectId::NONE, 500.0);
+        d.sheets.push(third);
+        crate::ids::normalize(d);
+        let plug = d.ops[1].id;
+        let one = d
+            .loops
+            .iter_mut()
+            .rfind(|l| l.uses_operation(plug))
+            .unwrap();
+        shapes::translate(one, 0.0, 500.0);
+        assert_eq!(found(d), []);
+        d.ops[0].p.depth = 2.0;
+        assert_eq!(found(d), [(Kind::PlugMismatch, Some(1)); 2]);
     }
 
     /// The end mill clears a hole of the plug to another depth than it cuts the plug out: both count.

@@ -1,5 +1,6 @@
 //! With several sheets: what a generated set, a new operation and a box become when shapes leave a sheet, pass over one or lie on a thin
 //! one (`docs/plans/sheets.md`, MS4).
+use crate::grouped_tools::linked_offset;
 use crate::sheet_tools::{
     beside_another, blank, board, doc, fingered, fingers_right, made, made_for, plan, rect, second,
     work, AT,
@@ -14,6 +15,55 @@ use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::FieldValue;
 use patiocnc_core::tools::{boxes, fingers};
 use patiocnc_core::{inspect, parts, save_project, shapes, sheets, Units};
+
+/// What is on another sheet moves along in what is drawn around an open group, as it does once the group is closed.
+#[test]
+fn a_sheet_that_grows_in_the_group_editor_moves_the_drawing_around_it() {
+    let around = [rect(50.0, 50.0, 40.0, 40.0)];
+    let mut d = beside_another(board(800.0, 600.0, 6.0), &around);
+    d.loops.push(rect(200.0, 50.0, 40.0, 40.0));
+    ids::normalize(&mut d);
+    let mut doc = doc(d);
+    let [first, there, other] = [0, 1, 2].map(|k| doc.data().loops[k].id);
+    commands::groups::group(&mut doc, &[first, other].into()).unwrap();
+    let at = *doc.selection().iter().next().unwrap();
+    let mut s = parts::edit_session(doc.data(), at).unwrap();
+    s.stock.w = 1500.0;
+    for sheet in &mut s.sheets {
+        sheet.x = 1600.0;
+    }
+    let ghosts = parts::session_ghosts(doc.data(), at, &s);
+    let left = |ls: &[LoopData]| {
+        let l = ls.iter().find(|l| l.id == there).unwrap();
+        shapes::bbox(l).unwrap()[0]
+    };
+    let mut now = doc.data().clone();
+    assert!(parts::commit_session(&mut now, at, &s));
+    assert!(left(&now.loops) > left(&doc.data().loops) + 100.0);
+    assert_eq!(left(&ghosts), left(&now.loops));
+}
+
+/// The result of a linked offset follows its source: alone it does not go to another sheet, and that is said.
+#[test]
+fn a_linked_result_stays_on_its_sheet_and_says_why() {
+    let mut doc = made();
+    let source = doc.data().loops[0].id;
+    let made = commands::linked::put(&mut doc, None, linked_offset(source), None).unwrap();
+    let before = doc.data().clone();
+    let steps = doc.history().undo_len();
+    let result: Selection = (doc.data().loops.iter().map(|l| l.id))
+        .filter(|id| patiocnc_core::why::linked(doc.data(), &[*id].into()).is_some())
+        .collect();
+    assert!(!result.is_empty(), "{made:?}");
+    let to = second(doc.data());
+    cmd::move_to_sheet(&mut doc, &result, to).unwrap();
+    assert!(doc
+        .take_follow_note()
+        .unwrap()
+        .contains("follows its sources"));
+    assert_eq!(doc.data(), &before);
+    assert_eq!(doc.history().undo_len(), steps);
+}
 
 /// Three sheets in a row: 18 mm, 6 mm and 18 mm.
 fn row() -> Document {

@@ -12,7 +12,8 @@ fn finding(d: &ProjectData, item: checks::Finding) -> Value {
 }
 
 /// One sheet's program. `elsewhere` says of each operation whether another sheet has it.
-fn describe(d: &ProjectData, out: &Output, sheet: usize, elsewhere: &[bool]) -> Value {
+fn describe(whole: &ProjectData, part: &sheets::SheetOutput, elsewhere: &[bool]) -> Value {
+    let (d, out, sheet): (&ProjectData, &Output, usize) = (&part.data, &part.out, part.index + 1);
     let mut time = vec![0.; d.ops.len()];
     let mut cuts = vec![0usize; d.ops.len()];
     let mut lowest = vec![0.0_f64; d.ops.len()];
@@ -77,7 +78,7 @@ fn describe(d: &ProjectData, out: &Output, sheet: usize, elsewhere: &[bool]) -> 
         "operation":n.op.and_then(|k|d.ops.get(k)).map(|o|o.id)})
         })
         .collect::<Vec<_>>();
-    let findings = checks::run(d, out)
+    let findings = checks::run_sheet(whole, part.index, d, out)
         .into_iter()
         .map(|f| finding(d, f))
         .collect::<Vec<_>>();
@@ -136,7 +137,7 @@ pub fn inspect(
                     .any(|p| p.data.loops.iter().any(|l| p.data.op_cuts(op, l)))
             })
             .collect();
-        let mut report = describe(data, &part.out, part.index + 1, &elsewhere);
+        let mut report = describe(d, part, &elsewhere);
         if let Some(dir) = dest {
             report["views"] = super::preview::render(dir, index, data, &part.out)?;
         }

@@ -74,6 +74,10 @@ pub fn put_plug_on_sheet(
     }
     if was != sheet {
         plugs::release(d, was, Some(plug_id));
+        // the sheet it left may have had the name
+        if let (PlugPlace::New(stock), Some(id)) = (&place, sheet) {
+            plugs::name_again(d, id, stock);
+        }
     }
     Ok(())
 }

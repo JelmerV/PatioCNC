@@ -9,7 +9,7 @@ use crate::i18n::{n_, tr};
 pub enum Section {
     /// The inspector's header: the operation's name and kind, and the preset it was made from.
     Header,
-    /// What is cut: the shapes, the layers, a plug's separate piece.
+    /// What is cut: the shapes, the layers, a plug's sheet.
     Shapes,
     /// With what: the tools and their feeds.
     Tool,

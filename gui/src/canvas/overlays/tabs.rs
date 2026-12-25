@@ -22,19 +22,8 @@ pub(super) fn paint(f: &OverlayFrame) {
         }
         // manual tabs follow their shapes; automatic ones sit where the generated toolpath really leaves them (an estimate while it is
         // being regenerated); the copies of live arrays have theirs too, each on its own copy
-        let marks: Option<Vec<[f64; 2]>> = app
-            .tp
-            .state
-            .output
-            .as_ref()
-            .filter(|_| !app.gen_stale())
-            .map(|out| {
-                out.tab_marks
-                    .iter()
-                    .filter(|m| m.op == k)
-                    .map(|m| m.mid)
-                    .collect()
-            });
+        let marks = (app.tp.state.output.is_some() && !app.gen_stale())
+            .then(|| app.tp.state.tab_marks(d, k));
         let items = patiocnc_core::arrays::tab_spots(d, k, marks.as_deref());
         let editing = editing_tabs == Some(o.id);
         let col = op_color(k, th.dark);

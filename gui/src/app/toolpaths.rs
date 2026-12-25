@@ -120,6 +120,19 @@ impl ToolpathState {
         }
     }
 
+    /// Where the programs of all sheets leave the tabs of operation `k`, in the drawing of `d`: each program counts from the corner of
+    /// its own sheet.
+    pub fn tab_marks(&self, d: &ProjectData, k: usize) -> Vec<[f64; 2]> {
+        let sheets = patiocnc_core::sheets::all(d);
+        (self.first.iter().chain(&self.others))
+            .filter_map(|part| Some((part, sheets.get(part.index)?)))
+            .flat_map(|(part, on)| {
+                let marks = part.output.tab_marks.iter().filter(|m| m.op == k);
+                marks.map(|m| [m.mid[0] + on.x, m.mid[1] + on.y])
+            })
+            .collect()
+    }
+
     /// Part `n` of the views: the sheets with a program, in order.
     pub fn part(&self, n: usize) -> Option<&SheetPart> {
         match n.checked_sub(1) {

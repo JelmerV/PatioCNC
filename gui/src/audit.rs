@@ -1,7 +1,10 @@
 //! Dialog audit: every dialog is drawn for real (in millimetres and in inches, on a roomy and on the smallest window) and checked for
 //! the faults that keep coming back: a close button that is not at the right edge of its window, a window that leaves the screen or goes under the program's header,
 //! text that runs out of its window or is cut by it, and texts drawn over each other.
+mod machines;
 mod moving;
+
+pub use machines::{tx35_file, tx35_project, with_broken_post, with_tx35};
 
 use crate::app::{App, ToolWin};
 use crate::update::{Release, Status};
@@ -325,65 +328,6 @@ fn release(asset: bool) -> Release {
     Release { version: "0.9.0".into(), page: "https://github.com/JelmerV/PatioCNC/releases/tag/v0.9.0".into(),
         notes: "## What's new in 0.9.0 (a sample release for the screenshots)\n\n### New\n- **A long first entry.** It runs on past the width of the window, so that the screenshot shows how the notes wrap: two lines or more, with the bullet hanging.\n- **A second entry.** Short.\n\n### Fixed\n- A third entry, under its own heading.".into(),
         asset: if asset { Some(("patiocnc-0.9.0-x86_64.AppImage".into(), "https://example.invalid/patiocnc-0.9.0-x86_64.AppImage".into())) } else { None } }
-}
-
-/// The TX-35 of `examples/machines/tx35` in the app's machine list (read from its folder, kept in memory only: these apps never write
-/// the machine folders the other tests of this process share), selected in the machine manager. Returns its id.
-pub fn with_tx35(a: &mut App) -> String {
-    a.libs.mach_store = patiocnc_core::machines::Store::none();
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/machines/tx35");
-    let (m, _) = patiocnc_core::machines::read_folder(&dir, "machines/tx35").unwrap();
-    let id = m.id.clone();
-    if a.libs.machines.get(&id).is_none() {
-        a.libs.machines.list.push(m);
-    }
-    a.libs.mach_sel = id.clone();
-    id
-}
-
-/// The TX-35 comparison project open, its toolpath made, with the TX-35 in the list.
-pub fn tx35_project(a: &mut App) {
-    with_tx35(a);
-    a.open(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../tests/data/tx35_two_tools.project.json"
-    ));
-    let _ = crate::fuzz::settle(a);
-}
-
-/// A machine whose own post does not load, selected.
-pub fn with_broken_post(a: &mut App) {
-    with_tx35(a);
-    let mut m = a.libs.machines.get("tx35").unwrap().clone();
-    m.id = "broken".into();
-    m.name = "Broken post".into();
-    m.post_package = Some(patiocnc_core::model::PostPackage::new(
-        "machines/broken",
-        [(
-            "post.toml".to_string(),
-            "[post]\nformat_version = 1\nname = \"B\"\n[caps]\narcs = \"spiral\"\n".to_string(),
-        )]
-        .into(),
-    ));
-    a.libs.machines.list.push(m);
-    a.libs.mach_sel = "broken".into();
-}
-
-/// The TX-35's own `.patiomachine`, written to the temp folder.
-pub fn tx35_file() -> std::path::PathBuf {
-    let p = std::env::temp_dir().join(format!(
-        "patiocnc-audit-tx35-{}.patiomachine",
-        std::process::id()
-    ));
-    std::fs::write(
-        &p,
-        patiocnc_core::machines::export_folder(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/machines/tx35"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    p
 }
 
 /// A setup backup waiting in the import window: a tool library with a tool, a machine with a rack and a post of its own.

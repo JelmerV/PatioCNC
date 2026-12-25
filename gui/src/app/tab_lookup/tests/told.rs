@@ -120,3 +120,36 @@ fn a_copy_for_recovery_leaves_an_error_in_the_banner() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// That a copy failed is said after an error that is in the banner, and no longer when a later copy is written.
+#[test]
+fn a_failed_copy_for_recovery_waits_for_the_error_in_the_banner() {
+    let dir = temp("copy-failed");
+    let (error, failed) = ("The project could not be written: disk full", "No copy");
+    for later in [false, true] {
+        let (mut a, _, _) = app();
+        let ctx = a.ctx.clone();
+        a.ui.recovery = crate::recovery::State::start(Some(dir.clone()), &ctx);
+        a.ui.theme_checked = Instant::now();
+        a.doc.mark_dirty();
+        a.say(Level::Error, error.into());
+        a.ui.recovery.pending_error = Some(failed.into());
+        a.housekeeping(&ctx);
+        assert_eq!(a.ui.error.as_deref(), Some(error));
+        if later {
+            a.ui.recovery.due();
+            let since = Instant::now();
+            while a.ui.recovery.pending_error.is_some() {
+                assert!(since.elapsed() < Duration::from_secs(60));
+                a.housekeeping(&ctx);
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        a.ui.error = None;
+        a.housekeeping(&ctx);
+        assert_eq!(a.ui.error.as_deref(), (!later).then_some(failed));
+        // no worker is left in the folder that is removed
+        a.ui.recovery.writes();
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

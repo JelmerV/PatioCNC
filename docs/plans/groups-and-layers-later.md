@@ -38,6 +38,7 @@ Open ideas and known limits from the [groups and layers sprint](groups-and-layer
 
 ## Window
 
+- The selection box also counts a hidden group inside a group that is selected whole, when a shape of another group is selected too (`parts::highlighted_bbox`). It is only drawn: no command works on that box.
 - *Fit* can leave shapes under a warning in a small window (1024 × 640).
 - The card on an empty drawing can lie over a warning, and the pointer over a warning keeps the shape of the drawing under it.
 - When a program is refused, list the shapes it is about. The reason in the status bar is cut short.

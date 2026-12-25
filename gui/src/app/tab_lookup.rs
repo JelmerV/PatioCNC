@@ -106,8 +106,28 @@ pub(super) struct Closing {
 
 struct Waits {
     go: Then,
-    /// It leaves the project, to quit or open another: Cancel in the question about unsaved changes takes it back ([`App::stay`]).
-    leaves: bool,
+    needs: Needs,
+}
+
+enum Needs {
+    /// Every group closed, for the whole project.
+    Project,
+    /// The same, to quit or open another: Cancel in the question about unsaved changes takes it back ([`App::stay`]).
+    Leave,
+    /// No more than `depth` groups open, for the drawing read from the file `path`. It comes before what needs the project, and goes on
+    /// also when a group refuses to close.
+    Import { depth: usize, path: String },
+}
+
+impl Waits {
+    /// Goes on with `open` groups open, before the next one closes.
+    fn due(&self, open: usize) -> bool {
+        matches!(self.needs, Needs::Import { depth, .. } if open <= depth)
+    }
+
+    fn is_import(&self) -> bool {
+        matches!(self.needs, Needs::Import { .. })
+    }
 }
 
 /// Said while Done waits; gone as soon as it does not.
@@ -270,18 +290,43 @@ impl App {
     /// Does `then` when the Done that waits for the tabs has closed every group, whatever is edited until then; nothing when none waits,
     /// as after a refused one.
     pub(crate) fn when_closed(&mut self, then: Then) {
-        self.queue(then, false);
+        self.queue(then, Needs::Project, 0);
     }
 
     /// [`App::when_closed`] for what leaves the project.
     pub(crate) fn leave_when_closed(&mut self, then: Then) {
-        self.queue(then, true);
+        self.queue(then, Needs::Leave, 0);
     }
 
-    fn queue(&mut self, go: Then, leaves: bool) {
+    /// Does `then` when the Done that waits has closed all groups but `depth`, or when one of them refuses to close. It places what was
+    /// read from `path`.
+    pub(super) fn import_when_closed(&mut self, depth: usize, path: String, then: Then) {
+        self.queue(then, Needs::Import { depth, path }, depth);
+    }
+
+    fn queue(&mut self, go: Then, needs: Needs, depth: usize) {
         if let Some(c) = &mut self.canvas.tab_lookup.closing {
-            c.depth = 0;
-            c.then.push(Waits { go, leaves });
+            c.depth = c.depth.min(depth);
+            c.then.push(Waits { go, needs });
+        }
+    }
+
+    /// Does what of `then` is `due`, in the order it was asked for, and leaves the rest.
+    fn go_on(&mut self, then: &mut Vec<Waits>, due: impl Fn(&Waits) -> bool) {
+        let (now, later) = std::mem::take(then).into_iter().partition(|w| due(w));
+        *then = later;
+        let now: Vec<Waits> = now;
+        for waits in now {
+            (waits.go)(self);
+        }
+    }
+
+    /// The project is gone, and with it the Done that waited. A drawing that waited for it is not put into the next one, and that is said.
+    pub(super) fn forget_waiting(&mut self) {
+        for waits in self.stop_waiting().into_iter().flat_map(|c| c.then) {
+            if let Needs::Import { path, .. } = waits.needs {
+                self.say_not_imported(&path);
+            }
         }
     }
 
@@ -291,7 +336,7 @@ impl App {
         (self.ui.pending, self.ui.after_save, self.ui.quit_ok) = (None, None, false);
         self.ui.file_work.stay();
         if let Some(c) = &mut self.canvas.tab_lookup.closing {
-            c.then.retain(|then| !then.leaves);
+            c.then.retain(|w| !matches!(w.needs, Needs::Leave));
         }
     }
 
@@ -324,8 +369,9 @@ impl App {
         };
         if self.canvas.part_edit.is_none() {
             // closed another way meanwhile
-            for then in self.stop_waiting().into_iter().flat_map(|c| c.then) {
-                (then.go)(self);
+            if let Some(mut c) = self.stop_waiting() {
+                self.go_on(&mut c.then, |w| w.is_import());
+                self.go_on(&mut c.then, |_| true);
             }
             return;
         }
@@ -339,15 +385,7 @@ impl App {
             let Some(c) = self.stop_waiting() else {
                 return;
             };
-            if self.close_groups_to(c.depth) {
-                self.ui.step = c.step;
-                for then in c.then {
-                    (then.go)(self);
-                }
-            } else if let Some(next) = &mut self.canvas.tab_lookup.closing {
-                // the group around it is asked about as well
-                (next.step, next.since, next.then) = (c.step, c.since, c.then);
-            }
+            self.close_for(c);
             return;
         }
         let Some(c) = &mut self.canvas.tab_lookup.closing else {
@@ -357,6 +395,31 @@ impl App {
             c.said = true;
             self.say(Level::Info, waiting().into());
         }
+    }
+
+    /// Closes the groups `c` is for, one by one, and goes on with what waited for each.
+    fn close_for(&mut self, mut c: Closing) {
+        loop {
+            let open = self.open_groups().len();
+            self.go_on(&mut c.then, |w| w.due(open));
+            if open <= c.depth {
+                break;
+            }
+            if self.finish_part_edit() {
+                continue;
+            }
+            if let Some(next) = &mut self.canvas.tab_lookup.closing {
+                // the group around it is asked about as well
+                next.depth = next.depth.min(c.depth);
+                (next.step, next.since, next.then) = (c.step, c.since, c.then);
+            } else {
+                // refused: only a drawing that was read goes on, into the group that stays open
+                self.go_on(&mut c.then, |w| w.is_import());
+            }
+            return;
+        }
+        self.ui.step = c.step;
+        self.go_on(&mut c.then, |_| true);
     }
 }
 

@@ -129,7 +129,7 @@ impl App {
         if self.canvas.part_edit.take().is_some() {
             self.ui.error = None;
         }
-        drop(self.stop_waiting());
+        self.forget_waiting();
         self.ui.recovery.clear();
         self.forget_placed();
         self.doc.sel_mut().clear();
@@ -314,7 +314,14 @@ impl App {
         if !busy {
             self.remember_workspace(false);
         }
-        let copy_failed = self.ui.recovery.pending_error.take();
+        // an error in the banner stays: that a copy failed is said after it, if that is still so
+        let error =
+            |ui: &super::Chrome| ui.error.is_some() && ui.banner_level_now() == Level::Error;
+        let copy_failed = if error(&self.ui) {
+            None
+        } else {
+            self.ui.recovery.pending_error.take()
+        };
         let copy_failed = copy_failed.map(|e| self.say(Level::Warning, e)).is_some();
         // a copy for recovery waits for the tabs outside an open group too, for a while
         let busy = self.recovery_waits() || busy;
@@ -341,9 +348,8 @@ impl App {
             self.ui.prefs.autosave_seconds.unwrap_or(30),
             busy,
         );
-        // an error in the banner stays, also the copy's own: a later copy tells of the tabs then
-        let error = self.ui.error.is_some() && self.ui.banner_level_now() == Level::Error;
-        let error = error || copy_failed || self.ui.recovery.pending_error.is_some();
+        // nor do the tabs take the place of an error, or of what the copy says of itself: a later copy tells of them
+        let error = error(&self.ui) || copy_failed || self.ui.recovery.pending_error.is_some();
         if let Some(notes) = notes.filter(|notes| notes.is_empty() || !error) {
             self.say_tabs_outside(notes);
         }

@@ -299,6 +299,23 @@ fn quitting_from_the_menu_waits_for_the_file() {
     assert!(a.ui.want_quit);
 }
 
+/// The window's close button too; Cancel in the question about unsaved changes takes that back, and the window stays open.
+#[test]
+fn cancel_takes_back_a_window_close_that_waits_for_the_file() {
+    for cancel in [false, true] {
+        let mut a = app();
+        let disk = hang(&mut a, &temp("close").join("job.nc"));
+        assert!(a.hold_close());
+        if cancel {
+            a.stay();
+        }
+        drop(disk);
+        settle(&mut a);
+        assert_eq!(a.ui.want_quit, !cancel);
+        assert!(!a.hold_close(), "nothing is left to wait for");
+    }
+}
+
 /// The Part editor can be opened while a save runs; what is changed in it is not in the file.
 #[test]
 fn a_part_edited_during_a_save_stays_unsaved() {

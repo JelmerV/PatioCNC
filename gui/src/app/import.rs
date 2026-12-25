@@ -232,36 +232,56 @@ impl App {
         let options = crate::prefs::import_options(&self.ui.prefs);
         let path = path.to_string();
         let project = self.ui.file_work.project();
-        let opened = |a: &App| (a.canvas.part_edit.as_ref()).map_or(vec![], |p| p.opened());
-        let asked = opened(self);
+        let asked = (self.canvas.part_edit.as_ref()).map_or(vec![], |p| p.opened());
         self.file_work(Path::new(&path.clone()), Access::Read, move || {
             let drawing =
                 imports::load_with(&path, Kind::Drawing, &options).and_then(imports::drawing);
             Box::new(move |a: &mut App| {
                 if a.ui.file_work.project() != project {
-                    a.say(
-                        crate::app::Level::Warning,
-                        tr_f(
-                            "{path} was not imported: another project is open now.",
-                            &[("path", &path)],
-                        ),
-                    );
+                    a.say_not_imported(&path);
                     return;
                 }
-                // asked for in the project (or in another group), it does not go into the group opened since
-                let now = opened(a);
-                let depth = if now.starts_with(&asked) {
-                    asked.len()
-                } else {
-                    0
-                };
-                if !a.close_groups_to(depth) && a.tabs_awaited() {
-                    a.when_closed(Box::new(move |x| x.place_import_file(&path, drawing)));
-                    return;
-                }
-                a.place_import_file(&path, drawing)
+                a.place_where_asked(asked, path, drawing)
             })
         });
+    }
+
+    pub(super) fn say_not_imported(&mut self, path: &str) {
+        self.say(
+            crate::app::Level::Warning,
+            tr_f(
+                "{path} was not imported: another project is open now.",
+                &[("path", &path)],
+            ),
+        );
+    }
+
+    /// Places a drawing asked for with the groups `asked` open: in the innermost of them, or in the project when they are not open any
+    /// more. A group opened since closes first, and gets the drawing only when it refuses to.
+    fn place_where_asked(
+        &mut self,
+        asked: Vec<(patiocnc_core::ids::ObjectId, u64)>,
+        path: String,
+        drawing: Result<patiocnc_core::svg::Imported, String>,
+    ) {
+        let now = (self.canvas.part_edit.as_ref()).map_or(vec![], |p| p.opened());
+        let depth = if now.starts_with(&asked) {
+            asked.len()
+        } else {
+            0
+        };
+        if self.close_groups_to(depth) {
+            self.place_import_file(&path, drawing);
+        } else if self.tabs_awaited() {
+            let file = path.clone();
+            let then = move |x: &mut App| x.place_where_asked(asked, path, drawing);
+            self.import_when_closed(depth, file, Box::new(then));
+        } else {
+            let refused = self.ui.error.clone();
+            self.place_import_file(&path, drawing);
+            // why the group stays open is still true
+            self.ui.error = self.ui.error.take().or(refused);
+        }
     }
 
     fn place_import_file(

@@ -52,31 +52,39 @@ struct Drawn {
     kind: Kind,
 }
 
-/// The parts of `sel`, each the ids of its shapes and groups, in the order of the drawing.
+/// The parts of a selection, each the ids of its shapes and groups, in the order of the drawing.
+#[derive(Default)]
+pub(super) struct Parts {
+    pub units: Vec<Vec<ObjectId>>,
+    /// How many of the loose shapes and groups are worked into several of them. Each goes with one at most.
+    pub shared: usize,
+}
+
+/// The parts of `sel`.
 ///
-/// What lies inside a closed outline goes with it, and what is worked into a part ([`Kind::Detail`]) or an open line goes with a part
-/// whose edge it crosses. Two things stay parts of their own: what lies in a hole that is cut right out of the sheet, as that is where
-/// nesting may have put it, and a part inside an outline that nothing cuts, such as a border drawn around them all. Two equal outlines
-/// on top of each other are copies and so two parts; what is in them goes with the first. `thickness`: of the sheet each unit lies on,
-/// by its box. `None` once `stop` is set.
+/// What lies inside a closed outline goes with it, and what is worked into a part ([`Kind::Detail`]) or an open line goes first of all
+/// with a part whose edge it crosses. Some things stay parts of their own: what lies in a hole that is cut right out of the sheet, as
+/// that is where nesting may have put it, and a part inside an outline that does not belong to one part: a border that nothing cuts, or
+/// a pocket over several parts. Two equal outlines on top of each other are copies and so two parts; what is in them goes with the
+/// first. `thickness`: of the sheet each unit lies on, by its box. `None` once `stop` is set.
 pub(super) fn parts(
     d: &ProjectData,
     sel: &Selection,
     thickness: impl Fn([f64; 4]) -> f64,
     stop: &StopFlag,
-) -> Option<Vec<Vec<ObjectId>>> {
+) -> Option<Parts> {
     let units = align::units(d, sel);
     if units.len() < 2 {
-        return Some(units);
+        return Some(Parts { units, shared: 0 });
     }
     let shapes: Vec<Vec<LoopData>> = units.iter().map(|u| unit_shapes(d, u)).collect();
-    let to = together(d, &shapes, thickness, stop)?;
+    let (to, shared) = together(d, &shapes, thickness, stop)?;
     let mut out: Vec<Vec<ObjectId>> = vec![vec![]; units.len()];
     for (unit, ids) in units.into_iter().enumerate() {
         out[to[unit]].extend(ids);
     }
     out.retain(|ids| !ids.is_empty());
-    Some(out)
+    Some(Parts { units: out, shared })
 }
 
 /// Whether the shapes `ls` of one group are several parts, not counting what is only worked into a part: a group of holes for one plate
@@ -87,7 +95,7 @@ pub(super) fn several(d: &ProjectData, ls: &[LoopData], t: f64, stop: &StopFlag)
         return Some(false);
     }
     let units: Vec<Vec<LoopData>> = ls.iter().map(|l| vec![l.clone()]).collect();
-    let to = together(d, &units, |_| t, stop)?;
+    let (to, _) = together(d, &units, |_| t, stop)?;
     let mut parts: Vec<usize> = (units.iter().zip(&to))
         .filter(|(u, _)| u.iter().any(|l| edge(&l)))
         .map(|(_, to)| *to)
@@ -97,23 +105,27 @@ pub(super) fn several(d: &ProjectData, ls: &[LoopData], t: f64, stop: &StopFlag)
     Some(parts.len() > 1)
 }
 
-/// Whether an outline that nothing cuts holds several of the shapes `ls` of a part, so that it may be only a border around parts.
+/// Whether an outline of the shapes `ls` of a part holds several that have no operation yet, so that it may be only a border around
+/// parts.
 pub(super) fn has_border(d: &ProjectData, ls: &[LoopData]) -> bool {
     let mut all = Outlines::default();
     // (what nothing cuts does not depend on the thickness)
     all.add(d, 0, ls, 0.0);
-    let bare = (all.shapes.iter().zip(&all.kind)).filter(|(_, kind)| **kind == Kind::Bare);
-    let bare: Vec<&Shape> = bare.map(|(s, _)| s).collect();
-    (bare.iter()).any(|k| bare.iter().filter(|j| k.encloses(j)).count() > 2)
+    let bare = |k: &usize| all.kind[*k] == Kind::Bare;
+    let every = 0..all.shapes.len();
+    let in_it = |k: usize, j: &usize| *j != k && bare(j) && all.shapes[k].encloses(&all.shapes[*j]);
+    (every.clone().filter(|k| all.kind[*k] != Kind::Part))
+        .any(|k| every.clone().filter(|j| in_it(k, j)).count() > 1)
 }
 
-/// For each of `units` (their shapes) the number of the part it is of: that of the first unit in it.
+/// For each of `units` (their shapes) the number of the part it is of, which is that of the first unit in it; and how many of them are
+/// worked into several parts.
 fn together(
     d: &ProjectData,
     units: &[Vec<LoopData>],
     thickness: impl Fn([f64; 4]) -> f64,
     stop: &StopFlag,
-) -> Option<Vec<usize>> {
+) -> Option<(Vec<usize>, usize)> {
     let stopped = || stop.load(Ordering::Relaxed);
     let mut all = Outlines::default();
     let mut drawn: Vec<Drawn> = vec![];
@@ -134,26 +146,92 @@ fn together(
         let holds = |&j: &usize| j != k && all.shapes[j].encloses(&all.shapes[k]);
         around.push((0..all.shapes.len()).filter(holds).collect());
     }
-    // the outlines each lies in: a hole is in an odd number of them
-    let cut_out: Vec<bool> = (0..all.shapes.len())
-        .map(|k| {
-            let (around, t) = (&around[k], thick[all.unit[k]]);
-            around.len() % 2 == 1 && !cut_out_by(d, &all.shapes, around, k, t).is_empty()
-        })
-        .collect();
+    let on = Lying::new(d, &all, around, &thick);
     let mut first: Vec<usize> = (0..units.len()).collect();
-    for unit in 0..units.len() {
+    let mut worked: Vec<Vec<usize>> = vec![];
+    for (unit, of) in drawn.iter().enumerate() {
         if stopped() {
             return None;
         }
-        if let Some(with) = all.goes_with(unit, &drawn[unit], &around, &cut_out) {
+        if let Some(with) = all.goes_with(unit, of, &on) {
             let (a, b) = (first[unit], first[with]);
             for f in first.iter_mut().filter(|f| **f == a.max(b)) {
                 *f = a.min(b);
             }
         }
+        worked.push(all.worked_into(unit, of, &on));
     }
-    Some(first)
+    let several = |of: &&Vec<usize>| of.iter().any(|k| first[*k] != first[of[0]]);
+    let shared = worked.iter().filter(several).count();
+    Some((first, shared))
+}
+
+/// How the outlines lie in each other.
+struct Lying {
+    /// The outlines each lies in.
+    around: Vec<Vec<usize>>,
+    /// Whether it is a hole that is cut right out.
+    cut_out: Vec<bool>,
+    /// The smallest edge of a part or hole that is cut out around it: what it is cut from or lies in.
+    home: Vec<Option<usize>>,
+    /// Whether it is worked into several parts, so that it belongs to none.
+    spread: Vec<bool>,
+}
+
+impl Lying {
+    fn new(d: &ProjectData, all: &Outlines, around: Vec<Vec<usize>>, thick: &[f64]) -> Lying {
+        let every = 0..all.shapes.len();
+        let cut_out: Vec<bool> = (every.clone())
+            .map(|k| {
+                let t = thick[all.unit[k]];
+                !around[k].is_empty() && !cut_out_by(d, &all.shapes, &around[k], k, t).is_empty()
+            })
+            .collect();
+        let home = (every.clone())
+            .map(|k| {
+                let edges = around[k].iter().copied();
+                all.smallest(edges.filter(|&j| cut_out[j] || all.kind[j] == Kind::Part))
+            })
+            .collect();
+        let mut on = Lying {
+            around,
+            cut_out,
+            home,
+            spread: vec![],
+        };
+        on.spread = (every.clone())
+            .map(|k| {
+                let mut under = every
+                    .clone()
+                    .filter(|&p| on.is_part(all, p) && on.covers(all, k, p));
+                all.kind[k] == Kind::Detail && {
+                    let one = under.next().map(|p| all.unit[p]);
+                    under.any(|p| Some(all.unit[p]) != one)
+                }
+            })
+            .collect();
+        on
+    }
+
+    /// Whether `k` is the outer edge of a part, and not of something cut out of one.
+    fn is_part(&self, all: &Outlines, k: usize) -> bool {
+        all.kind[k] == Kind::Part
+            && !self.cut_out[k]
+            && self.home[k].is_none_or(|h| self.cut_out[h])
+    }
+
+    /// Whether outline `k` lies around part `p` or over its edge. What lies in a hole that is cut out is not covered by it.
+    fn covers(&self, all: &Outlines, k: usize, p: usize) -> bool {
+        match self.around[p].contains(&k) {
+            true => !self.cut_out[k],
+            false => self.crosses(all, k, p),
+        }
+    }
+
+    fn crosses(&self, all: &Outlines, k: usize, p: usize) -> bool {
+        let apart = k == p || self.around[k].contains(&p) || self.around[p].contains(&k);
+        !apart && all.shapes[p].meets(&all.shapes[k])
+    }
 }
 
 impl Outlines {
@@ -188,64 +266,99 @@ impl Outlines {
         of
     }
 
-    /// The unit that `unit` goes with, if it is not a part of its own. `around`: the outlines each outline lies in, `cut_out`: whether
-    /// it is a hole that is cut out.
-    fn goes_with(
-        &self,
-        unit: usize,
-        of: &Drawn,
-        around: &[Vec<usize>],
-        cut_out: &[bool],
-    ) -> Option<usize> {
-        let other = |k: &usize| self.unit[*k] != unit;
-        // drawn again for something else that is done along it
-        let again = |k: &usize| other(k) && self.kind[*k] < of.kind;
-        if let Some(&k) = of.closed.iter().find(|k| again(k)) {
-            return Some(self.unit[k]);
-        }
-        let holds = |k: &usize| {
-            let whole = |&j: &usize| around[j].contains(k);
-            of.closed.iter().all(whole) && of.open.iter().all(|l| self.shapes[*k].holds(l))
-        };
-        let within: Vec<usize> = (0..self.shapes.len())
-            .filter(|k| other(k) && holds(k))
-            .collect();
-        let smallest = |bare: bool| {
-            (within.iter().copied())
-                .filter(|&k| (self.kind[k] == Kind::Bare) == bare)
-                .min_by(|&a, &b| self.area[a].total_cmp(&self.area[b]))
-        };
-        let own = !of.closed.is_empty() && of.kind != Kind::Detail;
-        if let Some(k) = smallest(false) {
-            return (!own || !cut_out[k]).then(|| self.unit[k]);
-        }
-        if of.closed.is_empty() || of.kind != Kind::Part {
-            if let Some(k) = self.crossed(unit, of, around, Kind::Part) {
-                return Some(self.unit[k]);
-            }
-            if let Some(k) = smallest(true) {
-                return Some(self.unit[k]);
-            }
-        }
-        // a line, or a detail of what has no operation yet
-        let mut rest = [Kind::Bare, Kind::Detail].into_iter().filter(|_| !own);
-        rest.find_map(|kind| self.crossed(unit, of, around, kind))
-            .map(|k| self.unit[k])
+    /// The smallest of these outlines.
+    fn smallest(&self, of: impl Iterator<Item = usize>) -> Option<usize> {
+        of.min_by(|&a, &b| self.area[a].total_cmp(&self.area[b]))
     }
 
-    /// The first outline of this kind, of another unit, whose edge `of` crosses. What nothing cuts goes only with a larger one.
-    fn crossed(&self, unit: usize, of: &Drawn, around: &[Vec<usize>], kind: Kind) -> Option<usize> {
-        let area = |k: &usize| self.area[*k];
-        let small = |k: &usize| {
-            of.kind != Kind::Bare || of.closed.iter().map(area).fold(0.0, f64::max) < area(k)
-        };
-        let over = |k: &usize| {
-            let apart = |j: &usize| around[*j].contains(k) || around[*k].contains(j);
-            let meets = |j: &&usize| !apart(j) && self.shapes[*k].meets(&self.shapes[**j]);
-            of.closed.iter().any(|j| meets(&j))
-                || of.open.iter().any(|l| self.shapes[*k].is_entered_by(l))
+    /// The outlines of other units that all of `unit` lies in.
+    fn within(&self, unit: usize, of: &Drawn, on: &Lying) -> Vec<usize> {
+        let holds = |k: &usize| {
+            of.closed.iter().all(|j| on.around[*j].contains(k))
+                && of.open.iter().all(|l| self.shapes[*k].holds(l))
         };
         (0..self.shapes.len())
-            .find(|k| self.unit[*k] != unit && self.kind[*k] == kind && small(k) && over(k))
+            .filter(|k| self.unit[*k] != unit && holds(k))
+            .collect()
+    }
+
+    /// The unit that `unit` goes with, if it is not a part of its own.
+    fn goes_with(&self, unit: usize, of: &Drawn, on: &Lying) -> Option<usize> {
+        // drawn again for something else that is done along it
+        let again = |k: &&usize| self.unit[**k] != unit && self.kind[**k] < of.kind;
+        if let Some(&k) = of.closed.iter().find(again) {
+            return Some(self.unit[k]);
+        }
+        let within = self.within(unit, of, on);
+        let around = |bare: bool| {
+            let all = within.iter().copied();
+            self.smallest(all.filter(|&k| (self.kind[k] == Kind::Bare) == bare && !on.spread[k]))
+        };
+        let own = !of.closed.is_empty() && of.kind != Kind::Detail;
+        if own {
+            if let Some(k) = around(false) {
+                return (!on.cut_out[k]).then(|| self.unit[k]);
+            }
+            if of.kind == Kind::Part {
+                return None;
+            }
+        }
+        let crossed = |kind| self.crossed(unit, of, on, &within, kind).next();
+        // the part in a hole comes before the part that the hole is in
+        let mut k = crossed(Kind::Part).or_else(|| around(false));
+        k = k.or_else(|| around(true));
+        if !own {
+            // a line, or a detail of what has no operation yet
+            k = k.or_else(|| crossed(Kind::Bare));
+            k = k.or_else(|| crossed(Kind::Detail).filter(|k| !on.spread[*k]));
+        }
+        k.map(|k| self.unit[k])
+    }
+
+    /// The outlines of this kind, of another unit, that `of` is partly in. Of the edges of a part only the outer ones, and what nothing
+    /// cuts goes only with a larger one.
+    fn crossed<'a>(
+        &'a self,
+        unit: usize,
+        of: &'a Drawn,
+        on: &'a Lying,
+        within: &'a [usize],
+        kind: Kind,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let largest = of.closed.iter().map(|j| self.area[*j]).fold(0.0, f64::max);
+        let small = move |k: usize| of.kind != Kind::Bare || largest < self.area[k];
+        let over = |k: usize| {
+            // some shapes of a text may lie beside it and the others in it, with none over its edge
+            let partly = |&j: &usize| on.home[j] == Some(k) || on.crosses(self, j, k);
+            of.closed.iter().any(partly) || of.open.iter().any(|l| self.shapes[k].is_entered_by(l))
+        };
+        let edge = move |k: usize| kind != Kind::Part || on.is_part(self, k);
+        (0..self.shapes.len()).filter(move |&k| {
+            self.unit[k] != unit
+                && self.kind[k] == kind
+                && edge(k)
+                && small(k)
+                && !within.contains(&k)
+                && over(k)
+        })
+    }
+
+    /// The units of the parts that a line or a detail is worked into.
+    fn worked_into(&self, unit: usize, of: &Drawn, on: &Lying) -> Vec<usize> {
+        if !of.closed.is_empty() && of.kind != Kind::Detail {
+            return vec![];
+        }
+        let within = self.within(unit, of, on);
+        let mut out: Vec<usize> = self.crossed(unit, of, on, &within, Kind::Part).collect();
+        let around = |p: &usize| {
+            of.closed
+                .iter()
+                .any(|&j| on.around[*p].contains(&j) && !on.cut_out[j])
+        };
+        out.extend((0..self.shapes.len()).filter(|p| on.is_part(self, *p) && around(p)));
+        let edges = within.iter().copied();
+        let edges = edges.filter(|&k| on.cut_out[k] || self.kind[k] == Kind::Part);
+        out.extend(self.smallest(edges).filter(|k| !on.cut_out[*k]));
+        out.into_iter().map(|k| self.unit[k]).collect()
     }
 }

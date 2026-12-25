@@ -3293,6 +3293,7 @@
   "{n} shapes": "{n} forma|{n} forme",
   "{n} shapes added": "{n} forme aggiunte",
   "{n} shapes are too small to shrink by {d} mm": "{n} forma è troppo piccola per ridursi di {d} mm|{n} forme sono troppo piccole per ridursi di {d} mm",
+  "{n} shapes are worked into several parts, such as a groove across two or a pocket around them. Each goes with one of them at most: to keep those parts together, nest them as one group.": "",
   "{n} shapes did not fit and go beside the stock, as nested shapes take their places.": "{n} forma non entrava e va accanto al materiale, perché una forma disposta prende il suo posto.|{n} forme non entravano e vanno accanto al materiale, perché altre forme disposte prendono il loro posto.",
   "{n} shapes did not fit and were left where they were: allow turning, or use a smaller gap or margin.": "{n} forma non entrava ed è rimasta dov'era: consenti la rotazione, o usa uno spazio o un margine più piccolo.|{n} forme non entravano e sono rimaste dov'erano: consenti la rotazione, o usa uno spazio o un margine più piccolo.",
   "{n} shapes have no operation, so they are not cut.": "{n} forma non ha lavorazioni, quindi non viene tagliata.|{n} forme non hanno lavorazioni, quindi non vengono tagliate.",

@@ -9,7 +9,9 @@ use super::whole;
 use super::{
     aside, boxes, centred, clamps, inside_margin, nothing, others, unit_shapes, Guests, Params, Put,
 };
-use super::{border_note, copies_follow, COPIES, HOLES_NOT_USED, LEFT_OUT, NONE_FITS, PUT_ASIDE};
+use super::{
+    border_note, copies_follow, shared_note, COPIES, HOLES_NOT_USED, LEFT_OUT, NONE_FITS, PUT_ASIDE,
+};
 use crate::commands::modify::{place, Placement};
 use crate::i18n::{tr, tr_n};
 use crate::ids::ObjectId;
@@ -293,7 +295,7 @@ fn planned(
     let all = sheets::all(d);
     let first = sheets::or_first(d, over.active);
     let lies_on = board_of(d, over);
-    let mut units = whole::parts(d, &sel, |b| lies_on(b).stock.t, stop)?;
+    let whole::Parts { mut units, shared } = whole::parts(d, &sel, |b| lies_on(b).stock.t, stop)?;
     if !over.locked.is_empty() {
         let locked = |l: &LoopData| {
             let on = shapes::bbox(l).and_then(|b| places.of(b));
@@ -417,6 +419,7 @@ fn planned(
         ));
         return Some(out);
     }
+    out.notes.extend(shared_note(shared));
     if copies_follow(d, &units, &drawn) {
         out.notes
             .push(ToolNote::warning(COPIES, super::copies_note()));

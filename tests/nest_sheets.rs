@@ -193,16 +193,16 @@ pub(crate) fn sheet_of(d: &ProjectData, ps: &[[f64; 2]]) -> Option<usize> {
 }
 
 /// The distances between the points, which a move and a turn leave as they are.
-fn form(ps: &[[f64; 2]], to: [f64; 2]) -> Vec<f64> {
+pub(crate) fn form(ps: &[[f64; 2]], to: [f64; 2]) -> Vec<f64> {
     ps.iter()
         .map(|p| (p[0] - to[0]).hypot(p[1] - to[1]))
         .collect()
 }
 
-struct Rng(u64);
+pub(crate) struct Rng(pub u64);
 
 impl Rng {
-    fn below(&mut self, n: u64) -> u64 {
+    pub(crate) fn below(&mut self, n: u64) -> u64 {
         self.0 = self
             .0
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -210,7 +210,7 @@ impl Rng {
         (self.0 >> 33) % n
     }
 
-    fn mm(&mut self, from: u64, to: u64) -> f64 {
+    pub(crate) fn mm(&mut self, from: u64, to: u64) -> f64 {
         (from + self.below(to - from)) as f64
     }
 }

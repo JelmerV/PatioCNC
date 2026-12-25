@@ -27,6 +27,7 @@ use unit::{part_of_unit, Guests};
 pub mod over;
 mod unit;
 mod whole;
+use whole::Parts;
 
 pub const ID: ToolId = ToolId("nest");
 
@@ -41,6 +42,8 @@ pub const PUT_ASIDE: &str = "nest.put_aside";
 pub const COPIES: &str = "nest.copies";
 /// A part that did not fit holds others, so its outline may be only a border drawn around them.
 pub const BORDER: &str = "nest.border";
+/// Something is worked into several parts, and goes with one of them at most.
+pub const SHARED: &str = "nest.shared";
 /// Holes that are cut out took no part, as it would be cut on the wrong side of its line or after the hole has come loose.
 pub const HOLES_NOT_USED: &str = "nest.holes_not_used";
 
@@ -276,8 +279,8 @@ impl TypedTool for Nest {
             Some(why) => why,
             None => {
                 let (d, on) = (ctx.data, ctx.board());
-                let units = whole::parts(d, ctx.selection, |_| on.stock.t, &StopFlag::default());
-                edits(d, &on, &units.unwrap_or_default(), p)
+                let parts = whole::parts(d, ctx.selection, |_| on.stock.t, &StopFlag::default());
+                edits(d, &on, &parts.unwrap_or_default(), p)
             }
         }
     }
@@ -425,6 +428,8 @@ type Put = (usize, f64, [f64; 2]);
 /// The units as they are drawn with their boxes, and the room for them.
 struct Room {
     drawn: Vec<Vec<LoopData>>,
+    /// How many shapes are worked into several units ([`SHARED`]).
+    shared: usize,
     /// The units as the outline nester sees them (none for rows of boxes).
     parts: Vec<nest::Part>,
     /// Whether a hole is cut out but not used ([`HOLES_NOT_USED`]).
@@ -468,10 +473,12 @@ fn clamps(sheet: &SheetView) -> Vec<nest::Part> {
 fn room(
     d: &ProjectData,
     on: &SheetView,
-    units: &[Vec<ObjectId>],
+    parts: &Parts,
     p: &Params,
     stop: &StopFlag,
 ) -> Result<Room, ToolNote> {
+    let units = &parts.units;
+    let shared = parts.shared;
     let Some(boxes) = boxes(d, units) else {
         return Err(nothing());
     };
@@ -501,6 +508,7 @@ fn room(
         parts: parts.into_iter().map(|(part, _)| part).collect(),
         refused,
         drawn,
+        shared,
         boxes,
         sheet,
     })
@@ -523,8 +531,9 @@ impl Room {
 }
 
 /// The placements that nest `units` on sheet `on` of `d`, and what to say about them. By outlines: the first of [`Layouts`].
-fn edits(d: &ProjectData, on: &SheetView, units: &[Vec<ObjectId>], p: &Params) -> Planned {
-    let room = match room(d, on, units, p, &StopFlag::default()) {
+fn edits(d: &ProjectData, on: &SheetView, parts: &Parts, p: &Params) -> Planned {
+    let units = &parts.units;
+    let room = match room(d, on, parts, p, &StopFlag::default()) {
         Ok(r) => r,
         Err(note) => return Planned::nothing(note),
     };
@@ -607,16 +616,16 @@ impl Improve for Layouts {
         if matches!(self.step, Step::Start) {
             let (d, p) = (&self.data, &self.params);
             let sheet = sheets::or_first(d, self.sheet);
-            let Some(units) = whole::parts(d, &self.selection, |_| sheet.stock.t, &self.stop)
+            let Some(parts) = whole::parts(d, &self.selection, |_| sheet.stock.t, &self.stop)
             else {
                 return true;
             };
-            let room = room(d, &sheet, &units, p, &self.stop);
+            let room = room(d, &sheet, &parts, p, &self.stop);
             if self.stop.load(Ordering::Relaxed) {
                 // it may have only some of them
                 return true;
             }
-            self.units = units;
+            self.units = parts.units;
             self.step = match room {
                 Ok(room) => {
                     let search = Box::new(layouts(p, &room, &self.stop));
@@ -699,6 +708,17 @@ fn border_note<'a>(
     ))
 }
 
+fn shared_note(n: usize) -> Option<ToolNote> {
+    let text = || {
+        tr_n(
+            n as u64,
+            "{n} shape is worked into several parts, such as a groove across two or a pocket around them. It goes with one of them at most: to keep those parts together, nest them as one group.",
+            "{n} shapes are worked into several parts, such as a groove across two or a pocket around them. Each goes with one of them at most: to keep those parts together, nest them as one group.",
+        )
+    };
+    (n > 0).then(|| ToolNote::warning(SHARED, text()))
+}
+
 fn left_note(n: u64) -> String {
     tr_n(
         n,
@@ -745,6 +765,7 @@ fn placed(
         notes.push(ToolNote::warning(COPIES, copies_note()));
     }
     notes.extend(holes_note);
+    notes.extend(shared_note(room.shared));
     notes.extend(border_note(d, left_out.iter().map(|k| &room.drawn[*k])));
     if !left_out.is_empty() {
         let mut nested = d.clone();

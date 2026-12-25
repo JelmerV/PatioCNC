@@ -73,6 +73,8 @@ pub(super) struct Shape {
     simple: bool,
     /// `region` a hair wider.
     wider: OnceCell<Vec<clip::Path>>,
+    /// That in mm.
+    wider_mm: OnceCell<Vec<nest::Poly>>,
     /// The points of each time it was drawn, with the operations that cut it. An operation cuts equal points once; a copy that begins
     /// elsewhere, or lies a hair off, cancels the first one out.
     copies: Vec<(Vec<i64>, Ops)>,
@@ -108,6 +110,7 @@ impl Shape {
             simple: matches!(&region[..], [r] if (clip::area(r) - whole).abs() <= 1e-3 * whole),
             region,
             wider: OnceCell::new(),
+            wider_mm: OnceCell::new(),
             copies: vec![(l.pts.clone(), cut_by(d, l).collect())],
         }
     }
@@ -157,9 +160,11 @@ impl Shape {
 
     /// Whether all of an open line lies in (or on) this shape.
     pub(super) fn holds(&self, line: &[[f64; 2]]) -> bool {
-        let edge: Vec<nest::Poly> = (self.wider().iter())
-            .map(|p| p.iter().map(|q| q.map(|v| v as f64 / 1000.0)).collect())
-            .collect();
+        if !self.is_near(line) {
+            return false;
+        }
+        let mm = |p: &clip::Path| p.iter().map(|q| q.map(|v| v as f64 / 1000.0)).collect();
+        let edge = (self.wider_mm).get_or_init(|| self.wider().iter().map(mm).collect());
         let sides = |p: [f64; 2]| edge.iter().filter(|q| encircles(q, p)).count();
         line.first().is_some_and(|p| sides(*p) % 2 == 1) && !edge.iter().any(|q| crosses(q, line))
     }
@@ -174,7 +179,18 @@ impl Shape {
 
     /// Whether a line comes inside it, or on its edge.
     pub(super) fn is_entered_by(&self, line: &[[f64; 2]]) -> bool {
-        line.first().is_some_and(|p| encircles(&self.poly, *p)) || crosses(&self.poly, line)
+        self.is_near(line)
+            && (line.first().is_some_and(|p| encircles(&self.poly, *p))
+                || crosses(&self.poly, line))
+    }
+
+    /// Whether the box around a line and the one around this shape meet. Most do not, and that is soon seen.
+    fn is_near(&self, line: &[[f64; 2]]) -> bool {
+        (0..2).all(|i| {
+            let (from, to) = (self.bbox[i] - HAIR, self.bbox[i + 2] + HAIR);
+            let (from, to) = (from as f64 / 1000.0, to as f64 / 1000.0);
+            line.iter().any(|p| p[i] <= to) && line.iter().any(|p| p[i] >= from)
+        })
     }
 }
 

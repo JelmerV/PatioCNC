@@ -3293,6 +3293,7 @@
   "{n} shapes": "",
   "{n} shapes added": "",
   "{n} shapes are too small to shrink by {d} mm": "",
+  "{n} shapes are worked into several parts, such as a groove across two or a pocket around them. Each goes with one of them at most: to keep those parts together, nest them as one group.": "",
   "{n} shapes did not fit and go beside the stock, as nested shapes take their places.": "",
   "{n} shapes did not fit and were left where they were: allow turning, or use a smaller gap or margin.": "",
   "{n} shapes have no operation, so they are not cut.": "",

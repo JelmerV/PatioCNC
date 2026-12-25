@@ -2203,6 +2203,7 @@
   "Switched off: left as drawn.": "Ausgeschaltet: bleibt wie gezeichnet.",
   "System": "System",
   "T-bone": "T-Bone",
+  "T-bone, short wall": "T-Bone, kurze Wand",
   "TLS is not available: {e}": "TLS ist nicht verfügbar: {e}",
   "TOP": "OBEN",
   "Tab": "Tab",
@@ -2441,6 +2442,7 @@
   "The safe height is {v} mm: between cuts the tool moves at full speed on the stock's surface or below it, and drags over it or hits a clamp. Set it to a few millimetres.": "Die sichere Höhe ist {v} mm: Zwischen den Schnitten fährt das Werkzeug mit voller Geschwindigkeit auf der Oberfläche des Rohteils oder darunter und schleift darüber oder trifft einen Spanner. Stellen Sie einige Millimeter ein.",
   "The same depth all along the path": "Dieselbe Tiefe entlang des ganzen Pfads",
   "The same group once more: a change inside one copy changes them all": "Dieselbe Gruppe noch einmal: Eine Änderung in einer Kopie ändert alle",
+  "The same into the shorter wall. Beside a tenon that is the tenon itself: the part it goes into hides the relief, but the tenon loses some wood for the glue": "Dasselbe in die kürzere Wand. Neben einem Zapfen ist das der Zapfen selbst: Das Teil, in das er gesteckt wird, verdeckt den Freistich, aber der Zapfen verliert etwas Holz für den Leim",
   "The same outline drawn twice would be cut twice": "Eine zweimal gezeichnete Kontur würde zweimal gefräst",
   "The search is done.": "Die Suche ist fertig.",
   "The search is stopped.": "Die Suche ist angehalten.",
@@ -3400,6 +3402,7 @@
   "{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.": "{pre}zu schmal, um {v} {un} an den Wänden stehen zu lassen: Es wird in einem Zug auf Maß gefräst.",
   "{pre}{label}: walls are sloped, with the top edge on the line.": "{pre}{label}: Die Wände sind geneigt, mit der Oberkante auf der Linie.",
   "{pre}{n} corners are sharper than {deg}° and get no corner relief: it would cut far into the walls beside them.": "{pre}{n} Ecke ist spitzer als {deg}° und bekommt keinen Eckfreistich: Er würde weit in die Wände daneben schneiden.|{pre}{n} Ecken sind spitzer als {deg}° und bekommen keinen Eckfreistich: Er würde weit in die Wände daneben schneiden.",
+  "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.": "{pre}{n} Ecke bleibt rund: Ihre kürzere Wand ist zu kurz oder zu dünn für einen T-Bone dieses Werkzeugs. Ein dünneres Werkzeug oder einen anderen Freistich verwenden.|{pre}{n} Ecken bleiben rund: Ihre kürzere Wand ist zu kurz oder zu dünn für einen T-Bone dieses Werkzeugs. Ein dünneres Werkzeug oder einen anderen Freistich verwenden.",
   "{pre}{n} drill point(s) skipped: only Drill operations use points.": "{pre}{n} Bohrpunkt(e) übersprungen: Nur Bohren-Bearbeitungen verwenden Punkte.",
   "{pre}{n} hole(s) are no wider than the tool; skipped (use Drill for them).": "{pre}{n} Bohrung(en) sind nicht breiter als das Werkzeug; übersprungen (nimm dafür Bohren).",
   "{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Bore to cut them to size).": "{pre}{n} Bohrung(en) sind breiter als das Werkzeug und bekommen daher das Maß des Werkzeugs (nimm Bohrfräsen, um sie auf Maß zu fräsen).",
@@ -3474,8 +3477,5 @@
   "⚠ {pre}{n} outlines lie almost on top of another one, first near {x}, {y} {un}: only the thin ring between the two counts as the shape, so the tool can cut into the part. Delete one of each pair.": "⚠ {pre}{n} Kontur liegt fast genau auf einer anderen, bei {x}, {y} {un}: Nur der dünne Ring zwischen beiden zählt als Form, das Werkzeug kann also in das Teil schneiden. Löschen Sie eine davon.|⚠ {pre}{n} Konturen liegen fast genau auf einer anderen, die erste bei {x}, {y} {un}: Nur der dünne Ring zwischen beiden zählt als Form, das Werkzeug kann also in das Teil schneiden. Löschen Sie eine von jedem Paar.",
   "⚠ {tool}: held to the machine's limits, {what}.": "⚠ {tool}: auf die Grenzen der Maschine begrenzt, {what}.",
   "✔ Matches preset {name}": "✔ Entspricht Vorgabe {name}",
-  "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.": "✔ Keine Warnungen: nichts zu tief, außerhalb der Maschine oder einem Spanner im Weg.",
-  "T-bone, short wall": "T-Bone, kurze Wand",
-  "The same into the shorter wall. Beside a tenon that is the tenon itself: the part it goes into hides the relief, but the tenon loses some wood for the glue": "Dasselbe in die kürzere Wand. Neben einem Zapfen ist das der Zapfen selbst: Das Teil, in das er gesteckt wird, verdeckt den Freistich, aber der Zapfen verliert etwas Holz für den Leim",
-  "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.": "{pre}{n} Ecke bleibt rund: Ihre kürzere Wand ist zu kurz oder zu dünn für einen T-Bone dieses Werkzeugs. Ein dünneres Werkzeug oder einen anderen Freistich verwenden.|{pre}{n} Ecken bleiben rund: Ihre kürzere Wand ist zu kurz oder zu dünn für einen T-Bone dieses Werkzeugs. Ein dünneres Werkzeug oder einen anderen Freistich verwenden."
+  "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.": "✔ Keine Warnungen: nichts zu tief, außerhalb der Maschine oder einem Spanner im Weg."
 }

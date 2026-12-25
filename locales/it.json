@@ -2203,6 +2203,7 @@
   "Switched off: left as drawn.": "",
   "System": "Sistema",
   "T-bone": "T-bone",
+  "T-bone, short wall": "T-bone, parete corta",
   "TLS is not available: {e}": "TLS non disponibile: {e}",
   "TOP": "SOPRA",
   "Tab": "Tab",
@@ -2441,6 +2442,7 @@
   "The safe height is {v} mm: between cuts the tool moves at full speed on the stock's surface or below it, and drags over it or hits a clamp. Set it to a few millimetres.": "L'altezza di sicurezza è {v} mm: tra un taglio e l'altro l'utensile si muove a piena velocità sulla superficie del materiale o sotto di essa, e la striscia o urta un morsetto. Impostala su qualche millimetro.",
   "The same depth all along the path": "",
   "The same group once more: a change inside one copy changes them all": "Lo stesso gruppo un'altra volta: una modifica in una copia le cambia tutte",
+  "The same into the shorter wall. Beside a tenon that is the tenon itself: the part it goes into hides the relief, but the tenon loses some wood for the glue": "Lo stesso nella parete più corta. Accanto a un tenone è il tenone stesso: il pezzo in cui entra nasconde lo scarico, ma il tenone perde un po' di legno per la colla",
   "The same outline drawn twice would be cut twice": "Lo stesso contorno disegnato due volte verrebbe tagliato due volte",
   "The search is done.": "La ricerca è finita.",
   "The search is stopped.": "La ricerca è ferma.",
@@ -3400,6 +3402,7 @@
   "{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.": "{pre}troppo stretto per lasciare {v} {un} sulle pareti: viene tagliato a misura in una volta.",
   "{pre}{label}: walls are sloped, with the top edge on the line.": "{pre}{label}: le pareti sono inclinate, con il bordo superiore sulla linea.",
   "{pre}{n} corners are sharper than {deg}° and get no corner relief: it would cut far into the walls beside them.": "{pre}{n} angolo è più acuto di {deg}° e non riceve lo scarico angoli: taglierebbe troppo nelle pareti vicine.|{pre}{n} angoli sono più acuti di {deg}° e non ricevono lo scarico angoli: taglierebbe troppo nelle pareti vicine.",
+  "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.": "{pre}{n} angolo resta tondo: la sua parete più corta è troppo corta o sottile per un T-bone di questo utensile. Usa un utensile più sottile o un altro scarico.|{pre}{n} angoli restano tondi: la loro parete più corta è troppo corta o sottile per un T-bone di questo utensile. Usa un utensile più sottile o un altro scarico.",
   "{pre}{n} drill point(s) skipped: only Drill operations use points.": "{pre}{n} punti di foratura saltati: solo le lavorazioni di Foratura usano i punti.",
   "{pre}{n} hole(s) are no wider than the tool; skipped (use Drill for them).": "{pre}{n} fori non sono più larghi dell'utensile; saltati (usa Foratura).",
   "{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Bore to cut them to size).": "{pre}{n} fori sono più larghi dell'utensile, quindi verranno della misura dell'utensile (usa Fresatura fori per tagliarli a misura).",
@@ -3474,8 +3477,5 @@
   "⚠ {pre}{n} outlines lie almost on top of another one, first near {x}, {y} {un}: only the thin ring between the two counts as the shape, so the tool can cut into the part. Delete one of each pair.": "⚠ {pre}{n} contorno è quasi sopra un altro, vicino a {x}, {y} {un}: solo l'anello sottile tra i due conta come forma, quindi l'utensile può tagliare dentro il pezzo. Eliminane uno.|⚠ {pre}{n} contorni sono quasi sopra un altro, il primo vicino a {x}, {y} {un}: solo l'anello sottile tra i due conta come forma, quindi l'utensile può tagliare dentro il pezzo. Eliminane uno per ogni coppia.",
   "⚠ {tool}: held to the machine's limits, {what}.": "⚠ {tool}: limitato ai limiti della macchina, {what}.",
   "✔ Matches preset {name}": "✔ Corrisponde alla preimpostazione {name}",
-  "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.": "✔ Nessun avviso: niente di troppo profondo, fuori dalla macchina o contro un morsetto.",
-  "T-bone, short wall": "T-bone, parete corta",
-  "The same into the shorter wall. Beside a tenon that is the tenon itself: the part it goes into hides the relief, but the tenon loses some wood for the glue": "Lo stesso nella parete più corta. Accanto a un tenone è il tenone stesso: il pezzo in cui entra nasconde lo scarico, ma il tenone perde un po' di legno per la colla",
-  "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.": "{pre}{n} angolo resta tondo: la sua parete più corta è troppo corta o sottile per un T-bone di questo utensile. Usa un utensile più sottile o un altro scarico.|{pre}{n} angoli restano tondi: la loro parete più corta è troppo corta o sottile per un T-bone di questo utensile. Usa un utensile più sottile o un altro scarico."
+  "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.": "✔ Nessun avviso: niente di troppo profondo, fuori dalla macchina o contro un morsetto."
 }

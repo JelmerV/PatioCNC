@@ -2203,6 +2203,7 @@
   "Switched off: left as drawn.": "Désactivé : laissé tel que dessiné.",
   "System": "Système",
   "T-bone": "T-bone",
+  "T-bone, short wall": "T-bone, paroi courte",
   "TLS is not available: {e}": "TLS n'est pas disponible : {e}",
   "TOP": "DESSUS",
   "Tab": "Tab",
@@ -2441,6 +2442,7 @@
   "The safe height is {v} mm: between cuts the tool moves at full speed on the stock's surface or below it, and drags over it or hits a clamp. Set it to a few millimetres.": "La hauteur de sécurité est de {v} mm : entre les coupes, l'outil se déplace à pleine vitesse à la surface du brut ou en dessous, et frotte dessus ou heurte une bride. Réglez-la sur quelques millimètres.",
   "The same depth all along the path": "La même profondeur tout le long du parcours",
   "The same group once more: a change inside one copy changes them all": "Le même groupe encore une fois : un changement dans une copie les change toutes",
+  "The same into the shorter wall. Beside a tenon that is the tenon itself: the part it goes into hides the relief, but the tenon loses some wood for the glue": "La même chose dans la paroi la plus courte. À côté d'un tenon, c'est le tenon lui-même : la pièce où il entre cache le dégagement, mais le tenon perd un peu de bois pour la colle",
   "The same outline drawn twice would be cut twice": "Un même contour dessiné deux fois serait usiné deux fois",
   "The search is done.": "La recherche est terminée.",
   "The search is stopped.": "La recherche est arrêtée.",
@@ -3400,6 +3402,7 @@
   "{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.": "{pre}trop étroit pour laisser {v} {un} sur les parois : usiné à la cote en une fois.",
   "{pre}{label}: walls are sloped, with the top edge on the line.": "{pre}{label} : les parois sont inclinées, avec l'arête supérieure sur la ligne.",
   "{pre}{n} corners are sharper than {deg}° and get no corner relief: it would cut far into the walls beside them.": "{pre}{n} angle est plus aigu que {deg}° et n'a pas de dégagement d'angle : il entamerait trop les parois voisines.|{pre}{n} angles sont plus aigus que {deg}° et n'ont pas de dégagement d'angle : il entamerait trop les parois voisines.",
+  "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.": "{pre}{n} angle reste arrondi : sa paroi la plus courte est trop courte ou trop mince pour un T-bone de cet outil. Utilisez un outil plus fin ou un autre dégagement.|{pre}{n} angles restent arrondis : leur paroi la plus courte est trop courte ou trop mince pour un T-bone de cet outil. Utilisez un outil plus fin ou un autre dégagement.",
   "{pre}{n} drill point(s) skipped: only Drill operations use points.": "{pre}{n} point(s) de perçage ignorés : seules les opérations Perçage utilisent des points.",
   "{pre}{n} hole(s) are no wider than the tool; skipped (use Drill for them).": "{pre}{n} trou(s) ne sont pas plus larges que l'outil ; ignorés (utilisez Perçage pour eux).",
   "{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Bore to cut them to size).": "{pre}{n} trou(s) sont plus larges que l'outil, ils auront donc la taille de l'outil (utilisez Alésage hélicoïdal pour les usiner à la cote).",
@@ -3474,8 +3477,5 @@
   "⚠ {pre}{n} outlines lie almost on top of another one, first near {x}, {y} {un}: only the thin ring between the two counts as the shape, so the tool can cut into the part. Delete one of each pair.": "⚠ {pre}{n} contour est presque superposé à un autre, vers {x}, {y} {un} : seul le mince anneau entre les deux compte comme forme, l'outil peut donc entamer la pièce. Supprimez l'un des deux.|⚠ {pre}{n} contours sont presque superposés à un autre, le premier vers {x}, {y} {un} : seul le mince anneau entre les deux compte comme forme, l'outil peut donc entamer la pièce. Supprimez-en un de chaque paire.",
   "⚠ {tool}: held to the machine's limits, {what}.": "⚠ {tool} : limité aux capacités de la machine, {what}.",
   "✔ Matches preset {name}": "✔ Correspond au préréglage {name}",
-  "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.": "✔ Aucun avertissement : rien de trop profond, hors de la machine ou gêné par une bride.",
-  "T-bone, short wall": "T-bone, paroi courte",
-  "The same into the shorter wall. Beside a tenon that is the tenon itself: the part it goes into hides the relief, but the tenon loses some wood for the glue": "La même chose dans la paroi la plus courte. À côté d'un tenon, c'est le tenon lui-même : la pièce où il entre cache le dégagement, mais le tenon perd un peu de bois pour la colle",
-  "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.": "{pre}{n} angle reste arrondi : sa paroi la plus courte est trop courte ou trop mince pour un T-bone de cet outil. Utilisez un outil plus fin ou un autre dégagement.|{pre}{n} angles restent arrondis : leur paroi la plus courte est trop courte ou trop mince pour un T-bone de cet outil. Utilisez un outil plus fin ou un autre dégagement."
+  "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.": "✔ Aucun avertissement : rien de trop profond, hors de la machine ou gêné par une bride."
 }

@@ -13,7 +13,7 @@ use patiocnc_core::opkind::{self, OpKind, PassCount, Setting};
 use patiocnc_core::settings::{FieldContext, FieldKind, FieldValue};
 
 use crate::fields::number;
-use crate::fields::row::{seg_width, Reset, Section, GAP};
+use crate::fields::row::{Reset, Section, GAP};
 use crate::fields::{combo, combo_width};
 use crate::panels::{clean, tool_pd_of, xy_picker, MATERIALS, PIECE_ZMODES};
 use crate::toolpick::Picked;
@@ -278,7 +278,7 @@ pub(super) fn wall_rows(
     if has_corners {
         // corner relief: round (default), dogbone (along the bisector), or T-bone (into the longer or the shorter wall)
         rec(Setting::Corners);
-        let w = seg_width(ui, &corner_names);
+        let w = widgets::combo_fit(ui, &corner_names);
         s = s
             .custom("corners", if rest_shown { tr("Corner relief") } else { tr("Corners") }, w, |ui, w| {
                 let (c, r) = crate::fields::choice(

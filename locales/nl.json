@@ -2203,6 +2203,7 @@
   "Switched off: left as drawn.": "Uitgeschakeld: blijft zoals getekend.",
   "System": "Systeem",
   "T-bone": "T-bone",
+  "T-bone, short wall": "T-bone, korte wand",
   "TLS is not available: {e}": "TLS is niet beschikbaar: {e}",
   "TOP": "BOVEN",
   "Tab": "Tab",
@@ -2441,6 +2442,7 @@
   "The safe height is {v} mm: between cuts the tool moves at full speed on the stock's surface or below it, and drags over it or hits a clamp. Set it to a few millimetres.": "De veilige hoogte is {v} mm: tussen de sneden beweegt het gereedschap op volle snelheid op het oppervlak van het werkstuk of eronder, en sleept het eroverheen of raakt het een klem. Stel een paar millimeter in.",
   "The same depth all along the path": "Overal langs het pad dezelfde diepte",
   "The same group once more: a change inside one copy changes them all": "Dezelfde groep nog een keer: een wijziging in één kopie wijzigt ze allemaal",
+  "The same into the shorter wall. Beside a tenon that is the tenon itself: the part it goes into hides the relief, but the tenon loses some wood for the glue": "Hetzelfde, maar in de kortste wand. Naast een pen is dat de pen zelf: het deel waar hij in gaat verbergt de vrijloop, maar de pen verliest wat hout voor de lijm",
   "The same outline drawn twice would be cut twice": "Een contour die twee keer is getekend, zou twee keer worden gefreesd",
   "The search is done.": "Het zoeken is klaar.",
   "The search is stopped.": "Het zoeken is gestopt.",
@@ -3400,6 +3402,7 @@
   "{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.": "{pre}te smal om {v} {un} op de wanden te laten staan: het wordt in één keer op maat gefreesd.",
   "{pre}{label}: walls are sloped, with the top edge on the line.": "{pre}{label}: de wanden zijn schuin, met de bovenrand op de lijn.",
   "{pre}{n} corners are sharper than {deg}° and get no corner relief: it would cut far into the walls beside them.": "{pre}{n} hoek is scherper dan {deg}° en krijgt geen hoekvrijloop: die zou ver in de wanden ernaast snijden.|{pre}{n} hoeken zijn scherper dan {deg}° en krijgen geen hoekvrijloop: die zou ver in de wanden ernaast snijden.",
+  "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.": "{pre}{n} hoek blijft rond: de kortste wand is te kort of te dun voor een T-bone van dit gereedschap. Gebruik een dunner gereedschap of een andere vrijloop.|{pre}{n} hoeken blijven rond: hun kortste wand is te kort of te dun voor een T-bone van dit gereedschap. Gebruik een dunner gereedschap of een andere vrijloop.",
   "{pre}{n} drill point(s) skipped: only Drill operations use points.": "{pre}{n} boorpunt(en) overgeslagen: alleen boorbewerkingen gebruiken punten.",
   "{pre}{n} hole(s) are no wider than the tool; skipped (use Drill for them).": "{pre}{n} gat(en) zijn niet breder dan het gereedschap; overgeslagen (gebruik daarvoor Boren).",
   "{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Bore to cut them to size).": "{pre}{n} gat(en) zijn breder dan het gereedschap en krijgen dus de maat van het gereedschap (gebruik Gat frezen om ze op maat te frezen).",
@@ -3474,8 +3477,5 @@
   "⚠ {pre}{n} outlines lie almost on top of another one, first near {x}, {y} {un}: only the thin ring between the two counts as the shape, so the tool can cut into the part. Delete one of each pair.": "⚠ {pre}{n} contour ligt bijna boven op een andere, bij {x}, {y} {un}: alleen de dunne ring tussen die twee telt als vorm, dus het gereedschap kan in het onderdeel frezen. Verwijder een van beide.|⚠ {pre}{n} contouren liggen bijna boven op een andere, de eerste bij {x}, {y} {un}: alleen de dunne ring tussen die twee telt als vorm, dus het gereedschap kan in het onderdeel frezen. Verwijder er een van elk paar.",
   "⚠ {tool}: held to the machine's limits, {what}.": "⚠ {tool}: begrensd tot de limieten van de machine, {what}.",
   "✔ Matches preset {name}": "✔ Komt overeen met voorinstelling {name}",
-  "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.": "✔ Geen waarschuwingen: niets te diep, buiten de machine of in de weg van een klem.",
-  "T-bone, short wall": "T-bone, korte wand",
-  "The same into the shorter wall. Beside a tenon that is the tenon itself: the part it goes into hides the relief, but the tenon loses some wood for the glue": "Hetzelfde, maar in de kortste wand. Naast een pen is dat de pen zelf: het deel waar hij in gaat verbergt de vrijloop, maar de pen verliest wat hout voor de lijm",
-  "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.": "{pre}{n} hoek blijft rond: de kortste wand is te kort of te dun voor een T-bone van dit gereedschap. Gebruik een dunner gereedschap of een andere vrijloop.|{pre}{n} hoeken blijven rond: hun kortste wand is te kort of te dun voor een T-bone van dit gereedschap. Gebruik een dunner gereedschap of een andere vrijloop."
+  "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.": "✔ Geen waarschuwingen: niets te diep, buiten de machine of in de weg van een klem."
 }

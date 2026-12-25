@@ -2203,6 +2203,7 @@
   "Switched off: left as drawn.": "",
   "System": "",
   "T-bone": "",
+  "T-bone, short wall": "",
   "TLS is not available: {e}": "",
   "TOP": "",
   "Tab": "",
@@ -2441,6 +2442,7 @@
   "The safe height is {v} mm: between cuts the tool moves at full speed on the stock's surface or below it, and drags over it or hits a clamp. Set it to a few millimetres.": "",
   "The same depth all along the path": "",
   "The same group once more: a change inside one copy changes them all": "",
+  "The same into the shorter wall. Beside a tenon that is the tenon itself: the part it goes into hides the relief, but the tenon loses some wood for the glue": "",
   "The same outline drawn twice would be cut twice": "",
   "The search is done.": "",
   "The search is stopped.": "",
@@ -3400,6 +3402,7 @@
   "{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.": "",
   "{pre}{label}: walls are sloped, with the top edge on the line.": "",
   "{pre}{n} corners are sharper than {deg}° and get no corner relief: it would cut far into the walls beside them.": "",
+  "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.": "",
   "{pre}{n} drill point(s) skipped: only Drill operations use points.": "",
   "{pre}{n} hole(s) are no wider than the tool; skipped (use Drill for them).": "",
   "{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Bore to cut them to size).": "",
@@ -3474,8 +3477,5 @@
   "⚠ {pre}{n} outlines lie almost on top of another one, first near {x}, {y} {un}: only the thin ring between the two counts as the shape, so the tool can cut into the part. Delete one of each pair.": "",
   "⚠ {tool}: held to the machine's limits, {what}.": "",
   "✔ Matches preset {name}": "",
-  "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.": "",
-  "T-bone, short wall": "",
-  "The same into the shorter wall. Beside a tenon that is the tenon itself: the part it goes into hides the relief, but the tenon loses some wood for the glue": "",
-  "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.": ""
+  "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.": ""
 }

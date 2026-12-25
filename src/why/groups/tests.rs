@@ -1,8 +1,6 @@
 //! The reasons for many groups at once are those of the groups one by one, and are found in one pass over the project: the window asks
 //! them on every frame.
 use super::*;
-use crate::parts::lift;
-use crate::tools::{self, ToolContext};
 
 /// `n` squares in a row, each a group of its own.
 fn squares(n: usize) -> ProjectData {
@@ -152,69 +150,4 @@ fn the_reasons_for_many_groups_take_one_pass() {
         let (few, many) = (work(50, why), work(200, why));
         assert!(many <= 5 * few, "{name}: {few} for 50, {many} for 200");
     }
-}
-
-#[test]
-fn whether_a_tool_can_run_is_found_without_the_cutting_order() {
-    let mut refused = 0;
-    for how in 0..128 {
-        let d = variant(how);
-        let ids: Vec<ObjectId> = d.instances.iter().map(|i| i.id).collect();
-        for sel in [
-            all(&d),
-            Selection::from([ids[0]]),
-            ids[1..3].iter().copied().collect(),
-        ] {
-            let memo = lift::Memo::default();
-            let ctx = ToolContext {
-                data: &d,
-                selection: &sel,
-                revision: 1,
-                points: None,
-                lifts: Some(&memo),
-            };
-            lift::ORDERED.set(0);
-            let count = ctx.shape_count();
-            let answers: Vec<_> = tools::REGISTRY.iter().map(|t| t.available(&ctx)).collect();
-            assert_eq!(lift::ORDERED.get(), 0, "{how}: a lift with its order");
-            // the same as with the whole lift, which the memo has from now on
-            let whole = ctx.lifted().expect("groups are selected");
-            assert_eq!(
-                count,
-                whole.as_ref().map_or(sel.len(), |l| l.selection.len())
-            );
-            let again: Vec<_> = tools::REGISTRY.iter().map(|t| t.available(&ctx)).collect();
-            assert_eq!(answers, again, "{how}");
-            refused += usize::from(whole.is_err());
-        }
-    }
-    assert!(refused > 0, "no group was refused");
-}
-
-#[test]
-fn naming_a_move_of_many_groups_counts_the_copies_once() {
-    let mut d = squares(60);
-    let part = d.instances[0].part;
-    d.instances.iter_mut().for_each(|i| i.part = part);
-    let mut doc = crate::document::Document::new(
-        crate::ProjectFile {
-            data: d,
-            ..crate::shapes::blank_project()
-        },
-        String::new(),
-    );
-    let before = doc.data().clone();
-    let sel = all(&before);
-    crate::commands::drag_selection(&mut doc, &sel, 3.0, 2.0).expect("a move");
-    crate::objects::NUMBERED.set(0);
-    doc.end_continuous();
-    let counted = crate::objects::NUMBERED.get();
-    assert!(counted <= 4, "the copies were counted {counted} times");
-    assert_eq!(doc.history().undo_label(0), "Move 60 groups");
-    let names: Vec<String> = crate::changes::diff(&before, doc.data())
-        .into_iter()
-        .map(|c| c.text)
-        .collect();
-    assert_eq!(names.len(), 60);
-    assert_eq!((&*names[0], &*names[59]), ("G #1 moved", "G #60 moved"));
 }

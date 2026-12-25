@@ -102,10 +102,6 @@ pub struct ProjectData {
     pub parts: Vec<PartDef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instances: Vec<PartInstance>,
-    /// Where grouped shapes are cut among the loose ones (`cut_order`), when that is not after them; empty = the default order.
-    /// `loops` alone decides the order of the loose shapes.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub cut_order: Vec<ObjectId>,
     /// The last shape id handed out (`ids::fresh`); it only grows, like `oid` for operations. Undo never lowers it, and ids are
     /// never reused. Never reaches `ids::EXPANDED_ID`, which expansion reserves for synthetic shapes.
     #[serde(default, skip_serializing_if = "is_zero_u64")]

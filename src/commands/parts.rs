@@ -12,7 +12,6 @@ use crate::i18n::{tr, tr_f, tr_nf};
 use crate::model::ProjectData;
 use crate::parts;
 use crate::parts::even_tabs::Tabs;
-use crate::parts::same::{same_cut, Differs};
 use crate::shapes::linked;
 use crate::toolpath::Cancel;
 
@@ -38,8 +37,7 @@ pub fn make_part(
     Ok(out)
 }
 
-/// The instances `ids` get a copy of their Part of their own. No outline changes ([`kept`]), and a note says so when the
-/// cutting order could not stay (`cut_order`, a linked group inside).
+/// The instances `ids` get a copy of their Part of their own. No outline changes ([`kept`]).
 pub fn make_unique(
     doc: &mut Document,
     ids: &Selection,
@@ -48,15 +46,7 @@ pub fn make_unique(
     if let Some(why) = crate::why::instances(doc.data(), ids) {
         return Ok(did_nothing(doc, label, why));
     }
-    let before = doc.data().clone();
-    let out = kept(doc, label, |_| {}, |d| (parts::make_unique(d, ids), vec![]))?;
-    if out.value.is_some()
-        && !before.cut_order.is_empty()
-        && matches!(same_cut(&before, doc.data()), Err(Differs::Order))
-    {
-        doc.add_note(tr("The shapes are cut in another order now: a group inside this one is still linked to the other copies.").into());
-    }
-    Ok(out)
+    kept(doc, label, |_| {}, |d| (parts::make_unique(d, ids), vec![]))
 }
 
 /// Each instance in `ids` becomes shapes of its own, which are returned. All of them, or none when
@@ -76,8 +66,6 @@ pub fn break_into_shapes(
         }
     };
     let mut ended = false;
-    let mut before = doc.data().clone();
-    cut(&mut before);
     let out: Outcome<Selection> = kept(doc, label, cut, |d| {
         let ids: Vec<ObjectId> = ids.iter().copied().collect();
         let broken = parts::break_all(d, &ids);
@@ -86,9 +74,6 @@ pub fn break_into_shapes(
     })?;
     if ended && !out.value.is_empty() {
         doc.add_note(tr("The live array is flattened: as copies of the loose shapes, its copies would be cut a little differently. They are shapes of their own now.").into());
-    }
-    if !out.value.is_empty() && matches!(same_cut(&before, doc.data()), Err(Differs::Order)) {
-        doc.add_note(tr("The shapes are cut in another order now: those of a broken up group are ordinary shapes, which are cut before groups and live-array copies. Undo takes the step back.").into());
     }
     Ok(out)
 }
@@ -176,13 +161,10 @@ pub fn commit_session_with(
 ) -> Result<Outcome<bool>, EditError> {
     let label = tr_f("Edit group {name}", &[("name", &name)]);
     let opened = parts::edit_session(doc.data(), instance);
-    let before: Vec<ObjectId> = doc.data().parts.iter().map(|p| p.id).collect();
     let outside = TabsOutside::of(doc.data(), instance, sub, tabs);
-    let (mut stock, mut kept) = (None, true);
+    let mut stock = None;
     let out = run(doc, Some(&label), |d| {
-        let written = parts::write_back(d, instance, sub, tabs);
-        let done = written.is_some();
-        kept = written.unwrap_or(true);
+        let done = parts::write_back(d, instance, sub, tabs).is_some();
         if done && opened.as_ref().is_some_and(|o| o.stock != sub.stock) {
             stock = super::project::stock_following(d, sub.stock.clone());
         }
@@ -191,9 +173,6 @@ pub fn commit_session_with(
     if let Some(note) = stock {
         doc.add_note(note);
     }
-    if !kept {
-        doc.add_note(crate::cut_order::changed());
-    }
     if out.value && !sub.arrays.is_empty() {
         doc.add_note(tr("A group cannot hold a live array: its copies are shapes and groups of their own now.").into());
     }
@@ -201,16 +180,6 @@ pub fn commit_session_with(
         for note in outside.notes(doc.data()) {
             doc.add_note(note);
         }
-    }
-    let known = |id| (opened.iter().chain([sub])).any(|d| d.parts.iter().any(|p| p.id == id));
-    let was: HashSet<ObjectId> = before.into_iter().collect();
-    let own: Vec<&str> = (doc.data().parts.iter())
-        .filter(|p| !was.contains(&p.id) && !known(p.id))
-        .map(|p| p.name.as_str())
-        .collect();
-    if !own.is_empty() {
-        let note = tr_f("{names}: this copy is a group of its own now, no longer linked to the other copies. As a linked copy its shapes would be cut in another order.", &[("names", &own.join(", "))]);
-        doc.add_note(note);
     }
     let now = parts::edit_session(doc.data(), instance);
     let other = match (&opened, &now) {

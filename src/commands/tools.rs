@@ -1,7 +1,7 @@
 //! Committing a registered shape tool's plan (`crate::tools`): the exact edits the preview showed, as one undo step labelled with
 //! the tool's title. A plan made before the document or the selection last changed is refused as stale, never applied.
 
-use super::{run_selecting_through, Outcome};
+use super::{run_selecting, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::i18n::tr;
@@ -54,10 +54,9 @@ pub fn commit_at(
         return Err(CommitError::Stale);
     }
     let consumed = consumed(doc, plan);
-    let o = run_selecting_through(
+    let o = run_selecting(
         doc,
         Some(tr(plan.label)),
-        plan.lifted.is_some(),
         |d| plan.apply_to(d),
         |sel| Some(sel.clone()),
     )?;

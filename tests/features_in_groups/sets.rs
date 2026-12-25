@@ -1,6 +1,6 @@
 //! Generated sets in groups: a box and a text along a shape are made again there as they are on the drawing, and random edits of
 //! nested groups with sets and features keep everything.
-use super::super::group_order::Rng;
+use super::super::group_cuts::Rng;
 use super::*;
 use patiocnc_core::commands::project::set_stock;
 use patiocnc_core::settings::{FieldContext, FieldValue, Values};
@@ -117,11 +117,11 @@ fn a_box_and_a_text_in_a_group_are_made_again_as_on_the_drawing() {
         for doc in [&mut loose, &mut held] {
             let before = doc.data().clone();
             thickness(doc, 9.0);
-            assert_ne!(sequence(doc.data()), sequence(&before));
+            assert_ne!(shapes_cut(doc.data()), shapes_cut(&before));
             there_and_back(doc, &before);
             let before = doc.data().clone();
             edit(doc, |d| change_source(d, source));
-            assert_ne!(sequence(doc.data()), sequence(&before));
+            assert_ne!(shapes_cut(doc.data()), shapes_cut(&before));
             there_and_back(doc, &before);
         }
         cut_the_same(held.data(), loose.data(), "changed");
@@ -300,7 +300,10 @@ fn random_nested_groups_keep_their_sets_and_features() {
             assert!(back.data.parts == d.parts, "seed {seed}, {what}");
             let again = Document::new(back, String::new());
             assert!(again.data().parts == d.parts, "seed {seed}, {what}");
-            assert!(sequence(again.data()) == sequence(d), "seed {seed}, {what}");
+            assert!(
+                shapes_cut(again.data()) == shapes_cut(d),
+                "seed {seed}, {what}"
+            );
         }
         let end = held.data().clone();
         let content = |d: &ProjectData| ProjectData {
@@ -329,7 +332,7 @@ fn random_nested_groups_keep_their_sets_and_features() {
 
 /// The shapes as they are cut, in any order.
 fn shapes_of(d: &ProjectData) -> Vec<Vec<i64>> {
-    let mut all: Vec<_> = sequence(d).into_iter().map(|l| l.pts).collect();
+    let mut all: Vec<_> = shapes_cut(d).into_iter().map(|l| l.pts).collect();
     all.sort();
     all
 }

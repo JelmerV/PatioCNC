@@ -36,18 +36,17 @@ fn a_rounding_error_that_reaches_the_program_is_refused() {
     let try_it = |a: f64, b: f64| {
         let (before, mut now) = (square(a), square(b));
         assert_eq!(
-            same_cut(&before, &now).unwrap().len(),
+            same_cut(&before, &now).unwrap().rounded.len(),
             1,
             "not a rounding error"
         );
-        only_regrouped(&before, &mut now, &Was::new(), &Memo::default())
+        only_regrouped(&before, &mut now, &Memo::default())
     };
-    assert!(matches!(try_it(a, b), Err(Miss::Cut(Differs::Shape))));
+    assert!(matches!(try_it(a, b), Err(Miss::Cut)));
     try_it(a - 1e-13, a).unwrap();
 }
 
-/// Linked copies that one operation cuts come apart with one comparison, on the drawing and in a group, in the order they have when
-/// they do so one after another.
+/// Linked copies that one operation cuts come apart with one comparison, on the drawing and in a group.
 #[test]
 fn linked_copies_come_apart_together() {
     for nested in [false, true] {
@@ -89,6 +88,5 @@ fn linked_copies_come_apart_together() {
         }
         assert_eq!(plan.data.loops, doc.data().loops, "{nested}");
         assert_eq!(plan.data.parts, doc.data().parts, "{nested}");
-        assert_eq!(plan.data.cut_order, doc.data().cut_order, "{nested}");
     }
 }

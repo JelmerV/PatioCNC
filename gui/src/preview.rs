@@ -127,7 +127,6 @@ impl App {
                 .position(|(k, a)| !used[k] && a == l)
             {
                 Some(k) => used[k] = true,
-                // the shapes are in cutting order here: a loose one can come after those of a group
                 None => match of.get(i) {
                     Some(r) if r.instance.is_some() => {
                         hide_placed.insert(r.shape);

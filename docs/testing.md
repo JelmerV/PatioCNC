@@ -66,6 +66,9 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   20 seeds run with the normal tests; `cargo test --release --test integration random_projects:: -- --ignored --nocapture`
   runs 5000 (`COUNT=n` to change). A failure prints its seed and writes the project to the temp folder; `SEED=n` with
   the `one_seed` test (ignored) shows it in detail.
+- **Groups against loose shapes** (`tests/any_order.rs`): random plates with holes and parts in them are grouped, copied and repeated, and must
+  cut what the same shapes cut loose, in whatever order, with what is inside an outline before it. More drawings: `ANY_ORDER_SEEDS=2000`,
+  and `ANY_ORDER_KIND=online` for one kind of operation.
 - **Step-down** (`tests/step_down.rs`): one profile (outside, inside, on the line, open or closed) or pocket (plain,
   adaptive, trochoidal) per seeded project, with ramps, helices, leads, tabs, corner relief, a finishing pass and arcs at
   random, in mm and inches. Its own small reader of the text holds every feed move to at most one pass depth (`passD`, or

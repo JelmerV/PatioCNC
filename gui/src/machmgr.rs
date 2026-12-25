@@ -1125,6 +1125,7 @@ mod tests {
                 tool_id: "t".into(),
                 number: 4,
                 length_offset: None,
+                note: String::new(),
             }];
         a.machine_edited();
         assert_eq!(
@@ -1241,6 +1242,7 @@ mod tests {
             tool_id: a.doc.data().ops[0].p.tool.clone(),
             number: 9,
             length_offset: None,
+            note: String::new(),
         }];
         a.machine_edited();
         let copy = a.doc.data().machine.clone().unwrap();

@@ -223,7 +223,7 @@ pub(super) fn tool_rows(
     let mut changed = out.changed;
     match pk_tool {
         Some(Picked::Tool(t)) => {
-            p.tool = t;
+            opkind::edit::pick_tool(p, Setting::Tool, Some(t), tools);
             changed = true;
         }
         Some(Picked::Manage) => *open_tools = true,

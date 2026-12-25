@@ -841,13 +841,23 @@ impl PostPackage {
 /// One slot of a machine's tool rack (`Machine.tool_table`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ToolSlot {
-    /// The tool's id (`Tool.id`).
+    /// The tool's id (`Tool.id`); empty = no tool in this slot ([`ToolSlot::is_empty`]).
     pub tool_id: String,
     /// The slot: the tool number the program writes (`T#`).
     pub number: u16,
     /// The length offset register (`H#`) of this slot; `None` = the slot number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length_offset: Option<u16>,
+    /// The person's own words about the slot (its collet, a spare holder); never in the program.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+impl ToolSlot {
+    /// The slot holds no tool: the row only keeps its number and note.
+    pub fn is_empty(&self) -> bool {
+        self.tool_id.is_empty()
+    }
 }
 
 impl Machine {

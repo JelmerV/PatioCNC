@@ -33,6 +33,10 @@ which is not changed. PutiaCNC projects still open.
 - **No more creeping down after a tool change:** the tool goes down at rapid to the safe Z.
 - **Parking height:** set how high the tool goes at the end of a program, in *File → Machines…*.
 - **TX-35:** your own *Start code* and *End code*.
+- **Tool rack:** each slot can have a *Note*, for example for its collet, and can be an *Empty slot*.
+- **Safer *Suggest for <material>*:** shallower passes with wide, long, tapered and profile cutters, lower feeds for fine tapered bits,
+  and never a higher spindle speed than a large cutter's own. It now also sets the pass of V-bits.
+- **Changing the tool** of an operation resets its custom feeds, and a pass that is too deep for the new tool.
 - **Corner relief with a *Corners* tool:** that tool now cuts the dogbones or T-bones, sized to its own diameter.
 - **A slow or missing network folder no longer freezes the window.**
 - **Click a toolpath** to select its operation.

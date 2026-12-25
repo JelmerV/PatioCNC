@@ -28,6 +28,7 @@ which is not changed. PutiaCNC projects still open.
 - **Inlays close now.** The plug wedges on the walls of its pocket, also in corners and narrow parts. Cut both halves again: a new plug
   does not fit a pocket cut with 0.9.1. *Room under plug* replaces the glue gap.
 - **Inlays cut faster**, with fewer lifts and a *V-bit pass* depth of their own.
+- **V-carving calculates faster**, for text most of all.
 - **New inlay warnings:** a plug that does not fit its pocket, one that is too close to it, and a rounded tip that leaves a gap.
 - **Holding tabs no longer leave burn marks.** The tool ramps over them instead of stopping. Tabs keep their width and get sloping sides.
 - **No more creeping down after a tool change:** the tool goes down at rapid to the safe Z.

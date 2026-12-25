@@ -61,7 +61,7 @@ relying on it. Decisions live in the plans, not here.
 
 ## V-carve and inlay (CV3d, `vcarve/native.rs`, `tests/curve_vcarve.rs`)
 
-- Reading a native region at the motion share made V-carve worse than legacy (ring 0.016 mm against 0.009): chords stand inside both walls and shrink the cone. V-carve and Inlay read native shapes at `READ_MM` (0.0005 mm), about three times the points.
+- Reading a native region at the motion share made V-carve worse than legacy (ring 0.016 mm against 0.009): chords stand inside both walls and shrink the cone. V-carve and Inlay read native shapes at `READ_MM` (0.0007 mm, the grid's own rounding), with `Contour::lower_sparse`. Building the medial axis is about 70 % of a text V-carve's time and grows with the points, so count points before anything else. Reading at 0.001 mm is faster still but misses the approved ring limits (inch 0.0107 against 0.0095 mm); so does computing each letter once and copying it (0.0101 mm), because a copy rounds twice.
 - The margin must cover text rounding, not only the reading's bound: with the bound alone a 150° bit in inch gouged up to 0.005 mm. A Z step moves a cone's edge tan(half angle) times as far (3.7 times at 150°). See recorded decisions for the rule.
 - Silent fallback, still open: any legacy shape in the operation, or a curve past `MAX_SHAPE_POINTS` at `READ_MM`, uses the shapes' points and the fixed 0.006 mm margin without a note.
 - Still open: the inlay plug is not measured by the oracle (only the pocket), so the plug gap is unproven; Flute follows points at the motion share with no arcs restored.

@@ -89,6 +89,27 @@ fn an_inlay_with_its_second_tool_and_a_relief_replay_too() {
     assert!(bad.is_empty(), "{bad:?}");
 }
 
+/// A tool is known by its name in the text, also when the comment leaves characters out at the ends of the name.
+#[test]
+fn the_second_tool_is_told_apart_whatever_its_name_loses_in_a_comment() {
+    for (before, after) in [("", " !"), ("! ", ""), ("~ ", " ~"), ("", " é"), (" ", " ")] {
+        let mut d = common::pyramid();
+        for t in d.tools.iter_mut() {
+            t.name = format!("{before}{}{after}", t.name);
+        }
+        let o = generate(&d, Units::Metric).unwrap();
+        let second = |m: &[patiocnc_core::toolpath::Move]| {
+            m.iter().filter(|m| m.role == ToolRole::Second).count()
+        };
+        assert!(second(&o.moves) > 0);
+        assert_eq!(
+            second(&replay(&o.lines, &d).moves),
+            second(&o.moves),
+            "{before:?} {after:?}"
+        );
+    }
+}
+
 #[test]
 fn stops_waits_and_tools_are_steps_with_their_line() {
     let mut d = sample("two_ops_toolchange");

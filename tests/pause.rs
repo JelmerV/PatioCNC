@@ -343,10 +343,10 @@ fn typed_text_never_holds_or_resumes_the_machine() {
 
 /// A message of which nothing is left is an empty one, in one file and between split files.
 #[test]
-fn a_message_of_only_live_characters_gets_the_standard_one() {
+fn a_message_of_only_exclamation_marks_gets_the_standard_one() {
     use patiocnc_core::split::{generate_files, Split};
     let mut f = project();
-    f.data.ops[0].p.pause = Some("!!~".into());
+    f.data.ops[0].p.pause = Some("!! !".into());
     let o = generate(&f.data, Units::Metric).unwrap();
     assert!(o
         .lines

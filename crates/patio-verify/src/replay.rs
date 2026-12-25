@@ -240,20 +240,20 @@ fn work_zero(st: &StockFrame) -> (f64, f64) {
 }
 
 /// A tool's name as a comment in the text carries it, to know the tool a `(Tool: …)` comment names: an inch mark (`"` or `″`)
-/// becomes `in`, a bracket `-` (it would end the comment), `!` and `~` go (GRBL acts on them even in a comment), and only plain ASCII
-/// without control characters is left.
+/// becomes `in`, a bracket `-` (it would end the comment), `!` goes and `~` becomes `-` (GRBL acts on them even in a comment), and only
+/// plain ASCII without control characters is left, trimmed as [`tool_in`] reads it.
 fn name_in_comment(name: &str) -> String {
     let mut s = String::with_capacity(name.len());
     for c in name.chars() {
         match c {
             '"' | '″' => s.push_str("in"),
-            '(' | ')' => s.push('-'),
-            '!' | '~' => {}
+            '(' | ')' | '~' => s.push('-'),
+            '!' => {}
             c if c.is_ascii() && !c.is_ascii_control() => s.push(c),
             _ => {}
         }
     }
-    s
+    s.trim().to_string()
 }
 
 /// The message of a stop line (`M0`) whose comments give none: what follows the `M0` word, without the marks of a `;` comment
@@ -613,8 +613,8 @@ mod tests {
     fn a_tool_name_is_matched_as_a_comment_carries_it() {
         assert_eq!(name_in_comment("6 mm flat end mill"), "6 mm flat end mill");
         assert_eq!(name_in_comment("1/4\" V-bit (60°)"), "1/4in V-bit -60-");
-        assert_eq!(name_in_comment("3″ ball\tnose é"), "3in ballnose ");
-        assert_eq!(name_in_comment("New! ~6 mm"), "New 6 mm");
+        assert_eq!(name_in_comment("3″ ball\tnose é"), "3in ballnose");
+        assert_eq!(name_in_comment("! New 5~6 mm !"), "New 5-6 mm");
     }
 
     #[test]

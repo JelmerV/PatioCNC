@@ -1,4 +1,4 @@
-//! The robin feeder as one PatioCNC project: the board, its two tools and its operations, and the small blank for the breast, in cutting order.
+//! The robin feeder as one PatioCNC project: the board, its three tools and its operations, and the small blank for the breast, in cutting order.
 use super::design::*;
 use super::notes;
 use patiocnc_core::curve::Contour;
@@ -12,27 +12,32 @@ use patiocnc_core::pieces;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes::linked::{self, Feature};
 use patiocnc_core::shapes::tile_fill::{EdgeTreatment, Pattern, TileFill};
-use patiocnc_core::shapes::{self, BoolOp, LinkedOffset, OffsetSide};
+use patiocnc_core::shapes::{self, LinkedOffset, OffsetSide};
 use patiocnc_core::text::{text_loops, Align, TextStyle};
 
-const FLAT: &str = "6 mm flat end mill";
-const VBIT: &str = "60° V-bit (1/4″)";
+const FLAT: &str = "8 mm flat end mill";
+const SMALL: &str = "4 mm flat end mill";
+const VBIT: &str = "90° V-bit (6 mm)";
 
-/// Where the parts lie, all with their outside up and the grain along the board.
+/// Where the parts lie, all with their outside up and the grain along the board. They are 17 mm apart: twice the cutter and a little, or
+/// the cut round one part would go through the tabs of the next.
 pub fn on_panel(front: bool, p: Pt) -> Pt {
-    [14.0 + p[1], if front { 101.0 } else { 299.0 } - p[0]]
+    [if front { 16.0 } else { 333.0 } + p[1], 109.0 - p[0]]
 }
-pub fn on_wing_piece(w: Wing, p: Pt) -> Pt {
-    [304.0 + p[0], if w.side > 0.0 { 14.0 } else { 193.0 } + p[1]]
+pub fn on_wing_piece(side: f64, p: Pt) -> Pt {
+    [if side > 0.0 { 16.0 } else { 247.0 } + p[0], 413.0 + p[1]]
 }
 pub fn on_tray(p: Pt) -> Pt {
-    [536.0 + T + TOE + p[1], 102.0 - p[0]]
+    [16.0 + T + TOE + p[1], 308.0 - p[0]]
+}
+pub fn on_ring(p: Pt) -> Pt {
+    [277.0 + p[1], 308.0 - p[0]]
 }
 pub fn on_beam(p: Pt) -> Pt {
-    [536.0 + p[0], 208.0 + p[1]]
+    [16.0 + p[0], 606.0 + p[1]]
 }
 /// The feather that the wings repeat lies in the empty corner of the board.
-const MASTER: Pt = [600.0, 300.0];
+const MASTER: Pt = [560.0, 300.0];
 
 fn moved(c: &Contour, f: impl Fn(Pt) -> Pt) -> Contour {
     use patiocnc_core::curve::Seg;
@@ -59,8 +64,9 @@ impl Sheet {
         for t in &mut d.tools {
             // the same file on every run, and the cutting length the deepest cuts need
             let (id, flute) = match t.name.as_str() {
-                FLAT => ("robin-flat-6", 22.0),
-                VBIT => ("robin-v60", 0.0),
+                FLAT => ("robin-flat-8", 22.0),
+                SMALL => ("robin-flat-4", 15.0),
+                VBIT => ("robin-v90", 0.0),
                 _ => continue,
             };
             t.id = id.into();
@@ -230,11 +236,11 @@ fn inlay(s: &mut Sheet, lay: LayerId, face: Vec<ObjectId>) {
     ]) {
         o.name = name.into();
         o.p.depth = POCKET;
-        o.p.tool = "robin-v60".into();
-        o.p.tool2 = Some("robin-flat-6".into());
+        o.p.tool = "robin-v90".into();
+        o.p.tool2 = Some("robin-flat-8".into());
     }
     let piece = PlugPiece {
-        w: 180.0,
+        w: 210.0,
         h: 130.0,
         t: 5.0,
         mat: "darkwood".into(),
@@ -273,8 +279,8 @@ pub fn project() -> ProjectFile {
     face.push(s.add("Collar of the beak", red, collar(), &[]));
     inlay(&mut s, red, face);
 
-    // then everything else for the V-bit, and everything for the end mill
-    let feathers = s.op("Wing feathers", OpKind::VCarve, 2.6, VBIT, 0.0);
+    // then everything else for the V-bit, and everything for the small end mill and the big one
+    let feathers = s.op("Wing feathers", OpKind::VCarve, 3.0, VBIT, 0.0);
     let faces = s.op(
         "Leaves, lettering, glint in the eyes",
         OpKind::VCarve,
@@ -293,10 +299,16 @@ pub fn project() -> ProjectFile {
             ..Flute::default()
         });
     });
-    let trough = s.op("Trough", OpKind::Pocket, TROUGH, FLAT, 0.0);
-    let holes = s.op("Holes for the cord", OpKind::Bore, T, FLAT, 2.5);
-    let slots = s.op("Mortises", OpKind::Pocket, T, FLAT, 0.0);
+    let knots = s.op("Room for the knots", OpKind::Bore, 7.0, SMALL, 0.0);
+    let holes = s.op("Holes for the cord", OpKind::Drill, T, SMALL, 2.0);
+    let slots = s.op("Mortises", OpKind::Pocket, T, SMALL, 0.0);
     s.set(slots, |p| p.corners = Some("dogbone".into()));
+    let drains = s.op("Drains", OpKind::Pocket, TROUGH, SMALL, 0.0);
+    let trough = s.op("Trough", OpKind::Pocket, TROUGH, FLAT, 0.0);
+    let hole = s.op("Inside of the ring", OpKind::Inside, T, FLAT, 0.0);
+    s.set(hole, |p| {
+        (p.tabs, p.tab_w, p.tab_h) = (true, Some(7.0), Some(3.0));
+    });
     let cut = s.op("Cut out", OpKind::Outside, T, FLAT, 0.0);
     s.set(cut, |p| {
         (p.tabs, p.tab_w, p.tab_h) = (true, Some(7.0), Some(3.0));
@@ -308,10 +320,11 @@ pub fn project() -> ProjectFile {
         for (name, corners) in mortises(PLAY) {
             s.add(name, joint, poly(&corners.map(on), true), &[slots]);
         }
-        s.circle("Cord", joint, on(CORD), 7.0, &[holes]);
+        s.circle("Knot", joint, on(CORD), KNOT, &[knots]);
+        s.circle("Cord", joint, on(CORD), FINE, &[holes]);
         let name = if front { "Robin, front" } else { "Robin, back" };
         let id = s.curve(name, out, &robin(), on, &[cut]);
-        for p in [[78.0, 182.0], [-78.0, 182.0], [80.0, 56.0], [-80.0, 56.0]] {
+        for p in [[80.0, 200.0], [-80.0, 200.0], [84.0, 60.0], [-84.0, 60.0]] {
             tabs.push((id, on(p)));
         }
     }
@@ -329,7 +342,7 @@ pub fn project() -> ProjectFile {
 
     // three words that the maker can change, in a branch
     let on = |p: Pt| on_panel(false, p);
-    for (line, z) in [("EARLY", 146.0), ("BIRDS", 130.0), ("WELCOME", 114.0)] {
+    for (line, z) in [("EARLY", 156.0), ("BIRDS", 140.0), ("WELCOME", 124.0)] {
         s.text(line, 10.0, words, on([0.0, z]), -90.0, faces);
     }
     let w = wreath();
@@ -347,39 +360,39 @@ pub fn project() -> ProjectFile {
 
     // the wings: one feather and the one above it, half a feather aside, repeated over both
     let mut master = vec![];
-    for at in [[0.0, 0.0], [FEATHER / 2.0, ROW]] {
+    for at in [[0.0, 0.0], [FEATHER / 2.0, Wing::row()]] {
         for (name, c) in feather() {
             let on = |p: Pt| [MASTER[0] + at[0] + p[0], MASTER[1] + at[1] + p[1]];
             master.push(s.curve(&format!("{name} (tile)"), tile, &c, on, &[]));
         }
     }
     for (side, name) in [(1.0, "Right wing"), (-1.0, "Left wing")] {
-        let w = Wing { side };
-        let on = |p: Pt| on_wing_piece(w, p);
-        let outline: Vec<Pt> = w.outline().into_iter().map(on).collect();
+        let on = |p: Pt| on_wing_piece(side, p);
+        let outline: Vec<Pt> = Wing::outline().into_iter().map(on).collect();
         let wing = s.add(name, out, poly(&outline, true), &[cut]);
         let mid = (BODY[0] + BODY[1]) / 2.0;
         for p in [
-            [mid - 50.0, w.width()],
-            [mid + 50.0, w.width()],
-            [BODY[0], 20.0],
-            [BODY[1], 20.0],
-            [BODY[0], 100.0],
-            [BODY[1], 100.0],
+            [mid - 50.0, Wing::width()],
+            [mid + 50.0, Wing::width()],
+            [BODY[0], 30.0],
+            [BODY[1], 30.0],
+            [BODY[0], 120.0],
+            [BODY[1], 120.0],
         ] {
             tabs.push((wing, on(p)));
         }
-        // the feathers stay inside a line 3 mm from the edge, and off the tenons
+        // the feathers stay inside a line near the edge, and off the tenons
         let offset = LinkedOffset {
             source: wing,
-            distance_mm: 3.0,
+            distance_mm: MARGIN,
             side: OffsetSide::Inside,
         };
         let field = linked::put(&mut s.d, None, Feature::Offset { offset }, Some(tile));
         let field = *field.expect("the wing is closed").first().expect("a field");
         let mut keep_outs = vec![];
         for (u0, u1) in [(-1.0, T + 2.0), (WING_LONG - T - 2.0, WING_LONG + 1.0)] {
-            let (a, b) = (on([u0, WING_TENON[0] - 1.0]), on([u1, WING_TENON[1] + 1.0]));
+            let [v0, v1] = Wing::tenon();
+            let (a, b) = (on([u0, v0 - 1.0]), on([u1, v1 + 1.0]));
             let l = shapes::new_rect(a, b, 0.0, None);
             keep_outs.push(s.add("No feathers on the tenon", tile, l, &[]));
         }
@@ -393,30 +406,49 @@ pub fn project() -> ProjectFile {
             pattern: Pattern::Custom {
                 shapes: master.clone(),
                 origin_mm: MASTER,
-                size_mm: [FEATHER, 2.0 * ROW],
+                size_mm: [FEATHER, 2.0 * Wing::row()],
             },
             offset_mm: [0, 1].map(|k| tip[k] - (b[k] + b[k + 2]) / 2.0),
             rotation_deg: 0.0,
-            edges: EdgeTreatment::Trim { min_area_mm2: 4.0 },
+            // the edge of a feather may stop at the side of the wing, but no scraps of barbs
+            edges: EdgeTreatment::Trim { min_area_mm2: 12.0 },
         };
         let made = linked::put(&mut s.d, None, Feature::Tile { fill }, Some(tile));
         let made = made.expect("the feathers fit");
         shapes::assign_to_op(&mut s.d.loops, &made, Some(feathers));
     }
 
-    // the tray, with four ways out through the rim for the rain
+    // the tray, with four ways out under the ring for the rain
     let (x, y) = (TRAY_HALF - RIM, [RIM, LONG - RIM]);
     let (a, b) = (on_tray([x, y[0]]), on_tray([-x, y[1]]));
-    let mut area = shapes::new_rect(a, b, 10.0, None);
-    for y in DRAINS {
-        let h = CUTTER / 2.0 + 0.2;
-        let far = TRAY_HALF + 4.0;
-        let (a, b) = (on_tray([far, y - h]), on_tray([-far, y + h]));
-        let way = shapes::new_rect(a, b, 0.0, None);
-        let all = shapes::combine(&[&area, &way], BoolOp::Union, false);
-        area = all.into_iter().next().expect("the drains join the trough");
+    s.add(
+        "Trough",
+        joint,
+        shapes::new_rect(a, b, 10.0, None),
+        &[trough],
+    );
+    for side in [1.0, -1.0] {
+        for y in DRAINS {
+            let h = DRAIN / 2.0;
+            let a = on_tray([side * (TRAY_HALF + FINE), y - h]);
+            let b = on_tray([side * (x - FINE), y + h]);
+            s.add("Drain", joint, shapes::new_rect(a, b, 0.0, None), &[drains]);
+        }
     }
-    s.add("Trough and drains", joint, area, &[trough]);
+    // the ring, as wide as the rim
+    let (a, b) = (on_ring([x, y[0]]), on_ring([-x, y[1]]));
+    let inner = shapes::new_rect(a, b, 10.0, None);
+    let inner = s.add("Ring, inside", joint, inner, &[hole]);
+    let mut inside = [40.0, LONG - 40.0]
+        .iter()
+        .flat_map(|&y| [x, -x].map(|x| (inner, on_ring([x, y]))))
+        .collect::<Vec<_>>();
+    inside.extend(y.map(|y| (inner, on_ring([0.0, y]))));
+    let outline: Vec<Pt> = ring().into_iter().map(on_ring).collect();
+    let id = s.add("Ring", out, poly(&outline, true), &[cut]);
+    for y in [55.0, LONG - 55.0] {
+        tabs.extend([1.0, -1.0].map(|k| (id, on_ring([k * TRAY_HALF, y]))));
+    }
     let outline: Vec<Pt> = tray().into_iter().map(on_tray).collect();
     let id = s.add("Tray", out, poly(&outline, true), &[cut]);
     for y in [55.0, LONG - 55.0] {
@@ -429,10 +461,12 @@ pub fn project() -> ProjectFile {
         tabs.extend([0.0, BEAM[1] - BEAM[0]].map(|z| (id, on_beam([x, z]))));
     }
 
-    let at = tabs
-        .iter()
-        .map(|&(id, p)| shapes::tab_anchor(&s.d.loops, id, p).expect("a shape"))
-        .collect();
-    s.set(cut, |p| p.tab_pts = Some(at));
+    for (op, tabs) in [(cut, tabs), (hole, inside)] {
+        let at = tabs
+            .iter()
+            .map(|&(id, p)| shapes::tab_anchor(&s.d.loops, id, p).expect("a shape"))
+            .collect();
+        s.set(op, |p| p.tab_pts = Some(at));
+    }
     s.done(notes::text())
 }

@@ -22,31 +22,32 @@
 <header class="wrap">
   <p class="home"><a href="../">PatioCNC</a> / <a href="../gallery.html">Gallery</a></p>
   <h1>Robin feeder</h1>
-  <p class="lead">A bird feeder that is a bird. Its wings are the roof, its feet are the tenons of the tray, and its beak is the end of the beam under the ridge. Six parts from one board, cut from one side, and no screws.</p>
+  <p class="lead">A bird feeder that is a bird. Its wings are the roof, its feet are the tenons of the tray, and its beak is the end of the beam under the ridge. Seven parts from one board, cut from one side, and no screws.</p>
 </header>
 
 <main class="wrap">
   <figure>
     <img src="robin-feeder.jpg" alt="A hanging wooden bird feeder with a robin as its front: a red breast, black eyes, a pointed beak, two feet, and a roof of carved feathers" width="1600" height="1280">
-    <figcaption>A computer render. The wooden parts are the simulated cuts of the project; the grain, colours, seed and cord are for the picture. It has not been machined yet.</figcaption>
+    <figcaption>A computer render. The wooden parts are the simulated cuts of the project; the grain, colours, seed and cord are for the picture. This version has not been machined yet.</figcaption>
   </figure>
 
   <p class="cta"><a class="btn primary" href="robin-feeder.patio" download>Download the project</a></p>
-  <p class="note">The project needs PatioCNC 0.9.1 or newer, and a machine with 800 × 400 mm of travel. Choose that machine in PatioCNC first: on a smaller one, such as the one it starts with, the 3D preview stays an uncut board. The largest part is 272 × 180 mm, so on a smaller machine you can spread the parts over two or three boards.</p>
+  <p class="note">The project needs PatioCNC 0.9.1 or newer, and a machine with 650 × 640 mm of travel. Choose that machine in PatioCNC first: on a smaller one, such as the one it starts with, the 3D preview stays an uncut board. The largest part is 300 × 188 mm, so on a smaller machine you can spread the parts over two or three boards.</p>
 
   <h2>One board, one side</h2>
   <figure>
-    <img src="robin-feeder-board.jpg" alt="The board with all six parts cut in it: two egg-shaped panels, two wings with rows of feathers, the tray with its toes, and the beam with the beak" width="1600" height="896" loading="lazy">
-    <figcaption>Render of the board, 800 × 400 × 12 mm, with the parts still held by their tabs.</figcaption>
+    <img src="robin-feeder-board.jpg" alt="The board with all seven parts cut in it: two egg-shaped panels, two wings with rows of feathers, the tray with its toes, the ring for its edge, and the beam with the beak" width="1600" height="1536" loading="lazy">
+    <figcaption>Render of the board, 650 × 640 × 12 mm, with the parts still held by their tabs.</figcaption>
   </figure>
-  <p>About 48 minutes of cutting, by PatioCNC’s estimate with the speeds in the file, and 4 more for the red wood if you use it. You change the tool twice on the way.</p>
+  <p>About 46 minutes of cutting, by PatioCNC’s estimate with the speeds in the file, and 2 more for the red wood if you use it. You change the tool three times on the way.</p>
   <div class="scroll"><table>
     <tr><th scope="col">Tool</th><th scope="col">What it cuts</th><th scope="col">How</th><th scope="col">Time</th></tr>
-    <tr><td>6 mm flat end mill, 60° V-bit</td><td>The pocket for the breast</td><td>Linked inlay; the eyes stay standing in it</td><td>6 min</td></tr>
-    <tr><td rowspan="3">60° V-bit</td><td>The feathers on both wings</td><td>V-carve of a live Tile Fill</td><td>10 min</td></tr>
-    <tr><td>Branch, lettering, glint in the eyes</td><td>V-carve; the words are editable text</td><td>8 min</td></tr>
+    <tr><td>8 mm flat end mill, 90° V-bit</td><td>The pocket for the breast</td><td>Linked inlay; the eyes stay standing in it</td><td>3 min</td></tr>
+    <tr><td rowspan="3">90° V-bit</td><td>The feathers on both wings</td><td>V-carve of a live Tile Fill</td><td>11 min</td></tr>
+    <tr><td>Branch, lettering, glint in the eyes</td><td>V-carve; the words are editable text</td><td>3 min</td></tr>
     <tr><td>Belly feathers and stems</td><td>Stroke carving with tapered ends</td><td>2 min</td></tr>
-    <tr><td rowspan="2">6 mm flat end mill</td><td>The trough, the mortises, the holes for the cord</td><td>Pockets with dogbones, bores</td><td>14 min</td></tr>
+    <tr><td>4 mm flat end mill</td><td>The mortises, the holes for the cord, the drains</td><td>Pockets with dogbones, bores, drilling</td><td>11 min</td></tr>
+    <tr><td rowspan="2">8 mm flat end mill</td><td>The trough, the inside of the ring</td><td>Pocket, profile with holding tabs</td><td>7 min</td></tr>
     <tr><td>The outlines</td><td>Profile with holding tabs placed by hand</td><td>9 min</td></tr>
   </table></div>
 
@@ -57,32 +58,33 @@
       <figcaption>Render: the pocket painted, without the red wood.</figcaption>
     </figure>
     <figure>
-      <img src="robin-feeder-parts.jpg" alt="The parts of the feeder pulled apart: the red breast with holes for the eyes and the beak, two panels, two wings, the beam and the tray" width="1600" height="1280" loading="lazy">
+      <img src="robin-feeder-parts.jpg" alt="The parts of the feeder pulled apart: the red breast with holes for the eyes and the beak, two panels, two wings, the beam, the tray and the ring on it" width="1600" height="1280" loading="lazy">
       <figcaption>Render: the parts, with the red wood in front of its pocket.</figcaption>
     </figure>
   </div>
-  <p>The breast is a pocket, 2.5 mm deep, and you choose what goes into it. The project exports two files. The one ending in <code>-plug</code> cuts the breast from red wood of 180 × 130 × 5 mm. It has no tabs, so hold that wood down with double-sided tape. Glue the breast in with its carved side down, then plane and sand off the 2.5 mm that stands out. Or leave that file alone and paint the pocket. The eyes and a collar round the beak are left standing in it, so they look right both ways.</p>
+  <p>The breast is a pocket, 2.5 mm deep, and you choose what goes into it. The project exports two files. The one ending in <code>-plug</code> cuts the breast from red wood of 210 × 130 × 5 mm. It has no tabs, so hold that wood down with double-sided tape. Glue the breast in with its carved side down, then plane and sand off the 2.5 mm that stands out. Or leave that file alone and paint the pocket. The eyes and a collar round the beak are left standing in it, so they look right both ways.</p>
 
   <h2>How it works</h2>
   <figure>
     <img src="robin-feeder-back.jpg" alt="The back of the feeder: a carved branch under the words Early birds welcome" width="1600" height="1280" loading="lazy">
     <figcaption>Render: the back.</figcaption>
   </figure>
-  <p>The tenons of the tray and the wings go right through the panels, so there is nothing to cut in the back of the board. The roof has a right angle at the top: the right wing covers the edge of the left one, and no edge needs a bevel. The beam under the ridge holds up both wings.</p>
+  <p>The tenons of the tray and the wings go right through the panels, so there is nothing to cut in the back of the board. The two wings are the same. You saw or plane 45° off the underside of their upper edges, so they meet in one line at the ridge and the rows of feathers line up. The beam under the ridge holds up both wings.</p>
   <p>All the feathers come from two, drawn in the empty corner of the board. A Tile Fill repeats them over both wings, stops 3 mm from the edges and leaves out the tenons. Change those two and every feather follows.</p>
-  <p>You fill the tray from the side, with about 0.16 litres of seed, level with the rim. The rain runs out through four gaps in its rim.</p>
+  <p>A ring on the tray makes its edge higher. You fill it from the side, with about 0.52 litres of seed, level with the ring, and the birds have 74 mm between the ring and the roof. The rain runs out through four gaps under the ring, narrow enough to hold back most of the seed.</p>
 
   <h2>Making it</h2>
-  <p>You need the board (cedar, larch or plywood for outdoors), waterproof wood glue (D4), red wood or red paint for the breast, black paint for the eyes and 1.2 m of 4 mm cord. The end mill must cut at least 13 mm deep.</p>
+  <p>You need the board (cedar, larch or plywood for outdoors), waterproof wood glue (D4), red wood or red paint for the breast, black paint for the eyes and 1.2 m of 3 mm cord. Both end mills must cut at least 13 mm deep. A 6 mm end mill may take the place of the 8 mm one, but a wider one leaves round corners beside the tenons, and they hold the joints open.</p>
   <ol class="steps">
-    <li>Measure the board and set its thickness in the project: the cuts that go through follow it. The mortises are 12.3 mm wide: for a thicker board, widen them too. Then cut one in the empty corner and push an end of the same board through.</li>
+    <li>Measure the board and set its thickness in the project: the cuts that go through follow it. The mortises are 12.3 mm wide: for a thicker board, widen them too and make the wings longer at the ridge. Then cut one in the empty corner and push an end of the same board through.</li>
     <li>Cut the board, saw through the tabs and sand the edges. Round the beak with a knife.</li>
+    <li>Saw or plane 45° off the underside of the straight edge of both wings, and leave the carved side its full length. Glue the ring on the tray.</li>
     <li>Glue the red wood into its pocket, and plane and sand it level, or paint the pocket red. Paint the eyes black.</li>
     <li>Try everything without glue. The feet and the wings go through both panels, and the beam goes in from the front.</li>
     <li>Glue the tenons, the beam and the wings, and clamp the panels together. Sand the tenons level when it is dry.</li>
     <li>Run the cord through both heads and tie it above the roof.</li>
   </ol>
-  <p class="note">The Notes tab of the project has the full instructions. The joints were checked in the simulated cut, and the project gives no warnings in PatioCNC, but nobody has built the feeder yet. Do an air cut first.</p>
+  <p class="note">The Notes tab of the project has the full instructions. The first version was built from 12 mm plywood. That showed what to improve: tighter shoulders, a higher and wider roof, bolder feathers, larger feet and a deeper tray. This version was checked in the simulated cut and gives no warnings in PatioCNC, but it has not been cut yet. Do an air cut first.</p>
 
   <h2>Make it yours</h2>
   <p>Double-click the lettering for your own words, or drag the nodes of the breast and the robin: the red wood follows its pocket. To change its sizes, edit <a href="https://github.com/JelmerV/PatioCNC/blob/main/examples/robin_feeder/design.rs">design.rs</a>: <code>cargo run --example robin_feeder</code> writes the project again.</p>

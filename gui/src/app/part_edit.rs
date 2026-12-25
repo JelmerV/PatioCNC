@@ -404,6 +404,9 @@ impl App {
             ..
         } = *ctx;
         self.canvas.part_edit = above;
+        if !self.part_editing() {
+            self.tabs_outside_told();
+        }
         self.canvas.leave_node_edit();
         self.canvas.pen.clear();
         self.canvas.poly.clear();

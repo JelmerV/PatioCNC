@@ -11,6 +11,8 @@ Open ideas and known limits from the [groups and layers sprint](groups-and-layer
 - One row in Objects for a generated set in a group, such as a box, instead of a row per shape.
 - A new custom tile on shapes of a turned group draws its copies the way the tile outline stood before the group was turned, not as it lies on the drawing. This is so with the group open and closed; the rows are right, and a mirrored group is right.
 - A selection box takes a group whose visible shapes are all locked when it also holds a hidden shape that is not locked. Moving it is then refused with the reason.
+- Dragging a shape is slow while a very large group is open: about 80 ms per step with 2,500 shapes in the group, against 10 ms with it closed (measured for #348).
+- The design tools are refused more often than needed two levels deep, when a nested group is also placed directly on the drawing (`src/parts/session.rs`).
 - Closing a turned group can move its outlines by up to 0.003 mm, also when only a lock was changed (measured during the sprint).
 
 ## Cutting order

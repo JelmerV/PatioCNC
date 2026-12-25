@@ -51,7 +51,7 @@ This plan unifies Groups, Parts and vector imports into **one multi-level nested
 1. #226 (native curves) and #275 (this revision) are in `main` (`01a5ea8`): done.
 2. The maintainer authorized GL1–GL6 on 22 December 2026: target `sprint/groups-and-layers`, task branches `sprint-groups-and-layers/<task>`, fresh read-only subagent reviews posted by the coordinator (one shared GitHub login, no branch protection, both accepted), three correction cycles per task. A task may be split into several PRs. Only the maintainer merges to `main`.
 
-GL3 to GL5 reach `main` together: between GL3 and GL5 `Ctrl+G` and PutiaCNC projects already give the new groups, while most of the window and the tools do not support them yet.
+GL3 to GL5 reach `main` together, with #277: with GL3 alone `Ctrl+G` and PutiaCNC projects would give the new groups while most of the window and the tools do not support them.
 
 ## Active branches, PR overlap and existing owners
 

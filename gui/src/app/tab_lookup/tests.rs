@@ -923,57 +923,6 @@ fn the_toolpath_after_an_undo_is_the_one_before() {
     assert!(a.ui.error.is_none());
 }
 
-/// Tabs that are spread along the outlines are told of in the toolpath of the open group: once for a state of the operation, and no
-/// longer when they are where they were.
-#[test]
-fn an_open_group_tells_of_tabs_that_were_not_found() {
-    let (mut a, outer, _) = app();
-    a.enter_part_edit(outer);
-    by_hand(&mut a);
-    let told = |a: &App| a.ui.error.iter().any(|e| e.contains(NOTE));
-    a.start_generation();
-    lose(&mut a);
-    a.start_generation();
-    assert!(told(&a) && a.tp.jobs.gen_job.is_some());
-    a.ui.error = None;
-    a.start_generation();
-    assert!(!told(&a), "once");
-    tab_w(&mut a, 0, 9.0);
-    a.start_generation();
-    running(&mut a).since -= LIMIT;
-    a.start_generation();
-    assert!(told(&a), "another state");
-    a.do_undo();
-    a.start_generation();
-    look_up(&mut a);
-    a.start_generation();
-    assert_eq!(
-        program(&a.tp.state.gen_from.clone().unwrap()),
-        program(&wanted(&a))
-    );
-    assert!(!told(&a), "found now");
-}
-
-/// A copy for recovery that did not wait any longer tells of it too.
-#[test]
-fn a_copy_for_recovery_tells_of_tabs_that_were_not_found() {
-    let dir = temp("told");
-    let (mut a, outer, _) = app();
-    let ctx = a.ctx.clone();
-    a.ui.recovery = crate::recovery::State::start(Some(dir.clone()), &ctx);
-    a.enter_part_edit(outer);
-    by_hand(&mut a);
-    a.ui.theme_checked = Instant::now();
-    a.ui.recovery.due();
-    a.housekeeping(&ctx);
-    a.canvas.tab_lookup.waits = Instant::now().checked_sub(LIMIT);
-    a.housekeeping(&ctx);
-    assert!(a.ui.recovery.writes());
-    assert!(a.ui.error.iter().any(|e| e.contains(NOTE)));
-    drop(a);
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
 /// What was known for a group is not taken for it when it is opened again, nor for the same one in another project.
 #[test]
 fn a_group_that_is_opened_again_starts_anew() {
@@ -1019,11 +968,13 @@ fn random_orders_leave_the_tabs_or_say_so() {
     random_orders(1..200);
 }
 
-/// More of them, by hand: about two minutes.
+/// More of them, by hand: about two minutes. `LOOKUP_FROM` sets the first.
 #[test]
 #[ignore = "long"]
 fn many_random_orders_leave_the_tabs_or_say_so() {
-    random_orders(1_000..11_000);
+    let from = std::env::var("LOOKUP_FROM").ok();
+    let from = from.map_or(1_000, |v| v.parse().expect("a number"));
+    random_orders(from..from + 10_000);
 }
 
 fn random_orders(seeds: std::ops::Range<u64>) {
@@ -1118,3 +1069,5 @@ fn gone(a: &mut App, slow: bool) -> bool {
     let _ = a.tabs_looked_up();
     true
 }
+
+mod told;

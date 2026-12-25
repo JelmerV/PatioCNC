@@ -207,14 +207,19 @@ impl App {
         let key = asked_for(edit, &self.doc);
         let told = &mut self.canvas.tab_lookup.told;
         if notes.is_empty() {
-            let over = told.take().map(|(_, text)| text);
-            if over.is_some() && self.ui.error == over {
-                self.ui.error = None;
-            }
+            self.tabs_outside_told();
         } else if told.as_ref().is_none_or(|(was, _)| *was != key) {
             let text = notes.join(" ");
             *told = Some((key, text.clone()));
             self.say(Level::Warning, text);
+        }
+    }
+
+    /// What was said of the tabs outside the open group is over: they are where they were, or the group is closed and Done says it.
+    pub(super) fn tabs_outside_told(&mut self) {
+        let over = self.canvas.tab_lookup.told.take().map(|(_, text)| text);
+        if over.is_some() && self.ui.error == over {
+            self.ui.error = None;
         }
     }
 

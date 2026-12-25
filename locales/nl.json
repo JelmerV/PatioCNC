@@ -1589,6 +1589,7 @@
   "Operations without shapes": "Bewerkingen zonder vormen",
   "Operations {ops} cut hidden objects: hiding an object only hides it from the drawing.": "Bewerking {ops} freest verborgen objecten. Een object is alleen in de tekening verborgen.|Bewerkingen {ops} frezen verborgen objecten. Een object is alleen in de tekening verborgen.",
   "Operations {ops} cut shapes on a hidden layer: hiding a layer only hides it from the drawing.": "Bewerking {ops} freest vormen op een verborgen laag. De laag is alleen in de tekening verborgen.|Bewerkingen {ops} frezen vormen op een verborgen laag. De laag is alleen in de tekening verborgen.",
+  "Operations {ops} run into this clamp": "Bewerking {ops} raakt deze klem|Bewerkingen {ops} raken deze klem",
   "Operations {ops} run lifted off the stock: their lowest moves stay at least 2 mm above it, so nothing is cut.": "Bewerking {ops} loopt opgetild: de laagste beweging blijft minstens 2 mm boven het werkstuk, er wordt niets gefreesd.|Bewerkingen {ops} lopen opgetild: de laagste bewegingen blijven minstens 2 mm boven het werkstuk, er wordt niets gefreesd.",
   "Operations: {n}": "Bewerkingen: {n}",
   "Orbit": "Ronddraaien",

@@ -96,25 +96,28 @@ impl Kind {
     }
 }
 
+/// Clamps or operations by their numbers, which count from 1: "1", "1 and 2", "1, 2 and 3".
+pub fn numbers(places: &[usize]) -> String {
+    let named: Vec<String> = places.iter().map(|i| (i + 1).to_string()).collect();
+    match named.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => tr_f(
+            "{list} and {last}",
+            &[("list", &rest.join(", ")), ("last", last)],
+        ),
+    }
+}
+
 impl Finding {
     /// Its title, with every clamp it is about by number, as the drawing and the job setup number them.
     pub fn title(&self) -> String {
         let mut clamps = self.clamps.clone();
         clamps.sort_unstable();
-        let named: Vec<String> = clamps.iter().map(|c| (c + 1).to_string()).collect();
-        let list = match named.split_last() {
-            None => return self.kind.title().to_string(),
-            Some((last, [])) => last.clone(),
-            Some((last, rest)) => tr_f(
-                "{list} and {last}",
-                &[("list", &rest.join(", ")), ("last", last)],
-            ),
-        };
-        let (n, clamps) = (
-            named.len() as u64,
-            [("clamps", &list as &dyn std::fmt::Display)],
-        );
+        let (n, list) = (clamps.len() as u64, numbers(&clamps));
+        let clamps = [("clamps", &list as &dyn std::fmt::Display)];
         match self.kind {
+            _ if n == 0 => self.kind.title().to_string(),
             Kind::Clamp => tr_nf(
                 n,
                 "Tool hits clamp {clamps}",

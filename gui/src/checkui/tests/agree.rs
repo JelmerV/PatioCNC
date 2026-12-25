@@ -11,7 +11,7 @@ use patiocnc_core::ids::OperationId;
 use patiocnc_core::opkind::{OpKind, Setting};
 use patiocnc_core::opstate::OpState;
 
-fn load(name: &str) -> App {
+pub(super) fn load(name: &str) -> App {
     let mut a = App::new(None);
     a.open(&format!(
         "{}/../tests/data/{name}",
@@ -23,7 +23,7 @@ fn load(name: &str) -> App {
 }
 
 impl Rig {
-    fn with(mut a: App) -> Self {
+    pub fn with(mut a: App) -> Self {
         let mut rig = Self::new(WINDOW, 1.);
         a.ctx = rig.ctx.clone();
         a.ui.step = Step::Operations;
@@ -33,7 +33,7 @@ impl Rig {
         rig
     }
     /// The new program is there and its checks are not.
-    fn made_not_checked(&mut self) {
+    pub fn made_not_checked(&mut self) {
         self.app.regenerate();
         let (tx, pending) = crate::jobs::Job::pending();
         std::mem::forget(tx);
@@ -41,7 +41,7 @@ impl Rig {
         self.settle();
         assert!(unavailable(&self.app.tp).is_some());
     }
-    fn leads_to(&mut self) -> Option<OperationId> {
+    pub fn leads_to(&mut self) -> Option<OperationId> {
         let drawn = self.app.drawing_checks();
         self.app.found_in(&drawn, Row::Toolpath(0))
     }
@@ -337,6 +337,65 @@ fn a_collision_names_all_its_clamps() {
     rig.frame(vec![]);
     assert!(rig.text(titles[0]).is_none());
     assert!(rig.text(Kind::Holder.title()).is_some());
+}
+
+/// The clamp in the drawing names the operations that run into it by the numbers they have now, each once, and not one that is gone.
+#[test]
+fn a_clamp_in_the_drawing_names_the_operations_of_now() {
+    let mut rig = Rig::with(load("holder_clamp.json"));
+    rig.app.edit(None, |d| {
+        let mut second = d.ops[0].clone();
+        second.id = OperationId::from_wire(900).unwrap();
+        d.ops.push(second);
+        patiocnc_core::ids::normalize(d);
+    });
+    rig.app.regenerate();
+    let hit = |op, kind| {
+        (
+            0,
+            Finding {
+                op,
+                ..found(kind, DEEP)
+            },
+        )
+    };
+    let hits = vec![hit(Some(0), Kind::Clamp), hit(Some(0), Kind::Holder)];
+    let show = |rig: &mut Rig, hits: Vec<(usize, Finding)>| {
+        let st = &mut rig.app.tp.state;
+        st.clamp_hits = patiocnc_core::checks::clamp_hits(&hits);
+        st.clamps_checked = 1;
+        st.checks.set(hits, rig.app.doc.data());
+        st.checks_ver = st.out_ver;
+        rig.app.tp.jobs.checks_job = None;
+        rig.settle();
+    };
+    let clamp = |rig: &Rig| {
+        rig.text("Clamp 1")
+            .expect("the clamp's name")
+            .center_bottom()
+    };
+    let tip = |rig: &mut Rig, says: &str| {
+        // the sign stands somewhere in the top right corner of the clamp
+        let at = clamp(rig);
+        (0..60).any(|k| {
+            let step = vec2(2. * f32::from(k % 12_u8), 6. + 4. * f32::from(k / 12_u8));
+            rig.frame(vec![egui::Event::PointerMoved(at + step)]);
+            rig.frame(vec![]);
+            rig.text(says).is_some()
+        })
+    };
+    show(&mut rig, hits.clone());
+    assert!(tip(&mut rig, "Operation 1 runs into this clamp"));
+    rig.app.edit(None, |d| d.ops.swap(0, 1));
+    assert!(tip(&mut rig, "Operation 2 runs into this clamp"));
+    let both = vec![hit(Some(0), Kind::Clamp), hit(Some(1), Kind::Clamp)];
+    show(&mut rig, both);
+    assert!(tip(&mut rig, "Operations 1 and 2 run into this clamp"));
+    let first = rig.app.doc.data().ops[0].id;
+    rig.app.edit(None, |d| {
+        patiocnc_core::shapes::remove_operation(d, first);
+    });
+    assert!(tip(&mut rig, "Operation 1 runs into this clamp"));
 }
 
 /// The job setup opens at the clamp of the finding, unfolded and in sight.

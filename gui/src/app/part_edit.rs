@@ -8,7 +8,7 @@
 //! opened from it. *Done* (or Esc) closes one level and writes it back as one undo step, "Edit group <name>"; leaving Design,
 //! saving, exporting and opening close them all.
 //!
-//! The toolpath is always the whole job's: while the editor is open it is made from [`App::whole_job`], the project as Done would
+//! The toolpath is always the whole job's: while the editor is open it is made from `App::whole_job_told`, the project as Done would
 //! leave it, never from the editor's own document, which holds one group.
 use super::{App, Changed, Document, Step};
 use patiocnc_core::commands::parts::{commit_session_with, TabsOutside};
@@ -55,6 +55,7 @@ impl PartEditCtx {
 
     /// The project as closing every level would leave it now, with the editor's document `session` written back by the same commands.
     /// A level that is refused counts as it was, which is all there is until its edits can be written back.
+    #[cfg(test)]
     pub fn whole_job(&self, session: &Document) -> Cow<'_, ProjectData> {
         self.job(session, Tabs::Known)
     }
@@ -251,6 +252,7 @@ fn take_library(project: &mut Document, session: &Document) {
 impl App {
     /// The project every program, check and time is made from: the document, or with the group editor open the whole project
     /// with the Part as edited so far.
+    #[cfg(test)]
     pub fn whole_job(&self) -> Cow<'_, ProjectData> {
         match &self.canvas.part_edit {
             Some(c) => c.whole_job(&self.doc),

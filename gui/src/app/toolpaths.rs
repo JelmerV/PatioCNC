@@ -1,6 +1,5 @@
 //! Toolpath generation, plug pieces, background check findings, timing memos, and export jobs.
 
-use super::part_edit::PartEditCtx;
 use super::{Document, ExportDone, ExportSnapshot, PiecePart};
 use crate::jobs::Job;
 use crate::memo::Memo;
@@ -71,7 +70,12 @@ impl Findings {
 
     /// The operation the warning at `i` is about, if it is about one.
     pub fn operation(&self, i: usize) -> Option<OperationId> {
-        self.ops.get(self.get(i)?.op?).copied()
+        self.made_of(self.get(i)?.op?)
+    }
+
+    /// Operation `op` of the project the checked program was made from.
+    pub fn made_of(&self, op: usize) -> Option<OperationId> {
+        self.ops.get(op).copied()
     }
 
     /// Adds a warning about the program the others are about.
@@ -250,23 +254,28 @@ impl Toolpaths {
         self.state.checks_ver != 0
     }
 
-    /// The operations that run into clamp `i` of the `count` there are now, by the last finished check. None when a clamp was added
-    /// or removed since: the check's positions may then name other clamps.
-    pub fn clamp_hit_by(&self, i: usize, count: usize) -> &[usize] {
-        if self.state.clamps_checked != count {
-            return &[];
+    /// The operations of the whole job `now`, by their place in it, that run into clamp `i` by the last finished check. None when a
+    /// clamp was added or removed since: the check's positions may then name other clamps.
+    pub fn clamp_hit_by(&self, i: usize, now: &ProjectData) -> BTreeSet<usize> {
+        if self.state.clamps_checked != now.clamps.len() {
+            return BTreeSet::new();
         }
-        let hit = self.state.clamp_hits.iter().find(|h| h.0 == i);
-        hit.map_or(&[], |h| h.1.as_slice())
+        let hit = self.state.clamp_hits.iter().filter(|h| h.0 == i);
+        hit.flat_map(|h| &h.1)
+            .filter_map(|&op| {
+                let id = self.state.checks.made_of(op)?;
+                now.ops.iter().position(|o| o.id == id)
+            })
+            .collect()
     }
 
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
     /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
-    /// (`part`: the open group editor, whose document `doc` then is.)
+    /// (`open`: with a group open, whose document `doc` then is, the whole job.)
     pub fn stale_ops(
         &mut self,
         doc: &Document,
-        part: Option<&PartEditCtx>,
+        open: Option<&ProjectData>,
     ) -> Option<BTreeSet<usize>> {
         // both checks below already returned `None`, so past this point the answer is always "there is a stale set";
         // keying the memo on that fact (as it once did) would only make the key look like it carried information.
@@ -276,10 +285,8 @@ impl Toolpaths {
         self.stale_memo
             .get((self.state.out_ver, doc.edit_ver()), || {
                 let from = self.state.out_from.as_ref()?;
-                Some(match part {
-                    Some(c) => patiocnc_core::stale::stale_ops(from, &c.whole_job_but_tabs(doc)),
-                    None => patiocnc_core::stale::stale_ops(from, doc.data()),
-                })
+                let now = open.unwrap_or(doc.data());
+                Some(patiocnc_core::stale::stale_ops(from, now))
             })
             .clone()
     }

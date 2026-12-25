@@ -973,7 +973,7 @@ mod loose;
 pub use holder::{holder_of, Holder};
 mod inlay;
 mod kind;
-pub use kind::Kind;
+pub use kind::{numbers, Kind};
 mod remedy;
 mod separation;
 mod sequence;

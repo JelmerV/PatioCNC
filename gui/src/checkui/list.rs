@@ -67,7 +67,7 @@ enum Act {
 
 /// The order of the rows: the errors, then the findings about the job as a whole, then operation by operation. Findings of an older
 /// program (`old`) come after all that is known to hold.
-fn order(tp: &crate::app::Toolpaths, drawn: &Drawn, old: bool) -> Vec<Row> {
+pub(super) fn order(tp: &crate::app::Toolpaths, drawn: &Drawn, old: bool) -> Vec<Row> {
     let toolpath = (tp.state.checks.findings().enumerate())
         .filter(|_| tp.state.output.is_some())
         .map(|(i, f)| (old, level(f) != Level::Error, f.op, Row::Toolpath(i)));
@@ -95,26 +95,26 @@ impl App {
 
     /// The operation a finding is about. `None` once it is gone.
     pub(super) fn found_in(&self, drawn: &Drawn, row: Row) -> Option<OperationId> {
-        let ops = &self.doc.data().ops;
+        let ops = &drawn.job(&self.doc).ops;
         match row {
             Row::Toolpath(i) => {
                 let id = self.tp.state.checks.operation(i)?;
                 ops.iter().any(|o| o.id == id).then_some(id)
             }
-            Row::Drawing(i) => Some(ops.get(drawn.0.get(i)?.op?)?.id),
+            Row::Drawing(i) => Some(ops.get(drawn.findings.get(i)?.op?)?.id),
         }
     }
 
     /// A finding numbers the clamps as they were when the program was checked: not once one was added or removed.
-    fn clamps_as_checked(&self) -> bool {
-        self.tp.state.clamps_checked == self.doc.data().clamps.len()
+    fn clamps_as_checked(&self, drawn: &Drawn) -> bool {
+        self.tp.state.clamps_checked == drawn.job(&self.doc).clamps.len()
     }
 
     /// What became of the operation that the finding of an older program numbers, when that number is not its own now.
-    fn moved(&self, i: usize) -> Option<String> {
+    fn moved(&self, drawn: &Drawn, i: usize) -> Option<String> {
         let then = self.tp.state.checks.get(i)?.op?;
         let id = self.tp.state.checks.operation(i)?;
-        match self.doc.data().ops.iter().position(|o| o.id == id) {
+        match (drawn.job(&self.doc).ops.iter()).position(|o| o.id == id) {
             None => Some(tr("operation removed").to_string()),
             Some(now) if now != then => Some(tr_f("now operation {n}", &[("n", &(now + 1))])),
             Some(_) => None,
@@ -221,7 +221,7 @@ impl App {
                 let clamp = self
                     .pick(&drawn, row)
                     .and_then(|f| f.clamps.iter().copied().min());
-                let clamp = clamp.filter(|_| self.clamps_as_checked());
+                let clamp = clamp.filter(|_| self.clamps_as_checked(&drawn));
                 self.open_job_setup(ctx);
                 if let Some(i) = clamp {
                     crate::panels::show_clamp(ctx, i);
@@ -244,7 +244,7 @@ impl App {
             }
             Row::Drawing(i) => {
                 self.ui.check_sel = None;
-                drawn.0.get(i).cloned()
+                drawn.findings.get(i).cloned()
             }
         }
     }
@@ -344,7 +344,7 @@ impl App {
         let checks = &self.tp.state.checks;
         let (i, f) = match row {
             Row::Toolpath(i) => (Some(i), checks.get(i)?),
-            Row::Drawing(i) => (None, drawn.0.get(i)?),
+            Row::Drawing(i) => (None, drawn.findings.get(i)?),
         };
         // the drawing's findings are of the project as it is now
         let waiting = waiting.filter(|_| i.is_some());
@@ -394,7 +394,7 @@ impl App {
                         ui.add(egui::Label::new(RichText::new(text).weak()).extend());
                     };
                     ui.horizontal_wrapped(|ui| {
-                        let title = if self.clamps_as_checked() {
+                        let title = if self.clamps_as_checked(drawn) {
                             f.title()
                         } else {
                             f.kind.title().into()
@@ -406,7 +406,7 @@ impl App {
                         if i.and_then(|i| checks.part(i)).is_some_and(|p| p > 0) {
                             tag(ui, tr("plug piece").into());
                         }
-                        if let Some(now) = i.and_then(|i| self.moved(i)) {
+                        if let Some(now) = i.and_then(|i| self.moved(drawn, i)) {
                             tag(ui, now);
                         }
                     });

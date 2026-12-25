@@ -1589,6 +1589,7 @@
   "Operations without shapes": "Operaciones sin formas",
   "Operations {ops} cut hidden objects: hiding an object only hides it from the drawing.": "La operación {ops} corta objetos ocultos: ocultar un objeto solo lo oculta del dibujo.|Las operaciones {ops} cortan objetos ocultos: ocultar un objeto solo lo oculta del dibujo.",
   "Operations {ops} cut shapes on a hidden layer: hiding a layer only hides it from the drawing.": "La operación {ops} corta formas de una capa oculta: ocultar una capa solo la oculta del dibujo.|Las operaciones {ops} cortan formas de una capa oculta: ocultar una capa solo la oculta del dibujo.",
+  "Operations {ops} run into this clamp": "La operación {ops} choca con esta mordaza|Las operaciones {ops} chocan con esta mordaza",
   "Operations {ops} run lifted off the stock: their lowest moves stay at least 2 mm above it, so nothing is cut.": "La operación {ops} se ejecuta levantada sobre el material en bruto: su movimiento más bajo queda al menos 2 mm por encima, así que no se corta nada.|Las operaciones {ops} se ejecutan levantadas sobre el material en bruto: sus movimientos más bajos quedan al menos 2 mm por encima, así que no se corta nada.",
   "Operations: {n}": "Operaciones: {n}",
   "Orbit": "Orbitar",

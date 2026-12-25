@@ -2,6 +2,7 @@ use super::*;
 use patiocnc_core::checks::{Finding, Kind};
 
 mod agree;
+mod groups;
 mod list;
 pub use list::found;
 

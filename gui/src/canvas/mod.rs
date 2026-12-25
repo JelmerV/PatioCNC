@@ -430,6 +430,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         placed: app.placed_shapes(),
         part_ghosts: app.part_edit_ghosts(),
         stale_ops: app.stale_ops(),
+        open_job: app.open_job(),
         drawing_findings: overlays::CHECKS.shown(app).then(|| app.drawing_findings()),
         loose_ends: overlays::LOOSE_ENDS
             .shown(app)

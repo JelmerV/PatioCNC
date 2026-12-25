@@ -1589,6 +1589,7 @@
   "Operations without shapes": "Opérations sans formes",
   "Operations {ops} cut hidden objects: hiding an object only hides it from the drawing.": "L'opération {ops} usine des objets masqués : masquer un objet ne le masque que dans le dessin.|Les opérations {ops} usinent des objets masqués : masquer un objet ne le masque que dans le dessin.",
   "Operations {ops} cut shapes on a hidden layer: hiding a layer only hides it from the drawing.": "L'opération {ops} usine des formes sur un calque masqué : masquer un calque ne le masque que dans le dessin.|Les opérations {ops} usinent des formes sur un calque masqué : masquer un calque ne le masque que dans le dessin.",
+  "Operations {ops} run into this clamp": "L'opération {ops} heurte cette bride|Les opérations {ops} heurtent cette bride",
   "Operations {ops} run lifted off the stock: their lowest moves stay at least 2 mm above it, so nothing is cut.": "L'opération {ops} s'exécute au-dessus du brut : son mouvement le plus bas reste au moins 2 mm au-dessus, donc rien n'est usiné.|Les opérations {ops} s'exécutent au-dessus du brut : leurs mouvements les plus bas restent au moins 2 mm au-dessus, donc rien n'est usiné.",
   "Operations: {n}": "Opérations : {n}",
   "Orbit": "Orbite",

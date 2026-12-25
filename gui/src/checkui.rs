@@ -1,23 +1,34 @@
 //! The findings of the toolpath checks (workspace decision W8). The header's Checks button counts them ([`counts`]) and opens the
 //! one list that says them in words ([`list`]), which leads to the field that resolves each ([`follow`]). Here: whether they are
 //! about the program on hand, their markers in the drawing and the 3D view, and the question before an export.
-use crate::app::{App, Level};
+use crate::app::{App, Document, Level};
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use patiocnc_core::checks::Finding;
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::model::ProjectData;
 
 pub mod counts;
 mod follow;
 pub mod list;
 
-/// The findings about the drawing that the Checks list has ([`App::drawing_checks`]).
+/// What is wrong with the drawing of the whole job as it is now, for the Checks ([`App::drawing_checks`]). The toolpath and what
+/// is found in it are always of the whole job, also while a group is open for editing.
 #[derive(Clone)]
-pub struct Drawn(pub std::sync::Arc<Vec<Finding>>);
+pub struct Drawn {
+    pub findings: std::sync::Arc<Vec<Finding>>,
+    /// The whole job, with a group open: the document is then that group alone ([`App::open_job`]).
+    pub job: Option<std::sync::Arc<ProjectData>>,
+}
 
 impl Drawn {
-    /// Each with its place among all the drawing's findings.
+    /// The project they are of: `doc` unless a group is open.
+    pub fn job<'a>(&'a self, doc: &'a Document) -> &'a ProjectData {
+        self.job.as_deref().unwrap_or_else(|| doc.data())
+    }
+
+    /// Those that count for an operation's state (`opstate::counts_for_operation`), each with its place among all.
     pub fn iter(&self) -> impl Iterator<Item = (usize, &Finding)> {
-        let all = self.0.iter().enumerate();
+        let all = self.findings.iter().enumerate();
         all.filter(|(_, f)| patiocnc_core::opstate::counts_for_operation(f))
     }
 }

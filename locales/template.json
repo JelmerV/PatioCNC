@@ -1589,6 +1589,7 @@
   "Operations without shapes": "",
   "Operations {ops} cut hidden objects: hiding an object only hides it from the drawing.": "",
   "Operations {ops} cut shapes on a hidden layer: hiding a layer only hides it from the drawing.": "",
+  "Operations {ops} run into this clamp": "",
   "Operations {ops} run lifted off the stock: their lowest moves stay at least 2 mm above it, so nothing is cut.": "",
   "Operations: {n}": "",
   "Orbit": "",

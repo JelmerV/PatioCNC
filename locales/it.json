@@ -1589,6 +1589,7 @@
   "Operations without shapes": "Lavorazioni senza forme",
   "Operations {ops} cut hidden objects: hiding an object only hides it from the drawing.": "",
   "Operations {ops} cut shapes on a hidden layer: hiding a layer only hides it from the drawing.": "La lavorazione {ops} taglia forme su un livello nascosto: nascondere un livello lo nasconde solo dal disegno.|Le lavorazioni {ops} tagliano forme su un livello nascosto: nascondere un livello lo nasconde solo dal disegno.",
+  "Operations {ops} run into this clamp": "L'operazione {ops} urta questo morsetto|Le operazioni {ops} urtano questo morsetto",
   "Operations {ops} run lifted off the stock: their lowest moves stay at least 2 mm above it, so nothing is cut.": "La lavorazione {ops} viene eseguita sollevata: il movimento più basso resta almeno 2 mm sopra il materiale, non si taglia nulla.|Le lavorazioni {ops} vengono eseguite sollevate: i movimenti più bassi restano almeno 2 mm sopra il materiale, non si taglia nulla.",
   "Operations: {n}": "Lavorazioni: {n}",
   "Orbit": "Ruota la vista",

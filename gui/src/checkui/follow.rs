@@ -2,6 +2,8 @@
 use super::{list::Row, Drawn};
 use crate::app::App;
 use eframe::egui;
+use patiocnc_core::ids::OperationId;
+use patiocnc_core::toolpath::note::Remedy;
 
 impl App {
     /// Makes the operation of a finding the inspector's subject, with the field that resolves the finding on screen and holding
@@ -10,13 +12,27 @@ impl App {
         let Some(id) = self.found_in(drawn, row) else {
             return;
         };
-        let leads = self.pick(drawn, row).map(|f| f.leads_to());
+        if let Some(finding) = self.pick(drawn, row) {
+            self.lead_to(ctx, id, finding.leads_to());
+        }
+    }
+
+    /// An open group is closed first, as for all that needs the whole project.
+    fn lead_to(&mut self, ctx: &egui::Context, id: OperationId, remedy: Remedy) {
+        if !self.close_part_editor() {
+            let ctx = ctx.clone();
+            self.when_closed(Box::new(move |app| app.lead_to(&ctx, id, remedy)));
+            return;
+        }
+        let d = self.doc.data();
+        if !d.ops.iter().any(|o| o.id == id) {
+            return;
+        }
         self.inspect_operation(ctx, id);
         let d = self.doc.data();
-        let Some(op) = d.ops.iter().find(|o| o.id == id) else {
-            return;
-        };
-        if let Some(setting) = leads.and_then(|r| r.setting(&op.p)) {
+        let op = d.ops.iter().find(|o| o.id == id);
+        let setting = op.and_then(|op| Some((op, remedy.setting(&op.p)?)));
+        if let Some((op, setting)) = setting {
             crate::panels::show_setting(ctx, &mut self.ui, op, &d.tools, setting);
         }
     }

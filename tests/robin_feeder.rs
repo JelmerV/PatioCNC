@@ -110,12 +110,14 @@ fn panel(front: bool) -> (Sim, impl Fn(Pt) -> Pt) {
     };
     (cut(&d), on)
 }
-/// Only the outline of one part, on a board of its own, fine enough to see the corners beside its tenons.
-fn outline(name: &str) -> (Sim, impl Fn(Pt) -> Pt) {
+/// Only the outline of one part, cut with an end mill of `dia` mm on a board of its own, fine enough to see the corners beside its tenons.
+fn outline(name: &str, dia: f64) -> (Sim, impl Fn(Pt) -> Pt) {
     let mut d = on_a_machine();
+    let tool = d.tools.iter().find(|t| t.shape == "flat" && t.dia == dia);
+    let tool = tool.unwrap().id.clone();
     d.ops.retain(|o| o.name == "Cut out");
     d.act = Some(d.ops[0].id);
-    d.ops[0].p.tabs = false;
+    (d.ops[0].p.tabs, d.ops[0].p.tool) = (false, tool);
     d.groups.clear();
     d.loops.retain(|l| l.name == name);
     let b = patiocnc_core::shapes::bbox(&d.loops[0]).unwrap();
@@ -181,36 +183,81 @@ fn the_tenons_go_through_the_simulated_mortises() {
     }
 }
 
-/// The shoulders close: beside every tenon the cutter leaves nothing that the panel would sit on. In the first feeder an 8 mm end mill left
-/// round corners here, because the reliefs were drawn for a 6 mm one, and every joint stayed 1.4 mm open.
+/// The shoulders close, with every end mill in the project: beside a tenon it leaves nothing that the panel would sit on. In the first
+/// feeder it did, because the reliefs were drawn for another tool than the maker used, and every joint stayed 1.4 mm open.
 #[test]
 fn nothing_is_left_in_the_corners_beside_the_tenons() {
-    let widest = project().data;
-    let cut_out = widest.ops.iter().find(|o| o.name == "Cut out").unwrap();
-    let tool = widest.tools.iter().find(|t| t.id == cut_out.p.tool);
-    assert_eq!(tool.unwrap().dia, CUTTER);
+    for dia in [FINE, 6.0, WIDEST] {
+        corners_are_clear(dia);
+    }
+}
+fn corners_are_clear(dia: f64) {
     // the edge of the mortise is half the play away from the tenon
-    let away = || steps(PLAY / 2.0, 6.0);
+    let away = || steps(PLAY / 2.0, dia / 2.0);
     for (side, name) in [(1.0, "Right wing"), (-1.0, "Left wing")] {
-        let (sim, on) = outline(name);
+        let (sim, on) = outline(name, dia);
         let [v0, v1] = Wing::tenon();
-        for (o, out) in away().flat_map(|o| [(o, 0.15), (o, 2.0), (o, 6.0)]) {
+        for (o, out) in away().flat_map(|o| [(o, 0.15), (o, dia / 4.0), (o, dia / 2.0)]) {
             for u in [BODY[0] - out, BODY[1] + out] {
                 for v in [v0 - o, v1 + o] {
                     let d = at(&sim, on(on_wing_piece(side, [u, v])));
-                    assert!(d >= T - 0.01, "{name}: {d:.2} mm deep at {u}, {v}");
+                    assert!(
+                        d >= T - 0.01,
+                        "{dia} mm, {name}: {d:.2} mm deep at {u}, {v}"
+                    );
                 }
             }
         }
     }
-    let (sim, on) = outline("Tray");
-    for (o, out) in away().flat_map(|o| [(o, 0.15), (o, 2.0), (o, 6.0)]) {
+    // the shoulder itself stays whole: the notch is in the tenon
+    for (side, name) in [(1.0, "Right wing"), (-1.0, "Left wing")] {
+        let (sim, on) = outline(name, dia);
+        let [v0, v1] = Wing::tenon();
+        for u in [BODY[0] + 0.3, BODY[1] - 0.3] {
+            for v in steps(TIP + 5.0, v0).chain(steps(v1, Wing::width() - 1.0)) {
+                let d = at(&sim, on(on_wing_piece(side, [u, v])));
+                assert!(d < 0.01, "{dia} mm, {name}: {d:.2} mm deep at {u}, {v}");
+            }
+        }
+    }
+    let (sim, on) = outline("Tray", dia);
+    for y in [0.3, LONG - 0.3] {
+        for x in steps(FOOT / 2.0 - FOOT_AT, FOOT_AT - FOOT / 2.0)
+            .chain(steps(FOOT_AT + FOOT / 2.0, TRAY_HALF - 14.0))
+        {
+            for x in [x, -x] {
+                let d = at(&sim, on(on_tray([x, y])));
+                assert!(d < 0.01, "{dia} mm, tray: {d:.2} mm deep at {x}, {y}");
+            }
+        }
+    }
+    for (o, out) in away().flat_map(|o| [(o, 0.15), (o, dia / 4.0), (o, dia / 2.0)]) {
         for y in [-out, LONG + out] {
             for x in [FOOT_AT - FOOT / 2.0 - o, FOOT_AT + FOOT / 2.0 + o] {
                 for x in [x, -x] {
                     let d = at(&sim, on(on_tray([x, y])));
-                    assert!(d >= T - 0.01, "tray: {d:.2} mm deep at {x}, {y}");
+                    assert!(d >= T - 0.01, "{dia} mm, tray: {d:.2} mm deep at {x}, {y}");
                 }
+            }
+        }
+    }
+}
+
+/// No holding tab stands on a shoulder: its stub would hold the joint open. The whole board, with its tabs.
+#[test]
+fn no_tab_stands_on_a_shoulder() {
+    let through = |p: Pt| assert!(depth(p) >= T - 0.01, "{:.2} mm deep at {p:?}", depth(p));
+    let [v0, v1] = Wing::tenon();
+    for side in [1.0, -1.0] {
+        for u in [BODY[0] - 1.0, BODY[1] + 1.0] {
+            for v in steps(TIP + 3.0, v0 - 0.8).chain(steps(v1 + 0.8, Wing::width())) {
+                through(on_wing_piece(side, [u, v]));
+            }
+        }
+        for y in [-1.0, LONG + 1.0] {
+            let between = steps(0.0, FOOT_AT - FOOT / 2.0 - 0.8);
+            for x in between.chain(steps(FOOT_AT + FOOT / 2.0 + 0.8, TRAY_HALF - 13.0)) {
+                through(on_tray([side * x, y]));
             }
         }
     }
@@ -238,7 +285,7 @@ fn the_eyes_and_the_collar_stand_in_the_pocket() {
 #[test]
 fn nothing_is_carved_into_a_joint() {
     let [v0, v1] = Wing::tenon();
-    let relief = CUTTER / 2.0 + 0.6;
+    let relief = 3.4; // the notches are as deep as the 6 mm end mill's radius
     for side in [1.0, -1.0] {
         for v in steps(v0 + relief, v1 - relief) {
             for u in steps(0.4, T).chain(steps(WING_LONG - T, WING_LONG - 0.4)) {

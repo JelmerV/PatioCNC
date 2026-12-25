@@ -7,18 +7,19 @@
 //! `a = (x + z) / √2` is the distance across the right wing's plane and `b = (z − x) / √2` the one along it; the left wing is the
 //! mirror image.
 //!
-//! The first feeder was built from 12 mm plywood. Its outlines were cut with an 8 mm end mill, which did not fit in reliefs drawn for a
-//! 6 mm one: the corners stayed round and held every shoulder 1.4 mm off its panel. So whatever is cut round the outside is drawn for
-//! 8 mm here, and takes any smaller cutter too.
+//! The tenons are drawn with square corners. The operation that cuts the outlines relieves them, as wide as its tool, with a T-bone into
+//! the short wall: that is the side of the tenon, so the panel hides the notch and the shoulder stays whole. In the first feeder the
+//! reliefs were drawn, for a 6 mm end mill, and the maker cut with an 8 mm one: the corners stayed round and held every shoulder 1.4 mm
+//! off its panel.
 use patiocnc_core::curve::Contour;
 use std::f64::consts::SQRT_2;
 
 pub type Pt = [f64; 2];
 
-/// The board, the widest cutter that fits in the outlines, and the one for the mortises and the drains.
+/// The board, the widest cutter that fits between the toes and in the notches of the eaves, and the one for the mortises and the drains.
 pub const BOARD: Pt = [650.0, 640.0];
 pub const T: f64 = 12.0;
-pub const CUTTER: f64 = 8.0;
+pub const WIDEST: f64 = 8.0;
 pub const FINE: f64 = 4.0;
 /// Between the inner faces of the two panels: the length of the tray and the wings without their tenons.
 pub const LONG: f64 = 190.0;
@@ -110,29 +111,6 @@ pub fn to_mortise(p: Pt) -> f64 {
     };
     let all = mortises(PLAY);
     all.iter().map(|m| far(&m.1)).fold(f64::INFINITY, f64::min)
-}
-
-/// A tenon on a shoulder from `s0` to `s1`, as (along the shoulder, out from it): `end` is what it looks like past the reliefs. The
-/// reliefs, half circles for the cutter, are taken out of the tenon, so they stay hidden in the panel. They reach a hair below the
-/// shoulder too: nothing in the corner can hold it off the panel.
-fn tenon(s0: f64, s1: f64, end: Vec<Pt>) -> Vec<Pt> {
-    let (r, below) = (CUTTER / 2.0 + 0.2, 0.25);
-    // round (0, r − below), from the shoulder to the side of the tenon
-    let from = ((r - below) / r).acos();
-    let arc = |i: i32| {
-        let a = from + (std::f64::consts::PI - from) * f64::from(i) / 24.0;
-        (r * a.sin(), r - below - r * a.cos())
-    };
-    // where the relief meets the shoulder outside the tenon
-    let start = |i: i32| {
-        let a = -from + 2.0 * from * f64::from(i) / 4.0;
-        (r * a.sin(), r - below - r * a.cos())
-    };
-    let all: Vec<(f64, f64)> = (0..4).map(start).chain((0..=24).map(arc)).collect();
-    let mut p: Vec<Pt> = all.iter().map(|&(d, e)| [s0 + d, e]).collect();
-    p.extend(end);
-    p.extend(all.iter().rev().map(|&(d, e)| [s1 - d, e]));
-    p
 }
 
 /// A closed outline that is its own mirror image, from the curves of its right half: `(handle, handle, end)` from `top` down.
@@ -259,7 +237,7 @@ impl Wing {
     }
     /// The eave at `u`: the tips of the lowest feathers, with the notches between them as round as the cutter leaves them.
     fn eave(u: f64) -> f64 {
-        const R: f64 = CUTTER / 2.0 + 0.1;
+        const R: f64 = WIDEST / 2.0 + 0.1;
         let edge = |u: f64| {
             let f = (u - BODY[0]) / FEATHER;
             TIP * (2.0 * (f - f.floor()) - 1.0).powi(2)
@@ -281,7 +259,7 @@ impl Wing {
     pub fn outline() -> Vec<Pt> {
         let [l, r] = BODY;
         let [t0, t1] = Self::tenon();
-        let side = tenon(t0, t1, vec![[t0, T], [t1, T]]);
+        let side = [[t0, 0.0], [t0, T], [t1, T], [t1, 0.0]];
         let n = FEATHERS * 28;
         let mut p: Vec<Pt> = (0..=n)
             .map(|i| l + (r - l) * i as f64 / n as f64)
@@ -351,8 +329,10 @@ fn both_ends(end: &[Pt], y0: f64, y1: f64) -> Vec<Pt> {
 pub fn tray() -> Vec<Pt> {
     let mut end: Vec<Pt> = corner(-1.0).collect();
     for side in [-1.0, 1.0] {
-        let (s0, s1) = (side * FOOT_AT - FOOT / 2.0, side * FOOT_AT + FOOT / 2.0);
-        end.extend(tenon(s0, s1, toes(s0)));
+        let s0 = side * FOOT_AT - FOOT / 2.0;
+        end.push([s0, 0.0]);
+        end.extend(toes(s0));
+        end.push([s0 + FOOT, 0.0]);
     }
     end.extend(corner(1.0).rev());
     both_ends(&end, 0.0, LONG)
@@ -367,7 +347,7 @@ pub const RING_PLAY: f64 = 0.3;
 fn toes(s0: f64) -> Vec<Pt> {
     const TIP: f64 = 3.1;
     const SHORTER: f64 = 3.0;
-    let gap = CUTTER / 2.0 + 0.2;
+    let gap = WIDEST / 2.0 + 0.2;
     let mid = s0 + FOOT / 2.0;
     // the middles of the outer and the middle tip, and of the gap that touches both circles
     let (o, m) = ([s0 + TIP, T + TOE - SHORTER - TIP], [mid, T + TOE - TIP]);

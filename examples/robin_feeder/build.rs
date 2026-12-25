@@ -1,4 +1,4 @@
-//! The robin feeder as one PatioCNC project: the board, its three tools and its operations, and the small blank for the breast, in cutting order.
+//! The robin feeder as one PatioCNC project: the board, its tools and its operations, and the small blank for the breast, in cutting order.
 use super::design::*;
 use super::notes;
 use patiocnc_core::curve::Contour;
@@ -16,6 +16,7 @@ use patiocnc_core::shapes::{self, LinkedOffset, OffsetSide};
 use patiocnc_core::text::{text_loops, Align, TextStyle};
 
 const FLAT: &str = "8 mm flat end mill";
+const EDGE: &str = "6 mm flat end mill";
 const SMALL: &str = "4 mm flat end mill";
 const VBIT: &str = "90° V-bit (6 mm)";
 
@@ -65,6 +66,7 @@ impl Sheet {
             // the same file on every run, and the cutting length the deepest cuts need
             let (id, flute) = match t.name.as_str() {
                 FLAT => ("robin-flat-8", 22.0),
+                EDGE => ("robin-flat-6", 22.0),
                 SMALL => ("robin-flat-4", 15.0),
                 VBIT => ("robin-v90", 0.0),
                 _ => continue,
@@ -279,7 +281,7 @@ pub fn project() -> ProjectFile {
     face.push(s.add("Collar of the beak", red, collar(), &[]));
     inlay(&mut s, red, face);
 
-    // then everything else for the V-bit, and everything for the small end mill and the big one
+    // then everything else for the V-bit, then everything for the small end mill, and the outlines
     let feathers = s.op("Wing feathers", OpKind::VCarve, 3.0, VBIT, 0.0);
     let faces = s.op(
         "Leaves, lettering, glint in the eyes",
@@ -305,12 +307,16 @@ pub fn project() -> ProjectFile {
     s.set(slots, |p| p.corners = Some("dogbone".into()));
     let drains = s.op("Drains", OpKind::Pocket, TROUGH, SMALL, 0.0);
     let trough = s.op("Trough", OpKind::Pocket, TROUGH, FLAT, 0.0);
-    let hole = s.op("Inside of the ring", OpKind::Inside, T, FLAT, 0.0);
+    // the trough comes first, with the tool that also clears the pocket for the breast
+    s.d.ops.rotate_right(1);
+    let hole = s.op("Inside of the ring", OpKind::Inside, T, EDGE, 0.0);
     s.set(hole, |p| {
         (p.tabs, p.tab_w, p.tab_h) = (true, Some(7.0), Some(3.0));
     });
-    let cut = s.op("Cut out", OpKind::Outside, T, FLAT, 0.0);
+    let cut = s.op("Cut out", OpKind::Outside, T, EDGE, 0.0);
     s.set(cut, |p| {
+        // the shoulders close on the panels whatever the width of the tool, and the notches for it are in the tenons, out of sight
+        p.corners = Some("tbone-short".into());
         (p.tabs, p.tab_w, p.tab_h) = (true, Some(7.0), Some(3.0));
     });
     let mut tabs: Vec<(ObjectId, Pt)> = vec![];
@@ -370,14 +376,15 @@ pub fn project() -> ProjectFile {
         let on = |p: Pt| on_wing_piece(side, p);
         let outline: Vec<Pt> = Wing::outline().into_iter().map(on).collect();
         let wing = s.add(name, out, poly(&outline, true), &[cut]);
-        let mid = (BODY[0] + BODY[1]) / 2.0;
+        // no tab on a shoulder, where its stub would hold the joint open: at the ridge the maker saws them off with the 45°, and the ends
+        // of the tenons are sanded level
+        let (mid, [v0, v1]) = ((BODY[0] + BODY[1]) / 2.0, Wing::tenon());
         for p in [
-            [mid - 50.0, Wing::width()],
-            [mid + 50.0, Wing::width()],
-            [BODY[0], 30.0],
-            [BODY[1], 30.0],
-            [BODY[0], 120.0],
-            [BODY[1], 120.0],
+            [mid - 65.0, Wing::width()],
+            [mid, Wing::width()],
+            [mid + 65.0, Wing::width()],
+            [0.0, (v0 + v1) / 2.0],
+            [WING_LONG, (v0 + v1) / 2.0],
         ] {
             tabs.push((wing, on(p)));
         }
@@ -451,10 +458,9 @@ pub fn project() -> ProjectFile {
     }
     let outline: Vec<Pt> = tray().into_iter().map(on_tray).collect();
     let id = s.add("Tray", out, poly(&outline, true), &[cut]);
-    for y in [55.0, LONG - 55.0] {
+    for y in [45.0, LONG / 2.0, LONG - 45.0] {
         tabs.extend([1.0, -1.0].map(|k| (id, on_tray([k * TRAY_HALF, y]))));
     }
-    tabs.extend([0.0, LONG].map(|y| (id, on_tray([0.0, y]))));
 
     let id = s.curve("Beam with the beak", out, &beam(), on_beam, &[cut]);
     for x in [70.0, 190.0] {

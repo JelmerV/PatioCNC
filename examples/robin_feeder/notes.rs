@@ -12,22 +12,23 @@ A hanging bird feeder shaped like a robin, about 250 wide, 300 high and {deep:.0
 \n\
 You need\n\
 - One board of {w:.0} x {h:.0} x {T:.0} mm, grain along the length: cedar, larch or plywood for outdoors. Measure it and set its thickness in Job setup: the cuts that go through the board follow it. The mortises are {T:.0}.3 mm wide. For a thicker board, widen them too, those of the wings on their outer side, and make the wings longer at the ridge by the extra thickness.\n\
-- A 90 degree V-bit, a 4 mm flat end mill and an 8 mm one, both able to cut at least 13 mm deep. The tool is changed three times: 8 mm, V-bit, 4 mm, 8 mm. A 6 mm end mill may take the place of the 8 mm one. A wider one than 8 mm may not: it leaves round corners beside the tenons, and they hold the joints open.\n\
+- A 90 degree V-bit, and flat end mills of 4, 6 and 8 mm, those of 4 and 6 mm able to cut at least 13 mm deep. The tool is changed three times: 8 mm, V-bit, 4 mm, 6 mm. The 6 mm one can do the work of the 8 mm one too, but slower. You may give the outlines another tool of up to 8 mm: the notches in the sides of the tenons follow it (Corner relief in that operation: T-bone, short wall). They end up inside the panels, out of sight. A thinner one leaves more of the tenon to glue.\n\
 - Waterproof wood glue (D4), black paint for outdoors, and 1.2 m of 3 mm cord.\n\
 - For the breast: red wood of 210 x 130 x 5 mm (padauk is bright red at first and turns brown in the sun), or red paint.\n\
 \n\
 Operations\n\
-1. The pocket for the breast, 2.5 mm deep: the end mill clears it and the V-bit cuts its sloped sides. The eyes and a collar round the beak stay standing in it.\n\
-2. V-bit: the wing feathers, then the branch, the lettering and the glint in the eyes, and the feathers on the belly.\n\
-3. 4 mm end mill: the holes for the cord with room for the knots, the mortises, and the drains of the tray.\n\
-4. 8 mm end mill: the trough of the tray, the inside of the ring, and last the outlines, with holding tabs.\n\
+1. 8 mm end mill: the trough of the tray.\n\
+2. The pocket for the breast, 2.5 mm deep: the 8 mm end mill clears it and the V-bit cuts its sloped sides. The eyes and a collar round the beak stay standing in it.\n\
+3. V-bit: the wing feathers, then the branch, the lettering and the glint in the eyes, and the feathers on the belly.\n\
+4. 4 mm end mill: the holes for the cord with room for the knots, the mortises, and the drains of the tray.\n\
+5. 6 mm end mill: the inside of the ring, and last the outlines, with holding tabs.\n\
 \n\
 The breast: wood or paint\n\
 - Red wood: the export gives a second file, ending in -plug. It cuts the breast from the red wood, grain along its length, with holes for the eyes and the collar. It cuts it completely free, without tabs, so hold the red wood down with double-sided tape over its whole back. Glue it into the pocket with its carved side down, before you put the feeder together. It stands about 2.5 mm out: plane most of that off when it is dry, and sand it level with the panel.\n\
 - Paint: leave the -plug file alone and paint the floor and the sides of the pocket red. The eyes and the collar stand out from it.\n\
 \n\
 Putting it together\n\
-1. Saw through the tabs and sand the edges. Round the beak with a knife.\n\
+1. Saw through the tabs and sand the edges. There are no tabs on the shoulders beside the tenons: leave those as they were cut. Round the beak with a knife.\n\
 2. The two wings are the same. Along the straight upper edge of each, saw or plane 45 degrees off the underside and leave the carved side its full length: the slope starts {T:.0} mm from the edge on the underside and ends at the carved edge. The wings then meet in one line at the ridge.\n\
 3. Glue the ring on the tray, its edge level with that of the tray. It is 0.3 mm short at both ends, so keep it clear of the shoulders beside the feet.\n\
 4. Finish the breast, and paint the eyes black. Leave the glint in them bare.\n\

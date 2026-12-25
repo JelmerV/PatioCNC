@@ -114,34 +114,58 @@ pub(crate) enum Repeated {
 /// The instances through which the definition `scope` is placed, the outermost first: none for the drawing. An error when there is
 /// more than one such way.
 pub(crate) fn path(d: &ProjectData, scope: Scope) -> Result<Vec<ObjectId>, Repeated> {
-    let mut out = vec![];
-    let mut at = scope;
-    if nesting::placed_counts(d, |_| true)
-        .get(&scope.unwrap_or_default())
-        .is_some_and(|&n| n > 1)
-        || scope.is_some_and(|part| nesting::elsewhere(d).contains(&part))
-    {
-        return Err(Repeated::Linked);
-    }
-    let used = nesting::used(d);
-    while let Some(part) = at {
-        if let Some(i) = d.instances.iter().find(|i| i.part == part) {
-            out.push(i.id);
-            if repeats(d, i.arr) {
-                return Err(Repeated::Array);
-            }
-            break;
+    Paths::new(d).of(scope)
+}
+
+/// [`path`] for several places: what it takes from the whole project is worked out once.
+pub(crate) struct Paths<'a> {
+    d: &'a ProjectData,
+    counts: HashMap<ObjectId, usize>,
+    elsewhere: HashSet<ObjectId>,
+    used: HashSet<ObjectId>,
+}
+
+impl<'a> Paths<'a> {
+    pub fn new(d: &'a ProjectData) -> Self {
+        Self {
+            d,
+            counts: nesting::placed_counts(d, |_| true),
+            elsewhere: nesting::elsewhere(d),
+            used: nesting::used(d),
         }
-        let holder = (d.parts.iter().filter(|p| used.contains(&p.id)))
-            .find_map(|p| Some((p, p.children.iter().find(|c| c.part == part)?)));
-        let Some((p, child)) = holder.filter(|_| out.len() <= nesting::MAX_GROUP_DEPTH) else {
-            break;
-        };
-        out.push(child.id);
-        at = Some(p.id);
     }
-    out.reverse();
-    Ok(out)
+
+    pub fn of(&self, scope: Scope) -> Result<Vec<ObjectId>, Repeated> {
+        let (d, used) = (self.d, &self.used);
+        let mut out = vec![];
+        let mut at = scope;
+        if self
+            .counts
+            .get(&scope.unwrap_or_default())
+            .is_some_and(|&n| n > 1)
+            || scope.is_some_and(|part| self.elsewhere.contains(&part))
+        {
+            return Err(Repeated::Linked);
+        }
+        while let Some(part) = at {
+            if let Some(i) = d.instances.iter().find(|i| i.part == part) {
+                out.push(i.id);
+                if repeats(d, i.arr) {
+                    return Err(Repeated::Array);
+                }
+                break;
+            }
+            let holder = (d.parts.iter().filter(|p| used.contains(&p.id)))
+                .find_map(|p| Some((p, p.children.iter().find(|c| c.part == part)?)));
+            let Some((p, child)) = holder.filter(|_| out.len() <= nesting::MAX_GROUP_DEPTH) else {
+                break;
+            };
+            out.push(child.id);
+            at = Some(p.id);
+        }
+        out.reverse();
+        Ok(out)
+    }
 }
 
 /// Whether live array `arr` makes copies.

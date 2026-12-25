@@ -1,15 +1,15 @@
-# Workspace sprint 3: preparation (U4a, U4b, U4c, U5)
+# Workspace sprint 3: U4a, U4b, U4c and U5
 
-Written on 24 December 2026, while the groups and layers sprint (#277) was still open, from its head `bdbf1524`. The plan is the
-[workspace plan](../../plans/workspace.md) with its [layout](../../plans/workspace-layout.md) and [flows](../../plans/workspace-flows.md);
-this page adds only what the plan leaves to the contract. The sprint starts from `main` once #277 is merged. Until then nothing
-here changes a file that sprint edits.
+The contracts, prepared on 24 December 2026 while the groups and layers sprint was open; #277 merged on 25 December as `e8d231be`,
+where `sprint/workspace` starts. The plan is the [workspace plan](../../plans/workspace.md) with its
+[layout](../../plans/workspace-layout.md) and [flows](../../plans/workspace-flows.md); this page adds only what the plan leaves to
+the contract. Progress is in the consolidated draft and the package PRs.
 
-- [`gui/src/workspace_gates.rs`](../../../gui/src/workspace_gates.rs) holds the gates as tests. It is not compiled yet: the first
-  package adds `#[cfg(test)] mod workspace_gates;` to `gui/src/main.rs`. On `bdbf1524` its two safeguards pass and its ten new gates
-  fail, each because the old behaviour is still there. A package takes the `#[ignore]` off its own tests.
+- [`gui/src/workspace_gates.rs`](../../../gui/src/workspace_gates.rs) holds the gates as tests. It is not compiled yet: U4a adds
+  `#[cfg(test)] mod workspace_gates;` to `gui/src/main.rs`. Before U4a its two safeguards pass and its ten new gates fail, each
+  because the old behaviour is still there. A package takes the `#[ignore]` off its own tests.
 - [`pictures.sh`](pictures.sh) takes the 88 pictures of what U4a, U4b and U4c touch (22 states, light and dark, 1354 × 640, text
-  scale 1 and 1.5; about two and a half minutes). The ones of `bdbf1524` were a trial: the before set is taken on the merged `main`.
+  scale 1 and 1.5; about two and a half minutes). The before set is of `e8d231be`.
 
 ## Authorization
 
@@ -46,7 +46,7 @@ Asked with a recommendation and answered "all as recommended" by the maintainer 
 Target:      sprint/workspace
 Base:        <origin/sprint/workspace when claimed>
 Scope:       All findings about the toolpath in one list opened from the header, each leading to its place, its operation and its field; the centred window and the findings in the notices go. No new check, no change to what a check finds or when export asks.
-Owns:        gui/src/checkui.rs, gui/src/checkui/**, gui/src/notices.rs, gui/src/notices/**, gui/src/workspace_gates.rs, gui/src/csd.rs, gui/src/main.rs, gui/src/panels/mod.rs, gui/src/panels/opstate.rs, gui/src/panels/project/operations.rs, gui/src/panels/project/navigator.rs, gui/src/panels/project/cards/sections.rs, gui/src/fields/row.rs, gui/src/exportui.rs, gui/src/app/actions.rs, gui/src/app/toolpaths.rs, gui/src/app/chrome.rs, gui/src/frame.rs, gui/src/frame/tests.rs, gui/src/scenes.rs, gui/src/audit.rs, gui/src/view3d.rs, gui/src/walkthrough/panel_intents.rs, src/checks.rs, src/checks/**, scripts/shot-sweep.py, docs/engineering/interface.md, docs/features/interface.md, docs/screenshots.md, locales/**
+Owns:        gui/src/checkui.rs, gui/src/checkui/**, gui/src/notices.rs, gui/src/notices/**, gui/src/workspace_gates.rs, gui/src/csd.rs, gui/src/main.rs, gui/src/panels/mod.rs, gui/src/panels/opstate.rs, gui/src/panels/opstate/**, gui/src/panels/project/operations.rs, gui/src/panels/project/navigator.rs, gui/src/panels/project/cards/sections.rs, gui/src/fields/row.rs, gui/src/exportui.rs, gui/src/app/actions.rs, gui/src/app/toolpaths.rs, gui/src/app/chrome.rs, gui/src/frame.rs, gui/src/frame/tests.rs, gui/src/scenes.rs, gui/src/audit.rs, gui/src/view3d.rs, gui/src/walkthrough/panel_intents.rs, src/checks.rs, src/checks/**, scripts/shot-sweep.py, docs/engineering/interface.md, docs/features/interface.md, docs/screenshots.md, locales/**
 Depends on:  #277
 Plan:        docs/plans/workspace.md#roadmap (U4a), docs/plans/workspace-layout.md#duplicates-this-removes, W8, F4
 Acceptance:  workspace_gates U4a tests; core: every Kind has a remedy, and a finding made from a generator note keeps the note's; focus reaches the field; golden drift: none
@@ -123,7 +123,7 @@ Verify:      integration
 Evidence:    <at the end>
 ```
 
-- **Translations on `bdbf1524`.** Of 3415 texts 87 are missing in German, Spanish, French and Dutch and 572 in Italian
+- **Translations.** Of 3415 texts 87 are missing in German, Spanish, French and Dutch and 572 in Italian
   (`patio-i18n check`); counted again after the merge. Doubtful ones go in `locales/<code>-review.csv`.
 - **The matrix.** 1354 × 640, 1354 × 820 and 1920 × 985; text scale 1, 1.25, 1.5; light and dark; English, Italian and the
   pseudo-locale in millimetres, decimal and fractional inches. The sweep runs in shards on screens of their own.

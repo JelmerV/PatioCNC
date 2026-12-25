@@ -168,8 +168,12 @@ fn every_tool_gives_on_sheet_2_what_it_gives_on_that_board_alone() {
     let mut cases: Vec<Case> = vec![];
     for t in REGISTRY {
         match t.descriptor().id {
-            // over sheets it is a step of its own (NS1)
-            nest::ID => {}
+            // boxes, and by the outlines
+            nest::ID => {
+                for real in [false, true] {
+                    cases.push((*t, vec![(nest::OUTLINES, FieldValue::Bool(real))]));
+                }
+            }
             align::ID => {
                 for to in tos {
                     for how in hows {
@@ -722,9 +726,7 @@ const READS_THE_FIRST_STOCK: [(&str, &[&str]); 8] = [
     ("says what the project's own stock is, beside the list of sheets; the stand-in sheet of a plug's linked copy", &[
         "src/inspect.rs", "src/shapes/linked/scope.rs",
     ]),
-    ("nesting over sheets (NS1): until then the first sheet", &[
-        "src/nesting.rs", "src/tools/nest.rs", "src/tools/nest/unit.rs",
-    ]),
+    ("a group that a damaged file does not place stands in the middle of the first sheet and is not cut", &["src/nesting.rs"]),
     ("drawing, importing and the panels on the active sheet (MS5)", &[
         "gui/src/app/edit.rs", "gui/src/app/import.rs", "gui/src/array.rs", "gui/src/canvas/mod.rs", "gui/src/canvas/render.rs",
         "gui/src/canvas/snap.rs", "gui/src/editpoints.rs", "gui/src/exportui.rs", "gui/src/panels/project/imports.rs",

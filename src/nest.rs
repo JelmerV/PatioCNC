@@ -5,10 +5,14 @@
 //!   boxes at exact places (`rects`), each from several orders and filling the sheet from below or from the left. [`Search`] then
 //!   goes on from each by changing the order and the turns, in rounds of a set amount of work, not of time: the same parts give the
 //!   same layout after as many rounds on every computer. [`pack`] is its first round.
+//!
+//! [`spread`] divides parts over several sheets with either of them.
 mod grid;
 mod outline;
+mod over;
 mod rects;
 mod search;
+pub use over::{spread, Spread};
 pub use search::Search;
 
 /// Where one part goes: `x` and `y` are the lower left corner of its box on the sheet (after turning, if `turned`).
@@ -189,6 +193,12 @@ impl Part {
     /// The box around its outlines.
     pub fn bbox(&self) -> Option<[f64; 4]> {
         bounds(&self.outline)
+    }
+
+    /// The area of its material: what its outlines enclose, less the holes, mm².
+    pub fn area(&self) -> f64 {
+        let sum = |ps: &[Poly]| ps.iter().map(search::area).sum::<f64>();
+        (sum(&self.outline) - sum(&self.holes)).max(0.0)
     }
 
     fn map(&self, f: impl Fn(&[Poly]) -> Vec<Poly>) -> Part {

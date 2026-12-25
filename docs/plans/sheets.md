@@ -1,7 +1,7 @@
 # Several sheets in one project
 
-**MS1 to MS4 are implemented**: the core has sheets, each with its own program, checks, setup page and files, an inlay's plug can go on one, and the
-tools and generated sets read the sheet they lie on. No other control makes a second sheet yet. The rest is not built; MS5 also takes over the places in
+**MS1 to MS4 and NS1 are implemented**: the core has sheets, each with its own program, checks, setup page and files, an inlay's plug can go on one, and the
+tools and generated sets read the sheet they lie on. The core can nest over several sheets (`tools::nest::over`), which no window offers before NS2. No other control makes a second sheet yet. The rest is not built; MS5 also takes over the places in
 the app that still read the first sheet (the table in `tests/sheet_tools.rs` names them). The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
 OrcaSlicer has several build plates, without getting in the way of a simple job, and as the base for nesting over sheets.
 The maintainer approved [MSD1 to MSD9](#decisions) the same day, each as recommended.
@@ -171,15 +171,15 @@ keeps `cabinet.nc`. The CLI gets `--sheet N`; the JSON report gets the sheets an
 
 *Nest on the stock* becomes *Nest on sheets* when there is more than one sheet or a part does not fit. With one sheet and parts that fit it looks as it does now.
 
-- **What moves together.** A part is an outermost closed outline with everything inside it. Today loose outlines and their loose
-  holes are separate units (`tools::align::units`), so nesting can pull them apart. A group with one outline moves whole; a group with several, such as an imported drawing, is nested part by part
-  unless *Keep groups together* is ticked. A linked copy always moves whole.
+- **What moves together.** A part is an outermost closed outline with everything inside it. An open line goes with
+  the outline it runs over; what lies in a hole that is cut right out is a part of its own. A group with one outline moves whole; a group with several, such as an imported drawing, is nested part by part
+  and stays one group, unless *Keep groups together* is ticked. A group with linked copies, or that a live array repeats, always moves whole. A plug that was put on a sheet stays there.
 - **What is in the way.** Clamps and every part on the sheet that is not being nested, as today.
-- **Where to.** *This sheet*, *All sheets*, or *All sheets, and add more when needed*. An added sheet copies the active one.
+- **Where to.** *This sheet*, *All sheets*, or *All sheets, and add more when needed*. An added sheet copies the active one with its clamps; for parts of another thickness or material it copies the first sheet of those.
 - **Material.** A part stays on sheets of the thickness and material it is on now. A part that is on no sheet goes to those of the active sheet.
 - **Grain.** *Turning* has a "180°" choice already: half turns only.
 - A **locked sheet** is never touched.
-- **Method.** Largest first, each part on the first sheet with room, with today's packer (`nest::pack`): the same result every time.
+- **Method.** A sheet that takes all that is left gets it. Otherwise each sheet is filled before the next, with as much area of parts as goes on it (one round of `nest::Search`), so large parts are not left for later: the same result every time.
   It runs in the background and can be stopped, as on one sheet today (`nest::Search`, `tools::improve`). The preview shows the new sheets before *Apply*, which is one undo step, with "3 sheets, 74 % used, 2 parts did not fit".
 - **Later (NS3).** On one sheet `nest::Search` tries several orders already and goes on from each until it finds little more. Over sheets: keep the one with the fewest sheets, then the largest free rest. Measured against NS1 on fixed sets first.
 

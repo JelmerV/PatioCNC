@@ -72,7 +72,7 @@ pub fn window(
                 ui.end_row();
             });
             ui.add_space(6.0);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Solid: cutting. Faded: moving between cuts (rapids, plunges, retracts). Pauses for you (M0) and tool changes by hand take no time here. Includes the machine's time correction, and the plug pieces.")).small().weak()).wrap());
+            ui.add(egui::Label::new(egui::RichText::new(tr("Solid: cutting. Faded: moving between cuts (rapids, plunges, retracts). Pauses for you (M0) and tool changes by hand take no time here. Includes the machine's time correction, and every sheet.")).small().weak()).wrap());
             ui.add_space(6.0);
         });
     }));

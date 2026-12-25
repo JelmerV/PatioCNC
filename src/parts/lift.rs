@@ -90,6 +90,11 @@ thread_local! {
     pub(crate) static ORDERED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Why the shapes of the groups in `sel` cannot be [`lift`]ed; none when they can.
+pub(crate) fn refused(d: &ProjectData, sel: &Selection) -> Option<&'static str> {
+    laid_out(d, sel).err()
+}
+
 /// [`lift`] without the cutting order: enough to say whether a tool can run, not to run it.
 fn laid_out(d: &ProjectData, sel: &Selection) -> Result<Lifted, &'static str> {
     let direct: HashSet<ObjectId> = (d.parts.iter())

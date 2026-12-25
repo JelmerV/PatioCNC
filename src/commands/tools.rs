@@ -39,6 +39,33 @@ pub(crate) fn consumed(doc: &Document, plan: &ToolPlan) -> Vec<crate::document::
     out
 }
 
+/// Nests over sheets as one step, as `plan` says (`crate::tools::nest::over::plan`). `made_for`: the edit the plan was made at
+/// ([`Document::edit_ver`]). Its notes are the caller's to show.
+pub fn nest_over(
+    doc: &mut Document,
+    plan: &crate::tools::nest::over::Nested,
+    made_for: u64,
+) -> Result<Outcome<()>, CommitError> {
+    if doc.edit_ver() != made_for {
+        return Err(CommitError::Stale);
+    }
+    let write = |d: &mut crate::model::ProjectData| {
+        let mut after = d.clone();
+        // that it works was seen when the plan was made
+        if plan.apply(&mut after).is_ok() {
+            *d = after;
+        }
+    };
+    let label = Some(tr("Nest shapes"));
+    Ok(run_selecting_through(
+        doc,
+        label,
+        plan.takes_apart(),
+        write,
+        |()| None,
+    )?)
+}
+
 /// Writes `plan` as one step and selects what its [`crate::tools::AfterSelect`] says. Its notes are the caller's to show.
 pub fn commit(doc: &mut Document, plan: &ToolPlan) -> Result<Outcome<Selection>, CommitError> {
     commit_at(doc, plan, None)

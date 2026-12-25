@@ -124,7 +124,18 @@ fn old_nest(
     step: f64,
     holes: bool,
 ) -> Option<String> {
-    let units = patiocnc_core::tools::align::units(doc.data(), doc.selection());
+    let mut units = patiocnc_core::tools::align::units(doc.data(), doc.selection());
+    // changed since: the loose hole (5) moves with the frame it lies in (4)
+    let of = |id: u64| {
+        units
+            .iter()
+            .position(|u| u.contains(&ObjectId::from_wire(id)))
+    };
+    if let (Some(frame), Some(hole)) = (of(4), of(5)) {
+        let hole = units[hole].clone();
+        units[frame].extend(&hole);
+        units.retain(|u| *u != hole);
+    }
     let d = doc.data().clone();
     let boxes: Vec<[f64; 4]> = units
         .iter()

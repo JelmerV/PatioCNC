@@ -311,8 +311,16 @@ impl<'a> Facts<'a> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often [`numbers`] counted the copies, for tests that count work.
+    pub(crate) static NUMBERED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The number of each copy of a group that has more than one: first those on the drawing, then those in other groups.
 fn numbers(d: &ProjectData) -> HashMap<ObjectId, usize> {
+    #[cfg(test)]
+    NUMBERED.set(NUMBERED.get() + 1);
     let mut of: HashMap<ObjectId, Vec<ObjectId>> = HashMap::new();
     for i in d
         .instances
@@ -334,11 +342,34 @@ fn label(i: &PartInstance, group: &str, number: Option<usize>) -> String {
     }
 }
 
-/// What a placed group is called: its own name, else that of the group, numbered ("Side panel #2") when there are more copies.
+/// What a placed group is called: its own name, else that of the group, numbered ("Side panel #2") when there are more copies. To name
+/// several, use one [`InstanceNames`].
 pub fn instance_label(d: &ProjectData, i: &PartInstance) -> String {
-    let group = d.parts.iter().find(|p| p.id == i.part);
-    let name = group.map_or("", |p| p.name.as_str());
-    label(i, name, numbers(d).get(&i.id).copied())
+    InstanceNames::new(d).of(i)
+}
+
+/// What the placed groups of a project are called ([`instance_label`]), with the copies counted once for all of them.
+pub(crate) struct InstanceNames<'a> {
+    groups: HashMap<ObjectId, &'a str>,
+    numbers: HashMap<ObjectId, usize>,
+}
+
+impl<'a> InstanceNames<'a> {
+    pub fn new(d: &'a ProjectData) -> Self {
+        let mut groups = HashMap::with_capacity(d.parts.len());
+        for p in &d.parts {
+            groups.entry(p.id).or_insert(p.name.as_str());
+        }
+        Self {
+            groups,
+            numbers: numbers(d),
+        }
+    }
+
+    pub fn of(&self, i: &PartInstance) -> String {
+        let name = self.groups.get(&i.part).copied().unwrap_or_default();
+        label(i, name, self.numbers.get(&i.id).copied())
+    }
 }
 
 /// Everything a row of the list can hide or lock, in groups too.

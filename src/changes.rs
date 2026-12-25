@@ -798,8 +798,9 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
             )
         });
     }
+    let names = objects::InstanceNames::new(after);
     for i in &after.instances {
-        let name = objects::instance_label(after, i);
+        let name = names.of(i);
         match before.instances.iter().find(|j| j.id == i.id) {
             None => out.push(Change {
                 setting: Some("inst+"),
@@ -823,6 +824,7 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
             Some(_) => {}
         }
     }
+    let names = objects::InstanceNames::new(before);
     for j in before
         .instances
         .iter()
@@ -832,10 +834,7 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
             setting: Some("inst-"),
             ..Change::new(
                 Area::Shapes,
-                tr_f(
-                    "{name} removed",
-                    &[("name", &objects::instance_label(before, j))],
-                ),
+                tr_f("{name} removed", &[("name", &names.of(j))]),
             )
         });
     }

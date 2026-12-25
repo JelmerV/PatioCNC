@@ -77,6 +77,21 @@ pub fn needs(d: &ProjectData, sel: &Selection) -> bool {
 /// The project with the shapes of the groups in `sel` loose, and those of the groups that shapes in `sel` are in. An error is why a
 /// group cannot be changed.
 pub fn lift(d: &ProjectData, sel: &Selection) -> Result<Lifted, &'static str> {
+    let mut out = laid_out(d, sel)?;
+    #[cfg(test)]
+    ORDERED.set(ORDERED.get() + 1);
+    crate::cut_order::keep(d, &mut out.data, &Default::default(), None);
+    Ok(out)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many lifts got their cutting order, which is most of the work of one, for tests that count work.
+    pub(crate) static ORDERED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// [`lift`] without the cutting order: enough to say whether a tool can run, not to run it.
+fn laid_out(d: &ProjectData, sel: &Selection) -> Result<Lifted, &'static str> {
     let direct: HashSet<ObjectId> = (d.parts.iter())
         .filter(|p| p.loops.iter().any(|l| sel.contains(&l.id)))
         .map(|p| p.id)
@@ -143,7 +158,6 @@ pub fn lift(d: &ProjectData, sel: &Selection) -> Result<Lifted, &'static str> {
         .filter(|l| sel.contains(&l.id) || out.homes.get(&l.id).is_some_and(|p| chosen.contains(p)))
         .map(|l| l.id)
         .collect();
-    crate::cut_order::keep(d, &mut out.data, &Default::default(), None);
     Ok(out)
 }
 
@@ -737,6 +751,7 @@ pub(crate) fn through(
 #[derive(Default)]
 pub struct Memo {
     lifts: Mutex<Vec<(u64, Selection, Answer)>>,
+    laid_out: Mutex<Option<(u64, Selection, Answer)>>,
     view: Mutex<Option<(u64, Arc<Vec<LoopData>>)>>,
 }
 
@@ -755,6 +770,26 @@ impl Memo {
         let made = lift(d, sel).map(Arc::new);
         last.truncate(1);
         last.insert(0, (version, sel.clone(), made.clone()));
+        made
+    }
+
+    /// The answer of [`Memo::lift`] for a question that does not depend on the cutting order: while there is no lift yet, one without
+    /// that order, which is most of the work.
+    pub(crate) fn laid_out(&self, d: &ProjectData, version: u64, sel: &Selection) -> Answer {
+        let same = |(v, s, _): &&(u64, Selection, Answer)| *v == version && s == sel;
+        if let Some((_, _, made)) =
+            (self.lifts.lock().ok()).and_then(|l| l.iter().find(same).cloned())
+        {
+            return made;
+        }
+        let Ok(mut last) = self.laid_out.lock() else {
+            return laid_out(d, sel).map(Arc::new);
+        };
+        if let Some((_, _, made)) = last.as_ref().filter(same) {
+            return made.clone();
+        }
+        let made = laid_out(d, sel).map(Arc::new);
+        *last = Some((version, sel.clone(), made.clone()));
         made
     }
 

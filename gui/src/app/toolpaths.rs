@@ -229,7 +229,13 @@ impl Toolpaths {
         self.state.checks.clear();
         self.state.clamp_hits.clear();
         self.state.clamps_checked = 0;
+        self.state.checks_ver = 0;
         self.jobs.checks_job = None;
+    }
+
+    /// Whether the checks have finished for this project before, for the program on hand or an older one.
+    pub fn checked_before(&self) -> bool {
+        self.state.checks_ver != 0
     }
 
     /// The operations that run into clamp `i` of the `count` there are now, by the last finished check. None when a clamp was added
@@ -294,14 +300,14 @@ impl Toolpaths {
         let Some(out) = &self.state.output else {
             return;
         };
-        use patiocnc_core::toolpath::{NoteCode, NoteLevel};
-        let notes: Vec<(Option<usize>, NoteCode, String)> = out
+        use patiocnc_core::toolpath::note::{NoteCode, NoteLevel, Remedy};
+        let notes: Vec<(Option<usize>, NoteCode, String, Remedy)> = out
             .notes
             .iter()
             .filter(|n| n.level == NoteLevel::Warning)
-            .map(|n| (n.op, n.code, n.plain().to_string()))
+            .map(|n| (n.op, n.code, n.plain().to_string(), n.remedy()))
             .collect();
-        for (op, code, text) in notes {
+        for (op, code, text, remedy) in notes {
             // the toolpath checks say "too deep" themselves (with a place to show)
             let same_as_check = code == NoteCode::DepthExceedsStock
                 && self.state.checks.rows().any(|(p, f)| {
@@ -326,6 +332,7 @@ impl Toolpaths {
             self.state.checks.push(
                 0,
                 patiocnc_core::checks::Finding {
+                    remedy: Some(remedy),
                     kind: patiocnc_core::checks::Kind::Setting,
                     op,
                     mv: None,
@@ -450,6 +457,7 @@ mod memo_key_tests {
             f.push(
                 part,
                 patiocnc_core::checks::Finding {
+                    remedy: None,
                     kind: patiocnc_core::checks::Kind::Spoilboard,
                     op: Some(i),
                     mv: None,
@@ -495,6 +503,7 @@ mod memo_key_tests {
         f.set(vec![(
             1,
             patiocnc_core::checks::Finding {
+                remedy: None,
                 kind: patiocnc_core::checks::Kind::Spoilboard,
                 op: None,
                 mv: None,

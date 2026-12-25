@@ -215,6 +215,8 @@ pub struct Finding {
     pub msg: String,
     /// For clamp findings: which clamps (indices into the project's list) the tool runs into.
     pub clamps: Vec<usize>,
+    /// What resolves this one, when the check knows more than its kind says ([`Finding::leads_to`]).
+    pub remedy: Option<crate::toolpath::note::Remedy>,
 }
 
 /// The tool that plays `role` in operation `op`, when the operation's kind has one and it is in the project's tools.
@@ -449,7 +451,7 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
         };
         if t.flute > 0.0 && -z > t.flute + 0.01 {
             let m = &out.moves[i];
-            found.push(Finding { clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
+            found.push(Finding { remedy: None, clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
                 msg: tr_f("{op} cuts {d} mm deep, but the {tool} has a cutting length of {flute} mm: the shank would rub the work.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &tool), ("flute", &format!("{:.1}", t.flute))]) });
         } else if t.flute <= 0.0
             && matches!(t.shape.as_str(), "flat" | "ball" | "bull")
@@ -459,14 +461,14 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
             // the cutting length is not set (the starter tools have none): an end mill this deep for its size may well be past its
             // flutes, so say so rather than nothing
             let m = &out.moves[i];
-            found.push(Finding { clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
+            found.push(Finding { remedy: None, clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
                 msg: tr_f("{op} cuts {d} mm deep with the {tool}, more than {n} times its diameter, and its cutting length is not set: check that the flutes reach, or set the cutting length in the tool library.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &tool), ("n", &UNKNOWN_FLUTE_DIAS)]) });
         }
     }
     if let Some((z, i)) = lowest {
         if -z > t_stock + 0.5 {
             let m = &out.moves[i];
-            found.push(Finding { clamps: vec![], kind: Kind::Spoilboard, op: Some(m.op), mv: Some(i), at: m.to, count: 1,
+            found.push(Finding { remedy: None, clamps: vec![], kind: Kind::Spoilboard, op: Some(m.op), mv: Some(i), at: m.to, count: 1,
                 msg: tr_f("{op} goes {d} mm below the bottom of the stock: that cuts into the table or spoilboard (a through cut needs 0.1 to 0.3 mm).", &[("op", &op_name(data, m.op)), ("d", &format!("{:.1}", -z - t_stock))]) });
         }
     }
@@ -494,6 +496,7 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
         }
         for (op, i, count) in ops {
             found.push(Finding {
+                remedy: None,
                 clamps: vec![],
                 kind: Kind::OutOfArea,
                 op: Some(op),
@@ -519,7 +522,7 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
             .flat_map(|m| [m.from[2], m.to[2]])
             .fold(data.job.safe.max(park), f64::max);
         if mc.z > 0.0 && t_stock + lift > mc.z + 1e-6 {
-            found.push(Finding { clamps: vec![], kind: Kind::ZTravel, op: None, mv: None, at: [0.0, 0.0, 0.0], count: 1,
+            found.push(Finding { remedy: None, clamps: vec![], kind: Kind::ZTravel, op: None, mv: None, at: [0.0, 0.0, 0.0], count: 1,
                 msg: tr_f("The stock ({t} mm) plus the highest the tool lifts above it ({lift} mm) is more than the machine's Z travel ({z} mm).", &[("t", &format!("{:.1}", t_stock)), ("lift", &format!("{:.1}", lift)), ("z", &format!("{:.1}", mc.z))]) });
         }
     }
@@ -591,7 +594,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
             })
             .count();
         if small > 0 {
-            found.push(Finding { clamps: vec![], kind: Kind::TooSmall, op: Some(op), mv: None, at: [0.0; 3], count: small,
+            found.push(Finding { remedy: None, clamps: vec![], kind: Kind::TooSmall, op: Some(op), mv: None, at: [0.0; 3], count: small,
                 msg: crate::i18n::tr_nf(small as u64, "{op}: {n} shape is narrower than the {w} mm the {tool} cuts at this depth, so it is not cut at all. Use a smaller tool or remove it.", "{op}: {n} shapes are narrower than the {w} mm the {tool} cuts at this depth, so they are not cut at all. Use a smaller tool or remove them.", &[("op", &op_name(data, op)), ("w", &format!("{:.2}", r * 2.0)), ("tool", &if t.name.is_empty() { tr("tool") } else { &t.name })]) });
         }
     }
@@ -653,6 +656,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
             None => {
                 seen.insert((kind, op), found.len());
                 found.push(Finding {
+                    remedy: None,
                     clamps: vec![],
                     kind,
                     op: Some(op),
@@ -835,7 +839,7 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
         .filter(|p| placed.contains(&p.id) && !cut.contains(&p.id))
         .map(|p| p.name.as_str())
         .collect();
-    let skipped_finding = all_skipped.first().map(|name| Finding {
+    let skipped_finding = all_skipped.first().map(|name| Finding { remedy: None,
         kind: Kind::AllSkipped,
         op: None,
         mv: None,
@@ -859,6 +863,7 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
     };
     let finding =
         |kind: Kind, op: Option<usize>, at: [f64; 3], count: usize, msg: String| Finding {
+            remedy: None,
             kind,
             op,
             mv: None,
@@ -969,6 +974,7 @@ pub use holder::{holder_of, Holder};
 mod inlay;
 mod kind;
 pub use kind::Kind;
+mod remedy;
 mod separation;
 mod sequence;
 #[cfg(test)]

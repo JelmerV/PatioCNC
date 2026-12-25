@@ -53,7 +53,7 @@ pub fn claims_escape(app: &App) -> bool {
 
 /// Whether this frame's Esc ended the typing in a text field, the search box or a name: egui has let go of the field already. Called
 /// every frame, as it remembers when a field had the keyboard.
-fn left_text_field(ctx: &egui::Context) -> bool {
+pub(crate) fn left_text_field(ctx: &egui::Context) -> bool {
     let (id, frame) = (
         egui::Id::unique("text_field_frame"),
         ctx.cumulative_frame_nr(),

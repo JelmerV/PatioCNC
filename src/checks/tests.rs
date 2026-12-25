@@ -10,6 +10,7 @@ fn clamp_hits_groups_by_clamp_and_skips_non_clamp_findings() {
         (
             0usize,
             Finding {
+                remedy: None,
                 kind,
                 op,
                 mv: Some(0),

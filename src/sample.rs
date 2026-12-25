@@ -83,7 +83,7 @@ Before cutting for real
 - Put a piece of scrap under the tool, set X0 Y0 at the lower-left corner and Z0 on the bed under the stock.
 - Check that the thickness in Job setup is that of your scrap: the depths count from it.
 - Tick \"Air cut (run without cutting)\" in each operation for a first run: the tool then runs above the stock and nothing is cut. Untick it to cut.
-- Check the Estimated time and the warnings bar under the view tabs, then Export the G-code from the File menu.", &[("pw", &u(w)), ("ph", &u(h)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h)), ("st", &u(d.stock.t))]);
+- Check the Estimated time and the Checks list in the header, then Export the G-code from the File menu.", &[("pw", &u(w)), ("ph", &u(h)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h)), ("st", &u(d.stock.t))]);
     // the operations: cut-out with tabs, a shallow recess, the lettering
     d.ops.clear();
     d.loops.clear();
@@ -283,7 +283,7 @@ Before cutting for real
 - Put a piece of scrap under the tool, set X0 Y0 at the lower-left corner and Z0 on the bed under the stock.
 - Check that the thickness in Job setup is that of your scrap: the depths count from it.
 - Tick \"Air cut (run without cutting)\" in each operation for a first run: the tool then runs above the stock and nothing is cut. Untick it to cut.
-- Check the Estimated time and the warnings bar under the view tabs, then Export the G-code from the File menu.", &[("w", &format!("{:.0}", d.stock.w)), ("h", &format!("{:.0}", d.stock.h)), ("t", &format!("{:.0}", d.stock.t)), ("v", &vbit.name), ("f", &fine.name), ("c", &flat.name)]);
+- Check the Estimated time and the Checks list in the header, then Export the G-code from the File menu.", &[("w", &format!("{:.0}", d.stock.w)), ("h", &format!("{:.0}", d.stock.h)), ("t", &format!("{:.0}", d.stock.t)), ("v", &vbit.name), ("f", &fine.name), ("c", &flat.name)]);
     Ok(())
 }
 
@@ -479,7 +479,7 @@ Before cutting for real
 {added}- Put a piece of scrap under the tool, set X0 Y0 at the lower-left corner and Z0 on the bed under the stock.
 - Check that the thickness in Job setup is that of your scrap: the depths count from it.
 - Tick \"Air cut (run without cutting)\" in the operation for a first run: the tool then runs above the stock and nothing is cut. Untick it to cut.
-- Check the Estimated time and the warnings bar under the view tabs, then Export the G-code from the File menu.", &[("s", &u(s)), ("h", &u(zmax)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h)), ("st", &u(d.stock.t)), ("flat", &flat.name), ("ball", &ball.name), ("steps", &steps), ("added", &if added { tr("- The ball nose bits of this sample (1/8 and 1/4 inch) were not in your tool list, so they were added to this project: check their feeds and speeds against your own bits.\n") } else { "" })]);
+- Check the Estimated time and the Checks list in the header, then Export the G-code from the File menu.", &[("s", &u(s)), ("h", &u(zmax)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h)), ("st", &u(d.stock.t)), ("flat", &flat.name), ("ball", &ball.name), ("steps", &steps), ("added", &if added { tr("- The ball nose bits of this sample (1/8 and 1/4 inch) were not in your tool list, so they were added to this project: check their feeds and speeds against your own bits.\n") } else { "" })]);
     Ok(())
 }
 
@@ -550,7 +550,7 @@ Before cutting for real
 - Put a piece of scrap under the tool, set X0 Y0 at the lower-left corner and Z0 on the bed under the stock.
 - Check that the thickness in Job setup is that of your scrap: the depths count from it.
 - Tick \"Air cut (run without cutting)\" in the operation for a first run: the tool then runs above the stock and nothing is cut. Untick it to cut.
-- Check the Estimated time and the warnings bar under the view tabs, then Export the G-code from the File menu.", &[("s", &u(s)), ("h", &u(zmax)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h)), ("st", &u(d.stock.t)), ("flat", &flat), ("ball", &ball)]);
+- Check the Estimated time and the Checks list in the header, then Export the G-code from the File menu.", &[("s", &u(s)), ("h", &u(zmax)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h)), ("st", &u(d.stock.t)), ("flat", &flat), ("ball", &ball)]);
     Ok(())
 }
 

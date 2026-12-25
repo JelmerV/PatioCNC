@@ -55,8 +55,9 @@ A new value is a change to the scale, reviewed as one, not a literal at the plac
 
 1. **The canvas comes first.** Chrome is docked beside the drawing. Only what the user just asked for, or what belongs to the
    view itself, is drawn over it: a menu, a tooltip, drag feedback, the typed value at the cursor, rulers, the view cube.
-   The notices (`notices.rs`: messages, clamp collisions, toolpath warnings) also lie over its top edge, so that they never
-   move or resize it.
+   The notices (`notices.rs`: a message, the crash report) also lie over its top edge, so that they never move or resize it.
+   What the toolpath checks find is in one place only: the header's Checks button counts it and opens the list beside the
+   inspector (`checkui/`), which stays open while the drawing and the form are used.
 2. **A thing has one place, and a place has one job.** Give each function a primary home in the current context. Menus, the palette, shortcuts
    and the right-click menu invoke the same action of `ACTIONS`. A second visible entry needs a distinct workflow benefit
    and a shared action/state; do not repeat entire editors or lists.

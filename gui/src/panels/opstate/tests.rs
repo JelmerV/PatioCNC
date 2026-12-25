@@ -122,6 +122,7 @@ fn the_states_follow_the_toolpath_and_are_worked_out_once_per_version() {
     a.tp.state.checks.push(
         0,
         Finding {
+            remedy: None,
             kind: Kind::TooDeep,
             op: Some(0),
             mv: None,
@@ -173,6 +174,7 @@ fn a_warning_about_a_plug_piece_counts_on_its_operation() {
     a.tp.state.checks.push(
         1,
         Finding {
+            remedy: None,
             kind: Kind::TooDeep,
             op: Some(0),
             mv: None,
@@ -189,6 +191,7 @@ fn a_warning_about_a_plug_piece_counts_on_its_operation() {
 fn a_collision_with_a_clamp_is_an_error_as_in_the_warnings_list() {
     let mut a = settled();
     let finding = |kind| Finding {
+        remedy: None,
         kind,
         op: Some(0),
         mv: None,

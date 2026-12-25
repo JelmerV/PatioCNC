@@ -290,6 +290,7 @@ mod tests {
                 "tips.rs",
                 "perf.rs",
                 "walkthrough.rs",
+                "workspace_gates.rs",
                 "lints/disabled.rs",
             ]
             .contains(&name.as_str())

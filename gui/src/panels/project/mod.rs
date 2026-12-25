@@ -15,6 +15,7 @@ mod imports;
 mod inspector;
 mod navigator;
 mod operations;
+pub use cards::show_setting;
 pub use navigator::show_objects;
 mod placement;
 

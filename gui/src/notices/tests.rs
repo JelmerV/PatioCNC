@@ -1,7 +1,6 @@
 use super::*;
 use crate::app::{Level, Step};
 use eframe::egui::{pos2, vec2, Event, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
-use patiocnc_core::opstate::OpState;
 
 struct Rig {
     app: App,
@@ -19,7 +18,7 @@ fn flat(s: egui::Shape, out: &mut Vec<egui::Shape>) {
 }
 
 impl Rig {
-    /// A project whose toolpath runs into a clamp and cuts too deep, with its toolpath made and checked.
+    /// A project with its toolpath made and checked.
     fn new(size: Vec2, scale: f32) -> Self {
         let mut app = App::new(None);
         app.doc.replace(
@@ -27,11 +26,8 @@ impl Rig {
                 .unwrap(),
             String::new(),
         );
-        app.edit(None, |d| d.ops[0].p.depth = 16.0);
         app.regenerate();
         app.finish_checks();
-        assert!(!app.tp.state.clamp_hits.is_empty());
-        assert!(!crate::checkui::bar_findings(&app.tp).is_empty());
         app.ui.show_left = true;
         app.ui.show_right = true;
         let mut rig = Self {
@@ -108,15 +104,13 @@ impl Rig {
             _ => None,
         })
     }
-    /// Shows exactly the first `n` of: checks, clamps, message, crash report.
+    /// Shows exactly the first `n` of: message, crash report.
     fn notices(&mut self, n: usize) {
-        self.app.tp.state.checks_ver = self.app.tp.state.out_ver;
-        self.app.tp.finding_fixture(n > 0, n > 1);
         self.app.ui.error = None;
-        if n > 2 {
+        if n > 0 {
             self.app.say(Level::Error, "Save failed.".into());
         }
-        self.app.ui.crash_report = (n > 3).then(|| "/tmp/crash-1.txt".into());
+        self.app.ui.crash_report = (n > 1).then(|| "/tmp/crash-1.txt".into());
         self.settle();
     }
     fn at(&self) -> Rect {
@@ -136,31 +130,6 @@ impl Rig {
     fn on_screen(&self, p: [f64; 2]) -> Pos2 {
         let c = &self.app.canvas;
         c.view_origin + c.offset + vec2(p[0] as f32, -(p[1] as f32)) * c.scale
-    }
-}
-
-impl Toolpaths {
-    /// Keeps the findings of the kinds asked for, for as many frames as a test needs.
-    fn finding_fixture(&mut self, checks: bool, clamps: bool) {
-        use patiocnc_core::checks::{Finding, Kind};
-        let finding = |kind, clamps| Finding {
-            kind,
-            op: Some(0),
-            mv: Some(0),
-            at: [0.0; 3],
-            count: 1,
-            msg: "Cuts deeper than the cutting length.".into(),
-            clamps,
-        };
-        self.state.checks.clear();
-        self.state.clamp_hits.clear();
-        if checks {
-            self.state.checks.push(0, finding(Kind::TooDeep, vec![]));
-        }
-        if clamps {
-            self.state.checks.push(0, finding(Kind::Clamp, vec![0]));
-            self.state.clamp_hits.push((0, vec![0]));
-        }
     }
 }
 
@@ -195,7 +164,7 @@ fn notices_never_move_or_resize_the_views() {
                 assert_eq!(rig.app.canvas.notices, None);
                 let (before, central) = (rig.views(), crate::canvas::central_rect(&rig.ctx));
                 assert_eq!(rig.app.canvas.split_rect.is_some(), split);
-                for n in [1, 2, 3, 4, 2, 0] {
+                for n in [1, 2, 1, 0] {
                     rig.notices(n);
                     let what = format!("{n} notices, {step:?} {split} {vertical} {size} {scale}");
                     assert!(rig.views() == before, "{what}: {:?}", rig.views());
@@ -216,32 +185,17 @@ fn notices_never_move_or_resize_the_views() {
     }
 }
 
-/// The collision with a clamp is the notice that shows when the window has no room for all.
-#[test]
-fn a_small_window_shows_the_clamp_collision_first() {
-    let mut rig = Rig::new(vec2(680., 360.), 1.);
-    rig.app.ui.step = Step::Design;
-    rig.notices(4);
-    let text = rig.text("runs into clamp 1").expect("it is drawn");
-    assert!(rig.at().contains_rect(text), "{text} {}", rig.at());
-}
-
-/// With room for all four, they follow each other from the top without overlapping.
+/// They follow each other from the top without overlapping.
 #[test]
 fn stacked_notices_do_not_overlap() {
     let mut rig = Rig::new(vec2(1354., 800.), 1.);
-    rig.notices(4);
-    let texts = [
-        "runs into clamp 1",
-        "Save failed.",
-        "crash-1.txt",
-        "Cuts deeper",
-    ]
-    .map(|t| rig.text(t).unwrap_or_else(|| panic!("{t} is drawn")));
+    rig.notices(2);
+    let texts = ["Save failed.", "crash-1.txt"]
+        .map(|t| rig.text(t).unwrap_or_else(|| panic!("{t} is drawn")));
     for w in texts.windows(2) {
         assert!(w[0].bottom() <= w[1].top(), "{w:?}");
     }
-    assert!(rig.at().contains_rect(texts[0]) && rig.at().contains_rect(texts[3]));
+    assert!(rig.at().contains_rect(texts[0]) && rig.at().contains_rect(texts[1]));
 }
 
 #[test]
@@ -250,7 +204,7 @@ fn a_notice_takes_the_pointer_and_the_drawing_beside_it_stays_usable() {
     rig.app.ui.step = Step::Design;
     let id = rig.app.doc.data().loops[0].id;
     let corner = patiocnc_core::shapes::points(&rig.app.doc.data().loops[0])[0];
-    for n in [0, 4] {
+    for n in [0, 2] {
         rig.notices(n);
         // put a corner of the first shape 60 points under the top of the view
         let y = rig.on_screen(corner).y;
@@ -289,7 +243,7 @@ fn a_notice_takes_the_pointer_and_the_drawing_beside_it_stays_usable() {
 fn a_notice_takes_the_pointer_over_the_3d_view_and_the_cube_stays_clear_of_it() {
     let mut rig = Rig::new(vec2(1354., 800.), 1.);
     rig.app.ui.step = Step::Export;
-    rig.notices(4);
+    rig.notices(2);
     let before = rig.views();
     let p = rig.at().center();
     rig.scroll(p);
@@ -318,7 +272,7 @@ fn a_drag_of_a_shape_goes_on_under_a_notice() {
         ]
     };
     let mut moved = vec![];
-    for n in [0, 4] {
+    for n in [0, 2] {
         rig.notices(n);
         let was = edge(&rig);
         let from = rig.on_screen(was);
@@ -343,7 +297,7 @@ fn a_drag_of_a_shape_goes_on_under_a_notice() {
 fn the_buttons_of_a_notice_work_and_escape_still_belongs_to_the_drawing() {
     let mut rig = Rig::new(vec2(1354., 800.), 1.);
     rig.app.ui.step = Step::Design;
-    rig.notices(4);
+    rig.notices(2);
     let id = rig.app.doc.data().loops[0].id;
     rig.app.doc.set_selection([id].into_iter().collect());
     rig.settle();
@@ -361,178 +315,4 @@ fn the_buttons_of_a_notice_work_and_escape_still_belongs_to_the_drawing() {
     let line = rig.text("Save failed.").unwrap();
     rig.click(pos2(rig.at().right() - 25., line.center().y + 2.));
     assert!(rig.app.ui.error.is_none());
-    let list = rig.text("List (").expect("the way to the list").center();
-    rig.click(list);
-    assert!(rig.app.ui.win.checks);
-}
-
-/// The warnings of the program before stay up while the new one is made and checked, and are treated as nothing more than that.
-#[test]
-fn warnings_stay_until_the_new_check_replaces_them_and_never_count_as_current() {
-    let mut rig = Rig::new(vec2(1354., 800.), 1.);
-    rig.app.ui.step = Step::Operations;
-    rig.settle();
-    let a = &mut rig.app;
-    let (old, hits) = (
-        a.tp.state.checks.findings().cloned().collect::<Vec<_>>(),
-        a.tp.state.clamp_hits.clone(),
-    );
-    assert!(a.tp.checks_current());
-    assert!(matches!(a.op_states()[0], OpState::Error { .. }));
-    // a cut that is shallow enough, clear of the clamp: nothing to warn of once it is checked
-    a.edit(None, |d| {
-        d.ops[0].p.depth = 3.0;
-        d.clamps[0].x = 190.0;
-    });
-    a.regenerate();
-    let (_tx, pending) = crate::jobs::Job::pending();
-    let real = a.tp.jobs.checks_job.replace(pending);
-    assert_eq!(a.tp.state.checks.len(), old.len(), "still up");
-    assert_eq!(a.tp.state.clamp_hits, hits);
-    assert!(!a.tp.checks_current());
-    assert_eq!(a.op_states()[0], OpState::Updating);
-    assert!(crate::checkui::unavailable(&a.tp).is_some());
-    crate::checkui::show_in_3d(&a.tp, &mut a.ui, 0);
-    assert_eq!((a.ui.v3.goto_mv, a.ui.check_sel), (None, None));
-    assert_eq!(a.ui.step, Step::Operations);
-    a.export_gcode_dialog();
-    assert!(!a.ui.win.export_warn, "old warnings are not asked about");
-    assert!(a.ui.win.export);
-    rig.settle();
-    assert!(
-        rig.text("Toolpath checks are still running").is_some()
-            || rig.text("Toolpath checks pending").is_some()
-    );
-    assert!(rig.text("No unresolved toolpath warnings").is_none());
-    rig.app.ui.win.export = false;
-    rig.settle();
-    assert!(rig.text(&old[0].msg[..20]).is_some(), "the notice is up");
-    assert!(rig.text(tr("checking…")).is_some(), "and says so");
-    let show = rig.text("Show in 3D").unwrap().center();
-    rig.click(show);
-    assert_eq!(rig.app.ui.step, Step::Operations, "it leads nowhere");
-    // the check comes in: the notices go together with their findings
-    rig.app.tp.jobs.checks_job = real;
-    rig.app.finish_checks();
-    assert!(rig.app.tp.checks_current());
-    assert!(rig.app.tp.state.clamp_hits.is_empty());
-    rig.settle();
-    assert!(rig.text(&old[0].msg[..20]).is_none());
-    assert_eq!(rig.app.op_states()[0], OpState::UpToDate);
-}
-
-/// Without a program there is nothing the findings could be about, and another project never shows those of the one before.
-#[test]
-fn findings_go_when_there_is_no_program_and_with_the_project() {
-    let gone = |a: &App| {
-        assert!(a.tp.state.checks.is_empty() && a.tp.state.clamp_hits.is_empty());
-        assert_eq!(a.tp.clamp_hit_by(0, 1), &[] as &[usize]);
-        assert!(a.tp.jobs.checks_job.is_none() && !a.tp.checks_current());
-    };
-    let mut rig = Rig::new(vec2(1354., 800.), 1.);
-    rig.app.apply_generated(Err("refused".into()), 0.0);
-    gone(&rig.app);
-    rig.settle();
-    assert_eq!(rig.app.canvas.notices, None);
-    let mut rig = Rig::new(vec2(1354., 800.), 1.);
-    rig.app.open(&format!(
-        "{}/../tests/data/outside_holes.project.json",
-        env!("CARGO_MANIFEST_DIR")
-    ));
-    gone(&rig.app);
-    let mut rig = Rig::new(vec2(1354., 800.), 1.);
-    rig.app.new_project();
-    gone(&rig.app);
-}
-
-/// A check that could not run leaves the last warnings up, marked as not checked again rather than as being checked.
-#[test]
-fn a_lost_check_keeps_the_old_warnings_marked() {
-    let mut rig = Rig::new(vec2(1354., 800.), 1.);
-    assert_eq!(outdated(&rig.app.tp), None);
-    rig.app.edit(None, |d| d.ops[0].p.depth = 15.0);
-    rig.app.regenerate();
-    assert_eq!(outdated(&rig.app.tp), Some(tr("checking…")));
-    rig.app.tp.jobs.checks_job = Some(crate::jobs::Job::lost());
-    rig.settle();
-    assert!(!rig.app.tp.checks_current() && !rig.app.tp.state.checks.is_empty());
-    assert!(rig.text(tr("not checked again")).is_some());
-}
-
-/// `clamp_hits` names clamps by position: once one is removed, the one that took its place is not marked for it.
-#[test]
-fn a_clamp_that_took_the_place_of_a_hit_one_is_not_marked() {
-    let mut rig = Rig::new(vec2(1354., 800.), 1.);
-    let mut far = rig.app.doc.data().clamps[0].clone();
-    far.x = 185.0;
-    rig.app.edit(None, |d| d.clamps.push(far));
-    rig.app.regenerate();
-    rig.app.finish_checks();
-    let tp = |rig: &Rig, i| {
-        let count = rig.app.doc.data().clamps.len();
-        rig.app.tp.clamp_hit_by(i, count).to_vec()
-    };
-    assert_eq!((tp(&rig, 0), tp(&rig, 1)), (vec![0], vec![]));
-    // moved: the mark stays with the clamp until the new check says otherwise
-    rig.app.edit(None, |d| d.clamps[0].x += 1.0);
-    assert_eq!(tp(&rig, 0), [0]);
-    rig.app.edit(None, |d| {
-        d.clamps.remove(0);
-    });
-    assert_eq!(tp(&rig, 0), [] as [usize; 0]);
-    rig.app.regenerate();
-    assert_eq!(tp(&rig, 0), [] as [usize; 0], "and not once it is made");
-}
-
-/// The export question is about the program on hand: while that is made or checked again it lists no old warnings and accepts nothing.
-#[test]
-fn the_export_question_waits_for_the_check_of_a_changed_program() {
-    let mut rig = Rig::new(vec2(1354., 800.), 1.);
-    rig.app.export_gcode_dialog();
-    assert!(rig.app.ui.win.export_warn);
-    rig.settle();
-    assert!(rig.text("The toolpath has").is_some());
-    rig.app.edit(None, |d| d.ops[0].p.depth = 15.0);
-    rig.app.regenerate();
-    let (_tx, pending) = crate::jobs::Job::pending();
-    let real = rig.app.tp.jobs.checks_job.replace(pending);
-    let ack = rig.app.ui.export_ack;
-    rig.settle();
-    assert!(rig.text("The toolpath has").is_none());
-    rig.click(rig.text("Export anyway").unwrap().center());
-    assert!(rig.app.ui.win.export_warn && !rig.app.ui.win.export);
-    assert_eq!(rig.app.ui.export_ack, ack);
-    rig.app.tp.jobs.checks_job = real;
-    rig.app.finish_checks();
-    rig.settle();
-    rig.click(rig.text("Export anyway").unwrap().center());
-    assert!(rig.app.ui.win.export && !rig.app.ui.win.export_warn);
-}
-
-/// The places of an older program's findings are neither marked in the 3D view nor counted on the Export tab.
-#[test]
-fn old_findings_have_no_marks_in_3d_and_no_count() {
-    let mut rig = Rig::new(vec2(1354., 800.), 1.);
-    rig.app.ui.step = Step::Export;
-    let signs = |rig: &Rig| {
-        let red = |s: &&egui::Shape| matches!(s, egui::Shape::Path(p) if p.fill == crate::checkui::RED && p.points.len() == 3);
-        rig.shapes.iter().filter(red).count()
-    };
-    for _ in 0..100 {
-        rig.settle();
-        if !rig.app.ui.v3.loading && signs(&rig) > 0 {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    assert!(signs(&rig) > 0);
-    let count = crate::checkui::bar_findings(&rig.app.tp).len().to_string();
-    let badge = |rig: &Rig| {
-        rig.shapes.iter().any(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == count && t.pos.y < crate::csd::HEADER_H))
-    };
-    assert!(badge(&rig));
-    rig.app.tp.state.checks_ver = rig.app.tp.state.out_ver.wrapping_sub(1);
-    rig.settle();
-    assert_eq!(signs(&rig), 0);
-    assert!(!badge(&rig));
 }

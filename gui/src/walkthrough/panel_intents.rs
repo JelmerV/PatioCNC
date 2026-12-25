@@ -182,6 +182,7 @@ fn comparison_and_check_links_focus_only_the_requested_operation() {
             a.tp.state.checks.set(vec![(
                 0,
                 Finding {
+                    remedy: None,
                     kind: Kind::OutOfArea,
                     op: Some(0),
                     mv: Some(0),

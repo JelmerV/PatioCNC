@@ -285,6 +285,7 @@ mod tests {
 
     fn finding(kind: Kind, op: Option<usize>) -> Finding {
         Finding {
+            remedy: None,
             kind,
             op,
             mv: None,

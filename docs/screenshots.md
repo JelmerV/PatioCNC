@@ -34,13 +34,13 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_PART=n`, `PATIOCNC_GCODE_PART=n` | The 3D view or the G-code tab shows plug piece n (1 = the first; 0 = the main stock). |
 | `PATIOCNC_ZOOM=f` | Scales the 3D camera distance. |
 | `PATIOCNC_PANEL=left\|right` | Opens the requested panel in the chosen step, over the drawing when it cannot dock. |
-| `PATIOCNC_HIDE=left,right,machine,toolpaths,step,checks` | Hides the side panels, the machine area outline, the toolpath lines, the highlight of the step the 3D preview is at, or the bar and markers of the toolpath checks (any mix). |
+| `PATIOCNC_HIDE=left,right,machine,toolpaths,step,checks` | Hides the side panels, the machine area outline, the toolpath lines, the highlight of the step the 3D preview is at, or the markers of the toolpath checks (any mix). |
 | `PATIOCNC_OBJ_QUERY=text` | Sets the initial search query in the Objects panel. |
 | `PATIOCNC_SELECT=1,4,7` / `PATIOCNC_SELECT_ALL` / `PATIOCNC_SELECT_ONE` | Selects shapes by index (no expansion to their group), all shapes, or only shape 0. |
 | `PATIOCNC_EDIT_PART=1` | Opens the first group in the group editor (Design): the breadcrumb, the group's shapes and the rest of the drawing dimmed. |
 | `PATIOCNC_FEATURE=id` | Selects the shape of a group with that id in Operations: the shape lit in every copy, its start marker on the first, and "Shape in a group · N copies" in the status bar. |
 | `PATIOCNC_CTX_MENU=x,y` | Opens the canvas right-click menu at window position `(x, y)` (for screenshots). |
-| `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `FITJOINTS`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`, `USAGE`) | Opens that dialog, banner, tour step, or popover (`PATIOCNC_ALIGN` opens Align without changing the selection; `PATIOCNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
+| `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `FITJOINTS`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`, `USAGE`) | Opens that dialog, list, banner, tour step, or popover (`PATIOCNC_ALIGN` opens Align without changing the selection; `PATIOCNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
 | `PATIOCNC_SPEED_UNIT=n` | The speed unit of the tool library window (and of the custom feeds block), with the lengths view it belongs to (0-2 mm, 3-5 inches): 0 mm/min, 1 mm/s, 2 m/min, 3 in/min, 4 in/s, 5 ft/min. |
 | `PATIOCNC_TAB_GCODE`, `PATIOCNC_TAB_NOTES`, `PATIOCNC_COLLAPSE=1,2` | The tab of `Export`'s panel (opens `Export` unless `PATIOCNC_STEP` says otherwise); folds operations by number. |
 | `PATIOCNC_IMPORT2=file`, `PATIOCNC_TRACE_MODE=outline\|centre` | Opens a bitmap in the Import picture dialog; with the second, straight in the Import bitmap (trace) dialog, tracing outlines or centre lines. |

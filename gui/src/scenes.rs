@@ -47,7 +47,7 @@ pub struct Scenes {
     pub op_sel: Vec<OperationId>,
     /// `PATIOCNC_SHOW_HISTORY[=demo]`: open the History window (`=demo` also records three demo edits).
     pub show_history: Option<String>,
-    /// `PATIOCNC_SHOW_CHECKS`: open the Warnings / checks window.
+    /// `PATIOCNC_SHOW_CHECKS`: open the Checks list.
     pub show_checks: bool,
     /// `PATIOCNC_SHOW_TIME`: open the Estimated time window.
     pub show_time: bool,

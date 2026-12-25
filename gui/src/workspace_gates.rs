@@ -45,6 +45,7 @@ impl Rig {
     fn with_findings() -> Self {
         let mut rig = Self::new();
         let finding = |kind, op, msg: &str, clamps| Finding {
+            remedy: None,
             kind,
             op,
             mv: op.map(|_| 0),
@@ -182,7 +183,6 @@ const AREA: &str = "The job is 12 mm wider than the machine.";
 
 /// W8: a finding is said in words in one place, the list; everything else counts or links. That goes for each stage.
 #[test]
-#[ignore = "U4a"]
 fn a_finding_is_said_once_and_only_in_the_list() {
     let mut rig = Rig::with_findings();
     for step in STEPS {
@@ -201,7 +201,6 @@ fn a_finding_is_said_once_and_only_in_the_list() {
 
 /// The export review counts the findings and leads to the list; it no longer prints them.
 #[test]
-#[ignore = "U4a"]
 fn the_export_review_counts_the_findings_and_links_to_the_list() {
     let mut rig = Rig::with_findings();
     rig.app.ui.win.export = true;
@@ -217,7 +216,6 @@ fn the_export_review_counts_the_findings_and_links_to_the_list() {
 
 /// A finding leads to its operation: the operation becomes the inspector's subject and the list does not cover it.
 #[test]
-#[ignore = "U4a"]
 fn a_finding_opens_its_operation_beside_the_list() {
     let mut rig = Rig::with_findings();
     rig.step(Step::Export);
@@ -245,12 +243,12 @@ fn a_finding_opens_its_operation_beside_the_list() {
 
 /// The clamp collision counts like every other finding (audit P1-5).
 #[test]
-#[ignore = "U4a"]
 fn the_header_counts_a_clamp_collision() {
     let mut rig = Rig::with_findings();
     rig.app.tp.state.checks.set(vec![(
         0,
         Finding {
+            remedy: None,
             kind: Kind::Clamp,
             op: Some(0),
             mv: Some(0),

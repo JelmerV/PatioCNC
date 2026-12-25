@@ -51,7 +51,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     (
         "checkui.rs",
-        2,
+        1,
         "a warning marker's label plate in the 3D preview",
     ),
     ("trace.rs", 3, "the marks drawn over a picture being traced"),

@@ -115,6 +115,7 @@ fn findings_have_the_level_the_app_signs_them_with() {
         (Kind::Holder, "error"),
     ] {
         let f = Finding {
+            remedy: None,
             kind,
             op: None,
             mv: None,

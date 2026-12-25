@@ -67,7 +67,8 @@ STATES = [
     ("dialog-box", "outside_holes", {"PATIOCNC_SHOW_BOX": "dogbone"}, 4),
     ("dialog-surface", "outside_holes", {"PATIOCNC_SHOW_SURFACE": "1"}, 4),
     ("dialog-time", "two_ops_toolchange", {"PATIOCNC_SHOW_TIME": "1"}, 5),
-    ("dialog-checks", "outside_holes", {"PATIOCNC_SHOW_CHECKS": "1"}, 6),
+    ("checks", "outside_holes", {"PATIOCNC_SHOW_CHECKS": "1"}, 6),
+    ("checks-clamp", "holder_clamp.json", {"PATIOCNC_SHOW_CHECKS": "1", "PATIOCNC_STEP": "operations"}, 8),
     ("hidden-panels", "outside_holes", {"PATIOCNC_HIDE": "left,right"}, 4),
     # phase 4c: the machine manager's Post and Tool rack tabs, Test post, the tool manager's slots, the export window of a tool changer,
     # the import window, and a G-code line of the TX-35 (no spaces, modal moves) selected with its step in the 3D preview
@@ -166,7 +167,7 @@ def problems(path, size, state, env):
             r, g, b = px[x, y]
             if r > 235 and g < 40 and b < 40:
                 red += 1
-    if red > 40 and "banner-error" not in state and "dialog-checks" not in state:
+    if red > 40 and "banner-error" not in state:
         bad.append(f"{red} pure-red pixels (egui's duplicate-ID marker is red)")
     if full.size[0] > w and full.crop((w, 0, full.size[0], min(h, full.size[1]))).getbbox() is not None:
         # anything non-black right of the window means the window is bigger than asked

@@ -968,12 +968,12 @@ fn random_orders_leave_the_tabs_or_say_so() {
     random_orders(1..200);
 }
 
-/// More of them, by hand: about two minutes. `LOOKUP_FROM` sets the first.
+/// More of them, by hand: about two minutes. Others in every run; a failure names its seed.
 #[test]
 #[ignore = "long"]
 fn many_random_orders_leave_the_tabs_or_say_so() {
-    let from = std::env::var("LOOKUP_FROM").ok();
-    let from = from.map_or(1_000, |v| v.parse().expect("a number"));
+    let from = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    println!("from seed {from}");
     random_orders(from..from + 10_000);
 }
 

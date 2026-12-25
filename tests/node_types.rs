@@ -13,27 +13,32 @@ use patiocnc_core::shapes::{self, LinkedOffset, OffsetSide};
 use patiocnc_core::{generate, load_project, machines, save_project, stale, toolpath, Units};
 use std::collections::BTreeSet;
 
-/// A closed outline of a line, an arc and three cubics: its nodes can be of every type.
-fn leaf(x: f64) -> Contour {
-    Contour::new([x, 30.0])
-        .line([x + 30.0, 30.0])
-        .arc([x + 40.0, 50.0], 0.5)
-        .cubic([x + 38.0, 62.0], [x + 30.0, 80.0], [x + 20.0, 80.0])
-        .cubic([x + 10.0, 80.0], [x + 4.0, 70.0], [x + 2.0, 60.0])
-        .cubic([x, 50.0], [x, 40.0], [x, 30.0])
+/// A closed outline of a line, an arc and three cubics, 40 by 50 mm times `k`: its nodes can be of every type.
+fn leaf(x: f64, k: f64) -> Contour {
+    let at = |u: f64, v: f64| [x + k * u, 30.0 + k * v];
+    Contour::new(at(0.0, 0.0))
+        .line(at(30.0, 0.0))
+        .arc(at(40.0, 20.0), 0.5)
+        .cubic(at(38.0, 32.0), at(30.0, 50.0), at(20.0, 50.0))
+        .cubic(at(10.0, 50.0), at(4.0, 40.0), at(2.0, 30.0))
+        .cubic(at(0.0, 20.0), at(0.0, 10.0), at(0.0, 0.0))
         .close()
         .expect("closes")
 }
 
-/// Three leaves, one cut outside with tabs, one pocketed and one V-carved, and a linked offset of the first.
+/// Three leaves, one cut outside with tabs, one pocketed and a small one V-carved, and a linked offset of the first.
 fn design() -> (Document, Vec<ObjectId>) {
     let mut d = Document::new(shapes::blank_project(), String::new());
     let mut ids = vec![];
-    for (k, kind) in [OpKind::Outside, OpKind::Pocket, OpKind::VCarve]
-        .into_iter()
-        .enumerate()
+    for (k, (kind, size)) in [
+        (OpKind::Outside, 1.0),
+        (OpKind::Pocket, 1.0),
+        (OpKind::VCarve, 0.2),
+    ]
+    .into_iter()
+    .enumerate()
     {
-        let id = curves::add_contour(&mut d, leaf(10.0 + 60.0 * k as f64))
+        let id = curves::add_contour(&mut d, leaf(10.0 + 60.0 * k as f64, size))
             .expect("adds")
             .value;
         commands::add_operation(&mut d, &Selection::from([id]), kind).expect("an operation");

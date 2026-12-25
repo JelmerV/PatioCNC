@@ -1,12 +1,13 @@
 //! Join paths: the selected open paths whose ends meet become one path, so an operation cuts them in one go. It is Clean up
 //! drawing's Join on its own (`tools::clean`, `cleanup::join`): curves joined to curves stay curves, exactly, and
-//! duplicates and tiny shapes are left alone. When it can run, and why not, is `why::join`.
+//! duplicates and tiny shapes are left alone. Paths in groups join there, as with Clean up (`parts::lift`). When it can run, and why
+//! not, is `why::join_in`.
 use super::tools::{commit, CommitError};
 use super::Outcome;
 use crate::document::Document;
 use crate::i18n::n_;
 use crate::settings::{FieldContext, FieldValue, Values};
-use crate::tools::{clean, PlanEdit, ShapeTool, ToolContext};
+use crate::tools::{clean, PlanEdit, ShapeTool, ToolContext, ToolNote, EMPTY_GROUP, NO_PLACE};
 use crate::why;
 
 /// Ends closer than this (mm) are one point: Clean up's default gap tolerance. A larger gap is Clean up's to bridge, where
@@ -16,15 +17,15 @@ pub const TOLERANCE: f64 = 0.05;
 /// Why Join paths did nothing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum JoinError {
-    /// `why::join` gives this reason (a translation key).
+    /// `why::join_in` gives this reason (a translation key).
     Refused(&'static str),
     Commit(CommitError),
 }
 
 /// Joins the selected open paths whose ends meet, as one undo step; the joined path keeps the first one's place and stays
-/// selected. The outcome's value is what it did, in words ("Joined 1 piece.").
+/// selected. The outcome's value is what it did, in words ("Joined 1 piece."), or why the result has no place, when nothing changed.
 pub fn join_paths(doc: &mut Document) -> Result<Outcome<Option<String>>, JoinError> {
-    if let Some(why) = why::join(doc.data(), doc.selection(), TOLERANCE) {
+    if let Some(why) = why::join_in(&ToolContext::of(doc), TOLERANCE) {
         return Err(JoinError::Refused(why));
     }
     let mut v = Values::defaults(clean::DESCRIPTOR.fields);
@@ -50,10 +51,15 @@ pub fn join_paths(doc: &mut Document) -> Result<Outcome<Option<String>>, JoinErr
     let closed = (plan.edits.iter())
         .filter(|e| matches!(e, PlanEdit::Replace { shape, .. } if shape.closed()))
         .count();
-    let said = (joined + closed > 0).then(|| clean::cleaned_message(joined, closed, 0, 0, 0, 0));
+    let mut said: Vec<String> = vec![];
+    if joined + closed > 0 {
+        said.push(clean::cleaned_message(joined, closed, 0, 0, 0, 0));
+    }
+    let of_groups = |n: &&ToolNote| [EMPTY_GROUP, NO_PLACE].contains(&n.id);
+    said.extend(plan.notes.iter().filter(of_groups).map(|n| n.text.clone()));
     let o = commit(doc, &plan).map_err(JoinError::Commit)?;
     Ok(Outcome {
-        value: said,
+        value: (!said.is_empty()).then(|| said.join(" ")),
         changed: o.changed,
         revision: o.revision,
     })

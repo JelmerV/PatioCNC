@@ -34,7 +34,7 @@ pub(super) fn nearest_outline(
         })
         .min_by(|a, b| a.2.total_cmp(&b.2));
     let feature = parts::nearest_feature(d, op_id, w).and_then(|(shape, inst, _, _)| {
-        let placed = parts::feature_world(d, shape, inst)?;
+        let placed = parts::feature_world_near(d, shape, inst, w)?;
         shapes::nearest_on_loop(&placed, w)
             .map(|(q, dist, t)| (Near::Feature { shape, inst }, q, dist, t))
     });
@@ -59,7 +59,7 @@ pub(super) fn part_tab_marks(
                 .tabs
                 .get(t.index)?
                 .s;
-            let placed = parts::feature_world(d, s, t.instance)?;
+            let placed = parts::feature_world_near(d, s, t.instance, t.at)?;
             shapes::nearest_on_loop(&placed, t.at).map(|(q, _, tang)| {
                 (
                     TabRef::Part {

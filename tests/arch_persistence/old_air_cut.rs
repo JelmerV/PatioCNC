@@ -21,12 +21,11 @@ fn fixture_text() -> String {
     std::fs::read_to_string(fixture_path()).unwrap()
 }
 
-/// The current project the fixture was made from, with `air: true` written on each operation by hand (and the job switch off).
+/// The current project the fixture was made from, with `air: true` written on each operation by hand.
 fn per_operation_twin() -> ProjectFile {
     let mut v = value(
         &std::fs::read_to_string(root().join("tests/data/outside_holes.project.json")).unwrap(),
     );
-    assert_eq!(v["data"]["job"]["air"], json!(false));
     for op in v["data"]["ops"].as_array_mut().unwrap() {
         op["p"]["air"] = json!(true);
     }

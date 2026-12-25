@@ -1,5 +1,4 @@
-//! Data model. The structs mirror the JSON that the browser app exports, so existing
-//! project files (`"app": "patio-cnc"`) load unchanged. All lengths are millimetres,
+//! Data model. The structs mirror the JSON of a project file. All lengths are millimetres,
 //! feeds are mm/min, and loop points are integers in 1/1000 mm.
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::modes::{CutDir, XyZero, ZZero};
@@ -103,10 +102,30 @@ pub struct ProjectData {
     pub parts: Vec<PartDef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instances: Vec<PartInstance>,
+    /// Where grouped shapes are cut among the loose ones (`cut_order`), when that is not after them; empty = the default order.
+    /// `loops` alone decides the order of the loose shapes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut_order: Vec<ObjectId>,
     /// The last shape id handed out (`ids::fresh`); it only grows, like `oid` for operations. Undo never lowers it, and ids are
     /// never reused. Never reaches `ids::EXPANDED_ID`, which expansion reserves for synthetic shapes.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub sid: u64,
+    /// Only in the group editor's drawing (`parts::edit_session`), never stored: what the drawing is of the project.
+    #[serde(skip)]
+    pub opened: Option<Box<OpenedGroup>>,
+}
+
+/// What the drawing of the group editor is of the project (`ProjectData::opened`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OpenedGroup {
+    /// The placement the group was opened at.
+    pub at: PartInstance,
+    /// The definitions that the project also places outside the opened group: they have linked copies.
+    pub outside: std::collections::BTreeSet<ObjectId>,
+    /// The operations that cut something outside the opened group.
+    pub ops: std::collections::BTreeSet<OperationId>,
+    /// The tabs of what is outside the group.
+    pub tabs: crate::parts::even_tabs::Memo,
 }
 
 /// How a grid of copies is laid out (Array and copy → Grid, like LightBurn's Grid Array). Kept in the project as a live array
@@ -195,27 +214,35 @@ fn is_first_layer(v: &LayerId) -> bool {
     *v == LayerId::FIRST
 }
 
+/// Whether group `grp` of `groups` holds the linked plug of inlay pocket `op`.
+pub(crate) fn plug_of(groups: &[ShapeGroup], grp: i64, op: OperationId) -> bool {
+    groups.iter().any(|g| {
+        g.id == grp
+            && matches!(
+                &g.linked,
+                Some(crate::shapes::linked::Feature::InlayPlug { pocket, .. }) if *pocket == op
+            )
+    })
+}
+
 impl ProjectData {
-    /// How many things the person sees in these shapes: a group (placed text, or Ctrl+G) is one, whatever number of outlines it is made of
+    /// How many things the person sees in these shapes: a placed text or an imported drawing is one, whatever number of outlines it is made of
     /// (the letters of "WOOD" are 7 outlines but one line of text).
     pub fn object_count<'a>(loops: impl IntoIterator<Item = &'a LoopData>) -> usize {
         let mut groups = std::collections::BTreeSet::new();
-        let mut ugs = std::collections::BTreeSet::new();
         let mut single = 0;
         for l in loops {
-            if let Some(u) = l.ug {
-                ugs.insert(u);
-            } else if let Some(g) = l.grp {
+            if let Some(g) = l.grp {
                 groups.insert(g);
             } else {
                 single += 1;
             }
         }
-        single + groups.len() + ugs.len()
+        single + groups.len()
     }
 
-    /// Counts selectable object units among `loops`: placed text (`ShapeGroup.text.is_some()`) and user groups (`ug`)
-    /// each count once, while individual contours of an imported SVG/DXF count individually (matching `objects::rows`).
+    /// Counts selectable object units among `loops`: placed text (`ShapeGroup.text.is_some()`)
+    /// counts once, while individual contours of an imported SVG/DXF count individually (matching `objects::rows`).
     pub fn unit_count_of<'a>(&self, loops: impl IntoIterator<Item = &'a LoopData>) -> usize {
         let text_groups: std::collections::HashSet<i64> = self
             .groups
@@ -224,18 +251,15 @@ impl ProjectData {
             .map(|g| g.id)
             .collect();
         let mut texts = std::collections::BTreeSet::new();
-        let mut ugs = std::collections::BTreeSet::new();
         let mut single = 0;
         for l in loops {
-            if let Some(u) = l.ug {
-                ugs.insert(u);
-            } else if let Some(g) = l.grp.filter(|g| text_groups.contains(g)) {
+            if let Some(g) = l.grp.filter(|g| text_groups.contains(g)) {
                 texts.insert(g);
             } else {
                 single += 1;
             }
         }
-        single + texts.len() + ugs.len()
+        single + texts.len()
     }
 
     /// Every layer, the first one included, in order.
@@ -277,17 +301,18 @@ impl ProjectData {
         if o.p.layers.is_empty() || !o.p.layers.contains(&self.layer_of(l)) {
             return false;
         }
+        let plug = |groups: &[ShapeGroup]| l.grp.is_some_and(|grp| plug_of(groups, grp, o.id));
         let own_plug = o.p.kind == crate::opkind::OpKind::Inlay
-            && l.grp.is_some_and(|grp| {
-                self.groups.iter().any(|g| {
-                    g.id == grp
-                        && matches!(
-                            &g.linked,
-                            Some(crate::shapes::linked::Feature::InlayPlug { pocket, .. }) if *pocket == o.id
-                        )
-                })
-            });
+            && l.grp.is_some()
+            // cheap first: hardly any shape is in a group with the number of a plug's
+            && (plug(&self.groups) || self.parts.iter().any(|p| plug(&p.groups)))
+            && plug(self.groups_of(l));
         !own_plug
+    }
+    /// The groups `l.grp` is a number in: those of the Part that holds `l`, or the drawing's.
+    pub fn groups_of(&self, l: &LoopData) -> &[ShapeGroup] {
+        let part = (self.parts.iter()).find(|p| p.loops.iter().any(|x| x.id == l.id));
+        part.map_or(&self.groups, |p| &p.groups)
     }
     /// The operations that cut shape `l` (a top-level or a Part shape), linked or by layer, in the order of the operation list.
     pub fn cut_by(&self, l: &LoopData) -> Vec<OperationId> {
@@ -401,8 +426,8 @@ fn d_clamp_h() -> f64 {
     20.0
 }
 
-/// A reusable design in local coordinates (origin at the centre of its shapes' bounding box when it was made). Its shapes carry
-/// operation links (`LoopData.ops`), layers, names, ids and start points like top-level shapes; every placed copy (`PartInstance`)
+/// A reusable design in local coordinates. The origin is where it was made: often the centre of its shapes' bounding box, but not
+/// always (`parts::make_part`), so nothing may rely on that. Its shapes carry operation links (`LoopData.ops`), layers, names, ids and start points like top-level shapes; every placed copy (`PartInstance`)
 /// is cut with them.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct PartDef {
@@ -419,6 +444,14 @@ pub struct PartDef {
     /// Manual holding tabs anchored to shapes of this part.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabs: Vec<PartTabPt>,
+    /// Groups inside this one, placed in its local coordinates (`nesting`). Their `arr` means nothing: only a top-level instance
+    /// is an original of a live array.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<PartInstance>,
+    /// Made with *Group*, or a group of a PutiaCNC project: a click on one of its shapes selects the whole group in Operations too
+    /// (`pick::whole_group`). It changes nothing else. A Part made with `make_part` and an imported drawing do not have it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub whole: bool,
 }
 
 /// A manual holding tab on a shape of a `PartDef`: a local position, so it turns and mirrors with every instance exactly (a bounding
@@ -1432,8 +1465,8 @@ pub struct LoopData {
     pub id: ObjectId,
     /// 1 = closed.
     pub c: u8,
-    /// Operations using this one geometry: a single id (0 = none) for a shape used by at most one operation, as every project file
-    /// of earlier versions has it too, or an array for an outline that several operations share, in the same `op` field.
+    /// Operations using this one geometry: a single id (0 = none) for a shape used by at most one operation, as PutiaCNC
+    /// wrote it too, or an array for an outline that several operations share, in the same `op` field.
     pub ops: Vec<OperationId>,
     pub rc: Option<f64>,
     pub cr: Option<f64>,
@@ -1442,8 +1475,6 @@ pub struct LoopData {
     pub pt: Option<f64>,
     /// The imported file this shape came from (see `ProjectData::groups`), so it can be sized and moved as one.
     pub grp: Option<i64>,
-    /// The group the user made with Edit > Group: shapes with the same number are selected, moved, scaled and turned together.
-    pub ug: Option<i64>,
     /// The layer this shape is on (`ProjectData::layers`); none = the first layer.
     pub lay: Option<LayerId>,
     /// How the fingers of this shape were cut, so they can be cut again when the stock thickness changes.
@@ -1566,70 +1597,4 @@ fn ninety() -> f64 {
 }
 
 #[cfg(test)]
-mod stock_origin_tests {
-    use super::*;
-
-    fn stock(zr: &str, zm: &str, zh: f64) -> Stock {
-        Stock {
-            w: 120.0,
-            h: 80.0,
-            t: 18.0,
-            mat: "wood".into(),
-            cut: String::new(),
-            zr: zr.into(),
-            zm: zm.into(),
-            zh,
-        }
-    }
-
-    #[test]
-    fn work_zero_xy_matches_all_supported_modes_and_fallback() {
-        assert_eq!(stock("ll", "top", 0.0).work_zero_xy(), (0.0, 0.0));
-        assert_eq!(stock("lr", "top", 0.0).work_zero_xy(), (120.0, 0.0));
-        assert_eq!(stock("ul", "top", 0.0).work_zero_xy(), (0.0, 80.0));
-        assert_eq!(stock("ur", "top", 0.0).work_zero_xy(), (120.0, 80.0));
-        assert_eq!(stock("c", "top", 0.0).work_zero_xy(), (60.0, 40.0));
-        assert_eq!(stock("", "top", 0.0).work_zero_xy(), (0.0, 0.0));
-        assert_eq!(stock("unknown", "top", 0.0).work_zero_xy(), (0.0, 0.0));
-    }
-
-    #[test]
-    fn top_z_matches_top_and_height_above_bottom_modes() {
-        assert_eq!(stock("ll", "top", 5.0).top_z(), 0.0);
-        assert_eq!(stock("ll", "h", 0.0).top_z(), 18.0);
-        assert_eq!(stock("ll", "h", 6.5).top_z(), 11.5);
-    }
-
-    #[test]
-    fn work_zero_xy_agrees_with_emitter_zero_offsets() {
-        for zr in ["ll", "lr", "ul", "ur", "c", "", "unknown"] {
-            let st = stock(zr, "top", 0.0);
-            assert_eq!(st.work_zero_xy(), crate::toolpath::zero_offsets(&st));
-        }
-    }
-
-    #[test]
-    fn small_stock_physical_work_zero_xy_is_not_clamped() {
-        let small = |zr: &str, w: f64, h: f64| Stock {
-            w,
-            h,
-            t: 3.0,
-            mat: "wood".into(),
-            cut: String::new(),
-            zr: zr.into(),
-            zm: "top".into(),
-            zh: 0.0,
-        };
-        assert_eq!(small("ll", 0.4, 0.2).work_zero_xy(), (0.0, 0.0));
-        assert_eq!(small("lr", 0.4, 0.2).work_zero_xy(), (0.4, 0.0));
-        assert_eq!(small("ul", 0.4, 0.2).work_zero_xy(), (0.0, 0.2));
-        assert_eq!(small("ur", 0.4, 0.2).work_zero_xy(), (0.4, 0.2));
-        assert_eq!(small("c", 0.4, 0.2).work_zero_xy(), (0.2, 0.1));
-        assert_eq!(small("fallback", 0.4, 0.2).work_zero_xy(), (0.0, 0.0));
-        assert_eq!(small("ur", 0.0, 0.0).work_zero_xy(), (0.0, 0.0));
-        for zr in ["ll", "lr", "ul", "ur", "c", "", "fallback"] {
-            let st = small(zr, 0.4, 0.2);
-            assert_eq!(st.work_zero_xy(), crate::toolpath::zero_offsets(&st));
-        }
-    }
-}
+mod stock_origin_tests;

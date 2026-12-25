@@ -108,7 +108,6 @@ fn a_record_keeps_the_settings_it_was_given() {
             groups: Vec::new(),
             overrides: Vec::new(),
             t: 6.0,
-            fp: u64::MAX,
             last: Vec::new(),
         },
         &p,
@@ -268,60 +267,6 @@ fn undo_and_redo_never_fit_again_and_an_idle_follow_runs_nothing() {
 }
 
 #[test]
-fn a_set_the_fit_cannot_recognise_keeps_its_shapes_and_its_record() {
-    let mut doc = box_doc();
-    let key = fitted(&mut doc, &FitParams::default());
-    let d = doc.data().clone();
-    let g = d.groups.iter().find(|g| g.id == key).unwrap().clone();
-    let rec = record(&d, key).unwrap().clone();
-    assert_eq!(rec.v, 2);
-    assert_eq!(rec.last.len(), rec.design.len());
-    let mut loops = d.loops.clone();
-    loops[0].pts[0] += 500;
-    // a version 1 record (no last shapes) made by another version: its last shapes are not what this one makes, and the
-    // members do not match them
-    let v1 = FitRecord {
-        v: 1,
-        last: Vec::new(),
-        ..rec.clone()
-    };
-    let other = FitRecord {
-        fp: rec.fp ^ 1,
-        ..v1.clone()
-    };
-    let e = refit(&loops, &g, &other, 9.0, None).unwrap_err();
-    assert!(
-        matches!(e, RegenError::Unfit(ref m) if m.contains("another version")),
-        "{e:?}"
-    );
-    assert_eq!(reversed(&loops, &g, &other), Err(Lost::Unknown));
-    // the same members with the record as made: changed since, detached; with or without the last shapes
-    for r in [&rec, &v1] {
-        let plan = refit(&loops, &g, r, 9.0, None).unwrap();
-        assert!(plan.members.is_empty());
-        assert_eq!(plan.group.map(|g| g.generated), Some(None));
-        assert_eq!(reversed(&loops, &g, r), Err(Lost::Changed));
-    }
-    // a version 1 record that does not say its thickness
-    let none = FitRecord {
-        t: 0.0,
-        ..v1.clone()
-    };
-    assert!(matches!(
-        refit(&d.loops, &g, &none, 9.0, None),
-        Err(RegenError::Unfit(_))
-    ));
-    // a version 1 record whose set is found is fitted again and written as version 2, as a record made now is
-    let fresh = refit(&d.loops, &g, &rec, 9.0, None).unwrap();
-    let upgraded = refit(&d.loops, &g, &v1, 9.0, None).unwrap();
-    assert_eq!(upgraded, fresh);
-    let Some(Some(Generated::FitJoints(r))) = upgraded.group.map(|g| g.generated) else {
-        panic!("still a fitted set")
-    };
-    assert_eq!((r.v, r.last.len()), (2, r.design.len()));
-}
-
-#[test]
 fn a_set_is_found_by_its_kept_last_shapes_whatever_the_fit_makes_of_the_design_now() {
     // as if another version of the fit had made the set: its members and the record's last shapes agree with each other,
     // but not with what this build makes of the design at that thickness
@@ -334,7 +279,6 @@ fn a_set_is_found_by_its_kept_last_shapes_whatever_the_fit_makes_of_the_design_n
     let i = loops.iter().position(|l| l.id == rec.last[0].id).unwrap();
     loops[i].pts[0] += 40;
     rec.last[0].pts[0] += 40;
-    rec.fp ^= 1;
     assert_eq!(reversed(&loops, &g, &rec), Ok(false));
     let plan = refit(&loops, &g, &rec, 9.0, None).unwrap();
     assert_eq!(plan.members.len(), rec.design.len(), "fitted again");
@@ -348,6 +292,9 @@ fn a_set_is_found_by_its_kept_last_shapes_whatever_the_fit_makes_of_the_design_n
     assert!(reversed(&loops, &g, &rec).is_ok());
     crate::shapes::translate(&mut loops[i], 1.0, 0.0);
     assert_eq!(reversed(&loops, &g, &rec), Err(Lost::Changed));
+    let plan = refit(&loops, &g, &rec, 9.0, None).unwrap();
+    assert!(plan.members.is_empty());
+    assert_eq!(plan.group.map(|g| g.generated), Some(None), "detached");
 }
 
 #[test]
@@ -419,7 +366,7 @@ fn a_record_with_a_design_that_cannot_be_read_is_never_fitted_and_nothing_panics
     let rec = record(&d, key).unwrap().clone();
     let sel: Selection = d.loops.iter().map(|l| l.id).collect();
     type Damage = fn(&mut FitRecord);
-    let unreadable: [(&str, Damage); 5] = [
+    let unreadable: [(&str, Damage); 7] = [
         ("odd-length points", |r| {
             r.design[0].pts.pop();
         }),
@@ -429,35 +376,30 @@ fn a_record_with_a_design_that_cannot_be_read_is_never_fitted_and_nothing_panics
         ("every shape empty", |r| {
             r.design.iter_mut().for_each(|s| s.pts.clear())
         }),
+        ("no last shapes", |r| r.last.clear()),
+        ("last shapes for other ids", |r| r.last.reverse()),
     ];
     for (name, damage) in unreadable {
-        // with and without the last shapes (version 1), and with those damaged the same way
-        for last in [true, false] {
-            let mut r = rec.clone();
-            damage(&mut r);
-            if !last {
-                r.last.clear();
-                r.v = 1;
-            }
-            assert!(!sound(&r), "{name}");
-            let e = refit(&d.loops, &g, &r, 9.0, None);
-            assert!(matches!(e, Err(RegenError::Unfit(_))), "{name}: {e:?}");
-            assert_eq!(reversed(&d.loops, &g, &r), Err(Lost::Unknown), "{name}");
-            // what the window and the overlay ask, and a new set made of these shapes
-            let mut w = d.clone();
-            let i = w.groups.iter().position(|x| x.id == key).unwrap();
-            w.groups[i].generated = Some(Generated::FitJoints(r));
-            assert!(
-                crate::tools::fit_joints::found(&w, &sel, None).is_none(),
-                "{name}"
-            );
-            let shapes: Vec<&LoopData> = w.loops.iter().collect();
-            let s = seed(&w.loops, &w.groups, &shapes);
-            assert_eq!(s.changed, rec.design.len(), "{name}: taken as they are");
-        }
+        let mut r = rec.clone();
+        damage(&mut r);
+        assert!(!sound(&r), "{name}");
+        let e = refit(&d.loops, &g, &r, 9.0, None);
+        assert!(matches!(e, Err(RegenError::Unfit(_))), "{name}: {e:?}");
+        assert_eq!(reversed(&d.loops, &g, &r), Err(Lost::Unreadable), "{name}");
+        // what the window and the overlay ask, and a new set made of these shapes
+        let mut w = d.clone();
+        let i = w.groups.iter().position(|x| x.id == key).unwrap();
+        w.groups[i].generated = Some(Generated::FitJoints(r));
+        assert!(
+            crate::tools::fit_joints::found(&w, &sel, None).is_none(),
+            "{name}"
+        );
+        let shapes: Vec<&LoopData> = w.loops.iter().collect();
+        let s = seed(&w.loops, &w.groups, &shapes);
+        assert_eq!(s.changed, rec.design.len(), "{name}: taken as they are");
     }
     // readable but degenerate or disagreeing data: no panic; fitted, detached or refused, never half done
-    let odd: [(&str, Damage); 5] = [
+    let odd: [(&str, Damage); 3] = [
         ("a shape of one point three times", |r| {
             r.design[0].pts = vec![5, 5, 5, 5, 5, 5];
         }),
@@ -466,10 +408,6 @@ fn a_record_with_a_design_that_cannot_be_read_is_never_fitted_and_nothing_panics
         }),
         ("last shapes of odd length", |r| {
             r.last[0].pts.pop();
-        }),
-        ("last shapes for other ids", |r| r.last.reverse()),
-        ("fewer last shapes", |r| {
-            r.last.pop();
         }),
     ];
     for (name, damage) in odd {

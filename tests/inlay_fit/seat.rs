@@ -18,9 +18,11 @@ pub struct Pair<'a> {
     pub plug: &'a Blank,
     /// The drawn shapes of the pocket on its blank (a shape in a shape is an island).
     pub outline: &'a [Vec<P2>],
-    /// A point of the pocket's drawing lies at `mirror - x`, `y + shift` on the plug's blank: the plug is drawn mirrored.
+    /// A point of the pocket's drawing lies at `mirror - x`, `y + shift` on the plug's blank: the plug is drawn mirrored, and then
+    /// turned by `turn` (the cosine and sine) about the blank's zero.
     pub mirror: f64,
     pub shift: f64,
+    pub turn: P2,
     /// How far the top of the plug's blank is meant to go below the pocket's surface, mm.
     pub seat: f64,
     /// Distance between the sample points, mm.
@@ -56,7 +58,8 @@ pub struct Fit {
 impl Pair<'_> {
     /// The same place on the plug's blank.
     pub fn on_plug(&self, p: P2) -> P2 {
-        [self.mirror - p[0], p[1] + self.shift]
+        let (x, y, [c, s]) = (self.mirror - p[0], p[1] + self.shift, self.turn);
+        [x * c - y * s, x * s + y * c]
     }
 
     /// Pocket surface plus plug height at `p`: the plug's blank top cannot come lower than this here. `None` without plug wood.

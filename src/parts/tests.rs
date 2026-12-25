@@ -277,12 +277,12 @@ fn moving_turning_deleting_and_picking_instances() {
     );
     assert_eq!(pick_instance(&d, [130.0, 50.0], 0.5), None);
     assert_eq!(
-        instances_in_box(&d, [100.0, 0.0, 200.0, 40.0], false),
-        vec![b]
+        crate::pick::in_box(&d, [100.0, 0.0, 200.0, 40.0], false, false),
+        BTreeSet::from([b])
     );
     assert_eq!(
-        instances_in_box(&d, [0.0, 0.0, 38.0, 40.0], true),
-        vec![a],
+        crate::pick::in_box(&d, [0.0, 0.0, 38.0, 40.0], true, false),
+        BTreeSet::from([a]),
         "touching"
     );
     assert!(
@@ -302,7 +302,7 @@ fn moving_turning_deleting_and_picking_instances() {
     );
     assert_eq!(duplicate_instances(&mut d, &both, 0.0, 50.0).len(), 2);
     let all: Selection = d.instances.iter().map(|i| i.id).collect();
-    assert!(delete_instances(&mut d, &all));
+    crate::cut_order::tests::delete(&mut d, &all);
     assert!(d.parts.is_empty(), "the Part goes with its last instance");
 }
 
@@ -526,7 +526,7 @@ fn inlays_need_one_placement() {
     let i1 = duplicate_instance(&mut d, i0, 40.0, 0.0).unwrap();
     let c = inlay_conflicts(&d);
     assert_eq!(c.len(), 1);
-    assert!(c[0].contains("'Star' (2 instances)"), "{c:?}");
+    assert!(c[0].contains("'Star', which is there 2 times"), "{c:?}");
     assert!(inlay_refused(&d, &Selection::from([s])).is_some());
     // a skipped instance is not cut, so one placement is left
     d.instances.iter_mut().find(|i| i.id == i1).unwrap().skip = true;
@@ -577,23 +577,33 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     assert_eq!(pick_instance(&d, [20.0, 120.0], 0.5), Some(second));
     assert_eq!(feature_instances(&d, a), Some(2));
     assert_eq!(
-        features_in_box(&d, [0.0, 0.0, 60.0, 40.0], false),
-        vec![a, b]
+        crate::pick::in_box(&d, [0.0, 0.0, 60.0, 40.0], false, true),
+        BTreeSet::from([a, b])
     );
     assert_eq!(
-        features_in_box(&d, [25.0, 0.0, 26.0, 40.0], true),
-        vec![a, b],
+        crate::pick::in_box(&d, [25.0, 0.0, 26.0, 40.0], true, true),
+        BTreeSet::from([a, b]),
         "touching"
     );
     assert_eq!(
         feature_label(&d, &Selection::from([a])).as_deref(),
-        Some("Part feature · 2 instances")
+        Some("Shape in a group · 2 copies")
     );
     assert_eq!(
         feature_label(&d, &Selection::from([a, b])).as_deref(),
-        Some("2 part features · 2 instances")
+        Some("2 shapes in a group · 2 copies")
     );
     assert_eq!(feature_label(&d, &BTreeSet::from([first])), None);
+    // of a group that is there once, and of two groups
+    let mut two = d.clone();
+    let lone = two.loops.first().unwrap().id;
+    make_part(&mut two, &Selection::from([lone]), "Other").unwrap();
+    let label = |sel| feature_label(&two, &sel);
+    assert_eq!(label([lone].into()).as_deref(), Some("Shape in a group"));
+    assert_eq!(
+        label([a, lone].into()).as_deref(),
+        Some("2 shapes in 2 groups")
+    );
 
     // attaching and detaching a feature edits the Part, so every instance follows
     assert!(shapes::edit_operation_shapes(

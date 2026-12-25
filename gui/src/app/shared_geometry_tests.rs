@@ -204,3 +204,24 @@ fn creating_a_third_operation_reuses_the_outline_before_new_timings_are_ready() 
         [1, 2].map(|n| OperationId::from_wire(n).unwrap())
     );
 }
+
+/// A placed group in the selection stands for every shape in it, in the menu as in the operation.
+#[test]
+fn edit_shapes_menu_adds_and_removes_a_whole_group() {
+    let mut r = Rig::new();
+    let shape = r.app.doc.data().loops[0].id;
+    let inst = (r.app)
+        .edit(None, |d| {
+            patiocnc_core::parts::make_part(d, &[shape].into_iter().collect(), "Group")
+        })
+        .expect("a group");
+    r.app.doc.set_selection([inst].into_iter().collect());
+    r.settle();
+    let ops = |r: &Rig| r.app.doc.data().parts[0].loops[0].ops.len();
+    r.click("Edit shapes…");
+    r.click("Add selected shapes");
+    assert_eq!(ops(&r), 2);
+    r.click("Edit shapes…");
+    r.click("Remove selected shapes");
+    assert_eq!(ops(&r), 1);
+}

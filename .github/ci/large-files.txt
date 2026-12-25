@@ -15,7 +15,6 @@
 63394 libraries/gen_bit_libraries.py
 54854 src/changes.rs
 66084 src/model.rs
-44561 src/parts.rs
 42171 src/shapes/ops.rs
 50915 src/toolpath/mod.rs
 42759 src/toolpath/strategy/vcarve/arc_guard.rs

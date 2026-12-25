@@ -63,7 +63,7 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 | Date | Decision |
 |---|---|
 | 23 December 2026 | **AD1–AD8 approved as recommended** in the table above, with the instruction to start AC0 and AC1a. AD5 replaces the answer of 20 December 2026 on node types. AD7's text and trace change still waits for AC0's figures, which go back to the maintainer before AC5 is claimed; AD2's question of converting at load stays open until AC6's report. |
-| 23 December 2026 | **The project format may be raised.** No real projects exist yet, so a newer format that older versions refuse is no obstacle. Format 5 holds the keys of this plan ([contract 2](#2-file-format-5)). |
+| 23 December 2026 | **The project format may be raised.** No real projects exist yet, so a newer format that older versions refuse is no obstacle. A new format number holds the keys of this plan ([contract 2](#2-file-format)). |
 
 ## Contracts
 
@@ -75,10 +75,10 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 - The point budget stays: an edit that would take the project past `MAX_LOAD_POINTS` is refused.
 - A shape that is in an operation keeps its operations, layer, name, start point and manual tabs through every edit here. Tabs and the start are remapped by measured arc length, as the native curves plan requires; an edit that splits a shape gives both pieces the operations of the source.
 
-### 2. File format 5
+### 2. File format
 
 - Two optional keys, both only on a curve shape: `n` inside `cv` (node types, one letter per node: `c`, `s`, `y`) and `pr` beside it (the primitive record).
-- A file holding either key is written as `v = 5` by every writer (save, recovery, export). A file without them keeps the lowest version that holds it, as decision M14 and G11 say (4 with nested groups, 3 with curves, else 2), byte for byte. `CURRENT_VERSION` becomes 5.
+- There is one project format, now 5 ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): `CURRENT_VERSION` is raised by one for these keys, and the samples and fixtures are saved again.
 - Validation is central, in `model::native`: a `pr` whose contour is not the one its record builds is refused, never repaired silently; `n` of the wrong length is refused; unknown letters are refused.
 - `docs/legacy.md` gets no new import rule: nothing old is rewritten.
 
@@ -152,7 +152,7 @@ All in Design, through `ACTIONS`, the Edit points session and the Path tool's en
 |---|---|---|---|
 | AC0 | Baseline: what converting costs in program length, accuracy and time | AD8 | S |
 | AC1a | Curve intersection | AD8 | M |
-| AC1b | Node types in the contour, format 5, the core node edits | AD5, #277 on `main` | M |
+| AC1b | Node types in the contour, a new format number, the core node edits | AD5, #277 on `main` | M |
 | AC2a | Primitive records, native drawing tools, Convert to curve | AD1–AD4, AC1b | L, may split by tool |
 | AC3a | Trim and the crossing snap keep curves | AC1a, AC2a | M |
 | AC3b | Fillet, Chamfer, Dogbone and Linked Fillet make arcs | AC2a | M |
@@ -242,13 +242,13 @@ Acceptance:  Analytic oracles for every pairing; touches, node crossings and ove
 Verify:      leaf
 ```
 
-### AC1b: Node types and format 5
+### AC1b: Node types and their format
 
 ```text
-Scope:       Optional node types on Contour with the rules of contract 5, their wire form `n`, format 5 and CURRENT_VERSION; core edits in curve::nodes (set type, refit on delete, delete segment, break, join) and their commands. No GUI beyond keeping today's actions working.
+Scope:       Optional node types on Contour with the rules of contract 5, their wire form `n`, CURRENT_VERSION raised; core edits in curve::nodes (set type, refit on delete, delete segment, break, join) and their commands. No GUI beyond keeping today's actions working.
 Owns:        src/curve/nodes.rs, src/curve/edit.rs, src/curve/ops.rs (Remap), src/model/native.rs, src/persistence/mod.rs, src/commands/curves.rs, src/why.rs (curve reasons). Overlap with open PRs: #277 (resolved by waiting for it).
 Depends on:  AD5; #277 merged into main.
-Plan:        docs/plans/all-curves.md#5-node-types, docs/plans/all-curves.md#2-file-format-5
+Plan:        docs/plans/all-curves.md#5-node-types, docs/plans/all-curves.md#2-file-format
 Acceptance:  Round trip of every type through save, recovery and export; a file without `n` or `pr` byte-identical to the parent's; refusals for a wrong length and unknown letters; a contradicted type read as corner with no point moved; types carried through reverse, split, delete, join and every transform; delete segment and join keep operations, start and tabs. Golden drift: none.
 Verify:      shared contract
 ```

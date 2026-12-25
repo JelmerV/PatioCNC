@@ -12,7 +12,9 @@ mod handles;
 mod hint;
 mod nodes;
 mod palette;
+pub(crate) mod placed;
 mod rulers;
+mod shapes_mesh;
 mod snap;
 #[cfg(test)]
 mod snap_curve_tests;
@@ -34,7 +36,7 @@ pub use self::hint::{tool_hint, tool_running, view3d_hint, HINTS};
 use self::interact::CanvasFrame;
 use self::nodes::*;
 use self::render::{sync_textures, RenderPrep};
-use self::rulers::*;
+pub(crate) use self::rulers::RULER;
 use self::snap::*;
 use self::tabs::*;
 pub(crate) use self::tools::{on_screen, CurveMarks, CurveMarksKey};
@@ -49,9 +51,24 @@ pub fn claims_escape(app: &App) -> bool {
         || (app.canvas.mode != Mode::Select && app.ui.canvas_policy().draw)
 }
 
+/// Whether this frame's Esc ended the typing in a text field, the search box or a name: egui has let go of the field already. Called
+/// every frame, as it remembers when a field had the keyboard.
+fn left_text_field(ctx: &egui::Context) -> bool {
+    let (id, frame) = (
+        egui::Id::unique("text_field_frame"),
+        ctx.cumulative_frame_nr(),
+    );
+    if ctx.text_edit_focused() {
+        ctx.data_mut(|d| d.insert_temp(id, frame));
+    }
+    ctx.input(|i| i.key_pressed(Key::Escape))
+        && (ctx.data(|d| d.get_temp::<u64>(id))).is_some_and(|f| frame.saturating_sub(f) <= 1)
+}
+
 pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // a right-click on the drawing counts as Esc: it is fed in as the key, so every place that listens for Esc answers it
-    if std::mem::take(&mut app.ui.esc_request) {
+    let clicked = std::mem::take(&mut app.ui.esc_request);
+    if clicked {
         ctx.input_mut(|i| {
             i.events.push(egui::Event::Key {
                 key: Key::Escape,
@@ -64,8 +81,10 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     }
     // egui releases focus at the start of Escape's frame. A menu still owns
     // that key until its contents are drawn, including a row's command menu.
-    if ctx.egui_wants_keyboard_input()
-        || crate::widgets::numeric_escape(ctx)
+    // A right-click is for the drawing, also when it took the keyboard from a field.
+    let left_field = left_text_field(ctx) || crate::widgets::numeric_escape(ctx);
+    if (left_field && !clicked)
+        || ctx.egui_wants_keyboard_input()
         || (ctx.input(|i| i.key_pressed(Key::Escape)) && crate::widgets::any_popup_open(ctx))
     {
         return;
@@ -73,7 +92,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // the shortcuts of the action list (`app::actions`, run by `App::action_keyboard`) are taken before this; what is left here
     // are the keys that mean something only inside a mode or a drag: Esc, Enter and C while drawing a line, the arrows.
     // While a session runs the action list's plain keys are off, and the session has the keys to itself.
-    let esc = ctx.input(|i| i.key_pressed(Key::Escape));
+    let esc = ctx.input(|i| i.key_pressed(Key::Escape)) && !crate::objlist::dragging(ctx);
     let keys = tools::keys(ctx);
     // a session (placing tabs, editing points) has the keys to itself: Esc goes one step back in it
     if let Some(s) = tools::session(app) {
@@ -111,7 +130,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             app.doc.sel_mut().clear();
             app.ui.op_sel.clear();
         } else if app.part_editing() && app.canvas.mode == Mode::Select {
-            app.finish_part_edit();
+            let _ = app.finish_part_edit();
         }
         // Esc with nothing left to cancel: Done
         else {
@@ -138,22 +157,17 @@ pub(super) fn arrow_step(app: &App, x: i8, y: i8, shift: bool) -> [f64; 2] {
     [x as f64 * step, y as f64 * step]
 }
 
-/// The clamp under `w`, unless a drawing shape is there (shapes win: their edge, or the inside of a selected one).
+/// The clamp under `w`, unless a press there takes a shape or Part (their edge, or the inside of a selected one).
 pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<usize> {
-    let d = app.doc.data();
-    let on_shape = d.loops.iter().any(|l| shapes::dist_to_loop(l, w) <= tol)
-        || d.loops
-            .iter()
-            .any(|l| app.doc.selection().contains(&l.id) && shapes::point_in_loop(l, w));
-    if on_shape {
-        return None;
-    }
     if !app.canvas.overlays.clamps {
         return None;
     }
-    d.clamps
+    app.doc
+        .data()
+        .clamps
         .iter()
         .rposition(|c| w[0] >= c.x && w[0] <= c.x + c.w && w[1] >= c.y && w[1] <= c.y + c.h)
+        .filter(|_| app.pick_target(w, tol).is_none())
 }
 
 /// Whether the drawing shows the toolpath, so that it can be clicked.
@@ -247,7 +261,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
 
     app.canvas.canvas_right = rect.right();
     app.canvas.canvas_left = rect.left();
-    app.canvas.bars_bottom = rect.top();
+    app.canvas.bars_bottom = crate::notices::clear_of(&app.canvas, rect).top();
 
     // beside the 3D view, the keys go to whichever the pointer is over
     let mine = !app.pointer_in_3d(&ctx);
@@ -338,7 +352,8 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     let tol = 6.0 / app.canvas.scale as f64;
     let hover_ids = if app.canvas.mode == Mode::Select && matches!(app.canvas.drag, Drag::None) {
         hover_w
-            .and_then(|p| app.pick_shape(p, tol))
+            .and_then(|p| app.pick_target(p, tol))
+            .map(|h| h.id(app.ui.canvas_policy().features))
             .and_then(|h| {
                 let d = app.doc.data();
                 d.loops
@@ -375,7 +390,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
             .collect(),
         _ => Vec::new(),
     };
-    // the placed Parts are snap targets too (not the ones being moved): worked out once per frame
+    // the placed Parts are snap targets too (not the ones being moved)
     app.canvas.snap.extra = if app.canvas.snap.osnap_on && !app.doc.data().instances.is_empty() {
         let skip = if moving_sel {
             app.doc.selection().clone()
@@ -384,7 +399,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         };
         app.instance_snap_shapes(&skip)
     } else {
-        Vec::new()
+        Default::default()
     };
 
     let frame = CanvasFrame {
@@ -412,6 +427,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     sync_textures(&ctx, &app.doc, &mut app.canvas);
     let prep = RenderPrep {
         sel_info: app.sel_info(),
+        placed: app.placed_shapes(),
         part_ghosts: app.part_edit_ghosts(),
         stale_ops: app.stale_ops(),
         drawing_findings: overlays::CHECKS.shown(app).then(|| app.drawing_findings()),

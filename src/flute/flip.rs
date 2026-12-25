@@ -83,7 +83,7 @@ pub(crate) fn dropped(ops: &mut [Operation], gone: &HashSet<ObjectId>) {
 }
 
 /// [`dropped`] for an edit that worked on a whole project: the shapes `before` had and `after` has not. A shape neither has is left
-/// alone: the Part editor's own drawing holds the Part only, and its operations still name flipped paths outside it.
+/// alone: the group editor's own drawing holds the Part only, and its operations still name flipped paths outside it.
 pub(crate) fn forget_removed(before: &ProjectData, after: &mut ProjectData) {
     if !any(after) {
         return;

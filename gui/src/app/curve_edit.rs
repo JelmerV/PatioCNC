@@ -277,7 +277,8 @@ impl App {
                     self.canvas.node_sel.clear();
                 }
                 if let Some(m) = said {
-                    self.say(Level::Info, m);
+                    let level = if changed { Level::Info } else { Level::Warning };
+                    self.say(level, m);
                 }
             }
             Err(JoinError::Refused(why)) => self.say(Level::Warning, tr(why).into()),

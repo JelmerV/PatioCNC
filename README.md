@@ -69,7 +69,7 @@ PatioCNC needs Rust 1.95 or newer (the core crate and the command-line tool alon
     cargo run --release -p patiocnc-gui
     cargo run --release -p patiocnc-gui -- path/to/project.patio
 
-Projects save as `.patio` files. Existing `.json` projects, and the `.putia` and `.putiacnc` projects of PutiaCNC, still open in the GUI and command-line tool; Save writes such a project as a new `.patio` file and leaves the old one as it is.
+Projects save as `.patio` files. The `.json`, `.putia` and `.putiacnc` projects of PutiaCNC still open in the GUI and command-line tool; Save writes such a project as a new `.patio` file and leaves the old one as it is. Projects of earlier PatioCNC versions do not open.
 
 The program is called `patiocnc`. Your tool and machine libraries are stored per user (set `PATIOCNC_CONFIG_DIR` to use another folder). On its first start PatioCNC copies the setup of PutiaCNC (its machines, tool libraries, preferences and recovery snapshots) from PutiaCNC's folder when it finds one, and leaves that folder as it is.
 

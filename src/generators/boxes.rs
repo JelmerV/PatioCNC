@@ -210,8 +210,7 @@ impl DynGenerator for Boxes {
                     }
                     None => {
                         let like = set[0];
-                        (l.grp, l.ug, l.lay, l.ops) =
-                            (Some(key), like.ug, like.lay, like.ops.clone());
+                        (l.grp, l.lay, l.ops) = (Some(key), like.lay, like.ops.clone());
                         (l.hide, l.lock) = (like.hide, like.lock);
                         l.id = handle();
                     }

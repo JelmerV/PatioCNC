@@ -2,4 +2,6 @@
 use super::*;
 
 mod part_export;
+mod part_groups;
 mod persistence;
+mod whole_groups;

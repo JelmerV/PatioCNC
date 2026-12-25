@@ -1,4 +1,4 @@
-//! Drawing commands (Ext 2a-2): replacing one shape, detaching shapes from an operation and grouping. Clean up, fillet and
+//! Drawing commands (Ext 2a-2): replacing one shape, and detaching shapes from an operation. Clean up, fillet and
 //! chamfer and dog-bones are registered tools now (`crate::tools`); what they share with them is [`unmake_texts`].
 
 use crate::selection::Selection;
@@ -6,8 +6,7 @@ use crate::selection::Selection;
 use super::{edit_shapes, run, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
-use crate::i18n::tr;
-use crate::ids::{LayerId, OperationId};
+use crate::ids::OperationId;
 use crate::model::{LoopData, ProjectData};
 
 /// Makes the texts `texts` plain outlines: their shapes leave the group, and the group goes.
@@ -33,15 +32,4 @@ pub fn detach(
     op: OperationId,
 ) -> Result<Outcome<bool>, EditError> {
     run(doc, None, |d| crate::deps::detach(d, ids, op))
-}
-
-/// Group: the objects `ids` become one group on layer `target`; see `selection::group_on_layer`.
-pub fn group_on_layer(
-    doc: &mut Document,
-    ids: &Selection,
-    target: LayerId,
-) -> Result<Outcome<Option<Selection>>, EditError> {
-    run(doc, Some(tr("Group")), |d| {
-        crate::selection::group_on_layer(d, ids, target)
-    })
 }

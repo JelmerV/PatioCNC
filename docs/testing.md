@@ -37,8 +37,8 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   an installed local post to a built-in while retaining the same package files, and whole/split/plug exports with semicolon or no
   comments, line numbers and CRLF. Pre-0.8 machine settings require reselection. an old project (the two files from history in
   `tests/fixtures/old-project/`; its hand-made `air_cut_job` opens with no note) opens with the note and cannot export until a
-  machine is chosen (in the core, `src/machines/`; in the app, `gui/src/machmgr.rs`; on the command line, `tests/cli.rs`), a config
-  folder with only an old `machines.json` starts with the default machine and one note and leaves the file as it is, and an old post
+  machine is chosen (in the core, `src/machines/`; in the app, `gui/src/machmgr.rs`; on the command line, `tests/cli.rs`), a machine
+  without a safe Z is refused and its folder left as it is, a machine index of another version is set aside with a note, and an old post
   value (`""`, `"mach"`, `"grblhal"`, none) is refused with its name wherever a machine is read, imported or exported
   (`src/post/machine.rs`).
 - **The TX-35 package** (`tests/tx35.rs`): `examples/machines/tx35` on `tests/data/tx35_two_tools.project.json`, as the file is

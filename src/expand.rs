@@ -1,27 +1,31 @@
 //! One expansion: the project as it is cut and as it is drawn, with the copies of live arrays and the shapes of placed Part
-//! instances made from their originals.
+//! instances, and of the groups nested in them (`nesting`), made from their originals.
 //!
 //! Cutting and drawing have opposite rules for `skip` and `hide`, so there are two entry points over one shared core (the cells of
 //! an array, the placement of an instance, `parts::shape_world` for winding, start points and shape metadata):
 //! - [`for_cutting`] (the generator, the checks, the pieces, the setup sheet, the cache keys): a skipped instance, and every array
 //!   copy of one, makes no shape and no tab; a hidden instance, shape or layer is cut as usual. A project with no live array, no
 //!   instance, no Part and no operation by layer comes back borrowed and unchanged, and the result has none left (a shape on an
-//!   operation's layers is linked to it, and the operation's `layers` emptied), so expanding twice is expanding once.
+//!   operation's layers is linked to it, and the operation's `layers` emptied), so expanding twice is expanding once. The shapes
+//!   come in the cutting order (`cut_order`).
 //!   A project with flipped flute paths comes back as a copy too, with the flips resolved to its shapes (`flute::project`).
 //! - [`for_display`] (the 2D canvas): the synthetic shapes only, a skipped instance included and marked (`ShapeRef::skipped`), a
 //!   hidden instance, shape or layer left out.
 //!
 //! Every synthetic shape gets an id at or above [`EXPANDED_ID`], derived from where it came from (the instance, the array cell and
-//! the original shape), so adding or skipping an instance never changes another shape's id and the per-operation cache keys stay.
+//! the original shape; for a nested group the whole path of instances), so adding or skipping an instance never changes another
+//! shape's id and the per-operation cache keys stay.
 //! The canvas carries these as `SyntheticId` alongside geometry and provenance. Only the temporary cutting projection
 //! encodes them in loop and tab IDs for existing consumers.
 use crate::arrays::{self, Cell};
-use crate::ids::ObjectId;
+use crate::cut_order::{Order, Slot};
+use crate::ids::{ObjectId, OperationId};
 use crate::model::{GridArray, LoopData, PartInstance, ProjectData};
+use crate::nesting::{Defs, Level};
 use crate::parts;
-use crate::shapes;
+use crate::shapes::{self, linked::Feature};
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub use crate::ids::EXPANDED_ID;
 
@@ -40,11 +44,15 @@ impl SyntheticId {
 }
 
 /// Where a shape of an expansion came from: the original shape's id (a top-level shape, or a shape of a Part), the instance it was
-/// placed by, the live-array cell `(array, column, row)` that copied it, and whether it is not cut (its instance is skipped).
+/// placed by, the live-array cell `(array, column, row)` that copied it, and whether it is not cut (its instance, or a group it is
+/// nested in, is skipped).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShapeRef {
     pub shape: ObjectId,
+    /// The top-level instance: what a click on the shape selects.
     pub instance: Option<ObjectId>,
+    /// The instance that places the shape's own group: `instance`, or one nested in it.
+    pub within: Option<ObjectId>,
     pub cell: Option<CellId>,
     pub skipped: bool,
 }
@@ -115,12 +123,17 @@ fn by_layer(d: &ProjectData) -> bool {
 /// The joint bounding box of a live array's originals on the stock: its shapes and its instances. The pitch and the mirror centre
 /// of the cells come from it.
 pub fn originals_bbox(d: &ProjectData, g: &GridArray) -> Option<[f64; 4]> {
+    originals_bbox_in(d, &Defs::new(d), g)
+}
+
+/// [`originals_bbox`] with the definitions of `d` at hand, for a pass over many arrays.
+fn originals_bbox_in(d: &ProjectData, defs: &Defs, g: &GridArray) -> Option<[f64; 4]> {
     let shapes = shapes::bbox_many(d.loops.iter().filter(|l| l.arr == Some(g.id)));
     let insts = d
         .instances
         .iter()
         .filter(|i| i.arr == Some(g.id))
-        .filter_map(|i| parts::part_bbox(d, i));
+        .filter_map(|i| parts::part_bbox_in(defs, i));
     shapes.into_iter().chain(insts).reduce(|a, b| {
         [
             a[0].min(b[0]),
@@ -133,9 +146,13 @@ pub fn originals_bbox(d: &ProjectData, g: &GridArray) -> Option<[f64; 4]> {
 
 /// The copies of every live array's top-level originals, cell by cell, laid out about the joint box of all its originals.
 pub fn shape_copies(d: &ProjectData) -> Vec<arrays::Copy> {
+    if d.arrays.is_empty() {
+        return vec![];
+    }
+    let defs = Defs::new(d);
     d.arrays
         .iter()
-        .flat_map(|g| match originals_bbox(d, g) {
+        .flat_map(|g| match originals_bbox_in(d, &defs, g) {
             Some(b) => arrays::place_at(&d.loops, &arrays::originals(d, g.id), g, b),
             None => vec![],
         })
@@ -161,9 +178,13 @@ pub fn place_in_cell(inst: &PartInstance, cell: &Cell, c: [f64; 2]) -> PartInsta
 /// An array copy's cell: the array's id, its column and its row.
 pub type CellId = (i64, u32, u32);
 
-/// Every placement of an instance: the instances themselves, then the array copies of instances, array by array and cell by cell,
-/// each with the cell it came from. A copy of a skipped instance is skipped.
+/// Every placement of a top-level instance: the instances themselves, then the array copies of instances, array by array and cell
+/// by cell, each with the cell it came from. A copy of a skipped instance is skipped.
 pub fn placements(d: &ProjectData) -> Vec<(PartInstance, Option<CellId>)> {
+    placements_in(d, &Defs::new(d))
+}
+
+fn placements_in(d: &ProjectData, defs: &Defs) -> Vec<(PartInstance, Option<CellId>)> {
     let mut out: Vec<_> = d.instances.iter().map(|i| (i.clone(), None)).collect();
     for g in &d.arrays {
         let origs: Vec<&PartInstance> =
@@ -171,7 +192,7 @@ pub fn placements(d: &ProjectData) -> Vec<(PartInstance, Option<CellId>)> {
         if origs.is_empty() {
             continue;
         }
-        let Some(b) = originals_bbox(d, g) else {
+        let Some(b) = originals_bbox_in(d, defs, g) else {
             continue;
         };
         let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
@@ -184,39 +205,75 @@ pub fn placements(d: &ProjectData) -> Vec<(PartInstance, Option<CellId>)> {
     out
 }
 
-/// The shapes of one placement of an instance, with expanded ids, no groups and no live array.
-fn instance_shapes(
-    d: &ProjectData,
-    inst: &PartInstance,
+/// The shapes of one level of an instance's placement (`nesting::Defs::levels`), with expanded ids, no groups and no live array.
+/// `top` is the instance on the drawing.
+fn level_shapes(
+    level: &Level,
+    top: ObjectId,
     cell: Option<CellId>,
     seen: &mut HashSet<SyntheticId>,
 ) -> Vec<ExpandedShape> {
-    let Some(part) = parts::part_of(d, inst) else {
-        return vec![];
-    };
+    let place = level.place.as_ref();
     let (arr, col, row) = cell.unwrap_or((0, 0, 0));
-    part.loops
+    level
+        .part
+        .loops
         .iter()
         .map(|pl| {
-            let mut l = parts::shape_world(inst, pl);
-            let id = unique(seen, expanded_id(inst.id.get(), arr, col, row, pl.id.get()));
+            let mut l = parts::shape_world(place, pl);
+            let id = unique(seen, expanded_id(level.key, arr, col, row, pl.id.get()));
             l.id = ObjectId::NONE;
-            l.hide |= inst.hide;
+            l.hide |= place.hide;
             l.grp = None;
-            l.ug = None;
             l.arr = None;
             ExpandedShape {
                 id,
                 geometry: l,
                 source: ShapeRef {
                     shape: pl.id,
-                    instance: Some(inst.id),
+                    instance: Some(top),
+                    within: Some(place.id),
                     cell,
-                    skipped: inst.skip,
+                    skipped: place.skip,
                 },
             }
         })
         .collect()
+}
+
+/// What [`cut`] needs to put the shapes it makes in the cutting order: one slot per shape, in the order they are made.
+struct Ordering {
+    slots: Vec<Slot>,
+    /// Each array's index, by id.
+    arrays: HashMap<i64, usize>,
+    /// Each instance's first place, by id, and the number of places so far.
+    places: HashMap<ObjectId, usize>,
+    count: usize,
+}
+
+impl Ordering {
+    /// None when the project has no key: the shapes are made in the default order.
+    fn new(d: &ProjectData) -> Option<Self> {
+        (!d.cut_order.is_empty()).then(|| Self {
+            slots: (d.loops.iter().enumerate())
+                .map(|(index, l)| Slot {
+                    shape: l.id,
+                    place: None,
+                    index,
+                    cell: None,
+                })
+                .collect(),
+            arrays: (d.arrays.iter().enumerate().rev())
+                .map(|(i, g)| (g.id, i))
+                .collect(),
+            places: HashMap::new(),
+            count: 0,
+        })
+    }
+
+    fn cell(&self, (array, col, row): CellId) -> (usize, u32, u32) {
+        (self.arrays.get(&array).copied().unwrap_or(0), row, col)
+    }
 }
 
 fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef>) {
@@ -227,6 +284,7 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
                 .map(|l| ShapeRef {
                     shape: l.id,
                     instance: None,
+                    within: None,
                     cell: None,
                     skipped: false,
                 })
@@ -241,10 +299,26 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
     let mut e = d.clone();
     let mut prov = own(d);
     let mut seen = HashSet::new();
+    let mut ordering = Ordering::new(d);
+    let at: HashMap<ObjectId, usize> = match &ordering {
+        Some(_) => (d.loops.iter().enumerate().rev())
+            .map(|(i, l)| (l.id, i))
+            .collect(),
+        None => HashMap::new(),
+    };
     for cp in shape_copies(d) {
+        if let Some(o) = &mut ordering {
+            o.slots.push(Slot {
+                shape: cp.src,
+                place: None,
+                index: at.get(&cp.src).copied().unwrap_or(0),
+                cell: Some(o.cell((cp.array, cp.cell.col, cp.cell.row))),
+            });
+        }
         let r = ShapeRef {
             shape: cp.src,
             instance: None,
+            within: None,
             cell: Some((cp.array, cp.cell.col, cp.cell.row)),
             skipped: false,
         };
@@ -257,44 +331,86 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
             prov.push(r);
         }
     }
-    for (inst, cell) in placements(d) {
-        // made before the skip test, so the ids handed out follow the same order as in `for_display`
-        let mut made = instance_shapes(d, &inst, cell, &mut seen);
-        if inst.skip {
-            continue;
-        }
-        let Some(part) = parts::part_of(d, &inst) else {
-            continue;
-        };
-        for shape in &mut made {
-            shape.geometry.id = shape.id.cutting_id();
-        }
-        // the Part's manual tabs, for the operations placing tabs by hand only: an operation with evenly spaced tabs stays so
-        for o in e.ops.iter_mut().filter(|o| o.p.tabs) {
-            let Some(v) = o.p.tab_pts.as_mut() else {
+    let defs = Defs::new(d);
+    // the linked plugs in groups and the pockets that never take them by layer, as `op_cuts_by_layer` says of loose ones
+    let mut plugs: HashMap<ObjectId, OperationId> = HashMap::new();
+    for (inst, cell) in placements_in(d, &defs) {
+        let levels = defs.levels(&inst);
+        let base = ordering.as_mut().map_or(0, |o| {
+            let base = *o.places.entry(inst.id).or_insert(o.count);
+            if cell.is_none() {
+                o.count += levels.len();
+            }
+            base
+        });
+        for (k, level) in levels.iter().enumerate() {
+            // made before the skip test, so the ids handed out follow the same order as in `for_display`
+            let mut made = level_shapes(level, inst.id, cell, &mut seen);
+            if level.place.skip {
                 continue;
-            };
-            for t in part.tabs.iter().filter(|t| t.op == o.id) {
-                if let Some(shape) = made.iter().find(|shape| shape.source.shape == t.s) {
-                    v.extend(parts::tab_on(&inst, t, &shape.geometry));
+            }
+            for shape in &mut made {
+                shape.geometry.id = shape.id.cutting_id();
+            }
+            for g in &level.part.groups {
+                if let Some(Feature::InlayPlug { pocket, .. }) = &g.linked {
+                    let own = made.iter().zip(&level.part.loops);
+                    plugs.extend(
+                        own.filter(|(_, l)| l.grp == Some(g.id))
+                            .map(|(shape, _)| (shape.geometry.id, *pocket)),
+                    );
+                }
+            }
+            let mut by_source: HashMap<ObjectId, usize> = HashMap::new();
+            if !level.part.tabs.is_empty() {
+                for (i, shape) in made.iter().enumerate() {
+                    by_source.entry(shape.source.shape).or_insert(i);
+                }
+            }
+            // the Part's manual tabs, for the operations placing tabs by hand only: an operation with evenly spaced tabs stays so
+            for o in e.ops.iter_mut().filter(|o| o.p.tabs) {
+                let Some(v) = o.p.tab_pts.as_mut() else {
+                    continue;
+                };
+                for t in level.part.tabs.iter().filter(|t| t.op == o.id) {
+                    if let Some(&i) = by_source.get(&t.s) {
+                        v.extend(parts::tab_on(&level.place, t, &made[i].geometry));
+                    }
+                }
+            }
+            for (index, shape) in made.into_iter().enumerate() {
+                if let Some(o) = &mut ordering {
+                    o.slots.push(Slot {
+                        shape: shape.source.shape,
+                        place: Some(base + k),
+                        index,
+                        cell: cell.map(|c| o.cell(c)),
+                    });
+                }
+                e.loops.push(shape.geometry);
+                if provenance {
+                    prov.push(shape.source);
                 }
             }
         }
-        for shape in made {
-            e.loops.push(shape.geometry);
-            if provenance {
-                prov.push(shape.source);
-            }
+    }
+    debug_assert!(ordering.iter().all(|o| o.slots.len() == e.loops.len()));
+    if let Some(o) = ordering.filter(|o| o.slots.len() == e.loops.len()) {
+        let order = Order::new(d, &defs, &d.cut_order).sorted(&o.slots);
+        let mut loops: Vec<Option<LoopData>> = e.loops.drain(..).map(Some).collect();
+        e.loops = order.iter().filter_map(|&i| loops[i].take()).collect();
+        if provenance {
+            prov = order.iter().map(|&i| prov[i]).collect();
         }
     }
     // operations by layer: each shape on an operation's layers (array copies and Part shapes included, hidden layers too) is cut by
     // it, once, as if it were linked; the copy then holds the links only, so expanding it again changes nothing
     if by_layer(d) {
         for l in e.loops.iter_mut() {
-            let by: Vec<crate::ids::OperationId> = d
+            let by: Vec<OperationId> = d
                 .ops
                 .iter()
-                .filter(|o| d.op_cuts_by_layer(o, l))
+                .filter(|o| d.op_cuts_by_layer(o, l) && plugs.get(&l.id) != Some(&o.id))
                 .map(|o| o.id)
                 .collect();
             for id in by {
@@ -311,6 +427,7 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
     e.arrays.clear();
     e.parts.clear();
     e.instances.clear();
+    e.cut_order.clear();
     (Cow::Owned(e), prov)
 }
 
@@ -354,18 +471,22 @@ pub fn for_display(d: &ProjectData) -> DisplayExpanded {
             source: ShapeRef {
                 shape: cp.src,
                 instance: None,
+                within: None,
                 cell: Some((cp.array, cp.cell.col, cp.cell.row)),
                 skipped: false,
             },
         });
     }
-    for (inst, cell) in placements(d) {
-        let made = instance_shapes(d, &inst, cell, &mut seen);
-        if inst.hide {
-            continue;
+    let defs = Defs::new(d);
+    for (inst, cell) in placements_in(d, &defs) {
+        for level in defs.levels(&inst) {
+            let made = level_shapes(&level, inst.id, cell, &mut seen);
+            if level.place.hide {
+                continue;
+            }
+            out.shapes
+                .extend(made.into_iter().filter(|s| !d.shape_hidden(&s.geometry)));
         }
-        out.shapes
-            .extend(made.into_iter().filter(|s| !d.shape_hidden(&s.geometry)));
     }
     out
 }
@@ -455,7 +576,7 @@ mod tests {
         assert_eq!(e.provenance.len(), x.loops.len());
         assert!(x.loops[1..]
             .iter()
-            .all(|l| l.id.get() >= EXPANDED_ID && l.grp.is_none() && l.ug.is_none()));
+            .all(|l| l.id.get() >= EXPANDED_ID && l.grp.is_none()));
         assert_eq!(x.loops.iter().filter(|l| l.uses_operation(prof)).count(), 4);
         assert_eq!(
             x.loops.iter().filter(|l| l.uses_operation(pocket)).count(),

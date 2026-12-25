@@ -76,6 +76,11 @@ impl App {
         if self.scenes.stale_demo.is_some() && self.tp.state.output.is_some() {
             return;
         }
+        if !self.tabs_looked_up() {
+            // it starts when they are
+            self.tp.state.gen_pending = true;
+            return;
+        }
         if let Some(cancel) = self.tp.jobs.gen_cancel.take() {
             cancel.cancel();
         }
@@ -85,7 +90,7 @@ impl App {
         } else {
             Units::Metric
         };
-        let data = std::sync::Arc::new(self.whole_job().into_owned());
+        let data = std::sync::Arc::new(self.whole_job_told());
         self.tp.state.gen_from = Some(std::sync::Arc::clone(&data));
         let cache = self.tp.state.gen_cache.clone();
         let cancel = patiocnc_core::toolpath::Cancel::new();
@@ -278,7 +283,7 @@ impl App {
         });
     }
 
-    pub(super) fn apply_generated(
+    pub(crate) fn apply_generated(
         &mut self,
         r: Result<Vec<patiocnc_core::pieces::PartOutput>, String>,
         ms: f64,
@@ -333,10 +338,15 @@ impl App {
         }
         self.tp.state.gen_ms = ms;
         self.record_generation(ms, false);
-        // the warnings are worked out beside the UI: they replay the whole program
-        self.tp.state.checks.clear();
-        self.ui.check_sel = None;
+        // the warnings are worked out beside the UI: they replay the whole program. The ones of the program before stay until the
+        // new ones replace them (`checks_ver` says they are not about this one), unless there is no program at all
         self.tp.jobs.checks_job = None;
+        if self.tp.state.output.is_none() {
+            self.tp.clear_checks();
+        }
+        // a warning picked, or a jump to its move, was of the program before
+        self.ui.check_sel = None;
+        self.ui.v3.goto_mv = None;
         // a newer change is already waiting: its toolpath gets the checks, not this one
         if self.tp.state.gen_pending {
             return;
@@ -393,6 +403,8 @@ impl App {
             crate::jobs::Poll::Ready((v, f)) => {
                 if v == self.tp.state.out_ver {
                     self.tp.state.clamp_hits = patiocnc_core::checks::clamp_hits(&f);
+                    let checked = self.tp.state.out_from.as_ref();
+                    self.tp.state.clamps_checked = checked.map_or(0, |d| d.clamps.len());
                     self.tp.state.checks.set(f);
                     self.tp.state.checks_ver = v;
                     self.tp.add_setting_warnings();

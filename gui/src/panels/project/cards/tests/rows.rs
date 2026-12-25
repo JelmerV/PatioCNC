@@ -96,6 +96,7 @@ fn draw_with_count(
         prev_id: None,
         loops: &[],
         features: &[],
+        picked: &Default::default(),
         by_layer: &[],
         layer_names: &[],
         tools,

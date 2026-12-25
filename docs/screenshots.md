@@ -48,7 +48,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_NODE_EDIT=i`, `PATIOCNC_TAB_EDIT`, `PATIOCNC_ROTATE` | Starts point editing, tab placing or rotate mode. |
 | `PATIOCNC_TAB_EDIT=1` | The first operation gets manual tabs and is in tab placement (shows the Done button). |
 | `PATIOCNC_EXPORT_SPLIT=tool\|operation` | The split chosen in the export window (use with `PATIOCNC_SHOW_EXPORT`). |
-| `PATIOCNC_DESELECT` | Nothing is selected, after the `PATIOCNC_SHOW_*` tool windows are opened (to see their empty state). |
+| `PATIOCNC_DESELECT` | Nothing is selected, after the `PATIOCNC_SHOW_*` tools are opened (to see their empty state). |
 | `PATIOCNC_SHOW_ERR[=warning|info]` | Shows a sample message in the banner: an error by default, or a warning or information. |
 | `PATIOCNC_DROPUP=snap_menu\|guides_menu` | Opens that drop-up menu of the bottom bar. |
 | `PATIOCNC_APPLY_NOTHING=array\|combine\|corners` | Opens that tool on a case where Apply changes nothing and presses Apply once, to see where its message goes. |

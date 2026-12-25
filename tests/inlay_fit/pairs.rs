@@ -2,6 +2,7 @@
 use super::seat::{bounds, Fit, Pair};
 use super::surface::{Blank, P2};
 use crate::toolpath_hunt::drawing;
+use patiocnc_core::document::Document;
 use patiocnc_core::model::{PlugPiece, ProjectData, Tool, Units};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::toolpath::NoteCode;
@@ -45,6 +46,8 @@ pub struct Job {
     /// Where a picture of the seated pair is cut, on the stock (the shapes lie 14 mm from its corner); `None`: through the place
     /// where the plug touches first.
     pub look: Option<(P2, P2)>,
+    /// The shapes and the plug are in a group, turned by so many degrees and mirrored first or not.
+    pub grouped: Option<(f64, bool)>,
 }
 
 impl Job {
@@ -65,6 +68,7 @@ impl Job {
             blank: None,
             inch: false,
             look: None,
+            grouped: None,
         }
     }
 
@@ -108,7 +112,33 @@ impl Job {
             };
             shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
         }
-        f.data
+        if let Some((turn, mirror)) = self.grouped {
+            let all = d.loops.iter().map(|l| l.id).collect();
+            let at = patiocnc_core::parts::make_part(d, &all, "Inlay").expect("a group");
+            let i = d.instances.iter_mut().find(|i| i.id == at).unwrap();
+            (i.rot_deg, i.mirror) = (turn, mirror);
+            let cut = drawing::shapes(d);
+            let on_stock = if self.blank.is_some() {
+                &cut[..1]
+            } else {
+                &cut
+            };
+            let all: Vec<Vec<P2>> = on_stock.iter().flat_map(|s| s.closed.clone()).collect();
+            let b = bounds(&all);
+            let i = d.instances.iter_mut().find(|i| i.id == at).unwrap();
+            // whole thousandths, as a group is placed
+            let by = |v: f64| (v * 1000.0).round() / 1000.0;
+            (i.x, i.y) = (by(i.x + room - b[0]), by(i.y + room - b[1]));
+            (d.stock.w, d.stock.h) = (b[2] - b[0] + 2.0 * room, b[3] - b[1] + 2.0 * room);
+            // the blank stays where it was when its plug turns: put round it again
+            let b = bounds(&drawing::shapes(d)[1].closed);
+            if let Some(p) = &mut d.ops[1].p.piece {
+                (p.x, p.y) = (b[0] - room, b[1] - room);
+                (p.w, p.h) = (b[2] - b[0] + 2.0 * room, b[3] - b[1] + 2.0 * room);
+            }
+        }
+        // as the app opens it: the plug follows its place
+        Document::new(f, String::new()).data().clone()
     }
 }
 
@@ -120,6 +150,7 @@ pub struct Cut {
     pub outline: Vec<Vec<P2>>,
     pub mirror: f64,
     pub shift: f64,
+    pub turn: P2,
     pub seat: f64,
     /// What the app said: code and sentence.
     pub notes: Vec<(NoteCode, String)>,
@@ -141,6 +172,7 @@ impl Cut {
             outline: &self.outline,
             mirror: self.mirror,
             shift: self.shift,
+            turn: self.turn,
             seat: self.seat,
             cell,
         }
@@ -166,6 +198,47 @@ pub fn designed_seat(d: &ProjectData) -> f64 {
 }
 /// The app's own room under a plug, mm.
 pub const ROOM: f64 = 0.3;
+
+/// The mirror, shift and turn that put the pocket's outline on the plug's, whichever way that one lies: tried from every corner of
+/// the first outline, both ways round. Its corners must fit within 0.002 mm (both are drawn in whole thousandths).
+fn onto(outline: &[Vec<P2>], plug: &[Vec<P2>], origin: P2) -> (f64, f64, P2) {
+    let p: Vec<P2> = outline[0].iter().map(|q| [-q[0], q[1]]).collect();
+    let q: Vec<P2> = (plug[0].iter())
+        .map(|q| [q[0] - origin[0], q[1] - origin[1]])
+        .collect();
+    let n = p.len();
+    assert_eq!(n, q.len(), "the plug has other corners");
+    let mid = |v: &[P2]| [0, 1].map(|k| v.iter().map(|q| q[k]).sum::<f64>() / n as f64);
+    let (mp, mq) = (mid(&p), mid(&q));
+    let mut best = (f64::MAX, [1.0, 0.0]);
+    for from in 0..n {
+        for back in [false, true] {
+            let at = |i: usize| q[(if back { n - i } else { i } + from) % n];
+            let (mut c, mut s) = (0.0, 0.0);
+            for (i, u) in p.iter().enumerate() {
+                let (u, v) = ([u[0] - mp[0], u[1] - mp[1]], at(i));
+                let v = [v[0] - mq[0], v[1] - mq[1]];
+                c += u[0] * v[0] + u[1] * v[1];
+                s += u[0] * v[1] - u[1] * v[0];
+            }
+            let long = c.hypot(s).max(1e-12);
+            let (c, s) = (c / long, s / long);
+            let off = p.iter().enumerate().map(|(i, u)| {
+                let (x, y, v) = (u[0] - mp[0], u[1] - mp[1], at(i));
+                (mq[0] + x * c - y * s - v[0]).hypot(mq[1] + x * s + y * c - v[1])
+            });
+            let off = off.fold(0.0, f64::max);
+            if off < best.0 {
+                best = (off, [c, s]);
+            }
+        }
+    }
+    let (off, [c, s]) = best;
+    assert!(off < 0.002, "the plug is no mirror image: {off}");
+    // where the middle comes from, turned back
+    let back = [mq[0] * c + mq[1] * s, mq[1] * c - mq[0] * s];
+    (back[0] - mp[0], back[1] - mp[1], [c, s])
+}
 
 /// Generates the job's programs and replays them. `Err`: the app refuses the job, with its words.
 pub fn cut(job: &Job) -> Result<Cut, String> {
@@ -214,10 +287,15 @@ pub fn cut(job: &Job) -> Result<Cut, String> {
         }
         _ => (None, [0.0, 0.0]),
     };
+    let (mirror, shift, turn) = match job.grouped {
+        None => (b[0] - origin[0] + a[2], b[1] - origin[1] - a[1], [1.0, 0.0]),
+        Some(_) => onto(&outline, &drawn_plug, origin),
+    };
     Ok(Cut {
         seat: designed_seat(&data),
-        mirror: b[0] - origin[0] + a[2],
-        shift: b[1] - origin[1] - a[1],
+        mirror,
+        shift,
+        turn,
         notes: parts
             .iter()
             .flat_map(|p| &p.out.notes)
@@ -423,6 +501,7 @@ impl Hand {
             outline: &[vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]],
             mirror: HAND_SIZE[0],
             shift: 0.0,
+            turn: [1.0, 0.0],
             seat: 2.0 - self.glue,
             cell: 0.05,
         }

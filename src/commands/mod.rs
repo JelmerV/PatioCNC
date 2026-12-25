@@ -8,14 +8,14 @@
 //! read the edited shapes make of the edit (a text along a shape that moved, Ext 5i), so one undo takes both back.
 
 use crate::selection::Selection;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::{Changed, Document};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Operation, ProjectData};
 use crate::opkind::OpKind;
-use crate::shapes;
+use crate::{shapes, why};
 
 /// What a command did: its value, which part of the project changed and the document's edit version afterwards (the
 /// revision a generation or export request carries).
@@ -47,11 +47,27 @@ fn follow(before: &ProjectData, w: &mut ProjectData) -> (bool, Option<String>) {
 }
 
 /// The reference repairs of an edit that made `w` from `before`: ids, what names something that is gone, and the flips of the flute
-/// paths it removed.
-fn settle(before: &ProjectData, w: &mut ProjectData) {
+/// paths it removed; and what is left keeps its cutting order (`cut_order::keep_rest`). False
+/// when that was not possible.
+#[must_use]
+fn settle(before: &ProjectData, w: &mut ProjectData) -> bool {
+    repair(before, w);
+    crate::cut_order::keep_rest(before, w)
+}
+
+fn repair(before: &ProjectData, w: &mut ProjectData) {
     crate::flute::normalize_ids(w);
     shapes::repair_refs(w);
     crate::flute::forget_removed(before, w);
+}
+
+/// `note` with what to say when [`settle`] did not keep the cutting order.
+fn with_order(note: Option<String>, kept: bool) -> Option<String> {
+    let order = (!kept).then(crate::cut_order::changed);
+    match (note, order) {
+        (Some(a), Some(b)) => Some(format!("{a} {b}")),
+        (a, b) => a.or(b),
+    }
 }
 
 /// `changes` with what the generators make of them ([`follow`]), for the commands that build their batch from the project
@@ -69,8 +85,11 @@ fn followed(d: &ProjectData, changes: Vec<Change>) -> (Vec<Change>, Option<Strin
     if !changed {
         return (changes, note);
     }
-    settle(d, &mut w);
-    (crate::document::derive_changes(d, &w), note)
+    let kept = settle(d, &mut w);
+    (
+        crate::document::derive_changes(d, &w),
+        with_order(note, kept),
+    )
 }
 
 fn outcome<T>(doc: &Document, value: T, changed: Changed) -> Outcome<T> {
@@ -79,6 +98,55 @@ fn outcome<T>(doc: &Document, value: T, changed: Changed) -> Outcome<T> {
         changed,
         revision: doc.edit_ver(),
     }
+}
+
+/// The answer of command `label` when `why` (a message key) is in its way: nothing changes, and the document's follow note says what did
+/// nothing, why, and what to do instead (G17).
+fn did_nothing<R: Default>(doc: &mut Document, label: &str, why: &'static str) -> Outcome<R> {
+    use crate::i18n::{tr, tr_f};
+    doc.end_continuous();
+    doc.add_note(tr_f(
+        "{command} did nothing. {why}",
+        &[("command", &label), ("why", &tr(why))],
+    ));
+    outcome(doc, R::default(), Changed::default())
+}
+
+/// [`run`] for copies `f` makes of shapes: refused with the reason when the plug of a linked inlay, which follows the copies of its
+/// pocket, could not be made for them. The project could not be cut then.
+fn run_copies<R: Default>(
+    doc: &mut Document,
+    label: &str,
+    f: impl Fn(&mut ProjectData) -> R,
+) -> Result<Outcome<R>, EditError> {
+    match plug_lost(doc.data(), &f) {
+        Some(why) => Ok(did_nothing(doc, label, why)),
+        None => run(doc, Some(label), f),
+    }
+}
+
+/// Why `f` may not make its copies in `d`: the plug of a linked inlay that is right now would not be afterwards.
+fn plug_lost<R>(d: &ProjectData, f: impl Fn(&mut ProjectData) -> R) -> Option<&'static str> {
+    use shapes::linked::{self, Feature, Frame};
+    let inlays = |d: &ProjectData| -> HashSet<i64> {
+        (d.groups.iter())
+            .filter(|g| matches!(g.linked, Some(Feature::InlayPlug { .. })))
+            .map(|g| g.id)
+            .collect()
+    };
+    let there = inlays(d);
+    if there.is_empty() {
+        return None;
+    }
+    let wrong = linked::invalid_in(d, &Frame::Drawing);
+    let mut w = d.clone();
+    f(&mut w);
+    follow(d, &mut w);
+    repair(d, &mut w);
+    linked::refresh(&mut w);
+    let now = linked::invalid_in(&w, &Frame::Drawing);
+    let lost = |g: &i64| now.contains(g) && !wrong.contains(g);
+    (there.iter().any(lost)).then_some(why::groups::PLUG_LOST)
 }
 
 /// Replacements for the top-level shapes whose id is in `ids`, each changed by `f`; shapes `f` leaves equal are left out.
@@ -127,19 +195,27 @@ pub(crate) fn derived<R>(
     d: &ProjectData,
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> (R, Vec<Change>) {
-    let (r, changes, _) = derived_noting(d, f);
+    let (r, changes, _) = derived_noting(d, false, f);
     (r, changes)
 }
 
-/// [`derived`] with the note of the sets that followed ([`follow`]).
+/// [`derived`] with the note of the sets that followed ([`follow`]). `lifted`: `f` works through `parts::lift`, which has the cutting
+/// order right already.
 fn derived_noting<R>(
     d: &ProjectData,
+    lifted: bool,
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> (R, Vec<Change>, Option<String>) {
     let mut w = d.clone();
     let r = f(&mut w);
     let (_, note) = follow(d, &mut w);
-    settle(d, &mut w);
+    let kept = if lifted {
+        repair(d, &mut w);
+        crate::cut_order::in_order(d, &w)
+    } else {
+        settle(d, &mut w)
+    };
+    let note = with_order(note, kept);
     (r, crate::document::derive_changes(d, &w), note)
 }
 
@@ -166,7 +242,8 @@ fn on_working_copy<R>(
         return Ok(outcome(doc, r, Changed::default()));
     }
     let (_, note) = follow(doc.data(), &mut w);
-    settle(doc.data(), &mut w);
+    let kept = settle(doc.data(), &mut w);
+    let note = with_order(note, kept);
     let changes = crate::document::derive_changes(doc.data(), &w);
     let changed = if continuous {
         doc.apply_continuous(label, changes)?
@@ -196,8 +273,19 @@ pub(crate) fn run_selecting<R>(
     f: impl FnOnce(&mut ProjectData) -> R,
     pick: impl FnOnce(&R) -> Option<Selection>,
 ) -> Result<Outcome<R>, EditError> {
+    run_selecting_through(doc, label, false, f, pick)
+}
+
+/// [`run_selecting`] for a tool; `lifted` when it works on shapes of groups, through `parts::lift`.
+pub(crate) fn run_selecting_through<R>(
+    doc: &mut Document,
+    label: Option<&str>,
+    lifted: bool,
+    f: impl FnOnce(&mut ProjectData) -> R,
+    pick: impl FnOnce(&R) -> Option<Selection>,
+) -> Result<Outcome<R>, EditError> {
     doc.end_continuous();
-    let (r, changes, note) = derived_noting(doc.data(), f);
+    let (r, changes, note) = derived_noting(doc.data(), lifted, f);
     let select = pick(&r);
     let changed = if changes.is_empty() {
         if let Some(s) = select {
@@ -446,10 +534,11 @@ pub fn set_job_wcs(doc: &mut Document, wcs: u8) -> Result<Outcome<bool>, EditErr
 /// `parts::translate_selection`).
 pub fn translate_changes(d: &ProjectData, sel: &Selection, dx: f64, dy: f64) -> Vec<Change> {
     let mut out = update_shapes(d, sel, |l| shapes::translate(l, dx, dy));
+    let locked = crate::locks::instances(d, sel);
     out.extend(
         d.instances
             .iter()
-            .filter(|i| sel.contains(&i.id) && !i.lock)
+            .filter(|i| sel.contains(&i.id) && !locked.contains(&i.id))
             .filter_map(|i| {
                 let mut v = i.clone();
                 v.x += dx;
@@ -458,6 +547,14 @@ pub fn translate_changes(d: &ProjectData, sel: &Selection, dx: f64, dy: f64) -> 
             }),
     );
     out
+}
+
+/// [`translate_changes`], or nothing when something in the selection stays where it is (`why::stays`): the rest does not move without it.
+fn moved_together(d: &ProjectData, sel: &Selection, dx: f64, dy: f64) -> Vec<Change> {
+    match crate::why::stays(d, sel) {
+        Some(_) => vec![],
+        None => translate_changes(d, sel, dx, dy),
+    }
 }
 
 /// The batch that moves each group of objects by its own offset. An object in several groups moves by the sum of their
@@ -518,7 +615,7 @@ pub fn translate_selection(
     dy: f64,
 ) -> Result<Outcome<()>, EditError> {
     doc.end_continuous();
-    let (changes, note) = followed(doc.data(), translate_changes(doc.data(), sel, dx, dy));
+    let (changes, note) = followed(doc.data(), moved_together(doc.data(), sel, dx, dy));
     let changed = doc.apply(None, changes)?;
     doc.note_followed(note, false);
     Ok(outcome(doc, (), changed))
@@ -528,7 +625,7 @@ pub fn translate_selection(
 
 /// The batch that deletes the selected top-level shapes and Part instances with the repairs the deletion needs: manual tabs on
 /// a deleted shape, a Part left without instances, a live array left without its original and a group left without shapes go too (as
-/// `shapes::delete_shapes` and `parts::delete_instances`, then the reference repair of an edit).
+/// `shapes::delete_shapes` with the reference repair of an edit). What is left is cut in the order it was ([`settle`]).
 pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
     let gone: HashSet<ObjectId> = d
         .loops
@@ -554,15 +651,12 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
         Change::Shape(ListEdit::Remove { id }) => d.loops.iter().position(|l| l.id == *id),
         _ => None,
     });
-    let used_parts: HashSet<ObjectId> = d
-        .instances
-        .iter()
-        .filter(|i| !gone_inst.contains(&i.id))
-        .map(|i| i.part)
-        .collect();
+    let staying = d.instances.iter().filter(|i| !gone_inst.contains(&i.id));
+    let staying = staying.map(|i| i.part).chain(crate::nesting::outside(d));
+    let used_parts = crate::nesting::reachable_from(d, staying);
     // a Part whose last instance goes takes its shapes along
-    let mut unflip = gone.clone();
-    unflip.extend(
+    let mut with_parts = gone.clone();
+    with_parts.extend(
         d.parts
             .iter()
             .filter(|p| !used_parts.contains(&p.id))
@@ -572,7 +666,7 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
         if let Some(v) = o.p.tab_pts.as_mut() {
             v.retain(|t| !gone.contains(&t.s));
         }
-        crate::flute::dropped(std::slice::from_mut(o), &unflip);
+        crate::flute::dropped(std::slice::from_mut(o), &with_parts);
     }));
     out.extend(
         d.instances
@@ -631,7 +725,7 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
                 let mut v = g.clone();
                 if v.generated
                     .as_ref()
-                    .is_some_and(|r| r.shapes().iter().any(|id| gone.contains(id)))
+                    .is_some_and(|r| r.shapes().iter().any(|id| with_parts.contains(id)))
                 {
                     // a relief's recipe is all its group is (it has no shapes): the group goes with it
                     if matches!(v.generated, Some(crate::model::Generated::ReliefShapes(_))) {
@@ -647,14 +741,28 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
                 (v != *g).then_some(Change::Group(ListEdit::Replace { id: v.id, value: v }))
             }),
     );
-    out
+    if d.cut_order.is_empty() {
+        return out;
+    }
+    // the key may name what goes: the same repair as after every other command
+    let mut w = d.clone();
+    if crate::document::edit::apply(&mut w, out.clone()).is_err() {
+        return out;
+    }
+    let kept = settle(d, &mut w);
+    debug_assert!(kept, "what only goes leaves an order the key can say");
+    crate::document::derive_changes(d, &w)
 }
 
 /// P3: deletes the selected shapes and instances as one step, with their repairs (see [`delete_changes`]). The deleted
-/// objects leave the selection; undo brings them back selected.
+/// objects leave the selection; undo brings them back selected. Nothing goes when a selected shape belongs to a Part that is not
+/// selected (`why::group_shape`): it would stay.
 pub fn delete_selection(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, EditError> {
     doc.end_continuous();
-    let changes = delete_changes(doc.data(), sel);
+    let changes = match crate::why::group_shape(doc.data(), sel) {
+        Some(_) => vec![],
+        None => delete_changes(doc.data(), sel),
+    };
     let changed = doc.apply(None, changes)?;
     Ok(outcome(doc, (), changed))
 }
@@ -677,10 +785,7 @@ pub fn add_operation_changes(
     }
     let mut p = shapes::new_op_params(d, kind);
     let members = kind != OpKind::Relief && kind != OpKind::Photo;
-    // manual tabs copied from the last operation stay only on shapes the new one cuts (the reference repair of an edit)
-    if let Some(v) = p.tab_pts.as_mut() {
-        v.retain(|t| members && sel.contains(&t.s) && d.loops.iter().any(|l| l.id == t.s));
-    }
+    shapes::keep_new_tabs(d, sel, members, &mut p);
     // nor are the last operation's flipped paths flipped in the new one
     crate::flute::unflipped(&mut p);
     let highest = d.ops.iter().map(|o| o.id.get()).max().unwrap_or(0);
@@ -703,8 +808,10 @@ pub fn add_operation_changes(
             l.add_operation(id);
         }));
         let features = crate::parts::feature_ids(d, sel);
-        out.extend(d.parts.iter().filter_map(|p| {
+        let tabs: HashMap<_, _> = (crate::parts::tabs_for_new(d, sel, id).into_iter()).collect();
+        out.extend(d.parts.iter().enumerate().filter_map(|(k, p)| {
             let mut v = p.clone();
+            v.tabs.extend(tabs.get(&k).into_iter().flatten().copied());
             for l in v.loops.iter_mut().filter(|l| features.contains(&l.id)) {
                 l.add_operation(id);
             }
@@ -742,7 +849,7 @@ pub fn drag_selection(
     dx: f64,
     dy: f64,
 ) -> Result<Outcome<()>, EditError> {
-    let (changes, note) = followed(doc.data(), translate_changes(doc.data(), sel, dx, dy));
+    let (changes, note) = followed(doc.data(), moved_together(doc.data(), sel, dx, dy));
     let changed = doc.apply_continuous(None, changes)?;
     doc.note_followed(note, true);
     Ok(outcome(doc, (), changed))
@@ -753,6 +860,7 @@ pub mod curves;
 pub mod drawing;
 pub mod fit_joints;
 pub mod generate;
+pub mod groups;
 pub mod join;
 pub mod linked;
 pub mod modify;

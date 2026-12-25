@@ -1,8 +1,9 @@
 //! `patio-gcode inspect` and `patio-gcode validate` as another program runs them: the JSON on stdout, the exit status, and that
 //! nothing is written. The contract is `docs/reference/cli-json.md`.
 use crate::common::vcarve_clamps;
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::inspect::{run as report, Command as Ask, Request, Stage};
-use patiocnc_core::model::{PlugPiece, ProjectFile};
+use patiocnc_core::model::{LoopData, PartDef, PartInstance, PlugPiece, ProjectFile};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::{load_project, pieces, save_project, shapes, Units};
 use serde_json::Value;
@@ -363,6 +364,56 @@ fn validate_agrees_with_the_export_on_every_project() {
     assert!(seen > 10, "{seen} projects");
 }
 
+/// A group in a group is listed with the group it is in, placed in that group's coordinates.
+#[test]
+fn nested_groups_are_listed_in_the_group_that_holds_them() {
+    let mut f = load("parts");
+    f.data.instances.clear();
+    f.data.parts.clear();
+    let id = ObjectId::from_wire;
+    let part = |n, x| PartDef {
+        id: id(n),
+        name: format!("P{n}"),
+        loops: vec![LoopData {
+            id: id(n + 1),
+            ..shapes::new_rect([x, 0.0], [x + 5.0, 5.0], 0.0, None)
+        }],
+        ..Default::default()
+    };
+    let placed = |n, part, x| PartInstance {
+        id: id(n),
+        part: id(part),
+        x,
+        ..Default::default()
+    };
+    let inner = PartInstance {
+        rot_deg: 90.0,
+        lock: true,
+        ..placed(720, 700, 12.5)
+    };
+    f.data.parts = vec![
+        part(700, 0.0),
+        PartDef {
+            children: vec![inner],
+            ..part(710, 30.0)
+        },
+    ];
+    f.data.instances = vec![placed(721, 700, 50.0), placed(722, 710, 80.0)];
+    let (_, v) = json(&["inspect", &save(&f, &temp("nested"))]);
+    let parts = v["project"]["parts"].as_array().unwrap();
+    assert_eq!(parts[0]["instances"].as_array().unwrap().len(), 0);
+    let held = parts[1]["instances"].as_array().unwrap();
+    assert_eq!(held.len(), 1);
+    let h = &held[0];
+    assert_eq!((&h["id"], &h["part"]), (&720.into(), &700.into()));
+    assert_eq!((&h["name"], &h["locked"]), (&"P700".into(), &true.into()));
+    assert_eq!(
+        (&h["x_mm"], &h["rotation_deg"]),
+        (&12.5.into(), &90.0.into())
+    );
+    assert_eq!(v["project"]["instances"].as_array().unwrap().len(), 2);
+}
+
 /// Every field of the report. Removing or renaming one breaks the programs that read it: that takes a new `inspect::PROTOCOL`.
 #[test]
 fn the_field_names_are_pinned() {
@@ -384,7 +435,11 @@ fn the_field_names_are_pinned() {
         id: 900,
         name: "G".into(),
         locked: false,
-        text: None,
+        // a group without a text goes when the file is opened
+        text: serde_json::from_value(serde_json::json!({
+            "content": "G", "font": "Hack", "size": 8.0, "spacing": 0.0, "align": "Left"
+        }))
+        .unwrap(),
         linked: None,
         generated: None,
     });
@@ -399,6 +454,18 @@ fn the_field_names_are_pinned() {
         h: 1.0,
         height: 1.0,
     });
+    // a group in a Part
+    let inner = PartDef {
+        id: ObjectId::from_wire(902),
+        loops: vec![shapes::new_circle([5.0, 5.0], 2.0, None)],
+        ..Default::default()
+    };
+    f.data.parts[0].children.push(PartInstance {
+        id: ObjectId::from_wire(903),
+        part: inner.id,
+        ..Default::default()
+    });
+    f.data.parts.push(inner);
     let mut got = BTreeSet::new();
     for f in [f, inlay_with_piece()] {
         let (_, v) = json(&["validate", &save(&f, &temp("fields"))]);

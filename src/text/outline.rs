@@ -232,7 +232,6 @@ pub fn text_loops(
         el: None,
         pt: None,
         grp: None,
-        ug: None,
         lay: None,
         fj: None,
         pts: c.iter().flat_map(|p| [p[0], p[1]]).collect(),

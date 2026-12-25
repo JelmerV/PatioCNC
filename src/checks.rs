@@ -23,8 +23,8 @@ enum Guard {
     Stay(Zone),
 }
 
-/// Closed paths indexed for the point test, worked out once: the checks test every sample of every cutting move against them, and
-/// going through every point of every path per sample made the checks of a big job take minutes. A grid says which paths' boxes
+/// Closed paths indexed for the point test, worked out once: checks test every sample of every cutting move against them, and
+/// going through every point of every path per sample made a big job take minutes. A grid says which paths' boxes
 /// reach each cell, and each path keeps its edges in horizontal bands, so a test looks at a few edges instead of all of them.
 struct Zone {
     paths: Vec<Ring>,
@@ -223,7 +223,7 @@ pub fn tool_of(d: &ProjectData, op: usize, role: ToolRole) -> Option<&Tool> {
     d.tools.iter().find(|t| t.id == id)
 }
 
-fn op_name(d: &ProjectData, op: usize) -> String {
+pub(crate) fn op_name(d: &ProjectData, op: usize) -> String {
     let kind = d
         .ops
         .get(op)
@@ -815,18 +815,24 @@ pub fn drawing(d: &ProjectData) -> Vec<Finding> {
             findings.extend(run(d));
         }
     }
+    if d.opened.is_some() {
+        // for the rest
+        findings.retain(|f| f.kind != Kind::EmptyOperation);
+    }
     findings
 }
 
 fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
-    // a Part placed only by skipped instances is not cut at all: said once per Part, before the expansion drops it
+    // a Part placed only by skipped instances is not cut at all: said once per Part, before the expansion drops it. The groups in one
+    // go with it: only what the drawing, or a Part that is cut, places itself counts
+    let cut = crate::parts::cut_parts(d);
+    let held = (d.parts.iter().filter(|p| cut.contains(&p.id))).flat_map(|p| &p.children);
+    let placed: std::collections::HashSet<_> =
+        d.instances.iter().chain(held).map(|i| i.part).collect();
     let all_skipped: Vec<&str> = d
         .parts
         .iter()
-        .filter(|p| {
-            let mut placed = d.instances.iter().filter(|i| i.part == p.id).peekable();
-            placed.peek().is_some() && placed.all(|i| i.skip)
-        })
+        .filter(|p| placed.contains(&p.id) && !cut.contains(&p.id))
         .map(|p| p.name.as_str())
         .collect();
     let skipped_finding = all_skipped.first().map(|name| Finding {
@@ -838,8 +844,8 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
         clamps: vec![],
         msg: tr_nf(
             all_skipped.len() as u64,
-            "Every instance of the part {part} is skipped, so it is not cut.",
-            "Every instance of {n} parts (first {part}) is skipped, so they are not cut.",
+            "The group {part} is set not to be cut, wherever it is, so nothing in it is cut.",
+            "{n} groups (first {part}) are set not to be cut, wherever they are, so nothing in them is cut.",
             &[("part", name)],
         ),
     });

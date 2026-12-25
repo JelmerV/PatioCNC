@@ -113,8 +113,8 @@ bundled Inter move to 5i, where text first reads a font.
 ### Persisted contract
 
 Approved by the maintainer (2026-12-16). All fields are optional and skipped when empty, so a
-project without generated sets saves byte-identical; an older version ignores them (keys it does not know) and the shapes
-stay ordinary shapes there; a project saved by an older version comes back without the record, i.e. detached, never wrong.
+project without generated sets has none of them. Files of earlier PatioCNC versions are not read since 2026-12-23
+([decision G20](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)).
 
 - `ShapeGroup.generated: Option<Generated>`, a versioned, internally tagged record (`{"kind": "box", "v": 1, ...}`) on the
   group whose members are the generated shapes (the box's plates get a group of their own; a relief's sources keep their
@@ -127,12 +127,12 @@ stay ordinary shapes there; a project saved by an older version comes back witho
   - `FitJoints { v, design, design_mm, groups, overrides, t, fp, last }` (approved by the maintainer, 2026-12-17; the
     [fit-joints plan](fit-joints.md#as-a-generator-j4)): the design as drawn (each member's id, points and `rc`/`cr`/`el`),
     the typed design thickness, one settings entry per thickness group (no `target_mm`: the stock), overrides by feature
-    key, the thickness last fitted at, a fingerprint of that output, and since version 2 the output itself (`last`: each
+    key, the thickness last fitted at, a fingerprint of that output, and the output itself (`last`: each
     member's id and points in the design's frame), so finding where a set stands never depends on a later build fitting
-    the old design to the same points. `fp` and the override keys are written as 16 hex digits (a number is still read).
-    A version 1 record (no `last`) is read and becomes version 2 at the first refit that finds its set.
+    the old design to the same points. `fp` and the override keys are written as 16 hex digits.
+    It is record version 2; version 1 is not read any more.
 - `TextSpec.path_src: Option<ObjectId>`: the shape a `Flow::Shape` text follows. `TextSpec.path` stays, as the outline it was
-  last set along (older versions read it; the generator compares it with the source to know whether to follow).
+  last set along (the generator compares it with the source to know whether to follow).
 - Id normalization (`ids::normalize`) remaps `PlateRef`, `cut`, `ReliefSource` and `path_src` like manual tab references:
   a reference to a shape that is gone or ambiguous is dropped with the record's link, never redirected to another shape.
   Copy and paste, duplicate, arrays, `make_part`, `break_into_shapes` and `make_unique` carry a record with its shapes
@@ -140,9 +140,10 @@ stay ordinary shapes there; a project saved by an older version comes back witho
 
 Done in 5g (`src/model/generated.rs`). A record must name exactly its group's shapes in its scope; one that does not
 (`model::generated::repair`, run with the reference repairs and by Delete) is dropped, and the set is detached. A record of
-a later version or kind is dropped on load and the file still loads. `make_part` keeps ids, so a Part made from a whole set
-keeps its record. Copies of a set's shapes are loose today, and a copied text no longer follows its source: carrying a
-record to copies (remapped ids) comes with the generator that needs it (5h, 5i). The form values are saved by key
+another version or kind is dropped on load and the file still loads. `make_part` keeps ids, so a Part made from a whole set
+keeps its record, and part of a set cannot be made one (G13, `why::make_part`). `break_into_shapes` and `make_unique` carry the
+record of a whole set and a text's source, remapped to the new ids (pinned in `src/model/generated/tests/detach.rs`); a
+duplicate of loose shapes is loose, and a duplicated text no longer follows its source. The form values are saved by key
 (`Values::saved` and `Values::from_saved`): a missing or refused value takes the default.
 
 A stated departure from the approved shape above: the relief record stores `margin` and no resolution
@@ -150,8 +151,7 @@ A stated departure from the approved shape above: the relief record stores `marg
 Its `inputs` fingerprint is written as 16 lower-case hex digits, not a JSON number (a reader that takes numbers for doubles
 would change it); the number earlier builds wrote still reads. A reference to an id that two shapes of a loaded file share is
 dropped before `ids::normalize` renumbers them (`model::generated::drop_ambiguous`), so it is never kept on the first.
-`break_into_shapes`, `make_unique` and Duplicate give the shapes new ids, so their result has no record (pinned in
-`src/model/generated/tests/detach.rs`); a Part edit session keeps ids and so keeps the record until a member is added or removed.
+A Part edit session keeps ids and so keeps the record until a member is added or removed.
 
 ### Box (5h)
 

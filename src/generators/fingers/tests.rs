@@ -340,8 +340,8 @@ fn a_refit_keeps_what_the_person_set_on_a_plate() {
             "only the outline and the finger settings change"
         );
         assert_eq!(
-            (l.id, &l.ops, l.grp, l.ug, l.lay),
-            (old.id, &old.ops, old.grp, old.ug, old.lay)
+            (l.id, &l.ops, l.grp, l.lay),
+            (old.id, &old.ops, old.grp, old.lay)
         );
     }
 }

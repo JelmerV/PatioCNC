@@ -147,25 +147,33 @@ fn next_free(from: u64, used: &HashSet<ObjectId>) -> u64 {
 }
 
 /// Every id slot of the project that draws from the shape-id counter, in a fixed order: the top-level shapes, then each Part's id
-/// and its shapes, then the instances. Shapes, Parts and instances share one id space, so a selection can carry a plain id.
+/// and its shapes, then the instances, then the instances nested in Parts. Shapes, Parts and instances share one id space,
+/// so a selection can carry a plain id.
 fn id_slots(d: &mut ProjectData) -> Vec<&mut ObjectId> {
     let mut v: Vec<&mut ObjectId> = d.loops.iter_mut().map(|l| &mut l.id).collect();
+    let mut nested = Vec::new();
     for p in d.parts.iter_mut() {
         v.push(&mut p.id);
         v.extend(p.loops.iter_mut().map(|l| &mut l.id));
+        nested.extend(p.children.iter_mut().map(|c| &mut c.id));
     }
     v.extend(d.instances.iter_mut().map(|i| &mut i.id));
+    v.extend(nested);
     v
 }
 
-/// Every valid id in use: shapes, Parts, Part shapes and instances.
+/// Every valid id in use: shapes, Parts, Part shapes and instances, nested ones included.
 pub fn all_ids(d: &ProjectData) -> HashSet<ObjectId> {
     let shapes = d.loops.iter().map(|l| l.id);
     let parts = d
         .parts
         .iter()
         .flat_map(|p| std::iter::once(p.id).chain(p.loops.iter().map(|l| l.id)));
-    let insts = d.instances.iter().map(|i| i.id);
+    let insts = d
+        .instances
+        .iter()
+        .chain(d.parts.iter().flat_map(|p| &p.children))
+        .map(|i| i.id);
     shapes
         .chain(parts)
         .chain(insts)
@@ -190,12 +198,15 @@ fn ids_for_allocation(d: &ProjectData) -> HashSet<ObjectId> {
 
 /// Gives every shape in `d.loops` (and every Part, Part shape and instance, which share the id space) a valid, unique id: one
 /// that is 0, `>= EXPANDED_ID`, or a repeat of an id an earlier slot already has is given the next free id, in slot order (shapes,
-/// then Parts with their shapes, then instances); the first slot with a given valid id keeps it. Then `sid` is kept below
+/// then Parts with their shapes, then instances, then nested ones); the first slot with a given valid id keeps it. Then `sid`
+/// is kept below
 /// `EXPANDED_ID` and at least as large as every id in use, so [`fresh`] never hands one out again. The instances of a renumbered
 /// Part and the manual tabs on a renumbered Part shape follow it ([`follow_renumbered_parts`]); a generated set's record and a
 /// text's source that name a repeated shape id are dropped, not kept on the first (`model::generated::drop_ambiguous`).
 /// Deterministic, and a second call changes nothing.
 pub fn normalize(d: &mut ProjectData) {
+    // the cutting order names what is there: a mark of something gone must not pass to a shape that gets its id now
+    crate::cut_order::forget_missing(d);
     // what names an id two shapes share is dropped while both still have it: once one is renumbered the other would pass for
     // the shape that was meant
     crate::model::generated::drop_ambiguous(d);
@@ -246,8 +257,11 @@ fn follow_renumbered_parts(d: &mut ProjectData, before: &[(ObjectId, Vec<ObjectI
             continue;
         };
         if *old != new && !d.parts.iter().any(|p| p.id == *old) {
-            for i in d.instances.iter_mut().filter(|i| i.part == *old) {
-                i.part = new;
+            let nested = d.parts.iter_mut().flat_map(|p| p.children.iter_mut());
+            for i in d.instances.iter_mut().chain(nested) {
+                if i.part == *old {
+                    i.part = new;
+                }
             }
         }
         let Some(p) = d.parts.get_mut(k) else {
@@ -268,10 +282,23 @@ fn follow_renumbered_parts(d: &mut ProjectData, before: &[(ObjectId, Vec<ObjectI
 
 /// Hands out one id no shape, Part or instance uses, below `EXPANDED_ID`, and records it in `d.sid`.
 pub fn fresh(d: &mut ProjectData) -> ObjectId {
-    let used = ids_for_allocation(d);
-    let id = next_free(d.sid.min(EXPANDED_ID - 1), &used);
-    d.sid = id;
-    ObjectId(id)
+    Fresh::new(d).next(d)
+}
+
+/// [`fresh`] for many ids at once: what is in use is read from the project one time.
+pub(crate) struct Fresh(HashSet<ObjectId>);
+
+impl Fresh {
+    pub fn new(d: &ProjectData) -> Self {
+        Self(ids_for_allocation(d))
+    }
+
+    pub fn next(&mut self, d: &mut ProjectData) -> ObjectId {
+        let id = ObjectId(next_free(d.sid.min(EXPANDED_ID - 1), &self.0));
+        d.sid = id.0;
+        self.0.insert(id);
+        id
+    }
 }
 
 /// The indices in `d.loops`, in loop order, whose shape id is in `sel`.
@@ -466,6 +493,21 @@ mod tests {
         assert_eq!(d.parts[0].id, ObjectId::from_wire(5));
         assert_ne!(d.parts[1].id.get(), 5);
         assert_eq!(d.instances[0].part, ObjectId::from_wire(5));
+        // a group in a group follows its definition, unless another kept the id
+        let mut d = loops(&[5]);
+        d.parts = vec![part(3, 6), part(5, 7)];
+        d.parts[0].children = vec![inst(8, 5)];
+        d.instances = vec![inst(9, 3)];
+        normalize(&mut d);
+        let new = d.parts[1].id;
+        assert_ne!(new.get(), 5, "a shape has that id");
+        assert_eq!(d.parts[0].children[0].part, new);
+        let mut d = loops(&[]);
+        d.parts = vec![part(3, 6), part(5, 7), part(5, 10)];
+        d.parts[0].children = vec![inst(8, 5)];
+        d.instances = vec![inst(9, 3)];
+        normalize(&mut d);
+        assert_eq!(d.parts[0].children[0].part.get(), 5);
         // a Part shape that repeats the id of a shape in another Part is renumbered, and its tab follows it
         let mut d = loops(&[]);
         d.parts = vec![part(2, 3), part(4, 3)];

@@ -2,7 +2,7 @@
 //! text read it through one `compat::Probe`, and each still parses only its own part with its own types, so one rule's odd input
 //! never switches another rule off. Air cut (L-PROJ-01) is pinned in `old_air_cut`, tab anchors (L-PROJ-03) in `report` and
 //! `arch_persistence::old_positional_tabs_*`.
-use super::{root, value};
+use super::{from_putia, root, value};
 use patiocnc_core::persistence::compat::{old_tab_ops, Probe};
 use patiocnc_core::persistence::Note;
 use patiocnc_core::{load_project_with_report, machines};
@@ -14,6 +14,7 @@ fn dialect(key: &str, val: Value) -> Value {
         &std::fs::read_to_string(root().join("tests/data/two_ops_toolchange.project.json"))
             .unwrap(),
     );
+    from_putia(&mut v);
     v["data"].as_object_mut().unwrap().remove("machine");
     v["data"]["job"][key] = val;
     v
@@ -34,12 +35,18 @@ fn any_value_of_the_old_job_keys_names_a_dialect_but_null() {
         ("post", json!({"x": 1})),
     ] {
         let text = dialect(key, val.clone()).to_string();
-        assert!(Probe::read(&text).job_names_a_dialect(), "{key}: {val}");
+        assert!(
+            Probe::read(&text).unwrap().job_names_a_dialect(),
+            "{key}: {val}"
+        );
         assert!(has_postless_machine(&text), "{key}: {val}");
     }
     for key in ["post", "numbered"] {
         let text = dialect(key, Value::Null).to_string();
-        assert!(!Probe::read(&text).job_names_a_dialect(), "{key}: null");
+        assert!(
+            !Probe::read(&text).unwrap().job_names_a_dialect(),
+            "{key}: null"
+        );
         let (f, _) = load_project_with_report(&text).unwrap();
         assert!(f.data.machine.is_none(), "{key}: null");
     }
@@ -56,7 +63,7 @@ fn a_job_whose_old_keys_cannot_be_read_names_a_dialect() {
         // fixed (sprint 2026-12-17, maintainer decision): a key given twice made the rule's parse fail, so the project got no
         // machine copy and exported as GRBL while the same project with the key once refuses export (P05 failed open). It now
         // fails closed: a machine copy without a post, no export until a machine is chosen.
-        assert!(Probe::read(&text).job_names_a_dialect(), "{key}");
+        assert!(Probe::read(&text).unwrap().job_names_a_dialect(), "{key}");
         assert!(has_postless_machine(&text), "{key}");
     }
 }
@@ -68,7 +75,7 @@ fn a_job_written_as_a_list_names_a_dialect() {
     let mut v = dialect("post", json!("mach"));
     v["data"]["job"] = json!([]);
     let text = v.to_string();
-    assert!(Probe::read(&text).job_names_a_dialect());
+    assert!(Probe::read(&text).unwrap().job_names_a_dialect());
     assert!(has_postless_machine(&text));
 }
 
@@ -125,12 +132,13 @@ fn each_text_rule_reads_its_own_part() {
 }
 
 #[test]
-fn the_probe_of_text_that_is_no_project_is_empty() {
-    for text in ["", "not json", "[]", r#"{"data": null}"#, r#"{"data": 5}"#] {
-        let p = Probe::read(text);
-        assert!(!p.job_names_a_dialect(), "{text}");
-        assert!(p.old_tab_ops().is_empty(), "{text}");
+fn text_that_is_no_project_has_no_probe_and_no_old_tabs() {
+    for text in ["", "not json", "5", r#"{"data": 5}"#] {
+        assert!(Probe::read(text).is_err(), "{text}");
         assert!(old_tab_ops(text).is_empty(), "{text}");
         assert_eq!(machines::old_tab_note(text), None, "{text}");
     }
+    let none = Probe::read(r#"{"data": null}"#).unwrap();
+    assert!(!none.job_names_a_dialect());
+    assert_eq!(none.old_tab_ops(), Ok(vec![]));
 }

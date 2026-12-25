@@ -2,10 +2,11 @@
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
-use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{GridArray, ProjectData};
 use patiocnc_core::selection::Selection;
+use patiocnc_core::why::Copies;
 use patiocnc_core::{arrays, shapes};
 
 /// Most copies one array may make (a guard against typing a huge count).
@@ -142,7 +143,18 @@ impl App {
         if self.tools.array.editing == Some(id) {
             self.tools.array.editing = None;
         }
-        self.doc.sel_mut().extend(added);
+        self.flattened(added);
+    }
+
+    /// Selects the copies a flattened array made, and says when those of a group are not linked to it.
+    fn flattened(&mut self, made: Vec<ObjectId>) {
+        if patiocnc_core::arrays::unlinked(self.doc.data(), &made) {
+            self.say(
+                crate::app::Level::Info,
+                tr("The copies of groups are not linked: linked copies cannot keep the cutting order of this array.").into(),
+            );
+        }
+        self.doc.sel_mut().extend(made);
     }
 
     /// Ends a live grid array, keeping only its originals.
@@ -162,6 +174,25 @@ impl App {
         if self.doc.selection().is_empty() {
             return Some(tr("Select one or more shapes first.").into());
         }
+        // the window stays open while the selection changes, so its menu entry's refusal is not enough
+        let a = &self.tools.array;
+        let how = match (a.along || a.circular, a.virtual_array) {
+            (true, _) => Copies::Steps,
+            (false, true) => Copies::Live,
+            (false, false) => Copies::Grid,
+        };
+        // an update is of the live array, not of the selection, and one cell makes no copy
+        let d = self.doc.data();
+        let updates = a
+            .editing
+            .is_some_and(|id| d.arrays.iter().any(|x| x.id == id));
+        let why = match how != Copies::Steps && (updates || a.grid().cell_count() <= 1) {
+            true => patiocnc_core::why::group_shape(d, self.doc.selection()),
+            false => patiocnc_core::why::array(d, self.doc.selection(), how),
+        };
+        if let Some(why) = why {
+            return Some(tr(why).into());
+        }
         let a = self.tools.array.clone();
         let src: Vec<usize> = patiocnc_core::ids::positions(self.doc.data(), self.doc.selection());
         let src_ids: Vec<ObjectId> = self.doc.selection().iter().copied().collect();
@@ -172,7 +203,7 @@ impl App {
         };
         // placed Parts are copied as placements of their Part, in a grid; a circle or a path needs shapes
         if !insts.is_empty() && (a.along || a.circular) {
-            return Some(tr("Placed parts are copied in a grid: break them into shapes to copy them round a circle or along a path.").into());
+            return Some(tr("Groups are copied in a grid: ungroup them to copy the shapes round a circle or along a path.").into());
         }
         if !insts.is_empty() && !a.along && !a.circular {
             let g = a.grid();
@@ -193,7 +224,7 @@ impl App {
                 } else {
                     let r = patiocnc_core::commands::arrays::update(&mut self.doc, id, g, true);
                     let added = self.command(r).unwrap_or_default();
-                    self.doc.sel_mut().extend(added);
+                    self.flattened(added);
                 }
                 return None;
             }
@@ -204,7 +235,7 @@ impl App {
                 // copies of their own: a live grid made and flattened at once
                 let r = patiocnc_core::commands::arrays::create_for(&mut self.doc, &sel, g, true);
                 let added = self.command(r).unwrap_or_default();
-                self.doc.sel_mut().extend(added);
+                self.flattened(added);
             }
             return None;
         }
@@ -235,7 +266,8 @@ impl App {
                         self.command(r);
                     }
                 } else {
-                    let r = patiocnc_core::commands::arrays::create(&mut self.doc, &src, g);
+                    let r =
+                        patiocnc_core::commands::arrays::create_for(&mut self.doc, &sel, g, false);
                     self.command(r);
                 }
                 return None;
@@ -250,8 +282,7 @@ impl App {
                 self.doc.sel_mut().extend(added);
                 return None;
             }
-            let cps = arrays::place(&self.doc.data().loops, &src_ids, &g);
-            let r = patiocnc_core::commands::arrays::copy_grid(&mut self.doc, cps);
+            let r = patiocnc_core::commands::arrays::copy_grid(&mut self.doc, &sel, &g);
             let r = self.command(r).unwrap_or_default();
             self.doc
                 .set_selection(src_ids.iter().copied().chain(r).collect());
@@ -261,10 +292,7 @@ impl App {
         use patiocnc_core::commands::arrays::Step;
         let mut steps: Vec<Step> = Vec::new();
         if a.along {
-            let Some(pl) = a
-                .path
-                .and_then(|pid| self.doc.data().loops.iter().find(|l| l.id == pid))
-            else {
+            let Some(pl) = &a.path.and_then(|pid| self.shape_in_place(pid)) else {
                 return Some(
                     tr("Pick the path: click Pick path, then a shape in the drawing.").into(),
                 );
@@ -357,7 +385,7 @@ impl App {
         let (cx, cy) = (a.cx, a.cy);
         let c0 = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
         let r =
-            patiocnc_core::commands::arrays::copy_steps(&mut self.doc, &src, &steps, [cx, cy], c0);
+            patiocnc_core::commands::arrays::copy_steps(&mut self.doc, &sel, &steps, [cx, cy], c0);
         let made = self.command(r).unwrap_or_default();
         self.doc
             .set_selection(src_ids.iter().copied().chain(made).collect());
@@ -424,12 +452,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         .note_of("array")
         .filter(|_| !app.doc.selection().is_empty())
         .map(String::from);
-    let n = app.doc.selection().len();
-    let path_pos = app
-        .tools
-        .array
-        .path
-        .and_then(|pid| app.doc.data().loops.iter().position(|l| l.id == pid));
+    let (n, selected) = (app.doc.selection().len(), app.sel_info().counted());
+    let path = (app.tools.array.path).and_then(|pid| app.shape_in_place(pid));
     let (mut apply, mut close, mut flatten, mut remove_id) = (false, false, None, None);
     egui::Window::new("Array and copy").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Array and copy", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -444,7 +468,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.label(tr("Around a circle, Copies includes the original. With 360° the copies are spaced evenly all the way round."));
         }) { close = true; }
         crate::csd::scroll(ui, 96.0, |ui| {
-        ui.label(if n == 0 { tr("Select one or more shapes first.").to_string() } else { tr_n(n as u64, "{n} shape selected.", "{n} shapes selected.") });
+        let a = &app.tools.array;
+        let updating = a.editing.is_some() && !a.circular && !a.along;
+        ui.label(if n == 0 { tr("Select one or more shapes first.").to_string() } else if updating { tr("Update changes this live array, not what is selected now.").to_string() } else { selected.clone() });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let (c, _) = crate::zoomcard::seg3(ui, [tr("Grid"), tr("Circle"), tr("Path")], [tr("Rows and columns"), tr("Around a centre point"), tr("Along a line or curve")], if app.tools.array.along { 2 } else { app.tools.array.circular as usize });
@@ -469,7 +495,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 ui.horizontal(|ui| {
                     let label = if a.picking { tr("Click a shape\u{2026}") } else { tr("Pick path") };
                     if ui.add(crate::theme::components::toggle(ui, label, a.picking)).on_hover_text(tr("Then click the line or curve the copies should follow")).clicked() { a.picking = !a.picking; }
-                    ui.weak(match path_pos { Some(i) => tr_f("shape {n}", &[("n", &(i + 1))]), None => tr("none chosen").to_string() });
+                    let n = path.as_ref().map(|l| app.doc.data().loops.iter().position(|x| x.id == l.id));
+                    ui.weak(match n { Some(Some(i)) => tr_f("shape {n}", &[("n", &(i + 1))]), Some(None) => tr("a shape in a group").to_string(), None => tr("none chosen").to_string() });
                 });
                 ui.end_row();
             } else if !a.circular {
@@ -625,6 +652,74 @@ mod tests {
         a.flatten_array(id);
         assert!(a.doc.data().arrays.is_empty());
         assert_eq!(a.doc.data().loops.len(), 6);
+    }
+
+    /// The window counts a group as a group, as the bar over the drawing does.
+    #[test]
+    fn a_selected_group_is_called_a_group() {
+        let mut a = app_with_rect();
+        let l = shapes::new_rect([20.0, 0.0], [30.0, 4.0], 0.0, None);
+        patiocnc_core::commands::modify::add_shape(&mut a.doc, l).unwrap();
+        let both: Selection = a.doc.data().loops.iter().map(|l| l.id).collect();
+        patiocnc_core::commands::groups::group(&mut a.doc, &both).unwrap();
+        a.doc
+            .set_selection([a.doc.data().instances[0].id].into_iter().collect());
+        let ctx = egui::Context::default();
+        a.tools.array.open = true;
+        let mut said = String::new();
+        // the window measures itself first
+        for _ in 0..3 {
+            let out = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
+                dialog(ui.ctx(), &mut a);
+            });
+            said = format!("{:?}", out.shapes);
+        }
+        assert!(said.contains("1 group selected."), "{said}");
+        assert!(!said.contains("1 shape selected."), "{said}");
+    }
+
+    /// Shape 2 is cut between the shapes of the group, in every cell: copies that keep that cannot be linked, and the message says so.
+    #[test]
+    fn copies_of_a_group_that_are_not_linked_are_told() {
+        for between in [true, false] {
+            let mut a = app_with_rect();
+            for x in [20.0, 40.0] {
+                let l = shapes::new_rect([x, 0.0], [x + 10.0, 4.0], 0.0, None);
+                patiocnc_core::commands::modify::add_shape(&mut a.doc, l).unwrap();
+            }
+            let ids: Vec<ObjectId> = a.doc.data().loops.iter().map(|l| l.id).collect();
+            // the order counts within an operation
+            let all: Selection = ids.iter().copied().collect();
+            let draw = patiocnc_core::opkind::OpKind::Draw;
+            patiocnc_core::commands::add_operation(&mut a.doc, &all, draw).unwrap();
+            let grouped = if between {
+                [ids[0], ids[2]]
+            } else {
+                [ids[0], ids[1]]
+            };
+            let sel: Selection = grouped.into_iter().collect();
+            patiocnc_core::commands::groups::group(&mut a.doc, &sel).unwrap();
+            let d = a.doc.data();
+            let all: Selection = (d.loops.iter().map(|l| l.id))
+                .chain(d.instances.iter().map(|i| i.id))
+                .collect();
+            let g = GridArray {
+                cols: 2,
+                rows: 1,
+                sx: 5.0,
+                ..GridArray::default()
+            };
+            patiocnc_core::commands::groups::array(&mut a.doc, &all, g).unwrap();
+            a.ui.error = None;
+            let id = a.doc.data().arrays[0].id;
+            a.flatten_array(id);
+            assert_eq!(a.doc.data().instances.len(), 2);
+            let told =
+                a.ui.error
+                    .as_deref()
+                    .is_some_and(|m| m.contains("not linked"));
+            assert_eq!(told, between, "{:?}", a.ui.error);
+        }
     }
 
     #[test]

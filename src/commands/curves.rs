@@ -10,6 +10,7 @@ use crate::document::Document;
 use crate::ids::ObjectId;
 use crate::model::native::NativeError;
 use crate::model::{LoopData, ProjectData};
+use crate::parts::lift;
 use crate::selection::Selection;
 use crate::shapes;
 use crate::toolpath::accuracy::Budget;
@@ -66,10 +67,49 @@ impl From<CurveError> for CurveCommandError {
 }
 
 fn editable(doc: &Document, sel: &Selection) -> Result<(), CurveCommandError> {
-    match why::editable(doc.data(), sel) {
+    let d = doc.data();
+    match why::editable(d, sel).or_else(|| why::in_part(d, sel)) {
         Some(why) => Err(CurveCommandError::NotEditable(why)),
         None => Ok(()),
     }
+}
+
+/// Changes each shape of `sel`, those of groups included, with `f`, as one step called `label`; the value is how many `f` changed.
+/// Nothing changes when one of them cannot.
+fn in_groups(
+    doc: &mut Document,
+    sel: &Selection,
+    label: &'static str,
+    f: impl Fn(&mut crate::model::LoopData) -> Result<bool, NativeError>,
+) -> Result<Outcome<usize>, CurveCommandError> {
+    let lifted = lift::lift(doc.data(), sel).map_err(CurveCommandError::NotEditable)?;
+    if let Some(why) = why::editable(&lifted.data, &lifted.selection) {
+        return Err(CurveCommandError::NotEditable(why));
+    }
+    let mut done = std::collections::HashMap::new();
+    for l in (lifted.data.loops.iter()).filter(|l| lifted.selection.contains(&l.id)) {
+        let mut new = l.clone();
+        if f(&mut new)? {
+            done.insert(l.id, new);
+        }
+    }
+    let n = done.len();
+    let mut working = doc.data().clone();
+    let tool = |d: &mut ProjectData, _: &Selection| {
+        for l in &mut d.loops {
+            if let Some(new) = done.remove(&l.id) {
+                *l = new;
+            }
+        }
+        Ok((Selection::new(), lift::Made::new()))
+    };
+    lift::through(&mut working, sel, tool, sel).map_err(CurveCommandError::NotEditable)?;
+    let o = super::run(doc, Some(i18n::tr(label)), |d| *d = working)?;
+    Ok(Outcome {
+        value: n,
+        changed: o.changed,
+        revision: o.revision,
+    })
 }
 
 /// The shape `id`'s contour, when it is a current native shape.
@@ -240,6 +280,17 @@ pub fn reverse_curves(
     doc: &mut Document,
     sel: &Selection,
 ) -> Result<Outcome<usize>, CurveCommandError> {
+    if lift::needs(doc.data(), sel) {
+        return in_groups(doc, sel, "Reverse curve", |l| {
+            let Some(nat) = l.native() else {
+                return Ok(false);
+            };
+            let (contour, bound) = (nat.contour().reversed().0, nat.error_bound());
+            l.set_native(contour, bound)?;
+            l.start = l.start.map(|f| if f > 0.0 { 1.0 - f } else { 0.0 });
+            Ok(true)
+        });
+    }
     editable(doc, sel)?;
     // every reversed shape is made first, so a failure changes nothing
     let mut done = std::collections::HashMap::new();
@@ -270,6 +321,13 @@ pub fn convert_to_polylines(
     doc: &mut Document,
     sel: &Selection,
 ) -> Result<Outcome<usize>, CurveCommandError> {
+    if lift::needs(doc.data(), sel) {
+        return in_groups(doc, sel, "Convert to polyline", |l| {
+            let native = l.is_native();
+            l.drop_native();
+            Ok(native)
+        });
+    }
     editable(doc, sel)?;
     let mut n = 0;
     let label = i18n::tr("Convert to polyline");

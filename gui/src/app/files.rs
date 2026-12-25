@@ -16,20 +16,22 @@ const PROJECT_EXTENSIONS: &[&str] = &[
     patiocnc_core::legacy::PROJECT_EXTENSIONS[1],
 ];
 
-/// Whether Save writes to `path` itself. Not when there is no file yet, and not when it is a PutiaCNC project (compat(L-PUTIA-01)):
-/// that file is never overwritten in the new format, so Save asks for a name, with `.patio` suggested beside it.
-fn save_in_place(path: &str) -> bool {
-    !path.is_empty() && !patiocnc_core::legacy::is_project_path(Path::new(path))
-}
-
 impl App {
+    /// Whether Save writes to `path` itself. Not when there is no file yet, and not when it is a PutiaCNC project (compat(L-PUTIA-01)),
+    /// whatever its name: that file is never overwritten in the new format, so Save asks for a name, with `.patio` suggested beside it.
+    fn save_in_place(&self, path: &str) -> bool {
+        !path.is_empty()
+            && !patiocnc_core::legacy::is_project_path(Path::new(path))
+            && self.ui.putia_file.as_deref() != Some(path)
+    }
+
     /// The file named on the command line (a double-clicked project).
     pub fn open_argument(&mut self, path: &str) {
         if !self.dispatch_import(path) {
             // what the start had to say stays
-            let said = self.ui.error.take();
+            let said = self.take_message();
             self.open(path);
-            self.ui.error = said.or(self.ui.error.take());
+            self.say_first(said);
         }
     }
 
@@ -47,6 +49,8 @@ impl App {
             let t = std::time::Instant::now();
             let text = std::fs::read_to_string(&path);
             let bytes = text.as_ref().map_or(0, |s| s.len() as u64);
+            let putia = (text.as_ref()).is_ok_and(|s| patiocnc_core::persistence::is_putia(s));
+            let gone = (text.as_ref()).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
             let loaded = text
                 .map_err(|e| ("read", e.to_string()))
                 .and_then(|s| patiocnc_core::load_project_with_report(&s).map_err(|e| ("load", e)));
@@ -79,7 +83,13 @@ impl App {
                     a.request(Action::Open(path));
                     return;
                 }
-                a.apply_opened(&path, loaded.map_err(|e| e.1));
+                if gone {
+                    a.ui.prefs.recent.retain(|r| *r != path);
+                }
+                if loaded.is_ok() {
+                    a.ui.putia_file = putia.then(|| path.clone());
+                }
+                a.apply_opened(&path, loaded.map_err(|e| e.1), putia);
             })
         });
     }
@@ -94,39 +104,29 @@ impl App {
             ),
             String,
         >,
+        putia: bool,
     ) {
         match loaded {
             Ok((p, notes)) => {
                 self.ui.file_work.forget_project();
                 self.doc.replace(p, path.to_string());
+                // what the start had to say stays
+                let said = self.take_message();
                 self.reset_after_load();
-                // what loading changed in an older file (core's load report), each as a warning
-                for note in notes {
-                    let note = note.to_string();
-                    let msg = match &self.ui.error {
-                        Some(prev) => format!("{prev} {note}"),
-                        None => note,
-                    };
-                    self.say(crate::app::Level::Warning, msg);
-                }
-                if patiocnc_core::legacy::is_project_path(Path::new(path)) {
-                    let note = tr("This project was saved by PutiaCNC. It is open as a PatioCNC project; Save writes it as a new .patio file and leaves this file as it is.");
-                    let msg = match &self.ui.error {
-                        Some(prev) => format!("{prev} {note}"),
-                        None => note.to_string(),
-                    };
-                    self.say(crate::app::Level::Info, msg);
+                self.say_first(said);
+                self.say_load_notes(notes);
+                if putia {
+                    self.say_too(Level::Info, tr("This project was saved by PutiaCNC. It is open as a PatioCNC project; Save writes it as a new .patio file and leaves this file as it is."));
                 }
                 crate::prefs::push_recent(&mut self.ui.prefs.recent, path);
                 self.restore_workspace(path);
                 self.doc.capture_saved_data();
             }
             Err(e) => {
-                self.say(
-                    crate::app::Level::Error,
-                    tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)]),
+                self.say_too(
+                    Level::Error,
+                    &tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)]),
                 );
-                self.ui.prefs.recent.retain(|r| r != path);
             }
         }
     }
@@ -148,32 +148,78 @@ impl App {
 
     /// Run an action, asking first if there are unsaved changes.
     pub fn request(&mut self, a: Action) {
-        // opening, starting anew or quitting closes the Part editor first, keeping its changes
-        self.finish_part_edit();
+        // opening, starting anew or quitting closes the group editor first, keeping its changes
+        // a file that is still being written comes first
         let quit = matches!(a, Action::Quit);
         if quit && self.quit_waits() {
+            return;
+        }
+        // edits the project refuses stay open: only the answer Discard gives them up
+        let closed = self.close_part_editor();
+        if !closed && self.tabs_awaited() {
+            self.leave_when_closed(Box::new(move |x| x.request(a)));
             return;
         }
         let busy = self.ui.file_work.saving() || self.save_as_is_open();
         if !quit && busy && self.ui.after_save.is_none() {
             // it goes on when the project is saved, or has its name; asked a second time, it does not wait for that
             self.ui.after_save = Some(a);
-        } else if self.doc.dirty() {
+        } else if !closed || self.doc.dirty() {
             self.ui.pending = Some(a);
         } else {
             self.perform(a);
         }
     }
 
+    /// Says what loading changed in an older file (core's load report), each as a warning.
+    fn say_load_notes(&mut self, notes: Vec<patiocnc_core::persistence::Note>) {
+        for note in notes {
+            self.say_too(Level::Warning, &note.to_string());
+        }
+    }
+
+    /// Takes what the message bar says out of it.
+    fn take_message(&mut self) -> Option<(Level, String)> {
+        let level = self.ui.banner_level_now();
+        self.ui.error.take().map(|msg| (level, msg))
+    }
+
+    /// Puts what was said earlier before what the message bar says now.
+    fn say_first(&mut self, said: Option<(Level, String)>) {
+        let Some((level, msg)) = said else { return };
+        let now = self.take_message();
+        self.say(level, msg);
+        if let Some((level, msg)) = now {
+            self.say_too(level, &msg);
+        }
+    }
+
+    /// Says `msg` after what the message bar says now, which stays; the bar has the more serious of the two levels.
+    pub(crate) fn say_too(&mut self, level: Level, msg: &str) {
+        let Some(prev) = self.ui.error.clone() else {
+            return self.say(level, msg.to_owned());
+        };
+        let level = match (self.ui.banner_level_now(), level) {
+            (Level::Error, _) | (_, Level::Error) => Level::Error,
+            (Level::Warning, _) | (_, Level::Warning) => Level::Warning,
+            _ => Level::Info,
+        };
+        self.say(level, format!("{prev} {msg}"));
+    }
+
     /// The question for this project's file name is on screen.
-    fn save_as_is_open(&self) -> bool {
+    pub(crate) fn save_as_is_open(&self) -> bool {
         let (dlg, now) = (self.ui.dlg.as_ref(), self.ui.file_work.project());
         dlg.is_some_and(|d| d.kind == DlgKind::SaveAs && d.project == now)
     }
 
+    /// The same, and what waits for a save waits for that name.
+    fn name_awaited(&self) -> bool {
+        self.save_as_is_open() && self.ui.dlg.as_ref().is_some_and(|d| !d.spare)
+    }
+
     pub fn perform(&mut self, a: Action) {
-        // the editor's document is a Part of the project being left
-        self.finish_part_edit();
+        // edits of an open group the project refuses go with the project, once another one takes its place
         self.ui.pending = None;
         self.ui.after_save = None;
         let given_up = self.ui.file_work.save_ticket();
@@ -188,13 +234,14 @@ impl App {
             Action::Open(p) => self.open_over(&p, given_up),
             Action::Sample(k) => self.load_sample(k),
             Action::Recover(path) => match self.ui.recovery.restore(&path) {
-                Ok(project) => {
+                Ok((project, notes)) => {
                     let recovery = std::mem::take(&mut self.ui.recovery);
                     self.doc.replace(project, String::new());
                     self.reset_after_load();
                     self.canvas.mode = Mode::Select;
                     self.doc.mark_dirty();
                     self.ui.recovery = recovery;
+                    self.say_load_notes(notes);
                 }
                 Err(error) => self.say(Level::Error, error),
             },
@@ -221,11 +268,30 @@ impl App {
         f: impl FnOnce() -> Result<Option<std::path::PathBuf>, String> + Send + 'static,
     ) {
         if self.ui.dlg.is_some() {
+            if kind == DlgKind::SaveAs {
+                let asks = self.ui.dlg.as_ref().is_some_and(|d| d.kind == kind);
+                self.say(Level::Warning, if asks {
+                    tr("The project is not saved yet: the dialog that asks for its file name is open already. Answer that one.")
+                } else {
+                    tr("The project was not saved: another file dialog is open. Close that one and save again.")
+                }.into());
+            }
             return;
         }
+        // a test gets no window of the desktop
+        #[cfg(test)]
+        let f = move || {
+            drop(f);
+            Ok(None)
+        };
         let job = crate::jobs::Job::spawn(&self.ctx, "file-dialog", f);
         let project = self.ui.file_work.project();
-        self.ui.dlg = Some(Dlg { kind, job, project });
+        self.ui.dlg = Some(Dlg {
+            kind,
+            job,
+            project,
+            spare: false,
+        });
     }
 
     /// Called every frame: finish a dialog that has been answered. The worker wakes the window when it closes.
@@ -234,6 +300,7 @@ impl App {
         let kind = d.kind;
         // a file name asked for a project that is gone is not the next one's
         let left = kind == DlgKind::SaveAs && !self.save_as_is_open();
+        let spare = d.spare;
         match d.job.poll() {
             crate::jobs::Poll::Ready(res) => {
                 self.ui.dlg = None;
@@ -247,10 +314,14 @@ impl App {
                     ),
                     Ok(Some(p)) => self.finish_dialog(kind, p),
                     Ok(None) => {
-                        self.ui.after_save = None;
+                        self.ui.after_save.take_if(|_| !spare);
                         if kind == DlgKind::ExportGcode {
                             self.tp.export.export_snap = None;
                         }
+                    }
+                    Err(e) if kind == DlgKind::SaveAs => {
+                        self.ui.after_save.take_if(|_| !spare);
+                        self.say(Level::Error, tr_f("Save failed: {e}", &[("e", &e)]));
                     }
                     Err(e) if kind == DlgKind::SetupSheet => {
                         self.say(
@@ -304,6 +375,11 @@ impl App {
             DlgKind::DirProject | DlgKind::DirImport | DlgKind::DirGcode => {}
             DlgKind::Open => self.request(Action::Open(p.display().to_string())),
             DlgKind::SaveAs => {
+                // answered with a group opened since: what comes after the save waits with it
+                if !self.close_part_editor() {
+                    self.when_closed(Box::new(move |x| x.finish_dialog(kind, p)));
+                    return;
+                }
                 let path = project_save_path(p).display().to_string();
                 self.write_project(&path);
             }
@@ -370,31 +446,41 @@ impl App {
     }
 
     pub fn save_as_dialog(&mut self) {
-        self.finish_part_edit();
+        if !self.close_part_editor() {
+            self.when_closed(Box::new(App::save_as_dialog));
+            return;
+        }
         let name = self.file_stem("project");
         let dir = if self.doc.path().is_empty() {
             StartDir::default().or(&self.ui.prefs.dir_project)
         } else {
             StartDir::default().or_folder_of(self.doc.path())
         };
-        self.spawn_dialog(DlgKind::SaveAs, move || {
+        self.spawn_file_job(DlgKind::SaveAs, move || {
             let mut dlg = rfd::FileDialog::new()
                 .add_filter(tr("PatioCNC project"), &[PROJECT_EXTENSION])
                 .set_file_name(format!("{name}.{PROJECT_EXTENSION}"));
             if let Some(d) = dir.find() {
                 dlg = dlg.set_directory(d);
             }
-            dlg.save_file()
+            dlg.save_file().map(confirmed_save_path).transpose()
         });
+    }
+
+    /// The project's file: during a slow *Save as* it already belongs to the new one.
+    fn save_path(&self) -> &str {
+        self.ui.file_work.saving_to().unwrap_or(self.doc.path())
     }
 
     /// Save to the current path, asking for one if the project has none yet.
     pub fn save(&mut self) {
-        // the file holds the whole project: an open Part editor is closed (and its changes kept) first
-        self.finish_part_edit();
-        // during a slow Save as the project already belongs to the new file
-        let path = self.ui.file_work.saving_to().unwrap_or(self.doc.path());
-        if !save_in_place(path) {
+        // the file holds the whole project: an open group editor is closed (and its changes kept) first
+        if !self.close_part_editor() {
+            self.when_closed(Box::new(App::save));
+            return;
+        }
+        let path = self.save_path();
+        if !self.save_in_place(path) {
             self.save_as_dialog();
         } else {
             let path = path.to_owned();
@@ -402,27 +488,54 @@ impl App {
         }
     }
 
-    /// What an exported drawing is made from. The whole drawing closes an open Part editor (and keeps its changes) first, as Save
-    /// does; a selection is of the drawing on screen, so in the editor it is the selected shapes of the Part.
+    /// Saves and then goes on with `action`, also when the save waits for the tabs outside an open group. When no save begins (another
+    /// file dialog is open, a group stays open) or it fails, a later one does not go on with it. A project that has a file does not wait
+    /// for a *Save as* dialog that happens to be open.
+    pub(crate) fn save_then(&mut self, action: Action) {
+        self.ui.after_save = Some(action);
+        if self.save_as_is_open() && self.save_in_place(self.save_path()) {
+            self.ui.dlg.iter_mut().for_each(|d| d.spare = true);
+        }
+        self.save();
+        let begun = |x: &mut App| {
+            if !x.ui.file_work.saving() && !x.name_awaited() {
+                x.ui.after_save = None;
+            }
+        };
+        if self.tabs_awaited() {
+            self.when_closed(Box::new(begun));
+        } else {
+            begun(self);
+        }
+    }
+
+    /// What an exported drawing is made from. The whole drawing closes an open group editor (and keeps its changes) first, as Save
+    /// does, and is nothing when the editor stays open; a selection is of the drawing on screen, so in the editor it is the selected shapes
+    /// of the Part.
     pub(super) fn drawing_to_export(
         &mut self,
         selection_only: bool,
-    ) -> (
+    ) -> Option<(
         std::sync::Arc<ProjectData>,
         Option<patiocnc_core::selection::Selection>,
-    ) {
-        if !selection_only {
-            self.finish_part_edit();
+    )> {
+        if !selection_only && !self.close_part_editor() {
+            return None;
         }
         let selection = selection_only.then(|| self.doc.selection().clone());
-        (self.doc.edit_snapshot(), selection)
+        Some((self.doc.edit_snapshot(), selection))
     }
 
     pub fn export_drawing_dialog(&mut self, format: Format, selection_only: bool) {
         if self.ui.dlg.is_some() {
             return;
         }
-        let (project, selection) = self.drawing_to_export(selection_only);
+        let Some((project, selection)) = self.drawing_to_export(selection_only) else {
+            self.when_closed(Box::new(move |x| {
+                x.export_drawing_dialog(format, selection_only)
+            }));
+            return;
+        };
         let ext = format.extension();
         let filter = match format {
             Format::Svg => tr("SVG drawing"),
@@ -750,8 +863,11 @@ impl App {
     }
 
     pub fn export_gcode_dialog(&mut self) {
-        // the program is the whole project's: an open Part editor is closed (and its changes kept) first, as Save does
-        self.finish_part_edit();
+        // the program is the whole project's: an open group editor is closed (and its changes kept) first, as Save does
+        if !self.close_part_editor() {
+            self.when_closed(Box::new(App::export_gcode_dialog));
+            return;
+        }
         if let Some(why) = patiocnc_core::why::relief_out_of_date(self.doc.data()) {
             self.say(crate::app::Level::Warning, tr(why).into());
             return;
@@ -783,8 +899,11 @@ impl App {
         if self.ui.dlg.is_some() {
             return;
         }
-        // the sheet is of the whole project: an open Part editor is closed (and its changes kept) first
-        self.finish_part_edit();
+        // the sheet is of the whole project: an open group editor is closed (and its changes kept) first
+        if !self.close_part_editor() {
+            self.when_closed(Box::new(App::setup_sheet_dialog));
+            return;
+        }
         // If Design is waiting for idle time, start the toolpath now.
         if self.gen_deferred() {
             self.start_generation();
@@ -884,8 +1003,14 @@ impl App {
 
     /// Saves the project to `path` on a worker, then goes on with `after_save`. Whether it is saved already (`FileWork::inline`).
     pub(crate) fn write_project(&mut self, path: &str) -> bool {
-        // the file holds the whole project, also when the Part editor was opened while a name was asked for
-        self.finish_part_edit();
+        // the file dialog can be answered with a Part opened since
+        if !self.close_part_editor() {
+            let path = path.to_owned();
+            self.when_closed(Box::new(move |x| {
+                let _ = x.write_project(&path);
+            }));
+            return false;
+        }
         // a value still being typed or dragged is written too: it becomes its undo step first
         self.doc.end_continuous();
         let ticket = self.ui.file_work.begin_save(path);
@@ -934,7 +1059,7 @@ impl App {
     /// The project as it was at edit version `ver` (`data`) was written to `path`, or could not be.
     fn apply_saved(&mut self, path: &str, saved: Result<(), String>, data: ProjectData, ver: u64) {
         // with a name being asked for, what waits goes on after the save under that name
-        let naming = saved.is_ok() && self.save_as_is_open();
+        let naming = saved.is_ok() && self.name_awaited();
         let after = self.ui.after_save.take_if(|_| !naming);
         if let Err(e) = saved {
             self.say(
@@ -943,6 +1068,8 @@ impl App {
             );
             return;
         }
+        // it was saved over by name: it is a PatioCNC project now
+        self.ui.putia_file.take_if(|p| p == path);
         let all = match &mut self.canvas.part_edit {
             Some(part) => part.mark_written(&mut self.doc, path, data, ver),
             None => self.doc.mark_written(path, data, ver),
@@ -957,7 +1084,13 @@ impl App {
         self.remember_workspace(true);
         // edits made while the file was written are asked about first
         if let Some(action) = after {
-            self.request(action);
+            let spare = !matches!(action, Action::Quit) && self.save_as_is_open();
+            if spare && !self.part_editing() && !self.doc.dirty() {
+                // nor does the action itself wait for a dialog the save did not need
+                self.perform(action);
+            } else {
+                self.request(action);
+            }
         }
     }
 }
@@ -976,7 +1109,7 @@ fn project_format(path: &str) -> &'static str {
 }
 
 /// New saves use a recognizable project extension. Projects saved as `.json` still open, and Save keeps their path; PutiaCNC's
-/// `.putia` and `.putiacnc` open too, but Save asks for a new name (`save_in_place`).
+/// `.putia` and `.putiacnc` open too, but Save asks for a new name (`App::save_in_place`).
 fn project_save_path(mut path: std::path::PathBuf) -> std::path::PathBuf {
     if !path
         .extension()
@@ -985,6 +1118,18 @@ fn project_save_path(mut path: std::path::PathBuf) -> std::path::PathBuf {
         path.set_extension(PROJECT_EXTENSION);
     }
     path
+}
+
+/// The file to save as for the answer of the dialog. It asked before replacing that file, not one the added extension names.
+fn confirmed_save_path(answer: std::path::PathBuf) -> Result<std::path::PathBuf, String> {
+    let path = project_save_path(answer.clone());
+    if path != answer && path.try_exists().map_err(|e| e.to_string())? {
+        return Err(tr_f(
+            "Choose {path} in the save dialog to confirm replacing it.",
+            &[("path", &path.display())],
+        ));
+    }
+    Ok(path)
 }
 
 #[cfg(test)]

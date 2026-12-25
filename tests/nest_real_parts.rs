@@ -1,11 +1,12 @@
 //! Nest on drawings as people make them: holes and their operations, shapes that stick out of each other or lie on each other, open
 //! outlines and live arrays. What is checked is the outcome on the stock: the distance between the shapes as drawn, and on which side
 //! of its line each part is cut.
-use patiocnc_core::commands::tools::commit;
+use patiocnc_core::commands::{parts, tools::commit};
 use patiocnc_core::document::Document;
 use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::{GridArray, Hatch, Layer, LoopData, Operation, ProjectFile};
 use patiocnc_core::opkind::OpKind;
+use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::{FieldContext, FieldValue, Values};
 use patiocnc_core::tools::{nest, ShapeTool, ToolContext};
 use patiocnc_core::{expand, generate, shapes, Units};
@@ -40,11 +41,11 @@ fn stock(w: f64, h: f64) -> ProjectFile {
     f
 }
 
-/// Adds a shape cut by operation `op` (0: none) to group `group`, and gives its id.
+/// Adds a shape cut by operation `op` (0: none), and gives its id. `group` marks (in `grp`) the shapes that [`nested`] puts in a group.
 fn add(f: &mut ProjectFile, mut l: LoopData, op: i64, group: Option<i64>) -> u64 {
     let id = f.data.loops.len() as u64 + 1;
     l.id = ObjectId::from_wire(id);
-    l.ug = group;
+    l.grp = group;
     l.ops = OperationId::from_wire(op).into_iter().collect();
     f.data.loops.push(l);
     id
@@ -54,10 +55,21 @@ fn rect(b: [f64; 4]) -> LoopData {
     shapes::new_rect([b[0], b[1]], [b[2], b[3]], 0.0, None)
 }
 
-/// Nests the shapes `sel`, and gives the project and the ids of the notes.
-fn nested(f: ProjectFile, sel: &[u64], set: &[(&str, FieldValue)]) -> (Document, Vec<String>) {
+/// Groups the shapes that [`add`] marked, nests `sel` with the group when it has a shape of it, and gives the project and the ids of the
+/// notes.
+fn nested(mut f: ProjectFile, sel: &[u64], set: &[(&str, FieldValue)]) -> (Document, Vec<String>) {
+    let loops = f.data.loops.iter_mut();
+    let marked: Selection = loops.filter_map(|l| l.grp.take().map(|_| l.id)).collect();
     let mut d = Document::new(f, String::new());
-    d.set_selection(sel.iter().map(|&i| ObjectId::from_wire(i)).collect());
+    let mut sel: Selection = sel.iter().map(|&i| ObjectId::from_wire(i)).collect();
+    if !marked.is_empty() {
+        let group = parts::make_part(&mut d, &marked).unwrap().value.unwrap();
+        if marked.iter().any(|id| sel.remove(id)) {
+            sel.retain(|id| !marked.contains(id));
+            sel.insert(group);
+        }
+    }
+    d.set_selection(sel);
     let mut v = Values::defaults(nest::DESCRIPTOR.fields);
     for (k, x) in set {
         v.set(k, x.clone(), &FieldContext::default()).unwrap();
@@ -68,8 +80,12 @@ fn nested(f: ProjectFile, sel: &[u64], set: &[(&str, FieldValue)]) -> (Document,
     (d, notes)
 }
 
+/// The points of the shape that was added as number `k`, as it is placed.
 fn points(d: &Document, k: usize) -> Vec<[f64; 2]> {
-    shapes::points(&d.data().loops[k])
+    let id = ObjectId::from_wire(k as u64 + 1);
+    let grouped = patiocnc_core::parts::placed_shapes(d.data(), |_| true);
+    let mut all = d.data().loops.iter().chain(grouped.iter().map(|(_, l)| l));
+    shapes::points(all.find(|l| l.id == id).unwrap())
 }
 
 fn inside(p: [f64; 2], q: &[[f64; 2]]) -> bool {
@@ -291,7 +307,7 @@ fn goes_into_the_hole(edit: impl FnOnce(&mut ProjectFile)) -> (bool, Vec<String>
     edit(&mut f);
     let sel: Vec<u64> = std::iter::once(small)
         .chain(
-            (4..=f.data.loops.len() as u64).filter(|&k| f.data.loops[k as usize - 1].ug.is_none()),
+            (4..=f.data.loops.len() as u64).filter(|&k| f.data.loops[k as usize - 1].grp.is_none()),
         )
         .collect();
     let (d, notes) = nested(f, &sel, &[]);

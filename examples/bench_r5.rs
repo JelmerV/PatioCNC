@@ -280,11 +280,13 @@ fn build_large_parts_array_project() -> ProjectData {
         part_loops.push(hole);
     }
     d.parts.push(PartDef {
+        whole: false,
         id: patiocnc_core::ids::ObjectId::from_wire(100),
         name: "Plate".into(),
         loops: part_loops,
         groups: vec![],
         tabs: vec![],
+        children: vec![],
     });
     for idx in 0..100usize {
         let col = idx % 10;

@@ -5,12 +5,11 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::i18n::tr_f;
+use crate::i18n::{tr, tr_f};
 use crate::model::{Machine, PostPackage};
 use crate::post::machine::{PostChoice, MANIFEST};
 use crate::toollib::new_id;
 
-use super::manager::{fill_list_defaults, DEFAULT_SAFE_Z};
 use super::{normalize, Machines};
 
 /// The folder of the machine folders, under the config dir.
@@ -19,8 +18,6 @@ pub const MACHINES_DIR: &str = "machines";
 pub const INDEX: &str = "index.json";
 /// A machine's settings, in its folder.
 pub const MACHINE_JSON: &str = "machine.json";
-/// The machine list of versions before 0.8.0, in the config dir. It is not read: [`Store::load`] says so once and leaves it alone.
-pub const OLD_LIST: &str = "machines.json";
 /// The files of a post package a machine folder may hold.
 pub const POST_FILES: [&str; 2] = [MANIFEST, crate::post::machine::SCRIPT];
 /// The extension of a machine exported as one file.
@@ -64,6 +61,22 @@ pub(crate) struct Index {
     pub(crate) order: Vec<String>,
 }
 
+impl Index {
+    /// The version every save writes, and the only one that is read.
+    pub(crate) const V: u32 = 2;
+
+    fn parse(text: &str) -> Result<Index, String> {
+        let index: Index = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        match index.v {
+            Self::V => Ok(index),
+            v => Err(tr_f(
+                "version {v} of the machine list, and this PatioCNC reads version {now} only",
+                &[("v", &v), ("now", &Self::V)],
+            )),
+        }
+    }
+}
+
 /// The machine folders on disk and which folder holds which machine.
 #[derive(Debug, Clone, Default)]
 pub struct Store {
@@ -78,7 +91,7 @@ pub struct Store {
 pub struct Loaded {
     pub machines: Machines,
     pub store: Store,
-    /// What the person should know: an old machine list that is not read, a folder that could not be read (it is left alone), a machine
+    /// What the person should know: an index that is not read and was set aside, a folder that could not be read (it is left alone), a machine
     /// whose own post is missing.
     pub notes: Vec<String>,
 }
@@ -154,6 +167,15 @@ pub fn read_folder(dir: &Path, label: &str) -> Result<(Machine, Vec<String>), St
     parse_folder(&json, folder, label, read_post_files(dir)?)
 }
 
+/// Why a machine that does not say its safe Z is not read: a height is never made up for it.
+fn no_safe_z(m: &Machine) -> Option<String> {
+    let known = m.safe.is_some_and(|z| z.is_finite() && z > 0.0);
+    (!known).then(|| {
+        tr("the machine has no safe Z. Write it as \"safe\", in mm, or add the machine again.")
+            .into()
+    })
+}
+
 pub(crate) fn parse_folder(
     json: &str,
     folder: &str,
@@ -164,6 +186,9 @@ pub(crate) fn parse_folder(
     let mut m: Machine = serde_json::from_str(json)
         .map_err(|e| format!("{label}/{MACHINE_JSON}: not a machine ({e})"))?;
     if let Some(e) = crate::post::machine::invalid_post(&m) {
+        return Err(format!("{label}/{MACHINE_JSON}: {e}"));
+    }
+    if let Some(e) = no_safe_z(&m) {
         return Err(format!("{label}/{MACHINE_JSON}: {e}"));
     }
     if m.id.trim().is_empty() {
@@ -206,28 +231,29 @@ impl Store {
     }
 
     /// Reads the machine folders under `config` (`<config>/machines/`). A folder that cannot be read (also one whose machine names no
-    /// post reference) is left alone and noted. No machine at all gives the default list (written by the first `save`). The machine list
-    /// of a version before 0.8.0 (`<config>/machines.json`) is not read: while there are no machine folders yet, one note names it, and
-    /// the file is never changed.
+    /// post reference, or has no safe Z) is left alone and noted. No machine at all gives the default list (written by the first `save`).
+    /// An index that cannot be read, or is of another version, is set aside next to it and noted.
     pub fn load(config: &Path) -> Loaded {
+        let mut note = None;
+        let read =
+            crate::persist::read_config(&config.join(MACHINES_DIR).join(INDEX), Index::parse);
+        let index = read.unwrap_or_else(|e| {
+            note = Some(e.note());
+            None
+        });
+        let mut out = Self::load_with(config, index.unwrap_or_default());
+        out.notes.splice(0..0, note);
+        out
+    }
+
+    /// [`Store::load`] with the index already read. Changes nothing on disk.
+    fn load_with(config: &Path, index: Index) -> Loaded {
         let root = config.join(MACHINES_DIR);
         let mut store = Store {
             root: Some(root.clone()),
             folders: BTreeMap::new(),
         };
         let mut notes: Vec<String> = vec![];
-        if !root.join(INDEX).exists()
-            && !has_machine_folders(&root)
-            && config.join(OLD_LIST).is_file()
-        {
-            notes.push(tr_f("The machine list of an older version of PutiaCNC ({file}) is not read: this version keeps each machine in a folder of its own. \
-                             The list starts with the default machine; set your machines up again in File → Machines. The file is left as it is.",
-                            &[("file", &config.join(OLD_LIST).display())]));
-        }
-        let index: Index = std::fs::read_to_string(root.join(INDEX))
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
         let mut dirs: Vec<String> = std::fs::read_dir(&root)
             .map(|rd| {
                 rd.flatten()
@@ -275,7 +301,6 @@ impl Store {
         };
         let ids: Vec<String> = machines.list.iter().map(|m| m.id.clone()).collect();
         machines.repair();
-        fill_list_defaults(&mut machines);
         // `repair` keeps the ids it was given (they are unique by now); if it made a new list, no folder belongs to it yet
         if machines
             .list
@@ -337,7 +362,7 @@ impl Store {
             order.push(f);
         }
         let index = Index {
-            v: 2,
+            v: Index::V,
             def: ms.def.clone(),
             order,
         };
@@ -415,6 +440,9 @@ impl Store {
         if let Some(e) = crate::post::machine::invalid_post(&m) {
             return Err(e);
         }
+        if let Some(e) = no_safe_z(&m) {
+            return Err(format!("{MACHINE_JSON}: {e}"));
+        }
         if m.id.trim().is_empty() || ms.get(&m.id).is_some() {
             if let Some(o) = ms.get(&m.id) {
                 notes.push(tr_f(
@@ -425,9 +453,6 @@ impl Store {
             m.id = new_id("m");
         }
         normalize(&mut m);
-        if m.safe.is_none() {
-            m.safe = Some(DEFAULT_SAFE_Z);
-        }
         let name = ms.unique_name(&m.name, None);
         if name != m.name {
             notes.push(tr_f(
@@ -493,7 +518,9 @@ pub fn installed(config: &Path) -> Option<Machines> {
     if !root.join(INDEX).exists() && !has_machine_folders(&root) {
         return None;
     }
-    Some(Store::load(config).machines)
+    let index = std::fs::read_to_string(root.join(INDEX)).ok();
+    let index = index.and_then(|text| Index::parse(&text).ok());
+    Some(Store::load_with(config, index.unwrap_or_default()).machines)
 }
 
 fn has_machine_folders(root: &Path) -> bool {

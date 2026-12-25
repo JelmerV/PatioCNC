@@ -700,3 +700,23 @@ fn the_flip_button_turns_the_selected_paths_round() {
     assert!(a.doc.undo(patiocnc_core::history::Scope::All).is_some());
     assert!(flips(&a).is_empty(), "one press, one step");
 }
+
+/// Tabs by hand are held by the shapes linked to an operation. For one that cuts a whole layer the switch took every tab away, and none
+/// could be placed.
+#[test]
+fn an_operation_that_cuts_a_layer_keeps_its_even_tabs() {
+    use eframe::egui;
+    for by_layer in [false, true] {
+        let (ctx, mut a, mut t) = card_app(|d| {
+            let f = tool_of(d, "flat");
+            let layer = d.layer_of(&d.loops[0]);
+            let p = &mut d.ops[0].p;
+            (p.kind, p.tool, p.tabs, p.tab_pts) = (OpKind::Outside, f, true, None);
+            p.layers = by_layer.then_some(layer).into_iter().collect();
+        });
+        let (switch, _) = drawn(&ctx, "placement");
+        let manual = switch.right_center() - egui::vec2(12.0, 0.0);
+        click(&ctx, &mut a, &mut t, manual);
+        assert_eq!(a.doc.data().ops[0].p.tab_pts.is_none(), by_layer);
+    }
+}

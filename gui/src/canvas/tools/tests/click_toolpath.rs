@@ -109,3 +109,35 @@ fn a_shift_click_keeps_the_shapes_that_are_picked() {
     assert_eq!(r.app.doc.data().act, None);
     assert!(r.app.doc.selection().contains(&circle));
 }
+
+/// Of shapes in a group too: beside the outline the operation is taken, with the shapes it cuts, and on the outline the group.
+#[test]
+fn a_toolpath_of_a_group_selects_its_operation() {
+    let mut r = rig();
+    let all: Selection = r.app.doc.data().loops.iter().map(|l| l.id).collect();
+    r.app.doc.set_selection(all.clone());
+    r.app.group_selection();
+    let group = r.app.selected_instance().expect("a group");
+    r.app.ui.step = Step::Operations;
+    none(&mut r);
+    // the toolpath is the same one: the shapes did not move
+    let o = r.app.tp.state.output.as_ref().expect("a toolpath");
+    let (p, op) = (o.moves.iter().filter(|m| m.cut))
+        .map(|m| ([0, 1].map(|i| (m.from[i] + m.to[i]) / 2.0), m.op))
+        .find(|(p, _)| {
+            let shapes = patiocnc_core::parts::placed_shapes(r.app.doc.data(), |_| true);
+            let near = shapes
+                .iter()
+                .map(|(_, l)| patiocnc_core::shapes::dist_to_loop(l, *p));
+            near.fold(f64::INFINITY, f64::min) > 1.0
+        })
+        .expect("a cut beside the outlines");
+    let id = r.app.doc.data().ops[op].id;
+    r.click(at(p[0], p[1]));
+    assert_eq!(r.app.doc.data().act, Some(id));
+    assert_eq!(*r.app.doc.selection(), all);
+    none(&mut r);
+    r.click(at(50.0, 10.0));
+    assert_eq!(r.app.doc.data().act, None);
+    assert_eq!(*r.app.doc.selection(), Selection::from([group]));
+}

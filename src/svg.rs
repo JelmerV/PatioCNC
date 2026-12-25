@@ -293,7 +293,6 @@ pub(crate) fn add_path(
             el: None,
             pt: None,
             grp: None,
-            ug: None,
             lay: None,
             fj: None,
             pts: pts

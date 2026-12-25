@@ -122,9 +122,11 @@ mod saved_project_tests {
                 "{:?}",
                 a.ui.error
             );
-            assert!(!save_in_place(a.doc.path()));
+            assert!(!a.save_in_place(a.doc.path()));
             assert!(
-                save_in_place("/a/b.patio") && save_in_place("/a/b.json") && !save_in_place("")
+                a.save_in_place("/a/b.patio")
+                    && a.save_in_place("/a/b.json")
+                    && !a.save_in_place("")
             );
             // what Save As writes carries the current tag only
             assert!(save_project(a.doc.file())
@@ -133,6 +135,78 @@ mod saved_project_tests {
             assert_eq!(std::fs::read_to_string(&old).unwrap(), fixture);
             std::fs::remove_file(old).unwrap();
         }
+    }
+
+    /// The same when the file is named `.json`, as PutiaCNC's first projects were: by its name alone it was saved over.
+    #[test]
+    fn a_putiacnc_project_named_json_is_not_overwritten_either() {
+        let dir = std::env::temp_dir().join(format!("patio-putia-json-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("sign.json");
+        let fixture = include_str!("../../../../tests/fixtures/putiacnc/two_ops_toolchange.putia");
+        std::fs::write(&old, fixture).unwrap();
+        let mut a = App::new(None);
+        a.open(old.to_str().unwrap());
+        let said = a.ui.error.clone().unwrap_or_default();
+        assert!(said.contains("PutiaCNC"), "{said}");
+        a.edit(None, |d| d.stock.w += 10.0);
+        a.save();
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), fixture);
+        assert!(a.doc.dirty(), "it still needs a name");
+        // under a name of its own, Save writes there from then on
+        a.ui.dlg = None;
+        let new = dir.join("sign.patio");
+        a.finish_dialog(DlgKind::SaveAs, new.clone());
+        a.edit(None, |d| d.stock.w += 10.0);
+        a.save();
+        assert!(!a.doc.dirty() && new.exists());
+        // and a project of PatioCNC named `.json` is saved in place
+        std::fs::copy(&new, &old).unwrap();
+        a.open(old.to_str().unwrap());
+        assert_eq!(a.ui.error, None);
+        assert!(a.save_in_place(a.doc.path()));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// *Save as* gives the name its `.patio` after the dialog asked about the file that was typed: another project was replaced unasked.
+    #[test]
+    fn save_as_does_not_replace_a_project_it_did_not_ask_about() {
+        let dir = std::env::temp_dir().join(format!("patio-save-as-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let there = dir.join("sign.patio");
+        std::fs::write(&there, "another project").unwrap();
+        for typed in ["sign", "sign.json"] {
+            let refused = confirmed_save_path(dir.join(typed)).unwrap_err();
+            assert!(refused.contains("sign.patio"), "{refused}");
+        }
+        assert_eq!(confirmed_save_path(there.clone()), Ok(there));
+        assert_eq!(
+            confirmed_save_path(dir.join("new")),
+            Ok(dir.join("new.patio"))
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// What the start had to say stays beside the reason a project does not open, and the refused file stays in the recent files.
+    #[test]
+    fn a_refused_project_keeps_the_messages_before_it_and_its_place_in_the_recent_files() {
+        let dir = std::env::temp_dir().join(format!("patio-refused-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("old.patio").display().to_string();
+        std::fs::write(&old, r#"{"app":"patio-cnc","v":3,"name":"x","data":{}}"#).unwrap();
+        let gone = dir.join("gone.patio").display().to_string();
+        let mut a = App::new(None);
+        a.ui.prefs.recent = vec![old.clone(), gone.clone()];
+        a.say_too(Level::Warning, "One machine was left out.");
+        a.open_argument(&old);
+        let said = a.ui.error.clone().unwrap_or_default();
+        assert!(said.starts_with("One machine was left out. "), "{said}");
+        assert!(said.contains("earlier version"), "{said}");
+        a.open(&gone);
+        let said = a.ui.error.clone().unwrap_or_default();
+        assert!(!said.contains("machine was left out"), "{said}");
+        assert_eq!(a.ui.prefs.recent, [old]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -269,8 +343,10 @@ mod project_name_tests {
         );
         // the banner is the note the file's text gives, word for word (the load report says the same as before it existed)
         let text = std::fs::read_to_string(&path).unwrap();
+        let said = a.ui.error.clone().unwrap_or_default();
         assert_eq!(
-            a.ui.error,
+            said.split_once(" This project was saved by PutiaCNC.")
+                .map(|(note, _)| note.to_string()),
             patiocnc_core::machines::old_tab_note(&text),
             "banner text"
         );

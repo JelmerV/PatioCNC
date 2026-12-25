@@ -263,11 +263,13 @@ fn build_array_parts_fixture() -> Fixture {
     let mut inner = shapes::new_circle([0.0, 0.0], 3.5, OperationId::from_wire(2));
     inner.id = patiocnc_core::ids::ObjectId::from_wire(102);
     d.parts.push(PartDef {
+        whole: false,
         id: patiocnc_core::ids::ObjectId::from_wire(100),
         name: "Bracket".into(),
         loops: vec![outer, inner],
         groups: vec![],
         tabs: vec![],
+        children: vec![],
     });
     for idx in 0..12usize {
         let col = idx % 4;

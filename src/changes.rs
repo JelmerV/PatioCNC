@@ -7,7 +7,7 @@
 use crate::i18n::{n_, tr, tr_dyn, tr_f, tr_n};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData};
-use crate::objects;
+use crate::objects::{self, ShapeLabels};
 
 /// Which part of the project a change is about (the comparison groups its list by it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -49,7 +49,6 @@ pub enum ShapeEdit {
     Attached(OperationId, bool),
     /// Put on another layer (its name).
     Layer(String),
-    Grouped(bool),
     /// Its start point was placed (true) or taken away (false).
     Start(bool),
 }
@@ -167,6 +166,7 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
         before.loops.iter().map(|l| (l.id, l)).collect();
     let after_by_id: std::collections::HashMap<ObjectId, &LoopData> =
         after.loops.iter().map(|l| (l.id, l)).collect();
+    let (before_labels, after_labels) = (ShapeLabels::new(before), ShapeLabels::new(after));
     for (bi, ai) in match_shapes(&before.loops, &after.loops) {
         let mut push = |edit: ShapeEdit, text: String| {
             out.push(Change {
@@ -182,17 +182,11 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
         match (bi, ai) {
             (None, Some(j)) => push(
                 ShapeEdit::Added,
-                tr_f(
-                    "{shape} added",
-                    &[("shape", &objects::shape_label(after, j))],
-                ),
+                tr_f("{shape} added", &[("shape", &after_labels.of(j))]),
             ),
             (Some(i), None) => push(
                 ShapeEdit::Removed,
-                tr_f(
-                    "{shape} removed",
-                    &[("shape", &objects::shape_label(before, i))],
-                ),
+                tr_f("{shape} removed", &[("shape", &before_labels.of(i))]),
             ),
             (Some(i), Some(j)) => {
                 let (Some(&b), Some(&a)) = (before_by_id.get(&i), after_by_id.get(&j)) else {
@@ -201,7 +195,7 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                 if b == a {
                     continue;
                 }
-                let name = objects::shape_label(after, j);
+                let name = after_labels.of(j);
                 if b.pts != a.pts || b.c != a.c {
                     if let Some([dx, dy]) = translation(b, a).filter(|_| b.c == a.c) {
                         let (dx, dy) = (dx as f64 / 1000.0, dy as f64 / 1000.0);
@@ -258,7 +252,7 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                 }
                 if b.name.trim() != a.name.trim() {
                     let old = if b.name.trim().is_empty() {
-                        objects::shape_label(before, i)
+                        before_labels.of(i)
                     } else {
                         b.name.trim().to_string()
                     };
@@ -357,16 +351,6 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                             "{shape} moved to layer {layer}",
                             &[("shape", &name), ("layer", &l)],
                         ),
-                    );
-                }
-                if b.ug.is_some() != a.ug.is_some() {
-                    push(
-                        ShapeEdit::Grouped(a.ug.is_some()),
-                        if a.ug.is_some() {
-                            tr_f("{shape} grouped", &[("shape", &name)])
-                        } else {
-                            tr_f("{shape} ungrouped", &[("shape", &name)])
-                        },
                     );
                 }
             }
@@ -781,13 +765,16 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
         match before.parts.iter().find(|q| q.id == p.id) {
             None => out.push(Change {
                 setting: Some("part+"),
-                ..Change::new(Area::Shapes, tr_f("Part {name} made", &[("name", &p.name)]))
+                ..Change::new(
+                    Area::Shapes,
+                    tr_f("Group {name} made", &[("name", &p.name)]),
+                )
             }),
             Some(q) if q != p => out.push(Change {
                 setting: Some("part~"),
                 ..Change::new(
                     Area::Shapes,
-                    tr_f("Part {name} edited", &[("name", &p.name)]),
+                    tr_f("Group {name} edited", &[("name", &p.name)]),
                 )
             }),
             Some(_) => {}
@@ -802,12 +789,13 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
             setting: Some("part-"),
             ..Change::new(
                 Area::Shapes,
-                tr_f("Part {name} removed", &[("name", &q.name)]),
+                tr_f("Group {name} removed", &[("name", &q.name)]),
             )
         });
     }
+    let names = objects::InstanceNames::new(after);
     for i in &after.instances {
-        let name = objects::instance_label(after, i);
+        let name = names.of(i);
         match before.instances.iter().find(|j| j.id == i.id) {
             None => out.push(Change {
                 setting: Some("inst+"),
@@ -831,6 +819,7 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
             Some(_) => {}
         }
     }
+    let names = objects::InstanceNames::new(before);
     for j in before
         .instances
         .iter()
@@ -840,10 +829,7 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
             setting: Some("inst-"),
             ..Change::new(
                 Area::Shapes,
-                tr_f(
-                    "{name} removed",
-                    &[("name", &objects::instance_label(before, j))],
-                ),
+                tr_f("{name} removed", &[("name", &names.of(j))]),
             )
         });
     }
@@ -862,14 +848,14 @@ fn part_label(before: &ProjectData, after: &ProjectData, all: &[Change]) -> Opti
             .unwrap_or_default()
     };
     if tagged("part+") > 0 {
-        return Some(tr("Make Part").to_string());
+        return Some(tr("Group").to_string());
     }
     if tagged("inst-") > 0 && after.loops.len() > before.loops.len() {
-        return Some(tr("Break into shapes").to_string());
+        return Some(tr("Ungroup").to_string());
     }
     if tagged("part~") > 0 && tagged("inst~") == 0 && tagged("inst+") == 0 {
         return Some(tr_f(
-            "Edit part {name}",
+            "Edit group {name}",
             &[(
                 "name",
                 &after
@@ -905,7 +891,7 @@ fn part_label(before: &ProjectData, after: &ProjectData, all: &[Change]) -> Opti
         return Some(if n == 1 {
             tr_f("Place {name}", &[("name", &inst_name("inst+", after))])
         } else {
-            tr_f("Place {n} instances", &[("n", &n)])
+            tr_f("Place {n} groups", &[("n", &n)])
         });
     }
     if tagged("inst-") > 0 {
@@ -913,7 +899,7 @@ fn part_label(before: &ProjectData, after: &ProjectData, all: &[Change]) -> Opti
         return Some(if n == 1 {
             tr_f("Delete {name}", &[("name", &inst_name("inst-", before))])
         } else {
-            tr_f("Delete {n} instances", &[("n", &n)])
+            tr_f("Delete {n} groups", &[("n", &n)])
         });
     }
     if tagged("inst~") > 0 {
@@ -927,7 +913,7 @@ fn part_label(before: &ProjectData, after: &ProjectData, all: &[Change]) -> Opti
         return Some(if n == 1 {
             tr_f("Move {name}", &[("name", &name)])
         } else {
-            tr_f("Move {n} instances", &[("n", &n)])
+            tr_f("Move {n} groups", &[("n", &n)])
         });
     }
     None
@@ -949,6 +935,13 @@ pub fn diff(before: &ProjectData, after: &ProjectData) -> Vec<Change> {
         tool_changes(before, after, &mut out);
     }
     other_changes(before, after, &mut out);
+    // grouping and moving in and out of groups change it too, and say more
+    if out.is_empty() && before.cut_order != after.cut_order {
+        out.push(Change::new(
+            Area::Shapes,
+            tr("Cutting order of grouped shapes").to_string(),
+        ));
+    }
     out
 }
 
@@ -958,7 +951,7 @@ fn what(after_or_before: &ProjectData, id: ObjectId) -> String {
         return String::new();
     };
     let row = objects::shape_label(after_or_before, id);
-    if l.name.trim().is_empty() && l.grp.is_none() && l.ug.is_none() {
+    if l.name.trim().is_empty() && l.grp.is_none() {
         tr_dyn(objects::shape_kind(l)).to_lowercase()
     } else {
         row
@@ -1157,18 +1150,6 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
         .find_map(|c| c.edit.clone().filter(|e| matches!(e, ShapeEdit::Layer(_))))
     {
         return tr_f("Move to layer {layer}", &[("layer", &l)]);
-    }
-    if shapes
-        .iter()
-        .any(|c| c.edit == Some(ShapeEdit::Grouped(true)))
-    {
-        return tr("Group").to_string();
-    }
-    if shapes
-        .iter()
-        .any(|c| c.edit == Some(ShapeEdit::Grouped(false)))
-    {
-        return tr("Ungroup").to_string();
     }
     // operation settings
     let settings: Vec<&Change> = all

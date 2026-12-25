@@ -4,6 +4,7 @@ use patiocnc_core::ids::ObjectId;
 use patiocnc_core::shapes;
 use patiocnc_core::{Output, ProjectData, Units};
 pub mod actions;
+pub mod blocked;
 mod curve_edit;
 pub mod doc_memos;
 pub use doc_memos::DocMemos;
@@ -23,9 +24,12 @@ mod edit;
 pub mod file_work;
 mod files;
 mod generate;
+mod groups;
 mod import;
 pub mod part_edit;
+mod picking;
 pub mod session;
+pub mod tab_lookup;
 pub use patiocnc_core::history::Scope;
 
 #[derive(PartialEq, Clone, Copy, Debug)]
@@ -157,13 +161,14 @@ pub enum Drag {
         start_bbox: [f64; 4],
         grab: [f64; 2],
         orig: Vec<(ObjectId, patiocnc_core::model::LoopData)>,
+        /// The project when the drag began, when groups are resized too.
+        groups: Option<std::sync::Arc<ProjectData>>,
     },
     /// Turning the selection about `pivot`: `a0` is the pointer's angle (radians) when the drag started.
     Rotate {
         pivot: [f64; 2],
         a0: f64,
-        orig: Vec<(ObjectId, patiocnc_core::model::LoopData)>,
-        tabs0: Vec<(usize, usize, [f64; 2])>,
+        orig: patiocnc_core::commands::modify::TurnStart,
         total: f64,
     },
     /// Dragging the centre of rotation: where the pointer and the centre were at the start.
@@ -241,6 +246,8 @@ pub struct Dlg {
     job: crate::jobs::Job<Result<Option<std::path::PathBuf>, String>>,
     /// The project it was opened in (`FileWork::project`).
     project: u64,
+    /// A question for a file name that a later save did without: what waits for that save does not wait for the answer.
+    spare: bool,
 }
 
 /// A separate piece of stock of the job (see `patiocnc_core::pieces`): its own project, in the piece's own frame, and its toolpath.
@@ -290,13 +297,13 @@ pub enum ToolWin {
     Relief,
 }
 
-/// What has to happen to the shapes of a group (by id) for a banner sentence about it to be dropped.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// What has to happen for a banner sentence to be dropped.
+#[derive(Clone, Debug, PartialEq)]
 pub enum NoteUntil {
-    /// the group fits the stock
-    Fits(i64),
-    /// the group has no open contour left
-    Closed(i64),
+    /// these shapes, loose or in a group, fit the stock together
+    Fits(patiocnc_core::selection::Selection),
+    /// none of these shapes is an open contour any more
+    Closed(patiocnc_core::selection::Selection),
     /// the group is no longer a placed text (converted to outlines) or is gone
     NotText(i64),
 }

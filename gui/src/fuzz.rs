@@ -73,12 +73,18 @@ fn broken(a: &App) -> Vec<String> {
     // Parts: ids unique across shapes, Parts, Part shapes and instances; every instance places a Part; every Part is placed; a Part's
     // tabs sit on its own shapes
     let total = d.loops.len()
-        + d.parts.iter().map(|p| 1 + p.loops.len()).sum::<usize>()
+        + d.parts
+            .iter()
+            .map(|p| 1 + p.loops.len() + p.children.len())
+            .sum::<usize>()
         + d.instances.len();
     if patiocnc_core::ids::all_ids(d).len() != total {
         bad.push(format!(
             "ids repeat across shapes, parts and instances ({total} things)"
         ));
+    }
+    if let Err(e) = patiocnc_core::nesting::check(d) {
+        bad.push(format!("nested groups: {e}"));
     }
     if let Some(i) = d
         .instances
@@ -90,11 +96,8 @@ fn broken(a: &App) -> Vec<String> {
             i.id, i.part
         ));
     }
-    if let Some(p) = d
-        .parts
-        .iter()
-        .find(|p| !d.instances.iter().any(|i| i.part == p.id))
-    {
+    let used = patiocnc_core::nesting::used(d);
+    if let Some(p) = d.parts.iter().find(|p| !used.contains(&p.id)) {
         bad.push(format!("part {} has no instance", p.id));
     }
     if let Some(p) = d
@@ -486,11 +489,11 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                 }
                 "align"
             }
-            // linked Parts: make one, select instances, open and close the Part editor, skip, make unique, break
+            // groups: make one, select groups, open and close the group editor, skip, unlink, ungroup
             30 => {
                 a.ui.step = crate::app::Step::Design;
-                a.make_part_from_selection();
-                "make a part"
+                a.group_selection();
+                "group"
             }
             31 => {
                 let n = a.doc.data().instances.len();
@@ -503,7 +506,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             }
             32 => {
                 if a.part_editing() {
-                    a.finish_part_edit();
+                    assert!(a.finish_part_edit());
                     "close the part editor"
                 } else if let Some(i) = a
                     .doc
@@ -524,12 +527,12 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                 "skip or cut instances"
             }
             34 => {
-                a.make_unique_selection();
-                "make unique"
+                a.unlink_selection();
+                "unlink"
             }
             35 => {
-                a.break_selection();
-                "break into shapes"
+                a.ungroup_selection();
+                "ungroup"
             }
             _ => {
                 a.ui.step = patiocnc_core::workflow::STEPS[r.below(3)];
@@ -603,8 +606,8 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             settle(&mut a).map_err(|e| format!("{e}\n  after: {}", log.join(" | ")))?;
         }
     }
-    // an open Part editor holds a history of its own: close it (one step in the project) before going back through the project's
-    a.finish_part_edit();
+    // an open group editor holds a history of its own: close it (one step in the project) before going back through the project's
+    assert!(a.finish_part_edit());
     settle(&mut a).map_err(|e| format!("{e}\n  after: {}", log.join(" | ")))?;
     // undo everything, then redo everything
     let last = serde_json::to_string(a.doc.data()).unwrap();

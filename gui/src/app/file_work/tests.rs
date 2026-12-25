@@ -299,7 +299,24 @@ fn quitting_from_the_menu_waits_for_the_file() {
     assert!(a.ui.want_quit);
 }
 
-/// The Part editor can be opened while a save runs; what is changed in it is not in the file.
+/// The window's close button too; Cancel in the question about unsaved changes takes that back, and the window stays open.
+#[test]
+fn cancel_takes_back_a_window_close_that_waits_for_the_file() {
+    for cancel in [false, true] {
+        let mut a = app();
+        let disk = hang(&mut a, &temp("close").join("job.nc"));
+        assert!(a.hold_close());
+        if cancel {
+            a.stay();
+        }
+        drop(disk);
+        settle(&mut a);
+        assert_eq!(a.ui.want_quit, !cancel);
+        assert!(!a.hold_close(), "nothing is left to wait for");
+    }
+}
+
+/// The group editor can be opened while a save runs; what is changed in it is not in the file.
 #[test]
 fn a_part_edited_during_a_save_stays_unsaved() {
     let mut a = app();
@@ -319,7 +336,7 @@ fn a_part_edited_during_a_save_stays_unsaved() {
     });
     drop(disk);
     settle(&mut a);
-    a.finish_part_edit();
+    assert!(a.finish_part_edit());
     assert!(a.doc.dirty(), "the part's change is not in the file");
     assert_eq!(a.doc.path(), path.to_str().unwrap());
     // and a session without a change
@@ -328,7 +345,7 @@ fn a_part_edited_during_a_save_stays_unsaved() {
     assert!(!a.doc.dirty());
 }
 
-/// Opened and closed without a change during a save, the Part editor leaves the project saved, under its new name.
+/// Opened and closed without a change during a save, the group editor leaves the project saved, under its new name.
 #[test]
 fn a_part_only_looked_at_during_a_save_is_saved() {
     let mut a = app();
@@ -344,7 +361,7 @@ fn a_part_only_looked_at_during_a_save_is_saved() {
     drop(disk);
     settle(&mut a);
     assert!(!a.doc.dirty());
-    a.finish_part_edit();
+    assert!(a.finish_part_edit());
     assert!(!a.doc.dirty());
     assert_eq!(a.doc.path(), path.to_str().unwrap());
 }
@@ -368,7 +385,14 @@ fn settle_reads(a: &mut App) {
 /// The question for a file name on screen: what is sent answers it, dropping the sender cancels it.
 fn ask_name(a: &mut App) -> Sender<PathBuf> {
     let (tx, rx) = channel::<PathBuf>();
-    a.spawn_dialog(DlgKind::SaveAs, move || rx.recv().ok());
+    assert!(a.ui.dlg.is_none());
+    // (`spawn_dialog` opens nothing in a test)
+    a.ui.dlg = Some(super::super::Dlg {
+        kind: DlgKind::SaveAs,
+        job: crate::jobs::Job::spawn(&a.ctx, "file-dialog", move || Ok(rx.recv().ok())),
+        project: a.ui.file_work.project(),
+        spare: false,
+    });
     tx
 }
 
@@ -528,7 +552,7 @@ fn an_older_save_that_ends_last_is_noticed() {
     assert_eq!(landed.save_with(4, &path, &file, enter), Ok(true));
 }
 
-/// The Part editor opened while a name is asked for: the file still holds the whole project.
+/// The group editor opened while a name is asked for: the file still holds the whole project.
 #[test]
 fn a_file_name_answered_in_the_part_editor_saves_the_whole_project() {
     let mut a = app();
@@ -688,4 +712,156 @@ fn the_messages_of_the_start_stay_when_a_file_opens() {
     settle(&mut a);
     assert_eq!(a.doc.path(), path.to_str().unwrap());
     assert_eq!(a.ui.error.as_deref(), Some("set aside"));
+}
+
+/// A project with a group in a group, both selected by their ids: the outer and the inner.
+fn nested() -> (
+    App,
+    patiocnc_core::ids::ObjectId,
+    patiocnc_core::ids::ObjectId,
+) {
+    let mut a = app();
+    a.ui.step = Step::Design;
+    a.edit(None, |d| {
+        d.loops = (0..3)
+            .map(|k| {
+                let x = 20.0 + 30.0 * f64::from(k);
+                patiocnc_core::shapes::new_rect([x, 20.0], [x + 20.0, 40.0], 0.0, None)
+            })
+            .collect();
+        patiocnc_core::ids::normalize(d);
+    });
+    let ids: Vec<_> = a.doc.data().loops.iter().map(|l| l.id).collect();
+    let mut group = |of: &[_]| {
+        a.doc.set_selection(of.iter().copied().collect());
+        a.group_selection();
+        a.selected_instance().unwrap()
+    };
+    let inner = group(&ids[..2]);
+    let outer = group(&[inner, ids[2]]);
+    (a, outer, inner)
+}
+
+/// A save that ends with a group in a group open: the file name reaches every level, and an edit in any of them stays unsaved.
+#[test]
+fn a_save_that_ends_in_a_group_in_a_group_reaches_every_level() {
+    for edited in [None, Some(1), Some(2)] {
+        let (mut a, outer, inner) = nested();
+        let path = temp(&format!("nested-{edited:?}")).join("job.patio");
+        let disk = hang(&mut a, &path);
+        a.write_project(path.to_str().unwrap());
+        for (level, id) in [(1, outer), (2, inner)] {
+            a.enter_part_edit(id);
+            if edited == Some(level) {
+                a.edit(None, |d| {
+                    patiocnc_core::shapes::translate(&mut d.loops[0], 1.0, 0.0)
+                });
+            }
+        }
+        assert_eq!(a.open_groups().len(), 2);
+        drop(disk);
+        settle(&mut a);
+        for open in (0..=2).rev() {
+            assert_eq!(a.open_groups().len(), open);
+            assert_eq!(a.doc.path(), path.to_str().unwrap(), "{edited:?} {open}");
+            if edited.is_none() {
+                assert!(!a.doc.dirty(), "{open}");
+            }
+            assert!(a.finish_part_edit());
+        }
+        assert_eq!(a.doc.dirty(), edited.is_some(), "{edited:?}");
+        a.save();
+        settle(&mut a);
+        assert!(!a.doc.dirty());
+        let text = std::fs::read_to_string(&path).unwrap();
+        let file = patiocnc_core::load_project(&text).unwrap();
+        assert!(file.data.parts == a.doc.data().parts);
+    }
+}
+
+/// A drawing asked for in a group goes there, also when a group in it was opened since.
+#[test]
+fn a_slow_import_goes_to_the_group_it_was_asked_for() {
+    let svg = temp("import-nested").join("square.svg");
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>"#).unwrap();
+    let (mut a, outer, inner) = nested();
+    a.enter_part_edit(outer);
+    let n = a.doc.data().loops.len();
+    let disk = hang(&mut a, &svg);
+    a.import_file(svg.to_str().unwrap());
+    a.enter_part_edit(inner);
+    drop(disk);
+    settle(&mut a);
+    assert_eq!(a.open_groups().len(), 1);
+    assert_eq!(a.doc.data().loops.len(), n + 1);
+}
+
+/// Save in the question before leaving, with another file dialog open: no save begins, and a later one does not leave.
+#[test]
+fn a_save_that_does_not_begin_leaves_nothing_waiting() {
+    let mut a = app();
+    let path = temp("no-save").join("job.patio");
+    a.edit(None, |d| d.stock.w = 111.0);
+    let (_os, rx) = channel::<PathBuf>();
+    a.ui.dlg = Some(super::super::Dlg {
+        kind: DlgKind::ExportGcode,
+        job: crate::jobs::Job::spawn(&a.ctx, "file-dialog", move || Ok(rx.recv().ok())),
+        project: a.ui.file_work.project(),
+        spare: false,
+    });
+    a.save_then(Action::Quit);
+    assert!(!a.ui.file_work.saving() && a.ui.after_save.is_none());
+    a.write_project(path.to_str().unwrap());
+    settle(&mut a);
+    assert!(path.exists() && !a.ui.want_quit);
+}
+
+/// Save in the question of a project that has a file, while a *Save as* dialog is open: it goes on after that save, however slow, and
+/// whether the dialog is closed meanwhile or not. A dialog opened during the save is waited for, and Cancel ends all of it.
+#[test]
+fn a_slow_save_goes_on_without_a_dialog_it_does_not_need() {
+    for then in [Action::Quit, Action::New] {
+        for (k, (before, closed, cancelled)) in [
+            (true, false, false),
+            (true, true, false),
+            (false, false, false),
+            (true, false, true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let quit = matches!(then, Action::Quit);
+            let mut a = app();
+            let path = temp(&format!("spare-{quit}-{k}")).join("job.patio");
+            a.write_project(path.to_str().unwrap());
+            settle(&mut a);
+            a.edit(None, |d| d.stock.w = 111.0);
+            let disk = hang(&mut a, &path);
+            let first = before.then(|| ask_name(&mut a));
+            a.save_then(then.clone());
+            let os = first.unwrap_or_else(|| ask_name(&mut a));
+            if cancelled {
+                a.stay();
+            }
+            let os = if closed {
+                drop(os);
+                let t = Instant::now();
+                while a.ui.dlg.is_some() {
+                    assert!(t.elapsed() < Duration::from_secs(60));
+                    a.poll_dialog();
+                }
+                None
+            } else {
+                Some(os)
+            };
+            assert!(a.ui.file_work.saving() && !a.ui.want_quit);
+            drop(disk);
+            settle(&mut a);
+            assert_eq!(width(&path), 111.0);
+            let left = a.ui.want_quit || a.doc.path().is_empty();
+            assert_eq!(left, before && !cancelled, "quit {quit}, case {k}");
+            assert_eq!(a.ui.after_save.is_some(), !before);
+            drop(os);
+        }
+    }
 }

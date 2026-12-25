@@ -45,6 +45,8 @@ pub enum EditError {
     FollowUp(Box<EditError>),
     /// The curved shapes would need more points than a project can be opened with (`model::native::MAX_LOAD_POINTS`).
     TooManyCurvePoints,
+    /// Groups inside groups that cannot be expanded (`nesting::check`).
+    Nesting(crate::nesting::NestError),
 }
 
 impl std::fmt::Display for EditError {
@@ -64,6 +66,7 @@ impl std::fmt::Display for EditError {
             Self::TooManyCurvePoints => {
                 write!(f, "curves needing more points than a saved file can hold")
             }
+            Self::Nesting(e) => e.fmt(f),
             Self::FollowUp(e) => write!(
                 f,
                 "a linked shape behind its sources (its update was refused: {e})"
@@ -245,16 +248,19 @@ macro_rules! project_changes {
             $( $drawing: Slot<'a, $drawing_ty>, )+
             $( $rest: Slot<'a, $rest_ty>, )+
             $( $other: Slot<'a, $other_ty>, )+
+            /// The definitions of the group editor's drawing that the project has elsewhere too: no edit changes them.
+            outside: Vec<ObjectId>,
         }
 
         impl<'a> Staged<'a> {
             fn new(data: &'a mut ProjectData) -> Self {
-                let ProjectData { $( $inplace, )+ $( $drawing, )+ $( $rest, )+ $( $other, )+ } = data;
+                let ProjectData { $( $inplace, )+ $( $drawing, )+ $( $rest, )+ $( $other, )+ opened } = data;
                 Self {
                     $( $inplace: InPlace::new($inplace), )+
                     $( $drawing: Slot::new($drawing), )+
                     $( $rest: Slot::new($rest), )+
                     $( $other: Slot::new($other), )+
+                    outside: opened.iter().flat_map(|o| o.outside.iter().copied()).collect(),
                 }
             }
 
@@ -350,6 +356,7 @@ project_changes! {
     drawing {
         groups: Vec<ShapeGroup>, layers: Vec<Layer>, active_layer: LayerId,
         arrays: Vec<GridArray>, parts: Vec<PartDef>, instances: Vec<PartInstance>,
+        cut_order: Vec<ObjectId>,
         backdrop: Option<Backdrop>, relief: Option<Relief>,
     }
     rest {
@@ -365,6 +372,7 @@ project_changes! {
         Array(ListEdit<i64, GridArray>) => arrays, |array| array.id, |_| true;
         Part(ListEdit<ObjectId, PartDef>) => parts, |part| part.id, ObjectId::is_real;
         Instance(ListEdit<ObjectId, PartInstance>) => instances, |instance| instance.id, ObjectId::is_real;
+        SetCutOrder(Vec<ObjectId>) => cut_order;
         SetBackdrop(Option<Backdrop>) => backdrop;
         SetRelief(Option<Relief>) => relief;
         SetStock(Stock) => stock;

@@ -91,7 +91,7 @@ The maintainer decided these on 2026-12-24; they are not open questions.
 | | Decision |
 |---|---|
 | Seat | The walls meet. The plug wedges on its sloped walls, with room under it and a slope that runs on above the surface. |
-| The plug's setting | *Room under plug*, 0.3 mm, replaces the sideways glue gap of 0.05 mm. It stays in the project file as `fit` (M23 of the [model plan](../plans/model.md#maintainer-decisions)); a number saved by an older PatioCNC is read as room, and under 0.2 mm it gets the warning. This re-pins `arch_settings_literals::a_plugs_fit_falls_back_on_the_table_but_has_no_upper_limit`. |
+| The plug's setting | *Room under plug*, 0.3 mm, replaces the sideways glue gap of 0.05 mm. It stays in the project file as `fit` (M23 of the [model plan](../plans/model.md#maintainer-decisions)); a glue gap from a PutiaCNC project is read as room, and under 0.2 mm it gets the warning. This re-pins `arch_settings_literals::a_plugs_fit_falls_back_on_the_table_but_has_no_upper_limit`. |
 | Holes in a plug | Pocketed out: the end mill where it fits, the V-bit elsewhere. No loose slugs. |
 | An inlay the tools cannot close | Warn and export. |
 

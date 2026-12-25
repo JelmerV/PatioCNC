@@ -1,6 +1,7 @@
 //! Starting a new project, loading one, and the preferences.
 use super::*;
 use eframe::egui::{self, ViewportCommand};
+use std::borrow::Cow;
 
 /// Where the window is put back at start: the saved place, when it is clearly on a screen
 /// (a monitor may have been unplugged).
@@ -124,7 +125,13 @@ impl App {
     pub(super) fn reset_after_load(&mut self) {
         // the document was just replaced (`Document::replace`): ids normalized, history empty, nothing selected
         self.ui.inspector = None;
+        // edits of a Part that the project refused were given up
+        if self.canvas.part_edit.take().is_some() {
+            self.ui.error = None;
+        }
+        self.forget_waiting();
         self.ui.recovery.clear();
+        self.forget_placed();
         self.doc.sel_mut().clear();
         self.canvas.pick_cycle = None;
         self.canvas.solo_op = None;
@@ -307,20 +314,44 @@ impl App {
         if !busy {
             self.remember_workspace(false);
         }
-        if let Some(error) = self.ui.recovery.pending_error.take() {
-            self.say(Level::Warning, error);
-        }
-        // while the Part editor is open the document is the Part alone: the recovery copy waits for the whole project
-        if !self.part_editing() {
-            self.ui.recovery.tick(
-                ctx,
-                self.doc.file(),
-                self.doc.path(),
-                self.doc.dirty(),
-                self.ui.prefs.autosave_enabled.unwrap_or(true),
-                self.ui.prefs.autosave_seconds.unwrap_or(30),
-                busy,
-            );
+        // an error in the banner stays: that a copy failed is said after it, if that is still so
+        let error =
+            |ui: &super::Chrome| ui.error.is_some() && ui.banner_level_now() == Level::Error;
+        let copy_failed = if error(&self.ui) {
+            None
+        } else {
+            self.ui.recovery.pending_error.take()
+        };
+        let copy_failed = copy_failed.map(|e| self.say(Level::Warning, e)).is_some();
+        // a copy for recovery waits for the tabs outside an open group too, for a while
+        let busy = self.recovery_waits() || busy;
+        let (doc, edit) = (&self.doc, self.canvas.part_edit.as_deref());
+        let mut notes = None;
+        self.ui.recovery.tick(
+            ctx,
+            || match edit {
+                None => Cow::Borrowed(doc.file()),
+                // the whole project with the Part as edited so far, worked out on a copy: the editor stays as it is
+                Some(e) => {
+                    let mut file = e.project().file().clone();
+                    let (job, told) = e.whole_job_told(doc);
+                    if let Cow::Owned(done) = job {
+                        file.data = done;
+                    }
+                    notes = Some(told);
+                    Cow::Owned(file)
+                }
+            },
+            doc.path(),
+            doc.dirty() || edit.is_some_and(|e| e.waiting_dirty()),
+            self.ui.prefs.autosave_enabled.unwrap_or(true),
+            self.ui.prefs.autosave_seconds.unwrap_or(30),
+            busy,
+        );
+        // nor do the tabs take the place of an error, or of what the copy says of itself: a later copy tells of them
+        let error = error(&self.ui) || copy_failed || self.ui.recovery.pending_error.is_some();
+        if let Some(notes) = notes.filter(|notes| notes.is_empty() || !error) {
+            self.say_tabs_outside(notes);
         }
         // Idle tick: wakes desktop theme poll, recovery autosave/age, and workspace persistence.
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));

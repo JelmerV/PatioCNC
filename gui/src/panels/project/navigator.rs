@@ -174,8 +174,9 @@ impl App {
                     choose(ui.ctx(), step, show);
                 }
             }
-            if !objects && step == Step::Operations && self.ui.op_sel.len() <= 1 {
-                self.selected_operation_menu(ui);
+            let one = step == Step::Export || step == Step::Operations && self.ui.op_sel.len() <= 1;
+            if !objects && one {
+                self.marked_operation_menu(ui);
             }
         });
         if objects {

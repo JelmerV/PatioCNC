@@ -773,6 +773,8 @@ fn the_toolpath_groups_are_built_field_by_field() {
                 "gen_ms",
                 "gen_from",
                 "out_from",
+                "gen_units",
+                "out_units",
                 "checks",
                 "checks_ver",
                 "clamp_hits",

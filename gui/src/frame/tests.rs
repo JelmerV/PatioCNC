@@ -1,5 +1,6 @@
 use super::*;
 mod preview;
+mod summary;
 
 #[test]
 fn inspector_docks_first_at_each_width_and_scale() {

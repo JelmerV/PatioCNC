@@ -360,6 +360,10 @@ impl App {
             .canvas
             .solo_op
             .filter(|id| self.doc.data().ops.iter().any(|o| o.id == *id));
+        // a jump that waits for its program is of a list that is no longer on screen
+        if self.ui.step != app::Step::Export {
+            self.ui.v3.goto_op = None;
+        }
         widgets::set_inches(ctx, self.ui.disp_in);
         widgets::set_fractions(ctx, self.ui.frac_in);
         widgets::set_card_notes(ctx, self.ui.show_card_notes);

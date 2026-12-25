@@ -19,7 +19,7 @@ pub fn post_extension(app: &App) -> String {
 }
 
 /// What the export window says about the post (its name, extension and line ending, and the warnings its capabilities call for:
-/// `post::describe::export_info`), for the program as it is now and the split chosen; worked out once per output and split.
+/// `post::describe::export_info`), for the program as it is now and the split chosen; worked out once per output, project and split.
 pub fn post_info(
     ctx: &egui::Context,
     app: &App,
@@ -31,7 +31,8 @@ pub fn post_info(
         app.tp.state.out_ver,
         split,
         stale,
-        app.doc.data().machine.as_ref().map(|m| m.post_props.len()),
+        app.doc.edit_ver(),
+        patiocnc_core::i18n::language(),
     ));
     if let Some(v) =
         ctx.data(|d| d.get_temp::<Result<patiocnc_core::post::describe::ExportInfo, String>>(key))
@@ -48,48 +49,66 @@ pub fn post_info(
     v
 }
 
-/// The names and times of the files a split would write for `name` (the project name), without generating anything.
+/// The time per operation, when the toolpath on hand is of the project as it is now: its times go by the operations' places in it.
+fn current_times(
+    doc: &crate::app::Document,
+    tp: &mut crate::app::Toolpaths,
+) -> Option<patiocnc_core::toolpath::Timing> {
+    (!tp.gen_stale())
+        .then(|| crate::timeui::total_timing(tp, doc))
+        .flatten()
+}
+
+/// The names and times of the files a split would write for `name` (the project name), without generating anything. No times while
+/// the toolpath is not of the project as it is now.
 pub fn file_list(
     doc: &crate::app::Document,
     tp: &mut crate::app::Toolpaths,
     mode: Split,
     name: &str,
-) -> Vec<(String, f64)> {
+) -> Vec<(String, Option<f64>)> {
     let ext = patiocnc_core::post::for_machine(&doc.data().machine_or_default())
         .map(|p| p.extension().to_string())
         .unwrap_or_else(|_| "nc".into());
-    let times = crate::timeui::total_timing(tp, doc);
+    let times = current_times(doc, tp);
     let t = |ops: &[usize]| {
-        times.as_ref().map_or(0.0, |t| {
+        times.as_ref().map(|t| {
             ops.iter()
                 .filter_map(|&i| t.ops.get(i))
                 .map(|o| o.total())
                 .sum()
         })
     };
-    let mut v: Vec<(String, f64)> = vec![];
+    let mut v = vec![];
     if mode == Split::One {
         v.push((
             format!("{name}.{ext}"),
-            times.as_ref().map_or(0.0, |t| {
-                t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits
-            }),
+            times
+                .as_ref()
+                .map(|t| t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits),
         ));
     } else {
         for (ops, suffix, _) in split::plan(doc.data(), mode) {
             v.push((format!("{name}{suffix}.{ext}"), t(&ops)));
         }
     }
-    for pp in &tp.state.pieces {
-        let own = pp.output.timing(doc.data().ops.len());
-        let suffix = if tp.state.pieces.len() == 1 {
+    let ops = &doc.data().ops;
+    let plugs: Vec<usize> = (0..ops.len())
+        .filter(|&i| patiocnc_core::pieces::is_piece_op(&ops[i]))
+        .collect();
+    for &i in &plugs {
+        let suffix = if plugs.len() == 1 {
             "-plug".to_string()
         } else {
-            format!("-plug-{}", pp.job.op_index + 1)
+            format!("-plug-{}", i + 1)
         };
+        let mut made = tp.state.pieces.iter().filter(|_| times.is_some());
+        let own = made
+            .find(|pp| pp.job.op_id == ops[i].id)
+            .map(|pp| pp.output.timing(ops.len()));
         v.push((
             format!("{name}{suffix}.{ext}"),
-            own.ops.iter().map(|o| o.total()).sum::<f64>() + own.waits,
+            own.map(|t| t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits),
         ));
     }
     v
@@ -128,7 +147,7 @@ fn review(
             let z=crate::panels::z_zero_label(ui,s);
             ui.label(tr_f("Work zero: {xy} · Z: {z} · {wcs}",&[("xy",&xy),("z",&z),("wcs",&d.wcs_name())]));
             ui.label(tr_f("Operations: {n}",&[("n",&d.ops.len())]));
-            let times=tp.total_timing(d.ops.len());
+            let times=current_times(doc,tp);
             let numbers = (!tp.gen_stale()).then(|| tp.tool_numbers.get(tp.state.out_ver, || {
                 tp.state.output.iter().flat_map(|out| out.program.tools_used())
                     .map(|used| (used.tool.id.clone(), used.tool.number)).collect()
@@ -142,7 +161,7 @@ fn review(
                 let eff_d=o.p.effective_depth(patiocnc_core::pieces::cut_thickness(o,s));
                 ui.label(format!("{}. {} · {} · {} · {}",i+1,crate::panels::operation_name(o),tool,crate::widgets::fmt_len(ui,eff_d),t));
             }
-            if !tp.state.pieces.is_empty(){ui.weak(tr("Separate plug stock and work zeros are included in the additional files below."));}
+            if d.ops.iter().any(patiocnc_core::pieces::is_piece_op){ui.weak(tr("Separate plug stock and work zeros are included in the additional files below."));}
             ui.separator();
             fix = crate::checkui::counts::line(ui, tp, drawn);
         });
@@ -266,16 +285,17 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             let files = file_list(&app.doc, &mut app.tp, if can_split { app.ui.export_split } else { Split::One }, &name);
             ui.label(egui::RichText::new(if files.len() == 1 { tr("File").to_string() } else { tr_f("{n} files", &[("n", &files.len())]) }).strong());
             ui.add_space(4.0);
-            let total: f64 = files.iter().map(|f| f.1).sum();
+            let total: Option<f64> = files.iter().map(|f| f.1).sum();
+            let time = |t: Option<f64>| egui::RichText::new(t.map_or_else(|| "…".into(), fmt_time)).monospace();
             egui::Grid::new("export_files").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
                 for (n, t) in &files {
                     ui.label(egui::RichText::new(n).monospace());
-                    ui.label(egui::RichText::new(fmt_time(*t)).monospace());
+                    ui.label(time(*t));
                     ui.end_row();
                 }
                 if files.len() > 1 {
                     ui.label(egui::RichText::new(tr("Total")).strong());
-                    ui.label(egui::RichText::new(fmt_time(total)).monospace().strong());
+                    ui.label(time(total).strong());
                     ui.end_row();
                 }
             });
@@ -303,8 +323,8 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             // a refused generation (an outdated linked feature, say) says what to fix. The check makes every linked
             // feature again, so its answer is kept until the project changes
             let key = egui::Id::unique("export_blocked");
-            let now = (app.doc.edit_ver(), app.tp.state.gen_error.clone());
-            type Kept = ((u64, Option<String>), Option<String>);
+            let now = (app.doc.edit_ver(), app.tp.state.gen_error.clone(), patiocnc_core::i18n::language());
+            type Kept = ((u64, Option<String>, &'static str), Option<String>);
             let kept: Option<Kept> = ui.ctx().data(|d| d.get_temp(key));
             let blocked = match kept {
                 Some((was, b)) if was == now => b,
@@ -503,13 +523,109 @@ mod tests {
             per[0].0.starts_with("job-1-") && per[0].0.ends_with(".nc"),
             "{per:?}"
         );
-        let sum: f64 = per.iter().map(|f| f.1).sum();
+        let one: Vec<(String, f64)> = one.into_iter().map(|f| (f.0, f.1.unwrap())).collect();
+        let sum: f64 = per.iter().map(|f| f.1.unwrap()).sum();
         assert!(
             (sum - one[0].1).abs() < 0.05 * one[0].1.max(1.0),
             "{sum} vs {}",
             one[0].1
         );
-        assert!(per.iter().all(|f| f.1 > 0.0));
+        assert!(per.iter().all(|f| f.1 > Some(0.0)));
+    }
+
+    fn stale(a: &mut App, change: impl FnOnce(&mut patiocnc_core::ProjectData)) {
+        a.edit(None, change);
+        assert!(a.gen_stale());
+    }
+
+    /// The times of a program go by the places its operations had: with the operations moved since, none is shown.
+    #[test]
+    fn an_older_program_gives_no_times_and_no_file_names() {
+        let mut a = app("hardware_m0_aircut.project.json");
+        a.edit(None, |d| {
+            for x in [40., 90.] {
+                d.loops
+                    .push(patiocnc_core::shapes::new_circle([x, 60.], 10., None));
+                patiocnc_core::ids::normalize(d);
+                let shape = d.loops.last().unwrap().id;
+                patiocnc_core::shapes::add_inlay(d, &[shape].into_iter().collect());
+                let n = d.ops.len();
+                let (pocket, plug) = (d.ops[n - 2].id, d.ops[n - 1].id);
+                let piece = patiocnc_core::pieces::default_piece(&d.stock);
+                patiocnc_core::shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+            }
+        });
+        a.regenerate();
+        let list = |a: &mut App| file_list(&a.doc, &mut a.tp, Split::One, "job");
+        let plug =
+            |l: &[(String, Option<f64>)]| l[1..].iter().map(|f| f.0.clone()).collect::<Vec<_>>();
+        let made = list(&mut a);
+        assert_eq!(plug(&made), ["job-plug-5.nc", "job-plug-7.nc"]);
+        assert!(made.iter().all(|f| f.1 > Some(0.)));
+        stale(&mut a, |d| {
+            let first = d.ops[0].id;
+            patiocnc_core::shapes::remove_operation(d, first);
+        });
+        let old = list(&mut a);
+        assert_eq!(plug(&old), ["job-plug-4.nc", "job-plug-6.nc"]);
+        assert!(old.iter().all(|f| f.1.is_none()), "{old:?}");
+        assert!(current_times(&a.doc, &mut a.tp).is_none());
+        a.regenerate();
+        assert!(list(&mut a).iter().all(|f| f.1 > Some(0.)));
+        assert!(current_times(&a.doc, &mut a.tp).is_some());
+    }
+
+    /// The review reads its times through the same door.
+    #[test]
+    fn the_review_shows_no_times_of_an_older_program() {
+        let mut a = app("two_ops_toolchange.project.json");
+        a.regenerate();
+        let ctx = egui::Context::default();
+        let times = |a: &mut App| {
+            let drawn = a.drawing_checks();
+            let out = crate::headless::run_ui(&ctx, Default::default(), |ui| {
+                let _ = review(ui, &a.doc, &mut a.tp, &drawn);
+            });
+            let rows = out.shapes.iter().filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            });
+            rows.filter(|t| t.starts_with("1. ") || t.starts_with("2. "))
+                .map(|t| t.rsplit(" · ").next().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let _ = times(&mut a);
+        assert_eq!(times(&mut a), ["8 min 05 s", "23 s"]);
+        stale(&mut a, |d| d.ops.swap(0, 1));
+        assert_eq!(times(&mut a), ["…", "…"]);
+    }
+
+    /// What the review says about the post is of the machine the project has now, also between two programs.
+    #[test]
+    fn the_post_in_the_review_is_the_one_of_now() {
+        let mut a = app("two_ops_toolchange.project.json");
+        let ctx = egui::Context::default();
+        let post = |a: &mut App, post: &str| {
+            stale(a, |d| {
+                d.machine.as_mut().unwrap().post = Some(format!("builtin:{post}"));
+            });
+            post_info(&ctx, a, false).unwrap().post_name
+        };
+        let (mach, marlin) = (post(&mut a, "mach"), post(&mut a, "marlin"));
+        assert_ne!(mach, marlin);
+        assert_eq!(post(&mut a, "mach"), mach);
+    }
+
+    /// The answer is kept per change of the project.
+    #[test]
+    fn whether_a_program_splits_is_asked_again_after_a_change() {
+        let mut a = app("two_ops_toolchange.project.json");
+        let ctx = egui::Context::default();
+        assert!(can_split(&ctx, &a));
+        a.edit(None, |d| d.ops.truncate(1));
+        assert!(!can_split(&ctx, &a));
+        a.run_action(&ctx, crate::app::actions::ActionId::Undo);
+        assert!(can_split(&ctx, &a));
     }
 
     #[test]

@@ -99,7 +99,7 @@ fn older(tp: &Toolpaths) -> Option<&'static str> {
 
 /// The program the tabs read: the main one, or that of the plug piece picked here.
 fn program(ui: &mut Ui, tp: &mut Toolpaths) -> Option<Arc<Output>> {
-    let main = tp.state.output.clone()?;
+    tp.state.output.as_ref()?;
     let n = tp.state.pieces.len();
     if tp.state.gcode_part > n {
         tp.state.gcode_part = 0;
@@ -127,8 +127,7 @@ fn program(ui: &mut Ui, tp: &mut Toolpaths) -> Option<Arc<Output>> {
         }
         ui.add_space(space::S);
     }
-    let piece = tp.state.gcode_part.checked_sub(1);
-    Some(piece.map_or(main, |i| Arc::clone(&tp.state.pieces[i].output)))
+    tp.shown_program().cloned()
 }
 
 /// Why there is no program, and what to do about it.
@@ -147,12 +146,18 @@ fn no_program(ui: &mut Ui, tp: &Toolpaths) {
     }
 }
 
-/// The title of a part that folds, with the word that says it is of an older program. True when it is open.
-fn part(ui: &mut Ui, key: &str, title: &str, older: Option<&str>) -> bool {
+/// The title of a part that folds, with the word that says it is of an older program (`older`, told whether the part is open). True
+/// when it is open.
+fn part(
+    ui: &mut Ui,
+    key: &str,
+    title: &str,
+    older: impl FnOnce(bool) -> Option<&'static str>,
+) -> bool {
     ui.add_space(space::S);
     ui.horizontal(|ui| {
         let open = crate::widgets::sidebar_header(ui, key, title);
-        if let Some(word) = older {
+        if let Some(word) = older(open) {
             ui.add(egui::Label::new(egui::RichText::new(word).weak()).truncate());
         }
         open
@@ -183,21 +188,27 @@ fn summary(
             if tp.state.gen_error.is_some() {
                 no_program(ui, tp);
             }
-            if let Some(o) = &out {
-                if part(ui, "summary", tr("What this will do"), old) {
-                    let key = (tp.state.out_ver, tp.state.gcode_part);
-                    let fresh = tp.summary_for(ui.ctx(), doc, chrome.imperial, key, o);
-                    what_it_does(ui, tp, old.is_some() || !fresh);
+            if out.is_some() {
+                let ctx = ui.ctx().clone();
+                let mut word = None;
+                let open = part(ui, "summary", tr("What this will do"), |open| {
+                    let read = !open || tp.read_summary(&ctx, doc);
+                    let behind = !read && tp.summary_lines().is_some();
+                    word = old.or(behind.then(|| tr("Reading the program…")));
+                    word
+                });
+                if open {
+                    what_it_does(ui, tp.summary_lines(), word.is_some());
                 }
             }
-            if part(ui, "output", tr("Output"), None) {
+            if part(ui, "output", tr("Output"), |_| None) {
                 edited = output(ui, doc, &mut chrome.export_split, facts.can_split);
             }
             // what the generator chose or skipped (its warnings are in the Checks)
             let notes = out.iter().flat_map(|o| &o.notes);
             let mut notes = notes.filter(|n| n.level == NoteLevel::Info).peekable();
             if notes.peek().is_some()
-                && part(ui, "toolpath_notes", tr("Notes on the toolpath"), old)
+                && part(ui, "toolpath_notes", tr("Notes on the toolpath"), |_| old)
             {
                 for n in notes {
                     if old.is_some() {
@@ -233,9 +244,8 @@ fn counts(ui: &mut Ui, tp: &Toolpaths, drawn: &crate::checkui::Drawn) -> bool {
 }
 
 /// What the program does, from start to end. The lines of a program before it stay, as `old`, until its own are read.
-fn what_it_does(ui: &mut Ui, tp: &Toolpaths, old: bool) {
-    let rows = tp.state.summary.as_ref();
-    let Some((_, rows)) = rows.filter(|(of, _)| of.1 == tp.state.gcode_part) else {
+fn what_it_does(ui: &mut Ui, rows: Option<&[patiocnc_core::summary::Row]>, old: bool) {
+    let Some(rows) = rows else {
         ui.horizontal(|ui| {
             ui.add(egui::Spinner::new());
             ui.weak(tr("Reading the program…"));

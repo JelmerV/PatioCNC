@@ -573,6 +573,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         let mut pieces = app.tp.state.pieces.iter();
         let piece = pieces.position(|pp| pp.job.op_id == id);
         st.part = piece.map_or(0, |i| i + 1);
+        app.tp.state.gcode_part = st.part;
     }
     let st = &app.ui.v3;
     let same_output =

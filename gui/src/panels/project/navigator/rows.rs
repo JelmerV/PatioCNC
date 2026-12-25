@@ -98,9 +98,7 @@ impl App {
             crate::timeui::total_timing(&mut self.tp, &self.doc)
         };
         let preview = self.ui.step == Step::Export;
-        // the steps of the replay are of the program on hand, not of the one before it
-        let current = preview && self.ui.v3.ver == self.tp.state.out_ver;
-        let at = self.ui.v3.operation().filter(|_| current);
+        let at = self.replayed().filter(|_| preview);
         let d = self.doc.data();
         let linked = linked_ops(ui, d, self.doc.edit_ver(), self.doc.selection());
         let scroll = ui.data_mut(|x| {
@@ -200,9 +198,21 @@ impl App {
         ctx.request_repaint();
     }
 
-    pub(super) fn selected_operation_menu(&mut self, ui: &mut Ui) {
+    /// The operation the replay is at. The steps of the replay can still be of the program before the one on hand: then none.
+    pub(super) fn replayed(&self) -> Option<OperationId> {
+        let current = self.ui.v3.ver == self.tp.state.out_ver;
+        self.ui.v3.operation().filter(|_| current)
+    }
+
+    /// The commands of the operation the list marks: the one being edited, in Preview the one being replayed.
+    pub(super) fn marked_operation_menu(&mut self, ui: &mut Ui) {
         let d = self.doc.data();
-        let Some(index) = d.ops.iter().position(|op| Some(op.id) == d.act) else {
+        let marked = if self.ui.step == Step::Export {
+            self.replayed()
+        } else {
+            d.act
+        };
+        let Some(index) = d.ops.iter().position(|op| Some(op.id) == marked) else {
             return;
         };
         let id = d.ops[index].id;

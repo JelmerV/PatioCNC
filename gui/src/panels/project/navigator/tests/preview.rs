@@ -150,10 +150,11 @@ fn an_operation_of_a_separate_piece_shows_its_piece() {
     assert_eq!(list.app.tp.state.pieces.len(), 1);
     let plug = ids.len() - 1;
     list.click(plug, Modifiers::NONE);
-    assert_eq!(list.app.ui.v3.part, 1);
+    let parts = |list: &List| (list.app.ui.v3.part, list.app.tp.state.gcode_part);
+    assert_eq!(parts(&list), (1, 1), "the Job summary shows that piece too");
     list.is_at(ids[plug]);
     list.click(1, Modifiers::NONE);
-    assert_eq!(list.app.ui.v3.part, 0);
+    assert_eq!(parts(&list), (0, 0));
     list.is_at(ids[1]);
     assert_eq!(list.app.ui.step, Step::Export);
 }
@@ -291,6 +292,81 @@ fn the_menu_shows_one_alone_and_leads_to_the_settings() {
     assert_eq!(list.app.doc.data().act, Some(ids[2]));
     assert_eq!(list.app.ui.op_sel, [ids[2]].into_iter().collect());
     assert_eq!(list.app.doc.history().undo_len(), history);
+}
+
+/// The same commands are on the button over the list, for the operation the replay is at: a right click is not the only way.
+#[test]
+fn the_button_has_the_commands_of_the_operation_replayed() {
+    let mut list = List::preview(THREE);
+    let ids = list.ids();
+    let has = |list: &mut List, what: &str| list.shown().iter().any(|t| t == what);
+    assert!(!has(&mut list, "…"), "the replay is at no operation");
+    list.app.edit(None, |d| d.act = Some(ids[0]));
+    list.made();
+    list.click(2, Modifiers::NONE);
+    assert!(has(&mut list, "…"));
+    let rect = |list: &List, key: &'static str| {
+        let id = egui::Id::unique(key);
+        let id = list.ctx.data(|d| d.get_temp::<egui::Id>(id)).unwrap();
+        list.ctx.read_response(id).unwrap().rect.center()
+    };
+    list.click_at(rect(&list, "test_operation_menu"), Modifiers::NONE);
+    let solo = "Solo this operation in 2D and 3D; click again to show all";
+    assert!(has(&mut list, solo) && !has(&mut list, "Duplicate"));
+    list.click_at(rect(&list, "test_operation_edit"), Modifiers::NONE);
+    assert_eq!(list.app.ui.step, Step::Operations);
+    assert_eq!(list.app.doc.data().act, Some(ids[2]));
+}
+
+/// The operation marked is of the program on hand, from the first frame with it on.
+#[test]
+fn a_new_program_has_no_mark_from_the_one_before() {
+    let mut list = List::preview(THREE);
+    let ids = list.ids();
+    list.click(1, Modifiers::NONE);
+    assert_eq!(list.app.replayed(), Some(ids[1]));
+    list.app.edit(None, |d| d.ops[1].p.depth += 0.1);
+    list.app.regenerate();
+    assert_eq!(list.app.ui.v3.operation(), Some(ids[1]));
+    assert_eq!(list.app.replayed(), None);
+}
+
+/// The start of the program was that of the first operation. In another order it is not.
+#[test]
+fn the_operation_gone_to_is_forgotten_with_its_program() {
+    let mut list = List::preview(THREE);
+    let ids = list.ids();
+    list.click(0, Modifiers::NONE);
+    assert_eq!((list.app.ui.v3.t, list.app.replayed()), (0., Some(ids[0])));
+    list.edit_not_made(|d| d.ops.swap(0, 2));
+    list.made();
+    assert_eq!((list.app.ui.v3.t, list.app.replayed()), (0., None));
+}
+
+/// A line of the G-code picked just before a change is a line of the program before.
+#[test]
+fn a_line_picked_goes_with_its_program() {
+    let mut list = List::preview(THREE);
+    list.app.ui.v3.goto_line = Some(20);
+    list.edit_not_made(|d| d.ops[0].p.depth += 0.1);
+    list.made();
+    let v3 = &list.app.ui.v3;
+    assert_eq!((v3.goto_line, v3.t), (None, v3.total));
+}
+
+/// A jump that waits is given up when Preview is left: coming back later must not move the replay.
+#[test]
+fn leaving_preview_gives_up_a_waiting_jump() {
+    let mut list = List::preview(THREE);
+    list.edit_not_made(|d| d.ops[0].p.depth += 0.1);
+    list.click(1, Modifiers::NONE);
+    assert!(list.app.ui.v3.goto_op.is_some());
+    list.app.ui.step = Step::Operations;
+    list.settle();
+    list.app.ui.step = Step::Export;
+    list.made();
+    let v3 = &list.app.ui.v3;
+    assert_eq!((v3.goto_op, v3.t), (None, v3.total));
 }
 
 /// The list is of the project as it is now and the replay of the program on hand: a click waits for the program that has it.

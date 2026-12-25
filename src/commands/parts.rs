@@ -177,17 +177,7 @@ pub fn commit_session_with(
     let label = tr_f("Edit group {name}", &[("name", &name)]);
     let opened = parts::edit_session(doc.data(), instance);
     let before: Vec<ObjectId> = doc.data().parts.iter().map(|p| p.id).collect();
-    let at = parts::instance(doc.data(), instance);
-    let switched: Vec<_> = (at.into_iter())
-        .flat_map(|i| parts::even_tabs::switched(doc.data(), i, sub, tabs))
-        .collect();
-    let moved: HashSet<ObjectId> = (switched.iter())
-        .flat_map(|(_, tabs)| tabs.moved.clone())
-        .collect();
-    let spread: Vec<OperationId> = (switched.iter())
-        .filter(|(_, tabs)| tabs.spread)
-        .map(|(op, _)| *op)
-        .collect();
+    let outside = TabsOutside::of(doc.data(), instance, sub, tabs);
     let (mut stock, mut kept) = (None, true);
     let out = run(doc, Some(&label), |d| {
         let written = parts::write_back(d, instance, sub, tabs);
@@ -207,21 +197,10 @@ pub fn commit_session_with(
     if out.value && !sub.arrays.is_empty() {
         doc.add_note(tr("A group cannot hold a live array: its copies are shapes and groups of their own now.").into());
     }
-    let moved: Vec<&str> = (doc.data().parts.iter())
-        .filter(|p| out.value && moved.contains(&p.id))
-        .map(|p| p.name.as_str())
-        .collect();
-    if !moved.is_empty() {
-        let note = tr_f("{names}: the tabs are placed by hand now and are the same on every linked copy, so on a copy that is turned or mirrored they can be in other places than before.", &[("names", &moved.join(", "))]);
-        doc.add_note(note);
-    }
-    let ops: Vec<String> = (doc.data().ops.iter().enumerate())
-        .filter(|(_, o)| out.value && spread.contains(&o.id))
-        .map(|(k, _)| crate::checks::op_name(doc.data(), k))
-        .collect();
-    if !ops.is_empty() {
-        let note = tr_f("{names}: where the even tabs outside the group were cut could not be worked out, so they are spread along the outlines now and can be in other places than before. Check them before cutting; Undo takes the edit back.", &[("names", &ops.join(", "))]);
-        doc.add_note(note);
+    if out.value {
+        for note in outside.notes(doc.data()) {
+            doc.add_note(note);
+        }
     }
     let known = |id| (opened.iter().chain([sub])).any(|d| d.parts.iter().any(|p| p.id == id));
     let was: HashSet<ObjectId> = before.into_iter().collect();
@@ -248,4 +227,49 @@ pub fn commit_session_with(
         doc.add_note(note);
     }
     Ok(out)
+}
+
+/// The even tabs outside an opened group that are not where they were, once `sub` is written back.
+pub struct TabsOutside {
+    moved: HashSet<ObjectId>,
+    spread: Vec<OperationId>,
+}
+
+impl TabsOutside {
+    /// Of writing `sub` back to `instance` of `d` with `tabs`.
+    pub fn of(d: &ProjectData, instance: ObjectId, sub: &ProjectData, tabs: Tabs) -> Self {
+        let at = parts::instance(d, instance);
+        let switched: Vec<_> = (at.into_iter())
+            .flat_map(|i| parts::even_tabs::switched(d, i, sub, tabs))
+            .collect();
+        TabsOutside {
+            moved: (switched.iter())
+                .flat_map(|(_, tabs)| tabs.moved.clone())
+                .collect(),
+            spread: (switched.iter())
+                .filter(|(_, tabs)| tabs.spread)
+                .map(|(op, _)| *op)
+                .collect(),
+        }
+    }
+
+    /// What to say about them, with the names in `done`, the project it was written back to.
+    pub fn notes(&self, done: &ProjectData) -> Vec<String> {
+        let mut out = vec![];
+        let moved: Vec<&str> = (done.parts.iter())
+            .filter(|p| self.moved.contains(&p.id))
+            .map(|p| p.name.as_str())
+            .collect();
+        if !moved.is_empty() {
+            out.push(tr_f("{names}: the tabs are placed by hand now and are the same on every linked copy, so on a copy that is turned or mirrored they can be in other places than before.", &[("names", &moved.join(", "))]));
+        }
+        let ops: Vec<String> = (done.ops.iter().enumerate())
+            .filter(|(_, o)| self.spread.contains(&o.id))
+            .map(|(k, _)| crate::checks::op_name(done, k))
+            .collect();
+        if !ops.is_empty() {
+            out.push(tr_f("{names}: where the even tabs outside the group were cut could not be worked out, so they are spread along the outlines now and can be in other places than before. Check them before cutting; Undo takes the edit back.", &[("names", &ops.join(", "))]));
+        }
+        out
+    }
 }

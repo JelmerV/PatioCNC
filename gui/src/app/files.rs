@@ -150,7 +150,12 @@ impl App {
     ) {
         if self.ui.dlg.is_some() {
             if kind == DlgKind::SaveAs {
-                self.say(Level::Warning, tr("The project was not saved: another file dialog is open. Close that one and save again.").into());
+                let asks = self.ui.dlg.as_ref().is_some_and(|d| d.kind == kind);
+                self.say(Level::Warning, if asks {
+                    tr("The project is not saved yet: the dialog that asks for its file name is open already. Answer that one.")
+                } else {
+                    tr("The project was not saved: another file dialog is open. Close that one and save again.")
+                }.into());
             }
             return;
         }

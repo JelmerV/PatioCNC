@@ -90,7 +90,7 @@ impl App {
         } else {
             Units::Metric
         };
-        let data = std::sync::Arc::new(self.whole_job().into_owned());
+        let data = std::sync::Arc::new(self.whole_job_told());
         self.tp.state.gen_from = Some(std::sync::Arc::clone(&data));
         let cache = self.tp.state.gen_cache.clone();
         let cancel = patiocnc_core::toolpath::Cancel::new();

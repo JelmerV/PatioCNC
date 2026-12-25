@@ -91,6 +91,11 @@ fn evenly(o: &Operation) -> Operation {
 pub struct Memo(Arc<Mutex<HashMap<OperationId, Known>>>);
 
 impl Memo {
+    /// Whether it is the same one: each opened group has its own.
+    pub fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     /// The tabs to go by for `from`: `found`, or those already known. The first answer stays, whatever a lookup given up on still finds.
     /// What a lookup finds that was `stopped` is not remembered: the one in its place may be done already, and that is the one asked for.
     fn keep(

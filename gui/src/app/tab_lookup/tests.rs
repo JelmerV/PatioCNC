@@ -9,9 +9,14 @@ use patiocnc_core::shapes;
 use std::sync::mpsc::Sender;
 
 /// The lookups of a test: none runs on a worker, so what a test sees does not depend on how fast one is. The last one asked for waits
-/// here until the test answers it.
+/// here until the test answers it, and those it took the place of, which a worker could still be at.
 #[derive(Default)]
-pub(super) struct Held(Option<Asked>);
+pub(super) struct Held {
+    asked: Option<Asked>,
+    replaced: Vec<Asked>,
+    /// The next one is quick: it is done as it starts, and the one it took the place of right after it.
+    quick: bool,
+}
 
 /// What tells that it is answered, and the lookup.
 type Asked = (Sender<()>, Box<dyn FnOnce()>);
@@ -19,22 +24,48 @@ type Asked = (Sender<()>, Box<dyn FnOnce()>);
 impl Held {
     pub(super) fn job(&mut self, work: impl FnOnce() + 'static) -> Job<()> {
         let (tx, job) = Job::pending();
-        self.0 = Some((tx, Box::new(work)));
+        self.replaced.extend(self.asked.take());
+        if std::mem::take(&mut self.quick) {
+            work();
+            self.end_replaced();
+            let _ = tx.send(());
+        } else {
+            self.asked = Some((tx, Box::new(work)));
+        }
         job
+    }
+
+    fn end_replaced(&mut self) {
+        for (tx, work) in std::mem::take(&mut self.replaced) {
+            work();
+            let _ = tx.send(());
+        }
     }
 }
 
 /// Does the lookup that was asked for, if one was, as its worker would.
 fn look_up(a: &mut App) {
-    if let Some((tx, work)) = a.canvas.tab_lookup.held.as_mut().unwrap().0.take() {
+    if let Some((tx, work)) = a.canvas.tab_lookup.held.as_mut().unwrap().asked.take() {
         work();
         let _ = tx.send(());
     }
 }
 
+/// The workers of the lookups that others took the place of come to their end.
+fn late(a: &mut App) {
+    a.canvas.tab_lookup.held.as_mut().unwrap().end_replaced();
+}
+
+fn running(a: &mut App) -> &mut Running {
+    match &mut a.canvas.tab_lookup.state {
+        State::Running(running) => running,
+        _ => panic!("no lookup"),
+    }
+}
+
 /// The worker of the lookup that was asked for is gone.
 fn lose(a: &mut App) {
-    let held = a.canvas.tab_lookup.held.as_mut().unwrap().0.take();
+    let held = a.canvas.tab_lookup.held.as_mut().unwrap().asked.take();
     assert!(held.is_some());
 }
 
@@ -70,26 +101,25 @@ fn app() -> (App, ObjectId, ObjectId) {
 
 /// What the placement switch of the operation does.
 fn by_hand(a: &mut App) {
-    let id = a.doc.data().ops[0].id;
-    let spread = shapes::auto_tabs(&a.doc.data().loops, id, 4);
-    apply(&mut a.doc, &Intent::PartTabs(id, Some(4))).unwrap();
-    a.edit(None, |d| d.ops[0].p.tab_pts = Some(spread.clone()));
+    op_by_hand(a, 0);
 }
 
-/// What Done has to leave of the open group: the same commands without a limit, on a project that knows no tabs yet.
+fn op_by_hand(a: &mut App, op: usize) {
+    let id = a.doc.data().ops[op].id;
+    let spread = shapes::auto_tabs(&a.doc.data().loops, id, 4);
+    apply(&mut a.doc, &Intent::PartTabs(id, Some(4))).unwrap();
+    a.edit(None, |d| d.ops[op].p.tab_pts = Some(spread.clone()));
+}
+
+/// What closing every group has to leave: the same commands without a limit, and nothing known.
 fn wanted(a: &App) -> ProjectData {
-    let edit = a.canvas.part_edit.as_deref().unwrap();
-    let mut done = edit.project().session(edit.project().data().clone());
-    let mut sub = a.doc.data().clone();
-    sub.opened.as_mut().unwrap().tabs = Default::default();
-    patiocnc_core::commands::parts::commit_session(&mut done, edit.instance, "G", &sub).unwrap();
-    done.data().clone()
+    a.canvas.part_edit.as_deref().unwrap().afresh(&a.doc)
 }
 
 /// Asks for the tabs, with a lookup that began `ago` and does not end by itself.
 fn stuck(a: &mut App, ago: Duration) -> Cancel {
     assert!(!a.tabs_looked_up());
-    let running = a.canvas.tab_lookup.running.as_mut().unwrap();
+    let running = running(a);
     running.since = Instant::now().checked_sub(ago).unwrap();
     running.cancel.clone()
 }
@@ -143,9 +173,8 @@ fn the_worker_leaves_its_answer_with_the_open_group() {
     a.enter_part_edit(outer);
     by_hand(&mut a);
     assert!(!a.tabs_looked_up());
-    let running = a.canvas.tab_lookup.running.take().unwrap();
     let want = program(&wanted(&a));
-    let ended = running.job.wait_up_to(Duration::from_secs(600));
+    let ended = running(&mut a).job.wait_up_to(Duration::from_secs(600));
     assert!(matches!(ended, Poll::Ready(())));
     let edit = a.canvas.part_edit.as_deref().unwrap();
     assert_eq!(program(&edit.whole_job(&a.doc)), want);
@@ -222,7 +251,7 @@ fn a_save_goes_on_without_a_lookup_that_does_not_finish() {
     a.save();
     a.part_edit_guard();
     assert!(a.tabs_awaited() && !path.exists() && !cancel.is_cancelled());
-    a.canvas.tab_lookup.running.as_mut().unwrap().since -= LIMIT;
+    running(&mut a).since -= LIMIT;
     a.part_edit_guard();
     assert!(cancel.is_cancelled());
     // the group around it needs no lookup of its own: that was given up on too
@@ -537,9 +566,10 @@ fn cancel_takes_back_a_quit_that_waits_and_not_the_save() {
     for cancel in [false, true] {
         let mut a = saving_first(&dir.join(format!("{cancel}.patio")), Action::Quit);
         if cancel {
-            a.ui.pending = Some(Action::Quit);
+            (a.ui.pending, a.ui.quit_ok) = (Some(Action::Quit), true);
             answer(&mut a, "Cancel");
             assert!(a.ui.pending.is_none() && a.tabs_awaited());
+            assert!(!a.ui.quit_ok, "the window asks again the next time");
         }
         frames(&mut a);
         saved(&a);
@@ -572,7 +602,11 @@ fn a_save_dialog_that_cannot_open_says_so_and_leaves_no_quit_behind() {
         a.ui.pending = Some(Action::Quit);
         answer(&mut a, "Save");
         let said = a.ui.error.clone().unwrap_or_default();
-        assert!(said.contains("another file dialog is open"), "{said}");
+        let what = match kind {
+            DlgKind::SaveAs => "Answer that one",
+            _ => "another file dialog is open",
+        };
+        assert!(said.contains(what), "{said}");
         assert!(a.ui.pending.is_none() && a.doc.dirty() && !a.ui.want_quit);
         // the answer of a Save dialog that was open already is the save it is to quit after
         assert_eq!(a.ui.after_save.is_some(), kind == DlgKind::SaveAs);
@@ -677,4 +711,294 @@ fn cancel_takes_back_a_request_that_waits() {
         assert_eq!(a.ui.want_quit, !cancel);
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn tab_w(a: &mut App, op: usize, w: f64) {
+    a.edit(None, |d| d.ops[op].p.tab_w = Some(w));
+}
+
+/// Known at A, asked for at B, and back at A, by undo or by hand: before the lookup at B ends, at its end and after it. The tabs are where
+/// they were, without a word.
+#[test]
+fn back_to_what_was_known() {
+    for undo in [false, true] {
+        for ended in [
+            "never",
+            "late",
+            "as the next starts",
+            "before, not seen",
+            "before",
+        ] {
+            let (mut a, outer, _) = app();
+            a.enter_part_edit(outer);
+            by_hand(&mut a);
+            let want = program(&wanted(&a));
+            assert!(!a.tabs_looked_up());
+            look_up(&mut a);
+            assert!(a.tabs_looked_up());
+            let was = a.doc.data().ops[0].p.tab_w;
+            tab_w(&mut a, 0, 9.0);
+            let second = stuck(&mut a, Duration::ZERO);
+            if ended.starts_with("before") {
+                look_up(&mut a);
+            }
+            if ended == "before" {
+                assert!(a.tabs_looked_up());
+            }
+            if undo {
+                a.do_undo();
+            } else {
+                a.edit(None, |d| d.ops[0].p.tab_w = was);
+            }
+            a.canvas.tab_lookup.held.as_mut().unwrap().quick = ended == "as the next starts";
+            assert!(!a.tabs_looked_up(), "known for the other state");
+            assert!(second.is_cancelled());
+            if ended == "late" {
+                look_up(&mut a);
+                late(&mut a);
+                assert!(a.tabs_looked_up());
+            }
+            if !a.finish_part_edit() {
+                frames(&mut a);
+            }
+            a.report_refusal();
+            assert!(a.ui.error.is_none(), "{:?}", a.ui.error);
+            assert_eq!(program(a.doc.data()), want, "undo {undo}, {ended}");
+        }
+    }
+}
+
+/// Waits until the worker that is on is done; the window has not seen that yet.
+fn worker_ends(a: &mut App) {
+    let ended = running(a).job.wait_up_to(Duration::from_secs(600));
+    assert!(matches!(ended, Poll::Ready(())));
+    let (tx, job) = Job::pending();
+    tx.send(()).unwrap();
+    running(a).job = job;
+}
+
+/// The same for the toolpath made while the group is open, with the lookups on workers.
+#[test]
+fn the_toolpath_after_an_undo_is_the_one_before() {
+    let (mut a, outer, _) = app();
+    a.canvas.tab_lookup.held = None;
+    a.enter_part_edit(outer);
+    by_hand(&mut a);
+    let made = |a: &mut App| {
+        a.tp.jobs.gen_job = None;
+        a.start_generation();
+        if a.tp.jobs.gen_job.is_none() {
+            worker_ends(a);
+            a.start_generation();
+        }
+        program(&a.tp.state.gen_from.clone().unwrap())
+    };
+    let good = made(&mut a);
+    tab_w(&mut a, 0, 9.0);
+    assert!(!a.tabs_looked_up());
+    a.do_undo();
+    let _ = a.tabs_looked_up();
+    worker_ends(&mut a);
+    assert_eq!(made(&mut a), good);
+    tab_w(&mut a, 0, 9.0);
+    assert_ne!(made(&mut a), good);
+    a.do_undo();
+    assert_eq!(made(&mut a), good);
+    assert!(a.ui.error.is_none());
+}
+
+/// Tabs that are spread along the outlines are told of in the toolpath of the open group: once for a state of the operation, and no
+/// longer when they are where they were.
+#[test]
+fn an_open_group_tells_of_tabs_that_were_not_found() {
+    let (mut a, outer, _) = app();
+    a.enter_part_edit(outer);
+    by_hand(&mut a);
+    let told = |a: &App| a.ui.error.iter().any(|e| e.contains(NOTE));
+    a.start_generation();
+    lose(&mut a);
+    a.start_generation();
+    assert!(told(&a) && a.tp.jobs.gen_job.is_some());
+    a.ui.error = None;
+    a.start_generation();
+    assert!(!told(&a), "once");
+    tab_w(&mut a, 0, 9.0);
+    a.start_generation();
+    running(&mut a).since -= LIMIT;
+    a.start_generation();
+    assert!(told(&a), "another state");
+    a.do_undo();
+    a.start_generation();
+    look_up(&mut a);
+    a.start_generation();
+    assert_eq!(
+        program(&a.tp.state.gen_from.clone().unwrap()),
+        program(&wanted(&a))
+    );
+    assert!(!told(&a), "found now");
+}
+
+/// A copy for recovery that did not wait any longer tells of it too.
+#[test]
+fn a_copy_for_recovery_tells_of_tabs_that_were_not_found() {
+    let dir = temp("told");
+    let (mut a, outer, _) = app();
+    let ctx = a.ctx.clone();
+    a.ui.recovery = crate::recovery::State::start(Some(dir.clone()), &ctx);
+    a.enter_part_edit(outer);
+    by_hand(&mut a);
+    a.ui.theme_checked = Instant::now();
+    a.ui.recovery.due();
+    a.housekeeping(&ctx);
+    a.canvas.tab_lookup.waits = Instant::now().checked_sub(LIMIT);
+    a.housekeeping(&ctx);
+    assert!(a.ui.recovery.writes());
+    assert!(a.ui.error.iter().any(|e| e.contains(NOTE)));
+    drop(a);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What was known for a group is not taken for it when it is opened again, nor for the same one in another project.
+#[test]
+fn a_group_that_is_opened_again_starts_anew() {
+    let (mut a, outer, _) = app();
+    let file = a.doc.file().clone();
+    a.enter_part_edit(outer);
+    by_hand(&mut a);
+    let first = asked_for(a.canvas.part_edit.as_deref().unwrap(), &a.doc);
+    a.tabs_looked_up();
+    look_up(&mut a);
+    assert!(a.tabs_looked_up());
+    a.perform(Action::New);
+    a.doc.replace(file, String::new());
+    a.enter_part_edit(outer);
+    by_hand(&mut a);
+    let again = asked_for(a.canvas.part_edit.as_deref().unwrap(), &a.doc);
+    assert!(first.asked == again.asked && first != again);
+    a.canvas.tab_lookup.state = State::Ready(first);
+    assert!(!a.tabs_looked_up());
+    frames(&mut a);
+    let want = program(&wanted(&a));
+    assert!(a.finish_part_edit());
+    assert_eq!(program(a.doc.data()), want);
+}
+
+/// Numbers for the random test.
+struct Numbers(u64);
+
+impl Numbers {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut x = self.0;
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((x ^ (x >> 31)) % n as u64) as usize
+    }
+}
+
+/// Random edits, undo and redo, in two groups with two operations; lookups that end, end late, take too long or are lost. Every
+/// toolpath and what Done leaves have the tabs where they were cut, or say that they do not, which is only when a lookup did not end.
+#[test]
+fn random_orders_leave_the_tabs_or_say_so() {
+    random_orders(1..200);
+}
+
+/// More of them, by hand: about two minutes.
+#[test]
+#[ignore = "long"]
+fn many_random_orders_leave_the_tabs_or_say_so() {
+    random_orders(1_000..11_000);
+}
+
+fn random_orders(seeds: std::ops::Range<u64>) {
+    for seed in seeds {
+        let mut r = Numbers(seed);
+        let (mut a, outer, inner) = app();
+        a.edit(None, |d| {
+            let some: Selection = [0, 1, 4].iter().map(|&k| all_shapes(d)[k]).collect();
+            shapes::add_operation(d, &some, OpKind::Inside);
+            d.ops[1].p.tabs = true;
+        });
+        a.enter_part_edit(outer);
+        // in half of them every lookup ends
+        let loses = r.below(2) == 0;
+        if r.below(2) == 0 {
+            a.enter_part_edit(inner);
+        }
+        by_hand(&mut a);
+        let least = a.doc.history().undo_len();
+        let (mut lost, mut log) = (false, vec![]);
+        for _ in 0..4 + r.below(16) {
+            let op = r.below(2);
+            let step = r.below(13);
+            log.push((step, op));
+            match step {
+                0 | 1 => tab_w(&mut a, op, [3.0, 9.0][r.below(2)]),
+                2 | 3 if a.doc.history().undo_len() > least => a.do_undo(),
+                4 => a.do_redo(),
+                5 => switch(&mut a, op),
+                6 => a.edit(None, |d| shapes::translate(&mut d.loops[0], 0.0, 1.0)),
+                7 | 8 => look_up(&mut a),
+                9 => late(&mut a),
+                10 if loses => lost |= gone(&mut a, r.below(2) == 0),
+                11 => {
+                    a.canvas.tab_lookup.held.as_mut().unwrap().quick = op == 0;
+                    let _ = a.tabs_looked_up();
+                }
+                _ => {
+                    a.tp.jobs.gen_job = None;
+                    a.start_generation();
+                    if a.tp.jobs.gen_job.is_some() {
+                        let made = a.tp.state.gen_from.clone().unwrap();
+                        let told = a.canvas.tab_lookup.told.is_some();
+                        let same = program(&made) == program(&wanted(&a));
+                        assert!(same || (told && lost), "{seed}: {log:?}");
+                        assert!(!told || lost, "{seed}: {log:?}");
+                    }
+                }
+            }
+        }
+        let want = program(&wanted(&a));
+        a.ui.error = None;
+        if !a.close_part_editor() {
+            frames(&mut a);
+        }
+        a.report_refusal();
+        assert!(!a.part_editing(), "{seed}: {log:?}");
+        let told = a.ui.error.iter().any(|e| e.contains(NOTE));
+        let same = program(a.doc.data()) == want;
+        assert!(same || (told && lost), "{seed}: {log:?}");
+        assert!(!told || lost, "{seed}: {log:?}");
+    }
+}
+
+/// The shapes of `d` and of its groups.
+fn all_shapes(d: &ProjectData) -> Vec<ObjectId> {
+    let own = d.parts.iter().flat_map(|p| &p.loops);
+    d.loops.iter().chain(own).map(|l| l.id).collect()
+}
+
+/// The placement switch of an operation, the other way.
+fn switch(a: &mut App, op: usize) {
+    if a.doc.data().ops[op].p.tab_pts.is_some() {
+        let id = a.doc.data().ops[op].id;
+        apply(&mut a.doc, &Intent::PartTabs(id, None)).unwrap();
+        a.edit(None, |d| d.ops[op].p.tab_pts = None);
+    } else {
+        op_by_hand(a, op);
+    }
+}
+
+/// The lookup that is on takes too long or is lost, and the window sees that. Whether one was.
+fn gone(a: &mut App, slow: bool) -> bool {
+    if !matches!(a.canvas.tab_lookup.state, State::Running(_)) {
+        return false;
+    }
+    if slow {
+        running(a).since -= LIMIT;
+    } else {
+        a.canvas.tab_lookup.held.as_mut().unwrap().asked = None;
+    }
+    let _ = a.tabs_looked_up();
+    true
 }

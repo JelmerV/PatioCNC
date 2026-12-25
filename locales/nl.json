@@ -2389,6 +2389,7 @@
   "The project as it is": "Het project zoals het nu is",
   "The project changed while this was being worked out. Nothing changed: try again.": "Het project is gewijzigd terwijl dit werd berekend. Er is niets gewijzigd: probeer het opnieuw.",
   "The project has no cutter yet: using {d} mm.": "Het project heeft nog geen frees: {d} mm wordt gebruikt.",
+  "The project is not saved yet: the dialog that asks for its file name is open already. Answer that one.": "",
   "The project now uses another machine.": "Het project gebruikt nu een andere machine.",
   "The project was not saved: another file dialog is open. Close that one and save again.": "",
   "The radius must be at least half the distance between the arc's ends": "De straal moet minstens de helft zijn van de afstand tussen de uiteinden van de boog",

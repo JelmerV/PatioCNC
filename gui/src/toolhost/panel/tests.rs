@@ -305,6 +305,20 @@ fn apply_writes_the_shown_plan_of_every_tool() {
     }
 }
 
+/// A box for an empty drawing is not covered by the ways to start one, which are back when the tool ends without it.
+#[test]
+fn nothing_covers_the_preview_on_an_empty_drawing() {
+    let mut app = App::new(None);
+    app.ui.step = Step::Design;
+    let mut rig = Rig::new(app, WIDE, 1.);
+    assert_ne!(rig.over_the_drawing(), vec![]);
+    open(&mut rig.app, boxes::ID);
+    rig.settle();
+    assert_eq!(rig.over_the_drawing(), vec![]);
+    rig.escape();
+    assert_ne!(rig.over_the_drawing(), vec![]);
+}
+
 /// Opening and ending a tool neither moves nor zooms the drawing beside a docked inspector.
 #[test]
 fn a_tool_leaves_the_drawing_where_it_is() {

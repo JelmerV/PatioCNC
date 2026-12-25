@@ -11,6 +11,7 @@ impl App {
             || self.canvas.mode != Mode::Select
             || !matches!(self.canvas.drag, Drag::None)
             || self.part_editing()
+            || crate::toolhost::task(self).is_some()
             || !d.loops.is_empty()
             || !d.ops.is_empty()
             || !d.clamps.is_empty()

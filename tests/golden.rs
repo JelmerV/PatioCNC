@@ -958,6 +958,14 @@ mod matrix {
                 arcs: NOARCS,
                 posts: ALL,
             },
+            Case {
+                slug: "opt-corners-tbone-short",
+                make: |_| corners_relief("tbone-short"),
+                opts: PLAIN,
+                units: METRIC,
+                arcs: NOARCS,
+                posts: ALL,
+            },
             // three-step-workflow phase 0: a mirrored shape keeps its start point (a start point on a profile; the mirror of the
             // shape, not the old fraction, decides where the cut begins)
             Case {
@@ -1140,6 +1148,10 @@ mod matrix {
     #[test]
     fn golden_opt_corners_tbone() {
         check_case("opt-corners-tbone");
+    }
+    #[test]
+    fn golden_opt_corners_tbone_short() {
+        check_case("opt-corners-tbone-short");
     }
     #[test]
     fn golden_opt_mirror_start() {
@@ -2038,7 +2050,7 @@ mod matrix {
         d
     }
 
-    /// Corner relief (`dogbone` or `tbone`) on a 40 x 20 mm pocket and an inside profile with 90° and 60° corners (6 mm flat cutter).
+    /// Corner relief (`dogbone`, `tbone` or `tbone-short`) on a 40 x 20 mm pocket and an inside profile with 90° and 60° corners (6 mm flat cutter).
     fn corners_relief(style: &str) -> ProjectData {
         let mut d = blank();
         d.stock.w = 110.0;

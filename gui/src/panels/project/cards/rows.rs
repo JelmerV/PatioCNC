@@ -263,14 +263,20 @@ pub(super) fn wall_rows(
     let mut corner = match p.corners.as_deref() {
         Some("dogbone") => 1,
         Some("tbone") => 2,
+        Some("tbone-short") => 3,
         _ => 0,
     };
-    let corner_names = [tr("Round"), tr("Dogbone"), tr("T-bone")];
+    let corner_names = [
+        tr("Round"),
+        tr("Dogbone"),
+        tr("T-bone"),
+        tr("T-bone, short wall"),
+    ];
     let mut leave_on = p.w_leave.is_some();
     let mut leave = p.w_leave.unwrap_or_default();
     let mut s = card_section("op_walls", id, lmin);
     if has_corners {
-        // corner relief: round (default), dogbone (along the bisector), or T-bone (into the longer wall)
+        // corner relief: round (default), dogbone (along the bisector), or T-bone (into the longer or the shorter wall)
         rec(Setting::Corners);
         let w = seg_width(ui, &corner_names);
         s = s
@@ -284,6 +290,7 @@ pub(super) fn wall_rows(
                         tr("Leave inside corners rounded to the cutter's radius"),
                         tr("Cut a small relief along the diagonal into each inside corner so a square part fits"),
                         tr("Cut a small relief straight into the longer wall at each inside corner, leaving the shorter wall untouched"),
+                        tr("The same into the shorter wall. Beside a tenon that is the tenon itself: the part it goes into hides the relief, but the tenon loses some wood for the glue"),
                     ],
                     corner,
                 );
@@ -311,6 +318,7 @@ pub(super) fn wall_rows(
         p.corners = match corner {
             1 => Some("dogbone".to_string()),
             2 => Some("tbone".to_string()),
+            3 => Some("tbone-short".to_string()),
             _ => None,
         };
     }

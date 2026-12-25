@@ -383,7 +383,7 @@ const DIRS: [Choice; 2] = [
 ];
 
 /// `corners`: no value is a round corner.
-const CORNER_RELIEFS: [Choice; 3] = [
+const CORNER_RELIEFS: [Choice; 4] = [
     Choice {
         key: "round",
         label: n_("Round"),
@@ -397,6 +397,11 @@ const CORNER_RELIEFS: [Choice; 3] = [
     Choice {
         key: "tbone",
         label: n_("T-bone"),
+        tip: None,
+    },
+    Choice {
+        key: "tbone-short",
+        label: n_("T-bone, short wall"),
         tip: None,
     },
 ];

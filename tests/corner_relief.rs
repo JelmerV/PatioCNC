@@ -116,12 +116,23 @@ fn pocket_40x20_dogbone_and_tbone_cut_all_four_corners_while_round_leaves_them_u
             sim_z(&sim_tb, 9.2, 13.0) > -0.1,
             "ramp={ramp} TBone must leave the shorter 20 mm wall untouched"
         );
+
+        // and the other way round
+        let (_, sim_ts) = run_sim(&pocket_40x20(Some("tbone-short"), ramp));
+        for (pt, tag) in corner_probes_40x20() {
+            assert!(
+                sim_z(&sim_ts, pt[0], pt[1]) <= -3.95,
+                "ramp={ramp} short {tag}"
+            );
+        }
+        assert!(sim_z(&sim_ts, 8.5, 13.0) <= -3.95, "ramp={ramp}");
+        assert!(sim_z(&sim_ts, 13.0, 9.2) > -0.1, "ramp={ramp}");
     }
 }
 
 #[test]
 fn pocket_with_finishing_pass_opens_the_reliefs_in_the_depth_passes() {
-    for style in ["dogbone", "tbone"] {
+    for style in ["dogbone", "tbone", "tbone-short"] {
         let mut d = pocket_40x20(Some(style), false);
         d.ops[0].p.w_leave = Some(0.2);
         let (out, sim) = run_sim(&d);
@@ -150,6 +161,81 @@ fn pocket_with_finishing_pass_opens_the_reliefs_in_the_depth_passes() {
             opened[k] = true;
         }
         assert_eq!(opened, [true; 4], "{style}");
+    }
+}
+
+/// A board with a tenon, 12 mm long and `wide` mm wide, cut round the outside with a 6 mm end mill.
+fn tenon(wide: f64, long: f64, style: &str) -> ProjectData {
+    let mut d = pocket_40x20(Some(style), false);
+    d.ops[0].p.kind = patiocnc_core::opkind::OpKind::Outside;
+    let (x0, x1) = (30.0 - wide / 2.0, 30.0 + wide / 2.0);
+    let part = [
+        [8.0, 8.0],
+        [52.0, 8.0],
+        [52.0, 18.0],
+        [x1, 18.0],
+        [x1, 18.0 + long],
+        [x0, 18.0 + long],
+        [x0, 18.0],
+        [8.0, 18.0],
+    ];
+    d.loops[0] = shapes::new_poly(&part, true, OperationId::from_wire(1)).unwrap();
+    d
+}
+
+/// Beside a tenon the notch goes into the tenon, where the other part hides it, and the shoulder stays whole: it is what shows.
+#[test]
+fn a_tbone_in_the_short_wall_hides_in_the_joint() {
+    for leave in [None, Some(0.3)] {
+        let mut d = tenon(14.0, 12.0, "tbone-short");
+        d.ops[0].p.w_leave = leave;
+        let (out, sim) = run_sim(&d);
+        for side in [-1.0, 1.0] {
+            let at = |u: f64, v: f64| sim_z(&sim, 30.0 + side * (7.0 + u), 18.0 + v);
+            assert!(at(0.15, 0.15) <= -3.95, "the corner is clear");
+            for u in 1..=14 {
+                assert!(
+                    at(f64::from(u), -0.2) > -0.1,
+                    "the shoulder, {u} mm from the tenon"
+                );
+            }
+            assert!(at(-2.7, 3.0) <= -3.95, "the notch");
+            assert!(at(-0.2, 6.3) > -0.1, "the tenon beyond it");
+        }
+        let found = patiocnc_core::checks::run(&d, &out);
+        assert!(
+            !found
+                .iter()
+                .any(|f| f.kind == patiocnc_core::checks::Kind::Overcut),
+            "{found:?}"
+        );
+        // the other T-bone goes into the shoulder
+        let (_, sim) = run_sim(&tenon(14.0, 12.0, "tbone"));
+        assert!(sim_z(&sim, 40.0, 16.0) <= -3.95);
+    }
+}
+
+/// Two notches would cut a narrow tenon off or leave it thin, and one longer than its wall takes the end of it. Those corners stay round,
+/// and a note says so.
+#[test]
+fn a_tenon_too_small_for_the_notches_keeps_its_wood() {
+    use patiocnc_core::toolpath::NoteCode;
+    for (wide, long, fits) in [
+        (12.0, 12.0, true),
+        (11.9, 12.0, false),
+        (6.0, 9.0, false),
+        (14.0, 6.0, true),
+        (14.0, 5.0, false),
+    ] {
+        let d = tenon(wide, long, "tbone-short");
+        let (out, sim) = run_sim(&d);
+        let note = (out.notes.iter()).find(|n| n.code == NoteCode::CornerReliefNoRoom);
+        assert_eq!(note.is_none(), fits, "{wide} x {long}: {note:?}");
+        let corner = sim_z(&sim, 30.0 + wide / 2.0 + 0.15, 18.15);
+        assert_eq!(corner <= -3.95, fits, "{wide} x {long}: {corner}");
+        if let Some(n) = note {
+            assert!(n.text.contains("2 corners stay round"), "{}", n.text);
+        }
     }
 }
 
@@ -188,7 +274,7 @@ fn stock_to_leave_does_not_change_the_reliefs() {
         ];
         jobs.push((Inside, Some(quad), leave));
     }
-    for style in ["dogbone", "tbone"] {
+    for style in ["dogbone", "tbone", "tbone-short"] {
         for (kind, shape, leave) in &jobs {
             let leave = *leave;
             let with = |leave: Option<f64>| {
@@ -242,7 +328,7 @@ fn stock_to_leave_does_not_change_the_reliefs() {
                     if in_wall && far(&whole, q) < 2.9 {
                         let left = far(&first, q) - 3.0;
                         assert!(
-                            left < if style == "tbone" { 0.0 } else { leave },
+                            left < if style == "dogbone" { leave } else { 0.0 },
                             "{style}, {kind:?}, {leave} mm: {left} mm stands at {q:?}: {shape:?}"
                         );
                     }
@@ -324,7 +410,7 @@ fn a_relief_is_opened_once_in_each_pass() {
 
 #[test]
 fn inside_profile_with_tabs_cuts_clear_corners_full_depth_and_tabbed_corner_at_tab_height() {
-    for style in ["dogbone", "tbone"] {
+    for style in ["dogbone", "tbone", "tbone-short"] {
         let (mut d, t6) = blank_6mm(60.0, 40.0, 10.0);
         let mut p = shapes::default_op_params(&t6);
         p.kind = patiocnc_core::opkind::OpKind::Inside;
@@ -376,7 +462,7 @@ fn inside_profile_with_tabs_cuts_clear_corners_full_depth_and_tabbed_corner_at_t
 
 #[test]
 fn outside_profile_relieves_concave_notch_corners_only() {
-    for style in ["dogbone", "tbone"] {
+    for style in ["dogbone", "tbone", "tbone-short"] {
         let (mut d, t6) = blank_6mm(80.0, 60.0, 10.0);
         let mut p = shapes::default_op_params(&t6);
         p.kind = patiocnc_core::opkind::OpKind::Outside;

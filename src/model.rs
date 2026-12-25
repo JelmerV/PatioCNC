@@ -1104,7 +1104,8 @@ pub struct OpParams {
         skip_serializing_if = "Option::is_none"
     )]
     pub cslow: Option<f64>,
-    /// Corner relief on inside corners of Profile (inside/outside) and Pocket cuts: `"dogbone"` or `"tbone"` (`None` = round, default).
+    /// Corner relief on inside corners of Profile (inside/outside) and Pocket cuts: `"dogbone"`, `"tbone"` (into the longer wall) or
+    /// `"tbone-short"` (into the shorter one); `None` = round, default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corners: Option<String>,
     #[serde(default, rename = "tabN", skip_serializing_if = "Option::is_none")]

@@ -18,6 +18,7 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **Parking height:** set how high the tool goes at the end of a program, in *File → Machines…*.
 - **TX-35:** your own *Start code* and *End code*.
 - **Corner relief with a *Corners* tool:** that tool now cuts the dogbones or T-bones, sized to its own diameter.
+- **Hidden corner relief:** *T-bone, short wall* cuts the notch into the side of a tenon, so the joint hides it.
 - **A slow or missing network folder no longer freezes the window.**
 - **Click a toolpath** to select its operation.
 - **Fixed:** windows can be moved by their header again, zooming in stops at the stock, and Windows shows the PatioCNC icon (unpin and pin

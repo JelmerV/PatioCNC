@@ -24,7 +24,7 @@ Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` 
 
 | Module | Job |
 |---|---|
-| `model` | Project data structures and their serde defaults ([data](document.md#data)); `model::generated`: the saved record of a generated set on its shape group (a box, a relief from shapes, a fitted set with its design as drawn), dropped when it no longer holds; `model::native`: a shape's native curve geometry (CV2a), its wire form (`cv` in place of `pts`), the points derived from it at 0.005 mm within a per-shape cap and a per-load budget, and the format version a project needs (3 with native geometry, otherwise 2). |
+| `model` | Project data structures and their serde defaults ([data](document.md#data)); `model::generated`: the saved record of a generated set on its shape group (a box, a relief from shapes, a fitted set with its design as drawn), dropped when it no longer holds; `model::native`: a shape's native curve geometry (CV2a), its wire form (`cv` in place of `pts`), and the points derived from it at 0.005 mm within a per-shape cap and a per-load budget. |
 | `modes` | The closed string modes (`XyZero` for `zr`, `ZZero` for `zm`, `CutDir` for `dir`): exact wire strings and the policy for unknown values; the stored strings stay as written. |
 | `ids` | Shape id normalization on load and fresh ids. |
 | `document` | The open project and its only edit boundary: typed batches, undo/redo, selection, versions, save state, syncs, the refresh of linked features ([editing](document.md#editing-and-saved-state)). |

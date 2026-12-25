@@ -80,7 +80,7 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 ### 2. File format
 
 - Two optional keys, both only on a curve shape: `n` inside `cv` (node types, one letter per node: `c`, `s`, `y`) and `pr` beside it (the primitive record).
-- There is one project format, now 5 ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): `CURRENT_VERSION` is raised by one for these keys, and the samples and fixtures are saved again.
+- There is one project format, now 6 ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): AC1b raised `CURRENT_VERSION` once for both keys, and the samples and fixtures were saved again.
 - Validation is central, in `model::native`: a `pr` whose contour is not the one its record builds is refused, never repaired silently; `n` of the wrong length is refused; unknown letters are refused.
 - `docs/legacy.md` gets no new import rule: nothing old is rewritten.
 
@@ -169,7 +169,7 @@ AC3a–AC3d and AC4a can run side by side once AC2a has merged. AC1b through AC2
 
 ## Rollback risks
 
-- **Format 5 written by an intermediate build.** A file with `n` or `pr` cannot be opened by an earlier build. Accepted (recorded decision); each increment that adds a key lands with its reader and validation in the same PR.
+- **Format 6 written by an intermediate build.** A file with `n` or `pr` cannot be opened by an earlier build. Accepted (recorded decision); each increment that adds a key lands with its reader and validation in the same PR.
 - **A recovered curve that is wrong but plausible.** Contract 4's check against the kernel ring is the guard; a failed check falls back, it never ships a guess. Each of AC3c and AC3d adds an oracle row with an analytic answer (a slot's offset, two circles' union).
 - **Programs change for new drawings.** A natively drawn rectangle is cut at the job accuracy, not with the polyline tolerances. AC0 states the difference before AD1 takes effect; goldens are unaffected because fixtures and the sample keep the legacy constructors.
 - **Text V-carve gets slower.** [Sparse reading](all-curves-figures.md#text-v-carve-after-sparse-reading) removes this on several cores; on one core small text stays slower. If a font shows worse, AC5 can ship without text.

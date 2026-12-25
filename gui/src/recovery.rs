@@ -511,7 +511,7 @@ mod tests {
             project,
         })
         .unwrap()
-        .replace(r#""app":"patio-cnc","v":5"#, r#""app":"putia-cnc","v":2"#);
+        .replace(r#""app":"patio-cnc","v":6"#, r#""app":"putia-cnc","v":2"#);
         assert!(text.contains(r#""app":"putia-cnc""#));
         let file = directory.join("recovery/1-2.putia-recovery");
         fs::write(&file, text).unwrap();

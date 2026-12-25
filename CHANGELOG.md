@@ -11,6 +11,7 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 which is not changed. PutiaCNC projects still open.
 
 - **Groups can hold groups, on any layers.** *Group* (`Ctrl+G`) keeps the layers, operations and tabs of the shapes.
+  Grouping can change the order in which shapes are cut; what is inside an outline is still cut first.
 - **Double-click a group to open it.** `Esc` goes one level up.
 - **Linked copies replace parts:** *Linked duplicate* (`Ctrl+Shift+D`) makes a copy that changes along, *Unlink* (`Ctrl+Shift+U`) makes one
   independent. `Ctrl+D` now makes an independent copy.

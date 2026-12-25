@@ -35,7 +35,6 @@ fn list_action(change: &Change) -> Option<Action> {
         Change::Array(edit) => action(edit, |id| id as u64, |array| array.id),
         Change::Operation(edit) => action(edit, |id| id.get() as u64, |op| op.id),
         Change::SetActiveLayer(_)
-        | Change::SetCutOrder(_)
         | Change::SetBackdrop(_)
         | Change::SetRelief(_)
         | Change::SetStock(_)

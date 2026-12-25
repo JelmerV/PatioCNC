@@ -12,12 +12,12 @@ use patiocnc_core::{commands, parts, shapes::linked};
 fn there_and_back(d: &ProjectData, sel: &Selection, what: &str) {
     let mut doc = document(d.clone());
     let start = doc.data().clone();
-    let (cut, order) = (programs(&start), sequence(&start));
+    let (cut, order) = (programs(&start), shapes_cut(&start));
     let check = |doc: &mut Document, step: &str, a: Answer| {
         let a = a.unwrap_or_else(|e| panic!("{what}, {step}: {e}")).value;
         assert!(a.notices.is_empty(), "{what}, {step}: {:?}", a.notices);
         assert!(
-            sequence(doc.data()) == order,
+            shapes_cut(doc.data()) == order,
             "{what}, {step}: other shapes"
         );
         assert!(programs(doc.data()) == cut, "{what}, {step}: other program");
@@ -200,11 +200,12 @@ fn curves_stay_curves() {
         commands::modify::resize_drag(&mut loose, &all, &orig, old, new).unwrap();
         done(groups::resize_unlinked(&mut doc, &[id].into(), old, new));
         let cut = |d: &ProjectData| {
-            let mut v: Vec<(Vec<i64>, bool, _)> = sequence(d)
+            let mut v: Vec<(Vec<i64>, bool, _)> = shapes_cut(d)
                 .into_iter()
                 .map(|l| (l.pts.clone(), l.is_native(), l.cv.clone()))
                 .collect();
-            v.sort_by(|a, b| a.0.cmp(&b.0));
+            // two that lie on each other can differ in the last digit of a curve
+            v.sort_by_cached_key(|c| (c.0.clone(), format!("{:?}", c.2)));
             v
         };
         assert!(
@@ -212,7 +213,7 @@ fn curves_stay_curves() {
             "not resized as loose shapes"
         );
         assert_eq!(
-            sequence(doc.data())
+            shapes_cut(doc.data())
                 .iter()
                 .filter(|l| l.is_native())
                 .count(),
@@ -342,12 +343,12 @@ fn features_follow_a_resized_group() {
                 old[0] + (old[2] - old[0]) * k,
                 old[1] + (old[3] - old[1]) * k,
             ];
-            let before = sequence(doc.data());
+            let before = shapes_cut(doc.data());
             let now = parts::selection_bbox(doc.data(), &[g].into()).unwrap();
             let a = done(groups::resize_unlinked(&mut doc, &[g].into(), now, new));
             assert!(a.notices.is_empty(), "{name}");
             linked::check_cutting(doc.data()).unwrap();
-            assert!(sequence(doc.data()) != before, "{name}");
+            assert!(shapes_cut(doc.data()) != before, "{name}");
             assert!(programs(doc.data()).iter().all(Result::is_ok), "{name}");
         }
     }

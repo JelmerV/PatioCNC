@@ -34,7 +34,7 @@ that tag, and would restore a project format they do not know with parts missing
 The loader's rules for the project shapes only PutiaCNC wrote. They run for a file that says it is from PutiaCNC, and for no other: a
 PatioCNC file with one of these shapes is damaged or was changed by another program, and is refused (`persistence::compat::foreign`),
 because passing one over could change what is cut. A PutiaCNC file that holds what PutiaCNC never had (curves, groups in groups, linked
-or generated shapes, a cutting order) is refused too. Each rule that translates an old shape lives in `persistence::compat` (the `ops`
+or generated shapes) is refused too. Each rule that translates an old shape lives in `persistence::compat` (the `ops`
 alias in its serde attribute), tagged with its id as `compat(L-xx)`, and runs once in the loader, `load_project_with_report`. The
 rules that read the file's text (air cut, P05, tab anchors, groups) read it through one `compat::Probe`, which keeps only the parts they
 need and lets each rule parse its own. Codes (P04, C01, M06) are the plan's [inventory codes](plans/persistence.md#inventory-codes).

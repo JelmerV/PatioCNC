@@ -134,7 +134,10 @@ fn curves_of_a_drawing_are_not_rounded() {
         done(groups::group(&mut doc, &all));
         for d in [&part, doc.data()] {
             assert!(d.loops.is_empty());
-            assert!(sequence(d) == sequence(&before), "{kind:?}: other curves");
+            assert!(
+                shapes_cut(d) == shapes_cut(&before),
+                "{kind:?}: other curves"
+            );
             assert!(programs(d) == programs(&before), "{kind:?}: other program");
         }
     }

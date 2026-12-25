@@ -2,11 +2,10 @@
 //! each group is made in a project of its own that holds only its shapes, so the work grows with the file and not with its square.
 use super::sound;
 use super::structure::{gather, name, New};
-use crate::cut_order::{self, Was};
 use crate::ids::{Fresh, ObjectId};
 use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt};
 use crate::parts::regroup::{self, Scope};
-use crate::parts::same::{same_cut, Differs};
+use crate::parts::same::same_cut;
 use crate::parts::SEARCH_WORK;
 use crate::selection::{Selection, Units};
 use crate::shapes::linked;
@@ -42,9 +41,7 @@ pub(crate) fn group_opened(d: &mut ProjectData, all: &[(Scope, Selection)]) -> u
     }
     w.parts.append(&mut making.made);
     crate::arrays::prune(&mut w);
-    cut_order::keep(d, &mut w, &Was::new(), None);
-    let cut = sound(d, &w).is_ok() && !matches!(same_cut(d, &w), Err(Differs::Shape));
-    if !cut {
+    if sound(d, &w).is_err() || same_cut(d, &w).is_none() {
         return all.len();
     }
     *d = w;

@@ -32,7 +32,7 @@ pub(super) fn differs(
 
 /// Every shape with its place, whatever group it is in.
 pub(super) fn all(d: &ProjectData) -> Vec<LoopData> {
-    let mut v = sequence(d);
+    let mut v = shapes_cut(d);
     v.sort_by(|a, b| a.pts.cmp(&b.pts));
     v
 }
@@ -186,7 +186,7 @@ fn box_design() -> (Document, ObjectId, Document) {
 }
 
 fn near(a: &ProjectData, b: &ProjectData, tol: i64, at: &str) {
-    let (a, b) = (sequence(a), sequence(b));
+    let (a, b) = (shapes_cut(a), shapes_cut(b));
     assert_eq!(a.len(), b.len(), "{at}");
     for (x, y) in a.iter().zip(&b) {
         let off = x.pts.iter().zip(&y.pts).map(|(p, q)| (p - q).abs()).max();
@@ -211,7 +211,7 @@ fn an_imported_design_is_fitted_edited_and_refitted_in_its_group() {
         }
         // the same shapes loose, where the group has them
         let mut flat = doc.data().clone();
-        flat.loops = sequence(doc.data());
+        flat.loops = shapes_cut(doc.data());
         for (k, l) in flat.loops.iter_mut().enumerate() {
             l.id = n(5000 + k as u64);
         }
@@ -232,7 +232,7 @@ fn an_imported_design_is_fitted_edited_and_refitted_in_its_group() {
         let marks = fj::found_at(&ToolContext::of(&doc), None).unwrap();
         assert!(marks.lost.is_none() && !marks.marks.is_empty(), "{at}");
         let on = marks.marks.iter().flat_map(|m| &m.lines).flatten();
-        let world = sequence(doc.data());
+        let world = shapes_cut(doc.data());
         for p in on {
             let d = world
                 .iter()
@@ -544,7 +544,7 @@ fn a_text_along_a_shape_of_a_group_goes_in_and_follows_it() {
     let p = part(doc.data(), g);
     assert_eq!(p.loops.len(), 3);
     assert_eq!(p.groups[0].text.as_ref().unwrap().path_src, Some(n(1)));
-    let world = sequence(doc.data());
+    let world = shapes_cut(doc.data());
     let here = world
         .iter()
         .find(|l| shapes::bbox(l) == shapes::bbox(&letter));
@@ -614,7 +614,7 @@ fn join_paths_joins_the_curves_of_a_fresh_import_in_its_group() {
     select(&mut loose, &every);
     join_paths(&mut loose).unwrap();
     assert_eq!(
-        differs(&sequence(doc.data()), &sequence(loose.data())),
+        differs(&shapes_cut(doc.data()), &shapes_cut(loose.data())),
         None
     );
     assert!(programs(doc.data()) == programs(loose.data()));
@@ -684,18 +684,21 @@ fn two_groups_of_six(lines: bool) -> (Document, Document, ObjectId) {
     (loose, doc, g)
 }
 
-/// The shapes 1 to 6 as they are cut.
+/// Which of the shapes 1 to 6 are cut.
 fn cut(d: &ProjectData) -> Vec<u64> {
     let e = expand::for_cutting(d);
     let all = e.provenance.iter().map(|r| r.shape);
-    all.filter(|id| (1..=6).any(|k| *id == n(k)))
+    let mut all: Vec<u64> = all
+        .filter(|id| (1..=6).any(|k| *id == n(k)))
         .map(|id| id.get())
-        .collect()
+        .collect();
+    all.sort_unstable();
+    all
 }
 
 #[test]
-fn a_tool_on_one_group_leaves_the_order_of_what_is_not_selected() {
-    let same_order = |loose: &mut Document, doc: &mut Document, at: &str| {
+fn a_tool_on_one_group_leaves_what_is_not_selected() {
+    let same_ones = |loose: &mut Document, doc: &mut Document, at: &str| {
         assert_eq!(cut(doc.data()), cut(loose.data()), "{at}");
         assert_eq!(doc.take_follow_note(), None, "{at}");
         let count = |d: &ProjectData| expand::for_cutting(d).data.loops.len();
@@ -713,82 +716,22 @@ fn a_tool_on_one_group_leaves_the_order_of_what_is_not_selected() {
         select(&mut doc, &[g]);
         apply(&mut loose, &t);
         apply(&mut doc, &t);
-        same_order(&mut loose, &mut doc, at);
+        same_ones(&mut loose, &mut doc, at);
     }
     let (mut loose, mut doc, g) = two_groups_of_six(false);
     commands::modify::offset(&mut loose, &[n(2), n(3)].into(), 1.0, false).unwrap();
     commands::modify::offset(&mut doc, &[g].into(), 1.0, false).unwrap();
-    same_order(&mut loose, &mut doc, "the offset command");
+    same_ones(&mut loose, &mut doc, "the offset command");
     let (mut loose, mut doc, g) = two_groups_of_six(true);
     select(&mut loose, &[n(2), n(3)]);
     select(&mut doc, &[g]);
     patiocnc_core::commands::join::join_paths(&mut loose).unwrap();
     patiocnc_core::commands::join::join_paths(&mut doc).unwrap();
-    same_order(&mut loose, &mut doc, "join paths");
+    same_ones(&mut loose, &mut doc, "join paths");
     // Trim takes away a shape that nothing crosses
     let (mut loose, mut doc, _) = two_groups_of_six(true);
     trim::trim(&mut loose, n(3), vec![]).unwrap();
     trim::trim(&mut doc, n(3), vec![]).unwrap();
     assert_eq!(cut(loose.data()), [1, 2, 4, 5, 6]);
-    same_order(&mut loose, &mut doc, "trim");
-}
-
-/// A live array of a loose shape is cut before two groups that came after it, and no order is stored. The shapes of a group are cut
-/// before the array while they are loose for a tool: what the tool leaves is cut where it was after it, and no note says otherwise.
-#[test]
-fn a_tool_on_groups_that_are_cut_after_a_live_array_leaves_them_there() {
-    let tools = [
-        ("offset", grow(1.0, true, true)),
-        ("fillet", fillet(2.0)),
-        ("clean up", cleaned(true)),
-    ];
-    for (name, t) in &tools {
-        for pick in 0..4 {
-            let mut d = squares();
-            (d.stock.w, d.stock.h) = (1500.0, 1500.0);
-            d.loops.truncate(3);
-            let op = d.ops[0].id;
-            let mut doc = document(d);
-            let row = GridArray {
-                cols: 3,
-                rows: 1,
-                sx: 250.0,
-                sy: 0.0,
-                ..GridArray::default()
-            };
-            done(groups::array(&mut doc, &[n(1)].into(), row));
-            let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60"><path fill="none" stroke="black" d="M10 10 L 90 10 L 90 50 L 10 50 Z"/><path fill="none" stroke="black" d="M20 20 L 40 20 L 40 40 L 20 40 Z"/></svg>"#;
-            let made = [300.0, 400.0].map(|y| {
-                let drawing = patiocnc_core::svg::import(svg).unwrap();
-                one(&done(groups::import(&mut doc, drawing, "i", [100.0, y])))
-            });
-            scripted::run(&mut doc, None, |d| {
-                let all = d.parts.iter_mut().flat_map(|p| &mut p.loops);
-                all.for_each(|l| l.ops = vec![op]);
-                d.cut_order.clear();
-            })
-            .unwrap();
-            doc.take_follow_note();
-            let sel = match pick {
-                0 => vec![made[0]],
-                1 => vec![made[1]],
-                2 => made.to_vec(),
-                _ => vec![n(2), made[1]],
-            };
-            select(&mut doc, &sel);
-            let order = |d: &ProjectData| -> Vec<(ObjectId, String)> {
-                let cut = expand::for_cutting(d).provenance;
-                let of = |r: &expand::ShapeRef| (r.shape, format!("{:?}", r.cell));
-                cut.iter().map(of).collect()
-            };
-            let before = order(doc.data());
-            let shapes: Vec<u64> = before.iter().map(|k| k.0.get()).collect();
-            assert_eq!(shapes[..5], [1, 2, 3, 1, 1], "the array comes first");
-            apply(&mut doc, t);
-            let mut after = order(doc.data());
-            after.retain(|k| before.contains(k));
-            assert_eq!(after, before, "{name} {pick}");
-            assert_eq!(doc.take_follow_note(), None, "{name} {pick}");
-        }
-    }
+    same_ones(&mut loose, &mut doc, "trim");
 }

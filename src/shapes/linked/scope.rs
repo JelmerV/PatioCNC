@@ -461,7 +461,7 @@ pub(crate) fn carry(
 /// Makes the features of `groups`, whose outlines are among `shapes` and just came out of a group, right for the drawing without
 /// changing what is cut. A feature stays linked when its outlines are, number for number, what the settings make there. A plug may be
 /// numbered differently: its operation works on the area inside, so its points are numbered as the settings make them. When they make its
-/// outlines in another order, as after half a turn, its shapes stay as they are, in their cutting order, and its settings say that it
+/// outlines in another order, as after half a turn, its shapes stay as they are, in their own order, and its settings say that it
 /// came out of a group ([`super::placed`]).
 /// The other features lose their link, and are returned: name, and whether it is an inlay. Those in `broken` were out of date before
 /// and stay as they are.

@@ -253,7 +253,7 @@ fn locks_and_eyes_come_back() {
         assert!(d.parts[0].loops.iter().all(|l| !l.hide && !l.lock));
         if !lock {
             done(groups::ungroup(&mut doc, &[all].into()));
-            assert!(same(&start, doc.data()));
+            assert!(same_shapes(&start, doc.data()));
         }
         // some of them: those stay so, and the group is seen
         let mut doc = document(start.clone());
@@ -293,12 +293,12 @@ fn a_group_that_is_not_cut_stays_so() {
         "not to be cut",
     );
     // in a group of its own it keeps that
-    let before = sequence(doc.data());
+    let before = shapes_cut(doc.data());
     let outer = one(&done(groups::group(
         &mut doc,
         &[a, ObjectId::from_wire(3)].into(),
     )));
-    assert!(sequence(doc.data()) == before);
+    assert!(shapes_cut(doc.data()) == before);
     done(groups::ungroup(&mut doc, &[outer].into()));
     assert!(doc.data().instances.iter().any(|i| i.id == a && i.skip));
     scripted::run(&mut doc, None, |d| {
@@ -354,7 +354,7 @@ fn what_belongs_together_stays_together() {
     done(groups::add_to_group(&mut doc, &both, h));
     done(groups::remove_from_group(&mut doc, &both));
     done(groups::ungroup(&mut doc, &[g, h].into()));
-    assert!(same(&start, doc.data()));
+    assert!(same_shapes(&start, doc.data()));
 }
 
 /// One plug, one pocket: an inlay goes in a group and comes out, and is never there twice.
@@ -413,7 +413,7 @@ fn an_inlay_is_never_there_twice() {
     );
     done(groups::ungroup(&mut doc, &[outer].into()));
     done(groups::ungroup(&mut doc, &[g].into()));
-    assert!(same(&start, doc.data()));
+    assert!(same_shapes(&start, doc.data()));
     // turned or mirrored, the group comes apart with the plug where it is
     for (deg, mirror) in [(33.0, false), (90.0, false), (0.0, true)] {
         let mut doc = document(start.clone());

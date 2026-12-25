@@ -14,7 +14,7 @@
 - `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text, imports, linked features and generated sets), `layers`, `arrays` (live grid
   arrays: only their originals are shapes in `loops`), `parts` and `instances` (groups, called Parts in the code: a `PartDef` holds shapes in its own
   coordinates, each `PartInstance` places it, moved, turned, mirrored, skipped or hidden; a `PartDef` can place others through `children`;
-  one that is placed more than once is a linked group), `cut_order` (below), `ops` (operations), `tools`, `clamps`, the
+  one that is placed more than once is a linked group), `ops` (operations), `tools`, `clamps`, the
   optional `backdrop` picture and 3D `relief`, and the machine.
 - Every shape, Part, Part shape and instance has an id from one id space (`ids`), so the selection is a set of ids and the kind of
   each follows from the id (`selection::SelItem`). Ids at or above `expand::EXPANDED_ID` belong to shapes the expansion makes and are
@@ -46,30 +46,25 @@
   the project, field by field (`parts::session::carry_over` names every field, so a new one does not compile until it is decided on).
   A Part cannot hold a live array: its copies become shapes and groups, with a note. What the project refuses changes nothing and
   leaves the editor open with the edits, and says why; what was to follow (Save, an export, leaving Design) does not happen.
-  `cut_order::keep_edited` keeps the cutting order. When `cut_order` cannot name it for a new linked copy, that copy becomes a
-  group of its own, with a note.
 - **Grouping originals of a live array** (`parts::make_part`): the instance is an original in their place when what is cut stays
   exactly the same; else, or when the selection is not all of one array, the array is flattened first and its copies stay as loose
   shapes, with a note (`parts::live` decides, for ungrouping too).
 - **Ungrouping a live array's original** (`parts::breaking::break_all`): the loose shapes are the array's originals when what
   is cut stays exactly the same; else the array is flattened and its copies are broken up too, with a note.
-- **The cutting order** is the default (loose shapes, their array copies, instances, their copies) unless `cut_order` names grouped
-  shapes among the loose ones (`cut_order` module). A shape in a linked copy has no name of its own there, so an order that would
-  need one is refused, and `arrays::flatten` then makes the copies groups of their own.
-  When something goes, `cut_order::keep_rest` keeps the order of the rest; a step that cannot, and an ungrouping that cuts in
-  another order, says so in a note.
-- **Group commands** (`commands::groups`) are worked out on a copy of the project and are all or nothing. `cut_order::keep` puts the
-  shapes back in their order, and `parts::same` compares what is cut before the step is made: the same shapes, order, start points
-  and tabs. When a start point or tab comes out a rounding error away, the program itself is compared. `why::groups` holds the
+- **The order of the shapes** within an operation is that of the expansion: loose shapes, their array copies, instances, their copies.
+  Nothing stores another one, so grouping can change it. It matters little: `toolpath::order` visits shapes by where they lie, what is
+  inside an outline before it, and only Draw and equally long ways go by it. `tests/any_order.rs` holds groups to what their shapes
+  cut loose.
+- **Group commands** (`commands::groups`) are worked out on a copy of the project and are all or nothing.
+  `parts::same` compares what is cut before the step is made: the same shapes in any order, with the same start points and tabs. When a start point or tab comes out a rounding error away, the program itself is compared. `why::groups` holds the
   reasons for a refusal. One locked member locks a new group, and a locked group is not opened for editing until it is unlocked
   (`why::groups::open`). `parts::make_part` alone promises less: start points and tabs stay to the last bit where a value for that
   exists.
 - **Design tools on groups** (`parts::lift`): a tool sees the shapes of the selected unlinked groups loose, where they are on the
   stock and with their own ids, and what it leaves goes back into the group it came from, or into the nearest group around all its
   sources. Shapes it did not change are put back to the bit. `ToolContext::lifted` and `lift::through` do this, so a tool sets
-  `TypedTool::THROUGH_GROUPS` and knows nothing of groups. The order is
-  repaired with `keep_rest` while the shapes are loose, and `cut_order::keep_lowered` gives it to the groups; `keep_rest` is not used
-  after that. A group with linked copies or in a live array is
+  `TypedTool::THROUGH_GROUPS` and knows nothing of groups. The tool
+  has them in the order they were drawn (by id), which Subtract and Clean up go by. A group with linked copies or in a live array is
   refused with the reason.
 - **Groups of PutiaCNC projects** become groups on opening, by the same code as the command ([L-PROJ-05](../legacy.md)). The model has no
   other kind of user group.

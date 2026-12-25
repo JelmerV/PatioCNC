@@ -1,7 +1,7 @@
 //! The group commands (`commands::groups`): what only changes the groups cuts every shape as before, byte for byte, and group then
 //! ungroup gives the project back. Copies and resizing leave the rest alone. What cannot be done is refused with a reason and changes
 //! nothing.
-use super::group_order::{grid, program, sequence, shape_kinds, Rng};
+use super::group_cuts::{grid, keeps_program, program, same_work, shape_kinds, shapes_cut, Rng};
 use patiocnc_core::commands::groups::{self, Answer, Done};
 use patiocnc_core::commands::scripted;
 use patiocnc_core::document::Document;
@@ -18,7 +18,6 @@ mod features;
 mod imports;
 mod kept;
 mod mark;
-mod order;
 mod random;
 mod refusals;
 mod structure;
@@ -39,6 +38,16 @@ pub(super) fn same(a: &ProjectData, b: &ProjectData) -> bool {
     let mut a = a.clone();
     a.sid = b.sid;
     a == *b
+}
+
+/// [`same`], but for the order of the loose shapes: those that come out of a group go to the end.
+pub(super) fn same_shapes(a: &ProjectData, b: &ProjectData) -> bool {
+    let sorted = |d: &ProjectData| {
+        let mut d = d.clone();
+        d.loops.sort_by_key(|l| l.id);
+        d
+    };
+    same(&sorted(a), &sorted(b))
 }
 
 pub(super) fn programs(

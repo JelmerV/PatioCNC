@@ -1,6 +1,5 @@
 //! What a group holds goes back on the drawing, where it was, and goes on following what it followed.
 use super::{cleanup_orphans, instance, live, renumber, shape_world, to_world};
-use crate::cut_order::{Origin, Was};
 use crate::i18n::n_;
 use crate::ids::ObjectId;
 use crate::model::{LoopData, PartDef, PartInstance, ProjectData, ShapeGroup};
@@ -31,8 +30,7 @@ pub(super) fn set_along(groups: &mut [ShapeGroup], from: &PartDef, to: &[LoopDat
 
 /// Replaces instance `id` with its placed shapes, those of the groups nested in it included, as top-level shapes
 /// of their own (fresh ids), turns the manual tabs into tabs on them, and copies the groups with fresh ids (a text on a
-/// mirrored instance becomes plain outlines, since its letters read backwards; on an unmirrored one its path moves with it). The
-/// shapes take the instance's place in the cutting order. A nested group that is not cut (`skip`) stays one, placed on its own: a
+/// mirrored instance becomes plain outlines, since its letters read backwards; on an unmirrored one its path moves with it). A nested group that is not cut (`skip`) stays one, placed on its own: a
 /// loose shape cannot be left out of the cut. A linked feature or a generated set goes on following its sources, which come out with
 /// it. In a turned or mirrored group a feature may have outlines its settings do not make on the drawing: it then becomes plain
 /// shapes ([`break_apart`] names it), but an inlay is never taken from its pocket ([`break_refused`]). The copies in a live array stay
@@ -54,8 +52,8 @@ pub(crate) struct Broken {
 }
 
 /// [`break_into_shapes`] for the instances `ids`, one after the other. The shapes of an original of a live array are originals of it
-/// in its place, so its copies go on following them. Where those would be cut otherwise, by the rounding of a mirrored or turned copy
-/// or in the order, the array is flattened first and the copies are broken up too.
+/// in its place, so its copies go on following them. Where those would be cut otherwise, by the rounding of a mirrored or turned
+/// copy, the array is flattened first and the copies are broken up too.
 pub(crate) fn break_all(d: &mut ProjectData, ids: &[ObjectId]) -> Broken {
     let each = |d: &mut ProjectData, ids: &[ObjectId]| {
         let stale = stale(d, ids);
@@ -145,23 +143,17 @@ pub(crate) fn break_apart(
         skip: false,
         ..top.clone()
     };
-    let before = (!d.cut_order.is_empty()).then(|| d.clone());
     let levels: Vec<(PartInstance, PartDef, Option<usize>)> = Defs::new(d)
         .levels(&top)
         .into_iter()
         .map(|l| (l.place.into_owned(), l.part.clone(), l.parent))
         .collect();
-    let mut was = Was::new();
     let mut out = Vec::new();
     let mut lost = Vec::new();
     // for each level inside a group that is kept, that group's new instance
     let mut kept: Vec<Option<ObjectId>> = Vec::with_capacity(levels.len());
-    for (k, (inst, part, parent)) in levels.iter().enumerate() {
+    for (inst, part, parent) in &levels {
         let mut keep = parent.and_then(|p| kept[p]);
-        // the instances this level is in, itself first
-        let around: Vec<ObjectId> = std::iter::successors(Some(k), |&k| levels[k].2)
-            .map(|k| levels[k].0.id)
-            .collect();
         if keep.is_none() && inst.skip {
             d.instances.push(PartInstance {
                 id: ObjectId::NONE,
@@ -173,33 +165,16 @@ pub(crate) fn break_apart(
                 i.id = n;
             }
             keep = Some(n);
-            let origin = Origin {
-                out_of: around[1..].to_vec(),
-                ..Origin::of(inst.id)
-            };
-            was.insert(n, origin);
         }
         kept.push(keep);
         if keep.is_some() {
             continue;
         }
-        let new = break_level(d, (inst, top.arr), part, stale, &mut lost);
-        // by their place: a plug comes out in the order its feature draws it
-        was.extend(new.iter().zip(&part.loops).map(|(n, l)| {
-            let origin = Origin {
-                out_of: around.clone(),
-                ..Origin::of(l.id)
-            };
-            (*n, origin)
-        }));
-        out.extend(new);
+        out.extend(break_level(d, (inst, top.arr), part, stale, &mut lost));
     }
     d.instances.retain(|i| i.id != id);
     cleanup_orphans(d);
     crate::arrays::prune(d);
-    if let Some(before) = before {
-        crate::cut_order::keep(&before, d, &was, None);
-    }
     (out, lost)
 }
 

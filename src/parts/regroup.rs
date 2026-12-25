@@ -611,18 +611,17 @@ pub(crate) fn old_features(d: &ProjectData, part: ObjectId) -> HashSet<i64> {
 }
 
 /// Copies of the definitions `parts`, with new ids for them, their shapes and the instances in them; those that hold each other hold the
-/// copies. Returns each copy's id by its original's, and what every new id is a copy of.
+/// copies. Returns each copy's id by its original's.
 pub(crate) fn copy_definitions(
     d: &mut ProjectData,
     parts: &HashSet<ObjectId>,
-) -> (HashMap<ObjectId, ObjectId>, HashMap<ObjectId, ObjectId>) {
+) -> HashMap<ObjectId, ObjectId> {
     let mut ids = Fresh::new(d);
     let mut new: Vec<PartDef> = (d.parts.iter())
         .filter(|p| parts.contains(&p.id))
         .cloned()
         .collect();
     let of: HashMap<ObjectId, ObjectId> = new.iter().map(|p| (p.id, ids.next(d))).collect();
-    let mut was = HashMap::new();
     let mut copies = HashMap::new();
     for p in &mut new {
         p.id = of[&p.id];
@@ -630,13 +629,10 @@ pub(crate) fn copy_definitions(
         for l in &mut p.loops {
             let id = ids.next(d);
             map.insert(l.id, id);
-            was.insert(id, l.id);
             l.id = id;
         }
         for c in &mut p.children {
-            let id = ids.next(d);
-            was.insert(id, c.id);
-            c.id = id;
+            c.id = ids.next(d);
             c.part = of.get(&c.part).copied().unwrap_or(c.part);
         }
         for t in &mut p.tabs {
@@ -647,21 +643,15 @@ pub(crate) fn copy_definitions(
     }
     crate::flute::copied_by(&mut d.ops, &copies);
     d.parts.extend(new);
-    (of, was)
+    of
 }
 
-/// Gives `load` new ids, with everything in it that names its shapes, and its groups copies of their definitions. Returns what every
-/// new id is a copy of. The settings of what is not in it whole are the caller's to drop.
-pub(crate) fn copy_load(
-    d: &mut ProjectData,
-    load: &mut Load,
-    linked: bool,
-) -> HashMap<ObjectId, ObjectId> {
-    let mut was = HashMap::new();
+/// Gives `load` new ids, with everything in it that names its shapes, and its groups copies of their definitions. The
+/// settings of what is not in it whole are the caller's to drop.
+pub(crate) fn copy_load(d: &mut ProjectData, load: &mut Load, linked: bool) {
     if !linked {
         let held = nesting::reachable_from(d, load.instances.iter().map(|i| i.part));
-        let (of, new) = copy_definitions(d, &held);
-        was = new;
+        let of = copy_definitions(d, &held);
         for i in &mut load.instances {
             i.part = of.get(&i.part).copied().unwrap_or(i.part);
         }
@@ -674,17 +664,13 @@ pub(crate) fn copy_load(
         l.id = id;
     }
     for i in &mut load.instances {
-        let id = ids.next(d);
-        was.insert(id, i.id);
-        i.id = id;
+        i.id = ids.next(d);
     }
     for t in &mut load.tabs {
         t.s = map.get(&t.s).copied().unwrap_or(t.s);
     }
     renumber(&mut load.groups, &map);
     crate::flute::copied_by(&mut d.ops, &map);
-    was.extend(map.into_iter().map(|(a, b)| (b, a)));
-    was
 }
 
 /// Everything in the groups `tops` place, at any depth: the instances, those `tops` themselves included.

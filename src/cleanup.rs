@@ -2,6 +2,7 @@
 //! and degenerate shapes, and find the open contours that would stop a pocket from being cut.
 use crate::model::{LoopData, ProjectData};
 use crate::shapes::S;
+use std::collections::HashMap;
 
 mod join;
 
@@ -46,6 +47,9 @@ pub struct Report {
     /// Curve shapes Join removed into a polyline (indices in the old list): a curve whose end met a polyline's. A curve
     /// in the first piece's place, made a polyline, is not listed: the edit replaces it, which names it already.
     pub to_polyline: Vec<usize>,
+    /// The shapes that are gone because another one has their outline now, joined or drawn twice, each with that shape (both
+    /// indices in the old list). A removed shape that is not here was tiny: nothing is left of it.
+    pub into: Vec<(usize, usize)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -327,16 +331,18 @@ pub fn clean_alike(
 
     // the same shape drawn twice: the later copy goes
     if o.duplicates {
-        let mut seen: std::collections::HashSet<(Vec<i64>, usize)> = Default::default();
+        let mut seen: HashMap<(Vec<i64>, usize), usize> = HashMap::new();
         for i in 0..n {
             let Some(l) = out[i].as_ref() else { continue };
             if l.pt.is_some() || l.pts.is_empty() {
                 continue;
             }
             let k = (key(l), alike[i]);
-            if !seen.insert(k) && in_scope(i) {
+            let first = *seen.entry(k).or_insert(i);
+            if first != i && in_scope(i) {
                 out[i] = None;
                 report.duplicates += 1;
+                report.into.push((i, first));
             }
         }
     }
@@ -349,6 +355,13 @@ pub fn clean_alike(
         join::join(loops, alike, &mut out, &ids, o, &mut report);
     }
 
+    // the one a duplicate leaves may have been joined into another itself
+    let next: HashMap<usize, usize> = report.into.iter().copied().collect();
+    for (_, to) in &mut report.into {
+        while let Some(&j) = next.get(to) {
+            *to = j;
+        }
+    }
     let removed: Vec<usize> = (0..n).filter(|&i| out[i].is_none()).collect();
     let res: Vec<LoopData> = out.into_iter().flatten().collect();
     report.open_left = res.iter().filter(|l| is_open_path(l)).count();

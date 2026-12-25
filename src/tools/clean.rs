@@ -1,11 +1,11 @@
 //! Clean up drawing: joins the pieces of broken outlines (curve shapes as curves, native curves CV4b), removes duplicate and
 //! empty shapes and, when asked, simplifies outlines (`crate::cleanup`). It works on the selection, or on the whole drawing when nothing is selected, and leaves alone
 //! the shapes it may not change: locked, on a hidden layer, or the result of a linked feature. Placed text is never simplified.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId, ToolNote, Typed,
-    TypedTool, Unavailable,
+    Finish, PlanEdit, Planned, Removed, Scope, ToolContext, ToolDescriptor, ToolId, ToolNote,
+    Typed, TypedTool, Unavailable,
 };
 use crate::cleanup::{self, Options};
 use crate::i18n::{n_, tr, tr_n};
@@ -234,11 +234,14 @@ pub fn edits(ctx: &ToolContext, o: Options, simplify: Option<f64>) -> Planned {
             shape: new.clone(),
         })
         .collect();
-    edits.extend(
-        removed
-            .iter()
-            .map(|&i| PlanEdit::Remove { id: d.loops[i].id }),
-    );
+    let into: BTreeMap<usize, usize> = rep.into.iter().copied().collect();
+    edits.extend(removed.iter().map(|i| PlanEdit::Remove {
+        id: d.loops[*i].id,
+        to: match into.get(i) {
+            Some(&j) => Removed::Into(d.loops[j].id),
+            None => Removed::Gone,
+        },
+    }));
     if edits.is_empty() && simplified == 0 && rep.closed == 0 && rep.joined == 0 {
         return Planned::nothing(ToolNote::warning(
             NOTHING_TO_CLEAN,

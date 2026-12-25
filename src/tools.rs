@@ -14,7 +14,7 @@
 //! fields to `App` or branches to the frame. Tools write the typed vocabulary of [`crate::settings`]; [`TypedTool`] turns a
 //! tool with typed parameters into the object-safe contract.
 pub use improve::{Improve, PlanSearch, StopFlag};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
@@ -27,8 +27,7 @@ use crate::selection::Selection;
 use crate::settings::{
     check_form, same_form, FieldContext, FieldError, FieldSpec, FormError, Values,
 };
-use crate::shapes;
-use crate::shapes::keep::{start_after, tabs_across, Kept};
+use crate::shapes::keep::{Became, Succession};
 use crate::workflow::StepOf;
 
 pub mod align;
@@ -361,8 +360,8 @@ impl ToolNote {
 pub enum PlanEdit {
     /// Shape `id` becomes `shape` (keeping its id and its place in the list).
     Replace { id: ObjectId, shape: LoopData },
-    /// Shape `id` goes, with its manual tabs.
-    Remove { id: ObjectId },
+    /// Shape `id` goes; `to` says what became of it.
+    Remove { id: ObjectId, to: Removed },
     /// `shape` is added at the end; its id is a local handle, made a fresh document id when the plan is applied. It was made from the
     /// shapes `from`, whose group it goes into (none: from the whole selection).
     Add {
@@ -393,6 +392,17 @@ pub enum PlanEdit {
         name: String,
         record: crate::model::Generated,
     },
+}
+
+/// What became of a shape a plan takes away: where its manual tabs and chosen start go (`shapes::keep`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Removed {
+    /// It was joined into this shape, or was the same outline: they go there.
+    Into(ObjectId),
+    /// New shapes were made of it, which do not take them over: they are lost.
+    Remade,
+    /// Nothing is left of it.
+    Gone,
 }
 
 /// How a plan's [`PlanEdit::Record`] names the `k`-th shape the plan adds (a reserved id, never saved).
@@ -459,7 +469,9 @@ impl ToolPlan {
             .iter()
             .any(|e| matches!(e, PlanEdit::Add { shape, .. } if !shape.is_native()));
         let removed = self.edits.iter().filter_map(|e| match e {
-            PlanEdit::Remove { id } if adds_polyline && !self.kept_native.contains(id) => Some(*id),
+            PlanEdit::Remove { id, .. } if adds_polyline && !self.kept_native.contains(id) => {
+                Some(*id)
+            }
             _ => None,
         });
         let mut ids = self.to_polyline.clone();
@@ -539,8 +551,8 @@ impl ToolPlan {
     fn write(&self, d: &mut ProjectData) -> (Selection, lift::Made) {
         let mut from: Vec<&[ObjectId]> = vec![];
         let mut replaced: Vec<ObjectId> = vec![];
-        let mut olds: Vec<LoopData> = vec![];
-        let mut removed: Vec<ObjectId> = vec![];
+        let mut became = Succession::default();
+        let mut removed: Vec<(ObjectId, Removed)> = vec![];
         let mut added: Vec<LoopData> = vec![];
         let mut texts: Vec<i64> = vec![];
         let mut moves: Vec<(Selection, f64, f64)> = vec![];
@@ -552,14 +564,11 @@ impl ToolPlan {
             match e {
                 PlanEdit::Replace { id, shape } => {
                     if let Some(slot) = d.loops.iter_mut().find(|l| l.id == *id) {
-                        let mut new = shape.clone();
-                        new.id = *id;
-                        new.start = start_after(slot, &new, Kept::Nearest);
-                        olds.push(std::mem::replace(slot, new));
+                        became.replace(slot, shape.clone());
                         replaced.push(*id);
                     }
                 }
-                PlanEdit::Remove { id } => removed.push(*id),
+                PlanEdit::Remove { id, to } => removed.push((*id, *to)),
                 PlanEdit::Add { shape, from: f } => {
                     added.push(shape.clone());
                     from.push(f);
@@ -576,15 +585,15 @@ impl ToolPlan {
                 } => regroup = Some((members, name.clone(), r.clone())),
             }
         }
-        // the manual tabs stay at their places on what the shapes became; a joined path takes those of all its pieces
-        if !replaced.is_empty() {
-            let there = |ids: &[ObjectId]| -> Vec<&LoopData> {
-                let ids: BTreeSet<&ObjectId> = ids.iter().collect();
-                d.loops.iter().filter(|l| ids.contains(&l.id)).collect()
+        let gone: HashMap<ObjectId, Removed> = removed.into_iter().collect();
+        for l in d.loops.iter().filter(|l| gone.contains_key(&l.id)) {
+            let to = match gone[&l.id] {
+                Removed::Into(id) => Became::Into(id),
+                Removed::Remade | Removed::Gone => Became::Gone,
             };
-            olds.extend(there(&removed).into_iter().cloned());
-            tabs_across(&mut d.ops, &olds, &there(&replaced), false);
+            became.say(l.clone(), to);
         }
+        became.carry(d);
         if !moves.is_empty() {
             let changes = crate::commands::translate_each_changes(d, &moves);
             // moves of objects that exist are always valid; a refused batch leaves the copy as it was
@@ -593,10 +602,8 @@ impl ToolPlan {
             }
         }
         crate::commands::modify::place(d, &places);
-        if !removed.is_empty() {
-            let gone: std::collections::HashSet<ObjectId> = removed.iter().copied().collect();
-            d.loops.retain(|l| !gone.contains(&l.id));
-            shapes::tabs_drop(&mut d.ops, &removed);
+        if !gone.is_empty() {
+            d.loops.retain(|l| !gone.contains_key(&l.id));
         }
         crate::commands::drawing::unmake_texts(d, &texts);
         let start = d.loops.len();

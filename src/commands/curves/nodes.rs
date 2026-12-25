@@ -13,11 +13,12 @@
 //! - **The chosen start** keeps its place on the outline too. Opening a curve drops it: it is for a closed outline.
 use super::{contour_of, editable, put_contour, set_contour, CurveCommandError};
 use crate::commands::{outcome, run_selecting, Outcome};
-use crate::curve::{Contour, CurveError, Edited, JoinEnds, Moves, NodeType, Pt};
+use crate::curve::{Contour, CurveError, Edited, JoinEnds, Moves, NodeType};
 use crate::document::{Changed, Document};
 use crate::ids::ObjectId;
-use crate::model::{LoopData, Operation, ProjectData, TabPt};
+use crate::model::{LoopData, ProjectData};
 use crate::selection::Selection;
+use crate::shapes::keep::{Became, Succession};
 use crate::{i18n, shapes, why};
 use std::collections::BTreeSet;
 
@@ -132,24 +133,23 @@ pub fn join_nodes(
         j.contour,
         bounds[0].into_iter().chain(bounds[1]).reduce(f64::max),
     )?;
-    new.start = None;
     let d = doc.data();
     let already = d.cut_by(sa);
     let more = d.cut_by(sb).into_iter().filter(|o| !already.contains(o));
     new.ops.extend(more);
     new.ops.sort_unstable();
-    let olds = [(sa.clone(), j.first), (sb.clone(), j.second)];
+    let mut became = Succession::default();
+    for (old, moves) in [(sa, j.first), (sb, j.second)] {
+        became.say(old.clone(), Became::Moved(vec![first.0], moves));
+    }
     let o = run_selecting(
         doc,
         Some(label),
         |d| {
-            let made = std::slice::from_ref(&new);
-            for (old, moves) in &olds {
-                carry_tabs(&mut d.ops, old, |p| moved_tab(old, moves, made, p));
-            }
             if let Some(l) = d.loops.iter_mut().find(|l| l.id == first.0) {
-                *l = new.clone();
+                *l = new;
             }
+            became.carry(d);
             shapes::delete_shapes(d, &Selection::from([second.0]));
         },
         |()| Some(Selection::from([first.0])),
@@ -186,13 +186,12 @@ fn take_apart(
     for c in pieces {
         let mut l = old.clone();
         l.set_native(c, ce)?;
-        l.start = None;
         made.push(l);
     }
     let o = run_selecting(
         doc,
         Some(label),
-        |d| put_pieces(d, &old, made, &moves),
+        |d| put_pieces(d, old, made, moves),
         |ids| Some(ids.iter().copied().collect()),
     )?;
     Ok(o)
@@ -201,9 +200,9 @@ fn take_apart(
 /// [`take_apart`] on the project: the ids of the pieces.
 fn put_pieces(
     d: &mut ProjectData,
-    old: &LoopData,
-    mut made: Vec<LoopData>,
-    moves: &Moves,
+    old: LoopData,
+    made: Vec<LoopData>,
+    moves: Moves,
 ) -> Vec<ObjectId> {
     let Some(at) = d.loops.iter().position(|l| l.id == old.id) else {
         return vec![];
@@ -216,31 +215,8 @@ fn put_pieces(
     d.loops[at] = made[0].clone();
     crate::flute::normalize_ids(d);
     let ids: Vec<ObjectId> = places.iter().map(|&i| d.loops[i].id).collect();
-    for (l, id) in made.iter_mut().zip(&ids) {
-        l.id = *id;
-    }
-    carry_tabs(&mut d.ops, old, |p| moved_tab(old, moves, &made, p));
+    let mut became = Succession::default();
+    became.say(old, Became::Moved(ids.clone(), moves));
+    became.carry(d);
     ids
-}
-
-/// The tab at the place of `p`, a point on the curve `old`, on what became of it: `made` holds the pieces `moves` speaks of.
-fn moved_tab(old: &LoopData, moves: &Moves, made: &[LoopData], p: Pt) -> Option<TabPt> {
-    let was = old.native()?.contour().nearest(p)?;
-    let (piece, seg, t) = moves.place(was.seg, was.t)?;
-    let l = made.get(piece)?;
-    shapes::tab_anchor(made, l.id, l.native()?.contour().eval(seg, t)?)
-}
-
-/// Every manual tab on the shape `old` put where `place` says for its point; one it gives no place is gone.
-fn carry_tabs(ops: &mut [Operation], old: &LoopData, place: impl Fn(Pt) -> Option<TabPt>) {
-    let Some(b) = shapes::bbox(old) else { return };
-    let (w, h) = (b[2] - b[0], b[3] - b[1]);
-    for tabs in ops.iter_mut().filter_map(|o| o.p.tab_pts.as_mut()) {
-        *tabs = (tabs.iter())
-            .filter_map(|t| match t.s == old.id {
-                true => place([b[0] + t.u * w, b[1] + t.v * h]),
-                false => Some(*t),
-            })
-            .collect();
-    }
 }

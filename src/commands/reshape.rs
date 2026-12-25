@@ -1,5 +1,6 @@
 //! The commit of an edit that gives shapes on the drawing another outline: their manual tabs and chosen start go along
-//! (`shapes::keep`). Every command that changes the contour of a loose curve ends here.
+//! (`shapes::keep`). Every command that changes the outline of a loose shape that
+//! goes on under its id ends here.
 use super::{commit, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
@@ -34,24 +35,33 @@ pub(super) fn reshape(
             new.start = start_after(from.unwrap_or(now), &new, how);
         }
         for o in &d.ops {
-            let Some(own) = o.p.tab_pts.as_ref() else {
+            let Some(own_list) = o.p.tab_pts.as_ref() else {
                 continue;
             };
-            if !own.iter().any(|t| t.s == new.id) {
+            let of_this = |v: &[TabPt]| -> Vec<TabPt> {
+                v.iter().filter(|t| t.s == new.id).copied().collect()
+            };
+            let own = of_this(own_list);
+            if own.is_empty() {
                 continue;
             }
-            let first = doc.operation_before_gesture(o.id);
-            let first = first.map_or(Some(own), |o| o.p.tab_pts.as_ref());
-            let from = (began.zip(first)).filter(|(b, t)| tabs_after(t, b, now, how) == *own);
-            let list = lists.entry(o.id).or_insert_with(|| own.clone());
-            *list = match from {
-                Some((began, first)) => {
-                    let moved = tabs_after(first, began, &new, how);
-                    let of_this = |(t, m): (&TabPt, TabPt)| if t.s == new.id { m } else { *t };
-                    list.iter().zip(moved).map(of_this).collect()
-                }
-                None => tabs_after(list, now, &new, how),
+            // only this shape's tabs: a drag may change several shapes in turn
+            let first = match doc.operation_before_gesture(o.id) {
+                Some(o) => o.p.tab_pts.as_deref().map_or(vec![], of_this),
+                None => own.clone(),
             };
+            let from = began.filter(|b| tabs_after(&first, b, now, how) == own);
+            let mut moved = match from {
+                Some(b) => tabs_after(&first, b, &new, how),
+                None => tabs_after(&own, now, &new, how),
+            }
+            .into_iter();
+            let list = lists.entry(o.id).or_insert_with(|| own_list.clone());
+            // each in the place of one of them in the list
+            *list = (std::mem::take(list).into_iter())
+                .filter_map(|t| if t.s == new.id { moved.next() } else { Some(t) })
+                .collect();
+            list.extend(moved);
         }
         if new != *now {
             let edit = ListEdit::Replace {

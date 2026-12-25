@@ -553,7 +553,7 @@ fn clean_up_simplify_leaves_curves_as_drawn() {
         .plan(&ToolContext::of(&d), &v)
         .expect("plans");
     let touched = |e: &PlanEdit| match e {
-        PlanEdit::Replace { id, .. } | PlanEdit::Remove { id } => ids.contains(id),
+        PlanEdit::Replace { id, .. } | PlanEdit::Remove { id, .. } => ids.contains(id),
         _ => false,
     };
     assert!(!plan.edits.iter().any(touched), "{:?}", plan.edits);

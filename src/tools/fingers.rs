@@ -4,8 +4,8 @@
 //! become the selection. OK closes the window once the fingers are cut.
 use super::corners::{self, CutterFrom};
 use super::{
-    reshape_refusal, Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId,
-    ToolNote, Typed, TypedTool, Unavailable,
+    reshape_refusal, Finish, PlanEdit, Planned, Removed, Scope, ToolContext, ToolDescriptor,
+    ToolId, ToolNote, Typed, TypedTool, Unavailable,
 };
 use crate::i18n::{n_, tr, tr_f, tr_nf};
 use crate::ids;
@@ -331,7 +331,10 @@ pub fn edits(d: &ProjectData, sel: &Selection, p: &Params, dog: Option<f64>) -> 
             ));
         };
         dogs += n;
-        edits.push(PlanEdit::Remove { id: l.id });
+        edits.push(PlanEdit::Remove {
+            id: l.id,
+            to: Removed::Remade,
+        });
         edits.extend(made.into_iter().map(|mut shape| {
             shape.ops = l.ops.clone();
             PlanEdit::Add {

@@ -12,7 +12,7 @@ use crate::model::native::NativeError;
 use crate::model::{LoopData, ProjectData};
 use crate::parts::lift;
 use crate::selection::Selection;
-use crate::shapes::keep::{tabs_after, Kept};
+use crate::shapes::keep::{Kept, Succession};
 use crate::toolpath::accuracy::Budget;
 use crate::{i18n, why};
 use std::collections::BTreeSet;
@@ -102,14 +102,13 @@ fn in_groups(
     let n = done.len();
     let mut working = doc.data().clone();
     let tool = |d: &mut ProjectData, _: &Selection| {
+        let mut became = Succession::default();
         for l in &mut d.loops {
             if let Some(new) = done.remove(&l.id) {
-                let old = std::mem::replace(l, new);
-                for tabs in d.ops.iter_mut().filter_map(|o| o.p.tab_pts.as_mut()) {
-                    *tabs = tabs_after(tabs, &old, l, Kept::Nearest);
-                }
+                became.replace(l, new);
             }
         }
+        became.carry(d);
         Ok((Selection::new(), lift::Made::new()))
     };
     lift::through(&mut working, sel, tool, sel).map_err(CurveCommandError::NotEditable)?;

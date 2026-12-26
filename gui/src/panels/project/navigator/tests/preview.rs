@@ -508,6 +508,37 @@ fn preview_offers_no_way_to_add_an_operation() {
     assert!(list.shown().iter().any(|t| t == says));
 }
 
+/// The empty list of Operations asks for shapes to be selected only where there is something to select: a backdrop picture is not.
+#[test]
+fn a_backdrop_alone_is_nothing_to_select() {
+    let mut list = List::new();
+    list.app.ui.step = Step::Operations;
+    let shapes = list.app.doc.data().loops.clone();
+    assert!(!shapes.is_empty());
+    list.app.edit(None, |d| {
+        d.ops.clear();
+        d.loops.clear();
+        d.backdrop = Some(patiocnc_core::backdrop::Backdrop {
+            name: "plan".into(),
+            x: 0.0,
+            y: 0.0,
+            w: 150.0,
+            aspect: 0.7,
+            opacity: 0.4,
+            visible: true,
+            locked: false,
+            img: "".into(),
+        });
+    });
+    let select = tr("Select the shapes, then add an operation for them.");
+    let draw = tr("Nothing is drawn yet: draw or import shapes in Design.");
+    let texts = list.shown();
+    assert!(texts.iter().any(|t| t == draw) && !texts.iter().any(|t| t == select));
+    list.app.edit(None, |d| d.loops = shapes);
+    let texts = list.shown();
+    assert!(texts.iter().any(|t| t == select) && !texts.iter().any(|t| t == draw));
+}
+
 /// The line under the list counts one of a thing as one, and its words are whole in every language: the time goes under them where they
 /// need the width of the panel.
 #[test]

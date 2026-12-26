@@ -23,8 +23,8 @@ operation is added from Design, and to Preview at *Export G-code…*.
 | F6 stock thickness | 2 → 2 | 2 / 2 → 1 / 2 | 1 → 0 | 0 | 0 |
 | F6 another cutter | 2 → 3 | 1 → 0 | 1 → 0 | 0 | 0 |
 | F6 a machine that is not in the list | 9 → 10 | 2 / 6 → 0 | 1 → 0 | 3 → 0 | 1 → 0 |
-| F7 offset by 3 mm | 5 → 5 | 1 / 1 | 0 | 0 | 0 → 1 |
-| F7 an array | 4 → 6 | 1 / 1 | 0 | 0 | 0 |
+| F7 offset by 3 mm | 5 → 5 | 1 / 1 | 0 | 0 | 1 with the array → 1 |
+| F7 an array | 4 → 6 | 1 / 1 | 0 | 0 | 1 with the offset → 0 |
 | F8 a 5 mm cutter from the tool list | 9 → 9 | ~24 → 23 characters | 0 | 2 → 0 | 1 → 1 |
 
 What went up, and why:
@@ -37,6 +37,8 @@ What went up, and why:
 - **F6, one click each.** The operation is clicked first, because its form is no longer always open. The machine came from the
   catalogue instead of being typed. A machine that is in the list takes 3.
 - **F7, two clicks.** *Array and copy* is behind `⋯` at this width, and *Close* is counted.
+- **F7, the wrong turn.** The audit counted one for the offset and the array together. The one of now is another: the first click was
+  inside a cut outline, which does not select it; a click on its line does.
 
 The DXF of F3 was made again from its description in the audit (a double line, a double hole, an outline with a 0.3 mm gap, three
 layers), so that row compares the same task and not the same file. F1 and F2 are **not timed**: only a person can say how long they take.

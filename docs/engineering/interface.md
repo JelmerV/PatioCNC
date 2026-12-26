@@ -79,7 +79,7 @@ A feature may not add a permanent control to the canvas or the header, a new kin
 | What is needed to set up or run the operation | In the form, grouped by task |
 | A decision or a fault to act on | One short message at the setting; the Checks for the whole job |
 | A result that explains the settings | A label and a value near them ("Floor 5.25 mm") |
-| Help, limits, shortcuts | On hover of the label and the control |
+| Help, limits, shortcuts | On hover and keyboard focus of the label and the control |
 | Rare settings | Advanced options, with the number in use on the switch |
 | Tool data, resolved feeds, the generator's reasons | Behind their own disclosure |
 
@@ -91,7 +91,7 @@ A feature may not add a permanent control to the canvas or the header, a new kin
    goes above its control. The whole section changes together.
 2. A numeric field is as wide as its largest formatted value and its arrows. A number is never cut, shrunk or shown with fewer digits.
 3. The unit stays beside the value, and the reset has a place that is there before the button is.
-4. Labels, messages and help wrap. Names in lists and pickers may be cut with `…` and are whole on hover.
+4. Labels, messages and help wrap. Names in lists and pickers may be cut with `…` and are whole on hover and keyboard focus.
 5. 8 points between label and control, 4 between rows, 12 between sections, times the text scale.
 
 ## Visual rules

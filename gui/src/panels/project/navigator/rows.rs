@@ -117,10 +117,8 @@ impl App {
         }
         if self.doc.data().ops.is_empty() {
             let d = self.doc.data();
-            let drawn = !d.loops.is_empty()
-                || !d.instances.is_empty()
-                || d.relief.is_some()
-                || d.backdrop.is_some();
+            // not the backdrop: nothing can be cut from a picture to draw over
+            let drawn = !d.loops.is_empty() || !d.instances.is_empty() || d.relief.is_some();
             let text = if self.ui.step == Step::Export {
                 tr("No operations yet: add them in Operations.")
             } else if drawn {

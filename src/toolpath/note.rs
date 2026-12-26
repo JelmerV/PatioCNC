@@ -40,7 +40,7 @@ pub enum Category {
     Tool,
     /// The shapes themselves (open, too small, self-touching, linked).
     Geometry,
-    /// The stock: its size, thickness, zero or clamps (edited in the Stock panel).
+    /// The stock: its size, thickness, zero or clamps (edited in Job setup).
     Stock,
     /// The machine: its work area, travel and limits.
     Machine,

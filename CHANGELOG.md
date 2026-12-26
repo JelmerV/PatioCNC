@@ -5,6 +5,19 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ## Unreleased
 
+**What no longer opens:** projects saved with 0.10.0 or an earlier PatioCNC version. PutiaCNC projects still open.
+
+- **Drawn shapes stay adjustable.** Type the corner radius of a rectangle, the sides of a polygon or the points of a star in the inspector,
+  also after you moved, turned or resized it.
+- **Drawn circles, ellipses and rounded corners are true curves**, so they can be cut with G2 and G3.
+- **Convert to curve** (*Modify → Curve*) turns imported and older outlines into curves, and can find the arcs in them.
+- **Edit points does more.** Drag a line or curve to bend it, make a node *Corner*, *Smooth* or *Symmetric*, and type the length and angle of
+  a handle. It works on shapes of straight lines too.
+- **Manual tabs and the start point stay where you put them** when you edit a curve, round corners, trim or join paths.
+- **A linked fillet stays on its corners** when you mirror or reverse its source, or add points to it.
+
+## 0.10.0
+
 **Not cut on a machine yet:** do an air cut first, then scrap.
 
 **What no longer opens:** projects of 0.9.1 and earlier PatioCNC versions, and machines saved without a safe Z. A message names the file,
@@ -17,21 +30,13 @@ which is not changed. PutiaCNC projects still open.
   independent. `Ctrl+D` now makes an independent copy.
 - **An imported drawing is one group.** Double-click it before you edit its points.
 - **Resize a group** with its handles or its width and height, unless it has linked copies.
-- **Shapes you draw stay adjustable:** type the corner radius of a rectangle, the sides of a polygon or the points of a star in the
-  inspector, also after moving, turning or resizing it. A turned rectangle, polygon or star that you stretch by one side becomes a plain
-  path, and a message says so. Drawn ellipses, circles and rounded corners are true curves now.
-- **Convert to curve** (*Modify → Curve*) makes a curve shape of an imported or older outline, and can find the arcs in it. *Edit points*
-  now works on nodes in shapes of straight lines too.
-- **Edit points does more.** Drag a line or curve to bend it, make nodes *Corner*, *Smooth* or *Symmetric* above the drawing, and type the
-  length and angle of a handle. `Alt` moves one handle alone; `Shift` pulls handles out of a corner. Nodes snap to each other.
 - **The design tools work on groups** without opening them, such as Offset, Fillet, Combine and Tile Fill.
 - **Linked offsets, fillets, tile fills and inlays stay linked in a group.** An inlay whose pocket would need more than one plug is
-  refused, with the reason. A linked fillet on selected corners stays on them when you mirror, reverse or add points to its source.
+  refused, with the reason.
 - **Layers and Objects are two lists.** Click a layer to select what is on it; drag in Objects to move shapes into or out of a group.
 - **A click takes the outline you touch**, no longer the empty inside of a shape. In Operations it takes the whole group, but one shape of an
   imported drawing.
 - **Warnings no longer move the drawing**, and a blocked action says why.
-- **Manual tabs and the start point stay where you put them** when you edit a curve, round corners, trim or join paths.
 - **Z0 is on the bed in a new project**, no longer on top of the stock. If you set Z0 on the stock by mistake, the tool stays in the air
   instead of cutting into the bed. Projects you open keep their own Z zero.
 - **Inlays close now.** The plug wedges on the walls of its pocket, also in corners and narrow parts. Cut both halves again: a new plug

@@ -841,3 +841,22 @@ fn z_travel_counts_the_parking_height() {
     d.machine.as_mut().unwrap().park = Some(d.job.safe + 21.0);
     assert!(kinds(&d).contains(&Kind::ZTravel));
 }
+
+#[test]
+fn post_park_is_work_z_and_a_machine_override_takes_precedence() {
+    let mut d = crate::load_project(include_str!("../../tests/data/tx35_two_tools.project.json"))
+        .unwrap()
+        .data;
+    // Keep only one tool so a tool-change lift cannot mask the final park.
+    d.ops.truncate(1);
+    d.loops.truncate(1);
+    d.machine.as_mut().unwrap().z = 35.0;
+    d.stock.zm = "top".into();
+    assert!(kinds(&d).contains(&Kind::ZTravel)); // 12 + 29.52
+    d.stock.zm = "h".into();
+    d.stock.zh = 0.0;
+    assert!(!kinds(&d).contains(&Kind::ZTravel)); // 29.52 above bed
+    d.stock.zm = "top".into();
+    d.machine.as_mut().unwrap().park = Some(20.0);
+    assert!(!kinds(&d).contains(&Kind::ZTravel)); // 12 + 20
+}

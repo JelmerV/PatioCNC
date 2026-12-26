@@ -414,6 +414,28 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
 /// (maintainer decision on workspace audit P0-2): common end mills cut about three diameters deep.
 const UNKNOWN_FLUTE_DIAS: f64 = 3.0;
 
+/// End of the return to work zero, in stock coordinates. The post can park at
+/// a work Z in ProgramEnd, or the emitter can insert a separate rapid just
+/// before it. Otherwise the return stays at the last operation's lift.
+fn park(data: &ProjectData, out: &Output) -> Option<[f64; 3]> {
+    use crate::program::Event;
+    let (Event::ProgramEnd { park: Some(target) }, before) = out.program.events.split_last()?
+    else {
+        return None;
+    };
+    let last = out.moves.last()?.to;
+    let (ox, oy) = data.stock.work_zero_xy();
+    let z = target.z().or_else(|| match before.last()? {
+        Event::Rapid { to } => to.z(),
+        _ => None,
+    });
+    Some([
+        ox + target.x()?,
+        oy + target.y()?,
+        z.map_or(last[2], |z| z - data.stock.top_z()),
+    ])
+}
+
 fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
     let mut found = Vec::new();
     let t_stock = data.stock.t;
@@ -512,7 +534,7 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
         }
         // the highest the program lifts above the stock: the safe height, an air cut's lift above it, or the parking height at the
         // end (not in the move list)
-        let park = mc.park.filter(|_| !out.moves.is_empty()).unwrap_or(0.0);
+        let park = park(data, out).map_or(0.0, |p| p[2]);
         let lift = out
             .moves
             .iter()

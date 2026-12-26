@@ -575,3 +575,197 @@ fn a_drag_counts_the_corners_from_where_it_began() {
     r.pick = [84.0, 65.0];
     r.holds("after the drag");
 }
+
+/// Every angle and side twice, and a square box: only the place says which corner is rounded.
+const EVEN: [Pt; 6] = [
+    [20.0, 20.0],
+    [80.0, 20.0],
+    [80.0, 40.0],
+    [40.0, 40.0],
+    [40.0, 80.0],
+    [20.0, 80.0],
+];
+
+/// The corners on the stock that a linked fillet in a group rounds, once for each copy that is placed.
+fn rounded(d: &ProjectData) -> Vec<Pt> {
+    let defs = crate::nesting::Defs::new(d);
+    let mut out = vec![];
+    for level in d.instances.iter().flat_map(|i| defs.levels(i)) {
+        let there = |l: &LoopData| points(&crate::parts::shape_world(&level.place, l));
+        for g in &level.part.groups {
+            let Some(Feature::Fillet { source, .. }) = &g.linked else {
+                continue;
+            };
+            let mut own = level.part.loops.iter();
+            let made = own.clone().find(|l| l.grp == Some(g.id));
+            let made = there(made.expect("a result"));
+            let source = there(own.find(|l| l.id == *source).expect("a source"));
+            let gone = |p: &Pt| !made.iter().any(|q| near(*p, *q));
+            out.extend(source.into_iter().filter(gone));
+        }
+    }
+    out
+}
+
+/// `edit` in the group that holds the fillet: `inst` is opened, and in it the first group of each level, and all are closed again.
+fn inside(d: &mut Document, inst: ObjectId, edit: &dyn Fn(&mut Document, ObjectId)) {
+    let mut file = d.file().clone();
+    file.data = crate::parts::edit_session(d.data(), inst).expect("opens");
+    let mut sub = Document::new(file, String::new());
+    let source = sub.data().groups.iter().find_map(|g| match &g.linked {
+        Some(Feature::Fillet { source, .. }) => Some(*source),
+        _ => None,
+    });
+    match source {
+        Some(id) => edit(&mut sub, id),
+        None => {
+            let next = sub.data().instances.first().expect("a group in it").id;
+            inside(&mut sub, next, edit);
+        }
+    }
+    let done = sessions::commit_session(d, inst, "x", sub.data()).expect("writes");
+    assert!(done.value);
+}
+
+type InGroup = fn(&mut Document, &Selection);
+
+const CONVERT: [(&str, InGroup); 3] = [
+    ("to curve", |d, s| {
+        let _ = curves::convert_to_curves(d, s, None);
+    }),
+    ("to path", |d, s| {
+        let _ = curves::convert_to_paths(d, s);
+    }),
+    ("to polyline", |d, s| {
+        let _ = curves::convert_to_polylines(d, s);
+    }),
+];
+
+/// Edit points in the group: a node that is not picked goes 2 mm, and a polyline becomes a curve.
+fn drag_node(d: &mut Document, id: ObjectId) {
+    let mut fillets = d.data().groups.iter().filter_map(|g| match &g.linked {
+        Some(Feature::Fillet { corners, .. }) => corners.as_ref()?.first(),
+        _ => None,
+    });
+    let picked = *fillets.next().expect("a corner");
+    let l = curves::shape_to_edit(d, id).expect("opens");
+    let c = l.native().expect("a curve").contour();
+    let k = (picked + 2) % c.segs.len();
+    let c = c.with_nodes_moved(&BTreeSet::from([k]), [1.2, 1.6]);
+    curves::set_contour(d, id, c.expect("moves"), false).expect("sets");
+}
+
+/// The outline without its last side, which is as many points.
+fn open_up(d: &mut Document, id: ObjectId) {
+    let l = curves::shape_to_edit(d, id).expect("opens");
+    let sides = l.native().expect("a curve").contour().segs.len();
+    curves::delete_segment(d, id, sides - 1).expect("deletes");
+}
+
+fn close_up(d: &mut Document, id: ObjectId) {
+    let c = curves::contour_of(d, id).expect("a curve");
+    let c = c.with_closed(true).expect("closes");
+    curves::set_contour(d, id, c, false).expect("sets");
+}
+
+/// A group, which may be mirrored, stores its corners as it lists them itself. When its source becomes a curve or a polyline, or is
+/// opened, a mirrored one lists them otherwise, though on the drawing they have the numbers they had.
+#[test]
+fn a_mirrored_group_rounds_the_same_corner_after_its_source_changes_its_kind() {
+    let nested = |r: &mut Rig, g: &Selection| {
+        let l = shapes::new_rect([200.0, 20.0], [230.0, 40.0], 0.0, None);
+        let other = modify::add_shape(&mut r.d, l).expect("adds").value;
+        assert!(groups::group(&mut r.d, &(g | &[other].into())).is_ok());
+        r.d.selection().clone()
+    };
+    type Place<'a> = &'a dyn Fn(&mut Rig, Selection) -> Vec<Selection>;
+    // each gives the groups to work on
+    let places: [(&str, Place); 7] = [
+        ("as it was", &|_, g| vec![g]),
+        ("mirrored", &|r, g| {
+            r.mirror(&g, true);
+            vec![g]
+        }),
+        ("mirrored and turned", &|r, g| {
+            r.mirror(&g, false);
+            r.turn(&g, 90.0);
+            vec![g]
+        }),
+        ("in a mirrored group", &|r, g| {
+            let outer = nested(r, &g);
+            r.mirror(&outer, true);
+            vec![outer]
+        }),
+        ("mirrored in a group", &|r, g| {
+            r.mirror(&g, true);
+            vec![nested(r, &g)]
+        }),
+        ("mirrored in a mirrored group", &|r, g| {
+            r.mirror(&g, false);
+            let outer = nested(r, &g);
+            r.mirror(&outer, true);
+            vec![outer]
+        }),
+        ("mirrored, with a linked copy that is not", &|r, g| {
+            assert!(groups::duplicate_linked(&mut r.d, &g, [150.0, 0.0]).is_ok());
+            let copy = r.d.selection().clone();
+            r.mirror(&g, true);
+            vec![g, copy]
+        }),
+    ];
+    let (mut wrong, mut tried) = (vec![], 0);
+    for (kind, at) in [
+        (Kind::Polyline, &RECT[..]),
+        (Kind::Curve, &RECT[..]),
+        (Kind::Drawn, &RECT[..]),
+        (Kind::Polyline, &EVEN[..]),
+        (Kind::Curve, &EVEN[..]),
+        (Kind::Polyline, &ODD[..]),
+        (Kind::Curve, &ODD[..]),
+    ] {
+        for corner in 0..at.len() {
+            for (place, put) in &places {
+                let mut r = Rig::new(kind, at, corner);
+                let g = r.group();
+                let on = put(&mut r, g);
+                let was = rounded(r.d.data());
+                assert_eq!(was.len(), on.len(), "{place}");
+                assert!(near(was[0], r.pick), "{place}");
+                let file = r.d.file().clone();
+                for (n, g) in on.iter().enumerate() {
+                    let mut look = |edit: &str, f: &dyn Fn(&mut Document)| {
+                        let mut d = Document::new(file.clone(), String::new());
+                        f(&mut d);
+                        let is = rounded(d.data());
+                        let cut = check_cutting(d.data()).is_ok();
+                        tried += 1;
+                        while d.undo(Scope::All).is_some() {}
+                        assert_eq!(d.data().parts, file.data.parts, "{edit}: undone");
+                        let same = cut
+                            && was.len() == is.len()
+                            && was.iter().zip(&is).all(|(p, q)| near(*p, *q));
+                        if !same {
+                            wrong.push(format!(
+                                "{kind:?} of {}, corner {corner}, {place}, {n}: {edit}: {was:?} {is:?}",
+                                at.len()
+                            ));
+                        }
+                    };
+                    let inst = *g.first().expect("a group");
+                    for (name, f) in CONVERT {
+                        look(&format!("closed, {name}"), &|d| f(d, g));
+                        let f = |d: &mut Document, id: ObjectId| f(d, &[id].into());
+                        look(&format!("open, {name}"), &|d| inside(d, inst, &f));
+                    }
+                    look("open, a node dragged", &|d| inside(d, inst, &drag_node));
+                    look("a side deleted, drawn again the next time", &|d| {
+                        inside(d, inst, &open_up);
+                        inside(d, inst, &close_up);
+                    });
+                }
+            }
+        }
+    }
+    let shown: Vec<_> = wrong.iter().take(20).collect();
+    assert!(wrong.is_empty(), "{} of {tried}: {shown:#?}", wrong.len());
+}

@@ -495,7 +495,8 @@ impl Lifted {
                 continue;
             };
             let kept = own.groups.iter().find(|o| o.id == n);
-            match kept.filter(|_| lifted.get(&g.id) == Some(&g)) {
+            let relisted = crate::shapes::numbers::relisted(g, &own.loops, loops);
+            match kept.filter(|_| !relisted && lifted.get(&g.id) == Some(&g)) {
                 Some(own) => out.push(own.clone()),
                 None => fresh.push(ShapeGroup { id: n, ..g.clone() }),
             }

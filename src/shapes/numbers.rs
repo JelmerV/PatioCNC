@@ -23,6 +23,18 @@ pub(crate) fn reads(g: &ShapeGroup, of: impl Fn(ObjectId) -> bool) -> bool {
     matches!(&g.linked, Some(Feature::Fillet { source, corners: Some(_), .. }) if of(*source))
 }
 
+/// Whether `g` is a linked fillet of picked corners of a shape that an edit made list a mirrored outline otherwise: `was` and `now` are
+/// the shapes before and after it. In a mirrored group the corners then have other numbers, though they have the same ones on the
+/// drawing: the group does not keep its own.
+pub(crate) fn relisted(g: &ShapeGroup, was: &[LoopData], now: &[LoopData]) -> bool {
+    let order = |l: &LoopData| (l.is_native(), l.closed());
+    let find = |v: &[LoopData], id| v.iter().find(|l| l.id == id).map(order);
+    reads(g, |id| {
+        let both = find(was, id).zip(find(now, id));
+        both.is_some_and(|(a, b)| a != b)
+    })
+}
+
 /// The picked corners of the linked fillets in `groups` that follow shape `id`, and how many points it had when they were picked.
 fn picked(
     groups: &mut [ShapeGroup],

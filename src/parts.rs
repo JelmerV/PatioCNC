@@ -781,6 +781,9 @@ pub(crate) fn write_back(
     for g in groups.iter_mut() {
         let own = opened.groups.iter().position(|was| was.id == g.id);
         let own = own.map(|k| (&opened.groups[k], k));
+        if shapes::numbers::relisted(g, &d.parts[k].loops, &loops) {
+            continue;
+        }
         if own.is_some_and(|(was, _)| sub.groups.iter().any(|now| now == was)) {
             if let Some((_, at)) = own {
                 g.clone_from(&d.parts[k].groups[at]);

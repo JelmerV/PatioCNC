@@ -6,7 +6,7 @@ use crate::selection::Selection;
 use super::reshape::reshape;
 use super::{run, Outcome};
 use crate::document::edit::EditError;
-use crate::document::Document;
+use crate::document::{Document, FrameOf};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData};
 use crate::shapes::keep::Kept;
@@ -24,7 +24,7 @@ pub(crate) fn unmake_texts(d: &mut ProjectData, texts: &[i64]) {
 /// Replaces one shape by `l`, the same shape with another outline (Simplify of the shape being edited); its manual tabs and
 /// chosen start keep their places on it.
 pub fn replace_shape(doc: &mut Document, l: LoopData) -> Result<Outcome<()>, EditError> {
-    reshape(doc, None, vec![l], Kept::Nearest, false)
+    doc.on_purpose(|doc| reshape(doc, None, vec![l], Kept::Nearest, None))
 }
 
 /// Changes the points of the polyline `id` with `f`, as one step or (`continuous`) a frame of the open gesture. A manual tab and a
@@ -39,7 +39,13 @@ pub fn edit_points(
     if let Some(l) = l.as_mut() {
         f(l);
     }
-    reshape(doc, None, l.into_iter().collect(), Kept::Along, continuous)
+    let l = l.into_iter().collect();
+    if continuous {
+        return doc.frame(FrameOf::Outline(id), |doc, began| {
+            reshape(doc, None, l, Kept::Along, Some(began))
+        });
+    }
+    reshape(doc, None, l, Kept::Along, None)
 }
 
 /// Detaches the top-level shapes `ids` from operation `op` (the delete question's Detach); true when one was attached.

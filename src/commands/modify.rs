@@ -146,7 +146,9 @@ pub fn mirror(
         let tabs0 = shapes::tab_positions(&d.loops, &d.ops, sel);
         let (loops, ops) = (&mut d.loops, &mut d.ops);
         if shapes::mirror_selection_about(loops, ops, sel, left_right, c, &tabs0) {
-            shapes::linked::follow_mirror(d, sel);
+            for l in d.loops.iter().filter(|l| sel.contains(&l.id)) {
+                shapes::numbers::mirrored(&mut d.groups, l);
+            }
         }
         parts::mirror_instances_about(d, sel, left_right, c);
     })

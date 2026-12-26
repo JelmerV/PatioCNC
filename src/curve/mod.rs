@@ -339,6 +339,11 @@ impl Contour {
         }
     }
 
+    /// Whether it is made of straight lines alone.
+    pub fn only_lines(&self) -> bool {
+        self.segs.iter().all(|s| matches!(s, Seg::Line { .. }))
+    }
+
     /// Node `n`'s position.
     pub fn node(&self, n: usize) -> Option<Pt> {
         (n < self.node_count()).then(|| self.seg_from(n))

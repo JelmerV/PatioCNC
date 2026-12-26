@@ -76,6 +76,8 @@ CurveCorner
 CurveSmooth
 CurveReverse
 CurveOpenClose
+CurveFromPolyline
+CurveToPath
 CurveToPolyline
 GenBox
 GenRelief

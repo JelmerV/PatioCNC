@@ -13,11 +13,13 @@ pub(crate) mod keep;
 mod lift;
 pub mod linked;
 mod linked_offset;
+pub(crate) mod numbers;
 mod offset;
 mod ops;
 mod plug;
 mod query;
 pub mod tile_fill;
+mod values;
 
 pub use construct::{
     blank_project, bolt_circle, box_is_square, circle_shape, drag_corners, drawn_circle,
@@ -25,6 +27,7 @@ pub use construct::{
     new_rect, point_grid, rounded_rect, seed_tools,
 };
 pub use drawn::{corner_radius, drawn_as, is_rect, is_round, Drawing, DrawnAs};
+pub(crate) use drawn::{line_nodes, set_line_nodes};
 pub use edit::{
     combine, delete_points, fit_to_bbox, insert_point, make_polygon, min_points, mirror_copy_axis,
     mirror_copy_selection, mirror_copy_selection_at, mirror_selection, mirror_selection_about,
@@ -34,6 +37,7 @@ pub use edit::{
 pub(crate) use lift::rect_along;
 pub use lift::LiftError;
 pub use linked_offset::{LinkedOffset, LinkedOffsetError, OffsetSide};
+pub use numbers::{keep_up, nodes_after, Seen};
 pub use offset::{offset_loop, offset_loop_with_join};
 pub(crate) use ops::keep_new_tabs;
 pub use ops::{
@@ -50,6 +54,7 @@ pub use query::{
     nearest_on_loop, pick, pick_distance, pick_where, point_at_fraction, point_in_loop, points,
     touches_box,
 };
+pub use values::{drawn_values, DrawnKind, DrawnValues, OfAll};
 
 pub const S: f64 = 1000.0;
 

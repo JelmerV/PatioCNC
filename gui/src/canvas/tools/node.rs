@@ -1,8 +1,9 @@
 //! Edit points. The tool: a click on a shape starts editing its points. The session (started by the tool, a double click in
 //! Select or the Edit points context row): drag a point (the selected points follow), drag a box to select points, click an edge to
 //! add a point, click another shape to edit that one; Delete removes the selected points, the arrows move them, a tool's key
-//! leaves for that tool, and Esc drops the point selection, then ends the session. On a native curve shape the session edits
-//! its nodes and handles instead (`curve_nodes`).
+//! leaves for that tool, and Esc drops the point selection, then ends the session. On a curve shape, and on a polyline that can become
+//! one, the session edits its nodes and handles instead (`curve_nodes`): the points here are those of a polyline that must stay one,
+//! because its fillet or finger joint can still be changed.
 use super::curve_nodes;
 use super::{CanvasEvent, CanvasKey, Hooks, Session, ToolFrame};
 use crate::app::{App, Mode, NodeDrag};
@@ -94,8 +95,7 @@ fn begin(app: &mut App) {
 
 fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
     if let Some((id, c)) = app.edited_curve() {
-        let c = c.clone();
-        return curve_nodes::event(app, f, e, id, c);
+        return curve_nodes::event(app, f, e, id, (*c).clone());
     }
     let Some((id, pts)) = edited(app) else { return };
     let shift = f.keys.shift;
@@ -251,7 +251,7 @@ fn cancel(app: &mut App) -> bool {
 /// A point dragged: the closed hand. Otherwise over a point: the open hand; over an edge, where a click adds a point: the cross.
 fn cursor(app: &App, f: &ToolFrame) -> Option<egui::CursorIcon> {
     if let Some((_, c)) = app.edited_curve() {
-        return curve_nodes::cursor(app, f, c);
+        return curve_nodes::cursor(app, f, &c);
     }
     let (id, pts) = edited(app)?;
     match app.canvas.node_drag {
@@ -273,7 +273,7 @@ fn cursor(app: &App, f: &ToolFrame) -> Option<egui::CursorIcon> {
 /// point.
 fn paint(app: &App, painter: &egui::Painter, f: &ToolFrame, _: Option<[f64; 2]>) {
     if let Some((_, c)) = app.edited_curve() {
-        return curve_nodes::paint(app, painter, f, c);
+        return curve_nodes::paint(app, painter, f, &c);
     }
     let Some(node_shape) = app
         .canvas

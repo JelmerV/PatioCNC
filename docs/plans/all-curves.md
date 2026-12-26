@@ -74,7 +74,7 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 
 - A shape is either a curve shape (its contour is authoritative, its points derived) or a legacy polyline. This plan adds no third kind and keeps `LoopData::native`, `set_native` and `drop_native` as the only doors. A polyline is lifted with a new `LoopData::lift_native`: a contour of one line per point pair, the same closure, no point moved, `ce` absent. It refuses a drill point and a shape with a `fillet` or `fj` record it cannot carry over, with the reason. As built in AC2a: a drawn legacy rectangle, ellipse or circle becomes its primitive when that lies within 0.01 mm of its points ([rules](../architecture/document.md)).
 - Decisions stay in core with tests; the GUI draws the core's answer. Every write is a named command through `Document`, one undo step per gesture.
-- The CVD4 amendment stays: a tool that still cannot keep a curve runs, a notice names the shapes that became polylines and Undo restores them. Each increment of AC3 shortens that list and updates the tool's help text and `tests/curve_tools.rs`.
+- The CVD4 amendment stays: a tool that still cannot keep a curve runs, a notice names the shapes that became polylines and Undo restores them. A shape of straight lines alone is not named: it has no curve to lose. Each increment of AC3 shortens that list and updates the tool's help text and `tests/curve_tools.rs`.
 - The point budget stays: an edit that would take the project past `MAX_LOAD_POINTS` is refused.
 - A shape that is in an operation keeps its operations, layer, name, start point and manual tabs through every edit here ([contract 6](#6-manual-tabs-and-the-chosen-start)); an edit that splits a shape gives both pieces the operations of the source. A join takes the first curve's flute flip.
 
@@ -126,7 +126,7 @@ A manual tab and a chosen start are places on one shape's outline. As built in A
 7. **The chosen start follows the same rules.** An outline that is opened loses it, and gets none when it is closed again.
 8. **Removing a duplicate changes nothing on the shape that stays**, which may be locked, in a locked layer or not selected. It takes the tabs of the operations it is linked to, because tabs are kept in the operation (for a shape in a group: in the group, which can then gain a tab). It does not take the start, and it is not linked to an operation: a tab of an operation that cuts it only by its layer goes.
 
-In a drag every frame counts from the shape as it was when the drag began.
+In a drag every frame counts from the shape as it was when the drag began. A gesture can hold several edits (values typed in one field after another with Tab): each counts from where it began itself, after the ones before it (`Document::frame`).
 
 **Tools that still replace a shape by new ones**, and lose its tabs and start as before: Combine, Offset without the originals, Dogbones, Finger joints, a text whose number of letters changes, and an inlay plug that is made again. AC3b (Dogbones), AC3c (Offset) and AC3d (Combine) state their successors when they make curves.
 
@@ -244,6 +244,8 @@ Verify:      shared contract
 ```
 
 ### AC2a: Primitive records, native drawing tools, Convert to curve
+
+Done in two parts: the core (#360) and the window. Leftovers are in the pull requests.
 
 ```text
 Scope:       The `pr` record (Rectangle, Ellipse, Polygon/Star) with rebuild on resize and typed values; native constructors beside the legacy ones; Rectangle, Ellipse, Polygon, Star and Line tools draw curve shapes; LoopData::lift_native, the Convert to curve command with optional arc and curve recognition, Convert to path, and lifting on edit. The legacy constructors and every fixture are unchanged.

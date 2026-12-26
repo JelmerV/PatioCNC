@@ -156,6 +156,29 @@ fn text_edited_as_shapes_becomes_plain_outlines() {
     assert!(a.ui.error.is_some());
 }
 
+/// A letter changed in Edit points, however little, is not set again from the settings: the text becomes outlines, with a note.
+#[test]
+fn a_text_with_a_letter_changed_in_edit_points_becomes_plain_outlines() {
+    use patiocnc_core::commands::curves;
+    let mut a = placed("Hi");
+    let gid = a.doc.data().groups[0].id;
+    let id = a.doc.data().loops[0].id;
+    let l = curves::shape_to_edit(&a.doc, id).unwrap();
+    let c = l.native().unwrap().contour();
+    let [x, y] = c.node(0).unwrap();
+    let c = c.with_node(0, [x + 0.002, y]).unwrap();
+    curves::set_contour(&mut a.doc, id, c, false).unwrap();
+    let edited = a.doc.data().loops.clone();
+    assert_eq!(a.doc.data().groups.len(), 1, "still a text until then");
+    a.edit_text(gid);
+    assert!(begin_edit(&mut a, gid));
+    assert!(a.doc.data().groups.is_empty());
+    assert!(a.ui.error.is_some());
+    for (l, was) in a.doc.data().loops.iter().zip(&edited) {
+        assert_eq!((&l.pts, &l.cv, l.grp), (&was.pts, &was.cv, None));
+    }
+}
+
 #[test]
 fn to_outlines_keeps_the_letters() {
     let mut a = placed("Hi");

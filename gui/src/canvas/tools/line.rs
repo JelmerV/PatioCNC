@@ -6,7 +6,7 @@ use crate::canvas::draw::line_point;
 use crate::canvas::snap::same_point;
 use eframe::egui::{self, Pos2, Stroke};
 use patiocnc_core::i18n::tr;
-use patiocnc_core::shapes;
+use patiocnc_core::shapes::Drawing;
 
 pub(super) const HOOKS: Hooks = Hooks {
     event,
@@ -27,9 +27,12 @@ pub(super) const HOOKS: Hooks = Hooks {
 
 /// Makes the shape of the points placed so far (closed or open) and empties the tool; nothing with fewer than two points.
 fn finish(app: &mut App, close: bool) {
-    let pts = std::mem::take(&mut app.canvas.poly);
-    if let Some(l) = shapes::new_poly(&pts, close, None) {
-        app.add_loop(l);
+    let line = Drawing::Line {
+        points: std::mem::take(&mut app.canvas.poly),
+        closed: close,
+    };
+    if line.shape().is_some() {
+        app.add_drawn(&line);
     }
 }
 

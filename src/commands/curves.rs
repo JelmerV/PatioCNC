@@ -7,7 +7,7 @@
 //! refused by the document (`EditError::TooManyCurvePoints`).
 use crate::curve::{Contour, CurveError, Remap, Seg, SegType};
 use crate::document::edit::EditError;
-use crate::document::Document;
+use crate::document::{Document, FrameOf};
 use crate::ids::ObjectId;
 use crate::model::native::NativeError;
 use crate::model::{LoopData, ProjectData};
@@ -97,29 +97,42 @@ fn editable(doc: &Document, sel: &Selection) -> Result<(), CurveCommandError> {
     }
 }
 
-/// Gives each shape of `sel`, those of groups included, the outline `f` makes for it, as one step called `label` or (`continuous`) a
-/// frame of the open gesture; the value is how many it made one for. `f` gets the project it looks at, where the shapes of groups are
-/// loose, and an error of it changes nothing. Manual tabs and chosen starts go along as `how` says.
+/// Why the nodes and segments of the loose shape `id` cannot be edited, if so ([`why::edit_points`]).
+fn nodes_editable(doc: &Document, id: ObjectId) -> Result<(), CurveCommandError> {
+    editable(doc, &Selection::from([id]))?;
+    let d = doc.data();
+    let l = d.loops.iter().find(|l| l.id == id);
+    match l.and_then(|l| why::edit_points(d, l)) {
+        Some(why) => Err(CurveCommandError::NotEditable(why)),
+        None => Ok(()),
+    }
+}
+
+/// Gives each shape of `sel`, those of groups included, the outline `f` makes for it, as one step called `label` or, with
+/// `began`, a frame of the open gesture that is worked out from there ([`Document::frame`]); the value is how many it made one for.
+/// `f` gets the project it looks at, where the shapes of groups are loose, and an error of it changes nothing. Manual tabs and
+/// chosen starts go along as `how` says.
 fn each(
     doc: &mut Document,
     sel: &Selection,
     label: &str,
     how: Kept,
-    continuous: bool,
+    began: Option<&ProjectData>,
     mut f: impl FnMut(&ProjectData, &LoopData) -> Result<Option<LoopData>, CurveCommandError>,
 ) -> Result<Outcome<usize>, CurveCommandError> {
     if !lift::needs(doc.data(), sel) {
         editable(doc, sel)?;
-        let d = doc.data();
+        let d = began.unwrap_or(doc.data());
         let mut done = vec![];
         for l in d.loops.iter().filter(|l| sel.contains(&l.id)) {
             done.extend(f(d, l)?);
         }
         let n = done.len();
-        let o = reshape(doc, Some(label), done, how, continuous)?;
+        let o = reshape(doc, Some(label), done, how, began)?;
         return Ok(super::outcome(doc, n, o.changed));
     }
-    let lifted = lift::lift(doc.data(), sel).map_err(CurveCommandError::NotEditable)?;
+    let from = began.unwrap_or(doc.data());
+    let lifted = lift::lift(from, sel).map_err(CurveCommandError::NotEditable)?;
     if let Some(why) = why::editable(&lifted.data, &lifted.selection) {
         return Err(CurveCommandError::NotEditable(why));
     }
@@ -130,7 +143,7 @@ fn each(
         }
     }
     let n = done.len();
-    let mut working = doc.data().clone();
+    let mut working = from.clone();
     let tool = |d: &mut ProjectData, _: &Selection| {
         let mut became = Succession::default();
         for l in &mut d.loops {
@@ -142,7 +155,7 @@ fn each(
         Ok((Selection::new(), lift::Made::new()))
     };
     lift::through(&mut working, sel, tool, sel).map_err(CurveCommandError::NotEditable)?;
-    let o = if continuous {
+    let o = if began.is_some() {
         super::run_continuous(doc, Some(label), |d| *d = working)?
     } else {
         super::run(doc, Some(label), |d| *d = working)?
@@ -176,7 +189,7 @@ pub fn add_drawn(
     doc: &mut Document,
     drawing: &Drawing,
 ) -> Result<Outcome<ObjectId>, CurveCommandError> {
-    let mut l = drawing.shape().ok_or(NativeError::NoGeometry)?;
+    let mut l = drawing.shape().ok_or(NativeError::BadRecord)?;
     l.lay = crate::document::new_shape_layer_in(doc.data());
     Ok(super::modify::add_shape(doc, l)?)
 }
@@ -195,50 +208,56 @@ fn contour_to_edit(doc: &Document, id: ObjectId) -> Result<Contour, CurveCommand
     Ok(n.contour().clone())
 }
 
-/// Adds the exact circle of centre `c` and radius `r` (mm), as [`add_contour`] adds a drawn contour: the Circle tool's
-/// shape since native curves CV2d increment 4 (two half arcs, [`Contour::circle_of`]; no `cr` hint). One undo step.
-pub fn add_circle(
-    doc: &mut Document,
-    c: crate::curve::Pt,
-    r: f64,
-) -> Result<Outcome<ObjectId>, CurveCommandError> {
-    add_contour(doc, Contour::circle_of(c, r)?)
-}
-
 /// Sets the shape `id`'s contour to `c`, keeping its bound already spent: the commit of a node, handle or segment edit
 /// (`Contour::with_node`, `with_handle`, `with_kind`, `with_closed`, `split`). Its manual tabs and chosen start keep their
 /// place on the outline (`shapes::keep`): on a segment that is as it was they do not move, on one that changed they stay at
 /// the same parameter, and where the segments are others they go to the nearest place. An opened curve has no chosen start.
-/// A polyline becomes a curve in the same step. A primitive becomes a plain path, but one whose contour is as it was, or in a gesture
-/// is again as it was before, keeps its record. With `continuous`, a frame of the open gesture (a drag), which `Document::end_continuous` records as one step.
+/// A polyline becomes a curve in the same step. A primitive becomes a plain path. A shape whose contour is as it was, or in a gesture is
+/// again as it was before, stays what it was: a primitive keeps its record and a polyline is no curve. With `continuous`, a frame of the open gesture (a drag), which `Document::end_continuous` records as one step.
 pub fn set_contour(
     doc: &mut Document,
     id: ObjectId,
     c: Contour,
     continuous: bool,
 ) -> Result<Outcome<()>, CurveCommandError> {
-    let sel: Selection = [id].into_iter().collect();
-    editable(doc, &sel)?;
-    put_contour(doc, id, c, i18n::tr("Edit curve"), continuous)
+    nodes_editable(doc, id)?;
+    let label = i18n::tr("Edit curve");
+    if continuous {
+        return doc.frame(FrameOf::Outline(id), |doc, began| {
+            put_contour(doc, id, c, label, Some(began))
+        });
+    }
+    put_contour(doc, id, c, label, None)
 }
 
-/// [`set_contour`] of a curve that may be edited, as the step called `label`.
+/// [`set_contour`] of a curve that may be edited, as the step called `label` or a frame of the edit that `began` there.
 fn put_contour(
     doc: &mut Document,
     id: ObjectId,
     c: Contour,
     label: &str,
-    continuous: bool,
+    began: Option<&ProjectData>,
 ) -> Result<Outcome<()>, CurveCommandError> {
     let old = doc.data().loops.iter().find(|l| l.id == id);
     let old = old.ok_or(CurveCommandError::NotCurved)?;
-    let before = doc.shape_before_gesture(id).filter(|_| continuous);
-    let same = |l: &&LoopData| l.native().is_some_and(|n| *n.contour() == c);
+    let before = began.and_then(|b| b.loops.iter().find(|l| l.id == id));
+    let same = |l: &&LoopData| match l.native() {
+        Some(n) => *n.contour() == c,
+        // a look at the box first: lifting is work, and this is asked for every frame of a drag
+        None => {
+            in_box_of(l, &c)
+                && (l.lifted().ok()).is_some_and(|l| l.native().is_some_and(|n| *n.contour() == c))
+        }
+    };
     let new = match before.into_iter().chain([old]).find(same) {
         Some(was) => LoopData {
             c: was.c,
             pts: was.pts.clone(),
             cv: was.cv.clone(),
+            rc: was.rc,
+            cr: was.cr,
+            el: was.el,
+            fillet: was.fillet.clone(),
             ..old.clone()
         },
         None => {
@@ -248,13 +267,21 @@ fn put_contour(
             new
         }
     };
-    Ok(reshape(
-        doc,
-        Some(label),
-        vec![new],
-        Kept::Along,
-        continuous,
-    )?)
+    let put = |doc: &mut Document| reshape(doc, Some(label), vec![new], Kept::Along, began);
+    Ok(doc.on_purpose(put)?)
+}
+
+/// Whether every node of `c` is in the box of the polyline `l`, a rounding of the points apart.
+fn in_box_of(l: &LoopData, c: &Contour) -> bool {
+    let near = |p: crate::curve::Pt, b: [f64; 4]| {
+        let e = 0.01;
+        p[0] >= b[0] - e && p[1] >= b[1] - e && p[0] <= b[2] + e && p[1] <= b[3] + e
+    };
+    crate::shapes::bbox(l).is_some_and(|b| {
+        (0..c.node_count())
+            .filter_map(|k| c.node(k))
+            .all(|p| near(p, b))
+    })
 }
 
 /// Makes the nodes `nodes` of the curve `id` smooth, as one step: each that can be gets its handles aligned
@@ -265,8 +292,7 @@ pub fn make_smooth(
     id: ObjectId,
     nodes: &BTreeSet<usize>,
 ) -> Result<Outcome<usize>, CurveCommandError> {
-    let sel: Selection = [id].into_iter().collect();
-    editable(doc, &sel)?;
+    nodes_editable(doc, id)?;
     let c = contour_to_edit(doc, id)?;
     let (mut m, mut done) = (c.clone(), 0);
     for &n in nodes {
@@ -317,8 +343,7 @@ pub fn set_seg_kinds(
     nodes: &BTreeSet<usize>,
     kind: SegType,
 ) -> Result<Outcome<KindsSet>, CurveCommandError> {
-    let sel: Selection = [id].into_iter().collect();
-    editable(doc, &sel)?;
+    nodes_editable(doc, id)?;
     let tol = arc_to_cubic_tolerance(doc.data());
     let c = contour_to_edit(doc, id)?;
     let (n, remap, arc_err) = c
@@ -349,19 +374,18 @@ pub fn set_seg_kinds(
 }
 
 /// Reverses the direction of the curved shapes in `sel` (polylines in it are left as they are). A primitive stays one. A chosen start
-/// stays at the same place: the fraction `f` of the way round becomes `1 - f`. Returns how many shapes were reversed.
+/// stays at the same place. Returns how many shapes were reversed.
 pub fn reverse_curves(
     doc: &mut Document,
     sel: &Selection,
 ) -> Result<Outcome<usize>, CurveCommandError> {
     let label = i18n::tr("Reverse curve");
-    each(doc, sel, label, Kept::Nearest, false, |_, l| {
+    each(doc, sel, label, Kept::Nearest, None, |_, l| {
         if !l.is_native() {
             return Ok(None);
         }
         let mut r = l.clone();
         r.reverse_native()?;
-        r.start = r.start.map(|f| if f > 0.0 { 1.0 - f } else { 0.0 });
         Ok(Some(r))
     })
 }

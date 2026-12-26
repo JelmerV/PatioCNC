@@ -12,10 +12,11 @@ use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::{FieldContext, FieldValue, Values};
 use patiocnc_core::shapes::linked::Feature;
 use patiocnc_core::shapes::{self, Drawing, LinkedOffset, OffsetSide};
-use patiocnc_core::tools::{fingers, ShapeTool, ToolContext};
+use patiocnc_core::tools::{self, fingers, ShapeTool, ToolContext};
 use patiocnc_core::{generate, load_project, machines, post, save_project, stale, toolpath, Units};
 
 type Pt = [f64; 2];
+type Pt3 = [f64; 3];
 
 fn blank() -> Document {
     let mut f = shapes::blank_project();
@@ -148,22 +149,37 @@ fn a_linked_offset_follows_every_conversion() {
     }
 }
 
-/// The places the tool goes to at cutting depth, from the X and Y words of the program.
-fn places(gcode: &str) -> Vec<Pt> {
-    let (mut at, mut out) = ([0.0f64; 2], vec![]);
+/// The places the tool goes to (mm), from the X, Y and Z words of a program in units of `unit` mm; an arc by points on it that a line
+/// between them leaves by 0.002 mm at most.
+fn places(gcode: &str, unit: f64) -> Vec<Pt3> {
+    let (mut at, mut out) = ([0.0f64; 3], vec![]);
+    // the motion that holds (G0 to G3), and the centre of an arc from its start
+    let mut motion = 0;
     for line in gcode
         .lines()
         .map(|l| l.split(['(', ';']).next().unwrap_or(""))
     {
+        let (from, mut centre) = (at, [0.0f64; 2]);
         let mut moved = false;
         for w in line.split_whitespace() {
-            let axis = match w.as_bytes()[0] {
-                b'X' => 0,
-                b'Y' => 1,
+            let number = || w[1..].parse::<f64>().expect("a number") * unit;
+            match w.as_bytes()[0] {
+                b'X' => at[0] = number(),
+                b'Y' => at[1] = number(),
+                b'Z' => at[2] = number(),
+                b'I' => centre[0] = number(),
+                b'J' => centre[1] = number(),
+                b'G' => {
+                    let code: f64 = w[1..].parse().expect("a code");
+                    motion = if code < 4.0 { code as i32 } else { motion };
+                    continue;
+                }
                 _ => continue,
             };
-            at[axis] = w[1..].parse().expect("a number");
             moved = true;
+        }
+        if moved && motion >= 2 {
+            out.extend(on_arc(from, at, centre, motion == 3));
         }
         if moved {
             out.push(at);
@@ -172,16 +188,53 @@ fn places(gcode: &str) -> Vec<Pt> {
     out
 }
 
-fn farthest(from: &[Pt], path: &[Pt]) -> f64 {
-    let to_path = |p: &Pt| {
-        let on = |w: &[Pt]| {
-            let d = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
-            let l2 = d[0] * d[0] + d[1] * d[1];
-            let t = ((p[0] - w[0][0]) * d[0] + (p[1] - w[0][1]) * d[1]) / l2.max(1e-12);
-            let t = t.clamp(0.0, 1.0);
-            (p[0] - w[0][0] - t * d[0]).hypot(p[1] - w[0][1] - t * d[1])
+/// Points on the arc from `from` to `to` round the centre `by` away from its start, `to` not among them.
+fn on_arc(from: Pt3, to: Pt3, by: Pt, ccw: bool) -> Vec<Pt3> {
+    let c = [from[0] + by[0], from[1] + by[1]];
+    let r = by[0].hypot(by[1]);
+    let angle = |p: Pt3| (p[1] - c[1]).atan2(p[0] - c[0]);
+    let start = angle(from);
+    let mut turn = (angle(to) - start).rem_euclid(std::f64::consts::TAU);
+    if from == to {
+        turn = std::f64::consts::TAU;
+    } else if !ccw {
+        turn -= std::f64::consts::TAU;
+    }
+    let step = 2.0 * (1.0 - 0.002 / r.max(0.004)).acos();
+    let n = (turn.abs() / step).ceil() as usize;
+    let at = |k: usize| {
+        let part = k as f64 / n as f64;
+        let (sin, cos) = (start + turn * part).sin_cos();
+        let z = from[2] + (to[2] - from[2]) * part;
+        [c[0] + r * cos, c[1] + r * sin, z]
+    };
+    (1..n).map(at).collect()
+}
+
+/// The lowest Z of a program.
+fn deepest(gcode: &str) -> f64 {
+    let z = gcode.split_whitespace().filter_map(|w| w.strip_prefix('Z'));
+    z.filter_map(|z| z.parse::<f64>().ok())
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// `path` seen from above.
+fn flat(path: &[Pt3]) -> Vec<Pt3> {
+    path.iter().map(|p| [p[0], p[1], 0.0]).collect()
+}
+
+/// How far (mm) a point of `from` is from `path` at most.
+fn farthest(from: &[Pt3], path: &[Pt3]) -> f64 {
+    let to_path = |p: &Pt3| {
+        let on = |w: &[Pt3]| {
+            let d: Pt3 = std::array::from_fn(|i| w[1][i] - w[0][i]);
+            let q: Pt3 = std::array::from_fn(|i| p[i] - w[0][i]);
+            let dot = |a: &Pt3, b: &Pt3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            let t = (dot(&q, &d) / dot(&d, &d).max(1e-12)).clamp(0.0, 1.0);
+            let off: Pt3 = std::array::from_fn(|i| q[i] - t * d[i]);
+            dot(&off, &off)
         };
-        path.windows(2).map(on).fold(f64::INFINITY, f64::min)
+        path.windows(2).map(on).fold(f64::INFINITY, f64::min).sqrt()
     };
     from.iter().map(to_path).fold(0.0, f64::max)
 }
@@ -214,20 +267,258 @@ fn a_lifted_polyline_is_cut_as_it_was() {
             let r = curves::convert_to_curves(&mut d, &Selection::from([id]), None).unwrap();
             assert_eq!(r.value.shapes, 1);
             let is = program(d.data(), Units::Metric);
-            let (a, b) = (places(&was), places(&is));
+            let (a, b) = (flat(&places(&was, 1.0)), flat(&places(&is, 1.0)));
             if kind == OpKind::Outside {
                 let off = farthest(&a, &b).max(farthest(&b, &a));
                 assert!(off < 0.02, "shape {k}: {off}");
             }
-            let deepest = |g: &str| {
-                let z = g.split_whitespace().filter_map(|w| w.strip_prefix('Z'));
-                z.filter_map(|z| z.parse::<f64>().ok())
-                    .fold(f64::INFINITY, f64::min)
-            };
             let off = (deepest(&was) - deepest(&is)).abs();
             assert!(off < 0.02, "shape {k}, {kind:?}: {off} deeper or less deep");
         }
     }
+}
+
+/// The shape the tools drew for `d` before curve shapes.
+fn legacy(d: &Drawing) -> LoopData {
+    let made = match d.clone() {
+        Drawing::Rect { a, b, radius } => Some(shapes::new_rect(a, b, radius, None)),
+        Drawing::Ellipse { a, b } => Some(shapes::new_ellipse(a, b, None)),
+        Drawing::Circle { centre, radius } => Some(shapes::new_circle(centre, radius, None)),
+        Drawing::Polygon {
+            centre: c,
+            radius: r,
+            angle,
+            corners,
+            ratio,
+        } => shapes::new_polygon(c, r, angle, corners as usize, ratio, None),
+        Drawing::Line { points, closed } => shapes::new_poly(&points, closed, None),
+    };
+    made.expect("drew")
+}
+
+/// How [`a_drawn_shape_is_cut_as_the_one_drawn_before`] cuts: with arcs (G2 and G3) or only lines, in millimetres or inches, with
+/// tabs, and with a ramp and a lead-in.
+#[derive(Clone, Copy, Debug, Default)]
+struct Cutting {
+    arcs: bool,
+    inches: bool,
+    tabs: bool,
+    lead: bool,
+}
+
+/// What the tools drew before and draw now is cut the same: the walls within 0.02 mm, to the same depth, with
+/// the same warnings. An on-line cut and a bore too, and the last two shapes are small.
+#[test]
+fn a_drawn_shape_is_cut_as_the_one_drawn_before() {
+    let (a, b) = ([20.0, 20.0], [90.0, 65.0]);
+    let zigzag = vec![[20.0, 20.0], [83.1, 27.4], [70.0, 60.0]];
+    let polygon = |corners, ratio| Drawing::Polygon {
+        centre: [60.0, 60.0],
+        radius: 30.0,
+        angle: 0.4,
+        corners,
+        ratio,
+    };
+    let circle = Drawing::Circle {
+        centre: [50.0, 50.0],
+        radius: 14.0,
+    };
+    let sharp = Drawing::Rect { a, b, radius: 0.0 };
+    let drawn = [
+        sharp,
+        Drawing::Rect { a, b, radius: 9.0 },
+        Drawing::Ellipse { a, b },
+        circle.clone(),
+        polygon(6, None),
+        polygon(5, Some(0.5)),
+        Drawing::Line {
+            points: zigzag.clone(),
+            closed: true,
+        },
+        Drawing::Line {
+            points: zigzag,
+            closed: false,
+        },
+        Drawing::Rect {
+            a,
+            b: [28.0, 25.0],
+            radius: 1.5,
+        },
+        Drawing::Circle {
+            centre: a,
+            radius: 3.0,
+        },
+    ];
+    let cut = |l: LoopData, kind: OpKind, how: Cutting| {
+        let mut d = blank();
+        let id = commands::modify::add_shape(&mut d, l).unwrap().value;
+        commands::add_operation(&mut d, &Selection::from([id]), kind).unwrap();
+        commands::scripted::run(&mut d, None, |d| {
+            let m = d.machine.get_or_insert_with(Default::default);
+            machines::set_prop(m, "arcs", post::PropValue::Bool(how.arcs));
+            for o in &mut d.ops {
+                // (a new profile takes the side of the last one)
+                o.p.kind = kind;
+                o.p.tabs = how.tabs;
+                if how.lead {
+                    (o.p.ramp, o.p.lead) = (true, Some(2.0));
+                }
+            }
+        })
+        .unwrap();
+        let units = [Units::Metric, Units::Imperial][usize::from(how.inches)];
+        let p = generate(d.data(), units)?;
+        let codes: Vec<_> = p.notes.iter().map(|n| n.code).collect();
+        Ok::<_, String>((p.gcode(), codes))
+    };
+    let kinds = [
+        OpKind::Outside,
+        OpKind::Inside,
+        OpKind::Online,
+        OpKind::Pocket,
+        OpKind::VCarve,
+        OpKind::Chamfer,
+        OpKind::Drill,
+        OpKind::Bore,
+        OpKind::Draw,
+    ];
+    let lines = Cutting::default();
+    let arcs = Cutting {
+        arcs: true,
+        ..lines
+    };
+    let cuttings = [
+        lines,
+        arcs,
+        Cutting {
+            inches: true,
+            ..arcs
+        },
+        Cutting {
+            tabs: true,
+            ..lines
+        },
+        Cutting { lead: true, ..arcs },
+    ];
+    let mut compared = 0;
+    for how in cuttings {
+        // with arcs, a straight cut may be 0.03 mm from the arc it is written as (`arcs::MAX_SAGITTA`)
+        let within = if how.arcs { 0.05 } else { 0.02 };
+        for (drawing, kind) in drawn.iter().flat_map(|d| kinds.map(|k| (d, k))) {
+            let profile = matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Online);
+            // tabs, ramps and lead-ins are for the profiles; a V-carve has no arcs, and takes most of the time
+            if (how.tabs || how.lead) && !profile || how.arcs && kind == OpKind::VCarve {
+                continue;
+            }
+            let on = format!("{kind:?} of {drawing:?}, {how:?}");
+            let was = cut(legacy(drawing), kind, how);
+            let is = cut(drawing.shape().expect("draws"), kind, how);
+            let (was, is) = match (was, is) {
+                (Ok(was), Ok(is)) => (was, is),
+                // such as an outside cut of an open line
+                (was, is) => {
+                    assert_eq!(was.err(), is.err(), "{on}");
+                    continue;
+                }
+            };
+            compared += 1;
+            assert_eq!(was.1, is.1, "{on}: the notes");
+            let unit = if how.inches { 25.4 } else { 1.0 };
+            let (a, b) = (places(&was.0, unit), places(&is.0, unit));
+            assert_eq!(a.is_empty(), b.is_empty(), "{on}");
+            let apart = |a: &[Pt3], b: &[Pt3]| farthest(a, b).max(farthest(b, a));
+            if !matches!(kind, OpKind::Pocket | OpKind::VCarve) && a.len() > 1 {
+                // the cut starts on the same corner or up to 0.4 mm along from there: the plunge, the ramp and the tabs go along, and a
+                // lead-in turns with the outline
+                let off = apart(&a, &b);
+                assert!(off < if how.lead { 0.6 } else { 0.4 }, "{on}: {off}");
+                let walls = if how.lead {
+                    let plain = Cutting { lead: false, ..how };
+                    let plain = cut(legacy(drawing), kind, plain).expect("cuts");
+                    farthest(&flat(&places(&plain.0, unit)), &flat(&b))
+                } else {
+                    apart(&flat(&a), &flat(&b))
+                };
+                assert!(walls < within, "{on}: the walls, {walls}");
+            }
+            // the box of the whole path, the deepest cut included
+            let ends = |p: &[Pt3]| -> [f64; 6] {
+                std::array::from_fn(|i| {
+                    let of = p.iter().map(|q| if i < 3 { q[i] } else { -q[i - 3] });
+                    of.fold(f64::INFINITY, f64::min)
+                })
+            };
+            let off = (ends(&a).iter().zip(ends(&b)))
+                .filter(|(p, q)| *p != q)
+                .map(|(p, q)| (p - q).abs())
+                .fold(0.0, f64::max);
+            // (the V goes on into a rounded corner as far as the points of its outline lead it)
+            let within = match kind {
+                OpKind::VCarve => 0.12,
+                _ if how.lead => 0.06,
+                _ => within,
+            };
+            assert!(off < within, "{on}: the box, {off}");
+        }
+    }
+    assert_eq!(compared, 209);
+}
+
+/// Every design tool takes a drawn shape as it took the one drawn before: it is offered or refused for the same reason, and with its
+/// default settings it plans as many edits.
+#[test]
+fn every_design_tool_takes_a_drawn_shape_as_the_one_drawn_before() {
+    let points = vec![[20.0, 20.0], [83.1, 27.4], [70.0, 60.0]];
+    let closed = true;
+    let mut all = drawings();
+    all.push(Drawing::Line { points, closed });
+    for drawing in all {
+        let of = |l: LoopData| {
+            let mut d = blank();
+            let id = commands::modify::add_shape(&mut d, l).unwrap().value;
+            let other = shapes::new_rect([30.0, 30.0], [130.0, 45.0], 0.0, None);
+            let other = commands::modify::add_shape(&mut d, other).unwrap().value;
+            let mut said = vec![];
+            for sel in [Selection::from([id]), Selection::from([id, other])] {
+                d.set_selection(sel);
+                let ctx = ToolContext::of(&d);
+                for t in tools::REGISTRY {
+                    let of = t.descriptor();
+                    if of.id == tools::to_curve::ID {
+                        continue; // for what is no curve yet
+                    }
+                    let why = t.available(&ctx).err().map(|e| format!("{e:?}"));
+                    let plan = t.plan(&ctx, &Values::defaults(of.fields));
+                    said.push((of.id, why, plan.map(|p| p.edits.len()).ok()));
+                }
+            }
+            said
+        };
+        let (was, is) = (of(legacy(&drawing)), of(drawing.shape().expect("draws")));
+        for (was, is) in was.iter().zip(&is) {
+            assert_eq!(was, is, "{drawing:?}");
+        }
+    }
+}
+
+/// Clean up's Simplify thins a drawn line as it thinned a polyline, and leaves it a curve shape.
+#[test]
+fn clean_up_simplifies_a_drawn_line() {
+    let points = vec![[0.0, 0.0], [20.0, 0.05], [40.0, 0.0], [40.0, 30.0]];
+    let closed = false;
+    let l = Drawing::Line { points, closed }.shape().expect("draws");
+    let rect = Drawing::Rect {
+        a: [0.0, 0.0],
+        b: [0.05, 9.0],
+        radius: 0.0,
+    };
+    let mut all = [l, rect.shape().expect("draws")];
+    let rect = all[1].clone();
+    let scope = [0, 1].into();
+    assert_eq!(patiocnc_core::cleanup::simplify(&mut all, &scope, 0.1), 1);
+    let c = all[0].native().expect("a curve").contour();
+    assert_eq!(c.node_count(), 3);
+    assert_eq!(all[1], rect, "what was drawn as a rectangle stays one");
 }
 
 #[test]

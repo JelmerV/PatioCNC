@@ -2,6 +2,7 @@
 use super::snap::*;
 use super::*;
 use crate::app::DrawKind;
+use patiocnc_core::shapes::Drawing;
 
 /// The shape the active tool draws by dragging, from the tool and its options; None for the tools that place by clicking.
 pub(super) fn draw_kind(app: &App) -> Option<DrawKind> {
@@ -47,10 +48,20 @@ pub(crate) struct DrawEval {
     pub b: [f64; 2],
     /// The new shapes, empty when the drag is too small to make one.
     pub loops: Vec<patiocnc_core::model::LoopData>,
-    /// The exact circle made (centre and radius), when the shape is one: the Circle tool's, or the Ellipse tool's in a square
-    /// box. Its shape in `loops` is the native circle (`shapes::circle_shape`) and the commit adds the same contour.
-    pub circle: Option<([f64; 2], f64)>,
+    /// What a tool that makes one shape drew. Its shape is the one in `loops`, and the commit adds this.
+    pub drawing: Option<Drawing>,
     pub hud: DrawHud,
+}
+
+/// A drag shorter than this (mm) draws nothing.
+const MIN_DRAG_MM: f64 = 0.01;
+
+/// The shape `d` makes, and `d` itself; nothing when it is too small, or not `long` enough a drag.
+fn made(d: Drawing, long: bool) -> (Vec<patiocnc_core::model::LoopData>, Option<Drawing>) {
+    match d.shape().filter(|_| long) {
+        Some(l) => (vec![l], Some(d)),
+        None => (vec![], None),
+    }
 }
 
 /// The centre of a drill point (its octagon's box), not its first vertex.
@@ -84,32 +95,22 @@ pub(super) fn evaluate(
             };
             let (dx, dy) = (active.p[0] - start[0], active.p[1] - start[1]);
             let (r, angle) = (dx.hypot(dy), dy.atan2(dx));
-            let loops = match kind {
-                DrawKind::BoltCircle => shapes::bolt_circle(
-                    start,
-                    r,
-                    angle,
-                    o.point_count.round() as usize,
-                    o.point_sweep,
-                    None,
-                ),
-                DrawKind::Polygon => {
-                    let inner = if o.poly_star {
-                        Some(o.poly_inner / 100.0)
-                    } else {
-                        None
-                    };
-                    shapes::new_polygon(start, r, angle, o.poly_sides.round() as usize, inner, None)
-                        .into_iter()
-                        .collect()
-                }
-                _ => (r > 0.01)
-                    .then(|| shapes::circle_shape(start, r))
-                    .flatten()
-                    .into_iter()
-                    .collect(),
+            let drawing = match kind {
+                DrawKind::Polygon => Some(o.polygon(start, r, angle)),
+                DrawKind::Circle => Some(Drawing::Circle {
+                    centre: start,
+                    radius: r,
+                }),
+                _ => None,
             };
-            let circle = (kind == DrawKind::Circle && !loops.is_empty()).then_some((start, r));
+            let (loops, drawing) = match drawing {
+                Some(d) => made(d, r > MIN_DRAG_MM),
+                None => {
+                    let n = o.point_count.round() as usize;
+                    let holes = shapes::bolt_circle(start, r, angle, n, o.point_sweep, None);
+                    (holes, None)
+                }
+            };
             let hud = match kind {
                 DrawKind::BoltCircle => DrawHud::Holes {
                     n: loops.len(),
@@ -124,7 +125,7 @@ pub(super) fn evaluate(
                 a: start,
                 b: active.p,
                 loops,
-                circle,
+                drawing,
                 hud,
             }
         }
@@ -184,31 +185,22 @@ pub(super) fn evaluate(
                     a,
                     b,
                     loops,
-                    circle: None,
+                    drawing: None,
                     hud,
                 };
             }
-            // an ellipse in a square box is a circle: the exact one the Circle tool draws
-            let circle = (kind == DrawKind::Ellipse && w > 0.01 && shapes::box_is_square(a, b))
-                .then(|| ([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], w / 2.0));
-            let loops = if w > 0.01 && h > 0.01 {
-                match circle {
-                    Some((c, r)) => shapes::circle_shape(c, r).into_iter().collect(),
-                    None if kind == DrawKind::Rect => {
-                        vec![shapes::new_rect(a, b, o.rectangle_radius(), None)]
-                    }
-                    None => vec![shapes::new_ellipse(a, b, None)],
-                }
-            } else {
-                vec![]
+            let drawing = match kind {
+                DrawKind::Rect => o.rectangle(a, b),
+                _ => Drawing::Ellipse { a, b },
             };
+            let (loops, drawing) = made(drawing, w > MIN_DRAG_MM && h > MIN_DRAG_MM);
             DrawEval {
                 kind,
                 active,
                 a,
                 b,
-                circle: circle.filter(|_| !loops.is_empty()),
                 loops,
+                drawing,
                 hud: DrawHud::Size(w, h),
             }
         }
@@ -222,28 +214,16 @@ pub(super) fn draw_anchor(app: &App, kind: DrawKind, press: Sample) -> [f64; 2] 
 }
 
 /// Adds the shapes of a finished drawing drag: drill points stay in the tool (and nothing is selected), any other shape is selected
-/// and hands back to the Select tool. One undo step either way. A circle is added as the exact native circle it was shown as.
+/// and hands back to the Select tool. One undo step either way.
 pub(super) fn commit_draw(app: &mut App, e: DrawEval) {
-    let mut loops = e.loops;
-    if loops.is_empty() {
-        return;
-    }
-    if let Some((c, r)) = e.circle {
-        app.add_circle(c, r);
-        return;
-    }
-    match e.kind {
-        DrawKind::PointGrid | DrawKind::BoltCircle => {
-            app.stamp_layer(&mut loops);
-            let r = patiocnc_core::commands::add_shapes(&mut app.doc, None, loops);
-            app.command(r);
-            app.doc.sel_mut().clear();
-        }
-        _ => {
-            if let Some(l) = loops.pop() {
-                app.add_loop(l);
-            }
-        }
+    if let Some(d) = e.drawing {
+        app.add_drawn(&d);
+    } else if !e.loops.is_empty() {
+        let mut points = e.loops;
+        app.stamp_layer(&mut points);
+        let r = patiocnc_core::commands::add_shapes(&mut app.doc, None, points);
+        app.command(r);
+        app.doc.sel_mut().clear();
     }
 }
 

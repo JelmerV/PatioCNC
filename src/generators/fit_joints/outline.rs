@@ -5,6 +5,7 @@ use super::Frame;
 use crate::curve::Seg;
 use crate::model::native::affine;
 use crate::model::LoopData;
+use crate::shapes::numbers::turned_round;
 use crate::shapes::{corner_radius, rect_along, S};
 
 /// How far (µm, each coordinate) a point derived from the curve may be from the point the fit put there.
@@ -52,13 +53,11 @@ pub(super) fn remade(member: &LoopData, fitted: &LoopData) -> Option<LoopData> {
     None
 }
 
-/// The place in a member's points of point `k` of the `n` the set's last shapes have. A mirrored member runs the other way round: a
-/// polyline from the last point back to the first, a curve from its first node.
+/// The place in a member's points of point `k` of the `n` the set's last shapes have. A mirrored member runs the other way round.
 pub(crate) fn point_on(member: &LoopData, reversed: bool, n: usize, k: usize) -> usize {
-    match (reversed, member.is_native()) {
-        (false, _) => k,
-        (true, false) => n - 1 - k,
-        (true, true) => (n - k) % n,
+    match reversed {
+        false => k,
+        true => turned_round(member, n, k),
     }
 }
 

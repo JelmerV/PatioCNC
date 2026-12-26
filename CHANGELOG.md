@@ -17,9 +17,14 @@ which is not changed. PutiaCNC projects still open.
   independent. `Ctrl+D` now makes an independent copy.
 - **An imported drawing is one group.** Double-click it before you edit its points.
 - **Resize a group** with its handles or its width and height, unless it has linked copies.
+- **Shapes you draw stay adjustable:** type the corner radius of a rectangle, the sides of a polygon or the points of a star in the
+  inspector, also after moving, turning or resizing it. A turned rectangle, polygon or star that you stretch by one side becomes a plain
+  path, and a message says so. Drawn ellipses, circles and rounded corners are true curves now.
+- **Convert to curve** (*Modify → Curve*) makes a curve shape of an imported or older outline, and can find the arcs in it. *Edit points*
+  now works on nodes in shapes of straight lines too.
 - **The design tools work on groups** without opening them, such as Offset, Fillet, Combine and Tile Fill.
 - **Linked offsets, fillets, tile fills and inlays stay linked in a group.** An inlay whose pocket would need more than one plug is
-  refused, with the reason.
+  refused, with the reason. A linked fillet on selected corners stays on them when you mirror, reverse or add points to its source.
 - **Layers and Objects are two lists.** Click a layer to select what is on it; drag in Objects to move shapes into or out of a group.
 - **A click takes the outline you touch**, no longer the empty inside of a shape. In Operations it takes the whole group, but one shape of an
   imported drawing.

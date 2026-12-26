@@ -217,7 +217,7 @@ pub(super) fn event(
             };
             // a frame that would make no valid curve is skipped: the curve stays at the last good one
             if let Ok(next) = next {
-                if contour_of(app, id).as_ref() != Some(&next) {
+                if app.edited_curve().is_none_or(|(_, c)| *c != next) {
                     app.set_curve(id, next, true);
                 }
             }
@@ -283,10 +283,6 @@ pub(super) fn event(
         }
         CanvasEvent::SecondaryClick => {}
     }
-}
-
-fn contour_of(app: &App, id: patiocnc_core::ids::ObjectId) -> Option<Contour> {
-    patiocnc_core::commands::curves::contour_of(&app.doc, id).cloned()
 }
 
 pub(super) fn key(app: &mut App, k: CanvasKey) {

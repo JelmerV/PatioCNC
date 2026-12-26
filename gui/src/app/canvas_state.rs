@@ -3,9 +3,12 @@
 use crate::app::{Drag, Mode, NodeDrag};
 use crate::canvas::{CurveMarks, CurveMarksKey};
 use eframe::egui::Vec2;
+use patiocnc_core::curve::Contour;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
+use patiocnc_core::model::LoopData;
 use patiocnc_core::selection::Selection;
+use patiocnc_core::shapes::Drawing;
 use std::collections::BTreeSet;
 
 /// The 2D view's overlays: what is drawn on top of the design. Grouped so that the workspace round-trip can copy them
@@ -137,6 +140,23 @@ impl ShapeOptions {
             self.rect_radius
         } else {
             0.0
+        }
+    }
+
+    /// What the Rectangle tool draws between two corners.
+    pub fn rectangle(&self, a: [f64; 2], b: [f64; 2]) -> Drawing {
+        let radius = self.rectangle_radius();
+        Drawing::Rect { a, b, radius }
+    }
+
+    /// What the Polygon tool draws about `centre`, its first corner in the direction `angle` (radians).
+    pub fn polygon(&self, centre: [f64; 2], radius: f64, angle: f64) -> Drawing {
+        Drawing::Polygon {
+            centre,
+            radius,
+            angle,
+            corners: self.poly_sides.round() as u32,
+            ratio: self.poly_star.then_some(self.poly_inner / 100.0),
         }
     }
 }
@@ -312,6 +332,8 @@ pub struct CanvasState {
     /// Shape whose points are being edited, the selected points, the running drag and the simplify settings.
     pub node_edit: Option<ObjectId>,
     pub node_sel: BTreeSet<usize>,
+    /// The shape being edited and the contour it is edited as, worked out when the shape changes (`App::edited_curve`).
+    pub edited_contour: std::cell::RefCell<Option<(LoopData, Option<std::rc::Rc<Contour>>)>>,
     /// The marks of the curve being edited, worked out once a frame (`canvas::tools::curve_nodes`).
     pub curve_marks: std::cell::RefCell<Option<(CurveMarksKey, std::rc::Rc<CurveMarks>)>>,
     /// The smooth nodes of the curve being edited that "Make corner" released: their next handle drag moves one handle
@@ -387,6 +409,7 @@ impl Default for CanvasState {
             tab_drag: None,
             node_edit: None,
             node_sel: BTreeSet::new(),
+            edited_contour: Default::default(),
             curve_marks: Default::default(),
             node_corners: BTreeSet::new(),
             node_drag: NodeDrag::None,

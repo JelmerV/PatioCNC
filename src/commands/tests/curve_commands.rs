@@ -43,7 +43,8 @@ fn an_added_contour_is_a_native_selected_shape_and_undo_takes_it_away() {
 fn an_added_circle_is_an_exact_native_circle_in_one_step() {
     let mut d = doc();
     let before = d.history().undo_len();
-    let id = curves::add_circle(&mut d, [10.0, 20.0], 5.0).unwrap().value;
+    let circle = |centre, radius| crate::shapes::Drawing::Circle { centre, radius };
+    let id = (curves::add_drawn(&mut d, &circle([10.0, 20.0], 5.0)).unwrap()).value;
     let l = shape(&d, id);
     assert!(l.is_native() && l.cr.is_none() && crate::shapes::is_circle(l));
     assert_eq!(
@@ -57,7 +58,7 @@ fn an_added_circle_is_an_exact_native_circle_in_one_step() {
         Some("Add circle")
     );
     assert!(matches!(
-        curves::add_circle(&mut d, [0.0, 0.0], 0.0),
+        curves::add_drawn(&mut d, &circle([0.0, 0.0], 0.0)),
         Err(curves::CurveCommandError::Geometry(_))
     ));
 }

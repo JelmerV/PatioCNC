@@ -12,7 +12,7 @@
 //!   Tabs on an open path do nothing, and are there again when it is closed.
 //! - **The chosen start** keeps its place on the outline too. Opening a curve drops it: it is for a closed outline.
 use super::{
-    contour_to_edit, editable, put_contour, set_contour, shape_to_edit, CurveCommandError,
+    contour_to_edit, nodes_editable, put_contour, set_contour, shape_to_edit, CurveCommandError,
 };
 use crate::commands::{outcome, run_selecting, Outcome};
 use crate::curve::{Contour, CurveError, Edited, JoinEnds, Moves, NodeType};
@@ -34,7 +34,8 @@ pub struct TypesSet {
 }
 
 /// Gives the nodes `nodes` of the curve `id` the type `t` ([`Contour::with_node_type`]), as one step: each that can take it, in
-/// order; the others stay as they are and are listed. Refused when none can.
+/// order; the others stay as they are and are listed. Refused when none can. A primitive whose nodes are all of the type they have
+/// already keeps its record: that is no edit.
 pub fn set_node_types(
     doc: &mut Document,
     id: ObjectId,
@@ -56,7 +57,11 @@ pub fn set_node_types(
     if let (0, Some((_, e))) = (set, refused.first()) {
         return Err(CurveCommandError::Curve(*e));
     }
-    let changed = if m == c {
+    let drawn = doc.data().loops.iter().find(|l| l.id == id);
+    let drawn = drawn.is_some_and(|l| l.primitive().is_some());
+    let as_it_was = (m.start, &m.segs) == (c.start, &c.segs)
+        && (0..c.node_count()).all(|k| m.node_type(k) == c.node_type(k));
+    let changed = if m == c || drawn && as_it_was {
         Changed::default()
     } else {
         set_contour(doc, id, m, false)?.changed
@@ -79,7 +84,7 @@ pub fn delete_nodes(
         c.without_nodes(nodes)
     };
     let c = c.map_err(CurveCommandError::Curve)?;
-    put_contour(doc, id, c, i18n::tr("Delete nodes"), false)
+    put_contour(doc, id, c, i18n::tr("Delete nodes"), None)
 }
 
 /// Deletes segment `seg` of the curve `id` ([`Contour::without_seg`]): a closed curve opens there, an open one becomes the pieces
@@ -147,28 +152,27 @@ pub fn join_nodes(
     for (old, moves) in [(sa, j.first), (sb, j.second)] {
         became.say(old.clone(), Became::Moved(vec![first.0], moves));
     }
-    let o = run_selecting(
-        doc,
-        Some(label),
-        |d| {
-            if let Some(l) = d.loops.iter_mut().find(|l| l.id == first.0) {
-                *l = new;
-            }
-            became.carry(d);
-            shapes::delete_shapes(d, &Selection::from([second.0]));
-        },
-        |()| Some(Selection::from([first.0])),
-    )?;
+    let join = |doc: &mut Document| {
+        run_selecting(
+            doc,
+            Some(label),
+            |d| {
+                if let Some(l) = d.loops.iter_mut().find(|l| l.id == first.0) {
+                    *l = new;
+                }
+                became.carry(d);
+                shapes::delete_shapes(d, &Selection::from([second.0]));
+            },
+            |()| Some(Selection::from([first.0])),
+        )
+    };
+    let o = doc.on_purpose(join)?;
     Ok(outcome(doc, first.0, o.changed))
 }
 
 /// The contour of the loose shape `id`, which may be edited; else why not.
 fn curve_to_edit(doc: &Document, id: ObjectId) -> Result<Contour, CurveCommandError> {
-    let sel = Selection::from([id]);
-    editable(doc, &sel)?;
-    if let Some(why) = why::reshape_selection(doc.data(), &sel) {
-        return Err(CurveCommandError::NotEditable(why));
-    }
+    nodes_editable(doc, id)?;
     contour_to_edit(doc, id)
 }
 
@@ -188,13 +192,15 @@ fn take_apart(
         l.set_native(c, ce)?;
         made.push(l);
     }
-    let o = run_selecting(
-        doc,
-        Some(label),
-        |d| put_pieces(d, old, made, moves),
-        |ids| Some(ids.iter().copied().collect()),
-    )?;
-    Ok(o)
+    let put = |doc: &mut Document| {
+        run_selecting(
+            doc,
+            Some(label),
+            |d| put_pieces(d, old, made, moves),
+            |ids| Some(ids.iter().copied().collect()),
+        )
+    };
+    Ok(doc.on_purpose(put)?)
 }
 
 /// [`take_apart`] on the project: the ids of the pieces.
@@ -211,9 +217,20 @@ fn put_pieces(
     let places: Vec<usize> = std::iter::once(at)
         .chain(d.loops.len()..d.loops.len() + made.len() - 1)
         .collect();
-    d.loops.extend(made.iter().skip(1).cloned());
+    // a box or a fitted set has the shapes its record names: it goes on with the first piece, which it finds changed by hand
+    let set = (d.groups.iter()).position(|g| Some(g.id) == old.grp && g.generated.is_some());
+    // (put away meanwhile: a record that names a shape twice is dropped)
+    let record = set.and_then(|g| d.groups[g].generated.take());
+    d.loops
+        .extend(made.iter().skip(1).cloned().map(|l| LoopData {
+            grp: l.grp.filter(|_| set.is_none()),
+            ..l
+        }));
     d.loops[at] = made[0].clone();
     crate::flute::normalize_ids(d);
+    if let Some(g) = set {
+        d.groups[g].generated = record;
+    }
     let ids: Vec<ObjectId> = places.iter().map(|&i| d.loops[i].id).collect();
     let mut became = Succession::default();
     became.say(old, Became::Moved(ids.clone(), moves));

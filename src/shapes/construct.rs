@@ -37,9 +37,8 @@ pub fn new_rect(a: [f64; 2], b: [f64; 2], r: f64, op: Option<OperationId>) -> Lo
     l
 }
 
-/// The exact circle the Circle tool draws (native curves CV2d increment 4): a native shape of two half arcs
-/// ([`crate::curve::Contour::circle_of`]) with its derived points, no `cr` mark; `None` for a radius it cannot have. The
-/// preview draws it and `commands::curves::add_circle` adds the same contour.
+/// An exact circle that is a plain curve: a native shape of two half arcs ([`crate::curve::Contour::circle_of`]) without the record
+/// that the Circle tool's has (`shapes::Drawing::Circle`), as the tool drew it before; `None` for a radius it cannot have.
 pub fn circle_shape(c: [f64; 2], r: f64) -> Option<LoopData> {
     let mut l = LoopData::default();
     let k = crate::curve::Contour::circle_of(c, r).ok()?;

@@ -70,4 +70,4 @@ cargo test --test integration robin_feeder::             # it is up to date, cut
 
 ## Publishing
 
-Publishing requires maintainer authorization. Select GitHub Actions as Pages source and dispatch [Pages](../../.github/workflows/pages.yml) on the intended revision. It uploads website/ and serializes deployments. Verify the deployed URL before changing public homepage links. Local tests do not establish deployment.
+Select GitHub Actions as Pages source and allow release tags in the github-pages environment. Publishing a release (including a preview) or promoting a prerelease deploys the current default branch. The download button reads GitHub’s latest stable release on page load and offers a labeled preview only before the first stable release. For manual deployments, dispatch [Pages](../../.github/workflows/pages.yml) on the intended revision. It uploads website/ and serializes deployments. Verify the deployed URL before changing public homepage links. Local tests do not establish deployment.

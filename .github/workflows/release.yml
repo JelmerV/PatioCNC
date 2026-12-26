@@ -1,13 +1,15 @@
 name: Release builds
 
-# Started by hand from the Actions tab (Run workflow, on main). It builds the AppImage, the dmg and the Windows zip and puts them on a DRAFT
+# Push vX.Y.Z to stage a private prerelease draft for that tag, or start by hand from the Actions tab (Run workflow, on main). It builds the AppImage, the dmg and the Windows zip and puts them on a DRAFT
 # release named after the version in gui/Cargo.toml, on the commit that was built, with that version's section of CHANGELOG.md as its
-# notes. Nothing is public until the draft is published on the releases page, which creates the tag on that commit. A failed build leaves
+# notes. Nothing is public until the draft is published on the releases page, which creates a missing tag on that commit. A failed build leaves
 # only a draft to delete. Untick "Make a draft release" to build without a release (the files are then kept as workflow artifacts).
 # The files: patiocnc-<version>-x86_64.AppImage (+ .zsync), PatioCNC-<version>-macos.dmg, PatioCNC-<version>-windows-x86_64.zip,
 # PatioCNC-<version>-windows-x86_64.msi (the Windows installer, WiX v3; unsigned, so SmartScreen may warn: docs/windows.md); the
 # AppImage's desktop file, metainfo and icon, and the dmg's bundle id, are the app id io.github.jelmerv.patiocnc (packaging/).
 on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
     inputs:
       draft:
@@ -29,7 +31,8 @@ permissions:
 
 jobs:
   draft:
-    if: ${{ inputs.draft && !inputs.msi_only }}
+    # GitHub also sends push events when tags are deleted.
+    if: ${{ !github.event.deleted && (github.event_name == 'push' || inputs.draft) && !inputs.msi_only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -39,24 +42,59 @@ jobs:
         run: |
           VER=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)
           TAG="v$VER"
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+          flags=()
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [ "$GITHUB_REF_NAME" != "$TAG" ]; then
+              echo "::error::Expected tag $TAG from gui/Cargo.toml"; exit 1
+            fi
+            flags+=(--verify-tag --prerelease)
+          elif git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
             echo "::error::The tag $TAG already exists. Bump the version in Cargo.toml, or delete that tag and its release first."; exit 1
           fi
           # a release of this version that is already public is left alone; an old draft of it is replaced
           found=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | [.id, .draft] | @tsv")
           if [ -n "$found" ]; then
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              echo "::error::$TAG already has a release or draft. Inspect it before retrying."; exit 1
+            fi
             if [ "$(echo "$found" | head -1 | cut -f2)" = true ]; then
               echo "$found" | cut -f1 | while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
             else echo "::error::$TAG is already published."; exit 1; fi
           fi
           # the notes are the version's section of CHANGELOG.md (from its "## <version>" heading to the next "## ")
-          awk -v v="## $VER" '$0 == v { on = 1; next } on && /^## / { exit } on' CHANGELOG.md > notes.md
-          if [ ! -s notes.md ]; then echo "::error::CHANGELOG.md has no section \"## $VER\". Write it before releasing."; exit 1; fi
+          awk -v v="## $VER" '$0 == v { on = 1; next } on && /^## / { exit } on' CHANGELOG.md > changes.md
+          if [ ! -s changes.md ]; then echo "::error::CHANGELOG.md has no section \"## $VER\". Write it before releasing."; exit 1; fi
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          cat > notes.md <<EOF
+          ## Download PatioCNC
+
+          | System | Download |
+          | --- | --- |
+          | Windows x64 | [Installer (.msi)]($base/PatioCNC-$VER-windows-x86_64.msi) · [Portable (.zip)]($base/PatioCNC-$VER-windows-x86_64.zip) |
+          | macOS (Intel and Apple silicon) | [Disk image (.dmg)]($base/PatioCNC-$VER-macos.dmg) |
+          | Linux x64 | [AppImage]($base/patiocnc-$VER-x86_64.AppImage) |
+
+          [Installation help](https://jelmerv.github.io/PatioCNC/#install)
+
+          EOF
+          # Keep safety and compatibility notices above the fold.
+          if grep -qx '<!-- release-details -->' changes.md; then
+            sed '/^<!-- release-details -->$/,$d' changes.md >> notes.md
+            sed -i '1,/^<!-- release-details -->$/d' changes.md
+          fi
+          cat >> notes.md <<EOF
+
+          <details>
+          <summary>What's new in $TAG</summary>
+
+          EOF
+          cat changes.md >> notes.md
+          printf '\n\n</details>\n' >> notes.md
           printf '\n---\nBuilt by the Release builds workflow from commit %s.\n' "$GITHUB_SHA" >> notes.md
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md "${flags[@]}"
   linux-appimage:
     needs: draft
-    if: ${{ !cancelled() && !inputs.msi_only && needs.draft.result != 'failure' }}
+    if: ${{ !cancelled() && !github.event.deleted && !inputs.msi_only && needs.draft.result != 'failure' }}
     # the oldest runner on purpose: an AppImage runs on systems with the same glibc or newer
     runs-on: ubuntu-22.04
     steps:
@@ -101,15 +139,16 @@ jobs:
             patiocnc-*-x86_64.AppImage.zsync
       - name: Version
         id: ver
-        if: ${{ inputs.draft }}
+        if: ${{ github.event_name == 'push' || inputs.draft }}
         shell: bash
         run: echo "tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
       - name: Attach to the draft release
-        if: ${{ inputs.draft }}
+        if: ${{ github.event_name == 'push' || inputs.draft }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           draft: true
+          prerelease: ${{ github.event_name == 'push' }}
           target_commitish: ${{ github.sha }}
           files: |
             patiocnc-*-x86_64.AppImage
@@ -117,7 +156,7 @@ jobs:
 
   macos-dmg:
     needs: draft
-    if: ${{ !cancelled() && !inputs.msi_only && needs.draft.result != 'failure' }}
+    if: ${{ !cancelled() && !github.event.deleted && !inputs.msi_only && needs.draft.result != 'failure' }}
     # The packaging script cross-compiles both architectures. Prefer the Intel pool to avoid Arm queue shortages.
     runs-on: ${{ inputs.macos_runner || 'macos-15-intel' }}
     steps:
@@ -135,22 +174,23 @@ jobs:
           path: PatioCNC-*-macos.dmg
       - name: Version
         id: ver
-        if: ${{ inputs.draft }}
+        if: ${{ github.event_name == 'push' || inputs.draft }}
         shell: bash
         run: echo "tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
       - name: Attach to the draft release
-        if: ${{ inputs.draft }}
+        if: ${{ github.event_name == 'push' || inputs.draft }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           draft: true
+          prerelease: ${{ github.event_name == 'push' }}
           target_commitish: ${{ github.sha }}
           files: |
             PatioCNC-*-macos.dmg
 
   windows-zip:
     needs: draft
-    if: ${{ !cancelled() && !inputs.msi_only && needs.draft.result != 'failure' }}
+    if: ${{ !cancelled() && !github.event.deleted && !inputs.msi_only && needs.draft.result != 'failure' }}
     runs-on: windows-latest
     defaults:
       run:
@@ -174,22 +214,23 @@ jobs:
           path: PatioCNC-*-windows-x86_64.zip
       - name: Version
         id: ver
-        if: ${{ inputs.draft }}
+        if: ${{ github.event_name == 'push' || inputs.draft }}
         shell: bash
         run: echo "tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
       - name: Attach to the draft release
-        if: ${{ inputs.draft }}
+        if: ${{ github.event_name == 'push' || inputs.draft }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           draft: true
+          prerelease: ${{ github.event_name == 'push' }}
           target_commitish: ${{ github.sha }}
           files: |
             PatioCNC-*-windows-x86_64.zip
 
   windows-msi:
     needs: draft
-    if: ${{ !cancelled() && needs.draft.result != 'failure' }}
+    if: ${{ !cancelled() && !github.event.deleted && needs.draft.result != 'failure' }}
     runs-on: windows-latest
     defaults:
       run:
@@ -229,7 +270,7 @@ jobs:
         shell: pwsh
         run: ./.github/ci/smoke-msi.ps1
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        if: ${{ !cancelled() && !github.event.deleted && steps.package.outcome == 'success' }}
         with:
           name: windows-msi
           path: PatioCNC-*-windows-x86_64.msi
@@ -244,15 +285,16 @@ jobs:
           retention-days: 14
       - name: Version
         id: ver
-        if: ${{ inputs.draft && !inputs.msi_only }}
+        if: ${{ (github.event_name == 'push' || inputs.draft) && !inputs.msi_only }}
         shell: bash
         run: echo "tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
       - name: Attach to the draft release
-        if: ${{ inputs.draft && !inputs.msi_only }}
+        if: ${{ (github.event_name == 'push' || inputs.draft) && !inputs.msi_only }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           draft: true
+          prerelease: ${{ github.event_name == 'push' }}
           target_commitish: ${{ github.sha }}
           files: |
             PatioCNC-*-windows-x86_64.msi

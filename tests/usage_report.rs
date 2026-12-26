@@ -251,6 +251,157 @@ fn tables_print_as_text_and_csv() {
     );
 }
 
+/// Minimal strict RFC 4180 parser (CRLF record terminator) to verify `Table::csv` round-trips.
+fn parse_rfc4180(input: &str) -> Vec<Vec<String>> {
+    let bytes = input.as_bytes();
+    let mut i = 0;
+    let mut rows = Vec::new();
+    while i < bytes.len() {
+        let mut row = Vec::new();
+        loop {
+            if i < bytes.len() && bytes[i] == b'"' {
+                i += 1;
+                let mut cell = String::new();
+                loop {
+                    assert!(
+                        i < bytes.len(),
+                        "unterminated quoted field in CSV: {input:?}"
+                    );
+                    if bytes[i] == b'"' {
+                        if i + 1 < bytes.len() && bytes[i + 1] == b'"' {
+                            cell.push('"');
+                            i += 2;
+                        } else {
+                            i += 1;
+                            break;
+                        }
+                    } else {
+                        let ch = input[i..].chars().next().unwrap();
+                        cell.push(ch);
+                        i += ch.len_utf8();
+                    }
+                }
+                row.push(cell);
+            } else {
+                let start = i;
+                while i < bytes.len() && bytes[i] != b',' && bytes[i] != b'\r' && bytes[i] != b'\n'
+                {
+                    assert_ne!(
+                        bytes[i], b'"',
+                        "unescaped quote in unquoted field in CSV: {input:?}"
+                    );
+                    i += 1;
+                }
+                row.push(input[start..i].to_string());
+            }
+            if i < bytes.len() && bytes[i] == b',' {
+                i += 1;
+                continue;
+            }
+            assert!(
+                i + 1 < bytes.len() && bytes[i] == b'\r' && bytes[i + 1] == b'\n',
+                "expected CRLF record terminator at byte {i} in CSV: {input:?}"
+            );
+            i += 2;
+            break;
+        }
+        rows.push(row);
+    }
+    rows
+}
+
+#[test]
+fn csv_escapes_commas_quotes_and_newlines() {
+    let table = Table {
+        name: "escaping",
+        columns: vec!["plain", "has,comma", "has\"quote", "has\nnewline"],
+        rows: vec![
+            vec![
+                "simple".into(),
+                String::new(),
+                "a,b".into(),
+                "say \"hi\"".into(),
+            ],
+            vec![
+                "\"quoted\"".into(),
+                "\"\"".into(),
+                "line1\nline2".into(),
+                "line1\rline2".into(),
+            ],
+            vec![
+                "win\r\nbreak".into(),
+                "\"a, b\"\nc\r\nd".into(),
+                "trailing\"".into(),
+                "leading\n".into(),
+            ],
+        ],
+    };
+
+    let csv = table.csv();
+    let expected = [
+        r#"plain,"has,comma","has""quote","has"#,
+        "\n",
+        "newline\"\r\n",
+        r#"simple,,"a,b","say ""hi""""#,
+        "\r\n",
+        r#""""quoted""","""""""#,
+        ",\"line1\nline2\",\"line1\rline2\"\r\n",
+        "\"win\r\nbreak\",\"\"\"a, b\"\"\nc\r\nd\",\"trailing\"\"\",\"leading\n\"\r\n",
+    ]
+    .concat();
+    assert_eq!(csv, expected);
+
+    let parsed = parse_rfc4180(&csv);
+    let mut want_rows: Vec<Vec<String>> =
+        vec![table.columns.iter().map(|s| (*s).to_string()).collect()];
+    want_rows.extend(table.rows.clone());
+    assert_eq!(parsed, want_rows);
+
+    let empty = Table {
+        name: "empty",
+        columns: vec!["a,b", "c\"d"],
+        rows: Vec::new(),
+    };
+    assert_eq!(empty.csv(), "\"a,b\",\"c\"\"d\"\r\n");
+    assert_eq!(
+        parse_rfc4180(&empty.csv()),
+        vec![vec!["a,b".to_string(), "c\"d".to_string()]]
+    );
+}
+
+#[test]
+fn overview_csv_escapes_bundle_names_with_quotes_commas_and_newlines() {
+    let mut future = Manifest::this_build(10, day(18));
+    future.schema = 99;
+    future.version = Code::new("9.0.0");
+    let future_zip = bundle::write(&future, &[], &[]).unwrap();
+
+    let quoted_name = "bundle \"alpha\", part 1.zip";
+    let multiline_name = "line1\nline2\r\n\"quoted\".zip";
+    let loaded = report::load([
+        (quoted_name, future_zip.as_slice()),
+        (multiline_name, reshaped().as_slice()),
+    ])
+    .unwrap();
+    let tables = report::reports(&loaded, &[]);
+    let overview = table(&tables, "overview");
+    let csv = overview.csv();
+    let parsed = parse_rfc4180(&csv);
+
+    let skipped_row = parsed
+        .iter()
+        .find(|r| r.first().is_some_and(|c| c == "skipped, newer schema"))
+        .expect("overview CSV has skipped, newer schema row");
+    assert_eq!(
+        skipped_row[1],
+        format!("{quoted_name} (schema 99, 9.0.0); {multiline_name} (schema 100)")
+    );
+    assert!(
+        csv.contains("\"bundle \"\"alpha\"\", part 1.zip (schema 99, 9.0.0); line1\nline2\r\n\"\"quoted\"\".zip (schema 100)\""),
+        "expected RFC 4180 escaped cell in overview CSV:\n{csv}"
+    );
+}
+
 #[test]
 fn a_damaged_bundle_is_an_error_naming_it() {
     let mut b = bundles();

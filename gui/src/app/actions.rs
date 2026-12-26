@@ -219,13 +219,18 @@ impl Shortcut {
     pub fn text(self) -> String {
         let mut s = String::new();
         if self.mods.command {
-            s.push_str("Ctrl+");
+            s.push_str(if cfg!(target_os = "macos") {
+                "Cmd+"
+            } else {
+                "Ctrl+"
+            });
         }
         if self.mods.shift {
             s.push_str("Shift+");
         }
         s.push_str(match self.key {
             Key::Delete => "Del",
+            Key::Comma => ",",
             Key::Backspace => "Backspace",
             Key::Num1 => "1",
             Key::Num2 => "2",
@@ -273,6 +278,15 @@ impl Action {
         self.keys
             .iter()
             .copied()
+            .chain(if cfg!(target_os = "macos") {
+                match self.id {
+                    ActionId::Preferences => Some(cmd(Key::Comma)),
+                    ActionId::Quit => Some(cmd(Key::W)),
+                    _ => None,
+                }
+            } else {
+                None
+            })
             .chain(self.tool.and_then(|d| d.shortcut).and_then(chord))
     }
 }

@@ -1192,7 +1192,10 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                         1 => machine_step(ui, &mut app.ui.setup),
                         2 => details_step(ui, &mut app.ui.setup),
                         3 => tools_step(ui, &mut app.ui.setup),
-                        _ => finish_step(ui, &app.ui.setup),
+                        _ => {
+                            finish_step(ui, &app.ui.setup);
+                            ui.label(app.ui.prefs.navigation.hint());
+                        },
                     }
                     ui.add_space(6.0);
                 });

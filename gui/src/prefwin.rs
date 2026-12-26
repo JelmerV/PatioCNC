@@ -76,6 +76,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 crate::toolmgr::rlabel(ui, lw, tr("Navigation"));
                 app.ui.prefs.navigation.choose(ui, field_w(ui).min(220.0));
             });
+            ui.weak(app.ui.prefs.navigation.hint());
             ui.horizontal(|ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Display DPI"));
                 let mut dpi = crate::zoomcard::display_dpi(ctx, app.ui.prefs.display_dpi);
@@ -211,6 +212,13 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     if let Some(d) = crate::toolmgr::config_dir() { let _ = std::fs::create_dir_all(&d); let _ = open::that_detached(d); }
                 }
             });
+            #[cfg(target_os = "macos")]
+            {
+                if let Some(dir) = crate::toolmgr::config_dir() {
+                    ui.weak(dir.display().to_string());
+                }
+                ui.weak(tr("If access is denied, choose another folder or grant access in Privacy & Security, then retry."));
+            }
             ui.add_space(6.0);
             section(ui, tr("Backup"));
             ui.horizontal(|ui| {

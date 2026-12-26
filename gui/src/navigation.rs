@@ -12,6 +12,15 @@ pub enum Mode {
 }
 
 impl Mode {
+    pub fn hint(self) -> &'static str {
+        use patiocnc_core::i18n::tr;
+        if self == Self::Trackpad || (self == Self::Automatic && cfg!(target_os = "macos")) {
+            tr("Pan with two fingers or Space + drag. Pinch to zoom.")
+        } else {
+            tr("Pan with Space + drag. Zoom with the wheel or pinch.")
+        }
+    }
+
     fn label(self) -> &'static str {
         use patiocnc_core::i18n::tr;
         match self {

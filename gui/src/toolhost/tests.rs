@@ -172,7 +172,14 @@ fn a_tool_key_reads_as_a_shortcut() {
         key: 'Q',
     };
     let s = crate::app::actions::chord(c).expect("a key");
-    assert_eq!(s.text(), "Ctrl+Shift+Q");
+    assert_eq!(
+        s.text(),
+        if cfg!(target_os = "macos") {
+            "Cmd+Shift+Q"
+        } else {
+            "Ctrl+Shift+Q"
+        }
+    );
 }
 
 /// Two overlapping rectangles and a far circle, all selected.

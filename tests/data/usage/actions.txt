@@ -74,6 +74,7 @@ CurveArcs
 CurveCubics
 CurveCorner
 CurveSmooth
+CurveSymmetric
 CurveReverse
 CurveOpenClose
 CurveFromPolyline

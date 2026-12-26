@@ -576,6 +576,39 @@ fn a_drag_counts_the_corners_from_where_it_began() {
     r.holds("after the drag");
 }
 
+/// A side bent, or handles pulled out of a corner: the fillet lets go and says so, also when the side is not one of the picked
+/// corner. Bent and put back within the drag it stays, and undo links it again.
+#[test]
+fn a_side_that_is_bent_lets_the_fillet_go() {
+    for kind in [Kind::Polyline, Kind::Curve, Kind::Drawn] {
+        for side in 0..4 {
+            let mut r = Rig::new(kind, &RECT, 2);
+            let id = r.source();
+            let c = curves::shape_to_edit(&r.d, id).expect("editable");
+            let c = c.native().expect("a curve").contour().clone();
+            let groups = r.d.data().groups.clone();
+            let bent = |by: f64| c.with_seg_bent(side, 0.4, [by, by]).expect("bends");
+            for by in [3.0, 6.0, 0.0] {
+                curves::set_contour(&mut r.d, id, bent(by), true).expect("a frame");
+            }
+            r.d.end_continuous();
+            r.holds("bent and put back");
+            assert_eq!(r.d.take_follow_note(), None);
+            curves::set_contour(&mut r.d, id, bent(6.0), true).expect("a frame");
+            r.d.end_continuous();
+            unlinked(&mut r);
+            assert_eq!(r.d.data().groups, groups);
+            r.holds("linked again");
+            let at = c.node(side).expect("a corner");
+            let to = [at[0] + 5.0, at[1] + 9.0];
+            let c = c.with_handles_pulled(side, crate::curve::Handle::Start, to);
+            curves::set_contour(&mut r.d, id, c.expect("pulls"), true).expect("a frame");
+            r.d.end_continuous();
+            unlinked(&mut r);
+        }
+    }
+}
+
 /// Every angle and side twice, and a square box: only the place says which corner is rounded.
 const EVEN: [Pt; 6] = [
     [20.0, 20.0],

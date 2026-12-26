@@ -33,7 +33,7 @@ pub struct TypesSet {
     pub refused: Vec<(usize, CurveError)>,
 }
 
-/// Gives the nodes `nodes` of the curve `id` the type `t` ([`Contour::with_node_type`]), as one step: each that can take it, in
+/// Gives the nodes `nodes` of the curve `id` the type `t` ([`Contour::with_node_types`]), as one step: each that can take it, in
 /// order; the others stay as they are and are listed. Refused when none can. A primitive whose nodes are all of the type they have
 /// already keeps its record: that is no edit.
 pub fn set_node_types(
@@ -43,17 +43,8 @@ pub fn set_node_types(
     t: NodeType,
 ) -> Result<Outcome<TypesSet>, CurveCommandError> {
     let c = curve_to_edit(doc, id)?;
-    let (mut m, mut done) = (c.clone(), (0, vec![]));
-    for &n in nodes {
-        match m.with_node_type(n, t) {
-            Ok(next) => {
-                m = next;
-                done.0 += 1;
-            }
-            Err(e) => done.1.push((n, e)),
-        }
-    }
-    let (set, refused) = done;
+    let (m, refused) = c.with_node_types(nodes, t);
+    let set = nodes.len() - refused.len();
     if let (0, Some((_, e))) = (set, refused.first()) {
         return Err(CurveCommandError::Curve(*e));
     }

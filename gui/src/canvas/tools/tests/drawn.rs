@@ -51,7 +51,7 @@ impl Rig {
         self.app.do_redo();
         assert_eq!(self.one(), &l);
     }
-    fn act_on(&mut self, id: ObjectId, action: ActionId) {
+    pub(super) fn act_on(&mut self, id: ObjectId, action: ActionId) {
         self.app.doc.set_selection(Selection::from([id]));
         let ctx = self.ctx.clone();
         self.app.run_action(&ctx, action);
@@ -305,7 +305,7 @@ fn edit_points_on_a_polyline_changes_it_with_the_first_edit_only() {
 }
 
 /// A drawing with a text, a box or a fitted set, made by its own tool, near the lower left corner.
-fn set_of(kind: &str) -> Rig {
+pub(super) fn set_of(kind: &str) -> Rig {
     use crate::app::ToolWin;
     use patiocnc_core::settings::FieldContext;
     use patiocnc_core::tools::{boxes, fit_joints};

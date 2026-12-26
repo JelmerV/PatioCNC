@@ -250,18 +250,22 @@ fn a_handle_at_a_smooth_node_beside_a_line_stays_on_its_tangent() {
         Contour::new([0.0, 0.0])
             .line([20.0, 0.0])
             .cubic([24.0, 0.0], [35.0, 10.0], [40.0, 0.0]);
-    // without stored types it is free, as it always was
-    let free = c.with_handle_smooth(1, Handle::Start, [30.0, 5.0]).unwrap();
-    assert_eq!(free.handles_at(1).1.unwrap().1, [30.0, 5.0]);
     let s = c.with_node_type(1, Smooth).unwrap();
+    // a stored corner is free
+    let free = c.with_node_type(1, Corner).unwrap();
+    let m = (free.with_handle_smooth(1, Handle::Start, [30.0, 5.0])).unwrap();
+    assert_eq!(m.handles_at(1).1.unwrap().1, [30.0, 5.0]);
+    let m = free.with_node(0, [20.0, -30.0]).unwrap();
+    assert_eq!(m.handles_at(1).1.unwrap().1, [24.0, 0.0]);
     let m = s.with_handle_smooth(1, Handle::Start, [30.0, 5.0]).unwrap();
     assert!(near(m.handles_at(1).1.unwrap().1, [30.0, 0.0]));
     // behind the node it stops just in front of it
     let m = s.with_handle_smooth(1, Handle::Start, [3.0, 5.0]).unwrap();
     assert!(near(m.handles_at(1).1.unwrap().1, [20.001, 0.0]));
     assert_eq!(m.node_type(1), Some(Smooth));
-    // when the line turns, the handle turns with it and keeps its length
+    // when the line turns, the handle turns with it and keeps its length, also at a node that only reads as smooth
     for m in [
+        c.with_node(0, [20.0, -30.0]).unwrap(),
         s.with_node(0, [20.0, -30.0]).unwrap(),
         s.with_nodes_moved(&BTreeSet::from([0]), [20.0, -30.0])
             .unwrap(),
@@ -270,8 +274,6 @@ fn a_handle_at_a_smooth_node_beside_a_line_stays_on_its_tangent() {
         assert_eq!(m.node_type(1), Some(Smooth));
         check(&m);
     }
-    let free = c.with_node(0, [20.0, -30.0]).unwrap();
-    assert_eq!(free.handles_at(1).1.unwrap().1, [24.0, 0.0]);
     // an arc whose radius changes turns its tangent
     let c = Contour::new([0.0, 0.0])
         .arc([20.0, 0.0], 0.5)

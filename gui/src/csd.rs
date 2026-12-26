@@ -1075,6 +1075,12 @@ pub fn tall_dialog<'a>(
     win
 }
 
+/// Whether the user has moved the dialog from its starting spot.
+pub fn moved(ctx: &egui::Context, title: &str) -> bool {
+    let off = ctx.data(|d| d.get_temp::<egui::Vec2>(dialog_key(window_layer(title))));
+    off.is_some_and(|v| v != egui::Vec2::ZERO)
+}
+
 /// Where a dialog goes: its starting spot plus however far the user has dragged it by the header. The dialog as a whole (its borders,
 /// not its anchor point) stays inside the window below the header, so it can go over the side panels and the 3D half.
 pub fn spot(ctx: &egui::Context, title: &str, base: Pos2) -> Pos2 {

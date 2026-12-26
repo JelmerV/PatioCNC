@@ -5,7 +5,7 @@
 use super::{Action as Request, App, Mode, Scope, Step, ToolWin};
 use crate::frame::Side;
 use eframe::egui::{self, Key, Modifiers, Ui};
-use patiocnc_core::curve::SegType;
+use patiocnc_core::curve::{NodeType as Node, SegType};
 use patiocnc_core::drawing_export::Format;
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::tools::{Chord, ToolDescriptor};
@@ -98,6 +98,7 @@ pub enum ActionId {
     CurveCubics,
     CurveCorner,
     CurveSmooth,
+    CurveSymmetric,
     CurveReverse,
     CurveOpenClose,
     CurveFromPolyline,
@@ -472,8 +473,9 @@ pub static ACTIONS: &[Action] = &[
     act!(CurveLines, n_("Segments to lines"), Modify, Design, keys: [], palette: Some("curve node segment straight"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Line), tip: n_("The segments at the selected nodes of the curve become straight lines")),
     act!(CurveArcs, n_("Segments to arcs"), Modify, Design, keys: [], palette: Some("curve node segment arc circle round"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Arc), tip: n_("The segments at the selected nodes of the curve become circular arcs")),
     act!(CurveCubics, n_("Segments to curves"), Modify, Design, keys: [], palette: Some("curve node segment bezier cubic handles"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Cubic), tip: n_("The segments at the selected nodes of the curve become curves with handles. An arc becomes curves within a quarter of the job accuracy of it."), tip_with: |a| a.curve_cubics_tip()),
-    act!(CurveCorner, n_("Make corner"), Modify, Design, keys: [], palette: Some("curve node corner cusp break handle"), why: |a| a.curve_corner_why(), run: |a, _| a.make_curve_corner(), tip: n_("The next drag of a handle of the selected smooth nodes moves that handle alone")),
-    act!(CurveSmooth, n_("Make smooth"), Modify, Design, keys: [], palette: Some("curve node smooth tangent align handle"), why: |a| a.curve_smooth_why(), run: |a, _| a.make_curve_smooth(), tip: n_("The handles of the selected nodes line up through the node, each keeping its length")),
+    act!(CurveCorner, n_("Corner node"), Modify, Design, keys: [], palette: Some("curve type corner cusp break handle"), why: |a| a.curve_type_why(Node::Corner), run: |a, _| a.set_curve_type(Node::Corner), short: n_("Corner"), tip: n_("Each handle of the selected nodes moves on its own")),
+    act!(CurveSmooth, n_("Smooth node"), Modify, Design, keys: [], palette: Some("curve type smooth tangent align handle"), why: |a| a.curve_type_why(Node::Smooth), run: |a, _| a.set_curve_type(Node::Smooth), short: n_("Smooth"), tip: n_("The handles of the selected nodes stay in line through the node, each with its own length")),
+    act!(CurveSymmetric, n_("Symmetric node"), Modify, Design, keys: [], palette: Some("curve type symmetric mirror equal handle"), why: |a| a.curve_type_why(Node::Symmetric), run: |a, _| a.set_curve_type(Node::Symmetric), short: n_("Symmetric"), tip: n_("The handles of the selected nodes stay in line through the node and equally long")),
     act!(CurveReverse, n_("Reverse curve"), Modify, Design, keys: [], palette: Some("curve direction flip"), why: |a| some(patiocnc_core::why::curves_in(&patiocnc_core::tools::ToolContext::of(&a.doc))), run: |a, _| a.reverse_selected_curves()),
     act!(CurveOpenClose, n_("Open or close curve"), Modify, Design, keys: [], palette: Some("curve closed open join"), why: |a| a.curve_close_why(), run: |a, _| a.toggle_curve_closed()),
     tool_act!(

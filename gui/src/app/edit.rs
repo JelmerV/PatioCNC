@@ -218,7 +218,11 @@ impl App {
 
     pub(super) fn step(&mut self, s: Scope, undo: bool) {
         // not in the middle of a drag on the canvas: the drag would go on from where it started, on top of the step
-        if !matches!(self.canvas.drag, super::Drag::None) {
+        let nodes = &self.canvas.node_drag;
+        if !matches!(self.canvas.drag, super::Drag::None)
+            || nodes.edits_curve()
+            || matches!(nodes, super::NodeDrag::Move { .. })
+        {
             return;
         }
         // a placed text is selected as a whole, but its letters may be more or fewer after the step: follow the text, not the shape ids
@@ -280,8 +284,6 @@ impl App {
         } else {
             patiocnc_core::usage::Event::Redo
         });
-        // released nodes are numbered on the curve before the step: let them go rather than release another node
-        self.canvas.node_corners.clear();
         self.follow_nodes(curve, |p| p);
         self.doc.sel_mut().retain(|id| !group_selected.contains(id));
         self.after_history(&c);

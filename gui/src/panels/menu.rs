@@ -212,7 +212,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                     app.menu_item(ui, id);
                 }
                 ui.separator();
-                for id in [A::CurveCorner, A::CurveSmooth] {
+                for id in [A::CurveCorner, A::CurveSmooth, A::CurveSymmetric] {
                     app.menu_item(ui, id);
                 }
                 ui.separator();

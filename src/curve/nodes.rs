@@ -1,12 +1,13 @@
 //! Node editing on a contour (native curves CV2d, increment 2; curves everywhere AC1b): the nearest point (where a click
 //! splits a segment), moving several nodes at once, changing the kind of the segments at selected nodes and an arc's radius;
-//! what a node's type means and does ([`types`]), deleting nodes ([`delete`]) and taking a contour apart or joining two
-//! ([`parts`]). Each returns a new validated contour and leaves `self` as it is.
+//! what a node's type means and does ([`types`]), what a drag of a handle, a node with Shift or a segment does ([`gestures`]),
+//! deleting nodes ([`delete`]) and taking a contour apart or joining two ([`parts`]). Each returns a new validated contour and leaves `self` as it is.
 //!
 //! **Segment kinds** change on every segment that touches a selected node ([`Contour::segs_at`]). An arc that becomes
 //! cubics is approximated within the tolerance given (the GUI passes the source share of the job accuracy,
 //! `commands::curves::arc_to_cubic_tolerance`), and the largest deviation is returned so that it can be said.
 mod delete;
+mod gestures;
 mod parts;
 mod types;
 
@@ -90,43 +91,55 @@ fn nearest_on(from: Pt, s: &Seg, p: Pt) -> (f64, Pt) {
                 (1.0, to)
             }
         }
-        Seg::Cubic { .. } => {
-            // the best of dense samples, then Newton steps on (B(t) - p) · B'(t) kept inside [0, 1]
+        Seg::Cubic { c1, c2, to } => {
+            // the chords of short pieces, then Newton steps in each piece that may come nearer than the best: where a curve
+            // crosses itself or turns back, the nearest chord can be on the other branch
             const N: usize = 64;
-            let mut best = (0.0, f64::INFINITY);
-            for k in 0..=N {
-                let t = k as f64 / N as f64;
-                let d = dist(seg_eval(from, s, t), p);
-                if d < best.1 {
-                    best = (t, d);
+            let at: [Pt; N + 1] = std::array::from_fn(|k| seg_eval(from, s, k as f64 / N as f64));
+            let best = (at.iter().map(|q| dist(*q, p))).fold(f64::INFINITY, f64::min);
+            // how far a piece can be off its chord
+            let bend = |a: Pt, b: Pt, c: Pt| dist(add(a, c), scale(b, 2.0));
+            let off = 0.75 * bend(from, c1, c2).max(bend(c1, c2, to)) / (N * N) as f64;
+            let mut best = (0.0, from, best + off + 1e-9);
+            for k in 0..N {
+                let (a, d) = (at[k], sub(at[k + 1], at[k]));
+                let t = (dot(sub(p, a), d) / dot(d, d).max(1e-300)).clamp(0.0, 1.0);
+                if dist(add(a, scale(d, t)), p) - off > best.2 {
+                    continue;
+                }
+                let (t, q) = nearest_from(from, s, p, (k as f64 + t) / N as f64, 1.0 / N as f64);
+                let d = dist(q, p);
+                if d < best.2 {
+                    best = (t, q, d);
                 }
             }
-            let mut t = best.0;
-            for _ in 0..8 {
-                let q = sub(seg_eval(from, s, t), p);
-                let d1 = super::seg_deriv(from, s, t);
-                let h = 1e-6;
-                let d2 = scale(
-                    sub(
-                        super::seg_deriv(from, s, (t + h).min(1.0)),
-                        super::seg_deriv(from, s, (t - h).max(0.0)),
-                    ),
-                    1.0 / ((t + h).min(1.0) - (t - h).max(0.0)),
-                );
-                let f = dot(q, d1);
-                let df = dot(d1, d1) + dot(q, d2);
-                if df.abs() < 1e-18 {
-                    break;
-                }
-                let next = (t - f / df).clamp(0.0, 1.0);
-                if dist(seg_eval(from, s, next), p) > dist(seg_eval(from, s, t), p) {
-                    break;
-                }
-                t = next;
-            }
-            (t, seg_eval(from, s, t))
+            (best.0, best.1)
         }
     }
+}
+
+/// Newton steps on (B(t) - p) · B'(t) from `t`, kept within `reach` of it and inside [0, 1], while they come nearer to `p`: the
+/// parameter and the point.
+fn nearest_from(from: Pt, s: &Seg, p: Pt, mut t: f64, reach: f64) -> (f64, Pt) {
+    let (low, high) = ((t - reach).max(0.0), (t + reach).min(1.0));
+    for _ in 0..8 {
+        let q = sub(seg_eval(from, s, t), p);
+        let d1 = super::seg_deriv(from, s, t);
+        let h = 1e-6;
+        let (a, b) = ((t - h).max(0.0), (t + h).min(1.0));
+        let d2 = sub(super::seg_deriv(from, s, b), super::seg_deriv(from, s, a));
+        let f = dot(q, d1);
+        let df = dot(d1, d1) + dot(q, scale(d2, 1.0 / (b - a)));
+        if df.abs() < 1e-18 {
+            break;
+        }
+        let next = (t - f / df).clamp(low, high);
+        if dist(seg_eval(from, s, next), p) > dist(seg_eval(from, s, t), p) {
+            break;
+        }
+        t = next;
+    }
+    (t, seg_eval(from, s, t))
 }
 
 /// The bulge of the arc from `a` through `m` to `b`, when the three points make a valid arc within [`MAX_ABS_MM`].

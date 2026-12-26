@@ -376,7 +376,7 @@ fn arms(c: &Contour, n: usize) -> (Option<Pt>, Option<Pt>) {
     (i.map(|(_, q)| sub(q, p)), o.map(|(_, q)| sub(q, p)))
 }
 
-/// Make smooth (CV2d increment 4): the handles end collinear through the node, each keeping its length; a handle on its
+/// A node made smooth: the handles end collinear through the node, each keeping its length; a handle on its
 /// node gets a third of its chord; a line or an arc on one side sets the direction; nothing else moves.
 #[test]
 fn make_smooth_aligns_the_handles_and_keeps_their_lengths() {
@@ -459,6 +459,21 @@ fn make_smooth_is_refused_where_it_is_not_defined() {
     // the closing node of a closed contour has two sides
     let closed = mixed();
     assert!(closed.with_node_smooth(3).is_ok());
+}
+
+/// A cubic with a small loop: a point on one branch beside the crossing was given one on the other branch.
+#[test]
+fn a_point_on_a_curve_that_crosses_itself_is_its_own_nearest() {
+    let c = Contour::new([91.45, 132.43])
+        .cubic([97.43, 138.26], [64.77, 108.15], [71.82, 110.39])
+        .cubic([110.0, 140.0], [40.0, 140.0], [80.0, 110.0]);
+    for i in 0..2 {
+        for k in 0..=500 {
+            let p = c.eval(i, f64::from(k) / 500.0).unwrap();
+            let n = c.nearest(p).unwrap();
+            assert!(n.dist < 1e-7, "{i} {k}: {n:?}");
+        }
+    }
 }
 
 fn dot2(a: Pt, b: Pt) -> f64 {

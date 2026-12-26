@@ -144,11 +144,11 @@ pub enum CurveError {
     NoArea,
     /// An arc radius under half the arc's chord.
     RadiusTooSmall,
-    /// Make smooth: the node is an end of an open contour (it has one side).
+    /// Smooth: the node is an end of an open contour (it has one side).
     EndNode,
-    /// Make smooth: no cubic meets at the node (lines and arcs have no handle to align).
+    /// Smooth: no cubic meets at the node (lines and arcs have no handle to align).
     NoHandle,
-    /// Make smooth: the direction through the node is not defined (its neighbours and handles all lie on it).
+    /// Smooth: the direction through the node is not defined (its neighbours and handles all lie on it).
     NoDirection,
     /// Symmetric: a line or an arc is on one side of the node, so there is no second handle.
     OneHandle,
@@ -355,59 +355,65 @@ impl Contour {
             return Err(CurveError::Empty);
         }
         check_pt(self.start, None)?;
-        for (i, s) in self.segs.iter().enumerate() {
-            let from = self.seg_from(i);
-            let seg = Some(i);
-            match *s {
-                Seg::Line { to } => {
-                    check_pt(to, seg)?;
-                    if dist(from, to) < MIN_LEN_MM {
-                        return Err(CurveError::Degenerate { seg: i });
-                    }
-                }
-                Seg::Arc { to, bulge } => {
-                    check_pt(to, seg)?;
-                    if !bulge.is_finite() {
-                        return Err(CurveError::NotFinite { seg });
-                    }
-                    if dist(from, to) < MIN_LEN_MM {
-                        return Err(CurveError::Degenerate { seg: i });
-                    }
-                    if bulge.abs() <= MIN_BULGE {
-                        return Err(CurveError::BulgeTooSmall { seg: i });
-                    }
-                    if bulge.abs() > MAX_BULGE {
-                        return Err(CurveError::BulgeTooLarge { seg: i });
-                    }
-                    // The whole circle must stay in range, not only the end points: its centre is
-                    // written as I/J and offset. So an arc of radius above about MAX_ABS_MM is
-                    // refused even when nearly flat; importers turn such a bulge into a line and
-                    // report the deviation (at most the sagitta).
-                    let g = arc_geom(from, to, bulge);
-                    let reach = g.center[0].abs().max(g.center[1].abs()) + g.radius;
-                    if !reach.is_finite() || reach > MAX_ABS_MM {
-                        return Err(CurveError::OutOfRange { seg });
-                    }
-                }
-                Seg::Cubic { c1, c2, to } => {
-                    for p in [c1, c2, to] {
-                        check_pt(p, seg)?;
-                    }
-                    let extent = [c1, c2, to]
-                        .iter()
-                        .map(|&p| dist(from, p))
-                        .fold(0.0, f64::max);
-                    if extent < MIN_LEN_MM {
-                        return Err(CurveError::Degenerate { seg: i });
-                    }
-                }
-            }
+        for i in 0..self.segs.len() {
+            self.check_seg(i)?;
         }
         if self.closed && self.end() != self.start {
             return Err(CurveError::NotClosed);
         }
         if !self.types.is_empty() && self.types.len() != self.node_count() {
             return Err(CurveError::NodeTypes);
+        }
+        Ok(())
+    }
+
+    /// What [`Contour::validate`] checks of segment `i` alone: finite, in range, with a length, a bulge in range.
+    fn check_seg(&self, i: usize) -> Result<(), CurveError> {
+        let seg = Some(i);
+        let from = self.seg_from(i);
+        match *self.segs.get(i).ok_or(CurveError::NoSuchSeg)? {
+            Seg::Line { to } => {
+                check_pt(to, seg)?;
+                if dist(from, to) < MIN_LEN_MM {
+                    return Err(CurveError::Degenerate { seg: i });
+                }
+            }
+            Seg::Arc { to, bulge } => {
+                check_pt(to, seg)?;
+                if !bulge.is_finite() {
+                    return Err(CurveError::NotFinite { seg });
+                }
+                if dist(from, to) < MIN_LEN_MM {
+                    return Err(CurveError::Degenerate { seg: i });
+                }
+                if bulge.abs() <= MIN_BULGE {
+                    return Err(CurveError::BulgeTooSmall { seg: i });
+                }
+                if bulge.abs() > MAX_BULGE {
+                    return Err(CurveError::BulgeTooLarge { seg: i });
+                }
+                // The whole circle must stay in range, not only the end points: its centre is
+                // written as I/J and offset. So an arc of radius above about MAX_ABS_MM is
+                // refused even when nearly flat; importers turn such a bulge into a line and
+                // report the deviation (at most the sagitta).
+                let g = arc_geom(from, to, bulge);
+                let reach = g.center[0].abs().max(g.center[1].abs()) + g.radius;
+                if !reach.is_finite() || reach > MAX_ABS_MM {
+                    return Err(CurveError::OutOfRange { seg });
+                }
+            }
+            Seg::Cubic { c1, c2, to } => {
+                for p in [c1, c2, to] {
+                    check_pt(p, seg)?;
+                }
+                let extent = [c1, c2, to]
+                    .iter()
+                    .map(|&p| dist(from, p))
+                    .fold(0.0, f64::max);
+                if extent < MIN_LEN_MM {
+                    return Err(CurveError::Degenerate { seg: i });
+                }
+            }
         }
         Ok(())
     }

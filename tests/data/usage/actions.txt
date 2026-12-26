@@ -74,8 +74,11 @@ CurveArcs
 CurveCubics
 CurveCorner
 CurveSmooth
+CurveSymmetric
 CurveReverse
 CurveOpenClose
+CurveFromPolyline
+CurveToPath
 CurveToPolyline
 GenBox
 GenRelief

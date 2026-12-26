@@ -128,17 +128,23 @@ impl App {
                 NoteUntil::Closed(ids) => !(d.loops.iter())
                     .chain(d.parts.iter().flat_map(|p| &p.loops))
                     .any(|l| ids.contains(&l.id) && patiocnc_core::cleanup::is_open_path(l)),
+                NoteUntil::Radius(sel, r) => shapes::radius_held(d, sel, *r) == 0,
                 NoteUntil::NotText(g) => !d.groups.iter().any(|x| x.id == *g && x.text.is_some()),
             })
             .map(|(_, s)| s.clone())
             .collect();
+        self.drop_notes(&done);
+    }
+
+    /// Takes the sentences `done` out of the banner.
+    pub(crate) fn drop_notes(&mut self, done: &[String]) {
         if done.is_empty() {
             return;
         }
         self.ui.notes.retain(|(_, s)| !done.contains(s));
         if let Some(mut e) = self.ui.error.take() {
             let level = self.banner_level_with(&e);
-            for s in &done {
+            for s in done {
                 e = e.replacen(s.as_str(), "", 1);
             }
             let e = e.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -218,7 +224,7 @@ impl App {
 
     pub(super) fn step(&mut self, s: Scope, undo: bool) {
         // not in the middle of a drag on the canvas: the drag would go on from where it started, on top of the step
-        if !matches!(self.canvas.drag, super::Drag::None) {
+        if self.canvas.dragging() {
             return;
         }
         // a placed text is selected as a whole, but its letters may be more or fewer after the step: follow the text, not the shape ids
@@ -244,6 +250,7 @@ impl App {
         }
         texts.sort_unstable();
         texts.dedup();
+        let curve = self.edited_curve();
         let task = crate::toolhost::works_on(self);
         let stepped = if undo {
             self.doc.try_undo(s)
@@ -280,8 +287,7 @@ impl App {
         } else {
             patiocnc_core::usage::Event::Redo
         });
-        // released nodes are numbered on the curve before the step: let them go rather than release another node
-        self.canvas.node_corners.clear();
+        self.follow_nodes(curve, |p| p);
         self.doc.sel_mut().retain(|id| !group_selected.contains(id));
         self.after_history(&c);
         let d = self.doc.data();
@@ -405,6 +411,7 @@ impl App {
         if let Some(note) = self.doc.take_follow_note() {
             self.say(Level::Warning, note);
         }
+        self.say_radius_held();
         if let Some(e) = self.doc.take_refusal() {
             let msg = tr_f(
                 "That change was not made: it would have left {why} in the project",
@@ -594,8 +601,14 @@ impl App {
         }
         self.canvas.rotate_mode = false;
         let sel = self.doc.selection().clone();
+        let curve = self.edited_curve().filter(|(id, _)| sel.contains(id));
+        let b = patiocnc_core::parts::selection_bbox(self.doc.data(), &sel).unwrap_or_default();
         let r = patiocnc_core::commands::modify::mirror(&mut self.doc, &sel, left_right);
         self.command(r);
+        self.follow_nodes(curve, |[x, y]| match left_right {
+            true => [b[0] + b[2] - x, y],
+            false => [x, b[1] + b[3] - y],
+        });
     }
 
     /// Mirror-copy: a mirrored copy of the selection beside it (left to right) or above it (top to bottom), at the Array tool's last
@@ -681,12 +694,18 @@ impl App {
         self.added_curve(r);
     }
 
-    /// Adds the exact circle of centre `c` and radius `r` that the Circle tool drew (a native shape, native curves CV2d
-    /// increment 4), as [`App::add_contour`] adds a path: one undo step, selected, back to Select.
-    pub fn add_circle(&mut self, c: [f64; 2], r: f64) {
-        let r = patiocnc_core::commands::curves::add_circle(&mut self.doc, c, r);
+    /// Adds what a drawing tool drew, the shape its preview is, as [`App::add_contour`] adds a path: one undo step, selected,
+    /// back to Select. One that is too small or too large is said, and the tool stays; false then.
+    pub fn add_drawn(&mut self, drawing: &patiocnc_core::shapes::Drawing) -> bool {
+        let mode = self.canvas.mode;
+        let r = patiocnc_core::commands::curves::add_drawn(&mut self.doc, drawing);
+        let added = r.is_ok();
         self.added_curve(r);
         self.canvas.poly.clear();
+        if !added {
+            self.canvas.mode = mode;
+        }
+        added
     }
 
     fn added_curve(

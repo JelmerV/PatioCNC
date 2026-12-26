@@ -4,8 +4,8 @@
 //! become the selection. The tool ends once the fingers are cut.
 use super::corners::{self, CutterFrom};
 use super::{
-    reshape_refusal, Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId,
-    ToolNote, Typed, TypedTool, Unavailable,
+    reshape_refusal, Finish, PlanEdit, Planned, Removed, Scope, ToolContext, ToolDescriptor,
+    ToolId, ToolNote, Typed, TypedTool, Unavailable,
 };
 use crate::i18n::{n_, tr, tr_f, tr_nf};
 use crate::ids;
@@ -283,7 +283,7 @@ impl TypedTool for Fingers {
 pub fn has_rect(d: &ProjectData, sel: &Selection) -> bool {
     d.loops
         .iter()
-        .any(|l| sel.contains(&l.id) && l.rc.is_some() && l.closed())
+        .any(|l| sel.contains(&l.id) && shapes::is_rect(l) && l.closed())
 }
 
 /// The fingers of `p` cut into every selected rectangle, the dogbones (if any) for a cutter of `dog` mm.
@@ -291,7 +291,7 @@ pub fn edits(d: &ProjectData, sel: &Selection, p: &Params, dog: Option<f64>) -> 
     let depth = d.stock.t;
     let rects: Vec<usize> = ids::positions(d, sel)
         .into_iter()
-        .filter(|&i| d.loops[i].rc.is_some() && d.loops[i].closed())
+        .filter(|&i| shapes::is_rect(&d.loops[i]) && d.loops[i].closed())
         .collect();
     if p.edges.iter().all(|e| *e == Edge::Flat) {
         return Planned::nothing(ToolNote::warning(
@@ -330,7 +330,10 @@ pub fn edits(d: &ProjectData, sel: &Selection, p: &Params, dog: Option<f64>) -> 
             ));
         };
         dogs += n;
-        edits.push(PlanEdit::Remove { id: l.id });
+        edits.push(PlanEdit::Remove {
+            id: l.id,
+            to: Removed::Remade,
+        });
         edits.extend(made.into_iter().map(|mut shape| {
             shape.ops = l.ops.clone();
             PlanEdit::Add {

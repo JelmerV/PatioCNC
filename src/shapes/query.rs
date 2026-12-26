@@ -98,9 +98,9 @@ pub(super) fn corner_at(p: &[[f64; 2]], i: usize, closed: bool) -> Option<Corner
     Some((phi, ua, ub, da, db))
 }
 
-/// Number of sharp corners a shape has (circles and ellipses have none).
+/// Number of sharp corners a shape has (circles, ellipses and rounded rectangles have none).
 pub fn corner_count(l: &LoopData) -> usize {
-    if l.el.is_some() || super::is_circle(l) {
+    if super::is_round(l) || super::corner_radius(l).is_some_and(|r| r > 0.0) {
         return 0;
     }
     let p = pts_mm(l);

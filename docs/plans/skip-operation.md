@@ -48,7 +48,7 @@ Checked against `main` at `29a40fe`.
 | Tool numbers come from the rack, the tool, or the order of first use in the program | `toolnum::resolve`, end of `pipeline::finish_program` |
 | A save keeps every tool an operation names, whether it cuts or not | `persistence::project_for_save` |
 | A preset leaves out what belongs to one operation (manual tabs, piece, pause, layers) and keeps the operation's own when it is applied again | `op_presets.rs` |
-| The loader ignores keys it does not know and refuses a file whose `v` is not `CURRENT_VERSION` (5, [G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)) | `persistence/mod.rs` |
+| The loader ignores keys it does not know and refuses a file whose `v` is not `CURRENT_VERSION` ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)) | `persistence/mod.rs` |
 | The time of an operation is the sum of its moves, so an operation without moves shows 0:00 | `Output::timing`, `gui/src/exportui.rs` `review` |
 
 ## Design

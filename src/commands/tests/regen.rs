@@ -45,6 +45,43 @@ fn an_edit_and_what_follows_it_are_one_step_and_undo_redo_never_regenerate() {
     assert_eq!(g.calls(), calls, "undo and redo replay what was recorded");
 }
 
+/// A linked fillet on a picked corner of a generated shape rounds that corner of the one that is made again, in the same step.
+#[test]
+fn a_picked_corner_of_a_generated_shape_is_the_same_one_after_regeneration() {
+    use crate::shapes::linked::{put, Feature};
+    let g = Square::new("sq", 1, Mode::Automatic);
+    let reg: [&dyn DynGenerator; 1] = [&g];
+    let mut doc = squares_doc(&[(5, "sq")]);
+    let source = member(doc.data(), 5);
+    let run = |doc: &mut Document, t: f64| {
+        crate::commands::regen::run_following(doc, &reg, Some("Stock"), false, &[], |d| {
+            d.stock.t = t
+        })
+        .expect("a step")
+        .value
+        .expect("regenerates");
+    };
+    run(&mut doc, 20.0);
+    let f = Feature::Fillet {
+        source,
+        radius_mm: 2.0,
+        corners: Some([2].into()),
+        point_count: Some(4),
+    };
+    crate::commands::run(&mut doc, None, |d| put(d, None, f.clone(), None).map(drop))
+        .expect("a step")
+        .value
+        .expect("puts");
+    run(&mut doc, 30.0);
+    let made = doc.data().groups.iter().find(|g| g.id != 5);
+    let made = made.expect("the fillet");
+    assert_eq!(made.linked.as_ref(), Some(&f));
+    let has = |p: [i64; 2]| side(&doc, made.id).chunks(2).any(|q| q == p);
+    let mm = 1000;
+    assert!(has([0, 0]) && has([30 * mm, 0]) && has([0, 30 * mm]));
+    assert!(!has([30 * mm, 30 * mm]), "the picked one is round");
+}
+
 #[test]
 fn an_edit_that_touches_nothing_runs_no_generator_and_makes_no_step() {
     let g = Square::new("sq", 1, Mode::Automatic);

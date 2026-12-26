@@ -234,6 +234,7 @@ impl App {
         let mut add = false;
         let mut move_to = None;
         let mut instance_delta = None;
+        let mut drawn = None;
         let selected_text = self.selected_text();
         let mut text_action = None;
         let mut request = None;
@@ -261,6 +262,7 @@ impl App {
                         None => {}
                     }
                 }
+                drawn = super::drawn::fields(ui, data, &sel);
                 if let Some(row) = single {
                     edit.name = name_field(ui, row, data, &sel);
                 }
@@ -284,6 +286,9 @@ impl App {
                 goto = usage.navigate;
                 add = usage.add;
             });
+        if let Some(value) = drawn {
+            self.type_drawn_value(&sel, value);
+        }
         if let Some((dx, dy)) = instance_delta {
             let result = patiocnc_core::commands::drag_selection(&mut self.doc, &sel, dx, dy);
             self.command(result);

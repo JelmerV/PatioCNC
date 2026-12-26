@@ -1032,6 +1032,12 @@ pub fn tall_dialog<'a>(
     win
 }
 
+/// Whether the user has moved the dialog from its starting spot.
+pub fn moved(ctx: &egui::Context, title: &str) -> bool {
+    let off = ctx.data(|d| d.get_temp::<egui::Vec2>(dialog_key(window_layer(title))));
+    off.is_some_and(|v| v != egui::Vec2::ZERO)
+}
+
 /// Where a dialog goes: its starting spot plus however far the user has dragged it by the header. The dialog as a whole (its borders,
 /// not its anchor point) stays inside the window below the header, so it can go over the side panels and the 3D half.
 pub fn spot(ctx: &egui::Context, title: &str, base: Pos2) -> Pos2 {
@@ -1401,6 +1407,11 @@ impl ShowFollowing for egui::ScrollArea {
 
 /// Wraps a dialog's contents so that Tab and Shift+Tab stay inside it: `.show(ctx, trapped(|ui| { ... }))`.
 pub fn trapped<R>(f: impl FnOnce(&mut Ui) -> R) -> impl FnOnce(&mut Ui) -> R {
+    trapped_if(true, f)
+}
+
+/// [`trapped`], but Tab from outside comes in only when `calls`: something else on screen is nearer.
+pub fn trapped_if<R>(calls: bool, f: impl FnOnce(&mut Ui) -> R) -> impl FnOnce(&mut Ui) -> R {
     move |ui| {
         let (a, b) = (
             ui.scope_id().with("trap_start"),
@@ -1417,7 +1428,9 @@ pub fn trapped<R>(f: impl FnOnce(&mut Ui) -> R) -> impl FnOnce(&mut Ui) -> R {
                 .and_then(|id| ctx.read_response(id))
                 .is_some_and(|r| r.layer_id == ui.layer_id());
             let now = ctx.cumulative_frame_nr();
-            ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OPEN_DIALOG), (now, a, inside)));
+            if calls || inside {
+                ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OPEN_DIALOG), (now, a, inside)));
+            }
             allow_tab_in(ctx, ui.layer_id());
         }
         if start.gained_focus() || end.gained_focus() {

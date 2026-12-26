@@ -5,9 +5,9 @@
 //! Each plate is found where it stands now (moved, turned or mirrored on its own: `joints::frame::locate` against the plate
 //! as it was made) and the new plate is put in the same place; its shapes keep their ids, operations and tabs while their
 //! number stays. A plate the box no longer has (fewer dividers) goes; a new one is added to the right of the box, clear of
-//! the shapes that are there (`place`). A plate changed by hand is detached from the box (it leaves the group and keeps its
-//! outline) and the note says so, as it does when larger plates came to lie over one another. A locked plate follows like
-//! any other (the lock stops changes by hand, as for finger joints). The outside cut the box made follows the thickness
+//! the shapes that are there (`place`). A plate changed by hand (one that is a curve shape was: the box makes polylines) is
+//! detached from the box (it leaves the group and keeps its outline) and the note says so, as it does when larger plates came to
+//! lie over one another. A locked plate follows like any other (the lock stops changes by hand, as for finger joints). The outside cut the box made follows the thickness
 //! (`t + CUT_BELOW`).
 use super::{
     Dependency, DynGenerator, GeneratorContext, GeneratorDescriptor, GeneratorId, Instance, Member,
@@ -162,7 +162,7 @@ impl DynGenerator for Boxes {
                 .collect();
             let located = old_up
                 .get(pr.panel)
-                .filter(|_| set.len() == 1 + pr.holes.len())
+                .filter(|_| set.len() == 1 + pr.holes.len() && !set.iter().any(|l| l.is_native()))
                 .and_then(|old| locate(old, &set));
             let Some(loc) = located else {
                 // changed by hand: it leaves the box and keeps its outline

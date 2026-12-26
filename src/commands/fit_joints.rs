@@ -17,6 +17,7 @@ use crate::model::{Generated, LoopData, ProjectData, ShapeGroup};
 use crate::parts::lift::{self, Lifted};
 use crate::selection::Selection;
 use crate::settings::Values;
+use crate::shapes::keep::Succession;
 use crate::tools::ToolContext;
 
 pub use crate::generators::fit_joints::{FitParams, SetGroup, Target};
@@ -172,11 +173,13 @@ fn fit_shapes(
     }
     let count = |f: fn(&FeatureOutcome) -> bool| out.outcomes.iter().filter(|o| f(o)).count();
     let members: Vec<ObjectId> = made.iter().map(|l| l.id).collect();
+    let mut became = Succession::default();
     for l in made {
         if let Some(x) = w.loops.iter_mut().find(|x| x.id == l.id) {
-            *x = l;
+            became.replace(x, l);
         }
     }
+    became.carry(w);
     let key = regroup(
         w,
         &members,
@@ -309,7 +312,8 @@ pub fn selected_fit_set(d: &ProjectData, sel: &Selection) -> Option<(i64, FitPar
     }
 }
 
-/// Applies a fitted set's plan (its members replaced, its group) to `scope` of `w`.
+/// Applies a fitted set's plan (its members replaced, its group) to `scope` of `w`. Tabs and starts stay as the generators leave them
+/// when the stock's thickness changes, so that a set fitted there and back is as it was.
 fn apply(w: &mut ProjectData, scope: SetScope, plan: RegenPlan) {
     let (loops, groups) = match scope {
         SetScope::Drawing => (&mut w.loops, &mut w.groups),

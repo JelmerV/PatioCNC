@@ -1,6 +1,6 @@
 //! A contour assembled from segments read one at a time, as an importer reads a drawing: shared by the curve-keeping
 //! DXF and SVG imports.
-use super::{Contour, CurveError, Pt, Seg, MIN_LEN_MM};
+use super::{Contour, CurveError, NodeType, Pt, Seg, MIN_LEN_MM};
 
 /// Gaps up to this (mm) are floating-point rounding, a millionth of the µm grid: they spend nothing.
 pub const NOISE_MM: f64 = 1e-9;
@@ -8,11 +8,15 @@ pub const NOISE_MM: f64 = 1e-9;
 /// Segments with their start, joined end to start: a gap too short for a segment is closed by moving the next start
 /// (its effect is added to the bound `ce`), a longer one by a straight line, as the polyline imports join points. A gap
 /// of at most [`NOISE_MM`] is the rounding of the file's own numbers (an arc's end from its angle meeting a line's end)
-/// and spends nothing.
+/// and spends nothing. The node types of a contour appended ([`Builder::extend`]) stay with its nodes; the nodes the joining
+/// makes are what the geometry says.
 #[derive(Clone, Debug)]
 pub struct Builder {
     start: Option<Pt>,
     segs: Vec<Seg>,
+    /// The nodes with a stored type, by index, in order.
+    types: Vec<(usize, NodeType)>,
+    typed: bool,
     /// How far the contour can be from what was pushed (mm, or drawing units before a map): the sum of every move.
     pub ce: f64,
     min_len: f64,
@@ -25,6 +29,8 @@ impl Default for Builder {
         Builder {
             start: None,
             segs: Vec::new(),
+            types: Vec::new(),
+            typed: false,
             ce: 0.0,
             min_len: MIN_LEN_MM,
             noise: NOISE_MM,
@@ -127,8 +133,13 @@ impl Builder {
 
     /// Append every segment of `c`.
     pub fn extend(&mut self, c: &Contour) {
+        self.typed |= !c.types().is_empty();
         for (i, s) in c.segs.iter().enumerate() {
             self.push(c.seg_from(i), *s);
+            // the node this segment ends at, when it is an inner one with a type of its own
+            if let Some(t) = c.chosen_type(i + 1) {
+                self.types.push((self.segs.len(), t));
+            }
         }
     }
 
@@ -164,11 +175,10 @@ impl Builder {
                 last.set_to(start);
             }
         }
-        let c = Contour {
-            start,
-            segs: self.segs,
-            closed,
-        };
+        let mut c = Contour::of(start, self.segs, closed);
+        if self.typed {
+            c.fill_types(&self.types);
+        }
         Ok((c, self.ce))
     }
 }

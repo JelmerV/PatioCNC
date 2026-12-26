@@ -34,7 +34,7 @@ pub(crate) fn consumed(doc: &Document, plan: &ToolPlan) -> Vec<crate::document::
     if plan.lifted.is_some() {
         let straight: Vec<_> = plan.straightened().collect();
         let of = doc.consumed_curves(&straight).into_iter();
-        out.extend(of.map(|(id, name, _)| (id, name, false)));
+        out.extend(of.map(crate::document::curves::Lost::replaced));
     }
     out
 }

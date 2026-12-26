@@ -356,7 +356,7 @@ fn offset_keeps_circles_and_names_the_curves_it_converts() {
     d.undo(Scope::All).expect("undo");
     assert_eq!(contour(&d, s), slot());
 
-    // a shape that splits: removed for its pieces, still named
+    // a shape that splits: removed for its pieces. It has straight lines alone, so there is no curve to name
     let neck = Contour::new([0.0, 0.0])
         .line([10.0, 0.0])
         .line([10.0, 4.0])
@@ -375,8 +375,7 @@ fn offset_keeps_circles_and_names_the_curves_it_converts() {
     let (mut d, ids) = doc_with(vec![neck.clone()]);
     offset(&mut d, &ids, -1.5, false);
     assert_eq!(d.data().loops.len(), 2, "two pieces");
-    let said = note(&mut d);
-    assert!(said.contains("became a polyline"), "{said}");
+    assert_eq!(note(&mut d), "");
     d.undo(Scope::All).expect("undo");
     assert_eq!(contour(&d, ids[0]), neck);
 
@@ -476,10 +475,10 @@ fn combine_names_the_curves_it_makes_a_polyline_of() {
     assert_eq!((contour(&d, ids[0]), contour(&d, ids[1])), (a, b));
 }
 
-/// Corners: a circle has none (refused with the reason); a curve's corners are rounded into a polyline, named, with its
+/// Corners: a circle has none (refused with the reason); a curve's corners are rounded into a polyline, with its
 /// fillet arcs within the edit's tolerance and its other points on the curve.
 #[test]
-fn corners_round_a_curve_into_a_named_polyline() {
+fn corners_round_a_curve_into_a_polyline() {
     let circle = Contour::circle_of([100.0, 10.0], 10.0).expect("a circle");
     let (mut d, ids) = doc_with(vec![circle, triangle()]);
     d.set_selection(sel(&ids[..1]));
@@ -525,7 +524,7 @@ fn corners_round_a_curve_into_a_named_polyline() {
         edge.min(arc)
     });
     assert!(w <= CURVE_EDIT_TOL_MM + QUANT_ERR_MM, "{w}");
-    assert!(note(&mut d).contains("became a polyline"));
+    assert_eq!(note(&mut d), "", "it had no curve to lose");
     d.undo(Scope::All).expect("undo");
     assert_eq!(contour(&d, ids[1]), triangle());
 }
@@ -553,7 +552,7 @@ fn clean_up_simplify_leaves_curves_as_drawn() {
         .plan(&ToolContext::of(&d), &v)
         .expect("plans");
     let touched = |e: &PlanEdit| match e {
-        PlanEdit::Replace { id, .. } | PlanEdit::Remove { id } => ids.contains(id),
+        PlanEdit::Replace { id, .. } | PlanEdit::Remove { id, .. } => ids.contains(id),
         _ => false,
     };
     assert!(!plan.edits.iter().any(touched), "{:?}", plan.edits);
@@ -867,7 +866,7 @@ fn offset_corner_styles_on_a_curve_make_named_polylines() {
             "{style}: {}",
             to_outline(&l, probe)
         );
-        assert!(note(&mut d).contains("became a polyline"), "{style}");
+        assert_eq!(note(&mut d), "", "{style}: straight lines alone");
     }
 
     // both ways in two copies, replacing the curve: four polylines, the curve named, and Undo brings it back alone
@@ -914,8 +913,8 @@ fn make_smooth_disables_on_already_aligned_line_cubic_node() {
             .cubic([15.0, 0.0], [20.0, 5.0], [20.0, 10.0]);
     let (d, ids) = doc_with(vec![aligned.clone()]);
     let one: std::collections::BTreeSet<usize> = [1].into_iter().collect();
-    let empty = std::collections::BTreeSet::new();
+    let smooth = patiocnc_core::curve::NodeType::Smooth;
     let why =
-        patiocnc_core::why::curve_make_smooth(d.data(), Some(ids[0]), Some(&aligned), &one, &empty);
+        patiocnc_core::why::curve_node_type(d.data(), Some(ids[0]), Some(&aligned), &one, smooth);
     assert_eq!(why, Some("The selected nodes are smooth already"));
 }

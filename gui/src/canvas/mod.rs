@@ -13,6 +13,7 @@ mod hint;
 mod nodes;
 mod palette;
 pub(crate) mod placed;
+mod press;
 mod rulers;
 mod shapes_mesh;
 mod snap;
@@ -35,6 +36,7 @@ use self::handles::*;
 pub use self::hint::{tool_hint, tool_running, view3d_hint, HINTS};
 use self::interact::CanvasFrame;
 use self::nodes::*;
+pub(crate) use self::press::Held;
 use self::render::{sync_textures, RenderPrep};
 pub(crate) use self::rulers::RULER;
 use self::snap::*;
@@ -50,7 +52,7 @@ pub fn claims_escape(app: &App) -> bool {
 /// [`claims_escape`] without the tool windows.
 pub fn works_in_drawing(app: &App) -> bool {
     tools::session(app).is_some()
-        || !matches!(app.canvas.drag, Drag::None)
+        || app.canvas.dragging()
         || app.canvas.rotate_mode
         || (app.canvas.mode != Mode::Select && app.ui.canvas_policy().draw)
 }
@@ -83,6 +85,11 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             })
         });
     }
+    // a drag on the drawing has Esc before anything else, and leaves nothing for the other keys to change
+    let dragging = app.canvas.dragging();
+    if dragging && ctx.input(|i| i.key_pressed(Key::Escape)) {
+        return app.put_drag_back();
+    }
     // egui releases focus at the start of Escape's frame. A menu still owns
     // that key until its contents are drawn, including a row's command menu.
     // A right-click is for the drawing, also when it took the keyboard from a field.
@@ -97,7 +104,15 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // are the keys that mean something only inside a mode or a drag: Esc, Enter and C while drawing a line, the arrows.
     // While a session runs the action list's plain keys are off, and the session has the keys to itself.
     let esc = ctx.input(|i| i.key_pressed(Key::Escape)) && !crate::objlist::dragging(ctx);
-    let keys = tools::keys(ctx);
+    let mut keys = tools::keys(ctx);
+    if dragging {
+        keys.retain(|k| {
+            !matches!(
+                k,
+                tools::CanvasKey::Delete | tools::CanvasKey::Arrows { .. }
+            )
+        });
+    }
     // a session (placing tabs, editing points) has the keys to itself: Esc goes one step back in it
     if let Some(s) = tools::session(app) {
         if esc {
@@ -118,13 +133,6 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             app.close_tool_windows();
         } else if tools::cancel_pending(app) {
             // a registered tool dropped its pending input (the line's points, the measured points)
-        } else if !matches!(app.canvas.drag, Drag::None) {
-            // M2: the drag's content and selection come back, with no step and no reused id
-            app.canvas.drag = Drag::None;
-            let c = app.doc.cancel_continuous();
-            if c.any() {
-                app.after_edit(&c);
-            }
         } else if app.canvas.rotate_mode {
             app.canvas.rotate_mode = false;
             app.canvas.rot_pivot = None;
@@ -261,6 +269,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     }
     tools::end_disallowed(app, &policy);
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
+    press::note_widget(&ctx, &resp);
     let rect = resp.rect;
     let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     let zero = app.doc.data().stock.work_zero_xy();

@@ -34,7 +34,7 @@ relying on it. Decisions live in the plans, not here.
 - Points are always derived from the contour, never mapped. Mapping would add up to 0.0007 mm per rigid transform on points that already use 0.0053 to 0.0057 mm.
 - `parts::make_part` once moved points without the contour, so a Part lost its curves and cut differently after save and load at a non-default accuracy. Any new code that moves shapes must go through the `shapes::` transform primitives.
 - serde_json's `float_roundtrip` is on, for bit-exact contours. It changes how every number in every file is read; two gallery projects of the time (`cutting-board`, `relief-from-shapes`) save differently from before for that reason, on purpose.
-- The file version is chosen per file (3 with any `cv`, else 2) in every writer, recovery snapshots included. `LoopData` does not deny unknown fields, so a curve file stamped 2 would open in an old build and silently lose its curves.
+- `LoopData` does not deny unknown fields, so an old build would open a file with a new key and silently lose it. That is why every new key raises the one project format (`CURRENT_VERSION`).
 - A few hundred bytes of `cv` can ask for millions of points: `MAX_SHAPE_POINTS` (250 000) and `MAX_LOAD_POINTS` (5 000 000) bound it on load, import and edit. Count cached and freshly lowered points the same way or the refusal depends on cache state.
 - Display expansion of arrays lowers every copy each frame: 25.7 ms against 2.6 ms legacy for 990 copies until the per-thread derived-points cache (16 MB) and the cheaper fingerprint brought it to 4.2 ms. An array larger than the cache is lowered again every frame.
 - A mirrored native shape without a chosen start begins at its first node's image; a mirrored polyline begins at its last point's image. Both are valid; expect the difference in golden diffs.
@@ -77,8 +77,8 @@ relying on it. Decisions live in the plans, not here.
 
 ## Curve authoring and editing (CV2d)
 
-- Smooth or corner is read from the geometry (handles opposite within about half a degree), not stored. "Make corner" is session state only (`CanvasState::node_corners`); undo, redo and Delete empty the set, because node numbers shift and another node could inherit a release.
-- An egui window that writes a value back every frame through an inexact round trip (work zero) creates a phantom undo step per frame. Write only the axis that was typed (`editpoints::tests::the_curve_window_changes_nothing_by_being_shown`).
+- Smooth or corner was read from the geometry (handles opposite within about half a degree) and "Make corner" was session state, which every undo, redo and Delete had to clear because node numbers shift. Curves everywhere (AC1b, AC4a) stores the type with the nodes instead; the reading is what a shape without stored types gets.
+- An egui window that writes a value back every frame through an inexact round trip (work zero) creates a phantom undo step per frame. Write only the axis that was typed (`editcurve::tests::the_curve_window_changes_nothing_by_being_shown`).
 - A drag keeps the contour it began with and builds every frame from it; a frame that makes no valid curve is skipped.
 - `shapes::bbox` and `parts::part_bbox` must read a native shape by its exact curve bounds. The 0.005 mm lowering put a circle's top 0.005 mm low (inspector showed 39.995) and a placed circle turned 30° measured 0.002 mm short per side. CAM reads the box too: Drill's centre on a non-circle and an array's pitch and mirror centre.
 - Use `shapes::is_circle` (legacy `cr` mark or a native circle contour) wherever code asks "is this a circle"; a native circle has no `cr` hint.
@@ -88,7 +88,7 @@ relying on it. Decisions live in the plans, not here.
 - A cubic's midpoint snap is at half its arclength, not parameter 0.5.
 - Translate refusal reasons themselves (`tr(why)`), not an English key inside a translated sentence.
 - `commands::curves::add_contour` must use `document::new_shape_layer_in`, or a curve on the first layer saves a `lay` a polyline does not.
-- Still open: snapping to a curve's own nodes while dragging them; a refit when deleting a node between two cubics (outer handles are kept); typed handle length and angle; a tangent-arc gesture (an arc after a smooth node can kink); Make smooth skips ineligible nodes silently; O (not A) arms a Path arc for one segment; Esc drops the whole path.
+- Still open: a refit when deleting a node between two cubics (outer handles are kept); a tangent-arc gesture (an arc after a smooth node can kink); O (not A) arms a Path arc for one segment; Esc drops the whole path.
 
 ## Kernel evaluation (CV4a): keep `i_overlay`
 

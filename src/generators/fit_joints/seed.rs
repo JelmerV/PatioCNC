@@ -5,7 +5,7 @@
 //! was changed since it was fitted, is taken as it is.
 use std::collections::BTreeMap;
 
-use super::{params_of, stand, Frame};
+use super::{outline, params_of, stand, Frame};
 use crate::fit_joints::Override;
 use crate::model::{FitRecord, Generated, LoopData, ShapeGroup};
 
@@ -25,17 +25,14 @@ fn drawn(l: &LoopData, rec: &FitRecord, frame: &Frame) -> Option<LoopData> {
     let s = rec.design.iter().find(|s| s.id == l.id)?;
     let d = LoopData {
         pts: s.pts.clone(),
+        rc: s.rc,
+        el: s.el,
+        cr: s.cr,
         ..LoopData::default()
     };
-    let square = frame.square();
-    Some(LoopData {
-        pts: frame.put(&d),
-        rc: s.rc.filter(|_| square),
-        el: s.el.filter(|_| square),
-        cr: s.cr,
-        fj: None,
-        ..l.clone()
-    })
+    let mut l = frame.lay(outline::with_outline(l, &d));
+    l.fj = None;
+    Some(l)
 }
 
 /// The start of a fitted set made of `shapes` (closed shapes among `loops`, whose groups are `groups`).

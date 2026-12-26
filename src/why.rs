@@ -198,6 +198,22 @@ pub fn reshape(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
     ))
 }
 
+/// Edit points on the loose shape `l`, and every command on its nodes and segments: not on the result of a linked feature or a locked
+/// shape. A letter, a plate of a box and a part of a fitted set can be edited: its generator sees that it was changed by hand.
+pub fn edit_points(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
+    reshape(d, l).or_else(|| crate::locks::shape(d, l).then_some(LOCKED))
+}
+
+/// The shape `id` has nodes to edit: a loose curve, or a polyline that becomes one with the first edit, which may be changed.
+fn editing(d: &ProjectData, id: crate::ids::ObjectId) -> Reason {
+    let sel = Selection::from([id]);
+    let l = picked(d, &sel).next();
+    editable(d, &sel)
+        .or_else(|| in_part(d, &sel))
+        .or_else(|| edit_points(d, l?))
+        .or_else(|| l?.keeps_polyline().map(|e| e.why()))
+}
+
 /// Reverse and Convert to polyline (native curves CV2d): a curved shape in the selection, which can be edited.
 pub fn curves(d: &ProjectData, sel: &Selection) -> Reason {
     editable(d, sel).or_else(|| in_part(d, sel)).or_else(|| {
@@ -209,102 +225,147 @@ pub fn curves(d: &ProjectData, sel: &Selection) -> Reason {
 
 /// [`curves`] with the shapes of groups included.
 pub fn curves_in(ctx: &crate::tools::ToolContext) -> Reason {
-    match ctx.lifted() {
-        None => curves(ctx.data, ctx.selection),
-        Some(Err(why)) => Some(why),
-        Some(Ok(l)) => curves(&l.data, &l.selection),
-    }
+    in_groups(ctx, curves)
 }
 
-/// Open or close a curve: one curved shape selected.
-pub fn curve_close(d: &ProjectData, sel: &Selection) -> Reason {
-    curves(d, sel).or_else(|| {
-        (picked(d, sel).count() != 1).then_some(n_("Select one curve to open or close it"))
+/// The shape `l` is one of a text, a box or a fitted set, which is made from its settings: converting it, or typing a value it was drawn
+/// with, would be undone or end the set the next time it is made. Says what to do in place of it, for a set in a group too: a text
+/// becomes outlines, and a copy of a plate or a part belongs to no set (`commands::modify::duplicate`).
+pub fn made_from_settings(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
+    use crate::model::generated::Generated;
+    let g = l.grp?;
+    let set = d.groups.iter().find(|x| x.id == g)?;
+    if set.text.is_some() {
+        return Some(n_(
+            "It is a letter of a text: use To outlines on the text first (in a group, open the group first)",
+        ));
+    }
+    Some(match set.generated.as_ref()? {
+        Generated::Box(_) => n_(
+            "It is a plate of a box: duplicate it and change the copy (in a group, open the group first)",
+        ),
+        Generated::FitJoints(_) => n_(
+            "It is a part of a fitted set: duplicate it and change the copy (in a group, open the group first)",
+        ),
+        Generated::ReliefShapes(_) => return None,
     })
 }
 
-/// Segment kinds (line, arc, curve): the points of a curve being edited (`editing`), with `nodes` of its nodes picked.
+/// [`made_from_settings`] of every shape of the selection.
+fn all_made_from_settings(d: &ProjectData, sel: &Selection) -> Reason {
+    let mut why = None;
+    for l in picked(d, sel) {
+        why = Some(made_from_settings(d, l)?);
+    }
+    why
+}
+
+/// Convert to curve: a shape in the selection, those of groups included, that is no curve yet or is one of straight lines alone.
+pub fn to_curve(ctx: &crate::tools::ToolContext) -> Reason {
+    in_groups(ctx, |d, sel| {
+        editable(d, sel).or_else(|| in_part(d, sel)).or_else(|| {
+            if picked(d, sel).any(|l| crate::commands::curves::can_become_curve(d, l)) {
+                return None;
+            }
+            all_made_from_settings(d, sel).or(Some(n_(
+                "Select a polyline: the selected shapes are curves already, or cannot become one",
+            )))
+        })
+    })
+}
+
+/// Convert to path: a shape in the selection, those of groups included, that keeps the values it was drawn, filleted or fingered with.
+pub fn to_path(ctx: &crate::tools::ToolContext) -> Reason {
+    in_groups(ctx, |d, sel| {
+        editable(d, sel).or_else(|| in_part(d, sel)).or_else(|| {
+            let keeps = |l: &crate::model::LoopData| {
+                let had = l.primitive().is_some()
+                    || !l.is_native()
+                        && (crate::shapes::drawn_as(l).is_some()
+                            || l.fillet.is_some()
+                            || l.fj.is_some());
+                had && made_from_settings(d, l).is_none()
+            };
+            if picked(d, sel).any(keeps) {
+                return None;
+            }
+            all_made_from_settings(d, sel).or(Some(n_(
+                "Select a rectangle, ellipse, polygon or star: the selected shapes are plain paths already",
+            )))
+        })
+    })
+}
+
+/// `ask` for the selection with the shapes of groups included.
+fn in_groups(
+    ctx: &crate::tools::ToolContext,
+    ask: impl Fn(&ProjectData, &Selection) -> Reason,
+) -> Reason {
+    match ctx.lifted() {
+        None => ask(ctx.data, ctx.selection),
+        Some(Err(why)) => Some(why),
+        Some(Ok(l)) => ask(&l.data, &l.selection),
+    }
+}
+
+/// Open or close a curve: one shape selected, a curve or a polyline that can become one.
+pub fn curve_close(d: &ProjectData, sel: &Selection) -> Reason {
+    if sel.len() > 1 {
+        return Some(n_("Select one curve to open or close it"));
+    }
+    match picked(d, sel).next() {
+        Some(l) => editing(d, l.id),
+        None => editable(d, sel).or_else(|| in_part(d, sel)),
+    }
+}
+
+/// Segment kinds (line, arc, curve): the points of a curve being edited (`edited`), with `nodes` of its nodes picked.
 pub fn curve_segments(
     d: &ProjectData,
-    editing: Option<crate::ids::ObjectId>,
+    edited: Option<crate::ids::ObjectId>,
     nodes: usize,
 ) -> Reason {
-    let Some(id) = editing else {
+    let Some(id) = edited else {
         return Some(n_("Edit the points of a curve (N) and select a node first"));
     };
-    let sel: Selection = [id].into_iter().collect();
-    curves(d, &sel).or_else(|| {
+    editing(d, id).or_else(|| {
         (nodes == 0).then_some(n_(
             "Select a node: the segments on either side of it change",
         ))
     })
 }
 
-/// Make corner and Make smooth: the points of a curve being edited, with a node selected.
-fn curve_nodes(d: &ProjectData, editing: Option<crate::ids::ObjectId>, nodes: usize) -> Reason {
-    let Some(id) = editing else {
+/// Corner, Smooth and Symmetric: the points of the curve `c` being edited, with a node of `nodes` that can take the type `t` and
+/// does not have it.
+pub fn curve_node_type(
+    d: &ProjectData,
+    edited: Option<crate::ids::ObjectId>,
+    c: Option<&crate::curve::Contour>,
+    nodes: &std::collections::BTreeSet<usize>,
+    t: crate::curve::NodeType,
+) -> Reason {
+    use crate::curve::NodeType;
+    let Some(id) = edited else {
         return Some(n_("Edit the points of a curve (N) and select a node first"));
     };
-    let sel: Selection = [id].into_iter().collect();
-    curves(d, &sel).or_else(|| (nodes == 0).then_some(n_("Select a node of the curve")))
-}
-
-/// Make smooth (native curves CV2d increment 4): a selected node of the edited curve `c` that can be made smooth, or one
-/// released by Make corner (`released`), whose handles then turn together again.
-pub fn curve_make_smooth(
-    d: &ProjectData,
-    editing: Option<crate::ids::ObjectId>,
-    c: Option<&crate::curve::Contour>,
-    nodes: &std::collections::BTreeSet<usize>,
-    released: &std::collections::BTreeSet<usize>,
-) -> Reason {
-    curve_nodes(d, editing, nodes.len()).or_else(|| {
-        let Some(c) = c else {
-            return Some(n_("Edit the points of a curve (N) and select a node first"));
-        };
+    let why = editing(d, id)
+        .or_else(|| (nodes.is_empty() || c.is_none()).then_some(n_("Select a node of the curve")));
+    if let (None, Some(c)) = (why, c) {
         let mut first = None;
-        for &n in nodes {
-            if released.contains(&n) {
-                return None;
-            }
-            match c.with_node_smooth(n) {
-                Ok(_) if !c.is_tangent_smooth(n) => return None,
-                Ok(_) => {}
-                Err(e) => first = first.or(Some(e)),
-            }
+        for &n in nodes.iter().filter(|&&n| c.node_type(n) != Some(t)) {
+            let refused = c.type_refused(n, t)?;
+            first = first.or(Some(refused));
         }
-        Some(
-            first.map_or(n_("The selected nodes are smooth already"), |e| {
-                curve_edit(&e)
-            }),
-        )
-    })
-}
-
-/// Make corner (native curves CV2d increment 4): a selected smooth node of the edited curve `c` that is not released yet;
-/// its next handle drag moves that handle alone.
-pub fn curve_make_corner(
-    d: &ProjectData,
-    editing: Option<crate::ids::ObjectId>,
-    c: Option<&crate::curve::Contour>,
-    nodes: &std::collections::BTreeSet<usize>,
-    released: &std::collections::BTreeSet<usize>,
-) -> Reason {
-    curve_nodes(d, editing, nodes.len()).or_else(|| {
-        let Some(c) = c else {
-            return Some(n_("Edit the points of a curve (N) and select a node first"));
-        };
-        let smooth = |n: &&usize| c.is_smooth(**n);
-        match nodes.iter().filter(smooth).all(|n| released.contains(n)) {
-            true if nodes.iter().any(|n| c.is_smooth(*n)) => Some(n_(
-                "The selected nodes are corners already: drag a handle to move it alone",
-            )),
-            true => Some(n_(
-                "Select a smooth node: a corner's handles already move alone",
-            )),
-            false => None,
-        }
-    })
+        return Some(first.map_or(
+            match t {
+                NodeType::Corner => n_("The selected nodes are corners already"),
+                NodeType::Smooth => n_("The selected nodes are smooth already"),
+                NodeType::Symmetric => n_("The selected nodes are symmetric already"),
+            },
+            |e| curve_edit(&e),
+        ));
+    }
+    why
 }
 
 /// What a refused node or segment edit on a curve says.
@@ -325,8 +386,13 @@ pub fn curve_edit(e: &crate::curve::CurveError) -> &'static str {
             "Lines and arcs meet at this node: make a segment beside it a curve to give it handles",
         ),
         E::NoDirection => {
-            n_("The direction through this node is not defined: drag a handle out first")
+            n_("The direction through this node is not defined: drag from it with Shift held to pull handles out")
         }
+        E::OneHandle => n_(
+            "A symmetric node needs a curve on both sides: make the line or arc beside it a curve first",
+        ),
+        E::AlreadyEnd => n_("This node is an end of the curve already: there is nothing to break"),
+        E::NotAnEnd => n_("Only the ends of open curves can be joined: select two of them"),
         _ => n_("The curve would not be valid: the edit was not made"),
     }
 }
@@ -355,6 +421,11 @@ pub fn combine(d: &ProjectData, sel: &Selection) -> Reason {
     }
 }
 
+/// What joining says of two paths that are not copied by the same live array.
+pub(crate) const ONE_ARRAY: &str = n_(
+    "One of these paths has copies in a live array and the other has not: flatten the array to join them",
+);
+
 /// Join paths: open paths whose ends meet within `tol` mm, in the same operations. Hidden shapes do not count, as Clean up's
 /// Join leaves them alone.
 pub fn join(d: &ProjectData, sel: &Selection, tol: f64) -> Reason {
@@ -368,9 +439,7 @@ pub fn join(d: &ProjectData, sel: &Selection, tol: f64) -> Reason {
                 Meeting::OtherOperations => Some(n_(
                     "These paths are in different operations: put them in the same ones to join them",
                 )),
-                Meeting::LiveArray => Some(n_(
-                    "One of these paths has copies in a live array and the other has not: flatten the array to join them",
-                )),
+                Meeting::LiveArray => Some(ONE_ARRAY),
                 Meeting::Apart => Some(n_(
                     "The ends do not meet: move them onto each other, or join across a gap with Clean up drawing",
                 )),
@@ -597,7 +666,18 @@ mod tests {
             Some("Select one curve to open or close it")
         );
         assert!(curve_segments(&d, None, 1).is_some());
-        assert!(curve_segments(&d, Some(d.loops[poly].id), 1).is_some());
+        // a polyline becomes a curve with the first edit, unless it would lose something
+        assert_eq!(curve_segments(&d, Some(d.loops[poly].id), 1), None);
+        assert_eq!(curve_close(&d, &at(&[poly])), None);
+        let mut round = d.clone();
+        let l = &mut round.loops[poly];
+        let square = shapes::new_rect([0.0, 0.0], [30.0, 20.0], 0.0, None);
+        let id = l.id;
+        *l = shapes::round_corners(&square, shapes::CornerKind::Fillet, 3.0)
+            .unwrap()
+            .0;
+        l.id = id;
+        assert!(curve_segments(&round, Some(id), 1).is_some_and(|w| w.starts_with("Its fillet")));
         assert!(curve_segments(&d, Some(d.loops[curve].id), 0)
             .is_some_and(|w| w.starts_with("Select a node")));
         assert_eq!(curve_segments(&d, Some(d.loops[curve].id), 1), None);
@@ -606,44 +686,64 @@ mod tests {
         assert_eq!(curves(&d, &one), Some(LOCKED));
     }
 
-    /// Make smooth and Make corner (CV2d increment 4) say what to select, and why a node cannot be made smooth.
+    /// The node types say what to select, and why a node cannot have one.
     #[test]
-    fn make_smooth_and_make_corner_say_why_not() {
+    fn the_node_types_say_why_not() {
+        use crate::curve::NodeType::{Corner, Smooth, Symmetric};
         let mut d = d();
-        // node 1 a corner between two cubics, node 2 smooth, node 3 between a cubic and a line, node 4 the open end
+        // node 1 a corner between two curves, node 2 smooth, node 3 between a curve and a line, node 4 between lines, node 5 the end
         let c = crate::curve::Contour::new([0.0, 0.0])
             .cubic([0.0, 10.0], [7.0, 7.0], [10.0, 0.0])
             .cubic([13.0, 4.0], [17.0, -4.0], [20.0, 0.0])
-            .cubic([23.0, 4.0], [27.0, 4.0], [30.0, 0.0])
-            .line([40.0, 0.0]);
+            .cubic([24.0, 5.3333333], [27.0, 4.0], [30.0, 0.0])
+            .line([40.0, 0.0])
+            .line([40.0, 9.0]);
         let mut l = crate::model::LoopData::default();
         l.set_native(c.clone(), None).unwrap();
         d.loops.push(l);
         crate::ids::normalize(&mut d);
         let id = d.loops.last().map(|l| l.id);
         let s = |v: &[usize]| -> std::collections::BTreeSet<usize> { v.iter().copied().collect() };
-        let none = s(&[]);
-        let smooth = |v: &[usize], r: &[usize]| curve_make_smooth(&d, id, Some(&c), &s(v), &s(r));
-        let corner = |v: &[usize], r: &[usize]| curve_make_corner(&d, id, Some(&c), &s(v), &s(r));
-        assert!(curve_make_smooth(&d, None, None, &s(&[1]), &none)
+        let why = |v: &[usize], t| curve_node_type(&d, id, Some(&c), &s(v), t).unwrap_or("");
+        assert!(curve_node_type(&d, None, None, &s(&[1]), Smooth)
             .is_some_and(|w| w.starts_with("Edit the points")));
-        assert_eq!(smooth(&[], &[]), Some("Select a node of the curve"));
-        assert_eq!(smooth(&[1], &[]), None);
+        assert_eq!(why(&[], Smooth), "Select a node of the curve");
+        for (nodes, t, want) in [
+            (&[1][..], Smooth, ""),
+            (&[1], Symmetric, ""),
+            (&[1], Corner, "The selected nodes are corners already"),
+            (&[2], Smooth, "The selected nodes are smooth already"),
+            (&[2], Corner, ""),
+            (&[2], Symmetric, ""),
+            (&[1, 2], Smooth, ""),
+            (&[1, 2], Corner, ""),
+            (&[3], Smooth, ""),
+            (
+                &[3],
+                Symmetric,
+                "A symmetric node needs a curve on both sides",
+            ),
+            (&[4], Smooth, "Lines and arcs meet at this node"),
+            (&[4], Symmetric, "Lines and arcs meet at this node"),
+            (&[5], Smooth, "An end of an open curve"),
+            // the one that has it already is not why
+            (&[2, 5], Smooth, "An end of an open curve"),
+            (&[5, 1], Smooth, ""),
+        ] {
+            let got = why(nodes, t);
+            assert!(
+                got.starts_with(want) && got.is_empty() == want.is_empty(),
+                "{nodes:?} {t:?}: {got}"
+            );
+        }
+        let mut locked = d.clone();
+        if let Some(l) = locked.loops.last_mut() {
+            l.lock = true;
+        }
         assert_eq!(
-            smooth(&[2], &[]),
-            Some("The selected nodes are smooth already")
+            curve_node_type(&locked, id, Some(&c), &s(&[1]), Smooth),
+            Some(LOCKED)
         );
-        assert_eq!(
-            smooth(&[2], &[2]),
-            None,
-            "a released node turns its handles together again"
-        );
-        assert_eq!(smooth(&[3], &[]), None);
-        assert!(smooth(&[4], &[]).is_some_and(|w| w.starts_with("An end of an open curve")));
-        assert_eq!(corner(&[2], &[]), None);
-        assert!(corner(&[2], &[2])
-            .is_some_and(|w| w.starts_with("The selected nodes are corners already")));
-        assert!(corner(&[1, 3], &[]).is_some_and(|w| w.starts_with("Select a smooth node")));
     }
 
     #[test]

@@ -161,7 +161,8 @@ fn clean_up_joins_curves_into_one_exact_curve() {
     assert_eq!(back, pieces());
 }
 
-/// A curve meeting a polyline: the joined path is a polyline, the curves in it are named, and Undo brings them back.
+/// A curve meeting a polyline: the joined path is a polyline, the curves in it are named (not the piece that is a straight line), and
+/// Undo brings them back.
 #[test]
 fn clean_up_names_the_curves_it_joins_to_a_polyline() {
     // the polyline first (the curves are removed into it), then a curve first (replaced by it)
@@ -186,7 +187,7 @@ fn clean_up_names_the_curves_it_joins_to_a_polyline() {
         assert!(!l.is_native() && l.closed());
         let said = d.take_follow_note().unwrap_or_default();
         assert!(
-            said.contains("3 curved shapes became polylines"),
+            said.contains("2 curved shapes became polylines"),
             "first {first}: {said}"
         );
         d.undo(Scope::All).expect("undo");

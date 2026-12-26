@@ -21,6 +21,7 @@ pub(crate) struct InteractOut {
 }
 
 /// Per-frame viewport and input snapshot shared between interaction and rendering.
+#[derive(Clone)]
 pub(crate) struct CanvasFrame {
     pub policy: patiocnc_core::workflow::CanvasPolicy,
     pub rect: Rect,
@@ -96,18 +97,27 @@ impl App {
         } else {
             Some(app.canvas.mode)
         };
-        let events = super::tools::events(resp);
+        // what a press did in the frame in which it took the keyboard from a field comes first, now that the field has committed
+        let held = app.held_events(ctx);
+        let mut events = super::tools::events(resp);
+        // a right-click during a drag is Esc for that drag (`end_lost_drag`), whatever it does otherwise: what a tab's or a path's
+        // right-click takes away, the drag would go on with
+        let dragging = app.canvas.dragging() || app.canvas.pen.drag.is_some();
+        let right_click = resp.clicked_by(PointerButton::Secondary) && !dragging;
+        if dragging {
+            events.retain(|e| !matches!(e, super::tools::CanvasEvent::SecondaryClick));
+        }
+        let events = app.hold_events(ctx, frame, events);
         if let Some(s) = session {
+            if let Some(h) = &held {
+                super::tools::dispatch_session(ctx, app, s, &h.frame.tool_frame(), &h.events);
+            }
             super::tools::dispatch_session(ctx, app, s, &frame.tool_frame(), &events);
         }
         // a right-click (not a right-drag, which pans) is Esc; the sessions and tools whose entry says so (tab placement, Line) have
         // their own use of it, handled where they are
         // in the Select tool a right-click on a shape opens the menu of the selection (selecting the shape first if it is not selected)
-        let on_shape = if resp.clicked_by(PointerButton::Secondary)
-            && app.canvas.mode == Mode::Select
-            && session.is_none()
-            && matches!(app.canvas.drag, Drag::None)
-        {
+        let on_shape = if right_click && app.canvas.mode == Mode::Select && session.is_none() {
             // one that is selected by its own id, as by a click on its layer, stays selected, also in a group in Design
             hover_w.and_then(|w| {
                 (app.pick_selected(w, tol).map(|h| h.shape))
@@ -122,7 +132,7 @@ impl App {
                     .set_selection(app.text_siblings(h).into_iter().collect());
             }
             app.canvas.ctx_menu = resp.interact_pointer_pos();
-        } else if resp.clicked_by(PointerButton::Secondary)
+        } else if right_click
             && session.map_or(super::tools::of(app.canvas.mode).right_click_is_esc, |s| {
                 s.right_click_is_esc
             })
@@ -143,24 +153,12 @@ impl App {
         }
         // the active tool answers the frame's typed events and sets the pointer
         if let Some(mode) = interaction_mode {
+            if let Some(h) = &held {
+                super::tools::dispatch(ctx, app, mode, &h.frame.tool_frame(), &h.events);
+            }
             super::tools::dispatch(ctx, app, mode, &frame.tool_frame(), &events);
         }
-        // a drawing drag that egui no longer reports (the button came up outside, the window lost the pointer) makes nothing
-        if matches!(app.canvas.drag, Drag::Draw { .. })
-            && !resp.dragged()
-            && !resp.drag_stopped()
-            && app.canvas.press.is_none()
-        {
-            app.canvas.drag = Drag::None;
-        }
-        // nor does the Path tool's: the handle it was setting stays where it was last
-        if app.canvas.pen.drag.is_some()
-            && !resp.dragged()
-            && !resp.drag_stopped()
-            && app.canvas.press.is_none()
-        {
-            app.canvas.pen.drop_drag();
-        }
+        app.end_lost_drag(ctx, resp);
         // the drawing drag, read once for the preview, the size readout, the marker and the coordinates
         let draw_eval = match (&app.canvas.drag, pointer_w) {
             (Drag::Draw { start, kind }, Some(cur)) => {

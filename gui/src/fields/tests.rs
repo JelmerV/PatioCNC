@@ -146,6 +146,40 @@ fn lengths_follow_the_display_units_and_stay_in_mm() {
     assert_eq!(v.length("len"), Some(12.7));
 }
 
+/// The ticks stand below the values, but a tick that a value belongs to stands above it in a form of such values alone.
+#[test]
+fn a_tick_stands_above_the_value_that_belongs_to_it() {
+    use patiocnc_core::tools::{offset, to_curve};
+    let labels = |fields: &'static [FieldSpec], ticked: &[&str]| -> Vec<String> {
+        let ctx = egui::Context::default();
+        let mut v = Values::defaults(fields);
+        for key in ticked {
+            v.set(key, FieldValue::Bool(true), &FieldContext::default())
+                .unwrap();
+        }
+        let known: Vec<&str> = fields.iter().map(|f| f.label).collect();
+        let out = crate::headless::run_ui(&ctx, Default::default(), |ui| {
+            form(ui, "order", &mut v, &FieldContext::default());
+        });
+        let texts = out.shapes.iter().filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some((t.pos.y as i32, t.galley.text().to_string())),
+            _ => None,
+        });
+        let mut texts: Vec<_> = texts.filter(|(_, t)| known.contains(&t.as_str())).collect();
+        texts.sort();
+        texts.into_iter().map(|(_, t)| t).collect()
+    };
+    let convert = labels(to_curve::DESCRIPTOR.fields, &[to_curve::RECOGNISE]);
+    assert_eq!(convert, ["Recognise arcs and curves", "Curves within"]);
+    // a form with a value of its own keeps its ticks below
+    let shown = labels(offset::DESCRIPTOR.fields, &[]);
+    let tick = |l: &String| {
+        (offset::DESCRIPTOR.fields.iter()).any(|f| f.label == l && f.kind == FieldKind::Bool)
+    };
+    let first = shown.iter().position(tick).expect("a tick");
+    assert!(first > 0 && shown[first..].iter().all(tick), "{shown:?}");
+}
+
 #[test]
 fn a_field_whose_condition_does_not_hold_is_not_drawn() {
     const FORM: &[FieldSpec] = &[

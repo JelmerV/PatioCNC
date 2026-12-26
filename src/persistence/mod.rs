@@ -214,7 +214,7 @@ pub fn validate_and_normalize(d: &mut ProjectData) {
 
 /// The one project format this PatioCNC reads and writes (`ProjectFile::v`, decision G21). Raise it with every change of format, and
 /// save the samples and fixtures again: there is no release yet whose files must still open ([policy](../../docs/legacy.md)).
-pub const CURRENT_VERSION: u32 = 5;
+pub const CURRENT_VERSION: u32 = 6;
 
 /// The latest format number PutiaCNC wrote. A file of its first versions has none.
 const PUTIA_VERSION: u64 = 2;

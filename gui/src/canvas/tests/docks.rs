@@ -212,7 +212,7 @@ fn point_conversion_is_announced_before_editing_without_opening_a_menu() {
         assert!(r
             .labels
             .iter()
-            .any(|(s, p)| s.contains(tr("Polygon")) && p.y < before.top()));
+            .any(|(s, p)| s.contains(tr("Plain path")) && p.y < before.top()));
         assert!(r.label("Simplify within").is_none());
         assert_ne!(r.app.canvas.ghost.owner, "simplify");
     }

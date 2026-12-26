@@ -5,7 +5,7 @@
 use super::{Action as Request, App, Mode, Scope, Step, ToolWin};
 use crate::frame::Side;
 use eframe::egui::{self, Key, Modifiers, Ui};
-use patiocnc_core::curve::SegType;
+use patiocnc_core::curve::{NodeType as Node, SegType};
 use patiocnc_core::drawing_export::Format;
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::tools::{Chord, ToolDescriptor};
@@ -98,8 +98,11 @@ pub enum ActionId {
     CurveCubics,
     CurveCorner,
     CurveSmooth,
+    CurveSymmetric,
     CurveReverse,
     CurveOpenClose,
+    CurveFromPolyline,
+    CurveToPath,
     CurveToPolyline,
     // Generate
     GenBox,
@@ -468,10 +471,17 @@ pub static ACTIONS: &[Action] = &[
     act!(CurveLines, n_("Segments to lines"), Modify, Design, keys: [], palette: Some("curve node segment straight"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Line), tip: n_("The segments at the selected nodes of the curve become straight lines")),
     act!(CurveArcs, n_("Segments to arcs"), Modify, Design, keys: [], palette: Some("curve node segment arc circle round"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Arc), tip: n_("The segments at the selected nodes of the curve become circular arcs")),
     act!(CurveCubics, n_("Segments to curves"), Modify, Design, keys: [], palette: Some("curve node segment bezier cubic handles"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Cubic), tip: n_("The segments at the selected nodes of the curve become curves with handles. An arc becomes curves within a quarter of the job accuracy of it."), tip_with: |a| a.curve_cubics_tip()),
-    act!(CurveCorner, n_("Make corner"), Modify, Design, keys: [], palette: Some("curve node corner cusp break handle"), why: |a| a.curve_corner_why(), run: |a, _| a.make_curve_corner(), tip: n_("The next drag of a handle of the selected smooth nodes moves that handle alone")),
-    act!(CurveSmooth, n_("Make smooth"), Modify, Design, keys: [], palette: Some("curve node smooth tangent align handle"), why: |a| a.curve_smooth_why(), run: |a, _| a.make_curve_smooth(), tip: n_("The handles of the selected nodes line up through the node, each keeping its length")),
+    act!(CurveCorner, n_("Corner node"), Modify, Design, keys: [], palette: Some("curve type corner cusp break handle"), why: |a| a.curve_type_why(Node::Corner), run: |a, _| a.set_curve_type(Node::Corner), short: n_("Corner"), tip: n_("Each handle of the selected nodes moves on its own")),
+    act!(CurveSmooth, n_("Smooth node"), Modify, Design, keys: [], palette: Some("curve type smooth tangent align handle"), why: |a| a.curve_type_why(Node::Smooth), run: |a, _| a.set_curve_type(Node::Smooth), short: n_("Smooth"), tip: n_("The handles of the selected nodes stay in line through the node, each with its own length")),
+    act!(CurveSymmetric, n_("Symmetric node"), Modify, Design, keys: [], palette: Some("curve type symmetric mirror equal handle"), why: |a| a.curve_type_why(Node::Symmetric), run: |a, _| a.set_curve_type(Node::Symmetric), short: n_("Symmetric"), tip: n_("The handles of the selected nodes stay in line through the node and equally long")),
     act!(CurveReverse, n_("Reverse curve"), Modify, Design, keys: [], palette: Some("curve direction flip"), why: |a| some(patiocnc_core::why::curves_in(&patiocnc_core::tools::ToolContext::of(&a.doc))), run: |a, _| a.reverse_selected_curves()),
     act!(CurveOpenClose, n_("Open or close curve"), Modify, Design, keys: [], palette: Some("curve closed open join"), why: |a| a.curve_close_why(), run: |a, _| a.toggle_curve_closed()),
+    tool_act!(
+        CurveFromPolyline,
+        patiocnc_core::tools::to_curve::DESCRIPTOR,
+        Modify
+    ),
+    act!(CurveToPath, n_("Convert to path"), Modify, Design, keys: [], palette: Some("curve rectangle ellipse polygon star plain outline"), why: |a| some(patiocnc_core::why::to_path(&patiocnc_core::tools::ToolContext::of(&a.doc))), run: |a, _| a.selected_shapes_to_paths(), tip: n_("The outline stays; the width, height, corners and fillet it was made with can then no longer be typed")),
     act!(CurveToPolyline, n_("Convert to polyline"), Modify, Design, keys: [], palette: Some("curve points flatten"), why: |a| some(patiocnc_core::why::curves_in(&patiocnc_core::tools::ToolContext::of(&a.doc))), run: |a, _| a.selected_curves_to_polylines(), tip: n_("The selected curves become polylines of their points; Undo brings the curves back")),
     // Generate
     tool_act!(GenBox, patiocnc_core::tools::boxes::DESCRIPTOR, Generate),
@@ -536,7 +546,7 @@ pub static ACTIONS: &[Action] = &[
 
 /// The action `id`.
 pub fn action(id: ActionId) -> &'static Action {
-    // ACTIONS is in the order of ActionId (a test checks it)
+    // in the order of ActionId (a test checks it)
     &ACTIONS[id as usize]
 }
 
@@ -563,15 +573,18 @@ pub fn key_text(a: &Action) -> String {
 
 impl App {
     /// Runs `id`: when it cannot run now it only says why; otherwise it switches to its step first (`workflow::step_for`).
-    /// Started from a panel or window; [`App::run_action_from`] names another surface.
+    /// Started from a panel or window; else [`App::run_action_from`].
     pub fn run_action(&mut self, ctx: &egui::Context, id: ActionId) {
         self.run_action_from(ctx, id, Surface::Panel);
     }
 
-    /// [`App::run_action`], started from `surface` (the menu bar, the palette, a key, the right-click menu, the header):
+    /// [`App::run_action`], started from `surface` (menu bar, palette, key, right-click menu, header):
     /// the usage recorder keeps which, and whether the action could run.
     pub fn run_action_from(&mut self, ctx: &egui::Context, id: ActionId, surface: Surface) {
         let a = action(id);
+        if self.waits_for_drag(a) {
+            return;
+        }
         let why = (a.why)(self);
         crate::usage::action(id, surface, why.is_some());
         if let Some(why) = why {
@@ -603,9 +616,8 @@ impl App {
         }
     }
 
-    /// Ctrl+K always works. Focused workspace controls also allow help.
-    /// Tab placement and point editing reserve plain letters. Try more modifiers first
-    /// because egui's `consume_key` ignores an extra Shift.
+    /// Ctrl+K always works, help also in focused workspace controls. Tab placement and point editing reserve plain letters.
+    /// More modifiers first: `consume_key` ignores an extra Shift.
     pub fn action_keyboard(&mut self, ctx: &egui::Context) {
         let palette = action(ActionId::Palette);
         if palette

@@ -249,6 +249,12 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                             ),
                         }
                     }
+                } else if b.native() != a.native() {
+                    // the points are the same, not the curve: a node's type, or a curve that became a polyline
+                    push(
+                        ShapeEdit::Reshaped,
+                        tr_f("{shape} reshaped", &[("shape", &name)]),
+                    );
                 }
                 if b.name.trim() != a.name.trim() {
                     let old = if b.name.trim().is_empty() {

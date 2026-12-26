@@ -62,7 +62,7 @@ fn the_circle_tool_draws_an_exact_native_circle_selected_in_one_step() {
         (row.label.as_str(), row.row_kind),
         ("Circle 1", objects::RowKind::Circle)
     );
-    assert_eq!(objects::shape_kind_text(r.only()), "Circle (2 arcs)");
+    assert_eq!(objects::shape_kind_text(r.only()), "Circle");
     // one undo step takes it away, redo brings the exact circle back
     assert_eq!(r.app.doc.history().undo_len(), could_undo + 1);
     r.app.do_undo();
@@ -82,25 +82,25 @@ fn the_preview_is_the_circle_made_and_a_square_ellipse_is_one_too() {
         [10.0, 17.5],
         crate::canvas::snap::Keys::default(),
     );
-    assert_eq!(e.circle, Some(([10.0, 10.0], 7.5)));
-    assert_eq!(
-        e.loops,
-        shapes::circle_shape([10.0, 10.0], 7.5)
-            .into_iter()
-            .collect::<Vec<_>>()
-    );
+    let drawing = shapes::Drawing::Circle {
+        centre: [10.0, 10.0],
+        radius: 7.5,
+    };
+    assert_eq!(e.drawing, Some(drawing.clone()));
+    assert_eq!(e.loops, vec![drawing.shape().expect("a circle")]);
     // the Ellipse tool with Shift (a square box) makes the same exact circle
     let mut r = Rig::new();
     r.app.choose_tool(Mode::Ellipse);
     r.app.canvas.shapes.circle_mode = false;
     r.drag_with(at(20.0, 20.0), at(30.0, 30.0), Modifiers::SHIFT);
     assert_native_circle(&r.app, r.only(), [25.0, 25.0], 5.0);
-    // an ellipse stays a drawn ellipse
+    // an ellipse is a curve shape as well, and no circle
     let mut r = Rig::new();
     r.app.choose_tool(Mode::Ellipse);
     r.app.canvas.shapes.circle_mode = false;
     r.drag_with(at(20.0, 20.0), at(30.0, 26.0), Modifiers::NONE);
-    assert!(!r.only().is_native() && r.only().el.is_some() && r.only().cr.is_none());
+    assert!(shapes::is_round(r.only()) && !shapes::is_circle(r.only()));
+    assert!(r.only().is_native() && r.only().el.is_none());
 }
 
 /// Typing the centre and the size draws the same exact circle (the typed-value panel's Enter).
@@ -227,7 +227,7 @@ fn a_drawn_circle_saves_as_a_curve_and_opens_the_same() {
     assert!(r.app.write_project(&path));
     let json: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&file).expect("written")).expect("json");
-    assert_eq!(json["v"], 5);
+    assert_eq!(json["v"], patiocnc_core::persistence::CURRENT_VERSION);
     let shape = &json["data"]["loops"][0];
     assert!(
         shape.get("cv").is_some() && shape.get("pts").is_none() && shape.get("cr").is_none(),

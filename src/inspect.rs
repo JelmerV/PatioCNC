@@ -781,6 +781,8 @@ fn shape(d: &ProjectData, l: &LoopData) -> ShapeInfo {
             RowKind::Circle => "circle",
             RowKind::Ellipse => "ellipse",
             RowKind::Rect => "rectangle",
+            RowKind::Polygon => "polygon",
+            RowKind::Star => "star",
             RowKind::Line => "line",
             RowKind::OpenPath => "open-path",
             RowKind::Curve => "curve",

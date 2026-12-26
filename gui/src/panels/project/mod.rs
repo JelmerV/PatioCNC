@@ -10,6 +10,7 @@ use patiocnc_core::opkind::{self, OpKind, Setting};
 use super::*;
 
 mod cards;
+mod drawn;
 mod gallery;
 mod imports;
 mod inspector;

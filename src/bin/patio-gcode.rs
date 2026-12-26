@@ -39,6 +39,14 @@ fn fail(msg: &str, code: i32) -> ! {
     std::process::exit(code)
 }
 
+/// A truncated program or report must never look like a successful export.
+fn write_stdout(what: &str, write: impl FnOnce(&mut dyn Write) -> std::io::Result<()>) {
+    let mut out = std::io::stdout().lock();
+    if let Err(e) = write(&mut out).and_then(|()| out.flush()) {
+        fail(&format!("error: cannot write {what}: {e}"), 1);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
@@ -108,7 +116,9 @@ fn main() {
                 for n in &r.notes {
                     eprintln!("note: {n}");
                 }
-                println!("{}", r.program.join("\n"));
+                write_stdout("the test program", |out| {
+                    writeln!(out, "{}", r.program.join("\n"))
+                });
             }
             Err(e) => fail(&format!("error: {e}"), 1),
         }
@@ -197,7 +207,7 @@ fn main() {
         if o.line_ending == patiocnc_core::post::LineEnding::Lf {
             text.push('\n');
         }
-        let _ = std::io::stdout().write_all(text.as_bytes());
+        write_stdout("G-code", |out| out.write_all(text.as_bytes()));
         return;
     }
     for (path, text) in &files {
@@ -238,11 +248,7 @@ fn report(command: Command, args: &[String]) -> ! {
     let text = report
         .json()
         .unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
-    let mut out = std::io::stdout().lock();
-    // a report cut short must not look like a good one
-    if let Err(e) = out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
-        fail(&format!("error: cannot write the report: {e}"), 1);
-    }
+    write_stdout("the report", |out| out.write_all(text.as_bytes()));
     std::process::exit(report.exit_code())
 }
 
@@ -303,11 +309,11 @@ fn usage_reports(args: &[String]) {
             }
             eprintln!("{} reports written to {}", tables.len(), dir.display());
         }
-        None => {
-            let mut out = std::io::stdout().lock();
-            for t in &tables {
-                let _ = writeln!(out, "{}", t.text());
+        None => write_stdout("the usage reports", |out| {
+            for table in &tables {
+                writeln!(out, "{}", table.text())?;
             }
-        }
+            Ok(())
+        }),
     }
 }

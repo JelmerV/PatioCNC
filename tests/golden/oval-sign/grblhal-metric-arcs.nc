@@ -5,7 +5,7 @@
 (Tools:                  T1 60 V-bit -1/4in-, T2 30 engraving bit -1/8in-, T3 3 mm flat end)
 (                        mill. The program pauses 2 times for you to change the tool -to 3.175)
 (                        mm: 30 engraving bit -1/8in-, then 3 mm: 3 mm flat end mill-.)
-(At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
+(AT A TOOL CHANGE:       Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
 (Cutting:                Down to Z -15 mm. 20105 mm of cutting, about 46 min 14 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)

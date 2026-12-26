@@ -516,6 +516,47 @@ mod matrix {
         Some(s)
     }
 
+    /// Whether a controller reads the line's comments as they were meant. GRBL ends a comment at the first `)` and takes the rest of
+    /// the line for code, so brackets never nest; it also takes `!` (feed hold) and `~` (resume) out of the stream anywhere, comments
+    /// included.
+    fn comments_are_safe(line: &str) -> bool {
+        let mut inside = false;
+        for c in line.chars() {
+            match c {
+                '!' | '~' => return false,
+                '(' if inside => return false,
+                ')' if !inside => return false,
+                '(' => inside = true,
+                ')' => inside = false,
+                // the rest of the line is a comment
+                ';' if !inside => return !line.contains(['!', '~']),
+                _ => {}
+            }
+        }
+        !inside
+    }
+
+    #[test]
+    fn unsafe_comments_are_told_apart() {
+        for ok in [
+            "G1 X1 (Pass 1)",
+            "(a) G0 X1 (b)",
+            "M0 ; Flip (now)",
+            "G0 X1",
+        ] {
+            assert!(comments_are_safe(ok), "{ok}");
+        }
+        for bad in [
+            "(At a tool change (!): x)",
+            "(a) b)",
+            "(a",
+            "(Stop!)",
+            "; Stop!",
+        ] {
+            assert!(!comments_are_safe(bad), "{bad}");
+        }
+    }
+
     /// Compares (or with UPDATE_GOLDEN rewrites) the files of one project in tests/golden/<slug>/. A file that is expected
     /// but missing, or on disk but no longer made, fails too.
     fn check_project(slug: &str, files: Vec<(String, String)>) {
@@ -526,6 +567,11 @@ mod matrix {
             files.len(),
             "{slug}: two cases write the same file name"
         );
+        for (n, text) in &files {
+            for l in text.lines() {
+                assert!(comments_are_safe(l), "{slug}/{n}: {l}");
+            }
+        }
         if updating() {
             if dir.exists() {
                 fs::remove_dir_all(&dir).unwrap();

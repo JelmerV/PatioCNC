@@ -183,7 +183,7 @@ pub fn set_primitive_value(
         let Ok(mut new) = l.lifted() else {
             return Ok(None);
         };
-        let Some(p) = new.primitive().and_then(|p| p.with(value)) else {
+        let Some(p) = l.drawn_primitive().and_then(|p| p.with(value)) else {
             return Ok(None);
         };
         new.set_primitive(p)?;

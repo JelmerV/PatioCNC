@@ -8,7 +8,7 @@
 (                        starts again by itself.)
 (Cutting:                Down to Z 7 mm. 1423 mm of cutting, about 2 min 21 s in all.)
 (End:                    Lifts to Z 15 mm, stops the spindle, goes to X0 Y0.)
-(Air cut (!):            Operations 1, 2, 3 run lifted off the stock: their lowest moves stay)
+(AIR CUT:                Operations 1, 2, 3 run lifted off the stock: their lowest moves stay)
 (                        at least 2 mm above it, so nothing is cut.)
 (PatioCNC - Mach3 / LinuxCNC)
 (Stock 100 x 80 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)

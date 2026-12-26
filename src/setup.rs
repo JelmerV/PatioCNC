@@ -454,6 +454,29 @@ mod tests {
     }
 
     #[test]
+    fn openbuilds_lead_presets_have_conservative_travel_and_grblhal() {
+        let m: Vec<_> = catalog()
+            .iter()
+            .filter(|e| e.maker == "OpenBuilds")
+            .collect();
+        assert_eq!(m.len(), 2);
+        let l1010 = m.iter().find(|e| e.model == "LEAD 1010").unwrap();
+        assert_eq!((l1010.x, l1010.y, l1010.z), (730.0, 810.0, 90.0));
+        assert_eq!(
+            (l1010.rapid, l1010.accel, l1010.rpm_max),
+            (Some(2500.0), Some(150.0), None)
+        );
+        assert_eq!(l1010.post, "builtin:grblhal");
+        let l1515 = m.iter().find(|e| e.model == "LEAD 1515").unwrap();
+        assert_eq!((l1515.x, l1515.y, l1515.z), (1170.0, 1250.0, 90.0));
+        assert_eq!(
+            (l1515.rapid, l1515.accel, l1515.rpm_max),
+            (Some(3500.0), Some(350.0), None)
+        );
+        assert_eq!(l1515.post, "builtin:grblhal");
+    }
+
+    #[test]
     fn the_catalogue_loads_and_every_entry_makes_a_sound_machine() {
         let c = catalog();
         assert!(c.len() >= 15, "{}", c.len());

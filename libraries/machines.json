@@ -461,6 +461,34 @@
    "post": "builtin:grbl"
   },
   {
+   "maker": "OpenBuilds",
+   "model": "LEAD 1010",
+   "x": 730,
+   "y": 810,
+   "z": 90,
+   "rapid": 2500,
+   "rigid": "medium",
+   "source": "https://easel.com/partners/machines/openbuilds-lead-cnc-1010",
+   "note": "OpenBuilds has shut down, so X and Y travel (730 x 810 mm; 29 x 32 in) come from Easel's page for the machine, while Z is held to the smaller 90 mm from OpenBuilds CONTROL's own LEAD1010.SET profile ($130 = 810, $131 = 730, $132 = 90 mm; Easel lists 100 mm Z). Check your own $$ listing for axis orientation and Z travel. The top speed (2500 mm/min on X, Y and Z; $110-$112) and acceleration (150 mm/s2; $120-$122) come from the same OpenBuilds CONTROL profile. The BlackBox X32 runs grblHAL (earlier BlackBox 4X boards ran GRBL 1.1g). No spindle is supplied; a 65 mm trim router is fitted.",
+   "post": "builtin:grblhal",
+   "accel": 150,
+   "accel_source": "https://github.com/OpenBuilds/OpenBuilds-CONTROL/blob/master/app/wizards/interface/PROFILESHAL/LEAD1010.SET"
+  },
+  {
+   "maker": "OpenBuilds",
+   "model": "LEAD 1515",
+   "x": 1170,
+   "y": 1250,
+   "z": 90,
+   "rapid": 3500,
+   "rigid": "medium",
+   "source": "https://easel.com/partners/machines/openbuilds-lead-cnc-1515",
+   "note": "OpenBuilds has shut down, so the travel (1170 x 1250 x 90 mm; 46.1 x 49.2 x 3.5 in) comes from Easel's page for the machine, the smaller and safer figure compared with OpenBuilds CONTROL's LEAD1515.SET profile ($130 = 1180, $131 = 1270, $132 = 90 mm). The top speed (3500 mm/min on X and Y, 1000 mm/min on Z; $110-$112; the X/Y figure is used here) and acceleration (350 mm/s2; $120-$122) come from that profile. The BlackBox X32 runs grblHAL (earlier BlackBox 4X boards ran GRBL 1.1g). No spindle is supplied; a 65 mm trim router is fitted.",
+   "post": "builtin:grblhal",
+   "accel": 350,
+   "accel_source": "https://github.com/OpenBuilds/OpenBuilds-CONTROL/blob/master/app/wizards/interface/PROFILESHAL/LEAD1515.SET"
+  },
+  {
    "maker": "Sienci",
    "model": "LongMill MK3 30x30",
    "x": 812.8,

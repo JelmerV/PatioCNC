@@ -167,6 +167,104 @@ fn a_newer_schema_is_named_and_skipped_and_bad_lines_are_counted() {
 }
 
 #[test]
+fn wire_read_separates_interleaved_supported_and_unsupported_schemas() {
+    let mut s1 = session();
+    s1.schema = 1;
+    s1.run = 101;
+    let mut s2 = session();
+    s2.schema = SCHEMA;
+    s2.run = 102;
+    let mut s1_again = session();
+    s1_again.schema = 1;
+    s1_again.run = 103;
+
+    let mut out = Vec::new();
+    wire::write_session(&mut out, &s1);
+    wire::write_events(
+        &mut out,
+        &[
+            st(
+                10,
+                Event::Job {
+                    name: Code::new("3d-preview"),
+                    ms: 500,
+                    lost: false,
+                },
+            ),
+            st(
+                20,
+                Event::Edit {
+                    outcome: EditOutcome::Changed,
+                },
+            ),
+        ],
+    );
+    // Schema 3 (unsupported) with known and unknown event shapes: skipped without bad_lines.
+    out.extend_from_slice(
+        b"{\"session\":{\"schema\":3,\"version\":\"2.0.0\",\"extra\":true}}\n{\"t\":30,\"e\":\"undo\"}\n{\"t\":40,\"e\":\"warp\",\"speed\":9}\n",
+    );
+    wire::write_session(&mut out, &s2);
+    wire::write_events(
+        &mut out,
+        &[
+            st(
+                50,
+                Event::Job {
+                    name: Code::new("3d-preview"),
+                    ms: 35,
+                    lost: false,
+                },
+            ),
+            st(
+                60,
+                Event::Edit {
+                    outcome: EditOutcome::Changed,
+                },
+            ),
+        ],
+    );
+    // Schema 4 (unsupported) with a non-code version string -> Code::OVERFLOW.
+    out.extend_from_slice(
+        b"{\"session\":{\"schema\":4,\"version\":\"3.0 beta\"}}\n{\"t\":70,\"e\":\"redo\"}\n",
+    );
+    wire::write_session(&mut out, &s1_again);
+    wire::write_events(&mut out, &[st(80, Event::Undo)]);
+    // Trailing schema 5 (unsupported) with no version field -> Code::OVERFLOW.
+    out.extend_from_slice(b"{\"session\":{\"schema\":5}}\n{\"t\":90,\"e\":\"undo\"}\n");
+
+    let (read, skipped) = wire::read(std::str::from_utf8(&out).unwrap());
+    let ids: Vec<(u32, u64)> = read
+        .iter()
+        .map(|r| (r.session.schema, r.session.run))
+        .collect();
+    assert_eq!(ids, vec![(1, 101), (SCHEMA, 102), (1, 103)]);
+    assert_eq!(read[0].events.len(), 2);
+    assert_eq!(read[1].events.len(), 2);
+    assert_eq!(read[2].events, vec![st(80, Event::Undo)]);
+    assert_eq!(skipped.bad_lines, 0);
+    assert_eq!(
+        skipped.newer,
+        vec![
+            (3, Code::new("2.0.0")),
+            (4, Code::OVERFLOW),
+            (5, Code::OVERFLOW),
+        ]
+    );
+
+    let summary = Summary::of(read.iter());
+    assert_eq!(summary.sessions, 3);
+    assert_eq!(
+        summary.undos, 1,
+        "undos from unsupported schemas are excluded"
+    );
+    assert_eq!(summary.edits.changed, 1);
+    assert_eq!(summary.edit_frames.changed, 1);
+    let preview = Code::new("3d-preview");
+    assert_eq!(summary.jobs[&(preview, false)].ms, vec![500]);
+    assert_eq!(summary.jobs[&(preview, true)].ms, vec![35]);
+}
+
+#[test]
 fn event_lines_before_any_header_are_bad() {
     let (read, skipped) = wire::read("{\"t\":1,\"e\":\"undo\"}\n");
     assert!(read.is_empty());

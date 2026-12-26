@@ -126,7 +126,7 @@ pub struct ToolpathState {
     pub summary: Option<(SummaryKey, Vec<patiocnc_core::summary::Row>)>,
     /// The G-code line last scrolled to, so the list scrolls only when the preview moves to another line.
     pub gcode_seen: Option<usize>,
-    /// Which G-code the G-code tab shows: 0 the main piece, 1.. the plug pieces.
+    /// Which G-code the G-code tab shows: 0 the main stock, 1.. the plug pieces.
     pub gcode_part: usize,
     pub gen_pending: bool,
     /// Per-operation toolpath cache shared across worker runs.

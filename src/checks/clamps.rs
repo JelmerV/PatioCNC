@@ -44,8 +44,8 @@ pub(super) fn say(data: &ProjectData, out: &Output, f: &mut Finding) {
         ("stick", &format!("{stick:.0}")),
     ];
     f.msg = match (f.kind, returning, f.clamps.len() > 1) {
-        (Kind::Holder, false, false) => tr_f("{op}: the holder of the {tool} runs into clamp {clamps}, {height} mm high, with {stick} mm of the tool below it. Move the clamp, or let the tool stick out further.", &args),
-        (Kind::Holder, true, false) => tr_f("The holder of the {tool} runs into clamp {clamps}, {height} mm high, on its way back to the work zero at the end, with {stick} mm of the tool below it. Move the clamp, or raise the parking height.", &args),
+        (Kind::Holder, false, false) => tr_f("{op}: the holder of the {tool} runs into clamp {clamps} ({height} mm high), with {stick} mm of the tool below it. Move the clamp, or let the tool stick out further.", &args),
+        (Kind::Holder, true, false) => tr_f("The holder of the {tool} runs into clamp {clamps} ({height} mm high) on its way back to the work zero at the end, with {stick} mm of the tool below it. Move the clamp, or raise the parking height.", &args),
         (Kind::Holder, false, true) => tr_f("{op}: the holder of the {tool} runs into clamps {clamps}. Move the clamps, or let the tool stick out further.", &args),
         (Kind::Holder, true, true) => tr_f("The holder of the {tool} runs into clamps {clamps} on its way back to the work zero at the end. Move the clamps, or raise the parking height.", &args),
         (_, false, false) => tr_f("{op} runs into clamp {clamps}. Move the clamp or the shapes.", &args),

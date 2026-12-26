@@ -1,6 +1,7 @@
 //! The list says one problem once, and two problems beside each other both.
 use super::several::*;
 use super::*;
+use crate::flute::{Flute, Profile};
 use crate::model::{Clamp, LoopData, TabPt};
 
 const THROUGH: f64 = T + 0.2;
@@ -174,6 +175,78 @@ fn a_part_with_a_hole_in_it_is_told_of_the_cut_round_it() {
             assert_eq!(of(inner).len(), usize::from(!held), "{got:#?}");
         }
     }
+}
+
+/// A held plate with a hole in it, and what a second operation cuts out of it: the second one is named, whatever it is and however its
+/// shapes are drawn, also when a third one passes along the part.
+#[test]
+fn a_loose_part_is_put_down_to_the_operation_that_frees_it() {
+    let at = [100., 100.];
+    let circles = |radii: &[f64], k: usize| -> Vec<LoopData> {
+        let of = |r: &f64| shapes::new_circle(at, *r, op(k));
+        radii.iter().map(of).collect()
+    };
+    let line = |a, b, k| shapes::new_poly(&[a, b], false, op(k)).unwrap();
+    let corners = [[70., 70.], [130., 70.], [130., 130.], [70., 130.]];
+    let lines: Vec<LoopData> = (0..4)
+        .map(|i| line(corners[i], corners[(i + 1) % 4], 1))
+        .collect();
+    let mut passed = lines.clone();
+    passed.push(line([130., 40.], [130., 160.], 2));
+    let washer = || circles(&[50., 30.], 1);
+    let frame = vec![shapes::new_rect(corners[0], corners[2], 0., op(1))];
+    let mut wrong = vec![];
+    for (case, kind, depth, tabs, cuts) in [
+        ("nested", OpKind::Online, THROUGH, None, washer()),
+        ("nested", OpKind::Inside, THROUGH, None, washer()),
+        ("nested", OpKind::Outside, THROUGH, None, washer()),
+        ("no height", OpKind::Online, THROUGH, Some(0.), washer()),
+        (
+            "below the stock",
+            OpKind::Online,
+            T + 1.,
+            Some(0.5),
+            washer(),
+        ),
+        ("open lines", OpKind::Online, THROUGH, None, lines),
+        ("passed by", OpKind::Online, THROUGH, None, passed),
+        ("strokes", OpKind::Flute, THROUGH, None, frame),
+        (
+            "a skin",
+            OpKind::Pocket,
+            T - 0.05,
+            None,
+            circles(&[40., 20.], 1),
+        ),
+    ] {
+        let last = (OpKind::Online, THROUGH);
+        let mut d = job_of(&[(OpKind::Outside, THROUGH), (kind, depth), last]);
+        if cuts.iter().all(|l| !l.uses_operation(d.ops[2].id)) {
+            d.ops.pop();
+        }
+        if kind == OpKind::Flute {
+            let own = mill(&d, 6.);
+            let mut ball = d.tools.iter().find(|t| t.id == own).unwrap().clone();
+            (ball.id, ball.shape) = ("ball".into(), "ball".into());
+            d.ops[1].p.tool = ball.id.clone();
+            d.tools.push(ball);
+            d.ops[1].p.flute = Some(Flute {
+                profile: Profile::Constant,
+                ..Flute::default()
+            });
+        }
+        d = with(d, circles(&[80., 10.], 0));
+        d = with(d, cuts);
+        hold(&mut d, 0, [3., 5.], None);
+        if let Some(h) = tabs {
+            hold(&mut d, 1, [h, 5.], None);
+        }
+        let got = holding(&d);
+        if got.is_empty() || got.iter().any(|f| f.op != Some(1)) {
+            wrong.push(format!("{case}, {kind:?}: {:?}", kinds(&got)));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// Holding tabs that are left out are a warning only where a part comes loose: not in the air, and not when an earlier operation has

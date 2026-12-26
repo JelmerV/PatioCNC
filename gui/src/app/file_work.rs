@@ -6,6 +6,7 @@
 use super::*;
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -148,55 +149,55 @@ impl FileWork {
 /// The saves that reached the disk: which one was the last at each file, by its real path. Two names of one file that the paths do not
 /// show (a drive letter and the server's own name, a link) are found here, on the worker, where the disk may be asked.
 #[derive(Clone, Default)]
-pub(super) struct Landed(Arc<Mutex<Vec<(u64, PathBuf)>>>);
+pub(super) struct Landed(Arc<Mutex<HashMap<PathBuf, Destination>>>);
+
+type Destination = Arc<Mutex<u64>>;
 
 impl Landed {
-    /// Writes `file` to `path` as save number `ticket`, unless a later save is there already: a save held up by a disk that did not
-    /// answer never puts its older text back. Whether it did so all the same: a later one came by while the disk was replacing the file.
+    fn destination(&self, path: &Path) -> Destination {
+        let real = real_path(path);
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(real)
+            .or_default()
+            .clone()
+    }
+
     pub(super) fn save(
         &self,
         ticket: u64,
         path: &Path,
         file: &patiocnc_core::ProjectFile,
-    ) -> Result<bool, String> {
+    ) -> Result<(), String> {
         self.save_with(ticket, path, file, || {})
     }
 
-    /// [`Landed::save`], with `replacing` run between the look and the end.
+    /// Prepare the temporary file independently. Hold only this destination's lock from the
+    /// ticket check through replacement, so another spelling of the path cannot overtake us.
     fn save_with(
         &self,
         ticket: u64,
         path: &Path,
         file: &patiocnc_core::ProjectFile,
         replacing: impl FnOnce(),
-    ) -> Result<bool, String> {
-        let list = || self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let mut real = PathBuf::new();
-        let saved = patiocnc_core::persistence::save_to_checked(path, file, || {
-            real = real_path(path);
-            let mut landed = list();
-            let later = landed.iter().any(|(t, p)| *t > ticket && *p == real);
-            if !later {
-                // entered before the file is replaced, so that an older save that looks in between sees it
-                landed.push((ticket, real.clone()));
+    ) -> Result<(), String> {
+        let destination = self.destination(path);
+        let mut committing = None;
+        patiocnc_core::persistence::save_to_checked(path, file, || {
+            let last = destination.lock().unwrap_or_else(|e| e.into_inner());
+            if *last > ticket {
+                return false;
             }
-            drop(landed);
+            committing = Some(last);
             replacing();
-            !later
-        });
-        let mut landed = list();
-        match saved {
-            Ok(false) => Ok(false),
-            Ok(true) => {
-                let later = landed.iter().any(|(t, p)| *t > ticket && *p == real);
-                landed.retain(|(t, p)| *t >= ticket || *p != real);
-                Ok(later)
-            }
-            Err(e) => {
-                landed.retain(|(t, _)| *t != ticket);
-                Err(e)
-            }
+            true
+        })?;
+        // A failed replacement leaves the previous successful ticket in force.
+        if let Some(mut last) = committing {
+            *last = ticket;
         }
+        Ok(())
     }
 }
 

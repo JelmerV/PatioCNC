@@ -538,18 +538,32 @@ fn a_save_does_not_wipe_the_error_of_another_file() {
     assert!(a.ui.error.is_none(), "an older message goes, as before");
 }
 
-/// The newer save comes by between the look of the older one and its end: the older one says so.
 #[test]
-fn an_older_save_that_ends_last_is_noticed() {
+fn the_ticket_check_and_replacement_are_one_step_per_file() {
     let landed = Landed::default();
-    let path = temp("overtaken").join("job.patio");
-    let file = patiocnc_core::shapes::blank_project();
-    assert_eq!(landed.save(2, &path, &file), Ok(false));
-    assert_eq!(landed.save(1, &path, &file), Ok(false), "dropped");
-    let real = std::fs::canonicalize(&path).unwrap();
-    let mine = landed.clone();
-    let enter = move || mine.0.lock().unwrap().push((5, real));
-    assert_eq!(landed.save_with(4, &path, &file, enter), Ok(true));
+    let dir = temp("overtaken");
+    let path = dir.join("job.patio");
+    let mut old = patiocnc_core::shapes::blank_project();
+    old.data.stock.w = 111.0;
+    let mut new = old.clone();
+    new.data.stock.w = 222.0;
+    let alias = dir.join(".").join("job.patio");
+    let other = dir.join("other.patio");
+    std::thread::scope(|scope| {
+        landed
+            .save_with(1, &path, &old, || {
+                // At the last possible moment before replacement, only this file is locked.
+                assert!(landed.destination(&alias).try_lock().is_err());
+                landed.save(2, &other, &old).unwrap();
+                scope.spawn(|| landed.save(3, &alias, &new).unwrap());
+            })
+            .unwrap();
+    });
+    assert_eq!(width(&path), 222.0);
+    // A worker still preparing its temporary file when the newer save landed.
+    landed.save(2, &path, &old).unwrap();
+    assert_eq!(width(&path), 222.0);
+    assert_eq!(width(&other), 111.0);
 }
 
 /// The group editor opened while a name is asked for: the file still holds the whole project.

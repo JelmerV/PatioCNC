@@ -1018,7 +1018,6 @@ impl App {
         let file = self.doc.file().clone();
         let path = path.to_string();
         let landed = self.ui.file_work.landed();
-        let project = self.ui.file_work.project();
         self.file_work(Path::new(&path.clone()), Access::Write, move || {
             // the name follows the file name, and the file carries only the tools its operations reference (core's save adapter)
             let t = std::time::Instant::now();
@@ -1038,18 +1037,8 @@ impl App {
                     took,
                     saved.is_err().then_some("write"),
                 );
-                if saved == Ok(true) && a.ui.file_work.project() == project {
-                    a.doc.mark_dirty();
-                    a.say(
-                        Level::Error,
-                        tr_f(
-                            "An older save of {path} was finished after the newer one. Save again.",
-                            &[("path", &path)],
-                        ),
-                    );
-                }
                 if a.ui.file_work.end_save(ticket) {
-                    a.apply_saved(&path, saved.map(|_| ()), file.data, ver);
+                    a.apply_saved(&path, saved, file.data, ver);
                 }
             })
         });

@@ -7,6 +7,7 @@ use super::linked::Feature;
 use crate::curve::{Contour, Pt};
 use crate::ids::ObjectId;
 use crate::model::{LoopData, ProjectData, ShapeGroup};
+use crate::selection::Selection;
 use std::collections::BTreeSet;
 
 /// The number that point `i` of the `n` of a closed outline has in `now`, the same outline turned round. A mirrored closed outline is
@@ -136,6 +137,85 @@ fn step(groups: &mut [ShapeGroup], was: &LoopData, now: &LoopData, along: bool) 
             Some(to) => (*corners, *count) = (to, Some(q.len())),
             None => *count = Some(LOST),
         }
+    }
+}
+
+/// A linked result `was` is made again as `now`, which has the same id: the corners picked on it are the same ones. Nothing says how the
+/// new outline came about, so they are followed only when it leaves no doubt: it has the sides of `was`, each in its own direction,
+/// from whatever point it is listed (moved, or resized along its sides), or all corners but one are where they were. A turned or
+/// mirrored outline can pass for another one, so what turns or mirrors a source takes its results along ([`with_results`]). Else the
+/// next refresh unlinks the fillet.
+pub(crate) fn made_again(groups: &mut [ShapeGroup], was: &LoopData, now: &LoopData) {
+    if was.pts == now.pts || picked(groups, now.id).next().is_none() {
+        return;
+    }
+    // as the fillet counts them: a point that repeats the one before it has no number
+    let (p, q) = (super::query::pts_mm(was), super::query::pts_mm(now));
+    let n = p.len();
+    let sides = |v: &[Pt]| -> Vec<Pt> {
+        let next = v.iter().cycle().skip(1);
+        let side = |(a, b): (&Pt, &Pt)| [b[0] - a[0], b[1] - a[1]];
+        v.iter().zip(next).map(side).collect()
+    };
+    let (a, b) = (sides(&p), sides(&q));
+    // the end of the shorter side lies this near the longer one: both are rounded
+    let along = |a: Pt, b: Pt| {
+        let across = (a[0] * b[1] - a[1] * b[0]).abs();
+        let longer = a[0].hypot(a[1]).max(b[0].hypot(b[1]));
+        a[0] * b[0] + a[1] * b[1] > 0.0 && across <= 0.004 * longer
+    };
+    let from = |k: &usize| (0..n).all(|i| along(a[i], b[(i + k) % n]));
+    let mut firsts = (0..n).filter(|k| n == q.len() && from(k));
+    let shift = firsts.next().filter(|_| firsts.next().is_none());
+    // the one point at the place of point `i`, up to the rounding of a result (`linked::kept`)
+    let place = |i: usize| {
+        let mut there =
+            (0..q.len()).filter(|&j| (0..2).all(|k| (p[i][k] - q[j][k]).abs() < 0.0105));
+        there.next().filter(|_| there.next().is_none())
+    };
+    let corner = |i: &usize| super::query::corner_at(&p, *i, true).is_some();
+    let stays = shift.is_none() && {
+        let (there, gone): (Vec<_>, Vec<_>) =
+            ((0..n).filter(corner)).partition(|&i| place(i).is_some());
+        gone.is_empty() || (gone.len() == 1 && there.len() > 1)
+    };
+    for (corners, count) in picked(groups, now.id) {
+        let to = |&i: &usize| match shift {
+            Some(k) => (i < n).then(|| (i + k) % n),
+            None => (stays && i < n).then(|| place(i)).flatten(),
+        };
+        let fits = count.is_none_or(|c| c == was.pts.len() / 2);
+        match fits.then(|| corners.iter().map(to).collect()).flatten() {
+            Some(to) => (*corners, *count) = (to, Some(now.pts.len() / 2)),
+            None => *count = Some(LOST),
+        }
+    }
+}
+
+/// `sel` with the linked offsets and fillets of what is in it, when a linked fillet of picked corners follows one of these: what turns or
+/// mirrors `sel` takes them along. Made again from a turned or mirrored square they would look as they did, and nothing would tell
+/// which corner is which ([`made_again`]).
+pub(crate) fn with_results(d: &ProjectData, sel: &Selection) -> Selection {
+    let mut all = sel.clone();
+    loop {
+        let own = |g: &&ShapeGroup| match &g.linked {
+            Some(f @ (Feature::Offset { .. } | Feature::Fillet { .. })) => {
+                f.sources().all(|s| all.contains(&s))
+            }
+            _ => false,
+        };
+        let made: BTreeSet<i64> = d.groups.iter().filter(own).map(|g| g.id).collect();
+        let of = |l: &&LoopData| l.grp.is_some_and(|g| made.contains(&g)) && !all.contains(&l.id);
+        let more: Vec<_> = d.loops.iter().filter(of).map(|l| l.id).collect();
+        if more.is_empty() {
+            break;
+        }
+        all.extend(more);
+    }
+    let picked = |g: &ShapeGroup| reads(g, |s| all.contains(&s) && !sel.contains(&s));
+    match d.groups.iter().any(picked) {
+        true => all,
+        false => sel.clone(),
     }
 }
 
@@ -285,6 +365,49 @@ mod tests {
         assert_eq!(left(&outline(&plain)), Some(fillet(3, LOST)));
         assert_eq!(left(&gone), Some(fillet(3, 5)), "at the same place");
         assert!(reads(&group(fillet(3, 6)), |id| id == was.id));
+    }
+
+    /// Twice as wide, a corner of these steps lies where another one was: only a whole outline says which is which.
+    #[test]
+    fn a_result_made_again_keeps_its_corners_or_has_none() {
+        let steps = [
+            [0.0, 0.0],
+            [40.0, 0.0],
+            [40.0, 10.0],
+            [20.0, 10.0],
+            [20.0, 20.0],
+            [0.0, 20.0],
+        ];
+        let made = |at: &[Pt], corner| {
+            let mut g = [group(fillet(corner, 6))];
+            made_again(&mut g, &outline(&steps), &outline(at));
+            g[0].linked.clone()
+        };
+        let mut wide = steps.map(|p| [2.0 * p[0], p[1]]);
+        // [40, 10] is the fourth one now; listed from the second one, too
+        assert_eq!(made(&wide, 2), Some(fillet(2, 6)));
+        wide.rotate_left(1);
+        assert_eq!(made(&wide, 2), Some(fillet(1, 6)));
+        wide.rotate_right(1);
+        // with one side at another angle the sides do not tell
+        wide[5][0] = 3.0;
+        assert_eq!(made(&wide, 2), Some(fillet(2, LOST)));
+        // one corner moved, one point more
+        let mut one = steps.to_vec();
+        one[4] = [22.0, 23.0];
+        one.insert(1, [15.0, 0.0]);
+        assert_eq!(made(&one, 2), Some(fillet(3, 7)));
+        assert_eq!(made(&one, 4), Some(fillet(4, LOST)));
+        one[0] = [-3.0, 0.0];
+        assert_eq!(made(&one, 2), Some(fillet(2, LOST)));
+        // a point twice counts once, as for the fillet itself
+        let (once, mut twice) = (outline(&steps), outline(&steps));
+        twice.pts.splice(2..2, [0, 0]);
+        for (was, now, a, b) in [(&once, &twice, 6, 7), (&twice, &once, 7, 6)] {
+            let mut g = [group(fillet(5, a))];
+            made_again(&mut g, was, now);
+            assert_eq!(g[0].linked, Some(fillet(5, b)));
+        }
     }
 
     /// The Linked Fillet window is open while its source changes.

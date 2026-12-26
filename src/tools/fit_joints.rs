@@ -1,13 +1,13 @@
 //! Fit joints (fit-joints plan J5): the joints of a flat-pack design drawn for one sheet thickness (finger edges, slots,
 //! tabs, notches, mortises) found in the selected closed shapes and fitted to the stock, or to a thickness typed in, with a
-//! clearance and anchors. OK makes the shapes a fitted set (`commands::fit_joints`): one shape group that keeps the design
+//! clearance and anchors. Apply makes the shapes a fitted set (`commands::fit_joints`): one shape group that keeps the design
 //! as drawn and these settings, so the set follows the stock's thickness from then on (`generators::fit_joints`).
 //!
 //! The form is flat: a design with more than one thickness group gets the same settings for every group. Single features
 //! can be switched off or given their own fit, by key, so the choice reaches every copy of the feature ([`FEATURES`], set
-//! by the window's own list under the form, never drawn by the form renderer). Opened on a fitted set, the window shows the
-//! settings the set keeps ([`values_of`], `commands::fit_joints::selected_fit_values`) and OK fits the set again with them
-//! (`commands::fit_joints::edit_fit_set`). What the window and the joints overlay show of the features is [`found`].
+//! by the tool's own list under the form, never drawn by the form renderer). Opened on a fitted set, the form shows the
+//! settings the set keeps ([`values_of`], `commands::fit_joints::selected_fit_values`) and Apply fits the set again with them
+//! (`commands::fit_joints::edit_fit_set`). What the panel and the joints overlay show of the features is [`found`].
 mod found;
 
 use std::collections::BTreeMap;
@@ -48,7 +48,7 @@ pub const CLEARANCE: &str = "clearance";
 pub const WIDTH: &str = "width";
 pub const DEPTH: &str = "depth";
 pub const DEPTH_OFFSET: &str = "depth_offset";
-/// The per-feature overrides, as text ([`encode`]); set by the window's list, not drawn by the form.
+/// The per-feature overrides, as text ([`encode`]); set by the tool's list, not drawn by the form.
 pub const FEATURES: &str = "features";
 
 /// [`DESIGN`] choices.
@@ -299,7 +299,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     name: n_("Fit joints…"),
     title: n_("Fit joints"),
     help: n_(
-        "Finds the joints of a flat-pack design drawn for one sheet thickness (finger edges, slots, tabs, notches and mortises) and fits them to the sheet you cut it from, with the clearance you choose. The shapes keep their design as drawn, so they follow the stock's thickness from then on. Opened on shapes fitted before, it shows their settings and OK fits them again. View > Joints of fitted shapes shows what was found.",
+        "Finds the joints of a flat-pack design drawn for one sheet thickness (finger edges, slots, tabs, notches and mortises) and fits them to the sheet you cut it from, with the clearance you choose. The shapes keep their design as drawn, so they follow the stock's thickness from then on. Opened on shapes fitted before, it shows their settings and Apply fits them again. View > Joints of fitted shapes shows what was found.",
     ),
     needs: n_("Select the closed shapes of a design to fit its joints."),
     palette: "joinery slots tabs fingers mortise thickness clearance flat-pack slotfit",
@@ -308,7 +308,6 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     shortcut: None,
     fields: FIELDS,
     finish: Finish::Once,
-    apply: n_("OK"),
     scope: Scope::Selection,
     points: false,
     button: None,

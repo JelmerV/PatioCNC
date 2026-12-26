@@ -259,10 +259,11 @@ pub fn section(
         let extras = list.extras(&query);
         if memo.tree.lines.is_empty() && extras.is_empty() {
             ui.add_space(2.0);
-            ui.weak(match list.searching {
+            let text = match list.searching {
                 true => tr("No object matches the search."),
                 false => tr("Nothing is drawn yet."),
-            });
+            };
+            crate::theme::components::empty_state(ui, text);
         } else {
             list.objects(ui, &extras, reveal_key);
         }

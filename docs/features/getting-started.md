@@ -31,13 +31,13 @@ The setup assistant's machine step starts with a searchable catalogue covering t
 
 - Long names: an imported file's name, a 3D model's name and the tool and file lines of an operation card end in an ellipsis (the whole name is the tooltip) instead of widening the panel. A number field that is clicked and left with its text as it was does not change the value (it used to round it to the decimals shown, which made the reset arrow appear).
 
-- Tool windows: Box generator, Finger joint, Fit joints and Combine have OK (does it and closes the window) and Cancel; Offset, Array and Fillet and chamfer have Apply (does it and stays open, to go again) and Close.
+- Tools: a tool that changes shapes opens in the inspector with Apply and Close at the bottom. Box, Finger joint, Fit joints and Combine end when you press Apply; Offset, Fillet and chamfer, Clean up and Nest stay open to go again. Array and copy, Surface and Relief from shapes have a window of their own.
 
 ## Quick tour
 
 Help → "Quick tour" (also offered at the end of the setup assistant) walks through the
-window in 8 short steps: tools, left panel, operations panel, view tabs, time and checks,
-G-code, and what to do next. The rest of the window is dimmed and the part being explained
+window in 9 short steps: a welcome, drawing and importing, the material, operations, groups and
+copies, the three stages, time and checks, G-code, and what to do next. The rest of the window is dimmed and the part being explained
 is outlined. Next/Back, Enter/arrow keys, Esc or "Skip tour" to leave.
 
 ## Which projects open

@@ -102,12 +102,13 @@ fn card(a: &mut App, kind: OpKind) {
     a.after_doc_edit();
 }
 
-/// The windows of the audits and what those do not open: the cards, the job setup, the shape inspector, the drawing's modes
+/// The windows and the inspector's tools of the audits and what those do not open: the cards, the job setup, the shape inspector, the drawing's modes
 /// and the tools whose fields show only in some of their settings.
 fn scenes() -> Vec<(String, Setup)> {
     let mut out: Vec<(String, Setup)> = crate::audit::dialogs()
         .into_iter()
         .map(|(n, f)| (n.to_string(), Box::new(f) as Setup))
+        .chain(crate::audit::tasks::all())
         .collect();
     for kind in OpKind::ALL {
         out.push((format!("card {kind}"), Box::new(move |a| card(a, kind))));

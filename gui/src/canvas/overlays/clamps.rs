@@ -2,14 +2,16 @@
 //! when the toolpath runs into one.
 use super::OverlayFrame;
 use eframe::egui::{self, Color32, Rect, Stroke};
+use patiocnc_core::i18n::{tr_f, tr_nf};
 
 pub(super) fn paint(f: &OverlayFrame) {
     let (app, painter, ui) = (f.app, f.painter, f.ui);
     let clamp_hot = f.inter.clamp_hot;
+    let job = f.prep.open_job.as_deref().unwrap_or(app.doc.data());
     for (i, c) in app.doc.data().clamps.iter().enumerate() {
         let r = Rect::from_two_pos(f.to_s([c.x, c.y]), f.to_s([c.x + c.w, c.y + c.h]));
         // a clamp the toolpath runs into (from the background checks; the last result stays up while a new one is worked out)
-        let hit_by = app.tp.clamp_hit_by(i, app.doc.data().clamps.len());
+        let hit_by = app.tp.clamp_hit_by(i, job);
         let hit = !hit_by.is_empty();
         painter.rect_filled(
             r,
@@ -30,11 +32,16 @@ pub(super) fn paint(f: &OverlayFrame) {
             egui::StrokeKind::Middle,
         );
         if hit {
-            let ops: Vec<String> = hit_by.iter().map(|o| (o + 1).to_string()).collect();
-            let tip = format!("Operation {} runs into this clamp", ops.join(", "));
-            // the same warning sign as in the 3D preview, standing in the clamp's top right corner
+            let ops: Vec<usize> = hit_by.into_iter().collect();
+            let tip = tr_nf(
+                ops.len() as u64,
+                "Operation {ops} runs into this clamp",
+                "Operations {ops} run into this clamp",
+                &[("ops", &patiocnc_core::checks::numbers(&ops))],
+            );
+            // the same sign of an error as in the 3D preview, standing in the clamp's top right corner
             let c0 = r.right_top() + egui::vec2(-11.0, 23.0);
-            crate::checkui::marker_sized(painter, c0, false, "", 0.85);
+            crate::checkui::marker_sized(painter, c0, false, "", 0.85, crate::checkui::RED);
             if f.frame.hover_w.is_some()
                 && f.resp.hovered()
                 && ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| {
@@ -67,7 +74,7 @@ pub(super) fn paint(f: &OverlayFrame) {
         painter.text(
             r.center_top() + egui::vec2(0.0, -3.0),
             egui::Align2::CENTER_BOTTOM,
-            format!("Clamp {}", i + 1),
+            tr_f("Clamp {n}", &[("n", &(i + 1))]),
             egui::TextStyle::Small.resolve(ui.style()),
             Color32::from_rgb(0xe0, 0x1b, 0x24),
         );

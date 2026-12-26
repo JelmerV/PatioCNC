@@ -53,15 +53,21 @@ pub fn items(d: &ProjectData, sel: &Selection) -> Vec<SelItem> {
 }
 
 /// The operation (its index, `Move::op`) whose cut passes nearest to `p` seen from above, within `tol` mm, with the distance. Of cuts
-/// that lie on each other the last operation's, which is drawn over the others. Rapids and straight plunges are not looked at.
-pub fn pick_cut(moves: &[crate::moves::Move], p: [f64; 2], tol: f64) -> Option<(usize, f64)> {
+/// that lie on each other the last operation's, which is drawn over the others. Rapids, straight plunges and operations that are not
+/// `shown` are not looked at.
+pub fn pick_cut(
+    moves: &[crate::moves::Move],
+    p: [f64; 2],
+    tol: f64,
+    shown: impl Fn(usize) -> bool,
+) -> Option<(usize, f64)> {
     let mut best: Option<(usize, f64)> = None;
     for m in moves.iter().filter(|m| m.cut) {
         let reach = best.map_or(tol, |(_, d)| d) + 1e-6;
         let (a, b) = ([m.from[0], m.from[1]], [m.to[0], m.to[1]]);
         // a program has up to millions of moves: most are nowhere near, which the box tells without a distance
         let far = |i: usize| p[i] < a[i].min(b[i]) - reach || p[i] > a[i].max(b[i]) + reach;
-        if a == b || far(0) || far(1) {
+        if a == b || far(0) || far(1) || !shown(m.op) {
             continue;
         }
         let d = crate::shapes::seg_dist(p, a, b);
@@ -405,7 +411,7 @@ mod sel_item_tests {
             rapid,
             cut(2, [50.0, 4.0, 5.0], [50.0, 4.0, -5.0]),
         ];
-        let pick = |p, tol| pick_cut(&moves, p, tol);
+        let pick = |p, tol| pick_cut(&moves, p, tol, |_| true);
         assert_eq!(pick([20.0, 1.0], 3.0), Some((0, 1.0)));
         assert_eq!(pick([20.0, 6.0], 3.0), Some((1, 2.0)));
         // a rapid, a plunge, past the end of a cut, nowhere near
@@ -413,14 +419,18 @@ mod sel_item_tests {
         assert_eq!(pick([50.0, 4.0], 3.0), None);
         assert_eq!(pick([104.0, 0.0], 3.0), None);
         assert_eq!(pick([20.0, 50.0], 3.0), None);
-        assert_eq!(pick_cut(&[], [0.0, 0.0], 3.0), None);
+        assert_eq!(pick_cut(&[], [0.0, 0.0], 3.0, |_| true), None);
         // two operations along the same line: the one drawn on top, whatever comes after it elsewhere
         let twice = [
             cut(0, [0.0, 0.0, -1.0], [100.0, 0.0, -1.0]),
             cut(1, [100.0, 0.0, -1.0], [0.0, 0.0, -1.0]),
             cut(1, [0.0, 0.0, -1.0], [0.0, 90.0, -1.0]),
         ];
-        assert_eq!(pick_cut(&twice, [50.0, 1.0], 3.0), Some((1, 1.0)));
+        let on = |shown: fn(usize) -> bool| pick_cut(&twice, [50.0, 1.0], 3.0, shown);
+        assert_eq!(on(|_| true), Some((1, 1.0)));
+        // one that is not shown never takes the place of one that is
+        assert_eq!(on(|op| op != 1), Some((0, 1.0)));
+        assert_eq!(on(|_| false), None);
     }
 
     #[test]

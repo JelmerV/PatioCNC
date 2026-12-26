@@ -208,8 +208,8 @@ pub(super) fn custom_block(
         let mat = patiocnc_core::feeds::material(cut_mat);
         ui.indent(("cfs_sug", id), |ui| {
                             ui.horizontal(|ui| {
-                                let r = ui.add_enabled(mat.is_some() && t1.is_some(), egui::Button::new(match mat { Some(m) => tr_f("Suggest for {material}", &[("material", &patiocnc_core::i18n::tr_dyn(m.label).split(" (").next().unwrap_or_default().to_lowercase())]), None => tr("Suggest from material").into() })).on_disabled_hover_text(if mat.is_none() { tr("Choose the stock material first (Stock panel)") } else { tr("Choose a tool first") });
-                                let r = if mat.is_none() { r.on_disabled_hover_text(tr("Choose what you are cutting under Material in the Stock section first")) } else { r.on_hover_text(tr("Fills in spindle speed, feed, plunge and stepover (and the depth per pass) from the material, the tool and how stiff the machine is. A starting point for a test cut: change any value afterwards")) };
+                                let r = ui.add_enabled(mat.is_some() && t1.is_some(), egui::Button::new(match mat { Some(m) => tr_f("Suggest for {material}", &[("material", &patiocnc_core::i18n::tr_dyn(m.label).split(" (").next().unwrap_or_default().to_lowercase())]), None => tr("Suggest from material").into() })).on_disabled_hover_text(if mat.is_none() { tr("Choose the stock material first (Job setup)") } else { tr("Choose a tool first") });
+                                let r = if mat.is_none() { r.on_disabled_hover_text(tr("Choose what you are cutting under Material in Job setup first")) } else { r.on_hover_text(tr("Fills in spindle speed, feed, plunge and stepover (and the depth per pass) from the material, the tool and how stiff the machine is. A starting point for a test cut: change any value afterwards")) };
                                 if r.clicked() {
                                     changed |= patiocnc_core::feeds::apply(p, cut_mat, (t1.as_ref(), t2.as_ref()), rigid, machine_now);
                                 }

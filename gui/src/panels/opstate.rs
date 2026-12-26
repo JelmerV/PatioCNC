@@ -1,6 +1,6 @@
 //! What an operation's card header says about it besides its name: its state (`patiocnc_core::opstate`, decided in core) and
 //! the modes that change what it does at the machine when they are on (an air cut, a pause afterwards). Each is a sign and a
-//! word, never colour alone, with its explanation on hover (workspace plan, "Operation states", "What appears by default").
+//! word, never colour alone, with its explanation on hover.
 //!
 //! Up to date is a quiet tick without a word. When the header has no room for a word, its sign stays and the word moves to the
 //! hover text.
@@ -37,27 +37,36 @@ pub struct Badge {
     pub tip: String,
 }
 
-/// The badge of an operation's state. `job_failed`: making the toolpath of the whole job failed (`App::job_failed`); until
-/// generation names the operation it failed on, its error is that failure, without a count.
-pub fn of_state(s: OpState, job_failed: bool) -> Badge {
+/// The badge of an operation's state.
+pub fn of_state(s: OpState) -> Badge {
     let (sign, word, tip) = match s {
         OpState::Updating => (
             Sign::Updating,
             format!("{}…", s.label()),
             tr("Its toolpath or its warnings are being worked out: until they are, what is drawn and listed for it may not be current").to_string(),
         ),
-        OpState::Error { .. } if job_failed => (
+        OpState::Refused => (
             Sign::Error,
             s.label().to_string(),
+            tr("The toolpath could not be made because of this operation: the status bar says why. Nothing can be exported until it is").to_string(),
+        ),
+        OpState::NotMade => (
+            Sign::Nothing,
+            s.label().to_string(),
             tr("The toolpath for the whole job could not be made: the status bar says why. Nothing can be exported until it is").to_string(),
+        ),
+        OpState::NotChecked => (
+            Sign::Warning,
+            s.label().to_string(),
+            tr("The checks could not run. They run again after the next change.").to_string(),
         ),
         OpState::Error { count } => (
             Sign::Error,
             format!("{} {count}", s.label()),
             tr_n(
                 count as u64,
-                "{n} error about this operation: the cutter or its holder runs into a clamp. The list of warnings says where",
-                "{n} errors about this operation: the cutter or its holder runs into a clamp. The list of warnings says where",
+                "{n} error about this operation: the cutter or its holder runs into a clamp. The Checks list says where",
+                "{n} errors about this operation: the cutter or its holder runs into a clamp. The Checks list says where",
             ),
         ),
         OpState::Warning { count } => (
@@ -65,8 +74,8 @@ pub fn of_state(s: OpState, job_failed: bool) -> Badge {
             format!("{} {count}", s.label()),
             tr_n(
                 count as u64,
-                "{n} warning about this operation's toolpath or shapes. The list of warnings says what and where",
-                "{n} warnings about this operation's toolpath or shapes. The list of warnings says what and where",
+                "{n} warning about this operation's toolpath or shapes. The Checks list says what and where",
+                "{n} warnings about this operation's toolpath or shapes. The Checks list says what and where",
             ),
         ),
         OpState::NothingToCut { reason } => (

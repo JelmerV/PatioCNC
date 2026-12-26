@@ -257,7 +257,7 @@ pub(crate) fn regroup(
     key
 }
 
-/// The per-feature settings of the fitted sets the closed shapes of `sel` are members of: what the Fit joints window starts
+/// The per-feature settings of the fitted sets the closed shapes of `sel` are members of: what the Fit joints tool starts
 /// with when it opens on shapes fitted before together with others.
 pub fn carried_overrides(
     d: &ProjectData,
@@ -275,7 +275,7 @@ pub fn carried_overrides(
 }
 
 /// The group the selection is the shapes of, when it is `wanted`: shapes of that one group, in the drawing, and nothing else.
-/// Asked every frame a tool window is open and for the joints overlay, with any selection: the first shape's group settles
+/// Asked every frame a tool is open and for the joints overlay, with any selection: the first shape's group settles
 /// most of them, and the rest are looked up once (not each among all the shapes).
 pub(crate) fn selected_set<'a>(
     d: &'a ProjectData,
@@ -413,7 +413,7 @@ pub fn edit_fit_set(
     refit_set(doc, scope, key, &p)
 }
 
-/// The Fit joints window's way out for a set it cannot fit again from its drawing: [`fit_afresh`] for the set `at`
+/// The Fit joints tool's way out for a set it cannot fit again from its drawing: [`fit_afresh`] for the set `at`
 /// with the form's `values` (the same settings for every thickness group its shapes have). One undo step. Returns the
 /// note: why nothing was made.
 pub fn afresh_fit_set(

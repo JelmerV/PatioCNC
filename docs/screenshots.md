@@ -28,28 +28,28 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_FONT_SIZE=px` | Overrides the desktop's UI font size, in logical pixels (the default is 14.7; try 18 or 22 for large text). |
 | `PATIOCNC_LANG=code` | Overrides the UI language (`en`, `it`, `pseudo`, …). |
 | `PATIOCNC_UNITS=in\|mm`, `PATIOCNC_FRACTIONS=1\|0` | Overrides display units and fractional inches. |
-| `PATIOCNC_STEP=design\|operations\|export` | The step of the workflow (`export` shows the 3D preview). `PATIOCNC_OPS_SPLIT` opens `Operations` with the 2D + 3D split. |
+| `PATIOCNC_STEP=design\|operations\|export` | The step of the workflow (`export` is Preview). `PATIOCNC_OPS_SPLIT` opens `Operations` with the 2D + 3D split. |
 | `PATIOCNC_PLAY=0..1` (or `-n`: at the n-th stop for the operator), `PATIOCNC_SPEED=n` | Playback position, speed index. |
 | `PATIOCNC_SHOWCASE=script.json`, `PATIOCNC_SHOWCASE_OUT=folder` | Plays a [script of clicks](#pictures-and-videos-of-the-project-page) and leaves its pictures, frames and captions in the folder; the app ends when the script does. |
 | `PATIOCNC_PART=n`, `PATIOCNC_GCODE_PART=n` | The 3D view or the G-code tab shows plug piece n (1 = the first; 0 = the main stock). |
 | `PATIOCNC_ZOOM=f` | Scales the 3D camera distance. |
 | `PATIOCNC_PANEL=left\|right` | Opens the requested panel in the chosen step, over the drawing when it cannot dock. |
-| `PATIOCNC_HIDE=left,right,machine,toolpaths,step,checks` | Hides the side panels, the machine area outline, the toolpath lines, the highlight of the step the 3D preview is at, or the bar and markers of the toolpath checks (any mix). |
+| `PATIOCNC_HIDE=left,right,machine,toolpaths,step,checks` | Hides the side panels, the machine area outline, the toolpath lines, the highlight of the step the 3D preview is at, or the markers of the toolpath checks (any mix). |
 | `PATIOCNC_OBJ_QUERY=text` | Sets the initial search query in the Objects panel. |
 | `PATIOCNC_SELECT=1,4,7` / `PATIOCNC_SELECT_ALL` / `PATIOCNC_SELECT_ONE` | Selects shapes by index (no expansion to their group), all shapes, or only shape 0. |
 | `PATIOCNC_EDIT_PART=1` | Opens the first group in the group editor (Design): the breadcrumb, the group's shapes and the rest of the drawing dimmed. |
 | `PATIOCNC_FEATURE=id` | Selects the shape of a group with that id in Operations: the shape lit in every copy, its start marker on the first, and "Shape in a group · N copies" in the status bar. |
 | `PATIOCNC_CTX_MENU=x,y` | Opens the canvas right-click menu at window position `(x, y)` (for screenshots). |
-| `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `FITJOINTS`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`, `USAGE`) | Opens that dialog, banner, tour step, or popover (`PATIOCNC_ALIGN` opens Align without changing the selection; `PATIOCNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
+| `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `FITJOINTS`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`, `USAGE`) | Opens that dialog, tool, list, message, tour step or popover (`PATIOCNC_ALIGN` opens Align without changing the selection; `PATIOCNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
 | `PATIOCNC_SPEED_UNIT=n` | The speed unit of the tool library window (and of the custom feeds block), with the lengths view it belongs to (0-2 mm, 3-5 inches): 0 mm/min, 1 mm/s, 2 m/min, 3 in/min, 4 in/s, 5 ft/min. |
-| `PATIOCNC_TAB_GCODE`, `PATIOCNC_TAB_NOTES`, `PATIOCNC_COLLAPSE=1,2` | The tab of `Export`'s panel (opens `Export` unless `PATIOCNC_STEP` says otherwise); folds operations by number. |
+| `PATIOCNC_TAB_GCODE`, `PATIOCNC_TAB_NOTES`, `PATIOCNC_COLLAPSE=1,2` | The tab of the Job summary (opens Preview unless `PATIOCNC_STEP` says otherwise); folds operations by number. |
 | `PATIOCNC_IMPORT2=file`, `PATIOCNC_TRACE_MODE=outline\|centre` | Opens a bitmap in the Import picture dialog; with the second, straight in the Import bitmap (trace) dialog, tracing outlines or centre lines. |
 | `PATIOCNC_OP=n` | Operation n (by position) is active with its shapes selected; all the others are folded. |
 | `PATIOCNC_NODE_EDIT=i`, `PATIOCNC_TAB_EDIT`, `PATIOCNC_ROTATE` | Starts point editing, tab placing or rotate mode. |
 | `PATIOCNC_TAB_EDIT=1` | The first operation gets manual tabs and is in tab placement (shows the Done button). |
 | `PATIOCNC_EXPORT_SPLIT=tool\|operation` | The split chosen in the export window (use with `PATIOCNC_SHOW_EXPORT`). |
-| `PATIOCNC_DESELECT` | Nothing is selected, after the `PATIOCNC_SHOW_*` tool windows are opened (to see their empty state). |
-| `PATIOCNC_SHOW_ERR[=warning|info]` | Shows a sample message in the banner: an error by default, or a warning or information. |
+| `PATIOCNC_DESELECT` | Nothing is selected, after the `PATIOCNC_SHOW_*` tools are opened (to see their empty state). |
+| `PATIOCNC_SHOW_ERR[=warning|info]` | Shows a sample message over the drawing: an error by default, or a warning or information. |
 | `PATIOCNC_DROPUP=snap_menu\|guides_menu` | Opens that drop-up menu of the bottom bar. |
 | `PATIOCNC_APPLY_NOTHING=array\|combine\|corners` | Opens that tool on a case where Apply changes nothing and presses Apply once, to see where its message goes. |
 | `PATIOCNC_TEXT_FONT=label` (with `PATIOCNC_SHOW_TEXT`: picks the font, e.g. `Single line · Roman`), `PATIOCNC_TEXT_SHAPE=inside\|outside` (with `PATIOCNC_TEXT_DEG=deg`, `PATIOCNC_TEXT_IN`, `PATIOCNC_TEXT_PLACE`: text on a shape), `PATIOCNC_PLACE_TEXT=..` (with `PATIOCNC_PLACE_AT=x,y`), `PATIOCNC_EDIT_TEXT` (with `PATIOCNC_EDIT_SIZE=mm`: the height changes as editing starts, so the preview differs from the text and the faded original shows), `PATIOCNC_FONT_LIST[=text]` (the font list stays open), `PATIOCNC_POLYGON=ring\|point`, `PATIOCNC_MEASURE=x1,y1,x2,y2` (a finished measurement), `PATIOCNC_LINE=x1,y1,x2,y2,x3,y3` (a line of three points, not ended), `PATIOCNC_PATH=x,y,hx,hy,…[;mx,my]` (Path nodes, the last one dragged; with `;mx,my` an arc with its through-point there instead), `PATIOCNC_POINTER_MM=x,y` (the pointer there), `PATIOCNC_DYN=..`, `PATIOCNC_IMPORT2=file`, `PATIOCNC_RELIEF`, `PATIOCNC_TOOL_QUERY=..`, `PATIOCNC_TOOL_SEL=text` (selects the first tool of the current library whose name contains it) | Sets up a tool mid-use. |
@@ -102,7 +102,7 @@ fails a picture too.
 ## Sweeping every state, size and theme
 
 `scripts/shot-sweep.py` takes a picture of each state (an empty project, Design with and without a selection, rotation, History, folded operations, tabs, the 3D
-preview in three moments, the G-code and Notes tabs, the banners, every dialog, the machine manager's Post and Tool rack tabs, Test post,
+preview in three moments, the G-code and Notes tabs, the messages, every dialog and tool, the machine manager's Post and Tool rack tabs, Test post,
 the import window, a TX-35 G-code line with its step, hidden panels) at 1354x640 and at
 1500x900, in the light theme (`--full`: also 1920x985 and the dark theme, about 15 minutes), and checks each picture by itself: the
 window is drawn, the panels and the canvas are not empty, nothing is drawn outside the window, and egui's red duplicate-ID marker is

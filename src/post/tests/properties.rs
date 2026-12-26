@@ -211,7 +211,7 @@ fn a_dwell_the_controller_cannot_do_is_left_out_with_a_note() {
     };
     let r = render_with(&pkg("[caps]\ndwell = \"none\"\n"), &prog);
     assert_eq!(r.lines, vec!["G0 Z5"]);
-    assert_eq!(r.notes, vec!["This post cannot dwell (caps.dwell = \"none\"): 2 requested pauses (G4) were left out.".to_string()]);
+    assert_eq!(r.notes, vec!["⚠ 2 pauses after pen down are left out: the machine's post cannot write timed pauses (G4).".to_string()]);
     // a post that dwells: no note; arcs fitted around a dwell do not count it twice
     assert!(render_with(&pkg(""), &prog).notes.is_empty());
     let (mut c, first) = circle_program();
@@ -230,7 +230,7 @@ fn a_dwell_the_controller_cannot_do_is_left_out_with_a_note() {
     assert_eq!(
         r.notes,
         vec![
-            "This post cannot dwell (caps.dwell = \"none\"): 1 requested pause (G4) was left out."
+            "⚠ 1 pause after pen down is left out: the machine's post cannot write timed pauses (G4)."
                 .to_string()
         ]
     );

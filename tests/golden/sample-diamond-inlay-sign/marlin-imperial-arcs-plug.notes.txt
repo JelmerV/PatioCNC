@@ -1,2 +1,2 @@
-Op 4: the plug is cut free of the stock: hold it down. Glue it in upside down, tap it home until its walls bind, and plane or sand its back flush when the glue is dry.
+Op 4: the plug comes loose when it is cut out: hold it down, for example with double-sided tape. Glue it in upside down, tap it home until its walls bind, and plane or sand its back flush when the glue is dry.
 113 arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.

@@ -68,6 +68,29 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) {
     }
 }
 
+fn folded_key() -> egui::Id {
+    egui::Id::unique("clamp_folded")
+}
+
+/// Has the job setup show clamp `i`: it is unfolded and scrolled to, and its first number takes the keyboard focus once it is drawn.
+pub fn show_clamp(ctx: &egui::Context, i: usize) {
+    crate::widgets::unfold_section(ctx, "clamps");
+    ctx.data_mut(|d| {
+        if let Some(folded) = d
+            .get_temp_mut_or_default::<Vec<bool>>(folded_key())
+            .get_mut(i)
+        {
+            *folded = false;
+        }
+    });
+    crate::fields::row::focus::want(ctx, form(), vec![egui::Id::unique(("clamp", i))]);
+}
+
+/// The clamps card, for [`crate::fields::row::focus`].
+fn form() -> egui::Id {
+    egui::Id::unique("clamps_form")
+}
+
 /// The clamp list is edited as one intent. The visibility toggle affects the view only.
 pub(super) fn clamps_card(
     ui: &mut Ui,
@@ -89,6 +112,7 @@ pub(super) fn clamps_card(
     if !open {
         return;
     }
+    crate::fields::row::focus::begin(ui.ctx(), form());
     ui.scope(|ui| {
             let mut del = None;
             if clamps.is_empty() && crate::widgets::card_notes(ui) { crate::theme::components::empty_state(ui, tr("None. Add one for each clamp or screw on the table.")); }
@@ -96,8 +120,7 @@ pub(super) fn clamps_card(
             // which clamps are folded away (a view setting: kept for the session, not in the project)
             let (inch, frac) = (crate::widgets::inches(ui), crate::widgets::fractions(ui));
             let lnum = |mm: f64| if inch { crate::widgets::fmt_inch(mm / 25.4, crate::widgets::inch_decimals(1), frac) } else { fnum(mm) };
-            let fold_key = egui::Id::unique("clamp_folded");
-            let mut folded: Vec<bool> = ui.data(|x| x.get_temp(fold_key)).unwrap_or_default();
+            let mut folded: Vec<bool> = ui.data(|x| x.get_temp(folded_key())).unwrap_or_default();
             folded.resize(n_clamps, false);
             for (i, c) in clamps.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
@@ -110,7 +133,7 @@ pub(super) fn clamps_card(
                     if folded[i] { ui.weak(tr_f("X {x} · Y {y} · {w} × {h} · rise {rise}", &[("x", &lnum(c.x)), ("y", &lnum(c.y)), ("w", &lnum(c.w)), ("h", &lnum(c.h)), ("rise", &lnum(c.height))])); }
                 if !folded[i] {
                     Section::new(("clamp", i))
-                        .number("x","X",len(-10000.,10000.),&mut c.x)
+                        .number(("clamp",i),"X",len(-10000.,10000.),&mut c.x)
                         .number("y","Y",len(-10000.,10000.),&mut c.y).beside()
                         .number("w",tr("Width"),len(0.1,10000.),&mut c.w)
                         .number("h",tr("Length"),len(0.1,10000.),&mut c.h).beside()
@@ -121,7 +144,7 @@ pub(super) fn clamps_card(
                 if i + 1 < n_clamps { ui.add_space(4.0); ui.separator(); ui.add_space(4.0); }
             }
             if let Some(i) = del { if i < folded.len() { folded.remove(i); } }
-            ui.data_mut(|x| x.insert_temp(fold_key, folded));
+            ui.data_mut(|x| x.insert_temp(folded_key(), folded));
             ui.add_space(if n_clamps > 0 { 8.0 } else { 4.0 });
             if let Some(i) = del { clamps.remove(i); }
             ui.horizontal(|ui| {
@@ -130,6 +153,7 @@ pub(super) fn clamps_card(
                 }
             });
         });
+    crate::fields::row::focus::finish(ui);
     if clamps != d.clamps {
         out.push(Intent::Clamps(clamps));
     }

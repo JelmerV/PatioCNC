@@ -9,9 +9,9 @@
 //! | egui's `Button` | every other action (secondary) | control fill, outline |
 //! | [`toggle`] | a button that stays pressed while a mode is on | the selection fill and its text when on |
 //! | [`section_header`] | the title of a group of settings in a dialog | heading type, a hairline under it |
-//! | [`badge`] | a short status or count beside a title | a small chip in a status tone |
+//! | [`help_mark`] | the explanation of a dialog or a tool, on hover | a round "?" beside its title |
 //! | [`empty_state`] | the place of a list that has nothing in it yet, and what to do about it | secondary text on a quiet fill |
-use super::{radius, space, tokens, Tokens};
+use super::{radius, space, tokens};
 use eframe::egui::{self, Color32, RichText, Ui, Vec2};
 
 /// The action a window or step is for: the accent fill with its text colour. One per window.
@@ -49,46 +49,6 @@ pub fn section_header(ui: &mut Ui, title: &str) {
     ui.add_space(space::XXS);
     ui.separator();
     ui.add_space(space::XS);
-}
-
-/// The tone of a [`badge`]: which status colour it wears.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tone {
-    Neutral,
-    Info,
-    Success,
-    Warning,
-    Error,
-    Attention,
-}
-
-impl Tone {
-    /// The fill and text colours of a badge in this tone; the text reaches 4.5:1 on the fill.
-    pub fn colours(self, k: &Tokens) -> (Color32, Color32) {
-        let fill = match self {
-            Tone::Neutral => return (k.control_rest, k.text_primary),
-            Tone::Info => k.info,
-            Tone::Success => k.success,
-            Tone::Warning => k.warning,
-            Tone::Error => k.error,
-            Tone::Attention => k.attention,
-        };
-        (fill, super::best_ink(fill))
-    }
-}
-
-/// A small chip with a short status or count, in a status tone.
-pub fn badge(ui: &mut Ui, text: &str, tone: Tone) -> egui::Response {
-    let k = tokens(ui.ctx());
-    let (fill, ink) = tone.colours(&k);
-    egui::Frame::NONE
-        .fill(fill)
-        .corner_radius(radius::S)
-        .inner_margin(egui::Margin::symmetric(space::S as i8, space::XXS as i8))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).small().color(ink));
-        })
-        .response
 }
 
 /// `t` of the way from `base` to `over` (opaque colours): a surface lightly tinted with the accent, for a selected card.
@@ -139,6 +99,33 @@ pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> egui::Response {
     .inner
 }
 
+/// The round "?" in the middle of `b`: hover it for `help`, the explanations that do not need to stay on screen.
+pub fn help_mark(ui: &mut Ui, b: egui::Rect, help: impl FnOnce(&mut Ui)) {
+    let resp = ui.interact(b, ui.scope_id().with("help_mark"), egui::Sense::hover());
+    let vis = ui.visuals();
+    let col = if resp.hovered() {
+        let r = b.height().min(24.0) / 2.0;
+        ui.painter()
+            .circle_filled(b.center(), r, vis.widgets.hovered.bg_fill);
+        vis.text_color()
+    } else {
+        vis.weak_text_color()
+    };
+    ui.painter()
+        .circle_stroke(b.center(), 8.5, egui::Stroke::new(1.3_f32, col));
+    ui.painter().text(
+        b.center(),
+        egui::Align2::CENTER_CENTER,
+        "?",
+        super::font(ui.ctx(), super::type_scale::SMALL),
+        col,
+    );
+    resp.on_hover_ui(|ui| {
+        ui.set_max_width(300.0);
+        help(ui);
+    });
+}
+
 /// What an empty list shows: one line of secondary text, saying what will be here and how to add it, on a quiet fill.
 pub fn empty_state(ui: &mut Ui, text: &str) {
     let k = tokens(ui.ctx());
@@ -157,27 +144,12 @@ mod tests {
     use super::super::{contrast, for_mode, Colours, Desktop, TEXT_CONTRAST};
     use super::*;
 
-    /// Every badge tone and the primary and danger buttons reach 4.5:1 between their text and fill, in every mode and with a
-    /// desktop accent.
+    /// The primary and danger buttons reach 4.5:1 between their text and fill, in every mode and with a desktop accent.
     #[test]
     fn variants_have_readable_text_in_every_mode() {
         for colours in [Colours::Brand, Colours::Desktop] {
             for mode in ["light", "dark"] {
                 let k = for_mode(mode, colours, &Desktop::default()).tokens();
-                for tone in [
-                    Tone::Neutral,
-                    Tone::Info,
-                    Tone::Success,
-                    Tone::Warning,
-                    Tone::Error,
-                    Tone::Attention,
-                ] {
-                    let (fill, ink) = tone.colours(&k);
-                    assert!(
-                        contrast(fill, ink) >= TEXT_CONTRAST,
-                        "{mode} {colours:?} {tone:?}"
-                    );
-                }
                 assert!(contrast(k.selection_bg, k.text_on_accent) >= TEXT_CONTRAST);
                 assert!(contrast(k.error, super::super::ink_on(k.error)) >= TEXT_CONTRAST);
             }
@@ -196,7 +168,6 @@ mod tests {
                 ui.add(primary(ui, "Export…"));
                 ui.add(danger(ui, "Delete"));
                 ui.add(toggle(ui, "Pick", true));
-                badge(ui, "3", Tone::Attention);
                 empty_state(ui, "No operations yet.");
             });
         });

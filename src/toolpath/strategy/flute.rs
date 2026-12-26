@@ -80,14 +80,7 @@ impl Strategy for Flute {
         if (deepest / pd).ceil() > super::MAX_PASSES as f64 {
             return Err(too_many_passes(tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &fl(pd)), ("un", &un), ("v3", &fl(deepest)), ("un2", &un), ("nz", &((deepest / pd).ceil() as usize))]), pd, deepest, (deepest / pd).ceil() as usize));
         }
-        if deepest > fs.stock_t {
-            notes.push(depth_exceeds_note(
-                k,
-                tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)]),
-                deepest,
-                fs.stock_t,
-            ));
-        }
+        notes.extend(depth_exceeds_note(k, deepest, fs.stock_t, input.units));
         let (z0, sz) = (fs.z0, fs.safe_z);
         let geo = ToolGeo::new(&tool);
         if geo.cone || matches!(geo.shape, super::super::ShapeKind::Ball) {
@@ -141,7 +134,7 @@ impl Strategy for Flute {
                 Note::of_op(
                     k,
                     tr_f(
-                        "{pre}nothing to cut: the depth along the paths never goes below the surface.",
+                        "⚠ {pre}nothing is cut, because the depth along its lines never goes below the surface. Raise the depth.",
                         &[("pre", &pre)],
                     ),
                 )

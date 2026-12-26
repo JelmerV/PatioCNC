@@ -236,8 +236,24 @@ pub(super) fn ring_from(pts: &[[f64; 2]], seg: usize, q: [f64; 2]) -> Vec<[f64; 
     v
 }
 
-/// How wide the shape is at its narrowest, up to `max_dia`: the biggest tool diameter that still fits, found by halving.
-pub(super) fn narrowest_width(region: &[Path], max_dia: f64) -> f64 {
+/// The separate shapes of a region: each outer outline with the holes in it.
+pub(super) fn separate(region: &[Path]) -> Vec<Vec<Path>> {
+    let (outer, holes): (Vec<&Path>, Vec<&Path>) = region.iter().partition(|p| clip::area(p) > 0.0);
+    let mut shapes: Vec<Vec<Path>> = outer.into_iter().map(|p| vec![p.clone()]).collect();
+    // the smallest first: a hole belongs to the innermost outline round it
+    shapes.sort_by(|a, b| clip::area(&a[0]).total_cmp(&clip::area(&b[0])));
+    for h in holes {
+        let [x, y] = h[0].map(|v| v as f64 / S);
+        let own = shapes.iter_mut().find(|s| inside_eo(&s[..1], x, y));
+        if let Some(s) = own {
+            s.push(h.clone());
+        }
+    }
+    shapes
+}
+
+/// How wide the shape is where it is widest, up to `max_dia`: the biggest tool diameter that fits in it anywhere, found by halving.
+pub(super) fn widest_fit(region: &[Path], max_dia: f64) -> f64 {
     let (mut lo, mut hi) = (0.0_f64, max_dia / 2.0);
     for _ in 0..14 {
         let mid = (lo + hi) / 2.0;

@@ -58,16 +58,18 @@ STATES = [
     ("dialog-shortcuts", "outside_holes", {"PATIOCNC_SHOW_SHORTCUTS": "1"}, 4),
     ("dialog-about", "outside_holes", {"PATIOCNC_SHOW_ABOUT": "1"}, 4),
     ("dialog-array", "outside_holes", {"PATIOCNC_SHOW_ARRAY": "1", "PATIOCNC_SELECT": "0"}, 4),
-    ("dialog-combine", "outside_holes", {"PATIOCNC_SHOW_COMBINE": "1", "PATIOCNC_SELECT": "0,1"}, 4),
-    ("dialog-corners", "outside_holes", {"PATIOCNC_SHOW_CORNERS": "1", "PATIOCNC_SELECT": "0"}, 4),
-    ("dialog-offset", "outside_holes", {"PATIOCNC_SHOW_OFFSET": "1", "PATIOCNC_SELECT": "0"}, 4),
-    ("dialog-clean", "outside_holes", {"PATIOCNC_SHOW_CLEAN": "1"}, 4),
-    ("dialog-nest", "outside_holes", {"PATIOCNC_SHOW_NEST": "1", "PATIOCNC_SELECT_ALL": "1"}, 4),
-    ("dialog-fingers", "outside_holes", {"PATIOCNC_SHOW_FINGERS": "1"}, 4),
-    ("dialog-box", "outside_holes", {"PATIOCNC_SHOW_BOX": "dogbone"}, 4),
+    ("tool-combine", "outside_holes", {"PATIOCNC_SHOW_COMBINE": "1", "PATIOCNC_SELECT": "0,1"}, 4),
+    ("tool-corners", "outside_holes", {"PATIOCNC_SHOW_CORNERS": "1", "PATIOCNC_SELECT": "0"}, 4),
+    ("tool-offset", "outside_holes", {"PATIOCNC_SHOW_OFFSET": "1", "PATIOCNC_SELECT": "0"}, 4),
+    ("tool-clean", "outside_holes", {"PATIOCNC_SHOW_CLEAN": "1"}, 4),
+    ("tool-nest", "outside_holes", {"PATIOCNC_SHOW_NEST": "1", "PATIOCNC_SELECT_ALL": "1"}, 4),
+    ("tool-fingers", "outside_holes", {"PATIOCNC_SHOW_FINGERS": "1"}, 4),
+    ("tool-box", "outside_holes", {"PATIOCNC_SHOW_BOX": "dogbone"}, 4),
+    ("tool-fitjoints", "outside_holes", {"PATIOCNC_SHOW_FITJOINTS": "1", "PATIOCNC_SELECT_ALL": "1"}, 4),
     ("dialog-surface", "outside_holes", {"PATIOCNC_SHOW_SURFACE": "1"}, 4),
     ("dialog-time", "two_ops_toolchange", {"PATIOCNC_SHOW_TIME": "1"}, 5),
-    ("dialog-checks", "outside_holes", {"PATIOCNC_SHOW_CHECKS": "1"}, 6),
+    ("checks", "outside_holes", {"PATIOCNC_SHOW_CHECKS": "1"}, 6),
+    ("checks-clamp", "holder_clamp.json", {"PATIOCNC_SHOW_CHECKS": "1", "PATIOCNC_STEP": "operations"}, 8),
     ("hidden-panels", "outside_holes", {"PATIOCNC_HIDE": "left,right"}, 4),
     # phase 4c: the machine manager's Post and Tool rack tabs, Test post, the tool manager's slots, the export window of a tool changer,
     # the import window, and a G-code line of the TX-35 (no spaces, modal moves) selected with its step in the 3D preview
@@ -86,7 +88,8 @@ STATES = [
 ]
 
 NARROW_STATES = [
-    ("ops-open-" + side, "outside_holes", {"PATIOCNC_STEP": "operations", "PATIOCNC_PANEL": side}, 4)
+    (f"{name}-open-{side}", "outside_holes", {"PATIOCNC_STEP": step, "PATIOCNC_PANEL": side}, wait)
+    for name, step, wait in (("ops", "operations", 4), ("3d", "export", 7))
     for side in ("left", "right")
 ] + [
     ("design-part-panel", "parts", {"PATIOCNC_EDIT_PART": "1", "PATIOCNC_PANEL": "left", "PATIOCNC_FONT_SIZE": "22"}, 5),
@@ -116,7 +119,7 @@ def step_of(env):
         return env["PATIOCNC_STEP"]
     if "PATIOCNC_OPS_SPLIT" in env:
         return "operations"
-    if "PATIOCNC_TAB_GCODE" in env or "PATIOCNC_TAB_NOTES" in env:
+    if any(k in env for k in ("PATIOCNC_TAB_GCODE", "PATIOCNC_TAB_NOTES", "PATIOCNC_SHOW_EXPORT")):
         return "export"
     return "design"
 
@@ -125,12 +128,13 @@ def problems(path, size, state, env):
     """Check the canvas and the panels docked at this sweep size (default text scale)."""
     img, w, h = window(path, size)
     step = step_of(env)
-    # W10 uses effective workspace width. Design and Operations now share the same docks.
+    # the width in points at the text scale. Every step has both docks; Preview has no tools column beside the left one.
+    tools = 0 if step == "export" else 40
     scale = max(1.0, min(1.5, float(env.get("PATIOCNC_FONT_SIZE", 0)) / (11 * 96 / 72)))
     effective = w / scale
     visible = "hidden-panels" not in state
-    has_right = visible and effective >= (880 if step == "export" else 920)
-    has_left = visible and step != "export" and effective >= 1184
+    has_right = visible and effective >= 880 + tools
+    has_left = visible and effective >= 1144 + tools
     has_left |= env.get("PATIOCNC_PANEL") == "left"
     has_right |= env.get("PATIOCNC_PANEL") == "right"
     bad = []
@@ -166,7 +170,7 @@ def problems(path, size, state, env):
             r, g, b = px[x, y]
             if r > 235 and g < 40 and b < 40:
                 red += 1
-    if red > 40 and "banner-error" not in state and "dialog-checks" not in state:
+    if red > 40 and "banner-error" not in state:
         bad.append(f"{red} pure-red pixels (egui's duplicate-ID marker is red)")
     if full.size[0] > w and full.crop((w, 0, full.size[0], min(h, full.size[1]))).getbbox() is not None:
         # anything non-black right of the window means the window is bigger than asked

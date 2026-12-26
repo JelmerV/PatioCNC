@@ -1,4 +1,4 @@
-//! The design tools' windows on the shapes of groups.
+//! The design tools on the shapes of groups.
 use super::*;
 use patiocnc_core::commands::groups;
 use patiocnc_core::ids::ObjectId;
@@ -25,7 +25,7 @@ fn shown(a: &App) -> String {
 }
 
 #[test]
-fn the_window_shows_and_changes_the_shapes_of_a_group() {
+fn a_tool_shows_and_changes_the_shapes_of_a_group() {
     let (mut a, g) = grouped(true);
     set(&mut a, offset::KEEP, FieldValue::Bool(true));
     frame(&mut a);
@@ -57,7 +57,7 @@ fn a_preview_fades_the_shapes_of_a_group_it_replaces() {
 }
 
 #[test]
-fn a_linked_group_is_refused_in_the_window_with_what_to_do() {
+fn a_linked_group_is_refused_in_the_tool_with_what_to_do() {
     let (mut a, g) = grouped(true);
     groups::duplicate_linked(&mut a.doc, &[g].into(), [0.0, 50.0]).unwrap();
     a.doc.set_selection([g].into());

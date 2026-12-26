@@ -23,6 +23,7 @@ fn rise(g: &ToolGeo, rho: f64) -> f64 {
 /// was, 1.5 cells wide) moves every wall that far out and turns a shallow pass into a wide chamfer on a coarse grid.
 /// The height never gets lower further from the axis (when the table does not), which the level sweep relies on.
 /// Precomputed per-slot cutter table used during simulation.
+#[derive(Clone)]
 struct SimTool {
     r: f64,
     /// Rise above tip at step `cell / 2`. The last entry lies beyond the rim, in line with the entry before it and the rim.
@@ -256,6 +257,24 @@ impl Sim {
         };
         sim.skip = skip.to_vec();
         sim
+    }
+
+    /// The same grid with nothing cut yet.
+    pub fn uncut(&self) -> Sim {
+        Sim {
+            z: vec![0.0; self.z.len()],
+            tools: self.tools.clone(),
+            skip: self.skip.clone(),
+            draws: self.draws.clone(),
+            checkpoints: Vec::new(),
+            done: 0,
+            part: 0.0,
+            replayed: 0,
+            every: 0,
+            tip: [0.0, 0.0, 10.0],
+            dirty: None,
+            ..*self
+        }
     }
 
     /// The tool of every slot (three per operation, `Move::slot`), as cutter geometry.

@@ -1,10 +1,11 @@
-//! A section of form rows laid out by one calculation (workspace plan, *Form layout* rules 1–5): the labels, controls, units and
+//! A section of form rows laid out by one calculation (`docs/engineering/interface.md`, *Form rows*): the labels, controls, units and
 //! reset buttons of related rows are measured at the current font, units and language, then placed together.
 //!
 //! - **Side by side** while it fits: the labels share a column (as wide as the longest, or narrower with the labels wrapped
 //!   between words), [`GAP`] before the controls, the unit right after its value in a column of its own, then a reset slot.
 //! - **Stacked** when a label and its control cannot share the width: every label goes above its control, wrapping, for the
-//!   whole section at once, so neighbouring rows never mix the two layouts.
+//!   whole section at once, so neighbouring rows never mix the two layouts. Only a switch that is too wide beside its label
+//!   goes under it alone, as a check box has the whole row, while the other rows keep their columns.
 //! - A row added with [`Section::beside`] shares the line of the row before it while both fit and gets its own row otherwise.
 //! - A numeric control is as wide as its text needs ([`super::number::need_width`]); the numeric controls of a section share
 //!   the widest of those widths, so their values and units line up. Nothing is shrunk or cut to fewer decimals.
@@ -30,6 +31,7 @@ pub use plan::seg_width;
 use plan::{Group, Plan};
 
 mod draw;
+pub mod focus;
 mod plan;
 
 /// Between a label and its control, before scaling with the text.

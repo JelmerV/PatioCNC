@@ -68,7 +68,6 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     shortcut: None,
     fields: FIELDS,
     finish: Finish::Once,
-    apply: n_("Convert"),
     scope: Scope::Selection,
     points: false,
     button: None,

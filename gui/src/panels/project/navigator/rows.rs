@@ -7,6 +7,7 @@ use crate::panels::{clean, operation_name, opstate};
 use crate::theme::{self, button, space};
 use egui::{pos2, vec2, Align2, Rect, TextStyle};
 use patiocnc_core::commands::{panel::Intent, project};
+use patiocnc_core::i18n::tr_n;
 use patiocnc_core::op_presets::Preset;
 use patiocnc_core::opstate::OpState;
 use std::collections::BTreeSet;
@@ -34,6 +35,7 @@ enum Gesture {
     Pick(bool),
     Eye(bool),
     Solo,
+    Edit,
     Move(i32),
     Duplicate,
     Delete,
@@ -75,6 +77,37 @@ fn linked_ops(
     set
 }
 
+/// The line under the list: how many operations and cutters, and the time of them all, which goes on a line of its own where the panel
+/// is too narrow for the words of the language.
+pub(super) fn totals(
+    ui: &Ui,
+    d: &patiocnc_core::model::ProjectData,
+    time: &str,
+) -> std::sync::Arc<egui::Galley> {
+    let of = |o: &patiocnc_core::model::Operation| {
+        let p = &o.p;
+        let all = std::iter::once(&p.tool).chain(&p.tool2).chain(&p.rest);
+        all.filter(|id| !id.is_empty()).cloned().collect::<Vec<_>>()
+    };
+    let cutters: BTreeSet<_> = d.ops.iter().flat_map(of).collect();
+    let counts = format!(
+        "{} · {}",
+        tr_n(d.ops.len() as u64, "{n} operation", "{n} operations"),
+        tr_n(cutters.len() as u64, "{n} tool", "{n} tools")
+    );
+    let weak = ui.visuals().weak_text_color();
+    let lay = |text: String| {
+        let font = TextStyle::Small.resolve(ui.style());
+        ui.painter().layout(text, font, weak, ui.available_width())
+    };
+    let line = lay(format!("{counts} · {time}"));
+    if line.rows.len() == 1 {
+        line
+    } else {
+        lay(format!("{counts}\n{time}"))
+    }
+}
+
 impl App {
     pub(super) fn operation_rows(&mut self, ui: &mut Ui) {
         // `ui.collapsed` holds folds asked for by a restored workspace or a screenshot scene: fold those operations' sections
@@ -83,7 +116,17 @@ impl App {
             crate::panels::project::cards::fold_all(ui.ctx(), ids.into_iter(), true);
         }
         if self.doc.data().ops.is_empty() {
-            ui.weak(tr("Select the shapes, then add an operation for them."));
+            let d = self.doc.data();
+            // not the backdrop: nothing can be cut from a picture to draw over
+            let drawn = !d.loops.is_empty() || !d.instances.is_empty() || d.relief.is_some();
+            let text = if self.ui.step == Step::Export {
+                tr("No operations yet: add them in Operations.")
+            } else if drawn {
+                tr("Select the shapes, then add an operation for them.")
+            } else {
+                tr("Nothing is drawn yet: draw or import shapes in Design.")
+            };
+            theme::components::empty_state(ui, text);
             return;
         }
         let states = self.op_states();
@@ -92,6 +135,8 @@ impl App {
         } else {
             crate::timeui::total_timing(&mut self.tp, &self.doc)
         };
+        let preview = self.ui.step == Step::Export;
+        let at = self.replayed().filter(|_| preview);
         let d = self.doc.data();
         let linked = linked_ops(ui, d, self.doc.edit_ver(), self.doc.selection());
         let scroll = ui.data_mut(|x| {
@@ -101,7 +146,11 @@ impl App {
             id
         });
         let mut pending = None;
-        let footer = ui.text_style_height(&TextStyle::Small) + ui.spacing().item_spacing.y;
+        let total = timing
+            .as_ref()
+            .map(|t| fmt_time(t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits));
+        let totals = totals(ui, d, total.as_deref().unwrap_or("…"));
+        let footer = totals.size().y + ui.spacing().item_spacing.y;
         egui::ScrollArea::vertical()
             .id_salt("navigator_operations")
             .max_height((ui.available_height() - footer).max(button::LARGE))
@@ -116,7 +165,12 @@ impl App {
                         .map(|t| t.total());
                     let (rect, gesture) = ui
                         .push_id(op.id, |ui| {
-                            self.operation_row(ui, i, states[i], time, linked.contains(&op.id))
+                            let marked = if preview {
+                                at == Some(op.id)
+                            } else {
+                                linked.contains(&op.id)
+                            };
+                            self.operation_row(ui, i, states[i], time, marked)
                         })
                         .inner;
                     rows.push((op.id, rect));
@@ -127,7 +181,7 @@ impl App {
                         pending = Some((op.id, action));
                     }
                 }
-                if let Some((id, slot)) = crate::opdrag::finish(ui, &rows) {
+                if let Some((id, slot)) = crate::opdrag::finish(ui, &rows).filter(|_| !preview) {
                     pending = Some((id, Gesture::Drop(slot)));
                 }
                 #[cfg(test)]
@@ -136,28 +190,7 @@ impl App {
                     ui.data_mut(|d| d.insert_temp(egui::Id::unique("test_op_rows"), (rows, clip)));
                 }
             });
-        let cuts: BTreeSet<_> = d
-            .ops
-            .iter()
-            .flat_map(|o| {
-                std::iter::once(&o.p.tool)
-                    .chain(o.p.tool2.iter())
-                    .chain(o.p.rest.iter())
-            })
-            .filter(|id| !id.is_empty())
-            .collect();
-        let total = timing
-            .map(|t| fmt_time(t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits))
-            .unwrap_or_else(|| "…".into());
-        let summary = format!(
-            "{} {} · {} {} · {total}",
-            d.ops.len(),
-            tr("Operations"),
-            cuts.len(),
-            tr("Tools")
-        );
-        ui.add(egui::Label::new(egui::RichText::new(&summary).weak().small()).truncate())
-            .on_hover_text(summary);
+        ui.label(totals);
         if let Some((id, action)) = pending {
             self.apply_row_action(ui.ctx(), id, action);
         }
@@ -165,7 +198,17 @@ impl App {
 
     fn apply_row_action(&mut self, ctx: &egui::Context, id: OperationId, action: Gesture) {
         match action {
-            Gesture::Pick(add) => self.pick_operation(id, add),
+            Gesture::Pick(_) if self.ui.step == Step::Export => self.ui.v3.go_to_operation(id),
+            Gesture::Pick(add) => {
+                // the inspector shows the operation again: a second click lets it go
+                let only = self.ui.op_sel.len() <= 1 && self.doc.data().act == Some(id);
+                if self.leave_tool() && only && !add {
+                    self.ui.show_operations();
+                } else {
+                    self.pick_operation(id, add)
+                }
+            }
+            Gesture::Edit => self.inspect_operation(ctx, id),
             Gesture::Eye(only) => self.operation_eye(id, only),
             Gesture::Solo => self.canvas.solo_op = (self.canvas.solo_op != Some(id)).then_some(id),
             Gesture::Move(by) => self.order_operation(ctx, id, by),
@@ -184,9 +227,21 @@ impl App {
         ctx.request_repaint();
     }
 
-    pub(super) fn selected_operation_menu(&mut self, ui: &mut Ui) {
+    /// The operation the replay is at. The steps of the replay can still be of the program before the one on hand: then none.
+    pub(super) fn replayed(&self) -> Option<OperationId> {
+        let current = self.ui.v3.ver == self.tp.state.out_ver;
+        self.ui.v3.operation().filter(|_| current)
+    }
+
+    /// The commands of the operation the list marks: the one being edited, in Preview the one being replayed.
+    pub(super) fn marked_operation_menu(&mut self, ui: &mut Ui) {
         let d = self.doc.data();
-        let Some(index) = d.ops.iter().position(|op| Some(op.id) == d.act) else {
+        let marked = if self.ui.step == Step::Export {
+            self.replayed()
+        } else {
+            d.act
+        };
+        let Some(index) = d.ops.iter().position(|op| Some(op.id) == marked) else {
             return;
         };
         let id = d.ops[index].id;
@@ -217,6 +272,16 @@ impl App {
         let d = self.doc.data();
         let op = &d.ops[index];
         let mut chosen = None;
+        if self.ui.step == Step::Export {
+            let edit = ui.button(tr("Edit in Operations"));
+            #[cfg(test)]
+            ui.data_mut(|data| data.insert_temp(egui::Id::unique("test_operation_edit"), edit.id));
+            if edit.clicked() {
+                ui.close();
+                chosen = Some(Gesture::Edit);
+            }
+            return self.solo_entry(ui, op.id).or(chosen);
+        }
         for (up, label, key) in [
             (true, tr("Move up (runs earlier)"), "Alt+↑"),
             (false, tr("Move down (runs later)"), "Alt+↓"),
@@ -257,15 +322,7 @@ impl App {
         if let Some(p) = crate::presetui::save_menu(ui, op, d) {
             chosen = Some(Gesture::Save(Box::new(p)));
         }
-        let solo = self.canvas.solo_op == Some(op.id);
-        let label = if solo {
-            tr("Exit Solo")
-        } else {
-            tr("Solo this operation in 2D and 3D; click again to show all")
-        };
-        if ui.button(label).clicked() {
-            chosen = Some(Gesture::Solo);
-        }
+        chosen = self.solo_entry(ui, op.id).or(chosen);
         ui.separator();
         let delete = ui.button(tr("Delete operation"));
         #[cfg(test)]
@@ -279,13 +336,25 @@ impl App {
         chosen
     }
 
+    fn solo_entry(&self, ui: &mut Ui, id: OperationId) -> Option<Gesture> {
+        let label = if self.canvas.solo_op == Some(id) {
+            tr("Exit Solo")
+        } else {
+            tr("Solo this operation in 2D and 3D; click again to show all")
+        };
+        ui.button(label).clicked().then(|| {
+            ui.close();
+            Gesture::Solo
+        })
+    }
+
     fn operation_row(
         &self,
         ui: &mut Ui,
         i: usize,
         state: OpState,
         minutes: Option<f64>,
-        linked: bool,
+        marked: bool,
     ) -> (Rect, Option<Gesture>) {
         let d = self.doc.data();
         let o = &d.ops[i];
@@ -312,7 +381,7 @@ impl App {
         };
         let p = ui.painter_at(r);
         p.rect_filled(r, theme::radius::S, fill);
-        if active || linked || crate::hoverlink::active(ui.ctx(), id) {
+        if active || marked || crate::hoverlink::active(ui.ctx(), id) {
             let stroke = if active {
                 egui::Stroke::new(theme::stroke::FOCUS, k.focus)
             } else {
@@ -328,7 +397,9 @@ impl App {
             );
         }
         let grip = Rect::from_min_size(r.min, vec2(button::SMALL, h));
-        crate::opdrag::handle(ui, grip, id);
+        if self.ui.step != Step::Export {
+            crate::opdrag::handle(ui, grip, id);
+        }
         let y1 = r.center().y - h2 / 2.;
         let y2 = r.center().y + h1 / 2.;
         p.circle_filled(
@@ -393,7 +464,7 @@ impl App {
         );
         let name = crate::panels::elide(ui, &title, (time_x - x - space::XS).max(0.));
         p.text(pos2(x, y1), Align2::LEFT_CENTER, name, body, ink);
-        let mut badge = opstate::of_state(state, self.job_failed());
+        let mut badge = opstate::of_state(state);
         let tip = badge.tip.clone();
         let tool = d.tools.iter().find(|t| t.id == o.p.tool);
         let short = tool
@@ -455,13 +526,17 @@ impl App {
             "{title} · {}\n{tool} · {depth} · {time}\n{tip}",
             o.p.kind.label()
         );
-        let help = tr("Click to open or close this operation and select its shapes in the drawing. Ctrl+click or Shift+click more operations to edit their shared settings together.");
-        let toggle = if active {
-            tr("Hide the settings")
+        let help = if self.ui.step == Step::Export {
+            tr("Click to move the replay to where this operation starts.").to_owned()
         } else {
-            tr("Show the settings")
+            let toggle = if active {
+                tr("Hide the settings")
+            } else {
+                tr("Show the settings")
+            };
+            format!("{toggle} · {}", tr("Click to open or close this operation and select its shapes in the drawing. Ctrl+click or Shift+click more operations to edit their shared settings together."))
         };
-        let response = response.on_hover_text(format!("{details}\n\n{toggle} · {help}"));
+        let response = response.on_hover_text(format!("{details}\n\n{help}"));
         crate::widgets::context_menu(&response, |ui| {
             if let Some(a) = self.row_menu(ui, i) {
                 action = Some(a);

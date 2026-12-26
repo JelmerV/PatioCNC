@@ -12,6 +12,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::checks::job::Of;
 use crate::checks::{self, Finding, Kind};
 use crate::expand::{self, Expanded};
 use crate::ids::{LayerId, ObjectId, OperationId};
@@ -355,6 +356,15 @@ impl Problem {
         }
     }
 
+    /// Checks that stopped on a fault of their own: a script must not take what nobody looked at for good.
+    fn not_run(stage: Stage, piece: Option<OperationId>) -> Self {
+        let (code, text) = (finding_code(Kind::Unchecked), Kind::Unchecked.title());
+        Problem {
+            piece,
+            ..Problem::other(stage, NoteLevel::Error, &code, text)
+        }
+    }
+
     /// A generator note; the shapes it names in the cutting view become the shapes they were made from.
     fn note(stage: Stage, piece: Option<OperationId>, mut note: Note, cut: &Expanded) -> Self {
         if let Some(c) = note.ctx.as_mut().filter(|c| !c.shapes.is_empty()) {
@@ -388,7 +398,7 @@ impl Problem {
                 f.kind,
                 Kind::OutsideStock | Kind::NoOperation | Kind::OpenContour
             );
-        let level = if f.kind.about_clamps() {
+        let level = if f.kind.is_error() {
             NoteLevel::Error
         } else if f.kind.is_info() {
             NoteLevel::Info
@@ -435,6 +445,11 @@ impl Problem {
 /// variant's name, so a new kind has a code at once; renaming a variant would change a published code, which
 /// `tests::finding_codes_are_pinned` refuses.
 fn finding_code(kind: Kind) -> String {
+    // published under the name of the kind it was part of
+    let kind = match kind {
+        Kind::SafeHeight => Kind::Setting,
+        k => k,
+    };
     let mut code = String::from("check.");
     for (i, c) in format!("{kind:?}").char_indices() {
         if c.is_ascii_uppercase() && i > 0 {
@@ -541,11 +556,13 @@ fn fill(req: &Request, report: &mut Report) -> Result<(), Problem> {
     let d = &file.data;
     let cut = expand::for_cutting(d);
     report.problems.extend(setup_problems(d, &cut));
-    report.problems.extend(
-        checks::drawing(d)
-            .into_iter()
-            .map(|f| Problem::finding(Stage::Drawing, None, f, d, &cut)),
-    );
+    let found = checks::job::survived(Of::Drawing, || checks::drawing(d));
+    if found.is_none() {
+        report.problems.push(Problem::not_run(Stage::Drawing, None));
+    }
+    let found = found.into_iter().flatten();
+    let found = found.map(|f| Problem::finding(Stage::Drawing, None, f, d, &cut));
+    report.problems.extend(found);
     if req.command == Command::Validate {
         generate(d, &cut, req.units, report);
     }
@@ -557,22 +574,15 @@ fn fill(req: &Request, report: &mut Report) -> Result<(), Problem> {
 /// The refusals of the strategies (a V-carve with a flat end mill, a relief without a model) come from a generation only.
 fn setup_problems(d: &ProjectData, cut: &Expanded) -> Vec<Problem> {
     let mut out = vec![];
-    let mut error = |code: NoteCode, text: String| {
-        out.push(Problem::note(
-            Stage::Setup,
-            None,
-            Note::error(code, text),
-            cut,
-        ));
-    };
+    let mut refuse = |note: Note| out.push(Problem::note(Stage::Setup, None, note, cut));
     if let Err(e) = post::for_machine(&d.machine_or_default()) {
-        error(NoteCode::PostLoad, e);
+        refuse(Note::error(NoteCode::PostLoad, e));
     }
-    for e in crate::parts::inlay_conflicts(d) {
-        error(NoteCode::InlayPlacement, e);
+    for (k, e) in crate::parts::inlay_conflicts(d) {
+        refuse(Note::error(NoteCode::InlayPlacement, e).op(k));
     }
     if let Err(e) = shapes::linked::check_cutting(d) {
-        error(NoteCode::LinkedShape, e);
+        refuse(Note::error(NoteCode::LinkedShape, e));
     }
     if let Some(why) = crate::why::relief_out_of_date(d) {
         out.push(Problem::other(
@@ -654,7 +664,12 @@ fn generate(d: &ProjectData, cut: &Expanded, units: Units, report: &mut Report) 
             let p = Problem::note(Stage::Generate, piece, n.clone(), cut);
             report.problems.push(p);
         }
-        for f in checks::run(data, &part.out) {
+        let found = checks::job::survived(Of::Programs, || checks::run(data, &part.out));
+        if found.is_none() {
+            let p = Problem::not_run(Stage::Toolpath, piece);
+            report.problems.push(p);
+        }
+        for f in found.unwrap_or_default() {
             let p = Problem::finding(Stage::Toolpath, piece, f, d, cut);
             report.problems.push(p);
         }

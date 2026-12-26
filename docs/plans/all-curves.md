@@ -42,9 +42,9 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 |---|---|
 | 23 December 2026 | **AD1–AD8 approved as recommended** in the table above, with the instruction to start AC0 and AC1a. AD5 replaces the answer of 20 December 2026 on node types. AD7's text and trace change still waits for AC0's figures, which go back to the maintainer before AC5 is claimed; AD2's question of converting at load stays open until AC6's report. |
 | 24 December 2026 | **AD7: text becomes curves** (AC5), on the condition that the V-carve speed-up of [text V-carve after sparse reading](all-curves-figures.md#text-v-carve-after-sparse-reading) is in `main` first. The latency rule for text is that curves take no longer than text did on `main` 2679e13, on the 4-core host. AC5 itself still waits for its other prerequisites. |
-| 25 December 2026 | **The sprint is authorized:** AC1b to AC6 on `sprint/all-curves`, without waiting for the [workspace sprint](workspace.md) (#353). Each task has a PR from `sprint-all-curves/<task>`, a fresh review and green CI before the coordinator merges it into the sprint branch, with at most three correction rounds. Only the maintainer merges to `main`, in the [parts](#delivery-in-parts) divided the same day. |
+| 25 December 2026 | **The sprint is authorized:** AC1b to AC6 on `sprint/all-curves`, without waiting for the workspace sprint (#353). Each task has a PR from `sprint-all-curves/<task>`, a fresh review and green CI before the coordinator merges it into the sprint branch, with at most three correction rounds. Only the maintainer merges to `main`, in the [parts](#delivery-in-parts) divided the same day. |
 | 26 December 2026 | **Node ids come before AC3a** (AC2b): tabs and the chosen start are stored as shape, node and position along the edge, linked fillet corners as node ids. A tab whose edge is gone moves along the outline with a message, and goes only with its stretch or its shape. No compatibility with earlier PatioCNC files; PutiaCNC projects still open. |
-| 25 December 2026 | **Projects saved with 0.10.0 don't need to keep opening:** format 6 gets no conversion from format 5. |
+| 25 December 2026 | **Projects of earlier PatioCNC versions don't need to keep opening,** those saved while 0.10.0 was built included: format 6 gets no conversion from format 5. |
 | 23 December 2026 | **The project format may be raised.** No real projects exist yet, so a newer format that older versions refuse is no obstacle. A new format number holds the keys of this plan ([contract 2](#2-file-format)). |
 
 ## Contracts
@@ -182,7 +182,7 @@ All in Design, through `ACTIONS`, the Edit points session and the Path tool's en
 
 - **One open contract at a time:** `src/model.rs`, `src/model/native.rs` and `src/persistence/` (AC2b); `gui/src/app/actions.rs` and the locale files (one GUI increment at a time); `gui/src/canvas/` (AC4a, then AC4b).
 - **Parallel leaves:** `src/trim.rs` (AC3a); `src/shapes/fillet.rs` (AC3b); `src/shapes/offset.rs` and `src/shapes/linked_offset.rs` (AC3c); `src/tools/combine.rs` (AC3d). AC3a to AC3d each add rows to `tests/curve_tools.rs`: serialize those edits or give each increment its own test file.
-- **Overlap with open PRs,** checked on 26 December 2026. #353 (workspace) changes the window code, `src/tools/` and the translations: the sprint takes `main` in when it merges and resolves the conflicts. #324 (several sheets) changes `src/model.rs`, `src/persistence/`, `src/shapes/` and `src/tools/`, and raises the format too: whichever reaches `main` second takes the next number. Verify again at each claim.
+- **Overlap with open PRs,** checked on 26 December 2026. #353 (workspace) is on `main` and taken into part 1. #324 (several sheets) changes `src/model.rs`, `src/persistence/`, `src/shapes/` and `src/tools/`, and raises the format too: whichever reaches `main` second takes the next number. Verify again at each claim.
 
 ## Ordered increments
 
@@ -210,7 +210,7 @@ Each part gets its own closeout (leftovers and translations included), final rev
 
 | Part | Steps | Branch | When |
 |---|---|---|---|
-| 1 | AC1b, AC2a and AC4a's first increment (node types, handles, bending a segment), so that a stored node type can also be set | `sprint/all-curves` (#356) | the maintainer merges it after the 0.10.0 release |
+| 1 | AC1b, AC2a and AC4a's first increment (node types, handles, bending a segment), so that a stored node type can also be set | `sprint/all-curves` (#356) | part of 0.10.0, which comes after the sprints (26 December 2026) |
 | 2 | First AC2b, then AC3a–AC3d, the rest of AC4a (refit on delete, delete segment, break, join, several shapes), AC4b | its own, started from the finished part 1 | from 31 December 2026 |
 | 3 | AC5 and AC6, together with part 2 if that stays manageable | with part 2, or its own | last |
 
@@ -232,7 +232,7 @@ The contracts of AC0, AC1a, AC1b and AC2a are in their PRs (#300, #357, #360, #3
 
 ```text
 Scope:       Contract 7, in two PRs. (1) The random test over every edit command with today's failures; then node ids, and tabs, start and corners through all ordinary edits, Fillet, Chamfer and Linked Fillet included, groups, copies and undo. (2) Finger joints, fitted joints, boxes and text. Each takes out what it replaces.
-Owns:        src/model.rs, src/model/, src/persistence/, src/curve/, src/shapes/, src/commands/, src/parts.rs, src/parts/, src/arrays.rs, src/generators/, src/joints.rs, src/joints/, src/text/, src/toolpath/input.rs, docs/legacy.md, website/gallery/, gui/src/startpt.rs, gui/src/editpoints.rs, gui/src/text.rs, the tab and node tools in gui/src/canvas/, and every file that writes `pts`. Overlap with open PRs: #324 and #353, verify at claim.
+Owns:        src/model.rs, src/model/, src/persistence/, src/curve/, src/shapes/, src/commands/, src/parts.rs, src/parts/, src/arrays.rs, src/generators/, src/joints.rs, src/joints/, src/text/, src/toolpath/input.rs, docs/legacy.md, website/gallery/, gui/src/startpt.rs, gui/src/editpoints.rs, gui/src/text.rs, the tab and node tools in gui/src/canvas/, and every file that writes `pts`. Overlap with open PRs: #324, verify at claim.
 Depends on:  Part 1 finished; not before 31 December 2026, 04:00 Amsterdam time.
 Plan:        docs/plans/all-curves.md#7-node-ids-and-places
 Acceptance:  The random test passes with only the known exceptions of contract 7 on its list, and fails when a command is missing from it; every PutiaCNC fixture opens with its tabs where they were (0.001 mm); no box, fraction or point number of an outline is left in the file; a drag with 10,000 points and the size of a saved text project are measured before and after. Golden drift: none expected, each one explained.

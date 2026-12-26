@@ -17,17 +17,20 @@ use super::rows::{card_section, changed_if, picker, picker_width, tool_name};
 use super::{CardCtx, CardOut};
 
 /// "Custom feeds and speeds" for one step of a 3D relief (roughing or finishing): the checkbox and, when on, the indented block with
-/// Spindle, Feed and Plunge (the stepover has its own field in the step). Returns true when something changed.
+/// Spindle, Feed and Plunge (the stepover has its own field in the step). `key`: the checkbox's row key. Returns true when something changed.
 fn relief_custom(
     ui: &mut Ui,
     id: impl std::hash::Hash + std::fmt::Debug + Copy,
+    key: &str,
     cf: &mut Option<CustomFeeds>,
     t0: Option<&Tool>,
     spd: (&str, f64),
 ) -> bool {
     let mut changed = false;
     let mut on = cf.is_some();
-    if crate::widgets::check(ui, &mut on, tr("Custom feeds and speeds")).tip(tr("Use other spindle speed and feeds than the tool's for this step only. Values you leave alone keep following the tool.")).changed() {
+    let check = crate::widgets::check(ui, &mut on, tr("Custom feeds and speeds"));
+    crate::fields::row::focus::drawn(egui::Id::unique(key), &check);
+    if check.tip(tr("Use other spindle speed and feeds than the tool's for this step only. Values you leave alone keep following the tool.")).changed() {
         *cf = if on { Some(CustomFeeds::default()) } else { None };
         changed = true;
     }
@@ -307,7 +310,9 @@ fn rough_step(ui: &mut Ui, id: OperationId, p: &mut OpParams, ctx: &CardCtx<'_>,
     let mut changed = false;
     let mut on = !p.r_off;
     rec(Setting::Rough);
-    if crate::widgets::check(ui, &mut on, egui::RichText::new(tr("Roughing")).strong())
+    let check = crate::widgets::check(ui, &mut on, egui::RichText::new(tr("Roughing")).strong());
+    crate::fields::row::focus::drawn(egui::Id::unique("rough"), &check);
+    if check
         .tip(tr(
             "Removes the bulk with a flat end mill, leaving a little for the finishing step",
         ))
@@ -384,7 +389,7 @@ fn rough_step(ui: &mut Ui, id: OperationId, p: &mut OpParams, ctx: &CardCtx<'_>,
         .as_deref()
         .and_then(|tid| tools.iter().find(|t| t.id == tid));
     rec(Setting::Custom2);
-    changed |= relief_custom(ui, ("rough_cf", id), &mut p.custom2, t0, ctx.spd);
+    changed |= relief_custom(ui, ("rough_cf", id), "custom2", &mut p.custom2, t0, ctx.spd);
     changed
 }
 
@@ -401,7 +406,9 @@ fn finish_step(
     let (mut changed, mut open_tools) = (false, false);
     let mut on = !p.f_off;
     rec(Setting::Finish);
-    if crate::widgets::check(ui, &mut on, egui::RichText::new(tr("Finishing")).strong())
+    let check = crate::widgets::check(ui, &mut on, egui::RichText::new(tr("Finishing")).strong());
+    crate::fields::row::focus::drawn(egui::Id::unique("finish"), &check);
+    if check
         .tip(tr(
             "Follows the surface line by line, usually with a ball nose",
         ))
@@ -505,6 +512,6 @@ fn finish_step(
     }
     let t0 = tools.iter().find(|t| t.id == p.tool);
     rec(Setting::Custom);
-    changed |= relief_custom(ui, ("finish_cf", id), &mut p.custom, t0, ctx.spd);
+    changed |= relief_custom(ui, ("finish_cf", id), "custom", &mut p.custom, t0, ctx.spd);
     (changed, open_tools)
 }

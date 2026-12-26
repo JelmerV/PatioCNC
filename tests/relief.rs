@@ -466,7 +466,7 @@ fn every_tool_role_is_marked_read_back_and_names_its_tool() {
 }
 
 #[test]
-fn the_setup_sheet_and_export_warning_include_the_relief_detail_tool() {
+fn the_setup_sheet_and_the_rack_note_include_the_relief_detail_tool() {
     use patiocnc_core::{pieces, post::describe::export_info, setupsheet};
 
     let mut d = with_detail(6.0, 1.5);
@@ -545,7 +545,7 @@ fn the_setup_sheet_and_export_warning_include_the_relief_detail_tool() {
     assert!(order[0] < order[1] && order[1] < order[2]);
     assert!(export_info(&d, &[out], false)
         .unwrap()
-        .warnings
+        .notes
         .iter()
         .any(|w| w.ends_with("(T9, T10, T12).")));
 }
@@ -792,5 +792,5 @@ fn finishing_leaves_the_light_parts_of_a_picture_alone() {
 fn a_relief_at_the_top_everywhere_is_not_cut_and_says_so() {
     let d = picture_project(false);
     let e = generate(&d, Units::Metric).unwrap_err();
-    assert!(e.contains("nothing to finish"), "{e}");
+    assert!(e.contains("the finishing tool cuts nothing"), "{e}");
 }

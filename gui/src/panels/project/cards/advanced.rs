@@ -1,5 +1,5 @@
 //! The rows behind the *Advanced options* switch of an operation card, on the shared form rows ([`crate::fields::row`]). The
-//! switch is a filter, not a section (W12): each row is drawn in its own section of the card (`opkind::section`) while the
+//! switch is a filter, not a section: each row is drawn in its own section of the card (`opkind::section`) while the
 //! switch is on or its option is (`opkind::folded`). Path: the flute pattern, a V-carve's wall stock and floor cusp, the
 //! clearing strategy and slowing in corners. Entry and holding: helical entry and lead-in. At the machine: air cut and the pause
 //! afterwards. Tool: this operation's own feeds and speeds ([`super::feeds`]).

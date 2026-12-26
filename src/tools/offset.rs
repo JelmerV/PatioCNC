@@ -127,7 +127,6 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     shortcut: None,
     fields: FIELDS,
     finish: Finish::Repeat,
-    apply: n_("Apply"),
     scope: Scope::Selection,
     points: false,
     button: Some(n_(
@@ -229,7 +228,7 @@ impl TypedTool for Offset {
 }
 
 /// The edits for offsetting the selection by `dist` mm (negative shrinks), keeping the originals or not. Also used by
-/// `commands::modify::offset`, which takes any distance (the form's limits are the window's).
+/// `commands::modify::offset`, which takes any distance (the limits are the form's).
 pub fn edits(ctx: &ToolContext, dist: f64, keep: bool) -> (Vec<PlanEdit>, OffsetSkips) {
     if dist < 0.0 {
         edits_for(ctx, Direction::Inward, -dist, keep)

@@ -110,14 +110,7 @@ impl Strategy for Photo {
         let pct = ps.spacing_pct;
         let spacing = wmax * pct / 100.0;
 
-        if depth > ps.stock.t + 1e-6 {
-            notes.push(depth_exceeds_note(
-                k,
-                tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)]),
-                depth,
-                ps.stock.t,
-            ));
-        }
+        notes.extend(depth_exceeds_note(k, depth, ps.stock.t, input.units));
         let (mw, mh) = rel.size();
         if rel.x() < -1e-6
             || rel.y() < -1e-6
@@ -128,7 +121,7 @@ impl Strategy for Photo {
                 Note::of_op(
                     k,
                     tr_f(
-                        "⚠ {pre}the picture ({mw} x {mh} mm) extends beyond the stock.",
+                        "⚠ {pre}the picture ({mw} × {mh} mm) reaches beyond the stock. Make it smaller, move it, or use a larger stock.",
                         &[
                             ("pre", &pre),
                             ("mw", &format!("{:.0}", mw)),
@@ -144,7 +137,7 @@ impl Strategy for Photo {
         }
         if spacing < 0.15 {
             notes.push(
-                Note::of_op(k, tr_f("⚠ {pre}the lines are only {v} {un} apart: that is finer than most machines can follow; use a bigger depth or a wider bit.", &[("pre", &pre), ("v", &format!("{:.2}", spacing / ku)), ("un", &un)]))
+                Note::of_op(k, tr_f("⚠ {pre}the lines are only {v} {un} apart, finer than most machines can follow. Use a bigger depth or a wider bit.", &[("pre", &pre), ("v", &format!("{:.2}", spacing / ku)), ("un", &un)]))
                     .code(NoteCode::PhotoLinesTooFine)
                     .setting(Setting::FinishStepover)
                     .tool(ToolRole::Main, Some(&tool.id))
@@ -190,7 +183,7 @@ impl Strategy for Photo {
                 Note::of_op(
                     k,
                     tr_f(
-                        "{pre}the picture is too light: nothing is cut.",
+                        "⚠ {pre}nothing is cut, because the picture is too light. Use a darker one.",
                         &[("pre", &pre)],
                     ),
                 )

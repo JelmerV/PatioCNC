@@ -361,7 +361,15 @@ impl App {
             .canvas
             .solo_op
             .filter(|id| self.doc.data().ops.iter().any(|o| o.id == *id));
+        // a jump that waits for its program is of a list that is no longer on screen
+        if self.ui.step != app::Step::Export {
+            self.ui.v3.goto_op = None;
+        }
         widgets::set_inches(ctx, self.ui.disp_in);
+        if self.ui.disp_in {
+            let made = self.tp.state.out_from.as_ref().map(|d| &d.tools[..]);
+            widgets::set_tools(ctx, &self.doc.data().tools, made);
+        }
         widgets::set_fractions(ctx, self.ui.frac_in);
         widgets::set_card_notes(ctx, self.ui.show_card_notes);
         widgets::set_op_advanced(ctx, self.ui.show_op_advanced);
@@ -396,7 +404,12 @@ impl App {
             && !widgets::any_popup_open(ctx)
             && !widgets::numeric_escape(ctx)
         {
-            if let Some(id) = csd::top_dialog(ctx) {
+            // the Checks list lies beside the work: what is going on in the drawing or in a text field ends first, but not a tool
+            // whose panel is put away, which nobody sees
+            let tool = self.tools.any_open() && !toolhost::panel::put_away(self);
+            let busy = tool || canvas::works_in_drawing(self) || canvas::left_text_field(ctx);
+            if let Some(id) = csd::top_dialog(ctx).filter(|id| !busy || *id != checkui::list::id())
+            {
                 self.ui.win.dismiss_info(ctx, id);
             }
         }
@@ -427,8 +440,11 @@ impl App {
         self.poll_file_work();
         if self.ui.pending.is_none() && !self.ui.recovery.prompt() {
             // the shortcuts of the action list first, then the keys of the canvas's modes and drags
-            // a floating panel over the drawing closes first; a docked inspector waits for the drawing's own Esc
-            if self.ui.overlay().is_some() || !canvas::claims_escape(self) {
+            // a floating panel over the drawing closes first, but after the tool that is open in it; a docked inspector waits
+            // for the drawing's own Esc
+            let in_it = toolhost::task(self).is_some() && !toolhost::panel::put_away(self);
+            let floats = self.ui.overlay().is_some() && !in_it;
+            if floats || !canvas::claims_escape(self) {
                 self.ui.dismiss_panel(ctx);
             }
             self.action_keyboard(ctx);
@@ -439,6 +455,7 @@ impl App {
         }
         // the group editor belongs to Design: a step switch made by a key, a menu or a button closes it
         self.part_edit_guard();
+        self.settle_tool();
 
         let width = root.available_width();
         let scale = theme::text_scale(ctx);
@@ -558,6 +575,7 @@ impl App {
                 None => {}
             }
         }
+        self.checks_list(ctx, views, areas.left, areas.right);
         // the status bar's hint and pointer position, now that the views have answered this frame's input
         panels::status::fill(ctx, self);
         csd::edges(ctx);
@@ -583,8 +601,8 @@ impl App {
         self.ui.updater.poll();
         update::window(ctx, &mut self.ui);
         self.one_tool_window();
-        // the registered shape tools' window, then the tools with a window of their own (`app::tool_windows::WINDOWS`)
-        toolhost::dialog(ctx, self);
+        // the open registered tool, then the tools with a window of their own (`app::tool_windows::WINDOWS`)
+        toolhost::follow(ctx, self);
         self.draw_tool_windows(ctx);
         shortcuts::window(ctx, &mut self.ui.win.shortcuts);
         about::window(ctx, &mut self.ui.win.about, &self.ui.gl_info);
@@ -592,8 +610,7 @@ impl App {
         setup::window(ctx, self);
         tour::window(ctx, &mut self.ui);
         gallery::window(ctx);
-        checkui::window(ctx, &mut self.doc, &self.tp, &mut self.ui);
-        checkui::export_gate(ctx, self);
+        checkui::gate::window(ctx, self);
         timeui::window(
             ctx,
             &self.doc,

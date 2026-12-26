@@ -526,7 +526,7 @@ fn inlays_need_one_placement() {
     let i1 = duplicate_instance(&mut d, i0, 40.0, 0.0).unwrap();
     let c = inlay_conflicts(&d);
     assert_eq!(c.len(), 1);
-    assert!(c[0].contains("'Star', which is there 2 times"), "{c:?}");
+    assert!(c[0].1.contains("'Star', which is there 2 times"), "{c:?}");
     assert!(inlay_refused(&d, &Selection::from([s])).is_some());
     // a skipped instance is not cut, so one placement is left
     d.instances.iter_mut().find(|i| i.id == i1).unwrap().skip = true;
@@ -553,7 +553,7 @@ fn inlays_need_one_placement() {
         1,
         "the pocket; the plug's shapes are not in the array {c:?}"
     );
-    assert!(c[0].contains("live array (3 copies)"), "{c:?}");
+    assert!(c[0].1.contains("live array (3 copies)"), "{c:?}");
 }
 #[test]
 fn features_are_picked_attached_tabbed_and_started_on_every_instance() {

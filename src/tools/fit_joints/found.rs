@@ -1,11 +1,11 @@
-//! What the joints overlay and the Fit joints window show: the features found in a design, where they are in the drawing,
+//! What the joints overlay and the Fit joints tool show: the features found in a design, where they are in the drawing,
 //! what fitting does to each, and a summary line.
 //!
-//! For a fitted set the features are those of its design as drawn (the record), fitted with its settings (or the window's,
+//! For a fitted set the features are those of its design as drawn (the record), fitted with its settings (or the tool's,
 //! while it edits the set) and drawn on the set's shapes where they stand now: a shape fitted from the design keeps its
 //! points in order (`fit_joints::adjust`), so a segment's points are found by their place in the drawn shape, read the
 //! other way round on a mirrored set. A point a fit dropped (a curve cut back) leaves its shape's features undrawn. For
-//! shapes not fitted yet, the features are those of the shapes themselves with the window's settings.
+//! shapes not fitted yet, the features are those of the shapes themselves with the tool's settings.
 use std::collections::BTreeMap;
 
 use super::{params, Params};
@@ -51,7 +51,7 @@ pub struct Mark {
     pub mates: Vec<usize>,
 }
 
-/// A feature of the window's list: every feature with one key (the copies of one feature on copies of a part).
+/// A feature of the tool's list: every feature with one key (the copies of one feature on copies of a part).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub key: u64,
@@ -86,7 +86,7 @@ pub struct Found {
     pub lost: Option<Lost>,
 }
 
-/// The name of a kind, as the window's list and the overlay's hover say it.
+/// The name of a kind, as the tool's list and the overlay's hover say it.
 pub fn kind_name(k: FeatureKind) -> &'static str {
     match k {
         FeatureKind::FingerEdge => tr("Finger edge"),
@@ -108,7 +108,7 @@ fn count_of(k: FeatureKind, n: usize) -> String {
     }
 }
 
-/// How a length (mm) is written with its unit, in the unit the person works in ("3 mm", "1/8 in"): the window and the
+/// How a length (mm) is written with its unit, in the unit the person works in ("3 mm", "1/8 in"): the tool and the
 /// drawing give it, so every length they show reads in the same unit.
 pub type Len<'a> = &'a dyn Fn(f64) -> String;
 
@@ -279,7 +279,7 @@ fn kinds(det: &Detection) -> Vec<(FeatureKind, usize)> {
     kinds.into_iter().collect()
 }
 
-/// The rows of the window's list: the features by key, in the order they were found.
+/// The rows of the tool's list: the features by key, in the order they were found.
 fn rows(det: &Detection, marks: &[Mark], p: &FitParams) -> Vec<Row> {
     let mut out: Vec<Row> = Vec::new();
     for (f, m) in det.features.iter().zip(marks) {
@@ -312,7 +312,7 @@ fn rows(det: &Detection, marks: &[Mark], p: &FitParams) -> Vec<Row> {
 
 /// [`found`] of the selection of `ctx`, which may hold groups.
 pub fn found_at(ctx: &ToolContext, values: Option<&Values>) -> Option<Found> {
-    // a click on a group lifts no shapes while no window is open and nothing was ever fitted in one
+    // a click on a group lifts no shapes while no tool is open and nothing was ever fitted in one
     let fitted = |g: &ShapeGroup| matches!(g.generated, Some(Generated::FitJoints(_)));
     let any = values.is_some() || ctx.data.parts.iter().flat_map(|p| &p.groups).any(fitted);
     match any.then(|| through_groups(ctx)).flatten() {
@@ -321,8 +321,8 @@ pub fn found_at(ctx: &ToolContext, values: Option<&Values>) -> Option<Found> {
     }
 }
 
-/// The features of the selection of `d`: of the fitted set it is (with its settings, or the window's `values` while the
-/// Fit joints window edits it), or, while the window is open (`values`), of its closed shapes. `None` when there is
+/// The features of the selection of `d`: of the fitted set it is (with its settings, or the tool's `values` while the
+/// Fit joints tool edits it), or, while the tool is open (`values`), of its closed shapes. `None` when there is
 /// nothing to show.
 pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Option<Found> {
     let typed: Option<Params> = values.and_then(|v| params(v).ok());

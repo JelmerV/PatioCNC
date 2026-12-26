@@ -580,7 +580,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                         ][r.below(6)],
                     );
                 }
-                "change tab or open a tool window"
+                "change tab or open a tool"
             }
         };
         log.push(format!(

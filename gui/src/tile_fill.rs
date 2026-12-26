@@ -433,7 +433,7 @@ fn geometry_dialog(
                         }
                         ui.weak(tr("On its own blank: from the blank's lower-left corner. On the main stock: from the pocket's centre."));
                         ui.label(tr(
-                            "Adjust the fit clearance under Gap on the plug operation.",
+                            "Adjust the fit clearance with Room under plug in the plug operation.",
                         ));
                     }
                     Feature::Tile { .. } => {}

@@ -64,12 +64,8 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                     return;
                 }
                 ui.label(
-                    egui::RichText::new(crate::units::localize(
-                        &changes::summary(&all),
-                        app.ui.disp_in,
-                        app.ui.frac_in,
-                    ))
-                    .strong(),
+                    egui::RichText::new(crate::widgets::localize(ui, &changes::summary(&all)))
+                        .strong(),
                 );
                 ui.add_space(4.0);
                 egui::ScrollArea::vertical()
@@ -94,11 +90,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                                 egui::Layout::top_down_justified(egui::Align::LEFT),
                                 |ui| {
                                     for c in rows {
-                                        let text = crate::units::localize(
-                                            &c.text,
-                                            app.ui.disp_in,
-                                            app.ui.frac_in,
-                                        );
+                                        let text = crate::widgets::localize(ui, &c.text);
                                         let r = ui.add(
                                             egui::Button::new(format!("• {text}"))
                                                 .frame(false)

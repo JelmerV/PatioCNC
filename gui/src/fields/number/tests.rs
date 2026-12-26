@@ -1,5 +1,5 @@
 //! The shared numeric control draws its value whole: at the field's font, every decimal of the display precision, inside the
-//! part of the field left of the arrows, at text scale 1 and 1.5 (workspace plan, *Acceptance checks*).
+//! part of the field left of the arrows, at text scale 1 and 1.5 (`docs/engineering/interface.md`, *Form rows*).
 use super::*;
 use crate::fields::row::Section;
 use crate::widgets::number::{drawn, TEXT_PAD};

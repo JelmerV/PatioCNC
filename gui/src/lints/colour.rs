@@ -34,7 +34,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     (
         "view3d.rs",
-        20,
+        19,
         "the 3D preview's functional colours: cuts, rapids, the tool, markers and their white outlines",
     ),
     (
@@ -52,8 +52,8 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     (
         "checkui.rs",
-        7,
-        "a warning marker in the 3D preview: its red and white, and its label on a dark plate",
+        8,
+        "the sign of a finding in the 3D preview: its red, orange and white, and its label on a dark plate",
     ),
     (
         "trace.rs",

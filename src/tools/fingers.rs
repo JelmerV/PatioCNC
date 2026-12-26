@@ -1,7 +1,7 @@
 //! Finger joint: cuts tabs or slots into the edges of the selected rectangles, for plates that slot together. The fingers are
 //! as deep as the stock is thick, and remember how they were cut (`FingerSpec`), so a new stock thickness cuts them again
 //! (`commands::project::set_stock`). Each rectangle is replaced by its jointed outline (and its dogbone reliefs), which
-//! become the selection. OK closes the window once the fingers are cut.
+//! become the selection. The tool ends once the fingers are cut.
 use super::corners::{self, CutterFrom};
 use super::{
     reshape_refusal, Finish, PlanEdit, Planned, Removed, Scope, ToolContext, ToolDescriptor,
@@ -186,7 +186,6 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     shortcut: None,
     fields: FIELDS,
     finish: Finish::Once,
-    apply: n_("OK"),
     scope: Scope::Selection,
     points: false,
     button: None,

@@ -46,8 +46,12 @@ pub(crate) use self::tools::{on_screen, CurveMarks, CurveMarksKey};
 /// Whether Esc belongs to the drawing this frame: a session (tabs, points), an open tool window, a drag, rotate handles or a
 /// drawing tool. Those answer Esc before a docked inspector override is dismissed (a floating panel still closes first).
 pub fn claims_escape(app: &App) -> bool {
+    app.tools.any_open() || works_in_drawing(app)
+}
+
+/// [`claims_escape`] without the tool windows.
+pub fn works_in_drawing(app: &App) -> bool {
     tools::session(app).is_some()
-        || app.tools.any_open()
         || app.canvas.dragging()
         || app.canvas.rotate_mode
         || (app.canvas.mode != Mode::Select && app.ui.canvas_policy().draw)
@@ -55,7 +59,7 @@ pub fn claims_escape(app: &App) -> bool {
 
 /// Whether this frame's Esc ended the typing in a text field, the search box or a name: egui has let go of the field already. Called
 /// every frame, as it remembers when a field had the keyboard.
-fn left_text_field(ctx: &egui::Context) -> bool {
+pub(crate) fn left_text_field(ctx: &egui::Context) -> bool {
     let (id, frame) = (
         egui::Id::unique("text_field_frame"),
         ctx.cumulative_frame_nr(),
@@ -133,8 +137,10 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             app.canvas.rotate_mode = false;
             app.canvas.rot_pivot = None;
         }
-        // leaves rotate handles, keeps the selection
-        else if !app.doc.selection().is_empty() || !app.ui.op_sel.is_empty() {
+        // leaves rotate handles, keeps the selection; Preview's list of operations does not show it, so it is kept there too
+        else if !app.lists_operations()
+            && (!app.doc.selection().is_empty() || !app.ui.op_sel.is_empty())
+        {
             app.doc.sel_mut().clear();
             app.ui.op_sel.clear();
         } else if app.part_editing() && app.canvas.mode == Mode::Select {
@@ -439,6 +445,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         placed: app.placed_shapes(),
         part_ghosts: app.part_edit_ghosts(),
         stale_ops: app.stale_ops(),
+        open_job: app.open_job(),
         drawing_findings: overlays::CHECKS.shown(app).then(|| app.drawing_findings()),
         loose_ends: overlays::LOOSE_ENDS
             .shown(app)

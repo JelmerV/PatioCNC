@@ -29,6 +29,14 @@ pub(super) fn sel_why(a: &App) -> Option<String> {
     }
     some(patiocnc_core::why::selection(d, a.doc.selection()))
 }
+pub(super) fn delete_why(a: &App) -> Option<String> {
+    sel_why(a).or_else(|| {
+        some(patiocnc_core::workflow::delete_why(
+            a.ui.step,
+            a.lists_operations(),
+        ))
+    })
+}
 pub(super) fn inst_why(a: &App) -> Option<String> {
     some(patiocnc_core::why::instances(
         a.doc.data(),
@@ -71,6 +79,14 @@ pub(super) fn export_why(a: &App) -> Option<String> {
             a.doc.data(),
         ))
     })
+}
+/// What the Export button does: the plug pieces get files of their own.
+pub(super) fn export_tip(a: &App) -> String {
+    if a.tp.state.pieces.is_empty() {
+        tr("Save the G-code to a file").into()
+    } else {
+        tr("Save the G-code to files: one for the main stock and one for each plug piece").into()
+    }
 }
 pub(super) fn drawing_export_why(a: &App) -> Option<String> {
     (!drawing_export::can_export(a.doc.data(), None))

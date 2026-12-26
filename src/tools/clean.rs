@@ -108,7 +108,6 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     shortcut: None,
     fields: FIELDS,
     finish: Finish::Repeat,
-    apply: n_("Clean up"),
     scope: Scope::SelectionOrAll,
     points: false,
     button: None,

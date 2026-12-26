@@ -1,8 +1,8 @@
 //! Box: the plates of a finger-jointed box (`joints::box_panels`), laid out ready to cut to the right of the drawing, in rows
 //! no wider than the stock ([`edits`]). The sizes are outside sizes and the material is the stock's thickness. The plates go
 //! on the layer new shapes go on and become the selection; with *Create the outside cut* one Outside operation goes round
-//! every plate, [`CUT_BELOW`] deeper than the material so they come free. It works on nothing selected: OK adds the box and
-//! closes the window.
+//! every plate, [`CUT_BELOW`] deeper than the material so they come free. It works on nothing selected: Apply adds the box and
+//! ends the tool.
 use super::corners::{self, CutterFrom};
 use super::{
     Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId, ToolNote, Typed,
@@ -241,7 +241,6 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     shortcut: None,
     fields: FIELDS,
     finish: Finish::Once,
-    apply: n_("OK"),
     scope: Scope::Adds,
     points: false,
     button: None,

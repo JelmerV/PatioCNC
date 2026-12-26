@@ -14,11 +14,12 @@
 //! width outside its shapes, an inside one the band inside them, a pocket and a bore their whole shape.
 use super::{op_name, region_of, tool_of, Finding, Kind};
 use crate::clip::{self, BoolKind, Path};
-use crate::i18n::tr_f;
+use crate::i18n::{tr, tr_f, tr_n, tr_nf};
 use crate::model::ProjectData;
-use crate::opkind::OpKind;
+use crate::opkind::{OpKind, Setting};
 use crate::role::ToolRole;
 use crate::shapes::S;
+use crate::toolpath::note::Remedy;
 use crate::toolpath::{NoteCode, Output};
 
 /// A cleared side counts when it is this close (mm) to covering what the Chamfer's tool reaches.
@@ -44,25 +45,90 @@ pub(super) fn left_standing(region: &[Path], r: f64) -> Vec<Path> {
     clip::offset(&bare, 2.0 * tip, S * 0.01)
 }
 
+/// Why no holding tab of an operation holds anything, whatever shape it is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NoTabs {
+    Off,
+    /// No height, or no width.
+    Nothing,
+    /// As high as the cut is deep, or higher: the generator leaves them out.
+    TooHigh,
+}
+
+/// Why operation `j` has no holding tab at all that can hold; `None` when it has tabs that can.
+pub(super) fn no_tabs(d: &ProjectData, j: usize) -> Option<NoTabs> {
+    let p = &d.ops[j].p;
+    let h = p.tab_h.unwrap_or(2.0);
+    if !p.tabs {
+        Some(NoTabs::Off)
+    } else if h <= 0.0 || p.tab_w.unwrap_or(5.0) <= 0.0 {
+        Some(NoTabs::Nothing)
+    } else if h >= depth_of(d, j) - 1e-6 {
+        Some(NoTabs::TooHigh)
+    } else {
+        None
+    }
+}
+
+/// What to do about the `n` pieces that operation `j` cuts loose with no holding tab on them, and the setting it is done in.
+pub(super) fn hold_them(d: &ProjectData, j: usize, n: usize) -> (String, Option<Remedy>) {
+    let (text, setting) = match no_tabs(d, j) {
+        Some(NoTabs::Off) if d.ops[j].p.kind == OpKind::Inside => (
+            tr("Turn on holding tabs, or cut a Pocket instead.").to_string(),
+            None,
+        ),
+        Some(NoTabs::Off) => (
+            tr("Turn on holding tabs, or cut a little less deep to leave a thin skin.").to_string(),
+            None,
+        ),
+        Some(NoTabs::Nothing) => (
+            tr("Its tabs have no height or no width: make them larger.").to_string(),
+            Some(Setting::TabHeight),
+        ),
+        Some(NoTabs::TooHigh) => (
+            tr("Its tabs are left out, because they are as high as the cut is deep, or higher: make them lower.").to_string(),
+            Some(Setting::TabHeight),
+        ),
+        // placed by hand, on other pieces
+        None => (
+            tr_n(n as u64, "Place a tab on it.", "Place a tab on each of them."),
+            Some(Setting::TabLayout),
+        ),
+    };
+    let remedy = setting.map(|setting| Remedy::Setting {
+        op: Some(j),
+        setting,
+    });
+    (text, remedy)
+}
+
+/// The parts an outside profile of `region` cuts out that have none of the holding tabs that operation `j` can leave, when these are
+/// placed by hand: all of them without one tab that can hold.
+fn unheld(d: &ProjectData, j: usize, region: &[Path]) -> Vec<Path> {
+    let o = &d.ops[j];
+    let r = tool_of(d, j, ToolRole::Main).map_or(0.0, |t| t.dia / 2.0) * S;
+    let mut parts = left_standing(region, r);
+    parts.retain(|p| clip::area(p) > 0.0);
+    if no_tabs(d, j).is_some() {
+        return parts;
+    }
+    let Some(pts) = &o.p.tab_pts else {
+        return vec![];
+    };
+    // a tab holds the piece on whose outer edge it stands: not the frame round a part in its hole, nor one of two parts that stay
+    // together because the cutter does not fit between them when it stands there
+    let at: Vec<[f64; 2]> = pts
+        .iter()
+        .filter_map(|t| crate::shapes::tab_resolve(&d.loops, o.id, t).map(|(q, _)| q))
+        .collect();
+    parts.retain(|p| !at.iter().any(|q| on_outline(p, *q, 0.15)));
+    parts
+}
+
 /// Whether operation `j`'s holding tabs hold the part: on, lower than the cut (else the generator skips them), wider than nothing
 /// and, when placed by hand, at least one of them on every separate part.
 fn tabs_hold(d: &ProjectData, j: usize, region: &[Path]) -> bool {
-    let o = &d.ops[j];
-    let p = &o.p;
-    let h = p.tab_h.unwrap_or(2.0);
-    let placed = p.tab_pts.as_ref().is_none_or(|pts| {
-        let at: Vec<[f64; 2]> = pts
-            .iter()
-            .filter_map(|t| crate::shapes::tab_resolve(&d.loops, o.id, t).map(|(q, _)| q))
-            .collect();
-        // a tab holds the piece on whose outer edge it stands: not the frame round a part in its hole, nor one of two parts that stay
-        // together because the cutter does not fit between them when it stands there
-        let r = tool_of(d, j, ToolRole::Main).map_or(0.0, |t| t.dia / 2.0) * S;
-        let left = left_standing(region, r);
-        let mut pieces = left.iter().filter(|p| clip::area(p) > 0.0);
-        !at.is_empty() && pieces.all(|p| at.iter().any(|q| on_outline(p, *q, 0.15)))
-    });
-    p.tabs && h > 0.0 && h < depth_of(d, j) - 1e-6 && p.tab_w.unwrap_or(5.0) > 0.0 && placed
+    no_tabs(d, j).is_none() && unheld(d, j, region).is_empty()
 }
 
 /// Whether shape `l` lies in a part that the outside profile `j` cuts loose. The profile's tabs can hold some of its parts and not others.
@@ -93,24 +159,27 @@ fn in_a_loose_part(d: &ProjectData, j: usize, region: &[Path], l: &crate::model:
     !tabs_hold(d, j, &together)
 }
 
-/// A point of a part of the outside profile `j` that got no tab, when it places them itself: it leaves them out where they are too wide
-/// for the way round a small part.
-fn without_tab(d: &ProjectData, out: &Output, j: usize, region: &[Path]) -> Option<[f64; 2]> {
+/// A point of each part of the outside profile `j` that got no tab, when it places them itself: it leaves them out where they are too
+/// wide for the way round a small part.
+fn without_tab(d: &ProjectData, out: &Output, j: usize, region: &[Path]) -> Vec<[f64; 2]> {
     if d.ops[j].p.tab_pts.is_some() {
-        return None;
+        return vec![];
     }
     let dia = tool_of(d, j, ToolRole::Main).map_or(0.0, |t| t.dia);
     clip::offset(region, dia / 2.0 * S, S * 0.01)
         .iter()
         .filter(|o| clip::area(o) > 0.0)
-        .find(|o| !marked(out, j, o, dia))
-        .and_then(|o| super::separation::middle(std::slice::from_ref(o)))
+        .filter(|o| !marked(out, j, o, dia))
+        .filter_map(|o| super::separation::middle(std::slice::from_ref(o)))
+        .collect()
 }
 
-/// That the tabs of operation `j` do not fit round the piece at `at`.
-pub(super) fn tabs_do_not_fit(d: &ProjectData, j: usize, at: [f64; 2]) -> String {
-    tr_f(
-        "{op}: its holding tabs do not fit round a small piece near {x}, {y} mm and are left out there, so the piece comes loose and can tip into the tool or be thrown. Make the tabs narrower.",
+/// That the tabs of operation `j` do not fit round `n` pieces, one of them at `at`.
+pub(super) fn tabs_do_not_fit(d: &ProjectData, j: usize, n: usize, at: [f64; 2]) -> String {
+    tr_nf(
+        n as u64,
+        "{op}: its holding tabs do not fit round a small piece near {x}, {y} mm, so the piece comes loose and can be thrown. Make the tabs narrower.",
+        "{op}: its holding tabs do not fit round {n} small pieces, one near {x}, {y} mm, so these come loose and can be thrown. Make the tabs narrower.",
         &[
             ("op", &op_name(d, j)),
             ("x", &format!("{:.1}", at[0])),
@@ -200,6 +269,7 @@ fn somewhere(paths: &[Path]) -> Option<[f64; 2]> {
 /// A finding about operation `op` as a whole, at its first move.
 pub(super) fn finding(out: &Output, kind: Kind, op: usize, at: [f64; 3], msg: String) -> Finding {
     Finding {
+        remedy: None,
         kind,
         op: Some(op),
         mv: out.moves.iter().position(|m| m.op == op),
@@ -220,10 +290,33 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
             continue;
         }
         if !tabs_hold(d, j, &regions[j]) {
-            found.push(finding(Kind::CutLoose, j, [0.0; 3], tr_f("{op} cuts the part free: it goes through the stock with no holding tabs, so the part can move or be thrown when it comes loose. Turn on holding tabs, or cut it a little less deep to leave a thin skin at the bottom.", &[("op", &op_name(d, j))])));
-        } else if let Some(at) = without_tab(d, out, j, &regions[j]) {
-            let msg = tabs_do_not_fit(d, j, at);
-            found.push(finding(Kind::CutLoose, j, [at[0], at[1], 0.0], msg));
+            let parts = unheld(d, j, &regions[j]);
+            let n = parts.len().max(1);
+            let at = super::separation::middle(&parts).or_else(|| somewhere(&regions[j]));
+            let at = at.unwrap_or_default();
+            let what = tr_nf(
+                n as u64,
+                "{op} cuts a part loose near {x}, {y} mm, with no holding tabs: it can move or be thrown.",
+                "{op} cuts {n} parts loose, one near {x}, {y} mm, with no holding tabs: they can move or be thrown.",
+                &[
+                    ("op", &op_name(d, j)),
+                    ("x", &format!("{:.1}", at[0])),
+                    ("y", &format!("{:.1}", at[1])),
+                ],
+            );
+            let (what_to_do, remedy) = hold_them(d, j, n);
+            let msg = format!("{what} {what_to_do}");
+            let mut f = finding(Kind::CutLoose, j, [at[0], at[1], 0.0], msg);
+            (f.count, f.remedy) = (n, remedy);
+            found.push(f);
+            continue;
+        }
+        let bare = without_tab(d, out, j, &regions[j]);
+        if let Some(&at) = bare.first() {
+            let msg = tabs_do_not_fit(d, j, bare.len(), at);
+            let mut f = finding(Kind::CutLoose, j, [at[0], at[1], 0.0], msg);
+            f.count = bare.len();
+            found.push(f);
         }
     }
     // inside before outside: nothing is cut in a part that an earlier operation has cut loose
@@ -240,7 +333,7 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
                     .any(|l| in_a_loose_part(d, j, &regions[j], l))
         });
         if let Some(j) = freed {
-            found.push(finding(Kind::LooseOrder, c, [0.0; 3], tr_f("{op} cuts in a part that {other} has already cut loose: the part is no longer held and can move. Move {op2} before {other2}, or turn on holding tabs.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("op2", &op_name(d, c)), ("other2", &op_name(d, j))])));
+            found.push(finding(Kind::LooseOrder, c, [0.0; 3], tr_f("{op} cuts in a part that {other} has already cut loose, so the part can move. Move {op2} before {other2}, or hold the part with tabs.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("op2", &op_name(d, c)), ("other2", &op_name(d, j))])));
         }
     }
     for c in 0..n {
@@ -264,7 +357,7 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
             }
             let frees = mine.iter().any(|l| in_a_loose_part(d, j, &regions[j], l));
             if frees {
-                found.push(finding(Kind::ChamferOrder, c, [0.0; 3], tr_f("{op} runs after {other}, which cuts its part loose: the part is no longer held when it is chamfered. Move the Chamfer before {other2}.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("other2", &op_name(d, j))])));
+                found.push(finding(Kind::ChamferOrder, c, [0.0; 3], tr_f("{op} runs after {other}, which cuts its part loose, so the part can move. Move the Chamfer before {other2}.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("other2", &op_name(d, j))])));
                 break;
             }
         }
@@ -317,18 +410,26 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
         if rest.is_empty() {
             continue;
         }
-        let later = (c + 1..n).find(|&j| {
-            cleared(d, j, depth, &regions[j])
-                .is_some_and(|cl| !clip::boolean(BoolKind::Intersect, &rest, &cl).is_empty())
-        });
+        let later: Vec<usize> = (c + 1..n)
+            .filter(|&j| {
+                cleared(d, j, depth, &regions[j])
+                    .is_some_and(|cl| !clip::boolean(BoolKind::Intersect, &rest, &cl).is_empty())
+            })
+            .collect();
+        let clean = |js: &mut dyn Iterator<Item = usize>| left(&rest, &clears(js)).is_empty();
         // a later profile that cuts the part loose clears that side after the Chamfer, which is the order it needs: no warning
-        if later.is_some_and(|j| loose(j) && left(&rest, &clears(&mut (c + 1..n))).is_empty()) {
+        if later.first().is_some_and(|j| loose(*j)) && clean(&mut later.iter().copied()) {
             continue;
         }
+        // the first operation after which the tip cuts only air, but for what a profile that cuts the part loose clears still later
+        let later = later.iter().copied().find(|&j| {
+            let before = |i: &usize| *i <= j || loose(*i);
+            !loose(j) && clean(&mut later.iter().copied().filter(before))
+        });
         let at = somewhere(&rest).map_or([0.0; 3], |q| [q[0], q[1], -depth]);
         let msg = match later {
-            Some(j) => tr_f("{op} runs before {other}, which clears the side its tip runs in: move the Chamfer after {other2}, so its overrun cuts only air.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("other2", &op_name(d, j))]),
-            None => tr_f("{op} reaches {r} mm beyond the edge and goes {d} mm deep, into material no operation before it removes, first near {x}, {y} mm: it cuts a groove there. Clear that side first (a profile, pocket or bore at least {d2} mm deep), or lower the overrun.", &[("op", &op_name(d, c)), ("r", &format!("{reach:.1}")), ("d", &format!("{depth:.1}")), ("x", &format!("{:.1}", at[0])), ("y", &format!("{:.1}", at[1])), ("d2", &format!("{depth:.1}"))]),
+            Some(j) => tr_f("{op} runs before {other}, which clears the side its tip runs in. Move the Chamfer after {other2}, so that the tip cuts only air.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("other2", &op_name(d, j))]),
+            None => tr_f("{op} cuts a groove beside the edge near {x}, {y} mm: it reaches {r} mm beyond it, {d} mm deep, where nothing is cleared yet. Clear that side first with a cut of {d2} mm deep or more, or lower the overrun.", &[("op", &op_name(d, c)), ("r", &format!("{reach:.1}")), ("d", &format!("{depth:.1}")), ("x", &format!("{:.1}", at[0])), ("y", &format!("{:.1}", at[1])), ("d2", &format!("{depth:.1}"))]),
         };
         let kind = if later.is_some() {
             Kind::ChamferOrder

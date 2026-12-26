@@ -7,7 +7,7 @@
 //! state (hover, pressed or focused), in a greyed-out scope (disabled) and with `selected` where a control has it, so one
 //! picture shows them all without a pointer.
 use crate::icons::{self, Icon};
-use crate::theme::components::{self, Tone};
+use crate::theme::components;
 use crate::theme::{self, button, icon, radius, space, type_scale};
 use eframe::egui::{self, Color32, RichText, Ui, Vec2};
 
@@ -141,19 +141,7 @@ fn page(ui: &mut Ui) {
         ui.vertical(|ui| {
             ui.set_width(520.0);
             type_roles(ui);
-            components::section_header(ui, "Badges");
-            ui.horizontal_wrapped(|ui| {
-                for (tone, name) in [
-                    (Tone::Neutral, "Neutral"),
-                    (Tone::Info, "Info"),
-                    (Tone::Success, "Success"),
-                    (Tone::Warning, "Warning"),
-                    (Tone::Error, "Error"),
-                    (Tone::Attention, "3 warnings"),
-                ] {
-                    components::badge(ui, name, tone);
-                }
-            });
+            panel_parts(ui);
             opcard::show(ui);
             components::section_header(ui, "Empty state");
             components::empty_state(ui, "No operations yet: add them in Operations.");
@@ -262,9 +250,33 @@ fn states(ui: &mut Ui) {
                 );
             });
             state_row(ui, "Link", |ui, _, _| {
-                let _ = ui.link("Edit in Design");
+                let _ = ui.link("Release notes");
             });
         });
+}
+
+/// What the side panels are made of beside the operation card: sections that fold, tabs, a switch of two, the help of a tool and the
+/// messages of each level.
+fn panel_parts(ui: &mut Ui) {
+    components::section_header(ui, "Panel sections, tabs and messages");
+    ui.horizontal(|ui| {
+        crate::widgets::sidebar_header(ui, "gallery-section", "Stock");
+        ui.add_space(space::L);
+        let (mark, _) = ui.allocate_exact_size(Vec2::splat(button::MEDIUM), egui::Sense::hover());
+        components::help_mark(ui, mark, |ui| {
+            ui.label("What the tool does.");
+        });
+        ui.add_space(space::L);
+        crate::zoomcard::seg2(ui, ["Main stock", "Plug piece"], ["", ""], 0);
+    });
+    crate::panels::summary_tabs_sample(ui);
+    for (level, text) in [
+        (crate::app::Level::Error, "The cutter runs into clamp 1."),
+        (crate::app::Level::Warning, "2 open shapes are left out."),
+        (crate::app::Level::Info, "Helix ramps were used."),
+    ] {
+        crate::msg::line(ui, level, text);
+    }
 }
 
 /// A settings group laid out as the design system asks: a section title, labels in one column, fields aligned in the next,

@@ -6,12 +6,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub mod generated;
+mod limits;
 pub mod native;
 pub use generated::{
     BoxRecord, DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth,
     FittedShape, Generated, PlateRef, ReliefProfile, ReliefRecord, ReliefSource, SavedSettings,
     SavedValue, FIT_VERSION,
 };
+pub use limits::{Held, Limits, Strain};
 
 fn d_true() -> bool {
     true
@@ -865,10 +867,6 @@ impl Machine {
     pub fn hold(&self, t: &Tool) -> Tool {
         self.limits().hold(t)
     }
-    /// What `hold` changes, as words ("spindle 11000 rpm (tool: 12000), feed ..."); empty when nothing changes. Feeds are in mm/min.
-    pub fn hold_text(&self, t: &Tool) -> String {
-        self.limits().hold_text(t)
-    }
     /// The machine's feed and speed limits.
     pub fn limits(&self) -> Limits {
         Limits {
@@ -877,63 +875,6 @@ impl Machine {
             feed_max: self.feed_max,
             plunge_max: self.plunge_max,
         }
-    }
-}
-
-/// A machine's spindle, feed and plunge limits (`None` = no limit): what [`Machine::hold`] holds a tool to.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
-pub struct Limits {
-    pub rpm_min: Option<f64>,
-    pub rpm_max: Option<f64>,
-    pub feed_max: Option<f64>,
-    pub plunge_max: Option<f64>,
-}
-
-impl Limits {
-    /// The tool held to these limits.
-    pub fn hold(&self, t: &Tool) -> Tool {
-        let mut h = t.clone();
-        if let Some(m) = self.rpm_max {
-            if h.rpm > m {
-                h.rpm = m;
-            }
-        }
-        if let Some(m) = self.rpm_min {
-            if h.rpm < m {
-                h.rpm = m;
-            }
-        }
-        if let Some(m) = self.feed_max {
-            if h.feed > m {
-                h.feed = m;
-            }
-        }
-        if let Some(m) = self.plunge_max {
-            if h.plunge > m {
-                h.plunge = m;
-            }
-        }
-        h
-    }
-    /// What `hold` changes, as words; empty when nothing changes. Feeds are in mm/min.
-    pub fn hold_text(&self, t: &Tool) -> String {
-        let h = self.hold(t);
-        let n = |v: f64| format!("{}", (v * 100.0).round() / 100.0);
-        let mut w: Vec<String> = vec![];
-        if h.rpm != t.rpm {
-            w.push(format!("spindle {} rpm (tool: {})", n(h.rpm), n(t.rpm)));
-        }
-        if h.feed != t.feed {
-            w.push(format!("feed {} mm/min (tool: {})", n(h.feed), n(t.feed)));
-        }
-        if h.plunge != t.plunge {
-            w.push(format!(
-                "plunge {} mm/min (tool: {})",
-                n(h.plunge),
-                n(t.plunge)
-            ));
-        }
-        w.join(", ")
     }
 }
 

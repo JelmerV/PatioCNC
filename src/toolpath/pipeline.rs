@@ -20,7 +20,7 @@ use super::emit::{zero_offsets, zero_text, Em, ToolSt};
 use super::input::{self, OpEnv, OpInput, PlanEnv};
 use super::note::{Note, NoteCode, Unit};
 use super::oppath::{Cancel, GenError};
-use super::sanity::sanity;
+use super::sanity::{inlays_placed_once, sanity};
 use super::strategy::{self, Prepared, Strategy};
 use super::{num, to_fixed, Move, TabMark};
 use crate::i18n::{tr, tr_f, tr_n};
@@ -68,13 +68,11 @@ pub(super) fn resolve_job<'a>(
     cancel: &Cancel,
 ) -> Result<Job<'a>, GenError> {
     // an inlay on a repeated Part or live array has no one placement: refused before anything is expanded
-    if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() {
-        return Err(GenError::failed(NoteCode::InlayPlacement, e));
-    }
+    inlays_placed_once(data)?;
     crate::shapes::linked::check_cutting(data)
         .map_err(|e| GenError::failed(NoteCode::LinkedShape, e))?;
     let data = crate::expand::cutting(data);
-    sanity(&data).map_err(|e| GenError::failed(NoteCode::OutOfRange, e))?;
+    sanity(&data)?;
     if cancel.is_cancelled() {
         return Err(GenError::Cancelled);
     }
@@ -90,10 +88,7 @@ pub(super) fn resolve_job<'a>(
         return Err(GenError::failed(NoteCode::JobAccuracy, e));
     }
     // the tools themselves are held when each operation's inputs are resolved (`input::resolve`); here only what was held is said
-    let notes = input::held_tool_notes(&data, &machine.limits(), units)
-        .into_iter()
-        .map(|t| Note::warning(t).code(NoteCode::MachineLimits))
-        .collect();
+    let notes = input::held_tool_notes(&data, &machine.limits(), units);
     Ok(Job {
         data,
         machine,
@@ -537,20 +532,32 @@ pub(super) fn finish_program(
     let machine = &job.machine;
     if !emitted.any {
         // say why, operation by operation, when we know; the general advice only when nothing more specific is known
-        let why: Vec<&str> = notes
-            .iter()
-            .map(|n| n.text.as_str())
-            .filter(|t| t.trim_start_matches("⚠ ").starts_with("Op "))
+        let empty = |n: &Note| n.code == NoteCode::NoShapes;
+        let why: Vec<String> = (notes.iter().filter(|n| n.op.is_some()))
+            .map(|n| {
+                if empty(n) {
+                    n.to_string()
+                } else {
+                    n.sentence()
+                }
+            })
             .collect();
-        let all: Vec<&str> = notes.iter().map(|n| n.text.as_str()).collect();
-        return Err(GenError::failed(
+        if why.is_empty() {
+            let all: Vec<&str> = notes.iter().map(Note::plain).collect();
+            return Err(GenError::failed(NoteCode::NoToolpath, tr_f("No toolpath: attach closed shapes to an operation (or the tool is too large). {notes}", &[("notes", &all.join(" "))])));
+        }
+        let failed = GenError::failed(
             NoteCode::NoToolpath,
-            if why.is_empty() {
-                tr_f("No toolpath: attach closed shapes to an operation (or the tool is too large). {notes}", &[("notes", &all.join(" "))])
-            } else {
-                tr_f("No toolpath. {why}", &[("why", &why.join(" "))])
-            },
-        ));
+            tr_f("No toolpath. {why}", &[("why", &why.join(" "))]),
+        );
+        // the row of the operation says so when it is about one alone; one without shapes says that itself
+        let about = notes.iter().filter(|n| !empty(n)).filter_map(|n| n.op);
+        let about: std::collections::BTreeSet<usize> = about.collect();
+        let only = about.first().filter(|_| about.len() == 1);
+        return Err(match only.and_then(|k| Some((*k, job.data.ops.get(*k)?))) {
+            Some((k, o)) => failed.for_op(k, o.id),
+            None => failed,
+        });
     }
     if emitted.ts.spun && e.manual_spindle {
         e.stop("Stop the spindle, then resume");

@@ -708,10 +708,13 @@ fn the_tool_rack_tab_and_the_slot_row_show_their_help() {
 }
 
 #[test]
-fn the_gcode_tab_shows_help_on_the_work_coordinates_label_and_drop_down() {
+fn the_job_summary_shows_help_on_the_work_coordinates_label_and_drop_down() {
     let mut a = project();
-    a.ui.show_export_tab(crate::app::ExportTab::Gcode);
-    let r = check_scene("gcode-tab", &mut a, true);
+    a.ui.show_export_tab(crate::app::ExportTab::Export);
+    // the rows above are read beside the window, and would move it
+    let _ = crate::fuzz::settle(&mut a);
+    a.finish_summary();
+    let r = check_scene("job-summary", &mut a, true);
     assert!(r.0 >= 1, "only {} pairs found", r.0);
 }
 

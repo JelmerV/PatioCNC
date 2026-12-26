@@ -23,10 +23,10 @@ pub(super) fn draw_line(
         return vec![check_row(ui, cx, row)];
     }
     let h = ui.spacing().interact_size.y;
-    if plan.stacked {
-        let label = label_galley(ui, &row.label, plan.label_w);
+    if plan.stacked || plan.above.get(i).copied().unwrap_or(false) {
+        let label = label_galley(ui, &row.label, ui.available_width());
         let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(plan.label_w, label.size().y),
+            egui::vec2(ui.available_width(), label.size().y),
             egui::Sense::hover(),
         );
         let lr = paint_label(ui, section, &row, rect, label);
@@ -176,6 +176,9 @@ pub(super) fn control_cells(
         }
         None => resp,
     };
+    if row.why.is_none() {
+        super::focus::drawn(row.key, &resp);
+    }
     let focused = ui.ctx().memory(|m| m.focused());
     if let Some(t) = &row.tip {
         if !resp.hovered() && (focused == Some(resp.id) || focused == Some(resp.id.with("te"))) {
@@ -400,6 +403,9 @@ pub(super) fn check_row(ui: &mut Ui, cx: &Ctx, mut row: Row) -> RowOutput {
     });
     let inner = widgets::why_ui(inner, row.why.as_deref());
     let resp = inner.inner;
+    if row.why.is_none() {
+        super::focus::drawn(row.key, &resp);
+    }
     let resp = match &row.tip {
         Some(t) => resp.tip(t),
         None => resp,

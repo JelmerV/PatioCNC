@@ -16,6 +16,7 @@ mod imports;
 mod inspector;
 mod navigator;
 mod operations;
+pub use cards::show_setting;
 pub use navigator::show_objects;
 mod placement;
 
@@ -118,6 +119,10 @@ impl App {
     /// either the operation cards or those tabs without navigating away.
     pub(super) fn inspect_project(&mut self, ui: &mut Ui) -> bool {
         self.reconcile_operation_focus();
+        // an open tool comes first, in every step; which subject is under it stays as it is
+        if self.show_tool(ui) {
+            return true;
+        }
         let selected = !self.doc.selection().is_empty();
         if !selected && matches!(self.ui.inspector, Some((_, Subject::Shapes))) {
             self.ui.inspector = None;
@@ -176,10 +181,19 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         .into_iter()
         .flat_map(|out| &out.notes)
         .filter(|note| {
-            note.level == patiocnc_core::toolpath::NoteLevel::Info
-                && note.code != patiocnc_core::toolpath::NoteCode::NoShapes
+            use patiocnc_core::role::ToolRole;
+            use patiocnc_core::toolpath::{NoteCode, NoteLevel};
+            // what the card says itself: that nothing is picked, and what the machine makes of its first tool's feeds
+            let own = match note.code {
+                NoteCode::NoShapes => true,
+                NoteCode::CustomFeedsHeld => {
+                    note.ctx.as_ref().and_then(|c| c.role) != Some(ToolRole::Second)
+                }
+                _ => false,
+            };
+            note.level == NoteLevel::Info && !own
         })
-        .filter_map(|note| Some((note.op?, note.plain().to_owned())))
+        .filter_map(|note| Some((note.op?, crate::widgets::localize(ui, note.plain()))))
         .collect();
     let mut saved_preset = None;
     let mut preset_update: Option<patiocnc_core::model::Operation> = None;
@@ -195,7 +209,6 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
     } else {
         Default::default()
     };
-    let job_failed = ops && app.job_failed();
     let mach_names: Vec<(String, String)> = app
         .libs
         .machines
@@ -311,7 +324,6 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
                     OpListCtx {
                         edit_ver,
                         op_states: &op_states,
-                        job_failed,
                         op_notes: &op_notes,
                         presets: &presets,
                         spd,

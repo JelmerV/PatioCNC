@@ -1848,6 +1848,7 @@
   "Restore your app setup": "Restaurer la configuration de l'application",
   "Restore your settings, tool libraries and machines from a file written by PatioCNC (or PutiaCNC)": "Restaurer vos réglages, vos bibliothèques d'outils et vos machines depuis un fichier écrit par PatioCNC (ou PutiaCNC)",
   "Restoring replaces the included components and keeps the previous setup in the config folder. The open project keeps its tools and machine.": "La restauration remplace les éléments inclus et conserve la configuration précédente dans le dossier de configuration. Le projet ouvert garde ses outils et sa machine.",
+  "Return to X0 Y0": "Retour à X0 Y0",
   "Reverse": "Inverser",
   "Reverse curve": "Inverser la courbe",
   "Reverse direction:": "Inverser le sens :",

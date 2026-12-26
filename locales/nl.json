@@ -1848,6 +1848,7 @@
   "Restore your app setup": "Je configuratie herstellen",
   "Restore your settings, tool libraries and machines from a file written by PatioCNC (or PutiaCNC)": "Herstel je instellingen, gereedschapsbibliotheken en machines vanuit een bestand van PatioCNC (of PutiaCNC)",
   "Restoring replaces the included components and keeps the previous setup in the config folder. The open project keeps its tools and machine.": "Herstellen vervangt de inbegrepen onderdelen en bewaart de vorige configuratie in de configuratiemap. Het geopende project houdt zijn gereedschap en machine.",
+  "Return to X0 Y0": "Terugkeer naar X0 Y0",
   "Reverse": "Omkeren",
   "Reverse curve": "Kromme omkeren",
   "Reverse direction:": "Richting omkeren:",

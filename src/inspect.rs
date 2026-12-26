@@ -383,6 +383,7 @@ impl Problem {
         cut: &Expanded,
     ) -> Self {
         let located = f.mv.is_some()
+            || !f.clamps.is_empty()
             || matches!(
                 f.kind,
                 Kind::OutsideStock | Kind::NoOperation | Kind::OpenContour

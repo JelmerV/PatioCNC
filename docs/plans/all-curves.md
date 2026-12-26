@@ -21,22 +21,6 @@ The model is LightBurn's, with Inkscape's node types: a Rectangle, Ellipse, Poly
 - Drill points stay points (`pt`). NURBS and rational splines are not editable: import keeps its rules.
 - No layout redesign: controls go into the Design tools column, the context bar and the inspector the workspace packages built.
 
-## Baseline
-
-Read on `main` at `b163d2e`. The sources are [what the sprint taught](../engineering/lessons-native-curves.md#design-tools-on-a-curve-shape), [the feature page](../features/drawing.md) and the code named here. What AC1a to AC2a built since is left out.
-
-| Area | Stays a curve today | Is or becomes a polyline today |
-|---|---|---|
-| Generated | — | Text outlines (`text.rs` samples each glyph Bézier in 3 to 40 steps), bitmap trace (`bitmap/fit.rs` fits cubics, then flattens them), Box, Finger joint, Fit joints |
-| Import | SVG and DXF with curves kept (the default) | DXF rational, high-degree and fit-point splines |
-| Modify | Extend; Offset of a circle; Clean up joining curves with curves | Trim; Offset of any other curve; Combine; Fillet, Chamfer, Dogbone; Linked Offset and Linked Fillet results; joining a curve with a polyline |
-
-What the model and the editor lack:
-
-- **One shape at a time** in Edit points (`canvas.node_edit` holds one id). Deleting a node between two curves keeps the outer handles, so the shape changes. There is no delete segment, break at node or join of two ends.
-- **Path tool:** Esc drops every node placed; nothing removes only the last one; an open path cannot be continued; an arc after a smooth node can kink.
-- **Two regimes in CAM.** An operation of legacy shapes cuts with the polyline tolerances; one that cuts a native shape holds the job accuracy. A polyline a tool made from a curve is cut as a polyline, outside the budget.
-
 ## Decisions for the maintainer
 
 All eight were approved as recommended on 23 December 2026 and are not reopened. The last column is what was approved.
@@ -78,7 +62,6 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 - Two optional keys, both only on a curve shape: `n` inside `cv` (node types, one letter per node: `c`, `s`, `y`) and `pr` beside it (the primitive record).
 - There is one project format, now 6 ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): AC1b raised `CURRENT_VERSION` once for both keys, and the samples and fixtures were saved again.
 - Validation is central, in `model::native`: a `pr` whose contour is not the one its record builds is refused, never repaired silently (compared within 1e-6 mm, because sin and cos differ between computers); `n` of the wrong length is refused; unknown letters are refused.
-- `docs/legacy.md` gets no new import rule: nothing old is rewritten.
 
 ### 3. Curve intersection (`src/curve/intersect.rs`, new)
 
@@ -107,7 +90,7 @@ So the kernel decides what exists and the curve math decides where it is. The re
 
 ### 6. Manual tabs and the chosen start
 
-As built in AC1b (`shapes::keep`, `commands::reshape`). [Contract 7](#7-node-ids-and-places) replaces rules 3 and 4 and the last paragraph.
+As built in AC1b (`shapes::keep`, `commands::reshape`). [Contract 7](#7-node-ids-and-places) replaces rules 3 and 4.
 
 1. **The edit says what became of each shape.** Every edit that replaces outlines states for each old shape: itself, these pieces, joined into that shape, a copy of that shape, or gone. The edit knows this. It is never guessed from distances.
 2. **A tab goes only to what its own shape became.** It never goes to another shape, however near.
@@ -120,8 +103,6 @@ As built in AC1b (`shapes::keep`, `commands::reshape`). [Contract 7](#7-node-ids
 
 In a drag every frame counts from the shape as it was when the drag began. A gesture can hold several edits (values typed in one field after another with Tab): each counts from where it began itself, after the ones before it (`Document::frame`).
 
-Until AC2b, an outline made again from its source or settings keeps its id and every tab on it: a tab keeps its place in the shape's box and the start its part of the way round. Combine, Offset without the originals, Dogbones, Finger joints, an inlay plug made again and a text whose number of letters changes make new shapes, without the tabs and the start of the old ones.
-
 ### 7. Node ids and places
 
 Design for AC2b, asked for by the maintainer on 26 December 2026; not built yet. Today a tab is stored relative to the shape's box, a start as a part of the way round and a picked corner as a point number. Every edit has to work them out again, and the reviews of #366 kept finding one more edit that did it wrong.
@@ -130,13 +111,13 @@ Design for AC2b, asked for by the maintainer on 26 December 2026; not built yet.
 
 - Every node has a permanent number, unique in its shape: the nodes of a contour, and every point of a shape that is still a polyline. An edge is named by the node it leaves from. A polyline is not converted for this.
 - A new shape has 1, 2, 3… in order. Only another order is saved, as runs (`ids`), so an imported or PutiaCNC outline needs nothing in the file. A new node gets a number above all in use.
-- Move, resize, turn, mirror, reverse, node edits, conversion, grouping, linked and other copies, undo and save keep the numbers. When two shapes join, the second one's nodes get new numbers.
-- `pts` and the contour can only be changed through functions that also take the ids and say what became of the edges. Another way in does not compile.
+- Move, turn, mirror, reverse, node edits, conversion, grouping, linked and other copies, undo and save keep the numbers. So does a resize, unless it makes other nodes: arcs that become cubics, an ellipse with more or fewer of them, a rectangle that gets or loses its round corners or a side. Those edges are replaced (stretches, below). When two shapes join, the second one's nodes get new numbers.
+- Points and ids are one type that reads as the plain points. They only change through functions that say what became of the edges; writing points directly does not compile. A file with a wrong count or a double number is refused.
 
 **Places**
 
-- A tab and a chosen start are `{shape, node, at}`: the edge that leaves `node`, and how far along its length, 0 to 1. A linked fillet, a live fillet and a fitted joint hold node ids. The selection in Edit points does too.
-- An edit that keeps an edge rewrites nothing. Reversing a shape turns `at` on its edges round, in one function.
+- A tab and a chosen start are `{shape, node, at}`: the edge that leaves `node`, and how far along its length, 0 to 1. A linked and a live fillet hold node ids, and so does the selection in Edit points. A live fillet and a fitted set keep the ids of the outline they are made from. The result of a Linked Fillet has the numbers of its source's nodes, so what is on it can stay when it is made again; a tab no longer stops that (`can_replace`). A toolpath's cache key holds the point a place is at, not the ids.
+- An edit that keeps an edge rewrites nothing. Reversing a shape, which a mirror and a mirrored group do to a closed one, names each edge by its other end and turns `at` round, in one function.
 - An edit that replaces edges returns stretches: this stretch of old edges is now that stretch of new edges, by share of length; or it was cut away; or it is gone while the shape lives on. Split, join, Simplify, Convert to curve and to polyline, deleting a node (two edges become one), Fillet and Chamfer (the parts cut off at a corner become the two halves of the new corner) are all this one form.
 
 **What is kept** (these rules replace rules 3 and 4 of contract 6)
@@ -144,9 +125,9 @@ Design for AC2b, asked for by the maintainer on 26 December 2026; not built yet.
 1. An edge that is gone while its shape lives on: its places move along the old outline to the nearest edge that survived, to the end of it that is reached first; at equal distances, forwards. No edge survived: the same share of the way round. One message says how many tabs moved and on which shape, and whether two became one or the start moved.
 2. A stretch that was cut away (Trim, Combine, Delete segment) or a shape that is gone: its tabs go, and the start is automatic again, with a message. So does the start of an outline that is opened.
 3. A corner of a linked fillet that no longer exists goes. The fillet goes on with its other corners, and is unlinked when none is left, with a message.
-4. A box plate, a finger joint or a fitted joint made again: with as many points, the ids stay in order. Otherwise the same side and the same share of that side, on the outline as it is there now.
-5. A text set again: a letter that stays keeps its tabs and start at the same share of the way round, in any font. Letters are matched from the front and from the back of the text. Each outline must know its letter for this; today they are matched only by their count, and a text of another length starts over. The kernel begins every outline at its lowest point and in one direction, so the share means the same place in each font (tried with three fonts).
-6. A drawn polygon or star with another number of corners: the same share of the way round from the first corner, not the same side. From 24 sides to 6, sides 7 to 24 are gone, and all their tabs would end on one corner.
+4. A box plate or finger joint, made or made again: with as many points on each side, the ids stay in the order the tool makes them in (the match of `joints::frame`: a mirrored set can be listed from another corner). Otherwise the same side and the same share of that side, on the outline as it is there now. A fitted joint has no sides: its points keep the numbers of the design, and one that is cut away falls under rule 1.
+5. A text set again: a letter that stays keeps its tabs and start at the same share of the way round, in any font. Letters are matched from the front and from the back of the text. Each outline must know its letter for this, and whether it is the shadow's. Within a letter outer goes with outer and hole with hole, from the bottom up; strokes of a single-line font go in order. Letters that touch are one outline, which stays when all of them do. An outline without a match loses its tabs, with the message. The share counts from the kernel's first point, the lowest in every font, before the text is mirrored.
+6. A drawn polygon or star with another number of corners, or a polygon made a star: the same share of the way round from the first corner, not the same side. From 24 sides to 6, sides 7 to 24 are gone, and all their tabs would end on one corner.
 
 Every commit checks that all places exist. In tests a place that does not is a failure; in the app rule 1 applies.
 
@@ -156,13 +137,13 @@ Every commit checks that all places exist. In tests a place that does not is a f
 |---|---|---|
 | AC3a | Trim | the nearest place on the pieces of the shape |
 | AC3b | Dogbones | tabs and start are lost |
-| AC3c | Offset without the originals, an inlay plug made again | tabs and start are lost |
-| AC3c | Linked Offset made again | the same place in the box, and part of the way round |
+| AC3c | Offset without the originals, an unlinked plug made again | tabs and start are lost |
+| AC3c | Linked Offset, linked plug and Tile Fill made again | with a tab on it: not made again, and not cut; the start keeps its part of the way round |
 | AC3d | Combine | tabs and start are lost |
 
 Linked Offset waits because order is not enough for it. Its outline begins at the lowest corner, so with the source turned by 20 degrees it has as many points as before and another corner first. It needs the match of result edges to source edges, which AC3c builds (contract 4, step 1).
 
-**What goes:** `u`, `v`, the start fraction, `corners` and `point_count` in the file; `shapes/numbers.rs`, `points_at_nodes`, the conversions of tabs and starts in `parts/`, `arrays.rs` and the generators, and of `shapes/keep.rs` all but the succession and what the exceptions use, which goes with them. A PutiaCNC tab is put on the nearest edge once, when the file is read. The format number goes up if part 1 is on `main` by then; earlier PatioCNC files are refused.
+**What goes:** `u`, `v`, a group tab's `x`, `y`, the start fraction, `corners` and `point_count` in the file; `shapes/numbers.rs`, `points_at_nodes`, the conversions of tabs and starts in `parts/`, `arrays.rs` and the generators, and of `shapes/keep.rs` all but the succession and what the exceptions use, which goes with them. PutiaCNC tabs, those of its Parts too, and starts are put on the nearest edge once, when the file is read (a row in `docs/legacy.md`). The format number goes up; earlier PatioCNC files are refused, and the projects in `website/gallery/` are converted once.
 
 **The random test** runs series of edits on a mixed drawing (polylines, curves, primitives, text, a box, linked outlines; loose, in mirrored and nested groups, in linked copies) with undo, redo, save and reopen in between. Every edit command and tool must be in its list. After each step it finds every tab, start and rounded corner in space: on an edge the edit did not touch it did not move, under a transform it moved along, on a changed edge it is at the same share of it, and otherwise it is where the rules above put it and there is a message.
 
@@ -251,7 +232,7 @@ The contracts of AC0, AC1a, AC1b and AC2a are in their PRs (#300, #357, #360, #3
 
 ```text
 Scope:       Contract 7, in two PRs. (1) The random test over every edit command with today's failures; then node ids, and tabs, start and corners through all ordinary edits, Fillet, Chamfer and Linked Fillet included, groups, copies and undo. (2) Finger joints, fitted joints, boxes and text. Each takes out what it replaces.
-Owns:        src/model.rs, src/model/native.rs, src/persistence/, src/curve/, src/shapes/, src/commands/, src/parts.rs, src/parts/, src/arrays.rs, src/generators/, src/joints.rs, src/joints/, src/text/, gui/src/startpt.rs, gui/src/editpoints.rs, the tab and node tools in gui/src/canvas/. Overlap with open PRs: #324 and #353, verify at claim.
+Owns:        src/model.rs, src/model/, src/persistence/, src/curve/, src/shapes/, src/commands/, src/parts.rs, src/parts/, src/arrays.rs, src/generators/, src/joints.rs, src/joints/, src/text/, src/toolpath/input.rs, docs/legacy.md, website/gallery/, gui/src/startpt.rs, gui/src/editpoints.rs, gui/src/text.rs, the tab and node tools in gui/src/canvas/, and every file that writes `pts`. Overlap with open PRs: #324 and #353, verify at claim.
 Depends on:  Part 1 finished; not before 31 December 2026, 04:00 Amsterdam time.
 Plan:        docs/plans/all-curves.md#7-node-ids-and-places
 Acceptance:  The random test passes with only the known exceptions of contract 7 on its list, and fails when a command is missing from it; every PutiaCNC fixture opens with its tabs where they were (0.001 mm); no box, fraction or point number of an outline is left in the file; a drag with 10,000 points and the size of a saved text project are measured before and after. Golden drift: none expected, each one explained.
@@ -283,8 +264,8 @@ Verify:      shared contract
 ### AC3c: Offset and Linked Offset keep curves
 
 ```text
-Scope:       The recovery of contract 4 for offsets: lines, concentric arcs, corner arcs, fitted cubics with their bound; Sharp and Bevel corners at the curve's real corners as today. Linked Offset gives a curve shape, a circle's a circle. Fallback and notice as today when a ring fails the check.
-Owns:        src/shapes/offset.rs, src/shapes/linked_offset.rs, src/tools/offset.rs, src/curve/recover.rs (new, shared with AC3d), tests/offset_curves.rs. Overlap with open PRs: verify at claim.
+Scope:       With the inlay plug and Tile Fill, whose places follow here too (contract 7). The recovery of contract 4 for offsets: lines, concentric arcs, corner arcs, fitted cubics with their bound; Sharp and Bevel corners at the curve's real corners as today. Linked Offset gives a curve shape, a circle's a circle. Fallback and notice as today when a ring fails the check.
+Owns:        src/shapes/plug.rs, src/shapes/tile_fill.rs, src/shapes/offset.rs, src/shapes/linked_offset.rs, src/tools/offset.rs, src/curve/recover.rs (new, shared with AC3d), tests/offset_curves.rs. Overlap with open PRs: verify at claim.
 Depends on:  AD6, AC1a, AC2b.
 Plan:        docs/plans/all-curves.md#4-curve-results-from-the-polygon-kernel
 Acceptance:  Off the exceptions list of contract 7. A slot offset outwards is two lines and two arcs, exact; inwards past its width gives what the kernel gives; a cubic's offset is within its reported bound of the analytic offset; every case of tests/offset_curves.rs still passes with a curve result or its recorded fallback; timing of a large offset within the 5 % rule against the parent. Golden drift: none.

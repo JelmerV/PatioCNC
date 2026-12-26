@@ -288,7 +288,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                     };
                     let need = wide(tr("Export G-code…")) + ui.spacing().item_spacing.x + wide(tr("Setup sheet…"));
                     let buttons = |ui: &mut egui::Ui| {
-                        if ui.button(tr("Export G-code…")).on_hover_text(if several { tr("Save the G-code to files: one for the main piece and one for each plug piece (Ctrl+E)") } else { tr("Save the G-code to a file (Ctrl+E)") }).clicked() { export = true; }
+                        if ui.button(tr("Export G-code…")).on_hover_text(crate::shortcuts::platform(if several { tr("Save the G-code to files: one for the main piece and one for each plug piece (Ctrl+E)") } else { tr("Save the G-code to a file (Ctrl+E)") })).clicked() { export = true; }
                         if app.setup_sheet_pending() {
                             ui.spinner();
                             ui.label(tr("Preparing setup sheet…"));
@@ -306,7 +306,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                 }
                 ui.horizontal(|ui| {
                     if ui.button(tr("Copy")).on_hover_text(if several { tr("Copy the G-code shown to the clipboard") } else { tr("Copy the G-code to the clipboard") }).clicked() { copy = Some(o.gcode()); }
-                    if ui.button(tr("Export G-code…")).on_hover_text(if several { tr("Save the G-code to files: one for the main piece and one for each plug piece (Ctrl+E)") } else { tr("Save the G-code to a file (Ctrl+E)") }).clicked() { export = true; }
+                    if ui.button(tr("Export G-code…")).on_hover_text(crate::shortcuts::platform(if several { tr("Save the G-code to files: one for the main piece and one for each plug piece (Ctrl+E)") } else { tr("Save the G-code to a file (Ctrl+E)") })).clicked() { export = true; }
                 });
                 ui.add_space(6.0);
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {

@@ -31,7 +31,8 @@ const OPERATIONS: HandRows = &[
 const PREVIEW: HandRows = &[
     (n_("Drag"), n_("Orbit")),
     (n_("Right-drag"), n_("Pan")),
-    (n_("Scroll"), n_("Zoom")),
+    (n_("Wheel / pinch"), n_("Zoom")),
+    (n_("Space + drag"), n_("Pan")),
     (n_("Double-click"), n_("Reset the view")),
 ];
 const DRAWING: HandRows = &[
@@ -65,7 +66,8 @@ const DRAWING: HandRows = &[
     (n_("Double-click"), n_("Edit the points of a shape")),
     (n_("Enter / C"), n_("Line: finish / close the shape")),
     (n_("Right-click"), n_("Line: finish. Tabs: remove one")),
-    (n_("Scroll"), n_("Zoom")),
+    (n_("Wheel / pinch"), n_("Zoom")),
+    (n_("Space + drag"), n_("Pan")),
     (n_("Middle / right-drag"), n_("Pan")),
 ];
 const POINTS: HandRows = &[
@@ -98,12 +100,11 @@ fn section(title: &'static str, groups: &[Group], extra: HandRows) -> Section {
             )
         })
         .collect();
-    rows.extend(extra.iter().map(|(k, d)| {
-        (
-            patiocnc_core::i18n::tr_dyn(k).to_string(),
-            tr(d).to_string(),
-        )
-    }));
+    rows.extend(
+        extra
+            .iter()
+            .map(|(k, d)| (patiocnc_core::i18n::tr_dyn(k).to_string(), platform(tr(d)))),
+    );
     (tr(title).to_string(), rows)
 }
 
@@ -130,12 +131,16 @@ fn right() -> Vec<Section> {
 }
 
 /// Keep each chord together. Long mouse instructions wrap inside the same keycap.
-fn keys(ui: &mut Ui, combo: &str) {
-    let combo = if cfg!(target_os = "macos") {
-        combo.replace("Ctrl", "Cmd")
+pub fn platform(text: &str) -> String {
+    if cfg!(target_os = "macos") {
+        text.replace("Ctrl", "Cmd").replace("Strg", "Cmd")
     } else {
-        combo.to_owned()
-    };
+        text.to_owned()
+    }
+}
+
+fn keys(ui: &mut Ui, combo: &str) {
+    let combo = platform(combo);
     egui::Frame::NONE
         .fill(ui.visuals().widgets.inactive.bg_fill)
         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)

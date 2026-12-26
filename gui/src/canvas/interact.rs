@@ -11,6 +11,7 @@ use super::palette::selection_menu;
 use super::snap::{resolve_point, FrameInput, Resolved, Sample};
 
 /// Read-only outputs of the interaction phase consumed by the render phase in the same frame.
+#[derive(Default)]
 pub(crate) struct InteractOut {
     pub editing_tabs: Option<OperationId>,
     pub editing_nodes: Option<ObjectId>,

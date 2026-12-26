@@ -210,7 +210,14 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                             .strong(),
                     );
                     ui.add_space(6.0);
-                    ui.add(egui::Label::new(tr(s.body)).wrap());
+                    ui.add(egui::Label::new(crate::shortcuts::platform(tr(s.body))).wrap());
+                    if step == 0 {
+                        ui.label(chrome.prefs.navigation.hint());
+                        if ui.link(tr("Preferences…")).clicked() {
+                            chrome.win.prefs = true;
+                            close = true;
+                        }
+                    }
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
                         if step + 1 < STEPS.len() && ui.button(tr("Skip tour")).clicked() {

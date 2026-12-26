@@ -461,6 +461,7 @@ impl App {
         } else {
             tr("Show the settings")
         };
+        let help = crate::shortcuts::platform(help);
         let response = response.on_hover_text(format!("{details}\n\n{toggle} · {help}"));
         crate::widgets::context_menu(&response, |ui| {
             if let Some(a) = self.row_menu(ui, i) {

@@ -56,6 +56,7 @@ mod memo;
 mod model3d;
 mod msg;
 mod multiopui;
+mod navigation;
 mod notices;
 mod objlist;
 mod osnap;
@@ -355,6 +356,7 @@ impl App {
         let mut areas = usage::Areas::default();
         let ctx = &root.ctx().clone();
         usage::input(ctx);
+        navigation::begin_frame(ctx);
         self.canvas.solo_op = self
             .canvas
             .solo_op

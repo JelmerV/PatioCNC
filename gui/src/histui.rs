@@ -250,7 +250,10 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                     }
                     None => {
                         ui.weak(match app.doc.history().next_label(Scope::All, true) {
-                            Some(l) => tr_f("Ctrl+Z undoes: {step}", &[("step", &l)]),
+                            Some(l) => crate::shortcuts::platform(&tr_f(
+                                "Ctrl+Z undoes: {step}",
+                                &[("step", &l)],
+                            )),
                             None => tr("Nothing left to undo").to_string(),
                         });
                     }

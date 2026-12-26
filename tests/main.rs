@@ -8,6 +8,8 @@
 // Shapes keep their points flat (x, y, x, y ...), so `chunks_exact(2)` is the natural way to read them; newer clippy suggests `as_chunks`.
 #![allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
 
+mod common;
+
 mod accuracy;
 mod adaptive;
 mod air;
@@ -34,7 +36,6 @@ mod clamp_rack;
 mod cli;
 mod cli_json;
 mod coincident;
-mod common;
 mod copies_of_groups;
 mod corner_relief;
 mod corner_slow;

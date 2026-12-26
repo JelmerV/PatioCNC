@@ -6,7 +6,7 @@
 use patiocnc_core::checks::job;
 use patiocnc_core::inspect::{self, Command};
 use patiocnc_core::pieces::{file_suffix, generate_parts};
-use patiocnc_core::unit_text::{in_units, plain};
+use patiocnc_core::unit_text::{in_units, tool_names};
 use patiocnc_core::{load_project_with_report, machines, Units};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -36,7 +36,7 @@ reports; --csv writes each report as <folder>/<report>.csv instead. --actions na
 so the ones nobody ran are listed too. A file that is not a usage bundle stops it with exit code 1.";
 
 fn fail(msg: &str, code: i32) -> ! {
-    eprintln!("{}", patiocnc_core::unit_text::plain(msg));
+    eprintln!("{msg}");
     std::process::exit(code)
 }
 
@@ -115,7 +115,7 @@ fn main() {
                     eprintln!("{l}");
                 }
                 for n in &r.notes {
-                    eprintln!("note: {}", plain(&n.to_string()));
+                    eprintln!("note: {n}");
                 }
                 write_stdout("the test program", |out| {
                     writeln!(out, "{}", r.program.join("\n"))
@@ -132,7 +132,7 @@ fn main() {
     let (mut proj, load_notes) =
         load_project_with_report(&text).unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
     for n in &load_notes {
-        eprintln!("note: {}", plain(&n.to_string()));
+        eprintln!("note: {n}");
     }
     match &machine {
         // the machine in that folder instead of the project's copy, as choosing it in the app does
@@ -140,7 +140,7 @@ fn main() {
             let (m, notes) = machines::read_folder(Path::new(dir), dir)
                 .unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
             for n in notes {
-                eprintln!("note: {}", plain(&n.to_string()));
+                eprintln!("note: {n}");
             }
             machines::apply_to_project(&mut proj.data, &m);
         }
@@ -148,14 +148,14 @@ fn main() {
         // version before 0.8.0 has a machine copy that cannot export: the note says so, and the export below fails naming its post value
         None => {
             if let Some(n) = machines::old_machine_note(&proj.data) {
-                eprintln!("note: {}", plain(&n.to_string()));
+                eprintln!("note: {n}");
             }
             if let (Some(copy), Some(installed)) = (
                 &proj.data.machine,
                 machines::config_dir().and_then(|c| machines::installed(&c)),
             ) {
                 if let Some(n) = machines::installed_post_note(copy, &installed) {
-                    eprintln!("note: {}", plain(&n.to_string()));
+                    eprintln!("note: {n}");
                 }
             }
         }
@@ -168,15 +168,19 @@ fn main() {
     if parts.len() > 1 && out_path.is_none() {
         fail(&format!("error: this project has inlay plugs on a separate piece of stock, so it makes {} files; give -o out.nc (the others get -plug before the extension)", parts.len()), 2);
     }
+    let names = tool_names(&proj.data.tools);
     let warnings = job::warnings(&proj.data, &parts);
     for n in job::news(
         parts.iter().map(|p| &p.out),
         warnings.iter().map(|(_, f)| f),
     ) {
-        eprintln!("note: {}", in_units(&n.to_string(), units));
+        eprintln!("note: {}", in_units(&n.to_string(), units, &names));
     }
     for (part, f) in &warnings {
-        eprintln!("warning: {}", job::sentence(&parts, *part, f, units));
+        eprintln!(
+            "warning: {}",
+            job::sentence(&parts, *part, f, units, &names)
+        );
     }
     // every file's name and text first: nothing is written unless all of them are ready
     let mut files: Vec<(PathBuf, String)> = vec![];

@@ -453,6 +453,25 @@ fn the_export_question_says_the_most_serious_and_counts_the_rest() {
     );
 }
 
+/// In a window in inches a finding says its lengths in inches, and the cutter's name as the tool table has it, also after a new name.
+#[test]
+fn a_finding_in_inches_keeps_the_name_of_the_cutter() {
+    let mut rig = Rig::new(vec2(1354., 800.), 1.);
+    rig.app.ui.disp_in = true;
+    for name in ["6 mm flat", "Ball 3 mm"] {
+        rig.app.edit(None, |d| d.tools[0].name = name.into());
+        rig.app.regenerate();
+        rig.app.finish_checks();
+        let msg = format!("12.7 mm deep with the {name}.");
+        rig.plant(vec![found(Kind::TooDeep, &msg)]);
+        rig.app.export_gcode_dialog();
+        rig.settle();
+        let said = format!("0.5 in deep with the {name}.");
+        assert!(rig.text(&said).is_some(), "{said}");
+        rig.app.ui.win.export_warn = false;
+    }
+}
+
 /// In a small window the buttons of the question stay on screen, however long its warnings are.
 #[test]
 fn the_export_question_keeps_its_buttons_in_a_small_window() {

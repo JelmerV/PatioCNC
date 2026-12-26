@@ -526,8 +526,7 @@ impl Walk {
         if self.known() {
             let list = self.list_is_whole();
             for (_, _, msg) in list.iter().take(4) {
-                let said = patiocnc_core::unit_text::plain(msg);
-                assert!(self.rig.text(&said).is_some(), "{said}\n{:?}", self.log);
+                assert!(self.rig.text(msg).is_some(), "{msg}\n{:?}", self.log);
             }
             if list.len() > 4 {
                 let more = format!("…and {} more", list.len() - 4);

@@ -278,10 +278,10 @@ fn the_warnings_of_a_job_are_the_most_serious_first_and_name_their_piece() {
         .unwrap()];
     let n = plug + 1;
     assert_eq!(
-        sentence(&parts, *part, f, Units::Metric),
+        sentence(&parts, *part, f, Units::Metric, &[]),
         format!("Plug piece (operation {n}): Operation {n}: of the plug")
     );
-    assert_eq!(sentence(&parts, 0, f, Units::Metric), f.msg);
+    assert_eq!(sentence(&parts, 0, f, Units::Metric, &[]), f.msg);
 }
 
 /// What is written for a job in inches says its lengths in inches.
@@ -295,7 +295,7 @@ fn a_warning_is_said_in_the_units_of_the_job() {
         .iter()
         .find(|(_, f)| f.kind == Kind::Spoilboard)
         .unwrap();
-    let said = |units| sentence(&parts, *part, deep, units);
+    let said = |units| sentence(&parts, *part, deep, units, &[]);
     assert!(
         said(Units::Metric).contains(" 2.5 mm "),
         "{}",
@@ -385,9 +385,10 @@ fn a_cutters_name_is_not_a_length() {
     }
     normalize(&mut d);
     let parts = made(&d);
+    let names = crate::unit_text::tool_names(&d.tools);
     let mut all = String::new();
     for (part, f) in warnings(&d, &parts) {
-        all += &sentence(&parts, part, &f, Units::Imperial);
+        all += &sentence(&parts, part, &f, Units::Imperial, &names);
         all.push('\n');
     }
     let has = |t: &str| assert!(all.contains(t), "{t}\n{all}");

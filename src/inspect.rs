@@ -349,7 +349,7 @@ impl Problem {
                 code: code.into(),
                 category: code.split('.').next().unwrap_or(code).into(),
                 level: level.id(),
-                text: crate::unit_text::plain(&text.into()),
+                text: text.into(),
                 ..Other::default()
             })),
         }

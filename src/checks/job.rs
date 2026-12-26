@@ -79,13 +79,20 @@ pub fn warnings(made: &ProjectData, parts: &[PartOutput]) -> Found {
     found
 }
 
-/// A finding in one sentence, with its lengths in `units` and the piece it is about when that is not the main stock.
-pub fn sentence(parts: &[PartOutput], part: usize, f: &Finding, units: Units) -> String {
+/// A finding in one sentence, with its lengths in `units` and the piece it is about when that is not the main stock. `names`: the
+/// names of the job's cutters ([`crate::unit_text::tool_names`]).
+pub fn sentence(
+    parts: &[PartOutput],
+    part: usize,
+    f: &Finding,
+    units: Units,
+    names: &[String],
+) -> String {
     // its words are about the window, where the checks run again
     if f.kind == Kind::Unchecked {
         return f.kind.title().into();
     }
-    let said = in_units(&f.msg, units);
+    let said = in_units(&f.msg, units, names);
     match parts.get(part).and_then(|p| p.piece.as_ref()) {
         Some(piece) => tr_f(
             "{piece}: {rest}",

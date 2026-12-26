@@ -393,10 +393,10 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
     if !tools.is_empty() {
         h += &format!(
             "<li>{}</li>",
-            esc(&crate::unit_text::plain(&tr_f(
+            esc(&tr_f(
                 "The first tool is in the holder: {tool}.",
                 &[("tool", &tools[0].tool.name)]
-            )))
+            ))
         );
     }
     for r in &rows {
@@ -419,9 +419,10 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
     h += &format!("<li>{}</li></ul>", esc(tr("Dust collection, eye and ear protection are on. A hand on the stop button for the first minute.")));
 
     // warnings: the same as the window and the command line say
+    let names = crate::unit_text::tool_names(&whole.tools);
     let warns: Vec<String> = crate::checks::job::warnings(whole, parts)
         .iter()
-        .map(|(part, f)| crate::checks::job::sentence(parts, *part, f, units))
+        .map(|(part, f)| crate::checks::job::sentence(parts, *part, f, units, &names))
         .collect();
     if !warns.is_empty() {
         h += &format!("<h2>{}</h2><ul>", esc(tr("Warnings")));

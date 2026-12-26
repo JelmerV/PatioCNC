@@ -69,7 +69,7 @@ fn the_command_line_and_the_setup_sheet_say_every_warning_of_the_job() {
         }
         assert!(all.iter().any(|(part, _)| *part == 1), "{all:#?}");
         let said: Vec<String> = (all.iter())
-            .map(|(part, f)| job::sentence(&made, *part, f, units))
+            .map(|(part, f)| job::sentence(&made, *part, f, units, &[]))
             .collect();
         assert!(said
             .iter()

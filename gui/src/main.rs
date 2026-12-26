@@ -365,6 +365,9 @@ impl App {
             self.ui.v3.goto_op = None;
         }
         widgets::set_inches(ctx, self.ui.disp_in);
+        if self.ui.disp_in {
+            widgets::set_tools(ctx, &self.doc.data().tools);
+        }
         widgets::set_fractions(ctx, self.ui.frac_in);
         widgets::set_card_notes(ctx, self.ui.show_card_notes);
         widgets::set_op_advanced(ctx, self.ui.show_op_advanced);

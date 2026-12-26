@@ -1,6 +1,8 @@
 //! Every text of the catalogue that has a length in it says all of its lengths in one unit, in every language.
-use patiocnc_core::i18n::{self, tr_f, OWN_WORDS};
-use patiocnc_core::unit_text::in_units;
+use patiocnc_core::i18n::{self, tr_f};
+use patiocnc_core::model::Tool;
+use patiocnc_core::toollib::new_tool_from;
+use patiocnc_core::unit_text::{in_units, tool_names};
 use patiocnc_core::Units;
 use std::collections::HashMap;
 use std::fmt::Display;
@@ -18,8 +20,11 @@ const NO_LENGTH: [(&str, &str); 10] = [
     ("way", ""),
     ("j", "7"),
 ];
-/// The person's own words, with a length, a coordinate or a number at their end.
-const WORDS: [&str; 4] = ["6 mm flat end mill", "Plate 6mm 2", "Fräser 6-mm 3", "8 mm"];
+/// Names: of a cutter, and other ones.
+const TOOL_KEYS: [&str; 4] = ["tool", "tools", "corners", "fits"];
+const NAME_KEYS: [&str; 5] = ["op", "op2", "other", "name", "shape"];
+/// Names of cutters with a length in them, some with a number at their end.
+const CUTTERS: [&str; 3] = ["6 mm flat end mill", "Ball 6mm 2", "Fräser 6-mm 3"];
 
 /// Texts that stay in millimetres as a whole: they say the unit once for numbers elsewhere, have a point without its unit, or a
 /// length that would be 0 in. By how they start in English.
@@ -60,10 +65,15 @@ struct Filled {
     inches: String,
 }
 
+/// "feed {v} {un}/min (tool: {tool})": the placeholder is the value of the tool table, in the unit of the speed.
+fn is_value(text: &str, key: &str) -> bool {
+    text.contains("/min (") && text.ends_with(&format!(": {{{key}}})"))
+}
+
 /// Fills `text` as the code does. Every placeholder that is not known here takes a length, so a new one that is something else fails the
 /// test until it is added to a list above.
-fn fill(text: &'static str, length: impl Fn(usize) -> String, words: &str) -> Filled {
-    let speed = text.contains("mm/min");
+fn fill(text: &'static str, length: impl Fn(usize) -> String, cutter: &str) -> Filled {
+    let speed = text.contains("mm/min") || text.contains("{un}/min");
     let mut args: Vec<(&str, String)> = vec![];
     let mut lengths: HashMap<&str, String> = HashMap::new();
     let mut want = String::new();
@@ -96,8 +106,10 @@ fn fill(text: &'static str, length: impl Fn(usize) -> String, words: &str) -> Fi
             } else if key == "why" {
                 let why = |t: &str| format!("the stock is {t} thick");
                 (why("12.7 mm"), why("0.5 in"))
-            } else if key == "name" || OWN_WORDS.contains(&key) {
-                (words.into(), words.into())
+            } else if TOOL_KEYS.contains(&key) && !is_value(text, key) {
+                (cutter.into(), cutter.into())
+            } else if NAME_KEYS.contains(&key) {
+                ("Pocket 2".into(), "Pocket 2".into())
             } else {
                 let mm = length(args.len());
                 let inch = inches(&mm, speed);
@@ -155,6 +167,13 @@ fn texts() -> Vec<(&'static str, String, &'static str)> {
     all.into_iter().map(|(c, k, t)| (c, k, leaked(t))).collect()
 }
 
+fn named(cutter: &str) -> Vec<String> {
+    tool_names(&[Tool {
+        name: cutter.into(),
+        ..new_tool_from(None, false, "mm")
+    }])
+}
+
 #[test]
 fn every_text_says_all_its_lengths_in_one_unit() {
     let whole = |i: usize| (20 + 10 * i).to_string();
@@ -164,15 +183,23 @@ fn every_text_says_all_its_lengths_in_one_unit() {
     for (code, key, text) in texts() {
         *seen.entry(code).or_default() += 1;
         let alone = LEFT_ALONE.iter().any(|t| key.starts_with(t));
-        for words in WORDS {
-            for f in [fill(text, whole, words), fill(text, decimal, words)] {
-                let mm = in_units(&f.mm, Units::Metric);
-                let want = if alone { &mm } else { &f.inches };
-                let said = in_units(&f.mm, Units::Imperial);
+        for cutter in CUTTERS {
+            for f in [fill(text, whole, cutter), fill(text, decimal, cutter)] {
+                let want = if alone { &f.mm } else { &f.inches };
+                let said = in_units(&f.mm, Units::Imperial, &named(cutter));
                 if said != *want {
                     wrong.push(format!("{code}: {said}\n   want {want}"));
                 }
             }
+        }
+        // a cutter whose name is only a length leaves the text in millimetres
+        let f = fill(text, decimal, "8 mm");
+        let said = in_units(&f.mm, Units::Imperial, &named("8 mm"));
+        let has = TOOL_KEYS
+            .iter()
+            .any(|k| text.contains(&format!("{{{k}}}")) && !is_value(text, k));
+        if said != f.mm && (has || alone || said != f.inches) {
+            wrong.push(format!("{code}: {said}\n   want {}", f.mm));
         }
     }
     wrong.dedup();

@@ -198,3 +198,40 @@ fn the_deviation_is_a_bound_and_within_the_tolerance() {
     }
     assert!(curved > cases / 2, "{curved} of {cases}");
 }
+
+/// A run whose arc no contour may have is made of something else; the rest of the shape is recognised all the same.
+#[test]
+fn an_arc_out_of_range_does_not_end_the_recognition() {
+    // a side of 4 m, bowed by 4.5 µm: an arc of a circle of some 440 km
+    let bow = |x: f64| -0.0045 * (1.0 - (x / 2000.0 - 1.0).powi(2));
+    let end = Contour::new([4000.0, 0.0]).arc([4000.0, 20.0], 1.0);
+    let mut c = (1..=8)
+        .map(|i| 500.0 * i as f64)
+        .fold(Contour::new([0.0, 0.0]), |c, x| c.line([x, bow(x)]));
+    for s in &flattened(&end, 0.005).segs {
+        c = c.line(s.to());
+    }
+    let c = c.line([0.0, 20.0]).line([0.0, 0.0]).close().unwrap();
+    let back = c.recognised(0.01).expect("the round end");
+    assert!(kinds(&back.contour).contains('A') && back.deviation <= 0.01);
+    assert!(apart_at_nodes(&c, &back.contour) <= 0.01);
+
+    // a ring open by 0.05 mm: one arc round it would bulge too much
+    let a: f64 = 0.05 / 50.0;
+    let ring = Contour::new([50.0, 0.0])
+        .arc([-50.0, 0.0], 1.0)
+        .arc([50.0 * a.cos(), -50.0 * a.sin()], (0.25 * (PI - a)).tan());
+    let c = flattened(&ring, 0.005);
+    let back = c.recognised(0.01).expect("arcs");
+    assert!(kinds(&back.contour).contains('A') && back.contour.segs.len() < 12);
+    assert!(apart_at_nodes(&c, &back.contour) <= 0.01);
+}
+
+/// How far the nodes of `flat` lie from `c` at most.
+fn apart_at_nodes(flat: &Contour, c: &Contour) -> f64 {
+    let to = |k: usize| {
+        let p = flat.seg_from(k);
+        dist(c.nearest(p).expect("a place").point, p)
+    };
+    (0..flat.segs.len()).map(to).fold(0.0, f64::max)
+}

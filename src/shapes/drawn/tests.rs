@@ -154,3 +154,22 @@ fn a_turned_circle_that_is_stretched_is_an_ellipse_with_its_start_in_place() {
     let is = crate::shapes::point_at_fraction(&l, l.start.unwrap()).unwrap();
     assert!(dist(is, [2.0 * was[0], was[1]]) < 0.02, "{was:?} {is:?}");
 }
+
+/// The few points of a round corner of some hundredths of a mm turn so much from one to the next that they look like corners. The
+/// rectangle has none to round or bevel.
+#[test]
+fn a_small_round_corner_has_no_corners_of_its_own() {
+    for r in [0.01, 0.02] {
+        let l = rect([50.0, 30.0], r);
+        let plain = LoopData {
+            pts: l.pts.clone(),
+            c: 1,
+            ..LoopData::default()
+        };
+        assert!(corner_count(&plain) >= 4, "they look like corners");
+        for kind in [CornerKind::Fillet, CornerKind::Chamfer] {
+            assert!(round_corners(&l, kind, 1.0).is_none(), "radius {r}");
+        }
+        assert_eq!(corner_count(&l), 0);
+    }
+}

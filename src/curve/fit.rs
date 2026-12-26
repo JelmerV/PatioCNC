@@ -193,6 +193,14 @@ fn arc_bound(p: &[Pt], bulge: f64) -> Option<f64> {
     ((swept - 4.0 * bulge.atan()).abs() < 1e-6).then_some(off)
 }
 
+/// Whether a contour may have the segment `s` from `from` ([`Contour::validate`]): a side bowed by a few µm is an arc of a circle too
+/// large, an almost closed ring one that bulges too much. Such a run is made of other pieces.
+fn allowed(from: Pt, s: &Seg) -> bool {
+    let mut one = Contour::new(from);
+    one.push(*s);
+    one.validate().is_ok()
+}
+
 /// The arc through the ends of `p` nearest to the points between, by least squares.
 fn arc_through(p: &[Pt], tol: f64) -> Option<(Seg, f64)> {
     let (a, b) = (*p.first()?, *p.last()?);
@@ -234,8 +242,12 @@ fn arc_through(p: &[Pt], tol: f64) -> Option<(Seg, f64)> {
     if !bulge.is_finite() || bulge.abs() <= MIN_BULGE * 10.0 {
         return None;
     }
+    let arc = Seg::Arc { to: b, bulge };
+    if !allowed(a, &arc) {
+        return None;
+    }
     let off = arc_bound(p, bulge)?;
-    (off <= tol).then_some((Seg::Arc { to: b, bulge }, off))
+    (off <= tol).then_some((arc, off))
 }
 
 /// How far the line from the first to the last point of `p` lies from the points between; `None` when they do not run along it.
@@ -330,7 +342,7 @@ fn cubic_along(p: &[Pt], d0: Pt, d3: Pt, tol: f64) -> Option<(Seg, f64)> {
             best = Some((s, off));
         }
     }
-    best.filter(|b| b.1 <= tol)
+    best.filter(|b| b.1 <= tol && allowed(a, &b.0))
 }
 
 /// The direction of the path at each point: that of the circle through it and its neighbours. At a corner, an end or a side the

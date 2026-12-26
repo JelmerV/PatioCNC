@@ -15,9 +15,11 @@
 //! [`fit`], [`refit`] and [`FitParams`] with the generator. Fits are kept between calls ([`memo`]).
 pub mod memo;
 mod outline;
+mod place;
 mod seed;
 
 pub(crate) use outline::point_on;
+use place::{locate, Frame};
 pub use seed::{seed, Seed};
 
 use std::collections::BTreeMap;
@@ -370,136 +372,6 @@ pub fn make(
     (with_params(&empty, &p), shapes, done)
 }
 
-/// How a set stands: the turn, mirror and shift that lay the shapes it made last time onto its members, and whether each
-/// member runs the other way round (as a mirror leaves it).
-#[derive(Clone, Copy, Debug)]
-struct Frame {
-    mirror: bool,
-    reversed: bool,
-    c: f64,
-    s: f64,
-    t: [f64; 2],
-}
-
-/// How far (µm, each coordinate) a member's point may lie from where the frame puts the last shapes' point.
-///
-/// Every turn of the set by an angle that is not square rounds each coordinate to a whole µm, an error of up to half a µm
-/// that adds up from turn to turn as a random walk: about 0.3 µm times the root of the number of turns, and over the
-/// thousand coordinates of a design the worst one lies near four times that (6 µm after 30 turns, 11 µm after 100).
-/// A refit puts every point back exactly, so only the turns since the last fit count. 12 µm takes about a hundred of
-/// them; a change by hand smaller than that is far below any clearance a joint has (0.1 mm and up) and is not kept.
-const FINE: f64 = 12.0;
-
-impl Frame {
-    fn place(&self, q: [f64; 2]) -> [f64; 2] {
-        let x = if self.mirror { -q[0] } else { q[0] };
-        [
-            self.c * x - self.s * q[1] + self.t[0],
-            self.s * x + self.c * q[1] + self.t[1],
-        ]
-    }
-
-    /// Whether the frame keeps lines parallel to the axes parallel to them (no turn, or quarter turns).
-    fn square(&self) -> bool {
-        self.c.abs() < 1e-9 || self.s.abs() < 1e-9
-    }
-
-    /// `l` (in the design's frame) put where the set stands, its points in the order the members have.
-    fn put(&self, l: &LoopData) -> Vec<i64> {
-        let mut v: Vec<[i64; 2]> = l
-            .pts
-            .chunks_exact(2)
-            .map(|c| {
-                let p = self.place([c[0] as f64, c[1] as f64]);
-                [p[0].round() as i64, p[1].round() as i64]
-            })
-            .collect();
-        if self.reversed {
-            v.reverse();
-        }
-        v.into_iter().flatten().collect()
-    }
-}
-
-/// The pairs (last shape's point, member's point), µm; `None` when a member has another number of points.
-fn pairs(
-    last: &[LoopData],
-    now: &[&LoopData],
-    reversed: bool,
-) -> Option<Vec<([f64; 2], [f64; 2])>> {
-    let mut out = Vec::new();
-    for (a, b) in last.iter().zip(now) {
-        if a.pts.len() != b.pts.len() || a.pts.len() % 2 != 0 {
-            return None;
-        }
-        let n = a.pts.len() / 2;
-        for k in 0..n {
-            let j = outline::point_on(b, reversed, n, k);
-            out.push((
-                [a.pts[2 * k] as f64, a.pts[2 * k + 1] as f64],
-                [b.pts[2 * j] as f64, b.pts[2 * j + 1] as f64],
-            ));
-        }
-    }
-    Some(out)
-}
-
-/// The frame that lays `last` (the shapes the set made last time, in the design's frame) onto `now` (its members, in the
-/// same order): a move and a turn with the points in order, or a mirror with them reversed (`shapes::mirror_x` keeps a
-/// closed shape running the same way round). Least squares over every point, so the rounding of turned points to whole µm
-/// averages out; every point must then lie within [`FINE`]. `None`: the set was changed since.
-fn locate(last: &[LoopData], now: &[&LoopData]) -> Option<Frame> {
-    if last.len() != now.len() {
-        return None;
-    }
-    for (reversed, mirror) in [(false, false), (true, true)] {
-        let ps = pairs(last, now, reversed)?;
-        let n = ps.len() as f64;
-        if n < 2.0 {
-            return None;
-        }
-        let flip = |q: [f64; 2]| if mirror { [-q[0], q[1]] } else { q };
-        let (mut ma, mut mb) = ([0.0; 2], [0.0; 2]);
-        for (a, b) in &ps {
-            let a = flip(*a);
-            ma = [ma[0] + a[0] / n, ma[1] + a[1] / n];
-            mb = [mb[0] + b[0] / n, mb[1] + b[1] / n];
-        }
-        let (mut dot, mut cross) = (0.0, 0.0);
-        for (a, b) in &ps {
-            let a = flip(*a);
-            let (a, b) = ([a[0] - ma[0], a[1] - ma[1]], [b[0] - mb[0], b[1] - mb[1]]);
-            dot += a[0] * b[0] + a[1] * b[1];
-            cross += a[0] * b[1] - a[1] * b[0];
-        }
-        let h = dot.hypot(cross);
-        if !(h > 0.0) {
-            continue;
-        }
-        let (c, s) = (dot / h, cross / h);
-        // an exact quarter turn stays exact: the turn of integer points is often one
-        let (c, s) = (snap(c), snap(s));
-        let f = Frame {
-            mirror,
-            reversed,
-            c,
-            s,
-            t: [
-                mb[0] - (c * ma[0] - s * ma[1]),
-                mb[1] - (s * ma[0] + c * ma[1]),
-            ],
-        };
-        let fine = ps.iter().all(|(a, b)| {
-            let p = f.place(*a);
-            (p[0] - b[0]).abs() <= FINE && (p[1] - b[1]).abs() <= FINE
-        });
-        if fine {
-            return Some(f);
-        }
-    }
-    None
-}
-
 /// Why a fitted set cannot be found where it stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lost {
@@ -545,16 +417,6 @@ fn stand<'a>(
 /// the features of the drawn design on the members.
 pub fn reversed(loops: &[LoopData], g: &ShapeGroup, rec: &FitRecord) -> Result<bool, Lost> {
     stand(loops, g, rec).map(|(_, f)| f.reversed)
-}
-
-/// `v` as 0, 1 or -1 when it is that within rounding.
-fn snap(v: f64) -> f64 {
-    for x in [0.0, 1.0, -1.0] {
-        if (v - x).abs() < 1e-12 {
-            return x;
-        }
-    }
-    v
 }
 
 fn unfit(why: &str) -> RegenError {

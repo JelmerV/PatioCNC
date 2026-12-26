@@ -81,7 +81,8 @@
   within 1e-6 mm is refused (`model::native::record`). One rule for every edit: a transform goes through the record
   (`Primitive::transformed`: move, turn, mirror, even scale, and an uneven scale along the shape's own axes, which keeps the corner
   radius); a transform it cannot express and every edit of the outline itself (`set_native`) drops the record and keeps the curve. A
-  record alone changes no point, program or cache key; it counts for save and undo.
+  record alone changes no point, program or cache key; it counts for save and undo. A turn found from the points, which are whole µm,
+  is a little off and does not belong in a record: `generators::fit_joints::place` finds the exact one.
 - **What a shape was drawn as** is asked with `shapes::drawn_as`, `is_rect`, `corner_radius` and `is_round`, which answer the same for a
   native primitive and for a legacy hint (`rc`, `el`, `cr`). Do not read the hints themselves. `shapes::Drawing` is the one source of a
   drawing tool's preview and of the shape it commits (`commands::curves::add_drawn`).

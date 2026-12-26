@@ -167,3 +167,28 @@ fn setup_names_every_operation_without_a_tool() {
     let no_tool = |op| ("operation.no-tool".to_string(), Some(op), "error");
     assert_eq!(got, [no_tool(1), no_tool(2)]);
 }
+
+#[test]
+fn group_numbers_are_local_to_each_part() {
+    let mut d = rects(&[[1.0, 1.0]]);
+    let group = |name: &str| crate::model::ShapeGroup {
+        id: 7,
+        name: name.into(),
+        locked: false,
+        text: None,
+        linked: None,
+        generated: None,
+    };
+    d.groups.push(group("Drawing"));
+    d.loops[0].grp = Some(7);
+    d.parts.push(crate::model::PartDef {
+        groups: vec![group("Imported logo")],
+        loops: std::mem::take(&mut d.loops),
+        ..Default::default()
+    });
+    let report = serde_json::to_value(describe("test", 5, &d)).unwrap();
+    let part = &report["parts"][0];
+    assert_eq!(report["groups"][0]["name"], "Drawing");
+    assert_eq!(part["groups"][0]["name"], "Imported logo");
+    assert_eq!(part["groups"][0]["id"], part["shapes"][0]["group"]);
+}

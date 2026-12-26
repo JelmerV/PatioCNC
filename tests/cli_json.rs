@@ -454,6 +454,9 @@ fn the_field_names_are_pinned() {
         h: 1.0,
         height: 1.0,
     });
+    // A placed text in a Part has its own group namespace.
+    f.data.parts[0].groups.push(f.data.groups[0].clone());
+    f.data.parts[0].loops[0].grp = Some(900);
     // a group in a Part
     let inner = PartDef {
         id: ObjectId::from_wire(902),
@@ -479,4 +482,42 @@ fn the_field_names_are_pinned() {
         .collect();
     let want: Vec<&str> = include_str!("data/cli_json_fields.txt").lines().collect();
     assert_eq!(got, want, "got:\n{}", got.join("\n"));
+}
+
+#[test]
+fn validate_checks_the_return_to_work_zero_at_the_final_height() {
+    let mut f = load("two_ops_toolchange");
+    let d = &mut f.data;
+    d.ops.truncate(1);
+    d.ops[0].p.kind = OpKind::Online;
+    d.loops.truncate(1);
+    d.loops[0] = LoopData {
+        id: d.loops[0].id,
+        ops: vec![d.ops[0].id],
+        pts: vec![10000, 10000, 40000, 10000, 40000, 30000],
+        ..Default::default()
+    };
+    d.job.safe = 5.0;
+    d.machine.as_mut().unwrap().park = Some(6.0);
+    d.clamps.push(patiocnc_core::model::Clamp {
+        x: 23.0,
+        y: 17.0,
+        w: 2.0,
+        h: 2.0,
+        height: 10.0,
+    });
+    let validate = |f: &ProjectFile| json(&["validate", &save(f, &temp("return"))]);
+    let (code, v) = validate(&f);
+    assert_eq!(code, 3, "{v:#}");
+    let hit = v["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["code"] == "check.clamp")
+        .unwrap();
+    assert_eq!(hit["at"][2], 6.0);
+    f.data.machine.as_mut().unwrap().park = Some(12.0);
+    assert_eq!(validate(&f).0, 0);
+    f.data.machine.as_mut().unwrap().park = None;
+    assert_eq!(validate(&f).0, 3);
 }

@@ -865,7 +865,7 @@ pub struct Snapshot {
     palette_mark: u32,
 }
 
-/// The name of a tool window: a registered tool's id, or the window's own.
+/// The name of an open tool: a registered tool's id, or the window's own.
 pub fn window_code(w: ToolWin) -> &'static str {
     match w {
         ToolWin::Shape(id) => id.0,

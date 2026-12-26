@@ -286,7 +286,7 @@ pub enum Level {
     Info,
 }
 
-/// The windows of the tools that work on the selection. Only one tool is active at a time: starting another closes the first.
+/// The tools that work on the selection. Only one tool is active at a time: starting another closes the first.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ToolWin {
     /// A registered shape tool (`patiocnc_core::tools::REGISTRY`), drawn by `toolhost`.

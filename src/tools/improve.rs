@@ -1,4 +1,4 @@
-//! Plans that get better the longer a tool looks for them (Nest: which layout uses the least of the stock). A window that draws
+//! Plans that get better the longer a tool looks for them (Nest: which layout uses the least of the stock). The host of
 //! such a tool runs its [`PlanSearch`] on a worker thread round by round, shows each better plan as it comes and can stop between
 //! two rounds. [`super::ShapeTool::plan`] gives what the first round finds.
 use super::{Planned, ToolDescriptor, ToolPlan};

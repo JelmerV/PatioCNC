@@ -47,7 +47,7 @@ impl Rig {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
                     .show(root, |ui| canvas(ui, &mut self.app));
-                crate::toolhost::dialog(root.ctx(), &mut self.app);
+                crate::toolhost::follow(root.ctx(), &mut self.app);
             },
         );
         // The shared overflow is painted as three dots, without a text glyph.

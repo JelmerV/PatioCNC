@@ -432,8 +432,10 @@ impl App {
         self.poll_file_work();
         if self.ui.pending.is_none() && !self.ui.recovery.prompt() {
             // the shortcuts of the action list first, then the keys of the canvas's modes and drags
-            // a floating panel over the drawing closes first; a docked inspector waits for the drawing's own Esc
-            if self.ui.overlay().is_some() || !canvas::claims_escape(self) {
+            // a floating panel over the drawing closes first, but after the tool that is open in it; a docked inspector waits
+            // for the drawing's own Esc
+            let floats = self.ui.overlay().is_some() && toolhost::task(self).is_none();
+            if floats || !canvas::claims_escape(self) {
                 self.ui.dismiss_panel(ctx);
             }
             self.action_keyboard(ctx);
@@ -444,6 +446,7 @@ impl App {
         }
         // the group editor belongs to Design: a step switch made by a key, a menu or a button closes it
         self.part_edit_guard();
+        self.settle_tool();
 
         let width = root.available_width();
         let scale = theme::text_scale(ctx);
@@ -582,8 +585,8 @@ impl App {
         self.ui.updater.poll();
         update::window(ctx, &mut self.ui);
         self.one_tool_window();
-        // the registered shape tools' window, then the tools with a window of their own (`app::tool_windows::WINDOWS`)
-        toolhost::dialog(ctx, self);
+        // the open registered tool, then the tools with a window of their own (`app::tool_windows::WINDOWS`)
+        toolhost::follow(ctx, self);
         self.draw_tool_windows(ctx);
         shortcuts::window(ctx, &mut self.ui.win.shortcuts);
         about::window(ctx, &mut self.ui.win.about, &self.ui.gl_info);

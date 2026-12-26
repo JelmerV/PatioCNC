@@ -50,9 +50,12 @@ pub fn paint_sign_sized(p: &egui::Painter, c: Pos2, level: Level, col: Color32, 
     }
 }
 
-/// The sign as a widget, 18 x 20 points.
+const SIGN: egui::Vec2 = egui::vec2(18.0, 20.0);
+const SIGN_GAP: f32 = 6.0;
+
+/// The sign as a widget.
 pub fn sign(ui: &mut egui::Ui, level: Level) {
-    let (r, _) = ui.allocate_exact_size(egui::vec2(18.0, 20.0), egui::Sense::hover());
+    let (r, _) = ui.allocate_exact_size(SIGN, egui::Sense::hover());
     paint_sign(
         ui.painter(),
         r.center(),
@@ -61,11 +64,21 @@ pub fn sign(ui: &mut egui::Ui, level: Level) {
     );
 }
 
+/// How high [`line`] is with `text` (as shown) in `width`.
+pub fn height(ui: &egui::Ui, text: &str, width: f32) -> f32 {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let room = (width - SIGN.x - SIGN_GAP).max(1.0);
+    let text = ui
+        .painter()
+        .layout(text.to_owned(), font, Color32::PLACEHOLDER, room);
+    text.size().y.max(SIGN.y)
+}
+
 /// A message in a window or a panel: the level's sign, then the text in the level's colour, wrapping.
 pub fn line(ui: &mut egui::Ui, level: Level, text: &str) -> egui::Response {
     let col = colour(level, ui.visuals().dark_mode);
     ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.spacing_mut().item_spacing.x = SIGN_GAP;
         sign(ui, level);
         ui.add(
             egui::Label::new(egui::RichText::new(crate::widgets::localize(ui, text)).color(col))

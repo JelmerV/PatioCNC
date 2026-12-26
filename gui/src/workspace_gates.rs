@@ -348,7 +348,6 @@ fn offset_rig() -> Rig {
 
 /// S3: nothing lies over the drawing while a tool is open, and the canvas keeps its size.
 #[test]
-#[ignore = "U4c"]
 fn an_open_tool_leaves_the_drawing_clear() {
     let mut rig = offset_rig();
     assert_eq!(rig.over_the_drawing(), vec![]);
@@ -359,7 +358,6 @@ fn an_open_tool_leaves_the_drawing_clear() {
 
 /// The buttons are pinned: they are where they were after Apply has said something (audit P2-3).
 #[test]
-#[ignore = "U4c"]
 fn the_buttons_of_a_tool_do_not_move() {
     let mut rig = offset_rig();
     let (apply, close) = (rig.button(tr("Apply")), rig.button(tr("Close")));
@@ -372,7 +370,6 @@ fn the_buttons_of_a_tool_do_not_move() {
 
 /// Esc ends the task and the inspector goes back to what it showed.
 #[test]
-#[ignore = "U4c"]
 fn the_inspector_returns_when_a_tool_ends() {
     let mut rig = offset_rig();
     rig.escape();

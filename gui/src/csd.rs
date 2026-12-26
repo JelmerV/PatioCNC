@@ -908,33 +908,7 @@ fn dialog_header_inner(
             Pos2::new(rect.min.x + 15.0, rect.center().y),
             egui::vec2(28.0, 28.0),
         );
-        let resp = ui.interact(
-            b,
-            ui.scope_id().with(("dialog_help", title)),
-            Sense::hover(),
-        );
-        if resp.hovered() {
-            ui.painter()
-                .circle_filled(b.center(), 12.0, vis.widgets.hovered.bg_fill);
-        }
-        let col = if resp.hovered() {
-            vis.text_color()
-        } else {
-            vis.weak_text_color()
-        };
-        ui.painter()
-            .circle_stroke(b.center(), 8.5, Stroke::new(1.3_f32, col));
-        ui.painter().text(
-            b.center(),
-            egui::Align2::CENTER_CENTER,
-            "?",
-            crate::theme::font(ui.ctx(), crate::theme::type_scale::SMALL),
-            col,
-        );
-        resp.on_hover_ui(|ui| {
-            ui.set_max_width(300.0);
-            help(ui);
-        });
+        crate::theme::components::help_mark(ui, b, help);
     }
     // divider spanning the full dialog width (through the window's padding)
     let y = rect.max.y + 2.0;
@@ -987,7 +961,7 @@ fn shown_key(layer: egui::LayerId) -> egui::Id {
     egui::Id::unique(("dialog_shown_offset", layer))
 }
 
-/// Where the tool dialogs (array, combine, text, fillet, offset, clean up) open: at the top left of the drawing, under the palette and
+/// Where the tool dialogs (array, surface, relief, text, edit points) open: at the top left of the drawing, under the palette and
 /// the option bar that is showing, where the tools' own options appear.
 pub fn anchor(app: &crate::app::App) -> Pos2 {
     if app.canvas.bars_bottom <= 0.0 {
@@ -1476,6 +1450,13 @@ pub fn card_end(ui: &mut Ui, t: CardTrap) {
     let end = tab_stop(ui, t.b, at);
     if t.start.gained_focus() || end.gained_focus() {
         tab_wrap(ui.ctx(), t.a, t.b);
+    }
+}
+
+impl CardTrap {
+    /// The keyboard goes into the card: to its first control, or to its last one after Shift+Tab.
+    pub fn enter(&self, ctx: &egui::Context) {
+        ctx.memory_mut(|m| m.request_focus(self.a));
     }
 }
 

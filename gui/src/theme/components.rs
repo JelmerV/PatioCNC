@@ -10,6 +10,7 @@
 //! | [`toggle`] | a button that stays pressed while a mode is on | the selection fill and its text when on |
 //! | [`section_header`] | the title of a group of settings in a dialog | heading type, a hairline under it |
 //! | [`badge`] | a short status or count beside a title | a small chip in a status tone |
+//! | [`help_mark`] | the explanation of a dialog or a tool, on hover | a round "?" beside its title |
 //! | [`empty_state`] | the place of a list that has nothing in it yet, and what to do about it | secondary text on a quiet fill |
 use super::{radius, space, tokens, Tokens};
 use eframe::egui::{self, Color32, RichText, Ui, Vec2};
@@ -137,6 +138,33 @@ pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> egui::Response {
         ui.add(slider.trailing_fill(true))
     })
     .inner
+}
+
+/// The round "?" in the middle of `b`: hover it for `help`, the explanations that do not need to stay on screen.
+pub fn help_mark(ui: &mut Ui, b: egui::Rect, help: impl FnOnce(&mut Ui)) {
+    let resp = ui.interact(b, ui.scope_id().with("help_mark"), egui::Sense::hover());
+    let vis = ui.visuals();
+    let col = if resp.hovered() {
+        let r = b.height().min(24.0) / 2.0;
+        ui.painter()
+            .circle_filled(b.center(), r, vis.widgets.hovered.bg_fill);
+        vis.text_color()
+    } else {
+        vis.weak_text_color()
+    };
+    ui.painter()
+        .circle_stroke(b.center(), 8.5, egui::Stroke::new(1.3_f32, col));
+    ui.painter().text(
+        b.center(),
+        egui::Align2::CENTER_CENTER,
+        "?",
+        super::font(ui.ctx(), super::type_scale::SMALL),
+        col,
+    );
+    resp.on_hover_ui(|ui| {
+        ui.set_max_width(300.0);
+        help(ui);
+    });
 }
 
 /// What an empty list shows: one line of secondary text, saying what will be here and how to add it, on a quiet fill.

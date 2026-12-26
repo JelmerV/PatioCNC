@@ -20,6 +20,10 @@ use std::f64::consts::TAU;
 /// becomes lines.
 pub const LIFT_TOL_MM: f64 = 0.01;
 
+/// How far the corners of an older rounded rectangle lie from their arcs at most, as a part of the radius: a quarter turn had up to 64
+/// lines (`construct::rounded_rect`), which is 7.6e-5.
+const COARSE_CORNER: f64 = 1e-4;
+
 /// How far (mm) a stored point may lie from the primitive: half the diagonal of the grid it was rounded to, and the arithmetic.
 const ON_MM: f64 = 0.0008;
 
@@ -82,7 +86,7 @@ impl LoopData {
         if let Some(e) = self.keeps_polyline() {
             return Err(e);
         }
-        if let Some(p) = drawn_primitive(self) {
+        if let Some(p) = drawn_primitive(self, LIFT_TOL_MM) {
             // it has other points and may start at another place, and the chosen start is counted from there
             let start = self.start.and_then(|f| point_at_fraction(self, f));
             if self.set_primitive(p).is_ok() {
@@ -94,6 +98,16 @@ impl LoopData {
         }
         let c = through_points(self).ok_or(LiftError::TooFewPoints)?;
         self.set_native(c, None).map_err(LiftError::Native)
+    }
+
+    /// The primitive a typed value changes: the record, or what a polyline was drawn as. Its corners are built again, so here they may be
+    /// as coarse as they were drawn, also where [`LoopData::lift_native`] makes lines of them.
+    pub(crate) fn drawn_primitive(&self) -> Option<Primitive> {
+        if self.is_native() || self.keeps_polyline().is_some() {
+            return self.primitive().copied();
+        }
+        let corner = self.rc.map_or(0.0, |r| COARSE_CORNER * r);
+        drawn_primitive(self, corner.max(LIFT_TOL_MM))
     }
 
     /// What a polyline would lose as a curve shape: such a one is not lifted. A quick look, for the state of a button.
@@ -209,8 +223,8 @@ fn through_points(l: &LoopData) -> Option<Contour> {
     lines(&pts, l.closed()).filter(|c| c.closed == l.closed())
 }
 
-/// The primitive a legacy shape was drawn as, when that is its outline still.
-fn drawn_primitive(l: &LoopData) -> Option<Primitive> {
+/// The primitive a legacy shape was drawn as, when that is its outline still, within `tol` (mm).
+fn drawn_primitive(l: &LoopData, tol: f64) -> Option<Primitive> {
     if !l.closed() {
         return None;
     }
@@ -223,7 +237,7 @@ fn drawn_primitive(l: &LoopData) -> Option<Primitive> {
     } else {
         rect_along(l, l.rc?)?
     };
-    is_outline_of(&p, l).then_some(p)
+    is_outline_of(&p, l, tol).then_some(p)
 }
 
 /// The rectangle with corners of `radius` in the box of `l`, going the way its points do and starting as near to the first of them as
@@ -292,9 +306,9 @@ fn ellipse_of(l: &LoopData) -> Option<(Pt, [f64; 2])> {
     Some((c, wave.map(|w| 4.0 * w[0].hypot(w[1]) / k)))
 }
 
-/// Whether `p` is the outline of the polyline: every point of `l` lies on it, it stays within [`LIFT_TOL_MM`] of the polyline, and both
-/// go round once (their areas are alike).
-fn is_outline_of(p: &Primitive, l: &LoopData) -> bool {
+/// Whether `p` is the outline of the polyline: every point of `l` lies on it, it stays within `tol` (mm) of the polyline, and both go
+/// round once (their areas are alike).
+fn is_outline_of(p: &Primitive, l: &LoopData, tol: f64) -> bool {
     let mut made = LoopData::default();
     if made.set_primitive(*p).is_err() {
         return false;
@@ -309,7 +323,7 @@ fn is_outline_of(p: &Primitive, l: &LoopData) -> bool {
     if !iter_points(l).all(on) {
         return false;
     }
-    let near = |q: Pt| nearest_on_loop(l, q).is_some_and(|n| n.1 <= LIFT_TOL_MM);
+    let near = |q: Pt| nearest_on_loop(l, q).is_some_and(|n| n.1 <= tol);
     // the points derived from it lie on it, and midway between two of them it is farthest from the polyline's chords
     let between = c.segs.iter().enumerate().flat_map(|(i, _)| {
         let c = &c;
@@ -321,7 +335,7 @@ fn is_outline_of(p: &Primitive, l: &LoopData) -> bool {
     let pts: Vec<Pt> = iter_points(l).collect();
     let next = pts.iter().cycle().skip(1);
     let round: f64 = pts.iter().zip(next).map(|(a, b)| dist(*a, *b)).sum();
-    (twice_area(l) - 2.0 * c.signed_area()).abs() <= 4.0 * LIFT_TOL_MM * round
+    (twice_area(l) - 2.0 * c.signed_area()).abs() <= 4.0 * tol * round
 }
 
 /// The bound (mm) of a built outline.

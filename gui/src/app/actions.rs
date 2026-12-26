@@ -548,7 +548,7 @@ pub static ACTIONS: &[Action] = &[
 
 /// The action `id`.
 pub fn action(id: ActionId) -> &'static Action {
-    // ACTIONS is in the order of ActionId (a test checks it)
+    // in the order of ActionId (a test checks it)
     &ACTIONS[id as usize]
 }
 
@@ -575,15 +575,18 @@ pub fn key_text(a: &Action) -> String {
 
 impl App {
     /// Runs `id`: when it cannot run now it only says why; otherwise it switches to its step first (`workflow::step_for`).
-    /// Started from a panel or window; [`App::run_action_from`] names another surface.
+    /// Started from a panel or window; else [`App::run_action_from`].
     pub fn run_action(&mut self, ctx: &egui::Context, id: ActionId) {
         self.run_action_from(ctx, id, Surface::Panel);
     }
 
-    /// [`App::run_action`], started from `surface` (the menu bar, the palette, a key, the right-click menu, the header):
+    /// [`App::run_action`], started from `surface` (menu bar, palette, key, right-click menu, header):
     /// the usage recorder keeps which, and whether the action could run.
     pub fn run_action_from(&mut self, ctx: &egui::Context, id: ActionId, surface: Surface) {
         let a = action(id);
+        if self.waits_for_drag(a) {
+            return;
+        }
         let why = (a.why)(self);
         crate::usage::action(id, surface, why.is_some());
         if let Some(why) = why {
@@ -615,9 +618,8 @@ impl App {
         }
     }
 
-    /// Ctrl+K always works. Focused workspace controls also allow help.
-    /// Tab placement and point editing reserve plain letters. Try more modifiers first
-    /// because egui's `consume_key` ignores an extra Shift.
+    /// Ctrl+K always works, help also in focused workspace controls. Tab placement and point editing reserve plain letters.
+    /// More modifiers first: egui's `consume_key` ignores an extra Shift.
     pub fn action_keyboard(&mut self, ctx: &egui::Context) {
         let palette = action(ActionId::Palette);
         if palette

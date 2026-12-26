@@ -653,3 +653,23 @@ fn only_a_shape_with_curves_is_said_to_lose_them() {
         assert_eq!(d.take_follow_note().is_some(), said, "radius {radius}");
     }
 }
+
+/// The corners of an older rectangle with a large radius are too coarse to convert it as it is, but a typed radius builds them again.
+#[test]
+fn a_radius_typed_for_an_older_rectangle_with_a_large_one_counts() {
+    for radius in [130.0, 140.0, 400.0] {
+        let old = shapes::new_rect([0.0, 0.0], [1000.0, 900.0], radius, None);
+        let mut d = doc();
+        let id = add(&mut d, old.clone());
+        let n = curves::set_primitive_value(&mut d, &[id].into(), Value::Radius(150.0), false);
+        assert_eq!(n.expect("sets").value, 1, "{radius}");
+        assert_eq!(shapes::corner_radius(shape(&d, id)), Some(150.0));
+        assert_eq!(shapes::bbox(shape(&d, id)), shapes::bbox(&old));
+        // points that are not that rectangle are left alone
+        let mut other = old;
+        other.pts[10] += 50;
+        let id = add(&mut d, other);
+        let n = curves::set_primitive_value(&mut d, &[id].into(), Value::Radius(150.0), false);
+        assert_eq!(n.expect("nothing").value, 0, "{radius}");
+    }
+}

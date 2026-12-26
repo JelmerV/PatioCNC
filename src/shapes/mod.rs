@@ -54,7 +54,7 @@ pub use query::{
     nearest_on_loop, pick, pick_distance, pick_where, point_at_fraction, point_in_loop, points,
     touches_box,
 };
-pub use values::{drawn_values, DrawnKind, DrawnValues, OfAll};
+pub use values::{drawn_values, radius_held, DrawnKind, DrawnValues, OfAll};
 
 pub const S: f64 = 1000.0;
 

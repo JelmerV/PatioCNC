@@ -3,6 +3,7 @@
 use patiocnc_core::commands::{self, curves};
 use patiocnc_core::curve::{Contour, JoinEnds, NodeType};
 use patiocnc_core::document::Document;
+use patiocnc_core::drawing_export::{encode, Format};
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::ProjectData;
@@ -245,4 +246,42 @@ fn random_node_edits_are_whole_steps_and_leave_a_project_that_opens() {
         assert!(d.data().ops == first.ops, "seed {seed}: undone");
     }
     assert!(made > 60 && refused > 20, "{made} made, {refused} refused");
+}
+
+/// The types are the drawing's own: an SVG or DXF file of it is the same without them, and a placed group shows its curves with them.
+#[test]
+fn an_exported_drawing_is_the_same_with_and_without_types() {
+    let (mut d, ids) = design();
+    let all = BTreeSet::from([3, 4]);
+    curves::set_node_types(&mut d, ids[1], &all, NodeType::Symmetric).expect("sets");
+    curves::set_node_types(&mut d, ids[2], &all, NodeType::Corner).expect("sets");
+    let sel = Selection::from([ids[1], ids[2]]);
+    assert!(commands::groups::group(&mut d, &sel).is_ok());
+    let typed = d.data();
+    let types = |d: &ProjectData| -> Vec<Vec<NodeType>> {
+        let shapes = patiocnc_core::expand::for_display(d).shapes;
+        let of = |l: &patiocnc_core::model::LoopData| {
+            let c = l.native().map(|n| n.contour().types().to_vec());
+            c.filter(|t| !t.is_empty())
+        };
+        shapes.iter().filter_map(|s| of(&s.geometry)).collect()
+    };
+    let [a, b] = &types(typed)[..] else {
+        panic!("two curves with types: {:?}", types(typed));
+    };
+    assert_eq!(a[3..], [NodeType::Symmetric; 2]);
+    assert_eq!(b[3..], [NodeType::Corner; 2]);
+    let mut bare = plain(typed);
+    for l in bare.parts.iter_mut().flat_map(|p| &mut p.loops) {
+        let n = l.native().expect("a curve");
+        let (c, ce) = (n.contour().clone(), n.error_bound());
+        l.set_native(c.with_types(vec![]).expect("none"), ce)
+            .expect("sets");
+    }
+    assert!(types(&bare).is_empty());
+    for format in [Format::Svg, Format::Dxf] {
+        let file = encode(typed, None, format).expect("a file");
+        assert!(Some(file) == encode(&bare, None, format), "{format:?}");
+    }
+    assert!(program(typed, Units::Metric) == program(&bare, Units::Metric));
 }

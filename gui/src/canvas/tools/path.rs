@@ -161,7 +161,8 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
 }
 
 fn key(app: &mut App, k: CanvasKey) {
-    if app.canvas.pen.is_empty() {
+    // while the button is down, the node it bends or the closing it began would go along into the shape
+    if app.canvas.pen.is_empty() || app.canvas.pen.drag.is_some() {
         return;
     }
     match k {

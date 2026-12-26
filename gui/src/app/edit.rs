@@ -128,17 +128,23 @@ impl App {
                 NoteUntil::Closed(ids) => !(d.loops.iter())
                     .chain(d.parts.iter().flat_map(|p| &p.loops))
                     .any(|l| ids.contains(&l.id) && patiocnc_core::cleanup::is_open_path(l)),
+                NoteUntil::Radius(sel, r) => shapes::radius_held(d, sel, *r) == 0,
                 NoteUntil::NotText(g) => !d.groups.iter().any(|x| x.id == *g && x.text.is_some()),
             })
             .map(|(_, s)| s.clone())
             .collect();
+        self.drop_notes(&done);
+    }
+
+    /// Takes the sentences `done` out of the banner.
+    pub(crate) fn drop_notes(&mut self, done: &[String]) {
         if done.is_empty() {
             return;
         }
         self.ui.notes.retain(|(_, s)| !done.contains(s));
         if let Some(mut e) = self.ui.error.take() {
             let level = self.banner_level_with(&e);
-            for s in &done {
+            for s in done {
                 e = e.replacen(s.as_str(), "", 1);
             }
             let e = e.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -400,6 +406,7 @@ impl App {
         if let Some(note) = self.doc.take_follow_note() {
             self.say(Level::Warning, note);
         }
+        self.say_radius_held();
         if let Some(e) = self.doc.take_refusal() {
             let msg = tr_f(
                 "That change was not made: it would have left {why} in the project",

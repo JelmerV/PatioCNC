@@ -178,15 +178,17 @@ fn right_x(app: &App) -> f32 {
 /// first Tab from the drawing to an open Checks list.
 pub fn window(ctx: &egui::Context, app: &mut App) {
     if crate::toolhost::task(app).is_some() && !crate::toolhost::panel::put_away(app) {
-        // the keyboard goes with the window, or the next Tab would start at the header
+        // A field in it that is being typed in is drawn once more, without the keyboard: it then sets its value, and the next Tab
+        // does not start at the header.
         let id = egui::Id::unique(Some(TITLE));
         let on = ctx.memory(|m| m.focused());
         if let Some(on) =
             on.filter(|on| ctx.read_response(*on).is_some_and(|r| r.layer_id.id == id))
         {
             ctx.memory_mut(|m| m.surrender_focus(on));
+        } else {
+            return;
         }
-        return;
     }
     let Some((_, c)) = app.edited_curve() else {
         return;

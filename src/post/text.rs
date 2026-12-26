@@ -92,11 +92,18 @@ pub fn comment_text(s: &str) -> String {
 
 /// GRBL takes `!` and `~` out of the stream wherever they stand, comments included, and holds the feed or resumes at once. `!` is left
 /// out, `~` becomes `-` ("5~10 mm" must not read "510 mm"). It acts on bytes above 0x7F as well (0x84, in a UTF-8 `Ä`, is the safety
-/// door), so only ASCII is left.
+/// door), so only ASCII is left; every long dash, hyphen and minus sign stays a `-`, and `×` an `x` ("2×4" must not read "24").
 fn without_live(s: &str) -> String {
-    s.replace('!', "")
-        .replace('~', "-")
-        .replace(|c: char| !c.is_ascii(), "")
+    s.replace(
+        [
+            '\u{2010}', '\u{2011}', '\u{2012}', '–', '—', '\u{2015}', '−',
+        ],
+        "-",
+    )
+    .replace('×', "x")
+    .replace('!', "")
+    .replace('~', "-")
+    .replace(|c: char| !c.is_ascii(), "")
 }
 
 /// The `plain` filter: a message for a controller that reads everything after `M0` (Marlin). Plain ASCII without control characters,
@@ -140,7 +147,7 @@ pub fn comment_line(style: CommentStyle, inner: &str) -> Option<String> {
 /// A comment typed in the machine's own code, [`without_live`]. A long dash or a minus sign stays a `-` and an inch mark `in`: "5–10 s"
 /// must not read "510 s".
 fn typed_comment(s: &str) -> String {
-    without_live(&s.replace(['–', '—', '−'], "-").replace('″', "in"))
+    without_live(&s.replace('″', "in"))
 }
 
 /// Whether `line` has code between two of its comments, as in `(air) M8 (on)` or `(air) M8 ; on)`: it is no whole-line comment then.
@@ -183,13 +190,17 @@ pub fn machine_line(style: CommentStyle, line: &str) -> Option<String> {
         }
         None => false,
     };
-    let brackets = style == CommentStyle::Paren && plain && !t.contains('{');
+    let brackets = style == CommentStyle::Paren && plain;
+    let mut braces = 0u32;
     let mut out = String::with_capacity(line.len());
     let (mut depth, mut rest, mut quoted) = (0u32, false, false);
     for c in line.chars() {
         match c {
             '"' if depth == 0 && !rest => quoted = !quoted,
             _ if quoted => {}
+            '{' if depth == 0 && !rest => braces += 1,
+            '}' if braces > 0 => braces -= 1,
+            _ if braces > 0 => {}
             '(' if brackets && !rest => depth += 1,
             ')' if brackets && !rest => depth = depth.saturating_sub(1),
             ';' if depth == 0 => rest = true,
@@ -212,6 +223,17 @@ mod tests {
         let mut s = String::new();
         f.write(&mut s, v, inch, if inch { 25.4 } else { 1.0 }, false);
         s
+    }
+
+    #[test]
+    fn operator_numbers_keep_their_signs_and_ranges() {
+        let msg = "Z−5 mm and run 5–10 s!";
+        assert_eq!(comment_text(msg), "Z-5 mm and run 5-10 s");
+        assert_eq!(plain_text(msg), "Z -5 mm and run 5-10 s");
+        assert_eq!(
+            comment_text("5\u{2011}10 s, 2×4 screws"),
+            "5-10 s, 2x4 screws"
+        );
     }
 
     /// Fixed decimals are written from the rounded whole number of units: the same text as formatting the rounded value, for
@@ -375,6 +397,12 @@ mod tests {
         );
         use CommentStyle::{None as Without, Paren, Semicolon};
         for (style, line, want) in [
+            (Paren, "M8 (Mist on! {~5 s})", "M8 (Mist on {-5 s})"),
+            (
+                Paren,
+                "G1 X{(!a) ? 1 : 2} (ready!)",
+                "G1 X{(!a) ? 1 : 2} (ready)",
+            ),
             (Paren, "(Vacuum on!)", "(Vacuum on)"),
             (Paren, "(Vacuum (both) on!)", "(Vacuum (both) on)"),
             (Semicolon, "(Vacuum on!)", "; Vacuum on"),

@@ -1,5 +1,8 @@
 //! Clamps that are in the way of the tool or of its holder: of the moves, and of the return to the work zero that ends the program.
-use super::{holder_of, named, numbers, op_name, tool_of, Finding, Kind};
+use super::{
+    clamp_contact_seg, clamp_first_contact, holder_of, named, numbers, op_name, tool_of, Finding,
+    Holder, Kind, Part,
+};
 use crate::i18n::tr_f;
 use crate::model::ProjectData;
 use crate::toolpath::Output;
@@ -24,6 +27,37 @@ pub(super) fn park(data: &ProjectData, out: &Output) -> Option<[f64; 3]> {
         oy + target.y()?,
         z.map_or(last[2], |z| z - data.stock.top_z()),
     ])
+}
+
+/// The clamps that move `i` of a program runs into with a cutter of radius `r`, and the return after the last move: of each its kind,
+/// the move (none for the return), where the tool is then and the clamp.
+pub(super) fn hits(
+    data: &ProjectData,
+    out: &Output,
+    i: usize,
+    r: f64,
+    holder: Option<Holder>,
+    mut hit: impl FnMut(Kind, Option<usize>, [f64; 3], usize),
+) {
+    let m = &out.moves[i];
+    // A vertical lift cannot add a collision at the already checked endpoint.
+    // Test the horizontal return at its actual height, never a diagonal to the park.
+    let returning = (i + 1 == out.moves.len())
+        .then(|| park(data, out))
+        .flatten()
+        .map(|to| ([m.to[0], m.to[1], to[2]], to, None));
+    for (from, to, mv) in std::iter::once((m.from, m.to, Some(i))).chain(returning) {
+        for (ci, c) in data.clamps.iter().enumerate() {
+            let Some(part) = clamp_contact_seg(c, from, to, r, holder) else {
+                continue;
+            };
+            let kind = match part {
+                Part::Cutter => Kind::Clamp,
+                Part::Holder => Kind::Holder,
+            };
+            hit(kind, mv, clamp_first_contact(c, from, to, r, holder), ci);
+        }
+    }
 }
 
 /// Says which clamps an operation runs into, or the return after it, and what helps: once all of them are known.

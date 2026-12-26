@@ -41,6 +41,8 @@ which is not changed. PutiaCNC projects still open.
 - **TX-35:** your own *Start code* and *End code*.
 - **Opening a project with tools you do not have** asks which of your own tools take their place, in all operations at once. What is in
   your tool rack is suggested first. Undo puts the project's tools back.
+- **One file per tool or operation** is not saved when a file would hit a clamp or leave the machine's travel where the whole job does not.
+- **The cutting length** of an operation's second and corner tools is checked too.
 - **Tool rack:** each slot can have a *Note*, for example for its collet, and can be an *Empty slot*.
 - **Safer *Suggest for <material>*:** shallower passes with wide, long, tapered and profile cutters, lower feeds for fine tapered bits,
   and never a higher spindle speed than a large cutter's own. It now also sets the pass of V-bits.

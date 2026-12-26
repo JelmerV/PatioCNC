@@ -108,6 +108,12 @@ impl FileWork {
         self.saving.as_ref().map(|(_, path)| path.as_str())
     }
 
+    /// The project is on its way to `path` once more.
+    pub(super) fn saves_again(&self, path: &str) -> bool {
+        self.saving_to()
+            .is_some_and(|to| same_file(Path::new(to), Path::new(path)))
+    }
+
     fn writing(&self) -> bool {
         self.waiting.iter().any(|w| w.1 == Access::Write)
             || self.running.iter().any(|t| t.access == Access::Write)

@@ -904,3 +904,24 @@ fn a_late_failure_names_the_destination_and_keeps_the_newer_save() {
     assert_eq!(a.doc.path(), here.to_str().unwrap());
     assert_eq!(width(&here), 222.0);
 }
+
+/// Saved twice in a row on a share that comes back in between: the project is in the file, so nothing is reported and quitting goes on.
+#[test]
+fn a_failure_that_the_next_save_of_the_file_makes_good_is_not_reported() {
+    let mut a = app();
+    let folder = temp("made-good").join("share");
+    let path = folder.join("job.patio");
+    a.write_project(path.to_str().unwrap());
+    // it has failed by now, and the app has not heard yet
+    let mut first = a.ui.file_work.running.remove(0);
+    first.job = first.job.finished();
+    a.ui.file_work.running.push(first);
+    std::fs::create_dir_all(&folder).unwrap();
+    a.edit(None, |d| d.stock.w = 222.0);
+    a.write_project(path.to_str().unwrap());
+    a.ui.after_save = Some(Action::Quit);
+    settle(&mut a);
+    assert_eq!(width(&path), 222.0);
+    assert_eq!(a.ui.error, None);
+    assert!(a.ui.want_quit && !a.doc.dirty());
+}

@@ -1037,10 +1037,13 @@ impl App {
                     took,
                     saved.is_err().then_some("write"),
                 );
-                // Every failed destination matters, even after another Save As or a project switch.
-                // Only the current ticket owns the document's saved state and deferred action.
+                // Every failed destination matters, even after another Save As or a project switch: only a newer save on its way to
+                // the same file speaks for this one. Only the current ticket owns the document's saved state and deferred action.
                 let current = a.ui.file_work.end_save(ticket);
                 if let Err(e) = saved {
+                    if a.ui.file_work.saves_again(&path) {
+                        return;
+                    }
                     if current {
                         a.ui.after_save = None;
                     }

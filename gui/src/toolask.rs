@@ -32,7 +32,12 @@ impl Libraries {
     /// The tool libraries without the tools a project brought along that were replaced: what is saved.
     pub fn tool_libs_to_save(&self) -> ToolLibs {
         let mut libs = self.tool_libs.clone();
-        for r in &self.replaced_tools {
+        // one the person put in a tool rack since stays
+        let racked = |id: &str| {
+            let mut machines = self.machines.list.iter();
+            machines.any(|m| m.tool_table.iter().any(|s| s.tool_id == id))
+        };
+        for r in self.replaced_tools.iter().filter(|r| !racked(&r.tool.id)) {
             if let Some(l) = libs.libs.iter_mut().find(|l| l.id == r.library) {
                 // one that was edited since is the person's own
                 let keep = |t: &Tool| *t != r.tool;

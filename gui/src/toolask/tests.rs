@@ -159,6 +159,18 @@ fn a_replaced_tool_edited_since_stays_in_the_library() {
 }
 
 #[test]
+fn a_replaced_tool_put_in_the_rack_stays_in_the_library() {
+    let path = saved("racked");
+    let (mut a, _) = app();
+    a.open(path.to_str().unwrap());
+    a.answer_tool_question(Answer::Replace);
+    let def = a.libs.machines.def.clone();
+    a.libs.machines.get_mut(&def).unwrap().tool_table[0].tool_id = "x6".into();
+    a.perform(Action::New);
+    assert!(has(&a.libs.tool_libs, "x6"));
+}
+
+#[test]
 fn a_project_with_tools_of_the_library_does_not_ask() {
     let (mut a, quarter) = app();
     let mut f = project();

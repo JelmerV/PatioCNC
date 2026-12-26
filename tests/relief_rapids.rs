@@ -15,12 +15,9 @@ fn roughing_does_not_rapid_into_the_ledges_it_leaves() {
     )
     .unwrap();
     let out = generate(&p.data, Units::Metric).unwrap();
-    // Only the 1.5 mm detail tool has an unknown reach at 5 mm. No rapid may hit stock.
-    let found = checks::run(&p.data, &out);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].kind, checks::Kind::TooDeep);
-    assert_eq!(
-        out.moves[found[0].mv.unwrap()].role,
-        patiocnc_core::role::ToolRole::Detail
-    );
+    let found: Vec<String> = checks::run(&p.data, &out)
+        .into_iter()
+        .map(|f| format!("{:?}: {}", f.kind, f.msg))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
 }

@@ -366,8 +366,6 @@ fn an_inlay_in_a_turned_or_mirrored_group_closes() {
             odd(),
         );
         (j.grouped, j.blank) = (Some((turn, mirror)), blank);
-        // The secondary mill cuts the plug free through the full 12 mm sheet.
-        j.mill.flute = 12.7;
         let d = j.project();
         let mut found = patiocnc_core::checks::drawing(&d);
         for part in pieces::generate_parts(&d, Units::Metric).unwrap() {

@@ -91,14 +91,13 @@ fn points_are_picked_for_a_tool_that_is_put_away() {
     let win = ToolWin::Shape(corners::ID);
     rig.app.toggle_tool_window(win);
     rig.settle();
-    let none = tr("Select points first: click one, Shift-click or drag a box for several.");
-    assert!(rig.has(none), "{:?}", rig.texts);
+    assert!(rig.has("1 shape selected."), "{:?}", rig.texts);
     let p = beside(&rig);
     rig.click(p);
     assert_eq!(rig.parts(), None);
     assert_eq!(rig.app.canvas.node_edit, Some(shape), "still at its points");
     let c = &rig.app.canvas;
-    let at = rig.view().min + c.offset + vec2(130. * c.scale, -100. * c.scale);
+    let at = rig.view().min + c.offset + vec2(190. * c.scale, -100. * c.scale);
     rig.click(at);
     assert_eq!(rig.app.canvas.node_sel.len(), 1);
     assert!(rig.app.tools.host.is_open(corners::ID));

@@ -1407,6 +1407,11 @@ impl ShowFollowing for egui::ScrollArea {
 
 /// Wraps a dialog's contents so that Tab and Shift+Tab stay inside it: `.show(ctx, trapped(|ui| { ... }))`.
 pub fn trapped<R>(f: impl FnOnce(&mut Ui) -> R) -> impl FnOnce(&mut Ui) -> R {
+    trapped_if(true, f)
+}
+
+/// [`trapped`], but Tab from outside comes in only when `calls`: something else on screen is nearer.
+pub fn trapped_if<R>(calls: bool, f: impl FnOnce(&mut Ui) -> R) -> impl FnOnce(&mut Ui) -> R {
     move |ui| {
         let (a, b) = (
             ui.scope_id().with("trap_start"),
@@ -1423,7 +1428,9 @@ pub fn trapped<R>(f: impl FnOnce(&mut Ui) -> R) -> impl FnOnce(&mut Ui) -> R {
                 .and_then(|id| ctx.read_response(id))
                 .is_some_and(|r| r.layer_id == ui.layer_id());
             let now = ctx.cumulative_frame_nr();
-            ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OPEN_DIALOG), (now, a, inside)));
+            if calls || inside {
+                ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OPEN_DIALOG), (now, a, inside)));
+            }
             allow_tab_in(ctx, ui.layer_id());
         }
         if start.gained_focus() || end.gained_focus() {

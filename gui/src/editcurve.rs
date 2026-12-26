@@ -174,8 +174,20 @@ fn right_x(app: &App) -> f32 {
 }
 
 /// The Edit curve window, open while the nodes of a curve are edited. The context row says what is being edited
-/// (`editpoints::context`).
+/// (`editpoints::context`). It gives way to a tool on screen, which asks for its own values and may lie over it, and leaves the
+/// first Tab from the drawing to an open Checks list.
 pub fn window(ctx: &egui::Context, app: &mut App) {
+    if crate::toolhost::task(app).is_some() && !crate::toolhost::panel::put_away(app) {
+        // the keyboard goes with the window, or the next Tab would start at the header
+        let id = egui::Id::unique(Some(TITLE));
+        let on = ctx.memory(|m| m.focused());
+        if let Some(on) =
+            on.filter(|on| ctx.read_response(*on).is_some_and(|r| r.layer_id.id == id))
+        {
+            ctx.memory_mut(|m| m.surrender_focus(on));
+        }
+        return;
+    }
     let Some((_, c)) = app.edited_curve() else {
         return;
     };
@@ -187,7 +199,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         base.x = right_x(app);
     }
     egui::Window::new(TITLE).frame(csd::dialog_frame(ctx)).constrain_to(csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .current_pos(csd::spot(ctx, TITLE, base)).show(ctx, csd::trapped(|ui| {
+        .current_pos(csd::spot(ctx, TITLE, base)).show(ctx, csd::trapped_if(!app.ui.win.checks, |ui| {
         ui.set_width(csd::dialog_w(WIDTH));
         if csd::dialog_header_help(ui, tr("Edit curve"), true, |ui| {
             ui.label(tr("Drag a node to move it, with its handles. Click a node to select it (Shift-click, or drag a box, for several) and use the arrow keys to nudge them, Delete to remove them."));

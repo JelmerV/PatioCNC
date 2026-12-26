@@ -2,7 +2,7 @@
 //! when the toolpath runs into one.
 use super::OverlayFrame;
 use eframe::egui::{self, Color32, Rect, Stroke};
-use patiocnc_core::i18n::tr_nf;
+use patiocnc_core::i18n::{tr_f, tr_nf};
 
 pub(super) fn paint(f: &OverlayFrame) {
     let (app, painter, ui) = (f.app, f.painter, f.ui);
@@ -74,7 +74,7 @@ pub(super) fn paint(f: &OverlayFrame) {
         painter.text(
             r.center_top() + egui::vec2(0.0, -3.0),
             egui::Align2::CENTER_BOTTOM,
-            format!("Clamp {}", i + 1),
+            tr_f("Clamp {n}", &[("n", &(i + 1))]),
             egui::TextStyle::Small.resolve(ui.style()),
             Color32::from_rgb(0xe0, 0x1b, 0x24),
         );

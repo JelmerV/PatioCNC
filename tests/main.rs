@@ -137,6 +137,7 @@ mod toolpath_hunt;
 mod tools;
 mod trochoidal;
 mod tx35;
+mod unit_text;
 mod usage;
 mod usage_report;
 mod vcarve_flat;

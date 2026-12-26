@@ -39,7 +39,7 @@ pub(super) fn show(
     match chrome.export_tab {
         ExportTab::Export => summary(ui, doc, tp, chrome, facts),
         ExportTab::Gcode => {
-            gcode(ui, tp, chrome);
+            gcode(ui, doc, tp, chrome, &facts.drawn);
             None
         }
         ExportTab::Notes => notes_panel(ui, doc).then_some(Ask::Edited),
@@ -64,6 +64,7 @@ fn tabs(ui: &mut Ui, accent: Color32, open: &mut ExportTab) {
             let size = egui::vec2(tw(ui, word) + pad, height);
             let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
             let now = *open == tab;
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, now, word));
             let v = ui.visuals();
             if resp.hovered() && !now {
                 let fill = v.widgets.hovered.weak_bg_fill;
@@ -98,13 +99,14 @@ fn older(tp: &Toolpaths) -> Option<&'static str> {
 }
 
 /// The program the tabs read: the main one, or that of the plug piece picked here.
-fn program(ui: &mut Ui, tp: &mut Toolpaths) -> Option<Arc<Output>> {
+fn program(ui: &mut Ui, doc: &Document, tp: &mut Toolpaths) -> Option<Arc<Output>> {
     tp.state.output.as_ref()?;
     let n = tp.state.pieces.len();
     if tp.state.gcode_part > n {
         tp.state.gcode_part = 0;
     }
     if n > 0 {
+        let pieces = tp.piece_names(doc.data());
         let part = &mut tp.state.gcode_part;
         if n == 1 {
             let (c, _) = crate::zoomcard::seg2(
@@ -116,8 +118,7 @@ fn program(ui: &mut Ui, tp: &mut Toolpaths) -> Option<Arc<Output>> {
             *part = c.unwrap_or(*part);
         } else {
             let mut names = vec![tr("Main piece").to_owned()];
-            let pieces = tp.state.pieces.iter();
-            names.extend(pieces.map(|p| patiocnc_core::pieces::piece_name(p.job.op_index)));
+            names.extend(pieces);
             egui::ComboBox::from_id_salt("gcode_part_pick")
                 .selected_text(names[*part].as_str())
                 .show_ui(ui, |ui| {
@@ -173,7 +174,7 @@ fn summary(
     chrome: &mut Chrome,
     facts: &Facts,
 ) -> Option<Ask> {
-    let out = program(ui, tp);
+    let out = program(ui, doc, tp);
     let old = older(tp);
     let mut edited = false;
     let sheet = ui.spacing().interact_size.y + 2.0 * space::M;
@@ -359,8 +360,14 @@ fn setup_sheet(ui: &mut Ui, facts: &Facts) -> bool {
         .clicked()
 }
 
-fn gcode(ui: &mut Ui, tp: &mut Toolpaths, chrome: &mut Chrome) {
-    let Some(o) = program(ui, tp) else {
+fn gcode(
+    ui: &mut Ui,
+    doc: &Document,
+    tp: &mut Toolpaths,
+    chrome: &mut Chrome,
+    drawn: &crate::checkui::Drawn,
+) {
+    let Some(o) = program(ui, doc, tp) else {
         return no_program(ui, tp);
     };
     let old = older(tp);
@@ -379,6 +386,10 @@ fn gcode(ui: &mut Ui, tp: &mut Toolpaths, chrome: &mut Chrome) {
                 .on_disabled_hover_text(why.map(tr).unwrap_or_default());
             if copy.clicked() {
                 ui.ctx().copy_text(o.gcode());
+                match crate::checkui::counts::copied(tp, drawn) {
+                    (Level::Info, said) => chrome.note = Some(said),
+                    (level, said) => chrome.say(level, said),
+                }
             }
             if let Some(word) = old {
                 ui.add(egui::Label::new(egui::RichText::new(word).weak()).truncate());

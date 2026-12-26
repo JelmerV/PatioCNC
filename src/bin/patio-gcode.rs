@@ -6,6 +6,7 @@
 use patiocnc_core::checks::job;
 use patiocnc_core::inspect::{self, Command};
 use patiocnc_core::pieces::{file_suffix, generate_parts};
+use patiocnc_core::unit_text::{in_units, tool_names};
 use patiocnc_core::{load_project_with_report, machines, Units};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -167,15 +168,19 @@ fn main() {
     if parts.len() > 1 && out_path.is_none() {
         fail(&format!("error: this project has inlay plugs on a separate piece of stock, so it makes {} files; give -o out.nc (the others get -plug before the extension)", parts.len()), 2);
     }
+    let names = tool_names(&proj.data.tools);
     let warnings = job::warnings(&proj.data, &parts);
     for n in job::news(
         parts.iter().map(|p| &p.out),
         warnings.iter().map(|(_, f)| f),
     ) {
-        eprintln!("note: {n}");
+        eprintln!("note: {}", in_units(&n.to_string(), units, &names));
     }
     for (part, f) in &warnings {
-        eprintln!("warning: {}", job::sentence(&parts, *part, f));
+        eprintln!(
+            "warning: {}",
+            job::sentence(&parts, *part, f, units, &names)
+        );
     }
     // every file's name and text first: nothing is written unless all of them are ready
     let mut files: Vec<(PathBuf, String)> = vec![];

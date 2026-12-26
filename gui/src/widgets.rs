@@ -73,7 +73,19 @@ pub fn fractions(ui: &Ui) -> bool {
 
 /// A message written in mm, with its lengths in the shown unit (see `units::localize`).
 pub fn localize(ui: &Ui, text: &str) -> String {
-    crate::units::localize(text, inches(ui), fractions(ui))
+    if !inches(ui) {
+        return text.to_string();
+    }
+    let names = ui.data(|d| d.get_temp::<std::sync::Arc<Vec<String>>>(tool_names_id()));
+    crate::units::localize(text, &names.unwrap_or_default(), true, fractions(ui))
+}
+/// The cutters whose names stay as they are in such a message (set once a frame from the app).
+pub fn set_tools(ctx: &egui::Context, tools: &[patiocnc_core::model::Tool]) {
+    let names = std::sync::Arc::new(patiocnc_core::unit_text::tool_names(tools));
+    ctx.data_mut(|d| d.insert_temp(tool_names_id(), names));
+}
+fn tool_names_id() -> egui::Id {
+    egui::Id::unique("tool_names")
 }
 
 /// How inch values are shown (Preferences, Units): the decimals of a typical length field (4: 12.3456; a field that shows two decimals in

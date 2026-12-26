@@ -7,6 +7,8 @@ use crate::model::ProjectData;
 use crate::pieces::{self, PartOutput, PieceJob};
 use crate::toolpath::note::{Category, Note, NoteCode, NoteLevel, Remedy};
 use crate::toolpath::Output;
+use crate::unit_text::in_units;
+use crate::Units;
 
 /// A separate piece of stock with its program.
 pub type Piece<'a> = (&'a PieceJob, &'a Output);
@@ -21,12 +23,41 @@ pub fn run(made: &ProjectData, main: &Output, pieces: &[Piece<'_>]) -> Found {
 /// What is known when the checks stopped with an error: what the generator said, and that the checks did not run.
 pub fn unchecked(made: &ProjectData, main: &Output, pieces: &[Piece<'_>]) -> Found {
     let mut found = collect(made, main, pieces, false);
-    let msg = tr("The checks could not run. They run again after the next change.");
-    found.push((0, finding(Kind::Unchecked, None, msg.into())));
+    found.push((0, not_run()));
     found
 }
 
-/// All that is wrong with the job `made`, drawing included, the most serious first and of those operation by operation.
+fn not_run() -> Finding {
+    let msg = tr("The checks could not run. They run again after the next change.");
+    finding(Kind::Unchecked, None, msg.into())
+}
+
+/// What the checks look at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Of {
+    Drawing,
+    Programs,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// These checks stop with an error on this thread.
+    pub(crate) static FAULT: std::cell::Cell<Option<Of>> = const { std::cell::Cell::new(None) };
+}
+
+/// What `check` finds. `None` when a fault in it stopped it: for a page or a program that is written all the same, and must say that
+/// nobody looked.
+pub fn survived<T>(_of: Of, check: impl FnOnce() -> T) -> Option<T> {
+    let check = || {
+        #[cfg(test)]
+        assert_ne!(FAULT.get(), Some(_of), "a fault in a check");
+        check()
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).ok()
+}
+
+/// All that is wrong with the job `made`, drawing included, the most serious first and of those operation by operation. When the
+/// checks of the drawing or of the programs stop with an error, what is known without those, and that they did not run.
 pub fn warnings(made: &ProjectData, parts: &[PartOutput]) -> Found {
     let Some((main, rest)) = parts.split_first() else {
         return vec![];
@@ -35,24 +66,42 @@ pub fn warnings(made: &ProjectData, parts: &[PartOutput]) -> Found {
         .iter()
         .filter_map(|p| Some((p.piece.as_ref()?, &p.out)))
         .collect();
-    let drawing = super::drawing(made).into_iter().filter(Finding::counts);
+    let drawing = survived(Of::Drawing, || super::drawing(made));
+    let programs = survived(Of::Programs, || run(made, &main.out, &pieces));
+    let looked = drawing.is_some() || programs.is_none();
+    let drawing = drawing.into_iter().flatten().filter(Finding::counts);
     let mut found: Found = drawing.map(|f| (0, f)).collect();
-    found.extend(run(made, &main.out, &pieces));
+    found.extend(programs.unwrap_or_else(|| unchecked(made, &main.out, &pieces)));
+    if !looked {
+        found.push((0, not_run()));
+    }
     found.sort_by_key(|(_, f)| (f.kind.rank(), f.op));
     found
 }
 
-/// A finding in one sentence, with the piece it is about when that is not the main stock.
-pub fn sentence(parts: &[PartOutput], part: usize, f: &Finding) -> String {
+/// A finding in one sentence, with its lengths in `units` and the piece it is about when that is not the main stock. `names`: the
+/// names of the job's cutters ([`crate::unit_text::tool_names`]).
+pub fn sentence(
+    parts: &[PartOutput],
+    part: usize,
+    f: &Finding,
+    units: Units,
+    names: &[String],
+) -> String {
+    // its words are about the window, where the checks run again
+    if f.kind == Kind::Unchecked {
+        return f.kind.title().into();
+    }
+    let said = in_units(&f.msg, units, names);
     match parts.get(part).and_then(|p| p.piece.as_ref()) {
         Some(piece) => tr_f(
             "{piece}: {rest}",
             &[
                 ("piece", &pieces::piece_name(piece.op_index)),
-                ("rest", &f.msg),
+                ("rest", &said),
             ],
         ),
-        None => f.msg.clone(),
+        None => said,
     }
 }
 
@@ -128,7 +177,7 @@ fn of_note(n: &Note, out: &Output) -> Finding {
 }
 
 fn collect(made: &ProjectData, main: &Output, pieces: &[Piece<'_>], check: bool) -> Found {
-    let drawing = super::drawing(made);
+    let drawing = survived(Of::Drawing, || super::drawing(made)).unwrap_or_default();
     let drawn = |kind| drawing.iter().any(|f| f.kind == kind);
     let (outside, too_large) = (drawn(Kind::OutsideStock), drawn(Kind::StockExceedsMachine));
     let main_data = pieces::split(made).0;
@@ -247,4 +296,4 @@ fn says_nothing_is_cut(code: NoteCode) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

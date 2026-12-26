@@ -574,3 +574,31 @@ fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu()
         assert_eq!(now.uses_operation(copy), was.uses_operation(ids[1]));
     }
 }
+
+/// A click on a row ends the tool that is open in the inspector's place. The operation that was being edited is there again,
+/// not let go by the same click; the next click lets it go, and another row is picked at once.
+#[test]
+fn a_click_on_a_row_ends_the_tool() {
+    use patiocnc_core::tools::nest;
+    let mut list = List::new();
+    let nest = crate::app::ToolWin::Shape(nest::ID);
+    let sample = list.app.doc.data().loops[0].id;
+    let state = |l: &List| {
+        let open = l.app.tools.host.is_open(nest::ID);
+        (open, l.app.doc.data().act)
+    };
+    list.click(1, Modifiers::NONE);
+    let (first, second) = (list.rows().0[1].0, list.rows().0[2].0);
+    assert_eq!(state(&list), (false, Some(first)));
+    for step in 0..2 {
+        list.app.doc.set_selection([sample].into());
+        list.app.open_tool_window(nest);
+        list.settle();
+        assert_eq!(state(&list), (true, Some(first)));
+        list.click(1 + step, Modifiers::NONE);
+        let now = [first, second][step];
+        assert_eq!(state(&list), (false, Some(now)));
+    }
+    list.click(2, Modifiers::NONE);
+    assert_eq!(state(&list), (false, None));
+}

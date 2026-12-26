@@ -200,7 +200,7 @@ pub(super) fn show_card_body(
         changed |= rows::finish_steps(ui, id, p, tools, l1);
     }
     // Keep the spoilboard warning visible even when the depth section is closed.
-    if p.depth > stock_t + 1e-6 && !k.is_pen() && !opkind::shows(k, Setting::Overrun, p) {
+    if opkind::depth::too_deep_for_stock(p, stock_t) {
         let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
         crate::checkui::warn_line(ui, col, &tr_f("Depth is more than the stock thickness ({t} mm): the cutter would go through into the spoilboard.", &[("t", &stock_t)]));
     }

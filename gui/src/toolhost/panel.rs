@@ -49,19 +49,25 @@ pub fn take_focus(ctx: &egui::Context) -> bool {
     shown
 }
 
+/// Whether a tool is open that is put away: its panel is not on screen.
+pub fn put_away(app: &App) -> bool {
+    task(app).is_some() && !app.ui.panel_visible(Side::Right)
+}
+
 /// Whether the button of tool `w` puts it away: it is open, and on screen when it is a task in the inspector.
 pub fn ends(app: &App, w: ToolWin) -> bool {
-    let hidden = task(app).is_some_and(|t| w == ToolWin::Shape(t.descriptor().id))
-        && !app.ui.panel_visible(Side::Right);
-    app.tool_window_open(w) && !hidden
+    let task = task(app).is_some_and(|t| w == ToolWin::Shape(t.descriptor().id));
+    app.tool_window_open(w) && !(task && put_away(app))
 }
 
 impl App {
-    /// Ends the open task: another subject of the inspector was asked for, and would not be seen under it.
-    pub fn leave_tool(&mut self) {
-        if task(self).is_some() {
+    /// Ends the open task: another subject of the inspector was asked for, and would not be seen under it. Whether there was one.
+    pub fn leave_tool(&mut self) -> bool {
+        let open = task(self).is_some();
+        if open {
             self.tools.host.close();
         }
+        open
     }
 
     /// Before the panels are placed: shows the inspector for a tool that was opened or asked for, and ends one whose step was left
@@ -114,10 +120,11 @@ impl App {
             None => status(self, d, &avail),
         };
         let note = self.tool_says(t, &avail, edit.is_some());
+        let nothing = self.nothing_to_do(t, avail.is_ok() && edit.is_none());
         let why = match avail {
             Err(Unavailable::NoSelection) => Some(tr(d.needs)),
             Err(why) => Some(why.message()),
-            Ok(()) => self.tools.host.search_why(),
+            Ok(()) => (self.tools.host.search_why()).or(nothing.as_deref()),
         };
 
         let all = ui.available_rect_before_wrap();
@@ -153,7 +160,7 @@ impl App {
             .id_salt("task_scroll")
             .auto_shrink([false, false])
             .show_following(&mut middle, |ui| {
-                self.tool_form(ui, t, &line, avail.is_ok())
+                self.tool_form(ui, t, &line, avail.is_ok(), said.text())
             });
         said.show(&mut part(ui, words, "task_words"));
         let edge = ui.visuals().widgets.noninteractive.bg_stroke;
@@ -181,10 +188,19 @@ impl App {
     }
 
     /// What scrolls: what the tool works on, its form, its own lines and its search.
-    fn tool_form(&mut self, ui: &mut Ui, t: &'static dyn ShapeTool, line: &str, ready: bool) {
+    fn tool_form(
+        &mut self,
+        ui: &mut Ui,
+        t: &'static dyn ShapeTool,
+        line: &str,
+        ready: bool,
+        said: Option<&str>,
+    ) {
         let d = t.descriptor();
-        // a tool's own lead follows the line: it needs the panel to know the unit lengths are shown in
-        match lead(d.id).filter(|_| ready).and_then(|f| f(self, ui)) {
+        // a tool's own lead follows the line, unless it is what the panel says at the bottom: it needs the panel to know the unit
+        // lengths are shown in
+        let found = lead(d.id).filter(|_| ready).and_then(|f| f(self, ui));
+        match found.filter(|found| said != Some(found)) {
             Some(found) => ui.label(format!("{line} {found}")),
             None => ui.label(line),
         };
@@ -264,6 +280,10 @@ impl Said {
             (crate::msg::height(ui, &text, width) + 2. * space::S).min(most)
         });
         Self { note, height }
+    }
+
+    fn text(&self) -> Option<&str> {
+        self.note.as_ref().map(|(_, text)| text.as_str())
     }
 
     fn show(&self, ui: &mut Ui) {

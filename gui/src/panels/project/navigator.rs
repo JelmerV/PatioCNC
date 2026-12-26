@@ -293,8 +293,7 @@ impl App {
     fn cut_at(&self, p: [f64; 2], tol: f64) -> Option<(OperationId, f64)> {
         let tp = &self.tp.state;
         let d = self.doc.data();
-        // the operations as they were when the toolpath was made: the list may have changed since
-        let made = tp.out_from.as_ref().map_or(&d.ops, |from| &from.ops);
+        let made = self.tp.made_ops(d);
         let main = tp.output.iter().filter_map(|o| {
             let (op, dist) = patiocnc_core::selection::pick_cut(&o.moves, p, tol)?;
             Some((made.get(op)?.id, dist))

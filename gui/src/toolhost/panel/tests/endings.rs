@@ -184,6 +184,25 @@ fn a_hidden_inspector_is_hidden_again_after_the_tool() {
     assert!(rig.has(tr("Job setup")));
 }
 
+/// Another project leaves the inspector as the person had it before the tool: shown or put away, as without a tool.
+#[test]
+fn another_project_leaves_the_inspector_as_it_was_before_the_tool() {
+    for shown in [false, true] {
+        for tool in [false, true] {
+            let mut rig = Rig::new(drawing_for(&offset::OFFSET), WIDE, 1.);
+            rig.app.ui.show_right = shown;
+            rig.settle();
+            if tool {
+                open(&mut rig.app, offset::ID);
+                rig.settle();
+            }
+            rig.app.new_project();
+            rig.settle();
+            assert_eq!(rig.app.ui.show_right, shown, "with a tool: {tool}");
+        }
+    }
+}
+
 /// An operation or Job setup that is asked for is shown, not left under the tool; a click on the drawing goes on with the tool.
 #[test]
 fn another_subject_that_is_asked_for_ends_the_tool() {
@@ -386,4 +405,45 @@ fn a_change_of_unit_keeps_the_values() {
     assert!(!rig.has("25.4") && rig.texts.iter().any(|(t, _)| t == "1"));
     let v = rig.app.tools.host.values_of(offset::ID).unwrap();
     assert_eq!(v.length(offset::DISTANCE), Some(25.4));
+}
+
+/// Apply is grey while the plan on screen has nothing in it, and says why; it comes back with something to do. The panel says it
+/// once.
+#[test]
+fn apply_is_grey_when_there_is_nothing_to_do() {
+    use patiocnc_core::tools::{clean, fit_joints};
+    let count = |rig: &Rig, text: &str| rig.texts.iter().filter(|(t, _)| t.contains(text)).count();
+    for (id, why) in [
+        (clean::ID, "Nothing to clean up."),
+        (fit_joints::ID, "No joints were found in these shapes."),
+    ] {
+        let t = tools::find(id).unwrap();
+        let mut rig = Rig::with(t, WIDE, 1.);
+        let apply = |rig: &mut Rig| {
+            let steps = rig.app.doc.history().undo_len();
+            let at = rig.button("Apply").center();
+            rig.click(at);
+            rig.app.doc.history().undo_len() - steps
+        };
+        assert_eq!(apply(&mut rig), 1, "{id:?}: something to do");
+        rig.app.set_up(|d| {
+            d.loops = vec![
+                shapes::new_circle([60., 60.], 20., None),
+                shapes::new_circle([140., 60.], 20., None),
+            ];
+        });
+        let all = rig.app.doc.data().loops.iter().map(|l| l.id).collect();
+        rig.app.doc.set_selection(all);
+        rig.app.open_tool_window(ToolWin::Shape(id));
+        rig.settle();
+        assert_eq!(count(&rig, why), 1, "{id:?}: {:?}", inspector(&rig));
+        rig.frame(vec![Event::PointerMoved(rig.button("Apply").center())]);
+        rig.settle();
+        rig.settle();
+        assert_eq!(count(&rig, why), 2, "{id:?}: the button says it too");
+        rig.frame(vec![Event::PointerMoved(Pos2::new(700., 300.))]);
+        rig.settle();
+        assert_eq!(apply(&mut rig), 0, "{id:?}");
+        assert_eq!(rig.app.tools.note, None, "{id:?}: it was not run");
+    }
 }

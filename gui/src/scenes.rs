@@ -129,7 +129,7 @@ pub struct Scenes {
     pub rotate: bool,
     /// `PATIOCNC_SELECT_ONE`: select only shape 0.
     pub select_one: bool,
-    /// `PATIOCNC_ALIGN`: open the Align tool window without changing selection.
+    /// `PATIOCNC_ALIGN`: open the Align tool without changing selection.
     pub align: bool,
     /// `PATIOCNC_SHOW_SHORTCUTS`: open the Keyboard shortcuts window.
     pub show_shortcuts: bool,
@@ -147,15 +147,15 @@ pub struct Scenes {
     pub array_path: Option<usize>,
     /// `PATIOCNC_SHOW_CORNERS`: open the Corners tool with all shapes selected.
     pub show_corners: bool,
-    /// `PATIOCNC_SHOW_BOX[=dogbone]`: open the Box generator window (`=dogbone` enables dogbones).
+    /// `PATIOCNC_SHOW_BOX[=dogbone]`: open the Box tool (`=dogbone` enables dogbones).
     pub show_box: Option<String>,
-    /// `PATIOCNC_SHOW_FINGERS`: open the Finger joints window with all shapes selected.
+    /// `PATIOCNC_SHOW_FINGERS`: open the Finger joint tool with all shapes selected.
     pub show_fingers: bool,
     /// `PATIOCNC_SHOW_COMBINE`: open the Combine tool with all shapes selected.
     pub show_combine: bool,
     /// `PATIOCNC_SHOW_CLEAN`: open the Clean up tool.
     pub show_clean: bool,
-    /// `PATIOCNC_SHOW_ALIGN`: open the Align tool window with all shapes selected.
+    /// `PATIOCNC_SHOW_ALIGN`: open the Align tool with all shapes selected.
     pub show_align: bool,
     /// `PATIOCNC_SHOW_RELIEFGEN`: open the Relief generator window with all shapes selected.
     pub show_reliefgen: bool,

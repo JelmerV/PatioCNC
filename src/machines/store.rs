@@ -168,7 +168,7 @@ pub fn read_folder(dir: &Path, label: &str) -> Result<(Machine, Vec<String>), St
 }
 
 /// Why a machine that does not say its safe Z is not read: a height is never made up for it.
-fn no_safe_z(m: &Machine) -> Option<String> {
+pub(super) fn no_safe_z(m: &Machine) -> Option<String> {
     let known = m.safe.is_some_and(|z| z.is_finite() && z > 0.0);
     (!known).then(|| {
         tr("the machine has no safe Z. Write it as \"safe\", in mm, or add the machine again.")

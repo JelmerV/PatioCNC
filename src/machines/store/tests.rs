@@ -907,18 +907,23 @@ fn failed_machine_imports_leave_existing_machines_and_folders_untouched() {
         assert_eq!(snapshot(&cfg), before_disk, "{label}");
     }
 
-    // Missing safe Z is rejected by Store::import and leaves store and disk untouched.
-    let no_safe_z_zip = zip_files(&BTreeMap::from([(
-        MACHINE_JSON.to_string(),
-        r#"{"id":"shop","name":"Shop","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"post":"builtin:grbl"}"#
-            .to_string(),
-    )]))
-    .unwrap();
-    let e = l
-        .store
-        .import(&mut l.machines, &no_safe_z_zip, "shop")
-        .unwrap_err();
-    assert!(e.contains("no safe Z"), "{e}");
+    // a safe Z that is missing or no height: refused before the old machine is taken away
+    for safe in ["", r#","safe":0"#, r#","safe":-3"#] {
+        let json = format!(
+            r#"{{"id":"shop","name":"Shop","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"post":"builtin:grbl"{safe}}}"#
+        );
+        let zip = zip_files(&BTreeMap::from([(MACHINE_JSON.to_string(), json)])).unwrap();
+        for e in [
+            preview_import(&zip, &l.machines).unwrap_err(),
+            l.store.import(&mut l.machines, &zip, "shop").unwrap_err(),
+            l.store
+                .import_replacing(&mut l.machines, &zip, "shop")
+                .unwrap_err(),
+        ] {
+            assert!(e.contains("no safe Z"), "{safe}: {e}");
+        }
+        assert_eq!(l.machines.list, before_list, "{safe}");
+    }
     assert_eq!(l.machines.list, before_list);
     assert_eq!(l.machines.def, before_def);
     assert_eq!(snapshot(&cfg), before_disk);

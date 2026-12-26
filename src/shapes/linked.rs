@@ -512,6 +512,7 @@ fn materialize(d: &mut ProjectData, group: i64, paths: Vec<Path>, layer: Option<
         if l.grp != Some(group) {
             true
         } else if let Some(new) = replacement.next() {
+            super::numbers::made_again(&mut d.groups, l, &new);
             *l = new;
             true
         } else {
@@ -886,10 +887,15 @@ fn refresh_pass(
         .retain(|g| g.linked.is_none() || occupied.contains(&g.id));
     changed |= d.groups.len() != groups;
     let (ready, mut invalid) = ordered(&links, &owners);
-    for (id, def) in ready {
+    for (id, was) in ready {
         if !occupied.contains(id) {
             continue;
         }
+        // its corners have other numbers when what it follows was just made again
+        let now = d.groups.iter().find(|g| g.id == *id);
+        let now = now.and_then(|g| g.linked.clone());
+        let def = now.as_ref().filter(|f| matches!(f, Feature::Fillet { .. }));
+        let def = def.unwrap_or(was);
         // an edit of its source left no way to tell the corners it was picked on
         if matches!(def, Feature::Fillet { point_count, .. } if *point_count == Some(super::numbers::LOST))
         {

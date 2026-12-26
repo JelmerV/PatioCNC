@@ -5,10 +5,22 @@ use super::{commit, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
 use crate::ids::OperationId;
-use crate::model::{LoopData, ProjectData, TabPt};
+use crate::model::{LoopData, ProjectData, ShapeGroup, TabPt};
 use crate::shapes::keep::{start_after, tabs_after, Kept};
 use crate::shapes::numbers;
 use std::collections::BTreeMap;
+
+/// The changes that make the groups of `d` with the numbers of `groups` these.
+pub(super) fn put_back(groups: &[ShapeGroup], d: &ProjectData) -> Vec<Change> {
+    let other = |v: &&ShapeGroup| d.groups.iter().any(|g| g.id == v.id && g != *v);
+    let replace = |v: &ShapeGroup| ListEdit::Replace {
+        id: v.id,
+        value: v.clone(),
+    };
+    (groups.iter().filter(other))
+        .map(|v| Change::Group(replace(v)))
+        .collect()
+}
 
 /// Puts each of `shapes` in the place of the shape with its id, as one step called `label` or, with `began`, a frame of the open
 /// gesture. The start they come with is not looked at: it is always worked out here, from the place of the start of the shape
@@ -63,12 +75,7 @@ pub(super) fn reshape(
             changes.push(Change::Shape(edit));
         }
     }
-    for value in groups {
-        if d.groups.iter().any(|g| g.id == value.id && *g != value) {
-            let id = value.id;
-            changes.push(Change::Group(ListEdit::Replace { id, value }));
-        }
-    }
+    changes.extend(put_back(&groups, d));
     for (id, list) in lists {
         let Some(o) = d.ops.iter().find(|o| o.id == id) else {
             continue;

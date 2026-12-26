@@ -19,6 +19,7 @@ mod lost_values;
 mod panel_intents;
 mod picked_corners;
 mod regen;
+mod stacked_corners;
 mod tab_succession;
 
 fn op1() -> OperationId {

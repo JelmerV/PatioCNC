@@ -114,7 +114,9 @@
   writes its definition, and the Part can be cut in one place only. A linked pocket whose plug is cut has
   exactly one plug, which fits it: `check_cutting` refuses anything else, on the drawing too (a project with one opens and keeps its data, but
   gives the reason instead of a program until corrected). Loose outlines are what
-  the feature makes, point for point. The fillet of a curve that came out of a mirrored group is the exception: it may start at another point. The group editor shows a group on the stock but
+  the feature makes, point for point. The fillet of a curve that came out of a mirrored group is the exception: it may start at another point.
+  A fillet on picked corners keeps their point numbers, and `shapes::numbers` follows them whenever the outline they count on is
+  edited or made again as the result of another feature (`made_again`): a corner that cannot be told for certain unlinks the fillet. The group editor shows a group on the stock but
   stores feature settings in the group's own coordinates; a tile fill is made in those there too (`linked::scope::in_opened`), so the
   editor shows what the group makes. Ungrouping (`parts::breaking`) keeps the outlines that are cut:
   a feature the drawing does not make just so loses its link and is named in the follow note. An inlay stays linked at any angle:

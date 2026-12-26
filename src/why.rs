@@ -239,9 +239,10 @@ pub fn to_path(ctx: &crate::tools::ToolContext) -> Reason {
     in_groups(ctx, |d, sel| {
         editable(d, sel).or_else(|| in_part(d, sel)).or_else(|| {
             let keeps = |l: &crate::model::LoopData| {
-                l.primitive().is_some()
+                let had = l.primitive().is_some()
                     || !l.is_native()
-                        && (crate::shapes::drawn_as(l).is_some() || l.fillet.is_some())
+                        && (crate::shapes::drawn_as(l).is_some() || l.fillet.is_some());
+                had && made_from_settings(d, l).is_none()
             };
             (!picked(d, sel).any(keeps)).then_some(n_(
                 "Select a rectangle, ellipse, polygon or star: the selected shapes are plain paths already",

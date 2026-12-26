@@ -72,12 +72,11 @@ pub fn convert_to_curves(
 }
 
 /// `l` as a curve, with how far what was recognised lies from it; `None` when it stays as it is.
-#[allow(clippy::type_complexity)]
 fn to_curve(
     l: &LoopData,
     recognise: Option<f64>,
 ) -> Result<Option<(LoopData, Option<f64>)>, LiftError> {
-    let mut new = l.lifted()?;
+    let new = l.lifted()?;
     // a primitive is what it was drawn as: nothing is left to be recognised
     let plain = new.native().filter(|n| n.primitive().is_none());
     let found = plain.and_then(|n| Some((n.contour().recognised(recognise?)?, n.error_bound())));
@@ -94,20 +93,22 @@ fn to_curve(
     if l.is_native() {
         return Ok(None);
     }
-    new.id = l.id;
     Ok(Some((new, None)))
 }
 
 /// Makes plain paths of the primitives in `sel`: the outline stays, the values it was drawn with go. A drawn legacy rectangle, ellipse
-/// or circle becomes the curve it stands for, and a legacy fillet that could still be changed becomes part of the outline. Returns how
-/// many shapes were changed.
+/// or circle becomes the curve it stands for, and a legacy fillet that could still be changed becomes part of the outline. A shape made
+/// from settings (`why::made_from_settings`) stays as it is. Returns how many shapes were changed.
 pub fn convert_to_paths(
     doc: &mut Document,
     sel: &Selection,
 ) -> Result<Outcome<usize>, CurveCommandError> {
     let label = i18n::tr("Convert to path");
-    each(doc, sel, label, Kept::Nearest, false, |_, l| {
+    each(doc, sel, label, Kept::Nearest, false, |d, l| {
         let mut new = l.clone();
+        if why::made_from_settings(d, l).is_some() {
+            return Ok(None);
+        }
         if new.drop_primitive() {
             return Ok(Some(new));
         }

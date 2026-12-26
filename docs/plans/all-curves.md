@@ -72,7 +72,7 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 
 ### 1. One shape model
 
-- A shape is either a curve shape (its contour is authoritative, its points derived) or a legacy polyline. This plan adds no third kind and keeps `LoopData::native`, `set_native` and `drop_native` as the only doors. A polyline is lifted with a new `LoopData::lift_native`: a contour of one line per point pair, the same closure, no point moved, `ce` absent. It refuses a drill point and a shape with a `fillet` or `fj` record it cannot carry over, with the reason.
+- A shape is either a curve shape (its contour is authoritative, its points derived) or a legacy polyline. This plan adds no third kind and keeps `LoopData::native`, `set_native` and `drop_native` as the only doors. A polyline is lifted with a new `LoopData::lift_native`: a contour of one line per point pair, the same closure, no point moved, `ce` absent. It refuses a drill point and a shape with a `fillet` or `fj` record it cannot carry over, with the reason. As built in AC2a: a drawn legacy rectangle, ellipse or circle becomes its primitive when that lies within 0.01 mm of its points ([rules](../architecture/document.md)).
 - Decisions stay in core with tests; the GUI draws the core's answer. Every write is a named command through `Document`, one undo step per gesture.
 - The CVD4 amendment stays: a tool that still cannot keep a curve runs, a notice names the shapes that became polylines and Undo restores them. Each increment of AC3 shortens that list and updates the tool's help text and `tests/curve_tools.rs`.
 - The point budget stays: an edit that would take the project past `MAX_LOAD_POINTS` is refused.
@@ -82,7 +82,7 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 
 - Two optional keys, both only on a curve shape: `n` inside `cv` (node types, one letter per node: `c`, `s`, `y`) and `pr` beside it (the primitive record).
 - There is one project format, now 6 ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): AC1b raised `CURRENT_VERSION` once for both keys, and the samples and fixtures were saved again.
-- Validation is central, in `model::native`: a `pr` whose contour is not the one its record builds is refused, never repaired silently; `n` of the wrong length is refused; unknown letters are refused.
+- Validation is central, in `model::native`: a `pr` whose contour is not the one its record builds is refused, never repaired silently (compared within 1e-6 mm, because sin and cos differ between computers); `n` of the wrong length is refused; unknown letters are refused.
 - `docs/legacy.md` gets no new import rule: nothing old is rewritten.
 
 ### 3. Curve intersection (`src/curve/intersect.rs`, new)

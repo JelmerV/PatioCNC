@@ -396,3 +396,44 @@ fn reversing_and_plain_paths_leave_the_outline_as_it_is() {
     assert_eq!(drawn_as(shape(&d, old)), Some(DrawnAs::Circle));
     assert!(shape(&d, old).primitive().is_none());
 }
+
+/// Copies, live copies of a group turned and mirrored, and ungrouping all move the record with the outline.
+#[test]
+fn copies_and_placed_groups_keep_the_primitive() {
+    let mut d = doc();
+    let id = drawn(&mut d, [0.0, 0.0], [40.0, 20.0], 4.0);
+    crate::commands::modify::duplicate(&mut d, &Selection::from([id])).expect("copies");
+    let copy = *d.selection().iter().next().expect("the copy");
+    assert_eq!(drawn_as(shape(&d, copy)), drawn_as(shape(&d, id)));
+
+    let all = Selection::from([id, copy]);
+    d.set_selection(all.clone());
+    crate::commands::groups::group(&mut d, &all).expect("groups");
+    let group = d.selection().clone();
+    let n = curves::set_primitive_value(&mut d, &group, Value::Radius(2.5), false).expect("sets");
+    assert_eq!(n.value, 2);
+    crate::commands::groups::duplicate_linked(&mut d, &group, [100.0, 0.0]).expect("copies");
+    crate::commands::run(&mut d, None, |d| {
+        let i = d.instances.last_mut().expect("the copy");
+        (i.rot_deg, i.mirror) = (30.0, true);
+    })
+    .expect("turns");
+    // a group with linked copies is changed in the group itself
+    refused(&mut d, |d| {
+        curves::set_primitive_value(d, &group, Value::Radius(1.0), false)
+    });
+    let both: Selection = d.data().instances.iter().map(|i| i.id).collect();
+    let before = d.data().loops.len();
+    crate::commands::groups::ungroup(&mut d, &both).expect("ungroups");
+    let radii: Vec<_> = (d.data().loops.iter())
+        .filter(|l| l.primitive().is_some())
+        .map(|l| shapes::corner_radius(l).map(|r| (r * 1000.0).round()))
+        .collect();
+    assert!(d.data().loops.len() >= before + 4);
+    assert_eq!(radii, [Some(2500.0); 4]);
+    let text = crate::save_project(d.file()).expect("saves");
+    assert_eq!(
+        crate::load_project(&text).expect("opens").data.loops,
+        d.data().loops
+    );
+}

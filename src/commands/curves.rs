@@ -1,9 +1,10 @@
 //! Commands on native curve shapes (native curves CV2a, increment 3): add a contour, set a shape's contour (the commit of a
 //! node or handle drag, a split, a change of segment kind, open or close), the node edits ([`nodes`]), reverse, and the
-//! conversions ([`convert`]). An edit of a polyline lifts it to a curve in the same step (curves everywhere AC2a). Each is one undo step, or with `continuous` a frame of the open gesture; the shape's undo record is the whole
-//! shape, contour included, so Undo and Redo bring back the exact curve. A shape that is locked, linked, generated or placed
-//! by a Part instance is refused with its reason (`why::editable`). A batch that would take the project past the points a
-//! file can be opened with is refused by the document (`EditError::TooManyCurvePoints`).
+//! conversions ([`convert`]). An edit of a polyline lifts it to a curve in the same step (curves everywhere AC2a). Each is one
+//! undo step, or with `continuous` a frame of the open gesture; the shape's undo record is the whole shape, contour included,
+//! so Undo and Redo bring back the exact curve. A shape that is locked, linked, generated or placed by a Part instance is
+//! refused with its reason (`why::editable`). A batch that would take the project past the points a file can be opened with is
+//! refused by the document (`EditError::TooManyCurvePoints`).
 use crate::curve::{Contour, CurveError, Remap, Seg, SegType};
 use crate::document::edit::EditError;
 use crate::document::Document;
@@ -209,8 +210,7 @@ pub fn add_circle(
 /// place on the outline (`shapes::keep`): on a segment that is as it was they do not move, on one that changed they stay at
 /// the same parameter, and where the segments are others they go to the nearest place. An opened curve has no chosen start.
 /// A polyline becomes a curve in the same step. A primitive becomes a plain path, but one whose contour is as it was, or in a gesture
-/// is again as it was before, keeps its record.
-/// With `continuous`, a frame of the open gesture (a drag), which `Document::end_continuous` records as one step.
+/// is again as it was before, keeps its record. With `continuous`, a frame of the open gesture (a drag), which `Document::end_continuous` records as one step.
 pub fn set_contour(
     doc: &mut Document,
     id: ObjectId,

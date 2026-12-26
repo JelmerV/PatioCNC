@@ -573,6 +573,16 @@ impl App {
         edit
     }
 
+    /// Why Apply would change nothing: the plan on screen has nothing in it. `ready`: the tool has what it needs and makes something
+    /// new. A plan that is left to Apply is not known before.
+    fn nothing_to_do(&mut self, t: &'static dyn ShapeTool, ready: bool) -> Option<String> {
+        if !ready || plans_on_apply_only(self, t.descriptor()) {
+            return None;
+        }
+        let plan = self.shown_plan(t)?;
+        plan.edits.is_empty().then(|| plan.message()).flatten()
+    }
+
     /// What the open tool has to say: a warning of its plan, or why the last Apply changed nothing.
     fn tool_says(
         &mut self,

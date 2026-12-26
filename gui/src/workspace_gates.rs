@@ -209,7 +209,7 @@ fn a_finding_is_said_once_and_only_in_the_list() {
     }
 }
 
-/// The export review counts the findings and leads to the list; it no longer prints them.
+/// The export review counts the findings first and leads to the list; it no longer prints them.
 #[test]
 fn the_export_review_counts_the_findings_and_links_to_the_list() {
     let mut rig = Rig::with_findings();
@@ -219,6 +219,11 @@ fn the_export_review_counts_the_findings_and_links_to_the_list() {
         assert_eq!(rig.all(msg).len(), 0, "{msg}");
     }
     let link = rig.button(tr("Review warnings…"));
+    let job = rig.all(tr("Review job"))[0];
+    assert!(
+        link.bottom() <= job.top(),
+        "above the operations, however many there are"
+    );
     rig.click(link.center());
     assert!(!rig.app.ui.win.export, "the review gives way to the list");
     assert_eq!(rig.all(DEEP).len(), 1);

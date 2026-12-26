@@ -899,6 +899,10 @@ impl App {
                     let why = self.export_blocked();
                     self.say(Level::Warning, why.unwrap_or_else(|| no_program().into()));
                 }
+                _ if self.ui.dlg.is_some() => self.say(
+                    Level::Warning,
+                    tr("The G-code was not exported: another file dialog is open. Close that one and export again.").into(),
+                ),
                 snap => {
                     self.tp.export.export_snap = snap;
                     self.ui.win.export = false;

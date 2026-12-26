@@ -6,6 +6,7 @@
 //! without a G (`X23.000`), comments and the message of a stop left out.
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::ProjectData;
+use crate::modes::XyZero;
 use crate::opkind::OpKind;
 use crate::toolpath::Output;
 use crate::Units;
@@ -41,6 +42,27 @@ fn runs(data: &ProjectData, o: &crate::model::Operation) -> bool {
     }
 }
 
+/// The zero in the program's stock comment ([`crate::toolpath::zero_text`]), which is always in English, in the language shown.
+/// `None` for the words of a post of its own.
+fn zero_told(comment: &str) -> Option<String> {
+    let (xy, z) = comment
+        .strip_prefix("XY0 = ")?
+        .split_once(" of stock, Z0 = ")?;
+    let corner = XyZero::ALL.into_iter().find(|c| c.words() == xy)?;
+    let z = match z {
+        "top surface" => tr("top surface").to_string(),
+        "stock bottom" => tr("stock bottom").to_string(),
+        _ => {
+            let height = z.strip_prefix("stock bottom + ")?;
+            tr_f("stock bottom + {height}", &[("height", &height)])
+        }
+    };
+    Some(tr_f(
+        "XY0 = {corner} of stock, Z0 = {z}",
+        &[("corner", &crate::setupsheet::zero_name(corner)), ("z", &z)],
+    ))
+}
+
 pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> Vec<Row> {
     describe_until(data, out, units, piece, &|| false).unwrap_or_default()
 }
@@ -64,7 +86,7 @@ fn describe_until(
         (out.comments == crate::post::CommentStyle::None && !piece)
             .then(|| crate::toolpath::zero_text(&data.stock, units))
     });
-    if let Some(z) = zero {
+    if let Some(z) = zero.map(|z| zero_told(&z).unwrap_or(z)) {
         // "in G54" only when the program selects it: a post without coordinate systems (Marlin, zero set with G92) writes none
         rows.push(row(
             tr("Zero"),
@@ -559,6 +581,24 @@ mod tests {
         out.lines.remove(at);
         let r = describe(&f.data, &out, Units::Metric, false);
         assert!(get(&r, "Before you start").unwrap().warn);
+    }
+
+    /// Every zero a job can have is said word for word as the G-code has it, but through the words that are translated.
+    #[test]
+    fn every_zero_is_read_from_the_program() {
+        let mut st = crate::shapes::blank_project().data.stock;
+        st.zh = 2.5;
+        for corner in XyZero::ALL {
+            st.zr = corner.wire().into();
+            for zm in ["top", "h", "bottom"] {
+                st.zm = zm.into();
+                for units in [Units::Metric, Units::Imperial] {
+                    let text = crate::toolpath::zero_text(&st, units);
+                    assert_eq!(zero_told(&text), Some(text.clone()), "{text}");
+                }
+            }
+        }
+        assert_eq!(zero_told("XY0 = the middle of the vice"), None);
     }
 
     #[test]

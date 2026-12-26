@@ -1,6 +1,5 @@
 //! Operation card body rendering: delegates picture/relief and advanced sections to child modules.
 
-use patiocnc_core::checks::into_table;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::selection::Selection;
 
@@ -201,7 +200,7 @@ pub(super) fn show_card_body(
         changed |= rows::finish_steps(ui, id, p, tools, l1);
     }
     // Keep the spoilboard warning visible even when the depth section is closed.
-    if into_table(p.depth, stock_t) && !k.is_pen() && !opkind::shows(k, Setting::Overrun, p) {
+    if opkind::depth::too_deep_for_stock(p, stock_t) {
         crate::msg::line(ui, crate::app::Level::Warning, &tr_f("Depth is more than the stock thickness ({t} mm): the cutter would go through into the spoilboard.", &[("t", &stock_t)]));
     }
     // Path

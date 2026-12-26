@@ -581,3 +581,50 @@ fn the_work_coordinate_choice_reaches_the_gcode() {
         g.lines().take(8).collect::<Vec<_>>().join(" | ")
     );
 }
+
+/// The files add up to the job's time: a plug piece is a file of its own and is not in the main one as well.
+#[test]
+fn a_plug_piece_is_counted_once() {
+    let mut a = app("two_ops_toolchange.project.json");
+    a.edit(None, |d| {
+        d.loops
+            .push(patiocnc_core::shapes::new_circle([60., 60.], 10., None));
+        patiocnc_core::ids::normalize(d);
+        let shape = d.loops.last().unwrap().id;
+        patiocnc_core::shapes::add_inlay(d, &[shape].into_iter().collect());
+        let n = d.ops.len();
+        let (pocket, plug) = (d.ops[n - 2].id, d.ops[n - 1].id);
+        let piece = patiocnc_core::pieces::default_piece(&d.stock);
+        patiocnc_core::shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+    });
+    a.regenerate();
+    let (n, job) = (a.doc.data().ops.len(), &mut a.tp);
+    let t = job.total_timing(n).unwrap();
+    let whole = t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits;
+    for mode in [Split::One, Split::PerOperation, Split::PerTool] {
+        let files = file_list(&a.doc, &mut a.tp, mode, "job");
+        assert!(files.last().unwrap().0.contains("plug"), "{files:?}");
+        let sum: f64 = files.iter().map(|f| f.1.unwrap()).sum();
+        assert!(sum <= whole + 1e-9, "{mode:?}: {sum} of {whole}, {files:?}");
+        assert!(sum > 0.95 * whole, "{mode:?}: {sum} of {whole}, {files:?}");
+        if mode == Split::One {
+            assert!((sum - whole).abs() < 1e-9, "{sum} of {whole}");
+        }
+    }
+}
+
+/// Another file dialog is open: the export window stays, and says why no file is asked for.
+#[test]
+fn export_waits_for_another_file_dialog() {
+    let mut a = app("two_ops_toolchange.project.json");
+    a.finish_checks();
+    a.ui.win.export = true;
+    a.ui.export_ack = Some(a.checks_key());
+    a.save_as_dialog();
+    assert!(a.ui.dlg.is_some());
+    a.export_from_window();
+    assert!(a.ui.win.export, "the window is still there");
+    let said = a.ui.error.clone().unwrap_or_default();
+    assert!(said.contains("another file dialog is open"), "{said}");
+    assert!(a.tp.export.export_snap.is_none());
+}

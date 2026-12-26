@@ -331,7 +331,13 @@ impl App {
         };
         self.tp.state.gcode_part = now(self.tp.state.gcode_part);
         let v3 = &mut self.ui.v3;
+        // the 3D view aims at a part once, when it shows another one than it was built for: what stands there of a piece that is gone is
+        // of no part of this program, so the camera goes to the one that takes its place
+        let gone = v3.built_part > 0 && now(v3.built_part) == 0;
         (v3.part, v3.built_part) = (now(v3.part), now(v3.built_part));
+        if gone {
+            v3.built_part = usize::MAX;
+        }
         self.tp.state.gen_ms = ms;
         self.record_generation(ms, false);
         // the warnings are worked out beside the UI: they replay the whole program. The ones of the program before stay until the

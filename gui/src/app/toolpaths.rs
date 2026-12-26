@@ -4,7 +4,7 @@ use super::{Document, ExportDone, ExportSnapshot, PiecePart};
 use crate::jobs::Job;
 use crate::memo::Memo;
 use patiocnc_core::ids::OperationId;
-use patiocnc_core::model::ProjectData;
+use patiocnc_core::model::{Operation, ProjectData};
 use patiocnc_core::toolpath::{OpTime, Output, Timing};
 use patiocnc_core::Units;
 use std::collections::BTreeSet;
@@ -261,6 +261,22 @@ impl Toolpaths {
     /// True while the toolpath on hand does not match the drawing yet (a change waits, or the new toolpath is being worked out).
     pub fn gen_stale(&self) -> bool {
         self.state.gen_pending || self.jobs.gen_job.is_some()
+    }
+
+    /// The operations the program on hand was made from: its moves, its times and what was found in it name an operation by its place
+    /// among these, which can be another operation's place in the project `now`.
+    pub fn made_ops<'a>(&'a self, now: &'a ProjectData) -> &'a [Operation] {
+        self.state.out_from.as_ref().map_or(&now.ops, |d| &d.ops)
+    }
+
+    /// The names of the separate pieces, in the order of the parts after the first, each by the number its operation has `now`.
+    pub fn piece_names(&self, now: &ProjectData) -> Vec<String> {
+        let number = |pp: &PiecePart| {
+            let ops = &mut now.ops.iter();
+            let at = ops.position(|o| o.id == pp.job.op_id);
+            patiocnc_core::pieces::piece_name(at.unwrap_or(pp.job.op_index))
+        };
+        self.state.pieces.iter().map(number).collect()
     }
 
     /// The program the Job summary and the G-code tab show: the main one, or that of the plug piece picked there.

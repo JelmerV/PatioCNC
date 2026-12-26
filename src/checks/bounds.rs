@@ -123,6 +123,17 @@ pub(super) fn z_travel(d: &ProjectData, out: &Output, mc: &Machine) -> Option<Fi
             ));
         }
     }
+    let mut msg = tr_f(
+        "The tool lifts {lift} mm above the {t} mm stock: together more than the machine's Z travel ({z} mm).",
+        &[
+            ("t", &format!("{t:.1}")),
+            ("lift", &format!("{lift:.1}")),
+            ("z", &format!("{:.1}", mc.z)),
+        ],
+    );
+    for a in advice {
+        msg = format!("{msg} {a}");
+    }
     Some(Finding {
         remedy: None,
         clamps: vec![],
@@ -131,15 +142,7 @@ pub(super) fn z_travel(d: &ProjectData, out: &Output, mc: &Machine) -> Option<Fi
         mv: None,
         at: [0.0; 3],
         count: 1,
-        msg: tr_f(
-            "The tool lifts {lift} mm above the {t} mm stock: together more than the machine's Z travel ({z} mm). {advice}",
-            &[
-                ("t", &format!("{t:.1}")),
-                ("lift", &format!("{lift:.1}")),
-                ("z", &format!("{:.1}", mc.z)),
-                ("advice", &advice.join(" ")),
-            ],
-        ),
+        msg,
     })
 }
 

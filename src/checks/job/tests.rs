@@ -7,7 +7,7 @@ use crate::shapes;
 use crate::Units;
 
 /// A square to cut out, and an inlay whose plug is cut from a piece of its own.
-fn job() -> ProjectData {
+pub(crate) fn job() -> ProjectData {
     let load = |text| crate::load_project(text).unwrap().data;
     let mut d = load(include_str!(
         "../../../tests/data/two_ops_toolchange.project.json"
@@ -386,10 +386,71 @@ fn the_warnings_of_a_job_are_the_most_serious_first_and_name_their_piece() {
         .unwrap()];
     let n = plug + 1;
     assert_eq!(
-        sentence(&parts, *part, f),
+        sentence(&parts, *part, f, Units::Metric, &[]),
         format!("Plug piece (operation {n}): Operation {n}: of the plug")
     );
-    assert_eq!(sentence(&parts, 0, f), f.msg);
+    assert_eq!(sentence(&parts, 0, f, Units::Metric, &[]), f.msg);
+}
+
+/// What is written for a job in inches says its lengths in inches.
+#[test]
+fn a_warning_is_said_in_the_units_of_the_job() {
+    let mut d = job();
+    d.ops[0].p.depth = d.stock.t + 2.54;
+    let parts = made(&d);
+    let all = warnings(&d, &parts);
+    let (part, deep) = all
+        .iter()
+        .find(|(_, f)| f.kind == Kind::Spoilboard)
+        .unwrap();
+    let said = |units| sentence(&parts, *part, deep, units, &[]);
+    assert!(
+        said(Units::Metric).contains(" 2.54 mm "),
+        "{}",
+        said(Units::Metric)
+    );
+    let inches = said(Units::Imperial);
+    assert!(
+        inches.contains(" 0.1 in ") && !inches.contains("mm"),
+        "{inches}"
+    );
+}
+
+/// Checks that stop with an error end as "Checks did not run" among what is known without them, on paper too: once, with the findings
+/// of the other checks and what the generator said.
+#[test]
+fn a_fault_in_the_checks_is_said_and_stops_nothing() {
+    let mut d = job();
+    d.ops[0].p.depth = d.stock.t + 2.;
+    shapes::translate(&mut d.loops[0], -150.0, 0.0);
+    let mut parts = made(&d);
+    parts[1].out.notes = vec![Note::warning("⚠ of the plug").op(d.ops.len() - 1)];
+    let info = crate::setupsheet::SheetInfo {
+        version: "1".into(),
+    };
+    let drawn = super::super::drawing(&d);
+    let drawn = drawn.iter().find(|f| f.kind == Kind::OutsideStock).unwrap();
+    for of in [None, Some(Of::Drawing), Some(Of::Programs)] {
+        FAULT.set(of);
+        let all = warnings(&d, &parts);
+        let sheet = crate::setupsheet::html(&d, &parts, Units::Metric, &info, "job");
+        FAULT.set(None);
+        let kind = |k: Kind| all.iter().filter(|(_, f)| f.kind == k).count();
+        assert_eq!(kind(Kind::Unchecked), usize::from(of.is_some()), "{of:?}");
+        let by_drawing = said(&all, &drawn.msg).len();
+        assert_eq!(by_drawing, usize::from(of != Some(Of::Drawing)), "{of:?}");
+        // without the drawing's word for it, the generator's stays
+        assert!(kind(Kind::OutsideStock) > 0, "{of:?}");
+        assert_eq!(
+            kind(Kind::Spoilboard) > 0,
+            of != Some(Of::Programs),
+            "{of:?}"
+        );
+        assert_eq!(said(&all, "of the plug").len(), 1, "{of:?}");
+        let none = "<li class=\"warn\">Checks did not run</li>";
+        assert_eq!(sheet.matches(none).count(), kind(Kind::Unchecked), "{of:?}");
+        assert!(sheet.trim_end().ends_with("</html>"));
+    }
 }
 
 /// The files of a split program: what the one program said is not said again, and what all of them say is said once.
@@ -470,7 +531,7 @@ fn the_same_clamps_are_one_line() {
     assert_eq!(said(1), "of 2");
     assert!(said(3).starts_with("The tool holder of operations 1 and 5 runs into 2 clamps."));
     // where there is no title above it, the sentence says which clamps
-    let alone = sentence(&[], 0, rows[0].1);
+    let alone = sentence(&[], 0, rows[0].1, Units::Metric, &[]);
     assert_eq!(alone, "Tool hits clamps 1 and 2: of 0");
 }
 
@@ -581,6 +642,43 @@ fn a_shape_too_narrow_for_the_tool_is_told_once() {
     d.tools.push(thin);
     d.ops[1].p.rest = Some("thin".into());
     assert_eq!(of(&d), [Kind::ToolNotUsed]);
+}
+
+/// The name of a cutter stays as the tool table says it in a warning said in inches, also in the sentences that are not translated.
+#[test]
+fn a_cutters_name_is_not_a_length() {
+    let mut d = job();
+    let name = "6 mm flat end mill";
+    let id = d.ops[0].p.tool.clone();
+    let t = d.tools.iter_mut().find(|t| t.id == id).unwrap();
+    (t.name, t.flute, t.dia) = (name.into(), 1.0, 6.0);
+    d.ops[0].p.kind = OpKind::Pocket;
+    d.ops[0].p.depth = 5.0;
+    let mut narrow = d.ops[0].clone();
+    narrow.id = d.new_operation_id();
+    d.ops = vec![d.ops[0].clone(), narrow];
+    d.loops = vec![];
+    for (k, r) in [(0, 20.0), (1, 1.5)] {
+        let mut l = shapes::new_circle([60. + 60. * k as f64, 60.], r, None);
+        l.ops = vec![d.ops[k].id];
+        d.loops.push(l);
+    }
+    normalize(&mut d);
+    let parts = made(&d);
+    let names = crate::unit_text::tool_names(&d.tools);
+    let mut all = String::new();
+    for (part, f) in warnings(&d, &parts) {
+        all += &sentence(&parts, part, &f, Units::Imperial, &names);
+        all.push('\n');
+    }
+    let has = |t: &str| assert!(all.contains(t), "{t}\n{all}");
+    has("cuts 0.197 in deep, but the 6 mm flat end mill has only 0.039 in of cutting length");
+    has("the 6 mm flat end mill does not fit: the shape is at most 0.117 in wide");
+    assert_eq!(
+        all.matches("mm").count(),
+        all.matches("mm flat end mill").count(),
+        "{all}"
+    );
 }
 
 mod several;

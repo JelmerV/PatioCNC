@@ -39,7 +39,7 @@ The three steps, menus, panels, layers and clamps, preferences, messages and upd
 - On an empty drawing, open Draw for shape tools and their keys, Import for files, or Sample projects for a worked example. You can also drop a file on the drawing.
 - Tools that change shapes (Offset, Fillet and chamfer, Combine, Clean up, Nest, Finger joint, Box, Fit joints) open in the inspector, so the
   drawing and its preview stay in view. The settings scroll; **Apply** and **Close** stay at the bottom, in the same place for every tool.
-  Apply is grey while there is nothing to do and says why when you point at it. Offset, Fillet and chamfer, Clean up and Nest stay open after
+  Apply is grey while there is nothing to do and says why when you point at it, except where the tool cannot know that before (a very large drawing, a box or fitted set that is changed). Offset, Fillet and chamfer, Clean up and Nest stay open after
   Apply, to go again; the others end. Close, the ×, Esc or a right-click on the drawing ends a tool without changing anything, and the
   inspector shows again what it showed before. So does another step. Opening Job setup or an operation ends the tool too. In a window too
   narrow for the inspector the tool lies over the drawing: click the drawing to put it away and pick shapes or points, with the preview still

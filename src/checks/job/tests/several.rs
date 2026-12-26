@@ -66,7 +66,8 @@ fn and_a_cut(mut d: ProjectData) -> ProjectData {
 fn all(d: &ProjectData) -> Vec<String> {
     let parts = made(d);
     let all = warnings(d, &parts).into_iter();
-    all.map(|(part, f)| sentence(&parts, part, &f)).collect()
+    all.map(|(part, f)| sentence(&parts, part, &f, Units::Metric, &[]))
+        .collect()
 }
 
 /// How many shapes of the first operation the program does not cut in.

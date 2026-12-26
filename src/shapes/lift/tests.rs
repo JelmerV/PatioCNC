@@ -15,7 +15,7 @@ fn poly(r: &mut Rng, n: usize, closed: bool) -> LoopData {
 
 #[test]
 fn a_polyline_becomes_lines_through_the_same_points() {
-    let mut r = Rng(0x5eed_1f7);
+    let mut r = Rng(0x05ee_d1f7);
     for i in 0..500 {
         let closed = i % 2 == 0;
         let n = 3 + (r.unit() * 60.0) as usize;
@@ -73,7 +73,7 @@ fn what_cannot_be_carried_over_is_refused_with_its_reason() {
 /// Whatever was done to a drawn shape, the primitive it lifts to starts where it does, goes the same way and is its outline.
 #[test]
 fn a_drawn_shape_becomes_the_primitive_it_was_drawn_as() {
-    let mut r = Rng(0x5eed_2f7);
+    let mut r = Rng(0x05ee_d2f7);
     let mut primitives = 0;
     for i in 0..600 {
         let a = [100.0 * r.unit(), 100.0 * r.unit()];

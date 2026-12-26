@@ -107,10 +107,10 @@ fn canonical_turn(deg: f64) -> f64 {
 /// The sine and cosine of a turn in degrees, exact at right angles.
 fn sin_cos(deg: f64) -> (f64, f64) {
     match deg {
-        d if d == 0.0 => (0.0, 1.0),
-        d if d == 90.0 => (1.0, 0.0),
-        d if d == 180.0 => (0.0, -1.0),
-        d if d == 270.0 => (-1.0, 0.0),
+        0.0 => (0.0, 1.0),
+        90.0 => (1.0, 0.0),
+        180.0 => (0.0, -1.0),
+        270.0 => (-1.0, 0.0),
         d => d.to_radians().sin_cos(),
     }
 }

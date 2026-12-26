@@ -44,8 +44,12 @@ pub(crate) use self::tools::{on_screen, CurveMarks, CurveMarksKey};
 /// Whether Esc belongs to the drawing this frame: a session (tabs, points), an open tool window, a drag, rotate handles or a
 /// drawing tool. Those answer Esc before a docked inspector override is dismissed (a floating panel still closes first).
 pub fn claims_escape(app: &App) -> bool {
+    app.tools.any_open() || works_in_drawing(app)
+}
+
+/// [`claims_escape`] without the tool windows.
+pub fn works_in_drawing(app: &App) -> bool {
     tools::session(app).is_some()
-        || app.tools.any_open()
         || !matches!(app.canvas.drag, Drag::None)
         || app.canvas.rotate_mode
         || (app.canvas.mode != Mode::Select && app.ui.canvas_policy().draw)

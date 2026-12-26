@@ -179,8 +179,11 @@ impl App {
         match action {
             Gesture::Pick(_) if self.ui.step == Step::Export => self.ui.v3.go_to_operation(id),
             Gesture::Pick(add) => {
-                self.leave_tool();
-                self.pick_operation(id, add)
+                // the inspector shows the operation again: a second click lets it go
+                let only = self.ui.op_sel.len() <= 1 && self.doc.data().act == Some(id);
+                if !self.leave_tool() || add || !only {
+                    self.pick_operation(id, add)
+                }
             }
             Gesture::Edit => self.inspect_operation(ctx, id),
             Gesture::Eye(only) => self.operation_eye(id, only),

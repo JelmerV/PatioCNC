@@ -398,8 +398,10 @@ impl App {
             && !widgets::any_popup_open(ctx)
             && !widgets::numeric_escape(ctx)
         {
-            // the Checks list lies beside the work: what is going on in the drawing or in a text field ends first
-            let busy = canvas::claims_escape(self) || canvas::left_text_field(ctx);
+            // the Checks list lies beside the work: what is going on in the drawing or in a text field ends first, but not a tool
+            // whose panel is put away, which nobody sees
+            let tool = self.tools.any_open() && !toolhost::panel::put_away(self);
+            let busy = tool || canvas::works_in_drawing(self) || canvas::left_text_field(ctx);
             if let Some(id) = csd::top_dialog(ctx).filter(|id| !busy || *id != checkui::list::id())
             {
                 self.ui.win.dismiss_info(ctx, id);
@@ -434,7 +436,8 @@ impl App {
             // the shortcuts of the action list first, then the keys of the canvas's modes and drags
             // a floating panel over the drawing closes first, but after the tool that is open in it; a docked inspector waits
             // for the drawing's own Esc
-            let floats = self.ui.overlay().is_some() && toolhost::task(self).is_none();
+            let in_it = toolhost::task(self).is_some() && !toolhost::panel::put_away(self);
+            let floats = self.ui.overlay().is_some() && !in_it;
             if floats || !canvas::claims_escape(self) {
                 self.ui.dismiss_panel(ctx);
             }

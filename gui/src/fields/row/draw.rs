@@ -23,10 +23,10 @@ pub(super) fn draw_line(
         return vec![check_row(ui, cx, row)];
     }
     let h = ui.spacing().interact_size.y;
-    if plan.stacked {
-        let label = label_galley(ui, &row.label, plan.label_w);
+    if plan.stacked || plan.above.get(i).copied().unwrap_or(false) {
+        let label = label_galley(ui, &row.label, ui.available_width());
         let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(plan.label_w, label.size().y),
+            egui::vec2(ui.available_width(), label.size().y),
             egui::Sense::hover(),
         );
         let lr = paint_label(ui, section, &row, rect, label);

@@ -119,3 +119,32 @@ fn points_are_picked_for_a_tool_that_is_put_away() {
     };
     assert_eq!(corners(&after[1]), 3);
 }
+
+/// With the tool put away, Esc closes what is in front of the drawing first: the Checks list or the navigator. The next one ends
+/// the tool.
+#[test]
+fn esc_closes_what_is_in_front_before_a_tool_that_is_put_away() {
+    type Front = (&'static str, fn(&mut App), fn(&App) -> bool);
+    let fronts: [Front; 2] = [
+        ("checks", |a| a.ui.open_checks(), |a| a.ui.win.checks),
+        (
+            "navigator",
+            |a| a.ui.toggle_panel(Side::Left),
+            |a| a.ui.panel_visible(Side::Left),
+        ),
+    ];
+    for (what, open_it, there) in fronts {
+        let mut rig = Rig::with(&offset::OFFSET, NARROW, 1.);
+        let p = beside(&rig);
+        rig.click(p);
+        open_it(&mut rig.app);
+        rig.settle();
+        assert!(there(&rig.app) && rig.parts().is_none(), "{what}");
+        rig.escape();
+        assert!(!there(&rig.app), "{what}: it closes");
+        assert!(rig.app.tools.host.is_open(offset::ID), "{what}");
+        rig.escape();
+        assert_eq!(rig.app.tools.host.open, None, "{what}");
+        assert!(!rig.app.doc.selection().is_empty(), "{what}");
+    }
+}

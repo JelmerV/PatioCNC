@@ -328,6 +328,36 @@ fn a_split_export_writes_every_file_complete() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What only one of the files warns of is said with the name of that file, beside what every split asks for.
+#[test]
+fn a_warning_of_a_split_file_names_the_file() {
+    use patiocnc_core::toolpath::NoteLevel;
+    let mut a = app("hardware_m0_aircut.project.json");
+    let through = a.doc.data().stock.t + 0.2;
+    a.edit(None, |d| d.ops[0].p.depth = through);
+    a.regenerate();
+    let mut snap = a.capture_export_snapshot().expect("snapshot");
+    snap.split = Split::PerOperation;
+    // the one program did not say it
+    (std::sync::Arc::make_mut(&mut snap.output).notes).retain(|n| n.level != NoteLevel::Warning);
+    let dir = std::env::temp_dir().join(format!("patio-split-warns-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    a.tp.export.export_snap = Some(snap);
+    a.finish_dialog(crate::app::DlgKind::ExportGcode, dir.join("job.nc"));
+    while a.poll_export() {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let said = a.ui.error.as_ref().expect("a message");
+    let text = format!("{said:?}");
+    assert!(text.contains("check the note at its top"), "{text}");
+    assert!(
+        text.contains(".nc: Operation 1: depth exceeds stock"),
+        "{text}"
+    );
+    assert_eq!(text.matches("depth exceeds stock").count(), 1, "{text}");
+}
+
 /// A split export makes its files from the cache the toolpath on screen came from, reports each step, and a Cancel before
 /// writing leaves no file behind; the card's Cancel says so instead of reporting a failure.
 #[test]

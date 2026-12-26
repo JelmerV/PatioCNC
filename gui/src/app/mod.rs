@@ -273,7 +273,7 @@ pub struct ExportSnapshot {
 pub struct ExportDone {
     pub names: Vec<String>,
     pub split: bool,
-    /// The generator's warnings about the files of a split that the program on screen does not have.
+    /// The generator's warnings about the files of a split that the program on screen does not have, each with the name of its file.
     pub warnings: Vec<String>,
     /// The size of the files written, and how long writing them took (for the usage recorder).
     pub bytes: u64,

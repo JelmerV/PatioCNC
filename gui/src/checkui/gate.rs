@@ -27,13 +27,16 @@ fn shown_key() -> egui::Id {
 }
 
 impl App {
-    /// A number that stands for all the findings that count, of the toolpath and of the drawing, in whatever order.
+    /// A number that stands for all the findings that count, of the toolpath and of the drawing, in whatever order. One whose words
+    /// do not tell all of it ([`Finding::tells_all`]) is another one in every program.
     pub fn checks_key(&mut self) -> u64 {
         use std::hash::{Hash, Hasher};
         let drawn = self.drawing_checks();
+        let program = self.tp.state.out_ver;
         let key = |part: usize, f: &Finding| {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (part, f.kind, f.op, f.count, &f.msg, &f.clamps).hash(&mut h);
+            (!f.tells_all()).then_some(program).hash(&mut h);
             h.finish()
         };
         let toolpath = self.tp.state.checks.rows().map(|(p, f)| key(p, f));
@@ -45,7 +48,8 @@ impl App {
         h.finish()
     }
 
-    /// Whether an export has to ask first. The same findings are asked about once.
+    /// Whether an export has to ask first. The same program is asked about once, and so are findings that tell all they are about
+    /// when they come back unchanged.
     pub fn export_question(&mut self) -> Question {
         if let Some(why) = unavailable(&self.tp) {
             return Question::Wait(why);
@@ -105,7 +109,7 @@ fn findings(ui: &mut egui::Ui, app: &App, drawn: &Drawn, waiting: Option<&str>) 
     }
 }
 
-/// "Before you export": asked once about the same findings. Review warnings, the primary action, opens the list; Export anyway
+/// "Before you export": asked once about the same program. Review warnings, the primary action, opens the list; Export anyway
 /// accepts them and goes on where the export was; Cancel goes back.
 pub fn window(ctx: &egui::Context, app: &mut App) {
     if !app.ui.win.export_warn {
@@ -131,7 +135,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             ui.add_space(8.0);
             findings(ui, app, &drawn, waiting);
             ui.add_space(6.0);
-            ui.add(egui::Label::new(RichText::new(tr("The G-code can still be written. You will not be asked again until the warnings change.")).weak()).wrap());
+            ui.add(egui::Label::new(RichText::new(tr("The G-code can still be written. You will not be asked again while the program stays the same.")).weak()).wrap());
         });
         ui.add_space(10.0);
         ui.horizontal(|ui| {

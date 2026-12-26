@@ -147,6 +147,115 @@ fn exporting_asks_only_while_there_are_warnings_and_only_once_for_the_same_ones(
     assert!(!a.ui.win.export_warn);
 }
 
+/// Whether an export asks first, along both ways to a file: opening the export window, and *Export…* in one that was left open.
+fn asks(a: &mut App) -> bool {
+    a.ui.win.export = false;
+    a.export_gcode_dialog();
+    let opening = std::mem::take(&mut a.ui.win.export_warn);
+    a.ui.win.export = true;
+    a.export_from_window();
+    let pressing = std::mem::take(&mut a.ui.win.export_warn);
+    assert_eq!(a.tp.export.export_snap.take().is_some(), !pressing);
+    a.ui.dlg = None;
+    assert_eq!(opening, pressing);
+    pressing
+}
+
+fn accept(a: &mut App) {
+    a.ui.export_ack = Some(a.checks_key());
+}
+
+/// A program whose checks did not run says the same whatever is wrong with it: it is asked about once, and the next one again.
+#[test]
+fn an_answer_about_an_unchecked_program_is_not_for_the_next_one() {
+    let mut a = app();
+    let unchecked = |a: &mut App| {
+        a.regenerate();
+        a.tp.jobs.checks_job = Some(crate::jobs::Job::lost());
+        a.finish_checks();
+        assert!(a.tp.checks_failed());
+    };
+    unchecked(&mut a);
+    assert!(asks(&mut a));
+    accept(&mut a);
+    assert!(!asks(&mut a) && !asks(&mut a));
+    a.edit(None, |d| {
+        d.clamps.push(patiocnc_core::model::Clamp {
+            x: 60.0,
+            y: 20.0,
+            w: 20.0,
+            h: 20.0,
+            height: 20.0,
+        });
+    });
+    unchecked(&mut a);
+    assert!(asks(&mut a));
+    // what nobody knew when that answer was given
+    a.regenerate();
+    a.finish_checks();
+    let hits = |f: &Finding| f.kind == Kind::Clamp;
+    assert!(a.tp.state.checks.rows().any(|(_, f)| hits(f)));
+}
+
+/// A finding that names the first place, or a number, can be about something else in the next program with the same words. One that
+/// tells all it is about is not asked about twice.
+#[test]
+fn an_answer_is_for_what_the_words_told() {
+    let mut a = app();
+    let mut again = |kind, count, mv| {
+        let one = Finding {
+            kind,
+            count,
+            mv,
+            ..finding(0, "The same words.")
+        };
+        for _ in 0..2 {
+            a.regenerate();
+            a.tp.jobs.checks_job = None;
+            (a.tp.state.checks).set(vec![(0, one.clone())], a.doc.data());
+            a.tp.state.checks_ver = a.tp.state.out_ver;
+            if a.ui.export_ack.is_none() {
+                assert!(asks(&mut a));
+                accept(&mut a);
+                assert!(!asks(&mut a));
+            }
+        }
+        let asked = asks(&mut a);
+        a.ui.export_ack = None;
+        asked
+    };
+    assert!(again(Kind::RapidCut, 3, Some(0)));
+    assert!(again(Kind::HolderStock, 1, Some(0)));
+    assert!(again(Kind::OpenContour, 1, None));
+    // a warning of the generator: near a place, and about a setting
+    assert!(again(Kind::Setting, 1, Some(0)));
+    assert!(!again(Kind::Setting, 1, None));
+    assert!(!again(Kind::TooDeep, 1, Some(0)));
+}
+
+/// The answer goes with the project it was given for, also when the next one has the very same warnings.
+#[test]
+fn an_answer_is_not_kept_for_another_project() {
+    let mut a = app();
+    let deep = |a: &mut App| {
+        a.tp.state
+            .checks
+            .set(vec![(0, found(Kind::TooDeep, "Too deep."))], a.doc.data());
+        a.tp.jobs.checks_job = None;
+        a.tp.state.checks_ver = a.tp.state.out_ver;
+    };
+    deep(&mut a);
+    accept(&mut a);
+    assert!(!asks(&mut a));
+    a.open(&format!(
+        "{}/../tests/data/outside_holes.project.json",
+        env!("CARGO_MANIFEST_DIR")
+    ));
+    a.regenerate();
+    deep(&mut a);
+    assert!(asks(&mut a));
+}
+
 fn settled(a: &mut App) {
     a.start_generation();
     a.finish_generation();

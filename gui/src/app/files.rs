@@ -754,9 +754,12 @@ impl App {
         };
         // the files were not checked one by one before: what only they warn of is said once they are written
         let known: Vec<_> = snap.output.notes.iter().collect();
-        let made = out.iter().flat_map(|(_, o)| &o.notes);
-        let new = patiocnc_core::checks::job::only_in(made, &known);
-        let warnings = new.iter().map(|n| n.sentence()).collect();
+        let mut warnings = vec![];
+        for (p, o) in &out {
+            let file = p.file_name().unwrap_or_default().to_string_lossy();
+            let new = patiocnc_core::checks::job::only_in(o.notes.iter(), &known);
+            warnings.extend(new.iter().map(|n| format!("{file}: {}", n.sentence())));
+        }
         out.extend(Self::plug_files(&snap.pieces, path));
         if !progress.begin_writing(cancel, out.len()) {
             return Err(GenError::Cancelled);
@@ -835,20 +838,17 @@ impl App {
                 crate::app::Level::Error,
                 tr_f("Export failed: {e}", &[("e", &e)]),
             ),
-            Ok(done) if !done.warnings.is_empty() => self.say(
-                Level::Warning,
-                tr_f(
-                    "Saved {n} files: {names}. Only about these files: {warnings}",
-                    &[
-                        ("n", &done.names.len()),
-                        ("names", &done.names.join(", ")),
-                        ("warnings", &done.warnings.join(" ")),
-                    ],
-                ),
-            ),
             Ok(done) if done.split => {
                 self.ui.error = None;
-                self.say(Level::Info, tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]));
+                let mut said = tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]);
+                let level = match done.warnings.is_empty() {
+                    true => Level::Info,
+                    false => Level::Warning,
+                };
+                for warning in &done.warnings {
+                    said = format!("{said} {warning}");
+                }
+                self.say(level, said);
             }
             Ok(done) if done.names.len() > 1 => {
                 self.ui.error = None;

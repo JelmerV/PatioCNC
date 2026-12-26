@@ -145,12 +145,15 @@ fn idle(a: &App) -> Vec<usize> {
         .collect()
 }
 
+/// What a question is about: every warning with how many it stands for, and the program where that is part of it.
+type Asked = (Option<u64>, Vec<(Warning, usize, Option<u64>)>);
+
 struct Walk {
     rig: Rig,
     rng: Rng,
     dir: PathBuf,
     /// The warnings that "Export anyway" was last answered to.
-    accepted: Option<Vec<(Warning, usize)>>,
+    accepted: Option<Asked>,
     /// What the choice of a file was opened for.
     to_file: Option<ExportSnapshot>,
     log: Vec<String>,
@@ -158,6 +161,7 @@ struct Walk {
     files: usize,
     clear: usize,
     unchecked: usize,
+    idle: usize,
 }
 
 impl Walk {
@@ -176,18 +180,24 @@ impl Walk {
             .collect()
     }
 
-    /// What a question is about, which is more than the words: a warning about more moves than before is another one.
-    fn asked_about(&mut self) -> Vec<(Warning, usize)> {
+    /// What a question is about, which is more than the words: a warning about more moves than before is another one, and so is one
+    /// that does not tell all, once the program is another. Nothing is known of a program that was not checked, so an answer
+    /// about the one before is never about this one.
+    fn asked_about(&mut self) -> Asked {
         let list = self.list_is_whole();
         let drawn = self.rig.app.drawing_checks();
         let rows = order(&self.rig.app.tp, &drawn, false);
-        let count = |row: &Row| match *row {
-            Row::Toolpath(i) => self.rig.app.tp.state.checks.get(i).unwrap().count,
-            Row::Drawing(i) => drawn.findings[i].count,
+        let program = self.rig.app.tp.state.out_ver;
+        let about = |(said, row): (Warning, &Row)| {
+            let f = match *row {
+                Row::Toolpath(i) => self.rig.app.tp.state.checks.get(i).unwrap(),
+                Row::Drawing(i) => &drawn.findings[i],
+            };
+            (said, f.count, (!f.tells_all()).then_some(program))
         };
-        let mut all: Vec<_> = list.into_iter().zip(rows.iter().map(count)).collect();
+        let mut all: Vec<_> = list.into_iter().zip(&rows).map(about).collect();
         all.sort();
-        all
+        (self.rig.app.tp.checks_failed().then_some(program), all)
     }
 
     fn known(&self) -> bool {
@@ -225,16 +235,20 @@ impl Walk {
             );
             said.push(w);
         }
-        for k in idle(&self.rig.app) {
-            let about = |w: &Warning| w.0 == Some(k);
-            assert!(list.iter().any(about), "operation {k}: {list:#?}");
-        }
+        let idle = idle(&self.rig.app);
+        self.idle += idle.len();
+        let checks = &self.rig.app.tp.state.checks;
+        let unsaid = |k: &usize| {
+            let mut own = checks.rows().filter(|(_, f)| f.op == Some(*k));
+            !own.any(|(_, f)| f.kind == Kind::NoToolpath)
+        };
+        let unsaid: Vec<_> = idle.iter().filter(|k| unsaid(k)).collect();
+        assert_eq!(unsaid, [&0; 0], "{list:#?}\n{:?}", self.log);
         if failed {
             let why = tr("The checks could not run. They run again after the next change.");
             assert!(take(&(None, false, why.into())), "{list:#?}");
         }
         // the rest: operations that cut nothing, in the words of their own note, and the same line about both programs
-        let idle = idle(&self.rig.app);
         left.retain(|w| !w.0.is_some_and(|k| idle.contains(&k)) && !said.contains(w));
         assert_eq!(left, [], "nothing says these\n{:?}", self.log);
         list
@@ -309,7 +323,7 @@ impl Walk {
     fn a_file_is_allowed(&mut self) {
         assert!(self.known(), "{:?}", self.log);
         let now = self.asked_about();
-        let yes = now.is_empty() || self.accepted.as_ref() == Some(&now);
+        let yes = now.1.is_empty() || self.accepted.as_ref() == Some(&now);
         assert!(yes, "unasked: {now:#?}\n{:?}", self.log);
     }
 
@@ -484,7 +498,7 @@ impl Walk {
         if known && !open {
             // asked when it must, and no more than that
             let now = self.asked_about();
-            let due = !now.is_empty() && self.accepted.as_ref() != Some(&now);
+            let due = !now.1.is_empty() && self.accepted.as_ref() != Some(&now);
             assert_eq!(self.rig.app.ui.win.export_warn, due, "{:?}", self.log);
         }
         for _ in 0..8 {
@@ -586,7 +600,7 @@ impl Walk {
     }
 }
 
-fn walk(seed: u64, inlays: usize, steps: usize) -> [usize; 4] {
+fn walk(seed: u64, inlays: usize, steps: usize) -> [usize; 5] {
     let mut app = App::new(None);
     open(&mut app, inlays);
     app.regenerate();
@@ -606,6 +620,7 @@ fn walk(seed: u64, inlays: usize, steps: usize) -> [usize; 4] {
         files: 0,
         clear: 0,
         unchecked: 0,
+        idle: 0,
     };
     for _ in 0..steps {
         if w.log.len() > 60 {
@@ -640,13 +655,13 @@ fn walk(seed: u64, inlays: usize, steps: usize) -> [usize; 4] {
         w.all_agree();
     }
     std::fs::remove_dir_all(&w.dir).unwrap();
-    [w.asked, w.files, w.clear, w.unchecked]
+    [w.asked, w.files, w.clear, w.unchecked, w.idle]
 }
 
 #[test]
 fn no_warning_is_lost_and_none_is_exported_unasked() {
-    let mut seen = [0; 4];
-    for (seed, inlays) in [(22, 1), (23, 2), (30, 0), (45, 0)] {
+    let mut seen = [0; 5];
+    for (seed, inlays) in [(22, 1), (23, 2), (30, 0), (62, 0)] {
         let got = walk(seed, inlays, 30);
         eprintln!("seed {seed}: {got:?}");
         seen.iter_mut().zip(got).for_each(|(a, b)| *a += b);

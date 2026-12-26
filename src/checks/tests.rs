@@ -871,14 +871,14 @@ fn holder_on_the_return_to_a_right_hand_zero() {
     d.ops[0].p.ramp = false;
     d.loops[0] = crate::model::LoopData {
         ops: vec![d.ops[0].id],
-        pts: vec![10000, 10000, 40000, 10000, 40000, 30000],
+        pts: vec![50000, 10000, 20000, 10000, 20000, 30000],
         ..Default::default()
     };
     with_holder(&mut d, 12.0, 10.0);
-    // The return from (40,30) to (60,0) passes near the clamp, clear of the cutter.
+    // The return from (20,30) to (60,0) passes near the clamp, clear of the cutter.
     d.clamps.push(crate::model::Clamp {
-        x: 54.0,
-        y: 16.0,
+        x: 31.0,
+        y: 17.0,
         w: 1.0,
         h: 1.0,
         height: 18.0,

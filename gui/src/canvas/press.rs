@@ -7,8 +7,8 @@
 //!   reports in the frame of the press. A tap can come down and up in that one frame, and a window over the drawing is drawn after
 //!   the drawing answered it: so the events of that frame wait for the next ([`Held`]). While a drag runs no field gets the
 //!   keyboard, also not with Tab.
-//! - **The end.** A drag ends with the button. Esc, or a right-click where that is Esc, puts back what it changed
-//!   ([`App::put_drag_back`]). When the button came up where nobody saw it, or the window lost the focus, what the drag made stays
+//! - **The end.** A drag ends with the button. Esc, or a right-click, puts back what it changed ([`App::put_drag_back`]); that click
+//!   does nothing else. When the button came up where nobody saw it, or the window lost the focus, what the drag made stays
 //!   ([`App::end_drag`]). egui stops reporting a drag on Esc, whoever gets that key, and also when another button comes up, as after
 //!   panning during the drag: then the drag goes on.
 use super::interact::CanvasFrame;
@@ -126,7 +126,7 @@ impl App {
         let (down, other_up) = ctx.input(|i| (i.pointer.primary_down(), i.pointer.any_released()));
         if !down {
             self.end_drag();
-        } else if other_up && !std::mem::take(&mut self.ui.esc_request) {
+        } else if other_up && !resp.clicked_by(egui::PointerButton::Secondary) {
             ctx.set_dragged_id(resp.id);
         } else {
             self.put_drag_back();

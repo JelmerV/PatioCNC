@@ -1,7 +1,7 @@
 //! The values a drawn shape keeps, in the inspector (curves everywhere AC2a, decision AD3): the corner radius of a rectangle, the
 //! corners of a polygon, the points and the ratio of a star, and the width and height of a turned shape along its own sides. What they
 //! are is the core's answer (`shapes::drawn_values`), and a typed one goes to it as a frame of one undo step.
-use crate::app::{App, Level};
+use crate::app::{App, Level, NoteUntil};
 use crate::fields::{number::len_kind as len, row::Section};
 use eframe::egui::Ui;
 use patiocnc_core::commands::curves::set_primitive_value;
@@ -137,19 +137,8 @@ impl App {
         let curve = self.edited_curve();
         let r = set_primitive_value(&mut self.doc, sel, value, true);
         let done = self.curve_command(r).is_some();
-        if let (true, PrimitiveValue::Radius(typed)) = (done && sel.len() > 1, value) {
-            // of one shape the field shows the radius it has
-            let held = radius_held(self.doc.data(), sel, typed);
-            if held > 0 {
-                let r = format!("{} mm", (typed * 100.0).round() / 100.0);
-                let msg = tr_nf(
-                    held as u64,
-                    "A corner radius of {r} does not fit {n} rectangle: it has the largest that fits.",
-                    "A corner radius of {r} does not fit {n} rectangles: they have the largest that fits.",
-                    &[("r", &r), ("n", &held)],
-                );
-                self.say(Level::Info, msg);
-            }
+        if let (true, PrimitiveValue::Radius(typed)) = (done, value) {
+            self.ui.radius_typed = Some((sel.clone(), typed));
         }
         // the same corners have the same numbers, until there are more or fewer of them
         let count = |c: &Option<(_, std::rc::Rc<patiocnc_core::curve::Contour>)>| {
@@ -158,6 +147,37 @@ impl App {
         if count(&curve) != count(&self.edited_curve()) {
             self.follow_nodes(curve, |p| p);
         }
+    }
+
+    /// Once the last value of a corner radius typed for several rectangles is there: how many are too small for it. What was said about
+    /// the radius before goes.
+    pub(crate) fn say_radius_held(&mut self) {
+        if self.doc.in_continuous() {
+            return;
+        }
+        let Some((sel, typed)) = self.ui.radius_typed.take() else {
+            return;
+        };
+        let old = |n: &&(NoteUntil, String)| matches!(n.0, NoteUntil::Radius(..));
+        let old: Vec<String> = (self.ui.notes.iter().filter(old))
+            .map(|n| n.1.clone())
+            .collect();
+        self.drop_notes(&old);
+        // of one shape the field shows the radius it has
+        let held = radius_held(self.doc.data(), &sel, typed);
+        if sel.len() < 2 || held == 0 {
+            return;
+        }
+        // the message bar shows it in the unit of the app
+        let r = format!("{} mm", (typed * 1e4).round() / 1e4);
+        let msg = tr_nf(
+            held as u64,
+            "A corner radius of {r} does not fit {n} rectangle: it has the largest that fits.",
+            "A corner radius of {r} does not fit {n} rectangles: they have the largest that fits.",
+            &[("r", &r), ("n", &held)],
+        );
+        self.say(Level::Info, msg.clone());
+        self.ui.notes.push((NoteUntil::Radius(sel, typed), msg));
     }
 }
 
@@ -216,6 +236,7 @@ mod tests {
             if !down && !self.ctx.egui_wants_keyboard_input() {
                 self.app.end_gesture();
             }
+            self.app.report_refusal();
             let text = |s: &egui::epaint::ClippedShape| match &s.shape {
                 egui::Shape::Text(t) => Some(t.galley.text().to_string()),
                 _ => None,
@@ -403,6 +424,26 @@ mod tests {
         let said = r.app.ui.error.clone().unwrap_or_default();
         assert!(said.contains("12 mm does not fit 1 rectangle:"), "{said}");
         assert!(r.says("Mixed"));
+        // said once, for the last value: a step past the largest one waits until the field is left
+        r.app.ui.error = None;
+        r.type_in("drawn_radius", "5");
+        assert_eq!(r.app.ui.error, None, "5 fits a height of 10");
+        r.click("drawn_radius");
+        for _ in 0..3 {
+            r.press(Key::ArrowUp);
+            assert_eq!(r.app.ui.error, None, "not while the field has the keyboard");
+        }
+        assert!(r.app.doc.in_continuous());
+        r.press(Key::Enter);
+        assert!(r.app.ui.error.is_some());
+        // and it goes with a value that fits, or with the step that made it
+        r.type_in("drawn_radius", "5");
+        assert_eq!(r.app.ui.error, None, "it fits both again");
+        r.type_in("drawn_radius", "4");
+        r.type_in("drawn_radius", "12");
+        assert!(r.app.ui.error.is_some());
+        r.app.do_undo();
+        assert_eq!(r.app.ui.error, None, "undone");
     }
 
     #[test]

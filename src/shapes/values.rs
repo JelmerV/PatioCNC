@@ -91,9 +91,18 @@ fn own_sides(p: &Primitive) -> (f64, [f64; 2], bool) {
 
 /// How many of the rectangles `sel` could not have the corner radius `typed` (mm) and have the largest that fits.
 pub fn radius_held(d: &ProjectData, sel: &Selection, typed: f64) -> usize {
-    let radii = d.loops.iter().filter(|l| sel.contains(&l.id));
-    let radii = radii.filter_map(super::corner_radius);
-    radii.filter(|r| typed - r >= MIN_SIZE_MM).count()
+    let held = |p: &Primitive| match p.form() {
+        Form::Rect { radius } => {
+            let [w, h] = p.extent();
+            typed - radius >= MIN_SIZE_MM && w.min(h) / 2.0 - radius < MIN_SIZE_MM
+        }
+        _ => false,
+    };
+    let shapes = d.loops.iter().filter(|l| sel.contains(&l.id));
+    shapes
+        .filter_map(|l| l.primitive())
+        .filter(|p| held(p))
+        .count()
 }
 
 fn kind_of(l: &LoopData) -> DrawnKind {
@@ -256,8 +265,9 @@ mod tests {
         let (mut d, sel) = project(vec![rect(0.0, 3.0), rect(60.0, 3.0), rect(120.0, 10.0)]);
         assert_eq!(radius_held(&d, &sel, 3.0), 0);
         shapes::set_corner_radius(&mut d.loops[0], 15.0);
-        assert_eq!(radius_held(&d, &sel, 15.0), 3);
-        assert_eq!(radius_held(&d, &sel, 10.0), 1);
+        // the first and the third have 10; the second could have more than its 3
+        assert_eq!(radius_held(&d, &sel, 15.0), 2);
+        assert_eq!(radius_held(&d, &sel, 10.0), 0);
     }
 
     #[test]

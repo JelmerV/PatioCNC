@@ -742,3 +742,231 @@ fn the_command_refuses_malformed_manifests() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn mixed_supported_and_unsupported_schemas_report_cleanly() {
+    use patiocnc_core::usage::{wire, EditOutcome, Event, Renderer, Session, Stamped, SCHEMA};
+
+    let st = |t, event| Stamped { t, event };
+    let session = |schema, run, d, version: &'static str| Session {
+        schema,
+        run,
+        date: day(d),
+        version: Code::new(version),
+        os: Code::new("linux"),
+        arch: Code::new("x86_64"),
+        renderer: Renderer::Gpu,
+        language: Code::new("en"),
+        units: Code::new("mm"),
+        scale_pct: 100,
+    };
+
+    // 1. Schema 1 bundle (install 10) with a schema 1 session and 1 crash report.
+    let mut m1 = Manifest::this_build(10, day(16));
+    m1.schema = 1;
+    m1.version = Code::new("0.8.0");
+    let mut s1_day16 = Vec::new();
+    wire::write_session(&mut s1_day16, &session(1, 101, 16, "0.8.0"));
+    wire::write_events(
+        &mut s1_day16,
+        &[
+            st(
+                100,
+                Event::Job {
+                    name: Code::new("3d-preview"),
+                    ms: 900,
+                    lost: false,
+                },
+            ),
+            st(
+                200,
+                Event::Edit {
+                    outcome: EditOutcome::Changed,
+                },
+            ),
+        ],
+    );
+    let s1_zip = bundle::write(
+        &m1,
+        &[(day(16), s1_day16.as_slice())],
+        &[("crash-10.txt", b"s1 crash".as_slice())],
+    )
+    .unwrap();
+
+    // 2. Schema 2 bundle (install 20) mixing schema 1, schema 2 (spanning midnight), and schema 3 & 4 sessions.
+    let mut s2_day17 = Vec::new();
+    wire::write_session(&mut s2_day17, &session(1, 201, 17, "0.8.0"));
+    wire::write_events(
+        &mut s2_day17,
+        &[
+            st(
+                100,
+                Event::Job {
+                    name: Code::new("3d-preview"),
+                    ms: 700,
+                    lost: false,
+                },
+            ),
+            st(
+                200,
+                Event::Edit {
+                    outcome: EditOutcome::Changed,
+                },
+            ),
+        ],
+    );
+    s2_day17.extend_from_slice(
+        b"{\"session\":{\"schema\":3,\"version\":\"2.0.0\"}}\n{\"t\":50,\"e\":\"undo\"}\n",
+    );
+    wire::write_session(&mut s2_day17, &session(SCHEMA, 202, 17, "0.9.1"));
+    wire::write_events(
+        &mut s2_day17,
+        &[st(
+            300,
+            Event::Job {
+                name: Code::new("3d-preview"),
+                ms: 45,
+                lost: false,
+            },
+        )],
+    );
+
+    let mut s2_day18 = Vec::new();
+    wire::write_session(&mut s2_day18, &session(SCHEMA, 202, 18, "0.9.1"));
+    wire::write_events(
+        &mut s2_day18,
+        &[st(
+            400,
+            Event::Edit {
+                outcome: EditOutcome::Changed,
+            },
+        )],
+    );
+    s2_day18.extend_from_slice(
+        b"{\"session\":{\"schema\":3,\"version\":\"2.0.0\"}}\n{\"t\":60,\"e\":\"future_event\"}\n",
+    );
+    s2_day18.extend_from_slice(
+        b"{\"session\":{\"schema\":4,\"version\":\"3.0.0\"}}\n{\"t\":70,\"e\":\"redo\"}\n",
+    );
+    let s2_zip = bundle::write(
+        &Manifest::this_build(20, day(18)),
+        &[
+            (day(17), s2_day17.as_slice()),
+            (day(18), s2_day18.as_slice()),
+        ],
+        &[],
+    )
+    .unwrap();
+
+    // 3. Schema 3 bundle (readable manifest) carrying a journal and crash report that must be skipped whole.
+    let mut m3 = Manifest::this_build(30, day(18));
+    m3.schema = 3;
+    m3.version = Code::new("2.0.0");
+    let s3_zip = bundle::write(
+        &m3,
+        &[(day(18), s1_day16.as_slice())],
+        &[("crash-30.txt", b"newer bundle crash".as_slice())],
+    )
+    .unwrap();
+
+    // 4. Schema 100 bundle (reshaped manifest) carrying a crash report that must also be skipped whole.
+    let s100_zip = zip_with_zero_entries(
+        Some(br#"{"app":"patiocnc-usage","schema":100,"install":"thirty"}"#),
+        &[("crash/crash-100.txt", 32)],
+    );
+
+    let loaded = report::load([
+        ("s1.zip", s1_zip.as_slice()),
+        ("s2-mixed.zip", s2_zip.as_slice()),
+        ("s3-readable.zip", s3_zip.as_slice()),
+        ("s100-reshaped.zip", s100_zip.as_slice()),
+    ])
+    .unwrap();
+
+    assert_eq!(loaded.bundles, 2);
+    assert_eq!(loaded.installs.len(), 2);
+    assert!(!loaded.installs.contains_key(&30));
+    assert_eq!(loaded.crash_reports, 1);
+    assert_eq!(loaded.bad_lines, 0);
+    assert_eq!(
+        loaded.newer_bundles,
+        vec![
+            ("s3-readable.zip".to_string(), 3, Some(Code::new("2.0.0"))),
+            ("s100-reshaped.zip".to_string(), 100, None),
+        ]
+    );
+    assert_eq!(
+        loaded.newer_sessions,
+        vec![
+            (3, Code::new("2.0.0")),
+            (3, Code::new("2.0.0")),
+            (4, Code::new("3.0.0")),
+        ]
+    );
+
+    let tables = report::reports(&loaded, &[]);
+    let overview = table(&tables, "overview");
+    assert_eq!(row(overview, "bundles"), ["bundles", "2"]);
+    assert_eq!(row(overview, "installs"), ["installs", "2"]);
+    assert_eq!(row(overview, "sessions"), ["sessions", "3"]);
+    assert_eq!(row(overview, "crash reports"), ["crash reports", "1"]);
+    assert_eq!(row(overview, "lines not read"), ["lines not read", "0"]);
+    let skipped = row(overview, "skipped, newer schema")[1];
+    assert_eq!(
+        skipped,
+        "s3-readable.zip (schema 3, 2.0.0); s100-reshaped.zip (schema 100); 2 session day file(s) (schema 3, 2.0.0); 1 session day file(s) (schema 4, 3.0.0)"
+    );
+
+    // Schema 2 edits and schema 1 edit frames remain separated.
+    assert_eq!(
+        table(&tables, "edits").rows,
+        vec![
+            vec!["changed", "1", "2"],
+            vec!["nothing changed", "0", "0"],
+            vec!["refused", "0", "0"],
+        ]
+    );
+
+    // Schema 1 and schema 2 job timings remain separated.
+    assert_eq!(
+        table(&tables, "background jobs").rows,
+        vec![
+            vec!["3d-preview", "collected (schema 1)", "2", "700", "900", "0"],
+            vec!["3d-preview", "finished", "1", "45", "45", "0"],
+        ]
+    );
+}
+
+#[test]
+fn only_unsupported_schema_bundles_still_produce_valid_reports() {
+    let mut m3 = Manifest::this_build(30, day(18));
+    m3.schema = 3;
+    m3.version = Code::new("2.0.0");
+    let s3_zip = bundle::write(&m3, &[], &[("crash-30.txt", b"x".as_slice())]).unwrap();
+
+    let loaded = report::load([
+        ("future.zip", s3_zip.as_slice()),
+        ("reshaped.zip", reshaped().as_slice()),
+    ])
+    .unwrap();
+    assert_eq!(loaded.bundles, 0);
+    assert!(loaded.installs.is_empty());
+    assert_eq!(loaded.crash_reports, 0);
+
+    let tables = report::reports(&loaded, &[]);
+    let overview = table(&tables, "overview");
+    assert_eq!(row(overview, "bundles"), ["bundles", "0"]);
+    assert_eq!(row(overview, "installs"), ["installs", "0"]);
+    assert_eq!(row(overview, "sessions"), ["sessions", "0"]);
+    assert_eq!(
+        row(overview, "skipped, newer schema")[1],
+        "future.zip (schema 3, 2.0.0); reshaped.zip (schema 100)"
+    );
+
+    let actions = table(&tables, "actions");
+    assert!(actions.text().ends_with("(none)\n"));
+    assert_eq!(
+        parse_rfc4180(&actions.csv()),
+        vec![vec!["action", "run", "refused", "installs"]]
+    );
+}

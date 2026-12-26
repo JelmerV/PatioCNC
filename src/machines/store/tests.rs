@@ -499,3 +499,440 @@ fn a_project_copy_that_differs_from_the_installed_post_is_noted() {
         project_copy(&b).post_package.is_none() && project_copy(&own("x")).post_package.is_some()
     );
 }
+
+/// Patches the uncompressed-size field of every local file header and central directory header
+/// matching `target_size` so `f.size()` reports `fake_size` while the deflate stream still
+/// decompresses to `target_size` bytes.
+fn spoof_zip_uncompressed_size(zip: &mut [u8], target_size: u32, fake_size: u32) -> usize {
+    let target = target_size.to_le_bytes();
+    let fake = fake_size.to_le_bytes();
+    let mut patched = 0;
+    for i in 0..zip.len().saturating_sub(28) {
+        if &zip[i..i + 4] == b"PK\x03\x04" && zip[i + 22..i + 26] == target {
+            zip[i + 22..i + 26].copy_from_slice(&fake);
+            patched += 1;
+        } else if &zip[i..i + 4] == b"PK\x01\x02" && zip[i + 24..i + 28] == target {
+            zip[i + 24..i + 28].copy_from_slice(&fake);
+            patched += 1;
+        }
+    }
+    patched
+}
+
+#[test]
+fn a_patiomachine_at_the_entry_limit_imports_and_one_more_is_refused() {
+    let cfg = temp("entry-limit");
+    let mut l = Store::load(&cfg);
+    l.store.save(&mut l.machines).unwrap();
+
+    let json = machine_json(&Machine {
+        id: "at-limit".into(),
+        name: "At Limit".into(),
+        ..Machine::default()
+    });
+
+    // Exactly MAX_ENTRIES (64): machine.json + 63 extra files is accepted.
+    let mut at_limit = BTreeMap::from([(MACHINE_JSON.to_string(), json.clone())]);
+    for i in 0..(MAX_ENTRIES - 1) {
+        at_limit.insert(format!("extra-{i:02}.txt"), "x".into());
+    }
+    assert_eq!(at_limit.len(), MAX_ENTRIES);
+    let zip_ok = zip_files(&at_limit).unwrap();
+
+    let preview = preview_import(&zip_ok, &l.machines).unwrap();
+    assert_eq!(preview.name, "At Limit");
+    assert_eq!(preview.files, vec![MACHINE_JSON.to_string()]);
+    assert_eq!(preview.notes.len(), MAX_ENTRIES - 1);
+
+    let imported = l
+        .store
+        .import(&mut l.machines, &zip_ok, "at-limit")
+        .unwrap();
+    assert_eq!(imported.id, "at-limit");
+    assert_eq!(imported.notes.len(), MAX_ENTRIES - 1);
+    assert!(l.machines.get("at-limit").is_some());
+
+    // MAX_ENTRIES + 1 (65): refused by both preview and import, leaving store and disk unchanged.
+    let before_list = l.machines.list.clone();
+    let before_disk = snapshot(&cfg);
+    let mut over_limit = at_limit;
+    over_limit.insert("extra-overflow.txt".into(), "x".into());
+    assert_eq!(over_limit.len(), MAX_ENTRIES + 1);
+    let zip_over = zip_files(&over_limit).unwrap();
+
+    let err_preview = preview_import(&zip_over, &l.machines).unwrap_err();
+    assert!(
+        err_preview.contains("not a machine file")
+            && err_preview.contains(&format!("{} entries", MAX_ENTRIES + 1)),
+        "{err_preview}"
+    );
+    let err_import = l
+        .store
+        .import(&mut l.machines, &zip_over, "over-limit")
+        .unwrap_err();
+    assert!(
+        err_import.contains("not a machine file")
+            && err_import.contains(&format!("{} entries", MAX_ENTRIES + 1)),
+        "{err_import}"
+    );
+    assert_eq!(l.machines.list, before_list);
+    assert_eq!(snapshot(&cfg), before_disk);
+
+    // Directory entries count toward MAX_ENTRIES as well (1 dir + 64 files = 65 entries).
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    w.add_directory("shop/", opts).unwrap();
+    w.start_file("shop/machine.json", opts).unwrap();
+    std::io::Write::write_all(&mut w, json.as_bytes()).unwrap();
+    for i in 0..(MAX_ENTRIES - 1) {
+        w.start_file(format!("shop/extra-{i:02}.txt"), opts)
+            .unwrap();
+        std::io::Write::write_all(&mut w, b"x").unwrap();
+    }
+    let zip_with_dir = w.finish().unwrap().into_inner();
+    let err_dir = l
+        .store
+        .import(&mut l.machines, &zip_with_dir, "over-dir")
+        .unwrap_err();
+    assert!(
+        err_dir.contains("not a machine file")
+            && err_dir.contains(&format!("{} entries", MAX_ENTRIES + 1)),
+        "{err_dir}"
+    );
+    assert_eq!(l.machines.list, before_list);
+    assert_eq!(snapshot(&cfg), before_disk);
+
+    let _ = std::fs::remove_dir_all(&cfg);
+}
+
+#[test]
+fn a_patiomachine_at_the_file_size_limit_imports_and_one_byte_more_is_refused() {
+    let cfg = temp("size-limit");
+    let mut l = Store::load(&cfg);
+    l.store.save(&mut l.machines).unwrap();
+
+    let base_json = machine_json(&Machine {
+        id: "at-size".into(),
+        name: "At Size".into(),
+        ..Machine::default()
+    });
+    let max_len = MAX_FILE as usize;
+    assert!(base_json.len() < max_len);
+
+    // Exactly MAX_FILE (4 MiB): trailing JSON whitespace pads machine.json to 4 MiB.
+    let mut exact_json = base_json.clone();
+    exact_json.push_str(&" ".repeat(max_len - base_json.len()));
+    assert_eq!(exact_json.len() as u64, MAX_FILE);
+    let zip_ok = zip_files(&BTreeMap::from([(MACHINE_JSON.to_string(), exact_json)])).unwrap();
+
+    let preview = preview_import(&zip_ok, &l.machines).unwrap();
+    assert_eq!(preview.name, "At Size");
+    let imported = l.store.import(&mut l.machines, &zip_ok, "at-size").unwrap();
+    assert_eq!(imported.id, "at-size");
+    assert!(l.machines.get("at-size").is_some());
+
+    let before_list = l.machines.list.clone();
+    let before_disk = snapshot(&cfg);
+
+    // MAX_FILE + 1 (4 MiB + 1 byte) in machine.json is refused.
+    let mut oversized_json = base_json.clone();
+    oversized_json.push_str(&" ".repeat(max_len + 1 - base_json.len()));
+    assert_eq!(oversized_json.len() as u64, MAX_FILE + 1);
+    let zip_big_json = zip_files(&BTreeMap::from([(
+        MACHINE_JSON.to_string(),
+        oversized_json,
+    )]))
+    .unwrap();
+    for res in [
+        preview_import(&zip_big_json, &l.machines).map(|_| ()),
+        l.store
+            .import(&mut l.machines, &zip_big_json, "big-json")
+            .map(|_| ()),
+    ] {
+        let e = res.unwrap_err();
+        assert!(
+            e.contains("not a machine file") && e.contains("machine.json is too large"),
+            "{e}"
+        );
+    }
+
+    // MAX_FILE + 1 in a non-manifest entry is refused as well.
+    let zip_big_post = zip_files(&BTreeMap::from([
+        (MACHINE_JSON.to_string(), base_json.clone()),
+        (MANIFEST.to_string(), "a".repeat(max_len + 1)),
+    ]))
+    .unwrap();
+    for res in [
+        preview_import(&zip_big_post, &l.machines).map(|_| ()),
+        l.store
+            .import(&mut l.machines, &zip_big_post, "big-post")
+            .map(|_| ()),
+    ] {
+        let e = res.unwrap_err();
+        assert!(
+            e.contains("not a machine file") && e.contains("post.toml is too large"),
+            "{e}"
+        );
+    }
+
+    // A forged ZIP header claiming a tiny uncompressed size is still caught while streaming.
+    let mut zip_spoofed = zip_big_post;
+    assert_eq!(
+        spoof_zip_uncompressed_size(&mut zip_spoofed, (MAX_FILE + 1) as u32, 16),
+        2,
+        "local and central headers for the oversized entry should be patched"
+    );
+    for res in [
+        preview_import(&zip_spoofed, &l.machines).map(|_| ()),
+        l.store
+            .import(&mut l.machines, &zip_spoofed, "spoofed")
+            .map(|_| ()),
+    ] {
+        let e = res.unwrap_err();
+        assert!(
+            e.contains("not a machine file")
+                && (e.contains("post.toml is too large")
+                    || e.contains("declared uncompressed size")),
+            "{e}"
+        );
+    }
+
+    assert_eq!(l.machines.list, before_list);
+    assert_eq!(snapshot(&cfg), before_disk);
+
+    let _ = std::fs::remove_dir_all(&cfg);
+}
+
+/// Builds a deflated ZIP from raw byte entries (allowing non-UTF-8 or empty archives).
+fn zip_raw_entries(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .last_modified_time(zip::DateTime::default());
+    for (name, data) in entries {
+        w.start_file(*name, opts).unwrap();
+        std::io::Write::write_all(&mut w, data).unwrap();
+    }
+    w.finish().unwrap().into_inner()
+}
+
+/// Flips bytes in the compressed payload of the first entry of a valid ZIP.
+fn corrupt_first_zip_payload(zip: &[u8]) -> Vec<u8> {
+    let mut bad = zip.to_vec();
+    assert_eq!(&bad[0..4], b"PK\x03\x04");
+    let compressed_size = u32::from_le_bytes(bad[18..22].try_into().unwrap()) as usize;
+    let name_len = u16::from_le_bytes(bad[26..28].try_into().unwrap()) as usize;
+    let extra_len = u16::from_le_bytes(bad[28..30].try_into().unwrap()) as usize;
+    let start = 30 + name_len + extra_len;
+    assert!(compressed_size > 2 && start + compressed_size <= bad.len());
+    for b in &mut bad[start..start + compressed_size.min(8)] {
+        *b ^= 0xff;
+    }
+    bad
+}
+
+#[test]
+fn corrupted_patiomachine_packages_are_refused_without_changing_store() {
+    let cfg = temp("corrupt-pkg");
+    let mut l = Store::load(&cfg);
+    l.store.save(&mut l.machines).unwrap();
+
+    let valid_json = machine_json(&Machine {
+        id: "valid".into(),
+        name: "Valid".into(),
+        ..Machine::default()
+    });
+    let valid_zip = zip_files(&BTreeMap::from([(
+        MACHINE_JSON.to_string(),
+        valid_json.clone(),
+    )]))
+    .unwrap();
+
+    let truncated_half = valid_zip[..valid_zip.len() / 2].to_vec();
+    let truncated_eocd = valid_zip[..valid_zip.len() - 10].to_vec();
+    let corrupt_payload = corrupt_first_zip_payload(&valid_zip);
+    let non_utf8_machine = zip_raw_entries(&[(MACHINE_JSON, &[0xff, 0xfe, 0x00, 0x80])]);
+    let non_utf8_post = zip_raw_entries(&[
+        (MACHINE_JSON, valid_json.as_bytes()),
+        (MANIFEST, &[0xff, 0xfe, 0xfd]),
+    ]);
+    let symlink_zip = {
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        w.start_file(MACHINE_JSON, opts).unwrap();
+        std::io::Write::write_all(&mut w, valid_json.as_bytes()).unwrap();
+        w.add_symlink(MANIFEST, "/etc/passwd", opts).unwrap();
+        w.finish().unwrap().into_inner()
+    };
+
+    let before_list = l.machines.list.clone();
+    let before_def = l.machines.def.clone();
+    let before_disk = snapshot(&cfg);
+
+    let cases: [(&str, Vec<u8>, &str); 7] = [
+        ("empty bytes", Vec::new(), "not a machine file"),
+        ("truncated half", truncated_half, "not a machine file"),
+        ("truncated eocd", truncated_eocd, "not a machine file"),
+        (
+            "corrupt deflate payload",
+            corrupt_payload,
+            "not a machine file",
+        ),
+        (
+            "non-utf8 machine.json",
+            non_utf8_machine,
+            "machine.json is not text",
+        ),
+        ("non-utf8 post.toml", non_utf8_post, "post.toml is not text"),
+        ("symlink entry", symlink_zip, "outside the machine's folder"),
+    ];
+
+    for (label, bytes, expected) in cases {
+        let ep = preview_import(&bytes, &l.machines).unwrap_err();
+        assert!(ep.contains(expected), "{label} preview: {ep}");
+
+        let ei = l
+            .store
+            .import(&mut l.machines, &bytes, "corrupt")
+            .unwrap_err();
+        assert!(ei.contains(expected), "{label} import: {ei}");
+
+        let er = l
+            .store
+            .import_replacing(&mut l.machines, &bytes, "corrupt")
+            .unwrap_err();
+        assert!(er.contains(expected), "{label} import_replacing: {er}");
+
+        assert_eq!(l.machines.list, before_list, "{label}");
+        assert_eq!(l.machines.def, before_def, "{label}");
+        assert_eq!(snapshot(&cfg), before_disk, "{label}");
+    }
+
+    let _ = std::fs::remove_dir_all(&cfg);
+}
+
+#[test]
+fn failed_machine_imports_leave_existing_machines_and_folders_untouched() {
+    let cfg = temp("failed-import");
+    let mut l = Store::load(&cfg);
+    let mut existing = Machine {
+        id: "shop".into(),
+        name: "Shop".into(),
+        post: Some("local".into()),
+        rapid: 4200.0,
+        ..Machine::default()
+    };
+    existing.post_package = Some(PostPackage::new(
+        "",
+        BTreeMap::from([(MANIFEST.to_string(), GRBL.to_string())]),
+    ));
+    l.machines.list.push(existing);
+    l.machines.def = "shop".into();
+    l.store.save(&mut l.machines).unwrap();
+
+    let before_list = l.machines.list.clone();
+    let before_def = l.machines.def.clone();
+    let before_disk = snapshot(&cfg);
+
+    let empty_zip = zip_raw_entries(&[]);
+    let dir_only_zip = {
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default();
+        w.add_directory("shop/", opts).unwrap();
+        w.finish().unwrap().into_inner()
+    };
+    let multi_root_zip = zip_files(&BTreeMap::from([
+        (
+            "a/machine.json".to_string(),
+            machine_json(&Machine {
+                id: "shop".into(),
+                name: "Split".into(),
+                ..Machine::default()
+            }),
+        ),
+        ("b/post.toml".to_string(), GRBL.to_string()),
+    ]))
+    .unwrap();
+    let truncated_json_zip = zip_files(&BTreeMap::from([(
+        MACHINE_JSON.to_string(),
+        r#"{"id":"shop","name":"Broken""#.to_string(),
+    )]))
+    .unwrap();
+    let wrong_type_json_zip = zip_files(&BTreeMap::from([(
+        MACHINE_JSON.to_string(),
+        "[]".to_string(),
+    )]))
+    .unwrap();
+    let invalid_post_zip = zip_files(&BTreeMap::from([(
+        MACHINE_JSON.to_string(),
+        r#"{"id":"shop","name":"Shop","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"safe":5,"post":"not-a-post"}"#
+            .to_string(),
+    )]))
+    .unwrap();
+
+    let cases: [(&str, Vec<u8>, &str); 6] = [
+        ("empty zip", empty_zip, "no machine.json"),
+        ("directory-only zip", dir_only_zip, "no machine.json"),
+        ("multi-root zip", multi_root_zip, "no machine.json"),
+        (
+            "truncated machine.json",
+            truncated_json_zip,
+            "machine.json is not a machine",
+        ),
+        (
+            "wrong JSON type",
+            wrong_type_json_zip,
+            "machine.json is not a machine",
+        ),
+        ("invalid post value", invalid_post_zip, "not-a-post"),
+    ];
+
+    for (label, bytes, expected) in cases {
+        let ep = preview_import(&bytes, &l.machines).unwrap_err();
+        assert!(ep.contains(expected), "{label} preview: {ep}");
+
+        let ei = l.store.import(&mut l.machines, &bytes, "shop").unwrap_err();
+        assert!(ei.contains(expected), "{label} import: {ei}");
+
+        let er = l
+            .store
+            .import_replacing(&mut l.machines, &bytes, "shop")
+            .unwrap_err();
+        assert!(er.contains(expected), "{label} import_replacing: {er}");
+
+        assert_eq!(l.machines.list, before_list, "{label}");
+        assert_eq!(l.machines.def, before_def, "{label}");
+        assert_eq!(snapshot(&cfg), before_disk, "{label}");
+    }
+
+    // a safe Z that is missing or no height: refused before the old machine is taken away
+    for safe in ["", r#","safe":0"#, r#","safe":-3"#] {
+        let json = format!(
+            r#"{{"id":"shop","name":"Shop","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"post":"builtin:grbl"{safe}}}"#
+        );
+        let zip = zip_files(&BTreeMap::from([(MACHINE_JSON.to_string(), json)])).unwrap();
+        for e in [
+            preview_import(&zip, &l.machines).unwrap_err(),
+            l.store.import(&mut l.machines, &zip, "shop").unwrap_err(),
+            l.store
+                .import_replacing(&mut l.machines, &zip, "shop")
+                .unwrap_err(),
+        ] {
+            assert!(e.contains("no safe Z"), "{safe}: {e}");
+        }
+        assert_eq!(l.machines.list, before_list, "{safe}");
+    }
+    assert_eq!(l.machines.list, before_list);
+    assert_eq!(l.machines.def, before_def);
+    assert_eq!(snapshot(&cfg), before_disk);
+    assert!(!cfg.join("machines/.deleted").exists());
+
+    // Reloading from disk confirms the existing machine and its local post are intact.
+    let reloaded = Store::load(&cfg);
+    assert_eq!(reloaded.machines.list, before_list);
+    assert_eq!(reloaded.machines.def, before_def);
+
+    let _ = std::fs::remove_dir_all(&cfg);
+}

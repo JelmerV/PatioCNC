@@ -34,7 +34,9 @@ impl Drawn {
     }
 }
 
+/// The two signs in the drawing and the 3D view, where the ground is wood in both themes: an error and a warning.
 pub const RED: Color32 = Color32::from_rgb(0xe0, 0x1b, 0x24);
+pub const ORANGE: Color32 = Color32::from_rgb(0xd3, 0x54, 0x00);
 
 /// "checking…" in the toolpath state of the status bar's right zone while the warnings are being worked out.
 pub fn chip(ui: &mut egui::Ui, tp: &crate::app::Toolpaths) {
@@ -43,14 +45,25 @@ pub fn chip(ui: &mut egui::Ui, tp: &crate::app::Toolpaths) {
     }
 }
 
-/// A warning sign in the 3D preview: a small dot on the exact spot, and a red triangle with a "!" standing over it. The picked
-/// warning is larger and says what it is.
-pub fn marker(painter: &egui::Painter, at: Pos2, selected: bool, what: &str) {
-    marker_sized(painter, at, selected, what, 1.0);
+/// The sign of a finding in the 3D preview: a small dot on the exact spot, and a triangle with a "!" standing over it, red for an
+/// error and orange for a warning. The picked one is larger and says what it is.
+pub fn marker(painter: &egui::Painter, f: &Finding, at: Pos2, selected: bool) {
+    let col = match counts::level(f) {
+        crate::app::Level::Error => RED,
+        _ => ORANGE,
+    };
+    marker_sized(painter, at, selected, f.kind.title(), 1.0, col);
 }
 
 /// The same sign at `scale` times its size (the 2D drawing shows it smaller).
-pub fn marker_sized(painter: &egui::Painter, at: Pos2, selected: bool, what: &str, scale: f32) {
+pub fn marker_sized(
+    painter: &egui::Painter,
+    at: Pos2,
+    selected: bool,
+    what: &str,
+    scale: f32,
+    col: Color32,
+) {
     let (w, h) = if selected {
         (30.0_f32 * scale, 26.0_f32 * scale)
     } else {
@@ -64,7 +77,7 @@ pub fn marker_sized(painter: &egui::Painter, at: Pos2, selected: bool, what: &st
     );
     painter.line_segment([at, base], Stroke::new(2.0_f32 * scale, Color32::WHITE));
     painter.circle_filled(at, 3.5 * scale, Color32::WHITE);
-    painter.circle_filled(at, 2.2 * scale, RED);
+    painter.circle_filled(at, 2.2 * scale, col);
     // a white rim first, so the sign reads on wood, shadow and the dark background alike
     let grow = |p: Pos2, dir: egui::Vec2| p + dir * 2.2 * scale;
     painter.add(egui::Shape::convex_polygon(
@@ -78,8 +91,8 @@ pub fn marker_sized(painter: &egui::Painter, at: Pos2, selected: bool, what: &st
     ));
     painter.add(egui::Shape::convex_polygon(
         vec![top, r, l],
-        RED,
-        Stroke::new(1.0_f32, RED),
+        col,
+        Stroke::new(1.0_f32, col),
     ));
     let c = base + egui::vec2(0.0, -h * 0.38);
     let k = h / 18.0;

@@ -27,6 +27,7 @@ impl Rig {
         let mut rig = Self::new(WINDOW, 1.);
         a.ctx = rig.ctx.clone();
         a.ui.step = Step::Operations;
+        a.answer_tool_question(crate::toolask::Answer::Keep);
         (a.ui.show_left, a.ui.show_right) = (true, true);
         rig.app = a;
         rig.settle();

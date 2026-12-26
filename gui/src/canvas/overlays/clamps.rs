@@ -39,9 +39,9 @@ pub(super) fn paint(f: &OverlayFrame) {
                 "Operations {ops} run into this clamp",
                 &[("ops", &patiocnc_core::checks::numbers(&ops))],
             );
-            // the same warning sign as in the 3D preview, standing in the clamp's top right corner
+            // the same sign of an error as in the 3D preview, standing in the clamp's top right corner
             let c0 = r.right_top() + egui::vec2(-11.0, 23.0);
-            crate::checkui::marker_sized(painter, c0, false, "", 0.85);
+            crate::checkui::marker_sized(painter, c0, false, "", 0.85, crate::checkui::RED);
             if f.frame.hover_w.is_some()
                 && f.resp.hovered()
                 && ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| {

@@ -808,14 +808,17 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
         };
     let mut out = Vec::new();
     let outside = shapes_outside_stock(d);
+    // a line of text is one thing, as in the lists
+    let seen = |shapes: &[usize]| d.unit_count_of(shapes.iter().map(|&i| &d.loops[i]));
     if let Some(&first) = outside.first() {
+        let n = seen(&outside);
         out.push(finding(
             Kind::OutsideStock,
             None,
             mm(&d.loops[first]),
-            outside.len(),
+            n,
             tr_n(
-                outside.len() as u64,
+                n as u64,
                 "{n} shape reaches beyond the stock. Move it, or use a larger stock.",
                 "{n} shapes reach beyond the stock. Move them, or use a larger stock.",
             ),
@@ -832,13 +835,14 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
         .map(|(i, _)| i)
         .collect();
     if let Some(&first) = unused.first() {
+        let n = seen(&unused);
         out.push(finding(
             Kind::NoOperation,
             None,
             mm(&d.loops[first]),
-            unused.len(),
+            n,
             tr_n(
-                unused.len() as u64,
+                n as u64,
                 "{n} shape has no operation, so it is not cut.",
                 "{n} shapes have no operation, so they are not cut.",
             ),

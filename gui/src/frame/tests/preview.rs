@@ -273,3 +273,17 @@ fn preview_has_the_operation_list_on_the_left_only() {
         assert!(beside[0].1.x < crate::LEFT_W, "{beside:?}");
     }
 }
+
+/// A new operation is asked for with one button, and the total time is said once in words.
+#[test]
+fn the_gallery_and_the_total_time_are_on_screen_once() {
+    let mut rig = Rig::preview(1354., 1.);
+    for step in STEPS {
+        rig.app.ui.step = step;
+        rig.settle();
+        let time = (rig.labels.iter()).filter(|(t, _)| t.starts_with("Estimated time"));
+        assert_eq!(time.count(), 1, "{step:?}");
+        let add = rig.count("+ Add operation");
+        assert_eq!(add, usize::from(step == Step::Operations), "{step:?}");
+    }
+}

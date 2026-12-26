@@ -1352,7 +1352,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 continue;
             }
             if let Some(a) = cam.p([f.at[0] as f32, f.at[1] as f32, f.at[2] as f32]) {
-                crate::checkui::marker(&painter, a, app.ui.check_sel == Some(i), f.kind.title());
+                crate::checkui::marker(&painter, f, a, app.ui.check_sel == Some(i));
             }
         }
         // the tool glides along the move in progress, so rapids and plunges are not shown as jumps

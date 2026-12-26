@@ -540,6 +540,35 @@ fn the_totals_under_the_list_are_whole() {
     assert_eq!(line(&d, 600., "…").0, "1 operation · 1 tool · …");
 }
 
+/// *+ Add operation* and *Preset* share a row where both are whole and take one each where they are not; neither is ever cut.
+#[test]
+fn the_two_buttons_over_the_list_are_whole() {
+    let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE);
+    let mut app = App::new(None);
+    let mut rows = std::collections::BTreeSet::new();
+    for width in (150..400).step_by(5) {
+        let width = width as f32;
+        let out = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.scope(|ui| {
+                    ui.set_max_width(width);
+                    app.operation_gallery(ui);
+                });
+            });
+        });
+        let texts: Vec<_> = (out.shapes.iter())
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts.len(), 2, "{width}");
+        assert!(texts.iter().all(|t| !t.galley.elided), "{width}");
+        rows.insert((texts[0].pos.y - texts[1].pos.y).abs() < 1.);
+    }
+    assert_eq!(rows.len(), 2, "beside each other and below each other");
+}
+
 /// Each step remembers which of the two views it had.
 #[test]
 fn preview_remembers_its_own_view() {

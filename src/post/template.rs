@@ -293,6 +293,78 @@ fn err(o: &Origin, i: usize, msg: String) -> PostError {
     }
 }
 
+/// Splits template text on LF (`\n`), CRLF (`\r\n`), and lone CR (`\r`),
+/// without emitting a trailing empty line after a final line ending.
+struct TemplateLines<'a> {
+    rest: &'a str,
+}
+
+impl<'a> Iterator for TemplateLines<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<&'a str> {
+        if self.rest.is_empty() {
+            return None;
+        }
+        let bytes = self.rest.as_bytes();
+        if let Some(pos) = bytes.iter().position(|&b| b == b'\n' || b == b'\r') {
+            let line = &self.rest[..pos];
+            let next = if bytes[pos] == b'\r' && bytes.get(pos + 1) == Some(&b'\n') {
+                pos + 2
+            } else {
+                pos + 1
+            };
+            self.rest = &self.rest[next..];
+            Some(line)
+        } else {
+            let line = self.rest;
+            self.rest = "";
+            Some(line)
+        }
+    }
+}
+
+fn check_line_chars(raw: &str, h: Handler, o: &Origin, i: usize) -> Result<(), PostError> {
+    for c in raw.chars() {
+        match c {
+            '\u{0085}' | '\u{2028}' | '\u{2029}' => {
+                return Err(err(
+                    o,
+                    i,
+                    format!(
+                        "{}: unsupported Unicode line separator U+{:04X}; use standard newlines (LF or CRLF)",
+                        h.key(),
+                        c as u32
+                    ),
+                ));
+            }
+            '\u{FEFF}' => {
+                return Err(err(
+                    o,
+                    i,
+                    format!(
+                        "{}: unexpected byte-order mark (U+FEFF) in template; save the file as UTF-8 without BOM",
+                        h.key()
+                    ),
+                ));
+            }
+            c if c.is_control() && c != '\t' => {
+                return Err(err(
+                    o,
+                    i,
+                    format!(
+                        "{}: unsupported control character U+{:04X} in template",
+                        h.key(),
+                        c as u32
+                    ),
+                ));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Parses and checks the template of handler `h`. `props` are the package's properties.
 pub(crate) fn parse(
     src: &str,
@@ -301,7 +373,8 @@ pub(crate) fn parse(
     o: &Origin,
 ) -> Result<Template, PostError> {
     let mut lines = Vec::new();
-    for (i, raw) in src.lines().enumerate() {
+    for (i, raw) in (TemplateLines { rest: src }).enumerate() {
+        check_line_chars(raw, h, o, i)?;
         let mut body = raw.trim();
         if body.is_empty() {
             continue;

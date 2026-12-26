@@ -469,3 +469,138 @@ fn the_command_prints_the_reports_and_a_damaged_zip_is_a_message() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Writes a deflated zip with optional `manifest.json` bytes and named entries filled with `len` zero bytes.
+fn zip_with_zero_entries(manifest: Option<&[u8]>, entries: &[(&str, u64)]) -> Vec<u8> {
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .last_modified_time(zip::DateTime::default());
+    if let Some(m) = manifest {
+        w.start_file(bundle::MANIFEST, opts).unwrap();
+        w.write_all(m).unwrap();
+    }
+    let chunk = [0u8; 64 * 1024];
+    for &(name, len) in entries {
+        w.start_file(name, opts).unwrap();
+        let mut left = len;
+        while left > 0 {
+            let n = (left as usize).min(chunk.len());
+            w.write_all(&chunk[..n]).unwrap();
+            left -= n as u64;
+        }
+    }
+    w.finish().unwrap().into_inner()
+}
+
+#[test]
+fn oversized_bundles_are_rejected_at_the_limit() {
+    let manifest_bytes = serde_json::to_vec_pretty(&Manifest::this_build(1, day(18))).unwrap();
+    let m_len = manifest_bytes.len() as u64;
+    let room = bundle::MAX_READ - m_len;
+
+    // Exact MAX_READ boundary: succeeds.
+    let exact = zip_with_zero_entries(Some(&manifest_bytes), &[("crash/exact.txt", room)]);
+    let contents = bundle::read(&exact).expect("bundle of exactly MAX_READ bytes should read");
+    assert_eq!(contents.crashes.len(), 1);
+    assert_eq!(contents.crashes[0].len() as u64, room);
+    drop(contents);
+
+    // One byte over MAX_READ: rejected as TooBig.
+    let over_by_one = zip_with_zero_entries(Some(&manifest_bytes), &[("crash/over.txt", room + 1)]);
+    assert_eq!(
+        bundle::read(&over_by_one),
+        Err(bundle::BundleError::TooBig),
+        "manifest + crash exceeding MAX_READ by 1 byte must be rejected"
+    );
+
+    // Single entry larger than MAX_READ on its own.
+    let single_huge = zip_with_zero_entries(
+        Some(&manifest_bytes),
+        &[("crash/huge.txt", bundle::MAX_READ + 1)],
+    );
+    assert_eq!(
+        bundle::read(&single_huge),
+        Err(bundle::BundleError::TooBig),
+        "single entry over MAX_READ must be rejected"
+    );
+
+    // Multiple entries each below MAX_READ whose combined unpacked size exceeds MAX_READ.
+    let half_plus = bundle::MAX_READ / 2 + 1;
+    let cumulative = zip_with_zero_entries(
+        Some(&manifest_bytes),
+        &[
+            ("journal/2026-12-17.jsonl", half_plus),
+            ("journal/2026-12-18.jsonl", half_plus),
+        ],
+    );
+    assert_eq!(
+        bundle::read(&cumulative),
+        Err(bundle::BundleError::TooBig),
+        "cumulative unpacked entries exceeding MAX_READ must be rejected"
+    );
+
+    // Unrelated entries outside manifest/journal/crash are skipped without unpacking or tripping MAX_READ.
+    let with_large_other = zip_with_zero_entries(
+        Some(&manifest_bytes),
+        &[("notes/extra.bin", bundle::MAX_READ + 1)],
+    );
+    let c = bundle::read(&with_large_other).expect("unrelated entries are not unpacked");
+    assert_eq!(c.other, 1);
+
+    // report::load propagates TooBig and names the offending bundle.
+    let good = make(1, &[(16, "a-2026-12-16.jsonl")], 0);
+    let err = report::load([
+        ("good.zip", good.as_slice()),
+        ("too-big.zip", cumulative.as_slice()),
+    ])
+    .unwrap_err();
+    assert_eq!(err.file, "too-big.zip");
+    assert_eq!(err.error, bundle::BundleError::TooBig);
+}
+
+#[test]
+fn the_command_refuses_oversized_bundles() {
+    let dir = std::env::temp_dir().join(format!("patio-usage-oversized-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cli = || Command::new(env!("CARGO_BIN_EXE_patio-gcode"));
+
+    // 1. A file on disk larger than MAX_READ (sparse file, refused before reading into memory).
+    let huge_file = dir.join("huge-on-disk.zip");
+    std::fs::File::create(&huge_file)
+        .unwrap()
+        .set_len(bundle::MAX_READ + 1)
+        .unwrap();
+    let out = cli().arg("usage").arg(&huge_file).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("huge-on-disk.zip")
+            && err.contains("larger than a usage bundle can be")
+            && !err.contains("panicked"),
+        "{err}"
+    );
+
+    // 2. A small compressed zip whose unpacked contents exceed MAX_READ.
+    let manifest_bytes = serde_json::to_vec_pretty(&Manifest::this_build(1, day(18))).unwrap();
+    let bomb_zip = zip_with_zero_entries(
+        Some(&manifest_bytes),
+        &[("crash/bomb.txt", bundle::MAX_READ + 1)],
+    );
+    assert!((bomb_zip.len() as u64) < bundle::MAX_READ);
+    let bomb_path = dir.join("unpacked-too-big.zip");
+    std::fs::write(&bomb_path, &bomb_zip).unwrap();
+    let out = cli().arg("usage").arg(&bomb_path).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("unpacked-too-big.zip")
+            && err.contains("larger than a usage bundle can be")
+            && !err.contains("panicked"),
+        "{err}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

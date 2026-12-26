@@ -31,6 +31,8 @@ Merge O1 before O2. O3 can proceed independently after the plan lands. Run the c
 
 ### O1 Protect existing setups
 
+**Done** together with this plan, in `gui/src/main.rs` and `gui/src/setup.rs`. Still open: showing beforehand what an additive setup adds.
+
 Separate “show onboarding” from “may replace defaults”. Startup imports PutiaCNC settings before checking the completion flag. Settings can be missing or unreadable while machine folders and tool libraries survive. Only replace known fresh defaults. Treat imported, restored, unreadable or uncertain state as existing data. Reuse the additive setup path for existing configurations and show what will be added. Opening or dismissing the assistant must never select a new machine or modify an open document.
 
 Give recovery and explicit file arguments priority over onboarding. Preserve existing prompts for missing tools and posts. If an open fails, show the error and a way back. Test with temporary config folders, including multiple machines and custom tools. Compare saved contents after restart. If this change regresses, disable automatic setup and retain the additive Help path until fixed.

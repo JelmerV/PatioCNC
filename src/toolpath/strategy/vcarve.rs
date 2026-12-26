@@ -519,7 +519,11 @@ impl Strategy for VCarve {
             && floor_strategies.is_empty()
             && flat_clear.is_none()
         {
-            notes.push(super::no_toolpath_note(k, &pre, &setup.tool, input.units));
+            notes.push(if super::no_area(&setup.closed, &setup.region) {
+                super::no_area_note(k, &pre)
+            } else {
+                super::no_toolpath_note(k, &pre, &setup.tool, input.units)
+            });
             return Ok(Prepared::new(notes, VCarvePrep::Empty, 0));
         }
 

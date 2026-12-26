@@ -804,11 +804,14 @@ pub(super) fn no_toolpath_reason(
 ) -> Option<super::note::Note> {
     use super::note::{Note, NoteCode, Unit};
     use crate::opkind::Setting;
+    let pre = format!("Op {}: ", k + 1);
+    if kind != OpKind::Online && super::strategy::no_area(closed, region) {
+        return Some(super::strategy::no_area_note(k, &pre));
+    }
     if !matches!(kind, OpKind::Pocket | OpKind::Inside) {
         return None;
     }
-    let pre = format!("Op {}: ", k + 1);
-    if closed.is_empty() || region.is_empty() {
+    if closed.is_empty() {
         let kname = if kind == OpKind::Pocket {
             tr("Pocket")
         } else {

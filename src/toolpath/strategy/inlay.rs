@@ -240,6 +240,10 @@ impl Strategy for Inlay {
             .tool(ToolRole::Second, Some(&ft.id))
             .into());
         }
+        if super::no_area(&setup.closed, region) {
+            notes.push(super::no_area_note(k, &pre));
+            return Ok(Prepared::new(notes, InlayPrep::Empty, 0));
+        }
         if region.is_empty() {
             notes.push(
                 Note::of_op(k, tr_f("⚠ {pre}nothing is cut, because an inlay needs closed shapes. Close the lines.", &[("pre", &pre)]))

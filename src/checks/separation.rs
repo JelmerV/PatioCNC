@@ -168,9 +168,11 @@ fn left_inside(d: &ProjectData, j: usize, r: f64) -> Vec<(Vec<Path>, f64)> {
 
 /// Whether a profile of cutter radius `r` that goes through the stock, with no tabs, cuts something loose that is worth a warning.
 pub(crate) fn cuts_loose(kind: OpKind, region: &[Path], closed: &[Path], r: f64) -> bool {
-    kind == OpKind::Outside && !region.is_empty()
-        || (standing_inside(kind, region, closed, r).iter())
-            .any(|(set, _)| set.iter().any(|p| !is_chip(p)))
+    if kind == OpKind::Outside {
+        return !region.is_empty();
+    }
+    (standing_inside(kind, region, closed, r).iter())
+        .any(|(set, _)| set.iter().any(|p| !is_chip(p)))
 }
 
 /// What a profile of cutter radius `r` leaves standing inside its shapes: outer outlines and the holes in them, each set with how far

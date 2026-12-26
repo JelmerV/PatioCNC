@@ -463,23 +463,6 @@ pub(super) fn prepare_cut_to<'a>(
     if kind != OpKind::Online && kind != OpKind::Drill && !open.is_empty() {
         notes.push(open_skipped_note(k, &pre, open.len()));
     }
-    if !matches!(kind, OpKind::Online | OpKind::Drill | OpKind::Bore)
-        && region.is_empty()
-        && !closed.is_empty()
-    {
-        notes.push(
-            Note::of_op(
-                k,
-                tr_f(
-                    "⚠ {pre}nothing is cut, because its closed shapes enclose no area. Look for two outlines on top of each other.",
-                    &[("pre", &pre)],
-                ),
-            )
-            .code(NoteCode::OpNoToolpath)
-            .setting(Setting::Shapes),
-        );
-        return Ok(None);
-    }
 
     let requested_pd = cut.pass;
     let (pass_target, pd) = if kind == OpKind::VCarve {
@@ -761,6 +744,24 @@ fn passes_refused(
 pub(super) fn tool_width(tool: &Tool, units: Units) -> String {
     let dec = if units == Units::Imperial { 4 } else { 2 };
     num(to_fixed(tool.dia / units.factor(), dec))
+}
+
+/// Whether the closed shapes of an operation cancel each other.
+pub(super) fn no_area(closed: &[Path], region: &[Path]) -> bool {
+    region.is_empty() && !closed.is_empty()
+}
+
+/// An operation that cuts nothing because its closed shapes cancel each other ([`no_area`]).
+pub(super) fn no_area_note(k: usize, pre: &str) -> Note {
+    Note::of_op(
+        k,
+        tr_f(
+            "⚠ {pre}nothing is cut, because its closed shapes enclose no area. Look for two outlines on top of each other.",
+            &[("pre", &pre)],
+        ),
+    )
+    .code(NoteCode::OpNoToolpath)
+    .setting(Setting::Shapes)
 }
 
 /// An operation that cuts nothing, when nothing better is known about why.

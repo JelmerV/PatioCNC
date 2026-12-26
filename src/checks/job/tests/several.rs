@@ -225,6 +225,40 @@ fn every_reason_has_its_line() {
     assert_eq!(got.len(), 3, "{got:?}");
 }
 
+/// Outlines that cancel each other are the reason in every kind that cuts between them, and only the reason: what an operation refuses
+/// is refused with them as well.
+#[test]
+fn outlines_that_cancel_each_other_are_only_a_reason() {
+    use OpKind::{Chamfer, Inlay, Inside, Outside, Pocket, VCarve};
+    let twice = |wide: f64| {
+        let mut l = slot(60., wide, 0);
+        l.pts.splice(4..4, [80_000, 45_000]);
+        l
+    };
+    for kind in [Pocket, Inside, Outside, VCarve, Chamfer, Inlay] {
+        let mut d = job_of(&[(kind, 1.)]);
+        let cone = d.tools.iter().find(|t| t.shape == "vbit").unwrap();
+        let (cone, flat) = (cone.id.clone(), mill(&d, 3.));
+        let p = &mut d.ops[0].p;
+        (p.tabs, p.tab_h) = (true, Some(20.));
+        if matches!(kind, VCarve | Chamfer | Inlay) {
+            p.tool = cone;
+        }
+        if kind == Inlay {
+            p.tool2 = Some(flat);
+        }
+        let mut d = and_a_cut(with(d, vec![slot(60., 20., 0), twice(20.)]));
+        let got = all(&d);
+        let why = "Operation 1: nothing is cut, because its closed shapes enclose no area.";
+        assert_eq!(got.iter().filter(|t| t.starts_with(why)).count(), 1);
+        // what else there is to say is where the two lie
+        let other = |t: &&String| !t.starts_with(why) && !t.contains("almost on top of another");
+        assert_eq!(got.iter().find(other), None, "{kind:?}");
+        d.ops[0].p.pass_depth = Some(1e-6);
+        assert!(crate::generate(&d, Units::Metric).is_err(), "{kind:?}");
+    }
+}
+
 /// A Drill with nothing but open shapes says so, once; with a hole among them it says what it leaves out.
 #[test]
 fn a_drill_of_open_shapes_has_one_line_with_the_right_reason() {
@@ -291,6 +325,34 @@ fn points_that_another_operation_drills_are_not_left_out() {
     let got = all(&d);
     assert_eq!(got.len(), 1, "{got:?}");
     assert!(got[0].starts_with("Operation 2: 1 drill point is left out"));
+}
+
+/// The same for a plug on a piece of its own, whose program has only the plug.
+#[test]
+fn a_point_of_a_plug_on_its_own_piece_is_not_left_out_when_it_is_drilled() {
+    let mut d = with(job_of(&[(OpKind::Drill, 3.)]), vec![square(20., 40., 0)]);
+    let shape = d.loops[0].id;
+    shapes::add_inlay(&mut d, &[shape].into_iter().collect());
+    let [.., pocket, plug] = &d.ops[..] else {
+        panic!("no inlay")
+    };
+    let (pocket, plug) = (pocket.id, plug.id);
+    let piece = pieces::default_piece(&d.stock);
+    shapes::put_plug_on_piece(&mut d, pocket, plug, Some(piece));
+    let mut point = shapes::new_point([150., 90.], op(0));
+    point.ops.push(plug);
+    let mut d = with(d, vec![point]);
+    let points = |d: &ProjectData| {
+        let parts = made(d);
+        assert_eq!(parts.len(), 2);
+        let said = warnings(d, &parts);
+        said.iter()
+            .filter(|w| w.1.msg.contains("drill point"))
+            .count()
+    };
+    assert_eq!(points(&d), 0);
+    d.loops.last_mut().unwrap().ops.remove(0);
+    assert_eq!(points(&d), 1);
 }
 
 /// The parts an operation cuts loose are named with their number, and why nothing holds them is true of its tabs.

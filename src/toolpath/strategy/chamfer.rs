@@ -314,6 +314,10 @@ impl Strategy for Chamfer {
         let starts = start_points(&input.shapes);
         apply_starts(&mut jobs, &starts, c.reach + 2.0);
         if jobs.is_empty() {
+            if super::no_area(&setup.closed, &setup.region) {
+                notes.push(super::no_area_note(k, &format!("Op {}: ", k + 1)));
+                return Ok(Prepared::new(notes, ChamferPrep::Empty, 0));
+            }
             let tool = setup.tool;
             return Ok(Prepared::new(
                 notes,

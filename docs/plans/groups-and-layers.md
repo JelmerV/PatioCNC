@@ -44,7 +44,7 @@ This plan unifies Groups, Parts and vector imports into **one multi-level nested
 - **No change to toolpath strategies, post engine or `patio-verify`:** `expand::for_cutting` still produces flat `ProjectData` with `parts` and `instances` cleared. Golden G-code outputs stay unchanged, except where a fixture saved again in the one format changes for a reason the PR gives (G21).
 - **No 1-to-1 LightBurn operation-per-layer rewrite:** `OpParams.layers` stays many-to-many (G6).
 - **No parametric/linked feature redesign:** `ShapeGroup` remains for `text`, `linked` (Linked Offset/Fillet/Inlay, Tile Fill) and `generated` (Box, Fit Joints, Relief from shapes) records; only bare vector import `ShapeGroup`s and `LoopData.ug` are retired.
-- **No replacement of Workspace U4a:** GL2 stops the canvas jump now; U4a waits until this sprint has merged, and (`docs/plans/workspace.md`) then moves Checks into the header and deletes `checksbar` permanently.
+- **No replacement of Workspace U4a:** GL2 stops the canvas jump now; U4a waits until this sprint has merged, and then moves Checks into the header and deletes `checksbar` permanently.
 
 ## Before the sprint starts
 

@@ -1,13 +1,11 @@
 # Workspace sprint 3: U4a, U4b, U4c and U5
 
 The contracts, prepared on 24 December 2026 while the groups and layers sprint was open; #277 merged on 25 December as `e8d231be`,
-where `sprint/workspace` starts. The plan is the [workspace plan](../../plans/workspace.md) with its
-[layout](../../plans/workspace-layout.md) and [flows](../../plans/workspace-flows.md); this page adds only what the plan leaves to
-the contract. Progress is in the consolidated draft and the package PRs.
+where `sprint/workspace` starts. All four are done; the numbers are in the [closing record](validation.md). The plan they come from is
+in the [history](../../README.md#history); this page adds only what the plan left to the contract.
 
-- [`gui/src/workspace_gates.rs`](../../../gui/src/workspace_gates.rs) holds the gates as tests. It is not compiled yet: U4a adds
-  `#[cfg(test)] mod workspace_gates;` to `gui/src/main.rs`. Before U4a its two safeguards pass and its ten new gates fail, each
-  because the old behaviour is still there. A package takes the `#[ignore]` off its own tests.
+- The gates were tests in `gui/src/workspace_gates.rs`. U5 moved them beside what they guard: `checkui::tests::one_place`,
+  `frame::tests::preview`, `toolhost::panel::tests`.
 - [`pictures.sh`](pictures.sh) takes the 88 pictures of what U4a, U4b and U4c touch (22 states, light and dark, 1354 × 640, text
   scale 1 and 1.5; about two and a half minutes). The before set is of `e8d231be`.
 

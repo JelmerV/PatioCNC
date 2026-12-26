@@ -23,7 +23,11 @@ which is not changed. PutiaCNC projects still open.
 - **Layers and Objects are two lists.** Click a layer to select what is on it; drag in Objects to move shapes into or out of a group.
 - **A click takes the outline you touch**, no longer the empty inside of a shape. In Operations it takes the whole group, but one shape of an
   imported drawing.
-- **Warnings no longer move the drawing**, and a blocked action says why.
+- **One list of warnings.** *Checks* in the header counts every warning and opens the list. Each one names the operation, says what to do
+  and leads to the setting. Export asks about them first, and they no longer move the drawing.
+- **Export is now Preview**, with the operations on the left and a *Job summary* on the right. *Export G-code…* is one button, in the header.
+- **Most design tools open in the side panel**, no longer over the drawing.
+- **A blocked action says why.**
 - **Z0 is on the bed in a new project**, no longer on top of the stock. If you set Z0 on the stock by mistake, the tool stays in the air
   instead of cutting into the bed. Projects you open keep their own Z zero.
 - **Inlays close now.** The plug wedges on the walls of its pocket, also in corners and narrow parts. Cut both halves again: a new plug

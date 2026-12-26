@@ -53,3 +53,15 @@
 7. With multiple operations selected, open Guides and press Escape. Repeat with F1 over Checks. Each Escape should close just the top window or menu and keep the selection.
 8. Give an operation a long name and open Export. Check that the time and edit button remain readable beside the shortened name. Click the button to open that operation in the inspector.
 9. Also test the minimum height with a multi-operation job. At 680 × 360 with `PATIOCNC_LANG=it` and `PATIOCNC_FONT_SIZE=22`, Tab past Preset and through several rows. The compact Job setup button keeps room for the focused row. Hover over the button to see the machine, stock size and zero. Use F1 and scroll to the final shortcut, then press Escape and check that the selection survives.
+
+## Open after the workspace sprint
+
+- **Skip an operation**: a switch that keeps it in the project and leaves it out of the program. [Planned](plans/skip-operation.md) (SK1 to SK3).
+- **Tools that keep a window** over the drawing: Array, Tile fill, Surface and Relief from shapes. They are not on the tool host; when one
+  moves there it gets its place in the inspector.
+- **After an import**, a short summary with the likely next steps: check the scale, clean up, place, cut whole layers.
+- **A cutter added from an operation's tool list** is not chosen for that operation on the way back.
+- **One English text for two things**: "Fit" (a wave that fits the path; how tight a joint is), "None" (no tool; no pattern) and "Square" (a
+  wave; a tile). Italian needs two words for each, so each needs a text of its own.
+- **Not checked yet**, for the maintainer to decide: the depth of an operation's second tool against its own cutting length, and a loose
+  part cut out by open lines alone.

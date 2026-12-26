@@ -157,7 +157,7 @@ On the machine: put no paper under the pen for the first run, start, and watch t
 
 `PATIOCNC_SHOW_SETUP=1` opens the assistant as on a first run (`=again` as when run from the Help menu), `PATIOCNC_SETUP_STEP=n` starts at step n (0–3), `PATIOCNC_SETUP_INCHES=1` with inches chosen, `PATIOCNC_SETUP_PICK=n` with the n-th machine of the catalogue picked. `PATIOCNC_SKIP_SETUP=1` keeps it from opening on a fresh config folder; `scripts/shot.sh` sets it by default.
 
-- Quick tour: Help → Quick tour; each of the 8 steps highlights the named area and the card stays on screen. Also try "Start with a quick tour" on the last setup page.
+- Quick tour: Help → Quick tour; each of the 9 steps highlights the named area and the card stays on screen. Also try "Start with a quick tour" on the last setup page.
 
 - Try a sample: Generate → Sample projects → Name plate, Finger-joint box and 3D relief, in mm and in inches, with a small and a large machine: it fits the stock, the Notes tab explains it, the toolpath generates. `PATIOCNC_SHOW_SAMPLE=1` loads it at start.
 

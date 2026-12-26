@@ -432,28 +432,44 @@ fn matches<'a>(paths: &[Path], mut shapes: impl Iterator<Item = &'a LoopData>, o
     }) && shapes.next().is_none()
 }
 
-/// The closed outline `path` listed from the point that the first of `shapes` starts at, when it has the same points within `off`.
-fn listed_as<'a>(path: &Path, mut shapes: impl Iterator<Item = &'a LoopData>, off: i64) -> Path {
+/// `paths`, which `f` makes, listed as its outlines `shapes` are, when these are the same outlines within `off`: only for a fillet of
+/// a curve. That fillet is a polyline, and in a mirrored group the two list their points otherwise ([`numbers::turned_round`]). Every
+/// other outline on the drawing is what its feature makes, point for point.
+///
+/// [`numbers::turned_round`]: super::numbers::turned_round
+fn listed_as<'a, 'b>(
+    d: &ProjectData,
+    f: &Feature,
+    paths: &'b [Path],
+    mut shapes: impl Iterator<Item = &'a LoopData>,
+    off: i64,
+) -> Cow<'b, [Path]> {
+    let of_curve = |id| d.loops.iter().any(|l| l.id == id && l.is_native());
+    let ([path], Some(l)) = (paths, shapes.next()) else {
+        return Cow::Borrowed(paths);
+    };
+    if !matches!(f, Feature::Fillet { source, .. } if of_curve(*source)) {
+        return Cow::Borrowed(paths);
+    }
     let near = |(p, q): (&[i64; 2], &[i64; 2])| (0..2).all(|k| (p[k] - q[k]).abs() <= off);
-    let to = shapes.next().map_or(&[][..], |l| l.pts.as_chunks::<2>().0);
     let from = |k: &usize| path[*k..].iter().chain(&path[..*k]);
-    let first = (0..path.len()).find(|k| from(k).zip(to).all(near));
-    from(&first.unwrap_or(0)).copied().collect()
+    let first = (0..path.len()).find(|k| from(k).zip(l.pts.as_chunks::<2>().0).all(near));
+    match first {
+        None | Some(0) => Cow::Borrowed(paths),
+        Some(k) => Cow::Owned(vec![from(&k).copied().collect()]),
+    }
 }
 
 /// Whether the outlines `shapes` are the outlines `paths` that the feature `f` makes: up to `off` point for point, or for a plug that
-/// came out of a turned group up to its own rounding. None: nothing may be different. A fillet may be listed from another point: the
-/// one of a curve is a polyline, and in a mirrored group the two list their points otherwise ([`numbers::turned_round`]).
+/// came out of a turned group up to its own rounding. None: nothing may be different.
 fn up_to_date<'a>(
+    d: &ProjectData,
     f: &Feature,
     paths: &[Path],
     shapes: impl Iterator<Item = &'a LoopData> + Clone,
     off: Option<i64>,
 ) -> bool {
-    if let (Feature::Fillet { .. }, [path]) = (f, paths) {
-        let off = off.unwrap_or(0);
-        return matches(&[listed_as(path, shapes.clone(), off)], shapes, off);
-    }
+    let paths = &*listed_as(d, f, paths, shapes.clone(), off.unwrap_or(0));
     if off.is_none() || !placed::is_placed(f) {
         return matches(paths, shapes, off.unwrap_or(0));
     }
@@ -545,14 +561,12 @@ pub fn put(
     }
 
     let id = if let Some(id) = editing {
-        if let (Feature::Fillet { .. }, [path]) = (&feature, &mut paths[..]) {
-            *path = listed_as(path, members(d, id), 0);
-        }
+        paths = listed_as(d, &feature, &paths, members(d, id), 0).into_owned();
         if !matches(&paths, members(d, id), 0) && !can_replace(d, id) {
             return Err(tr("Remove manual tabs or make the feature’s CAM assignments uniform before changing its geometry."));
         }
         let off = kept::tolerance(&feature, d, &Frame::Drawing);
-        let up_to_date = up_to_date(&feature, &paths, members(d, id), Some(off));
+        let up_to_date = up_to_date(d, &feature, &paths, members(d, id), Some(off));
         let group = d
             .groups
             .iter_mut()
@@ -700,7 +714,7 @@ fn scan(
         if !sources_valid(d, def, owners, &invalid)
             || !scope::outlines(def, d, frame).is_ok_and(|made| {
                 made.iter()
-                    .any(|paths| up_to_date(def, paths, members(d, *id), Some(off)))
+                    .any(|paths| up_to_date(d, def, paths, members(d, *id), Some(off)))
             })
         {
             invalid.insert(*id);
@@ -938,7 +952,7 @@ fn refresh_pass(
                 };
                 let unchanged = made
                     .iter()
-                    .any(|p| up_to_date(def, p, members(d, *id), off));
+                    .any(|p| up_to_date(d, def, p, members(d, *id), off));
                 let paths = made.swap_remove(0);
                 if unchanged || free {
                     if !unchanged && stays {

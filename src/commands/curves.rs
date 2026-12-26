@@ -366,7 +366,7 @@ pub fn set_seg_kinds(
 }
 
 /// Reverses the direction of the curved shapes in `sel` (polylines in it are left as they are). A primitive stays one. A chosen start
-/// stays at the same place: the fraction `f` of the way round becomes `1 - f`. Returns how many shapes were reversed.
+/// stays at the same place. Returns how many shapes were reversed.
 pub fn reverse_curves(
     doc: &mut Document,
     sel: &Selection,
@@ -378,7 +378,6 @@ pub fn reverse_curves(
         }
         let mut r = l.clone();
         r.reverse_native()?;
-        r.start = r.start.map(|f| if f > 0.0 { 1.0 - f } else { 0.0 });
         Ok(Some(r))
     })
 }

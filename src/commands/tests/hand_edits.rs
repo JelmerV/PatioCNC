@@ -277,6 +277,24 @@ fn a_change_that_moves_no_point_is_not_overwritten() {
     assert_eq!(change_settings(&mut d, Set::Fitted), None);
 }
 
+/// Without its last side a part has every point it had, and is open: only that says that it was changed.
+#[test]
+fn a_fitted_part_without_its_last_side_is_changed_by_hand() {
+    for kind in [Set::Fitted, Set::Curves] {
+        let (mut d, id) = made(kind);
+        let points = shape(&d, id).pts.clone();
+        let last = curves::shape_to_edit(&d, id).unwrap();
+        let last = last.native().unwrap().contour().segs.len() - 1;
+        curves::delete_segment(&mut d, id, last).unwrap();
+        let l = shape(&d, id);
+        assert!(
+            l.pts == points && !l.closed() && l.grp.is_some(),
+            "{kind:?}"
+        );
+        changed_by_hand(&mut d, id, kind);
+    }
+}
+
 /// A plate cut in two leaves the box with both pieces, and the other plates follow.
 #[test]
 fn a_plate_cut_in_two_leaves_the_box() {

@@ -12,6 +12,7 @@ mod curve_commands;
 mod curve_convert;
 mod curve_nodes;
 mod curve_tabs;
+mod first_curve_edit;
 mod hand_edits;
 mod lost_values;
 mod panel_intents;

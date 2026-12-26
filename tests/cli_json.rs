@@ -454,6 +454,9 @@ fn the_field_names_are_pinned() {
         h: 1.0,
         height: 1.0,
     });
+    // A placed text in a Part has its own group namespace.
+    f.data.parts[0].groups.push(f.data.groups[0].clone());
+    f.data.parts[0].loops[0].grp = Some(900);
     // a group in a Part
     let inner = PartDef {
         id: ObjectId::from_wire(902),

@@ -1,4 +1,4 @@
-//! The inspector width proof (workspace plan, U3a and open question Q3): the operation card drawn in the right panel at each
+//! The inspector width proof: the operation card drawn in the right panel at each
 //! candidate inspector width, for the most demanding cards, in English, Italian and the pseudo-locale, in millimetres,
 //! decimal inches and fractional inches, at text scale 1, 1.25 and 1.5, with long cutter names.
 //!
@@ -229,7 +229,7 @@ struct Measure {
     stacked: usize,
     sections: usize,
     /// Texts drawn cut short (egui's own elision, or `widgets::elide_text`), other than the cutters' names, which are long on
-    /// purpose: reported in the table, not failed (a choice that does not fit is cut short, as everywhere: layout plan Q3).
+    /// purpose: reported in the table, not failed (a choice that does not fit is cut short, as everywhere).
     elided: Vec<String>,
     /// The panel content's width beside the panel's.
     failures: Vec<String>,
@@ -434,7 +434,8 @@ fn measure_in(
     m
 }
 
-/// The child of `the_operation_card_fits_the_inspector`: prints one line per case, for the language it is told.
+/// The child of `the_operation_card_fits_the_inspector`: checks the Job summary and prints one line per case of the card, for the
+/// language it is told.
 #[test]
 fn width_proof_in_one_language() {
     let Ok(lang) = std::env::var("PATIOCNC_WIDTH_LANG") else {
@@ -442,6 +443,8 @@ fn width_proof_in_one_language() {
     };
     crate::widgets::set_mm_decimals(2);
     crate::widgets::set_inch_precision(4, 64);
+    let bad = job_summary_misfits(Some(&lang));
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
     for (case, setup) in CASES {
         for (units, inches, fractions, v, want, stock) in UNITS {
             // The single V-carve shows Advanced. Its mix with Pocket shows
@@ -662,21 +665,24 @@ fn a_card_longer_than_the_window_fails_the_proof() {
     );
 }
 
-/// The Export step's right panel (its Export, G-code and Notes tabs) at the inspector widths and every text scale, in English
-/// (the operation card above covers the languages): nothing leaves the panel and no text is cut by its clip.
-#[test]
-fn the_export_panel_fits_the_inspector() {
+/// What does not fit in Preview's Job summary (its Summary, G-code and Notes tabs) at the inspector widths and every text scale,
+/// in the language set after the app's start.
+fn job_summary_misfits(lang: Option<&str>) -> Vec<String> {
     use crate::app::{ExportTab, Step};
     let mut bad = vec![];
     for tab in [ExportTab::Export, ExportTab::Gcode, ExportTab::Notes] {
         for &w in &WIDTHS {
             for scale in SCALES {
                 let mut a = app(profile, false, 10.5, false, false);
+                if let Some(lang) = lang {
+                    patiocnc_core::i18n::set_language(lang);
+                }
                 a.ui.step = Step::Export;
                 a.ui.export_tab = tab;
-                let m = measure(&mut a, FONT_1 * scale, w, &[], false);
-                // the buttons sit at the panel's bottom, so its text always reaches it; the G-code view scrolls both ways, so
-                // its lines run past its clip on purpose
+                // the panel grows with the text, as in the window
+                let m = measure(&mut a, FONT_1 * scale, (w * scale).round(), &[], false);
+                // the setup sheet's button is at the panel's bottom, so its text always reaches it; the G-code view scrolls both
+                // ways, so its lines run past its clip on purpose
                 let code = |f: &str| {
                     let t = f.trim_start_matches('"');
                     t.starts_with(['(', '%', ';'])
@@ -692,10 +698,17 @@ fn the_export_panel_fits_the_inspector() {
                     {
                         continue;
                     }
-                    bad.push(format!("{tab:?} {w} ×{scale}: {f}"));
+                    bad.push(format!("{lang:?} {tab:?} {w} ×{scale}: {f}"));
                 }
             }
         }
     }
+    bad
+}
+
+/// Nothing leaves the Job summary and no text is cut by its clip (the other languages: `width_proof_in_one_language`).
+#[test]
+fn the_job_summary_fits_the_inspector() {
+    let bad = job_summary_misfits(None);
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

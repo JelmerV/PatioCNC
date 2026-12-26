@@ -110,7 +110,7 @@ releases page: publishing creates the tag. A failed build leaves only a draft to
 
 ## Languages
 
-Choose English, Italian, Dutch, German, French or Spanish under File → Preferences → Language. The default follows the system language. Dutch, German, French and Spanish are complete; Italian shows some newer texts in English. The G-code and its comments are always English. To add a language or fix a translation, see [docs/translating.md](docs/translating.md): you edit one file and need no Rust.
+Choose English, Italian, Dutch, German, French or Spanish under File → Preferences → Language. The default follows the system language. The G-code and its comments are always English. To add a language or fix a translation, see [docs/translating.md](docs/translating.md): you edit one file and need no Rust.
 
 ## Command line
 

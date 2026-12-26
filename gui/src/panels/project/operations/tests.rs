@@ -61,7 +61,7 @@ fn the_result_stays_below_the_scrolling_form_and_drops_the_old_time_after_an_edi
     let rect = ctx
         .data(|d| d.get_temp::<Rect>(egui::Id::unique("operation_result_rect")))
         .unwrap();
-    let new = state_badge(OpState::Updating, false);
+    let new = state_badge(OpState::Updating);
     assert!(
         labels
             .iter()

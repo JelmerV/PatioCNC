@@ -2,7 +2,7 @@
 //! when they are on, and each separate piece's toolpath where the piece sits. One mesh per toolpath version, style, zoom and
 //! scale, moved on pan ([`draw_toolpath_runs`]). While a new toolpath is worked out, a badge says what is updating.
 use super::OverlayFrame;
-use crate::app::{Toolpaths, View};
+use crate::app::{App, Toolpaths, View};
 use crate::theme::op_color;
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use std::collections::BTreeSet;
@@ -17,19 +17,11 @@ pub(super) fn paint(f: &OverlayFrame) {
     let stale = prep.stale_ops.as_ref();
     let opacity = app.ui.prefs.toolpath_opacity.unwrap_or(0.4).clamp(0.1, 1.0);
     let fade = opacity;
-    // the operations of the toolpath by id, as they were when it was made (the list may have changed since)
-    let made_ops = app
-        .tp
-        .state
-        .out_from
-        .as_ref()
-        .map_or(&app.doc.data().ops, |d| &d.ops);
+    let made_ops = app.tp.made_ops(app.doc.data());
+    let stale_stroke = Stroke::new(1.0_f32, th.rapid().gamma_multiply(0.45 * opacity.max(0.6)));
     if let Some(o) = &app.tp.state.output {
         // a pen draws a line as wide as the pen, in its ink colour when it has one: so the 2D view shows what the paper will get
-        let pens: Vec<Option<(f64, Option<Color32>)>> = app
-            .doc
-            .data()
-            .ops
+        let pens: Vec<Option<(f64, Option<Color32>)>> = made_ops
             .iter()
             .map(|op| {
                 if op.p.kind != patiocnc_core::opkind::OpKind::Draw {
@@ -52,7 +44,6 @@ pub(super) fn paint(f: &OverlayFrame) {
             .len()
             .max(pens.len())
             .max(o.moves.iter().map(|m| m.op + 1).max().unwrap_or(0));
-        let stale_stroke = Stroke::new(1.0_f32, th.rapid().gamma_multiply(0.45 * opacity.max(0.6)));
         let mut op_styles: Vec<OpStyle> = Vec::with_capacity(n_ops);
         for op in 0..n_ops {
             if stale.is_some_and(|s| s.contains(&op)) {
@@ -100,37 +91,25 @@ pub(super) fn paint(f: &OverlayFrame) {
         );
     }
     // the toolpath of each separate piece, in the piece's own frame: drawn where the piece sits in the drawing
-    for (pi, pp) in app.tp.state.pieces.iter().enumerate() {
-        let Some(pc) = app
-            .doc
-            .data()
-            .ops
-            .get(pp.job.op_index)
-            .and_then(|o| o.p.piece.as_ref())
-        else {
+    let pieces = app.tp.state.pieces.iter().zip(piece_places(app));
+    for (pi, (pp, place)) in pieces.enumerate() {
+        let Some((at, id)) = place else {
             continue;
         };
-        let f = fade
-            * if app.canvas.solo_op.is_some_and(|id| {
-                app.doc
-                    .data()
-                    .ops
-                    .get(pp.job.op_index)
-                    .is_none_or(|o| o.id != id)
-            }) {
-                0.12
-            } else {
-                1.0
-            };
+        let old = stale.is_some_and(|s| s.contains(&pp.job.op_index));
+        let f = match app.canvas.solo_op {
+            Some(solo) if solo != id => fade * 0.12,
+            _ => fade,
+        };
         let n_ops = pp.output.moves.iter().map(|m| m.op + 1).max().unwrap_or(0);
         let rapid = Stroke::new(1.0_f32, th.rapid().gamma_multiply(f));
         let op_styles: Vec<OpStyle> = (0..n_ops)
             .map(|op| {
-                (
-                    Stroke::new(1.0_f32, op_color(op, dark).gamma_multiply(0.85 * f)),
-                    rapid,
-                    None,
-                )
+                if old {
+                    return (stale_stroke, stale_stroke, None);
+                }
+                let cut = Stroke::new(1.0_f32, op_color(op, dark).gamma_multiply(0.85 * f));
+                (cut, rapid, None)
             })
             .collect();
         draw_toolpath_runs(
@@ -139,11 +118,23 @@ pub(super) fn paint(f: &OverlayFrame) {
             app.tp.state.out_ver,
             pi + 1,
             &pp.output.moves,
-            [pc.x, pc.y],
+            at,
             app.canvas.overlays.rapids,
             &op_styles,
         );
     }
+}
+
+/// Where each plug piece of the toolpath stands on the canvas and the operation that is cut from it: as that operation has it now.
+/// `None` for one that is gone or is cut from the main stock since.
+pub(super) fn piece_places(
+    app: &App,
+) -> impl Iterator<Item = Option<([f64; 2], patiocnc_core::ids::OperationId)>> + '_ {
+    app.tp.state.pieces.iter().map(|pp| {
+        let op = (app.doc.data().ops.iter()).find(|o| o.id == pp.job.op_id)?;
+        let at = op.p.piece.as_ref()?;
+        Some(([at.x, at.y], op.id))
+    })
 }
 
 /// The badge of the operations whose toolpath is being worked out again.

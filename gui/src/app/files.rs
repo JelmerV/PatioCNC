@@ -1,6 +1,7 @@
 //! Opening, saving and exporting files (importing is in `app/import`).
 use super::file_work::Access;
 use super::*;
+use crate::checkui::gate::Question;
 use crate::prefs::StartDir;
 use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{tr, tr_f};
@@ -395,13 +396,8 @@ impl App {
                 if p.extension().is_none() {
                     p.set_extension(crate::exportui::post_extension(self));
                 }
-                let Some(snap) = self
-                    .tp
-                    .export
-                    .export_snap
-                    .take()
-                    .or_else(|| self.capture_export_snapshot())
-                else {
+                // the program as it was when *Export…* was pressed: any other was not asked about
+                let Some(snap) = self.tp.export.export_snap.take() else {
                     self.say(
                         crate::app::Level::Error,
                         tr_f(
@@ -588,7 +584,7 @@ impl App {
         });
     }
 
-    /// The G-code files an export writes: the main piece to `path`, then one per plug piece next to it ("name-plug.nc").
+    /// The G-code files an export writes: the main stock to `path`, then one per plug piece next to it ("name-plug.nc").
     #[cfg(test)]
     pub fn gcode_files(&self, path: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
         let Some(o) = &self.tp.state.output else {
@@ -645,7 +641,7 @@ impl App {
             .or_else(|| {
                 patiocnc_core::why::relief_out_of_date(self.doc.data()).map(|why| tr(why).into())
             })
-            .or_else(|| self.tp.state.gen_error.clone())
+            .or_else(|| self.tp.state.gen_error.as_ref().map(|e| e.text.clone()))
     }
 
     /// Freezes the current toolpath, plug pieces and project snapshot before the save dialog opens.
@@ -756,6 +752,13 @@ impl App {
         } else {
             vec![(path.to_path_buf(), std::sync::Arc::clone(&snap.output))]
         };
+        // the files were not checked one by one before: what only they warn of is said once they are written
+        let files = out.iter().map(|(p, o)| {
+            let name = p.file_name().unwrap_or_default();
+            (name.to_string_lossy().into_owned(), &**o)
+        });
+        let files: Vec<_> = files.collect();
+        let warnings = patiocnc_core::checks::job::of_files(&files, &snap.output.notes);
         out.extend(Self::plug_files(&snap.pieces, path));
         if !progress.begin_writing(cancel, out.len()) {
             return Err(GenError::Cancelled);
@@ -778,6 +781,7 @@ impl App {
         Ok(ExportDone {
             names,
             split,
+            warnings,
             bytes,
             write: t.elapsed(),
         })
@@ -835,7 +839,15 @@ impl App {
             ),
             Ok(done) if done.split => {
                 self.ui.error = None;
-                self.say(Level::Info, tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]));
+                let mut said = tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]);
+                let level = match done.warnings.is_empty() {
+                    true => Level::Info,
+                    false => Level::Warning,
+                };
+                for warning in &done.warnings {
+                    said = format!("{said} {warning}");
+                }
+                self.say(level, said);
             }
             Ok(done) if done.names.len() > 1 => {
                 self.ui.error = None;
@@ -852,16 +864,6 @@ impl App {
         false
     }
 
-    /// A number that stands for the current warnings (what they are and where), so "Export anyway" is asked once for the same ones.
-    pub fn checks_key(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        for (p, f) in self.tp.state.checks.rows() {
-            (f.kind, f.op, f.count, &f.msg, p).hash(&mut h);
-        }
-        h.finish()
-    }
-
     pub fn export_gcode_dialog(&mut self) {
         // the program is the whole project's: an open group editor is closed (and its changes kept) first, as Save does
         if !self.close_part_editor() {
@@ -873,24 +875,49 @@ impl App {
             return;
         }
         if self.tp.state.output.is_none() && (self.doc.data().ops.is_empty() || !self.gen_stale()) {
-            self.say(
-                crate::app::Level::Warning,
-                tr("Nothing to export: there is no G-code yet.").into(),
-            );
+            self.say(crate::app::Level::Warning, no_program().into());
             return;
         }
-        // warnings about the toolpath that the person has not seen the export through yet: ask first (only then)
-        if !self.gen_stale()
-            && self.tp.state.checks_ver == self.tp.state.out_ver
-            && !self.tp.state.checks.is_empty()
-            && self.checks_key() != self.ui.export_ack
-        {
+        if self.export_question() == Question::Ask {
             self.ui.win.export_warn = true;
             return;
         }
         self.ui.win.export = true;
         if !self.can_split() {
             self.ui.export_split = patiocnc_core::split::Split::One;
+        }
+    }
+
+    /// *Export…* in the export window: the program on hand is written once a file is chosen, and never without the question when one
+    /// is due.
+    pub fn export_from_window(&mut self) {
+        match self.export_question() {
+            Question::Wait(_) => {}
+            Question::Ask => self.ui.win.export_warn = true,
+            Question::Clear => match self.capture_export_snapshot() {
+                None => {
+                    let why = self.export_blocked();
+                    self.say(Level::Warning, why.unwrap_or_else(|| no_program().into()));
+                }
+                _ if self.ui.dlg.is_some() => self.say(
+                    Level::Warning,
+                    tr("The G-code was not exported: another file dialog is open. Close that one and export again.").into(),
+                ),
+                snap => {
+                    self.tp.export.export_snap = snap;
+                    self.ui.win.export = false;
+                    self.choose_export_file();
+                }
+            },
+        }
+    }
+
+    /// The question was answered with "Export anyway": to the export window, or on to the file where that window asked.
+    pub fn go_on_exporting(&mut self) {
+        if self.ui.win.export {
+            self.export_from_window();
+        } else {
+            self.export_gcode_dialog();
         }
     }
 
@@ -1089,6 +1116,10 @@ impl App {
             }
         }
     }
+}
+
+fn no_program() -> &'static str {
+    tr("Nothing to export: there is no G-code yet.")
 }
 
 /// The usage recorder's name for a project file's format, from its extension: never the extension itself.

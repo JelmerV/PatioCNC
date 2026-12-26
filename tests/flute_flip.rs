@@ -494,3 +494,73 @@ fn a_copied_operation_keeps_its_flips_and_a_new_one_has_none() {
     assert!(of(doc.data(), 1).is_empty());
     assert_eq!(of(doc.data(), 0), [id(2)]);
 }
+
+/// A drill point that a Drill shares with the flute, before, between or after its paths, by link or by layer, says nothing and moves no
+/// flip: the paths are cut as they are without the point, in the one program and in the files of a split.
+#[test]
+fn a_drill_point_among_the_paths_moves_no_flip() {
+    use patiocnc_core::split::{generate_files, Split};
+    use patiocnc_core::toolpath::{Move, NoteCode, Output};
+    let flute_moves = |out: &Output| -> Vec<Move> {
+        let own = out.moves.iter().filter(|m| m.cut && m.op == 0);
+        own.cloned().collect()
+    };
+    // the file of the flute without its comments, which count the operations of the whole job
+    let words = |out: &Output| -> Vec<String> {
+        let own = out.lines.iter().filter(|l| !l.starts_with('('));
+        own.cloned().collect()
+    };
+    let drill = OperationId::from_wire(2);
+    for by_layer in [false, true] {
+        for (at, flipped) in (0..4).flat_map(|at| (1..4).map(move |n| (at, n))) {
+            let mut f = project();
+            let d = &mut f.data;
+            flute_mut(d).flip = vec![id(flipped)];
+            let mut o = d.ops[0].clone();
+            o.id = drill.unwrap();
+            (o.p.kind, o.p.flute) = (OpKind::Drill, None);
+            d.ops.push(o);
+            d.oid = 2;
+            // the Drill has work of its own, so that there is one without the point as well
+            let mut hole = shapes::new_point([150.0, 30.0], drill);
+            hole.id = id(4);
+            d.loops.push(hole);
+            let without = d.clone();
+            let mut point = shapes::new_point([10.0, 10.0], Some(op1()));
+            point.ops.extend(drill);
+            point.id = id(5);
+            d.loops.insert(at, point);
+            d.sid = 5;
+            if by_layer {
+                let layer = d.layer_of(&d.loops[0]);
+                d.ops.iter_mut().for_each(|o| o.p.layers = vec![layer]);
+                d.loops.iter_mut().for_each(|l| l.ops.clear());
+            }
+            let case = format!("point at {at}, path {flipped} flipped, by layer {by_layer}");
+            let (one, plain) = (
+                generate(d, Units::Metric),
+                generate(&without, Units::Metric),
+            );
+            let (one, plain) = (one.unwrap(), plain.unwrap());
+            assert!(!flute_moves(&one).is_empty());
+            let files = |d: &ProjectData, how| generate_files(d, Units::Metric, how).unwrap();
+            assert_eq!(flute_moves(&one), flute_moves(&plain), "{case}");
+            for how in [Split::PerOperation, Split::PerTool] {
+                let (with, plain) = (files(d, how), files(&without, how));
+                assert_eq!(
+                    flute_moves(&with[0].out),
+                    flute_moves(&one),
+                    "{case}, split"
+                );
+                if how == Split::PerOperation {
+                    assert_eq!(words(&with[0].out), words(&plain[0].out), "{case}, split");
+                }
+                for out in with.iter().map(|f| &f.out).chain([&one]) {
+                    let points =
+                        |n: &&patiocnc_core::toolpath::Note| n.code == NoteCode::PointsSkipped;
+                    assert_eq!(out.notes.iter().find(points), None, "{case}");
+                }
+            }
+        }
+    }
+}

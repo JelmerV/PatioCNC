@@ -138,7 +138,7 @@ fn reach(d: &ProjectData, out: &Output, k: usize, pockets: &[Shape]) -> Vec<Find
                 if !(0..=n as usize).any(|j| near.contains(at(j, 0), at(j, 1))) {
                     continue;
                 }
-                found.get_or_insert_with(|| Finding {
+                found.get_or_insert_with(|| Finding { remedy: None,
                     kind: Kind::PlugReach,
                     op: Some(k),
                     mv: Some(i),
@@ -146,7 +146,7 @@ fn reach(d: &ProjectData, out: &Output, k: usize, pockets: &[Shape]) -> Vec<Find
                     count: 0,
                     clamps: vec![],
                     msg: tr_f(
-                        "{plug} cuts away the wood beside {pocket}: they are too close together for its tools. Move the plug away or cut it from a separate piece. A thinner end mill may also be enough.",
+                        "{plug} cuts away the wood beside {pocket}: they are too close together. Move the plug away, cut it from a separate piece, or use a thinner end mill.",
                         &[("plug", &op_name(d, k)), ("pocket", &op_name(d, p.op))],
                     ),
                 }).count += 1;
@@ -183,6 +183,11 @@ fn mismatch(d: &ProjectData, k: usize, pockets: &[usize]) -> Option<Finding> {
         ("pocket", &op_name(d, p)),
     ];
     Some(Finding {
+        // walls of another angle need the same V-bit; the depth is right
+        remedy: (!same_slope(p)).then_some(crate::toolpath::note::Remedy::Tool {
+            op: Some(k),
+            role: crate::role::ToolRole::Main,
+        }),
         kind: Kind::PlugMismatch,
         op: Some(k),
         mv: None,
@@ -191,12 +196,12 @@ fn mismatch(d: &ProjectData, k: usize, pockets: &[usize]) -> Option<Finding> {
         clamps: vec![],
         msg: if same_slope(p) {
             tr_f(
-                "{plug} is cut deeper than {pocket}: the plug may stand on the pocket's floor before its walls meet, with a gap all round. Give both the same depth and V-bit.",
+                "{plug} is cut deeper than {pocket}: the plug can stand on the pocket's floor with a gap all round. Give both the same depth and V-bit.",
                 &values,
             )
         } else {
             tr_f(
-                "{plug} and {pocket} are cut with V-bits of another angle: their walls will not meet. Give both the same V-bit.",
+                "{plug} and {pocket} are cut with V-bits of different angles: their walls do not meet. Give both the same V-bit.",
                 &values,
             )
         },

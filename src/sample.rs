@@ -72,18 +72,18 @@ This project was made for your machine and tools: a plate of {pw} x {ph} on a pi
 Operations
 1. Profile (outside): cuts the plate out, all the way through, leaving 4 small holding tabs so it stays in place.
 2. Pocket: a shallow recess in the plate.
-3. Online: engraves \"PatioCNC\" into the floor of the recess, along the lines of the letters.
+3. On line: engraves \"PatioCNC\" into the floor of the recess, along the lines of the letters.
 
 Look around
-- The 2D + 3D view shows the stock being cut as the preview plays; use the Play button at the bottom.
+- Press the Play button at the bottom to see the stock being cut.
 - Click an operation to see its shapes; change the depth, the pass depth or the tool and watch the toolpath follow.
-- Change the lettering: press \"Edit text\" in the Text card of the left panel.
+- Change the lettering: select the text in Design and press \"Edit text\".
 
 Before cutting for real
 - Put a piece of scrap under the tool, set X0 Y0 at the lower-left corner and Z0 on the bed under the stock.
 - Check that the thickness in Job setup is that of your scrap: the depths count from it.
 - Tick \"Air cut (run without cutting)\" in each operation for a first run: the tool then runs above the stock and nothing is cut. Untick it to cut.
-- Check the Estimated time and the warnings bar under the view tabs, then Export the G-code from the File menu.", &[("pw", &u(w)), ("ph", &u(h)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h)), ("st", &u(d.stock.t))]);
+- Check the Estimated time and the Checks list in the header, then Export the G-code from the File menu.", &[("pw", &u(w)), ("ph", &u(h)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h)), ("st", &u(d.stock.t))]);
     // the operations: cut-out with tabs, a shallow recess, the lettering
     d.ops.clear();
     d.loops.clear();
@@ -276,14 +276,14 @@ Operations
 
 Look around
 - The 3D preview shows the stock being cut; use the Play button at the bottom.
-- The two lines of small text follow the oval: select one and press \"Edit text\" in the Text card of the left panel to change the words (it is set in Inter; when Inter is not on your computer, pick another font).
+- The two lines of small text follow the oval: select one in Design and press \"Edit text\" to change the words (it is set in Inter; when Inter is not on your computer, pick another font).
 - Change the depth of the V-carve and see how wide the letters become.
 
 Before cutting for real
 - Put a piece of scrap under the tool, set X0 Y0 at the lower-left corner and Z0 on the bed under the stock.
 - Check that the thickness in Job setup is that of your scrap: the depths count from it.
 - Tick \"Air cut (run without cutting)\" in each operation for a first run: the tool then runs above the stock and nothing is cut. Untick it to cut.
-- Check the Estimated time and the warnings bar under the view tabs, then Export the G-code from the File menu.", &[("w", &format!("{:.0}", d.stock.w)), ("h", &format!("{:.0}", d.stock.h)), ("t", &format!("{:.0}", d.stock.t)), ("v", &vbit.name), ("f", &fine.name), ("c", &flat.name)]);
+- Check the Estimated time and the Checks list in the header, then Export the G-code from the File menu.", &[("w", &format!("{:.0}", d.stock.w)), ("h", &format!("{:.0}", d.stock.h)), ("t", &format!("{:.0}", d.stock.t)), ("v", &vbit.name), ("f", &fine.name), ("c", &flat.name)]);
     Ok(())
 }
 
@@ -473,13 +473,13 @@ Look around
 - The 3D preview shows the stock being cut as the preview plays; use the Play button at the bottom.
 - In the Finishing step, \"Lines\" chooses the direction of the finishing lines (along X, along Y, or both) and \"Stepover\" how far apart they are.
 - Switch the Detail tool off with Remove, or Roughing off, and watch the toolpath and the time change.
-- Move or resize the model in the Imported card of the left panel.
+- Move or resize the model under Imported in Job setup, in Design.
 
 Before cutting for real
 {added}- Put a piece of scrap under the tool, set X0 Y0 at the lower-left corner and Z0 on the bed under the stock.
 - Check that the thickness in Job setup is that of your scrap: the depths count from it.
 - Tick \"Air cut (run without cutting)\" in the operation for a first run: the tool then runs above the stock and nothing is cut. Untick it to cut.
-- Check the Estimated time and the warnings bar under the view tabs, then Export the G-code from the File menu.", &[("s", &u(s)), ("h", &u(zmax)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h)), ("st", &u(d.stock.t)), ("flat", &flat.name), ("ball", &ball.name), ("steps", &steps), ("added", &if added { tr("- The ball nose bits of this sample (1/8 and 1/4 inch) were not in your tool list, so they were added to this project: check their feeds and speeds against your own bits.\n") } else { "" })]);
+- Check the Estimated time and the Checks list in the header, then Export the G-code from the File menu.", &[("s", &u(s)), ("h", &u(zmax)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h)), ("st", &u(d.stock.t)), ("flat", &flat.name), ("ball", &ball.name), ("steps", &steps), ("added", &if added { tr("- The ball nose bits of this sample (1/8 and 1/4 inch) were not in your tool list, so they were added to this project: check their feeds and speeds against your own bits.\n") } else { "" })]);
     Ok(())
 }
 
@@ -550,7 +550,7 @@ Before cutting for real
 - Put a piece of scrap under the tool, set X0 Y0 at the lower-left corner and Z0 on the bed under the stock.
 - Check that the thickness in Job setup is that of your scrap: the depths count from it.
 - Tick \"Air cut (run without cutting)\" in the operation for a first run: the tool then runs above the stock and nothing is cut. Untick it to cut.
-- Check the Estimated time and the warnings bar under the view tabs, then Export the G-code from the File menu.", &[("s", &u(s)), ("h", &u(zmax)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h)), ("st", &u(d.stock.t)), ("flat", &flat), ("ball", &ball)]);
+- Check the Estimated time and the Checks list in the header, then Export the G-code from the File menu.", &[("s", &u(s)), ("h", &u(zmax)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h)), ("st", &u(d.stock.t)), ("flat", &flat), ("ball", &ball)]);
     Ok(())
 }
 
@@ -700,7 +700,7 @@ Look around
 - Draw a rectangle, select it and open Edit, then \"Finger joint…\" to put fingers on any other edge.
 
 Before cutting for real
-- The plates are cut from the thickness of the stock: measure your material, set the Thickness field in the Stock panel to it, and make the box again so the fingers fit. A fit that is too tight can be eased with Clearance.
+- The plates are cut from the thickness of the stock: measure your material, set Thickness in Job setup to it, and make the box again so the fingers fit. A fit that is too tight can be eased with Clearance.
 - Put a piece of scrap under the tool, set X0 Y0 at the lower-left corner and Z0 on the bed under the stock.
 - Check that the thickness in Job setup is that of your scrap: the depths count from it.
 - Tick \"Air cut (run without cutting)\" in the operation for a first run: the tool then runs above the stock and nothing is cut. Untick it to cut.

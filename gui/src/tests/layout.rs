@@ -131,7 +131,7 @@ fn run_language(code: &str) {
                 app.ui.step = app::Step::Design;
                 app.doc.sel_mut().clear();
                 check(&ctx, &mut app, &format!("{what}, job setup"));
-                // every operation in turn, with all the shapes selected, in each step and on each tab of `Export`'s panel (the
+                // every operation in turn, with all the shapes selected, in each step and on each tab of the Job summary (the
                 // panels are drawn in every step here, so each one is measured with every content it can have)
                 let ops: Vec<patiocnc_core::ids::OperationId> =
                     app.doc.data().ops.iter().map(|o| o.id).collect();
@@ -168,7 +168,7 @@ fn run_language(code: &str) {
 }
 
 /// A Flute with its pattern on and the advanced settings shown: the maintainer's recorded session saw the right panel
-/// cut off on its left after ticking *Pattern*, for the rest of the session (U0 workspace audit H8).
+/// cut off on its left after ticking *Pattern*, for the rest of the session.
 #[test]
 fn a_flute_pattern_keeps_the_panel_width() {
     patiocnc_core::i18n::set_language("en");

@@ -99,6 +99,8 @@ impl egui::plugin::Plugin for Settle {
 /// The layout of one section: measured once, before anything is drawn.
 pub(super) struct Plan {
     pub(super) stacked: bool,
+    /// Side by side: the rows that have their label above all the same, a switch too wide for the column of the controls.
+    pub(super) above: Vec<bool>,
     /// The label column (side by side) or the whole width (stacked).
     pub(super) label_w: f32,
     /// Each row's control width.
@@ -225,21 +227,19 @@ impl Plan {
                 w + if *u { unit_cell } else { 0.0 } + if r.reset.is_some() { reset_w } else { 0.0 }
             })
             .collect();
-        let need = rows
-            .iter()
-            .zip(&line)
-            .filter(|(r, _)| !is_check(r))
-            .map(|(_, w)| *w)
-            .fold(0.0_f32, f32::max);
-        let labelled = || rows.iter().zip(&label_one).filter(|(r, _)| !is_check(r));
-        let widest = labelled().map(|(_, w)| *w).fold(0.0_f32, f32::max);
-        let shortest_wrap = rows
-            .iter()
-            .filter(|r| !is_check(r))
-            .map(word)
-            .fold(0.0_f32, f32::max);
+        let labelled = || (0..rows.len()).filter(|&i| !is_check(&rows[i]));
+        let shortest_wrap = labelled().map(|i| word(&rows[i])).fold(0.0_f32, f32::max);
+        // the rows whose control leaves no room for the labels: when they are all switches, those go under their own label and the
+        // other rows stay side by side
+        let too_wide = |i: usize| avail - gap - line[i] < shortest_wrap;
+        let above: Vec<bool> = (0..rows.len())
+            .map(|i| !stack && is_switch(&rows[i]) && too_wide(i))
+            .collect();
+        let beside = || labelled().filter(|&i| !above[i]);
+        let need = beside().map(|i| line[i]).fold(0.0_f32, f32::max);
+        let widest = beside().map(|i| label_one[i]).fold(0.0_f32, f32::max);
         let room = avail - gap - need;
-        let stacked = labelled().next().is_some() && (stack || room < shortest_wrap);
+        let stacked = labelled().next().is_some() && (stack || beside().any(too_wide));
         let label_w = if stacked {
             avail
         } else {
@@ -256,6 +256,8 @@ impl Plan {
                     && i > 0
                     && !is_check(r)
                     && !is_check(&rows[i - 1])
+                    && !above[i]
+                    && !above[i - 1]
                     && !rows[i - 1].beside
                     && label_w + 4.0 * gap + 2.0 * need + label_one[i] <= avail
             })
@@ -270,12 +272,14 @@ impl Plan {
                 .filter(|(i, _)| **i)
                 .map(|(_, l)| 2.0 * need + 3.0 * gap + l)
                 .fold(need, f32::max);
-            label_w + gap + pair
+            let under = labelled().filter(|&i| above[i]).map(|i| line[i]);
+            under.fold(label_w + gap + pair, f32::max)
         };
         Plan {
             #[cfg(test)]
             used,
             stacked,
+            above,
             label_w,
             ctrl,
             has_unit,
@@ -288,6 +292,11 @@ impl Plan {
             label_one,
         }
     }
+}
+
+/// A choice drawn as a switch, not as a drop-down.
+fn is_switch(r: &Row) -> bool {
+    matches!(&r.control, Control::Value { kind: FieldKind::Choice(o), .. } if matches!(o.len(), 2 | 3))
 }
 
 /// The unit a row shows after its control.

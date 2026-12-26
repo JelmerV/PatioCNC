@@ -87,6 +87,7 @@ pub mod verify;
 #[allow(clippy::unwrap_used)]
 pub mod toolpath;
 pub mod trim;
+pub mod unit_text;
 pub mod usage;
 
 pub use model::{ProjectData, ProjectFile, Units};

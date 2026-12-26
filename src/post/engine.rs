@@ -250,8 +250,8 @@ impl Package {
         }
         notes.append(&mut r.script_notes);
         if r.dropped_dwells > 0 {
-            notes.push(tr_n(r.dropped_dwells as u64, "This post cannot dwell (caps.dwell = \"none\"): {n} requested pause (G4) was left out.",
-                            "This post cannot dwell (caps.dwell = \"none\"): {n} requested pauses (G4) were left out."));
+            notes.push(tr_n(r.dropped_dwells as u64, "⚠ {n} pause after pen down is left out: the machine's post cannot write timed pauses (G4).",
+                            "⚠ {n} pauses after pen down are left out: the machine's post cannot write timed pauses (G4)."));
         }
         let (mut lines, mut source) = (r.lines, r.source);
 

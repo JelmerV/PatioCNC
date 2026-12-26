@@ -1,4 +1,4 @@
-//! The status bar's zones (W9): the same places in every step and at both text scales, and still when a toolpath is being worked out.
+//! The status bar's zones: the same places in every step and at both text scales, and still when a toolpath is being worked out.
 use super::*;
 use crate::app::{Mode, Step};
 use eframe::egui::{Pos2, Shape};

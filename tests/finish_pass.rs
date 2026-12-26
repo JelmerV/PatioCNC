@@ -92,7 +92,9 @@ fn a_pocket_gets_a_wall_finishing_pass_and_a_narrow_one_is_cut_in_one_go() {
     // a slot 3.4 mm wide: the 3 mm tool fits, but not with 0.3 mm left on each side
     let n = generate(&project("pocket", Some(0.3), 3.4), Units::Metric).unwrap();
     assert!(
-        n.notes.iter().any(|t| t.contains("too narrow to leave")),
+        n.notes
+            .iter()
+            .any(|t| t.contains("where there is no room to leave 0.3 mm on the walls")),
         "{:?}",
         n.notes
     );

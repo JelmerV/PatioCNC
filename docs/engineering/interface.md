@@ -1,7 +1,7 @@
 # Interface standards
 
-The rules every change to the desktop app follows, whatever plan it belongs to. They are permanent; a plan such as the
-[workspace plan](../plans/workspace.md) says where things go, this page says what any of it must look and behave like.
+The rules every change to the desktop app follows, whatever plan it belongs to: [where things go](#where-things-go) and what any
+of it must look and behave like. The person who decides between two good answers is in the [product page](../product/README.md).
 Shipped behaviour is in the [feature reference](../features/interface.md), the brand in
 [`assets/brand`](../../assets/brand/README.md).
 
@@ -18,7 +18,7 @@ One source each. Use the name, never a number of your own.
 | Colour roles (surfaces, text, lines, accent, status, controls), per mode and colour choice | `gui/src/theme/tokens.rs` | `lints/colour.rs` **(lint)**; contrast tests in `tokens.rs` |
 | Functional colours of the drawing and the 3D view (operations, materials, rapids, grid) | `gui/src/theme/viewport.rs` | listed exceptions in `lints/colour.rs` |
 | Spacing, radii, line widths, icon tiers, button sizes, type scale, control height | `gui/src/theme/style.rs` | `lints/style.rs` **(lint)** for radii and icon sizes |
-| Shared controls (buttons, toggle, field, slider, badge, section header, empty state) | `gui/src/theme/components.rs`, number and length fields in `gui/src/widgets.rs`, form rows (label, control, unit, reset) and the numeric control sized to its text in `gui/src/fields/` | the gallery (`PATIOCNC_COMPONENT_GALLERY=1`), `lints/style.rs` |
+| Shared controls (buttons, toggle, field, slider, section header, help mark, empty state) | `gui/src/theme/components.rs`, number and length fields in `gui/src/widgets.rs`, form rows (label, control, unit, reset) and the numeric control sized to its text in `gui/src/fields/` | the gallery (`PATIOCNC_COMPONENT_GALLERY=1`), `lints/style.rs` |
 | Actions, their names, shortcuts and stage | `gui/src/app/actions.rs` (`ACTIONS`) | the tests beside the list |
 | Why a control is unavailable | `why` in core | `lints/disabled.rs` **(lint)** |
 | Saying that a blocked action did nothing | `App::blocked` in `gui/src/app/blocked.rs` (the message bar) | the tests beside it |
@@ -26,6 +26,73 @@ One source each. Use the name, never a number of your own.
 
 A new value is a change to the scale, reviewed as one, not a literal at the place of use. A new shared control goes in
 `theme::components` with every state in the gallery; make one when two places have the same job, not when they only look alike.
+
+## Where things go
+
+One frame with fixed slots. The stage decides what the slots hold, the selection and explicit tasks decide what the inspector
+shows, and a feature registers into a slot instead of changing the layout.
+
+| Slot | Its one job | Rules |
+|---|---|---|
+| **Header** | The program and the job as a whole: menus, Undo and Redo, project name, stage tabs, search, Checks, *Export G-code…*, panel toggles | When narrow, in this order: the menus fold into `☰`, the project name hides, Undo and Redo go, *Export G-code…* becomes an icon, the tabs become numbers, Generate goes, then the palette. Checks and Export never go |
+| **Navigator** (left) | What the job consists of: the job card, then *Objects* or *Operations* | No forms. The stage picks the view on entry; a switch by hand is remembered per stage |
+| **Context bar** | What can be done to the selection, the options of the active tool, or where the replay is | One row at every width; what does not fit goes into `⋯` by priority |
+| **Tools** | Choosing a drawing mode | One column in Design and Operations, none in Preview |
+| **Canvas footer** | How the view is shown | View state only |
+| **Inspector** (right) | The settings of one thing, or the open tool with its buttons pinned at the bottom | See below |
+| **Status bar** | What the active tool expects; where the cursor is; time and save state | Three zones that never move |
+
+**The inspector's subject**, the first that matches. An open tool comes before all of them and gives the place back when it ends.
+
+| Stage | Subject |
+|---|---|
+| Design | selected shapes, else Job setup |
+| Operations | the active operation or operations, else selected shapes, else Job setup |
+| Preview | Job setup when it was asked for, else the Job summary (Summary, G-code, Notes) |
+
+An active operation keeps the inspector while shapes are clicked in the drawing. The job card opens Job setup in any stage without
+leaving it. Sections keep one order, are left out and not moved when they do not apply, and remember whether they were open.
+The sections of an operation are in `src/opkind/section.rs`, its states in `src/opstate.rs`, both in core with tests.
+
+**Sizes** (`gui/src/frame.rs`), in points at text scale 1: navigator 264, inspector 360, tools 40, the drawing at least 520. Both panels
+are docked from 1184 (Preview 1144) and the inspector alone from 920 (Preview 880); below that a panel opens over the drawing from its
+toggle, one at a time. A panel can be made wider by hand.
+
+**Where a new feature goes.** It adds an entry to its [registry](../plans/editing.md#extension-registries-phases-36), never a layout.
+
+| A new… | Appears in | When there are many |
+|---|---|---|
+| Drawing tool | Tools column, Draw menu, palette | Related tools share a button |
+| Modify tool or generator | Context bar, its menu, right-click, palette; its form in the inspector | The bar overflows into `⋯` |
+| Operation kind | Its group in the gallery; the shared sections; a row | The gallery scrolls and searches |
+| Setting | Its section, with reset and multi-edit | Advanced unless most jobs need it |
+| Check | The Checks list, the row's state, the count in the summary and the export review | Sorted by severity |
+| View option | The canvas footer's menu, View menu, palette | The menu scrolls |
+| Navigator view | A third position of the switch | From four, a rail of icons |
+
+A feature may not add a permanent control to the canvas or the header, a new kind of window, or a section order of its own.
+
+**What appears by default.**
+
+| Content | Place |
+|---|---|
+| What is needed to set up or run the operation | In the form, grouped by task |
+| A decision or a fault to act on | One short message at the setting; the Checks for the whole job |
+| A result that explains the settings | A label and a value near them ("Floor 5.25 mm") |
+| Help, limits, shortcuts | On hover and keyboard focus of the label and the control |
+| Rare settings | Advanced options, with the number in use on the switch |
+| Tool data, resolved feeds, the generator's reasons | Behind their own disclosure |
+
+## Form rows
+
+`gui/src/fields/row.rs` lays out a section in one calculation; use it, not a layout of your own.
+
+1. Labels share a column while the controls fit; two controls that compete for room take a row each; a label that still does not fit
+   goes above its control. The whole section changes together.
+2. A numeric field is as wide as its largest formatted value and its arrows. A number is never cut, shrunk or shown with fewer digits.
+3. The unit stays beside the value, and the reset has a place that is there before the button is.
+4. Labels, messages and help wrap. Names in lists and pickers may be cut with `…` and are whole on hover and keyboard focus.
+5. 8 points between label and control, 4 between rows, 12 between sections, times the text scale.
 
 ## Visual rules
 
@@ -55,8 +122,10 @@ A new value is a change to the scale, reviewed as one, not a literal at the plac
 
 1. **The canvas comes first.** Chrome is docked beside the drawing. Only what the user just asked for, or what belongs to the
    view itself, is drawn over it: a menu, a tooltip, drag feedback, the typed value at the cursor, rulers, the view cube.
-   The notices (`notices.rs`: messages, clamp collisions, toolpath warnings) also lie over its top edge, so that they never
-   move or resize it.
+   The notices (`notices.rs`: a message, the crash report) also lie over its top edge, so that they never move or resize it.
+   They and the view cube lie under every window.
+   What the toolpath checks find is in one place only: the header's Checks button counts it and opens the list beside the
+   inspector (`checkui/`), which stays open while the drawing and the form are used.
 2. **A thing has one place, and a place has one job.** Give each function a primary home in the current context. Menus, the palette, shortcuts
    and the right-click menu invoke the same action of `ACTIONS`. A second visible entry needs a distinct workflow benefit
    and a shared action/state; do not repeat entire editors or lists.
@@ -65,10 +134,11 @@ A new value is a change to the scale, reviewed as one, not a literal at the plac
 4. **Common first, the rest one step away.** What most jobs need is visible; rare settings are behind one disclosure that
    shows how many are in use; a setting that is on is always shown.
 5. **Every state is designed**: nothing there yet, nothing selected, one, several, mixed values, incomplete, working, failed.
-   An empty state says what to do next.
+   An empty state says what is missing and where to add it.
 6. **Sizes.** Every screen works at 1354 × 640 and at a 1.5 text scale, in the pseudo-locale, in millimetres and fractional
    inches, without clipped text or a horizontal scroll bar. Below that the window degrades in a stated order down to
-   680 × 360.
+   680 × 360. The one word that goes at 1354: the header's Checks button shows errors and warnings together in the
+   place of its word (one of them fits beside it). Its accessible name and tooltip stay.
 
 ## Interaction rules
 
@@ -94,6 +164,11 @@ A new value is a change to the scale, reviewed as one, not a literal at the plac
    is reachable only by a shortcut or only by right-click.
 10. **Accessible.** Text reaches 4.5:1 and the parts of a control 3:1 on their surface; every control is reachable and usable
    by keyboard with a visible focus ring; a greyed-out control gives its reason to the pointer and to the keyboard.
+   Tab goes down the navigator and then the inspector (`frame::tests::tab_order`); from the drawing it enters an open tool or the
+   Checks list first. A tool and the form of an operation keep it until Esc. What is in the header, the bars and the drawing is
+   reached by its shortcut, the menus or the palette, not by Tab.
+   One exception: the lines of the G-code are for the mouse, since Tab would stop at each of thousands. The time slider under the
+   replay walks the program with the arrow keys once it is clicked.
    Trying a blocked group, inlay or Modify action by key, palette, click or drag puts the same reason in the message bar.
 
 ## Rules for a CAM program
@@ -124,7 +199,9 @@ A new value is a change to the scale, reviewed as one, not a literal at the plac
 
 A change to the window is looked at, not only tested ([screenshots](../screenshots.md)):
 `scripts/shot.sh` for the state that changed, `scripts/shot-sweep.py` when several windows change, in light and dark, at the
-smallest window and at a 1.5 text scale, with the pseudo-locale when text or widths changed. A missing picture is a failure. Review complete affected workflows as well as individual widgets; check that a user
+smallest window and at a 1.5 text scale, with the pseudo-locale when text or widths changed. A full pass takes 1354 × 640,
+1354 × 820 and 1920 × 985 at text scale 1, 1.25 and 1.5, in English, Italian and the pseudo-locale, in millimetres, decimal and
+fractional inches; `panels::tests::width_proof` holds the operation card to those. A missing picture is a failure. Review complete affected workflows as well as individual widgets; check that a user
 can find the next action and retain context. An exception to a design rule must state the workflow benefit and evidence in the
 PR; it is not permission to bypass safety, accessibility or existing lint gates.
 A new shared control or variant appears in the gallery in the same change.

@@ -47,7 +47,7 @@ pub enum Mode {
     Measure,
 }
 
-/// The tabs of `Export`'s panel.
+/// The tabs of the Job summary. `Export` is *Summary*, under the key it always had.
 #[derive(PartialEq, Clone, Copy, Debug)]
 pub enum ExportTab {
     Export,
@@ -273,6 +273,8 @@ pub struct ExportSnapshot {
 pub struct ExportDone {
     pub names: Vec<String>,
     pub split: bool,
+    /// The generator's warnings about the files of a split that the program on screen does not have, each with the name of its file.
+    pub warnings: Vec<String>,
     /// The size of the files written, and how long writing them took (for the usage recorder).
     pub bytes: u64,
     pub write: std::time::Duration,
@@ -286,7 +288,7 @@ pub enum Level {
     Info,
 }
 
-/// The windows of the tools that work on the selection. Only one tool is active at a time: starting another closes the first.
+/// The tools that work on the selection. Only one tool is active at a time: starting another closes the first.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ToolWin {
     /// A registered shape tool (`patiocnc_core::tools::REGISTRY`), drawn by `toolhost`.
@@ -1284,12 +1286,6 @@ impl App {
 }
 
 impl App {
-    /// Shows the 3D preview: stays where it is when it is already on screen (`Export`, or `Operations` with the split), and
-    /// otherwise switches to `Export`.
-    pub fn show_in_3d(&mut self) {
-        self.ui.show_in_3d();
-    }
-
     /// Frames the stock in the views on screen (the drawing, the 3D preview, or both side by side).
     pub fn fit_view(&mut self) {
         if self.ui.shows_3d() {

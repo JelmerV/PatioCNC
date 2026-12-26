@@ -29,6 +29,15 @@ The [static website](../website/index.html) can be deployed manually by [Pages](
 
 ## History
 
+The workspace plan (layout, user flows with the audit's numbers, research, pictures) was carried out and removed. What lasts is in
+the [interface standards](engineering/interface.md), the [product page](product/README.md) and the [lessons](engineering/lessons.md);
+the plan is in the [tree at a8a635f](https://github.com/JelmerV/PatioCNC/tree/a8a635f330acf126f0446bfcf2cf240a1c6bc3d7/docs/plans):
+
+```sh
+git fetch --depth=1 origin a8a635f330acf126f0446bfcf2cf240a1c6bc3d7
+git show a8a635f330acf126f0446bfcf2cf240a1c6bc3d7:docs/plans/workspace.md   # and workspace-layout, -flows, -research
+```
+
 Sprint logs are working records. When a sprint has merged, its lasting lessons go to the [lessons pages](engineering/lessons.md), its
 decisions stay in its plan, and the logs leave the tree. The logs of the sprints up to native curves (CAM foundations, diagnostics,
 verification, Ext 6, Chamfer, the workspace audit, foundations and editor, native curves) are in the

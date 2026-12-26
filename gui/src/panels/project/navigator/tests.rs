@@ -1,6 +1,8 @@
 use super::*;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect};
 
+mod preview;
+
 struct List {
     app: App,
     ctx: egui::Context,
@@ -573,57 +575,71 @@ fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu()
     }
 }
 
+/// A click on a row ends the tool that is open in the inspector's place. The operation that was being edited is there again,
+/// not let go by the same click; the next click lets it go, and another row is picked at once.
 #[test]
-fn export_reserves_time_and_edit_space_before_truncating_the_name() {
+fn a_click_on_a_row_ends_the_tool() {
+    use patiocnc_core::tools::nest;
     let mut list = List::new();
-    list.app.edit(None, |d| {
-        d.ops[0].name = "Recess for the top mounting plate before the finishing pass".into();
-    });
-    list.app.regenerate();
-    list.click(0, Modifiers::NONE);
-    list.click(1, Modifiers::CTRL);
-    assert_eq!(list.app.ui.op_sel.len(), 2);
-    let id = list.app.doc.data().ops[0].id;
-    list.app.ui.step = Step::Export;
-    list.settle();
-    let (name, time, edit) = list
-        .ctx
-        .data(|d| d.get_temp::<(Rect, Rect, Rect)>(egui::Id::unique(("test_export_edit", id))))
-        .expect("export row with timing");
-    assert!(
-        name.width() > 0. && name.right() < time.left(),
-        "{name:?} {time:?}"
-    );
-    assert!(
-        time.width() > 0. && time.right() < edit.left(),
-        "{time:?} {edit:?}"
-    );
-    assert!(edit.right() <= list.size.x);
-    list.click_at(edit.center(), Modifiers::NONE);
-    assert_eq!(list.app.ui.step, Step::Operations);
-    assert_eq!(list.app.doc.data().act, Some(id));
-    assert_eq!(list.app.ui.op_sel, [id].into_iter().collect());
+    let nest = crate::app::ToolWin::Shape(nest::ID);
+    let sample = list.app.doc.data().loops[0].id;
+    let state = |l: &List| {
+        let open = l.app.tools.host.is_open(nest::ID);
+        (open, l.app.doc.data().act)
+    };
+    list.click(1, Modifiers::NONE);
+    let (first, second) = (list.rows().0[1].0, list.rows().0[2].0);
+    assert_eq!(state(&list), (false, Some(first)));
+    for step in 0..2 {
+        list.app.doc.set_selection([sample].into());
+        list.app.open_tool_window(nest);
+        list.settle();
+        assert_eq!(state(&list), (true, Some(first)));
+        list.click(1 + step, Modifiers::NONE);
+        let now = [first, second][step];
+        assert_eq!(state(&list), (false, Some(now)));
+    }
+    list.click(2, Modifiers::NONE);
+    assert_eq!(state(&list), (false, None));
 }
 
+/// The click that ends the tool leaves the card of the operation on screen, whatever the inspector's place had before the tool:
+/// Job setup, nothing, or the drawing under it in a narrow window.
 #[test]
-fn export_edit_replaces_multi_selection_and_reveals_the_hidden_inspector() {
-    let mut list = List::new();
-    list.click(0, Modifiers::NONE);
-    list.click(1, Modifiers::CTRL);
-    assert_eq!(list.app.ui.op_sel.len(), 2);
-    list.app.ui.step = Step::Export;
-    list.app.ui.show_right = false;
-    let history = list.app.doc.history().undo_len();
-    let id = list.app.doc.data().ops[0].id;
-    let action = crate::panels::ExportOps {
-        edit: Some(id),
-        ..Default::default()
-    };
-    list.app.apply_export_ops(&list.ctx, &action);
-    list.settle();
-    assert_eq!(list.app.ui.step, Step::Operations);
-    assert!(list.app.ui.panel_visible(crate::frame::Side::Right));
-    assert_eq!(list.app.doc.data().act, Some(id));
-    assert_eq!(list.app.ui.op_sel, [id].into_iter().collect());
-    assert_eq!(list.app.doc.history().undo_len(), history);
+fn the_click_that_ends_a_tool_shows_the_card() {
+    use crate::frame::Side;
+    use patiocnc_core::tools::nest;
+    for (width, job, shown) in [
+        (1354., false, true),
+        (1354., true, true),
+        (1354., false, false),
+        (680., false, true),
+        (680., true, true),
+    ] {
+        let mut list = List::new();
+        list.size.x = width;
+        list.app.ui.reveal_panel(Side::Left);
+        list.settle();
+        list.click(1, Modifiers::NONE);
+        let id = list.app.doc.data().ops[1].id;
+        assert_eq!(list.app.doc.data().act, Some(id));
+        if job {
+            list.app.ui.inspector = Some((Step::Operations, crate::panels::Subject::Job));
+        }
+        list.app.ui.show_right = shown;
+        let sample = list.app.doc.data().loops[0].id;
+        list.app.doc.set_selection([sample].into());
+        list.app
+            .open_tool_window(crate::app::ToolWin::Shape(nest::ID));
+        list.settle();
+        assert!(list.app.tools.host.is_open(nest::ID));
+        list.app.ui.reveal_panel(Side::Left);
+        list.settle();
+        list.click(1, Modifiers::NONE);
+        let case = format!("{width} wide, job setup {job}, shown {shown}");
+        assert!(!list.app.tools.host.is_open(nest::ID), "{case}");
+        assert_eq!(list.app.doc.data().act, Some(id), "{case}");
+        assert_eq!(list.app.ui.inspector, None, "{case}");
+        assert!(list.app.ui.panel_visible(Side::Right), "{case}");
+    }
 }

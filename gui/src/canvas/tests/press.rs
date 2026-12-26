@@ -107,9 +107,12 @@ impl Window {
         view.w2s(p)
     }
     fn button(pos: Pos2, pressed: bool) -> Event {
+        Self::button_of(PointerButton::Primary, pos, pressed)
+    }
+    fn button_of(button: PointerButton, pos: Pos2, pressed: bool) -> Event {
         Event::PointerButton {
             pos,
-            button: PointerButton::Primary,
+            button,
             pressed,
             modifiers: Modifiers::NONE,
         }
@@ -307,7 +310,7 @@ fn a_drag_never_outlives_the_button() {
     }
 }
 
-/// Undo, Delete, the arrow keys and Tab do nothing while the button is down.
+/// Undo, Delete and the other actions with a key, the arrow keys and Tab do nothing while the button is down.
 #[test]
 fn keys_leave_a_drag_alone() {
     for c in CASES {
@@ -316,14 +319,19 @@ fn keys_leave_a_drag_alone() {
         w.hold(c.from, c.to, false);
         let shown = w.loops();
         let keys = [Key::ArrowUp, Key::ArrowLeft, Key::Tab, Key::Tab];
-        for k in keys {
+        // the actions with a key: Delete, a drawing tool, Duplicate, Select all, Group
+        for k in keys.into_iter().chain([Key::Delete, Key::Backspace]) {
             w.key(k, Modifiers::NONE);
         }
-        if c.tool == Mode::Node {
-            w.key(Key::Delete, Modifiers::NONE);
-            w.key(Key::Backspace, Modifiers::NONE);
+        if c.tool == Mode::Select {
+            // in Edit points it puts the drag back and takes the tool
+            w.key(Key::R, Modifiers::NONE);
+        }
+        for k in [Key::D, Key::A, Key::G] {
+            w.key(k, Modifiers::COMMAND | Modifiers::CTRL);
         }
         w.undo();
+        assert_eq!(w.app.canvas.mode, c.tool);
         assert_eq!(w.loops(), shown, "{c:?}");
         w.release(c.to);
         assert_eq!((w.loops(), w.steps()), (shown, steps + 1), "{c:?}");
@@ -364,4 +372,51 @@ fn a_tap_on_another_node_leaves_a_typed_value_where_it_was_typed() {
     assert_eq!(c.node(1), Some([80.0, 20.0]));
     assert_eq!(w.app.canvas.node_sel, [1].into(), "and the tap picks");
     assert_eq!(w.steps(), steps + 1);
+}
+
+/// Panning with another button during a drag: the drag goes on after it, as one step. A right-click is Esc.
+#[test]
+fn a_drag_goes_on_after_panning_in_it() {
+    for c in CASES {
+        for button in [PointerButton::Middle, PointerButton::Secondary] {
+            let what = format!("{c:?}, {button:?}");
+            let mut w = Window::new(&c);
+            let (was, steps) = (w.loops(), w.steps());
+            w.hold(c.from, c.to, false);
+            let (at, offset) = (w.on_screen(c.to), w.app.canvas.offset);
+            w.frame(vec![Window::button_of(button, at, true)]);
+            for k in 1..=4 {
+                let by = Vec2::new(10.0, 5.0) * k as f32;
+                w.frame(vec![Event::PointerMoved(at + by)]);
+            }
+            let end = at + Vec2::new(40.0, 20.0);
+            w.frame(vec![Window::button_of(button, end, false)]);
+            w.frame(vec![]);
+            assert_ne!(w.app.canvas.offset, offset, "{what}: it panned");
+            assert!(!w.idle(), "{what}: still held");
+            let shown = w.loops();
+            assert_ne!(shown, was, "{what}");
+            let to = [c.to[0] + 5.0, c.to[1] + 6.0];
+            w.frame(vec![Event::PointerMoved(w.on_screen(to))]);
+            w.release(to);
+            assert_ne!(w.loops(), shown, "{what}: it went on");
+            assert_eq!(w.steps(), steps + 1, "{what}");
+            w.undo();
+            assert_eq!(w.loops(), was, "{what}");
+        }
+        let mut w = Window::new(&c);
+        let (was, sel) = (w.loops(), w.app.doc.selection().clone());
+        w.hold(c.from, c.to, false);
+        let at = w.on_screen(c.to);
+        for pressed in [true, false] {
+            w.frame(vec![Window::button_of(
+                PointerButton::Secondary,
+                at,
+                pressed,
+            )]);
+        }
+        w.rest();
+        assert_eq!((w.loops(), w.idle()), (was, true), "{c:?}: a right-click");
+        assert_eq!(w.app.doc.selection(), &sel, "{c:?}: for the drag alone");
+    }
 }

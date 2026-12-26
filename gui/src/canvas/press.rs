@@ -7,9 +7,10 @@
 //!   reports in the frame of the press. A tap can come down and up in that one frame, and a window over the drawing is drawn after
 //!   the drawing answered it: so the events of that frame wait for the next ([`Held`]). While a drag runs no field gets the
 //!   keyboard, also not with Tab.
-//! - **The end.** A drag ends with the button. Esc puts back what it changed ([`App::put_drag_back`]). When the button came up where
-//!   nobody saw it, or the window lost the focus, what the drag made stays ([`App::end_drag`]). egui stops reporting a drag on Esc,
-//!   whoever gets that key, so a drag it no longer reports while the button is down was stopped by Esc.
+//! - **The end.** A drag ends with the button. Esc, or a right-click where that is Esc, puts back what it changed
+//!   ([`App::put_drag_back`]). When the button came up where nobody saw it, or the window lost the focus, what the drag made stays
+//!   ([`App::end_drag`]). egui stops reporting a drag on Esc, whoever gets that key, and also when another button comes up, as after
+//!   panning during the drag: then the drag goes on.
 use super::interact::CanvasFrame;
 use super::tools::CanvasEvent;
 use crate::app::{App, CanvasState, Drag, NodeDrag};
@@ -116,16 +117,19 @@ impl App {
         held.filter(|h| h.at + 1 == ctx.cumulative_frame_nr())
     }
 
-    /// After the tools had the frame's events: a drag that egui no longer reports is over.
+    /// After the tools had the frame's events: a drag that egui no longer reports is over, unless only another button came up.
     pub(super) fn end_lost_drag(&mut self, ctx: &egui::Context, resp: &Response) {
         let running = self.canvas.dragging() || self.canvas.pen.drag.is_some();
         if !running || resp.dragged() {
             return;
         }
-        if ctx.input(|i| i.pointer.primary_down()) {
-            self.put_drag_back();
-        } else {
+        let (down, other_up) = ctx.input(|i| (i.pointer.primary_down(), i.pointer.any_released()));
+        if !down {
             self.end_drag();
+        } else if other_up && !std::mem::take(&mut self.ui.esc_request) {
+            ctx.set_dragged_id(resp.id);
+        } else {
+            self.put_drag_back();
         }
     }
 

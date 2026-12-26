@@ -342,8 +342,9 @@ fn describe_until(
 }
 
 /// Writes the summary at the top of the program as comments, so whoever opens the file at the machine reads what it will do. The rows
-/// are the ones of the "What this will do" box, in plain ASCII without brackets and wrapped to short lines. Nothing else in the
-/// program changes (the comments are ignored by every sender and by the 3D replay).
+/// are the ones of the "What this will do" box, in plain ASCII without brackets and wrapped to short lines. A warning's label is in
+/// capitals: a mark such as `(!)` is not safe there, as GRBL ends a comment at the first `)` and holds the feed at a `!` even in a
+/// comment. Nothing else in the program changes (the comments are ignored by every sender and by the 3D replay).
 pub fn add_header(out: &mut Output, data: &ProjectData, units: Units, piece: bool) {
     add_header_until(out, data, units, piece, &|| false);
 }
@@ -377,7 +378,7 @@ pub(crate) fn add_header_until(
                 format!(
                     "{}:",
                     if r.warn {
-                        format!("{} (!)", r.label)
+                        r.label.to_ascii_uppercase()
                     } else {
                         r.label.to_string()
                     }

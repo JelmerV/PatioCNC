@@ -211,7 +211,7 @@ file or the change is not a plain bug fix. The descriptions tell what happened b
 | M1 | False "cuts outside its shape" with leads and beside a neighbour's kerf (corner reliefs: fixed by 309) | open (277) |
 | M2 | False "depth exceeds stock thickness" on a V-carve that stays shallow (depth limit 4 mm, 3 mm stock, real cut 1 mm) | open |
 | M3 | "outside the machine's travel" when the stock is thinner than the V-carve | open |
-| M4 | The header of every GRBL program with a manual tool change has nested brackets, `(At a tool change (!): ...)`: GRBL ends the comment at the first `)` | open (277) |
+| M4 | The header of every program with a manual tool change, or any other warning row, had nested brackets, `(At a tool change (!): ...)`: GRBL ends the comment at the first `)`, and takes `!` for a feed hold | fixed: a warning's label is in capitals, `(AT A TOOL CHANGE: ...)` |
 | M5 | Marlin's header says "No tool change." and "the spindle starts again by itself" for a program that stops for both | the first half fixed by 316, the second open (277) |
 | M6 | The simulation behind the rapid and shank checks is too coarse for small tools on sheets of 600 x 400 mm and more | open |
 | M7 | A flute's way down is up to 14 % faster than the plunge rate (146 for 133 mm/min), from rounding very short moves | open, small |

@@ -1,6 +1,6 @@
 ; Summary, written by PatioCNC
 ; Zero:                   XY0 = lower-left corner of stock, Z0 = top surface
-; Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the
+; SPINDLE:                Not run by the program: it stops -M0- to ask you to start it at the
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
@@ -10,7 +10,7 @@
 ; when you are ready; the spindle starts again by itself.
 ; Cutting:                Down to Z 7 mm. 476 mm of cutting, about 46 s in all.
 ; End:                    Lifts to Z 15 mm, goes to X0 Y0.
-; Air cut (!):            Operation 3 runs lifted off the stock: its lowest move stays at least
+; AIR CUT:                Operation 3 runs lifted off the stock: its lowest move stays at least
 ; 2 mm above it, so nothing is cut.
 ; File 2 of 2: 6 mm flat end mill operation 3
 ; Before you start: change to 6 mm flat end mill and touch off Z0 again.

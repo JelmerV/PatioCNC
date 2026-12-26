@@ -148,8 +148,13 @@ impl App {
         self.ui.check_sel = None;
         self.libs.keep_project_tools = false;
         self.libs.keep_project_machine = false;
+        self.libs.forget_tool_question();
+        // (before the library takes the project's tools)
+        let library = &self.libs.tool_libs.current().tools;
+        let foreign = patiocnc_core::toolswap::foreign(self.doc.data(), library);
         let n = self.sync_tools();
         self.sync_machine();
+        self.ask_about_tools(foreign);
         // operations that moved to another cutter are a change to save; a library or machine copy brought up to date is not
         if n > 0 {
             self.doc.mark_dirty();

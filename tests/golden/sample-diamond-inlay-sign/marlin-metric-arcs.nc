@@ -1,13 +1,13 @@
 ; Summary, written by PatioCNC
 ; Zero:                   XY0 = lower-left corner of stock, Z0 = stock bottom
-; Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the
+; SPINDLE:                Not run by the program: it stops -M0- to ask you to start it at the
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
 ; Tools:                  T1 60 V-bit -1/4in-, T2 1/8in flat end mill. The program pauses 3
 ; times for you to change the tool -to 3.175 mm: 1/8in flat end mill,
 ; then 6.35 mm: 60 V -bit -1/4in -, then 3.175 mm: 1/8in flat end mill-.
-; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
+; AT A TOOL CHANGE:       Touch off Z0 again with the new tool before you resume: the controller
 ; does not know how long each tool is.
 ; Pauses:                 The program stops 5 times with the spindle off: 'Start the spindle at
 ; 18000 rpm, then resume', 'Start the spindle at 18000 rpm, then

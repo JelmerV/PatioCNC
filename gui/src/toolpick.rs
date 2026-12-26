@@ -18,7 +18,7 @@ fn clean(s: &str) -> String {
 }
 
 /// A tool's line in the list. Many names already carry the size, as in "90° V-bit (6 mm)", and then it is not repeated.
-fn tool_line(t: &Tool) -> String {
+pub fn tool_line(t: &Tool) -> String {
     let (name, dia) = (clean(&t.name), toollib::fmt_dia(t.dia, &t.sys, true));
     if name.contains(&dia) {
         name

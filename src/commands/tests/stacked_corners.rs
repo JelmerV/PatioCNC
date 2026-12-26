@@ -812,7 +812,6 @@ fn series_of_edits_never_move_a_fillet_to_another_corner() {
     none_wrong(&wrong);
 }
 
-/// The program goes round the corners that are picked, and up to the others.
 /// The other shape of an open group is moved: a chain nobody touched keeps every point and number it had.
 #[test]
 fn a_chain_beside_an_edited_shape_stays_as_it_is() {
@@ -858,6 +857,7 @@ fn a_chain_beside_an_edited_shape_stays_as_it_is() {
     }
 }
 
+/// The program goes round the corners that are picked, and up to the others.
 #[test]
 fn the_program_follows_the_corners_of_a_chain() {
     for name in [

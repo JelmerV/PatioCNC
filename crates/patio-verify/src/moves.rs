@@ -7,7 +7,7 @@
 
 use crate::role::ToolRole;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Move {
     pub from: [f64; 3],
     pub to: [f64; 3],

@@ -1,6 +1,6 @@
 # Curves everywhere: one geometry model, curve-keeping tools and node editing
 
-**Status:** approved by the maintainer on 23 December 2026: decisions AD1–AD8 as recommended ([recorded decisions](#recorded-decisions)). AC0 and AC1a are on `main` (#300). AC1b to AC6 are a sprint, authorized on 25 December 2026 and [delivered in parts](#delivery-in-parts). AC1b and AC2a are on `sprint/all-curves` (#357, #360, #366). [AC2b](#7-node-ids-and-places) comes before AC3a. This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
+**Status:** approved by the maintainer on 23 December 2026: decisions AD1–AD8 as recommended ([recorded decisions](#recorded-decisions)). AC0 and AC1a are on `main` (#300). AC1b to AC6 are a sprint, authorized on 25 December 2026 and [delivered in parts](#delivery-in-parts). Part 1 is built (#356): AC1b (#357), AC2a (#360, #366) and the first increment of AC4a (#372). In part 2, [AC2b](#7-node-ids-and-places) comes before AC3a. This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
 
 ## Outcomes and scope
 

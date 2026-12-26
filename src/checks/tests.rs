@@ -894,3 +894,32 @@ fn holder_on_the_return_to_a_right_hand_zero() {
     d.machine.as_mut().unwrap().park = Some(10.0);
     assert!(!kinds(&d).contains(&Kind::Holder));
 }
+
+#[test]
+fn depth_is_checked_against_the_cutter_that_reaches_it() {
+    let mut d = proj("pocket", 3.0);
+    d.tools[0].dia = 6.0;
+    d.tools[0].flute = 12.0;
+    let mut small = d.tools[0].clone();
+    small.id = "corners".into();
+    small.dia = 2.0;
+    small.flute = 1.0;
+    d.ops[0].p.rest = Some(small.id.clone());
+    d.ops[0].p.corners = Some("dogbone".into());
+    d.tools.push(small);
+    let mut out = generate(&d, Units::Metric).unwrap();
+    let deep = |out: &Output| {
+        limits(&d, out)
+            .into_iter()
+            .filter(|f| f.kind == Kind::TooDeep)
+            .map(|f| out.moves[f.mv.unwrap()].role)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(deep(&out), [ToolRole::Second]);
+    // The main cutter still goes to full depth. A shallow cleanup must not inherit it.
+    for m in out.moves.iter_mut().filter(|m| m.role == ToolRole::Second) {
+        m.from[2] = m.from[2].max(-1.);
+        m.to[2] = m.to[2].max(-1.);
+    }
+    assert!(deep(&out).is_empty());
+}

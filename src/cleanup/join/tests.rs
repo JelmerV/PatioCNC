@@ -249,3 +249,26 @@ fn an_open_mixed_chain_reports_the_removed_curve_in_to_polyline() {
     assert_eq!(removed, vec![1]);
     assert_eq!(rep.to_polyline, vec![1]);
 }
+
+#[test]
+fn closing_needs_three_points_after_dropping_the_shared_end() {
+    use crate::cleanup::{meeting, Meeting};
+    let d = crate::shapes::blank_project().data;
+    let line = new_poly(&[[10., 10.], [50., 50.], [10.02, 10.]], false, None).unwrap();
+    assert_eq!(meeting(&d, &[&line], 0.05), Meeting::Apart);
+    assert!(
+        crate::cleanup::loose_ends(std::slice::from_ref(&line), 0.05)
+            .iter()
+            .all(|e| !e.3)
+    );
+    let (result, _, report) = clean(std::slice::from_ref(&line), None, join(0.05));
+    assert_eq!(report.closed, 0);
+    assert_eq!(result, [line]);
+    let pieces = [
+        new_poly(&[[0., 0.], [10., 10.]], false, None).unwrap(),
+        new_poly(&[[10., 10.], [0.02, 0.]], false, None).unwrap(),
+    ];
+    let (result, _, report) = clean(&pieces, None, join(0.05));
+    assert_eq!((report.joined, report.closed), (1, 0));
+    assert!(!result[0].closed());
+}

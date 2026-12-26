@@ -10,13 +10,6 @@ const OPTIONS: [(Split, &str, &str); 3] = [
     (Split::PerOperation, n_("One file per operation"), n_("Run each operation on its own, check the result, then start the next.")),
 ];
 
-/// The file extension of the project's post ("nc" for the built-ins).
-pub fn post_extension(app: &App) -> String {
-    patiocnc_core::post::for_machine(&app.doc.data().machine_or_default())
-        .map(|p| p.extension().to_string())
-        .unwrap_or_else(|_| "nc".into())
-}
-
 /// What the export window says about the post (its name, extension and line ending, and the warnings its capabilities call for:
 /// `post::describe::export_info`), for the program as it is now and the split chosen; worked out once per output and split.
 pub fn post_info(
@@ -299,11 +292,13 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(10.0);
         let checks_pending = app.tp.jobs.checks_job.is_some() || app.tp.state.checks_ver != app.tp.state.out_ver;
         let waiting = app.gen_stale() || (app.tp.state.output.is_some() && checks_pending);
-        let exporting = app.tp.export.export_job.is_some();
+        let exporting = app.tp.export.export_job.is_some() || app.ui.dlg.is_some();
         // the window may stay open while the drawing is edited: a relief that went out of date since holds the export
         let relief_why = crate::reliefgen::out_of_date(ui.ctx(), app.doc.edit_ver(), app.doc.data());
         let ready = app.tp.state.output.is_some() && !waiting && !exporting && relief_why.is_none();
-        let why_not = if exporting {
+        let why_not = if app.ui.dlg.is_some() {
+            tr("Close the open file dialog first").to_owned()
+        } else if exporting {
             tr("An export is still being written").to_owned()
         } else if let Some(why) = relief_why {
             tr(why).to_owned()
@@ -343,8 +338,6 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(4.0);
     }));
     if go {
-        app.tp.export.export_snap = app.capture_export_snapshot();
-        app.ui.win.export = false;
         app.choose_export_file();
     } else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         app.ui.win.export = false;
@@ -365,6 +358,67 @@ mod tests {
         a.finish_generation();
         assert!(a.tp.state.output.is_some(), "{:?}", a.ui.error);
         a
+    }
+
+    #[test]
+    fn split_returns_are_checked_before_any_file_is_written() {
+        use patiocnc_core::{
+            model::Clamp,
+            opkind::OpKind,
+            shapes,
+            toolpath::{Cancel, GenError},
+        };
+        let mut a = app("two_ops_toolchange.project.json");
+        a.edit(None, |d| {
+            d.loops.clear();
+            for (op, ends) in d
+                .ops
+                .iter_mut()
+                .zip([[[10., 80.], [90., 80.]], [[90., 90.], [10., 90.]]])
+            {
+                op.p.kind = OpKind::Online;
+                op.p.depth = 1.;
+                op.p.ramp = false;
+                d.loops
+                    .push(shapes::new_poly(&ends, false, Some(op.id)).unwrap());
+            }
+            d.clamps = vec![Clamp {
+                x: 43.,
+                y: 38.,
+                w: 4.,
+                h: 4.,
+                height: 15.,
+            }];
+            patiocnc_core::ids::normalize(d);
+        });
+        a.start_generation();
+        a.finish_generation();
+        let mut snap = a.capture_export_snapshot().unwrap();
+        assert_eq!(
+            patiocnc_core::checks::split_obstruction(&snap.data, &snap.output),
+            None
+        );
+        let dir = std::env::temp_dir().join(format!("patio-clamped-split-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for mode in [Split::PerTool, Split::PerOperation] {
+            snap.split = mode;
+            let progress = crate::app::toolpaths::ExportProgress::default();
+            let result = App::run_export(
+                &snap,
+                &dir.join("job.nc"),
+                &a.tp.state.gen_cache,
+                &Cancel::new(),
+                &progress,
+                &|| {},
+            );
+            let Err(GenError::Failed(note)) = result else {
+                panic!("unsafe split {mode:?}")
+            };
+            assert!(note.text.contains("job-1-"), "{note:?}");
+            assert!(!progress.get().2);
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        }
+        std::fs::remove_dir(dir).unwrap();
     }
 
     /// A relief built from shapes that changed since, carved by an operation: the export window's own button and the

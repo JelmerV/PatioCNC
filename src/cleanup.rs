@@ -74,7 +74,7 @@ pub fn loose_ends(loops: &[LoopData], tol: f64) -> Vec<(usize, bool, P, bool)> {
             let join = ends.iter().enumerate().any(|(m, &(j, jl, q))| {
                 m != k
                     && loops[i].ops == loops[j].ops
-                    && !(i == j && last == jl)
+                    && (i != j || (last != jl && join::can_close(loops[i].pts.len() / 2)))
                     && dist(p, q) <= tol
             });
             (i, last, p, join)
@@ -119,8 +119,7 @@ pub fn meeting(d: &ProjectData, loops: &[&LoopData], tol: f64) -> Meeting {
             if dist(p, q) > tol {
                 continue;
             }
-            // a path's own two ends close it, from three points on
-            if i == j && open[i].pts.len() < 6 {
+            if i == j && !join::can_close(open[i].pts.len() / 2) {
                 continue;
             }
             if i == j || open[i].arr == open[j].arr && d.cut_by(open[i]) == d.cut_by(open[j]) {

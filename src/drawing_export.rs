@@ -34,18 +34,17 @@ fn includes(project: &ProjectData, selection: Option<&Selection>, shape: &LoopDa
 }
 
 pub fn can_export(project: &ProjectData, selection: Option<&Selection>) -> bool {
-    let chosen = (project.instances.iter())
-        .filter(|i| !i.hide && selection.is_none_or(|ids| ids.contains(&i.id)));
-    // the Parts nested in a placed one are drawn with it
-    let placed = crate::nesting::reachable_from(project, chosen.map(|i| i.part));
-    project
+    if project
         .loops
         .iter()
         .any(|shape| includes(project, selection, shape))
-        || (project.parts.iter())
-            .filter(|p| placed.contains(&p.id))
-            .flat_map(|part| &part.loops)
-            .any(|shape| drawable(shape) && !project.shape_hidden(shape))
+    {
+        return true;
+    }
+    let shown = crate::nesting::shown_where(project, drawable);
+    project.instances.iter().any(|i| {
+        !i.hide && selection.is_none_or(|ids| ids.contains(&i.id)) && shown.contains(&i.part)
+    })
 }
 
 /// With no selection, export the visible drawing, the placed Parts included. A selected array original includes its copies, and a
@@ -162,6 +161,52 @@ mod tests {
     use super::*;
     use crate::model::GridArray;
     use crate::shapes::{blank_project, new_poly, new_rect};
+
+    #[test]
+    fn drawing_export_follows_visible_placements_inside_groups() {
+        use crate::ids::ObjectId;
+        use crate::model::{PartDef, PartInstance};
+        let mut d = blank_project().data;
+        let child = PartInstance {
+            id: ObjectId::from_wire(2),
+            part: ObjectId::from_wire(3),
+            hide: true,
+            ..Default::default()
+        };
+        d.parts = vec![
+            PartDef {
+                id: ObjectId::from_wire(1),
+                children: vec![child.clone()],
+                ..Default::default()
+            },
+            PartDef {
+                id: child.part,
+                loops: vec![new_rect([0., 0.], [10., 10.], 0., None)],
+                ..Default::default()
+            },
+        ];
+        d.instances = vec![PartInstance {
+            id: ObjectId::from_wire(4),
+            part: d.parts[0].id,
+            ..Default::default()
+        }];
+        let selection = Selection::from([d.instances[0].id]);
+        for visible in [false, true] {
+            if visible {
+                d.parts[0].children.push(PartInstance {
+                    id: ObjectId::from_wire(5),
+                    hide: false,
+                    ..child.clone()
+                });
+            }
+            for sel in [None, Some(&selection)] {
+                assert_eq!(can_export(&d, sel), visible);
+                for format in [Format::Svg, Format::Dxf] {
+                    assert_eq!(encode(&d, sel, format).is_some(), visible);
+                }
+            }
+        }
+    }
 
     #[test]
     fn both_formats_export_visible_contours_or_the_selected_array() {

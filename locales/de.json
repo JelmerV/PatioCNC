@@ -478,6 +478,7 @@
   "Click two points · Shift locks to X or Y · Alt or Ctrl: no snapping · Esc clears": "Zwei Punkte klicken · Umschalt fixiert auf X oder Y · Alt oder Strg: kein Einrasten · Esc löscht",
   "Click: corner · Drag: curve · O: arc · Shift: horizontal, vertical or 45° · Alt or Ctrl: no snapping · Enter ends · C closes · Esc cancels": "Klick: Ecke · Ziehen: Kurve · O: Bogen · Umschalt: horizontal, vertikal oder 45° · Alt oder Strg: kein Einrasten · Eingabe beendet · C schließt · Esc bricht ab",
   "Climb": "Gleichlauf",
+  "Close the open file dialog first": "Schließen Sie zuerst den offenen Dateidialog",
   "Close": "Schließen",
   "Close curve": "Kurve schließen",
   "Close group": "Gruppe schließen",

@@ -442,15 +442,15 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
 
     // ---- from the settings and the moves alone ----
     found.extend(bounds::safe_height(data));
-    // how deep each operation goes with its cutting moves
-    let mut deepest: Vec<Option<(f64, usize)>> = vec![None; data.ops.len()];
+    // Each cutter has its own reach, even when several share one operation.
+    let mut deepest: Vec<Option<(f64, usize)>> = vec![None; data.ops.len() * ToolRole::ALL.len()];
     let mut lowest: Option<(f64, usize)> = None;
     for (i, m) in out.moves.iter().enumerate() {
         if !m.cut || data.ops.get(m.op).is_some_and(|o| o.p.kind == OpKind::Draw) {
             continue;
         }
         let z = m.from[2].min(m.to[2]);
-        if let Some(d) = deepest.get_mut(m.op) {
+        if let Some(d) = deepest.get_mut(m.slot()) {
             if d.is_none_or(|(v, _)| z < v) {
                 *d = Some((z, i));
             }
@@ -459,9 +459,10 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
             lowest = Some((z, i));
         }
     }
-    for (op, d) in deepest.iter().enumerate() {
-        let Some((z, i)) = *d else { continue };
-        let Some(t) = tool_of(data, op, ToolRole::Main) else {
+    for (z, i) in deepest.into_iter().flatten() {
+        let m = &out.moves[i];
+        let op = m.op;
+        let Some(t) = tool_of(data, op, m.role) else {
             continue;
         };
         let tool = if t.name.is_empty() {
@@ -470,7 +471,6 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
             &t.name
         };
         if t.flute > 0.0 && -z > t.flute + 0.01 {
-            let m = &out.moves[i];
             found.push(Finding { clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
                 msg: tr_f("{op} cuts {d} mm deep, but the {tool} has a cutting length of {flute} mm: the shank would rub the work.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &tool), ("flute", &format!("{:.1}", t.flute))]) });
         } else if t.flute <= 0.0
@@ -480,7 +480,6 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
         {
             // the cutting length is not set (the starter tools have none): an end mill this deep for its size may well be past its
             // flutes, so say so rather than nothing
-            let m = &out.moves[i];
             found.push(Finding { clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
                 msg: tr_f("{op} cuts {d} mm deep with the {tool}, more than {n} times its diameter, and its cutting length is not set: check that the flutes reach, or set the cutting length in the tool library.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &tool), ("n", &UNKNOWN_FLUTE_DIAS)]) });
         }
@@ -548,6 +547,9 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
 
     found
 }
+
+mod route;
+pub use route::split_obstruction;
 
 fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
     let mut found = Vec::new();
@@ -713,37 +715,9 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
             ]
         };
 
-        // A vertical lift cannot add a collision at the already checked endpoint.
-        // Test the horizontal return at its actual height, never a diagonal to the park.
-        let returning = (i + 1 == out.moves.len())
-            .then(|| park(data, out))
-            .flatten()
-            .map(|to| ([m.to[0], m.to[1], to[2]], to, None));
-        for (from, to, mv) in std::iter::once((m.from, m.to, Some(i))).chain(returning) {
-            let label = || {
-                if mv.is_some() {
-                    op_name(data, m.op)
-                } else {
-                    tr("Return to X0 Y0").to_string()
-                }
-            };
-            for (ci, c) in data.clamps.iter().enumerate() {
-                let Some(part) = clamp_contact_seg(c, from, to, r, holder) else {
-                    continue;
-                };
-                let point = clamp_first_contact(c, from, to, r, holder);
-                let op = label();
-                let (x, y) = (format!("{:.0}", c.x), format!("{:.0}", c.y));
-                let (kind, msg) = match part {
-                    Part::Cutter => (Kind::Clamp, tr_f("{op} runs into a clamp at {x}, {y} mm.", &[("op", &op), ("x", &x), ("y", &y)])),
-                    Part::Holder => (Kind::Holder, tr_f(
-                        "{op}: the tool holder runs into a clamp at {x}, {y} mm ({stick} mm of the tool shows below it, the clamp stands {height} mm above the stock).",
-                        &[("op", &op), ("x", &x), ("y", &y), ("stick", &format!("{:.0}", holder.map_or(0.0, |h| h.stick))), ("height", &format!("{:.0}", c.height))],
-                    )),
-                };
-                note(&mut found, kind, mv, point, msg, Some(ci));
-            }
-        }
+        route::clamps(data, out, i, r, holder, |kind, mv, point, msg, ci| {
+            note(&mut found, kind, mv, point, msg, Some(ci));
+        });
         if let Some(h) = holder {
             found.extend(watch.look(data, &sim, &out.moves, i, h, r));
         }

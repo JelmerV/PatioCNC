@@ -925,3 +925,63 @@ fn a_failure_that_the_next_save_of_the_file_makes_good_is_not_reported() {
     assert_eq!(a.ui.error, None);
     assert!(a.ui.want_quit && !a.doc.dirty());
 }
+
+#[test]
+fn closing_waits_for_drawing_and_sheet_writes_and_shows_failures() {
+    for kind in [DlgKind::ExportDrawing, DlgKind::SetupSheet] {
+        for failed in [false, true] {
+            let mut a = app();
+            let (tx, job) = crate::jobs::Job::pending();
+            a.ui.dlg = Some(Dlg {
+                kind,
+                job,
+                project: a.ui.file_work.project(),
+                spare: false,
+            });
+            assert!(a.hold_close());
+            a.poll_file_work();
+            assert!(!a.ui.want_quit);
+            let result = if failed {
+                Err("disk full".into())
+            } else {
+                Ok(Some(PathBuf::from("output")))
+            };
+            tx.send(result).unwrap();
+            a.poll_dialog();
+            a.poll_file_work();
+            assert_eq!(a.ui.want_quit, !failed);
+            if failed {
+                assert!(a.ui.error.as_deref().unwrap().contains("disk full"));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_second_export_cannot_replace_the_pending_dialog_snapshot() {
+    let mut a = App::new(None);
+    a.open(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/data/two_ops_toolchange.project.json"
+    ));
+    a.start_generation();
+    a.finish_generation();
+    a.ui.export_split = patiocnc_core::split::Split::One;
+    Arc::make_mut(a.tp.state.output.as_mut().unwrap()).extension = "frozen".into();
+    a.choose_export_file();
+    // Hold the first picker open while the current output and split mode change.
+    let (tx, job) = crate::jobs::Job::pending();
+    a.ui.dlg.as_mut().unwrap().job = job;
+    Arc::make_mut(a.tp.state.output.as_mut().unwrap()).extension = "later".into();
+    a.ui.export_split = patiocnc_core::split::Split::PerOperation;
+    a.choose_export_file();
+    let path = temp("frozen").join("first");
+    tx.send(Ok(Some(path.clone()))).unwrap();
+    a.poll_dialog();
+    let start = Instant::now();
+    while a.poll_export() {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(path.with_extension("frozen").is_file(), "{:?}", a.ui.error);
+}

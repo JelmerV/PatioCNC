@@ -337,7 +337,15 @@ impl App {
                 self.ui.dlg = None;
                 self.ui.after_save = None;
                 self.tp.export.export_snap = None;
-                if kind == DlgKind::SetupSheet {
+                if kind == DlgKind::ExportDrawing {
+                    self.say(
+                        Level::Error,
+                        tr_f(
+                            "Export failed: {e}",
+                            &[("e", &tr("the export stopped without an answer."))],
+                        ),
+                    );
+                } else if kind == DlgKind::SetupSheet {
                     self.say(
                         Level::Error,
                         tr_f(
@@ -350,7 +358,7 @@ impl App {
         }
     }
 
-    pub(crate) fn finish_dialog(&mut self, kind: DlgKind, mut p: std::path::PathBuf) {
+    pub(crate) fn finish_dialog(&mut self, kind: DlgKind, p: std::path::PathBuf) {
         // a folder chosen in Preferences is the folder itself (the others remember the folder a file is in)
         let chosen = Some(p.display().to_string());
         match kind {
@@ -391,10 +399,6 @@ impl App {
                 self.ui.note = Some(tr_f("Exported \"{name}\".", &[("name", &name)]));
             }
             DlgKind::ExportGcode => {
-                // the post's extension when the name has none; each file is written with the post's line ending (`Output::program_text`)
-                if p.extension().is_none() {
-                    p.set_extension(crate::exportui::post_extension(self));
-                }
                 let Some(snap) = self
                     .tp
                     .export
@@ -416,7 +420,8 @@ impl App {
                     );
                     return;
                 };
-                self.start_export_job(snap, p);
+                let path = snap.output.file_path(&p);
+                self.start_export_job(snap, path);
             }
             DlgKind::SetupSheet => {
                 let name = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy();
@@ -744,15 +749,22 @@ impl App {
                     wake();
                 },
             )?;
-            files
-                .into_iter()
-                .map(|f| {
-                    (
-                        Self::split_path(path, &f.suffix),
-                        std::sync::Arc::new(f.out),
-                    )
-                })
-                .collect()
+            // Splitting can reverse a path and adds returns to zero that the
+            // combined preview never made. Check every file before writing any.
+            let mut checked = Vec::with_capacity(files.len());
+            for file in files {
+                if cancel.is_cancelled() {
+                    return Err(GenError::Cancelled);
+                }
+                let destination = Self::split_path(path, &file.suffix);
+                if let Some(reason) =
+                    patiocnc_core::checks::split_obstruction(&snap.data, &file.out)
+                {
+                    return Err(format!("{}: {reason}", destination.display()).into());
+                }
+                checked.push((destination, std::sync::Arc::new(file.out)));
+            }
+            checked
         } else {
             vec![(path.to_path_buf(), std::sync::Arc::clone(&snap.output))]
         };
@@ -985,9 +997,19 @@ impl App {
 
     /// The file dialog of an export; the program is written when a name is chosen.
     pub fn choose_export_file(&mut self) {
+        // Reserve the dialog before replacing its snapshot. The directory lookup alone
+        // can take long enough for a second export request to arrive.
+        if self.ui.dlg.is_some() || self.tp.export.export_job.is_some() {
+            return;
+        }
+        let Some(snap) = self.capture_export_snapshot() else {
+            return;
+        };
+        let ext = snap.output.extension.clone();
+        self.tp.export.export_snap = Some(snap);
+        self.ui.win.export = false;
         let name = self.file_stem("output");
         let dir = self.gcode_dir();
-        let ext = crate::exportui::post_extension(self);
         self.spawn_dialog(DlgKind::ExportGcode, move || {
             let mut exts = vec![ext.as_str(), "nc", "gcode", "tap", "gc"];
             exts.dedup();

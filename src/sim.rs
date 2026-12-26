@@ -259,7 +259,7 @@ impl Sim {
     }
 
     /// The tool of every slot (three per operation, `Move::slot`), as cutter geometry.
-    fn slot_tools(data: &ProjectData) -> impl Iterator<Item = Option<ToolGeo>> + '_ {
+    pub(crate) fn slot_tools(data: &ProjectData) -> impl Iterator<Item = Option<ToolGeo>> + '_ {
         data.ops
             .iter()
             .flat_map(|o| ToolRole::ALL.map(|role| o.p.roles().id(role)))

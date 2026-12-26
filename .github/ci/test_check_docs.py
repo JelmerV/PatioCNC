@@ -143,6 +143,93 @@ class FencedCodeBlocksTests(CheckDocsCase):
         self.assertIn("docs/README.md: no heading for #fake-backtick-heading in docs/fences.md", found)
         self.assertIn("docs/README.md: no heading for #fake-tilde-heading in docs/fences.md", found)
 
+    def test_fence_like_line_with_info_string_does_not_close_active_fence(self):
+        doc = (
+            "```markdown\n"
+            "```python\n"
+            "## Still Inside Fence\n"
+            "[not a link](missing.md)\n"
+            "```\n"
+            "[after fence](still-missing.md)\n"
+        )
+        found = self.problems(
+            **{
+                "docs/fences.md": doc,
+                "docs/README.md": "[h](fences.md#still-inside-fence)\n",
+            }
+        )
+        self.assertNotIn("docs/fences.md: link to missing file missing.md", found)
+        self.assertIn("docs/fences.md: link to missing file still-missing.md", found)
+        self.assertIn("docs/README.md: no heading for #still-inside-fence in docs/fences.md", found)
+
+    def test_triple_backtick_inline_span_at_line_start_does_not_open_fence(self):
+        doc = (
+            "```inline``` followed by [broken](missing.md)\n\n"
+            "## Real Heading After Inline\n"
+        )
+        found = self.problems(
+            **{
+                "docs/fences.md": doc,
+                "docs/README.md": "[ok](fences.md#real-heading-after-inline)\n",
+            }
+        )
+        self.assertEqual(found, ["docs/fences.md: link to missing file missing.md"])
+
+    def test_blockquoted_and_list_indented_fences_ignore_inner_links(self):
+        doc = (
+            "> ```markdown\n"
+            "> [quoted-fake](missing-quoted.md)\n"
+            "> ```\n\n"
+            "- item:\n"
+            "    ```markdown\n"
+            "    [indented-fake](missing-indented.md)\n"
+            "    ```\n\n"
+            "[real-broken](missing-real.md)\n"
+        )
+        self.assertEqual(
+            self.problems(**{"docs/fences.md": doc}),
+            ["docs/fences.md: link to missing file missing-real.md"],
+        )
+
+    def test_unmatched_multi_backtick_span_does_not_swallow_following_broken_link(self):
+        doc = (
+            "Use ``foo``` and [broken](missing.md) and `tail`\n"
+            "Also `a``b` hides nothing outside [broken2](missing2.md)\n"
+        )
+        found = self.problems(**{"docs/fences.md": doc})
+        self.assertIn("docs/fences.md: link to missing file missing.md", found)
+        self.assertIn("docs/fences.md: link to missing file missing2.md", found)
+
+    def test_html_comments_do_not_produce_links_or_headings_or_anchors(self):
+        doc = (
+            "# Real\n\n"
+            "<!--\n"
+            "## Commented Heading\n"
+            "<a id=\"commented-id\"></a>\n"
+            "[commented](missing.md)\n"
+            "-->\n"
+        )
+        html = '<!-- <a href="missing.html">old</a> -->\n<a href="README.md">ok</a>\n'
+        self.assertEqual(self.problems(**{"docs/doc.md": doc, "docs/page.html": html}), [])
+        found = self.problems(
+            **{
+                "docs/doc.md": doc,
+                "docs/README.md": "[a](doc.md#commented-heading) [b](doc.md#commented-id)\n",
+            }
+        )
+        self.assertIn("docs/README.md: no heading for #commented-heading in docs/doc.md", found)
+        self.assertIn("docs/README.md: no heading for #commented-id in docs/doc.md", found)
+
+    def test_crlf_fences_and_headings_behave_like_lf(self):
+        doc = "# Title\r\n\r\n```markdown\r\n[fake](missing.md)\r\n```\r\n\r\n## Real Section\r\n"
+        found = self.problems(
+            **{
+                "docs/crlf.md": doc,
+                "docs/README.md": "[ok](crlf.md#real-section)\n",
+            }
+        )
+        self.assertEqual(found, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -40,22 +40,89 @@ def tracked(root):
     return sorted(f for f in files if not f.startswith(SKIP))
 
 
-def strip_code(text):
-    """Markdown without fenced blocks and inline code spans, keeping line count."""
-    out, fence = [], None
-    for line in text.split("\n"):
-        m = re.match(r"^\s*(```+|~~~+)", line)
-        if fence:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+FENCE_OPEN = re.compile(r"^((?:[ \t]*>[ \t]?)*)[ \t]*(`{3,}|~{3,})(.*)$")
+FENCE_CLOSE = re.compile(r"^((?:[ \t]*>[ \t]?)*)[ \t]*(`{3,}|~{3,})[ \t]*$")
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def _normalize_newlines(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _strip_fences(text):
+    """Yield each line outside fenced code blocks, replacing fenced lines with ''."""
+    fence = None
+    for line in _normalize_newlines(text).split("\n"):
+        if fence is not None:
+            fence_depth, fence_char, fence_len = fence
+            m_close = FENCE_CLOSE.match(line)
+            if (
+                m_close
+                and m_close.group(1).count(">") == fence_depth
+                and m_close.group(2)[0] == fence_char
+                and len(m_close.group(2)) >= fence_len
+            ):
                 fence = None
-            out.append("")
+                yield ""
+                continue
+            if fence_depth > 0:
+                prefix = re.match(r"^((?:[ \t]*>[ \t]?)*)", line).group(1)
+                if prefix.count(">") < fence_depth:
+                    fence = None
+                else:
+                    yield ""
+                    continue
+            else:
+                yield ""
+                continue
+        m_open = FENCE_OPEN.match(line)
+        if m_open:
+            prefix, seq, info = m_open.groups()
+            if seq[0] == "~" or "`" not in info:
+                fence = (prefix.count(">"), seq[0], len(seq))
+                yield ""
+                continue
+        yield line
+
+
+def _strip_inline_code(line):
+    """Remove CommonMark inline code spans (exact matching backtick runs) from a line."""
+    out = []
+    i, n = 0, len(line)
+    while i < n:
+        if line[i] != "`":
+            out.append(line[i])
+            i += 1
             continue
-        if m:
-            fence = m.group(1)
-            out.append("")
-            continue
-        out.append(re.sub(r"(`+)(?:(?!\1).)+?\1", "", line))
-    return "\n".join(out)
+        j = i
+        while j < n and line[j] == "`":
+            j += 1
+        tick_len = j - i
+        k = j
+        found = -1
+        while k < n:
+            if line[k] == "`":
+                end = k
+                while end < n and line[end] == "`":
+                    end += 1
+                if end - k == tick_len:
+                    found = end
+                    break
+                k = end
+            else:
+                k += 1
+        if found >= 0:
+            i = found
+        else:
+            out.append(line[i:j])
+            i = j
+    return "".join(out)
+
+
+def strip_code(text):
+    """Markdown without fenced blocks, inline code spans, and HTML comments, keeping line count."""
+    cleaned = "\n".join(_strip_inline_code(line) for line in _strip_fences(text))
+    return HTML_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), cleaned)
 
 
 def slug(heading):
@@ -75,25 +142,18 @@ def anchors(text):
         n = seen.get(base, 0)
         seen[base] = n + 1
         ids.add(base if n == 0 else f"{base}-{n}")
-    ids.update(re.findall(r"<a\s+(?:name|id)=\"([^\"]+)\"", text))
+    ids.update(re.findall(r"<a\s+(?:name|id)=\"([^\"]+)\"", strip_code(text)))
     return ids
 
 
 def strip_code_keep_headings(text):
-    fence = None
-    for line in text.split("\n"):
-        m = re.match(r"^\s*(```+|~~~+)", line)
-        if fence:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
-                fence = None
-            continue
-        if m:
-            fence = m.group(1)
-            continue
-        yield line
+    no_fences = "\n".join(_strip_fences(text))
+    no_comments = HTML_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), no_fences)
+    yield from no_comments.split("\n")
 
 
 def front_matter(text):
+    text = _normalize_newlines(text)
     if not text.startswith("---\n"):
         return None
     end = text.find("\n---", 4)
@@ -124,7 +184,7 @@ def check(root):
         if path.is_symlink() or not path.is_file():
             continue
         raw = path.read_text(encoding="utf-8", errors="replace")
-        text = strip_code(raw) if rel.endswith(".md") else raw
+        text = strip_code(raw) if rel.endswith(".md") else HTML_COMMENT.sub("", raw)
         targets = []
         if rel.endswith(".md"):
             targets += LINK.findall(text)

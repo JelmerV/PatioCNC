@@ -214,7 +214,7 @@ impl App {
             bundle = backup::collect(config)?;
         }
         bundle.leave_out_refused_machines();
-        let mut libs = self.libs.tool_libs.clone();
+        let mut libs = self.libs.tool_libs_to_save();
         libs.repair();
         for (name, json) in [
             (
@@ -408,6 +408,8 @@ impl App {
             self.libs.tool_libs = libs;
             self.libs.libs_dirty = false;
             self.libs.keep_project_tools = true;
+            self.libs.tool_question = None;
+            self.libs.replaced_tools.clear();
             self.libs.confirm_tool_del = false;
             self.libs.confirm_lib_del = false;
         }

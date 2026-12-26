@@ -302,7 +302,7 @@ built-ins have the first four (`line_numbers`, `arcs`, `start_code`, `end_code`,
 |---|---|---|
 | `line_numbers` | bool | the engine numbers every line (`N10`, step 10), after everything else |
 | `arcs` | bool | the engine fits arcs over the whole program, not only trochoidal loops |
-| `start_code`, `end_code` | text | the engine puts these lines in before the first lift and before the last line (blank lines and the spaces around a line left out; whole-line `( … )` in the comment style, its comments without `!` and with `~` as `-`) |
+| `start_code`, `end_code` | text | the engine puts these lines in before the first lift and before the last line (blank lines and the spaces around a line left out; whole-line `( … )` in the comment style, its comments in plain ASCII without `!` and with `~` as `-`) |
 | `stop_spindle_before_tool_change` | bool | the generator (whether the program stops the spindle before a tool change) and the export's tool-changer check (below) |
 | `park_z` | number | the generator: the park height at the end (mm, work Z), and the lift before every tool change of an `atc` post |
 

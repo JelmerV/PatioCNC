@@ -257,8 +257,8 @@ fn a_relief_stops_after_itself_when_asked() {
     assert!(super::common::replay_problems(&d, &o, Units::Metric).is_empty());
 }
 
-/// GRBL takes `!` (feed hold) and `~` (resume) out of the stream wherever they stand. Whatever is typed in a pause message, a tool
-/// name or a comment of the start and end code, neither reaches the program, in any built-in post, in one file or several; and
+/// GRBL takes `!` (feed hold), `~` (resume) and bytes above 0x7F out of the stream wherever they stand. Whatever is typed in a pause message, a tool
+/// name or a comment of the start and end code, none reaches the program, in any built-in post, in one file or several; and
 /// only the text differs from the program of the same project with plain text.
 #[test]
 fn typed_text_never_holds_or_resumes_the_machine() {
@@ -333,7 +333,7 @@ fn typed_text_never_holds_or_resumes_the_machine() {
             assert!(plain.len() == 3 && plain[0].iter().any(|l| l.starts_with("M0")));
             assert_eq!(hostile.len(), plain.len());
             for (h, p) in hostile.iter().zip(&plain) {
-                let bad = h.iter().find(|l| l.contains(['!', '~']));
+                let bad = h.iter().find(|l| l.contains(['!', '~']) || !l.is_ascii());
                 assert!(bad.is_none(), "round {round}, {dialect:?}: {bad:?}");
                 assert_eq!(code(h), code(p), "round {round}, {dialect:?}");
             }

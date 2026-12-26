@@ -84,18 +84,19 @@ pub fn push_num(out: &mut String, v: f64) {
 /// as `in` (Mach3 and some LinuxCNC setups choke on more), without `!` and `~` ([`without_live`]). What tool names in comments always were
 /// (`toolpath::tool_label`).
 pub fn comment_text(s: &str) -> String {
-    without_live(s)
-        .replace(['″', '"'], "in")
-        .replace(['(', ')'], "-")
+    without_live(&s.replace(['″', '"'], "in").replace(['(', ')'], "-"))
         .chars()
-        .filter(|c| c.is_ascii() && !c.is_ascii_control())
+        .filter(|c| !c.is_ascii_control())
         .collect()
 }
 
 /// GRBL takes `!` and `~` out of the stream wherever they stand, comments included, and holds the feed or resumes at once. `!` is left
-/// out, `~` becomes `-` ("5~10 mm" must not read "510 mm").
+/// out, `~` becomes `-` ("5~10 mm" must not read "510 mm"). It acts on bytes above 0x7F as well (0x84, in a UTF-8 `Ä`, is the safety
+/// door), so only ASCII is left.
 fn without_live(s: &str) -> String {
-    s.replace('!', "").replace('~', "-")
+    s.replace('!', "")
+        .replace('~', "-")
+        .replace(|c: char| !c.is_ascii(), "")
 }
 
 /// The `plain` filter: a message for a controller that reads everything after `M0` (Marlin). Plain ASCII without control characters,
@@ -136,12 +137,14 @@ pub fn comment_line(style: CommentStyle, inner: &str) -> Option<String> {
     }
 }
 
-/// Whether `line` has code between two of its comments, as in `(air) M8 (on)`: it is no whole-line comment then.
+/// Whether `line` has code between two of its comments, as in `(air) M8 (on)` or `(air) M8 ; on)`: it is no whole-line comment then.
 fn code_between(line: &str) -> bool {
     let (mut depth, mut code) = (0u32, false);
     for c in line.chars() {
         match c {
             '(' if depth == 0 && code => return true,
+            // the rest of the line is a comment
+            ';' if depth == 0 => return code,
             '(' => depth += 1,
             ')' => depth = depth.saturating_sub(1),
             c => code |= depth == 0 && !c.is_whitespace(),
@@ -163,26 +166,33 @@ pub fn machine_line(style: CommentStyle, line: &str) -> Option<String> {
     if style == CommentStyle::None {
         return Some(line.to_string());
     }
-    let mut start = t.chars();
+    let mut start = t.trim_start_matches('/').trim_start().chars();
     let plain = match start.next() {
-        Some('(' | '$') => true,
-        Some(c) => c.is_ascii_alphabetic() && start.next().is_some_and(|c| c.is_ascii_digit()),
+        Some('(' | '$' | '#') => true,
+        Some(c) => {
+            c.is_ascii_alphabetic()
+                && start
+                    .find(|c| *c != ' ')
+                    .is_some_and(|c| c.is_ascii_digit() || matches!(c, '-' | '+' | '.'))
+        }
         None => false,
     };
     let brackets = style == CommentStyle::Paren && plain && !t.contains('{');
     let mut out = String::with_capacity(line.len());
-    let (mut depth, mut rest) = (0u32, false);
+    let (mut depth, mut rest, mut quoted) = (0u32, false, false);
     for c in line.chars() {
         match c {
+            '"' if depth == 0 && !rest => quoted = !quoted,
+            _ if quoted => {}
             '(' if brackets && !rest => depth += 1,
             ')' if brackets && !rest => depth = depth.saturating_sub(1),
             ';' if depth == 0 => rest = true,
             _ => {}
         }
-        match c {
-            '!' if depth > 0 || rest => {}
-            '~' if depth > 0 || rest => out.push('-'),
-            _ => out.push(c),
+        if depth > 0 || rest {
+            out.push_str(&without_live(c.encode_utf8(&mut [0; 4])));
+        } else {
+            out.push(c);
         }
     }
     Some(out)
@@ -367,6 +377,17 @@ mod tests {
             (Paren, "$H (home first!)", "$H (home first)"),
             (Paren, "(a!) M8 ! (b!)", "(a) M8 ! (b)"),
             (Paren, "(a!) (b!)", "(a) (b)"),
+            (Paren, "Z-5 (careful!)", "Z-5 (careful)"),
+            (Paren, "/M 8 (air!)", "/M 8 (air)"),
+            (Paren, "#1=5 (depth!)", "#1=5 (depth)"),
+            // GRBL opens the safety door at a byte of `Ä`
+            (Paren, "(\u{c4}bc) ; \u{c4}", "(bc) ; "),
+            (Paren, "(T\u{c4}r)", "(Tr)"),
+            (
+                Semicolon,
+                "(Step 1) ; (dust shoe)",
+                "; Step 1) ; (dust shoe",
+            ),
             (Semicolon, "M8 ; air!", "M8 ; air"),
         ] {
             assert_eq!(machine_line(style, line), Some(want.into()), "{line}");
@@ -382,6 +403,11 @@ mod tests {
             // code between two comments is never lost with them
             (Semicolon, "(air) M8 (on)"),
             (Without, "(air) M8 (on)"),
+            (Semicolon, "(air) M8 ; on)"),
+            (Without, "(air) M8 ; on)"),
+            // a `;` in a quoted message starts no comment
+            (Semicolon, "M291 P\"Fit the sheet; ready!\" S3"),
+            (Paren, "M291 P\"Ready (go!)\" S3"),
             (Without, "M8 (air!) ; go!"),
         ] {
             assert_eq!(machine_line(style, line), Some(line.into()), "{line}");

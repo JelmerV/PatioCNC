@@ -10,6 +10,8 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 **What no longer opens:** projects of 0.9.1 and earlier PatioCNC versions, and machines saved without a safe Z. A message names the file,
 which is not changed. PutiaCNC projects still open.
 
+<!-- release-details -->
+
 - **Groups can hold groups, on any layers.** *Group* (`Ctrl+G`) keeps the layers, operations and tabs of the shapes.
   Grouping can change the order in which shapes are cut; what is inside an outline is still cut first.
 - **Double-click a group to open it.** `Esc` goes one level up.

@@ -90,7 +90,7 @@ fn g1b_the_program_is_the_one_of_per_operation_air_cut() {
     let parts = generate_parts(&old.data, Units::Metric).unwrap();
     let export = parts[0].out.gcode();
     assert!(
-        export.contains("Air cut"),
+        export.contains("(AIR CUT:"),
         "the exported header warns of the air cut"
     );
     assert!(export.ends_with(&a), "the export is the same program");
@@ -204,7 +204,7 @@ fn g1d_the_cli_exports_it_as_an_air_cut() {
         Some(safe),
         "the program starts at plain safe height"
     );
-    assert!(gcode.contains("Air cut"), "the summary says so");
+    assert!(gcode.contains("(AIR CUT:"), "the summary says so");
     // and after its summary block the CLI writes what the core makes of the loaded project
     let core = generate(&f.data, Units::Metric).unwrap().gcode();
     assert!(gcode.starts_with("(Summary") && gcode.ends_with(&format!("{core}\n")));

@@ -164,8 +164,8 @@ pub(super) fn relief_notes(
 fn no_room_note(pre: &str, n: usize) -> Note {
     Note::signed(tr_nf(
         n as u64,
-        "{pre}{n} corner stays round: its shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.",
-        "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.",
+        "⚠ {pre}{n} corner stays round: its shorter wall has no room for a T-bone of this tool. Use a thinner tool, or another corner relief.",
+        "⚠ {pre}{n} corners stay round: their shorter wall has no room for a T-bone of this tool. Use a thinner tool, or another corner relief.",
         &[("pre", &pre)],
     ))
     .code(NoteCode::CornerReliefNoRoom)
@@ -490,18 +490,17 @@ impl Strategy for Profile {
         }
 
         if setup.tabs_req && !setup.tabs_on {
+            let text = if setup.through {
+                tr_f("⚠ {pre}nothing holds what is cut out: the holding tabs are left out, because they are as high as the cut is deep, or higher. Make them lower.", &[("pre", &pre)])
+            } else {
+                tr_f("{pre}the holding tabs are left out: the cut is not deep enough for them, and does not go through the stock.", &[("pre", &pre)])
+            };
             notes.push(
-                Note::of_op(
-                    k,
-                    tr_f(
-                        "{pre}tabs skipped: the tab height must be smaller than the cut depth.",
-                        &[("pre", &pre)],
-                    ),
-                )
-                .code(NoteCode::TabsSkipped)
-                .setting(Setting::TabHeight)
-                .value("height", setup.depth + setup.ctx.ztab, Unit::Mm)
-                .value("depth", setup.depth, Unit::Mm),
+                Note::of_op(k, text)
+                    .code(NoteCode::TabsSkipped)
+                    .setting(Setting::TabHeight)
+                    .value("height", setup.depth + setup.ctx.ztab, Unit::Mm)
+                    .value("depth", setup.depth, Unit::Mm),
             );
         }
         if setup.tabs_on {
@@ -578,7 +577,7 @@ impl Strategy for Profile {
                         input.units.factor(),
                         input.units.name(),
                     )
-                    .unwrap_or_else(|| no_toolpath_note(k, &pre, &info.tool)),
+                    .unwrap_or_else(|| no_toolpath_note(k, &pre, &info.tool, input.units)),
                 );
                 return Ok(planned);
             }

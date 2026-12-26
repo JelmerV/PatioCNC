@@ -1,5 +1,6 @@
 //! Operation card body rendering: delegates picture/relief and advanced sections to child modules.
 
+use patiocnc_core::checks::into_table;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::selection::Selection;
 
@@ -7,7 +8,7 @@ use crate::panels::tool_pd_of;
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Ui};
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
-use patiocnc_core::model::{LoopData, Machine, Operation, PlugPiece, Stock, Tool};
+use patiocnc_core::model::{LoopData, Machine, Operation, PlugPiece, Stock, Tool, Units};
 use patiocnc_core::op_presets;
 use patiocnc_core::opkind::{self, Card, Section, Setting};
 use patiocnc_core::shapes;
@@ -200,9 +201,8 @@ pub(super) fn show_card_body(
         changed |= rows::finish_steps(ui, id, p, tools, l1);
     }
     // Keep the spoilboard warning visible even when the depth section is closed.
-    if p.depth > stock_t + 1e-6 && !k.is_pen() && !opkind::shows(k, Setting::Overrun, p) {
-        let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
-        crate::checkui::warn_line(ui, col, &tr_f("Depth is more than the stock thickness ({t} mm): the cutter would go through into the spoilboard.", &[("t", &stock_t)]));
+    if into_table(p.depth, stock_t) && !k.is_pen() && !opkind::shows(k, Setting::Overrun, p) {
+        crate::msg::line(ui, crate::app::Level::Warning, &tr_f("Depth is more than the stock thickness ({t} mm): the cutter would go through into the spoilboard.", &[("t", &stock_t)]));
     }
     // Path
     if heading(ui, p, Section::Path) {
@@ -279,10 +279,8 @@ pub(super) fn show_card_body(
                 Some(cf) if opkind::shows(k, Setting::Custom, p) => cf.apply(t0),
                 _ => t0.clone(),
             };
-            let (t, warn) = match &machine_now {
-                Some(m) => (m.hold(&asked), m.hold_text(&asked)),
-                None => (asked.clone(), String::new()),
-            };
+            let limits = machine_now.map(Machine::limits).unwrap_or_default();
+            let (t, held) = (limits.hold(&asked), limits.held(&asked, Units::Metric));
             if details {
                 let ang = if patiocnc_core::toollib::has_angle(&t.shape) {
                     format!(" {}°", t.angle)
@@ -301,17 +299,13 @@ pub(super) fn show_card_body(
                         Some(cf) => cf.apply(f0),
                         None => f0.clone(),
                     };
-                    let f = match &machine_now {
-                        Some(m) => m.hold(&asked),
-                        None => asked,
-                    };
+                    let f = limits.hold(&asked);
                     ui.weak(tr_f("Floor: {shape} · Ø{dia} · {flutes} · {rpm} rpm · feed {feed} · plunge {plunge} · step {step}% · {pass}/pass",
                             &[("shape", &patiocnc_core::toollib::shape_label(&f.shape)), ("dia", &patiocnc_core::toollib::fmt_dia(f.dia, &f.sys, true)), ("flutes", &tr_n(f.flutes as u64, "{n} flute", "{n} flutes")), ("rpm", &f.rpm), ("feed", &crate::widgets::fmt_speed(ui, f.feed)), ("plunge", &crate::widgets::fmt_speed(ui, f.plunge)), ("step", &f.so), ("pass", &crate::widgets::fmt_len(ui, p.vcarve_clear_pass(&f)))]));
                 }
             }
-            if !warn.is_empty() {
-                let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
-                crate::checkui::warn_line(ui, col, &tr_f("Held to the machine's limits: {warn}.", &[("warn", &warn)]))
+            if !held.what.is_empty() {
+                crate::msg::line(ui, crate::msg::held(&held), &tr_f("Held to the machine's limits: {warn}.", &[("warn", &held.what)]))
                             .tip(tr("The G-code uses the limited values. Change the limits in File → Machines, or the tool's values in the tool library."));
             }
         }

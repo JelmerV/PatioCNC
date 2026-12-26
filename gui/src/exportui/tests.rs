@@ -328,12 +328,12 @@ fn a_split_export_writes_every_file_complete() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// What only one of the files warns of is said with the name of that file, beside what every split asks for.
+/// What some of the files warn of is said once, with their names, beside what every split asks for.
 #[test]
 fn a_warning_of_a_split_file_names_the_file() {
     use patiocnc_core::toolpath::NoteLevel;
     let mut a = app("hardware_m0_aircut.project.json");
-    let through = a.doc.data().stock.t + 0.2;
+    let through = a.doc.data().stock.t + 0.4;
     a.edit(None, |d| d.ops[0].p.depth = through);
     a.regenerate();
     let mut snap = a.capture_export_snapshot().expect("snapshot");
@@ -351,11 +351,12 @@ fn a_warning_of_a_split_file_names_the_file() {
     let said = a.ui.error.as_ref().expect("a message");
     let text = format!("{said:?}");
     assert!(text.contains("check the note at its top"), "{text}");
-    assert!(
-        text.contains(".nc: Operation 1: depth exceeds stock"),
+    assert!(text.contains(".nc: Operation 1: the depth ("), "{text}");
+    assert_eq!(
+        text.matches("more than the stock is thick").count(),
+        1,
         "{text}"
     );
-    assert_eq!(text.matches("depth exceeds stock").count(), 1, "{text}");
 }
 
 /// A split export makes its files from the cache the toolpath on screen came from, reports each step, and a Cancel before

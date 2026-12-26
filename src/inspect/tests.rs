@@ -54,6 +54,7 @@ fn finding_codes_are_pinned() {
         (Kind::TooSmall, "check.too-small"),
         (Kind::Overcut, "check.overcut"),
         (Kind::Setting, "check.setting"),
+        (Kind::SafeHeight, "check.setting"),
         (Kind::CutLoose, "check.cut-loose"),
         (Kind::ChamferOrder, "check.chamfer-order"),
         (Kind::ChamferReach, "check.chamfer-reach"),
@@ -68,6 +69,14 @@ fn finding_codes_are_pinned() {
         (Kind::OpenContour, "check.open-contour"),
         (Kind::EmptyOperation, "check.empty-operation"),
         (Kind::AllSkipped, "check.all-skipped"),
+        (Kind::DeeperThanStock, "check.deeper-than-stock"),
+        (Kind::ToolLoad, "check.tool-load"),
+        (Kind::ToolNotUsed, "check.tool-not-used"),
+        (Kind::TabsLeftOut, "check.tabs-left-out"),
+        (Kind::NotCut, "check.not-cut"),
+        (Kind::NotAsDrawn, "check.not-as-drawn"),
+        (Kind::ToolNumbers, "check.tool-numbers"),
+        (Kind::Post, "check.post"),
     ] {
         assert_eq!(finding_code(kind), code);
     }

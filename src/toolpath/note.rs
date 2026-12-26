@@ -667,14 +667,11 @@ impl Note {
     }
 
     /// A note of operation `k` as the strategies write it (`{pre}…`, `⚠ {pre}…`): they write one sentence per finding and sign a
-    /// warning with `⚠ `, so the level is the sign this program's own sentence starts with. The two notes the program acts on are
-    /// told apart by building the same sentence.
+    /// warning with `⚠ `, so the level is the sign this program's own sentence starts with. The note of an operation
+    /// without shapes, which the program acts on, is told by building the same sentence.
     pub fn of_op(k: usize, text: String) -> Self {
-        let pre = format!("Op {}: ", k + 1);
         let code = if text == no_shapes_note(k) {
             NoteCode::NoShapes
-        } else if text == depth_note(&pre) {
-            NoteCode::DepthExceedsStock
         } else {
             NoteCode::Other
         };
@@ -775,11 +772,6 @@ impl Serialize for Note {
 /// The note for an operation without shapes.
 pub fn no_shapes_note(k: usize) -> String {
     tr_f("Op {n} has no shapes.", &[("n", &(k + 1))])
-}
-
-/// The note for an operation deeper than the stock (`pre` is `Op 3: `).
-pub fn depth_note(pre: &str) -> String {
-    tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])
 }
 
 #[cfg(test)]

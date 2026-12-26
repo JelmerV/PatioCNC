@@ -609,8 +609,10 @@ mod setting_warning_tests {
         // after the app's start, which sets the language of the preferences
         patiocnc_core::i18n::set_language(&code);
         let t = a.doc.data().stock.t;
-        // through the stock, and not so far into the table that a check says it
-        a.edit(None, |d| d.ops[1].p.depth = t + 0.2);
+        // the check says it of the deepest cut, the generator of the other
+        a.edit(None, |d| {
+            (d.ops[0].p.depth, d.ops[1].p.depth) = (t + 1., t + 0.4)
+        });
         a.regenerate();
         a.finish_checks();
         let rows: Vec<_> =
@@ -621,16 +623,17 @@ mod setting_warning_tests {
                 .collect();
         let deep = rows
             .iter()
-            .find(|r| r.0 == patiocnc_core::checks::Kind::Setting && r.1 == Some(1))
+            .find(|r| r.0 == patiocnc_core::checks::Kind::DeeperThanStock && r.1 == Some(1))
             .unwrap_or_else(|| panic!("no warning for operation 2: {rows:?}"));
-        let want = if code == "it" {
-            "Lavorazione 2: la profondità supera lo spessore del materiale."
+        let of = if code == "it" {
+            "Lavorazione"
         } else {
-            "Operation 2: depth exceeds stock thickness."
+            "Operation"
         };
-        assert_eq!(
-            deep.2, want,
-            "read from the note's op and level, whatever the language"
+        assert!(
+            deep.2.starts_with(&format!("{of} 2: ")) && !deep.2.contains('⚠'),
+            "read from the note's op and level, whatever the language: {}",
+            deep.2
         );
     }
 

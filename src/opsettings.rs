@@ -18,7 +18,7 @@
 //! it. It is called only by
 //! `toolpath::input::resolve`, once per operation and generation (`opsettings::tests::settings_are_resolved_once`).
 use crate::i18n::tr_f;
-use crate::model::{CustomFeeds, Limits, OpParams, Tool};
+use crate::model::{CustomFeeds, Held, Limits, OpParams, Tool, Units};
 use crate::modes::CutDir;
 use crate::opkind::OpKind;
 use crate::role::Second;
@@ -41,11 +41,11 @@ pub fn air_lift(depth: f64) -> f64 {
     10.0_f64.max(depth + 2.0)
 }
 
-/// `tool` with an operation's custom feeds and speeds, held to the machine's limits, and what the limits held of them (empty when
-/// nothing; the strategy words the note).
-pub fn custom_feeds(cf: &CustomFeeds, tool: &Tool, limits: &Limits) -> (Tool, String) {
+/// `tool` with an operation's custom feeds and speeds, held to the machine's limits, and what the limits held of them (the strategy
+/// words the note).
+pub fn custom_feeds(cf: &CustomFeeds, tool: &Tool, limits: &Limits) -> (Tool, Held) {
     let asked = cf.apply(tool);
-    (limits.hold(&asked), limits.hold_text(&asked))
+    (limits.hold(&asked), limits.held(&asked, Units::Metric))
 }
 
 /// An operation's settings as a cut uses them. Serialized into the operation's prepare key in place of its authored settings and
@@ -92,7 +92,7 @@ pub struct CommonCutSettings {
     /// The main tool, held to the machine's limits, with the operation's custom feeds and speeds applied and held again.
     pub tool: Tool,
     /// What the machine's limits held of the custom feeds and speeds, as words; empty when nothing was held.
-    pub held: String,
+    pub held: Held,
     /// The top of the stock as the cut sees it: 0, or [`air_lift`] above it for an air cut, mm.
     pub z0: f64,
     /// The operation's safe height: the job's, above `z0`, mm.
@@ -246,7 +246,7 @@ pub struct FlatMill {
     /// The end mill, held to the machine's limits, with the operation's custom feeds and speeds for it applied and held again.
     pub tool: Tool,
     /// What the machine's limits held of those custom feeds and speeds, as words; empty when nothing was held.
-    pub held: String,
+    pub held: Held,
     /// Its depth per pass: the operation's clearing pass when positive, else its pass depth when positive, else the end mill's;
     /// never more than the end mill's, mm (`OpParams::vcarve_clear_pass`).
     pub pass: f64,
@@ -501,7 +501,7 @@ fn cut(
     }
     let (tool, held) = match &p.custom {
         Some(cf) => custom_feeds(cf, main, &env.limits),
-        None => (main.clone(), String::new()),
+        None => (main.clone(), Held::default()),
     };
     let t = &tool;
     if !(depth > 0.0) {
@@ -628,7 +628,7 @@ fn vcarve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> VCarveSettings {
             Some(t) => {
                 let (tool, held) = match &p.custom2 {
                     Some(cf) => custom_feeds(cf, t, &env.limits),
-                    None => (t.clone(), String::new()),
+                    None => (t.clone(), Held::default()),
                 };
                 FlatClearing::Mill(Box::new(FlatMill {
                     pass: p.vcarve_clear_pass(&tool),

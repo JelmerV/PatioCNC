@@ -9,7 +9,7 @@ use super::note::{Note, NoteCode, Unit};
 use super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::{num, to_fixed, tool_label};
 use crate::clip::{self, Path};
-use crate::i18n::tr_f;
+use crate::i18n::{tr, tr_f};
 use crate::model::*;
 use crate::modes::CutDir;
 use crate::opkind::{OpKind, Setting};
@@ -806,36 +806,55 @@ pub(super) fn no_toolpath_reason(
         return None;
     }
     let pre = format!("Op {}: ", k + 1);
-    let kname = if kind == OpKind::Pocket {
-        "Pocket"
-    } else {
-        "Profile inside"
-    };
-    let fl = |v: f64| num(to_fixed(v / ku, if ku == 1.0 { 2 } else { 4 }));
-    let tname = if tool.name.is_empty() {
-        "tool".to_string()
-    } else {
-        tool_label(&tool.name)
-    };
     if closed.is_empty() || region.is_empty() {
+        let kname = if kind == OpKind::Pocket {
+            tr("Pocket")
+        } else {
+            tr("Profile inside")
+        };
         return Some(
-            Note::of_op(k, format!("{pre}{kname} needs closed shapes, and this operation has none (open lines cannot be pocketed: close them, or use Profile on the line)."))
-                .code(NoteCode::NeedsClosedShapes)
-                .setting(Setting::Shapes),
+            Note::of_op(
+                k,
+                tr_f(
+                    "⚠ {pre}nothing is cut, because {kind} needs closed shapes. Close the lines, or use Profile on the line.",
+                    &[("pre", &pre), ("kind", &kname)],
+                ),
+            )
+            .code(NoteCode::NeedsClosedShapes)
+            .setting(Setting::Shapes),
         );
     }
+    let fl = |v: f64| num(to_fixed(v / ku, if ku == 1.0 { 2 } else { 4 }));
+    let label = |t: &Tool| {
+        if t.name.is_empty() {
+            tr("tool").to_string()
+        } else {
+            tool_label(&t.name)
+        }
+    };
     let width = narrowest_width(region, tool.dia);
     // the biggest cutter of the same kind (flat, ball...) in the project that does fit (`OpInput::alternatives`: already of that kind)
     let fits = alternatives
         .iter()
         .filter(|t| t.dia > 0.0 && t.dia <= width - 0.05)
         .max_by(|a, b| a.dia.total_cmp(&b.dia));
-    let advice = match fits {
-        Some(t) => format!("Use a tool of {} {un} or less (your {} fits), or make the shape bigger.", fl(width), tool_label(&t.name)),
-        None => format!("Use a tool of {} {un} or less (none of your tools is that small), or make the shape bigger.", fl(width)),
+    let args: [(&str, &dyn std::fmt::Display); 5] = [
+        ("pre", &pre),
+        ("tool", &label(tool)),
+        ("w", &fl(width)),
+        ("un", &un),
+        (
+            "fits",
+            &fits.map(|t| tool_label(&t.name)).unwrap_or_default(),
+        ),
+    ];
+    let text = if fits.is_some() {
+        tr_f("⚠ {pre}nothing is cut, because the {tool} does not fit: the shape is {w} {un} wide at its narrowest. Use your {fits}, or make the shape bigger.", &args)
+    } else {
+        tr_f("⚠ {pre}nothing is cut, because the {tool} does not fit: the shape is {w} {un} wide at its narrowest. Use a narrower tool, or make the shape bigger.", &args)
     };
     Some(
-        Note::of_op(k, format!("{pre}{kname}: the {tname} is {} {un} wide, but the shape is only about {} {un} wide at its narrowest, so the tool does not fit inside. {advice}", fl(tool.dia), fl(width)))
+        Note::of_op(k, text)
             .code(NoteCode::ToolTooWideForShape)
             .setting(Setting::Tool)
             .tool(crate::role::ToolRole::Main, Some(&tool.id))

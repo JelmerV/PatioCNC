@@ -84,9 +84,10 @@ fn programs(a: &App) -> Vec<(ProjectData, std::sync::Arc<Output>)> {
 /// Every warning there is, worked out from its source: its operation, how it is counted, and its words.
 type Warning = (Option<usize>, bool, String);
 
-/// What the drawing, the checks and the generator warn of, each asked by itself. Of the generator's, `Err` when a check or the
-/// drawing says the same.
+/// What the drawing, the checks and the generator warn of, each asked by itself. Of the generator's, `Err` when a check, the
+/// drawing or a more telling note says the same.
 fn sources(a: &App) -> (Vec<Warning>, Vec<Result<Note, Note>>) {
+    let idle = idle(a);
     let of = |f: &checks::Finding| (f.op, f.kind.is_error(), f.msg.clone());
     let made = a.tp.state.out_from.as_ref().unwrap();
     let drawn: Vec<_> = checks::drawing(made)
@@ -102,6 +103,24 @@ fn sources(a: &App) -> (Vec<Warning>, Vec<Result<Note, Note>>) {
             false => checks::run(data, out),
         };
         for f in &ran {
+            // an operation that cuts nothing says why, once
+            if f.kind == Kind::TooSmall && f.op.is_some_and(|k| idle.contains(&k)) {
+                continue;
+            }
+            let mut f = f.clone();
+            let mut own = out.notes.iter().filter(|n| n.op == f.op);
+            let why = own.find(|n| {
+                n.level == NoteLevel::Warning
+                    && [
+                        (NoteCode::InlayPlugTooTall, Kind::Spoilboard),
+                        (NoteCode::TabsSkipped, Kind::CutLoose),
+                    ]
+                    .contains(&(n.code, f.kind))
+            });
+            if let Some(n) = why {
+                f.msg = n.sentence();
+            }
+            let f = &f;
             // of the machine, and so of every program
             if !(i > 0 && f.op.is_none() && found.contains(&of(f))) {
                 found.push(of(f));
@@ -111,8 +130,17 @@ fn sources(a: &App) -> (Vec<Warning>, Vec<Result<Note, Note>>) {
             let warns = n.level == NoteLevel::Warning || n.code == NoteCode::OpNoToolpath;
             let into = |k| ran.iter().any(|f| f.kind == k && f.op == n.op);
             let drew = |k| drawn.iter().any(|f| f.kind == k);
+            let tall = |x: &Note| x.code == NoteCode::InlayPlugTooTall && x.op == n.op;
             let said = match n.code {
-                NoteCode::DepthExceedsStock => into(Kind::Spoilboard),
+                NoteCode::DepthExceedsStock => into(Kind::Spoilboard) || out.notes.iter().any(tall),
+                NoteCode::InlayPlugTooTall => into(Kind::Spoilboard),
+                NoteCode::TabsSkipped => into(Kind::CutLoose),
+                NoteCode::OpenPathsSkipped
+                | NoteCode::NeedsClosedShapes
+                | NoteCode::InlayNoClosedShapes => {
+                    let open = |f: &checks::Finding| f.kind == Kind::OpenContour && f.op == n.op;
+                    drawn.iter().any(open)
+                }
                 NoteCode::OutsideStock => drew(Kind::OutsideStock),
                 NoteCode::StockExceedsMachine => i == 0 && drew(Kind::StockExceedsMachine),
                 // said by the operation that cuts nothing
@@ -159,6 +187,7 @@ struct Walk {
     clear: usize,
     unchecked: usize,
     idle: usize,
+    together: usize,
 }
 
 impl Walk {
@@ -357,7 +386,7 @@ impl Walk {
         let x = self.rng.below(100) as f64;
         match what {
             0 | 1 => {
-                let depth = self.rng.of(&[1., 3., t + 0.2, t + 2.]);
+                let depth = self.rng.of(&[1., 3., t + 0.2, t + 0.4, t + 2.]);
                 a.edit(None, |d| d.ops[k].p.depth = depth);
             }
             2 => {
@@ -519,19 +548,53 @@ impl Walk {
         self.frames(1);
     }
 
+    /// The sentences of the question in their order, each with the number of findings it says: one for several operations that run
+    /// into the same clamps, and one for every other finding.
+    fn question_lines(&mut self) -> Vec<(String, usize)> {
+        let drawn = self.rig.app.drawing_checks();
+        let app = &self.rig.app;
+        let mut lines: Vec<(checks::Finding, Option<String>, Vec<usize>)> = vec![];
+        for row in order(&app.tp, &drawn, false) {
+            let (f, _, piece) = app.said(&drawn, row).unwrap();
+            let hit: std::collections::BTreeSet<_> = f.clamps.iter().collect();
+            let same = lines.iter_mut().find(|(g, p, _)| {
+                let other: std::collections::BTreeSet<_> = g.clamps.iter().collect();
+                !hit.is_empty() && (g.kind, p, other) == (f.kind, &piece, hit.clone())
+            });
+            match same {
+                Some(line) => line.2.extend(f.op),
+                None => lines.push((f.clone(), piece, f.op.into_iter().collect())),
+            }
+        }
+        let said = |(f, _, ops): (checks::Finding, Option<String>, Vec<usize>)| {
+            let n = checks::numbers(&ops);
+            let msg = match (ops.len(), f.kind) {
+                (0 | 1, _) => f.msg,
+                (_, Kind::Clamp) => {
+                    format!("Operations {n} run into a clamp. Move the clamp or the shapes.")
+                }
+                _ => format!("The tool holder of operations {n} runs into a clamp. Move the clamp, or let the tools stick out further."),
+            };
+            (msg, ops.len().max(1))
+        };
+        lines.into_iter().map(said).collect()
+    }
+
     fn answer_question(&mut self) {
         self.asked += 1;
         self.frames(2);
         let window = self.rig.app.ui.win.export;
         if self.known() {
-            let list = self.list_is_whole();
-            for (_, _, msg) in list.iter().take(4) {
+            let total = self.list_is_whole().len();
+            let lines = self.question_lines();
+            for (msg, _) in lines.iter().take(4) {
                 assert!(self.rig.text(msg).is_some(), "{msg}\n{:?}", self.log);
             }
-            if list.len() > 4 {
-                let more = format!("…and {} more", list.len() - 4);
-                assert!(self.rig.text(&more).is_some(), "{more}");
-            }
+            // what the lines say and what they leave out is the number in the header
+            let said: usize = lines.iter().take(4).map(|l| l.1).sum();
+            let more = format!("…and {} more", total - said);
+            assert_eq!(self.rig.text(&more).is_some(), said < total, "{more}");
+            self.together += usize::from(lines.iter().any(|l| l.1 > 1));
         }
         match self.rng.below(8) {
             0 => {
@@ -584,7 +647,7 @@ impl Walk {
     }
 }
 
-fn walk(seed: u64, inlays: usize, steps: usize) -> [usize; 5] {
+fn walk(seed: u64, inlays: usize, steps: usize) -> [usize; 6] {
     let mut app = App::new(None);
     open(&mut app, inlays);
     app.regenerate();
@@ -605,6 +668,7 @@ fn walk(seed: u64, inlays: usize, steps: usize) -> [usize; 5] {
         clear: 0,
         unchecked: 0,
         idle: 0,
+        together: 0,
     };
     for _ in 0..steps {
         if w.log.len() > 60 {
@@ -638,12 +702,12 @@ fn walk(seed: u64, inlays: usize, steps: usize) -> [usize; 5] {
         w.all_agree();
     }
     std::fs::remove_dir_all(&w.dir).unwrap();
-    [w.asked, w.files, w.clear, w.unchecked, w.idle]
+    [w.asked, w.files, w.clear, w.unchecked, w.idle, w.together]
 }
 
 #[test]
 fn no_warning_is_lost_and_none_is_exported_unasked() {
-    let mut seen = [0; 5];
+    let mut seen = [0; 6];
     for (seed, inlays) in [(22, 1), (23, 2), (30, 0), (62, 0)] {
         let got = walk(seed, inlays, 30);
         eprintln!("seed {seed}: {got:?}");

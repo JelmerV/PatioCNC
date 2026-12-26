@@ -88,6 +88,14 @@ pub fn line(ui: &mut egui::Ui, level: Level, text: &str) -> egui::Response {
     .inner
 }
 
+/// How the values that a machine's limits give a tool are said: a warning when they are hard on it.
+pub fn held(held: &patiocnc_core::model::Held) -> Level {
+    match held.strain {
+        Some(_) => Level::Warning,
+        None => Level::Info,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

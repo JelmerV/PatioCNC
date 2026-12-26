@@ -512,12 +512,12 @@ fn shapes_bore_cannot_cut_are_left_out_with_a_note() {
     let out = generate(&d, Units::Metric).unwrap();
     let note = |s: &str| out.notes.iter().any(|n| n.contains(s));
     assert!(
-        note("Op 1: 2 shape(s) are not circles; skipped (Bore cuts circles only)."),
+        note("⚠ Op 1: 2 shapes are not circles and are left out. Cut them with a Pocket instead."),
         "{:?}",
         out.notes
     );
     assert!(
-        note("Op 1: 1 hole(s) are no wider than the tool; skipped (use Drill for them)."),
+        note("⚠ Op 1: 1 hole is no wider than the 6 mm tool and is left out. Use Drill for it."),
         "{:?}",
         out.notes
     );
@@ -544,7 +544,7 @@ fn shapes_bore_cannot_cut_are_left_out_with_a_note() {
     d.loops.retain(|l| !shapes::is_circle(l));
     let e = generate(&d, Units::Metric).unwrap_err();
     assert!(
-        e.starts_with("No toolpath.") && e.contains("Op 1: 2 shape(s) are not circles"),
+        e.starts_with("No toolpath.") && e.contains("Operation 1: 2 shapes are not circles"),
         "{e}"
     );
 }
@@ -562,7 +562,7 @@ fn drill_points_a_hole_wider_than_the_tool_to_bore() {
     let out = generate(&d, Units::Metric).unwrap();
     assert!(
         out.notes.iter().any(|n| n.contains(
-            "1 hole(s) are wider than the tool, so they will come out the tool's size (use Bore to cut them to size)."
+            "⚠ Op 1: 1 hole is wider than the 3 mm tool and comes out at the tool's size. Use Bore to cut it to size."
         )),
         "{:?}",
         out.notes

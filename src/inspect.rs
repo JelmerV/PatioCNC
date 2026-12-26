@@ -433,6 +433,11 @@ impl Problem {
 /// variant's name, so a new kind has a code at once; renaming a variant would change a published code, which
 /// `tests::finding_codes_are_pinned` refuses.
 fn finding_code(kind: Kind) -> String {
+    // published under the name of the kind it was part of
+    let kind = match kind {
+        Kind::SafeHeight => Kind::Setting,
+        k => k,
+    };
     let mut code = String::from("check.");
     for (i, c) in format!("{kind:?}").char_indices() {
         if c.is_ascii_uppercase() && i > 0 {
@@ -555,22 +560,15 @@ fn fill(req: &Request, report: &mut Report) -> Result<(), Problem> {
 /// The refusals of the strategies (a V-carve with a flat end mill, a relief without a model) come from a generation only.
 fn setup_problems(d: &ProjectData, cut: &Expanded) -> Vec<Problem> {
     let mut out = vec![];
-    let mut error = |code: NoteCode, text: String| {
-        out.push(Problem::note(
-            Stage::Setup,
-            None,
-            Note::error(code, text),
-            cut,
-        ));
-    };
+    let mut refuse = |note: Note| out.push(Problem::note(Stage::Setup, None, note, cut));
     if let Err(e) = post::for_machine(&d.machine_or_default()) {
-        error(NoteCode::PostLoad, e);
+        refuse(Note::error(NoteCode::PostLoad, e));
     }
-    for e in crate::parts::inlay_conflicts(d) {
-        error(NoteCode::InlayPlacement, e);
+    for (k, e) in crate::parts::inlay_conflicts(d) {
+        refuse(Note::error(NoteCode::InlayPlacement, e).op(k));
     }
     if let Err(e) = shapes::linked::check_cutting(d) {
-        error(NoteCode::LinkedShape, e);
+        refuse(Note::error(NoteCode::LinkedShape, e));
     }
     if let Some(why) = crate::why::relief_out_of_date(d) {
         out.push(Problem::other(

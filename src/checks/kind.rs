@@ -15,7 +15,8 @@ pub enum Kind {
     HolderStock,
     TooSmall,
     Overcut,
-    Setting,
+    /// The tool does not lift clear of the stock.
+    SafeHeight,
     // the order of the operations and what a Chamfer's tip runs in (`sequence`)
     CutLoose,
     LooseOrder,
@@ -30,6 +31,17 @@ pub enum Kind {
     PlugReach,
     PlugMismatch,
     // what only the finished job tells (`job`)
+    DeeperThanStock,
+    ToolLoad,
+    ToolNotUsed,
+    TabsLeftOut,
+    NotCut,
+    NotAsDrawn,
+    ToolNumbers,
+    /// What the machine's post warns of.
+    Post,
+    /// Any other warning of the generator.
+    Setting,
     Program,
     NoToolpath,
     Unchecked,
@@ -68,6 +80,10 @@ impl Kind {
             | Kind::Spoilboard
             | Kind::OutOfArea
             | Kind::ZTravel
+            | Kind::SafeHeight
+            | Kind::DeeperThanStock
+            | Kind::ToolNumbers
+            | Kind::TabsLeftOut
             | Kind::CutLoose
             | Kind::LooseOrder => 1,
             k if k.is_info() => 3,
@@ -88,6 +104,15 @@ impl Kind {
             Kind::TooSmall => tr("Shape smaller than the tool"),
             Kind::Overcut => tr("Tool cuts past the design"),
             Kind::Setting => tr("Check the settings"),
+            Kind::SafeHeight => tr("Safe height too low"),
+            Kind::DeeperThanStock => tr("Deeper than the stock"),
+            Kind::ToolLoad => tr("Hard on the tool"),
+            Kind::ToolNotUsed => tr("Chosen tool not used"),
+            Kind::TabsLeftOut => tr("Holding tabs left out"),
+            Kind::NotCut => tr("Shapes left out"),
+            Kind::NotAsDrawn => tr("Not cut as drawn"),
+            Kind::ToolNumbers => tr("Tool numbers differ between files"),
+            Kind::Post => tr("Left out by the post processor"),
             Kind::CutLoose => tr("Part cut loose"),
             Kind::LooseOrder => tr("Cut in a loose part"),
             Kind::ChamferOrder => tr("Chamfer out of order"),

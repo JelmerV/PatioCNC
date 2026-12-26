@@ -17,8 +17,11 @@
 //! Machine limits are applied here, once: [`resolve`] holds every tool it hands out to [`Limits`], and [`held_tool_notes`] words what
 //! was held, so the generator never clones the project to hold its library.
 use super::accuracy::Budget;
+use super::note::{Note, NoteCode};
 pub use crate::model::Limits;
-use crate::model::{Clamp, LoopData, Machine, OpParams, ProjectData, Relief, Stock, Tool, Units};
+use crate::model::{
+    Clamp, LoopData, Machine, OpParams, ProjectData, Relief, Stock, Strain, Tool, Units,
+};
 use crate::motion::{Motion, Rates};
 use crate::opkind::OpKind;
 use crate::opsettings::{Diag, ResolvedOp};
@@ -588,59 +591,39 @@ pub fn resolve_all<'a>(
         .collect()
 }
 
-/// One "held to the machine's limits" note for each library tool an operation uses whose spindle speed, feed or plunge `limits` hold
-/// (library order; values in `units`). Empty when the machine has no limits.
-pub fn held_tool_notes(data: &ProjectData, limits: &Limits, units: Units) -> Vec<String> {
-    use super::{num, to_fixed};
+/// One note for each library tool an operation uses whose spindle speed, feed or plunge `limits` hold (library order; values in
+/// `units`): a warning when that is hard on the tool. Empty when the machine has no limits.
+pub fn held_tool_notes(data: &ProjectData, limits: &Limits, units: Units) -> Vec<Note> {
     use crate::i18n::{tr, tr_f};
     if *limits == Limits::default() {
         return Vec::new();
     }
-    let (ku, imp, un) = (units.factor(), units == Units::Imperial, units.name());
-    let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
     let used = serde_json::to_string(&data.ops).unwrap_or_default();
     let mut notes = Vec::new();
     for t in &data.tools {
-        if !used.contains(&format!("\"{}\"", t.id)) {
+        let held = limits.held(t, units);
+        if held.what.is_empty() || !used.contains(&format!("\"{}\"", t.id)) {
             continue;
         }
-        let h = limits.hold(t);
-        let mut what: Vec<String> = vec![];
-        if h.rpm != t.rpm {
-            what.push(format!("spindle {} rpm (tool: {})", num(h.rpm), num(t.rpm)));
-        }
-        if h.feed != t.feed {
-            what.push(format!(
-                "feed {} {}/min (tool: {})",
-                num(fl(h.feed)),
-                un,
-                num(fl(t.feed))
-            ));
-        }
-        if h.plunge != t.plunge {
-            what.push(format!(
-                "plunge {} {}/min (tool: {})",
-                num(fl(h.plunge)),
-                un,
-                num(fl(t.plunge))
-            ));
-        }
-        if !what.is_empty() {
-            notes.push(tr_f(
-                "⚠ {tool}: held to the machine's limits, {what}.",
-                &[
-                    (
-                        "tool",
-                        &if t.name.is_empty() {
-                            tr("Tool")
-                        } else {
-                            &t.name
-                        },
-                    ),
-                    ("what", &what.join(", ")),
-                ],
-            ));
-        }
+        let name = if t.name.is_empty() {
+            tr("Tool")
+        } else {
+            &t.name
+        };
+        let args: [(&str, &dyn std::fmt::Display); 3] = [
+            ("tool", &name),
+            ("what", &held.what),
+            ("advice", &held.strain.map_or("", Strain::advice)),
+        ];
+        let text = if held.strain.is_some() {
+            tr_f(
+                "⚠ {tool}: the machine's limits change it to {what}. {advice}",
+                &args,
+            )
+        } else {
+            tr_f("{tool}: the machine's limits change it to {what}.", &args)
+        };
+        notes.push(Note::signed(text).code(NoteCode::MachineLimits));
     }
     notes
 }

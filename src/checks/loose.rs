@@ -199,7 +199,7 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
             continue;
         }
         let msg = tr_f(
-            "{op}: nothing holds the part near {x}, {y} mm any more when this is done, so it can tip into the tool or be thrown. Its holding tabs are missing, cut away by another cut, on waste, or lower than the wood that is left. Move the tabs, make them higher, or cut a little less deep.",
+            "{op} leaves nothing to hold the part near {x}, {y} mm: it can tip into the tool or be thrown. Its holding tabs are missing, cut away, on waste or too low. Move them, make them higher, or cut a little less deep.",
             &[
                 ("op", &op_name(d, op)),
                 ("x", &format!("{:.1}", at[0])),

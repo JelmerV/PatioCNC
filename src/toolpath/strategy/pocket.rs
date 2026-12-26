@@ -84,7 +84,7 @@ fn prepare_rest(
             Note::of_op(
                 k,
                 tr_f(
-                    "{pre}rest machining skipped: its tool is not in the tool list.",
+                    "⚠ {pre}the corners are not cleared: the Corners tool is not in the tool list. Choose another one.",
                     &[("pre", &pre)],
                 ),
             )
@@ -99,7 +99,7 @@ fn prepare_rest(
             Note::of_op(
                 k,
                 tr_f(
-                    "{pre}rest machining needs flat end mills (the main tool and the cleanup tool).",
+                    "⚠ {pre}the corners are not cleared: the main tool and the Corners tool must both be flat end mills.",
                     &[("pre", &pre)],
                 ),
             )
@@ -111,7 +111,7 @@ fn prepare_rest(
     }
     if rt.dia >= tool.dia - 1e-9 {
         notes.push(
-            Note::of_op(k, tr_f("{pre}rest machining skipped: the cleanup tool ({v} {un}) must be smaller than the main tool ({v2} {un2}).", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un), ("v2", &num(to_fixed(tool.dia / ku, 4))), ("un2", &un)]))
+            Note::of_op(k, tr_f("⚠ {pre}the corners are not cleared: the Corners tool ({v} {un}) must be smaller than the main tool ({v2} {un2}).", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un), ("v2", &num(to_fixed(tool.dia / ku, 4))), ("un2", &un)]))
                 .code(NoteCode::PocketRestNotSmaller)
                 .setting(Setting::Rest)
                 .tool(ToolRole::Second, Some(&rt.id))
@@ -125,7 +125,7 @@ fn prepare_rest(
             Note::of_op(
                 k,
                 tr_f(
-                    "{pre}rest machining skipped: check the cleanup tool's values.",
+                    "⚠ {pre}the corners are not cleared: a value of the Corners tool is missing. Fill it in under Tools.",
                     &[("pre", &pre)],
                 ),
             )
@@ -153,7 +153,7 @@ fn prepare_rest(
             Note::of_op(
                 k,
                 tr_f(
-                    "{pre}rest machining: nothing is left for the {v} {un} tool to clear.",
+                    "{pre}the main tool leaves nothing for the {v} {un} Corners tool to clear.",
                     &[
                         ("pre", &pre),
                         ("v", &num(to_fixed(rt.dia / ku, 4))),
@@ -215,7 +215,7 @@ fn prepare_rest(
             Note::of_op(
                 k,
                 tr_f(
-                    "{pre}rest machining: what is left is too narrow for the {v} {un} tool.",
+                    "⚠ {pre}the corners are not cleared: they are too narrow for the {v} {un} Corners tool. Choose a smaller one.",
                     &[
                         ("pre", &pre),
                         ("v", &num(to_fixed(rt.dia / ku, 4))),
@@ -407,7 +407,7 @@ impl TypedStrategy for Pocket {
                     let rn = tool_label(&rp.tool.name);
                     let w = narrowest_width(&setup.region, setup.tool.dia);
                     notes.push(
-                        Note::of_op(k, tr_f("{pre}the {tool} is wider than the shape (about {w} {un}), so the whole pocket is cut with the Corners tool, the {corners}.",
+                        Note::of_op(k, tr_f("⚠ {pre}the {tool} does not fit in the shape (about {w} {un} wide), so the Corners tool, the {corners}, cuts all of it. Choose a smaller main tool.",
                             &[("pre", &pre), ("tool", &tool_label(&setup.tool.name)), ("w", &num(to_fixed(w / ku, 2))), ("un", &un), ("corners", &rn)]))
                             .code(NoteCode::PocketRestWholePocket)
                             .setting(Setting::Tool)
@@ -525,7 +525,7 @@ impl TypedStrategy for Pocket {
                         input.units.factor(),
                         input.units.name(),
                     )
-                    .unwrap_or_else(|| super::no_toolpath_note(k, &pre, &info.tool)),
+                    .unwrap_or_else(|| super::no_toolpath_note(k, &pre, &info.tool, input.units)),
                 );
                 Ok(planned)
             }

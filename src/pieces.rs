@@ -202,12 +202,7 @@ pub fn generate_parts_cached(
     cancel: &crate::toolpath::Cancel,
 ) -> Result<Vec<PartOutput>, crate::toolpath::GenError> {
     // an inlay on a repeated Part or live array has no one placement: refused before anything is expanded
-    if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() {
-        return Err(crate::toolpath::GenError::failed(
-            crate::toolpath::NoteCode::InlayPlacement,
-            e,
-        ));
-    }
+    crate::toolpath::inlays_placed_once(data)?;
     let (main, pieces) = split_for_generation(data)?;
     let ids: Vec<usize> = pieces.iter().map(|p| p.op_index).collect();
     let mut out_main = crate::toolpath::generate_cached(&main, units, cache, cancel)?;
@@ -673,7 +668,7 @@ mod tests {
                 .out
                 .notes
                 .iter()
-                .any(|n| n.contains("stock thickness")),
+                .any(|n| n.code == crate::toolpath::NoteCode::DepthExceedsStock),
             "{:?}",
             parts[1].out.notes
         );
@@ -682,7 +677,7 @@ mod tests {
                 .out
                 .notes
                 .iter()
-                .any(|n| n.contains("stock thickness")),
+                .any(|n| n.code == crate::toolpath::NoteCode::DepthExceedsStock),
             "{:?}",
             parts[0].out.notes
         );

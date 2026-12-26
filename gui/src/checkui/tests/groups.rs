@@ -170,7 +170,7 @@ fn a_group_that_is_not_cut_is_one_warning_also_when_it_is_open() {
             let texts = rig.texts(what);
             texts.iter().any(|(r, _)| list.contains_rect(*r))
         };
-        assert!(said(rig, "is set not to be cut") && !said(rig, "skipped ("));
+        assert!(said(rig, "is set not to be cut") && !said(rig, "left out"));
     };
     rig.settle();
     one(&mut rig);

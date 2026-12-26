@@ -180,8 +180,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         .into_iter()
         .flat_map(|out| &out.notes)
         .filter(|note| {
-            note.level == patiocnc_core::toolpath::NoteLevel::Info
-                && note.code != patiocnc_core::toolpath::NoteCode::NoShapes
+            use patiocnc_core::toolpath::{NoteCode, NoteLevel};
+            // the card says these two itself
+            note.level == NoteLevel::Info
+                && !matches!(note.code, NoteCode::NoShapes | NoteCode::CustomFeedsHeld)
         })
         .filter_map(|note| Some((note.op?, note.plain().to_owned())))
         .collect();

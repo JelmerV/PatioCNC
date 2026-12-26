@@ -88,7 +88,7 @@ impl Watch {
                 count: 1,
                 clamps: vec![],
                 msg: tr_f(
-                    "{op}: the tool holder runs into the stock, first at {x}, {y} mm: the tool goes {d} mm deep and only {stick} mm of it shows below the holder. Let it stick out further than {d} mm, use a longer tool or cut less deep.",
+                    "{op}: the tool holder hits the stock near {x}, {y} mm: the tool cuts {d} mm deep but sticks out only {stick} mm. Let it stick out more than {d} mm, or cut less deep.",
                     &[
                         ("op", &op_name(d, m.op)),
                         ("x", &format!("{:.1}", p[0])),

@@ -355,7 +355,9 @@ impl Strategy for Chamfer {
             ChamferPrep::NoToolpath(tool) => {
                 let pre = format!("Op {}: ", k + 1);
                 let mut planned = Planned::empty(from);
-                planned.notes.push(no_toolpath_note(k, &pre, tool));
+                planned
+                    .notes
+                    .push(no_toolpath_note(k, &pre, tool, input.units));
                 return Ok(planned);
             }
             ChamferPrep::Ready(r) => r,

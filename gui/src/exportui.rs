@@ -267,10 +267,9 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                         ui.label(tr_f("{ext}, {ending} line endings", &[("ext", &ext), ("ending", &patiocnc_core::post::describe::line_ending_name(info.line_ending))]));
                         ui.end_row();
                     });
-                    if !info.warnings.is_empty() {
-                        ui.add_space(4.0);
-                        for w in &info.warnings { crate::msg::line(ui, crate::app::Level::Warning, w); }
-                    }
+                    if !(info.notes.is_empty() && info.warnings.is_empty()) { ui.add_space(4.0); }
+                    for w in &info.warnings { crate::msg::line(ui, crate::app::Level::Warning, w); }
+                    for n in &info.notes { crate::msg::line(ui, crate::app::Level::Info, n); }
                 }
                 Err(e) => { crate::msg::line(ui, crate::app::Level::Error, &e); }
             }

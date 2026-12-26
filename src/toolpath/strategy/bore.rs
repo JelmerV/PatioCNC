@@ -11,8 +11,10 @@
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::order::{visit_order, Place};
 use super::super::ToolGeo;
-use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, ResolvedTools, Strategy};
-use crate::i18n::tr_f;
+use super::{
+    op_header_comment, prepare_cut, tool_width, OpInput, Planned, Prepared, ResolvedTools, Strategy,
+};
+use crate::i18n::{tr_f, tr_nf};
 use crate::model::Tool;
 use crate::modes::CutDir;
 use crate::opkind::{OpKind, Setting};
@@ -235,9 +237,11 @@ impl Strategy for Bore {
             notes.push(
                 Note::of_op(
                     k,
-                    tr_f(
-                        "{pre}{n} shape(s) are not circles; skipped (Bore cuts circles only).",
-                        &[("pre", &pre), ("n", &odd)],
+                    tr_nf(
+                        odd as u64,
+                        "⚠ {pre}{n} shape is not a circle and is left out. Cut it with a Pocket instead.",
+                        "⚠ {pre}{n} shapes are not circles and are left out. Cut them with a Pocket instead.",
+                        &[("pre", &pre)],
                     ),
                 )
                 .code(NoteCode::BoreNonCircle)
@@ -249,9 +253,15 @@ impl Strategy for Bore {
             notes.push(
                 Note::of_op(
                     k,
-                    tr_f(
-                        "{pre}{n} hole(s) are no wider than the tool; skipped (use Drill for them).",
-                        &[("pre", &pre), ("n", &tight)],
+                    tr_nf(
+                        tight as u64,
+                        "⚠ {pre}{n} hole is no wider than the {v} {un} tool and is left out. Use Drill for it.",
+                        "⚠ {pre}{n} holes are no wider than the {v} {un} tool and are left out. Use Drill for them.",
+                        &[
+                            ("pre", &pre),
+                            ("v", &tool_width(&setup.tool, input.units)),
+                            ("un", &input.units.name()),
+                        ],
                     ),
                 )
                 .code(NoteCode::BoreHoleNotWider)

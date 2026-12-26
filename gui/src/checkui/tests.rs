@@ -305,7 +305,7 @@ fn the_generators_warnings_join_the_list_and_a_repeat_of_a_check_is_left_out() {
     assert!(
         out.notes
             .iter()
-            .any(|n| n.starts_with("⚠ ") && n.contains("depth exceeds stock thickness")),
+            .any(|n| n.starts_with("⚠ ") && n.contains("more than the stock is thick")),
         "the generator says it: {:?}",
         out.notes
     );
@@ -330,23 +330,29 @@ fn the_generators_warnings_join_the_list_and_a_repeat_of_a_check_is_left_out() {
             .state
             .checks
             .findings()
-            .any(|f| f.kind == Kind::Setting && f.msg.contains("depth exceeds")),
+            .any(|f| f.kind == Kind::DeeperThanStock),
         "no second warning for the same thing"
     );
-    // through the stock, but not so far into the table that a check says it
+    // the check tells the deepest cut alone; of a second one the generator tells it
     a.edit(None, |d| {
-        d.ops[0].p.depth = stock_t + 0.2;
+        let mut deeper = d.ops[0].clone();
+        deeper.id = patiocnc_core::ids::OperationId::from_wire(9).unwrap();
+        d.ops[0].p.depth = stock_t + 1.0;
+        for l in d.loops.iter_mut().filter(|l| l.uses_operation(d.ops[0].id)) {
+            l.ops.push(deeper.id);
+        }
+        d.ops.push(deeper);
     });
     settled(&mut a);
     let Some(s) =
         a.tp.state
             .checks
             .findings()
-            .find(|f| f.kind == Kind::Setting)
+            .find(|f| f.kind == Kind::DeeperThanStock)
     else {
         panic!("the depth is in the list")
     };
-    assert!(s.msg.contains("depth exceeds"), "{}", s.msg);
+    assert!(s.msg.starts_with("Operation 1: the depth ("), "{}", s.msg);
     let out = a.tp.state.output.as_ref().unwrap();
     let note = (out.notes.iter()).find(|n| s.msg.contains(n.plain()));
     let named = note.expect("it is the generator's note").remedy();
@@ -408,7 +414,7 @@ fn the_list_never_reports_clean_for_unchecked_output() {
 fn a_lost_check_worker_says_the_checks_could_not_run() {
     let mut a = app();
     let t = a.doc.data().stock.t;
-    a.edit(None, |d| d.ops[0].p.depth = t + 0.2);
+    a.edit(None, |d| d.ops[0].p.depth = t + 0.4);
     a.regenerate();
     a.tp.jobs.checks_job = Some(crate::jobs::Job::lost());
     assert_eq!(unavailable(&a.tp), Some(tr("checking…")));
@@ -416,13 +422,15 @@ fn a_lost_check_worker_says_the_checks_could_not_run() {
     assert!(a.tp.jobs.checks_job.is_none());
     assert_eq!(unavailable(&a.tp), None);
     let kinds: Vec<_> = a.tp.state.checks.findings().map(|f| f.kind).collect();
-    assert_eq!(kinds, [Kind::Setting, Kind::Unchecked]);
+    assert_eq!(kinds, [Kind::DeeperThanStock, Kind::Unchecked]);
     let texts = window_texts(&mut a);
     assert!(!texts.iter().any(|t| t == tr(NOTHING_FOUND)), "{texts:?}");
     let why = tr("The checks could not run. They run again after the next change.");
     assert!(texts.iter().any(|t| t == why), "{texts:?}");
     assert!(
-        texts.iter().any(|t| t.contains("exceeds stock")),
+        texts
+            .iter()
+            .any(|t| t.contains("more than the stock is thick")),
         "{texts:?}"
     );
     a.export_gcode_dialog();

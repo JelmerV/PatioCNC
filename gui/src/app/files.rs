@@ -753,13 +753,12 @@ impl App {
             vec![(path.to_path_buf(), std::sync::Arc::clone(&snap.output))]
         };
         // the files were not checked one by one before: what only they warn of is said once they are written
-        let known: Vec<_> = snap.output.notes.iter().collect();
-        let mut warnings = vec![];
-        for (p, o) in &out {
-            let file = p.file_name().unwrap_or_default().to_string_lossy();
-            let new = patiocnc_core::checks::job::only_in(o.notes.iter(), &known);
-            warnings.extend(new.iter().map(|n| format!("{file}: {}", n.sentence())));
-        }
+        let files = out.iter().map(|(p, o)| {
+            let name = p.file_name().unwrap_or_default();
+            (name.to_string_lossy().into_owned(), &**o)
+        });
+        let files: Vec<_> = files.collect();
+        let warnings = patiocnc_core::checks::job::of_files(&files, &snap.output.notes);
         out.extend(Self::plug_files(&snap.pieces, path));
         if !progress.begin_writing(cancel, out.len()) {
             return Err(GenError::Cancelled);

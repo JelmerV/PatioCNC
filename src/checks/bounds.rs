@@ -1,8 +1,9 @@
 //! What does not fit: shapes beyond their stock, stock beyond the machine, and a safe height that is not above the stock.
-use super::{Finding, Kind};
+use super::{op_name, Finding, Kind};
 use crate::i18n::tr_f;
 use crate::model::{ProjectData, Stock};
 use crate::shapes::S;
+use crate::toolpath::{num, to_fixed};
 
 /// The shapes that reach beyond the stock (indices into `loops`): the generator's own test, which leaves out the shapes that only
 /// surface operations use (they may run off the stock on purpose). An inlay plug on a separate piece is held to that piece, which is
@@ -49,18 +50,50 @@ pub fn stock_exceeds_machine(st: &Stock, m: &crate::model::Machine) -> bool {
     st.w > m.x + 1e-6 || st.h > m.y + 1e-6 || st.t > m.z + 1e-6
 }
 
+/// How far below the stock a cut that goes through it may end, mm: what is advised for *Cut through*, for a clean lower edge.
+pub const THROUGH_SLACK: f64 = 0.3;
+
+/// Whether a cut `depth` mm below the top of a stock of `stock` mm goes into the table under it. The figure is allowed as inches
+/// round it (0.012 in).
+pub fn into_table(depth: f64, stock: f64) -> bool {
+    depth > stock + THROUGH_SLACK + 0.005
+}
+
+/// Says that the stock of `d` is larger than the machine, when it is. `blank_of`: the plug whose blank that stock is.
+pub(super) fn too_large(d: &ProjectData, blank_of: Option<usize>) -> Option<String> {
+    let machine = d.machine.clone().unwrap_or_default();
+    if !stock_exceeds_machine(&d.stock, &machine) {
+        return None;
+    }
+    let f = |v: f64| num(to_fixed(v, 1));
+    let args: [(&str, &dyn std::fmt::Display); 7] = [
+        ("op", &blank_of.map(|k| op_name(d, k)).unwrap_or_default()),
+        ("w", &f(d.stock.w)),
+        ("h", &f(d.stock.h)),
+        ("t", &f(d.stock.t)),
+        ("x", &f(machine.x)),
+        ("y", &f(machine.y)),
+        ("z", &f(machine.z)),
+    ];
+    Some(if blank_of.is_some() {
+        tr_f("The blank of {op} ({w} × {h} × {t} mm) is larger than the machine's work area ({x} × {y} × {z} mm). Check both sizes.", &args)
+    } else {
+        tr_f("The stock ({w} × {h} × {t} mm) is larger than the machine's work area ({x} × {y} × {z} mm). Check both sizes.", &args)
+    })
+}
+
 /// A safe height on the stock's surface or below it.
 pub(super) fn safe_height(d: &ProjectData) -> Option<Finding> {
     (d.job.safe <= 0.0).then(|| Finding { remedy: Some(crate::toolpath::note::Remedy::Machine),
         clamps: vec![],
-        kind: Kind::Setting,
+        kind: Kind::SafeHeight,
         op: None,
         mv: None,
         at: [0.0; 3],
         count: 1,
         msg: tr_f(
-            "The safe height is {v} mm: between cuts the tool moves at full speed on the stock's surface or below it, and drags over it or hits a clamp. Set it to a few millimetres.",
-            &[("v", &crate::toolpath::num(crate::toolpath::to_fixed(d.job.safe, 2)))],
+            "The safe height is {v} mm: between cuts the tool does not lift clear of the stock, and can drag over it or hit a clamp. Set it to a few millimetres.",
+            &[("v", &num(to_fixed(d.job.safe, 2)))],
         ),
     })
 }

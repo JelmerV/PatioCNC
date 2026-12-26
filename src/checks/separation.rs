@@ -117,7 +117,7 @@ fn too_close(d: &ProjectData, out: &Output, j: usize, r: f64) -> Option<Finding>
         j,
         [at[0], at[1], 0.0],
         tr_f(
-            "{op}: {n} parts need more than the {w} mm the tool cuts between them. It does not go between them now and they stay joined, first near {x}, {y} mm. Move them apart or use a smaller tool.",
+            "{op}: {n} parts stay joined, first near {x}, {y} mm: there is no room for the {w} mm the tool cuts between them. Move them apart, or use a smaller tool.",
             &[
                 ("op", &op_name(d, j)),
                 ("n", &joined),
@@ -215,8 +215,8 @@ fn loose_piece(d: &ProjectData, out: &Output, j: usize, r: f64) -> Option<Findin
     } else if o.p.kind == OpKind::Inside {
         tr_nf(
             loose.len() as u64,
-            "{op} cuts a piece free inside its shape, near {x}, {y} mm: it goes through the stock with no holding tabs, so the piece can tip into the tool or be thrown. Turn on holding tabs, or cut a Pocket there instead.",
-            "{op} cuts {n} pieces free inside its shapes, one near {x}, {y} mm: it goes through the stock with no holding tabs, so the pieces can tip into the tool or be thrown. Turn on holding tabs, or cut a Pocket there instead.",
+            "{op} cuts a piece loose inside its shape near {x}, {y} mm, with no holding tabs: it can tip into the tool or be thrown. Turn on holding tabs, or cut a Pocket instead.",
+            "{op} cuts {n} pieces loose inside its shapes, one near {x}, {y} mm, with no holding tabs: they can tip into the tool or be thrown. Turn on holding tabs, or cut a Pocket instead.",
             &[
                 ("op", &op_name(d, j)),
                 ("x", &format!("{:.1}", at[0])),
@@ -226,8 +226,8 @@ fn loose_piece(d: &ProjectData, out: &Output, j: usize, r: f64) -> Option<Findin
     } else {
         tr_nf(
             loose.len() as u64,
-            "{op} cuts the piece inside its line free, near {x}, {y} mm: it goes through the stock with no holding tabs, so the piece can tip into the tool or be thrown. Turn on holding tabs, or cut it a little less deep to leave a thin skin at the bottom.",
-            "{op} cuts {n} pieces inside its lines free, one near {x}, {y} mm: it goes through the stock with no holding tabs, so the pieces can tip into the tool or be thrown. Turn on holding tabs, or cut it a little less deep to leave a thin skin at the bottom.",
+            "{op} cuts the piece inside its line loose near {x}, {y} mm, with no holding tabs: it can tip into the tool or be thrown. Turn on holding tabs, or cut a little less deep to leave a thin skin.",
+            "{op} cuts {n} pieces inside its lines loose, one near {x}, {y} mm, with no holding tabs: they can tip into the tool or be thrown. Turn on holding tabs, or cut a little less deep to leave a thin skin.",
             &[
                 ("op", &op_name(d, j)),
                 ("x", &format!("{:.1}", at[0])),
@@ -477,7 +477,7 @@ fn tab_message(d: &ProjectData, j: usize, by: usize, first: &Tab, [n, all]: [usi
     let under = depth_of(d, j) - d.stock.t;
     if by == j && p.tab_h.unwrap_or(2.0) <= under + 1e-6 {
         return tr_f(
-            "{op}: its holding tabs stand below the stock and hold nothing: it goes {under} mm through, and they are no higher than that. Make the tabs higher or cut less deep.",
+            "{op}: its holding tabs are below the stock and hold nothing, because it cuts {under} mm through. Make the tabs higher, or cut less deep.",
             &[("op", &op), ("under", &format!("{under:.1}"))],
         );
     }
@@ -500,8 +500,8 @@ fn tab_message(d: &ProjectData, j: usize, by: usize, first: &Tab, [n, all]: [usi
     if by == j && !beside {
         return tr_nf(
             n as u64,
-            "{op}: {n} of its {all} holding tabs does not hold, because another stretch of its own cut runs through it, at {x}, {y} mm. Move the tab, or make it narrower.",
-            "{op}: {n} of its {all} holding tabs do not hold, because other stretches of its own cut run through them, first at {x}, {y} mm. Move the tabs, or make them fewer or narrower.",
+            "{op}: {n} of its {all} holding tabs is cut through by its own cut, at {x}, {y} mm. Move the tab, or make it narrower.",
+            "{op}: {n} of its {all} holding tabs are cut through by its own cut, first at {x}, {y} mm. Move the tabs, or make them fewer or narrower.",
             &[("op", &op), ("all", &all), ("x", &x), ("y", &y)],
         );
     }
@@ -512,8 +512,8 @@ fn tab_message(d: &ProjectData, j: usize, by: usize, first: &Tab, [n, all]: [usi
     };
     tr_nf(
         n as u64,
-        "{op}: {n} of its {all} holding tabs does not hold, because {other} runs through it, at {x}, {y} mm. Move the tab, or leave at least {room} mm between the parts.",
-        "{op}: {n} of its {all} holding tabs do not hold, because {other} runs through them, first at {x}, {y} mm. Move the tabs, or leave at least {room} mm between the parts.",
+        "{op}: {n} of its {all} holding tabs is cut through by {other}, at {x}, {y} mm. Move the tab, or leave at least {room} mm between the parts.",
+        "{op}: {n} of its {all} holding tabs are cut through by {other}, first at {x}, {y} mm. Move the tabs, or leave at least {room} mm between the parts.",
         &[
             ("op", &op),
             ("all", &all),

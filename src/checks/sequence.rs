@@ -110,7 +110,7 @@ fn without_tab(d: &ProjectData, out: &Output, j: usize, region: &[Path]) -> Opti
 /// That the tabs of operation `j` do not fit round the piece at `at`.
 pub(super) fn tabs_do_not_fit(d: &ProjectData, j: usize, at: [f64; 2]) -> String {
     tr_f(
-        "{op}: its holding tabs do not fit round a small piece near {x}, {y} mm and are left out there, so the piece comes loose and can tip into the tool or be thrown. Make the tabs narrower.",
+        "{op}: its holding tabs do not fit round a small piece near {x}, {y} mm, so the piece comes loose and can be thrown. Make the tabs narrower.",
         &[
             ("op", &op_name(d, j)),
             ("x", &format!("{:.1}", at[0])),
@@ -221,7 +221,7 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
             continue;
         }
         if !tabs_hold(d, j, &regions[j]) {
-            found.push(finding(Kind::CutLoose, j, [0.0; 3], tr_f("{op} cuts the part free: it goes through the stock with no holding tabs, so the part can move or be thrown when it comes loose. Turn on holding tabs, or cut it a little less deep to leave a thin skin at the bottom.", &[("op", &op_name(d, j))])));
+            found.push(finding(Kind::CutLoose, j, [0.0; 3], tr_f("{op} cuts the part loose with no holding tabs: it can move or be thrown. Turn on holding tabs, or cut a little less deep to leave a thin skin.", &[("op", &op_name(d, j))])));
         } else if let Some(at) = without_tab(d, out, j, &regions[j]) {
             let msg = tabs_do_not_fit(d, j, at);
             found.push(finding(Kind::CutLoose, j, [at[0], at[1], 0.0], msg));
@@ -241,7 +241,7 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
                     .any(|l| in_a_loose_part(d, j, &regions[j], l))
         });
         if let Some(j) = freed {
-            found.push(finding(Kind::LooseOrder, c, [0.0; 3], tr_f("{op} cuts in a part that {other} has already cut loose: the part is no longer held and can move. Move {op2} before {other2}, or turn on holding tabs.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("op2", &op_name(d, c)), ("other2", &op_name(d, j))])));
+            found.push(finding(Kind::LooseOrder, c, [0.0; 3], tr_f("{op} cuts in a part that {other} has already cut loose, so the part can move. Move {op2} before {other2}, or turn on holding tabs.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("op2", &op_name(d, c)), ("other2", &op_name(d, j))])));
         }
     }
     for c in 0..n {
@@ -265,7 +265,7 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
             }
             let frees = mine.iter().any(|l| in_a_loose_part(d, j, &regions[j], l));
             if frees {
-                found.push(finding(Kind::ChamferOrder, c, [0.0; 3], tr_f("{op} runs after {other}, which cuts its part loose: the part is no longer held when it is chamfered. Move the Chamfer before {other2}.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("other2", &op_name(d, j))])));
+                found.push(finding(Kind::ChamferOrder, c, [0.0; 3], tr_f("{op} runs after {other}, which cuts its part loose, so the part can move. Move the Chamfer before {other2}.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("other2", &op_name(d, j))])));
                 break;
             }
         }
@@ -328,8 +328,8 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
         }
         let at = somewhere(&rest).map_or([0.0; 3], |q| [q[0], q[1], -depth]);
         let msg = match later {
-            Some(j) => tr_f("{op} runs before {other}, which clears the side its tip runs in: move the Chamfer after {other2}, so its overrun cuts only air.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("other2", &op_name(d, j))]),
-            None => tr_f("{op} reaches {r} mm beyond the edge and goes {d} mm deep, into material no operation before it removes, first near {x}, {y} mm: it cuts a groove there. Clear that side first (a profile, pocket or bore at least {d2} mm deep), or lower the overrun.", &[("op", &op_name(d, c)), ("r", &format!("{reach:.1}")), ("d", &format!("{depth:.1}")), ("x", &format!("{:.1}", at[0])), ("y", &format!("{:.1}", at[1])), ("d2", &format!("{depth:.1}"))]),
+            Some(j) => tr_f("{op} runs before {other}, which clears the side its tip runs in. Move the Chamfer after {other2}, so that the tip cuts only air.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("other2", &op_name(d, j))]),
+            None => tr_f("{op} cuts a groove beside the edge near {x}, {y} mm: it reaches {r} mm beyond it, {d} mm deep, where nothing is cleared yet. Clear that side first with a cut of {d2} mm deep or more, or lower the overrun.", &[("op", &op_name(d, c)), ("r", &format!("{reach:.1}")), ("d", &format!("{depth:.1}")), ("x", &format!("{:.1}", at[0])), ("y", &format!("{:.1}", at[1])), ("d2", &format!("{depth:.1}"))]),
         };
         let kind = if later.is_some() {
             Kind::ChamferOrder

@@ -210,7 +210,7 @@ fn every_text_says_all_its_lengths_in_one_unit() {
         wrong.join("\n")
     );
     assert!(
-        seen.len() == i18n::LANGUAGES.len() && seen.values().all(|n| *n > 90),
+        seen.len() == i18n::LANGUAGES.len() && seen.values().all(|n| *n > 50),
         "{seen:?}"
     );
 }

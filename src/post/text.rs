@@ -99,9 +99,9 @@ fn without_live(s: &str) -> String {
 }
 
 /// The `plain` filter: a message for a controller that reads everything after `M0` (Marlin). Plain ASCII without control characters,
-/// no `;`, `(` or `)`, without `!` and `~` ([`without_live`]), a space between a letter and a number that follows it (a reader would take "Z0" for a move), trimmed. A P or
-/// an S before a number gets a `#` as well ("STEP #2"): Marlin skips the space and takes `P2` or `S2` after `M0` as the time to wait,
-/// and then goes on by itself.
+/// no `;`, `(` or `)`, without `!` and `~` ([`without_live`]), a space between a letter and a number that follows it (a reader would
+/// take "Z0" for a move), trimmed. A P or an S before a number gets a `#` as well ("STEP #2"): Marlin skips the space and takes `P2`
+/// or `S2` after `M0` as the time to wait, and then goes on by itself.
 pub fn plain_text(s: &str) -> String {
     let mut t = String::with_capacity(s.len() + 4);
     let mut prev_alpha = false;
@@ -136,13 +136,28 @@ pub fn comment_line(style: CommentStyle, inner: &str) -> Option<String> {
     }
 }
 
-/// A line of the machine's own start or end code in a comment style: a whole-line `(…)` is a comment (written as
-/// [`comment_line`]); any other line stays as it is. Its comments go [`without_live`]; outside a comment `!` and `~` are the machine's
-/// own code. Brackets inside a line are a comment only with bracket comments and on a line of plain G-code: in `if (!done)`, `{…}` or a
-/// Marlin line they are part of the code. A post without comments keeps every line as it is.
+/// Whether `line` has code between two of its comments, as in `(air) M8 (on)`: it is no whole-line comment then.
+fn code_between(line: &str) -> bool {
+    let (mut depth, mut code) = (0u32, false);
+    for c in line.chars() {
+        match c {
+            '(' if depth == 0 && code => return true,
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            c => code |= depth == 0 && !c.is_whitespace(),
+        }
+    }
+    false
+}
+
+/// A line of the machine's own start or end code in a comment style: a whole-line `(…)` is a comment (written as [`comment_line`]);
+/// any other line stays as it is. Its comments go [`without_live`]; outside a comment `!` and `~` are the machine's own code.
+/// Brackets inside a line are a comment only with bracket comments and on a line of plain G-code or a GRBL `$` command: in
+/// `if (!done)`, `{…}` or a Marlin line they are part of the code. A post without comments keeps every line as it is.
 pub fn machine_line(style: CommentStyle, line: &str) -> Option<String> {
     let t = line.trim();
-    if let Some(inner) = t.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
+    let whole = t.strip_prefix('(').and_then(|r| r.strip_suffix(')'));
+    if let Some(inner) = whole.filter(|_| !code_between(t)) {
         return comment_line(style, &without_live(inner));
     }
     if style == CommentStyle::None {
@@ -150,7 +165,7 @@ pub fn machine_line(style: CommentStyle, line: &str) -> Option<String> {
     }
     let mut start = t.chars();
     let plain = match start.next() {
-        Some('(') => true,
+        Some('(' | '$') => true,
         Some(c) => c.is_ascii_alphabetic() && start.next().is_some_and(|c| c.is_ascii_digit()),
         None => false,
     };
@@ -349,6 +364,9 @@ mod tests {
             (Semicolon, "(Vacuum on!)", "; Vacuum on"),
             (Paren, "M8 (5~10 s!) M7 ; go!", "M8 (5-10 s) M7 ; go"),
             (Paren, "(air!) M8", "(air) M8"),
+            (Paren, "$H (home first!)", "$H (home first)"),
+            (Paren, "(a!) M8 ! (b!)", "(a) M8 ! (b)"),
+            (Paren, "(a!) (b!)", "(a) (b)"),
             (Semicolon, "M8 ; air!", "M8 ; air"),
         ] {
             assert_eq!(machine_line(style, line), Some(want.into()), "{line}");
@@ -361,6 +379,9 @@ mod tests {
             (Paren, "G1 X{(!a) ? 1 : 2}"),
             (Semicolon, "if (!move.axes[0].homed)"),
             (Semicolon, "M117 Ready (go!)"),
+            // code between two comments is never lost with them
+            (Semicolon, "(air) M8 (on)"),
+            (Without, "(air) M8 (on)"),
             (Without, "M8 (air!) ; go!"),
         ] {
             assert_eq!(machine_line(style, line), Some(line.into()), "{line}");

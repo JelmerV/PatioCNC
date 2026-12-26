@@ -6,6 +6,7 @@ use crate::csd::ShowFollowing;
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32};
 use patiocnc_core::i18n::{n_, tr, tr_f, tr_n};
+use patiocnc_core::model::{Machine, Tool};
 use patiocnc_core::post::Dialect;
 use patiocnc_core::setup::{self, MachineSetup, ToolChoice, PRESETS};
 
@@ -14,18 +15,34 @@ use spec_card::spec_card;
 
 const STEPS: usize = 5;
 
-/// A missing preference alone cannot prove the machine and tool stores are new.
-pub fn fresh_config(dir: Option<&std::path::Path>) -> bool {
-    let Some(dir) = dir else { return false };
-    match dir.read_dir() {
-        Ok(mut entries) => entries.next().is_none(),
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-    }
+/// Whether the machines and tools are still the ones the app starts with, so that the assistant may replace them. Missing settings do
+/// not prove that: they can be lost while the machines and libraries are still there. An assistant that was closed halfway leaves the
+/// defaults, and they are replaced the next time.
+pub fn only_defaults(libs: &crate::app::Libraries) -> bool {
+    let same_machine = |m: &Machine| {
+        let default = Machine {
+            id: m.id.clone(),
+            ..Machine::default()
+        };
+        *m == default
+    };
+    let same_tools = |tools: &[Tool]| {
+        let seed = patiocnc_core::toollib::seed_tools();
+        tools.len() == seed.len()
+            && tools.iter().zip(seed).all(|(t, s)| {
+                *t == Tool {
+                    id: t.id.clone(),
+                    ..s
+                }
+            })
+    };
+    matches!(&libs.machines.list[..], [m] if same_machine(m))
+        && matches!(&libs.tool_libs.libs[..], [l] if same_tools(&l.tools))
 }
 
 pub struct Wizard {
-    /// Wait for the recovery scan before offering setup. Only fresh defaults may be replaced.
-    pub pending_start: Option<bool>,
+    /// To open once the recovery scan is done and has nothing to offer.
+    pub pending_start: bool,
     pub open: bool,
     pub step: usize,
     /// First run: replace the defaults instead of adding to them.
@@ -45,7 +62,7 @@ pub struct Wizard {
 impl Default for Wizard {
     fn default() -> Self {
         Wizard {
-            pending_start: None,
+            pending_start: false,
             open: false,
             step: 0,
             first: false,
@@ -1250,17 +1267,25 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
 mod tests {
     use super::*;
 
+    /// What an interrupted first start leaves on disk is still the app's own; one change by the person makes it theirs.
     #[test]
-    fn settings_can_be_missing_while_machine_and_library_files_survive() {
-        let dir = crate::toolmgr::config_dir().unwrap();
-        assert!(!fresh_config(None));
-        assert!(fresh_config(Some(&dir)));
-        std::fs::create_dir_all(&dir).unwrap();
-        assert!(fresh_config(Some(&dir)));
-        std::fs::create_dir(dir.join("machines")).unwrap();
-        assert!(!fresh_config(Some(&dir)));
-        std::fs::write(dir.join("tool-libraries.json"), "broken").unwrap();
-        assert!(!fresh_config(Some(&dir.join("tool-libraries.json"))));
+    fn only_untouched_defaults_may_be_replaced() {
+        let mut a = App::new(None);
+        assert!(only_defaults(&a.libs));
+        a.save_machines();
+        a.save_tool_libs();
+        assert!(only_defaults(&App::new(None).libs));
+
+        a.libs.tool_libs.current_mut().tools[3].feed += 1.0;
+        a.save_tool_libs();
+        assert!(!only_defaults(&App::new(None).libs));
+
+        a.libs.tool_libs = Default::default();
+        a.save_tool_libs();
+        assert!(only_defaults(&App::new(None).libs));
+        a.libs.machines.list[0].x += 1.0;
+        a.save_machines();
+        assert!(!only_defaults(&App::new(None).libs));
     }
 
     #[test]
@@ -1272,10 +1297,9 @@ mod tests {
         let id = a.libs.machines.def.clone();
         let old = a.libs.tool_libs.current().tools.len();
         let mut b = App::new(None);
-        b.apply_setup(wiz(
-            fresh_config(crate::toolmgr::config_dir().as_deref()),
-            true,
-        ));
+        let replace = only_defaults(&b.libs);
+        assert!(!replace);
+        b.apply_setup(wiz(replace, true));
         b.save_machines();
         b.save_tool_libs();
         let c = App::new(None);

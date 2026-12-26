@@ -150,8 +150,6 @@ fn main() -> eframe::Result<()> {
             return Ok(());
         }
     };
-    // Check before startup creates crash logs, preferences or default machine folders.
-    let fresh = imported.is_none() && recovered.is_none() && setup::fresh_config(config.as_deref());
     crash::install_hook(config);
     let arg = std::env::args().nth(1);
     let scenes = scenes::Scenes::from_env();
@@ -229,7 +227,7 @@ fn main() -> eframe::Result<()> {
                 && !opening_file
                 && recovered.is_none()
             {
-                app.ui.setup.pending_start = Some(fresh);
+                app.ui.setup.pending_start = true;
             }
             if app.ui.updater.open {
                 app.ui.updater.check(&app.ctx, false);
@@ -347,12 +345,14 @@ impl eframe::App for App {
         }
         display_dpi::update(ctx, frame);
         self.ui.recovery.poll();
-        if !self.ui.recovery.scanning() {
-            if let Some(fresh) = self.ui.setup.pending_start.take() {
-                if !self.ui.recovery.prompt() && self.doc.path().is_empty() && !self.doc.dirty() {
-                    self.ui.setup.start(fresh);
-                }
-            }
+        if !self.ui.recovery.scanning()
+            && std::mem::take(&mut self.ui.setup.pending_start)
+            && !self.ui.recovery.prompt()
+            && self.doc.path().is_empty()
+            && !self.doc.dirty()
+        {
+            let untouched = setup::only_defaults(&self.libs);
+            self.ui.setup.start(untouched);
         }
         self.ui_frame(ui);
         self.ui.usage_info = Some(self.usage_info(ctx));

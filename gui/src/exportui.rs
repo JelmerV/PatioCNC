@@ -80,14 +80,15 @@ pub fn file_list(
                 .sum()
         })
     };
+    let whole = |out: &patiocnc_core::toolpath::Output| {
+        let t = out.timing(doc.data().ops.len());
+        t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits
+    };
     let mut v = vec![];
     if mode == Split::One {
-        v.push((
-            format!("{name}.{ext}"),
-            times
-                .as_ref()
-                .map(|t| t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits),
-        ));
+        // the plug pieces are files of their own, below
+        let main = tp.state.output.iter().filter(|_| times.is_some());
+        v.push((format!("{name}.{ext}"), main.map(|out| whole(out)).next()));
     } else {
         for (ops, suffix, _) in split::plan(doc.data(), mode) {
             v.push((format!("{name}{suffix}.{ext}"), t(&ops)));
@@ -106,11 +107,8 @@ pub fn file_list(
         let mut made = tp.state.pieces.iter().filter(|_| times.is_some());
         let own = made
             .find(|pp| pp.job.op_id == ops[i].id)
-            .map(|pp| pp.output.timing(ops.len()));
-        v.push((
-            format!("{name}{suffix}.{ext}"),
-            own.map(|t| t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits),
-        ));
+            .map(|pp| whole(&pp.output));
+        v.push((format!("{name}{suffix}.{ext}"), own));
     }
     v
 }
@@ -138,7 +136,9 @@ fn review(
     tp: &mut crate::app::Toolpaths,
     drawn: &crate::checkui::Drawn,
 ) -> bool {
-    let mut fix = false;
+    // before the operations, which can be more than there is room for
+    let fix = crate::checkui::counts::line(ui, tp, drawn);
+    ui.add_space(4.0);
     egui::CollapsingHeader::new(tr("Review job")).default_open(true).show(ui,|ui|{
         egui::ScrollArea::vertical().id_salt("export_review").max_height(220.0).show(ui,|ui|{
             let d=doc.data();let s=&d.stock;
@@ -163,8 +163,6 @@ fn review(
                 ui.label(format!("{}. {} · {} · {} · {}",i+1,crate::panels::operation_name(o),tool,crate::widgets::fmt_len(ui,eff_d),t));
             }
             if d.ops.iter().any(patiocnc_core::pieces::is_piece_op){ui.weak(tr("Separate plug stock and work zeros are included in the additional files below."));}
-            ui.separator();
-            fix = crate::checkui::counts::line(ui, tp, drawn);
         });
     });
     fix

@@ -1024,9 +1024,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
 
     // a job with plugs on separate pieces of stock: which piece the preview shows
     if !app.tp.state.pieces.is_empty() {
-        let names: Vec<String> = (app.tp.state.pieces.iter())
-            .map(|p| patiocnc_core::pieces::piece_name(p.job.op_index))
-            .collect();
+        let names = app.tp.piece_names(app.doc.data());
         let mut part = app.ui.v3.part;
         egui::Area::new(egui::Id::unique("v3_part")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_bottom - 8.0)).show(&ctx, |ui| {
             // the two tabs, or a list when there are more pieces or the view is too narrow for both tabs (a 2D + 3D view in Italian)
@@ -3024,6 +3022,33 @@ mod toolpath_mesh_tests {
                 )
                 .is_none());
         }
+    }
+
+    /// The plug piece on screen is deleted: the camera goes to the part that takes its place, as it does when that is picked.
+    #[test]
+    fn the_camera_leaves_a_piece_that_is_gone() {
+        let mut r = Rig::with_pieces();
+        r.app.edit(None, |d| {
+            for piece in d.ops.iter_mut().filter_map(|o| o.p.piece.as_mut()) {
+                (piece.w, piece.h) = (90.0, 80.0);
+            }
+        });
+        r.app.after_doc_edit();
+        crate::fuzz::settle(&mut r.app).expect("the toolpath settles");
+        r.settle();
+        let main = r.app.ui.v3.target;
+        r.app.ui.v3.part = 1;
+        r.settle();
+        assert_ne!(r.app.ui.v3.target, main, "the piece has another size");
+        let plug = r.app.tp.state.pieces[0].job.op_id;
+        r.app.edit(None, |d| {
+            patiocnc_core::shapes::remove_operation(d, plug);
+        });
+        r.app.after_doc_edit();
+        crate::fuzz::settle(&mut r.app).expect("the toolpath settles");
+        r.settle();
+        let v3 = &r.app.ui.v3;
+        assert_eq!((v3.part, v3.built_part, v3.target), (0, 0, main));
     }
 
     /// Opening another project frees the old mesh as soon as the 3D view is closed, and a new `gen` keeps an open view from using it.

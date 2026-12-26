@@ -2,7 +2,7 @@
 //! the lines there are can be of the program before or in another language, and never of another project or piece.
 use super::*;
 use crate::app::actions::ActionId;
-use patiocnc_core::{shapes, summary::Row};
+use patiocnc_core::{i18n::tr, shapes, summary::Row};
 
 const READING: &str = "Reading the program…";
 /// What only the program of the first project says.
@@ -229,4 +229,144 @@ fn another_language_is_read_again() {
     assert!(rig.has("Starts the spindle") && rig.has("Programm wird gelesen…"));
     rig.read();
     assert!(!rig.has("Starts the spindle") && rig.has("Startet die Spindel"));
+    assert!(!rig.has("lower-left corner") && rig.has(tr("lower-left corner")));
+    // a clamp has the name in the drawing that the Checks list gives it
+    rig.app.edit(None, |d| {
+        d.clamps.push(patiocnc_core::model::Clamp {
+            x: 0.,
+            y: 0.,
+            w: 60.,
+            h: 60.,
+            height: 20.,
+        });
+    });
+    rig.app.ui.step = Step::Design;
+    rig.settle();
+    let name = patiocnc_core::i18n::tr_f("Clamp {n}", &[("n", &1)]);
+    assert!(name != "Clamp 1" && rig.has(&name) && !rig.has("Clamp 1"));
+}
+
+/// The tabs are tabs with a name for a screen reader, and the one with the keyboard shows it.
+#[test]
+fn the_tabs_have_a_name_and_show_the_keyboard() {
+    use eframe::egui::{
+        accesskit::{Role, Toggled},
+        Event, Key, Modifiers, RawInput, Shape,
+    };
+    let mut rig = Rig::summary();
+    rig.ctx.enable_accesskit();
+    let mut tabs = vec![];
+    for i in 0..160 {
+        rig.time += 0.1;
+        let key = Event::Key {
+            key: Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let mut input = RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                Default::default(),
+                egui::vec2(1354., 640.),
+            )),
+            time: Some(rig.time),
+            events: if i % 2 == 0 { vec![key] } else { vec![] },
+            ..Default::default()
+        };
+        crate::csd::tab_hook(&rig.ctx, &mut input);
+        let ctx = rig.ctx.clone();
+        let out = crate::headless::run_ui(&ctx, input, |ui| {
+            rig.app.ui_frame(ui);
+            crate::csd::focus_ring(&ctx);
+        });
+        if i % 2 == 0 {
+            continue;
+        }
+        let tree = out.platform_output.accesskit_update.expect("a tree");
+        let Some((_, node)) = tree.nodes.iter().find(|(id, _)| *id == tree.focus) else {
+            continue;
+        };
+        if node.role() != Role::Tab {
+            continue;
+        }
+        let name = node.label().unwrap_or_default().to_owned();
+        if tabs.iter().any(|(n, _)| *n == name) {
+            break;
+        }
+        let ink = crate::theme::tokens(&ctx).focus;
+        let word = rig.ctx.memory(|m| m.focused()).unwrap();
+        let word = rig.ctx.read_response(word).unwrap().rect;
+        let ring = |s: &Shape| matches!(s, Shape::Rect(r) if r.stroke.color == ink && r.rect.contains_rect(word));
+        assert!(out.shapes.iter().any(|s| ring(&s.shape)), "{name}");
+        tabs.push((name, node.toggled() == Some(Toggled::True)));
+    }
+    let tab = |name: &str, on| (name.to_owned(), on);
+    assert_eq!(
+        tabs,
+        [
+            tab("Summary", true),
+            tab("G-code", false),
+            tab("Notes", false)
+        ]
+    );
+}
+
+/// A plug piece is called by the number its operation has now, also while the new toolpath is made.
+#[test]
+fn a_piece_is_named_by_the_place_its_operation_has_now() {
+    let mut rig = Rig::summary();
+    plugs(&mut rig);
+    let names = |rig: &Rig| rig.app.tp.piece_names(rig.app.doc.data());
+    let two = |a, b| [a, b].map(patiocnc_core::pieces::piece_name);
+    assert_eq!(names(&rig), two(3, 5));
+    rig.app.edit(None, |d| {
+        let first = d.ops[0].id;
+        shapes::remove_operation(d, first);
+    });
+    assert!(rig.app.gen_stale());
+    assert_eq!(names(&rig), two(2, 4));
+}
+
+/// *Copy* is one click, and the message says what is wrong with the program that is now on the clipboard.
+#[test]
+fn a_copy_says_how_many_warnings_the_program_has() {
+    let mut rig = Rig::summary();
+    rig.app.ui.export_tab = crate::app::ExportTab::Gcode;
+    let copy = |rig: &mut Rig| {
+        (rig.app.ui.error, rig.app.ui.note) = (None, None);
+        rig.settle();
+        let at = rig.label("Copy").expect("the button");
+        rig.click(at);
+        let said = rig.app.ui.error.clone();
+        (said, rig.app.ui.banner_level.clone().map(|(l, _)| l))
+    };
+    rig.app.edit(None, |d| d.ops.truncate(1));
+    rig.made();
+    let drawn = rig.app.drawing_checks();
+    let known = crate::checkui::counts::copied(&rig.app.tp, &drawn);
+    assert_eq!(known.0, crate::app::Level::Info, "{known:?}");
+    assert_eq!(copy(&mut rig).0, None, "nothing to warn of");
+    // through the table
+    rig.app.edit(None, |d| {
+        let deep = d.stock.t + 5.;
+        d.ops.iter_mut().for_each(|o| o.p.depth = deep);
+    });
+    rig.made();
+    let (said, level) = copy(&mut rig);
+    let said = said.expect("a message");
+    assert_eq!(level, Some(crate::app::Level::Warning));
+    let drawn = rig.app.drawing_checks();
+    let all = crate::checkui::counts::Counts::of(&rig.app.tp, &drawn).unwrap();
+    assert!(
+        all.all().total() > 0 && said.contains(&all.all().words()),
+        "{said}"
+    );
+    // the checks of this program have not come yet
+    rig.app.tp.state.checks.clear();
+    rig.app.tp.state.checks_ver = 0;
+    let drawn = rig.app.drawing_checks();
+    let (level, said) = crate::checkui::counts::copied(&rig.app.tp, &drawn);
+    assert_eq!(level, crate::app::Level::Warning);
+    assert!(said.contains("not known"), "{said}");
 }

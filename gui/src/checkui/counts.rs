@@ -109,6 +109,21 @@ impl Counts {
     }
 }
 
+/// What is said when the program is copied to the clipboard, which does not ask first as an export does.
+pub fn copied(tp: &Toolpaths, drawn: &Drawn) -> (Level, String) {
+    if super::unavailable(tp).is_some() || tp.checks_failed() {
+        let text = tr("G-code copied, but its checks have not finished: whether it has errors or warnings is not known.");
+        return (Level::Warning, text.into());
+    }
+    let all = Counts::of(tp, drawn).map(Counts::all).unwrap_or_default();
+    if all.total() == 0 {
+        return (Level::Info, tr("G-code copied.").into());
+    }
+    let counts: [(&str, &dyn std::fmt::Display); 1] = [("counts", &all.words())];
+    let text = tr_f("G-code copied. The job has {counts}: see Checks.", &counts);
+    (Level::Warning, text)
+}
+
 /// One line with the counts and, when there is something to look at, the way to the list. True when the way was taken.
 pub fn line(ui: &mut Ui, tp: &Toolpaths, drawn: &Drawn) -> bool {
     let counts = Counts::of(tp, drawn);

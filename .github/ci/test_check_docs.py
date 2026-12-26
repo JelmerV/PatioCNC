@@ -7,6 +7,8 @@ Run with: python3 -m unittest discover -s .github/ci -p 'test_*.py'
 
 import importlib.util
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -425,6 +427,50 @@ class FencedCodeBlocksTests(CheckDocsCase):
             }
         )
         self.assertEqual(found, [])
+
+
+class HonestAndHostileInputTests(CheckDocsCase):
+    def test_comment_marker_in_inline_code_opens_no_comment(self):
+        doc = "Write `<!--` first.\n\n## Setup\n\nClose it with `-->`. <!-- [x](gone.md) -->\n"
+        self.assertEqual(self.problems(**{"docs/guide.md": doc, "docs/README.md": "[a](guide.md#setup)\n"}), [])
+
+    def test_footnotes_are_not_link_definitions(self):
+        doc = "Old[^1] and new[^2].\n\n[^1]: Deprecated.\n[^2]: See [the plan](gone.md).\n"
+        self.assertEqual(
+            self.problems(**{"docs/README.md": doc}), ["docs/README.md: link to missing file gone.md"]
+        )
+
+    def test_data_attributes_are_neither_anchors_nor_links(self):
+        doc = '<div data-id="foo" data-src="gone.png"></div>\n<a data-name="bar"></a>\n'
+        found = self.problems(**{"docs/guide.md": doc, "docs/README.md": "[a](guide.md#foo) [b](guide.md#bar)\n"})
+        self.assertEqual(
+            found,
+            [
+                "docs/README.md: no heading for #foo in docs/guide.md",
+                "docs/README.md: no heading for #bar in docs/guide.md",
+            ],
+        )
+
+    def test_a_script_that_sets_src_is_not_a_link(self):
+        page = "<script>img.src = 'frame-' + n + '.png'</script>\n<img src='gone.png'>\n"
+        self.assertEqual(self.problems(**{"site/index.html": page}), ["site/index.html: link to missing file gone.png"])
+
+    def test_a_name_too_long_for_the_file_system_is_a_missing_file(self):
+        name = "a" * 300 + ".md"
+        self.assertEqual(
+            self.problems(**{"docs/README.md": f"[a]({name})\n"}), [f"docs/README.md: link to missing file {name}"]
+        )
+
+    def test_hostile_lines_finish_quickly(self):
+        # in a process of its own: a pattern that explodes cannot be interrupted in this one
+        code = (
+            "import importlib.util, sys\n"
+            "spec = importlib.util.spec_from_file_location('c', sys.argv[1])\n"
+            "c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)\n"
+            "for text in ('> ' * 5000 + 'x', '<!--' * 5000, '](a (' * 2000):\n"
+            "    c.anchors(text); c.extract_markdown_links(c.strip_code(text))\n"
+        )
+        subprocess.run([sys.executable, "-c", code, str(HERE / "check-docs.py")], check=True, timeout=60)
 
 
 if __name__ == "__main__":

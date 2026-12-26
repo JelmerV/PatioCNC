@@ -22,9 +22,9 @@ from pathlib import Path
 from urllib.parse import unquote
 
 SKIP = ("tests/golden/", "target/", ".git/")
-ATTR = re.compile(r"""\b(src|href|srcset)\s*=\s*(?:"([^"]+)"|'([^']+)')""", re.IGNORECASE)
+ATTR = re.compile(r"""(?<![\w.-])(src|href|srcset)\s*=\s*(?:"([^"]+)"|'([^']+)')""", re.IGNORECASE)
 REF_DEF = re.compile(
-    r"""^ {0,3}\[[^\]\n]+\]:[ \t]*(?:<([^>\n]+)>|(\S+))(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\)))?[ \t]*$""",
+    r"""^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*(?:<([^>\n]+)>|(\S+))(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\)))?[ \t]*$""",
     re.MULTILINE,
 )
 SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
@@ -48,6 +48,8 @@ def _skip_optional_title(text, pos):
         close = ")" if text[pos] == "(" else text[pos]
         pos += 1
         while pos < n and text[pos] != close:
+            if close == ")" and text[pos] == "(":
+                return -1
             if text[pos] == "\\" and pos + 1 < n:
                 pos += 2
             else:
@@ -130,6 +132,13 @@ def extract_html_targets(text):
     return targets
 
 
+def _exists(path):
+    try:
+        return path.exists()
+    except OSError:  # a name longer than the file system allows
+        return False
+
+
 def tracked(root):
     try:
         out = subprocess.run(
@@ -145,9 +154,24 @@ def tracked(root):
     return sorted(f for f in files if not f.startswith(SKIP))
 
 
-FENCE_OPEN = re.compile(r"^((?:[ \t]*>[ \t]?)*)[ \t]*(`{3,}|~{3,})(.*)$")
-FENCE_CLOSE = re.compile(r"^((?:[ \t]*>[ \t]?)*)[ \t]*(`{3,}|~{3,})[ \t]*$")
-HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+FENCE_OPEN = re.compile(r"^((?:[ \t]*>)*)[ \t]*(`{3,}|~{3,})(.*)$")
+FENCE_CLOSE = re.compile(r"^((?:[ \t]*>)*)[ \t]*(`{3,}|~{3,})[ \t]*$")
+CODE_OR_COMMENT = re.compile(r"(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)|<!--")
+
+
+def _strip_comments(text):
+    """Text without HTML comments, keeping line count; a `<!--` inside a code span opens none."""
+    out, last, pos = [], 0, 0
+    while m := CODE_OR_COMMENT.search(text, pos):
+        pos = m.end()
+        if m.group(1):
+            continue
+        end = text.find("-->", pos)
+        if end < 0:
+            break
+        out += [text[last : m.start()], "\n" * text.count("\n", m.start(), end)]
+        last = pos = end + 3
+    return "".join(out) + text[last:]
 
 
 def _normalize_newlines(text):
@@ -171,7 +195,7 @@ def _strip_fences(text):
                 yield ""
                 continue
             if fence_depth > 0:
-                prefix = re.match(r"^((?:[ \t]*>[ \t]?)*)", line).group(1)
+                prefix = re.match(r"^((?:[ \t]*>)*)", line).group(1)
                 if prefix.count(">") < fence_depth:
                     fence = None
                 else:
@@ -227,12 +251,12 @@ def _strip_inline_code(line):
 def strip_code(text):
     """Markdown without fenced blocks, inline code spans, and HTML comments, keeping line count."""
     cleaned = "\n".join(_strip_inline_code(line) for line in _strip_fences(text))
-    return HTML_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), cleaned)
+    return _strip_comments(cleaned)
 
 
 HTML_TAG = re.compile(r"<([A-Za-z][A-Za-z0-9:-]*)(\s+[^>]*?)?>")
-HTML_ID_ATTR = re.compile(r"""\bid\s*=\s*(?:"([^"]+)"|'([^']+)')""", re.IGNORECASE)
-HTML_NAME_ATTR = re.compile(r"""\bname\s*=\s*(?:"([^"]+)"|'([^']+)')""", re.IGNORECASE)
+HTML_ID_ATTR = re.compile(r"""(?<![\w-])id\s*=\s*(?:"([^"]+)"|'([^']+)')""", re.IGNORECASE)
+HTML_NAME_ATTR = re.compile(r"""(?<![\w-])name\s*=\s*(?:"([^"]+)"|'([^']+)')""", re.IGNORECASE)
 
 
 def _normalize_anchor(value):
@@ -279,7 +303,7 @@ def anchors(text):
 
 def strip_code_keep_headings(text):
     no_fences = "\n".join(_strip_fences(text))
-    no_comments = HTML_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), no_fences)
+    no_comments = _strip_comments(no_fences)
     yield from no_comments.split("\n")
 
 
@@ -315,7 +339,7 @@ def check(root):
         if path.is_symlink() or not path.is_file():
             continue
         raw = path.read_text(encoding="utf-8", errors="replace")
-        text = strip_code(raw) if rel.endswith(".md") else HTML_COMMENT.sub("", raw)
+        text = strip_code(raw) if rel.endswith(".md") else _strip_comments(raw)
         targets = []
         if rel.endswith(".md"):
             targets += extract_markdown_links(text)
@@ -328,7 +352,7 @@ def check(root):
             if file_part:
                 raw_dest = (root / file_part.lstrip("/")) if file_part.startswith("/") else (path.parent / file_part)
                 dest = Path(os.path.normpath(raw_dest))
-                if not dest.exists() and "%" in file_part:
+                if not _exists(dest) and "%" in file_part:
                     decoded_part = unquote(file_part)
                     alt_dest = (
                         (root / decoded_part.lstrip("/"))
@@ -336,14 +360,14 @@ def check(root):
                         else (path.parent / decoded_part)
                     )
                     alt_dest = Path(os.path.normpath(alt_dest))
-                    if alt_dest.exists():
+                    if _exists(alt_dest):
                         dest = alt_dest
                 try:
                     dest_rel = dest.relative_to(root).as_posix()
                 except ValueError:
                     problems.append(f"{rel}: link to missing file {target}")
                     continue
-                if not dest.exists():
+                if not _exists(dest):
                     problems.append(f"{rel}: link to missing file {target}")
                     continue
             else:

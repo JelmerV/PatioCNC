@@ -21,6 +21,10 @@ pub struct Libraries {
     pub libs_dirty: bool,
     /// A setup import left the open project using its own tool copies.
     pub keep_project_tools: bool,
+    /// A project opened with tools the library did not have: the question, until it is answered (`toolask`).
+    pub tool_question: Option<Vec<patiocnc_core::toolswap::Row>>,
+    /// The tools of the open project that the answer replaced.
+    pub replaced_tools: Vec<crate::toolask::Replaced>,
 
     // Machine manager
     pub machines: Machines,
@@ -61,6 +65,8 @@ impl Libraries {
             lib_name_buf: String::new(),
             libs_dirty: false,
             keep_project_tools: false,
+            tool_question: None,
+            replaced_tools: Vec::new(),
             machines: loaded.machines,
             mach_store: loaded.store,
             mach_sel: String::new(),

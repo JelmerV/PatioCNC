@@ -100,7 +100,7 @@ impl App {
         crate::prefs::modify(|s| s.setup_done = Some(true));
     }
 
-    fn apply_setup(&mut self, w: Wizard) {
+    pub(crate) fn apply_setup(&mut self, w: Wizard) {
         let was_dirty = self.doc.dirty();
         let mut ms = w.machine.clone();
         ms.inches = w.inches;
@@ -124,7 +124,13 @@ impl App {
         self.ui.disp_in = w.inches;
         self.ui.imperial = w.inches;
         self.set_machine(&id);
+        // the tools an open project cuts with come along, and the person is asked which of the new ones take their place
+        let library = self.libs.tool_libs.current_mut();
+        let foreign = patiocnc_core::toolswap::foreign(self.doc.data(), &library.tools);
+        (library.tools).extend(foreign.iter().map(|r| r.tool.clone()));
         self.apply_lib_tools();
+        self.libs.tool_question = None;
+        self.ask_about_tools(foreign);
         self.libs.libs_dirty = true;
         self.libs.machines_dirty = true;
         self.tp.state.gen_pending = true;

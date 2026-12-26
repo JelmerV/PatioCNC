@@ -584,7 +584,7 @@ impl App {
         });
     }
 
-    /// The G-code files an export writes: the main piece to `path`, then one per plug piece next to it ("name-plug.nc").
+    /// The G-code files an export writes: the main stock to `path`, then one per plug piece next to it ("name-plug.nc").
     #[cfg(test)]
     pub fn gcode_files(&self, path: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
         let Some(o) = &self.tp.state.output else {

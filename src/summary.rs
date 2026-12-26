@@ -81,7 +81,7 @@ fn describe_until(
     let ts = inspect_text_until(&out.lines, &out.program, wcs, stop)?;
     let mut rows = Vec::new();
 
-    // zero: the header comment says it, for the main piece and for a plug piece alike; a post that writes no comments: the project
+    // zero: the header comment says it, for the main stock and for a plug piece alike; a post that writes no comments: the project
     let zero = ts.zero_comment.or_else(|| {
         (out.comments == crate::post::CommentStyle::None && !piece)
             .then(|| crate::toolpath::zero_text(&data.stock, units))

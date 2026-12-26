@@ -152,19 +152,6 @@ pub enum NodeDrag {
     },
 }
 
-impl NodeDrag {
-    /// Whether the drag changes a curve: a node, a handle or a segment of it follows the pointer.
-    pub fn edits_curve(&self) -> bool {
-        matches!(
-            self,
-            Self::Curve { .. }
-                | Self::CurveHandle { .. }
-                | Self::CurvePull { .. }
-                | Self::CurveBend { .. }
-        )
-    }
-}
-
 pub enum Drag {
     None,
     Box {

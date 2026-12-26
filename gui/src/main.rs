@@ -355,6 +355,7 @@ impl App {
         let mut areas = usage::Areas::default();
         let ctx = &root.ctx().clone();
         usage::input(ctx);
+        self.drawing_pressed(ctx);
         self.canvas.solo_op = self
             .canvas
             .solo_op
@@ -389,6 +390,7 @@ impl App {
             && !self.ui.recovery.prompt()
             && !self.ui.commands.open
             && !self.ui.tour.open
+            && !self.canvas.dragging()
             && ctx.input(|i| i.key_pressed(egui::Key::Escape))
             && !widgets::any_popup_open(ctx)
             && !widgets::numeric_escape(ctx)

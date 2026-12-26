@@ -218,11 +218,7 @@ impl App {
 
     pub(super) fn step(&mut self, s: Scope, undo: bool) {
         // not in the middle of a drag on the canvas: the drag would go on from where it started, on top of the step
-        let nodes = &self.canvas.node_drag;
-        if !matches!(self.canvas.drag, super::Drag::None)
-            || nodes.edits_curve()
-            || matches!(nodes, super::NodeDrag::Move { .. })
-        {
+        if self.canvas.dragging() {
             return;
         }
         // a placed text is selected as a whole, but its letters may be more or fewer after the step: follow the text, not the shape ids

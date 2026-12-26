@@ -342,6 +342,9 @@ pub struct CanvasState {
     /// The shape the Edit curve window was placed for, and whether it is at the right of the drawing (`editcurve`).
     pub curve_window: Option<(ObjectId, bool)>,
     pub node_drag: NodeDrag,
+    /// A press on the drawing took the keyboard from a field in this frame, and the events that wait for it (`canvas::press`).
+    pub took_keyboard: bool,
+    pub held: Option<crate::canvas::Held>,
     pub node_tol: f64,
     /// Where Alt-click has got to in what lies under the pointer.
     pub pick_cycle: Option<patiocnc_core::pick::Cycle>,
@@ -415,6 +418,8 @@ impl Default for CanvasState {
             refused_nodes: None,
             curve_window: None,
             node_drag: NodeDrag::None,
+            took_keyboard: false,
+            held: None,
             node_tol: 0.05,
             pick_cycle: None,
             solo_op: None,

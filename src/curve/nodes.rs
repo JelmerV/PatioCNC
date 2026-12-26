@@ -130,13 +130,20 @@ fn nearest_from(from: Pt, s: &Seg, p: Pt, mut t: f64, reach: f64) -> (f64, Pt) {
         let d2 = sub(super::seg_deriv(from, s, b), super::seg_deriv(from, s, a));
         let f = dot(q, d1);
         let df = dot(d1, d1) + dot(q, scale(d2, 1.0 / (b - a)));
-        if df.abs() < 1e-18 {
+        // downhill, and half as far until it is: beside a handle that lies on its node a full step can go too far, or uphill
+        let mut step = if df > 1e-18 {
+            -f / df
+        } else {
+            -f.signum() * reach / 2.0
+        };
+        let next = (0..12).find_map(|_| {
+            let next = (t + step).clamp(low, high);
+            step /= 2.0;
+            (dist(seg_eval(from, s, next), p) <= len(q)).then_some(next)
+        });
+        let Some(next) = next.filter(|next| *next != t) else {
             break;
-        }
-        let next = (t - f / df).clamp(low, high);
-        if dist(seg_eval(from, s, next), p) > dist(seg_eval(from, s, t), p) {
-            break;
-        }
+        };
         t = next;
     }
     (t, seg_eval(from, s, t))

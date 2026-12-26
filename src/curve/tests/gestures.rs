@@ -188,6 +188,21 @@ fn an_arc_gets_the_radius_that_reaches_the_pointer_and_flat_it_is_a_line() {
         half.with_seg_bent(0, 0.5, [0.0, 10.0]),
         Err(CurveError::NoArea)
     );
+    // nor of a circle of two arcs, when the one goes onto the other; a little beside it is a thin sickle
+    let circle = Contour::new([0.0, 0.0])
+        .arc([20.0, 0.0], 1.0)
+        .arc([0.0, 0.0], 1.0)
+        .close()
+        .unwrap();
+    let across = circle.with_seg_bent(0, 0.5, [0.0, 20.0]);
+    assert_eq!(across, Err(CurveError::NoArea));
+    let across = circle.with_seg_bent(1, 0.5, [0.0, -20.0]);
+    assert_eq!(across, Err(CurveError::NoArea));
+    for up in [5.0, 19.9, 20.1] {
+        let m = circle.with_seg_bent(0, 0.5, [0.0, up]).unwrap();
+        assert!(near(pt_at(&m, 0, 0.5), [10.0, up - 10.0]));
+        assert_eq!(m.segs[1], circle.segs[1]);
+    }
     // a smooth node beside it follows
     let s = Contour::new([0.0, 0.0])
         .arc([20.0, 0.0], 0.5)
@@ -238,6 +253,30 @@ fn add(a: Pt, b: Pt) -> Pt {
     [a[0] + b[0], a[1] + b[1]]
 }
 
+/// A closed curve of one segment: its one node keeps its type, and the point goes along.
+#[test]
+fn a_curve_of_one_segment_keeps_its_type_when_it_bends() {
+    let c = Contour::new([0.0, 0.0])
+        .cubic([20.0, 30.0], [-20.0, 30.0], [0.0, 0.0])
+        .close()
+        .unwrap();
+    let m = c.with_seg_bent(0, 0.5, [3.0, 5.0]).unwrap();
+    let was = pt_at(&c, 0, 0.5);
+    assert!(near(pt_at(&m, 0, 0.5), [was[0] + 3.0, was[1] + 5.0]));
+    for t in [Smooth, Symmetric] {
+        let s = c.with_node_type(0, t).unwrap();
+        assert_eq!(s.node_type(0), Some(t));
+        for (at, d) in [(0.25, [3.0, 5.0]), (0.8, [-2.0, 4.0]), (0.02, [1.0, 1.0])] {
+            let m = s.with_seg_bent(0, at, d).unwrap();
+            assert_eq!(m.node_type(0), Some(t), "{at}: {m:?}");
+            let at = at.clamp(0.1, 0.9);
+            let was = pt_at(&s, 0, at);
+            assert!(near(pt_at(&m, 0, at), [was[0] + d[0], was[1] + d[1]]));
+        }
+        // in the middle the handles pull equally hard: it stays
+        assert_eq!(s.with_seg_bent(0, 0.5, [3.0, 5.0]).unwrap(), s);
+    }
+}
 #[test]
 fn random_bends_and_pulls_keep_the_nodes_the_types_and_the_other_segments() {
     let mut r = Rng(0x5eed_0004);

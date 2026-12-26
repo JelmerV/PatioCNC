@@ -236,9 +236,6 @@ fn cancel(app: &mut App) -> bool {
     if edited(app).is_none() {
         return false;
     }
-    if curve_nodes::cancel_drag(app) {
-        return true;
-    }
     if app.canvas.node_sel.is_empty() {
         app.canvas.leave_node_edit();
     } else {

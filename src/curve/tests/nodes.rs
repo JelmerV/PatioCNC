@@ -476,6 +476,33 @@ fn a_point_on_a_curve_that_crosses_itself_is_its_own_nearest() {
     }
 }
 
+/// Beside a handle that lies on its node a curve hardly moves with its parameter: the point found is still the nearest.
+#[test]
+fn the_nearest_point_beside_a_handle_on_its_node() {
+    let (a, b) = ([0.0, 0.0], [40.0, 10.0]);
+    for (c1, c2) in [
+        (a, [30.0, 40.0]),
+        ([5.0, 30.0], b),
+        (a, b),
+        (a, [-20.0, 25.0]),
+    ] {
+        let c = Contour::new(a).cubic(c1, c2, b);
+        let on: Vec<Pt> = (0..=200_000)
+            .map(|k| c.eval(0, f64::from(k) / 200_000.0).unwrap())
+            .collect();
+        for k in 0..60 {
+            let (r, turn) = (0.02 * f64::from(k % 12) + 0.01, f64::from(k) * 0.7);
+            for n in [a, b] {
+                let p = [n[0] + r * turn.cos(), n[1] + r * turn.sin()];
+                let far = |q: &Pt| (q[0] - p[0]).hypot(q[1] - p[1]);
+                let least = on.iter().map(far).fold(f64::INFINITY, f64::min);
+                let found = c.nearest(p).unwrap().dist;
+                assert!(found < least + 1e-6, "{c1:?} {c2:?} {p:?}: {found} {least}");
+            }
+        }
+    }
+}
+
 fn dot2(a: Pt, b: Pt) -> f64 {
     a[0] * b[0] + a[1] * b[1]
 }

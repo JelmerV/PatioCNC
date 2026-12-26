@@ -137,8 +137,12 @@ impl Contour {
                 c.validate()?;
                 Ok(c)
             }
-            Seg::Cubic { .. } => {
-                let mut c = self.bent(i, t, d, self);
+            Seg::Cubic { c1, c2, .. } => {
+                let mut c = if self.node_after(i) == i && self.is_smooth(i) {
+                    self.bent_loop(i, t, d, (c1, c2))
+                } else {
+                    self.bent(i, t, d, self)
+                };
                 c.settle_types();
                 c.validate()?;
                 Ok(c)
@@ -166,6 +170,14 @@ impl Contour {
                 if c.closed && c.signed_area().abs() < MIN_AREA_MM2 {
                     return Err(CurveError::NoArea);
                 }
+            }
+        }
+        // two arcs between the same two nodes, one on the other: nothing between them
+        if let (true, [Seg::Arc { bulge: x, .. }, Seg::Arc { bulge: y, .. }]) =
+            (c.closed, &c.segs[..])
+        {
+            if (x + y).abs() * dist(a, b) / 2.0 < MIN_LEN_MM {
+                return Err(CurveError::NoArea);
             }
         }
         c.follow_tangents(self);
@@ -212,6 +224,25 @@ impl Contour {
             let step = along.map_or(x, |v| scale(v, dot(x, v)));
             self.place_handle(&mut c, i, h, add(at, scale(step, w)), kept);
         }
+        c
+    }
+
+    /// The one segment of a closed contour, whose node is smooth: both handles `c1` and `c2` lie on one line through the node, and
+    /// all of the curve with them. The line turns and the handles grow or shrink together so that the point goes along; near the
+    /// place where the two pull equally hard they cannot move it, and nothing changes.
+    fn bent_loop(&self, i: usize, t: f64, d: Pt, (c1, c2): (Pt, Pt)) -> Contour {
+        let mut c = self.clone();
+        let (t, p) = (t.clamp(END_T, 1.0 - END_T), self.seg_from(i));
+        let (a, b) = (dist(c1, p), dist(c2, p));
+        let (a_w, b_w) = (a * (1.0 - t), b * t);
+        let pull = 3.0 * t * (1.0 - t) * (a_w - b_w);
+        let to = add(scale(unit(sub(c1, p)), pull), d);
+        if (a_w - b_w).abs() < 0.2 * (a_w + b_w) || len(to) < SHORTEST_HANDLE_MM {
+            return c;
+        }
+        let way = scale(to, 1.0 / pull);
+        c.set_handle(i, Handle::Start, add(p, scale(way, a)));
+        c.set_handle(i, Handle::End, add(p, scale(way, -b)));
         c
     }
 

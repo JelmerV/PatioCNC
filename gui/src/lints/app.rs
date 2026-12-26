@@ -450,7 +450,6 @@ fn mut_app_functions_allowlist() {
         ("canvas/palette.rs", "tool_options_bar"),
         ("canvas/snap.rs", "read"),
         ("canvas/tabs.rs", "tab_bar"),
-        ("canvas/tools/curve_nodes.rs", "cancel_drag"),
         ("canvas/tools/curve_nodes.rs", "event"),
         ("canvas/tools/curve_nodes.rs", "key"),
         ("canvas/tools/line.rs", "event"),

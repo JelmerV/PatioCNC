@@ -380,7 +380,9 @@ pub(super) fn key(app: &mut App, k: CanvasKey) {
     match k {
         // during a drag the curve goes back first, as Esc would: the half-made drag is not kept behind the next tool
         CanvasKey::Tool(m) if m != Mode::Node => {
-            cancel_drag(app);
+            if app.canvas.dragging() {
+                app.put_drag_back();
+            }
             set_mode(app, m);
         }
         CanvasKey::Delete if !app.canvas.node_sel.is_empty() => {
@@ -396,19 +398,6 @@ pub(super) fn key(app: &mut App, k: CanvasKey) {
         }
         _ => {}
     }
-}
-
-/// Esc during a drag puts the curve back as it was and leaves no step; `false` when no curve drag runs.
-pub(super) fn cancel_drag(app: &mut App) -> bool {
-    if !app.canvas.node_drag.edits_curve() {
-        return false;
-    }
-    app.canvas.node_drag = NodeDrag::None;
-    let c = app.doc.cancel_continuous();
-    if c.any() {
-        app.after_edit(&c);
-    }
-    true
 }
 
 /// Dragging: the closed hand. Over a node or a shown handle: the open hand; over a segment, where a click adds a node and a

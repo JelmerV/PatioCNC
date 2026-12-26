@@ -85,12 +85,12 @@ impl Frame {
             let mean = |m: [f64; 2], p: &[f64; 2]| [m[0] + p[0] / n, m[1] + p[1] / n];
             (mean(ma, a), mean(mb, b))
         });
-        f.t = f.from_to(ma, mb);
+        f.t = f.shift_to(ma, mb);
         f
     }
 
     /// The shift that brings `a` to `b` under this turn.
-    fn from_to(&self, a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    fn shift_to(&self, a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
         let p = Self {
             t: [0.0; 2],
             ..*self
@@ -110,7 +110,7 @@ impl Frame {
 
 /// The pairs (last shape's point, member's point), µm; `None` when a member has another number of points.
 fn pairs(a: &LoopData, b: &LoopData, reversed: bool) -> Option<Vec<Pair>> {
-    if a.pts.len() != b.pts.len() || a.pts.len() % 2 != 0 {
+    if a.pts.len() != b.pts.len() || !a.pts.len().is_multiple_of(2) {
         return None;
     }
     let n = a.pts.len() / 2;
@@ -183,7 +183,7 @@ fn exact_frame(shapes: &[Vec<Pair>], mirrored: bool) -> Option<Frame> {
         let frames = turns.map(|t| {
             // from one node, which is exact: a mean over all would add a rounding with every fit
             let f = Frame::shifted(t, mirrored, ps);
-            let t = ps.first().map_or(f.t, |(a, b)| f.from_to(*a, *b));
+            let t = ps.first().map_or(f.t, |(a, b)| f.shift_to(*a, *b));
             Frame { t, ..f }
         });
         let f = frames.into_iter().find(|f| f.lays(ps, EXACT))?;

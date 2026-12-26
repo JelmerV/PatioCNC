@@ -1,23 +1,28 @@
 //! Split programs have their own start, cutting order, tool changes and return to work zero.
 use super::*;
 
-/// A machine limit or clamp in the way of this file. Check the actual route before writing
-/// any files, without replaying stock removal from a fresh blank for every operation.
-pub fn split_obstruction(data: &ProjectData, out: &Output) -> Option<String> {
-    if let Some(f) = limits(data, out)
+/// What one file of a split runs into that the whole job does not (`whole`: [`obstructions`] of it): the person was never told, so the
+/// export stops. What the whole job runs into as well is in the Checks list and the export window, and stops a split as little as it
+/// stops one file.
+pub fn split_obstruction(data: &ProjectData, whole: &[String], out: &Output) -> Option<String> {
+    let found = obstructions(data, out);
+    found.into_iter().find(|msg| !whole.contains(msg))
+}
+
+/// The machine limits and clamps in the way of a program, each message once: its actual route, without replaying stock removal.
+pub fn obstructions(data: &ProjectData, out: &Output) -> Vec<String> {
+    let mut found: Vec<String> = limits(data, out)
         .into_iter()
-        .find(|f| matches!(f.kind, Kind::OutOfArea | Kind::ZTravel))
-    {
-        return Some(f.msg);
-    }
+        .filter(|f| matches!(f.kind, Kind::OutOfArea | Kind::ZTravel))
+        .map(|f| f.msg)
+        .collect();
     if data.clamps.is_empty() {
-        return None;
+        return found;
     }
     let radii: Vec<_> = Sim::slot_tools(data)
         .map(|t| t.map_or(0.0, |g| g.r))
         .collect();
     for (i, m) in out.moves.iter().enumerate() {
-        let mut obstruction = None;
         clamps(
             data,
             out,
@@ -25,14 +30,13 @@ pub fn split_obstruction(data: &ProjectData, out: &Output) -> Option<String> {
             radii.get(m.slot()).copied().unwrap_or_default(),
             holder_of(data, m.op, m.role),
             |_, _, _, msg, _| {
-                obstruction.get_or_insert(msg);
+                if !found.contains(&msg) {
+                    found.push(msg);
+                }
             },
         );
-        if obstruction.is_some() {
-            return obstruction;
-        }
     }
-    None
+    found
 }
 
 pub(super) fn clamps(

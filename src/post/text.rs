@@ -92,12 +92,18 @@ pub fn comment_text(s: &str) -> String {
 
 /// GRBL takes `!` and `~` out of the stream wherever they stand, comments included, and holds the feed or resumes at once. `!` is left
 /// out, `~` becomes `-` ("5~10 mm" must not read "510 mm"). It acts on bytes above 0x7F as well (0x84, in a UTF-8 `Ä`, is the safety
-/// door), so only ASCII is left.
+/// door), so only ASCII is left; every long dash, hyphen and minus sign stays a `-`, and `×` an `x` ("2×4" must not read "24").
 fn without_live(s: &str) -> String {
-    s.replace(['–', '—', '−'], "-")
-        .replace('!', "")
-        .replace('~', "-")
-        .replace(|c: char| !c.is_ascii(), "")
+    s.replace(
+        [
+            '\u{2010}', '\u{2011}', '\u{2012}', '–', '—', '\u{2015}', '−',
+        ],
+        "-",
+    )
+    .replace('×', "x")
+    .replace('!', "")
+    .replace('~', "-")
+    .replace(|c: char| !c.is_ascii(), "")
 }
 
 /// The `plain` filter: a message for a controller that reads everything after `M0` (Marlin). Plain ASCII without control characters,
@@ -224,6 +230,10 @@ mod tests {
         let msg = "Z−5 mm and run 5–10 s!";
         assert_eq!(comment_text(msg), "Z-5 mm and run 5-10 s");
         assert_eq!(plain_text(msg), "Z -5 mm and run 5-10 s");
+        assert_eq!(
+            comment_text("5\u{2011}10 s, 2×4 screws"),
+            "5-10 s, 2x4 screws"
+        );
     }
 
     /// Fixed decimals are written from the rounded whole number of units: the same text as formatting the rounded value, for

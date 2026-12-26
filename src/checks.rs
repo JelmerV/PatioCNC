@@ -549,7 +549,7 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
 }
 
 mod route;
-pub use route::split_obstruction;
+pub use route::{obstructions, split_obstruction};
 
 fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
     let mut found = Vec::new();

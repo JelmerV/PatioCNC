@@ -394,10 +394,8 @@ mod tests {
         a.start_generation();
         a.finish_generation();
         let mut snap = a.capture_export_snapshot().unwrap();
-        assert_eq!(
-            patiocnc_core::checks::split_obstruction(&snap.data, &snap.output),
-            None
-        );
+        let whole = patiocnc_core::checks::obstructions(&snap.data, &snap.output);
+        assert!(whole.is_empty(), "{whole:?}");
         let dir = std::env::temp_dir().join(format!("patio-clamped-split-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for mode in [Split::PerTool, Split::PerOperation] {
@@ -419,6 +417,44 @@ mod tests {
             assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         }
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    /// The whole job leaves the work area and hits a clamp too: that is in the export window, and one file can be saved all the same.
+    #[test]
+    fn what_the_whole_job_runs_into_does_not_stop_a_split() {
+        use patiocnc_core::{model::Clamp, toolpath::Cancel};
+        let mut a = app("two_ops_toolchange.project.json");
+        a.edit(None, |d| {
+            let m = d.machine.get_or_insert_with(Default::default);
+            (m.x, m.y, m.z) = (20., 20., 10.);
+            d.clamps = vec![Clamp {
+                x: 0.,
+                y: 0.,
+                w: d.stock.w,
+                h: d.stock.h,
+                height: 15.,
+            }];
+        });
+        a.start_generation();
+        a.finish_generation();
+        let mut snap = a.capture_export_snapshot().unwrap();
+        let whole = patiocnc_core::checks::obstructions(&snap.data, &snap.output);
+        assert!(whole.len() > 3, "{whole:?}");
+        let dir = std::env::temp_dir().join(format!("patio-known-split-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for mode in [Split::PerTool, Split::PerOperation] {
+            snap.split = mode;
+            let done = App::run_export(
+                &snap,
+                &dir.join("job.nc"),
+                &a.tp.state.gen_cache,
+                &Cancel::new(),
+                &crate::app::toolpaths::ExportProgress::default(),
+                &|| {},
+            );
+            assert_eq!(done.map(|d| d.names.len()).unwrap(), 2, "{mode:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A relief built from shapes that changed since, carved by an operation: the export window's own button and the

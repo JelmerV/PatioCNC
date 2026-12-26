@@ -751,6 +751,7 @@ impl App {
             )?;
             // Splitting can reverse a path and adds returns to zero that the
             // combined preview never made. Check every file before writing any.
+            let whole = patiocnc_core::checks::obstructions(&snap.data, &snap.output);
             let mut checked = Vec::with_capacity(files.len());
             for file in files {
                 if cancel.is_cancelled() {
@@ -758,7 +759,7 @@ impl App {
                 }
                 let destination = Self::split_path(path, &file.suffix);
                 if let Some(reason) =
-                    patiocnc_core::checks::split_obstruction(&snap.data, &file.out)
+                    patiocnc_core::checks::split_obstruction(&snap.data, &whole, &file.out)
                 {
                     return Err(format!("{}: {reason}", destination.display()).into());
                 }

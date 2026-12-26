@@ -314,9 +314,19 @@ impl super::Document {
     /// `edit`, an edit that changes a curve or the values of a drawn shape because the person asked for that (Edit points, the
     /// conversions): what the shapes lose in it is not said.
     pub(crate) fn on_purpose<R>(&mut self, edit: impl FnOnce(&mut Self) -> R) -> R {
+        self.on_purpose_for(|_| true, edit)
+    }
+
+    /// [`super::Document::on_purpose`] for the shapes that `asked` says; what others lose is said.
+    pub(crate) fn on_purpose_for<R>(
+        &mut self,
+        asked: impl Fn(ObjectId) -> bool,
+        edit: impl FnOnce(&mut Self) -> R,
+    ) -> R {
         let before = self.lost.len();
         let r = edit(self);
-        self.lost.truncate(before);
+        let new = self.lost.split_off(before);
+        (self.lost).extend(new.into_iter().filter(|l| !asked(l.id)));
         r
     }
 }

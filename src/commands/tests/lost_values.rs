@@ -166,3 +166,64 @@ fn what_the_person_asked_for_is_not_said() {
         assert_eq!(d.take_follow_note(), None);
     }
 }
+
+/// What a shape lost while its group was open was asked for or said there. Closing the group says only what closing does.
+#[test]
+fn closing_a_group_does_not_say_again_what_was_lost_in_it() {
+    type Edit = fn(&mut Document, ObjectId);
+    let edits: [(Edit, bool); 2] = [
+        (
+            |d, id| {
+                curves::delete_nodes(d, id, &BTreeSet::from([1]), false).unwrap();
+            },
+            false,
+        ),
+        (
+            |d, id| {
+                let orig = vec![(id, shape(d, id).clone())];
+                let b = shapes::bbox(&orig[0].1).unwrap();
+                modify::resize_drag(d, &[id].into(), &orig, b, wider(b, 9.0)).unwrap();
+                d.end_continuous();
+            },
+            true,
+        ),
+    ];
+    for (edit, said) in edits {
+        for nested in [false, true] {
+            let (mut d, id) = with(&star(), 30.0);
+            let mut sel = Selection::from([id]);
+            for k in 0..=usize::from(nested) {
+                let x = 200.0 * (k + 1) as f64;
+                let (a, b) = ([x, 0.0], [x + 9.0, 9.0]);
+                let other = Drawing::Rect { a, b, radius: 0.0 };
+                sel.insert(curves::add_drawn(&mut d, &other).unwrap().value);
+                assert!(groups::group(&mut d, &sel).is_ok());
+                sel = d.selection().clone();
+            }
+            // opens the group, and the one in it
+            let open = |d: &Document, at| {
+                let mut file = d.file().clone();
+                file.data = crate::parts::edit_session(d.data(), at).unwrap();
+                Document::new(file, String::new())
+            };
+            let at = *sel.first().unwrap();
+            let mut outer = open(&d, at);
+            if nested {
+                let next = outer.data().instances[0].id;
+                let mut inner = open(&outer, next);
+                edit(&mut inner, id);
+                assert_eq!(inner.take_follow_note().is_some(), said);
+                super::super::parts::commit_session(&mut outer, next, "In", inner.data()).unwrap();
+            } else {
+                edit(&mut outer, id);
+                assert_eq!(outer.take_follow_note().is_some(), said);
+            }
+            assert_eq!(outer.take_follow_note(), None, "nested {nested}");
+            super::super::parts::commit_session(&mut d, at, "Out", outer.data()).unwrap();
+            assert_eq!(d.take_follow_note(), None, "nested {nested}");
+            let shapes = d.data().parts.iter().flat_map(|p| &p.loops);
+            let mut now = shapes.filter(|l| l.id == id);
+            assert!(now.next().unwrap().primitive().is_none());
+        }
+    }
+}

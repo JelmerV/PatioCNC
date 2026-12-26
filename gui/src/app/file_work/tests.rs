@@ -879,3 +879,28 @@ fn a_slow_save_goes_on_without_a_dialog_it_does_not_need() {
         }
     }
 }
+
+#[test]
+fn a_late_failure_names_the_destination_and_keeps_the_newer_save() {
+    let mut a = app();
+    let dir = temp("late-failure");
+    let missing = dir.join("gone").join("earlier.patio");
+    let here = dir.join("current.patio");
+    let disk = hang(&mut a, &missing);
+    a.write_project(missing.to_str().unwrap());
+    a.edit(None, |d| d.stock.w = 222.0);
+    a.write_project(here.to_str().unwrap());
+    let start = Instant::now();
+    while a.ui.file_work.saving() {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        a.poll_file_work();
+        std::thread::yield_now();
+    }
+    assert!(a.hold_close());
+    drop(disk);
+    settle(&mut a);
+    assert!(a.ui.error.as_deref().unwrap().contains("earlier.patio"));
+    assert!(!a.ui.want_quit && !a.doc.dirty());
+    assert_eq!(a.doc.path(), here.to_str().unwrap());
+    assert_eq!(width(&here), 222.0);
+}

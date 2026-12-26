@@ -1037,26 +1037,30 @@ impl App {
                     took,
                     saved.is_err().then_some("write"),
                 );
-                if a.ui.file_work.end_save(ticket) {
-                    a.apply_saved(&path, saved, file.data, ver);
+                // Every failed destination matters, even after another Save As or a project switch.
+                // Only the current ticket owns the document's saved state and deferred action.
+                let current = a.ui.file_work.end_save(ticket);
+                if let Err(e) = saved {
+                    if current {
+                        a.ui.after_save = None;
+                    }
+                    a.say(
+                        Level::Error,
+                        tr_f("Could not write {path}: {e}", &[("path", &path), ("e", &e)]),
+                    );
+                } else if current {
+                    a.apply_saved(&path, file.data, ver);
                 }
             })
         });
         !self.ui.file_work.saving() && !self.doc.dirty()
     }
 
-    /// The project as it was at edit version `ver` (`data`) was written to `path`, or could not be.
-    fn apply_saved(&mut self, path: &str, saved: Result<(), String>, data: ProjectData, ver: u64) {
+    /// The project as it was at edit version `ver` (`data`) was written to `path`.
+    fn apply_saved(&mut self, path: &str, data: ProjectData, ver: u64) {
         // with a name being asked for, what waits goes on after the save under that name
-        let naming = saved.is_ok() && self.name_awaited();
+        let naming = self.name_awaited();
         let after = self.ui.after_save.take_if(|_| !naming);
-        if let Err(e) = saved {
-            self.say(
-                crate::app::Level::Error,
-                tr_f("Save failed: {e}", &[("e", &e)]),
-            );
-            return;
-        }
         // it was saved over by name: it is a PatioCNC project now
         self.ui.putia_file.take_if(|p| p == path);
         let all = match &mut self.canvas.part_edit {

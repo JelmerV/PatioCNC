@@ -64,6 +64,30 @@ class RepeatedHeadingsTests(CheckDocsCase):
         found = self.problems(**{"docs/guide.md": doc, "docs/README.md": "[x](guide.md#setup-2)\n"})
         self.assertIn("docs/README.md: no heading for #setup-2 in docs/guide.md", found)
 
+    def test_repeated_heading_skips_id_already_taken_by_numbered_heading(self):
+        doc = "# Section\n\n## Section 1\n\n## Section\n"
+        links = "[a](guide.md#section) [b](guide.md#section-1) [c](guide.md#section-2)\n"
+        self.assertEqual(self.problems(**{"docs/guide.md": doc, "docs/README.md": links}), [])
+
+    def test_numbered_heading_colliding_with_earlier_duplicate_gets_deduped(self):
+        doc = "# Section\n\n## Section\n\n## Section 1\n"
+        links = "[a](guide.md#section) [b](guide.md#section-1) [c](guide.md#section-1-1)\n"
+        self.assertEqual(self.problems(**{"docs/guide.md": doc, "docs/README.md": links}), [])
+
+    def test_up_to_three_leading_spaces_are_headings_and_four_are_not(self):
+        doc = "   ## Indented Heading\n\n    ## Indented Code Block\n"
+        self.assertEqual(
+            self.problems(**{"docs/guide.md": doc, "docs/README.md": "[ok](guide.md#indented-heading)\n"}),
+            [],
+        )
+        found = self.problems(**{"docs/guide.md": doc, "docs/README.md": "[bad](guide.md#indented-code-block)\n"})
+        self.assertIn("docs/README.md: no heading for #indented-code-block in docs/guide.md", found)
+
+    def test_punctuation_only_headings_do_not_create_empty_or_dash_one_anchors(self):
+        doc = "## ???\n\n## ???\n"
+        found = self.problems(**{"docs/guide.md": doc, "docs/README.md": "[x](guide.md#-1)\n"})
+        self.assertIn("docs/README.md: no heading for #-1 in docs/guide.md", found)
+
 
 class UnicodeAnchorsTests(CheckDocsCase):
     def test_unicode_headings_match_direct_links(self):
@@ -81,6 +105,30 @@ class UnicodeAnchorsTests(CheckDocsCase):
         found = self.problems(**{"docs/uni.md": doc, "docs/README.md": "[x](uni.md#übung)\n"})
         self.assertIn("docs/README.md: no heading for #übung in docs/uni.md", found)
 
+    def test_percent_encoded_unicode_anchors_match_and_missing_fail(self):
+        doc = "# Café & Übersicht\n\n## 日本語\n"
+        links = "[a](uni.md#caf%C3%A9--%C3%BCbersicht) [b](uni.md#%e6%97%a5%e6%9c%ac%e8%aa%9e)\n"
+        self.assertEqual(self.problems(**{"docs/uni.md": doc, "docs/README.md": links}), [])
+        found = self.problems(**{"docs/uni.md": doc, "docs/README.md": "[bad](uni.md#caf%C3%A9-missing)\n"})
+        self.assertIn("docs/README.md: no heading for #caf%C3%A9-missing in docs/uni.md", found)
+
+    def test_nfc_and_nfd_unicode_anchors_normalize_equivalently(self):
+        nfd_heading = "# Cafe\u0301\n"
+        self.assertEqual(
+            self.problems(**{"docs/uni.md": nfd_heading, "docs/README.md": "[nfc](uni.md#café) [pct](uni.md#cafe%CC%81)\n"}),
+            [],
+        )
+        # Stripping the combining accent must not falsely match "#cafe".
+        found = self.problems(**{"docs/uni.md": nfd_heading, "docs/README.md": "[stripped](uni.md#cafe)\n"})
+        self.assertIn("docs/README.md: no heading for #cafe in docs/uni.md", found)
+
+    def test_non_precomposable_combining_marks_are_preserved_in_slugs(self):
+        doc = "## हिन्दी अनुभाग\n"
+        self.assertEqual(
+            self.problems(**{"docs/uni.md": doc, "docs/README.md": "[ok](uni.md#हिन्दी-अनुभाग)\n"}),
+            [],
+        )
+
 
 class ExplicitHtmlAnchorsTests(CheckDocsCase):
     def test_double_quoted_anchor_id_and_name_are_accepted(self):
@@ -92,6 +140,48 @@ class ExplicitHtmlAnchorsTests(CheckDocsCase):
         doc = '# Doc\n\n<a id="custom-id"></a>\n'
         found = self.problems(**{"docs/doc.md": doc, "docs/README.md": "[x](doc.md#other-id)\n"})
         self.assertIn("docs/README.md: no heading for #other-id in docs/doc.md", found)
+
+    def test_single_quoted_extra_attr_uppercase_and_non_anchor_id_tags_are_accepted(self):
+        doc = (
+            "# Doc\n\n"
+            "<a id='single-id'></a>\n"
+            '<a class="pin" id="with-class"></a>\n'
+            "<A NAME = 'upper-name'></A>\n"
+            '<h2 id="heading-id">Custom Heading</h2>\n'
+            '<div id="section-box">Box</div>\n'
+            '<span id="café-pin"></span>\n'
+        )
+        links = (
+            "[a](doc.md#single-id) "
+            "[b](doc.md#with-class) "
+            "[c](doc.md#upper-name) "
+            "[d](doc.md#heading-id) "
+            "[e](doc.md#section-box) "
+            "[f](doc.md#caf%C3%A9-pin)\n"
+        )
+        self.assertEqual(self.problems(**{"docs/doc.md": doc, "docs/README.md": links}), [])
+
+    def test_html_anchors_inside_code_and_non_anchor_name_attributes_are_ignored(self):
+        doc = (
+            "# Doc\n\n"
+            '`<a id="inline-fake"></a>`\n\n'
+            "```html\n"
+            '<a id="fenced-fake"></a>\n'
+            '<div id="fenced-div"></div>\n'
+            "```\n\n"
+            '<input name="form-field">\n'
+        )
+        links = (
+            "[a](doc.md#inline-fake) "
+            "[b](doc.md#fenced-fake) "
+            "[c](doc.md#fenced-div) "
+            "[d](doc.md#form-field)\n"
+        )
+        found = self.problems(**{"docs/doc.md": doc, "docs/README.md": links})
+        self.assertIn("docs/README.md: no heading for #inline-fake in docs/doc.md", found)
+        self.assertIn("docs/README.md: no heading for #fenced-fake in docs/doc.md", found)
+        self.assertIn("docs/README.md: no heading for #fenced-div in docs/doc.md", found)
+        self.assertIn("docs/README.md: no heading for #form-field in docs/doc.md", found)
 
 
 class RelativeLinksTests(CheckDocsCase):

@@ -17,7 +17,9 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
+from urllib.parse import unquote
 
 SKIP = ("tests/golden/", "target/", ".git/")
 LINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
@@ -125,24 +127,50 @@ def strip_code(text):
     return HTML_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), cleaned)
 
 
+HTML_TAG = re.compile(r"<([A-Za-z][A-Za-z0-9:-]*)(\s+[^>]*?)?>")
+HTML_ID_ATTR = re.compile(r"""\bid\s*=\s*(?:"([^"]+)"|'([^']+)')""", re.IGNORECASE)
+HTML_NAME_ATTR = re.compile(r"""\bname\s*=\s*(?:"([^"]+)"|'([^']+)')""", re.IGNORECASE)
+
+
+def _normalize_anchor(value):
+    return unicodedata.normalize("NFC", value)
+
+
 def slug(heading):
     h = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading.strip())
-    h = re.sub(r"<[^>]+>", "", h).lower()
-    h = re.sub(r"[^\w\- ]", "", h)
+    h = re.sub(r"<[^>]+>", "", h)
+    h = _normalize_anchor(h).lower()
+    h = "".join(
+        ch for ch in h if ch in ("-", " ", "_") or unicodedata.category(ch)[0] in ("L", "N", "M")
+    )
     return h.replace(" ", "-")
 
 
 def anchors(text):
     seen, ids = {}, set()
     for line in strip_code_keep_headings(text):
-        m = re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
+        m = re.match(r"^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$", line)
         if not m:
             continue
         base = slug(m.group(1))
+        if not base:
+            continue
         n = seen.get(base, 0)
+        candidate = base if n == 0 else f"{base}-{n}"
+        while candidate in ids:
+            n += 1
+            candidate = f"{base}-{n}"
         seen[base] = n + 1
-        ids.add(base if n == 0 else f"{base}-{n}")
-    ids.update(re.findall(r"<a\s+(?:name|id)=\"([^\"]+)\"", strip_code(text)))
+        ids.add(candidate)
+    cleaned = strip_code(text)
+    for tag, attrs in HTML_TAG.findall(cleaned):
+        if not attrs:
+            continue
+        for dq, sq in HTML_ID_ATTR.findall(attrs):
+            ids.add(_normalize_anchor(dq or sq))
+        if tag.lower() == "a":
+            for dq, sq in HTML_NAME_ATTR.findall(attrs):
+                ids.add(_normalize_anchor(dq or sq))
     return ids
 
 
@@ -205,7 +233,7 @@ def check(root):
             else:
                 dest, dest_rel = path, rel
             if anchor and dest_rel and dest_rel.endswith(".md") and dest.is_file():
-                if anchor not in anchors_of(dest_rel):
+                if _normalize_anchor(unquote(anchor)) not in anchors_of(dest_rel):
                     problems.append(f"{rel}: no heading for #{anchor} in {dest_rel}")
 
     skills_dir = root / ".agents" / "skills"

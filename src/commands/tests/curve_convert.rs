@@ -3,7 +3,7 @@ use super::curve_nodes::{one_step, put_tabs, refused, shape, tab_places};
 use super::*;
 use crate::commands::curves::{self, CurveCommandError as Refused};
 use crate::curve::primitive::{Form, PrimitiveValue as Value};
-use crate::curve::{Contour, Seg, SegType};
+use crate::curve::{Contour, NodeType, Seg, SegType};
 use crate::ids::LayerId;
 use crate::shapes::{drawn_as, Drawing, DrawnAs, LiftError};
 use std::collections::BTreeSet;
@@ -164,11 +164,9 @@ fn recognition_finds_the_arcs_and_says_how_far_they_are() {
     assert_eq!(r.value, curves::Converted::default());
 }
 
-#[test]
-fn a_shape_made_from_settings_is_not_converted() {
-    let mut d = doc();
-    let id = add(&mut d, shapes::new_rect([0.0, 0.0], [9.0, 9.0], 0.0, None));
-    crate::commands::run(&mut d, None, |d| {
+/// Puts the shape `id` in a placed text.
+fn into_text(d: &mut Document, id: ObjectId) {
+    crate::commands::run(d, None, |d| {
         d.groups.push(crate::model::ShapeGroup {
             id: 77,
             name: "Sign".into(),
@@ -180,9 +178,231 @@ fn a_shape_made_from_settings_is_not_converted() {
         d.loops.iter_mut().find(|l| l.id == id).unwrap().grp = Some(77);
     })
     .unwrap();
+}
+
+#[test]
+fn a_shape_made_from_settings_is_not_converted() {
+    let mut d = doc();
+    let id = add(&mut d, shapes::new_rect([0.0, 0.0], [9.0, 9.0], 0.0, None));
+    into_text(&mut d, id);
     let r = curves::convert_to_curves(&mut d, &Selection::from([id]), None).unwrap();
     assert_eq!((r.value.shapes, r.value.refused.len()), (0, 1));
     assert!(!shape(&d, id).is_native());
+}
+
+/// A letter, a wall of a box and a plate of a fitted set are changed through their settings: Edit points, every command on nodes and a
+/// typed value say so and change nothing. The actions give the same reason, not "select a polyline".
+#[test]
+fn the_points_and_values_of_a_shape_made_from_settings_are_refused_with_the_reason() {
+    let mut d = doc();
+    let id = drawn(&mut d, [0.0, 0.0], [9.0, 9.0], 0.0);
+    let one = Selection::from([id]);
+    assert_eq!(why::edit_points(d.data(), shape(&d, id)), None);
+    into_text(&mut d, id);
+    let because = why::made_from_settings(d.data(), shape(&d, id)).expect("a reason");
+    assert_eq!(why::edit_points(d.data(), shape(&d, id)), Some(because));
+    assert_eq!(why::curve_segments(d.data(), Some(id), 1), Some(because));
+    let ctx = crate::tools::ToolContext::of(&d);
+    assert_eq!(
+        (why::to_curve(&ctx), why::to_path(&ctx)),
+        (Some(because), Some(because))
+    );
+    let c = curves::contour_of(&d, id).unwrap().clone();
+    let node = BTreeSet::from([1]);
+    let no = Refused::NotEditable(because);
+    let moved = c.with_node(1, [20.0, 0.0]).unwrap();
+    assert_eq!(
+        refused(&mut d, |d| curves::set_contour(d, id, moved, false)),
+        no
+    );
+    assert_eq!(
+        refused(&mut d, |d| curves::delete_nodes(d, id, &node, false)),
+        no
+    );
+    assert_eq!(
+        refused(&mut d, |d| curves::set_seg_kinds(
+            d,
+            id,
+            &node,
+            SegType::Cubic
+        )),
+        no
+    );
+    let wider = Value::Width(20.0);
+    assert_eq!(
+        refused(&mut d, |d| curves::set_primitive_value(
+            d, &one, wider, false
+        )),
+        no
+    );
+    // beside a shape that can take the value it stays as it is
+    let free = drawn(&mut d, [30.0, 0.0], [39.0, 9.0], 0.0);
+    let both = Selection::from([id, free]);
+    assert_eq!(
+        curves::set_primitive_value(&mut d, &both, wider, false)
+            .unwrap()
+            .value,
+        1
+    );
+}
+
+/// Looking is no edit (AD2): a drag that ends where it began, or a frame of one that is there again, leaves a polyline a polyline.
+#[test]
+fn a_polyline_whose_outline_is_put_back_is_no_curve() {
+    let mut d = doc();
+    for l in [
+        shapes::new_poly(&[[0.0, 0.0], [40.0, 3.0], [37.0, 30.0]], true, None).unwrap(),
+        shapes::new_rect([60.0, 0.0], [90.0, 20.0], 4.0, None),
+    ] {
+        let id = add(&mut d, l);
+        let was = shape(&d, id).clone();
+        let steps = d.history().undo_len();
+        let c = curves::shape_to_edit(&d, id)
+            .unwrap()
+            .native()
+            .unwrap()
+            .contour()
+            .clone();
+        curves::set_contour(&mut d, id, c.clone(), false).unwrap();
+        assert_eq!((shape(&d, id), d.history().undo_len()), (&was, steps));
+        let moved = c.with_node(1, [70.0, -9.0]).unwrap();
+        curves::set_contour(&mut d, id, moved, true).unwrap();
+        assert!(shape(&d, id).is_native());
+        curves::set_contour(&mut d, id, c, true).unwrap();
+        d.end_continuous();
+        assert_eq!((shape(&d, id), d.history().undo_len()), (&was, steps));
+    }
+}
+
+/// The type a node has already is no edit of a primitive; another type is one, and makes it a path.
+#[test]
+fn a_node_type_that_changes_nothing_keeps_the_primitive() {
+    let mut d = doc();
+    let rect = drawn(&mut d, [0.0, 0.0], [30.0, 20.0], 0.0);
+    let round = Drawing::Ellipse {
+        a: [50.0, 0.0],
+        b: [90.0, 20.0],
+    };
+    let round = curves::add_drawn(&mut d, &round).unwrap().value;
+    let steps = d.history().undo_len();
+    let node = BTreeSet::from([1]);
+    for (id, t) in [(rect, NodeType::Corner), (round, NodeType::Smooth)] {
+        assert_eq!(
+            curves::set_node_types(&mut d, id, &node, t)
+                .unwrap()
+                .value
+                .set,
+            1
+        );
+        assert!(shape(&d, id).primitive().is_some());
+    }
+    assert_eq!(d.history().undo_len(), steps);
+    curves::set_node_types(&mut d, round, &node, NodeType::Corner).unwrap();
+    assert!(shape(&d, round).primitive().is_none());
+}
+
+/// The nodes Edit points shows are found among the points of the outline: those of an arc have others between them.
+#[test]
+fn the_points_at_the_nodes_of_a_shape() {
+    let at = |l: &LoopData, nodes: &[usize]| -> Vec<[f64; 2]> {
+        let found = l.points_at_nodes(&nodes.iter().copied().collect());
+        let pts = shapes::points(l);
+        found.iter().map(|&i| pts[i]).collect()
+    };
+    let rect = |radius| {
+        Drawing::Rect {
+            a: [0.0, 0.0],
+            b: [30.0, 20.0],
+            radius,
+        }
+        .shape()
+        .unwrap()
+    };
+    assert_eq!(at(&rect(0.0), &[2]), [[30.0, 20.0]]);
+    let round = rect(5.0);
+    let nodes = round.native().unwrap().contour().clone();
+    for k in 0..nodes.node_count() {
+        assert!(
+            near(at(&round, &[k])[0], nodes.node(k).unwrap(), 1e-3),
+            "node {k}"
+        );
+    }
+    // a legacy one, whose curve may start at another corner
+    let old = shapes::new_rect([0.0, 0.0], [30.0, 20.0], 0.0, None);
+    let lifted = old
+        .lifted()
+        .unwrap()
+        .native()
+        .unwrap()
+        .contour()
+        .node(3)
+        .unwrap();
+    assert_eq!(at(&old, &[3]), [lifted]);
+    // two nodes at one place are two points
+    let eight = [
+        [0.0, 0.0],
+        [10.0, 10.0],
+        [20.0, 0.0],
+        [10.0, -10.0],
+        [0.0, 0.0],
+        [-10.0, 10.0],
+    ];
+    let l = shapes::new_poly(&eight, true, None).unwrap();
+    let both = l.points_at_nodes(&BTreeSet::from([0, 4]));
+    assert_eq!(both, BTreeSet::from([0, 4]));
+}
+
+/// Fillet and chamfer on picked nodes round those alone, of a drawn rectangle as of a polyline.
+#[test]
+fn picked_nodes_of_a_curve_are_the_only_ones_rounded() {
+    use crate::tools::{corners, Points};
+    let mut d = doc();
+    let id = drawn(&mut d, [0.0, 0.0], [30.0, 20.0], 0.0);
+    let picked = BTreeSet::from([2]);
+    let p = Points {
+        shape: id,
+        picked: &picked,
+    };
+    let made = corners::points(d.data(), p, shapes::CornerKind::Chamfer, 4.0);
+    let crate::tools::PlanEdit::Replace { shape, .. } = &made.edits[0] else {
+        panic!("replaces it")
+    };
+    let mut pts = shapes::points(shape);
+    pts.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(
+        pts,
+        [
+            [0.0, 0.0],
+            [0.0, 20.0],
+            [26.0, 20.0],
+            [30.0, 0.0],
+            [30.0, 16.0]
+        ]
+    );
+}
+
+#[test]
+fn simplify_keeps_a_curve_of_straight_lines_a_curve() {
+    let points = vec![[0.0, 0.0], [10.0, 0.01], [20.0, 0.0], [20.0, 20.0]];
+    let mut l = Drawing::Line {
+        points,
+        closed: false,
+    }
+    .shape()
+    .unwrap();
+    assert_eq!(shapes::simplify(&mut l, 0.05), (4, 3));
+    assert!(l.is_native());
+    assert_eq!(shapes::points(&l), [[0.0, 0.0], [20.0, 0.0], [20.0, 20.0]]);
+    let mut round = Drawing::Rect {
+        a: [0.0, 0.0],
+        b: [30.0, 20.0],
+        radius: 5.0,
+    }
+    .shape()
+    .unwrap();
+    let was = round.clone();
+    assert_eq!(shapes::simplify(&mut round, 1.0), (8, 8));
+    assert_eq!(round, was);
 }
 
 #[test]
@@ -388,7 +608,7 @@ fn reversing_and_plain_paths_leave_the_outline_as_it_is() {
         curves::convert_to_paths(d, &one).expect("converts")
     });
     assert_eq!((n.value, &shape(&d, id).pts), (1, &pts));
-    assert_eq!(crate::objects::shape_kind(shape(&d, id)), "Curve");
+    assert_eq!(crate::objects::shape_kind(shape(&d, id)), "Shape");
     // the legacy ones become the curve they stand for, as a path
     let old = add(&mut d, shapes::new_circle([9.0, 9.0], 4.0, None));
     let n = curves::convert_to_paths(&mut d, &Selection::from([old, id])).unwrap();
@@ -436,4 +656,21 @@ fn copies_and_placed_groups_keep_the_primitive() {
         crate::load_project(&text).expect("opens").data.loops,
         d.data().loops
     );
+}
+
+/// What is said when a tool makes a polyline is about curves: a drawn rectangle or star of straight lines has none to lose, a
+/// rounded one has.
+#[test]
+fn only_a_shape_with_curves_is_said_to_lose_them() {
+    for (radius, said) in [(0.0, false), (4.0, true)] {
+        let mut d = doc();
+        let id = drawn(&mut d, [0.0, 0.0], [40.0, 20.0], radius);
+        let line = shapes::new_poly(&[[0.0, 0.0], [9.0, 9.0], [0.0, 9.0]], true, None).unwrap();
+        crate::commands::run(&mut d, None, |d| {
+            let l = d.loops.iter_mut().find(|l| l.id == id).unwrap();
+            *l = LoopData { id, ..line };
+        })
+        .unwrap();
+        assert_eq!(d.take_follow_note().is_some(), said, "radius {radius}");
+    }
 }

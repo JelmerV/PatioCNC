@@ -97,6 +97,17 @@ fn editable(doc: &Document, sel: &Selection) -> Result<(), CurveCommandError> {
     }
 }
 
+/// Why the nodes and segments of the loose shape `id` cannot be edited, if so ([`why::edit_points`]).
+fn nodes_editable(doc: &Document, id: ObjectId) -> Result<(), CurveCommandError> {
+    editable(doc, &Selection::from([id]))?;
+    let d = doc.data();
+    let l = d.loops.iter().find(|l| l.id == id);
+    match l.and_then(|l| why::edit_points(d, l)) {
+        Some(why) => Err(CurveCommandError::NotEditable(why)),
+        None => Ok(()),
+    }
+}
+
 /// Gives each shape of `sel`, those of groups included, the outline `f` makes for it, as one step called `label` or (`continuous`) a
 /// frame of the open gesture; the value is how many it made one for. `f` gets the project it looks at, where the shapes of groups are
 /// loose, and an error of it changes nothing. Manual tabs and chosen starts go along as `how` says.
@@ -176,7 +187,7 @@ pub fn add_drawn(
     doc: &mut Document,
     drawing: &Drawing,
 ) -> Result<Outcome<ObjectId>, CurveCommandError> {
-    let mut l = drawing.shape().ok_or(NativeError::NoGeometry)?;
+    let mut l = drawing.shape().ok_or(NativeError::BadRecord)?;
     l.lay = crate::document::new_shape_layer_in(doc.data());
     Ok(super::modify::add_shape(doc, l)?)
 }
@@ -195,30 +206,19 @@ fn contour_to_edit(doc: &Document, id: ObjectId) -> Result<Contour, CurveCommand
     Ok(n.contour().clone())
 }
 
-/// Adds the exact circle of centre `c` and radius `r` (mm), as [`add_contour`] adds a drawn contour: the Circle tool's
-/// shape since native curves CV2d increment 4 (two half arcs, [`Contour::circle_of`]; no `cr` hint). One undo step.
-pub fn add_circle(
-    doc: &mut Document,
-    c: crate::curve::Pt,
-    r: f64,
-) -> Result<Outcome<ObjectId>, CurveCommandError> {
-    add_contour(doc, Contour::circle_of(c, r)?)
-}
-
 /// Sets the shape `id`'s contour to `c`, keeping its bound already spent: the commit of a node, handle or segment edit
 /// (`Contour::with_node`, `with_handle`, `with_kind`, `with_closed`, `split`). Its manual tabs and chosen start keep their
 /// place on the outline (`shapes::keep`): on a segment that is as it was they do not move, on one that changed they stay at
 /// the same parameter, and where the segments are others they go to the nearest place. An opened curve has no chosen start.
-/// A polyline becomes a curve in the same step. A primitive becomes a plain path, but one whose contour is as it was, or in a gesture
-/// is again as it was before, keeps its record. With `continuous`, a frame of the open gesture (a drag), which `Document::end_continuous` records as one step.
+/// A polyline becomes a curve in the same step. A primitive becomes a plain path. A shape whose contour is as it was, or in a gesture is
+/// again as it was before, stays what it was: a primitive keeps its record and a polyline is no curve. With `continuous`, a frame of the open gesture (a drag), which `Document::end_continuous` records as one step.
 pub fn set_contour(
     doc: &mut Document,
     id: ObjectId,
     c: Contour,
     continuous: bool,
 ) -> Result<Outcome<()>, CurveCommandError> {
-    let sel: Selection = [id].into_iter().collect();
-    editable(doc, &sel)?;
+    nodes_editable(doc, id)?;
     put_contour(doc, id, c, i18n::tr("Edit curve"), continuous)
 }
 
@@ -233,12 +233,23 @@ fn put_contour(
     let old = doc.data().loops.iter().find(|l| l.id == id);
     let old = old.ok_or(CurveCommandError::NotCurved)?;
     let before = doc.shape_before_gesture(id).filter(|_| continuous);
-    let same = |l: &&LoopData| l.native().is_some_and(|n| *n.contour() == c);
+    let same = |l: &&LoopData| match l.native() {
+        Some(n) => *n.contour() == c,
+        // a look at the box first: lifting is work, and this is asked for every frame of a drag
+        None => {
+            in_box_of(l, &c)
+                && (l.lifted().ok()).is_some_and(|l| l.native().is_some_and(|n| *n.contour() == c))
+        }
+    };
     let new = match before.into_iter().chain([old]).find(same) {
         Some(was) => LoopData {
             c: was.c,
             pts: was.pts.clone(),
             cv: was.cv.clone(),
+            rc: was.rc,
+            cr: was.cr,
+            el: was.el,
+            fillet: was.fillet.clone(),
             ..old.clone()
         },
         None => {
@@ -257,6 +268,19 @@ fn put_contour(
     )?)
 }
 
+/// Whether every node of `c` is in the box of the polyline `l`, a rounding of the points apart.
+fn in_box_of(l: &LoopData, c: &Contour) -> bool {
+    let near = |p: crate::curve::Pt, b: [f64; 4]| {
+        let e = 0.01;
+        p[0] >= b[0] - e && p[1] >= b[1] - e && p[0] <= b[2] + e && p[1] <= b[3] + e
+    };
+    crate::shapes::bbox(l).is_some_and(|b| {
+        (0..c.node_count())
+            .filter_map(|k| c.node(k))
+            .all(|p| near(p, b))
+    })
+}
+
 /// Makes the nodes `nodes` of the curve `id` smooth, as one step: each that can be gets its handles aligned
 /// ([`Contour::with_node_smooth`]), in order; one it is not defined for (an end, a node without a curve at it) is left as it
 /// is. The value is how many of them are smooth now. A curve they leave as it was is no edit and no step.
@@ -265,8 +289,7 @@ pub fn make_smooth(
     id: ObjectId,
     nodes: &BTreeSet<usize>,
 ) -> Result<Outcome<usize>, CurveCommandError> {
-    let sel: Selection = [id].into_iter().collect();
-    editable(doc, &sel)?;
+    nodes_editable(doc, id)?;
     let c = contour_to_edit(doc, id)?;
     let (mut m, mut done) = (c.clone(), 0);
     for &n in nodes {
@@ -317,8 +340,7 @@ pub fn set_seg_kinds(
     nodes: &BTreeSet<usize>,
     kind: SegType,
 ) -> Result<Outcome<KindsSet>, CurveCommandError> {
-    let sel: Selection = [id].into_iter().collect();
-    editable(doc, &sel)?;
+    nodes_editable(doc, id)?;
     let tol = arc_to_cubic_tolerance(doc.data());
     let c = contour_to_edit(doc, id)?;
     let (n, remap, arc_err) = c

@@ -480,7 +480,7 @@ fn a_makeup_of_three_kinds_lists_each_with_its_count() {
     assert_eq!(curve_makeup(&c), "2 lines, 1 arc, 1 curve");
 }
 
-/// The Circle tool's exact circle (CV2d increment 4) is a "Circle" with the circle's icon, its makeup said as a curve's is.
+/// An exact circle (CV2d increment 4) is a "Circle" with the circle's icon, and nothing about its segments.
 #[test]
 fn a_native_circle_is_a_circle() {
     let mut d = project();
@@ -491,8 +491,23 @@ fn a_native_circle_is_a_circle() {
     let last = r.last().expect("a row");
     assert_eq!(
         (last.label.as_str(), last.kind.as_str(), last.row_kind),
-        ("Circle 3", "Circle (2 arcs)", RowKind::Circle)
+        ("Circle 3", "Circle", RowKind::Circle)
     );
+}
+
+/// What the Line tool draws is called as the polylines it drew before are, not "Curve (1 line)".
+#[test]
+fn drawn_lines_are_named_as_paths_of_straight_lines() {
+    let named = |points: &[[f64; 2]], closed| {
+        let points = points.to_vec();
+        let l = shapes::Drawing::Line { points, closed }.shape().unwrap();
+        assert!(l.is_native());
+        (shape_kind_text(&l), shape_row_kind(&l))
+    };
+    let v = [[0.0, 0.0], [30.0, 0.0], [30.0, 20.0]];
+    assert_eq!(named(&v[..2], false), ("Line".into(), RowKind::Line));
+    assert_eq!(named(&v, false), ("Open path".into(), RowKind::OpenPath));
+    assert_eq!(named(&v, true), ("Shape".into(), RowKind::Shape));
 }
 
 /// A locked text is unlocked by its row in the list, and one of its shapes alone leaves the others locked.

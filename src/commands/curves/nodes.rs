@@ -12,7 +12,7 @@
 //!   Tabs on an open path do nothing, and are there again when it is closed.
 //! - **The chosen start** keeps its place on the outline too. Opening a curve drops it: it is for a closed outline.
 use super::{
-    contour_to_edit, editable, put_contour, set_contour, shape_to_edit, CurveCommandError,
+    contour_to_edit, nodes_editable, put_contour, set_contour, shape_to_edit, CurveCommandError,
 };
 use crate::commands::{outcome, run_selecting, Outcome};
 use crate::curve::{Contour, CurveError, Edited, JoinEnds, Moves, NodeType};
@@ -34,7 +34,8 @@ pub struct TypesSet {
 }
 
 /// Gives the nodes `nodes` of the curve `id` the type `t` ([`Contour::with_node_type`]), as one step: each that can take it, in
-/// order; the others stay as they are and are listed. Refused when none can.
+/// order; the others stay as they are and are listed. Refused when none can. A primitive whose nodes are all of the type they have
+/// already keeps its record: that is no edit.
 pub fn set_node_types(
     doc: &mut Document,
     id: ObjectId,
@@ -56,7 +57,11 @@ pub fn set_node_types(
     if let (0, Some((_, e))) = (set, refused.first()) {
         return Err(CurveCommandError::Curve(*e));
     }
-    let changed = if m == c {
+    let drawn = doc.data().loops.iter().find(|l| l.id == id);
+    let drawn = drawn.is_some_and(|l| l.primitive().is_some());
+    let as_it_was = (m.start, &m.segs) == (c.start, &c.segs)
+        && (0..c.node_count()).all(|k| m.node_type(k) == c.node_type(k));
+    let changed = if m == c || drawn && as_it_was {
         Changed::default()
     } else {
         set_contour(doc, id, m, false)?.changed
@@ -164,11 +169,7 @@ pub fn join_nodes(
 
 /// The contour of the loose shape `id`, which may be edited; else why not.
 fn curve_to_edit(doc: &Document, id: ObjectId) -> Result<Contour, CurveCommandError> {
-    let sel = Selection::from([id]);
-    editable(doc, &sel)?;
-    if let Some(why) = why::reshape_selection(doc.data(), &sel) {
-        return Err(CurveCommandError::NotEditable(why));
-    }
+    nodes_editable(doc, id)?;
     contour_to_edit(doc, id)
 }
 

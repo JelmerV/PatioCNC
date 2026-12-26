@@ -143,6 +143,21 @@ fn line_shape(points: &[Pt], closed: bool) -> Option<LoopData> {
     Some(l)
 }
 
+/// The nodes of a curve shape of straight lines alone; `None` for any other shape.
+pub(crate) fn line_nodes(l: &LoopData) -> Option<Vec<Pt>> {
+    let c = l.native()?.contour();
+    let nodes = || (0..c.node_count()).filter_map(|n| c.node(n)).collect();
+    c.only_lines().then(nodes)
+}
+
+/// Makes the curve shape `l` the straight lines through `points`, as open or closed as it is. False, and nothing changes, when that is no
+/// shape.
+pub(crate) fn set_line_nodes(l: &mut LoopData, points: &[Pt]) -> bool {
+    let bound = l.native().and_then(|n| n.error_bound());
+    let c = lines(points, l.closed()).filter(|c| c.closed == l.closed());
+    c.is_some_and(|c| l.set_native(c, bound).is_ok())
+}
+
 /// The contour of straight lines through `points`, without those a step of the grid or less from the one before; closed when it is
 /// asked for and there are three points. `None` with fewer than two.
 pub(super) fn lines(points: &[Pt], closed: bool) -> Option<Contour> {

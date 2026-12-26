@@ -37,24 +37,27 @@ impl App {
             .ok_or(ONE)
     }
 
+    /// The points of the outline that are the nodes picked in Edit points. `None` for every corner: nothing is picked, or the shape has
+    /// arcs or curves, whose points come and go with its size.
+    fn picked_corners(&self) -> Option<tile_fill::PickedCorners> {
+        let id = self.canvas.node_edit?;
+        let picked = &self.canvas.node_sel;
+        let l = self.doc.data().loops.iter().find(|l| l.id == id)?;
+        let lines = self.edited_curve().is_none_or(|(_, c)| c.only_lines());
+        (l.closed() && lines && !picked.is_empty()).then(|| tile_fill::PickedCorners {
+            source: id,
+            points: l.points_at_nodes(picked),
+            point_count: l.pts.len() / 2,
+        })
+    }
+
     pub fn open_linked_outline(&mut self, fillet: bool) {
         let Ok(source) = self.linked_outline_source() else {
             return;
         };
         let feature = if fillet {
-            // a curve's picked nodes are not points of its outline: every corner then
-            let corners = (self.canvas.node_edit.is_some()
-                && self.edited_curve().is_none()
-                && !self.canvas.node_sel.is_empty())
-            .then(|| self.canvas.node_sel.clone());
-            let point_count = corners.as_ref().and_then(|_| {
-                self.doc
-                    .data()
-                    .loops
-                    .iter()
-                    .find(|l| l.id == source)
-                    .map(|l| l.pts.len() / 2)
-            });
+            let picked = self.picked_corners().filter(|p| p.source == source);
+            let (corners, point_count) = picked.map(|p| (p.points, p.point_count)).unzip();
             Feature::Fillet {
                 source,
                 radius_mm: 2.0,
@@ -115,22 +118,7 @@ impl App {
             .note_of(TOOL)
             .or_else(|| app.tools.note_for(TOOL).map(String::as_str))
             .map(str::to_owned);
-        let picked = app
-            .canvas
-            .node_edit
-            .filter(|_| !app.canvas.node_sel.is_empty() && app.edited_curve().is_none())
-            .and_then(|id| {
-                app.doc
-                    .data()
-                    .loops
-                    .iter()
-                    .find(|l| l.id == id && l.closed())
-            })
-            .map(|l| tile_fill::PickedCorners {
-                source: l.id,
-                points: app.canvas.node_sel.clone(),
-                point_count: l.pts.len() / 2,
-            });
+        let picked = app.picked_corners();
         let anchor = crate::csd::anchor(app);
         let tool = &mut app.tools.tile_fill;
         let (apply, mut close) = tile_fill::draw(

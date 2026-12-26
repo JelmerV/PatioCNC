@@ -6,7 +6,8 @@ use crate::app::{App, Mode};
 use eframe::egui::{self, Key, Modifiers, Vec2};
 use patiocnc_core::curve::pen;
 use patiocnc_core::i18n::tr;
-use patiocnc_core::shapes;
+use patiocnc_core::model::LoopData;
+use patiocnc_core::shapes::{self, Drawing};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -168,20 +169,42 @@ fn last_point(app: &App) -> Option<[f64; 2]> {
     }
 }
 
-/// The circle an ellipse in the square box `a`–`b` is: its centre and radius (an exact native circle is drawn for it).
-fn square_circle(a: [f64; 2], b: [f64; 2]) -> Option<([f64; 2], f64)> {
-    shapes::box_is_square(a, b).then(|| {
-        (
-            [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0],
-            (b[0] - a[0]).abs() / 2.0,
-        )
+/// The shape the typed values make with the tool in use; `None` for a point of a path and for drill points.
+fn drawing(app: &App, out: &Out) -> Option<Drawing> {
+    let (o, mode) = (&app.canvas.shapes, app.canvas.mode);
+    match *out {
+        Out::Point(_) => None,
+        Out::Circle(centre, radius) => Some(Drawing::Circle { centre, radius }),
+        Out::Radial(c, r, angle) => (mode == Mode::Polygon).then(|| o.polygon(c, r, angle)),
+        Out::Box(a, b) => match mode {
+            Mode::Rect => Some(o.rectangle(a, b)),
+            Mode::Ellipse => Some(Drawing::Ellipse { a, b }),
+            _ => None,
+        },
+    }
+}
+
+/// The drill points the typed values make with the Drill point tool.
+fn drill_points(app: &App, out: &Out) -> Option<Vec<LoopData>> {
+    let o = (app.canvas.mode == Mode::Point).then_some(&app.canvas.shapes)?;
+    Some(match *out {
+        Out::Point(p) => vec![shapes::new_point(p, None)],
+        Out::Radial(c, r, ang) => {
+            let n = o.point_count.round() as usize;
+            shapes::bolt_circle(c, r, ang, n, o.point_sweep, None)
+        }
+        Out::Box(a, b) => {
+            let (cols, rows) = (o.grid_cols.round() as usize, o.grid_rows.round() as usize);
+            shapes::point_grid(a, b, cols, rows, None)
+        }
+        Out::Circle(..) => return None,
     })
 }
 
 /// What Enter would add, as outlines for the preview (world mm): one polyline per outline or mark.
 pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[f64; 2]>>> {
     let d = app.canvas.dyn_in.as_ref()?;
-    let closed = |l: patiocnc_core::model::LoopData| -> Vec<[f64; 2]> {
+    let closed = |l: LoopData| -> Vec<[f64; 2]> {
         let mut v: Vec<[f64; 2]> = l
             .pts
             .chunks_exact(2)
@@ -192,79 +215,33 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
         }
         v
     };
-    let cross = |p: [f64; 2]| {
-        vec![
+    // a cross at each hole
+    let mark = |b: [f64; 4]| {
+        let p = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+        [
             vec![[p[0] - 1.5, p[1]], [p[0] + 1.5, p[1]]],
             vec![[p[0], p[1] - 1.5], [p[0], p[1] + 1.5]],
         ]
     };
-    let marks = |v: Vec<patiocnc_core::model::LoopData>| -> Vec<Vec<[f64; 2]>> {
-        v.iter()
-            .filter_map(shapes::bbox)
-            .flat_map(|b| cross([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]))
-            .collect()
-    };
-    match evaluate(d, last_point(app), hover, zero)? {
-        Out::Point(p) if app.canvas.mode == Mode::Point => Some(cross(p)),
-        // the path with the node Enter would place, as the tool's own preview makes it
-        Out::Point(p) if app.canvas.mode == Mode::Path => {
-            let live = app.canvas.pen.next_node(p);
-            let c = pen::with_live(&app.canvas.pen.nodes, Some(live)).ok()?;
-            Some(vec![crate::canvas::on_screen(&c, app.canvas.scale)])
-        }
-        Out::Point(p) => {
-            let mut v: Vec<[f64; 2]> = app.canvas.poly.clone();
-            v.push(p);
-            Some(vec![v])
-        }
-        Out::Circle(c, r) => shapes::circle_shape(c, r).map(|l| vec![closed(l)]),
-        Out::Radial(c, r, ang) if app.canvas.mode == Mode::Polygon => {
-            let inner = if app.canvas.shapes.poly_star {
-                Some(app.canvas.shapes.poly_inner / 100.0)
-            } else {
-                None
-            };
-            shapes::new_polygon(
-                c,
-                r,
-                ang,
-                app.canvas.shapes.poly_sides.round() as usize,
-                inner,
-                None,
-            )
-            .map(|l| vec![closed(l)])
-        }
-        Out::Radial(c, r, ang) => Some(marks(shapes::bolt_circle(
-            c,
-            r,
-            ang,
-            app.canvas.shapes.point_count.round() as usize,
-            app.canvas.shapes.point_sweep,
-            None,
-        ))),
-        Out::Box(a, b) if app.canvas.mode == Mode::Point => Some(marks(shapes::point_grid(
-            a,
-            b,
-            app.canvas.shapes.grid_cols.round() as usize,
-            app.canvas.shapes.grid_rows.round() as usize,
-            None,
-        ))),
-        Out::Box(a, b) => {
-            let l = if app.canvas.mode == Mode::Ellipse {
-                // a square box makes the exact circle the commit adds
-                square_circle(a, b)
-                    .and_then(|(c, r)| shapes::circle_shape(c, r))
-                    .unwrap_or_else(|| shapes::new_ellipse(a, b, None))
-            } else {
-                shapes::new_rect(a, b, app.canvas.shapes.rectangle_radius(), None)
-            };
-            Some(vec![closed(l)])
-        }
+    let out = evaluate(d, last_point(app), hover, zero)?;
+    if let Some(drawn) = drawing(app, &out) {
+        return drawn.shape().map(|l| vec![closed(l)]);
     }
+    if let Some(v) = drill_points(app, &out) {
+        return Some(v.iter().filter_map(shapes::bbox).flat_map(mark).collect());
+    }
+    let Out::Point(p) = out else { return None };
+    // the path with the node Enter would place, as the tool's own preview makes it
+    if app.canvas.mode == Mode::Path {
+        let live = app.canvas.pen.next_node(p);
+        let c = pen::with_live(&app.canvas.pen.nodes, Some(live)).ok()?;
+        return Some(vec![crate::canvas::on_screen(&c, app.canvas.scale)]);
+    }
+    Some(vec![app.canvas.poly.iter().copied().chain([p]).collect()])
 }
 
 /// Drill points typed in: they join the drawing and the tool stays active.
-fn add_points(app: &mut App, v: Vec<patiocnc_core::model::LoopData>) {
+fn add_points(app: &mut App, v: Vec<LoopData>) {
     if v.is_empty() {
         return;
     }
@@ -466,86 +443,21 @@ pub fn drive(
     if enter {
         let res = hover.and_then(|h| evaluate(&d, last_point(app), h, zero));
         match res {
-            Some(Out::Point(p)) if app.canvas.mode == Mode::Point => {
-                let op = None;
-                add_points(app, vec![shapes::new_point(p, op)]);
-                app.canvas.dyn_in = None;
-            }
-            Some(Out::Point(p)) if app.canvas.mode == Mode::Path => {
-                app.canvas.pen.place(p);
-                app.canvas.dyn_in = None;
-            }
-            Some(Out::Point(p)) => {
-                app.canvas.poly.push(p);
-                app.canvas.dyn_in = None;
-            }
-            Some(Out::Radial(c, r, ang)) => {
-                let op = None;
-                if app.canvas.mode == Mode::Polygon {
-                    let inner = if app.canvas.shapes.poly_star {
-                        Some(app.canvas.shapes.poly_inner / 100.0)
-                    } else {
-                        None
-                    };
-                    if let Some(l) = shapes::new_polygon(
-                        c,
-                        r,
-                        ang,
-                        app.canvas.shapes.poly_sides.round() as usize,
-                        inner,
-                        op,
-                    ) {
-                        app.add_loop(l);
+            Some(out) => {
+                if let Some(drawn) = drawing(app, &out) {
+                    // one that is too small or too large is refused with the reason, and the values stay
+                    if !app.add_drawn(&drawn) {
+                        app.canvas.dyn_in = Some(d);
+                        return;
                     }
-                } else {
-                    add_points(
-                        app,
-                        shapes::bolt_circle(
-                            c,
-                            r,
-                            ang,
-                            app.canvas.shapes.point_count.round() as usize,
-                            app.canvas.shapes.point_sweep,
-                            op,
-                        ),
-                    );
+                } else if let Some(points) = drill_points(app, &out) {
+                    add_points(app, points);
+                } else if let Out::Point(p) = out {
+                    match app.canvas.mode {
+                        Mode::Path => app.canvas.pen.place(p),
+                        _ => app.canvas.poly.push(p),
+                    }
                 }
-                app.canvas.dyn_in = None;
-            }
-            Some(Out::Box(a, b)) if app.canvas.mode == Mode::Point => {
-                let op = None;
-                add_points(
-                    app,
-                    shapes::point_grid(
-                        a,
-                        b,
-                        app.canvas.shapes.grid_cols.round() as usize,
-                        app.canvas.shapes.grid_rows.round() as usize,
-                        op,
-                    ),
-                );
-                app.canvas.dyn_in = None;
-            }
-            Some(Out::Circle(c, r)) => {
-                app.add_circle(c, r);
-                app.canvas.dyn_in = None;
-            }
-            Some(Out::Box(a, b))
-                if app.canvas.mode == Mode::Ellipse && square_circle(a, b).is_some() =>
-            {
-                if let Some((c, r)) = square_circle(a, b) {
-                    app.add_circle(c, r);
-                }
-                app.canvas.dyn_in = None;
-            }
-            Some(Out::Box(a, b)) => {
-                let op = None;
-                let l = if app.canvas.mode == Mode::Ellipse {
-                    shapes::new_ellipse(a, b, op)
-                } else {
-                    shapes::new_rect(a, b, app.canvas.shapes.rectangle_radius(), op)
-                };
-                app.add_loop(l);
                 app.canvas.dyn_in = None;
             }
             None => {

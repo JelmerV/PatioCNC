@@ -158,15 +158,29 @@ pub fn simplify(
     let mut removed = 0;
     for &i in scope {
         let Some(l) = loops.get_mut(i) else { continue };
-        let n = l.pts.len() / 2;
         let closed = l.closed();
-        if !plain(l) || n < if closed { 4 } else { 3 } {
+        // a curve shape of straight lines, which is what the Line tool draws, stays one
+        let nodes = (l.primitive().is_none()).then(|| crate::shapes::line_nodes(l));
+        let nodes = nodes.flatten();
+        let curve = nodes.is_some();
+        if !plain(l) && !curve {
             continue;
         }
-        let v = pts(l);
+        let v = nodes.unwrap_or_else(|| pts(l));
+        let n = v.len();
+        if n < if closed { 4 } else { 3 } {
+            continue;
+        }
         let keep = thin(&v, closed, tol);
         let k = keep.iter().filter(|&&b| b).count();
         if k < n && k >= if closed { 3 } else { 2 } {
+            if curve {
+                let kept: Vec<P> = v.iter().zip(&keep).filter(|k| *k.1).map(|k| *k.0).collect();
+                if crate::shapes::set_line_nodes(l, &kept) {
+                    removed += n - k;
+                }
+                continue;
+            }
             l.pts = v
                 .iter()
                 .zip(&keep)

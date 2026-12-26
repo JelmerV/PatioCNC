@@ -670,12 +670,18 @@ impl App {
         self.added_curve(r);
     }
 
-    /// Adds the exact circle of centre `c` and radius `r` that the Circle tool drew (a native shape, native curves CV2d
-    /// increment 4), as [`App::add_contour`] adds a path: one undo step, selected, back to Select.
-    pub fn add_circle(&mut self, c: [f64; 2], r: f64) {
-        let r = patiocnc_core::commands::curves::add_circle(&mut self.doc, c, r);
+    /// Adds what a drawing tool drew, the shape its preview is, as [`App::add_contour`] adds a path: one undo step, selected,
+    /// back to Select. One that is too small or too large is said, and the tool stays; false then.
+    pub fn add_drawn(&mut self, drawing: &patiocnc_core::shapes::Drawing) -> bool {
+        let mode = self.canvas.mode;
+        let r = patiocnc_core::commands::curves::add_drawn(&mut self.doc, drawing);
+        let added = r.is_ok();
         self.added_curve(r);
         self.canvas.poly.clear();
+        if !added {
+            self.canvas.mode = mode;
+        }
+        added
     }
 
     fn added_curve(

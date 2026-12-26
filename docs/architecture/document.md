@@ -85,7 +85,8 @@
   is a little off and does not belong in a record: `generators::fit_joints::place` finds the exact one.
 - **What a shape was drawn as** is asked with `shapes::drawn_as`, `is_rect`, `corner_radius` and `is_round`, which answer the same for a
   native primitive and for a legacy hint (`rc`, `el`, `cr`). Do not read the hints themselves. `shapes::Drawing` is the one source of a
-  drawing tool's preview and of the shape it commits (`commands::curves::add_drawn`).
+  drawing tool's preview and of the shape it commits (`commands::curves::add_drawn`). `shapes::drawn_values` is what the inspector
+  shows of the selection.
 - **A polyline is lifted** to a curve of lines through its own points by `LoopData::lift_native` (AC2a); one still marked as a drawn
   rectangle, ellipse or circle becomes that primitive when no point moves by more than 0.01 mm. The curve commands lift in the step of
   the edit; `commands::curves::convert_to_curves` does it on purpose, for several shapes, and can recognise arcs and curves

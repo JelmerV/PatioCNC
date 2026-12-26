@@ -47,28 +47,39 @@ pub fn convert_to_curves(
     let mut done = Converted::default();
     let label = i18n::tr("Convert to curve");
     let o = each(doc, sel, label, Kept::Nearest, false, |d, l| {
+        Ok(done.convert(d, l, recognise))
+    })?;
+    Ok(outcome(doc, done, o.changed))
+}
+
+impl Converted {
+    /// The curve that `l` in `d` becomes, counted here; `None` when it stays as it is, named here with its reason when it was refused.
+    pub(crate) fn convert(
+        &mut self,
+        d: &ProjectData,
+        l: &LoopData,
+        recognise: Option<f64>,
+    ) -> Option<LoopData> {
         let made = match why::made_from_settings(d, l) {
             Some(why) => Err(why),
             None => to_curve(l, recognise).map_err(|e| e.why()),
         };
         match made {
-            Ok(None) => Ok(None),
             Ok(Some((new, off))) => {
-                done.recognised += usize::from(off.is_some());
-                done.deviation = done.deviation.max(off.unwrap_or(0.0));
-                Ok(Some(new))
+                self.shapes += 1;
+                self.recognised += usize::from(off.is_some());
+                self.deviation = self.deviation.max(off.unwrap_or(0.0));
+                return Some(new);
             }
-            Err(_) if l.is_native() => Ok(None),
-            Err(why) => {
+            Err(why) if !l.is_native() => {
                 let name = objects::shape_label(d, l.id);
                 let id = l.id;
-                done.refused.push(NotConverted { id, name, why });
-                Ok(None)
+                self.refused.push(NotConverted { id, name, why });
             }
+            _ => {}
         }
-    })?;
-    done.shapes = o.value;
-    Ok(outcome(doc, done, o.changed))
+        None
+    }
 }
 
 /// `l` as a curve, with how far what was recognised lies from it; `None` when it stays as it is.
@@ -145,8 +156,8 @@ pub fn convert_to_polylines(
 
 /// Sets one value of the primitives in `sel` ([`crate::curve::primitive::Primitive::with`]) and builds them again; a drawn legacy
 /// rectangle, ellipse or circle becomes its primitive in the same step. A shape without such a value, or that cannot have this one,
-/// stays as it is. With `continuous`, a frame of the open gesture; each counts from the values it began with. Returns how many shapes
-/// have the value now.
+/// stays as it is; when that is because all are made from settings, it is said. With `continuous`, a frame of the open gesture; each
+/// loose one counts from the values it began with. Returns how many shapes have the value now.
 pub fn set_primitive_value(
     doc: &mut Document,
     sel: &Selection,
@@ -166,9 +177,14 @@ pub fn set_primitive_value(
                 .cloned()
         })
         .collect();
-    each(doc, sel, label, Kept::Along, continuous, |d, l| {
+    let mut settings = None;
+    let o = each(doc, sel, label, Kept::Along, continuous, |d, l| {
         let from = began.iter().find(|b| b.id == l.id).unwrap_or(l);
-        if why::made_from_settings(d, l).is_some() || drawn_as(from).is_none() {
+        if let Some(why) = why::made_from_settings(d, l) {
+            settings = Some(why);
+            return Ok(None);
+        }
+        if drawn_as(from).is_none() {
             return Ok(None);
         }
         let Ok(from) = from.lifted() else {
@@ -180,14 +196,16 @@ pub fn set_primitive_value(
         let mut new = l.lifted()?;
         new.set_primitive(p)?;
         Ok(Some(new))
-    })
+    })?;
+    match settings.filter(|_| o.value == 0) {
+        Some(why) => Err(CurveCommandError::NotEditable(why)),
+        None => Ok(o),
+    }
 }
 
 /// Whether [`convert_to_curves`] has something to do in `d` for `l`: for the state of its button.
 pub(crate) fn can_become_curve(d: &ProjectData, l: &LoopData) -> bool {
-    let lines = |n: &crate::model::native::Native| {
-        n.primitive().is_none()
-            && (n.contour().segs.iter()).all(|s| matches!(s, crate::curve::Seg::Line { .. }))
-    };
+    let lines =
+        |n: &crate::model::native::Native| n.primitive().is_none() && n.contour().only_lines();
     why::made_from_settings(d, l).is_none() && l.pt.is_none() && l.native().is_none_or(lines)
 }

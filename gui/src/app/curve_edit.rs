@@ -11,17 +11,30 @@ use patiocnc_core::i18n::{tr, tr_f, tr_nf};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::why;
+use std::rc::Rc;
 
 impl App {
-    /// The curve whose nodes are being edited, and its contour: the Edit points session on a native shape.
-    pub fn edited_curve(&self) -> Option<(ObjectId, &Contour)> {
+    /// The shape whose nodes are being edited, and its contour: the one a polyline becomes with the first edit, while it still is one
+    /// (`curves::shape_to_edit`, decision AD2). `None` for a shape that must stay a polyline: its points are edited.
+    pub fn edited_curve(&self) -> Option<(ObjectId, Rc<Contour>)> {
         let id = self.canvas.node_edit?;
-        curves::contour_of(&self.doc, id).map(|c| (id, c))
+        let l = self.doc.data().loops.iter().find(|l| l.id == id)?;
+        let mut memo = self.canvas.edited_contour.borrow_mut();
+        if let Some((_, c)) = memo.as_ref().filter(|(of, _)| of == l) {
+            return c.clone().map(|c| (id, c));
+        }
+        let c = l.lifted().ok();
+        let c = c.and_then(|l| Some(Rc::new(l.native()?.contour().clone())));
+        *memo = Some((l.clone(), c.clone()));
+        c.map(|c| (id, c))
     }
 
     /// What a curve command did: its value, or `None` with the reason said in the message bar (a refusal of the document,
     /// such as the point budget, is said by `report_refusal`).
-    fn curve_command<T>(&mut self, r: Result<Outcome<T>, CurveCommandError>) -> Option<T> {
+    pub(crate) fn curve_command<T>(
+        &mut self,
+        r: Result<Outcome<T>, CurveCommandError>,
+    ) -> Option<T> {
         match r {
             Ok(o) => self.command(Ok(o)),
             Err(CurveCommandError::Edit(e)) => self.command::<T>(Err(e)),
@@ -55,7 +68,7 @@ impl App {
         let Some((id, c)) = self.edited_curve() else {
             return false;
         };
-        match edit(c) {
+        match edit(&c) {
             Ok(n) => self.set_curve(id, n, false),
             Err(e) => {
                 self.say_curve_refusal(&e);
@@ -159,7 +172,7 @@ impl App {
         let sel = self.doc.selection().clone();
         let remap = self
             .edited_curve()
-            .filter(|(id, _)| sel.contains(id))
+            .filter(|(id, _)| sel.contains(id) && curves::contour_of(&self.doc, *id).is_some())
             .map(|(_, c)| c.reversed().1);
         let r = curves::reverse_curves(&mut self.doc, &sel);
         if self.curve_command(r).is_some() {
@@ -181,6 +194,7 @@ impl App {
     pub fn curve_smooth_why(&self) -> Option<String> {
         let c = self.edited_curve().map(|(_, c)| c);
         let (sel, released) = (&self.canvas.node_sel, &self.canvas.node_corners);
+        let c = c.as_deref();
         why::curve_make_smooth(self.doc.data(), self.canvas.node_edit, c, sel, released)
             .map(|k| tr(k).into())
     }
@@ -189,6 +203,7 @@ impl App {
     pub fn curve_corner_why(&self) -> Option<String> {
         let c = self.edited_curve().map(|(_, c)| c);
         let (sel, released) = (&self.canvas.node_sel, &self.canvas.node_corners);
+        let c = c.as_deref();
         why::curve_make_corner(self.doc.data(), self.canvas.node_edit, c, sel, released)
             .map(|k| tr(k).into())
     }
@@ -244,7 +259,8 @@ impl App {
         let Some(id) = self.open_close_target().iter().next().copied() else {
             return;
         };
-        let Some(c) = curves::contour_of(&self.doc, id) else {
+        let l = curves::shape_to_edit(&self.doc, id).ok();
+        let Some(c) = l.as_ref().and_then(|l| Some(l.native()?.contour())) else {
             return;
         };
         match c.with_closed(!c.closed) {
@@ -252,6 +268,21 @@ impl App {
                 self.set_curve(id, n, false);
             }
             Err(e) => self.say_curve_refusal(&e),
+        }
+    }
+
+    /// Convert to path: the selected shapes keep their outline and lose the values they were drawn with.
+    pub fn selected_shapes_to_paths(&mut self) {
+        let sel = self.doc.selection().clone();
+        let r = curves::convert_to_paths(&mut self.doc, &sel);
+        if let Some(n) = self.curve_command(r) {
+            let m = tr_nf(
+                n as u64,
+                "{n} shape is a plain path now: its outline is the same.",
+                "{n} shapes are plain paths now: their outlines are the same.",
+                &[],
+            );
+            self.say(Level::Info, m);
         }
     }
 

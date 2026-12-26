@@ -100,12 +100,13 @@ pub fn shape_kind(l: &LoopData) -> &'static str {
     row_kind_name(shape_row_kind(l))
 }
 
-/// What kind of shape this is, translated, with a curve's makeup: "Curve (3 lines, 1 arc, 2 curves)", so that a curve
-/// kept exactly is told from a polyline ("Shape", "Open path") wherever the kind is shown.
+/// What kind of shape this is, translated, with the makeup of a plain curve: "Curve (3 lines, 1 arc, 2 curves)". One that is what it was
+/// drawn as is just that ("Rectangle"), and one of straight lines alone is called as a polyline is ("Line", "Open path", "Shape").
 pub fn shape_kind_text(l: &LoopData) -> String {
     let native = l.native();
-    let kind = tr_dyn(row_kind_name(shape_row_kind_with(l, native)));
-    match native {
+    let row = shape_row_kind_with(l, native);
+    let kind = tr_dyn(row_kind_name(row));
+    match native.filter(|_| row == RowKind::Curve) {
         Some(n) => tr_f(
             "{kind} ({parts})",
             &[("kind", &kind), ("parts", &curve_makeup(n.contour()))],
@@ -136,7 +137,7 @@ pub fn curve_makeup(c: &crate::curve::Contour) -> String {
 }
 
 fn shape_row_kind_with(l: &LoopData, native: Option<&crate::model::native::Native>) -> RowKind {
-    if native.is_some() {
+    if let Some(n) = native {
         // one that is what it was drawn as is called that, as a legacy one is
         match shapes::drawn_as(l) {
             Some(DrawnAs::Rect { .. }) => RowKind::Rect,
@@ -146,7 +147,8 @@ fn shape_row_kind_with(l: &LoopData, native: Option<&crate::model::native::Nativ
                 None => RowKind::Polygon,
                 Some(_) => RowKind::Star,
             },
-            None => RowKind::Curve,
+            None if !n.contour().only_lines() => RowKind::Curve,
+            None => lines_kind(l),
         }
     } else if l.pt.is_some() {
         RowKind::Point
@@ -156,14 +158,17 @@ fn shape_row_kind_with(l: &LoopData, native: Option<&crate::model::native::Nativ
         RowKind::Ellipse
     } else if l.rc.is_some() {
         RowKind::Rect
-    } else if l.c == 0 {
-        if l.pts.len() <= 4 {
-            RowKind::Line
-        } else {
-            RowKind::OpenPath
-        }
     } else {
-        RowKind::Shape
+        lines_kind(l)
+    }
+}
+
+/// The kind of a path of straight lines.
+fn lines_kind(l: &LoopData) -> RowKind {
+    match (l.closed(), l.pts.len()) {
+        (true, _) => RowKind::Shape,
+        (false, ..=4) => RowKind::Line,
+        (false, _) => RowKind::OpenPath,
     }
 }
 

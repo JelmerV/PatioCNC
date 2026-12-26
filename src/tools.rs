@@ -40,6 +40,7 @@ pub mod fit_joints;
 pub mod improve;
 pub mod nest;
 pub mod offset;
+pub mod to_curve;
 
 /// A tool's stable id: never translated, never reused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -110,7 +111,7 @@ pub enum Scope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Points<'a> {
     pub shape: ObjectId,
-    /// Point indices of that shape.
+    /// Its nodes as Edit points shows them, a polyline's as the curve it can become (`LoopData::points_at_nodes`).
     pub picked: &'a BTreeSet<usize>,
 }
 
@@ -866,6 +867,7 @@ pub static REGISTRY: &[&dyn ShapeTool] = &[
     &corners::CORNERS_TOOL,
     &offset::OFFSET,
     &clean::CLEAN,
+    &to_curve::TO_CURVE,
     &nest::NEST,
     &fingers::FINGERS,
     &fit_joints::FIT_JOINTS,

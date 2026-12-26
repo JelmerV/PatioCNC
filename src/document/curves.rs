@@ -111,8 +111,14 @@ pub(crate) fn check_points(d: &ProjectData, changes: &[Change]) -> Result<(), Ed
 /// replacing it.
 pub(crate) type Lost = (ObjectId, String, bool);
 
-/// The curved shapes `changes` turn into polylines, by id and name: a shape that is native in `d` and is replaced by one
-/// that is not. Unnamed shapes are counted, not named.
+/// Whether `l` has a curve to lose. A curve shape of straight lines alone (a drawn rectangle, polygon, star or line) is the same
+/// outline as a polyline.
+fn is_curved(l: &LoopData) -> bool {
+    l.native().is_some_and(|n| !n.contour().only_lines())
+}
+
+/// The curved shapes `changes` turn into polylines, by id and name: a shape that is curved in `d` and is replaced by one
+/// that is not native. Unnamed shapes are counted, not named.
 pub(crate) fn lost_curves(d: &ProjectData, changes: &[Change]) -> Vec<Lost> {
     changes
         .iter()
@@ -120,7 +126,7 @@ pub(crate) fn lost_curves(d: &ProjectData, changes: &[Change]) -> Vec<Lost> {
             Change::Shape(ListEdit::Replace { id, value }) if !value.is_native() => d
                 .loops
                 .iter()
-                .find(|l| l.id == *id && l.is_native())
+                .find(|l| l.id == *id && is_curved(l))
                 .map(|l| (l.id, l.name.clone(), false)),
             _ => None,
         })
@@ -137,7 +143,7 @@ fn all_shapes(d: &ProjectData) -> impl Iterator<Item = &LoopData> {
 /// by a polyline.
 pub(crate) fn consumed(d: &ProjectData, ids: &[ObjectId]) -> Vec<Lost> {
     all_shapes(d)
-        .filter(|l| l.is_native() && ids.contains(&l.id))
+        .filter(|l| ids.contains(&l.id) && is_curved(l))
         .map(|l| (l.id, l.name.clone(), true))
         .collect()
 }

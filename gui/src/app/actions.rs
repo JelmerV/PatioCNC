@@ -100,6 +100,8 @@ pub enum ActionId {
     CurveSmooth,
     CurveReverse,
     CurveOpenClose,
+    CurveFromPolyline,
+    CurveToPath,
     CurveToPolyline,
     // Generate
     GenBox,
@@ -474,6 +476,12 @@ pub static ACTIONS: &[Action] = &[
     act!(CurveSmooth, n_("Make smooth"), Modify, Design, keys: [], palette: Some("curve node smooth tangent align handle"), why: |a| a.curve_smooth_why(), run: |a, _| a.make_curve_smooth(), tip: n_("The handles of the selected nodes line up through the node, each keeping its length")),
     act!(CurveReverse, n_("Reverse curve"), Modify, Design, keys: [], palette: Some("curve direction flip"), why: |a| some(patiocnc_core::why::curves_in(&patiocnc_core::tools::ToolContext::of(&a.doc))), run: |a, _| a.reverse_selected_curves()),
     act!(CurveOpenClose, n_("Open or close curve"), Modify, Design, keys: [], palette: Some("curve closed open join"), why: |a| a.curve_close_why(), run: |a, _| a.toggle_curve_closed()),
+    tool_act!(
+        CurveFromPolyline,
+        patiocnc_core::tools::to_curve::DESCRIPTOR,
+        Modify
+    ),
+    act!(CurveToPath, n_("Convert to path"), Modify, Design, keys: [], palette: Some("curve rectangle ellipse polygon star plain outline"), why: |a| some(patiocnc_core::why::to_path(&patiocnc_core::tools::ToolContext::of(&a.doc))), run: |a, _| a.selected_shapes_to_paths(), tip: n_("The outline stays; the width, height, corners and fillet it was made with can then no longer be typed")),
     act!(CurveToPolyline, n_("Convert to polyline"), Modify, Design, keys: [], palette: Some("curve points flatten"), why: |a| some(patiocnc_core::why::curves_in(&patiocnc_core::tools::ToolContext::of(&a.doc))), run: |a, _| a.selected_curves_to_polylines(), tip: n_("The selected curves become polylines of their points; Undo brings the curves back")),
     // Generate
     tool_act!(GenBox, patiocnc_core::tools::boxes::DESCRIPTOR, Generate),

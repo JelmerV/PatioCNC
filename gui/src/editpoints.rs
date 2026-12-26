@@ -1,6 +1,6 @@
 //! The Edit points context row: the points of one shape are dragged, added and removed on the canvas. Its menu
-//! simplifies the shape. On a curve the row says what is edited and the Edit curve window holds the node's fields and
-//! the curve actions (native curves CV2d). Rounding or bevelling the selected points is the Fillet and chamfer tool (it works on the selected points while
+//! simplifies a shape of straight lines. On a curve, or a polyline that becomes one with the first edit, the Edit curve window holds the
+//! node's fields and the curve actions (native curves CV2d). Rounding or bevelling the selected points is the Fillet and chamfer tool (it works on the selected points while
 //! points are being edited).
 use crate::app::actions::ActionId;
 use crate::app::{App, Level, Mode};
@@ -28,35 +28,24 @@ impl App {
 }
 
 pub fn context(ui: &mut egui::Ui, app: &mut App) {
-    if app.edited_curve().is_some() {
-        app.clear_simplify();
-        return app.curve_context(ui);
-    }
-    let Some(li) = app
-        .canvas
-        .node_edit
-        .and_then(|id| app.doc.data().loops.iter().position(|l| l.id == id))
-    else {
+    let id = app.canvas.node_edit;
+    let Some(l) = id.and_then(|id| app.doc.data().loops.iter().find(|l| l.id == id)) else {
         app.clear_simplify();
         return;
     };
-    let l = &app.doc.data().loops[li];
-    let (n, k) = (l.pts.len() / 2, app.canvas.node_sel.len());
-    let parametric = if l.rc.is_some() {
-        Some(tr("Rectangle"))
-    } else if l.cr.is_some() {
-        Some(tr("Circle"))
-    } else if l.el.is_some() {
-        Some(tr("Ellipse"))
-    } else {
-        None
+    let k = app.canvas.node_sel.len();
+    let curve = app.edited_curve().map(|(_, c)| c);
+    // a rectangle, ellipse, polygon or star keeps its values until a node changes
+    let drawn = shapes::drawn_as(l).map(|_| tr(patiocnc_core::objects::shape_kind(l)));
+    let summary = match &curve {
+        Some(c) => nodes_summary(c.node_count(), k),
+        None => patiocnc_core::i18n::tr_nf(
+            (l.pts.len() / 2) as u64,
+            "{n} point, {k} selected.",
+            "{n} points, {k} selected.",
+            &[("k", &k)],
+        ),
     };
-    let summary = patiocnc_core::i18n::tr_nf(
-        n as u64,
-        "{n} point, {k} selected.",
-        "{n} points, {k} selected.",
-        &[("k", &k)],
-    );
     let close = ui
         .button(tr("Done"))
         .on_hover_text(tr("Stop editing points (Esc)"))
@@ -65,21 +54,21 @@ pub fn context(ui: &mut egui::Ui, app: &mut App) {
     let gap = ui.spacing().item_spacing.x;
     let fillet_width = crate::csd::text_w(ui, fillet).ceil() + 2. * ui.spacing().button_padding.x;
     let title = format!("{} · {summary}", tr("Edit points"));
-    let warning = tr("Changing a point turns this rectangle or ellipse into a plain polygon.");
-    if parametric.is_some() {
+    let warning = tr("Changing a node makes this shape a plain path: its width, height and corners can then no longer be typed.");
+    if drawn.is_some() {
         crate::msg::sign(ui, Level::Warning);
     }
     let width =
         (ui.available_width() - fillet_width - crate::theme::button::LARGE - 2. * gap).max(0.);
-    let text = if let Some(shape) = parametric {
-        let change = format!("{shape} → {}", tr("Polygon"));
+    let text = if let Some(shape) = drawn {
+        let change = format!("{shape} \u{2192} {}", tr("Path"));
         let full = format!("{change} · {summary}");
         let msg = if crate::panels::tw(ui, &full) <= width {
             full
         } else if crate::panels::tw(ui, &change) <= width {
             change
         } else {
-            format!("→ {}", tr("Polygon"))
+            format!("\u{2192} {}", tr("Path"))
         };
         egui::RichText::new(msg).color(crate::msg::colour(Level::Warning, ui.visuals().dark_mode))
     } else {
@@ -91,8 +80,12 @@ pub fn context(ui: &mut egui::Ui, app: &mut App) {
     );
     heading.on_hover_ui(|ui| {
         ui.label(title);
-        if parametric.is_some() {
+        if drawn.is_some() {
             crate::msg::line(ui, Level::Warning, warning);
+        }
+        if curve.is_some() {
+            // the Edit curve window has the help for nodes
+            return;
         }
         ui.label(tr("Drag a point to move it. Click a point to select it (Shift-click, or drag a box, for several) and use the arrow keys to nudge them, Delete to remove them."));
         ui.label(tr("Click on an edge to add a point there."));
@@ -117,7 +110,8 @@ pub fn context(ui: &mut egui::Ui, app: &mut App) {
     // A hosted tool prepares its preview after the canvas paints. Leave it
     // intact for the next frame and never show two preview controls together.
     let mut showing = false;
-    if !close && !app.tools.any_open() {
+    let lines = curve.is_none_or(|c| c.only_lines());
+    if !close && lines && !app.tools.any_open() {
         crate::csd::overflow(ui, |ui| {
             showing = true;
             app.simplify_menu(ui);
@@ -128,11 +122,21 @@ pub fn context(ui: &mut egui::Ui, app: &mut App) {
     }
 }
 
+/// How many nodes the edited curve has, and how many of them are selected.
+fn nodes_summary(n: usize, k: usize) -> String {
+    patiocnc_core::i18n::tr_nf(
+        n as u64,
+        "{n} node, {k} selected.",
+        "{n} nodes, {k} selected.",
+        &[("k", &k)],
+    )
+}
+
 /// The Edit curve window (native curves CV2d), open while the nodes of a curve are edited: the selected node's position and
 /// the radius of its arc, typed (each change a frame of one step, as a drag), and the curve actions. The context row says what
-/// is being edited ([`App::curve_context`]).
+/// is being edited ([`context`]).
 pub fn curve_dialog(ctx: &egui::Context, app: &mut App) {
-    let Some(c) = app.edited_curve().map(|(_, c)| c.clone()) else {
+    let Some((_, c)) = app.edited_curve() else {
         return;
     };
     let (n, k) = (c.node_count(), app.canvas.node_sel.len());
@@ -160,7 +164,7 @@ pub fn curve_dialog(ctx: &egui::Context, app: &mut App) {
             ui.label(tr("Click on a segment to add a node there."));
         }) { close = true; }
         crate::csd::scroll(ui, 96.0, |ui| {
-            ui.label(patiocnc_core::i18n::tr_nf(n as u64, "{n} node, {k} selected.", "{n} nodes, {k} selected.", &[("k", &k)]));
+            ui.label(nodes_summary(n, k));
             ui.add_space(6.0);
             let lw = [tr("X"), tr("Y"), tr("Arc radius")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
             if let Some(node) = one.and_then(|i| c.node(i).map(|p| (i, p))) {
@@ -265,35 +269,6 @@ impl App {
             if self.run_tool("simplify", move |a| a.simplify_points(tol)) {
                 self.canvas.node_sel.clear();
             }
-        }
-    }
-
-    /// The context row while the nodes of a curve are edited: what is being edited and Done. The node's fields and the curve
-    /// actions are in the Edit curve window ([`curve_dialog`]).
-    fn curve_context(&mut self, ui: &mut egui::Ui) {
-        let Some((n, k)) = self
-            .edited_curve()
-            .map(|(_, c)| (c.node_count(), self.canvas.node_sel.len()))
-        else {
-            return;
-        };
-        let close = ui
-            .button(tr("Done"))
-            .on_hover_text(tr("Stop editing points (Esc)"))
-            .clicked();
-        let summary = patiocnc_core::i18n::tr_nf(
-            n as u64,
-            "{n} node, {k} selected.",
-            "{n} nodes, {k} selected.",
-            &[("k", &k)],
-        );
-        let title = format!("{} · {summary}", tr("Edit curve"));
-        ui.add_sized(
-            [ui.available_width().max(0.), ui.spacing().interact_size.y],
-            egui::Label::new(title).truncate(),
-        );
-        if close {
-            self.choose_tool(Mode::Select);
         }
     }
 

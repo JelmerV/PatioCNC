@@ -1,0 +1,193 @@
+//! The values the selected shapes were drawn with, for the inspector: read here, changed by
+//! `commands::curves::set_primitive_value` (curves everywhere AC2a, decision AD3).
+use super::drawn::{drawn_as, DrawnAs};
+use crate::model::{LoopData, ProjectData};
+use crate::selection::Selection;
+use crate::why;
+
+/// What all the selected shapes are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawnKind {
+    Rect,
+    /// A circle or an ellipse.
+    Round,
+    Polygon,
+    Star,
+    /// An outline that keeps no values of its own.
+    Path,
+}
+
+/// A value of the selected shapes: the first one's, and whether another has a different one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OfAll<T> {
+    pub first: T,
+    pub mixed: bool,
+}
+
+/// What the inspector shows of the shapes selected, all of one kind.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawnValues {
+    pub kind: DrawnKind,
+    /// The turn (degrees) of a single shape whose sides are not along the axes of the drawing.
+    pub turned: Option<f64>,
+    /// The width and height of that shape along its own sides (mm): its box on the drawing has others.
+    pub size: Option<[f64; 2]>,
+    /// The corner radius (mm) of rectangles, 0 for sharp corners.
+    pub radius: Option<OfAll<f64>>,
+    /// The corners of polygons, the points of stars.
+    pub corners: Option<OfAll<u32>>,
+    /// The inner radius of stars as a part of the outer one.
+    pub ratio: Option<OfAll<f64>>,
+    /// Why none of them can be changed now, untranslated.
+    pub off: Option<&'static str>,
+}
+
+/// The values the loose shapes `sel` were drawn with. `None` for a selection with a group or a drill point in it, or with shapes of
+/// different kinds: those have no value in common to change. Several plain paths have nothing to say either.
+pub fn drawn_values(d: &ProjectData, sel: &Selection) -> Option<DrawnValues> {
+    let shapes: Vec<&LoopData> = d.loops.iter().filter(|l| sel.contains(&l.id)).collect();
+    if shapes.is_empty() || shapes.len() != sel.len() || shapes.iter().any(|l| l.pt.is_some()) {
+        return None;
+    }
+    let kind = kind_of(shapes[0]);
+    if shapes.iter().any(|l| kind_of(l) != kind) || kind == DrawnKind::Path && shapes.len() > 1 {
+        return None;
+    }
+    let one = (shapes.len() == 1).then(|| shapes[0].primitive()).flatten();
+    let turned = one.filter(|p| !p.is_upright() && drawn_as(shapes[0]) != Some(DrawnAs::Circle));
+    let polygon = |l: &LoopData| match drawn_as(l) {
+        Some(DrawnAs::Polygon { corners, ratio }) => Some((corners, ratio)),
+        _ => None,
+    };
+    Some(DrawnValues {
+        kind,
+        turned: turned.map(|p| p.turn_deg()),
+        size: turned.map(|p| p.extent()),
+        radius: of_all(&shapes, super::corner_radius),
+        corners: of_all(&shapes, |l| polygon(l).map(|p| p.0)),
+        ratio: of_all(&shapes, |l| polygon(l)?.1),
+        off: why::editable(d, sel)
+            .or_else(|| shapes.iter().find_map(|l| why::made_from_settings(d, l))),
+    })
+}
+
+fn kind_of(l: &LoopData) -> DrawnKind {
+    match drawn_as(l) {
+        Some(DrawnAs::Rect { .. }) => DrawnKind::Rect,
+        Some(DrawnAs::Circle | DrawnAs::Ellipse) => DrawnKind::Round,
+        Some(DrawnAs::Polygon { ratio: None, .. }) => DrawnKind::Polygon,
+        Some(DrawnAs::Polygon { .. }) => DrawnKind::Star,
+        None => DrawnKind::Path,
+    }
+}
+
+/// The value `of` has for every one of the shapes.
+fn of_all<T: Copy + PartialEq>(
+    shapes: &[&LoopData],
+    of: impl Fn(&LoopData) -> Option<T>,
+) -> Option<OfAll<T>> {
+    let all: Vec<T> = shapes.iter().map(|l| of(l)).collect::<Option<_>>()?;
+    let first = *all.first()?;
+    let mixed = all.iter().any(|v| *v != first);
+    Some(OfAll { first, mixed })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::curve::primitive::PrimitiveValue as Value;
+    use crate::ids::OperationId;
+    use crate::shapes::{self, Drawing};
+
+    fn project(shapes: Vec<LoopData>) -> (ProjectData, Selection) {
+        let mut d = shapes::blank_project().data;
+        d.loops = shapes;
+        crate::ids::normalize(&mut d);
+        let sel = d.loops.iter().map(|l| l.id).collect();
+        (d, sel)
+    }
+
+    fn rect(x: f64, radius: f64) -> LoopData {
+        let (a, b) = ([x, 0.0], [x + 40.0, 20.0]);
+        Drawing::Rect { a, b, radius }.shape().unwrap()
+    }
+
+    fn polygon(corners: u32, ratio: Option<f64>, angle: f64) -> LoopData {
+        let (centre, radius) = ([50.0, 50.0], 20.0);
+        let p = Drawing::Polygon {
+            centre,
+            radius,
+            angle,
+            corners,
+            ratio,
+        };
+        p.shape().unwrap()
+    }
+
+    #[test]
+    fn shapes_of_one_kind_share_their_values() {
+        let (d, sel) = project(vec![rect(0.0, 3.0), rect(60.0, 3.0)]);
+        let v = drawn_values(&d, &sel).unwrap();
+        assert_eq!((v.kind, v.off, v.size), (DrawnKind::Rect, None, None));
+        let same = OfAll {
+            first: 3.0,
+            mixed: false,
+        };
+        assert_eq!(v.radius, Some(same));
+        // a legacy one counts as what it was drawn as
+        let old = shapes::new_rect([0.0, 40.0], [30.0, 60.0], 5.0, OperationId::from_wire(1));
+        let (d, sel) = project(vec![rect(0.0, 3.0), old]);
+        assert!(drawn_values(&d, &sel).unwrap().radius.unwrap().mixed);
+        let (d, sel) = project(vec![polygon(5, Some(0.4), 0.0), polygon(7, Some(0.4), 0.0)]);
+        let v = drawn_values(&d, &sel).unwrap();
+        assert_eq!((v.kind, v.radius), (DrawnKind::Star, None));
+        assert!(v.corners.unwrap().mixed && !v.ratio.unwrap().mixed);
+    }
+
+    #[test]
+    fn different_kinds_and_drill_points_have_no_value_in_common() {
+        let (star, hex) = (polygon(5, Some(0.4), 0.0), polygon(6, None, 0.0));
+        for other in [star, hex.clone(), shapes::new_point([5.0, 5.0], None)] {
+            let (d, sel) = project(vec![rect(0.0, 3.0), other]);
+            assert_eq!(drawn_values(&d, &sel), None);
+        }
+        let mut path = hex;
+        assert!(path.drop_primitive());
+        let (d, sel) = project(vec![path.clone()]);
+        let v = drawn_values(&d, &sel).unwrap();
+        assert_eq!((v.kind, v.radius, v.corners), (DrawnKind::Path, None, None));
+        let (d, sel) = project(vec![path.clone(), path]);
+        assert_eq!(drawn_values(&d, &sel), None);
+    }
+
+    #[test]
+    fn a_turned_shape_has_a_size_of_its_own() {
+        let mut l = rect(0.0, 0.0);
+        shapes::rotate_about(&mut l, 20.0, 10.0, 30.0);
+        let (d, sel) = project(vec![l]);
+        let v = drawn_values(&d, &sel).unwrap();
+        let [w, h] = v.size.unwrap();
+        assert!((w - 40.0).abs() < 1e-9 && (h - 20.0).abs() < 1e-9);
+        assert!((v.turned.unwrap() - 30.0).abs() < 1e-9);
+        // its width is that along its side, and changing it keeps the turn
+        let p = d.loops[0].primitive().unwrap();
+        let wider = p.with(Value::Width(50.0)).unwrap();
+        assert_eq!((wider.extent()[0], wider.turn_deg()), (50.0, p.turn_deg()));
+        // a circle has no sides to be along
+        let c = Drawing::Circle {
+            centre: [20.0, 10.0],
+            radius: 5.0,
+        };
+        let mut l = c.shape().unwrap();
+        shapes::rotate_about(&mut l, 0.0, 0.0, 30.0);
+        let (d, sel) = project(vec![l]);
+        assert_eq!(drawn_values(&d, &sel).unwrap().size, None);
+    }
+
+    #[test]
+    fn what_cannot_be_changed_says_why() {
+        let (mut d, sel) = project(vec![rect(0.0, 0.0)]);
+        d.loops[0].lock = true;
+        assert_eq!(drawn_values(&d, &sel).unwrap().off, Some(why::LOCKED));
+    }
+}

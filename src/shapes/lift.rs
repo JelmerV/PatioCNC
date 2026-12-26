@@ -12,6 +12,7 @@ use crate::curve::{dist, Contour, Pt};
 use crate::i18n::{self, n_};
 use crate::model::native::NativeError;
 use crate::model::LoopData;
+use std::collections::BTreeSet;
 use std::f64::consts::TAU;
 
 /// How far (mm) the outline of the primitive that a drawn rectangle, ellipse or circle becomes may lie from its polyline: what an edit
@@ -76,14 +77,8 @@ impl LoopData {
         if self.is_native() {
             return Err(LiftError::Curve);
         }
-        if self.pt.is_some() {
-            return Err(LiftError::DrillPoint);
-        }
-        if self.fj.is_some() {
-            return Err(LiftError::Fingers);
-        }
-        if self.fillet.is_some() && self.rc.is_none() && fillet_radius(self).is_some() {
-            return Err(LiftError::Fillet);
+        if let Some(e) = self.keeps_polyline() {
+            return Err(e);
         }
         if let Some(p) = drawn_primitive(self) {
             // it has other points and may start at another place, and the chosen start is counted from there
@@ -97,6 +92,51 @@ impl LoopData {
         }
         let c = through_points(self).ok_or(LiftError::TooFewPoints)?;
         self.set_native(c, None).map_err(LiftError::Native)
+    }
+
+    /// What a polyline would lose as a curve shape: such a one is not lifted. A quick look, for the state of a button.
+    pub fn keeps_polyline(&self) -> Option<LiftError> {
+        if self.is_native() {
+            None
+        } else if self.pt.is_some() {
+            Some(LiftError::DrillPoint)
+        } else if self.fj.is_some() {
+            Some(LiftError::Fingers)
+        } else if self.fillet.is_some() && self.rc.is_none() && fillet_radius(self).is_some() {
+            Some(LiftError::Fillet)
+        } else {
+            None
+        }
+    }
+
+    /// Of the nodes that Edit points shows of this shape ([`LoopData::lifted`]), the points in `pts` that `nodes` are: each at the same
+    /// place, and of several there the one that comes as late among them. A shape that is no curve has its points as nodes.
+    pub fn points_at_nodes(&self, nodes: &BTreeSet<usize>) -> BTreeSet<usize> {
+        let Ok(l) = self.lifted() else {
+            return nodes.clone();
+        };
+        let Some(n) = l.native() else {
+            return nodes.clone();
+        };
+        let c = n.contour();
+        let at: Vec<Pt> = (0..c.node_count()).filter_map(|k| c.node(k)).collect();
+        let pts: Vec<Pt> = iter_points(self).collect();
+        let place = |k: &usize| {
+            let p = *at.get(*k)?;
+            let before = at[..*k].iter().filter(|q| dist(**q, p) <= ON_MM).count();
+            let here = pts
+                .iter()
+                .enumerate()
+                .filter(|(_, q)| dist(**q, p) <= ON_MM);
+            let nearest = || {
+                let all = pts.iter().enumerate();
+                all.min_by(|a, b| dist(*a.1, p).total_cmp(&dist(*b.1, p)))
+            };
+            here.map(|(i, _)| i)
+                .nth(before)
+                .or_else(|| nearest().map(|(i, _)| i))
+        };
+        nodes.iter().filter_map(place).collect()
     }
 
     /// The curve shape this one is or can be lifted to ([`LoopData::lift_native`]).

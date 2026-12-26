@@ -145,6 +145,7 @@ fn the_registry_is_sound() {
             "corners",
             "offset",
             "clean",
+            "to_curve",
             "nest",
             "fingers",
             "fit_joints",

@@ -212,8 +212,10 @@ fn join_after_trim(d: &mut crate::model::ProjectData, t: usize, n_before: usize)
         }
     }
     // a curve shape next to the cut keeps its curve: Clean up's Join would make a polyline of it with the pieces, and
-    // nothing here names it (Trim's own pieces are polylines, native curves CV4a)
-    scope.retain(|&j| !d.loops[j].is_native());
+    // nothing here names it (Trim's own pieces are polylines, native curves CV4a). One of straight lines alone, as the Line tool draws,
+    // has no curve to lose
+    let curved = |l: &LoopData| l.native().is_some_and(|n| !n.contour().only_lines());
+    scope.retain(|&j| !curved(&d.loops[j]));
     let opts = crate::cleanup::Options {
         join: true,
         duplicates: false,

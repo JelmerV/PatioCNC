@@ -303,3 +303,21 @@ fn a_polyline_rectangle_in_a_moved_set_stays_one() {
         assert!(shapes::is_rect(s.shape(id)) && !s.shape(id).is_native());
     }
 }
+
+/// A fit leaves an ellipse as it was drawn, so in a set that was moved and turned it stays the same curve to the last digit.
+#[test]
+fn an_untouched_curve_in_a_moved_set_stays_a_curve() {
+    let mut s = set(1.0 / 3.0, false, false);
+    let round = |l: &&LoopData| matches!(drawn_as(l), Some(DrawnAs::Ellipse));
+    let id = s.doc.data().loops.iter().find(round).expect("drawn").id;
+    for by in [0.0, 90.0, 30.0] {
+        s.shift([INCH / 32.0, 31.0 / 3.0]);
+        s.each(|l| shapes::rotate_about(l, 500.0, 300.0, by));
+        let was = s.shape(id).clone();
+        assert!(was.primitive().is_some());
+        for t in [9.0, 6.0] {
+            s.thick(t);
+            assert_eq!(s.shape(id), &was, "turned by {by}, {t} mm");
+        }
+    }
+}

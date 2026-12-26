@@ -126,7 +126,7 @@ A manual tab and a chosen start are places on one shape's outline. As built in A
 7. **The chosen start follows the same rules.** An outline that is opened loses it, and gets none when it is closed again.
 8. **Removing a duplicate changes nothing on the shape that stays**, which may be locked, in a locked layer or not selected. It takes the tabs of the operations it is linked to, because tabs are kept in the operation (for a shape in a group: in the group, which can then gain a tab). It does not take the start, and it is not linked to an operation: a tab of an operation that cuts it only by its layer goes.
 
-In a drag every frame counts from the shape as it was when the drag began.
+In a drag every frame counts from the shape as it was when the drag began. A gesture can hold several edits (values typed in one field after another with Tab): each counts from where it began itself, after the ones before it (`Document::frame`).
 
 **Tools that still replace a shape by new ones**, and lose its tabs and start as before: Combine, Offset without the originals, Dogbones, Finger joints, a text whose number of letters changes, and an inlay plug that is made again. AC3b (Dogbones), AC3c (Offset) and AC3d (Combine) state their successors when they make curves.
 

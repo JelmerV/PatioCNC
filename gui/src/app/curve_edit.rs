@@ -166,6 +166,24 @@ impl App {
         fmt_fine_len(self.ui.disp_in, mm)
     }
 
+    /// The selected nodes of the curve being edited stay on the points they were on after a step that is no edit of its nodes. `was` is
+    /// the curve before it, and `place` where a place of it is now.
+    pub(crate) fn follow_nodes(
+        &mut self,
+        was: Option<(ObjectId, Rc<Contour>)>,
+        place: impl Fn([f64; 2]) -> [f64; 2],
+    ) {
+        let (Some((id, was)), Some((now_id, now))) = (was, self.edited_curve()) else {
+            return;
+        };
+        if id == now_id && was != now {
+            type Nodes = std::collections::BTreeSet<usize>;
+            let after = |sel: &Nodes| patiocnc_core::shapes::nodes_after(&was, &now, sel, &place);
+            self.canvas.node_corners = after(&self.canvas.node_corners);
+            self.canvas.node_sel = after(&self.canvas.node_sel);
+        }
+    }
+
     /// Reverses the curves in the selection; the selected nodes of the edited curve stay on the same points (only when that
     /// curve is in the selection: otherwise it is not reversed and its nodes keep their numbers).
     pub fn reverse_selected_curves(&mut self) {

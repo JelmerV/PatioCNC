@@ -23,6 +23,8 @@ pub struct TileFillTool {
     whole: bool,
     min_area_mm2: f64,
     pub revision: u64,
+    /// For the corners of a fillet, which can change in the project meanwhile.
+    seen: Option<patiocnc_core::shapes::Seen>,
 }
 
 impl Default for TileFillTool {
@@ -54,11 +56,19 @@ impl Default for TileFillTool {
             whole: false,
             min_area_mm2: 1.0,
             revision: 0,
+            seen: None,
         }
     }
 }
 
 impl TileFillTool {
+    /// Has the picked corners of a fillet keep up with what changed in the project while the window is open.
+    pub fn keep_up(&mut self, d: &patiocnc_core::model::ProjectData) {
+        if let Some(f) = &mut self.geometry {
+            patiocnc_core::shapes::keep_up(d, self.editing, f, &mut self.seen);
+        }
+    }
+
     pub fn feature(&self) -> Feature {
         self.geometry.clone().unwrap_or_else(|| Feature::Tile {
             fill: self.fill.clone(),

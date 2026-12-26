@@ -24,7 +24,7 @@ which is not changed. PutiaCNC projects still open.
   now works on nodes in shapes of straight lines too.
 - **The design tools work on groups** without opening them, such as Offset, Fillet, Combine and Tile Fill.
 - **Linked offsets, fillets, tile fills and inlays stay linked in a group.** An inlay whose pocket would need more than one plug is
-  refused, with the reason.
+  refused, with the reason. A linked fillet on selected corners stays on them when you mirror, reverse or add points to its source.
 - **Layers and Objects are two lists.** Click a layer to select what is on it; drag in Objects to move shapes into or out of a group.
 - **A click takes the outline you touch**, no longer the empty inside of a shape. In Operations it takes the whole group, but one shape of an
   imported drawing.

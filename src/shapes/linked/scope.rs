@@ -410,6 +410,11 @@ pub(crate) fn carry(
         let b = bbox(&loops[shape(loops, id)?])?;
         Some([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0])
     };
+    if inst.mirror {
+        for l in to {
+            super::super::numbers::mirrored(groups, l);
+        }
+    }
     for f in groups.iter_mut().filter_map(|g| g.linked.as_mut()) {
         match f {
             Feature::Tile { fill } => {
@@ -435,22 +440,6 @@ pub(crate) fn carry(
                 let plug = *plug;
                 if turned && !(ops.iter()).any(|o| o.id == plug && o.p.piece.is_some()) {
                     super::placed::carry(f, inst, out);
-                }
-            }
-            // a mirrored closed outline lists its points the other way round
-            Feature::Fillet {
-                source,
-                corners: Some(corners),
-                ..
-            } if inst.mirror => {
-                let Some(l) = shape(from, *source).map(|i| &from[i]) else {
-                    continue;
-                };
-                let n = l.pts.len() / 2;
-                if l.closed() && n > 2 {
-                    *corners = (corners.iter().filter(|&&i| i < n))
-                        .map(|&i| n - 1 - i)
-                        .collect();
                 }
             }
             Feature::Offset { .. } | Feature::Fillet { .. } => {}

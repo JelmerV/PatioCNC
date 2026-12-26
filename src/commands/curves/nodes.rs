@@ -84,7 +84,7 @@ pub fn delete_nodes(
         c.without_nodes(nodes)
     };
     let c = c.map_err(CurveCommandError::Curve)?;
-    put_contour(doc, id, c, i18n::tr("Delete nodes"), false)
+    put_contour(doc, id, c, i18n::tr("Delete nodes"), None)
 }
 
 /// Deletes segment `seg` of the curve `id` ([`Contour::without_seg`]): a closed curve opens there, an open one becomes the pieces

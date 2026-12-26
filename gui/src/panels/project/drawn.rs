@@ -128,9 +128,17 @@ pub(super) fn fields(ui: &mut Ui, data: &ProjectData, sel: &Selection) -> Option
 
 impl App {
     /// A value typed for the selected shapes: a frame of one undo step.
-    pub(super) fn type_drawn_value(&mut self, sel: &Selection, value: PrimitiveValue) {
+    pub(crate) fn type_drawn_value(&mut self, sel: &Selection, value: PrimitiveValue) {
+        let curve = self.edited_curve();
         let r = set_primitive_value(&mut self.doc, sel, value, true);
         self.curve_command(r);
+        // the same corners have the same numbers, until there are more or fewer of them
+        let count = |c: &Option<(_, std::rc::Rc<patiocnc_core::curve::Contour>)>| {
+            c.as_ref().map(|(_, c)| c.node_count())
+        };
+        if count(&curve) != count(&self.edited_curve()) {
+            self.follow_nodes(curve, |p| p);
+        }
     }
 }
 
@@ -205,6 +213,34 @@ mod tests {
         }
         /// Clicks the field, types `value` over what is in it and presses Enter.
         fn type_in(&mut self, key: &str, value: &str) {
+            self.click(key);
+            self.write(value);
+            self.press(Key::Enter);
+        }
+        fn write(&mut self, value: &str) {
+            for c in value.chars() {
+                self.frame(vec![Event::Text(c.into())]);
+            }
+        }
+        /// Presses the key and lets three frames pass.
+        fn press(&mut self, key: Key) {
+            self.frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
+            for _ in 0..3 {
+                self.frame(vec![]);
+            }
+        }
+        /// Types `value` over what is in the field with the keyboard and goes on with Tab.
+        fn tab(&mut self, value: &str) {
+            self.write(value);
+            self.press(Key::Tab);
+        }
+        fn click(&mut self, key: &str) {
             let pos = self.field(key).expect("the field is shown");
             for pressed in [true, false] {
                 let button = PointerButton::Primary;
@@ -219,19 +255,6 @@ mod tests {
                     },
                 ]);
             }
-            for _ in 0..3 {
-                self.frame(vec![]);
-            }
-            for c in value.chars() {
-                self.frame(vec![Event::Text(c.into())]);
-            }
-            self.frame(vec![Event::Key {
-                key: Key::Enter,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: Modifiers::NONE,
-            }]);
             for _ in 0..3 {
                 self.frame(vec![]);
             }
@@ -345,6 +368,109 @@ mod tests {
         let closed = true;
         let r = Rig::new(&[Drawing::Line { points, closed }]);
         assert!(r.says("Plain path"), "{:?}", r.texts);
+    }
+
+    /// The box (mm) and corner radius of the drawn shapes, those of groups included.
+    fn sizes(a: &App) -> Vec<([f64; 4], Option<f64>)> {
+        let d = a.doc.data();
+        let all = d.loops.iter().chain(d.parts.iter().flat_map(|p| &p.loops));
+        let round = |b: [f64; 4]| b.map(|v| (v * 1000.0).round() / 1000.0);
+        let size = |l| Some((round(shapes::bbox(l)?), shapes::corner_radius(l)));
+        all.filter_map(size).collect()
+    }
+
+    /// Goes through the fields with Tab from the first of `typed`, typing each in turn (`None`: past it), ends with Enter, and looks at
+    /// the undo steps: one, which takes back all of it, as with X, Y and the size of any shape.
+    fn typed_through(r: &mut Rig, first: &str, typed: &[Option<&str>]) {
+        let (was, steps) = (sizes(&r.app), r.steps());
+        r.click(first);
+        let (last, rest) = typed.split_last().expect("something typed");
+        for value in rest {
+            r.tab(value.unwrap_or_default());
+        }
+        r.write(last.expect("typed"));
+        r.press(Key::Enter);
+        let is = sizes(&r.app);
+        assert_eq!(r.steps(), steps + 1);
+        r.app.do_undo();
+        assert_eq!(sizes(&r.app), was);
+        r.app.do_redo();
+        assert_eq!(sizes(&r.app), is);
+    }
+
+    /// Tab keeps the keyboard in the window, so all that is typed before Enter is one gesture: a field took back what was typed in the
+    /// ones before it.
+    #[test]
+    fn values_typed_with_tab_between_them_all_count() {
+        let mut r = Rig::new(&[rect(20.0, 4.0)]);
+        // a stop between the two sections
+        let all = [Some("30"), None, Some("90"), Some("50"), None, Some("7")];
+        typed_through(&mut r, "shape_x", &all);
+        assert_eq!(sizes(&r.app), [([30.0, 20.0, 120.0, 70.0], Some(7.0))]);
+
+        let mut app = Rig::new(&[rect(20.0, 4.0)]).app;
+        app.edit(None, |d| {
+            shapes::rotate_about(&mut d.loops[0], 50.0, 40.0, 30.0)
+        });
+        let mut r = Rig::of(app);
+        typed_through(&mut r, "drawn_w", &[Some("90"), Some("50"), Some("7")]);
+        let l = &r.app.doc.data().loops[0];
+        assert_eq!(l.primitive().expect("drawn").extent(), [90.0, 50.0]);
+        assert_eq!(shapes::corner_radius(l), Some(7.0));
+
+        let mut r = Rig::new(&[polygon(Some(0.5))]);
+        typed_through(&mut r, "drawn_corners", &[Some("8"), Some("30")]);
+        let is = shapes::drawn_as(&r.app.doc.data().loops[0]);
+        let ratio = Some(0.3);
+        assert_eq!(is, Some(DrawnAs::Polygon { corners: 8, ratio }));
+
+        let mut r = Rig::new(&[polygon(None)]);
+        typed_through(&mut r, "shape_w", &[Some("80"), None, None, Some("8")]);
+        let l = &r.app.doc.data().loops[0];
+        let (corners, ratio) = (8, None);
+        let is = shapes::drawn_as(l);
+        assert_eq!(is, Some(DrawnAs::Polygon { corners, ratio }));
+        // drawn with a corner up: its width is across its own axis
+        let wide = l.primitive().expect("drawn").extent()[1];
+        assert!(wide > 70.0, "{wide} mm: the width typed first is gone");
+    }
+
+    /// Two loose rectangles, the group of them, whose rows are the box and the name, and that group opened.
+    #[test]
+    fn values_typed_with_tab_for_several_shapes_and_for_a_group_all_count() {
+        for case in ["loose", "group", "opened group"] {
+            let mut app = Rig::new(&[rect(20.0, 4.0), rect(120.0, 9.0)]).app;
+            if case != "loose" {
+                app.group_selection();
+                assert_eq!(app.doc.data().loops.len(), 0);
+            }
+            if case == "opened group" {
+                app.edit_group();
+                let all: Selection = app.doc.data().loops.iter().map(|l| l.id).collect();
+                assert_eq!(all.len(), 2, "it is open");
+                app.doc.set_selection(all);
+            }
+            let mut r = Rig::of(app);
+            // the box is 160 x 40: twice as wide, then half as high again
+            let mut all = vec![Some("30"), None, Some("320"), Some("60")];
+            let radii = match case {
+                "group" => [Some(4.0), Some(9.0)],
+                _ => {
+                    all.extend([None, Some("7")]);
+                    [Some(7.0); 2]
+                }
+            };
+            typed_through(&mut r, "shape_x", &all);
+            let is = sizes(&r.app);
+            let size = |b: [f64; 4]| [b[2] - b[0], b[3] - b[1]];
+            for ((b, radius), want) in is.iter().zip(radii) {
+                assert_eq!((size(*b), *radius), ([120.0, 60.0], want), "{case}");
+            }
+            let d = r.app.doc.data();
+            let b = patiocnc_core::parts::selection_bbox(d, r.app.doc.selection());
+            let b = b.expect("a box").map(f64::round);
+            assert_eq!(b, [30.0, 20.0, 350.0, 80.0], "{case}");
+        }
     }
 
     #[test]

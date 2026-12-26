@@ -7,7 +7,7 @@
 //! refused by the document (`EditError::TooManyCurvePoints`).
 use crate::curve::{Contour, CurveError, Remap, Seg, SegType};
 use crate::document::edit::EditError;
-use crate::document::Document;
+use crate::document::{Document, FrameOf};
 use crate::ids::ObjectId;
 use crate::model::native::NativeError;
 use crate::model::{LoopData, ProjectData};
@@ -108,29 +108,31 @@ fn nodes_editable(doc: &Document, id: ObjectId) -> Result<(), CurveCommandError>
     }
 }
 
-/// Gives each shape of `sel`, those of groups included, the outline `f` makes for it, as one step called `label` or (`continuous`) a
-/// frame of the open gesture; the value is how many it made one for. `f` gets the project it looks at, where the shapes of groups are
-/// loose, and an error of it changes nothing. Manual tabs and chosen starts go along as `how` says.
+/// Gives each shape of `sel`, those of groups included, the outline `f` makes for it, as one step called `label` or, with
+/// `began`, a frame of the open gesture that is worked out from there ([`Document::frame`]); the value is how many it made one for.
+/// `f` gets the project it looks at, where the shapes of groups are loose, and an error of it changes nothing. Manual tabs and
+/// chosen starts go along as `how` says.
 fn each(
     doc: &mut Document,
     sel: &Selection,
     label: &str,
     how: Kept,
-    continuous: bool,
+    began: Option<&ProjectData>,
     mut f: impl FnMut(&ProjectData, &LoopData) -> Result<Option<LoopData>, CurveCommandError>,
 ) -> Result<Outcome<usize>, CurveCommandError> {
     if !lift::needs(doc.data(), sel) {
         editable(doc, sel)?;
-        let d = doc.data();
+        let d = began.unwrap_or(doc.data());
         let mut done = vec![];
         for l in d.loops.iter().filter(|l| sel.contains(&l.id)) {
             done.extend(f(d, l)?);
         }
         let n = done.len();
-        let o = reshape(doc, Some(label), done, how, continuous)?;
+        let o = reshape(doc, Some(label), done, how, began)?;
         return Ok(super::outcome(doc, n, o.changed));
     }
-    let lifted = lift::lift(doc.data(), sel).map_err(CurveCommandError::NotEditable)?;
+    let from = began.unwrap_or(doc.data());
+    let lifted = lift::lift(from, sel).map_err(CurveCommandError::NotEditable)?;
     if let Some(why) = why::editable(&lifted.data, &lifted.selection) {
         return Err(CurveCommandError::NotEditable(why));
     }
@@ -141,7 +143,7 @@ fn each(
         }
     }
     let n = done.len();
-    let mut working = doc.data().clone();
+    let mut working = from.clone();
     let tool = |d: &mut ProjectData, _: &Selection| {
         let mut became = Succession::default();
         for l in &mut d.loops {
@@ -153,7 +155,7 @@ fn each(
         Ok((Selection::new(), lift::Made::new()))
     };
     lift::through(&mut working, sel, tool, sel).map_err(CurveCommandError::NotEditable)?;
-    let o = if continuous {
+    let o = if began.is_some() {
         super::run_continuous(doc, Some(label), |d| *d = working)?
     } else {
         super::run(doc, Some(label), |d| *d = working)?
@@ -219,20 +221,26 @@ pub fn set_contour(
     continuous: bool,
 ) -> Result<Outcome<()>, CurveCommandError> {
     nodes_editable(doc, id)?;
-    put_contour(doc, id, c, i18n::tr("Edit curve"), continuous)
+    let label = i18n::tr("Edit curve");
+    if continuous {
+        return doc.frame(FrameOf::Outline(id), |doc, began| {
+            put_contour(doc, id, c, label, Some(began))
+        });
+    }
+    put_contour(doc, id, c, label, None)
 }
 
-/// [`set_contour`] of a curve that may be edited, as the step called `label`.
+/// [`set_contour`] of a curve that may be edited, as the step called `label` or a frame of the edit that `began` there.
 fn put_contour(
     doc: &mut Document,
     id: ObjectId,
     c: Contour,
     label: &str,
-    continuous: bool,
+    began: Option<&ProjectData>,
 ) -> Result<Outcome<()>, CurveCommandError> {
     let old = doc.data().loops.iter().find(|l| l.id == id);
     let old = old.ok_or(CurveCommandError::NotCurved)?;
-    let before = doc.shape_before_gesture(id).filter(|_| continuous);
+    let before = began.and_then(|b| b.loops.iter().find(|l| l.id == id));
     let same = |l: &&LoopData| match l.native() {
         Some(n) => *n.contour() == c,
         // a look at the box first: lifting is work, and this is asked for every frame of a drag
@@ -259,7 +267,7 @@ fn put_contour(
             new
         }
     };
-    let put = |doc: &mut Document| reshape(doc, Some(label), vec![new], Kept::Along, continuous);
+    let put = |doc: &mut Document| reshape(doc, Some(label), vec![new], Kept::Along, began);
     Ok(doc.on_purpose(put)?)
 }
 
@@ -372,7 +380,7 @@ pub fn reverse_curves(
     sel: &Selection,
 ) -> Result<Outcome<usize>, CurveCommandError> {
     let label = i18n::tr("Reverse curve");
-    each(doc, sel, label, Kept::Nearest, false, |_, l| {
+    each(doc, sel, label, Kept::Nearest, None, |_, l| {
         if !l.is_native() {
             return Ok(None);
         }

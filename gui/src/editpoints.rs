@@ -332,6 +332,41 @@ mod tests {
             .contains("stop editing points"));
     }
 
+    /// Selected points are numbers: after a mirror, an undone step or another number of corners they are on the same points, or let go.
+    #[test]
+    fn the_selected_points_stay_on_their_points() {
+        use patiocnc_core::curve::primitive::PrimitiveValue;
+        let at = |a: &App| -> Vec<[f64; 2]> {
+            let (_, c) = a.edited_curve().expect("a curve");
+            let sel = a.canvas.node_sel.iter();
+            sel.filter_map(|&k| c.node(k)).collect()
+        };
+        for curve in [false, true] {
+            let mut a = polygon_app();
+            a.edit(None, |d| d.loops[0].rc = Some(0.0));
+            let sel = a.doc.selection().clone();
+            if curve {
+                patiocnc_core::commands::curves::convert_to_curves(&mut a.doc, &sel, None)
+                    .expect("converts");
+            }
+            a.canvas.node_sel = [1].into_iter().collect();
+            let [p] = at(&a)[..] else { panic!("one point") };
+            let b = shapes::bbox(&a.doc.data().loops[0]).expect("a box");
+            a.mirror_selection(true);
+            let image = [b[0] + b[2] - p[0], p[1]];
+            let near = |q: &[[f64; 2]], p: [f64; 2]| {
+                q.len() == 1 && (q[0][0] - p[0]).hypot(q[0][1] - p[1]) < 0.002
+            };
+            assert!(near(&at(&a), image), "curve {curve}: {:?}", at(&a));
+            a.do_undo();
+            // the point that is there now
+            assert!(near(&at(&a), image), "curve {curve}: {:?}", at(&a));
+            a.canvas.node_sel = [1].into_iter().collect();
+            a.type_drawn_value(&sel, PrimitiveValue::Radius(2.0));
+            assert_eq!(at(&a), [[0.0; 2]; 0], "no corner is there any more");
+        }
+    }
+
     /// The window on a curve shows the selected node's position and arc radius without writing them back: drawing it
     /// leaves the curve as it is and no undo step.
     #[test]

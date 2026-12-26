@@ -29,6 +29,7 @@ pub(crate) mod label;
 pub(crate) use derive::changes as derive_changes;
 pub use draft::Draft;
 use edit::{Change, EditError};
+pub(crate) use gesture_end::FrameOf;
 pub use gesture_end::{GestureFailure, GesturesEnded};
 use journaled::LibrarySync;
 
@@ -108,6 +109,8 @@ pub struct Document {
     edit_snap: Option<(u64, Arc<ProjectData>)>,
     /// An open typed gesture ([`Document::apply_continuous`]) and whether the project was dirty before it.
     gesture: Option<(Gesture, bool)>,
+    /// The edits that may go on with its next frame ([`Document::frame`]).
+    runs: Vec<gesture_end::Run>,
     /// Library syncs that arrived during a typed gesture: applied in order when it closes.
     deferred: Vec<LibrarySync>,
     /// Labels of the undo and redo steps library syncs discarded since [`Document::take_dropped_steps`] last asked.
@@ -158,6 +161,7 @@ impl Document {
             edit_ver: 0,
             edit_snap: None,
             gesture: None,
+            runs: Vec::new(),
             deferred: Vec::new(),
             dropped: Vec::new(),
             refused: None,
@@ -375,6 +379,7 @@ impl Document {
         let mut changed = Changed::default();
         if let Some((gesture, before_modified)) = self.gesture.take() {
             self.working = None;
+            self.runs.clear();
             // what followed is taken back with the gesture: nothing to say about it
             self.followed = None;
             let mut sel = self.sel.clone();
@@ -424,6 +429,7 @@ impl Document {
             return false;
         };
         self.working = None;
+        self.runs.clear();
         let sel = self.sel.clone();
         match gesture.commit(&mut self.hist, &mut self.file.data, &sel) {
             Ok(true) => self.gestures_ended.steps += 1,
@@ -678,6 +684,7 @@ impl Document {
             edit_ver: self.edit_ver | SCRATCH_VER,
             edit_snap: None,
             gesture: None,
+            runs: Vec::new(),
             deferred: Vec::new(),
             dropped: Vec::new(),
             refused: None,

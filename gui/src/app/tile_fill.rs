@@ -104,6 +104,7 @@ impl App {
             app.canvas.ghost.clear_if(TOOL);
             return;
         }
+        app.tools.tile_fill.keep_up(app.doc.data());
         let selected = selected_outlines(app).ok().flatten();
         let selected_bounds = patiocnc_core::shapes::bbox_many(
             app.doc
@@ -267,6 +268,59 @@ mod tests {
             shapes::delete_shapes(d, &[source].into_iter().collect());
         });
         assert!(app.export_blocked().unwrap().contains("Linked Offset"));
+    }
+
+    /// The Linked Fillet window is open while its source is mirrored: OK rounds the corner that was picked, not the one that has its
+    /// number now.
+    #[test]
+    fn a_fillet_window_keeps_up_with_its_source() {
+        let mut app = App::new(None);
+        app.edit(None, |d| d.loops.clear());
+        let (a, b) = ([20.0, 20.0], [80.0, 60.0]);
+        let radius = 0.0;
+        assert!(app.add_drawn(&shapes::Drawing::Rect { a, b, radius }));
+        let source = app.doc.data().loops[0].id;
+        let feature = Feature::Fillet {
+            source,
+            radius_mm: 6.0,
+            corners: Some([0].into()),
+            point_count: Some(4),
+        };
+        assert_eq!(app.apply_linked_feature(None, feature), None);
+        app.edit_linked_feature();
+        let ctx = eframe::egui::Context::default();
+        let show = |app: &mut App| {
+            let _ = crate::headless::run_pass(&ctx, Default::default(), |ctx| {
+                app.tile_fill_dialog(ctx)
+            });
+        };
+        show(&mut app);
+        app.doc.set_selection([source].into());
+        app.mirror_selection(true);
+        show(&mut app);
+        let (editing, feature) = (app.tools.tile_fill.editing, app.tools.tile_fill.feature());
+        assert_eq!(app.apply_linked_feature(editing, feature), None);
+        let d = app.doc.data();
+        let made = d.loops.iter().find(|l| l.id != source).expect("a result");
+        let has = |p: [i64; 2]| made.pts.chunks(2).any(|q| q == p);
+        assert!(has([20_000, 20_000]) && !has([80_000, 20_000]));
+        // corners that are only in the window say that they have to be picked again
+        let Feature::Fillet { radius_mm, .. } = app.tools.tile_fill.feature() else {
+            panic!("a fillet");
+        };
+        let feature = Feature::Fillet {
+            source,
+            radius_mm,
+            corners: Some([2].into()),
+            point_count: Some(4),
+        };
+        app.tools.tile_fill.open_geometry(None, feature);
+        show(&mut app);
+        app.doc.set_selection([source].into());
+        app.mirror_selection(false);
+        show(&mut app);
+        let said = app.apply_linked_feature(None, app.tools.tile_fill.feature());
+        assert!(said.is_some_and(|m| m.contains("point count changed")));
     }
 
     #[test]

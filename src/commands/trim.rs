@@ -166,7 +166,7 @@ pub fn extend(doc: &mut Document, id: ObjectId, r: LoopData) -> Result<Outcome<(
             });
         })?
     } else {
-        reshape(doc, None, vec![LoopData { id, ..r }], Kept::Nearest, false)?
+        reshape(doc, None, vec![LoopData { id, ..r }], Kept::Nearest, None)?
     };
     doc.sel_mut().clear();
     Ok(o)

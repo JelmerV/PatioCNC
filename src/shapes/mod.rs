@@ -13,6 +13,7 @@ pub(crate) mod keep;
 mod lift;
 pub mod linked;
 mod linked_offset;
+pub(crate) mod numbers;
 mod offset;
 mod ops;
 mod plug;
@@ -36,6 +37,7 @@ pub use edit::{
 pub(crate) use lift::rect_along;
 pub use lift::LiftError;
 pub use linked_offset::{LinkedOffset, LinkedOffsetError, OffsetSide};
+pub use numbers::{keep_up, nodes_after, Seen};
 pub use offset::{offset_loop, offset_loop_with_join};
 pub(crate) use ops::keep_new_tabs;
 pub use ops::{

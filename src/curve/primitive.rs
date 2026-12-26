@@ -542,6 +542,17 @@ impl Primitive {
         .settled()
     }
 
+    /// Whether the corners of the two records have the same numbers: they are of one form, and run the same way round.
+    pub fn lists_as(&self, other: &Self) -> bool {
+        let form = match (self.form, other.form) {
+            (Form::Polygon { ratio: a, .. }, Form::Polygon { ratio: b, .. }) => {
+                a.is_some() == b.is_some()
+            }
+            (a, b) => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+        };
+        form && self.reversed == other.reversed && self.mirrored == other.mirrored
+    }
+
     /// The same outline running the other way round, from the same node.
     pub fn turned_round(self) -> Self {
         Self {

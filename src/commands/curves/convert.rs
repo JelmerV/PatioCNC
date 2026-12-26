@@ -4,7 +4,7 @@
 use super::{each, CurveCommandError};
 use crate::commands::{outcome, Outcome};
 use crate::curve::primitive::PrimitiveValue;
-use crate::document::Document;
+use crate::document::{Document, FrameOf};
 use crate::i18n;
 use crate::ids::ObjectId;
 use crate::model::{LoopData, ProjectData};
@@ -46,7 +46,7 @@ pub fn convert_to_curves(
 ) -> Result<Outcome<Converted>, CurveCommandError> {
     let mut done = Converted::default();
     let label = i18n::tr("Convert to curve");
-    let o = each(doc, sel, label, Kept::Nearest, false, |d, l| {
+    let o = each(doc, sel, label, Kept::Nearest, None, |d, l| {
         Ok(done.convert(d, l, recognise))
     })?;
     Ok(outcome(doc, done, o.changed))
@@ -136,7 +136,7 @@ pub fn convert_to_paths(
         let (fillet, fingers) = (new.fillet.take(), new.fj.take());
         Ok((fillet.is_some() || fingers.is_some()).then_some(new))
     };
-    doc.on_purpose(|doc| each(doc, sel, label, Kept::Nearest, false, to_path))
+    doc.on_purpose(|doc| each(doc, sel, label, Kept::Nearest, None, to_path))
 }
 
 /// Turns the curved shapes in `sel` into polylines of their current points: the deliberate conversion (within 0.005 mm of
@@ -151,13 +151,14 @@ pub fn convert_to_polylines(
         new.drop_native();
         Ok(l.is_native().then_some(new))
     };
-    doc.on_purpose(|doc| each(doc, sel, label, Kept::Nearest, false, to_polyline))
+    doc.on_purpose(|doc| each(doc, sel, label, Kept::Nearest, None, to_polyline))
 }
 
 /// Sets one value of the primitives in `sel` ([`crate::curve::primitive::Primitive::with`]) and builds them again; a drawn legacy
 /// rectangle, ellipse or circle becomes its primitive in the same step. A shape without such a value, or that cannot have this one,
-/// stays as it is; when that is because all are made from settings, it is said. With `continuous`, a frame of the open gesture; each
-/// loose one counts from the values it began with. Returns how many shapes have the value now.
+/// stays as it is; when that is because all are made from settings, it is said. With `continuous`, a frame of the open gesture: while only
+/// this value of these shapes changes, each frame counts from the shapes as they were before the first, so that a width dragged down and
+/// up again gives the corner radius back; what another field changed in between stays. Returns how many shapes have the value now.
 pub fn set_primitive_value(
     doc: &mut Document,
     sel: &Selection,
@@ -170,33 +171,32 @@ pub fn set_primitive_value(
         PrimitiveValue::Corners(_) => i18n::tr("Corners"),
         PrimitiveValue::Ratio(_) => i18n::tr("Star ratio"),
     };
-    let began: Vec<LoopData> = (sel.iter())
-        .filter_map(|id| {
-            doc.shape_before_gesture(*id)
-                .filter(|_| continuous)
-                .cloned()
-        })
-        .collect();
     let mut settings = None;
-    let o = each(doc, sel, label, Kept::Along, continuous, |d, l| {
-        let from = began.iter().find(|b| b.id == l.id).unwrap_or(l);
+    let with_value = |d: &ProjectData, l: &LoopData| {
         if let Some(why) = why::made_from_settings(d, l) {
             settings = Some(why);
             return Ok(None);
         }
-        if drawn_as(from).is_none() {
+        if drawn_as(l).is_none() {
             return Ok(None);
         }
-        let Ok(from) = from.lifted() else {
+        let Ok(mut new) = l.lifted() else {
             return Ok(None);
         };
-        let Some(p) = from.primitive().and_then(|p| p.with(value)) else {
+        let Some(p) = new.primitive().and_then(|p| p.with(value)) else {
             return Ok(None);
         };
-        let mut new = l.lifted()?;
         new.set_primitive(p)?;
         Ok(Some(new))
-    })?;
+    };
+    let o = if continuous {
+        let edit = FrameOf::Value(std::mem::discriminant(&value), sel.clone());
+        doc.frame(edit, |doc, began| {
+            each(doc, sel, label, Kept::Along, Some(began), with_value)
+        })?
+    } else {
+        each(doc, sel, label, Kept::Along, None, with_value)?
+    };
     match settings.filter(|_| o.value == 0) {
         Some(why) => Err(CurveCommandError::NotEditable(why)),
         None => Ok(o),

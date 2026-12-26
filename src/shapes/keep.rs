@@ -226,13 +226,19 @@ impl Succession {
         }
     }
 
-    /// Puts the manual tabs and chosen starts of the old shapes on what became of them. `d` holds the new shapes with their
-    /// final ids; whether it still holds the ones that go does not matter.
+    /// Puts the manual tabs and chosen starts of the old shapes on what became of them, and has the numbers of their points followed
+    /// ([`super::numbers`]). `d` holds the new shapes with their final ids; whether it still holds the ones that go does not matter.
     pub(crate) fn carry(self, d: &mut ProjectData) {
         if self.0.is_empty() {
             return;
         }
         let at = places(&d.loops);
+        for (old, _) in &self.0 {
+            // it goes on under its id, as a whole or as one of the pieces
+            if let Some(&i) = at.get(&old.id) {
+                super::numbers::edited(&mut d.groups, old, &d.loops[i], false);
+            }
+        }
         self.starts(&mut d.loops, &at);
         let olds: HashMap<ObjectId, &(LoopData, Became)> =
             self.0.iter().map(|s| (s.0.id, s)).collect();

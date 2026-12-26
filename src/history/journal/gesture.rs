@@ -3,10 +3,9 @@
 use std::collections::HashSet;
 use std::mem::discriminant;
 
-use crate::document::edit::{self, Applied, Change, EditError, ListEdit};
+use crate::document::edit::{self, Applied, Change, EditError};
 use crate::document::Changed;
-use crate::ids::{ObjectId, OperationId};
-use crate::model::{LoopData, Operation, ProjectData};
+use crate::model::ProjectData;
 
 use super::{apply_changes, footprints, prune_selection, selection_change, Journal, Selection};
 
@@ -24,25 +23,6 @@ impl Gesture {
             before: selection.clone(),
             inverse: Vec::new(),
         }
-    }
-
-    /// Shape `id` as it was when the gesture began, when the gesture changed it.
-    pub(crate) fn shape_before(&self, id: ObjectId) -> Option<&LoopData> {
-        self.inverse.iter().find_map(|c| match c {
-            Change::Shape(ListEdit::Replace { value, .. }) if value.id == id => Some(value),
-            _ => None,
-        })
-    }
-
-    /// Operation `id` as it was when the gesture began, when the gesture changed it.
-    pub(crate) fn operation_before(&self, id: OperationId) -> Option<&Operation> {
-        self.inverse.iter().find_map(|c| match c {
-            Change::Operation(e) => match &**e {
-                ListEdit::Replace { value, .. } if value.id == id => Some(value),
-                _ => None,
-            },
-            _ => None,
-        })
     }
 
     /// Applies one frame and joins it to the gesture. When it changed the drawing or the rest, `follow` is asked for the

@@ -80,6 +80,39 @@ fn run(args: &[&str], cfg: &Path) -> Output {
 fn stderr(o: &Output) -> String {
     String::from_utf8_lossy(&o.stderr).into_owned()
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn failed_stdout_is_an_export_error() {
+    let cfg = temp("full-stdout");
+    let input = project("outside_holes");
+    for args in [vec![input.as_str()], vec!["--check-post", "builtin:grbl"]] {
+        let result = Command::new(env!("CARGO_BIN_EXE_patio-gcode"))
+            .args(&args)
+            .env("PATIOCNC_CONFIG_DIR", &cfg)
+            .stdout(
+                fs::OpenOptions::new()
+                    .write(true)
+                    .open("/dev/full")
+                    .unwrap(),
+            )
+            .output()
+            .unwrap();
+        assert_eq!(
+            result.status.code(),
+            Some(1),
+            "{args:?}: {}",
+            stderr(&result)
+        );
+        assert!(
+            stderr(&result).contains("cannot write"),
+            "{}",
+            stderr(&result)
+        );
+    }
+    fs::remove_dir_all(cfg).unwrap();
+}
+
 fn files_in(d: &Path) -> Vec<String> {
     let mut v: Vec<String> = fs::read_dir(d)
         .unwrap()

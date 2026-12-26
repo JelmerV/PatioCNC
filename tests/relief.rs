@@ -794,3 +794,41 @@ fn a_relief_at_the_top_everywhere_is_not_cut_and_says_so() {
     let e = generate(&d, Units::Metric).unwrap_err();
     assert!(e.contains("nothing to finish"), "{e}");
 }
+
+/// The colour stored under fully transparent pixels is not part of the picture: it must not lower the relief beside them when the
+/// picture is made smaller. Most programs store black there.
+#[test]
+fn hidden_colours_of_a_transparent_picture_do_not_change_its_relief() {
+    use patiocnc_core::relief::{shrink_picture, PicParams};
+    let png = |hidden: u8| {
+        let img = image::RgbaImage::from_fn(200, 200, |x, _| {
+            if x < 99 {
+                image::Rgba([hidden, hidden, hidden, 0])
+            } else {
+                image::Rgba([255, 255, 255, 255])
+            }
+        });
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::from(img)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        bytes.into_inner()
+    };
+    let p = PicParams {
+        width_mm: 12.0,
+        smooth_mm: 0.0,
+        levels: false,
+        ..Default::default()
+    };
+    for hidden in [0, 255] {
+        for bytes in [
+            png(hidden),
+            shrink_picture(&png(hidden), 60).expect("smaller"),
+        ] {
+            let r = Relief::from_picture(&bytes, "white", &p, 600).unwrap();
+            let low = r.heights().into_iter().fold(f32::MAX, f32::min);
+            // of the full height: white is the top
+            assert!((low - 1.0).abs() < 0.001, "hidden {hidden}: {low}");
+        }
+    }
+}

@@ -71,6 +71,18 @@ pub const CORNER_DEG: f64 = 35.0;
 /// The default tolerance: well under a pixel, so the shape follows the picture closely without stair steps.
 pub const TOLERANCE_PX: f64 = 0.4;
 
+/// Lays a picture on white, as a viewer shows it. To do before every resize: the filter averages the channels one by one, so the
+/// colour hidden under transparent pixels would bleed into the ones beside them.
+pub(crate) fn lay_on_white(rgba: &mut image::RgbaImage) {
+    for pixel in rgba.pixels_mut() {
+        let alpha = u16::from(pixel[3]);
+        for channel in &mut pixel.0[..3] {
+            *channel = 255 - (((255 - u16::from(*channel)) * alpha + 127) / 255) as u8;
+        }
+        pixel[3] = 255;
+    }
+}
+
 /// A decoded picture, as brightness only (transparent areas count as white).
 pub struct Bitmap {
     pub w: usize,
@@ -88,17 +100,9 @@ impl Bitmap {
         }
         if w.max(h) > MAX_SIDE {
             let f = MAX_SIDE as f64 / w.max(h) as f64;
-            // The filter averages channels independently. Composite first so invisible
-            // colours cannot bleed into neighbouring pixels.
             if img.has_alpha() {
                 let mut rgba = img.into_rgba8();
-                for pixel in rgba.pixels_mut() {
-                    let alpha = u16::from(pixel[3]);
-                    for channel in &mut pixel.0[..3] {
-                        *channel = 255 - (((255 - u16::from(*channel)) * alpha + 127) / 255) as u8;
-                    }
-                    pixel[3] = 255;
-                }
+                lay_on_white(&mut rgba);
                 img = rgba.into();
             }
             img = img.resize_exact(

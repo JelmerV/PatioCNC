@@ -21,12 +21,10 @@ impl Relief {
         if !(p.width_mm > 0.0 && p.zmax > 0.0) {
             return Err(tr("The width and the height of the relief must be above zero.").into());
         }
-        // a transparent picture is laid on white, as a viewer shows it
-        let rgba = img.to_rgba8();
+        let mut rgba = img.into_rgba8();
+        crate::bitmap::lay_on_white(&mut rgba);
         let gray = |px: &image::Rgba<u8>| -> f32 {
-            let a = px[3] as f32 / 255.0;
-            let l = (0.299 * px[0] as f32 + 0.587 * px[1] as f32 + 0.114 * px[2] as f32) / 255.0;
-            l * a + (1.0 - a)
+            (0.299 * px[0] as f32 + 0.587 * px[1] as f32 + 0.114 * px[2] as f32) / 255.0
         };
         let aspect = h as f64 / w as f64;
         // as fine as the picture and 0.2 mm allow, then both sides scaled down together when the longer one is over the limit
@@ -289,7 +287,11 @@ pub fn shrink_picture(bytes: &[u8], max_side: u32) -> Result<Vec<u8>, String> {
     if img.width().max(img.height()) <= max_side {
         return Ok(bytes.to_vec());
     }
-    let small = img.thumbnail(max_side, max_side).to_rgba8();
+    let mut rgba = img.into_rgba8();
+    crate::bitmap::lay_on_white(&mut rgba);
+    let small = image::DynamicImage::from(rgba)
+        .thumbnail(max_side, max_side)
+        .into_rgba8();
     let mut out = Vec::new();
     image::codecs::png::PngEncoder::new(&mut out)
         .write_image(

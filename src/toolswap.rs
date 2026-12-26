@@ -71,16 +71,21 @@ fn same_cutter(a: &Tool, b: &Tool) -> bool {
     same_form(a, b) && (a.dia - b.dia).abs() <= 0.02
 }
 
-fn drills(d: &ProjectData, id: &str) -> bool {
+fn cuts(d: &ProjectData, id: &str, kind: OpKind) -> bool {
     let mut ops = d.ops.iter();
-    ops.any(|o| o.p.kind == OpKind::Drill && o.p.tool == id)
+    ops.any(|o| o.p.kind == kind && o.p.tool == id)
 }
 
-/// Whether `new` is near enough to `old` to suggest it: the same form, and a diameter within a quarter. A drilled hole gets the size of
-/// its tool, so a drill's tool must be the same.
+/// Whether grooves on the line get the diameter of `old` as their width. That of a V-shaped one follows the depth.
+fn grooves(d: &ProjectData, old: &Tool) -> bool {
+    !has_angle(&old.shape) && cuts(d, &old.id, OpKind::Online)
+}
+
+/// Whether `new` is near enough to `old` to suggest it: the same form, and a diameter within a quarter. A drilled hole and a groove on the
+/// line get the size of their tool, so there it must be the same.
 fn near(d: &ProjectData, old: &Tool, new: &Tool) -> bool {
     same_cutter(old, new)
-        || !drills(d, &old.id)
+        || !(cuts(d, &old.id, OpKind::Drill) || grooves(d, old))
             && same_form(old, new)
             && (old.dia - new.dia).abs() <= 0.25 * old.dia + 1e-9
 }
@@ -153,8 +158,12 @@ pub fn note(d: &ProjectData, rows: &[Row], i: usize, library: &[Tool]) -> Option
         ))
     } else if same_cutter(old, new) {
         None
-    } else if drills(d, &old.id) && (old.dia - new.dia).abs() > 0.02 {
+    } else if cuts(d, &old.id, OpKind::Drill) && (old.dia - new.dia).abs() > 0.02 {
         Some(n_("Another size: drilled holes get the size of this tool."))
+    } else if grooves(d, old) && (old.dia - new.dia).abs() > 0.02 {
+        Some(n_(
+            "Another size: grooves on the line get the width of this tool.",
+        ))
     } else if same_form(old, new) && new.dia > old.dia {
         Some(n_(
             "Wider: narrow places and inside corners can stay uncut.",

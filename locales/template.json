@@ -266,6 +266,7 @@
   "Another row has slot {slot} too: the machine would load the wrong tool. Give each tool its own slot.": "",
   "Another shape: the cut will look different.": "",
   "Another size: drilled holes get the size of this tool.": "",
+  "Another size: grooves on the line get the width of this tool.": "",
   "Any angle…": "",
   "Any colour, on a wheel": "",
   "Appearance": "",

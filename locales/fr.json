@@ -266,6 +266,7 @@
   "Another row has slot {slot} too: the machine would load the wrong tool. Give each tool its own slot.": "Une autre ligne a aussi l'emplacement {slot} : la machine chargerait le mauvais outil. Donnez à chaque outil son propre emplacement.",
   "Another shape: the cut will look different.": "Autre forme : la coupe aura un autre aspect.",
   "Another size: drilled holes get the size of this tool.": "Autre taille : les trous percés prennent la taille de cet outil.",
+  "Another size: grooves on the line get the width of this tool.": "Autre taille : les rainures sur la ligne prennent la largeur de cet outil.",
   "Any angle…": "Angle quelconque…",
   "Any colour, on a wheel": "N'importe quelle couleur, sur une roue",
   "Appearance": "Apparence",

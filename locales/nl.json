@@ -266,6 +266,7 @@
   "Another row has slot {slot} too: the machine would load the wrong tool. Give each tool its own slot.": "Een andere rij heeft ook positie {slot}: de machine zou het verkeerde gereedschap laden. Geef elk gereedschap een eigen positie.",
   "Another shape: the cut will look different.": "Andere vorm: de snede ziet er anders uit.",
   "Another size: drilled holes get the size of this tool.": "Andere maat: geboorde gaten krijgen de maat van dit gereedschap.",
+  "Another size: grooves on the line get the width of this tool.": "Andere maat: groeven op de lijn krijgen de breedte van dit gereedschap.",
   "Any angle…": "Vrije hoek…",
   "Any colour, on a wheel": "Elke kleur, op een kleurenwiel",
   "Appearance": "Uiterlijk",

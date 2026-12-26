@@ -146,6 +146,24 @@ fn a_drilled_hole_keeps_its_size() {
 }
 
 #[test]
+fn a_groove_on_the_line_keeps_its_width() {
+    let ops = [
+        (OpKind::Online, "x6", None, None),
+        (OpKind::Online, "xv", None, None),
+    ];
+    let f = project(vec![tool("x6", "flat", 6.0), vbit("xv", 6.0, 90.0)], &ops);
+    let near = [tool("quarter", "flat", 6.35), vbit("v90", 6.35, 90.0)];
+    // a V-bit's groove is as wide as it is deep, whatever the bit's diameter
+    assert_eq!(picks(&f.data, &near, &[]), [None, some("v90")]);
+    let mut rows = foreign(&f.data, &near);
+    rows[0].pick = some("quarter");
+    let said = note(&f.data, &rows, 0, &near).unwrap();
+    assert!(said.contains("grooves"), "{said}");
+    let same = [tool("six", "flat", 6.0)];
+    assert_eq!(picks(&f.data, &same, &[]), [some("six"), None]);
+}
+
+#[test]
 fn a_v_bit_is_replaced_by_one_of_its_angle() {
     let f = project(
         vec![vbit("x", 6.0, 90.0), tool("f", "flat", 6.0)],

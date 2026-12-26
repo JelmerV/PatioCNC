@@ -21,8 +21,8 @@ Machines, posts, tool racks and tool changers, tool libraries and old projects. 
   number or, for a post that requires slots, a tool has none.
 - Opening a project whose operations use tools that are not in the current tool library (one from the gallery, or from somebody else) asks
   which of your own tools take their place. Suggested for each is the same cutter from the machine's tool rack, else the nearest one there
-  (the same form, a diameter within a quarter), else the same or the nearest one in the library. A drilled hole keeps its size, so only
-  the same diameter is suggested for a drill. The list next to each tool has every tool that can do its work, and a remark when the choice
+  (the same form, a diameter within a quarter), else the same or the nearest one in the library. A drilled hole and a groove on the line
+  keep their size, so only the same diameter is suggested for those. The list next to each tool has every tool that can do its work, and a remark when the choice
   is wider, smaller or of another shape. **Replace the tools** changes every operation in one undo step; custom feeds made for the old
   tool go, and a depth per pass deeper than the new tool takes. **Keep the project's tools**, or closing the window, changes nothing and
   adds them to the library. A replaced tool is not kept in the library. The setup assistant asks the same about a project that is open.

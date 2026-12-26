@@ -7,6 +7,8 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 2'  # Weekly Mac smoke only, Tuesday UTC
 
 permissions:
   contents: read
@@ -53,6 +55,7 @@ jobs:
           printf 'Markdown-only PR: %s\n' "$docs_only" >> "$GITHUB_STEP_SUMMARY"
 
   docs:
+    if: github.event_name != 'schedule'
     # Links, heading anchors, agent skills and entry points, and the file-size ceiling, in Python: no Rust build, so it
     # reports in seconds. The integrator checks the current sprint contract and ownership.
     name: Docs and file sizes
@@ -73,6 +76,7 @@ jobs:
         run: node --test tests/star-map.test.mjs tests/iris-box.test.mjs tests/clamp-rack.test.mjs
 
   fmt:
+    if: github.event_name != 'schedule'
     name: Rust formatting
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -86,6 +90,7 @@ jobs:
       - run: cargo fmt --all -- --check
 
   linux:
+    if: github.event_name != 'schedule'
     # Six runners side by side: five test jobs (built once each and run with nextest) and Clippy. Every test job compiles the
     # core once with the whole runner (the core's unit tests are a second compile of it, so they have their own job), and
     # the integration tests and the GUI's tests are each split over two jobs: the tests are bound by processor time.
@@ -240,7 +245,7 @@ jobs:
   test:
     # Preserve the existing check name and require formatting and all six Linux jobs.
     needs: [docs, fmt, linux]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -323,14 +328,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS runs only when the workflow is started by hand (Actions > Tests > Run workflow) and never fails the run: its
-        # runners often never start, which held up every PR for 15 minutes.
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch'
+        # Keep Mac queue delays off PRs. Scheduled failures are visible in their own run.
+        include: ${{ fromJSON(github.event_name == 'schedule'
+          && '[{"os":"macos-15","toolchain":"stable"}]'
+          || github.event_name == 'workflow_dispatch'
           && '[{"os":"windows-latest","toolchain":"stable"},{"os":"macos-15","toolchain":"stable"}]'
           || '[{"os":"windows-latest","toolchain":"stable"}]') }}
-    continue-on-error: ${{ matrix.os == 'macos-15' }}
+    continue-on-error: ${{ matrix.os == 'macos-15' && github.event_name == 'workflow_dispatch' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.os == 'macos-15' && 90 || 45 }}
     env:
       # Windows runners have `python`, macOS ones only `python3`.
       PYTHON: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
@@ -375,3 +381,16 @@ jobs:
         run: |
           cargo test --locked --workspace --lib --bins backup::tests 2>&1 | tee target/smoke-backup.log
           "$PYTHON" .github/ci/expect-tests.py target/smoke-backup.log
+      - name: Build and verify the universal Mac disk image
+        if: matrix.os == 'macos-15'
+        run: |
+          sw_vers
+          uname -m
+          sh packaging/build-dmg.sh
+          mount_dir=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" PatioCNC-*-macos.dmg
+          trap 'hdiutil detach "$mount_dir"' EXIT
+          test "$(readlink "$mount_dir/Applications")" = /Applications
+          app="$mount_dir/PatioCNC.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          python3 .github/ci/check_macos.py "$app"

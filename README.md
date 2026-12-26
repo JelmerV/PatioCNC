@@ -58,6 +58,12 @@ See the [roadmap](ROADMAP.md) for priorities and the [documentation guide](docs/
 
 **Download:** this repository's [Releases page](https://github.com/JelmerV/PatioCNC/releases) has an AppImage for Linux, a disk image for macOS, and an installer (`.msi`) and a portable zip for Windows. PatioCNC is provided as it is: check the G-code and run it without cutting before you trust it on your machine. To build it yourself, see [Build from source](#build-from-source).
 
+**Install on a Mac** (Apple silicon or Intel)
+
+1. Download the `-macos.dmg` from the [official PatioCNC releases](https://github.com/JelmerV/PatioCNC/releases). You don't need Rust to run the app.
+2. Open the disk image, drag PatioCNC into Applications, eject the disk image and open PatioCNC from Applications.
+3. The app is [ad-hoc signed](docs/macos-notarization.md) and hasn't been notarized by Apple. If macOS can't verify the developer, first confirm the download came from the official release. If you trust it, open **System Settings → Privacy & Security** after the launch attempt and follow [Apple's Open Anyway instructions](https://support.apple.com/en-us/102445). Stop if macOS reports malware or a damaged app.
+
 Help → About shows the version, licence, this repository and the upstream project, and buttons to open the config folder and copy version info for a bug report (version, system and kernel, desktop session, CPU and memory, window scale, graphics driver, config folder; no user or computer name).
 
 A release build keeps a record of what you do in it and how long that takes (actions, tools, which part of the window was clicked, times and counts; never file names, drawings or text) in the config folder, to help fix bugs. PatioCNC never sends it: Help → Usage data shows it line by line and saves it as a file for you to send by hand. Turn it off in Preferences → Privacy. See [docs/user/usage-data.md](docs/user/usage-data.md).
@@ -83,7 +89,6 @@ The program is called `patiocnc`. Your tool and machine libraries are stored per
 
 - Install Rust. No other libraries are needed.
 - Libraries are kept in `~/Library/Application Support/PatioCNC`.
-- The released disk image is ad-hoc signed but not notarized, so on first launch right-click the app and choose Open (or allow it in System Settings → Privacy & Security); what notarizing it would take is in [docs/macos-notarization.md](docs/macos-notarization.md).
 
 #### Windows
 

@@ -571,10 +571,14 @@ impl Walk {
         }
         let said = |(f, _, ops): (checks::Finding, Option<String>, Vec<usize>)| {
             let n = checks::numbers(&ops);
-            let (these, them) = match f.clamps.len() {
-                1 => ("a clamp".to_string(), "clamp"),
-                many => (format!("{many} clamps"), "clamps"),
+            let them = if f.clamps.len() == 1 {
+                "clamp"
+            } else {
+                "clamps"
             };
+            let mut hit = f.clamps.clone();
+            hit.sort_unstable();
+            let these = format!("{them} {}", checks::numbers(&hit));
             let msg = match (ops.len(), f.kind) {
                 (0 | 1, _) => f.msg,
                 (_, Kind::Clamp) => {

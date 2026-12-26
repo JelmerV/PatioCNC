@@ -532,69 +532,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
             }
         })
         .collect();
-    // shapes narrower than the cutter give no toolpath at all (a cone is skipped: it still cuts, shallower). A pocket's Corners tool,
-    // where it runs, also cuts the shapes that only it fits in
-    for op in 0..n_ops {
-        if !matches!(kinds[op], "inside" | "pocket") || regions[op].is_empty() {
-            continue;
-        }
-        let corners = kinds[op] == "pocket"
-            && (out.moves.iter()).any(|m| m.op == op && m.cut && m.role == ToolRole::Second);
-        let role = if corners {
-            ToolRole::Second
-        } else {
-            ToolRole::Main
-        };
-        let Some(t) = tool_of(data, op, role) else {
-            continue;
-        };
-        let g = ToolGeo::new(t);
-        if g.cone {
-            continue;
-        }
-        let r = match g.shape {
-            ShapeKind::Ball | ShapeKind::Arc => {
-                g.r_at(data.ops[op].p.effective_depth(data.stock.t))
-            }
-            _ => g.r,
-        };
-        if r <= 0.0 {
-            continue;
-        }
-        let id = data.ops[op].id;
-        let loops: Vec<Path> = data
-            .loops
-            .iter()
-            .filter(|l| {
-                l.uses_operation(id)
-                    && l.closed()
-                    && l.pts.len() / 2 > 2
-                    && !crate::shapes::is_point(l)
-            })
-            .map(|l| l.path())
-            .collect();
-        let small = loops
-            .iter()
-            .enumerate()
-            .filter(|(i, p)| {
-                let others: Vec<Path> = loops
-                    .iter()
-                    .enumerate()
-                    .filter(|(j, _)| j != i)
-                    .map(|(_, q)| q.clone())
-                    .collect();
-                let nested = inside_eo(&others, p[0][0] as f64 / S, p[0][1] as f64 / S);
-                !nested
-                    && clip::offset(&clip::simplify_even_odd(&[(*p).clone()]), -r * S, S * 0.01)
-                        .is_empty()
-            })
-            .count();
-        if small > 0 {
-            let remedy = Some(crate::toolpath::note::Remedy::Tool { op: Some(op), role });
-            found.push(Finding { remedy, clamps: vec![], kind: Kind::TooSmall, op: Some(op), mv: None, at: [0.0; 3], count: small,
-                msg: crate::i18n::tr_nf(small as u64, "{op} leaves out {n} shape: it is narrower than the {w} mm the {tool} cuts. Use a smaller tool, or remove it.", "{op} leaves out {n} shapes: they are narrower than the {w} mm the {tool} cuts. Use a smaller tool, or remove them.", &[("op", &op_name(data, op)), ("w", &format!("{:.2}", r * 2.0)), ("tool", &named(t))]) });
-        }
-    }
+    found.extend((0..n_ops).filter_map(|op| narrow::narrow(data, out, op)));
     // where a cutter's centre may not be, by operation and cutter radius at the surface (to 0.02 mm)
     let mut gcache: std::collections::HashMap<(usize, i64), Option<Guard>> =
         std::collections::HashMap::new();
@@ -705,8 +643,11 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
                     continue;
                 };
                 let point = clamp_first_contact(c, from, to, r, holder);
-                let (kind, msg) = clamps::one(data, m, mv.is_none(), part, c.height);
-                note(&mut found, kind, mv, point, msg, Some(ci));
+                let kind = match part {
+                    Part::Cutter => Kind::Clamp,
+                    Part::Holder => Kind::Holder,
+                };
+                note(&mut found, kind, mv, point, String::new(), Some(ci));
             }
         }
         if let Some(h) = holder {
@@ -786,8 +727,8 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
         }
         sim.advance(&out.moves, i + 1);
     }
-    for f in found.iter_mut().filter(|f| f.clamps.len() > 1) {
-        clamps::several(data, out, f);
+    for f in found.iter_mut().filter(|f| !f.clamps.is_empty()) {
+        clamps::say(data, out, f);
     }
     found.extend(loose::loose(data, out, &sim));
     found
@@ -950,6 +891,7 @@ pub use bounds::{into_table, shapes_outside_stock, stock_exceeds_machine, THROUG
 pub use clamps::clamp_hits;
 mod holder;
 mod loose;
+mod narrow;
 pub use holder::{holder_of, Holder};
 mod inlay;
 pub mod job;
@@ -957,7 +899,7 @@ mod kind;
 pub use kind::{numbers, Kind};
 mod remedy;
 mod separation;
-pub(crate) use separation::cuts_loose;
+pub(crate) use separation::needs_tabs;
 mod sequence;
 #[cfg(test)]
 mod tests;

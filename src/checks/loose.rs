@@ -100,7 +100,7 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
             let p = &d.ops[*j].p;
             matches!(p.kind, OpKind::Outside | OpKind::Online) && !p.air
         })
-        .map(|j| region_of(d, j))
+        .map(|j| (j, region_of(d, j)))
         .collect();
     // a pocket that goes through: its shapes, and the area it clears
     let pockets: Vec<_> = (0..n_ops)
@@ -108,14 +108,14 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
         .map(|j| {
             let its = d.loops.iter().filter(|l| l.uses_operation(d.ops[j].id));
             let its: Vec<_> = its.filter(|l| l.closed()).map(|l| [l.path()]).collect();
-            (its, region_of(d, j))
+            (j, its, region_of(d, j))
         })
         .collect();
     let mut wanted = vec![false; nx * ny];
-    for r in &regions {
+    for (_, r) in &regions {
         inked(sim, r, |i| wanted[i] = true);
     }
-    for (its, area) in &pockets {
+    for (_, its, area) in &pockets {
         let mut clears = vec![false; nx * ny];
         inked(sim, area, |i| clears[i] = true);
         for shape in its {
@@ -186,6 +186,19 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
                     by[k].push(m.op);
                 }
             }
+        }
+    }
+    // of these, the ones with the part in their own shapes: another one beside it, round a hole in the part, frees what is in the hole
+    let frees = |j: usize, at: [f64; 2]| {
+        let has = |r: &[Path]| crate::toolpath::inside_eo(r, at[0], at[1]);
+        (regions.iter()).any(|(i, r)| *i == j && has(r))
+            || (pockets.iter()).any(|(i, its, _)| *i == j && its.iter().any(|s| has(s)))
+            || d.ops[j].p.kind == OpKind::Inside && has(&region_of(d, j))
+    };
+    for ((_, at), ops) in parts.iter().zip(&mut by) {
+        let own: Vec<usize> = ops.iter().copied().filter(|j| frees(*j, *at)).collect();
+        if !own.is_empty() {
+            *ops = own;
         }
     }
     // what the other checks have said already: of the parts with no tab at all, and of the tabs that are cut away

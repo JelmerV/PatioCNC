@@ -9,8 +9,8 @@ use super::super::plan::{
 use super::super::runs::{run_stages, run_with_finish, Finish, Stage};
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{
-    jobs_bytes, no_toolpath_note, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned,
-    Prepared, ResolvedTools, Strategy,
+    jobs_bytes, no_toolpath_note, op_header_comment, paths_bytes, prepare_cut, tabs_skipped_note,
+    OpInput, Planned, Prepared, ResolvedTools, Strategy,
 };
 use crate::clip::{self, BoolKind, Path};
 use crate::i18n::{tr_f, tr_nf};
@@ -492,26 +492,13 @@ impl Strategy for Profile {
         // open lines are cut without tabs
         if setup.tabs_req && !setup.tabs_on && !setup.closed.is_empty() {
             let height = setup.depth + setup.ctx.ztab;
-            let r = match setup.geo.shape {
-                ShapeKind::Flat | ShapeKind::Bull => setup.geo.r,
-                _ => setup.geo.r_at(setup.depth),
-            };
-            let loose = || crate::checks::cuts_loose(kind, &setup.region, &setup.closed, r);
-            let args: [(&str, &dyn std::fmt::Display); 1] = [("pre", &pre)];
-            let text = match (setup.through && loose(), height > 0.0) {
-                (true, true) => tr_f("⚠ {pre}the holding tabs are left out, because they are as high as the cut is deep, or higher. Make them lower.", &args),
-                (true, false) => tr_f("⚠ {pre}the holding tabs are left out, because they have no height. Make them higher.", &args),
-                (false, _) if setup.through => tr_f("{pre}the holding tabs are left out: nothing that needs them comes loose.", &args),
-                (false, true) => tr_f("{pre}the holding tabs are left out: the cut is not deep enough for them, and does not go through the stock.", &args),
-                (false, false) => tr_f("{pre}the holding tabs are left out, because they have no height.", &args),
-            };
-            notes.push(
-                Note::of_op(k, text)
-                    .code(NoteCode::TabsSkipped)
-                    .setting(Setting::TabHeight)
-                    .value("height", height, Unit::Mm)
-                    .value("depth", setup.depth, Unit::Mm),
-            );
+            notes.push(tabs_skipped_note(
+                k,
+                height,
+                setup.depth,
+                setup.through,
+                false,
+            ));
         }
         if setup.tabs_on {
             if let Some(pts) = &input.manual_tabs {

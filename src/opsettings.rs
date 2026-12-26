@@ -35,10 +35,13 @@ pub use relief::{
     RoughMill, StockSize,
 };
 
+/// How far (mm) the lowest move of an air cut stays above the stock, at least.
+pub const AIR_GAP: f64 = 2.0;
+
 /// How far above the stock an air cut runs: 10 mm, or more when the operation is deeper than that, so that even its lowest move
-/// stays 2 mm above the stock.
+/// stays [`AIR_GAP`] above the stock.
 pub fn air_lift(depth: f64) -> f64 {
-    10.0_f64.max(depth + 2.0)
+    10.0_f64.max(depth + AIR_GAP)
 }
 
 /// `tool` with an operation's custom feeds and speeds, held to the machine's limits, and what the limits held of them (the strategy

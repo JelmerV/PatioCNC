@@ -230,7 +230,7 @@ pub fn generate_parts_cached(
         out.notes.retain(|n| {
             !(n.code == crate::toolpath::NoteCode::NoShapes && n.op != Some(pj.op_index))
         });
-        crate::toolpath::count_points_left_out(&mut out.notes, &whole);
+        crate::toolpath::settle_left_out(&mut out.notes, &whole);
         // the header says what this file is: the plug's piece, not "the stock"
         let replaces = pj.op_index_piece_same(data);
         // the comment is "(Stock ...)" or, in a post that writes "; " comments (Marlin), "; Stock ..."

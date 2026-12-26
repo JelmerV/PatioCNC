@@ -166,13 +166,19 @@ fn left_inside(d: &ProjectData, j: usize, r: f64) -> Vec<(Vec<Path>, f64)> {
     standing_inside(kind, &[], &closed, r)
 }
 
-/// Whether a profile of cutter radius `r` that goes through the stock, with no tabs, cuts something loose that is worth a warning.
-pub(crate) fn cuts_loose(kind: OpKind, region: &[Path], closed: &[Path], r: f64) -> bool {
-    if kind == OpKind::Outside {
-        return !region.is_empty();
+/// Whether operation `j` cuts something loose that is worth a warning when it has no tabs: the part an outside profile frees, or a piece
+/// inside the shapes of another profile that no earlier operation has cleared away.
+pub(crate) fn needs_tabs(d: &ProjectData, j: usize) -> bool {
+    if !through(d, j) {
+        return false;
     }
-    (standing_inside(kind, region, closed, r).iter())
-        .any(|(set, _)| set.iter().any(|p| !is_chip(p)))
+    match d.ops[j].p.kind {
+        OpKind::Outside => !region_of(d, j).is_empty(),
+        OpKind::Inside | OpKind::Online => {
+            radius(d, j).is_some_and(|r| !freed_inside(d, j, r).is_empty())
+        }
+        _ => false,
+    }
 }
 
 /// What a profile of cutter radius `r` leaves standing inside its shapes: outer outlines and the holes in them, each set with how far
@@ -204,12 +210,9 @@ fn standing_inside(
     vec![(clip::boolean(BoolKind::Difference, &within, &slots), r)]
 }
 
-/// The pieces that come loose inside the shapes of operation `j`, an Inside or On the line profile of cutter radius `r`.
-fn loose_piece(d: &ProjectData, out: &Output, j: usize, r: f64) -> Option<Finding> {
-    if !through(d, j) {
-        return None;
-    }
-    let o = &d.ops[j];
+/// The pieces that operation `j`, an Inside or On the line profile of cutter radius `r`, frees inside its shapes when no tab holds them,
+/// each with how far (mm) its outline lies from the drawn one.
+fn freed_inside(d: &ProjectData, j: usize, r: f64) -> Vec<(Path, f64)> {
     let left = left_inside(d, j, r);
     // what earlier operations cut away all through is no piece any more
     let gone: Vec<Path> = (0..j)
@@ -232,9 +235,21 @@ fn loose_piece(d: &ProjectData, out: &Output, j: usize, r: f64) -> Option<Findin
             (pieces.iter()).position(|(p, _)| inside_eo(std::slice::from_ref(p), q[0], q[1]))
         })
         .collect();
-    let loose: Vec<Path> = (pieces.into_iter().enumerate())
-        .filter(|(i, (p, off))| still.contains(i) && !held(d, out, j, p, [*off, r]))
-        .map(|(_, (p, _))| p)
+    (pieces.into_iter().enumerate())
+        .filter(|(i, _)| still.contains(i))
+        .map(|(_, piece)| piece)
+        .collect()
+}
+
+/// The pieces that come loose inside the shapes of operation `j`, an Inside or On the line profile of cutter radius `r`.
+fn loose_piece(d: &ProjectData, out: &Output, j: usize, r: f64) -> Option<Finding> {
+    if !through(d, j) {
+        return None;
+    }
+    let o = &d.ops[j];
+    let loose: Vec<Path> = (freed_inside(d, j, r).into_iter())
+        .filter(|(p, off)| !held(d, out, j, p, [*off, r]))
+        .map(|(p, _)| p)
         .collect();
     let at = middle(&loose)?;
     let (what_to_do, remedy) = hold_them(d, j, loose.len());
@@ -336,12 +351,14 @@ fn placed_by_hand(d: &ProjectData) -> Vec<TabMark> {
     marks
 }
 
-/// The holding tabs of the operations that go through the stock, each as the points that have to stand for it to hold.
+/// The holding tabs of the operations that go through the stock, each as the points that have to stand for it to hold. Tabs that the
+/// generator leaves out are none.
 fn tabs(d: &ProjectData, out: &Output) -> Vec<Tab> {
     let mut tabs = Vec::new();
     let by_hand = placed_by_hand(d);
     for m in out.tab_marks.iter().chain(&by_hand) {
-        let Some(r) = radius(d, m.op).filter(|_| through(d, m.op)) else {
+        let Some(r) = radius(d, m.op).filter(|_| through(d, m.op) && no_tabs(d, m.op).is_none())
+        else {
             continue;
         };
         let p = &d.ops[m.op].p;
@@ -379,12 +396,22 @@ struct Gone {
     all: usize,
 }
 
-/// The middle of every holding tab of the operations that go through the stock, with its operation and whether it is cut away.
+/// Whether the tabs of operation `j` end below the stock, all of them: the cut goes further through than they are high.
+fn below_the_stock(d: &ProjectData, j: usize) -> bool {
+    d.ops[j].p.tab_h.unwrap_or(2.0) <= depth_of(d, j) - d.stock.t + 1e-6
+}
+
+/// The middle of every holding tab of the operations that go through the stock, with its operation and whether [`tabs_cut`] says that it
+/// holds nothing.
 pub(super) fn tabs_standing(d: &ProjectData, out: &Output) -> Vec<(usize, [f64; 2], bool)> {
     let gone = tabs_gone(d, out);
     let cut = |t: &Tab| {
-        let mut of = gone.iter().filter(|g| g.op == t.op).flat_map(|g| &g.tabs);
-        of.any(|(g, _)| g.mid == t.mid)
+        let mut of = gone.iter().filter(|g| g.op == t.op);
+        of.any(|g| {
+            let all =
+                (g.tabs.first()).is_some_and(|(_, by)| *by == g.op && below_the_stock(d, *by));
+            all || g.tabs.iter().any(|(cut, _)| cut.mid == t.mid)
+        })
     };
     let all = tabs(d, out);
     all.iter().map(|t| (t.op, t.mid, cut(t))).collect()
@@ -528,9 +555,8 @@ fn tab_message(d: &ProjectData, j: usize, by: usize, first: &Tab, [n, all]: [usi
         format!("{:.1}", first.mid[1]),
     );
     let r = radius(d, j).unwrap_or(0.0);
-    let p = &d.ops[j].p;
-    let under = depth_of(d, j) - d.stock.t;
-    if by == j && p.tab_h.unwrap_or(2.0) <= under + 1e-6 {
+    if by == j && below_the_stock(d, j) {
+        let under = depth_of(d, j) - d.stock.t;
         return tr_f(
             "{op}: its holding tabs are below the stock and hold nothing, because it cuts {under} mm through. Make the tabs higher, or cut less deep.",
             &[("op", &op), ("under", &format!("{under:.1}"))],

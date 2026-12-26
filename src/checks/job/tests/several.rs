@@ -5,10 +5,10 @@ use crate::ids::OperationId;
 use crate::model::{Clamp, LoopData, Machine, Operation};
 use crate::toolpath::note::Remedy;
 
-const T: f64 = 12.0;
+pub(super) const T: f64 = 12.0;
 
 /// Operations on a stock of 300 x 200 x 12 mm, each `depth` deep with the 6 mm flat end mill.
-fn job_of(ops: &[(OpKind, f64)]) -> ProjectData {
+pub(super) fn job_of(ops: &[(OpKind, f64)]) -> ProjectData {
     let mut d = shapes::blank_project().data;
     (d.stock.w, d.stock.h, d.stock.t) = (300., 200., T);
     d.machine = Some(Machine::default());
@@ -25,11 +25,11 @@ fn job_of(ops: &[(OpKind, f64)]) -> ProjectData {
     d
 }
 
-fn op(k: usize) -> Option<OperationId> {
+pub(super) fn op(k: usize) -> Option<OperationId> {
     OperationId::from_wire(k as i64 + 1)
 }
 
-fn mill(d: &ProjectData, dia: f64) -> String {
+pub(super) fn mill(d: &ProjectData, dia: f64) -> String {
     let mut flat = d.tools.iter().filter(|t| t.shape == "flat");
     flat.find(|t| t.dia == dia).unwrap().id.clone()
 }
@@ -39,22 +39,22 @@ fn slot(x: f64, wide: f64, k: usize) -> LoopData {
     shapes::new_rect([x, 20.], [x + wide, 70.], 0., op(k))
 }
 
-fn square(x: f64, side: f64, k: usize) -> LoopData {
+pub(super) fn square(x: f64, side: f64, k: usize) -> LoopData {
     shapes::new_rect([x, 100.], [x + side, 100. + side], 0., op(k))
 }
 
-fn line_at(x: f64, k: usize) -> LoopData {
+pub(super) fn line_at(x: f64, k: usize) -> LoopData {
     shapes::new_poly(&[[x, 20.], [x, 60.]], false, op(k)).unwrap()
 }
 
-fn with(mut d: ProjectData, shapes: Vec<LoopData>) -> ProjectData {
+pub(super) fn with(mut d: ProjectData, shapes: Vec<LoopData>) -> ProjectData {
     d.loops.extend(shapes);
     normalize(&mut d);
     d
 }
 
 /// The same with one more operation, which cuts: a program that cuts nothing at all is refused.
-fn and_a_cut(mut d: ProjectData) -> ProjectData {
+pub(super) fn and_a_cut(mut d: ProjectData) -> ProjectData {
     let k = d.ops.len();
     d.ops.push(d.ops[0].clone());
     d.ops[k].id = op(k).unwrap();
@@ -63,7 +63,7 @@ fn and_a_cut(mut d: ProjectData) -> ProjectData {
 }
 
 /// Every warning, in words.
-fn all(d: &ProjectData) -> Vec<String> {
+pub(super) fn all(d: &ProjectData) -> Vec<String> {
     let parts = made(d);
     let all = warnings(d, &parts).into_iter();
     all.map(|(part, f)| sentence(&parts, part, &f, Units::Metric, &[]))
@@ -522,7 +522,7 @@ fn several_clamps_are_moved_not_one() {
     assert!(
         one[0]
             .msg
-            .ends_with(" runs into a clamp. Move the clamp or the shapes."),
+            .ends_with(" runs into clamp 1. Move the clamp or the shapes."),
         "{}",
         one[0].msg
     );
@@ -531,12 +531,12 @@ fn several_clamps_are_moved_not_one() {
     assert!(
         two[0]
             .msg
-            .ends_with(" runs into 2 clamps. Move the clamps or the shapes."),
+            .ends_with(" runs into clamps 1 and 2. Move the clamps or the shapes."),
         "{}",
         two[0].msg
     );
     let both: Vec<&Finding> = [&two[0], &two[0]].to_vec();
-    assert!(line(&both).ends_with(" run into 2 clamps. Move the clamps or the shapes."));
+    assert!(line(&both).ends_with(" run into clamps 1 and 2. Move the clamps or the shapes."));
 }
 
 /// A clamp in the way of the return to the work zero is a line of its own: of no operation, and with what helps there.
@@ -564,13 +564,13 @@ fn a_clamp_in_the_way_of_the_return_is_told_apart() {
     let advice = ", or raise the parking height.";
     assert_eq!(
         one[0].msg,
-        format!("The tool runs into a clamp{home}{advice}")
+        format!("The tool runs into clamp 1{home}{advice}")
     );
     d.clamps.push(clamp(60., 30.));
     let two = hits(&d);
     assert_eq!(
         two[0].msg,
-        format!("The tool runs into 2 clamps{home}s{advice}")
+        format!("The tool runs into clamps 1 and 2{home}s{advice}")
     );
     // an operation that hits the same clamps is not joined with it
     let mut first = clamped(Kind::Clamp, 0, &[0, 1]);

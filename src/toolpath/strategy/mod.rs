@@ -651,6 +651,30 @@ pub(super) fn points_skipped_note(k: usize, pre: &str, n: usize) -> Note {
     .value("points", n as f64, Unit::Count)
 }
 
+/// Holding tabs `height` mm high that a cut `depth` mm deep leaves out altogether, and why. Whether that lets something come loose
+/// (`needed`) only the whole job tells: `left_out` asks it once every operation is known.
+pub(super) fn tabs_skipped_note(
+    k: usize,
+    height: f64,
+    depth: f64,
+    through: bool,
+    needed: bool,
+) -> Note {
+    let args: [(&str, &dyn std::fmt::Display); 1] = [("pre", &format!("Op {}: ", k + 1))];
+    let text = match (needed, height > 0.0) {
+        (true, true) => tr_f("⚠ {pre}the holding tabs are left out, because they are as high as the cut is deep, or higher. Make them lower.", &args),
+        (true, false) => tr_f("⚠ {pre}the holding tabs are left out, because they have no height. Make them higher.", &args),
+        (false, _) if through => tr_f("{pre}the holding tabs are left out: nothing that needs them comes loose.", &args),
+        (false, true) => tr_f("{pre}the holding tabs are left out: the cut is not deep enough for them, and does not go through the stock.", &args),
+        (false, false) => tr_f("{pre}the holding tabs are left out, because they have no height.", &args),
+    };
+    Note::of_op(k, text)
+        .code(NoteCode::TabsSkipped)
+        .setting(Setting::TabHeight)
+        .value("height", height, Unit::Mm)
+        .value("depth", depth, Unit::Mm)
+}
+
 /// Open shapes in an operation that needs closed ones, in the words the drawing's check has for them.
 pub(super) fn open_skipped_note(k: usize, pre: &str, n: usize) -> Note {
     Note::of_op(

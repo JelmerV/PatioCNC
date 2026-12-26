@@ -1,8 +1,7 @@
 //! Clamps that are in the way of the tool or of its holder: of the moves, and of the return to the work zero that ends the program.
-use super::{holder_of, named, op_name, tool_of, Finding, Kind, Part};
-use crate::i18n::{tr, tr_f};
+use super::{holder_of, named, numbers, op_name, tool_of, Finding, Kind};
+use crate::i18n::tr_f;
 use crate::model::ProjectData;
-use crate::moves::Move;
 use crate::toolpath::Output;
 
 /// End of the return to work zero, in stock coordinates. The post can park at
@@ -27,46 +26,32 @@ pub(super) fn park(data: &ProjectData, out: &Output) -> Option<[f64; 3]> {
     ])
 }
 
-/// What to say when the move `m`, or the return after it, meets one clamp that is `height` mm high.
-pub(super) fn one(
-    data: &ProjectData,
-    m: &Move,
-    returning: bool,
-    part: Part,
-    height: f64,
-) -> (Kind, String) {
-    let stick = holder_of(data, m.op, m.role).map_or(0.0, |h| h.stick);
-    let args: [(&str, &dyn std::fmt::Display); 4] = [
-        ("op", &op_name(data, m.op)),
-        ("tool", &tool_of(data, m.op, m.role).map_or("", named)),
-        ("stick", &format!("{stick:.0}")),
-        ("height", &format!("{height:.0}")),
-    ];
-    match (part, returning) {
-        (Part::Cutter, false) => (Kind::Clamp, tr_f("{op} runs into a clamp. Move the clamp or the shapes.", &args)),
-        (Part::Cutter, true) => (Kind::Clamp, tr("The tool runs into a clamp on its way back to the work zero at the end. Move the clamp, or raise the parking height.").into()),
-        (Part::Holder, false) => (Kind::Holder, tr_f("{op}: the holder of the {tool} runs into a clamp {height} mm high, with {stick} mm of the tool below it. Move the clamp, or let the tool stick out further.", &args)),
-        (Part::Holder, true) => (Kind::Holder, tr_f("The holder of the {tool} runs into a clamp {height} mm high on its way back to the work zero at the end, with {stick} mm of the tool below it. Move the clamp, or raise the parking height.", &args)),
-    }
-}
-
-/// Says of an operation, or of the return after it, that runs into more than one clamp how many there are.
-pub(super) fn several(data: &ProjectData, out: &Output, f: &mut Finding) {
+/// Says which clamps an operation runs into, or the return after it, and what helps: once all of them are known.
+pub(super) fn say(data: &ProjectData, out: &Output, f: &mut Finding) {
     let returning = f.mv.is_none();
     let m = f.mv.map_or(out.moves.last(), |i| out.moves.get(i));
     let (Some(op), Some(m)) = (f.op, m) else {
         return;
     };
-    let args: [(&str, &dyn std::fmt::Display); 3] = [
+    f.clamps.sort_unstable();
+    let height = (f.clamps.first()).map_or(0.0, |c| data.clamps[*c].height);
+    let stick = holder_of(data, op, m.role).map_or(0.0, |h| h.stick);
+    let args: [(&str, &dyn std::fmt::Display); 5] = [
         ("op", &op_name(data, op)),
-        ("n", &f.clamps.len()),
         ("tool", &tool_of(data, op, m.role).map_or("", named)),
+        ("clamps", &numbers(&f.clamps)),
+        ("height", &format!("{height:.0}")),
+        ("stick", &format!("{stick:.0}")),
     ];
-    f.msg = match (f.kind, returning) {
-        (Kind::Holder, false) => tr_f("{op}: the holder of the {tool} runs into {n} clamps. Move the clamps, or let the tool stick out further.", &args),
-        (Kind::Holder, true) => tr_f("The holder of the {tool} runs into {n} clamps on its way back to the work zero at the end. Move the clamps, or raise the parking height.", &args),
-        (_, false) => tr_f("{op} runs into {n} clamps. Move the clamps or the shapes.", &args),
-        (_, true) => tr_f("The tool runs into {n} clamps on its way back to the work zero at the end. Move the clamps, or raise the parking height.", &args),
+    f.msg = match (f.kind, returning, f.clamps.len() > 1) {
+        (Kind::Holder, false, false) => tr_f("{op}: the holder of the {tool} runs into clamp {clamps}, {height} mm high, with {stick} mm of the tool below it. Move the clamp, or let the tool stick out further.", &args),
+        (Kind::Holder, true, false) => tr_f("The holder of the {tool} runs into clamp {clamps}, {height} mm high, on its way back to the work zero at the end, with {stick} mm of the tool below it. Move the clamp, or raise the parking height.", &args),
+        (Kind::Holder, false, true) => tr_f("{op}: the holder of the {tool} runs into clamps {clamps}. Move the clamps, or let the tool stick out further.", &args),
+        (Kind::Holder, true, true) => tr_f("The holder of the {tool} runs into clamps {clamps} on its way back to the work zero at the end. Move the clamps, or raise the parking height.", &args),
+        (_, false, false) => tr_f("{op} runs into clamp {clamps}. Move the clamp or the shapes.", &args),
+        (_, true, false) => tr_f("The tool runs into clamp {clamps} on its way back to the work zero at the end. Move the clamp, or raise the parking height.", &args),
+        (_, false, true) => tr_f("{op} runs into clamps {clamps}. Move the clamps or the shapes.", &args),
+        (_, true, true) => tr_f("The tool runs into clamps {clamps} on its way back to the work zero at the end. Move the clamps, or raise the parking height.", &args),
     };
 }
 

@@ -234,7 +234,7 @@ note_codes! {
     PocketRestNothingLeft => "operation.pocket-rest-nothing-left", Operation;
     /// Pocket rest machining: what is left is too narrow for the cleanup tool.
     PocketRestTooNarrow => "geometry.pocket-rest-too-narrow", Geometry;
-    /// The main tool is wider than the pocket: the cleanup tool cuts all of it.
+    /// The main tool is wider than every shape of the pocket: only the cleanup tool cuts.
     PocketRestWholePocket => "geometry.pocket-rest-whole-pocket", Geometry;
     /// A pocket (or the area a second tool clears) would need too many rings.
     PocketTooManyRings => "operation.pocket-too-many-rings", Operation;

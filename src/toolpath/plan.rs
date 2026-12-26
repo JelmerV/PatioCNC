@@ -4,12 +4,14 @@ use super::dressup::{
     self, corner_relief, entry as d_entry, lead as d_lead, tabs as d_tabs, CornerRelief,
     DepthEntry, DressupSettings, Loops, Role,
 };
-use super::geom::{clean_paths, narrowest_width, nearest_on_ring, off_lean, path_f, LEAN_TOL, S};
+use super::geom::{
+    clean_paths, nearest_on_ring, off_lean, path_f, separate, widest_fit, LEAN_TOL, S,
+};
 use super::note::{Note, NoteCode, Unit};
 use super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::{num, to_fixed, tool_label};
 use crate::clip::{self, Path};
-use crate::i18n::{tr, tr_f};
+use crate::i18n::{tr, tr_f, tr_nf};
 use crate::model::*;
 use crate::modes::CutDir;
 use crate::opkind::{OpKind, Setting};
@@ -832,12 +834,16 @@ pub(super) fn no_toolpath_reason(
             tool_label(&t.name)
         }
     };
-    let width = narrowest_width(region, tool.dia);
+    // none of the shapes is wide enough: the tool that fits in the narrowest cuts them all
+    let shapes = separate(region);
+    let widths = shapes.iter().map(|s| widest_fit(s, tool.dia));
+    let width = widths.fold(tool.dia, f64::min);
     // the biggest cutter of the same kind (flat, ball...) in the project that does fit (`OpInput::alternatives`: already of that kind)
     let fits = alternatives
         .iter()
         .filter(|t| t.dia > 0.0 && t.dia <= width - 0.05)
         .max_by(|a, b| a.dia.total_cmp(&b.dia));
+    let n = shapes.len() as u64;
     let args: [(&str, &dyn std::fmt::Display); 5] = [
         ("pre", &pre),
         ("tool", &label(tool)),
@@ -849,9 +855,17 @@ pub(super) fn no_toolpath_reason(
         ),
     ];
     let text = if fits.is_some() {
-        tr_f("⚠ {pre}nothing is cut, because the {tool} does not fit: the shape is {w} {un} wide at its narrowest. Use your {fits}, or make the shape bigger.", &args)
+        tr_nf(n,
+            "⚠ {pre}nothing is cut, because the {tool} does not fit: the shape is at most {w} {un} wide. Use your {fits}, or make the shape bigger.",
+            "⚠ {pre}nothing is cut, because the {tool} fits in none of the {n} shapes: the narrowest is at most {w} {un} wide. Use your {fits}, or make the shapes bigger.",
+            &args,
+        )
     } else {
-        tr_f("⚠ {pre}nothing is cut, because the {tool} does not fit: the shape is {w} {un} wide at its narrowest. Use a narrower tool, or make the shape bigger.", &args)
+        tr_nf(n,
+            "⚠ {pre}nothing is cut, because the {tool} does not fit: the shape is at most {w} {un} wide. Use a narrower tool, or make the shape bigger.",
+            "⚠ {pre}nothing is cut, because the {tool} fits in none of the {n} shapes: the narrowest is at most {w} {un} wide. Use a narrower tool, or make the shapes bigger.",
+            &args,
+        )
     };
     Some(
         Note::of_op(k, text)

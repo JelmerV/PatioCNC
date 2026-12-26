@@ -414,7 +414,7 @@ impl App {
                     };
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(title.as_str()).strong().color(text));
-                        if f.count > 1 && f.mv.is_some() {
+                        if f.count > 1 && f.kind.counts_moves() {
                             tag(ui, tr_f("({count} moves)", &[("count", &f.count)]));
                         }
                         if let Some(piece) = &piece {

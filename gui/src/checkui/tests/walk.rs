@@ -103,20 +103,22 @@ fn sources(a: &App) -> (Vec<Warning>, Vec<Result<Note, Note>>) {
             false => checks::run(data, out),
         };
         for f in &ran {
-            // an operation that cuts nothing says why, once
-            if f.kind == Kind::TooSmall && f.op.is_some_and(|k| idle.contains(&k)) {
+            // an operation that cuts nothing because its tool does not fit says so once, in the words of its note or in these
+            let mut own = out.notes.iter().filter(|n| n.op == f.op);
+            let row = |(_, g): (_, &checks::Finding)| {
+                (g.kind, g.op, &g.msg) == (Kind::NoToolpath, f.op, &f.msg)
+            };
+            if f.kind == Kind::TooSmall
+                && f.op.is_some_and(|k| idle.contains(&k))
+                && (own.any(|n| n.code == NoteCode::ToolTooWideForShape)
+                    || a.tp.state.checks.rows().any(row))
+            {
                 continue;
             }
             let mut f = f.clone();
             let mut own = out.notes.iter().filter(|n| n.op == f.op);
-            let why = own.find(|n| {
-                n.level == NoteLevel::Warning
-                    && [
-                        (NoteCode::InlayPlugTooTall, Kind::Spoilboard),
-                        (NoteCode::TabsSkipped, Kind::CutLoose),
-                    ]
-                    .contains(&(n.code, f.kind))
-            });
+            let why =
+                own.find(|n| (n.code, f.kind) == (NoteCode::InlayPlugTooTall, Kind::Spoilboard));
             if let Some(n) = why {
                 f.msg = n.sentence();
             }
@@ -568,12 +570,16 @@ impl Walk {
         }
         let said = |(f, _, ops): (checks::Finding, Option<String>, Vec<usize>)| {
             let n = checks::numbers(&ops);
+            let (these, them) = match f.clamps.len() {
+                1 => ("a clamp".to_string(), "clamp"),
+                many => (format!("{many} clamps"), "clamps"),
+            };
             let msg = match (ops.len(), f.kind) {
                 (0 | 1, _) => f.msg,
                 (_, Kind::Clamp) => {
-                    format!("Operations {n} run into a clamp. Move the clamp or the shapes.")
+                    format!("Operations {n} run into {these}. Move the {them} or the shapes.")
                 }
-                _ => format!("The tool holder of operations {n} runs into a clamp. Move the clamp, or let the tools stick out further."),
+                _ => format!("The tool holder of operations {n} runs into {these}. Move the {them}, or let the tools stick out further."),
             };
             (msg, ops.len().max(1))
         };

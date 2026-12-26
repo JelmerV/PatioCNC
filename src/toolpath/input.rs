@@ -503,6 +503,18 @@ fn alternatives(kind: OpKind, main: Option<&Tool>, library: &[Tool]) -> Vec<Tool
     }
 }
 
+/// Whether `l` is a drill point of operation `id` that this one cannot cut and a Drill does: nothing is left out then.
+pub(crate) fn drilled_by_another(
+    data: &ProjectData,
+    l: &LoopData,
+    id: crate::ids::OperationId,
+) -> bool {
+    let drill = |o: &&crate::model::Operation| o.p.kind == OpKind::Drill && l.uses_operation(o.id);
+    crate::shapes::is_point(l)
+        && !data.ops.iter().filter(drill).any(|o| o.id == id)
+        && data.ops.iter().any(|o| drill(&o))
+}
+
 /// Resolves operation `k` of `data` (already expanded by `expand::cutting`), holding its tools to `env.limits`; `plan` is cloned
 /// into the kinds that read it. `None` when there is no operation `k`.
 pub fn resolve<'a>(
@@ -530,7 +542,8 @@ pub fn resolve<'a>(
     });
     let mut op = crate::opsettings::resolve(&o.p, &tools, &env);
     let mut shapes = Vec::new();
-    for l in data.loops.iter().filter(|l| l.uses_operation(o.id)) {
+    let mine = |l: &&LoopData| l.uses_operation(o.id) && !drilled_by_another(data, l, o.id);
+    for l in data.loops.iter().filter(mine) {
         match Contour::read(l, read.budget, read.cancel) {
             Ok(c) => shapes.push(c),
             Err(d) => {
@@ -613,7 +626,10 @@ pub fn held_tool_notes(data: &ProjectData, limits: &Limits, units: Units) -> Vec
         let args: [(&str, &dyn std::fmt::Display); 3] = [
             ("tool", &name),
             ("what", &held.what),
-            ("advice", &held.strain.map_or("", Strain::advice)),
+            (
+                "advice",
+                &held.strain.map(Strain::advice).unwrap_or_default(),
+            ),
         ];
         let text = if held.strain.is_some() {
             tr_f(

@@ -59,6 +59,18 @@ impl Kind {
     pub fn about_clamps(self) -> bool {
         matches!(self, Kind::Clamp | Kind::Holder)
     }
+    /// The findings that count moves (`Finding::count`): the others count shapes, pieces or tabs, and say how many.
+    pub fn counts_moves(self) -> bool {
+        matches!(
+            self,
+            Kind::Clamp
+                | Kind::Holder
+                | Kind::RapidCut
+                | Kind::Shank
+                | Kind::OutOfArea
+                | Kind::PlugReach
+        )
+    }
     /// An error rather than a warning, wherever it is shown or counted: a collision with a clamp. No finding stops an export.
     pub fn is_error(self) -> bool {
         self.about_clamps()

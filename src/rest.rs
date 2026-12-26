@@ -426,7 +426,7 @@ mod tests {
             "{e}"
         );
         assert!(
-            e.contains("is 4 mm wide at") && e.contains("Use your 3 mm flat end mill"),
+            e.contains("is at most 4 mm wide.") && e.contains("Use your 3 mm flat end mill"),
             "{e}"
         );
         assert!(!e.contains("attach closed shapes"), "{e}");
@@ -475,7 +475,7 @@ mod tests {
             .collect();
         assert_eq!(n.len(), 1, "{:?}", o.notes);
         assert!(
-            n[0].contains("about 4 mm") && n[0].contains("2 mm flat end mill"),
+            n[0].contains("(at most 4 mm wide)") && n[0].contains("2 mm flat end mill"),
             "{}",
             n[0]
         );

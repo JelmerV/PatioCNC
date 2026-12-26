@@ -1,6 +1,6 @@
 //! What a machine's spindle speed and feeds hold a tool to, and in what words.
 use super::{Tool, Units};
-use crate::i18n::{tr, tr_f};
+use crate::i18n::tr_f;
 use serde::Serialize;
 
 /// A machine's spindle, feed and plunge limits (`None` = no limit): what [`Machine::hold`] holds a tool to.
@@ -66,9 +66,9 @@ impl Limits {
             w.push(tr_f("plunge {v} {un}/min (tool: {tool})", &args));
         }
         let strain = if h.rpm > t.rpm {
-            Some(Strain::Faster)
+            Some(Strain::Faster(h.rpm))
         } else if h.rpm < t.rpm && h.feed * t.rpm > t.feed * h.rpm * (1.0 + 1e-9) {
-            Some(Strain::ThickerChips)
+            Some(Strain::ThickerChips(h.rpm))
         } else {
             None
         };
@@ -91,20 +91,30 @@ pub struct Held {
     pub strain: Option<Strain>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// How a machine's spindle is hard on a tool, with the speed it gives it.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Strain {
     /// The machine's slowest speed is more than the tool asks for.
-    Faster,
+    Faster(f64),
     /// The spindle turns slower for the feed: each tooth takes more.
-    ThickerChips,
+    ThickerChips(f64),
 }
 
 impl Strain {
-    /// What to do about it.
-    pub fn advice(self) -> &'static str {
+    /// What to do about it. A speed that the machine has is no longer held to its limits, so the advice does not come back.
+    pub fn advice(self) -> String {
+        let (Strain::Faster(rpm) | Strain::ThickerChips(rpm)) = self;
+        let rpm = crate::toolpath::num(crate::toolpath::to_fixed(rpm, 0));
+        let args: [(&str, &dyn std::fmt::Display); 1] = [("rpm", &rpm)];
         match self {
-            Strain::Faster => tr("Check that the tool may turn that fast."),
-            Strain::ThickerChips => tr("Each tooth now cuts more: lower the feed."),
+            Strain::Faster(_) => tr_f(
+                "If the tool may turn that fast, set the spindle to {rpm} rpm.",
+                &args,
+            ),
+            Strain::ThickerChips(_) => tr_f(
+                "Each tooth now cuts more: set the spindle to {rpm} rpm, with a feed to match.",
+                &args,
+            ),
         }
     }
 }

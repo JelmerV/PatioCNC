@@ -463,6 +463,23 @@ pub(super) fn prepare_cut_to<'a>(
     if kind != OpKind::Online && kind != OpKind::Drill && !open.is_empty() {
         notes.push(open_skipped_note(k, &pre, open.len()));
     }
+    if !matches!(kind, OpKind::Online | OpKind::Drill | OpKind::Bore)
+        && region.is_empty()
+        && !closed.is_empty()
+    {
+        notes.push(
+            Note::of_op(
+                k,
+                tr_f(
+                    "⚠ {pre}nothing is cut, because its closed shapes enclose no area. Look for two outlines on top of each other.",
+                    &[("pre", &pre)],
+                ),
+            )
+            .code(NoteCode::OpNoToolpath)
+            .setting(Setting::Shapes),
+        );
+        return Ok(None);
+    }
 
     let requested_pd = cut.pass;
     let (pass_target, pd) = if kind == OpKind::VCarve {
@@ -611,7 +628,10 @@ pub(super) fn custom_feeds_note(
             ("pre", &pre),
             ("who", &who),
             ("what", &held.what),
-            ("advice", &held.strain.map_or("", Strain::advice)),
+            (
+                "advice",
+                &held.strain.map(Strain::advice).unwrap_or_default(),
+            ),
         ];
         let text = if held.strain.is_some() {
             tr_f(

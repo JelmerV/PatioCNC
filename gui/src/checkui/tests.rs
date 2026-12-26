@@ -333,26 +333,22 @@ fn the_generators_warnings_join_the_list_and_a_repeat_of_a_check_is_left_out() {
             .any(|f| f.kind == Kind::DeeperThanStock),
         "no second warning for the same thing"
     );
-    // the check tells the deepest cut alone; of a second one the generator tells it
+    // what no check finds is the generator's to tell: a drill point that no Drill cuts
     a.edit(None, |d| {
-        let mut deeper = d.ops[0].clone();
-        deeper.id = patiocnc_core::ids::OperationId::from_wire(9).unwrap();
-        d.ops[0].p.depth = stock_t + 1.0;
-        for l in d.loops.iter_mut().filter(|l| l.uses_operation(d.ops[0].id)) {
-            l.ops.push(deeper.id);
-        }
-        d.ops.push(deeper);
+        let point = patiocnc_core::shapes::new_point([90., 90.], Some(d.ops[0].id));
+        d.loops.push(point);
+        patiocnc_core::ids::normalize(d);
     });
     settled(&mut a);
     let Some(s) =
         a.tp.state
             .checks
             .findings()
-            .find(|f| f.kind == Kind::DeeperThanStock)
+            .find(|f| f.kind == Kind::NotCut)
     else {
-        panic!("the depth is in the list")
+        panic!("the point is in the list")
     };
-    assert!(s.msg.starts_with("Operation 1: the depth ("), "{}", s.msg);
+    assert!(s.msg.starts_with("Operation 1: 1 drill point"), "{}", s.msg);
     let out = a.tp.state.output.as_ref().unwrap();
     let note = (out.notes.iter()).find(|n| s.msg.contains(n.plain()));
     let named = note.expect("it is the generator's note").remedy();

@@ -223,7 +223,18 @@ pub fn generate_files_with(
     cancel: &Cancel,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Vec<SplitFile>, GenError> {
-    let (main, _) = pieces::split_for_generation(data)?;
+    let (mut main, _) = pieces::split_for_generation(data)?;
+    // a file without the Drill does not know that its points are drilled in another one
+    let drilled: Vec<Vec<OperationId>> = (main.loops.iter())
+        .map(|l| {
+            let mut of = l.ops.clone();
+            of.retain(|id| crate::toolpath::input::drilled_by_another(&main, l, *id));
+            of
+        })
+        .collect();
+    for (l, drilled) in main.loops.iter_mut().zip(drilled) {
+        l.ops.retain(|id| !drilled.contains(id));
+    }
     let gs = groups(data, mode);
     let n = gs.len();
     let mut files: Vec<SplitFile> = vec![];

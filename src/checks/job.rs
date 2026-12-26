@@ -2,12 +2,13 @@
 //! checks find in it ([`super::run`]) and, with [`warnings`], what is wrong with the drawing. The window, the setup sheet and the
 //! command line all say this list, so that none of them knows of a warning another one leaves out.
 use super::{bounds, numbers, Finding, Kind};
-use crate::i18n::{tr, tr_f};
+use crate::i18n::{tr, tr_f, tr_nf};
 use crate::model::ProjectData;
 use crate::opkind::Setting;
 use crate::pieces::{self, PartOutput, PieceJob};
 use crate::post::ToolChangeMode;
 use crate::program::{NumberFrom, ToolRef};
+use crate::shapes;
 use crate::toolpath::note::{Category, Note, NoteCode, NoteLevel, Remedy};
 use crate::toolpath::{tool_label, Output};
 
@@ -98,12 +99,16 @@ pub fn line(found: &[&Finding]) -> String {
     match found {
         [] => String::new(),
         [one] => one.msg.clone(),
-        [f, ..] if f.kind == Kind::Holder => tr_f(
+        [f, ..] if f.kind == Kind::Holder => tr_nf(
+            f.clamps.len() as u64,
             "The tool holder of operations {list} runs into a clamp. Move the clamp, or let the tools stick out further.",
+            "The tool holder of operations {list} runs into {n} clamps. Move the clamps, or let the tools stick out further.",
             &[("list", &list)],
         ),
-        _ => tr_f(
+        [f, ..] => tr_nf(
+            f.clamps.len() as u64,
             "Operations {list} run into a clamp. Move the clamp or the shapes.",
+            "Operations {list} run into {n} clamps. Move the clamps or the shapes.",
             &[("list", &list)],
         ),
     }
@@ -253,14 +258,9 @@ fn collect(made: &ProjectData, main: &Output, pieces: &[Piece<'_>], check: bool)
             let mut own = out.notes.iter().filter(|n| n.op == op);
             own.find(|n| n.code == code)
         };
-        // the generator knows why: the depth of the plug in its blank, tabs that are too high
-        for f in checked.iter_mut() {
-            let why = match f.kind {
-                Kind::Spoilboard => NoteCode::InlayPlugTooTall,
-                Kind::CutLoose => NoteCode::TabsSkipped,
-                _ => continue,
-            };
-            if let Some(n) = has(f.op, why).filter(|n| warns(n)) {
+        // the generator knows why: the depth of the plug in its blank
+        for f in checked.iter_mut().filter(|f| f.kind == Kind::Spoilboard) {
+            if let Some(n) = has(f.op, NoteCode::InlayPlugTooTall) {
                 (f.msg, f.remedy) = (n.sentence(), Some(n.remedy()));
             }
         }
@@ -271,12 +271,8 @@ fn collect(made: &ProjectData, main: &Output, pieces: &[Piece<'_>], check: bool)
         let (into_table, loose) = (ops_of(Kind::Spoilboard), ops_of(Kind::CutLoose));
         let idle = nothing_cut(data, piece, out, &checked);
         let why: Vec<&Note> = idle.iter().filter_map(|(_, n)| *n).collect();
-        checked.retain(|f| {
-            // an operation that cuts nothing says so once, and what another tool cuts instead is not left out
-            f.kind != Kind::TooSmall
-                || !(idle.iter().any(|(g, _)| g.op == f.op)
-                    || has(f.op, NoteCode::PocketRestWholePocket).is_some())
-        });
+        // a pocket or an inside profile that cuts nothing does so because its tool fits in none of its shapes, and says that once
+        checked.retain(|f| f.kind != Kind::TooSmall || !idle.iter().any(|(g, _)| g.op == f.op));
         // what is said of the machine or the job says the same of every program
         let shared = |n: &Note| match n.code.category() {
             Category::Machine => n.code != NoteCode::StockExceedsMachine,
@@ -403,7 +399,15 @@ fn nothing_cut<'a>(
             continue;
         }
         let mine = || out.notes.iter().filter(|n| n.op == Some(k));
-        let why = mine().find(|n| says_nothing_is_cut(n.code));
+        // what is left out is why, when that is all there is
+        let left_out = |code| {
+            let mut own = data.loops.iter().filter(|l| l.uses_operation(o.id));
+            matches!(code, NoteCode::PointsSkipped | NoteCode::OpenPathsSkipped)
+                && own.all(|l| shapes::is_point(l) || !l.closed())
+        };
+        // the points come first: the open shapes beside them have their own line, from the drawing
+        let why = (mine().find(|n| left_out(n.code)))
+            .or_else(|| mine().find(|n| says_nothing_is_cut(n.code)));
         let small = checked
             .iter()
             .find(|f| f.kind == Kind::TooSmall && f.op == Some(k));

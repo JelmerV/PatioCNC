@@ -98,7 +98,9 @@ impl TypedStrategy for Drill {
             notes.push(open_skipped_note(k, &pre, setup.open.len()));
         }
         if holes.is_empty() {
-            notes.push(no_toolpath_note(k, &pre, &setup.tool, input.units));
+            if setup.open.is_empty() {
+                notes.push(no_toolpath_note(k, &pre, &setup.tool, input.units));
+            }
             return Ok(PreparedState::new(notes, DrillPrep::Empty, 0));
         }
         let bytes = holes.len() * std::mem::size_of::<[f64; 2]>()

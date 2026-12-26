@@ -422,38 +422,30 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
 
     // ---- from the settings and the moves alone ----
     found.extend(bounds::safe_height(data));
-    // how deep each operation goes with its cutting moves
-    let mut deepest: Vec<Option<(f64, usize)>> = vec![None; data.ops.len()];
-    let mut lowest: Option<(f64, usize)> = None;
+    // how deep each operation goes with the cutting moves of each of its tools
+    let mut deepest: std::collections::BTreeMap<(usize, ToolRole), (f64, usize)> =
+        Default::default();
     for (i, m) in out.moves.iter().enumerate() {
         if !m.cut || data.ops.get(m.op).is_some_and(|o| o.p.kind == OpKind::Draw) {
             continue;
         }
         let z = m.from[2].min(m.to[2]);
-        if let Some(d) = deepest.get_mut(m.op) {
-            if d.is_none_or(|(v, _)| z < v) {
-                *d = Some((z, i));
-            }
-        }
-        if lowest.is_none_or(|(v, _)| z < v) {
-            lowest = Some((z, i));
+        let d = deepest.entry((m.op, m.role)).or_insert((z, i));
+        if z < d.0 {
+            *d = (z, i);
         }
     }
-    for (op, d) in deepest.iter().enumerate() {
-        let Some((z, i)) = *d else { continue };
-        let Some(t) = tool_of(data, op, ToolRole::Main) else {
+    for ((op, role), (z, i)) in deepest.clone() {
+        let Some(t) = tool_of(data, op, role) else {
             continue;
         };
-        let tool = if t.name.is_empty() {
-            tr("tool")
-        } else {
-            &t.name
-        };
+        let tool = named(t);
         if t.flute > 0.0 && -z > t.flute + 0.01 {
             let m = &out.moves[i];
             found.push(Finding { remedy: None, clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
-                msg: tr_f("{op} cuts {d} mm deep, but the {tool} has only {flute} mm of cutting length: its shank rubs the work. Use a longer tool, or cut less deep.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &tool), ("flute", &format!("{:.1}", t.flute))]) });
+                msg: tr_f("{op} cuts {d} mm deep, but the {tool} has only {flute} mm of cutting length: its shank can rub the work. Use a longer tool, or cut less deep.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &tool), ("flute", &format!("{:.1}", t.flute))]) });
         } else if t.flute <= 0.0
+            && role == ToolRole::Main
             && matches!(t.shape.as_str(), "flat" | "ball" | "bull")
             && t.dia > 0.0
             && -z > UNKNOWN_FLUTE_DIAS * t.dia + 0.01
@@ -465,7 +457,14 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
                 msg: tr_f("{op} cuts {d} mm deep, more than {n} times the diameter of the {tool}, and its cutting length is not set. Check that its edges reach that deep, or set the length in the tool library.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &tool), ("n", &UNKNOWN_FLUTE_DIAS)]) });
         }
     }
-    if let Some((z, i)) = lowest {
+    let mut lowest: std::collections::BTreeMap<usize, (f64, usize)> = Default::default();
+    for ((op, _), d) in deepest {
+        let low = lowest.entry(op).or_insert(d);
+        if d.0 < low.0 {
+            *low = d;
+        }
+    }
+    for (z, i) in lowest.into_values() {
         if into_table(-z, t_stock) {
             let m = &out.moves[i];
             found.push(Finding { remedy: None, clamps: vec![], kind: Kind::Spoilboard, op: Some(m.op), mv: Some(i), at: m.to, count: 1,
@@ -515,16 +514,7 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
         }
         // the highest the program lifts above the stock: the safe height, an air cut's lift above it, or the parking height at the
         // end (not in the move list)
-        let park = mc.park.filter(|_| !out.moves.is_empty()).unwrap_or(0.0);
-        let lift = out
-            .moves
-            .iter()
-            .flat_map(|m| [m.from[2], m.to[2]])
-            .fold(data.job.safe.max(park), f64::max);
-        if mc.z > 0.0 && t_stock + lift > mc.z + 1e-6 {
-            found.push(Finding { remedy: None, clamps: vec![], kind: Kind::ZTravel, op: None, mv: None, at: [0.0, 0.0, 0.0], count: 1,
-                msg: tr_f("The tool lifts {lift} mm above the {t} mm stock: together more than the machine's Z travel ({z} mm). Lower the safe height or the parking height.", &[("t", &format!("{:.1}", t_stock)), ("lift", &format!("{:.1}", lift)), ("z", &format!("{:.1}", mc.z))]) });
-        }
+        found.extend(bounds::z_travel(data, out, mc));
     }
 
     found
@@ -544,12 +534,20 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
             }
         })
         .collect();
-    // shapes narrower than the cutter give no toolpath at all (a cone is skipped: it still cuts, shallower)
+    // shapes narrower than the cutter give no toolpath at all (a cone is skipped: it still cuts, shallower). A pocket's Corners tool,
+    // where it runs, also cuts the shapes that only it fits in
     for op in 0..n_ops {
         if !matches!(kinds[op], "inside" | "pocket") || regions[op].is_empty() {
             continue;
         }
-        let Some(t) = tool_of(data, op, ToolRole::Main) else {
+        let corners = kinds[op] == "pocket"
+            && (out.moves.iter()).any(|m| m.op == op && m.cut && m.role == ToolRole::Second);
+        let role = if corners {
+            ToolRole::Second
+        } else {
+            ToolRole::Main
+        };
+        let Some(t) = tool_of(data, op, role) else {
             continue;
         };
         let g = ToolGeo::new(t);
@@ -594,8 +592,9 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
             })
             .count();
         if small > 0 {
-            found.push(Finding { remedy: None, clamps: vec![], kind: Kind::TooSmall, op: Some(op), mv: None, at: [0.0; 3], count: small,
-                msg: crate::i18n::tr_nf(small as u64, "{op} leaves out {n} shape: it is narrower than the {w} mm the {tool} cuts. Use a smaller tool, or remove it.", "{op} leaves out {n} shapes: they are narrower than the {w} mm the {tool} cuts. Use a smaller tool, or remove them.", &[("op", &op_name(data, op)), ("w", &format!("{:.2}", r * 2.0)), ("tool", &if t.name.is_empty() { tr("tool") } else { &t.name })]) });
+            let remedy = Some(crate::toolpath::note::Remedy::Tool { op: Some(op), role });
+            found.push(Finding { remedy, clamps: vec![], kind: Kind::TooSmall, op: Some(op), mv: None, at: [0.0; 3], count: small,
+                msg: crate::i18n::tr_nf(small as u64, "{op} leaves out {n} shape: it is narrower than the {w} mm the {tool} cuts. Use a smaller tool, or remove it.", "{op} leaves out {n} shapes: they are narrower than the {w} mm the {tool} cuts. Use a smaller tool, or remove them.", &[("op", &op_name(data, op)), ("w", &format!("{:.2}", r * 2.0)), ("tool", &named(t))]) });
         }
     }
     // where a cutter's centre may not be, by operation and cutter radius at the surface (to 0.02 mm)
@@ -639,7 +638,8 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
     // ---- by replaying the moves ----
     let mut sim = Sim::new(data, 250_000);
     let step = sim.cell.max(0.4);
-    let mut seen: std::collections::HashMap<(Kind, usize), usize> =
+    // one finding of a kind for each operation, and for each of its tools where it is the tool that it names
+    let mut seen: std::collections::HashMap<(Kind, usize, Option<ToolRole>), usize> =
         std::collections::HashMap::new();
     let mut note = |found: &mut Vec<Finding>,
                     kind: Kind,
@@ -648,13 +648,14 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
                     msg: String,
                     clamp: Option<usize>| {
         let op = out.moves[i].op;
-        let k = match seen.get(&(kind, op)) {
+        let role = matches!(kind, Kind::Shank | Kind::Holder).then_some(out.moves[i].role);
+        let k = match seen.get(&(kind, op, role)) {
             Some(&k) => {
                 found[k].count += 1;
                 k
             }
             None => {
-                seen.insert((kind, op), found.len());
+                seen.insert((kind, op, role), found.len());
                 found.push(Finding {
                     remedy: None,
                     clamps: vec![],
@@ -696,7 +697,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
         for (ci, c) in data.clamps.iter().enumerate() {
             match clamp_contact_seg(c, m.from, m.to, r, holder) {
                 Some(Part::Cutter) => note(&mut found, Kind::Clamp, i, clamp_first_contact(c, m.from, m.to, r, holder), tr_f("{op} runs into a clamp. Move the clamp or the shapes.", &[("op", &op_name(data, m.op))]), Some(ci)),
-                Some(Part::Holder) => note(&mut found, Kind::Holder, i, clamp_first_contact(c, m.from, m.to, r, holder), tr_f("{op}: the tool holder runs into a clamp {height} mm high, with {stick} mm of the tool below it. Move the clamp, or let the tool stick out further.", &[("op", &op_name(data, m.op)), ("stick", &format!("{:.0}", holder.map_or(0.0, |h| h.stick))), ("height", &format!("{:.0}", c.height))]), Some(ci)),
+                Some(Part::Holder) => note(&mut found, Kind::Holder, i, clamp_first_contact(c, m.from, m.to, r, holder), tr_f("{op}: the holder of the {tool} runs into a clamp {height} mm high, with {stick} mm of the tool below it. Move the clamp, or let the tool stick out further.", &[("op", &op_name(data, m.op)), ("tool", &tool.map_or("", named)), ("stick", &format!("{:.0}", holder.map_or(0.0, |h| h.stick))), ("height", &format!("{:.0}", c.height))]), Some(ci)),
                 None => {}
             }
         }
@@ -769,7 +770,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
                         top,
                     );
                     if ex > 0.05 {
-                        note(&mut found, Kind::Shank, i, p, tr_f("{op}: the {shank} mm shank of the {tool} rubs the walls, over {ex} mm above its {flute} mm of cutting length. Use a longer tool, or cut less deep.", &[("op", &op_name(data, m.op)), ("shank", &format!("{:.1}", t.shank)), ("tool", &if t.name.is_empty() { tr("tool") } else { &t.name }), ("ex", &format!("{:.1}", ex)), ("flute", &format!("{:.1}", t.flute))]), None);
+                        note(&mut found, Kind::Shank, i, p, tr_f("{op}: the {shank} mm shank of the {tool} rubs the walls, over {ex} mm above its {flute} mm of cutting length. Use a longer tool, or cut less deep.", &[("op", &op_name(data, m.op)), ("shank", &format!("{:.1}", t.shank)), ("tool", &named(t)), ("ex", &format!("{:.1}", ex)), ("flute", &format!("{:.1}", t.flute))]), None);
                         break;
                     }
                 }
@@ -777,8 +778,40 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
         }
         sim.advance(&out.moves, i + 1);
     }
+    for f in found.iter_mut().filter(|f| f.clamps.len() > 1) {
+        several_clamps(data, out, f);
+    }
     found.extend(loose::loose(data, out, &sim));
     found
+}
+
+/// Says of an operation that runs into more than one clamp how many there are.
+fn several_clamps(data: &ProjectData, out: &Output, f: &mut Finding) {
+    let (Some(op), Some(m)) = (f.op, f.mv.map(|i| &out.moves[i])) else {
+        return;
+    };
+    let args: [(&str, &dyn std::fmt::Display); 3] = [
+        ("op", &op_name(data, op)),
+        ("n", &f.clamps.len()),
+        ("tool", &tool_of(data, op, m.role).map_or("", named)),
+    ];
+    f.msg = if f.kind == Kind::Holder {
+        tr_f("{op}: the holder of the {tool} runs into {n} clamps. Move the clamps, or let the tool stick out further.", &args)
+    } else {
+        tr_f(
+            "{op} runs into {n} clamps. Move the clamps or the shapes.",
+            &args,
+        )
+    };
+}
+
+/// A tool as a sentence calls it.
+fn named(t: &crate::model::Tool) -> &str {
+    if t.name.is_empty() {
+        tr("tool")
+    } else {
+        &t.name
+    }
 }
 
 /// Aggregates clamp-hitting findings into `(clamp_index, operation_indices)` pairs.
@@ -952,6 +985,7 @@ mod kind;
 pub use kind::{numbers, Kind};
 mod remedy;
 mod separation;
+pub(crate) use separation::cuts_loose;
 mod sequence;
 #[cfg(test)]
 mod tests;

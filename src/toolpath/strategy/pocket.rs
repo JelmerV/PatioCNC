@@ -1,6 +1,6 @@
 //! Pocket operation: ring clearing, finishing pass and rest machining with a smaller flat cutter.
 use super::super::dressup::{corner_relief, corner_slow, CornerRelief};
-use super::super::geom::{narrowest_width, S};
+use super::super::geom::{separate, widest_fit, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{mk_jobs_cancel, no_toolpath_reason, Job, OpCtx, PlanTool};
 use super::super::runs::{run_jobs, run_with_finish, Finish};
@@ -11,7 +11,7 @@ use super::{
     PrepInput, PreparedState, ResolvedTools, TypedStrategy,
 };
 use crate::clip::{self, Path};
-use crate::i18n::tr_f;
+use crate::i18n::{tr_f, tr_nf};
 use crate::model::*;
 use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{CommonCutSettings, PocketSettings, ResolvedOp, RestTool};
@@ -392,7 +392,7 @@ impl TypedStrategy for Pocket {
         }
 
         if !by_pass && jobs.is_empty() {
-            // a pocket the main tool is too wide for is cut whole by its Corners tool, when it has one
+            // where the main tool fits in none of the shapes, its Corners tool cuts what it fits in itself
             if let Some(rest) = &ps.rest {
                 if let Some(rp) = prepare_rest(
                     input,
@@ -405,9 +405,12 @@ impl TypedStrategy for Pocket {
                     cancel,
                 )? {
                     let rn = tool_label(&rp.tool.name);
-                    let w = narrowest_width(&setup.region, setup.tool.dia);
+                    let w = widest_fit(&setup.region, setup.tool.dia);
+                    let n = separate(&setup.region).len() as u64;
                     notes.push(
-                        Note::of_op(k, tr_f("⚠ {pre}the {tool} does not fit in the shape (about {w} {un} wide), so the Corners tool, the {corners}, cuts all of it. Choose a smaller main tool.",
+                        Note::of_op(k, tr_nf(n,
+                            "⚠ {pre}the {tool} does not fit in the shape (at most {w} {un} wide), so only the Corners tool, the {corners}, cuts here. Choose a smaller main tool.",
+                            "⚠ {pre}the {tool} fits in none of the {n} shapes (at most {w} {un} wide), so only the Corners tool, the {corners}, cuts here. Choose a smaller main tool.",
                             &[("pre", &pre), ("tool", &tool_label(&setup.tool.name)), ("w", &num(to_fixed(w / ku, 2))), ("un", &un), ("corners", &rn)]))
                             .code(NoteCode::PocketRestWholePocket)
                             .setting(Setting::Tool)

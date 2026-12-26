@@ -1,9 +1,9 @@
 //! What does not fit: shapes beyond their stock, stock beyond the machine, and a safe height that is not above the stock.
-use super::{op_name, Finding, Kind};
-use crate::i18n::tr_f;
-use crate::model::{ProjectData, Stock};
+use super::{kind::numbers, op_name, Finding, Kind};
+use crate::i18n::{tr, tr_f, tr_nf};
+use crate::model::{Machine, ProjectData, Stock};
 use crate::shapes::S;
-use crate::toolpath::{num, to_fixed};
+use crate::toolpath::{num, to_fixed, Output};
 
 /// The shapes that reach beyond the stock (indices into `loops`): the generator's own test, which leaves out the shapes that only
 /// surface operations use (they may run off the stock on purpose). An inlay plug on a separate piece is held to that piece, which is
@@ -79,6 +79,67 @@ pub(super) fn too_large(d: &ProjectData, blank_of: Option<usize>) -> Option<Stri
         tr_f("The blank of {op} ({w} × {h} × {t} mm) is larger than the machine's work area ({x} × {y} × {z} mm). Check both sizes.", &args)
     } else {
         tr_f("The stock ({w} × {h} × {t} mm) is larger than the machine's work area ({x} × {y} × {z} mm). Check both sizes.", &args)
+    })
+}
+
+/// The stock with the highest that the program lifts above it (the safe height, an air cut's height with that, or the parking height at
+/// the end, which is not among the moves), when it is more than the machine's Z travel: with what brings it back within that.
+pub(super) fn z_travel(d: &ProjectData, out: &Output, mc: &Machine) -> Option<Finding> {
+    let (t, safe) = (d.stock.t, d.job.safe);
+    let beyond = |lift: f64| mc.z > 0.0 && t + lift > mc.z + 1e-6;
+    let park = mc.park.filter(|_| !out.moves.is_empty()).unwrap_or(0.0);
+    let mut lift = safe.max(park);
+    // the air cuts that are too high, also with a lower safe height
+    let mut air: Vec<usize> = vec![];
+    for (op, o) in d.ops.iter().enumerate() {
+        let own = out.moves.iter().filter(|m| m.op == op);
+        let top = own.flat_map(|m| [m.from[2], m.to[2]]).fold(0.0, f64::max);
+        lift = lift.max(top);
+        if o.p.air && beyond(if beyond(safe) { top - safe } else { top }) {
+            air.push(op);
+        }
+    }
+    if !beyond(lift) {
+        return None;
+    }
+    let mut advice: Vec<String> = vec![];
+    if t >= mc.z {
+        advice.push(tr("Use a thinner stock.").into());
+    } else {
+        match (beyond(safe), beyond(park)) {
+            (true, true) => {
+                advice.push(tr("Lower the safe height and the parking height.").into());
+            }
+            (false, true) => advice.push(tr("Lower the parking height.").into()),
+            (false, false) if !air.is_empty() => {}
+            _ => advice.push(tr("Lower the safe height.").into()),
+        }
+        if !air.is_empty() {
+            advice.push(tr_nf(
+                air.len() as u64,
+                "Turn off the air cut of operation {list}.",
+                "Turn off the air cut of operations {list}.",
+                &[("list", &numbers(&air))],
+            ));
+        }
+    }
+    Some(Finding {
+        remedy: None,
+        clamps: vec![],
+        kind: Kind::ZTravel,
+        op: None,
+        mv: None,
+        at: [0.0; 3],
+        count: 1,
+        msg: tr_f(
+            "The tool lifts {lift} mm above the {t} mm stock: together more than the machine's Z travel ({z} mm). {advice}",
+            &[
+                ("t", &format!("{t:.1}")),
+                ("lift", &format!("{lift:.1}")),
+                ("z", &format!("{:.1}", mc.z)),
+                ("advice", &advice.join(" ")),
+            ],
+        ),
     })
 }
 

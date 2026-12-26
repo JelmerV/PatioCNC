@@ -186,7 +186,7 @@ fn a_through_cut_may_go_as_deep_as_advised_and_no_deeper() {
     assert!(msg.contains("cuts 2 mm into the table"), "{msg}");
 }
 
-/// The check says it of the deepest operation alone; the others are told by the generator, each once.
+/// The check says it of every operation with its own figure, and the generator does not say it again.
 #[test]
 fn every_operation_that_is_too_deep_is_told_once() {
     let mut d = job();
@@ -197,8 +197,10 @@ fn every_operation_that_is_too_deep_is_told_once() {
         let mine = got.iter().filter(|(_, f)| f.kind == k);
         mine.map(|(_, f)| f.op).collect()
     };
-    assert_eq!(of(Kind::Spoilboard), [Some(0)]);
-    assert_eq!(of(Kind::DeeperThanStock), [Some(1)]);
+    assert_eq!(of(Kind::Spoilboard), [Some(0), Some(1)]);
+    assert_eq!(of(Kind::DeeperThanStock), []);
+    assert_eq!(said(&got, "cuts 2 mm into the table").len(), 1);
+    assert_eq!(said(&got, "cuts 1 mm into the table").len(), 1);
 }
 
 /// Tabs as high as the cut is deep are left out. Where the cut goes through, nothing holds the part: one line, that says to make them
@@ -220,7 +222,7 @@ fn tabs_that_are_too_high_are_told_once_and_only_when_they_are_missed() {
         assert_eq!(of.len(), usize::from(warned), "{depth}: {of:#?}");
         for f in of {
             assert_eq!(f.kind, Kind::CutLoose);
-            assert!(f.msg.ends_with("Make them lower."), "{}", f.msg);
+            assert!(f.msg.ends_with("or higher: make them lower."), "{}", f.msg);
             let leads = f.leads_to().setting(&d.ops[0].p);
             assert_eq!(leads, Some(Setting::TabHeight));
         }
@@ -464,9 +466,9 @@ fn the_same_clamps_are_one_line() {
         ]
     );
     let said = |i: usize| line(&got[i].iter().map(|k| rows[*k].1).collect::<Vec<_>>());
-    assert!(said(0).starts_with("Operations 1, 2 and 6 run into a clamp."));
+    assert!(said(0).starts_with("Operations 1, 2 and 6 run into 2 clamps. Move the clamps "));
     assert_eq!(said(1), "of 2");
-    assert!(said(3).starts_with("The tool holder of operations 1 and 5 runs into a clamp."));
+    assert!(said(3).starts_with("The tool holder of operations 1 and 5 runs into 2 clamps."));
     // where there is no title above it, the sentence says which clamps
     let alone = sentence(&[], 0, rows[0].1);
     assert_eq!(alone, "Tool hits clamps 1 and 2: of 0");
@@ -580,3 +582,5 @@ fn a_shape_too_narrow_for_the_tool_is_told_once() {
     d.ops[1].p.rest = Some("thin".into());
     assert_eq!(of(&d), [Kind::ToolNotUsed]);
 }
+
+mod several;

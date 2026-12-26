@@ -47,6 +47,7 @@ which is not changed. PutiaCNC projects still open.
 - **Click a toolpath** to select its operation.
 - **Fixed for GRBL:** the notes at the top of a program with a tool change could stop it with an error or a feed hold. Warnings there are now
   in capitals. In pause messages, tool names and comments, `!` is left out and `~` becomes `-`.
+- **Fixed for large transparent pictures:** no dark edge or groove any more around the picture when you trace it or make a relief of it.
 - **Fixed:** a new operation no longer misses its holding tabs after one with tabs placed by hand, *Save as* no longer replaces another
   project without asking, `Ctrl+S` works while you type in a field, windows can be moved by their header again, zooming in stops at the
   stock, Windows shows the PatioCNC icon (unpin and pin it again), and copying an inlay no longer cuts too many plugs.

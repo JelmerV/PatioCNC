@@ -20,7 +20,7 @@ which is not changed. PutiaCNC projects still open.
 - **Shapes you draw stay adjustable:** type the corner radius of a rectangle, the sides of a polygon or the points of a star in the
   inspector, also after moving, turning or resizing it. Drawn ellipses, circles and rounded corners are true curves now.
 - **Convert to curve** (*Modify → Curve*) makes a curve shape of an imported or older outline, and can find the arcs in it. *Edit points*
-  now shows nodes on every shape.
+  now works on nodes in shapes of straight lines too. Letters of a text need *To outlines* first.
 - **The design tools work on groups** without opening them, such as Offset, Fillet, Combine and Tile Fill.
 - **Linked offsets, fillets, tile fills and inlays stay linked in a group.** An inlay whose pocket would need more than one plug is
   refused, with the reason.

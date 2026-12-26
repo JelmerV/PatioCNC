@@ -169,26 +169,41 @@ fn setup_names_every_operation_without_a_tool() {
     assert_eq!(got, [no_tool(1), no_tool(2)]);
 }
 
-/// Checks that stop with an error are an error in the report: a script must not take the job for one that was looked at.
+/// Checks that stop with an error are an error in the report, with what nobody looked at: a script must not take the job for a good one.
 #[test]
 fn a_fault_in_the_checks_is_an_error_in_the_report() {
-    let file = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/data/outside_holes.project.json"
-    );
+    let mut project = blank_project();
+    project.data = crate::checks::job::tests::job();
+    let file = std::env::temp_dir().join(format!("patio-inspect-{}.json", std::process::id()));
+    std::fs::write(&file, crate::save_project(&project).unwrap()).unwrap();
     let req = Request {
         command: Command::Validate,
-        file,
+        file: file.to_str().unwrap(),
         machine: None,
         units: Units::Metric,
     };
-    assert_eq!(run(&req).errors, 0);
-    crate::checks::job::FAULT.set(true);
-    let report = run(&req);
-    crate::checks::job::FAULT.set(false);
-    let mut said = report.problems.iter();
-    let said = said.find(|p| p.code() == "check.unchecked");
-    assert_eq!(said.map(|p| p.level()), Some("error"));
-    assert_eq!((report.errors, report.exit_code()), (1, 3));
-    assert!(report.programs.is_some());
+    let unchecked = |of: Option<Of>| {
+        crate::checks::job::FAULT.set(of);
+        let report = run(&req);
+        crate::checks::job::FAULT.set(None);
+        let programs = report.programs.as_ref().expect("the programs are made");
+        let pieces: Vec<_> = programs.iter().map(|p| p.piece).collect();
+        let said = report.problems.iter();
+        let said = said.filter(|p| p.code() == "check.unchecked");
+        let said: Vec<_> = said.map(|p| (p.stage, p.piece, p.level())).collect();
+        (said, pieces, report.exit_code())
+    };
+    let (said, pieces, _) = unchecked(None);
+    assert_eq!(said, []);
+    assert!(pieces.len() > 1 && pieces[1].is_some(), "{pieces:?}");
+    let (said, _, code) = unchecked(Some(Of::Drawing));
+    assert_eq!(said, [(Stage::Drawing, None, "error")]);
+    assert_eq!(code, 3);
+    let (said, _, code) = unchecked(Some(Of::Programs));
+    let each: Vec<_> = pieces
+        .iter()
+        .map(|p| (Stage::Toolpath, *p, "error"))
+        .collect();
+    assert_eq!((said, code), (each, 3));
+    std::fs::remove_file(&file).unwrap();
 }

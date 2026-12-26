@@ -7,7 +7,7 @@ use crate::shapes;
 use crate::Units;
 
 /// A square to cut out, and an inlay whose plug is cut from a piece of its own.
-fn job() -> ProjectData {
+pub(crate) fn job() -> ProjectData {
     let load = |text| crate::load_project(text).unwrap().data;
     let mut d = load(include_str!(
         "../../../tests/data/two_ops_toolchange.project.json"
@@ -308,29 +308,40 @@ fn a_warning_is_said_in_the_units_of_the_job() {
     );
 }
 
-/// Checks that stop with an error end as "Checks did not run" among what is known without them, on paper too.
+/// Checks that stop with an error end as "Checks did not run" among what is known without them, on paper too: once, with the findings
+/// of the other checks and what the generator said.
 #[test]
 fn a_fault_in_the_checks_is_said_and_stops_nothing() {
     let mut d = job();
     d.ops[0].p.depth = d.stock.t + 2.;
+    shapes::translate(&mut d.loops[0], -150.0, 0.0);
     let mut parts = made(&d);
     parts[1].out.notes = vec![Note::warning("⚠ of the plug").op(d.ops.len() - 1)];
-    FAULT.set(true);
-    let all = warnings(&d, &parts);
     let info = crate::setupsheet::SheetInfo {
         version: "1".into(),
     };
-    let sheet = crate::setupsheet::html(&d, &parts, Units::Metric, &info, "job");
-    FAULT.set(false);
-    let (part, none) = all.iter().find(|(_, f)| f.kind == Kind::Unchecked).unwrap();
-    assert_eq!(
-        sentence(&parts, *part, none, Units::Metric),
-        "Checks did not run"
-    );
-    assert_eq!(said(&all, "of the plug").len(), 1);
-    assert!(!all.iter().any(|(_, f)| f.kind == Kind::Spoilboard));
-    assert!(sheet.contains("<li class=\"warn\">Checks did not run</li>"));
-    assert!(sheet.trim_end().ends_with("</html>"));
+    for of in [None, Some(Of::Drawing), Some(Of::Programs)] {
+        FAULT.set(of);
+        let all = warnings(&d, &parts);
+        let sheet = crate::setupsheet::html(&d, &parts, Units::Metric, &info, "job");
+        FAULT.set(None);
+        let kind = |k: Kind| all.iter().filter(|(_, f)| f.kind == k).count();
+        assert_eq!(kind(Kind::Unchecked), usize::from(of.is_some()), "{of:?}");
+        assert_eq!(
+            kind(Kind::OutsideStock) > 0,
+            of != Some(Of::Drawing),
+            "{of:?}"
+        );
+        assert_eq!(
+            kind(Kind::Spoilboard) > 0,
+            of != Some(Of::Programs),
+            "{of:?}"
+        );
+        assert_eq!(said(&all, "of the plug").len(), 1, "{of:?}");
+        let none = "<li class=\"warn\">Checks did not run</li>";
+        assert_eq!(sheet.matches(none).count(), kind(Kind::Unchecked), "{of:?}");
+        assert!(sheet.trim_end().ends_with("</html>"));
+    }
 }
 
 #[test]
@@ -351,4 +362,40 @@ fn only_a_new_warning_of_a_split_program_is_said() {
     ];
     let new = only_in(files.iter(), &known);
     assert_eq!(new, [&files[1], &files[4]]);
+}
+
+/// The name of a cutter stays as the tool table says it in a warning said in inches, also in the sentences that are not translated.
+#[test]
+fn a_cutters_name_is_not_a_length() {
+    let mut d = job();
+    let name = "6 mm flat end mill";
+    let id = d.ops[0].p.tool.clone();
+    let t = d.tools.iter_mut().find(|t| t.id == id).unwrap();
+    (t.name, t.flute, t.dia) = (name.into(), 1.0, 6.0);
+    d.ops[0].p.kind = OpKind::Pocket;
+    d.ops[0].p.depth = 5.0;
+    let mut narrow = d.ops[0].clone();
+    narrow.id = d.new_operation_id();
+    d.ops = vec![d.ops[0].clone(), narrow];
+    d.loops = vec![];
+    for (k, r) in [(0, 20.0), (1, 1.5)] {
+        let mut l = shapes::new_circle([60. + 60. * k as f64, 60.], r, None);
+        l.ops = vec![d.ops[k].id];
+        d.loops.push(l);
+    }
+    normalize(&mut d);
+    let parts = made(&d);
+    let mut all = String::new();
+    for (part, f) in warnings(&d, &parts) {
+        all += &sentence(&parts, part, &f, Units::Imperial);
+        all.push('\n');
+    }
+    let has = |t: &str| assert!(all.contains(t), "{t}\n{all}");
+    has("cuts 0.197 in deep, but the 6 mm flat end mill has a cutting length of 0.039 in");
+    has("the 6 mm flat end mill is 0.236 in wide, but the shape is only about 0.117 in wide");
+    assert_eq!(
+        all.matches("mm").count(),
+        all.matches("mm flat end mill").count(),
+        "{all}"
+    );
 }

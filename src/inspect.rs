@@ -12,6 +12,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::checks::job::Of;
 use crate::checks::{self, Finding, Kind};
 use crate::expand::{self, Expanded};
 use crate::ids::{LayerId, ObjectId, OperationId};
@@ -348,9 +349,18 @@ impl Problem {
                 code: code.into(),
                 category: code.split('.').next().unwrap_or(code).into(),
                 level: level.id(),
-                text: text.into(),
+                text: crate::unit_text::plain(&text.into()),
                 ..Other::default()
             })),
+        }
+    }
+
+    /// Checks that stopped on a fault of their own: a script must not take what nobody looked at for good.
+    fn not_run(stage: Stage, piece: Option<OperationId>) -> Self {
+        let (code, text) = (finding_code(Kind::Unchecked), Kind::Unchecked.title());
+        Problem {
+            piece,
+            ..Problem::other(stage, NoteLevel::Error, &code, text)
         }
     }
 
@@ -539,11 +549,13 @@ fn fill(req: &Request, report: &mut Report) -> Result<(), Problem> {
     let d = &file.data;
     let cut = expand::for_cutting(d);
     report.problems.extend(setup_problems(d, &cut));
-    report.problems.extend(
-        checks::drawing(d)
-            .into_iter()
-            .map(|f| Problem::finding(Stage::Drawing, None, f, d, &cut)),
-    );
+    let found = checks::job::survived(Of::Drawing, || checks::drawing(d));
+    if found.is_none() {
+        report.problems.push(Problem::not_run(Stage::Drawing, None));
+    }
+    let found = found.into_iter().flatten();
+    let found = found.map(|f| Problem::finding(Stage::Drawing, None, f, d, &cut));
+    report.problems.extend(found);
     if req.command == Command::Validate {
         generate(d, &cut, req.units, report);
     }
@@ -652,11 +664,9 @@ fn generate(d: &ProjectData, cut: &Expanded, units: Units, report: &mut Report) 
             let p = Problem::note(Stage::Generate, piece, n.clone(), cut);
             report.problems.push(p);
         }
-        let found = checks::job::survived(|| checks::run(data, &part.out));
-        // a script must not take a job that nobody looked at for a good one
+        let found = checks::job::survived(Of::Programs, || checks::run(data, &part.out));
         if found.is_none() {
-            let (code, text) = (finding_code(Kind::Unchecked), Kind::Unchecked.title());
-            let p = Problem::other(Stage::Toolpath, NoteLevel::Error, &code, text);
+            let p = Problem::not_run(Stage::Toolpath, piece);
             report.problems.push(p);
         }
         for f in found.unwrap_or_default() {

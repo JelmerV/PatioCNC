@@ -228,10 +228,21 @@ pub fn tr(s: &'static str) -> &'static str {
     lookup(s).unwrap_or(s)
 }
 
+/// The values that are the person's own words: names of cutters, shapes, files and so on. An "mm" in them is no unit of the text
+/// (`unit_text`). `{name}` is one only in a sentence, because some short texts with it become a name themselves ("{name} (copy)").
+pub const OWN_WORDS: [&str; 18] = [
+    "tool", "tools", "corners", "op", "op2", "other", "other2", "shape", "group", "layer", "part",
+    "old", "new", "machine", "file", "path", "text", "order",
+];
+
 fn fill(t: &str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
     let mut out = t.to_string();
     for (k, v) in args {
-        out = out.replace(&format!("{{{k}}}"), &v.to_string());
+        let mut v = v.to_string();
+        if v.contains("mm") && (OWN_WORDS.contains(k) || *k == "name" && t.ends_with('.')) {
+            v = crate::unit_text::verbatim(&v);
+        }
+        out = out.replace(&format!("{{{k}}}"), &v);
     }
     out
 }

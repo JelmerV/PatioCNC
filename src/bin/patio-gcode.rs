@@ -6,7 +6,7 @@
 use patiocnc_core::checks::job;
 use patiocnc_core::inspect::{self, Command};
 use patiocnc_core::pieces::{file_suffix, generate_parts};
-use patiocnc_core::unit_text::in_units;
+use patiocnc_core::unit_text::{in_units, plain};
 use patiocnc_core::{load_project_with_report, machines, Units};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -36,7 +36,7 @@ reports; --csv writes each report as <folder>/<report>.csv instead. --actions na
 so the ones nobody ran are listed too. A file that is not a usage bundle stops it with exit code 1.";
 
 fn fail(msg: &str, code: i32) -> ! {
-    eprintln!("{msg}");
+    eprintln!("{}", patiocnc_core::unit_text::plain(msg));
     std::process::exit(code)
 }
 
@@ -115,7 +115,7 @@ fn main() {
                     eprintln!("{l}");
                 }
                 for n in &r.notes {
-                    eprintln!("note: {n}");
+                    eprintln!("note: {}", plain(&n.to_string()));
                 }
                 write_stdout("the test program", |out| {
                     writeln!(out, "{}", r.program.join("\n"))
@@ -132,7 +132,7 @@ fn main() {
     let (mut proj, load_notes) =
         load_project_with_report(&text).unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
     for n in &load_notes {
-        eprintln!("note: {n}");
+        eprintln!("note: {}", plain(&n.to_string()));
     }
     match &machine {
         // the machine in that folder instead of the project's copy, as choosing it in the app does
@@ -140,7 +140,7 @@ fn main() {
             let (m, notes) = machines::read_folder(Path::new(dir), dir)
                 .unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
             for n in notes {
-                eprintln!("note: {n}");
+                eprintln!("note: {}", plain(&n.to_string()));
             }
             machines::apply_to_project(&mut proj.data, &m);
         }
@@ -148,14 +148,14 @@ fn main() {
         // version before 0.8.0 has a machine copy that cannot export: the note says so, and the export below fails naming its post value
         None => {
             if let Some(n) = machines::old_machine_note(&proj.data) {
-                eprintln!("note: {n}");
+                eprintln!("note: {}", plain(&n.to_string()));
             }
             if let (Some(copy), Some(installed)) = (
                 &proj.data.machine,
                 machines::config_dir().and_then(|c| machines::installed(&c)),
             ) {
                 if let Some(n) = machines::installed_post_note(copy, &installed) {
-                    eprintln!("note: {n}");
+                    eprintln!("note: {}", plain(&n.to_string()));
                 }
             }
         }

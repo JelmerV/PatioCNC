@@ -31,7 +31,10 @@ pub(super) fn sanity(data: &ProjectData) -> Result<(), String> {
         {
             return Err(tr_f(
                 "Tool {v}: a value is out of range.",
-                &[("v", &(if t.name.is_empty() { &t.id } else { &t.name }))],
+                &[(
+                    "v",
+                    &crate::unit_text::verbatim(if t.name.is_empty() { &t.id } else { &t.name }),
+                )],
             ));
         }
     }

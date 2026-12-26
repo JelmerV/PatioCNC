@@ -23,30 +23,41 @@ pub fn run(made: &ProjectData, main: &Output, pieces: &[Piece<'_>]) -> Found {
 /// What is known when the checks stopped with an error: what the generator said, and that the checks did not run.
 pub fn unchecked(made: &ProjectData, main: &Output, pieces: &[Piece<'_>]) -> Found {
     let mut found = collect(made, main, pieces, false);
-    let msg = tr("The checks could not run. They run again after the next change.");
-    found.push((0, finding(Kind::Unchecked, None, msg.into())));
+    found.push((0, not_run()));
     found
+}
+
+fn not_run() -> Finding {
+    let msg = tr("The checks could not run. They run again after the next change.");
+    finding(Kind::Unchecked, None, msg.into())
+}
+
+/// What the checks look at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Of {
+    Drawing,
+    Programs,
 }
 
 #[cfg(test)]
 thread_local! {
-    /// The checks stop with an error on this thread.
-    pub(crate) static FAULT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// These checks stop with an error on this thread.
+    pub(crate) static FAULT: std::cell::Cell<Option<Of>> = const { std::cell::Cell::new(None) };
 }
 
 /// What `check` finds. `None` when a fault in it stopped it: for a page or a program that is written all the same, and must say that
 /// nobody looked.
-pub fn survived<T>(check: impl FnOnce() -> T) -> Option<T> {
+pub fn survived<T>(_of: Of, check: impl FnOnce() -> T) -> Option<T> {
     let check = || {
         #[cfg(test)]
-        assert!(!FAULT.get(), "a fault in a check");
+        assert_ne!(FAULT.get(), Some(_of), "a fault in a check");
         check()
     };
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).ok()
 }
 
 /// All that is wrong with the job `made`, drawing included, the most serious first and of those operation by operation. When the
-/// checks stop with an error, what is known without them ([`unchecked`]).
+/// checks of the drawing or of the programs stop with an error, what is known without those, and that they did not run.
 pub fn warnings(made: &ProjectData, parts: &[PartOutput]) -> Found {
     let Some((main, rest)) = parts.split_first() else {
         return vec![];
@@ -55,13 +66,15 @@ pub fn warnings(made: &ProjectData, parts: &[PartOutput]) -> Found {
         .iter()
         .filter_map(|p| Some((p.piece.as_ref()?, &p.out)))
         .collect();
-    let all = || {
-        let drawing = super::drawing(made).into_iter().filter(Finding::counts);
-        let mut found: Found = drawing.map(|f| (0, f)).collect();
-        found.extend(run(made, &main.out, &pieces));
-        found
-    };
-    let mut found = survived(all).unwrap_or_else(|| unchecked(made, &main.out, &pieces));
+    let drawing = survived(Of::Drawing, || super::drawing(made));
+    let programs = survived(Of::Programs, || run(made, &main.out, &pieces));
+    let looked = drawing.is_some() || programs.is_none();
+    let drawing = drawing.into_iter().flatten().filter(Finding::counts);
+    let mut found: Found = drawing.map(|f| (0, f)).collect();
+    found.extend(programs.unwrap_or_else(|| unchecked(made, &main.out, &pieces)));
+    if !looked {
+        found.push((0, not_run()));
+    }
     found.sort_by_key(|(_, f)| (f.kind.rank(), f.op));
     found
 }
@@ -157,7 +170,7 @@ fn of_note(n: &Note, out: &Output) -> Finding {
 }
 
 fn collect(made: &ProjectData, main: &Output, pieces: &[Piece<'_>], check: bool) -> Found {
-    let drawing = super::drawing(made);
+    let drawing = survived(Of::Drawing, || super::drawing(made)).unwrap_or_default();
     let drawn = |kind| drawing.iter().any(|f| f.kind == kind);
     let (outside, too_large) = (drawn(Kind::OutsideStock), drawn(Kind::StockExceedsMachine));
     let main_data = pieces::split(made).0;
@@ -276,4 +289,4 @@ fn says_nothing_is_cut(code: NoteCode) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

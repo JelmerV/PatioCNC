@@ -63,7 +63,7 @@ export does:
   in the app does. When the project's copy of a post differs from the installed machine's, a `note:` says so and the project's is used.
 - `-o out.nc` writes the file; without an extension the post's is added. Without `-o` the G-code goes to stdout. A project with inlay
   plugs on a separate piece writes one file per piece (`out.nc`, `out-plug.nc`) and needs `-o`.
-- `warning:` lines on stderr are the warnings of the Checks list, the most serious first, each with its plug piece. `note:` lines say what else the person should know (also that an old project must have its machine chosen again); errors go
+- `warning:` lines on stderr are the warnings of the Checks list, the most serious first, each with its plug piece. They do not change the exit code: the program is written with exit code 0, also with `warning: Checks did not run`, when the checks stopped on a fault of their own and nobody looked at it. `validate` exits with 3 then. `note:` lines say what else the person should know (also that an old project must have its machine chosen again); errors go
   to stderr with exit code 1 (2 for a wrong command line), and then no file is written. A project from a PutiaCNC version before 0.8.0 exports
   only with `--machine`.
 - `--check-post` loads a post (a machine folder with its property values, a folder with `post.toml`, a `post.toml`, or `builtin:grbl`,

@@ -78,7 +78,7 @@ Status 1 without a report on stdout means that the report could not be written; 
 
 Each problem has its `stage`, the `piece` it is about (as in `programs`), how many shapes, moves or Parts it covers (`count`), and the fields of a [serialized diagnostic](../architecture/diagnostics.md#contract-for-consumers): `code`, `category`, `level` (`info`, `warning`, `error`), `op`, `operation`, `setting`, `role`, `tool`, `shapes`, `at`, `line`, `event`, `values`, `post_file`, `post_line` and `text`. `shapes` holds the ids of the drawn shapes; a copy or a placed Part's shape is reported as the shape it was made from. For a separate piece, `at` is measured on that piece.
 
-The codes are the generator's (`NoteCode`), `check.<kind>` for the findings of `checks` (such as `check.clamp` and `check.cut-loose`), and `project.unreadable`, `project.refused`, `project.converted`, `machine.unreadable`, `machine.folder` and `geometry.relief-out-of-date`. Two stages can report the same fact, such as shapes beyond the stock, under codes of their own. When the checks of a program stop on a fault of their own, the report says so as `check.unchecked`, at level `error`: nobody looked at that program.
+The codes are the generator's (`NoteCode`), `check.<kind>` for the findings of `checks` (such as `check.clamp` and `check.cut-loose`), and `project.unreadable`, `project.refused`, `project.converted`, `machine.unreadable`, `machine.folder` and `geometry.relief-out-of-date`. Two stages can report the same fact, such as shapes beyond the stock, under codes of their own. When the checks of the drawing or of a program stop on a fault of their own, the report says so as `check.unchecked`, at level `error`, with the `stage` and the `piece` nobody looked at.
 
 ## Example
 

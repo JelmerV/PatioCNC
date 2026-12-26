@@ -9,7 +9,7 @@ Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` 
 
 | Module | Job |
 |---|---|
-| `units`, `unit_text`, `role` | Neutral `Units` enum (`Metric`/`Imperial`); the lengths of a message, which is in millimetres, in inches; `ToolRole` slot enum (`Main`/`Second`/`Detail`). |
+| `units`, `unit_text`, `role` | Neutral `Units` enum (`Metric`/`Imperial`); the lengths of a message, which is in millimetres, in inches, all of them or none (the person's own words in it are marked, `i18n::OWN_WORDS`; `tests/unit_text.rs` puts the whole catalogue through it); `ToolRole` slot enum (`Main`/`Second`/`Detail`). |
 | `moves`, `motion` | Plain move record (`Move`) and acceleration-aware retiming (`Motion`, `Rates`, `retime`, `retime_until`, `cap_speed`). |
 | `program` | Neutral IR between generator and post (`Program`, `Event`, `Meta`, `Xyz`, `ArcTo`, `ToolRef`, `ToolUse`, `NumberFrom`, `CommentKind`, `DwellWhy`). |
 | `text` | Minimal `Translator` trait and pure-`std` `English` default (`ENGLISH`), so reader diagnostics localize in `patiocnc-core` without coupling `patio-verify` to `i18n`. |

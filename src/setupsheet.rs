@@ -393,10 +393,10 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
     if !tools.is_empty() {
         h += &format!(
             "<li>{}</li>",
-            esc(&tr_f(
+            esc(&crate::unit_text::plain(&tr_f(
                 "The first tool is in the holder: {tool}.",
                 &[("tool", &tools[0].tool.name)]
-            ))
+            )))
         );
     }
     for r in &rows {

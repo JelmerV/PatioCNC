@@ -767,7 +767,7 @@ impl Serialize for Note {
         st.serialize_field("values", &c.values)?;
         st.serialize_field("post_file", &c.post.as_ref().map(|p| p.file.as_str()))?;
         st.serialize_field("post_line", &c.post.as_ref().and_then(|p| p.line))?;
-        st.serialize_field("text", self.plain())?;
+        st.serialize_field("text", &crate::unit_text::plain(self.plain()))?;
         st.end()
     }
 }

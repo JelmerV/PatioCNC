@@ -8,6 +8,7 @@ use crate::i18n::{n_, tr, tr_dyn, tr_f, tr_n};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData};
 use crate::objects::{self, ShapeLabels};
+use crate::unit_text::verbatim;
 
 /// Which part of the project a change is about (the comparison groups its list by it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -450,7 +451,7 @@ fn value_text(d: &ProjectData, how: Val, v: Option<&serde_json::Value>) -> Strin
             .tools
             .iter()
             .find(|t| t.id == *s)
-            .map_or_else(|| s.clone(), |t| t.name.replace('″', "\"")),
+            .map_or_else(|| s.clone(), |t| verbatim(&t.name.replace('″', "\""))),
         (_, Value::String(s)) => s.clone(),
         (_, Value::Bool(b)) => {
             if *b {
@@ -601,7 +602,7 @@ fn tool_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
         if t.name.is_empty() {
             t.id.clone()
         } else {
-            t.name.replace('″', "\"")
+            verbatim(&t.name.replace('″', "\""))
         }
     };
     for t in &after.tools {
@@ -767,14 +768,14 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
                 setting: Some("part+"),
                 ..Change::new(
                     Area::Shapes,
-                    tr_f("Group {name} made", &[("name", &p.name)]),
+                    tr_f("Group {name} made", &[("name", &verbatim(&p.name))]),
                 )
             }),
             Some(q) if q != p => out.push(Change {
                 setting: Some("part~"),
                 ..Change::new(
                     Area::Shapes,
-                    tr_f("Group {name} edited", &[("name", &p.name)]),
+                    tr_f("Group {name} edited", &[("name", &verbatim(&p.name))]),
                 )
             }),
             Some(_) => {}
@@ -789,13 +790,13 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
             setting: Some("part-"),
             ..Change::new(
                 Area::Shapes,
-                tr_f("Group {name} removed", &[("name", &q.name)]),
+                tr_f("Group {name} removed", &[("name", &verbatim(&q.name))]),
             )
         });
     }
     let names = objects::InstanceNames::new(after);
     for i in &after.instances {
-        let name = names.of(i);
+        let name = verbatim(&names.of(i));
         match before.instances.iter().find(|j| j.id == i.id) {
             None => out.push(Change {
                 setting: Some("inst+"),
@@ -829,7 +830,7 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
             setting: Some("inst-"),
             ..Change::new(
                 Area::Shapes,
-                tr_f("{name} removed", &[("name", &names.of(j))]),
+                tr_f("{name} removed", &[("name", &verbatim(&names.of(j)))]),
             )
         });
     }

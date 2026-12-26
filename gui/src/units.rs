@@ -1,13 +1,13 @@
 //! The lengths of a message in the unit the window shows, with its decimals or fractions of an inch (Preferences, Units). Which
 //! numbers of a text are lengths is decided in core (`patiocnc_core::unit_text`).
 use crate::widgets::{fmt_inch, inch_decimals};
-use patiocnc_core::unit_text::{in_inches, Measure};
+use patiocnc_core::unit_text::{in_inches, plain, Measure};
 
 /// `text`, which is written in millimetres, in inches when the window shows `inches`. `frac`: a length that is a fraction of an inch
 /// as one.
 pub fn localize(text: &str, inches: bool, frac: bool) -> String {
     if !inches {
-        return text.to_string();
+        return plain(text);
     }
     in_inches(text, |v, what| match what {
         Measure::Length => fmt_inch(v, inch_decimals(1), frac),

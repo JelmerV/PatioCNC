@@ -14,6 +14,7 @@ use crate::model::*;
 use crate::modes::CutDir;
 use crate::opkind::{OpKind, Setting};
 use crate::role::ToolRole;
+use crate::unit_text::verbatim;
 
 /// One contour to be cut, tagged with its geometric [`Role`], optional cached tab intervals,
 /// and how far it is from the wall when it cuts corner reliefs.
@@ -815,7 +816,7 @@ pub(super) fn no_toolpath_reason(
     let tname = if tool.name.is_empty() {
         "tool".to_string()
     } else {
-        tool_label(&tool.name)
+        verbatim(&tool_label(&tool.name))
     };
     if closed.is_empty() || region.is_empty() {
         return Some(
@@ -831,7 +832,7 @@ pub(super) fn no_toolpath_reason(
         .filter(|t| t.dia > 0.0 && t.dia <= width - 0.05)
         .max_by(|a, b| a.dia.total_cmp(&b.dia));
     let advice = match fits {
-        Some(t) => format!("Use a tool of {} {un} or less (your {} fits), or make the shape bigger.", fl(width), tool_label(&t.name)),
+        Some(t) => format!("Use a tool of {} {un} or less (your {} fits), or make the shape bigger.", fl(width), verbatim(&tool_label(&t.name))),
         None => format!("Use a tool of {} {un} or less (none of your tools is that small), or make the shape bigger.", fl(width)),
     };
     Some(

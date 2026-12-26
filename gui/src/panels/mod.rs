@@ -588,6 +588,12 @@ pub fn clamp_bar(ui: &mut Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
         .checks
         .findings()
         .position(|f| f.kind.about_clamps() && f.mv.is_some());
+    // the return to X0 Y0 is no move of the preview
+    let returning = tp
+        .state
+        .checks
+        .findings()
+        .any(|f| f.kind.about_clamps() && f.mv.is_none());
     let mut show = false;
     // a hit of an older program stays in words, but its move is not one of the program on hand
     let outdated = crate::checkui::unavailable(tp);
@@ -597,9 +603,11 @@ pub fn clamp_bar(ui: &mut Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
                 first.is_some() && outdated.is_none(),
                 egui::Button::new(tr("Show in 3D")),
             )
-            .on_disabled_hover_text(
-                outdated.unwrap_or(tr("No move of the toolpath hits this clamp")),
-            )
+            .on_disabled_hover_text(outdated.unwrap_or(if returning {
+                tr("This warning is not tied to one move of the toolpath")
+            } else {
+                tr("No move of the toolpath hits this clamp")
+            }))
             .on_hover_text(tr(
                 "Jump the 3D preview to the first move that hits the clamp",
             ))

@@ -3,7 +3,7 @@ N20 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface,
 N30 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X20 Y3.5.)
 N40 (Tools:                  T1 3 mm flat end mill, T2 6 mm flat end mill. The program pauses 1)
 N50 (                        time for you to change the tool -to 6 mm: 6 mm flat end mill-.)
-N60 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
+N60 (AT A TOOL CHANGE:       Touch off Z0 again with the new tool before you resume: the controller)
 N70 (                        does not know how long each tool is.)
 N80 (Cutting:                Down to Z -1 mm. 94 mm of cutting, about 10 s in all.)
 N90 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)

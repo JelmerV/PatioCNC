@@ -217,8 +217,10 @@ pub struct Scenes {
     pub setup_pick: Option<usize>,
     /// `PATIOCNC_SETUP_STEP=n`: start the Setup assistant on step `n`.
     pub setup_step: Option<usize>,
-    /// `PATIOCNC_SKIP_SETUP`: suppress the automatic first-run Setup assistant.
+    /// `PATIOCNC_SKIP_SETUP`: suppress the automatic first-run Setup assistant and the question about an opened project's tools.
     pub skip_setup: bool,
+    /// `PATIOCNC_SHOW_TOOL_QUESTION`: ask about an opened project's tools all the same.
+    pub show_tool_question: bool,
     /// `PATIOCNC_SHOW_PHOTO=path`: open the Photo V-carve import dialog for `path`.
     pub show_photo: Option<String>,
     /// `PATIOCNC_SHOW_PICCHOICE=path`: open the picture-import choice dialog for `path`.
@@ -394,6 +396,7 @@ impl Scenes {
             setup_pick: parse("PATIOCNC_SETUP_PICK"),
             setup_step: parse("PATIOCNC_SETUP_STEP"),
             skip_setup: flag("PATIOCNC_SKIP_SETUP"),
+            show_tool_question: flag("PATIOCNC_SHOW_TOOL_QUESTION"),
             show_photo: var("PATIOCNC_SHOW_PHOTO"),
             show_picchoice: var("PATIOCNC_SHOW_PICCHOICE"),
             no_paths: flag("PATIOCNC_NO_PATHS"),

@@ -45,3 +45,5 @@ Fit joints J1–J5 (detection, adjustment, the generator and its record, the too
 **Future design direction (not scheduled):** [parametric sketches, driving dimensions and constraints](docs/plans/product.md#future-parametric-design-not-scheduled) follow native curves as a separate proposal; no constraint solver or parametric feature model in CV0–CV4.
 
 R0 engineering foundations, R1 structural work and the rebrand are integrated. See [history](docs/README.md) for prior specifications. Branches, PRs and CI show execution state.
+
+See the [maintainability sprint](docs/plans/maintainability.md) for the ordered work on CAM contracts and code readability alongside product development.

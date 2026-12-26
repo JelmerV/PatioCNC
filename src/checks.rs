@@ -414,6 +414,28 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
 /// (maintainer decision on workspace audit P0-2): common end mills cut about three diameters deep.
 const UNKNOWN_FLUTE_DIAS: f64 = 3.0;
 
+/// End of the return to work zero, in stock coordinates. The post can park at
+/// a work Z in ProgramEnd, or the emitter can insert a separate rapid just
+/// before it. Otherwise the return stays at the last operation's lift.
+fn park(data: &ProjectData, out: &Output) -> Option<[f64; 3]> {
+    use crate::program::Event;
+    let (Event::ProgramEnd { park: Some(target) }, before) = out.program.events.split_last()?
+    else {
+        return None;
+    };
+    let last = out.moves.last()?.to;
+    let (ox, oy) = data.stock.work_zero_xy();
+    let z = target.z().or_else(|| match before.last()? {
+        Event::Rapid { to } => to.z(),
+        _ => None,
+    });
+    Some([
+        ox + target.x()?,
+        oy + target.y()?,
+        z.map_or(last[2], |z| z - data.stock.top_z()),
+    ])
+}
+
 fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
     let mut found = Vec::new();
     let t_stock = data.stock.t;
@@ -512,7 +534,7 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
         }
         // the highest the program lifts above the stock: the safe height, an air cut's lift above it, or the parking height at the
         // end (not in the move list)
-        let park = mc.park.filter(|_| !out.moves.is_empty()).unwrap_or(0.0);
+        let park = park(data, out).map_or(0.0, |p| p[2]);
         let lift = out
             .moves
             .iter()
@@ -636,41 +658,43 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
     // ---- by replaying the moves ----
     let mut sim = Sim::new(data, 250_000);
     let step = sim.cell.max(0.4);
-    let mut seen: std::collections::HashMap<(Kind, usize), usize> =
+    let mut seen: std::collections::HashMap<(Kind, usize, bool), usize> =
         std::collections::HashMap::new();
-    let mut note = |found: &mut Vec<Finding>,
-                    kind: Kind,
-                    i: usize,
-                    at: [f64; 3],
-                    msg: String,
-                    clamp: Option<usize>| {
-        let op = out.moves[i].op;
-        let k = match seen.get(&(kind, op)) {
-            Some(&k) => {
-                found[k].count += 1;
-                k
-            }
-            None => {
-                seen.insert((kind, op), found.len());
-                found.push(Finding {
-                    clamps: vec![],
-                    kind,
-                    op: Some(op),
-                    mv: Some(i),
-                    at,
-                    count: 1,
-                    msg,
-                });
-                found.len() - 1
+    for (i, m) in out.moves.iter().enumerate() {
+        let mut note = |found: &mut Vec<Finding>,
+                        kind: Kind,
+                        mv: Option<usize>,
+                        at: [f64; 3],
+                        msg: String,
+                        clamp: Option<usize>| {
+            // Parking follows the last operation but has no move in the preview.
+            let op = m.op;
+            let key = (kind, op, mv.is_none());
+            let k = match seen.get(&key) {
+                Some(&k) => {
+                    found[k].count += 1;
+                    k
+                }
+                None => {
+                    seen.insert(key, found.len());
+                    found.push(Finding {
+                        clamps: vec![],
+                        kind,
+                        op: Some(op),
+                        mv,
+                        at,
+                        count: 1,
+                        msg,
+                    });
+                    found.len() - 1
+                }
+            };
+            if let Some(c) = clamp {
+                if !found[k].clamps.contains(&c) {
+                    found[k].clamps.push(c);
+                }
             }
         };
-        if let Some(c) = clamp {
-            if !found[k].clamps.contains(&c) {
-                found[k].clamps.push(c);
-            }
-        }
-    };
-    for (i, m) in out.moves.iter().enumerate() {
         let slot = m.slot();
         let tool = tool_of(data, m.op, m.role);
         let r = sim.tool_radius(slot);
@@ -689,11 +713,35 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
             ]
         };
 
-        for (ci, c) in data.clamps.iter().enumerate() {
-            match clamp_contact_seg(c, m.from, m.to, r, holder) {
-                Some(Part::Cutter) => note(&mut found, Kind::Clamp, i, clamp_first_contact(c, m.from, m.to, r, holder), tr_f("{op} runs into a clamp at {x}, {y} mm.", &[("op", &op_name(data, m.op)), ("x", &format!("{:.0}", c.x)), ("y", &format!("{:.0}", c.y))]), Some(ci)),
-                Some(Part::Holder) => note(&mut found, Kind::Holder, i, clamp_first_contact(c, m.from, m.to, r, holder), tr_f("{op}: the tool holder runs into a clamp at {x}, {y} mm ({stick} mm of the tool shows below it, the clamp stands {height} mm above the stock).", &[("op", &op_name(data, m.op)), ("x", &format!("{:.0}", c.x)), ("y", &format!("{:.0}", c.y)), ("stick", &format!("{:.0}", holder.map_or(0.0, |h| h.stick))), ("height", &format!("{:.0}", c.height))]), Some(ci)),
-                None => {}
+        // A vertical lift cannot add a collision at the already checked endpoint.
+        // Test the horizontal return at its actual height, never a diagonal to the park.
+        let returning = (i + 1 == out.moves.len())
+            .then(|| park(data, out))
+            .flatten()
+            .map(|to| ([m.to[0], m.to[1], to[2]], to, None));
+        for (from, to, mv) in std::iter::once((m.from, m.to, Some(i))).chain(returning) {
+            let label = || {
+                if mv.is_some() {
+                    op_name(data, m.op)
+                } else {
+                    tr("Return to X0 Y0").to_string()
+                }
+            };
+            for (ci, c) in data.clamps.iter().enumerate() {
+                let Some(part) = clamp_contact_seg(c, from, to, r, holder) else {
+                    continue;
+                };
+                let point = clamp_first_contact(c, from, to, r, holder);
+                let op = label();
+                let (x, y) = (format!("{:.0}", c.x), format!("{:.0}", c.y));
+                let (kind, msg) = match part {
+                    Part::Cutter => (Kind::Clamp, tr_f("{op} runs into a clamp at {x}, {y} mm.", &[("op", &op), ("x", &x), ("y", &y)])),
+                    Part::Holder => (Kind::Holder, tr_f(
+                        "{op}: the tool holder runs into a clamp at {x}, {y} mm ({stick} mm of the tool shows below it, the clamp stands {height} mm above the stock).",
+                        &[("op", &op), ("x", &x), ("y", &y), ("stick", &format!("{:.0}", holder.map_or(0.0, |h| h.stick))), ("height", &format!("{:.0}", c.height))],
+                    )),
+                };
+                note(&mut found, kind, mv, point, msg, Some(ci));
             }
         }
         if let Some(h) = holder {
@@ -728,7 +776,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
                     note(
                         &mut found,
                         Kind::Overcut,
-                        i,
+                        Some(i),
                         p,
                         tr_f(
                             "{op} {why} (by more than {tol} mm), first at {x}, {y} mm.",
@@ -755,7 +803,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
                     }
                     let ex = sim.inside_cutter(slot, p[0], p[1], p[2]);
                     if ex > 0.05 {
-                        note(&mut found, Kind::RapidCut, i, p, tr_f("{op} has a rapid move through material ({ex} mm into the stock): the tool would crash. Check the safe height and the retracts.", &[("op", &op_name(data, m.op)), ("ex", &format!("{:.1}", ex))]), None);
+                        note(&mut found, Kind::RapidCut, Some(i), p, tr_f("{op} has a rapid move through material ({ex} mm into the stock): the tool would crash. Check the safe height and the retracts.", &[("op", &op_name(data, m.op)), ("ex", &format!("{:.1}", ex))]), None);
                         break;
                     }
                 }
@@ -776,7 +824,7 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
                         top,
                     );
                     if ex > 0.05 {
-                        note(&mut found, Kind::Shank, i, p, tr_f("{op}: the {shank} mm shank of the {tool} would rub the walls ({ex} mm of material above its cutting length of {flute} mm).", &[("op", &op_name(data, m.op)), ("shank", &format!("{:.1}", t.shank)), ("tool", &if t.name.is_empty() { tr("tool") } else { &t.name }), ("ex", &format!("{:.1}", ex)), ("flute", &format!("{:.1}", t.flute))]), None);
+                        note(&mut found, Kind::Shank, Some(i), p, tr_f("{op}: the {shank} mm shank of the {tool} would rub the walls ({ex} mm of material above its cutting length of {flute} mm).", &[("op", &op_name(data, m.op)), ("shank", &format!("{:.1}", t.shank)), ("tool", &if t.name.is_empty() { tr("tool") } else { &t.name }), ("ex", &format!("{:.1}", ex)), ("flute", &format!("{:.1}", t.flute))]), None);
                         break;
                     }
                 }

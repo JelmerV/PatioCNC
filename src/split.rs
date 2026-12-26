@@ -249,6 +249,7 @@ pub fn generate_files_with(
         // built from at least one operation), so there is nothing to generate for one that somehow is.
         let Some(&last) = g.last() else { continue };
         let after = d.ops[last].p.pause.take().map(|m| {
+            let m = comment_text(&m);
             if m.trim().is_empty() {
                 format!("Operation {} done: resume when ready", last + 1)
             } else {
@@ -315,7 +316,7 @@ pub fn generate_files_with(
                     .unwrap_or(out.lines.len());
                 if let Some(l) = crate::post::text::comment_line(
                     out.comments,
-                    &format!("After this file: {}", comment_text(&m)),
+                    &format!("After this file: {}", m),
                 ) {
                     out.insert_lines(at, vec![l]);
                 }

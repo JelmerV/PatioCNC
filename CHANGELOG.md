@@ -48,6 +48,8 @@ which is not changed. PutiaCNC projects still open.
 - **No more creeping down after a tool change:** the tool goes down at rapid to the safe Z.
 - **Parking height:** set how high the tool goes at the end of a program, in *File → Machines…*.
 - **TX-35:** your own *Start code* and *End code*.
+- **Opening a project with tools you do not have** asks which of your own tools take their place, in all operations at once. What is in
+  your tool rack is suggested first. Undo puts the project's tools back.
 - **Tool rack:** each slot can have a *Note*, for example for its collet, and can be an *Empty slot*.
 - **Safer *Suggest for <material>*:** shallower passes with wide, long, tapered and profile cutters, lower feeds for fine tapered bits,
   and never a higher spindle speed than a large cutter's own. It now also sets the pass of V-bits.
@@ -56,6 +58,8 @@ which is not changed. PutiaCNC projects still open.
 - **Hidden corner relief:** *T-bone, short wall* cuts the notch into the side of a tenon, so the joint hides it.
 - **A slow or missing network folder no longer freezes the window.**
 - **Click a toolpath** to select its operation.
+- **Fixed for GRBL:** the notes at the top of a program with a tool change could stop it with an error or a feed hold. Warnings there are now
+  in capitals. In pause messages, tool names and comments, `!` is left out and `~` becomes `-`.
 - **Fixed:** a new operation no longer misses its holding tabs after one with tabs placed by hand, *Save as* no longer replaces another
   project without asking, `Ctrl+S` works while you type in a field, windows can be moved by their header again, zooming in stops at the
   stock, Windows shows the PatioCNC icon (unpin and pin it again), and copying an inlay no longer cuts too many plugs.

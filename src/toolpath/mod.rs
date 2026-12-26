@@ -49,7 +49,7 @@ pub use crate::moves::Move;
 
 /// Where the generated toolpath leaves a holding tab uncut: the middle of the tab on the toolpath
 /// and the direction of the path there. Lets the drawing show the tabs where they really are.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TabMark {
     /// Index of the operation.
     pub op: usize,

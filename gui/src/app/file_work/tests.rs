@@ -538,18 +538,32 @@ fn a_save_does_not_wipe_the_error_of_another_file() {
     assert!(a.ui.error.is_none(), "an older message goes, as before");
 }
 
-/// The newer save comes by between the look of the older one and its end: the older one says so.
 #[test]
-fn an_older_save_that_ends_last_is_noticed() {
+fn the_ticket_check_and_replacement_are_one_step_per_file() {
     let landed = Landed::default();
-    let path = temp("overtaken").join("job.patio");
-    let file = patiocnc_core::shapes::blank_project();
-    assert_eq!(landed.save(2, &path, &file), Ok(false));
-    assert_eq!(landed.save(1, &path, &file), Ok(false), "dropped");
-    let real = std::fs::canonicalize(&path).unwrap();
-    let mine = landed.clone();
-    let enter = move || mine.0.lock().unwrap().push((5, real));
-    assert_eq!(landed.save_with(4, &path, &file, enter), Ok(true));
+    let dir = temp("overtaken");
+    let path = dir.join("job.patio");
+    let mut old = patiocnc_core::shapes::blank_project();
+    old.data.stock.w = 111.0;
+    let mut new = old.clone();
+    new.data.stock.w = 222.0;
+    let alias = dir.join(".").join("job.patio");
+    let other = dir.join("other.patio");
+    std::thread::scope(|scope| {
+        landed
+            .save_with(1, &path, &old, || {
+                // At the last possible moment before replacement, only this file is locked.
+                assert!(landed.destination(&alias).try_lock().is_err());
+                landed.save(2, &other, &old).unwrap();
+                scope.spawn(|| landed.save(3, &alias, &new).unwrap());
+            })
+            .unwrap();
+    });
+    assert_eq!(width(&path), 222.0);
+    // A worker still preparing its temporary file when the newer save landed.
+    landed.save(2, &path, &old).unwrap();
+    assert_eq!(width(&path), 222.0);
+    assert_eq!(width(&other), 111.0);
 }
 
 /// The group editor opened while a name is asked for: the file still holds the whole project.
@@ -864,4 +878,50 @@ fn a_slow_save_goes_on_without_a_dialog_it_does_not_need() {
             drop(os);
         }
     }
+}
+
+#[test]
+fn a_late_failure_names_the_destination_and_keeps_the_newer_save() {
+    let mut a = app();
+    let dir = temp("late-failure");
+    let missing = dir.join("gone").join("earlier.patio");
+    let here = dir.join("current.patio");
+    let disk = hang(&mut a, &missing);
+    a.write_project(missing.to_str().unwrap());
+    a.edit(None, |d| d.stock.w = 222.0);
+    a.write_project(here.to_str().unwrap());
+    let start = Instant::now();
+    while a.ui.file_work.saving() {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        a.poll_file_work();
+        std::thread::yield_now();
+    }
+    assert!(a.hold_close());
+    drop(disk);
+    settle(&mut a);
+    assert!(a.ui.error.as_deref().unwrap().contains("earlier.patio"));
+    assert!(!a.ui.want_quit && !a.doc.dirty());
+    assert_eq!(a.doc.path(), here.to_str().unwrap());
+    assert_eq!(width(&here), 222.0);
+}
+
+/// Saved twice in a row on a share that comes back in between: the project is in the file, so nothing is reported and quitting goes on.
+#[test]
+fn a_failure_that_the_next_save_of_the_file_makes_good_is_not_reported() {
+    let mut a = app();
+    let folder = temp("made-good").join("share");
+    let path = folder.join("job.patio");
+    a.write_project(path.to_str().unwrap());
+    // it has failed by now, and the app has not heard yet
+    let mut first = a.ui.file_work.running.remove(0);
+    first.job = first.job.finished();
+    a.ui.file_work.running.push(first);
+    std::fs::create_dir_all(&folder).unwrap();
+    a.edit(None, |d| d.stock.w = 222.0);
+    a.write_project(path.to_str().unwrap());
+    a.ui.after_save = Some(Action::Quit);
+    settle(&mut a);
+    assert_eq!(width(&path), 222.0);
+    assert_eq!(a.ui.error, None);
+    assert!(a.ui.want_quit && !a.doc.dirty());
 }

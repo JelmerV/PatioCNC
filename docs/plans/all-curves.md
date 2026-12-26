@@ -23,18 +23,15 @@ The model is LightBurn's, with Inkscape's node types: a Rectangle, Ellipse, Poly
 
 ## Baseline
 
-Read on `main` at `b163d2e`. The sources are [what the sprint taught](../engineering/lessons-native-curves.md#design-tools-on-a-curve-shape), [the feature page](../features/drawing.md) and the code named here.
+Read on `main` at `b163d2e`. The sources are [what the sprint taught](../engineering/lessons-native-curves.md#design-tools-on-a-curve-shape), [the feature page](../features/drawing.md) and the code named here. What AC1a to AC2a built since is left out.
 
 | Area | Stays a curve today | Is or becomes a polyline today |
 |---|---|---|
-| Drawing | Path tool, Circle | Rectangle and rounded rectangle (`rc`), Ellipse (`el`), Polygon and Star, Line (`shapes/construct.rs`) |
 | Generated | — | Text outlines (`text.rs` samples each glyph Bézier in 3 to 40 steps), bitmap trace (`bitmap/fit.rs` fits cubics, then flattens them), Box, Finger joint, Fit joints |
 | Import | SVG and DXF with curves kept (the default) | DXF rational, high-degree and fit-point splines |
-| Transforms | Move, Rotate, Mirror, Resize, Duplicate, Array, Parts, Nest, Align | — |
 | Modify | Extend; Offset of a circle; Clean up joining curves with curves | Trim; Offset of any other curve; Combine; Fillet, Chamfer, Dogbone; Linked Offset and Linked Fillet results; joining a curve with a polyline |
-| Polyline to curve | — | No command exists: every curve action refuses a polyline (`why::curves`) |
 
-What the model and the editor still lack (AC1a to AC2a built the rest):
+What the model and the editor lack:
 
 - **One shape at a time** in Edit points (`canvas.node_edit` holds one id). Deleting a node between two curves keeps the outer handles, so the shape changes. There is no delete segment, break at node or join of two ends.
 - **Path tool:** Esc drops every node placed; nothing removes only the last one; an open path cannot be continued; an arc after a smooth node can kink.

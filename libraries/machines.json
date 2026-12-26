@@ -511,6 +511,57 @@
    "post": "builtin:grblhal"
   },
   {
+   "maker": "TwoTrees",
+   "model": "TTC450 Pro",
+   "x": 460,
+   "y": 460,
+   "z": 80,
+   "rapid": 800,
+   "rpm_max": 8000,
+   "rigid": "light",
+   "source": "https://www.twotrees3dofficial.com/products/two-trees-ttc-450-pro-cnc-router-machine",
+   "note": "From TwoTrees' technical data table: 460 x 460 x 80 mm (18.1 x 18.1 x 3.14 in) working range, 800 mm/min maximum engraving speed (used here as the top axis speed, not a cutting feed limit), T8 4 mm lead screws on an aluminium and stainless-steel frame, and open-source GRBL firmware. The stock spindle is a 775 brushed motor listed at 8,000 RPM at the top of the page (the technical table lists 8,000-30,000 RPM depending on optional spindle or trim-router upgrades; this entry uses the stock 775 figure). No GRBL $$ settings listing is cited for acceleration.",
+   "post": "builtin:grbl"
+  },
+  {
+   "maker": "TwoTrees",
+   "model": "TTC450 Ultra",
+   "x": 460,
+   "y": 460,
+   "z": 100,
+   "rapid": 3000,
+   "rpm_max": 12000,
+   "rigid": "medium",
+   "source": "https://www.twotrees3dofficial.com/products/twotrees-ttc450-ultra-cnc-router-machine",
+   "note": "From TwoTrees' technical data table: 460 x 460 x 100 mm (18.11 x 18.11 x 3.94 in) working range, 3,000 mm/min maximum engraving speed (used here as the top axis speed, not a cutting feed limit), dual 12H linear rails with T8 6 mm lead screws on an aluminium and stainless-steel frame, and open-source GRBL firmware. The technical table gives the standard 500 W spindle as 12,000 RPM (the overview lists 8,000-30,000 RPM across optional trim routers; this entry uses the stock 500 W figure). No GRBL $$ settings listing is cited for acceleration.",
+   "post": "builtin:grbl"
+  },
+  {
+   "maker": "TwoTrees",
+   "model": "TTC6050",
+   "x": 600,
+   "y": 500,
+   "z": 100,
+   "rapid": 5000,
+   "rpm_max": 12000,
+   "rigid": "medium",
+   "source": "https://www.twotrees3dofficial.com/products/twotrees-6050-cnc-router-machine",
+   "note": "From TwoTrees' technical data table: 600 x 500 x 100 mm (23.6 x 19.6 x 3.9 in) working area, 5,000 mm/min maximum milling speed (used here as the top axis speed, not a cutting feed limit), standard 500 W spindle at 12,000 RPM, ball screws and linear guides on all three axes on an aluminium frame, and open-source GRBL firmware. No GRBL $$ settings listing is cited for acceleration.",
+   "post": "builtin:grbl"
+  },
+  {
+   "maker": "TwoTrees",
+   "model": "TTC-H40",
+   "x": 1000,
+   "y": 1000,
+   "z": 100,
+   "rapid": 1800,
+   "rigid": "medium",
+   "source": "https://www.twotrees3dofficial.com/products/twotrees-ttc-h40-cnc-router-machine",
+   "note": "From TwoTrees' technical data table: 1,000 x 1,000 x 100 mm (39.4 x 39.4 x 4 in) working range, 1,800 mm/min maximum engraving speed (used here as the top axis speed, not a cutting feed limit), aluminium alloy frame with NEMA 23 steppers, and open-source GRBL firmware. The technical table lists a 500 W standard spindle and optional routers with a combined 8,000-30,000 RPM range (depending on installation) without a separate figure for the stock spindle alone, so rpm_max is left out. No GRBL $$ settings listing is cited for acceleration.",
+   "post": "builtin:grbl"
+  },
+  {
    "maker": "VEVOR",
    "model": "3018 (60W)",
    "x": 300,

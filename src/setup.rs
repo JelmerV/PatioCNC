@@ -477,6 +477,36 @@ mod tests {
     }
 
     #[test]
+    fn twotrees_presets_match_published_specs() {
+        let m: Vec<_> = catalog().iter().filter(|e| e.maker == "TwoTrees").collect();
+        assert_eq!(m.len(), 4);
+        let p450 = m.iter().find(|e| e.model == "TTC450 Pro").unwrap();
+        assert_eq!((p450.x, p450.y, p450.z), (460.0, 460.0, 80.0));
+        assert_eq!(
+            (p450.rapid, p450.rpm_max, p450.post.as_str()),
+            (Some(800.0), Some(8000.0), "builtin:grbl")
+        );
+        let u450 = m.iter().find(|e| e.model == "TTC450 Ultra").unwrap();
+        assert_eq!((u450.x, u450.y, u450.z), (460.0, 460.0, 100.0));
+        assert_eq!(
+            (u450.rapid, u450.rpm_max, u450.post.as_str()),
+            (Some(3000.0), Some(12000.0), "builtin:grbl")
+        );
+        let m6050 = m.iter().find(|e| e.model == "TTC6050").unwrap();
+        assert_eq!((m6050.x, m6050.y, m6050.z), (600.0, 500.0, 100.0));
+        assert_eq!(
+            (m6050.rapid, m6050.rpm_max, m6050.post.as_str()),
+            (Some(5000.0), Some(12000.0), "builtin:grbl")
+        );
+        let h40 = m.iter().find(|e| e.model == "TTC-H40").unwrap();
+        assert_eq!((h40.x, h40.y, h40.z), (1000.0, 1000.0, 100.0));
+        assert_eq!(
+            (h40.rapid, h40.rpm_max, h40.post.as_str()),
+            (Some(1800.0), None, "builtin:grbl")
+        );
+    }
+
+    #[test]
     fn the_catalogue_loads_and_every_entry_makes_a_sound_machine() {
         let c = catalog();
         assert!(c.len() >= 15, "{}", c.len());

@@ -402,7 +402,8 @@ fn stand<'a>(
     let now: Option<Vec<&LoopData>> = rec
         .design
         .iter()
-        .map(|s| loops.iter().find(|l| l.id == s.id && l.grp == Some(g.id)))
+        // one that was opened by hand can have the points it had
+        .map(|s| (loops.iter()).find(|l| l.id == s.id && l.grp == Some(g.id) && l.closed()))
         .collect();
     if !sound(rec) {
         return Err(Lost::Unreadable);

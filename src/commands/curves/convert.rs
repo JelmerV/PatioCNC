@@ -108,14 +108,14 @@ fn to_curve(
 }
 
 /// Makes plain paths of the primitives in `sel`: the outline stays, the values it was drawn with go. A drawn legacy rectangle, ellipse
-/// or circle becomes the curve it stands for, and a legacy fillet that could still be changed becomes part of the outline. A shape made
-/// from settings (`why::made_from_settings`) stays as it is. Returns how many shapes were changed.
+/// or circle becomes the curve it stands for, and a legacy fillet or finger joint that could still be changed becomes part of the
+/// outline. A shape made from settings (`why::made_from_settings`) stays as it is. Returns how many shapes were changed.
 pub fn convert_to_paths(
     doc: &mut Document,
     sel: &Selection,
 ) -> Result<Outcome<usize>, CurveCommandError> {
     let label = i18n::tr("Convert to path");
-    each(doc, sel, label, Kept::Nearest, false, |d, l| {
+    let to_path = |d: &ProjectData, l: &LoopData| {
         let mut new = l.clone();
         if why::made_from_settings(d, l).is_some() {
             return Ok(None);
@@ -133,8 +133,10 @@ pub fn convert_to_paths(
             new.drop_primitive();
             return Ok(Some(new));
         }
-        Ok(new.fillet.take().map(|_| new))
-    })
+        let (fillet, fingers) = (new.fillet.take(), new.fj.take());
+        Ok((fillet.is_some() || fingers.is_some()).then_some(new))
+    };
+    doc.on_purpose(|doc| each(doc, sel, label, Kept::Nearest, false, to_path))
 }
 
 /// Turns the curved shapes in `sel` into polylines of their current points: the deliberate conversion (within 0.005 mm of
@@ -144,14 +146,12 @@ pub fn convert_to_polylines(
     sel: &Selection,
 ) -> Result<Outcome<usize>, CurveCommandError> {
     let label = i18n::tr("Convert to polyline");
-    let o = each(doc, sel, label, Kept::Nearest, false, |_, l| {
+    let to_polyline = |_: &ProjectData, l: &LoopData| {
         let mut new = l.clone();
         new.drop_native();
         Ok(l.is_native().then_some(new))
-    })?;
-    // the person asked for it: no note that curves became polylines
-    doc.forget_lost_curves(sel);
-    Ok(o)
+    };
+    doc.on_purpose(|doc| each(doc, sel, label, Kept::Nearest, false, to_polyline))
 }
 
 /// Sets one value of the primitives in `sel` ([`crate::curve::primitive::Primitive::with`]) and builds them again; a drawn legacy

@@ -152,18 +152,21 @@ pub fn join_nodes(
     for (old, moves) in [(sa, j.first), (sb, j.second)] {
         became.say(old.clone(), Became::Moved(vec![first.0], moves));
     }
-    let o = run_selecting(
-        doc,
-        Some(label),
-        |d| {
-            if let Some(l) = d.loops.iter_mut().find(|l| l.id == first.0) {
-                *l = new;
-            }
-            became.carry(d);
-            shapes::delete_shapes(d, &Selection::from([second.0]));
-        },
-        |()| Some(Selection::from([first.0])),
-    )?;
+    let join = |doc: &mut Document| {
+        run_selecting(
+            doc,
+            Some(label),
+            |d| {
+                if let Some(l) = d.loops.iter_mut().find(|l| l.id == first.0) {
+                    *l = new;
+                }
+                became.carry(d);
+                shapes::delete_shapes(d, &Selection::from([second.0]));
+            },
+            |()| Some(Selection::from([first.0])),
+        )
+    };
+    let o = doc.on_purpose(join)?;
     Ok(outcome(doc, first.0, o.changed))
 }
 
@@ -189,13 +192,15 @@ fn take_apart(
         l.set_native(c, ce)?;
         made.push(l);
     }
-    let o = run_selecting(
-        doc,
-        Some(label),
-        |d| put_pieces(d, old, made, moves),
-        |ids| Some(ids.iter().copied().collect()),
-    )?;
-    Ok(o)
+    let put = |doc: &mut Document| {
+        run_selecting(
+            doc,
+            Some(label),
+            |d| put_pieces(d, old, made, moves),
+            |ids| Some(ids.iter().copied().collect()),
+        )
+    };
+    Ok(doc.on_purpose(put)?)
 }
 
 /// [`take_apart`] on the project: the ids of the pieces.
@@ -212,9 +217,20 @@ fn put_pieces(
     let places: Vec<usize> = std::iter::once(at)
         .chain(d.loops.len()..d.loops.len() + made.len() - 1)
         .collect();
-    d.loops.extend(made.iter().skip(1).cloned());
+    // a box or a fitted set has the shapes its record names: it goes on with the first piece, which it finds changed by hand
+    let set = (d.groups.iter()).position(|g| Some(g.id) == old.grp && g.generated.is_some());
+    // (put away meanwhile: a record that names a shape twice is dropped)
+    let record = set.and_then(|g| d.groups[g].generated.take());
+    d.loops
+        .extend(made.iter().skip(1).cloned().map(|l| LoopData {
+            grp: l.grp.filter(|_| set.is_none()),
+            ..l
+        }));
     d.loops[at] = made[0].clone();
     crate::flute::normalize_ids(d);
+    if let Some(g) = set {
+        d.groups[g].generated = record;
+    }
     let ids: Vec<ObjectId> = places.iter().map(|&i| d.loops[i].id).collect();
     let mut became = Succession::default();
     became.say(old, Became::Moved(ids.clone(), moves));

@@ -190,60 +190,18 @@ fn a_shape_made_from_settings_is_not_converted() {
     assert!(!shape(&d, id).is_native());
 }
 
-/// A letter, a wall of a box and a plate of a fitted set are changed through their settings: Edit points, every command on nodes and a
-/// typed value say so and change nothing. The actions give the same reason, not "select a polyline".
+/// Beside a shape that can take a typed value, one that is made from settings stays as it is (on its own: `hand_edits`).
 #[test]
-fn the_points_and_values_of_a_shape_made_from_settings_are_refused_with_the_reason() {
+fn a_typed_value_leaves_a_shape_made_from_settings() {
     let mut d = doc();
     let id = drawn(&mut d, [0.0, 0.0], [9.0, 9.0], 0.0);
-    let one = Selection::from([id]);
-    assert_eq!(why::edit_points(d.data(), shape(&d, id)), None);
     into_text(&mut d, id);
-    let because = why::made_from_settings(d.data(), shape(&d, id)).expect("a reason");
-    assert_eq!(why::edit_points(d.data(), shape(&d, id)), Some(because));
-    assert_eq!(why::curve_segments(d.data(), Some(id), 1), Some(because));
-    let ctx = crate::tools::ToolContext::of(&d);
-    assert_eq!(
-        (why::to_curve(&ctx), why::to_path(&ctx)),
-        (Some(because), Some(because))
-    );
-    let c = curves::contour_of(&d, id).unwrap().clone();
-    let node = BTreeSet::from([1]);
-    let no = Refused::NotEditable(because);
-    let moved = c.with_node(1, [20.0, 0.0]).unwrap();
-    assert_eq!(
-        refused(&mut d, |d| curves::set_contour(d, id, moved, false)),
-        no
-    );
-    assert_eq!(
-        refused(&mut d, |d| curves::delete_nodes(d, id, &node, false)),
-        no
-    );
-    assert_eq!(
-        refused(&mut d, |d| curves::set_seg_kinds(
-            d,
-            id,
-            &node,
-            SegType::Cubic
-        )),
-        no
-    );
-    let wider = Value::Width(20.0);
-    assert_eq!(
-        refused(&mut d, |d| curves::set_primitive_value(
-            d, &one, wider, false
-        )),
-        no
-    );
-    // beside a shape that can take the value it stays as it is
+    let was = shape(&d, id).clone();
     let free = drawn(&mut d, [30.0, 0.0], [39.0, 9.0], 0.0);
     let both = Selection::from([id, free]);
-    assert_eq!(
-        curves::set_primitive_value(&mut d, &both, wider, false)
-            .unwrap()
-            .value,
-        1
-    );
+    let o = curves::set_primitive_value(&mut d, &both, Value::Width(20.0), false);
+    assert_eq!(o.unwrap().value, 1);
+    assert_eq!(shape(&d, id), &was);
 }
 
 /// Looking is no edit (AD2): a drag that ends where it began, or a frame of one that is there again, leaves a polyline a polyline.
@@ -350,6 +308,27 @@ fn the_points_at_the_nodes_of_a_shape() {
     let l = shapes::new_poly(&eight, true, None).unwrap();
     let both = l.points_at_nodes(&BTreeSet::from([0, 4]));
     assert_eq!(both, BTreeSet::from([0, 4]));
+}
+
+/// All corners of a large outline are found in a time that grows with their number, not with its square (0.02 s, not 2 s).
+#[test]
+fn the_points_at_very_many_nodes() {
+    let n = 20_000;
+    let at = |k: usize| {
+        let a = k as f64 / n as f64 * std::f64::consts::TAU;
+        let r = 400.0 + if k.is_multiple_of(2) { 1.0 } else { 0.0 };
+        [r * a.cos(), r * a.sin()]
+    };
+    let l = shapes::new_poly(&(0..n).map(at).collect::<Vec<_>>(), true, None).unwrap();
+    let all: BTreeSet<usize> = (0..l.pts.len() / 2).collect();
+    let before = std::time::Instant::now();
+    assert_eq!(l.points_at_nodes(&all), all);
+    assert_eq!(l.lifted().unwrap().points_at_nodes(&all), all);
+    assert!(
+        before.elapsed().as_secs_f64() < 2.0,
+        "{:?}",
+        before.elapsed()
+    );
 }
 
 /// Fillet and chamfer on picked nodes round those alone, of a drawn rectangle as of a polyline.

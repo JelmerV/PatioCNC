@@ -12,7 +12,7 @@ use crate::curve::{dist, Contour, Pt};
 use crate::i18n::{self, n_};
 use crate::model::native::NativeError;
 use crate::model::LoopData;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::f64::consts::TAU;
 
 /// How far (mm) the outline of the primitive that a drawn rectangle, ellipse or circle becomes may lie from its polyline: what an edit
@@ -47,7 +47,9 @@ impl LiftError {
             Self::Curve => n_("It is a curve already"),
             Self::DrillPoint => n_("A drill point has no outline"),
             Self::Fingers => {
-                n_("Its finger joint can still be changed: a curve would not keep its settings")
+                n_(
+                    "Its finger joint can still be changed: use Convert to path first to keep the fingers as they are",
+                )
             }
             Self::Fillet => n_(
                 "Its fillet can still be changed: use Convert to path first to keep the corners as they are",
@@ -121,20 +123,12 @@ impl LoopData {
         let c = n.contour();
         let at: Vec<Pt> = (0..c.node_count()).filter_map(|k| c.node(k)).collect();
         let pts: Vec<Pt> = iter_points(self).collect();
+        let (on, others) = (Near::of(&pts), Near::of(&at));
         let place = |k: &usize| {
             let p = *at.get(*k)?;
-            let before = at[..*k].iter().filter(|q| dist(**q, p) <= ON_MM).count();
-            let here = pts
-                .iter()
-                .enumerate()
-                .filter(|(_, q)| dist(**q, p) <= ON_MM);
-            let nearest = || {
-                let all = pts.iter().enumerate();
-                all.min_by(|a, b| dist(*a.1, p).total_cmp(&dist(*b.1, p)))
-            };
-            here.map(|(i, _)| i)
-                .nth(before)
-                .or_else(|| nearest().map(|(i, _)| i))
+            let before = others.at(p).into_iter().filter(|q| q < k).count();
+            let here = on.at(p).get(before).copied();
+            here.or_else(|| on.nearest(p))
         };
         nodes.iter().filter_map(place).collect()
     }
@@ -146,6 +140,66 @@ impl LoopData {
             l.lift_native()?;
         }
         Ok(l)
+    }
+}
+
+/// Points found by where they are, without a look at all of them.
+struct Near<'a> {
+    all: &'a [Pt],
+    cells: HashMap<[i64; 2], Vec<usize>>,
+    /// Their numbers, from left to right.
+    along: Vec<usize>,
+}
+
+impl<'a> Near<'a> {
+    fn of(all: &'a [Pt]) -> Self {
+        let mut cells: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
+        for (i, p) in all.iter().enumerate() {
+            cells.entry(Self::cell(*p)).or_default().push(i);
+        }
+        let mut along: Vec<usize> = (0..all.len()).collect();
+        along.sort_by(|a, b| all[*a][0].total_cmp(&all[*b][0]));
+        Self { all, cells, along }
+    }
+
+    fn cell(p: Pt) -> [i64; 2] {
+        p.map(|v| (v / (2.0 * ON_MM)).floor() as i64)
+    }
+
+    /// The points within [`ON_MM`] of `p`, in their order.
+    fn at(&self, p: Pt) -> Vec<usize> {
+        let [x, y] = Self::cell(p);
+        let around = (-1..=1).flat_map(|i| (-1..=1).map(move |j| [x + i, y + j]));
+        let mut found: Vec<usize> = around
+            .filter_map(|c| self.cells.get(&c))
+            .flatten()
+            .copied()
+            .filter(|i| dist(self.all[*i], p) <= ON_MM)
+            .collect();
+        found.sort_unstable();
+        found
+    }
+
+    /// The point nearest to `p`: from its place outwards to both sides, as far as one can still be nearer.
+    fn nearest(&self, p: Pt) -> Option<usize> {
+        let from = (self.along).partition_point(|i| self.all[*i][0] < p[0]);
+        let (left, right) = self.along.split_at(from);
+        let mut best: Option<(f64, usize)> = None;
+        let mut look = |side: &mut dyn Iterator<Item = &usize>| {
+            for &i in side {
+                let q = self.all[i];
+                if best.is_some_and(|(d, _)| (q[0] - p[0]).abs() > d) {
+                    break;
+                }
+                let d = dist(q, p);
+                if best.is_none_or(|(b, k)| d < b || d == b && i < k) {
+                    best = Some((d, i));
+                }
+            }
+        };
+        look(&mut right.iter());
+        look(&mut left.iter().rev());
+        best.map(|(_, i)| i)
     }
 }
 

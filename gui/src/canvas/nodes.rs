@@ -57,7 +57,7 @@ pub(super) fn enter_node_edit(app: &mut App, id: ObjectId) {
     if shapes::is_point(l) {
         return;
     }
-    // a locked shape, a linked result and one made from settings can't be reshaped: the message bar says why
+    // a locked shape and a linked result cannot be reshaped: the message bar says why
     let why = patiocnc_core::why::edit_points(app.doc.data(), l);
     if let Some(why) = why {
         app.canvas.mode = Mode::Select;

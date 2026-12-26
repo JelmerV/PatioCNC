@@ -198,12 +198,10 @@ pub fn reshape(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
     ))
 }
 
-/// Edit points on the loose shape `l`, and every command on its nodes and segments: not on the result of a linked feature, a locked
-/// shape or one that is made from settings.
+/// Edit points on the loose shape `l`, and every command on its nodes and segments: not on the result of a linked feature or a locked
+/// shape. A letter, a plate of a box and a part of a fitted set can be edited: its generator sees that it was changed by hand.
 pub fn edit_points(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
-    reshape(d, l)
-        .or_else(|| crate::locks::shape(d, l).then_some(LOCKED))
-        .or_else(|| made_from_settings(d, l))
+    reshape(d, l).or_else(|| crate::locks::shape(d, l).then_some(LOCKED))
 }
 
 /// The shape `id` has nodes to edit: a loose curve, or a polyline that becomes one with the first edit, which may be changed.
@@ -230,14 +228,27 @@ pub fn curves_in(ctx: &crate::tools::ToolContext) -> Reason {
     in_groups(ctx, curves)
 }
 
-/// The shape `l` is one of a text, a box or another set that is made from its settings: changing its geometry by itself would be undone,
-/// or end the set, the next time it is made.
+/// The shape `l` is one of a text, a box or a fitted set, which is made from its settings: converting it, or typing a value it was drawn
+/// with, would be undone or end the set the next time it is made. Says what to do in place of it, for a set in a group too: a text
+/// becomes outlines, and a copy of a plate or a part belongs to no set (`commands::modify::duplicate`).
 pub fn made_from_settings(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
+    use crate::model::generated::Generated;
     let g = l.grp?;
     let set = d.groups.iter().find(|x| x.id == g)?;
-    (set.text.is_some() || set.generated.is_some()).then_some(n_(
-        "It is made from the settings of a text, a box or fitted joints: ungroup that, or make outlines of the text, first",
-    ))
+    if set.text.is_some() {
+        return Some(n_(
+            "It is a letter of a text: use To outlines on the text first (in a group, open the group first)",
+        ));
+    }
+    Some(match set.generated.as_ref()? {
+        Generated::Box(_) => n_(
+            "It is a plate of a box: duplicate it and change the copy (in a group, open the group first)",
+        ),
+        Generated::FitJoints(_) => n_(
+            "It is a part of a fitted set: duplicate it and change the copy (in a group, open the group first)",
+        ),
+        Generated::ReliefShapes(_) => return None,
+    })
 }
 
 /// [`made_from_settings`] of every shape of the selection.
@@ -263,14 +274,16 @@ pub fn to_curve(ctx: &crate::tools::ToolContext) -> Reason {
     })
 }
 
-/// Convert to path: a shape in the selection, those of groups included, that keeps the values it was drawn or filleted with.
+/// Convert to path: a shape in the selection, those of groups included, that keeps the values it was drawn, filleted or fingered with.
 pub fn to_path(ctx: &crate::tools::ToolContext) -> Reason {
     in_groups(ctx, |d, sel| {
         editable(d, sel).or_else(|| in_part(d, sel)).or_else(|| {
             let keeps = |l: &crate::model::LoopData| {
                 let had = l.primitive().is_some()
                     || !l.is_native()
-                        && (crate::shapes::drawn_as(l).is_some() || l.fillet.is_some());
+                        && (crate::shapes::drawn_as(l).is_some()
+                            || l.fillet.is_some()
+                            || l.fj.is_some());
                 had && made_from_settings(d, l).is_none()
             };
             if picked(d, sel).any(keeps) {

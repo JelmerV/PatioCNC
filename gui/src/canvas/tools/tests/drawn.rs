@@ -304,30 +304,170 @@ fn edit_points_on_a_polyline_changes_it_with_the_first_edit_only() {
     assert_eq!((r.one(), r.undo_steps()), (&was, steps));
 }
 
-/// A letter is made from the text: its points stay closed, with the reason, and the drawing as it was.
-#[test]
-fn edit_points_refuses_a_shape_made_from_settings() {
+/// A drawing with a text, a box or a fitted set, made by its own tool, near the lower left corner.
+fn set_of(kind: &str) -> Rig {
+    use crate::app::ToolWin;
+    use patiocnc_core::settings::FieldContext;
+    use patiocnc_core::tools::{boxes, fit_joints};
     let mut r = Rig::new();
-    let id = r.rect([20.0, 30.0], [80.0, 70.0]);
-    r.app.edit(None, |d| {
-        let text = serde_json::json!({"content": "I", "font": "Inter", "size": 9.0, "spacing": 0.0, "align": "Left"});
-        d.loops[0].grp = Some(77);
-        d.groups.push(patiocnc_core::model::ShapeGroup {
-            id: 77,
-            name: "Sign".into(),
-            locked: false,
-            text: Some(serde_json::from_value(text).expect("a text")),
-            linked: None,
-            generated: None,
-        });
-    });
-    let was = r.app.doc.data().clone();
+    let app = &mut r.app;
+    match kind {
+        "text" => {
+            app.tools.text.content = "HI".into();
+            app.tools.text.size = 60.0;
+            app.tools.text.pos = Some([40.0, 40.0]);
+            crate::text::place(app);
+        }
+        "box" => {
+            app.open_tool_window(ToolWin::Shape(boxes::ID));
+            let ctx = FieldContext::default();
+            for (k, mm) in [(boxes::WIDTH, 120.0), (boxes::DEPTH, 80.0)] {
+                let set = app
+                    .tools
+                    .host
+                    .set(boxes::ID, k, FieldValue::Length(mm), &ctx);
+                assert!(set);
+            }
+            assert!(app.apply_shape_tool(boxes::ID));
+        }
+        _ => {
+            let sample = crate::fitjoints::box_sample();
+            let (loops, stock) = (
+                sample.doc.data().loops.clone(),
+                sample.doc.data().stock.clone(),
+            );
+            app.edit(None, |d| (d.loops, d.stock) = (loops, stock));
+            let all = app.doc.data().loops.iter().map(|l| l.id).collect();
+            app.doc.set_selection(all);
+            app.open_tool_window(ToolWin::Shape(fit_joints::ID));
+            assert!(app.apply_shape_tool(fit_joints::ID));
+        }
+    }
+    r.app.ui.error = None;
+    assert_eq!(r.app.doc.data().groups.len(), 1, "{kind}");
+    r
+}
+
+/// The letters of a text, the plates of a box and the parts of a fitted set open in Edit points by a click and by the selection; the
+/// mouse and the keys move their nodes, each in one step. What the set does with it afterwards: `commands::tests::hand_edits`.
+#[test]
+fn edit_points_opens_on_a_letter_a_plate_and_a_fitted_part() {
+    for kind in ["text", "box", "fitted"] {
+        let mut r = set_of(kind);
+        let was = r.app.doc.data().clone();
+        let left = |l: &&LoopData| shapes::bbox(l).map(|b| b[0] as i64);
+        let mine = was.loops.iter().filter(|l| l.grp.is_some());
+        let l = mine.min_by_key(left).expect("a member");
+        let (id, p) = (l.id, shapes::points(l));
+        let from = p[0];
+        let mid = [(p[0][0] + p[1][0]) / 2.0, (p[0][1] + p[1][1]) / 2.0];
+        r.app.doc.set_selection(Default::default());
+        r.app.choose_tool(Mode::Node);
+        r.click(at(mid[0], mid[1]));
+        assert_eq!(r.app.canvas.node_edit, Some(id), "{kind}: {}", r.said());
+        r.frame(vec![]);
+        assert_eq!(r.app.doc.data(), &was, "{kind}: looking changes nothing");
+        let steps = r.undo_steps();
+        let to = [from[0] - 4.0, from[1] - 3.0];
+        r.drag_to(at(from[0], from[1]), at(to[0], to[1]));
+        r.release(at(to[0], to[1]));
+        r.app.doc.end_continuous();
+        assert_eq!(r.undo_steps(), steps + 1, "{kind}: one step");
+        let moved = r.points(id);
+        assert!(moved
+            .iter()
+            .any(|p| (p[0] - to[0]).hypot(p[1] - to[1]) < 1e-3));
+        assert_eq!(r.said(), "", "{kind}");
+        r.app.do_undo();
+        assert_eq!(r.app.doc.data().loops, was.loops);
+        assert_eq!(r.app.doc.data().groups, was.groups);
+        // from the selection, by the keys
+        let mut r = set_of(kind);
+        r.act_on(id, ActionId::ToolNode);
+        assert_eq!(r.app.canvas.node_edit, Some(id), "{kind}: {}", r.said());
+        r.app.canvas.node_sel = [0].into();
+        let steps = r.undo_steps();
+        r.key(Key::ArrowRight);
+        r.app.doc.end_continuous();
+        assert_eq!(r.undo_steps(), steps + 1, "{kind}: one step");
+        assert_ne!(r.points(id), p);
+    }
+}
+
+/// The reason why Convert to curve does not take a member of a set in a group names a way that works there too.
+#[test]
+fn a_set_in_a_group_is_converted_the_way_the_reason_names() {
+    for (kind, way) in [
+        ("text", "To outlines"),
+        ("box", "duplicate"),
+        ("fitted", "duplicate"),
+    ] {
+        let mut r = set_of(kind);
+        let other = r.rect([200.0, 200.0], [220.0, 220.0]);
+        let key = r.app.doc.data().groups[0].id;
+        let set = r.app.doc.data().loops.iter().filter(|l| l.grp == Some(key));
+        let all: Selection = set.map(|l| l.id).chain([other]).collect();
+        r.app.doc.set_selection(all);
+        r.app.group_selection();
+        r.app.edit_group();
+        assert!(r.app.part_editing(), "{kind}: {}", r.said());
+        let (gid, id) = {
+            let d = r.app.doc.data();
+            let l = d.loops.iter().find(|l| l.grp.is_some()).expect("a member");
+            (l.grp.expect("a set"), l.id)
+        };
+        r.app.doc.set_selection(Selection::from([id]));
+        let why = |r: &Rig| (action(ActionId::CurveFromPolyline).why)(&r.app);
+        let because = why(&r).expect("a reason").to_string();
+        assert!(because.contains(way) && because.contains("open the group first"));
+        let steps = r.undo_steps();
+        let id = if kind == "text" {
+            r.app.text_to_outlines(gid);
+            id
+        } else {
+            r.app.duplicate_selection();
+            *r.app.doc.selection().iter().next().expect("the copy")
+        };
+        assert_eq!(r.undo_steps(), steps + 1, "{kind}: {}", r.said());
+        r.app.doc.set_selection(Selection::from([id]));
+        assert_eq!(why(&r), None, "{kind}");
+    }
+}
+
+/// A turned star that is stretched by a side handle is a plain path after it, which is said once, at the end of the drag.
+#[test]
+fn stretching_a_turned_star_is_said_after_the_drag() {
+    let mut r = Rig::new();
+    let star = Drawing::Polygon {
+        centre: [100.0, 100.0],
+        radius: 50.0,
+        angle: 0.3,
+        corners: 5,
+        ratio: Some(0.5),
+    };
+    r.app
+        .edit(None, |d| d.loops.push(star.shape().expect("draws")));
+    let id = r.one().id;
     r.app.doc.set_selection(Selection::from([id]));
-    r.app.choose_tool(Mode::Node);
-    assert_eq!(r.app.canvas.node_edit, None);
-    assert!(r.said().starts_with("It is made from the settings"));
-    assert!((action(ActionId::CurveFromPolyline).why)(&r.app).is_some());
-    assert_eq!(r.app.doc.data(), &was);
+    let b = shapes::bbox(r.one()).expect("a box");
+    let side = at(b[2], (b[1] + b[3]) / 2.0);
+    // the handle stands a little outside the box
+    let grab = (0..16)
+        .map(|k| side + Vec2::new(k as f32, 0.0))
+        .find(|p| r.cursor_at(*p) == egui::CursorIcon::ResizeHorizontal)
+        .expect("a handle");
+    r.drag_to(grab, grab + Vec2::new(60.0, 0.0));
+    assert!(r.one().primitive().is_none());
+    let say = |r: &mut Rig| {
+        r.app.report_refusal();
+        r.said()
+    };
+    assert_eq!(say(&mut r), "", "not during the drag");
+    r.release(grab + Vec2::new(60.0, 0.0));
+    r.app.doc.end_continuous();
+    assert!(say(&mut r).contains("became a plain path"), "{}", r.said());
+    r.app.ui.error = None;
+    assert_eq!(say(&mut r), "", "once");
 }
 
 /// Fillet on the corner picked in Edit points rounds that corner of a drawn rectangle, and no other.

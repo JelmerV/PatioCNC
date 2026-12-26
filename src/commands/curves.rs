@@ -259,13 +259,8 @@ fn put_contour(
             new
         }
     };
-    Ok(reshape(
-        doc,
-        Some(label),
-        vec![new],
-        Kept::Along,
-        continuous,
-    )?)
+    let put = |doc: &mut Document| reshape(doc, Some(label), vec![new], Kept::Along, continuous);
+    Ok(doc.on_purpose(put)?)
 }
 
 /// Whether every node of `c` is in the box of the polyline `l`, a rounding of the points apart.

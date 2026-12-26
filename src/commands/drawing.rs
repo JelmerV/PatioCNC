@@ -24,7 +24,7 @@ pub(crate) fn unmake_texts(d: &mut ProjectData, texts: &[i64]) {
 /// Replaces one shape by `l`, the same shape with another outline (Simplify of the shape being edited); its manual tabs and
 /// chosen start keep their places on it.
 pub fn replace_shape(doc: &mut Document, l: LoopData) -> Result<Outcome<()>, EditError> {
-    reshape(doc, None, vec![l], Kept::Nearest, false)
+    doc.on_purpose(|doc| reshape(doc, None, vec![l], Kept::Nearest, false))
 }
 
 /// Changes the points of the polyline `id` with `f`, as one step or (`continuous`) a frame of the open gesture. A manual tab and a

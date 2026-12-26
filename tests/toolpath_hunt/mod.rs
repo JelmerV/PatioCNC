@@ -20,6 +20,7 @@ pub(crate) mod gcode;
 mod goal;
 pub(crate) mod jobs;
 mod judge;
+mod load_cases;
 mod shrink;
 
 use judge::What;
@@ -34,8 +35,13 @@ struct Wrong {
     text: String,
 }
 
+struct Report {
+    wrong: Vec<Wrong>,
+    unjudged: Vec<String>,
+}
+
 /// Everything wrong with the job of `seed`; `variants` also compares its other unit, arcs and cache. `None`: the app refuses the job.
-fn hunt(seed: u64, variants: bool) -> Option<Vec<Wrong>> {
+fn hunt(seed: u64, variants: bool) -> Option<Report> {
     let j = jobs::job(seed);
     let out = generate(&j.data, j.units).ok()?;
     let v = judge::judge(&j.data, &out.lines);
@@ -83,7 +89,15 @@ fn hunt(seed: u64, variants: bool) -> Option<Vec<Wrong>> {
                 .map(|t| words("Differs", t)),
         );
     }
-    Some(all)
+    let unjudged = v
+        .unjudged
+        .into_iter()
+        .map(|(op, tool)| format!("op {} {:?} / {tool}", op + 1, j.data.ops[op].p.kind))
+        .collect();
+    Some(Report {
+        wrong: all,
+        unjudged,
+    })
 }
 
 /// The first words of `text`, without numbers, as one word.
@@ -152,10 +166,15 @@ fn short_run() {
         judged as u64 >= ROUNDS * 11,
         "only {judged} jobs gave a program"
     );
+    println!("{judged} programs from {} seeds", runs.len());
     let mut fresh = String::new();
     let mut seen = BTreeSet::new();
     for (seed, all) in &runs {
-        for w in all.iter().flatten() {
+        let Some(report) = all else { continue };
+        for name in &report.unjudged {
+            println!("{seed} not judged for load: {name}");
+        }
+        for w in &report.wrong {
             let key = (*seed, w.what.as_str(), w.kind.as_str());
             if !known.contains(&key) {
                 fresh += &format!("{seed} {} {}  # {}\n", w.what, w.kind, w.text);
@@ -194,7 +213,13 @@ fn long_run() {
             Err(s) => broke.push(s),
             Ok(None) => refused += 1,
             Ok(Some(all)) => {
-                for w in all {
+                for name in all.unjudged {
+                    tally
+                        .entry(("Not judged".into(), name))
+                        .or_default()
+                        .push(seed);
+                }
+                for w in all.wrong {
                     tally.entry((w.what, w.kind)).or_default().push(seed);
                 }
             }
@@ -226,7 +251,10 @@ fn one_job() {
         println!("refused: {:?}", generate(&j.data, j.units).err());
         return;
     };
-    for w in all {
+    for name in all.unjudged {
+        println!("Not judged for load: {name}");
+    }
+    for w in all.wrong {
         println!("{} {}: {}", w.what, w.kind, w.text);
         let bad = |d: &patiocnc_core::model::ProjectData, u| {
             generate(d, u).is_ok_and(|o| {

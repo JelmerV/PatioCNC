@@ -37,8 +37,6 @@ pub struct Goal {
     /// Where the holding tabs may stand: the middle of the cutter's path, and how high they reach.
     pub tabs: Option<Tabs>,
     pub air: bool,
-    /// The layer a finishing pass takes, mm (0: there is none).
-    pub skim: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -83,18 +81,10 @@ fn uses(d: &ProjectData, p: &OpParams) -> Vec<Use> {
     let pd = |id: &str| d.tools.iter().find(|t| t.id == id).map_or(0.0, |t| t.pd);
     let step = pos(p.pass_depth).unwrap_or(0.0);
     let mut v = vec![];
-    // the lines of a photo go to their depth at once: the pass depth is not a setting of theirs
     let main = match p.kind {
-        K::Photo | K::Draw => f64::INFINITY,
-        // the V-bit of an inlay goes down in steps of its own pass depth: the operation's is the end mill's
-        K::Inlay | K::Plug => 0.0,
-        // a relief's pass depth is the roughing tool's; the finishing tool has its own, and takes the steps the roughing leaves
-        K::Relief if p.r_off => 0.0,
-        K::Relief => {
-            let rough = p.tool2.as_deref().map_or(0.0, pd);
-            let cut = pos(p.pass_depth).map_or(rough, |s| s.min(rough));
-            pd(&p.tool).max(cut + p.r_leave.unwrap_or(0.3).max(0.0))
-        }
+        K::Photo | K::Draw | K::Drill | K::Inlay | K::Plug => f64::INFINITY,
+        // The roughing setting does not raise the finishing ball's own pass depth.
+        K::Relief => pd(&p.tool),
         _ => step,
     };
     v.extend(one(&p.tool, &p.custom, main));
@@ -102,6 +92,8 @@ fn uses(d: &ProjectData, p: &OpParams) -> Vec<Use> {
         if matches!(p.kind, K::VCarve | K::Inlay | K::Plug | K::Relief) {
             let s = if p.kind == K::VCarve {
                 pos(p.flat_pass).unwrap_or(f64::MAX).min(pd(id))
+            } else if p.kind == K::Relief {
+                pos(p.pass_depth).unwrap_or(f64::MAX).min(pd(id))
             } else {
                 step
             };
@@ -234,7 +226,6 @@ pub fn goal(d: &ProjectData, p: &OpParams, s: &Shapes, g: &Grid) -> Goal {
         deepest: 0.0,
         tabs: None,
         air: p.air,
-        skim: 0.0,
         uses,
     };
     let Some(u) = none.uses.first().cloned() else {
@@ -512,9 +503,6 @@ pub fn goal(d: &ProjectData, p: &OpParams, s: &Shapes, g: &Grid) -> Goal {
                 }
             }
         }
-    }
-    if matches!(p.kind, K::Outside | K::Inside | K::Pocket) {
-        o.skim = p.w_leave.unwrap_or(0.0).max(0.0);
     }
     o
 }

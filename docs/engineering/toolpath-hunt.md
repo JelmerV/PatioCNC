@@ -1,7 +1,7 @@
 # Toolpath hunt: unsafe or wrong toolpaths
 
 What a systematic search of the generator found, ranked by danger at the machine, with the settings that trigger each finding.
-Every number was taken on commit `6cac614` (after pull request 301); the audits started on `29a40fe`. Main has since changed nothing in the
+The original measurements were taken on commit `6cac614` (after pull request 301); the audits started on `29a40fe`. Main has since changed nothing in the
 generator but where a Flute's paths are worked out and that a relief skips the top of the stock (305). Everything here comes from replaying G-code on a
 computer. Nothing was cut on a machine.
 
@@ -28,6 +28,38 @@ computer. Nothing was cut on a machine.
 `VARIANTS=1` makes the long run also compare millimetres with inches, arcs on with arcs off, and cached with uncached output. What
 the short run still finds is listed per seed in `tests/toolpath_hunt/known.txt` with a number from this page. A new line fails the
 run, and so does a line that is no longer found: left in, it would hide the same fault when that comes back.
+
+## SL1 load findings
+
+The [load rule](../architecture/cam.md#load-per-pass) replaces the old pointwise pass check. With the generator at
+`73824d09` (after #326), the CI scan replayed 41 programs from 42 seeds (0 through 41). It listed 13 tool uses outside
+the rule (5 Drill, 3 Inlay, 3 Plug and 2 Photo). Only two seeds triggered load findings.
+The [allowlist](../../tests/toolpath_hunt/known.txt) keeps the limits separate so a new kind of overload still fails CI.
+
+| Seed | What the final program takes | Follow-up |
+|---|---|---|
+| 10 | The 6 mm relief ball at a 2 mm pass reaches ×1.60 over 6 mm and ×3.85 over 1 mm. Both first trip at line 3833, a 1 mm link between rows. | SL2 relief. The long limit also trips here. |
+| 24 | The 3 mm relief ball plunges into up to 3.23 mm of material at a 1 mm pass. The first finding is on line 1287 of the inch program. | SL2 relief |
+
+A finding from the short limit alone must be marked **waiting for the test cut** in the allowlist. No toolpath has
+been changed for these results. The [study](../plans/stock-aware-planning.md) used different measures and an earlier
+generator. Its counts are historical.
+
+The [load replay](../../tests/toolpath_hunt/judge/load.rs) uses a separate grid with cell width the smaller of 0.2 mm
+and a twelfth of the smallest operation tool's diameter. Extra drawing probes have no area. Straight segments and
+flattened arcs contribute 0.25 mm pieces plus their remainders. Each full sliding window trims the oldest piece in
+proportion to the length outside the window. Rapid travel, a vertical move or a change of operation or tool ends a
+section run. The replay sums consecutive downward steps and allows 0.01 mm for depth rounding. Cone tips leave a
+centre-line trace even where a shallow groove misses the cell centres. For engagement, 36 sectors sample the leading
+half just outside the swept radius before each piece. Near a limit, grid phase and angle resolution can affect the verdict.
+
+The short run with `-- --nocapture`, the long run and the single-job report list tools excluded from load judgement.
+The [independent cases](../../tests/toolpath_hunt/load_cases.rs) include hand-written programs and two frozen inputs.
+For [T3](#t3-the-finishing-pass-cuts-a-narrow-slot-at-full-depth) and [T8](#t8-ramp-in-and-tabs), the inputs are
+`t3-hunt` and `t8-hunt` from `2a76567:prototypes/stock-ledger/mk.py`, posted once by the metric CLI at `98f874f0`
+(the first parent of #316). The slot in T3 trips the plunge and both section limits. T8 trips the long
+section limit and stays below the short limit. These are deliberately faulty historical programs. Never run them on a machine or
+regenerate them with the current generator.
 
 **Status** below: *fixed by* = the pull request that fixed it, with a test; *open* = left alone, because an open pull request owns the
 file or the change is not a plain bug fix. The descriptions tell what happened before the fix.

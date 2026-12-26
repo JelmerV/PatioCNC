@@ -1,5 +1,5 @@
 //! One job made in more than one way: the results must agree, and the app's own checks must say what the replay says.
-use super::judge::{differ, judge_on, Verdict, What};
+use super::judge::{differ, surface, Verdict, What};
 use patiocnc_core::checks::{self, Kind};
 use patiocnc_core::model::{ProjectData, Units};
 use patiocnc_core::modes::CutDir;
@@ -22,11 +22,11 @@ fn other(u: Units) -> Units {
 /// The same job in the other unit, with arcs the other way round, and from a cache that has seen other versions of it: what differs.
 pub fn variants(d: &ProjectData, units: Units, out: &Output) -> Vec<String> {
     let mut bad = vec![];
-    let base = judge_on(d, &out.lines, COARSE);
+    let base = surface(d, &out.lines, COARSE);
     let mut look = |name: &str, d: &ProjectData, u: Units| match generate(d, u) {
         Err(e) => bad.push(format!("{name}: refused: {e}")),
         Ok(o) => {
-            let v = judge_on(d, &o.lines, COARSE);
+            let v = surface(d, &o.lines, COARSE);
             let (e, at) = differ(&base.material, &v.material);
             let (f, bt) = differ(&v.material, &base.material);
             let (e, at) = if e > f { (e, at) } else { (f, bt) };

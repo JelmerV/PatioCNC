@@ -449,6 +449,8 @@ pub fn drive(
     d.focus = false;
     if let (true, Some((k, v))) = (enter, d.too_large()) {
         let field = patiocnc_core::i18n::tr_dyn(labels[k]);
+        // the message bar shows them in the unit of the app
+        let v = (v * 1e4).round() / 1e4;
         let msg = tr_f(
             "{field}: {value} mm is too large. At most {max} mm is allowed.",
             &[("field", &field), ("value", &v), ("max", &MAX_ABS_MM)],

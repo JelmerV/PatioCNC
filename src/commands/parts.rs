@@ -163,9 +163,9 @@ pub fn commit_session_with(
     let opened = parts::edit_session(doc.data(), instance);
     let outside = TabsOutside::of(doc.data(), instance, sub, tabs);
     let mut stock = None;
-    // what a shape lost while the group was open was asked for or said there
+    // what a shape in the group lost while that was open was asked for or said there
     let shapes = (sub.loops.iter()).chain(sub.parts.iter().flat_map(|p| &p.loops));
-    let drawn: HashSet<ObjectId> = (shapes.filter(|l| l.primitive().is_some()))
+    let plain: HashSet<ObjectId> = (shapes.filter(|l| l.primitive().is_none()))
         .map(|l| l.id)
         .collect();
     let write = |d: &mut ProjectData| {
@@ -176,7 +176,7 @@ pub fn commit_session_with(
         done
     };
     let out = doc.on_purpose_for(
-        |id| !drawn.contains(&id),
+        |id| plain.contains(&id),
         |doc| run(doc, Some(&label), write),
     )?;
     if let Some(note) = stock {

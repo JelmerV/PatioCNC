@@ -7,6 +7,8 @@ use crate::model::ProjectData;
 use crate::pieces::{self, PartOutput, PieceJob};
 use crate::toolpath::note::{Category, Note, NoteCode, NoteLevel, Remedy};
 use crate::toolpath::Output;
+use crate::unit_text::in_units;
+use crate::Units;
 
 /// A separate piece of stock with its program.
 pub type Piece<'a> = (&'a PieceJob, &'a Output);
@@ -26,7 +28,25 @@ pub fn unchecked(made: &ProjectData, main: &Output, pieces: &[Piece<'_>]) -> Fou
     found
 }
 
-/// All that is wrong with the job `made`, drawing included, the most serious first and of those operation by operation.
+#[cfg(test)]
+thread_local! {
+    /// The checks stop with an error on this thread.
+    pub(crate) static FAULT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What `check` finds. `None` when a fault in it stopped it: for a page or a program that is written all the same, and must say that
+/// nobody looked.
+pub fn survived<T>(check: impl FnOnce() -> T) -> Option<T> {
+    let check = || {
+        #[cfg(test)]
+        assert!(!FAULT.get(), "a fault in a check");
+        check()
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).ok()
+}
+
+/// All that is wrong with the job `made`, drawing included, the most serious first and of those operation by operation. When the
+/// checks stop with an error, what is known without them ([`unchecked`]).
 pub fn warnings(made: &ProjectData, parts: &[PartOutput]) -> Found {
     let Some((main, rest)) = parts.split_first() else {
         return vec![];
@@ -35,24 +55,33 @@ pub fn warnings(made: &ProjectData, parts: &[PartOutput]) -> Found {
         .iter()
         .filter_map(|p| Some((p.piece.as_ref()?, &p.out)))
         .collect();
-    let drawing = super::drawing(made).into_iter().filter(Finding::counts);
-    let mut found: Found = drawing.map(|f| (0, f)).collect();
-    found.extend(run(made, &main.out, &pieces));
+    let all = || {
+        let drawing = super::drawing(made).into_iter().filter(Finding::counts);
+        let mut found: Found = drawing.map(|f| (0, f)).collect();
+        found.extend(run(made, &main.out, &pieces));
+        found
+    };
+    let mut found = survived(all).unwrap_or_else(|| unchecked(made, &main.out, &pieces));
     found.sort_by_key(|(_, f)| (f.kind.rank(), f.op));
     found
 }
 
-/// A finding in one sentence, with the piece it is about when that is not the main stock.
-pub fn sentence(parts: &[PartOutput], part: usize, f: &Finding) -> String {
+/// A finding in one sentence, with its lengths in `units` and the piece it is about when that is not the main stock.
+pub fn sentence(parts: &[PartOutput], part: usize, f: &Finding, units: Units) -> String {
+    // its words are about the window, where the checks run again
+    if f.kind == Kind::Unchecked {
+        return f.kind.title().into();
+    }
+    let said = in_units(&f.msg, units);
     match parts.get(part).and_then(|p| p.piece.as_ref()) {
         Some(piece) => tr_f(
             "{piece}: {rest}",
             &[
                 ("piece", &pieces::piece_name(piece.op_index)),
-                ("rest", &f.msg),
+                ("rest", &said),
             ],
         ),
-        None => f.msg.clone(),
+        None => said,
     }
 }
 

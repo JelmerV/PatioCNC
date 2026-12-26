@@ -6,6 +6,7 @@
 use patiocnc_core::checks::job;
 use patiocnc_core::inspect::{self, Command};
 use patiocnc_core::pieces::{file_suffix, generate_parts};
+use patiocnc_core::unit_text::in_units;
 use patiocnc_core::{load_project_with_report, machines, Units};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -172,10 +173,10 @@ fn main() {
         parts.iter().map(|p| &p.out),
         warnings.iter().map(|(_, f)| f),
     ) {
-        eprintln!("note: {n}");
+        eprintln!("note: {}", in_units(&n.to_string(), units));
     }
     for (part, f) in &warnings {
-        eprintln!("warning: {}", job::sentence(&parts, *part, f));
+        eprintln!("warning: {}", job::sentence(&parts, *part, f, units));
     }
     // every file's name and text first: nothing is written unless all of them are ready
     let mut files: Vec<(PathBuf, String)> = vec![];

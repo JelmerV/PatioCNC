@@ -168,3 +168,27 @@ fn setup_names_every_operation_without_a_tool() {
     let no_tool = |op| ("operation.no-tool".to_string(), Some(op), "error");
     assert_eq!(got, [no_tool(1), no_tool(2)]);
 }
+
+/// Checks that stop with an error are an error in the report: a script must not take the job for one that was looked at.
+#[test]
+fn a_fault_in_the_checks_is_an_error_in_the_report() {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/outside_holes.project.json"
+    );
+    let req = Request {
+        command: Command::Validate,
+        file,
+        machine: None,
+        units: Units::Metric,
+    };
+    assert_eq!(run(&req).errors, 0);
+    crate::checks::job::FAULT.set(true);
+    let report = run(&req);
+    crate::checks::job::FAULT.set(false);
+    let mut said = report.problems.iter();
+    let said = said.find(|p| p.code() == "check.unchecked");
+    assert_eq!(said.map(|p| p.level()), Some("error"));
+    assert_eq!((report.errors, report.exit_code()), (1, 3));
+    assert!(report.programs.is_some());
+}

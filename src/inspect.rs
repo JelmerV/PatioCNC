@@ -652,7 +652,14 @@ fn generate(d: &ProjectData, cut: &Expanded, units: Units, report: &mut Report) 
             let p = Problem::note(Stage::Generate, piece, n.clone(), cut);
             report.problems.push(p);
         }
-        for f in checks::run(data, &part.out) {
+        let found = checks::job::survived(|| checks::run(data, &part.out));
+        // a script must not take a job that nobody looked at for a good one
+        if found.is_none() {
+            let (code, text) = (finding_code(Kind::Unchecked), Kind::Unchecked.title());
+            let p = Problem::other(Stage::Toolpath, NoteLevel::Error, &code, text);
+            report.problems.push(p);
+        }
+        for f in found.unwrap_or_default() {
             let p = Problem::finding(Stage::Toolpath, piece, f, d, cut);
             report.problems.push(p);
         }

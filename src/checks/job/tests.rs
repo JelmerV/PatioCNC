@@ -278,10 +278,59 @@ fn the_warnings_of_a_job_are_the_most_serious_first_and_name_their_piece() {
         .unwrap()];
     let n = plug + 1;
     assert_eq!(
-        sentence(&parts, *part, f),
+        sentence(&parts, *part, f, Units::Metric),
         format!("Plug piece (operation {n}): Operation {n}: of the plug")
     );
-    assert_eq!(sentence(&parts, 0, f), f.msg);
+    assert_eq!(sentence(&parts, 0, f, Units::Metric), f.msg);
+}
+
+/// What is written for a job in inches says its lengths in inches.
+#[test]
+fn a_warning_is_said_in_the_units_of_the_job() {
+    let mut d = job();
+    d.ops[0].p.depth = d.stock.t + 2.54;
+    let parts = made(&d);
+    let all = warnings(&d, &parts);
+    let (part, deep) = all
+        .iter()
+        .find(|(_, f)| f.kind == Kind::Spoilboard)
+        .unwrap();
+    let said = |units| sentence(&parts, *part, deep, units);
+    assert!(
+        said(Units::Metric).contains(" 2.5 mm "),
+        "{}",
+        said(Units::Metric)
+    );
+    let inches = said(Units::Imperial);
+    assert!(
+        inches.contains(" 0.098 in ") && !inches.contains("mm"),
+        "{inches}"
+    );
+}
+
+/// Checks that stop with an error end as "Checks did not run" among what is known without them, on paper too.
+#[test]
+fn a_fault_in_the_checks_is_said_and_stops_nothing() {
+    let mut d = job();
+    d.ops[0].p.depth = d.stock.t + 2.;
+    let mut parts = made(&d);
+    parts[1].out.notes = vec![Note::warning("⚠ of the plug").op(d.ops.len() - 1)];
+    FAULT.set(true);
+    let all = warnings(&d, &parts);
+    let info = crate::setupsheet::SheetInfo {
+        version: "1".into(),
+    };
+    let sheet = crate::setupsheet::html(&d, &parts, Units::Metric, &info, "job");
+    FAULT.set(false);
+    let (part, none) = all.iter().find(|(_, f)| f.kind == Kind::Unchecked).unwrap();
+    assert_eq!(
+        sentence(&parts, *part, none, Units::Metric),
+        "Checks did not run"
+    );
+    assert_eq!(said(&all, "of the plug").len(), 1);
+    assert!(!all.iter().any(|(_, f)| f.kind == Kind::Spoilboard));
+    assert!(sheet.contains("<li class=\"warn\">Checks did not run</li>"));
+    assert!(sheet.trim_end().ends_with("</html>"));
 }
 
 #[test]

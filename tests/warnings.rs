@@ -55,50 +55,57 @@ fn the_command_line_and_the_setup_sheet_say_every_warning_of_the_job() {
     let path = dir.join("job.json");
     std::fs::write(&path, save_project(&project()).unwrap()).unwrap();
     let f = load_project(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    let made = pieces::generate_parts(&f.data, Units::Metric).unwrap();
-    let all = job::warnings(&f.data, &made);
-    let kinds = [
-        Kind::Clamp,
-        Kind::Spoilboard,
-        Kind::OpenContour,
-        Kind::AllSkipped,
-    ];
-    for k in kinds {
-        assert!(all.iter().any(|(_, f)| f.kind == k), "{k:?}: {all:#?}");
-    }
-    assert!(all.iter().any(|(part, _)| *part == 1), "{all:#?}");
-    let said: Vec<String> = (all.iter())
-        .map(|(part, f)| job::sentence(&made, *part, f))
-        .collect();
-    assert!(said
-        .iter()
-        .any(|s| s.starts_with("Plug piece (operation 4): ")));
+    for units in [Units::Metric, Units::Imperial] {
+        let made = pieces::generate_parts(&f.data, units).unwrap();
+        let all = job::warnings(&f.data, &made);
+        let kinds = [
+            Kind::Clamp,
+            Kind::Spoilboard,
+            Kind::OpenContour,
+            Kind::AllSkipped,
+        ];
+        for k in kinds {
+            assert!(all.iter().any(|(_, f)| f.kind == k), "{k:?}: {all:#?}");
+        }
+        assert!(all.iter().any(|(part, _)| *part == 1), "{all:#?}");
+        let said: Vec<String> = (all.iter())
+            .map(|(part, f)| job::sentence(&made, *part, f, units))
+            .collect();
+        assert!(said
+            .iter()
+            .any(|s| s.starts_with("Plug piece (operation 4): ")));
 
-    let out = Command::new(env!("CARGO_BIN_EXE_patio-gcode"))
-        .arg(&path)
-        .arg("-o")
-        .arg(dir.join("out.nc"))
-        .env("PATIOCNC_CONFIG_DIR", &dir)
-        .output()
-        .unwrap();
-    let err = String::from_utf8(out.stderr).unwrap();
-    assert!(out.status.success(), "{err}");
-    let warned = err.lines().filter_map(|l| l.strip_prefix("warning: "));
-    assert_eq!(warned.collect::<Vec<_>>(), said);
-    // and none of them again as news
-    let news = err.lines().filter_map(|l| l.strip_prefix("note: "));
-    for n in news {
-        assert!(!said.iter().any(|s| s.ends_with(n)), "{n}");
-    }
+        // in the job's own unit
+        let mm = said.iter().any(|s| s.contains(" mm"));
+        assert_eq!(mm, units == Units::Metric, "{said:#?}");
 
-    let version = String::new();
-    let page = html(&f.data, &made, Units::Metric, &SheetInfo { version }, "job");
-    for s in &said {
-        let s = s.replace('<', "&lt;").replace('>', "&gt;");
-        assert!(
-            page.contains(&format!("<li class=\"warn\">{s}</li>")),
-            "{s}"
-        );
+        let out = Command::new(env!("CARGO_BIN_EXE_patio-gcode"))
+            .arg(&path)
+            .args((units == Units::Imperial).then_some("--imperial"))
+            .arg("-o")
+            .arg(dir.join("out.nc"))
+            .env("PATIOCNC_CONFIG_DIR", &dir)
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(out.status.success(), "{err}");
+        let warned = err.lines().filter_map(|l| l.strip_prefix("warning: "));
+        assert_eq!(warned.collect::<Vec<_>>(), said);
+        // and none of them again as news
+        let news = err.lines().filter_map(|l| l.strip_prefix("note: "));
+        for n in news {
+            assert!(!said.iter().any(|s| s.ends_with(n)), "{n}");
+        }
+
+        let version = String::new();
+        let page = html(&f.data, &made, units, &SheetInfo { version }, "job");
+        for s in &said {
+            let s = s.replace('<', "&lt;").replace('>', "&gt;");
+            assert!(
+                page.contains(&format!("<li class=\"warn\">{s}</li>")),
+                "{s}"
+            );
+        }
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

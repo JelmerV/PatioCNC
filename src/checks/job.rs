@@ -124,7 +124,10 @@ pub fn lines<P: PartialEq>(found: &[(P, &Finding)]) -> Vec<Vec<usize>> {
     for (i, (part, f)) in found.iter().enumerate() {
         let same = |line: &&mut Vec<usize>| {
             let (p, g) = &found[line[0]];
+            // the return to the work zero is of no operation
             !f.clamps.is_empty()
+                && f.mv.is_some()
+                && g.mv.is_some()
                 && (g.kind, p) == (f.kind, part)
                 && clamps(g) == clamps(f)
                 && f.op.is_some()

@@ -551,7 +551,7 @@ impl Walk {
     }
 
     /// The sentences of the question in their order, each with the number of findings it says: one for several operations that run
-    /// into the same clamps, and one for every other finding.
+    /// into the same clamps, and one for every other finding, such as that of the return after the last operation.
     fn question_lines(&mut self) -> Vec<(String, usize)> {
         let drawn = self.rig.app.drawing_checks();
         let app = &self.rig.app;
@@ -561,7 +561,8 @@ impl Walk {
             let hit: std::collections::BTreeSet<_> = f.clamps.iter().collect();
             let same = lines.iter_mut().find(|(g, p, _)| {
                 let other: std::collections::BTreeSet<_> = g.clamps.iter().collect();
-                !hit.is_empty() && (g.kind, p, other) == (f.kind, &piece, hit.clone())
+                let moves = f.mv.is_some() && g.mv.is_some();
+                moves && !hit.is_empty() && (g.kind, p, other) == (f.kind, &piece, hit.clone())
             });
             match same {
                 Some(line) => line.2.extend(f.op),

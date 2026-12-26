@@ -539,6 +539,77 @@ fn several_clamps_are_moved_not_one() {
     assert!(line(&both).ends_with(" run into 2 clamps. Move the clamps or the shapes."));
 }
 
+/// A clamp in the way of the return to the work zero is a line of its own: of no operation, and with what helps there.
+#[test]
+fn a_clamp_in_the_way_of_the_return_is_told_apart() {
+    let mut d = job_of(&[(OpKind::Pocket, 3.), (OpKind::Pocket, 3.)]);
+    d = with(d, vec![square(20., 40., 0), square(200., 40., 1)]);
+    let clamp = |x: f64, y: f64| Clamp {
+        x,
+        y,
+        w: 6.,
+        h: 6.,
+        height: 20.,
+    };
+    let hits = |d: &ProjectData| -> Vec<Finding> {
+        let got = run_parts(d, &made(d), run).into_iter().map(|(_, f)| f);
+        got.filter(|f| f.kind == Kind::Clamp).collect()
+    };
+    // beside both pockets and clear of the way from the one to the other
+    d.clamps = vec![clamp(100., 50.)];
+    let one = hits(&d);
+    assert_eq!(one.len(), 1, "{one:#?}");
+    assert_eq!((one[0].mv, one[0].op), (None, Some(1)));
+    let home = " on its way back to the work zero at the end. Move the clamp";
+    let advice = ", or raise the parking height.";
+    assert_eq!(
+        one[0].msg,
+        format!("The tool runs into a clamp{home}{advice}")
+    );
+    d.clamps.push(clamp(60., 30.));
+    let two = hits(&d);
+    assert_eq!(
+        two[0].msg,
+        format!("The tool runs into 2 clamps{home}s{advice}")
+    );
+    // an operation that hits the same clamps is not joined with it
+    let mut first = clamped(Kind::Clamp, 0, &[0, 1]);
+    first.mv = Some(3);
+    let rows = [(0, &first), (0, &two[0])];
+    assert_eq!(lines(&rows), [vec![0], vec![1]]);
+    d.machine.as_mut().unwrap().park = Some(21.);
+    assert!(hits(&d).is_empty());
+}
+
+/// The post's own parking height counts for the Z travel, and is what the advice is about. A program without one parks at its last
+/// lift, which has a cause of its own.
+#[test]
+fn the_advice_about_the_travel_knows_the_posts_parking_height() {
+    let file = include_str!("../../../../tests/data/tx35_two_tools.project.json");
+    let mut d = crate::load_project(file).unwrap().data;
+    d.ops.truncate(1);
+    d.loops.truncate(1);
+    d.stock.zm = "top".into();
+    d.machine.as_mut().unwrap().z = 35.;
+    let travel = |d: &ProjectData| -> Option<String> {
+        let of = run_parts(d, &made(d), run).into_iter();
+        of.map(|(_, f)| f)
+            .find(|f| f.kind == Kind::ZTravel)
+            .map(|f| f.msg)
+    };
+    let said = travel(&d).unwrap();
+    assert!(said.ends_with(" mm). Lower the parking height."), "{said}");
+    d.machine = Some(Machine::default());
+    d.ops[0].p.air = true;
+    let (t, safe) = (d.stock.t, d.job.safe);
+    d.machine.as_mut().unwrap().z = t + safe + 0.1;
+    let said = travel(&d).unwrap();
+    assert!(
+        said.ends_with(" mm). Turn off the air cut of operation 1."),
+        "{said}"
+    );
+}
+
 /// Each tool of an operation is held against its own cutting length and stick-out, and the sentence names it.
 #[test]
 fn a_finding_about_a_tool_names_the_tool_it_is_about() {

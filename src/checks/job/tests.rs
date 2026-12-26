@@ -495,7 +495,7 @@ fn a_new_warning_of_split_files_is_said_once() {
 
 fn clamped(kind: Kind, op: usize, clamps: &[usize]) -> Finding {
     let mut f = finding(kind, Some(op), format!("of {op}"));
-    f.clamps = clamps.to_vec();
+    (f.mv, f.clamps) = (Some(0), clamps.to_vec());
     f
 }
 

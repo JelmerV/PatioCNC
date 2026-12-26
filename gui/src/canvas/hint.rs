@@ -72,7 +72,9 @@ pub const HINTS: &[&str] = &[
     n_("Double-click: edit the text \u{b7} drag to move \u{b7} Right-drag: pan"),
     n_("Click a shape to edit its points"),
     n_("Drag a point \u{b7} click an edge to add one \u{b7} Del removes"),
-    n_("Drag a node or a handle \u{b7} click a segment to add a node \u{b7} Del removes"),
+    n_("Drag a node, handle or segment \u{b7} click a segment to add a node \u{b7} Del removes"),
+    n_("Alt: this handle alone \u{b7} Shift: only horizontal, vertical or 45° \u{b7} Ctrl: no snapping"),
+    n_("Alt or Ctrl: no snapping"),
     n_("Click points \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
     n_("Click: corner \u{b7} Drag: curve \u{b7} O: arc \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
     n_("Arc: click a point it passes through \u{b7} O: back to a line \u{b7} Shift: horizontal, vertical or 45° \u{b7} Esc cancels"),
@@ -101,6 +103,7 @@ pub const HINTS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::NodeDrag;
 
     /// What every tool and session says, with each of the options that change its words, is one of [`HINTS`].
     #[test]
@@ -122,6 +125,32 @@ mod tests {
             seen.push((s.hooks.hint)(&a));
         }
         seen.push(view3d_hint(&a).unwrap_or_default());
+        // editing the nodes of a curve, and the drags with words of their own
+        a.add_loop(shapes::new_rect([0.0, 0.0], [40.0, 30.0], 0.0, None));
+        a.canvas.node_edit = a.doc.data().loops.last().map(|l| l.id);
+        let from = (*a
+            .edited_curve()
+            .expect("a rectangle is edited as a curve")
+            .1)
+            .clone();
+        let (start, h) = ([0.0; 2], patiocnc_core::curve::Handle::Start);
+        seen.push(tool_hint(&a).unwrap_or_default());
+        a.canvas.node_drag = NodeDrag::CurveHandle {
+            start,
+            base: start,
+            seg: 0,
+            h,
+            from: from.clone(),
+        };
+        seen.push(tool_hint(&a).unwrap_or_default());
+        a.canvas.node_drag = NodeDrag::CurvePull {
+            start,
+            node: 0,
+            h,
+            from,
+        };
+        seen.push(tool_hint(&a).unwrap_or_default());
+        assert_eq!(seen[seen.len() - 1], tr("Alt or Ctrl: no snapping"));
         for h in seen {
             assert!(english(h), "\"{h}\" is not in canvas::hint::HINTS");
         }

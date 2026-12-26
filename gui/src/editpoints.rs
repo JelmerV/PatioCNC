@@ -64,14 +64,14 @@ pub fn context(ui: &mut egui::Ui, app: &mut App) {
         .map(|_| crate::editcurve::TypesFit::of(ui, room));
     let width = (room - types.map_or(0., |t| t.width + gap)).max(0.);
     let text = if let Some(shape) = drawn {
-        let change = format!("{shape} \u{2192} {}", tr("Path"));
+        let change = format!("{shape} \u{2192} {}", tr("Plain path"));
         let full = format!("{change} · {summary}");
         let msg = if crate::panels::tw(ui, &full) <= width {
             full
         } else if crate::panels::tw(ui, &change) <= width {
             change
         } else {
-            format!("\u{2192} {}", tr("Path"))
+            format!("\u{2192} {}", tr("Plain path"))
         };
         egui::RichText::new(msg).color(crate::msg::colour(Level::Warning, ui.visuals().dark_mode))
     } else {

@@ -102,8 +102,6 @@ mod viewcube;
 mod walkthrough;
 mod widgets;
 mod wmstate;
-#[cfg(test)]
-mod workspace_gates;
 mod wsui;
 mod zoomcard;
 

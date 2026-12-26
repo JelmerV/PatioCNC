@@ -155,8 +155,9 @@ fn with_open_lines() -> App {
     a
 }
 
-/// The number of warnings each place says: the operation's row, the header, the Job summary, the review before the file is written.
-fn agree(rig: &mut Rig, n: usize) {
+/// The number of warnings each place says: the operation's row, its inspector, the header, the Job summary, the review before the file is
+/// written.
+pub(super) fn agree(rig: &mut Rig, n: usize) {
     let warnings = Tally {
         errors: 0,
         warnings: n,
@@ -169,6 +170,13 @@ fn agree(rig: &mut Rig, n: usize) {
     assert!(rig.text(tr(super::NOTHING_FOUND)).is_none());
     let words = warnings.words();
     let list = rig.at();
+    rig.app.ui.step = Step::Operations;
+    let first = rig.app.doc.data().ops[0].id;
+    rig.app.doc.set_active_op(Some(first));
+    rig.settle();
+    let state = format!("{} {n}", tr("Warning"));
+    let (row, inspector) = beside_the_drawing(rig, &state);
+    assert_eq!((row, inspector), (1, 2), "the row; the title and the foot");
     let outside = |rig: &Rig| {
         let said = rig.texts(&words);
         said.iter().any(|(r, _)| !list.contains_rect(*r))
@@ -182,6 +190,52 @@ fn agree(rig: &mut Rig, n: usize) {
     assert!(outside(rig), "the review");
     rig.app.ui.win.export = false;
     rig.settle();
+}
+
+/// How often `what` is said in the navigator, and how often in the inspector.
+fn beside_the_drawing(rig: &Rig, what: &str) -> (usize, usize) {
+    let canvas = crate::canvas::central_rect(&rig.ctx);
+    let said = rig.texts(what);
+    (
+        said.iter().filter(|t| t.0.right() < canvas.left()).count(),
+        said.iter().filter(|t| t.0.left() > canvas.right()).count(),
+    )
+}
+
+/// While the program is made anew no place passes the old count for the new one: the header keeps it in grey, the operation says that it is
+/// being updated, and the summary and the review count what the drawing itself says, which is known.
+#[test]
+fn while_the_program_is_made_anew_every_place_says_so() {
+    let mut rig = Rig::with(with_open_lines());
+    rig.made_not_checked();
+    rig.plant(vec![found(Kind::TooDeep, DEEP)]);
+    rig.open();
+    agree(&mut rig, 2);
+    rig.edit_not_made(|d| d.ops[0].p.depth = 2.);
+    let weak = rig.ctx.global_style().visuals.weak_text_color();
+    assert_eq!(rig.counted(), [("2".to_owned(), weak)]);
+    assert_eq!(rig.app.op_states()[0], OpState::Updating);
+    assert_eq!(beside_the_drawing(&rig, "Updating…"), (1, 2));
+    assert!(rig.text("Warning 2").is_none());
+    let why = unavailable(&rig.app.tp).unwrap();
+    rig.escape();
+    assert!(!rig.app.ui.win.checks);
+    let known = |rig: &Rig| {
+        assert!(rig.text(why).is_some());
+        assert!(rig.text("1 warning").is_some() && rig.text("2 warnings").is_none());
+    };
+    rig.app.ui.show_export_tab(ExportTab::Export);
+    rig.settle();
+    known(&rig);
+    rig.app.ui.step = Step::Operations;
+    rig.app.ui.win.export = true;
+    rig.settle();
+    known(&rig);
+    rig.app.ui.win.export = false;
+    rig.app.regenerate();
+    rig.app.finish_checks();
+    rig.open();
+    agree(&mut rig, 1);
 }
 
 #[test]

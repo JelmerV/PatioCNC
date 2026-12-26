@@ -1,4 +1,4 @@
-//! A section of form rows laid out by one calculation (workspace plan, *Form layout* rules 1–5): the labels, controls, units and
+//! A section of form rows laid out by one calculation (`docs/engineering/interface.md`, *Form rows*): the labels, controls, units and
 //! reset buttons of related rows are measured at the current font, units and language, then placed together.
 //!
 //! - **Side by side** while it fits: the labels share a column (as wide as the longest, or narrower with the labels wrapped

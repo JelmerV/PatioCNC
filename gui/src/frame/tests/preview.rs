@@ -240,3 +240,36 @@ fn the_split_of_the_summary_is_that_of_the_review() {
     rig.click(rig.header().export.center());
     assert_eq!(rig.app.ui.export_split, Split::PerTool);
 }
+
+/// Only the label of the stage is Preview: what a settings file and a script call it stays `export`.
+#[test]
+fn a_layout_saved_before_preview_opens_in_the_same_stage() {
+    let mut rig = Rig::new(1354., 1.);
+    let mut ws = rig.app.capture_workspace();
+    (ws.step, ws.export_tab) = ("export".into(), "gcode".into());
+    rig.app.apply_workspace(&ws);
+    rig.settle();
+    assert_eq!(rig.app.ui.step, Step::Export);
+    assert_eq!(Step::Export.label(), "Preview");
+    assert_eq!(rig.app.ui.export_tab.as_str(), "gcode");
+    assert_eq!(rig.app.capture_workspace().step, "export");
+}
+
+/// The operations are in the navigator, once, and nowhere else.
+#[test]
+fn preview_has_the_operation_list_on_the_left_only() {
+    let rig = Rig::preview(1354., 1.);
+    assert!(rig.visible().0);
+    let inspector = rig.width - crate::right_w(&rig.ctx);
+    for op in &rig.app.doc.data().ops {
+        let name = patiocnc_core::objects::operation_name(op).to_string();
+        let named = |t: &str| t.contains(&name);
+        let says = rig.labels.iter().filter(|(t, _)| named(t));
+        // the bar over the replay says which operation it is in
+        let beside: Vec<_> = (says)
+            .filter(|(_, p)| p.x < crate::LEFT_W || p.x > inspector)
+            .collect();
+        assert_eq!(beside.len(), 1, "{beside:?}");
+        assert!(beside[0].1.x < crate::LEFT_W, "{beside:?}");
+    }
+}

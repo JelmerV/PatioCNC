@@ -1,4 +1,4 @@
-//! The status bar (workspace decision W9): three zones that never move. Left: what the active tool expects (the hints that were
+//! The status bar: three zones that never move. Left: what the active tool expects (the hints that were
 //! drawn over the drawing). Middle: where the pointer is on the drawing (the point a click would use), from the work zero, or else
 //! what the drawing holds and how much of it is selected. A note about what just happened takes the left and middle zones while it
 //! lasts. Right: the toolpath's state, the estimated time (a click opens the

@@ -124,14 +124,22 @@ pub fn copied(tp: &Toolpaths, drawn: &Drawn) -> (Level, String) {
     (Level::Warning, text)
 }
 
-/// One line with the counts and, when there is something to look at, the way to the list. True when the way was taken.
+/// One line with the counts, or why there are none yet, and, when there is something to look at, the way to the list. True when the
+/// way was taken.
 pub fn line(ui: &mut Ui, tp: &Toolpaths, drawn: &Drawn) -> bool {
     let counts = Counts::of(tp, drawn);
     // while the toolpath is not checked, only what the drawing says is known
     let known = match super::unavailable(tp) {
         None => counts.map(Counts::all).unwrap_or_default(),
         Some(why) => {
-            ui.add(egui::Label::new(egui::RichText::new(why).weak()).wrap());
+            match &tp.state.gen_error {
+                Some(e) => {
+                    crate::msg::line(ui, Level::Error, e);
+                }
+                None => {
+                    ui.add(egui::Label::new(egui::RichText::new(why).weak()).wrap());
+                }
+            }
             let drawing = counts.map(|c| c.drawing).unwrap_or_default();
             if drawing.total() == 0 {
                 return false;

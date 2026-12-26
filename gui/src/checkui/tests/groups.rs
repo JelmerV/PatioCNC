@@ -1,5 +1,5 @@
 //! The Checks are of the whole job while a group is open for editing, although the document is then that group alone.
-use super::agree::load;
+use super::agree::{agree, load};
 use super::list::{counts, Rig};
 use crate::app::{actions::ActionId, App, Step};
 use crate::checkui::{counts::Tally, list::Row};
@@ -106,6 +106,7 @@ fn opening_a_group_changes_nothing_that_the_checks_say() {
     assert!(rig.app.finish_part_edit());
     assert_eq!(said(&mut rig), before);
     assert!(rig.app.drawing_checks().job.is_none());
+    agree(&mut rig, 1);
 }
 
 /// What is drawn in the open group counts as Done will write it back, in every copy, and no longer once it is undone.

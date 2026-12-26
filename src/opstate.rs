@@ -1,4 +1,4 @@
-//! One state per operation (workspace plan U3b, `docs/plans/workspace-layout.md`, "Operation states"): Updating, Error, Warning,
+//! One state per operation: Updating, Error, Warning,
 //! Nothing to cut, Not made, Not checked or Up to date, shown with a sign and a word on the operation's row and in the inspector header.
 //!
 //! The state is decided in two steps so that no diagnostic model is kept here:

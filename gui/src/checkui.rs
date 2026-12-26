@@ -1,4 +1,4 @@
-//! The findings of the toolpath checks (workspace decision W8). The header's Checks button counts them ([`counts`]) and opens the
+//! The findings of the toolpath checks. The header's Checks button counts them ([`counts`]) and opens the
 //! one list that says them in words ([`list`]), which leads to the field that resolves each ([`follow`]); an export asks about them
 //! first ([`gate`]). Here: whether they are about the program on hand, and their markers in the drawing and the 3D view.
 use crate::app::Document;

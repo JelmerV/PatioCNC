@@ -7,6 +7,7 @@ use crate::panels::{clean, operation_name, opstate};
 use crate::theme::{self, button, space};
 use egui::{pos2, vec2, Align2, Rect, TextStyle};
 use patiocnc_core::commands::{panel::Intent, project};
+use patiocnc_core::i18n::tr_n;
 use patiocnc_core::op_presets::Preset;
 use patiocnc_core::opstate::OpState;
 use std::collections::BTreeSet;
@@ -76,6 +77,37 @@ fn linked_ops(
     set
 }
 
+/// The line under the list: how many operations and cutters, and the time of them all, which goes on a line of its own where the panel
+/// is too narrow for the words of the language.
+pub(super) fn totals(
+    ui: &Ui,
+    d: &patiocnc_core::model::ProjectData,
+    time: &str,
+) -> std::sync::Arc<egui::Galley> {
+    let of = |o: &patiocnc_core::model::Operation| {
+        let p = &o.p;
+        let all = std::iter::once(&p.tool).chain(&p.tool2).chain(&p.rest);
+        all.filter(|id| !id.is_empty()).cloned().collect::<Vec<_>>()
+    };
+    let cutters: BTreeSet<_> = d.ops.iter().flat_map(of).collect();
+    let counts = format!(
+        "{} · {}",
+        tr_n(d.ops.len() as u64, "{n} operation", "{n} operations"),
+        tr_n(cutters.len() as u64, "{n} tool", "{n} tools")
+    );
+    let weak = ui.visuals().weak_text_color();
+    let lay = |text: String| {
+        let font = TextStyle::Small.resolve(ui.style());
+        ui.painter().layout(text, font, weak, ui.available_width())
+    };
+    let line = lay(format!("{counts} · {time}"));
+    if line.rows.len() == 1 {
+        line
+    } else {
+        lay(format!("{counts}\n{time}"))
+    }
+}
+
 impl App {
     pub(super) fn operation_rows(&mut self, ui: &mut Ui) {
         // `ui.collapsed` holds folds asked for by a restored workspace or a screenshot scene: fold those operations' sections
@@ -84,11 +116,19 @@ impl App {
             crate::panels::project::cards::fold_all(ui.ctx(), ids.into_iter(), true);
         }
         if self.doc.data().ops.is_empty() {
-            ui.weak(if self.ui.step == Step::Export {
+            let d = self.doc.data();
+            let drawn = !d.loops.is_empty()
+                || !d.instances.is_empty()
+                || d.relief.is_some()
+                || d.backdrop.is_some();
+            let text = if self.ui.step == Step::Export {
                 tr("No operations yet: add them in Operations.")
-            } else {
+            } else if drawn {
                 tr("Select the shapes, then add an operation for them.")
-            });
+            } else {
+                tr("Nothing is drawn yet: draw or import shapes in Design.")
+            };
+            theme::components::empty_state(ui, text);
             return;
         }
         let states = self.op_states();
@@ -108,7 +148,11 @@ impl App {
             id
         });
         let mut pending = None;
-        let footer = ui.text_style_height(&TextStyle::Small) + ui.spacing().item_spacing.y;
+        let total = timing
+            .as_ref()
+            .map(|t| fmt_time(t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits));
+        let totals = totals(ui, d, total.as_deref().unwrap_or("…"));
+        let footer = totals.size().y + ui.spacing().item_spacing.y;
         egui::ScrollArea::vertical()
             .id_salt("navigator_operations")
             .max_height((ui.available_height() - footer).max(button::LARGE))
@@ -148,28 +192,7 @@ impl App {
                     ui.data_mut(|d| d.insert_temp(egui::Id::unique("test_op_rows"), (rows, clip)));
                 }
             });
-        let cuts: BTreeSet<_> = d
-            .ops
-            .iter()
-            .flat_map(|o| {
-                std::iter::once(&o.p.tool)
-                    .chain(o.p.tool2.iter())
-                    .chain(o.p.rest.iter())
-            })
-            .filter(|id| !id.is_empty())
-            .collect();
-        let total = timing
-            .map(|t| fmt_time(t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits))
-            .unwrap_or_else(|| "…".into());
-        let summary = format!(
-            "{} {} · {} {} · {total}",
-            d.ops.len(),
-            tr("Operations"),
-            cuts.len(),
-            tr("Tools")
-        );
-        ui.add(egui::Label::new(egui::RichText::new(&summary).weak().small()).truncate())
-            .on_hover_text(summary);
+        ui.label(totals);
         if let Some((id, action)) = pending {
             self.apply_row_action(ui.ctx(), id, action);
         }

@@ -1,6 +1,7 @@
 use super::*;
 mod preview;
 mod summary;
+mod tab_order;
 
 #[test]
 fn inspector_docks_first_at_each_width_and_scale() {
@@ -43,6 +44,7 @@ struct Rig {
     app: App,
     ctx: egui::Context,
     width: f32,
+    height: f32,
     time: f64,
     labels: Vec<(String, egui::Pos2)>,
 }
@@ -66,6 +68,7 @@ impl Rig {
             app,
             ctx: crate::fields::number::tests::styled(scale * crate::theme::DEFAULT_FONT_SIZE),
             width,
+            height: 640.,
             time: 0.,
             labels: vec![],
         };
@@ -77,7 +80,7 @@ impl Rig {
         let mut input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(self.width, 640.),
+                egui::vec2(self.width, self.height),
             )),
             time: Some(self.time),
             events,

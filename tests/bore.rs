@@ -504,7 +504,7 @@ fn shapes_bore_cannot_cut_are_left_out_with_a_note() {
     // a hole the cutter does not fit in stops the job: Drill would make the 4 mm hole 6 mm wide
     let e = generate(&d, Units::Metric).unwrap_err();
     assert!(
-        e.contains("Operation 1: 1 hole(s) are smaller than the tool. Choose a smaller tool"),
+        e.contains("Operation 1: 1 hole is smaller than the tool. Choose a smaller tool"),
         "{e}"
     );
     d.loops

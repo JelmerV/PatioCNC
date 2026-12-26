@@ -413,7 +413,7 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
 }
 
 /// How deep an end mill whose cutting length is not set may cut, in diameters, before the too-deep check asks about its flutes
-/// (maintainer decision on workspace audit P0-2): common end mills cut about three diameters deep.
+/// (maintainer decision): common end mills cut about three diameters deep.
 const UNKNOWN_FLUTE_DIAS: f64 = 3.0;
 
 fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {

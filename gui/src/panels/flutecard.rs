@@ -304,7 +304,7 @@ pub(super) fn pattern(
 }
 
 /// The words of one wave's rows. Its rows (on or off, shape, size, length and phase) are section rows whose labels wrap or go
-/// above the fields when the card is narrow (inches, longer languages), so a wave never widens the panel (U0 workspace audit H8).
+/// above the fields when the card is narrow (inches, longer languages), so a wave never widens the panel.
 struct Wave3 {
     key: &'static str,
     title: &'static str,

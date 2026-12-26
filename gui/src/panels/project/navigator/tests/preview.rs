@@ -508,6 +508,38 @@ fn preview_offers_no_way_to_add_an_operation() {
     assert!(list.shown().iter().any(|t| t == says));
 }
 
+/// The line under the list counts one of a thing as one, and its words are whole in every language: the time goes under them where they
+/// need the width of the panel.
+#[test]
+fn the_totals_under_the_list_are_whole() {
+    let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE);
+    let mut d = patiocnc_core::load_project(include_str!(
+        "../../../../../../tests/data/two_ops_toolchange.project.json"
+    ))
+    .unwrap()
+    .data;
+    let line = |d: &patiocnc_core::model::ProjectData, width: f32, time: &str| {
+        let mut out = None;
+        let _ = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.scope(|ui| {
+                    ui.set_max_width(width);
+                    out = Some(rows::totals(ui, d, time));
+                });
+            });
+        });
+        let g = out.unwrap();
+        assert!(g.size().x <= width && !g.elided, "{}", g.text());
+        (g.text().to_owned(), g.size().x)
+    };
+    let (whole, width) = line(&d, 600., "8 min 32 s");
+    assert_eq!(whole, "2 operations · 2 tools · 8 min 32 s");
+    let (narrow, _) = line(&d, width - 4., "8 min 32 s");
+    assert_eq!(narrow, "2 operations · 2 tools\n8 min 32 s");
+    d.ops.truncate(1);
+    assert_eq!(line(&d, 600., "…").0, "1 operation · 1 tool · …");
+}
+
 /// Each step remembers which of the two views it had.
 #[test]
 fn preview_remembers_its_own_view() {

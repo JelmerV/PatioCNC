@@ -9,10 +9,9 @@
 //! | egui's `Button` | every other action (secondary) | control fill, outline |
 //! | [`toggle`] | a button that stays pressed while a mode is on | the selection fill and its text when on |
 //! | [`section_header`] | the title of a group of settings in a dialog | heading type, a hairline under it |
-//! | [`badge`] | a short status or count beside a title | a small chip in a status tone |
 //! | [`help_mark`] | the explanation of a dialog or a tool, on hover | a round "?" beside its title |
 //! | [`empty_state`] | the place of a list that has nothing in it yet, and what to do about it | secondary text on a quiet fill |
-use super::{radius, space, tokens, Tokens};
+use super::{radius, space, tokens};
 use eframe::egui::{self, Color32, RichText, Ui, Vec2};
 
 /// The action a window or step is for: the accent fill with its text colour. One per window.
@@ -50,46 +49,6 @@ pub fn section_header(ui: &mut Ui, title: &str) {
     ui.add_space(space::XXS);
     ui.separator();
     ui.add_space(space::XS);
-}
-
-/// The tone of a [`badge`]: which status colour it wears.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tone {
-    Neutral,
-    Info,
-    Success,
-    Warning,
-    Error,
-    Attention,
-}
-
-impl Tone {
-    /// The fill and text colours of a badge in this tone; the text reaches 4.5:1 on the fill.
-    pub fn colours(self, k: &Tokens) -> (Color32, Color32) {
-        let fill = match self {
-            Tone::Neutral => return (k.control_rest, k.text_primary),
-            Tone::Info => k.info,
-            Tone::Success => k.success,
-            Tone::Warning => k.warning,
-            Tone::Error => k.error,
-            Tone::Attention => k.attention,
-        };
-        (fill, super::best_ink(fill))
-    }
-}
-
-/// A small chip with a short status or count, in a status tone.
-pub fn badge(ui: &mut Ui, text: &str, tone: Tone) -> egui::Response {
-    let k = tokens(ui.ctx());
-    let (fill, ink) = tone.colours(&k);
-    egui::Frame::NONE
-        .fill(fill)
-        .corner_radius(radius::S)
-        .inner_margin(egui::Margin::symmetric(space::S as i8, space::XXS as i8))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).small().color(ink));
-        })
-        .response
 }
 
 /// `t` of the way from `base` to `over` (opaque colours): a surface lightly tinted with the accent, for a selected card.
@@ -185,27 +144,12 @@ mod tests {
     use super::super::{contrast, for_mode, Colours, Desktop, TEXT_CONTRAST};
     use super::*;
 
-    /// Every badge tone and the primary and danger buttons reach 4.5:1 between their text and fill, in every mode and with a
-    /// desktop accent.
+    /// The primary and danger buttons reach 4.5:1 between their text and fill, in every mode and with a desktop accent.
     #[test]
     fn variants_have_readable_text_in_every_mode() {
         for colours in [Colours::Brand, Colours::Desktop] {
             for mode in ["light", "dark"] {
                 let k = for_mode(mode, colours, &Desktop::default()).tokens();
-                for tone in [
-                    Tone::Neutral,
-                    Tone::Info,
-                    Tone::Success,
-                    Tone::Warning,
-                    Tone::Error,
-                    Tone::Attention,
-                ] {
-                    let (fill, ink) = tone.colours(&k);
-                    assert!(
-                        contrast(fill, ink) >= TEXT_CONTRAST,
-                        "{mode} {colours:?} {tone:?}"
-                    );
-                }
                 assert!(contrast(k.selection_bg, k.text_on_accent) >= TEXT_CONTRAST);
                 assert!(contrast(k.error, super::super::ink_on(k.error)) >= TEXT_CONTRAST);
             }
@@ -224,7 +168,6 @@ mod tests {
                 ui.add(primary(ui, "Export…"));
                 ui.add(danger(ui, "Delete"));
                 ui.add(toggle(ui, "Pick", true));
-                badge(ui, "3", Tone::Attention);
                 empty_state(ui, "No operations yet.");
             });
         });

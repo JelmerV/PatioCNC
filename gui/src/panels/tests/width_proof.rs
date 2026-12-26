@@ -1,4 +1,4 @@
-//! The inspector width proof (workspace plan, U3a and open question Q3): the operation card drawn in the right panel at each
+//! The inspector width proof: the operation card drawn in the right panel at each
 //! candidate inspector width, for the most demanding cards, in English, Italian and the pseudo-locale, in millimetres,
 //! decimal inches and fractional inches, at text scale 1, 1.25 and 1.5, with long cutter names.
 //!
@@ -229,7 +229,7 @@ struct Measure {
     stacked: usize,
     sections: usize,
     /// Texts drawn cut short (egui's own elision, or `widgets::elide_text`), other than the cutters' names, which are long on
-    /// purpose: reported in the table, not failed (a choice that does not fit is cut short, as everywhere: layout plan Q3).
+    /// purpose: reported in the table, not failed (a choice that does not fit is cut short, as everywhere).
     elided: Vec<String>,
     /// The panel content's width beside the panel's.
     failures: Vec<String>,

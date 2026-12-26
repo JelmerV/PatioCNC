@@ -168,7 +168,7 @@ fn run_language(code: &str) {
 }
 
 /// A Flute with its pattern on and the advanced settings shown: the maintainer's recorded session saw the right panel
-/// cut off on its left after ticking *Pattern*, for the rest of the session (U0 workspace audit H8).
+/// cut off on its left after ticking *Pattern*, for the rest of the session.
 #[test]
 fn a_flute_pattern_keeps_the_panel_width() {
     patiocnc_core::i18n::set_language("en");

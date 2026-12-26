@@ -2929,22 +2929,27 @@ mod toolpath_mesh_tests {
         }
     }
 
-    /// The switch between the pieces comes when the program is made, which can be after a window was opened: it stays under it.
+    /// What the view shows can come after a window was opened, the switch between the pieces with a new program and the cube with the
+    /// stage: it stays under it.
     #[test]
-    fn the_switch_of_the_pieces_is_never_over_a_window() {
+    fn the_switch_of_the_pieces_and_the_cube_are_never_over_a_window() {
         let mut r = Rig::with_pieces();
         let pieces = std::mem::take(&mut r.app.tp.state.pieces);
+        r.app.ui.step = crate::app::Step::Design;
         r.app.ui.win.export = true;
         r.settle();
         r.app.tp.state.pieces = pieces;
+        r.app.ui.step = crate::app::Step::Export;
         r.settle();
-        let shown = |id| r.ctx.memory(|m| m.area_rect(id)).is_some();
-        let switch = egui::Id::unique("v3_part");
-        assert!(r.app.ui.win.export && shown(switch));
+        assert!(r.app.ui.win.export);
         let layers: Vec<_> = r.ctx.memory(|m| m.layer_ids().collect());
-        let at = layers.iter().position(|l| l.id == switch).unwrap();
-        let first = layers.iter().position(|l| l.order == egui::Order::Middle);
-        assert!(first.is_some_and(|window| at < window), "{layers:?}");
+        let window = layers.iter().position(|l| l.order == egui::Order::Middle);
+        for part in ["v3_part", "viewcube"] {
+            let id = egui::Id::unique(part);
+            assert!(r.ctx.memory(|m| m.area_rect(id)).is_some(), "{part}");
+            let at = layers.iter().position(|l| l.id == id).unwrap();
+            assert!(window.is_some_and(|window| at < window), "{layers:?}");
+        }
     }
 
     #[test]

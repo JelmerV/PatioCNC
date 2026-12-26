@@ -514,7 +514,7 @@ fn old_findings_have_no_marks_in_3d() {
     assert!(!rig.counted().is_empty() && rig.counted().iter().all(|c| c.1 == weak));
 }
 
-/// Audit P1-5: every finding is counted, a collision as an error, the rest as warnings, on the button, in the Job summary and in
+/// Every finding is counted, a collision as an error, the rest as warnings, on the button, in the Job summary and in
 /// the words of the tooltip.
 #[test]
 fn every_finding_is_counted_by_severity() {
@@ -540,7 +540,7 @@ fn every_finding_is_counted_by_severity() {
     assert!(rig.text(DEEP).is_some());
 }
 
-/// Audit P2-19: a result that comes, changes or grows old moves nothing in the header, at any width and scale, and the parts of
+/// A result that comes, changes or grows old moves nothing in the header, at any width and scale, and the parts of
 /// a narrow header do not overlap with the counts there.
 #[test]
 fn the_header_keeps_its_layout_whatever_is_counted() {

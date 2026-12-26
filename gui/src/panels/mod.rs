@@ -26,6 +26,7 @@ pub use self::project::*;
 pub use self::status::status_bar;
 pub use self::stock::show_clamp;
 use self::stock::*;
+pub(crate) use self::summary::tabs_sample as summary_tabs_sample;
 
 /// User names are project metadata; operation types still determine machining behavior.
 pub fn operation_name(op: &patiocnc_core::model::Operation) -> String {
@@ -57,6 +58,19 @@ pub(super) const MATERIALS: &[(&str, &str)] = &[
 /// The same two choices for a plug piece, with a shorter first name so that the box is no wider than the fields above it.
 pub(super) const PIECE_ZMODES: &[(&str, &str)] = &[("top", n_("Top")), ("h", n_("Bottom"))];
 pub(super) const ZMODES: &[(&str, &str)] = &[("top", n_("Stock top")), ("h", n_("Stock bottom"))];
+
+/// Where X0 Y0 is: a corner of the stock or its centre.
+pub(crate) fn xy_zero_label(st: &patiocnc_core::model::Stock) -> String {
+    use patiocnc_core::modes::XyZero;
+    let key = match st.xy_zero() {
+        XyZero::LowerLeft => "ll",
+        XyZero::LowerRight => "lr",
+        XyZero::UpperLeft => "ul",
+        XyZero::UpperRight => "ur",
+        XyZero::Center => "c",
+    };
+    label_of(ZEROS, key)
+}
 
 /// Where Z0 is, in a few words: the stock's top or bottom, or its height above the bottom.
 pub(crate) fn z_zero_label(ui: &Ui, st: &patiocnc_core::model::Stock) -> String {

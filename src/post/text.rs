@@ -137,6 +137,12 @@ pub fn comment_line(style: CommentStyle, inner: &str) -> Option<String> {
     }
 }
 
+/// A comment typed in the machine's own code, [`without_live`]. A long dash or a minus sign stays a `-` and an inch mark `in`: "5–10 s"
+/// must not read "510 s".
+fn typed_comment(s: &str) -> String {
+    without_live(&s.replace(['–', '—', '−'], "-").replace('″', "in"))
+}
+
 /// Whether `line` has code between two of its comments, as in `(air) M8 (on)` or `(air) M8 ; on)`: it is no whole-line comment then.
 fn code_between(line: &str) -> bool {
     let (mut depth, mut code) = (0u32, false);
@@ -154,14 +160,14 @@ fn code_between(line: &str) -> bool {
 }
 
 /// A line of the machine's own start or end code in a comment style: a whole-line `(…)` is a comment (written as [`comment_line`]);
-/// any other line stays as it is. Its comments go [`without_live`]; outside a comment `!` and `~` are the machine's own code.
+/// any other line stays as it is. Its comments go through [`typed_comment`]; outside a comment `!` and `~` are the machine's own code.
 /// Brackets inside a line are a comment only with bracket comments and on a line of plain G-code or a GRBL `$` command: in
 /// `if (!done)`, `{…}` or a Marlin line they are part of the code. A post without comments keeps every line as it is.
 pub fn machine_line(style: CommentStyle, line: &str) -> Option<String> {
     let t = line.trim();
     let whole = t.strip_prefix('(').and_then(|r| r.strip_suffix(')'));
     if let Some(inner) = whole.filter(|_| !code_between(t)) {
-        return comment_line(style, &without_live(inner));
+        return comment_line(style, &typed_comment(inner));
     }
     if style == CommentStyle::None {
         return Some(line.to_string());
@@ -190,7 +196,7 @@ pub fn machine_line(style: CommentStyle, line: &str) -> Option<String> {
             _ => {}
         }
         if depth > 0 || rest {
-            out.push_str(&without_live(c.encode_utf8(&mut [0; 4])));
+            out.push_str(&typed_comment(c.encode_utf8(&mut [0; 4])));
         } else {
             out.push(c);
         }
@@ -383,6 +389,8 @@ mod tests {
             // GRBL opens the safety door at a byte of `Ä`
             (Paren, "(\u{c4}bc) ; \u{c4}", "(bc) ; "),
             (Paren, "(T\u{c4}r)", "(Tr)"),
+            (Paren, "M8 (wait 5–10 s)", "M8 (wait 5-10 s)"),
+            (Paren, "(Z −5, 1″ up)", "(Z -5, 1in up)"),
             (
                 Semicolon,
                 "(Step 1) ; (dust shoe)",

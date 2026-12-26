@@ -109,6 +109,45 @@ fn a_record_alone_changes_the_file_and_nothing_that_is_cut() {
     assert_eq!(back.data.loops, with.loops);
 }
 
+/// What is linked to a shape follows when that becomes a curve, a path or another size: the program is never one of the old outline.
+#[test]
+fn a_linked_offset_follows_every_conversion() {
+    let mut d = blank();
+    let l = shapes::new_circle([60.0, 60.0], 40.0, None);
+    let id = commands::modify::add_shape(&mut d, l).unwrap().value;
+    let one = Selection::from([id]);
+    let offset = LinkedOffset {
+        source: id,
+        distance_mm: 2.0,
+        side: OffsetSide::Inside,
+    };
+    let made = commands::linked::put(&mut d, None, Feature::Offset { offset }, None);
+    made.expect("applies").value.expect("a linked offset");
+    let inner = d.data().loops.iter().find(|l| l.id != id).unwrap().id;
+    commands::add_operation(&mut d, &Selection::from([inner]), OpKind::Outside).unwrap();
+    type Edit = fn(&mut Document, &Selection);
+    let edits: [(f64, Edit); 3] = [
+        (80.0, |d, s| {
+            let r = curves::convert_to_curves(d, s, None).expect("converts");
+            assert_eq!(r.value.shapes, 1);
+        }),
+        (50.0, |d, s| {
+            let n = curves::set_primitive_value(d, s, Value::Width(50.0), false);
+            assert_eq!(n.expect("sets").value, 1);
+        }),
+        (50.0, |d, s| {
+            assert_eq!(curves::convert_to_paths(d, s).expect("converts").value, 1);
+        }),
+    ];
+    for (width, edit) in edits {
+        edit(&mut d, &one);
+        let l = d.data().loops.iter().find(|l| l.id == inner).unwrap();
+        let b = shapes::bbox(l).expect("an outline");
+        assert!((b[2] - b[0] - (width - 4.0)).abs() < 0.03, "{b:?}");
+        assert!(!program(d.data(), Units::Metric).is_empty());
+    }
+}
+
 /// The places the tool goes to at cutting depth, from the X and Y words of the program.
 fn places(gcode: &str) -> Vec<Pt> {
     let (mut at, mut out) = ([0.0f64; 2], vec![]);

@@ -48,6 +48,31 @@ and that core depends on it by path; `tests/independence.rs` reads the crate's s
 
 In src/toolpath/pipeline.rs resolve computational inputs once. Prepare independent misses in parallel, then plan in operation order. A preparation hit cannot certify motion. Key the plan by preparation, planning environment and exact incoming position. Include both tools, raw and effective machine constraints, clamps, holder, motion model and stock where they influence the result. Compare cold, warm and cache-disabled paths after edits. Rebuild render guards even on hits. See the [module map](modules.md) for the concrete types.
 
+## Load per pass
+
+The [toolpath hunt](../engineering/toolpath-hunt.md) checks the final program against the
+[approved load rule](../plans/stock-aware-planning.md#decisions-for-the-maintainer) in program order. The reference
+is the pass depth requested for that tool, defaulting to its own. In a relief the roughing setting applies to the
+rougher only. The finishing and detail balls use their own depths. A finishing pass has the same limits as any other
+pass, even when it runs at full depth along a thin strip.
+
+- For flat, ball and shaped non-conical cutters, a full slot has section **diameter × pass depth**. On level cuts and
+  ramps of any slope, divide the volume removed by the length of the tip path, including Z. The mean section may
+  reach **1.5 times** a slot over one diameter and **3 times** a slot over 1 mm. Both limits apply across line and
+  arc chord boundaries. Count only new material removed by the actual cutter shape, including material left at tabs.
+- Straight down, the new depth taken beyond the rim must stay within one pass. The rim is the outer 30% of the
+  radius or 0.5 mm, whichever is wider, leaving at least one cell at the centre.
+- For V-bits, engraving cones and tapered tools, the tip may descend one pass into the remaining stock. This also
+  applies along a groove. Equal increments of tip depth can remove unequal sections.
+- With adaptive or trochoidal pocket clearing, a flat tool taking more than its own pass depth may engage over
+  150° of its leading half for at most one diameter of continuous travel.
+- The main tools of Inlay, Plug, Photo and Drill are **not judged** for load under SLD3. Their cuts still remove
+  material in the replay. Secondary cutters with a pass depth are judged separately. Drawing uses a pen.
+
+These geometric limits say nothing about whether the chosen pass depth suits a machine, tool or material.
+**A toolpath change based only on the 1 mm limit must wait for the [test cut](../plans/stock-aware-planning.md#the-test-cut).**
+Physical confirmation is pending. The harness changes neither generation nor export.
+
 ## V-carve regression boundaries
 
 - Reject malformed clamps before planning and check cuts and flat clearing against the active tool envelope (V-carve export refusals, #102). Exercise invalid and blocking clamps together and GUI export after a previously successful generation. A general warning or successful readback cannot establish physical clearance.

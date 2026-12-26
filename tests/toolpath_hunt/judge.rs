@@ -1,4 +1,5 @@
 //! Runs a program over a block of stock and says what went wrong, against the drawing and the settings only.
+mod load;
 use super::drawing;
 use super::field::{Grid, Material, Probe};
 use super::gcode::{self, How};
@@ -9,9 +10,6 @@ use std::collections::BTreeMap;
 
 /// How many sample points a job gets at the most.
 pub const POINTS: usize = 110_000;
-/// The rim of a cut this thin (mm) is no cut: rounding and the curve of the last pass leave it.
-const RIM: f64 = 0.2;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum What {
     /// The tip went below the operation's depth.
@@ -32,8 +30,14 @@ pub enum What {
     Plunge,
     /// Sideways faster than the feed.
     Feed,
-    /// More material in one pass than the pass depth.
-    Step,
+    /// Section over one diameter or one millimetre, respectively.
+    LoadLong,
+    LoadShort,
+    /// Depth into stock on a plunge or at a cone's tip.
+    LoadDown,
+    LoadTip,
+    /// Sustained full engagement at a raised clearing depth.
+    Engagement,
     /// A tab is missing or too thin.
     Tab,
     /// A finished part that nothing holds any more.
@@ -61,6 +65,7 @@ pub struct Event {
 pub struct Verdict {
     pub events: Vec<Event>,
     pub material: Material,
+    pub unjudged: std::collections::BTreeSet<(usize, String)>,
     /// Lowest the tip came below the stock's top while an operation ran.
     pub lowest: f64,
 }
@@ -351,6 +356,15 @@ pub fn judge(d: &ProjectData, lines: &[String]) -> Verdict {
 }
 
 pub fn judge_on(d: &ProjectData, lines: &[String], points: usize) -> Verdict {
+    replay(d, lines, points, true)
+}
+
+/// The variant comparison reads only the resulting surface and lowest tip.
+pub(super) fn surface(d: &ProjectData, lines: &[String], points: usize) -> Verdict {
+    replay(d, lines, points, false)
+}
+
+fn replay(d: &ProjectData, lines: &[String], points: usize, measure_load: bool) -> Verdict {
     let text = gcode::read(lines);
     let s = &d.stock;
     let edge = d.tools.iter().map(|t| t.dia).fold(1.0, f64::max).min(14.0) + 2.0;
@@ -377,6 +391,7 @@ pub fn judge_on(d: &ProjectData, lines: &[String], points: usize) -> Verdict {
     }
     let o = zero(d);
     let mut lowest = 0.0f64;
+    let mut load = measure_load.then(|| load::Replay::new(d, &goals));
     let mut ended: Option<usize> = None;
     for (i, st) in text.steps.iter().enumerate() {
         let put = |p: [f64; 3]| [p[0] + o[0], p[1] + o[1], p[2] - o[2]];
@@ -444,6 +459,9 @@ pub fn judge_on(d: &ProjectData, lines: &[String], points: usize) -> Verdict {
                 || format!("tip at {:.3}, asked {:.3}", b[2], goal.deepest),
             );
         }
+        if let Some(load) = &mut load {
+            load.motion(d, st, u, a, b, &mut log);
+        }
         let mut touched = 0usize;
         m.cut(&u.cutter, a, b, |t| {
             let took = t.before - t.edge;
@@ -459,18 +477,6 @@ pub fn judge_on(d: &ProjectData, lines: &[String], points: usize) -> Verdict {
             if t.edge < floor - 1e-6 {
                 log.add(What::Gouge, op, st.line, floor - t.edge, t.at, || {
                     format!("cut to {:.3}, the drawing keeps {:.3}", t.edge, floor)
-                });
-            }
-            let thin = match goal.kind {
-                // a line over a relief takes a high sliver with the side of the tool, up to a quarter of its width; its middle has to
-                // have a way free
-                K::Relief => 0.5 * u.cutter.r,
-                _ if st.finishing => goal.skim + RIM,
-                _ => RIM,
-            };
-            if st.how == How::Feed && took > u.step + 0.05 && t.depth_in > thin {
-                log.add(What::Step, op, st.line, took - u.step, t.at, || {
-                    format!("{took:.3} mm at once, {:.3} asked", u.step)
                 });
             }
         });
@@ -558,6 +564,7 @@ pub fn judge_on(d: &ProjectData, lines: &[String], points: usize) -> Verdict {
     Verdict {
         events: log.0.into_values().collect(),
         material: m,
+        unjudged: load.map(|l| l.unjudged).unwrap_or_default(),
         lowest,
     }
 }

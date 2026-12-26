@@ -196,6 +196,7 @@ fn main() -> eframe::Result<()> {
             // a real window reads and writes files beside itself; a screenshot scene needs the file named on the command line at once
             let real = scenes.win.is_none() && !scenes.skip_setup;
             let (at_once, later) = if real { (None, arg) } else { (arg, None) };
+            let opening_file = at_once.is_some() || later.is_some();
             let mut app = App::with(at_once, &scenes);
             app.ctx = cc.egui_ctx.clone();
             app.ui.file_work.inline = !real;
@@ -220,8 +221,13 @@ fn main() -> eframe::Result<()> {
                 usage::start(toolmgr::config_dir(), !app.ui.prefs.usage_off);
             }
             let first_run = prefs::load().setup_done != Some(true);
-            if scenes.show_setup.is_none() && first_run && !scenes.skip_setup {
-                app.ui.setup.start(true);
+            if scenes.show_setup.is_none()
+                && first_run
+                && !scenes.skip_setup
+                && !opening_file
+                && recovered.is_none()
+            {
+                app.ui.setup.pending_start = true;
             }
             if app.ui.updater.open {
                 app.ui.updater.check(&app.ctx, false);
@@ -339,6 +345,15 @@ impl eframe::App for App {
         }
         display_dpi::update(ctx, frame);
         self.ui.recovery.poll();
+        if !self.ui.recovery.scanning()
+            && std::mem::take(&mut self.ui.setup.pending_start)
+            && !self.ui.recovery.prompt()
+            && self.doc.path().is_empty()
+            && !self.doc.dirty()
+        {
+            let untouched = setup::only_defaults(&self.libs);
+            self.ui.setup.start(untouched);
+        }
         self.ui_frame(ui);
         self.ui.usage_info = Some(self.usage_info(ctx));
         csd::focus_ring(ctx);

@@ -1,5 +1,6 @@
 //! Shape transforms, corner rounding, point editing, simplification, offset, and boolean combine.
 
+use crate::curve::primitive::PrimitiveValue;
 use crate::ids::ObjectId;
 use crate::model::native::affine;
 use crate::selection::Selection;
@@ -143,8 +144,14 @@ pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
     }
 }
 
-/// Change a rectangle's corner radius, keeping its bounding box.
+/// Change a rectangle's corner radius, keeping its size and place.
 pub fn set_corner_radius(l: &mut LoopData, r: f64) {
+    let p = l
+        .primitive()
+        .and_then(|p| p.with(PrimitiveValue::Radius(r.max(0.0))));
+    if p.is_some_and(|p| l.set_primitive(p).is_ok()) {
+        return;
+    }
     if l.rc.is_none() {
         return;
     }

@@ -1,6 +1,6 @@
 //! Round and bevel polygon corners, including corners on finely sampled curves.
 use super::{
-    construct::is_circle,
+    corner_radius, is_round,
     query::{corner_at, pts_mm},
     to_i, CornerKind, CURVE_EDIT_TOL_MM,
 };
@@ -48,7 +48,7 @@ fn original(l: &LoopData) -> Option<(LoopData, Option<BTreeSet<usize>>)> {
 }
 
 pub fn fillet_radius(l: &LoopData) -> Option<f64> {
-    if let Some(radius) = l.rc.filter(|r| *r > 0.) {
+    if let Some(radius) = corner_radius(l).filter(|r| *r > 0.) {
         return Some(radius);
     }
     let saved = l.fillet.as_ref()?;
@@ -91,7 +91,9 @@ fn round_raw(
     only: Option<&std::collections::BTreeSet<usize>>,
     curve: bool,
 ) -> Option<(LoopData, usize, usize)> {
-    if is_circle(l) || l.el.is_some() || !size.is_finite() || size <= 1e-6 {
+    // the points of a small round corner can look like corners themselves
+    let round = is_round(l) || corner_radius(l).is_some_and(|r| r > 0.0);
+    if round || !size.is_finite() || size <= 1e-6 {
         return None;
     }
     let (tol, most) = if curve {

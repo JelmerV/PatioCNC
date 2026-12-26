@@ -27,7 +27,7 @@ pub fn row_kind_icon(k: patiocnc_core::objects::RowKind) -> Icon {
         K::Rect => Icon::Rect,
         K::Line => Icon::Line,
         K::OpenPath => Icon::OpenPath,
-        K::Shape => Icon::Polygon,
+        K::Shape | K::Polygon | K::Star => Icon::Polygon,
         K::Curve => Icon::Path,
         K::Text => Icon::Text,
         K::Feature => Icon::Offset,

@@ -80,7 +80,7 @@ fn at(p: [f64; 2], q: [f64; 2]) -> bool {
 }
 
 /// `edit` is one step, which Undo takes back and Redo makes again, and the project can be saved and opened after it.
-fn one_step<T>(d: &mut Document, edit: impl FnOnce(&mut Document) -> T) -> T {
+pub(super) fn one_step<T>(d: &mut Document, edit: impl FnOnce(&mut Document) -> T) -> T {
     let before = d.data().clone();
     let steps = d.history().undo_len();
     let r = edit(d);
@@ -99,7 +99,7 @@ fn one_step<T>(d: &mut Document, edit: impl FnOnce(&mut Document) -> T) -> T {
 }
 
 /// `edit` is refused: no step, no change.
-fn refused<T: std::fmt::Debug>(
+pub(super) fn refused<T: std::fmt::Debug>(
     d: &mut Document,
     edit: impl FnOnce(&mut Document) -> Result<T, Refused>,
 ) -> Refused {
@@ -314,15 +314,17 @@ fn what_cannot_be_edited_is_refused_with_its_reason() {
     let (mut d, id) = with(wave(0.0));
     let other = curves::add_contour(&mut d, wave(60.0)).expect("adds").value;
     let ring = curves::add_contour(&mut d, outline()).expect("adds").value;
-    let rect = ObjectId::from_wire(1);
+    let point = shapes::new_point([5.0, 90.0], None);
+    let point = crate::commands::modify::add_shape(&mut d, point);
+    let point = point.expect("adds").value;
     let grouped = ObjectId::from_wire(11);
     let one = BTreeSet::from([1]);
     let join = |d: &mut Document, a, b| curves::join_nodes(d, a, b, JoinEnds::Line);
 
-    // not a curve, in a group, not there
+    // nothing that can be one (a polyline is lifted), in a group, not there
     assert_eq!(
-        refused(&mut d, |d| curves::delete_segment(d, rect, 0)),
-        Refused::NotCurved
+        refused(&mut d, |d| curves::delete_segment(d, point, 0)),
+        Refused::Lift(crate::shapes::LiftError::DrillPoint)
     );
     for id in [grouped, ObjectId::from_wire(999)] {
         assert!(matches!(

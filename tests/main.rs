@@ -107,6 +107,7 @@ mod photo_vcarve;
 mod plan_limits;
 mod pocket_ramp;
 mod post_exports;
+mod primitives;
 mod putia_groups;
 mod r5_properties;
 mod random_projects;

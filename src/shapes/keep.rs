@@ -63,6 +63,12 @@ fn on_segment(l: &LoopData, p: P) -> Option<(usize, f64, P)> {
 
 /// The place on `new` that the place of `old` nearest to `p` became, and that place on `old`.
 fn follow(old: &LoopData, new: &LoopData, p: P, how: Kept) -> Option<(P, P)> {
+    if how == Kept::Along && !old.is_native() && new.is_native() {
+        // the edit lifted the polyline first: its segments are those of the curve it became
+        if let Ok(lifted) = old.lifted() {
+            return follow(&lifted, new, p, how);
+        }
+    }
     if how == Kept::Along && old.closed() == new.closed() {
         match (old.native(), new.native()) {
             (Some(a), Some(b)) if a.contour().segs.len() == b.contour().segs.len() => {
@@ -194,11 +200,30 @@ impl Succession {
 
     /// Puts `new` in the place of the shape in `slot`, which goes on under its id.
     pub(crate) fn replace(&mut self, slot: &mut LoopData, new: LoopData) {
+        self.replace_as(slot, new, Kept::Nearest);
+    }
+
+    /// [`Succession::replace`] whose places stay on the segments they were on ([`Kept::Along`]), or go to the nearest place.
+    pub(crate) fn replace_as(&mut self, slot: &mut LoopData, new: LoopData, how: Kept) {
         let id = slot.id;
-        self.say(
-            std::mem::replace(slot, LoopData { id, ..new }),
-            Became::Itself,
-        );
+        let mut old = std::mem::replace(slot, LoopData { id, ..new });
+        if how == Kept::Along && slot.is_native() {
+            // as in `follow`: the edit lifted a polyline first
+            old = old.lifted().unwrap_or(old);
+        }
+        let count = |l: &LoopData| l.native().map(|n| (l.closed(), n.contour().segs.len()));
+        match count(&old).filter(|n| how == Kept::Along && count(slot) == Some(*n)) {
+            Some((_, n)) => {
+                let same = |n: usize| (0..n).map(|i| Some((0, i))).collect();
+                let moves = Moves {
+                    nodes: same(n + usize::from(!old.closed())),
+                    segs: same(n),
+                    reversed: false,
+                };
+                self.say(old, Became::Moved(vec![id], moves));
+            }
+            None => self.say(old, Became::Itself),
+        }
     }
 
     /// Puts the manual tabs and chosen starts of the old shapes on what became of them. `d` holds the new shapes with their

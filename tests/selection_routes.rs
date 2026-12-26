@@ -2,6 +2,7 @@
 //! and leaves a placed group, or a shape of one, behind without saying so. A new command that takes a selection fails
 //! `every_command_that_takes_a_selection_is_listed` until it is put in the list here, with what it does about groups.
 use patiocnc_core::commands::{self, arrays, curves, fit_joints, groups, modify};
+use patiocnc_core::curve::primitive::PrimitiveValue;
 use patiocnc_core::document::Document;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::*;
@@ -63,9 +64,27 @@ const COMMANDS: &[(&str, Does)] = &[
         }),
     ),
     (
-        "curves::convert_to_polylines",
+        "curves::convert::convert_to_polylines",
         Lifts(|d, s| {
             let _ = curves::convert_to_polylines(d, s);
+        }),
+    ),
+    (
+        "curves::convert::convert_to_curves",
+        Lifts(|d, s| {
+            let _ = curves::convert_to_curves(d, s, Some(0.1));
+        }),
+    ),
+    (
+        "curves::convert::convert_to_paths",
+        Lifts(|d, s| {
+            let _ = curves::convert_to_paths(d, s);
+        }),
+    ),
+    (
+        "curves::convert::set_primitive_value",
+        Lifts(|d, s| {
+            let _ = curves::set_primitive_value(d, s, PrimitiveValue::Width(30.0), false);
         }),
     ),
     ("drawing::detach", Other("the delete question gives it the loose shapes, and lists the groups beside them without a Detach button")),
@@ -383,12 +402,26 @@ fn a_command_changes_all_of_the_selection_or_none_of_it() {
 #[test]
 fn a_command_on_the_shapes_of_groups_changes_all_of_the_selection() {
     for deep in [false, true] {
-        let (d, lone, inner, top) = drawing(deep);
+        let (curves, lone, inner, top) = drawing(deep);
+        let mut polylines = curves.clone();
+        let of_groups = polylines.parts.iter_mut().flat_map(|p| &mut p.loops);
+        for l in polylines.loops.iter_mut().chain(of_groups) {
+            let b = shapes::bbox(l).unwrap();
+            let made = shapes::new_ellipse([b[0], b[1]], [b[2], b[3]], None);
+            *l = LoopData { id: l.id, ..made };
+        }
         for (name, does) in COMMANDS {
             let Lifts(run) = does else { continue };
+            // these need a drawn shape; a circle of two arcs is one with nothing left to convert
+            let d = match *name {
+                "curves::convert::convert_to_curves"
+                | "curves::convert::convert_to_paths"
+                | "curves::convert::set_primitive_value" => &polylines,
+                _ => &curves,
+            };
             for other in [inner, top] {
                 let sel = Selection::from([lone[0], lone[1], other]);
-                let mut doc = document(&d);
+                let mut doc = document(d);
                 run(&mut doc, &sel);
                 let now = doc.data();
                 assert!(now.loops != d.loops && now.parts != d.parts, "{name}");

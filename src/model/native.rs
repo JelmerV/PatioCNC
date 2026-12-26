@@ -15,12 +15,17 @@
 //! **Node types** (curves everywhere AC1b, decision AD5) are saved in `cv` as `n`, one letter per node: `c` corner, `s` smooth,
 //! `y` symmetric. A contour without types writes no `n`. They are part of the shape, so changing one is a change to save and to
 //! undo, but they are no geometry: neither the derived points nor the key a cut is known by ([`wire::wire`]) reads them.
+//!
+//! **Primitive record** (curves everywhere AC2a, decision AD3): a shape may keep what it was drawn as ([`record`]). It is no
+//! geometry either: the contour it builds is.
 use super::LoopData;
+use crate::curve::primitive::Primitive;
 use crate::curve::{Affine, Contour, LowerError, LowerLimits, Seg};
 use crate::i18n;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
+mod record;
 mod wire;
 
 pub use wire::wire;
@@ -88,6 +93,10 @@ pub enum NativeError {
     Closure,
     /// `n` has a letter that is no node type, or not one letter per node.
     NodeTypes,
+    /// `pr` without native geometry, or with values no primitive can have.
+    BadRecord,
+    /// `pr` is not what the contour beside it was made from.
+    RecordMismatch,
 }
 
 impl std::fmt::Display for NativeError {
@@ -114,6 +123,12 @@ impl std::fmt::Display for NativeError {
             }
             NativeError::NodeTypes => {
                 i18n::tr("A curved shape's node types do not match its nodes").into()
+            }
+            NativeError::BadRecord => {
+                i18n::tr("The values a shape was drawn with are not valid").into()
+            }
+            NativeError::RecordMismatch => {
+                i18n::tr("The values a shape was drawn with do not match its outline").into()
             }
         };
         f.write_str(&s)
@@ -241,6 +256,8 @@ pub struct Native {
     derived: u64,
     /// What its points cost against a load's budget ([`with_point_budget`]).
     cost: usize,
+    /// What the contour was built from ([`LoopData::set_primitive`]); every other way to set a contour leaves none.
+    pr: Option<Primitive>,
 }
 
 impl Native {
@@ -254,6 +271,10 @@ impl Native {
     /// The accumulated bound (mm) of the approximations made since the shape was authored or imported; `None` = exact.
     pub fn error_bound(&self) -> Option<f64> {
         self.ce
+    }
+    /// The primitive this shape is: the contour is what the record builds. `None` = a plain path.
+    pub fn primitive(&self) -> Option<&Primitive> {
+        self.pr.as_ref()
     }
 }
 
@@ -286,7 +307,8 @@ impl LoopData {
 
     /// Make this a native shape: `c` becomes its authoritative geometry, its points are derived from it, its closure follows
     /// it and its drawn-shape hints are cleared. `ce` is the approximation bound already spent (`None` = exact). A stored node
-    /// type the geometry contradicts becomes a corner. Nothing changes on an error.
+    /// type the geometry contradicts becomes a corner. A primitive record the shape had is gone: this is an edit of the outline
+    /// itself. Nothing changes on an error.
     pub fn set_native(&mut self, mut c: Contour, ce: Option<f64>) -> Result<(), NativeError> {
         check_bound(ce)?;
         let (pts, cost) = derive(&c)?;
@@ -302,17 +324,38 @@ impl LoopData {
             contour: c,
             ce,
             cost,
+            pr: None,
         });
         self.pts = pts;
         Ok(())
     }
 
-    /// Map a native shape by `m` (mm), keeping it native: its contour is transformed (CV1b's `Contour::transformed`), its
+    /// Map a native shape by `m` (mm), keeping it native. A primitive stays one when its own axes stay square to each other, and its
+    /// contour is then built again from the mapped record ([`Primitive::transformed`]); any other map makes a plain path of it. A
+    /// plain path's contour is transformed (CV1b's `Contour::transformed`), its
     /// points are derived again, and an arc a non-uniform map turns into cubics adds its error to the bound `ce`. With
     /// `keep_direction`, a closed contour that a reflection turned round is reversed, as a mirror keeps a polyline's direction.
     /// Returns false, changing nothing, when the shape is not native or the map cannot keep it so (singular, out of range,
     /// too many points): the caller then maps its points, which makes it a polyline.
     pub fn transform_native(&mut self, m: &Affine, keep_direction: bool) -> bool {
+        let Some(n) = self.native() else {
+            return false;
+        };
+        if let Some(p) = n.pr.and_then(|p| p.transformed(m, keep_direction)) {
+            // a turned circle that is stretched starts at another node, and the chosen start is counted from the first
+            let start = (self.start).and_then(|f| crate::shapes::point_at_fraction(self, f));
+            let first = m.apply(n.contour.start);
+            if self.set_primitive(p).is_ok() {
+                let moved = self.native().is_some_and(|n| {
+                    let s = n.contour.start;
+                    (s[0] - first[0]).hypot(s[1] - first[1]) > 1e-3
+                });
+                if let Some(s) = start.filter(|_| moved) {
+                    self.start = crate::shapes::fraction_at(self, m.apply(s)).map(|(f, _)| f);
+                }
+                return true;
+            }
+        }
         let Some(n) = self.native() else {
             return false;
         };
@@ -332,10 +375,25 @@ impl LoopData {
         self.set_native(c, ce).is_ok()
     }
 
-    /// Forget the types of the nodes of a native shape; its geometry stays.
-    pub(crate) fn drop_node_types(&mut self) {
+    /// Turn the way a native shape runs round, from the same first node; a primitive stays one. Nothing happens to another shape.
+    pub fn reverse_native(&mut self) -> Result<(), NativeError> {
+        let Some(n) = self.native() else {
+            return Ok(());
+        };
+        match n.pr {
+            Some(p) => self.set_primitive(p.turned_round()),
+            None => {
+                let (c, ce) = (n.contour.reversed().0, n.ce);
+                self.set_native(c, ce)
+            }
+        }
+    }
+
+    /// Forget what a native shape keeps besides its geometry: the types of its nodes and its primitive record.
+    pub(crate) fn keep_geometry_only(&mut self) {
         if let Some(n) = &mut self.cv {
             n.contour.forget_types();
+            n.pr = None;
         }
     }
 

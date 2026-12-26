@@ -71,6 +71,19 @@ fn points_of(l: &LoopData, p: [f64; 2], tol: f64, out: &mut Vec<Hit>) {
                     },
                 }),
         );
+        if let Some(p) = n.primitive() {
+            // the middle of a rectangle and the corners its sides would meet in, as a legacy one gives them
+            out.extend(p.outer_corners().into_iter().map(|p| Hit {
+                p,
+                kind: Kind::Corner,
+            }));
+            if n.contour().circle().is_none() {
+                out.push(Hit {
+                    p: p.centre(),
+                    kind: Kind::Centre,
+                });
+            }
+        }
         return;
     }
     let Some(b) = shapes::bbox(l) else { return };
@@ -452,6 +465,36 @@ mod tests {
             1.0
         )
         .is_none());
+    }
+
+    /// A rectangle or ellipse drawn as a curve offers the places the old one does (curves everywhere AC2a).
+    #[test]
+    fn a_native_shape_snaps_where_the_legacy_one_does() {
+        use patiocnc_core::shapes::Drawing;
+        let (a, b) = ([10.0, 10.0], [50.0, 30.0]);
+        for (native, legacy) in [
+            (
+                Drawing::Rect { a, b, radius: 0.0 },
+                new_rect(a, b, 0.0, None),
+            ),
+            (
+                Drawing::Rect { a, b, radius: 6.0 },
+                new_rect(a, b, 6.0, None),
+            ),
+            (Drawing::Ellipse { a, b }, new_ellipse(a, b, None)),
+        ] {
+            let native = [native.shape().unwrap()];
+            let legacy = [legacy];
+            let xs = [10.0, 30.0, 50.0];
+            for p in xs.iter().flat_map(|x| [10.0, 20.0, 30.0].map(|y| [*x, y])) {
+                let near = [p[0] + 0.3, p[1] - 0.2];
+                let is = |l| find(l, &[], ST, near, 1.0).map(|h| h.p);
+                let (new, old) = (is(&native), is(&legacy));
+                let same = |(n, o): (&[f64; 2], &[f64; 2])| (n[0] - o[0]).hypot(n[1] - o[1]) < 1e-6;
+                assert_eq!(new.is_some(), old.is_some(), "at {p:?}");
+                assert!(new.iter().zip(&old).all(same), "at {p:?}: {new:?} {old:?}");
+            }
+        }
     }
 
     #[test]

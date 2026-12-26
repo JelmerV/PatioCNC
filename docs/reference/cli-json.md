@@ -56,7 +56,7 @@ Status 1 without a report on stdout means that the report could not be written; 
 | `safe_height_mm`, `clamps` | The safe height, and the clamps' bounds and height, above the top of the stock |
 | `machine` | Name, post and travel. `default` is true when the project names no machine and these are the default machine's values |
 | `layers`, `groups`, `arrays` | `groups` holds placed texts (`text`) and imported drawings; `linked` marks shapes that follow others. An array's copies are not listed |
-| `shapes` | The shapes of the drawing: `kind` (`point`, `circle`, `ellipse`, `rectangle`, `line`, `open-path`, `curve` or `shape`), `closed`, `bounds_mm`, layer, group and array, and the `operations` that cut it, directly or through its layer |
+| `shapes` | The shapes of the drawing: `kind` (`point`, `circle`, `ellipse`, `rectangle`, `polygon`, `star`, `line`, `open-path`, `curve` or `shape`), `closed`, `bounds_mm`, layer, group and array, and the `operations` that cut it, directly or through its layer |
 | `parts`, `instances` | Each Part or group with its shapes in its own coordinates, and where it is placed. The `instances` of a Part are the groups in it, placed in its coordinates. `skipped` instances are drawn but not cut |
 | `relief` | The name of the height map that relief and photo operations carve |
 | `operations` | `kind`, `depth_mm` (follows the stock for a through cut; for a `chamfer` it is the chamfer's width), `pass_depth_mm` (`null`: the tool's), `tools` by `role` with `missing` when the project lacks that tool, the `shapes` and `layers` it cuts, and `piece_stock`, the piece of stock an inlay plug is cut from |

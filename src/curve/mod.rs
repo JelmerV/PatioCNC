@@ -25,11 +25,13 @@
 
 mod build;
 mod edit;
+pub mod fit;
 mod intersect;
 mod lower;
 mod nodes;
 mod ops;
 pub mod pen;
+pub mod primitive;
 mod snap;
 #[cfg(test)]
 mod tests;

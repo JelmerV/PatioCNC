@@ -226,7 +226,7 @@ fn audit(label: &str, a: &mut App, screen: egui::Vec2) -> Vec<String> {
             })
             .collect();
         // a window taller than the screen is kept on it by egui and its bottom is cut away: a text clipped by the window itself
-        // (not by a scroll area inside it) that lies below the window's bottom cannot be seen, nor its button pressed (U0 audit P1-1)
+        // (not by a scroll area inside it) that lies below the window's bottom cannot be seen, nor its button pressed
         for t in &all[from..] {
             if !t.text.trim().is_empty()
                 && !over(t)
@@ -351,6 +351,7 @@ pub fn tx35_project(a: &mut App) {
         env!("CARGO_MANIFEST_DIR"),
         "/../tests/data/tx35_two_tools.project.json"
     ));
+    a.answer_tool_question(crate::toolask::Answer::Keep);
     let _ = crate::fuzz::settle(a);
 }
 
@@ -543,7 +544,10 @@ pub(crate) fn dialogs() -> Vec<(&'static str, Setup)> {
             let diff = patiocnc_core::machines::post_difference(&copy, &a.libs.machines).unwrap();
             a.libs.post_question = Some(crate::postask::Question { diff, copy });
         }),
-        // three operations whose depths no longer fit the stock: the review lists every operation and warning (U0 audit P1-1)
+        ("project tools question", |a| {
+            a.libs.tool_question = Some(crate::toolask::tests::rows(a));
+        }),
+        // three operations whose depths no longer fit the stock: the review lists every operation and warning
         ("export with warnings", |a| {
             tx35_project(a);
             let t = a.doc.data().stock.t;

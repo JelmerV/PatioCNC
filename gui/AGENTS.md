@@ -13,6 +13,6 @@ The GUI draws, reads input and calls core functions. An `if` that changes the pr
 - How a screen must look and behave (neutral surfaces, one place per function, every state designed, both modes): the [interface standards](../docs/engineering/interface.md). Read them before adding or moving a control.
 - GUI tests live next to the code and run as threads of one process: give anything a test writes its own config folder (`toolmgr::config_dir`). The language is global and `App::new` sets it from the preferences: a test in another language runs in a child process and sets the language after every app's start (`audit::cards_in_one_language`). `fuzz::settle` waits for the toolpath, not for its checks: a test that examines frames calls `App::finish_checks` first, or draws both states as that audit does.
 
-**Plans.** Layout and interaction changes: the [workspace plan](../docs/plans/workspace.md) (see package status and remaining gates). Writer migration and tool registries: the matching phase of the [editing plan](../docs/plans/editing.md).
+**Plans.** Layout and interaction changes follow the [interface standards](../docs/engineering/interface.md#where-things-go). Writer migration and tool registries: the matching phase of the [editing plan](../docs/plans/editing.md).
 
 **Focused checks.** `cargo test -p patiocnc-gui <module>::`, then look at the window: `scripts/shot.sh` ([screenshots](../docs/screenshots.md)); a missing picture is a failure. `scripts/shot-sweep.py` when many windows change.

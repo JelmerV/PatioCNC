@@ -24,7 +24,6 @@ const GUI_TEST_ONLY: &[&str] = &[
     "gui/src/tips.rs",
     "gui/src/walkthrough.rs",
     "gui/src/walkthrough/panel_intents.rs",
-    "gui/src/workspace_gates.rs",
 ];
 
 /// Whether `rel` (from the repository root, under `src/` or `gui/src/`) is compiled only for tests: it is a `tests.rs` or

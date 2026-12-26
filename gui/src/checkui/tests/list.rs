@@ -1,7 +1,7 @@
 //! The Checks list on the whole window: what it shows for the program on hand and an older one, where it stands, how it is left and
 //! where a finding leads.
 use crate::app::{App, ExportTab, Step};
-use crate::checkui::{counts::Counts, list, show_in_3d, unavailable, RED};
+use crate::checkui::{counts::Counts, list, show_in_3d, unavailable, ORANGE, RED};
 use crate::frame::Side;
 use eframe::egui::{self, vec2, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2};
 use patiocnc_core::checks::{Finding, Kind};
@@ -496,8 +496,8 @@ fn old_findings_have_no_marks_in_3d() {
     let mut rig = Rig::new(vec2(1354., 800.), 1.);
     rig.app.ui.step = Step::Export;
     let signs = |rig: &Rig| {
-        let red = |s: &&(egui::Shape, Rect)| matches!(&s.0, egui::Shape::Path(p) if p.fill == RED && p.points.len() == 3);
-        rig.shapes.iter().filter(red).count()
+        let sign = |s: &&(egui::Shape, Rect)| matches!(&s.0, egui::Shape::Path(p) if [RED, ORANGE].contains(&p.fill) && p.points.len() == 3);
+        rig.shapes.iter().filter(sign).count()
     };
     for _ in 0..100 {
         rig.settle();
@@ -514,7 +514,27 @@ fn old_findings_have_no_marks_in_3d() {
     assert!(!rig.counted().is_empty() && rig.counted().iter().all(|c| c.1 == weak));
 }
 
-/// Audit P1-5: every finding is counted, a collision as an error, the rest as warnings, on the button, in the Job summary and in
+/// In the 3D view a finding has the colour it has in the list: red for an error, orange for a warning.
+#[test]
+fn the_sign_in_3d_has_the_colour_of_the_severity() {
+    for (kind, colour) in [(Kind::Clamp, RED), (Kind::TooDeep, ORANGE)] {
+        let ctx = egui::Context::default();
+        let out = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
+            crate::checkui::marker(ui.painter(), &found(kind, ""), Pos2::new(50., 50.), false);
+        });
+        let fills: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Path(p) => Some(p.fill),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(fills, [egui::Color32::WHITE, colour], "{kind:?}");
+    }
+}
+
+/// Every finding is counted, a collision as an error, the rest as warnings, on the button, in the Job summary and in
 /// the words of the tooltip.
 #[test]
 fn every_finding_is_counted_by_severity() {
@@ -540,7 +560,7 @@ fn every_finding_is_counted_by_severity() {
     assert!(rig.text(DEEP).is_some());
 }
 
-/// Audit P2-19: a result that comes, changes or grows old moves nothing in the header, at any width and scale, and the parts of
+/// A result that comes, changes or grows old moves nothing in the header, at any width and scale, and the parts of
 /// a narrow header do not overlap with the counts there.
 #[test]
 fn the_header_keeps_its_layout_whatever_is_counted() {

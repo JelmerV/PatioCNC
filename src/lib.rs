@@ -80,6 +80,7 @@ pub mod text;
 pub mod toollib;
 pub mod toolnum;
 pub mod tools;
+pub mod toolswap;
 pub mod verify;
 // Only `unwrap_used` is exempted: `expect_used` is enforced here too, because a panic in the G-code pipeline costs the
 // user their program.

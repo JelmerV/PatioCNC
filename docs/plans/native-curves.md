@@ -12,7 +12,7 @@ The target is approachable, professional **2.5D design and CAM**, not a general 
 
 ## Start conditions and sequencing
 
-- Finish the workspace layout work before claiming interactive design work: [workspace plan](workspace.md). Do not alter its approved layout or CAM-neutral acceptance. Headless characterization and CV1 can be authorized earlier only on non-overlapping files.
+- Finish the workspace layout work before claiming interactive design work, and keep to the [interface standards](../engineering/interface.md). Do not alter the approved layout or CAM-neutral acceptance. Headless characterization and CV1 can be authorized earlier only on non-overlapping files.
 - R2.2 geometry vocabulary, stable ObjectId/Document commands, Parts/array expansion, persistence, the importer registry (Ext 6), and R4 diagnostic/cancellation contracts must be available before their consuming packages. Bore is already implemented, including the native arc IR; **reuse** it. Check actual landed status and the current [roadmap](../../ROADMAP.md) at claim time; do not reimplement finished work.
 - Capture the current main SHA, open PRs (including drafts and other targets), verification baseline and owner map in CV0. Do not start implementation on this planning PR. The maintainer authorizes a bounded sprint branch and approves the decisions below before their dependent tasks. See the [sprint workflow](../engineering/sprint.md).
 - Read the [document](../architecture/document.md), [CAM](../architecture/cam.md), [interface](../engineering/interface.md), [compatibility](../legacy.md) and [verification](../engineering/testing-and-performance.md) contracts for the work in question. The drawing and CAM paths must not acquire separate geometry authorities.

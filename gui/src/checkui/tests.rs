@@ -5,6 +5,7 @@ use patiocnc_core::checks::{Finding, Kind};
 mod agree;
 mod groups;
 mod list;
+mod one_place;
 mod walk;
 pub use list::found;
 
@@ -51,7 +52,7 @@ fn finding(op: usize, msg: &str) -> Finding {
     }
 }
 
-/// Review warnings is the primary (accent-filled) button of "Before you export", not Export anyway (audit P1-5: a person
+/// Review warnings is the primary (accent-filled) button of "Before you export", not Export anyway (a person
 /// who presses the highlighted button should look at the warnings, not write past them).
 #[test]
 fn the_export_question_leads_to_the_list() {

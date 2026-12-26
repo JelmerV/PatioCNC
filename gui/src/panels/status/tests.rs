@@ -1,4 +1,4 @@
-//! The status bar's zones (W9): the same places in every step and at both text scales, and still when a toolpath is being worked out.
+//! The status bar's zones: the same places in every step and at both text scales, and still when a toolpath is being worked out.
 use super::*;
 use crate::app::{Mode, Step};
 use eframe::egui::{Pos2, Shape};
@@ -10,6 +10,7 @@ fn app(size: Option<f32>) -> (App, egui::Context) {
         "{}/../tests/data/two_ops_toolchange.project.json",
         env!("CARGO_MANIFEST_DIR")
     ));
+    a.answer_tool_question(crate::toolask::Answer::Keep);
     if let Some(px) = size {
         a.ui.theme.size = px;
     }
@@ -532,6 +533,7 @@ fn a_picked_part_feature_is_named_while_the_pointer_is_over_the_drawing() {
         "{}/../tests/data/parts.project.json",
         env!("CARGO_MANIFEST_DIR")
     ));
+    a.answer_tool_question(crate::toolask::Answer::Keep);
     a.ui.step = Step::Design;
     let feature = a.doc.data().parts[0].loops[0].id;
     a.doc

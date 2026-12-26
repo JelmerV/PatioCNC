@@ -23,7 +23,11 @@ which is not changed. PutiaCNC projects still open.
 - **Layers and Objects are two lists.** Click a layer to select what is on it; drag in Objects to move shapes into or out of a group.
 - **A click takes the outline you touch**, no longer the empty inside of a shape. In Operations it takes the whole group, but one shape of an
   imported drawing.
-- **Warnings no longer move the drawing**, and a blocked action says why.
+- **One list of warnings.** *Checks* in the header counts every warning and opens the list. Each one names the operation, says what to do
+  and leads to the setting. Export asks about them first, and they no longer move the drawing.
+- **Export is now Preview**, with the operations on the left and a *Job summary* on the right. *Export G-code…* is one button, in the header.
+- **Most design tools open in the side panel**, no longer over the drawing.
+- **A blocked action says why.**
 - **Z0 is on the bed in a new project**, no longer on top of the stock. If you set Z0 on the stock by mistake, the tool stays in the air
   instead of cutting into the bed. Projects you open keep their own Z zero.
 - **Inlays close now.** The plug wedges on the walls of its pocket, also in corners and narrow parts. Cut both halves again: a new plug
@@ -35,6 +39,8 @@ which is not changed. PutiaCNC projects still open.
 - **No more creeping down after a tool change:** the tool goes down at rapid to the safe Z.
 - **Parking height:** set how high the tool goes at the end of a program, in *File → Machines…*.
 - **TX-35:** your own *Start code* and *End code*.
+- **Opening a project with tools you do not have** asks which of your own tools take their place, in all operations at once. What is in
+  your tool rack is suggested first. Undo puts the project's tools back.
 - **Tool rack:** each slot can have a *Note*, for example for its collet, and can be an *Empty slot*.
 - **Safer *Suggest for <material>*:** shallower passes with wide, long, tapered and profile cutters, lower feeds for fine tapered bits,
   and never a higher spindle speed than a large cutter's own. It now also sets the pass of V-bits.

@@ -27,7 +27,6 @@ pub(super) const GUI_TEST_ONLY: &[&str] = &[
     "usage_perf.rs",
     "walkthrough.rs",
     "walkthrough/panel_intents.rs",
-    "workspace_gates.rs",
 ];
 
 pub(super) const CORE_TEST_ONLY: &[&str] = &[];
@@ -950,6 +949,29 @@ fn the_deny_attribute_covers_every_crate_root() {
         roots.iter().all(|r| repo_root.join(r).is_file()),
         "crate_roots invented a path: {roots:?}"
     );
+}
+
+/// Undo and Redo are buttons of the header and of no other place; the menus, the palette and the keys run the same action.
+#[test]
+fn undo_and_redo_are_buttons_of_the_header_only() {
+    let root = gui_src();
+    let mut files = Vec::new();
+    collect_rs(&root, &mut files);
+    let mut places = Vec::new();
+    for file in files {
+        let rel = file.strip_prefix(&root).unwrap().to_string_lossy();
+        let source = std::fs::read_to_string(&file).unwrap();
+        for call in strip_comments_and_strings(&source)
+            .split("action_icon_button(")
+            .skip(1)
+        {
+            let args = call.split(')').next().unwrap_or_default();
+            if args.contains("ActionId::Undo") || args.contains("ActionId::Redo") {
+                places.push(rel.to_string());
+            }
+        }
+    }
+    assert_eq!(places, ["csd.rs", "csd.rs"]);
 }
 
 /// The menus and the command palette take every item from the action list (`app::actions`): `menu.rs` builds its rows with

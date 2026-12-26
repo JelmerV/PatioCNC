@@ -519,7 +519,7 @@ pub static ACTIONS: &[Action] = &[
         run: App::toggle_checks, tip: n_("All the warnings about the toolpath"), checked: |a| a.ui.win.checks),
     act!(Arrange, n_("Arrange shapes"), View, Operations, keys: [plain(Key::A)], palette: Some("move shapes pick safe operations"), why: ok,
         run: |a, _| a.ui.arrange = !a.ui.arrange, checked: |a| a.ui.arrange),
-    act!(Stock, n_("Change stock"), View, Any, keys: [], palette: Some("material size zero thickness project"), why: ok, run: App::open_job_setup),
+    act!(Stock, n_("Job setup"), View, Any, keys: [], palette: Some("change stock material size zero thickness machine clamps project"), why: ok, run: App::open_job_setup, tip: n_("The machine, the stock with its zero, and the clamps")),
     // Steps
     act!(StepDesign, n_("Design"), Steps, Design, keys: [cmd(Key::Num1)], palette: Some("step drawing draw"), why: ok, run: |_, _| {}, tip: n_("Draw and set up the job: machine, stock, shapes")),
     act!(StepOperations, n_("Operations"), Steps, Operations, keys: [cmd(Key::Num2)], palette: Some("step toolpaths cuts"), why: ok, run: |_, _| {}, tip: n_("Add operations, tabs, start points and clamps")),

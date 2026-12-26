@@ -523,7 +523,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         p.depth = 3.0;
         p.lift = None;
     }
-    // a through-cut is not carried into another kind: a pocket after an outline would cut through the board (U0 audit P0-1)
+    // a through-cut is not carried into another kind: a pocket after an outline would cut through the board
     let same_family = p.kind == base_kind || (p.kind.is_profile() && base_kind.is_profile());
     if !same_family && (p.through || (d.stock.t > 0.0 && p.depth >= d.stock.t - 1e-9)) {
         p.through = false;

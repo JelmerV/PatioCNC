@@ -287,8 +287,8 @@ fn apply_writes_the_shown_plan_of_every_tool() {
         }
         let steps = rig.app.doc.history().undo_len();
         let before = points(&rig.app);
-        let place = rig.button("Apply");
-        rig.click(place.center());
+        let place = (rig.button("Apply"), rig.button("Close"));
+        rig.click(place.0.center());
         let wrote = points(&rig.app);
         assert_ne!(wrote, before, "{:?}", d.id);
         let shown: Vec<Vec<i64>> = after.loops.iter().map(|l| l.pts.clone()).collect();
@@ -298,7 +298,8 @@ fn apply_writes_the_shown_plan_of_every_tool() {
         assert_eq!(rig.app.tools.host.is_open(d.id), stays, "{:?}", d.id);
         assert_eq!(rig.parts().is_some(), stays, "{:?}", d.id);
         if stays {
-            assert_eq!(rig.button("Apply"), place, "{:?}", d.id);
+            let now = (rig.button("Apply"), rig.button("Close"));
+            assert_eq!(now, place, "{:?}", d.id);
         }
         rig.app.do_undo();
         assert_eq!(points(&rig.app), before, "{:?}", d.id);
@@ -317,6 +318,15 @@ fn nothing_covers_the_preview_on_an_empty_drawing() {
     assert_eq!(rig.over_the_drawing(), vec![]);
     rig.escape();
     assert_ne!(rig.over_the_drawing(), vec![]);
+}
+
+/// With a shape selected at the smallest desktop window the drawing is at least 650 points wide, with nothing over it.
+#[test]
+fn a_selected_shape_leaves_650_points_of_drawing() {
+    let rig = Rig::new(drawing_for(&offset::OFFSET), WIDE, 1.);
+    assert!(!rig.app.doc.selection().is_empty());
+    assert!(rig.view().width() >= 650.);
+    assert_eq!(rig.over_the_drawing(), vec![]);
 }
 
 /// Opening and ending a tool neither moves nor zooms the drawing beside a docked inspector.

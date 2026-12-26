@@ -128,7 +128,7 @@ def problems(path, size, state, env):
     """Check the canvas and the panels docked at this sweep size (default text scale)."""
     img, w, h = window(path, size)
     step = step_of(env)
-    # W10 uses effective workspace width. Every step has both docks; Preview has no tools column beside the left one.
+    # the width in points at the text scale. Every step has both docks; Preview has no tools column beside the left one.
     tools = 0 if step == "export" else 40
     scale = max(1.0, min(1.5, float(env.get("PATIOCNC_FONT_SIZE", 0)) / (11 * 96 / 72)))
     effective = w / scale

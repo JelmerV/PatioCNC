@@ -1,4 +1,4 @@
-//! The sections of an operation card (workspace plan U3b, `docs/plans/workspace-layout.md`, "Operation settings"): the body is
+//! The sections of an operation card (`docs/engineering/interface.md`, *Where things go*): the body is
 //! drawn in the order of `opkind::Section::BODY` (Shapes, Tool, Depth, Path, Entry and holding, At the machine), each with its
 //! heading when it has rows. Which section a setting sits in is the core's (`opkind::section_on`); this file only says which of them
 //! have a row on this card.

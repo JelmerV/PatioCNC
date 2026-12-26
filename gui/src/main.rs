@@ -84,6 +84,7 @@ mod tile_fill;
 mod timeui;
 #[cfg(test)]
 mod tips;
+mod toolask;
 mod toolhost;
 mod toolmgr;
 mod toolpick;
@@ -102,8 +103,6 @@ mod viewcube;
 mod walkthrough;
 mod widgets;
 mod wmstate;
-#[cfg(test)]
-mod workspace_gates;
 mod wsui;
 mod zoomcard;
 
@@ -588,6 +587,13 @@ impl App {
         backup::window(ctx, self);
         if let Some(a) = postask::window(ctx, &self.libs) {
             self.answer_post_question(a);
+        }
+        // one question at a time
+        if self.libs.post_question.is_none() && !self.ui.setup.open {
+            let tools_open = &mut self.ui.win.tools;
+            if let Some(a) = toolask::window(ctx, &mut self.libs, &self.doc, tools_open) {
+                self.answer_tool_question(a);
+            }
         }
         self.ui.updater.poll();
         update::window(ctx, &mut self.ui);

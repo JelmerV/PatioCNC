@@ -36,8 +36,8 @@ The setup assistant's machine step starts with a searchable catalogue covering t
 ## Quick tour
 
 Help → "Quick tour" (also offered at the end of the setup assistant) walks through the
-window in 8 short steps: tools, left panel, operations panel, view tabs, time and checks,
-G-code, and what to do next. The rest of the window is dimmed and the part being explained
+window in 9 short steps: a welcome, drawing and importing, the material, operations, groups and
+copies, the three stages, time and checks, G-code, and what to do next. The rest of the window is dimmed and the part being explained
 is outlined. Next/Back, Enter/arrow keys, Esc or "Skip tour" to leave.
 
 ## Which projects open

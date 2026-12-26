@@ -93,6 +93,12 @@ fn tabs(ui: &mut Ui, accent: Color32, open: &mut ExportTab) {
     });
 }
 
+/// The tabs for the component gallery.
+pub(crate) fn tabs_sample(ui: &mut Ui) {
+    let accent = crate::theme::tokens(ui.ctx()).selection_bg;
+    tabs(ui, accent, &mut ExportTab::Export);
+}
+
 /// The word beside what is read from the program on hand, while a newer one is worked out.
 fn older(tp: &Toolpaths) -> Option<&'static str> {
     crate::notices::outdated(tp).filter(|_| tp.gen_stale())
@@ -186,9 +192,6 @@ fn summary(
         .show_following(ui, |ui| {
             if counts(ui, tp, &facts.drawn) {
                 chrome.open_checks();
-            }
-            if tp.state.gen_error.is_some() {
-                no_program(ui, tp);
             }
             if out.is_some() {
                 let ctx = ui.ctx().clone();

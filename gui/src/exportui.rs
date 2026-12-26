@@ -143,8 +143,7 @@ fn review(
         egui::ScrollArea::vertical().id_salt("export_review").max_height(220.0).show(ui,|ui|{
             let d=doc.data();let s=&d.stock;
             ui.label(format!("{}: {} × {} × {}",tr("Stock"),crate::widgets::fmt_len(ui,s.w),crate::widgets::fmt_len(ui,s.h),crate::widgets::fmt_len(ui,s.t)));
-            use patiocnc_core::modes::XyZero;
-            let xy=match s.xy_zero(){XyZero::LowerRight=>tr("Lower right"),XyZero::UpperLeft=>tr("Upper left"),XyZero::UpperRight=>tr("Upper right"),XyZero::Center=>tr("Centre"),XyZero::LowerLeft=>tr("Lower left")};
+            let xy=crate::panels::xy_zero_label(s);
             let z=crate::panels::z_zero_label(ui,s);
             ui.label(tr_f("Work zero: {xy} · Z: {z} · {wcs}",&[("xy",&xy),("z",&z),("wcs",&d.wcs_name())]));
             ui.label(tr_f("Operations: {n}",&[("n",&d.ops.len())]));
@@ -245,7 +244,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Export G-code"), true) { close = true; }
         // everything between the header and the buttons scrolls when the window is too short for it, so Export… and Cancel stay
-        // on screen at 1354 × 640 (U0 audit P1-1); the buttons' row, its spinner and the space around it take 60 points (with 40
+        // on screen at 1354 × 640; the buttons' row, its spinner and the space around it take 60 points (with 40
         // the window came out 2 points taller than the room below the program's header and its top went under it)
         crate::csd::scroll(ui, 96.0 + 60.0, |ui| {
             ui.add_space(8.0);

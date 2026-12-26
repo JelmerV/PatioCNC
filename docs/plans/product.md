@@ -73,15 +73,14 @@ Built: per-path flip (which end a taper's `in` is on), the canvas showing the si
 
 ## After the workspace work
 
-Asked for by the maintainer (16 December 2026). Neither is part of the [workspace plan](workspace.md), which only leaves
-room for them.
+Asked for by the maintainer (16 December 2026).
 
-- **Skip an operation** ([Q1](workspace-layout.md#open-questions)): a per-operation switch that leaves the operation in the
+- **Skip an operation**: a per-operation switch that leaves the operation in the
   project and out of the program, beside the eye that only hides it in the view. Planned in its
   [own plan](skip-operation.md) (SK1 to SK3): the stored switch and what an older version does with the file, the export
   review, the setup sheet, the time, the checks, the cutting order and what depends on a skipped operation. The maintainer
   approved its decisions SD1 to SD7 on 23 December 2026; nothing is built, and SK1 starts after the layers sprint has merged.
-- **A depth that follows the stock** ([Q2](workspace-layout.md#open-questions)): **done as Cut through** (#262). An operation
+- **A depth that follows the stock**: **done as Cut through** (#262). An operation
   that can cut through (Profile outside, inside and on the line, Pocket, Drill, Bore) has a *Cut through* switch and an
   optional offset: positive cuts deeper into the spoilboard, negative leaves a skin. Its depth is then the stock thickness plus
   the offset (`OpParams::effective_depth`), so a thickness change carries it.
@@ -100,10 +99,10 @@ room for them.
 
 ## Deferred interaction and design ideas
 
-Coordinate layout changes with the [workspace plan](workspace.md).
+Layout changes follow the [interface standards](../engineering/interface.md#where-things-go). What the workspace sprint left is in its
+[follow-ups](../ux-followups.md#open-after-the-workspace-sprint).
 
 - Wayland: the maximized state is not read from the compositor (under X11 it is, `gui/src/wmstate.rs`, 0.7.5), so a window the compositor maximizes or restores can show the wrong title-bar button there.
-- A narrow window (tiled to half the screen, below about 914 points) hides both side panels and cannot show either; a panel could be shown over a narrower drawing.
 - macOS (the app runs there; checked by the maintainer): fix a few mouse cursor icons (list to come from the maintainer). The app keeps its own header bar on macOS (no native title bar).
 - Maybe later: dimension lines (linear, radius, diameter, angle; display only, attached to their points). Left out for now: operations already group shapes by what is cut.
 - Text: manual kerning handles on the canvas.

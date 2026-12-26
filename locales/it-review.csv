@@ -1,19 +1,19 @@
 Where,English,English (for one),Translation,Correction,Note
-gui/src/postask.rs,What differs,,Cosa cambia,,Unsure (phase 4c): heading of the list of differences between two posts.
-gui/src/posttab.rs,Pre-select next tool after M06,,Preseleziona l'utensile successivo dopo M06,,Unsure (phase 4c): preseleziona: the changer fetches the next tool while the job runs.
-gui/src/posttab.rs,"Park height at the end (mm, work Z)",,"Altezza di parcheggio alla fine (mm, Z pezzo)",,Unsure (phase 4c): parcheggio for the park position at the end.
-gui/src/posttab.rs,Customise…,,Personalizza…,,Unsure (phase 4c): Personalizza: copies the built-in post into the machine's folder to edit it.
-gui/src/racktab.rs,Slot (T),,Posto (T),,"Unsure (phase 4c): Posto: one slot of the tool changer's rack (T number). Alternative: alloggiamento, stazione."
-gui/src/racktab.rs,Offset (H),,Correzione (H),,"Unsure (phase 4c): Correzione: the length offset register H. Alternative: correttore, offset."
-src/post/describe.rs,spindle by hand,,mandrino a mano,,Unsure (phase 4c): in the one-line capability summary (Marlin): the operator starts and stops the spindle.
-src/post/describe.rs,no dwell,,niente sosta,,Unsure (phase 4c): sosta for a G4 dwell; capability summary.
-src/post/describe.rs,slots and measured length offsets,,posti e le correzioni di lunghezza misurate,,Unsure (phase 4c): fills {what} in 'controlla … i {what} del magazzino'.
-src/post/describe.rs,Tool changer: check the tool rack's {what} on the machine before you run it.,,Cambio utensile automatico: controlla sulla macchina i {what} del magazzino utensili prima di avviarlo.,,Unsure (phase 4c): {what} is 'posti' or 'posti e le correzioni di lunghezza misurate': check the article agrees.
-src/post/describe.rs,Check the tool rack's {what} before running ({slots}).,,"Prima di avviare il programma, controlla i {what} del magazzino utensili ({slots}).",,Unsure (phase 4c): {what} is 'posti' or 'posti e le correzioni di lunghezza misurate': check the article agrees.
-src/summary.rs,Tool rack,,Magazzino utensili,,Unsure (phase 4c): Magazzino utensili: the rack of an automatic tool changer; also the tab name. Alternative: rastrelliera utensili.
-crates/patio-verify/src/verify.rs,"G-code line {line} ({text}): Z moves together with X or Y after the M6 on line {at}. After a tool change the tool stands at the changer's height: move X and Y first, then Z alone.",,"Riga G-code {line} ({text}): Z si muove insieme a X o Y dopo l'M6 alla riga {at}. Dopo un cambio utensile l'utensile è all'altezza del cambio utensile: muovi prima X e Y, poi Z da sola.",,Unsure (phase 4c): 'all'altezza del cambio utensile' = at the height the tool changer left it.
-src/checks.rs,Bore (helical),,Fresatura fori (a elica),,"Unsure (Bore): the name of the new operation that mills a circle to size with a helix. Alternatives: fresatura elicoidale, interpolazione elicoidale, alesatura. The same word is used in the Bore button, its notes and errors."
-gui/src/panels/project/gallery.rs,Bore,,Fresatura fori,,Unsure (Bore): the short button label next to Foratura (Drill); see Bore (helical).
+gui/src/postask.rs,What differs,,Cosa cambia,,Unsure: heading of the list of differences between two posts.
+gui/src/posttab.rs,Pre-select next tool after M06,,Preseleziona l'utensile successivo dopo M06,,Unsure: preseleziona: the changer fetches the next tool while the job runs.
+gui/src/posttab.rs,"Park height at the end (mm, work Z)",,"Altezza di parcheggio alla fine (mm, Z pezzo)",,Unsure: parcheggio for the park position at the end.
+gui/src/posttab.rs,Customise…,,Personalizza…,,Unsure: Personalizza: copies the built-in post into the machine's folder to edit it.
+gui/src/racktab.rs,Slot (T),,Posto (T),,"Unsure: Posto: one slot of the tool changer's rack (T number). Alternative: alloggiamento, stazione."
+gui/src/racktab.rs,Offset (H),,Correzione (H),,"Unsure: Correzione: the length offset register H. Alternative: correttore, offset."
+src/post/describe.rs,spindle by hand,,mandrino a mano,,Unsure: in the one-line capability summary (Marlin): the operator starts and stops the spindle.
+src/post/describe.rs,no dwell,,niente sosta,,Unsure: sosta for a G4 dwell; capability summary.
+src/post/describe.rs,slots and measured length offsets,,posti e le correzioni di lunghezza misurate,,Unsure: fills {what} in 'controlla … i {what} del magazzino'.
+src/post/describe.rs,Tool changer: check the tool rack's {what} on the machine before you run it.,,Cambio utensile automatico: controlla sulla macchina i {what} del magazzino utensili prima di avviarlo.,,Unsure: {what} is 'posti' or 'posti e le correzioni di lunghezza misurate': check the article agrees.
+src/post/describe.rs,Check the tool rack's {what} before running ({slots}).,,"Prima di avviare il programma, controlla i {what} del magazzino utensili ({slots}).",,Unsure: {what} is 'posti' or 'posti e le correzioni di lunghezza misurate': check the article agrees.
+src/summary.rs,Tool rack,,Magazzino utensili,,Unsure: Magazzino utensili: the rack of an automatic tool changer; also the tab name. Alternative: rastrelliera utensili.
+crates/patio-verify/src/verify.rs,"G-code line {line} ({text}): Z moves together with X or Y after the M6 on line {at}. After a tool change the tool stands at the changer's height: move X and Y first, then Z alone.",,"Riga G-code {line} ({text}): Z si muove insieme a X o Y dopo l'M6 alla riga {at}. Dopo un cambio utensile l'utensile è all'altezza del cambio utensile: muovi prima X e Y, poi Z da sola.",,Unsure: 'all'altezza del cambio utensile' = at the height the tool changer left it.
+src/checks.rs,Bore (helical),,Fresatura fori (a elica),,"Unsure: the name of the new operation that mills a circle to size with a helix. Alternatives: fresatura elicoidale, interpolazione elicoidale, alesatura. The same word is used in the Bore button, its notes and errors."
+gui/src/panels/project/gallery.rs,Bore,,Fresatura fori,,Unsure: the short button label next to Foratura (Drill); see Bore (helical).
 gui/src/app/actions.rs,Fluted column,,Colonna scanalata,,Unsure: 'scanalature' for the flutes of a column; the flutes of a cutter are taglienti.
 gui/src/panels/flutecard.rs,Taper,,Rastremata,,"Unsure: shape of the depth along a path: down at the start, back up at the end. Alternative: Affusolata."
 gui/src/panels/flutecard.rs,Fade,,Attenuazione,,"Unsure: the length over which the waves grow from nothing. Alternatives: Dissolvenza, Sfumatura."

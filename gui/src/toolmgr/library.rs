@@ -23,7 +23,7 @@ impl App {
     pub fn save_tool_libs(&mut self) {
         self.libs.libs_dirty = false;
         let Some(p) = libs_path() else { return };
-        let mut copy = self.libs.tool_libs.clone();
+        let mut copy = self.libs.tool_libs_to_save();
         copy.repair();
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -178,6 +178,8 @@ impl App {
     }
 
     pub(crate) fn after_lib_switch(&mut self, msg: Option<String>) {
+        // it was about the library before
+        self.libs.tool_question = None;
         self.libs.keep_project_tools = false;
         self.libs.tool_sel = self.libs.tool_libs.current().tools[0].id.clone();
         self.libs.confirm_tool_del = false;

@@ -508,6 +508,98 @@ fn preview_offers_no_way_to_add_an_operation() {
     assert!(list.shown().iter().any(|t| t == says));
 }
 
+/// The empty list of Operations asks for shapes to be selected only where there is something to select: a backdrop picture is not.
+#[test]
+fn a_backdrop_alone_is_nothing_to_select() {
+    let mut list = List::new();
+    list.app.ui.step = Step::Operations;
+    let shapes = list.app.doc.data().loops.clone();
+    assert!(!shapes.is_empty());
+    list.app.edit(None, |d| {
+        d.ops.clear();
+        d.loops.clear();
+        d.backdrop = Some(patiocnc_core::backdrop::Backdrop {
+            name: "plan".into(),
+            x: 0.0,
+            y: 0.0,
+            w: 150.0,
+            aspect: 0.7,
+            opacity: 0.4,
+            visible: true,
+            locked: false,
+            img: "".into(),
+        });
+    });
+    let select = tr("Select the shapes, then add an operation for them.");
+    let draw = tr("Nothing is drawn yet: draw or import shapes in Design.");
+    let texts = list.shown();
+    assert!(texts.iter().any(|t| t == draw) && !texts.iter().any(|t| t == select));
+    list.app.edit(None, |d| d.loops = shapes);
+    let texts = list.shown();
+    assert!(texts.iter().any(|t| t == select) && !texts.iter().any(|t| t == draw));
+}
+
+/// The line under the list counts one of a thing as one, and its words are whole in every language: the time goes under them where they
+/// need the width of the panel.
+#[test]
+fn the_totals_under_the_list_are_whole() {
+    let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE);
+    let mut d = patiocnc_core::load_project(include_str!(
+        "../../../../../../tests/data/two_ops_toolchange.project.json"
+    ))
+    .unwrap()
+    .data;
+    let line = |d: &patiocnc_core::model::ProjectData, width: f32, time: &str| {
+        let mut out = None;
+        let _ = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.scope(|ui| {
+                    ui.set_max_width(width);
+                    out = Some(rows::totals(ui, d, time));
+                });
+            });
+        });
+        let g = out.unwrap();
+        assert!(g.size().x <= width && !g.elided, "{}", g.text());
+        (g.text().to_owned(), g.size().x)
+    };
+    let (whole, width) = line(&d, 600., "8 min 32 s");
+    assert_eq!(whole, "2 operations · 2 tools · 8 min 32 s");
+    let (narrow, _) = line(&d, width - 4., "8 min 32 s");
+    assert_eq!(narrow, "2 operations · 2 tools\n8 min 32 s");
+    d.ops.truncate(1);
+    assert_eq!(line(&d, 600., "…").0, "1 operation · 1 tool · …");
+}
+
+/// *+ Add operation* and *Preset* share a row where both are whole and take one each where they are not; neither is ever cut.
+#[test]
+fn the_two_buttons_over_the_list_are_whole() {
+    let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE);
+    let mut app = App::new(None);
+    let mut rows = std::collections::BTreeSet::new();
+    for width in (150..400).step_by(5) {
+        let width = width as f32;
+        let out = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.scope(|ui| {
+                    ui.set_max_width(width);
+                    app.operation_gallery(ui);
+                });
+            });
+        });
+        let texts: Vec<_> = (out.shapes.iter())
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts.len(), 2, "{width}");
+        assert!(texts.iter().all(|t| !t.galley.elided), "{width}");
+        rows.insert((texts[0].pos.y - texts[1].pos.y).abs() < 1.);
+    }
+    assert_eq!(rows.len(), 2, "beside each other and below each other");
+}
+
 /// Each step remembers which of the two views it had.
 #[test]
 fn preview_remembers_its_own_view() {

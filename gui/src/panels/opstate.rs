@@ -1,6 +1,6 @@
 //! What an operation's card header says about it besides its name: its state (`patiocnc_core::opstate`, decided in core) and
 //! the modes that change what it does at the machine when they are on (an air cut, a pause afterwards). Each is a sign and a
-//! word, never colour alone, with its explanation on hover (workspace plan, "Operation states", "What appears by default").
+//! word, never colour alone, with its explanation on hover.
 //!
 //! Up to date is a quiet tick without a word. When the header has no room for a word, its sign stays and the word moves to the
 //! hover text.

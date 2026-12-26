@@ -274,7 +274,7 @@ impl Strategy for Bore {
         // a hole the cutter does not fit in cannot be made to size by any operation with this tool: leaving it out with a
         // note would read as "use Drill", which cuts it oversize, so the operation is refused until it is settled
         if narrow > 0 {
-            return Err(Note::error(NoteCode::BoreHoleSmaller, tr_f("Operation {n}: {k} hole(s) are smaller than the tool. Choose a smaller tool, or take them out of the operation.", &[("n", &(k + 1)), ("k", &narrow)]))
+            return Err(Note::error(NoteCode::BoreHoleSmaller, tr_nf(narrow as u64, "Operation {op}: {n} hole is smaller than the tool. Choose a smaller tool, or take it out of the operation.", "Operation {op}: {n} holes are smaller than the tool. Choose a smaller tool, or take them out of the operation.", &[("op", &(k + 1))]))
                 .setting(Setting::Tool)
                 .tool(ToolRole::Main, Some(&setup.tool.id))
                 .value("holes", narrow as f64, Unit::Count)

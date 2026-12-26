@@ -3,8 +3,7 @@ use crate::app::{App, Chrome, Step};
 use eframe::egui::{self, Rect};
 use patiocnc_core::workflow::panels;
 
-/// Navigator and inspector widths before text scaling (workspace decisions W1 and W10),
-/// and the range the user may drag each side panel to.
+/// Navigator and inspector widths before text scaling, and the range the user may drag each side panel to.
 pub(crate) const LEFT_W: f32 = 264.0;
 pub(crate) const LEFT_MIN_W: f32 = 180.0;
 pub(crate) const LEFT_MAX_W: f32 = 520.0;

@@ -122,7 +122,7 @@ impl App {
             fmt_len(ui, st.t)
         );
         let z = super::z_zero_label(ui, st);
-        let zero = format!("XY {} · Z0 {z}", super::label_of(super::ZEROS, &st.zr));
+        let zero = format!("XY {} · Z0 {z}", super::xy_zero_label(st));
         let w = ui.available_width();
         let name = super::elide(ui, name, w - ui.spacing().button_padding.x * 2.);
         let label = format!("{}\n{name}\n{size}\n{zero}", tr("Job setup"));
@@ -131,7 +131,7 @@ impl App {
         } else {
             (
                 egui::Button::new(label).wrap(),
-                tr("Change stock").to_owned(),
+                tr("The machine, the stock with its zero, and the clamps").to_owned(),
             )
         };
         let job = ui.add(card.min_size(egui::vec2(w, 0.))).on_hover_text(tip);

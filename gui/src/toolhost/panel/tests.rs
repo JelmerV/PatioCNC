@@ -354,3 +354,45 @@ fn a_long_message_never_reaches_the_buttons() {
         assert_eq!(rig.parts().unwrap().fields, quiet.fields);
     }
 }
+
+/// The grey Apply says why in the unit that lengths are shown in, as the line above it does.
+#[test]
+fn the_reason_on_a_grey_apply_is_in_the_unit_shown() {
+    let mut rig = Rig::with(&offset::OFFSET, WIDE, 1.);
+    rig.app.ui.disp_in = true;
+    let fields = patiocnc_core::settings::FieldContext::default();
+    for (key, value) in [
+        (offset::DIRECTION, FieldValue::Choice(offset::INWARD)),
+        (offset::DISTANCE, FieldValue::Length(50.8)),
+    ] {
+        assert!((rig.app.tools.host).set(offset::ID, key, value, &fields));
+    }
+    rig.settle();
+    let said = |rig: &Rig, what: &str| rig.texts.iter().filter(|(t, _)| t.contains(what)).count();
+    let before = said(&rig, "too small to shrink by 2 in");
+    let apply = rig.button("Apply").center();
+    rig.frame(vec![Event::PointerMoved(apply)]);
+    for _ in 0..20 {
+        rig.frame(vec![]);
+    }
+    assert_eq!(said(&rig, "50.8 mm"), 0);
+    assert_eq!(said(&rig, "too small to shrink by 2 in"), before + 1);
+}
+
+/// An inspector that is hidden comes for a tool and goes with it: a program that is closed meanwhile starts without it again.
+#[test]
+fn an_inspector_shown_for_a_tool_is_not_kept_as_shown() {
+    for shown in [false, true] {
+        let mut app = drawing_for(&offset::OFFSET);
+        app.ui.show_right = shown;
+        let mut rig = Rig::new(app, WIDE, 1.);
+        let kept = |rig: &Rig| rig.app.current_settings(&rig.ctx).show_right;
+        assert_eq!(kept(&rig), Some(shown));
+        open(&mut rig.app, offset::ID);
+        rig.settle();
+        assert!(rig.app.ui.show_right && rig.parts().is_some());
+        assert_eq!(kept(&rig), Some(shown), "with the tool open");
+        rig.escape();
+        assert_eq!((rig.app.ui.show_right, kept(&rig)), (shown, Some(shown)));
+    }
+}

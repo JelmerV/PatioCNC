@@ -42,7 +42,7 @@ fn on_path(r: &Rig) -> ([f64; 2], OperationId) {
         .map(mid)
         .find(|p| off(r, *p) > 1.0);
     let p = p.expect("a cut beside the outlines");
-    let (op, _) = patiocnc_core::selection::pick_cut(&o.moves, p, 1.0).expect("a cut");
+    let (op, _) = patiocnc_core::selection::pick_cut(&o.moves, p, 1.0, |_| true).expect("a cut");
     (p, r.app.doc.data().ops[op].id)
 }
 
@@ -140,4 +140,20 @@ fn a_toolpath_of_a_group_selects_its_operation() {
     r.click(at(50.0, 10.0));
     assert_eq!(r.app.doc.data().act, None);
     assert_eq!(*r.app.doc.selection(), Selection::from([group]));
+}
+
+/// The operation shown alone is taken where a later one, which is not shown, runs along the same line.
+#[test]
+fn the_operation_shown_alone_is_picked_under_another() {
+    let mut r = rig();
+    let (p, id) = on_path(&r);
+    let copy = patiocnc_core::commands::project::duplicate_operation(&mut r.app.doc, id);
+    let copy = copy.expect("a copy").value.expect("its id");
+    r.app.regenerate();
+    for solo in [id, copy] {
+        none(&mut r);
+        r.app.canvas.solo_op = Some(solo);
+        r.click(at(p[0], p[1]));
+        assert_eq!(r.app.doc.data().act, Some(solo));
+    }
 }

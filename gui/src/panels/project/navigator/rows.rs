@@ -181,7 +181,9 @@ impl App {
             Gesture::Pick(add) => {
                 // the inspector shows the operation again: a second click lets it go
                 let only = self.ui.op_sel.len() <= 1 && self.doc.data().act == Some(id);
-                if !self.leave_tool() || add || !only {
+                if self.leave_tool() && only && !add {
+                    self.ui.show_operations();
+                } else {
                     self.pick_operation(id, add)
                 }
             }

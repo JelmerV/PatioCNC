@@ -111,13 +111,13 @@ fn program(ui: &mut Ui, doc: &Document, tp: &mut Toolpaths) -> Option<Arc<Output
         if n == 1 {
             let (c, _) = crate::zoomcard::seg2(
                 ui,
-                [tr("Main piece"), tr("Plug piece")],
+                [tr("Main stock"), tr("Plug piece")],
                 [tr("The G-code for the main stock"), tr("The G-code for the separate piece the plug is cut from (its own file, its own work zero)")],
                 *part,
             );
             *part = c.unwrap_or(*part);
         } else {
-            let mut names = vec![tr("Main piece").to_owned()];
+            let mut names = vec![tr("Main stock").to_owned()];
             names.extend(pieces);
             egui::ComboBox::from_id_salt("gcode_part_pick")
                 .selected_text(names[*part].as_str())
@@ -413,10 +413,11 @@ fn gcode(
     let v = ui.visuals();
     let (here, hover) = (v.selection.bg_fill, v.widgets.hovered.weak_bg_fill);
     let on_here = crate::theme::tokens(ui.ctx()).text_on_accent;
-    // the lines of an older program lead nowhere: its places are gone with the next one
+    // the lines of an older program lead nowhere: its places are gone with the next one. They are for the mouse: of thousands Tab
+    // would stop at each, which has no name to say
     let (ink, sense) = match old {
         Some(_) => (v.weak_text_color(), egui::Sense::hover()),
-        None => (v.text_color(), egui::Sense::click()),
+        None => (v.text_color(), egui::Sense::CLICK),
     };
     let font = egui::TextStyle::Monospace.resolve(ui.style());
     let mut clicked = None;

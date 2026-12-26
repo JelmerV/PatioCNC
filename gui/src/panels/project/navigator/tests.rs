@@ -602,3 +602,44 @@ fn a_click_on_a_row_ends_the_tool() {
     list.click(2, Modifiers::NONE);
     assert_eq!(state(&list), (false, None));
 }
+
+/// The click that ends the tool leaves the card of the operation on screen, whatever the inspector's place had before the tool:
+/// Job setup, nothing, or the drawing under it in a narrow window.
+#[test]
+fn the_click_that_ends_a_tool_shows_the_card() {
+    use crate::frame::Side;
+    use patiocnc_core::tools::nest;
+    for (width, job, shown) in [
+        (1354., false, true),
+        (1354., true, true),
+        (1354., false, false),
+        (680., false, true),
+        (680., true, true),
+    ] {
+        let mut list = List::new();
+        list.size.x = width;
+        list.app.ui.reveal_panel(Side::Left);
+        list.settle();
+        list.click(1, Modifiers::NONE);
+        let id = list.app.doc.data().ops[1].id;
+        assert_eq!(list.app.doc.data().act, Some(id));
+        if job {
+            list.app.ui.inspector = Some((Step::Operations, crate::panels::Subject::Job));
+        }
+        list.app.ui.show_right = shown;
+        let sample = list.app.doc.data().loops[0].id;
+        list.app.doc.set_selection([sample].into());
+        list.app
+            .open_tool_window(crate::app::ToolWin::Shape(nest::ID));
+        list.settle();
+        assert!(list.app.tools.host.is_open(nest::ID));
+        list.app.ui.reveal_panel(Side::Left);
+        list.settle();
+        list.click(1, Modifiers::NONE);
+        let case = format!("{width} wide, job setup {job}, shown {shown}");
+        assert!(!list.app.tools.host.is_open(nest::ID), "{case}");
+        assert_eq!(list.app.doc.data().act, Some(id), "{case}");
+        assert_eq!(list.app.ui.inspector, None, "{case}");
+        assert!(list.app.ui.panel_visible(Side::Right), "{case}");
+    }
+}

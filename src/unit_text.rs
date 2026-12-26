@@ -12,8 +12,8 @@ use crate::Units;
 use std::ops::Range;
 
 /// The names with an "mm" in them of these cutters, as the texts write them, the longest first.
-pub fn tool_names(tools: &[Tool]) -> Vec<String> {
-    let named = tools.iter().filter(|t| t.name.contains("mm"));
+pub fn tool_names<'a>(tools: impl IntoIterator<Item = &'a Tool>) -> Vec<String> {
+    let named = tools.into_iter().filter(|t| t.name.contains("mm"));
     let mut names: Vec<String> = named
         .flat_map(|t| {
             [

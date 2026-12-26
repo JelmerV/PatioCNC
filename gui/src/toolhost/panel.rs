@@ -49,6 +49,12 @@ pub fn take_focus(ctx: &egui::Context) -> bool {
     shown
 }
 
+/// Whether the inspector is shown for the open tool only: it is hidden again when the tool ends.
+pub fn borrowed(app: &App) -> bool {
+    let stay = &app.tools.host.stay;
+    stay.tool.is_some() && !stay.before.0
+}
+
 /// Whether a tool is open that is put away: its panel is not on screen.
 pub fn put_away(app: &App) -> bool {
     task(app).is_some() && !app.ui.panel_visible(Side::Right)
@@ -230,10 +236,12 @@ impl App {
             Finish::Repeat => tr("Do it and keep the tool open, to go again"),
             Finish::Once => tr("Do it and close the tool"),
         };
+        let ready = why.is_none();
+        let why = crate::widgets::localize(ui, why.unwrap_or_default());
         ui.horizontal(|ui| {
             let apply = ui
-                .add_enabled(why.is_none(), components::primary(ui, tr("Apply")))
-                .on_disabled_hover_text(why.unwrap_or_default())
+                .add_enabled(ready, components::primary(ui, tr("Apply")))
+                .on_disabled_hover_text(why)
                 .on_hover_text(tip)
                 .clicked();
             let close = ui.button(tr("Close")).clicked();

@@ -370,3 +370,51 @@ fn a_copy_says_how_many_warnings_the_program_has() {
     assert_eq!(level, crate::app::Level::Warning);
     assert!(said.contains("not known"), "{said}");
 }
+
+/// The lines of the G-code are for the mouse: Tab goes past them, and a click still takes the 3D view to a line.
+#[test]
+fn tab_does_not_stop_at_the_lines_of_the_gcode() {
+    let mut rig = Rig::summary();
+    rig.app.ui.export_tab = crate::app::ExportTab::Gcode;
+    rig.settle();
+    let list = rig.labels.iter().find(|(t, _)| t.starts_with("G0 "));
+    let line = list.expect("a line of the program").1;
+    let mut stops = 0;
+    for _ in 0..40 {
+        rig.frame(vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        rig.frame(vec![]);
+        let at = rig.ctx.memory(|m| m.focused());
+        let at = at.and_then(|id| rig.ctx.read_response(id));
+        stops += at.is_some() as usize;
+        let first = |r: egui::Response| r.rect.contains(line);
+        assert!(!at.is_some_and(first), "a line has the focus");
+    }
+    assert!(stops > 0, "Tab goes somewhere");
+    rig.click(line);
+    assert!(rig.app.ui.v3.goto_line.is_some() || rig.app.ui.v3.gcode_lines(&rig.app.tp).is_some());
+}
+
+/// A message about the program on screen names the cutters it was made with: their names stay as they are in inches, though the
+/// project has renamed them since.
+#[test]
+fn the_names_of_the_cutters_of_the_program_shown_stay() {
+    let mut rig = Rig::new(1354., 1.);
+    rig.app.ui.disp_in = true;
+    let made = rig.app.tp.state.out_from.clone().expect("a program");
+    let mut was = (*made).clone();
+    was.tools[0].name = "Old 7 mm cutter".into();
+    rig.app.tp.state.out_from = Some(std::sync::Arc::new(was));
+    rig.app.tp.state.gen_pending = false;
+    rig.frame(vec![]);
+    let mut said = String::new();
+    let _ = crate::headless::run_ui(&rig.ctx, egui::RawInput::default(), |ui| {
+        said = crate::widgets::localize(ui, "Old 7 mm cutter cuts 25.4 mm deep.");
+    });
+    assert_eq!(said, "Old 7 mm cutter cuts 1 in deep.");
+}

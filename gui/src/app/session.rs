@@ -379,7 +379,7 @@ impl App {
         s.theme = Some(self.ui.theme_mode.clone());
         s.selection_anchor = Some(self.canvas.selection_anchor);
         s.show_left = Some(self.ui.show_left);
-        s.show_right = Some(self.ui.show_right);
+        s.show_right = Some(self.ui.show_right && !crate::toolhost::panel::borrowed(self));
         let lw = crate::frame::Side::Left.clamp(self.ui.left_width);
         let rw = crate::frame::Side::Right.clamp(self.ui.right_width);
         s.left_width = ((lw - crate::LEFT_W).abs() >= 0.5).then_some(lw.round());

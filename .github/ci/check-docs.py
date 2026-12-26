@@ -22,9 +22,112 @@ from pathlib import Path
 from urllib.parse import unquote
 
 SKIP = ("tests/golden/", "target/", ".git/")
-LINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
-ATTR = re.compile(r"\b(?:src|href|srcset)=\"([^\"]+)\"")
+ATTR = re.compile(r"""\b(src|href|srcset)\s*=\s*(?:"([^"]+)"|'([^']+)')""", re.IGNORECASE)
+REF_DEF = re.compile(
+    r"""^ {0,3}\[[^\]\n]+\]:[ \t]*(?:<([^>\n]+)>|(\S+))(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\)))?[ \t]*$""",
+    re.MULTILINE,
+)
 SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+
+
+def _is_escaped(text, idx):
+    backslashes = 0
+    j = idx - 1
+    while j >= 0 and text[j] == "\\":
+        backslashes += 1
+        j -= 1
+    return (backslashes % 2) == 1
+
+
+def _skip_optional_title(text, pos):
+    n = len(text)
+    ws_start = pos
+    while pos < n and text[pos] in " \t\n":
+        pos += 1
+    if pos < n and pos > ws_start and text[pos] in "\"'(":
+        close = ")" if text[pos] == "(" else text[pos]
+        pos += 1
+        while pos < n and text[pos] != close:
+            if text[pos] == "\\" and pos + 1 < n:
+                pos += 2
+            else:
+                pos += 1
+        if pos >= n or text[pos] != close:
+            return -1
+        pos += 1
+        while pos < n and text[pos] in " \t\n":
+            pos += 1
+    return pos
+
+
+def extract_markdown_links(text):
+    """Extract targets from Markdown inline links and link reference definitions."""
+    targets = []
+    i, n = 0, len(text)
+    while i < n:
+        pos = text.find("](", i)
+        if pos < 0:
+            break
+        if _is_escaped(text, pos):
+            i = pos + 2
+            continue
+        p = pos + 2
+        while p < n and text[p] in " \t\n":
+            p += 1
+        if p >= n:
+            break
+        if text[p] == "<":
+            end = text.find(">", p + 1)
+            if end < 0 or "\n" in text[p + 1 : end]:
+                i = pos + 2
+                continue
+            target = text[p + 1 : end]
+            after = _skip_optional_title(text, end + 1)
+            if after >= 0 and after < n and text[after] == ")":
+                targets.append(target)
+                i = after + 1
+                continue
+            i = pos + 2
+            continue
+        start = p
+        depth = 0
+        while p < n and text[p] not in " \t\n":
+            ch = text[p]
+            if ch == "\\" and p + 1 < n:
+                p += 2
+                continue
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                if depth == 0:
+                    break
+                depth -= 1
+            p += 1
+        target = text[start:p]
+        after = _skip_optional_title(text, p)
+        if target and after >= 0 and after < n and text[after] == ")":
+            targets.append(target)
+            i = after + 1
+        else:
+            i = pos + 2
+    for angle, bare in REF_DEF.findall(text):
+        targets.append(angle or bare)
+    return targets
+
+
+def extract_html_targets(text):
+    """Extract relative/absolute URLs from HTML src, href, and srcset attributes."""
+    targets = []
+    for name, dq, sq in ATTR.findall(text):
+        value = (dq or sq).strip()
+        if name.lower() == "srcset":
+            for part in value.split(","):
+                tokens = part.strip().split()
+                if tokens:
+                    targets.append(tokens[0])
+        elif value:
+            targets.append(value)
+    return targets
 
 
 def tracked(root):
@@ -215,21 +318,34 @@ def check(root):
         text = strip_code(raw) if rel.endswith(".md") else HTML_COMMENT.sub("", raw)
         targets = []
         if rel.endswith(".md"):
-            targets += LINK.findall(text)
-        for value in ATTR.findall(text):
-            targets += [part.strip().split(" ")[0] for part in value.split(",")] if "," in value else [value]
+            targets += extract_markdown_links(text)
+        targets += extract_html_targets(text)
         for target in targets:
             if not target or SCHEME.match(target) or target.startswith("//"):
                 continue
-            target = target.split("?", 1)[0]
-            file_part, _, anchor = target.partition("#")
+            before_hash, _, anchor = target.partition("#")
+            file_part = before_hash.split("?", 1)[0]
             if file_part:
-                dest = (root / file_part.lstrip("/")) if file_part.startswith("/") else (path.parent / file_part)
-                dest = Path(os.path.normpath(dest))
+                raw_dest = (root / file_part.lstrip("/")) if file_part.startswith("/") else (path.parent / file_part)
+                dest = Path(os.path.normpath(raw_dest))
+                if not dest.exists() and "%" in file_part:
+                    decoded_part = unquote(file_part)
+                    alt_dest = (
+                        (root / decoded_part.lstrip("/"))
+                        if decoded_part.startswith("/")
+                        else (path.parent / decoded_part)
+                    )
+                    alt_dest = Path(os.path.normpath(alt_dest))
+                    if alt_dest.exists():
+                        dest = alt_dest
+                try:
+                    dest_rel = dest.relative_to(root).as_posix()
+                except ValueError:
+                    problems.append(f"{rel}: link to missing file {target}")
+                    continue
                 if not dest.exists():
                     problems.append(f"{rel}: link to missing file {target}")
                     continue
-                dest_rel = str(dest.relative_to(root)).replace(os.sep, "/") if str(dest).startswith(str(root)) else None
             else:
                 dest, dest_rel = path, rel
             if anchor and dest_rel and dest_rel.endswith(".md") and dest.is_file():
@@ -273,9 +389,9 @@ def check(root):
         return problems
     root_text = agents.read_text(encoding="utf-8")
     links = {
-        os.path.normpath(t.split("#")[0]).replace(os.sep, "/")
-        for t in LINK.findall(strip_code(root_text))
-        if not SCHEME.match(t) and t.split("#")[0]
+        os.path.normpath(t.partition("#")[0].split("?", 1)[0]).replace(os.sep, "/")
+        for t in extract_markdown_links(strip_code(root_text))
+        if not SCHEME.match(t) and t.partition("#")[0].split("?", 1)[0]
     }
     for required in ("ROADMAP.md", "docs/README.md"):
         if not (root / required).is_file():

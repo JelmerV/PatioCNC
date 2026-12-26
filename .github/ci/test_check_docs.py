@@ -204,6 +204,112 @@ class RelativeLinksTests(CheckDocsCase):
         found = self.problems(**{"docs/sub/page.md": "[x](../missing.md)\n"})
         self.assertIn("docs/sub/page.md: link to missing file ../missing.md", found)
 
+    def test_query_string_before_anchor_still_validates_anchor(self):
+        files = {
+            "docs/target.md": "# Target\n\n## Known\n",
+            "docs/README.md": "[ok](target.md?plain=1#known) [bad](target.md?plain=1#missing)\n",
+        }
+        self.assertEqual(
+            self.problems(**files),
+            ["docs/README.md: no heading for #missing in docs/target.md"],
+        )
+
+    def test_relative_links_escaping_repo_root_and_prefix_siblings_are_reported(self):
+        root = self.repo()
+        outside = root.parent / "outside.md"
+        outside.write_text("# Outside\n", encoding="utf-8")
+        sibling_prefix = root.parent / f"{root.name}-sibling"
+        sibling_prefix.mkdir()
+        (sibling_prefix / "leak.md").write_text("# Leak\n", encoding="utf-8")
+        (root / "docs" / "README.md").write_text(
+            f"[out](../../outside.md) [sib](../../{sibling_prefix.name}/leak.md)\n",
+            encoding="utf-8",
+        )
+        found = check_docs.check(root)
+        self.assertIn("docs/README.md: link to missing file ../../outside.md", found)
+        self.assertIn(f"docs/README.md: link to missing file ../../{sibling_prefix.name}/leak.md", found)
+
+    def test_single_quoted_and_parenthesized_titles_are_checked(self):
+        files = {
+            "docs/target.md": "# Target\n",
+            "docs/README.md": (
+                "[ok1](target.md 'Single title') "
+                "[ok2](target.md (Paren title)) "
+                "[bad1](missing-single.md 'Single') "
+                "[bad2](missing-paren.md (Paren))\n"
+            ),
+        }
+        found = self.problems(**files)
+        self.assertEqual(
+            found,
+            [
+                "docs/README.md: link to missing file missing-single.md",
+                "docs/README.md: link to missing file missing-paren.md",
+            ],
+        )
+
+    def test_spaces_in_angle_brackets_percent_encoded_paths_and_balanced_parens(self):
+        files = {
+            "docs/my guide.md": "## Part One\n",
+            "docs/part_(1).md": "## Section\n",
+            "docs/README.md": (
+                "[angle](<my guide.md#part-one>) "
+                "[pct](my%20guide.md#part-one) "
+                "[parens](part_(1).md#section) "
+                "[bad-angle](<missing file.md>) "
+                "[bad-parens](missing_(1).md)\n"
+            ),
+        }
+        found = self.problems(**files)
+        self.assertEqual(
+            found,
+            [
+                "docs/README.md: link to missing file missing file.md",
+                "docs/README.md: link to missing file missing_(1).md",
+            ],
+        )
+
+    def test_reference_style_link_definitions_are_checked(self):
+        files = {
+            "docs/target.md": "## Known\n",
+            "docs/README.md": (
+                "See [ok][ok-ref], [bad-file][bad-file], and [bad-anchor][bad-anchor].\n\n"
+                "[ok-ref]: target.md#known \"Ok\"\n"
+                "[bad-file]: missing-ref.md\n"
+                "[bad-anchor]: target.md#nope\n"
+            ),
+        }
+        found = self.problems(**files)
+        self.assertEqual(
+            found,
+            [
+                "docs/README.md: link to missing file missing-ref.md",
+                "docs/README.md: no heading for #nope in docs/target.md",
+            ],
+        )
+
+    def test_html_single_quoted_attrs_and_single_entry_srcset(self):
+        files = {
+            "docs/img.png": "png",
+            "docs/page.html": (
+                "<img srcset=\"img.png 2x\">"
+                "<img srcset='missing-2x.png 2x'>"
+                "<a href='README.md#docs'>ok</a>"
+                "<a href='missing.html'>bad</a>\n"
+            ),
+        }
+        found = self.problems(**files)
+        self.assertEqual(
+            found,
+            [
+                "docs/page.html: link to missing file missing-2x.png",
+                "docs/page.html: link to missing file missing.html",
+            ],
+        )
+
+    def test_escaped_closing_bracket_is_not_treated_as_a_link(self):
+        self.assertEqual(self.problems(**{"docs/README.md": r"Literal \[text\](missing.md)" + "\n"}), [])
+
 
 class FencedCodeBlocksTests(CheckDocsCase):
     def test_backtick_and_tilde_fences_ignore_links_and_headings(self):

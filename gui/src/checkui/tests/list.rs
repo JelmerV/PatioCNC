@@ -409,7 +409,7 @@ fn the_answer_is_not_for_findings_that_were_not_shown() {
     };
     rig.frame(vec![Event::PointerMoved(pos)]);
     rig.frame(vec![press(true)]);
-    let new = found(Kind::TooDeep, "Deeper still.");
+    let new = found(Kind::Spoilboard, "Deeper still.");
     (rig.app.tp.state.checks).set(vec![(0, new)], rig.app.doc.data());
     rig.frame(vec![press(false)]);
     assert!(rig.app.ui.win.export_warn && rig.app.ui.export_ack.is_none());

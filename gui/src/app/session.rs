@@ -148,7 +148,6 @@ impl App {
         // a toolpath still being worked out belongs to the project that was open before: cancel and forget it, and its results
         self.tp.clear_on_load();
         self.ui.win.compare = false;
-        self.ui.export_ack = None;
         self.ui.check_sel = None;
         self.libs.keep_project_tools = false;
         self.libs.keep_project_machine = false;

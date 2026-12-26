@@ -197,50 +197,72 @@ fn an_answer_about_an_unchecked_program_is_not_for_the_next_one() {
     assert!(a.tp.state.checks.rows().any(|(_, f)| hits(f)));
 }
 
-/// A finding that names the first place, or a number, can be about something else in the next program with the same words. One that
-/// tells all it is about is not asked about twice.
+/// An answer is for one program. What makes no new toolpath does not ask again; whatever makes one does, with the very same findings.
 #[test]
-fn an_answer_is_for_what_the_words_told() {
-    let mut a = app();
-    let mut again = |kind, count, mv| {
-        let one = Finding {
-            kind,
-            count,
-            mv,
-            ..finding(0, "The same words.")
-        };
-        for _ in 0..2 {
-            a.regenerate();
-            a.tp.jobs.checks_job = None;
-            (a.tp.state.checks).set(vec![(0, one.clone())], a.doc.data());
-            a.tp.state.checks_ver = a.tp.state.out_ver;
-            if a.ui.export_ack.is_none() {
-                assert!(asks(&mut a));
-                accept(&mut a);
-                assert!(!asks(&mut a));
-            }
-        }
-        let asked = asks(&mut a);
-        a.ui.export_ack = None;
-        asked
+fn an_answer_is_for_one_program() {
+    use crate::app::{actions::ActionId, Step};
+    let mut rig = list::Rig::new(egui::vec2(1354.0, 800.0), 1.0);
+    let ctx = rig.ctx.clone();
+    let a = &mut rig.app;
+    a.ui.step = Step::Design;
+    let all = a.doc.data().loops.iter().map(|l| l.id).collect();
+    a.doc.set_selection(all);
+    a.run_action(&ctx, ActionId::Group);
+    let made = |a: &mut App| {
+        a.regenerate();
+        a.finish_checks();
+        (a.tp.state.out_ver, a.tp.state.checks.len())
     };
-    assert!(again(Kind::RapidCut, 3, Some(0)));
-    assert!(again(Kind::HolderStock, 1, Some(0)));
-    assert!(again(Kind::OpenContour, 1, None));
-    // a warning of the generator: near a place, and about a setting
-    assert!(again(Kind::Setting, 1, Some(0)));
-    assert!(!again(Kind::Setting, 1, None));
-    assert!(!again(Kind::TooDeep, 1, Some(0)));
+    let (program, found) = made(a);
+    assert!(found > 0 && asks(a));
+    accept(a);
+    // the export window again and again, the list, every step
+    rig.settle();
+    for step in [Step::Operations, Step::Export, Step::Design] {
+        rig.app.ui.step = step;
+        rig.app.ui.win.checks ^= true;
+        rig.settle();
+        assert!(!asks(&mut rig.app));
+    }
+    let a = &mut rig.app;
+    // a group that was opened and left as it was
+    let copy = a.doc.data().instances[0].id;
+    a.enter_part_edit(copy);
+    assert!(a.part_editing() && a.finish_part_edit());
+    // saving
+    let path = std::env::temp_dir().join(format!("patio-answer-{}.patio", std::process::id()));
+    a.write_project(path.to_str().unwrap());
+    while a.ui.file_work.saving() {
+        a.poll_file_work();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    std::fs::remove_file(&path).unwrap();
+    // the same findings in another language
+    let rows = a.tp.state.checks.rows();
+    let other = |(part, f): (usize, &Finding)| {
+        let msg = format!("({})", f.msg);
+        (part, Finding { msg, ..f.clone() })
+    };
+    let rows = rows.map(other).collect();
+    a.tp.state.checks.set(rows, a.doc.data());
+    rig.settle();
+    let a = &mut rig.app;
+    assert_eq!(a.tp.state.out_ver, program);
+    assert!(!a.gen_stale() && !asks(a));
+    // a name is an edit like any other
+    a.edit(None, |d| d.parts[0].name = "Lid".into());
+    assert!(a.gen_stale());
+    assert_eq!(made(a), (program + 1, found));
+    assert!(asks(a));
 }
 
-/// The answer goes with the project it was given for, also when the next one has the very same warnings.
+/// The answer goes with the project it was given for, also when the next one is the very same.
 #[test]
 fn an_answer_is_not_kept_for_another_project() {
     let mut a = app();
     let deep = |a: &mut App| {
-        a.tp.state
-            .checks
-            .set(vec![(0, found(Kind::TooDeep, "Too deep."))], a.doc.data());
+        let deep = found(Kind::TooDeep, "Too deep.");
+        a.tp.state.checks.set(vec![(0, deep)], a.doc.data());
         a.tp.jobs.checks_job = None;
         a.tp.state.checks_ver = a.tp.state.out_ver;
     };

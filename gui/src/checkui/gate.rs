@@ -27,16 +27,14 @@ fn shown_key() -> egui::Id {
 }
 
 impl App {
-    /// A number that stands for all the findings that count, of the toolpath and of the drawing, in whatever order. One whose words
-    /// do not tell all of it ([`Finding::tells_all`]) is another one in every program.
+    /// A number that stands for the program on hand and all the findings that count, of the toolpath and of the drawing, in whatever
+    /// order. The words are left out: another language is no other finding.
     pub fn checks_key(&mut self) -> u64 {
         use std::hash::{Hash, Hasher};
         let drawn = self.drawing_checks();
-        let program = self.tp.state.out_ver;
         let key = |part: usize, f: &Finding| {
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (part, f.kind, f.op, f.count, &f.msg, &f.clamps).hash(&mut h);
-            (!f.tells_all()).then_some(program).hash(&mut h);
+            (part, f.kind, f.op, f.mv, f.count, &f.clamps).hash(&mut h);
             h.finish()
         };
         let toolpath = self.tp.state.checks.rows().map(|(p, f)| key(p, f));
@@ -44,12 +42,12 @@ impl App {
         let mut all: Vec<u64> = toolpath.chain(drawing).collect();
         all.sort_unstable();
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        all.hash(&mut h);
+        (self.tp.state.out_ver, all).hash(&mut h);
         h.finish()
     }
 
-    /// Whether an export has to ask first. The same program is asked about once, and so are findings that tell all they are about
-    /// when they come back unchanged.
+    /// Whether an export has to ask first. An answer is for one program: the next one can have something else wrong with it in the
+    /// same words.
     pub fn export_question(&mut self) -> Question {
         if let Some(why) = unavailable(&self.tp) {
             return Question::Wait(why);

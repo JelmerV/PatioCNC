@@ -145,15 +145,12 @@ fn idle(a: &App) -> Vec<usize> {
         .collect()
 }
 
-/// What a question is about: every warning with how many it stands for, and the program where that is part of it.
-type Asked = (Option<u64>, Vec<(Warning, usize, Option<u64>)>);
-
 struct Walk {
     rig: Rig,
     rng: Rng,
     dir: PathBuf,
-    /// The warnings that "Export anyway" was last answered to.
-    accepted: Option<Asked>,
+    /// The program that "Export anyway" was last answered for.
+    accepted: Option<u64>,
     /// What the choice of a file was opened for.
     to_file: Option<ExportSnapshot>,
     log: Vec<String>,
@@ -180,24 +177,10 @@ impl Walk {
             .collect()
     }
 
-    /// What a question is about, which is more than the words: a warning about more moves than before is another one, and so is one
-    /// that does not tell all, once the program is another. Nothing is known of a program that was not checked, so an answer
-    /// about the one before is never about this one.
-    fn asked_about(&mut self) -> Asked {
-        let list = self.list_is_whole();
-        let drawn = self.rig.app.drawing_checks();
-        let rows = order(&self.rig.app.tp, &drawn, false);
-        let program = self.rig.app.tp.state.out_ver;
-        let about = |(said, row): (Warning, &Row)| {
-            let f = match *row {
-                Row::Toolpath(i) => self.rig.app.tp.state.checks.get(i).unwrap(),
-                Row::Drawing(i) => &drawn.findings[i],
-            };
-            (said, f.count, (!f.tells_all()).then_some(program))
-        };
-        let mut all: Vec<_> = list.into_iter().zip(&rows).map(about).collect();
-        all.sort();
-        (self.rig.app.tp.checks_failed().then_some(program), all)
+    /// The program that a question is about: the one on hand, when anything was found.
+    fn asked_about(&mut self) -> Option<u64> {
+        let found = !self.list_is_whole().is_empty();
+        found.then_some(self.rig.app.tp.state.out_ver)
     }
 
     fn known(&self) -> bool {
@@ -319,12 +302,12 @@ impl Walk {
         }
     }
 
-    /// The one rule of the export: nothing was found, or what was found was accepted, all of it and nothing else.
+    /// The one rule of the export: nothing was found, or it was accepted for this very program.
     fn a_file_is_allowed(&mut self) {
         assert!(self.known(), "{:?}", self.log);
         let now = self.asked_about();
-        let yes = now.1.is_empty() || self.accepted.as_ref() == Some(&now);
-        assert!(yes, "unasked: {now:#?}\n{:?}", self.log);
+        let yes = now.is_none() || self.accepted == now;
+        assert!(yes, "unasked: {:#?}\n{:?}", self.listed(), self.log);
     }
 
     fn press(&mut self, button: &'static str) -> bool {
@@ -498,7 +481,7 @@ impl Walk {
         if known && !open {
             // asked when it must, and no more than that
             let now = self.asked_about();
-            let due = !now.1.is_empty() && self.accepted.as_ref() != Some(&now);
+            let due = now.is_some() && self.accepted != now;
             assert_eq!(self.rig.app.ui.win.export_warn, due, "{:?}", self.log);
         }
         for _ in 0..8 {
@@ -562,10 +545,11 @@ impl Walk {
             }
             2 => self.escape(),
             _ => {
-                let now = self.known().then(|| self.asked_about());
-                self.accepted = now.clone().or(self.accepted.take());
+                let known = self.known();
+                let now = known.then(|| self.asked_about()).flatten();
+                self.accepted = now.or(self.accepted);
                 assert!(self.press("Export anyway"));
-                if now.is_none() {
+                if !known {
                     assert!(self.rig.app.ui.win.export_warn, "nothing to accept yet");
                 }
             }
@@ -647,7 +631,6 @@ fn walk(seed: u64, inlays: usize, steps: usize) -> [usize; 5] {
                 w.log.push("another project".into());
                 open(&mut w.rig.app, inlays);
                 w.rig.app.ui.win.checks = true;
-                w.accepted = None;
                 w.wait();
             }
             _ => w.export(),

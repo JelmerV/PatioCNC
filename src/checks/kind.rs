@@ -130,24 +130,6 @@ impl Finding {
         !self.kind.is_info()
     }
 
-    /// Whether its words tell all of it, as "cuts 12 mm deep" does of an operation, so that the same words mean the same in another
-    /// program. Most do not: they name the first place only, or how many shapes or moves it is about but not which. A warning of
-    /// the generator does when it is not about a place. The other operations that go into the table are not named at all, and
-    /// neither is what a check that did not run would have found.
-    pub fn tells_all(&self) -> bool {
-        match self.kind {
-            Kind::TooDeep
-            | Kind::ZTravel
-            | Kind::ZeroMismatch
-            | Kind::PlugMismatch
-            | Kind::StockExceedsMachine
-            | Kind::EmptyOperation
-            | Kind::NoToolpath => true,
-            Kind::Setting => self.mv.is_none(),
-            _ => false,
-        }
-    }
-
     /// Its title, with every clamp it is about by number, as the drawing and the job setup number them.
     pub fn title(&self) -> String {
         let mut clamps = self.clamps.clone();

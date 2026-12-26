@@ -173,7 +173,7 @@ pub struct Chrome {
     pub want_quit: bool,
     /// Which of the app's windows are open.
     pub win: Windows,
-    /// How the exported program is split, and the warnings the person already said "Export anyway" to (a hash, see
+    /// How the exported program is split, and the program with its warnings that the person already said "Export anyway" to (a hash, see
     /// `checks_key`). These belong to the export window but outlive it, so they stay here.
     pub export_split: patiocnc_core::split::Split,
     pub export_ack: Option<u64>,

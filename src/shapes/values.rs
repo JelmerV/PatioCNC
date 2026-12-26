@@ -1,6 +1,7 @@
 //! The values the selected shapes were drawn with, for the inspector: read here, changed by
 //! `commands::curves::set_primitive_value` (curves everywhere AC2a, decision AD3).
 use super::drawn::{drawn_as, DrawnAs};
+use crate::curve::primitive::{Form, Primitive, MIN_SIZE_MM};
 use crate::model::{LoopData, ProjectData};
 use crate::selection::Selection;
 use crate::why;
@@ -28,10 +29,12 @@ pub struct OfAll<T> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawnValues {
     pub kind: DrawnKind,
-    /// The turn (degrees) of a single shape whose sides are not along the axes of the drawing.
+    /// The turn (degrees) of a single shape whose sides are not along the axes of the drawing: the smallest one from where they are.
     pub turned: Option<f64>,
     /// The width and height of that shape along its own sides (mm): its box on the drawing has others.
     pub size: Option<[f64; 2]>,
+    /// Whether that width is the height of its record, and the other way round: a star with a corner up is a record turned by 90°.
+    pub swapped: bool,
     /// The corner radius (mm) of rectangles, 0 for sharp corners.
     pub radius: Option<OfAll<f64>>,
     /// The corners of polygons, the points of stars.
@@ -55,20 +58,42 @@ pub fn drawn_values(d: &ProjectData, sel: &Selection) -> Option<DrawnValues> {
     }
     let one = (shapes.len() == 1).then(|| shapes[0].primitive()).flatten();
     let turned = one.filter(|p| !p.is_upright() && drawn_as(shapes[0]) != Some(DrawnAs::Circle));
+    let own = turned.map(own_sides);
     let polygon = |l: &LoopData| match drawn_as(l) {
         Some(DrawnAs::Polygon { corners, ratio }) => Some((corners, ratio)),
         _ => None,
     };
     Some(DrawnValues {
         kind,
-        turned: turned.map(|p| p.turn_deg()),
-        size: turned.map(|p| p.extent()),
+        turned: own.map(|o| o.0),
+        size: own.map(|o| o.1),
+        swapped: own.is_some_and(|o| o.2),
         radius: of_all(&shapes, super::corner_radius),
         corners: of_all(&shapes, |l| polygon(l).map(|p| p.0)),
         ratio: of_all(&shapes, |l| polygon(l)?.1),
         off: why::editable(d, sel)
             .or_else(|| shapes.iter().find_map(|l| why::made_from_settings(d, l))),
     })
+}
+
+/// The turn (degrees) and size of `p` along its own sides, and whether the size is the other way round than in the record. Half a turn
+/// or a mirror gives the same sides. A polygon or star is upright with a corner up as well as to the right, so it is turned by 45° at
+/// most; which side of a rectangle or an ellipse is the width does not change with its turn.
+fn own_sides(p: &Primitive) -> (f64, [f64; 2], bool) {
+    let half = p.turn_deg().rem_euclid(180.0);
+    let turn = if half > 90.0 { half - 180.0 } else { half };
+    let [w, h] = p.extent();
+    if matches!(p.form(), Form::Polygon { .. }) && turn.abs() > 45.0 {
+        return (turn - 90.0 * turn.signum(), [h, w], true);
+    }
+    (turn, [w, h], false)
+}
+
+/// How many of the rectangles `sel` could not have the corner radius `typed` (mm) and have the largest that fits.
+pub fn radius_held(d: &ProjectData, sel: &Selection, typed: f64) -> usize {
+    let radii = d.loops.iter().filter(|l| sel.contains(&l.id));
+    let radii = radii.filter_map(super::corner_radius);
+    radii.filter(|r| typed - r >= MIN_SIZE_MM).count()
 }
 
 fn kind_of(l: &LoopData) -> DrawnKind {
@@ -182,6 +207,57 @@ mod tests {
         shapes::rotate_about(&mut l, 0.0, 0.0, 30.0);
         let (d, sel) = project(vec![l]);
         assert_eq!(drawn_values(&d, &sel).unwrap().size, None);
+    }
+
+    /// The turn is the smallest from where its sides are along the axes, and its width is the one it had there.
+    #[test]
+    fn the_turn_shown_is_the_smallest() {
+        let up = std::f64::consts::FRAC_PI_2;
+        let mirrored = {
+            let mut l = rect(0.0, 0.0);
+            shapes::mirror_x(&mut l, 0.0);
+            l
+        };
+        for (l, by, turn) in [
+            (rect(0.0, 0.0), 30.0, 30.0),
+            (rect(0.0, 0.0), 120.0, -60.0),
+            (rect(0.0, 0.0), 350.0, -10.0),
+            (mirrored, 30.0, 30.0),
+            (polygon(6, Some(0.5), up), 30.0, 30.0),
+            (polygon(6, Some(0.5), up), -10.0, -10.0),
+            (polygon(5, None, up), 10.0, 10.0),
+            (polygon(5, None, 0.0), 10.0, 10.0),
+            (polygon(5, None, 0.0), 80.0, -10.0),
+        ] {
+            let b = shapes::bbox(&l).unwrap();
+            let (w, h) = (b[2] - b[0], b[3] - b[1]);
+            let mut turned = l;
+            shapes::rotate_about(&mut turned, 20.0, 10.0, by);
+            let (d, sel) = project(vec![turned]);
+            let v = drawn_values(&d, &sel).unwrap();
+            let at = format!("{:?} by {by}", v.kind);
+            assert!((v.turned.unwrap() - turn).abs() < 1e-6, "{at}: {v:?}");
+            // turned back by the angle shown it is the drawn one, or lies on its side
+            let size = v.size.unwrap();
+            let want = if (by - turn).rem_euclid(180.0) == 0.0 {
+                [w, h]
+            } else {
+                [h, w]
+            };
+            let near = (0..2).all(|k| (size[k] - want[k]).abs() < 0.002);
+            assert!(near, "{at}: {size:?} {want:?}");
+            let own = d.loops[0].primitive().unwrap().extent();
+            assert_eq!(v.swapped, own != size, "{at}");
+        }
+    }
+
+    #[test]
+    fn a_radius_that_does_not_fit_is_counted() {
+        let (mut d, sel) = project(vec![rect(0.0, 3.0), rect(60.0, 3.0), rect(120.0, 10.0)]);
+        assert_eq!(radius_held(&d, &sel, 3.0), 0);
+        shapes::set_corner_radius(&mut d.loops[0], 15.0);
+        assert_eq!(radius_held(&d, &sel, 15.0), 3);
+        assert_eq!(radius_held(&d, &sel, 10.0), 1);
     }
 
     #[test]

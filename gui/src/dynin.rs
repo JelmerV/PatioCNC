@@ -2,10 +2,10 @@
 //! panel takes the exact values (position, length and angle, or width and height). The Path tool takes them as the Line
 //! tool does: its first node, then each next node by length and angle from the last (a corner, or with O an arc's
 //! through-point and then its end, `PenInput::place`).
-use crate::app::{App, Mode};
+use crate::app::{App, Level, Mode};
 use eframe::egui::{self, Key, Modifiers, Vec2};
-use patiocnc_core::curve::pen;
-use patiocnc_core::i18n::tr;
+use patiocnc_core::curve::{pen, MAX_ABS_MM};
+use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::model::LoopData;
 use patiocnc_core::shapes::{self, Drawing};
 
@@ -53,6 +53,13 @@ impl DynIn {
     /// The first field with something in it that is not a number: it must not count as empty.
     fn unreadable(&self) -> Option<usize> {
         (0..self.vals.len()).find(|&k| !self.vals[k].trim().is_empty() && self.value(k).is_none())
+    }
+    /// The first length typed that is larger than a drawing can be (mm).
+    fn too_large(&self) -> Option<(usize, f64)> {
+        let length = |k: usize| self.value(k).filter(|_| !self.is_angle(k)).map(|v| (k, v));
+        (0..self.vals.len())
+            .filter_map(length)
+            .find(|(_, v)| v.abs() > MAX_ABS_MM)
     }
     fn labels(&self) -> &'static [&'static str] {
         match self.kind {
@@ -440,7 +447,15 @@ pub fn drive(
                 });
         });
     d.focus = false;
-    if enter {
+    if let (true, Some((k, v))) = (enter, d.too_large()) {
+        let field = patiocnc_core::i18n::tr_dyn(labels[k]);
+        let msg = tr_f(
+            "{field}: {value} mm is too large. At most {max} mm is allowed.",
+            &[("field", &field), ("value", &v), ("max", &MAX_ABS_MM)],
+        );
+        app.say(Level::Error, msg);
+        (d.active, d.focus) = (k, true);
+    } else if enter {
         let res = hover.and_then(|h| evaluate(&d, last_point(app), h, zero));
         match res {
             Some(out) => {

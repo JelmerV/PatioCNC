@@ -1,16 +1,16 @@
 //! The values a drawn shape keeps, in the inspector (curves everywhere AC2a, decision AD3): the corner radius of a rectangle, the
 //! corners of a polygon, the points and the ratio of a star, and the width and height of a turned shape along its own sides. What they
 //! are is the core's answer (`shapes::drawn_values`), and a typed one goes to it as a frame of one undo step.
-use crate::app::App;
+use crate::app::{App, Level};
 use crate::fields::{number::len_kind as len, row::Section};
 use eframe::egui::Ui;
 use patiocnc_core::commands::curves::set_primitive_value;
 use patiocnc_core::curve::primitive::{PrimitiveValue, CORNERS, RATIO};
-use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_f, tr_nf};
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::FieldKind;
-use patiocnc_core::shapes::{drawn_values, DrawnKind, OfAll};
+use patiocnc_core::shapes::{drawn_values, radius_held, DrawnKind, OfAll};
 
 /// The rows for the selected shapes. The value typed in one of them.
 pub(super) fn fields(ui: &mut Ui, data: &ProjectData, sel: &Selection) -> Option<PrimitiveValue> {
@@ -44,10 +44,10 @@ pub(super) fn fields(ui: &mut Ui, data: &ProjectData, sel: &Selection) -> Option
             "Along the shape's own sides: it is turned, so its box on the drawing has another size",
         );
         rows = rows
-            .number("drawn_w", tr("Width"), len(0.01, 100000.), &mut w)
+            .number("drawn_w", tr("Own width"), len(0.01, 100000.), &mut w)
             .off(off)
             .tip(tip)
-            .number("drawn_h", tr("Height"), len(0.01, 100000.), &mut h)
+            .number("drawn_h", tr("Own height"), len(0.01, 100000.), &mut h)
             .beside()
             .off(off)
             .tip(tip);
@@ -102,7 +102,7 @@ pub(super) fn fields(ui: &mut Ui, data: &ProjectData, sel: &Selection) -> Option
     match v.turned {
         // to a tenth: a turn by hand has no round number
         Some(t) => {
-            let deg = (t * 10.0).round() / 10.0;
+            let deg = (t * 10.0).round() / 10.0 + 0.0;
             let turned = [("shape", &kind as &dyn std::fmt::Display), ("deg", &deg)];
             ui.strong(tr_f("{shape}, turned {deg}\u{b0}", &turned));
         }
@@ -112,9 +112,14 @@ pub(super) fn fields(ui: &mut Ui, data: &ProjectData, sel: &Selection) -> Option
         None => {}
     }
     let done = rows.show(ui);
+    let (width, height) = if v.swapped {
+        (PrimitiveValue::Height(w), PrimitiveValue::Width(h))
+    } else {
+        (PrimitiveValue::Width(w), PrimitiveValue::Height(h))
+    };
     [
-        ("drawn_w", PrimitiveValue::Width(w)),
-        ("drawn_h", PrimitiveValue::Height(h)),
+        ("drawn_w", width),
+        ("drawn_h", height),
         ("drawn_radius", PrimitiveValue::Radius(radius)),
         (
             "drawn_corners",
@@ -131,7 +136,21 @@ impl App {
     pub(crate) fn type_drawn_value(&mut self, sel: &Selection, value: PrimitiveValue) {
         let curve = self.edited_curve();
         let r = set_primitive_value(&mut self.doc, sel, value, true);
-        self.curve_command(r);
+        let done = self.curve_command(r).is_some();
+        if let (true, PrimitiveValue::Radius(typed)) = (done && sel.len() > 1, value) {
+            // of one shape the field shows the radius it has
+            let held = radius_held(self.doc.data(), sel, typed);
+            if held > 0 {
+                let r = format!("{} mm", (typed * 100.0).round() / 100.0);
+                let msg = tr_nf(
+                    held as u64,
+                    "A corner radius of {r} does not fit {n} rectangle: it has the largest that fits.",
+                    "A corner radius of {r} does not fit {n} rectangles: they have the largest that fits.",
+                    &[("r", &r), ("n", &held)],
+                );
+                self.say(Level::Info, msg);
+            }
+        }
         // the same corners have the same numbers, until there are more or fewer of them
         let count = |c: &Option<(_, std::rc::Rc<patiocnc_core::curve::Contour>)>| {
             c.as_ref().map(|(_, c)| c.node_count())
@@ -348,6 +367,42 @@ mod tests {
         let p = p.expect("still a rectangle");
         assert_eq!(p.extent(), [90.0, 40.0]);
         assert!((p.turn_deg() - 30.0).abs() < 1e-6);
+    }
+
+    /// A turned star has the box on the drawing and its own size, by different names; its own width stays across its points.
+    #[test]
+    fn a_turned_star_names_its_own_size_and_smallest_turn() {
+        let mut app = Rig::new(&[polygon(Some(0.5))]).app;
+        app.edit(None, |d| {
+            shapes::rotate_about(&mut d.loops[0], 60.0, 60.0, 30.0)
+        });
+        let mut r = Rig::of(app);
+        assert!(r.says("Star, turned 30\u{b0}"), "{:?}", r.texts);
+        for one in ["Width", "Height", "Own width", "Own height"] {
+            let n = r.texts.iter().filter(|t| *t == one).count();
+            assert_eq!(n, 1, "{one}: {:?}", r.texts);
+        }
+        r.type_in("drawn_h", "80");
+        let p = *r.app.doc.data().loops[0].primitive().expect("a star");
+        // the record's first axis goes through a point, as the height does of a star with a point up
+        assert!((p.extent()[0] - 80.0).abs() < 1e-9, "{p:?}");
+        assert!((p.extent()[1] - 25.0 * 3f64.sqrt()).abs() < 1e-9, "{p:?}");
+    }
+
+    #[test]
+    fn a_radius_that_does_not_fit_every_rectangle_is_said() {
+        let low = Drawing::Rect {
+            a: [100.0, 20.0],
+            b: [160.0, 30.0],
+            radius: 0.0,
+        };
+        let mut r = Rig::new(&[rect(20.0, 4.0), low]);
+        r.type_in("drawn_radius", "4");
+        assert_eq!(r.app.ui.error, None, "it fits both");
+        r.type_in("drawn_radius", "12");
+        let said = r.app.ui.error.clone().unwrap_or_default();
+        assert!(said.contains("12 mm does not fit 1 rectangle:"), "{said}");
+        assert!(r.says("Mixed"));
     }
 
     #[test]

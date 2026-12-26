@@ -487,3 +487,27 @@ fn fillet_rounds_the_corner_picked_on_a_drawn_rectangle() {
         assert!(p.contains(&corner), "{corner:?} stays");
     }
 }
+
+/// A typed length far out of range adds nothing and says which one it is and what is allowed.
+#[test]
+fn a_typed_length_that_is_too_large_is_named() {
+    for (mode, values, name) in [
+        (Mode::Rect, &["20", "30", "60", "9000000"][..], "Height"),
+        (Mode::Ellipse, &["20", "-9000000", "60", "40"], "Y"),
+        (Mode::Polygon, &["20", "30", "9000000", "10"], "Radius"),
+        (Mode::Line, &["9000000", "30"], "X"),
+        (Mode::Point, &["20", "9000000"], "Y"),
+    ] {
+        let mut r = Rig::tool(mode);
+        r.frame(vec![Event::PointerMoved(at(10.0, 10.0))]);
+        r.type_values(values);
+        r.key(Key::Enter);
+        let said = r.said();
+        assert!(said.starts_with(&format!("{name}: ")), "{mode:?}: {said}");
+        assert!(said.contains("9000000 mm") && said.contains("500000 mm"));
+        assert!(r.app.doc.data().loops.is_empty() && r.app.canvas.poly.is_empty());
+        let open = r.app.canvas.dyn_in.as_ref().expect("the values stay");
+        assert_eq!(open.vals.len(), values.len());
+        assert!(open.vals[open.active].contains("9000000"));
+    }
+}

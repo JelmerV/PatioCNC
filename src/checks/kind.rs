@@ -15,7 +15,8 @@ pub enum Kind {
     HolderStock,
     TooSmall,
     Overcut,
-    Setting,
+    /// The tool does not lift clear of the stock.
+    SafeHeight,
     // the order of the operations and what a Chamfer's tip runs in (`sequence`)
     CutLoose,
     LooseOrder,
@@ -30,6 +31,17 @@ pub enum Kind {
     PlugReach,
     PlugMismatch,
     // what only the finished job tells (`job`)
+    DeeperThanStock,
+    ToolLoad,
+    ToolNotUsed,
+    TabsLeftOut,
+    NotCut,
+    NotAsDrawn,
+    ToolNumbers,
+    /// What the machine's post warns of.
+    Post,
+    /// Any other warning of the generator.
+    Setting,
     Program,
     NoToolpath,
     Unchecked,
@@ -46,6 +58,18 @@ impl Kind {
     /// The findings that name clamps (`Finding::clamps`): the cutter or the holder runs into one.
     pub fn about_clamps(self) -> bool {
         matches!(self, Kind::Clamp | Kind::Holder)
+    }
+    /// The findings that count moves (`Finding::count`): the others count shapes, pieces or tabs, and say how many.
+    pub fn counts_moves(self) -> bool {
+        matches!(
+            self,
+            Kind::Clamp
+                | Kind::Holder
+                | Kind::RapidCut
+                | Kind::Shank
+                | Kind::OutOfArea
+                | Kind::PlugReach
+        )
     }
     /// An error rather than a warning, wherever it is shown or counted: a collision with a clamp. No finding stops an export.
     pub fn is_error(self) -> bool {
@@ -68,6 +92,10 @@ impl Kind {
             | Kind::Spoilboard
             | Kind::OutOfArea
             | Kind::ZTravel
+            | Kind::SafeHeight
+            | Kind::DeeperThanStock
+            | Kind::ToolNumbers
+            | Kind::TabsLeftOut
             | Kind::CutLoose
             | Kind::LooseOrder => 1,
             k if k.is_info() => 3,
@@ -88,6 +116,15 @@ impl Kind {
             Kind::TooSmall => tr("Shape smaller than the tool"),
             Kind::Overcut => tr("Tool cuts past the design"),
             Kind::Setting => tr("Check the settings"),
+            Kind::SafeHeight => tr("Safe height too low"),
+            Kind::DeeperThanStock => tr("Deeper than the stock"),
+            Kind::ToolLoad => tr("Hard on the tool"),
+            Kind::ToolNotUsed => tr("Chosen tool not used"),
+            Kind::TabsLeftOut => tr("Holding tabs left out"),
+            Kind::NotCut => tr("Shapes left out"),
+            Kind::NotAsDrawn => tr("Not cut as drawn"),
+            Kind::ToolNumbers => tr("Tool numbers differ between files"),
+            Kind::Post => tr("Left out by the post processor"),
             Kind::CutLoose => tr("Part cut loose"),
             Kind::LooseOrder => tr("Cut in a loose part"),
             Kind::ChamferOrder => tr("Chamfer out of order"),

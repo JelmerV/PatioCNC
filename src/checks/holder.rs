@@ -1,5 +1,5 @@
 //! The tool holder against the stock: the tool goes deeper than it sticks out of its holder, beside material that still stands.
-use super::{op_name, tool_of, Finding, Kind};
+use super::{named, op_name, tool_of, Finding, Kind};
 use crate::i18n::tr_f;
 use crate::model::ProjectData;
 use crate::moves::Move;
@@ -34,8 +34,8 @@ pub fn holder_of(d: &ProjectData, op: usize, role: ToolRole) -> Option<Holder> {
 pub(super) struct Watch {
     /// Where it looked last: the move's operation and the tool's tip.
     last: Option<(usize, [f64; 3])>,
-    /// The operations with a finding already.
-    done: Vec<usize>,
+    /// The operations with a finding already, each with the tool it names.
+    done: Vec<(usize, ToolRole)>,
 }
 
 impl Watch {
@@ -52,7 +52,10 @@ impl Watch {
     ) -> Option<Finding> {
         let m = &moves[i];
         let under = |z: f64| z + holder.stick;
-        if under(m.from[2].min(m.to[2])) >= 0.0 || holder.r <= r || self.done.contains(&m.op) {
+        if under(m.from[2].min(m.to[2])) >= 0.0
+            || holder.r <= r
+            || self.done.contains(&(m.op, m.role))
+        {
             return None;
         }
         let far = holder.r / 4.0;
@@ -76,7 +79,7 @@ impl Watch {
             if into <= 0.05 {
                 continue;
             }
-            self.done.push(m.op);
+            self.done.push((m.op, m.role));
             // the first touch is shallow: what the tool needs is the deepest the operation takes it
             let same = moves.iter().filter(|n| (n.op, n.role) == (m.op, m.role));
             let deep = same.map(|n| -n.to[2]).fold(-p[2], f64::max);
@@ -88,9 +91,10 @@ impl Watch {
                 count: 1,
                 clamps: vec![],
                 msg: tr_f(
-                    "{op}: the tool holder runs into the stock, first at {x}, {y} mm: the tool goes {d} mm deep and only {stick} mm of it shows below the holder. Let it stick out further than {d} mm, use a longer tool or cut less deep.",
+                    "{op}: the holder of the {tool} hits the stock near {x}, {y} mm: the tool cuts {d} mm deep but sticks out only {stick} mm. Let it stick out more than {d} mm, or cut less deep.",
                     &[
                         ("op", &op_name(d, m.op)),
+                        ("tool", &tool_of(d, m.op, m.role).map_or("", named)),
                         ("x", &format!("{:.1}", p[0])),
                         ("y", &format!("{:.1}", p[1])),
                         ("d", &format!("{deep:.1}")),

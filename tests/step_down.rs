@@ -461,7 +461,7 @@ fn profile_depth_at_the_stock_boundary_across_origins_and_air_lifts() {
     for zr in ["ll", "lr", "ul", "ur", "c"] {
         for (zm, zh) in [("top", 0.0), ("h", 0.0), ("h", 1.25)] {
             for air in [false, true] {
-                for depth in [2.99, 3.0, 3.01] {
+                for depth in [2.99, 3.0, 3.01, 3.3, 3.31] {
                     let d = &mut f.data;
                     d.stock.zr = zr.into();
                     d.stock.zm = zm.into();
@@ -478,7 +478,7 @@ fn profile_depth_at_the_stock_boundary_across_origins_and_air_lifts() {
                         out.notes
                             .iter()
                             .any(|n| n.op == Some(0) && n.code == NoteCode::DepthExceedsStock),
-                        depth > d.stock.t,
+                        depth > 3.3,
                         "{case}"
                     );
                     let lift = if air { 10.0 } else { 0.0 };

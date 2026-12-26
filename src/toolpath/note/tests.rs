@@ -1,13 +1,10 @@
 use super::*;
 #[test]
 fn a_note_keeps_its_text_and_knows_its_operation() {
-    let n = Note::of_op(2, depth_note("Op 3: "));
-    assert_eq!(
-        (n.level, n.op, n.code),
-        (NoteLevel::Warning, Some(2), NoteCode::DepthExceedsStock)
-    );
-    assert_eq!(n.text, "⚠ Op 3: depth exceeds stock thickness.");
-    assert_eq!(n.plain(), "depth exceeds stock thickness.");
+    let n = Note::of_op(2, "⚠ Op 3: the depth is odd.".into());
+    assert_eq!((n.level, n.op), (NoteLevel::Warning, Some(2)));
+    assert_eq!(n.text, "⚠ Op 3: the depth is odd.");
+    assert_eq!(n.plain(), "the depth is odd.");
     let e = Note::of_op(0, no_shapes_note(0));
     assert_eq!((e.level, e.code), (NoteLevel::Info, NoteCode::NoShapes));
     assert_eq!(format!("{e}"), "Op 1 has no shapes.");

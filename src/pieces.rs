@@ -202,12 +202,7 @@ pub fn generate_parts_cached(
     cancel: &crate::toolpath::Cancel,
 ) -> Result<Vec<PartOutput>, crate::toolpath::GenError> {
     // an inlay on a repeated Part or live array has no one placement: refused before anything is expanded
-    if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() {
-        return Err(crate::toolpath::GenError::failed(
-            crate::toolpath::NoteCode::InlayPlacement,
-            e,
-        ));
-    }
+    crate::toolpath::inlays_placed_once(data)?;
     let (main, pieces) = split_for_generation(data)?;
     let ids: Vec<usize> = pieces.iter().map(|p| p.op_index).collect();
     let mut out_main = crate::toolpath::generate_cached(&main, units, cache, cancel)?;
@@ -224,6 +219,8 @@ pub fn generate_parts_cached(
         piece: None,
         out: out_main,
     }];
+    // the program of a piece does not know which of its points another one drills
+    let whole = crate::expand::cutting(data);
     for pj in pieces {
         if cancel.is_cancelled() {
             return Err(crate::toolpath::GenError::Cancelled);
@@ -233,6 +230,7 @@ pub fn generate_parts_cached(
         out.notes.retain(|n| {
             !(n.code == crate::toolpath::NoteCode::NoShapes && n.op != Some(pj.op_index))
         });
+        crate::toolpath::count_points_left_out(&mut out.notes, &whole);
         // the header says what this file is: the plug's piece, not "the stock"
         let replaces = pj.op_index_piece_same(data);
         // the comment is "(Stock ...)" or, in a post that writes "; " comments (Marlin), "; Stock ..."
@@ -673,7 +671,7 @@ mod tests {
                 .out
                 .notes
                 .iter()
-                .any(|n| n.contains("stock thickness")),
+                .any(|n| n.code == crate::toolpath::NoteCode::DepthExceedsStock),
             "{:?}",
             parts[1].out.notes
         );
@@ -682,7 +680,7 @@ mod tests {
                 .out
                 .notes
                 .iter()
-                .any(|n| n.contains("stock thickness")),
+                .any(|n| n.code == crate::toolpath::NoteCode::DepthExceedsStock),
             "{:?}",
             parts[0].out.notes
         );

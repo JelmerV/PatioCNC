@@ -191,7 +191,7 @@ fn skipped_open_shapes_are_said_alike_everywhere() {
     rig.open();
     agree(&mut rig, 1);
     let weak = rig.ctx.global_style().visuals.weak_text_color();
-    let said = "2 open shapes are skipped";
+    let said = "2 open shapes are left out";
     assert_ne!(rig.texts(said)[0].1, weak);
     assert!(rig.text("moves)").is_none(), "it counts shapes");
     // it is known at once: while the toolpath is checked it is neither grey nor counted again
@@ -237,7 +237,7 @@ fn skipped_open_shapes_are_said_without_a_program() {
         (None, 1, false)
     );
     assert_eq!(rig.counted().len(), 1);
-    assert!(rig.text("2 open shapes are skipped").is_some());
+    assert!(rig.text("2 open shapes are left out").is_some());
     assert!(rig.text(unavailable(&rig.app.tp).unwrap()).is_some());
 }
 
@@ -254,7 +254,7 @@ fn skipped_open_shapes_are_asked_about_before_an_export() {
     rig.app.export_gcode_dialog();
     assert!(rig.app.ui.win.export_warn && !rig.app.ui.win.export);
     rig.settle();
-    assert!(rig.text("2 open shapes are skipped").is_some());
+    assert!(rig.text("2 open shapes are left out").is_some());
     answer(&mut rig);
     rig.app.export_gcode_dialog();
     assert!(!rig.app.ui.win.export_warn && rig.app.ui.win.export);
@@ -265,7 +265,7 @@ fn skipped_open_shapes_are_asked_about_before_an_export() {
     assert!(rig.app.ui.win.export_warn);
     rig.settle();
     assert!(rig.text("2 warnings").is_some(), "the number of the header");
-    assert!(rig.text(DEEP).is_some() && rig.text("2 open shapes are skipped").is_some());
+    assert!(rig.text(DEEP).is_some() && rig.text("2 open shapes are left out").is_some());
     answer(&mut rig);
 }
 

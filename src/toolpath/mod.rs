@@ -19,6 +19,7 @@ pub mod oppath;
 mod order;
 mod pipeline;
 mod plan;
+mod points;
 mod readback;
 mod runs;
 mod sanity;
@@ -35,6 +36,8 @@ pub use input::relief_depth;
 pub use note::{Category, Context, Note, NoteCode, NoteLevel, PostRef, Remedy, Unit, Value};
 pub use oppath::{Cancel, GenError};
 pub use plan::finish_depths;
+pub(crate) use points::count_points_left_out;
+pub(crate) use sanity::inlays_placed_once;
 pub use strategy::chamfer::{chamfer_cut, chamfer_preview, ChamferCut};
 pub(crate) use strategy::inlay::FLOOR_RIDGE;
 pub use strategy::STRATEGIES;
@@ -566,6 +569,7 @@ pub fn generate_cached_with(
     for n in &mut emitted.notes {
         pipeline::on_card(n, &job.data);
     }
+    count_points_left_out(&mut emitted.notes, &job.data);
     notes.append(&mut emitted.notes);
     let program = pipeline::finish_program(&mut e, &emitted, &mut notes, &job, start_at, to)?;
     let cut_len: f64 = e
@@ -913,7 +917,7 @@ pub(crate) mod tests {
         assert_eq!(plunges.len(), 2);
         assert!((plunges[0][0] - 20.0).abs() < 1e-6 && (plunges[1][0] - 40.0).abs() < 1e-6);
         assert!(
-            !o.notes.iter().any(|n| n.contains("not circles")),
+            !o.notes.iter().any(|n| n.code == NoteCode::DrillNonCircle),
             "{:?}",
             o.notes
         );
@@ -945,7 +949,7 @@ pub(crate) mod tests {
             crate::ids::OperationId::from_wire(1),
         ));
         let o = generate(&d, Units::Metric).unwrap();
-        assert!(o.notes.iter().any(|n| n.contains("wider than the tool")));
+        assert!(o.notes.iter().any(|n| n.code == NoteCode::DrillHoleWider));
     }
 
     #[test]

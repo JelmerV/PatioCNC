@@ -3,7 +3,9 @@
 //! - **tab cut through**: a holding tab that another cut (mostly the one round the next part) runs through, so it holds nothing;
 //! - **cut loose**: the piece inside a profile that goes through the stock, cut inside its shape or on the line, with no tabs.
 //!   The part an outside profile frees is in `sequence`.
-use super::sequence::{cleared, depth_of, finding, marked, on_outline, tabs_do_not_fit, through};
+use super::sequence::{
+    cleared, depth_of, finding, hold_them, marked, no_tabs, on_outline, tabs_do_not_fit, through,
+};
 use super::{op_name, region_of, tool_of, Finding, Kind};
 use crate::clip::{self, BoolKind, Path};
 use crate::i18n::{tr, tr_f, tr_nf};
@@ -117,7 +119,7 @@ fn too_close(d: &ProjectData, out: &Output, j: usize, r: f64) -> Option<Finding>
         j,
         [at[0], at[1], 0.0],
         tr_f(
-            "{op}: {n} parts need more than the {w} mm the tool cuts between them. It does not go between them now and they stay joined, first near {x}, {y} mm. Move them apart or use a smaller tool.",
+            "{op}: {n} parts stay joined, first near {x}, {y} mm: there is no room for the {w} mm the tool cuts between them. Move them apart, or use a smaller tool.",
             &[
                 ("op", &op_name(d, j)),
                 ("n", &joined),
@@ -145,31 +147,56 @@ fn cut_apart_by_another(d: &ProjectData, j: usize, r: f64, parts: &[&Path]) -> b
     })
 }
 
-/// What profile `j`, of cutter radius `r`, leaves standing inside its shapes: outer outlines and the holes in them, each set with how far
-/// (mm) its outlines lie from the drawn ones.
+/// What profile `j`, of cutter radius `r`, leaves standing inside its shapes: see [`standing_inside`].
 fn left_inside(d: &ProjectData, j: usize, r: f64) -> Vec<(Vec<Path>, f64)> {
+    let (id, kind) = (d.ops[j].id, d.ops[j].p.kind);
+    if kind == OpKind::Inside {
+        return standing_inside(kind, &region_of(d, j), &[], r);
+    }
+    let mut seen = std::collections::HashSet::new();
+    let closed: Vec<Path> = (d.loops.iter())
+        .filter(|l| {
+            l.uses_operation(id)
+                && l.closed()
+                && l.pts.len() / 2 > 2
+                && seen.insert(crate::outlines::key(&l.pts))
+        })
+        .map(|l| l.path())
+        .collect();
+    standing_inside(kind, &[], &closed, r)
+}
+
+/// Whether a profile of cutter radius `r` that goes through the stock, with no tabs, cuts something loose that is worth a warning.
+pub(crate) fn cuts_loose(kind: OpKind, region: &[Path], closed: &[Path], r: f64) -> bool {
+    if kind == OpKind::Outside {
+        return !region.is_empty();
+    }
+    (standing_inside(kind, region, closed, r).iter())
+        .any(|(set, _)| set.iter().any(|p| !is_chip(p)))
+}
+
+/// What a profile of cutter radius `r` leaves standing inside its shapes: outer outlines and the holes in them, each set with how far
+/// (mm) its outlines lie from the drawn ones. An Inside profile cuts along its `region`, one on the line along each `closed` outline.
+fn standing_inside(
+    kind: OpKind,
+    region: &[Path],
+    closed: &[Path],
+    r: f64,
+) -> Vec<(Vec<Path>, f64)> {
     let grow = |p: &[Path], by: f64| clip::offset(p, by * S, S * 0.01);
-    if d.ops[j].p.kind == OpKind::Inside {
-        let region = region_of(d, j);
+    if kind == OpKind::Inside {
         // an island comes free as well, where the cutter gets all the way round it
-        let track = grow(&region, -r);
+        let track = grow(region, -r);
         let islands: Vec<Path> = (track.iter().filter(|p| clip::area(p) < 0.0))
             .flat_map(|p| grow(&[p.iter().rev().copied().collect()], -r))
             .collect();
         let islands = clip::boolean(BoolKind::Difference, &islands, &grow(&track, r));
-        return vec![(grow(&region, -2.0 * r), 2.0 * r), (islands, 0.0)];
+        return vec![(grow(region, -2.0 * r), 2.0 * r), (islands, 0.0)];
     }
     // On the line follows every outline, one inside another too: all they enclose, less the slots along them
-    let id = d.ops[j].id;
-    let mut seen = std::collections::HashSet::new();
     let (mut within, mut slots) = (Vec::new(), Vec::new());
-    for l in d.loops.iter().filter(|l| {
-        l.uses_operation(id)
-            && l.closed()
-            && l.pts.len() / 2 > 2
-            && seen.insert(crate::outlines::key(&l.pts))
-    }) {
-        let shape = clip::simplify_even_odd(&[l.path()]);
+    for l in closed {
+        let shape = clip::simplify_even_odd(std::slice::from_ref(l));
         let (inner, outer) = (grow(&shape, -r), grow(&shape, r));
         slots.extend(clip::boolean(BoolKind::Difference, &outer, &inner));
         within.extend(inner);
@@ -210,13 +237,12 @@ fn loose_piece(d: &ProjectData, out: &Output, j: usize, r: f64) -> Option<Findin
         .map(|(_, (p, _))| p)
         .collect();
     let at = middle(&loose)?;
-    let msg = if tabbed(d, j) && o.p.tab_pts.is_none() {
-        tabs_do_not_fit(d, j, at)
-    } else if o.p.kind == OpKind::Inside {
+    let (what_to_do, remedy) = hold_them(d, j, loose.len());
+    let what = if o.p.kind == OpKind::Inside {
         tr_nf(
             loose.len() as u64,
-            "{op} cuts a piece free inside its shape, near {x}, {y} mm: it goes through the stock with no holding tabs, so the piece can tip into the tool or be thrown. Turn on holding tabs, or cut a Pocket there instead.",
-            "{op} cuts {n} pieces free inside its shapes, one near {x}, {y} mm: it goes through the stock with no holding tabs, so the pieces can tip into the tool or be thrown. Turn on holding tabs, or cut a Pocket there instead.",
+            "{op} cuts a piece loose inside its shape near {x}, {y} mm, with no holding tabs: it can tip into the tool or be thrown.",
+            "{op} cuts {n} pieces loose inside its shapes, one near {x}, {y} mm, with no holding tabs: they can tip into the tool or be thrown.",
             &[
                 ("op", &op_name(d, j)),
                 ("x", &format!("{:.1}", at[0])),
@@ -226,8 +252,8 @@ fn loose_piece(d: &ProjectData, out: &Output, j: usize, r: f64) -> Option<Findin
     } else {
         tr_nf(
             loose.len() as u64,
-            "{op} cuts the piece inside its line free, near {x}, {y} mm: it goes through the stock with no holding tabs, so the piece can tip into the tool or be thrown. Turn on holding tabs, or cut it a little less deep to leave a thin skin at the bottom.",
-            "{op} cuts {n} pieces inside its lines free, one near {x}, {y} mm: it goes through the stock with no holding tabs, so the pieces can tip into the tool or be thrown. Turn on holding tabs, or cut it a little less deep to leave a thin skin at the bottom.",
+            "{op} cuts the piece inside its line loose near {x}, {y} mm, with no holding tabs: it can tip into the tool or be thrown.",
+            "{op} cuts {n} pieces inside its lines loose, one near {x}, {y} mm, with no holding tabs: they can tip into the tool or be thrown.",
             &[
                 ("op", &op_name(d, j)),
                 ("x", &format!("{:.1}", at[0])),
@@ -235,8 +261,13 @@ fn loose_piece(d: &ProjectData, out: &Output, j: usize, r: f64) -> Option<Findin
             ],
         )
     };
+    let (msg, remedy) = if no_tabs(d, j).is_none() && o.p.tab_pts.is_none() {
+        (tabs_do_not_fit(d, j, loose.len(), at), None)
+    } else {
+        (format!("{what} {what_to_do}"), remedy)
+    };
     let mut f = finding(out, Kind::CutLoose, j, [at[0], at[1], 0.0], msg);
-    f.count = loose.len();
+    (f.count, f.remedy) = (loose.len(), remedy);
     Some(f)
 }
 
@@ -246,18 +277,11 @@ fn is_chip(p: &Path) -> bool {
         || clip::offset(std::slice::from_ref(p), -CHIP / 2.0 * S, S * 0.01).is_empty()
 }
 
-/// Whether operation `j` is set to leave holding tabs that are high and wide enough to be one.
-fn tabbed(d: &ProjectData, j: usize) -> bool {
-    let p = &d.ops[j].p;
-    let h = p.tab_h.unwrap_or(2.0);
-    p.tabs && h > 0.0 && h < depth_of(d, j) - 1e-6 && p.tab_w.unwrap_or(5.0) > 0.0
-}
-
 /// Whether operation `j`'s holding tabs hold the piece with the outline `piece`, `off` mm from the shape's outline; `r` is the cutter's
 /// radius.
 fn held(d: &ProjectData, out: &Output, j: usize, piece: &Path, [off, r]: [f64; 2]) -> bool {
     let o = &d.ops[j];
-    if !tabbed(d, j) {
+    if no_tabs(d, j).is_some() {
         return false;
     }
     match &o.p.tab_pts {
@@ -348,7 +372,38 @@ fn tabs(d: &ProjectData, out: &Output) -> Vec<Tab> {
     tabs
 }
 
+/// The holding tabs of an operation that other cuts leave nothing of, each with the operation that cut it, and how many it has.
+struct Gone {
+    op: usize,
+    tabs: Vec<(Tab, usize)>,
+    all: usize,
+}
+
+/// The middle of every holding tab of the operations that go through the stock, with its operation and whether it is cut away.
+pub(super) fn tabs_standing(d: &ProjectData, out: &Output) -> Vec<(usize, [f64; 2], bool)> {
+    let gone = tabs_gone(d, out);
+    let cut = |t: &Tab| {
+        let mut of = gone.iter().filter(|g| g.op == t.op).flat_map(|g| &g.tabs);
+        of.any(|(g, _)| g.mid == t.mid)
+    };
+    let all = tabs(d, out);
+    all.iter().map(|t| (t.op, t.mid, cut(t))).collect()
+}
+
 fn tabs_cut(d: &ProjectData, out: &Output) -> Vec<Finding> {
+    let gone = tabs_gone(d, out);
+    let of = |g: &Gone| {
+        let (first, by) = g.tabs.first()?;
+        let at = [first.mid[0], first.mid[1], first.level];
+        let msg = tab_message(d, g.op, *by, first, [g.tabs.len(), g.all]);
+        let mut f = finding(out, Kind::TabCut, g.op, at, msg);
+        f.count = g.tabs.len();
+        Some(f)
+    };
+    gone.iter().filter_map(of).collect()
+}
+
+fn tabs_gone(d: &ProjectData, out: &Output) -> Vec<Gone> {
     let mut tabs = tabs(d, out);
     let Some(size) = tabs.iter().map(|t| t.size).reduce(f64::max) else {
         return Vec::new();
@@ -392,7 +447,8 @@ fn tabs_cut(d: &ProjectData, out: &Output) -> Vec<Finding> {
     }
     let mut found = Vec::new();
     for j in 0..d.ops.len() {
-        let mut mine: Vec<&Tab> = tabs.iter().filter(|t| t.op == j).collect();
+        let (mut mine, rest): (Vec<Tab>, _) = tabs.into_iter().partition(|t| t.op == j);
+        tabs = rest;
         let r = radius(d, j).unwrap_or(0.0);
         if !mine.is_empty() && d.ops[j].p.kind != OpKind::Outside {
             // a tab on a core too small to be thrown holds nothing that matters. That is only sure in a small shape on its own: one that is
@@ -440,8 +496,9 @@ fn tabs_cut(d: &ProjectData, out: &Output) -> Vec<Finding> {
             });
         }
         // the operation that cut it, for each tab of which not half of the rows still reach from wall to wall
-        let gone: Vec<(&Tab, usize)> = mine
-            .iter()
+        let all = mine.len();
+        let gone: Vec<(Tab, usize)> = mine
+            .into_iter()
             .filter_map(|t| {
                 let rows = t.cut.chunks(POINTS);
                 let whole = rows.filter(|row| row.iter().all(Option::is_none)).count();
@@ -450,17 +507,15 @@ fn tabs_cut(d: &ProjectData, out: &Output) -> Vec<Finding> {
                     .iter()
                     .flatten()
                     .next())?;
-                (2 * whole < ROWS).then_some((*t, *by))
+                let by = *by;
+                (2 * whole < ROWS).then_some((t, by))
             })
             .collect();
-        let Some((first, by)) = gone.first().copied() else {
-            continue;
-        };
-        let at = [first.mid[0], first.mid[1], first.level];
-        let msg = tab_message(d, j, by, first, [gone.len(), mine.len()]);
-        let mut f = finding(out, Kind::TabCut, j, at, msg);
-        f.count = gone.len();
-        found.push(f);
+        found.push(Gone {
+            op: j,
+            tabs: gone,
+            all,
+        });
     }
     found
 }
@@ -477,7 +532,7 @@ fn tab_message(d: &ProjectData, j: usize, by: usize, first: &Tab, [n, all]: [usi
     let under = depth_of(d, j) - d.stock.t;
     if by == j && p.tab_h.unwrap_or(2.0) <= under + 1e-6 {
         return tr_f(
-            "{op}: its holding tabs stand below the stock and hold nothing: it goes {under} mm through, and they are no higher than that. Make the tabs higher or cut less deep.",
+            "{op}: its holding tabs are below the stock and hold nothing, because it cuts {under} mm through. Make the tabs higher, or cut less deep.",
             &[("op", &op), ("under", &format!("{under:.1}"))],
         );
     }
@@ -500,8 +555,8 @@ fn tab_message(d: &ProjectData, j: usize, by: usize, first: &Tab, [n, all]: [usi
     if by == j && !beside {
         return tr_nf(
             n as u64,
-            "{op}: {n} of its {all} holding tabs does not hold, because another stretch of its own cut runs through it, at {x}, {y} mm. Move the tab, or make it narrower.",
-            "{op}: {n} of its {all} holding tabs do not hold, because other stretches of its own cut run through them, first at {x}, {y} mm. Move the tabs, or make them fewer or narrower.",
+            "{op}: {n} of its {all} holding tabs is cut through by its own cut, at {x}, {y} mm. Move the tab, or make it narrower.",
+            "{op}: {n} of its {all} holding tabs are cut through by its own cut, first at {x}, {y} mm. Move the tabs, or make them fewer or narrower.",
             &[("op", &op), ("all", &all), ("x", &x), ("y", &y)],
         );
     }
@@ -512,8 +567,8 @@ fn tab_message(d: &ProjectData, j: usize, by: usize, first: &Tab, [n, all]: [usi
     };
     tr_nf(
         n as u64,
-        "{op}: {n} of its {all} holding tabs does not hold, because {other} runs through it, at {x}, {y} mm. Move the tab, or leave at least {room} mm between the parts.",
-        "{op}: {n} of its {all} holding tabs do not hold, because {other} runs through them, first at {x}, {y} mm. Move the tabs, or leave at least {room} mm between the parts.",
+        "{op}: {n} of its {all} holding tabs is cut through by {other}, at {x}, {y} mm. Move the tab, or leave at least {room} mm between the parts.",
+        "{op}: {n} of its {all} holding tabs are cut through by {other}, first at {x}, {y} mm. Move the tabs, or leave at least {room} mm between the parts.",
         &[
             ("op", &op),
             ("all", &all),

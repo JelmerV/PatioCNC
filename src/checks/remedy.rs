@@ -51,20 +51,32 @@ impl Kind {
         let set = |setting| Remedy::Setting { op, setting };
         let tool = |role| Remedy::Tool { op, role };
         match self {
-            Kind::TooDeep | Kind::Spoilboard | Kind::PlugMismatch => set(Setting::Depth),
-            Kind::Shank | Kind::HolderStock | Kind::TooSmall | Kind::Overcut | Kind::NoToolpath => {
-                tool(ToolRole::Main)
+            Kind::TooDeep | Kind::Spoilboard | Kind::DeeperThanStock | Kind::PlugMismatch => {
+                set(Setting::Depth)
             }
+            Kind::Shank
+            | Kind::HolderStock
+            | Kind::TooSmall
+            | Kind::Overcut
+            | Kind::NoToolpath
+            | Kind::ToolLoad
+            | Kind::ToolNotUsed => tool(ToolRole::Main),
             // the clamps are part of the job setup, with the stock they hold
             Kind::Clamp | Kind::Holder | Kind::StockExceedsMachine => Remedy::Stock,
-            // the work area, the Z travel and the safe height are the machine's
-            Kind::OutOfArea | Kind::ZTravel | Kind::RapidCut => Remedy::Machine,
-            Kind::CutLoose => set(Setting::Tabs),
+            // the work area, the Z travel, the safe height and the tool rack are the machine's
+            Kind::OutOfArea
+            | Kind::ZTravel
+            | Kind::RapidCut
+            | Kind::SafeHeight
+            | Kind::ToolNumbers => Remedy::Machine,
+            Kind::CutLoose | Kind::TabsLeftOut => set(Setting::Tabs),
             Kind::TabCut => set(Setting::TabLayout),
             Kind::ChamferReach => set(Setting::Overrun),
             Kind::ZeroMismatch => set(Setting::PieceStock),
             Kind::PlugReach => set(Setting::Piece),
             Kind::TooClose
+            | Kind::NotCut
+            | Kind::NotAsDrawn
             | Kind::OutsideStock
             | Kind::NoOperation
             | Kind::OpenContour
@@ -74,6 +86,7 @@ impl Kind {
             | Kind::ChamferOrder
             | Kind::AllSkipped
             | Kind::Setting
+            | Kind::Post
             | Kind::Program
             | Kind::Unchecked => Remedy::None,
         }
@@ -121,10 +134,19 @@ mod tests {
             (Kind::HolderStock, tool.clone()),
             (Kind::TooSmall, tool.clone()),
             (Kind::Overcut, tool.clone()),
-            (Kind::NoToolpath, tool),
             (Kind::Program, Remedy::None),
             (Kind::Unchecked, Remedy::None),
             (Kind::Setting, Remedy::None),
+            (Kind::Post, Remedy::None),
+            (Kind::SafeHeight, Remedy::Machine),
+            (Kind::ToolNumbers, Remedy::Machine),
+            (Kind::DeeperThanStock, set(Setting::Depth)),
+            (Kind::TabsLeftOut, set(Setting::Tabs)),
+            (Kind::NotCut, shapes.clone()),
+            (Kind::NotAsDrawn, shapes.clone()),
+            (Kind::ToolLoad, tool.clone()),
+            (Kind::ToolNotUsed, tool.clone()),
+            (Kind::NoToolpath, tool),
             (Kind::CutLoose, set(Setting::Tabs)),
             (Kind::LooseOrder, Remedy::None),
             (Kind::ChamferOrder, Remedy::None),

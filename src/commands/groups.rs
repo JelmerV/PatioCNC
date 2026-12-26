@@ -119,7 +119,7 @@ fn sound(before: &ProjectData, w: &ProjectData) -> Result<(), Miss> {
     }
     let was = parts::inlay_conflicts(before);
     match (parts::inlay_conflicts(w).into_iter()).find(|c| !was.contains(c)) {
-        Some(new) if parts::inlay_conflicts(w).len() > was.len() => Err(Miss::Why(new)),
+        Some((_, new)) if parts::inlay_conflicts(w).len() > was.len() => Err(Miss::Why(new)),
         _ => Ok(()),
     }
 }

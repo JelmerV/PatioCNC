@@ -4,7 +4,7 @@ use super::{counts, list, unavailable, Drawn};
 use crate::app::App;
 use crate::theme::space;
 use eframe::egui::{self, RichText};
-use patiocnc_core::checks::Finding;
+use patiocnc_core::checks::{job, Finding};
 use patiocnc_core::i18n::{tr, tr_f};
 
 /// Whether the program on hand can be written.
@@ -18,7 +18,7 @@ pub enum Question {
     Clear,
 }
 
-/// How many findings the question says in words.
+/// How many lines the question says in words.
 const ROWS: usize = 4;
 
 /// The findings the question showed in the last frame: "Export anyway" is the answer to those.
@@ -62,7 +62,7 @@ impl App {
     }
 }
 
-/// The findings in words, the most serious first, a few of them.
+/// The findings in words, the most serious first, a few of them. The same clamps in the way of several operations are one line.
 fn findings(ui: &mut egui::Ui, app: &App, drawn: &Drawn, waiting: Option<&str>) {
     let rows = list::order(&app.tp, drawn, false);
     let why = waiting.or(rows
@@ -76,10 +76,14 @@ fn findings(ui: &mut egui::Ui, app: &App, drawn: &Drawn, waiting: Option<&str>) 
         ui.weak(c.all().words());
         ui.add_space(4.0);
     }
-    for &row in rows.iter().take(ROWS) {
-        let Some((f, title, piece)) = app.said(drawn, row) else {
-            continue;
-        };
+    let said: Vec<_> = rows.iter().filter_map(|r| app.said(drawn, *r)).collect();
+    let found: Vec<_> = said.iter().map(|(f, _, piece)| (piece, *f)).collect();
+    let mut lines = job::lines(&found);
+    lines.truncate(ROWS);
+    for line in &lines {
+        let (f, title, piece) = &said[line[0]];
+        let of: Vec<&Finding> = line.iter().map(|i| found[*i].1).collect();
+        let msg = job::line(&of);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(space::M, space::XS);
             // one line of text high, so that the title stands beside its sign
@@ -96,13 +100,14 @@ fn findings(ui: &mut egui::Ui, app: &App, drawn: &Drawn, waiting: Option<&str>) 
                         ui.weak(piece);
                     }
                 });
-                ui.add(egui::Label::new(crate::widgets::localize(ui, &f.msg)).wrap());
+                ui.add(egui::Label::new(crate::widgets::localize(ui, &msg)).wrap());
             });
         });
         ui.add_space(space::S);
     }
-    if rows.len() > ROWS {
-        ui.weak(tr_f("…and {n} more", &[("n", &(rows.len() - ROWS))]));
+    let more = said.len() - lines.iter().map(Vec::len).sum::<usize>();
+    if more > 0 {
+        ui.weak(tr_f("…and {n} more", &[("n", &more)]));
         ui.add_space(4.0);
     }
 }

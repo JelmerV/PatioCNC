@@ -2,7 +2,7 @@
 //! instead of shapes, with their own tools and checks. Ported in Ext 7c. Neither has a [`super::CommonCutSettings`]: the strategy
 //! words its own refusals (the model comes first), so these hold what was chosen, and the strategy says what is missing.
 use super::{custom_feeds, CommonSettings, OpEnv, OpTools};
-use crate::model::{OpParams, Tool};
+use crate::model::{Held, OpParams, Tool};
 use serde::Serialize;
 
 /// The directions of a finishing pass's (or a photo's) parallel lines.
@@ -52,7 +52,7 @@ pub struct ReliefSettings {
     /// sets how far out the cut reaches.
     pub main: Option<Tool>,
     /// What the machine's limits held of those custom feeds and speeds, as words; empty when nothing was held or finishing is off.
-    pub held: String,
+    pub held: Held,
     /// The finishing lines; `None`: finishing is off.
     pub finish: Option<ReliefFinish>,
     /// The roughing; `None`: roughing is off.
@@ -87,7 +87,7 @@ pub struct RoughMill {
     /// Held to the machine's limits, with the operation's custom feeds and speeds for it (`custom2`) applied and held again.
     pub tool: Tool,
     /// What the machine's limits held of those custom feeds and speeds, as words; empty when nothing was held.
-    pub held: String,
+    pub held: Held,
     /// Its depth per layer: the operation's pass depth when positive, else the end mill's, mm.
     pub pass: f64,
     /// Distance between its rows, % of the tool: the operation's roughing stepover when positive, else the end mill's.
@@ -110,7 +110,7 @@ pub struct PhotoSettings {
     /// again; `None`: none chosen or not in the tool list. Whether it is a V-bit, and its values, are the strategy's to check.
     pub tool: Option<Tool>,
     /// What the machine's limits held of those custom feeds and speeds, as words; empty when nothing was held.
-    pub held: String,
+    pub held: Held,
     pub stock: StockSize,
     pub heights: Heights,
     /// Distance between the lines, % of the groove's width at full depth: the operation's when positive, else 100; 20 to 400.
@@ -141,10 +141,10 @@ fn heights(common: &CommonSettings, env: &OpEnv) -> Heights {
 }
 
 /// A tool with the custom feeds `cf` applied and held, and what was held.
-fn own(cf: Option<&crate::model::CustomFeeds>, t: &Tool, env: &OpEnv) -> (Tool, String) {
+fn own(cf: Option<&crate::model::CustomFeeds>, t: &Tool, env: &OpEnv) -> (Tool, Held) {
     match cf {
         Some(cf) => custom_feeds(cf, t, &env.limits),
-        None => (t.clone(), String::new()),
+        None => (t.clone(), Held::default()),
     }
 }
 
@@ -161,7 +161,7 @@ pub(super) fn relief(
             let (t, held) = own(p.custom.as_ref(), t, env);
             (Some(t), held)
         }
-        t => (t.clone(), String::new()),
+        t => (t.clone(), Held::default()),
     };
     let raw = tools.main.as_ref();
     ReliefSettings {
@@ -222,7 +222,7 @@ pub(super) fn photo(
             let (t, held) = own(p.custom.as_ref(), t, env);
             (Some(t), held)
         }
-        None => (None, String::new()),
+        None => (None, Held::default()),
     };
     PhotoSettings {
         tool,

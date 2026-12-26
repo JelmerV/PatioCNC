@@ -1,12 +1,16 @@
 //! Every warning about a finished job in one list: what the generator said while it made each program ([`Output::notes`]), what the
 //! checks find in it ([`super::run`]) and, with [`warnings`], what is wrong with the drawing. The window, the setup sheet and the
 //! command line all say this list, so that none of them knows of a warning another one leaves out.
-use super::{Finding, Kind};
-use crate::i18n::{tr, tr_f};
+use super::{bounds, numbers, Finding, Kind};
+use crate::i18n::{tr, tr_f, tr_nf};
 use crate::model::ProjectData;
+use crate::opkind::Setting;
 use crate::pieces::{self, PartOutput, PieceJob};
+use crate::post::ToolChangeMode;
+use crate::program::{NumberFrom, ToolRef};
+use crate::shapes;
 use crate::toolpath::note::{Category, Note, NoteCode, NoteLevel, Remedy};
-use crate::toolpath::Output;
+use crate::toolpath::{tool_label, Output};
 use crate::unit_text::in_units;
 use crate::Units;
 
@@ -79,8 +83,8 @@ pub fn warnings(made: &ProjectData, parts: &[PartOutput]) -> Found {
     found
 }
 
-/// A finding in one sentence, with its lengths in `units` and the piece it is about when that is not the main stock. `names`: the
-/// names of the job's cutters ([`crate::unit_text::tool_names`]).
+/// A finding in one sentence, with its lengths in `units`, the clamps it is about by number and the piece when that is not the main
+/// stock. `names`: the names of the job's cutters ([`crate::unit_text::tool_names`]).
 pub fn sentence(
     parts: &[PartOutput],
     part: usize,
@@ -92,7 +96,10 @@ pub fn sentence(
     if f.kind == Kind::Unchecked {
         return f.kind.title().into();
     }
-    let said = in_units(&f.msg, units, names);
+    let mut said = in_units(&f.msg, units, names);
+    if !f.clamps.is_empty() {
+        said = format!("{}: {said}", f.title());
+    }
     match parts.get(part).and_then(|p| p.piece.as_ref()) {
         Some(piece) => tr_f(
             "{piece}: {rest}",
@@ -102,6 +109,55 @@ pub fn sentence(
             ],
         ),
         None => said,
+    }
+}
+
+/// The findings of a list for a place that is too small for all of them: those that say the same clamps are hit by several operations
+/// are one line. The places in `found` that each line is about, in the order of their first.
+pub fn lines<P: PartialEq>(found: &[(P, &Finding)]) -> Vec<Vec<usize>> {
+    let clamps = |f: &Finding| {
+        let mut c = f.clamps.clone();
+        c.sort_unstable();
+        c
+    };
+    let mut lines: Vec<Vec<usize>> = vec![];
+    for (i, (part, f)) in found.iter().enumerate() {
+        let same = |line: &&mut Vec<usize>| {
+            let (p, g) = &found[line[0]];
+            !f.clamps.is_empty()
+                && (g.kind, p) == (f.kind, part)
+                && clamps(g) == clamps(f)
+                && f.op.is_some()
+                && line.iter().all(|k| found[*k].1.op != f.op)
+        };
+        match lines.iter_mut().find(same) {
+            Some(line) => line.push(i),
+            None => lines.push(vec![i]),
+        }
+    }
+    lines
+}
+
+/// The sentence of one of the [`lines`].
+pub fn line(found: &[&Finding]) -> String {
+    let mut ops: Vec<usize> = found.iter().filter_map(|f| f.op).collect();
+    ops.sort_unstable();
+    let list = numbers(&ops);
+    match found {
+        [] => String::new(),
+        [one] => one.msg.clone(),
+        [f, ..] if f.kind == Kind::Holder => tr_nf(
+            f.clamps.len() as u64,
+            "The tool holder of operations {list} runs into a clamp. Move the clamp, or let the tools stick out further.",
+            "The tool holder of operations {list} runs into {n} clamps. Move the clamps, or let the tools stick out further.",
+            &[("list", &list)],
+        ),
+        [f, ..] => tr_nf(
+            f.clamps.len() as u64,
+            "Operations {list} run into a clamp. Move the clamp or the shapes.",
+            "Operations {list} run into {n} clamps. Move the clamps or the shapes.",
+            &[("list", &list)],
+        ),
     }
 }
 
@@ -119,20 +175,33 @@ pub fn news<'a>(
     .collect()
 }
 
-/// The warnings among `notes` that the notes `known` have not: what the files of a split program say and the one program did not.
-/// A line number of the G-code is no difference.
-pub fn only_in<'a>(notes: impl Iterator<Item = &'a Note>, known: &[&Note]) -> Vec<&'a Note> {
+/// What the `files` of a split program warn of and the one program, with the notes `known`, did not, in sentences: once for all of
+/// them, or with the names of those it is about.
+pub fn of_files(files: &[(String, &Output)], known: &[Note]) -> Vec<String> {
+    // a line number of the G-code is no difference
     let same = |a: &Note, b: &Note| {
         let by_text = matches!(a.code, NoteCode::PostNote | NoteCode::Other);
         a.code == b.code && a.op == b.op && (!by_text || a.text == b.text)
     };
-    let mut new: Vec<&Note> = vec![];
-    for n in notes.filter(|n| warns(n)) {
-        if !known.iter().chain(&new).any(|k| same(k, n)) {
-            new.push(n);
+    let mut new: Vec<(String, Vec<&str>)> = vec![];
+    for (name, out) in files {
+        let of_file = out.notes.iter().filter(|n| warns(n));
+        for n in of_file.filter(|n| !known.iter().any(|k| same(k, n))) {
+            let text = n.sentence();
+            match new.iter_mut().find(|(t, _)| *t == text) {
+                Some((_, names)) if names.contains(&name.as_str()) => {}
+                Some((_, names)) => names.push(name),
+                None => new.push((text, vec![name])),
+            }
         }
     }
-    new
+    let every = files.len();
+    new.into_iter()
+        .map(|(text, names)| match names.len() {
+            n if n == every && n > 1 => text,
+            _ => format!("{}: {text}", names.join(", ")),
+        })
+        .collect()
 }
 
 /// Whether a note is a warning. An operation that made nothing is one, whatever the generator calls it.
@@ -153,16 +222,59 @@ fn finding(kind: Kind, op: Option<usize>, msg: String) -> Finding {
     }
 }
 
-/// A warning of the generator as a finding. Its place becomes the move of its operation that comes nearest, which the preview can go to.
-fn of_note(n: &Note, out: &Output) -> Finding {
-    let kind = match n.code {
-        NoteCode::OpNoToolpath => Kind::NoToolpath,
+/// The kind of a warning of the generator: what its title names.
+fn kind_of(code: NoteCode) -> Kind {
+    use NoteCode as N;
+    match code {
+        N::OpNoToolpath => Kind::NoToolpath,
         // through a blank thinner than the plug: into what the blank lies on
-        NoteCode::InlayPlugTooTall => Kind::Spoilboard,
+        N::InlayPlugTooTall => Kind::Spoilboard,
+        N::DepthExceedsStock => Kind::DeeperThanStock,
+        N::OutsideStock | N::PhotoOutsideStock | N::ReliefOutsideStock => Kind::OutsideStock,
+        N::StockExceedsMachine => Kind::StockExceedsMachine,
+        N::MachineLimits | N::CustomFeedsHeld | N::ReliefNoRoughingTool => Kind::ToolLoad,
+        N::TabsSkipped | N::ManualTabsOffOutline => Kind::TabsLeftOut,
+        N::InlayRoom | N::InlayTipRadius => Kind::PlugMismatch,
+        N::PointsSkipped
+        | N::OpenPathsSkipped
+        | N::NeedsClosedShapes
+        | N::BoreNonCircle
+        | N::BoreHoleNotWider
+        | N::InlayNoClosedShapes
+        | N::InlayNothingToCutOut
+        | N::InlayNoVbitPath
+        | N::DrawNoClosedShapes => Kind::NotCut,
+        N::PocketRestMissing
+        | N::PocketRestNeedsFlat
+        | N::PocketRestNotSmaller
+        | N::PocketRestValues
+        | N::PocketRestTooNarrow
+        | N::PocketRestWholePocket
+        | N::VcarveFlatMillMissing
+        | N::VcarveFlatMillUnfit
+        | N::VcarveFlatMillNoRoom
+        | N::VcarveFlatMillNoRoomWallStock
+        | N::VcarveFlatDepthUnset
+        | N::InlayFloorTooNarrow
+        | N::ReliefDetailNotSmaller
+        | N::ReliefNothingToFinish => Kind::ToolNotUsed,
+        N::DrillHoleWider
+        | N::DrillNonCircle
+        | N::CornerReliefNoRoom
+        | N::NearDoubleOutline
+        | N::VcarveFlatDepthClamped
+        | N::InlayDepthLimited
+        | N::CurveAccuracy
+        | N::PhotoLinesTooFine => Kind::NotAsDrawn,
+        N::PostNote => Kind::Post,
         c if c.category() == Category::Verification => Kind::Program,
         _ => Kind::Setting,
-    };
-    let mut f = finding(kind, n.op, n.sentence());
+    }
+}
+
+/// A warning of the generator as a finding. Its place becomes the move of its operation that comes nearest, which the preview can go to.
+fn of_note(n: &Note, out: &Output) -> Finding {
+    let mut f = finding(kind_of(n.code), n.op, n.sentence());
     f.remedy = Some(n.remedy()).filter(|r| *r != Remedy::None);
     if let Some(at) = n.context().at {
         f.at = at;
@@ -188,12 +300,26 @@ fn collect(made: &ProjectData, main: &Output, pieces: &[Piece<'_>], check: bool)
     );
     let mut found: Found = vec![];
     for (part, (piece, data, out)) in parts.enumerate() {
-        let checked = if check { super::run(data, out) } else { vec![] };
-        let into_table: Vec<_> = checked
-            .iter()
-            .filter(|f| f.kind == Kind::Spoilboard)
-            .map(|f| f.op)
-            .collect();
+        let mut checked = if check { super::run(data, out) } else { vec![] };
+        let has = |op: Option<usize>, code: NoteCode| {
+            let mut own = out.notes.iter().filter(|n| n.op == op);
+            own.find(|n| n.code == code)
+        };
+        // the generator knows why: the depth of the plug in its blank
+        for f in checked.iter_mut().filter(|f| f.kind == Kind::Spoilboard) {
+            if let Some(n) = has(f.op, NoteCode::InlayPlugTooTall) {
+                (f.msg, f.remedy) = (n.sentence(), Some(n.remedy()));
+            }
+        }
+        let ops_of = |kind| -> Vec<_> {
+            let of = checked.iter().filter(|f| f.kind == kind);
+            of.map(|f| f.op).collect()
+        };
+        let (into_table, loose) = (ops_of(Kind::Spoilboard), ops_of(Kind::CutLoose));
+        let idle = nothing_cut(data, piece, out, &checked);
+        let why: Vec<&Note> = idle.iter().filter_map(|(_, n)| *n).collect();
+        // a pocket or an inside profile that cuts nothing does so because its tool fits in none of its shapes, and says that once
+        checked.retain(|f| f.kind != Kind::TooSmall || !idle.iter().any(|(g, _)| g.op == f.op));
         // what is said of the machine or the job says the same of every program
         let shared = |n: &Note| match n.code.category() {
             Category::Machine => n.code != NoteCode::StockExceedsMachine,
@@ -217,26 +343,86 @@ fn collect(made: &ProjectData, main: &Output, pieces: &[Piece<'_>], check: bool)
         }
         for n in out.notes.iter().filter(|n| warns(n)) {
             let said = match n.code {
-                NoteCode::DepthExceedsStock => into_table.contains(&n.op),
-                // the drawing says these two in the same list, of every piece and of the main stock
+                NoteCode::DepthExceedsStock => {
+                    into_table.contains(&n.op) || has(n.op, NoteCode::InlayPlugTooTall).is_some()
+                }
+                NoteCode::InlayPlugTooTall => into_table.contains(&n.op),
+                NoteCode::TabsSkipped => loose.contains(&n.op),
+                // the drawing says these in the same list, of every piece and of the main stock
                 NoteCode::OutsideStock => outside,
-                NoteCode::StockExceedsMachine => too_large && piece.is_none(),
+                NoteCode::StockExceedsMachine => piece.is_some() || too_large,
+                NoteCode::OpenPathsSkipped
+                | NoteCode::NeedsClosedShapes
+                | NoteCode::InlayNoClosedShapes => {
+                    let open = |f: &Finding| f.kind == Kind::OpenContour && f.op == n.op;
+                    drawing.iter().any(open)
+                }
                 NoteCode::OpNoToolpath => true,
                 _ => false,
             };
-            if !said {
+            if !said && !why.iter().any(|w| std::ptr::eq(*w, n)) {
                 add(of_note(n, out), shared(n));
             }
         }
-        for f in nothing_cut(data, piece, out) {
+        if let Some(p) = piece {
+            if let Some(msg) = bounds::too_large(data, Some(p.op_index)) {
+                let mut f = finding(Kind::StockExceedsMachine, Some(p.op_index), msg);
+                f.remedy = Some(Remedy::Setting {
+                    op: f.op,
+                    setting: Setting::PieceStock,
+                });
+                add(f, false);
+            }
+        }
+        for (f, _) in idle {
             add(f, true);
         }
+    }
+    let programs: Vec<&Output> = std::iter::once(main)
+        .chain(pieces.iter().map(|p| p.1))
+        .collect();
+    let post = crate::post::for_machine(&made.machine_or_default());
+    if post.is_ok_and(|p| p.caps.tool_change == ToolChangeMode::Atc) {
+        let clash = tool_numbers(&programs);
+        found.extend(clash.map(|msg| (0, finding(Kind::ToolNumbers, None, msg))));
     }
     found
 }
 
-/// The operations with something to cut in this program that cut nothing.
-fn nothing_cut(data: &ProjectData, piece: Option<&PieceJob>, out: &Output) -> Vec<Finding> {
+/// Says that the files of the job number their tools each in its own way, when one that is run after another takes the wrong tool
+/// from the rack because of it.
+fn tool_numbers(programs: &[&Output]) -> Option<String> {
+    let used: Vec<Vec<&ToolRef>> = (programs.iter())
+        .map(|p| p.program.tools_used().iter().map(|u| u.tool).collect())
+        .collect();
+    let first =
+        |a: &ToolRef, b: &ToolRef| a.from == NumberFrom::FirstUse || b.from == NumberFrom::FirstUse;
+    let mut pairs = used.iter().enumerate().flat_map(|(i, one)| {
+        let later = used[i + 1..].iter().flatten();
+        later.flat_map(move |b| one.iter().map(move |a| (*a, *b)))
+    });
+    let (a, b) = pairs.find(|(a, b)| first(a, b) && (a.number == b.number) != (a.id == b.id))?;
+    let args: [(&str, &dyn std::fmt::Display); 4] = [
+        ("a", &tool_label(&a.name)),
+        ("b", &tool_label(&b.name)),
+        ("n", &a.number),
+        ("m", &b.number),
+    ];
+    Some(if a.id == b.id {
+        tr_f("The {a} is T{n} in one file and T{m} in another. Give the tools a slot in the machine's tool rack, so that each keeps its number.", &args)
+    } else {
+        tr_f("T{n} is the {a} in one file and the {b} in another. Give the tools a slot in the machine's tool rack, so that each keeps its number.", &args)
+    })
+}
+
+/// The operations with something to cut in this program that cut nothing, each with the note that says why, if one does. What the
+/// checks found (`checked`) can say it too.
+fn nothing_cut<'a>(
+    data: &ProjectData,
+    piece: Option<&PieceJob>,
+    out: &'a Output,
+    checked: &[Finding],
+) -> Vec<(Finding, Option<&'a Note>)> {
     let mut cuts = vec![false; data.ops.len()];
     for m in out.moves.iter().filter(|m| m.cut) {
         if let Some(c) = cuts.get_mut(m.op) {
@@ -260,22 +446,33 @@ fn nothing_cut(data: &ProjectData, piece: Option<&PieceJob>, out: &Output) -> Ve
             continue;
         }
         let mine = || out.notes.iter().filter(|n| n.op == Some(k));
-        if mine().any(|n| n.level == NoteLevel::Warning && says_nothing_is_cut(n.code)) {
-            continue;
-        }
-        let said = mine().find(|n| says_nothing_is_cut(n.code));
-        let said = said.or_else(|| mine().find(|n| n.code == NoteCode::OpNoToolpath));
-        found.push(match said {
-            Some(n) => Finding {
-                kind: Kind::NoToolpath,
-                ..of_note(n, out)
+        // what is left out is why, when that is all there is
+        let left_out = |code| {
+            let mut own = data.loops.iter().filter(|l| l.uses_operation(o.id));
+            matches!(code, NoteCode::PointsSkipped | NoteCode::OpenPathsSkipped)
+                && own.all(|l| shapes::is_point(l) || !l.closed())
+        };
+        // the points come first: the open shapes beside them have their own line, from the drawing
+        let why = (mine().find(|n| left_out(n.code)))
+            .or_else(|| mine().find(|n| says_nothing_is_cut(n.code)));
+        let small = checked
+            .iter()
+            .find(|f| f.kind == Kind::TooSmall && f.op == Some(k));
+        let guess = mine().find(|n| n.code == NoteCode::OpNoToolpath);
+        let mut f = match (why, small) {
+            (Some(n), _) => of_note(n, out),
+            (None, Some(small)) => small.clone(),
+            (None, None) => match guess {
+                Some(n) => of_note(n, out),
+                None => finding(
+                    Kind::NoToolpath,
+                    Some(k),
+                    tr_f("Operation {n} cuts nothing.", &[("n", &(k + 1))]),
+                ),
             },
-            None => finding(
-                Kind::NoToolpath,
-                Some(k),
-                tr_f("Operation {n} cuts nothing.", &[("n", &(k + 1))]),
-            ),
-        });
+        };
+        f.kind = Kind::NoToolpath;
+        found.push((f, why));
     }
     found
 }
@@ -285,6 +482,11 @@ fn says_nothing_is_cut(code: NoteCode) -> bool {
     matches!(
         code,
         NoteCode::ToolTooWideForShape
+            | NoteCode::NeedsClosedShapes
+            | NoteCode::InlayNoClosedShapes
+            | NoteCode::ReliefNothingToFinish
+            | NoteCode::ReliefNothingToRough
+            | NoteCode::DrawNoClosedShapes
             | NoteCode::BoreNonCircle
             | NoteCode::BoreHoleNotWider
             | NoteCode::PhotoNothingCut

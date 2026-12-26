@@ -1,8 +1,9 @@
 //! What does not fit: shapes beyond their stock, stock beyond the machine, and a safe height that is not above the stock.
-use super::{Finding, Kind};
-use crate::i18n::tr_f;
-use crate::model::{ProjectData, Stock};
+use super::{kind::numbers, op_name, Finding, Kind};
+use crate::i18n::{tr, tr_f, tr_nf};
+use crate::model::{Machine, ProjectData, Stock};
 use crate::shapes::S;
+use crate::toolpath::{num, to_fixed, Output};
 
 /// The shapes that reach beyond the stock (indices into `loops`): the generator's own test, which leaves out the shapes that only
 /// surface operations use (they may run off the stock on purpose). An inlay plug on a separate piece is held to that piece, which is
@@ -49,18 +50,114 @@ pub fn stock_exceeds_machine(st: &Stock, m: &crate::model::Machine) -> bool {
     st.w > m.x + 1e-6 || st.h > m.y + 1e-6 || st.t > m.z + 1e-6
 }
 
+/// How far below the stock a cut that goes through it may end, mm: what is advised for *Cut through*, for a clean lower edge.
+pub const THROUGH_SLACK: f64 = 0.3;
+
+/// Whether a cut `depth` mm below the top of a stock of `stock` mm goes into the table under it. The figure is allowed as inches
+/// round it (0.012 in).
+pub fn into_table(depth: f64, stock: f64) -> bool {
+    depth > stock + THROUGH_SLACK + 0.005
+}
+
+/// Says that the stock of `d` is larger than the machine, when it is. `blank_of`: the plug whose blank that stock is.
+pub(super) fn too_large(d: &ProjectData, blank_of: Option<usize>) -> Option<String> {
+    let machine = d.machine.clone().unwrap_or_default();
+    if !stock_exceeds_machine(&d.stock, &machine) {
+        return None;
+    }
+    let f = |v: f64| num(to_fixed(v, 1));
+    let args: [(&str, &dyn std::fmt::Display); 7] = [
+        ("op", &blank_of.map(|k| op_name(d, k)).unwrap_or_default()),
+        ("w", &f(d.stock.w)),
+        ("h", &f(d.stock.h)),
+        ("t", &f(d.stock.t)),
+        ("x", &f(machine.x)),
+        ("y", &f(machine.y)),
+        ("z", &f(machine.z)),
+    ];
+    Some(if blank_of.is_some() {
+        tr_f("The blank of {op} ({w} × {h} × {t} mm) is larger than the machine's work area ({x} × {y} × {z} mm). Check both sizes.", &args)
+    } else {
+        tr_f("The stock ({w} × {h} × {t} mm) is larger than the machine's work area ({x} × {y} × {z} mm). Check both sizes.", &args)
+    })
+}
+
+/// The stock with the highest that the program lifts above it (the safe height, an air cut's height with that, or the parking height at
+/// the end, which is not among the moves), when it is more than the machine's Z travel: with what brings it back within that.
+pub(super) fn z_travel(d: &ProjectData, out: &Output, mc: &Machine) -> Option<Finding> {
+    let (t, safe) = (d.stock.t, d.job.safe);
+    let beyond = |lift: f64| mc.z > 0.0 && t + lift > mc.z + 1e-6;
+    let park = mc.park.filter(|_| !out.moves.is_empty()).unwrap_or(0.0);
+    let mut lift = safe.max(park);
+    // the air cuts that are too high, also with a lower safe height
+    let mut air: Vec<usize> = vec![];
+    for (op, o) in d.ops.iter().enumerate() {
+        let own = out.moves.iter().filter(|m| m.op == op);
+        let top = own.flat_map(|m| [m.from[2], m.to[2]]).fold(0.0, f64::max);
+        lift = lift.max(top);
+        if o.p.air && beyond(if beyond(safe) { top - safe } else { top }) {
+            air.push(op);
+        }
+    }
+    if !beyond(lift) {
+        return None;
+    }
+    let mut advice: Vec<String> = vec![];
+    if t >= mc.z {
+        advice.push(tr("Use a thinner stock.").into());
+    } else {
+        match (beyond(safe), beyond(park)) {
+            (true, true) => {
+                advice.push(tr("Lower the safe height and the parking height.").into());
+            }
+            (false, true) => advice.push(tr("Lower the parking height.").into()),
+            (false, false) if !air.is_empty() => {}
+            _ => advice.push(tr("Lower the safe height.").into()),
+        }
+        if !air.is_empty() {
+            advice.push(tr_nf(
+                air.len() as u64,
+                "Turn off the air cut of operation {list}.",
+                "Turn off the air cut of operations {list}.",
+                &[("list", &numbers(&air))],
+            ));
+        }
+    }
+    let mut msg = tr_f(
+        "The tool lifts {lift} mm above the {t} mm stock: together more than the machine's Z travel ({z} mm).",
+        &[
+            ("t", &format!("{t:.1}")),
+            ("lift", &format!("{lift:.1}")),
+            ("z", &format!("{:.1}", mc.z)),
+        ],
+    );
+    for a in advice {
+        msg = format!("{msg} {a}");
+    }
+    Some(Finding {
+        remedy: None,
+        clamps: vec![],
+        kind: Kind::ZTravel,
+        op: None,
+        mv: None,
+        at: [0.0; 3],
+        count: 1,
+        msg,
+    })
+}
+
 /// A safe height on the stock's surface or below it.
 pub(super) fn safe_height(d: &ProjectData) -> Option<Finding> {
     (d.job.safe <= 0.0).then(|| Finding { remedy: Some(crate::toolpath::note::Remedy::Machine),
         clamps: vec![],
-        kind: Kind::Setting,
+        kind: Kind::SafeHeight,
         op: None,
         mv: None,
         at: [0.0; 3],
         count: 1,
         msg: tr_f(
-            "The safe height is {v} mm: between cuts the tool moves at full speed on the stock's surface or below it, and drags over it or hits a clamp. Set it to a few millimetres.",
-            &[("v", &crate::toolpath::num(crate::toolpath::to_fixed(d.job.safe, 2)))],
+            "The safe height is {v} mm: between cuts the tool does not lift clear of the stock, and can drag over it or hit a clamp. Set it to a few millimetres.",
+            &[("v", &num(to_fixed(d.job.safe, 2)))],
         ),
     })
 }

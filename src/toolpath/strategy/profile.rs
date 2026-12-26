@@ -164,8 +164,8 @@ pub(super) fn relief_notes(
 fn no_room_note(pre: &str, n: usize) -> Note {
     Note::signed(tr_nf(
         n as u64,
-        "{pre}{n} corner stays round: its shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.",
-        "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.",
+        "⚠ {pre}{n} corner stays round: its shorter wall has no room for a T-bone of this tool. Use a thinner tool, or another corner relief.",
+        "⚠ {pre}{n} corners stay round: their shorter wall has no room for a T-bone of this tool. Use a thinner tool, or another corner relief.",
         &[("pre", &pre)],
     ))
     .code(NoteCode::CornerReliefNoRoom)
@@ -327,7 +327,7 @@ pub(super) fn prepare_jobs(
         if rough.is_empty() || narrow.any() {
             notes.push(
                 Note::signed(tr_f(
-                    "{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.",
+                    "{pre}where there is no room to leave {v} {un} on the walls, the shape is cut to size in one go.",
                     &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)],
                 ))
                 .code(NoteCode::WallLeaveNoRoom)
@@ -489,19 +489,28 @@ impl Strategy for Profile {
             ));
         }
 
-        if setup.tabs_req && !setup.tabs_on {
+        // open lines are cut without tabs
+        if setup.tabs_req && !setup.tabs_on && !setup.closed.is_empty() {
+            let height = setup.depth + setup.ctx.ztab;
+            let r = match setup.geo.shape {
+                ShapeKind::Flat | ShapeKind::Bull => setup.geo.r,
+                _ => setup.geo.r_at(setup.depth),
+            };
+            let loose = || crate::checks::cuts_loose(kind, &setup.region, &setup.closed, r);
+            let args: [(&str, &dyn std::fmt::Display); 1] = [("pre", &pre)];
+            let text = match (setup.through && loose(), height > 0.0) {
+                (true, true) => tr_f("⚠ {pre}the holding tabs are left out, because they are as high as the cut is deep, or higher. Make them lower.", &args),
+                (true, false) => tr_f("⚠ {pre}the holding tabs are left out, because they have no height. Make them higher.", &args),
+                (false, _) if setup.through => tr_f("{pre}the holding tabs are left out: nothing that needs them comes loose.", &args),
+                (false, true) => tr_f("{pre}the holding tabs are left out: the cut is not deep enough for them, and does not go through the stock.", &args),
+                (false, false) => tr_f("{pre}the holding tabs are left out, because they have no height.", &args),
+            };
             notes.push(
-                Note::of_op(
-                    k,
-                    tr_f(
-                        "{pre}tabs skipped: the tab height must be smaller than the cut depth.",
-                        &[("pre", &pre)],
-                    ),
-                )
-                .code(NoteCode::TabsSkipped)
-                .setting(Setting::TabHeight)
-                .value("height", setup.depth + setup.ctx.ztab, Unit::Mm)
-                .value("depth", setup.depth, Unit::Mm),
+                Note::of_op(k, text)
+                    .code(NoteCode::TabsSkipped)
+                    .setting(Setting::TabHeight)
+                    .value("height", height, Unit::Mm)
+                    .value("depth", setup.depth, Unit::Mm),
             );
         }
         if setup.tabs_on {
@@ -578,7 +587,7 @@ impl Strategy for Profile {
                         input.units.factor(),
                         input.units.name(),
                     )
-                    .unwrap_or_else(|| no_toolpath_note(k, &pre, &info.tool)),
+                    .unwrap_or_else(|| no_toolpath_note(k, &pre, &info.tool, input.units)),
                 );
                 return Ok(planned);
             }

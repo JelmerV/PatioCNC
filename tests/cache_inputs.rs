@@ -140,7 +140,7 @@ fn cached_matches_uncached_when_each_resolved_input_changes() {
         first
             .notes
             .iter()
-            .any(|n| n.contains("does not fit inside")),
+            .any(|n| n.code == patiocnc_core::toolpath::NoteCode::ToolTooWideForShape),
         "the pocket's tool is too wide: {:?}",
         first.notes
     );
@@ -527,12 +527,12 @@ fn cached_matches_uncached_when_each_vcarve_setting_changes() {
     let held: Vec<&str> = out
         .notes
         .iter()
-        .filter(|n| n.contains("held to the machine"))
+        .filter(|n| n.code == patiocnc_core::toolpath::NoteCode::CustomFeedsHeld)
         .map(|n| n.text.as_str())
         .collect();
     assert_eq!(
         held,
-        ["⚠ Op 1: Custom feeds and speeds (flat end mill) held to the machine's limits: feed 2000 mm/min (tool: 90000)."],
+        ["Op 1: the machine's limits change the custom feeds and speeds (flat end mill): feed 2000 mm/min (tool: 90000)."],
         "{:?}",
         out.notes
     );
@@ -540,7 +540,7 @@ fn cached_matches_uncached_when_each_vcarve_setting_changes() {
     d.ops[0].p.custom2.as_mut().unwrap().feed = Some(2000.0);
     let at_limit = generate(&d, Units::Metric).unwrap();
     assert_eq!(out.lines, at_limit.lines);
-    assert!(!at_limit.notes.iter().any(|n| n.contains("held")));
+    assert!(!at_limit.notes.iter().any(|n| n.contains("limits")));
 }
 
 #[test]

@@ -204,11 +204,12 @@ fn the_pen_pause_and_the_rest_tool_have_their_own_labels() {
     }
 }
 
-/// The operation's card and the check of the program agree on what goes too deep: the depth that is cut, which *Cut through*
-/// sets, not the one typed before it was turned on.
+/// The operation's card, the generator's note and the check of the program agree on what goes too deep: the depth that is cut, which
+/// *Cut through* sets, not the one typed before it was turned on.
 #[test]
 fn the_card_warns_of_the_depth_that_is_cut() {
-    use crate::checks::{self, Kind};
+    use crate::checks::{self, Kind, THROUGH_SLACK};
+    use crate::toolpath::NoteCode;
     let file = include_str!("../../tests/data/outside_holes.project.json");
     let made = |through, below: f64, offset| {
         let mut d = crate::load_project(file).unwrap().data;
@@ -219,14 +220,21 @@ fn the_card_warns_of_the_depth_that_is_cut() {
         let out = crate::generate(&d, crate::Units::Metric).unwrap();
         let found = checks::run(&d, &out);
         let table = found.iter().any(|f| f.kind == Kind::Spoilboard);
+        let noted = |n: &crate::toolpath::Note| n.code == NoteCode::DepthExceedsStock;
+        assert_eq!(out.notes.iter().any(noted), table, "{below} {offset:?}");
         (depth::too_deep_for_stock(&d.ops[0].p, t), table)
     };
     assert_eq!(made(true, 9., None), (false, false));
     assert_eq!(made(true, -1., Some(0.3)), (false, false));
-    assert_eq!(made(true, -1., Some(0.5)), (false, false));
+    assert_eq!(made(true, -1., Some(0.5)), (true, true));
     assert_eq!(made(true, -1., Some(0.7)), (true, true));
     assert_eq!(made(false, 0., Some(9.)), (false, false));
     assert_eq!(made(false, 0.7, None), (true, true));
-    // a typed depth is meant to stay in the stock: the card says it before the check does
-    assert_eq!(made(false, 0.2, None), (true, false));
+    assert_eq!(made(false, 0.2, None), (false, false));
+    // both sides of the one limit
+    for (past, too_deep) in [(0.0, false), (0.004, false), (0.006, true)] {
+        let below = THROUGH_SLACK + past;
+        assert_eq!(made(true, -1., Some(below)), (too_deep, too_deep));
+        assert_eq!(made(false, below, None), (too_deep, too_deep));
+    }
 }

@@ -1,11 +1,12 @@
 //! What is left of the stock when every cut is done: a part that no wood joins to the rest any more. `sequence` and `separation` judge
 //! the settings and can name the cause; this looks at the wood itself, so it also finds the tab that a neighbour cut away, that stands
 //! on waste, or that is thinner than the wood left under it.
-use super::{op_name, region_of, separation, sequence, Finding, Kind};
+use super::{op_name, region_of, separation, sequence, tool_of, Finding, Kind};
 use crate::clip::Path;
-use crate::i18n::tr_f;
+use crate::i18n::tr_nf;
 use crate::model::ProjectData;
 use crate::opkind::OpKind;
+use crate::role::ToolRole;
 use crate::shapes::S;
 use crate::sim::{GridLimits, Sim};
 use crate::toolpath::Output;
@@ -157,6 +158,21 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
     for (k, (id, _)) in parts.iter().enumerate() {
         part_of[*id as usize] = Some(k);
     }
+    // the parts whose wood is `reach` from a place
+    let beside = |p: [f64; 2], reach: f64| {
+        let part_of = &part_of;
+        let of = &of;
+        (0..16).filter_map(move |dir| {
+            let (sin, cos) = (std::f64::consts::TAU * f64::from(dir) / 16.0).sin_cos();
+            let x = (p[0] + reach * cos - sim.ox) / sim.cell;
+            let y = (p[1] + reach * sin - sim.oy) / sim.cell;
+            if x < 0.0 || y < 0.0 || x.round() >= nx as f64 || y.round() >= ny as f64 {
+                return None;
+            }
+            let id = of[y.round() as usize * nx + x.round() as usize];
+            part_of.get(id as usize).copied().flatten()
+        })
+    };
     // the operations that cut round each part all through, the last one first
     let mut by: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
     for m in out.moves.iter().rev().filter(|m| through(m)) {
@@ -165,56 +181,71 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
         let n = (l / reach).ceil().max(1.0) as usize;
         for s in 0..=n {
             let p = [0, 1].map(|a| m.from[a] + (m.to[a] - m.from[a]) * s as f64 / n as f64);
-            for dir in 0..16 {
-                let (sin, cos) = (std::f64::consts::TAU * f64::from(dir) / 16.0).sin_cos();
-                let x = (p[0] + reach * cos - sim.ox) / sim.cell;
-                let y = (p[1] + reach * sin - sim.oy) / sim.cell;
-                if x < 0.0 || y < 0.0 || x.round() >= nx as f64 || y.round() >= ny as f64 {
-                    continue;
-                }
-                let id = of[y.round() as usize * nx + x.round() as usize];
-                if let Some(k) = part_of.get(id as usize).copied().flatten() {
-                    if !by[k].contains(&m.op) {
-                        by[k].push(m.op);
-                    }
+            for k in beside(p, reach) {
+                if !by[k].contains(&m.op) {
+                    by[k].push(m.op);
                 }
             }
         }
     }
-    // what the other checks have said already
+    // what the other checks have said already: of the parts with no tab at all, and of the tabs that are cut away
     let mut said = sequence::sequence(d, out);
     said.extend(separation::separation(d, out));
-    let said: Vec<usize> = (said.iter())
-        .filter(|f| matches!(f.kind, Kind::CutLoose | Kind::TabCut))
-        .filter_map(|f| f.op)
-        .collect();
-    let mut found: Vec<Finding> = Vec::new();
-    for ((_, at), ops) in parts.iter().zip(&by) {
-        let Some(&op) = ops.first() else { continue };
-        if ops.iter().any(|o| said.contains(o)) {
-            continue;
-        }
-        if let Some(f) = found.iter_mut().find(|f| f.op == Some(op)) {
-            f.count += 1;
-            continue;
-        }
-        let msg = tr_f(
-            "{op}: nothing holds the part near {x}, {y} mm any more when this is done, so it can tip into the tool or be thrown. Its holding tabs are missing, cut away by another cut, on waste, or lower than the wood that is left. Move the tabs, make them higher, or cut a little less deep.",
-            &[
-                ("op", &op_name(d, op)),
-                ("x", &format!("{:.1}", at[0])),
-                ("y", &format!("{:.1}", at[1])),
-            ],
-        );
-        found.push(sequence::finding(
-            out,
-            Kind::CutLoose,
-            op,
-            [at[0], at[1], 0.0],
-            msg,
-        ));
+    let says = |kind, op| said.iter().any(|f| f.kind == kind && f.op == Some(op));
+    // whether each of the tabs beside a part is cut away, with its operation
+    let mut tabs: Vec<Vec<(usize, bool)>> = vec![Vec::new(); parts.len()];
+    for (op, mid, cut) in separation::tabs_standing(d, out) {
+        let r = tool_of(d, op, ToolRole::Main).map_or(0.0, |t| t.dia / 2.0) + 1.5 * sim.cell;
+        // in a corner the wood is further from the middle of the cutter
+        let mut on: Vec<usize> = beside(mid, r).chain(beside(mid, 1.5 * r)).collect();
+        on.sort_unstable();
+        on.dedup();
+        on.iter().for_each(|k| tabs[*k].push((op, cut)));
     }
-    found
+    let told = |k: usize, op: usize| {
+        let mut own = tabs[k].iter().filter(|t| t.0 == op).peekable();
+        match own.peek() {
+            None => says(Kind::CutLoose, op),
+            Some(_) => own.all(|t| t.1) && says(Kind::TabCut, op),
+        }
+    };
+    let mut loose: Vec<(usize, Vec<[f64; 2]>)> = Vec::new();
+    for (k, ((_, at), ops)) in parts.iter().zip(&by).enumerate() {
+        let Some(&op) = ops.first() else { continue };
+        if ops.iter().any(|o| told(k, *o)) {
+            continue;
+        }
+        match loose.iter_mut().find(|l| l.0 == op) {
+            Some(l) => l.1.push(*at),
+            None => loose.push((op, vec![*at])),
+        }
+    }
+    let say = |(op, at): (usize, Vec<[f64; 2]>)| {
+        let args: [(&str, &dyn std::fmt::Display); 3] = [
+            ("op", &op_name(d, op)),
+            ("x", &format!("{:.1}", at[0][0])),
+            ("y", &format!("{:.1}", at[0][1])),
+        ];
+        let n = at.len() as u64;
+        let msg = if sequence::no_tabs(d, op).is_none() && d.ops[op].p.kind.is_profile() {
+            tr_nf(n,
+                "{op} leaves nothing to hold the part near {x}, {y} mm: it can tip into the tool or be thrown. Its holding tabs are missing, cut away, on waste or too low. Move them, make them higher, or cut a little less deep.",
+                "{op} leaves nothing to hold {n} parts, one near {x}, {y} mm: they can tip into the tool or be thrown. Their holding tabs are missing, cut away, on waste or too low. Move them, make them higher, or cut a little less deep.",
+                &args,
+            )
+        } else {
+            tr_nf(n,
+                "{op} leaves nothing to hold the part near {x}, {y} mm: it can tip into the tool or be thrown. Cut a little less deep to leave a thin skin.",
+                "{op} leaves nothing to hold {n} parts, one near {x}, {y} mm: they can tip into the tool or be thrown. Cut a little less deep to leave a thin skin.",
+                &args,
+            )
+        };
+        let at = [at[0][0], at[0][1], 0.0];
+        let mut f = sequence::finding(out, Kind::CutLoose, op, at, msg);
+        f.count = n as usize;
+        f
+    };
+    loose.into_iter().map(say).collect()
 }
 
 /// Calls `ink` for every grid point inside `paths` (even-odd), row by row, so that large areas cost no more than their points.

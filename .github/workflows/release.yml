@@ -64,15 +64,14 @@ jobs:
           # the notes are the version's section of CHANGELOG.md (from its "## <version>" heading to the next "## ")
           awk -v v="## $VER" '$0 == v { on = 1; next } on && /^## / { exit } on' CHANGELOG.md > changes.md
           if [ ! -s changes.md ]; then echo "::error::CHANGELOG.md has no section \"## $VER\". Write it before releasing."; exit 1; fi
+          # a list, not a table: the app's update window shows these notes as plain text
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
           cat > notes.md <<EOF
           ## Download PatioCNC
 
-          | System | Download |
-          | --- | --- |
-          | Windows x64 | [Installer (.msi)]($base/PatioCNC-$VER-windows-x86_64.msi) · [Portable (.zip)]($base/PatioCNC-$VER-windows-x86_64.zip) |
-          | macOS (Intel and Apple silicon) | [Disk image (.dmg)]($base/PatioCNC-$VER-macos.dmg) |
-          | Linux x64 | [AppImage]($base/patiocnc-$VER-x86_64.AppImage) |
+          - **Windows x64:** [Installer (.msi)]($base/PatioCNC-$VER-windows-x86_64.msi) · [Portable (.zip)]($base/PatioCNC-$VER-windows-x86_64.zip)
+          - **macOS (Intel and Apple silicon):** [Disk image (.dmg)]($base/PatioCNC-$VER-macos.dmg)
+          - **Linux x64:** [AppImage]($base/patiocnc-$VER-x86_64.AppImage)
 
           [Installation help](https://jelmerv.github.io/PatioCNC/#install)
 
@@ -148,7 +147,7 @@ jobs:
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           draft: true
-          prerelease: ${{ github.event_name == 'push' }}
+          overwrite_files: false
           target_commitish: ${{ github.sha }}
           files: |
             patiocnc-*-x86_64.AppImage
@@ -183,7 +182,7 @@ jobs:
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           draft: true
-          prerelease: ${{ github.event_name == 'push' }}
+          overwrite_files: false
           target_commitish: ${{ github.sha }}
           files: |
             PatioCNC-*-macos.dmg
@@ -223,7 +222,7 @@ jobs:
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           draft: true
-          prerelease: ${{ github.event_name == 'push' }}
+          overwrite_files: false
           target_commitish: ${{ github.sha }}
           files: |
             PatioCNC-*-windows-x86_64.zip
@@ -294,7 +293,7 @@ jobs:
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           draft: true
-          prerelease: ${{ github.event_name == 'push' }}
+          overwrite_files: false
           target_commitish: ${{ github.sha }}
           files: |
             PatioCNC-*-windows-x86_64.msi

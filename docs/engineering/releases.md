@@ -19,7 +19,7 @@ Select GitHub Actions under Settings → Pages. Check that the github-pages envi
 
 4. Watch **Actions → Release builds**. A push of a tag matching `vX.Y.Z` stages a private draft marked as a prerelease. The tag and source are already public. The workflow rejects a version mismatch or existing release. Wait for every build even if the draft appears sooner.
 
-For a dry run, manually run **Release builds** with draft creation disabled and inspect the Actions artifacts. To stage a draft before creating a tag, use the manual draft option on main instead of step 3. Check for an existing draft first because manual runs can replace it. Mark the draft as a prerelease before publishing a preview. This route creates the tag on publication.
+For a dry run, manually run **Release builds** with draft creation disabled and inspect the Actions artifacts. To stage a draft before creating a tag, use the manual draft option on main instead of step 3. Check for an existing draft first because manual runs can replace it. Mark the draft as a prerelease before publishing a preview. This route creates the tag on publication, which starts **Release builds** once more. That run stops with "already has a release" and changes nothing.
 
 ## Test and promote
 
@@ -30,6 +30,7 @@ For a dry run, manually run **Release builds** with draft creation disabled and 
 
 ## Recovery
 
-- **Build failed** — Inspect the failed job. For a transient failure retry the failed job against the existing draft. For a full tag rerun, remove only the incomplete private draft first and retain its tag. If the source needs fixing, prepare a new version.
+- **Build failed** — Inspect the failed job. For a transient failure retry the failed job against the existing draft. For a full tag rerun, remove only the incomplete private draft first and retain its tag. If the source needs fixing, prepare a new version. Cancel or wait for running builds before you delete a draft or a tag.
+- **Never rerun a build after publishing.** A file that is already on the release is kept, but a missing one would be added to a public release.
 - **Bad public build** — Mark the previous known-good stable release as latest and warn users in the affected release notes. Verify the website again. Publish fixes under a fresh version instead of moving a public tag.
 - **Pages failed** — Check deployment permissions and [Pages settings](website.md). Run Pages manually on main to retry without rebuilding the app.

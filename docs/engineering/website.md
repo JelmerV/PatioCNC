@@ -1,6 +1,6 @@
 # Static website
 
-Serve the repository root with `python3 -m http.server 8000 --bind 127.0.0.1` and inspect /website/, /website/gallery.html and /website/features.html. Check relative media, fonts, downloads and both banner themes. Verify canonical and social URLs and sitemap against https://jelmerv.github.io/PatioCNC/ including case. Keep the site self-contained and analytics-free. features.html summarizes [docs/features](../features.md) for visitors: update it when a claim there changes.
+Serve the repository root with `python3 -m http.server 8000 --bind 127.0.0.1` and inspect /website/, /website/gallery.html and /website/features.html. Check relative media, fonts, downloads and both banner themes. Verify canonical and social URLs and sitemap against https://jelmerv.github.io/PatioCNC/ including case. Keep the site self-contained and analytics-free. The one exception is the homepage's release lookup at api.github.com. features.html summarizes [docs/features](../features.md) for visitors: update it when a claim there changes.
 
 Edit [brand sources](../../assets/brand/README.md) first. Run assets/brand/tools/export_rasters.py for icons and banners and export_webfonts.py for licensed fonts and CSS from the repository root. The gallery page (website/gallery.html) is the portfolio a newcomer sees: showpieces, first cuts, useful things, one card for each technique, and a table of operations. Give a new project a use or a technique that no card shows yet.
 

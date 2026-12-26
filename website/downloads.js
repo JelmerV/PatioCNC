@@ -48,7 +48,7 @@ function showDownloads(release) {
     if (os === platform) {
       recommended = true;
       button.href = link.href;
-      button.textContent = 'Download for ' + os;
+      button.textContent = 'Download for ' + (os === 'Linux' ? 'Linux x64' : os);
       document.querySelector('#size').textContent = size + ' · ';
     }
   }

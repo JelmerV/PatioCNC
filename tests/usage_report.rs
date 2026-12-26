@@ -604,3 +604,141 @@ fn the_command_refuses_oversized_bundles() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn malformed_manifests_are_rejected() {
+    // Missing manifest.json altogether (empty zip, or zip with only a journal file).
+    let empty_zip = zip_with_zero_entries(None, &[]);
+    assert_eq!(
+        bundle::read(&empty_zip),
+        Err(bundle::BundleError::NotABundle)
+    );
+    let journal_only = zip_with_zero_entries(None, &[("journal/2026-12-18.jsonl", 0)]);
+    assert_eq!(
+        bundle::read(&journal_only),
+        Err(bundle::BundleError::NotABundle)
+    );
+
+    // Invalid JSON, non-UTF-8, non-object JSON, wrong app, missing/wrong-typed fields, invalid date, non-code text.
+    let bad_manifests: &[(&str, &[u8])] = &[
+        ("truncated json", br#"{"app":"patiocnc-usage","schema":2"#),
+        ("plain text", b"not json at all"),
+        ("invalid utf-8", &[0xff, 0xfe, 0x00]),
+        ("json null", b"null"),
+        ("json array", b"[]"),
+        ("json string", br#""patiocnc-usage""#),
+        ("json number", b"42"),
+        (
+            "wrong app with current schema",
+            br#"{"app":"patiocnc-setup","schema":2,"version":"0.9.1","os":"linux","arch":"x86_64","install":1,"saved":20261218}"#,
+        ),
+        (
+            "wrong app with newer schema must not be treated as Newer",
+            br#"{"app":"patiocnc-setup","schema":99,"future":true}"#,
+        ),
+        ("missing app with newer schema", br#"{"schema":99}"#),
+        (
+            "missing required fields at current schema",
+            br#"{"app":"patiocnc-usage","schema":2,"version":"0.9.1"}"#,
+        ),
+        (
+            "missing install at schema 1",
+            br#"{"app":"patiocnc-usage","schema":1,"version":"0.8.0","os":"linux","arch":"x86_64","saved":20261218}"#,
+        ),
+        (
+            "wrong type for install",
+            br#"{"app":"patiocnc-usage","schema":2,"version":"0.9.1","os":"linux","arch":"x86_64","install":"1","saved":20261218}"#,
+        ),
+        (
+            "wrong type for saved",
+            br#"{"app":"patiocnc-usage","schema":2,"version":"0.9.1","os":"linux","arch":"x86_64","install":1,"saved":"2026-12-18"}"#,
+        ),
+        (
+            "string schema",
+            br#"{"app":"patiocnc-usage","schema":"99","version":"0.9.1","os":"linux","arch":"x86_64","install":1,"saved":20261218}"#,
+        ),
+        (
+            "negative schema",
+            br#"{"app":"patiocnc-usage","schema":-1,"version":"0.9.1","os":"linux","arch":"x86_64","install":1,"saved":20261218}"#,
+        ),
+        (
+            "non-integer schema",
+            br#"{"app":"patiocnc-usage","schema":99.5}"#,
+        ),
+        (
+            "invalid calendar date in saved",
+            br#"{"app":"patiocnc-usage","schema":2,"version":"0.9.1","os":"linux","arch":"x86_64","install":1,"saved":20260230}"#,
+        ),
+        (
+            "zero date in saved",
+            br#"{"app":"patiocnc-usage","schema":2,"version":"0.9.1","os":"linux","arch":"x86_64","install":1,"saved":0}"#,
+        ),
+        (
+            "non-code version with space",
+            br#"{"app":"patiocnc-usage","schema":2,"version":"0.9.1 dirty","os":"linux","arch":"x86_64","install":1,"saved":20261218}"#,
+        ),
+        (
+            "non-code os with newline",
+            br#"{"app":"patiocnc-usage","schema":2,"version":"0.9.1","os":"linux\nfoo","arch":"x86_64","install":1,"saved":20261218}"#,
+        ),
+        (
+            "non-code arch with backslash",
+            br#"{"app":"patiocnc-usage","schema":2,"version":"0.9.1","os":"linux","arch":"C:\\path","install":1,"saved":20261218}"#,
+        ),
+    ];
+
+    for &(label, bytes) in bad_manifests {
+        let zip = zip_with_zero_entries(Some(bytes), &[]);
+        assert_eq!(
+            bundle::read(&zip),
+            Err(bundle::BundleError::NotABundle),
+            "case `{label}` must be rejected as NotABundle"
+        );
+    }
+
+    // Newer reshaped schema beyond u32::MAX clamps cleanly to u32::MAX instead of overflowing or panicking.
+    let huge_schema_zip = zip_with_zero_entries(
+        Some(br#"{"app":"patiocnc-usage","schema":18446744073709551615,"reshaped":true}"#),
+        &[],
+    );
+    assert_eq!(
+        bundle::read(&huge_schema_zip),
+        Err(bundle::BundleError::Newer(u32::MAX))
+    );
+
+    // report::load fails and names the offending bundle when a malformed manifest appears alongside valid bundles.
+    let good = make(1, &[(16, "a-2026-12-16.jsonl")], 0);
+    let bad = zip_with_zero_entries(Some(br#"{"app":"patiocnc-usage","schema":2}"#), &[]);
+    let err = report::load([
+        ("good.zip", good.as_slice()),
+        ("bad-manifest.zip", bad.as_slice()),
+    ])
+    .unwrap_err();
+    assert_eq!(err.file, "bad-manifest.zip");
+    assert_eq!(err.error, bundle::BundleError::NotABundle);
+}
+
+#[test]
+fn the_command_refuses_malformed_manifests() {
+    let dir = std::env::temp_dir().join(format!("patio-usage-malformed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let bad_path = dir.join("bad-manifest.zip");
+    let bad = zip_with_zero_entries(Some(br#"{"app":"patiocnc-usage","schema":2}"#), &[]);
+    std::fs::write(&bad_path, &bad).unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_patio-gcode"))
+        .arg("usage")
+        .arg(&bad_path)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("bad-manifest.zip")
+            && err.contains("not a PatioCNC usage bundle")
+            && !err.contains("panicked"),
+        "{err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -288,7 +288,7 @@ fn a_split_export_writes_every_file_complete() {
     a.ui.export_split = Split::PerOperation;
     let dir = std::env::temp_dir().join(format!("patio-split-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    a.finish_dialog(crate::app::DlgKind::ExportGcode, dir.join("job.nc"));
+    a.export_to(dir.join("job.nc"));
     for _ in 0..200 {
         if !a.poll_export() {
             break;
@@ -317,7 +317,7 @@ fn a_split_export_writes_every_file_complete() {
     let dir2 = dir.join("one");
     std::fs::create_dir_all(&dir2).unwrap();
     a.ui.export_split = Split::One;
-    a.finish_dialog(crate::app::DlgKind::ExportGcode, dir2.join("all.nc"));
+    a.export_to(dir2.join("all.nc"));
     for _ in 0..200 {
         if !a.poll_export() {
             break;
@@ -460,7 +460,7 @@ fn a_pen_project_lists_and_writes_its_files_without_a_spindle() {
     a.ui.export_split = Split::PerOperation;
     let dir = std::env::temp_dir().join(format!("patio-pen-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    a.finish_dialog(crate::app::DlgKind::ExportGcode, dir.join("plot.nc"));
+    a.export_to(dir.join("plot.nc"));
     for _ in 0..200 {
         if !a.poll_export() {
             break;

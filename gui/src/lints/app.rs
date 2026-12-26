@@ -484,7 +484,7 @@ fn mut_app_functions_allowlist() {
         ("canvas/tools/shape.rs", "event"),
         ("canvas/tools/text.rs", "event"),
         ("canvas/tools/trim.rs", "event"),
-        ("checkui.rs", "export_gate"),
+        ("checkui/gate.rs", "window"),
         ("cleanup.rs", "extras"),
         ("commands.rs", "window"),
         ("compareui.rs", "window"),

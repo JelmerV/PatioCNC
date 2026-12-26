@@ -972,6 +972,7 @@ mod holder;
 mod loose;
 pub use holder::{holder_of, Holder};
 mod inlay;
+pub mod job;
 mod kind;
 pub use kind::{numbers, Kind};
 mod remedy;

@@ -131,6 +131,10 @@ pub fn line(ui: &mut Ui, tp: &Toolpaths, drawn: &Drawn) -> bool {
         );
         return false;
     }
+    if tp.checks_failed() {
+        let why = tr("The checks could not run. They run again after the next change.");
+        ui.add(egui::Label::new(egui::RichText::new(why).weak()).wrap());
+    }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = space::XS;
         for (level, n) in known.signs() {

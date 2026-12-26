@@ -93,12 +93,10 @@ fn a_finding_of_a_deleted_operation_leads_nowhere_until_it_is_back() {
     rig.app.edit(None, |d| {
         patiocnc_core::shapes::remove_operation(d, first);
     });
-    rig.app.regenerate();
-    rig.app.tp.jobs.checks_job = Some(crate::jobs::Job::lost());
-    rig.settle();
+    rig.made_not_checked();
     assert_eq!(rig.app.doc.data().ops[0].id, second);
     assert_eq!(rig.leads_to(), None);
-    assert!(rig.text(DEEP).is_some(), "still said, as not checked again");
+    assert!(rig.text(DEEP).is_some(), "still said, as of the one before");
     assert!(rig.text(tr("operation removed")).is_some());
     assert!(rig.text(tr("Go to operation")).is_none());
     let ctx = rig.ctx.clone();
@@ -225,7 +223,13 @@ fn skipped_open_shapes_are_said_alike_everywhere() {
 #[test]
 fn skipped_open_shapes_are_said_without_a_program() {
     let mut rig = Rig::with(with_open_lines());
-    rig.app.apply_generated(Err("refused".into()), 0.0);
+    rig.app.apply_generated(
+        Err(patiocnc_core::toolpath::Note::error(
+            patiocnc_core::toolpath::NoteCode::Internal,
+            "refused",
+        )),
+        0.0,
+    );
     rig.open();
     let c = counts(&mut rig.app).unwrap();
     assert_eq!(
@@ -237,30 +241,32 @@ fn skipped_open_shapes_are_said_without_a_program() {
     assert!(rig.text(unavailable(&rig.app.tp).unwrap()).is_some());
 }
 
-/// The question before an export is about the toolpath's findings: the drawing's neither ask it nor are remembered with the answer.
+/// The question before an export is about the drawing's findings as much as the toolpath's, and is asked again only for others.
 #[test]
-fn skipped_open_shapes_do_not_change_when_the_export_asks() {
+fn skipped_open_shapes_are_asked_about_before_an_export() {
     let mut rig = Rig::with(with_open_lines());
-    let nothing = App::new(None).checks_key();
-    assert_eq!(rig.app.checks_key(), nothing);
+    let answer = |rig: &mut Rig| {
+        rig.settle();
+        rig.click(rig.text(tr("Export anyway")).unwrap().center());
+        assert!(!rig.app.ui.win.export_warn && rig.app.ui.win.export);
+        rig.app.ui.win.export = false;
+    };
+    rig.app.export_gcode_dialog();
+    assert!(rig.app.ui.win.export_warn && !rig.app.ui.win.export);
+    rig.settle();
+    assert!(rig.text("2 open shapes are skipped").is_some());
+    answer(&mut rig);
     rig.app.export_gcode_dialog();
     assert!(!rig.app.ui.win.export_warn && rig.app.ui.win.export);
     rig.app.ui.win.export = false;
+    // one more finding: both are said, with the number of the header
     rig.plant(vec![found(Kind::TooDeep, DEEP)]);
     rig.app.export_gcode_dialog();
     assert!(rig.app.ui.win.export_warn);
     rig.settle();
     assert!(rig.text("2 warnings").is_some(), "the number of the header");
-    rig.click(rig.text(tr("Export anyway")).unwrap().center());
-    rig.app.ui.win.export = false;
-    // the lines go: the same toolpath findings are not asked about again
-    rig.app.edit(None, |d| {
-        d.loops.truncate(d.loops.len() - 2);
-    });
-    rig.app.regenerate();
-    rig.plant(vec![found(Kind::TooDeep, DEEP)]);
-    rig.app.export_gcode_dialog();
-    assert!(!rig.app.ui.win.export_warn && rig.app.ui.win.export);
+    assert!(rig.text(DEEP).is_some() && rig.text("2 open shapes are skipped").is_some());
+    answer(&mut rig);
 }
 
 /// On every project of the tests the list has as many findings about an operation as its state counts, and the header has them all.

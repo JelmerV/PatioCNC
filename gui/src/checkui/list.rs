@@ -2,7 +2,7 @@
 //! drawing, beside the inspector, and blocks nothing: it stays open while the drawing and the operation are changed.
 use super::counts::{level, Counts};
 use super::Drawn;
-use crate::app::{App, Level, Step};
+use crate::app::{App, Step};
 use crate::csd::ShowFollowing;
 use crate::frame::Side;
 use crate::icons::Icon;
@@ -65,15 +65,15 @@ enum Act {
     Machines(Row),
 }
 
-/// The order of the rows: the errors, then the findings about the job as a whole, then operation by operation. Findings of an older
-/// program (`old`) come after all that is known to hold.
+/// The order of the rows: the most serious first (`Kind::rank`), of those the findings about the job as a whole, then operation by
+/// operation. Findings of an older program (`old`) come after all that is known to hold.
 pub(super) fn order(tp: &crate::app::Toolpaths, drawn: &Drawn, old: bool) -> Vec<Row> {
     let toolpath = (tp.state.checks.findings().enumerate())
         .filter(|_| tp.state.output.is_some())
-        .map(|(i, f)| (old, level(f) != Level::Error, f.op, Row::Toolpath(i)));
+        .map(|(i, f)| (old, f.kind.rank(), f.op, Row::Toolpath(i)));
     let drawing = drawn
         .iter()
-        .map(|(i, f)| (false, level(f) != Level::Error, f.op, Row::Drawing(i)));
+        .map(|(i, f)| (false, f.kind.rank(), f.op, Row::Drawing(i)));
     let mut rows: Vec<_> = toolpath.chain(drawing).collect();
     rows.sort_unstable();
     rows.into_iter().map(|r| r.3).collect()
@@ -91,6 +91,25 @@ impl App {
                 take_focus(ctx);
             }
         }
+    }
+
+    /// A finding of the list, its title, and the separate piece it is about.
+    pub(super) fn said<'a>(
+        &'a self,
+        drawn: &'a Drawn,
+        row: Row,
+    ) -> Option<(&'a Finding, String, Option<String>)> {
+        let checks = &self.tp.state.checks;
+        let (f, piece) = match row {
+            Row::Toolpath(i) => (checks.get(i)?, checks.piece(i)),
+            Row::Drawing(i) => (drawn.findings.get(i)?, None),
+        };
+        let title = if self.clamps_as_checked(drawn) {
+            f.title()
+        } else {
+            f.kind.title().into()
+        };
+        Some((f, title, piece))
     }
 
     /// The operation a finding is about. `None` once it is gone.
@@ -341,10 +360,10 @@ impl App {
         waiting: Option<&'static str>,
         focus: &mut bool,
     ) -> Option<Act> {
-        let checks = &self.tp.state.checks;
-        let (i, f) = match row {
-            Row::Toolpath(i) => (Some(i), checks.get(i)?),
-            Row::Drawing(i) => (None, drawn.findings.get(i)?),
+        let (f, title, piece) = self.said(drawn, row)?;
+        let i = match row {
+            Row::Toolpath(i) => Some(i),
+            Row::Drawing(_) => None,
         };
         // the drawing's findings are of the project as it is now
         let waiting = waiting.filter(|_| i.is_some());
@@ -394,17 +413,12 @@ impl App {
                         ui.add(egui::Label::new(RichText::new(text).weak()).extend());
                     };
                     ui.horizontal_wrapped(|ui| {
-                        let title = if self.clamps_as_checked(drawn) {
-                            f.title()
-                        } else {
-                            f.kind.title().into()
-                        };
-                        ui.label(RichText::new(title).strong().color(text));
+                        ui.label(RichText::new(title.as_str()).strong().color(text));
                         if f.count > 1 && f.mv.is_some() {
                             tag(ui, tr_f("({count} moves)", &[("count", &f.count)]));
                         }
-                        if i.and_then(|i| checks.part(i)).is_some_and(|p| p > 0) {
-                            tag(ui, tr("plug piece").into());
+                        if let Some(piece) = &piece {
+                            tag(ui, piece.clone());
                         }
                         if let Some(now) = i.and_then(|i| self.moved(drawn, i)) {
                             tag(ui, now);

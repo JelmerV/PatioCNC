@@ -144,6 +144,7 @@ mod vcarve_floor_cusp;
 mod vcarve_limits;
 mod vcarve_optimization;
 mod verify_programs;
+mod warnings;
 mod wcs;
 mod what_is_left;
 mod whole_groups;

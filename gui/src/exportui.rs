@@ -1,5 +1,6 @@
 //! The export window: how to split the program into files, and the files that will be written, with their times.
 use crate::app::{fmt_time, App};
+use crate::checkui::gate::Question;
 use eframe::egui;
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::split::{self, Split};
@@ -234,9 +235,11 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     if app.tp.export.export_job.is_some() && app.poll_export() && progress_card(ctx, app) {
         app.cancel_export();
     }
-    if !app.ui.win.export {
+    // the question before the export stands in its place
+    if !app.ui.win.export || app.ui.win.export_warn {
         return;
     }
+    let question = app.export_question();
     let name = app.file_stem("output");
     let (mut close, mut go) = (false, false);
     egui::Window::new("Export G-code").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -305,25 +308,25 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             }
         });
         ui.add_space(10.0);
-        let checks_pending = app.tp.jobs.checks_job.is_some() || app.tp.state.checks_ver != app.tp.state.out_ver;
-        let waiting = app.gen_stale() || (app.tp.state.output.is_some() && checks_pending);
+        let have = app.tp.state.output.is_some();
+        let waiting = app.gen_stale() || (have && matches!(question, Question::Wait(_)));
         let exporting = app.tp.export.export_job.is_some();
         // the window may stay open while the drawing is edited: a relief that went out of date since holds the export
         let relief_why = crate::reliefgen::out_of_date(ui.ctx(), app.doc.edit_ver(), app.doc.data());
-        let ready = app.tp.state.output.is_some() && !waiting && !exporting && relief_why.is_none();
+        let ready = have && !waiting && !exporting && relief_why.is_none();
         let why_not = if exporting {
             tr("An export is still being written").to_owned()
         } else if let Some(why) = relief_why {
             tr(why).to_owned()
         } else if app.gen_stale() {
             tr("The toolpath is still being worked out").to_owned()
-        } else if checks_pending {
+        } else if waiting {
             tr("Toolpath checks are still running").to_owned()
         } else {
             // a refused generation (an outdated linked feature, say) says what to fix. The check makes every linked
             // feature again, so its answer is kept until the project changes
             let key = egui::Id::unique("export_blocked");
-            let now = (app.doc.edit_ver(), app.tp.state.gen_error.clone(), patiocnc_core::i18n::language());
+            let now = (app.doc.edit_ver(), app.tp.state.gen_error.as_ref().map(|e| e.text.clone()), patiocnc_core::i18n::language());
             type Kept = ((u64, Option<String>, &'static str), Option<String>);
             let kept: Option<Kept> = ui.ctx().data(|d| d.get_temp(key));
             let blocked = match kept {
@@ -351,9 +354,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(4.0);
     }));
     if go {
-        app.tp.export.export_snap = app.capture_export_snapshot();
-        app.ui.win.export = false;
-        app.choose_export_file();
+        app.export_from_window();
     } else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         app.ui.win.export = false;
     }

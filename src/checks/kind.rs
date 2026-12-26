@@ -29,6 +29,10 @@ pub enum Kind {
     // the two halves of an inlay (`inlay`)
     PlugReach,
     PlugMismatch,
+    // what only the finished job tells (`job`)
+    Program,
+    NoToolpath,
+    Unchecked,
     // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
     OutsideStock,
     StockExceedsMachine,
@@ -51,17 +55,24 @@ impl Kind {
     pub fn is_info(self) -> bool {
         matches!(self, Kind::NoOperation | Kind::EmptyOperation)
     }
-    /// The findings of [`drawing`]: about the drawing, not the toolpath.
-    pub fn about_drawing(self) -> bool {
-        matches!(
-            self,
-            Kind::OutsideStock
-                | Kind::StockExceedsMachine
-                | Kind::NoOperation
-                | Kind::OpenContour
-                | Kind::EmptyOperation
-                | Kind::AllSkipped
-        )
+    /// How serious a finding is, the most serious first: the order in which findings are said where not all of them fit.
+    pub fn rank(self) -> u8 {
+        match self {
+            k if k.is_error() => 0,
+            // the machine, the tool or the work can be hurt, or nobody looked
+            Kind::Unchecked
+            | Kind::Program
+            | Kind::RapidCut
+            | Kind::HolderStock
+            | Kind::Shank
+            | Kind::Spoilboard
+            | Kind::OutOfArea
+            | Kind::ZTravel
+            | Kind::CutLoose
+            | Kind::LooseOrder => 1,
+            k if k.is_info() => 3,
+            _ => 2,
+        }
     }
     pub fn title(self) -> &'static str {
         match self {
@@ -86,6 +97,9 @@ impl Kind {
             Kind::ZeroMismatch => tr("Different Z zeros"),
             Kind::PlugReach => tr("Plug too close to its pocket"),
             Kind::PlugMismatch => tr("Plug does not fit its pocket"),
+            Kind::Program => tr("Problem in the program"),
+            Kind::NoToolpath => tr("Nothing is cut"),
+            Kind::Unchecked => tr("Checks did not run"),
             Kind::OutsideStock => tr("Shapes outside the stock"),
             Kind::StockExceedsMachine => tr("Stock larger than the machine"),
             Kind::NoOperation => tr("Shapes without an operation"),
@@ -110,6 +124,12 @@ pub fn numbers(places: &[usize]) -> String {
 }
 
 impl Finding {
+    /// Whether it is a warning or an error: it is then counted, listed and asked about before an export. One that is only for
+    /// information is said where the drawing is made.
+    pub fn counts(&self) -> bool {
+        !self.kind.is_info()
+    }
+
     /// Its title, with every clamp it is about by number, as the drawing and the job setup number them.
     pub fn title(&self) -> String {
         let mut clamps = self.clamps.clone();

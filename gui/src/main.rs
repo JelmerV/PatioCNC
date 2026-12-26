@@ -594,7 +594,7 @@ impl App {
         setup::window(ctx, self);
         tour::window(ctx, &mut self.ui);
         gallery::window(ctx);
-        checkui::export_gate(ctx, self);
+        checkui::gate::window(ctx, self);
         timeui::window(
             ctx,
             &self.doc,

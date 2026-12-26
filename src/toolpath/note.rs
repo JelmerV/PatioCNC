@@ -698,6 +698,20 @@ impl Note {
             None => t,
         }
     }
+
+    /// The text as a sentence of its own, naming its operation once: what a list of the whole job says.
+    pub fn sentence(&self) -> String {
+        let plain = self.plain();
+        let Some(k) = self.op else {
+            return plain.to_string();
+        };
+        let named = |rest: &str| tr_f("Operation {n}: {rest}", &[("n", &(k + 1)), ("rest", &rest)]);
+        if plain.starts_with(named("").trim_end()) {
+            plain.to_string()
+        } else {
+            named(plain)
+        }
+    }
 }
 
 impl std::ops::Deref for Note {

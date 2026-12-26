@@ -1,20 +1,21 @@
 //! One state per operation (workspace plan U3b, `docs/plans/workspace-layout.md`, "Operation states"): Updating, Error, Warning,
-//! Nothing to cut or Up to date, shown with a sign and a word on the operation's row and in the inspector header.
+//! Nothing to cut, Not made, Not checked or Up to date, shown with a sign and a word on the operation's row and in the inspector header.
 //!
 //! The state is decided in two steps so that no diagnostic model is kept here:
 //! - [`OpSignals`] is the small boundary: what is known about one operation (out of date, refused, how many findings are errors and
 //!   how many only warn, why nothing is cut). Any source feeds it through its public fields or [`OpSignals::add`]; today
-//!   [`signals`] fills it from the stale set (`stale::stale_ops`) and the checks' findings (`checks::Finding`), matching the
-//!   operations of the toolpath on screen to the current ones by id. The typed generation
-//!   diagnostics of R4.1 can feed the same fields later (an error per refusal, a warning per note, [`Nothing::NoToolpath`]) without
-//!   this module learning their types.
-//! - [`OpSignals::state`] applies the precedence table: first match wins, Updating > Error > Warning > Nothing to cut > Up to date.
+//!   [`signals`] fills it from the stale set (`stale::stale_ops`), the findings (`checks::Finding`, the generator's own warnings
+//!   among them: `checks::job`) and the operation a failed generation names, matching the operations of the toolpath on screen to
+//!   the current ones by id.
+//! - [`OpSignals::state`] applies the precedence table: first match wins, Updating > Error > Warning > Nothing to cut > Not made >
+//!   Not checked > Up to date.
 //!
 //! Hidden in the view (the eye) is not a state: it never changes what is cut and is not an input here.
 use std::collections::BTreeSet;
 
 use crate::checks::{Finding, Kind};
 use crate::i18n::{n_, tr};
+use crate::ids::OperationId;
 use crate::model::ProjectData;
 
 /// Why an operation cuts nothing. Ordered from the most fundamental: when more than one applies, the first is kept.
@@ -26,8 +27,6 @@ pub enum Nothing {
     /// Every shape of the operation is on a skipped Part instance ([`all_skipped`]). `checks::Kind::AllSkipped` is said per Part, not
     /// per operation, so it does not feed this.
     AllSkipped,
-    /// The generator made no toolpath for it. The generator's own words for why stay with its diagnostics and are shown beside.
-    NoToolpath,
 }
 
 impl Nothing {
@@ -36,7 +35,6 @@ impl Nothing {
         match self {
             Nothing::NoShapes => n_("No shapes"),
             Nothing::AllSkipped => n_("Every shape is skipped"),
-            Nothing::NoToolpath => n_("No toolpath came out"),
         }
     }
 
@@ -51,12 +49,18 @@ impl Nothing {
 pub enum OpState {
     /// Its inputs changed and the new toolpath is not there yet: the old path is shown greyed and its findings are not current.
     Updating,
-    /// Findings that are errors (a collision with a clamp), or generation refused it (`count` of them, a refusal counting one).
+    /// Generation refused it, so the job has no toolpath.
+    Refused,
+    /// Findings that are errors (a collision with a clamp), `count` of them.
     Error { count: usize },
     /// Other findings (`count` of them).
     Warning { count: usize },
     /// Nothing is cut, and why.
     NothingToCut { reason: Nothing },
+    /// The job has no toolpath, for a reason that is not this operation's own.
+    NotMade,
+    /// Its toolpath is there, and the checks on it stopped with an error.
+    NotChecked,
     /// None of the above.
     UpToDate,
 }
@@ -66,9 +70,11 @@ impl OpState {
     pub const fn label_key(self) -> &'static str {
         match self {
             OpState::Updating => n_("Updating"),
-            OpState::Error { .. } => n_("Error"),
+            OpState::Refused | OpState::Error { .. } => n_("Error"),
             OpState::Warning { .. } => n_("Warning"),
             OpState::NothingToCut { .. } => n_("Nothing to cut"),
+            OpState::NotMade => n_("Not made"),
+            OpState::NotChecked => n_("Not checked"),
             OpState::UpToDate => n_("Up to date"),
         }
     }
@@ -82,7 +88,7 @@ impl OpState {
 /// How serious one input to [`OpSignals::add`] is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weight {
-    /// Blocks export, or generation refused the operation.
+    /// A collision with a clamp.
     Error,
     /// Only warns.
     Warning,
@@ -103,6 +109,10 @@ pub struct OpSignals {
     pub warnings: usize,
     /// Why it cuts nothing, if it does not.
     pub nothing: Option<Nothing>,
+    /// The job has no toolpath: making it failed.
+    pub unmade: bool,
+    /// The checks on its toolpath stopped with an error.
+    pub unchecked: bool,
 }
 
 impl OpSignals {
@@ -125,19 +135,24 @@ impl OpSignals {
         });
     }
 
-    /// The state: the first that applies of Updating, Error, Warning, Nothing to cut, Up to date.
+    /// The state: the first that applies, in the order of [`OpState`].
     pub fn state(&self) -> OpState {
-        let errors = self.errors + usize::from(self.refused);
         if self.stale {
             OpState::Updating
-        } else if errors > 0 {
-            OpState::Error { count: errors }
+        } else if self.refused {
+            OpState::Refused
+        } else if self.errors > 0 {
+            OpState::Error { count: self.errors }
         } else if self.warnings > 0 {
             OpState::Warning {
                 count: self.warnings,
             }
         } else if let Some(reason) = self.nothing {
             OpState::NothingToCut { reason }
+        } else if self.unmade {
+            OpState::NotMade
+        } else if self.unchecked {
+            OpState::NotChecked
         } else {
             OpState::UpToDate
         }
@@ -149,9 +164,9 @@ impl OpSignals {
 pub enum Toolpath<'a> {
     /// None yet, and one is being made (or will be): every operation is out of date.
     Pending,
-    /// The last generation failed and nothing newer is being made: no operation is out of date, and each one that does not cut
-    /// nothing for a reason of its own is refused (an error), since the job as a whole produced no program.
-    Failed,
+    /// The last generation failed, on this operation when it names one, and nothing newer is being made: no operation is out of
+    /// date, and the job as a whole has no program.
+    Failed(Option<OperationId>),
     /// A toolpath is on screen.
     Made(Made<'a>),
 }
@@ -164,15 +179,8 @@ pub struct Made<'a> {
     pub data: &'a ProjectData,
     /// Its operations an edit has made out of date: `stale::stale_ops(data, now)`.
     pub stale: &'a BTreeSet<usize>,
-    /// The toolpath checks on it: `checks::run(data, output)`.
+    /// What was found in it: `checks::job::run`, of every program.
     pub findings: &'a [Finding],
-}
-
-/// Whether a finding about the drawing (`checks::drawing`) is an error or a warning of the operation it names. The state of the
-/// operation counts it then, and the Checks list has it and counts it too, so that they always say the same. One about the drawing as
-/// a whole is said with the drawing, and an operation without shapes is a state of its own ([`Nothing::NoShapes`]).
-pub fn counts_for_operation(f: &Finding) -> bool {
-    f.op.is_some() && !f.kind.is_info()
 }
 
 /// The signals of each operation of `now` (in its order) from what core has today.
@@ -182,17 +190,19 @@ pub fn counts_for_operation(f: &Finding) -> bool {
 ///   operation of `now` it has not got (added since), or that it lists as stale, is out of date and takes none of its findings (they
 ///   are of the old result); the others take the toolpath findings that name them.
 ///
-/// A finding with no operation is about the whole project and counts for none; one whose index names no operation is ignored. The
-/// findings of separately cut pieces (`pieces`, parts after the first) belong in `Made::findings` too: every part keeps every
-/// operation in the same order, so their indices name the same operations.
-///
-/// What generation refused or left empty the caller adds afterwards (`refused`, [`Nothing::NoToolpath`]).
+/// The findings that count ([`Finding::counts`]) are those the Checks list has, so that the two always say the same. One with no
+/// operation is about the whole project and counts for none; one whose index names no operation is ignored. The findings of
+/// separately cut pieces (`pieces`, parts after the first) belong in `Made::findings` too: every part keeps every operation in the
+/// same order, so their indices name the same operations.
 pub fn signals(now: &ProjectData, drawing: &[Finding], toolpath: Toolpath<'_>) -> Vec<OpSignals> {
     let made = match toolpath {
         Toolpath::Made(m) => Some(m),
-        Toolpath::Pending | Toolpath::Failed => None,
+        Toolpath::Pending | Toolpath::Failed(_) => None,
     };
-    let failed = matches!(toolpath, Toolpath::Failed);
+    let failed = match toolpath {
+        Toolpath::Failed(op) => Some(op),
+        _ => None,
+    };
     let mut out = vec![OpSignals::default(); now.ops.len()];
     // index in `now` -> index in the project the toolpath was made from, for each operation that is current there
     let mut current: Vec<Option<usize>> = vec![None; now.ops.len()];
@@ -206,10 +216,14 @@ pub fn signals(now: &ProjectData, drawing: &[Finding], toolpath: Toolpath<'_>) -
         });
         match then {
             Some(j) => current[k] = Some(j),
-            None => out[k].stale = !failed,
+            None => out[k].stale = failed.is_none(),
         }
     }
     if let Some(m) = made {
+        let unchecked = m.findings.iter().any(|f| f.kind == Kind::Unchecked);
+        for (s, _) in out.iter_mut().zip(&current).filter(|(_, c)| c.is_some()) {
+            s.unchecked = unchecked;
+        }
         for f in m.findings {
             let Some(j) = f.op else { continue };
             if let Some(k) = current.iter().position(|&c| c == Some(j)) {
@@ -222,7 +236,7 @@ pub fn signals(now: &ProjectData, drawing: &[Finding], toolpath: Toolpath<'_>) -
         let Some((k, s)) = f.op.and_then(|k| Some((k, out.get_mut(k)?))) else {
             continue;
         };
-        if counts_for_operation(f) {
+        if f.counts() {
             s.add_finding(f);
         } else if f.kind == Kind::EmptyOperation {
             let all = skipped.get_or_insert_with(|| all_skipped(now));
@@ -233,9 +247,9 @@ pub fn signals(now: &ProjectData, drawing: &[Finding], toolpath: Toolpath<'_>) -
             }));
         }
     }
-    if failed {
-        for s in &mut out {
-            s.refused = s.nothing.is_none();
+    if let Some(op) = failed {
+        for (s, o) in out.iter_mut().zip(&now.ops) {
+            (s.refused, s.unmade) = (op == Some(o.id), true);
         }
     }
     out
@@ -299,6 +313,8 @@ mod tests {
             1 => s.errors = 2,
             2 => s.warnings = 3,
             3 => s.nothing = Some(Nothing::NoShapes),
+            4 => s.unmade = true,
+            5 => s.unchecked = true,
             _ => {}
         }
         s
@@ -307,10 +323,12 @@ mod tests {
     fn rank(st: OpState) -> usize {
         match st {
             OpState::Updating => 0,
-            OpState::Error { .. } => 1,
+            OpState::Refused | OpState::Error { .. } => 1,
             OpState::Warning { .. } => 2,
             OpState::NothingToCut { .. } => 3,
-            OpState::UpToDate => 4,
+            OpState::NotMade => 4,
+            OpState::NotChecked => 5,
+            OpState::UpToDate => 6,
         }
     }
 
@@ -321,6 +339,8 @@ mod tests {
             errors: a.errors + b.errors,
             warnings: a.warnings + b.warnings,
             nothing: a.nothing.or(b.nothing),
+            unmade: a.unmade || b.unmade,
+            unchecked: a.unchecked || b.unchecked,
         }
     }
 
@@ -335,52 +355,47 @@ mod tests {
                 reason: Nothing::NoShapes
             }
         );
-        assert_eq!(only(4).state(), OpState::UpToDate);
+        assert_eq!(only(4).state(), OpState::NotMade);
+        assert_eq!(only(5).state(), OpState::NotChecked);
+        assert_eq!(only(6).state(), OpState::UpToDate);
     }
 
     #[test]
     fn the_first_match_wins_for_every_pair() {
-        for a in 0..5 {
-            for b in 0..5 {
+        for a in 0..7 {
+            for b in 0..7 {
                 let st = merge(only(a), only(b)).state();
                 assert_eq!(rank(st), a.min(b), "{a} with {b}: {st:?}");
             }
         }
         // and with every signal at once
-        let all = (0..5).map(only).fold(OpSignals::default(), merge);
+        let all = (0..7).map(only).fold(OpSignals::default(), merge);
         assert_eq!(all.state(), OpState::Updating);
     }
 
+    /// Whatever else is known of it: nothing about a job without a toolpath holds until the refusal is gone.
     #[test]
-    fn a_refusal_is_an_error() {
+    fn a_refusal_is_an_error_without_a_count() {
         let s = OpSignals {
             refused: true,
+            unmade: true,
+            errors: 2,
             warnings: 1,
             ..Default::default()
         };
-        assert_eq!(s.state(), OpState::Error { count: 1 });
-        let s = OpSignals {
-            refused: true,
-            errors: 2,
-            ..Default::default()
-        };
-        assert_eq!(s.state(), OpState::Error { count: 3 });
-        let s = OpSignals {
-            refused: true,
-            stale: true,
-            ..Default::default()
-        };
+        assert_eq!(s.state(), OpState::Refused);
+        assert_eq!(s.state().label(), OpState::Error { count: 1 }.label());
+        let s = OpSignals { stale: true, ..s };
         assert_eq!(s.state(), OpState::Updating);
     }
 
     #[test]
     fn the_most_fundamental_reason_for_nothing_is_kept() {
         let mut s = OpSignals::default();
-        s.add(Weight::Nothing(Nothing::NoToolpath));
         s.add(Weight::Nothing(Nothing::AllSkipped));
         assert_eq!(s.nothing, Some(Nothing::AllSkipped));
         s.add(Weight::Nothing(Nothing::NoShapes));
-        s.add(Weight::Nothing(Nothing::NoToolpath));
+        s.add(Weight::Nothing(Nothing::AllSkipped));
         assert_eq!(
             s.state(),
             OpState::NothingToCut {
@@ -404,10 +419,6 @@ mod tests {
         o.id = d.new_operation_id();
         d.ops.insert(at, o);
         d
-    }
-
-    fn up_to_date(n: usize) -> Vec<OpState> {
-        vec![OpState::UpToDate; n]
     }
 
     #[test]
@@ -566,10 +577,10 @@ mod tests {
         );
     }
 
-    /// A failed generation leaves nothing in flight: no operation is Updating; each is an error unless it cuts nothing for a reason of
-    /// its own (that reason is what the user fixes).
+    /// A failed generation leaves nothing in flight: no operation is Updating. The one it names is the error, the others are only
+    /// not made, and one that cuts nothing for a reason of its own says that.
     #[test]
-    fn a_failed_generation_is_an_error_except_where_nothing_is_cut() {
+    fn a_failed_generation_marks_the_operation_it_names() {
         let d = with_new_op(&project(), 2);
         let mut e = d.clone();
         e.loops.retain(|l| !l.uses_operation(d.ops[2].id));
@@ -577,15 +588,40 @@ mod tests {
         assert!(drawing
             .iter()
             .any(|f| f.kind == Kind::EmptyOperation && f.op == Some(2)));
-        let got = states(&e, &drawing, Toolpath::Failed);
+        let empty = OpState::NothingToCut {
+            reason: Nothing::NoShapes,
+        };
         assert_eq!(
-            got,
+            states(&e, &drawing, Toolpath::Failed(Some(e.ops[1].id))),
+            [OpState::NotMade, OpState::Refused, empty]
+        );
+        assert_eq!(
+            states(&e, &drawing, Toolpath::Failed(None)),
+            [OpState::NotMade, OpState::NotMade, empty],
+            "a failure of the job as a whole is no operation's own"
+        );
+    }
+
+    /// An operation that was not checked never looks as if it were. What the generator said about another still counts.
+    #[test]
+    fn a_toolpath_that_was_not_checked_is_not_up_to_date() {
+        let then = project();
+        let now = with_new_op(&then, 2);
+        let found = [
+            finding(Kind::Setting, Some(1)),
+            finding(Kind::Unchecked, None),
+        ];
+        let made = Made {
+            data: &then,
+            stale: &BTreeSet::new(),
+            findings: &found,
+        };
+        assert_eq!(
+            states(&now, &[], Toolpath::Made(made)),
             [
-                OpState::Error { count: 1 },
-                OpState::Error { count: 1 },
-                OpState::NothingToCut {
-                    reason: Nothing::NoShapes
-                }
+                OpState::NotChecked,
+                OpState::Warning { count: 1 },
+                OpState::Updating
             ]
         );
     }
@@ -630,46 +666,22 @@ mod tests {
     }
 
     #[test]
-    fn what_generation_reports_is_added_afterwards() {
-        let d = project();
-        let made = Made {
-            data: &d,
-            stale: &BTreeSet::new(),
-            findings: &[],
-        };
-        let mut sig = signals(&d, &[], Toolpath::Made(made));
-        assert_eq!(
-            sig.iter().map(OpSignals::state).collect::<Vec<_>>(),
-            up_to_date(2)
-        );
-        sig[0].refused = true;
-        sig[1].add(Weight::Nothing(Nothing::NoToolpath));
-        let got: Vec<OpState> = sig.iter().map(OpSignals::state).collect();
-        assert_eq!(
-            got,
-            [
-                OpState::Error { count: 1 },
-                OpState::NothingToCut {
-                    reason: Nothing::NoToolpath
-                }
-            ]
-        );
-    }
-
-    #[test]
     fn every_state_has_a_word() {
         for st in [
             OpState::Updating,
+            OpState::Refused,
             OpState::Error { count: 1 },
             OpState::Warning { count: 1 },
             OpState::NothingToCut {
                 reason: Nothing::NoShapes,
             },
+            OpState::NotMade,
+            OpState::NotChecked,
             OpState::UpToDate,
         ] {
             assert!(!st.label_key().is_empty());
         }
-        for n in [Nothing::NoShapes, Nothing::AllSkipped, Nothing::NoToolpath] {
+        for n in [Nothing::NoShapes, Nothing::AllSkipped] {
             assert!(!n.label_key().is_empty());
         }
     }

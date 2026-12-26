@@ -438,7 +438,7 @@ impl App {
         );
         let name = crate::panels::elide(ui, &title, (time_x - x - space::XS).max(0.));
         p.text(pos2(x, y1), Align2::LEFT_CENTER, name, body, ink);
-        let mut badge = opstate::of_state(state, self.job_failed());
+        let mut badge = opstate::of_state(state);
         let tip = badge.tip.clone();
         let tool = d.tools.iter().find(|t| t.id == o.p.tool);
         let short = tool

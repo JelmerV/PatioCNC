@@ -149,7 +149,6 @@ pub struct OpStatesKey {
     pub pending: bool,
     pub failed: bool,
     /// The warnings of the toolpath on screen are still being worked out: a worker is on them, or a newer toolpath will get them.
-    /// A worker that died never brings them, so it does not keep the operations Updating.
     pub checking: bool,
 }
 
@@ -471,12 +470,10 @@ impl App {
 
 impl App {
     /// The state of each operation of the project, in its order, worked out once per document edit and toolpath version, not per
-    /// frame. From the findings about the drawing of the whole job, the toolpath on screen (the project it was made from, its stale operations and its
-    /// warnings, once they are worked out for it) and whether making the toolpath failed: then there is no toolpath, and every
-    /// operation that has something to cut is an error (the failure names no operation yet, see [`App::job_failed`]), not out of
-    /// date. While the warnings of the toolpath on screen are still being worked out, an operation that would be up to date is
-    /// Updating instead: its tick would claim "no warnings" before anyone looked. A check worker that died brings no warnings and
-    /// reports nothing (`App::poll_checks`), so the operations settle as if none were found rather than stay Updating for good.
+    /// frame. From the findings about the drawing of the whole job, the toolpath on screen (the project it was made from, its stale
+    /// operations and its warnings, once they are worked out for it) and why making the toolpath failed. While the warnings of the
+    /// toolpath on screen are still being worked out, an operation that would be up to date is Updating instead: its tick would
+    /// claim "no warnings" before anyone looked. Checks that stopped with an error are a finding of their own.
     pub fn op_states(&mut self) -> Arc<Vec<patiocnc_core::opstate::OpState>> {
         let st = &self.tp.state;
         let pending = self.tp.gen_stale();
@@ -486,9 +483,7 @@ impl App {
             checks_ver: st.checks_ver,
             pending,
             failed: st.gen_error.is_some(),
-            checking: st.output.is_some()
-                && st.checks_ver != st.out_ver
-                && (self.tp.jobs.checks_job.is_some() || pending),
+            checking: st.output.is_some() && st.checks_ver != st.out_ver,
         };
         if let Some(v) = self.memos.op_states_memo.peek_by(&key) {
             return Arc::clone(v);
@@ -511,7 +506,10 @@ impl App {
                 stale: &stale,
                 findings: &findings,
             }),
-            None if key.failed && !pending => Toolpath::Failed,
+            None if key.failed && !pending => {
+                let refused = st.gen_error.as_ref().and_then(|e| e.context().operation);
+                Toolpath::Failed(refused)
+            }
             None => Toolpath::Pending,
         };
         let mut signals = patiocnc_core::opstate::signals(now, &drawn.findings, toolpath);
@@ -531,8 +529,7 @@ impl App {
         Arc::clone(self.memos.op_states_memo.get(key, || states))
     }
 
-    /// Making the toolpath of the whole job failed and no newer attempt is on its way: the operations' errors are that failure,
-    /// which names no operation yet, so their headers say Error without a count and point to the status bar.
+    /// Making the toolpath failed and no newer attempt is on its way: there is no program and nothing is known of its times.
     pub fn job_failed(&self) -> bool {
         self.tp.state.gen_error.is_some() && !self.tp.gen_stale()
     }

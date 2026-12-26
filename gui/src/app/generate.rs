@@ -1,6 +1,10 @@
 //! Generating the toolpath in the background and running the checks.
 use super::*;
 use eframe::egui;
+use patiocnc_core::checks::job;
+use patiocnc_core::i18n::tr;
+use patiocnc_core::toolpath::{Note, NoteCode};
+use std::sync::Arc;
 
 impl App {
     /// True while the toolpath on hand does not match the drawing yet (a change waits, or the new toolpath is being worked out).
@@ -123,7 +127,7 @@ impl App {
                 self.tp.jobs.gen_job = None;
                 self.tp.jobs.gen_cancel = None;
                 self.tp.jobs.gen_started = None;
-                self.apply_generated(Err(e.text), ms);
+                self.apply_generated(Err(*e), ms);
                 false
             }
             crate::jobs::Poll::Ready((Err(patiocnc_core::toolpath::GenError::Cancelled), ms)) => {
@@ -139,7 +143,7 @@ impl App {
                 self.tp.jobs.gen_job = None;
                 self.tp.jobs.gen_cancel = None;
                 self.tp.jobs.gen_started = None;
-                self.apply_generated(Err(patiocnc_core::i18n::tr("The toolpath could not be generated (internal error). Please report it with the project file.").into()), 0.0);
+                self.apply_generated(Err(generator_lost()), 0.0);
                 false
             }
         }
@@ -163,9 +167,11 @@ impl App {
             self.tp.jobs.gen_started = None;
             match job.wait() {
                 Some((Ok(parts), ms)) => self.apply_generated(Ok(parts), ms),
-                Some((Err(patiocnc_core::toolpath::GenError::Failed(e)), ms)) => self.apply_generated(Err(e.text), ms),
+                Some((Err(patiocnc_core::toolpath::GenError::Failed(e)), ms)) => {
+                    self.apply_generated(Err(*e), ms)
+                }
                 Some((Err(patiocnc_core::toolpath::GenError::Cancelled), _)) => self.regenerate(),
-                None => self.apply_generated(Err(patiocnc_core::i18n::tr("The toolpath could not be generated (internal error). Please report it with the project file.").into()), 0.0),
+                None => self.apply_generated(Err(generator_lost()), 0.0),
             }
         }
     }
@@ -224,8 +230,8 @@ impl App {
             &patiocnc_core::toolpath::Cancel::never(),
         )
         .map_err(|e| match e {
-            patiocnc_core::toolpath::GenError::Failed(s) => s.text,
-            patiocnc_core::toolpath::GenError::Cancelled => String::new(),
+            patiocnc_core::toolpath::GenError::Failed(e) => *e,
+            patiocnc_core::toolpath::GenError::Cancelled => generator_lost(),
         });
         self.apply_generated(r, t.elapsed().as_secs_f64() * 1000.0);
     }
@@ -259,7 +265,7 @@ impl App {
 
     pub(crate) fn apply_generated(
         &mut self,
-        r: Result<Vec<patiocnc_core::pieces::PartOutput>, String>,
+        r: Result<Vec<patiocnc_core::pieces::PartOutput>, Note>,
         ms: f64,
     ) {
         self.tp.state.out_ver += 1;
@@ -308,7 +314,8 @@ impl App {
                     .collect();
                 self.tp.state.gen_error = None;
             }
-            Err(e) => {
+            Err(mut e) => {
+                e.text = e.sentence();
                 self.tp.state.output = None;
                 self.tp.state.out_from = None;
                 self.tp.state.gen_error = Some(e);
@@ -340,44 +347,40 @@ impl App {
         if self.tp.state.gen_pending {
             return;
         }
-        let (out, made) = (&self.tp.state.output, &self.tp.state.out_from);
-        if let (Some(o), Some(made)) = (out.clone(), made) {
-            let (data, ver) = (patiocnc_core::pieces::split(made).0, self.tp.state.out_ver);
-            // each plug piece is checked on its own, in its own coordinates
-            let pieces: Vec<(
-                patiocnc_core::model::ProjectData,
-                std::sync::Arc<patiocnc_core::toolpath::Output>,
-            )> = self
-                .tp
-                .state
-                .pieces
-                .iter()
-                .map(|p| (p.job.data.clone(), std::sync::Arc::clone(&p.output)))
-                .collect();
-            let debug_checks = self.scenes.debug_checks;
-            self.tp.jobs.checks_job =
-                Some(crate::jobs::Job::spawn(&self.ctx, "checks", move || {
-                    let mut all: Vec<(usize, patiocnc_core::checks::Finding)> =
-                        patiocnc_core::checks::run(&data, &o)
-                            .into_iter()
-                            .map(|f| (0, f))
-                            .collect();
-                    if debug_checks {
-                        eprintln!(
-                            "checks: {} findings, tool0 flute {:?}",
-                            all.len(),
-                            data.tools.first().map(|t| (t.flute, t.shank))
-                        );
-                    }
-                    for (i, (d, out)) in pieces.iter().enumerate() {
-                        all.extend(
-                            patiocnc_core::checks::run(d, out)
-                                .into_iter()
-                                .map(|f| (i + 1, f)),
-                        );
-                    }
-                    (ver, all)
-                }));
+        let Some((made, main, pieces)) = self.programs() else {
+            return;
+        };
+        let ver = self.tp.state.out_ver;
+        let debug_checks = self.scenes.debug_checks;
+        self.tp.jobs.checks_job = Some(crate::jobs::Job::spawn(&self.ctx, "checks", move || {
+            let found = job::run(&made, &main, &borrowed(&pieces));
+            if debug_checks {
+                eprintln!(
+                    "checks: {} findings, tool0 flute {:?}",
+                    found.len(),
+                    made.tools.first().map(|t| (t.flute, t.shank))
+                );
+            }
+            (ver, found)
+        }));
+    }
+
+    /// The project the programs on hand were made from, the main one and those of the plug pieces, each with its own job.
+    fn programs(&self) -> Option<(Arc<ProjectData>, Arc<Output>, Vec<PiecePart>)> {
+        let st = &self.tp.state;
+        Some((st.out_from.clone()?, st.output.clone()?, st.pieces.clone()))
+    }
+
+    /// Takes over what was found in the programs of version `v`, unless they are gone.
+    fn take_checks(&mut self, v: u64, found: job::Found) {
+        let made = self.tp.state.out_from.clone();
+        if let Some(made) = made.filter(|_| v == self.tp.state.out_ver) {
+            self.tp.state.clamp_hits = patiocnc_core::checks::clamp_hits(&found);
+            self.tp.state.clamps_checked = made.clamps.len();
+            self.tp.state.checks.set(found, &made);
+            // the finding that was picked was one of the list before
+            self.ui.check_sel = None;
+            self.tp.state.checks_ver = v;
         }
     }
 
@@ -388,16 +391,7 @@ impl App {
         };
         match job.poll() {
             crate::jobs::Poll::Ready((v, f)) => {
-                let made = self.tp.state.out_from.clone();
-                if let Some(made) = made.filter(|_| v == self.tp.state.out_ver) {
-                    self.tp.state.clamp_hits = patiocnc_core::checks::clamp_hits(&f);
-                    self.tp.state.clamps_checked = made.clamps.len();
-                    self.tp.state.checks.set(f, &made);
-                    // the finding that was picked was one of the list before
-                    self.ui.check_sel = None;
-                    self.tp.state.checks_ver = v;
-                    self.tp.add_setting_warnings();
-                }
+                self.take_checks(v, f);
                 self.tp.jobs.checks_job = None;
                 // Scene hook (`PATIOCNC_CHECK_SHOW`): press "Show in 3D" on this warning.
                 if let Some(i) = self.scenes.check_show {
@@ -408,14 +402,26 @@ impl App {
                 false
             }
             crate::jobs::Poll::Running => true,
-            // a check worker that dies loses only its warnings; the toolpath itself is still good, and a spurious
-            // "could not be checked" banner would be worse than the silence. (Generation, above, does report.)
+            // the toolpath is still good, and so is what the generator said about it: what is missing is said beside that
             crate::jobs::Poll::Lost => {
                 self.tp.jobs.checks_job = None;
+                if let Some((made, main, pieces)) = self.programs() {
+                    let found = job::unchecked(&made, &main, &borrowed(&pieces));
+                    self.take_checks(self.tp.state.out_ver, found);
+                }
                 false
             }
         }
     }
+}
+
+fn borrowed(pieces: &[PiecePart]) -> Vec<job::Piece<'_>> {
+    pieces.iter().map(|p| (&p.job, &*p.output)).collect()
+}
+
+/// The worker stopped without an answer: a fault in the generator.
+fn generator_lost() -> Note {
+    Note::error(NoteCode::Internal, tr("The toolpath could not be generated (internal error). Please report it with the project file."))
 }
 
 #[cfg(test)]

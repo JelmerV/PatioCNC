@@ -95,7 +95,6 @@ NARROW_STATES = [
     ("design-part-panel", "parts", {"PATIOCNC_EDIT_PART": "1", "PATIOCNC_PANEL": "left", "PATIOCNC_FONT_SIZE": "22"}, 5),
     ("design-setup-panel", "outside_holes", {"PATIOCNC_PANEL": "right"}, 4),
     ("design-shape-panel", "outside_holes", {"PATIOCNC_SELECT": "0", "PATIOCNC_PANEL": "right"}, 4),
-    ("tool-box-panel", "outside_holes", {"PATIOCNC_SHOW_BOX": "dogbone"}, 4),
 ]
 
 QUICK_SIZES = ["1354x640", "1500x900"]

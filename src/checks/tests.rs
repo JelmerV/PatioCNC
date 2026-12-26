@@ -842,3 +842,56 @@ fn z_travel_counts_the_parking_height() {
     d.machine.as_mut().unwrap().park = Some(d.job.safe + 21.0);
     assert!(kinds(&d).contains(&Kind::ZTravel));
 }
+
+#[test]
+fn post_park_is_work_z_and_a_machine_override_takes_precedence() {
+    let mut d = crate::load_project(include_str!("../../tests/data/tx35_two_tools.project.json"))
+        .unwrap()
+        .data;
+    // Keep only one tool so a tool-change lift cannot mask the final park.
+    d.ops.truncate(1);
+    d.loops.truncate(1);
+    d.machine.as_mut().unwrap().z = 35.0;
+    d.stock.zm = "top".into();
+    assert!(kinds(&d).contains(&Kind::ZTravel)); // 12 + 29.52
+    d.stock.zm = "h".into();
+    d.stock.zh = 0.0;
+    assert!(!kinds(&d).contains(&Kind::ZTravel)); // 29.52 above bed
+    d.stock.zm = "top".into();
+    d.machine.as_mut().unwrap().park = Some(20.0);
+    assert!(!kinds(&d).contains(&Kind::ZTravel)); // 12 + 20
+}
+
+#[test]
+fn holder_on_the_return_to_a_right_hand_zero() {
+    let mut d = proj("online", 3.0);
+    d.stock.zr = "lr".into();
+    d.job.safe = 5.0;
+    d.tools[0].pd = 1.0;
+    d.tools[0].dia = 3.0;
+    d.ops[0].p.ramp = false;
+    d.loops[0] = crate::model::LoopData {
+        ops: vec![d.ops[0].id],
+        pts: vec![50000, 10000, 20000, 10000, 20000, 30000],
+        ..Default::default()
+    };
+    with_holder(&mut d, 12.0, 10.0);
+    // The return from (20,30) to (60,0) passes near the clamp, clear of the cutter.
+    d.clamps.push(crate::model::Clamp {
+        x: 31.0,
+        y: 17.0,
+        w: 1.0,
+        h: 1.0,
+        height: 18.0,
+    });
+    for units in [Units::Metric, Units::Imperial] {
+        let out = generate(&d, units).unwrap();
+        let hits = run(&d, &out);
+        let hit = hits.iter().find(|f| f.kind == Kind::Holder).unwrap();
+        assert_eq!(hit.mv, None);
+        assert_eq!(hit.clamps, vec![0]);
+        assert!(!hits.iter().any(|f| f.kind == Kind::Clamp));
+    }
+    d.machine.as_mut().unwrap().park = Some(10.0);
+    assert!(!kinds(&d).contains(&Kind::Holder));
+}

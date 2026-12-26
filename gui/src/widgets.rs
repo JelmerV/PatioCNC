@@ -79,9 +79,16 @@ pub fn localize(ui: &Ui, text: &str) -> String {
     let names = ui.data(|d| d.get_temp::<std::sync::Arc<Vec<String>>>(tool_names_id()));
     crate::units::localize(text, &names.unwrap_or_default(), true, fractions(ui))
 }
-/// The cutters whose names stay as they are in such a message (set once a frame from the app).
-pub fn set_tools(ctx: &egui::Context, tools: &[patiocnc_core::model::Tool]) {
-    let names = std::sync::Arc::new(patiocnc_core::unit_text::tool_names(tools));
+/// The cutters whose names stay as they are in such a message (set once a frame from the app): those of the project, and of the one
+/// the program on screen was `made` from, which may have had others.
+pub fn set_tools<'a>(
+    ctx: &egui::Context,
+    now: &'a [patiocnc_core::model::Tool],
+    made: Option<&'a [patiocnc_core::model::Tool]>,
+) {
+    let names = std::sync::Arc::new(patiocnc_core::unit_text::tool_names(
+        now.iter().chain(made.into_iter().flatten()),
+    ));
     ctx.data_mut(|d| d.insert_temp(tool_names_id(), names));
 }
 fn tool_names_id() -> egui::Id {

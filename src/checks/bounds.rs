@@ -1,4 +1,5 @@
 //! What does not fit: shapes beyond their stock, stock beyond the machine, and a safe height that is not above the stock.
+use super::clamps::park;
 use super::{kind::numbers, op_name, Finding, Kind};
 use crate::i18n::{tr, tr_f, tr_nf};
 use crate::model::{Machine, ProjectData, Stock};
@@ -87,8 +88,8 @@ pub(super) fn too_large(d: &ProjectData, blank_of: Option<usize>) -> Option<Stri
 pub(super) fn z_travel(d: &ProjectData, out: &Output, mc: &Machine) -> Option<Finding> {
     let (t, safe) = (d.stock.t, d.job.safe);
     let beyond = |lift: f64| mc.z > 0.0 && t + lift > mc.z + 1e-6;
-    let park = mc.park.filter(|_| !out.moves.is_empty()).unwrap_or(0.0);
-    let mut lift = safe.max(park);
+    let parked = park(d, out).map_or(0.0, |p| p[2]);
+    let mut lift = safe.max(parked);
     // the air cuts that are too high, also with a lower safe height
     let mut air: Vec<usize> = vec![];
     for (op, o) in d.ops.iter().enumerate() {
@@ -102,6 +103,10 @@ pub(super) fn z_travel(d: &ProjectData, out: &Output, mc: &Machine) -> Option<Fi
     if !beyond(lift) {
         return None;
     }
+    // the machine's parking height, or the post's where that is above the last lift: else the program parks at that lift
+    let last = out.moves.last().map_or(0.0, |m| m.to[2]);
+    let own = Some(parked).filter(|z| *z > last + 1e-6);
+    let park = mc.park.or(own).unwrap_or(0.0);
     let mut advice: Vec<String> = vec![];
     if t >= mc.z {
         advice.push(tr("Use a thinner stock.").into());

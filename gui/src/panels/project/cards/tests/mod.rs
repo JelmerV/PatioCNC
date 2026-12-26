@@ -738,3 +738,50 @@ fn the_card_keeps_its_labels_beside_the_fields() {
         assert!(seen.iter().all(|s| !s.stacked), "{kind:?}: {seen:?}");
     }
 }
+
+/// What the machine makes of the custom feeds of the second tool is on the card once, as what it makes of the first tool's is.
+#[test]
+fn a_custom_feed_that_the_machine_lowers_is_on_the_card() {
+    use eframe::egui::{self, Pos2, Rect};
+    use patiocnc_core::model::CustomFeeds;
+    for second in [false, true] {
+        let (ctx, mut a, mut t) = card_app(|d| {
+            let (flat, vbit) = (tool_of(d, "flat"), tool_of(d, "vbit"));
+            let mut machine = patiocnc_core::model::Machine::default();
+            machine.feed_max = Some(1500.0);
+            d.machine = Some(machine);
+            for tool in &mut d.tools {
+                tool.feed = 1000.0;
+            }
+            let p = &mut d.ops[0].p;
+            (p.kind, p.tool, p.tool2) = (OpKind::VCarve, vbit, Some(flat));
+            (p.depth, p.flat) = (4.0, Some(2.0));
+            let custom = Some(CustomFeeds {
+                feed: Some(5000.0),
+                ..Default::default()
+            });
+            *(if second {
+                &mut p.custom2
+            } else {
+                &mut p.custom
+            }) = custom;
+        });
+        t += 0.1;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1920.0, 2000.0))),
+            time: Some(t),
+            ..Default::default()
+        };
+        let out = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
+        let said = |what: &str| {
+            let texts = out.shapes.iter().filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text()),
+                _ => None,
+            });
+            texts.filter(|t| t.contains(what)).count()
+        };
+        let own = said("Held to the machine's limits");
+        let note = said("the machine's limits change the custom feeds and speeds");
+        assert_eq!((own, note), if second { (0, 1) } else { (1, 0) });
+    }
+}

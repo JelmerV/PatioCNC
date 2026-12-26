@@ -180,12 +180,19 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         .into_iter()
         .flat_map(|out| &out.notes)
         .filter(|note| {
+            use patiocnc_core::role::ToolRole;
             use patiocnc_core::toolpath::{NoteCode, NoteLevel};
-            // the card says these two itself
-            note.level == NoteLevel::Info
-                && !matches!(note.code, NoteCode::NoShapes | NoteCode::CustomFeedsHeld)
+            // what the card says itself: that nothing is picked, and what the machine makes of its first tool's feeds
+            let own = match note.code {
+                NoteCode::NoShapes => true,
+                NoteCode::CustomFeedsHeld => {
+                    note.ctx.as_ref().and_then(|c| c.role) != Some(ToolRole::Second)
+                }
+                _ => false,
+            };
+            note.level == NoteLevel::Info && !own
         })
-        .filter_map(|note| Some((note.op?, note.plain().to_owned())))
+        .filter_map(|note| Some((note.op?, crate::widgets::localize(ui, note.plain()))))
         .collect();
     let mut saved_preset = None;
     let mut preset_update: Option<patiocnc_core::model::Operation> = None;

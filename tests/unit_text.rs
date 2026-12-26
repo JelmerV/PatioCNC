@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use std::fmt::Display;
 
 /// Values that are no lengths: counts, percentages, times, references.
-const NO_LENGTH: [(&str, &str); 10] = [
+const NO_LENGTH: [(&str, &str); 11] = [
+    ("clamps", "2, 5"),
     ("n", "3"),
     ("all", "4"),
     ("dogs", "12"),
@@ -20,6 +21,9 @@ const NO_LENGTH: [(&str, &str); 10] = [
     ("way", ""),
     ("j", "7"),
 ];
+/// Lengths that share the unit of a later number, as in "{w} × {h} mm": beside it a value that is none would be converted too, and
+/// this test would expect that. So every such placeholder is named, here or above.
+const SHARED: [&str; 11] = ["a", "h", "min", "mw", "v", "v2", "w", "w0", "w1", "x", "y"];
 /// Names: of a cutter, and other ones.
 const TOOL_KEYS: [&str; 4] = ["tool", "tools", "corners", "fits"];
 const NAME_KEYS: [&str; 5] = ["op", "op2", "other", "name", "shape"];
@@ -63,6 +67,8 @@ fn inches(mm: &str, speed: bool) -> String {
 struct Filled {
     mm: String,
     inches: String,
+    /// The placeholders taken for a length that have no unit of their own and are not known to share one.
+    unknown: Vec<&'static str>,
 }
 
 /// "feed {v} {un}/min (tool: {tool})": the placeholder is the value of the tool table, in the unit of the speed.
@@ -76,6 +82,7 @@ fn fill(text: &'static str, length: impl Fn(usize) -> String, cutter: &str) -> F
     let speed = text.contains("mm/min") || text.contains("{un}/min");
     let mut args: Vec<(&str, String)> = vec![];
     let mut lengths: HashMap<&str, String> = HashMap::new();
+    let mut unknown = vec![];
     let mut want = String::new();
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
@@ -111,6 +118,11 @@ fn fill(text: &'static str, length: impl Fn(usize) -> String, cutter: &str) -> F
             } else if NAME_KEYS.contains(&key) {
                 ("Pocket 2".into(), "Pocket 2".into())
             } else {
+                let unit = rest.trim_start_matches([' ', '\u{a0}', '-']);
+                let own = unit.starts_with("mm") || unit.starts_with("{un") || is_value(text, key);
+                if !own && !SHARED.contains(&key) {
+                    unknown.push(key);
+                }
                 let mm = length(args.len());
                 let inch = inches(&mm, speed);
                 lengths.insert(key, inch.clone());
@@ -130,6 +142,7 @@ fn fill(text: &'static str, length: impl Fn(usize) -> String, cutter: &str) -> F
     Filled {
         mm: tr_f(text, &args),
         inches: want,
+        unknown,
     }
 }
 
@@ -185,6 +198,9 @@ fn every_text_says_all_its_lengths_in_one_unit() {
         let alone = LEFT_ALONE.iter().any(|t| key.starts_with(t));
         for cutter in CUTTERS {
             for f in [fill(text, whole, cutter), fill(text, decimal, cutter)] {
+                if !(alone || f.unknown.is_empty()) {
+                    wrong.push(format!("{code}: is {:?} a length? {text}", f.unknown));
+                }
                 let want = if alone { &f.mm } else { &f.inches };
                 let said = in_units(&f.mm, Units::Imperial, &named(cutter));
                 if said != *want {

@@ -76,7 +76,7 @@ pub(super) fn export_tip(a: &App) -> String {
     if a.tp.state.pieces.is_empty() {
         tr("Save the G-code to a file").into()
     } else {
-        tr("Save the G-code to files: one for the main piece and one for each plug piece").into()
+        tr("Save the G-code to files: one for the main stock and one for each plug piece").into()
     }
 }
 pub(super) fn drawing_export_why(a: &App) -> Option<String> {

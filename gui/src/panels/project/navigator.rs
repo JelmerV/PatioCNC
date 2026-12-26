@@ -294,22 +294,25 @@ impl App {
         let tp = &self.tp.state;
         let d = self.doc.data();
         let made = self.tp.made_ops(d);
+        let shown = |id: OperationId| {
+            self.canvas.solo_op.is_none_or(|solo| solo == id) && d.ops.iter().any(|o| o.id == id)
+        };
+        let seen: Vec<bool> = made.iter().map(|o| shown(o.id)).collect();
+        let seen = |op: usize| seen.get(op).is_some_and(|&s| s);
         let main = tp.output.iter().filter_map(|o| {
-            let (op, dist) = patiocnc_core::selection::pick_cut(&o.moves, p, tol)?;
+            let (op, dist) = patiocnc_core::selection::pick_cut(&o.moves, p, tol, seen)?;
             Some((made.get(op)?.id, dist))
         });
         // each separate piece's toolpath is drawn where the piece sits
         let pieces = tp.pieces.iter().filter_map(|pp| {
             let op = d.ops.iter().find(|op| op.id == pp.job.op_id)?;
+            let seen = shown(op.id);
             let at = op.p.piece.as_ref()?;
             let q = [p[0] - at.x, p[1] - at.y];
-            let (_, dist) = patiocnc_core::selection::pick_cut(&pp.output.moves, q, tol)?;
+            let (_, dist) = patiocnc_core::selection::pick_cut(&pp.output.moves, q, tol, |_| seen)?;
             Some((op.id, dist))
         });
-        main.chain(pieces)
-            .filter(|(id, _)| d.ops.iter().any(|o| o.id == *id))
-            .filter(|(id, _)| self.canvas.solo_op.is_none_or(|solo| solo == *id))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+        main.chain(pieces).min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     pub(crate) fn save_operation_preset(

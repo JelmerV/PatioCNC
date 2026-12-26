@@ -88,6 +88,11 @@ project.operations.tools.missing
 project.operations.tools.role
 project.operations.tools.tool
 project.parts
+project.parts.groups
+project.parts.groups.id
+project.parts.groups.linked
+project.parts.groups.name
+project.parts.groups.text
 project.parts.id
 project.parts.instances
 project.parts.instances.array

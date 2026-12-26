@@ -5,10 +5,10 @@ use crate::ids::OperationId;
 use crate::model::{Clamp, LoopData, Machine, Operation};
 use crate::toolpath::note::Remedy;
 
-const T: f64 = 12.0;
+pub(super) const T: f64 = 12.0;
 
 /// Operations on a stock of 300 x 200 x 12 mm, each `depth` deep with the 6 mm flat end mill.
-fn job_of(ops: &[(OpKind, f64)]) -> ProjectData {
+pub(super) fn job_of(ops: &[(OpKind, f64)]) -> ProjectData {
     let mut d = shapes::blank_project().data;
     (d.stock.w, d.stock.h, d.stock.t) = (300., 200., T);
     d.machine = Some(Machine::default());
@@ -25,11 +25,11 @@ fn job_of(ops: &[(OpKind, f64)]) -> ProjectData {
     d
 }
 
-fn op(k: usize) -> Option<OperationId> {
+pub(super) fn op(k: usize) -> Option<OperationId> {
     OperationId::from_wire(k as i64 + 1)
 }
 
-fn mill(d: &ProjectData, dia: f64) -> String {
+pub(super) fn mill(d: &ProjectData, dia: f64) -> String {
     let mut flat = d.tools.iter().filter(|t| t.shape == "flat");
     flat.find(|t| t.dia == dia).unwrap().id.clone()
 }
@@ -39,22 +39,22 @@ fn slot(x: f64, wide: f64, k: usize) -> LoopData {
     shapes::new_rect([x, 20.], [x + wide, 70.], 0., op(k))
 }
 
-fn square(x: f64, side: f64, k: usize) -> LoopData {
+pub(super) fn square(x: f64, side: f64, k: usize) -> LoopData {
     shapes::new_rect([x, 100.], [x + side, 100. + side], 0., op(k))
 }
 
-fn line_at(x: f64, k: usize) -> LoopData {
+pub(super) fn line_at(x: f64, k: usize) -> LoopData {
     shapes::new_poly(&[[x, 20.], [x, 60.]], false, op(k)).unwrap()
 }
 
-fn with(mut d: ProjectData, shapes: Vec<LoopData>) -> ProjectData {
+pub(super) fn with(mut d: ProjectData, shapes: Vec<LoopData>) -> ProjectData {
     d.loops.extend(shapes);
     normalize(&mut d);
     d
 }
 
 /// The same with one more operation, which cuts: a program that cuts nothing at all is refused.
-fn and_a_cut(mut d: ProjectData) -> ProjectData {
+pub(super) fn and_a_cut(mut d: ProjectData) -> ProjectData {
     let k = d.ops.len();
     d.ops.push(d.ops[0].clone());
     d.ops[k].id = op(k).unwrap();
@@ -63,7 +63,7 @@ fn and_a_cut(mut d: ProjectData) -> ProjectData {
 }
 
 /// Every warning, in words.
-fn all(d: &ProjectData) -> Vec<String> {
+pub(super) fn all(d: &ProjectData) -> Vec<String> {
     let parts = made(d);
     let all = warnings(d, &parts).into_iter();
     all.map(|(part, f)| sentence(&parts, part, &f, Units::Metric, &[]))
@@ -522,7 +522,7 @@ fn several_clamps_are_moved_not_one() {
     assert!(
         one[0]
             .msg
-            .ends_with(" runs into a clamp. Move the clamp or the shapes."),
+            .ends_with(" runs into clamp 1. Move the clamp or the shapes."),
         "{}",
         one[0].msg
     );
@@ -531,12 +531,83 @@ fn several_clamps_are_moved_not_one() {
     assert!(
         two[0]
             .msg
-            .ends_with(" runs into 2 clamps. Move the clamps or the shapes."),
+            .ends_with(" runs into clamps 1 and 2. Move the clamps or the shapes."),
         "{}",
         two[0].msg
     );
     let both: Vec<&Finding> = [&two[0], &two[0]].to_vec();
-    assert!(line(&both).ends_with(" run into 2 clamps. Move the clamps or the shapes."));
+    assert!(line(&both).ends_with(" run into clamps 1 and 2. Move the clamps or the shapes."));
+}
+
+/// A clamp in the way of the return to the work zero is a line of its own: of no operation, and with what helps there.
+#[test]
+fn a_clamp_in_the_way_of_the_return_is_told_apart() {
+    let mut d = job_of(&[(OpKind::Pocket, 3.), (OpKind::Pocket, 3.)]);
+    d = with(d, vec![square(20., 40., 0), square(200., 40., 1)]);
+    let clamp = |x: f64, y: f64| Clamp {
+        x,
+        y,
+        w: 6.,
+        h: 6.,
+        height: 20.,
+    };
+    let hits = |d: &ProjectData| -> Vec<Finding> {
+        let got = run_parts(d, &made(d), run).into_iter().map(|(_, f)| f);
+        got.filter(|f| f.kind == Kind::Clamp).collect()
+    };
+    // beside both pockets and clear of the way from the one to the other
+    d.clamps = vec![clamp(100., 50.)];
+    let one = hits(&d);
+    assert_eq!(one.len(), 1, "{one:#?}");
+    assert_eq!((one[0].mv, one[0].op), (None, Some(1)));
+    let home = " on its way back to the work zero at the end. Move the clamp";
+    let advice = ", or raise the parking height.";
+    assert_eq!(
+        one[0].msg,
+        format!("The tool runs into clamp 1{home}{advice}")
+    );
+    d.clamps.push(clamp(60., 30.));
+    let two = hits(&d);
+    assert_eq!(
+        two[0].msg,
+        format!("The tool runs into clamps 1 and 2{home}s{advice}")
+    );
+    // an operation that hits the same clamps is not joined with it
+    let mut first = clamped(Kind::Clamp, 0, &[0, 1]);
+    first.mv = Some(3);
+    let rows = [(0, &first), (0, &two[0])];
+    assert_eq!(lines(&rows), [vec![0], vec![1]]);
+    d.machine.as_mut().unwrap().park = Some(21.);
+    assert!(hits(&d).is_empty());
+}
+
+/// The post's own parking height counts for the Z travel, and is what the advice is about. A program without one parks at its last
+/// lift, which has a cause of its own.
+#[test]
+fn the_advice_about_the_travel_knows_the_posts_parking_height() {
+    let file = include_str!("../../../../tests/data/tx35_two_tools.project.json");
+    let mut d = crate::load_project(file).unwrap().data;
+    d.ops.truncate(1);
+    d.loops.truncate(1);
+    d.stock.zm = "top".into();
+    d.machine.as_mut().unwrap().z = 35.;
+    let travel = |d: &ProjectData| -> Option<String> {
+        let of = run_parts(d, &made(d), run).into_iter();
+        of.map(|(_, f)| f)
+            .find(|f| f.kind == Kind::ZTravel)
+            .map(|f| f.msg)
+    };
+    let said = travel(&d).unwrap();
+    assert!(said.ends_with(" mm). Lower the parking height."), "{said}");
+    d.machine = Some(Machine::default());
+    d.ops[0].p.air = true;
+    let (t, safe) = (d.stock.t, d.job.safe);
+    d.machine.as_mut().unwrap().z = t + safe + 0.1;
+    let said = travel(&d).unwrap();
+    assert!(
+        said.ends_with(" mm). Turn off the air cut of operation 1."),
+        "{said}"
+    );
 }
 
 /// Each tool of an operation is held against its own cutting length and stick-out, and the sentence names it.

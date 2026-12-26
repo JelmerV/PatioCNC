@@ -551,7 +551,7 @@ impl Walk {
     }
 
     /// The sentences of the question in their order, each with the number of findings it says: one for several operations that run
-    /// into the same clamps, and one for every other finding.
+    /// into the same clamps, and one for every other finding, such as that of the return after the last operation.
     fn question_lines(&mut self) -> Vec<(String, usize)> {
         let drawn = self.rig.app.drawing_checks();
         let app = &self.rig.app;
@@ -561,7 +561,8 @@ impl Walk {
             let hit: std::collections::BTreeSet<_> = f.clamps.iter().collect();
             let same = lines.iter_mut().find(|(g, p, _)| {
                 let other: std::collections::BTreeSet<_> = g.clamps.iter().collect();
-                !hit.is_empty() && (g.kind, p, other) == (f.kind, &piece, hit.clone())
+                let moves = f.mv.is_some() && g.mv.is_some();
+                moves && !hit.is_empty() && (g.kind, p, other) == (f.kind, &piece, hit.clone())
             });
             match same {
                 Some(line) => line.2.extend(f.op),
@@ -570,10 +571,14 @@ impl Walk {
         }
         let said = |(f, _, ops): (checks::Finding, Option<String>, Vec<usize>)| {
             let n = checks::numbers(&ops);
-            let (these, them) = match f.clamps.len() {
-                1 => ("a clamp".to_string(), "clamp"),
-                many => (format!("{many} clamps"), "clamps"),
+            let them = if f.clamps.len() == 1 {
+                "clamp"
+            } else {
+                "clamps"
             };
+            let mut hit = f.clamps.clone();
+            hit.sort_unstable();
+            let these = format!("{them} {}", checks::numbers(&hit));
             let msg = match (ops.len(), f.kind) {
                 (0 | 1, _) => f.msg,
                 (_, Kind::Clamp) => {

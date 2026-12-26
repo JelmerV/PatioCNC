@@ -1022,11 +1022,11 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         status_card(ui, rect, tr("Preparing the 3D preview…"), true);
     }
 
-    // a job with plugs on separate pieces of stock: which piece the preview shows
+    // a job with plugs on separate pieces of stock: which piece the preview shows. It comes with the program, so under every window
     if !app.tp.state.pieces.is_empty() {
         let names = app.tp.piece_names(app.doc.data());
         let mut part = app.ui.v3.part;
-        egui::Area::new(egui::Id::unique("v3_part")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_bottom - 8.0)).show(&ctx, |ui| {
+        egui::Area::new(egui::Id::unique("v3_part")).order(crate::notices::layer().order).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_bottom - 8.0)).show(&ctx, |ui| {
             // the two tabs, or a list when there are more pieces or the view is too narrow for both tabs (a 2D + 3D view in Italian)
             let pad = 2.0 * ui.spacing().button_padding.x + 8.0;
             let tabs_w = crate::panels::tw(ui, tr("Main stock")) + crate::panels::tw(ui, tr("Plug piece")) + 2.0 * pad;
@@ -2927,6 +2927,24 @@ mod toolpath_mesh_tests {
             let after = cached(&self.ctx).expect("a mesh after");
             !Arc::ptr_eq(&before, &after)
         }
+    }
+
+    /// The switch between the pieces comes when the program is made, which can be after a window was opened: it stays under it.
+    #[test]
+    fn the_switch_of_the_pieces_is_never_over_a_window() {
+        let mut r = Rig::with_pieces();
+        let pieces = std::mem::take(&mut r.app.tp.state.pieces);
+        r.app.ui.win.export = true;
+        r.settle();
+        r.app.tp.state.pieces = pieces;
+        r.settle();
+        let shown = |id| r.ctx.memory(|m| m.area_rect(id)).is_some();
+        let switch = egui::Id::unique("v3_part");
+        assert!(r.app.ui.win.export && shown(switch));
+        let layers: Vec<_> = r.ctx.memory(|m| m.layer_ids().collect());
+        let at = layers.iter().position(|l| l.id == switch).unwrap();
+        let first = layers.iter().position(|l| l.order == egui::Order::Middle);
+        assert!(first.is_some_and(|window| at < window), "{layers:?}");
     }
 
     #[test]

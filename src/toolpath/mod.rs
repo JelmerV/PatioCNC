@@ -13,13 +13,13 @@ mod emit;
 mod flute_lines;
 mod geom;
 pub mod input;
+mod left_out;
 mod native_arcs;
 pub mod note;
 pub mod oppath;
 mod order;
 mod pipeline;
 mod plan;
-mod points;
 mod readback;
 mod runs;
 mod sanity;
@@ -33,10 +33,10 @@ pub(crate) use emit::zero_text;
 pub use flute_lines::{flute_lines, FluteLines};
 pub(crate) use geom::inside_eo;
 pub use input::relief_depth;
+pub(crate) use left_out::settle_left_out;
 pub use note::{Category, Context, Note, NoteCode, NoteLevel, PostRef, Remedy, Unit, Value};
 pub use oppath::{Cancel, GenError};
 pub use plan::finish_depths;
-pub(crate) use points::count_points_left_out;
 pub(crate) use sanity::inlays_placed_once;
 pub use strategy::chamfer::{chamfer_cut, chamfer_preview, ChamferCut};
 pub(crate) use strategy::inlay::FLOOR_RIDGE;
@@ -569,7 +569,7 @@ pub fn generate_cached_with(
     for n in &mut emitted.notes {
         pipeline::on_card(n, &job.data);
     }
-    count_points_left_out(&mut emitted.notes, &job.data);
+    settle_left_out(&mut emitted.notes, &job.data);
     notes.append(&mut emitted.notes);
     let program = pipeline::finish_program(&mut e, &emitted, &mut notes, &job, start_at, to)?;
     let cut_len: f64 = e

@@ -495,7 +495,7 @@ fn a_new_warning_of_split_files_is_said_once() {
 
 fn clamped(kind: Kind, op: usize, clamps: &[usize]) -> Finding {
     let mut f = finding(kind, Some(op), format!("of {op}"));
-    f.clamps = clamps.to_vec();
+    (f.mv, f.clamps) = (Some(0), clamps.to_vec());
     f
 }
 
@@ -527,12 +527,9 @@ fn the_same_clamps_are_one_line() {
         ]
     );
     let said = |i: usize| line(&got[i].iter().map(|k| rows[*k].1).collect::<Vec<_>>());
-    assert!(said(0).starts_with("Operations 1, 2 and 6 run into 2 clamps. Move the clamps "));
+    assert!(said(0).starts_with("Operations 1, 2 and 6 run into clamps 1 and 2. Move the clamps "));
     assert_eq!(said(1), "of 2");
-    assert!(said(3).starts_with("The tool holder of operations 1 and 5 runs into 2 clamps."));
-    // where there is no title above it, the sentence says which clamps
-    let alone = sentence(&[], 0, rows[0].1, Units::Metric, &[]);
-    assert_eq!(alone, "Tool hits clamps 1 and 2: of 0");
+    assert!(said(3).starts_with("The tool holder of operations 1 and 5 runs into clamps 1 and 2."));
 }
 
 /// The blank of a plug that the machine cannot hold is named, and the main stock beside it is another line.
@@ -681,4 +678,5 @@ fn a_cutters_name_is_not_a_length() {
     );
 }
 
+mod once;
 mod several;

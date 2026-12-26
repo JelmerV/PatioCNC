@@ -192,6 +192,7 @@ pub struct ArrayInfo {
 pub struct PartInfo {
     pub id: ObjectId,
     pub name: String,
+    pub groups: Vec<GroupInfo>,
     pub shapes: Vec<ShapeInfo>,
     /// The groups in it, placed in the Part's own coordinates.
     pub instances: Vec<InstanceInfo>,
@@ -392,6 +393,7 @@ impl Problem {
         cut: &Expanded,
     ) -> Self {
         let located = f.mv.is_some()
+            || !f.clamps.is_empty()
             || matches!(
                 f.kind,
                 Kind::OutsideStock | Kind::NoOperation | Kind::OpenContour
@@ -683,6 +685,18 @@ fn generate(d: &ProjectData, cut: &Expanded, units: Units, report: &mut Report) 
     report.programs = Some(programs);
 }
 
+fn groups(source: &[crate::model::ShapeGroup]) -> Vec<GroupInfo> {
+    source
+        .iter()
+        .map(|g| GroupInfo {
+            id: g.id,
+            name: g.name.clone(),
+            text: g.text.as_ref().map(|t| t.content.clone()),
+            linked: g.linked.is_some(),
+        })
+        .collect()
+}
+
 fn describe(name: &str, format: u32, d: &ProjectData) -> Project {
     let machine = d.machine_or_default();
     Project {
@@ -714,16 +728,7 @@ fn describe(name: &str, format: u32, d: &ProjectData) -> Project {
                 locked: l.locked,
             })
             .collect(),
-        groups: d
-            .groups
-            .iter()
-            .map(|g| GroupInfo {
-                id: g.id,
-                name: g.name.clone(),
-                text: g.text.as_ref().map(|t| t.content.clone()),
-                linked: g.linked.is_some(),
-            })
-            .collect(),
+        groups: groups(&d.groups),
         shapes: d.loops.iter().map(|l| shape(d, l)).collect(),
         arrays: d
             .arrays
@@ -740,6 +745,7 @@ fn describe(name: &str, format: u32, d: &ProjectData) -> Project {
             .map(|p| PartInfo {
                 id: p.id,
                 name: p.name.clone(),
+                groups: groups(&p.groups),
                 shapes: p.loops.iter().map(|l| shape(d, l)).collect(),
                 instances: p.children.iter().map(|i| instance(d, i)).collect(),
             })

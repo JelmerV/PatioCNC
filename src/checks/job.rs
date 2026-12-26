@@ -83,8 +83,7 @@ pub fn warnings(made: &ProjectData, parts: &[PartOutput]) -> Found {
     found
 }
 
-/// A finding in one sentence, with its lengths in `units`, the clamps it is about by number and the piece when that is not the main
-/// stock. `names`: the names of the job's cutters ([`crate::unit_text::tool_names`]).
+/// A finding in one sentence, with its lengths in `units` and the piece when that is not the main stock. `names`: the names of the job's cutters ([`crate::unit_text::tool_names`]).
 pub fn sentence(
     parts: &[PartOutput],
     part: usize,
@@ -96,10 +95,7 @@ pub fn sentence(
     if f.kind == Kind::Unchecked {
         return f.kind.title().into();
     }
-    let mut said = in_units(&f.msg, units, names);
-    if !f.clamps.is_empty() {
-        said = format!("{}: {said}", f.title());
-    }
+    let said = in_units(&f.msg, units, names);
     match parts.get(part).and_then(|p| p.piece.as_ref()) {
         Some(piece) => tr_f(
             "{piece}: {rest}",
@@ -124,7 +120,10 @@ pub fn lines<P: PartialEq>(found: &[(P, &Finding)]) -> Vec<Vec<usize>> {
     for (i, (part, f)) in found.iter().enumerate() {
         let same = |line: &&mut Vec<usize>| {
             let (p, g) = &found[line[0]];
+            // the return to the work zero is of no operation
             !f.clamps.is_empty()
+                && f.mv.is_some()
+                && g.mv.is_some()
                 && (g.kind, p) == (f.kind, part)
                 && clamps(g) == clamps(f)
                 && f.op.is_some()
@@ -142,21 +141,26 @@ pub fn lines<P: PartialEq>(found: &[(P, &Finding)]) -> Vec<Vec<usize>> {
 pub fn line(found: &[&Finding]) -> String {
     let mut ops: Vec<usize> = found.iter().filter_map(|f| f.op).collect();
     ops.sort_unstable();
-    let list = numbers(&ops);
+    let clamps = found.first().map_or_else(String::new, |f| {
+        let mut clamps = f.clamps.clone();
+        clamps.sort_unstable();
+        numbers(&clamps)
+    });
+    let args: [(&str, &dyn std::fmt::Display); 2] = [("list", &numbers(&ops)), ("clamps", &clamps)];
     match found {
         [] => String::new(),
         [one] => one.msg.clone(),
         [f, ..] if f.kind == Kind::Holder => tr_nf(
             f.clamps.len() as u64,
-            "The tool holder of operations {list} runs into a clamp. Move the clamp, or let the tools stick out further.",
-            "The tool holder of operations {list} runs into {n} clamps. Move the clamps, or let the tools stick out further.",
-            &[("list", &list)],
+            "The tool holder of operations {list} runs into clamp {clamps}. Move the clamp, or let the tools stick out further.",
+            "The tool holder of operations {list} runs into clamps {clamps}. Move the clamps, or let the tools stick out further.",
+            &args,
         ),
         [f, ..] => tr_nf(
             f.clamps.len() as u64,
-            "Operations {list} run into a clamp. Move the clamp or the shapes.",
-            "Operations {list} run into {n} clamps. Move the clamps or the shapes.",
-            &[("list", &list)],
+            "Operations {list} run into clamp {clamps}. Move the clamp or the shapes.",
+            "Operations {list} run into clamps {clamps}. Move the clamps or the shapes.",
+            &args,
         ),
     }
 }
@@ -378,6 +382,7 @@ fn collect(made: &ProjectData, main: &Output, pieces: &[Piece<'_>], check: bool)
             add(f, true);
         }
     }
+    once_each(&mut found, &drawing);
     let programs: Vec<&Output> = std::iter::once(main)
         .chain(pieces.iter().map(|p| p.1))
         .collect();
@@ -387,6 +392,35 @@ fn collect(made: &ProjectData, main: &Output, pieces: &[Piece<'_>], check: bool)
         found.extend(clash.map(|msg| (0, finding(Kind::ToolNumbers, None, msg))));
     }
     found
+}
+
+/// Leaves out what the list says twice of one operation in the same words: once in one program, and not again when the check of the
+/// drawing, whose warnings go in the same list, says it. Two different places are two findings.
+fn once_each(found: &mut Found, drawing: &[Finding]) {
+    let placed = |f: &Finding| f.mv.is_some() || f.at != [0.0; 3];
+    let same = |f: &Finding, g: &Finding| (f.op, &f.msg, &f.clamps) == (g.op, &g.msg, &g.clamps);
+    let mut kept: Found = Vec::with_capacity(found.len());
+    for (part, f) in found.drain(..) {
+        let drawn = |g: &Finding| g.counts() && same(&f, g);
+        if !placed(&f) && drawing.iter().any(drawn) {
+            continue;
+        }
+        let twin = kept.iter_mut().map(|(p, g)| (*p, g)).find(|(p, g)| {
+            let apart = placed(&f) && placed(g) && (f.mv, f.at) != (g.mv, g.at);
+            *p == part && same(&f, g) && !apart
+        });
+        let Some((_, g)) = twin else {
+            kept.push((part, f));
+            continue;
+        };
+        if !placed(g) {
+            (g.mv, g.at) = (f.mv, f.at);
+        }
+        if f.kind.rank() < g.kind.rank() {
+            (g.kind, g.remedy) = (f.kind, f.remedy);
+        }
+    }
+    *found = kept;
 }
 
 /// Says that the files of the job number their tools each in its own way, when one that is run after another takes the wrong tool

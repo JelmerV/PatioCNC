@@ -187,9 +187,10 @@ fn main() {
     for (i, part) in parts.iter().enumerate() {
         let o = &part.out;
         eprintln!(
-            "{} lines, cutting {:.1} mm, estimated {:.1} min",
+            "{} lines, cutting {:.1} {}, estimated {:.1} min",
             o.lines.len(),
-            o.cut_len_mm,
+            o.cut_len_mm / units.factor(),
+            units.name(),
             o.time_min
         );
         if let Some(p) = &out_path {

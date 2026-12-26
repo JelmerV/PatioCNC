@@ -584,7 +584,7 @@ impl App {
         });
     }
 
-    /// The G-code files an export writes: the main piece to `path`, then one per plug piece next to it ("name-plug.nc").
+    /// The G-code files an export writes: the main stock to `path`, then one per plug piece next to it ("name-plug.nc").
     #[cfg(test)]
     pub fn gcode_files(&self, path: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
         let Some(o) = &self.tp.state.output else {
@@ -1045,7 +1045,6 @@ impl App {
         let file = self.doc.file().clone();
         let path = path.to_string();
         let landed = self.ui.file_work.landed();
-        let project = self.ui.file_work.project();
         self.file_work(Path::new(&path.clone()), Access::Write, move || {
             // the name follows the file name, and the file carries only the tools its operations reference (core's save adapter)
             let t = std::time::Instant::now();
@@ -1065,36 +1064,33 @@ impl App {
                     took,
                     saved.is_err().then_some("write"),
                 );
-                if saved == Ok(true) && a.ui.file_work.project() == project {
-                    a.doc.mark_dirty();
+                // Every failed destination matters, even after another Save As or a project switch: only a newer save on its way to
+                // the same file speaks for this one. Only the current ticket owns the document's saved state and deferred action.
+                let current = a.ui.file_work.end_save(ticket);
+                if let Err(e) = saved {
+                    if a.ui.file_work.saves_again(&path) {
+                        return;
+                    }
+                    if current {
+                        a.ui.after_save = None;
+                    }
                     a.say(
                         Level::Error,
-                        tr_f(
-                            "An older save of {path} was finished after the newer one. Save again.",
-                            &[("path", &path)],
-                        ),
+                        tr_f("Could not write {path}: {e}", &[("path", &path), ("e", &e)]),
                     );
-                }
-                if a.ui.file_work.end_save(ticket) {
-                    a.apply_saved(&path, saved.map(|_| ()), file.data, ver);
+                } else if current {
+                    a.apply_saved(&path, file.data, ver);
                 }
             })
         });
         !self.ui.file_work.saving() && !self.doc.dirty()
     }
 
-    /// The project as it was at edit version `ver` (`data`) was written to `path`, or could not be.
-    fn apply_saved(&mut self, path: &str, saved: Result<(), String>, data: ProjectData, ver: u64) {
+    /// The project as it was at edit version `ver` (`data`) was written to `path`.
+    fn apply_saved(&mut self, path: &str, data: ProjectData, ver: u64) {
         // with a name being asked for, what waits goes on after the save under that name
-        let naming = saved.is_ok() && self.name_awaited();
+        let naming = self.name_awaited();
         let after = self.ui.after_save.take_if(|_| !naming);
-        if let Err(e) = saved {
-            self.say(
-                crate::app::Level::Error,
-                tr_f("Save failed: {e}", &[("e", &e)]),
-            );
-            return;
-        }
         // it was saved over by name: it is a PatioCNC project now
         self.ui.putia_file.take_if(|p| p == path);
         let all = match &mut self.canvas.part_edit {

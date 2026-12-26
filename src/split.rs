@@ -260,7 +260,7 @@ pub fn generate_files_with(
         out.notes
             .retain(|x| x.code != crate::toolpath::NoteCode::NoShapes);
         // a file without the Drill does not know that its points are drilled in another one
-        crate::toolpath::count_points_left_out(&mut out.notes, &main);
+        crate::toolpath::settle_left_out(&mut out.notes, &main);
 
         let first = &main.ops[g[0]];
         let starting_tool = out

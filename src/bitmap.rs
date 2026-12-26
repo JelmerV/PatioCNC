@@ -88,13 +88,26 @@ impl Bitmap {
         }
         if w.max(h) > MAX_SIDE {
             let f = MAX_SIDE as f64 / w.max(h) as f64;
+            // The filter averages channels independently. Composite first so invisible
+            // colours cannot bleed into neighbouring pixels.
+            if img.has_alpha() {
+                let mut rgba = img.into_rgba8();
+                for pixel in rgba.pixels_mut() {
+                    let alpha = u16::from(pixel[3]);
+                    for channel in &mut pixel.0[..3] {
+                        *channel = 255 - (((255 - u16::from(*channel)) * alpha + 127) / 255) as u8;
+                    }
+                    pixel[3] = 255;
+                }
+                img = rgba.into();
+            }
             img = img.resize_exact(
                 ((w as f64 * f).round() as u32).max(2),
                 ((h as f64 * f).round() as u32).max(2),
                 image::imageops::FilterType::Triangle,
             );
         }
-        let rgba = img.to_rgba8();
+        let rgba = img.into_rgba8();
         let luma = rgba
             .pixels()
             .map(|p| {
@@ -140,6 +153,9 @@ impl Bitmap {
                 (x0, y0, x1, y1) = (bx0, by0, bx1, by1);
             }
         }
+        // Expand towards the interior when a narrow crop touches the last row or column.
+        x0 = x0.min(self.w - 2);
+        y0 = y0.min(self.h - 2);
         (x0, y0, x1.max(x0 + 2), y1.max(y0 + 2))
     }
 
@@ -827,10 +843,7 @@ mod tests {
                 img.put_pixel(x, y, image::Luma([0]));
             }
         }
-        let mut png = vec![];
-        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        let b = Bitmap::load(&png).unwrap();
+        let b = Bitmap::load(&png(img)).unwrap();
         assert_eq!((b.w, b.h), (20, 10));
         let r = b
             .trace(&Opts {
@@ -840,6 +853,117 @@ mod tests {
             })
             .unwrap();
         assert_eq!(r.loops.len(), 1);
-        assert!(Bitmap::load(b"not a picture").is_err());
+    }
+
+    fn png(img: impl Into<image::DynamicImage>) -> Vec<u8> {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        img.into()
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        bytes.into_inner()
+    }
+
+    #[test]
+    fn png_alpha_is_composited_over_white() {
+        let img = image::RgbaImage::from_fn(2, 2, |x, y| {
+            let alpha = [0, 127, 128, 255][(2 * y + x) as usize];
+            image::Rgba([0, 0, 0, alpha])
+        });
+        let b = Bitmap::load(&png(img)).unwrap();
+        assert_eq!(b.luma, [255, 128, 127, 0]);
+        assert!(!b.is_ink(1, &Opts::default()));
+        assert!(b.is_ink(2, &Opts::default()));
+    }
+
+    #[test]
+    fn resizing_does_not_mix_hidden_colours_into_visible_pixels() {
+        let img = image::RgbaImage::from_fn(3200, 4, |x, _| {
+            if x % 2 == 0 {
+                image::Rgba([0; 4])
+            } else {
+                image::Rgba([255; 4])
+            }
+        });
+        let b = Bitmap::load(&png(img)).unwrap();
+        assert_eq!((b.w, b.h), (1600, 2));
+        assert!(b.luma.iter().all(|&y| y == 255));
+    }
+
+    #[test]
+    fn resize_caps_the_long_side_and_keeps_at_least_two_pixels() {
+        for (w, h, expected) in [
+            (1599, 900, (1599, 900)),
+            (1600, 900, (1600, 900)),
+            (1601, 900, (1600, 899)),
+            (900, 1601, (899, 1600)),
+            (8000, 2, (1600, 2)),
+            (2, 8000, (2, 1600)),
+        ] {
+            let b = Bitmap::load(&png(image::GrayImage::new(w, h))).unwrap();
+            assert_eq!((b.w, b.h), expected, "{w}x{h}");
+            assert_eq!(b.luma.len(), b.w * b.h);
+        }
+    }
+
+    #[test]
+    fn undersized_images_are_rejected_before_resizing() {
+        for (w, h) in [(1, 1), (1, 2000), (2000, 1)] {
+            let result = Bitmap::load(&png(image::GrayImage::new(w, h)));
+            assert_eq!(result.err().unwrap(), tr("The picture is too small."));
+        }
+    }
+
+    #[test]
+    fn rejects_empty_invalid_and_truncated_files() {
+        let bytes = png(image::GrayImage::new(8, 8));
+        for data in [
+            &[][..],
+            b"not a picture",
+            &bytes[..8],
+            &bytes[..bytes.len() / 2],
+        ] {
+            assert!(Bitmap::load(data).is_err());
+        }
+    }
+
+    #[test]
+    fn empty_images_warn_in_both_trace_modes() {
+        for pixel in [image::Rgba([255; 4]), image::Rgba([0; 4])] {
+            let b = Bitmap::load(&png(image::RgbaImage::from_pixel(8, 4, pixel))).unwrap();
+            for mode in [Mode::Outline, Mode::Centerline] {
+                let opts = Opts {
+                    mode,
+                    crop: true,
+                    ..Opts::default()
+                };
+                assert_eq!(b.region(&opts), (0, 0, 8, 4));
+                let result = b.trace(&opts).unwrap();
+                assert!(result.loops.is_empty());
+                assert_eq!(result.warnings.len(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn cropping_a_single_pixel_in_the_last_corner_stays_in_bounds() {
+        let mut img = image::GrayImage::from_pixel(8, 4, image::Luma([255]));
+        img.put_pixel(7, 3, image::Luma([0]));
+        let b = Bitmap::load(&png(img)).unwrap();
+        let opts = Opts {
+            crop: true,
+            ..Opts::default()
+        };
+        assert_eq!(b.region(&opts), (6, 2, 8, 4));
+        assert!(b.binary(&opts).get_pixel(1, 1));
+    }
+
+    #[test]
+    fn trimming_a_two_pixel_side_stays_inside_the_bitmap() {
+        let b = Bitmap::load(&png(image::GrayImage::new(2, 8000))).unwrap();
+        let opts = Opts {
+            trim_pct: 45.0,
+            ..Opts::default()
+        };
+        assert_eq!(b.region(&opts), (0, 720, 2, 880));
     }
 }

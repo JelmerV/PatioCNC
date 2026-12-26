@@ -437,6 +437,7 @@ fn multi_frame_drag_move_is_one_undo_step_and_marks_toolpath_stale() {
         "{}/../tests/data/two_ops_toolchange.project.json",
         env!("CARGO_MANIFEST_DIR")
     ));
+    r.app.answer_tool_question(crate::toolask::Answer::Keep);
     r.app.finish_generation();
     assert!(
         r.app.tp.state.output.is_some(),

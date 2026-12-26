@@ -302,33 +302,26 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     {
         ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
     }
-    if resp.hovered() {
-        let scroll = ctx.input(|i| i.smooth_scroll_delta.y);
-        if scroll != 0.0 {
-            let ns = (app.canvas.scale * (scroll * 0.0015).exp()).clamp(0.05, 500.0);
-            if let Some(m) = resp.hover_pos() {
-                let local = m - rect.min;
-                app.canvas.offset = local - (local - app.canvas.offset) * (ns / app.canvas.scale);
-            }
-            app.canvas.scale = ns;
+    let nav = crate::navigation::read(
+        &resp,
+        app.ui.prefs.navigation,
+        matches!(app.canvas.drag, Drag::None),
+    );
+    if nav.pan != egui::Vec2::ZERO {
+        app.canvas.offset += nav.pan;
+        app.canvas.view_touched = true;
+    }
+    if nav.zoom != 1.0 {
+        if let Some(m) = resp.hover_pos() {
+            (app.canvas.scale, app.canvas.offset) = crate::zoomcard::zoom_about(
+                app.canvas.scale,
+                app.canvas.offset,
+                m - rect.min,
+                nav.zoom,
+                0.05,
+                500.0,
+            );
             app.canvas.view_touched = true;
-        }
-        // a pinch on a trackpad, or Ctrl and the wheel
-        let pinch = crate::zoomcard::pinch(&ctx);
-        if (pinch - 1.0).abs() > 1e-4 {
-            if let Some(m) = resp.hover_pos() {
-                let (ns, no) = crate::zoomcard::zoom_about(
-                    app.canvas.scale,
-                    app.canvas.offset,
-                    m - rect.min,
-                    pinch,
-                    0.05,
-                    500.0,
-                );
-                app.canvas.scale = ns;
-                app.canvas.offset = no;
-                app.canvas.view_touched = true;
-            }
         }
     }
     // the rotate handles belong to one selection; a different selection ends them (Esc is handled with the other keys)
@@ -421,7 +414,11 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     };
 
     // ---------------------------------------------------------------- interaction
-    let inter = app.canvas_interact(&ctx, &resp, &frame);
+    let inter = if nav.captured {
+        Default::default()
+    } else {
+        app.canvas_interact(&ctx, &resp, &frame)
+    };
 
     // ---------------------------------------------------------------- render prep + pure paint
     sync_textures(&ctx, &app.doc, &mut app.canvas);

@@ -73,6 +73,10 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.add_space(8.0);
             section(ui, tr("Drawing view"));
             ui.horizontal(|ui| {
+                crate::toolmgr::rlabel(ui, lw, tr("Navigation"));
+                app.ui.prefs.navigation.choose(ui, field_w(ui).min(220.0));
+            });
+            ui.horizontal(|ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Display DPI"));
                 let mut dpi = crate::zoomcard::display_dpi(ctx, app.ui.prefs.display_dpi);
                 if crate::widgets::num(ui, [80.0, 24.0], &mut dpi, 30.0, 1000.0, 1.0, 1, "").changed() { app.ui.prefs.display_dpi = Some(dpi); }

@@ -987,15 +987,21 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     {
         let stock = app.v3_data().stock.clone();
         let st = &mut app.ui.v3;
-        if resp.dragged() {
+        let nav = crate::navigation::read(&resp, app.ui.prefs.navigation, true);
+        if resp.dragged() || nav.pan != egui::Vec2::ZERO || nav.zoom != 1. {
             st.anim = None;
         }
         let pan = resp.dragged_by(egui::PointerButton::Middle)
             || resp.dragged_by(egui::PointerButton::Secondary)
             || (resp.dragged_by(egui::PointerButton::Primary) && ctx.input(|i| i.modifiers.shift));
-        if pan {
+        if pan || nav.captured || nav.pan != egui::Vec2::ZERO {
             let cam = Cam::new(st, rect);
-            let d = resp.drag_delta();
+            let d = nav.pan
+                + if pan && !nav.captured {
+                    resp.drag_delta()
+                } else {
+                    egui::Vec2::ZERO
+                };
             let k = st.dist / cam.focal;
             for i in 0..3 {
                 st.target[i] += (-cam.r[i] * d.x + cam.u[i] * d.y) * k;
@@ -1006,24 +1012,12 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             st.pitch = (st.pitch + d.y * 0.008).clamp(0.0, 1.57);
         }
         if let Some(pointer) = resp.hover_pos() {
-            let s = ctx.input(|i| i.smooth_scroll_delta.y);
-            if s != 0.0 {
-                zoom_at(
-                    st,
-                    rect,
-                    pointer,
-                    (st.dist * (-s * 0.0015).exp()).clamp(5.0, 20000.0),
-                    &stock,
-                );
-            }
-            // a pinch on a trackpad, or Ctrl and the wheel
-            let z = crate::zoomcard::pinch(&ctx);
-            if (z - 1.0).abs() > 1e-4 {
-                let to = (st.dist / z).clamp(5.0, 20000.0);
+            if nav.zoom != 1. {
+                let to = (st.dist / nav.zoom).clamp(5.0, 20000.0);
                 zoom_at(st, rect, pointer, to, &stock);
             }
         }
-        if resp.double_clicked() {
+        if !nav.captured && resp.double_clicked() {
             st.framed = false;
             st.yaw = -1.15;
             st.pitch = 0.62;

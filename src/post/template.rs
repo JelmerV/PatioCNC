@@ -312,6 +312,7 @@ pub(crate) fn parse(
                 Some(r) => (true, r),
                 None => (false, rest),
             };
+            let prefix = if neg { "?!" } else { "?" };
             let Some((name, after)) = rest.split_once(':') else {
                 return Err(err(
                     o,
@@ -323,13 +324,70 @@ pub(crate) fn parse(
                 ));
             };
             let name = name.trim();
+            if name.is_empty() {
+                return Err(err(
+                    o,
+                    i,
+                    format!(
+                        "{}: missing condition name after {prefix}; write `?name: ...` or `?!name: ...` (flags here: {})",
+                        h.key(),
+                        flag_list(h)
+                    ),
+                ));
+            }
+            if let Some(inner) = name.strip_prefix('!') {
+                let msg = if neg {
+                    format!(
+                        "{}: double negation `{prefix}{name}` is not allowed; write `?name:` or `?!name:`",
+                        h.key()
+                    )
+                } else {
+                    let hint = inner.trim();
+                    if hint.is_empty() {
+                        format!(
+                            "{}: no space between `?` and `!`; write `?!name: ...`",
+                            h.key()
+                        )
+                    } else {
+                        format!(
+                            "{}: no space between `?` and `!`; write `?!{hint}: ...`",
+                            h.key()
+                        )
+                    }
+                };
+                return Err(err(o, i, msg));
+            }
+            if name.starts_with('?') {
+                return Err(err(
+                    o,
+                    i,
+                    format!(
+                        "{}: `{prefix}{name}`: a condition starts with one `?` or `?!`, not `{prefix}?`",
+                        h.key()
+                    ),
+                ));
+            }
+            if name
+                .chars()
+                .any(|c| c.is_whitespace() || matches!(c, '&' | '|' | '!' | '?' | ',' | ';'))
+            {
+                return Err(err(
+                    o,
+                    i,
+                    format!(
+                        "{}: {prefix}{name}: a condition must be a single flag or true/false property name, with no spaces or operators (flags here: {})",
+                        h.key(),
+                        flag_list(h)
+                    ),
+                ));
+            }
             let c = if let Some(f) = FLAGS.iter().find(|f| f.0 == name) {
                 if f.2 != h {
                     return Err(err(
                         o,
                         i,
                         format!(
-                            "{}: the flag ?{name} is only set in {}; flags here: {}",
+                            "{}: the flag {prefix}{name} is only set in {}; flags here: {}",
                             h.key(),
                             f.2.key(),
                             flag_list(h)
@@ -339,18 +397,27 @@ pub(crate) fn parse(
                 Cond::Flag(f.1)
             } else if let Some(p) = props.iter().position(|p| p.key == name) {
                 if props[p].kind != PropKind::Bool {
-                    return Err(err(o, i, format!("{}: ?{name} needs a true/false property, but `{name}` is not one (give it type = \"bool\")", h.key())));
+                    return Err(err(o, i, format!("{}: {prefix}{name} needs a true/false property, but `{name}` is not one (give it type = \"bool\")", h.key())));
                 }
                 Cond::Prop(p)
+            } else if let Some(key) = name.strip_prefix("prop.") {
+                return Err(err(
+                    o,
+                    i,
+                    format!(
+                        "{}: {prefix}{name} is not a property or a flag: drop `prop.` in conditions and write `{prefix}{key}: ...`",
+                        h.key()
+                    ),
+                ));
             } else {
-                return Err(err(o, i, format!("{}: ?{name} is not a property or a flag: declare it under [properties] with type = \"bool\" (flags here: {})", h.key(), flag_list(h))));
+                return Err(err(o, i, format!("{}: {prefix}{name} is not a property or a flag: declare it under [properties] with type = \"bool\" (flags here: {})", h.key(), flag_list(h))));
             };
             body = after.trim();
             if body.is_empty() {
                 return Err(err(
                     o,
                     i,
-                    format!("{}: nothing to write after ?{name}:", h.key()),
+                    format!("{}: nothing to write after {prefix}{name}:", h.key()),
                 ));
             }
             cond = Some((c, neg));
@@ -457,6 +524,16 @@ fn parts(
                     ));
                 };
                 let name = &s[at + 1..at + end];
+                if name.contains('{') {
+                    return Err(err(
+                        o,
+                        i,
+                        format!(
+                            "{}: a {{ inside {{{name}}}; close the placeholder with }} before opening another, or write {{{{ for a brace",
+                            h.key()
+                        ),
+                    ));
+                }
                 while it.peek().is_some_and(|p| p.0 < at + end + 1) {
                     it.next();
                 }
@@ -494,12 +571,77 @@ fn placeholder(
     i: usize,
 ) -> Result<Part, PostError> {
     let hk = h.key();
+    if name.trim().is_empty() {
+        return Err(err(
+            o,
+            i,
+            format!(
+                "{hk}: empty placeholder `{{{name}}}`; name a word (X Y Z I J F S P, G) or variable, or write {{{{ and }}}} for braces"
+            ),
+        ));
+    }
+    if name.chars().any(char::is_whitespace) {
+        let compact: String = name.chars().filter(|c| !c.is_whitespace()).collect();
+        return Err(err(
+            o,
+            i,
+            format!(
+                "{hk}: {{{name}}}: whitespace is not allowed inside a placeholder; write {{{compact}}}"
+            ),
+        ));
+    }
+    let (raw_target, filter) = match name.split_once('|') {
+        Some((a, "comment")) => (a, Filter::Comment),
+        Some((a, "plain")) => (a, Filter::Plain),
+        Some((_, "")) => {
+            return Err(err(
+                o,
+                i,
+                format!(
+                    "{hk}: {{{name}}}: missing filter name after `|`; the filters are |comment and |plain"
+                ),
+            ));
+        }
+        Some((_, f)) if f.contains('|') => {
+            return Err(err(
+                o,
+                i,
+                format!(
+                    "{hk}: {{{name}}}: only one filter is allowed (|{f}); the filters are |comment and |plain"
+                ),
+            ));
+        }
+        Some((_, f)) => {
+            return Err(err(
+                o,
+                i,
+                format!(
+                    "{hk}: {{{name}}}: unknown filter |{f}; the filters are |comment and |plain"
+                ),
+            ));
+        }
+        None => (name, Filter::None),
+    };
+    if raw_target.is_empty() {
+        return Err(err(
+            o,
+            i,
+            format!("{hk}: {{{name}}}: missing variable name before `|`"),
+        ));
+    }
     // a word: one capital letter, maybe with a variant
-    let (base, variant) = match name.split_once(':') {
+    let (base, variant) = match raw_target.split_once(':') {
         Some((a, b)) => (a, Some(b)),
-        None => (name, None),
+        None => (raw_target, None),
     };
     if base.len() == 1 && base.chars().all(|c| c.is_ascii_uppercase()) {
+        if filter != Filter::None {
+            return Err(err(
+                o,
+                i,
+                format!("{hk}: {{{name}}}: filters (|comment, |plain) are only for variables, not words"),
+            ));
+        }
         if base == "G" {
             if variant.is_some() {
                 return Err(err(
@@ -519,6 +661,13 @@ fn placeholder(
         let park = match variant {
             None => false,
             Some("park") if matches!(w, Word::X | Word::Y | Word::Z) => true,
+            Some("") => {
+                return Err(err(
+                    o,
+                    i,
+                    format!("{hk}: {{{name}}}: missing variant after `:`; the only variant is :park, of X, Y and Z (on_close)"),
+                ));
+            }
             Some(v) => return Err(err(o, i, format!("{hk}: {{{name}}}: unknown variant :{v}; the only variant is :park, of X, Y and Z (on_close)"))),
         };
         if !w.handlers(park).contains(&h) {
@@ -534,28 +683,24 @@ fn placeholder(
         }
         return Ok(Part::Word { w, park, lead });
     }
-    let (vname, filter) = match name.split_once('|') {
-        Some((a, "comment")) => (a, Filter::Comment),
-        Some((a, "plain")) => (a, Filter::Plain),
-        Some((_, f)) => {
-            return Err(err(
-                o,
-                i,
-                format!(
-                    "{hk}: {{{name}}}: unknown filter |{f}; the filters are |comment and |plain"
-                ),
-            ))
-        }
-        None => (name, Filter::None),
-    };
-    if variant.is_some() && filter == Filter::None {
+    if variant.is_some() {
         return Err(err(
             o,
             i,
             format!("{hk}: {{{name}}}: only X, Y and Z have a variant (:park)"),
         ));
     }
+    let vname = base;
     if let Some(key) = vname.strip_prefix("prop.") {
+        if key.is_empty() {
+            return Err(err(
+                o,
+                i,
+                format!(
+                    "{hk}: {{{name}}}: missing property name after `prop.`; write {{prop.<name>}}"
+                ),
+            ));
+        }
         let Some(p) = props.iter().position(|p| p.key == key) else {
             return Err(err(
                 o,

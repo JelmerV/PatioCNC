@@ -196,7 +196,7 @@
   "Adds an operation that cuts round the outside of every plate, right through the material. Choose its tool and tabs in the project panel.": "Ajoute une opération qui découpe le pourtour de chaque panneau, à travers toute la matière. Choisissez son outil et ses attaches dans le panneau du projet.",
   "Adds new shapes to the drawing.": "Ajoute de nouvelles formes au dessin.",
   "Adds the plates of a box with finger joints to the drawing, side by side, ready to cut. The sizes are the outside sizes. The material thickness is the stock's. Fingers alternate from plate to plate; each corner belongs to one plate.": "Ajoute au dessin les panneaux d'une boîte à queues droites, côte à côte, prêts à être découpés. Les dimensions sont les dimensions extérieures. L'épaisseur de la matière est celle du brut. Les tenons alternent d'un panneau à l'autre ; chaque angle appartient à un seul panneau.",
-  "Adjust the fit clearance under Gap on the plug operation.": "Réglez le jeu d'ajustement sous Jeu dans l'opération du bouchon.",
+  "Adjust the fit clearance with Room under plug in the plug operation.": "Réglez le jeu d'ajustement avec « Espace sous le bouchon » dans l'opération du bouchon.",
   "Advanced": "Avancé",
   "Advanced options": "Options avancées",
   "Advanced options ({n} on)": "Options avancées ({n} activée)|Options avancées ({n} activées)",

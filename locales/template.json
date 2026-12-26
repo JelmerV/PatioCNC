@@ -196,7 +196,7 @@
   "Adds an operation that cuts round the outside of every plate, right through the material. Choose its tool and tabs in the project panel.": "",
   "Adds new shapes to the drawing.": "",
   "Adds the plates of a box with finger joints to the drawing, side by side, ready to cut. The sizes are the outside sizes. The material thickness is the stock's. Fingers alternate from plate to plate; each corner belongs to one plate.": "",
-  "Adjust the fit clearance under Gap on the plug operation.": "",
+  "Adjust the fit clearance with Room under plug in the plug operation.": "",
   "Advanced": "",
   "Advanced options": "",
   "Advanced options ({n} on)": "",

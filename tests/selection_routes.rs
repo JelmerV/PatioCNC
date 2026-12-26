@@ -421,7 +421,7 @@ fn a_command_on_the_shapes_of_groups_changes_all_of_the_selection() {
             };
             for other in [inner, top] {
                 let sel = Selection::from([lone[0], lone[1], other]);
-                let mut doc = document(&d);
+                let mut doc = document(d);
                 run(&mut doc, &sel);
                 let now = doc.data();
                 assert!(now.loops != d.loops && now.parts != d.parts, "{name}");

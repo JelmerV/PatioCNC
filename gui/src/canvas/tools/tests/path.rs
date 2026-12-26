@@ -315,6 +315,29 @@ fn a_new_project_drops_the_nodes_placed_in_the_old_one() {
 
 /// Closing with the arc by a press-drag on the first node: while the button is down the tool is out of arc mode and its hint
 /// is a drag's, not "click a point it passes through"; the release makes the closed shape.
+/// A right-click while the drag that closes the path runs opens it again, as Esc puts back other drags, and Enter, C and O wait for the
+/// button: none of them makes a shape with the handle of a closing that did not happen.
+#[test]
+fn a_right_click_or_a_key_during_a_closing_drag_makes_no_shape() {
+    let mut r = Rig::path();
+    for p in [at(20.0, 20.0), at(80.0, 20.0), at(80.0, 60.0)] {
+        r.click(p);
+    }
+    let before = r.app.canvas.pen.clone();
+    r.drag_to(at(20.0, 20.0), at(30.0, 5.0));
+    let dragged = r.app.canvas.pen.clone();
+    assert!(dragged.drag.is_some_and(|d| d.close));
+    for k in [Key::Enter, Key::C, Key::O] {
+        r.key(k);
+        assert_eq!(r.app.canvas.pen, dragged, "{k:?}");
+    }
+    r.right_click(at(30.0, 5.0));
+    assert_eq!(r.app.canvas.pen, before);
+    r.release(at(30.0, 5.0));
+    assert_eq!(r.app.canvas.pen, before);
+    assert!(r.app.doc.data().loops.is_empty());
+}
+
 #[test]
 fn closing_an_arc_by_a_press_drag_leaves_arc_mode_and_says_what_the_drag_does() {
     let mut r = Rig::path();

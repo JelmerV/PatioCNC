@@ -913,8 +913,8 @@ fn make_smooth_disables_on_already_aligned_line_cubic_node() {
             .cubic([15.0, 0.0], [20.0, 5.0], [20.0, 10.0]);
     let (d, ids) = doc_with(vec![aligned.clone()]);
     let one: std::collections::BTreeSet<usize> = [1].into_iter().collect();
-    let empty = std::collections::BTreeSet::new();
+    let smooth = patiocnc_core::curve::NodeType::Smooth;
     let why =
-        patiocnc_core::why::curve_make_smooth(d.data(), Some(ids[0]), Some(&aligned), &one, &empty);
+        patiocnc_core::why::curve_node_type(d.data(), Some(ids[0]), Some(&aligned), &one, smooth);
     assert_eq!(why, Some("The selected nodes are smooth already"));
 }

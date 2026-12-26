@@ -138,6 +138,53 @@ const EDITS: &[(&str, Edit)] = &[
             }
         })
     }),
+    ("handle drag alone", |d, id, r| {
+        let c = contour(d, id);
+        let k = c.segs.iter().position(|s| matches!(s, Seg::Cubic { .. }));
+        let (k, to) = (k.expect("a curve"), [r.within(-15.0, 15.0), 9.0]);
+        let (_, Some((_, p))) = c.handles_at(k) else {
+            return false;
+        };
+        drag(d, id, |t| {
+            let q = [p[0] + to[0] * t, p[1] + to[1] * t];
+            c.with_handle_alone(k, Handle::Start, q).ok()
+        })
+    }),
+    ("handles pulled out", |d, id, r| {
+        let c = contour(d, id);
+        let n = (0..c.node_count()).find(|&n| c.is_bare(n));
+        let n = n.expect("a node between a line and an arc");
+        let (p, to) = (
+            c.node(n).expect("it"),
+            [r.within(5.0, 15.0), r.within(-9.0, 9.0)],
+        );
+        let h = c.handle_towards(n, to);
+        drag(d, id, |t| {
+            let q = [p[0] + to[0] * t, p[1] + to[1] * t];
+            c.with_handles_pulled(n, h, q).ok()
+        })
+    }),
+    ("bend", |d, id, r| {
+        let (c, k, at) = (contour(d, id), r.below(5), r.within(0.1, 0.9));
+        let to = [r.within(-9.0, 9.0), r.within(-9.0, 9.0)];
+        drag(d, id, |t| {
+            c.with_seg_bent(k, at, [to[0] * t, to[1] * t]).ok()
+        })
+    }),
+    ("typed handle", |d, id, r| {
+        let c = contour(d, id);
+        let k = c.segs.iter().position(|s| matches!(s, Seg::Cubic { .. }));
+        let (k, to) = (
+            k.expect("a curve"),
+            [r.within(2.0, 20.0), r.within(-180.0, 180.0)],
+        );
+        [(Some(to[0]), None), (None, Some(to[1]))]
+            .iter()
+            .all(|(l, a)| {
+                let c = contour(d, id).with_handle_polar(k, Handle::End, *l, *a);
+                c.is_ok_and(|c| curves::set_contour(d, id, c, true).is_ok())
+            })
+    }),
     ("typed coordinates", |d, id, r| {
         let (c, n) = (contour(d, id), r.below(5));
         let p = c.node(n).expect("a node");
@@ -161,10 +208,6 @@ const EDITS: &[(&str, Edit)] = &[
         let c = contour(d, id);
         let c = c.split(r.below(c.segs.len()), r.within(0.2, 0.8));
         c.is_ok_and(|(c, _)| curves::set_contour(d, id, c, false).is_ok())
-    }),
-    ("make smooth", |d, id, _| {
-        let all = BTreeSet::from_iter(0..5);
-        curves::make_smooth(d, id, &all).is_ok()
     }),
     ("smooth nodes", |d, id, _| {
         curves::set_node_types(d, id, &BTreeSet::from_iter(0..5), NodeType::Smooth).is_ok()

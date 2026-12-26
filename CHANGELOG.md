@@ -22,6 +22,8 @@ which is not changed. PutiaCNC projects still open.
   path, and a message says so. Drawn ellipses, circles and rounded corners are true curves now.
 - **Convert to curve** (*Modify → Curve*) makes a curve shape of an imported or older outline, and can find the arcs in it. *Edit points*
   now works on nodes in shapes of straight lines too.
+- **Edit points does more.** Drag a line or curve to bend it, make nodes *Corner*, *Smooth* or *Symmetric* above the drawing, and type the
+  length and angle of a handle. `Alt` moves one handle alone; `Shift` pulls handles out of a corner. Nodes snap to each other.
 - **The design tools work on groups** without opening them, such as Offset, Fillet, Combine and Tile Fill.
 - **Linked offsets, fillets, tile fills and inlays stay linked in a group.** An inlay whose pocket would need more than one plug is
   refused, with the reason. A linked fillet on selected corners stays on them when you mirror, reverse or add points to its source.

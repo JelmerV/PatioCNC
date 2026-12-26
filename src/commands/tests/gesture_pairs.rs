@@ -40,7 +40,7 @@ fn bar(d: &mut Document, sel: &Selection, to: impl Fn([f64; 4]) -> [f64; 4]) {
 }
 
 /// The edits: a frame that takes the value somewhere else first (`Some`), then the one it ends at.
-const EDITS: [(&str, Option<f64>, f64, Frame); 14] = [
+const EDITS: [(&str, Option<f64>, f64, Frame); 15] = [
     ("own width", Some(5.0), 90.0, |d, s, v| {
         value(d, s, Value::Width(v))
     }),
@@ -100,6 +100,25 @@ const EDITS: [(&str, Option<f64>, f64, Frame); 14] = [
             let c = l.native().expect("a curve").contour().clone();
             let c = c.with_nodes_moved(&BTreeSet::from([1]), [v, v]);
             curves::set_contour(d, l.id, c.expect("moves"), true).expect("a frame");
+        }
+    }),
+    ("node handles and bend", None, 4.0, |d, s, v| {
+        for l in loose(d, s) {
+            let c = l.native().expect("a curve").contour().clone();
+            let line = |s: &crate::curve::Seg| matches!(s, crate::curve::Seg::Line { .. });
+            let i = c.segs.iter().position(line).expect("a side");
+            let c = c.with_seg_bent(i, 0.4, [v, -0.5 * v]).expect("bends");
+            let i = c
+                .segs
+                .iter()
+                .position(|s| matches!(s, crate::curve::Seg::Cubic { .. }));
+            let c = c.with_handle_polar(
+                i.expect("a curve"),
+                crate::curve::Handle::Start,
+                Some(v),
+                None,
+            );
+            curves::set_contour(d, l.id, c.expect("types"), true).expect("a frame");
         }
     }),
     ("node twice", None, 4.0, |d, s, v| {

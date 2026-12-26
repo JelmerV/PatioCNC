@@ -2,6 +2,7 @@
 //! sampling, never the module's own subdivision compared with itself.
 use super::*;
 mod edit;
+mod gestures;
 mod node_types;
 mod nodes;
 mod parts;

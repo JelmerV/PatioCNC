@@ -328,7 +328,6 @@ impl App {
         // a curve that became a polyline has points in place of its nodes, and one that was recognised has others
         if changed && (shape.is_some() || curve != segs(self)) {
             self.canvas.node_sel.clear();
-            self.canvas.node_corners.clear();
         }
         if let Some(m) = plan.message() {
             if changed {

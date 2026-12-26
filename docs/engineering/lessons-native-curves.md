@@ -77,8 +77,8 @@ relying on it. Decisions live in the plans, not here.
 
 ## Curve authoring and editing (CV2d)
 
-- Smooth or corner is read from the geometry (handles opposite within about half a degree), not stored. "Make corner" is session state only (`CanvasState::node_corners`); undo, redo and Delete empty the set, because node numbers shift and another node could inherit a release.
-- An egui window that writes a value back every frame through an inexact round trip (work zero) creates a phantom undo step per frame. Write only the axis that was typed (`editpoints::tests::the_curve_window_changes_nothing_by_being_shown`).
+- Smooth or corner was read from the geometry (handles opposite within about half a degree) and "Make corner" was session state, which every undo, redo and Delete had to clear because node numbers shift. Curves everywhere (AC1b, AC4a) stores the type with the nodes instead; the reading is what a shape without stored types gets.
+- An egui window that writes a value back every frame through an inexact round trip (work zero) creates a phantom undo step per frame. Write only the axis that was typed (`editcurve::tests::the_curve_window_changes_nothing_by_being_shown`).
 - A drag keeps the contour it began with and builds every frame from it; a frame that makes no valid curve is skipped.
 - `shapes::bbox` and `parts::part_bbox` must read a native shape by its exact curve bounds. The 0.005 mm lowering put a circle's top 0.005 mm low (inspector showed 39.995) and a placed circle turned 30° measured 0.002 mm short per side. CAM reads the box too: Drill's centre on a non-circle and an array's pitch and mirror centre.
 - Use `shapes::is_circle` (legacy `cr` mark or a native circle contour) wherever code asks "is this a circle"; a native circle has no `cr` hint.
@@ -88,7 +88,7 @@ relying on it. Decisions live in the plans, not here.
 - A cubic's midpoint snap is at half its arclength, not parameter 0.5.
 - Translate refusal reasons themselves (`tr(why)`), not an English key inside a translated sentence.
 - `commands::curves::add_contour` must use `document::new_shape_layer_in`, or a curve on the first layer saves a `lay` a polyline does not.
-- Still open: snapping to a curve's own nodes while dragging them; a refit when deleting a node between two cubics (outer handles are kept); typed handle length and angle; a tangent-arc gesture (an arc after a smooth node can kink); Make smooth skips ineligible nodes silently; O (not A) arms a Path arc for one segment; Esc drops the whole path.
+- Still open: a refit when deleting a node between two cubics (outer handles are kept); a tangent-arc gesture (an arc after a smooth node can kink); O (not A) arms a Path arc for one segment; Esc drops the whole path.
 
 ## Kernel evaluation (CV4a): keep `i_overlay`
 

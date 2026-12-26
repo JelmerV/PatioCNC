@@ -50,14 +50,20 @@ pub(super) const SESSION: Session = Session {
         cancel,
         preview: |_, _, _, _, _| None,
         paint,
-        hint: |app| match app.canvas.node_drag {
-            NodeDrag::Move { .. } | NodeDrag::Curve { .. } | NodeDrag::CurveHandle { .. } => {
+        hint: |app| {
+            match app.canvas.node_drag {
+            NodeDrag::Move { .. } | NodeDrag::Curve { .. } | NodeDrag::CurveBend { .. } => {
                 tr("Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping")
             }
+            NodeDrag::CurveHandle { .. } => tr(
+                "Alt: this handle alone \u{b7} Shift: only horizontal, vertical or 45° \u{b7} Ctrl: no snapping",
+            ),
+            NodeDrag::CurvePull { .. } => tr("Alt or Ctrl: no snapping"),
             _ if app.edited_curve().is_some() => tr(
-                "Drag a node or a handle \u{b7} click a segment to add a node \u{b7} Del removes",
+                "Drag a node, handle or segment \u{b7} click a segment to add a node \u{b7} Del removes",
             ),
             _ => tr("Drag a point \u{b7} click an edge to add one \u{b7} Del removes"),
+        }
         },
     },
 };
@@ -77,14 +83,7 @@ fn edited(app: &App) -> Option<(ObjectId, Vec<[f64; 2]>)> {
 fn begin(app: &mut App) {
     if let Some((_, c)) = app.edited_curve() {
         let n = c.node_count();
-        // a released node that is not smooth any more (its handle was dragged alone, or an undo) is a corner: let go
-        let smooth: std::collections::BTreeSet<usize> =
-            (0..n).filter(|&k| c.is_smooth(k)).collect();
         app.canvas.node_sel.retain(|&i| i < n);
-        // (not during a handle drag, so that Esc gives back a released node as it was)
-        if !matches!(app.canvas.node_drag, NodeDrag::CurveHandle { .. }) {
-            app.canvas.node_corners.retain(|k| smooth.contains(k));
-        }
         return;
     }
     match edited(app) {
@@ -237,9 +236,6 @@ fn cancel(app: &mut App) -> bool {
     if edited(app).is_none() {
         return false;
     }
-    if curve_nodes::cancel_drag(app) {
-        return true;
-    }
     if app.canvas.node_sel.is_empty() {
         app.canvas.leave_node_edit();
     } else {
@@ -256,7 +252,11 @@ fn cursor(app: &App, f: &ToolFrame) -> Option<egui::CursorIcon> {
     let (id, pts) = edited(app)?;
     match app.canvas.node_drag {
         NodeDrag::Move { .. } => f.pointer.map(|_| egui::CursorIcon::Grabbing),
-        NodeDrag::Box { .. } | NodeDrag::Curve { .. } | NodeDrag::CurveHandle { .. } => None,
+        NodeDrag::Box { .. }
+        | NodeDrag::Curve { .. }
+        | NodeDrag::CurveHandle { .. }
+        | NodeDrag::CurvePull { .. }
+        | NodeDrag::CurveBend { .. } => None,
         NodeDrag::None => {
             let w = f.hover?;
             if node_at(app, &pts, w).is_some() {

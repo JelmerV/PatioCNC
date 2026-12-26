@@ -32,6 +32,7 @@ mod cutcues;
 mod delask;
 mod display_dpi;
 mod dynin;
+mod editcurve;
 mod editpoints;
 mod exportui;
 mod fields;
@@ -354,6 +355,7 @@ impl App {
         let mut areas = usage::Areas::default();
         let ctx = &root.ctx().clone();
         usage::input(ctx);
+        self.drawing_pressed(ctx);
         self.canvas.solo_op = self
             .canvas
             .solo_op
@@ -388,6 +390,7 @@ impl App {
             && !self.ui.recovery.prompt()
             && !self.ui.commands.open
             && !self.ui.tour.open
+            && !self.canvas.dragging()
             && ctx.input(|i| i.key_pressed(egui::Key::Escape))
             && !widgets::any_popup_open(ctx)
             && !widgets::numeric_escape(ctx)
@@ -605,7 +608,7 @@ impl App {
         self.sync_prefs(ctx);
         exportui::window(ctx, self);
         self.file_work_card(ctx);
-        editpoints::curve_dialog(ctx, self);
+        editcurve::window(ctx, self);
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =
             trace::dialog(ctx, &mut self.tools.trace)

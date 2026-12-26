@@ -394,34 +394,3 @@ fn a_refused_curve_command_says_its_reason_in_the_language_in_use() {
     );
     assert!(out.status.success() && log.contains("1 passed"), "{log}");
 }
-
-/// Make smooth on several nodes: one step for all of them, what cannot be smooth left alone, and no step for nothing.
-#[test]
-fn making_several_nodes_smooth_is_one_step() {
-    // two curves with corners at nodes 1 and 2, open: an end has nothing to line up with
-    let c = Contour::new([0.0, 0.0])
-        .cubic([5.0, 5.0], [15.0, 5.0], [20.0, 0.0])
-        .cubic([22.0, 8.0], [38.0, 8.0], [40.0, 0.0])
-        .cubic([45.0, 6.0], [55.0, 6.0], [60.0, 0.0]);
-    let mut d = doc();
-    let id = curves::add_contour(&mut d, c).expect("adds").value;
-    let steps = d.history().undo_len();
-    let all: BTreeSet<usize> = (0..4).collect();
-    let o = curves::make_smooth(&mut d, id, &all).expect("smooths");
-    let now = curves::contour_of(&d, id).expect("a curve").clone();
-    assert!(o.changed.any() && now.is_smooth(1) && now.is_smooth(2));
-    assert_eq!(d.history().undo_len(), steps + 1);
-    // they are smooth already: no step
-    let o = curves::make_smooth(&mut d, id, &[1, 2].into_iter().collect()).expect("nothing to do");
-    assert!(!o.changed.any() && o.value == 2);
-    assert_eq!(d.history().undo_len(), steps + 1);
-    // a locked shape is refused before anything is looked at
-    edit_shapes(&mut d, None, &[id].into_iter().collect(), false, |l| {
-        l.lock = true
-    })
-    .expect("locks");
-    assert!(matches!(
-        curves::make_smooth(&mut d, id, &all),
-        Err(curves::CurveCommandError::NotEditable(_))
-    ));
-}

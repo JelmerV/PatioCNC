@@ -130,6 +130,23 @@ const EDITS: &[(&str, Edit)] = &[
         let c = c.with_nodes_moved(&right(&c), [40.0, 0.0])?;
         curves::set_contour(d, id, c, false).map(|_| ())
     }),
+    ("bend", |d, id| {
+        let c = curve(d, id);
+        let n = *right(&c).first().expect("a node");
+        curves::set_contour(d, id, c.with_seg_bent(n, 0.5, [9.0, 4.0])?, true).map(|_| ())?;
+        d.end_continuous();
+        Ok(())
+    }),
+    ("handles pulled out", |d, id| {
+        let c = curve(d, id);
+        let bare = (0..c.node_count()).find(|&n| c.is_bare(n));
+        let Some(n) = bare else {
+            return Err(crate::curve::CurveError::NoHandle.into());
+        };
+        let p = c.node(n).expect("a node");
+        let c = c.with_handles_pulled(n, crate::curve::Handle::Start, [p[0] + 9.0, p[1] + 4.0])?;
+        curves::set_contour(d, id, c, false).map(|_| ())
+    }),
     ("delete", |d, id| {
         let n = right(&curve(d, id));
         curves::delete_nodes(d, id, &n, false).map(|_| ())
@@ -150,10 +167,6 @@ const EDITS: &[(&str, Edit)] = &[
         let n = right(&curve(d, id));
         curves::set_node_types(d, id, &n, NodeType::Smooth)?;
         curves::set_node_types(d, id, &n, NodeType::Corner).map(|_| ())
-    }),
-    ("smooth", |d, id| {
-        let n = right(&curve(d, id));
-        curves::make_smooth(d, id, &n).map(|_| ())
     }),
     ("open", |d, id| {
         let c = curve(d, id).with_closed(false)?;

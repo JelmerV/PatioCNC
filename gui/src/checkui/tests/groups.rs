@@ -142,9 +142,10 @@ fn a_group_closed_with_its_edits_undone_says_what_it_said() {
     assert_eq!(said(&mut rig), before);
 }
 
-/// The shapes of a group that is not cut anywhere are not skipped by an operation, and opening the group does not make them so.
+/// A group that is not cut anywhere is one warning. Its shapes are not skipped by an operation, and opening the group does not make
+/// them so.
 #[test]
-fn a_group_that_is_not_cut_warns_of_nothing_when_it_is_open() {
+fn a_group_that_is_not_cut_is_one_warning_also_when_it_is_open() {
     let mut a = load("parts.project.json");
     let copy = first_copy(&a);
     a.enter_part_edit(copy);
@@ -160,18 +161,23 @@ fn a_group_that_is_not_cut_warns_of_nothing_when_it_is_open() {
         assert_eq!(*s, OpState::NothingToCut { reason });
     };
     states.iter().for_each(nothing);
-    let none = |rig: &mut Rig| {
-        assert_eq!(counts(&mut rig.app).map_or(0, |c| c.all().total()), 0);
+    let one = |rig: &mut Rig| {
+        assert_eq!(counts(&mut rig.app).unwrap().all().total(), 1);
+        let header: Vec<_> = rig.counted().into_iter().map(|c| c.0).collect();
+        assert_eq!(header, ["1"]);
         let list = rig.at();
-        let said = rig.texts("skipped (");
-        assert!(rig.counted().is_empty() && !said.iter().any(|(r, _)| list.contains_rect(*r)));
+        let said = |rig: &Rig, what| {
+            let texts = rig.texts(what);
+            texts.iter().any(|(r, _)| list.contains_rect(*r))
+        };
+        assert!(said(rig, "is set not to be cut") && !said(rig, "skipped ("));
     };
     rig.settle();
-    none(&mut rig);
+    one(&mut rig);
     rig.app.enter_part_edit(copy);
     rig.settle();
     assert_eq!(rig.app.op_states(), states);
-    none(&mut rig);
+    one(&mut rig);
     // the group's own drawing still says it, as it does without the toolpath
     let own = rig.app.drawing_findings();
     assert!(own.iter().any(|f| f.kind == Kind::OpenContour));

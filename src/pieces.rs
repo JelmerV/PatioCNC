@@ -142,6 +142,11 @@ pub fn split(data: &ProjectData) -> (ProjectData, Vec<PieceJob>) {
     (main, pieces)
 }
 
+/// What the piece of the plug operation at `op_index` is called wherever one of several programs is named.
+pub fn piece_name(op_index: usize) -> String {
+    crate::i18n::tr_f("Plug piece (operation {n})", &[("n", &(op_index + 1))])
+}
+
 impl PieceJob {
     /// True when this piece takes the main stock's place on the machine.
     pub fn op_index_piece_same(&self, data: &ProjectData) -> bool {

@@ -122,7 +122,7 @@ impl App {
         }
     }
 
-    pub(super) fn reset_after_load(&mut self) {
+    pub(crate) fn reset_after_load(&mut self) {
         // the document was just replaced (`Document::replace`): ids normalized, history empty, nothing selected
         self.ui.inspector = None;
         self.tools.host.leave_project();

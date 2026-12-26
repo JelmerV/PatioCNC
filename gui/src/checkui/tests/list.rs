@@ -143,6 +143,17 @@ impl Rig {
     pub fn text(&self, what: &str) -> Option<Rect> {
         self.texts(what).first().map(|t| t.0)
     }
+    /// The button on top with exactly this text.
+    pub fn button(&self, text: &str) -> Option<Rect> {
+        let on = |(s, clip): &(egui::Shape, Rect)| match s {
+            egui::Shape::Text(t) if t.galley.text() == text => {
+                let r = t.galley.rect.translate(t.pos.to_vec2()).intersect(*clip);
+                r.is_positive().then_some(r)
+            }
+            _ => None,
+        };
+        self.shapes.iter().rev().find_map(on)
+    }
     pub fn header(&self) -> crate::csd::HeaderLayout {
         self.ctx
             .data(|d| d.get_temp(egui::Id::unique("header_layout")))
@@ -282,7 +293,13 @@ fn findings_go_when_there_is_no_program_and_with_the_project() {
         assert_eq!(counts(a), None);
     };
     let mut rig = Rig::new(WINDOW, 1.);
-    rig.app.apply_generated(Err("refused".into()), 0.0);
+    rig.app.apply_generated(
+        Err(patiocnc_core::toolpath::Note::error(
+            patiocnc_core::toolpath::NoteCode::Internal,
+            "refused",
+        )),
+        0.0,
+    );
     gone(&mut rig.app);
     rig.open();
     assert_eq!(rig.counted(), []);
@@ -300,21 +317,28 @@ fn findings_go_when_there_is_no_program_and_with_the_project() {
     gone(&mut rig.app);
 }
 
-/// A check that could not run leaves the last findings up, marked as not checked again rather than as being checked.
+/// The findings of the program before are marked as such while the new one is checked, and make way for "could not run" when that
+/// check stops with an error.
 #[test]
-fn a_lost_check_keeps_the_old_findings_marked() {
+fn old_findings_are_marked_until_the_check_has_run_or_failed() {
     let mut rig = Rig::new(WINDOW, 1.);
     let word = crate::notices::outdated;
     assert_eq!(word(&rig.app.tp), None);
-    rig.app.edit(None, |d| d.ops[0].p.depth = 15.0);
+    let old = rig.app.tp.state.checks.get(0).unwrap().msg.clone();
+    rig.app.edit(None, |d| d.ops[0].p.depth = 3.0);
     rig.app.regenerate();
     assert_eq!(word(&rig.app.tp), Some(tr("checking…")));
     rig.app.tp.jobs.checks_job = Some(crate::jobs::Job::lost());
     rig.settle();
-    assert!(!rig.app.tp.checks_current() && !rig.app.tp.state.checks.is_empty());
+    assert!(rig.app.tp.checks_current() && rig.app.tp.checks_failed());
+    assert!(
+        rig.app.tp.state.clamp_hits.is_empty(),
+        "nothing is known of the clamps"
+    );
     rig.open();
-    assert!(rig.text(tr("not checked again")).is_some());
-    assert!(rig.text(unavailable(&rig.app.tp).unwrap()).is_some());
+    assert!(rig.text(&old).is_none());
+    assert!(rig.text(Kind::Unchecked.title()).is_some());
+    assert_eq!(rig.counted().len(), 1);
 }
 
 /// `clamp_hits` names clamps by position: once one is removed, the one that took its place is not marked for it.
@@ -369,31 +393,82 @@ fn the_export_question_waits_for_the_check_of_a_changed_program() {
     assert!(rig.app.ui.win.export && !rig.app.ui.win.export_warn);
 }
 
-/// The question says each collision with a clamp in words, up to a few, and only counts the rest.
+/// "Export anyway" is the answer to what was on screen: findings that come in with the click are not accepted by it.
 #[test]
-fn the_export_question_names_the_collisions_and_counts_the_rest() {
+fn the_answer_is_not_for_findings_that_were_not_shown() {
     let mut rig = Rig::new(vec2(1354., 800.), 1.);
-    let mut all: Vec<_> = (1..=5)
-        .map(|n| found(Kind::Clamp, &format!("Runs into clamp number {n}.")))
-        .collect();
-    all.insert(0, found(Kind::TooDeep, DEEP));
-    all.push(found(Kind::TooSmall, "Too small."));
-    rig.plant(all);
+    rig.plant(vec![found(Kind::TooDeep, DEEP)]);
     rig.app.export_gcode_dialog();
     rig.settle();
-    for n in 1..=5 {
-        let seen = rig.text(&format!("clamp number {n}.")).is_some();
-        assert_eq!(seen, n <= 3, "clamp {n}");
-    }
+    let pos = rig.button(tr("Export anyway")).unwrap().center();
+    let press = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    rig.frame(vec![Event::PointerMoved(pos)]);
+    rig.frame(vec![press(true)]);
+    let new = found(Kind::Spoilboard, "Deeper still.");
+    (rig.app.tp.state.checks).set(vec![(0, new)], rig.app.doc.data());
+    rig.frame(vec![press(false)]);
+    assert!(rig.app.ui.win.export_warn && rig.app.ui.export_ack.is_none());
+    rig.settle();
+    assert!(rig.text("Deeper still.").is_some());
+    rig.click(pos);
+    assert!(!rig.app.ui.win.export_warn && rig.app.ui.export_ack.is_some());
+}
+
+/// The question says the first few findings in words, the most serious first, and only counts the rest.
+#[test]
+fn the_export_question_says_the_most_serious_and_counts_the_rest() {
+    let mut rig = Rig::new(vec2(1354., 800.), 1.);
+    rig.plant(vec![
+        found(Kind::TooDeep, DEEP),
+        found(Kind::Spoilboard, "Into the table."),
+        found(Kind::Clamp, "Runs into clamp number 1."),
+        found(Kind::TooSmall, "Too small."),
+        found(Kind::Clamp, "Runs into clamp number 2."),
+        found(Kind::Unchecked, "Not looked at."),
+    ]);
+    rig.app.export_gcode_dialog();
+    rig.settle();
+    let y = |rig: &Rig, text| rig.text(text).map(|r| r.top());
+    let said = [
+        "clamp number 1.",
+        "clamp number 2.",
+        "Into the table.",
+        "Not looked at.",
+    ];
+    let at: Vec<_> = said.iter().map(|t| y(&rig, t).expect(t)).collect();
+    assert!(at.is_sorted(), "{at:?}");
     assert!(rig.text("…and 2 more").is_some());
     assert!(rig.text(DEEP).is_none() && rig.text("Too small.").is_none());
-    assert!(rig.text("2 warnings").is_some());
+    assert!(rig.text("2 errors · 4 warnings").is_some());
     rig.click(rig.text(tr("Review warnings")).unwrap().center());
     assert!(!rig.app.ui.win.export_warn && rig.app.ui.win.checks);
     assert!(
         rig.text("clamp number 1.").is_some(),
         "the errors are first"
     );
+}
+
+/// In a small window the buttons of the question stay on screen, however long its warnings are.
+#[test]
+fn the_export_question_keeps_its_buttons_in_a_small_window() {
+    for scale in [1., 1.5] {
+        let mut rig = Rig::new(vec2(680., 640.), scale);
+        let long = "The warning goes on about what it found and what can be done. ".repeat(5);
+        let kinds = [Kind::Clamp, Kind::Holder, Kind::Spoilboard, Kind::TooDeep];
+        rig.plant(kinds.map(|k| found(k, &long)).to_vec());
+        rig.app.export_gcode_dialog();
+        rig.settle();
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(680., 640.));
+        for button in ["Review warnings", "Export anyway", "Cancel"] {
+            let at = rig.text(tr(button)).expect(button);
+            assert!(screen.contains_rect(at), "{button} at {scale}: {at:?}");
+        }
+    }
 }
 
 /// The places of an older program's findings are not marked in the 3D view, and its counts are grey.

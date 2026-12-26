@@ -168,7 +168,7 @@ fn a_job_without_a_program_says_what_to_do() {
         rig.settle();
         let why = rig.app.tp.state.gen_error.clone().unwrap();
         let mut inspector = rig.labels.iter().filter(|(_, p)| p.x > left);
-        assert!(inspector.any(|(t, _)| *t == why), "{tab:?}: {why}");
+        assert!(inspector.any(|(t, _)| *t == why.text), "{tab:?}: {why}");
     }
 }
 

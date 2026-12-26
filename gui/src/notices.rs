@@ -30,12 +30,7 @@ pub fn clear_of(canvas: &CanvasState, view: Rect) -> Rect {
 
 /// The word beside a finding of an older program: the finding is not known to hold for the current one.
 pub fn outdated(tp: &Toolpaths) -> Option<&'static str> {
-    crate::checkui::unavailable(tp)?;
-    Some(if tp.gen_stale() || tp.jobs.checks_job.is_some() {
-        tr("checking…")
-    } else {
-        tr("not checked again")
-    })
+    crate::checkui::unavailable(tp).map(|_| tr("checking…"))
 }
 
 /// One line of a notice: its buttons from the right, then the sign and the text (which may wrap) in what is left.

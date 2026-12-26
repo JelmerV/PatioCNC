@@ -52,7 +52,7 @@ impl Kind {
         let tool = |role| Remedy::Tool { op, role };
         match self {
             Kind::TooDeep | Kind::Spoilboard | Kind::PlugMismatch => set(Setting::Depth),
-            Kind::Shank | Kind::HolderStock | Kind::TooSmall | Kind::Overcut => {
+            Kind::Shank | Kind::HolderStock | Kind::TooSmall | Kind::Overcut | Kind::NoToolpath => {
                 tool(ToolRole::Main)
             }
             // the clamps are part of the job setup, with the stock they hold
@@ -70,9 +70,12 @@ impl Kind {
             | Kind::OpenContour
             | Kind::EmptyOperation => Remedy::Shapes { op },
             // the order of the operations, a skipped group, or a setting only the finding itself can name
-            Kind::LooseOrder | Kind::ChamferOrder | Kind::AllSkipped | Kind::Setting => {
-                Remedy::None
-            }
+            Kind::LooseOrder
+            | Kind::ChamferOrder
+            | Kind::AllSkipped
+            | Kind::Setting
+            | Kind::Program
+            | Kind::Unchecked => Remedy::None,
         }
     }
 }
@@ -117,7 +120,10 @@ mod tests {
             (Kind::Holder, Remedy::Stock),
             (Kind::HolderStock, tool.clone()),
             (Kind::TooSmall, tool.clone()),
-            (Kind::Overcut, tool),
+            (Kind::Overcut, tool.clone()),
+            (Kind::NoToolpath, tool),
+            (Kind::Program, Remedy::None),
+            (Kind::Unchecked, Remedy::None),
             (Kind::Setting, Remedy::None),
             (Kind::CutLoose, set(Setting::Tabs)),
             (Kind::LooseOrder, Remedy::None),

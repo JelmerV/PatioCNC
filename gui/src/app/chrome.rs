@@ -13,8 +13,7 @@ use std::collections::BTreeSet;
 pub struct Windows {
     /// The export window (how to split the program).
     pub export: bool,
-    /// The question before exporting while there are toolpath warnings, and the warnings the person already said
-    /// "Export anyway" to (a hash, see `checks_key`).
+    /// The question before an export (`checkui::gate`). The export window waits behind it when it was asked from there.
     pub export_warn: bool,
     /// The warnings list.
     pub checks: bool,
@@ -174,10 +173,10 @@ pub struct Chrome {
     pub want_quit: bool,
     /// Which of the app's windows are open.
     pub win: Windows,
-    /// How the exported program is split, and the warnings the person already said "Export anyway" to (a hash, see
+    /// How the exported program is split, and the program with its warnings that the person already said "Export anyway" to (a hash, see
     /// `checks_key`). These belong to the export window but outlive it, so they stay here.
     pub export_split: patiocnc_core::split::Split,
-    pub export_ack: u64,
+    pub export_ack: Option<u64>,
     /// The warning picked in the list: drawn larger in the 3D preview.
     pub check_sel: Option<usize>,
     /// The question before deleting shapes that operations cut (the selection it is about), see `delask.rs`.
@@ -265,7 +264,7 @@ impl Chrome {
             want_quit: false,
             win: Default::default(),
             export_split: Default::default(),
-            export_ack: 0,
+            export_ack: None,
             check_sel: None,
             delete_ask: None,
             layer_ask: None,

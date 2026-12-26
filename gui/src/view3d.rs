@@ -811,14 +811,6 @@ pub(crate) fn frame(st: &mut State, stock: &patiocnc_core::model::Stock) {
     st.framed = true;
 }
 
-/// What a separate piece is called where one is picked.
-pub fn piece_name(pp: &crate::app::PiecePart) -> String {
-    tr_f(
-        "Plug piece (operation {n})",
-        &[("n", &(pp.job.op_index + 1))],
-    )
-}
-
 /// Painted play / pause / restart glyphs.
 fn glyph_button(ui: &mut Ui, kind: u8, tip: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
@@ -1032,7 +1024,9 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
 
     // a job with plugs on separate pieces of stock: which piece the preview shows
     if !app.tp.state.pieces.is_empty() {
-        let names: Vec<String> = app.tp.state.pieces.iter().map(piece_name).collect();
+        let names: Vec<String> = (app.tp.state.pieces.iter())
+            .map(|p| patiocnc_core::pieces::piece_name(p.job.op_index))
+            .collect();
         let mut part = app.ui.v3.part;
         egui::Area::new(egui::Id::unique("v3_part")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_bottom - 8.0)).show(&ctx, |ui| {
             // the two tabs, or a list when there are more pieces or the view is too narrow for both tabs (a 2D + 3D view in Italian)
@@ -1670,7 +1664,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         // framed like the message bars: the panel colour, the error icon, and the same softer red (plain red on the dark canvas is hard to read)
         let col = crate::msg::colour(crate::app::Level::Error, dark);
         let g = painter.layout(
-            e.clone(),
+            e.text.clone(),
             FontId::proportional(13.0),
             col,
             (rect.width() - 24.0 - 44.0 - 150.0).max(100.0),

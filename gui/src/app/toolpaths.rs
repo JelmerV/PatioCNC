@@ -41,12 +41,15 @@ pub struct Findings {
     /// The operations of the project the checked program was made from. A finding names its operation by the place in it, which can
     /// be another operation's place in every later project.
     ops: Vec<OperationId>,
+    /// The operations whose plug is cut from a piece of its own, in the order of the parts after the first.
+    pieces: Vec<usize>,
 }
 
 impl Findings {
     pub fn clear(&mut self) {
         self.rows.clear();
         self.ops.clear();
+        self.pieces.clear();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -88,6 +91,7 @@ impl Findings {
     }
 
     /// Adds a warning about the program the others are about.
+    #[cfg(test)]
     pub fn push(&mut self, part: usize, finding: patiocnc_core::checks::Finding) {
         self.rows.push((part, finding));
     }
@@ -96,6 +100,18 @@ impl Findings {
     pub fn set(&mut self, rows: Vec<(usize, patiocnc_core::checks::Finding)>, made: &ProjectData) {
         self.rows = rows;
         self.ops = made.ops.iter().map(|o| o.id).collect();
+        let ops = made.ops.iter().enumerate();
+        let pieces = ops.filter(|(_, o)| patiocnc_core::pieces::is_piece_op(o));
+        self.pieces = pieces.map(|(k, _)| k).collect();
+    }
+
+    /// The separate piece finding `i` is about, by name when there is more than one. `None` for the main stock.
+    pub fn piece(&self, i: usize) -> Option<String> {
+        let part = self.part(i)?.checked_sub(1)?;
+        Some(match self.pieces[..] {
+            [_, _, ..] => patiocnc_core::pieces::piece_name(*self.pieces.get(part)?),
+            _ => patiocnc_core::i18n::tr("plug piece").into(),
+        })
     }
 }
 
@@ -115,7 +131,8 @@ pub struct ToolpathState {
     pub gen_pending: bool,
     /// Per-operation toolpath cache shared across worker runs.
     pub gen_cache: patiocnc_core::toolpath::Cache,
-    pub gen_error: Option<String>,
+    /// Why the last generation failed, as a sentence that names its operation when it is one's.
+    pub gen_error: Option<patiocnc_core::toolpath::Note>,
     pub gen_ms: f64,
     /// The project the toolpath being worked out was started from, and the one `output` was made from: what changed since tells which
     /// operations of the toolpath on screen are out of date (`patiocnc_core::stale`).
@@ -391,54 +408,10 @@ impl Toolpaths {
         self.clear_checks();
     }
 
-    /// The generator's own warnings ("⚠ ..." notes) join the toolpath warnings, skipping any already reported by checks.
-    pub fn add_setting_warnings(&mut self) {
-        let Some(out) = &self.state.output else {
-            return;
-        };
-        use patiocnc_core::toolpath::note::{NoteCode, NoteLevel, Remedy};
-        let notes: Vec<(Option<usize>, NoteCode, String, Remedy)> = out
-            .notes
-            .iter()
-            .filter(|n| n.level == NoteLevel::Warning)
-            .map(|n| (n.op, n.code, n.plain().to_string(), n.remedy()))
-            .collect();
-        for (op, code, text, remedy) in notes {
-            // the toolpath checks say "too deep" themselves (with a place to show)
-            let same_as_check = code == NoteCode::DepthExceedsStock
-                && self.state.checks.rows().any(|(p, f)| {
-                    p == 0
-                        && matches!(
-                            f.kind,
-                            patiocnc_core::checks::Kind::Spoilboard
-                                | patiocnc_core::checks::Kind::TooDeep
-                        )
-                        && f.op == op
-                });
-            if same_as_check {
-                continue;
-            }
-            let msg = match op {
-                Some(k) => patiocnc_core::i18n::tr_f(
-                    "Operation {n}: {rest}",
-                    &[("n", &(k + 1)), ("rest", &text)],
-                ),
-                None => text,
-            };
-            self.state.checks.push(
-                0,
-                patiocnc_core::checks::Finding {
-                    remedy: Some(remedy),
-                    kind: patiocnc_core::checks::Kind::Setting,
-                    op,
-                    mv: None,
-                    at: [0.0; 3],
-                    count: 1,
-                    msg,
-                    clamps: vec![],
-                },
-            );
-        }
+    /// The checks on the program on hand stopped with an error: only what the generator said about it is known.
+    pub fn checks_failed(&self) -> bool {
+        let mut found = self.state.checks.findings();
+        self.checks_current() && found.any(|f| f.kind == patiocnc_core::checks::Kind::Unchecked)
     }
 
     /// Estimated time of the main program and plug pieces together, per operation (memoized by `(out_ver, op_count)`).
@@ -540,7 +513,7 @@ mod memo_key_tests {
         );
     }
 
-    /// `checks` and `check_parts` were parallel vectors, and the pairing was kept by hand: `add_setting_warnings` pushed
+    /// `checks` and `check_parts` were parallel vectors, and the pairing was kept by hand: one writer pushed
     /// to both, `poll_checks` rebuilt both from one list. A writer that pushed only to `checks` would leave every later
     /// warning pointing at the previous piece's number — a highlight in the wrong preview, with no test to notice.
     /// `Findings` stores the pair together, so the only thing left to get wrong is the `push` argument; this pins that
@@ -636,10 +609,10 @@ mod setting_warning_tests {
         // after the app's start, which sets the language of the preferences
         patiocnc_core::i18n::set_language(&code);
         let t = a.doc.data().stock.t;
-        a.edit(None, |d| d.ops[1].p.depth = t + 2.0);
+        // through the stock, and not so far into the table that a check says it
+        a.edit(None, |d| d.ops[1].p.depth = t + 0.2);
         a.regenerate();
-        a.tp.state.checks.clear();
-        a.tp.add_setting_warnings();
+        a.finish_checks();
         let rows: Vec<_> =
             a.tp.state
                 .checks
@@ -648,9 +621,8 @@ mod setting_warning_tests {
                 .collect();
         let deep = rows
             .iter()
-            .find(|r| r.1 == Some(1))
+            .find(|r| r.0 == patiocnc_core::checks::Kind::Setting && r.1 == Some(1))
             .unwrap_or_else(|| panic!("no warning for operation 2: {rows:?}"));
-        assert_eq!(deep.0, patiocnc_core::checks::Kind::Setting);
         let want = if code == "it" {
             "Lavorazione 2: la profondità supera lo spessore del materiale."
         } else {

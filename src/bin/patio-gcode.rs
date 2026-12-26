@@ -3,6 +3,7 @@
 //! file is written then. `patio-gcode inspect` and `validate` report on a project as JSON (`patiocnc_core::inspect`, described in
 //! docs/reference/cli-json.md) and write no file. `patio-gcode usage` reads usage bundles people sent (see docs/engineering/usage-reports.md).
 #![deny(clippy::unwrap_used, clippy::expect_used)]
+use patiocnc_core::checks::job;
 use patiocnc_core::inspect::{self, Command};
 use patiocnc_core::pieces::{file_suffix, generate_parts};
 use patiocnc_core::{load_project_with_report, machines, Units};
@@ -166,13 +167,20 @@ fn main() {
     if parts.len() > 1 && out_path.is_none() {
         fail(&format!("error: this project has inlay plugs on a separate piece of stock, so it makes {} files; give -o out.nc (the others get -plug before the extension)", parts.len()), 2);
     }
+    let warnings = job::warnings(&proj.data, &parts);
+    for n in job::news(
+        parts.iter().map(|p| &p.out),
+        warnings.iter().map(|(_, f)| f),
+    ) {
+        eprintln!("note: {n}");
+    }
+    for (part, f) in &warnings {
+        eprintln!("warning: {}", job::sentence(&parts, *part, f));
+    }
     // every file's name and text first: nothing is written unless all of them are ready
     let mut files: Vec<(PathBuf, String)> = vec![];
     for (i, part) in parts.iter().enumerate() {
         let o = &part.out;
-        for n in &o.notes {
-            eprintln!("note: {n}");
-        }
         eprintln!(
             "{} lines, cutting {:.1} mm, estimated {:.1} min",
             o.lines.len(),

@@ -246,7 +246,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     assert!(a.tp.state.output.is_some(), "{:?}", a.tp.state.gen_error);
     a.ui.export_split = patiocnc_core::split::Split::One;
     let gui = tmp.join("gui.nc");
-    a.finish_dialog(DlgKind::ExportGcode, gui.clone());
+    a.export_to(gui.clone());
     for _ in 0..200 {
         if !a.poll_export() {
             break;
@@ -294,7 +294,7 @@ fn export_bytes(a: &mut App, path: &Path) -> Vec<u8> {
     a.finish_generation();
     assert!(a.tp.state.output.is_some(), "{:?}", a.tp.state.gen_error);
     a.ui.export_split = patiocnc_core::split::Split::One;
-    a.finish_dialog(DlgKind::ExportGcode, path.to_path_buf());
+    a.export_to(path.to_path_buf());
     for _ in 0..200 {
         if !a.poll_export() {
             break;

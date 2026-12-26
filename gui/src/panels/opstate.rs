@@ -37,19 +37,28 @@ pub struct Badge {
     pub tip: String,
 }
 
-/// The badge of an operation's state. `job_failed`: making the toolpath of the whole job failed (`App::job_failed`); until
-/// generation names the operation it failed on, its error is that failure, without a count.
-pub fn of_state(s: OpState, job_failed: bool) -> Badge {
+/// The badge of an operation's state.
+pub fn of_state(s: OpState) -> Badge {
     let (sign, word, tip) = match s {
         OpState::Updating => (
             Sign::Updating,
             format!("{}…", s.label()),
             tr("Its toolpath or its warnings are being worked out: until they are, what is drawn and listed for it may not be current").to_string(),
         ),
-        OpState::Error { .. } if job_failed => (
+        OpState::Refused => (
             Sign::Error,
             s.label().to_string(),
+            tr("The toolpath could not be made because of this operation: the status bar says why. Nothing can be exported until it is").to_string(),
+        ),
+        OpState::NotMade => (
+            Sign::Nothing,
+            s.label().to_string(),
             tr("The toolpath for the whole job could not be made: the status bar says why. Nothing can be exported until it is").to_string(),
+        ),
+        OpState::NotChecked => (
+            Sign::Warning,
+            s.label().to_string(),
+            tr("The checks could not run. They run again after the next change.").to_string(),
         ),
         OpState::Error { count } => (
             Sign::Error,

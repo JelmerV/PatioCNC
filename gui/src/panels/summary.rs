@@ -7,7 +7,7 @@ use crate::app::{Chrome, Document, Toolpaths};
 use crate::fields::{combo, combo_width, row::Section};
 use crate::theme::space;
 use patiocnc_core::split::Split;
-use patiocnc_core::toolpath::{NoteLevel, Output};
+use patiocnc_core::toolpath::Output;
 use std::sync::Arc;
 
 /// What the summary shows that is worked out elsewhere.
@@ -116,7 +116,8 @@ fn program(ui: &mut Ui, tp: &mut Toolpaths) -> Option<Arc<Output>> {
             *part = c.unwrap_or(*part);
         } else {
             let mut names = vec![tr("Main piece").to_owned()];
-            names.extend(tp.state.pieces.iter().map(crate::view3d::piece_name));
+            let pieces = tp.state.pieces.iter();
+            names.extend(pieces.map(|p| patiocnc_core::pieces::piece_name(p.job.op_index)));
             egui::ComboBox::from_id_salt("gcode_part_pick")
                 .selected_text(names[*part].as_str())
                 .show_ui(ui, |ui| {
@@ -204,11 +205,10 @@ fn summary(
             if part(ui, "output", tr("Output"), |_| None) {
                 edited = output(ui, doc, &mut chrome.export_split, facts.can_split);
             }
-            // what the generator chose or skipped (its warnings are in the Checks)
-            let notes = out.iter().flat_map(|o| &o.notes);
-            let mut notes = notes.filter(|n| n.level == NoteLevel::Info).peekable();
-            if notes.peek().is_some()
-                && part(ui, "toolpath_notes", tr("Notes on the toolpath"), |_| old)
+            // what the generator chose or skipped, without what the Checks say
+            let said = tp.state.checks.findings();
+            let notes = patiocnc_core::checks::job::news(out.iter().map(|o| &**o), said);
+            if !notes.is_empty() && part(ui, "toolpath_notes", tr("Notes on the toolpath"), |_| old)
             {
                 for n in notes {
                     if old.is_some() {

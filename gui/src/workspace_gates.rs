@@ -96,8 +96,15 @@ impl Rig {
         }
     }
 
+    /// Five frames, and in 3D as many more as the replay needs to get where the playback is: until then it names the operation it
+    /// has reached. How far it comes in a frame depends on how busy the computer is.
     fn settle(&mut self) {
         for _ in 0..5 {
+            self.frame(vec![]);
+        }
+        let start = std::time::Instant::now();
+        while self.app.ui.shows_3d() && self.app.ui.v3.catching_up {
+            assert!(start.elapsed().as_secs() < 60, "the replay never got there");
             self.frame(vec![]);
         }
     }

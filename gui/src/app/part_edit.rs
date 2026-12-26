@@ -322,7 +322,7 @@ impl App {
         let copies = copies.get(&part).copied().unwrap_or(1);
         self.close_tool_windows();
         // the export window lists the files of the project, not of a Part: opened again, it closes the editor
-        self.ui.win.export = false;
+        (self.ui.win.export, self.ui.win.export_warn) = (false, false);
         self.canvas.drag = super::Drag::None;
         self.canvas.rotate_mode = false;
         self.canvas.leave_node_edit();

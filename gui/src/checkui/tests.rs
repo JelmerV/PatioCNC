@@ -1,10 +1,30 @@
 use super::*;
+use crate::app::App;
 use patiocnc_core::checks::{Finding, Kind};
 
 mod agree;
 mod groups;
 mod list;
+mod walk;
 pub use list::found;
+
+impl App {
+    /// Exports the program on hand to `path` as a person does who says "Export anyway" to what is found.
+    pub fn export_to(&mut self, path: std::path::PathBuf) {
+        self.finish_checks();
+        self.ui.win.export = true;
+        self.export_from_window();
+        if self.ui.win.export_warn {
+            assert!(self.tp.export.export_snap.is_none());
+            self.ui.export_ack = Some(self.checks_key());
+            self.ui.win.export_warn = false;
+            self.go_on_exporting();
+        }
+        // a test has no dialog of the desktop
+        self.ui.dlg = None;
+        self.finish_dialog(crate::app::DlgKind::ExportGcode, path);
+    }
+}
 
 fn app() -> App {
     let mut a = App::new(None);
@@ -105,7 +125,7 @@ fn exporting_asks_only_while_there_are_warnings_and_only_once_for_the_same_ones(
     a.export_gcode_dialog();
     assert!(a.ui.win.export_warn && !a.ui.win.export);
     // "Export anyway": remembered, and the same warning does not ask again
-    a.ui.export_ack = a.checks_key();
+    a.ui.export_ack = Some(a.checks_key());
     a.ui.win.export_warn = false;
     a.export_gcode_dialog();
     assert!(!a.ui.win.export_warn);
@@ -125,6 +145,137 @@ fn exporting_asks_only_while_there_are_warnings_and_only_once_for_the_same_ones(
     a.tp.state.checks_ver = a.tp.state.out_ver.wrapping_sub(1);
     a.export_gcode_dialog();
     assert!(!a.ui.win.export_warn);
+}
+
+/// Whether an export asks first, along both ways to a file: opening the export window, and *Export…* in one that was left open.
+fn asks(a: &mut App) -> bool {
+    a.ui.win.export = false;
+    a.export_gcode_dialog();
+    let opening = std::mem::take(&mut a.ui.win.export_warn);
+    a.ui.win.export = true;
+    a.export_from_window();
+    let pressing = std::mem::take(&mut a.ui.win.export_warn);
+    assert_eq!(a.tp.export.export_snap.take().is_some(), !pressing);
+    a.ui.dlg = None;
+    assert_eq!(opening, pressing);
+    pressing
+}
+
+fn accept(a: &mut App) {
+    a.ui.export_ack = Some(a.checks_key());
+}
+
+/// A program whose checks did not run says the same whatever is wrong with it: it is asked about once, and the next one again.
+#[test]
+fn an_answer_about_an_unchecked_program_is_not_for_the_next_one() {
+    let mut a = app();
+    let unchecked = |a: &mut App| {
+        a.regenerate();
+        a.tp.jobs.checks_job = Some(crate::jobs::Job::lost());
+        a.finish_checks();
+        assert!(a.tp.checks_failed());
+    };
+    unchecked(&mut a);
+    assert!(asks(&mut a));
+    accept(&mut a);
+    assert!(!asks(&mut a) && !asks(&mut a));
+    a.edit(None, |d| {
+        d.clamps.push(patiocnc_core::model::Clamp {
+            x: 60.0,
+            y: 20.0,
+            w: 20.0,
+            h: 20.0,
+            height: 20.0,
+        });
+    });
+    unchecked(&mut a);
+    assert!(asks(&mut a));
+    // what nobody knew when that answer was given
+    a.regenerate();
+    a.finish_checks();
+    let hits = |f: &Finding| f.kind == Kind::Clamp;
+    assert!(a.tp.state.checks.rows().any(|(_, f)| hits(f)));
+}
+
+/// An answer is for one program. What makes no new toolpath does not ask again; whatever makes one does, with the very same findings.
+#[test]
+fn an_answer_is_for_one_program() {
+    use crate::app::{actions::ActionId, Step};
+    let mut rig = list::Rig::new(egui::vec2(1354.0, 800.0), 1.0);
+    let ctx = rig.ctx.clone();
+    let a = &mut rig.app;
+    a.ui.step = Step::Design;
+    let all = a.doc.data().loops.iter().map(|l| l.id).collect();
+    a.doc.set_selection(all);
+    a.run_action(&ctx, ActionId::Group);
+    let made = |a: &mut App| {
+        a.regenerate();
+        a.finish_checks();
+        (a.tp.state.out_ver, a.tp.state.checks.len())
+    };
+    let (program, found) = made(a);
+    assert!(found > 0 && asks(a));
+    accept(a);
+    // the export window again and again, the list, every step
+    rig.settle();
+    for step in [Step::Operations, Step::Export, Step::Design] {
+        rig.app.ui.step = step;
+        rig.app.ui.win.checks ^= true;
+        rig.settle();
+        assert!(!asks(&mut rig.app));
+    }
+    let a = &mut rig.app;
+    // a group that was opened and left as it was
+    let copy = a.doc.data().instances[0].id;
+    a.enter_part_edit(copy);
+    assert!(a.part_editing() && a.finish_part_edit());
+    // saving
+    let path = std::env::temp_dir().join(format!("patio-answer-{}.patio", std::process::id()));
+    a.write_project(path.to_str().unwrap());
+    while a.ui.file_work.saving() {
+        a.poll_file_work();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    std::fs::remove_file(&path).unwrap();
+    // the same findings in another language
+    let rows = a.tp.state.checks.rows();
+    let other = |(part, f): (usize, &Finding)| {
+        let msg = format!("({})", f.msg);
+        (part, Finding { msg, ..f.clone() })
+    };
+    let rows = rows.map(other).collect();
+    a.tp.state.checks.set(rows, a.doc.data());
+    rig.settle();
+    let a = &mut rig.app;
+    assert_eq!(a.tp.state.out_ver, program);
+    assert!(!a.gen_stale() && !asks(a));
+    // a name is an edit like any other
+    a.edit(None, |d| d.parts[0].name = "Lid".into());
+    assert!(a.gen_stale());
+    assert_eq!(made(a), (program + 1, found));
+    assert!(asks(a));
+}
+
+/// The answer goes with the project it was given for, also when the next one is the very same.
+#[test]
+fn an_answer_is_not_kept_for_another_project() {
+    let mut a = app();
+    let deep = |a: &mut App| {
+        let deep = found(Kind::TooDeep, "Too deep.");
+        a.tp.state.checks.set(vec![(0, deep)], a.doc.data());
+        a.tp.jobs.checks_job = None;
+        a.tp.state.checks_ver = a.tp.state.out_ver;
+    };
+    deep(&mut a);
+    accept(&mut a);
+    assert!(!asks(&mut a));
+    a.open(&format!(
+        "{}/../tests/data/outside_holes.project.json",
+        env!("CARGO_MANIFEST_DIR")
+    ));
+    a.regenerate();
+    deep(&mut a);
+    assert!(asks(&mut a));
 }
 
 fn settled(a: &mut App) {
@@ -182,12 +333,9 @@ fn the_generators_warnings_join_the_list_and_a_repeat_of_a_check_is_left_out() {
             .any(|f| f.kind == Kind::Setting && f.msg.contains("depth exceeds")),
         "no second warning for the same thing"
     );
-    // a generator warning with no check of its own is in the list: shapes beyond the stock
+    // through the stock, but not so far into the table that a check says it
     a.edit(None, |d| {
-        d.ops[0].p.depth = 3.0;
-    });
-    a.edit(None, |d| {
-        d.stock.w = 20.0;
+        d.ops[0].p.depth = stock_t + 0.2;
     });
     settled(&mut a);
     let Some(s) =
@@ -196,9 +344,9 @@ fn the_generators_warnings_join_the_list_and_a_repeat_of_a_check_is_left_out() {
             .findings()
             .find(|f| f.kind == Kind::Setting)
     else {
-        panic!("the shapes beyond the stock are in the list")
+        panic!("the depth is in the list")
     };
-    assert!(s.msg.contains("beyond the stock"), "{}", s.msg);
+    assert!(s.msg.contains("depth exceeds"), "{}", s.msg);
     let out = a.tp.state.output.as_ref().unwrap();
     let note = (out.notes.iter()).find(|n| s.msg.contains(n.plain()));
     let named = note.expect("it is the generator's note").remedy();
@@ -255,20 +403,28 @@ fn the_list_never_reports_clean_for_unchecked_output() {
     assert!(window_texts(&mut a).iter().any(|t| t == tr(NOTHING_FOUND)));
 }
 
-/// A check worker that dies runs no more checks until the next change: the reason must not promise one.
+/// Checks that stopped with an error are a warning like any other, beside what the generator said, in every place.
 #[test]
 fn a_lost_check_worker_says_the_checks_could_not_run() {
     let mut a = app();
-    a.tp.state.checks_ver = a.tp.state.out_ver.wrapping_sub(1);
+    let t = a.doc.data().stock.t;
+    a.edit(None, |d| d.ops[0].p.depth = t + 0.2);
+    a.regenerate();
     a.tp.jobs.checks_job = Some(crate::jobs::Job::lost());
     assert_eq!(unavailable(&a.tp), Some(tr("checking…")));
     assert!(!a.poll_checks(), "nothing more is coming");
     assert!(a.tp.jobs.checks_job.is_none());
-    assert_eq!(
-        unavailable(&a.tp),
-        Some(tr(
-            "The checks could not run. They run again after the next change."
-        ))
+    assert_eq!(unavailable(&a.tp), None);
+    let kinds: Vec<_> = a.tp.state.checks.findings().map(|f| f.kind).collect();
+    assert_eq!(kinds, [Kind::Setting, Kind::Unchecked]);
+    let texts = window_texts(&mut a);
+    assert!(!texts.iter().any(|t| t == tr(NOTHING_FOUND)), "{texts:?}");
+    let why = tr("The checks could not run. They run again after the next change.");
+    assert!(texts.iter().any(|t| t == why), "{texts:?}");
+    assert!(
+        texts.iter().any(|t| t.contains("exceeds stock")),
+        "{texts:?}"
     );
-    assert_ne!(unavailable(&a.tp), Some(tr("Not checked yet.")));
+    a.export_gcode_dialog();
+    assert!(a.ui.win.export_warn && !a.ui.win.export);
 }

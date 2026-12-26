@@ -14,7 +14,18 @@ use spec_card::spec_card;
 
 const STEPS: usize = 5;
 
+/// A missing preference alone cannot prove the machine and tool stores are new.
+pub fn fresh_config(dir: Option<&std::path::Path>) -> bool {
+    let Some(dir) = dir else { return false };
+    match dir.read_dir() {
+        Ok(mut entries) => entries.next().is_none(),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 pub struct Wizard {
+    /// Wait for the recovery scan before offering setup. Only fresh defaults may be replaced.
+    pub pending_start: Option<bool>,
     pub open: bool,
     pub step: usize,
     /// First run: replace the defaults instead of adding to them.
@@ -34,6 +45,7 @@ pub struct Wizard {
 impl Default for Wizard {
     fn default() -> Self {
         Wizard {
+            pending_start: None,
             open: false,
             step: 0,
             first: false,
@@ -1237,6 +1249,41 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_can_be_missing_while_machine_and_library_files_survive() {
+        let dir = crate::toolmgr::config_dir().unwrap();
+        assert!(!fresh_config(None));
+        assert!(fresh_config(Some(&dir)));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(fresh_config(Some(&dir)));
+        std::fs::create_dir(dir.join("machines")).unwrap();
+        assert!(!fresh_config(Some(&dir)));
+        std::fs::write(dir.join("tool-libraries.json"), "broken").unwrap();
+        assert!(!fresh_config(Some(&dir.join("tool-libraries.json"))));
+    }
+
+    #[test]
+    fn existing_configuration_survives_setup_and_restart() {
+        let mut a = App::new(None);
+        a.apply_setup(wiz(true, false));
+        a.save_machines();
+        a.save_tool_libs();
+        let id = a.libs.machines.def.clone();
+        let old = a.libs.tool_libs.current().tools.len();
+        let mut b = App::new(None);
+        b.apply_setup(wiz(
+            fresh_config(crate::toolmgr::config_dir().as_deref()),
+            true,
+        ));
+        b.save_machines();
+        b.save_tool_libs();
+        let c = App::new(None);
+        assert!(c.libs.machines.get(&id).is_some());
+        assert_ne!(c.libs.machines.def, id);
+        assert_eq!(c.libs.tool_libs.libs.len(), 2);
+        assert_eq!(c.libs.tool_libs.libs[0].tools.len(), old);
+    }
 
     fn wiz(first: bool, inches: bool) -> Wizard {
         let mut w = Wizard::default();

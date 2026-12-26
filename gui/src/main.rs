@@ -150,6 +150,8 @@ fn main() -> eframe::Result<()> {
             return Ok(());
         }
     };
+    // Check before startup creates crash logs, preferences or default machine folders.
+    let fresh = imported.is_none() && recovered.is_none() && setup::fresh_config(config.as_deref());
     crash::install_hook(config);
     let arg = std::env::args().nth(1);
     let scenes = scenes::Scenes::from_env();
@@ -196,6 +198,7 @@ fn main() -> eframe::Result<()> {
             // a real window reads and writes files beside itself; a screenshot scene needs the file named on the command line at once
             let real = scenes.win.is_none() && !scenes.skip_setup;
             let (at_once, later) = if real { (None, arg) } else { (arg, None) };
+            let opening_file = at_once.is_some() || later.is_some();
             let mut app = App::with(at_once, &scenes);
             app.ctx = cc.egui_ctx.clone();
             app.ui.file_work.inline = !real;
@@ -220,8 +223,13 @@ fn main() -> eframe::Result<()> {
                 usage::start(toolmgr::config_dir(), !app.ui.prefs.usage_off);
             }
             let first_run = prefs::load().setup_done != Some(true);
-            if scenes.show_setup.is_none() && first_run && !scenes.skip_setup {
-                app.ui.setup.start(true);
+            if scenes.show_setup.is_none()
+                && first_run
+                && !scenes.skip_setup
+                && !opening_file
+                && recovered.is_none()
+            {
+                app.ui.setup.pending_start = Some(fresh);
             }
             if app.ui.updater.open {
                 app.ui.updater.check(&app.ctx, false);
@@ -339,6 +347,13 @@ impl eframe::App for App {
         }
         display_dpi::update(ctx, frame);
         self.ui.recovery.poll();
+        if !self.ui.recovery.scanning() {
+            if let Some(fresh) = self.ui.setup.pending_start.take() {
+                if !self.ui.recovery.prompt() && self.doc.path().is_empty() && !self.doc.dirty() {
+                    self.ui.setup.start(fresh);
+                }
+            }
+        }
         self.ui_frame(ui);
         self.ui.usage_info = Some(self.usage_info(ctx));
         csd::focus_ring(ctx);

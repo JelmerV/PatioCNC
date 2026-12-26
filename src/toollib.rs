@@ -628,15 +628,3 @@ pub const SPEED_UNITS: [(&str, f64); 6] = [
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod category_tests {
-    use super::*;
-    #[test]
-    fn every_shape_has_a_group() {
-        for (k, _) in SHAPES {
-            assert!(category(k).0 <= 5, "{k}");
-        }
-        assert_ne!(category("vbit").1, category("flat").1);
-    }
-}

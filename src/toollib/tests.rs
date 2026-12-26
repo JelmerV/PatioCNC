@@ -268,3 +268,11 @@ fn chip_load_estimates() {
         assert_eq!(load_level(&t), Some(Load::Good), "{}", t.name);
     }
 }
+
+#[test]
+fn every_shape_has_a_group() {
+    for (k, _) in SHAPES {
+        assert!(category(k).0 <= 5, "{k}");
+    }
+    assert_ne!(category("vbit").1, category("flat").1);
+}

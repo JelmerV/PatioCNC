@@ -56,7 +56,7 @@ runs for the same PR or branch when a new one starts.
   core is built (it needs none of them); the wait fails on an installer error
   (with the end of its log) or after ten minutes, never hangs.
 - The `test` job also runs the tests of these scripts
-  ([`test_ci_scripts.py`](test_ci_scripts.py), [`test_sprint.py`](test_sprint.py), [`test_modgraph.py`](test_modgraph.py)):
+  ([`test_ci_scripts.py`](test_ci_scripts.py), [`test_sprint.py`](test_sprint.py), [`test_modgraph.py`](test_modgraph.py), [`test_check_docs.py`](test_check_docs.py)):
   `python3 -m unittest discover -s .github/ci -p 'test_*.py'`.
 - **Docs and file sizes** runs [`check-sizes.py`](check-sizes.py) (no new `.rs`/`.md`/`.py` file over 40 KB; the files
   in [`large-files.txt`](large-files.txt) may not grow more than 10 %) and [`check-docs.py`](check-docs.py) without building Rust: relative links, heading

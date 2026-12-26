@@ -506,7 +506,7 @@ fn validate_checks_the_return_to_work_zero_at_the_final_height() {
         h: 2.0,
         height: 10.0,
     });
-    let validate = |f| json(&["validate", &save(f, &temp("return"))]);
+    let validate = |f: &ProjectFile| json(&["validate", &save(f, &temp("return"))]);
     let (code, v) = validate(&f);
     assert_eq!(code, 3, "{v:#}");
     let hit = v["problems"]

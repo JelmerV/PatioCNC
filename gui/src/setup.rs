@@ -1267,6 +1267,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                         3 => tools_step(ui, &mut app.ui.setup),
                         _ => {
                             finish_step(ui, &app.ui.setup);
+                            ui.weak(app.ui.prefs.navigation.hint());
                             ui.add_space(12.0);
                             ui.horizontal_wrapped(|ui| {
                                 let after = &mut app.ui.setup.after;

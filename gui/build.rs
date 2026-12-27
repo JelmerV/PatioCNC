@@ -1,5 +1,14 @@
 // Embeds the app icon in the Windows executable (Explorer, taskbar, Alt-Tab).
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/finder.m");
+        cc::Build::new()
+            .file("src/finder.m")
+            .flag("-fobjc-arc")
+            .flag("-fblocks")
+            .compile("patio_finder");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+    }
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();

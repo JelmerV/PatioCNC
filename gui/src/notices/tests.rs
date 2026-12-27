@@ -316,3 +316,52 @@ fn the_buttons_of_a_notice_work_and_escape_still_belongs_to_the_drawing() {
     rig.click(pos2(rig.at().right() - 25., line.center().y + 2.));
     assert!(rig.app.ui.error.is_none());
 }
+
+#[test]
+fn trackpad_pan_stays_in_the_view_and_does_not_edit_the_project() {
+    use egui::{MouseWheelSource, TouchPhase};
+    let mut rig = Rig::new(vec2(1354., 800.), 1.);
+    let wheel = |source, phase| Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(12., -8.),
+        phase,
+        source,
+        modifiers: Modifiers::NONE,
+    };
+    for step in [Step::Design, Step::Export] {
+        rig.app.ui.step = step;
+        rig.notices(1);
+        let point = crate::canvas::central_rect(&rig.ctx).center();
+        let notice = rig.at().center();
+        let edits = rig.app.doc.edit_ver();
+        let selection = rig.app.doc.selection().clone();
+        rig.frame(vec![Event::PointerMoved(notice)]);
+        rig.frame(vec![wheel(MouseWheelSource::Trackpad, TouchPhase::Start)]);
+        rig.frame(vec![wheel(MouseWheelSource::Trackpad, TouchPhase::Move)]);
+        rig.frame(vec![wheel(MouseWheelSource::Trackpad, TouchPhase::End)]);
+        let before = rig.views();
+        rig.frame(vec![
+            Event::PointerMoved(point),
+            wheel(MouseWheelSource::Momentum, TouchPhase::Start),
+        ]);
+        rig.frame(vec![wheel(MouseWheelSource::Momentum, TouchPhase::Move)]);
+        rig.frame(vec![wheel(MouseWheelSource::Momentum, TouchPhase::End)]);
+        assert_eq!(before, rig.views());
+        let offset = rig.app.canvas.offset;
+        let scale = rig.app.canvas.scale;
+        let dist = rig.app.ui.v3.dist;
+        let target = rig.app.ui.v3.target;
+        rig.frame(vec![wheel(MouseWheelSource::Trackpad, TouchPhase::Start)]);
+        rig.frame(vec![wheel(MouseWheelSource::Trackpad, TouchPhase::Move)]);
+        rig.frame(vec![wheel(MouseWheelSource::Trackpad, TouchPhase::End)]);
+        if step == Step::Design {
+            assert_eq!(rig.app.canvas.offset, offset + vec2(12., -8.));
+            assert_eq!(rig.app.canvas.scale, scale);
+        } else {
+            assert_ne!(rig.app.ui.v3.target, target);
+            assert_eq!(rig.app.ui.v3.dist, dist);
+        }
+        assert_eq!(rig.app.doc.edit_ver(), edits);
+        assert_eq!(rig.app.doc.selection(), &selection);
+    }
+}

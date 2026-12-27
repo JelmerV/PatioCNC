@@ -462,7 +462,17 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
             Pos2::new(rx, rect.min.y + (HEADER_H - 28.0) / 2.0),
             egui::vec2(ICON_W, 28.0),
         );
-        if search_button(ui, r, &format!("{} (Ctrl+K)", tr("Command palette"))) {
+        if search_button(
+            ui,
+            r,
+            &format!(
+                "{} ({})",
+                tr("Command palette"),
+                crate::app::actions::key_text(crate::app::actions::action(
+                    crate::app::actions::ActionId::Palette
+                ))
+            ),
+        ) {
             let ctx = ctx.clone();
             app.run_action_from(
                 &ctx,

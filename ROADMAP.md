@@ -12,6 +12,7 @@ Fit joints J1–J5 (detection, adjustment, the generator and its record, the too
 
 ## Coordinated work
 
+- [macOS experience](docs/plans/macos.md) covers installation, trackpad navigation, first use and desktop integration. Scheduling is open.
 - [Windows installation and first launch](docs/plans/windows-onboarding.md) proposes a branded MSI, a sample-first welcome and protection for existing setups. The interactive Windows check can run on the current build.
 - [Editing and extension points](docs/plans/editing.md) follow ObjectId. Introduce reversible edits before replacing snapshots, then expose shared commands. The model plan owns typed settings and persistence.
 - [CAM and geometry](docs/plans/cam.md) builds on V-carve optimization and stabilization (#95), the V-carve clamp and collision refusals (#102) and explicit computational inputs with the staged pipeline (#98). Coordinate diagnostics and cancellation with settings. [Typed preparation](docs/plans/cam.md#r42--typed-prepared-state-and-cache-context) (R4.2) has its adapter, with Drill and Pocket on it; the other strategies follow, one per PR. Bore (helical boring, with the generator's first native arcs) is implemented; its air and scrap check with the maintainer is still owed, and the native arc pilot can reuse its arc output. The [Chamfer operation](docs/plans/cam.md#chamfer-a-new-strategy-through-the-registry) is implemented, with the cut-loose and chamfer order and reach warnings; its air and scrap check with the maintainer is owed too.

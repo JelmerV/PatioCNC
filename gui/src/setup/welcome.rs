@@ -16,6 +16,12 @@ impl Wizard {
         self.start(fresh);
         self.entry = Entry::Welcome;
     }
+
+    /// The assistant is being filled in. The welcome gives way to a project that is opened.
+    #[cfg(any(target_os = "macos", test))]
+    pub fn busy(&self) -> bool {
+        self.open && self.entry != Entry::Welcome
+    }
 }
 impl App {
     /// Only a successful open, sample or explicit blank start suppresses the next welcome.

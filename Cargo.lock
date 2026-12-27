@@ -2702,6 +2702,7 @@ dependencies = [
 name = "patiocnc-gui"
 version = "0.9.1"
 dependencies = [
+ "cc",
  "clipboard-rs",
  "eframe",
  "egui",

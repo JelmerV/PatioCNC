@@ -20,6 +20,10 @@ on:
         description: Build and verify only the Windows installer as an artifact
         type: boolean
         default: false
+      notarize:
+        description: Sign and notarize the macOS disk image (main only)
+        type: boolean
+        default: false
       macos_runner:
         description: Hosted runner for the universal macOS DMG
         type: choice
@@ -158,19 +162,42 @@ jobs:
     if: ${{ !cancelled() && !github.event.deleted && !inputs.msi_only && needs.draft.result != 'failure' }}
     # The packaging script cross-compiles both architectures. Prefer the Intel pool to avoid Arm queue shortages.
     runs-on: ${{ inputs.macos_runner || 'macos-15-intel' }}
+    environment: ${{ inputs.notarize && 'macos-signing' || 'macos-build' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
+      - name: Require a trusted signing ref
+        if: inputs.notarize
+        run: test "$GITHUB_EVENT_NAME" = workflow_dispatch && test "$GITHUB_REF" = refs/heads/main
       - name: Build the dmg
         run: sh ./packaging/build-dmg.sh
       - name: Verify the universal app
-        run: lipo target/dmg/PatioCNC.app/Contents/MacOS/patiocnc -verify_arch arm64 x86_64
+        run: python3 .github/ci/check_macos.py target/dmg/PatioCNC.app
+      - name: Sign, notarize and staple the app and disk image
+        if: inputs.notarize
+        env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          MAC_NOTARY_P8: ${{ secrets.MAC_NOTARY_P8 }}
+          MAC_KEY_ID: ${{ secrets.MAC_KEY_ID }}
+          MAC_ISSUER_ID: ${{ secrets.MAC_ISSUER_ID }}
+        run: bash packaging/notarize.sh PatioCNC-*-macos.dmg
+      - name: Checksum the final disk image
+        shell: bash
+        run: |
+          for image in PatioCNC-*-macos.dmg; do
+            hdiutil verify "$image"
+            shasum -a 256 "$image" | tee "$image.sha256" >> "$GITHUB_STEP_SUMMARY"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: macos-dmg
-          path: PatioCNC-*-macos.dmg
+          if-no-files-found: error
+          path: |
+            PatioCNC-*-macos.dmg
+            PatioCNC-*-macos.dmg.sha256
       - name: Version
         id: ver
         if: ${{ github.event_name == 'push' || inputs.draft }}
@@ -186,6 +213,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           files: |
             PatioCNC-*-macos.dmg
+            PatioCNC-*-macos.dmg.sha256
 
   windows-zip:
     needs: draft

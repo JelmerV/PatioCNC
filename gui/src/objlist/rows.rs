@@ -492,6 +492,7 @@ impl List<'_> {
         } else {
             tr("Click to select, Ctrl+click to toggle, Shift+click for a range, double-click to rename. Drag it into or out of a group, or onto a layer.")
         };
+        let tip = crate::shortcuts::platform(tip);
         format!("{}\n{what}\n{tip}", row.label)
     }
 

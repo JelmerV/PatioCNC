@@ -432,10 +432,12 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     if let Some(d) = &mut app.canvas.dyn_in {
         let by = |b| resp.dragged_by(b) || resp.drag_stopped_by(b);
         d.focus |= nav.captured || by(PointerButton::Middle) || by(PointerButton::Secondary);
-        if nav.captured {
-            // Space went into the value before the button came down
-            let v = &mut d.vals[d.active];
-            v.truncate(v.trim_end().len());
+        // the Space of the pan went into the value before the button came down
+        let before = &mut app.canvas.dyn_before_space;
+        if !ctx.input(|i| i.key_down(Key::Space)) {
+            before.clone_from(&d.vals);
+        } else if nav.captured && before.len() == d.vals.len() {
+            d.vals.clone_from(before);
         }
     }
 

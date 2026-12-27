@@ -958,7 +958,7 @@ pub fn scroll<R>(ui: &mut Ui, reserve: f32, add: impl FnOnce(&mut Ui) -> R) -> R
 
 /// The layer egui draws `egui::Window::new(title)` on. egui makes the id from the title's text, which is an `Option` (a title can be
 /// only an icon): the id of the bare title is another one, and what is kept under it is never found again.
-pub(crate) fn window_layer(title: &str) -> egui::LayerId {
+fn window_layer(title: &str) -> egui::LayerId {
     egui::LayerId::new(egui::Order::Middle, egui::Id::unique(Some(title)))
 }
 

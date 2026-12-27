@@ -358,6 +358,8 @@ pub struct CanvasState {
     pub ctx_menu: Option<eframe::egui::Pos2>,
     /// Typed values for the shape being drawn (see `dynin.rs`).
     pub dyn_in: Option<crate::dynin::DynIn>,
+    /// Its texts as they were before Space went down.
+    pub dyn_before_space: Vec<String>,
     /// The object snap point the active gesture (or the pointer of a drawing tool) is on in this frame, for the marker. Set only by
     /// the code that used the point, so the marker never claims a snap that did not happen.
     pub snap_hit: std::cell::Cell<Option<crate::osnap::Hit>>,
@@ -428,6 +430,7 @@ impl Default for CanvasState {
             preview_on: true,
             ctx_menu: None,
             dyn_in: None,
+            dyn_before_space: vec![],
             snap_hit: std::cell::Cell::new(None),
             press: None,
             bd_scale: None,

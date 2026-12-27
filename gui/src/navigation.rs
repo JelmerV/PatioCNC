@@ -1,6 +1,6 @@
 //! Shared drawing and preview navigation. A press owns the whole Space drag,
 //! including the release frame, so tools never receive half a gesture.
-use egui::{Context, Id, Key, MouseWheelSource as Source, PointerButton, Response, Vec2};
+use egui::{Context, Event, Id, Key, MouseWheelSource as Source, PointerButton, Response, Vec2};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
@@ -77,28 +77,62 @@ fn button_pan(view: Id) -> Id {
     view.with("button pan")
 }
 
-/// Whether the widget is in a panel or in a window one works beside. In a dialog Space stays the key that ticks and presses.
-fn beside(ctx: &Context, widget: Id) -> bool {
-    let Some(layer) = ctx.read_response(widget).map(|r| r.layer_id) else {
-        return false;
+/// Space with the pointer over a view, while a button has the focus: egui would click that button at once, and again on each repeat.
+/// So the click waits until Space comes up, and there is none when a mouse button went down meanwhile.
+fn hold_space(ctx: &Context, view: Id) {
+    let waiting = Id::unique("space for the focus");
+    let focus = ctx.memory(|m| m.focused());
+    let was = ctx.data_mut(|d| {
+        let was = d.get_temp::<Id>(waiting);
+        d.remove::<Id>(waiting);
+        was
+    });
+    let over = ctx.read_response(view).is_some_and(|r| r.hovered());
+    // whether Space goes down (with the repeats), and whether for the first time
+    let press = |e: &Event| match e {
+        Event::Key {
+            key: Key::Space,
+            pressed: true,
+            repeat,
+            ..
+        } => Some(!repeat),
+        _ => None,
     };
-    let windows = [
-        crate::frame::overlay_id(),
-        crate::checkui::list::id(),
-        crate::editcurve::id(),
-    ];
-    layer.order == egui::Order::Background || windows.contains(&layer.id)
+    let (held, mouse) = ctx.input(|i| {
+        let mouse = i.pointer.any_down() || i.pointer.any_released();
+        (i.key_down(Key::Space), mouse)
+    });
+    if held {
+        let first = ctx.input(|i| i.events.iter().any(|e| press(e) == Some(true)));
+        if was.is_some() || over {
+            ctx.input_mut(|i| i.events.retain(|e| press(e).is_none()));
+        }
+        if mouse {
+            // the pan has the keyboard, as any press on the drawing
+            if let Some(id) = was.filter(|_| over) {
+                ctx.memory_mut(|m| m.surrender_focus(id));
+            }
+        } else if let Some(id) = was.or(focus.filter(|_| first && over)) {
+            ctx.data_mut(|d| d.insert_temp(waiting, id));
+        }
+    } else if was.is_some() && was == focus && !mouse && ctx.input(|i| i.key_released(Key::Space)) {
+        ctx.input_mut(|i| {
+            i.events.push(Event::Key {
+                key: Key::Space,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: i.modifiers,
+            })
+        });
+    }
 }
 
-/// Before anything of the frame is drawn or reads the keys: Space over a view is for its pan, and Esc during a pan ends that only.
+/// Before anything of the frame is drawn or reads the keys: Space over a view is for its pan first, and Esc during a pan ends that only.
 fn own_keys(ctx: &Context) {
     let Some(view) = view(ctx) else { return };
-    // egui clicks the button that has the focus on Space, and again on each repeat
-    let over = ctx.read_response(view).is_some_and(|r| r.hovered());
-    if over && ctx.input(|i| i.key_pressed(Key::Space)) && !ctx.text_edit_focused() {
-        if let Some(id) = ctx.memory(|m| m.focused()).filter(|id| beside(ctx, *id)) {
-            ctx.memory_mut(|m| m.surrender_focus(id));
-        }
+    if !ctx.text_edit_focused() {
+        hold_space(ctx, view);
     }
     if !ctx.input(|i| i.key_pressed(Key::Escape)) {
         return;
@@ -336,5 +370,58 @@ mod tests {
             }
             assert_eq!(frame(vec![key(Key::Escape)], !up), up);
         }
+    }
+
+    /// As over the 3D view, where nothing else takes the keyboard.
+    #[test]
+    fn a_pan_starts_while_a_button_has_the_focus() {
+        use egui::{Event, Modifiers, PointerButton, RawInput, Sense};
+        let ctx = Context::default();
+        let pos = egui::pos2(100., 100.);
+        let frame = |events: Vec<Event>, focus: bool| {
+            let input = RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut got = (false, false);
+            let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                begin_frame(ui.ctx());
+                let button = ui.button("Button");
+                if focus {
+                    button.request_focus();
+                }
+                let resp = ui.allocate_response(Vec2::splat(200.), Sense::click_and_drag());
+                let captured = read(&resp, Mode::Automatic, true).captured;
+                got = (button.clicked(), captured);
+            });
+            got
+        };
+        let space = |pressed| Event::Key {
+            key: Key::Space,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let mouse = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![Event::PointerMoved(pos)], true);
+        frame(vec![], true);
+        assert_eq!(frame(vec![space(true)], false), (false, false));
+        assert_eq!(frame(vec![mouse(true)], false), (false, true));
+        assert_eq!(frame(vec![space(true)], false), (false, true));
+        assert_eq!(frame(vec![mouse(false)], false), (false, true));
+        assert_eq!(frame(vec![space(true)], false), (false, false));
+        assert_eq!(frame(vec![space(false)], false), (false, false));
+        // without a drag it is a click, once
+        frame(vec![], true);
+        assert_eq!(frame(vec![space(true)], false), (false, false));
+        assert_eq!(frame(vec![space(true)], false), (false, false));
+        assert_eq!(frame(vec![space(false)], false), (true, false));
+        assert_eq!(frame(vec![], false), (false, false));
     }
 }

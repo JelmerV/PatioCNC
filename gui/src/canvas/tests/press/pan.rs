@@ -81,45 +81,98 @@ fn space_over_the_drawing_presses_no_button() {
     }
 }
 
-/// With the pointer elsewhere Space still presses the button that has the focus.
+/// The nine places Tab goes to after the first field of Edit points: a tap of Space there changes the same and leaves the focus in the
+/// same place with the pointer over the drawing as with the pointer over that window.
 #[test]
-fn space_beside_the_drawing_presses_the_button() {
-    let pressed = (1..=9).any(|tabs| {
-        let mut w = Window::new(&CASES[0]);
-        w.app.canvas.node_sel = [1].into();
-        w.rest();
-        w.focus("editcurve");
-        for _ in 0..tabs {
-            w.key(Key::Tab, Modifiers::NONE);
-        }
-        let steps = w.steps();
-        w.key(Key::Space, Modifiers::NONE);
-        w.rest();
-        w.steps() > steps
-    });
-    assert!(pressed);
+fn a_tap_of_space_presses_the_button_wherever_the_pointer_is() {
+    let changes = |over: bool| {
+        let count = |tabs| {
+            let mut w = Window::new(&CASES[0]);
+            w.app.canvas.node_sel = [1].into();
+            w.rest();
+            w.focus("editcurve");
+            for _ in 0..tabs {
+                w.key(Key::Tab, Modifiers::NONE);
+            }
+            if over {
+                w.frame(vec![Event::PointerMoved(w.on_screen([50.0, 40.0]))]);
+            }
+            let steps = w.steps();
+            // held for a while: no repeats
+            w.frame(vec![space(true, false)]);
+            if over {
+                w.frame(vec![space(true, true)]);
+                if !w.ctx.text_edit_focused() {
+                    assert_eq!(w.steps(), steps, "not before it comes up");
+                }
+            }
+            w.frame(vec![space(false, false)]);
+            w.rest();
+            (w.steps() - steps, w.ctx.memory(|m| m.focused()))
+        };
+        (1..=9).map(count).collect::<Vec<_>>()
+    };
+    let there = changes(false);
+    assert!(there.iter().any(|(n, _)| *n > 0), "{there:?}");
+    assert_eq!(changes(true), there);
 }
 
-/// In a dialog Space ticks and presses wherever the pointer is.
+/// The windows of the tools lie beside the drawing too. A tap of Space applies or closes some of them.
 #[test]
-fn space_keeps_its_meaning_in_a_dialog() {
-    let mut w = Window::new(&CASES[4]);
-    w.app.ui.win.prefs = true;
+fn a_pan_presses_nothing_in_a_tool_window() {
+    use crate::app::ToolWin::{self, *};
+    let windows: [(ToolWin, &str); 4] = [
+        (Array, "/array"),
+        (TileFill, "/tile_fill"),
+        (Surface, "/surface"),
+        (Relief, "/reliefgen"),
+    ];
+    for (window, file) in windows {
+        let changed = |pan: bool| {
+            let change = |tabs: &usize| {
+                let mut w = Window::new(&CASES[4]);
+                w.app.open_tool_window(window);
+                w.rest();
+                w.rest();
+                if w.fields.iter().any(|f| f.0.contains(file)) {
+                    w.focus(file);
+                }
+                for _ in 0..*tabs {
+                    w.key(Key::Tab, Modifiers::NONE);
+                }
+                let was = (w.drawing(), w.steps());
+                assert!(w.app.tools.any_open(), "{file}");
+                if pan {
+                    w.pan([10.0, 10.0], PointerButton::Primary, false);
+                } else {
+                    w.key(Key::Space, Modifiers::NONE);
+                    w.rest();
+                }
+                (w.drawing(), w.steps()) != was || !w.app.tools.any_open()
+            };
+            (0..=12).filter(change).count()
+        };
+        assert!(changed(false) > 0, "{file}");
+        assert_eq!(changed(true), 0, "{file}");
+    }
+}
+
+#[test]
+fn a_mixed_fraction_outlasts_a_pan() {
+    let mut w = Window::line(Mode::Line);
+    w.app.ui.disp_in = true;
+    w.frame(vec![Event::PointerMoved(w.on_screen([60.0, 55.0]))]);
+    w.type_in("1");
+    w.frame(vec![space(true, false), Event::Text(" ".into())]);
+    w.frame(vec![space(false, false)]);
+    w.pan([60.0, 55.0], PointerButton::Primary, false);
+    w.type_in("1/2");
+    w.key(Key::Enter, Modifiers::NONE);
     w.rest();
-    w.focus("prefwin");
-    let (beside, prefs) = (w.on_screen([10.0, 10.0]), |w: &Window| {
-        serde_json::to_string(&w.app.ui.prefs).expect("text")
-    });
-    let ticked = (0..40).any(|_| {
-        w.key(Key::Tab, Modifiers::NONE);
-        w.rest();
-        w.frame(vec![Event::PointerMoved(beside)]);
-        let was = prefs(&w);
-        w.key(Key::Space, Modifiers::NONE);
-        w.rest();
-        prefs(&w) != was || crate::widgets::any_popup_open(&w.ctx)
-    });
-    assert!(ticked);
+    assert_eq!(w.placed(), 3);
+    let p = w.app.canvas.poly[2];
+    let long = (p[0] - 90.0).hypot(p[1] - 15.0);
+    assert!((long - 38.1).abs() < 1e-3, "{long}");
 }
 
 #[test]

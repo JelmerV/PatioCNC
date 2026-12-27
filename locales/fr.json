@@ -716,7 +716,7 @@
   "Drag from the centre, or type the centre and size": "Glissez depuis le centre, ou saisissez le centre et la taille",
   "Drag to draw · Shift: square · Alt: from centre · Ctrl: no snapping": "Glissez pour dessiner · Maj : carré · Alt : depuis le centre · Ctrl : sans accrochage",
   "Drag to reorder operation": "Faire glisser pour réordonner l'opération",
-  "Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Scroll or pinch: zoom  ·  F: fit  ·  Double-click: reset": "Glisser : orbite  ·  Glisser avec le bouton droit ou avec Maj : panoramique  ·  Molette ou pincement : zoom  ·  F : ajuster  ·  Double-clic : réinitialiser",
+  "Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Wheel or pinch: zoom  ·  F: fit  ·  Double-click: reset": "Glisser : orbite  ·  Glisser avec le bouton droit ou avec Maj : panoramique  ·  Molette ou pincement : zoom  ·  F : ajuster  ·  Double-clic : réinitialiser",
   "Draw": "Dessiner",
   "Draw (pen)": "Tracé (stylo)",
   "Draw and set up the job: machine, stock, shapes": "Dessiner et configurer le travail : machine, brut, formes",

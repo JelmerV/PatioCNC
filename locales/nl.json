@@ -716,7 +716,7 @@
   "Drag from the centre, or type the centre and size": "Sleep vanuit het midden, of voer het midden en de grootte in",
   "Drag to draw · Shift: square · Alt: from centre · Ctrl: no snapping": "Sleep om te tekenen · Shift: vierkant · Alt: vanuit het midden · Ctrl: niet vastklikken",
   "Drag to reorder operation": "Sleep om de bewerking te verplaatsen in de volgorde",
-  "Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Scroll or pinch: zoom  ·  F: fit  ·  Double-click: reset": "Slepen: ronddraaien  ·  Rechts slepen of Shift+slepen: verschuiven  ·  Scrollen of knijpen: zoomen  ·  F: passend  ·  Dubbelklik: herstellen",
+  "Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Wheel or pinch: zoom  ·  F: fit  ·  Double-click: reset": "Slepen: ronddraaien  ·  Rechts slepen of Shift+slepen: verschuiven  ·  Wiel of knijpen: zoomen  ·  F: passend  ·  Dubbelklik: herstellen",
   "Draw": "Tekenen",
   "Draw (pen)": "Tekenen (pen)",
   "Draw and set up the job: machine, stock, shapes": "Teken en stel de opdracht in: machine, werkstuk, vormen",

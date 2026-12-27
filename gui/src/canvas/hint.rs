@@ -60,7 +60,7 @@ pub fn tool_hint(app: &App) -> Option<&'static str> {
 /// The 3D view's navigation hint; hidden with the other navigation hints.
 pub fn view3d_hint(app: &App) -> Option<&'static str> {
     app.ui.show_hints.then(|| {
-        tr("Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Scroll or pinch: zoom  ·  F: fit  ·  Double-click: reset")
+        tr("Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Wheel or pinch: zoom  ·  F: fit  ·  Double-click: reset")
     })
 }
 
@@ -95,7 +95,7 @@ pub const HINTS: &[&str] = &[
     n_("The picture keeps its proportions \u{b7} Alt or Ctrl: no snapping"),
     n_("Typing values: Enter confirms \u{b7} Tab next field \u{b7} Esc cancels"),
     n_("Click the line or curve the copies should follow"),
-    n_("Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Scroll or pinch: zoom  ·  F: fit  ·  Double-click: reset"),
+    n_("Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Wheel or pinch: zoom  ·  F: fit  ·  Double-click: reset"),
 ];
 
 #[cfg(test)]

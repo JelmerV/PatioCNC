@@ -716,7 +716,7 @@
   "Drag from the centre, or type the centre and size": "Arrastra desde el centro, o escribe el centro y el tamaño",
   "Drag to draw · Shift: square · Alt: from centre · Ctrl: no snapping": "Arrastra para dibujar · Mayús: cuadrado · Alt: desde el centro · Ctrl: sin ajuste",
   "Drag to reorder operation": "Arrastrar para reordenar la operación",
-  "Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Scroll or pinch: zoom  ·  F: fit  ·  Double-click: reset": "Arrastrar: orbitar  ·  Arrastrar con botón derecho o con Mayús: desplazar  ·  Rueda o pellizco: zoom  ·  F: encajar  ·  Doble clic: restablecer",
+  "Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Wheel or pinch: zoom  ·  F: fit  ·  Double-click: reset": "Arrastrar: orbitar  ·  Arrastrar con botón derecho o con Mayús: desplazar  ·  Rueda o pellizco: zoom  ·  F: encajar  ·  Doble clic: restablecer",
   "Draw": "Dibujar",
   "Draw (pen)": "Trazo (rotulador)",
   "Draw and set up the job: machine, stock, shapes": "Dibujar y preparar el trabajo: máquina, material en bruto, formas",

@@ -716,7 +716,7 @@
   "Drag from the centre, or type the centre and size": "Von der Mitte ziehen oder Mitte und Größe eingeben",
   "Drag to draw · Shift: square · Alt: from centre · Ctrl: no snapping": "Ziehen zum Zeichnen · Umschalt: Quadrat · Alt: von der Mitte · Strg: kein Einrasten",
   "Drag to reorder operation": "Ziehen, um die Bearbeitung umzusortieren",
-  "Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Scroll or pinch: zoom  ·  F: fit  ·  Double-click: reset": "Ziehen: drehen  ·  Rechts ziehen oder Umschalt+Ziehen: verschieben  ·  Scrollen oder Zwei-Finger-Geste: zoomen  ·  F: einpassen  ·  Doppelklick: zurücksetzen",
+  "Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Wheel or pinch: zoom  ·  F: fit  ·  Double-click: reset": "Ziehen: drehen  ·  Rechts ziehen oder Umschalt+Ziehen: verschieben  ·  Mausrad oder Zwei-Finger-Geste: zoomen  ·  F: einpassen  ·  Doppelklick: zurücksetzen",
   "Draw": "Zeichnen",
   "Draw (pen)": "Zeichnen (Stift)",
   "Draw and set up the job: machine, stock, shapes": "Zeichnen und den Auftrag einrichten: Maschine, Rohteil, Formen",

@@ -109,6 +109,41 @@ fn edges(p: &[P], start: usize, end: usize, depth: usize, out: &mut Vec<Edge>) {
     }
 }
 
+// A recursive split on a curve is not evidence of a corner. Look for
+// a turn that persists at two scales, allowing a pixel of localisation error.
+fn anchored(path: &super::Path<'_>, i: usize) -> bool {
+    if !path.closed && (i == 0 || i + 1 == path.p.len()) {
+        return true;
+    }
+    let threshold = 35.0_f64.to_radians();
+    [-1.0, 0.0, 1.0].into_iter().any(|offset| {
+        let t = path.s[i] + offset;
+        let q = path.at(t);
+        let turn = |r: f64| {
+            let a = sub(q, path.at(t - r));
+            let b = sub(path.at(t + r), q);
+            cross(a, b).atan2(dot(a, b)).abs()
+        };
+        let near = turn(2.5);
+        let far = turn(5.0);
+        near >= threshold && far >= threshold && far <= 1.6 * near
+    })
+}
+
+fn supported(path: &super::Path<'_>, e: &Edge) -> bool {
+    let end = e.end % path.p.len();
+    if anchored(path, e.start) && anchored(path, end) {
+        return true;
+    }
+    // A long straight side can also end in a tangent arc (e.g. a slot).
+    // Require a much closer fit away from the rounded transition at each end.
+    e.length >= 60.0
+        && e.end - e.start >= 24
+        && path.p[e.start + 6..e.end - 5]
+            .iter()
+            .all(|&q| cross(e.dir, sub(q, e.mid)).abs() <= 0.1)
+}
+
 fn perpendicular(d: P) -> P {
     [-d[1], d[0]]
 }
@@ -159,6 +194,11 @@ pub(crate) fn lines(samples: &[P], closed: bool, f: &Fit) -> Option<Vec<P>> {
     let last = p.len() - 1;
     let mut runs = Vec::new();
     edges(&p, 0, last, 24, &mut runs);
+    if runs.is_empty() {
+        return None;
+    }
+    let path = super::Path::new(&p[..samples.len()], closed);
+    runs.retain(|e| supported(&path, e));
     if runs.is_empty() {
         return None;
     }
@@ -324,6 +364,74 @@ mod tests {
         for i in (0..8).step_by(2) {
             assert!(q[i] == q[(i + 2) % 8] || q[i + 1] == q[(i + 3) % 8]);
         }
+    }
+
+    #[test]
+    fn sketch_wave_keeps_the_original_fit() {
+        let bytes = include_bytes!("../../../tests/data/sketch.png");
+        let b = Bitmap::load(bytes).unwrap();
+        let wave = |smart_cleanup| {
+            let opts = Opts {
+                smart_cleanup,
+                width_mm: 160.0,
+                ..Opts::default()
+            };
+            let traced = b.trace(&opts).unwrap();
+            assert_eq!(traced.loops.len(), 5);
+            // The wave is the only shape in the bottom quarter.
+            traced
+                .loops
+                .into_iter()
+                .find(|l| crate::shapes::bbox(l).unwrap()[3] < 27.5)
+                .unwrap()
+                .pts
+        };
+        assert_eq!(wave(true), wave(false));
+    }
+
+    #[test]
+    fn broad_waves_arcs_and_ovals_do_not_become_chords() {
+        for period in [48, 96, 188, 360] {
+            for amplitude in [3., 12., 25.] {
+                let wave: Vec<_> = (0..=2 * period)
+                    .map(|x| {
+                        let t = x as f64 * 2.0 * PI / period as f64;
+                        [x as f64, amplitude * t.sin()]
+                    })
+                    .collect();
+                assert!(lines(&wave, false, &settings()).is_none());
+            }
+        }
+        for radius in [30, 60, 120, 240, 480] {
+            let r = radius as f64;
+            let arc: Vec<_> = (0..=radius)
+                .map(|i| {
+                    let t = i as f64 / r;
+                    [r * t.cos(), r * t.sin()]
+                })
+                .collect();
+            let oval: Vec<_> = (0..6 * radius)
+                .map(|i| {
+                    let t = i as f64 * PI / (3.0 * r);
+                    [r * t.cos(), 0.65 * r * t.sin()]
+                })
+                .collect();
+            assert!(lines(&arc, false, &settings()).is_none());
+            assert!(lines(&oval, true, &settings()).is_none());
+        }
+    }
+
+    #[test]
+    fn straight_sides_with_a_round_end_keep_the_arc() {
+        let mut p: Vec<_> = (0..=60).map(|x| [x as f64, 0.0]).collect();
+        for i in 1..=120 {
+            let t = i as f64 * PI / 120.0;
+            p.push([60.0 + 30.0 * t.sin(), 30.0 - 30.0 * t.cos()]);
+        }
+        p.extend((0..60).rev().map(|x| [x as f64, 60.0]));
+        let q = lines(&p, true, &settings()).unwrap();
+        assert!(q.iter().any(|v| v[0] > 89.5));
+        assert!(q.len() > 8 && q.len() < p.len());
     }
 
     #[test]

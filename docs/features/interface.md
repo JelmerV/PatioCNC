@@ -14,7 +14,7 @@ The three steps, menus, panels, layers and clamps, preferences, messages and upd
   used in another step switches to `Design`. Every menu item, palette command, shortcut and header button comes from one action
   list (`gui/src/app/actions.rs`). In saved layouts, settings and scripts the third step is still called `export`.
 - Operations in `Preview`: the same list as in `Operations`, to look at. A click (or Enter) on a row takes the replay to where that
-  operation starts, on its own piece of stock when it has one; while the toolpath is being worked out it goes there when it is ready.
+  operation starts, on the sheet it cuts from; while the toolpath is being worked out it goes there when it is ready.
   The outlined row is the one being replayed. A click also shows that piece's program in the Job summary. The eye hides the
   operation in the view only. The row's right-click menu has Solo and *Edit in Operations*, and so has the … button above the list,
   for the outlined operation. Rows cannot be dragged or deleted here, and what is selected in `Operations` stays selected.

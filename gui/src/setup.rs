@@ -150,10 +150,21 @@ impl App {
         self.remember_start()
     }
 
+    /// Changes one setting in the file and in the copy of this session, which is written over the file whenever something in it changes.
+    fn keep_setting(&mut self, f: impl Fn(&mut crate::prefs::Settings)) -> std::io::Result<()> {
+        f(&mut self.ui.prefs);
+        let mut stored = crate::prefs::load();
+        f(&mut stored);
+        crate::prefs::try_save(&stored)
+    }
+
+    fn choose_language(&mut self, code: &str) {
+        patiocnc_core::i18n::set_language(code);
+        let _ = self.keep_setting(|s| s.language = Some(code.into()));
+    }
+
     fn remember_start(&mut self) -> bool {
-        let mut settings = crate::prefs::load();
-        settings.setup_done = Some(true);
-        if let Err(e) = crate::prefs::try_save(&settings) {
+        if let Err(e) = self.keep_setting(|s| s.setup_done = Some(true)) {
             self.say_too(
                 crate::app::Level::Error,
                 &tr_f("Save failed: {e}", &[("e", &e)]),
@@ -647,7 +658,8 @@ fn ruler(p: &egui::Painter, r: egui::Rect, inches: bool) {
     }
 }
 
-fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
+/// Returns the language that was picked.
+fn units_step(ui: &mut egui::Ui, w: &mut Wizard) -> Option<&'static str> {
     title(
         ui,
         if w.first {
@@ -670,7 +682,7 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
     // one card per language, like the unit cards below: a flag and the language's own name. With more languages the cards get narrower
     // (up to four to a row) and wrap onto further rows of the same length.
     let now = patiocnc_core::i18n::language();
-    let mut pick: Option<&str> = None;
+    let mut pick: Option<&'static str> = None;
     ui.label(
         egui::RichText::new(tr("Language"))
             .strong()
@@ -716,12 +728,6 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
             }
         });
         ui.add_space(6.0);
-    }
-    if let Some(code) = pick {
-        if now != code {
-            patiocnc_core::i18n::set_language(code);
-            crate::prefs::modify(|s| s.language = Some(code.to_string()));
-        }
     }
     ui.add_space(12.0);
     ui.label(
@@ -778,6 +784,7 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
     });
     ui.add_space(14.0);
     ui.weak(tr("You can change this any time in View \u{2192} Units."));
+    pick
 }
 
 /// What the machine picker lists: the catalogue entries whose maker and model hold every word typed.
@@ -1217,7 +1224,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     }
     let (mut next, mut back, mut done, mut skip) = (false, false, false, false);
     dim(ctx);
-    let mut choice = None;
+    let (mut choice, mut language) = (None, None);
     let welcome = app.ui.setup.entry == Entry::Welcome;
     let popup = crate::widgets::any_popup_open(ctx);
     let name = if welcome {
@@ -1254,7 +1261,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 egui::ScrollArea::vertical().id_salt(("setup_body",app.ui.setup.step)).max_height(body_h - 80.0).auto_shrink([false, false]).show_following(ui, |ui| {
                     ui.set_width(pane_w - 14.0);
                     match app.ui.setup.step {
-                        0 => units_step(ui, &mut app.ui.setup),
+                        0 => language = units_step(ui, &mut app.ui.setup),
                         1 => machine_step(ui, &mut app.ui.setup),
                         2 => details_step(ui, &mut app.ui.setup),
                         3 => tools_step(ui, &mut app.ui.setup),
@@ -1291,8 +1298,12 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             welcome::Choice::Action(id) => app.run_action(ctx, id),
             welcome::Choice::Configure => app.ui.setup.entry = Entry::FromWelcome,
             welcome::Choice::Blank => app.complete_welcome(),
+            welcome::Choice::Language(code) => app.choose_language(code),
         }
         return;
+    }
+    if let Some(code) = language {
+        app.choose_language(code);
     }
     if next {
         app.ui.setup.step += 1;

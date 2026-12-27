@@ -17,7 +17,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
         &["app/edit.rs", "app/part_edit.rs"],
     ),
     ("usage::edits_settled(", &["app/edit.rs"]),
-    ("usage::action(", &["app/actions.rs"]),
+    (
+        "usage::action(",
+        &["app/actions.rs", "app/actions/controls.rs"],
+    ),
     ("usage::start(", &["main.rs"]),
     ("usage::flush(", &["main.rs"]),
     ("usage::finish(", &["main.rs"]),

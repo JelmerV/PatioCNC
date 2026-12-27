@@ -13,6 +13,7 @@
 use crate::i18n::{n_, tr};
 use crate::ids::ObjectId;
 use crate::model::{Clamp, ProjectData, Sheet, Stock};
+use crate::selection::Selection;
 use crate::shapes::S;
 
 mod boards;
@@ -26,13 +27,14 @@ pub(crate) mod plugs;
 mod zero;
 pub(crate) use boards::mixed_note;
 pub use boards::{list as thickness_list, under, under_relief, Boards, Cuts, Under};
-pub use effects::Effects;
+pub use effects::{waiting, Effects};
 pub(crate) use jobs::{beside_text, say_beside};
 pub use jobs::{
     generate, generate_cached, generate_job, generate_sheet, jobs, prepare, Job, SheetOutput,
 };
+pub use layout::room_here;
 pub(crate) use layout::{beside_all, meets_another, set_first_stock};
-pub use names::{file_suffix, label, numbered};
+pub use names::{file_suffix, label, listed, numbered};
 pub use plugs::{of_plug, plug_stock, PlugPlace};
 pub(crate) use zero::{follow_z_zero, same_z_zero};
 
@@ -102,6 +104,17 @@ impl SheetView<'_> {
     /// `[x0, y0, x1, y1]` in the drawing, mm.
     pub fn rect(&self) -> [f64; 4] {
         [self.x, self.y, self.x + self.stock.w, self.y + self.stock.h]
+    }
+
+    /// Its work zero in the drawing, mm: what X and Y are counted from on this sheet.
+    pub fn work_zero(&self) -> (f64, f64) {
+        let (x, y) = self.stock.work_zero_xy();
+        (self.x + x, self.y + y)
+    }
+
+    fn holds(&self, p: [f64; 2]) -> bool {
+        let r = self.rect();
+        (r[0]..=r[2]).contains(&p[0]) && (r[1]..=r[3]).contains(&p[1])
     }
 }
 
@@ -271,6 +284,43 @@ pub fn at(d: &ProjectData, bbox: [f64; 4]) -> SheetView<'_> {
     let sheets = all(d);
     let k = Places::new(d).of(bbox).filter(|k| *k < sheets.len());
     sheets[k.unwrap_or(0)]
+}
+
+/// The sheet the point `p` of the drawing (mm) lies on, with several sheets. `None`: beside them.
+pub fn under_point(d: &ProjectData, p: [f64; 2]) -> Option<ObjectId> {
+    let sheets = all(d);
+    let on = sheets.iter().find(|s| sheets.len() > 1 && s.holds(p));
+    on.map(|s| s.id)
+}
+
+/// The sheets that something of the selection lies on, each thing as a whole, the one with the most first. Empty with one sheet, and
+/// when nothing selected lies on one.
+pub fn holding(d: &ProjectData, sel: &Selection) -> Vec<ObjectId> {
+    if !several(d) || sel.is_empty() {
+        return vec![];
+    }
+    let (sheets, places) = (all(d), Places::new(d));
+    let mut on: Vec<(usize, ObjectId)> = sheets.iter().map(|s| (0, s.id)).collect();
+    let shapes = (d.loops.iter().filter(|l| sel.contains(&l.id))).map(crate::shapes::bbox);
+    let groups =
+        (d.instances.iter().filter(|i| sel.contains(&i.id))).map(|i| crate::parts::part_bbox(d, i));
+    for k in (shapes.chain(groups).flatten()).filter_map(|b| places.of(b)) {
+        if let Some(n) = on.get_mut(k) {
+            n.0 += 1;
+        }
+    }
+    on.retain(|n| n.0 > 0);
+    on.sort_by_key(|n| std::cmp::Reverse(n.0));
+    on.into_iter().map(|n| n.1).collect()
+}
+
+/// The sheet to work on with this selected: `active` while something of it lies there, else the one with the most of it. `None` when
+/// nothing of it lies on one of several sheets.
+pub fn of_selection(d: &ProjectData, sel: &Selection, active: ObjectId) -> Option<ObjectId> {
+    let on = holding(d, sel);
+    (on.iter().find(|id| **id == active))
+        .or(on.first())
+        .copied()
 }
 
 /// The thickness of the sheet that holds the box `bbox` (mm); the first sheet's when none does.

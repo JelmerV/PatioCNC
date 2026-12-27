@@ -2,6 +2,8 @@
 use super::*;
 use crate::commands::linked;
 use crate::document::Document;
+use crate::ids::OperationId;
+use crate::model::Operation;
 use crate::selection::Selection;
 use crate::shapes;
 use crate::shapes::linked::Feature;
@@ -248,4 +250,94 @@ fn a_sheet_takes_a_plug_out_of_its_group_along() {
     crate::commands::sheets::set_stock(&mut doc, ObjectId::NONE, wide).unwrap();
     assert!(doc.data().sheets[0].x > at);
     assert_eq!(place(&doc), was);
+}
+
+#[test]
+fn a_point_and_a_selection_have_their_sheet() {
+    let mut d = blank();
+    let a = rect(&mut d, 10.0, 10.0, 20.0, 20.0);
+    // with one sheet there is nothing to choose
+    let one: Selection = [a].into();
+    assert_eq!(under_point(&d, [20.0, 20.0]), None);
+    assert!(holding(&d, &one).is_empty());
+    second(&mut d);
+    let sheet2 = ObjectId::from_wire(500);
+    let (b, c) = (
+        rect(&mut d, 260.0, 10.0, 20.0, 20.0),
+        rect(&mut d, 300.0, 10.0, 20.0, 20.0),
+    );
+    let out = rect(&mut d, 10.0, 300.0, 20.0, 20.0);
+    assert_eq!(under_point(&d, [200.0, 100.0]), Some(ObjectId::NONE));
+    assert_eq!(under_point(&d, [250.0, 0.0]), Some(sheet2));
+    assert_eq!(under_point(&d, [225.0, 50.0]), None);
+    // the sheet with the most of it first; the active one stays while something of it is there
+    let all: Selection = [a, b, c, out].into();
+    assert_eq!(holding(&d, &all), [sheet2, ObjectId::NONE]);
+    assert_eq!(of_selection(&d, &all, ObjectId::NONE), Some(ObjectId::NONE));
+    assert_eq!(of_selection(&d, &[b].into(), ObjectId::NONE), Some(sheet2));
+    assert_eq!(of_selection(&d, &[out].into(), sheet2), None);
+    assert_eq!(of_selection(&d, &Selection::new(), sheet2), None);
+}
+
+#[test]
+fn the_work_zero_of_a_sheet_is_at_its_own_corner() {
+    let mut d = blank();
+    second(&mut d);
+    let s = &mut d.sheets[0];
+    (s.x, s.y, s.stock.w, s.stock.zr) = (250.0, 40.0, 80.0, "ur".into());
+    let all = all(&d);
+    assert_eq!(all[0].work_zero(), (0.0, 0.0));
+    assert_eq!(all[1].work_zero(), (330.0, 140.0));
+}
+
+/// A sheet offered under what lies beside the only one covers all of it and never the first sheet.
+#[test]
+fn a_sheet_fits_under_what_lies_beside_the_first() {
+    let place = |x: f64, y: f64, w: f64, h: f64| {
+        let mut d = blank();
+        let op = OperationId::from_wire(1).unwrap();
+        d.ops.push(Operation {
+            id: op,
+            name: String::new(),
+            p: shapes::default_op_params(&d.tools[0].id),
+        });
+        for b in [[10.0, 10.0, 20.0, 20.0], [x, y, w, h]] {
+            let id = rect(&mut d, b[0], b[1], b[2], b[3]);
+            (d.loops.iter_mut().find(|l| l.id == id).unwrap()).ops = vec![op];
+        }
+        let at = room_here(&d)?;
+        let r = [at[0], at[1], at[0] + 200.0, at[1] + 100.0];
+        assert!(
+            r[0] <= x && r[1] <= y && r[2] >= x + w && r[3] >= y + h,
+            "{r:?}"
+        );
+        assert!(
+            r[0] >= 200.0 || r[1] >= 100.0 || r[2] <= 0.0 || r[3] <= 0.0,
+            "{r:?}"
+        );
+        assert_eq!(at.map(f64::fract), [0.0; 2]);
+        Some(at)
+    };
+    // in the middle of it when there is room
+    assert_eq!(place(500.0, 500.0, 60.0, 40.0), Some([430.0, 470.0]));
+    // else against the first sheet or away from it
+    assert!(place(210.0, 10.0, 60.0, 40.0).is_some());
+    assert!(place(-80.5, 10.0, 60.0, 40.0).is_some());
+    assert!(place(10.0, 101.5, 60.0, 40.0).is_some());
+    assert!(place(10.0, -45.0, 60.0, 40.0).is_some());
+    // too large for a sheet; only partly beside the first; on it
+    assert_eq!(place(300.0, 0.0, 201.0, 40.0), None);
+    assert_eq!(place(190.0, 0.0, 60.0, 40.0), None);
+    assert_eq!(place(50.0, 50.0, 60.0, 40.0), None);
+}
+
+#[test]
+fn a_sheet_in_a_list_has_its_number_and_its_name() {
+    let mut d = blank();
+    second(&mut d);
+    d.sheets[0].stock.name = " Shelves ".into();
+    assert_eq!(
+        [0, 1].map(|k| listed(&d, k)),
+        ["Sheet 1".to_owned(), "2 Shelves".into()]
+    );
 }

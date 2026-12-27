@@ -143,8 +143,8 @@ fn every_typed_intent_matches_its_project_helper() {
     let second = d.layers.iter().find(|l| l.id == layer2()).unwrap().clone();
     for intent in [
         Intent::Stock(stock),
-        Intent::Clamps(clamps),
-        Intent::Clamps(vec![]),
+        Intent::Clamps(ObjectId::NONE, clamps),
+        Intent::Clamps(ObjectId::NONE, vec![]),
         Intent::AddOperation(sel(&[2]), OpKind::Pocket),
         Intent::AddOperation(sel(&[1, 12]), OpKind::Outside),
         Intent::Operation(Box::new(op)),
@@ -186,7 +186,7 @@ fn asking_for_what_is_there_makes_no_step_and_opens_no_gesture() {
     let d = doc.data().clone();
     for intent in [
         Intent::Stock(d.stock.clone()),
-        Intent::Clamps(d.clamps.clone()),
+        Intent::Clamps(ObjectId::NONE, d.clamps.clone()),
         Intent::Operation(Box::new(d.ops[1].clone())),
         Intent::Operations(vec![op1(), op2()], Edit::Tool(d.ops[0].p.tool.clone())),
         Intent::Operations(vec![op1()], Edit::Flag(Field::Ramp, d.ops[0].p.ramp)),

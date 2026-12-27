@@ -114,8 +114,8 @@ pub fn strip_number(l: &str) -> &str {
     l
 }
 
-/// Where the text of the stock comment ("Stock 200 x 150 x 12 mm; XY0 = ...", or "Plug piece ..." once `pieces` has named a plug's
-/// file) starts in a program line, in either comment style a post writes: `(Stock ...)` or `; Stock ...` (Marlin), numbered or not.
+/// Where the text of the stock comment ("Stock 200 x 150 x 12 mm; XY0 = ...", or "Sheet 2 ..." once `sheets::names` has named the
+/// sheet) starts in a program line, in either comment style a post writes: `(Stock ...)` or `; Stock ...` (Marlin), numbered or not.
 /// `None` for any other line.
 pub fn stock_comment_at(line: &str) -> Option<usize> {
     let body = strip_number(line);

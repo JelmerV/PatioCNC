@@ -5,11 +5,11 @@ use std::collections::HashSet;
 
 use super::modify::copy_things;
 use super::{run, run_selecting, translate_changes, Outcome};
-use crate::document::edit::EditError;
+use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
 use crate::i18n::tr;
 use crate::ids::ObjectId;
-use crate::model::{Clamp, ProjectData, Stock};
+use crate::model::{Clamp, ProjectData, Sheet, Stock};
 use crate::opkind::OpKind;
 use crate::selection::Selection;
 use crate::shapes::linked::Feature;
@@ -74,6 +74,22 @@ pub fn add(doc: &mut Document, like: ObjectId) -> Result<Outcome<NewSheet>, Edit
         let k = index(d, like)?;
         let at = room(d, k)?;
         let id = push(d, k, at, None)?;
+        Ok(NewSheet {
+            id,
+            effects: was.effects(&Standings::of(d), Some),
+            copies: Selection::new(),
+            left_out: 0,
+            inlays: Selection::new(),
+        })
+    })
+}
+
+/// Adds a second sheet like the first under what lies wholly beside it ([`crate::sheets::room_here`]), so that it is cut from there.
+pub fn add_here(doc: &mut Document) -> Result<Outcome<NewSheet>, EditError> {
+    stepped(doc, tr("Add sheet"), |d| {
+        let was = Standings::of(d);
+        let at = crate::sheets::room_here(d).ok_or(SheetError::NoRoom)?;
+        let id = push(d, 0, at, None)?;
         Ok(NewSheet {
             id,
             effects: was.effects(&Standings::of(d), Some),
@@ -295,6 +311,27 @@ pub(super) fn restock(
 ) -> Result<Option<String>, SheetError> {
     let k = index(d, id)?;
     layout::restock(d, k, stock)
+}
+
+/// The batch that makes `clamps` the clamps sheet `id` is cut with: its own, or those it shares with the other sheets. Empty when they are
+/// so already, or the sheet is gone.
+pub(super) fn clamp_changes(d: &ProjectData, id: ObjectId, clamps: Vec<Clamp>) -> Vec<Change> {
+    let sheet = (d.sheets.iter()).find(|s| id.is_real() && s.id == id);
+    match sheet {
+        Some(s) if s.clamps.is_some() => {
+            let value = Sheet {
+                clamps: Some(clamps),
+                ..s.clone()
+            };
+            match value == *s {
+                true => vec![],
+                false => vec![Change::Sheet(ListEdit::Replace { id, value })],
+            }
+        }
+        None if id.is_real() => vec![],
+        _ if clamps == d.clamps => vec![],
+        _ => vec![Change::SetClamps(clamps)],
+    }
 }
 
 /// Sets the clamps of sheet `id`, from its corner. `None`: the same as on the first sheet, for which it changes nothing.

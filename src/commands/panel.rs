@@ -28,8 +28,10 @@ pub enum Intent {
     Stock(Stock),
     /// The board of the sheet with this id becomes this (`commands::sheets::set_stock`).
     Sheet(ObjectId, Stock),
-    /// The clamp list becomes this.
-    Clamps(Vec<Clamp>),
+    /// The clamps the sheet with this id is cut with become these: its own, or those it shares with the other sheets.
+    Clamps(ObjectId, Vec<Clamp>),
+    /// The sheet with this id gets clamps of its own, which start as the shared ones, or shares them again.
+    OwnClamps(ObjectId, bool),
     /// A new operation of this kind for the selection (Inlay adds its pair).
     AddOperation(Selection, OpKind),
     /// A new operation of this kind for everything on the layer, also what is drawn on it later.
@@ -80,7 +82,7 @@ impl Intent {
         match self {
             Intent::Stock(_)
             | Intent::Sheet(..)
-            | Intent::Clamps(_)
+            | Intent::Clamps(..)
             | Intent::Operation(_)
             | Intent::Operations(..)
             | Intent::Layer(_)
@@ -88,7 +90,8 @@ impl Intent {
             | Intent::RenamePart(..)
             | Intent::Backdrop(_)
             | Intent::Relief(_) => true,
-            Intent::AddOperation(..)
+            Intent::OwnClamps(..)
+            | Intent::AddOperation(..)
             | Intent::AddLayerOperation(..)
             | Intent::ActivateOperation(_)
             | Intent::ReorderOperation(..)
@@ -157,7 +160,21 @@ impl Intent {
                     Err(e) => Some(Note::Sheet(e.to_string())),
                 }
             }
-            Intent::Clamps(v) => d.clamps = v.clone(),
+            Intent::Clamps(id, v) => {
+                let own = (d.sheets.iter_mut()).find(|s| id.is_real() && s.id == *id);
+                match own {
+                    Some(s) if s.clamps.is_some() => s.clamps = Some(v.clone()),
+                    None if id.is_real() => {}
+                    _ => d.clamps = v.clone(),
+                }
+            }
+            Intent::OwnClamps(id, own) => {
+                let shared = d.clamps.clone();
+                let sheet = (d.sheets.iter_mut()).find(|s| id.is_real() && s.id == *id);
+                if let Some(s) = sheet.filter(|s| s.clamps.is_some() != *own) {
+                    s.clamps = own.then_some(shared);
+                }
+            }
             Intent::AddOperation(sel, kind) => {
                 if shapes::tool_missing(d, *kind).is_some() {
                     return None;
@@ -284,7 +301,7 @@ impl Intent {
                     return None;
                 }
             }
-            Intent::Clamps(v) => one(*v != d.clamps, Change::SetClamps(v.clone())),
+            Intent::Clamps(id, v) => super::sheets::clamp_changes(d, *id, v.clone()),
             Intent::AddOperation(sel, kind) => {
                 if shapes::tool_missing(d, *kind).is_some() {
                     return Some((vec![], None));
@@ -350,7 +367,8 @@ impl Intent {
                 d.relief.as_ref().is_some_and(|x| x != r),
                 Change::SetRelief(Some(r.clone())),
             ),
-            Intent::ReorderOperation(..)
+            Intent::OwnClamps(..)
+            | Intent::ReorderOperation(..)
             | Intent::ShiftOperation(..)
             | Intent::RemoveOperation(_)
             | Intent::UseShapes(..)

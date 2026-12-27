@@ -1,8 +1,8 @@
 # Several sheets in one project
 
-**MS1 to MS4 and NS1 are implemented**: the core has sheets, each with its own program, checks, setup page and files, an inlay's plug can go on one, and the
-tools and generated sets read the sheet they lie on. The core can nest over several sheets (`tools::nest::over`), which no window offers before NS2. No other control makes a second sheet yet. The rest is not built; MS5 also takes over the places in
-the app that still read the first sheet (the table in `tests/sheet_tools.rs` names them). The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
+**MS1 to MS5 and NS1 are implemented**: the core has sheets, each with its own program, checks, setup page and files, an inlay's plug can go on one, and the
+tools and generated sets read the sheet they lie on. In Design sheets are added, arranged, named and removed, and parts move between them. The core can nest over several sheets (`tools::nest::over`), which no window offers before NS2.
+MS6 is next; the table in `tests/sheet_tools.rs` names what still reads the first sheet. The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
 OrcaSlicer has several build plates, without getting in the way of a simple job, and as the base for nesting over sheets.
 The maintainer approved [MSD1 to MSD9](#decisions) the same day, each as recommended.
 
@@ -216,7 +216,7 @@ head](drill-head.md) steps DH1, DH2: between them they edit `model.rs`, `pieces.
 | NS2 | The *Nest on sheets* tool and its offers | NS1, MS6 | M |
 | NS3 | Better packing | NS2, measured need | later |
 
-MS4 and NS1 can run beside MS2 and MS3. No control makes a second sheet before MS5, and MS5 and MS6 reach `main` together, so nobody can make sheets
+MS4 and NS1 can run beside MS2 and MS3. MS5 and MS6 reach `main` together, so nobody can make sheets
 that a tool or the export does not understand. This suits a [sprint](../engineering/sprint.md) MS1–MS6, with NS1 and NS2 after it. The first useful release is MS6; nesting is the second.
 
 Every contract below has `Target: main` (or the sprint branch), `Base:` the target's SHA when it starts, `Verify: shared contract` and empty `Evidence:`; overlap with open PRs is checked when it is claimed.

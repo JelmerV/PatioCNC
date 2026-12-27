@@ -727,11 +727,8 @@ const READS_THE_FIRST_STOCK: [(&str, &[&str]); 8] = [
         "src/inspect.rs", "src/shapes/linked/scope.rs",
     ]),
     ("a group that a damaged file does not place stands in the middle of the first sheet and is not cut", &["src/nesting.rs"]),
-    ("drawing, importing and the panels on the active sheet (MS5)", &[
-        "gui/src/app/edit.rs", "gui/src/app/import.rs", "gui/src/array.rs", "gui/src/canvas/mod.rs", "gui/src/canvas/render.rs",
-        "gui/src/canvas/snap.rs", "gui/src/editcurve.rs", "gui/src/exportui.rs", "gui/src/panels/project/imports.rs",
-        "gui/src/panels/project/inspector.rs", "gui/src/panels/project/navigator.rs", "gui/src/panels/status.rs",
-        "gui/src/panels/stock.rs", "gui/src/text.rs",
+    ("the job card, which says the size only while there is one sheet, and the window of an export (MS6)", &[
+        "gui/src/exportui.rs", "gui/src/panels/project/navigator.rs",
     ]),
     ("test support: projects made for a test, a measurement or a picture", &[
         "gui/src/audit.rs", "gui/src/fitjoints.rs", "gui/src/fuzz.rs", "gui/src/perf.rs", "gui/src/perf/groups.rs",

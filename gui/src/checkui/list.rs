@@ -63,6 +63,8 @@ enum Act {
     Operation(Row),
     Setup(Row),
     Machines(Row),
+    /// A sheet under what lies beside the only one.
+    AddSheet,
 }
 
 /// The order of the rows: the most serious first (`Kind::rank`), of those the findings about the job as a whole, then operation by
@@ -165,6 +167,7 @@ impl App {
             return;
         }
         let drawn = self.drawing_checks();
+        let sheet_fits = self.sheet_fits_here();
         let scale = crate::theme::text_scale(ctx);
         let button = ctx
             .data(|d| d.get_temp::<crate::csd::HeaderLayout>(egui::Id::unique("header_layout")))
@@ -227,7 +230,9 @@ impl App {
                         .max_height(room)
                         .min_scrolled_height(0.)
                         .auto_shrink([false, true])
-                        .show_following(ui, |ui| act = self.list_rows(ui, &drawn, focus));
+                        .show_following(ui, |ui| {
+                            act = self.list_rows(ui, &drawn, sheet_fits, focus)
+                        });
                 });
             });
         let now = ctx.cumulative_frame_nr();
@@ -250,15 +255,14 @@ impl App {
             Some(Act::Show(i)) => super::show_in_3d(&self.tp, &mut self.ui, i),
             Some(Act::Operation(row)) => self.go_to_finding(ctx, &drawn, row),
             Some(Act::Setup(row)) => {
-                // the job setup has the clamps every sheet shares, not those of a sheet with its own
                 let found = self.pick(&drawn, row);
-                let clamp = found
+                let clamp = (found.as_ref())
                     .filter(|f| self.clamps_as_checked(&drawn, f))
-                    .filter(|f| {
-                        let made = self.tp.state.out_from.as_ref();
-                        !made.is_some_and(|d| patiocnc_core::sheets::has_own_clamps(d, f.sheet))
-                    })
                     .and_then(|f| f.clamps.iter().copied().min());
+                // the form is about the sheet the finding is about
+                if let Some(id) = found.and_then(|f| self.sheet_of(&drawn, row, &f)) {
+                    self.set_active_sheet(id);
+                }
                 self.open_job_setup(ctx);
                 if let Some(i) = clamp {
                     crate::panels::show_clamp(ctx, i);
@@ -268,6 +272,7 @@ impl App {
                 self.pick(&drawn, row);
                 self.ui.win.machines = true;
             }
+            Some(Act::AddSheet) => self.add_sheet_here(),
             None => {}
         }
     }
@@ -284,6 +289,22 @@ impl App {
                 drawn.findings.get(i).cloned()
             }
         }
+    }
+
+    /// The sheet that finding `f` of `row` is about, unless it is gone.
+    fn sheet_of(
+        &self,
+        drawn: &Drawn,
+        row: Row,
+        f: &Finding,
+    ) -> Option<patiocnc_core::ids::ObjectId> {
+        let now = drawn.job(&self.doc);
+        let made = match row {
+            Row::Toolpath(_) => self.tp.state.out_from.as_deref()?,
+            Row::Drawing(_) => now,
+        };
+        let id = patiocnc_core::sheets::all(made).get(f.sheet?)?.id;
+        patiocnc_core::sheets::index_of(now, id).map(|_| id)
     }
 
     /// The title, what is known about the program on hand, and the close button, which takes the `focus` when there is no row for it.
@@ -319,7 +340,13 @@ impl App {
         close
     }
 
-    fn list_rows(&self, ui: &mut Ui, drawn: &Drawn, mut focus: bool) -> Option<Act> {
+    fn list_rows(
+        &self,
+        ui: &mut Ui,
+        drawn: &Drawn,
+        sheet_fits: bool,
+        mut focus: bool,
+    ) -> Option<Act> {
         let tp = &self.tp;
         let waiting = super::unavailable(tp);
         let mut act = None;
@@ -361,7 +388,9 @@ impl App {
                 note(ui, text, if at > 0 { space::M as i8 } else { 0 });
             }
             line(ui);
-            act = self.row(ui, drawn, row, waiting, &mut focus).or(act);
+            act = self
+                .row(ui, drawn, row, waiting, sheet_fits, &mut focus)
+                .or(act);
         }
         if let Some((text, _)) = why {
             line(ui);
@@ -376,6 +405,7 @@ impl App {
         drawn: &Drawn,
         row: Row,
         waiting: Option<&'static str>,
+        sheet_fits: bool,
         focus: &mut bool,
     ) -> Option<Act> {
         let (f, title, sheet) = self.said(drawn, row)?;
@@ -449,6 +479,10 @@ impl App {
                     ui.horizontal_wrapped(|ui| {
                         if self.found_in(drawn, row).is_some() {
                             offer(ui, true, tr("Go to operation"), Act::Operation(row));
+                        }
+                        if sheet_fits && f.kind == patiocnc_core::checks::Kind::OutsideStock {
+                            offer(ui, true, tr("Add a sheet here"), Act::AddSheet)
+                                .on_hover_text(tr("A second sheet under the parts that lie beside the stock: they are cut from it, in a file of its own"));
                         }
                         match f.leads_to() {
                             Remedy::Stock => {

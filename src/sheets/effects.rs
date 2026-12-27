@@ -24,6 +24,26 @@ pub struct Effects {
 /// One cut shape: what a click on it selects, and its sheet's id with its place from the sheet's corner (µm).
 type Standing = (ObjectId, Option<(ObjectId, [i64; 2])>);
 
+/// What has an operation and lies on none of several sheets, so it is not cut: what a click selects, with the box of what of it is not.
+pub fn waiting(d: &ProjectData) -> Vec<(ObjectId, [f64; 4])> {
+    if !super::several(d) {
+        return vec![];
+    }
+    let places = Places::new(d);
+    let x = crate::expand::for_cutting(d);
+    let mut out: BTreeMap<ObjectId, [f64; 4]> = BTreeMap::new();
+    for (l, from) in x.data.loops.iter().zip(&x.provenance) {
+        let Some(b) = shapes::bbox(l).filter(|_| !l.ops.is_empty()) else {
+            continue;
+        };
+        if places.of(b).is_none() {
+            let who = out.entry(from.instance.unwrap_or(from.shape)).or_insert(b);
+            *who = super::layout::join(*who, b);
+        }
+    }
+    out.into_iter().collect()
+}
+
 /// Where everything that has an operation stands.
 pub(crate) struct Standings {
     shapes: BTreeMap<ObjectId, Standing>,

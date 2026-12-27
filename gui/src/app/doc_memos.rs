@@ -140,6 +140,12 @@ pub struct DocMemos {
     pub joints_memo: crate::memo::Memo<JointsKey, Joints>,
     /// `toolpath::flute_lines`, keyed by `edit_ver`.
     pub flute_paths_memo: crate::memo::Memo<u64, Arc<Vec<patiocnc_core::toolpath::FluteLines>>>,
+    /// What is not cut because it lies on none of several sheets, keyed by `edit_ver`.
+    pub waiting_memo: crate::memo::Memo<u64, Arc<crate::canvas::sheets::Waiting>>,
+    /// Whether a second sheet fits under what lies beside the only one, keyed by `edit_ver`.
+    pub sheet_here_memo: crate::memo::Memo<u64, bool>,
+    /// The rows of the list of sheets, keyed by `edit_ver`.
+    pub sheet_rows_memo: crate::memo::Memo<u64, Arc<Vec<crate::panels::SheetRow>>>,
     /// Which sheets every shape is cut from, keyed by `edit_ver`.
     pub boards_memo: crate::memo::Memo<u64, Arc<patiocnc_core::sheets::Boards>>,
     /// The sheets each operation cuts from, keyed by `edit_ver` and the active sheet.

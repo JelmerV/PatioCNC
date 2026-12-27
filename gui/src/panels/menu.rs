@@ -143,6 +143,25 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             for id in [A::Group, A::Ungroup, A::Unlink, A::EditGroup, A::SkipCut] {
                 app.menu_item(ui, id);
             }
+            ui.separator();
+            if patiocnc_core::sheets::several(app.doc.data()) {
+                sub(ui, None, tr("Sheet"), |ui| {
+                    for id in [
+                        A::AddSheet,
+                        A::DuplicateSheet,
+                        A::RenameSheet,
+                        A::ZoomToSheet,
+                    ] {
+                        app.menu_item(ui, id);
+                    }
+                    ui.separator();
+                    move_to_sheet(ui, app);
+                    ui.separator();
+                    app.menu_item(ui, A::RemoveSheet);
+                });
+            } else {
+                app.menu_item(ui, A::AddSheet);
+            }
         });
         crate::widgets::menu_button(ui, tr("Draw"), |ui| {
             open(ui, 250.0);
@@ -324,4 +343,29 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             menus(ui, app)
         })
         .inner
+}
+
+/// *Move to sheet*, with the sheets the selection can go to.
+fn move_to_sheet(ui: &mut Ui, app: &mut App) {
+    use patiocnc_core::sheets;
+    let mut to = None;
+    sub(ui, app.to_sheet_why(), tr("Move to sheet"), |ui| {
+        app.menu_item(ui, A::MoveToNextSheet);
+        ui.separator();
+        let d = app.doc.data();
+        let on = sheets::holding(d, app.doc.selection());
+        egui::ScrollArea::vertical()
+            .max_height(320.0)
+            .show(ui, |ui| {
+                for (k, s) in sheets::all(d).iter().enumerate() {
+                    if on != [s.id] && ui.button(sheets::listed(d, k)).clicked() {
+                        to = Some(s.id);
+                        ui.close();
+                    }
+                }
+            });
+    });
+    if let Some(id) = to {
+        app.move_to_sheet(id);
+    }
 }

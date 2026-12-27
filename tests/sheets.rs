@@ -600,6 +600,107 @@ fn names_and_clamps() {
     assert_eq!(cmd::remove(&mut doc, gone).unwrap_err(), missing);
 }
 
+/// The clamps card: a change goes to the sheet it is about, or to all that share the first sheet's.
+#[test]
+fn the_clamps_card_changes_the_clamps_of_its_sheet() {
+    use patiocnc_core::commands::panel::{apply, Intent};
+    let clamp = |x: f64| Clamp {
+        x,
+        y: 10.0,
+        w: 30.0,
+        h: 20.0,
+        height: 15.0,
+    };
+    let mut d = blank();
+    d.clamps = vec![clamp(1.0)];
+    sheet(&mut d, 300.0, 0.0);
+    sheet(&mut d, 600.0, 0.0);
+    let (two, three) = (d.sheets[0].id, d.sheets[1].id);
+    let mut doc = doc(d);
+    let on = |doc: &Document| {
+        let all = sheets::all(doc.data());
+        all.iter().map(|s| s.clamps.to_vec()).collect::<Vec<_>>()
+    };
+    apply(&mut doc, &Intent::Clamps(two, vec![clamp(2.0)])).unwrap();
+    assert_eq!(on(&doc), vec![vec![clamp(2.0)]; 3], "shared by all");
+    doc.end_continuous();
+    // its own: a copy to begin with, which the others do not follow
+    apply(&mut doc, &Intent::OwnClamps(two, true)).unwrap();
+    assert_eq!(on(&doc), vec![vec![clamp(2.0)]; 3]);
+    apply(&mut doc, &Intent::Clamps(two, vec![])).unwrap();
+    apply(&mut doc, &Intent::Clamps(three, vec![clamp(3.0)])).unwrap();
+    let want = [vec![clamp(3.0)], vec![], vec![clamp(3.0)]];
+    assert_eq!(on(&doc), want);
+    // asking again, and a sheet that is gone, change nothing
+    doc.end_continuous();
+    let steps = doc.history().undo_len();
+    for i in [
+        Intent::OwnClamps(two, true),
+        Intent::OwnClamps(three, false),
+        Intent::Clamps(two, vec![]),
+        Intent::Clamps(ObjectId::from_wire(999), vec![clamp(9.0)]),
+    ] {
+        assert!(!apply(&mut doc, &i).unwrap().changed.any(), "{i:?}");
+    }
+    assert_eq!(doc.history().undo_len(), steps);
+    apply(&mut doc, &Intent::OwnClamps(two, false)).unwrap();
+    assert_eq!(on(&doc), vec![vec![clamp(3.0)]; 3]);
+}
+
+/// The clamps that a sheet has of its own are still changed when the job setup is used inside an opened group.
+#[test]
+fn clamps_of_a_sheet_set_with_a_group_open_come_back() {
+    let clamp = |x: f64| Clamp {
+        x,
+        y: 40.0,
+        w: 30.0,
+        h: 20.0,
+        height: 15.0,
+    };
+    let mut d = blank();
+    d.clamps = vec![clamp(1.0)];
+    let shapes = [
+        rect(&mut d, 10.0, 10.0, 20.0, 20.0),
+        rect(&mut d, 50.0, 10.0, 20.0, 20.0),
+    ];
+    sheet(&mut d, 300.0, 0.0);
+    let two = d.sheets[0].id;
+    let mut doc = doc(d);
+    let made = commands::parts::make_part(&mut doc, &sel(&shapes)).unwrap();
+    let at = made.value.expect("a group");
+    let mut sub = parts::edit_session(doc.data(), at).unwrap();
+    sub.sheets[0].clamps = Some(vec![clamp(2.0)]);
+    let steps = doc.history().undo_len();
+    commands::parts::commit_session(&mut doc, at, "G", &sub).unwrap();
+    let on = sheets::or_first(doc.data(), two).clamps.to_vec();
+    assert_eq!(
+        (on, &doc.data().clamps),
+        (vec![clamp(2.0)], &vec![clamp(1.0)])
+    );
+    assert_eq!(doc.history().undo_len(), steps + 1);
+}
+
+/// *Add a sheet here*: what lay beside the only sheet is cut from the new one, and the rest from where it was.
+#[test]
+fn a_sheet_added_here_cuts_what_lay_beside_the_first() {
+    let mut d = blank();
+    rect(&mut d, 10.0, 10.0, 20.0, 20.0);
+    rect(&mut d, 20.0, 150.0, 60.0, 40.0);
+    let mut doc = doc(d);
+    let made = one_step(&mut doc, cmd::add_here).unwrap().value;
+    assert_eq!(doc.data().sheets[0].id, made.id);
+    assert!(made.effects.stopped.is_empty());
+    assert_eq!(
+        cut(doc.data()).iter().map(Vec::len).collect::<Vec<_>>(),
+        [1, 1]
+    );
+    // with two there is no such offer
+    assert!(matches!(
+        cmd::add_here(&mut doc),
+        Err(EditError::Sheets(SheetError::NoRoom))
+    ));
+}
+
 #[test]
 fn moving_to_a_sheet_keeps_the_place_on_it() {
     let mut d = blank();

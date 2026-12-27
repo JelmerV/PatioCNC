@@ -3,12 +3,14 @@ use super::*;
 use patiocnc_core::commands::panel::Intent;
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::model::ProjectData;
+use patiocnc_core::sheets::{self, SheetView};
 
 use crate::fields::{combo, combo_width, number::len_kind as len, row::Section};
 
 /// The inspector uses the same measured rows as operation settings. A long label
 /// may put a control below it, but never pushes its value out of the panel.
-pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) {
+/// `on`: the sheet it is about.
+pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, on: &SheetView, out: &mut Vec<Intent>) {
     ui.separator();
     if !crate::widgets::sidebar_header(ui, "stock", tr("Stock")) {
         return;
@@ -21,7 +23,7 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) {
     );
     // A value the combos do not know (a newer or hand-edited file) shows as the default. That is written only
     // together with a change the person makes, never just by drawing the card.
-    let mut shown = d.stock.clone();
+    let mut shown = on.stock.clone();
     if !MATERIALS.iter().any(|(k, _)| *k == shown.mat) {
         shown.mat = "wood".into();
     }
@@ -30,7 +32,31 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) {
     }
     let mut stock = shown.clone();
     let height = stock.z_zero() == patiocnc_core::modes::ZZero::Height;
-    let mut rows = Section::new("stock_setup")
+    crate::fields::row::focus::begin(ui.ctx(), stock_form());
+    let several = sheets::several(d);
+    let (mut name, id) = (stock.name.clone(), on.id);
+    let k = sheets::index_of(d, id).unwrap_or(0);
+    let mut rows = Section::new("stock_setup");
+    if several {
+        let (hint, name) = (tr_f("Sheet {n}", &[("n", &(k + 1))]), &mut name);
+        rows = rows
+            .custom("sheet_name", tr("Name"), 150., move |ui, w| {
+                let field = egui::TextEdit::singleline(&mut *name)
+                    .id_salt(("sheet_name", id))
+                    .hint_text(hint)
+                    .desired_width(w - ui.spacing().button_padding.x * 2.);
+                let r = crate::theme::components::field(ui, field);
+                // from the keyboard, what is typed replaces the name
+                if r.gained_focus() && !ui.input(|i| i.pointer.any_down()) {
+                    crate::widgets::select_all(ui.ctx(), r.id, name.chars().count());
+                }
+                r
+            })
+            .tip(tr(
+                "The sheet's name in the lists and in the names of its files",
+            ));
+    }
+    let mut rows = rows
         .number("w", tr("Width"), len(1., 10000.), &mut stock.w)
         .number("h", tr("Height"), len(1., 10000.), &mut stock.h)
         .beside()
@@ -63,9 +89,25 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) {
             stock.mat = material.look.to_owned();
         }
     }
+    crate::fields::row::focus::finish(ui);
+    stock.name = name;
     if stock != shown {
-        out.push(Intent::Stock(stock));
+        out.push(match on.id.is_none() {
+            true => Intent::Stock(stock),
+            false => Intent::Sheet(on.id, stock),
+        });
     }
+}
+
+/// The stock card, for [`crate::fields::row::focus`].
+fn stock_form() -> egui::Id {
+    egui::Id::unique("stock_form")
+}
+
+/// Has the job setup take the keyboard to the name of the active sheet once it is drawn.
+pub fn name_sheet(ctx: &egui::Context) {
+    let row = egui::Id::unique("sheet_name");
+    crate::fields::row::focus::want(ctx, stock_form(), vec![row]);
 }
 
 fn folded_key() -> egui::Id {
@@ -95,10 +137,11 @@ fn form() -> egui::Id {
 pub(super) fn clamps_card(
     ui: &mut Ui,
     d: &ProjectData,
+    on: &SheetView,
     show_clamps: &mut bool,
     out: &mut Vec<Intent>,
 ) {
-    let mut clamps = d.clamps.clone();
+    let mut clamps = on.clamps.to_vec();
     // ---- clamps ------------------------------------------------------------------
     ui.add_space(6.0);
     let mut open = true;
@@ -113,6 +156,21 @@ pub(super) fn clamps_card(
         return;
     }
     crate::fields::row::focus::begin(ui.ctx(), form());
+    if sheets::several(d) {
+        if !on.id.is_none() {
+            let was = sheets::has_own_clamps(d, sheets::index_of(d, on.id));
+            let mut own = was;
+            Section::new("clamps_of")
+                .check("own", tr("Clamps of its own"), &mut own)
+                .tip(tr("Off: the sheet has the clamps of the first sheet, at the same places from its corner. A change here is then for all sheets that share them"))
+                .show(ui);
+            if own != was {
+                out.push(Intent::OwnClamps(on.id, own));
+            }
+        } else {
+            ui.weak(tr("The same on every sheet without clamps of its own"));
+        }
+    }
     ui.scope(|ui| {
             let mut del = None;
             if clamps.is_empty() && crate::widgets::card_notes(ui) { crate::theme::components::empty_state(ui, tr("None. Add one for each clamp or screw on the table.")); }
@@ -149,13 +207,13 @@ pub(super) fn clamps_card(
             if let Some(i) = del { clamps.remove(i); }
             ui.horizontal(|ui| {
                 if icon_text_button(ui, Icon::Add, tr("Add clamp"), tr("A clamp on the left edge, 20 mm tall; edit X, Y, width (X size), length (Y size) and rise (how far it stands above the stock top), in the shown unit"), None).clicked() {
-                    clamps.push(patiocnc_core::model::Clamp { x: -30.0, y: d.stock.h / 2.0 - 15.0, w: 30.0, h: 30.0, height: 20.0 });
+                    clamps.push(patiocnc_core::model::Clamp { x: -30.0, y: on.stock.h / 2.0 - 15.0, w: 30.0, h: 30.0, height: 20.0 });
                 }
             });
         });
     crate::fields::row::focus::finish(ui);
-    if clamps != d.clamps {
-        out.push(Intent::Clamps(clamps));
+    if clamps != on.clamps {
+        out.push(Intent::Clamps(on.id, clamps));
     }
 }
 
@@ -209,7 +267,9 @@ mod tests {
                 )),
                 ..Default::default()
             };
-            let _ = crate::headless::run_ui(&ctx, input, |ui| stock_card(ui, d, &mut out));
+            let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                stock_card(ui, d, &sheets::or_first(d, Default::default()), &mut out)
+            });
         }
         out
     }

@@ -24,8 +24,8 @@ pub use self::dialogs::*;
 pub use self::menu::*;
 pub use self::project::*;
 pub use self::status::status_bar;
-pub use self::stock::show_clamp;
 use self::stock::*;
+pub use self::stock::{name_sheet, show_clamp};
 pub(crate) use self::summary::tabs_sample as summary_tabs_sample;
 
 /// User names are project metadata; operation types still determine machining behavior.

@@ -118,6 +118,8 @@ pub struct Chrome {
     pub note: Option<String>,
     /// Preview actions are valid only for the revision and selection just imported.
     pub import_offers: Option<(u64, Selection, Vec<patiocnc_core::imports::passes::Preview>)>,
+    /// The document version that the message tells of a change to, for its Undo button.
+    pub undo_offer: Option<u64>,
     /// Sentences of the banner that describe the state of a drawing, with the condition that makes each obsolete: they leave the
     /// banner as soon as the problem is fixed.
     pub notes: Vec<(NoteUntil, String)>,
@@ -234,6 +236,7 @@ impl Chrome {
             banner_level: None,
             note: None,
             import_offers: None,
+            undo_offer: None,
             notes: Vec::new(),
             radius_typed: None,
             empty_ops: Vec::new(),
@@ -297,6 +300,7 @@ impl Chrome {
             self.after_save.take_if(|a| matches!(a, Action::Quit));
         }
         self.import_offers = None;
+        self.undo_offer = None;
         self.banner_level = Some((level, msg.clone()));
         self.error = Some(msg);
     }

@@ -114,6 +114,36 @@ impl Findings {
     }
 }
 
+/// The clamps on one sheet that its toolpath runs into.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClampHits {
+    /// The sheet, by id.
+    pub sheet: ObjectId,
+    /// How many clamps it had for that check. `hits` names them by position, which means another clamp once one is gone.
+    pub clamps: usize,
+    /// Each clamp with the operations that hit it.
+    pub hits: Vec<(usize, Vec<usize>)>,
+}
+
+impl ClampHits {
+    /// Of what was `found` in the programs of `made`: the sheets with such a clamp.
+    pub fn of(found: &[(usize, patiocnc_core::checks::Finding)], made: &ProjectData) -> Vec<Self> {
+        let sheets = patiocnc_core::sheets::all(made);
+        let on = sheets.iter().enumerate().map(|(k, s)| {
+            let here: Vec<_> = (found.iter())
+                .filter(|(_, f)| f.sheet.unwrap_or(0) == k)
+                .cloned()
+                .collect();
+            Self {
+                sheet: s.id,
+                clamps: s.clamps.len(),
+                hits: patiocnc_core::checks::clamp_hits(&here),
+            }
+        });
+        on.filter(|c| !c.hits.is_empty()).collect()
+    }
+}
+
 /// The toolpath that is on hand, and what it was made from.
 #[derive(Default)]
 pub struct ToolpathState {
@@ -147,11 +177,9 @@ pub struct ToolpathState {
     /// something go ahead because of them asks [`Toolpaths::checks_current`] first.
     pub checks: Findings,
     pub checks_ver: u64,
-    /// The clamps the toolpath runs into, from the last finished check, with the operations that hit them. It stays on screen while a
-    /// newer toolpath is being worked out, so the red highlights do not blink off and on with every change.
-    pub clamp_hits: Vec<(usize, Vec<usize>)>,
-    /// How many clamps there were for that check. `clamp_hits` names them by position, which means another clamp once one is gone.
-    pub clamps_checked: usize,
+    /// The clamps the toolpath runs into, from the last finished check. It stays on screen while a newer toolpath is being worked out,
+    /// so the red highlights do not blink off and on with every change.
+    pub clamp_hits: Vec<ClampHits>,
 }
 
 impl ToolpathState {
@@ -375,7 +403,6 @@ impl Toolpaths {
     pub fn clear_checks(&mut self) {
         self.state.checks.clear();
         self.state.clamp_hits.clear();
-        self.state.clamps_checked = 0;
         self.state.checks_ver = 0;
         self.jobs.checks_job = None;
     }
@@ -385,13 +412,16 @@ impl Toolpaths {
         self.state.checks_ver != 0
     }
 
-    /// The operations of the whole job `now`, by their place in it, that run into clamp `i` by the last finished check. None when a
-    /// clamp was added or removed since: the check's positions may then name other clamps.
-    pub fn clamp_hit_by(&self, i: usize, now: &ProjectData) -> BTreeSet<usize> {
-        if self.state.clamps_checked != now.clamps.len() {
+    /// The operations of the whole job `now`, by their place in it, that run into clamp `i` of `sheet` by the last finished check. None
+    /// when a clamp was added or removed there since: the check's positions may then name other clamps.
+    pub fn clamp_hit_by(&self, sheet: ObjectId, i: usize, now: &ProjectData) -> BTreeSet<usize> {
+        let here = patiocnc_core::sheets::or_first(now, sheet);
+        let known = (self.state.clamp_hits.iter())
+            .find(|c| c.sheet == sheet && here.id == sheet && c.clamps == here.clamps.len());
+        let Some(known) = known else {
             return BTreeSet::new();
-        }
-        let hit = self.state.clamp_hits.iter().filter(|h| h.0 == i);
+        };
+        let hit = known.hits.iter().filter(|h| h.0 == i);
         hit.flat_map(|h| &h.1)
             .filter_map(|&op| {
                 let id = self.state.checks.made_of(op)?;

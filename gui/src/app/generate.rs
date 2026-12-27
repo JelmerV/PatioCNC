@@ -400,13 +400,7 @@ impl App {
     fn take_checks(&mut self, v: u64, found: job::Found) {
         let made = self.tp.state.out_from.clone();
         if let Some(made) = made.filter(|_| v == self.tp.state.out_ver) {
-            // the drawing shows the clamps every sheet shares: a hit on a sheet with clamps of its own marks none of them
-            let shared: Vec<_> = (found.iter())
-                .filter(|(_, f)| !patiocnc_core::sheets::has_own_clamps(&made, f.sheet))
-                .cloned()
-                .collect();
-            self.tp.state.clamp_hits = patiocnc_core::checks::clamp_hits(&shared);
-            self.tp.state.clamps_checked = made.clamps.len();
+            self.tp.state.clamp_hits = super::toolpaths::ClampHits::of(&found, &made);
             self.tp.state.checks.set(found, &made);
             // the finding that was picked was one of the list before
             self.ui.check_sel = None;

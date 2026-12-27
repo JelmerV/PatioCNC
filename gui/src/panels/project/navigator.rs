@@ -124,8 +124,13 @@ impl App {
         let z = super::z_zero_label(ui, st);
         let zero = format!("XY {} · Z0 {z}", super::xy_zero_label(st));
         let w = ui.available_width();
+        let several = patiocnc_core::sheets::several(d);
         let name = super::elide(ui, name, w - ui.spacing().button_padding.x * 2.);
-        let label = format!("{}\n{name}\n{size}\n{zero}", tr("Job setup"));
+        // with several sheets the list under it has the size, and the inspector the zero, of each
+        let label = match several {
+            true => format!("{}\n{name} · {}", tr("Job setup"), d.wcs_name()),
+            false => format!("{}\n{name}\n{size}\n{zero}", tr("Job setup")),
+        };
         let (card, tip) = if compact {
             (egui::Button::new(tr("Job setup")).truncate(), label)
         } else {
@@ -145,6 +150,31 @@ impl App {
         if job.clicked() {
             self.run_action(ui.ctx(), ActionId::Stock);
         }
+        self.add_sheet_button(ui, job.rect);
+    }
+
+    /// *+ Sheet*, on the first line of the job card `card`: all there is about sheets while there is one, and over the list of them after that.
+    fn add_sheet_button(&mut self, ui: &mut Ui, card: egui::Rect) {
+        let pad = ui.spacing().button_padding;
+        let high = ui.text_style_height(&egui::TextStyle::Button) + pad.y * 2.;
+        // the title stands in the middle of the card
+        let beside = (card.width() - super::tw(ui, tr("Job setup"))) / 2. - pad.x;
+        let words = format!("+ {}", tr("Sheet"));
+        let wide = super::tw(ui, &words) + pad.x * 2.;
+        let (words, wide) = match wide <= beside {
+            true => (words.as_str(), wide),
+            false => ("+", high),
+        };
+        let at = egui::Rect::from_min_size(
+            card.right_top() - egui::vec2(wide, 0.),
+            egui::vec2(wide, high),
+        );
+        let text = egui::RichText::new(words).color(ui.visuals().weak_text_color());
+        let mut on_card = ui.new_child(egui::UiBuilder::new().max_rect(at));
+        let button = egui::Button::new(text)
+            .frame_when_inactive(false)
+            .min_size(at.size());
+        self.action_button(&mut on_card, ActionId::AddSheet, button);
     }
 
     /// Returns true for the object tree.
@@ -154,6 +184,9 @@ impl App {
         // when larger fonts make the four-line job summary wrap.
         let compact = ui.available_height() < 10. * ui.spacing().interact_size.y;
         self.job_card(ui, compact);
+        if patiocnc_core::sheets::several(self.doc.data()) {
+            self.sheet_list(ui);
+        }
         let step = self.ui.step;
         let mut objects = showing_objects(ui.ctx(), step);
         ui.horizontal_wrapped(|ui| {

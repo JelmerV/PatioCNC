@@ -29,6 +29,7 @@ mod import;
 pub mod part_edit;
 mod picking;
 pub mod session;
+mod sheets;
 pub mod tab_lookup;
 pub use patiocnc_core::history::Scope;
 
@@ -193,8 +194,9 @@ pub enum Drag {
     Start {
         id: ObjectId,
     },
-    /// Moving clamp `idx`: where the pointer and the clamp's lower-left corner were at the start.
+    /// Moving clamp `idx` as it lies on `sheet`: where the pointer and the clamp's lower-left corner were at the start.
     Clamp {
+        sheet: ObjectId,
         idx: usize,
         start: [f64; 2],
         orig: [f64; 2],
@@ -1162,10 +1164,8 @@ mod gen_tests {
                 .map(|f| f.kind)
                 .collect::<Vec<_>>()
         );
-        assert!(
-            a.tp.state.clamp_hits.is_empty(),
-            "the first clamp of the drawing is another one"
-        );
+        let marked: Vec<_> = a.tp.state.clamp_hits.iter().map(|c| c.sheet).collect();
+        assert_eq!(marked, [a.doc.data().sheets[0].id], "not the first one's");
     }
 
     #[test]

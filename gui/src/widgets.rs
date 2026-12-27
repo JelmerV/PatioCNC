@@ -380,6 +380,15 @@ pub fn fmt_len(ui: &Ui, mm: f64) -> String {
     }
 }
 
+/// Selects all `n` characters of the text field `id`, so that what is typed next replaces them.
+pub(crate) fn select_all(ctx: &egui::Context, id: egui::Id, n: usize) {
+    if let Some(mut st) = egui::TextEdit::load_state(ctx, id) {
+        let all = CCursorRange::two(CCursor::new(0), CCursor::new(n));
+        st.cursor.set_char_range(Some(all));
+        st.store(ctx, id);
+    }
+}
+
 /// What a number field takes: a decimal (comma or point), a fraction (`1/8`, `3/16`) or a mixed number (`1 3/16`, `1-3/16`), with an
 /// optional minus sign. Spaces round it and a trailing inch mark (`"` or `in`) are ignored.
 pub fn parse_number(text: &str) -> Option<f64> {
@@ -780,13 +789,7 @@ fn num_impl(
         out.clone().on_hover_text(&help);
         if first {
             out.request_focus();
-            if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), te_id) {
-                st.cursor.set_char_range(Some(CCursorRange::two(
-                    CCursor::new(0),
-                    CCursor::new(text.chars().count()),
-                )));
-                st.store(ui.ctx(), te_id);
-            }
+            select_all(ui.ctx(), te_id, text.chars().count());
             ui.data_mut(|d| d.insert_temp(id.with("first"), false));
         }
         if !text.trim().is_empty()

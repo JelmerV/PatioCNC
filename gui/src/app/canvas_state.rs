@@ -329,6 +329,12 @@ pub struct CanvasState {
     /// The active sheet, by id (`ObjectId::NONE`: the first): where new shapes go, and the stock the tools and the form read. It changes
     /// nothing that is cut and is no part of the undo history. Read it with `App::active_sheet`.
     pub sheet: ObjectId,
+    /// The selection and document version the active sheet was last looked up for ([`App::follow_selection`](crate::app::App)).
+    pub sheet_for: Option<(Selection, u64)>,
+    /// The drawing shows this sheet, as large as it goes, in the next frame.
+    pub zoom_sheet: Option<ObjectId>,
+    /// Where the menu of the active sheet is open, on the screen.
+    pub sheet_menu: Option<eframe::egui::Pos2>,
     /// Operation whose holding tabs are being placed on the canvas, and the tab being dragged.
     pub tab_edit: Option<OperationId>,
     pub tab_drag: Option<TabRef>,
@@ -413,6 +419,9 @@ impl Default for CanvasState {
             pen: PenInput::default(),
             measure: Vec::new(),
             sheet: ObjectId::NONE,
+            sheet_for: None,
+            zoom_sheet: None,
+            sheet_menu: None,
             tab_edit: None,
             tab_drag: None,
             node_edit: None,

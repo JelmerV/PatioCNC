@@ -396,12 +396,12 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         }
     }
     if !app.tools.array.centre_set {
-        let s = &app.doc.data().stock;
+        let [x0, y0, x1, y1] = app.sheet().rect();
         (
             app.tools.array.cx,
             app.tools.array.cy,
             app.tools.array.centre_set,
-        ) = (s.w / 2.0, s.h / 2.0, true);
+        ) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, true);
     }
     {
         let a = &app.tools.array;

@@ -148,6 +148,7 @@ fn the_frame_s_events_go_to_the_tool_it_started_with() {
         origin: Pos2::new(8.0, 8.0),
     };
     let f = ToolFrame {
+        labels: &[],
         view: &view,
         hover: Some([10.0, 20.0]),
         pointer: Some([10.0, 20.0]),
@@ -994,3 +995,4 @@ mod nodes;
 mod path;
 mod path_arcs;
 mod picking;
+mod sheets;

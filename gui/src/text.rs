@@ -1003,11 +1003,11 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     }
     // text starts at the XY zero until a position is clicked or typed
     if app.tools.text.pos.is_none() {
-        let (zx, zy) = app.doc.data().stock.work_zero_xy();
+        let (zx, zy) = app.sheet().work_zero();
         app.tools.text.pos = Some([zx, zy]);
     }
     app.tools.text.refresh();
-    let stock = app.doc.data().stock.clone();
+    let zero = app.sheet().work_zero();
     let (mut do_place, mut cancel) = (false, false);
     let editing = app.tools.text.edit.is_some();
     // along a shape: the shape selected in the drawing (one closed outline that is not a letter) can be taken as the one to follow
@@ -1022,7 +1022,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         let te = crate::theme::components::field(ui, egui::TextEdit::multiline(&mut t.content).desired_rows(3).desired_width(f32::INFINITY).hint_text(tr("Type your text")));
         if t.focus { te.request_focus(); t.focus = false; }
         ui.add_space(6.0);
-        let (zx, zy) = stock.work_zero_xy();
+        let (zx, zy) = zero;
         // one label column width for the whole dialog, so every field lines up whichever section it is in
         let lw = [tr("Font"), tr("Height"), tr("Align"), tr("Letters"), tr("Words"), tr("Layout"), tr("Width"), tr("Radius"), tr("Position"), tr("Start"), tr("Angle"), tr("Shadow")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
         // the things set every time stay in view: font, height, alignment

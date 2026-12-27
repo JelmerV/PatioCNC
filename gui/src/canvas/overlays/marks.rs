@@ -33,7 +33,7 @@ pub(super) fn axes(f: &OverlayFrame) {
         f.painter,
         &fr.view,
         f.app.canvas.scale,
-        (fr.sw, fr.sh),
+        fr.sheet,
         fr.zero,
         f.app.ui.theme.dark,
         f.ui,

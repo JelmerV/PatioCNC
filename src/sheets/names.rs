@@ -28,6 +28,14 @@ pub fn numbered(d: &ProjectData, k: usize) -> String {
     }
 }
 
+/// Sheet `k` in a list or above the sheet in the drawing: "2 Shelves", or "Sheet 2" without a name.
+pub fn listed(d: &ProjectData, k: usize) -> String {
+    match all(d).get(k).map(|s| s.stock.name.trim()) {
+        Some(name) if !name.is_empty() => format!("{} {name}", k + 1),
+        _ => numbered(d, k),
+    }
+}
+
 /// What the files of sheet `k` have between the project's name and the extension: "-sheet-2-shelves", or nothing in a project with one
 /// sheet. The number keeps the files of two sheets with one name apart.
 pub fn file_suffix(d: &ProjectData, k: usize) -> String {

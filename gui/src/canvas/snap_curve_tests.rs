@@ -209,7 +209,12 @@ mod cases {
         let mut legacy = l.clone();
         legacy.drop_native();
         assert!(!legacy.is_native());
-        let hit = crate::osnap::find_in([legacy].iter(), (400.0, 300.0), chord_mid, 0.25);
+        let hit = crate::osnap::find_in(
+            [legacy].iter(),
+            &[[0.0, 0.0, 400.0, 300.0]],
+            chord_mid,
+            0.25,
+        );
         assert!(
             hit.is_some_and(|h| h.kind == Kind::Midpoint),
             "the polyline is unchanged: a chord's middle, {hit:?}"

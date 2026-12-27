@@ -35,6 +35,12 @@ Ungroup
 Unlink
 EditGroup
 SkipCut
+AddSheet
+DuplicateSheet
+RenameSheet
+ZoomToSheet
+MoveToNextSheet
+RemoveSheet
 ToolSelect
 ToolNode
 ToolLine

@@ -289,7 +289,10 @@ fn findings_stay_until_the_new_check_replaces_them_and_never_count_as_current() 
 fn findings_go_when_there_is_no_program_and_with_the_project() {
     let gone = |a: &mut App| {
         assert!(a.tp.state.checks.is_empty() && a.tp.state.clamp_hits.is_empty());
-        assert_eq!(a.tp.clamp_hit_by(0, a.doc.data()), [].into());
+        assert_eq!(
+            a.tp.clamp_hit_by(patiocnc_core::ids::ObjectId::NONE, 0, a.doc.data()),
+            [].into()
+        );
         assert!(a.tp.jobs.checks_job.is_none() && !a.tp.checks_current());
         assert_eq!(counts(a), None);
     };
@@ -352,7 +355,8 @@ fn a_clamp_that_took_the_place_of_a_hit_one_is_not_marked() {
     rig.app.regenerate();
     rig.app.finish_checks();
     let tp = |rig: &Rig, i| {
-        let hit = rig.app.tp.clamp_hit_by(i, rig.app.doc.data());
+        let hit =
+            (rig.app.tp).clamp_hit_by(patiocnc_core::ids::ObjectId::NONE, i, rig.app.doc.data());
         hit.into_iter().collect::<Vec<_>>()
     };
     assert_eq!((tp(&rig, 0), tp(&rig, 1)), (vec![0], vec![]));

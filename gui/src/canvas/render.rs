@@ -34,6 +34,8 @@ pub(crate) struct RenderPrep {
     pub joints: Option<crate::app::doc_memos::Joints>,
     /// The paths of Flute operations, when their overlay is shown.
     pub flute_paths: Option<Arc<Vec<patiocnc_core::toolpath::FluteLines>>>,
+    /// What is not cut because it lies on none of several sheets.
+    pub waiting: Option<Arc<super::sheets::Waiting>>,
 }
 
 /// Lazily synchronizes cached GPU textures for backdrop and relief before immutable rendering.
@@ -101,8 +103,6 @@ pub(super) fn paint(
 ) {
     let ctx = ui.ctx().clone();
     let policy = frame.policy;
-    let sw = frame.sw;
-    let sh = frame.sh;
     let zero = frame.zero;
     let view = frame.view;
     let hover_w = frame.hover_w;
@@ -143,18 +143,12 @@ pub(super) fn paint(
         listed: &listed,
     };
     overlays::paint(Layer::Table, &of);
-    let sr = Rect::from_two_pos(to_s([0.0, 0.0]), to_s([sw, sh]));
-    let mat = th.material(&d.stock.mat);
-    painter.rect_filled(sr, 0.0, mat.fill);
-    painter.rect_stroke(
-        sr,
-        0.0,
-        Stroke::new(1.5_f32, mat.stroke),
-        egui::StrokeKind::Middle,
-    );
     // the group editor: the rest of the drawing, the other instances of the Part among it, dimmed under the Part being edited
     if let Some(g) = &part_ghosts {
-        painter.rect_filled(sr, 0.0, th.view().gamma_multiply(0.35));
+        for [x0, y0, x1, y1] in app.sheet_rects() {
+            let sr = Rect::from_two_pos(to_s([x0, y0]), to_s([x1, y1]));
+            painter.rect_filled(sr, 0.0, th.view().gamma_multiply(0.35));
+        }
         let col = th.shape_idle().gamma_multiply(0.4);
         for l in g.iter() {
             let mut pts: Vec<Pos2> = l
@@ -201,37 +195,14 @@ pub(super) fn paint(
             }
         }
     }
-    // the other sheets, beside the first
-    for (k, sheet) in patiocnc_core::sheets::all(d).iter().enumerate().skip(1) {
-        let (m, [x0, y0, x1, y1]) = (th.material(&sheet.stock.mat), sheet.rect());
-        let r = Rect::from_two_pos(to_s([x0, y0]), to_s([x1, y1]));
-        painter.rect_filled(r, 0.0, m.fill);
-        painter.rect_stroke(
-            r,
-            0.0,
-            Stroke::new(1.5_f32, m.stroke),
-            egui::StrokeKind::Middle,
-        );
-        let size =
-            [sheet.stock.w, sheet.stock.h, sheet.stock.t].map(|v| crate::widgets::fmt_len(ui, v));
-        painter.text(
-            r.left_top() + egui::vec2(0.0, -3.0),
-            egui::Align2::LEFT_BOTTOM,
-            format!(
-                "{}: {}",
-                patiocnc_core::sheets::label(d, k),
-                size.join(" × ")
-            ),
-            egui::TextStyle::Small.resolve(ui.style()),
-            th.shape_idle(),
-        );
-    }
     overlays::paint(Layer::Stock, &of);
     // the imported 3D model, as a shaded height map on the stock
     if let Some(rel) = &d.relief {
         // relief texture is synchronized before render::paint
         let (mw, mh) = rel.size();
-        let r = Rect::from_two_pos(to_s([rel.x, rel.y]), to_s([rel.x + mw, rel.y + mh]));
+        let on = [rel.x, rel.y, rel.x + mw, rel.y + mh];
+        let mat = th.material(&patiocnc_core::sheets::at(d, on).stock.mat);
+        let r = Rect::from_two_pos(to_s([on[0], on[1]]), to_s([on[2], on[3]]));
         if let Some((_, tex)) = &app.canvas.relief_tex {
             painter.image(
                 tex.id(),
@@ -247,8 +218,7 @@ pub(super) fn paint(
             egui::StrokeKind::Middle,
         );
     }
-    let (zx, zy) = d.stock.work_zero_xy();
-    let z = to_s([zx, zy]);
+    let z = to_s([zero.0, zero.1]);
     painter.line_segment(
         [z - Vec2::new(8.0, 0.0), z + Vec2::new(8.0, 0.0)],
         Stroke::new(2.0_f32, Color32::RED),

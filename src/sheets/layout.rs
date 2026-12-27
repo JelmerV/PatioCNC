@@ -47,7 +47,7 @@ const ROW: usize = 5;
 
 type Box4 = [f64; 4];
 
-fn join(a: Box4, b: Box4) -> Box4 {
+pub(super) fn join(a: Box4, b: Box4) -> Box4 {
     [
         a[0].min(b[0]),
         a[1].min(b[1]),
@@ -122,6 +122,33 @@ pub(crate) fn room_for(d: &ProjectData, w: f64, h: f64) -> Result<[f64; 2], Shee
         return Err(SheetError::Place);
     }
     Ok([x, y])
+}
+
+/// Where a second sheet like the first would lie under everything with an operation that is wholly beside the first, in the middle of it
+/// when there is room. `None` with several sheets, when nothing lies beside the first, or when one sheet cannot hold it all.
+pub fn room_here(d: &ProjectData) -> Option<[f64; 2]> {
+    if super::several(d) {
+        return None;
+    }
+    let first = [0.0, 0.0, d.stock.w, d.stock.h];
+    let meets = |a: &Box4, b: &Box4| a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    let cut = crate::expand::for_cutting(d);
+    let b = (cut.as_ref().loops.iter().filter(|l| !l.ops.is_empty()))
+        .filter_map(shapes::bbox)
+        .filter(|b| !meets(b, &first))
+        .reduce(join)?;
+    let places = |axis: usize, size: f64| {
+        let (lo, hi) = (b[axis], b[axis + 2]);
+        let (least, most) = ((hi - size).ceil(), lo.floor());
+        let middle = ((lo + hi - size) / 2.0).round();
+        (least <= most).then(|| [middle.clamp(least, most), most, least])
+    };
+    let (xs, ys) = (places(0, d.stock.w)?, places(1, d.stock.h)?);
+    let at = (ys.iter()).flat_map(|y| xs.iter().map(move |x| [*x, *y]));
+    at.into_iter().find(|[x, y]| {
+        let new = [*x, *y, x + d.stock.w, y + d.stock.h];
+        !meets(&new, &first) && x.abs().max(y.abs()) <= MAX_MM
+    })
 }
 
 /// Whether one of `shapes`, meant for sheet `id`, touches another sheet of the project.

@@ -104,6 +104,7 @@ impl App {
                         notice("message", message, &mut |ui| {
                             crate::panels::message_bar(ui, &mut app.ui);
                             app.import_buttons(ui);
+                            app.undo_button(ui);
                         });
                         notice("crash", crash, &mut |ui| {
                             crate::crash::bar(ui, &mut app.ui.crash_report, app.ui.theme.dark);

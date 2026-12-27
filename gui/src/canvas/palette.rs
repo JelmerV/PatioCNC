@@ -623,7 +623,7 @@ fn menu_pos(ctx: &egui::Context, id: egui::Id, at: Pos2, left_x: f32, up_y: f32)
 }
 
 /// A row that opens a small menu of choices at its right (a drawn arrow marks it: the glyph is not in the font); returns the choice clicked.
-fn submenu(
+pub(super) fn submenu(
     ctx: &egui::Context,
     ui: &mut Ui,
     key: &str,
@@ -679,13 +679,21 @@ fn submenu(
                     }
                     // a justified column takes all the width it is offered: give it just enough
                     ui.set_width(w.max(100.0));
-                    ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
-                        for (i, t) in items.iter().enumerate() {
-                            if ui.button(*t).clicked() {
-                                chosen = Some(i);
-                            }
-                        }
-                    });
+                    let high = super::central_rect(ctx).height() * 0.7;
+                    egui::ScrollArea::vertical()
+                        .max_height(high)
+                        .show(ui, |ui| {
+                            ui.with_layout(
+                                egui::Layout::top_down_justified(egui::Align::LEFT),
+                                |ui| {
+                                    for (i, t) in items.iter().enumerate() {
+                                        if ui.button(*t).clicked() {
+                                            chosen = Some(i);
+                                        }
+                                    }
+                                },
+                            );
+                        });
                 });
             });
         let at = ctx.input(|i| i.pointer.hover_pos());
@@ -801,6 +809,9 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                             }
                         }
                     }
+                    if patiocnc_core::sheets::several(app.doc.data()) {
+                        close |= super::sheets::move_to(ctx, ui, app);
+                    }
                     if whole && app.menu_item(ui, A::Align) {
                         close = true;
                     }
@@ -850,7 +861,7 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
             });
         });
     // a click anywhere else, or Esc, closes it
-    let sub_rect = ["mirror", "layer"]
+    let sub_rect = ["mirror", "layer", "sheet"]
         .iter()
         .filter_map(|k| ctx.memory(|m| m.area_rect(egui::Id::unique(("sub_area", *k)))))
         .reduce(|a, b| a.union(b));

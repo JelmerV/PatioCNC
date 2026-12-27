@@ -126,12 +126,10 @@ impl App {
                 NoteUntil::Fits(ids) => {
                     let ids = ids.iter().copied().collect();
                     let there = patiocnc_core::parts::lift::placed_shapes(d, &ids);
-                    match shapes::bbox_many(there.iter()) {
-                        Some(b) => {
-                            (b[2] - b[0]) <= d.stock.w + 1e-6 && (b[3] - b[1]) <= d.stock.h + 1e-6
-                        }
-                        None => true,
-                    }
+                    shapes::bbox_many(there.iter()).is_none_or(|b| {
+                        let on = patiocnc_core::sheets::at(d, b).stock;
+                        (b[2] - b[0]) <= on.w + 1e-6 && (b[3] - b[1]) <= on.h + 1e-6
+                    })
                 }
                 NoteUntil::Closed(ids) => !(d.loops.iter())
                     .chain(d.parts.iter().flat_map(|p| &p.loops))
@@ -755,7 +753,6 @@ impl App {
         if !snap.osnap_on {
             return vec![None; ps.len()];
         }
-        let d = self.doc.data();
         let around = ps
             .iter()
             .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
@@ -767,9 +764,9 @@ impl App {
                 ]
             });
         let near = self.snap_shapes(around);
-        let stock = (d.stock.w, d.stock.h);
+        let sheets = self.sheet_rects();
         ps.iter()
-            .map(|&p| crate::osnap::find_in(near.iter().copied(), stock, p, snap.tol_mm))
+            .map(|&p| crate::osnap::find_in(near.iter().copied(), &sheets, p, snap.tol_mm))
             .collect()
     }
 
@@ -784,15 +781,15 @@ impl App {
             .collect()
     }
 
+    /// `p` on the grid, which starts at the corner of the active sheet.
     pub fn grid_snap(&self, p: [f64; 2]) -> [f64; 2] {
-        if self.canvas.snap.snap_on && self.canvas.snap.snap_mm > 1e-6 {
-            [
-                (p[0] / self.canvas.snap.snap_mm).round() * self.canvas.snap.snap_mm,
-                (p[1] / self.canvas.snap.snap_mm).round() * self.canvas.snap.snap_mm,
-            ]
-        } else {
-            p
+        let step = self.canvas.snap.snap_mm;
+        if !self.canvas.snap.snap_on || step <= 1e-6 {
+            return p;
         }
+        let sheet = self.sheet();
+        let on = |v: f64, corner: f64| corner + ((v - corner) / step).round() * step;
+        [on(p[0], sheet.x), on(p[1], sheet.y)]
     }
 }
 

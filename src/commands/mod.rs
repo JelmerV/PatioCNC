@@ -470,20 +470,18 @@ pub fn set_relief(
     })
 }
 
-/// Changes the clamp list with `f` (move one, add one, remove one).
+/// Changes the clamps that `sheet` is cut with, its own or the shared ones, with `f` (move one, add one, remove one).
 pub fn edit_clamps(
     doc: &mut Document,
+    sheet: ObjectId,
     label: Option<&str>,
     continuous: bool,
     f: impl FnOnce(&mut Vec<crate::model::Clamp>),
 ) -> Result<Outcome<()>, EditError> {
-    let mut v = doc.data().clamps.clone();
+    let d = doc.data();
+    let mut v = crate::sheets::or_first(d, sheet).clamps.to_vec();
     f(&mut v);
-    let changes = if v != doc.data().clamps {
-        vec![Change::SetClamps(v)]
-    } else {
-        vec![]
-    };
+    let changes = sheets::clamp_changes(d, sheet, v);
     commit(doc, label, changes, continuous)
 }
 

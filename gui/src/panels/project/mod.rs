@@ -19,6 +19,9 @@ mod operations;
 pub use cards::show_setting;
 pub use navigator::show_objects;
 mod placement;
+mod sheets;
+pub(crate) use sheets::board;
+pub use sheets::SheetRow;
 
 use imports::{imports_section, Card, GroupAct};
 use operations::{operations_section, OpListCtx, OpListState};
@@ -149,18 +152,28 @@ impl App {
             return true;
         }
         if subject == Subject::Job {
-            ui.horizontal_wrapped(|ui| {
-                ui.heading(tr("Job setup"));
-                if self.ui.step != Step::Design && self.ui.inspector.is_some() {
-                    let back = if self.ui.step == Step::Export {
-                        tr("Back to summary")
-                    } else {
-                        tr("Operations")
-                    };
-                    if ui.button(back).clicked() {
-                        self.ui.inspector = None;
+            let several = patiocnc_core::sheets::several(self.doc.data());
+            let back = self.ui.step != Step::Design && self.ui.inspector.is_some();
+            if several {
+                self.sheet_heading(ui);
+            }
+            let line = (!several || back).then_some(());
+            line.map(|()| {
+                ui.horizontal_wrapped(|ui| {
+                    if !several {
+                        ui.heading(tr("Job setup"));
                     }
-                }
+                    if back {
+                        let back = if self.ui.step == Step::Export {
+                            tr("Back to summary")
+                        } else {
+                            tr("Operations")
+                        };
+                        if ui.button(back).clicked() {
+                            self.ui.inspector = None;
+                        }
+                    }
+                })
             });
         }
         project_panel(ui, self, subject);
@@ -275,42 +288,59 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
             } = app;
             let presets = prefs.operation_presets.clone();
             if let Some(found) = drawing_warnings.as_deref().filter(|f| !f.is_empty()) {
-                drawing_warnings_card(ui, doc.data(), found);
+                // those of another sheet are counted on its row in the list
+                let k = patiocnc_core::sheets::index_of(doc.data(), sheet);
+                let here: Vec<_> = (found.iter())
+                    .filter(|f| f.sheet.is_none() || f.sheet == k)
+                    .cloned()
+                    .collect();
+                drawing_warnings_card(ui, doc.data(), &here);
             }
-            if job && crate::widgets::sidebar_header(ui, "machine", tr("Machine")) {
-                ui.horizontal(|ui| {
-                    let mw = (ui.available_width() - 10.0).max(80.0);
-                    egui::ComboBox::from_id_salt("project_machine")
-                        .width(mw)
-                        .selected_text(elide(ui, &mach_name, mw - 30.0))
-                        .show_ui(ui, |ui| {
-                            for (id, name) in &mach_names {
-                                if ui.selectable_label(*id == mach_cur, name).clicked()
-                                    && *id != mach_cur
-                                {
-                                    mach_pick = Some(id.clone());
+            let mut machine = |ui: &mut Ui| {
+                if crate::widgets::sidebar_header(ui, "machine", tr("Machine")) {
+                    ui.horizontal(|ui| {
+                        let mw = (ui.available_width() - 10.0).max(80.0);
+                        egui::ComboBox::from_id_salt("project_machine")
+                            .width(mw)
+                            .selected_text(elide(ui, &mach_name, mw - 30.0))
+                            .show_ui(ui, |ui| {
+                                for (id, name) in &mach_names {
+                                    if ui.selectable_label(*id == mach_cur, name).clicked()
+                                        && *id != mach_cur
+                                    {
+                                        mach_pick = Some(id.clone());
+                                    }
                                 }
-                            }
-                            ui.separator();
-                            if ui
-                                .selectable_label(false, tr("Manage machines…"))
-                                .tip(tr("Create and edit machines"))
-                                .clicked()
-                            {
-                                open_machines = true;
-                                ui.close();
-                            }
-                        });
-                });
-                ui.weak(&mach_area);
-            }
+                                ui.separator();
+                                if ui
+                                    .selectable_label(false, tr("Manage machines…"))
+                                    .tip(tr("Create and edit machines"))
+                                    .clicked()
+                                {
+                                    open_machines = true;
+                                    ui.close();
+                                }
+                            });
+                    });
+                    ui.weak(&mach_area);
+                }
+            };
             let d = doc.data();
             let out = &mut asked;
             if job {
-                stock_card(ui, d, out);
-                clamps_card(ui, d, show_clamps, out);
+                let on = patiocnc_core::sheets::or_first(d, sheet);
+                // with several sheets the form is about the active one, and the machine is for them all
+                let several = patiocnc_core::sheets::several(d);
+                if !several {
+                    machine(ui);
+                }
+                stock_card(ui, d, &on, out);
+                clamps_card(ui, d, &on, show_clamps, out);
                 if design {
-                    imports_section(ui, d, edit_ver, rebuilding, &mut group_act, out);
+                    imports_section(ui, d, &on, edit_ver, rebuilding, &mut group_act, out);
+                }
+                if several {
+                    machine(ui);
                 }
             }
             if ops {

@@ -433,8 +433,7 @@ fn a_clamp_in_the_drawing_names_the_operations_of_now() {
     let hits = vec![hit(Some(0), Kind::Clamp), hit(Some(0), Kind::Holder)];
     let show = |rig: &mut Rig, hits: Vec<(usize, Finding)>| {
         let st = &mut rig.app.tp.state;
-        st.clamp_hits = patiocnc_core::checks::clamp_hits(&hits);
-        st.clamps_checked = 1;
+        st.clamp_hits = crate::app::toolpaths::ClampHits::of(&hits, rig.app.doc.data());
         st.checks.set(hits, rig.app.doc.data());
         st.checks_ver = st.out_ver;
         rig.app.tp.jobs.checks_job = None;
@@ -504,6 +503,8 @@ fn a_finding_of_a_sheet_says_which() {
     let mut rig = Rig::new(WINDOW, 1.);
     let first = patiocnc_core::ids::ObjectId::NONE;
     patiocnc_core::commands::sheets::duplicate(&mut rig.app.doc, first).unwrap();
+    rig.app
+        .edit(None, |d| d.sheets[0].stock.name = "Back".into());
     rig.app.regenerate();
     rig.app.finish_checks();
     rig.plant(vec![found(Kind::TooDeep, DEEP)]);
@@ -511,8 +512,10 @@ fn a_finding_of_a_sheet_says_which() {
     // (the switch of the sheets names them too)
     let tags = |rig: &Rig| {
         let list = rig.at();
-        let mut all = rig.texts("Sheet 2");
-        all.retain(|(r, _)| list.contains_rect(*r));
+        let mut all = rig.texts("Back");
+        // the drawing under the list has the sheet's label
+        let label = rig.texts("2 Back");
+        all.retain(|t| list.contains_rect(t.0) && !label.contains(t));
         all
     };
     assert_eq!(tags(&rig).len(), 0);

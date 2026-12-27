@@ -381,6 +381,7 @@ impl App {
         let ctx = &root.ctx().clone();
         usage::input(ctx);
         self.drawing_pressed(ctx);
+        self.follow_selection();
         navigation::begin_frame(ctx);
         self.canvas.solo_op = self
             .canvas

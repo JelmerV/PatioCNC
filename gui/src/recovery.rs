@@ -373,6 +373,10 @@ impl State {
         };
         format!("{} · {detail}", tr("Unsaved changes"))
     }
+    pub fn scanning(&self) -> bool {
+        self.scan.is_some()
+    }
+
     pub fn prompt(&self) -> bool {
         self.open && !self.candidates.is_empty()
     }

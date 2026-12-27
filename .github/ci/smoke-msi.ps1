@@ -10,7 +10,10 @@ $shortcut = Join-Path $programs 'PatioCNC\PatioCNC.lnk'
 function Invoke-Installer($operation, $logName) {
     $log = Join-Path $env:RUNNER_TEMP $logName
     $arguments = "$operation `"$msi`" /qn /norestart /L*v `"$log`""
+    $before = @(Get-Process -Name PatioCNC -ErrorAction SilentlyContinue).Id
     $process = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
+    $started = Get-Process -Name PatioCNC -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $before }
+    if ($started) { throw "Silent $operation launched PatioCNC" }
     if ($process.ExitCode -ne 0) {
         Get-Content -LiteralPath $log -Tail 35 -ErrorAction SilentlyContinue
         throw "Windows Installer $operation exited with $($process.ExitCode)"

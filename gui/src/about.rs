@@ -33,7 +33,11 @@ fn github_mark(ctx: &egui::Context, dark_theme: bool) -> Option<egui::TextureHan
     Some(t)
 }
 
-fn png_texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> Option<egui::TextureHandle> {
+pub(crate) fn png_texture(
+    ctx: &egui::Context,
+    name: &str,
+    bytes: &[u8],
+) -> Option<egui::TextureHandle> {
     let mut reader = png::Decoder::new(bytes).read_info().ok()?;
     let mut buf = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut buf).ok()?;

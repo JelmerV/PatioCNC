@@ -59,7 +59,15 @@ fn language(ui: &mut egui::Ui) {
     }
 }
 
-pub(super) fn show(ui: &mut egui::Ui, app: &mut App) {
+pub(super) enum Choice {
+    Action(ActionId),
+    Configure,
+    Blank,
+}
+
+/// Leave dispatch to the setup window so rendering cannot change the active document.
+pub(super) fn show(ui: &mut egui::Ui) -> Option<Choice> {
+    let mut choice = None;
     language(ui);
     ui.add_space(16.0);
     title(ui, tr("Welcome to PatioCNC"));
@@ -71,7 +79,9 @@ pub(super) fn show(ui: &mut egui::Ui, app: &mut App) {
     ui.add_space(12.0);
     let size = egui::vec2(ui.available_width(), 40.0);
     let sample = crate::theme::components::primary(ui, tr("Explore a sample")).min_size(size);
-    app.action_button(ui, ActionId::SampleNamePlate, sample);
+    if ui.add(sample).clicked() {
+        choice = Some(Choice::Action(ActionId::SampleNamePlate));
+    }
     ui.add_space(6.0);
     sub(
         ui,
@@ -82,17 +92,18 @@ pub(super) fn show(ui: &mut egui::Ui, app: &mut App) {
         .add(egui::Button::new(tr("Set up my CNC machine")).min_size(size))
         .clicked()
     {
-        app.ui.setup.entry = Entry::FromWelcome;
+        choice = Some(Choice::Configure);
     }
     ui.add_space(6.0);
-    app.action_button(
-        ui,
-        ActionId::Open,
-        egui::Button::new(tr("Open project…")).min_size(size),
-    );
+    if ui
+        .add(egui::Button::new(tr("Open project…")).min_size(size))
+        .clicked()
+    {
+        choice = Some(Choice::Action(ActionId::Open));
+    }
     ui.add_space(14.0);
     if ui.link(tr("Start with a blank project")).clicked() {
-        app.complete_welcome();
+        choice = Some(Choice::Blank);
     }
     ui.add_space(6.0);
     ui.weak(format!(
@@ -101,6 +112,7 @@ pub(super) fn show(ui: &mut egui::Ui, app: &mut App) {
         tr("Setup assistant"),
         tr("Quick tour")
     ));
+    choice
 }
 
 pub(super) fn picture(ui: &mut egui::Ui, rect: egui::Rect) {

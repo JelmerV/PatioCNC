@@ -1217,6 +1217,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     }
     let (mut next, mut back, mut done, mut skip) = (false, false, false, false);
     dim(ctx);
+    let mut choice = None;
     let welcome = app.ui.setup.entry == Entry::Welcome;
     let popup = crate::widgets::any_popup_open(ctx);
     let name = if welcome {
@@ -1244,7 +1245,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 if welcome {
                     egui::ScrollArea::vertical().id_salt("welcome").max_height(body_h).show_following(ui, |ui| {
                         ui.set_width(pane_w - 14.0);
-                        welcome::show(ui, app);
+                        choice = welcome::show(ui);
                     });
                     return;
                 }
@@ -1285,6 +1286,14 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         });
         ui.add_space(4.0);
     }));
+    if let Some(choice) = choice {
+        match choice {
+            welcome::Choice::Action(id) => app.run_action(ctx, id),
+            welcome::Choice::Configure => app.ui.setup.entry = Entry::FromWelcome,
+            welcome::Choice::Blank => app.complete_welcome(),
+        }
+        return;
+    }
     if next {
         app.ui.setup.step += 1;
     }

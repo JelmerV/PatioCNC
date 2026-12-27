@@ -101,7 +101,8 @@ pub fn read(resp: &Response, mode: Mode, can_start: bool) -> Motion {
     });
     let mut pan = Vec2::ZERO;
     let mut zoom = 1.;
-    if focused && resp.hovered() {
+    // the system sends the wheel to the window under the pointer, also when another one has the focus
+    if resp.hovered() {
         let (source, delta, pinch) =
             ctx.input(|i| (i.scroll_source(), i.smooth_scroll_delta, i.zoom_delta()));
         let owner = Id::unique("scroll owner");
@@ -144,6 +145,35 @@ mod tests {
         }
         assert_eq!(scroll(Mode::Trackpad, None, d, 1.), (d, 1.));
         assert!(scroll(Mode::Automatic, None, d, 1.).1 < 1.);
+    }
+
+    #[test]
+    fn the_wheel_zooms_a_window_that_does_not_have_the_focus() {
+        use egui::{Event, Modifiers, MouseWheelUnit, RawInput, Sense, TouchPhase};
+        let ctx = Context::default();
+        let mut zoom = 1.;
+        for _ in 0..2 {
+            let events = vec![
+                Event::PointerMoved(egui::pos2(40., 40.)),
+                Event::MouseWheel {
+                    unit: MouseWheelUnit::Line,
+                    delta: Vec2::new(0., 1.),
+                    phase: TouchPhase::Move,
+                    modifiers: Modifiers::NONE,
+                    source: Source::Wheel,
+                },
+            ];
+            let input = RawInput {
+                focused: false,
+                events,
+                ..Default::default()
+            };
+            let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                let resp = ui.allocate_response(Vec2::splat(200.), Sense::click_and_drag());
+                zoom = read(&resp, Mode::Automatic, true).zoom;
+            });
+        }
+        assert!(zoom > 1.);
     }
 
     #[test]

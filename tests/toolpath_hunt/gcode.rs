@@ -34,8 +34,6 @@ pub struct Step {
     pub tool: Option<usize>,
     /// Spindle speed, 0 when it stands still.
     pub rpm: f64,
-    /// The operation's comment said "finishing pass" for the lines this step is in.
-    pub finishing: bool,
     /// Length and drop of the whole move the step is a piece of (an arc is one move).
     pub whole: [f64; 2],
 }
@@ -133,7 +131,6 @@ struct Reader {
     op: Option<usize>,
     tool: Option<usize>,
     pending: Option<f64>,
-    finishing: bool,
     /// A person had the machine in hand at a stop, and the program has not said since where X, Y and Z are. Whoever changes a tool
     /// or touches it off jogs the machine.
     lost: [bool; 3],
@@ -195,7 +192,6 @@ impl Reader {
                 .and_then(|_| number_after(n, "Operation "))
             {
                 self.op = Some((v as usize).saturating_sub(1));
-                self.finishing = n.contains("finishing pass");
             }
             return;
         }
@@ -423,7 +419,6 @@ impl Reader {
             op: self.op,
             tool: self.tool,
             rpm: self.rpm,
-            finishing: self.finishing,
             whole: whole.unwrap_or([len, (a[2] - b[2]).max(0.0)]),
         });
     }
@@ -443,7 +438,6 @@ pub fn read(lines: &[String]) -> Text {
         op: None,
         tool: None,
         pending: None,
-        finishing: false,
         lost: [false; 3],
         touched_off: false,
         stopped: false,

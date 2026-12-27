@@ -51,8 +51,11 @@ which is not changed. PutiaCNC projects still open.
 - **Changing the tool** of an operation resets its custom feeds, and a pass that is too deep for the new tool.
 - **Corner relief with a *Corners* tool:** that tool now cuts the dogbones or T-bones, sized to its own diameter.
 - **Hidden corner relief:** *T-bone, short wall* cuts the notch into the side of a tenon, so the joint hides it.
+- **Welcome to PatioCNC.** Explore an engraved sample in 3D, set up your machine, open a project or start with a blank drawing. Review the settings before applying them.
+- **The setup assistant** never replaces machines or tools you already have, and waits when you start PatioCNC by opening a project.
 - **A slow or missing network folder no longer freezes the window.**
 - **Click a toolpath** to select its operation.
+- **Space + drag moves the view**, in the drawing and in 3D. On a Mac, two fingers move it and a pinch zooms, and a project opens from Finder.
 - **Fixed for GRBL:** the notes at the top of a program with a tool change could stop it with an error or a feed hold. Warnings there are now
   in capitals. In pause messages, tool names and comments, `!` is left out and `~` becomes `-`.
 - **Fixed for large transparent pictures:** no dark edge or groove any more around the picture when you trace it or make a relief of it.

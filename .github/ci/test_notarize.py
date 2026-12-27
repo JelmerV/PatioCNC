@@ -27,6 +27,7 @@ case "${0##*/} $1" in
       CFBundleShortVersionString) echo 1.0 ;;
     esac ;;
   'base64 -D') cat ;;
+  'xcrun notarytool') echo '{"id": "test-id"}'; exit "${NOTARY_EXIT:-0}" ;;
 esac
 """)
             stub.chmod(0o700)
@@ -41,6 +42,7 @@ esac
                                     capture_output=True, text=True)
             self.assertFalse(list(root.glob("patio-sign.*")))
             calls = root / "calls"
+            self.output = result.stdout
             return result.returncode, calls.read_text() if calls.exists() else ""
 
     def test_ref_and_credential_checks_precede_keychain(self):
@@ -55,6 +57,12 @@ esac
         self.assertNotEqual(code, 0)
         self.assertNotIn("xcrun stapler", calls)
         self.assertTrue(calls.endswith("security delete-keychain\n"))
+
+    def test_a_failed_submission_still_names_its_id(self):
+        code, calls = self.simulate(NOTARY_EXIT="1")
+        self.assertNotEqual(code, 0)
+        self.assertIn("test-id", self.output)
+        self.assertNotIn("xcrun stapler", calls)
 
     def test_two_submissions_and_cleanup(self):
         code, calls = self.simulate()

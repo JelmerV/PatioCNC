@@ -1,0 +1,187 @@
+//! First launch shares the normal open and sample actions, including their failure paths.
+use super::*;
+use crate::app::actions::ActionId;
+use patiocnc_core::i18n;
+
+#[derive(Default, PartialEq)]
+pub(super) enum Entry {
+    #[default]
+    Assistant,
+    Welcome,
+    FromWelcome,
+}
+
+impl Wizard {
+    pub fn welcome(&mut self, fresh: bool) {
+        self.start(fresh);
+        self.entry = Entry::Welcome;
+    }
+
+    /// The assistant is being filled in. The welcome gives way to a project that is opened.
+    #[cfg(any(target_os = "macos", test))]
+    pub fn busy(&self) -> bool {
+        self.open && self.entry != Entry::Welcome
+    }
+}
+impl App {
+    /// Only a successful open, sample or explicit blank start suppresses the next welcome.
+    pub fn complete_welcome(&mut self) {
+        if self.ui.setup.open && self.ui.setup.entry == Entry::Welcome {
+            self.ui.setup.open = false;
+            self.remember_start();
+        }
+    }
+}
+impl Wizard {
+    pub(super) fn cancel(&mut self) {
+        if self.entry == Entry::FromWelcome {
+            self.welcome(self.first);
+        } else {
+            self.open = false;
+        }
+    }
+}
+
+fn language(ui: &mut egui::Ui) {
+    let now = i18n::language();
+    let mut selected = now;
+    ui.horizontal(|ui| {
+        ui.label(tr("Language"));
+        let name = i18n::LANGUAGES
+            .iter()
+            .find(|(code, _, _)| *code == now)
+            .map_or(now, |(_, name, _)| *name);
+        egui::ComboBox::from_id_salt("welcome_language")
+            .selected_text(name)
+            .show_ui(ui, |ui| {
+                for &(code, name, _) in i18n::LANGUAGES {
+                    ui.selectable_value(&mut selected, code, name);
+                }
+            });
+    });
+    if selected != now {
+        i18n::set_language(selected);
+        crate::prefs::modify(|s| s.language = Some(selected.into()));
+    }
+}
+
+pub(super) enum Choice {
+    Action(ActionId),
+    Configure,
+    Blank,
+}
+
+/// Leave dispatch to the setup window so rendering cannot change the active document.
+pub(super) fn show(ui: &mut egui::Ui) -> Option<Choice> {
+    let mut choice = None;
+    language(ui);
+    ui.add_space(16.0);
+    title(ui, tr("Welcome to PatioCNC"));
+    ui.add_space(8.0);
+    sub(
+        ui,
+        tr("Preview an engraved name plate in 3D. No machine needed."),
+    );
+    ui.add_space(12.0);
+    let size = egui::vec2(ui.available_width(), 40.0);
+    let sample = crate::theme::components::primary(ui, tr("Explore a sample")).min_size(size);
+    if ui.add(sample).clicked() {
+        choice = Some(Choice::Action(ActionId::SampleNamePlate));
+    }
+    ui.add_space(6.0);
+    sub(
+        ui,
+        tr("Before cutting, check your machine, stock, zero, tools and feeds."),
+    );
+    ui.add_space(18.0);
+    if ui
+        .add(egui::Button::new(tr("Set up my CNC machine")).min_size(size))
+        .clicked()
+    {
+        choice = Some(Choice::Configure);
+    }
+    ui.add_space(6.0);
+    if ui
+        .add(egui::Button::new(tr("Open project…")).min_size(size))
+        .clicked()
+    {
+        choice = Some(Choice::Action(ActionId::Open));
+    }
+    ui.add_space(14.0);
+    if ui.link(tr("Start with a blank project")).clicked() {
+        choice = Some(Choice::Blank);
+    }
+    ui.add_space(6.0);
+    ui.weak(format!(
+        "{} → {}  ·  {}",
+        tr("Help"),
+        tr("Setup assistant"),
+        tr("Quick tour")
+    ));
+    choice
+}
+
+pub(super) fn picture(ui: &mut egui::Ui, rect: egui::Rect) {
+    let id = egui::Id::unique("welcome_plate");
+    let texture = ui
+        .ctx()
+        .data(|d| d.get_temp::<egui::TextureHandle>(id))
+        .or_else(|| {
+            let t = crate::about::png_texture(
+                ui.ctx(),
+                "name_plate",
+                include_bytes!("../../../assets/brand/name-plate.png"),
+            )?;
+            ui.ctx().data_mut(|d| d.insert_temp(id, t.clone()));
+            Some(t)
+        });
+    if let Some(t) = texture {
+        let size = t.resolution_vec2() * (rect.width() / t.resolution_vec2().x);
+        egui::Image::new(&t)
+            .corner_radius(crate::theme::radius::M)
+            .paint_at(ui, egui::Rect::from_center_size(rect.center(), size));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn closing_is_temporary_and_cancel_returns_to_welcome() {
+        let mut w = Wizard::default();
+        w.welcome(false);
+        w.entry = Entry::FromWelcome;
+        w.cancel();
+        assert!(w.open && !w.first && w.entry == Entry::Welcome);
+        w.cancel();
+        assert!(!w.open);
+        assert_ne!(crate::prefs::load().setup_done, Some(true));
+    }
+
+    #[test]
+    fn failed_open_can_be_retried_and_success_dismisses_welcome() {
+        let mut app = App::new(None);
+        app.ui.setup.welcome(true);
+        let path = crate::toolmgr::config_dir().unwrap().join("example.patio");
+        app.open(path.to_str().unwrap());
+        assert!(app.ui.setup.open);
+        assert_ne!(crate::prefs::load().setup_done, Some(true));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, patiocnc_core::save_project(app.doc.file()).unwrap()).unwrap();
+        app.open(path.to_str().unwrap());
+        assert!(!app.ui.setup.open);
+        assert_eq!(crate::prefs::load().setup_done, Some(true));
+    }
+
+    #[test]
+    fn sample_is_unsaved_and_counts_as_a_successful_start() {
+        let mut app = App::new(None);
+        app.ui.setup.welcome(true);
+        app.request(crate::app::Action::Sample(
+            patiocnc_core::sample::Kind::NamePlate,
+        ));
+        assert!(app.doc.dirty() && app.doc.path().is_empty());
+        assert!(!app.ui.setup.open);
+        assert_eq!(crate::prefs::load().setup_done, Some(true));
+    }
+}

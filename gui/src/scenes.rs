@@ -954,6 +954,9 @@ impl App {
         }
         if let Some(v) = &s.show_setup {
             a.ui.setup.start(v != "again");
+            if v == "welcome" {
+                a.ui.setup.welcome(true);
+            }
             if s.setup_inches {
                 a.ui.setup.inches = true;
                 a.ui.setup.machine.inches = true;

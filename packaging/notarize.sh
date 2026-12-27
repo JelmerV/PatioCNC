@@ -26,6 +26,8 @@ password=$(openssl rand -hex 32)
 security create-keychain -p "$password" "$keychain"
 security set-keychain-settings -lut 7200 "$keychain"
 security unlock-keychain -p "$password" "$keychain"
+# codesign looks for the certificate chain in the search list only
+security list-keychains -d user -s "$keychain"
 security import "$private/cert.p12" -k "$keychain" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign
 unset MAC_CERT_PASSWORD
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
@@ -37,8 +39,12 @@ sign() {
     codesign --force --keychain "$keychain" --sign "$identity" --timestamp "$@"
 }
 notarize() {
-    xcrun notarytool submit "$1" --key "$private/notary.p8" --key-id "$MAC_KEY_ID" \
-        --issuer "$MAC_ISSUER_ID" --wait --timeout 30m --output-format json > "$private/result.json"
+    if ! xcrun notarytool submit "$1" --key "$private/notary.p8" --key-id "$MAC_KEY_ID" \
+        --issuer "$MAC_ISSUER_ID" --wait --timeout 30m --output-format json > "$private/result.json"; then
+        # such as a timeout: the submission ID is needed to look it up later
+        cat "$private/result.json"
+        exit 1
+    fi
     plutil -extract id raw "$private/result.json"
     [[ $(plutil -extract status raw "$private/result.json") == Accepted ]] || {
         echo "Apple did not accept the submission. Check the submission ID above." >&2

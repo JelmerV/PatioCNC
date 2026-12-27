@@ -25,14 +25,14 @@ For a dry run, manually run **Release builds** with draft creation disabled and 
 
 ## Test and promote
 
-1. Inspect the draft notes and attached assets. Expect a Windows MSI and portable ZIP, a universal Mac DMG, a Linux AppImage and its zsync file. Test the files from the draft on their respective systems. Public download links may not work until publication.
+1. Inspect the draft notes and attached assets. Expect a Windows MSI and portable ZIP, a universal Mac DMG and its `.sha256` file, a Linux AppImage and its zsync file. Test the files from the draft on their respective systems. Public download links may not work until publication.
 2. Keep **Set as a pre-release** checked and publish for testers. Verify the four links above the changelog while signed out. Share the version-specific release URL with testers.
 3. After testing, edit that same release, clear **Set as a pre-release**, choose **Set as the latest release** and save. Leave the tag and binaries unchanged.
 4. Check [Pages](../../.github/workflows/pages.yml) and the [download section](https://jelmerv.github.io/PatioCNC/#downloads). Publication and promotion deploy the current default branch. The site checks GitHub on each load, so a newer preview leaves an existing stable download in place. Before the first stable release the site offers a labeled preview. If the API fails, visitors can still browse GitHub Releases.
 
 ## Recovery
 
-- **Build failed** — Inspect the failed job. For a transient failure retry the failed job against the existing draft. For a full tag rerun, remove only the incomplete private draft first and retain its tag. If the source needs fixing, prepare a new version. Cancel or wait for running builds before you delete a draft or a tag.
+- **Build failed** — Inspect the failed job. For a transient failure retry the failed job against the existing draft. Before you retry the Mac job, delete its DMG and `.sha256` from the draft: files that are already there are kept, and a new DMG does not match an old checksum. For a full tag rerun, remove only the incomplete private draft first and retain its tag. If the source needs fixing, prepare a new version. Cancel or wait for running builds before you delete a draft or a tag.
 - **Never rerun a build after publishing.** A file that is already on the release is kept, but a missing one would be added to a public release.
 - **Bad public build** — Mark the previous known-good stable release as latest and warn users in the affected release notes. Verify the website again. Publish fixes under a fresh version instead of moving a public tag.
 - **Pages failed** — Check deployment permissions and [Pages settings](website.md). Run Pages manually on main to retry without rebuilding the app.

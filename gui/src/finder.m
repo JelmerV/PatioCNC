@@ -5,7 +5,16 @@
 #import <objc/runtime.h>
 
 extern void patio_open(const char *path);
-extern void patio_quit(void);
+extern bool patio_quit(void);
+
+// A window that is covered, minimised or hidden draws no frames, and only a frame opens a file or asks about unsaved changes.
+static void bringForward(NSApplication *app) {
+    [app unhide:nil];
+    for (NSWindow *window in app.windows) {
+        if (window.miniaturized) [window deminiaturize:nil];
+    }
+    [app activateIgnoringOtherApps:YES];
+}
 
 static void openFiles(id self, SEL selector, NSApplication *app, NSArray<NSString *> *files) {
     for (NSString *file in files) {
@@ -13,11 +22,14 @@ static void openFiles(id self, SEL selector, NSApplication *app, NSArray<NSStrin
         if (path) patio_open(path);
     }
     [app replyToOpenOrPrint:NSApplicationDelegateReplySuccess];
+    bringForward(app);
 }
 
 static NSApplicationTerminateReply shouldTerminate(id self, SEL selector, NSApplication *app) {
-    // Let the same asynchronous save/discard flow handle Dock and menu Quit.
-    patio_quit();
+    // With nothing to lose, quit at once: refusing would also stop the Mac from logging out or shutting down.
+    if (patio_quit()) return NSTerminateNow;
+    // Otherwise let the same asynchronous save/discard flow handle Dock and menu Quit.
+    bringForward(app);
     return NSTerminateCancel;
 }
 

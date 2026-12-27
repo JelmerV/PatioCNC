@@ -131,6 +131,14 @@ impl Cutter {
             // how deep into the cut the spot is: judged at the nearest the axis comes
             return Some((z(t), at(near)));
         }
+        // A relief has many short sloping pieces. In the vertical plane through
+        // the sample parallel to travel, the ball cuts a circle of radius
+        // sqrt(r² - off²). Its lowest contact has a normal perpendicular to
+        // the ramp. Project that radius along travel, then clip to the piece.
+        if matches!(self.shape, Shape::Round {flat: 0., rs} if rs == self.r) {
+            let t = (mid - half * dz / (l2 + dz * dz).sqrt()).clamp(lo, hi);
+            return Some((z(t), at(t)));
+        }
         // lowest over the move: a scan (a cove is not convex), then a finer one around the best
         let (mut best, mut bt) = (f64::INFINITY, near);
         for k in 0..=8 {

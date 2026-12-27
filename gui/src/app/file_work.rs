@@ -333,6 +333,17 @@ impl App {
         waits
     }
 
+    /// Quitting now loses nothing: no unsaved changes, no file being written and no question open.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn nothing_to_lose(&self) -> bool {
+        !self.doc.dirty()
+            && self.canvas.part_edit.is_none()
+            && self.ui.pending.is_none()
+            && self.ui.after_save.is_none()
+            && !self.writing_files()
+            && self.ui.file_work.idle()
+    }
+
     /// The window is asked to close: whether it has to stay open for now, because a file is still being written (it closes by itself
     /// after that) or the project has unsaved changes (it asks). Closing it a second time does not wait for the file.
     pub fn hold_close(&mut self) -> bool {

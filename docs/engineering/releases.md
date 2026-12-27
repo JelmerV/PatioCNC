@@ -8,6 +8,8 @@ Select GitHub Actions under Settings → Pages. Check that the github-pages envi
 
 ## Stage a version
 
+For Developer ID distribution, use the [protected manual signing procedure](../macos-notarization.md) on main before creating a tag. Tag builds remain ad-hoc. Check the final DMG against its attached SHA-256 file before promotion. Never publish an incomplete draft.
+
 1. Merge the prepared changes into main and check CI. Match the version in the root, GUI and patio-verify Cargo manifests, Cargo.lock and the newest release in the [AppStream metadata](../../packaging/io.github.jelmerv.patiocnc.metainfo.xml).
 2. In [CHANGELOG.md](../../CHANGELOG.md), replace the Unreleased heading with the exact version heading, for example `## 0.10.0`. Put safety and compatibility notices above a line containing only `<!-- release-details -->`. The workflow collapses the text below that marker. Without a marker the entire section collapses.
 3. From the clean, reviewed commit, push a single new tag. Substitute the prepared version for the example.

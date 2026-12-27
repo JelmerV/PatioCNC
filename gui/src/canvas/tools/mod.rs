@@ -94,6 +94,16 @@ pub(crate) enum CanvasKey {
     },
 }
 
+/// Makes a shape of the path or line that is being drawn, as Enter does, before something closes the project.
+pub(crate) fn finish_line(app: &mut App) {
+    if !app.canvas.pen.is_empty() {
+        path::finish(app, false);
+    }
+    if !app.canvas.poly.is_empty() {
+        line::finish(app, false);
+    }
+}
+
 /// The plain key of a tool's action (V for Select, N for Edit points, ...).
 pub(crate) fn tool_key(t: &CanvasTool) -> Option<Key> {
     ACTIONS
@@ -149,7 +159,7 @@ pub(crate) struct ToolFrame<'a> {
     pub pointer: Option<[f64; 2]>,
     /// The keys of the frame's button event, else the keys held now.
     pub keys: Keys,
-    /// The same keys as egui reports them (Ctrl-click, the physical Control key, cycles overlapping shapes).
+    /// The same keys as egui reports them (Ctrl-click, on a Mac also Cmd-click, cycles overlapping shapes).
     pub mods: egui::Modifiers,
     /// What the step lets a press on the drawing do.
     pub policy: CanvasPolicy,

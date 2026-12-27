@@ -333,10 +333,12 @@ impl App {
         waits
     }
 
-    /// Quitting now loses nothing: no unsaved changes, no file being written and no question open.
+    /// Quitting now loses nothing: no unsaved changes, no line being drawn, no file being written and no question open.
     #[cfg(any(target_os = "macos", test))]
     pub(crate) fn nothing_to_lose(&self) -> bool {
         !self.doc.dirty()
+            && self.canvas.pen.is_empty()
+            && self.canvas.poly.is_empty()
             && self.canvas.part_edit.is_none()
             && self.ui.pending.is_none()
             && self.ui.after_save.is_none()
@@ -350,6 +352,7 @@ impl App {
         if self.ui.quit_ok {
             return false;
         }
+        crate::canvas::finish_line(self);
         if self.writing_files() && !self.ui.file_work.quitting {
             self.ui.file_work.quitting = true;
             return true;

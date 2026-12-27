@@ -79,7 +79,7 @@ fn handle_point(app: &App, d: PenDrag, raw: Pt, keys: Keys) -> Resolved {
 
 /// Makes the shape of the nodes placed so far and empties the tool. Closing a path that has no area makes it open; fewer than
 /// two nodes make nothing.
-fn finish(app: &mut App, close: bool) {
+pub(super) fn finish(app: &mut App, close: bool) {
     let closing = app.canvas.pen.closing_nodes();
     let nodes = std::mem::take(&mut app.canvas.pen.nodes);
     let nodes = if close { closing } else { nodes };

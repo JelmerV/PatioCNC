@@ -15,6 +15,11 @@ use std::collections::BTreeSet;
 
 /// The window's title for egui, and its width.
 const TITLE: &str = "Edit points";
+
+pub(crate) fn id() -> egui::Id {
+    csd::window_layer(TITLE).id
+}
+
 const WIDTH: f32 = 268.0;
 /// The room (points) the name of the shape keeps in the context row before the type buttons become a menu.
 const TITLE_ROOM: f32 = 150.0;

@@ -41,7 +41,7 @@ use self::render::{sync_textures, RenderPrep};
 pub(crate) use self::rulers::RULER;
 use self::snap::*;
 use self::tabs::*;
-pub(crate) use self::tools::{on_screen, CurveMarks, CurveMarksKey};
+pub(crate) use self::tools::{finish_line, on_screen, CurveMarks, CurveMarksKey};
 
 /// Whether Esc belongs to the drawing this frame: a session (tabs, points), an open tool window, a drag, rotate handles or a
 /// drawing tool. Those answer Esc before a docked inspector override is dismissed (a floating panel still closes first).
@@ -427,6 +427,17 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         interact_at: resp.interact_pointer_pos(),
         latest_at: ctx.input(|i| i.pointer.latest_pos()),
     };
+
+    // the press of a pan takes the keyboard from the typed values: they get it back
+    if let Some(d) = &mut app.canvas.dyn_in {
+        let by = |b| resp.dragged_by(b) || resp.drag_stopped_by(b);
+        d.focus |= nav.captured || by(PointerButton::Middle) || by(PointerButton::Secondary);
+        if nav.captured {
+            // Space went into the value before the button came down
+            let v = &mut d.vals[d.active];
+            v.truncate(v.trim_end().len());
+        }
+    }
 
     // ---------------------------------------------------------------- interaction
     let inter = if nav.captured {

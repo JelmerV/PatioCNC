@@ -169,7 +169,7 @@ pub(crate) struct Sample {
 /// - `keys`: the keys for this frame: those of a primary button event in it, else the keys held now. On the frame of the release they
 ///   are the release event's keys, so a key let go in the same frame does not change the shape that was previewed.
 /// - `pointer`: the pointer position, on the frame of the release where the button came up. `mods` are the same keys as egui reports them, for the shortcuts that are not about
-///   snapping (Ctrl-click cycles overlapping shapes, which is the physical Control key only).
+///   snapping (Ctrl-click cycles overlapping shapes, on a Mac Cmd-click too).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FrameInput {
     pub press: Option<Sample>,

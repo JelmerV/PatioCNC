@@ -187,7 +187,13 @@ pub(crate) fn lines(samples: &[P], closed: bool, f: &Fit) -> Option<Vec<P>> {
             return None;
         }
         if cursor < e.start {
-            out.extend(open(&p[cursor..=e.start], f));
+            let gap = &p[cursor..=e.start];
+            // A curve through the few points of a rounded or pointed end can loop back over itself.
+            if gap.len() <= 8 {
+                out.extend(gap);
+            } else {
+                out.extend(open(gap, f));
+            }
             out.pop();
         }
         out.push(a);
@@ -335,5 +341,54 @@ mod tests {
             })
             .collect();
         assert!(circle(&p, 1., 60.).is_none());
+    }
+
+    fn crosses_itself(p: &[P]) -> bool {
+        let ends = |i: usize| (p[i], p[(i + 1) % p.len()]);
+        let split = |a: (P, P), b: (P, P)| {
+            let d = sub(a.1, a.0);
+            cross(d, sub(b.0, a.0)) * cross(d, sub(b.1, a.0)) < 0.0
+        };
+        (0..p.len())
+            .any(|i| (i + 1..p.len()).any(|j| split(ends(i), ends(j)) && split(ends(j), ends(i))))
+    }
+
+    /// Long thin wedges, hard-edged as in a scan: the few points left at a tip must not make the outline cross itself.
+    #[test]
+    fn thin_wedges_do_not_cross_themselves() {
+        let mut crossed = vec![];
+        for turn in 0..60 {
+            for wide in [3.0, 5.0, 8.0] {
+                let (sin, cos) = (turn as f64 * PI / 30. + 0.05).sin_cos();
+                let mut b = Bitmap {
+                    w: 90,
+                    h: 90,
+                    luma: vec![255; 8100],
+                };
+                for (i, v) in b.luma.iter_mut().enumerate() {
+                    let (x, y) = ((i % 90) as f64 - 44.5, (i / 90) as f64 - 44.5);
+                    let (along, across) = (x * cos + y * sin + 35., y * cos - x * sin);
+                    if (0.0..70.0).contains(&along) && across.abs() < wide * (1. - along / 70.) {
+                        *v = 0;
+                    }
+                }
+                let opts = Opts {
+                    width_mm: 90.,
+                    smart_cleanup: true,
+                    ..Opts::default()
+                };
+                for l in &b.trace(&opts).unwrap().loops {
+                    let p: Vec<P> = l
+                        .path()
+                        .iter()
+                        .map(|q| [q[0] as f64, q[1] as f64])
+                        .collect();
+                    if crosses_itself(&p) {
+                        crossed.push((turn, wide));
+                    }
+                }
+            }
+        }
+        assert!(crossed.is_empty(), "{crossed:?}");
     }
 }

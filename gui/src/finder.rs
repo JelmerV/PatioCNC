@@ -100,8 +100,12 @@ mod native {
         })
     }
 
-    pub fn next_action(app: &App, dropped: Option<String>) -> Option<Action> {
+    /// At the end of a frame, with its edits in the project: a Quit may come before the next one.
+    pub fn end_frame(app: &App) {
         CLEAN.store(app.nothing_to_lose(), Ordering::Relaxed);
+    }
+
+    pub fn next_action(app: &App, dropped: Option<String>) -> Option<Action> {
         let mut queue = INBOX.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(path) = dropped {
             queue.open(path);

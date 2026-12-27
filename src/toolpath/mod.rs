@@ -13,6 +13,7 @@ mod emit;
 mod flute_lines;
 mod geom;
 pub mod input;
+mod left_out;
 mod native_arcs;
 pub mod note;
 pub mod oppath;
@@ -32,9 +33,11 @@ pub(crate) use emit::zero_text;
 pub use flute_lines::{flute_lines, FluteLines};
 pub(crate) use geom::inside_eo;
 pub use input::relief_depth;
+pub(crate) use left_out::settle_left_out;
 pub use note::{Category, Context, Note, NoteCode, NoteLevel, PostRef, Remedy, Unit, Value};
 pub use oppath::{Cancel, GenError};
 pub use plan::finish_depths;
+pub(crate) use sanity::inlays_placed_once;
 pub use strategy::chamfer::{chamfer_cut, chamfer_preview, ChamferCut};
 pub(crate) use strategy::inlay::FLOOR_RIDGE;
 pub use strategy::STRATEGIES;
@@ -566,6 +569,7 @@ pub fn generate_cached_with(
     for n in &mut emitted.notes {
         pipeline::on_card(n, &job.data);
     }
+    settle_left_out(&mut emitted.notes, &job.data);
     notes.append(&mut emitted.notes);
     let program = pipeline::finish_program(&mut e, &emitted, &mut notes, &job, start_at, to)?;
     let cut_len: f64 = e
@@ -913,7 +917,7 @@ pub(crate) mod tests {
         assert_eq!(plunges.len(), 2);
         assert!((plunges[0][0] - 20.0).abs() < 1e-6 && (plunges[1][0] - 40.0).abs() < 1e-6);
         assert!(
-            !o.notes.iter().any(|n| n.contains("not circles")),
+            !o.notes.iter().any(|n| n.code == NoteCode::DrillNonCircle),
             "{:?}",
             o.notes
         );
@@ -945,7 +949,7 @@ pub(crate) mod tests {
             crate::ids::OperationId::from_wire(1),
         ));
         let o = generate(&d, Units::Metric).unwrap();
-        assert!(o.notes.iter().any(|n| n.contains("wider than the tool")));
+        assert!(o.notes.iter().any(|n| n.code == NoteCode::DrillHoleWider));
     }
 
     #[test]

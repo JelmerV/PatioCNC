@@ -25,9 +25,18 @@ See [contributor workflows and skills](../AGENTS.md). Start with the [product](p
 | [`arm64.md`](arm64.md) | Running on a 64-bit Raspberry Pi: what was tried, what is unknown, the options for shipping an ARM64 build | contributors, maintainers |
 | [`macos-notarization.md`](macos-notarization.md) | How the macOS dmg would be signed with a Developer ID and notarized, what that costs, and the ad-hoc fallback | maintainers |
 
-The [static website](../website/index.html) can be deployed manually by [Pages](../.github/workflows/pages.yml). See [publishing](engineering/website.md).
+[Publishing PatioCNC](engineering/releases.md) covers version tags, drafts, public previews and promotion. [Pages](../.github/workflows/pages.yml) deploys the [static website](../website/index.html) on release publication and promotion or by [manual dispatch](engineering/website.md).
 
 ## History
+
+The workspace plan (layout, user flows with the audit's numbers, research, pictures) was carried out and removed. What lasts is in
+the [interface standards](engineering/interface.md), the [product page](product/README.md) and the [lessons](engineering/lessons.md);
+the plan is in the [tree at a8a635f](https://github.com/JelmerV/PatioCNC/tree/a8a635f330acf126f0446bfcf2cf240a1c6bc3d7/docs/plans):
+
+```sh
+git fetch --depth=1 origin a8a635f330acf126f0446bfcf2cf240a1c6bc3d7
+git show a8a635f330acf126f0446bfcf2cf240a1c6bc3d7:docs/plans/workspace.md   # and workspace-layout, -flows, -research
+```
 
 Sprint logs are working records. When a sprint has merged, its lasting lessons go to the [lessons pages](engineering/lessons.md), its
 decisions stay in its plan, and the logs leave the tree. The logs of the sprints up to native curves (CAM foundations, diagnostics,

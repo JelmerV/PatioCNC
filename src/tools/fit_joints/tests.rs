@@ -140,7 +140,7 @@ fn a_typed_value_costs_one_detection_and_one_fit_for_the_plan_and_the_window_tog
     let (d, a) = runs();
     let first = plan(&v);
     let shown = found(doc.data(), doc.selection(), Some(&v)).unwrap();
-    assert_eq!(runs(), (d + 1, a + 1), "the plan and the window share one");
+    assert_eq!(runs(), (d + 1, a + 1), "the plan and the list share one");
     // another value typed (the sample has finger edges only: an offset makes them deeper): the same detection, one more fit
     v.set(DEPTH_OFFSET, FieldValue::Length(0.5), &ctx).unwrap();
     let second = plan(&v);
@@ -166,7 +166,7 @@ fn moving_the_selected_set_places_its_marks_again_without_detecting_or_fitting()
     let plan = FIT_JOINTS.plan(&ToolContext::of(&doc), &v).unwrap();
     commit(&mut doc, &plan).unwrap();
     let sel = doc.selection().clone();
-    // the overlay's marks of the selected set, and the window's while it edits the set
+    // the overlay's marks of the selected set, and the tool's while it edits the set
     let at = |doc: &crate::document::Document| {
         (
             found(doc.data(), &sel, None).unwrap(),

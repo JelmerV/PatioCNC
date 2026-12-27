@@ -1,5 +1,6 @@
-//! The notices over the views: the crash report, the message, the clamp collisions and the toolpath warnings. They lie over the
-//! top of the drawing or the 3D preview and take no room from it, so a notice that comes or goes never moves or resizes the view.
+//! The notices over the views: the crash report and the message. They lie over the top of the drawing or the 3D preview and take no
+//! room from it, so a notice that comes or goes never moves or resizes the view. What the checks find is not one: it is counted in
+//! the header and said in the Checks list (`checkui`).
 use crate::app::{App, CanvasState, Toolpaths};
 use crate::csd::ShowFollowing;
 use eframe::egui::{self, Rect, Ui};
@@ -29,12 +30,7 @@ pub fn clear_of(canvas: &CanvasState, view: Rect) -> Rect {
 
 /// The word beside a finding of an older program: the finding is not known to hold for the current one.
 pub fn outdated(tp: &Toolpaths) -> Option<&'static str> {
-    crate::checkui::unavailable(tp)?;
-    Some(if tp.gen_stale() || tp.jobs.checks_job.is_some() {
-        tr("checking…")
-    } else {
-        tr("not checked again")
-    })
+    crate::checkui::unavailable(tp).map(|_| tr("checking…"))
 }
 
 /// One line of a notice: its buttons from the right, then the sign and the text (which may wrap) in what is left.
@@ -57,11 +53,7 @@ impl App {
         app.canvas.notices = None;
         let crash = app.ui.crash_report.is_some();
         let message = app.ui.error.is_some();
-        // a clamp the toolpath runs into is the most serious warning: it has a notice of its own for as long as it is so
-        let clamps = !app.tp.state.clamp_hits.is_empty() && app.tp.state.output.is_some();
-        // screenshots can leave them out
-        let checks = !app.ui.v3.hide_checks && !crate::checkui::bar_findings(&app.tp).is_empty();
-        if !(crash || message || clamps || checks) {
+        if !(crash || message) {
             return;
         }
         let mut at = views;
@@ -109,18 +101,12 @@ impl App {
                             }
                         };
                         // the most serious first: it is the one that shows when they do not all fit
-                        notice("clamps", clamps, &mut |ui| {
-                            crate::panels::clamp_bar(ui, &app.tp, &mut app.ui);
-                        });
                         notice("message", message, &mut |ui| {
                             crate::panels::message_bar(ui, &mut app.ui);
                             app.import_buttons(ui);
                         });
                         notice("crash", crash, &mut |ui| {
                             crate::crash::bar(ui, &mut app.ui.crash_report, app.ui.theme.dark);
-                        });
-                        notice("checks", checks, &mut |ui| {
-                            crate::checkui::bar(ui, &app.tp, &mut app.ui);
                         });
                     });
             })

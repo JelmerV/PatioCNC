@@ -396,9 +396,10 @@ fn warning_notes_start_with_the_sign() {
     let held: Vec<&crate::toolpath::Note> = o
         .notes
         .iter()
-        .filter(|n| n.contains("Custom feeds and speeds"))
+        .filter(|n| n.contains("custom feeds and speeds"))
         .collect();
     assert!(!held.is_empty(), "{:?}", o.notes);
+    assert!(held[0].starts_with("⚠ "), "{}", held[0]);
     for n in o.notes.iter().filter(|n| n.contains('⚠')) {
         assert!(n.starts_with("⚠ "), "{n}");
     }

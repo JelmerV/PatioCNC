@@ -49,7 +49,7 @@ fn nest_and_fingers_need_a_selection_box_needs_none() {
 }
 
 #[test]
-fn nest_stays_open_after_apply_box_closes_after_ok() {
+fn nest_stays_open_after_apply_box_ends_after_apply() {
     let mut a = app();
     a.doc
         .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
@@ -67,7 +67,7 @@ fn nest_stays_open_after_apply_box_closes_after_ok() {
     assert!(a.apply_shape_tool(boxes::ID));
     assert!(
         !a.tool_window_open(ToolWin::Shape(boxes::ID)),
-        "OK closes it"
+        "Apply ends it"
     );
     assert_eq!(
         a.doc.selection().len(),

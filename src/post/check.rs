@@ -199,7 +199,9 @@ mod tests {
             gui
         );
         assert!(
-            gui.notes.iter().any(|n| n.contains("cannot dwell")),
+            gui.notes
+                .iter()
+                .any(|n| n.contains("cannot write timed pauses")),
             "{:?}",
             gui.notes
         );

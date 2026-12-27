@@ -70,10 +70,13 @@ pub fn show(ui: &mut Ui) {
             let states = [
                 OpState::Updating,
                 OpState::Error { count: 1 },
+                OpState::Refused,
                 OpState::Warning { count: 3 },
                 OpState::NothingToCut {
                     reason: Nothing::NoShapes,
                 },
+                OpState::NotMade,
+                OpState::NotChecked,
                 OpState::UpToDate,
             ];
             let mut p = patiocnc_core::shapes::default_op_params("f6");
@@ -81,20 +84,14 @@ pub fn show(ui: &mut Ui) {
             p.pause = Some(String::new());
             let modes = opstate::modes(&p);
             for s in states {
-                line(ui, &[opstate::of_state(s, false)], 300.0);
+                line(ui, &[opstate::of_state(s)], 300.0);
             }
-            // making the whole job's toolpath failed: the error names no operation and no count
-            line(
-                ui,
-                &[opstate::of_state(OpState::Error { count: 1 }, true)],
-                300.0,
-            );
             ui.label(
                 RichText::new("With the modes, 300 and 90 wide:")
                     .small()
                     .weak(),
             );
-            let all: Vec<Badge> = std::iter::once(opstate::of_state(OpState::UpToDate, false))
+            let all: Vec<Badge> = std::iter::once(opstate::of_state(OpState::UpToDate))
                 .chain(modes)
                 .collect();
             line(ui, &all, 300.0);

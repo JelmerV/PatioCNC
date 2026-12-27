@@ -60,8 +60,12 @@ fn tabs_below_the_stock_and_on_a_tight_curve_are_told_apart_from_neighbours() {
     let mut d = pair(40.0);
     (d.ops[0].p.depth, d.ops[0].p.tab_h) = (15.0, Some(2.0));
     let f = found(&d, Kind::TabCut);
-    assert!(f[0].msg.contains("stand below the stock"), "{}", f[0].msg);
-    assert!(f[0].msg.contains("goes 3.0 mm through"), "{}", f[0].msg);
+    assert!(
+        f[0].msg.contains("are below the stock and hold nothing"),
+        "{}",
+        f[0].msg
+    );
+    assert!(f[0].msg.contains("it cuts 3.0 mm through"), "{}", f[0].msg);
     d.ops[0].p.tab_h = Some(7.0);
     assert!(found(&d, Kind::TabCut).is_empty());
     // exactly as high as the cut goes below the stock
@@ -75,7 +79,7 @@ fn tabs_below_the_stock_and_on_a_tight_curve_are_told_apart_from_neighbours() {
     assert!(found(&d, Kind::TabCut).is_empty());
     d.ops[0].p.tab_h = Some(0.5);
     let f = found(&d, Kind::TabCut);
-    assert!(f[0].msg.contains("of its own cut"), "{}", f[0].msg);
+    assert!(f[0].msg.contains("by its own cut"), "{}", f[0].msg);
 }
 
 /// What is left in the middle of a small hole can be too small to need a tab, also when the cut goes over the tabs.
@@ -475,7 +479,7 @@ fn the_holder_is_checked_against_the_stock() {
     let f = found(&d, Kind::HolderStock);
     assert_eq!(f.len(), 1);
     assert!(f[0].at[2] < -15.0, "{:?}", f[0].at);
-    let need = "goes 20.0 mm deep and only 15.0 mm of it";
+    let need = "cuts 20.0 mm deep but sticks out only 15.0 mm";
     assert!(f[0].msg.contains(need), "{}", f[0].msg);
     d.tools[0].stick = 20.5;
     assert!(found(&d, Kind::HolderStock).is_empty());
@@ -658,10 +662,13 @@ fn a_safe_height_of_zero_is_warned_about() {
         3.0,
         &[[15.0, 15.0, 55.0, 45.0]],
     );
-    assert!(found(&d, Kind::Setting).is_empty());
+    assert!(found(&d, Kind::SafeHeight).is_empty());
     d.job.safe = 0.0;
-    let f = found(&d, Kind::Setting);
-    assert!(f.iter().any(|f| f.msg.contains("safe height")), "{f:?}");
+    let f = found(&d, Kind::SafeHeight);
+    assert!(
+        f.len() == 1 && f[0].msg.starts_with("The safe height is 0 mm"),
+        "{f:?}"
+    );
 }
 
 /// The notch of a corner relief is opened pass by pass as well, not by the finishing pass alone.

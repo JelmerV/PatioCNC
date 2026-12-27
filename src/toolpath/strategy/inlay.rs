@@ -240,9 +240,13 @@ impl Strategy for Inlay {
             .tool(ToolRole::Second, Some(&ft.id))
             .into());
         }
+        if super::no_area(&setup.closed, region) {
+            notes.push(super::no_area_note(k, &pre));
+            return Ok(Prepared::new(notes, InlayPrep::Empty, 0));
+        }
         if region.is_empty() {
             notes.push(
-                Note::of_op(k, tr_f("{pre}no closed shapes to cut.", &[("pre", &pre)]))
+                Note::of_op(k, tr_f("⚠ {pre}nothing is cut, because an inlay needs closed shapes. Close the lines.", &[("pre", &pre)]))
                     .code(NoteCode::InlayNoClosedShapes)
                     .setting(Setting::Shapes),
             );
@@ -256,8 +260,8 @@ impl Strategy for Inlay {
                 Note::of_op(
                     k,
                     tr_f(
-                        "{pre}depth limited to {v} {un} (the V-bit diameter is reached).",
-                        &[("pre", &pre), ("v", &num(fl(pdepth))), ("un", &un)],
+                        "⚠ {pre}the cut is {v} {un} deep, not {v2} {un}: the V-bit is not wide enough for more. Choose a wider one, or make the inlay shallower.",
+                        &[("pre", &pre), ("v", &num(fl(pdepth))), ("v2", &num(fl(depth))), ("un", &un)],
                     ),
                 )
                 .code(NoteCode::InlayDepthLimited)
@@ -318,7 +322,7 @@ impl Strategy for Inlay {
                 Note::of_op(
                     k,
                     tr_f(
-                        "⚠ {pre}the V-bit's rounded tip cannot cut the corners and narrow parts to the bottom: near X {x} Y {y} the plug stays about {up} {un} up, with a gap of about {gap} {un}. A V-bit with a tip radius of {most} {un} or less closes it.",
+                        "⚠ {pre}the round tip of the V-bit leaves the plug {up} {un} high near {x}, {y} {un}, with a gap of {gap} {un}. A tip radius of {most} {un} or less closes it.",
                         &[
                             ("pre", &pre),
                             ("x", &num(fl(at[0]))),
@@ -365,7 +369,7 @@ impl Strategy for Inlay {
             let left = remaining_floor(&floor, &jobs, rf, cancel)?;
             if jobs.is_empty() && !floor.is_empty() {
                 notes.push(
-                    Note::of_op(k, tr_f("{pre}the floor is too narrow for the flat end mill: the V-bit clears it, which takes longer. A thinner end mill is faster.", &[("pre", &pre)]))
+                    Note::of_op(k, tr_f("⚠ {pre}the pocket is too narrow for the flat end mill: the V-bit clears it, which takes longer. Choose a thinner end mill.", &[("pre", &pre)]))
                         .code(NoteCode::InlayFloorTooNarrow)
                         .setting(Setting::Tool2)
                         .tool(ToolRole::Second, Some(&ft.id))
@@ -424,7 +428,7 @@ impl Strategy for Inlay {
                     Note::of_op(
                         k,
                         tr_f(
-                            "⚠ {pre}the room under the plug ({room} {un}) is less than the ridges the V-bit leaves on the pocket's floor: the plug may stay up to {up} {un} up. Give it {v} {un} or more.",
+                            "⚠ {pre}the room under the plug ({room} {un}) is less than the ridges on the pocket's floor: the plug can stay {up} {un} high. Give it {v} {un} or more.",
                             &[
                                 ("pre", &pre),
                                 ("room", &num(fl(room))),
@@ -447,7 +451,7 @@ impl Strategy for Inlay {
                     Note::of_op(
                         k,
                         tr_f(
-                            "⚠ {pre}the V-bit's rounded tip leaves a fillet {v} {un} high at the foot of the pocket's wall, more than the room under the plug: the plug stays about {up} {un} up. Give it {v} {un} of room or more.",
+                            "⚠ {pre}the round tip of the V-bit fills the foot of the pocket's wall, so the plug stays {up} {un} high. Give it {v} {un} of room or more.",
                             &[
                                 ("pre", &pre),
                                 ("v", &num(fl(cone.round))),
@@ -469,12 +473,12 @@ impl Strategy for Inlay {
                 .max(cone.under + cone.round + 0.3)
                 .min(geo.z_full - start + cone.under);
             let deep = start + above - cone.under;
-            if deep > through + 1e-9 {
+            if crate::checks::into_table(deep, through) {
                 notes.push(
                     Note::of_op(
                         k,
                         tr_f(
-                            "⚠ {pre}the plug is cut {v} {un} deep, more than its blank is thick ({t} {un}): the V-bit cuts into the table. Use a thicker blank or a shallower inlay.",
+                            "⚠ {pre}the V-bit cuts {v} {un} deep in a blank of {t} {un}, into the table. Use a thicker blank or a shallower inlay.",
                             &[("pre", &pre), ("v", &num(fl(deep))), ("t", &num(fl(through))), ("un", &un)],
                         ),
                     )
@@ -518,14 +522,14 @@ impl Strategy for Inlay {
             let jobs = mk_jobs_cancel(&c, &shape.outer, &[], &[], rf, cancel)?;
             if jobs.is_empty() {
                 notes.push(
-                    Note::of_op(k, tr_f("{pre}nothing to cut out.", &[("pre", &pre)]))
+                    Note::of_op(k, tr_f("⚠ {pre}the plug is not cut out: the end mill finds no way round it. Choose a thinner end mill, or make the shape bigger.", &[("pre", &pre)]))
                         .code(NoteCode::InlayNothingToCutOut)
                         .setting(Setting::Tool2)
                         .tool(ToolRole::Second, Some(&ft.id)),
                 );
             } else {
                 notes.push(
-                    Note::of_op(k, tr_f("{pre}the plug is cut free of the stock: hold it down. Glue it in upside down, tap it home until its walls bind, and plane or sand its back flush when the glue is dry.", &[("pre", &pre)]))
+                    Note::of_op(k, tr_f("{pre}the plug comes loose when it is cut out: hold it down, for example with double-sided tape. Glue it in upside down, tap it home until its walls bind, and plane or sand its back flush when the glue is dry.", &[("pre", &pre)]))
                         .code(NoteCode::InlayPlugCutFree)
                         .setting(Setting::Piece)
                         .tool(ToolRole::Second, Some(&ft.id)),
@@ -552,7 +556,7 @@ impl Strategy for Inlay {
                 Note::of_op(
                     k,
                     tr_f(
-                        "{pre}no V-bit toolpath: the shapes are too thin for this depth.",
+                        "⚠ {pre}the V-bit cuts nothing: the shapes are too thin for this depth. Make the inlay shallower.",
                         &[("pre", &pre)],
                     ),
                 )

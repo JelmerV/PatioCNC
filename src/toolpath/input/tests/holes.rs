@@ -205,7 +205,7 @@ fn round_looking_cubics_are_not_taken_for_a_hole() {
         Units::Metric,
     )
     .unwrap_err();
-    assert!(e.contains("not circles"), "{e}");
+    assert!(e.contains("is not a circle"), "{e}");
     let (c, _) = codes(&one(OpKind::Drill, native(cubics([20.0, 20.0], 1.5))));
     assert!(c.contains(&NoteCode::DrillNonCircle), "{c:?}");
 }

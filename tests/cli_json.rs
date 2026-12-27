@@ -109,7 +109,8 @@ fn inspect_lists_shapes_operations_and_tools_that_refer_to_each_other() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
-/// Validate answers for the program the export writes: the same number of lines, and the `note:` lines of its stderr.
+/// Validate answers for the program the export writes: the same number of lines, and the `note:` lines of its stderr are
+/// what the generator says for information.
 #[test]
 fn validate_reports_the_program_the_export_writes() {
     for (name, units) in [
@@ -133,7 +134,9 @@ fn validate_reports_the_program_the_export_writes() {
         assert_eq!(v["programs"][0]["lines"], text.lines().count(), "{name}");
         let err = String::from_utf8(made.stderr).unwrap();
         let notes = err.lines().filter(|l| l.starts_with("note: ")).count();
-        assert_eq!(codes(&v, "generate").len(), notes, "{name}: {err}");
+        let info = |p: &&Value| p["stage"] == "generate" && p["level"] == "info";
+        let news = v["problems"].as_array().unwrap().iter().filter(info);
+        assert_eq!(news.count(), notes, "{name}: {err}");
     }
 }
 

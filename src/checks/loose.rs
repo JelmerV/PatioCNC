@@ -1,11 +1,12 @@
 //! What is left of the stock when every cut is done: a part that no wood joins to the rest any more. `sequence` and `separation` judge
 //! the settings and can name the cause; this looks at the wood itself, so it also finds the tab that a neighbour cut away, that stands
 //! on waste, or that is thinner than the wood left under it.
-use super::{op_name, region_of, separation, sequence, Finding, Kind};
+use super::{op_name, region_of, separation, sequence, tool_of, Finding, Kind};
 use crate::clip::Path;
-use crate::i18n::tr_f;
+use crate::i18n::tr_nf;
 use crate::model::ProjectData;
 use crate::opkind::OpKind;
+use crate::role::ToolRole;
 use crate::shapes::S;
 use crate::sim::{GridLimits, Sim};
 use crate::toolpath::Output;
@@ -17,6 +18,9 @@ const CHIP: f64 = 2.0;
 /// The most grid points of the finer grid, and the most of them that all the cuts together may visit.
 const FINE_CELLS: usize = 12_000_000;
 const FINE_WORK: f64 = 4e8;
+/// The points that are cut away, and the numbers of the areas they make: from `KERF` up. The pieces of wood are numbered from 1.
+const CUT: u32 = u32::MAX;
+const KERF: u32 = 1 << 31;
 
 /// The pieces of `out` that come loose without a finding of the other checks that says so. `sim` has all the moves behind it.
 pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
@@ -30,11 +34,11 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
     if d.stock.t <= 0.0 || narrow == f64::MAX {
         return vec![];
     }
+    let cuts: Vec<_> = out.moves.iter().filter(|m| through(m)).cloned().collect();
     // on a coarse grid the wood on both sides of a cut could touch, first where two cuts just meet: then the cuts that go through are
     // made once more on a finer one
     let fine;
     let sim = if sim.cell > narrow / 4.0 {
-        let cuts: Vec<_> = out.moves.iter().filter(|m| through(m)).cloned().collect();
         let lim = GridLimits {
             cells: FINE_CELLS,
             side: usize::MAX,
@@ -52,40 +56,20 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
         return vec![];
     }
     let (nx, ny) = (sim.nx, sim.ny);
-    let mut of: Vec<u32> = (0..nx * ny)
-        .map(|i| u32::from(f64::from(sim.at(i % nx, i / nx)) < bottom) * u32::MAX)
-        .collect();
-    // the piece of each point: 1 holds on to the edge of the stock, `u32::MAX` is cut away
-    let mut fill = |from: Vec<usize>, id: u32| -> Vec<u32> {
-        let mut all: Vec<u32> = Vec::new();
-        for i in from {
-            if of[i] == 0 {
-                of[i] = id;
-                all.push(i as u32);
-            }
-        }
-        let mut k = 0;
-        while let Some(&i) = all.get(k) {
-            k += 1;
-            let (x, y) = (i as usize % nx, i as usize / nx);
-            for v in y.saturating_sub(1)..=(y + 1).min(ny - 1) {
-                for u in x.saturating_sub(1)..=(x + 1).min(nx - 1) {
-                    let j = v * nx + u;
-                    if of[j] == 0 {
-                        of[j] = id;
-                        all.push(j as u32);
-                    }
-                }
-            }
-        }
-        all
+    // the points that are left (0) or `CUT` away, and the wood that holds on to the edge of the stock (1)
+    let held = |sim: &Sim| -> Vec<u32> {
+        let left = |z: &f32| u32::from(f64::from(*z) < bottom) * CUT;
+        let mut of: Vec<u32> = sim.z.iter().map(left).collect();
+        let edge = (0..nx).flat_map(|x| [x, (ny - 1) * nx + x]);
+        let edge = edge.chain((0..ny).flat_map(|y| [y * nx, y * nx + nx - 1]));
+        flood(&mut of, nx, edge, 0, 1);
+        of
     };
-    let edge = (0..nx).flat_map(|x| [x, (ny - 1) * nx + x]);
-    let edge = edge.chain((0..ny).flat_map(|y| [y * nx, y * nx + nx - 1]));
-    fill(edge.collect(), 1);
+    // the piece of each point, from 2 up for those that hold on to nothing
+    let mut of = held(sim);
     let mut pieces: Vec<Vec<u32>> = Vec::new();
     for i in 0..nx * ny {
-        let piece = fill(vec![i], pieces.len() as u32 + 2);
+        let piece = flood(&mut of, nx, [i], 0, pieces.len() as u32 + 2);
         if !piece.is_empty() {
             pieces.push(piece);
         }
@@ -157,64 +141,172 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
     for (k, (id, _)) in parts.iter().enumerate() {
         part_of[*id as usize] = Some(k);
     }
-    // the operations that cut round each part all through, the last one first
+    // the area cut away round each part. The first point of a piece is in its lowest row, so the one below it is not in a hole of it
+    let mut round: Vec<u32> = Vec::with_capacity(parts.len());
+    for (k, (id, _)) in parts.iter().enumerate() {
+        let first = pieces[*id as usize - 2].iter().min().copied();
+        let below = first.unwrap_or_default() as usize - nx;
+        flood(&mut of, nx, [below], CUT, KERF + k as u32);
+        round.push(of[below]);
+    }
+    // whether a cut through `p` is round part `k`, not in a hole of it
+    let outside = |p: [f64; 2], k: usize| {
+        let x = (p[0] - sim.ox) / sim.cell;
+        let y = (p[1] - sim.oy) / sim.cell;
+        let on = x >= 0.0 && y >= 0.0 && x.round() < nx as f64 && y.round() < ny as f64;
+        !on || of[y.round() as usize * nx + x.round() as usize] == round[k]
+    };
+    // the parts whose wood is `reach` from a place
+    let beside = |p: [f64; 2], reach: f64| {
+        let part_of = &part_of;
+        let of = &of;
+        (0..16).filter_map(move |dir| {
+            let (sin, cos) = (std::f64::consts::TAU * f64::from(dir) / 16.0).sin_cos();
+            let x = (p[0] + reach * cos - sim.ox) / sim.cell;
+            let y = (p[1] + reach * sin - sim.oy) / sim.cell;
+            if x < 0.0 || y < 0.0 || x.round() >= nx as f64 || y.round() >= ny as f64 {
+                return None;
+            }
+            let id = of[y.round() as usize * nx + x.round() as usize];
+            part_of.get(id as usize).copied().flatten()
+        })
+    };
+    // the operations that cut round each part all through, the last one first. One that cuts in a hole of it only frees what was there;
+    // when no other one is known they all count
     let mut by: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
-    for m in out.moves.iter().rev().filter(|m| through(m)) {
+    let mut in_hole = by.clone();
+    for m in cuts.iter().rev() {
         let reach = radius(m) + 1.5 * sim.cell;
         let l = (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]);
         let n = (l / reach).ceil().max(1.0) as usize;
         for s in 0..=n {
             let p = [0, 1].map(|a| m.from[a] + (m.to[a] - m.from[a]) * s as f64 / n as f64);
-            for dir in 0..16 {
-                let (sin, cos) = (std::f64::consts::TAU * f64::from(dir) / 16.0).sin_cos();
-                let x = (p[0] + reach * cos - sim.ox) / sim.cell;
-                let y = (p[1] + reach * sin - sim.oy) / sim.cell;
-                if x < 0.0 || y < 0.0 || x.round() >= nx as f64 || y.round() >= ny as f64 {
-                    continue;
-                }
-                let id = of[y.round() as usize * nx + x.round() as usize];
-                if let Some(k) = part_of.get(id as usize).copied().flatten() {
-                    if !by[k].contains(&m.op) {
-                        by[k].push(m.op);
-                    }
+            for k in beside(p, reach) {
+                let ops = if outside(p, k) { &mut by } else { &mut in_hole };
+                if !ops[k].contains(&m.op) {
+                    ops[k].push(m.op);
                 }
             }
         }
     }
-    // what the other checks have said already
+    for (ops, other) in by.iter_mut().zip(in_hole) {
+        if ops.is_empty() {
+            *ops = other;
+        }
+    }
+    // where several cut round a part, the one that frees it is the one without which it holds on; the others only pass by
+    let several = by.iter().filter(|ops| ops.len() > 1).flatten();
+    let several: std::collections::BTreeSet<usize> = several.copied().collect();
+    let mut frees: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
+    for op in several {
+        let mut without = sim.uncut();
+        without.skip = (0..n_ops).map(|j| j == op).collect();
+        without.advance(&cuts, cuts.len());
+        let without = held(&without);
+        for (k, (id, _)) in parts.iter().enumerate() {
+            let point = pieces[*id as usize - 2][0] as usize;
+            if by[k].contains(&op) && without[point] == 1 {
+                frees[k].push(op);
+            }
+        }
+    }
+    for (ops, frees) in by.iter_mut().zip(&frees) {
+        if !frees.is_empty() {
+            ops.retain(|op| frees.contains(op));
+        }
+    }
+    // what the other checks have said already: of the parts with no tab at all, and of the tabs that are cut away
     let mut said = sequence::sequence(d, out);
     said.extend(separation::separation(d, out));
-    let said: Vec<usize> = (said.iter())
-        .filter(|f| matches!(f.kind, Kind::CutLoose | Kind::TabCut))
-        .filter_map(|f| f.op)
-        .collect();
-    let mut found: Vec<Finding> = Vec::new();
-    for ((_, at), ops) in parts.iter().zip(&by) {
-        let Some(&op) = ops.first() else { continue };
-        if ops.iter().any(|o| said.contains(o)) {
-            continue;
-        }
-        if let Some(f) = found.iter_mut().find(|f| f.op == Some(op)) {
-            f.count += 1;
-            continue;
-        }
-        let msg = tr_f(
-            "{op}: nothing holds the part near {x}, {y} mm any more when this is done, so it can tip into the tool or be thrown. Its holding tabs are missing, cut away by another cut, on waste, or lower than the wood that is left. Move the tabs, make them higher, or cut a little less deep.",
-            &[
-                ("op", &op_name(d, op)),
-                ("x", &format!("{:.1}", at[0])),
-                ("y", &format!("{:.1}", at[1])),
-            ],
-        );
-        found.push(sequence::finding(
-            out,
-            Kind::CutLoose,
-            op,
-            [at[0], at[1], 0.0],
-            msg,
-        ));
+    let says = |kind, op| said.iter().any(|f| f.kind == kind && f.op == Some(op));
+    // whether each of the tabs beside a part is cut away, with its operation
+    let mut tabs: Vec<Vec<(usize, bool)>> = vec![Vec::new(); parts.len()];
+    for (op, mid, cut) in separation::tabs_standing(d, out) {
+        let r = tool_of(d, op, ToolRole::Main).map_or(0.0, |t| t.dia / 2.0) + 1.5 * sim.cell;
+        // in a corner the wood is further from the middle of the cutter
+        let mut on: Vec<usize> = beside(mid, r).chain(beside(mid, 1.5 * r)).collect();
+        on.sort_unstable();
+        on.dedup();
+        on.iter().for_each(|k| tabs[*k].push((op, cut)));
     }
-    found
+    let told = |k: usize, op: usize| {
+        let mut own = tabs[k].iter().filter(|t| t.0 == op).peekable();
+        match own.peek() {
+            None => says(Kind::CutLoose, op),
+            Some(_) => own.all(|t| t.1) && says(Kind::TabCut, op),
+        }
+    };
+    let mut loose: Vec<(usize, Vec<[f64; 2]>)> = Vec::new();
+    for (k, ((_, at), ops)) in parts.iter().zip(&by).enumerate() {
+        let Some(&op) = ops.first() else { continue };
+        if ops.iter().any(|o| told(k, *o)) {
+            continue;
+        }
+        match loose.iter_mut().find(|l| l.0 == op) {
+            Some(l) => l.1.push(*at),
+            None => loose.push((op, vec![*at])),
+        }
+    }
+    let say = |(op, at): (usize, Vec<[f64; 2]>)| {
+        let args: [(&str, &dyn std::fmt::Display); 3] = [
+            ("op", &op_name(d, op)),
+            ("x", &format!("{:.1}", at[0][0])),
+            ("y", &format!("{:.1}", at[0][1])),
+        ];
+        let n = at.len() as u64;
+        let msg = if sequence::no_tabs(d, op).is_none() && d.ops[op].p.kind.is_profile() {
+            tr_nf(n,
+                "{op} leaves nothing to hold the part near {x}, {y} mm: it can tip into the tool or be thrown. Its holding tabs are missing, cut away, on waste or too low. Move them, make them higher, or cut a little less deep.",
+                "{op} leaves nothing to hold {n} parts, one near {x}, {y} mm: they can tip into the tool or be thrown. Their holding tabs are missing, cut away, on waste or too low. Move them, make them higher, or cut a little less deep.",
+                &args,
+            )
+        } else {
+            tr_nf(n,
+                "{op} leaves nothing to hold the part near {x}, {y} mm: it can tip into the tool or be thrown. Cut a little less deep to leave a thin skin.",
+                "{op} leaves nothing to hold {n} parts, one near {x}, {y} mm: they can tip into the tool or be thrown. Cut a little less deep to leave a thin skin.",
+                &args,
+            )
+        };
+        let at = [at[0][0], at[0][1], 0.0];
+        let mut f = sequence::finding(out, Kind::CutLoose, op, at, msg);
+        f.count = n as usize;
+        f
+    };
+    loose.into_iter().map(say).collect()
+}
+
+/// Numbers `id` the points of `of` (rows of `nx`) that are `was` and joined to those of `from`, and gives them. The wood joins across
+/// corners too, so what is cut away does not: two areas never cross.
+fn flood(
+    of: &mut [u32],
+    nx: usize,
+    from: impl IntoIterator<Item = usize>,
+    was: u32,
+    id: u32,
+) -> Vec<u32> {
+    let ny = of.len() / nx;
+    let mut all: Vec<u32> = Vec::new();
+    for i in from {
+        if of[i] == was {
+            of[i] = id;
+            all.push(i as u32);
+        }
+    }
+    let mut k = 0;
+    while let Some(&i) = all.get(k) {
+        k += 1;
+        let (x, y) = (i as usize % nx, i as usize / nx);
+        for v in y.saturating_sub(1)..=(y + 1).min(ny - 1) {
+            for u in x.saturating_sub(1)..=(x + 1).min(nx - 1) {
+                let j = v * nx + u;
+                if of[j] == was && (was != CUT || u == x || v == y) {
+                    of[j] = id;
+                    all.push(j as u32);
+                }
+            }
+        }
+    }
+    all
 }
 
 /// Calls `ink` for every grid point inside `paths` (even-odd), row by row, so that large areas cost no more than their points.

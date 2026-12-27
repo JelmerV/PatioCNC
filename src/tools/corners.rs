@@ -251,7 +251,6 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     shortcut: None,
     fields: FIELDS,
     finish: Finish::Repeat,
-    apply: n_("Apply"),
     scope: Scope::Selection,
     points: true,
     button: Some(n_("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")),

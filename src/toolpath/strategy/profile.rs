@@ -9,8 +9,8 @@ use super::super::plan::{
 use super::super::runs::{run_stages, run_with_finish, Finish, Stage};
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{
-    jobs_bytes, no_toolpath_note, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned,
-    Prepared, ResolvedTools, Strategy,
+    jobs_bytes, no_toolpath_note, op_header_comment, paths_bytes, prepare_cut, tabs_skipped_note,
+    OpInput, Planned, Prepared, ResolvedTools, Strategy,
 };
 use crate::clip::{self, BoolKind, Path};
 use crate::i18n::{tr_f, tr_nf};
@@ -164,8 +164,8 @@ pub(super) fn relief_notes(
 fn no_room_note(pre: &str, n: usize) -> Note {
     Note::signed(tr_nf(
         n as u64,
-        "{pre}{n} corner stays round: its shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.",
-        "{pre}{n} corners stay round: their shorter wall is too short or too thin for a T-bone of this tool. Use a thinner tool, or another corner relief.",
+        "⚠ {pre}{n} corner stays round: its shorter wall has no room for a T-bone of this tool. Use a thinner tool, or another corner relief.",
+        "⚠ {pre}{n} corners stay round: their shorter wall has no room for a T-bone of this tool. Use a thinner tool, or another corner relief.",
         &[("pre", &pre)],
     ))
     .code(NoteCode::CornerReliefNoRoom)
@@ -327,7 +327,7 @@ pub(super) fn prepare_jobs(
         if rough.is_empty() || narrow.any() {
             notes.push(
                 Note::signed(tr_f(
-                    "{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.",
+                    "{pre}where there is no room to leave {v} {un} on the walls, the shape is cut to size in one go.",
                     &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)],
                 ))
                 .code(NoteCode::WallLeaveNoRoom)
@@ -489,20 +489,16 @@ impl Strategy for Profile {
             ));
         }
 
-        if setup.tabs_req && !setup.tabs_on {
-            notes.push(
-                Note::of_op(
-                    k,
-                    tr_f(
-                        "{pre}tabs skipped: the tab height must be smaller than the cut depth.",
-                        &[("pre", &pre)],
-                    ),
-                )
-                .code(NoteCode::TabsSkipped)
-                .setting(Setting::TabHeight)
-                .value("height", setup.depth + setup.ctx.ztab, Unit::Mm)
-                .value("depth", setup.depth, Unit::Mm),
-            );
+        // open lines are cut without tabs
+        if setup.tabs_req && !setup.tabs_on && !setup.closed.is_empty() {
+            let height = setup.depth + setup.ctx.ztab;
+            notes.push(tabs_skipped_note(
+                k,
+                height,
+                setup.depth,
+                setup.through,
+                false,
+            ));
         }
         if setup.tabs_on {
             if let Some(pts) = &input.manual_tabs {
@@ -578,7 +574,7 @@ impl Strategy for Profile {
                         input.units.factor(),
                         input.units.name(),
                     )
-                    .unwrap_or_else(|| no_toolpath_note(k, &pre, &info.tool)),
+                    .unwrap_or_else(|| no_toolpath_note(k, &pre, &info.tool, input.units)),
                 );
                 return Ok(planned);
             }

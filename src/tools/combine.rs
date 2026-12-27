@@ -1,6 +1,6 @@
 //! Combine: the union, difference, intersection or exclusion of the selected closed shapes (`shapes::combine`). The result is
 //! added and selected; without *Keep the original shapes* the shapes it was made from go. Open shapes are left out and said so.
-//! OK closes the window once it combined something.
+//! The tool ends once it combined something.
 use super::{
     reshape_refusal, Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId,
     ToolNote, Typed, TypedTool, Unavailable,
@@ -98,7 +98,6 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     shortcut: None,
     fields: FIELDS,
     finish: Finish::Once,
-    apply: n_("OK"),
     scope: Scope::Selection,
     points: false,
     button: Some(n_(

@@ -517,7 +517,7 @@ pub enum Lost {
 }
 
 impl Lost {
-    /// The reason, as the Fit joints window says it.
+    /// The reason, as the Fit joints tool says it.
     pub fn text(self) -> &'static str {
         match self {
             Lost::Changed => tr("These shapes were changed since their joints were fitted, so they cannot be fitted again from the design as drawn."),

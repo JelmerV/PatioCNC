@@ -24,6 +24,8 @@ pub(crate) struct RenderPrep {
     pub placed: Option<Arc<patiocnc_core::expand::DisplayExpanded>>,
     pub part_ghosts: Option<Arc<Vec<patiocnc_core::model::LoopData>>>,
     pub stale_ops: Option<BTreeSet<usize>>,
+    /// The whole job, with a group open.
+    pub open_job: Option<Arc<patiocnc_core::model::ProjectData>>,
     pub drawing_findings: Option<Arc<Vec<patiocnc_core::checks::Finding>>>,
     /// The loose ends, when their overlay is shown.
     pub loose_ends: Option<Arc<Vec<crate::app::doc_memos::Mark>>>,

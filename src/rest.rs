@@ -420,11 +420,13 @@ mod tests {
         )]; // 4 mm wide
         let e = generate(&d, Units::Metric).unwrap_err();
         assert!(
-            e.starts_with("No toolpath. Op 1: Pocket: the 6 mm flat end mill is 6 mm wide"),
+            e.starts_with(
+                "No toolpath. Operation 1: nothing is cut, because the 6 mm flat end mill"
+            ),
             "{e}"
         );
         assert!(
-            e.contains("about 4 mm wide") && e.contains("3 mm flat end mill fits"),
+            e.contains("is at most 4 mm wide.") && e.contains("Use your 3 mm flat end mill"),
             "{e}"
         );
         assert!(!e.contains("attach closed shapes"), "{e}");
@@ -445,7 +447,10 @@ mod tests {
         )
         .unwrap()];
         let e = generate(&d, Units::Metric).unwrap_err();
-        assert!(e.contains("Pocket needs closed shapes"), "{e}");
+        assert!(
+            e.contains("Operation 1: nothing is cut, because Pocket needs closed shapes"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -466,16 +471,16 @@ mod tests {
         let n: Vec<&crate::toolpath::Note> = o
             .notes
             .iter()
-            .filter(|n| n.contains("whole pocket is cut with the Corners tool"))
+            .filter(|n| n.code == crate::toolpath::NoteCode::PocketRestWholePocket)
             .collect();
         assert_eq!(n.len(), 1, "{:?}", o.notes);
         assert!(
-            n[0].contains("about 4 mm") && n[0].contains("2 mm flat end mill"),
+            n[0].contains("(at most 4 mm wide)") && n[0].contains("2 mm flat end mill"),
             "{}",
             n[0]
         );
-        // the information is not a warning
-        assert!(!n[0].starts_with('\u{26a0}'));
+        // the chosen main tool is not used, which is worth a warning
+        assert_eq!(n[0].level, crate::toolpath::NoteLevel::Warning);
         // the whole 4 mm slot is cleared: the tool centre runs along it, 1 mm from the walls
         let ys: Vec<f64> = o
             .lines

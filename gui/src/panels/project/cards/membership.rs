@@ -46,7 +46,7 @@ pub(super) fn show(
         ui.push_id(("membership", id), |ui| { ui.horizontal(|ui| {
                         // as they are cut: every placement of a Part and every live-array copy counts
                         ui.weak(tr_n(op_count_total as u64, "{n} shape", "{n} shapes"));
-                        crate::widgets::menu_button(ui, tr("Edit shapes…"), |ui| {
+                        let edit = crate::widgets::menu_button(ui, tr("Edit shapes…"), |ui| {
                             ui.set_width(270.0);
                             if ui.add_enabled(mine > 0, egui::Button::new(tr("Select operation shapes"))).on_disabled_hover_text(tr("This operation has no shapes yet")).clicked() {
                                 *sel = all().filter(|l| l.uses_operation(id)).map(|l| l.id).chain(by_layer.iter().copied()).collect(); ui.close();
@@ -74,6 +74,7 @@ pub(super) fn show(
                                 }
                             });
                         });
+                        crate::fields::row::focus::drawn(egui::Id::unique("shapes"), &edit.response);
                     }); });
     }
     if opkind::shows(p.kind, Setting::Layers, p) {

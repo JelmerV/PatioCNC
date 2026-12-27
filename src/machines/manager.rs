@@ -375,6 +375,10 @@ pub fn preview_import(bytes: &[u8], ms: &Machines) -> Result<ImportPreview, Stri
     if let Some(e) = crate::post::machine::invalid_post(&m) {
         return Err(e);
     }
+    // all that `Store::import` refuses is refused here, before `import_replacing` takes the old machine away
+    if let Some(e) = super::store::no_safe_z(&m) {
+        return Err(format!("{MACHINE_JSON}: {e}"));
+    }
     let id = m.id.clone();
     normalize(&mut m);
     let files: BTreeMap<String, String> = u

@@ -91,7 +91,7 @@ fn machine_limits_still_apply_and_are_reported() {
     assert!(
         notes
             .iter()
-            .any(|n| n.contains("Custom feeds and speeds held")),
+            .any(|n| n.contains("limits change the custom feeds and speeds: feed 500")),
         "{notes:?}"
     );
 }
@@ -200,7 +200,7 @@ fn inlay_limits_name_the_tool() {
     assert!(
         notes
             .iter()
-            .any(|n| n.contains("(flat end mill)") && n.contains("held")),
+            .any(|n| n.contains("limits change the custom feeds and speeds (flat end mill)")),
         "{notes:?}"
     );
 }

@@ -200,8 +200,7 @@ All nine were approved as recommended by the maintainer on 23 December 2026.
 ## Increments
 
 Before this plan: #277 (groups and layers) is on `main`; MS1 takes its turn after the [skip](skip-operation.md) steps SK1, SK2 and the [drill
-head](drill-head.md) steps DH1, DH2: between them they edit `model.rs`, `pieces.rs`, `split.rs`, `summary.rs`, `checks.rs` and `setupsheet.rs`, which MS1 to MS3 own too. MS5 follows
-[workspace](workspace.md#roadmap) U4a and MS6 follows U4b, so the Preview panel is not built twice.
+head](drill-head.md) steps DH1, DH2: between them they edit `model.rs`, `pieces.rs`, `split.rs`, `summary.rs`, `checks.rs` and `setupsheet.rs`, which MS1 to MS3 own too.
 
 | Step | What | Depends on | Size |
 |---|---|---|---|
@@ -209,8 +208,8 @@ head](drill-head.md) steps DH1, DH2: between them they edit `model.rs`, `pieces.
 | MS2 | Plugs on sheets, conversion at load, `PlugPiece` deleted | MS1 | M |
 | MS3 | Checks, stale operations, setup sheet, split, file names, CLI and JSON | MS2 | M |
 | MS4 | Tools and generators that read the stock | MS1 | M |
-| MS5 | Design: list, drawing, active sheet, inspector, moving parts | MS3, MS4, U4a | L |
-| MS6 | Operations, Preview and Export; user documentation, tour, translations | MS5, U4b | M |
+| MS5 | Design: list, drawing, active sheet, inspector, moving parts | MS3, MS4 | L |
+| MS6 | Operations, Preview and Export; user documentation, tour, translations | MS5 | M |
 | NS1 | Core nesting over sheets: parts, obstacles, added sheets | MS1 | M |
 | NS2 | The *Nest on sheets* tool and its offers | NS1, MS6 | M |
 | NS3 | Better packing | NS2, measured need | later |
@@ -275,7 +274,7 @@ Acceptance:  with one sheet the shot sweep differs only in "+ Sheet"; at 1354 x 
 ```text
 Scope:       "Not on this sheet" and times per sheet in the list; 3D, replay and G-code follow the active sheet and lose their part switches; job summary over all sheets; the export review with ticks; feature reference, tour, walkthrough, a two-sheet sample.
 Owns:        gui/src/panels/mod.rs, gui/src/panels/project/operations.rs, gui/src/panels/status.rs, gui/src/exportui.rs, gui/src/app/files.rs, gui/src/app/generate.rs, gui/src/view3d.rs, gui/src/tour.rs, docs/features/, src/sample/, locales/
-Depends on:  MS5, U4b
+Depends on:  MS5
 Plan:        docs/plans/sheets.md#how-it-works-for-the-user
 Acceptance:  no second sheet switch left in the window; export writes exactly the ticked sheets, all or none; an outdated sheet is never exported; an edit on one sheet keeps the others' toolpaths on screen; one-sheet export has no extra step; a cabinet on three sheets is made from an empty project, exported and its setup sheet read by the maintainer
 ```

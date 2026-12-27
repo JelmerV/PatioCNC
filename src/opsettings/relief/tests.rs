@@ -52,7 +52,7 @@ fn a_new_relief_resolves_to_its_defaults() {
             },
             leave: 0.3,
             main: Some(tool("ball")),
-            held: String::new(),
+            held: Held::default(),
             finish: Some(ReliefFinish {
                 usable: true,
                 stepover: 40.0,
@@ -103,7 +103,7 @@ fn relief_settings_hold_their_effective_values() {
         s.rough.unwrap().mill.unwrap(),
         RoughMill {
             tool: tool("flat"),
-            held: String::new(),
+            held: Held::default(),
             pass: 0.8,
             stepover: 55.0
         }
@@ -139,7 +139,7 @@ fn relief_settings_hold_their_effective_values() {
     assert_eq!((s.finish, s.detail), (None, None));
     assert_eq!(
         (s.main, s.held),
-        (Some(tool("ball")), String::new()),
+        (Some(tool("ball")), Held::default()),
         "the finishing tool's feeds apply only to finishing"
     );
 
@@ -150,10 +150,10 @@ fn relief_settings_hold_their_effective_values() {
     p.custom2 = feeds(3000.0);
     let s = relief_of(&p, &all, &limited);
     assert_eq!(s.main.unwrap().feed, 2500.0);
-    assert!(s.held.contains("feed"), "{}", s.held);
+    assert!(s.held.what.contains("feed"), "{}", s.held.what);
     let m = s.rough.unwrap().mill.unwrap();
     assert_eq!(m.tool.feed, 2500.0);
-    assert!(m.held.contains("feed"), "{}", m.held);
+    assert!(m.held.what.contains("feed"), "{}", m.held.what);
     let mut no_feed = tool("ball");
     no_feed.feed = 0.0;
     let s = relief_of(&p, &tools(Some(no_feed), None, None), &e);
@@ -172,7 +172,7 @@ fn photo_settings_hold_their_effective_values() {
         photo_of(&p, &vbit, &e),
         PhotoSettings {
             tool: Some(tool("vbit")),
-            held: String::new(),
+            held: Held::default(),
             stock: StockSize {
                 w: 200.0,
                 h: 100.0,
@@ -210,5 +210,5 @@ fn photo_settings_hold_their_effective_values() {
     limited.limits.feed_max = Some(2500.0);
     let s = photo_of(&p, &vbit, &limited);
     assert_eq!(s.tool.unwrap().feed, 2500.0);
-    assert!(s.held.contains("feed"), "{}", s.held);
+    assert!(s.held.what.contains("feed"), "{}", s.held.what);
 }

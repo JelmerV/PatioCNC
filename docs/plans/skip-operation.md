@@ -1,7 +1,7 @@
 # Skip an operation
 
 Nothing here is implemented. The maintainer asked for this on 16 December 2026 as
-[Q1](workspace-layout.md#open-questions) of the workspace work and approved [SD1 to SD7](#decisions) on 23 December 2026, each as
+an open question of the workspace work and approved [SD1 to SD7](#decisions) on 23 December 2026, each as
 recommended. SK1 starts after the [layers sprint](groups-and-layers.md) (#277) has merged (SD7).
 
 A switch on each operation keeps the operation in the project, with its shapes and settings, and leaves it out of the program.
@@ -114,7 +114,7 @@ fixtures again; the plan that merges second takes the next number.
 | **Plug piece** | A skipped plug on its own piece writes no piece file |
 | **Setup sheet** | The operation keeps its row and number, marked "skipped: not in this program", with no time. The tool table and its "used by" list come from the program, so they leave it out. *Before you start* lists the Skipped row |
 | **Time** | The row and the inspector show the word, never 0:00, and show it at once (it is read from the project, not from a toolpath). Totals and the file list are the program's |
-| **Operation state** ([table](workspace-layout.md#operation-states)) | A new state *Skipped*, first in the order: a skipped operation is never Updating, in Error or Nothing to cut. Shown with a sign and the word |
+| **Operation state** (`src/opstate.rs`) | A new state *Skipped*, first in the order: a skipped operation is never Updating, in Error or Nothing to cut. Shown with a sign and the word |
 | **Stale** | Switching an operation back makes it Updating until its toolpath is there. `stale::stale_ops` reads the switch beside the fingerprints |
 | **2D and 3D view** | No toolpath, no material removed. Its shapes stay drawn |
 | **JSON report** (`patio-gcode inspect`, `validate`) | `skipped` on each operation; the finding of SD5 with its code. Fields are only added ([reference](../reference/cli-json.md)) |
@@ -161,7 +161,7 @@ The order is the list's, minus the skipped operations. The order checks read onl
 
 ### The app
 
-- **Row** ([Operations](workspace-layout.md#operations)): a toggle beside the eye, in the room the row leaves for it. A skipped
+- **Row** ([navigator](../engineering/interface.md#where-things-go)): a toggle beside the eye, in the room the row leaves for it. A skipped
   row is muted, shows the state's sign and the word, and no time. The eye is greyed out with its reason (`why` in core).
 - **Inspector**: the state in the header, and the same toggle. The settings stay editable.
 - **Several operations**: the action applies to all selected rows.
@@ -219,8 +219,8 @@ Evidence:
 
 ```text
 Base:        <origin/main SHA after SK1>
-Scope:       The Skipped row of the summary and the header; the setup sheet; OpState::Skipped and stale_ops; the information finding and its code; the order checks and the Chamfer reach wording; held-tool notes (held_tool_notes in input.rs); the JSON report's field; the comparison labels; the operation states table of the workspace layout page. No app control.
-Owns:        src/summary.rs, src/setupsheet.rs, src/opstate.rs, src/stale.rs, src/checks.rs, src/checks/sequence.rs, src/checks/tests.rs, src/toolpath/input.rs, src/inspect.rs, src/changes.rs, docs/reference/cli-json.md, docs/plans/workspace-layout.md, tests/skip_operation.rs, tests/golden/
+Scope:       The Skipped row of the summary and the header; the setup sheet; OpState::Skipped and stale_ops; the information finding and its code; the order checks and the Chamfer reach wording; held-tool notes (held_tool_notes in input.rs); the JSON report's field; the comparison labels; the operation states in `src/opstate.rs`. No app control.
+Owns:        src/summary.rs, src/setupsheet.rs, src/opstate.rs, src/stale.rs, src/checks.rs, src/checks/sequence.rs, src/checks/tests.rs, src/toolpath/input.rs, src/inspect.rs, src/changes.rs, docs/reference/cli-json.md, docs/engineering/interface.md, tests/skip_operation.rs, tests/golden/
 Depends on:  SK1
 Plan:        docs/plans/skip-operation.md#sk2-what-the-outputs-and-the-checks-say
 Acceptance:  each row of "What the outputs say" that is not the app's has a test that fails without it; the header of a program with a skipped operation names it and the header of a plug piece does not; a project without a skipped operation gets no new row, finding or JSON difference beyond the added field; a skipped profile raises no cut-loose finding and frees nothing for the loose-order check; a Chamfer whose clearing operation is skipped gets the reach finding that names it; no finding has a skipped operation as its subject; the state is Skipped before any toolpath exists; golden drift: none (no golden project has a skipped operation), one new golden case with a skipped operation, explained in the commit
@@ -232,9 +232,9 @@ Evidence:
 
 ```text
 Base:        <origin/main SHA after SK2>
-Scope:       The toggle on the row and in the inspector, the muted row with its sign and word, the actions and the multi-selection, the count under the list, the export review's lines and count, the greyed eye with its reason, the texts and translations, the user documentation, Q1 closed in the workspace layout page. No core rule: anything that decides goes back to core with a test.
-Owns:        gui/src/panels/project/navigator/, gui/src/panels/project/inspector.rs, gui/src/panels/opstate.rs, gui/src/app/actions.rs, gui/src/multiopui.rs, gui/src/exportui.rs, gui/src/timeui.rs, src/why.rs, locales/, docs/features/operations.md, docs/features/preview.md, docs/features/interface.md, CHANGELOG.md, docs/plans/workspace-layout.md
-Depends on:  SK2; overlap with the open workspace package for the Operations list, if one is claimed then
+Scope:       The toggle on the row and in the inspector, the muted row with its sign and word, the actions and the multi-selection, the count under the list, the export review's lines and count, the greyed eye with its reason, the texts and translations, the user documentation, the follow-up closed in `docs/ux-followups.md`. No core rule: anything that decides goes back to core with a test.
+Owns:        gui/src/panels/project/navigator/, gui/src/panels/project/inspector.rs, gui/src/panels/opstate.rs, gui/src/app/actions.rs, gui/src/multiopui.rs, gui/src/exportui.rs, gui/src/timeui.rs, src/why.rs, locales/, docs/features/operations.md, docs/features/preview.md, docs/features/interface.md, CHANGELOG.md, docs/ux-followups.md
+Depends on:  SK2
 Plan:        docs/plans/skip-operation.md#sk3-the-app
 Acceptance:  a GUI test toggles the switch on a row, sees one undo step, the state word and no time, and exports a program without the operation; several rows toggle in one step; the review's count and lines match core; the width proof of the inspector still holds; pictures of the row in both states and of the review, in light and dark; the source lints pass (texts, theme, greyed-out reasons)
 Verify:      leaf (GUI); the full gate if a source lint, opkind or another shared contract changes

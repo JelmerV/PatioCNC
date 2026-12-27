@@ -1,4 +1,8 @@
 use super::*;
+mod preview;
+mod summary;
+mod tab_order;
+
 #[test]
 fn inspector_docks_first_at_each_width_and_scale() {
     for scale in [1.0, 1.5] {
@@ -40,6 +44,7 @@ struct Rig {
     app: App,
     ctx: egui::Context,
     width: f32,
+    height: f32,
     time: f64,
     labels: Vec<(String, egui::Pos2)>,
 }
@@ -63,6 +68,7 @@ impl Rig {
             app,
             ctx: crate::fields::number::tests::styled(scale * crate::theme::DEFAULT_FONT_SIZE),
             width,
+            height: 640.,
             time: 0.,
             labels: vec![],
         };
@@ -74,7 +80,7 @@ impl Rig {
         let mut input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(self.width, 640.),
+                egui::vec2(self.width, self.height),
             )),
             time: Some(self.time),
             events,
@@ -500,7 +506,7 @@ fn header_overflow_changes_step_and_keeps_checks_and_export_visible() {
 }
 
 #[test]
-fn narrow_header_opens_the_existing_warnings_and_export_review() {
+fn narrow_header_opens_the_checks_list_and_export_review() {
     for scale in [1., 1.5] {
         let mut rig = Rig::new(680., scale);
         rig.click(rig.header().checks.center());
@@ -512,24 +518,26 @@ fn narrow_header_opens_the_existing_warnings_and_export_review() {
     }
 }
 
-/// A panel toggle run from a step without that panel (View menu, palette) goes to the step that has it and opens it,
-/// rather than flipping a preference nobody can see.
+/// Every step has both panels, so a panel toggle (header, View menu, palette) keeps the step; where they float, one takes the
+/// place of the other.
 #[test]
-fn panel_toggles_switch_to_the_step_that_has_the_panel() {
+fn panel_toggles_keep_the_step() {
+    use crate::app::actions::ActionId;
     let mut rig = Rig::new(680., 1.);
-    rig.app.ui.step = Step::Export;
-    rig.settle();
-    rig.app
-        .run_action(&rig.ctx, crate::app::actions::ActionId::ShowLeft);
-    rig.settle();
-    assert_eq!(rig.app.ui.step, Step::Design);
-    assert_eq!(rig.visible(), (true, false));
-    rig.app
-        .run_action(&rig.ctx, crate::app::actions::ActionId::ShowRight);
-    rig.settle();
-    // Design has its own inspector. Opening it replaces the floating navigator in place.
-    assert_eq!(rig.app.ui.step, Step::Design);
-    assert_eq!(rig.visible(), (false, true));
+    for step in [Step::Design, Step::Operations, Step::Export] {
+        rig.app.ui.step = step;
+        rig.settle();
+        for (id, visible) in [
+            (ActionId::ShowLeft, (true, false)),
+            (ActionId::ShowRight, (false, true)),
+            (ActionId::ShowRight, (false, false)),
+        ] {
+            rig.app.run_action(&rig.ctx, id);
+            rig.settle();
+            assert_eq!(rig.app.ui.step, step);
+            assert_eq!(rig.visible(), visible, "{step:?}");
+        }
+    }
 }
 
 #[test]
@@ -556,18 +564,6 @@ fn opening_a_header_menu_keeps_the_overlay() {
         .expect("the menus or their ☰ button are in the header");
     rig.click(menu.center());
     assert_eq!(rig.visible(), (true, false));
-}
-
-#[test]
-fn checks_require_the_current_generation_and_completed_checks() {
-    let mut rig = Rig::new(680., 1.);
-    let action = crate::app::actions::action(crate::app::actions::ActionId::Checks);
-    assert_eq!((action.why)(&rig.app), None);
-    rig.app.tp.state.gen_pending = true;
-    assert!((action.why)(&rig.app).is_some());
-    rig.app.tp.state.gen_pending = false;
-    rig.app.tp.state.out_ver += 1;
-    assert!((action.why)(&rig.app).is_some());
 }
 
 #[test]

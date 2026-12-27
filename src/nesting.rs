@@ -374,11 +374,19 @@ pub(crate) fn outside(d: &ProjectData) -> impl Iterator<Item = ObjectId> + '_ {
 
 /// The definitions in which something shows: a shape that is not hidden, itself or by its layer, also in a group in it.
 pub fn shown(d: &ProjectData) -> HashSet<ObjectId> {
+    shown_where(d, |_| true)
+}
+
+/// Visible placements of at least one shape accepted by the caller.
+pub(crate) fn shown_where(
+    d: &ProjectData,
+    accepts: impl Fn(&crate::model::LoopData) -> bool,
+) -> HashSet<ObjectId> {
     let order = outer_first(&d.parts, &index(&d.parts)).unwrap_or_default();
     let mut out = HashSet::new();
     for i in order.into_iter().rev() {
         let p = &d.parts[i];
-        if p.loops.iter().any(|l| !d.shape_hidden(l))
+        if p.loops.iter().any(|l| !d.shape_hidden(l) && accepts(l))
             || (p.children.iter()).any(|c| !c.hide && out.contains(&c.part))
         {
             out.insert(p.id);

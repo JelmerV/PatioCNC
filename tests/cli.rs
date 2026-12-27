@@ -579,6 +579,49 @@ fn check_post_prints_the_test_program_or_where_the_post_is_wrong() {
     let _ = fs::remove_dir_all(&t);
 }
 
+/// The length of the cut and the clamp in the way are said in the units of the program, each once.
+#[test]
+fn what_the_export_says_is_in_the_units_of_the_program() {
+    let t = temp("said-in-units");
+    let mut f =
+        patiocnc_core::load_project(&fs::read_to_string(project("two_ops_toolchange")).unwrap())
+            .unwrap();
+    let [x0, y0, ..] = patiocnc_core::shapes::bbox(&f.data.loops[0]).unwrap();
+    f.data.clamps = vec![patiocnc_core::model::Clamp {
+        x: x0,
+        y: y0,
+        w: 10.0,
+        h: 10.0,
+        height: 30.0,
+    }];
+    let input = t.join("clamp.project.json");
+    fs::write(&input, patiocnc_core::save_project(&f).unwrap()).unwrap();
+    let said = |units: Option<&str>| {
+        let mut args = vec![input.to_str().unwrap()];
+        args.extend(units);
+        stderr(&run(&args, &t))
+    };
+    let cut = |all: &str, unit: &str| -> f64 {
+        let line = all
+            .lines()
+            .find(|l| l.contains(" lines, cutting "))
+            .unwrap();
+        let after = line.split_once("cutting ").unwrap().1;
+        let (v, rest) = after.split_once(' ').unwrap();
+        assert!(rest.starts_with(&format!("{unit}, ")), "{line}");
+        v.parse().unwrap()
+    };
+    let (mm, inch) = (said(None), said(Some("--imperial")));
+    assert!((cut(&mm, "mm") / 25.4 - cut(&inch, "in")).abs() < 0.1);
+    let clamp = mm.lines().find(|l| l.contains("runs into")).unwrap();
+    assert!(
+        clamp.contains(") runs into clamp 1. Move the clamp"),
+        "{clamp}"
+    );
+    assert!(!clamp.contains("hits"), "{clamp}");
+    let _ = fs::remove_dir_all(&t);
+}
+
 #[test]
 fn a_projects_copy_that_differs_from_the_installed_post_is_noted() {
     let t = temp("installed");

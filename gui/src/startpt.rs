@@ -71,15 +71,13 @@ pub(crate) fn target_with_reason(app: &App) -> Result<ObjectId, &'static str> {
 
 /// Where the cut of shape `i` begins now: its start point, else the plunge of the toolpath nearest to its outline, put on the outline.
 pub fn position(app: &App, id: ObjectId) -> Option<[f64; 2]> {
-    let d = app.doc.data();
     let l = placed(app, id)?;
     if let Some(p) = l.start.and_then(|f| shapes::point_at_fraction(&l, f)) {
         return Some(p);
     }
-    let ops: Vec<usize> = d
-        .ops
-        .iter()
-        .enumerate()
+    // the toolpath on hand can be of the project before the last change
+    let made = app.tp.made_ops(app.doc.data());
+    let ops: Vec<usize> = (made.iter().enumerate())
         .filter(|(_, o)| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str()))
         .map(|(k, _)| k)
         .collect();
@@ -300,6 +298,26 @@ mod tests {
         a.doc
             .set_selection(a.doc.data().loops.iter().map(|l| l.id).take(1).collect());
         a
+    }
+
+    /// The order of the operations changes: until the new toolpath is there the start is still where the shape's own cut begins.
+    #[test]
+    fn the_start_is_read_from_the_shapes_own_operation() {
+        let mut a = app();
+        let id = a.doc.data().loops[0].id;
+        a.edit(None, |d| {
+            let mut other = d.ops[0].clone();
+            other.id = d.new_operation_id();
+            d.ops.push(other.clone());
+            let far = d.loops.len() - 1;
+            d.loops[far].ops = vec![other.id];
+            d.loops[0].start = None;
+        });
+        a.regenerate();
+        let begins = position(&a, id).expect("a start");
+        a.edit(None, |d| d.ops.reverse());
+        assert!(a.gen_stale());
+        assert_eq!(position(&a, id), Some(begins));
     }
 
     #[test]

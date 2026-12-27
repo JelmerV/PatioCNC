@@ -13,8 +13,7 @@ use std::collections::BTreeSet;
 pub struct Windows {
     /// The export window (how to split the program).
     pub export: bool,
-    /// The question before exporting while there are toolpath warnings, and the warnings the person already said
-    /// "Export anyway" to (a hash, see `checks_key`).
+    /// The question before an export (`checkui::gate`). The export window waits behind it when it was asked from there.
     pub export_warn: bool,
     /// The warnings list.
     pub checks: bool,
@@ -39,15 +38,16 @@ impl Windows {
     pub fn dismiss_info(&mut self, ctx: &eframe::egui::Context, id: eframe::egui::Id) {
         use eframe::egui;
         // Window::new hashes the optional text of its title atoms.
-        for (title, open) in [
-            ("Keyboard shortcuts", &mut self.shortcuts),
-            ("Toolpath warnings", &mut self.checks),
-            ("Compare with saved", &mut self.compare),
-            ("About PatioCNC", &mut self.about),
-            ("Estimated time", &mut self.time),
+        let window = |title: &str| egui::Id::unique(Some(title));
+        for (its, open) in [
+            (window("Keyboard shortcuts"), &mut self.shortcuts),
+            (crate::checkui::list::id(), &mut self.checks),
+            (window("Compare with saved"), &mut self.compare),
+            (window("About PatioCNC"), &mut self.about),
+            (window("Estimated time"), &mut self.time),
         ] {
             if *open
-                && id == egui::Id::unique(Some(title))
+                && id == its
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
             {
                 *open = false;
@@ -95,7 +95,7 @@ pub struct Chrome {
     pub step: Step,
     /// The 3D preview beside or below the drawing in `Operations`.
     pub ops_split: bool,
-    /// The tab of `Export`'s panel.
+    /// The tab of the Job summary.
     pub export_tab: ExportTab,
     pub v3: crate::view3d::State,
     /// Operations to fold in the inspector, from a restored workspace or a screenshot scene: the navigator folds their
@@ -173,10 +173,10 @@ pub struct Chrome {
     pub want_quit: bool,
     /// Which of the app's windows are open.
     pub win: Windows,
-    /// How the exported program is split, and the warnings the person already said "Export anyway" to (a hash, see
+    /// How the exported program is split, and the program with its warnings that the person already said "Export anyway" to (a hash, see
     /// `checks_key`). These belong to the export window but outlive it, so they stay here.
     pub export_split: patiocnc_core::split::Split,
-    pub export_ack: u64,
+    pub export_ack: Option<u64>,
     /// The warning picked in the list: drawn larger in the 3D preview.
     pub check_sel: Option<usize>,
     /// The question before deleting shapes that operations cut (the selection it is about), see `delask.rs`.
@@ -264,7 +264,7 @@ impl Chrome {
             want_quit: false,
             win: Default::default(),
             export_split: Default::default(),
-            export_ack: 0,
+            export_ack: None,
             check_sel: None,
             delete_ask: None,
             layer_ask: None,
@@ -350,7 +350,7 @@ impl Chrome {
         self.step = Step::Operations;
         self.reveal_panel(crate::frame::Side::Right);
     }
-    /// Shows a tab of `Export`'s panel: switches to `Export` with its panel open.
+    /// Shows a tab of the Job summary: switches to `Export` with that panel open.
     pub fn show_export_tab(&mut self, tab: ExportTab) {
         self.inspector = None;
         self.step = Step::Export;

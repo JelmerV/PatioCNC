@@ -154,7 +154,7 @@ fn drill_settings_hold_the_common_cut_and_the_hop() {
         *cut,
         CommonCutSettings {
             tool: tool("flat"),
-            held: String::new(),
+            held: Held::default(),
             z0: 0.0,
             safe_z: 5.0,
             pass: 1.5,
@@ -187,7 +187,7 @@ fn drill_settings_hold_the_common_cut_and_the_hop() {
     let cut = op.cut().unwrap();
     assert_eq!((cut.pass, cut.z0, cut.safe_z), (0.7, 10.0, 15.0));
     assert_eq!((cut.tool.feed, cut.tool.plunge), (2500.0, 300.0));
-    assert!(cut.held.contains("feed"), "{}", cut.held);
+    assert!(cut.held.what.contains("feed"), "{}", cut.held.what);
 }
 
 #[test]
@@ -467,7 +467,7 @@ fn vcarve_settings_hold_their_effective_values() {
         m,
         FlatMill {
             tool: tool("flat"),
-            held: String::new(),
+            held: Held::default(),
             pass: 1.5,
             wall_stock: 0.0,
         },
@@ -493,7 +493,7 @@ fn vcarve_settings_hold_their_effective_values() {
     limited.limits.feed_max = Some(2500.0);
     let m = mill(clear(Some(tool("flat")), &p, &limited));
     assert_eq!(m.tool.feed, 2500.0);
-    assert!(m.held.contains("feed"), "{}", m.held);
+    assert!(m.held.what.contains("feed"), "{}", m.held.what);
     assert_eq!(
         resolve(
             &p,

@@ -3,7 +3,7 @@
 //! (a part may go beside or inside another, and into a hole cut right through a part), or in rows of boxes. Parts keep the
 //! gap's distance from each other, from the clamps and from the shapes that are not selected. A part that
 //! does not fit stays where it is, or goes beside the stock when a nested part takes that place; a note says so. By outlines the
-//! tool looks for a tighter layout for as long as it is let ([`Layouts`]). The window stays open after Apply, to go again.
+//! tool looks for a tighter layout for as long as it is let ([`Layouts`]). The tool stays open after Apply, to go again.
 use super::{
     Finish, Improve, PlanEdit, Planned, Scope, StopFlag, ToolContext, ToolDescriptor, ToolId,
     ToolNote, Typed, TypedTool, Unavailable,
@@ -183,7 +183,6 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     shortcut: None,
     fields: FIELDS,
     finish: Finish::Repeat,
-    apply: n_("Apply"),
     scope: Scope::Selection,
     points: false,
     button: None,
@@ -534,7 +533,7 @@ fn fitted(
     placed(d, units, p, room, puts, &r.left_out)
 }
 
-/// The search for a tighter layout by outlines, as the window runs it: on a copy of the project, all of the work in its rounds.
+/// The search for a tighter layout by outlines, as the open tool runs it: on a copy of the project, all of the work in its rounds.
 struct Layouts {
     data: ProjectData,
     units: Vec<Vec<ObjectId>>,

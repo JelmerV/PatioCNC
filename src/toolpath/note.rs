@@ -40,7 +40,7 @@ pub enum Category {
     Tool,
     /// The shapes themselves (open, too small, self-touching, linked).
     Geometry,
-    /// The stock: its size, thickness, zero or clamps (edited in the Stock panel).
+    /// The stock: its size, thickness, zero or clamps (edited in Job setup).
     Stock,
     /// The machine: its work area, travel and limits.
     Machine,
@@ -234,7 +234,7 @@ note_codes! {
     PocketRestNothingLeft => "operation.pocket-rest-nothing-left", Operation;
     /// Pocket rest machining: what is left is too narrow for the cleanup tool.
     PocketRestTooNarrow => "geometry.pocket-rest-too-narrow", Geometry;
-    /// The main tool is wider than the pocket: the cleanup tool cuts all of it.
+    /// The main tool is wider than every shape of the pocket: only the cleanup tool cuts.
     PocketRestWholePocket => "geometry.pocket-rest-whole-pocket", Geometry;
     /// A pocket (or the area a second tool clears) would need too many rings.
     PocketTooManyRings => "operation.pocket-too-many-rings", Operation;
@@ -667,14 +667,11 @@ impl Note {
     }
 
     /// A note of operation `k` as the strategies write it (`{pre}…`, `⚠ {pre}…`): they write one sentence per finding and sign a
-    /// warning with `⚠ `, so the level is the sign this program's own sentence starts with. The two notes the program acts on are
-    /// told apart by building the same sentence.
+    /// warning with `⚠ `, so the level is the sign this program's own sentence starts with. The note of an operation
+    /// without shapes, which the program acts on, is told by building the same sentence.
     pub fn of_op(k: usize, text: String) -> Self {
-        let pre = format!("Op {}: ", k + 1);
         let code = if text == no_shapes_note(k) {
             NoteCode::NoShapes
-        } else if text == depth_note(&pre) {
-            NoteCode::DepthExceedsStock
         } else {
             NoteCode::Other
         };
@@ -696,6 +693,20 @@ impl Note {
         match self.op {
             Some(k) => t.strip_prefix(&format!("Op {}: ", k + 1)).unwrap_or(t),
             None => t,
+        }
+    }
+
+    /// The text as a sentence of its own, naming its operation once: what a list of the whole job says.
+    pub fn sentence(&self) -> String {
+        let plain = self.plain();
+        let Some(k) = self.op else {
+            return plain.to_string();
+        };
+        let named = |rest: &str| tr_f("Operation {n}: {rest}", &[("n", &(k + 1)), ("rest", &rest)]);
+        if plain.starts_with(named("").trim_end()) {
+            plain.to_string()
+        } else {
+            named(plain)
         }
     }
 }
@@ -761,11 +772,6 @@ impl Serialize for Note {
 /// The note for an operation without shapes.
 pub fn no_shapes_note(k: usize) -> String {
     tr_f("Op {n} has no shapes.", &[("n", &(k + 1))])
-}
-
-/// The note for an operation deeper than the stock (`pre` is `Op 3: `).
-pub fn depth_note(pre: &str) -> String {
-    tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])
 }
 
 #[cfg(test)]
